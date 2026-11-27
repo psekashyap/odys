@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="96" viewBox="0 0 320 96" role="img" aria-labelledby="t">
+  <title id="t">ODYS</title>
+  <style>.w{fill:#1a202c}@media (prefers-color-scheme:dark){.w{fill:#e2e8f0}}</style>
+  <g fill="none" stroke="#2b6cb0" stroke-width="5" stroke-linecap="round">
+    <circle cx="48" cy="48" r="30"/>
+    <path d="M48 18 A30 30 0 0 1 78 48" stroke="#c53030"/>
+  </g>
+  <circle cx="48" cy="48" r="7" fill="#2b6cb0"/>
+  <text x="100" y="64" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="46" font-weight="600" letter-spacing="6" class="w">ODYS</text>
+</svg>

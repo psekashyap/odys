@@ -1,0 +1,110 @@
+# Stale hash quotations that the integration merge itself creates, each reviewed on 2026-11-21 (pin_census.py drift --accepted).
+# For DOCUMENTS only, and pin_census.py enforces it: a holder that is not under docs/, or that git records as executable,
+# is refused here; a holder that enforces something is accepted only with its reason in accepted-enforcing.txt.
+# FIRST SECTION (21 pairs): every holder is a draft or a report under docs/ written on the ODYS side; it quotes the
+# sha256 of a control-plane file as the ODYS lane saw it (the merge base). The Factory side has since changed those files,
+# and the result takes the Factory bytes, as it must. No product path executes any of these holders. Editing them to
+# "fix" the hash would rewrite a historical document, so they stay byte-identical to the ODYS parent.
+# One `<holder> <target>` per line.
+# a draft that states "THIS IS A DOCUMENT, NOT AN OPERATOR SCRIPT"; it quotes release_proof.py as it was for release f38adc38
+docs/factory-v2/drafts/exact-stage-r2/12x-authorize-release-f38adc38.sh.DRAFT ops/factory/v2/release_proof.py
+# the prefilled copy of the same draft document
+docs/factory-v2/drafts/exact-stage-r2/13-authorize-release-f38adc38.sh.PREFILLED.DRAFT ops/factory/v2/release_proof.py
+# draft tooling of the superseded f38adc38 release package (72427b7 -> f38adc38 diff check); not on any product path
+docs/factory-v2/drafts/exact-stage-r2/check_exact_stage_candidate_diff.py ops/factory/v2/release_proof.py
+# a closure runbook whose table records the control-plane hashes of its day
+docs/odys-integration/closure/B-HUMAN-DECISIONS-RUNBOOK.md ops/factory/v2/campaign.py
+docs/odys-integration/closure/B-HUMAN-DECISIONS-RUNBOOK.md ops/factory/v2/factory_episode.py
+docs/odys-integration/closure/B-HUMAN-DECISIONS-RUNBOOK.md ops/factory/v2/family_inputs.py
+docs/odys-integration/closure/B-HUMAN-DECISIONS-RUNBOOK.md ops/factory/v2/planner.py
+# a draft patch against the control plane as the ODYS lane saw it (the merge base)
+docs/odys-integration/drafts/r2-control-plane-b/r2-1b-control-plane.patch ops/factory/v2/campaign.py
+docs/odys-integration/drafts/r2-control-plane-b/r2-1b-control-plane.patch ops/factory/v2/factory_cli.py
+docs/odys-integration/drafts/r2-control-plane-b/r2-1b-control-plane.patch ops/factory/v2/factory_episode.py
+docs/odys-integration/drafts/r2-control-plane-b/r2-1b-control-plane.patch ops/factory/v2/family_inputs.py
+docs/odys-integration/drafts/r2-control-plane-b/r2-1b-control-plane.patch ops/factory/v2/handoff_check.py
+docs/odys-integration/drafts/r2-control-plane-b/r2-1b-control-plane.patch ops/factory/v2/planner.py
+docs/odys-integration/drafts/r2-control-plane-b/r2-1b-control-plane.patch ops/factory/v2/rules/f02_lane.py
+# the later draft of the same patch
+docs/odys-integration/drafts/r2-control-plane-c/r2-1c-control-plane.patch ops/factory/v2/campaign.py
+docs/odys-integration/drafts/r2-control-plane-c/r2-1c-control-plane.patch ops/factory/v2/factory_cli.py
+docs/odys-integration/drafts/r2-control-plane-c/r2-1c-control-plane.patch ops/factory/v2/factory_episode.py
+docs/odys-integration/drafts/r2-control-plane-c/r2-1c-control-plane.patch ops/factory/v2/family_inputs.py
+docs/odys-integration/drafts/r2-control-plane-c/r2-1c-control-plane.patch ops/factory/v2/handoff_check.py
+docs/odys-integration/drafts/r2-control-plane-c/r2-1c-control-plane.patch ops/factory/v2/planner.py
+docs/odys-integration/drafts/r2-control-plane-c/r2-1c-control-plane.patch ops/factory/v2/rules/f02_lane.py
+#
+# ---- Quotations that were live in ONE parent and already stale in the other (pin_census.py class broken_live_in_a_parent).
+# Listed since 2026-11-21: until the review of that day the tool passed these as "inherited" without any acceptance. The 60
+# pairs below were checked MECHANICALLY against the merge 2ce39ae7 (parents f778a42e ODYS and 2f86e503 Factory, base
+# cae7bcb0), not read one by one. Every holder is a Markdown document under docs/ with mode 100644 that already exists at
+# the merge base; none is on a product path. Editing one to "fix" the hash would rewrite a historical document.
+#
+# (a) 32 documents quote the sha256 of CLAUDE.md as it was at the merge base and still is at the Factory tip (c6263b4a...).
+#     The operator amended CLAUDE.md on the ODYS side (2fe57738 and c791f2b0, section 8; now 22bb9861...) and the result
+#     takes the ODYS bytes (rule `force odys CLAUDE.md`). Each document is byte-identical in the base, both tips and the result.
+docs/factory-v2/COMPOUND-RECOVERY-EVAL-V1.md CLAUDE.md
+docs/factory-v2/COMPOUNDS-V2-READINESS.md CLAUDE.md
+docs/factory-v2/DATASET-PROVIDER.md CLAUDE.md
+docs/factory-v2/F02-COVERAGE-ROUTE.md CLAUDE.md
+docs/factory-v2/FACTORY-INTEL-MAC-RUNBOOK.md CLAUDE.md
+docs/factory-v2/FACTORY-V2-FINAL-CLOSURE-2026-11-14.md CLAUDE.md
+docs/factory-v2/GCP-DEPLOYMENT-AUTONOMY-CLOSURE.md CLAUDE.md
+docs/factory-v2/GO-NO-GO-FIVE-SCENARIO-CAMPAIGN.md CLAUDE.md
+docs/factory-v2/ODYS-FACTORY-V2-NOV12-EXECUTION-AND-ACCEPTANCE.md CLAUDE.md
+docs/factory-v2/ODYS-GLADIATOR-MORNING-CLOSURE-REPORT.md CLAUDE.md
+docs/factory-v2/OFFLINE-READINESS-FAMILIES-COMPOUNDS.md CLAUDE.md
+docs/factory-v2/P7-ACTIVATION-RUNBOOK.md CLAUDE.md
+docs/factory-v2/P7-AUTHORIZATION-PACKAGE.md CLAUDE.md
+docs/factory-v2/PATHA-CONTROL-PLANE.md CLAUDE.md
+docs/factory-v2/QUALIFY-HEALTHY-CONTROL-PROTOCOL.md CLAUDE.md
+docs/factory-v2/QUALIFY-READINESS-ASSESSMENT.md CLAUDE.md
+docs/factory-v2/QW-1V2-KAFKA-DEPLOY-DIAGNOSIS.md CLAUDE.md
+docs/factory-v2/SCALE-READINESS-15-200.md CLAUDE.md
+docs/factory-v2/reviews/DATASET-PROVIDER-REVIEW-1.md CLAUDE.md
+docs/factory-v2/reviews/DC1V2-PRESIGN-CACHE-BOUND-REVIEW-1.md CLAUDE.md
+docs/factory-v2/reviews/F02-PATHA-DC1V2-REBIND-REVIEW-1.md CLAUDE.md
+docs/factory-v2/reviews/F04-LIFECYCLE-FIX-INDEPENDENT-REVIEW-1.md CLAUDE.md
+docs/factory-v2/reviews/F04-OPTION-A-INDEPENDENT-REVIEW-1.md CLAUDE.md
+docs/factory-v2/reviews/F04-PG-ROUTE-FIX-INDEPENDENT-REVIEW-1.md CLAUDE.md
+docs/factory-v2/reviews/LAB-SCOPE-9-TOOLING-REVIEW-1.md CLAUDE.md
+docs/factory-v2/reviews/LIFT-F02-MTA-1-DRAFT-72427B7-R2-REVIEW.md CLAUDE.md
+docs/factory-v2/reviews/LIFT-F02-MTA-1-DRAFT-72427B7-REVIEW.md CLAUDE.md
+docs/factory-v2/reviews/LIFT-F04-DRAFT-72427B7-R2-REVIEW.md CLAUDE.md
+docs/factory-v2/reviews/LIFT-F04-DRAFT-72427B7-R3-REVIEW.md CLAUDE.md
+docs/factory-v2/reviews/LIFT-F04-DRAFT-72427B7-REVIEW.md CLAUDE.md
+docs/factory-v2/reviews/LIFT-F04-DRAFT-REVIEW-2-GOVERNANCE.md CLAUDE.md
+docs/factory-v2/reviews/LIFT-F04-DRAFT-REVIEW.md CLAUDE.md
+# (b) 23 quotations of control-plane files as they were at the merge base and still are at the ODYS tip. Only the Factory
+#     side changed these files and the result takes the Factory bytes (`force factory` rules). Each document is
+#     byte-identical in the base, both tips and the result.
+docs/factory-v2/P7-AUTHORIZATION-PACKAGE.md ops/factory/v2/campaign.py
+docs/factory-v2/PATHA-CONTROL-PLANE.md ops/factory/v2/handoff_check.py
+docs/factory-v2/PATHA-CONTROL-PLANE.md ops/factory/v2/rules/f02_lane.py
+docs/factory-v2/reviews/F04-LIFECYCLE-FIX-INDEPENDENT-REVIEW-1.md ops/factory/v2/factory_episode.py
+docs/factory-v2/reviews/LIFT-F02-MTA-1-DRAFT-72427B7-R2-REVIEW.md ops/factory/v2/planner.py
+docs/factory-v2/reviews/LIFT-F02-MTA-1-DRAFT-72427B7-R2-REVIEW.md ops/factory/v2/rules/f02_lane.py
+docs/factory-v2/reviews/LIFT-F02-MTA-1-DRAFT-72427B7-R2-REVIEW.md ops/factory/v2/rules/f02_path_a.py
+docs/factory-v2/reviews/LIFT-F02-MTA-1-DRAFT-72427B7-REVIEW.md ops/factory/v2/campaign.py
+docs/factory-v2/reviews/LIFT-F02-MTA-1-DRAFT-72427B7-REVIEW.md ops/factory/v2/factory_cli.py
+docs/factory-v2/reviews/LIFT-F02-MTA-1-DRAFT-72427B7-REVIEW.md ops/factory/v2/factory_episode.py
+docs/factory-v2/reviews/LIFT-F02-MTA-1-DRAFT-72427B7-REVIEW.md ops/factory/v2/family_inputs.py
+docs/factory-v2/reviews/LIFT-F02-MTA-1-DRAFT-72427B7-REVIEW.md ops/factory/v2/handoff_check.py
+docs/factory-v2/reviews/LIFT-F02-MTA-1-DRAFT-72427B7-REVIEW.md ops/factory/v2/rules/f02_lane.py
+docs/factory-v2/reviews/LIFT-F02-MTA-1-DRAFT-72427B7-REVIEW.md ops/factory/v2/rules/f02_path_a.py
+docs/factory-v2/reviews/LIFT-F04-DRAFT-72427B7-R2-REVIEW.md ops/factory/v2/campaign.py
+docs/factory-v2/reviews/LIFT-F04-DRAFT-72427B7-R2-REVIEW.md ops/factory/v2/factory_episode.py
+docs/factory-v2/reviews/LIFT-F04-DRAFT-72427B7-R3-REVIEW.md ops/factory/v2/campaign.py
+docs/factory-v2/reviews/LIFT-F04-DRAFT-72427B7-R3-REVIEW.md ops/factory/v2/factory_episode.py
+docs/factory-v2/reviews/LIFT-F04-DRAFT-72427B7-REVIEW.md ops/factory/v2/campaign.py
+docs/factory-v2/reviews/LIFT-F04-DRAFT-REVIEW-2-GOVERNANCE.md ops/factory/v2/campaign.py
+docs/factory-v2/reviews/LIFT-F04-DRAFT-REVIEW-3-DELTA.md ops/factory/v2/campaign.py
+docs/factory-v2/reviews/LIFT-F04-DRAFT-REVIEW.md ops/factory/v2/campaign.py
+docs/factory-v2/reviews/SUCCESSOR-72427B7-OPERATOR-SCRIPTS-REVIEW-1.md ops/factory/v2/operator/tests/lib.sh
+# (c) 5 more quotations of the same kind in two documents that the Factory side itself edited after the base without
+#     touching these quotations (the ODYS tip has the base bytes of both documents; the result takes the Factory bytes).
+docs/factory-v2/COMPOUND-RECOVERY-EVAL-DC1V2.md ops/factory/v2/evaluator/compound_recovery_dc1.py
+docs/factory-v2/COMPOUND-RECOVERY-EVAL-DC1V2.md ops/factory/v2/operator/ADOPT-EVAL-COMPOUND-RECOVERY-DC1V2.sh
+docs/factory-v2/COMPOUND-RECOVERY-EVAL-DC1V2.md ops/factory/v2/rules/f02_lane.py
+docs/factory-v2/OPERATOR-SCRIPTS.md ops/factory/v2/campaign.py
+docs/factory-v2/OPERATOR-SCRIPTS.md ops/factory/v2/factory_cli.py

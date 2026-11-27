@@ -1,0 +1,17 @@
+# ODYS local build and test outputs (never committed)
+node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/
+*.tsbuildinfo
+# bundles, keys and evidence always live outside the repository
+*.key
+odys-data/
+# Go binaries built in the module root (go build ./cmd/<name>)
+/odys-approve
+/odys-brain-server
+/odys-eval-server
+/odys-export
+
+# Go test binaries (go test -c)
+*.test

@@ -1,0 +1,35 @@
+{
+  "schema": "arena.factory.campaign-selector-config.v1",
+  "selector_version": "arena.factory.campaign-selector.v1",
+  "program": "autonomous-aiops",
+  "campaign_id": "D7F4_QUALIFICATION_CAMPAIGN_V1",
+  "classification": "FACTORY_V4_QUALIFICATION_CAMPAIGN",
+  "runtime_cohort_id": "kind-arena-day6-16vcpu",
+  "dataset_quality_contract": "v2",
+  "generation_config_version": "v4",
+  "world_schema_version": "v1",
+  "deployment": {
+    "profile_name": "kind-local",
+    "cluster_cpu_milli": 12000,
+    "cluster_memory_mib": 48128,
+    "cluster_pods": 165
+  },
+  "seed_domain": {
+    "start": 7000000,
+    "size": 1000000,
+    "basis": "[7000000, 8000000) holds no seed of the Day-6 exclusion registry (sealed 2026-10-01, 39780 seeds, 0 in this range) and no Factory-v4 qualification or canary seed (900000-900099, 2000000-2000199); no other campaign draws from it"
+  },
+  "excluded_seeds": [],
+  "tranches": [
+    {
+      "name": "G0_FIRST_INCLUDE_QUALIFICATION_TRANCHE",
+      "generation_first": 0,
+      "generation_last": 0,
+      "distribution_claim": "QUALIFICATION_TRANCHE_NOT_PRODUCTION_DISTRIBUTION",
+      "regimes": ["small_sparse", "small_dense", "medium_mixed"],
+      "load_profiles": ["HEALTHY_LOW", "HEALTHY_NORMAL"],
+      "seeds_per_regime": 8,
+      "rationale": "First INCLUDE proof on the 16-vCPU cohort: the three regimes the Day-6 campaign ran live on this cohort and the two lowest steady load tiers. Eligibility is the unchanged Factory-v4 rule (factory.QualifyWorld: emitted, capacity-safe, profile ELIGIBLE and capacity-admitted) plus the deploy path's cluster-free admission against this cohort's declared capacity. The large regimes, HEALTHY_HIGH and the burst/pressure profiles are excluded from this tranche only; it is not the production campaign distribution."
+    }
+  ]
+}

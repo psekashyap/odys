@@ -1,0 +1,135 @@
+{
+  "schema": "arena.dataset.manifest.v1",
+  "episode_id": "ep-cre-e3v10-broken-0001",
+  "catalogue_id": "E3/v10",
+  "catalogue_version": 0,
+  "scenario_shape": "E3",
+  "scenario_version": 10,
+  "scenario_digest": "sha256:cb229a2348052b887ab8714842681e8ff14449502b2f581fd92dd40b5f270e79",
+  "episode_seed": 820000002,
+  "window_start": "2026-09-01T12:00:02.65199375Z",
+  "window_end": "2026-09-01T12:12:02.65199375Z",
+  "provenance": {
+    "source_revision": "dd843a6a63bba2dec26fe3a87ca237f022736644-SCRATCH-HARNESS",
+    "source_modified": false,
+    "gate_sha256": "",
+    "go_version": "",
+    "runtime_image": "",
+    "runtime_image_digest": "",
+    "world_seed": 0,
+    "world_profile": "",
+    "generator_sha": "",
+    "cluster_uid": "",
+    "config_sha256": ""
+  },
+  "brainview_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "truth_seal": "sha256:49051abea2dc90dafd0479562bf1c556104b25a090548a26f398a60c0c8d6c5a",
+  "archive_sha256": "9e6c52e79cc921022018dc5eb0444bbd845bc63b8e643f5a35bb76dac9f0258d",
+  "archive_complete": true,
+  "episode_state": "ARCHIVED",
+  "cleanup_state": "COMPLETE",
+  "phases": {
+    "policy_version": "arena.phase-policy.v1",
+    "policy_digest": "f87978343d3fdc853e7b462cd6604c7d685419c1db74143608cfe43973a5a8fd",
+    "policy": {
+      "baseline_consecutive": 1,
+      "baseline_poll_ns": 15000000000,
+      "baseline_timeout_ns": 300000000000,
+      "healthy_min_observation_ns": 120000000000,
+      "effect_min_evidence_ns": 60000000000,
+      "effect_consecutive": 2,
+      "effect_poll_ns": 15000000000,
+      "recovery_min_evidence_ns": 20000000000,
+      "recovery_consecutive": 3,
+      "recovery_poll_ns": 10000000000
+    },
+    "episode_start": "2026-09-01T12:00:02.57415625Z",
+    "episode_end": "2026-09-01T12:07:37.70588625Z",
+    "episode_duration_ns": 455131730000,
+    "baseline": {
+      "phase": "BASELINE",
+      "start": "2026-09-01T12:00:02.57415625Z",
+      "end": "2026-09-01T12:00:02.575051Z",
+      "duration_ns": 894750,
+      "stop_reason": "MINIMUM_EVIDENCE_AND_STABLE",
+      "criterion": "ADMITTED",
+      "samples": 1,
+      "consecutive": 1
+    },
+    "observation": {
+      "phase": "OBSERVATION",
+      "start": "2026-09-01T12:00:02.65199375Z",
+      "end": "2026-09-01T12:07:37.70588625Z",
+      "duration_ns": 455053892500,
+      "stop_reason": "FAULT_PHASES_COMPLETE",
+      "criterion": "FAULT_PHASES_COMPLETE",
+      "samples": 0,
+      "consecutive": 0
+    },
+    "faults": [
+      {
+        "fault_id": "F-REDIS-LATENCY",
+        "applied_at": "2026-09-01T12:02:58.4552655Z",
+        "cleared_at": "2026-09-01T12:06:55.65199375Z",
+        "effect": {
+          "phase": "EFFECT",
+          "start": "2026-09-01T12:02:58.4552655Z",
+          "end": "2026-09-01T12:06:55.65199375Z",
+          "duration_ns": 237196728250,
+          "stop_reason": "TARGET_CLEARED",
+          "criterion": "OBSERVED",
+          "samples": 0,
+          "consecutive": 0
+        },
+        "recovery": {
+          "phase": "RECOVERY",
+          "start": "2026-09-01T12:06:55.65199375Z",
+          "end": "2026-09-01T12:07:36.18887575Z",
+          "duration_ns": 40536882000,
+          "stop_reason": "RECOVERY_ESTABLISHED",
+          "criterion": "RECOVERED",
+          "samples": 3,
+          "consecutive": 3
+        }
+      },
+      {
+        "fault_id": "F-POD-CRASH",
+        "applied_at": "2026-09-01T12:04:58.95484225Z",
+        "cleared_at": "2026-09-01T12:05:00.84440725Z",
+        "effect": {
+          "phase": "EFFECT",
+          "start": "2026-09-01T12:04:58.95484225Z",
+          "end": "2026-09-01T12:06:14.2140765Z",
+          "duration_ns": 75259234250,
+          "stop_reason": "EFFECT_ESTABLISHED",
+          "criterion": "OBSERVED",
+          "samples": 2,
+          "consecutive": 2
+        },
+        "recovery": {
+          "phase": "RECOVERY",
+          "start": "2026-09-01T12:06:14.2140765Z",
+          "end": "2026-09-01T12:07:14.381056Z",
+          "duration_ns": 60166979500,
+          "stop_reason": "PHASE_TIMEOUT",
+          "criterion": "RECOVERY_NOT_OBSERVED",
+          "samples": 5,
+          "consecutive": 0
+        },
+        "recovery_anchor": "EFFECT_END",
+        "recovery_mode": "CONTROLLER_RECONCILE"
+      }
+    ]
+  },
+  "decision": {
+    "disposition": "NOT_TRAINABLE",
+    "reasons": [
+      "EXPECTATION_MISMATCH",
+      "FACTORY_NOT_QUALIFIED",
+      "WORKLOAD_NOT_OBSERVED"
+    ]
+  },
+  "diagnostics": [
+    "verify: fault F-POD-CRASH recovery RECOVERY_NOT_OBSERVED, want RECOVERED\nunexpected findings [recovery_not_observed]"
+  ]
+}

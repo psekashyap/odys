@@ -1,0 +1,69 @@
+{
+ "artifact": {
+  "hash_verified": true,
+  "inventory_sha256": "4d75c509d66434319d14b8ded1b305f156d22bb1efe810a3358559be8d30517e",
+  "path": "research/ml5/ML4/candidates/M1-RULES-V2-SC-CORE-N2R/detector.joblib",
+  "sha256": "e7951d96c9bfaf08259107c5501795486fb9a424cab692e0c605b37175335686"
+ },
+ "binding": {
+  "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+  "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+  "observed_through": "2026-01-01T00:06:21Z",
+  "subject": {
+   "id": "svc-002",
+   "kind": "SERVICE"
+  },
+  "window": {
+   "from": "2026-01-01T00:06:06Z",
+   "to": "2026-01-01T00:06:21Z"
+  }
+ },
+ "contributions": {
+  "method": null,
+  "supported": false,
+  "values": []
+ },
+ "data_quality": {
+  "cadence_ok": false,
+  "missing_fraction": 0.8888888888888888
+ },
+ "data_state": "SYNTHETIC",
+ "feature_record": {
+  "content_sha256": "9a3954ba52b7c08170b7d89dab193b6a147d867150b32c8c149982b6e8392245",
+  "contract_id": "M1-RULES-V2-SC-CORE-N2R.features",
+  "feature_record_id": "fr-test-rev2-svc-002-w5"
+ },
+ "mode": "SHADOW",
+ "not_scoreable": {
+  "detail": "Mac x86_64 -> Linux reproduction is not verified (SIX-STREAM-INVENTORY shadow_readiness)",
+  "reason": "GOLDEN_VECTOR_PARITY_UNVERIFIED"
+ },
+ "produced_at": "2026-11-14T10:02:02Z",
+ "runtime": {
+  "duration_ms": 3.5,
+  "packages": {},
+  "platform": "linux-x86_64",
+  "python": "3.12.3",
+  "started_at": "2026-11-14T10:02:02Z"
+ },
+ "schema": "odys.model.score.v1",
+ "score": null,
+ "score_id": "sc-test-rev2-m1-svc-002-w5",
+ "seal": {
+  "content_sha256": "c13e2152b44e57913188e0ed8508a6806ee13977417168f8e3931bc8d0fd5a5b",
+  "method": "sha256-canonical-json-without-seal"
+ },
+ "status": "NOT_SCOREABLE",
+ "stream": {
+  "direction": "HIGHER_IS_MORE_ANOMALOUS",
+  "frozen_candidate_id": "M1-RULES-V2-SC-CORE-N2R",
+  "kind": "RULES",
+  "stream_id": "M1"
+ },
+ "threshold": {
+  "defined": true,
+  "source": "1% grouped 5-fold train-OOF",
+  "value": 2.3091568218946774
+ },
+ "verdict": null
+}

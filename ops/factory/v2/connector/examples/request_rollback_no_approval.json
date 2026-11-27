@@ -1,0 +1,27 @@
+{
+ "action": {
+  "params": {},
+  "type": "rollback"
+ },
+ "authorization_context": {
+  "principal": "odys-brain"
+ },
+ "correlation": {
+  "experiment_id": "x-abc123",
+  "incident_id": "inc-1"
+ },
+ "decision_id": "dec-0004",
+ "evidence_ref": "odys-api:/api/v1/factory/experiments/x-abc123/telemetry",
+ "idempotency_key": "idem-0004",
+ "issued_at": "2026-11-03T00:06:50Z",
+ "requested_mode": "AUTO_RECOVER",
+ "schema": "odys.factory.v2.brain-request.v1",
+ "target": {
+  "namespace": "shop",
+  "workload": {
+   "kind": "deployment",
+   "name": "checkout"
+  }
+ },
+ "ttl_s": 300
+}

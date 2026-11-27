@@ -1,0 +1,184 @@
+{
+ "api_version": "odys.factory.v2.api.v1",
+ "dependency_health": [
+  {
+   "error_ratio_window": 0.0,
+   "requests": 314,
+   "service_slot": "svc-000"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 158,
+   "service_slot": "svc-001"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 315,
+   "service_slot": "svc-002"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 315,
+   "service_slot": "svc-003"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 2306,
+   "service_slot": "svc-004"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 946,
+   "service_slot": "svc-005"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 315,
+   "service_slot": "svc-006"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 98,
+   "service_slot": "svc-007"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 316,
+   "service_slot": "svc-008"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 315,
+   "service_slot": "svc-009"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 314,
+   "service_slot": "svc-010"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 316,
+   "service_slot": "svc-011"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 1045,
+   "service_slot": "svc-012"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 96,
+   "service_slot": "svc-013"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 159,
+   "service_slot": "svc-014"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 1046,
+   "service_slot": "svc-015"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 315,
+   "service_slot": "svc-016"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 315,
+   "service_slot": "svc-017"
+  },
+  {
+   "error_ratio_window": 0.018582541054451167,
+   "requests": 2314,
+   "service_slot": "svc-018"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 316,
+   "service_slot": "svc-019"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 315,
+   "service_slot": "svc-020"
+  },
+  {
+   "error_ratio_window": 0.0,
+   "requests": 315,
+   "service_slot": "svc-021"
+  }
+ ],
+ "id": "x-ac88ed1ce4905401681ce0b7",
+ "interval_s": 15,
+ "references": {
+  "brainview": null
+ },
+ "series": [
+  {
+   "name": "error_ratio",
+   "points": [
+    [
+     "2026-11-03T16:40:35Z",
+     null,
+     null
+    ],
+    [
+     "2026-11-03T16:40:50Z",
+     null,
+     null
+    ],
+    [
+     "2026-11-03T16:41:05Z",
+     null,
+     null
+    ],
+    [
+     "2026-11-03T16:41:20Z",
+     null,
+     null
+    ]
+   ],
+   "truncated": false,
+   "unit": "ratio"
+  },
+  {
+   "name": "request_rate",
+   "points": [
+    [
+     "2026-11-03T16:40:35Z",
+     null
+    ],
+    [
+     "2026-11-03T16:40:50Z",
+     null
+    ],
+    [
+     "2026-11-03T16:41:05Z",
+     null
+    ],
+    [
+     "2026-11-03T16:41:20Z",
+     null
+    ]
+   ],
+   "truncated": false,
+   "unit": "per_second"
+  }
+ ],
+ "symptoms": [
+  {
+   "first_seen": "2026-11-03T16:50:35Z",
+   "last_seen": "2026-11-03T16:51:50Z",
+   "signal": "error_ratio"
+  }
+ ],
+ "window": {
+  "end": "2026-11-03T16:57:20Z",
+  "length_s": 1020,
+  "start": "2026-11-03T16:40:20Z"
+ }
+}

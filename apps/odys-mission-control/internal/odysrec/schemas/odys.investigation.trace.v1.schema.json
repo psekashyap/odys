@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.investigation.trace.v1",
+  "title": "Brain investigation trace",
+  "description": "The bounded, read-only investigation rounds behind one Brain decision: every query, its result hash, the evidence it produced and each hypothesis update. Sealed before the decision is sealed.",
+  "x-odys-contract": "odys.investigation.trace.v1",
+  "x-odys-plane": "brain",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "trace_id", "incident_id", "decision_id", "data_state", "budget", "rounds", "termination", "started_at", "ended_at", "seal"],
+  "properties": {
+    "schema": {"const": "odys.investigation.trace.v1"},
+    "trace_id": {"$ref": "#/$defs/name"},
+    "incident_id": {"$ref": "#/$defs/name"},
+    "decision_id": {"$ref": "#/$defs/name"},
+    "data_state": {"enum": ["LIVE", "REPLAY", "SYNTHETIC"]},
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_rounds", "max_queries", "max_wall_s", "read_only"],
+      "properties": {
+        "max_rounds": {"type": "integer", "minimum": 1},
+        "max_queries": {"type": "integer", "minimum": 1},
+        "max_wall_s": {"type": "number", "exclusiveMinimum": 0},
+        "read_only": {"const": true}
+      }
+    },
+    "rounds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["round", "started_at", "queries", "hypothesis_updates"],
+        "properties": {
+          "round": {"type": "integer", "minimum": 1},
+          "started_at": {"$ref": "#/$defs/ts"},
+          "queries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["query_id", "kind", "target", "read_only", "purpose_hypothesis_ids", "result_sha256", "result_summary", "evidence_ids"],
+              "properties": {
+                "query_id": {"$ref": "#/$defs/name"},
+                "kind": {"enum": ["METRIC_RANGE", "LOG_SEARCH", "TRACE_LOOKUP", "K8S_STATUS", "MODEL_SCORE_LOOKUP", "TOPOLOGY"]},
+                "target": {"type": "string", "minLength": 1},
+                "read_only": {"const": true},
+                "purpose_hypothesis_ids": {"type": "array", "items": {"$ref": "#/$defs/name"}},
+                "result_sha256": {"$ref": "#/$defs/sha256"},
+                "result_summary": {"type": "string"},
+                "evidence_ids": {"type": "array", "items": {"$ref": "#/$defs/name"}}
+              }
+            }
+          },
+          "hypothesis_updates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["hypothesis_id", "prior", "posterior", "reason", "evidence_ids"],
+              "properties": {
+                "hypothesis_id": {"$ref": "#/$defs/name"},
+                "prior": {"type": "number", "minimum": 0, "maximum": 1},
+                "posterior": {"type": "number", "minimum": 0, "maximum": 1},
+                "reason": {"type": "string", "minLength": 1},
+                "evidence_ids": {"type": "array", "items": {"$ref": "#/$defs/name"}}
+              }
+            }
+          }
+        }
+      }
+    },
+    "termination": {"enum": ["CONFIDENT", "BUDGET_EXHAUSTED", "NO_FURTHER_QUERIES", "INSUFFICIENT_EVIDENCE"]},
+    "started_at": {"$ref": "#/$defs/ts"},
+    "ended_at": {"$ref": "#/$defs/ts"},
+    "seal": {"$ref": "#/$defs/seal"}
+  },
+  "$defs": {
+    "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/#+-]{0,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "ts": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z$"},
+    "seal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "content_sha256"],
+      "properties": {
+        "method": {"const": "sha256-canonical-json-without-seal"},
+        "content_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  }
+}

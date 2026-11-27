@@ -1,0 +1,8 @@
+{
+  "schema": "day8-live02.guard-result.v1",
+  "step": "D8LV3-S1-E2-A1",
+  "namespace": "arena-d8c2-5df827913258",
+  "outcome": "EXPERIMENT_EXITED",
+  "cleanup_verified": true,
+  "ledger_head_sha256": "b23689c44730f6bb1ddb96e20b266285862be1ca48ce080202a62670f6151f14"
+}

@@ -1,0 +1,14 @@
+{
+  "schema": "day8-live02.guard-result.v1",
+  "step": "D9A5-FIXTURE-BREACH-IMAGE-IDENTITY",
+  "namespace": "arena-d9a5-fixture",
+  "outcome": "ABORTED",
+  "breaches": {
+    "image_identity": [
+      "example/wrong@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    ]
+  },
+  "experiment_stop": "unwound",
+  "cleanup_verified": true,
+  "ledger_head_sha256": "2fa287c983716e2a7d76bdea4c3ed8a4e1449f3ab1d90ded18902df85413e133"
+}

@@ -1,0 +1,23 @@
+{
+  "params": {
+    "F-POD-CRASH": {
+      "pod_count": 1
+    }
+  },
+  "phase_sec": 30,
+  "qualification_attempt_id": "gatea-0000000000000000000000000000000000000000000000000000000000000000",
+  "qualify": {
+    "F-POD-CRASH": "target/g3-gatea"
+  },
+  "targets": {
+    "target/g3-gatea": {
+      "container": "arena-node",
+      "deployment": "svc-003",
+      "kind": "kubernetes",
+      "namespace": "arena-d8lv3-0aab6cac5559",
+      "pod": "svc-003-5d8f7c9b6-g0001",
+      "probe_url": "http://127.0.0.1:1/work",
+      "replacement_timeout_sec": 180
+    }
+  }
+}

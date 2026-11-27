@@ -1,0 +1,60 @@
+{
+ "note": "C-F04 golden STATUSES only (LEAD anti-churn rule, FAMILY-REDERIVE-2e8e14e): statuses, refusal classes and which datastores re-plan; every number derived from fixture series (windows, rates, Tl, update_share, hold) is recomputed or bounded in the test.",
+ "replanned": {
+  "large": {
+   "replanned_ok": {
+    "ds-pg-0": true,
+    "ds-pg-1": false
+   },
+   "result": {
+    "refusal_class": null,
+    "status": "REQUIREMENTS"
+   }
+  },
+  "unseen": {
+   "replanned_ok": {
+    "pg-main": true
+   },
+   "result": {
+    "refusal_class": null,
+    "status": "REQUIREMENTS"
+   }
+  }
+ },
+ "retries_3": {
+  "refusal_class": null,
+  "status": "REQUIREMENTS"
+ },
+ "shared": {
+  "large": {
+   "no_policy": {
+    "refusal_class": "MECHANISM",
+    "status": "REFUSED"
+   },
+   "policy": {
+    "refusal_class": "MECHANISM",
+    "status": "REFUSED"
+   }
+  },
+  "small": {
+   "no_policy": {
+    "refusal_class": null,
+    "status": "REQUIREMENTS"
+   },
+   "policy": {
+    "refusal_class": null,
+    "status": "REQUIREMENTS"
+   }
+  },
+  "unseen": {
+   "no_policy": {
+    "refusal_class": "MECHANISM",
+    "status": "REFUSED"
+   },
+   "policy": {
+    "refusal_class": "MECHANISM",
+    "status": "REFUSED"
+   }
+  }
+ }
+}

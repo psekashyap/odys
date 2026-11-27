@@ -1,0 +1,12 @@
+{
+  "schema": "day8-live02.guard-result.v1",
+  "step": "D9A5-FIXTURE-BREACH-RETRY-RPS",
+  "namespace": "arena-d9a5-fixture",
+  "outcome": "ABORTED",
+  "breaches": {
+    "retry_rps": 44.0
+  },
+  "experiment_stop": "unwound",
+  "cleanup_verified": true,
+  "ledger_head_sha256": "fad998e9d033456ad115f4cf0d580c1e96db6a6ec681a96d5337e279709908b1"
+}

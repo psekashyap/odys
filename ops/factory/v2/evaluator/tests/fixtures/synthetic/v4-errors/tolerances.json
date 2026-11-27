@@ -1,0 +1,155 @@
+{
+ "baseline": {
+  "max_non2xx_ratio": 0.05,
+  "max_queue_depth": 5,
+  "min_requests_per_second": 0.5,
+  "require_targets_up": true
+ },
+ "baseline_reference": "EPISODE_INTERNAL_V1",
+ "campaign_id": "V2-SYNTHETIC-FIXTURES",
+ "cluster_uid": "00000000-0000-4000-8000-000000000001",
+ "content_sha256": "3c470c4e99c815e51831e039e6a52ba29f7b50c693787769593c9480db5d5160",
+ "contract": "arena.d9.q01.v4",
+ "derivation": {
+  "derivation_sha256": "e367817adbd7f7a7d768507f7cdbfabe31897604360c40fcd97f034a28a1401e",
+  "frozen_at": "2027-01-15T08:05:00Z",
+  "policy_sha256": "3f78f89f89b81d06b0d201a8d9f3c993801bf151cf713e298d83543b50fd85f8"
+ },
+ "families": {
+  "F-ERROR-RATE": {
+   "effect": [
+    {
+     "check": {
+      "alpha_allocated": {
+       "design_alpha": 0.05,
+       "family_alpha": 0.05,
+       "holm_family": "binom",
+       "m": 1,
+       "rank_rule": "holm_stepdown"
+      },
+      "direction": "increase",
+      "h0": "H0 of f03_c4",
+      "h1": "H1 of f03_c4",
+      "histogram_resolution": {
+       "applies": false,
+       "bounds_s": null
+      },
+      "id": "f03_c4",
+      "n_effective_inflation": 1.4,
+      "n_required": {
+       "unit": "requests",
+       "value": 100
+      },
+      "test": "binomial_upper"
+     },
+     "metric": "target_non2xx_exact_binomial",
+     "op": ">=",
+     "value": 0.1
+    },
+    {
+     "check": {
+      "alpha_allocated": {
+       "design_alpha": 0.05,
+       "family_alpha": 0.05,
+       "holm_family": "thr",
+       "m": 1,
+       "rank_rule": "bonferroni"
+      },
+      "direction": "increase",
+      "h0": "H0 of f03_delta",
+      "h1": "H1 of f03_delta",
+      "histogram_resolution": {
+       "applies": false,
+       "bounds_s": null
+      },
+      "id": "f03_delta",
+      "n_effective_inflation": 1.4,
+      "n_required": {
+       "unit": "requests",
+       "value": 100
+      },
+      "test": "threshold"
+     },
+     "metric": "target_non2xx_ratio_delta",
+     "op": ">=",
+     "value": 0.2
+    }
+   ],
+   "effect_window": {
+    "end_offset_seconds": 0,
+    "from": "applied",
+    "start_offset_seconds": 15,
+    "to": "cleared"
+   },
+   "recovery": [
+    {
+     "check": {
+      "alpha_allocated": {
+       "design_alpha": 0.05,
+       "family_alpha": 0.05,
+       "holm_family": "rec",
+       "m": 1,
+       "rank_rule": "bonferroni"
+      },
+      "direction": "decrease",
+      "h0": "H0 of f03_band",
+      "h1": "H1 of f03_band",
+      "histogram_resolution": {
+       "applies": false,
+       "bounds_s": null
+      },
+      "id": "f03_band",
+      "n_effective_inflation": 1.4,
+      "n_required": {
+       "unit": "requests",
+       "value": 100
+      },
+      "p0": 0.0,
+      "test": "binomial_band"
+     },
+     "metric": "target_non2xx_exact_binomial",
+     "op": "<=",
+     "value": 0.02
+    }
+   ]
+  }
+ },
+ "post_recovery": {
+  "non2xx_abs_delta": 0.01,
+  "p95_rel_delta": 0.25,
+  "queue_depth_add": 5,
+  "queue_depth_factor": 2,
+  "require_targets_up": true
+ },
+ "pre_injection": {
+  "non2xx_abs_delta": 0.005,
+  "p95_rel_delta": 0.25,
+  "queue_depth_add": 5,
+  "queue_depth_factor": 2,
+  "require_targets_up": true
+ },
+ "preregistered_at": "2027-01-15T07:00:00Z",
+ "preregistered_by": "Synthetic Fixture Author",
+ "recovery_observation": {
+  "start_offset_seconds": 20
+ },
+ "schema": "arena.d9.q01-tolerances.v4",
+ "shape": {
+  "fault_count": 1,
+  "scenario_shape": "E2"
+ },
+ "status": "PREREGISTERED",
+ "telemetry": {
+  "max_gap_seconds": 15,
+  "min_samples": 4
+ },
+ "timing": {
+  "max_clock_skew_seconds": 1,
+  "min_baseline_seconds": 120,
+  "min_effect_seconds": 20,
+  "min_gate_a_gap_seconds": 120,
+  "min_pre_injection_seconds": 60,
+  "min_recovery_seconds": 20,
+  "pre_injection_seconds": 180
+ }
+}

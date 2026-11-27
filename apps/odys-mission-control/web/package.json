@@ -1,0 +1,48 @@
+{
+  "name": "odys-mission-control-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "ODYS Mission Control web application (read-only; served by odys-brain-server / odys-eval-server)",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "dev": "vite --port 5180 --strictPort --host 127.0.0.1",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -b --pretty false",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run",
+    "gen:api": "openapi-typescript ../api/openapi.yaml -o src/api/schema.gen.ts",
+    "check:api": "openapi-typescript ../api/openapi.yaml -o node_modules/.tmp/schema.gen.ts && diff -q node_modules/.tmp/schema.gen.ts src/api/schema.gen.ts",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "1.1.8",
+    "@fontsource-variable/inter": "5.3.0",
+    "@fontsource-variable/jetbrains-mono": "5.3.0",
+    "@tanstack/react-query": "5.104.2",
+    "@tanstack/react-virtual": "3.14.17",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "uplot": "1.6.32"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.10.2",
+    "@eslint/js": "9.39.5",
+    "@playwright/test": "1.63.0",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "22.20.5",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "5.2.0",
+    "eslint": "9.39.5",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "16.5.0",
+    "jsdom": "26.1.0",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.71.2",
+    "vite": "7.3.7",
+    "vitest": "3.2.7"
+  }
+}

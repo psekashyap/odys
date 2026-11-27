@@ -1,0 +1,9 @@
+{
+    "api_version": "odys.factory.v2.api.v1",
+    "brain_connected": false,
+    "brain_writers": 0,
+    "experiments": 1,
+    "factory_auto_remediation_configured": true,
+    "server_revision": 2,
+    "server_time": "2026-11-03T20:28:43Z"
+}

@@ -1,0 +1,2797 @@
+{
+  "schema": "arena.factory.d9-g1-g36-worlds.v1",
+  "note": "The 36 D7F4_BOUNDED_16VCPU_CAMPAIGN_V1 G1-G36 selected worlds with their sealed fingerprints and world bundle SHA-256, read-only extraction from each generation's selection/FREEZE.json in the immutable corpus freeze (source_sha256 pins the bytes).",
+  "freeze_root": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1",
+  "freeze_sha256sums_sha256": "038bd5dddc52703e8e5b3b6aceba8bb4a1504ee0044dfee82d9f04cff37f3de5",
+  "worlds": [
+    {
+      "world_id": "ep-5e00002f5e5e5e5e5e5e",
+      "campaign_generation": 1,
+      "regime": "small_sparse",
+      "seed": 8269939,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000001/selection/FREEZE.json",
+      "source_sha256": "1b75c064daf62e4f89318df4f42dfc90d148dd7799b14b588211b5819cf81f0a",
+      "world_bundle_sha256": "6477c122f0792071ac95f132c0d0247b0731b02d5e2f0c1280231843d1cfbfd6",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "f70d55b0bd33da387ad80528fbc7b1c7b1f2a71f540c20dce52c3a0a68f4384c",
+        "normalized_topology_fingerprint": "0a6a44fa14f9fa88b6eaf96f611a7fd37008c4b8edc1471775e1839a5348d3c6",
+        "features": {
+          "service_count": 24,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 40,
+          "sync_edge_count": 35,
+          "async_edge_count": 5,
+          "graph_depth": 23,
+          "max_fan_in": 5,
+          "max_fan_out": 4,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 13,
+            "2": 5,
+            "3": 2,
+            "4": 2,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 15,
+            "2": 2,
+            "3": 1,
+            "4": 5
+          },
+          "queue_count": 5,
+          "queue_backing_kinds": {
+            "redis": 5
+          },
+          "queue_fan_histogram": {
+            "1": 3,
+            "2": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "postgres": 1,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 1,
+            "2": 1,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 17,
+            "worker": 5
+          },
+          "motif_kinds": {
+            "AsyncWorker": 5,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 8,
+            "FanOut": 7,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "062dcd62d7aab6a12f6b76b604bd54bbd40cf50248d2aae459cf5230c64b564d"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000285e5e5e5e5e5e",
+      "campaign_generation": 2,
+      "regime": "small_dense",
+      "seed": 8103120,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000002/selection/FREEZE.json",
+      "source_sha256": "5406cfde364ff8b520f40606f49da0bc5350eaac13839c6ab3bb764b5d5fbff8",
+      "world_bundle_sha256": "7d392071c140051aac8731710ebdb922ea4b772ef489e8af48d767d293b0b2a7",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "bfdb5feb5a362aa3f396279f9f7f12ee6dc5df9138329dd25655831989ab80ff",
+        "normalized_topology_fingerprint": "e0c351ad26ad9ae6a77ec6d428a8204fe018be55ce99aa47d53e708ba9d128a9",
+        "features": {
+          "service_count": 29,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 59,
+          "sync_edge_count": 39,
+          "async_edge_count": 20,
+          "graph_depth": 14,
+          "max_fan_in": 5,
+          "max_fan_out": 12,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 8,
+            "2": 12,
+            "3": 4,
+            "4": 3,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 17,
+            "12": 1,
+            "2": 5,
+            "3": 1,
+            "5": 1,
+            "6": 1,
+            "8": 1
+          },
+          "queue_count": 20,
+          "queue_backing_kinds": {
+            "redis": 20
+          },
+          "queue_fan_histogram": {
+            "1": 9,
+            "2": 1,
+            "3": 1,
+            "6": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 2,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 4,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 12,
+            "worker": 14
+          },
+          "motif_kinds": {
+            "AsyncWorker": 20,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 12,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "3a6f7c7bd26fe0bb9c8277f5728c98a56fc7fea310c3e61b7282e0c9f85295ce"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000255e5e5e5e5e5e",
+      "campaign_generation": 3,
+      "regime": "small_sparse",
+      "seed": 8697275,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000003/selection/FREEZE.json",
+      "source_sha256": "7bd7911cbd4b12352b26dc2ab9f8f02492c8fc3dd4e70bd3fcd3ca768f844542",
+      "world_bundle_sha256": "9e83b01cdf1a1f58500d8b8e974c6f7cf0f6247fc5d57cdb370f6fd43c74593d",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "1235241a634ea430f7f41b7223e7902c810a9b14738125f5e75b0dc37131b829",
+        "normalized_topology_fingerprint": "cb47f83ee71060b71138f32c6a38eda412aaad4a796592f05db5ac59857872db",
+        "features": {
+          "service_count": 17,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 18,
+          "sync_edge_count": 16,
+          "async_edge_count": 2,
+          "graph_depth": 16,
+          "max_fan_in": 2,
+          "max_fan_out": 2,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 12,
+            "2": 4
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 12,
+            "2": 4
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "kafka": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 1,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 12,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 3,
+            "FanOut": 3,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "2317d45ce32af72c851058a0db2943694c579453c7425237ea5af03545d07ecc"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e00007d5e5e5e5e5e5e",
+      "campaign_generation": 4,
+      "regime": "small_dense",
+      "seed": 8797331,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000004/selection/FREEZE.json",
+      "source_sha256": "ff0c7a549fecd35ded4bedfb297d22d002eae4767d49c31e23eafd9becb1416d",
+      "world_bundle_sha256": "1a880c446b636e52fc1d698161c44fca99aafbc43d7a456228bde4bf0bdafda3",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "12d3e0a62da8c3c397604e3fe7db8d68091ff934caa11fd5d1ee00d636dbc334",
+        "normalized_topology_fingerprint": "05940a70a9cd4d4db491334fa12ec71922b94bc3a179051119be5efc996243ae",
+        "features": {
+          "service_count": 26,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 51,
+          "sync_edge_count": 33,
+          "async_edge_count": 18,
+          "graph_depth": 25,
+          "max_fan_in": 7,
+          "max_fan_out": 9,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 11,
+            "2": 6,
+            "3": 5,
+            "4": 2,
+            "7": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 14,
+            "2": 6,
+            "3": 3,
+            "9": 2
+          },
+          "queue_count": 18,
+          "queue_backing_kinds": {
+            "kafka": 18
+          },
+          "queue_fan_histogram": {
+            "1": 3,
+            "2": 1,
+            "5": 1,
+            "8": 1
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 2,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 5
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 11,
+            "worker": 13
+          },
+          "motif_kinds": {
+            "AsyncWorker": 18,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 7,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "181dc402cbc1bde7a97855ede4612e779c4592331eb383cc0fddd9b434d40d4e"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e00008c5e5e5e5e5e5e",
+      "campaign_generation": 5,
+      "regime": "medium_mixed",
+      "seed": 8383934,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000005/selection/FREEZE.json",
+      "source_sha256": "2ea2958771fd3da302555f1af5e25745e58932687a24ce7f936fbd3a2e8a965b",
+      "world_bundle_sha256": "e91b58faa37917a4596cdced9aee41994511d3a380309aeccfb9649da310d10e",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "ac943b2c73ff542875bf91d658fde2bc8152f375f4b5c2d842a0b47ca8db79cf",
+        "normalized_topology_fingerprint": "98d6bc86eebd80f8c3a69b49ec4eec8789bc756de8cd6c8fa466c03a2ce99ad3",
+        "features": {
+          "service_count": 58,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 85,
+          "sync_edge_count": 63,
+          "async_edge_count": 22,
+          "graph_depth": 29,
+          "max_fan_in": 4,
+          "max_fan_out": 6,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 35,
+            "2": 15,
+            "3": 6,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 40,
+            "2": 9,
+            "3": 3,
+            "4": 1,
+            "5": 2,
+            "6": 1
+          },
+          "queue_count": 22,
+          "queue_backing_kinds": {
+            "redis": 22
+          },
+          "queue_fan_histogram": {
+            "1": 10,
+            "2": 3,
+            "3": 2
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 6,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 10
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 35,
+            "worker": 19
+          },
+          "motif_kinds": {
+            "AsyncWorker": 22,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 9,
+            "FanOut": 9,
+            "FrontDoor": 1,
+            "SharedDatastore": 10
+          },
+          "weisfeiler_lehman_sha256": "38402d4094878be3b78acbd480c83ff298fb577aa50e967eb2f230bd2cc2a29f"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000a15e5e5e5e5e5e",
+      "campaign_generation": 6,
+      "regime": "medium_mixed",
+      "seed": 8645040,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000006/selection/FREEZE.json",
+      "source_sha256": "890575085c1e73f0a096281bfbf84da24aae700d7902a1ce2345f6fd4f79536f",
+      "world_bundle_sha256": "2edad627bfed0cc59e2867c12905f4d964c272d16dd70316d71ce441cf4e85aa",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "bce58719a536751804b887cab1e60b4405baf3dd5b4423ea335c5351420a7b4d",
+        "normalized_topology_fingerprint": "06529481ef23541dcd51f63d88259a190591888dcdc30b700ed39b26f57558da",
+        "features": {
+          "service_count": 56,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 100,
+          "sync_edge_count": 75,
+          "async_edge_count": 25,
+          "graph_depth": 28,
+          "max_fan_in": 4,
+          "max_fan_out": 12,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 24,
+            "2": 18,
+            "3": 10,
+            "4": 3
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 41,
+            "10": 1,
+            "12": 1,
+            "2": 3,
+            "3": 4,
+            "4": 2,
+            "5": 1,
+            "8": 1
+          },
+          "queue_count": 25,
+          "queue_backing_kinds": {
+            "rabbitmq": 25
+          },
+          "queue_fan_histogram": {
+            "1": 10,
+            "2": 1,
+            "3": 3,
+            "4": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 6,
+            "redis": 7
+          },
+          "datastore_sharing": {
+            "1": 7,
+            "2": 8,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 31,
+            "worker": 21
+          },
+          "motif_kinds": {
+            "AsyncWorker": 25,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 21,
+            "FanOut": 9,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "1b6209dba855facdf7d223c5790e1cd3be153af5f866eb2b7970f9168670016d"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e00008f5e5e5e5e5e5e",
+      "campaign_generation": 7,
+      "regime": "small_sparse",
+      "seed": 8354140,
+      "load_profile": "HEALTHY_HIGH",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000007/selection/FREEZE.json",
+      "source_sha256": "5f8ee7b0117109d86bfe049605a84740e34cfdda07ed725cbc68d1e62c7b0d08",
+      "world_bundle_sha256": "4bad85b8791c8995b3dfb567b75fc5d98b4f0b52c70417a7e5aba0b31c0a6c48",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "1d9d3361894623d8fc09412961a4ae58f40ddd161176cb5beb432cf5e3f31852",
+        "normalized_topology_fingerprint": "42aa28850e45fb8af93f48e206cfa156c1e092fe6bcd6dc9bb7585a79c931d75",
+        "features": {
+          "service_count": 18,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 18,
+          "sync_edge_count": 16,
+          "async_edge_count": 2,
+          "graph_depth": 17,
+          "max_fan_in": 2,
+          "max_fan_out": 2,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 14,
+            "2": 3
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 14,
+            "2": 3
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "redis": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "postgres": 1,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 13,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 2,
+            "FanOut": 1,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "44df59902452b300e44462cae964a59b61fa431212926c1d8818a575973eb2eb"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000775e5e5e5e5e5e",
+      "campaign_generation": 8,
+      "regime": "small_dense",
+      "seed": 8991444,
+      "load_profile": "HEALTHY_HIGH",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000008/selection/FREEZE.json",
+      "source_sha256": "4ed80c509d6eec4cf2039d13ee1ca9f3cca1a4efdf2d2f5e231f7d55c5314d2e",
+      "world_bundle_sha256": "96f5ca070da0ae5a2d75e1f14ee60356eb788df2aa21e4db04d02268d7a8a1a0",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "fb5d4ed7a1655bdd91b4552ae3ac944159bbc6fa32135e148a98aa09ef9fc24a",
+        "normalized_topology_fingerprint": "ca4505dbf49a363d6be31adb1a20a5a6dfc55b161fc320ddb9544df6c2ff1544",
+        "features": {
+          "service_count": 41,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 55,
+          "sync_edge_count": 38,
+          "async_edge_count": 17,
+          "graph_depth": 40,
+          "max_fan_in": 3,
+          "max_fan_out": 7,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 27,
+            "2": 9,
+            "3": 4
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 33,
+            "2": 3,
+            "3": 1,
+            "4": 2,
+            "7": 1
+          },
+          "queue_count": 17,
+          "queue_backing_kinds": {
+            "redis": 17
+          },
+          "queue_fan_histogram": {
+            "1": 4,
+            "2": 2,
+            "3": 1,
+            "6": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 2,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "2": 8
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 25,
+            "worker": 14
+          },
+          "motif_kinds": {
+            "AsyncWorker": 17,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 1,
+            "FanOut": 1,
+            "FrontDoor": 1,
+            "SharedDatastore": 8
+          },
+          "weisfeiler_lehman_sha256": "2dc0aa28f0207204f99f8e2be6a8113ccf3c0f91f8ee6af484d1bbd7d761b7f2"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0001375e5e5e5e5e5e",
+      "campaign_generation": 9,
+      "regime": "medium_mixed",
+      "seed": 8465584,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000009/selection/FREEZE.json",
+      "source_sha256": "03f68776d37ae62aa809ad7a0ae0ac16263508583ee2b52001fd96e83dd38dc5",
+      "world_bundle_sha256": "ace8bdf8df78ca8505c294bd284b7b4df84d5e1c0972237578ecf822130de974",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "2e44250f37d94c1ec06ffa70d882d46515b934e44b16fee79a0878ade8d73df3",
+        "normalized_topology_fingerprint": "47e7cf6af0f9497cf092ed7d891fc7572cacebf1411ffac7567a4963972c7019",
+        "features": {
+          "service_count": 55,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 88,
+          "sync_edge_count": 66,
+          "async_edge_count": 22,
+          "graph_depth": 27,
+          "max_fan_in": 5,
+          "max_fan_out": 11,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 32,
+            "2": 12,
+            "3": 8,
+            "5": 2
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 39,
+            "11": 1,
+            "2": 9,
+            "3": 1,
+            "5": 2,
+            "9": 1
+          },
+          "queue_count": 22,
+          "queue_backing_kinds": {
+            "redis": 22
+          },
+          "queue_fan_histogram": {
+            "1": 11,
+            "2": 3,
+            "5": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 4,
+            "redis": 4
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 8,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 33,
+            "worker": 19
+          },
+          "motif_kinds": {
+            "AsyncWorker": 22,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 12,
+            "FanOut": 9,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "c83c6c1574c3e2b6dbcec033d3f0eb7a02a34057cbb66b3af57af6b102726e5e"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000815e5e5e5e5e5e",
+      "campaign_generation": 10,
+      "regime": "medium_mixed",
+      "seed": 8874882,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000010/selection/FREEZE.json",
+      "source_sha256": "c79cdc97328aa8e6fcc94b2f7cbf95114d30d22ee2db2e9519d44069c871818d",
+      "world_bundle_sha256": "e86ecf559d2278d9a6b943320924e8d6911bdf0dff5c649e5a34da4dfd0ecee8",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "263d9ea3b489d81b9b8c3adcd8301ca1b9ce976949e8a65027399a3590e4539b",
+        "normalized_topology_fingerprint": "94bc90c1060b6bb79958b89249d24dc1af372f456824849743789edf2ba99b98",
+        "features": {
+          "service_count": 61,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 85,
+          "sync_edge_count": 62,
+          "async_edge_count": 23,
+          "graph_depth": 30,
+          "max_fan_in": 4,
+          "max_fan_out": 8,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 40,
+            "2": 15,
+            "3": 3,
+            "4": 2
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 48,
+            "2": 6,
+            "3": 1,
+            "4": 1,
+            "5": 1,
+            "7": 1,
+            "8": 1
+          },
+          "queue_count": 23,
+          "queue_backing_kinds": {
+            "rabbitmq": 23
+          },
+          "queue_fan_histogram": {
+            "1": 14,
+            "4": 1,
+            "5": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 6,
+            "postgres": 4,
+            "redis": 9
+          },
+          "datastore_sharing": {
+            "1": 9,
+            "2": 9,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 38,
+            "worker": 19
+          },
+          "motif_kinds": {
+            "AsyncWorker": 23,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 9,
+            "FanOut": 7,
+            "FrontDoor": 1,
+            "SharedDatastore": 10
+          },
+          "weisfeiler_lehman_sha256": "ba04ce1f682e28afa99f1c622df8c0400bb3832c51a4148e3910d7168a012ec7"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0001015e5e5e5e5e5e",
+      "campaign_generation": 11,
+      "regime": "small_sparse",
+      "seed": 8456670,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000011/selection/FREEZE.json",
+      "source_sha256": "3974715409e0c0a33cbc6274a5732676ddcca4f9d7a143a06317376c371152f5",
+      "world_bundle_sha256": "4dd9f09aad7bd8b5848b14ec647602c7ef95d216232a14deb7b59511093eca1e",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "35e61271aac8a22d92f4c0e162af25105aed713825a1401fdb126f359e839619",
+        "normalized_topology_fingerprint": "69f586863f07abcd2bb1152c9f2af59a597465379a0ed4602b85e5f8ca95ca87",
+        "features": {
+          "service_count": 16,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 19,
+          "sync_edge_count": 17,
+          "async_edge_count": 2,
+          "graph_depth": 15,
+          "max_fan_in": 3,
+          "max_fan_out": 3,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 10,
+            "2": 4,
+            "3": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 11,
+            "2": 2,
+            "3": 2
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "kafka": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "postgres": 1,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 2,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 11,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 3,
+            "FanOut": 3,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "584e4dcb860676ecff4476f69beefe225771203fb62b32e9d9a63a85809fe978"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000d15e5e5e5e5e5e",
+      "campaign_generation": 12,
+      "regime": "small_dense",
+      "seed": 8072607,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000012/selection/FREEZE.json",
+      "source_sha256": "c0814c6140a4caea129f7b666acfc6ec266393f3fba6e1dba052ffff3fb42554",
+      "world_bundle_sha256": "b31da6d790f4e443266a10abfc5c71fa0c0cc88bdacbb75436fc8784a8f94cbd",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "4a8550901c125993518f472a964992d4768512be100d2012cdf9011d2dbd17b5",
+        "normalized_topology_fingerprint": "0e57973ef2c7ef13c9adeaf19993b351e88cdd9338dfa97c642ce5a422d367c7",
+        "features": {
+          "service_count": 33,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 66,
+          "sync_edge_count": 45,
+          "async_edge_count": 21,
+          "graph_depth": 16,
+          "max_fan_in": 4,
+          "max_fan_out": 10,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 13,
+            "2": 6,
+            "3": 9,
+            "4": 4
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 20,
+            "10": 1,
+            "2": 6,
+            "3": 1,
+            "7": 2,
+            "9": 1
+          },
+          "queue_count": 21,
+          "queue_backing_kinds": {
+            "redis": 21
+          },
+          "queue_fan_histogram": {
+            "1": 8,
+            "2": 3,
+            "3": 1,
+            "4": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 3,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 1,
+            "2": 5,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 14,
+            "worker": 15
+          },
+          "motif_kinds": {
+            "AsyncWorker": 21,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 13,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 6
+          },
+          "weisfeiler_lehman_sha256": "cb1a66b1bdcd1e7256707c8040153aac93b2309b02173e24dc7a7f18a9e87546"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000525e5e5e5e5e5e",
+      "campaign_generation": 13,
+      "regime": "small_sparse",
+      "seed": 8695782,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000013/selection/FREEZE.json",
+      "source_sha256": "ca9e851dca1ee5760262600098b4b84bdf29289a3fbc5f78b785205b2111f211",
+      "world_bundle_sha256": "3b3099701e778e85158a4682cb693d485f60c7aeff5fc0bfa9b90cd13fca1348",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "72c2aa6adcc21955073987039bb22067037758f855bee47c740ab450979c0dc1",
+        "normalized_topology_fingerprint": "2339b1f7b6b462d94b334336f2606cb1b7db966c60c404902b3e80bbc33a42ed",
+        "features": {
+          "service_count": 23,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 27,
+          "sync_edge_count": 24,
+          "async_edge_count": 3,
+          "graph_depth": 22,
+          "max_fan_in": 5,
+          "max_fan_out": 3,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 19,
+            "2": 1,
+            "3": 1,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 17,
+            "2": 3,
+            "3": 2
+          },
+          "queue_count": 3,
+          "queue_backing_kinds": {
+            "rabbitmq": 3
+          },
+          "queue_fan_histogram": {
+            "1": 3
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "postgres": 1,
+            "redis": 5
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 17,
+            "worker": 3
+          },
+          "motif_kinds": {
+            "AsyncWorker": 3,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 2,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "ea4adc69132d810842b806e20ae1a0f63ffe8c31fdfaef87be3ae8e5498cb029"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0001425e5e5e5e5e5e",
+      "campaign_generation": 14,
+      "regime": "small_dense",
+      "seed": 8360433,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000014/selection/FREEZE.json",
+      "source_sha256": "153dcce8d1e5905bb1ba954004733bee8d5c560d4e74f91b637d21cc4b81ecd1",
+      "world_bundle_sha256": "ec513493d3142ae467a5fd61d86f47687e908077df94f41ea85e5b53b5ba5894",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "bfe7a159b184eff17dce6b73e570fdb5bc6324b40834647dcc6438b8556eb8a9",
+        "normalized_topology_fingerprint": "d8ba4de798a366b8990c957256a846b48ec2dc33a7b5e72b0798d713c9f6e7f8",
+        "features": {
+          "service_count": 34,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 90,
+          "sync_edge_count": 62,
+          "async_edge_count": 28,
+          "graph_depth": 17,
+          "max_fan_in": 6,
+          "max_fan_out": 13,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 10,
+            "2": 6,
+            "3": 7,
+            "4": 3,
+            "5": 5,
+            "6": 2
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 12,
+            "13": 1,
+            "2": 9,
+            "3": 4,
+            "4": 1,
+            "5": 1,
+            "6": 1,
+            "7": 2,
+            "8": 1
+          },
+          "queue_count": 28,
+          "queue_backing_kinds": {
+            "redis": 28
+          },
+          "queue_fan_histogram": {
+            "1": 13,
+            "2": 2,
+            "3": 2,
+            "5": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 5,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 5,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 9,
+            "worker": 21
+          },
+          "motif_kinds": {
+            "AsyncWorker": 28,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 17,
+            "FanOut": 12,
+            "FrontDoor": 1,
+            "SharedDatastore": 6
+          },
+          "weisfeiler_lehman_sha256": "af16ee7fe736df06ce40f1f9443787b9f295b7a0e56cb0f86785dadc4b7f9062"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0001635e5e5e5e5e5e",
+      "campaign_generation": 15,
+      "regime": "medium_mixed",
+      "seed": 8607589,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000015/selection/FREEZE.json",
+      "source_sha256": "753e37f38bf303bafd4dbdc1723a50301d4f48747d3f05de7c121298372f91f3",
+      "world_bundle_sha256": "ba7d06209091a0aa6e0db148c3b268d83ba3010b198110b0749d65aa2020a80c",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "1cea93228d60b2331416440ff3f454177247d7c53d58a1aab7cfcb15402e5952",
+        "normalized_topology_fingerprint": "40207b7bb1fc710f3d769abd3a39dafdc9c7961b7ebf2bcc1d9aa1e3b001c3ca",
+        "features": {
+          "service_count": 64,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 88,
+          "sync_edge_count": 69,
+          "async_edge_count": 19,
+          "graph_depth": 32,
+          "max_fan_in": 4,
+          "max_fan_out": 10,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 41,
+            "2": 18,
+            "3": 3,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 50,
+            "10": 1,
+            "2": 8,
+            "3": 1,
+            "4": 1,
+            "7": 1
+          },
+          "queue_count": 19,
+          "queue_backing_kinds": {
+            "redis": 19
+          },
+          "queue_fan_histogram": {
+            "1": 11,
+            "4": 2
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 5,
+            "postgres": 4,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "2": 11
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 43,
+            "worker": 18
+          },
+          "motif_kinds": {
+            "AsyncWorker": 19,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 11,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 11
+          },
+          "weisfeiler_lehman_sha256": "bc3603b40a158650cef98bb7fc4efb8d90ae53ac7505e66b4219bf3e598ff3a6"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e00015f5e5e5e5e5e5e",
+      "campaign_generation": 16,
+      "regime": "medium_mixed",
+      "seed": 8711630,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000016/selection/FREEZE.json",
+      "source_sha256": "6a4fdd9d9a8c5e4739701046b3c335b42c608e3728d41a8bd19ea7aeccfe8b73",
+      "world_bundle_sha256": "64735cb5e4fc9d5ea8ab81f1d76590417f61fd33681d4e099d85af4ed07ee390",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "a5930894e5bd8e8ff9ec0901069542da67ecb8406656c54415c2bc8dc30dd9d2",
+        "normalized_topology_fingerprint": "a9b2b0f3f7db5ffd25a75a312d1847f1f065913f7bc7553c8fddee92b50e60b4",
+        "features": {
+          "service_count": 53,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 74,
+          "sync_edge_count": 52,
+          "async_edge_count": 22,
+          "graph_depth": 26,
+          "max_fan_in": 4,
+          "max_fan_out": 7,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 35,
+            "2": 11,
+            "3": 5,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 40,
+            "2": 5,
+            "3": 3,
+            "4": 1,
+            "6": 1,
+            "7": 1
+          },
+          "queue_count": 22,
+          "queue_backing_kinds": {
+            "rabbitmq": 22
+          },
+          "queue_fan_histogram": {
+            "1": 12,
+            "2": 1,
+            "3": 1,
+            "5": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 5,
+            "postgres": 4,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 9
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 30,
+            "worker": 19
+          },
+          "motif_kinds": {
+            "AsyncWorker": 22,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 8,
+            "FanOut": 7,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "f4df8ac31982a45f4a2b12e29644735cc0e29480a52d6cd7505c16f9000727b6"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000a45e5e5e5e5e5e",
+      "campaign_generation": 17,
+      "regime": "small_sparse",
+      "seed": 8450090,
+      "load_profile": "HEALTHY_HIGH",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000017/selection/FREEZE.json",
+      "source_sha256": "26fe48bfb1bc5e65236ed9f580d04e44ec3a41b4ebb9d0055d3dcbeecfbbb03f",
+      "world_bundle_sha256": "d9471ece3929fdff4440073cb982c178912b8b1beadbfca4eea325f4ae56a175",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "162e59532b5d28d29bda1438b4bba35c4aecc8e2bf3046c3821c8e031461cde7",
+        "normalized_topology_fingerprint": "a05c40cc8ed825c6ee05fb883f6e016a6b3f02d139a582ddd460f7a3944369bf",
+        "features": {
+          "service_count": 22,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 27,
+          "sync_edge_count": 23,
+          "async_edge_count": 4,
+          "graph_depth": 21,
+          "max_fan_in": 3,
+          "max_fan_out": 3,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 14,
+            "2": 6,
+            "3": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 15,
+            "2": 4,
+            "3": 2
+          },
+          "queue_count": 4,
+          "queue_backing_kinds": {
+            "kafka": 4
+          },
+          "queue_fan_histogram": {
+            "1": 4
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 1,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 15,
+            "worker": 4
+          },
+          "motif_kinds": {
+            "AsyncWorker": 4,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 3,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "aff83d044fd24a9cd427165089582621aaf12cf48a6b561d55420184b86c597a"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000d35e5e5e5e5e5e",
+      "campaign_generation": 18,
+      "regime": "small_sparse",
+      "seed": 8988419,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000018/selection/FREEZE.json",
+      "source_sha256": "76e5554062c9eba9acc61a0f45697dde515f28f1e2801a8db604a135bba21c2d",
+      "world_bundle_sha256": "9dbb60a18fa24e2a912c4521dba6c78d86c1de4c6ecda92c6f135db8bf437d36",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "28e00c3a4bbf88fbff4c0598e1a90936405d0145e2c48508aa3619521b27b1ae",
+        "normalized_topology_fingerprint": "322b567192f5749b551c08465f29cb171eb33170360c153c13711557f6eb7589",
+        "features": {
+          "service_count": 16,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 22,
+          "sync_edge_count": 20,
+          "async_edge_count": 2,
+          "graph_depth": 15,
+          "max_fan_in": 3,
+          "max_fan_out": 4,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 8,
+            "2": 5,
+            "3": 2
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 9,
+            "2": 4,
+            "3": 1,
+            "4": 1
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "redis": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "postgres": 1,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 11,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 6,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "a105ed26b197e79b7ccf469e50e805f407e378d3c6ba7556a58f1e4c5bc284b3"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0001215e5e5e5e5e5e",
+      "campaign_generation": 19,
+      "regime": "small_dense",
+      "seed": 8812334,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000019/selection/FREEZE.json",
+      "source_sha256": "dd09c65deb076bc5feaabacd970afd4ecddd25d88cee2e29683758013ed883db",
+      "world_bundle_sha256": "ee4ff2d068bcf0d51192736eabcb93889e5ad4557f179b7d438e16ed5f95cea8",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "80104ad9a70613e235657936ab67a11915c921fc7af0c0ef3a8c0836c13449fe",
+        "normalized_topology_fingerprint": "b132fef0e5b2e9761ddd1e963385440bbdd1bbd150e68289dc635be5b71bad28",
+        "features": {
+          "service_count": 36,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 46,
+          "sync_edge_count": 32,
+          "async_edge_count": 14,
+          "graph_depth": 18,
+          "max_fan_in": 5,
+          "max_fan_out": 4,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 26,
+            "2": 7,
+            "3": 1,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 23,
+            "2": 9,
+            "3": 1,
+            "4": 1
+          },
+          "queue_count": 14,
+          "queue_backing_kinds": {
+            "rabbitmq": 14
+          },
+          "queue_fan_histogram": {
+            "1": 10,
+            "2": 2
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 2,
+            "redis": 5
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "2": 7
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 20,
+            "worker": 12
+          },
+          "motif_kinds": {
+            "AsyncWorker": 14,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 6,
+            "FanOut": 5,
+            "FrontDoor": 1,
+            "SharedDatastore": 7
+          },
+          "weisfeiler_lehman_sha256": "383a791486fbdf5ab1d79359d21976cd02b000bd5193bae7d1e48082bc1fd633"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000785e5e5e5e5e5e",
+      "campaign_generation": 20,
+      "regime": "small_dense",
+      "seed": 8055855,
+      "load_profile": "HEALTHY_HIGH",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000020/selection/FREEZE.json",
+      "source_sha256": "a59f068260580d53f08b8470fb5df06a120b84f8ac07f5eb06b23ae2007ed743",
+      "world_bundle_sha256": "d585ee859145091afd9b91093eedf65a602282ba77ba98259865ba6a54a48899",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "b75aa5399c23594923a3d7d4cbc0e11e47de0c61e7ac8e72bd421f4055878cd8",
+        "normalized_topology_fingerprint": "bf87e3d652c66dec502df846c891eca5ca855d43fd636684ea00cc99696b5167",
+        "features": {
+          "service_count": 26,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 39,
+          "sync_edge_count": 24,
+          "async_edge_count": 15,
+          "graph_depth": 25,
+          "max_fan_in": 4,
+          "max_fan_out": 11,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 12,
+            "2": 11,
+            "3": 1,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 19,
+            "11": 1,
+            "2": 4,
+            "3": 1
+          },
+          "queue_count": 15,
+          "queue_backing_kinds": {
+            "kafka": 15
+          },
+          "queue_fan_histogram": {
+            "1": 3,
+            "2": 1,
+            "3": 1,
+            "7": 1
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 2,
+            "redis": 4
+          },
+          "datastore_sharing": {
+            "1": 5,
+            "2": 5
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 13,
+            "worker": 11
+          },
+          "motif_kinds": {
+            "AsyncWorker": 15,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 3,
+            "FanOut": 3,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "d950c48343c0050697098fe46c15d8af29af57b2ff1672859d7931b54e88be4b"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e00001e5e5e5e5e5e5e",
+      "campaign_generation": 21,
+      "regime": "medium_mixed",
+      "seed": 8313282,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000021/selection/FREEZE.json",
+      "source_sha256": "30fdb1ec06c1a40c0bef951dd8fd82cdf166a7c8c47aa011db695f16efe9dadd",
+      "world_bundle_sha256": "db98fdc682cc5037ce0b4845498a3c0fcf8577ab5b1cd3358606c75cb52c754c",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "f80ca79f0a89d8059c85584673de620a2241f69ef717529ddef519bbe5b62119",
+        "normalized_topology_fingerprint": "a6cebb6a2694c9c4e5d60f7d23234d44159b4aae6c749b02779902f9342bfa47",
+        "features": {
+          "service_count": 67,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 112,
+          "sync_edge_count": 84,
+          "async_edge_count": 28,
+          "graph_depth": 33,
+          "max_fan_in": 5,
+          "max_fan_out": 10,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 37,
+            "2": 15,
+            "3": 10,
+            "4": 3,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 46,
+            "10": 1,
+            "2": 12,
+            "4": 1,
+            "5": 2,
+            "6": 1,
+            "7": 2
+          },
+          "queue_count": 28,
+          "queue_backing_kinds": {
+            "redis": 28
+          },
+          "queue_fan_histogram": {
+            "1": 13,
+            "2": 5,
+            "5": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 5,
+            "postgres": 5,
+            "redis": 10
+          },
+          "datastore_sharing": {
+            "1": 9,
+            "2": 10,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 39,
+            "worker": 24
+          },
+          "motif_kinds": {
+            "AsyncWorker": 28,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 18,
+            "FanOut": 9,
+            "FrontDoor": 1,
+            "SharedDatastore": 11
+          },
+          "weisfeiler_lehman_sha256": "3773ee5e0e15fc6efcc2150fb282978f8860486348baadfd1d237ac77d9dc463"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e00013f5e5e5e5e5e5e",
+      "campaign_generation": 22,
+      "regime": "medium_mixed",
+      "seed": 8180941,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000022/selection/FREEZE.json",
+      "source_sha256": "46fd31916947c1146ee3918011994bbec0db422babcfa0fc540a4272d6b9533d",
+      "world_bundle_sha256": "5a166da88597eccc7dccd096c50a722708cbd6a0fb1f325bad8fa799fd90153b",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "411687828579e9f93a26c2f1a8b61fa327c01949fa7b92e9cc1ef54cfe38ae89",
+        "normalized_topology_fingerprint": "e926057d0b9ed204c3e7bb2c43926bfebdb4ba5754cca5019ef3c704ed39426a",
+        "features": {
+          "service_count": 47,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 89,
+          "sync_edge_count": 62,
+          "async_edge_count": 27,
+          "graph_depth": 23,
+          "max_fan_in": 6,
+          "max_fan_out": 11,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 22,
+            "2": 11,
+            "3": 8,
+            "4": 3,
+            "5": 1,
+            "6": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 29,
+            "10": 1,
+            "11": 1,
+            "2": 6,
+            "3": 6,
+            "4": 1,
+            "7": 1
+          },
+          "queue_count": 27,
+          "queue_backing_kinds": {
+            "rabbitmq": 27
+          },
+          "queue_fan_histogram": {
+            "1": 8,
+            "2": 2,
+            "3": 2,
+            "4": 1,
+            "5": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 5,
+            "redis": 5
+          },
+          "datastore_sharing": {
+            "1": 5,
+            "2": 8
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 2,
+            "mid": 24,
+            "worker": 18
+          },
+          "motif_kinds": {
+            "AsyncWorker": 27,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 14,
+            "FanOut": 10,
+            "FrontDoor": 1,
+            "SharedDatastore": 8
+          },
+          "weisfeiler_lehman_sha256": "0442f74745d509de7d3b4a94f1b464d39962873ca3da28405d7f9ce337ad8f71"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000f85e5e5e5e5e5e",
+      "campaign_generation": 23,
+      "regime": "small_sparse",
+      "seed": 8947744,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000023/selection/FREEZE.json",
+      "source_sha256": "ab83f7115d8c421c24f57234ebf53c53866fec3a3fbb5dc05d4a021e2ec79d5b",
+      "world_bundle_sha256": "dc061caca0ff5a9d85bbbd16fe1b5f0786ee01ecd404e32a50400a99eb8b762c",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "646c8e2da961bd45361fd12dfc19e40cd6c6c34b17696525526525a81cc76758",
+        "normalized_topology_fingerprint": "74b98aa2be812c489f89de7ae266c63280777cfafda19b44af53370be336fc8c",
+        "features": {
+          "service_count": 25,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 30,
+          "sync_edge_count": 29,
+          "async_edge_count": 1,
+          "graph_depth": 24,
+          "max_fan_in": 4,
+          "max_fan_out": 3,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 19,
+            "2": 3,
+            "3": 1,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 17,
+            "2": 6,
+            "3": 1
+          },
+          "queue_count": 1,
+          "queue_backing_kinds": {
+            "redis": 1
+          },
+          "queue_fan_histogram": {
+            "1": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 2,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 5,
+            "2": 1,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 21,
+            "worker": 1
+          },
+          "motif_kinds": {
+            "AsyncWorker": 1,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 4,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "690e094178400fff94f58a588293713a8ee511e5c927d009c0bceac28fbe47c0"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e00019f5e5e5e5e5e5e",
+      "campaign_generation": 24,
+      "regime": "small_dense",
+      "seed": 8584439,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000024/selection/FREEZE.json",
+      "source_sha256": "05caeb452127c0d47f75a049e5ea405b98c5457bf3414853c8a3e58270d086dd",
+      "world_bundle_sha256": "cb584d5c80598af42506bf54c80b464ef977f2117aa031c6c116dd12ba6f1823",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "49050cef6b70056bea7440d73524e0bd78a4e38d91820429e2bb9a7e455c9100",
+        "normalized_topology_fingerprint": "b11616eef62b847d3b0e1a1f400f106c4e0a81ba6ff0f5f33f4dc42e2f01d1dc",
+        "features": {
+          "service_count": 43,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 70,
+          "sync_edge_count": 48,
+          "async_edge_count": 22,
+          "graph_depth": 42,
+          "max_fan_in": 6,
+          "max_fan_out": 6,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 22,
+            "2": 15,
+            "3": 2,
+            "4": 2,
+            "6": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 27,
+            "2": 9,
+            "3": 2,
+            "4": 1,
+            "5": 1,
+            "6": 2
+          },
+          "queue_count": 22,
+          "queue_backing_kinds": {
+            "redis": 22
+          },
+          "queue_fan_histogram": {
+            "1": 8,
+            "2": 2,
+            "3": 2,
+            "4": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 5,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 5,
+            "2": 7,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 24,
+            "worker": 17
+          },
+          "motif_kinds": {
+            "AsyncWorker": 22,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 8,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 8
+          },
+          "weisfeiler_lehman_sha256": "14ea31e9434ec8540e1584087dfdb23bbef44200fc4881b6dcae314260eb11b5"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000185e5e5e5e5e5e",
+      "campaign_generation": 25,
+      "regime": "small_sparse",
+      "seed": 8126663,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000025/selection/FREEZE.json",
+      "source_sha256": "fd0dc6a5dafdd14ca58a4184790415bab7fa6c08deb8d9329730c8bbbf98e3e0",
+      "world_bundle_sha256": "8fe90e80eae69031ae830f781ff30aab151bf6cc47bb7ec48d332d21e81b77bd",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "d48019c98c407efd3f0b7a38f9ed69bdf6f23d81e97eb22efae49eda6131757f",
+        "normalized_topology_fingerprint": "68388b6105c06dadf0bd7dac46754a2020285c35e949fbe7a1d5e66e1d4dfbfc",
+        "features": {
+          "service_count": 21,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 24,
+          "sync_edge_count": 22,
+          "async_edge_count": 2,
+          "graph_depth": 20,
+          "max_fan_in": 3,
+          "max_fan_out": 2,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 16,
+            "2": 2,
+            "3": 2
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 14,
+            "2": 6
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "redis": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 2,
+            "redis": 4
+          },
+          "datastore_sharing": {
+            "1": 5,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 16,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 3,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "4f3542321f4a3490a108560ea4c861db86706e68a6e02bd87de63c48fcd34c1a"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000115e5e5e5e5e5e",
+      "campaign_generation": 26,
+      "regime": "small_dense",
+      "seed": 8950286,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000026/selection/FREEZE.json",
+      "source_sha256": "5c40e8eb26cba5f2323cafa34c07388b5ecb122f19cd31961abe41d52db43228",
+      "world_bundle_sha256": "174b093dd7cfb3261916133cec8a9fa1cf5af0703e8174098bebf381ce83c1a7",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "ada05bc67c2761746ecbe04c70234116836d61c6f463afc6634304d996073a51",
+        "normalized_topology_fingerprint": "64b26725f5c48e235e1b07a0bd0a204237de504f5607b649cfb98028c98ef59a",
+        "features": {
+          "service_count": 35,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 57,
+          "sync_edge_count": 40,
+          "async_edge_count": 17,
+          "graph_depth": 34,
+          "max_fan_in": 7,
+          "max_fan_out": 6,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 22,
+            "2": 6,
+            "3": 2,
+            "4": 3,
+            "7": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 20,
+            "2": 9,
+            "3": 2,
+            "4": 1,
+            "5": 1,
+            "6": 1
+          },
+          "queue_count": 17,
+          "queue_backing_kinds": {
+            "rabbitmq": 17
+          },
+          "queue_fan_histogram": {
+            "1": 7,
+            "2": 1,
+            "3": 1,
+            "5": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 4,
+            "redis": 7
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 7
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 20,
+            "worker": 13
+          },
+          "motif_kinds": {
+            "AsyncWorker": 17,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 4,
+            "FanOut": 7,
+            "FrontDoor": 1,
+            "SharedDatastore": 7
+          },
+          "weisfeiler_lehman_sha256": "2b80222f91e95e5c135305e8df1767e5b96cecd9fc9366c6143fc08711978746"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000555e5e5e5e5e5e",
+      "campaign_generation": 27,
+      "regime": "medium_mixed",
+      "seed": 8083521,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000027/selection/FREEZE.json",
+      "source_sha256": "d17cfe086ce29df2cdefb86c7e6dc3cf96f240430d8bb4cbf7245d80fc52aaaa",
+      "world_bundle_sha256": "ab74a0cd4b878d190044e114f7b314e0217cbe4dab9a500d0892f1cb0ffdc437",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "06749c70e4b2f856f14a49879bfdb09a31a9c8f255d0ee5a70a984ea8bb67c7f",
+        "normalized_topology_fingerprint": "1acd67c506166139607411cf936b88087f91a0409806514953c3367e5a9de741",
+        "features": {
+          "service_count": 51,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 96,
+          "sync_edge_count": 70,
+          "async_edge_count": 26,
+          "graph_depth": 25,
+          "max_fan_in": 5,
+          "max_fan_out": 13,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 22,
+            "2": 16,
+            "3": 5,
+            "4": 6,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 31,
+            "13": 1,
+            "2": 7,
+            "3": 5,
+            "4": 2,
+            "5": 2,
+            "7": 1
+          },
+          "queue_count": 26,
+          "queue_backing_kinds": {
+            "rabbitmq": 26
+          },
+          "queue_fan_histogram": {
+            "1": 7,
+            "2": 5,
+            "3": 1,
+            "6": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 4,
+            "redis": 8
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 9
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 26,
+            "worker": 22
+          },
+          "motif_kinds": {
+            "AsyncWorker": 26,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 18,
+            "FanOut": 12,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "776ea9fa201ee207481e212c450e4a566b11e8a014745020a0eb5e1e9ba87e8c"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000585e5e5e5e5e5e",
+      "campaign_generation": 28,
+      "regime": "medium_mixed",
+      "seed": 8940102,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000028/selection/FREEZE.json",
+      "source_sha256": "1fffa852afeceb58fbe09f59046cce588371e1669151fa0e8a675705d41fa8c3",
+      "world_bundle_sha256": "c49562c3231ddddf2e97cd7c9a97abd09ed00285910170c173c972b7359d92fe",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "a52c9a4f51d158dadcb8bd1a41af72aabfd046428157e29b62b954720248a4aa",
+        "normalized_topology_fingerprint": "4dff8f6ae16ee013095e0b0399975ca7f5d0159a5ee0c94207b5c31a87ce00b9",
+        "features": {
+          "service_count": 63,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 89,
+          "sync_edge_count": 64,
+          "async_edge_count": 25,
+          "graph_depth": 31,
+          "max_fan_in": 4,
+          "max_fan_out": 8,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 43,
+            "2": 11,
+            "3": 6,
+            "4": 2
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 47,
+            "2": 7,
+            "3": 3,
+            "4": 2,
+            "5": 1,
+            "8": 1
+          },
+          "queue_count": 25,
+          "queue_backing_kinds": {
+            "rabbitmq": 25
+          },
+          "queue_fan_histogram": {
+            "1": 8,
+            "2": 3,
+            "3": 2,
+            "5": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 4,
+            "redis": 12
+          },
+          "datastore_sharing": {
+            "1": 8,
+            "2": 11
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 40,
+            "worker": 20
+          },
+          "motif_kinds": {
+            "AsyncWorker": 25,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 5,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 11
+          },
+          "weisfeiler_lehman_sha256": "2d787787f6fd02b699279fe7b7bccd8b741ad6a5541fdfd86644449b35d1b146"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000b05e5e5e5e5e5e",
+      "campaign_generation": 29,
+      "regime": "small_sparse",
+      "seed": 8556698,
+      "load_profile": "HEALTHY_HIGH",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000029/selection/FREEZE.json",
+      "source_sha256": "27351d7f2bc4139d01b17d2417b5356a5966c7d719955162d288c6fcd1df69bc",
+      "world_bundle_sha256": "187ee0f1147ef520937dcaf3caf2a40903970879a9c1c1f511b19e9dd411fade",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "8ed48d9b209b17c45057caef1633c035e45d2a9850ab0bd0e5d71d4bf25adced",
+        "normalized_topology_fingerprint": "cc2cf02df3948d28786317930230a8326a74bb31fc841346f8b52adda546612e",
+        "features": {
+          "service_count": 16,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 20,
+          "sync_edge_count": 18,
+          "async_edge_count": 2,
+          "graph_depth": 15,
+          "max_fan_in": 3,
+          "max_fan_out": 3,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 10,
+            "2": 3,
+            "3": 2
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 9,
+            "2": 5,
+            "3": 1
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "kafka": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "postgres": 1,
+            "redis": 1
+          },
+          "datastore_sharing": {
+            "1": 1,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 11,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "DirectRequestChain": 1,
+            "FanIn": 4,
+            "FanOut": 5,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "8c8413234eaff47d3425e1645dd57ed11b8a8864b466685b35d14df260c809eb"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0001a65e5e5e5e5e5e",
+      "campaign_generation": 30,
+      "regime": "small_dense",
+      "seed": 8770133,
+      "load_profile": "HEALTHY_HIGH",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000030/selection/FREEZE.json",
+      "source_sha256": "3047c4410313f1b4e5548aaa69cb1885b814988b762fe07fed8efe89cf8f43a4",
+      "world_bundle_sha256": "56555e3fa9ef4873dbc82eaddf53cedecfa3923de897b880178477593fa4f470",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "3d38b1a564f6fde158bf9bf2b0a96b66adbb27431a3fd6188057e78b485d2d04",
+        "normalized_topology_fingerprint": "d2e9e0b22be55a1278b7843f012b98915cc9aebfa5e8dd49dcdc7521837da10a",
+        "features": {
+          "service_count": 27,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 36,
+          "sync_edge_count": 24,
+          "async_edge_count": 12,
+          "graph_depth": 26,
+          "max_fan_in": 3,
+          "max_fan_out": 4,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 15,
+            "2": 10,
+            "3": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 19,
+            "2": 3,
+            "3": 3,
+            "4": 1
+          },
+          "queue_count": 12,
+          "queue_backing_kinds": {
+            "redis": 12
+          },
+          "queue_fan_histogram": {
+            "1": 5,
+            "2": 2,
+            "3": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 1,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 2,
+            "2": 5
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 14,
+            "worker": 10
+          },
+          "motif_kinds": {
+            "AsyncWorker": 12,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 1,
+            "FanOut": 3,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "f96b2d5e163b0980e9436d87a7912baf44ac37e55e0d2951fadca6d904148483"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000695e5e5e5e5e5e",
+      "campaign_generation": 31,
+      "regime": "small_sparse",
+      "seed": 8124926,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000031/selection/FREEZE.json",
+      "source_sha256": "f1a262c36fc240598aba2da143d6488f45dd912ad79d0d9ea6d155b136d1c0ab",
+      "world_bundle_sha256": "bb3c3a3c3152a8e4a6de51f930d1bb8fee7f3eff3b0017e18bf7f0651a77e112",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "fb85604e94c5b2e92010528edb07d343d8a66914cd119fa9bf4753ed3e965797",
+        "normalized_topology_fingerprint": "8a425e1a66dd25762ef054c0b0ab872f532d0bf9fa1abcb7e956e30a37abb394",
+        "features": {
+          "service_count": 19,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 28,
+          "sync_edge_count": 25,
+          "async_edge_count": 3,
+          "graph_depth": 18,
+          "max_fan_in": 3,
+          "max_fan_out": 6,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 10,
+            "2": 4,
+            "3": 4
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 13,
+            "2": 2,
+            "3": 1,
+            "4": 1,
+            "6": 1
+          },
+          "queue_count": 3,
+          "queue_backing_kinds": {
+            "kafka": 3
+          },
+          "queue_fan_histogram": {
+            "1": 3
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 1,
+            "redis": 1
+          },
+          "datastore_sharing": {
+            "1": 1,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 14,
+            "worker": 3
+          },
+          "motif_kinds": {
+            "AsyncWorker": 3,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 6,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "7d85512818814b69cb750f7df8a1a7d786c687eaa28148dbb16ee16d5fe74547"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e00016d5e5e5e5e5e5e",
+      "campaign_generation": 32,
+      "regime": "small_dense",
+      "seed": 8733118,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000032/selection/FREEZE.json",
+      "source_sha256": "e95f4f08b9a28a583f55fa05440f1d6415fd1a206b759f30c3e093aeb8d2c770",
+      "world_bundle_sha256": "8e25f68626adfe15e84ea0c3408fc66d6f1032ac99ce75f7d9770037fe4aee23",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "8fa5c0bbfa9c735a93528cb9af2310b90f6042e2a71c0888375e2ccb11dd9ce8",
+        "normalized_topology_fingerprint": "896574624ae6216e304d15c2125b10c1b8c96488d19303046767225b7be23027",
+        "features": {
+          "service_count": 29,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 56,
+          "sync_edge_count": 33,
+          "async_edge_count": 23,
+          "graph_depth": 28,
+          "max_fan_in": 5,
+          "max_fan_out": 15,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 14,
+            "2": 4,
+            "3": 5,
+            "4": 4,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 21,
+            "15": 1,
+            "2": 2,
+            "3": 3,
+            "9": 1
+          },
+          "queue_count": 23,
+          "queue_backing_kinds": {
+            "redis": 23
+          },
+          "queue_fan_histogram": {
+            "1": 11,
+            "2": 1,
+            "3": 2,
+            "4": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 2,
+            "redis": 4
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 4,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 12,
+            "worker": 15
+          },
+          "motif_kinds": {
+            "AsyncWorker": 23,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 8,
+            "FanOut": 3,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "10219ab327dc28ad9516624677df3a99a70dd651c5269bb4895b6991c236de24"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0001a15e5e5e5e5e5e",
+      "campaign_generation": 33,
+      "regime": "small_sparse",
+      "seed": 8886037,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000033/selection/FREEZE.json",
+      "source_sha256": "aef05c29db2f92baa041e0bb5db6e3030f5f57de9fd26e59eb5c76d9a05d255c",
+      "world_bundle_sha256": "60ea650cf1314844ac53e83ef6fed261199136be28367ddb30bcad99933d8bae",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "6840cc011fe1ad3a81dfd27d82e8ecb3d505878cc0159fe20fc150f6310bbdab",
+        "normalized_topology_fingerprint": "849c4de7505d0253d4b3e2938896cc4227dc419487a87886dea623aedc721040",
+        "features": {
+          "service_count": 19,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 29,
+          "sync_edge_count": 26,
+          "async_edge_count": 3,
+          "graph_depth": 18,
+          "max_fan_in": 4,
+          "max_fan_out": 5,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 10,
+            "2": 4,
+            "3": 3,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 13,
+            "2": 2,
+            "4": 1,
+            "5": 2
+          },
+          "queue_count": 3,
+          "queue_backing_kinds": {
+            "kafka": 3
+          },
+          "queue_fan_histogram": {
+            "1": 1,
+            "2": 1
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 3,
+            "redis": 1
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 13,
+            "worker": 3
+          },
+          "motif_kinds": {
+            "AsyncWorker": 3,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 6,
+            "FanOut": 3,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "6236654faa3844062ba70b62843fa3219483b71499035408d073e908aeb73cb5"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000ab5e5e5e5e5e5e",
+      "campaign_generation": 34,
+      "regime": "small_dense",
+      "seed": 8792067,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000034/selection/FREEZE.json",
+      "source_sha256": "268dc27bd3c88ea710e3945e0769688e79df478d13c56f7d7fe91e4c69a7ee31",
+      "world_bundle_sha256": "751b94f8cdefc855d79bde7c1f5beaaa3ec313e6dc29a65369f5a458181451c9",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "5f4ee9eb550752b72eae4c330b091a94385569c0af75cd97d68270dcf99b1fdc",
+        "normalized_topology_fingerprint": "57434b52600f63753e4d8059c48b456b8605ab55da9574485e33e8343758f61c",
+        "features": {
+          "service_count": 37,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 53,
+          "sync_edge_count": 34,
+          "async_edge_count": 19,
+          "graph_depth": 36,
+          "max_fan_in": 6,
+          "max_fan_out": 8,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 21,
+            "2": 14,
+            "6": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 27,
+            "2": 5,
+            "3": 2,
+            "4": 1,
+            "8": 1
+          },
+          "queue_count": 19,
+          "queue_backing_kinds": {
+            "rabbitmq": 19
+          },
+          "queue_fan_histogram": {
+            "1": 9,
+            "2": 3,
+            "4": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 4,
+            "redis": 7
+          },
+          "datastore_sharing": {
+            "1": 7,
+            "2": 7
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 21,
+            "worker": 14
+          },
+          "motif_kinds": {
+            "AsyncWorker": 19,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 2,
+            "FanOut": 2,
+            "FrontDoor": 1,
+            "SharedDatastore": 7
+          },
+          "weisfeiler_lehman_sha256": "e47154327802d511e96f933fc1f3d92c3cc587aad053d1c1b2a6c631e42ff979"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0001125e5e5e5e5e5e",
+      "campaign_generation": 35,
+      "regime": "medium_mixed",
+      "seed": 8380933,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000035/selection/FREEZE.json",
+      "source_sha256": "79e2a060eb8f631f5c7ea5b64448a3fe13b26f03d218857c474e3b57adf26bfd",
+      "world_bundle_sha256": "5c730a1f1919d8ed22b9d92bde8beadd3e319df38286a44c1f248ce0cc3c7d1b",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "83584f8e626181cd7db51e3ffa9f991063691be6b7eb240239c157b29954b459",
+        "normalized_topology_fingerprint": "05230db124bb7fbe0716a43880248d5b2657c7c4edabb042ffcb0c2e3fa620ba",
+        "features": {
+          "service_count": 51,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 95,
+          "sync_edge_count": 69,
+          "async_edge_count": 26,
+          "graph_depth": 25,
+          "max_fan_in": 5,
+          "max_fan_out": 15,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 22,
+            "2": 15,
+            "3": 8,
+            "4": 4,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 33,
+            "10": 1,
+            "15": 1,
+            "2": 9,
+            "3": 3,
+            "5": 1,
+            "7": 1
+          },
+          "queue_count": 26,
+          "queue_backing_kinds": {
+            "rabbitmq": 26
+          },
+          "queue_fan_histogram": {
+            "1": 11,
+            "2": 1,
+            "3": 1,
+            "5": 2
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 6,
+            "redis": 9
+          },
+          "datastore_sharing": {
+            "1": 10,
+            "2": 9
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 27,
+            "worker": 21
+          },
+          "motif_kinds": {
+            "AsyncWorker": 26,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 20,
+            "FanOut": 8,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "d9f7457be90b1096ef1cb3ec2e9aa641e31f870ac58e46897d3adac97abce9c5"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0001995e5e5e5e5e5e",
+      "campaign_generation": 36,
+      "regime": "medium_mixed",
+      "seed": 8116151,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "fd139d4fa89e2925922474641e66d5c8f5c0aa37",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-g1-g36-corpus-freeze-v1/campaign/generations/G000036/selection/FREEZE.json",
+      "source_sha256": "8f2c94535420d0221a8eb11f32dce3d31f1665ce957eef7b29ee53d7a06789e1",
+      "world_bundle_sha256": "42741729b102ed24274e88eb2332050d23f8e84a785cf75b80a83a0af0c59e90",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "ac4a51014cf48325d391d5292a504e2096f27985ad781c08c0205f51869def0f",
+        "normalized_topology_fingerprint": "578f1644431fd40131d4d1a6643445dcbcd11b6b91806457c255977d08e3d989",
+        "features": {
+          "service_count": 66,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 83,
+          "sync_edge_count": 66,
+          "async_edge_count": 17,
+          "graph_depth": 33,
+          "max_fan_in": 4,
+          "max_fan_out": 8,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 49,
+            "2": 13,
+            "3": 2,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 52,
+            "2": 8,
+            "3": 3,
+            "8": 1
+          },
+          "queue_count": 17,
+          "queue_backing_kinds": {
+            "rabbitmq": 17
+          },
+          "queue_fan_histogram": {
+            "1": 7,
+            "2": 2,
+            "6": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 3,
+            "redis": 11
+          },
+          "datastore_sharing": {
+            "1": 7,
+            "2": 10,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 47,
+            "worker": 16
+          },
+          "motif_kinds": {
+            "AsyncWorker": 17,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 4,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 11
+          },
+          "weisfeiler_lehman_sha256": "fa3304131c64fe31f002ecb9d028d4b435ce17e7f9db6662c4155bb7d4dabc0c"
+        }
+      }
+    }
+  ]
+}

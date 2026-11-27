@@ -1,0 +1,12 @@
+{
+  "schema": "day8-live02.guard-result.v1",
+  "step": "D9A5-FIXTURE-BREACH-INTERNAL-RPS",
+  "namespace": "arena-d9a5-fixture",
+  "outcome": "ABORTED",
+  "breaches": {
+    "internal_http_rps": 330.0
+  },
+  "experiment_stop": "unwound",
+  "cleanup_verified": true,
+  "ledger_head_sha256": "a51c1eb0b659927b67ca3dbf7d5de8eef67948a19cfe14a618e20c857f8d0ff3"
+}

@@ -1,0 +1,5 @@
+ODYS
+Copyright 2025-2026 Kashyap Pingala
+
+This repository contains no third-party source code. The software it depends on is fetched at build time under
+its own licences; see THIRD_PARTY_NOTICES.md.

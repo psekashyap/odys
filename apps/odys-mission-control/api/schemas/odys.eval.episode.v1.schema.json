@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.eval.episode.v1",
+  "title": "Evaluator episode truth",
+  "description": "evaluator/episodes/<ep>.json: experiment truth (arena.factory.experiment-truth.v1 semantics) and the declared world.",
+  "x-odys-contract": "odys.eval.episode.v1",
+  "x-odys-plane": "evaluator",
+  "x-odys-status": "IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "episode_id",
+    "case_id",
+    "slot",
+    "arm",
+    "origin_kind",
+    "window_start",
+    "truth",
+    "world"
+  ],
+  "properties": {
+    "schema": {
+      "const": "odys.eval.episode.v1"
+    },
+    "episode_id": {
+      "type": "string",
+      "pattern": "^ep-[0-9a-f]{20}$"
+    },
+    "case_id": {
+      "type": "string"
+    },
+    "slot": {
+      "type": "string"
+    },
+    "arm": {
+      "type": "string",
+      "enum": [
+        "HEALTHY",
+        "CONTROLLED_FAULT"
+      ]
+    },
+    "origin_kind": {
+      "type": "string",
+      "enum": [
+        "SEALED_ARCHIVE",
+        "SYNTHETIC_FIXTURE"
+      ]
+    },
+    "window_start": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "truth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "experiment",
+        "lifecycle",
+        "restoration_role",
+        "brain_remediation_under_test"
+      ],
+      "properties": {
+        "experiment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "actuator_id",
+                "family_code",
+                "target_service",
+                "params",
+                "offset_s",
+                "ttl_s"
+              ],
+              "properties": {
+                "actuator_id": {
+                  "type": "string"
+                },
+                "family_code": {
+                  "type": "string"
+                },
+                "target_service": {
+                  "type": "string"
+                },
+                "params": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "value"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                },
+                "offset_s": {
+                  "type": "number"
+                },
+                "ttl_s": {
+                  "type": "number"
+                }
+              }
+            }
+          ]
+        },
+        "lifecycle": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "stage",
+              "t_s"
+            ],
+            "properties": {
+              "stage": {
+                "type": "string"
+              },
+              "t_s": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "restoration_role": {
+          "const": "EXPERIMENT_RESTORATION"
+        },
+        "brain_remediation_under_test": {
+          "const": "NO"
+        }
+      }
+    },
+    "world": {
+      "type": "object",
+      "required": [
+        "world_id",
+        "services",
+        "bindings",
+        "slot_map"
+      ]
+    }
+  }
+}

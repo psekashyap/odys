@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.decision.sequence.v1",
+  "title": "Incident investigation sequence",
+  "description": "The ordered, sealed decisions one Brain made about one view: the first decision at causal detection, then bounded reassessments at explicit observation cutoffs under a schedule fixed before the run. It indexes the decisions by seal and never replaces them. Built only from Brain-safe inputs.",
+  "x-odys-contract": "odys.decision.sequence.v1",
+  "x-odys-plane": "brain",
+  "x-odys-revision": 2,
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "sequence_id", "data_state", "mode", "episode_ref", "brainview_sha256", "incident_id", "schedule", "decisions", "final_reason", "brain", "seal"],
+  "properties": {
+    "schema": {"const": "odys.decision.sequence.v1"},
+    "sequence_id": {"$ref": "#/$defs/name"},
+    "data_state": {"enum": ["LIVE", "REPLAY", "SYNTHETIC"]},
+    "mode": {"enum": ["OBSERVE", "SHADOW"]},
+    "episode_ref": {"$ref": "#/$defs/name"},
+    "brainview_sha256": {"$ref": "#/$defs/sha256"},
+    "incident_id": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/name"}], "description": "null when no incident opened at any cutoff"},
+    "schedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["detection", "reassess_every_s", "max_reassessments", "horizon_s", "resolution_rule", "policy_sha256"],
+      "properties": {
+        "detection": {"const": "EVERY_OBSERVED_SAMPLE_INSTANT", "description": "detection is evaluated at each metric sample instant of the view, in order"},
+        "reassess_every_s": {"type": "number", "exclusiveMinimum": 0},
+        "max_reassessments": {"type": "integer", "minimum": 0},
+        "horizon_s": {"type": "number", "exclusiveMinimum": 0},
+        "resolution_rule": {"type": "string", "minLength": 1},
+        "policy_sha256": {"$ref": "#/$defs/sha256", "description": "sha256 of the canonical schedule constants, fixed in source before any run"}
+      }
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["index", "decision_id", "decision_sha256", "trace_sha256", "data_cutoff", "trigger", "outcome", "leading_hypothesis_id", "selected_action_key"],
+        "properties": {
+          "index": {"type": "integer", "minimum": 0},
+          "decision_id": {"$ref": "#/$defs/name"},
+          "decision_sha256": {"$ref": "#/$defs/sha256"},
+          "trace_sha256": {"$ref": "#/$defs/sha256"},
+          "data_cutoff": {"$ref": "#/$defs/ts"},
+          "trigger": {"enum": ["DETECTION", "SCHEDULED_REASSESSMENT"]},
+          "outcome": {"enum": ["RECOMMEND", "REFUSE", "NO_ACTION_NEEDED", "INSUFFICIENT_EVIDENCE"]},
+          "leading_hypothesis_id": {"type": ["string", "null"]},
+          "selected_action_key": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]}
+        }
+      }
+    },
+    "final_reason": {"enum": ["SYMPTOMS_RESOLVED", "REASSESSMENT_BUDGET_EXHAUSTED", "HORIZON_REACHED", "END_OF_OBSERVATION", "NO_INCIDENT"]},
+    "brain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "source_git_sha"],
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "version": {"$ref": "#/$defs/name"},
+        "source_git_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"}
+      }
+    },
+    "seal": {"$ref": "#/$defs/seal"}
+  },
+  "$defs": {
+    "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/#+-]{0,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "ts": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z$"},
+    "seal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "content_sha256"],
+      "properties": {
+        "method": {"const": "sha256-canonical-json-without-seal"},
+        "content_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  }
+}

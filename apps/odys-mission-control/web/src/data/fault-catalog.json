@@ -1,0 +1,270 @@
+{
+ "schema": "odys.product.fault-catalog.v1",
+ "produced_at": "2026-11-25",
+ "release_scope": "ODYS integrated development branch (5 s plane ON); Factory release revision 86dd1e4f (arena tree 922109c8)",
+ "statement": "Static product data. Each Factory row cites the Factory LIVE_VERIFIED record of 2026-11-11..14 (Factory V2 final closure report, release 72427b7 or earlier). Release status is that of the Factory's generated scenario catalog for release 86dd1e4f (the live-observation release; 3f5b8d5f stays installed as the rollback). The evidence citations and the shadow-episode counts are as of 2026-11-17: they do not include the campaign of 2026-11-20. No fault target, parameter, injection instant or detection delay is in this file. Shadow-episode ids are evaluator-origin only: on the Brain origin a family-to-episode mapping of a replayed episode is ground truth.",
+ "tiers": {
+  "FACTORY_LIVE_VERIFIED": "The Factory injected the fault in a generated world, observed its effect, recovered and cleaned up, with sealed evidence (validity VALID, effect OBSERVED, recovery RECOVERED, cleanup CLEAN). Says nothing about the ODYS Brain.",
+  "ODYS_SHADOW_EPISODE": "A valid live Factory episode during which the ODYS Brain ran in SHADOW/OBSERVE mode and its sealed decisions were independently evaluated (retrospective, NON_BLIND).",
+  "SCIENTIFICALLY_QUALIFIED": "A dataset admitted under the adopted QUALIFY protocol. Count: 0. Machinery exists; the science policy is PROPOSED and the healthy-control protocol is not implemented."
+ },
+ "qualified_total": 0,
+ "families": [
+  {
+   "id": "F01",
+   "name": "Pod crash",
+   "release_status": "INCLUDED",
+   "factory_live_verified": {
+    "stage_sha256sums": "594c9ec7",
+    "store_ref": "runs/(episode id withheld)",
+    "record": "docs/factory-v2/FACTORY-V2-FINAL-CLOSURE-2026-11-14.md#1"
+   },
+   "authorization_history": [
+    "Ordinary Factory authorization under the lab scope in force; no lift required."
+   ],
+   "launch_readiness": "READY (no lift, lane or budget needed)",
+   "shadow_episodes": 1,
+   "qualified": 0
+  },
+  {
+   "id": "F02",
+   "name": "Service latency (Path A)",
+   "release_status": "EXCLUDED",
+   "factory_live_verified": {
+    "stage_sha256sums": "6bc8c479",
+    "store_ref": "factory/20261113T201730Z",
+    "record": "docs/factory-v2/LIVE-BATCH-72427B7-2026-11-13.md",
+    "additional_valid_count": 5
+   },
+   "authorization_history": [
+    "Path A release af2ad14, rebound to 72427b7 (F02-PATHA-DC1V2-REBIND-72427B7.md, review NO BLOCKER).",
+    "LIFT-F02-MTA-1 measurement lane: 5 launches, 5 MEASURED, lane CLOSED (2026-11-13).",
+    "One ordinary F02 episode (episode id withheld) VALID (2026-11-13); the ordinary budget 1/1 is consumed.",
+    "2026-11-15 overnight: held before world (lane CLOSED, ordinary budget used). A new F02 launch needs a new operator decision and an engineering change to the budget rule; not requested by this release."
+   ],
+   "shadow_episodes": 0,
+   "qualified": 0,
+   "exclusion_reason": "not supported on release 86dd1e4f: the pre-injection gate is not object-identical there (factoryrun.go changed); it runs on 3f5b8d5f"
+  },
+  {
+   "id": "F03",
+   "name": "Error rate",
+   "release_status": "INCLUDED",
+   "factory_live_verified": {
+    "stage_sha256sums": "dc2b1f30",
+    "store_ref": "runs/(episode id withheld)",
+    "record": "docs/factory-v2/FACTORY-V2-FINAL-CLOSURE-2026-11-14.md#1"
+   },
+   "authorization_history": [
+    "Ordinary Factory authorization under the lab scope in force; no lift required."
+   ],
+   "launch_readiness": "READY (single-incident early-resolution risk noted at Gate 1)",
+   "shadow_episodes": 1,
+   "qualified": 0
+  },
+  {
+   "id": "F04",
+   "name": "PostgreSQL lock contention",
+   "release_status": "INCLUDED",
+   "factory_live_verified": {
+    "stage_sha256sums": "96bd0187",
+    "store_ref": "factory/20261113T185846Z",
+    "record": "docs/factory-v2/F04-LIVE-2026-11-13-R3-VALID.md"
+   },
+   "authorization_history": [
+    "F04 activation and governance (F04-ACTIVATION-CHANGE.md, F04-GOVERNANCE.md); reviews 2 and 3 NO BLOCKER.",
+    "Release 72427b7 (F04 v2 target). Attempts R1 and R2 INVALID at the lifecycle gate (empty PG route; fixed: portforward route).",
+    "Single-use operator lift fbff4527 (from draft b6251c7d, review R3) consumed by R3 (episode id withheld): VALID, OBSERVED, RECOVERED, CLEAN (2026-11-13).",
+    "2026-11-15 completion campaign: ep-5e00001b INVALID (that lift consumed). Operator draft 20261115T104807Z exists, unadopted. A new F04 launch needs a new operator lift; not requested by this release."
+   ],
+   "launch_readiness": "NOT_LAUNCHABLE_WITHOUT_NEW_LIFT (catalogued on existing evidence)",
+   "shadow_episodes": 0,
+   "qualified": 0
+  },
+  {
+   "id": "F05",
+   "name": "Redis latency",
+   "release_status": "INCLUDED",
+   "factory_live_verified": {
+    "stage_sha256sums": "5b1ae0d3",
+    "store_ref": "factory/20261111T174958Z",
+    "record": "docs/factory-v2/FACTORY-V2-FINAL-CLOSURE-2026-11-14.md#1"
+   },
+   "authorization_history": [
+    "Ordinary Factory authorization; no lift required."
+   ],
+   "launch_readiness": "READY",
+   "shadow_episodes": 1,
+   "qualified": 0
+  },
+  {
+   "id": "F06",
+   "name": "Bad deployment",
+   "release_status": "INCLUDED",
+   "factory_live_verified": {
+    "stage_sha256sums": "b0e2c5a2",
+    "store_ref": "factory/20261112T065333Z",
+    "record": "docs/factory-v2/FACTORY-V2-FINAL-CLOSURE-2026-11-14.md#1"
+   },
+   "authorization_history": [
+    "Allowlisted bad image procedure (F06-BAD-IMAGE-PROCEDURE.md)."
+   ],
+   "launch_readiness": "PRECONDITIONS (the adopted guard v5 safety policy and the allowlisted bad-image records must be in place before a launch)",
+   "shadow_episodes": 1,
+   "qualified": 0
+  },
+  {
+   "id": "F07",
+   "name": "Kafka consumer slowdown",
+   "release_status": "INCLUDED",
+   "factory_live_verified": {
+    "stage_sha256sums": "62cc9fd7",
+    "store_ref": "factory/20261111T203032Z",
+    "record": "docs/factory-v2/FACTORY-V2-FINAL-CLOSURE-2026-11-14.md#1"
+   },
+   "authorization_history": [
+    "Provider opt-in under the lab scope; no lift required."
+   ],
+   "launch_readiness": "READY",
+   "shadow_episodes": 1,
+   "qualified": 0
+  },
+  {
+   "id": "F08",
+   "name": "RabbitMQ consumer slowdown",
+   "release_status": "INCLUDED",
+   "factory_live_verified": {
+    "stage_sha256sums": "48eefed3",
+    "store_ref": "factory/20261111T203032Z",
+    "record": "docs/factory-v2/FACTORY-V2-FINAL-CLOSURE-2026-11-14.md#1"
+   },
+   "authorization_history": [
+    "Provider opt-in under the lab scope; no lift required."
+   ],
+   "launch_readiness": "READY",
+   "shadow_episodes": 1,
+   "qualified": 0
+  },
+  {
+   "id": "F09",
+   "name": "MinIO latency",
+   "release_status": "INCLUDED",
+   "factory_live_verified": {
+    "stage_sha256sums": "7afa1a97",
+    "store_ref": "factory/20261111T203032Z",
+    "record": "docs/factory-v2/FACTORY-V2-FINAL-CLOSURE-2026-11-14.md#1"
+   },
+   "authorization_history": [
+    "Provider opt-in under the lab scope; no lift required."
+   ],
+   "launch_readiness": "READY",
+   "shadow_episodes": 1,
+   "qualified": 0
+  }
+ ],
+ "compounds": [
+  {
+   "id": "IC-1",
+   "name": "Independent F03 + F06",
+   "release_status": "INCLUDED",
+   "factory_live_verified": {
+    "stage_sha256sums": "58f8608f",
+    "store_ref": "factory/20261112T093010Z"
+   },
+   "shadow_episodes": 1,
+   "qualified": 0,
+   "launch_readiness": "PRECONDITIONS (the adopted guard v5 safety policy and the allowlisted bad-image records must be in place before a launch)"
+  },
+  {
+   "id": "IC-2v2",
+   "name": "Independent F03 + F01",
+   "release_status": "INCLUDED",
+   "factory_live_verified": {
+    "stage_sha256sums": "a8c9dcfa",
+    "store_ref": "factory/20261112T203058Z",
+    "record": "docs/factory-v2/LIVE-COMPOUNDS-V2-RESULTS-2026-11-12.md"
+   },
+   "launch_readiness": "READY",
+   "shadow_episodes": 1,
+   "qualified": 0
+  },
+  {
+   "id": "DC-2v2",
+   "name": "Dependent F03 > F01",
+   "release_status": "INCLUDED",
+   "factory_live_verified": {
+    "stage_sha256sums": "b1b96066",
+    "store_ref": "factory/20261112T205600Z",
+    "record": "docs/factory-v2/LIVE-COMPOUNDS-V2-RESULTS-2026-11-12.md"
+   },
+   "launch_readiness": "READY",
+   "shadow_episodes": 1,
+   "qualified": 0
+  },
+  {
+   "id": "QW-1v2",
+   "name": "Queue-wait F07 > F01",
+   "release_status": "INCLUDED",
+   "factory_live_verified": {
+    "stage_sha256sums": "0aa7961d",
+    "store_ref": "factory/20261114T090330Z",
+    "record": "docs/factory-v2/QW-1V2-LIVE-2026-11-14-VALID.md"
+   },
+   "authorization_history": [
+    "Attempts ep-5e000087 (placement defect, fixed), ep-5e000079 (Kafka deploy deadline; Go retry fix unbuilt) and ep-5e000173 (2026-11-15) INVALID; never counted."
+   ],
+   "launch_readiness": "NOT_PRESELECTED (Kafka deploy deadline flake, fix unbuilt)",
+   "shadow_episodes": 0,
+   "qualified": 0
+  },
+  {
+   "id": "DC-1v2",
+   "name": "Dependent F02 > F01",
+   "release_status": "EXCLUDED",
+   "factory_live_verified": {
+    "stage_sha256sums": "ef0a468c",
+    "store_ref": "factory/20261114T094331Z",
+    "record": "docs/factory-v2/DC-1V2-LIVE-2026-11-14-VALID.md"
+   },
+   "authorization_history": [
+    "D-2 launch budget decisions; ep-5e000049 refused by the release gate (2026-11-13); ep-5e000158 VALID (2026-11-14); ep-5e0000c6 PASS (2026-11-15 completion campaign). Further launches need a new D-2 budget decision."
+   ],
+   "shadow_episodes": 0,
+   "qualified": 0,
+   "exclusion_reason": "not supported on release 86dd1e4f: the pre-injection gate is not object-identical there (factoryrun.go changed); it runs on 3f5b8d5f"
+  }
+ ],
+ "web_copy": {
+  "derived_from_sha256": "70f0211f04f2698762d47d8a8ae24723a31cabe48fef86c042ae2eb752ce2fc1",
+  "removed_keys": [
+   "shadow_episode_ids_evaluator_only"
+  ],
+  "reason": "The same web build is served on the Brain-safe and the evaluator origin; per-family shadow-episode ids are evaluator-only (a family-to-episode mapping of a replayed episode is ground truth), so this copy carries only the counts. Release-planning remarks that single out one family for a 5 s pilot were also removed from this copy (count in removed_remarks): on an origin showing a 5 s episode they would single out a row relative to it.",
+  "removed_remarks": 2,
+  "release_refresh": {
+   "at": "2026-11-25",
+   "from": "ops/factory/v2/catalog/CATALOG-86dd1e4f.json",
+   "catalog_sha256": "1aa789a6bbd1b9f5b294bd95661f93cef4a7f0554f0a14d278a6f45bfe2c487a",
+   "changed": [
+    "produced_at",
+    "release_scope",
+    "statement",
+    "F02.release_status",
+    "F02.exclusion_reason",
+    "F02.launch_readiness",
+    "DC-1v2.release_status",
+    "DC-1v2.exclusion_reason",
+    "DC-1v2.launch_readiness"
+   ],
+   "note": "Release scope and release status were refreshed in this copy from the Factory catalog named above. The source of derived_from_sha256 was not regenerated: its evidence citations and counts are kept as they were."
+  },
+  "redacted_values": {
+   "keys": [
+    "factory_live_verified.episode",
+    "factory_live_verified.additional_valid"
+   ],
+   "replaced": "episode ids in store_ref and authorization_history read \"(episode id withheld)\"",
+   "reason": "Which sealed episode is the evidence of which scenario is evaluator truth (a family-to-episode mapping); this copy keeps the evidence tier, the stage SHA256SUMS prefix, the record citation and the count of further VALID episodes, and no episode id."
+  }
+ }
+}

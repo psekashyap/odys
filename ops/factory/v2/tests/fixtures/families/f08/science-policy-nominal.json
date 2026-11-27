@@ -1,0 +1,65 @@
+{
+ "note": "TEST FIXTURE (C-F08): a FROZEN copy (gen-c 8fe2bc8) of the shape of Workstream A's F08 entry, minimum_effect.F08.slot_queue_consume_rate_ratio = 0.5 x mechanism.nominal_effect.slot_queue_consume_rate_ratio, with A's alpha / power; only the F08 entry is kept. Never read from science_policy.default_policy() at test time",
+ "policy": {
+  "alpha": 0.05,
+  "attenuation": {
+   "justification": "the minimum effect of interest is half the nominal mechanism effect (or half the measured healthy baseline quantity the entry names): a realized effect below half of what the mechanism injects is a partial injection, not a training positive; the same fraction defines a residual (non-recovery) of interest and the collateral departures of interest (namespace non-2xx + attenuation x target share; namespace p95 x (1 + attenuation))",
+   "value": 0.5
+  },
+  "content_sha256": "1cacf5f51ff00d8f0c8129b93aba05b733764c6a79b90c9b266600af66deeb23",
+  "count_assurance": {
+   "level": 0.99
+  },
+  "declared_at": "2026-11-04T12:00:00Z",
+  "declared_by": "Day9 nine-family execution agent (Workstream A); adoption: V2-SC-1 r6 class B + verbatim operator decision",
+  "family_wise": {
+   "alpha": 0.05,
+   "controlled": "Holm step-down over the m checks of one episode: P(at least one false rejection among the checks whose H0 is true) <= family_wise.alpha, for any configuration of true and false nulls. It is not a claim that each check, or each valid fault episode, has a family_wise.alpha false-rejection probability: a single check is tested at between alpha/m and alpha depending on its p-value rank.",
+   "family": "episode",
+   "method": "holm"
+  },
+  "metric_catalogue": {
+   "schema": "odys.factory.v2.metric-catalogue.v1",
+   "sha256": "5953124b19ef8e58352ae60cde2a78ce2360079db5fd78a2d97f4dbd45287b9b"
+  },
+  "minimum_effect": {
+   "F08": {
+    "slot_queue_consume_rate_ratio": {
+     "baseline_quantity": "mechanism.nominal_effect.slot_queue_consume_rate_ratio",
+     "declared_at": "2026-11-04T12:00:00Z",
+     "declared_by": "Day9 nine-family execution agent (Workstream A); adoption: V2-SC-1 r6 class B + verbatim operator decision",
+     "direction": "decrease",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the nominal effect is computed (science_policy.nominal_effect, rule consume_rate_decrease) from the I2 mechanism parameters ['consumer_concurrency', 'delay_ms'] and the measured pre-injection baseline of the same world",
+      "evidence_ids": [],
+      "formula": "mde = max(z_{1-alpha/2} sd_healthy(T), resolution_floor, 0.5 x nominal); nominal = rule consume_rate_decrease over I2 params ['consumer_concurrency', 'delay_ms']",
+      "mechanism": "handler delay delay_ms per delivery: the fault service rate is c / (h + delay) (measured handler time h), so the consume rate falls to min(lambda, c / (h + delay)) / lambda of its healthy value; the minimum effect is half of that decrease, detected against the measured healthy consume-rate dispersion and autocorrelation (noise floor)"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    }
+   }
+  },
+  "notes": [
+   "design ci_level = 0.95: measured inputs enter at the end of their CI at this level that makes the requirement more demanding",
+   "design quantile = 0.95: the Q01 latency statistics are p95",
+   "minimum effect b = minimum_effect value x baseline_quantity; effect criteria are non-inferiority tests H0 delta <= b against the full nominal mechanism effect; recovery criteria detect a residual b; variance = max(model, the measured windowed variance at the judged lengths); full-width histogram bias wherever two estimates sit at different locations",
+   "error control: the rejection family at family_wise.alpha / m per check (Bonferroni; = Holm step 1 at the disposition level); effect criteria intersection-union at family_wise.alpha each; power 0.8 per rejection check, 1 - 0.2 / k per effect criterion",
+   "effective sample size n_eff = n / (phi x tau): measured over-dispersion x integrated autocorrelation time",
+   "no V1 / r3 number is a default, floor, ceiling, fallback or veto; V1 values are v1_reference labels only"
+  ],
+  "policy_id": "f08-test-fixture-nominal-policy",
+  "power": 0.8,
+  "precision": {
+   "halfwidth_frac_of_criterion": 0.5,
+   "sd_rel": 0.5
+  },
+  "schema": "odys.factory.v2.science-policy.v1",
+  "status": "DRAFT",
+  "telemetry_alpha": 0.05,
+  "v1_defaults_used": false,
+  "version": 1
+ }
+}

@@ -1,0 +1,159 @@
+{
+ "audit": {
+  "checks": {
+   "seq": 16,
+   "sha256": "46e5bbd001c3ea0977c393e49331712cfc053a8716b69588c55902b2f3412c21"
+  },
+  "decision": {
+   "seq": 17,
+   "sha256": "37226cf179ffda66a8673be2faeb7b487cd468373e468a3b697fa10912ea6dd4"
+  },
+  "request": {
+   "seq": 15,
+   "sha256": "a6bc6817ba6717fe7483808e94b85a5c8ba3be53d9445376b353c0d015c0eabb"
+  },
+  "response": {
+   "seq": 18,
+   "sha256": "2d6e238f1c2da23d7066e8c77e636de2540d517ad35b4c3c4011f5f2fdaad4a5"
+  }
+ },
+ "checks": [
+  {
+   "check": "POLICY_ADOPTED",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "PRINCIPAL_ALLOWED",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "TTL_WITHIN_POLICY",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "NAMESPACE_ALLOWED",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "ACTION_ALLOWED",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "V1_WRITER_LOCK_FREE",
+   "class": "BLOCK",
+   "detail": "free",
+   "ok": true
+  },
+  {
+   "check": "V2_EXPERIMENT_WRITER_LOCK_FREE",
+   "class": "BLOCK",
+   "detail": "free",
+   "ok": true
+  },
+  {
+   "check": "NOT_AN_EXPERIMENT_NAMESPACE",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "NO_INEPISODE_FACTORY_REMEDIATION",
+   "class": "BLOCK",
+   "detail": "none",
+   "ok": true
+  },
+  {
+   "check": "TARGET_STATE_READ",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "PARAMS_WITHIN_RULE",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "BLAST_RADIUS",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "NO_ROLLOUT_IN_PROGRESS",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "BUDGET_GLOBAL",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "BUDGET_PER_SERVICE",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "COOLDOWN",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "HUMAN_APPROVAL",
+   "class": "BLOCK",
+   "detail": "rollback requires a human approval_ref",
+   "ok": false
+  }
+ ],
+ "decided_at": "2026-11-03T00:06:50Z",
+ "decision_id": "dec-0004",
+ "evidence_refs": [
+  {
+   "kind": "brain_evidence",
+   "ref": "odys-api:/api/v1/factory/experiments/x-abc123/telemetry"
+  }
+ ],
+ "execution_record": null,
+ "expires_at": "2026-11-03T00:11:50Z",
+ "final_outcome": "NOT_EXECUTED",
+ "idempotency_key": "idem-0004",
+ "mode": {
+  "config_problems": [],
+  "configured": "AUTO_RECOVER",
+  "effective": "AUTO_RECOVER",
+  "requested": "AUTO_RECOVER"
+ },
+ "policy": {
+  "content_sha256": "5b43e94db5a5e77ceeb79c9cfb70904e249025908e120997bfa1150a03f346d6",
+  "policy_id": "test-pol",
+  "version": 1
+ },
+ "reasons": [
+  {
+   "code": "HUMAN_APPROVAL",
+   "detail": "rollback requires a human approval_ref"
+  }
+ ],
+ "received_at": "2026-11-03T00:06:50Z",
+ "recovery_measurement_ref": null,
+ "request_sha256": "dfb0750e2a321aa54e09d3e64109cf0088a0e995905b226e1bddc8f8d4215451",
+ "schema": "odys.factory.v2.brain-response.v1",
+ "status": "BLOCKED",
+ "would_execute": false
+}

@@ -1,0 +1,157 @@
+{
+ "audit": {
+  "checks": {
+   "seq": 2,
+   "sha256": "01f8357b38ab70f3a5716cb0c02f32285ab4a14193253dd8deb7a84f03cd0d6b"
+  },
+  "decision": {
+   "seq": 3,
+   "sha256": "e1811e8bc8288a0d272059e6a4672d9148e094d38114983a1ede35c9ee592f8e"
+  },
+  "request": {
+   "seq": 1,
+   "sha256": "a4f3a503247a6ee17a46598f69883ad889df0d034094949b282c57456c97a531"
+  },
+  "response": {
+   "seq": 4,
+   "sha256": "2c23559277877646a885391a755a36dbb5dfbe21b3cd83682fa0939ae3913da3"
+  }
+ },
+ "checks": [
+  {
+   "check": "POLICY_ADOPTED",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "PRINCIPAL_ALLOWED",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "TTL_WITHIN_POLICY",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "NAMESPACE_ALLOWED",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "ACTION_ALLOWED",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "V1_WRITER_LOCK_FREE",
+   "class": "BLOCK",
+   "detail": "free",
+   "ok": true
+  },
+  {
+   "check": "V2_EXPERIMENT_WRITER_LOCK_FREE",
+   "class": "BLOCK",
+   "detail": "free",
+   "ok": true
+  },
+  {
+   "check": "NOT_AN_EXPERIMENT_NAMESPACE",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "NO_INEPISODE_FACTORY_REMEDIATION",
+   "class": "BLOCK",
+   "detail": "none",
+   "ok": true
+  },
+  {
+   "check": "TARGET_STATE_READ",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "PARAMS_WITHIN_RULE",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "BLAST_RADIUS",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "NO_ROLLOUT_IN_PROGRESS",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "BUDGET_GLOBAL",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "BUDGET_PER_SERVICE",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "COOLDOWN",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  }
+ ],
+ "decided_at": "2026-11-03T00:00:10Z",
+ "decision_id": "dec-0001",
+ "evidence_refs": [
+  {
+   "kind": "brain_evidence",
+   "ref": "odys-api:/api/v1/factory/experiments/x-abc123/telemetry"
+  }
+ ],
+ "execution_record": null,
+ "expires_at": "2026-11-03T00:05:10Z",
+ "final_outcome": "SHADOW_WOULD_EXECUTE",
+ "idempotency_key": "idem-0001",
+ "mode": {
+  "config_problems": [],
+  "configured": "SHADOW",
+  "effective": "SHADOW",
+  "requested": "AUTO_RECOVER"
+ },
+ "policy": {
+  "content_sha256": "5b43e94db5a5e77ceeb79c9cfb70904e249025908e120997bfa1150a03f346d6",
+  "policy_id": "test-pol",
+  "version": 1
+ },
+ "reasons": [
+  {
+   "code": "MODE_RAISE_REFUSED",
+   "detail": "a request can only lower the operator mode SHADOW"
+  },
+  {
+   "code": "MODE_SHADOW",
+   "detail": "assessed and recorded; never executed in SHADOW"
+  }
+ ],
+ "received_at": "2026-11-03T00:00:10Z",
+ "recovery_measurement_ref": null,
+ "request_sha256": "b9f7e2d6ccabcb6cc2467e9d8abe57a8f84cfb9abdaba33129ee09c1cc725241",
+ "schema": "odys.factory.v2.brain-response.v1",
+ "status": "ACCEPTED",
+ "would_execute": true
+}

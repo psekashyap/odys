@@ -1,0 +1,172 @@
+// Command odys-brain-server serves the Brain-safe plane of one ODYS bundle
+// and the web application. It opens only <bundle>/brain (through os.Root),
+// has no evaluator route, no session key and no evaluator import (pinned by
+// internal/boundary_test.go), and binds loopback unless told otherwise.
+//
+// A SEALED_EXPORT bundle is served only under the release the root-owned
+// deployment configuration (--deployment) pins, verified with
+// release.Production() and the kernel's view of this process's identity,
+// and only while that authority stays valid (internal/brainserve).
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+
+	"github.com/psekashyap/odys/apps/odys-mission-control/internal/brainplane"
+	"github.com/psekashyap/odys/apps/odys-mission-control/internal/brainserve"
+	"github.com/psekashyap/odys/apps/odys-mission-control/internal/httpx"
+	"github.com/psekashyap/odys/apps/odys-mission-control/internal/odysrec"
+	"github.com/psekashyap/odys/apps/odys-mission-control/internal/providers"
+	"github.com/psekashyap/odys/apps/odys-mission-control/internal/server"
+)
+
+type multi []string
+
+func (m *multi) String() string     { return strings.Join(*m, ",") }
+func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
+
+// defaultPeerOrigin is the evaluator server's default origin.
+const defaultPeerOrigin = "http://127.0.0.2:8741"
+
+func main() {
+	if err := run(os.Args[1:], os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, "odys-brain-server:", err)
+		os.Exit(1)
+	}
+}
+
+// Handler builds the complete Brain server handler without the release
+// gate (used by tests of synthetic bundles).
+func Handler(store *brainplane.Store, web http.Handler, lim httpx.Limits, hosts httpx.HostPolicy) http.Handler {
+	return brainserve.Handler(store, web, lim, hosts)
+}
+
+func run(args []string, stderr io.Writer) error {
+	fs := flag.NewFlagSet("odys-brain-server", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	bundleDir := fs.String("bundle", "", "ODYS bundle directory (only its brain/ partition is opened)")
+	webDir := fs.String("web-dir", "", "built web application directory (required for SEALED_EXPORT; served from an immutable snapshot)")
+	deployment := fs.String("deployment", "", "absolute root-owned deployment trust directory (odys.deployment.v1); required for SEALED_EXPORT")
+	addr := fs.String("addr", "127.0.0.1:8740", "listen address (loopback only unless --allow-non-loopback)")
+	allowSynthetic := fs.Bool("allow-synthetic", false, "serve a SYNTHETIC_TEST bundle (labeled in every response)")
+	allowRemote := fs.Bool("allow-non-loopback", false, "allow a non-loopback bind for a synthetic bundle (only behind an authenticating proxy; requires --external-origin); refused in release mode")
+	externalOrigin := fs.String("external-origin", "", "public origin (scheme://host[:port]) behind a reverse proxy: the only Host served; in release mode it must equal the deployment's Brain origin")
+	peerOrigin := fs.String("peer-origin", defaultPeerOrigin, "the evaluator server's origin: it must not share this server's credential host (cookies ignore ports); in release mode it must equal the deployment's evaluator origin")
+	requireIsolation := fs.Bool("require-os-isolation", false, "refuse to start unless OS isolation holds (always on for SEALED_EXPORT)")
+	liveObs := fs.String("live-observations", "", "odys-live-v1: a live observer output directory (LIVE-OBSERVER.jsonl), served as LIVE_NOT_VERIFIED on /api/v1/brain/odys/live")
+	var unreadable multi
+	var odys odysrec.Flags
+	odys.Register(fs)
+	var lim httpx.Limits
+	var policy string
+	server.PolicyFlag(fs, &policy)
+	var memLimit int64
+	httpx.LimitFlags(fs, &lim)
+	server.MemoryFlag(fs, &memLimit)
+	fs.Var(&unreadable, "assert-unreadable", "path the isolation self-test must find permission-denied, e.g. the evaluator session key (repeatable)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *bundleDir == "" {
+		return errors.New("--bundle is required")
+	}
+	if *allowRemote && *externalOrigin == "" {
+		return errors.New("--allow-non-loopback requires --external-origin: the public origin is the only Host this server answers")
+	}
+	if *externalOrigin != "" {
+		if _, err := httpx.NewHostPolicy(*externalOrigin); err != nil {
+			return err
+		}
+	}
+	server.ApplyMemoryLimit(memLimit)
+	// Isolation and the release authority are decided and verified before
+	// any partition content is read or anything is served (brainserve).
+	p, err := brainserve.Prepare(context.Background(), brainserve.Config{BundleDir: *bundleDir, WebDir: *webDir, DeploymentDir: *deployment,
+		AllowSynthetic: *allowSynthetic, AllowNonLoopback: *allowRemote, ExternalOrigin: *externalOrigin,
+		RequireIsolation: *requireIsolation, AssertUnreadable: unreadable, IsolationPolicy: policy, Logf: log.Printf})
+	if err != nil {
+		return err
+	}
+	if p.ODYS != nil {
+		if odys.Configured() {
+			return errors.New("the bundle binds its own ODYS records (FACTORY_V2_EPISODE): --odys-records, --replay-index and --governance are refused")
+		}
+		log.Printf("odys-brain-server: bundle-bound ODYS records: %s", p.ODYS.Summary())
+	}
+	if odys.Configured() {
+		set, err := odys.Load(p.Release, *allowSynthetic)
+		if err != nil {
+			return err
+		}
+		reg := providers.Default()
+		reg.ODYS = set
+		p.Store.SetProviders(reg)
+		log.Printf("odys-brain-server: %s", set.Summary())
+		for _, l := range set.RefusalLog() {
+			log.Printf("odys-brain-server: %s", l)
+		}
+	}
+	if *liveObs != "" {
+		if p.Release {
+			return errors.New("--live-observations is refused in release mode")
+		}
+		l, err := brainplane.LoadLiveObservations(*liveObs)
+		if err != nil {
+			return err
+		}
+		p.Store.SetLiveObservations(l)
+		log.Printf("odys-brain-server: %d live observations served (LIVE_NOT_VERIFIED), %d refused", len(l.Set().Observations), len(l.Set().Refusals))
+	}
+	ln, err := httpx.Listen(*addr, *allowRemote && !p.Release)
+	if err != nil {
+		return err
+	}
+	public := httpx.ListenerOrigin(ln)
+	switch {
+	case p.Release:
+		public = p.Origin
+	case *externalOrigin != "":
+		public = *externalOrigin
+	}
+	hosts, err := httpx.NewHostPolicy(public)
+	if err != nil {
+		return err
+	}
+	// the two servers never share a credential host (H-2 B-1): the peer is
+	// the deployment's evaluator origin in release mode, else --peer-origin
+	if err := peerCheck(public, *peerOrigin, p.PeerOrigin); err != nil {
+		_ = ln.Close()
+		return err
+	}
+	log.Printf("odys-brain-server: bundle %s (%s) on http://%s, answering Host of %s only", p.Store.BundleID[:16], p.Store.Kind, ln.Addr(), hosts.Origins()[0])
+
+	return httpx.Server(p.Handler(lim, hosts)).Serve(ln)
+}
+
+// peerCheck refuses a peer origin that shares this server's credential
+// host; in release mode (deploymentPeer set) --peer-origin, if given
+// explicitly, must be the deployment's.
+func peerCheck(public, flagPeer, deploymentPeer string) error {
+	peer := flagPeer
+	if deploymentPeer != "" {
+		dep, err1 := httpx.NewHostPolicy(deploymentPeer)
+		given, err2 := httpx.NewHostPolicy(flagPeer)
+		if err1 != nil || err2 != nil {
+			return fmt.Errorf("--peer-origin %q: not a valid origin", flagPeer)
+		}
+		if flagPeer != defaultPeerOrigin && given.Origins()[0] != dep.Origins()[0] {
+			return fmt.Errorf("--peer-origin %q is not the deployment's peer origin %q", flagPeer, deploymentPeer)
+		}
+		peer = deploymentPeer
+	}
+
+	return httpx.DistinctCredentialHosts(public, peer)
+}

@@ -1,0 +1,227 @@
+{
+ "brain": {
+  "name": "example-brain",
+  "source_git_sha": "0000000000000000000000000000000000000000",
+  "version": "0"
+ },
+ "candidate_actions": [
+  {
+   "action_id": "a-rollback",
+   "addresses_hypothesis_ids": [
+    "h-deploy"
+   ],
+   "blast_radius": {
+    "pods": 1,
+    "services": 1
+   },
+   "idempotency_key": "ab05266fb6f3129318c8da551d7938278848b674c6359b4f1d93615494ab61db",
+   "kind": "rollback",
+   "params": {},
+   "rejection_reason": null,
+   "reversible": true,
+   "status": "SELECTED",
+   "target": "deployment/svc-001"
+  },
+  {
+   "action_id": "a-restart",
+   "addresses_hypothesis_ids": [
+    "h-deploy"
+   ],
+   "blast_radius": {
+    "pods": 1,
+    "services": 1
+   },
+   "idempotency_key": "591cc8383ae28486d49bb14135434c853184c31ec0dab75d1b500d126bc10fc9",
+   "kind": "restart",
+   "params": {},
+   "rejection_reason": "a restart keeps the faulty revision",
+   "reversible": true,
+   "status": "REJECTED",
+   "target": "deployment/svc-001"
+  }
+ ],
+ "confidence": {
+  "evidence_grade": "MODERATE",
+  "value": 0.88
+ },
+ "data_cutoff": "2026-01-01T00:06:21Z",
+ "data_state": "SYNTHETIC",
+ "decided_at": "2026-01-01T00:06:26Z",
+ "decision_id": "dec-test-rev2-d2",
+ "evidence": [
+  {
+   "evidence_id": "ev-1",
+   "json_pointer": "/metrics/0",
+   "kind": "METRIC",
+   "source_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+   "summary": "svc-001 5xx ratio rose from 0.0 to 0.22 after 10:10:44Z"
+  },
+  {
+   "evidence_id": "ev-2",
+   "json_pointer": "/kubernetes/events/0",
+   "kind": "K8S_STATUS",
+   "source_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+   "summary": "Deployment svc-001 scaled a new ReplicaSet at 10:10:44Z"
+  },
+  {
+   "evidence_id": "ev-3",
+   "json_pointer": "/traces/0",
+   "kind": "TRACE",
+   "source_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+   "summary": "errors originate in svc-001 server spans, not in its downstream calls"
+  },
+  {
+   "evidence_id": "ev-4",
+   "json_pointer": "/metrics/1",
+   "kind": "METRIC",
+   "source_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+   "summary": "datastore d0 latency unchanged across the incident"
+  },
+  {
+   "evidence_id": "ev-5",
+   "json_pointer": "/score",
+   "kind": "MODEL_SCORE",
+   "source_sha256": "c5a2096ec087083443862d86feb7eb3109add9604b28ca49ffbe69c87e0697d3",
+   "summary": "SYNTHETIC M5-D01 score for svc-001 at the latest admitted window"
+  }
+ ],
+ "expires_at": "2026-01-01T00:16:21Z",
+ "explanation": {
+  "claims": [
+   {
+    "claim": "errors began when the new ReplicaSet started",
+    "evidence_ids": [
+     "ev-1",
+     "ev-2"
+    ]
+   },
+   {
+    "claim": "the datastore is not involved",
+    "evidence_ids": [
+     "ev-4"
+    ]
+   }
+  ],
+  "summary": "SYNTHETIC TEST FIXTURE: symptoms persist; the rollback recommendation stands (SHADOW, never executed)"
+ },
+ "hypotheses": [
+  {
+   "contradicting_evidence_ids": [],
+   "hypothesis_id": "h-deploy",
+   "mechanism": "BAD_DEPLOY",
+   "posterior": 0.88,
+   "prior": 0.8,
+   "statement": "the new svc-001 rollout introduced the errors",
+   "status": "LEADING",
+   "supporting_evidence_ids": [
+    "ev-1",
+    "ev-2",
+    "ev-3",
+    "ev-5"
+   ],
+   "suspected_component": "svc-001"
+  },
+  {
+   "contradicting_evidence_ids": [
+    "ev-2"
+   ],
+   "hypothesis_id": "h-errors",
+   "mechanism": "ERROR_RATE",
+   "posterior": 0.1,
+   "prior": 0.15,
+   "statement": "svc-001 returns server errors on its own endpoints",
+   "status": "SUPPORTED",
+   "supporting_evidence_ids": [
+    "ev-1"
+   ],
+   "suspected_component": "svc-001"
+  },
+  {
+   "contradicting_evidence_ids": [
+    "ev-4"
+   ],
+   "hypothesis_id": "h-db",
+   "mechanism": "DB_LOCK_CONTENTION",
+   "posterior": 0.02,
+   "prior": 0.05,
+   "statement": "datastore d0 slowness causes the errors",
+   "status": "REFUTED",
+   "supporting_evidence_ids": [],
+   "suspected_component": "datastore d0"
+  }
+ ],
+ "incident": {
+  "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+  "incident_id": "inc-test-rev2-0001",
+  "opened_at": "2026-01-01T00:05:21Z",
+  "trigger_evidence_ids": [
+   "ev-1"
+  ]
+ },
+ "inputs": {
+  "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+  "feature_record_sha256s": [],
+  "rejected_scores": [
+   {
+    "detail": "score record has no binding (revision 2)",
+    "reason": "UNBOUND",
+    "score_sha256": "994b3f2c497fc598654fd0f301330ffedab6e138350906207964a6e949dbfc34"
+   },
+   {
+    "detail": "bound to view bbbbbbbbbbbb, decision view ee524a57ae4e",
+    "reason": "VIEW_MISMATCH",
+    "score_sha256": "5c7f8b4ffbf5e9d48432a2a1bdef98a240bc422ac00603130005a872784f396d"
+   }
+  ],
+  "score_sha256s": [
+   "97f6cb87a92af6ce4b7703efbba5d73d3e17cdeeaef34520941d27f169ca6420",
+   "c13e2152b44e57913188e0ed8508a6806ee13977417168f8e3931bc8d0fd5a5b",
+   "c5a2096ec087083443862d86feb7eb3109add9604b28ca49ffbe69c87e0697d3",
+   "0cd1fa6204d2d2d66af13d4bcae54e485944beca83692730e7e37e514e74f7e2"
+  ],
+  "truth_accessed": false
+ },
+ "investigation": {
+  "queries": 3,
+  "rounds": 3,
+  "termination": "CONFIDENT",
+  "trace_id": "tr-test-rev2-d2",
+  "trace_sha256": "b7422beef4db080711a39038c39f6b02cddae32c07cb85340bf6df8649ace9d2"
+ },
+ "mode": "SHADOW",
+ "outcome": {
+  "kind": "RECOMMEND",
+  "refusal_reason": null,
+  "selected_action_id": "a-rollback"
+ },
+ "policy": {
+  "policy_id": "synthetic-test-precheck",
+  "policy_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "reasons": [
+   "SYNTHETIC test pre-check"
+  ],
+  "result": "ALLOWED"
+ },
+ "schema": "odys.decision.v2",
+ "seal": {
+  "content_sha256": "7e204319e8cb02afb7635451fb84ab19ac4ef36ad06f4877e1a66f4c6896ad20",
+  "method": "sha256-canonical-json-without-seal"
+ },
+ "sequence": {
+  "changes": {
+   "action_after": "ab05266fb6f3129318c8da551d7938278848b674c6359b4f1d93615494ab61db",
+   "action_before": "ab05266fb6f3129318c8da551d7938278848b674c6359b4f1d93615494ab61db",
+   "diagnosis_changed": false,
+   "leading_after": "h-deploy",
+   "leading_before": "h-deploy",
+   "outcome_after": "RECOMMEND",
+   "outcome_before": "RECOMMEND",
+   "reasons": []
+  },
+  "final": true,
+  "final_reason": "REASSESSMENT_BUDGET_EXHAUSTED",
+  "index": 2,
+  "previous_decision_sha256": "a2205349bf15d38258032b6b8004edc292302332de485b99c2a8c607b7026617",
+  "trigger": "SCHEDULED_REASSESSMENT"
+ }
+}

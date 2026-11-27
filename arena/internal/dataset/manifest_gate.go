@@ -1,0 +1,112 @@
+package dataset
+
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"time"
+)
+
+// The run-level pre-injection screen gate record (release candidate Path A).
+//
+// A run admitted under the gate (arena-gate factory-run with
+// ARENA_FACTORY_PRE_INJECTION_GATE) carries pre_injection_gate: the gate
+// file's schema and sha256 pin, the compound failure-retry bound K, and the
+// screen evaluation when the run reached it. It exists only in a manifest
+// of the two shapes the gate applies to (E2 version 4, E4 version 11), so
+// every other manifest decodes, validates and re-encodes exactly as before.
+// It is label-side only: it never reaches the BrainView.
+
+// PreInjectionGateSchema mirrors the harness's PreInjectionGateSchema.
+const PreInjectionGateSchema = "arena.factory.pre-injection-screen.v1"
+
+// The screen verdicts (the harness's ScreenAdmitted / ScreenRefused).
+const (
+	ScreenVerdictAdmitted = "SCREEN_ADMITTED"
+	ScreenVerdictRefused  = "SCREEN_REFUSED"
+)
+
+// GateInternalCeilingRPS mirrors the harness's InternalCeilingRPS (guard v4
+// internal_http_rps_max).
+const GateInternalCeilingRPS = 300.0
+
+// Gate shapes: the bare E2 (version 4) and the E4 causal chain (version 11).
+const (
+	gateE2Version = 4
+	gateE4Version = CausalChainScenarioVersion
+)
+
+var gateSHA256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// PreInjectionGate is the gate the run was admitted under.
+type PreInjectionGate struct {
+	Schema string `json:"schema"`
+	SHA256 string `json:"sha256"`
+	// RetryBound is the compound's failure-retry bound K (E4 v11 only).
+	RetryBound int `json:"retry_bound,omitempty"`
+	// Record is the screen evaluation; absent when the run ended before
+	// its baseline was admitted (nothing was screened or injected).
+	Record *ScreenFacts `json:"record,omitempty"`
+}
+
+// ScreenFacts is one screen evaluation (the harness's ScreenRecord).
+type ScreenFacts struct {
+	Metric           string    `json:"metric"`
+	BaselineStart    time.Time `json:"baseline_start"`
+	BaselineEnd      time.Time `json:"baseline_end"`
+	BaselineMedianB  float64   `json:"baseline_median_rps"`
+	Amplification    float64   `json:"amplification"`
+	Stress           float64   `json:"stress"`
+	ProjectedRPS     float64   `json:"projected_rps"`
+	CeilingRPS       float64   `json:"ceiling_rps"`
+	Verdict          string    `json:"verdict"`
+	UnavailableCause string    `json:"unavailable_cause,omitempty"`
+	RetryBound       int       `json:"retry_bound,omitempty"`
+}
+
+// validatePreInjectionGate binds the record to its shapes and keeps it
+// internally consistent: an admitted screen projected strictly below a
+// ceiling that never exceeds the guard's, a refused one either at or above
+// it or with its unavailable cause, and the compound's K on E4 v11 only.
+func (m Manifest) validatePreInjectionGate() error {
+	g := m.PreInjectionGate
+	if g == nil {
+		return nil
+	}
+	compound := m.ScenarioShape == "E4" && m.ScenarioVersion == gateE4Version
+	switch {
+	case !(m.ScenarioShape == "E2" && m.ScenarioVersion == gateE2Version) && !compound:
+		return fmt.Errorf("pre_injection_gate on %s v%d: only E2 v%d and E4 v%d run behind the gate", m.ScenarioShape, m.ScenarioVersion, gateE2Version, gateE4Version)
+	case g.Schema != PreInjectionGateSchema:
+		return fmt.Errorf("pre_injection_gate schema %q", g.Schema)
+	case !gateSHA256Pattern.MatchString(g.SHA256):
+		return fmt.Errorf("pre_injection_gate sha256 %q", g.SHA256)
+	case compound && g.RetryBound < 1:
+		return fmt.Errorf("pre_injection_gate on E4 v%d needs its retry bound K >= 1", gateE4Version)
+	case !compound && g.RetryBound != 0:
+		return fmt.Errorf("pre_injection_gate on E2 carries no retry bound")
+	}
+	r := g.Record
+	if r == nil {
+		return nil
+	}
+	finite := func(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+	switch {
+	case r.RetryBound != g.RetryBound:
+		return fmt.Errorf("pre_injection_gate record retry bound %d, gate %d", r.RetryBound, g.RetryBound)
+	case !finite(r.CeilingRPS) || !(r.CeilingRPS > 0) || r.CeilingRPS > GateInternalCeilingRPS:
+		return fmt.Errorf("pre_injection_gate record ceiling %g outside (0, %g]", r.CeilingRPS, GateInternalCeilingRPS)
+	case r.Verdict == ScreenVerdictAdmitted:
+		if r.UnavailableCause != "" || !finite(r.ProjectedRPS) || r.ProjectedRPS >= r.CeilingRPS {
+			return fmt.Errorf("pre_injection_gate record admitted at %g rps against ceiling %g (cause %q)", r.ProjectedRPS, r.CeilingRPS, r.UnavailableCause)
+		}
+	case r.Verdict == ScreenVerdictRefused:
+		if r.UnavailableCause == "" && r.ProjectedRPS < r.CeilingRPS {
+			return fmt.Errorf("pre_injection_gate record refused at %g rps below ceiling %g with no unavailable cause", r.ProjectedRPS, r.CeilingRPS)
+		}
+	default:
+		return fmt.Errorf("pre_injection_gate record verdict %q", r.Verdict)
+	}
+
+	return nil
+}

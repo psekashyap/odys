@@ -1,0 +1,912 @@
+{
+ "components": {
+  "responses": {
+   "Error": {
+    "content": {
+     "application/json": {
+      "schema": {
+       "additionalProperties": true,
+       "properties": {
+        "api_version": {
+         "type": "string"
+        },
+        "error": {
+         "additionalProperties": false,
+         "properties": {
+          "code": {
+           "type": "string"
+          },
+          "message": {
+           "type": "string"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "required": [],
+       "type": "object"
+      }
+     }
+    },
+    "description": "JSON error"
+   }
+  },
+  "schemas": {
+   "BrainRequest": {
+    "additionalProperties": false,
+    "description": "Exactly one of target.workload / target.dependency. Max 16384 bytes canonical.",
+    "properties": {
+     "action": {
+      "additionalProperties": false,
+      "properties": {
+       "params": {
+        "description": "per action type; see x-params",
+        "type": "object"
+       },
+       "type": {
+        "enum": [
+         "restart",
+         "scale",
+         "rollback",
+         "load_shed",
+         "escalate"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "type"
+      ],
+      "type": "object"
+     },
+     "authorization_context": {
+      "additionalProperties": false,
+      "properties": {
+       "approval_ref": {
+        "description": "names a human approval record (required for approval classes)",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,94}$",
+        "type": "string"
+       },
+       "principal": {
+        "description": "must equal the authenticated connector principal",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,94}$",
+        "type": "string"
+       }
+      },
+      "required": [
+       "principal"
+      ],
+      "type": "object"
+     },
+     "correlation": {
+      "additionalProperties": false,
+      "properties": {
+       "experiment_id": {
+        "description": "opaque public id of the read-only API",
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,94}$",
+        "type": "string"
+       },
+       "incident_id": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,94}$",
+        "type": "string"
+       },
+       "trace_ref": {
+        "pattern": "^[A-Za-z0-9._:/#?=&%@+-]{1,512}$",
+        "type": "string"
+       }
+      },
+      "required": [
+       "experiment_id"
+      ],
+      "type": "object"
+     },
+     "decision_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{7,127}$",
+      "type": "string"
+     },
+     "evidence_ref": {
+      "pattern": "^[A-Za-z0-9._:/#?=&%@+-]{1,512}$",
+      "type": "string"
+     },
+     "idempotency_key": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{7,127}$",
+      "type": "string"
+     },
+     "issued_at": {
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+      "type": "string"
+     },
+     "requested_mode": {
+      "description": "can only LOWER the operator-configured mode",
+      "enum": [
+       "OBSERVE",
+       "SHADOW",
+       "AUTO_RECOVER"
+      ],
+      "type": "string"
+     },
+     "schema": {
+      "enum": [
+       "odys.factory.v2.brain-request.v1"
+      ],
+      "type": "string"
+     },
+     "target": {
+      "additionalProperties": false,
+      "properties": {
+       "dependency": {
+        "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+        "type": "string"
+       },
+       "namespace": {
+        "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+        "type": "string"
+       },
+       "workload": {
+        "additionalProperties": false,
+        "properties": {
+         "kind": {
+          "enum": [
+           "deployment",
+           "statefulset"
+          ],
+          "type": "string"
+         },
+         "name": {
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+          "type": "string"
+         }
+        },
+        "required": [
+         "kind",
+         "name"
+        ],
+        "type": "object"
+       }
+      },
+      "required": [
+       "namespace"
+      ],
+      "type": "object"
+     },
+     "ttl_s": {
+      "maximum": 3600,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "schema",
+     "decision_id",
+     "issued_at",
+     "correlation",
+     "requested_mode",
+     "action",
+     "target",
+     "evidence_ref",
+     "authorization_context",
+     "ttl_s",
+     "idempotency_key"
+    ],
+    "type": "object",
+    "x-params": {
+     "escalate": {
+      "additionalProperties": false,
+      "properties": {
+       "severity": {
+        "enum": [
+         "page",
+         "ticket"
+        ],
+        "type": "string"
+       },
+       "summary": {
+        "maxLength": 500,
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "severity",
+       "summary"
+      ],
+      "type": "object"
+     },
+     "load_shed": {
+      "additionalProperties": false,
+      "properties": {
+       "level_pct": {
+        "maximum": 100,
+        "minimum": 0,
+        "type": "integer"
+       }
+      },
+      "required": [
+       "level_pct"
+      ],
+      "type": "object"
+     },
+     "restart": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+     },
+     "rollback": {
+      "additionalProperties": false,
+      "properties": {
+       "to_revision": {
+        "maximum": 1073741824,
+        "minimum": 1,
+        "type": "integer"
+       }
+      },
+      "required": [],
+      "type": "object"
+     },
+     "scale": {
+      "additionalProperties": false,
+      "properties": {
+       "replicas": {
+        "maximum": 1000,
+        "minimum": 0,
+        "type": "integer"
+       }
+      },
+      "required": [
+       "replicas"
+      ],
+      "type": "object"
+     }
+    }
+   },
+   "BrainResponse": {
+    "additionalProperties": true,
+    "properties": {
+     "api_version": {
+      "type": "string"
+     },
+     "audit": {
+      "description": "{entry: {seq, sha256}} refs into the hash-chained audit log",
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "checks": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "check": {
+         "type": "string"
+        },
+        "class": {
+         "enum": [
+          "REJECT",
+          "BLOCK"
+         ],
+         "type": "string"
+        },
+        "detail": {
+         "type": "string"
+        },
+        "ok": {
+         "type": "boolean"
+        }
+       },
+       "required": [],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "decided_at": {
+      "type": "string"
+     },
+     "decision_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "evidence_identity_sha256": {
+      "description": "sha256 of the experiment evidence identity (I9: seed, case_id, contract_sha256, episode_id, ...). The identity itself is in the operator audit only.",
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "evidence_refs": {
+      "items": {
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "execution_record": {
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "expires_at": {
+      "type": "string"
+     },
+     "final_outcome": {
+      "enum": [
+       "RECORDED_OBSERVE_ONLY",
+       "SHADOW_WOULD_EXECUTE",
+       "SHADOW_WOULD_NOT_EXECUTE",
+       "NOT_EXECUTED",
+       "PENDING_MEASUREMENT",
+       "RECOVERED",
+       "NOT_RECOVERED",
+       "INCONCLUSIVE",
+       "EXECUTION_FAILED",
+       "EXECUTION_TIMEOUT",
+       "EXECUTION_INDETERMINATE"
+      ],
+      "type": "string"
+     },
+     "grant": {
+      "description": "experiment-world targets only: the binding grant identity. The grant scope (workloads, lifecycle states, contract path) is never shown to a Brain.",
+      "properties": {
+       "adoption_sha256": {
+        "type": "string"
+       },
+       "grant_id": {
+        "type": "string"
+       },
+       "grant_sha256": {
+        "description": "I8 record content_sha256",
+        "type": "string"
+       }
+      },
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "idempotency_key": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "mode": {
+      "description": "{configured, requested, effective, config_problems, capped_by?}. capped_by lists why an experiment-world request was capped to SHADOW (INEPISODE_REMEDIATION_SHADOW_ONLY, OBSERVE_ONLY_EVIDENCE_PRESERVING).",
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "outcome_evaluation": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/OutcomeEvaluation"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "policy": {
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "reasons": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "code": {
+         "type": "string"
+        },
+        "detail": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "code",
+        "detail"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "received_at": {
+      "type": "string"
+     },
+     "recovery_measurement_ref": {
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "request_sha256": {
+      "type": "string"
+     },
+     "schema": {
+      "enum": [
+       "odys.factory.v2.brain-response.v1"
+      ],
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "ACCEPTED",
+       "REJECTED",
+       "BLOCKED",
+       "EXPIRED",
+       "COMPLETED"
+      ],
+      "type": "string"
+     },
+     "would_execute": {
+      "type": [
+       "boolean",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "schema",
+     "status",
+     "reasons",
+     "final_outcome"
+    ],
+    "type": "object"
+   },
+   "ExperimentRemediationGrantAdoption": {
+    "description": "Operator-side file (never served to a Brain), GRANT-<grant sha16>.json, written once 0444 and re-verified on every request. grant = the I8 record verbatim (iface/connector.py; validated by iface.connector.validate); policy = the connector floor adopted with it. A grant binds only when grant.content_sha256 is in the operator config grant_sha256s; every file is owner/mode-checked (trust.py).",
+    "properties": {
+     "adopted_at": {
+      "type": "string"
+     },
+     "content_sha256": {
+      "type": "string"
+     },
+     "decision": {
+      "type": "object"
+     },
+     "delegation": {
+      "type": "object"
+     },
+     "draft_sha256": {
+      "type": "string"
+     },
+     "grant": {
+      "description": "I8 odys.factory.v2.experiment-remediation-grant.v1 (authoritative spec: ops/factory/v2/iface/connector.py). contract_sha256 = the frozen contract scientific_sha256; namespace = arena-<I9 episode_id>.",
+      "properties": {
+       "allowed_lifecycle_states": {
+        "description": "connector floor = I8 rev 1.1: RECOVERY_EVALUATION is never grantable",
+        "items": {
+         "enum": [
+          "OBSERVATION",
+          "REMEDIATION"
+         ]
+        },
+        "type": "array"
+       },
+       "contract_sha256": {
+        "type": "string"
+       },
+       "in_episode_auto_remediation": {
+        "type": "boolean"
+       },
+       "max_mode": {
+        "enum": [
+         "OBSERVE",
+         "SHADOW",
+         "AUTO_RECOVER"
+        ]
+       },
+       "schema": {
+        "const": "odys.factory.v2.experiment-remediation-grant.v1"
+       },
+       "verbs": {
+        "description": "connector floor within I8 actions: rollback = catalogue v2 rollout_undo (executes); restart = restart_workload (observe_only); escalate = record only",
+        "items": {
+         "enum": [
+          "escalate",
+          "restart",
+          "rollback"
+         ]
+        },
+        "type": "array"
+       }
+      },
+      "type": "object"
+     },
+     "policy": {
+      "additionalProperties": false,
+      "properties": {
+       "approval_required": {
+        "items": {
+         "enum": [
+          "escalate",
+          "restart",
+          "rollback"
+         ]
+        },
+        "type": "array"
+       },
+       "approvals_dir": {
+        "type": "string"
+       },
+       "approvers": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "blast_radius": {
+        "properties": {
+         "max_pods_affected": {
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+         }
+        },
+        "type": "object"
+       },
+       "catalogue": {
+        "properties": {
+         "sha256": {
+          "const": "a32ad675049bb81acb08c1973d9f02d26c0edbf4dbd79f7a232561ad44e2b6e3"
+         },
+         "version": {
+          "const": "odys.factory.v2.remediation-catalogue.v2"
+         }
+        },
+        "type": "object"
+       },
+       "contract_path": {
+        "description": "optional: the frozen contract file; scientific_sha256 is recomputed and must equal grant.contract_sha256",
+        "type": "string"
+       },
+       "executor_timeout_s": {
+        "maximum": 300,
+        "type": "integer"
+       },
+       "max_request_ttl_s": {
+        "type": "integer"
+       },
+       "min_cover_workloads": {
+        "maximum": 16,
+        "minimum": 2,
+        "type": "integer"
+       },
+       "principals": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "workload_cover": {
+        "description": "episode_superset: grant.workloads = the target plus non-target episode services (>= min_cover_workloads, sorted) so the granted set does not reveal the fault target; exact: target only (recorded as a disclosure)",
+        "enum": [
+         "episode_superset",
+         "exact"
+        ]
+       }
+      },
+      "required": [
+       "principals",
+       "catalogue",
+       "blast_radius",
+       "max_request_ttl_s",
+       "executor_timeout_s",
+       "approval_required",
+       "workload_cover"
+      ],
+      "type": "object"
+     },
+     "review": {
+      "type": "object"
+     },
+     "schema": {
+      "const": "odys.factory.v2.experiment-remediation-grant-adoption.v1"
+     },
+     "status": {
+      "enum": [
+       "DRAFT",
+       "ADOPTED"
+      ]
+     }
+    },
+    "required": [
+     "schema",
+     "status",
+     "grant",
+     "policy",
+     "delegation",
+     "decision",
+     "content_sha256"
+    ],
+    "type": "object"
+   },
+   "OutcomeEvaluation": {
+    "description": "Outcome evaluation fields of a measured execution; linked to the independent evaluation (I6 evaluation-result.v1).",
+    "properties": {
+     "disposition": {
+      "enum": [
+       "TRAINABLE",
+       "REJECT",
+       "INVALID",
+       "INCONCLUSIVE",
+       null
+      ]
+     },
+     "evaluated_at": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "evaluation_result_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "evaluator": {
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "version": {
+        "type": "string"
+       }
+      },
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "evidence_identity_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "grant": {
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "measurement_ref": {
+      "type": "string"
+     },
+     "measurement_sha256": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "outcome": {
+      "enum": [
+       "RECOVERED",
+       "NOT_RECOVERED",
+       "INCONCLUSIVE"
+      ]
+     },
+     "time_to_recovery_s": {
+      "minimum": 0,
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "type": "object"
+   }
+  },
+  "securitySchemes": {
+   "bearer": {
+    "scheme": "bearer",
+    "type": "http"
+   }
+  }
+ },
+ "info": {
+  "description": "Integration contract for the EXTERNAL ODYS Brain (not a Brain). Separate service from the read-only API; loopback/private bind; its own bearer token. A request is a proposal, never authorization: the operator-owned mode (default OBSERVE), the adopted remediation policy, conflict checks and human approvals decide. Dedupe returns the stored response for an idempotency_key, including REJECTED/BLOCKED ones: a retry needs a new decision_id and key. HTTP 200 for every engine disposition; status in the body.",
+  "title": "ODYS Factory V2 Brain connector",
+  "version": "odys.factory.v2.connector-api.v1"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/api/v1/connector/mode": {
+   "get": {
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "example": {
+         "$ref": "examples/connector_mode.json"
+        },
+        "schema": {
+         "additionalProperties": true,
+         "properties": {
+          "audit": {
+           "type": "object"
+          },
+          "config_problems": {
+           "type": "array"
+          },
+          "config_valid": {
+           "type": "boolean"
+          },
+          "configured": {
+           "enum": [
+            "OBSERVE",
+            "SHADOW",
+            "AUTO_RECOVER"
+           ],
+           "type": "string"
+          },
+          "default": {
+           "enum": [
+            "OBSERVE"
+           ],
+           "type": "string"
+          },
+          "executor_enabled": {
+           "type": "boolean"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/connector/policy": {
+   "get": {
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "example": {
+         "$ref": "examples/connector_policy.json"
+        },
+        "schema": {
+         "description": "sanitized adopted policy (no paths, no approver identities)",
+         "type": "object"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/connector/requests": {
+   "post": {
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "example": {
+        "$ref": "examples/request_restart.json"
+       },
+       "schema": {
+        "$ref": "#/components/schemas/BrainRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "example": {
+         "$ref": "examples/response_auto_recover_pending.json"
+        },
+        "schema": {
+         "$ref": "#/components/schemas/BrainResponse"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Error"
+     },
+     "401": {
+      "$ref": "#/components/responses/Error"
+     },
+     "413": {
+      "$ref": "#/components/responses/Error"
+     },
+     "415": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/connector/requests/{decision_id}": {
+   "get": {
+    "parameters": [
+     {
+      "in": "path",
+      "name": "decision_id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{7,127}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "example": {
+         "$ref": "examples/response_auto_recover_completed.json"
+        },
+        "schema": {
+         "$ref": "#/components/schemas/BrainResponse"
+        }
+       }
+      }
+     },
+     "404": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ]
+   }
+  },
+  "/healthz": {
+   "get": {
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "properties": {
+          "status": {
+           "type": "string"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       }
+      }
+     }
+    },
+    "security": []
+   }
+  }
+ },
+ "servers": [
+  {
+   "url": "http://127.0.0.1:18781"
+  }
+ ]
+}

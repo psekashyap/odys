@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"sChemA_version\":\"000000000000000000\",\"window\":{\"end\":\"0000-10-01T00:00:00Z\"},\"logs\":[{\"event\":\"0000000000000000\",\"serviCe\":\"0\"}],\"metriCs\":[{\"nAme\":\"000000000000000\"}],\"trACes\":[{\"trACe_id\":\"00000000000000000000000000000000\",\"spAn_id\":\"0000000000000000\",\"serviCe\":\"0\",\"nAme\":\"0000000000\",\"http_route\":\"0\"}],\"kuBernetes\":{\"pods\":[{\"workloAd\":\"0\",\"pod\":\"000000\",\"ContAiners\":[{\"nAme\":\"0\",\"stAte\":\"0000000\"}]}],\"deploYments\":[{\"workloAd\":\"0\"}],\"events\":[]}}")

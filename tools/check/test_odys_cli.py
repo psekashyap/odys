@@ -1,0 +1,567 @@
+"""Tests of the `odys` entry point on SYNTHETIC stores. No lab store, cluster or Docker daemon is touched: kubectl, docker,
+kind, helm, sg and sudo are replaced by shims that record the call and fail, and KUBECONFIG points nowhere.
+
+    python3 -I -B tools/check/test_odys_cli.py
+
+These tests hold five things. Every command reaches the tool it names, with its exit status passed through. There is no
+path from `odys` to an authorized launch. Nothing reaches a tool unless it is spelled out in `odys`: no abbreviation, no
+unlisted option. No output named by the caller lands in a Factory store, this repository or recorded outputs. And under
+a host hold, nothing starts that computes.
+"""
+import fcntl
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ODYS = os.path.join(REPO, 'odys')
+SHIMMED = ('kubectl', 'docker', 'kind', 'helm', 'sg', 'sudo', 'crictl', 'ctr')
+EX = os.path.join(REPO, 'contracts', 'examples')
+
+
+class Cli(unittest.TestCase):
+    def setUp(self):
+        self.d = os.path.realpath(tempfile.mkdtemp(prefix='odys-cli-'))
+        self.shims = os.path.join(self.d, 'shims')
+        os.makedirs(self.shims)
+        self.calls = os.path.join(self.d, 'shim-calls.log')
+        for name in SHIMMED:
+            p = os.path.join(self.shims, name)
+            with open(p, 'w') as f:
+                f.write('#!/bin/sh\necho "%s $*" >> "%s"\nexit 97\n' % (name, self.calls))
+            os.chmod(p, 0o755)
+        self.store = os.path.join(self.d, 'store')
+        self.env = dict(os.environ, PATH=self.shims + os.pathsep + os.environ.get('PATH', ''), KUBECONFIG=os.path.join(self.d, 'no-kubeconfig'),
+                        ODYS_FACTORY_STORE=self.store, HOLD_FILES=os.path.join(self.d, 'no-hold'), ODYS_HEAVY_LOCK=os.path.join(self.d, 'no-heavy-lock'),
+                        ODYS_REPLAY_ROOT=os.path.join(self.d, 'replay'), ODYS_REQUALIFY_ROOT=os.path.join(self.d, 'requalify'),
+                        ODYS_DEMO_HOME=os.path.join(self.d, 'demo'), ODYS_STATE=os.path.join(self.d, 'mc-state'))
+        for k in ('ODYS_FACTORY_SG', 'ODYS_FACTORY_OPS', 'ARENA_BRAIN_PLANE_5S', 'HOLD_DOCKER_ANCESTOR', 'SHELLOPTS'):
+            self.env.pop(k, None)
+
+    def tearDown(self):
+        for r, ds, fs in os.walk(self.d):
+            for x in ds:
+                os.chmod(os.path.join(r, x), 0o700)
+        shutil.rmtree(self.d)
+
+    def odys(self, *args, timeout=120, env=None, cwd=None):
+        p = subprocess.run(['bash', ODYS] + list(args), capture_output=True, text=True, env=env or self.env, timeout=timeout, cwd=cwd or self.d)
+        return p.returncode, p.stdout + p.stderr
+
+    def shim_calls(self):
+        if not os.path.exists(self.calls):
+            return []
+        with open(self.calls) as f:
+            return f.read().splitlines()
+
+    def init_store(self):
+        """A valid, empty Factory store, made by the Factory's own `store init`: no scope, no release, no authorization."""
+        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'ops', 'factory', 'v2', 'cli.py'), 'store', 'init', self.store,
+                            '--operator', 'synthetic-operator'], capture_output=True, text=True, env=self.env)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+    def listing(self, root=None):
+        root = root or self.store
+        return sorted((os.path.relpath(os.path.join(r, x), root), os.lstat(os.path.join(r, x)).st_size if x in fs else None)
+                      for r, ds, fs in os.walk(root) for x in ds + fs)
+
+    def sleeper(self, *names):
+        """A harmless process whose command line carries the given words (what the tools look for in the process table)."""
+        p = subprocess.Popen([sys.executable, '-I', '-c', 'import time; time.sleep(120)'] + list(names))
+        self.addCleanup(lambda: (p.kill(), p.wait()))
+        time.sleep(0.3)
+        return p
+
+    # ------------------------------------------------------------------------------------------------ what there is
+    def test_help_names_every_command_and_an_unknown_command_is_a_usage_error(self):
+        rc, out = self.odys('help')
+        self.assertEqual(rc, 0)
+        for word in ('odys doctor', 'odys status', 'odys scenarios', 'odys plan', 'odys replay', 'odys evaluate science', 'odys evaluate models',
+                     'odys evaluate replay', 'odys report', 'odys govern', 'odys ui', 'odys check', 'odys m5', 'odys setup', 'odys demo',
+                     'odys lab', 'odys package'):
+            self.assertIn(word, out)
+        self.assertIn('There is no `authorize` and no `launch` here', out)
+        for bad in ('launch', 'authorize', 'go', 'run', 'execute', 'remediate'):
+            rc, out = self.odys(bad)
+            self.assertEqual(rc, 64, bad)
+            self.assertIn("unknown command '%s'" % bad, out)
+        for args in (['replay', '--help'], ['plan', 'F03', '--help'], ['evaluate', 'science', '-h'], ['govern', '--help']):
+            rc, out = self.odys(*args)                             # the page of odys itself: a tool's own help would list options that are not passed on
+            self.assertEqual(rc, 0, args)
+            self.assertIn('odys: one entry point to the existing ODYS commands.', out)
+        self.assertEqual(self.shim_calls(), [])
+
+    def test_no_command_of_odys_can_pass_authorize_to_the_factory(self):
+        """The only Factory invocations in the entry point are check, catalog, the plan-only campaign and report, and what
+        reaches each of them from the caller is an exact list that holds no --authorize."""
+        with open(ODYS) as f:
+            src = f.read()
+        body = src.split('set -euo pipefail', 1)[1]
+        lines = sorted(x.strip() for x in body.splitlines() if '"${FACTORY[@]}"' in x)
+        self.assertEqual(lines, sorted([
+            'exec "${FACTORY[@]}" check ;;',
+            'exec "${FACTORY[@]}" catalog --revision "$(pin REV)" check ${ARGS[@]+"${ARGS[@]}"} ;;',
+            'exec "${FACTORY[@]}" campaign --suite full-spectrum --only "$scenario" --include-verified ${opts[@]+"${opts[@]}"} ;;',
+            'exec "${FACTORY[@]}" report ${ARGS[@]+"${ARGS[@]}"}']))
+        self.assertIn('    take scenarios --verify-source -- "$@"\n    exec "${FACTORY[@]}" catalog', body)
+        self.assertIn('      take "report --factory" --campaign:in -- "$@"\n      no_hold\n      exec "${FACTORY[@]}" report', body)
+        self.assertEqual(body.count('opts+=('), 3, 'plan passes on --accept-balloon-risk, --provider-opt-in NAME and the pinned Brain plane, nothing else')
+        self.assertNotIn('--authorize "', body)
+        self.assertNotIn('--authorize:', body)
+        self.assertNotIn(' --authorize ', body.replace('(--au is\n    # --authorize)', ''))
+        named = [x for x in body.splitlines() if 'live_campaign.py' in x]
+        self.assertTrue(named and all('die "' in x for x in named), 'the campaign driver is named for the operator in a refusal, never run')
+        self.assertNotIn('live_scenario.sh', body)
+        self.assertNotIn('ops/factory/v2/operator/', body, 'no human-only script is run or wrapped')
+        self.assertIn('unset HOLD_DOCKER_ANCESTOR', body, 'the hold wrapper never stops Docker containers on behalf of this entry point')
+
+    def test_status_and_offline_doctor_work_without_a_store(self):
+        rc, out = self.odys('status', '--json')
+        self.assertEqual(rc, 0, out)
+        s = json.loads(out)
+        self.assertEqual((s['store'], s['launch_path']), (None, 'CLOSED'))
+        self.assertRegex(s['pins']['REV'], r'^[0-9a-f]{40}$')
+        rc, out = self.odys('doctor', '--offline')
+        self.assertEqual(rc, 0, out)
+        self.assertIn('no Factory store at', out)
+        self.assertIn('tools                 python', out)
+        self.assertNotIn('Factory lab check', out)
+        rc, out = self.odys('doctor', '--fix')
+        self.assertEqual(rc, 64)
+        self.assertEqual(self.shim_calls(), [])
+
+    def test_doctor_on_a_store_without_a_lab_shows_the_sheet_and_the_factorys_refusal(self):
+        self.init_store()
+        rc, out = self.odys('doctor')
+        self.assertEqual(rc, 3, out)
+        self.assertIn('launch path           CLOSED: the pre-launch guard would refuse', out)
+        self.assertIn('no human APPROVE_LAB_INFRA scope', out)
+        self.assertIn('Factory lab check (store, lab scope, lab cluster', out)
+        self.assertIn('REFUSED: no human-approved LAB infrastructure scope', out)
+        self.assertEqual(self.shim_calls(), [], 'the Factory refuses before it asks Docker or the cluster anything')
+
+    def test_scenarios_lists_the_catalog_of_the_pinned_release(self):
+        rc, out = self.odys('scenarios')
+        self.assertEqual(rc, 0, out)
+        with open(os.path.join(REPO, 'apps', 'odys-demo', 'release_pins.conf')) as f:
+            rev = [x.strip()[4:] for x in f if x.startswith('REV=')][0]
+        self.assertIn('for release %s: VALID' % rev[:12], out)
+        rows = [x.split()[0] for x in out.splitlines()[1:] if x.strip()]
+        sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
+        from v2 import catalog
+        self.assertEqual(sorted(rows), sorted(catalog.SCENARIOS))
+        self.assertEqual(len(rows), 14)
+        self.assertEqual(self.shim_calls(), [])
+        self.assertFalse(os.path.exists(self.store), 'listing the catalog needs no store and creates none')
+
+    # ------------------------------------------------------------------------------------------------ plan
+    def test_plan_refuses_without_a_lab_scope_says_why_and_leaves_the_store_as_it_was(self):
+        rc, out = self.odys('plan')
+        self.assertEqual(rc, 64)
+        rc, out = self.odys('plan', 'F03')
+        self.assertEqual(rc, 3, out)
+        self.assertIn('REFUSED: operator store %s is not valid' % self.store, out)
+        self.assertFalse(os.path.exists(self.store))
+        self.init_store()
+        before = self.listing()
+        rc, out = self.odys('plan', 'F03')
+        self.assertEqual(rc, 3, out)
+        self.assertIn('REFUSED: no human-approved LAB infrastructure scope: this is not a Factory-owned lab', out)
+        self.assertEqual(self.listing(), before, 'a refused plan writes nothing')
+        self.assertEqual(self.shim_calls(), [])
+
+    def test_plan_never_authorizes(self):
+        self.init_store()
+        before = self.listing()
+        # the Factory's parser accepts any unambiguous prefix of an option, so every spelling must stop in odys itself
+        with open(os.path.join(REPO, 'ops', 'factory', 'v2', 'factory_cli.py')) as f:
+            self.assertIn("p.add_argument('--authorize', action='store_true'", f.read())
+        spellings = [['--authorize'], ['--accept-balloon-risk', '--authorize'], ['--authorize=1'], ['--au'], ['--aut'], ['--auth'], ['--authoriz'],
+                     ['--authorize', '--provider-opt-in', 'someone'], ['--provider-opt-in', 'someone', '--au'], ['--', '--authorize'],
+                     ['--only', 'F04'], ['--suite', 'full-spectrum'], ['--brain-plane-5s', 'off'], ['--max-attempts', '3'], ['extra']]
+        for extra in spellings:
+            rc, out = self.odys('plan', 'F03', *extra)
+            self.assertEqual(rc, 64, extra)
+            self.assertIn('It never authorizes', out)
+            self.assertNotIn('REFUSED', out, 'the Factory CLI is not even started: %r' % (extra,))
+        for scenario in ('--authorize', '--au', '-x', 'F03 --authorize', ''):
+            rc, out = self.odys('plan', scenario)
+            self.assertEqual(rc, 64, scenario)
+            self.assertNotIn('REFUSED', out)
+        rc, out = self.odys('plan', 'F03', '--provider-opt-in')
+        self.assertEqual(rc, 64)
+        self.assertEqual(self.listing(), before)
+        self.assertEqual(self.shim_calls(), [])
+
+    def test_the_two_options_plan_does_pass_on_reach_the_factory_and_nothing_else_does(self):
+        self.init_store()
+        for extra in (['--accept-balloon-risk'], ['--provider-opt-in', 'synthetic-operator'], ['--accept-balloon-risk', '--provider-opt-in', 'synthetic-operator']):
+            rc, out = self.odys('plan', 'F07', *extra)
+            self.assertEqual(rc, 3, (extra, out))                       # the Factory's own refusal: this store is not a lab
+            self.assertIn('REFUSED: no human-approved LAB infrastructure scope', out)
+        rc, out = self.odys('scenarios', '--science', 'x')
+        self.assertEqual(rc, 64)
+        self.assertIn("scenarios does not take '--science'", out)
+
+    def test_plan_never_starts_beside_a_campaign(self):
+        """A plan takes the Factory writer lock for an instant, and a running campaign that meets a competing writer stops.
+        So a plan is refused while the lock is held and while a campaign process exists, before the Factory is started."""
+        self.init_store()
+        lock = os.path.join(self.store, 'WRITER.lock')
+        open(lock, 'a').close()                                         # as the first writer leaves it
+        before = self.listing()
+        fd = os.open(lock, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            rc, out = self.odys('plan', 'F03')
+            self.assertEqual(rc, 2, out)
+            self.assertIn('the Factory writer lock of %s is held' % self.store, out)
+            self.assertNotIn('REFUSED:', out, 'the Factory CLI was not started')
+        finally:
+            os.close(fd)
+        p = self.sleeper('fixture-not-a-campaign/live_campaign.py', '--mode', 'synthetic-name-only')
+        rc, out = self.odys('plan', 'F03')
+        self.assertEqual(rc, 2, out)
+        self.assertIn('a campaign, launch or post-seal process is running', out)
+        self.assertNotIn('REFUSED:', out)
+        p.kill()
+        p.wait()
+        rc, out = self.odys('plan', 'F03')
+        self.assertEqual(rc, 3, out)                                    # idle again: the Factory answers, with its own refusal
+        self.assertEqual(self.listing(), before)
+        self.assertEqual(self.shim_calls(), [])
+
+    # ------------------------------------------------------------------------------------------------ sealed evidence
+    def test_replay_and_requalification_refuse_on_a_store_that_is_not_one(self):
+        os.makedirs(self.store)
+        with open(os.path.join(self.d, 'CAMPAIGN.json'), 'w') as f:
+            json.dump({'fixture': 'SYNTHETIC', 'campaign_id': 'c-synthetic', 'status': 'COMPLETE'}, f)
+        rc, out = self.odys('replay', os.path.join(self.d, 'CAMPAIGN.json'))
+        self.assertEqual(rc, 2, out)
+        self.assertIn('NOT STARTED: nothing written', out)
+        self.assertFalse(os.path.exists(os.path.join(self.d, 'replay')))
+        rc, out = self.odys('replay')
+        self.assertEqual(rc, 64)
+        rc, out = self.odys('replay', '--recorded', self.d)
+        self.assertEqual(rc, 64)
+        with open(os.path.join(self.d, 'L.jsonl'), 'w') as f:
+            f.write(json.dumps({'event': 'CAMPAIGN_START', 'scenarios': []}) + '\n')
+        rc, out = self.odys('evaluate', 'science', '--ledger', os.path.join(self.d, 'L.jsonl'), '--reason', 'SYNTHETIC-CHECK')
+        self.assertEqual(rc, 2, out)
+        self.assertIn('NOT STARTED: nothing written', out)
+        self.assertFalse(os.path.exists(os.path.join(self.d, 'requalify')))
+
+    def test_each_evidence_command_reaches_its_tool(self):
+        scores = os.path.join(self.d, 'scores')
+        os.makedirs(scores)
+        rc, out = self.odys('evaluate', 'models', '--scores', scores, '--target', 'svc-a', '--applied-at', '2026-01-02T03:04:05Z', '--removed-at', '2026-01-02T03:05:05Z')
+        self.assertEqual((rc, json.loads(out)), (0, {}), out)           # model_detection.describe on a directory without score records
+        rc, out = self.odys('check', '--list')
+        self.assertEqual(rc, 0, out)
+        self.assertIn('operator-commands', out)
+        rc, out = self.odys('check', '--list', '--manifest', 'acceptance.json')
+        self.assertEqual(rc, 0, out)
+        self.assertIn('mission-control-go-all', out)
+        rc, out = self.odys('m5', 'adoption-check', '--export', os.path.join(self.d, 'no-export'), '--signer', 'nobody', '--adoption', os.path.join(self.d, 'none.json'))
+        self.assertNotIn(rc, (0, 64), out)                              # the M5 harness answered: there is no such export
+        rc, out = self.odys('evaluate')
+        self.assertEqual(rc, 64)
+        rc, out = self.odys('evaluate', 'brain')
+        self.assertEqual(rc, 64)
+        self.assertIn('evaluate needs one of: science, models, replay', out)
+        rc, out = self.odys('m5', 'unlock')
+        self.assertEqual(rc, 64)
+
+    def test_the_exit_status_of_the_tool_is_passed_through(self):
+        a, b = os.path.join(self.d, 'a'), os.path.join(self.d, 'b')
+        os.makedirs(a)
+        os.makedirs(b)
+        rc, out = self.odys('evaluate', 'replay', '--recorded', a, '--replay', b)
+        self.assertEqual(rc, 3, out)                          # replay_compare: INCOMPLETE
+        self.assertIn('INCOMPLETE', out)
+        rc, out = self.odys('report', '--ledger', os.path.join(self.d, 'absent.jsonl'))
+        self.assertNotEqual(rc, 0)
+        rc, out = self.odys('report', '--factory')
+        self.assertEqual(rc, 3, out)                          # the Factory's own refusal: this store is not a lab
+        self.assertIn('REFUSED: operator store', out)
+        # an inherited shell option must not cost the tool its exit status (the hold wrapper waits for the tool as a job)
+        rc, out = self.odys('evaluate', 'replay', '--recorded', a, '--replay', b, env=dict(self.env, SHELLOPTS='monitor'))
+        self.assertEqual(rc, 3, out)
+        rc, out = self.odys('check', '--only', 'no-such-item', env=dict(self.env, SHELLOPTS='monitor'))
+        self.assertEqual(rc, 2, out)                          # the runner's own refusal, not 0
+
+    # ------------------------------------------------------------------------------------------------ rule 1: spelled out
+    def test_nothing_reaches_a_tool_unless_it_is_spelled_out(self):
+        """The tools accept any unambiguous prefix of an option. Here an abbreviation, an option that is not listed, the
+        --option=value form and a value that looks like an option all stop in odys: no tool is started."""
+        self.init_store()
+        x, rec = os.path.join(self.d, 'x'), os.path.join(self.d, 'CAMPAIGN.json')
+        before = self.listing()
+        cases = (['status', '--jso'], ['status', '--store', x], ['status', '--require-idle'], ['doctor', '--off'], ['scenarios', '--verify'],
+                 ['scenarios', '--science', 'x'], ['replay', rec, '--out-roo', x], ['replay', rec, '--store', x], ['replay', rec, '--out-root=' + x],
+                 ['replay', rec, '--campaign', x], ['evaluate', 'science', '--ledger', x, '--reason', 'R', '--source-sha', 'f' * 40],
+                 ['evaluate', 'science', '--led', x, '--reason', 'R'], ['evaluate', 'science', '--ledger', x, '--reason', 'R', '--store', x],
+                 ['evaluate', 'models', '--scor', x], ['evaluate', 'replay', '--recorded', x, '--replay', x, '--ou', x],
+                 ['report', '--ledger', x, '--out-m', x], ['report', '--factory', '--camp', x], ['report', '--factory', '--store', x],
+                 ['govern', '--stat', x, '--decision', x], ['govern', '--state', x, '--decision', x, '--clock', '0'],
+                 ['m5', 'agreement', '--ou', x], ['m5', 'candidate', '--exp', x], ['m5', 'agreement', '--adoption', x], ['m5', 'shadow-check', '--pack', x],
+                 ['check', '--manifes', 'manifest.json'], ['check', '--repo', x], ['check', '--lis'],
+                 ['report', '--ledger', '--out-md'], ['replay', rec, '--recorded', '-x'], ['check', '--only'], ['check', '--only', ''])
+        for args in cases:
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+                self.assertRegex(out, r"does not take '|needs a value|may not begin with '-'")
+                self.assertNotIn('Traceback', out)
+        self.assertFalse(os.path.exists(x))
+        self.assertEqual(self.listing(), before)
+        self.assertEqual(self.shim_calls(), [])
+
+    def test_check_runs_only_a_reviewed_manifest_of_this_checkout(self):
+        """A manifest names the commands that run and their environment. It is chosen by name from tools/check/."""
+        man = os.path.join(self.d, 'evil.json')
+        with open(man, 'w') as f:
+            json.dump({'schema': 'odys.check.manifest.v1', 'budget_s': 300, 'jobs': 1, 'profiles': {'vm': {}}, 'items': [
+                {'id': 'w', 'timeout_s': 30, 'commands': [{'run': ['sh', '-c', 'echo reached > "%s"' % os.path.join(self.d, 'REACHED')]}]}]}, f)
+        for name in (man, 'evil.json', '../../' + os.path.relpath(man, os.path.join(REPO, 'tools', 'check')), 'manifest', 'MANIFEST.json', 'manifest.json/..'):
+            with self.subTest(name):
+                rc, out = self.odys('check', '--manifest', name, '--out', os.path.join(self.d, 'out'))
+                self.assertEqual(rc, 64, out)
+                self.assertIn('names a manifest in tools/check/', out)
+        self.assertFalse(os.path.exists(os.path.join(self.d, 'REACHED')))
+        self.assertFalse(os.path.exists(os.path.join(self.d, 'out')))
+
+    # ------------------------------------------------------------------------------------------------ rule 2: outputs
+    def test_no_output_lands_in_a_store_this_repository_or_recorded_outputs(self):
+        self.init_store()
+        store2, recorded, gov = os.path.join(self.d, 'elsewhere', 'store2'), os.path.join(self.d, 'recorded'), os.path.join(self.d, 'gov-state')
+        for p in (store2, os.path.join(recorded, 'c-1', 'run', '_governance'), gov):
+            os.makedirs(p)
+        for p in (os.path.join(store2, 'WRITER.lock'), os.path.join(recorded, 'DRIVER-LEDGER.jsonl'), os.path.join(gov, 'GOVERNANCE-LEDGER.jsonl'),
+                  os.path.join(recorded, 'c-1', 'run', '_governance', 'GOVERNANCE-LEDGER.jsonl')):
+            open(p, 'w').close()
+        os.symlink(self.store, os.path.join(self.d, 'link-to-store'))
+        home = os.path.join(self.d, 'home')
+        os.makedirs(os.path.join(home, 'factory-store'))
+        os.makedirs(os.path.join(home, 'odys-work', 'live-shadow'))
+        places = {'the store in use': os.path.join(self.store, 'factory', 'new'), 'the store, through a link': os.path.join(self.d, 'link-to-store', 'new'),
+                  'another store': os.path.join(store2, 'new'), 'this repository': os.path.join(REPO, 'odys-cli-test-never-created'),
+                  'recorded outputs': os.path.join(recorded, 'c-1', 'new'), 'the recorded root': os.path.join(recorded, 'NEW'),
+                  'a recorded governance state': os.path.join(recorded, 'c-1', 'run', '_governance'), 'a governance state': os.path.join(gov, 'again'),
+                  'the default store': os.path.join(home, 'factory-store', 'new'), 'the default recorded root': os.path.join(home, 'odys-work', 'live-shadow', 'new')}
+        a, rec, dec = os.path.join(self.d, 'a'), os.path.join(self.d, 'CAMPAIGN.json'), os.path.join(EX, 'decision.json')
+        os.makedirs(a)
+        commands = {'replay --out-root': lambda p: ['replay', rec, '--out-root', p],
+                    'evaluate science --out-root': lambda p: ['evaluate', 'science', '--ledger', a, '--reason', 'R', '--out-root', p],
+                    'evaluate models --out': lambda p: ['evaluate', 'models', '--ledger', a, '--out', p],
+                    'evaluate replay --out': lambda p: ['evaluate', 'replay', '--recorded', a, '--replay', a, '--out', p],
+                    'report --out-md': lambda p: ['report', '--ledger', a, '--out-md', p],
+                    'report --out-json': lambda p: ['report', '--ledger', a, '--out-json', p],
+                    'govern --state': lambda p: ['govern', '--state', p, '--decision', dec],
+                    'm5 agreement --out': lambda p: ['m5', 'agreement', '--out', p],
+                    'm5 candidate --out': lambda p: ['m5', 'candidate', '--export', a, '--signer', 'nobody', '--out', p],
+                    'check --out': lambda p: ['check', '--only', 'imports', '--out', p],
+                    'package --out': lambda p: ['package', '--out', p]}
+        env = dict(self.env, HOME=home)                         # the default store and the default recorded root of this test only
+        before = [self.listing(r) for r in (self.store, store2, recorded, gov, home)]
+        for cname, argv in commands.items():
+            for pname, place in places.items():
+                with self.subTest('%s -> %s' % (cname, pname)):
+                    rc, out = self.odys(*argv(place), env=env)
+                    self.assertEqual(rc, 64, out)
+                    self.assertIn('Give a place outside every Factory store, Git checkout, recorded output and post-seal directory', out)
+        for var, argv in (('ODYS_REPLAY_ROOT', ['replay', rec]), ('ODYS_REQUALIFY_ROOT', ['evaluate', 'science', '--ledger', a, '--reason', 'R']),
+                          ('ODYS_DEMO_HOME', ['ui', 'synthetic']), ('ODYS_STATE', ['ui', 'clean']), ('ODYS_STATE', ['ui', 'up', a])):
+            for pname in ('the store in use', 'another store', 'recorded outputs'):
+                with self.subTest('%s -> %s' % (var, pname)):
+                    rc, out = self.odys(*argv, env=dict(env, **{var: places[pname]}))
+                    self.assertEqual(rc, 64, out)
+        self.assertEqual([self.listing(r) for r in (self.store, store2, recorded, gov, home)], before, 'nothing was created in any protected tree')
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'odys-cli-test-never-created')))
+        self.assertEqual(self.shim_calls(), [])
+
+    def test_the_tool_gets_the_path_that_was_judged(self):
+        """A tool opens a path as it is given: with '~/gov' it would make a directory named '~' where it stands. So odys makes
+        every output path absolute, judges that path and hands the tool that same path; a tilde the shell did not expand
+        is refused."""
+        self.init_store()
+        a, dec = os.path.join(self.d, 'a'), os.path.join(EX, 'decision.json')
+        os.makedirs(os.path.join(a, 'run'))
+        before = self.listing()
+        for args, env in ((['govern', '--state', '~/gov', '--decision', dec], None), (['check', '--only', 'imports', '--out', '~/chk'], None),
+                          (['evaluate', 'replay', '--recorded', a, '--replay', a, '--out', '~/cmp.json'], None),
+                          (['report', '--ledger', a, '--out-md', '~'], None),
+                          (['ui', 'up', a], dict(self.env, ODYS_DEMO_HOME='~/demo-home')), (['ui', 'synthetic'], dict(self.env, ODYS_STATE='~/state')),
+                          (['replay', os.path.join(self.d, 'CAMPAIGN.json')], dict(self.env, ODYS_REPLAY_ROOT='~/replay')),
+                          (['govern', '--state', 'gov', '--decision', dec], None), (['check', '--only', 'imports', '--out', 'runs/chk'], None),
+                          (['govern', '--state', self.store + '\n', '--decision', dec], None), (['check', '--only', 'imports', '--out', self.store + '\n'], None)):
+            with self.subTest(' '.join(args[:3])):
+                rc, out = self.odys(*args, env=env, cwd=self.store)            # the working directory is the store itself
+                self.assertEqual(rc, 64, out)
+        self.assertEqual(self.listing(), before, "nothing landed in the store, under '~' or under a relative name")
+        work = os.path.join(self.d, 'work')
+        os.makedirs(work)
+        rc, out = self.odys('govern', '--state', 'rel-state', '--decision', dec, cwd=work)
+        self.assertEqual(rc, 4, out)                                           # the verdict of the example decision: REFUSED
+        self.assertTrue(os.path.isfile(os.path.join(work, 'rel-state', 'GOVERNANCE-LEDGER.jsonl')), 'a relative path elsewhere works, from where it was given')
+
+    def test_the_heavy_lock_is_never_a_file_of_a_protected_tree(self):
+        """`flock` holds whatever file ODYS_HEAVY_LOCK names. Named as a store's writer lock, a check would hold that lock for
+        its whole run, and a campaign that meets a competing writer stops."""
+        self.init_store()
+        lock = os.path.join(self.store, 'WRITER.lock')
+        open(lock, 'a').close()
+        a = os.path.join(self.d, 'a')
+        os.makedirs(a)
+        env = dict(self.env, ODYS_HEAVY_LOCK=lock)
+        for args in (['check', '--only', 'imports'], ['m5', 'agreement'], ['evaluate', 'science', '--ledger', a, '--reason', 'R'],
+                     ['evaluate', 'replay', '--recorded', a, '--replay', a], ['ui', 'synthetic'], ['replay', os.path.join(self.d, 'CAMPAIGN.json')]):
+            with self.subTest(' '.join(args[:2])):
+                rc, out = self.odys(*args, env=env)
+                self.assertEqual(rc, 64, out)
+                self.assertIn('the heavy lock (ODYS_HEAVY_LOCK)', out)
+        link = os.path.join(self.d, 'h.lock')
+        os.link(lock, link)                                                    # the same file under a name outside the store
+        rc, out = self.odys('check', '--only', 'imports', env=dict(self.env, ODYS_HEAVY_LOCK=link))
+        self.assertEqual(rc, 64, out)
+        self.assertIn('under another name', out)
+        fd = os.open(lock, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)                     # nobody holds it: no process was left behind with it
+        finally:
+            os.close(fd)
+        rc, out = self.odys('status', '--json', env=env)
+        self.assertEqual(rc, 0, 'the sheet takes no lock and still works')
+
+    def test_the_store_has_one_spelling_for_every_tool(self):
+        """The Python tools expand a leading '~' in the store path; the Factory and the hold wrapper do not. With a tilde the
+        shell did not expand, the STOP latch of the store in use would not be a hold."""
+        home = os.path.join(self.d, 'home')
+        os.makedirs(os.path.join(home, 'fs'))
+        open(os.path.join(home, 'fs', 'STOP'), 'w').close()
+        env = dict({k: v for k, v in self.env.items() if k != 'HOLD_FILES'}, HOME=home, ODYS_FACTORY_STORE='~/fs')
+        for args in (['govern', '--state', os.path.join(self.d, 'g'), '--decision', os.path.join(EX, 'decision.json')], ['status'], ['plan', 'F03'],
+                     ['scenarios'], ['check', '--list']):
+            rc, out = self.odys(*args, env=env)
+            self.assertEqual(rc, 64, (args, out))
+            self.assertIn("ODYS_FACTORY_STORE begins with '~'", out)
+        self.assertEqual(self.odys('help', env=env)[0], 0)
+        rc, out = self.odys('govern', '--state', os.path.join(self.d, 'g'), '--decision', os.path.join(EX, 'decision.json'),
+                            env=dict(env, ODYS_FACTORY_STORE=os.path.join(home, 'fs')))
+        self.assertEqual(rc, 9, 'written out, the STOP latch of that store is a hold: %s' % out)
+        self.assertFalse(os.path.exists(os.path.join(self.d, 'g')))
+
+    def test_the_demo_servers_listen_on_loopback_only(self):
+        for var, addr in (('ODYS_BRAIN_ADDR', '0.0.0.0:8740'), ('ODYS_EVAL_ADDR', '10.0.0.5:8741'), ('ODYS_BRAIN_ADDR', 'example.org:80'), ('ODYS_EVAL_ADDR', ':8741')):
+            rc, out = self.odys('ui', 'synthetic', env=dict(self.env, **{var: addr}))
+            self.assertEqual(rc, 64, (var, addr, out))
+            self.assertIn('loopback only', out)
+        rc, out = self.odys('ui', 'down', env=dict(self.env, ODYS_BRAIN_ADDR='127.0.0.1:8740', ODYS_EVAL_ADDR='[::1]:8741'))
+        self.assertNotIn(rc, (9, 64), out)
+
+    def test_govern_shows_the_human_approval_rule_on_the_shipped_example_decision(self):
+        """The example decision asks for a rollback. Governance refuses it for lack of a human approval, names the rule,
+        and constructs no executor: the approval loop as an operator sees it."""
+        state = os.path.join(self.d, 'governance-state')
+        argv = ['govern', '--state', state, '--decision', os.path.join(EX, 'decision.json'), '--trace', os.path.join(EX, 'investigation-trace.json')]
+        rc, out = self.odys(*argv)
+        self.assertEqual(rc, 4, out)                               # governance.py: 4 = REFUSED
+        v = json.loads(out)
+        self.assertEqual((v['result'], v['effective_mode'], v['connector']), ('REFUSED', 'SHADOW', None))
+        self.assertEqual([r[0] for r in v['refusals']], ['APPROVAL_REQUIRED'])
+        self.assertIn('no human approval was supplied', v['refusals'][0][1])
+        ledger = os.path.join(state, 'GOVERNANCE-LEDGER.jsonl')
+        with open(ledger) as f:
+            first = f.read()
+        self.assertEqual(first.count('\n'), 1, 'the verdict is in the hash-chained ledger')
+        self.assertEqual(self.shim_calls(), [])
+        # governance.py appends to the ledger of an existing state. Through odys every verdict starts a new one.
+        rc, out = self.odys(*argv)
+        self.assertEqual(rc, 64, out)
+        self.assertIn('existing governance state', out)
+        with open(ledger) as f:
+            self.assertEqual(f.read(), first)
+        empty = os.path.join(self.d, 'empty-dir')
+        os.makedirs(empty)
+        rc, out = self.odys('govern', '--state', empty, '--decision', os.path.join(EX, 'decision.json'))
+        self.assertEqual(rc, 64, out)
+        self.assertIn('exists: a new path is required', out)
+        self.assertEqual(os.listdir(empty), [])
+
+    def test_every_spelling_of_the_govern_state_option_is_judged(self):
+        """governance.py parses with argparse: --s, --st, --sta and --stat are --state there. None of them gets through."""
+        os.makedirs(self.store)
+        with open(os.path.join(REPO, 'ops', 'factory', 'v2', 'governance.py')) as f:
+            self.assertIn("g.add_argument('--state', required=True)", f.read())
+        dec = os.path.join(EX, 'decision.json')
+        for opt in ('--s', '--st', '--sta', '--stat', '--state='):
+            for where in (os.path.join(self.store, 'gov'), self.store):
+                argv = [opt + where] if opt.endswith('=') else [opt, where]
+                with self.subTest(' '.join(argv)):
+                    rc, out = self.odys('govern', *argv, '--decision', dec)
+                    self.assertEqual(rc, 64, out)
+                    rc, out = self.odys('govern', '--decision', dec, *argv)
+                    self.assertEqual(rc, 64, out)
+        self.assertEqual(os.listdir(self.store), [], 'no ledger and no lock in the store')
+
+    # ------------------------------------------------------------------------------------------------ rule 3: holds
+    def test_a_host_hold_stops_everything_that_computes_before_it_starts(self):
+        self.init_store()
+        a = os.path.join(self.d, 'a')
+        os.makedirs(os.path.join(a, 'run'))
+        open(self.env['HOLD_FILES'], 'w').close()
+        before = self.listing()
+        stopped = (['replay', os.path.join(self.d, 'CAMPAIGN.json')], ['evaluate', 'science', '--ledger', 'x', '--reason', 'SYNTHETIC-CHECK'],
+                   ['evaluate', 'models', '--ledger', a], ['evaluate', 'replay', '--recorded', a, '--replay', a], ['report', '--ledger', a],
+                   ['report', '--factory'], ['govern', '--state', os.path.join(self.d, 'g'), '--decision', os.path.join(EX, 'decision.json')],
+                   ['plan', 'F03'], ['doctor'], ['ui', 'up', a], ['ui', 'synthetic'], ['m5', 'agreement'], ['check'], ['check', '--only', 'imports'],
+                   ['setup'], ['demo'], ['package', '--out', os.path.join(self.d, 'pkg')])
+        for args in stopped:
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 9, out)
+                self.assertRegex(out, 'HOLD_REFUSED|a host hold file exists')
+                self.assertNotIn('REFUSED: ', out.replace('HOLD_REFUSED', ''), 'the Factory CLI was not started')
+        for args in (['status', '--json'], ['help'], ['scenarios'], ['doctor', '--offline'], ['check', '--list'], ['ui', 'down'], ['lab'], ['setup', '--check']):
+            with self.subTest('still works: ' + ' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertNotIn(rc, (9, 64), out)                 # what an operator reads, or stops, during a hold
+        self.assertEqual(self.listing(), before)
+        self.assertFalse(os.path.exists(os.path.join(self.d, 'g')))
+        self.assertEqual(self.shim_calls(), [])
+
+    def test_the_stop_latch_of_the_store_in_use_is_a_hold(self):
+        """Left to itself the hold wrapper watches ~/factory-store/STOP. The latch that counts is the one of the store in use."""
+        self.init_store()
+        env = {k: v for k, v in self.env.items() if k != 'HOLD_FILES'}
+        open(os.path.join(self.store, 'STOP'), 'w').close()
+        a = os.path.join(self.d, 'a')
+        os.makedirs(a)
+        for args in (['evaluate', 'replay', '--recorded', a, '--replay', a], ['plan', 'F03']):
+            rc, out = self.odys(*args, env=env)
+            self.assertEqual(rc, 9, out)
+            self.assertIn(os.path.join(self.store, 'STOP'), out)
+        rc, out = self.odys('evaluate', 'replay', '--recorded', a, '--replay', a, env=dict(env, HOLD_FILES=''))
+        self.assertEqual(rc, 9, 'an empty HOLD_FILES is unset: it never disables the hold')
+
+    # ------------------------------------------------------------------------------------------------ ui
+    def test_ui_takes_its_five_commands_and_gives_a_post_seal_directory_its_own_replay_index(self):
+        for args in (['ui'], ['ui', 'stage', self.d, os.path.join(self.d, 'staged')], ['ui', 'up'], ['ui', 'up', self.d, self.d],
+                     ['ui', 'up', os.path.join(self.d, 'absent')], ['ui', 'synthetic', 'x'], ['ui', 'down', 'x'], ['ui', 'serve']):
+            rc, out = self.odys(*args)
+            self.assertEqual(rc, 64, (args, out))
+        self.assertFalse(os.path.exists(os.path.join(self.d, 'staged')))
+        with open(ODYS) as f:
+            src = f.read()
+        self.assertIn('held env ODYS_REPLAY_INDEX="${ODYS_REPLAY_INDEX:-$dir/evidence/brain/BRAIN-INDEX.json}" bash "$script" up "$dir/run"', src)
+        rc, out = self.odys('ui', 'down')                      # nothing is running: the demo script says so or stays silent
+        self.assertNotIn(rc, (9, 64), out)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=0)

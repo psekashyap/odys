@@ -1,0 +1,129 @@
+{
+  "schema": "arena.fault.qualification.receipt.v1",
+  "actuator_id": "F-ERROR-RATE",
+  "result": "QUALIFIED",
+  "provider_kind": "workload_control",
+  "operation": "workload.error_rate",
+  "recovery_mode": "TARGET_NATIVE_TTL",
+  "definition_sha256": "8608a0a3613cd4b927b143272170145cf5cdd24a1752128bc75023662cf697a2",
+  "target_ref": "target/gatea-service_error",
+  "qualification_episode_id": "gatea-2535dc56834ec58cebf5b47fd17e824a14db986a9200df124189ec07d5ebdbf0",
+  "params": [
+    {
+      "name": "error_ppm",
+      "value": 50000
+    }
+  ],
+  "steps": [
+    {
+      "name": "prepare",
+      "status": "OK",
+      "evidence": null
+    },
+    {
+      "name": "inject",
+      "status": "APPLIED",
+      "evidence": null
+    },
+    {
+      "name": "observe_actuation",
+      "status": "APPLIED",
+      "evidence": {
+        "kind": "ACTUATION",
+        "fault_id": "F-ERROR-RATE",
+        "idempotency_key": "gatea-2535dc56834ec58cebf5b47fd17e824a14db986a9200df124189ec07d5ebdbf0/F-ERROR-RATE",
+        "observed_at": "2026-10-07T19:12:13.42463454Z",
+        "window_start": "0001-01-01T00:00:00Z",
+        "window_end": "0001-01-01T00:00:00Z",
+        "observations": [
+          {
+            "signal": "target_reachable",
+            "value": 1,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "mutation_present",
+            "value": 1,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "mutation_applied",
+            "value": 1,
+            "unit": "BOOL"
+          }
+        ]
+      }
+    },
+    {
+      "name": "observe_effect",
+      "status": "OBSERVED",
+      "evidence": {
+        "kind": "EFFECT",
+        "fault_id": "F-ERROR-RATE",
+        "idempotency_key": "gatea-2535dc56834ec58cebf5b47fd17e824a14db986a9200df124189ec07d5ebdbf0/F-ERROR-RATE",
+        "observed_at": "2026-10-07T19:12:43.89583539Z",
+        "window_start": "2026-10-07T19:12:13.424638965Z",
+        "window_end": "2026-10-07T19:12:43.55023261Z",
+        "observations": [
+          {
+            "signal": "exercised_ops",
+            "value": 22278,
+            "unit": "COUNT"
+          },
+          {
+            "signal": "failed_ops",
+            "value": 21999,
+            "unit": "COUNT"
+          }
+        ]
+      }
+    },
+    {
+      "name": "recover",
+      "status": "OK",
+      "evidence": null
+    },
+    {
+      "name": "verify_recovery",
+      "status": "RECOVERED",
+      "evidence": {
+        "kind": "RECOVERY",
+        "fault_id": "F-ERROR-RATE",
+        "idempotency_key": "gatea-2535dc56834ec58cebf5b47fd17e824a14db986a9200df124189ec07d5ebdbf0/F-ERROR-RATE",
+        "observed_at": "2026-10-07T19:13:14.626438088Z",
+        "window_start": "2026-10-07T19:12:44.226444295Z",
+        "window_end": "2026-10-07T19:13:14.270358081Z",
+        "observations": [
+          {
+            "signal": "mutation_present",
+            "value": 0,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "exercised_ops",
+            "value": 1640,
+            "unit": "COUNT"
+          },
+          {
+            "signal": "failed_ops",
+            "value": 0,
+            "unit": "COUNT"
+          }
+        ]
+      }
+    }
+  ],
+  "binding": {
+    "build": {
+      "executable_sha256": "7b7e5f9536c0e375a5c34e87acf4077ccbc4ab9a9dc1d703d8efe6e12b8e41f9",
+      "go_version": "go1.22.12",
+      "vcs_revision": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "vcs_modified": false
+    },
+    "environment": {
+      "kube_context": "kind-arena-day6",
+      "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006"
+    }
+  },
+  "issued_at": "2026-10-07T19:13:14.706670268Z"
+}

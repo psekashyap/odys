@@ -1,0 +1,103 @@
+/* ODYS design tokens. Dark-first instrument palette.
+   Perspective accents are chrome only; data status uses the separate,
+   colour-blind-safe status ramp and is always paired with an icon or text. */
+:root {
+  color-scheme: dark;
+
+  /* surfaces */
+  --ink: #07090d;
+  --surface-1: #0d1117;
+  --surface-2: #121821;
+  --surface-3: #18202b;
+  --surface-4: #1f2935;
+  --hairline: rgba(255, 255, 255, 0.075);
+  --hairline-strong: rgba(255, 255, 255, 0.14);
+  --grid: rgba(255, 255, 255, 0.035);
+
+  /* text */
+  --text-1: #e8edf3;
+  --text-2: #b8c2ce;
+  --text-3: #8a96a8;
+  --text-4: #7f8b9c;
+
+  /* perspective accents (chrome only) */
+  --world: #5cc8e0;
+  --brain: #9d8cff;
+  --aiobs: #e8b04a;
+  --evaluator: #ede6d6;
+  --accent: var(--world);
+
+  /* status ramp (data) — validated for deuteranopia/protanopia separation */
+  --ok: #3ccf91;
+  --ok-dim: rgba(60, 207, 145, 0.16);
+  --degraded: #f2b441;
+  --degraded-dim: rgba(242, 180, 65, 0.16);
+  --critical: #ff5d6c;
+  --critical-dim: rgba(255, 93, 108, 0.18);
+  --unknown: #7d8898;
+  --unknown-dim: rgba(125, 136, 152, 0.14);
+
+  /* data states */
+  --state-replay: #5cc8e0;
+  --state-synthetic: #e8b04a;
+  --state-shadow: #b48ee8;
+  --state-unavailable: #7d8898;
+  --state-notimpl: #8a7fd6;
+  --state-livenv: #c79a5a;
+
+  /* series */
+  --series-1: #5cc8e0;
+  --series-2: #9d8cff;
+  --series-3: #3ccf91;
+  --series-4: #f2b441;
+  --band-fill: rgba(237, 230, 214, 0.06);
+
+  /* type */
+  --font-ui: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  /* UI type scale: every font-size in the app is one of these */
+  --fs-9: 9px; /* glyph and micro caps inside SVG */
+  --fs-10: 10px;
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-15: 15px;
+  --fs-18: 18px;
+  --fs-20: 20px;
+  --fs-24: 24px;
+  --fs-32: 32px;
+  /* topology world-space labels (scaled with the zoom transform) */
+  --fs-world-s: 16px;
+  --fs-world-m: 22px;
+  --fs-world-l: 64px;
+
+  /* geometry */
+  --r-2: 4px;
+  --r-3: 6px;
+  --r-4: 10px;
+  --r-5: 14px;
+  --gap: 12px;
+  --rail-w: 64px;
+  --bar-h: 84px;
+  --strip-h: 172px;
+  --inspector-w: 372px;
+
+  /* motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-fast: 120ms;
+  --t-med: 200ms;
+  --t-slow: 320ms;
+
+  --shadow-pop: 0 18px 48px -12px rgba(0, 0, 0, 0.7), 0 0 0 1px var(--hairline-strong);
+}
+
+[data-perspective='world'] { --accent: var(--world); }
+[data-perspective='brain'] { --accent: var(--brain); }
+[data-perspective='aiobs'] { --accent: var(--aiobs); }
+[data-perspective='evaluator'] { --accent: var(--evaluator); }
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-fast: 0ms; --t-med: 0ms; --t-slow: 0ms; }
+}
+[data-perspective='replay'] { --accent: var(--state-replay); }
+[data-perspective='catalog'] { --accent: var(--ok); }

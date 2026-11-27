@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.bundle.v1",
+  "title": "ODYS bundle descriptor",
+  "description": "BUNDLE.json: binds the two partition seals; carries no content.",
+  "x-odys-contract": "odys.bundle.v1",
+  "x-odys-plane": "both",
+  "x-odys-status": "IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "bundle_kind",
+    "synthetic",
+    "created_by",
+    "partitions"
+  ],
+  "properties": {
+    "schema": {
+      "const": "odys.bundle.v1"
+    },
+    "bundle_kind": {
+      "type": "string",
+      "enum": [
+        "SYNTHETIC_TEST",
+        "SEALED_EXPORT"
+      ]
+    },
+    "synthetic": {
+      "type": "boolean"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "partitions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "brain",
+        "evaluator"
+      ],
+      "properties": {
+        "brain": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "evaluator": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}

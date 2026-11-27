@@ -1,0 +1,28 @@
+{
+ "brain": {
+  "name": "example-brain",
+  "source_git_sha": "0000000000000000000000000000000000000000",
+  "version": "0"
+ },
+ "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+ "data_state": "SYNTHETIC",
+ "decisions": [],
+ "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+ "final_reason": "NO_INCIDENT",
+ "incident_id": null,
+ "mode": "SHADOW",
+ "schedule": {
+  "detection": "EVERY_OBSERVED_SAMPLE_INSTANT",
+  "horizon_s": 600,
+  "max_reassessments": 2,
+  "policy_sha256": "48955a6988791aa48aefc96f75d50898b526ba69bc797081aa7572f5ce8b3202",
+  "reassess_every_s": 30,
+  "resolution_rule": "SYNTHETIC test: symptoms absent for two cutoffs"
+ },
+ "schema": "odys.decision.sequence.v1",
+ "seal": {
+  "content_sha256": "125023383c1402584cffe20d0788c7455ce933f4e6c40efd3d73dfc7925f608d",
+  "method": "sha256-canonical-json-without-seal"
+ },
+ "sequence_id": "seq-test-rev2-0001"
+}

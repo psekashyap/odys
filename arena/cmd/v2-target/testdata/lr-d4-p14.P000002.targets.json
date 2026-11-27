@@ -1,0 +1,54 @@
+{
+  "episode": {
+    "faults": {
+      "F-BAD-DEPLOY": {
+        "params": {
+          "bad_variant": 1,
+          "restore_on_recover": 1
+        },
+        "ref": "target/p000002",
+        "service": "svc-018",
+        "slot": ""
+      }
+    },
+    "world": {
+      "arena_image_digest": "sha256:c2b9b0bc3f6a38ee1343d4aa54de10cebff302eaa89e4d70a57dab070d4eefaf",
+      "arena_image_repository": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime",
+      "cluster_cpu_milli": 12000,
+      "cluster_memory_mib": 48128,
+      "cluster_pods": 165,
+      "generation_config_version": "v4",
+      "generator_sha": "970428482ea627741b65b9580209f74c3f7f5b51",
+      "load_profile": "HEALTHY_LOW",
+      "profile_name": "kind-local",
+      "regime": "small_sparse",
+      "seed": 1885251172,
+      "world_schema_version": "v1"
+    }
+  },
+  "qualify": {},
+  "targets": {
+    "target/p000002": {
+      "bad_deploy": {
+        "good_image": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:c2b9b0bc3f6a38ee1343d4aa54de10cebff302eaa89e4d70a57dab070d4eefaf",
+        "min_replicas": 1,
+        "schema": "arena.f6.bad-deploy.v1",
+        "variants": {
+          "1": {
+            "image": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:5d754c019c6010f2f2bfab5b68d43e4a6784cad1ba5c24c28aa1a93c8cf9ec18",
+            "recipe_sha256": "b9930cf818306300b59acfe7deec2ea7a9e378af3f7c180014d97dbe7bdbab2c",
+            "source_revision": "970428482ea627741b65b9580209f74c3f7f5b51",
+            "variant": "bad-v1"
+          }
+        }
+      },
+      "bad_images": {
+        "1": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:5d754c019c6010f2f2bfab5b68d43e4a6784cad1ba5c24c28aa1a93c8cf9ec18"
+      },
+      "container": "arena-node",
+      "deployment": "svc-018",
+      "kind": "kubernetes",
+      "scope": "episode"
+    }
+  }
+}

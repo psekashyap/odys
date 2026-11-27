@@ -1,0 +1,13 @@
+# The namespace is deliberately NOT labelled arena.aiops/owned: Arena destroy
+# only ever deletes owned episode namespaces, and the scrape configuration
+# keeps only owned pods, so this namespace is neither an episode world nor
+# scraped. Do not run an episode with the id "observability" (its namespace
+# would be arena-observability).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: arena-observability
+  labels:
+    app.kubernetes.io/part-of: arena-qualification
+    app.kubernetes.io/managed-by: kustomize
+    arena.aiops/role: qualification-observability

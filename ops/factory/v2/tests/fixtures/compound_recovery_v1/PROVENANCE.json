@@ -1,0 +1,47 @@
+{
+ "cases": {
+  "e3v10_neg_still_broken": "TestE3V10IncompleteOrPrematureRecoveryIsNotRecovered crashed_path_ops>0",
+  "e3v10_pos": "TestE3V10F01MemberRecoversAfterItsEffect v10 run (F-REDIS-LATENCY + F-POD-CRASH, sealed DEF-033 timeline)",
+  "e3v4_defect": "TestE3V10F01MemberRecoversAfterItsEffect v4 run (the IC-2 defect, scenario_version 4)",
+  "e4v11_neg_cause_not_removed": "TestE4V11CauseNotRemovedIsPhaseTimeoutNeverRecovered bound passed (stuckCause)",
+  "e4v11_neg_premature": "TestE4V11PrematureRecoveryEvidenceCannotRecover",
+  "e4v11_pos": "TestE4V11DefersTheF01RecoveryReadUntilTheCauseIsRemoved v11 run (F-ERROR-RATE > F-POD-CRASH)",
+  "e4v4_defect": "TestE4V11DefersTheF01RecoveryReadUntilTheCauseIsRemoved v4 run (the DC-2 defect, scenario_version 4)"
+ },
+ "class": "REAL (release candidate harness output); tests apply DERIVED identity substitutions and SYNTHETIC edits in memory",
+ "files": {
+  "e3v10_neg_still_broken/run/dataset/ep-cre-e3v10-broken-0001.json": "15e80397ad62ab19b772286eae1ecdaff1ae9b7a8674376447f2ffe5906ddee5",
+  "e3v10_neg_still_broken/run/journal/ep-cre-e3v10-broken-0001/F-POD-CRASH.json": "01a00297aa6adef42792395260c648687a08740b1bba40a9e866c76a1851e0ba",
+  "e3v10_neg_still_broken/run/journal/ep-cre-e3v10-broken-0001/F-REDIS-LATENCY.json": "c1cc951a9d79ccd422642c0fd3f47422f29d7e814e6d33cc40a13b969ae480d9",
+  "e3v10_pos/run/dataset/ep-cre-e3v10-pos-0001.json": "a6948135a3293f90faff2005d50ef996d947a6a8f6a33cd4ee8271c2c0200b21",
+  "e3v10_pos/run/journal/ep-cre-e3v10-pos-0001/F-POD-CRASH.json": "9d7fb22764d1da4a233223a6febe8be576dd1765958deda1bada626a5f4920d5",
+  "e3v10_pos/run/journal/ep-cre-e3v10-pos-0001/F-REDIS-LATENCY.json": "33b79bb3385328dae16be86b223970c40ee18908a7f47d496e446cae9caaeaab",
+  "e3v4_defect/run/dataset/ep-cre-e3v4-defect-0001.json": "b35592209243cb6ff25f9f0a0d3a491fe691950d03c4c80c6b5e8b143248df93",
+  "e3v4_defect/run/journal/ep-cre-e3v4-defect-0001/F-POD-CRASH.json": "f7d1754e4b729271e5a6845bbdd06e90d3b9ad855ebc107369f350cfdf9fb1fc",
+  "e3v4_defect/run/journal/ep-cre-e3v4-defect-0001/F-REDIS-LATENCY.json": "fb56d3af7dff3dfcde7bc8c5c23415a4f963abf6f3dfebe067414ad9a041b4bb",
+  "e4v11_neg_cause_not_removed/run/dataset/ep-cre-e4v11-stuck-0001.json": "f18cdc342dbc4332f8153f947422e5e5b68070431535f8f781dbb013805e52ca",
+  "e4v11_neg_cause_not_removed/run/journal/ep-cre-e4v11-stuck-0001/F-ERROR-RATE.json": "c4e137a5a2401ee0b61fd109c89b4a5895e6b4a7bd500258b4090771b693a8b0",
+  "e4v11_neg_cause_not_removed/run/journal/ep-cre-e4v11-stuck-0001/F-POD-CRASH.json": "9d00452c9ca6eed3c0a82649c5fc3c2aa7a6638e08192b10bde2ce93c400644a",
+  "e4v11_neg_premature/run/dataset/ep-cre-e4v11-premature-0001.json": "e58b2074a7d51f5594937fdde9ed978dbcc5efeea15205c2139fa4a00824bb03",
+  "e4v11_neg_premature/run/journal/ep-cre-e4v11-premature-0001/F-ERROR-RATE.json": "272b3adbcebde4c7552c52e76bbf50a400f7f768cc84abba03e0553052e2c723",
+  "e4v11_neg_premature/run/journal/ep-cre-e4v11-premature-0001/F-POD-CRASH.json": "d67e77b17dc47fea38b523bf49de1206d89a636cfbcd2478a1abfb45494369ef",
+  "e4v11_pos/run/dataset/ep-cre-e4v11-pos-0001.json": "8cb418848e8c84674723efb6c4c72f62f38443a078d225b5a7604a9db89c6228",
+  "e4v11_pos/run/journal/ep-cre-e4v11-pos-0001/F-ERROR-RATE.json": "ae45c95f6b208351301529824fac199bb8006838ce33a2f9667fe00279bb434a",
+  "e4v11_pos/run/journal/ep-cre-e4v11-pos-0001/F-POD-CRASH.json": "a7006ec0abe9ae7dde95e1941ca35edb87a400ecfc35f9bc3ac250dc96912300",
+  "e4v4_defect/run/dataset/ep-cre-e4v4-defect-0001.json": "529133e9482c0075dc7cd632faf022345fc5397d6ce86b281d60c387c9756232",
+  "e4v4_defect/run/journal/ep-cre-e4v4-defect-0001/F-ERROR-RATE.json": "83c723e41b3fa6f24d19cc85865c5cc2900247d439595e703580e7f0255e7bf9",
+  "e4v4_defect/run/journal/ep-cre-e4v4-defect-0001/F-POD-CRASH.json": "bc0d5fdbed0ff36f91b75f4049d2b71daf8826761a8738af3bc82128e1a69da4"
+ },
+ "generator": {
+  "command": "cd arena && GOPROXY=off GOFLAGS=-mod=readonly CRE_OUT=<dir> go test -count=1 -run TestScratchCREFixtures -v ./internal/episodeharness/",
+  "result": "PASS (7 subtests); every manifest was written through the release dataset.Write (dataset.Manifest.Validate accepted it)",
+  "scratch_test": "zz_scratch_cre_fixture_test.go.txt (copied into arena/internal/episodeharness as a _test.go file)",
+  "scratch_test_sha256": "1ba67f366834a42569ec4079c2a83a69c1e89fbaccfdc0eacecb597ae39271bc",
+  "source": "git archive dd843a6 arena (branch release-candidate-v10-f04) into a scratch directory; nothing committed there",
+  "source_revision": "dd843a6a63bba2dec26fe3a87ca237f022736644",
+  "toolchain": "go1.22.12 linux/amd64, existing module cache, no network",
+  "what_is_assembled": "manifest header and decision as arena-gate dataset.go assemble() does, BrainView facts set true, provenance source_revision marked -SCRATCH-HARNESS, brainview_sha256 zeros",
+  "what_is_real": "phases (runner.go, adaptive phases, anchors, confirmations, deferral) and journals (controller + FSStore files)"
+ },
+ "schema": "odys.factory.v2.compound-recovery.v1.fixtures"
+}

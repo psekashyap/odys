@@ -1,0 +1,1469 @@
+{
+ "schema": "odys.factory.v2.tests.f07-variants.v4",
+ "provenance": "SYNTHETIC F07 test variants (C-F07): patches over the shared I1 fixture views (worlds.world_profile / world_measurement), never evidence. doc = profile | measurement; path elements: an object key, a list index, or an object selecting the list item whose fields all match. After patching, the profile is re-stamped, the measurement re-references it, every segment sha256 and the measurement stamp are recomputed (unless rehash is false). Round 2: handler_s patches are per-window SUMS (lead ruling; handler_mean_s set with them); new variants for I1 consumer_concurrency / consumer_rps, the handler regression and non-Kafka exclusions. Round 4 (gen-c f8aeabe multinomial window counts): op handler_mean sets the slot handler_s[i] = value x consumed[i] (the per-window SUM, lead ruling) and handler_mean_s = value from the counts present at that point, so no variant encodes per-window counts. Round 5 (gen-c 98a8e61 queue regeneration, I1 1.7): op arrivals sets the slot arrival_counts[i] = consumed[i] + depth[i] - depth[i-1] (window 0: consumed[0] + depth[0]) after a consumed / depth patch.",
+ "variants": [
+  {
+   "name": "large-events-single-replica",
+   "base": "large",
+   "patches": [
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "svc-026"
+      },
+      "replicas"
+     ],
+     "value": 1
+    }
+   ],
+   "expect": {
+    "status": "REQUIREMENTS",
+    "eligible": [
+     [
+      "svc-026",
+      "events"
+     ]
+    ],
+    "planned": [
+     "svc-026",
+     "events"
+    ],
+    "excluded": [
+     "svc-033",
+     "svc-036"
+    ]
+   },
+   "why": "dense world: the events consumer scaled to one replica becomes eligible; audit (2 replicas) stays excluded"
+  },
+  {
+   "name": "large-both-single-replica",
+   "base": "large",
+   "patches": [
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "svc-026"
+      },
+      "replicas"
+     ],
+     "value": 1
+    },
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "svc-033"
+      },
+      "replicas"
+     ],
+     "value": 1
+    }
+   ],
+   "expect": {
+    "status": "REQUIREMENTS",
+    "eligible": [
+     [
+      "svc-026",
+      "events"
+     ],
+     [
+      "svc-033",
+      "audit"
+     ]
+    ],
+    "planned": [
+     "svc-026",
+     "events"
+    ],
+    "excluded": [
+     "svc-036"
+    ]
+   },
+   "why": "two eligible topics: the planned one is the least disruptive (the shortest powered fault)"
+  },
+  {
+   "name": "unseen-kafka",
+   "base": "unseen",
+   "patches": [
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "checkout"
+      },
+      "queue_slots",
+      0,
+      "technology"
+     ],
+     "value": "queue.kafka"
+    },
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "mailer"
+      },
+      "queue_slots",
+      0,
+      "technology"
+     ],
+     "value": "queue.kafka"
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "CAPACITY",
+    "reason_has": "does not drain within the recovery bound"
+   },
+   "why": "the non-preset diamond with its work queue on Kafka: at the coarse telemetry (30 s step, 60 s gap) the smallest powered backlog drains 1 s past the 600 s bound"
+  },
+  {
+   "name": "unseen-kafka-fast-consumer",
+   "base": "unseen",
+   "patches": [
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "checkout"
+      },
+      "queue_slots",
+      0,
+      "technology"
+     ],
+     "value": "queue.kafka"
+    },
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "mailer"
+      },
+      "queue_slots",
+      0,
+      "technology"
+     ],
+     "value": "queue.kafka"
+    },
+    {
+     "doc": "profile",
+     "op": "del",
+     "path": [
+      "services",
+      {
+       "name": "mailer"
+      },
+      "queue_slots",
+      0,
+      "consumer_rps"
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "handler_mean",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications"
+     ],
+     "value": 0.6
+    }
+   ],
+   "expect": {
+    "status": "REQUIREMENTS",
+    "eligible": [
+     [
+      "mailer",
+      "notifications"
+     ]
+    ],
+    "planned": [
+     "mailer",
+     "notifications"
+    ],
+    "excluded": []
+   },
+   "why": "the same unseen Kafka world with a measured 0.6 s handler (and no planned consumer_rps cap): observable and drainable at the coarse telemetry"
+  },
+  {
+   "name": "small-statefulset-consumer",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "svc-003"
+      },
+      "kind"
+     ],
+     "value": "statefulset"
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "TOPOLOGY",
+    "reason_has": "soleReadyPod"
+   }
+  },
+  {
+   "name": "small-off-request-path",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "profile",
+     "op": "del",
+     "path": [
+      "dependency_graph",
+      "edges",
+      {
+       "from": "svc-000",
+       "to": "svc-001"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "TOPOLOGY",
+    "reason_has": "front-door request path"
+   },
+   "why": "the only sync edge into the producer removed: the topic is not on a front-door request path"
+  },
+  {
+   "name": "small-no-production",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "measurement",
+     "op": "set",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders",
+      "consumed"
+     ],
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "set",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders",
+      "depth"
+     ],
+     "value": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "arrivals",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "handler_mean",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ],
+     "value": 0.5
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "MECHANISM",
+    "reason_has": "K4"
+   }
+  },
+  {
+   "name": "small-saturated-consumer",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "measurement",
+     "op": "handler_mean",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ],
+     "value": 1.538462
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "CAPACITY",
+    "reason_has": "utilisation"
+   }
+  },
+  {
+   "name": "small-slow-drain",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "measurement",
+     "op": "handler_mean",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ],
+     "value": 1.111111
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "CAPACITY",
+    "reason_has": "does not drain within the recovery bound"
+   },
+   "why": "the consumer is barely faster than production: the smallest observable backlog cannot drain within 600 s"
+  },
+  {
+   "name": "small-tight-recovery-bound",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "durations",
+      "recovery_timeout_s"
+     ],
+     "value": 150
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "CAPACITY",
+    "reason_has": "> 150 s"
+   }
+  },
+  {
+   "name": "small-low-arrival",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "measurement",
+     "op": "set",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders",
+      "consumed"
+     ],
+     "value": [
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "set",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders",
+      "depth"
+     ],
+     "value": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "arrivals",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "handler_mean",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ],
+     "value": 0.5
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "STATISTICAL_POWER",
+    "reason_has": "not observable"
+   },
+   "why": "3 messages in 285 s: no powered backlog fits the class-S window"
+  },
+  {
+   "name": "small-noisy-depth",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "measurement",
+     "op": "set",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders",
+      "depth"
+     ],
+     "value": [
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0,
+      80.0
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "arrivals",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ]
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "STATISTICAL_POWER",
+    "reason_has": "not observable"
+   },
+   "why": "a healthy depth standing at 80: the healthy-variation criterion is unreachable within the window"
+  },
+  {
+   "name": "small-sparse-production",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "measurement",
+     "op": "set",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders",
+      "consumed"
+     ],
+     "value": [
+      0,
+      0,
+      1,
+      0,
+      0,
+      1,
+      0,
+      0,
+      1,
+      0,
+      0,
+      1,
+      0,
+      0,
+      1,
+      0,
+      0,
+      1,
+      0,
+      1
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "set",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders",
+      "depth"
+     ],
+     "value": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "arrivals",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "handler_mean",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ],
+     "value": 0.5
+    }
+   ],
+   "expect": {
+    "status": "REQUIREMENTS",
+    "eligible": [
+     [
+      "svc-003",
+      "orders"
+     ]
+    ],
+    "planned": [
+     "svc-003",
+     "orders"
+    ],
+    "excluded": []
+   },
+   "why": "7 messages in 285 s: observable only with a long pause (about 2500 s), still drainable inside the class-S window (D-CONST-1: re-tuned from 6 messages, whose powered fault no longer fits once the offset is the derived settle + one scrape interval, 45 s on small, instead of the V1 15 s)"
+  },
+  {
+   "name": "small-safety-ceiling",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "measurement",
+     "op": "set",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders",
+      "consumed"
+     ],
+     "value": [
+      0,
+      0,
+      1,
+      0,
+      0,
+      1,
+      0,
+      0,
+      1,
+      0,
+      0,
+      1,
+      0,
+      0,
+      1,
+      0,
+      0,
+      1,
+      0,
+      0
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "set",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders",
+      "depth"
+     ],
+     "value": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "durations",
+      "baseline_s"
+     ],
+     "value": 450
+    },
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "durations",
+      "recovery_timeout_s"
+     ],
+     "value": 3600
+    },
+    {
+     "doc": "measurement",
+     "op": "arrivals",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "handler_mean",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ],
+     "value": 0.5
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "SAFETY_CEILING",
+    "reason_has": "class-S E2 window"
+   },
+   "why": "the sparse world with a 450 s baseline: the 3030 s powered fault (E1 at power 1 - 0.2/5) fits after baseline + onset margin, but not its recovery observation (3599 s E2 window)"
+  },
+  {
+   "name": "small-non-conserving",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "measurement",
+     "op": "set",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      50.0,
+      0.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "del",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders",
+      "arrival_counts"
+     ]
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "TELEMETRY",
+    "reason_has": "do not conserve"
+   },
+   "why": "depth jumps by 47.5 messages in one window with no matching consumption: the series do not conserve (arrival_counts removed, so F07's own conservation check, not the I1 1.7 rule, sees it)"
+  },
+  {
+   "name": "small-no-queue-segment",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "measurement",
+     "op": "del",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "del",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-001/orders"
+     ]
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "TELEMETRY",
+    "reason_has": "no queue series"
+   }
+  },
+  {
+   "name": "small-tampered-measurement",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "measurement",
+     "op": "set",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders",
+      "consumed"
+     ],
+     "value": [
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30
+     ]
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "TELEMETRY",
+    "reason_has": "content_sha256"
+   },
+   "rehash": false
+  },
+  {
+   "name": "small-inconsistent-consumer",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "measurement",
+     "op": "handler_mean",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ],
+     "value": 3.333333
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "TELEMETRY",
+    "reason_has": "inconsistent"
+   }
+  },
+  {
+   "name": "small-handler-measured",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "measurement",
+     "op": "handler_mean",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ],
+     "value": 0.4
+    }
+   ],
+   "expect": {
+    "status": "REQUIREMENTS",
+    "eligible": [
+     [
+      "svc-003",
+      "orders"
+     ]
+    ],
+    "planned": [
+     "svc-003",
+     "orders"
+    ],
+    "excluded": []
+   }
+  },
+  {
+   "name": "small-overdispersed",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "measurement",
+     "op": "set",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders",
+      "consumed"
+     ],
+     "value": [
+      2,
+      16,
+      4,
+      14,
+      6,
+      12,
+      3,
+      15,
+      5,
+      13,
+      2,
+      16,
+      4,
+      14,
+      6,
+      12,
+      3,
+      15,
+      5,
+      13
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "set",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders",
+      "depth"
+     ],
+     "value": [
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "arrivals",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "handler_mean",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ],
+     "value": 0.5
+    }
+   ],
+   "expect": {
+    "status": "REQUIREMENTS",
+    "eligible": [
+     [
+      "svc-003",
+      "orders"
+     ]
+    ],
+    "planned": [
+     "svc-003",
+     "orders"
+    ],
+    "excluded": []
+   },
+   "why": "per-window arrivals with index of dispersion > 1: a wider lambda CI and a longer powered fault than the small world"
+  },
+  {
+   "name": "small-handler-sum-many-messages",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "measurement",
+     "op": "handler_mean",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders"
+     ],
+     "value": 0.3
+    }
+   ],
+   "expect": {
+    "status": "REQUIREMENTS",
+    "eligible": [
+     [
+      "svc-003",
+      "orders"
+     ]
+    ],
+    "planned": [
+     "svc-003",
+     "orders"
+    ],
+    "excluded": []
+   },
+   "why": "REGRESSION (lead-verified handler_s bug): every window SUM is 0.3 s x 8-9 messages = 2.4-2.7 s > 1 s: the per-message mean is 0.3 s, mu_h = 1 / 0.3 (capped by consumer_rps 2.0); the old max(handler_s) reading gave mu_h = 0.37/s < lambda_hi (a false CAPACITY)"
+  },
+  {
+   "name": "small-handler-mean-inconsistent",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "measurement",
+     "op": "set",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-003/orders",
+      "handler_mean_s"
+     ],
+     "value": 4.5
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "TELEMETRY",
+    "reason_has": "outside the per-window means"
+   },
+   "why": "handler_mean_s 4.5 s (the window SUM read as a mean) lies outside the per-window means 0.5 s: inconsistent measurement"
+  },
+  {
+   "name": "small-no-concurrency-worldgen",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "profile",
+     "op": "del",
+     "path": [
+      "services",
+      {
+       "name": "svc-003"
+      },
+      "queue_slots",
+      0,
+      "consumer_concurrency"
+     ]
+    }
+   ],
+   "expect": {
+    "status": "REQUIREMENTS",
+    "eligible": [
+     [
+      "svc-003",
+      "orders"
+     ]
+    ],
+    "planned": [
+     "svc-003",
+     "orders"
+    ],
+    "excluded": []
+   },
+   "why": "I1 without consumer_concurrency on an arena-worldgen world: c = 1 DECLARED from the runtime source (queue/kafka.go:743, :410)"
+  },
+  {
+   "name": "small-concurrency-2",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "svc-003"
+      },
+      "queue_slots",
+      0,
+      "consumer_concurrency",
+      "value"
+     ],
+     "value": 2
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "MECHANISM",
+    "reason_has": "kafka.go:743"
+   },
+   "why": "a declared Kafka concurrency 2 contradicts the arena runtime (exactly 1)"
+  },
+  {
+   "name": "small-concurrency-v1-reference",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "svc-003"
+      },
+      "queue_slots",
+      0,
+      "consumer_concurrency",
+      "provenance"
+     ],
+     "value": "V1_REFERENCE"
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "MECHANISM",
+    "reason_has": "V1_REFERENCE"
+   },
+   "why": "the concurrency feeds the drain and the window: a V1 reference may not (review M-4)"
+  },
+  {
+   "name": "small-consumer-rps-binding",
+   "base": "small",
+   "patches": [
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "svc-003"
+      },
+      "queue_slots",
+      0,
+      "consumer_rps"
+     ],
+     "value": {
+      "value": 1.5,
+      "provenance": "MEASURED",
+      "source": "SYNTHETIC: Gate-A consume rate capacity probe",
+      "evidence_id": "fixture-small/gate-a consumer probe",
+      "at": "2026-11-03T23:55:00Z"
+     }
+    }
+   ],
+   "expect": {
+    "status": "REQUIREMENTS",
+    "eligible": [
+     [
+      "svc-003",
+      "orders"
+     ]
+    ],
+    "planned": [
+     "svc-003",
+     "orders"
+    ],
+    "excluded": []
+   },
+   "why": "a measured consumer_rps 1.5/s below c / h = 2.0/s binds the healthy service rate (pessimistic)"
+  },
+  {
+   "name": "unseen-kafka-fast-no-concurrency",
+   "base": "unseen",
+   "patches": [
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "checkout"
+      },
+      "queue_slots",
+      0,
+      "technology"
+     ],
+     "value": "queue.kafka"
+    },
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "mailer"
+      },
+      "queue_slots",
+      0,
+      "technology"
+     ],
+     "value": "queue.kafka"
+    },
+    {
+     "doc": "profile",
+     "op": "del",
+     "path": [
+      "services",
+      {
+       "name": "mailer"
+      },
+      "queue_slots",
+      0,
+      "consumer_concurrency"
+     ]
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "TELEMETRY",
+    "reason_has": "not an arena-worldgen world"
+   },
+   "why": "a discovery world without consumer_concurrency: the runtime prefetch is unknown, so no 1 is assumed"
+  },
+  {
+   "name": "large-rabbit-consumer-excluded",
+   "base": "large",
+   "patches": [
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "svc-026"
+      },
+      "replicas"
+     ],
+     "value": 1
+    }
+   ],
+   "expect": {
+    "status": "REQUIREMENTS",
+    "eligible": [
+     [
+      "svc-026",
+      "events"
+     ]
+    ],
+    "planned": [
+     "svc-026",
+     "events"
+    ],
+    "excluded": [
+     "svc-033",
+     "svc-036"
+    ],
+    "excluded_reason_has": {
+     "svc-036": "F08"
+    }
+   },
+   "why": "the RabbitMQ (queue.amqp) jobs consumer is listed as excluded with its reason (F08), not silently dropped"
+  },
+  {
+   "name": "unseen-bursty-kafka",
+   "base": "unseen-bursty",
+   "patches": [
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "checkout"
+      },
+      "queue_slots",
+      0,
+      "technology"
+     ],
+     "value": "queue.kafka"
+    },
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "mailer"
+      },
+      "queue_slots",
+      0,
+      "technology"
+     ],
+     "value": "queue.kafka"
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "CAPACITY",
+    "reason_has": "utilisation"
+   },
+   "why": "review M-7: the r3 batch arrivals (60 messages in every 4th 30 s window, D = 52.5) on a Kafka topic: the D-widened arrival CI upper end 1.50/s exceeds the 0.9/s consumer (consumer_rps 0.9 = 1 / the 1.11 s handler), so the healthy consumer is not shown to drain"
+  },
+  {
+   "name": "unseen-bursty-kafka-fast-consumer",
+   "base": "unseen-bursty",
+   "patches": [
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "checkout"
+      },
+      "queue_slots",
+      0,
+      "technology"
+     ],
+     "value": "queue.kafka"
+    },
+    {
+     "doc": "profile",
+     "op": "set",
+     "path": [
+      "services",
+      {
+       "name": "mailer"
+      },
+      "queue_slots",
+      0,
+      "technology"
+     ],
+     "value": "queue.kafka"
+    },
+    {
+     "doc": "profile",
+     "op": "del",
+     "path": [
+      "services",
+      {
+       "name": "mailer"
+      },
+      "queue_slots",
+      0,
+      "consumer_rps"
+     ]
+    },
+    {
+     "doc": "measurement",
+     "op": "handler_mean",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications"
+     ],
+     "value": 0.2
+    }
+   ],
+   "expect": {
+    "status": "REFUSED",
+    "class": "STATISTICAL_POWER",
+    "reason_has": "not observable"
+   },
+   "why": "review M-7: the same bursts with a 0.2 s consumer (capacity no longer binds): D = 52.5 widens the arrival CI to lambda_lo 0.13/s (MDE growth 0.066/s) and the bursty depth (mean 7.8) sets rho_eff 0.89 and a 64-message criterion: no powered fault fits the class-S window, whatever the consumer speed"
+  }
+ ]
+}

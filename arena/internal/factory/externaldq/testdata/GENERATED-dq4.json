@@ -1,0 +1,104 @@
+{
+ "generator": "tools/day9/dq4/tests/gen_externaldq_fixtures.py",
+ "generator_sha256": "a6a5a56bbe6d294329711c00edf5cab4f8c9e5af6a5fb2c45cc2c2cfd28950f6",
+ "layout_sha256": "da40a8abcfb7e1d46e6468d6392f720f6062d02649f61438432ff9276ced9f43",
+ "source_stages": [
+  "S1-H0",
+  "S1-E1 (+S1-G1)"
+ ],
+ "cases": [
+  {
+   "case": "v4-D9-S1-H0-healthy-E1",
+   "stage": "S1-H0",
+   "kind": "healthy",
+   "scenario": "E1",
+   "actuator": null,
+   "dq_exit": 0,
+   "elig_exit": 0,
+   "bound": true,
+   "record_kind": "episode",
+   "arm_kind": "healthy",
+   "verdict": "ELIGIBLE",
+   "reasons": [],
+   "stage_seal_sha256": "d65379452ff27efc1a11dd3e8ef4ae4975a1989876a4497b01494251d0311160",
+   "expected_identity": {
+    "actuator": null,
+    "bundle": "767aa913eda50322c71bc7d5a6e64a63307959dd55d2062f4adda447af18eeb2",
+    "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+    "episode_id": "d8c2-e9968cbcb5b0",
+    "gate": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+    "image": "sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+    "scenario": "E1",
+    "source": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+   },
+   "tools": {
+    "stage_evidence_dq_v4.py": "982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b",
+    "c4_training_eligibility_v4.py": "9003b82c372aa707df9e5decdfa06e842bdee73ec7d09af4b775fb5d7be1d61e"
+   }
+  },
+  {
+   "case": "v4-D9-S1-E1-fault-E2",
+   "stage": "S1-E1",
+   "kind": "fault",
+   "scenario": "E2",
+   "actuator": "F-SERVICE-LATENCY",
+   "dq_exit": 0,
+   "elig_exit": 0,
+   "bound": true,
+   "record_kind": "episode",
+   "arm_kind": "fault",
+   "verdict": "ELIGIBLE",
+   "reasons": [],
+   "stage_seal_sha256": "2585152eee0111c6e7f77fc134f0f21f5016558962e0b15df9e36bc2475f1584",
+   "expected_identity": {
+    "actuator": "F-SERVICE-LATENCY",
+    "bundle": "767aa913eda50322c71bc7d5a6e64a63307959dd55d2062f4adda447af18eeb2",
+    "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+    "episode_id": "d8c2-c050cab5d7ae",
+    "gate": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+    "image": "sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+    "scenario": "E2",
+    "source": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+   },
+   "tools": {
+    "stage_evidence_dq_v4.py": "982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b",
+    "c4_training_eligibility_v4.py": "9003b82c372aa707df9e5decdfa06e842bdee73ec7d09af4b775fb5d7be1d61e"
+   }
+  },
+  {
+   "case": "v3-D9-S1-H0-healthy-E1",
+   "stage": "S1-H0",
+   "kind": "healthy",
+   "scenario": "E1",
+   "actuator": null,
+   "dq_exit": 5,
+   "elig_exit": 5,
+   "bound": true,
+   "record_kind": "episode",
+   "arm_kind": "healthy",
+   "verdict": "INELIGIBLE",
+   "reasons": [
+    "EXTERNAL_DQ_REJECTION_OVERRIDES_EMBEDDED_TRAINABLE",
+    "requirements FAIL: EP_KIND",
+    "validator_exit not satisfied (5)",
+    "evidence_complete not satisfied (False)",
+    "no_halt not satisfied (['EVIDENCE_MISSING_OR_CORRUPT'])",
+    "trainability 'NOT_TRAINABLE' (validator; never upgraded)"
+   ],
+   "stage_seal_sha256": "d65379452ff27efc1a11dd3e8ef4ae4975a1989876a4497b01494251d0311160",
+   "expected_identity": {
+    "actuator": null,
+    "bundle": "767aa913eda50322c71bc7d5a6e64a63307959dd55d2062f4adda447af18eeb2",
+    "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+    "episode_id": "d8c2-e9968cbcb5b0",
+    "gate": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+    "image": "sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+    "source": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+   },
+   "tools": {
+    "stage_evidence_dq_v3.py": "da87d93b63f4df5ad0b0ab0fb0551f94ab8029922a3fa4c93d6e9fd564329319",
+    "c4_training_eligibility_v3.py": "0cdbf1588951b118ab93e3c397113cbfc2917d8fcba1c2eafc326a16ee994b9e"
+   }
+  }
+ ]
+}

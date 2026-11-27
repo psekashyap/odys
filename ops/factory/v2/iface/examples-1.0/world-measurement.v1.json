@@ -1,0 +1,97 @@
+{
+ "content_sha256": "8f4fd47c237528ebeb9a6dd552f05f49356095e5f5ced6fd1c9e823454d8455e",
+ "exporter": {
+  "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+  "tool": "ops/factory/v2/measure_export.py"
+ },
+ "measured_at": "2026-11-04T09:13:00Z",
+ "measurement_id": "small-sparse-s4711-gate-a",
+ "namespace": "arena-ep-0123456789abcdef0123",
+ "schema": "odys.factory.v2.world-measurement.v1",
+ "segments": [
+  {
+   "end": "2026-11-04T09:11:00Z",
+   "episode_id": "ep-gatea-0123456789abcd",
+   "evidence_id": "small-sparse-s4711/gate-a#healthy",
+   "files_read": {
+    "prometheus-export/SCRAPE-TIMESTAMPS.json": "4444444444444444444444444444444444444444444444444444444444444444",
+    "prometheus-export/http_request_duration_seconds_bucket.json": "3333333333333333333333333333333333333333333333333333333333333333",
+    "prometheus-export/http_requests_total.json": "2222222222222222222222222222222222222222222222222222222222222222"
+   },
+   "histogram_bounds_s": {
+    "target": [
+     0.005,
+     0.01,
+     0.025,
+     0.05,
+     0.1,
+     0.25,
+     0.5,
+     1.0,
+     2.5,
+     5.0,
+     10.0
+    ]
+   },
+   "latency": {
+    "target": {
+     "+Inf": 0,
+     "0.05": 20,
+     "0.1": 9,
+     "0.25": 1
+    }
+   },
+   "namespace": {
+    "errors": [
+     0,
+     1,
+     0,
+     0
+    ],
+    "requests": [
+     40,
+     42,
+     41,
+     39
+    ]
+   },
+   "phase": "healthy_episode",
+   "scrape": {
+    "gaps_s": [
+     5.0,
+     5.0,
+     5.1,
+     4.9
+    ]
+   },
+   "sha256": "9dc31d32869f82b30ee1760eed4f2b8c85b7c8e4ed75d2b21ae0abfd8ed26236",
+   "source": "sealed Gate-A stage export",
+   "start": "2026-11-04T09:10:00Z",
+   "step_s": 15,
+   "target": {
+    "errors": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "requests": [
+     7,
+     8,
+     7,
+     8
+    ]
+   }
+  }
+ ],
+ "stage": {
+  "kind": "gate_a",
+  "path": "stages/small-sparse-s4711/gate-a",
+  "sealed_at": "2026-11-04T09:12:00Z",
+  "sha256sums_sha256": "5555555555555555555555555555555555555555555555555555555555555555"
+ },
+ "world_profile": {
+  "schema": "odys.factory.v2.world-profile.v2",
+  "sha256": "8a5fa2454afc41d02b9b3bdbd955d038417513dd340c61bfae5a0918559d1bc9"
+ }
+}

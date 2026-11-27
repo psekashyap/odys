@@ -1,0 +1,1844 @@
+{
+  "schema": "arena.factory.d9-d7-e0001-worlds.v1",
+  "note": "All 24 scheduled worlds of the sealed D7F4_CONTINUOUS_PRODUCTION_V1 epoch E0001 (3 executed: P000001-P000003; all 24 reserved), fingerprints and world bundles copied verbatim from SCHEDULE.json.",
+  "worlds": [
+    {
+      "world_id": "ep-5e00008e5e5e5e5e5e5e",
+      "production_id": "P000001",
+      "regime": "small_sparse",
+      "seed": 221848929,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "4051b229c193223d5e528b8dee03295cf11325fc2c7b600a9f7fc7819f6ed128",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "d604f256f41544a93d39334b8a6c3d6bf59b10ef0c19b696c96c2f3c668a54e9",
+        "normalized_topology_fingerprint": "245d878a4fa14a1d2c619d20fbdeb4d6be30b9ec8f6ce48e855a89f439032392",
+        "features": {
+          "service_count": 24,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 29,
+          "sync_edge_count": 26,
+          "async_edge_count": 3,
+          "graph_depth": 23,
+          "max_fan_in": 3,
+          "max_fan_out": 5,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 17,
+            "2": 4,
+            "3": 2
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 19,
+            "2": 2,
+            "3": 1,
+            "5": 1
+          },
+          "queue_count": 3,
+          "queue_backing_kinds": {
+            "kafka": 3
+          },
+          "queue_fan_histogram": {
+            "1": 3
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 2,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 1,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 18,
+            "worker": 3
+          },
+          "motif_kinds": {
+            "AsyncWorker": 3,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 5,
+            "FanOut": 2,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "9f0f23a8b0a753c8b39fc5637ed1def22d172ecc1ac503af74f5dc45a689ab48"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e00014e5e5e5e5e5e5e",
+      "production_id": "P000002",
+      "regime": "small_sparse",
+      "seed": 117450518,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "8f6b12cf7f90859dba29d36c4ed42a2c424c773a178d4705da326f6c14afbf4b",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "c4c89d7bd9cc8583763ffc617f60458cc03e4efe8a6e289aefb1712ec5c96302",
+        "normalized_topology_fingerprint": "d09ca9966bc0ac156f9f0d4b0df63697569c8993f9cb99ab02ffcc595b7e19ca",
+        "features": {
+          "service_count": 22,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 33,
+          "sync_edge_count": 29,
+          "async_edge_count": 4,
+          "graph_depth": 21,
+          "max_fan_in": 2,
+          "max_fan_out": 14,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 7,
+            "2": 14
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 19,
+            "14": 1,
+            "2": 1
+          },
+          "queue_count": 4,
+          "queue_backing_kinds": {
+            "kafka": 4
+          },
+          "queue_fan_histogram": {
+            "4": 1
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "postgres": 1,
+            "redis": 5
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 15,
+            "worker": 4
+          },
+          "motif_kinds": {
+            "AsyncWorker": 4,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 9,
+            "FanOut": 1,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "83eb7d8d6dce188380dc27e867884aee0b53760c958406a8d6df3c298f3245cc"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e00005a5e5e5e5e5e5e",
+      "production_id": "P000003",
+      "regime": "small_sparse",
+      "seed": 120143462,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "016b28f83092078338c4a8d978c2bfd052fa117d332b02a87af704ccec432f98",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "1bc0964ddc4f070da8b6a42ccad289272478afb560eff3bb57e935a6f220f202",
+        "normalized_topology_fingerprint": "37293364a6d4adcf3b579a95864fc165a91939e77de86ea9650687891eb38241",
+        "features": {
+          "service_count": 17,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 21,
+          "sync_edge_count": 19,
+          "async_edge_count": 2,
+          "graph_depth": 16,
+          "max_fan_in": 2,
+          "max_fan_out": 4,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 9,
+            "2": 7
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 12,
+            "2": 2,
+            "3": 1,
+            "4": 1
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "rabbitmq": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "postgres": 2,
+            "redis": 1
+          },
+          "datastore_sharing": {
+            "1": 2,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 12,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 5,
+            "FanOut": 3,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "08964b2045cfa506e425b6fbf4a859e4dc52e7051e9f40f8ea74fa5528b4704b"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e00012c5e5e5e5e5e5e",
+      "production_id": "P000004",
+      "regime": "small_sparse",
+      "seed": 568105796,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "0c9f9a6c2670867d5451074fbe5c2b3ba274a5f82c1f4f87cdaa9b31e23020e3",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "a2eb726bbbf103809fc7597049b275f0d758a09bf754a60feeeb0abceb85078c",
+        "normalized_topology_fingerprint": "759783ac3a9d8624b1fefe28afa7395d1b7baade9c0631326de4a8e5bcee1a7f",
+        "features": {
+          "service_count": 16,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 18,
+          "sync_edge_count": 16,
+          "async_edge_count": 2,
+          "graph_depth": 15,
+          "max_fan_in": 3,
+          "max_fan_out": 3,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 11,
+            "2": 3,
+            "3": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 11,
+            "2": 3,
+            "3": 1
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "redis": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 1,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 11,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 4,
+            "FanOut": 2,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "c54d4c8f6deedd6c076ec380eae59f046c04c2daa8ac538800d5411f39e83520"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000b85e5e5e5e5e5e",
+      "production_id": "P000005",
+      "regime": "small_sparse",
+      "seed": 1019146382,
+      "load_profile": "HEALTHY_HIGH",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "6309ade3302a902d5716ebf50a84f08ce3abf71d920834a684e1313f1f92af9c",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "12394e390f90f8851dee351948dc6b134cfd3a88e80d3ae47e0d094486acb13e",
+        "normalized_topology_fingerprint": "f43194c048c523a71b7ce10ef8c2ac5d114b35672e88b6f90b838ade09618503",
+        "features": {
+          "service_count": 17,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 23,
+          "sync_edge_count": 21,
+          "async_edge_count": 2,
+          "graph_depth": 16,
+          "max_fan_in": 3,
+          "max_fan_out": 4,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 10,
+            "2": 3,
+            "3": 3
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 9,
+            "2": 6,
+            "4": 1
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "rabbitmq": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 3,
+            "redis": 1
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 12,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "DirectRequestChain": 1,
+            "FanIn": 5,
+            "FanOut": 5,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "c125a6de3a7667212246f2eac917521796ca953b7fbc2a196e53b73d16513ecc"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000cd5e5e5e5e5e5e",
+      "production_id": "P000006",
+      "regime": "small_sparse",
+      "seed": 854037596,
+      "load_profile": "HEALTHY_HIGH",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "c7c5b15045c82c8dea40f1282b928e71699e6ad00673e9560ad5e8fa21f45442",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "50ea060f81051f7115fd4e9f32c5a4c2630ab4a644c47d0cafa904254dd24c3d",
+        "normalized_topology_fingerprint": "1e7fa88b399ab989356f4708007dff1f1c763dd3900d4b447d3de85983c3b54d",
+        "features": {
+          "service_count": 26,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 35,
+          "sync_edge_count": 31,
+          "async_edge_count": 4,
+          "graph_depth": 25,
+          "max_fan_in": 5,
+          "max_fan_out": 8,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 17,
+            "2": 6,
+            "3": 1,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 19,
+            "2": 5,
+            "8": 1
+          },
+          "queue_count": 4,
+          "queue_backing_kinds": {
+            "kafka": 4
+          },
+          "queue_fan_histogram": {
+            "1": 4
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 2,
+            "redis": 4
+          },
+          "datastore_sharing": {
+            "1": 5,
+            "2": 1,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 19,
+            "worker": 4
+          },
+          "motif_kinds": {
+            "AsyncWorker": 4,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 6,
+            "FanOut": 5,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "6e3114623ea78af91792ad4b8b07380c28bf701c8a7a42f7f5a5446f93f589f4"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000ce5e5e5e5e5e5e",
+      "production_id": "P000007",
+      "regime": "small_sparse",
+      "seed": 253217581,
+      "load_profile": "HEALTHY_HIGH",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "aaae29adc82caa3fed325cb7ccdf1da0423555a6eb5080812f34ac1d46da632d",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "d0ed2c000da27456272e508e1fbce4f8893f852448bfca6028682fb128e68dd7",
+        "normalized_topology_fingerprint": "97b27ad50e3ce1974dd9ee5a6ca32b3c8ef1b0bcf1f5db3e66d2aa128f7eaa65",
+        "features": {
+          "service_count": 18,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 20,
+          "sync_edge_count": 18,
+          "async_edge_count": 2,
+          "graph_depth": 17,
+          "max_fan_in": 3,
+          "max_fan_out": 3,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 13,
+            "2": 3,
+            "3": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 13,
+            "2": 3,
+            "3": 1
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "rabbitmq": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 1,
+            "redis": 1
+          },
+          "datastore_sharing": {
+            "1": 2,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 14,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 3,
+            "FanOut": 2,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "43240c20cac2cc3dccadcf4266b1b6803684ecba9c38e0a2072205d0562dcbe2"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e00005c5e5e5e5e5e5e",
+      "production_id": "P000008",
+      "regime": "small_dense",
+      "seed": 1026416981,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "ff075b68c7c08d10c62def111a4e5a6f8a203e896dd8b69006e7f7fb7766abde",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "54d89b1629e062fe19c9f2b417f95752b24f2e299e8df74cf42a58b8e3802573",
+        "normalized_topology_fingerprint": "60e3aa64abe21187a04c82ccf48d12730583d118f76c60056581bf54478d28f8",
+        "features": {
+          "service_count": 27,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 53,
+          "sync_edge_count": 39,
+          "async_edge_count": 14,
+          "graph_depth": 26,
+          "max_fan_in": 5,
+          "max_fan_out": 8,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 13,
+            "2": 4,
+            "3": 5,
+            "4": 1,
+            "5": 3
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 13,
+            "2": 8,
+            "3": 1,
+            "4": 1,
+            "5": 1,
+            "6": 1,
+            "8": 1
+          },
+          "queue_count": 14,
+          "queue_backing_kinds": {
+            "rabbitmq": 14
+          },
+          "queue_fan_histogram": {
+            "1": 5,
+            "2": 1,
+            "3": 1,
+            "4": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 4,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 5
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 12,
+            "worker": 12
+          },
+          "motif_kinds": {
+            "AsyncWorker": 14,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 10,
+            "FanOut": 8,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "6e0e54a242beeb96fd694a2291c20fbdaa8d7693c8ddb7d0f908e2c4d8e86300"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000d55e5e5e5e5e5e",
+      "production_id": "P000009",
+      "regime": "small_dense",
+      "seed": 672623363,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "1c378271db2a1b1d9a8762a96f387063be8287c06c573c110bedf99f9e224bd8",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "258ec5722956ab59a6971631575203b59b338bd0ca2ea76086ddcfa9ad4e85ea",
+        "normalized_topology_fingerprint": "e2f2ecc3659bbc35af39670f3385583d974446bba3c9420116013c67340c2c88",
+        "features": {
+          "service_count": 40,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 59,
+          "sync_edge_count": 37,
+          "async_edge_count": 22,
+          "graph_depth": 39,
+          "max_fan_in": 5,
+          "max_fan_out": 5,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 26,
+            "2": 8,
+            "3": 2,
+            "4": 2,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 26,
+            "2": 7,
+            "3": 4,
+            "4": 1,
+            "5": 1
+          },
+          "queue_count": 22,
+          "queue_backing_kinds": {
+            "rabbitmq": 22
+          },
+          "queue_fan_histogram": {
+            "1": 6,
+            "2": 3,
+            "3": 2,
+            "4": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 4,
+            "redis": 7
+          },
+          "datastore_sharing": {
+            "1": 7,
+            "2": 8
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 25,
+            "worker": 13
+          },
+          "motif_kinds": {
+            "AsyncWorker": 22,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 2,
+            "FanOut": 1,
+            "FrontDoor": 1,
+            "SharedDatastore": 8
+          },
+          "weisfeiler_lehman_sha256": "80cc88b806c798a4d16ed9100a900a6bde0416342e79c3b1aaa0931a661d7a49"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000f25e5e5e5e5e5e",
+      "production_id": "P000010",
+      "regime": "small_dense",
+      "seed": 205235264,
+      "load_profile": "HEALTHY_HIGH",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "b9469016c56f2282beeeca684197b03d161e3bf25c5f2ffa15424944ebe7f3d5",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "afe036212f9d08ab011d2406c18a68d72c287dd2b521b6b74f54db85e2969e82",
+        "normalized_topology_fingerprint": "f4ee0bb6aaefab2c1f51cd9c3333cdc3c0e476c4917254ad21194306cab3a1ef",
+        "features": {
+          "service_count": 27,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 38,
+          "sync_edge_count": 27,
+          "async_edge_count": 11,
+          "graph_depth": 13,
+          "max_fan_in": 4,
+          "max_fan_out": 4,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 17,
+            "2": 5,
+            "3": 3,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 17,
+            "2": 3,
+            "3": 3,
+            "4": 2
+          },
+          "queue_count": 11,
+          "queue_backing_kinds": {
+            "rabbitmq": 11
+          },
+          "queue_fan_histogram": {
+            "1": 7,
+            "2": 2
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 4,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "2": 5
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 14,
+            "worker": 9
+          },
+          "motif_kinds": {
+            "AsyncWorker": 11,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 5,
+            "FanOut": 5,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "23518f86392d6c3ce0873dfafdbd39e311515287bc9e2e45e329b3ca32b26175"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000265e5e5e5e5e5e",
+      "production_id": "P000011",
+      "regime": "small_dense",
+      "seed": 1065063536,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "186d234edbc817369502899a84247d1e7615ed4243b700389eb5ae1515f3149b",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "7fc678eba8882aa0df8d368a9c8aa96c73a3d82ebdba73472a6ea49a15606a24",
+        "normalized_topology_fingerprint": "893c02534f857cc8fcdf8fd74f1f36f85011439a3840658e553fe3eca796833b",
+        "features": {
+          "service_count": 28,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 47,
+          "sync_edge_count": 33,
+          "async_edge_count": 14,
+          "graph_depth": 14,
+          "max_fan_in": 4,
+          "max_fan_out": 5,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 14,
+            "2": 7,
+            "3": 3,
+            "4": 3
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 12,
+            "2": 8,
+            "3": 4,
+            "4": 1,
+            "5": 1
+          },
+          "queue_count": 14,
+          "queue_backing_kinds": {
+            "rabbitmq": 14
+          },
+          "queue_fan_histogram": {
+            "1": 12,
+            "2": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 3,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 4,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 13,
+            "worker": 11
+          },
+          "motif_kinds": {
+            "AsyncWorker": 14,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 8,
+            "FanOut": 7,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "a6e1e0309ec4b14098d70f1bd6dabc1f1b744a781c338a449a92cf83a7774cab"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0001785e5e5e5e5e5e",
+      "production_id": "P000012",
+      "regime": "small_sparse",
+      "seed": 267345221,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "700d4265f5a00b0d47ed864a8d24344185084e7bdb9a189f3e4fcd8db182fc36",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "c40c30897d55e0d5e92d1809588f1cd71d6be3028aba12cc71b3084204a648f5",
+        "normalized_topology_fingerprint": "c61de268b5d3e741a552fc64750dc0b27e5818b7c3daf17c328673695f715da5",
+        "features": {
+          "service_count": 18,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 20,
+          "sync_edge_count": 18,
+          "async_edge_count": 2,
+          "graph_depth": 17,
+          "max_fan_in": 2,
+          "max_fan_out": 3,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 12,
+            "2": 5
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 13,
+            "2": 3,
+            "3": 1
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "kafka": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "postgres": 2,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 13,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 3,
+            "FanOut": 3,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "442c4c4270dd49b974a448b5787283c9d26055efffd2fe9a86c56061dfc28be2"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0001555e5e5e5e5e5e",
+      "production_id": "P000013",
+      "regime": "small_dense",
+      "seed": 482302501,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "bf2f7837c1442c605a255e8d1ea518721aa3a86ce95d7e2230ee51d81e5039c5",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "bc93e8c5332eae2cb3c293e2ea8a2e07f1df80b90964046955516bf14aed3f25",
+        "normalized_topology_fingerprint": "8d6bf33d948ce123bcbb6cce380e17ac5a1d1567b262776b6021e3e9e48f783c",
+        "features": {
+          "service_count": 30,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 50,
+          "sync_edge_count": 32,
+          "async_edge_count": 18,
+          "graph_depth": 15,
+          "max_fan_in": 4,
+          "max_fan_out": 6,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 15,
+            "2": 7,
+            "3": 5,
+            "4": 2
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 18,
+            "2": 5,
+            "3": 1,
+            "4": 1,
+            "5": 1,
+            "6": 2
+          },
+          "queue_count": 18,
+          "queue_backing_kinds": {
+            "rabbitmq": 18
+          },
+          "queue_fan_histogram": {
+            "1": 6,
+            "2": 3,
+            "3": 2
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 5,
+            "postgres": 1,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 6
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 13,
+            "worker": 14
+          },
+          "motif_kinds": {
+            "AsyncWorker": 18,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 8,
+            "FanOut": 5,
+            "FrontDoor": 1,
+            "SharedDatastore": 6
+          },
+          "weisfeiler_lehman_sha256": "c29c95d69f2ee42de27fd75637bd820a5d7abee983df1bcebfa0965e08720c9c"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0001745e5e5e5e5e5e",
+      "production_id": "P000014",
+      "regime": "small_dense",
+      "seed": 437868886,
+      "load_profile": "HEALTHY_HIGH",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "ed52b577543ef41090c686621cb930b53b5928ffdd461ac9c2df9d5044cd2b53",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "b194c31693df5aad4e231b2e395a8cae61418939f89286a3b37dc0560c99900a",
+        "normalized_topology_fingerprint": "500f94e65fe98e4154f8b4032a4154b1a222c23c18d05e242b5b994b1860164e",
+        "features": {
+          "service_count": 26,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 50,
+          "sync_edge_count": 35,
+          "async_edge_count": 15,
+          "graph_depth": 13,
+          "max_fan_in": 5,
+          "max_fan_out": 7,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 9,
+            "2": 9,
+            "3": 4,
+            "4": 2,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 12,
+            "2": 5,
+            "3": 3,
+            "4": 1,
+            "5": 2,
+            "7": 1
+          },
+          "queue_count": 15,
+          "queue_backing_kinds": {
+            "redis": 15
+          },
+          "queue_fan_histogram": {
+            "1": 5,
+            "2": 2,
+            "3": 2
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 3,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 2,
+            "2": 5
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 12,
+            "worker": 10
+          },
+          "motif_kinds": {
+            "AsyncWorker": 15,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 10,
+            "FanOut": 11,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "7dc196c9b1ecbba9ddc8fb1f3aa2d7d088a5664fdbd78d3fac0507254df1d43b"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000315e5e5e5e5e5e",
+      "production_id": "P000015",
+      "regime": "small_sparse",
+      "seed": 637336405,
+      "load_profile": "HEALTHY_HIGH",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "ce58b7969511b722639122856f45e6eb6b106e43accf80f5958d4c1542c2526f",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "e24b28b22fc0bbd39441637c867e2bfc4833d5dde7500e8eaa44eb43614dfbe4",
+        "normalized_topology_fingerprint": "dc559819579517143ab548119233566db8351394df16d98805fd034ce4529f56",
+        "features": {
+          "service_count": 19,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 32,
+          "sync_edge_count": 28,
+          "async_edge_count": 4,
+          "graph_depth": 18,
+          "max_fan_in": 5,
+          "max_fan_out": 7,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 9,
+            "2": 5,
+            "3": 2,
+            "4": 1,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 10,
+            "2": 5,
+            "3": 1,
+            "4": 1,
+            "7": 1
+          },
+          "queue_count": 4,
+          "queue_backing_kinds": {
+            "rabbitmq": 4
+          },
+          "queue_fan_histogram": {
+            "1": 4
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "postgres": 3,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 15,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 4,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 8,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "d595f296d7588387c4f8a94625fa973fe299925fdb5445945188825178dc5321"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000ae5e5e5e5e5e5e",
+      "production_id": "P000016",
+      "regime": "small_dense",
+      "seed": 811419968,
+      "load_profile": "HEALTHY_HIGH",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "74a88ec73ef3f3256421391d21def2bb818ca94ddfb3e7464052e3d3661800e6",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "eec5be6b28ff0c6349c369ebe7810d5240a22f66397eed390aa4d07a419253e2",
+        "normalized_topology_fingerprint": "2f882a0bb3b820d352ff5554a3feca4ed104982d6e3c72920c2ee52f73bf4a88",
+        "features": {
+          "service_count": 31,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 67,
+          "sync_edge_count": 47,
+          "async_edge_count": 20,
+          "graph_depth": 30,
+          "max_fan_in": 6,
+          "max_fan_out": 16,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 13,
+            "2": 4,
+            "3": 7,
+            "4": 4,
+            "5": 1,
+            "6": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 20,
+            "12": 1,
+            "16": 1,
+            "2": 4,
+            "3": 3,
+            "4": 1
+          },
+          "queue_count": 20,
+          "queue_backing_kinds": {
+            "redis": 20
+          },
+          "queue_fan_histogram": {
+            "1": 7,
+            "2": 1,
+            "4": 1,
+            "7": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 4,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 6
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 16,
+            "worker": 13
+          },
+          "motif_kinds": {
+            "AsyncWorker": 20,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 10,
+            "FanOut": 7,
+            "FrontDoor": 1,
+            "SharedDatastore": 6
+          },
+          "weisfeiler_lehman_sha256": "e1b5a300b9cbf450abc1d135bba77a99f58e284762ed09b50c7e61bfe0662771"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000295e5e5e5e5e5e",
+      "production_id": "P000017",
+      "regime": "small_dense",
+      "seed": 670547661,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "a7bf5770120535f24e1d59cd236070cd884ba301fded35fe3b7b918f777b4982",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "c8d504346346db2feb8603808141915a8c528cee8e84f14b61020aeb309c3b74",
+        "normalized_topology_fingerprint": "65080c124f54cca86542d7287d25da95be1611a788e507e72b54d77ec2857cce",
+        "features": {
+          "service_count": 46,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 78,
+          "sync_edge_count": 55,
+          "async_edge_count": 23,
+          "graph_depth": 23,
+          "max_fan_in": 5,
+          "max_fan_out": 7,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 24,
+            "2": 10,
+            "3": 9,
+            "4": 1,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 26,
+            "2": 11,
+            "3": 3,
+            "5": 2,
+            "6": 1,
+            "7": 1
+          },
+          "queue_count": 23,
+          "queue_backing_kinds": {
+            "rabbitmq": 23
+          },
+          "queue_fan_histogram": {
+            "1": 7,
+            "2": 3,
+            "3": 2,
+            "4": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 5,
+            "postgres": 3,
+            "redis": 9
+          },
+          "datastore_sharing": {
+            "1": 8,
+            "2": 9
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 2,
+            "mid": 23,
+            "worker": 18
+          },
+          "motif_kinds": {
+            "AsyncWorker": 23,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 9,
+            "FanOut": 11,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "6dbb42f0ed87adf18c05c5c147a008aae96020b61aa113310afbb8aafeb3eb68"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0000db5e5e5e5e5e5e",
+      "production_id": "P000018",
+      "regime": "medium_mixed",
+      "seed": 928248231,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "7d8822f8c5f008d89516829ff3bf6135137bf5d6763938044a08e4482d75473c",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "3fd73b7f1c15053ab02d6ab0891512a3923bb163e6dff64a4cd69f440c6e1df6",
+        "normalized_topology_fingerprint": "b86d0d415364a9a04912098cb4dca547d4eadb25905f2aac06b15567deb3fe07",
+        "features": {
+          "service_count": 57,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 83,
+          "sync_edge_count": 60,
+          "async_edge_count": 23,
+          "graph_depth": 28,
+          "max_fan_in": 7,
+          "max_fan_out": 7,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 38,
+            "2": 14,
+            "3": 1,
+            "4": 1,
+            "5": 1,
+            "7": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 37,
+            "2": 10,
+            "3": 7,
+            "7": 1
+          },
+          "queue_count": 23,
+          "queue_backing_kinds": {
+            "rabbitmq": 23
+          },
+          "queue_fan_histogram": {
+            "1": 11,
+            "2": 4,
+            "4": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 6,
+            "redis": 8
+          },
+          "datastore_sharing": {
+            "1": 8,
+            "2": 10
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 35,
+            "worker": 18
+          },
+          "motif_kinds": {
+            "AsyncWorker": 23,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 8,
+            "FanOut": 9,
+            "FrontDoor": 1,
+            "SharedDatastore": 10
+          },
+          "weisfeiler_lehman_sha256": "1280748971b2287d7d07e671ab2fce3b0cc58a99b558084e39b59495aa68d1ca"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e00011e5e5e5e5e5e5e",
+      "production_id": "P000019",
+      "regime": "medium_mixed",
+      "seed": 158942363,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "4b174abd0e3926929ec3cfdf2e3c350955297c385515a1b2eb7f66064297c920",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "7f91cc03567e42830dc2f23c2973af689afe35a592c7eb4bb0f322f1bb1d7082",
+        "normalized_topology_fingerprint": "457ed5886e6d6b24b8a634987775c1e7cfbf1ad10011a76084cbef4a48d402d8",
+        "features": {
+          "service_count": 54,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 91,
+          "sync_edge_count": 64,
+          "async_edge_count": 27,
+          "graph_depth": 27,
+          "max_fan_in": 4,
+          "max_fan_out": 11,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 25,
+            "2": 17,
+            "3": 10,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 36,
+            "11": 1,
+            "2": 6,
+            "3": 4,
+            "4": 3,
+            "5": 2
+          },
+          "queue_count": 27,
+          "queue_backing_kinds": {
+            "kafka": 27
+          },
+          "queue_fan_histogram": {
+            "1": 10,
+            "2": 4,
+            "3": 3
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 5,
+            "redis": 8
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 8,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 31,
+            "worker": 19
+          },
+          "motif_kinds": {
+            "AsyncWorker": 27,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 17,
+            "FanOut": 10,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "ce0719d7f66e1672f8f14c10dc4bd402a15c917c3467bd9fd8566676aa1e4343"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0001485e5e5e5e5e5e",
+      "production_id": "P000020",
+      "regime": "medium_mixed",
+      "seed": 387858750,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "e1337d804564ba9edec776ea581a8f3d40b76729cbd246ebed10b264c0941603",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "88761524312833913d7db419d1376322ba6770a07be089255db48b9f6317f6af",
+        "normalized_topology_fingerprint": "0c26215187cf8c020f1669ea88445bcb9b06de281f0c7757fe6efff06382630b",
+        "features": {
+          "service_count": 54,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 76,
+          "sync_edge_count": 57,
+          "async_edge_count": 19,
+          "graph_depth": 27,
+          "max_fan_in": 4,
+          "max_fan_out": 7,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 36,
+            "2": 11,
+            "3": 4,
+            "4": 2
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 37,
+            "2": 9,
+            "3": 4,
+            "4": 1,
+            "7": 1
+          },
+          "queue_count": 19,
+          "queue_backing_kinds": {
+            "rabbitmq": 19
+          },
+          "queue_fan_histogram": {
+            "1": 11,
+            "2": 4
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 3,
+            "redis": 7
+          },
+          "datastore_sharing": {
+            "1": 5,
+            "2": 8,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 37,
+            "worker": 14
+          },
+          "motif_kinds": {
+            "AsyncWorker": 19,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 8,
+            "FanOut": 8,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "b1ed34bae836f904ef2cdeb4ce95e38589c9c3ee00789cfa7f6c09658c40ea7d"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0001105e5e5e5e5e5e",
+      "production_id": "P000021",
+      "regime": "medium_mixed",
+      "seed": 1025543874,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "c6973d5871d42aa3fe1f6b195122b3d44c13a965a54fe9c888d6a693724cb037",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "6cca4bb8b2de66a0101c77a4a65407bf01254ad3d2b7a59fc135b16e74453b50",
+        "normalized_topology_fingerprint": "6945a9572ea2b02b5a030a87457b5960471deb2f54a41931b75d2302c2474ecb",
+        "features": {
+          "service_count": 49,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 78,
+          "sync_edge_count": 57,
+          "async_edge_count": 21,
+          "graph_depth": 24,
+          "max_fan_in": 5,
+          "max_fan_out": 5,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 25,
+            "2": 18,
+            "3": 2,
+            "4": 2,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 28,
+            "2": 12,
+            "3": 2,
+            "4": 3,
+            "5": 2
+          },
+          "queue_count": 21,
+          "queue_backing_kinds": {
+            "kafka": 21
+          },
+          "queue_fan_histogram": {
+            "1": 13,
+            "2": 4
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 7,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 8,
+            "2": 7,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 25,
+            "worker": 20
+          },
+          "motif_kinds": {
+            "AsyncWorker": 21,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 14,
+            "FanOut": 12,
+            "FrontDoor": 1,
+            "SharedDatastore": 8
+          },
+          "weisfeiler_lehman_sha256": "a25756ccd4f54ec8566aad054508503bde0a50a59b1e25815dabf6bdbc73164b"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e00004e5e5e5e5e5e5e",
+      "production_id": "P000022",
+      "regime": "small_sparse",
+      "seed": 202537287,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "91b239b6e718d59d1ce40d22611a9b03616eadd79c6e54ee766311f7ef8d2ae3",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "6a3b4f601be598fb607c26333b56cc3bba9a53412138c3d70d5cf7a79263cc06",
+        "normalized_topology_fingerprint": "8a5d4e1ae76ab2609a5fe120be8fdc6ff4c79acda83e1b21f1110d1033e753f3",
+        "features": {
+          "service_count": 23,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 33,
+          "sync_edge_count": 30,
+          "async_edge_count": 3,
+          "graph_depth": 22,
+          "max_fan_in": 5,
+          "max_fan_out": 5,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 13,
+            "2": 7,
+            "3": 1,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 15,
+            "2": 3,
+            "3": 3,
+            "5": 1
+          },
+          "queue_count": 3,
+          "queue_backing_kinds": {
+            "kafka": 3
+          },
+          "queue_fan_histogram": {
+            "1": 3
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "postgres": 1,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 2,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 17,
+            "worker": 3
+          },
+          "motif_kinds": {
+            "AsyncWorker": 3,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 8,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "c204b49e0777b0ff4425e5877419cac7ef727acaeb780fc8edae8aa06f75ac1a"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e00018f5e5e5e5e5e5e",
+      "production_id": "P000023",
+      "regime": "medium_mixed",
+      "seed": 495756182,
+      "load_profile": "HEALTHY_NORMAL",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "2ccd5fed9396c80548eb858857ca2b688880937179013792051b976fc8383131",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "6ac07b3b387e897e62d104c19dd9b5c7387cd13de6c966c30fde70aaa3170af5",
+        "normalized_topology_fingerprint": "9d517aecec7f87659b12dbdbc21461da334511a89b0cfefb7a0da2588d4593af",
+        "features": {
+          "service_count": 48,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 77,
+          "sync_edge_count": 56,
+          "async_edge_count": 21,
+          "graph_depth": 24,
+          "max_fan_in": 4,
+          "max_fan_out": 8,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 30,
+            "2": 7,
+            "3": 5,
+            "4": 5
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 32,
+            "2": 8,
+            "3": 1,
+            "4": 2,
+            "5": 1,
+            "7": 1,
+            "8": 1
+          },
+          "queue_count": 21,
+          "queue_backing_kinds": {
+            "redis": 21
+          },
+          "queue_fan_histogram": {
+            "1": 13,
+            "2": 1,
+            "3": 2
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 3,
+            "redis": 14
+          },
+          "datastore_sharing": {
+            "1": 13,
+            "2": 8
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 27,
+            "worker": 18
+          },
+          "motif_kinds": {
+            "AsyncWorker": 21,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 13,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 8
+          },
+          "weisfeiler_lehman_sha256": "bdcb492b2fd9e89a1735e5c05947de6c5d86a8bd4768302f3f2b61282baf2b05"
+        }
+      }
+    },
+    {
+      "world_id": "ep-5e0001095e5e5e5e5e5e",
+      "production_id": "P000024",
+      "regime": "small_dense",
+      "seed": 685384303,
+      "load_profile": "HEALTHY_LOW",
+      "generator_sha": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "source_evidence": "/home/odys/arena-day7-state/factory-v4-production-v1/epochs/E0001/SCHEDULE.json",
+      "source_sha256": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
+      "world_bundle_sha256": "738ba2770430a4a5c5203a4f168e481849c569b32fe8416b8009c30df2ae920a",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "8e01d0fe17912696548977ba4be6ceda7dfdefbd74f3b4ac515452ec6828b38d",
+        "normalized_topology_fingerprint": "cf606267d45535daa3c1eb3f5c2722fc8d6f28feb9dea595b78eea5c27cb2da9",
+        "features": {
+          "service_count": 29,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 50,
+          "sync_edge_count": 29,
+          "async_edge_count": 21,
+          "graph_depth": 28,
+          "max_fan_in": 4,
+          "max_fan_out": 10,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 12,
+            "2": 10,
+            "3": 4,
+            "4": 2
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 17,
+            "10": 1,
+            "2": 6,
+            "3": 3,
+            "4": 1
+          },
+          "queue_count": 21,
+          "queue_backing_kinds": {
+            "rabbitmq": 21
+          },
+          "queue_fan_histogram": {
+            "1": 5,
+            "2": 3,
+            "3": 1,
+            "7": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 3,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 2,
+            "2": 4,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 10,
+            "worker": 17
+          },
+          "motif_kinds": {
+            "AsyncWorker": 21,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 3,
+            "FanOut": 1,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "15e73c41fec692f8e52a8cbaaf08e5788a804dc54dc28eaba08e7e8ca1dea283"
+        }
+      }
+    }
+  ]
+}

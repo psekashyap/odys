@@ -1,0 +1,29 @@
+{
+ "at": "2026-11-04T08:50:00Z",
+ "content_sha256": "1c50035e5cfc057c90d094efab71efc45dbdb1e1c2ac9619bc7d54f1846e6d53",
+ "edge": {
+  "from": "frontdoor",
+  "to": "svc-orders"
+ },
+ "evidence_ids": [
+  "small-sparse-s4711/profiling#edges"
+ ],
+ "measured": {
+  "ops_per_request": {
+   "ci_hi": 1.03,
+   "ci_lo": 0.97,
+   "value": 1.0
+  },
+  "retries": {
+   "ci_hi": 0.03,
+   "ci_lo": 0.0,
+   "value": 0.01
+  }
+ },
+ "method": "ratio of increase(downstream_calls_total{from=frontdoor,to=svc-orders}) to front-door requests per window; retries from the retried-call counter; 95 % CI by batch means over the profiling segment",
+ "schema": "odys.factory.v2.amplification-evidence.v1",
+ "segment_ref": {
+  "schema": "odys.factory.v2.world-measurement.v1",
+  "sha256": "7777777777777777777777777777777777777777777777777777777777777777"
+ }
+}

@@ -1,0 +1,173 @@
+{
+ "audit": {
+  "checks": {
+   "seq": 8,
+   "sha256": "91b0d6a72cbb2e648f297bf5145322c10f37b39fa7c202f9d16c98ef66f8a484"
+  },
+  "decision": {
+   "seq": 9,
+   "sha256": "b8fe633cda1799bc39e85741b5555ef62dd0495db90dc6493ed66719fa04841c"
+  },
+  "execution": {
+   "seq": 11,
+   "sha256": "5cdd99673f975545eaf75ca15c04e6bbb387da0dd7917b3441099d01ab870eab"
+  },
+  "execution_started": {
+   "seq": 10,
+   "sha256": "00d3b7344afa098b057e8aba81dda7c345cbd8d86a08e3db43468d3fd6108a0f"
+  },
+  "request": {
+   "seq": 7,
+   "sha256": "d36d2ba2b9ea928e30c4f2172d32b42f11d783941fd5cd18229228128f504358"
+  },
+  "response": {
+   "seq": 12,
+   "sha256": "28a269f140bdeb33b14fda9f5d657cc0873eea8bbc29e5ef6f4ff1cdb943e981"
+  }
+ },
+ "checks": [
+  {
+   "check": "POLICY_ADOPTED",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "PRINCIPAL_ALLOWED",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "TTL_WITHIN_POLICY",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "NAMESPACE_ALLOWED",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "ACTION_ALLOWED",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "V1_WRITER_LOCK_FREE",
+   "class": "BLOCK",
+   "detail": "free",
+   "ok": true
+  },
+  {
+   "check": "V2_EXPERIMENT_WRITER_LOCK_FREE",
+   "class": "BLOCK",
+   "detail": "free",
+   "ok": true
+  },
+  {
+   "check": "NOT_AN_EXPERIMENT_NAMESPACE",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "NO_INEPISODE_FACTORY_REMEDIATION",
+   "class": "BLOCK",
+   "detail": "none",
+   "ok": true
+  },
+  {
+   "check": "TARGET_STATE_READ",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "PARAMS_WITHIN_RULE",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "BLAST_RADIUS",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "NO_ROLLOUT_IN_PROGRESS",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "BUDGET_GLOBAL",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "BUDGET_PER_SERVICE",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "COOLDOWN",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  }
+ ],
+ "decided_at": "2026-11-03T00:00:10Z",
+ "decision_id": "dec-0003",
+ "evidence_refs": [
+  {
+   "kind": "brain_evidence",
+   "ref": "odys-api:/api/v1/factory/experiments/x-abc123/telemetry"
+  }
+ ],
+ "execution_record": {
+  "audit": {
+   "seq": 11,
+   "sha256": "5cdd99673f975545eaf75ca15c04e6bbb387da0dd7917b3441099d01ab870eab"
+  },
+  "executor": "fake",
+  "finished_at": "2026-11-03T22:01:05Z",
+  "ok": true,
+  "op": "rollout_restart",
+  "rc": 0,
+  "started_at": "2026-11-03T22:01:05Z",
+  "timed_out": false
+ },
+ "expires_at": "2026-11-03T00:05:10Z",
+ "final_outcome": "PENDING_MEASUREMENT",
+ "idempotency_key": "idem-0003",
+ "mode": {
+  "config_problems": [],
+  "configured": "AUTO_RECOVER",
+  "effective": "AUTO_RECOVER",
+  "requested": "AUTO_RECOVER"
+ },
+ "policy": {
+  "content_sha256": "5b43e94db5a5e77ceeb79c9cfb70904e249025908e120997bfa1150a03f346d6",
+  "policy_id": "test-pol",
+  "version": 1
+ },
+ "reasons": [
+  {
+   "code": "EXECUTED",
+   "detail": "recovery measurement pending"
+  }
+ ],
+ "received_at": "2026-11-03T00:00:10Z",
+ "recovery_measurement_ref": null,
+ "request_sha256": "bc81caa22e02532675b29f00a82fa1d2ab4dcd3707fec5506417d28d232a3434",
+ "schema": "odys.factory.v2.brain-response.v1",
+ "status": "ACCEPTED",
+ "would_execute": null
+}

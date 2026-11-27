@@ -1,0 +1,60 @@
+{
+  "schema": "arena.dataset.manifest.v1",
+  "episode_id": "d8lv3-2c81d955f1ca",
+  "catalogue_id": "S-INDEPENDENT-COMPOUND",
+  "catalogue_version": 2,
+  "catalogue_variant": "IC-4",
+  "scenario_shape": "E3",
+  "scenario_version": 4,
+  "scenario_digest": "sha256:bf104cc27f6fb5b8bd905ba5590f643c46e862a650b576b1bd2edd0396c7cb4e",
+  "episode_seed": 91000001,
+  "window_start": "0001-01-01T00:00:00Z",
+  "window_end": "0001-01-01T00:00:00Z",
+  "provenance": {
+    "source_revision": "aeb3767a36688a79bb954c846569feca94719fe9",
+    "source_modified": false,
+    "gate_sha256": "7fa79e2b9df5e00f6cd64adeb6ce0aa98c83982d9938f5ea839f649dba1ef5cf",
+    "go_version": "go1.22.12",
+    "runtime_image": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime",
+    "runtime_image_digest": "sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e",
+    "world_seed": 91000001,
+    "world_profile": "kind-local",
+    "generator_sha": "aeb3767a36688a79bb954c846569feca94719fe9",
+    "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+    "config_sha256": "78aaeb5bb4b60d9a9b40c0acbbb0d2ba9317949dfa8b6f81391d0665d85fb5e7"
+  },
+  "archive_complete": false,
+  "episode_state": "FAILED",
+  "cleanup_state": "DESTROYED_NO_ENVELOPE",
+  "phases": {
+    "policy_version": "arena.phase-policy.v1",
+    "policy_digest": "f87978343d3fdc853e7b462cd6604c7d685419c1db74143608cfe43973a5a8fd",
+    "policy": {
+      "baseline_consecutive": 1,
+      "baseline_poll_ns": 15000000000,
+      "baseline_timeout_ns": 300000000000,
+      "healthy_min_observation_ns": 120000000000,
+      "effect_min_evidence_ns": 60000000000,
+      "effect_consecutive": 2,
+      "effect_poll_ns": 15000000000,
+      "recovery_min_evidence_ns": 20000000000,
+      "recovery_consecutive": 3,
+      "recovery_poll_ns": 10000000000
+    },
+    "episode_start": "2026-10-13T09:45:00.094264367Z",
+    "episode_end": "2026-10-13T09:45:05.838487897Z",
+    "episode_duration_ns": 5744223530
+  },
+  "decision": {
+    "disposition": "NOT_TRAINABLE",
+    "reasons": [
+      "ARCHIVE_INCOMPLETE",
+      "EPISODE_FAILED",
+      "EXPECTATION_MISMATCH",
+      "WORKLOAD_NOT_OBSERVED"
+    ]
+  },
+  "diagnostics": [
+    "run: episodeharness: run failed: episode FAILED: episodeharness: run failed: compound independence is not proven by the world's dependency graph: F-SERVICE-LATENCY and F-RABBIT-CONSUMER-SLOWDOWN both reach datastore:ds-001, datastore:ds-002, datastore:ds-003, datastore:ds-005, datastore:ds-006, datastore:ds-007, queue:queue-003, queue:queue-004, service:svc-001, service:svc-002, service:svc-003, service:svc-004, service:svc-005, service:svc-006, service:svc-007, service:svc-008, service:svc-009, service:svc-011, service:svc-012, service:svc-013, service:svc-015, service:svc-016, service:svc-017, service:svc-018, service:svc-019"
+  ]
+}

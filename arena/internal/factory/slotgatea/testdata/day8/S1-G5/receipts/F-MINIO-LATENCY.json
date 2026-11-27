@@ -1,0 +1,129 @@
+{
+  "schema": "arena.fault.qualification.receipt.v1",
+  "actuator_id": "F-MINIO-LATENCY",
+  "result": "QUALIFIED",
+  "provider_kind": "minio",
+  "operation": "minio.latency",
+  "recovery_mode": "TARGET_NATIVE_TTL",
+  "definition_sha256": "b91f0b0b25a56c5b85edd983d6fd1764c2a79d57d8d0376208bbd397cd20ab80",
+  "target_ref": "target/s1-g5-gatea",
+  "qualification_episode_id": "gatea-9125966492e460169918e2ed5c0d4e9e6f7ba8074a7f7d1b52248ebd7e2531fe",
+  "params": [
+    {
+      "name": "latency_ms",
+      "value": 200
+    }
+  ],
+  "steps": [
+    {
+      "name": "prepare",
+      "status": "OK",
+      "evidence": null
+    },
+    {
+      "name": "inject",
+      "status": "APPLIED",
+      "evidence": null
+    },
+    {
+      "name": "observe_actuation",
+      "status": "APPLIED",
+      "evidence": {
+        "kind": "ACTUATION",
+        "fault_id": "F-MINIO-LATENCY",
+        "idempotency_key": "gatea-9125966492e460169918e2ed5c0d4e9e6f7ba8074a7f7d1b52248ebd7e2531fe/F-MINIO-LATENCY",
+        "observed_at": "2026-10-13T20:04:54.12004273Z",
+        "window_start": "0001-01-01T00:00:00Z",
+        "window_end": "0001-01-01T00:00:00Z",
+        "observations": [
+          {
+            "signal": "target_reachable",
+            "value": 1,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "mutation_present",
+            "value": 1,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "mutation_applied",
+            "value": 1,
+            "unit": "BOOL"
+          }
+        ]
+      }
+    },
+    {
+      "name": "observe_effect",
+      "status": "OBSERVED",
+      "evidence": {
+        "kind": "EFFECT",
+        "fault_id": "F-MINIO-LATENCY",
+        "idempotency_key": "gatea-9125966492e460169918e2ed5c0d4e9e6f7ba8074a7f7d1b52248ebd7e2531fe/F-MINIO-LATENCY",
+        "observed_at": "2026-10-13T20:05:24.565943528Z",
+        "window_start": "2026-10-13T20:04:54.120046374Z",
+        "window_end": "2026-10-13T20:05:24.323476201Z",
+        "observations": [
+          {
+            "signal": "exercised_ops",
+            "value": 161,
+            "unit": "COUNT"
+          },
+          {
+            "signal": "client_path_delayed_ops",
+            "value": 161,
+            "unit": "COUNT"
+          }
+        ]
+      }
+    },
+    {
+      "name": "recover",
+      "status": "OK",
+      "evidence": null
+    },
+    {
+      "name": "verify_recovery",
+      "status": "RECOVERED",
+      "evidence": {
+        "kind": "RECOVERY",
+        "fault_id": "F-MINIO-LATENCY",
+        "idempotency_key": "gatea-9125966492e460169918e2ed5c0d4e9e6f7ba8074a7f7d1b52248ebd7e2531fe/F-MINIO-LATENCY",
+        "observed_at": "2026-10-13T20:05:55.307645418Z",
+        "window_start": "2026-10-13T20:05:24.812992156Z",
+        "window_end": "2026-10-13T20:05:54.890274013Z",
+        "observations": [
+          {
+            "signal": "mutation_present",
+            "value": 0,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "exercised_ops",
+            "value": 291,
+            "unit": "COUNT"
+          },
+          {
+            "signal": "client_path_delayed_ops",
+            "value": 0,
+            "unit": "COUNT"
+          }
+        ]
+      }
+    }
+  ],
+  "binding": {
+    "build": {
+      "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+      "go_version": "go1.22.12",
+      "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "vcs_modified": false
+    },
+    "environment": {
+      "kube_context": "kind-arena-day6",
+      "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006"
+    }
+  },
+  "issued_at": "2026-10-13T20:05:55.384782619Z"
+}

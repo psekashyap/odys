@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "status": "PROVISIONAL_PENDING_DAY4_FINAL",
+  "restriction_kind": "test-environment restriction, not a capability restriction",
+  "providers": ["PostgreSQL", "Redis", "Redis Streams"],
+  "excluded_pending_day4_final": ["RabbitMQ", "Kafka", "MinIO"],
+  "motifs": [
+    "FrontDoor",
+    "DirectRequestChain",
+    "CacheAside",
+    "SharedDatastore",
+    "AsyncWorker",
+    "WorkerWithDependencies"
+  ],
+  "forbidden_fault_actions": [
+    "redis-restart-or-destruction",
+    "broker-restart"
+  ],
+  "allowed_redis_faults": [
+    "latency",
+    "bounded-throughput-degradation",
+    "connection-pressure-without-replacing-redis"
+  ]
+}

@@ -1,0 +1,158 @@
+[
+ {
+  "id": "Q01-TOL",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-ID",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-FREEZE",
+  "status": "PASS",
+  "values": {
+   "freeze_before_application_s": 100.0
+  }
+ },
+ {
+  "id": "Q01-CAPTURE",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-APPLY",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-REMOVE",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-RECOVERY",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-DISPOSITION",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-WINDOWS",
+  "status": "PASS",
+  "values": {
+   "baseline_s": 180.0,
+   "effect_s": 105.0,
+   "judged_recovery_s": 160.0,
+   "pre_injection_s": 180.0,
+   "recovery_s": 160.0
+  }
+ },
+ {
+  "id": "Q01-RECOVERY-ANCHOR",
+  "status": "PASS",
+  "values": {
+   "recovery_start_after_removal_s": 20.0
+  }
+ },
+ {
+  "id": "Q01-GATE-A-GAP",
+  "status": "PASS",
+  "values": {
+   "gap_s": 310.0
+  }
+ },
+ {
+  "id": "Q01-TELEMETRY",
+  "status": "PASS",
+  "values": {}
+ },
+ {
+  "id": "Q01-BASELINE",
+  "status": "PASS",
+  "values": {
+   "non2xx_ratio": 0.0,
+   "queue_depth_max": 0.0,
+   "requests_per_s": 4.0,
+   "up_min": 1.0
+  }
+ },
+ {
+  "id": "Q01-PRE-INJECTION",
+  "status": "PASS",
+  "values": {
+   "non2xx": 0.0,
+   "non2xx_baseline": 0.0,
+   "p95_baseline_s": 0.0495,
+   "p95_s": 0.0495,
+   "up_min": 1.0
+  }
+ },
+ {
+  "id": "Q01-RECOVERY-WINDOW",
+  "status": "PASS",
+  "values": {
+   "clock_skew_s": 1.0,
+   "http_drain_bound_s": 0.5,
+   "http_earliest_counted_after_removal_s": 17.5,
+   "http_margin_s": 17.0,
+   "http_max_edge_scrape_age_s": 1.5,
+   "offset_s": 20.0
+  }
+ },
+ {
+  "id": "Q01-POST-RECOVERY",
+  "status": "PASS",
+  "values": {
+   "non2xx": 0.0,
+   "non2xx_baseline": 0.0,
+   "p95_baseline_s": 0.0495,
+   "p95_s": 0.0495,
+   "up_min": 1.0
+  }
+ },
+ {
+  "id": "Q01-EFFECT:f02_p95",
+  "status": "PASS",
+  "values": {
+   "bucket_width_baseline_s": 0.010000000000000002,
+   "bucket_width_window_s": 0.25,
+   "design_alpha": 0.05,
+   "n": 210.0,
+   "n_needed": 140.0,
+   "n_required": 100.0,
+   "value": 0.438
+  }
+ },
+ {
+  "id": "Q01-FAMILY-RECOVERY:f02_p95_ratio",
+  "status": "MISSING",
+  "values": {
+   "bucket_width_baseline_s": 0.010000000000000002,
+   "bucket_width_window_s": 0.010000000000000002,
+   "design_alpha": 0.05,
+   "n": 320.0,
+   "n_needed": 140.0,
+   "n_required": 100.0,
+   "value": 1.0
+  }
+ },
+ {
+  "id": "Q01-GUARD:g_lograte_pre",
+  "status": "MISSING",
+  "values": {
+   "criterion": 1.959963985,
+   "d": 13.690593316294963,
+   "design_alpha": 0.05,
+   "n_needed": 21.599999999999998,
+   "n_required": 18.0,
+   "reference": 3.220424291456239,
+   "se": 0.03426800835057871,
+   "value": 3.689573657543412
+  }
+ }
+]

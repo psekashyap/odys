@@ -1,0 +1,53 @@
+{
+ "artifact": {
+  "hash_verified": true,
+  "inventory_sha256": "620c87d7fb27fae4090b1182c55f422a4582d0c41a5f5850c2788ff360e627cc",
+  "path": "research/ml5/SYNTHETIC-EXAMPLE.json",
+  "sha256": "620c87d7fb27fae4090b1182c55f422a4582d0c41a5f5850c2788ff360e627cc"
+ },
+ "contributions": {
+  "method": null,
+  "supported": false,
+  "values": []
+ },
+ "data_quality": {
+  "cadence_ok": false,
+  "missing_fraction": 0.8888888888888888
+ },
+ "data_state": "SYNTHETIC",
+ "feature_record": {
+  "content_sha256": "a967e56498c629bd5fb07ebd107b77a5c89c41f232e0e74237bcdaa11b1f9cc6",
+  "contract_id": "M1-RULES-V2-SC-CORE-N2R.features",
+  "feature_record_id": "fr-test-bound-synthetic-0001"
+ },
+ "mode": "SHADOW",
+ "not_scoreable": null,
+ "produced_at": "2026-11-14T10:02:02Z",
+ "runtime": {
+  "duration_ms": 3.5,
+  "packages": {},
+  "platform": "linux-x86_64",
+  "python": "3.12.3",
+  "started_at": "2026-11-14T10:02:02Z"
+ },
+ "schema": "odys.model.score.v1",
+ "score": 0.9,
+ "score_id": "sc-test-bound-synthetic-m2",
+ "seal": {
+  "content_sha256": "e74da74a94df352c21ca3720a9b5c77d990a19d82e9de23444c13bb9a96f84e4",
+  "method": "sha256-canonical-json-without-seal"
+ },
+ "status": "SCORED",
+ "stream": {
+  "direction": "HIGHER_IS_MORE_ANOMALOUS",
+  "frozen_candidate_id": "SYNTHETIC-TEST-M2",
+  "kind": "ISOLATION_FOREST",
+  "stream_id": "M2"
+ },
+ "threshold": {
+  "defined": true,
+  "source": "synthetic test threshold",
+  "value": 0.5
+ },
+ "verdict": "ANOMALOUS"
+}

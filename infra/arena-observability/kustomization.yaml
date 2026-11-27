@@ -1,0 +1,17 @@
+# Minimal local Prometheus for Arena Gate-B qualification.
+#
+# Render only:   kubectl kustomize infra/arena-observability
+# Apply (later, operator decision, kind-arena-day4-repair ONLY):
+#   kubectl --context kind-arena-day4-repair apply -k infra/arena-observability
+#
+# Nothing here is applied by scripts/bootstrap_dev.sh or Argo CD, and it is
+# never part of aiops-cluster or GCP.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - rbac.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - service.yaml

@@ -1,0 +1,62 @@
+{
+ "brain": {
+  "name": "example-brain",
+  "source_git_sha": "0000000000000000000000000000000000000000",
+  "version": "0"
+ },
+ "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+ "data_state": "SYNTHETIC",
+ "decisions": [
+  {
+   "data_cutoff": "2026-01-01T00:05:21Z",
+   "decision_id": "dec-test-rev2-d0",
+   "decision_sha256": "2c84734175ea211e28b84944b23bccf069b7225047d165b2071ffdc7af64061e",
+   "index": 0,
+   "leading_hypothesis_id": "h-errors",
+   "outcome": "INSUFFICIENT_EVIDENCE",
+   "selected_action_key": null,
+   "trace_sha256": "37a8b94072f61a11ac79290783c627c17028b5898f93857009e788054351c8be",
+   "trigger": "DETECTION"
+  },
+  {
+   "data_cutoff": "2026-01-01T00:05:51Z",
+   "decision_id": "dec-test-rev2-d1",
+   "decision_sha256": "a2205349bf15d38258032b6b8004edc292302332de485b99c2a8c607b7026617",
+   "index": 5,
+   "leading_hypothesis_id": "h-deploy",
+   "outcome": "RECOMMEND",
+   "selected_action_key": "ab05266fb6f3129318c8da551d7938278848b674c6359b4f1d93615494ab61db",
+   "trace_sha256": "21b82d76242acbc794168317320dbe962cd3e9e173454727aef4d15e5955a99e",
+   "trigger": "SCHEDULED_REASSESSMENT"
+  },
+  {
+   "data_cutoff": "2026-01-01T00:06:21Z",
+   "decision_id": "dec-test-rev2-d2",
+   "decision_sha256": "7e204319e8cb02afb7635451fb84ab19ac4ef36ad06f4877e1a66f4c6896ad20",
+   "index": 2,
+   "leading_hypothesis_id": "h-deploy",
+   "outcome": "RECOMMEND",
+   "selected_action_key": "ab05266fb6f3129318c8da551d7938278848b674c6359b4f1d93615494ab61db",
+   "trace_sha256": "b7422beef4db080711a39038c39f6b02cddae32c07cb85340bf6df8649ace9d2",
+   "trigger": "SCHEDULED_REASSESSMENT"
+  }
+ ],
+ "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+ "final_reason": "REASSESSMENT_BUDGET_EXHAUSTED",
+ "incident_id": "inc-test-rev2-0001",
+ "mode": "SHADOW",
+ "schedule": {
+  "detection": "EVERY_OBSERVED_SAMPLE_INSTANT",
+  "horizon_s": 600,
+  "max_reassessments": 2,
+  "policy_sha256": "48955a6988791aa48aefc96f75d50898b526ba69bc797081aa7572f5ce8b3202",
+  "reassess_every_s": 30,
+  "resolution_rule": "SYNTHETIC test: symptoms absent for two cutoffs"
+ },
+ "schema": "odys.decision.sequence.v1",
+ "seal": {
+  "content_sha256": "18109b0654119996535388d5254ae3da0dd23ece6e1491bc6fca165be91a7b86",
+  "method": "sha256-canonical-json-without-seal"
+ },
+ "sequence_id": "seq-test-rev2-0001"
+}

@@ -1,0 +1,464 @@
+{
+ "fixture_id": "unseen",
+ "profile": {
+  "baseline": {
+   "min_duration_s": 300,
+   "min_requests": 500,
+   "stationarity": "Q01 quiescence tolerances of the bound scientific contract"
+  },
+  "contracts": {
+   "dataset_schema": "odys.factory.v2.dataset.fault-only.v1",
+   "evidence_schema": "odys.factory.v2.episode.v1",
+   "scientific_contract": "Q01-V3 (V1 C13) - binding until a V2 contract is adopted"
+  },
+  "dependencies": {
+   "edges": [
+    [
+     "gateway",
+     "catalog"
+    ],
+    [
+     "gateway",
+     "checkout"
+    ],
+    [
+     "catalog",
+     "pricing"
+    ],
+    [
+     "checkout",
+     "pricing"
+    ],
+    [
+     "checkout",
+     "ledger"
+    ],
+    [
+     "ledger",
+     "pg-main"
+    ],
+    [
+     "pricing",
+     "pg-main"
+    ],
+    [
+     "catalog",
+     "blobs"
+    ],
+    [
+     "checkout",
+     "mq"
+    ],
+    [
+     "mailer",
+     "mq"
+    ],
+    [
+     "thumbnailer",
+     "blobs"
+    ],
+    [
+     "catalog",
+     "thumbnailer"
+    ]
+   ],
+   "edges_from": "declared by the fixture (synthetic)",
+   "source": "declared"
+  },
+  "description": "SYNTHETIC unseen (non-preset) world for the family tests: a fan-in diamond service graph, not a worldgen regime.",
+  "durations": {
+   "baseline_s": 300,
+   "fault_s": 240,
+   "observation_s": 240,
+   "recovery_timeout_s": 600
+  },
+  "profile_id": "fixture-unseen-diamond",
+  "recovery": {
+   "fallback": "fault_removal_only",
+   "recovered_when": "baseline band for 3 consecutive scrapes",
+   "strategy": "factory_remediation"
+  },
+  "resource_envelope": {
+   "cpu_cores": 4.5125,
+   "envelope_source": "MEASURED: cpu/memory = max(p95 requests of 96 X32 materialized worlds, p95 requests and p95 namespace peak usage of 131 V1 live episodes / 67 cases); pods = max observed; fault_amplification MEASURED_LIVE (p95 of 64 E2 fault/pre-fault peak ratios). See envelope_evidence.",
+   "fault_amplification": 1.3587,
+   "fault_amplification_by_dimension": {
+    "cpu": 1.2386,
+    "memory": 1.3587,
+    "pods": 1.0358
+   },
+   "fault_amplification_by_family": {
+    "F01": {
+     "cpu": 1.0688,
+     "memory": 1.2785,
+     "pods": 1.0351
+    },
+    "F02": {
+     "cpu": 1.1874,
+     "memory": 1.3195,
+     "pods": 1.0
+    },
+    "F03": {
+     "cpu": 1.2269,
+     "memory": 1.3582,
+     "pods": 1.0
+    },
+    "F06": {
+     "cpu": 1.15,
+     "memory": 1.3196,
+     "pods": 1.0417
+    },
+    "F07": {
+     "cpu": 1.0299,
+     "memory": 1.366,
+     "pods": 1.0
+    },
+    "F08": {
+     "cpu": 1.0369,
+     "memory": 1.0532,
+     "pods": 1.0
+    },
+    "F09": {
+     "cpu": 1.5105,
+     "memory": 1.3783,
+     "pods": 1.0
+    }
+   },
+   "memory_bytes": 9059696640,
+   "pods": 39,
+   "prior": {
+    "cpu_cores": 4.0,
+    "fault_amplification": 1.5,
+    "memory_bytes": 3590324224,
+    "source": "profile v1 ESTIMATE (0.12 core and 96 MiB per service at services_max + 1 core / 1 GiB platform, amplification 1.5); floor for tighten-only"
+   },
+   "safety_margin": 0.25,
+   "usage_cpu_cores": 2.9618,
+   "usage_memory_bytes": 1906311168
+  },
+  "scheduling": {
+   "max_concurrent_worlds": 1,
+   "node_selector": {},
+   "spread": "any",
+   "tolerations": []
+  },
+  "schema": "odys.factory.v2.world-profile.v1",
+  "telemetry": {
+   "max_ingestion_lag_s": 30,
+   "metrics": [
+    "http_requests_total",
+    "http_request_duration_seconds_bucket",
+    "up"
+   ],
+   "optional": [
+    "logs",
+    "kube_events"
+   ],
+   "required": [
+    "metrics",
+    "kube_state",
+    "traces"
+   ],
+   "scrape_interval_s": 5
+  },
+  "topology": {
+   "async_components": [
+    "rabbitmq"
+   ],
+   "async_ratio": 0.1,
+   "bounded_sync_depth": 0,
+   "class": "custom",
+   "components_max": 1,
+   "components_min": 1,
+   "fanout_s": 2.2,
+   "generator": {
+    "kind": "arena-worldgen",
+    "regime": "small_sparse"
+   },
+   "services_max": 10,
+   "services_min": 10,
+   "shared_datastore_ratio": 0.2
+  },
+  "traffic": {
+   "baseline_utilization": 0.35,
+   "entry_rps_max": null,
+   "entry_rps_min": 0.5,
+   "model": "open_loop_poisson",
+   "traffic_model_ref": "tools/lr_traffic_budget.py (V1 frozen model)"
+  },
+  "version": 1,
+  "workloads": {
+   "entry": {
+    "role": "front_door"
+   },
+   "namespace_selector": {
+    "name_regex": "^arena-(d6|ep)-"
+   },
+   "workload_selector": {
+    "labels": {}
+   }
+  }
+ },
+ "provenance": "SYNTHETIC test fixture (C0, Family Lead): not measured, never evidence; the world/measurement shape is provisional until the lead's iface I1 (world-profile.v2 + world-measurement.v1) lands, then it is converted",
+ "schema": "odys.factory.v2.tests.family-fixture-world.v1",
+ "world": {
+  "datastores": [
+   {
+    "kind": "postgres",
+    "lock_timeout_ms": 400,
+    "name": "pg-main",
+    "ops_per_request": 2.0,
+    "users": [
+     "ledger",
+     "pricing"
+    ]
+   },
+   {
+    "kind": "minio",
+    "name": "blobs",
+    "ops_per_request": 1.0,
+    "users": [
+     "catalog",
+     "thumbnailer"
+    ]
+   }
+  ],
+  "edges": [
+   {
+    "callee": "catalog",
+    "caller": "gateway",
+    "kind": "sync",
+    "ops_per_request": 0.6,
+    "retries": 0,
+    "rps": 1.2,
+    "timeout_ms": 800
+   },
+   {
+    "callee": "checkout",
+    "caller": "gateway",
+    "kind": "sync",
+    "ops_per_request": 0.4,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 1500
+   },
+   {
+    "callee": "pricing",
+    "caller": "catalog",
+    "kind": "sync",
+    "ops_per_request": 1.0,
+    "retries": 0,
+    "rps": 1.2
+   },
+   {
+    "callee": "pricing",
+    "caller": "checkout",
+    "kind": "sync",
+    "ops_per_request": 1.0,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 600
+   },
+   {
+    "callee": "ledger",
+    "caller": "checkout",
+    "kind": "sync",
+    "ops_per_request": 1.0,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 1200
+   },
+   {
+    "callee": "pg-main",
+    "caller": "ledger",
+    "kind": "sync",
+    "ops_per_request": 1.0,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 500
+   },
+   {
+    "callee": "pg-main",
+    "caller": "pricing",
+    "kind": "sync",
+    "ops_per_request": 0.666667,
+    "retries": 0,
+    "rps": 0.8,
+    "timeout_ms": 500
+   },
+   {
+    "callee": "blobs",
+    "caller": "catalog",
+    "kind": "sync",
+    "ops_per_request": 0.5,
+    "retries": 0,
+    "rps": 0.6,
+    "timeout_ms": 2000
+   },
+   {
+    "callee": "mq",
+    "caller": "checkout",
+    "kind": "async",
+    "rps": 0.4
+   },
+   {
+    "callee": "mq",
+    "caller": "mailer",
+    "kind": "async",
+    "rps": 0.4
+   },
+   {
+    "callee": "blobs",
+    "caller": "thumbnailer",
+    "kind": "sync",
+    "ops_per_request": 1.0,
+    "retries": 0,
+    "rps": 0.4,
+    "timeout_ms": 2000
+   },
+   {
+    "callee": "thumbnailer",
+    "caller": "catalog",
+    "kind": "async",
+    "rps": 0.4
+   }
+  ],
+  "queues": [
+   {
+    "arrival_rps": 0.4,
+    "broker": "mq",
+    "consumer": "mailer",
+    "consumer_concurrency": {
+     "provenance": "DECLARED",
+     "source": "arena worldgen RabbitMQ consumer: prefetch / concurrency 1 (fixture declaration)",
+     "value": 1
+    },
+    "consumer_rps": 0.9,
+    "name": "notifications",
+    "producer": "checkout",
+    "provider": "rabbitmq"
+   }
+  ],
+  "regime": null,
+  "services": [
+   {
+    "median_latency_s": 0.035,
+    "name": "gateway",
+    "replicas": 2,
+    "role": "front_door",
+    "rps": 2.0,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.018,
+    "name": "catalog",
+    "replicas": 3,
+    "role": "internal",
+    "rps": 1.2,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.022,
+    "name": "pricing",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 1.2,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.03,
+    "name": "checkout",
+    "replicas": 2,
+    "role": "internal",
+    "rps": 0.8,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.025,
+    "name": "ledger",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 0.8,
+    "technology": [],
+    "workload_kind": "statefulset"
+   },
+   {
+    "median_latency_s": 0.08,
+    "name": "thumbnailer",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 0.4,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.05,
+    "name": "mailer",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 0.4,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.004,
+    "name": "pg-main",
+    "replicas": 1,
+    "role": "datastore",
+    "rps": 1.6,
+    "technology": [
+     "db.postgres"
+    ],
+    "workload_kind": "statefulset"
+   },
+   {
+    "median_latency_s": 0.006,
+    "name": "blobs",
+    "replicas": 1,
+    "role": "datastore",
+    "rps": 0.6,
+    "technology": [
+     "object.minio"
+    ],
+    "workload_kind": "statefulset"
+   },
+   {
+    "median_latency_s": 0.002,
+    "name": "mq",
+    "replicas": 1,
+    "role": "broker",
+    "rps": 0.8,
+    "technology": [
+     "queue.rabbitmq"
+    ],
+    "workload_kind": "statefulset"
+   }
+  ],
+  "telemetry": {
+   "observed_gaps_s": [
+    30,
+    30,
+    60,
+    30
+   ],
+   "scrape_interval_s": 30,
+   "signals": [
+    "metrics",
+    "kube_state",
+    "kube_events"
+   ]
+  },
+  "topology_class": "custom",
+  "traffic": {
+   "front_door_milli_rps": 2000,
+   "ingress_ceiling_milli_rps": 3000,
+   "internal_ceiling_milli_rps": 300000,
+   "targeted_load_milli_rps": {}
+  }
+ },
+ "world_sha256": "2fcb9b6f817278745610085e1f0d2fd0d844cbe4eb40142febc7ac755fb9d9ca"
+}

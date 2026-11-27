@@ -1,0 +1,27 @@
+{
+ "action": {
+  "params": {},
+  "type": "rollback"
+ },
+ "authorization_context": {
+  "principal": "odys-brain"
+ },
+ "correlation": {
+  "experiment_id": "x-ep0001",
+  "incident_id": "inc-error-ratio"
+ },
+ "decision_id": "brain-x-ep0001-err-0001",
+ "evidence_ref": "odys-api:/api/v1/factory/experiments/x-ep0001/telemetry#error_ratio",
+ "idempotency_key": "idem-brain-x-ep0001-err-0001",
+ "issued_at": "2026-11-04T06:30:00Z",
+ "requested_mode": "AUTO_RECOVER",
+ "schema": "odys.factory.v2.brain-request.v1",
+ "target": {
+  "namespace": "arena-ep-0001",
+  "workload": {
+   "kind": "deployment",
+   "name": "checkout"
+  }
+ },
+ "ttl_s": 300
+}

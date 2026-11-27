@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.model.descriptor.v1",
+  "title": "Model descriptor",
+  "description": "A registered model artifact. Status HISTORICAL_NOT_DEPLOYED is reserved for odys.model.lineage.v1.",
+  "x-odys-contract": "odys.model.descriptor.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "model_id",
+    "kind",
+    "version",
+    "artifact_sha256",
+    "feature_contract_sha256",
+    "training_catalogue_version",
+    "training_split_ref",
+    "created_at",
+    "status"
+  ],
+  "properties": {
+    "model_id": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "ISOLATION_FOREST",
+        "AUTOENCODER",
+        "RULE",
+        "OTHER"
+      ]
+    },
+    "version": {
+      "type": "string"
+    },
+    "artifact_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "feature_contract_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "training_catalogue_version": {
+      "type": "string"
+    },
+    "training_split_ref": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "REGISTERED",
+        "DEPLOYED",
+        "RETIRED"
+      ]
+    }
+  }
+}

@@ -1,0 +1,356 @@
+{
+ "schema": "odys.check.manifest.v1",
+ "about": "The items of `odys check`. Tier A: run after every completed checkpoint. Budgets, profiles and declarations are described in docs/DEVELOPMENT.md. An item that cannot meet the budget is moved to tier B or C by name there; it is never dropped silently. Items that share a `mutex` never run at the same time: the D1 tests start the real launch wrappers under their own names, and the runner and integration tests refuse to start while a process with such a name exists.",
+ "budget_s": 300,
+ "jobs": 4,
+ "profiles": {"vm": {"exclude": {"m5-implementation-agreement": "parses the protected Day 9 custody features CSV: NOT RUN without operator authority, run with --profile research-authorized and ODYS_AUTHORIZED_CUSTODY_CSV=1", "day9-training-source-fixtures": "reads the Day 9 training-source fixtures (projections of the protected Day 9 raw inputs): NOT RUN without operator authority, run with --profile research-authorized and ODYS_AUTHORIZED_DAY9_FIXTURES=1"}}, "research-authorized": {"budget_note": "the vm profile plus the two items that read protected Day 9 data; each still reports NOT RUN unless its authorization variable is set"}, "ci": {"budget_s": 1200, "budget_note": "a hosted runner, not the development VM: unmeasured until the workflow has run once; the 300 s target is the VM's", "exclude": {"m5-implementation-agreement": "needs the custody features CSV, which is not in the repository", "day9-training-source-fixtures": "needs the Day 9 training-source fixtures, which are not in the repository", "m5-shadow-host": "needs the exact pinned M5 runtime of the development VM, the sealed Factory 5 s pack and the reference package, none of which a hosted runner has; the portable M5 gate tests run in m5-shadow"}},
+  "export": {
+   "budget_s": 2400,
+   "budget_note": "measured on a loaded development VM (2026-11-26): arena-go alone 1561 s (internal/episodeharness about 880 s and internal/factory/campaign about 280 s at -p 2), the other items 295 s on 3 workers, run beside it; the vm target of 300 s does not hold with the arena module. A published export (one commit, no history, no remote, no private evidence): the vm items plus the arena module, with what needs the private lab evidence, the lab store, the research data or the Git history declared UNAVAILABLE by exact test, each with its reason; never counted as passed",
+   "replace": {
+    "pins": {"commands": [
+     {"run": ["{python}", "-I", "-B", "tools/integration/pin_census.py", "frozen", ".", "tools/integration/frozen-paths.txt"]},
+     {"run": ["sha256sum", "--quiet", "--strict", "-c", "apps/odys-demo/seq2_2_pins.sha256"]},
+     {"run": ["{python}", "-I", "-B", "-c", "import sys; sys.path.insert(0, 'ops/factory'); import v2.decision_eval_seq2"]},
+     {"run": ["{python}", "-I", "-B", "-c", "import re, sys; sys.path.insert(0, 'ops/factory'); from v2 import catalog; rev = re.search(r'^REV=([0-9a-f]{40})$', open('apps/odys-demo/release_pins.conf').read(), re.M).group(1); w = catalog.validate(rev); print('catalog of the pinned release', rev, 'problems:', w); sys.exit(1 if w else 0)"]},
+     {"run": ["{python}", "-I", "-B", "tools/check/public_identities.py", "verify"]},
+     {"run": ["{python}", "-I", "-B", "tools/integration/pin_census.py", "drift", ".", "--parent", "2ce39ae7516339b1d33ea425f9360f95d4f97b89", "--result", "HEAD", "--accepted", "tools/check/accepted-pin-changes.txt", "--accepted-enforcing", "tools/integration/accepted-enforcing.txt"]},
+     {"unittest": "apps/odys-models/tests/test_runtime_requirements.py"}]},
+    "models-contract": {"requires": []}},
+   "add": [
+    {"id": "arena-go", "title": "The frozen arena module (the release-pinned executor): every Go package, under the refusing kubectl, docker and kind stand-ins, each package with a 30 min timeout (export profile only; docs/DEVELOPMENT.md)", "timeout_s": 3600, "requires": [{"exe": "go", "why": "the Go toolchain; arena/go.mod asks for 1.22 or newer, and with GOPROXY=off its modules must already be in the module cache"}], "commands": [{"go_test": ["-timeout", "30m", "./..."], "cwd": "arena"}], "declared_skips": {"count": 90, "why": "opt-in tests that skip themselves unless their inputs are supplied (the runner counts skipped subtests too): 40 tests need recorded or sealed lab evidence or operator-supplied files (DC_*, Q01_*, C14_NR_*, D9_LW*, R2*, K6C, B10 and DEF025 inputs, sealed q01c roots and signed records), 18 need live services (Kafka, RabbitMQ, Postgres, Redis, MinIO, live namespaces, a Prometheus), 10 need root inside a disposable Linux container (runfs Gate05), 1 is a helper process; and 21 subtests of 5 CP-B1B and CP-B1C tests of cmd/arena-factory-production need the archived release-binary and clean-release fixtures"}}],
+   "unavailable": {
+    "m5-implementation-agreement": {"reason": "parses the protected Day 9 custody features CSV, which is private research data and not in an export"},
+    "day9-training-source-fixtures": {"reason": "reads the Day 9 training-source fixtures, projections of the protected Day 9 raw inputs, which are not in an export"},
+    "m5-shadow-host": {"reason": "host-bound: needs the exact pinned M5 runtime of the development VM, the sealed Factory 5 s pack and the reference package, none of which an export holds; the portable M5 gate tests run in m5-shadow"},
+    "pins": {"commands": {
+     "{python} -I -B tools/integration/pin_census.py drift . --parent 2ce39ae7516339b1d33ea425f9360f95d4f97b89 --result HEAD --accepted tools/check/accepted-pin-changes.txt --accepted-enforcing tools/integration/accepted-enforcing.txt": "the pin drift since the integration merge compares Git history; an export has one commit and no history (its pins are verified against docs/PUBLIC-IDENTITIES.json instead)",
+     "apps/odys-models/tests/test_runtime_requirements.py": "both of its tests read apps/odys-models/parity/GOLDEN-PARITY.json (the recorded golden parity evidence of the frozen models), which is withheld from an export"}},
+    "models-prefix-invariance": {"reason": "its test file reads research/ml5/ML2B/manifests/pip-freeze.txt (the pinned model runtime manifest of the frozen research) when it is loaded, and research/ is not in an export"},
+    "m5-shadow": {"reason": "its test file reads apps/odys-models/parity/m5-shadow-computational/ (the recorded computational evidence of the signed M5 SHADOW adoption) when it is loaded, and that evidence is withheld from an export"},
+    "models-contract": {"commands": {
+     "apps/odys-models/tests/test_odys_models_venv.py": "the test file reads research/ml5/ML2B/manifests/pip-freeze.txt (the pinned model runtime manifest of the frozen research) when it is loaded, so none of its tests can run; research/ is not in an export",
+     "apps/odys-models/tests/test_odys_models_rejections.py": "the test file reads research/ml5/ML2B/manifests/pip-freeze.txt (the pinned model runtime manifest of the frozen research) when it is loaded, so none of its tests can run; research/ is not in an export"},
+     "tests": {
+     "test_odys_models.TestBlinding.test_no_episode_ids_in_app": "skips unless ~/odys-evidence/.../BRAIN-INDEX.json (the private sealed evidence pack index) exists",
+     "test_odys_models.TestFeatures.test_15s_fixture_missingness": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestFeatures.test_5s_view_is_cadence_compatible": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestFeatures.test_attempts_label_rules_strict": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestFeatures.test_catalog_classification": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestFeatures.test_catalogue_matches_go_source": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestFeatures.test_label_rules_match_go_source": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestFeatures.test_port_calls_research_code_on_the_same_windows": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestFeatures.test_records_feature_order_and_missingness": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestFeatures.test_rolling_equals_research_op_value": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestGatesAndRecords.test_feature_reasons": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestGatesAndRecords.test_gate_order_and_detail": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestGatesAndRecords.test_history_model_status_and_inference_error": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestGatesAndRecords.test_leakage_reason": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestGatesAndRecords.test_off_catalogue_series_refused_unless_synthetic": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestGatesAndRecords.test_parity_reasons": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestGatesAndRecords.test_real_fixtures_end_to_end": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestGatesAndRecords.test_scored_verdicts_and_contract": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestGatesAndRecords.test_trust_reasons": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestParityLogic.test_honoured": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestParityLogic.test_recorded_record_is_aggregate_only": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestParityLogic.test_tolerance": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestTrust.test_artifact_hash_refusal": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestTrust.test_custody_refusal": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestTrust.test_inventory_specs": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestTrust.test_load_failure_is_bundle_trust_failed": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestTrust.test_m5_bundles_verify_with_stdlib": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestTrust.test_pins": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_odys_models.TestTrust.test_support_file_hash_refusal": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY"}},
+    "mission-control-api": {"tests": {
+     "internal/contracts:TestRealFixturesArePinnedAndSealed": "pin and parse the genuine sealed C13 catalogue v0016, its SHA256SUMS and the FACTORY-C13-V1 selection record (PRIVATE-ONLY evaluator records; a synthetic catalogue would be served as REPLAY)",
+     "internal/contracts:TestRealRecordsParse": "pin and parse the genuine sealed C13 catalogue v0016, its SHA256SUMS and the FACTORY-C13-V1 selection record (PRIVATE-ONLY evaluator records; a synthetic catalogue would be served as REPLAY)"}},
+    "brain-evaluation": {"tests": {
+     "test_b1b2.TestPolicyFlag.test_off_every_record_is_byte_identical_to_the_frozen_brain": "compares against the frozen installed Brain source revision, which the export's fresh one-commit history cannot contain; it skips (an undeclared skip in the brain-evaluation item)",
+     "test_brain.TestBlinding.test_no_episode_ids_in_source": "skips unless ~/odys-evidence/.../BRAIN-INDEX.json (the private sealed evidence pack index) exists",
+     "test_contracts.Examples.test_examples_valid_and_deterministic": "reads research/manifests/SIX-STREAM-INVENTORY.json (PRIVATE-ONLY research custody)",
+     "test_contracts.Parity.test_stream_ids_equal_six_stream_inventory": "reads research/manifests/SIX-STREAM-INVENTORY.json (PRIVATE-ONLY research custody)"}},
+    "m5-gate": {"tests": {
+     "test_m5_parity_gate.Candidate.test_a_control_file_is_read_once_hashed_and_checked": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.Candidate.test_a_control_that_could_not_fail_is_not_a_control": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.Candidate.test_malformed_rows_are_refused_not_coerced": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.Candidate.test_our_rows_must_equal_the_reference_exactly": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.Candidate.test_pass_needs_agreement_and_a_control_that_is_a_real_test": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.Candidate.test_the_agreement_check_scores_the_csv_whose_hash_it_checked": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.Compare.test_our_scorer_reads_the_csv_once_and_refuses_bytes_that_are_not_the_hash_checked": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.EndToEnd.test_a_forged_entry_is_refused_beside_a_genuine_chain": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.EndToEnd.test_export_candidate_adoption_and_seal_together_are_honoured_and_nothing_less": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.EndToEnd.test_the_candidate_needs_the_pinned_signature_on_the_export": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.EndToEnd.test_the_operator_commands_print_what_to_adopt_and_check_it_before_signing": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.EndToEnd.test_the_reviewers_empty_control_through_the_command_is_no_pass": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.EndToEnd.test_the_scorer_entry_point_follows_the_same_chain": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.Gate.test_a_hand_written_pass_in_the_parity_record_is_not_honoured": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.Gate.test_the_scorer_is_wired_and_golden_parity_stays_unverified": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.Gate.test_the_scorer_itself_refuses_without_parity": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.Honoured.test_the_trust_root_admits_no_golden_signature": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.Reference.test_a_signature_does_not_excuse_any_mismatch": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.Reference.test_a_signed_export_that_matches_everything_is_read": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.Reference.test_an_unsigned_export_is_refused_however_right_it_is": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+     "test_m5_parity_gate.Reference.test_every_export_file_is_read_once_so_the_bytes_checked_are_the_bytes_used": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY"}},
+    "operator-commands": {"tests": {
+     "test_odys_productization.LabGuide.test_each_expired_authority_names_its_human_only_script_and_its_bounds": "asserts the private release's human-only script names (15-renew-release-3f5b8d5f.sh, 28-adopt-lab-scope-15.sh, 60-adopt-catalog-authorization.sh); ops/factory/v2/operator/ is PRIVATE-ONLY"}},
+    "scientific-replay": {"tests": {
+     "test_v2_episode_science.TestRealSealedEpisodeReadOnly.test_real_f01_not_observed_is_invalid_and_refused": "skips unless a real sealed episode of the lab store (~/factory-store) and a provider snapshot are present; never on a public host"}},
+    "arena-go": {"tests": {
+     "cmd/v2-target:TestF04BoundedLockWorldJudgedWithItsOverrides": "the fixture pins the world generated from the F04 seed f04eSeed, a campaign seed the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces that seed, because a seed and its key would reveal the identity prefix, so the recorded world digests, sync edge and lock-lane edges no longer match",
+     "internal/worldgen:TestF04EdgePolicyAbsentKeepsBundlesByteIdentical": "the fixture pins the world generated from the F04 seed f04eSeed, a campaign seed the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces that seed, because a seed and its key would reveal the identity prefix, so the recorded world digests, sync edge and lock-lane edges no longer match",
+     "internal/worldgen:TestF04EdgePolicyBounds": "the fixture pins the world generated from the F04 seed f04eSeed, a campaign seed the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces that seed, because a seed and its key would reveal the identity prefix, so the recorded world digests, sync edge and lock-lane edges no longer match",
+     "internal/worldgen:TestF04EdgePolicySealedAndRealized": "the fixture pins the world generated from the F04 seed f04eSeed, a campaign seed the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces that seed, because a seed and its key would reveal the identity prefix, so the recorded world digests, sync edge and lock-lane edges no longer match",
+     "cmd/arena-gate:TestF04EdgePolicyHandoffFactoryRunAdmitsAndRefuses": "the golden pins a world generated from a campaign seed that the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces the seed, so the generated world (bundle digest, traffic, edges) differs from the recorded one",
+     "cmd/arena-gate:TestFactoryHandoffGeneratedInputs": "the golden pins a world generated from a campaign seed that the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces the seed, so the generated world (bundle digest, traffic, edges) differs from the recorded one",
+     "cmd/factory-plan:TestEpisodeTrafficMatchesExecutorRecords": "the golden pins a world generated from a campaign seed that the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces the seed, so the generated world (bundle digest, traffic, edges) differs from the recorded one",
+     "cmd/arena-gate:TestDefaultV1WorldBundleAndMaterializedIdentity": "the golden pins private episode identities, which the public transform replaces (computed from the transformed episode id; no file holds the value)",
+     "cmd/v2-target:TestGoldenLRD4P14P000002": "the golden pins private episode identities, which the public transform replaces (computed from the transformed episode id; no file holds the value)",
+     "internal/episodeharness:TestD7F4POnsetGoldensUnchanged": "the golden pins private episode identities, which the public transform replaces (computed from the transformed episode id; no file holds the value)",
+     "internal/factory/campaign:TestHistoricalV1FreezeStillVerifiesUnchanged": "the golden pins private episode identities, which the public transform replaces (computed from the transformed episode id; no file holds the value)",
+     "internal/factory/production:TestPilotRevision2SelectionIsUnchanged": "the golden pins private episode identities, which the public transform replaces (computed from the transformed episode id; no file holds the value)",
+     "internal/factory/q01c:TestQ01CTemplatesUnsignedAndComplete": "reads ops/factory/compound/q01c/NOISE-SEALED-E2.json (aggregates of 12 real sealed E2 stages, sha256 pinned in frozen arena/internal/factory/q01c/tolerances.go): PRIVATE-ONLY",
+     "internal/factory/worldidentity:TestD7SelectorRegressionE0001": "the golden pins private episode identities, which the public transform replaces (computed from the transformed episode id; no file holds the value)",
+     "internal/factory/worldidentity:TestSealedPilotScheduleReproduces": "the golden pins private episode identities, which the public transform replaces (computed from the transformed episode id; no file holds the value)"}}},
+   "unavailable_not_run": {
+    "apps/odys-mission-control/cmd/odys-eval-server::TestCatalogueSealMismatch": "pin and parse the genuine sealed C13 catalogue v0016, its SHA256SUMS and the FACTORY-C13-V1 selection record (PRIVATE-ONLY evaluator records; a synthetic catalogue would be served as REPLAY)",
+    "apps/odys-mission-control/cmd/odys-eval-server::TestRealCatalogue": "pin and parse the genuine sealed C13 catalogue v0016, its SHA256SUMS and the FACTORY-C13-V1 selection record (PRIVATE-ONLY evaluator records; a synthetic catalogue would be served as REPLAY)",
+    "apps/odys-models/tests/test_odys_models_freshness.py::TestDefects.test_counter_reset": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+    "apps/odys-models/tests/test_odys_models_freshness.py::TestDefects.test_incomplete_counter_history_and_preroll": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+    "apps/odys-models/tests/test_odys_models_freshness.py::TestDefects.test_missing_series_and_samples": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+    "apps/odys-models/tests/test_odys_models_freshness.py::TestDefects.test_off_grid_timestamp": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+    "apps/odys-models/tests/test_odys_models_freshness.py::TestDefects.test_preroll_shape_rules": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+    "apps/odys-models/tests/test_odys_models_freshness.py::TestDefects.test_unsupported_cadence": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+    "apps/odys-models/tests/test_odys_models_freshness.py::TestFreshnessRule.test_5s_view_without_the_family": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+    "apps/odys-models/tests/test_odys_models_freshness.py::TestFreshnessRule.test_clean_view_all_fresh": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+    "apps/odys-models/tests/test_odys_models_freshness.py::TestFreshnessRule.test_ingestion_lag": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+    "apps/odys-models/tests/test_odys_models_freshness.py::TestFreshnessRule.test_rule_boundaries": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+    "apps/odys-models/tests/test_odys_models_freshness.py::TestFreshnessRule.test_scrape_timestamp_after_the_step": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+    "apps/odys-models/tests/test_odys_models_freshness.py::TestFreshnessRule.test_stale_scrape": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+    "apps/odys-models/tests/test_odys_models_freshness.py::TestFreshnessRule.test_unknown_instant": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+    "apps/odys-models/tests/test_odys_models_freshness.py::TestPrefixWithFreshnessAndPreroll.test_prefix_preroll_stale_lag": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
+    "ops/factory/v2/tests/test_v2_acceptance.py::TestR4Replay.test_no_loosening_without_both_controls": "reads ops/factory/v2/derive_out/records/v1-replay-lr-*.json: measured blocks derived from sealed V1 lab cases (real episode ids, home paths, a fault instant each): PRIVATE-ONLY",
+    "ops/factory/v2/tests/test_v2_compound_recovery_eval.py::Contract.test_docs_record_the_current_shas": "read docs/factory-v2/COMPOUND-RECOVERY-EVAL-V1.md (a project-plan digest line and a real episode id) or docs/factory-v2/FACTORY-INTEL-MAC-RUNBOOK.md (\"written in the cloud development environment\", a project-plan file check, the operator handle in a clone URL); not product text, kept private",
+    "ops/factory/v2/tests/test_v2_deployment_autonomy.py::DefectTests.test_d3_runbook_build_passes_the_revision": "read docs/factory-v2/COMPOUND-RECOVERY-EVAL-V1.md (a project-plan digest line and a real episode id) or docs/factory-v2/FACTORY-INTEL-MAC-RUNBOOK.md (\"written in the cloud development environment\", a project-plan file check, the operator handle in a clone URL); not product text, kept private"}}},
+ "items": [
+  {
+   "id": "imports",
+   "title": "Every Python source compiles and every entry module imports",
+   "timeout_s": 60,
+   "commands": [
+    {"run": ["{python}", "-I", "-B", "tools/check/import_smoke.py", "stdlib"]}
+   ]
+  },
+  {
+   "id": "pins",
+   "title": "Frozen paths, evaluator pins, frozen modules, catalog of the pinned release, pin drift since the integration merge",
+   "timeout_s": 120,
+   "requires": [{"git_ref": "HEAD", "why": "frozen paths and pin drift are Git object ids: not a Git checkout (an odys package extract is verified with its SHA256SUMS instead)"}],
+   "commands": [
+    {"run": ["{python}", "-I", "-B", "tools/integration/pin_census.py", "frozen", ".", "tools/integration/frozen-paths.txt"]},
+    {"run": ["sha256sum", "--quiet", "--strict", "-c", "apps/odys-demo/seq2_2_pins.sha256"]},
+    {"run": ["{python}", "-I", "-B", "-c", "import sys; sys.path.insert(0, 'ops/factory'); import v2.decision_eval_seq2"]},
+    {"run": ["{python}", "-I", "-B", "-c", "import re, sys; sys.path.insert(0, 'ops/factory'); from v2 import catalog; rev = re.search(r'^REV=([0-9a-f]{40})$', open('apps/odys-demo/release_pins.conf').read(), re.M).group(1); w = catalog.validate(rev); print('catalog of the pinned release', rev, 'problems:', w); sys.exit(1 if w else 0)"]},
+    {"run": ["{python}", "-I", "-B", "tools/integration/pin_census.py", "drift", ".", "--parent", "2ce39ae7516339b1d33ea425f9360f95d4f97b89", "--result", "HEAD", "--accepted", "tools/check/accepted-pin-changes.txt", "--accepted-enforcing", "tools/integration/accepted-enforcing.txt"]},
+    {"unittest": "apps/odys-models/tests/test_runtime_requirements.py"}
+   ]
+  },
+  {
+   "id": "factory-contracts",
+   "title": "Factory control-plane contracts: release proof, safety policy, admission, lifecycle, campaign, route, guard, preflight, doctor",
+   "timeout_s": 150,
+   "commands": [
+    {"unittest": "ops/factory/v2/tests/test_v2_release_proof.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_safety_policy.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_admission_modes.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_lifecycle_modes.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_campaign.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_factory_route.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_guard_config.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_preflight.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_doctor.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_zero_friction.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_core.py"}
+   ]
+  },
+  {
+   "id": "governed-remediation",
+   "title": "Governance and the remediation connector: TTL, deduplication, budgets, cooldowns, approvals, no executor in shadow",
+   "timeout_s": 90,
+   "commands": [
+    {"unittest": "ops/factory/v2/tests/test_v2_governance.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_governance_sequence.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_connector.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_connector_grant.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_remediation_check.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_remediation_readiness.py"}
+   ]
+  },
+  {
+   "id": "d1-d2-regressions",
+   "title": "D1 (a launch refused before its world must not stop the campaign) and D2 (a malformed GO record must not cost Q1/Q2)",
+   "timeout_s": 120,
+   "mutex": "campaign-process-names",
+   "commands": [
+    {"unittest": "apps/odys-demo/test_live_wrappers.py"},
+    {"unittest": "apps/odys-demo/test_live_guard.py"},
+    {"unittest": "apps/odys-demo/test_pilot_gate.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_release_assurance.py"},
+    {"unittest": "apps/odys-demo/test_episode_science_step.py"}
+   ]
+  },
+  {
+   "id": "scientific-replay",
+   "title": "Episode science Q1/Q2, requalification of sealed episodes, evidence packs, on small sealed fixtures",
+   "timeout_s": 120,
+   "commands": [
+    {"unittest": "ops/factory/v2/tests/test_v2_episode_science.py"},
+    {"unittest": "apps/odys-demo/test_requalify_campaign.py"},
+    {"unittest": "apps/odys-demo/test_model_detection.py"},
+    {"unittest": "apps/odys-demo/test_replay_compare.py"},
+    {"unittest": "apps/odys-demo/test_replay_campaign.py"},
+    {"unittest": "apps/odys-demo/test_campaign_report.py"},
+    {"unittest": "apps/odys-demo/test_evidence_pack.py"},
+    {"unittest": "apps/odys-demo/test_evidence_pack_5s.py"},
+    {"unittest": "apps/odys-demo/test_pipeline_views.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_within_episode.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_preinjection_review.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_gate_a_offline.py"}
+   ]
+  },
+  {
+   "id": "models-contract",
+   "title": "M1-M4 scoring contract in the pinned model runtime: features, catalogue, binding, parity gate, refusals",
+   "timeout_s": 200,
+   "python": "models-venv",
+   "requires": [{"git_ref": "origin/odys/release-candidate-5s", "why": "two catalogue tests compare with the Go source of that branch and skip without it"}],
+   "commands": [
+    {"run": ["{python}", "-I", "-B", "tools/check/import_smoke.py", "models"]},
+    {"unittest": "apps/odys-models/tests/test_odys_models.py"},
+    {"unittest": "apps/odys-models/tests/test_odys_models_venv.py"},
+    {"unittest": "apps/odys-models/tests/test_odys_models_projector.py"},
+    {"unittest": "apps/odys-models/tests/test_odys_models_rejections.py"}
+   ]
+  },
+  {
+   "id": "models-prefix-invariance",
+   "title": "No score of an earlier window depends on later telemetry (prefix invariance), in the pinned model runtime",
+   "timeout_s": 240,
+   "python": "models-venv",
+   "commands": [
+    {"unittest": "apps/odys-models/tests/test_odys_models_prefix.py"}
+   ]
+  },
+  {
+   "id": "m5-gate",
+   "title": "M5 golden-vector parity stays gated: no golden PASS without a signed and committed training-host export, exact agreement with a real negative control and a signed adoption; the pinned signer admits only the SHADOW adoption",
+   "timeout_s": 240,
+   "requires": [{"path": "/usr/bin/ssh-keygen", "why": "the gate verifies OpenSSH signatures with this binary and no other; its tests sign with throwaway keys"}],
+   "commands": [
+    {"unittest": "apps/odys-models/tests/test_m5_parity_gate.py"}
+   ]
+  },
+  {
+   "id": "m5-shadow",
+   "title": "M5 experimental SHADOW gate (adopted 2026-11-24), portable: only M5_SHADOW_COMPUTATIONAL_PARITY opens it, every link of the signed adoption, evidence and bindings is required, golden parity stays UNVERIFIED, another runtime is refused",
+   "timeout_s": 120,
+   "python": "models-venv",
+   "requires": [{"path": "/usr/bin/ssh-keygen", "why": "the committed adoption is verified with this binary; the tests sign with throwaway keys"}],
+   "commands": [
+    {"unittest": "apps/odys-models/tests/test_m5_shadow_gate.py"}
+   ]
+  },
+  {
+   "id": "m5-shadow-host",
+   "title": "M5 shadow scoring through the product path on synthetic and sealed Factory 5 s views equals the independent reference; provenance on every record; fail closed; the operator check (host-bound: the exact pinned runtime, the sealed pack and the reference package)",
+   "timeout_s": 240,
+   "python": "models-venv",
+   "requires": [{"path": "~/odys-work/dual-cadence-qual/c/pack-s4-exact/brain", "why": "the sealed Factory V2 5 s Brain-safe views of the dual-cadence pack"},
+                {"path": "~/odys-inbox/m5-computational-reference/x-20261124/M5-COMPUTATIONAL-REFERENCE-20261123", "why": "the extracted independent reference package"},
+                {"path": "~/odys-inbox/m5-computational-reference/M5-COMPUTATIONAL-REFERENCE-20261123.tar.gz", "why": "the approved reference archive the operator check re-hashes"}],
+   "commands": [
+    {"unittest": "apps/odys-models/tests/test_m5_shadow_scoring.py"}
+   ]
+  },
+  {
+   "id": "m5-implementation-agreement",
+   "title": "The wired M5 scorer over the custody CSV reproduces the digest of the reviewed code path (not parity)",
+   "timeout_s": 180,
+   "python": "models-venv",
+   "requires": [{"env": "ODYS_AUTHORIZED_CUSTODY_CSV", "why": "operator authority to read the protected Day 9 custody features CSV for this run (checked before the file is looked for)"},
+                {"path": "~/odys-research-assets/extracted/DAY9-ML-RICH-V1-v0077-20261107T1950Z/dataset/DAY9-ML-RICH-FEATURES.csv", "why": "the custody features CSV, which is outside the repository"}],
+   "commands": [
+    {"run": ["{python}", "-I", "-B", "apps/odys-models/m5_parity.py", "agreement"]}
+   ]
+  },
+  {
+   "id": "day9-training-source-fixtures",
+   "title": "Inference compatibility on the Day 9 5 s training-source fixtures: compatible fixtures score, thinned / no-attempts / stale / no-scrape-timestamp fixtures abstain with the right reason, prefix invariance (authorization-gated)",
+   "timeout_s": 240,
+   "python": "models-venv",
+   "requires": [{"env": "ODYS_AUTHORIZED_DAY9_FIXTURES", "why": "operator authority to read the Day 9 training-source fixtures for this run (checked before the directory is looked for)"},
+                {"path": "~/odys-evidence/fixtures-d9-5s-rc/brain", "why": "the Day 9 5 s fixtures, built outside the repository by apps/odys-models/d9_fixtures.py"}],
+   "commands": [
+    {"unittest": "apps/odys-models/tests/test_odys_models_d9_fixtures.py"}
+   ]
+  },
+  {
+   "id": "brain-evaluation",
+   "title": "Brain decisions and their independent evaluation: sequence, 5 s plane, SEQ-2, SEQ-2.2, post-seal leakage",
+   "timeout_s": 180,
+   "commands": [
+    {"unittest": "apps/odys-brain/tests/test_brain.py"},
+    {"unittest": "apps/odys-brain/tests/test_brain_p1.py"},
+    {"unittest": "apps/odys-brain/tests/test_b1b2.py"},
+    {"unittest": "apps/odys-brain/tests/test_guard_5s.py"},
+    {"unittest": "apps/odys-brain/tests/test_sequence.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_sequence.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_seq_5s.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_seq2.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_seq2_2.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_post_seal_leakage_v2.py"},
+    {"unittest": "apps/odys-demo/test_seq2_2_step.py"},
+    {"unittest": "contracts/test_contracts.py"},
+    {"unittest": "contracts/test_contracts_rev2.py"}
+   ]
+  },
+  {
+   "id": "mission-control-api",
+   "title": "Mission Control: API contracts, both servers' handlers, record verification, authorization, leak scan (Go, 25 packages)",
+   "timeout_s": 240,
+   "requires": [{"exe": "go", "why": "the Go toolchain; go.mod asks for 1.24, which must already be in the module cache"}],
+   "env": {"ODYS_ORACLE_BIN": null, "ODYS_EVIDENCE_PACK": null},
+   "declared_skips": {"count": 29, "why": "26 need root (root-owned trust directories, witnesses and file ownership: the gate of a root-owned deployment runs them), 2 need the pinned oracle binary (ODYS_ORACLE_BIN), 1 needs a sealed evidence pack (ODYS_EVIDENCE_PACK)"},
+   "commands": [
+    {"go_test": ["./internal/approval", "./internal/authz", "./internal/brainserve", "./internal/bundle", "./internal/classify", "./internal/contracts", "./internal/envelope", "./internal/evalplane", "./internal/evalserve", "./internal/evidencebridge", "./internal/factoryeval", "./internal/families", "./internal/httpx", "./internal/leakscan", "./internal/localtls", "./internal/odysrec", "./internal/oracle", "./internal/providers", "./internal/release/...", "./internal/releasegate", "./internal/resource", "./internal/sandboxgate", "./internal/science", "./internal/server", "./internal/trustconfig"], "cwd": "apps/odys-mission-control"}
+   ]
+  },
+  {
+   "id": "operator-commands",
+   "title": "The operator entry point and status sheet: options spelled out, no path to an authorized launch, no output into a store, the repository or recorded outputs, nothing computed under a hold; the sheet gives the guard's own answer and never takes a lock; setup, the lab guide and the package need no authority and write nothing protected",
+   "timeout_s": 240,
+   "mutex": "campaign-process-names",
+   "commands": [
+    {"unittest": "apps/odys-demo/test_protected_paths.py"},
+    {"unittest": "apps/odys-demo/test_odys_status.py"},
+    {"unittest": "apps/odys-demo/test_fault_catalog_release.py"},
+    {"unittest": "tools/check/test_odys_cli.py"},
+    {"unittest": "apps/odys-demo/test_odys_productization.py"},
+    {"unittest": "apps/odys-demo/test_live_observer.py"},
+    {"unittest": "apps/odys-demo/test_live_eval.py"}
+   ]
+  },
+  {
+   "id": "integration-tools",
+   "title": "The integration tools, the host hold protocol and this runner itself",
+   "timeout_s": 360,
+   "mutex": "campaign-process-names",
+   "commands": [
+    {"unittest": "tools/check/test_fast_check.py"},
+    {"unittest": "tools/check/test_final_acceptance.py"},
+    {"unittest": "tools/integration/test_integration_tools.py"},
+    {"run": ["bash", "tools/odys-hold/test_hold.sh"]}
+   ]
+  }
+ ]
+}

@@ -1,0 +1,2289 @@
+openapi: 3.1.0
+info:
+  title: ODYS Mission Control API
+  version: odys.api.v1
+  description: |
+    Read-only API of ODYS Mission Control. Two separate server processes serve it:
+    odys-brain-server (Brain-safe plane only; no evaluator route exists there) and
+    odys-eval-server (evaluator-privileged; every /api/v1 route except /meta and /auth
+    requires an evaluator session). Every data route answers with one envelope whose
+    `state` is exactly one of REPLAY, SYNTHETIC, SHADOW, LIVE_NOT_VERIFIED, UNAVAILABLE or
+    NOT_IMPLEMENTED; value-free states carry `data: null`. SHADOW labels frozen-model
+    outputs that never drive an action (their source state is named beside them). LIVE is
+    reserved and cannot be emitted by v1. All objects are closed (additionalProperties
+    false), except the `record` members of the ODYS routes, which carry a verified record
+    of a shared ODYS contract (contracts/schemas) exactly as sealed.
+servers:
+  - url: http://127.0.0.1:8740
+    description: odys-brain-server (loopback)
+  - url: http://127.0.0.1:8741
+    description: odys-eval-server (loopback)
+paths:
+  /api/v1/meta:
+    get:
+      operationId: getMeta
+      responses:
+        '200': {description: server metadata, content: {application/json: {schema: {$ref: '#/components/schemas/Meta'}}}}
+  /api/v1/brain/episodes:
+    get:
+      operationId: listBrainEpisodes
+      parameters:
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200': {description: Brain episode index (sorted by id), content: {application/json: {schema: {$ref: '#/components/schemas/EnvEpisodeList'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+  /api/v1/brain/episodes/{ep}/summary:
+    get:
+      operationId: getBrainSummary
+      parameters: [{$ref: '#/components/parameters/Episode'}]
+      responses:
+        '200': {description: episode summary, content: {application/json: {schema: {$ref: '#/components/schemas/EnvSummary'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/brain/episodes/{ep}/topology:
+    get:
+      operationId: getBrainTopology
+      parameters: [{$ref: '#/components/parameters/Episode'}]
+      responses:
+        '200': {description: observed span-derived service graph, content: {application/json: {schema: {$ref: '#/components/schemas/EnvTopology'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/brain/episodes/{ep}/health:
+    get:
+      operationId: getBrainHealth
+      parameters: [{$ref: '#/components/parameters/Episode'}]
+      responses:
+        '200': {description: derived per-service request health, content: {application/json: {schema: {$ref: '#/components/schemas/EnvHealth'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/brain/episodes/{ep}/quality:
+    get:
+      operationId: getBrainQuality
+      parameters: [{$ref: '#/components/parameters/Episode'}]
+      responses:
+        '200': {description: Brain-input data quality, content: {application/json: {schema: {$ref: '#/components/schemas/EnvQuality'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/brain/episodes/{ep}/metrics:
+    get:
+      operationId: getBrainMetrics
+      parameters:
+        - {$ref: '#/components/parameters/Episode'}
+        - {name: service, in: query, schema: {$ref: '#/components/schemas/ServiceName'}}
+        - {name: name, in: query, schema: {type: string, pattern: '^[a-z_]{1,64}$'}}
+      responses:
+        '200': {description: metric series (max 400), content: {application/json: {schema: {$ref: '#/components/schemas/EnvSeriesPage'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/brain/episodes/{ep}/logs:
+    get:
+      operationId: getBrainLogs
+      parameters:
+        - {$ref: '#/components/parameters/Episode'}
+        - {$ref: '#/components/parameters/FromS'}
+        - {$ref: '#/components/parameters/ToS'}
+        - {name: service, in: query, schema: {$ref: '#/components/schemas/ServiceName'}}
+        - {name: event, in: query, schema: {type: string, pattern: '^[a-z_]{1,32}$'}}
+        - {name: q, in: query, description: case-insensitive substring of the record's Brain-safe text fields, schema: {type: string, pattern: '^[A-Za-z0-9 ._:/-]{1,64}$'}}
+        - {$ref: '#/components/parameters/Order'}
+        - {$ref: '#/components/parameters/AtS'}
+        - {$ref: '#/components/parameters/TimeCursor'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200': {description: 'log records in time order (max 1000 per page; a page examines at most 5000 records, then returns next_cursor)', content: {application/json: {schema: {$ref: '#/components/schemas/EnvLogPage'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/brain/episodes/{ep}/spans:
+    get:
+      operationId: getBrainSpans
+      parameters:
+        - {$ref: '#/components/parameters/Episode'}
+        - {$ref: '#/components/parameters/FromS'}
+        - {$ref: '#/components/parameters/ToS'}
+        - {name: service, in: query, schema: {$ref: '#/components/schemas/ServiceName'}}
+        - {name: status, in: query, schema: {type: string, enum: [OK, ERROR, UNSET]}}
+        - {$ref: '#/components/parameters/Order'}
+        - {$ref: '#/components/parameters/AtS'}
+        - {$ref: '#/components/parameters/TimeCursor'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200': {description: 'spans in (start, trace, span) order (max 2000 per page; a page examines at most 5000 records, then returns next_cursor)', content: {application/json: {schema: {$ref: '#/components/schemas/EnvSpanPage'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/brain/episodes/{ep}/traces/{trace}:
+    get:
+      operationId: getBrainTrace
+      parameters:
+        - {$ref: '#/components/parameters/Episode'}
+        - {name: trace, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+      responses:
+        '200': {description: 'the spans of one trace in start order (at most 2000; total counts all)', content: {application/json: {schema: {$ref: '#/components/schemas/EnvSpanPage'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/brain/episodes/{ep}/kubernetes:
+    get:
+      operationId: getBrainKubernetes
+      parameters: [{$ref: '#/components/parameters/Episode'}]
+      responses:
+        '200': {description: Kubernetes status projection, content: {application/json: {schema: {$ref: '#/components/schemas/EnvKubernetes'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/brain/{capability}:
+    get:
+      operationId: getBrainCapability
+      description: Future Brain capabilities. Every one answers NOT_IMPLEMENTED with its contract until a real producer exists.
+      parameters:
+        - name: capability
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [detections, incidents, incident-clusters, anomaly-scores, rca-hypotheses, explanations, decisions, policy-evaluations,
+              safety-budgets, approvals, recovery-evaluations, models, model-health, inference-telemetry, inference-logs, drift, decision-audit]
+      responses:
+        '200': {description: value-free state, content: {application/json: {schema: {$ref: '#/components/schemas/EnvValueFree'}}}}
+  /api/v1/brain/odys/index:
+    get:
+      operationId: getODYSIndex
+      description: Every verified ODYS contract record and REPLAY BrainView this server loaded, and every refused record with its code (UNAVAILABLE NOT_CONFIGURED without a source).
+      responses:
+        '200': {description: record index, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSIndex'}}}}
+  /api/v1/brain/odys/decisions:
+    get:
+      operationId: listODYSDecisions
+      responses:
+        '200': {description: verified odys.decision.v2 summaries, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSDecisions'}}}}
+  /api/v1/brain/odys/decisions/{id}:
+    get:
+      operationId: getODYSDecision
+      parameters: [{name: id, in: path, required: true, schema: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$'}}]
+      responses:
+        '200': {description: 'one decision''s Brain view: the sealed decision, its bound trace, evidence links resolved against the verified sources, and input bindings', content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSDecision'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/brain/odys/observability:
+    get:
+      operationId: getODYSObservability
+      responses:
+        '200': {description: the six frozen SHADOW scoring streams and feature quality, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSObservability'}}}}
+  /api/v1/brain/odys/replays:
+    get:
+      operationId: listODYSReplays
+      responses:
+        '200': {description: sealed Factory BrainViews served as REPLAY, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSReplays'}}}}
+  /api/v1/brain/odys/replays/{episode}/world:
+    get:
+      operationId: getODYSReplayWorld
+      description: The observed service topology and service symptoms of one REPLAY BrainView, measured from its Brain-safe planes in the verification pass (descriptive, not a detection).
+      parameters: [{name: episode, in: path, required: true, schema: {type: string, pattern: '^(ep-[0-9a-f]{20}|d9fx-[0-9a-f]{16}(-[a-z0-9]{1,16})?|d9rc-[0-9a-f]{16}(-[a-z0-9-]{1,24})?)$'}}]
+      responses:
+        '200': {description: one replayed world, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSWorld'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/brain/odys/sequences:
+    get:
+      operationId: listODYSSequences
+      description: Verified odys.decision.sequence.v1 records (contract revision 2) with their chain binding (BOUND, INVALID or INCOMPLETE).
+      responses:
+        '200': {description: sequence summaries, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSSequences'}}}}
+  /api/v1/brain/odys/sequences/{id}:
+    get:
+      operationId: getODYSSequence
+      parameters: [{name: id, in: path, required: true, schema: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$'}}]
+      responses:
+        '200': {description: one sequence and its time-ordered decisions, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSSequence'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/brain/odys/governance:
+    get:
+      operationId: getODYSGovernance
+      description: Verified odys.governance.verdict.v1 records bound by seal to verified decisions (allowlisted projection; rule values are not served), and every refused verdict.
+      responses:
+        '200': {description: governance verdicts, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSGovernance'}}}}
+  /api/v1/brain/odys/live:
+    get:
+      operationId: getODYSLiveObservations
+      description: odys-live-v1. The live observer's records of one episode (the ODYS Brain's decisions, SHADOW model counts and governance verdicts made on the live lane's Brain-safe views while the episode ran), each bound to the observer's own log by sha256. State LIVE_NOT_VERIFIED, never LIVE; a record that claims an execution is refused. UNAVAILABLE NOT_CONFIGURED without --live-observations.
+      responses:
+        '200': {description: live observations, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSLive'}}}}
+  /api/v1/auth/session:
+    post:
+      operationId: createSession
+      description: evaluator server only. Exchanges an operator-minted token for an HttpOnly SameSite=Strict cookie.
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, additionalProperties: false, required: [token], properties: {token: {type: string, maxLength: 1024}}}}}
+      responses:
+        '204': {description: session cookie set}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      responses:
+        '204': {description: session cookie cleared}
+  /api/v1/evaluator/catalogue:
+    get:
+      operationId: getCatalogue
+      responses:
+        '200': {description: sealed factory catalogue projection, or UNAVAILABLE, content: {application/json: {schema: {$ref: '#/components/schemas/EnvCatalogue'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+  /api/v1/evaluator/cases:
+    get:
+      operationId: getCases
+      responses:
+        '200': {description: bundle cases and the family table, content: {application/json: {schema: {$ref: '#/components/schemas/EnvCaseList'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+  /api/v1/evaluator/episodes/{ep}/truth:
+    get:
+      operationId: getTruth
+      parameters: [{$ref: '#/components/parameters/Episode'}]
+      responses:
+        '200': {description: experiment truth, content: {application/json: {schema: {$ref: '#/components/schemas/EnvTruth'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/evaluator/episodes/{ep}/factory:
+    get:
+      operationId: getFactoryEpisode
+      parameters: [{$ref: '#/components/parameters/Episode'}]
+      responses:
+        '200': {description: 'FACTORY_V2_EPISODE truth, timing, lifecycle, verdict, eligibility and sequence evaluation as recorded (UNAVAILABLE for any other bundle)', content: {application/json: {schema: {$ref: '#/components/schemas/EnvFactoryEpisode'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/evaluator/episodes/{ep}/world:
+    get:
+      operationId: getWorld
+      parameters: [{$ref: '#/components/parameters/Episode'}]
+      responses:
+        '200': {description: declared world bindings, content: {application/json: {schema: {$ref: '#/components/schemas/EnvWorld'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/evaluator/episodes/{ep}/q01:
+    get:
+      operationId: getQ01
+      parameters: [{$ref: '#/components/parameters/Episode'}]
+      responses:
+        '200': {description: Q01 verdict as recorded (UNAVAILABLE without exported evidence), content: {application/json: {schema: {$ref: '#/components/schemas/EnvQ01'}}}}
+  /api/v1/evaluator/episodes/{ep}/dq:
+    get:
+      operationId: getDQ
+      parameters: [{$ref: '#/components/parameters/Episode'}]
+      responses:
+        '200': {description: external DQ v4 and training eligibility v4 as recorded, content: {application/json: {schema: {$ref: '#/components/schemas/EnvDQ'}}}}
+  /api/v1/evaluator/episodes/{ep}/phases:
+    get:
+      operationId: getPhases
+      parameters: [{$ref: '#/components/parameters/Episode'}]
+      responses:
+        '200': {description: measured effect and harness restoration phases (dataset manifest), content: {application/json: {schema: {$ref: '#/components/schemas/EnvPhases'}}}}
+  /api/v1/evaluator/episodes/{ep}/metrics:
+    get:
+      operationId: getScientificMetrics
+      parameters: [{$ref: '#/components/parameters/Episode'}]
+      responses:
+        '200': {description: Prometheus stage export (DERIVED, 5 s), content: {application/json: {schema: {$ref: '#/components/schemas/EnvScientificMetrics'}}}}
+  /api/v1/evaluator/episodes/{ep}/guard:
+    get:
+      operationId: getGuard
+      parameters: [{$ref: '#/components/parameters/Episode'}]
+      responses:
+        '200': {description: verified guard ledger, content: {application/json: {schema: {$ref: '#/components/schemas/EnvGuard'}}}}
+  /api/v1/evaluator/cases/{case}:
+    get:
+      operationId: getCaseRecord
+      parameters: [{name: case, in: path, required: true, schema: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'}}]
+      responses:
+        '200': {description: CASE-RESULT slot categories as recorded, content: {application/json: {schema: {$ref: '#/components/schemas/EnvCaseRecord'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/evaluator/provenance:
+    get:
+      operationId: getProvenance
+      responses:
+        '200': {description: seal chain of what this server serves, content: {application/json: {schema: {$ref: '#/components/schemas/EnvProvenance'}}}}
+  /api/v1/evaluator/odys/science:
+    get:
+      operationId: getODYSScience
+      description: >-
+        Episode science records (Q1 did the experiment work, Q2 can the episode be used scientifically), as recorded by
+        the post-seal step or by a requalification. Evaluator-only. An episode row is served only when its episode has
+        verified ODYS records on this server, with their data state; QUALIFIED only where the record says Q2 ADMIT with a
+        passing qualification_protocol criterion. UNAVAILABLE NOT_CONFIGURED without --science-records.
+      responses:
+        '200': {description: episode science records, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSScience'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+  /api/v1/evaluator/{capability}:
+    get:
+      operationId: getEvaluatorCapability
+      parameters:
+        - name: capability
+          in: path
+          required: true
+          schema: {type: string, enum: [detection-evaluations, rca-evaluations, xai-evaluations, decision-evaluations, model-lineage]}
+      responses:
+        '200': {description: 'value-free state; decision-evaluations serves verified odys.decision.evaluation.v1 files when --eval-records is configured', content: {application/json: {schema: {$ref: '#/components/schemas/EnvEvaluatorCapability'}}}}
+  /api/v1/evaluator/live-status/arena-prometheus:
+    get:
+      operationId: getArenaPrometheusStatus
+      responses:
+        '200': {description: LIVE_NOT_VERIFIED, content: {application/json: {schema: {$ref: '#/components/schemas/EnvValueFree'}}}}
+  /api/v1/operator/{action}:
+    get:
+      operationId: operatorDisabled
+      parameters: [{name: action, in: path, required: true, schema: {type: string}}]
+      responses:
+        '501': {description: operator actions are disabled in v1, content: {application/json: {schema: {$ref: '#/components/schemas/EnvValueFree'}}}}
+components:
+  parameters:
+    Episode: {name: ep, in: path, required: true, schema: {type: string, pattern: '^ep-[0-9a-f]{20}$'}}
+    Cursor: {name: cursor, in: query, description: 'opaque resume point returned as next_cursor (the offset of the next entry)', schema: {type: string, pattern: '^[0-9]{1,9}$'}}
+    TimeCursor: {name: cursor, in: query, description: 'resume point returned as next_cursor or prev_cursor: <t_ms>.<seq> names the record where the page resumes (t_ms = floor(t_s x 1000); seq = its position among the records of that millisecond); a cursor naming no record is refused with 400', schema: {type: string, pattern: '^[0-9]{1,10}\\.[0-9]{1,6}$'}}
+    Order: {name: order, in: query, schema: {type: string, enum: [asc, desc]}}
+    AtS: {name: at_s, in: query, description: 'without a cursor, start at this instant inside the range (anchored list); prev_cursor then resumes the other way', schema: {type: number, minimum: 0}}
+    Limit: {name: limit, in: query, schema: {type: integer, minimum: 1}}
+    FromS: {name: from_s, in: query, schema: {type: number, minimum: 0}}
+    ToS: {name: to_s, in: query, schema: {type: number, minimum: 0}}
+  responses:
+    Error: {description: constant-shape error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  schemas:
+    State: {type: string, enum: [REPLAY, SYNTHETIC, SHADOW, LIVE_NOT_VERIFIED, UNAVAILABLE, NOT_IMPLEMENTED]}
+    Source:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: {type: string, enum: [SEALED_ARCHIVE, COMMITTED_RECORD, SEALED_RECORD, SYNTHETIC_FIXTURE, DERIVED, NONE]}
+        schema: {type: string}
+        sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        derivation: {type: string}
+    Error:
+      type: object
+      additionalProperties: false
+      required: [api_version, error]
+      properties:
+        api_version: {const: odys.api.v1}
+        error: {type: string, enum: [not_found, bad_param, bad_request, unauthorized, forbidden, method_not_allowed]}
+    Meta:
+      description: >-
+        Server metadata. The evaluator server omits bundle_id and bundle_kind until the caller is signed in; the
+        synthetic label is always present so a synthetic deployment is labelled even on the sign-in page.
+      type: object
+      additionalProperties: false
+      required: [api_version, server_kind, synthetic, authenticated, operator_actions]
+      properties:
+        api_version: {const: odys.api.v1}
+        server_kind: {type: string, enum: [BRAIN, EVALUATOR]}
+        bundle_id: {type: string, pattern: '^[0-9a-f]{64}$'}
+        bundle_kind: {type: string, enum: [SYNTHETIC_TEST, SEALED_EXPORT]}
+        synthetic: {type: boolean}
+        authenticated: {type: boolean}
+        role: {type: string, enum: [evaluator, brain_viewer]}
+        session_expires: {type: string, format: date-time}
+        operator_actions: {const: DISABLED}
+    EnvValueFree:
+      type: object
+      additionalProperties: false
+      required: [api_version, state, source, data]
+      properties:
+        api_version: {const: odys.api.v1}
+        state: {type: string, enum: [LIVE_NOT_VERIFIED, UNAVAILABLE, NOT_IMPLEMENTED]}
+        reason_code: {type: string}
+        contract_ref: {type: string, pattern: '^odys\.[a-z.-]+\.v[0-9]+$'}
+        source: {type: object, additionalProperties: false, required: [kind], properties: {kind: {const: NONE}}}
+        data: {type: 'null'}
+
+    # ---------------------------------------------------------------- Brain plane
+    ServiceName: {type: string, pattern: '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'}
+    Window:
+      type: object
+      additionalProperties: false
+      required: [duration_s, step_s]
+      properties:
+        duration_s: {type: number, exclusiveMinimum: 0}
+        step_s: {type: number, exclusiveMinimum: 0}
+        profile: {const: BRAIN_5S, description: 'dual-cadence BRAIN_5S projection (step 5 s); absent on a 72427b7 (FACTORY_72427B7, 15 s) projection'}
+        metrics_from_s: {type: number, minimum: -15, maximum: 0, description: 'BRAIN_5S only: relative start of the metric pre-roll (window.metrics_from)'}
+    Range:
+      type: object
+      additionalProperties: false
+      required: [from_s, to_s]
+      properties: {from_s: {type: number}, to_s: {type: number}}
+    PlaneCompleteness:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {type: string, enum: [COMPLETE, INCOMPLETE, MISSING]}
+        covered: {$ref: '#/components/schemas/Range'}
+    Completeness:
+      type: object
+      additionalProperties: false
+      required: [logs, metrics, traces, kubernetes]
+      properties:
+        logs: {$ref: '#/components/schemas/PlaneCompleteness'}
+        metrics: {$ref: '#/components/schemas/PlaneCompleteness'}
+        traces: {$ref: '#/components/schemas/PlaneCompleteness'}
+        kubernetes: {$ref: '#/components/schemas/PlaneCompleteness'}
+    Origin:
+      type: object
+      additionalProperties: false
+      required: [kind, brainview_schema, brainview_sha256]
+      properties:
+        kind: {type: string, enum: [SEALED_ARCHIVE, SYNTHETIC_FIXTURE]}
+        brainview_schema: {const: arena.brainview.v1}
+        brainview_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+    Sample:
+      type: object
+      additionalProperties: false
+      required: [t_s, v]
+      properties: {t_s: {type: number}, v: {type: number}}
+    MetricSeries:
+      type: object
+      additionalProperties: false
+      required: [name, service, samples]
+      properties:
+        name: {type: string}
+        service: {$ref: '#/components/schemas/ServiceName'}
+        endpoint: {type: string}
+        status: {type: string}
+        call_slot: {type: string, pattern: '^[cr][0-9]{1,4}$', description: 'c<n>; r<n> (front-door routing call) only in a BRAIN_5S projection'}
+        queue_slot: {type: string, pattern: '^q[0-9]{1,4}$'}
+        datastore_slot: {type: string, pattern: '^d[0-9]{1,4}$'}
+        kind: {type: string}
+        op: {type: string}
+        outcome: {type: string}
+        reason: {type: string}
+        attempt: {type: string, enum: [first, retry, other], description: 'BRAIN_5S only: downstream_attempts_total attempt'}
+        le: {type: string}
+        samples: {type: array, items: {$ref: '#/components/schemas/Sample'}}
+    LogRecord:
+      type: object
+      additionalProperties: false
+      required: [t_s, event, service]
+      properties:
+        t_s: {type: number}
+        event: {type: string, enum: [request_complete, downstream_call, datastore_op, queue_publish, queue_consume]}
+        service: {$ref: '#/components/schemas/ServiceName'}
+        role: {type: string}
+        request_id: {type: string}
+        trace_id: {type: string}
+        span_id: {type: string}
+        order_id: {type: string}
+        event_id: {type: string}
+        decision_id: {type: string, description: arena-node workload correlation id; never a Brain decision}
+        endpoint: {type: string}
+        status: {type: integer}
+        degraded: {type: boolean}
+        outcome: {type: string}
+        required: {type: boolean}
+        attempt: {type: integer}
+        latency_ms: {type: number}
+        call_slot: {type: string}
+        queue_slot: {type: string}
+        datastore_slot: {type: string}
+        kind: {type: string}
+        op: {type: string}
+    Span:
+      type: object
+      additionalProperties: false
+      required: [trace_id, span_id, service, name, kind, start_s, end_s, status]
+      properties:
+        trace_id: {type: string, pattern: '^[0-9a-f]{32}$'}
+        span_id: {type: string, pattern: '^[0-9a-f]{16}$'}
+        parent_span_id: {type: string, pattern: '^[0-9a-f]{16}$'}
+        service: {$ref: '#/components/schemas/ServiceName'}
+        name: {type: string}
+        kind: {type: string, enum: [SERVER, CLIENT, PRODUCER, CONSUMER, INTERNAL, other]}
+        start_s: {type: number}
+        end_s: {type: number}
+        status: {type: string, enum: [UNSET, OK, ERROR, other]}
+        http_method: {type: string}
+        http_route: {type: string}
+        http_status_code: {type: integer}
+        db_operation: {type: string}
+        call_slot: {type: string}
+        queue_slot: {type: string}
+        datastore_slot: {type: string}
+        endpoint_index: {type: integer}
+        consumer_attempt: {type: integer}
+        message_id: {type: string}
+        cache_hit: {type: boolean}
+    ContainerStatus:
+      type: object
+      additionalProperties: false
+      required: [name, ready, restart_count, state]
+      properties:
+        name: {type: string}
+        ready: {type: boolean}
+        restart_count: {type: integer, minimum: 0}
+        state: {type: string}
+        state_reason: {type: string}
+        last_termination_reason: {type: string}
+        last_exit_code: {type: integer}
+    PodStatus:
+      type: object
+      additionalProperties: false
+      required: [observed_s, workload, pod, phase, containers]
+      properties:
+        observed_s: {type: number}
+        workload: {type: string}
+        pod: {type: string}
+        phase: {type: string}
+        ready: {type: boolean}
+        containers: {type: array, items: {$ref: '#/components/schemas/ContainerStatus'}}
+    DeploymentStatus:
+      type: object
+      additionalProperties: false
+      required: [observed_s, workload, ready_replicas, available_replicas, updated_replicas, unavailable_replicas]
+      properties:
+        observed_s: {type: number}
+        workload: {type: string}
+        revision: {type: integer, minimum: 0}
+        desired_replicas: {type: integer}
+        ready_replicas: {type: integer}
+        available_replicas: {type: integer}
+        updated_replicas: {type: integer}
+        unavailable_replicas: {type: integer}
+        available: {$ref: '#/components/schemas/ConditionValue'}
+        progressing: {$ref: '#/components/schemas/ConditionValue'}
+        progressing_reason: {type: string}
+    ConditionValue:
+      description: Kubernetes condition status as projected by arena.brainview.v1 ("other" for any value outside the closed set).
+      type: string
+      enum: ["True", "False", "Unknown", other]
+    KubernetesEvent:
+      type: object
+      additionalProperties: false
+      required: [t_s, type, reason, object_kind, object_name, count]
+      properties:
+        t_s: {type: number}
+        type: {type: string}
+        reason: {type: string}
+        object_kind: {type: string}
+        object_name: {type: string}
+        count: {type: integer}
+    KubernetesView:
+      type: object
+      additionalProperties: false
+      required: [pods, deployments, events]
+      properties:
+        pods: {type: array, items: {$ref: '#/components/schemas/PodStatus'}}
+        deployments: {type: array, items: {$ref: '#/components/schemas/DeploymentStatus'}}
+        events: {type: array, items: {$ref: '#/components/schemas/KubernetesEvent'}}
+    EpisodeRef:
+      type: object
+      additionalProperties: false
+      required: [episode_id, window]
+      properties:
+        episode_id: {type: string, pattern: '^ep-[0-9a-f]{20}$'}
+        window: {$ref: '#/components/schemas/Window'}
+        twin_episode_id: {type: string, pattern: '^ep-[0-9a-f]{20}$', description: 'dual-cadence bundle: the same episode at its other cadence'}
+    EpisodeList:
+      type: object
+      additionalProperties: false
+      required: [episodes, total]
+      properties:
+        episodes: {type: array, items: {$ref: '#/components/schemas/EpisodeRef'}}
+        total: {type: integer}
+        next_cursor: {type: string}
+    Summary:
+      type: object
+      additionalProperties: false
+      required: [episode_id, origin, window, completeness, services, metric_series, log_records, spans, pods, events]
+      properties:
+        episode_id: {type: string}
+        twin_episode_id: {type: string, pattern: '^ep-[0-9a-f]{20}$', description: 'dual-cadence bundle: the same episode at its other cadence'}
+        origin: {$ref: '#/components/schemas/Origin'}
+        window: {$ref: '#/components/schemas/Window'}
+        completeness: {$ref: '#/components/schemas/Completeness'}
+        services: {type: array, items: {$ref: '#/components/schemas/ServiceName'}}
+        metric_series: {type: integer}
+        log_records: {type: integer}
+        spans: {type: integer}
+        pods: {type: integer}
+        events: {type: integer}
+    TopologyNode:
+      type: object
+      additionalProperties: false
+      required: [service, spans, error_spans, call_slots, queue_slots, datastore_slots]
+      properties:
+        service: {$ref: '#/components/schemas/ServiceName'}
+        role: {type: string}
+        spans: {type: integer}
+        error_spans: {type: integer}
+        call_slots: {type: array, items: {type: string}}
+        queue_slots: {type: array, items: {type: string}}
+        datastore_slots: {type: array, items: {type: string}}
+    TopologyEdge:
+      type: object
+      additionalProperties: false
+      required: [from, to, spans, error_spans, p95_ms, bin_spans, bin_errors]
+      properties:
+        from: {$ref: '#/components/schemas/ServiceName'}
+        to: {$ref: '#/components/schemas/ServiceName'}
+        spans: {type: integer}
+        error_spans: {type: integer}
+        p95_ms: {type: [number, 'null']}
+        bin_spans: {type: array, items: {type: integer}}
+        bin_errors: {type: array, items: {type: integer}}
+    Topology:
+      type: object
+      additionalProperties: false
+      required: [step_s, bins, nodes, edges]
+      properties:
+        step_s: {type: number}
+        bins: {type: integer}
+        nodes: {type: array, items: {$ref: '#/components/schemas/TopologyNode'}}
+        edges: {type: array, items: {$ref: '#/components/schemas/TopologyEdge'}}
+    NullableNumberArray: {type: array, items: {type: [number, 'null']}}
+    ServiceHealth:
+      type: object
+      additionalProperties: false
+      required: [service, rps, error_ratio, p95_ms]
+      properties:
+        service: {$ref: '#/components/schemas/ServiceName'}
+        rps: {$ref: '#/components/schemas/NullableNumberArray'}
+        error_ratio: {$ref: '#/components/schemas/NullableNumberArray'}
+        p95_ms: {$ref: '#/components/schemas/NullableNumberArray'}
+    Health:
+      type: object
+      additionalProperties: false
+      required: [step_s, t_s, services]
+      properties:
+        step_s: {type: number}
+        t_s: {type: array, items: {type: number}}
+        services: {type: array, items: {$ref: '#/components/schemas/ServiceHealth'}}
+    FamilyQuality:
+      type: object
+      additionalProperties: false
+      required: [family, series, series_complete, min_coverage]
+      properties:
+        family: {type: string}
+        series: {type: integer}
+        series_complete: {type: integer}
+        min_coverage: {type: number, minimum: 0, maximum: 1}
+    Quality:
+      type: object
+      additionalProperties: false
+      required: [window, completeness, expected_samples_per_series, series, series_complete, series_with_gaps, series_step_conformant, families,
+        log_records, spans, traces, orphan_spans, kubernetes_objects]
+      properties:
+        window: {$ref: '#/components/schemas/Window'}
+        completeness: {$ref: '#/components/schemas/Completeness'}
+        expected_samples_per_series: {type: integer}
+        series: {type: integer}
+        series_complete: {type: integer}
+        series_with_gaps: {type: integer}
+        series_step_conformant: {type: integer}
+        families: {type: array, items: {$ref: '#/components/schemas/FamilyQuality'}}
+        log_records: {type: integer}
+        spans: {type: integer}
+        traces: {type: integer}
+        orphan_spans: {type: integer}
+        kubernetes_objects: {type: integer}
+    SeriesPage:
+      type: object
+      additionalProperties: false
+      required: [series, total]
+      properties:
+        series: {type: array, items: {$ref: '#/components/schemas/MetricSeries'}}
+        total: {type: integer}
+    LogPage:
+      type: object
+      additionalProperties: false
+      required: [records, total]
+      properties:
+        records: {type: array, items: {$ref: '#/components/schemas/LogRecord'}}
+        total: {type: integer, description: records in the requested time range before the service/event/q filters}
+        next_cursor: {type: string, description: present while records of the range remain to examine}
+        prev_cursor: {type: string, description: 'resumes in the opposite direction (order flipped) from just before this page''s first record'}
+    SpanPage:
+      type: object
+      additionalProperties: false
+      required: [spans, total]
+      properties:
+        spans: {type: array, items: {$ref: '#/components/schemas/Span'}}
+        total: {type: integer, description: spans in the requested time range before filters (trace lookup - spans of the trace)}
+        next_cursor: {type: string, description: present while spans of the range remain to examine}
+        prev_cursor: {type: string, description: 'resumes in the opposite direction (order flipped) from just before this page''s first span'}
+
+    # ---------------------------------------------------------------- evaluator plane
+    Count:
+      type: object
+      additionalProperties: false
+      required: [key, count]
+      properties: {key: {type: string}, count: {type: integer}}
+    Hashed:
+      type: object
+      additionalProperties: false
+      required: [name, sha256]
+      properties: {name: {type: string}, sha256: {type: string}}
+    CatalogueSource:
+      type: object
+      additionalProperties: false
+      required: [schema, repo_path, sha256, sealed_by, seal_status]
+      properties:
+        schema: {const: day9.factory.catalogue.v1}
+        repo_path: {type: string}
+        sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        sealed_by: {type: string}
+        seal_status: {const: VERIFIED}
+    Attempt:
+      type: object
+      additionalProperties: false
+      required: [campaign, case, status, slots]
+      properties:
+        campaign: {type: string}
+        case: {type: string}
+        status: {type: string}
+        slots: {type: array, items: {type: string}}
+        label_note: {type: string}
+    LabelNote:
+      type: object
+      additionalProperties: false
+      required: [case, slot, note, record_sha256]
+      properties: {case: {type: string}, slot: {type: string}, note: {type: string}, record_sha256: {type: string}}
+    FamilyCoverage:
+      type: object
+      additionalProperties: false
+      required: [code, actuator_id, label, status, slots, attempts, label_notes]
+      properties:
+        code: {type: string, pattern: '^F0[1-9]$'}
+        actuator_id: {type: string}
+        label: {type: string}
+        status: {type: string}
+        campaign: {type: string}
+        case: {type: string}
+        designation: {type: string}
+        slots: {type: array, items: {type: string}}
+        attempts: {type: array, items: {$ref: '#/components/schemas/Attempt'}}
+        label_notes: {type: array, items: {$ref: '#/components/schemas/LabelNote'}}
+    CaseSlot:
+      type: object
+      additionalProperties: false
+      required: [sequence, episode_mode, seed, category]
+      properties: {sequence: {type: integer}, episode_mode: {type: string}, seed: {type: integer}, category: {type: string}}
+    CaseResult:
+      type: object
+      additionalProperties: false
+      required: [case_id, release, verdict, halt, slots]
+      properties:
+        case_id: {type: string}
+        release: {type: string}
+        verdict: {type: string}
+        halt: {type: array, items: {type: string}}
+        slots: {type: array, items: {$ref: '#/components/schemas/CaseSlot'}}
+    Release:
+      type: object
+      additionalProperties: false
+      required: [name, revision, q01_contract, q01_record_sha256, lr_inspect_sha256, cases]
+      properties:
+        name: {type: string}
+        revision: {type: string}
+        q01_contract: {type: string}
+        q01_record_sha256: {type: string}
+        lr_inspect_sha256: {type: string}
+        cases: {type: array, items: {type: string}}
+    Disclosure:
+      type: object
+      additionalProperties: false
+      required: [campaign, campaign_sha256, statement, episodes]
+      properties: {campaign: {type: string}, campaign_sha256: {type: string}, statement: {type: string}, episodes: {type: integer}}
+    Dataset:
+      type: object
+      additionalProperties: false
+      required: [split_rule, sufficiency, rows, boundary_check, leakage_check, selection_check, selection_disclosed_episodes,
+        counts_by_arm_phase_label, reviewed_exporter_sha256, selection_disclosures]
+      properties:
+        split_rule: {type: string}
+        sufficiency: {type: string}
+        rows: {type: integer}
+        boundary_check: {type: string}
+        leakage_check: {type: string}
+        selection_check: {type: string}
+        selection_disclosed_episodes: {type: integer}
+        counts_by_arm_phase_label: {type: array, items: {$ref: '#/components/schemas/Count'}}
+        reviewed_exporter_sha256: {type: string}
+        selection_disclosures: {type: array, items: {$ref: '#/components/schemas/Disclosure'}}
+    Preserved:
+      type: object
+      additionalProperties: false
+      required: [case_id, sequence, episode_mode, designation, outcome, local_research_verdict, halt]
+      properties:
+        case_id: {type: string}
+        sequence: {type: integer}
+        episode_mode: {type: string}
+        designation: {type: string}
+        outcome: {type: string}
+        local_research_verdict: {type: string}
+        halt: {type: array, items: {type: string}}
+    Catalogue:
+      type: object
+      additionalProperties: false
+      required: [source, version, built_at, notice, canonical_admitted, slot_categories_factory, slot_categories_total_including_pre_factory,
+        families, cases, releases, dataset, preserved_not_admitted, retired_seeds, tools]
+      properties:
+        source: {$ref: '#/components/schemas/CatalogueSource'}
+        version: {type: string}
+        built_at: {type: string}
+        notice: {type: string}
+        canonical_admitted: {type: integer}
+        slot_categories_factory: {type: array, items: {$ref: '#/components/schemas/Count'}}
+        slot_categories_total_including_pre_factory: {type: array, items: {$ref: '#/components/schemas/Count'}}
+        families: {type: array, items: {$ref: '#/components/schemas/FamilyCoverage'}}
+        cases: {type: array, items: {$ref: '#/components/schemas/CaseResult'}}
+        releases: {type: array, items: {$ref: '#/components/schemas/Release'}}
+        dataset: {$ref: '#/components/schemas/Dataset'}
+        preserved_not_admitted: {type: array, items: {$ref: '#/components/schemas/Preserved'}}
+        retired_seeds: {type: array, items: {type: integer}}
+        tools: {type: array, items: {$ref: '#/components/schemas/Hashed'}}
+    Family:
+      type: object
+      additionalProperties: false
+      required: [code, actuator_id, label]
+      properties: {code: {type: string}, actuator_id: {type: string}, label: {type: string}}
+    CaseEpisode:
+      type: object
+      additionalProperties: false
+      required: [episode_id, slot, arm]
+      properties:
+        episode_id: {type: string, pattern: '^ep-[0-9a-f]{20}$'}
+        slot: {type: string, pattern: '^P[0-9]{6}$'}
+        arm: {type: string, enum: [HEALTHY, CONTROLLED_FAULT]}
+        records: {type: array, items: {type: string, enum: [dq, guard, metrics, phases, q01]}}
+    Case:
+      type: object
+      additionalProperties: false
+      required: [case_id, family_code, actuator_id, release, episodes]
+      properties:
+        case_id: {type: string}
+        family_code: {type: string}
+        actuator_id: {type: string}
+        release: {type: string}
+        episodes: {type: array, items: {$ref: '#/components/schemas/CaseEpisode'}}
+        has_record: {type: boolean}
+    CaseList:
+      type: object
+      additionalProperties: false
+      required: [cases, families]
+      properties:
+        cases: {type: array, items: {$ref: '#/components/schemas/Case'}}
+        families: {type: array, items: {$ref: '#/components/schemas/Family'}}
+    Param:
+      type: object
+      additionalProperties: false
+      required: [name, value]
+      properties: {name: {type: string}, value: {type: number}}
+    Experiment:
+      type: object
+      additionalProperties: false
+      required: [actuator_id, family_code, target_service, params, offset_s, ttl_s]
+      properties:
+        actuator_id: {type: string}
+        family_code: {type: string}
+        target_service: {type: string}
+        params: {type: array, items: {$ref: '#/components/schemas/Param'}}
+        offset_s: {type: number}
+        ttl_s: {type: number}
+    Stage:
+      type: object
+      additionalProperties: false
+      required: [stage, t_s]
+      properties: {stage: {type: string}, t_s: {type: number}}
+    Truth:
+      type: object
+      additionalProperties: false
+      required: [experiment, lifecycle, restoration_role, brain_remediation_under_test]
+      properties:
+        experiment: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/Experiment'}]}
+        lifecycle: {type: array, items: {$ref: '#/components/schemas/Stage'}}
+        restoration_role: {const: EXPERIMENT_RESTORATION}
+        brain_remediation_under_test: {const: 'NO'}
+    TruthView:
+      type: object
+      additionalProperties: false
+      required: [episode_id, case_id, slot, arm, window_start, truth]
+      properties:
+        episode_id: {type: string}
+        case_id: {type: string}
+        slot: {type: string}
+        arm: {type: string, enum: [HEALTHY, CONTROLLED_FAULT]}
+        window_start: {type: string, format: date-time}
+        truth: {$ref: '#/components/schemas/Truth'}
+    Ref:
+      type: object
+      additionalProperties: false
+      required: [kind, name]
+      properties: {kind: {type: string}, name: {type: string}}
+    World:
+      type: object
+      additionalProperties: false
+      required: [world_id, regime, services, datastores, queues, bindings, slot_map]
+      properties:
+        world_id: {type: string}
+        regime: {type: string}
+        services:
+          type: array
+          items: {type: object, additionalProperties: false, required: [name, role, layer], properties: {name: {type: string}, role: {type: string}, layer: {type: integer}}}
+        datastores:
+          type: array
+          items: {type: object, additionalProperties: false, required: [name, kind], properties: {name: {type: string}, kind: {type: string}}}
+        queues:
+          type: array
+          items: {type: object, additionalProperties: false, required: [name, producer, consumer], properties: {name: {type: string}, producer: {type: string}, consumer: {type: string}}}
+        bindings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, source, target]
+            properties:
+              kind: {type: string, enum: [calls, balances_to, reads, writes, produces, consumes, routes_to]}
+              source: {$ref: '#/components/schemas/Ref'}
+              target: {$ref: '#/components/schemas/Ref'}
+        slot_map:
+          type: array
+          items: {type: object, additionalProperties: false, required: [service, slot, target], properties: {service: {type: string}, slot: {type: string}, target: {$ref: '#/components/schemas/Ref'}}}
+    Provenance:
+      type: object
+      additionalProperties: false
+      required: [bundle_id, bundle_kind, synthetic, created_by, brain_partition_seal, evaluator_partition_seal, catalogue, family_table_source, disclosures]
+      properties:
+        bundle_id: {type: string}
+        bundle_kind: {type: string}
+        synthetic: {type: boolean}
+        created_by: {type: string}
+        brain_partition_seal: {type: string}
+        evaluator_partition_seal: {type: string}
+        catalogue: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/CatalogueSource'}]}
+        catalogue_refusal: {type: string}
+        family_table_source: {type: string}
+        disclosures: {type: array, items: {type: string}}
+        export: {$ref: '#/components/schemas/ExportProvenance'}
+
+    # ---------------------------------------------------------------- G2 scientific records (evaluator only)
+    SourceRef:
+      type: object
+      additionalProperties: false
+      required: [path, sha256, schema]
+      properties: {path: {type: string}, sha256: {type: string}, schema: {type: string}}
+    Q01Check:
+      type: object
+      additionalProperties: false
+      required: [id, status]
+      properties:
+        id: {type: string}
+        status: {type: string, enum: [PASS, FAIL, MISSING, NOT_APPLICABLE]}
+        detail: {type: string}
+        values: {type: object, additionalProperties: {type: number}}
+    Q01Verdict:
+      type: object
+      additionalProperties: false
+      required: [schema, contract, outcome, episode_id, tolerances_sha256, checks, reasons, fallback, exceptions, verdict_sha256]
+      properties:
+        schema: {type: string}
+        contract: {type: string, enum: [arena.d9.q01.v1, arena.d9.q01.v2, arena.d9.q01.v3, arena.d9.q01c.v1]}
+        outcome: {type: string, enum: [PASS, REJECT, INCONCLUSIVE]}
+        episode_id: {type: string}
+        actuator_id: {type: string}
+        tolerances_sha256: {type: string}
+        checks: {type: array, items: {$ref: '#/components/schemas/Q01Check'}}
+        reasons: {type: array, items: {type: string}}
+        fallback: {type: boolean}
+        exceptions: {type: array, items: {type: string}}
+        compound:
+          type: object
+          additionalProperties: false
+          required: [scenario]
+          properties:
+            scenario: {type: string}
+            actuators: {type: array, items: {type: string}}
+            dependency_sha256: {type: string}
+            hypotheses: {type: object, additionalProperties: {type: string}}
+        verdict_sha256: {type: string}
+    Q01Record:
+      type: object
+      additionalProperties: false
+      required: [schema, episode_id, verdict, source]
+      properties: {schema: {const: odys.eval.q01.v1}, episode_id: {type: string}, verdict: {$ref: '#/components/schemas/Q01Verdict'}, source: {$ref: '#/components/schemas/SourceRef'}}
+    DQRequirement:
+      type: object
+      additionalProperties: false
+      required: [status, category, reasons]
+      properties:
+        id: {type: string}
+        status: {type: string, enum: [PASS, FAIL, WARN, NOT_APPLICABLE]}
+        category: {type: string, enum: [integrity, evidence, identity, safety, scientific]}
+        reasons: {type: array, items: {type: string}}
+    DQ:
+      type: object
+      additionalProperties: false
+      required: [schema, tool_sha256, kind, arm, seal_ok, technical_outcome, evidence_complete, telemetry_integrity, trainability, trainability_rule,
+        halt, exit_code, requirements, status_counts, training_eligibility, eligibility_reasons, dq_sha256, eligibility_sha256]
+      properties:
+        schema: {type: string}
+        tool_sha256: {type: string}
+        kind: {type: string}
+        arm: {type: string}
+        seal_ok: {type: boolean}
+        technical_outcome: {type: string}
+        arena_gate_disposition: {type: string}
+        evidence_complete: {type: boolean}
+        telemetry_integrity: {type: string}
+        trainability: {type: string, enum: [TRAINABLE, NOT_TRAINABLE, NOT_APPLICABLE]}
+        trainability_rule: {type: string}
+        halt: {type: array, items: {type: string}}
+        exit_code: {type: integer}
+        requirements: {type: array, items: {$ref: '#/components/schemas/DQRequirement'}}
+        status_counts: {type: object, additionalProperties: {type: integer}}
+        training_eligibility: {type: string, enum: [ELIGIBLE, INELIGIBLE, NOT_APPLICABLE]}
+        eligibility_reasons: {type: array, items: {type: string}}
+        stage_seal_sha256: {type: string}
+        dq_sha256: {type: string}
+        eligibility_sha256: {type: string}
+    DQRecord:
+      type: object
+      additionalProperties: false
+      required: [schema, episode_id, dq, sources]
+      properties: {schema: {const: odys.eval.dq.v1}, episode_id: {type: string}, dq: {$ref: '#/components/schemas/DQ'}, sources: {type: array, items: {$ref: '#/components/schemas/SourceRef'}}}
+    FactoryFault:
+      type: object
+      additionalProperties: false
+      required: [fault_id, actuator_id, family_code, target_service, provider_kind, provider_ref, recovery_mode, recovery_intent, expected, params, offset_s, ttl_s, applied_s, removed_s, journal_state, actuation, recovery, effect, recovery_phase, recovery_label]
+      properties:
+        fault_id: {type: string}
+        actuator_id: {type: string}
+        family_code: {type: string}
+        target_service: {type: string}
+        provider_kind: {type: string}
+        provider_ref: {type: string}
+        recovery_mode: {type: string}
+        recovery_intent: {type: string}
+        expected: {type: string}
+        params: {type: array, items: {$ref: '#/components/schemas/Param'}}
+        offset_s: {type: number}
+        ttl_s: {type: number}
+        applied_s: {type: [number, 'null']}
+        removed_s: {type: [number, 'null']}
+        journal_state: {type: string}
+        actuation: {type: string}
+        recovery: {type: string}
+        effect: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/Interval'}]}
+        recovery_phase: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/Interval'}]}
+        recovery_label: {const: Experiment restoration (harness)}
+    FactoryEvent:
+      type: object
+      additionalProperties: false
+      required: [seq, kind, t_s]
+      properties: {seq: {type: integer}, kind: {type: string}, phase: {type: string}, status: {type: string}, t_s: {type: number}}
+    FactoryPhase:
+      type: object
+      additionalProperties: false
+      required: [phase, status]
+      properties: {phase: {type: string}, status: {type: string}}
+    FactoryVerdict:
+      type: object
+      additionalProperties: false
+      required: [baseline, episode_id, execution_validity, failures, fault_manifestation, fault_removed, guard_outcome, injection, missing, recovery, scientific_qualification, seal_sha256, training_eligibility, verdict]
+      properties:
+        baseline: {type: string}
+        episode_id: {type: string}
+        execution_validity: {type: string}
+        failures: {type: array, items: {type: string}}
+        fault_manifestation: {type: string}
+        fault_removed: {type: boolean}
+        guard_outcome: {type: string}
+        injection: {type: string}
+        missing: {type: array, items: {type: string}}
+        recovery: {type: string}
+        scientific_qualification: {type: string}
+        seal_sha256: {type: string}
+        training_eligibility: {type: string}
+        verdict: {type: string}
+    FactorySequenceEval:
+      type: object
+      additionalProperties: false
+      required: [content_sha256, overall, blinding, blinding_note, sealed_before_truth, truth_read_before_seal, intake_sealed_at, sequence_id, sequence_sha256, sequence_binding, decisions, decisions_bound, final_reason, evaluator_tool_sha256, mission_control, first_decision, future_information, leakage_post_seal, recovery, trajectory, post_seal]
+      properties:
+        content_sha256: {type: string}
+        overall: {type: string}
+        blinding: {type: string}
+        blinding_note: {type: string}
+        sealed_before_truth: {type: boolean}
+        truth_read_before_seal: {type: boolean}
+        intake_sealed_at: {type: string}
+        sequence_id: {type: string}
+        sequence_sha256: {type: string}
+        sequence_binding: {type: string, enum: [BOUND, UNBOUND]}
+        decisions: {type: integer}
+        decisions_bound: {type: integer}
+        final_reason: {type: string}
+        evaluator_tool_sha256: {type: string}
+        mission_control: {description: 'lane D measures as recorded'}
+        first_decision: {description: 'lane D first-decision evaluation as recorded'}
+        future_information: {description: as recorded}
+        leakage_post_seal: {description: as recorded}
+        recovery: {description: as recorded}
+        trajectory: {description: as recorded}
+        schema: {type: string, enum: [odys.decision-sequence-eval.5s.v1], description: 'the separately versioned 5 s evaluator; absent for v1'}
+        evaluator_version: {type: string}
+        bound_cadence: {type: string, enum: [15s, 5s]}
+        bound_view_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        post_seal: {$ref: '#/components/schemas/FactoryPostSeal'}
+    FactoryPostSeal:
+      description: 'P5: both post-seal leakage verdicts, each labelled with its version, and which one governed the export (the LEAK-VERDICT-V2 verdict when the bundle carries one, else the evaluation''s recorded leakage_post_seal). Evaluator origin only.'
+      type: object
+      additionalProperties: false
+      required: [governing, statement, recorded, v2]
+      properties:
+        governing: {type: string, enum: [LEAK-VERDICT-V2, RECORDED]}
+        statement: {type: string}
+        recorded:
+          type: object
+          additionalProperties: false
+          required: [version, schema, ok]
+          properties:
+            version: {type: string, description: 'the evaluator that recorded it (DECISION-EVAL-SEQ-v1 or DECISION-EVAL-SEQ-5S-1)'}
+            schema: {type: string}
+            ok: {type: [boolean, 'null'], description: 'leakage_post_seal.ok as recorded; null when unreadable'}
+        v2: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/FactoryPostSealV2'}]}
+    FactoryPostSealV2:
+      description: 'the accepted LEAK-VERDICT-V2 verdict (docs/odys-integration/LEAK-VERDICT-V2-PREREGISTRATION.md)'
+      type: object
+      additionalProperties: false
+      required: [schema, rule_version, ok, status, governance_coverage, content_sha256]
+      properties:
+        schema: {const: odys.post-seal-leakage.v2}
+        rule_version: {const: LEAK-VERDICT-V2}
+        ok: {type: boolean}
+        status: {type: string, enum: [PASS, LEAK, NOT_VERIFIED]}
+        governance_coverage: {type: string, enum: [VERIFIED, NOT_APPLICABLE, NOT_VERIFIED]}
+        content_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+    FactoryEpisodeView:
+      type: object
+      additionalProperties: false
+      required: [schema, episode_id, arena_episode_id, experiment_id, execution_mode, outcome, workflow_status, profile, seed, data_label, window_start, window_s, scenario, faults, lifecycle, phases, verdict, episode_result, fault_manifestation, cleanup_status, guard_cleanup_verified, restoration_role, brain_remediation_under_test, remediation_status, remediation_reason, dataset_disposition, dataset_reasons, training_eligibility, scientific_qualification, q01, dq, sequence_evaluation, governance, sources]
+      properties:
+        schema: {const: odys.eval.factory-episode.v1}
+        episode_id: {type: string}
+        arena_episode_id: {type: string}
+        experiment_id: {type: string}
+        execution_mode: {type: string}
+        outcome: {type: string}
+        workflow_status: {type: string}
+        profile: {type: string}
+        seed: {type: string}
+        data_label: {type: string, enum: [REPLAY OF FRESH LIVE EXPERIMENT, REPLAY (development), SYNTHETIC TEST FIXTURE, REPLAY OF RESHAPED EPISODES (NOT AN INSTALLED RELEASE)]}
+        window_start: {type: string, format: date-time}
+        window_s: {type: number}
+        brain_plane_5s:
+          description: 'the dual-cadence Brain plane as the dataset record states it: ARCHIVED (exported) or the recorded reason there is no exported 5 s view; absent for a 72427b7 record'
+          type: object
+          additionalProperties: false
+          required: [status, exported]
+          properties:
+            status: {type: string, enum: [ARCHIVED, WITHHELD, NOT_READ, READ_FAILED, THIN_MISMATCH, BUILD_REFUSED, DROPPED_ARCHIVE_CONTRACT, DROPPED_READER_REFUSED, READ_TIMEOUT]}
+            sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+            exported: {type: boolean}
+            withheld: {type: string, enum: [PACK_REFUSED, PACK_NOT_NAMED_BY_RECORD, PACK_NO_5S_VIEW, POST_SEAL_NOT_VERIFIED], description: 'why an ARCHIVED 5 s view was withheld from the Brain partition (the evidence pack did not export it, or no lane D post-seal verdict covers it)'}
+            withheld_reason: {type: string, description: "the chain's recorded reason (evaluator side only)"}
+        episode_id_5s: {type: string, pattern: '^ep-[0-9a-f]{20}$'}
+        evidence_label: {type: string, maxLength: 160, description: 'the operator provenance label of the evidence source (odys-export --evidence-label)'}
+        brainview_sha256: {type: string, pattern: '^[0-9a-f]{64}$', description: 'the archive 15 s view (dataset record brainview_sha256), kept as provenance'}
+        scenario:
+          type: object
+          additionalProperties: false
+          required: [scenario, key, families, compound, campaign_id, campaign_result, attempt, pack_kind]
+          properties:
+            scenario: {type: string}
+            key: {type: string}
+            families: {type: array, items: {type: string}}
+            compound: {description: the scenario's compound as recorded (null for a single family)}
+            campaign_id: {type: string}
+            campaign_result: {type: string}
+            attempt: {type: integer}
+            pack_kind: {type: string}
+        faults: {type: array, items: {$ref: '#/components/schemas/FactoryFault'}}
+        lifecycle: {type: array, items: {$ref: '#/components/schemas/FactoryEvent'}}
+        phases: {type: array, items: {$ref: '#/components/schemas/FactoryPhase'}}
+        verdict: {$ref: '#/components/schemas/FactoryVerdict'}
+        episode_result: {type: string}
+        fault_manifestation: {type: string}
+        cleanup_status: {type: string}
+        guard_cleanup_verified: {type: boolean}
+        restoration_role: {const: EXPERIMENT_RESTORATION}
+        brain_remediation_under_test: {type: string}
+        remediation_status: {type: string}
+        remediation_reason: {type: string}
+        dataset_disposition: {type: string}
+        dataset_reasons: {type: array, items: {type: string}}
+        training_eligibility: {type: string}
+        scientific_qualification: {type: string}
+        q01: {type: string}
+        dq: {type: string}
+        sequence_evaluation: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/FactorySequenceEval'}]}
+        governance:
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              additionalProperties: false
+              required: [sequence_id, content_sha256, ledger_head]
+              properties: {sequence_id: {type: string}, content_sha256: {type: string}, ledger_head: {type: string}}
+        sources: {type: array, items: {$ref: '#/components/schemas/SourceRef'}}
+    Interval:
+      type: object
+      additionalProperties: false
+      required: [from_s, to_s, stop_reason]
+      properties: {from_s: {type: number}, to_s: {type: number}, stop_reason: {type: string}, criterion: {type: string}}
+    FaultPhase:
+      type: object
+      additionalProperties: false
+      required: [fault_id, applied_s, cleared_s, effect, recovery, recovery_label]
+      properties:
+        fault_id: {type: string}
+        applied_s: {type: [number, 'null']}
+        cleared_s: {type: [number, 'null']}
+        effect: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/Interval'}]}
+        recovery: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/Interval'}]}
+        recovery_anchor: {type: string}
+        recovery_label: {const: Experiment restoration (harness)}
+    PhasesRecord:
+      type: object
+      additionalProperties: false
+      required: [schema, episode_id, window_start, baseline, observation, faults, disposition, reasons, source]
+      properties:
+        schema: {const: odys.eval.phases.v1}
+        episode_id: {type: string}
+        window_start: {type: string, format: date-time}
+        baseline: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/Interval'}]}
+        observation: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/Interval'}]}
+        faults: {type: array, items: {$ref: '#/components/schemas/FaultPhase'}}
+        disposition: {type: string}
+        reasons: {type: array, items: {type: string}}
+        recovery_class: {type: string}
+        source: {$ref: '#/components/schemas/SourceRef'}
+    ScientificSeries:
+      type: object
+      additionalProperties: false
+      required: [name, labels, t_s, v]
+      properties:
+        name: {type: string}
+        labels: {type: object, additionalProperties: {type: string}}
+        t_s: {type: array, items: {type: number}}
+        v: {type: array, items: {type: [number, 'null']}}
+    MetricsRecord:
+      type: object
+      additionalProperties: false
+      required: [schema, episode_id, window_start, step_s, series, sources]
+      properties:
+        schema: {const: odys.eval.metrics.v1}
+        episode_id: {type: string}
+        window_start: {type: string, format: date-time}
+        step_s: {type: number}
+        series: {type: array, items: {$ref: '#/components/schemas/ScientificSeries'}}
+        sources: {type: array, items: {$ref: '#/components/schemas/SourceRef'}}
+    GuardTick:
+      type: object
+      additionalProperties: false
+      required: [t_s, phase, observed, breaching]
+      properties: {t_s: {type: number}, phase: {type: string}, observed: {type: object, additionalProperties: {type: number}}, breaching: {type: array, items: {type: string}}}
+    GuardRecord:
+      type: object
+      additionalProperties: false
+      required: [schema, episode_id, outcome, cleanup_verified, ledger_head_sha256, records, stages, ticks, sources]
+      properties:
+        schema: {const: odys.eval.guard.v1}
+        episode_id: {type: string}
+        outcome: {type: string}
+        cleanup_verified: {type: boolean}
+        ledger_head_sha256: {type: string}
+        records: {type: integer}
+        stages: {type: array, items: {type: string}}
+        ticks: {type: array, items: {$ref: '#/components/schemas/GuardTick'}}
+        sources: {type: array, items: {$ref: '#/components/schemas/SourceRef'}}
+    CaseRecordSlot:
+      type: object
+      additionalProperties: false
+      required: [slot, episode_id, arena_episode_id, episode_mode, category, local_research_verdict, external_dq, unmet]
+      properties:
+        slot: {type: string}
+        episode_id: {type: string}
+        arena_episode_id: {type: string}
+        episode_mode: {type: string}
+        category: {type: string}
+        q01_outcome: {type: string}
+        local_research_verdict: {description: recorded verbatim}
+        external_dq: {description: recorded verbatim}
+        unmet: {description: recorded verbatim}
+    SelectionDisclosure:
+      type: object
+      additionalProperties: false
+      required: [schema, campaign, statement, disclosure_sha256, record_sha256, entries]
+      properties:
+        schema: {type: string}
+        campaign: {type: string}
+        statement: {type: string}
+        disclosure_sha256: {type: string}
+        record_sha256: {type: string}
+        entries: {type: array, items: {description: recorded verbatim}}
+    CaseRecord:
+      type: object
+      additionalProperties: false
+      required: [schema, case_id, campaign, family, code, release, verdict, halt, slots, canonical_admission, sources]
+      properties:
+        schema: {const: odys.eval.case.v1}
+        case_id: {type: string}
+        campaign: {type: string}
+        family: {type: string}
+        code: {type: string}
+        release: {type: string}
+        verdict: {type: string}
+        halt: {description: recorded verbatim}
+        slots: {type: array, items: {$ref: '#/components/schemas/CaseRecordSlot'}}
+        canonical_admission: {type: string}
+        disclosure: {$ref: '#/components/schemas/SelectionDisclosure'}
+        sources: {type: array, items: {$ref: '#/components/schemas/SourceRef'}}
+    ExportCheck:
+      type: object
+      additionalProperties: false
+      required: [check, result]
+      properties: {check: {type: string}, result: {type: string}, detail: {type: string}}
+    ExportProvenance:
+      type: object
+      additionalProperties: false
+      required: [schema, bundle_kind, kind_reason, synthetic_signatures, exporter, classification_sha256, sources, archives, stage_seals, checks, oracle, real_production_parity, approval]
+      properties:
+        schema: {const: odys.eval.provenance.v1}
+        export_kind: {type: string, enum: [FACTORY_V2_EPISODE]}
+        bundle_kind: {type: string, enum: [SYNTHETIC_TEST, SEALED_EXPORT]}
+        kind_reason: {type: string}
+        synthetic_signatures: {type: array, items: {type: string}}
+        exporter: {type: string}
+        classification_sha256: {type: string}
+        sources: {type: array, items: {$ref: '#/components/schemas/SourceRef'}}
+        archives:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [episode_id, arena_episode_id, archive_sha256, truth_seal, brainview_sha256, members]
+            properties:
+              episode_id: {type: string}
+              arena_episode_id: {type: string}
+              archive_sha256: {type: string}
+              truth_seal: {type: string}
+              brainview_sha256: {type: string}
+              members: {type: integer}
+        stage_seals: {type: array, items: {$ref: '#/components/schemas/ExportCheck'}}
+        checks: {type: array, items: {$ref: '#/components/schemas/ExportCheck'}}
+        oracle:
+          type: object
+          additionalProperties: false
+          required: [status, results]
+          properties:
+            status: {type: string, enum: [PASS, NOT_RUN]}
+            arena_revision: {type: string}
+            arena_tree: {type: string, description: git tree id of the arena source the oracle was built from (ORACLE.json)}
+            record_sha256: {type: string, description: sha256 of the exact ORACLE.json build record beside the oracle binaries}
+            binaries: {type: object, additionalProperties: {type: string}}
+            results: {type: array, items: {$ref: '#/components/schemas/ExportCheck'}}
+            results_sha256: {type: string, description: "sha256(\"odys.oracle-parity.v1\\0\" + canonical(results)); the digest a release binding commits to"}
+        real_production_parity: {type: string}
+        approval:
+          description: >-
+            Operator approval of the export (odys.evidence-approval.v1). VERIFIED means the Ed25519 signature verified
+            against the operator trust anchor and every binding matched the verified source. It is an operator
+            attestation, never proof that the evidence is genuine.
+          type: object
+          additionalProperties: false
+          required: [status, statement]
+          properties:
+            status: {type: string, enum: [VERIFIED, NOT_PROVIDED]}
+            approval_id: {type: string}
+            key_id: {type: string}
+            key_purpose: {type: string, enum: [OPERATOR, TEST]}
+            operator: {type: string}
+            approval_sha256: {type: string}
+            trust_anchor_sha256: {type: string}
+            expires_at: {type: string}
+            statement: {type: string}
+
+    # ---------------------------------------------------------------- ODYS contract records (both servers)
+    ODYSDataState: {type: string, enum: [REPLAY, SHADOW, SYNTHETIC]}
+    ODYSSHA: {type: string, pattern: '^[0-9a-f]{64}$'}
+    ODYSContractRecord:
+      description: A verified record of a shared ODYS contract (contracts/schemas), exactly as sealed. Schema, cross-field rules and seal were checked server-side.
+      type: object
+    ODYSRecordRef:
+      type: object
+      additionalProperties: false
+      required: [contract, record_id, content_sha256, seal_status, data_state]
+      properties:
+        contract: {type: string, enum: [odys.model.features.v1, odys.model.score.v1, odys.decision.v2, odys.investigation.trace.v1, odys.decision.sequence.v1]}
+        record_id: {type: string}
+        content_sha256: {$ref: '#/components/schemas/ODYSSHA'}
+        seal_status: {const: VERIFIED}
+        data_state: {$ref: '#/components/schemas/ODYSDataState'}
+        source_data_state: {type: string, enum: [REPLAY, SYNTHETIC]}
+    ODYSRefusal:
+      type: object
+      additionalProperties: false
+      description: A refused record, named by id (when its shape was verified far enough to read one) and by the sha256 of its bytes; file paths are never served.
+      required: [record_id, file_sha256, contract, code, problems]
+      properties:
+        record_id: {type: string, description: empty when no id could be read, and always for an evaluator-shaped record}
+        file_sha256: {type: string}
+        contract: {type: string}
+        code: {type: string, enum: [NOT_STRICT_JSON, EVALUATOR_RECORD_REFUSED, BRAINVIEW_NOT_VIA_REPLAY_INDEX, UNKNOWN_SCHEMA, SCHEMA_INVALID,
+          CONTRACT_RULES_FAILED, SEAL_MISMATCH, UNVERIFIED_SEAL, DATA_STATE_RESERVED, SYNTHETIC_NOT_ALLOWED, REPLAY_SOURCE_NOT_BOUND,
+          DUPLICATE_RECORD, DUPLICATE_RECORD_ID, RECORD_TOO_LARGE, RECORD_UNREADABLE, LEAKAGE_PRECHECK_NOT_PASS, BRAINVIEW_UNREADABLE,
+          BRAINVIEW_TOO_LARGE, BRAINVIEW_SHA256_MISMATCH, BRAINVIEW_INVALID, VIEW_NOT_REPLAY]}
+        problems: {type: array, items: {type: string}}
+    ODYSBrainViewRef:
+      type: object
+      additionalProperties: false
+      required: [episode_id, sha256, bytes, data_state, window, completeness, counts, reduced, origin, display_label, pack_kind, shape, index,
+        arena_check]
+      properties:
+        episode_id: {type: string, pattern: '^(ep-[0-9a-f]{20}|d9fx-[0-9a-f]{16}(-[a-z0-9]{1,16})?|d9rc-[0-9a-f]{16}(-[a-z0-9-]{1,24})?)$'}
+        display_label: {type: string, enum: [REPLAY OF FRESH LIVE EXPERIMENT, REPLAY (development), HISTORICAL FIXTURE, REDUCED TEST FIXTURE, SYNTHETIC TEST FIXTURE, REPLAY OF RESHAPED EPISODES (NOT AN INSTALLED RELEASE)]}
+        pack_kind: {type: string}
+        evidence_label: {type: string, maxLength: 160, description: 'a bundle index: the operator provenance label of the evidence source (odys-export --evidence-label)'}
+        shape: {type: string, enum: [ARENA_72427B7, RC_5S_EB3F29D7]}
+        origin:
+          type: string
+          enum: [FACTORY_SEALED_VIEW, FACTORY_P6_REDUCED_FIXTURE, DAY9_CUSTODY_5S_FIXTURE, SYNTHETIC_FIXTURE]
+          description: what the vouching index says the view is; a DAY9_CUSTODY_5S_FIXTURE is a historical Day 9 custody fixture, not a Factory episode
+        sha256: {$ref: '#/components/schemas/ODYSSHA'}
+        bytes: {type: integer, minimum: 0}
+        data_state: {type: string, enum: [REPLAY, SYNTHETIC], description: 'SYNTHETIC only for the view of a labelled synthetic bundle (never REPLAY)'}
+        window: {type: object, additionalProperties: false, required: [start, end], properties: {start: {type: string}, end: {type: string}}}
+        completeness:
+          type: object
+          additionalProperties: false
+          required: [logs, metrics, traces, kubernetes]
+          properties: {logs: {type: string}, metrics: {type: string}, traces: {type: string}, kubernetes: {type: string}}
+        counts:
+          type: object
+          additionalProperties: false
+          required: [logs, metrics, spans, pods, deployments, events]
+          properties:
+            logs: {type: integer}
+            metrics: {type: integer}
+            spans: {type: integer}
+            pods: {type: integer}
+            deployments: {type: integer}
+            events: {type: integer}
+        reduced: {type: boolean}
+        full_sha256: {$ref: '#/components/schemas/ODYSSHA'}
+        index:
+          type: object
+          additionalProperties: false
+          required: [kind, file, sha256]
+          properties:
+            kind: {type: string, enum: [odys.evidence-pack.brain-index.v1, factory-v2.p6-fixture-provenance, odys.models.fixture-index.v1,
+              odys.models.fixture-index.v2, odys.bundle.brain-index.v1]}
+            file: {type: string}
+            sha256: {$ref: '#/components/schemas/ODYSSHA'}
+        arena_check: {type: string, enum: [VERIFIED, NOT_CANONICAL]}
+        arena_detail: {type: string}
+    ODYSRecordIndex:
+      type: object
+      additionalProperties: false
+      required: [records, refusals, brainviews, set_sha256]
+      properties:
+        records: {type: array, items: {$ref: '#/components/schemas/ODYSRecordRef'}}
+        refusals: {type: array, items: {$ref: '#/components/schemas/ODYSRefusal'}}
+        brainviews: {type: array, items: {$ref: '#/components/schemas/ODYSBrainViewRef'}}
+        set_sha256: {$ref: '#/components/schemas/ODYSSHA'}
+    ODYSDecisionSummary:
+      type: object
+      additionalProperties: false
+      required: [decision_id, incident_id, episode_ref, data_state, mode, decided_at, outcome, selected_action, confidence, evidence_grade,
+        policy_result, leading_hypothesis, content_sha256, trace_binding]
+      properties:
+        decision_id: {type: string}
+        incident_id: {type: string}
+        episode_ref: {type: string}
+        data_state: {type: string, enum: [REPLAY, SYNTHETIC]}
+        mode: {type: string, enum: [OBSERVE, SHADOW]}
+        decided_at: {type: string}
+        outcome: {type: string, enum: [RECOMMEND, REFUSE, NO_ACTION_NEEDED, INSUFFICIENT_EVIDENCE]}
+        selected_action: {type: string}
+        confidence: {type: number}
+        evidence_grade: {type: string}
+        policy_result: {type: string}
+        leading_hypothesis: {type: string}
+        content_sha256: {$ref: '#/components/schemas/ODYSSHA'}
+        trace_binding: {type: string, enum: [BOUND, INVALID, NOT_LOADED]}
+    ODYSBinding:
+      type: object
+      additionalProperties: false
+      required: [sha256, status, record_id, data_state]
+      properties:
+        sha256: {type: string}
+        status: {type: string, enum: [BOUND, NOT_LOADED]}
+        record_id: {type: string}
+        data_state: {type: string}
+    ODYSTraceBinding:
+      type: object
+      additionalProperties: false
+      required: [status, sha256, data_state, problems, record]
+      properties:
+        status: {type: string, enum: [BOUND, INVALID, NOT_LOADED]}
+        sha256: {type: string}
+        data_state: {type: string}
+        problems: {type: array, items: {type: string}}
+        record: {oneOf: [{$ref: '#/components/schemas/ODYSContractRecord'}, {type: 'null'}]}
+    ODYSEvidenceLink:
+      type: object
+      additionalProperties: false
+      required: [evidence_id, kind, source_sha256, json_pointer, summary, source_kind, source_state, status, bytes, value]
+      properties:
+        evidence_id: {type: string}
+        kind: {type: string}
+        source_sha256: {type: string}
+        json_pointer: {type: string}
+        summary: {type: string}
+        source_kind: {type: string}
+        source_state: {type: string}
+        status: {type: string, enum: [RESOLVED, NOT_FOUND, TOO_LARGE, SOURCE_NOT_LOADED, SOURCE_INTEGRITY_FAILED]}
+        bytes: {type: integer, minimum: 0}
+        value: {description: the exact JSON at json_pointer of the verified source (RESOLVED only; otherwise null)}
+    ODYSDecisionView:
+      type: object
+      additionalProperties: false
+      required: [summary, record, trace, evidence, inputs, revision2, admission, governance]
+      properties:
+        summary: {$ref: '#/components/schemas/ODYSDecisionSummary'}
+        record: {$ref: '#/components/schemas/ODYSContractRecord'}
+        trace: {$ref: '#/components/schemas/ODYSTraceBinding'}
+        evidence: {type: array, items: {$ref: '#/components/schemas/ODYSEvidenceLink'}}
+        inputs:
+          type: object
+          additionalProperties: false
+          required: [brainview, features, scores]
+          properties:
+            brainview: {$ref: '#/components/schemas/ODYSBinding'}
+            features: {type: array, items: {$ref: '#/components/schemas/ODYSBinding'}}
+            scores: {type: array, items: {$ref: '#/components/schemas/ODYSBinding'}}
+        revision2: {$ref: '#/components/schemas/ODYSDecisionRevision2'}
+        admission: {$ref: '#/components/schemas/ODYSScoreAdmission'}
+        governance: {oneOf: [{$ref: '#/components/schemas/ODYSGovernanceVerdict'}, {type: 'null'}]}
+    ODYSSubject:
+      type: object
+      additionalProperties: false
+      required: [kind, id]
+      properties: {kind: {type: string, enum: [SERVICE, VIEW]}, id: {type: string}}
+    ODYSAdmissionEntry:
+      type: object
+      additionalProperties: false
+      description: One score record run through Mission Control's port of the contract admission gate (contracts.score_admission) for one decision.
+      required: [score_sha256, score_id, stream_id, status, subject, window, observed_through, gate, detail, selected, used_by_brain, brain_rejection,
+        brain_detail, agreement]
+      properties:
+        score_sha256: {type: string}
+        score_id: {type: string}
+        stream_id: {type: string}
+        status: {type: string}
+        subject: {oneOf: [{$ref: '#/components/schemas/ODYSSubject'}, {type: 'null'}]}
+        window: {oneOf: [{type: object, additionalProperties: false, required: [from, to], properties: {from: {type: string}, to: {type: string}}}, {type: 'null'}]}
+        observed_through: {type: string}
+        gate: {type: string, enum: [ADMITTED, CUTOFF_UNKNOWN, NOT_LOADED, SCHEMA_OR_RULES_INVALID, SEAL_INVALID, UNBOUND, VIEW_MISMATCH, EPISODE_MISMATCH,
+          SUBJECT_MISMATCH, WINDOW_OUTSIDE_VIEW, FUTURE_DATA, STALE, DATA_STATE_INCOMPATIBLE, ARTIFACT_UNVERIFIED,
+            EXPERIMENTAL_SHADOW_NOT_DECISION_EVIDENCE]}
+        detail: {type: string}
+        selected: {type: boolean, description: the admitted record whose window ends last, per stream and subject (select_scores)}
+        used_by_brain: {type: boolean}
+        brain_rejection: {type: string}
+        brain_detail: {type: string}
+        agreement: {type: string, enum: [AGREES, DISAGREES, BRAIN_PARAMETER, NOT_RECOMPUTED, NOT_CONSIDERED, PRE_GATE]}
+    ODYSScoreAdmission:
+      type: object
+      additionalProperties: false
+      required: [status, cutoff, data_state, admitted, refused, not_evaluable, disagreements, entries, truncated]
+      properties:
+        status: {type: string, enum: [EVALUATED, CUTOFF_UNKNOWN]}
+        cutoff: {type: string}
+        data_state: {type: string}
+        admitted: {type: integer}
+        refused: {type: integer}
+        not_evaluable: {type: integer}
+        disagreements: {type: integer}
+        entries: {type: array, items: {$ref: '#/components/schemas/ODYSAdmissionEntry'}}
+        truncated: {type: integer}
+    ODYSDecisionChanges:
+      type: object
+      additionalProperties: false
+      required: [leading_before, leading_after, diagnosis_changed, outcome_before, outcome_after, action_before, action_after, reasons]
+      properties:
+        leading_before: {type: string}
+        leading_after: {type: string}
+        diagnosis_changed: {type: boolean}
+        outcome_before: {type: string}
+        outcome_after: {type: string}
+        action_before: {type: string}
+        action_after: {type: string}
+        reasons:
+          type: array
+          items: {type: object, additionalProperties: false, required: [text, evidence_ids], properties: {text: {type: string}, evidence_ids: {type: array, items: {type: string}}}}
+    ODYSDecisionRevision2:
+      type: object
+      additionalProperties: false
+      required: [present, data_cutoff, expires_at, index, trigger, final, final_reason, changes, sequence_id]
+      properties:
+        present: {type: boolean}
+        data_cutoff: {type: string}
+        expires_at: {type: string}
+        index: {type: [integer, 'null']}
+        trigger: {type: string}
+        final: {type: boolean}
+        final_reason: {type: string}
+        changes: {oneOf: [{$ref: '#/components/schemas/ODYSDecisionChanges'}, {type: 'null'}]}
+        sequence_id: {type: string}
+    ODYSHypothesisBrief:
+      type: object
+      additionalProperties: false
+      required: [hypothesis_id, mechanism, statement, suspected_component, posterior, status]
+      properties:
+        hypothesis_id: {type: string}
+        mechanism: {type: string}
+        statement: {type: string}
+        suspected_component: {type: string}
+        posterior: {type: number}
+        status: {type: string}
+    ODYSSequenceStep:
+      type: object
+      additionalProperties: false
+      required: [index, decision_id, decision_sha256, data_cutoff, trigger, outcome, loaded, decided_at, expires_at, leading, hypotheses, selected_action,
+        selected_action_key, confidence, evidence_grade, policy_result, changes, final, final_reason, scores_admitted, scores_refused, governance]
+      properties:
+        index: {type: integer}
+        decision_id: {type: string}
+        decision_sha256: {type: string}
+        data_cutoff: {type: string}
+        trigger: {type: string, enum: [DETECTION, SCHEDULED_REASSESSMENT]}
+        outcome: {type: string}
+        loaded: {type: boolean}
+        decided_at: {type: string}
+        expires_at: {type: string}
+        leading: {oneOf: [{$ref: '#/components/schemas/ODYSHypothesisBrief'}, {type: 'null'}]}
+        hypotheses: {type: integer}
+        selected_action: {type: string}
+        selected_action_key: {type: string}
+        confidence: {type: [number, 'null']}
+        evidence_grade: {type: string}
+        policy_result: {type: string}
+        changes: {oneOf: [{$ref: '#/components/schemas/ODYSDecisionChanges'}, {type: 'null'}]}
+        final: {type: boolean}
+        final_reason: {type: string}
+        scores_admitted: {type: integer}
+        scores_refused: {type: integer}
+        governance: {type: string}
+    ODYSSequenceSummary:
+      type: object
+      additionalProperties: false
+      required: [sequence_id, incident_id, episode_ref, brainview_sha256, data_state, mode, final_reason, decisions, binding, problems, schedule,
+        brain_name, brain_version, source_git_sha, content_sha256]
+      properties:
+        sequence_id: {type: string}
+        incident_id: {type: string}
+        episode_ref: {type: string}
+        brainview_sha256: {type: string}
+        data_state: {type: string, enum: [REPLAY, SYNTHETIC]}
+        mode: {type: string}
+        final_reason: {type: string}
+        decisions: {type: integer}
+        binding: {type: string, enum: [BOUND, INVALID, INCOMPLETE]}
+        problems: {type: array, items: {type: string}}
+        schedule:
+          type: object
+          additionalProperties: false
+          required: [detection, reassess_every_s, max_reassessments, horizon_s, resolution_rule, policy_sha256]
+          properties:
+            detection: {type: string}
+            reassess_every_s: {type: number}
+            max_reassessments: {type: integer}
+            horizon_s: {type: number}
+            resolution_rule: {type: string}
+            policy_sha256: {type: string}
+        brain_name: {type: string}
+        brain_version: {type: string}
+        source_git_sha: {type: string}
+        content_sha256: {$ref: '#/components/schemas/ODYSSHA'}
+    ODYSSequenceView:
+      type: object
+      additionalProperties: false
+      required: [summary, steps]
+      properties:
+        summary: {$ref: '#/components/schemas/ODYSSequenceSummary'}
+        steps: {type: array, items: {$ref: '#/components/schemas/ODYSSequenceStep'}}
+    ODYSGovernanceRule:
+      type: object
+      additionalProperties: false
+      required: [rule, result, detail]
+      properties: {rule: {type: string}, result: {type: string, enum: [PASS, FAIL, NOT_APPLICABLE]}, detail: {type: string}}
+    ODYSGovernanceVerdict:
+      type: object
+      additionalProperties: false
+      description: Allowlisted projection of one stamp-verified odys.governance.verdict.v1 bound by seal to a verified decision.
+      required: [verdict_sha256, decision_id, decision_sha256, incident_id, data_state, result, disposition, effective_mode, execution, action, approval_required,
+        approval_supplied, rules, refusals, policy_id, policy_version, config_sha256, evaluated_at, ledger_seq, ledger_sha256, budgets]
+      properties:
+        verdict_sha256: {type: string}
+        decision_id: {type: string}
+        decision_sha256: {type: string}
+        incident_id: {type: string}
+        data_state: {type: string}
+        result: {type: string, enum: [ALLOWED, REFUSED]}
+        disposition: {type: string}
+        effective_mode: {type: string}
+        execution: {type: string}
+        action:
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              additionalProperties: false
+              required: [action_id, kind, target, refused, blast_radius_pods, blast_radius_services]
+              properties:
+                action_id: {type: string}
+                kind: {type: string}
+                target: {type: string}
+                refused: {type: boolean}
+                blast_radius_pods: {type: integer}
+                blast_radius_services: {type: integer}
+        approval_required: {type: boolean}
+        approval_supplied: {type: boolean}
+        rules: {type: array, items: {$ref: '#/components/schemas/ODYSGovernanceRule'}}
+        refusals: {type: array, items: {$ref: '#/components/schemas/ODYSGovernanceRule'}}
+        policy_id: {type: string}
+        policy_version: {type: integer}
+        config_sha256: {type: string}
+        evaluated_at: {type: string}
+        ledger_seq: {type: integer}
+        ledger_sha256: {type: string}
+        budgets:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [budget_id, scope, limit, consumed]
+            properties: {budget_id: {type: string}, scope: {type: string}, limit: {type: number}, consumed: {type: number}}
+    ODYSGovernanceSet:
+      type: object
+      additionalProperties: false
+      required: [verdicts, refusals]
+      properties:
+        verdicts: {type: array, items: {$ref: '#/components/schemas/ODYSGovernanceVerdict'}}
+        refusals:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [record_id, file_sha256, contract, code, problems]
+            properties:
+              record_id: {type: string}
+              file_sha256: {type: string}
+              contract: {const: odys.governance.verdict.v1}
+              code: {type: string, enum: [NOT_STRICT_JSON, UNVERIFIED_SEAL, UNKNOWN_SCHEMA, RECORD_UNREADABLE, GOVERNANCE_MALFORMED, GOVERNANCE_STAMP_MISMATCH,
+                GOVERNANCE_DECISION_NOT_LOADED, GOVERNANCE_SUPERSEDED]}
+              problems: {type: array, items: {type: string}}
+    ODYSWorldBucket:
+      type: object
+      additionalProperties: false
+      required: [requests, errors, p95_ms]
+      properties: {requests: {type: integer}, errors: {type: integer}, p95_ms: {type: [number, 'null']}}
+    ODYSWorldService:
+      type: object
+      additionalProperties: false
+      required: [service, role, requests, errors, error_rate, p50_ms, p95_ms, buckets, pods, pods_ready, restarts, revision, datastores, events, symptoms,
+        peak_error_bucket, first_bucket_p95_ms, peak_bucket_p95_ms, application]
+      properties:
+        service: {type: string}
+        role: {type: string}
+        requests: {type: integer}
+        errors: {type: integer}
+        error_rate: {type: [number, 'null']}
+        p50_ms: {type: [number, 'null']}
+        p95_ms: {type: [number, 'null']}
+        buckets: {type: array, items: {$ref: '#/components/schemas/ODYSWorldBucket'}}
+        pods: {type: integer}
+        pods_ready: {type: integer}
+        restarts: {type: integer}
+        revision: {type: [integer, 'null']}
+        datastores:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [slot, kind, ops, errors]
+            properties: {slot: {type: string}, kind: {type: string}, ops: {type: integer}, errors: {type: integer}}
+        events:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [at, type, reason, count]
+            properties: {at: {type: string}, type: {type: string}, reason: {type: string}, count: {type: integer}}
+        symptoms: {type: array, items: {type: string, enum: [ERRORS_OBSERVED, PODS_NOT_READY, CONTAINER_RESTARTS, WARNING_EVENTS]}}
+        peak_error_bucket: {type: [integer, 'null']}
+        first_bucket_p95_ms: {type: [number, 'null']}
+        peak_bucket_p95_ms: {type: [number, 'null']}
+        application: {type: boolean}
+    ODYSReplayWorld:
+      type: object
+      additionalProperties: false
+      required: [episode_id, brainview_sha256, window, bucket_s, services, edges, kubernetes_covered_from, definitions]
+      properties:
+        episode_id: {type: string}
+        brainview_sha256: {$ref: '#/components/schemas/ODYSSHA'}
+        window: {type: object, additionalProperties: false, required: [start, end], properties: {start: {type: string}, end: {type: string}}}
+        bucket_s: {type: number}
+        services: {type: array, items: {$ref: '#/components/schemas/ODYSWorldService'}}
+        edges:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [from, to, kind, calls, errors]
+            properties: {from: {type: string}, to: {type: string}, kind: {type: string, enum: [SYNC, ASYNC]}, calls: {type: integer}, errors: {type: integer}}
+        kubernetes_covered_from: {type: string}
+        definitions: {type: array, items: {type: string}}
+    ODYSStreamSubject:
+      type: object
+      additionalProperties: false
+      required: [stream_id, subject_kind, subject_id, bound, episode_ref, brainview_sha256, records, scored, not_scoreable, latest_score_id, latest_sha256,
+        status, reason, detail, score, threshold, verdict, window_from, window_to, observed_through, missing_fraction, cadence_ok, source_data_state, points]
+      properties:
+        stream_id: {type: string}
+        subject_kind: {type: string, enum: [SERVICE, VIEW, UNBOUND]}
+        subject_id: {type: string}
+        bound: {type: boolean}
+        episode_ref: {type: string}
+        brainview_sha256: {type: string}
+        records: {type: integer}
+        scored: {type: integer}
+        not_scoreable: {type: integer}
+        latest_score_id: {type: string}
+        latest_sha256: {type: string}
+        status: {type: string, enum: [SCORED, NOT_SCOREABLE]}
+        reason: {type: string}
+        detail: {type: string}
+        score: {type: [number, 'null']}
+        threshold: {type: [number, 'null']}
+        verdict: {type: string}
+        window_from: {type: string}
+        window_to: {type: string}
+        observed_through: {type: string}
+        missing_fraction: {type: number}
+        cadence_ok: {type: boolean}
+        source_data_state: {type: string}
+        points:
+          description: every verified score record of this stream and subject in window order (the anomaly-score timeline); NOT_SCOREABLE records have a null score and their reason
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [window_to, status, reason, score, verdict]
+            properties:
+              window_to: {type: string}
+              status: {type: string, enum: [SCORED, NOT_SCOREABLE]}
+              reason: {type: string}
+              score: {type: [number, 'null']}
+              verdict: {type: string}
+    ODYSStreamStatus:
+      type: object
+      additionalProperties: false
+      required: [stream_id, status, reason, detail, parity, records, scored, not_scoreable, latest_score_id, score, threshold, verdict,
+        artifact_hash_verified, missing_fraction, cadence_ok, runtime, data_state, source_data_state]
+      properties:
+        stream_id: {type: string, enum: [M1, M2, M3, M4, M5-D01, M5-D02]}
+        status: {type: string, enum: [SCORED, NOT_SCOREABLE, NO_RECORD]}
+        reason: {type: string}
+        detail: {type: string}
+        # M5_SHADOW_COMPUTATIONAL_PARITY: SHADOW only, never golden parity; detail carries the limitations
+        parity: {type: string, enum: [UNVERIFIED, FAILED, PRODUCER_ATTESTED, M5_SHADOW_COMPUTATIONAL_PARITY, NOT_REPORTED]}
+        records: {type: integer}
+        scored: {type: integer}
+        not_scoreable: {type: integer}
+        latest_score_id: {type: string}
+        score: {type: [number, 'null']}
+        threshold: {type: [number, 'null']}
+        verdict: {type: string}
+        artifact_hash_verified: {type: [boolean, 'null']}
+        missing_fraction: {type: [number, 'null']}
+        cadence_ok: {type: [boolean, 'null']}
+        runtime:
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              additionalProperties: false
+              required: [duration_ms, platform, python]
+              properties: {duration_ms: {type: number}, platform: {type: string}, python: {type: string}}
+        data_state: {const: SHADOW}
+        source_data_state: {type: string}
+    ODYSFeatureSummary:
+      type: object
+      additionalProperties: false
+      required: [feature_record_id, contract_id, data_state, source_sha256, window_from, window_to, n_features, n_missing, missing_fraction,
+        cadence_ok, sample_interval_s, required_interval_s, content_sha256, subject_kind, subject_id, observed_through]
+      properties:
+        feature_record_id: {type: string}
+        contract_id: {type: string}
+        data_state: {type: string, enum: [REPLAY, SYNTHETIC]}
+        source_sha256: {type: string}
+        window_from: {type: string}
+        window_to: {type: string}
+        n_features: {type: integer}
+        n_missing: {type: integer}
+        missing_fraction: {type: number}
+        cadence_ok: {type: boolean}
+        sample_interval_s: {type: number}
+        required_interval_s: {type: number}
+        content_sha256: {$ref: '#/components/schemas/ODYSSHA'}
+        subject_kind: {type: string}
+        subject_id: {type: string}
+        observed_through: {type: string}
+    ODYSObservability:
+      type: object
+      additionalProperties: false
+      required: [streams, features, disagreement, subjects]
+      properties:
+        subjects: {type: array, items: {$ref: '#/components/schemas/ODYSStreamSubject'}}
+        streams: {type: array, items: {$ref: '#/components/schemas/ODYSStreamStatus'}}
+        features: {type: array, items: {$ref: '#/components/schemas/ODYSFeatureSummary'}}
+        disagreement:
+          type: object
+          additionalProperties: false
+          required: [status, reason, windows_compared, windows_disagreeing]
+          properties:
+            status: {type: string, enum: [COMPUTED, NOT_COMPUTABLE]}
+            reason: {type: string}
+            windows_compared: {type: integer}
+            windows_disagreeing: {type: integer}
+    DecisionEvaluationSet:
+      type: object
+      additionalProperties: false
+      required: [evaluations, refusals, set_sha256]
+      properties:
+        evaluations:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [file, file_sha256, data_state, subject_decision_id, record]
+            properties:
+              file: {type: string}
+              file_sha256: {$ref: '#/components/schemas/ODYSSHA'}
+              data_state: {type: string, enum: [REPLAY, SYNTHETIC]}
+              subject_decision_id: {type: string}
+              record:
+                type: object
+                additionalProperties: false
+                required: [subject_sha256, truth_seal, verdict, measures, evaluator_tool_sha256]
+                properties:
+                  subject_sha256: {$ref: '#/components/schemas/ODYSSHA'}
+                  truth_seal: {type: string, pattern: '^sha256:[0-9a-f]{64}$'}
+                  verdict: {type: string}
+                  measures:
+                    type: array
+                    items: {type: object, additionalProperties: false, required: [name, value], properties: {name: {type: string}, value: {type: number}}}
+                  evaluator_tool_sha256: {$ref: '#/components/schemas/ODYSSHA'}
+        refusals:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [file, file_sha256, code, detail]
+            properties:
+              file: {type: string}
+              file_sha256: {type: string}
+              code: {type: string, enum: [MALFORMED_EVALUATION, SUBJECT_DECISION_NOT_LOADED, EVALUATION_UNREADABLE, DUPLICATE_EVALUATION]}
+              detail: {type: string}
+        set_sha256: {$ref: '#/components/schemas/ODYSSHA'}
+
+    # ---------------------------------------------------------------- envelopes
+    EnvODYSIndex:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC, SHADOW]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSRecordIndex'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvODYSDecisions:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {type: array, items: {$ref: '#/components/schemas/ODYSDecisionSummary'}}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvODYSDecision:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC, SHADOW]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSDecisionView'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvODYSObservability:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [SHADOW, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSObservability'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvODYSReplays:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {type: array, items: {$ref: '#/components/schemas/ODYSBrainViewRef'}}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvODYSSequences:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {type: array, items: {$ref: '#/components/schemas/ODYSSequenceSummary'}}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvODYSSequence:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSSequenceView'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvODYSGovernance:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSGovernanceSet'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvODYSLive:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, reason_code, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {const: LIVE_NOT_VERIFIED}, reason_code: {const: LIVE_AS_STATED_BY_THE_RECORDS}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSLiveSet'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    ODYSLiveObservation:
+      type: object
+      additionalProperties: false
+      required: [seq, episode_ref, status, refusal, window, view_sha256, sha256]
+      properties:
+        seq: {type: integer, minimum: 1}
+        episode_ref: {type: string}
+        status: {type: string, enum: [OK, REFUSED, BRAIN_FAILED, SKIPPED_STALE]}
+        refusal: {type: [string, 'null']}
+        window: {type: object, additionalProperties: false, properties: {start: {type: string}, end: {type: string}}}
+        view_sha256: {type: string}
+        timing: {type: object, additionalProperties: false, description: "When the observer processed the record against its data cutoff (window end): LATE beyond max_lag_s; a view overtaken before processing is SKIPPED_STALE.", properties: {started_at: {type: string}, finished_at: {type: string}, lag_s: {type: ['number', 'null']}, max_lag_s: {type: integer}, freshness: {type: string, enum: [CURRENT, LATE, UNKNOWN]}}}
+        view_used: {type: string, enum: ['5s', '15s'], description: "The view the models and the Brain read: the live BRAIN_5S view (5s) or the Factory-step view (15s, where the models abstain)."}
+        view_5s: {type: object, additionalProperties: false, description: "The window's BRAIN_5S view: USED (verified), ABSENT (the lane names why), REFUSED (did not verify) or OFF.", properties: {status: {type: string, enum: [USED, ABSENT, REFUSED, 'OFF']}, reason: {type: string}, file: {type: string}, sha256: {type: string}, cadence: {type: string}, profile: {type: string}}}
+        models: {type: object, additionalProperties: true}
+        brain: {type: object, additionalProperties: true}
+        governance: {type: object, additionalProperties: true}
+        handoff: {type: object, additionalProperties: true, description: "ODYS side of the recovery handoff: whether a governance-approved, granted request was written, or why not. Whether the executor acted is evaluator-side and never served here."}
+        sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+    ODYSLiveSet:
+      type: object
+      additionalProperties: false
+      required: [statement, observations, refusals]
+      properties:
+        statement: {type: string}
+        observations: {type: array, items: {$ref: '#/components/schemas/ODYSLiveObservation'}}
+        refusals: {type: array, items: {type: object, additionalProperties: false, required: [seq, code], properties: {seq: {type: integer}, code: {type: string}}}}
+    EnvODYSScience:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSScienceSet'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    ODYSScienceCriterion:
+      type: object
+      additionalProperties: false
+      required: [id, status, reason, source]
+      properties:
+        id: {type: string}
+        status: {type: string, enum: [PASS, FAIL, MISSING]}
+        reason: {type: [string, 'null']}
+        source: {type: string}
+    ODYSScienceEpisode:
+      type: object
+      additionalProperties: false
+      required: [episode_id, data_state, q1, q1_reasons, q2, q2_reasons, qualified, q1_criteria, q2_criteria]
+      properties:
+        episode_id: {type: string, pattern: '^ep-[0-9a-f]{20}$'}
+        scenario: {type: string}
+        data_state: {type: string, enum: [REPLAY, SYNTHETIC]}
+        q1: {type: string, enum: [VALID, INVALID, INDETERMINATE, MISSING]}
+        q1_reasons: {type: array, items: {type: string}}
+        q2: {type: string, enum: [ADMIT, REFUSE, MISSING]}
+        q2_reasons: {type: array, items: {type: string}}
+        qualified: {type: boolean}
+        q1_criteria: {type: array, items: {$ref: '#/components/schemas/ODYSScienceCriterion'}}
+        q2_criteria: {type: array, items: {$ref: '#/components/schemas/ODYSScienceCriterion'}}
+    ODYSScienceStep:
+      type: object
+      additionalProperties: false
+      required: [file, file_sha256, origin, status, finished_at, records_sha256, criteria, tools, episodes, unidentified]
+      properties:
+        file: {type: string}
+        file_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        origin: {type: string}
+        status: {type: string, enum: [OK, MISSING]}
+        finished_at: {type: string}
+        records_sha256: {type: [string, 'null']}
+        criteria: {type: boolean}
+        tools: {type: [object, 'null'], additionalProperties: {type: string}}
+        episodes: {type: array, items: {$ref: '#/components/schemas/ODYSScienceEpisode'}}
+        unidentified: {type: integer, minimum: 0, description: 'rows of a failed (MISSING) step that name no episode'}
+        error_class: {type: string, description: 'exception class of a failed step (its text is not served)'}
+    ODYSScienceSet:
+      type: object
+      additionalProperties: false
+      required: [steps, refusals, set_sha256]
+      properties:
+        steps: {type: array, items: {$ref: '#/components/schemas/ODYSScienceStep'}}
+        refusals:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [file, code, detail]
+            properties: {file: {type: string}, episode: {type: string}, code: {type: string}, detail: {type: string}}
+        set_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+    EnvODYSWorld:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSReplayWorld'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvEvaluatorCapability:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/DecisionEvaluationSet'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvEpisodeList:
+      type: object
+      additionalProperties: false
+      required: [api_version, state, source, data]
+      properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/EpisodeList'}}
+    EnvSummary:
+      type: object
+      additionalProperties: false
+      required: [api_version, state, source, data]
+      properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/Summary'}}
+    EnvTopology:
+      type: object
+      additionalProperties: false
+      required: [api_version, state, source, data]
+      properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/Topology'}}
+    EnvHealth:
+      type: object
+      additionalProperties: false
+      required: [api_version, state, source, data]
+      properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/Health'}}
+    EnvQuality:
+      type: object
+      additionalProperties: false
+      required: [api_version, state, source, data]
+      properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/Quality'}}
+    EnvSeriesPage:
+      type: object
+      additionalProperties: false
+      required: [api_version, state, source, data]
+      properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/SeriesPage'}}
+    EnvLogPage:
+      type: object
+      additionalProperties: false
+      required: [api_version, state, source, data]
+      properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/LogPage'}}
+    EnvSpanPage:
+      type: object
+      additionalProperties: false
+      required: [api_version, state, source, data]
+      properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/SpanPage'}}
+    EnvKubernetes:
+      type: object
+      additionalProperties: false
+      required: [api_version, state, source, data]
+      properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/KubernetesView'}}
+    EnvCatalogue:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {const: REPLAY}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/Catalogue'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvCaseList:
+      type: object
+      additionalProperties: false
+      required: [api_version, state, source, data]
+      properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/CaseList'}}
+    EnvTruth:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/TruthView'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvFactoryEpisode:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/FactoryEpisodeView'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvWorld:
+      type: object
+      additionalProperties: false
+      required: [api_version, state, source, data]
+      properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/World'}}
+    EnvQ01:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/Q01Record'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvDQ:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/DQRecord'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvPhases:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/PhasesRecord'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvScientificMetrics:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/MetricsRecord'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvGuard:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/GuardRecord'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvCaseRecord:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/CaseRecord'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvProvenance:
+      type: object
+      additionalProperties: false
+      required: [api_version, state, source, data]
+      properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/Provenance'}}

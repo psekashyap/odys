@@ -1,0 +1,17 @@
+{
+  "schema": "day8-live02.guard-result.v1",
+  "step": "D9A5-FIXTURE-BREACH-TRACE-CAPACITY",
+  "namespace": "arena-d9a5-fixture",
+  "outcome": "ABORTED",
+  "breaches": {
+    "trace_capacity": {
+      "received": 334981,
+      "dropped": 0,
+      "rejected": 0,
+      "retained": 334981
+    }
+  },
+  "experiment_stop": "unwound",
+  "cleanup_verified": true,
+  "ledger_head_sha256": "ceb10e8c151b11e24c6c616bc10255b3b6373110ff31b8139e46d38d5e4987e8"
+}

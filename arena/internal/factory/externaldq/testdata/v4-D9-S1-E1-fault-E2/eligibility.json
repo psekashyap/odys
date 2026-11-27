@@ -1,0 +1,95 @@
+{
+ "arm_kind": "fault",
+ "authoritative": true,
+ "classification": "DIAGNOSTIC/UNQUALIFIED",
+ "expected_identity": {
+  "actuator": "F-SERVICE-LATENCY",
+  "bundle": "767aa913eda50322c71bc7d5a6e64a63307959dd55d2062f4adda447af18eeb2",
+  "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+  "episode_id": "d8c2-c050cab5d7ae",
+  "gate": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+  "image": "sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+  "scenario": "E2",
+  "source": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+ },
+ "halt": [],
+ "identities": {
+  "archive_sha256": "4719a0d9d8160a5d95a9309873fc71d740c0e12487fc2b19092661a137b2527d",
+  "catalogue_id": "E2",
+  "catalogue_variant": null,
+  "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+  "episode_id": "d8c2-c050cab5d7ae",
+  "episode_seed": 91000001,
+  "execution_bundle_sha256": "63e890b2f680bd32f0aaa85700c0652525cf7cdb7f370eb4e41174914badfabf",
+  "expected_scenario": "E2",
+  "gate_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+  "generator_sha": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+  "go_version": "go1.22.12",
+  "launched_faults": [
+   [
+    "F-SERVICE-LATENCY",
+    "svc-020",
+    "",
+    {
+     "latency_ms": 300
+    }
+   ]
+  ],
+  "manifest_config_sha256": "e338a54c6756ebc6af1714a5e43985276cb8f3d23b2a7e1362ad7901ad7841a7",
+  "materialized_bundle_sha256": "cf8677ddf707fb06df81a2bb7223e0d99f6064572b9e98bbd477d730c2878509",
+  "namespace": "arena-d8c2-c050cab5d7ae",
+  "receipts": {
+   "F-SERVICE-LATENCY": "a3a41d8d777f5e12902845da6ace9c3b9524d20513b45863850cf95897392c34"
+  },
+  "runner_config_sha256": "5d903fa06f7e9deb5af99c5f881a3e4bd188eb866fd4ebce2cd9ba18d18dc17e",
+  "runtime_image_digest": "sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+  "scenario_digest": "sha256:143445e22f31485d164724dc66a5c562a1ec5a810ada4bb0d1ada6097b02aade",
+  "scenario_shape": "E2",
+  "sha256sums_sha256": "2585152eee0111c6e7f77fc134f0f21f5016558962e0b15df9e36bc2475f1584",
+  "source_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+  "step": "D8LV3-S1-E1-A1",
+  "world_bundle_sha256": "767aa913eda50322c71bc7d5a6e64a63307959dd55d2062f4adda447af18eeb2",
+  "world_regime": "small_sparse",
+  "world_seed": 91000001
+ },
+ "kind": "episode",
+ "outcomes": {
+  "embedded_arena_gate_disposition": "TRAINABLE",
+  "evidence_complete": true,
+  "technical_outcome": "ARCHIVED_VALID",
+  "telemetry_integrity": "OK",
+  "validator_trainability": "TRAINABLE"
+ },
+ "reasons": [],
+ "schema": "day8-c4.training-eligibility.v4",
+ "stage": "S1-E1",
+ "stage_dir": "/dev/shm/lw2-gen2/w/stages/fault/P000002",
+ "stage_seal_sha256": "2585152eee0111c6e7f77fc134f0f21f5016558962e0b15df9e36bc2475f1584",
+ "training_eligibility": "ELIGIBLE",
+ "validator": {
+  "argv": [
+   "/home/odys/autonomous-aiops-day9/tools/day9/dq4/stage_evidence_dq_v4.py",
+   "/dev/shm/lw2-gen2/w/stages/fault/P000002",
+   "fault",
+   "--seal-file",
+   "/dev/shm/lw2-gen2/w/stages/fault/P000002.SEAL.sha256",
+   "--expect-source",
+   "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+   "--expect-gate-sha",
+   "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+   "--expect-image",
+   "sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+   "--expect-cluster-uid",
+   "5e5e0006-0000-4000-8000-5e5e00000006",
+   "--out",
+   "/tmp/tmpc9ek8oa2/dq.json",
+   "--expect-actuator",
+   "F-SERVICE-LATENCY",
+   "--expect-scenario",
+   "E2"
+  ],
+  "exit": 0,
+  "output_sha256": "7d22cd6d7e82b0c6f686a8885c06f085ac887ebb73529c0074fae8a65347bcae",
+  "sha256": "982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b"
+ }
+}

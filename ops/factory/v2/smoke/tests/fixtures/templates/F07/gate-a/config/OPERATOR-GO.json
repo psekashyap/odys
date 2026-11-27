@@ -1,0 +1,15 @@
+{
+  "authorization_sha256": "b3acd39d54a049096d547f511f8e2a1bf8cac3b8dd6dc29b8ebe7693e0959ed4",
+  "classification": "DAY9/LW-1 controller-launched stage (not an H27 approval)",
+  "config_path": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-d4-p24/episodes/P000002/gate-a/config/RUNNER.json",
+  "config_sha256": "cd308633dbbc29a6355dfcc9f4affd17cd7e88e977fa306a9feefe191fcded43",
+  "minio_image": "cgr.dev/chainguard/minio@sha256:ad134b2dd572ae0d989d6807c3e45516cc75a34883a8021db2ff04be5d1d496a",
+  "minio_image_contract": "arena.minio-image.v2",
+  "operator": "P Operator",
+  "provider_actuator": "F-KAFKA-CONSUMER-SLOWDOWN",
+  "provider_qualify_operator": "p-operator",
+  "received_at": "2026-11-03T06:02:58Z",
+  "schema": "arena.day9.operator-go.v1",
+  "scope": "D9-P000002-GATE-A: one stage under the named Day 9 authorization; never retried",
+  "step": "D9-P000002-GATE-A"
+}

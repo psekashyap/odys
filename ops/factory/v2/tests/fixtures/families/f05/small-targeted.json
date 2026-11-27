@@ -1,0 +1,47 @@
+{
+  "schema": "odys.factory.v2.tests.f05-overlay.v3",
+  "base": "small",
+  "note": "SYNTHETIC (C-F05): shared small (edges[].timeout_ms 1000 from gen-c 7b479c5) with the EXECUTOR_TARGET_RATE lever applied (600 milli-rps targeted load on svc-002; front door + targeted = 2100 <= 3000) and the svc-002 slot series as if re-measured under that plan; never evidence",
+  "targeted_load": [
+    {
+      "service": "svc-002",
+      "milli_rps": 600
+    }
+  ],
+  "slot_segments": [
+    {
+      "service": "svc-002",
+      "slot": "ds-redis-0",
+      "target_requests": 450,
+      "target_counts": [
+        15,
+        97,
+        250,
+        78,
+        10,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "slot_ops": 450,
+      "slot_counts": [
+        422,
+        26,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+    "api_version": "odys.factory.v2.api.v1",
+    "items": [
+        {
+            "environment": {
+                "context": "kind-arena-day9"
+            },
+            "factory_auto_remediation": null,
+            "id": "x-ac88ed1ce4905401681ce0b7",
+            "lifecycle_state": "FINISHED",
+            "links": {
+                "events": "/api/v1/factory/experiments/x-ac88ed1ce4905401681ce0b7/events",
+                "recovery": "/api/v1/factory/experiments/x-ac88ed1ce4905401681ce0b7/recovery",
+                "telemetry": "/api/v1/factory/experiments/x-ac88ed1ce4905401681ce0b7/telemetry"
+            },
+            "window": {
+                "end": "2026-11-03T16:57:20Z",
+                "length_s": 1020,
+                "start": "2026-11-03T16:40:20Z"
+            },
+            "world_profile": {
+                "profile_id": "small-sparse",
+                "version": 1
+            }
+        }
+    ],
+    "next_cursor": null
+}

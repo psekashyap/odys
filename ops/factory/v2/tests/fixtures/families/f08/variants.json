@@ -1,0 +1,2126 @@
+{
+ "schema": "odys.factory.v2.tests.f08-world-variants.v4",
+ "provenance": "SYNTHETIC test fixture (C-F08): deterministic patches of the shared I1 fixture views (worlds.world_profile / world_measurement); the test re-stamps the patched records and re-points the measurement at the patched profile; never evidence",
+ "ops": "target profile | measurement; a path step {k: v} selects the list element with that field; value replaces, fill replaces every list element, drop removes the matching elements, drop_keys removes map keys. handler_s is the per-window SUM (lead ruling): a patch of handler_s also states the matching handler_mean_s",
+ "variants": {
+  "large-single-replica": {
+   "base": "large",
+   "expect": {
+    "status": "DERIVED"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-036/jobs",
+      "consumed"
+     ],
+     "value": [
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-036/jobs",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-036/jobs",
+      "handler_s"
+     ],
+     "value": [
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-036/jobs",
+      "handler_mean_s"
+     ],
+     "value": 0.833333
+    },
+    {
+     "target": "profile",
+     "path": [
+      "services",
+      {
+       "name": "svc-036"
+      },
+      "replicas"
+     ],
+     "value": 1
+    }
+   ]
+  },
+  "large-single-replica-long-fault": {
+   "base": "large",
+   "expect": {
+    "status": "DERIVED"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-036/jobs",
+      "consumed"
+     ],
+     "value": [
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-036/jobs",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-036/jobs",
+      "handler_s"
+     ],
+     "value": [
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664,
+      6.666664
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "svc-036/jobs",
+      "handler_mean_s"
+     ],
+     "value": 0.833333
+    },
+    {
+     "target": "profile",
+     "path": [
+      "services",
+      {
+       "name": "svc-036"
+      },
+      "replicas"
+     ],
+     "value": 1
+    },
+    {
+     "target": "profile",
+     "path": [
+      "durations",
+      "fault_s"
+     ],
+     "value": 1200
+    },
+    {
+     "target": "profile",
+     "path": [
+      "durations",
+      "recovery_timeout_s"
+     ],
+     "value": 1800
+    }
+   ]
+  },
+  "unseen-coarse-scrape": {
+   "base": "unseen",
+   "expect": {
+    "status": "REFUSED",
+    "class": "TELEMETRY",
+    "check": "S1-EFFECT-SAMPLES"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "scrape",
+      "gaps_s"
+     ],
+     "fill": 90.0
+    }
+   ]
+  },
+  "unseen-handler-mean-convention": {
+   "base": "unseen",
+   "expect": {
+    "status": "REFUSED",
+    "class": "TELEMETRY",
+    "check": "L3-HANDLER-SUM"
+   },
+   "note": "handler_s given as a per-window MEAN (the pre-ruling convention): sum handler_s / sum consumed != handler_mean_s",
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "fill": 1.111111
+    }
+   ]
+  },
+  "unseen-healthy-backlog": {
+   "base": "unseen",
+   "expect": {
+    "status": "REFUSED",
+    "class": "CAPACITY",
+    "check": "C2-HEALTHY-STABLE"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      3.5,
+      6.5,
+      9.5,
+      12.5,
+      15.5,
+      18.5,
+      21.5,
+      24.5,
+      27.5
+     ]
+    }
+   ]
+  },
+  "unseen-long-fault": {
+   "base": "unseen",
+   "expect": {
+    "status": "DERIVED"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    },
+    {
+     "target": "profile",
+     "path": [
+      "durations",
+      "fault_s"
+     ],
+     "value": 1200
+    },
+    {
+     "target": "profile",
+     "path": [
+      "durations",
+      "recovery_timeout_s"
+     ],
+     "value": 1800
+    }
+   ],
+   "note": "the unseen world with a 1200 s fault and an 1800 s recovery timeout (a longer window: a stricter criterion, the same delay)"
+  },
+  "unseen-no-concurrency": {
+   "base": "unseen",
+   "expect": {
+    "status": "REFUSED",
+    "class": "MECHANISM",
+    "check": "M0-CONSUMER-CONCURRENCY"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    },
+    {
+     "target": "profile",
+     "path": [
+      "services",
+      {
+       "name": "mailer"
+      },
+      "queue_slots",
+      0
+     ],
+     "drop_keys": [
+      "consumer_concurrency"
+     ]
+    }
+   ]
+  },
+  "unseen-no-kube-state": {
+   "base": "unseen",
+   "expect": {
+    "status": "REFUSED",
+    "class": "TELEMETRY",
+    "check": "L1-SIGNALS"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    },
+    {
+     "target": "profile",
+     "path": [
+      "telemetry",
+      "required"
+     ],
+     "value": [
+      "metrics",
+      "traces"
+     ]
+    },
+    {
+     "target": "profile",
+     "path": [
+      "telemetry",
+      "optional"
+     ],
+     "value": [
+      "logs"
+     ]
+    }
+   ]
+  },
+  "unseen-no-queue-segment": {
+   "base": "unseen",
+   "expect": {
+    "status": "REFUSED",
+    "class": "TELEMETRY",
+    "check": "L0-QUEUE-MEASURED"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots"
+     ],
+     "drop_keys": [
+      "mailer/notifications",
+      "checkout/notifications"
+     ]
+    }
+   ]
+  },
+  "unseen-off-path": {
+   "base": "unseen",
+   "expect": {
+    "status": "REFUSED",
+    "class": "TOPOLOGY",
+    "check": "T3-REQUEST-PATH"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    },
+    {
+     "target": "profile",
+     "path": [
+      "dependency_graph",
+      "edges"
+     ],
+     "drop": {
+      "from": "gateway",
+      "to": "checkout"
+     }
+    }
+   ]
+  },
+  "unseen-overloaded": {
+   "base": "unseen",
+   "expect": {
+    "status": "REFUSED",
+    "class": "CAPACITY",
+    "check": "C1-HEALTHY-CAPACITY"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "fill": 28.8
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "fill": 12
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 2.4
+    }
+   ]
+  },
+  "unseen-prefetch-4": {
+   "base": "unseen",
+   "expect": {
+    "status": "REFUSED",
+    "class": "MECHANISM",
+    "check": "M3-DELAY-BOUND"
+   },
+   "note": "prefetch / concurrency 4 with the same measured handler sums: 4 workers each delayed by d still serve 4 / (h + d) > rho_m lambda_lo for every d <= 10 s (the actuator bound)",
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    },
+    {
+     "target": "profile",
+     "path": [
+      "durations",
+      "fault_s"
+     ],
+     "value": 1200
+    },
+    {
+     "target": "profile",
+     "path": [
+      "durations",
+      "recovery_timeout_s"
+     ],
+     "value": 1800
+    },
+    {
+     "target": "profile",
+     "path": [
+      "services",
+      {
+       "name": "mailer"
+      },
+      "queue_slots",
+      0,
+      "consumer_concurrency",
+      "value"
+     ],
+     "value": 4
+    }
+   ]
+  },
+  "unseen-short-recovery": {
+   "base": "unseen",
+   "expect": {
+    "status": "REFUSED",
+    "class": "CAPACITY",
+    "check": "C3-RECOVERY-BUDGET"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    },
+    {
+     "target": "profile",
+     "path": [
+      "durations",
+      "recovery_timeout_s"
+     ],
+     "value": 300
+    }
+   ]
+  },
+  "unseen-sparse-arrivals": {
+   "base": "unseen",
+   "expect": {
+    "status": "REFUSED",
+    "class": "MECHANISM",
+    "check": "M3-DELAY-BOUND"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "fill": 1
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "fill": 1.111111
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "fill": 0.5
+    }
+   ]
+  },
+  "unseen-statefulset-consumer": {
+   "base": "unseen",
+   "expect": {
+    "status": "REFUSED",
+    "class": "TOPOLOGY",
+    "check": "T2-DEPLOYMENT"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    },
+    {
+     "target": "profile",
+     "path": [
+      "services",
+      {
+       "name": "mailer"
+      },
+      "kind"
+     ],
+     "value": "statefulset"
+    }
+   ]
+  },
+  "unseen-steady": {
+   "base": "unseen",
+   "expect": {
+    "status": "DERIVED"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    }
+   ],
+   "note": "the unseen world with the family-owned steady queue series: the derived-path tests run on it"
+  },
+  "unseen-two-replicas": {
+   "base": "unseen",
+   "expect": {
+    "status": "REFUSED",
+    "class": "EXECUTOR",
+    "check": "E1-SINGLE-TARGET-POD"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    },
+    {
+     "target": "profile",
+     "path": [
+      "services",
+      {
+       "name": "mailer"
+      },
+      "replicas"
+     ],
+     "value": 2
+    }
+   ]
+  },
+  "unseen-v1-concurrency": {
+   "base": "unseen",
+   "expect": {
+    "status": "REFUSED",
+    "class": "MECHANISM",
+    "check": "M0-CONSUMER-CONCURRENCY"
+   },
+   "patch": [
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "consumed"
+     ],
+     "value": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "depth"
+     ],
+     "value": [
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5,
+      2.5,
+      3.5,
+      0.5,
+      1.5
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_s"
+     ],
+     "value": [
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332,
+      13.333332
+     ]
+    },
+    {
+     "target": "measurement",
+     "path": [
+      "segments",
+      0,
+      "slots",
+      "mailer/notifications",
+      "handler_mean_s"
+     ],
+     "value": 1.111111
+    },
+    {
+     "target": "profile",
+     "path": [
+      "services",
+      {
+       "name": "mailer"
+      },
+      "queue_slots",
+      0,
+      "consumer_concurrency",
+      "provenance"
+     ],
+     "value": "V1_REFERENCE"
+    }
+   ]
+  }
+ },
+ "policy_variants": {
+  "small-mde": {
+   "base_world": "unseen-steady",
+   "mde_consume_rate_ratio": 0.9,
+   "expect": {
+    "status": "REFUSED",
+    "class": "STATISTICAL_POWER",
+    "check": "P1-EFFECT-POWER"
+   }
+  }
+ },
+ "steady": {
+  "unseen": [
+   {
+    "target": "measurement",
+    "path": [
+     "segments",
+     0,
+     "slots",
+     "mailer/notifications",
+     "consumed"
+    ],
+    "value": [
+     12,
+     12,
+     12,
+     12,
+     12,
+     12,
+     12,
+     12,
+     12,
+     12
+    ]
+   },
+   {
+    "target": "measurement",
+    "path": [
+     "segments",
+     0,
+     "slots",
+     "mailer/notifications",
+     "depth"
+    ],
+    "value": [
+     0.5,
+     1.5,
+     2.5,
+     3.5,
+     0.5,
+     1.5,
+     2.5,
+     3.5,
+     0.5,
+     1.5
+    ]
+   },
+   {
+    "target": "measurement",
+    "path": [
+     "segments",
+     0,
+     "slots",
+     "mailer/notifications",
+     "handler_s"
+    ],
+    "value": [
+     13.333332,
+     13.333332,
+     13.333332,
+     13.333332,
+     13.333332,
+     13.333332,
+     13.333332,
+     13.333332,
+     13.333332,
+     13.333332
+    ]
+   },
+   {
+    "target": "measurement",
+    "path": [
+     "segments",
+     0,
+     "slots",
+     "mailer/notifications",
+     "handler_mean_s"
+    ],
+    "value": 1.111111
+   }
+  ],
+  "large": [
+   {
+    "target": "measurement",
+    "path": [
+     "segments",
+     0,
+     "slots",
+     "svc-036/jobs",
+     "consumed"
+    ],
+    "value": [
+     8,
+     8,
+     8,
+     8,
+     8,
+     8,
+     8,
+     8,
+     8,
+     8,
+     8,
+     8,
+     8,
+     8,
+     8,
+     8,
+     8,
+     8,
+     8,
+     8
+    ]
+   },
+   {
+    "target": "measurement",
+    "path": [
+     "segments",
+     0,
+     "slots",
+     "svc-036/jobs",
+     "depth"
+    ],
+    "value": [
+     0.5,
+     1.5,
+     2.5,
+     3.5,
+     0.5,
+     1.5,
+     2.5,
+     3.5,
+     0.5,
+     1.5,
+     2.5,
+     3.5,
+     0.5,
+     1.5,
+     2.5,
+     3.5,
+     0.5,
+     1.5,
+     2.5,
+     3.5
+    ]
+   },
+   {
+    "target": "measurement",
+    "path": [
+     "segments",
+     0,
+     "slots",
+     "svc-036/jobs",
+     "handler_s"
+    ],
+    "value": [
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664,
+     6.666664
+    ]
+   },
+   {
+    "target": "measurement",
+    "path": [
+     "segments",
+     0,
+     "slots",
+     "svc-036/jobs",
+     "handler_mean_s"
+    ],
+    "value": 0.833333
+   }
+  ],
+  "note": "family-owned queue series (C-F08 anti-churn): constant consumed per window, the sawtooth depth, handler_s the per-window SUM; prepended to every variant so a variant status depends on its own patch, not on the shared fixture window draws"
+ }
+}

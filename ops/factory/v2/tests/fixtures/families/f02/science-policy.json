@@ -1,0 +1,70 @@
+{
+ "note": "TEST FIXTURE (C-F02): I3 science-policy.v1 for the F02 family tests (lead ruling, FAMILY-ROUND3 section 3); declared before the fixture seal; not a proposal of the values",
+ "policy": {
+  "alpha": 0.05,
+  "content_sha256": "6db0c9c14827aa32c65a45d252574284266dc5af440558543732b4925ac08ea6",
+  "count_assurance": {
+   "level": 0.99
+  },
+  "declared_at": "2026-11-03T12:00:00Z",
+  "declared_by": "family workstream C-F02: TEST FIXTURE ONLY (not a proposal of any value; the values are Workstream A's to declare)",
+  "family_wise": {
+   "alpha": 0.05,
+   "controlled": "Holm step-down over the m checks of one episode: P(at least one false rejection among the checks whose H0 is true) <= family_wise.alpha, for any configuration of true and false nulls. It is not a claim that each check, or each valid fault episode, has a family_wise.alpha false-rejection probability: a single check is tested at between alpha/m and alpha depending on its p-value rank.",
+   "family": "episode",
+   "method": "holm"
+  },
+  "metric_catalogue": {
+   "schema": "odys.factory.v2.metric-catalogue.v1",
+   "sha256": "5953124b19ef8e58352ae60cde2a78ce2360079db5fd78a2d97f4dbd45287b9b"
+  },
+  "minimum_effect": {
+   "F02": {
+    "ns_http_p95_rel_delta": {
+     "declared_at": "2026-11-03T12:00:00Z",
+     "declared_by": "family workstream C-F02: TEST FIXTURE ONLY (not a proposal of any value; the values are Workstream A's to declare)",
+     "direction": "increase",
+     "form": "absolute",
+     "justification": {
+      "baseline_basis": "the measured namespace p95 of the same world",
+      "evidence_ids": [],
+      "formula": "rel_delta_at_mde = 0.5",
+      "mechanism": "a residual namespace p95 rise after removal is a non-recovery"
+     },
+     "provenance": "DECLARED",
+     "unit": "ratio",
+     "value": 0.5
+    },
+    "target_http_p95_delta_s": {
+     "baseline_quantity": "mechanism.nominal_effect.target_http_p95_delta_s",
+     "declared_at": "2026-11-03T12:00:00Z",
+     "declared_by": "family workstream C-F02: TEST FIXTURE ONLY (not a proposal of any value; the values are Workstream A's to declare)",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the nominal shift latency_ms derived for the measured world",
+      "evidence_ids": [],
+      "formula": "mde_s = 0.5 x latency_ms",
+      "mechanism": "every target request is delayed by latency_ms (coverage 1): the target p95 moves by latency_ms"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    }
+   }
+  },
+  "notes": [
+   "TEST FIXTURE (C-F02): an I3 science-policy.v1 built for the F02 tests; independent of science_policy.default_policy()"
+  ],
+  "policy_id": "f02-test-fixture-policy",
+  "power": 0.8,
+  "precision": {
+   "halfwidth_frac_of_criterion": 0.5,
+   "sd_rel": 0.5
+  },
+  "schema": "odys.factory.v2.science-policy.v1",
+  "status": "DRAFT",
+  "v1_defaults_used": false,
+  "version": 1
+ }
+}

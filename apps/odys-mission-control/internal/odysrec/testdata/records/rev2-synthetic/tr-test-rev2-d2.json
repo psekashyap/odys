@@ -1,0 +1,119 @@
+{
+ "budget": {
+  "max_queries": 8,
+  "max_rounds": 3,
+  "max_wall_s": 30,
+  "read_only": true
+ },
+ "data_state": "SYNTHETIC",
+ "decision_id": "dec-test-rev2-d2",
+ "ended_at": "2026-01-01T00:06:25Z",
+ "incident_id": "inc-test-rev2-0001",
+ "rounds": [
+  {
+   "hypothesis_updates": [
+    {
+     "evidence_ids": [
+      "ev-1",
+      "ev-2"
+     ],
+     "hypothesis_id": "h-deploy",
+     "posterior": 0.88,
+     "prior": 0.8,
+     "reason": "SYNTHETIC test update"
+    }
+   ],
+   "queries": [
+    {
+     "evidence_ids": [
+      "ev-1",
+      "ev-2"
+     ],
+     "kind": "METRIC_RANGE",
+     "purpose_hypothesis_ids": [
+      "h-deploy"
+     ],
+     "query_id": "q-2-1",
+     "read_only": true,
+     "result_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+     "result_summary": "SYNTHETIC test query for h-deploy",
+     "target": "svc-001"
+    }
+   ],
+   "round": 1,
+   "started_at": "2026-01-01T00:06:22Z"
+  },
+  {
+   "hypothesis_updates": [
+    {
+     "evidence_ids": [
+      "ev-1",
+      "ev-2"
+     ],
+     "hypothesis_id": "h-errors",
+     "posterior": 0.1,
+     "prior": 0.15,
+     "reason": "SYNTHETIC test update"
+    }
+   ],
+   "queries": [
+    {
+     "evidence_ids": [
+      "ev-1",
+      "ev-2"
+     ],
+     "kind": "METRIC_RANGE",
+     "purpose_hypothesis_ids": [
+      "h-errors"
+     ],
+     "query_id": "q-2-2",
+     "read_only": true,
+     "result_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+     "result_summary": "SYNTHETIC test query for h-errors",
+     "target": "svc-001"
+    }
+   ],
+   "round": 2,
+   "started_at": "2026-01-01T00:06:22Z"
+  },
+  {
+   "hypothesis_updates": [
+    {
+     "evidence_ids": [
+      "ev-4"
+     ],
+     "hypothesis_id": "h-db",
+     "posterior": 0.02,
+     "prior": 0.05,
+     "reason": "SYNTHETIC test update"
+    }
+   ],
+   "queries": [
+    {
+     "evidence_ids": [
+      "ev-4"
+     ],
+     "kind": "METRIC_RANGE",
+     "purpose_hypothesis_ids": [
+      "h-db"
+     ],
+     "query_id": "q-2-3",
+     "read_only": true,
+     "result_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+     "result_summary": "SYNTHETIC test query for h-db",
+     "target": "datastore d0"
+    }
+   ],
+   "round": 3,
+   "started_at": "2026-01-01T00:06:22Z"
+  }
+ ],
+ "schema": "odys.investigation.trace.v1",
+ "seal": {
+  "content_sha256": "b7422beef4db080711a39038c39f6b02cddae32c07cb85340bf6df8649ace9d2",
+  "method": "sha256-canonical-json-without-seal"
+ },
+ "started_at": "2026-01-01T00:06:22Z",
+ "termination": "CONFIDENT",
+ "trace_id": "tr-test-rev2-d2"
+}

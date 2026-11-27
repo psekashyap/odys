@@ -1,0 +1,179 @@
+{
+  "schema": "arena.factory.production-authority.v1",
+  "selector_version": "arena.factory.production-selector.v1",
+  "program": "autonomous-aiops",
+  "campaign_id": "D7F4_CONTINUOUS_PRODUCTION_V1",
+  "classification": "FACTORY_V4_CONTINUOUS_PRODUCTION",
+  "distribution_claim": "CONTINUOUS_PRODUCTION_SEALED_OUTCOME_INDEPENDENT_EPOCHS",
+  "contracts": {
+    "dataset_quality_contract": "v2",
+    "telemetry_completeness_schema": "v2",
+    "provenance_schema": "v2",
+    "generation_config_version": "v4",
+    "world_schema_version": "v1",
+    "controlled_fault_load_qualification": "v2",
+    "healthy_scenario": "E1",
+    "healthy_scenario_version": 4,
+    "controlled_fault_scenario": "E2",
+    "controlled_fault_scenario_version": 5,
+    "observation_window_seconds": 720,
+    "harness_baseline_seconds": 120,
+    "pre_injection_segment_seconds": 180,
+    "fault_active_seconds": 240,
+    "harness_recovery_role": "EXPERIMENT_RESTORATION",
+    "brain_remediation_under_test": "NO"
+  },
+  "cohort": {
+    "runtime_cohort_id": "kind-arena-day6-16vcpu",
+    "kube_context": "kind-arena-day6",
+    "kube_system_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+    "nodes": ["arena-day6-control-plane", "arena-day6-worker", "arena-day6-worker2"],
+    "host_cpus": 16,
+    "host_mem_total_gib_min": 60,
+    "world_namespace_regex": "^arena-(d6|ep)-"
+  },
+  "deployment": {"profile_name": "kind-local", "cluster_cpu_milli": 12000, "cluster_memory_mib": 48128, "cluster_pods": 165},
+  "seed_domain": {
+    "start": 100000000,
+    "size": 1000000000,
+    "basis": "[100000000, 1100000000) is disjoint from every earlier Factory-v4 domain (five-regime qualification, canary Repair1-4, D7F4_QUALIFICATION_CAMPAIGN_V1, D7F4_BOUNDED_16VCPU_CAMPAIGN_V1) and holds no seed of the three pinned Day-6 exclusion registries (their largest seed is 8595424); its size keeps continuous production collision-free"
+  },
+  "forbidden_seed_ranges": [
+    {"start": 900000, "end": 900100, "basis": "Factory-v4 five-regime qualification seeds"},
+    {"start": 2000000, "end": 2000200, "basis": "Factory-v4 canary seeds (Repair1-4)"},
+    {"start": 7000000, "end": 8000000, "basis": "D7F4_QUALIFICATION_CAMPAIGN_V1 seed domain"},
+    {"start": 8000000, "end": 9000000, "basis": "D7F4_BOUNDED_16VCPU_CAMPAIGN_V1 seed domain (G1-G40)"}
+  ],
+  "excluded_seeds": [],
+  "excluded_seed_registries": [
+    {"name": "arena-day6-state/r2/continuous-campaign/v1/exclusion-registry.json", "sha256": "27bd47e7077fb880c02a63b9186e3a07fc2f69e987cee00c371df9beea1314ca", "in_domain_seeds": [], "total_seed_count": 43303},
+    {"name": "arena-day6-state/r2/final-16vcpu/registry/exclusion-registry.json", "sha256": "ece3336beb3620c03e2f3f80d892b6a6656146c003401f070d3e4db8a0e3449a", "in_domain_seeds": [], "total_seed_count": 34414},
+    {"name": "arena-day6-state/r2/build-0605bf00/registry-prior-v1/exclusion-registry.json", "sha256": "01764b073a46e2633fb11e1209b75ae0e72464d5316e4cff7a5c9b8481bb2fa4", "in_domain_seeds": [], "total_seed_count": 39338}
+  ],
+  "execution": {
+    "max_concurrent_worlds": 1,
+    "automatic_retry": false,
+    "bounded_by_generation_count": false,
+    "termination": ["HUMAN_STOP", "DATASET_SUFFICIENCY_DECISION", "HARD_STOP"],
+    "generation_identity": "P%06d (production sequence = (epoch-1)*24 + slot); epochs E%04d of 24 slots; never G-numbered"
+  },
+  "epoch": {
+    "size": 24,
+    "healthy_slots": 14,
+    "controlled_fault_slots": 10,
+    "seeds_per_slot": 16,
+    "allocation_basis": "derived once from the immutable pre-production corpus factory-v4-g1-g36-corpus-freeze-v1 (healthy 36: small_sparse 12, small_dense 12, medium_mixed 12; HEALTHY_LOW 16, HEALTHY_NORMAL 14, HEALTHY_HIGH 6; controlled_fault 0) toward ~150 healthy / 80-100 controlled-fault: after 8 full epochs, before eligibility losses, healthy 36+112=148 and controlled_fault 80. Healthy cells raise the HEALTHY_HIGH deficit (5/5/4 LOW/NORMAL/HIGH per epoch; HIGH only where eligible). Never adapted from TRAINABLE, NOT_TRAINABLE, DQ, model, anomaly, detection or fault-effect outcomes.",
+    "planning_corpus": {"healthy": 36, "controlled_fault": 0, "regimes": {"small_sparse": 12, "small_dense": 12, "medium_mixed": 12}, "profiles": {"HEALTHY_LOW": 16, "HEALTHY_NORMAL": 14, "HEALTHY_HIGH": 6}},
+    "healthy_cells": [
+      {"regime": "small_sparse", "load_profile": "HEALTHY_LOW", "count": 1},
+      {"regime": "small_sparse", "load_profile": "HEALTHY_NORMAL", "count": 2},
+      {"regime": "small_sparse", "load_profile": "HEALTHY_HIGH", "count": 2},
+      {"regime": "small_dense", "load_profile": "HEALTHY_LOW", "count": 2},
+      {"regime": "small_dense", "load_profile": "HEALTHY_NORMAL", "count": 1},
+      {"regime": "small_dense", "load_profile": "HEALTHY_HIGH", "count": 2},
+      {"regime": "medium_mixed", "load_profile": "HEALTHY_LOW", "count": 2},
+      {"regime": "medium_mixed", "load_profile": "HEALTHY_NORMAL", "count": 2}
+    ],
+    "controlled_fault_regimes": ["small_sparse", "small_dense", "medium_mixed"],
+    "controlled_fault_load_profile": "SEALED_STRATIFIED",
+    "controlled_fault_cells": [
+      {"regime": "small_sparse", "load_profile": "HEALTHY_LOW", "count": 1},
+      {"regime": "small_sparse", "load_profile": "HEALTHY_NORMAL", "count": 2},
+      {"regime": "small_sparse", "load_profile": "HEALTHY_HIGH", "count": 2},
+      {"regime": "small_dense", "load_profile": "HEALTHY_LOW", "count": 2},
+      {"regime": "small_dense", "load_profile": "HEALTHY_NORMAL", "count": 1},
+      {"regime": "small_dense", "load_profile": "HEALTHY_HIGH", "count": 2},
+      {"regime": "medium_mixed", "load_profile": "HEALTHY_LOW", "count": 2},
+      {"regime": "medium_mixed", "load_profile": "HEALTHY_NORMAL", "count": 2}
+    ],
+    "gate_a_canary_load_profile": "HEALTHY_NORMAL",
+    "training_stratification": "Stratify and reweight training/evaluation by regime and load_profile within each episode_mode and fault_family; report scheduled, empty and eligible cells separately; use only common-support cells for mode comparisons; split by world/topology and epoch; never expose these labels to Brain inputs.",
+    "controlled_fault_rotation": "global fault index n = (epoch-1)*10+j; fi=n mod 4; family=families[fi]; weighted cell=controlled_fault_cells_expanded[((n div 4)+3*fi) mod 14]. Each family traverses the same healthy regime/profile proportions every 56 fault slots; HIGH remains restricted to existing eligible regimes. Static >=1 req/s target eligibility, fixed seed budget, empty-slot handling and Gate-A sealed parameters never change from outcomes.",
+    "interleave": "slot i (0-based) is CONTROLLED_FAULT iff floor((i+1)*10/24) > floor(i*10/24); healthy cells fill the other slots in sealed order rotated by (epoch-1) mod 14"
+  },
+  "fault_families": [
+    {
+      "family": "LATENCY_DEGRADATION", "wave": 1, "actuator_id": "F-SERVICE-LATENCY", "provider_kind": "workload_control", "operation": "workload.latency",
+      "expected_experimental_condition": "SERVICE_LATENCY",
+      "target_rule": "SERVICE_WITH_SYNC_CALLERS_BELOW_TIMEOUT",
+      "ladder": [{"latency_ms": 100}, {"latency_ms": 200}, {"latency_ms": 300}, {"latency_ms": 450}, {"latency_ms": 600}],
+      "timeout_boundary": "latency_ms + the caller-call worst healthy latency < every in-world caller's call timeout (generated worlds: 1000 ms); the S-DEPENDENCY-TIMEOUT-CASCADE 1500 ms value is never used",
+      "effect_receipt": {"affected_signal": "delayed_ops", "min_affected_ops": 20, "min_affected_fraction": 0.9}
+    },
+    {
+      "family": "SERVICE_ERROR", "wave": 1, "actuator_id": "F-ERROR-RATE", "provider_kind": "workload_control", "operation": "workload.error_rate",
+      "expected_experimental_condition": "SERVICE_ERROR_RATE",
+      "target_rule": "SERVICE_EXERCISED",
+      "ladder": [{"error_ppm": 50000}, {"error_ppm": 100000}, {"error_ppm": 200000}, {"error_ppm": 350000}, {"error_ppm": 500000}],
+      "effect_receipt": {"affected_signal": "failed_ops", "min_affected_ops": 10, "min_affected_fraction": 0.03}, "selection_unit": "TRACE", "parameter_semantics": "error_ppm is the parts-per-million probability that a trace is selected for deterministic failure; it is NOT the expected fraction of individual attempts or operations that fail. Retries within a selected trace inherit the failure, so failed-operation fractions and target load are amplified by caller retries and topology.", "retry_amplification_expected": true
+    },
+    {
+      "family": "DB_LOCK_CONTENTION", "wave": 1, "actuator_id": "F-PG-LOCK-CONTENTION", "provider_kind": "postgresql", "operation": "postgres.held_lock",
+      "expected_experimental_condition": "PG_LOCK_CONTENTION",
+      "target_rule": "POSTGRES_CONTENTION_REACHABLE",
+      "ladder": [{"hold_ms": 240000, "lock_rows": 1}],
+      "effect_receipt": {"affected_signal": "lock_waiting_ops", "min_affected_ops": 5, "min_affected_fraction": 0.5}
+    },
+    {
+      "family": "REDIS_SLOW", "wave": 1, "actuator_id": "F-REDIS-LATENCY", "provider_kind": "redis", "operation": "redis.latency",
+      "expected_experimental_condition": "REDIS_CLIENT_PATH_LATENCY",
+      "target_rule": "REDIS_DATASTORE_SLOT_EXERCISED",
+      "ladder": [{"latency_ms": 25}, {"latency_ms": 50}, {"latency_ms": 100}, {"latency_ms": 200}, {"latency_ms": 400}],
+      "timeout_boundary": "latency_ms + the service's worst healthy execution latency < every in-world caller's call timeout",
+      "effect_receipt": {"affected_signal": "client_path_delayed_ops", "min_affected_ops": 20, "min_affected_fraction": 0.9}
+    }
+  ],
+  "deferred_fault_families": ["QUEUE_BACKLOG", "RETRY_STORM", "DLQ_OR_POISON", "BAD_DEPLOY", "TRAFFIC_SPIKE", "LOAD_CRASH", "POD_CRASH"],
+  "novelty": {
+    "near_duplicate_threshold": 0.98,
+    "reference_set_file": "topology-reference-set-pre-v4.json",
+    "reference_set_sha256": "c977295f30da395110ffcb069ca73d907c13e823206641a842f2f26d3530842d",
+    "reference_set_size": 53,
+    "historical_worlds_file": "factory-v4-historical-worlds.json",
+    "historical_worlds_sha256": "79ba7ff8b8c0c2b7d5256fa833f81ed4f0a74784a984c0dcd032cba37749090f",
+    "historical_worlds_count": 4,
+    "corpus_worlds_file": "factory-v4-g1-g36-worlds.json",
+    "corpus_worlds_sha256": "43e8ee341a52a4c638b50475a27ede6349db51e83a0fba9f743fabb0b17c8fe4",
+    "corpus_worlds_count": 36
+  },
+  "historical_authority_refusals": {
+    "campaign_ids": ["D7F4_BOUNDED_16VCPU_CAMPAIGN_V1", "D7F4_QUALIFICATION_CAMPAIGN_V1"],
+    "authorization_sha256s": ["f188bc773e87a88a0535813899ad78a301523dd2ff9273c3f2fdacad049ee8ca", "de695ff3bc33094ddfbb58fe325b6bec52918b2a5d377d8257f7289c6e5e8b67"],
+    "historical_ledger_head_sha256": "35a72dca38fc12d4a654488d49b195eab569d8ed8e794e967b921ddf86ac4e08",
+    "historical_ledger_entries": 3333
+  },
+  "qualification_lineage": {
+    "authority_revision": 4,
+    "superseded_production_authority_sha256s": ["5ffb2c420f72f387152c94c69e7ae3bb79b72270db9393adb1a0e56554872158", "59bbfa0665529d6f0db1ceed103e570aaf0d19d3f32b0325d751bd61e5579f2d", "bc876a9a70b90d7baa129d1923fbb830a86e814c3a84dffe18ca971a00db0409"],
+    "inherits_gate_a_qualifications": false,
+    "basis": "Revision 4 keeps every scientific contract of bc876a9a except controlled_fault_load_qualification, which moves v1 -> v2 (D7A-CANARY-DQ-001: a segment's counter rates ignore series with zero samples in that segment; required signals with no sample and participating single-sample series still fail; missing is never zero). The DQ change is compiled into arena-gate, so Gate-A receipts and sealed parameters of bc876a9a (arena-gate 2c1224dd, sealed parameters b64da73b) do not qualify the new executable and this version runs a fresh Gate A in its own registry scope. Superseded scopes, receipts and sealed parameters (6d4af7cd, b64da73b) remain immutable historical evidence and are never inherited or rewritten. Revision 3 basis: Revision 3 keeps every scientific contract of 59bbfa06 (contracts, cohort, seeds, epoch template, fault-family ladders, target rules, effect criteria, controller policy) byte-for-byte. It exists only because Gate-A receipts and sealed parameters are credentials for the exact executable that produced them and the Gate-A attempt registry scopes attempts by authority SHA-256: scope 59bbfa06 was consumed by the source 30ca538c / arena-gate bea3339b qualification, and the targeted-canary provenance repair (source 70ce006f) changed arena-gate. A fresh Gate A of the current revision therefore runs in this version's own scope. Superseded scopes, receipts and sealed parameters (6d4af7cd) remain immutable historical evidence and are never inherited or rewritten."
+  },
+  "controller": {
+    "max_episode_duration_seconds": 3600,
+    "cleanup_grace_seconds": 600,
+    "poll_interval_seconds": 15,
+    "disk": {"warning_free_gib": 40, "pause_at_boundary_free_gib": 25, "hard_stop_free_gib": 12, "observer_may_delete": false},
+    "memory": {"preflight_available_gib_min": 16, "execute_available_gib_min": 8},
+    "inotify_max_user_instances": 1024,
+    "inotify_max_user_watches_min": 500000,
+    "nodes_ready": 3,
+    "empty_slot_review_after_consecutive": 3,
+    "controlled_fault_slot_policy_default": "PAUSE",
+    "review_thresholds": {
+      "rolling_window_executed": 24,
+      "max_consecutive_review": 2,
+      "max_consecutive_not_trainable": 2,
+      "fraction_evaluation_min_executed": 8,
+      "max_review_fraction": 0.25,
+      "max_exclude_fraction": 0.2,
+      "max_not_trainable_fraction": 0.2,
+      "same_reason_window_limit": 4,
+      "same_family_effect_not_observed_consecutive": 2,
+      "continuable_review_reasons": ["LOAD_PROFILE_NOT_QUALIFIED", "TELEMETRY_COVERAGE_LOW"]
+    },
+    "telemetry_gates": {
+      "min_coverage_pct_include": 90.0, "min_coverage_pct_immediate_review": 75.0, "max_missing": 0, "max_collection_failed": 0,
+      "max_failed_fetches_in_window": 0, "counter_reset_signals_review_at": 3, "memory_observed_zero_review": true
+    }
+  }
+}

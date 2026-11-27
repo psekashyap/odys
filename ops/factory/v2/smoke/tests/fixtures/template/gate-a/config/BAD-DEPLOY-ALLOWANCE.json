@@ -1,0 +1,32 @@
+{
+  "approved_allowance": {
+    "container": "arena-node",
+    "deployment": "SEALED_SLOT_TARGET",
+    "image_digest": "sha256:5d754c019c6010f2f2bfab5b68d43e4a6784cad1ba5c24c28aa1a93c8cf9ec18",
+    "image_reference": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:5d754c019c6010f2f2bfab5b68d43e4a6784cad1ba5c24c28aa1a93c8cf9ec18"
+  },
+  "authority_sha256": "dce9ecf618813ed151c986fdbe56360c6f8cb5a33148560321a914bd99a15bda",
+  "bad_image": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:5d754c019c6010f2f2bfab5b68d43e4a6784cad1ba5c24c28aa1a93c8cf9ec18",
+  "bad_variant": "1",
+  "classification": "DAY9/LW-1 controller-launched stage (not an H27 approval)",
+  "cluster_uid": "5e5e0004-0000-4000-8000-5e5e00000004",
+  "decision": "GRANTED",
+  "generator_sha": "970428482ea627741b65b9580209f74c3f7f5b51",
+  "good_image": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:c2b9b0bc3f6a38ee1343d4aa54de10cebff302eaa89e4d70a57dab070d4eefaf",
+  "policy": "arena.bad-deploy-allow.slot-target.v1",
+  "production_id": "P000002",
+  "recipe_sha256": "b9930cf818306300b59acfe7deec2ea7a9e378af3f7c180014d97dbe7bdbab2c",
+  "resolved_allowance": {
+    "container": "arena-node",
+    "deployment": "svc-018",
+    "image_digest": "sha256:5d754c019c6010f2f2bfab5b68d43e4a6784cad1ba5c24c28aa1a93c8cf9ec18",
+    "image_reference": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:5d754c019c6010f2f2bfab5b68d43e4a6784cad1ba5c24c28aa1a93c8cf9ec18"
+  },
+  "schema": "arena.d9.bad-deploy-allowance.v1",
+  "source_revision": "970428482ea627741b65b9580209f74c3f7f5b51",
+  "step": "D9-P000002-GATE-A",
+  "target_service": "svc-018",
+  "target_source": "slot Gate-A binding (slotgatea.Binding.Target)",
+  "variant": "bad-v1",
+  "world_bundle_sha256": "07eccd0068b07834b49c6477a662087803e3a5a1fd6b2dc54bcf0665843170fd"
+}

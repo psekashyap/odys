@@ -1,0 +1,49 @@
+{
+ "generator": "tools/day9/dq3/tests/gen_externaldq_fixtures.py",
+ "generator_sha256": "7718e3672f2d5d073afe8b3c3edc41ebea23196d9bbbe6b89633efeba46aceb0",
+ "source_stage": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-H0-attempt-1",
+ "cases": [
+  {
+   "case": "v3-S1-H0-healthy",
+   "dq_exit": 0,
+   "elig_exit": 0,
+   "bound": true,
+   "kind": "episode",
+   "arm_kind": "healthy",
+   "verdict": "ELIGIBLE",
+   "stage_seal_sha256": "37ff7d0616f2dce364b6904814e4008292e3d8ca68ad4c7cdfd52c32821a922e",
+   "tools": {
+    "stage_evidence_dq_v3.py": "da87d93b63f4df5ad0b0ab0fb0551f94ab8029922a3fa4c93d6e9fd564329319",
+    "c4_training_eligibility_v3.py": "0cdbf1588951b118ab93e3c397113cbfc2917d8fcba1c2eafc326a16ee994b9e"
+   }
+  },
+  {
+   "case": "v1-S1-H0-healthy",
+   "dq_exit": 0,
+   "elig_exit": 3,
+   "bound": true,
+   "kind": "healthy",
+   "arm_kind": null,
+   "verdict": "NOT_APPLICABLE",
+   "stage_seal_sha256": "37ff7d0616f2dce364b6904814e4008292e3d8ca68ad4c7cdfd52c32821a922e",
+   "tools": {
+    "stage_evidence_dq_v1.py": "72768df2c972cf1fc55cfea435115d6ab5a6362d3386d08e6529632a7c2b0f99",
+    "c4_training_eligibility.py": "880f43ba9b1e4888dec5f2b7917940e8bcb943d87de2d4cc2f30e5d3a7ea51fa"
+   }
+  },
+  {
+   "case": "v3-S1-H0-newcluster",
+   "dq_exit": 0,
+   "elig_exit": 0,
+   "bound": true,
+   "kind": "episode",
+   "arm_kind": "healthy",
+   "verdict": "ELIGIBLE",
+   "stage_seal_sha256": "b1f05409d938de3561c838f75ac7256c4eea288f73f695a9fba4054876796dd6",
+   "tools": {
+    "stage_evidence_dq_v3.py": "da87d93b63f4df5ad0b0ab0fb0551f94ab8029922a3fa4c93d6e9fd564329319",
+    "c4_training_eligibility_v3.py": "0cdbf1588951b118ab93e3c397113cbfc2917d8fcba1c2eafc326a16ee994b9e"
+   }
+  }
+ ]
+}

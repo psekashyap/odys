@@ -1,0 +1,224 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.decision.v2",
+  "title": "Brain Decision Object",
+  "description": "One sealed Brain decision for one incident: competing hypotheses with supporting and contradicting evidence, candidate and rejected actions, the selected recommendation or refusal, confidence, the policy result and evidence-linked explanation. Built only from Brain-safe inputs and sealed before any evaluator reads truth. A decision is never an execution. Supersedes odys.decision.v1 for producers; Mission Control may project it onto v1.",
+  "x-odys-contract": "odys.decision.v2",
+  "x-odys-plane": "brain",
+  "x-odys-revision": 2,
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "decision_id", "data_state", "mode", "brain", "incident", "inputs", "evidence", "hypotheses", "investigation", "candidate_actions", "outcome", "confidence", "policy", "explanation", "decided_at", "seal"],
+  "properties": {
+    "schema": {"const": "odys.decision.v2"},
+    "decision_id": {"$ref": "#/$defs/name"},
+    "data_state": {"enum": ["LIVE", "REPLAY", "SYNTHETIC"]},
+    "mode": {"enum": ["OBSERVE", "SHADOW"]},
+    "brain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "source_git_sha"],
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "version": {"$ref": "#/$defs/name"},
+        "source_git_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"}
+      }
+    },
+    "incident": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["incident_id", "episode_ref", "opened_at", "trigger_evidence_ids"],
+      "properties": {
+        "incident_id": {"$ref": "#/$defs/name"},
+        "episode_ref": {"$ref": "#/$defs/name"},
+        "opened_at": {"$ref": "#/$defs/ts"},
+        "trigger_evidence_ids": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/name"}}
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["brainview_sha256", "feature_record_sha256s", "score_sha256s", "truth_accessed"],
+      "properties": {
+        "brainview_sha256": {"$ref": "#/$defs/sha256"},
+        "feature_record_sha256s": {"type": "array", "items": {"$ref": "#/$defs/sha256"}},
+        "score_sha256s": {"type": "array", "items": {"$ref": "#/$defs/sha256"}},
+        "rejected_scores": {"description": "revision 2: score records offered to the Brain and refused by contracts.score_admission", "type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["score_sha256", "reason", "detail"], "properties": {"score_sha256": {"$ref": "#/$defs/sha256"}, "reason": {"enum": ["SCHEMA_OR_RULES_INVALID", "SEAL_INVALID", "UNBOUND", "VIEW_MISMATCH", "EPISODE_MISMATCH", "SUBJECT_MISMATCH", "WINDOW_OUTSIDE_VIEW", "FUTURE_DATA", "STALE", "DATA_STATE_INCOMPATIBLE", "ARTIFACT_UNVERIFIED", "EXPERIMENTAL_SHADOW_NOT_DECISION_EVIDENCE"]}, "detail": {"type": "string", "minLength": 1}}}},
+        "truth_accessed": {"const": false}
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["evidence_id", "kind", "source_sha256", "json_pointer", "summary"],
+        "properties": {
+          "evidence_id": {"$ref": "#/$defs/name"},
+          "kind": {"enum": ["METRIC", "LOG", "TRACE", "K8S_STATUS", "MODEL_SCORE", "TOPOLOGY", "INVESTIGATION_RESULT"]},
+          "source_sha256": {"$ref": "#/$defs/sha256"},
+          "json_pointer": {"type": "string", "pattern": "^(/.*)?$"},
+          "summary": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "hypotheses": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hypothesis_id", "statement", "mechanism", "suspected_component", "prior", "posterior", "status", "supporting_evidence_ids", "contradicting_evidence_ids"],
+        "properties": {
+          "hypothesis_id": {"$ref": "#/$defs/name"},
+          "statement": {"type": "string", "minLength": 1},
+          "mechanism": {"enum": ["POD_CRASH", "LATENCY", "ERROR_RATE", "DB_LOCK_CONTENTION", "CACHE_LATENCY", "BAD_DEPLOY", "QUEUE_CONSUMER_SLOWDOWN", "OBJECT_STORE_LATENCY", "RESOURCE_SATURATION", "UNKNOWN"]},
+          "suspected_component": {"type": "string", "minLength": 1},
+          "prior": {"type": "number", "minimum": 0, "maximum": 1},
+          "posterior": {"type": "number", "minimum": 0, "maximum": 1},
+          "status": {"enum": ["LEADING", "SUPPORTED", "UNRESOLVED", "REFUTED"]},
+          "supporting_evidence_ids": {"type": "array", "items": {"$ref": "#/$defs/name"}},
+          "contradicting_evidence_ids": {"type": "array", "items": {"$ref": "#/$defs/name"}}
+        }
+      }
+    },
+    "investigation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trace_id", "trace_sha256", "rounds", "queries", "termination"],
+      "properties": {
+        "trace_id": {"$ref": "#/$defs/name"},
+        "trace_sha256": {"$ref": "#/$defs/sha256"},
+        "rounds": {"type": "integer", "minimum": 0},
+        "queries": {"type": "integer", "minimum": 0},
+        "termination": {"enum": ["CONFIDENT", "BUDGET_EXHAUSTED", "NO_FURTHER_QUERIES", "INSUFFICIENT_EVIDENCE"]}
+      }
+    },
+    "candidate_actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["action_id", "kind", "target", "params", "addresses_hypothesis_ids", "blast_radius", "reversible", "status", "rejection_reason"],
+        "properties": {
+          "action_id": {"$ref": "#/$defs/name"},
+          "kind": {"enum": ["restart", "scale", "rollback", "load_shed", "escalate"], "description": "= ops/factory/v2/connector/schemas.py ACTIONS (tested)"},
+          "target": {"type": "string", "minLength": 1},
+          "params": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]}},
+          "addresses_hypothesis_ids": {"type": "array", "items": {"$ref": "#/$defs/name"}},
+          "blast_radius": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["services", "pods"],
+            "properties": {
+              "services": {"type": "integer", "minimum": 0},
+              "pods": {"type": "integer", "minimum": 0}
+            }
+          },
+          "reversible": {"type": "boolean"},
+          "status": {"enum": ["SELECTED", "REJECTED", "CANDIDATE"]},
+          "rejection_reason": {"type": ["string", "null"]},
+          "idempotency_key": {"$ref": "#/$defs/sha256", "description": "revision 2: sha256(canonical {incident_id, kind, target}); stable across an incident's reassessments, so governance deduplicates one action, not one decision"}
+        }
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "selected_action_id", "refusal_reason"],
+      "properties": {
+        "kind": {"enum": ["RECOMMEND", "REFUSE", "NO_ACTION_NEEDED", "INSUFFICIENT_EVIDENCE"]},
+        "selected_action_id": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/name"}]},
+        "refusal_reason": {"type": ["string", "null"]}
+      }
+    },
+    "confidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "evidence_grade"],
+      "properties": {
+        "value": {"type": "number", "minimum": 0, "maximum": 1},
+        "evidence_grade": {"enum": ["STRONG", "MODERATE", "WEAK", "INSUFFICIENT"]}
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policy_id", "policy_sha256", "result", "reasons"],
+      "properties": {
+        "policy_id": {"$ref": "#/$defs/name"},
+        "policy_sha256": {"$ref": "#/$defs/sha256"},
+        "result": {"enum": ["ALLOWED", "REFUSED", "NOT_EVALUATED"]},
+        "reasons": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "explanation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "claims"],
+      "properties": {
+        "summary": {"type": "string", "minLength": 1},
+        "claims": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["claim", "evidence_ids"],
+            "properties": {
+              "claim": {"type": "string", "minLength": 1},
+              "evidence_ids": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/name"}}
+            }
+          }
+        }
+      }
+    },
+    "decided_at": {"$ref": "#/$defs/ts"},
+    "data_cutoff": {"$ref": "#/$defs/ts", "description": "revision 2: the observation cutoff. Every input the decision used was observed at or before it."},
+    "expires_at": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/ts"}], "description": "revision 2: when this decision's recommendation lapses (TTL); null when it recommends nothing"},
+    "sequence": {
+      "description": "revision 2: the position of this decision in its incident's investigation. Earlier sealed decisions are never rewritten; a reassessment is a new decision naming its predecessor.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "previous_decision_sha256", "trigger", "final", "final_reason", "changes"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0},
+        "previous_decision_sha256": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},
+        "trigger": {"enum": ["DETECTION", "SCHEDULED_REASSESSMENT"]},
+        "final": {"type": "boolean"},
+        "final_reason": {"enum": [null, "SYMPTOMS_RESOLVED", "REASSESSMENT_BUDGET_EXHAUSTED", "HORIZON_REACHED", "END_OF_OBSERVATION", "NO_INCIDENT"]},
+        "changes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["leading_before", "leading_after", "diagnosis_changed", "outcome_before", "outcome_after", "action_before", "action_after", "reasons"],
+          "properties": {
+            "leading_before": {"type": ["string", "null"]},
+            "leading_after": {"type": ["string", "null"]},
+            "diagnosis_changed": {"type": "boolean"},
+            "outcome_before": {"enum": [null, "RECOMMEND", "REFUSE", "NO_ACTION_NEEDED", "INSUFFICIENT_EVIDENCE"]},
+            "outcome_after": {"enum": ["RECOMMEND", "REFUSE", "NO_ACTION_NEEDED", "INSUFFICIENT_EVIDENCE"]},
+            "action_before": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}], "description": "idempotency_key of the previous SELECTED action"},
+            "action_after": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},
+            "reasons": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["text", "evidence_ids"], "properties": {"text": {"type": "string", "minLength": 1}, "evidence_ids": {"type": "array", "items": {"$ref": "#/$defs/name"}}}}}
+          }
+        }
+      }
+    },
+    "seal": {"$ref": "#/$defs/seal"}
+  },
+  "$defs": {
+    "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/#+-]{0,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "ts": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z$"},
+    "seal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "content_sha256"],
+      "properties": {
+        "method": {"const": "sha256-canonical-json-without-seal"},
+        "content_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  }
+}

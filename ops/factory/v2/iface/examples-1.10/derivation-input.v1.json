@@ -1,0 +1,57 @@
+{
+ "capacity": {
+  "internal_ceiling_rps": {
+   "evidence_id": "guardbridge.go Ceilings",
+   "provenance": "V1_REFERENCE",
+   "source": "guard v4 internal ceiling (class S)",
+   "value": 300.0
+  }
+ },
+ "content_sha256": "9085fe007bea94e73e86c9cbc41914adc67b9f3a773a3164aba7477df7cc3d5c",
+ "derivation_id": "small-sparse-s4711.F04.d1",
+ "family": "F04",
+ "fault_requirements": {
+  "schema": "odys.factory.v2.fault-requirements.v1",
+  "sha256": "e02adfc0008f39ecb99fbaeb9f3f1ac41ee74345e1f0b271a18f96082c0f9872"
+ },
+ "freeze_at": "2026-11-04T10:00:00Z",
+ "mechanism_params": {
+  "fault_duration_s": {
+   "at": "2026-11-04T09:00:00Z",
+   "provenance": "DECLARED",
+   "source": "contract schedule ttl_s",
+   "value": 180
+  },
+  "lock_timeout_ms": {
+   "at": "2026-11-04T09:00:00Z",
+   "provenance": "DECLARED",
+   "source": "world_overrides lock_timeouts",
+   "value": 500
+  }
+ },
+ "mode": "PROSPECTIVE",
+ "produced_at": "2026-11-04T09:30:00Z",
+ "producer": "ops/factory/v2/tools/contract_cli.py",
+ "safety_policy": {
+  "id": "kind-arena-day9-class-s",
+  "schema": "odys.factory.v2.safety-policy.v1",
+  "sha256": "7777777777777777777777777777777777777777777777777777777777777777"
+ },
+ "schema": "odys.factory.v2.derivation-input.v1",
+ "science_policy": {
+  "schema": "odys.factory.v2.science-policy.v1",
+  "sha256": "3f78f89f89b81d06b0d201a8d9f3c993801bf151cf713e298d83543b50fd85f8"
+ },
+ "target_episode": {
+  "episode_id": "ep-0123456789abcdef0123",
+  "onset_at": null
+ },
+ "world_measurement": {
+  "schema": "odys.factory.v2.world-measurement.v1",
+  "sha256": "feb368e2236cd2de0870a807634fd205d628386ad89e085113e112bd37420121"
+ },
+ "world_profile": {
+  "schema": "odys.factory.v2.world-profile.v2",
+  "sha256": "5214cb74bc273c6215abf71b26b8106b029d5aeafa217b55e5d6bfde0207ee38"
+ }
+}

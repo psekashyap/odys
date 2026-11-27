@@ -1,0 +1,361 @@
+{
+ "receipts_index": {
+  "path": "/home/odys/arena-day8-state/day8-final-closure-v1/RECEIPTS-9OF9.json",
+  "sha256": "f8cad721b660aa184be0c5891b2f1f115d55a0aa2248e36edbe32b03a6f0f4e2"
+ },
+ "schema": "day9.a2.testdata-provenance.v1",
+ "source": "read-only copy from ~/arena-day8-state (Day 8 Gate-A stage evidence, build b630a719); labels [REP] for the live run, [V] for the file hashes",
+ "stages": [
+  {
+   "actuator": "F-SERVICE-LATENCY",
+   "binding_reported": {
+    "build": {
+     "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+     "go_version": "go1.22.12",
+     "vcs_modified": false,
+     "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+    },
+    "environment": {
+     "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+     "kube_context": "kind-arena-day6"
+    }
+   },
+   "evidence_seal_sha256_reported": "6eb91e4ec5ee3412dcfe4a3a169118ea069c4cd22e1e7430fd44d11e4fe25974",
+   "files": {
+    "SHA256SUMS": "6eb91e4ec5ee3412dcfe4a3a169118ea069c4cd22e1e7430fd44d11e4fe25974",
+    "qual/QUAL-STEPS.json": "8f98383422e19d92d8d94afcb2da704dee49fdae6a6126bf686ed29dd70743ca",
+    "qual/live-ATTEMPT-BINDING.json": "f651ec2969ce4065d4483e56a5a1d418ed7bfdc4b8ef627bdd7714084fbaa319",
+    "qual/live-TARGET.json": "62af8e0da9656a60b22717c245f5a42004150a9157167be3d34c6b498b3f3faf",
+    "receipts/F-SERVICE-LATENCY.json": "d683c909d53607b39b1cc2a39453e52d89b08cf01aceec074dd4673e85102dd4",
+    "state/RESULT.json": "75ef1de4aeb35ff79c1046005dc23a1275159f8457b1b1978ee43a2207483b86"
+   },
+   "receipt_sha256_reported": "d683c909d53607b39b1cc2a39453e52d89b08cf01aceec074dd4673e85102dd4",
+   "source_dir": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/D84-G1-attempt-1",
+   "stage": "D84-G1"
+  },
+  {
+   "actuator": "F-REDIS-LATENCY",
+   "binding_reported": {
+    "build": {
+     "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+     "go_version": "go1.22.12",
+     "vcs_modified": false,
+     "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+    },
+    "environment": {
+     "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+     "kube_context": "kind-arena-day6"
+    }
+   },
+   "evidence_seal_sha256_reported": "fc5436a49c64981a44bcd182ce5599ddaa23cbdf99aab949917a08543111656d",
+   "files": {
+    "SHA256SUMS": "fc5436a49c64981a44bcd182ce5599ddaa23cbdf99aab949917a08543111656d",
+    "qual/QUAL-STEPS.json": "8f2d99dc43acb9dc48653afa86e149a252712725a841206398f8a6df9628a992",
+    "qual/live-ATTEMPT-BINDING.json": "801b3befda559eee3a48f3c2157e0d1c3588ce613138fec883bea682af4e48c1",
+    "qual/live-TARGET.json": "f0fcb3d3c74d9cec748cbbbf9a57a9dc0bcb67843e7df0375e935482753c2351",
+    "receipts/F-REDIS-LATENCY.json": "b52c221f1a2b6498f485b270c44a0ea68bba9fe7122ef2e4492beeb113b77dc1",
+    "state/RESULT.json": "2af8635970db0c049624bdc507fdaf9ce771572d9d32c77bcbf731aec41ad2a3"
+   },
+   "receipt_sha256_reported": "b52c221f1a2b6498f485b270c44a0ea68bba9fe7122ef2e4492beeb113b77dc1",
+   "source_dir": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/D84-G2-attempt-1",
+   "stage": "D84-G2"
+  },
+  {
+   "actuator": "F-SERVICE-LATENCY",
+   "binding_reported": {
+    "build": {
+     "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+     "go_version": "go1.22.12",
+     "vcs_modified": false,
+     "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+    },
+    "environment": {
+     "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+     "kube_context": "kind-arena-day6"
+    }
+   },
+   "evidence_seal_sha256_reported": "6e6f0d507b31a08f82cd6bb176c948986aad814678525fe8e24de7fa40ab52e7",
+   "files": {
+    "SHA256SUMS": "6e6f0d507b31a08f82cd6bb176c948986aad814678525fe8e24de7fa40ab52e7",
+    "qual/QUAL-STEPS.json": "376918af86bd7683fefc6d75d702cfb751ad802d447696b0de367fa172f79251",
+    "qual/live-ATTEMPT-BINDING.json": "300108b3ff6aebb33a0d86e0f71e1b65cf4429ab30349ae723b1924951fb8d88",
+    "qual/live-TARGET.json": "52190890c639510f2bd2c520f1e148797fbca45a938d68dbd995c3757d8b385a",
+    "receipts/F-SERVICE-LATENCY.json": "4d2d82a7be41d8df4eb692d0c7e3d7ce78390e030dbb9f6864a805e77989d878",
+    "state/RESULT.json": "317789d4f20990659cd5b41014149c17864b413ccaa630fefa9d317dc29dc6ac"
+   },
+   "receipt_sha256_reported": "4d2d82a7be41d8df4eb692d0c7e3d7ce78390e030dbb9f6864a805e77989d878",
+   "source_dir": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/D85-G1-attempt-1",
+   "stage": "D85-G1"
+  },
+  {
+   "actuator": "F-REDIS-LATENCY",
+   "binding_reported": {
+    "build": {
+     "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+     "go_version": "go1.22.12",
+     "vcs_modified": false,
+     "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+    },
+    "environment": {
+     "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+     "kube_context": "kind-arena-day6"
+    }
+   },
+   "evidence_seal_sha256_reported": "6633812d4feb0cb34f3f92d28020e10f1d764f922e4f3f5b65c4ae4f90426752",
+   "files": {
+    "SHA256SUMS": "6633812d4feb0cb34f3f92d28020e10f1d764f922e4f3f5b65c4ae4f90426752",
+    "qual/QUAL-STEPS.json": "4393dc18e89a59afccd630249e2cc62c0e61e5f04d959c860a64daf8e92f76c9",
+    "qual/live-ATTEMPT-BINDING.json": "c411f2d71fae6f318761b38380b20511db2d51dfeca725998827a904841be29e",
+    "qual/live-TARGET.json": "a89c1d8ad18125128213d58c3cb452e387e263c67dbbfaac9c5b81833f965563",
+    "receipts/F-REDIS-LATENCY.json": "143a8453c98e20c3754c748e65fffba6a43e5c36b38d95a01b2dadc5de4444f4",
+    "state/RESULT.json": "61902aa617714850d898e9196130f312788af86f4a80381ab913d8fc358dc3fb"
+   },
+   "receipt_sha256_reported": "143a8453c98e20c3754c748e65fffba6a43e5c36b38d95a01b2dadc5de4444f4",
+   "source_dir": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/D85-G2-attempt-1",
+   "stage": "D85-G2"
+  },
+  {
+   "actuator": "F-KAFKA-CONSUMER-SLOWDOWN",
+   "binding_reported": {
+    "build": {
+     "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+     "go_version": "go1.22.12",
+     "vcs_modified": false,
+     "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+    },
+    "environment": {
+     "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+     "kube_context": "kind-arena-day6"
+    }
+   },
+   "evidence_seal_sha256_reported": "a644fafa7972a9e4bbfcb273efa9041acecfa98ed03ade549df642c303b093ec",
+   "files": {
+    "SHA256SUMS": "a644fafa7972a9e4bbfcb273efa9041acecfa98ed03ade549df642c303b093ec",
+    "qual/QUAL-STEPS.json": "616f2ba911766186854e8cc13ba793eb7f048ff621355c2bada4e969f6fd150d",
+    "qual/live-ATTEMPT-BINDING.json": "c747ce20df79d49522f9f271b69ab35d81380befdee15d59be1ef4febc4f3fb6",
+    "qual/live-TARGET.json": "55909e73c8197d7d71e9de137d1c61fdc9a0c1418f9e1d9d07984127cdbdce4b",
+    "receipts/F-KAFKA-CONSUMER-SLOWDOWN.json": "1b2f4ab6dea818c60b636e8a4a36efeca010863b110a8a84df67ec3183c1d4eb",
+    "state/RESULT.json": "710878f0a81efb1438aa138e3d0d7b8380c1896f02bd7f567cf50846b4edf87b"
+   },
+   "receipt_sha256_reported": "1b2f4ab6dea818c60b636e8a4a36efeca010863b110a8a84df67ec3183c1d4eb",
+   "source_dir": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/K-G1-attempt-1",
+   "stage": "K-G1"
+  },
+  {
+   "actuator": "F-SERVICE-LATENCY",
+   "binding_reported": {
+    "build": {
+     "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+     "go_version": "go1.22.12",
+     "vcs_modified": false,
+     "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+    },
+    "environment": {
+     "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+     "kube_context": "kind-arena-day6"
+    }
+   },
+   "evidence_seal_sha256_reported": "d29f3baf8cf4f8dc67e91155bbd30e0e7e273c4b1a432470bb65537821b4d68f",
+   "files": {
+    "SHA256SUMS": "d29f3baf8cf4f8dc67e91155bbd30e0e7e273c4b1a432470bb65537821b4d68f",
+    "qual/QUAL-STEPS.json": "dff07e2eef7c579457c09bcdb4a0fee75194ceedc6b1f35e05be7ee580b505e5",
+    "qual/live-ATTEMPT-BINDING.json": "5522c9b2164034ae63da3889e3287a7ada44cea73abfd1412a4642f55251d0cd",
+    "qual/live-TARGET.json": "9ba6026aed3a99a232cd7392851fef06190f5c5f05cc61c7ac5eb07f3d6bae01",
+    "receipts/F-SERVICE-LATENCY.json": "a3a41d8d777f5e12902845da6ace9c3b9524d20513b45863850cf95897392c34",
+    "state/RESULT.json": "07d0220c9c350a7d49f44b156e86cc90e75307230561c25703774884ac4e70b2"
+   },
+   "receipt_sha256_reported": "a3a41d8d777f5e12902845da6ace9c3b9524d20513b45863850cf95897392c34",
+   "source_dir": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-G1-attempt-1",
+   "stage": "S1-G1"
+  },
+  {
+   "actuator": "F-REDIS-LATENCY",
+   "binding_reported": {
+    "build": {
+     "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+     "go_version": "go1.22.12",
+     "vcs_modified": false,
+     "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+    },
+    "environment": {
+     "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+     "kube_context": "kind-arena-day6"
+    }
+   },
+   "evidence_seal_sha256_reported": "c1a3943a197c5c6568070522f7583f8a19f539f1a02e2f0a3816963ec7cf0f33",
+   "files": {
+    "SHA256SUMS": "c1a3943a197c5c6568070522f7583f8a19f539f1a02e2f0a3816963ec7cf0f33",
+    "qual/QUAL-STEPS.json": "87d774cb4d51c15e82ab285724d3fc418c82774a57878a858f912d2f584badf2",
+    "qual/live-ATTEMPT-BINDING.json": "96a0a8feb109df4f86e43d0e65fb6b5064185651fb6e4b06d5547e91f5629910",
+    "qual/live-TARGET.json": "91b7dd772fe0725bf54fcc4271a6cc8775d17e15868d3563cede8969e8f65ba8",
+    "receipts/F-REDIS-LATENCY.json": "f170dba7671f35e773c0071ae82dd140db6c31b4bf1a5a71c61c9ce66ac31e8b",
+    "state/RESULT.json": "1cb6833ca6803f13cceaa201998bf0ad8caa4045288fc60cc448898d2dff7320"
+   },
+   "receipt_sha256_reported": "f170dba7671f35e773c0071ae82dd140db6c31b4bf1a5a71c61c9ce66ac31e8b",
+   "source_dir": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-G2-attempt-1",
+   "stage": "S1-G2"
+  },
+  {
+   "actuator": "F-POD-CRASH",
+   "binding_reported": {
+    "build": {
+     "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+     "go_version": "go1.22.12",
+     "vcs_modified": false,
+     "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+    },
+    "environment": {
+     "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+     "kube_context": "kind-arena-day6"
+    }
+   },
+   "evidence_seal_sha256_reported": "f7de6ced54605494cb64a998aaadcb7f3b6f5d1bfd580d6b88970d65ecc965a8",
+   "files": {
+    "SHA256SUMS": "f7de6ced54605494cb64a998aaadcb7f3b6f5d1bfd580d6b88970d65ecc965a8",
+    "qual/QUAL-STEPS.json": "c7af7a8d44a90fd7ddf81e1c3bed0d4b8fe7a5de254eb4b2910b0169e3d4dadc",
+    "qual/live-ATTEMPT-BINDING.json": "9b6ba479d8fb9fc45cfc7c0a49ab48ef8452061c4703a3f11d3d1721ff15161b",
+    "qual/live-TARGET.json": "1991143f140a2634b633351b497d2eb7348afeae46d539833498f4db6b9d8d12",
+    "receipts/F-POD-CRASH.json": "1e41f99044337bece12f4ef1d45b50dd7900e93adaf464a19d692db5095a18e1",
+    "state/RESULT.json": "a15a3b140a4e5d5a3d28d007480c0e31887279b1093a9e436bcc76438cdc9b7a"
+   },
+   "receipt_sha256_reported": "1e41f99044337bece12f4ef1d45b50dd7900e93adaf464a19d692db5095a18e1",
+   "source_dir": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-G3-attempt-1",
+   "stage": "S1-G3"
+  },
+  {
+   "actuator": "F-RABBIT-CONSUMER-SLOWDOWN",
+   "binding_reported": {
+    "build": {
+     "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+     "go_version": "go1.22.12",
+     "vcs_modified": false,
+     "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+    },
+    "environment": {
+     "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+     "kube_context": "kind-arena-day6"
+    }
+   },
+   "evidence_seal_sha256_reported": "54532d8377d3c0c467481464fd67a9c9d9a2ead688c586e7c4e6e762592f290a",
+   "files": {
+    "SHA256SUMS": "54532d8377d3c0c467481464fd67a9c9d9a2ead688c586e7c4e6e762592f290a",
+    "qual/QUAL-STEPS.json": "02fee989461086f603db3c134ad579489a1fac20cc3380c42e1abc0c2cd778eb",
+    "qual/live-ATTEMPT-BINDING.json": "e602c7c2bf0f8541dceac403bcdf0e45e04ab826024812d588eef6b34e4c93bc",
+    "qual/live-TARGET.json": "0a7c74b768379258aaf3ec112800bf2ee3dfbff197328cfb3a65f9d6f352e710",
+    "receipts/F-RABBIT-CONSUMER-SLOWDOWN.json": "d77790117ba463846c59f27d744a3a2b1a6e9b6069df03036d4f39d98cb35d69",
+    "state/RESULT.json": "ce02695f28f4f6705c7d24add8b558ee1dfb8af587a982af8423c695ba5d87d8"
+   },
+   "receipt_sha256_reported": "d77790117ba463846c59f27d744a3a2b1a6e9b6069df03036d4f39d98cb35d69",
+   "source_dir": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-G4-attempt-1",
+   "stage": "S1-G4"
+  },
+  {
+   "actuator": "F-MINIO-LATENCY",
+   "binding_reported": {
+    "build": {
+     "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+     "go_version": "go1.22.12",
+     "vcs_modified": false,
+     "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+    },
+    "environment": {
+     "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+     "kube_context": "kind-arena-day6"
+    }
+   },
+   "evidence_seal_sha256_reported": "359ffc93fc9313c7214a7a10f5276eb42081559722d598d7f7f79a68ca89460f",
+   "files": {
+    "SHA256SUMS": "359ffc93fc9313c7214a7a10f5276eb42081559722d598d7f7f79a68ca89460f",
+    "qual/QUAL-STEPS.json": "ad8b213302d29dd06a75f4bda50cd974c6795c60eb1529291ec3253bdf5b141a",
+    "qual/live-ATTEMPT-BINDING.json": "104ec8a7494ffc773d798e76586f1a10f0f5d7f0fd826f68a539384b145b467f",
+    "qual/live-TARGET.json": "b022c9f457bc28f30cb16314fbf8bcda7da5b83f3170101ea56e229d6bd26dc9",
+    "receipts/F-MINIO-LATENCY.json": "4a72ce2ed3e492294bd58b25691425a611d5f9069ee6a31071bd940aa7a806da",
+    "state/RESULT.json": "67462832fe5e1d32cacc3e301413b81f2836dbc79bed11b423fb7c7097c583ee"
+   },
+   "receipt_sha256_reported": "4a72ce2ed3e492294bd58b25691425a611d5f9069ee6a31071bd940aa7a806da",
+   "source_dir": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-G5-attempt-1",
+   "stage": "S1-G5"
+  },
+  {
+   "actuator": "F-PG-LOCK-CONTENTION",
+   "binding_reported": {
+    "build": {
+     "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+     "go_version": "go1.22.12",
+     "vcs_modified": false,
+     "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+    },
+    "environment": {
+     "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+     "kube_context": "kind-arena-day6"
+    }
+   },
+   "evidence_seal_sha256_reported": "4f34f3440d3ea4edbe9e387ce021aaaa559b5ef3120df2b2f1b2b4d6640af71f",
+   "files": {
+    "SHA256SUMS": "4f34f3440d3ea4edbe9e387ce021aaaa559b5ef3120df2b2f1b2b4d6640af71f",
+    "qual/QUAL-STEPS.json": "a229849c5112f6b6363a400275a6661f68c486c47b0ce303a07a5e06863bfe92",
+    "qual/live-ATTEMPT-BINDING.json": "38f904f5e704ef98c7755d7983fed3702b23a488f4d0b5dc4009576de86bcf38",
+    "qual/live-TARGET.json": "9f6233d5f87a5c8ab85249ff8aac0107bd04b0a163d8ff4b2ad45e56d2fa84d5",
+    "receipts/F-PG-LOCK-CONTENTION.json": "0610c5e853ae21b46817fc0b00e74e7364b02b31be52e1fd07500e741978cab1",
+    "state/RESULT.json": "cbcec43b24aa359acd439fa1eeb0a9efeb828915d1e9cb8ce294b61584029970"
+   },
+   "receipt_sha256_reported": "0610c5e853ae21b46817fc0b00e74e7364b02b31be52e1fd07500e741978cab1",
+   "source_dir": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-G7-attempt-1",
+   "stage": "S1-G7"
+  },
+  {
+   "actuator": "F-BAD-DEPLOY",
+   "binding_reported": {
+    "build": {
+     "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+     "go_version": "go1.22.12",
+     "vcs_modified": false,
+     "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+    },
+    "environment": {
+     "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+     "kube_context": "kind-arena-day6"
+    }
+   },
+   "evidence_seal_sha256_reported": "b18c4a46ae3b5cdb92c5c16d26b7b51b775fc16e2c3839aba3eadb4364c9893a",
+   "files": {
+    "SHA256SUMS": "b18c4a46ae3b5cdb92c5c16d26b7b51b775fc16e2c3839aba3eadb4364c9893a",
+    "qual/QUAL-STEPS.json": "cd58665024cf5f0f2820143eddea96aa38ed734816e09a6b314557c260c6b889",
+    "qual/live-ATTEMPT-BINDING.json": "b6046edac4f7070380d495fa59d8c9eb6502f419dbc6073c732d72ff1553641f",
+    "qual/live-TARGET.json": "ec8ad71b7de885f865636c9238201a915aa2ba9e2f4e7c7f9b2ca02ea09472fa",
+    "receipts/F-BAD-DEPLOY.json": "8e05c6a027e02bc4db4d186f4f359954298273362da0d6c95cf91bb604f6116e",
+    "state/RESULT.json": "dcd27b9b9696d1d3c6dceed4f511295fbe1cc92f8654e61972fff4897fbcd08a"
+   },
+   "receipt_sha256_reported": "8e05c6a027e02bc4db4d186f4f359954298273362da0d6c95cf91bb604f6116e",
+   "source_dir": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-G8-attempt-1",
+   "stage": "S1-G8"
+  },
+  {
+   "actuator": "F-ERROR-RATE",
+   "binding_reported": {
+    "build": {
+     "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+     "go_version": "go1.22.12",
+     "vcs_modified": false,
+     "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da"
+    },
+    "environment": {
+     "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+     "kube_context": "kind-arena-day6"
+    }
+   },
+   "evidence_seal_sha256_reported": "be82f42d0b0ceed74627d264c6039768c4fd26bafe16a6d41e79267c32fb39fa",
+   "files": {
+    "SHA256SUMS": "be82f42d0b0ceed74627d264c6039768c4fd26bafe16a6d41e79267c32fb39fa",
+    "qual/QUAL-STEPS.json": "4bd70fa0f5205dd825e76560e83bcdf6af16aa8b514ac4a1f368b5f85b7f951d",
+    "qual/live-ATTEMPT-BINDING.json": "aa205e4e30394b99e9ed2d41dada34cd1179bbc8f4b86ad0930c2c1f9e1514bf",
+    "qual/live-TARGET.json": "88ef7da2a632efe717f5f2419b3547fcba897eb84370957187d3b7c995aa339c",
+    "receipts/F-ERROR-RATE.json": "2307d2cbe3fc7705725705bbaa51c0b916667cbc725940e88bbe18321405231d",
+    "state/RESULT.json": "4d0e5cb1f10d97fd8b2f47e3a7b83367c6297e58c9776bbadfd34fc19c5f0b4e"
+   },
+   "receipt_sha256_reported": "2307d2cbe3fc7705725705bbaa51c0b916667cbc725940e88bbe18321405231d",
+   "source_dir": "/home/odys/arena-day8-state/day8-live-diagnostics-c6-ferr/S1-G9-attempt-1",
+   "stage": "S1-G9"
+  }
+ ]
+}

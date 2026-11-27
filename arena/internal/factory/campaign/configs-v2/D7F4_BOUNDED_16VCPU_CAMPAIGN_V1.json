@@ -1,0 +1,506 @@
+{
+  "schema": "arena.factory.campaign-selector-config.v2",
+  "selector_version": "arena.factory.campaign-selector.v2",
+  "program": "autonomous-aiops",
+  "campaign_id": "D7F4_BOUNDED_16VCPU_CAMPAIGN_V1",
+  "classification": "FACTORY_V4_BOUNDED_HEALTHY_DIVERSITY_CAMPAIGN",
+  "distribution_claim": "QUALIFICATION_TRANCHE_NOT_PRODUCTION_DISTRIBUTION",
+  "scenario": "E1",
+  "dataset_quality_contract": "v2",
+  "telemetry_completeness_schema": "v2",
+  "provenance_schema": "v2",
+  "generation_config_version": "v4",
+  "world_schema_version": "v1",
+  "cohort": {
+    "runtime_cohort_id": "kind-arena-day6-16vcpu",
+    "kube_context": "kind-arena-day6",
+    "kube_system_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+    "nodes": [
+      "arena-day6-control-plane",
+      "arena-day6-worker",
+      "arena-day6-worker2"
+    ],
+    "host_cpus": 16,
+    "host_mem_total_gib_min": 60,
+    "world_namespace_regex": "^arena-(d6|ep)-"
+  },
+  "deployment": {
+    "profile_name": "kind-local",
+    "cluster_cpu_milli": 12000,
+    "cluster_memory_mib": 48128,
+    "cluster_pods": 165
+  },
+  "seed_domain": {
+    "start": 8000000,
+    "size": 1000000,
+    "basis": "[8000000, 9000000) is disjoint from D7F4_QUALIFICATION_CAMPAIGN_V1's [7000000, 8000000) and from every Factory-v4 qualification/canary seed; the three Day-6 exclusion registries hold exactly 3 seeds in it (8135325, 8388608, 8595424), all sealed in excluded_seeds; design factory-v4-campaign-design-v1 section 1"
+  },
+  "forbidden_seed_ranges": [
+    {
+      "start": 900000,
+      "end": 900100,
+      "basis": "Factory-v4 five-regime qualification seeds"
+    },
+    {
+      "start": 2000000,
+      "end": 2000200,
+      "basis": "Factory-v4 canary seeds (Repair1-4)"
+    },
+    {
+      "start": 7000000,
+      "end": 8000000,
+      "basis": "D7F4_QUALIFICATION_CAMPAIGN_V1 seed domain (G000000)"
+    }
+  ],
+  "excluded_seeds": [
+    8135325,
+    8388608,
+    8595424
+  ],
+  "excluded_seed_registries": [
+    {
+      "name": "arena-day6-state/r2/continuous-campaign/v1/exclusion-registry.json",
+      "sha256": "27bd47e7077fb880c02a63b9186e3a07fc2f69e987cee00c371df9beea1314ca",
+      "in_domain_seeds": [
+        8135325,
+        8388608,
+        8595424
+      ],
+      "total_seed_count": 43303
+    },
+    {
+      "name": "arena-day6-state/r2/final-16vcpu/registry/exclusion-registry.json",
+      "sha256": "ece3336beb3620c03e2f3f80d892b6a6656146c003401f070d3e4db8a0e3449a",
+      "in_domain_seeds": [
+        8135325
+      ],
+      "total_seed_count": 34414
+    },
+    {
+      "name": "arena-day6-state/r2/build-0605bf00/registry-prior-v1/exclusion-registry.json",
+      "sha256": "01764b073a46e2633fb11e1209b75ae0e72464d5316e4cff7a5c9b8481bb2fa4",
+      "in_domain_seeds": [
+        8135325,
+        8388608,
+        8595424
+      ],
+      "total_seed_count": 39338
+    }
+  ],
+  "bounds": {
+    "min_episodes": 24,
+    "target_episodes": 36,
+    "max_episodes": 40,
+    "max_concurrent_worlds": 1,
+    "automatic_retry": false
+  },
+  "seeds_per_cell": 16,
+  "regimes": {
+    "eligible": [
+      "small_sparse",
+      "small_dense",
+      "medium_mixed"
+    ],
+    "deferred": [
+      "large_sparse",
+      "large_dense"
+    ],
+    "deferred_reason": "0% 16-vCPU deploy admission for every profile (materialize world: cluster capacity unsafe: cpu_milli); source eligibility unchanged and GREEN; deferred to a distinct 32-vCPU cohort"
+  },
+  "profiles": {
+    "required": [
+      "HEALTHY_LOW",
+      "HEALTHY_NORMAL"
+    ],
+    "optional": [
+      "HEALTHY_HIGH"
+    ],
+    "optional_regimes": [
+      "small_sparse",
+      "small_dense"
+    ],
+    "deferred": [
+      "HEALTHY_QUEUE_PRESSURE",
+      "HEALTHY_DB_PRESSURE",
+      "HEALTHY_BURST"
+    ]
+  },
+  "blocks": [
+    {
+      "name": "PILOT_B1",
+      "kind": "PILOT",
+      "first_generation": 1,
+      "last_generation": 8,
+      "human_review_gate_after": true,
+      "requires": "human authorization record after implementation phases A-G GREEN"
+    },
+    {
+      "name": "MAIN_B2",
+      "kind": "MAIN",
+      "first_generation": 9,
+      "last_generation": 36,
+      "human_review_gate_after": true,
+      "requires": "human authorization record after PILOT_B1 closed with every pilot gate met"
+    },
+    {
+      "name": "EXTENSION_B3",
+      "kind": "EXTENSION",
+      "first_generation": 37,
+      "last_generation": 40,
+      "human_review_gate_after": false,
+      "requires": "separate human authorization; only if a required cell is below minimum because of infrastructure-failed slots; runs all 4 sealed cells or none"
+    }
+  ],
+  "schedule": [
+    {
+      "generation": 1,
+      "block": "PILOT_B1",
+      "regime": "small_sparse",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 2,
+      "block": "PILOT_B1",
+      "regime": "small_dense",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 3,
+      "block": "PILOT_B1",
+      "regime": "small_sparse",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 4,
+      "block": "PILOT_B1",
+      "regime": "small_dense",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 5,
+      "block": "PILOT_B1",
+      "regime": "medium_mixed",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 6,
+      "block": "PILOT_B1",
+      "regime": "medium_mixed",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 7,
+      "block": "PILOT_B1",
+      "regime": "small_sparse",
+      "load_profile": "HEALTHY_HIGH"
+    },
+    {
+      "generation": 8,
+      "block": "PILOT_B1",
+      "regime": "small_dense",
+      "load_profile": "HEALTHY_HIGH"
+    },
+    {
+      "generation": 9,
+      "block": "MAIN_B2",
+      "regime": "medium_mixed",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 10,
+      "block": "MAIN_B2",
+      "regime": "medium_mixed",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 11,
+      "block": "MAIN_B2",
+      "regime": "small_sparse",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 12,
+      "block": "MAIN_B2",
+      "regime": "small_dense",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 13,
+      "block": "MAIN_B2",
+      "regime": "small_sparse",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 14,
+      "block": "MAIN_B2",
+      "regime": "small_dense",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 15,
+      "block": "MAIN_B2",
+      "regime": "medium_mixed",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 16,
+      "block": "MAIN_B2",
+      "regime": "medium_mixed",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 17,
+      "block": "MAIN_B2",
+      "regime": "small_sparse",
+      "load_profile": "HEALTHY_HIGH"
+    },
+    {
+      "generation": 18,
+      "block": "MAIN_B2",
+      "regime": "small_sparse",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 19,
+      "block": "MAIN_B2",
+      "regime": "small_dense",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 20,
+      "block": "MAIN_B2",
+      "regime": "small_dense",
+      "load_profile": "HEALTHY_HIGH"
+    },
+    {
+      "generation": 21,
+      "block": "MAIN_B2",
+      "regime": "medium_mixed",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 22,
+      "block": "MAIN_B2",
+      "regime": "medium_mixed",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 23,
+      "block": "MAIN_B2",
+      "regime": "small_sparse",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 24,
+      "block": "MAIN_B2",
+      "regime": "small_dense",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 25,
+      "block": "MAIN_B2",
+      "regime": "small_sparse",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 26,
+      "block": "MAIN_B2",
+      "regime": "small_dense",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 27,
+      "block": "MAIN_B2",
+      "regime": "medium_mixed",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 28,
+      "block": "MAIN_B2",
+      "regime": "medium_mixed",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 29,
+      "block": "MAIN_B2",
+      "regime": "small_sparse",
+      "load_profile": "HEALTHY_HIGH"
+    },
+    {
+      "generation": 30,
+      "block": "MAIN_B2",
+      "regime": "small_dense",
+      "load_profile": "HEALTHY_HIGH"
+    },
+    {
+      "generation": 31,
+      "block": "MAIN_B2",
+      "regime": "small_sparse",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 32,
+      "block": "MAIN_B2",
+      "regime": "small_dense",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 33,
+      "block": "MAIN_B2",
+      "regime": "small_sparse",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 34,
+      "block": "MAIN_B2",
+      "regime": "small_dense",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 35,
+      "block": "MAIN_B2",
+      "regime": "medium_mixed",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 36,
+      "block": "MAIN_B2",
+      "regime": "medium_mixed",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 37,
+      "block": "EXTENSION_B3",
+      "regime": "medium_mixed",
+      "load_profile": "HEALTHY_LOW"
+    },
+    {
+      "generation": 38,
+      "block": "EXTENSION_B3",
+      "regime": "medium_mixed",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 39,
+      "block": "EXTENSION_B3",
+      "regime": "small_dense",
+      "load_profile": "HEALTHY_NORMAL"
+    },
+    {
+      "generation": 40,
+      "block": "EXTENSION_B3",
+      "regime": "small_sparse",
+      "load_profile": "HEALTHY_NORMAL"
+    }
+  ],
+  "novelty": {
+    "near_duplicate_threshold": 0.98,
+    "reference_set_file": "topology-reference-set-pre-v4.json",
+    "reference_set_sha256": "c977295f30da395110ffcb069ca73d907c13e823206641a842f2f26d3530842d",
+    "reference_set_size": 53,
+    "historical_worlds_file": "factory-v4-historical-worlds.json",
+    "historical_worlds_sha256": "79ba7ff8b8c0c2b7d5256fa833f81ed4f0a74784a984c0dcd032cba37749090f",
+    "historical_worlds_count": 4
+  },
+  "controller": {
+    "max_episode_duration_seconds": 3600,
+    "cleanup_grace_seconds": 600,
+    "poll_interval_seconds": 15,
+    "host_floors": {
+      "preflight_disk_free_gib_min": 15,
+      "preflight_disk_used_pct_max": 85,
+      "preflight_mem_available_gib_min": 16,
+      "execute_disk_free_gib_min": 10,
+      "execute_mem_available_gib_min": 8,
+      "inotify_max_user_instances": 1024,
+      "inotify_mode": "EXACT",
+      "inotify_authority": "D6-LOG-01 scripts/day6/kind-inotify-authority.sh (AUTHORITY=1024); applied only by a human",
+      "inotify_max_user_watches_min": 500000,
+      "nodes_ready": 3,
+      "runtime_image_on_every_node": true,
+      "no_automatic_remediation": true
+    },
+    "review_thresholds": {
+      "max_consecutive_review": 1,
+      "max_review_fraction": 0.2,
+      "max_exclude_fraction": 0.2,
+      "max_not_trainable_fraction": 0.15,
+      "fraction_evaluation_min_executed": 8,
+      "max_consecutive_not_trainable": 1,
+      "same_reason_campaign_limit": 2,
+      "same_cell_not_trainable_limit": 1,
+      "same_cell_review_same_reason_limit": 1,
+      "continuable_review_reasons": [
+        "LOAD_PROFILE_NOT_QUALIFIED",
+        "TELEMETRY_COVERAGE_LOW"
+      ]
+    },
+    "telemetry_gates": {
+      "min_coverage_pct_include": 90.0,
+      "min_coverage_pct_immediate_review": 75.0,
+      "max_missing": 0,
+      "max_collection_failed": 0,
+      "max_failed_fetches_in_window": 0,
+      "counter_reset_signals_review_at": 3,
+      "memory_observed_zero_review": true,
+      "kubelet_max_gap_seconds": 60,
+      "prometheus_max_gap_seconds": 45
+    },
+    "acceptance": {
+      "criteria_version": "arena.factory.campaign-acceptance.v1",
+      "green_complete": {
+        "all_primary_generations_closed": true,
+        "executed_min": 30,
+        "include_rate_min": 0.85,
+        "review_rate_max": 0.1,
+        "not_trainable_rate_max": 0.1,
+        "trainable_exclude_max": 0,
+        "include_per_regime_min": 8,
+        "include_per_required_cell_min": 3,
+        "include_per_profile_min": {
+          "HEALTHY_LOW": 12,
+          "HEALTHY_NORMAL": 11
+        },
+        "max_regime_share_of_include": 0.4,
+        "max_profile_share_of_include": 0.5,
+        "cleanup_failure_max": 0,
+        "archive_failure_max": 0,
+        "telemetry_failure_max": 0,
+        "infrastructure_failure_max": 1,
+        "unresolved_stops_max": 0
+      },
+      "green_with_review": {
+        "all_primary_generations_closed": false,
+        "executed_min": 24,
+        "include_rate_min": 0.75,
+        "review_rate_max": 0.2,
+        "not_trainable_rate_max": 0.15,
+        "trainable_exclude_max": 1,
+        "include_per_regime_min": 6,
+        "include_per_required_cell_min": 0,
+        "include_per_profile_min": {
+          "HEALTHY_LOW": 8,
+          "HEALTHY_NORMAL": 8
+        },
+        "max_regime_share_of_include": 0.45,
+        "max_profile_share_of_include": 1.0,
+        "cleanup_failure_max": 1,
+        "archive_failure_max": 1,
+        "telemetry_failure_max": 3,
+        "infrastructure_failure_max": 3,
+        "unresolved_stops_max": 0
+      },
+      "high_include_fraction_if_executed": 0.6666666666666666
+    },
+    "extension": {
+      "requires_all_primary_closed": true,
+      "required_cell_include_min": 3,
+      "infrastructure_rules": [
+        "H24",
+        "H25",
+        "H27"
+      ],
+      "runs_all_or_none": true
+    }
+  }
+}

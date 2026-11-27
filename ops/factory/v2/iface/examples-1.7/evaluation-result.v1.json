@@ -1,0 +1,62 @@
+{
+ "checks": [
+  {
+   "agree": true,
+   "agreement_tolerance": 1e-09,
+   "driver_value": 0.41,
+   "driver_verdict": "PASS",
+   "id": "F04-SLOT-OP-RATE",
+   "independent_value": 0.41,
+   "metric": "slot_op_rate_ratio",
+   "verdict": "PASS"
+  },
+  {
+   "agree": true,
+   "agreement_tolerance": 1e-09,
+   "driver_value": 0.37,
+   "driver_verdict": "PASS",
+   "id": "F04-LOCK-TIMEOUT",
+   "independent_value": 0.37,
+   "metric": "slot_lock_timeout_rate",
+   "verdict": "PASS"
+  },
+  {
+   "agree": true,
+   "agreement_tolerance": 0,
+   "driver_value": null,
+   "driver_verdict": "PASS",
+   "id": "Q01-TELEMETRY",
+   "independent_value": null,
+   "metric": null,
+   "verdict": "PASS"
+  }
+ ],
+ "content_sha256": "eca5ed7e00c26d96aeb39446fb5eeabdbb717d5d67c048af7c5d5e7d36c5b2fd",
+ "contract_id": "small-sparse-s4711.F04.c1",
+ "contract_sha256": "23c5b9051739bebf9b3905a0134ee6b22b79046857104a68fb21af388b3d36d7",
+ "disposition": "TRAINABLE",
+ "driver": {
+  "outcome": "PASS",
+  "tool": "arena/cmd/v2-q01",
+  "verdict_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "version": "938618d"
+ },
+ "episode_id": "ep-0123456789abcdef0123",
+ "evaluated_at": "2026-11-04T11:20:00Z",
+ "evaluator": {
+  "evaluator_id": "odys-v2-independent-evaluator",
+  "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "version": "1"
+ },
+ "evidence_refs": [
+  "stages/small-sparse-s4711/episode/SHA256SUMS"
+ ],
+ "reasons": [],
+ "result_id": "small-sparse-s4711.F04.c1.eval",
+ "schema": "odys.factory.v2.evaluation-result.v1",
+ "stage_seals": {
+  "episode": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "gate-a": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+ },
+ "tolerances_sha256": "8888888888888888888888888888888888888888888888888888888888888888"
+}

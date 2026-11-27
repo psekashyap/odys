@@ -1,0 +1,352 @@
+"""ODYS setup: prepare this checkout for the default experience and say which modes are ready (stdlib).
+
+The default experience is DEMO: Mission Control over the labelled synthetic records that ship with the repository. It
+needs no Factory store, no lab, no authorization record, no signing key, no research data and no network once the
+dependencies are fetched. Setup prepares only what that needs:
+
+  1. the Mission Control web dependencies: `npm ci` in apps/odys-mission-control/web (git-ignored node_modules);
+  2. the Mission Control Go modules the servers build from: `go list -deps ./cmd/...` (the Go module cache);
+  3. with --models, the pinned model runtime: a Python 3.12 venv from apps/odys-models/runtime-requirements.txt.
+
+It never writes into a Factory store, recorded outputs or sealed evidence, never touches Docker, kind or a cluster, and
+never creates an authorization record or a key. --check only reports. --offline installs from the local npm cache and Go
+module cache only (npm --offline, GOPROXY=off).
+
+It prints the prerequisites first (python, git, go, node, npm, curl, flock: the version found, what is needed and, when
+it falls short, what to do), then the readiness, then the one truthful next step.
+
+Readiness, one line per mode (DEMO also needs node, npm, curl and flock on PATH, Node at least the version package.json
+names, and a Go that is at least the toolchain go.mod names or finds it in the module cache: `odys demo` uses what is on
+PATH, and offline Go cannot fetch a toolchain):
+  DEMO       Mission Control on labelled synthetic records             `odys demo`
+  REPLAY     Mission Control and replays on sealed evidence you hold   `odys replay`, `odys ui up <post-seal dir>`
+  SHADOW     M1-M5 scoring in a replay: the pinned runtime and the private research custody (research/)
+  LAB        a local Factory lab: Docker, kind, kubectl and human authority records   `odys lab`
+  LIVE       never prepared here: a live run needs the operator's fresh, bounded consent (`odys lab`)
+
+    python3 -I -B apps/odys-demo/odys_setup.py [--check] [--offline] [--models] [--json]
+Exit 0 when DEMO is ready (or, with --check, always after reporting); 1 when a step failed; 2 when DEMO is not ready.
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import odys_status  # noqa: E402
+
+MC = os.path.join(REPO, 'apps', 'odys-mission-control')
+WEB = os.path.join(MC, 'web')
+MARK = os.path.join(WEB, 'node_modules', '.odys-setup-lock.sha256')
+PKG = os.path.join(WEB, 'package.json')
+REQS = os.path.join(REPO, 'apps', 'odys-models', 'runtime-requirements.txt')
+CUSTODY = os.path.join(REPO, 'research', 'manifests', 'CUSTODY-MANIFEST.tsv')
+
+
+def _sha(p):
+    try:
+        with open(p, 'rb') as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def node_bin():
+    node = shutil.which('node') or os.path.expanduser('~/odys-venvs/node/bin/node')
+    return node if os.path.isfile(node) else None
+
+
+def node_problem():
+    """None when `node` and `npm` are on PATH. `odys demo` builds the web bundle with the npm on PATH (scripts/dev.sh), so
+    a Node found only at the fallback ~/odys-venvs/node/bin (which setup and the status sheet also look at) is not enough."""
+    if shutil.which('node') and shutil.which('npm'):
+        return None
+    node = node_bin()
+    if node:
+        return 'node and npm on PATH (found only at %s: export PATH=%s:$PATH)' % (node, os.path.dirname(node))
+    return 'node'
+
+
+def _version_tuple(v):
+    t = tuple(int(x) for x in v.lstrip('gov').split('.')[:3] if x.isdigit())
+    return t + (0,) * (3 - len(t))                      # 22.12 is 22.12.0
+
+
+def node_wanted():
+    """The oldest Node the web package accepts (package.json engines.node, '>=X.Y.Z'), or None."""
+    try:
+        with open(PKG) as f:
+            v = (json.load(f).get('engines') or {}).get('node') or ''
+    except (OSError, ValueError):
+        return None
+    return v[2:].strip() if v.startswith('>=') else None
+
+
+def node_too_old(found):
+    """Why the Node found is too old for the web package (None = it is not)."""
+    want = node_wanted()
+    if found and want and _version_tuple(found) < _version_tuple(want):
+        return 'Node %s or newer (this node is %s: install a newer Node and put it on PATH)' % (want, found)
+    return None
+
+
+def _first_line(argv, env=None):
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=20, env=env)
+        out = p.stdout.strip()
+        return out.splitlines()[0] if p.returncode == 0 and out else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def prerequisites(ts=None):
+    """One row per tool the level-1 commands and DEMO need: what this host has, what is needed and, when it falls short,
+    what to do (docs/QUICKSTART.md). Only the rows of go, node, npm, curl and flock decide DEMO (readiness)."""
+    ts = ts if ts is not None else odys_status.tools()
+    have = {t['tool']: t['found'] for t in ts}
+    node = node_bin()
+    want = node_wanted() or '22.12.0'
+    rows = []
+
+    def row(tool, found, need, remedy):
+        rows.append({'tool': tool, 'found': found, 'need': need, 'ok': remedy is None, 'remedy': remedy})
+
+    py = have.get('python') or sys.version.split()[0]
+    row('python', py, 'Python 3.12 (tested: 3.12.3)', None if _version_tuple(py)[:2] == (3, 12) else
+        'only Python 3.12 is tested: install python3.12 and run odys with ODYS_PYTHON=python3.12')
+    git = have.get('git')
+    row('git', git, 'Git 2.38 or newer (replay, requalification and the pins check)',
+        'install Git 2.38 or newer (Ubuntu: sudo apt-get install git)' if not git or _version_tuple(git) < (2, 38) else None)
+    go = have.get('go')
+    if not go:
+        why = 'install Go 1.24 (https://go.dev/dl/) and put its bin directory on PATH'
+    elif _version_tuple(go) < (1, 21):
+        why = 'this go cannot switch to the toolchain go.mod names: install Go 1.24 (https://go.dev/dl/)'
+    else:
+        why = go_toolchain_problem()
+        why = why and 'needs ' + why
+    row('go', go, 'Go 1.21 or newer on PATH and the go1.24.0 toolchain apps/odys-mission-control/go.mod names (Go 1.24.x has it)', why)
+    found = have.get('node')
+    why = node_problem()
+    if why == 'node':
+        why = 'install Node %s or newer with npm (https://nodejs.org/) and put its bin directory on PATH' % want
+    elif why:
+        why = 'put ' + why
+    row('node', found, 'Node %s or newer (apps/odys-mission-control/web/package.json), on PATH' % want, node_too_old(found) or why)
+    npm = node and os.path.join(os.path.dirname(node), 'npm')
+    npm_v = _first_line([npm, '--version'], dict(os.environ, PATH=os.path.dirname(node) + os.pathsep + os.environ.get('PATH', ''))) \
+        if npm and os.path.isfile(npm) else None
+    row('npm', npm_v, 'the npm of that Node, on PATH (npm ci installs package-lock.json)',
+        None if npm_v and shutil.which('npm') else 'comes with Node: install Node as above' if not node else
+        'npm is missing beside %s: install a Node distribution that includes npm' % node if not npm_v else
+        'put %s on PATH' % os.path.dirname(node))
+    row('curl', shutil.which('curl'), 'curl (the demo waits for both servers with it)',
+        None if shutil.which('curl') else 'install curl (Ubuntu: sudo apt-get install curl)')
+    row('flock', shutil.which('flock'), 'flock from util-linux (the demo builds and starts under the heavy lock)',
+        None if shutil.which('flock') else 'install util-linux (Ubuntu: sudo apt-get install util-linux)')
+    return rows
+
+
+def go_toolchain_problem():
+    """None when the Go on PATH can build the Mission Control servers without fetching anything: it is at least the
+    toolchain go.mod names, or that toolchain is already in the Go module cache. Otherwise what is missing: Go would
+    download it from the Go proxy on first use (`odys setup` does), and offline (GOPROXY=off) it cannot. The probe runs
+    outside every module with GOTOOLCHAIN=local, so it downloads nothing itself."""
+    want = None
+    try:
+        with open(os.path.join(MC, 'go.mod')) as f:
+            for line in f:
+                w = line.split()
+                if len(w) == 2 and w[0] == 'toolchain':
+                    want = w[1]
+                elif len(w) == 2 and w[0] == 'go' and want is None:
+                    want = 'go' + w[1] + ('.0' if w[1].count('.') == 1 else '')
+    except OSError:
+        return 'apps/odys-mission-control/go.mod (absent)'
+    if not want:
+        return None
+    try:
+        p = subprocess.run(['go', 'env', 'GOVERSION', 'GOMODCACHE', 'GOHOSTOS', 'GOHOSTARCH'], cwd='/', capture_output=True, text=True,
+                           timeout=20, env=dict(os.environ, GOTOOLCHAIN='local'))
+        have, cache, goos, goarch = p.stdout.split('\n')[:4] if p.returncode == 0 else (None,) * 4
+    except (OSError, subprocess.SubprocessError, ValueError):
+        have = None
+    if not have:
+        return 'a working go (`go env` failed)'
+    if _version_tuple(have) >= _version_tuple(want):
+        return None
+    if os.environ.get('GOTOOLCHAIN') == 'local':
+        return 'the %s toolchain go.mod names (this go is %s and GOTOOLCHAIN=local forbids the switch)' % (want, have)
+    mod = 'v0.0.1-%s.%s-%s' % (want, goos, goarch)
+    if os.path.isfile(os.path.join(cache, 'golang.org', 'toolchain@' + mod, 'bin', 'go')) or \
+            os.path.isfile(os.path.join(cache, 'cache', 'download', 'golang.org', 'toolchain', '@v', mod + '.zip')):
+        return None
+    return ('the %s toolchain go.mod names (this go is %s, and %s is not in the module cache %s: `odys setup` fetches it '
+            'from the Go proxy; offline it cannot)' % (want, have, want, cache))
+
+
+def web_deps_ready():
+    lock = _sha(os.path.join(WEB, 'package-lock.json'))
+    try:
+        with open(MARK) as f:
+            return lock is not None and f.read().strip() == lock
+    except OSError:
+        return False
+
+
+def run(argv, cwd, env=None, log=print, capture=False):
+    """True when the command succeeded. capture=True: its output goes through log (never to the stdout of --json) and the
+    result is (ok, output)."""
+    log('  $ ' + ' '.join(argv))
+    if not capture:
+        return subprocess.run(argv, cwd=cwd, env=env).returncode == 0
+    p = subprocess.run(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    for line in p.stdout.splitlines():
+        log('    ' + line)
+    return p.returncode == 0, p.stdout
+
+
+def prepare_web(offline, log=print):
+    node = node_bin()
+    if not node:
+        log('  web dependencies: SKIPPED (no node: Node 22.12 or newer is needed)')
+        return False
+    if web_deps_ready():
+        log('  web dependencies: already installed for this package-lock.json')
+        return True
+    npm = os.path.join(os.path.dirname(node), 'npm')
+    env = dict(os.environ, PATH=os.path.dirname(node) + os.pathsep + os.environ.get('PATH', ''))
+    ok, out = run([npm, 'ci', '--no-audit', '--no-fund'] + (['--offline'] if offline else []), WEB, env, log, capture=True)
+    if not ok and offline and 'ENOTCACHED' in out:
+        cache = os.environ.get('npm_config_cache') or os.environ.get('NPM_CONFIG_CACHE') or '~/.npm, unless npm is configured otherwise'
+        log('  web dependencies: FAILED offline: the npm cache (%s) does not hold every package package-lock.json names '
+            '(ENOTCACHED). --offline installs from a filled cache only: run `odys setup` once with access to the npm registry, '
+            'or set npm_config_cache to a cache that holds them' % cache)
+    if ok:
+        with open(MARK, 'w') as f:
+            f.write(_sha(os.path.join(WEB, 'package-lock.json')) + '\n')
+    return ok
+
+
+def prepare_go(offline, log=print):
+    if not shutil.which('go'):
+        log('  Go modules: SKIPPED (no go: Go 1.21 or newer is needed; it fetches the 1.24 toolchain go.mod names)')
+        return False
+    env = dict(os.environ)
+    if offline:
+        env.update(GOPROXY='off')                  # go.mod and go.sum are never rewritten (no -mod=mod)
+    # the modules the servers build from (go list fetches what is missing unless GOPROXY=off); test-only modules are
+    # not needed for the default experience
+    log('  $ go list -deps ./cmd/...')
+    p = subprocess.run(['go', 'list', '-deps', './cmd/...'], cwd=MC, env=env, stdout=subprocess.DEVNULL)
+    if p.returncode != 0 and offline:
+        log('  Go modules: FAILED offline (GOPROXY=off): the Go module cache does not hold every module go.sum names, or the '
+            'toolchain go.mod names. Run `odys setup` once with access to the Go proxy, or set GOMODCACHE to a cache that holds them')
+    return p.returncode == 0
+
+
+def prepare_models(log=print):
+    target = os.path.expanduser(os.environ.get('ODYS_MODELS_PYTHON', '~/odys-venvs/models/bin/python'))
+    venv = os.path.dirname(os.path.dirname(target))
+    if os.path.isfile(target):
+        log('  model runtime: present (%s)' % target)
+        return True
+    py = shutil.which('python3.12')
+    if not py:
+        log('  model runtime: SKIPPED (python3.12 is needed: the streams score only in the runtime their parity was established in)')
+        return False
+    return run([py, '-m', 'venv', venv], REPO, None, log) and run([os.path.join(venv, 'bin', 'pip'), 'install', '--no-input', '-r', REQS], REPO, None, log)
+
+
+def readiness(ts=None):
+    ts = ts if ts is not None else odys_status.tools()
+    have = {t['tool']: t['found'] for t in ts}
+    store = os.path.expanduser(os.environ.get('ODYS_FACTORY_STORE', '~/factory-store'))
+    lab = [x for x in ('docker', 'kind', 'kubectl') if not shutil.which(x)]
+    demo_missing = [n for n, ok in (('go (Go 1.21 or newer on PATH)', have.get('go')), ('node (Node 22.12 or newer with npm, on PATH)', have.get('node')),
+                                    ('web dependencies (odys setup)', web_deps_ready()),
+                                    ('curl (the demo waits for both servers with it)', shutil.which('curl')),
+                                    ('flock (util-linux: the demo builds and starts under the heavy lock)', shutil.which('flock'))) if not ok]
+    demo_missing += [x for x in [node_too_old(have.get('node'))] if x]
+    if have.get('go'):
+        demo_missing += [x for x in [go_toolchain_problem()] if x]
+    if have.get('node'):
+        demo_missing += [x for x in [node_problem()] if x and x != 'node']
+    custody = os.path.isfile(CUSTODY)
+    rows = [
+        ('DEMO', not demo_missing, 'ready: `odys demo`' if not demo_missing else 'needs ' + ', '.join(demo_missing)),
+        ('REPLAY', not demo_missing and os.path.isdir(store),
+         'ready on the store %s: `odys replay`, `odys ui up <post-seal dir>`' % store if os.path.isdir(store) and not demo_missing
+         else 'needs ' + ' and '.join(x for x, ok in (('DEMO', not demo_missing),
+                                                       ('sealed evidence you hold (ODYS_FACTORY_STORE; none at %s)' % store, os.path.isdir(store))) if not ok)),
+        ('SHADOW', bool(have.get('model runtime')) and custody,
+         'M1-M5 score in replays' if have.get('model runtime') and custody else
+         'needs ' + ', '.join(x for x, ok in (('the model runtime (odys setup --models)', have.get('model runtime')),
+                                              ('the private research custody (research/; not in a public package)', custody)) if not ok)
+         + '; without the custody model scoring refuses (UNAVAILABLE, no record), without the runtime the streams report NOT_SCOREABLE'),
+        ('LAB', not lab, 'tools present; authority and resources: `odys lab`' if not lab else 'needs ' + ', '.join(lab) + ' (and human authority records: `odys lab`)'),
+        ('LIVE', False, 'never prepared by setup: a live run needs the operator\'s fresh, bounded consent (`odys lab`)'),
+    ]
+    return [{'mode': m, 'ready': bool(r), 'detail': d} for m, r, d in rows]
+
+
+def next_step(demo, check, steps_ok):
+    """The one truthful next step for the default experience."""
+    if demo['ready']:
+        return 'Next: `odys demo` (no Factory, no lab, no keys, no research data). Stop with `odys ui down`.'
+    if not steps_ok:
+        return 'Next: a setup step failed (its output and the remedy are above). Fix it, then run `odys setup` again.'
+    only_deps = demo['detail'] == 'needs web dependencies (odys setup)'
+    if check and only_deps:
+        return 'Next: `odys setup` (installs the web dependencies), then `odys demo`.'
+    return 'Next: DEMO is not ready. Install what the prerequisites above name (docs/QUICKSTART.md), then run `odys setup`%s.' % (
+        '' if check else ' again')
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], allow_abbrev=False)
+    ap.add_argument('--check', action='store_true', help='report only; install nothing')
+    ap.add_argument('--offline', action='store_true', help='install from the local npm and Go module caches only')
+    ap.add_argument('--models', action='store_true', help='also create the pinned model runtime (Python 3.12 venv)')
+    ap.add_argument('--json', action='store_true')
+    a = ap.parse_args(argv)
+    log = (lambda *_: None) if a.json else print
+    ok = True
+    if not a.check:
+        log('Preparing the default experience (nothing outside this checkout, the npm cache and the Go module cache is written):')
+        ok = prepare_web(a.offline, log) and ok
+        ok = prepare_go(a.offline, log) and ok
+        if a.models:
+            ok = prepare_models(log) and ok
+    ts = odys_status.tools()
+    rows, pre = readiness(ts), prerequisites(ts)
+    if a.json:
+        print(json.dumps({'schema': 'odys.setup.v1', 'steps_ok': ok, 'modes': rows, 'prerequisites': pre}, indent=1, sort_keys=True))
+    else:
+        log('')
+        log('Prerequisites (docs/QUICKSTART.md):')
+        for r in pre:
+            log('  %-7s %-9s %s' % (r['tool'], 'ok' if r['ok'] else 'MISSING' if not r['found'] else 'CHECK', r['found'] or '-'))
+            if not r['ok']:
+                log('                    needed: %s' % r['need'])
+                log('                    do:     %s' % r['remedy'])
+        log('')
+        log('Modes:')
+        for r in rows:
+            log('  %-7s %-9s %s' % (r['mode'], 'READY' if r['ready'] else '-', r['detail']))
+        log('')
+        log(next_step(rows[0], a.check, ok))
+    if a.check:
+        return 0
+    if not ok:
+        return 1
+    return 0 if rows[0]['ready'] else 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())

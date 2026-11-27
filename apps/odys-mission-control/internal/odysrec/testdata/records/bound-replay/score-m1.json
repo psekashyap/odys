@@ -1,0 +1,56 @@
+{
+ "artifact": {
+  "hash_verified": true,
+  "inventory_sha256": "4d75c509d66434319d14b8ded1b305f156d22bb1efe810a3358559be8d30517e",
+  "path": "research/ml5/ML4/candidates/M1-RULES-V2-SC-CORE-N2R/detector.joblib",
+  "sha256": "e7951d96c9bfaf08259107c5501795486fb9a424cab692e0c605b37175335686"
+ },
+ "contributions": {
+  "method": null,
+  "supported": false,
+  "values": []
+ },
+ "data_quality": {
+  "cadence_ok": false,
+  "missing_fraction": 0.8888888888888888
+ },
+ "data_state": "REPLAY",
+ "feature_record": {
+  "content_sha256": "f1e3b7d6a2018e5ef6b0809ad770e2dd6ed20ef6119d9af6a8a2ca86515a6f5a",
+  "contract_id": "M1-RULES-V2-SC-CORE-N2R.features",
+  "feature_record_id": "fr-test-bound-replay-0001"
+ },
+ "mode": "SHADOW",
+ "not_scoreable": {
+  "detail": "Mac x86_64 -> Linux reproduction is not verified (SIX-STREAM-INVENTORY shadow_readiness)",
+  "reason": "GOLDEN_VECTOR_PARITY_UNVERIFIED"
+ },
+ "produced_at": "2026-11-14T10:02:02Z",
+ "runtime": {
+  "duration_ms": 3.5,
+  "packages": {},
+  "platform": "linux-x86_64",
+  "python": "3.12.3",
+  "started_at": "2026-11-14T10:02:02Z"
+ },
+ "schema": "odys.model.score.v1",
+ "score": null,
+ "score_id": "sc-test-bound-replay-m1",
+ "seal": {
+  "content_sha256": "b33a7799eaa1f6be2b587ea266e7d52740425d71fc1b65db00c8269d186df2cb",
+  "method": "sha256-canonical-json-without-seal"
+ },
+ "status": "NOT_SCOREABLE",
+ "stream": {
+  "direction": "HIGHER_IS_MORE_ANOMALOUS",
+  "frozen_candidate_id": "M1-RULES-V2-SC-CORE-N2R",
+  "kind": "RULES",
+  "stream_id": "M1"
+ },
+ "threshold": {
+  "defined": true,
+  "source": "1% grouped 5-fold train-OOF",
+  "value": 2.3091568218946774
+ },
+ "verdict": null
+}

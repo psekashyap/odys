@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.policy.evaluation.v1",
+  "title": "Policy evaluation",
+  "description": "Rule results and blast-radius budget for a decision.",
+  "x-odys-contract": "odys.policy.evaluation.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision_id",
+    "policy_id",
+    "rules",
+    "blast_radius_budget"
+  ],
+  "properties": {
+    "decision_id": {
+      "type": "string"
+    },
+    "policy_id": {
+      "type": "string"
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rule_id",
+          "result"
+        ],
+        "properties": {
+          "rule_id": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "FAIL",
+              "NOT_APPLICABLE"
+            ]
+          }
+        }
+      }
+    },
+    "blast_radius_budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "limit",
+        "used"
+      ],
+      "properties": {
+        "limit": {
+          "type": "number"
+        },
+        "used": {
+          "type": "number"
+        }
+      }
+    }
+  }
+}

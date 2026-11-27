@@ -1,0 +1,166 @@
+{
+  "schema": "day8-live02.qualification-driver.v1",
+  "steps": [
+    {
+      "name": "PROVIDER_OPT_IN",
+      "at": "2026-10-13T22:29:17.155632+00:00",
+      "required": false,
+      "operator_present": false
+    },
+    {
+      "name": "BAD_DEPLOY_ADMITTED",
+      "at": "2026-10-13T22:29:17.156547+00:00",
+      "n": "1",
+      "good": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+      "good_digest": "26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+      "bad": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:e94543031ee2c2b07bbe700f153c7c51b05d2ff416a90723461c5e33f1482f73",
+      "bad_digest": "e94543031ee2c2b07bbe700f153c7c51b05d2ff416a90723461c5e33f1482f73",
+      "variant": "bad-v1",
+      "recipe_sha256": "b9930cf818306300b59acfe7deec2ea7a9e378af3f7c180014d97dbe7bdbab2c",
+      "source_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "min_replicas": 1,
+      "image_verify_sha256": "5cc0a8e083e147372c8a89f8b624cf4d1fb50e2281a77f3bf37d5754dc0a22c4",
+      "nodes_verify_sha256": "e3de89dfa51f2b249d04de6a595b219d70fb77272197ee19e50e8ee28d09273c",
+      "nodes": [
+        "arena-day6-control-plane",
+        "arena-day6-worker",
+        "arena-day6-worker2"
+      ]
+    },
+    {
+      "name": "PREDEPLOY_CONFIG_VALIDATION",
+      "at": "2026-10-13T22:29:17.195653+00:00",
+      "attempt_id": "gatea-4d137d45db66e6c6108c87ae4c9ff70289379db9198a241d3fe9e45f5a2def32",
+      "config_sha256": "e3ade58c5faa5b2263c39ca9a58e1686442f04e47d7c22e338e6c59773422d67",
+      "result": "LIVE_CONFIG_VALID"
+    },
+    {
+      "name": "WORLD_ARTIFACT_ROOT_READY",
+      "at": "2026-10-13T22:29:17.196492+00:00",
+      "path": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-G8-attempt-1/qual/world-artifacts",
+      "mode": "0o700"
+    },
+    {
+      "name": "WORLD_DEPLOY_RETURNED",
+      "at": "2026-10-13T22:31:58.427873+00:00",
+      "exit": 0,
+      "seconds": 161.2
+    },
+    {
+      "name": "WORLD_READY",
+      "at": "2026-10-13T22:31:58.590469+00:00",
+      "deployments": 33,
+      "not_ready": []
+    },
+    {
+      "name": "WORLD_IDENTITY",
+      "at": "2026-10-13T22:31:58.592505+00:00",
+      "world_bundle_sha256": "767aa913eda50322c71bc7d5a6e64a63307959dd55d2062f4adda447af18eeb2",
+      "generator_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "namespace": "arena-d8c2-381181229076",
+      "image_digest": "sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11"
+    },
+    {
+      "name": "BAD_DEPLOY_BOUND",
+      "at": "2026-10-13T22:31:58.852138+00:00",
+      "namespace_uid": "d838a8c1-a4f4-486e-ba4f-3066d3bbfef5",
+      "deployment_uid": "ef5faf77-63a1-4a58-b856-74af4af01e69",
+      "replicas": 1,
+      "selector": "app.kubernetes.io/name=svc-003",
+      "serving": [
+        {
+          "pod": "svc-003-575b4cb565-pd6jq",
+          "uid": "30ad365f-1d6e-4388-b6c1-97a0a23b1c04",
+          "image_id": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11"
+        }
+      ]
+    },
+    {
+      "name": "PROBE_READY",
+      "at": "2026-10-13T22:31:59.069841+00:00",
+      "mode": "follow",
+      "probe_url": "http://127.0.0.1:48339/work",
+      "pod": null
+    },
+    {
+      "name": "LIVE_CONFIG_VALIDATION",
+      "at": "2026-10-13T22:31:59.208062+00:00",
+      "attempt_id": "gatea-58664006ccd9dcf9a31ec92a659d604991829e8a83693d28ebcf5b99cc01f34b",
+      "config_sha256": "fc1c4e1081c2e9f623c9664fdda126e7fd326460f260797eeba1d8d044d78395",
+      "result": "LIVE_CONFIG_VALID"
+    },
+    {
+      "name": "QUALIFY_TARGETS",
+      "at": "2026-10-13T22:31:59.209290+00:00",
+      "path": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-G8-attempt-1/qual/live-qualify-targets.json",
+      "sha256": "fc1c4e1081c2e9f623c9664fdda126e7fd326460f260797eeba1d8d044d78395",
+      "pod": null,
+      "namespace_uid": "d838a8c1-a4f4-486e-ba4f-3066d3bbfef5",
+      "attempt_id": "gatea-58664006ccd9dcf9a31ec92a659d604991829e8a83693d28ebcf5b99cc01f34b"
+    },
+    {
+      "name": "BAD_DEPLOY_STILL_BOUND",
+      "at": "2026-10-13T22:31:59.468986+00:00",
+      "namespace_uid": "d838a8c1-a4f4-486e-ba4f-3066d3bbfef5",
+      "deployment_uid": "ef5faf77-63a1-4a58-b856-74af4af01e69",
+      "config_sha256": "fc1c4e1081c2e9f623c9664fdda126e7fd326460f260797eeba1d8d044d78395"
+    },
+    {
+      "name": "BAD_DEPLOY_ROLLOUT_EVIDENCE",
+      "at": "2026-10-13T22:31:59.636272+00:00",
+      "tag": "before",
+      "sha256": "709cdeed88a6ff29a09f9c4129f961d0588ffb90347f7228f9a117edad4b63e9",
+      "replicasets": 1,
+      "pods": 1
+    },
+    {
+      "name": "QUALIFY_RETURNED",
+      "at": "2026-10-13T22:33:10.379346+00:00",
+      "exit": 0
+    },
+    {
+      "name": "RECEIPT",
+      "at": "2026-10-13T22:33:10.380400+00:00",
+      "sha256": "8e05c6a027e02bc4db4d186f4f359954298273362da0d6c95cf91bb604f6116e",
+      "result": "QUALIFIED",
+      "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+      "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "vcs_modified": false,
+      "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006"
+    },
+    {
+      "name": "BAD_DEPLOY_ROLLOUT_EVIDENCE",
+      "at": "2026-10-13T22:33:10.566854+00:00",
+      "tag": "after",
+      "sha256": "d852de678ffcc2d81f4c6efcae107cb745e5231d34404fd0a56826c08d6f0349",
+      "replicasets": 2,
+      "pods": 1
+    },
+    {
+      "name": "BAD_DEPLOY_RESTORE_VERIFIED",
+      "at": "2026-10-13T22:33:10.831931+00:00",
+      "serving": [
+        {
+          "pod": "svc-003-575b4cb565-gzgxm",
+          "uid": "fdab5e85-7369-49f1-bcc4-807aafe34b53",
+          "image_id": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11"
+        }
+      ]
+    },
+    {
+      "name": "FOLLOW_FORWARD_STOPPED",
+      "at": "2026-10-13T22:33:10.832907+00:00",
+      "starts": 3
+    },
+    {
+      "name": "WORLD_DESTROY_RETURNED",
+      "at": "2026-10-13T22:33:40.195268+00:00",
+      "exit": 0
+    },
+    {
+      "name": "DONE",
+      "at": "2026-10-13T22:33:40.196185+00:00",
+      "exit": 0
+    }
+  ]
+}

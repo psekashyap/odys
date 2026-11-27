@@ -1,0 +1,366 @@
+#!/bin/bash
+# odys: one entry point to the existing ODYS commands.
+#
+# Routing, with three rules of its own:
+#   1. Nothing reaches a tool unless it is spelled out here. Every command takes an exact list of options, written in
+#      full. The tools parse with argparse, which accepts any unambiguous prefix of an option (--au is --authorize,
+#      --stat is --state), so an abbreviation, an option that is not listed below and the --option=value form are refused
+#      here and never passed on.
+#   2. A place the caller names for an output must lie outside every Factory store, every Git checkout (this one, the
+#      launch checkout, a freeze worktree), recorded outputs and post-seal directories (apps/odys-demo/protected_paths.py).
+#      The path is made absolute here, judged, and handed to the tool as it was judged; a path that begins with '~' is
+#      refused. The same holds for the places the environment names (ODYS_REPLAY_ROOT, ODYS_REQUALIFY_ROOT,
+#      ODYS_DEMO_HOME, ODYS_STATE) and for the file ODYS_HEAVY_LOCK names. Exceptions, by design: `ui up`, `ui synthetic`
+#      and `demo` build the web bundle into the git-ignored apps/odys-mission-control/web/dist of this checkout, and
+#      `setup` installs the git-ignored apps/odys-mission-control/web/node_modules.
+#   3. While a host hold file exists, nothing below starts except `help`, `status`, `lab`, `doctor --offline`,
+#      `scenarios`, `check --list` and `ui token | down | clean`.
+# The exit status is the tool's. 64 is a usage error of odys itself, 9 a hold file, 2 a refusal to start.
+# There is no `authorize` and no `launch` here, on purpose: human approvals stay in the operator's separate lab
+# authorization procedure (human-only scripts, ops/factory/v2/operator/ where a checkout has them; not part of the public
+# v0.1 workflow), and a live campaign is started only by its operator (apps/odys-demo/live_campaign.py).
+#
+# Start here (no Factory, lab, authorization, key, research data or network after setup)
+#   odys setup [--check] [--offline] [--models] [--json]
+#                                  prepare the Mission Control dependencies (npm ci, the servers' Go modules; --models: the pinned
+#                                  model runtime) and say which modes are ready: DEMO, REPLAY, SHADOW, LAB, LIVE
+#   odys demo                      Mission Control on the labelled synthetic records (DEMO): http://127.0.0.1:8740 and the
+#                                  evaluator at http://127.0.0.2:8741 (`odys ui token`; the defaults of ODYS_BRAIN_ADDR and
+#                                  ODYS_EVAL_ADDR); stop with `odys ui down`
+#   odys lab [--json] [--margin-s N]
+#                                  the guided lab walk, read-only: resources, latches, launch source, release
+#                                  authorization, lab scope, catalog authorization and the guard's answer, and for each
+#                                  missing authority the human-only script and the bounds you would consent to (or, in a
+#                                  checkout without those scripts, that the operator's separate procedure grants it). It
+#                                  writes, authorizes and launches nothing
+#   odys package --out DIR [--rev REV]
+#                                  a reproducible local package of one commit (git archive; research/ left out) with
+#                                  PACKAGE.json and SHA256SUMS. It publishes nothing
+#
+# Where am I, and what is authorized
+#   odys status [--json] [--tools] [--margin-s N]
+#                                  the status sheet: pins, release, authorizations and their expiry, launch budget,
+#                                  STOP latch, locks, host gate, and whether the pre-launch guard would refuse now.
+#                                  It reads records and takes no lock
+#   odys doctor [--offline]        the status sheet with the tools, then the Factory's own lab check: store, lab scope,
+#                                  lab cluster, release authorization, policy, host capacity. It reads the lab through
+#                                  Docker, kind and kubectl and writes nothing. --offline: the sheet only
+#   odys scenarios [--verify-source]
+#                                  the scenario catalog of the pinned release: every scenario, supported or not, and why
+#   odys plan <SCENARIO> [--accept-balloon-risk] [--provider-opt-in NAME]
+#                                  a verified plan for one scenario, or the refusal and its reason. It stops before any
+#                                  world is created; it never authorizes and never launches. On a real lab it is not
+#                                  free of effects: it reads the cluster (Docker, kind, kubectl, one local port-forward),
+#                                  may build the planner image, writes the plan it verified and a reserved seed into the
+#                                  store, and takes the writer lock for an instant. It refuses while a hold file exists,
+#                                  while the writer lock is held and while a campaign process runs
+#   odys report --factory [--campaign DIR]
+#                                  the Factory's own report of its latest (or a named) invocation. It needs the lab and
+#                                  reads it like `doctor`
+# Sealed evidence (no command below touches the cluster, and none writes into the store or into recorded outputs)
+#   odys replay <CAMPAIGN.json> [--recorded DIR] [--out-root DIR] [--timeout-s N] [--m5-gate current|recorded]
+#                                  re-run the post-seal pipeline of one sealed campaign record with this checkout into a new
+#                                  directory; with --recorded, say whether the content reproduces what was recorded
+#   odys evaluate science --ledger LEDGER --reason ID [--out-root DIR]
+#   odys evaluate science --campaign CAMPAIGN.json --recorded DIR --reason ID [--out-root DIR]
+#                                  Q1/Q2 of every sealed episode of a driver campaign (or of one campaign record), as
+#                                  new write-once records
+#   odys evaluate models --ledger LEDGER [--root DIR] [--out FILE]
+#   odys evaluate models --scores DIR --target SERVICE --applied-at TIME --removed-at TIME [--out FILE]
+#                                  what each SHADOW model stream said during each journalled fault
+#   odys evaluate replay --recorded DIR --replay DIR [--out FILE]
+#                                  compare two post-seal directories leaf by leaf
+#   odys report --ledger LEDGER [--root DIR] [--requalification INDEX] [--out-md FILE] [--out-json FILE]
+#                                  one report of a driver campaign: Factory outcome, Q1/Q2, models, Brain, governance
+#   odys govern --state NEWDIR --decision DECISION.json [--trace TRACE.json] [--approval REF] [--config FILE]
+#                                  what governance says about one Brain decision: ALLOWED or REFUSED with every rule
+#                                  (TTL, deduplication, token buckets, blast radius, cooldown, human approval). The
+#                                  decision is judged as of its own time (one second after it was decided), under the
+#                                  limits and approvers of the configuration given. OBSERVE or SHADOW only: nothing is
+#                                  executed. NEWDIR must not exist: every verdict starts its own ledger
+#   odys ui up <post-seal dir> | synthetic | token | down | clean
+#                                  Mission Control on the records of a replay, loopback only
+#                                  (apps/odys-mission-control/README.md)
+# Checks
+#   odys check [--list] [--only ID,ID] [--profile vm|ci|export] [--jobs N] [--out DIR] [--manifest NAME.json]
+#                                  the offline product check; docs/DEVELOPMENT.md (in a public clone: --profile export). A manifest is chosen by
+#                                  name among those in tools/check/ (default manifest.json; acceptance.json is every suite)
+#   odys m5 agreement [--csv FILE] [--out FILE]
+#   odys m5 candidate --export DIR --signer NAME --out FILE [--negative-control STREAM=FILE]... [--csv FILE]
+#   odys m5 adoption-check --export DIR --signer NAME --adoption FILE [--negative-control STREAM=FILE]... [--csv FILE]
+#   odys m5 shadow-check --package FILE [--adoption FILE]
+#                                  agreement, candidate, adoption-check: the M5 golden-parity harness. Golden parity stays
+#                                  UNVERIFIED until a signed training-host export is compared, committed and adopted.
+#                                  shadow-check: the separately adopted M5_SHADOW_COMPUTATIONAL_PARITY (SHADOW only) checked
+#                                  against its evidence, bindings and committed adoption
+#   odys help
+#
+# Environment (odys.env.example): ODYS_FACTORY_STORE (default ~/factory-store), ODYS_REPLAY_ROOT (~/odys-work/replay),
+# ODYS_REQUALIFY_ROOT (~/odys-work/requalify), ODYS_PYTHON (python3), ODYS_MODELS_PYTHON, ODYS_HEAVY_LOCK
+# (~/odys-work/.heavy.lock), HOLD_FILES (default ~/odys-work/completion/LIVE-HOLD and the STOP latch of the store in use).
+set -euo pipefail
+set +m                             # no job control here, whatever an inherited SHELLOPTS says
+unset HOLD_DOCKER_ANCESTOR         # with it, the hold wrapper stops Docker containers by image: never from this entry point
+REPO=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
+PY=${ODYS_PYTHON:-python3}
+STORE=${ODYS_FACTORY_STORE:-$HOME/factory-store}
+DEMO="$REPO/apps/odys-demo"
+FACTORY=("$PY" -I -B "$REPO/ops/factory/v2/cli.py" factory --store "$STORE")
+# The hold files: an empty HOLD_FILES is unset. The wrapper's own default names ~/factory-store/STOP; the latch that
+# counts is the one of the store in use, as on the status sheet.
+export HOLD_FILES=${HOLD_FILES:-$HOME/odys-work/completion/LIVE-HOLD:$STORE/STOP}
+# a wrapper script is started without the shell options and start-up files of the caller's environment: with
+# SHELLOPTS=monitor in the environment the hold wrapper would lose the tool's exit status
+CLEAN=(env -u SHELLOPTS -u BASHOPTS -u BASH_ENV -u ENV)
+
+usage() { sed -n '2,/^set -euo/p' "$REPO/odys" | sed '$d' | sed 's/^# \{0,1\}//'; }
+die() { echo "odys: $*" >&2; exit 64; }
+pin() { sed -n "s/^$1=//p" "$DEMO/release_pins.conf"; }
+
+PLACE=
+outside() {   # outside <what> <path> [--new]: the caller's destination is in no protected tree. PLACE: the absolute path that was judged
+  PLACE=$("$PY" -I -B "$DEMO/protected_paths.py" --store "$STORE" --what "$1" ${3:+"$3"} --print -- "$2") || exit 64
+  [ -n "$PLACE" ] || exit 64
+}
+heavy_lock() {   # the shared heavy lock is a file the environment names: never a store's writer lock, by path or as another name of that file
+  local given=${ODYS_HEAVY_LOCK:+1}
+  outside "the heavy lock (ODYS_HEAVY_LOCK)" "${ODYS_HEAVY_LOCK:-$HOME/odys-work/.heavy.lock}" --lock
+  export ODYS_HEAVY_LOCK=$PLACE
+  # the default's directory (~/odys-work) is created, mode 700, on a fresh host; another directory the environment names is not
+  if [ ! -d "$(dirname "$PLACE")" ]; then
+    [ -z "$given" ] || [ "$(dirname "$PLACE")" = "$(cd "$HOME" && pwd -P)/odys-work" ] || die "the directory of ODYS_HEAVY_LOCK ($(dirname "$PLACE")) does not exist: create it (mkdir -m 700 DIR), or unset ODYS_HEAVY_LOCK for the default ~/odys-work/.heavy.lock"
+    mkdir -p -m 700 "$(dirname "$PLACE")" || die "cannot create $(dirname "$PLACE") for the heavy lock: create it (mkdir -m 700 DIR), or set ODYS_HEAVY_LOCK to a file in a directory you own"
+  fi
+}
+no_hold() {   # refuse to start while a hold file exists. For a command that must not be stopped half-way, or is too short to need a watchdog
+  local h
+  h=$("${CLEAN[@]}" bash "$REPO/tools/odys-hold/hold-check.sh") || { echo "odys: a host hold file exists (${h#HOLD }): nothing is started" >&2; exit 9; }
+}
+held() {      # one computation under the host hold watchdog: it is not started under a hold, and it is stopped if one appears
+  heavy_lock
+  exec "${CLEAN[@]}" bash "$REPO/tools/odys-hold/hold-run.sh" "$@"
+}
+guarded() {   # the same, serialized on the shared heavy lock and at low priority. Never for a tool that takes that lock itself
+  heavy_lock
+  if [ -e "$ODYS_HEAVY_LOCK" ] && command -v flock >/dev/null; then held flock "$ODYS_HEAVY_LOCK" nice -n 10 "$@"; fi
+  held "$@"
+}
+idle() {      # refuse while the Factory writer lock is held or a campaign, launch or post-seal process runs
+  "$PY" -I -B "$DEMO/odys_status.py" --store "$STORE" --require-idle || exit 2
+}
+
+# take <command name> <spec>... -- <the caller's arguments>: fills ARGS with what is passed on, and SEEN with the options given.
+#   --name        a flag                              --name:val   a value, passed on as it is
+#   --name:in     a path that is read                 --name:out   a path that is written: see outside
+#   --name:new    a path that is written and must not exist yet
+ARGS=()
+SEEN=' '
+take() {
+  local cmd=$1 spec=() s found kind
+  shift
+  while [ "$1" != -- ]; do spec+=("$1"); shift; done
+  shift
+  ARGS=()
+  SEEN=' '
+  while [ "$#" -gt 0 ]; do
+    found=
+    for s in ${spec[@]+"${spec[@]}"}; do
+      if [ "${s%%:*}" = "$1" ]; then found=$s; break; fi
+    done
+    [ -n "$found" ] || die "$cmd does not take '$1'. Options are written in full, as 'odys help' lists them: an abbreviation, --option=value and anything else is refused here and never passed on"
+    SEEN="$SEEN$1 "
+    kind=${found#"$1"}
+    kind=${kind#:}
+    if [ -z "$kind" ]; then ARGS+=("$1"); shift; continue; fi
+    [ "$#" -ge 2 ] && [ -n "$2" ] || die "$cmd: $1 needs a value"
+    case "$2" in -*) die "$cmd: the value of $1 may not begin with '-' (got '$2')" ;; esac
+    case "$kind" in
+      out) outside "$cmd $1" "$2"; ARGS+=("$1" "$PLACE") ;;          # the tool gets the path that was judged
+      new) outside "$cmd $1" "$2" --new; ARGS+=("$1" "$PLACE") ;;
+      *) ARGS+=("$1" "$2") ;;
+    esac
+    shift 2
+  done
+}
+gave() { case "$SEEN" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+
+cmd=${1:-help}
+[ "$#" -gt 0 ] && shift
+for a in "$@"; do                  # `odys <command> --help` shows this page: the tools' own help would list options that are not passed on
+  if [ "$a" = --help ] || [ "$a" = -h ]; then usage; exit 0; fi
+done
+case "$cmd" in help | -h | --help) ;; *)
+  # one spelling of the store for everything: the Python tools expand a leading '~', the Factory and the hold wrapper do not
+  case "$STORE" in '~'*) die "ODYS_FACTORY_STORE begins with '~', which was not expanded ($STORE): write the path out" ;; esac ;;
+esac
+case "$cmd" in
+  setup)
+    take setup --check --offline --models --json -- "$@"
+    if gave --check; then exec "$PY" -I -B "$DEMO/odys_setup.py" "${ARGS[@]}"; fi
+    held "$PY" -I -B "$DEMO/odys_setup.py" ${ARGS[@]+"${ARGS[@]}"} ;;
+  demo)
+    [ "$#" -eq 0 ] || die "demo takes no argument (sealed evidence: odys ui up <post-seal dir>)"
+    exec "$REPO/odys" ui synthetic ;;
+  lab)
+    take lab --json --margin-s:val -- "$@"
+    exec "$PY" -I -B "$DEMO/odys_lab.py" --store "$STORE" ${ARGS[@]+"${ARGS[@]}"} ;;
+  package)
+    take package --out:new --rev:val -- "$@"
+    gave --out || die "package needs --out DIR (a new directory outside every checkout, store and evidence tree)"
+    held "$PY" -I -B "$REPO/tools/package/build_package.py" "${ARGS[@]}" ;;
+  status)
+    take status --json --tools --margin-s:val -- "$@"
+    exec "$PY" -I -B "$DEMO/odys_status.py" --store "$STORE" ${ARGS[@]+"${ARGS[@]}"} ;;
+  doctor)
+    take doctor --offline -- "$@"
+    "$PY" -I -B "$DEMO/odys_status.py" --store "$STORE" --tools
+    ! gave --offline || exit 0
+    no_hold
+    echo
+    echo "Factory lab check (store, lab scope, lab cluster, release authorization, policy, host capacity; it reads the lab and writes nothing):"
+    exec "${FACTORY[@]}" check ;;
+  scenarios)
+    take scenarios --verify-source -- "$@"
+    exec "${FACTORY[@]}" catalog --revision "$(pin REV)" check ${ARGS[@]+"${ARGS[@]}"} ;;
+  plan)
+    [ "$#" -ge 1 ] || die "plan needs a scenario (see: odys scenarios)"
+    scenario=$1
+    shift
+    [[ "$scenario" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,15}$ ]] || die "plan: '$scenario' is not a scenario name (see: odys scenarios)"
+    # An ALLOWLIST, spelled out in full. The Factory's parser accepts any unambiguous prefix of an option (--au is
+    # --authorize), so nothing that is not named here is passed on: there is no spelling of "authorize" that gets through.
+    opts=()
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --accept-balloon-risk) opts+=("$1") ;;
+        --provider-opt-in)
+          [ "$#" -ge 2 ] && [[ "$2" =~ ^[a-z][a-z0-9._-]{0,63}$ ]] || die "plan: --provider-opt-in needs an operator name"
+          opts+=("$1" "$2")
+          shift ;;
+        *) die "plan takes only --accept-balloon-risk and --provider-opt-in NAME. It never authorizes: a live run is started by its operator, with fresh human authorization (apps/odys-demo/live_campaign.py)" ;;
+      esac
+      shift
+    done
+    [ "$(pin BRAIN5S)" = on ] && opts+=(--brain-plane-5s on)      # as the launch wrapper passes it for the pinned release
+    # A plan takes the Factory writer lock for an instant, and a running campaign that meets a competing writer stops.
+    # So: not under a hold, not while the lock is held, not while a campaign process exists. It is not run under the
+    # watchdog: a plan that writes its record is not stopped half-way.
+    no_hold
+    idle
+    exec "${FACTORY[@]}" campaign --suite full-spectrum --only "$scenario" --include-verified ${opts[@]+"${opts[@]}"} ;;
+  replay)
+    [ "$#" -ge 1 ] || die "replay needs <store>/factory/<UTC>/campaign/CAMPAIGN.json"
+    record=$1
+    shift
+    case "$record" in -*) die "replay needs the campaign record first: <store>/factory/<UTC>/campaign/CAMPAIGN.json" ;; esac
+    take replay --recorded:in --out-root:out --timeout-s:val --m5-gate:val -- "$@"
+    if ! gave --out-root; then
+      outside "replay: the replay root (ODYS_REPLAY_ROOT)" "${ODYS_REPLAY_ROOT:-$HOME/odys-work/replay}"
+      ARGS+=(--out-root "$PLACE")
+    fi
+    # pipeline.py takes the heavy lock for each of its steps, so the replay runs under the hold watchdog only
+    held "$PY" -I -B "$DEMO/replay_campaign.py" --campaign "$record" --store "$STORE" "${ARGS[@]}" ;;
+  evaluate)
+    what=${1:-}
+    [ "$#" -gt 0 ] && shift
+    case "$what" in
+      science)
+        take "evaluate science" --ledger:in --campaign:in --recorded:in --reason:val --out-root:out -- "$@"
+        if ! gave --out-root; then
+          outside "evaluate science: the requalification root (ODYS_REQUALIFY_ROOT)" "${ODYS_REQUALIFY_ROOT:-$HOME/odys-work/requalify}"
+          ARGS+=(--out-root "$PLACE")
+        fi
+        guarded "$PY" -I -B "$DEMO/requalify_campaign.py" --source-sha "$(git -C "$REPO" rev-parse HEAD)" --store "$STORE" "${ARGS[@]}" ;;
+      models)
+        take "evaluate models" --ledger:in --root:in --scores:in --target:val --applied-at:val --removed-at:val --out:out -- "$@"
+        held "$PY" -I -B "$DEMO/model_detection.py" ${ARGS[@]+"${ARGS[@]}"} ;;
+      replay)
+        take "evaluate replay" --recorded:in --replay:in --out:out -- "$@"
+        held "$PY" -I -B "$DEMO/replay_compare.py" ${ARGS[@]+"${ARGS[@]}"} ;;
+      *) die "evaluate needs one of: science, models, replay" ;;
+    esac ;;
+  report)
+    if [ "${1:-}" = --factory ]; then
+      shift
+      take "report --factory" --campaign:in -- "$@"
+      no_hold
+      exec "${FACTORY[@]}" report ${ARGS[@]+"${ARGS[@]}"}
+    fi
+    take report --ledger:in --root:in --requalification:in --out-md:out --out-json:out -- "$@"
+    held "$PY" -I -B "$DEMO/campaign_report.py" ${ARGS[@]+"${ARGS[@]}"} ;;
+  govern)
+    # governance.py appends to the ledger of an existing state. Here every verdict starts a new state, in a place of its own.
+    take govern --state:new --decision:in --trace:in --approval:val --config:in -- "$@"
+    held "$PY" -I -B "$REPO/ops/factory/v2/governance.py" govern ${ARGS[@]+"${ARGS[@]}"} ;;
+  ui)
+    script="$REPO/apps/odys-mission-control/scripts/demo-replay.sh"
+    sub=${1:-}
+    # the two places the demo script writes to are named by the environment: its staging and its runtime state
+    outside "ui: the staging directory (ODYS_DEMO_HOME)" "${ODYS_DEMO_HOME:-$HOME/odys-work/c-mission-control}"
+    export ODYS_DEMO_HOME=$PLACE
+    outside "ui: the runtime state (ODYS_STATE)" "${ODYS_STATE:-$HOME/.odys-mc-demo-state}"
+    export ODYS_STATE=$PLACE
+    for a in "${ODYS_BRAIN_ADDR:-127.0.0.1:8740}" "${ODYS_EVAL_ADDR:-127.0.0.2:8741}"; do     # the demo script only refuses two equal hosts
+      [[ "$a" =~ ^(127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|\[::1\]|localhost):[0-9]{1,5}$ ]] ||
+        die "ui: the servers listen on loopback only; ODYS_BRAIN_ADDR and ODYS_EVAL_ADDR must be 127.x.y.z:port, [::1]:port or localhost:port (got '$a')"
+    done
+    case "$sub" in
+      up)
+        # `up` takes what `odys replay` writes (or a recorded post-seal directory): its run/ and the replay index of its
+        # evidence pack. A bare run directory is served with the index that ODYS_REPLAY_INDEX names.
+        [ "$#" -eq 2 ] && [ -d "$2" ] || die "ui up needs one directory: what 'odys replay' wrote, or a recorded post-seal directory"
+        dir=$(cd "$2" && pwd -P)
+        # the requalified Q1/Q2 records of this campaign (`odys evaluate science`), shown beside the recorded ones
+        if [ -z "${ODYS_REQUALIFIED:-}" ]; then
+          for c in "$dir" "$(dirname "$dir")"; do
+            q="${ODYS_REQUALIFY_ROOT:-$HOME/odys-work/requalify}/$(basename "$c")"
+            if [ -d "$q" ]; then export ODYS_REQUALIFIED="$q"; break; fi
+          done
+        fi
+        if [ -d "$dir/run" ] && [ -f "$dir/evidence/brain/BRAIN-INDEX.json" ]; then
+          held env ODYS_REPLAY_INDEX="${ODYS_REPLAY_INDEX:-$dir/evidence/brain/BRAIN-INDEX.json}" bash "$script" up "$dir/run"
+        fi
+        held bash "$script" up "$dir" ;;
+      synthetic)
+        [ "$#" -eq 1 ] || die "ui synthetic takes no argument"
+        held bash "$script" synthetic ;;
+      token | down | clean)
+        [ "$#" -eq 1 ] || die "ui $sub takes no argument"
+        exec "${CLEAN[@]}" bash "$script" "$sub" ;;
+      *) die "ui needs one of: up <post-seal dir>, synthetic, token, down, clean" ;;
+    esac ;;
+  m5)
+    sub=${1:-}
+    [ "$#" -gt 0 ] && shift
+    case "$sub" in
+      agreement) take "m5 agreement" --csv:in --out:out -- "$@" ;;
+      candidate) take "m5 candidate" --export:in --signer:val --out:out --negative-control:val --csv:in -- "$@" ;;
+      adoption-check) take "m5 adoption-check" --export:in --signer:val --adoption:in --negative-control:val --csv:in -- "$@" ;;
+      shadow-check) take "m5 shadow-check" --package:in --adoption:in -- "$@" ;;
+      *) die "m5 needs one of: agreement, candidate, adoption-check, shadow-check" ;;
+    esac
+    models=${ODYS_MODELS_PYTHON:-$HOME/odys-venvs/models/bin/python}
+    [ -x "$models" ] || models=$PY
+    guarded "$models" -I -B "$REPO/apps/odys-models/m5_parity.py" "$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
+  check)
+    take check --list --only:val --profile:val --jobs:val --out:out --manifest:val -- "$@"
+    # A manifest names the commands that run. It is chosen by NAME among the reviewed ones in tools/check/, never by path.
+    pass=()
+    i=0
+    while [ "$i" -lt "${#ARGS[@]}" ]; do
+      if [ "${ARGS[$i]}" = --manifest ]; then
+        name=${ARGS[$((i + 1))]}
+        [[ "$name" =~ ^[a-z][a-z0-9-]*\.json$ ]] && [ -f "$REPO/tools/check/$name" ] ||
+          die "check: --manifest names a manifest in tools/check/ (manifest.json, acceptance.json), not a path: '$name'"
+        pass+=(--manifest "$REPO/tools/check/$name")
+        i=$((i + 2))
+      else
+        pass+=("${ARGS[$i]}")
+        i=$((i + 1))
+      fi
+    done
+    if gave --list; then exec "$PY" -I -B "$REPO/tools/check/fast_check.py" "${pass[@]}"; fi
+    guarded "$PY" -I -B "$REPO/tools/check/fast_check.py" ${pass[@]+"${pass[@]}"} ;;
+  help | -h | --help) usage ;;
+  *) echo "odys: unknown command '$cmd'" >&2; usage >&2; exit 64 ;;
+esac

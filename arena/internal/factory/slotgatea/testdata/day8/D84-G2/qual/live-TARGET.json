@@ -1,0 +1,70 @@
+{
+  "ref": "target/d84-g2-gatea",
+  "phase_sec": 30,
+  "target": {
+    "kind": "redis",
+    "namespace": "arena-d8c2-9e48e6ae226d",
+    "deployment": "svc-008",
+    "container": "arena-node",
+    "slot": "d0"
+  },
+  "identity": {
+    "build": {
+      "ArenaGateSHA256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+      "GeneratorSHA": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "KubeContext": "kind-arena-day6",
+      "ClusterUID": "5e5e0006-0000-4000-8000-5e5e00000006"
+    },
+    "world_id": "d8c2-9e48e6ae226d",
+    "runtime_image": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+    "namespace_uid": "b4d6d748-7280-493a-8d88-bd090cd638a0",
+    "regime": "small_dense",
+    "seed": 91001084,
+    "world_bundle_sha256": "6fad366727e1ce1b3d01e71cae3b6494737a736fc0f37c085af003ad20a0f4fc",
+    "production_target_fact": {
+      "expected_rps": 2.21,
+      "fault_family": "REDIS_SLOW",
+      "min_caller_timeout_ms": 1000,
+      "service": "svc-008",
+      "slot": "d0",
+      "worst_call_latency_ms": 145
+    },
+    "service_deploy_sha": {
+      "svc-000": "8f1f475fd45aec23608c3157ce207a5b03fd6602ae121218dc6a61dd2ba14131",
+      "svc-001": "e91c52d2455ef39b1b5204c827986e0ec1bf3f230754cca389ce2f8da841866e",
+      "svc-002": "ea051b01bf53c284ed195409b9fa6fcba14669afad9a883995897bdec7eee30c",
+      "svc-003": "31e13b2f2033d1134857d4fc8cc8a500457449139d1a3b6ccb89e357a13ac7f8",
+      "svc-004": "183128556e5728c3279d62d3508b96708e669bbab07b0af5b68b0cef81c21c23",
+      "svc-005": "faecdb3627157c304037aa5583bd18a0b49444e9d5a77270181288ea701c1b83",
+      "svc-006": "e9b73d77c4393800e15c3c95b7ac8d994a621235f12da3ba2418b3265eee9e25",
+      "svc-007": "b4c8e0b3ca762f6438359e2066dda176687708d6cdc4fa0e0e4ab1c43db82292",
+      "svc-008": "70653645f6cc263ef6c8f8d65e8365076eaa0bba7b07028922259f4e06726adb",
+      "svc-009": "4034e8c3be69f5758ec9f44467096d21f38aa7efffa7cdfb5bce8813cff7244c",
+      "svc-010": "5eca5b60cb21137b95ebc2f2e1d81a768ef5c0da9ad955cf05e53a2b6079b477",
+      "svc-011": "a028bc3726003e296b8254b4d5fe3bc4b5d3316bda5d4217233cc98a432067bf",
+      "svc-012": "93afd58e566225ef7d9fbe9bfb70fd814d7542656d14f460ff8facf3bfb91559",
+      "svc-013": "2587d92b8ddb8aad618a5326d405088d679322599dd728a5b3624e186d896ed8",
+      "svc-014": "4509844984803f8003e14e2084000566b01a1bb45b08f33e41da08b14a5fcb28",
+      "svc-015": "0cac387a3728241b33f7988c88f512dbcb2d1bf2dd61cdbe59ba886e63ae6b88",
+      "svc-016": "1f987c80687954f6921852d536f3c029beee68ee327185e1af08a8bbd9affd4d",
+      "svc-017": "6db42629da6ec20fb5f41ce76916ee3deab03511a47b75bbdd38f4ee48bb9d80",
+      "svc-018": "0b889a98cff1143e5671400d6170d090133982312afdaaac849415d68a5bd2e9",
+      "svc-019": "dbb2508f57802bd81264661f48c1ac4a5e45f1eda6e149fd04997c6b1afd6a8e",
+      "svc-020": "e5dd15e41c3e65f2d477a7c24c316d401bf7110100c95670a26a31377c4cf94b",
+      "svc-021": "13578cadcdf53d96afead7bdd438b016dea893b7a3f796b3c1fbc989b2a13758",
+      "svc-022": "1852aa72bc8c441e0cd1e68615de87752edd46dbdc67dfc9672eab0de03dbc82",
+      "svc-023": "ea6b7c32ca6a318dff0a103cf788c31c9fd1083e6dd7deb2b8c701917a3abac5",
+      "svc-024": "da47802604e53d8c271c240f374db86522bdafbc2c0126f056c53f7a0b5b6622",
+      "svc-025": "7f21630f8b2fc0f72688bcc7c6cd3350de4c57634ca7b5ebdcced67903b73ce0"
+    },
+    "build_provenance": {
+      "schema_version": "arena.build.provenance.v1",
+      "generator_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "runtime_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "runtime_image_reference": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+      "runtime_image_digest": "sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+      "runtime_image_source": "https://github.com/psekashyap/odys",
+      "verification_status": "verified"
+    }
+  }
+}

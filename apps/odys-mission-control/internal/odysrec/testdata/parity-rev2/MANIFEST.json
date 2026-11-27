@@ -1,0 +1,1351 @@
+{
+ "cases": [
+  {
+   "file": "ok-features.json",
+   "kind": "problems",
+   "name": "ok-features",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "ok-score.json",
+   "kind": "problems",
+   "name": "ok-score",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "ok-d0.json",
+   "kind": "problems",
+   "name": "ok-d0",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "ok-d1.json",
+   "kind": "problems",
+   "name": "ok-d1",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "ok-d2.json",
+   "kind": "problems",
+   "name": "ok-d2",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "ok-trace.json",
+   "kind": "problems",
+   "name": "ok-trace",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "ok-sequence.json",
+   "kind": "problems",
+   "name": "ok-sequence",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "ok-unbound.json",
+   "kind": "problems",
+   "name": "ok-unbound",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "score-observed-after-window.json",
+   "kind": "problems",
+   "name": "score-observed-after-window",
+   "problems": [
+    "binding.observed_through is after binding.window.to"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "score-window-inverted.json",
+   "kind": "problems",
+   "name": "score-window-inverted",
+   "problems": [
+    "binding.window: to must be after from",
+    "binding.observed_through is after binding.window.to"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "score-observed-within-tolerance.json",
+   "kind": "problems",
+   "name": "score-observed-within-tolerance",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "score-observed-beyond-tolerance.json",
+   "kind": "problems",
+   "name": "score-observed-beyond-tolerance",
+   "problems": [
+    "binding.observed_through is after binding.window.to"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "score-observed-nanosecond.json",
+   "kind": "problems",
+   "name": "score-observed-nanosecond",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "score-parity-evidence-ok.json",
+   "kind": "problems",
+   "name": "score-parity-evidence-ok",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "score-parity-evidence-on-m1.json",
+   "kind": "problems",
+   "name": "score-parity-evidence-on-m1",
+   "problems": [
+    "parity_evidence: M5_SHADOW_COMPUTATIONAL_PARITY is defined only for M5-D01 and M5-D02"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "score-parity-evidence-thresholded.json",
+   "kind": "problems",
+   "name": "score-parity-evidence-thresholded",
+   "problems": [
+    "parity_evidence: a score under this class has no threshold and verdict NO_THRESHOLD"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "score-parity-evidence-golden-claim.json",
+   "kind": "problems",
+   "name": "score-parity-evidence-golden-claim",
+   "problems": [
+    "/parity_evidence/historical_golden_parity: must be false"
+   ],
+   "schema_valid": false
+  },
+  {
+   "file": "score-parity-evidence-no-limitations.json",
+   "kind": "problems",
+   "name": "score-parity-evidence-no-limitations",
+   "problems": [
+    "/parity_evidence/limitations: fewer than 1 items"
+   ],
+   "schema_valid": false
+  },
+  {
+   "file": "score-parity-evidence-not-scoreable.json",
+   "kind": "problems",
+   "name": "score-parity-evidence-not-scoreable",
+   "problems": [
+    "contributions: values need status SCORED",
+    "parity_evidence: only a SCORED record carries an evidence class",
+    "parity_evidence: a score under this class has no threshold and verdict NO_THRESHOLD"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "score-parity-evidence-other-class.json",
+   "kind": "problems",
+   "name": "score-parity-evidence-other-class",
+   "problems": [
+    "/parity_evidence/class: must be \"M5_SHADOW_COMPUTATIONAL_PARITY\""
+   ],
+   "schema_valid": false
+  },
+  {
+   "file": "features-observed-after-window.json",
+   "kind": "problems",
+   "name": "features-observed-after-window",
+   "problems": [
+    "source.observed_through is after window.to (a feature read a sample from after its window)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "features-observed-tolerance.json",
+   "kind": "problems",
+   "name": "features-observed-tolerance",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "features-bad-subject.json",
+   "kind": "problems",
+   "name": "features-bad-subject",
+   "problems": [
+    "/subject/kind: \"POD\" is not one of [\"SERVICE\", \"VIEW\"]"
+   ],
+   "schema_valid": false
+  },
+  {
+   "file": "d1-idempotency-key.json",
+   "kind": "problems",
+   "name": "d1-idempotency-key",
+   "problems": [
+    "action a-rollback: idempotency_key is not action_key(incident_id, kind, target)",
+    "sequence.changes.action_after is not the SELECTED action idempotency_key"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d0-expires-set.json",
+   "kind": "problems",
+   "name": "d0-expires-set",
+   "problems": [
+    "expires_at must be set exactly when the outcome is RECOMMEND"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-expires-null.json",
+   "kind": "problems",
+   "name": "d1-expires-null",
+   "problems": [
+    "expires_at must be set exactly when the outcome is RECOMMEND"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-expires-before-decided.json",
+   "kind": "problems",
+   "name": "d1-expires-before-decided",
+   "problems": [
+    "expires_at must be after decided_at"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-no-expires-key.json",
+   "kind": "problems",
+   "name": "d1-no-expires-key",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-opened-after-cutoff.json",
+   "kind": "problems",
+   "name": "d1-opened-after-cutoff",
+   "problems": [
+    "incident.opened_at is after data_cutoff"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-no-cutoff.json",
+   "kind": "problems",
+   "name": "d1-no-cutoff",
+   "problems": [
+    "sequence needs data_cutoff"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d0-prev-set.json",
+   "kind": "problems",
+   "name": "d0-prev-set",
+   "problems": [
+    "sequence: previous_decision_sha256 must be null exactly at index 0"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-prev-null.json",
+   "kind": "problems",
+   "name": "d1-prev-null",
+   "problems": [
+    "sequence: previous_decision_sha256 must be null exactly at index 0"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-trigger-detection.json",
+   "kind": "problems",
+   "name": "d1-trigger-detection",
+   "problems": [
+    "sequence: trigger DETECTION exactly at index 0"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d2-final-no-reason.json",
+   "kind": "problems",
+   "name": "d2-final-no-reason",
+   "problems": [
+    "sequence: final_reason must be set exactly when final"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-outcome-after.json",
+   "kind": "problems",
+   "name": "d1-outcome-after",
+   "problems": [
+    "sequence.changes.outcome_after is not outcome.kind"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-leading-after.json",
+   "kind": "problems",
+   "name": "d1-leading-after",
+   "problems": [
+    "sequence.changes.leading_after is not the LEADING hypothesis"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-diagnosis-flag.json",
+   "kind": "problems",
+   "name": "d1-diagnosis-flag",
+   "problems": [
+    "sequence.changes.diagnosis_changed must equal (index > 0 and leading_before != leading_after)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-action-after.json",
+   "kind": "problems",
+   "name": "d1-action-after",
+   "problems": [
+    "sequence.changes.action_after is not the SELECTED action idempotency_key"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d0-before-state.json",
+   "kind": "problems",
+   "name": "d0-before-state",
+   "problems": [
+    "sequence: index 0 has no \"before\" state"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-no-reasons.json",
+   "kind": "problems",
+   "name": "d1-no-reasons",
+   "problems": [
+    "sequence: a changed diagnosis, outcome or action needs at least one reason"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-reason-unknown-evidence.json",
+   "kind": "problems",
+   "name": "d1-reason-unknown-evidence",
+   "problems": [
+    "sequence.changes.reasons cite unknown evidence"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-used-and-rejected.json",
+   "kind": "problems",
+   "name": "d1-used-and-rejected",
+   "problems": [
+    "inputs: a score is both used and rejected"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-tampered-seal.json",
+   "kind": "problems",
+   "name": "d1-tampered-seal",
+   "problems": [
+    "seal: content_sha256 does not match the record (edited after sealing, or never sealed)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "seq-index-gap.json",
+   "kind": "problems",
+   "name": "seq-index-gap",
+   "problems": [
+    "decisions: must be indexed 0..n-1 in order"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "seq-cutoff-order.json",
+   "kind": "problems",
+   "name": "seq-cutoff-order",
+   "problems": [
+    "decisions: data_cutoff must strictly increase"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "seq-cutoff-nanosecond.json",
+   "kind": "problems",
+   "name": "seq-cutoff-nanosecond",
+   "problems": [
+    "decisions: data_cutoff must strictly increase"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "seq-trigger-order.json",
+   "kind": "problems",
+   "name": "seq-trigger-order",
+   "problems": [
+    "decisions: the first is DETECTION, every later one SCHEDULED_REASSESSMENT"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "seq-too-many.json",
+   "kind": "problems",
+   "name": "seq-too-many",
+   "problems": [
+    "decisions: more reassessments than schedule.max_reassessments"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "seq-horizon.json",
+   "kind": "problems",
+   "name": "seq-horizon",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "seq-horizon-beyond.json",
+   "kind": "problems",
+   "name": "seq-horizon-beyond",
+   "problems": [
+    "decisions: a reassessment cutoff lies beyond schedule.horizon_s after detection"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "seq-no-incident-final.json",
+   "kind": "problems",
+   "name": "seq-no-incident-final",
+   "problems": [
+    "incident_id is null exactly when final_reason is NO_INCIDENT",
+    "a sequence without an incident lists no decisions"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "seq-no-incident-empty.json",
+   "kind": "problems",
+   "name": "seq-no-incident-empty",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "seq-incident-empty.json",
+   "kind": "problems",
+   "name": "seq-incident-empty",
+   "problems": [
+    "a sequence with an incident lists its detection decision"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "seq-tampered.json",
+   "kind": "problems",
+   "name": "seq-tampered",
+   "problems": [
+    "seal: content_sha256 does not match the record (edited after sealing, or never sealed)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-admitted.json",
+   "kind": "admission",
+   "name": "admitted",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": null
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-at-cutoff.json",
+   "kind": "admission",
+   "name": "at-cutoff",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:21Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": null
+  },
+  {
+   "detail": "score window ends 2026-01-01T00:05:21Z / observed through 2026-01-01T00:05:21Z, after cutoff 2026-01-01T00:05:06Z",
+   "detail_exact": true,
+   "file": "adm-future.json",
+   "kind": "admission",
+   "name": "future",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:06Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "FUTURE_DATA"
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-future-nanosecond.json",
+   "kind": "admission",
+   "name": "future-nanosecond",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:21.000000999Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": null
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-future-within-tolerance.json",
+   "kind": "admission",
+   "name": "future-within-tolerance",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:20.9999995Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": null
+  },
+  {
+   "detail": "score window ends 2026-01-01T00:05:21Z / observed through 2026-01-01T00:05:21Z, after cutoff 2026-01-01T00:05:20.999998Z",
+   "detail_exact": true,
+   "file": "adm-future-just-beyond-tolerance.json",
+   "kind": "admission",
+   "name": "future-just-beyond-tolerance",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:20.999998Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "FUTURE_DATA"
+  },
+  {
+   "detail": "score window ends 2026-01-01T00:05:21.000002Z / observed through 2026-01-01T00:05:21Z, after cutoff 2026-01-01T00:05:21Z",
+   "detail_exact": true,
+   "file": "adm-future-beyond-tolerance.json",
+   "kind": "admission",
+   "name": "future-beyond-tolerance",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:21Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "FUTURE_DATA"
+  },
+  {
+   "detail": "score record has no binding (revision 2)",
+   "detail_exact": true,
+   "file": "adm-unbound.json",
+   "kind": "admission",
+   "name": "unbound",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "UNBOUND"
+  },
+  {
+   "detail": "bound to view bbbbbbbbbbbb, decision view ee524a57ae4e",
+   "detail_exact": true,
+   "file": "adm-view-mismatch.json",
+   "kind": "admission",
+   "name": "view-mismatch",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "VIEW_MISMATCH"
+  },
+  {
+   "detail": "bound to episode ep-other",
+   "detail_exact": true,
+   "file": "adm-episode-mismatch.json",
+   "kind": "admission",
+   "name": "episode-mismatch",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "EPISODE_MISMATCH"
+  },
+  {
+   "detail": "score under an experimental evidence class (M5_SHADOW_COMPUTATIONAL_PARITY): recorded for observation only, never evidence for a decision",
+   "detail_exact": true,
+   "file": "adm-experimental-shadow.json",
+   "kind": "admission",
+   "name": "experimental-shadow",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "EXPERIMENTAL_SHADOW_NOT_DECISION_EVIDENCE"
+  },
+  {
+   "detail": "bound to episode ep-other",
+   "detail_exact": true,
+   "file": "adm-experimental-shadow-wrong-episode.json",
+   "kind": "admission",
+   "name": "experimental-shadow-wrong-episode",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "EPISODE_MISMATCH"
+  },
+  {
+   "detail": "describes SERVICE svc-001, not SERVICE svc-002",
+   "detail_exact": true,
+   "file": "adm-subject-mismatch.json",
+   "kind": "admission",
+   "name": "subject-mismatch",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": {
+     "id": "svc-002",
+     "kind": "SERVICE"
+    },
+    "view_window": null
+   },
+   "reason": "SUBJECT_MISMATCH"
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-subject-match.json",
+   "kind": "admission",
+   "name": "subject-match",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": {
+     "id": "svc-001",
+     "kind": "SERVICE"
+    },
+    "view_window": null
+   },
+   "reason": null
+  },
+  {
+   "detail": "score window is not inside the view window",
+   "detail_exact": true,
+   "file": "adm-outside-view.json",
+   "kind": "admission",
+   "name": "outside-view",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": {
+     "end": "2026-01-01T00:12:00Z",
+     "start": "2026-01-01T00:05:11Z"
+    }
+   },
+   "reason": "WINDOW_OUTSIDE_VIEW"
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-inside-view.json",
+   "kind": "admission",
+   "name": "inside-view",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": {
+     "end": "2026-01-01T00:12:00.987654321Z",
+     "start": "2026-01-01T00:00:00.987654321Z"
+    }
+   },
+   "reason": null
+  },
+  {
+   "detail": "score window ended 525.0 s before the cutoff (max 60.0 s)",
+   "detail_exact": true,
+   "file": "adm-stale.json",
+   "kind": "admission",
+   "name": "stale",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:14:06Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": 60,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "STALE"
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-stale-boundary.json",
+   "kind": "admission",
+   "name": "stale-boundary",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:06:06Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": 60,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": null
+  },
+  {
+   "detail": "score window ended 61.2 s before the cutoff (max 61.2 s)",
+   "detail_exact": true,
+   "file": "adm-stale-fraction.json",
+   "kind": "admission",
+   "name": "stale-fraction",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:06:22.25Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": 61.2,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "STALE"
+  },
+  {
+   "detail": "score data_state SYNTHETIC, decision data_state REPLAY",
+   "detail_exact": true,
+   "file": "adm-replay-into-synthetic.json",
+   "kind": "admission",
+   "name": "replay-into-synthetic",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "REPLAY",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "DATA_STATE_INCOMPATIBLE"
+  },
+  {
+   "detail": "score data_state SYNTHETIC, decision data_state LIVE",
+   "detail_exact": true,
+   "file": "adm-synthetic-into-live.json",
+   "kind": "admission",
+   "name": "synthetic-into-live",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "LIVE",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "DATA_STATE_INCOMPATIBLE"
+  },
+  {
+   "detail": "SCORED needs artifact.hash_verified true",
+   "detail_exact": false,
+   "file": "adm-artifact-unverified.json",
+   "kind": "admission",
+   "name": "artifact-unverified",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "SCHEMA_OR_RULES_INVALID"
+  },
+  {
+   "detail": null,
+   "detail_exact": false,
+   "file": "adm-not-scoreable-unverified.json",
+   "kind": "admission",
+   "name": "not-scoreable-unverified",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": null
+  },
+  {
+   "detail": "seal does not match the record content",
+   "detail_exact": true,
+   "file": "adm-tampered.json",
+   "kind": "admission",
+   "name": "tampered",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "SEAL_INVALID"
+  },
+  {
+   "detail": "seal does not match the record content",
+   "detail_exact": true,
+   "file": "adm-rebound-after-seal.json",
+   "kind": "admission",
+   "name": "rebound-after-seal",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "SEAL_INVALID"
+  },
+  {
+   "detail": "binding.observed_through is after binding.window.to",
+   "detail_exact": false,
+   "file": "adm-rules-invalid.json",
+   "kind": "admission",
+   "name": "rules-invalid",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "SCHEMA_OR_RULES_INVALID"
+  },
+  {
+   "detail": "/binding: missing required 'observed_through'",
+   "detail_exact": false,
+   "file": "adm-schema-invalid.json",
+   "kind": "admission",
+   "name": "schema-invalid",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "SCHEMA_OR_RULES_INVALID"
+  },
+  {
+   "detail": "not an odys.model.score.v1 record",
+   "detail_exact": false,
+   "file": "adm-not-a-score.json",
+   "kind": "admission",
+   "name": "not-a-score",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+    "max_age_s": null,
+    "subject": null,
+    "view_window": null
+   },
+   "reason": "SCHEMA_OR_RULES_INVALID"
+  },
+  {
+   "files": [
+    "offered-00.json",
+    "offered-01.json",
+    "offered-02.json",
+    "offered-03.json",
+    "offered-04.json",
+    "offered-05.json",
+    "offered-06.json",
+    "offered-07.json",
+    "offered-08.json",
+    "offered-09.json",
+    "offered-10.json",
+    "offered-11.json",
+    "offered-12.json",
+    "offered-13.json",
+    "offered-14.json",
+    "offered-15.json",
+    "offered-16.json",
+    "offered-17.json",
+    "offered-18.json",
+    "offered-19.json",
+    "offered-20.json",
+    "offered-21.json",
+    "offered-22.json",
+    "offered-23.json",
+    "offered-24.json",
+    "offered-25.json"
+   ],
+   "kind": "select",
+   "latest": {
+    "M1|SERVICE|svc-001": "sc-test-rev2-m1-svc-001-w1",
+    "M1|SERVICE|svc-002": "sc-test-rev2-m1-svc-002-w1",
+    "M5-D01|SERVICE|svc-001": "sc-test-rev2-m5-d01-svc-001-w1",
+    "M5-D01|SERVICE|svc-002": "sc-test-rev2-m5-d01-svc-002-w1"
+   },
+   "name": "select-d0",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:21Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e"
+   },
+   "rejected": [
+    {
+     "detail": "score window ends 2026-01-01T00:05:36Z / observed through 2026-01-01T00:05:36Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "48137efdafbf27373334981f88e88d1acb39e8667e1ea8eb7be65c4b62a7aeff"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:05:36Z / observed through 2026-01-01T00:05:36Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "7d78ac39923b430f8664333a89e7bf206f534edf2d9d892d1bc410837fb727f4"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:05:51Z / observed through 2026-01-01T00:05:51Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "c67326bccc49af1c0be10d25a95b7f03c6f274a83b1b0955465c811be3b97490"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:05:51Z / observed through 2026-01-01T00:05:51Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "1449c69455d8d94dbd3dd726da7e81e64bc2a8eb4f1570af675117a30c93b12e"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "7531d5c46b1b93318ce8530bb6ac0624809734f7f22f2a277a2c1e9b09945d4f"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "4d64d466da3fb4ba74cedb149c96d04db87299bb2f81a82f2c9537f1687b1ff2"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "97f6cb87a92af6ce4b7703efbba5d73d3e17cdeeaef34520941d27f169ca6420"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "c5a2096ec087083443862d86feb7eb3109add9604b28ca49ffbe69c87e0697d3"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:05:36Z / observed through 2026-01-01T00:05:36Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "2a04f3082c209f4f9f6e67b783eb6b02132d4a1a946ad930d4e864e81ca9c811"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:05:36Z / observed through 2026-01-01T00:05:36Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "37c50fc575fdff6ede969bc5dfc0748571086bfba8bdd1d5e2384a6b309d1317"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:05:51Z / observed through 2026-01-01T00:05:51Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "d8cf795dbaaf1242c4e486f16db81d97f43140ec9f168e0a841ed96fd8464f88"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:05:51Z / observed through 2026-01-01T00:05:51Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "ae902fefcd763279d938330126e70bee7158df026ff88abd6c7aa1c82a4ff4ae"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "c3318a33c5e98ed9dbc9d57e41544daefd1089a431dfcf13e760b69ef6d22cac"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "f29f6a6c6721c817fbe7e1f33b76d73284fc889ba234dc02eed4828cb57f4c5a"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "c13e2152b44e57913188e0ed8508a6806ee13977417168f8e3931bc8d0fd5a5b"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:21Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "0cd1fa6204d2d2d66af13d4bcae54e485944beca83692730e7e37e514e74f7e2"
+    },
+    {
+     "detail": "score record has no binding (revision 2)",
+     "reason": "UNBOUND",
+     "score_sha256": "994b3f2c497fc598654fd0f301330ffedab6e138350906207964a6e949dbfc34"
+    },
+    {
+     "detail": "bound to view bbbbbbbbbbbb, decision view ee524a57ae4e",
+     "reason": "VIEW_MISMATCH",
+     "score_sha256": "5c7f8b4ffbf5e9d48432a2a1bdef98a240bc422ac00603130005a872784f396d"
+    }
+   ]
+  },
+  {
+   "files": [
+    "offered-00.json",
+    "offered-01.json",
+    "offered-02.json",
+    "offered-03.json",
+    "offered-04.json",
+    "offered-05.json",
+    "offered-06.json",
+    "offered-07.json",
+    "offered-08.json",
+    "offered-09.json",
+    "offered-10.json",
+    "offered-11.json",
+    "offered-12.json",
+    "offered-13.json",
+    "offered-14.json",
+    "offered-15.json",
+    "offered-16.json",
+    "offered-17.json",
+    "offered-18.json",
+    "offered-19.json",
+    "offered-20.json",
+    "offered-21.json",
+    "offered-22.json",
+    "offered-23.json",
+    "offered-24.json",
+    "offered-25.json"
+   ],
+   "kind": "select",
+   "latest": {
+    "M1|SERVICE|svc-001": "sc-test-rev2-m1-svc-001-w3",
+    "M1|SERVICE|svc-002": "sc-test-rev2-m1-svc-002-w3",
+    "M5-D01|SERVICE|svc-001": "sc-test-rev2-m5-d01-svc-001-w3",
+    "M5-D01|SERVICE|svc-002": "sc-test-rev2-m5-d01-svc-002-w3"
+   },
+   "name": "select-d1",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:05:51Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e"
+   },
+   "rejected": [
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "7531d5c46b1b93318ce8530bb6ac0624809734f7f22f2a277a2c1e9b09945d4f"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "4d64d466da3fb4ba74cedb149c96d04db87299bb2f81a82f2c9537f1687b1ff2"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "97f6cb87a92af6ce4b7703efbba5d73d3e17cdeeaef34520941d27f169ca6420"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "c5a2096ec087083443862d86feb7eb3109add9604b28ca49ffbe69c87e0697d3"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "c3318a33c5e98ed9dbc9d57e41544daefd1089a431dfcf13e760b69ef6d22cac"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "f29f6a6c6721c817fbe7e1f33b76d73284fc889ba234dc02eed4828cb57f4c5a"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "c13e2152b44e57913188e0ed8508a6806ee13977417168f8e3931bc8d0fd5a5b"
+    },
+    {
+     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:51Z",
+     "reason": "FUTURE_DATA",
+     "score_sha256": "0cd1fa6204d2d2d66af13d4bcae54e485944beca83692730e7e37e514e74f7e2"
+    },
+    {
+     "detail": "score record has no binding (revision 2)",
+     "reason": "UNBOUND",
+     "score_sha256": "994b3f2c497fc598654fd0f301330ffedab6e138350906207964a6e949dbfc34"
+    },
+    {
+     "detail": "bound to view bbbbbbbbbbbb, decision view ee524a57ae4e",
+     "reason": "VIEW_MISMATCH",
+     "score_sha256": "5c7f8b4ffbf5e9d48432a2a1bdef98a240bc422ac00603130005a872784f396d"
+    }
+   ]
+  },
+  {
+   "files": [
+    "offered-00.json",
+    "offered-01.json",
+    "offered-02.json",
+    "offered-03.json",
+    "offered-04.json",
+    "offered-05.json",
+    "offered-06.json",
+    "offered-07.json",
+    "offered-08.json",
+    "offered-09.json",
+    "offered-10.json",
+    "offered-11.json",
+    "offered-12.json",
+    "offered-13.json",
+    "offered-14.json",
+    "offered-15.json",
+    "offered-16.json",
+    "offered-17.json",
+    "offered-18.json",
+    "offered-19.json",
+    "offered-20.json",
+    "offered-21.json",
+    "offered-22.json",
+    "offered-23.json",
+    "offered-24.json",
+    "offered-25.json"
+   ],
+   "kind": "select",
+   "latest": {
+    "M1|SERVICE|svc-001": "sc-test-rev2-m1-svc-001-w5",
+    "M1|SERVICE|svc-002": "sc-test-rev2-m1-svc-002-w5",
+    "M5-D01|SERVICE|svc-001": "sc-test-rev2-m5-d01-svc-001-w5",
+    "M5-D01|SERVICE|svc-002": "sc-test-rev2-m5-d01-svc-002-w5"
+   },
+   "name": "select-d2",
+   "params": {
+    "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+    "cutoff": "2026-01-01T00:06:21Z",
+    "data_state": "SYNTHETIC",
+    "episode_ref": "ep-5e0000045e5e5e5e5e5e"
+   },
+   "rejected": [
+    {
+     "detail": "score record has no binding (revision 2)",
+     "reason": "UNBOUND",
+     "score_sha256": "994b3f2c497fc598654fd0f301330ffedab6e138350906207964a6e949dbfc34"
+    },
+    {
+     "detail": "bound to view bbbbbbbbbbbb, decision view ee524a57ae4e",
+     "reason": "VIEW_MISMATCH",
+     "score_sha256": "5c7f8b4ffbf5e9d48432a2a1bdef98a240bc422ac00603130005a872784f396d"
+    }
+   ]
+  },
+  {
+   "decisions": [
+    "seqdec-valid-0.json",
+    "seqdec-valid-1.json",
+    "seqdec-valid-2.json"
+   ],
+   "file": "seq-valid.json",
+   "kind": "sequence",
+   "name": "valid",
+   "problems": []
+  },
+  {
+   "decisions": [
+    "seqdec-missing-decision-0.json",
+    "seqdec-missing-decision-1.json"
+   ],
+   "file": "seq-missing-decision.json",
+   "kind": "sequence",
+   "name": "missing-decision",
+   "problems": [
+    "sequence lists 3 decisions, 2 given"
+   ]
+  },
+  {
+   "decisions": [
+    "seqdec-swapped-0.json",
+    "seqdec-swapped-1.json",
+    "seqdec-swapped-2.json"
+   ],
+   "file": "seq-swapped.json",
+   "kind": "sequence",
+   "name": "swapped",
+   "problems": [
+    "decision 0 does not carry sequence.index 0",
+    "decision 1 does not carry sequence.index 1",
+    "decision 2: previous_decision_sha256 does not name decision 1"
+   ]
+  },
+  {
+   "decisions": [
+    "seqdec-invalid-decision-0.json",
+    "seqdec-invalid-decision-1.json",
+    "seqdec-invalid-decision-2.json"
+   ],
+   "file": "seq-invalid-decision.json",
+   "kind": "sequence",
+   "name": "invalid-decision",
+   "problems": [
+    "decision 1 is not a valid sealed record",
+    "decision 2: previous_decision_sha256 does not name decision 1",
+    "decision 2: \"before\" state is not decision 1's \"after\" state"
+   ]
+  },
+  {
+   "decisions": [
+    "seqdec-foreign-decision-0.json",
+    "seqdec-foreign-decision-1.json",
+    "seqdec-foreign-decision-2.json"
+   ],
+   "file": "seq-foreign-decision.json",
+   "kind": "sequence",
+   "name": "foreign-decision",
+   "problems": [
+    "decision 2: seal or id differs from the sequence entry",
+    "decision 2: episode, data_state or mode differs from the sequence"
+   ]
+  },
+  {
+   "decisions": [
+    "seqdec-final-reason-differs-0.json",
+    "seqdec-final-reason-differs-1.json",
+    "seqdec-final-reason-differs-2.json"
+   ],
+   "file": "seq-final-reason-differs.json",
+   "kind": "sequence",
+   "name": "final-reason-differs",
+   "problems": [
+    "decision 2: only the last decision is final, with the sequence final_reason"
+   ]
+  },
+  {
+   "decisions": [
+    "seqdec-entry-cutoff-differs-0.json",
+    "seqdec-entry-cutoff-differs-1.json",
+    "seqdec-entry-cutoff-differs-2.json"
+   ],
+   "file": "seq-entry-cutoff-differs.json",
+   "kind": "sequence",
+   "name": "entry-cutoff-differs",
+   "problems": [
+    "decision 1: cutoff, trigger or outcome differs from the sequence entry"
+   ]
+  },
+  {
+   "decisions": [
+    "seqdec-broken-chain-0.json",
+    "seqdec-broken-chain-1.json",
+    "seqdec-broken-chain-2.json"
+   ],
+   "file": "seq-broken-chain.json",
+   "kind": "sequence",
+   "name": "broken-chain",
+   "problems": [
+    "decision 1: seal or id differs from the sequence entry",
+    "decision 1: previous_decision_sha256 does not name decision 0",
+    "decision 2: previous_decision_sha256 does not name decision 1"
+   ]
+  }
+ ],
+ "contracts_sha256": "62620c29c4345f96de57aa04a8546377b32e3a44b48d4aa97c55da1e78824849",
+ "note": "Python verdicts of contracts/odys_contracts.py over SYNTHETIC test records (gen_rev2.py)"
+}

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.brain.kubernetes.v1",
+  "title": "Brain Kubernetes view",
+  "description": "brain/episodes/<ep>/kubernetes.json: pod, deployment and event status of one episode.",
+  "x-odys-contract": "odys.brain.kubernetes.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "pods",
+    "deployments",
+    "events"
+  ],
+  "properties": {
+    "pods": {
+      "type": "array"
+    },
+    "deployments": {
+      "type": "array"
+    },
+    "events": {
+      "type": "array"
+    }
+  }
+}

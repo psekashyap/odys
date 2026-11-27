@@ -1,0 +1,77 @@
+{
+  "actuator_instance": "gatea-d50ef8979c204e34530033c3f01cb2439271b12f27a6a67fb1edd3caea758eaa/F-KAFKA-CONSUMER-SLOWDOWN",
+  "attempt_id": "gatea-d50ef8979c204e34530033c3f01cb2439271b12f27a6a67fb1edd3caea758eaa",
+  "binding": {
+    "authority_sha256": "4acfcfb1f20a14af2dfe3665f9c2f1484be4e597eab2d189bd9743fb344a3229",
+    "family": "KAFKA_CONSUMER_SLOWDOWN",
+    "actuator_id": "F-KAFKA-CONSUMER-SLOWDOWN",
+    "target_sha256": "89ed57f1726526365865e6c4e2730c7259bec334e3dad5925db314273f849116",
+    "target_identity": {
+      "build": {
+        "ArenaGateSHA256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+        "GeneratorSHA": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+        "KubeContext": "kind-arena-day6",
+        "ClusterUID": "5e5e0006-0000-4000-8000-5e5e00000006"
+      },
+      "world_id": "d8c2-855150bf5700",
+      "runtime_image": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+      "namespace_uid": "df6acd49-b9bc-4e9f-8106-c01374964ed4",
+      "regime": "small_sparse",
+      "seed": 91000128,
+      "world_bundle_sha256": "261ec2dc34b10912473acccb89182652a0ad234018348f193ebec785572d211f",
+      "production_target_fact": {
+        "fault_family": "KAFKA_CONSUMER_SLOWDOWN",
+        "service": "svc-020",
+        "slot": "q0",
+        "expected_rps": 1.638,
+        "min_caller_timeout_ms": 1000,
+        "worst_call_latency_ms": 78
+      },
+      "service_deploy_sha": {
+        "svc-000": "999225310b32415084956c974212f18ede570971d25555d31cbb1a946cae5791",
+        "svc-001": "cd48688bb476eb01269951b4dd15b95da265ff5c66ed2b25039f3e9dab74f81d",
+        "svc-002": "53add3fd7fcc3233a99f3f49de8ec8c6561a604edd965869a2389e54957ad72c",
+        "svc-003": "8732d2dacce026725d185c16658591dc45886e13b73f8d18afaccaf838c84c3d",
+        "svc-004": "8db4a0f9303b19c71612fd6dbd2a52eb3b2809e1ba70f154546aa18a0321a66e",
+        "svc-005": "efa5307fe4dfb428f7bde6f7bc71bd63200d51213d1f4eccf7996b88c1b3308e",
+        "svc-006": "49f4f23efaac7da05a04972b3960b97ff450250347663516b1b5d992a0b2f004",
+        "svc-007": "3c67a83a80192e0b3cb55d516030d7fc028127e7325b7e83a398493e3ab79ea5",
+        "svc-008": "8d14f7a92d2c86801ecfce7f809e2ca867303a2fe77fae000c505f827152d3b4",
+        "svc-009": "b2bf45c53f3f5810d7b5ede699fc0e7e1e5b6dd4f4495b347820e9d007157a8e",
+        "svc-010": "94fe9f216354bbbbd148a3ce571b0e3bdaa60f974a382eac25248c86da5a9d52",
+        "svc-011": "aea8e2518b610bf16856aea87f3ea69962479111e2641489dadd9cade005caa1",
+        "svc-012": "679d9775103f22e19d150734d9691b3f3729b884d583df7a4b29120906fe0ae8",
+        "svc-013": "51d68eec344f4b0981c2902b1735e3afd658893d8e28df3c8a2984bd41a10c13",
+        "svc-014": "e6b28b284912c14ad11eb6b8909a37bb7e5f06e664448a4b6ca41bacd824dfac",
+        "svc-015": "472ef3bc852bc1346175e2f5cf137f6306fa53494b8f598ecb0d8aa055ec5f03",
+        "svc-016": "c94b6b7bb6ebbb9ca8fdd3bfd384a624d2c4a27f45c87c40983c94e0b423aca6",
+        "svc-017": "b6ce43760c25724b0ff369c2603daca49e10a55273e132c45b42852172c55935",
+        "svc-018": "d1dd586f32c48d2aadedf02f87578b93e83ddf24a84ee6ef64ae8aa9a8119750",
+        "svc-019": "c26c5debf29e89eb1e24eecec85412b146ef56d7b5b0f7f54821a018b90ec485",
+        "svc-020": "a426540fd1e2c1b39b0411717d720ef21614b9cf9d952deb7155127519974350",
+        "svc-021": "490da6325daf46589fd6a0fa371c4ca6cb0ba5a28d5ecff2a54165cfd3fc3f2c",
+        "svc-022": "064b117de24e9ae2cae321be4c0afbff3c15896877b8a2599baaaf18d5d1bf1b",
+        "svc-023": "645668851e3eb26aadaf7847d3e78a17dbda3184a20b5ab1a1eb00e51fe0fd1b",
+        "svc-024": "68003b549c4359c7eb637ddabb4c2225e8b1bbace1a0f98395c37509b9ce9965",
+        "svc-025": "ce8a53aa225f6c3c8120c8f82d5fe273702ae0800d7bc144773f018643cc4b8e"
+      },
+      "build_provenance": {
+        "schema_version": "arena.build.provenance.v1",
+        "generator_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+        "runtime_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+        "runtime_image_reference": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+        "runtime_image_digest": "sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+        "runtime_image_source": "https://github.com/psekashyap/odys",
+        "verification_status": "verified"
+      }
+    },
+    "namespace": "arena-d8c2-855150bf5700",
+    "target_ref": "target/k-g1-gatea",
+    "rung_index": 0,
+    "params": {
+      "partition": -1
+    },
+    "attempt_id": "gatea-d50ef8979c204e34530033c3f01cb2439271b12f27a6a67fb1edd3caea758eaa",
+    "actuator_instance": "gatea-d50ef8979c204e34530033c3f01cb2439271b12f27a6a67fb1edd3caea758eaa/F-KAFKA-CONSUMER-SLOWDOWN"
+  }
+}

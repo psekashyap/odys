@@ -1,0 +1,31 @@
+{
+ "episodes": [
+  {
+   "episode_id": "ep-5e0000045e5e5e5e5e5e",
+   "lifecycle": "SYNTHETIC",
+   "q1": "VALID",
+   "q1_reasons": [],
+   "q2": "REFUSE",
+   "q2_reasons": [
+    "TIMING_SIDE_CHANNEL_PRESENT",
+    "HEALTHY_CONTROL_UNAVAILABLE",
+    "RANDOMIZATION_NOT_REGISTERED",
+    "SPLIT_NOT_ASSIGNED",
+    "BLINDING_NON_BLIND_RETROSPECTIVE_DATA_STATE_REPLAY",
+    "QUALIFY_INSUFFICIENT_EVIDENCE",
+    "PROSPECTIVE_REGISTRATION_MISSING"
+   ]
+  }
+ ],
+ "error": null,
+ "finished_at": "2026-01-01T00:00:01Z",
+ "records_sha256": "d6047124fb29e442b23d8132c34495ca7dd2443a4acda3ac4154f1ad8ef1f204",
+ "schema": "odys.post-seal.episode-science-step.v1",
+ "scope": "CAMPAIGN",
+ "started_at": "2026-01-01T00:00:00Z",
+ "status": "OK",
+ "tools": {
+  "dataset_provider.py": "0000000000000000000000000000000000000000000000000000000000000000",
+  "episode_science.py": "0000000000000000000000000000000000000000000000000000000000000000"
+ }
+}

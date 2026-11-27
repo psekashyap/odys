@@ -1,0 +1,70 @@
+{
+ "baseline": {
+  "max_non2xx_ratio": 0.05,
+  "max_queue_depth": 5,
+  "min_requests_per_second": 0.5,
+  "require_targets_up": true
+ },
+ "baseline_reference": "EPISODE_INTERNAL_V1",
+ "campaign_id": "V2-SYNTHETIC-FIXTURES",
+ "cluster_uid": "00000000-0000-4000-8000-000000000001",
+ "contract": "arena.d9.q01.v2",
+ "families": {
+  "F-SERVICE-LATENCY": {
+   "effect": [
+    {
+     "metric": "target_http_p95_delta_s",
+     "op": ">=",
+     "value": 0.1
+    }
+   ],
+   "effect_window": {
+    "end_offset_seconds": 0,
+    "from": "applied",
+    "start_offset_seconds": 15,
+    "to": "cleared"
+   },
+   "recovery": [
+    {
+     "metric": "target_http_p95_delta_s",
+     "op": "<=",
+     "value": 0.05
+    }
+   ]
+  }
+ },
+ "post_recovery": {
+  "non2xx_abs_delta": 0.01,
+  "p95_rel_delta": 0.25,
+  "queue_depth_add": 5,
+  "queue_depth_factor": 2,
+  "require_targets_up": true
+ },
+ "pre_injection": {
+  "non2xx_abs_delta": 0.005,
+  "p95_rel_delta": 0.25,
+  "queue_depth_add": 5,
+  "queue_depth_factor": 2,
+  "require_targets_up": true
+ },
+ "preregistered_at": "2027-01-15T07:00:00Z",
+ "preregistered_by": "Synthetic Fixture Author",
+ "recovery_observation": {
+  "start_offset_seconds": 20
+ },
+ "schema": "arena.d9.q01-tolerances.v2",
+ "status": "PREREGISTERED",
+ "telemetry": {
+  "max_gap_seconds": 15,
+  "min_samples": 4
+ },
+ "timing": {
+  "max_clock_skew_seconds": 1,
+  "min_baseline_seconds": 120,
+  "min_effect_seconds": 20,
+  "min_gate_a_gap_seconds": 120,
+  "min_pre_injection_seconds": 60,
+  "min_recovery_seconds": 20,
+  "pre_injection_seconds": 180
+ }
+}

@@ -1,0 +1,694 @@
+{
+  "schema": "arena.factory.production-authority.d9.v1",
+  "selector_version": "arena.factory.production-selector.d9.v1",
+  "program": "autonomous-aiops",
+  "campaign_id": "D9_MULTISEED_PILOT_V1",
+  "authority_revision": 2,
+  "classification": "FACTORY_V4_MULTISEED_PILOT",
+  "distribution_claim": "BOUNDED_PILOT_SEALED_OUTCOME_INDEPENDENT_SINGLE_EPOCH",
+  "contracts": {
+    "dataset_quality_contract": "v2",
+    "telemetry_completeness_schema": "v2",
+    "provenance_schema": "v2",
+    "generation_config_version": "v4",
+    "world_schema_version": "v1",
+    "controlled_fault_load_qualification": "v2",
+    "healthy_scenario": "E1",
+    "healthy_scenario_version": 4,
+    "controlled_fault_scenario": "E2",
+    "controlled_fault_scenario_version": 5,
+    "observation_window_seconds": 720,
+    "harness_baseline_seconds": 120,
+    "pre_injection_segment_seconds": 180,
+    "fault_active_seconds": 240,
+    "harness_recovery_role": "EXPERIMENT_RESTORATION",
+    "brain_remediation_under_test": "NO"
+  },
+  "cohort": {
+    "runtime_cohort_id": "kind-arena-day6-16vcpu",
+    "kube_context": "kind-arena-day6",
+    "kube_system_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+    "nodes": [
+      "arena-day6-control-plane",
+      "arena-day6-worker",
+      "arena-day6-worker2"
+    ],
+    "host_cpus": 16,
+    "host_mem_total_gib_min": 60,
+    "world_namespace_regex": "^arena-(d6|ep)-"
+  },
+  "deployment": {
+    "profile_name": "kind-local",
+    "cluster_cpu_milli": 12000,
+    "cluster_memory_mib": 48128,
+    "cluster_pods": 165
+  },
+  "seed_domain": {
+    "start": 1200000000,
+    "size": 600000000,
+    "basis": "[1200000000, 1800000000) is disjoint from every historical seed domain: it lies 1e8 above the end of the D7 production domain [1e8, 1.1e9) and 1e8 below the Day 8 R4 research domain [1.9e9, 1.90001e9); every Day 6 registry seed (max 8595424), G1-G36 (8e6..9e6), Day 8 (91000000..91002000) and E0001 seed is below it; an A3 full-text scan of Day 6/7/8 state and repos found no seed in [1.1e9, 2e9) except the research seeds 1900000000/1900005000; the end stays below 2^31-1 so no 32-bit consumer can wrap; size 6e8 keeps a 6-world pilot (16 candidates per slot) collision-free"
+  },
+  "forbidden_seed_ranges": [
+    {
+      "start": 0,
+      "end": 1100000000,
+      "basis": "blanket: every historical seed at or below the end of the D7 production domain (Day 6 registries 0..8595424, Day 6 domain, Factory-v4 qualification and canary, D7 qualification and G1-G36 campaign, Day 8 91000000..91002000, D7 production E0001)"
+    },
+    {
+      "start": 100000,
+      "end": 1000000,
+      "basis": "D6_CONTINUOUS_CAMPAIGN_V1 seed domain"
+    },
+    {
+      "start": 900000,
+      "end": 900100,
+      "basis": "Factory-v4 five-regime qualification seeds"
+    },
+    {
+      "start": 2000000,
+      "end": 2000200,
+      "basis": "Factory-v4 canary seeds (Repair1-4)"
+    },
+    {
+      "start": 7000000,
+      "end": 8000000,
+      "basis": "D7F4_QUALIFICATION_CAMPAIGN_V1 seed domain"
+    },
+    {
+      "start": 8000000,
+      "end": 9000000,
+      "basis": "D7F4_BOUNDED_16VCPU_CAMPAIGN_V1 seed domain (G1-G40)"
+    },
+    {
+      "start": 91000000,
+      "end": 91002000,
+      "basis": "Day 8 prohibited range: package worlds 91000001 (767aa913), 91000085 (21c96f91), 91000128 (261ec2dc), 91001084 (6fad3667) and every Day 8 diagnostic seed"
+    },
+    {
+      "start": 100000000,
+      "end": 1100000000,
+      "basis": "D7F4_CONTINUOUS_PRODUCTION_V1 seed domain (E0001: 24 scheduled seeds reserved, 3 executed)"
+    },
+    {
+      "start": 1900000000,
+      "end": 1900010000,
+      "basis": "Day 8 R4 research domain (DAY8-FIRST-LIVE-RESEARCH-PROTOCOL.md)"
+    }
+  ],
+  "excluded_seeds": [
+    8135325,
+    8388608,
+    8595424
+  ],
+  "historical_seed_sets": [
+    {
+      "name": "arena-day6-state/r2/continuous-campaign/v1/exclusion-registry.json",
+      "sha256": "27bd47e7077fb880c02a63b9186e3a07fc2f69e987cee00c371df9beea1314ca",
+      "count": 43303,
+      "min": 0,
+      "max": 8595424,
+      "label": "[V] Day 6 exclusion registry (file sha256; full list)"
+    },
+    {
+      "name": "arena-day6-state/r2/final-16vcpu/registry/exclusion-registry.json",
+      "sha256": "ece3336beb3620c03e2f3f80d892b6a6656146c003401f070d3e4db8a0e3449a",
+      "count": 34414,
+      "min": 0,
+      "max": 8135325,
+      "label": "[V] Day 6 exclusion registry (file sha256; full list)"
+    },
+    {
+      "name": "arena-day6-state/r2/build-0605bf00/registry-prior-v1/exclusion-registry.json",
+      "sha256": "01764b073a46e2633fb11e1209b75ae0e72464d5316e4cff7a5c9b8481bb2fa4",
+      "count": 39338,
+      "min": 0,
+      "max": 8595424,
+      "label": "[V] Day 6 exclusion registry (file sha256; full list)"
+    },
+    {
+      "name": "D6_CONTINUOUS_CAMPAIGN_V1 committed seeds",
+      "sha256": "a74bc9ad9cb6665c259ee29421883c34e47e020429bcb83bf79820d907c59785",
+      "count": 60,
+      "min": 122374,
+      "max": 997119,
+      "label": "[V] attempts-manifest.jsonl"
+    },
+    {
+      "name": "D6_CONTINUOUS_CAMPAIGN_V1 statically evaluated candidate seeds",
+      "sha256": "915dbf556b5056b6995dc39be82cbe9631ff9187126e14981ffb1b06afc7075b",
+      "count": 784,
+      "min": 100535,
+      "max": 999913,
+      "label": "[V] frozen/*-selection.jsonl"
+    },
+    {
+      "name": "D7F4_BOUNDED_16VCPU_CAMPAIGN_V1 G1-G36 selected seeds",
+      "sha256": "c605de9ab7582063acf41eb220abe9c29ad9684e40e659b4a523c46ae1181d3a",
+      "count": 36,
+      "min": 8055855,
+      "max": 8991444,
+      "label": "[V] selection/FREEZE.json"
+    },
+    {
+      "name": "D7F4_BOUNDED_16VCPU_CAMPAIGN_V1 G1-G36 candidate seeds",
+      "sha256": "1824a2238d4c5b208a0abf96819a8b8b134a697629a738ca9e4fd6cc2fbb8954",
+      "count": 576,
+      "min": 8005485,
+      "max": 8997905,
+      "label": "[V] selection/FREEZE.json candidates"
+    },
+    {
+      "name": "D7F4_BOUNDED_16VCPU_CAMPAIGN_V1 excluded seeds",
+      "sha256": "694610e30db17d83387e30236473135de1a062b166ef9b9ebe94f9867bc9ac3f",
+      "count": 3,
+      "min": 8135325,
+      "max": 8595424,
+      "label": "[V] FREEZE excluded_seeds"
+    },
+    {
+      "name": "D7F4_CONTINUOUS_PRODUCTION_V1 E0001 scheduled seeds (24, all reserved)",
+      "sha256": "4eaf69f0fafcdc6a3d46cbd1831dbff9f4a3be599657e7e6ae169b02c843a8f7",
+      "count": 24,
+      "min": 117450518,
+      "max": 1065063536,
+      "label": "[V] SCHEDULE.json 51dc6374"
+    },
+    {
+      "name": "D7F4_CONTINUOUS_PRODUCTION_V1 E0001 rejected/skipped candidate seeds",
+      "sha256": "bde8d7a8fcf6f34a09227aac54021ec5469fc8b7993ac25adffdf88e2188d6aa",
+      "count": 11,
+      "min": 237904243,
+      "max": 956841915,
+      "label": "[V] SCHEDULE.json"
+    },
+    {
+      "name": "Day 8 package world seeds",
+      "sha256": "d2c298472da43301932f04a6e75e17f3b0ea4ae2ac02c8bdb864bed3ee99a750",
+      "count": 4,
+      "min": 91000001,
+      "max": 91001084,
+      "label": "[V] WORLD-*.json"
+    },
+    {
+      "name": "Day 8 R4 research seeds",
+      "sha256": "ec9c41a9e29726794b7c04cb6ca2cbb30c2653c6db65b9054efde00522387992",
+      "count": 2,
+      "min": 1900000000,
+      "max": 1900005000,
+      "label": "[V] DAY8-FIRST-LIVE-RESEARCH-PROTOCOL.md"
+    },
+    {
+      "name": "arena-day6-state seed-key token scan (json/jsonl/md/txt) within [0,1100000000)",
+      "sha256": "99e8efc6ee28a437db832da553694f9a24552dbb7fd29a7ff3310f015ac9c2a6",
+      "count": 7908,
+      "min": 52000,
+      "max": 999998,
+      "label": "[V] grep scan, evidence file SCAN-arena-day6-state-SEED-TOKENS.txt (file sha256 pinned; subset in [0,1100000000))"
+    },
+    {
+      "name": "arena-day7-state seed-key token scan (json/jsonl/md/txt) within [0,1100000000)",
+      "sha256": "28082bcfd9b9861d6636103fd4e723527d2d111b5fbbe1a1d6b54db70736baa1",
+      "count": 2479,
+      "min": 41001,
+      "max": 1098750729,
+      "label": "[V] grep scan, evidence file SCAN-arena-day7-state-SEED-TOKENS.txt (file sha256 pinned; subset in [0,1100000000))"
+    },
+    {
+      "name": "arena-day8-state seed-key token scan (json/jsonl/md/txt) within [0,1100000000)",
+      "sha256": "f5a49bf729196e1bc0606a66a6fc715223c9a971ab4e1cd1ab9f763467381621",
+      "count": 144,
+      "min": 270831,
+      "max": 1065063536,
+      "label": "[V] grep scan, evidence file SCAN-arena-day8-state-SEED-TOKENS.txt (file sha256 pinned; subset in [0,1100000000))"
+    },
+    {
+      "name": "arena-day8-state seed-key token scan (json/jsonl/md/txt) within [1900000000,1900010000)",
+      "sha256": "f5a49bf729196e1bc0606a66a6fc715223c9a971ab4e1cd1ab9f763467381621",
+      "count": 1,
+      "min": 1900000000,
+      "max": 1900000000,
+      "label": "[V] grep scan, evidence file SCAN-arena-day8-state-SEED-TOKENS.txt (file sha256 pinned; subset in [1900000000,1900010000))"
+    }
+  ],
+  "execution": {
+    "max_concurrent_worlds": 1,
+    "automatic_retry": false,
+    "bounded_by_generation_count": false,
+    "termination": [
+      "HUMAN_STOP",
+      "DATASET_SUFFICIENCY_DECISION",
+      "HARD_STOP"
+    ],
+    "generation_identity": "P%06d (pilot sequence = (epoch-1)*6 + slot + 1); one epoch E0001 of 6 slots; never G-numbered; identities are pilot-campaign scoped"
+  },
+  "epoch": {
+    "max_epochs": 1,
+    "size": 6,
+    "healthy_slots": 3,
+    "controlled_fault_slots": 3,
+    "seeds_per_slot": 16,
+    "allocation_basis": "forensics section F (D8-MULTISEED-PILOT-1) and H27 audit section E: one epoch, six slots, 3 HEALTHY + 3 CONTROLLED_FAULT using the actuators with the cleanest Day 8 record in section F order (F-SERVICE-LATENCY, F-REDIS-LATENCY, F-ERROR-RATE); interleaved H,F,H,F,H,F; each fault slot matched to the preceding healthy slot's regime/profile (common support); regimes alternate small_sparse, small_dense, small_sparse by pair; every slot HEALTHY_NORMAL = the Gate-A load profile, so Gate-A and the episode share one load. Fixed before any candidate was computed; never adapted from any outcome, eligibility count or receipt.",
+    "slots": [
+      {
+        "slot_index": 0,
+        "episode_mode": "HEALTHY",
+        "regime": "small_sparse",
+        "load_profile": "HEALTHY_NORMAL"
+      },
+      {
+        "slot_index": 1,
+        "episode_mode": "CONTROLLED_FAULT",
+        "regime": "small_sparse",
+        "load_profile": "HEALTHY_NORMAL",
+        "fault_family": "LATENCY_DEGRADATION"
+      },
+      {
+        "slot_index": 2,
+        "episode_mode": "HEALTHY",
+        "regime": "small_dense",
+        "load_profile": "HEALTHY_NORMAL"
+      },
+      {
+        "slot_index": 3,
+        "episode_mode": "CONTROLLED_FAULT",
+        "regime": "small_dense",
+        "load_profile": "HEALTHY_NORMAL",
+        "fault_family": "REDIS_SLOW"
+      },
+      {
+        "slot_index": 4,
+        "episode_mode": "HEALTHY",
+        "regime": "small_sparse",
+        "load_profile": "HEALTHY_NORMAL"
+      },
+      {
+        "slot_index": 5,
+        "episode_mode": "CONTROLLED_FAULT",
+        "regime": "small_sparse",
+        "load_profile": "HEALTHY_NORMAL",
+        "fault_family": "SERVICE_ERROR"
+      }
+    ],
+    "gate_a_load_profile": "HEALTHY_NORMAL",
+    "target_eligibility_rung": "MOST_SEVERE_PREDECLARED_RUNG",
+    "training_stratification": "Stratify and reweight training/evaluation by regime and load_profile within each episode_mode and fault_family; report scheduled, empty and eligible cells separately; use only common-support cells for mode comparisons; split by world/topology and epoch; never expose these labels to Brain inputs."
+  },
+  "actuator_families": [
+    {
+      "actuator_id": "F-POD-CRASH",
+      "family": "POD_CRASH_RESTART",
+      "day8_source_status": "NOT_QUALIFIED historically; Day 8 diagnostic",
+      "pilot_admitted": false,
+      "qualification_requirement": "FRESH_WORLD_BOUND_GATE_A",
+      "qualification_binding": [
+        "build_sha256",
+        "revision",
+        "vcs_modified_false",
+        "kube_context",
+        "cluster_uid",
+        "world_bundle_sha256",
+        "actuator_id",
+        "family",
+        "target",
+        "params"
+      ],
+      "not_admitted_reason": "no static, pre-launch target rule in production.TargetFacts for this family and not in the forensics section F pilot set; mapped for qualification only (fresh world-bound Gate-A required before any future admission)"
+    },
+    {
+      "actuator_id": "F-SERVICE-LATENCY",
+      "family": "LATENCY_DEGRADATION",
+      "day8_source_status": "QUALIFIED_R4 (receipt invalid for any new candidate)",
+      "pilot_admitted": true,
+      "qualification_requirement": "FRESH_WORLD_BOUND_GATE_A",
+      "qualification_binding": [
+        "build_sha256",
+        "revision",
+        "vcs_modified_false",
+        "kube_context",
+        "cluster_uid",
+        "world_bundle_sha256",
+        "actuator_id",
+        "family",
+        "target",
+        "params"
+      ],
+      "schedule_binding": {
+        "family": "LATENCY_DEGRADATION",
+        "wave": 1,
+        "actuator_id": "F-SERVICE-LATENCY",
+        "provider_kind": "workload_control",
+        "operation": "workload.latency",
+        "expected_experimental_condition": "SERVICE_LATENCY",
+        "target_rule": "SERVICE_WITH_SYNC_CALLERS_BELOW_TIMEOUT",
+        "ladder": [
+          {
+            "latency_ms": 100
+          },
+          {
+            "latency_ms": 200
+          },
+          {
+            "latency_ms": 300
+          },
+          {
+            "latency_ms": 450
+          },
+          {
+            "latency_ms": 600
+          }
+        ],
+        "timeout_boundary": "latency_ms + the caller-call worst healthy latency < every in-world caller's call timeout (generated worlds: 1000 ms); the S-DEPENDENCY-TIMEOUT-CASCADE 1500 ms value is never used",
+        "effect_receipt": {
+          "affected_signal": "delayed_ops",
+          "min_affected_ops": 20,
+          "min_affected_fraction": 0.9
+        }
+      }
+    },
+    {
+      "actuator_id": "F-ERROR-RATE",
+      "family": "SERVICE_ERROR",
+      "day8_source_status": "QUALIFIED_R4; Day 8 diagnostic",
+      "pilot_admitted": true,
+      "qualification_requirement": "FRESH_WORLD_BOUND_GATE_A",
+      "qualification_binding": [
+        "build_sha256",
+        "revision",
+        "vcs_modified_false",
+        "kube_context",
+        "cluster_uid",
+        "world_bundle_sha256",
+        "actuator_id",
+        "family",
+        "target",
+        "params"
+      ],
+      "schedule_binding": {
+        "family": "SERVICE_ERROR",
+        "wave": 1,
+        "actuator_id": "F-ERROR-RATE",
+        "provider_kind": "workload_control",
+        "operation": "workload.error_rate",
+        "expected_experimental_condition": "SERVICE_ERROR_RATE",
+        "target_rule": "SERVICE_EXERCISED",
+        "ladder": [
+          {
+            "error_ppm": 50000
+          },
+          {
+            "error_ppm": 100000
+          },
+          {
+            "error_ppm": 200000
+          },
+          {
+            "error_ppm": 350000
+          },
+          {
+            "error_ppm": 500000
+          }
+        ],
+        "effect_receipt": {
+          "affected_signal": "failed_ops",
+          "min_affected_ops": 10,
+          "min_affected_fraction": 0.03
+        },
+        "selection_unit": "TRACE",
+        "parameter_semantics": "error_ppm is the parts-per-million probability that a trace is selected for deterministic failure; it is NOT the expected fraction of individual attempts or operations that fail. Retries within a selected trace inherit the failure, so failed-operation fractions and target load are amplified by caller retries and topology.",
+        "retry_amplification_expected": true
+      }
+    },
+    {
+      "actuator_id": "F-PG-LOCK-CONTENTION",
+      "family": "DB_LOCK_CONTENTION",
+      "day8_source_status": "QUALIFIED_R4; episodes BLOCKED (route)",
+      "pilot_admitted": false,
+      "qualification_requirement": "FRESH_WORLD_BOUND_GATE_A",
+      "qualification_binding": [
+        "build_sha256",
+        "revision",
+        "vcs_modified_false",
+        "kube_context",
+        "cluster_uid",
+        "world_bundle_sha256",
+        "actuator_id",
+        "family",
+        "target",
+        "params"
+      ],
+      "not_admitted_reason": "not in the forensics section F pilot set (Day 8 episodes BLOCKED by route); static target rule exists, admission deferred to a later authority revision"
+    },
+    {
+      "actuator_id": "F-REDIS-LATENCY",
+      "family": "REDIS_SLOW",
+      "day8_source_status": "QUALIFIED_R4",
+      "pilot_admitted": true,
+      "qualification_requirement": "FRESH_WORLD_BOUND_GATE_A",
+      "qualification_binding": [
+        "build_sha256",
+        "revision",
+        "vcs_modified_false",
+        "kube_context",
+        "cluster_uid",
+        "world_bundle_sha256",
+        "actuator_id",
+        "family",
+        "target",
+        "params"
+      ],
+      "schedule_binding": {
+        "family": "REDIS_SLOW",
+        "wave": 1,
+        "actuator_id": "F-REDIS-LATENCY",
+        "provider_kind": "redis",
+        "operation": "redis.latency",
+        "expected_experimental_condition": "REDIS_CLIENT_PATH_LATENCY",
+        "target_rule": "REDIS_DATASTORE_SLOT_EXERCISED",
+        "ladder": [
+          {
+            "latency_ms": 25
+          },
+          {
+            "latency_ms": 50
+          },
+          {
+            "latency_ms": 100
+          },
+          {
+            "latency_ms": 200
+          },
+          {
+            "latency_ms": 400
+          }
+        ],
+        "timeout_boundary": "latency_ms + the service's worst healthy execution latency < every in-world caller's call timeout",
+        "effect_receipt": {
+          "affected_signal": "client_path_delayed_ops",
+          "min_affected_ops": 20,
+          "min_affected_fraction": 0.9
+        }
+      }
+    },
+    {
+      "actuator_id": "F-BAD-DEPLOY",
+      "family": "BAD_DEPLOY",
+      "day8_source_status": "NOT_QUALIFIED; DEF-010 repair in Day 8",
+      "pilot_admitted": false,
+      "qualification_requirement": "FRESH_WORLD_BOUND_GATE_A",
+      "qualification_binding": [
+        "build_sha256",
+        "revision",
+        "vcs_modified_false",
+        "kube_context",
+        "cluster_uid",
+        "world_bundle_sha256",
+        "actuator_id",
+        "family",
+        "target",
+        "params"
+      ],
+      "not_admitted_reason": "no static, pre-launch target rule in production.TargetFacts for this family and not in the forensics section F pilot set; mapped for qualification only (fresh world-bound Gate-A required before any future admission)"
+    },
+    {
+      "actuator_id": "F-KAFKA-CONSUMER-SLOWDOWN",
+      "family": "KAFKA_CONSUMER_SLOWDOWN",
+      "day8_source_status": "IMPLEMENTED_UNVERIFIED in source comment",
+      "pilot_admitted": false,
+      "qualification_requirement": "FRESH_WORLD_BOUND_GATE_A",
+      "qualification_binding": [
+        "build_sha256",
+        "revision",
+        "vcs_modified_false",
+        "kube_context",
+        "cluster_uid",
+        "world_bundle_sha256",
+        "actuator_id",
+        "family",
+        "target",
+        "params"
+      ],
+      "not_admitted_reason": "no static, pre-launch target rule in production.TargetFacts for this family and not in the forensics section F pilot set; mapped for qualification only (fresh world-bound Gate-A required before any future admission)"
+    },
+    {
+      "actuator_id": "F-RABBIT-CONSUMER-SLOWDOWN",
+      "family": "RABBIT_CONSUMER_SLOWDOWN",
+      "day8_source_status": "IMPLEMENTED_UNVERIFIED in source comment",
+      "pilot_admitted": false,
+      "qualification_requirement": "FRESH_WORLD_BOUND_GATE_A",
+      "qualification_binding": [
+        "build_sha256",
+        "revision",
+        "vcs_modified_false",
+        "kube_context",
+        "cluster_uid",
+        "world_bundle_sha256",
+        "actuator_id",
+        "family",
+        "target",
+        "params"
+      ],
+      "not_admitted_reason": "no static, pre-launch target rule in production.TargetFacts for this family and not in the forensics section F pilot set; mapped for qualification only (fresh world-bound Gate-A required before any future admission)"
+    },
+    {
+      "actuator_id": "F-MINIO-LATENCY",
+      "family": "MINIO_LATENCY",
+      "day8_source_status": "IMPLEMENTED_UNVERIFIED in source comment",
+      "pilot_admitted": false,
+      "qualification_requirement": "FRESH_WORLD_BOUND_GATE_A",
+      "qualification_binding": [
+        "build_sha256",
+        "revision",
+        "vcs_modified_false",
+        "kube_context",
+        "cluster_uid",
+        "world_bundle_sha256",
+        "actuator_id",
+        "family",
+        "target",
+        "params"
+      ],
+      "not_admitted_reason": "no static, pre-launch target rule in production.TargetFacts for this family and not in the forensics section F pilot set; mapped for qualification only (fresh world-bound Gate-A required before any future admission)"
+    }
+  ],
+  "novelty": {
+    "near_duplicate_threshold": 0.98,
+    "world_bundle_duplicate_rule": true,
+    "corpus_files": [
+      {
+        "file": "topology-reference-set-pre-v4.json",
+        "sha256": "c977295f30da395110ffcb069ca73d907c13e823206641a842f2f26d3530842d",
+        "schema": "arena.factory.topology_reference_set.v1",
+        "source": "PRE_V4_REFERENCE_SET",
+        "count": 53
+      },
+      {
+        "file": "factory-v4-historical-worlds.json",
+        "sha256": "79ba7ff8b8c0c2b7d5256fa833f81ed4f0a74784a984c0dcd032cba37749090f",
+        "schema": "arena.factory.factory-v4-historical-worlds.v1",
+        "source": "FACTORY_V4_HISTORICAL",
+        "count": 4
+      },
+      {
+        "file": "d9-g1-g36-worlds.json",
+        "sha256": "5105f46fda91f757ad13eb62aaf5394f8c5bcead3561892d0f447c22337dee25",
+        "schema": "arena.factory.d9-g1-g36-worlds.v1",
+        "source": "FACTORY_V4_G1_G36_FREEZE",
+        "count": 36
+      },
+      {
+        "file": "d9-d7-e0001-worlds.json",
+        "sha256": "7673918c5f16c67e9758eb2a6b1a1c3de7a8fd70f9e8476caf9dd3b121f9b517",
+        "schema": "arena.factory.d9-d7-e0001-worlds.v1",
+        "source": "D7_PRODUCTION_E0001_SCHEDULE",
+        "count": 24
+      },
+      {
+        "file": "d9-day8-worlds.json",
+        "sha256": "2e220c63ce0c0cc145d927fdd581f77b9db79206cef7d1f0015e17bac4525a05",
+        "schema": "arena.factory.d9-day8-worlds.v1",
+        "source": "DAY8_PACKAGE_WORLDS",
+        "count": 4
+      }
+    ]
+  },
+  "historical_authority_refusals": {
+    "campaign_ids": [
+      "D6_CONTINUOUS_CAMPAIGN_V1",
+      "D7F4_BOUNDED_16VCPU_CAMPAIGN_V1",
+      "D7F4_CONTINUOUS_PRODUCTION_V1",
+      "D7F4_QUALIFICATION_CAMPAIGN_V1",
+      "day8-c2-campaign-v1"
+    ],
+    "authority_sha256s": [
+      "55bab4f9fe1498ca202ba1be8e0e02213d4d28328bf9dce3a9a126161a2eb6fe",
+      "59bbfa0665529d6f0db1ceed103e570aaf0d19d3f32b0325d751bd61e5579f2d",
+      "5ffb2c420f72f387152c94c69e7ae3bb79b72270db9393adb1a0e56554872158",
+      "801aec4a87da4b51432b33bd6e548e348cc3102c75a43c5d8e3136820b8bb08b",
+      "bc876a9a70b90d7baa129d1923fbb830a86e814c3a84dffe18ca971a00db0409",
+      "de695ff3bc33094ddfbb58fe325b6bec52918b2a5d377d8257f7289c6e5e8b67",
+      "f188bc773e87a88a0535813899ad78a301523dd2ff9273c3f2fdacad049ee8ca"
+    ]
+  },
+  "inherits_gate_a_qualifications": false,
+  "pilot_bounds": {
+    "disk_floor_free_gib": 25,
+    "stop_on_first_gate_a_not_qualified": true,
+    "substitute_world_on_refusal": false,
+    "off_vm_backup_verified_precondition": true
+  },
+  "slot_budget": {
+    "status": "UNSET_PENDING_HUMAN_PREREGISTRATION",
+    "gate_a_max_seconds": null,
+    "slot_max_seconds": null,
+    "inter_slot_max_seconds": null,
+    "epoch_max_seconds": null,
+    "pending_decision": "X-PILOT-1 / P1-A5-1: six slots exceed the 8 h epoch cap under the c5 bounds (GATE_MAX 4200 s, EP_MAX 6000 s); the pilot scope and the four values are a human pre-registration, never chosen by A3"
+  },
+  "supersedes_proposal_sha256s": [
+    "6407685c9d8038710cafec042e83ed268e84cddabcbdf45c1d20acbfa948d91e"
+  ],
+  "controller": {
+    "max_episode_duration_seconds": 3600,
+    "cleanup_grace_seconds": 600,
+    "poll_interval_seconds": 15,
+    "disk": {
+      "warning_free_gib": 40,
+      "pause_at_boundary_free_gib": 25,
+      "hard_stop_free_gib": 12,
+      "observer_may_delete": false
+    },
+    "memory": {
+      "preflight_available_gib_min": 16,
+      "execute_available_gib_min": 8
+    },
+    "inotify_max_user_instances": 1024,
+    "inotify_max_user_watches_min": 500000,
+    "nodes_ready": 3,
+    "empty_slot_review_after_consecutive": 3,
+    "controlled_fault_slot_policy_default": "PAUSE",
+    "review_thresholds": {
+      "rolling_window_executed": 24,
+      "max_consecutive_review": 2,
+      "max_consecutive_not_trainable": 2,
+      "fraction_evaluation_min_executed": 8,
+      "max_review_fraction": 0.25,
+      "max_exclude_fraction": 0.2,
+      "max_not_trainable_fraction": 0.2,
+      "same_reason_window_limit": 4,
+      "same_family_effect_not_observed_consecutive": 2,
+      "continuable_review_reasons": [
+        "LOAD_PROFILE_NOT_QUALIFIED",
+        "TELEMETRY_COVERAGE_LOW"
+      ]
+    },
+    "telemetry_gates": {
+      "min_coverage_pct_include": 90.0,
+      "min_coverage_pct_immediate_review": 75.0,
+      "max_missing": 0,
+      "max_collection_failed": 0,
+      "max_failed_fetches_in_window": 0,
+      "counter_reset_signals_review_at": 3,
+      "memory_observed_zero_review": true
+    }
+  }
+}

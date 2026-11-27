@@ -1,0 +1,151 @@
+# Evaluation
+
+This page describes how ODYS judges an experiment and an observer's response to it, what has been measured, and what
+cannot be claimed. In short: the method is implemented and tested on synthetic fixtures in this repository; results
+of real lab episodes exist only as private records; and no result here is a detection rate or a qualified
+scientific finding.
+
+## The experiment and evaluation lifecycle
+
+```mermaid
+flowchart TB
+  subgraph RUN["1. Episode on the lab: the arena executor is the only writer"]
+    direction LR
+    A["Human approvals<br/>release, lab scope,<br/>scenario budget"]:::human --> B["Plan and<br/>admission<br/>safety policy,<br/>host gate"]:::core
+    B --> C["Isolated world<br/>from a seed;<br/>traffic, healthy<br/>baseline"]:::writer
+    C --> TS["Truth sealed<br/>before the fault"]:::truth
+    TS --> E["Bounded fault<br/>guard every 15 s"]:::writer
+    E --> F["Fault removed,<br/>cleanup verified,<br/>world destroyed"]:::writer
+    F --> H[("Sealed stage<br/>SHA256SUMS")]:::writer
+    E -. "live lane" .-> LO["Live observer<br/>SHADOW, OBSERVE;<br/>records only"]:::exp
+  end
+
+  subgraph POST["2. After the seal: offline, read-only on the sealed stage"]
+    direction LR
+    P["Evidence pack<br/>verifies the<br/>archive"]:::core
+    P --> BS["Brain-safe plane<br/>models, Brain,<br/>governance;<br/>decisions sealed"]:::core
+    P --> TR["Evaluator plane<br/>ground truth"]:::truth
+    BS --> EV["Independent<br/>evaluation"]:::truth
+    TR -- "read only after<br/>the decisions<br/>are sealed" --> EV
+    EV --> Q["Episode science<br/>Q1: did it work?<br/>Q2: usable as<br/>a sample?"]:::truth
+    Q -.-> X["QUALIFY protocol<br/>not adopted:<br/>Q2 is REFUSE"]:::planned
+  end
+  RUN --> POST
+
+  classDef core fill:#e8f1fb,stroke:#2b6cb0,color:#1a202c
+  classDef writer fill:#e6f4ea,stroke:#2f855a,color:#1a202c
+  classDef truth fill:#fdecec,stroke:#c53030,color:#1a202c
+  classDef human fill:#fff4e0,stroke:#c05621,color:#1a202c
+  classDef exp fill:#e8f1fb,stroke:#2b6cb0,color:#1a202c,stroke-dasharray:5 3
+  classDef private fill:#f1ebfa,stroke:#6b46c1,color:#1a202c,stroke-dasharray:5 3
+  classDef planned fill:#f4f4f4,stroke:#8a8a8a,color:#4a4a4a,stroke-dasharray:5 3
+  style RUN fill:#fafbfc,stroke:#cbd5e0,color:#2d3748
+  style POST fill:#fafbfc,stroke:#cbd5e0,color:#2d3748
+```
+
+1. **Admission.** The Factory admits one scenario at a time against the catalog, the safety policy and the host gate,
+   under the operator's three approvals ([SAFETY.md](SAFETY.md)).
+2. **Isolation.** The executor generates the world from its seed, deploys it into its own namespace, drives traffic
+   and records a healthy baseline in the same world.
+3. **Truth sealed before the fault.** The episode's truth record is sealed before the fault is injected.
+4. **Bounded fault and observation.** The fault runs within its bounds while the guard checks the world every 15
+   seconds. Optionally, the live lane writes Brain-safe views that a live observer scores and decides on (experimental).
+5. **Removal and cleanup.** The executor removes the fault, checks recovery, cleans up and destroys the world. The stage
+   is sealed with a `SHA256SUMS` list.
+6. **Two planes.** After the seal, the evidence pack splits the episode into Brain-safe views and the evaluator's
+   truth. Models, Brain and governance run on the Brain-safe views only, and their decisions are sealed.
+7. **Independent evaluation.** Only then do the evaluators read the truth.
+8. **Episode science.** Each episode gets two separate answers: did the experiment work, and may it be used as a
+   scientific sample.
+
+## What the evaluators measure
+
+The evaluators are separate modules from the Brain, and the rule modules are pinned by SHA-256
+(`apps/odys-demo/seq2_2_pins.sha256`, 8 modules), so a change to how results are judged shows as a changed pin.
+
+| Measure | Meaning | Code |
+|---|---|---|
+| Detection delay | time from the fault's onset to the Brain's first detection | `ops/factory/v2/brain_scorecard.py`, `decision_eval*.py` |
+| Root cause | whether the decision names the faulted service | same |
+| Hypothesis class | whether the leading hypothesis matches the fault's symptom class | same |
+| Action or justified inaction | whether a recommended action matches the catalogued remediation for the fault, or no action was justified | same |
+| Policy compliance | OBSERVE or SHADOW only, nothing executed | same |
+| Recovery | the recovery outcome, with experiment cleanup reported separately from application remediation | same |
+| Leakage | whether any identifier the Brain must not see appears in its decision or input | `post_seal_leakage_v2.py`, `brain_scorecard.py` |
+
+The scorecard refuses to score when the decision's seal does not verify, when the decision read anything other than
+the Brain-safe view, or when the truth was read for that episode before the decision was sealed. Every truth read is
+appended to an access log before the file is opened. `apps/odys-demo/live_eval.py` applies the same evaluation to the
+records of a live observer and reports six separate outcomes: validity, fault evidence, detection, action,
+qualification and training eligibility.
+
+## Episode science
+
+`ops/factory/v2/tools/episode_science.py` keeps two questions apart. It recomputes nothing: each criterion reads a
+field an earlier tool sealed, is PASS only on positive recorded evidence, and is MISSING when evidence is absent or
+conflicting, which can never become PASS.
+
+| Question | Answers | Meaning |
+|---|---|---|
+| Execution validity ("Q1") | `VALID`, `INVALID`, `INDETERMINATE` | did the experiment work: composed from the sealed lifecycle verdict, cleanup, evidence and telemetry quality |
+| Scientific admissibility ("Q2") | `ADMIT`, `REFUSE`, with reasons | may the episode be used as a scientific sample |
+
+`ADMIT` requires a valid episode, a prospective registration, blind evaluation and an adopted qualification
+protocol. The protocol (`ops/factory/v2/science_policy.py`) is proposed, not adopted, and no frozen qualification
+contract exists (`ops/factory/v2/tools/qualify_readiness.py`), so every episode today is `REFUSE`. Refusal reasons include an
+unregistered randomization, non-blind evaluation, a missing healthy control and timing side channels. Training
+eligibility is recorded separately (`ops/factory/v2/tools/dataset_provider.py`); no episode is eligible, and no model is trained on
+any.
+
+## Verified in this repository
+
+Measured in a fresh clone of the public repository with an empty home directory, offline after setup, with refusing
+stand-ins for `kubectl`, `docker` and `kind`:
+
+| Check | Result |
+|---|---|
+| Factory contracts: release proof, safety policy, admission, lifecycle, campaign | 286 tests pass |
+| Governance and the remediation connector | 156 tests pass |
+| Brain decisions and their independent evaluation, post-seal leakage | 335 tests pass (4 declared unavailable) |
+| Episode science, requalification and replay on small fixtures | 194 tests pass (1 declared unavailable) |
+| Mission Control: API contracts, record verification, origin separation, leak scans | 384 tests pass (2 declared unavailable, 29 declared skips that need root or private inputs) |
+| Arena module: world generation, Brain-safe projection and leakage, episode harness, guard bridge | 5,736 tests; see [DEVELOPMENT.md](DEVELOPMENT.md#measured-result) for host-load sensitivity |
+| Mission Control demonstration | 45 synthetic records verified by the servers, 0 refused |
+
+These results show that the implementation behaves as its tests specify: blinding, sealing, governance, evaluation
+rules and record verification on synthetic fixtures and recorded test data. They are not measurements of detection
+quality, and passing tests are not evidence of production reliability.
+
+## Private records
+
+The lab evidence behind the following statements is private: sealed episodes, their post-seal outputs, and the model
+artifacts. None of it can be re-derived from this repository. They are listed so that the scale of what has been run
+is clear, not as results.
+
+| Record | What it shows | What it does not show |
+|---|---|---|
+| A live campaign on an earlier Factory release planned 14 scenarios, launched 9 and stopped itself on a guard breach | 8 episodes were valid experiments, 1 was invalid; every launch ran under the approvals, the guard and verified cleanup | anything about the 5 scenarios that never launched, or about the current release |
+| Episode science on those 9 episodes and one earlier pilot | 9 valid, 1 invalid; all 10 refused as scientific samples | a detection rate: 9 valid episodes, retrospective and not blind |
+| Replays of the 9 valid episodes (8 from the campaign, 1 from the pilot) with a later version of the code | the same decisions, scores and evaluations reproduced from the sealed stage | identical seals: every record embeds the commit and time that produced it |
+| One pilot launch on the pinned release with live observation | that the live lane and the observer produced records | any result: those records are unevaluated and labelled `LIVE_NOT_VERIFIED` |
+
+In every one of these episodes all Brain decisions were OBSERVE, the executor was never constructed, and every
+recovery was the experiment removing its own fault.
+
+## What cannot be claimed
+
+- No detection rate, accuracy, precision or MTTD. A single measured detection delay is not a mean time to detect.
+- No blind result and no qualified dataset.
+- No remediation performed by ODYS. A SHADOW recommendation is not an executed recovery.
+- No model accuracy. A SHADOW score is not evidence that the model is right.
+- No statement about production outages. Every fault was simulated in a disposable world.
+- No statement that a large world was operated. Generating a 200-service specification is not running one.
+
+## Reproducing
+
+| You have | You can re-establish | Command |
+|---|---|---|
+| this repository | the behaviour described above, on synthetic fixtures | `./odys check --profile export` |
+| this repository, Go and Node | the Mission Control demonstration | `./odys demo` |
+| sealed lab evidence and its post-seal outputs (private) | the recorded results, as new records | `./odys replay`, `./odys evaluate science`, `./odys report --ledger` |
+| a lab and the operator's approvals | new episodes; they produce new evidence and reproduce nothing | started only by the operator |

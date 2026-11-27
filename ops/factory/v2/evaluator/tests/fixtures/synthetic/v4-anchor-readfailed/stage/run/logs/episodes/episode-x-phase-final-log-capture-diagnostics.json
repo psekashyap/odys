@@ -1,0 +1,13 @@
+{
+ "complete": true,
+ "pods": [],
+ "totals": {
+  "containers_tainted": 0,
+  "containers_uncovered": 0,
+  "pods_deleted": 0,
+  "read_errors": 0
+ },
+ "watch": {
+  "decode_errors": 0
+ }
+}

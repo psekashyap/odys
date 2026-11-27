@@ -1,0 +1,12 @@
+{
+  "schema": "day8-live02.guard-result.v1",
+  "step": "D9A5-FIXTURE-BREACH-QUEUE-DEPTH",
+  "namespace": "arena-d9a5-fixture",
+  "outcome": "ABORTED",
+  "breaches": {
+    "queue_depth": 640.0
+  },
+  "experiment_stop": "unwound",
+  "cleanup_verified": true,
+  "ledger_head_sha256": "12dd3e3355a37d28c1ed8d987c43af7c8cc93f747fe2b2d42e8ff528464cbf26"
+}

@@ -1,0 +1,72 @@
+{
+ "action": null,
+ "approval_sha256": null,
+ "connector_request": null,
+ "content_sha256": "229bfa3f057604cb68182d0d9b0a9f38b061075753e3fb524b2e92bf330131de",
+ "data_state": "SYNTHETIC",
+ "decision_id": "dec-test-rev2-d0",
+ "decision_sha256": "2c84734175ea211e28b84944b23bccf069b7225047d165b2071ffdc7af64061e",
+ "effective_mode": "SHADOW",
+ "evaluated_at": "2026-01-01T00:05:26Z",
+ "evaluated_at_ts": 1767225927.5,
+ "execution": "NEVER: C0 is not implemented; OBSERVE/SHADOW only",
+ "incident_id": "inc-test-rev2-0001",
+ "ledger": {
+  "seq": 1,
+  "sha256": "ba515d64c0646df6d83eae918401e665b6ef2baad807c293239e75644b23b4be"
+ },
+ "mission_control": {
+  "odys.policy.evaluation.v1": {
+   "blast_radius_budget": {
+    "limit": 3,
+    "used": 0
+   },
+   "decision_id": "dec-test-rev2-d0",
+   "policy_id": "synthetic-test-governance",
+   "rules": [
+    {
+     "result": "PASS",
+     "rule_id": "CONTRACT_VALID"
+    },
+    {
+     "result": "NOT_APPLICABLE",
+     "rule_id": "APPROVAL_REQUIRED"
+    }
+   ]
+  },
+  "odys.safety.budget.v1": [
+   {
+    "budget_id": "synthetic-test-governance:services",
+    "consumed": 0,
+    "limit": 3,
+    "scope": "blast_radius.services",
+    "window": {
+     "from_s": 0,
+     "to_s": 3600
+    }
+   }
+  ]
+ },
+ "policy": {
+  "config_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "policy_id": "synthetic-test-governance",
+  "version": 1
+ },
+ "refusals": [],
+ "result": "ALLOWED",
+ "rules": [
+  {
+   "detail": "ok",
+   "result": "PASS",
+   "rule": "CONTRACT_VALID",
+   "values": {}
+  },
+  {
+   "detail": "no action is selected",
+   "result": "NOT_APPLICABLE",
+   "rule": "APPROVAL_REQUIRED",
+   "values": {}
+  }
+ ],
+ "schema": "odys.governance.verdict.v1"
+}

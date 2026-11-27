@@ -1,0 +1,103 @@
+{
+ "audit": {
+  "request": {
+   "seq": 19,
+   "sha256": "fa3bb45263a3d93185ff631b17eb1b9a193c0d060020d3bb540b8c60cae80ffe"
+  },
+  "response": {
+   "seq": 20,
+   "sha256": "6051da6c5d3df1dce91769d853c6fae5b74e90ab17703b4f0daee825f53766c7"
+  }
+ },
+ "checks": [],
+ "decision_id": null,
+ "evidence_refs": [],
+ "execution_record": null,
+ "final_outcome": "NOT_EXECUTED",
+ "idempotency_key": null,
+ "mode": null,
+ "policy": null,
+ "reasons": [
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.issued_at is required"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.correlation is required"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.requested_mode is required"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.action is required"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.target is required"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.evidence_ref is required"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.authorization_context is required"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.ttl_s is required"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.idempotency_key is required"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.decision_id must match [A-Za-z0-9][A-Za-z0-9_.:-]{7,127}"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.idempotency_key must match [A-Za-z0-9][A-Za-z0-9_.:-]{7,127}"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.evidence_ref must match [A-Za-z0-9._:/#?=&%@+-]{1,512}"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.issued_at must match \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.requested_mode must be one of ['OBSERVE', 'SHADOW', 'AUTO_RECOVER']"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.ttl_s must be an integer in 1..3600"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "correlation must be an object"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "action must be an object"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "target must be an object"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "authorization_context must be an object"
+  }
+ ],
+ "recovery_measurement_ref": null,
+ "request_sha256": "fa69a4d54ac860600ddf73bc6b27735aaee0552434415541b68f450d26e6cb4b",
+ "schema": "odys.factory.v2.brain-response.v1",
+ "status": "REJECTED",
+ "would_execute": null
+}

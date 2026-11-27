@@ -1,0 +1,103 @@
+{
+ "alpha": 0.05,
+ "attenuation": {
+  "justification": "a namespace-level signal of a single-target fault is diluted by the target's measured share of namespace requests; the planned effect is multiplied by this factor before power is computed",
+  "value": 0.8
+ },
+ "content_sha256": "0e89488bfd9c8c1e2014c18dd77d7d5b638f7ec02c7455896205161ffad915d3",
+ "count_assurance": {
+  "level": 0.95
+ },
+ "declared_at": "2026-11-04T08:00:00Z",
+ "declared_by": "ODYS science workstream A (EXAMPLE: illustrative values, not an adopted policy)",
+ "family_wise": {
+  "alpha": 0.05,
+  "controlled": "Holm step-down over the m checks of one episode: P(at least one false rejection among the checks whose H0 is true) <= family_wise.alpha, for any configuration of true and false nulls. It is not a claim that each check, or each valid fault episode, has a family_wise.alpha false-rejection probability: a single check is tested at between alpha/m and alpha depending on its p-value rank.",
+  "family": "episode",
+  "method": "holm"
+ },
+ "metric_catalogue": {
+  "schema": "odys.factory.v2.metric-catalogue.v1",
+  "sha256": "5b73bb9f8f1c118264fa41ff713ad77636b75cf5e9b1c410014f69ad0bbfd3ec"
+ },
+ "minimum_effect": {
+  "F02": {
+   "target_http_p95_delta_s": {
+    "baseline_quantity": "target.p95",
+    "declared_at": "2026-11-04T08:00:00Z",
+    "declared_by": "ODYS science workstream A (EXAMPLE: illustrative values, not an adopted policy)",
+    "direction": "increase",
+    "form": "relative_to_baseline",
+    "justification": {
+     "baseline_basis": "the measured healthy target p95 of the same world (I1 latency.target)",
+     "evidence_ids": [],
+     "formula": "mde_s = 0.5 * p95_baseline_s (an increase a caller-facing SLO at 1.5 x baseline would notice)",
+     "mechanism": "every target request is delayed by latency_ms, so the target p95 rises by about latency_ms"
+    },
+    "provenance": "DECLARED",
+    "unit": "fraction_of_baseline",
+    "value": 0.5
+   }
+  },
+  "F04": {
+   "slot_lock_timeout_rate": {
+    "declared_at": "2026-11-04T08:00:00Z",
+    "declared_by": "ODYS science workstream A (EXAMPLE: illustrative values, not an adopted policy)",
+    "direction": "increase",
+    "form": "absolute",
+    "justification": {
+     "baseline_basis": "the measured healthy slot timeout rate (I1 slot ops by outcome; about 0 per s in a healthy world)",
+     "evidence_ids": [],
+     "formula": "rate_at_mde = 0.2 / s: one in five seconds of slot traffic refused at the lock timeout",
+     "mechanism": "operations queued behind the held row lock fail with SQLSTATE 55P03 once lock_timeout_ms elapses"
+    },
+    "provenance": "DECLARED",
+    "unit": "per_s",
+    "value": 0.2
+   },
+   "slot_op_rate_ratio": {
+    "declared_at": "2026-11-04T08:00:00Z",
+    "declared_by": "ODYS science workstream A (EXAMPLE: illustrative values, not an adopted policy)",
+    "direction": "decrease",
+    "form": "absolute",
+    "justification": {
+     "baseline_basis": "the measured healthy slot op rate (I1 slot.ops) and its dispersion",
+     "evidence_ids": [],
+     "formula": "ratio_at_mde = 0.6: a 40 % loss of slot throughput",
+     "mechanism": "row locks on the contention row stall slot operations until lock_timeout_ms"
+    },
+    "provenance": "DECLARED",
+    "unit": "ratio",
+    "value": 0.6
+   }
+  },
+  "F06": {
+   "target_non2xx_ratio_delta": {
+    "declared_at": "2026-11-04T08:00:00Z",
+    "declared_by": "ODYS science workstream A (EXAMPLE: illustrative values, not an adopted policy)",
+    "direction": "increase",
+    "form": "absolute",
+    "justification": {
+     "baseline_basis": "the measured healthy target non-2xx ratio p0 (Jeffreys point, I1 target.errors / requests)",
+     "evidence_ids": [],
+     "formula": "delta_at_mde = 0.3 above p0",
+     "mechanism": "the bad image variant answers non-2xx on the target"
+    },
+    "provenance": "DECLARED",
+    "unit": "ratio",
+    "value": 0.3
+   }
+  }
+ },
+ "policy_id": "example-science-policy",
+ "power": 0.8,
+ "precision": {
+  "halfwidth_frac_of_criterion": 0.5,
+  "sd_rel": 0.5
+ },
+ "schema": "odys.factory.v2.science-policy.v1",
+ "status": "DRAFT",
+ "telemetry_alpha": 0.01,
+ "v1_defaults_used": false,
+ "version": 1
+}

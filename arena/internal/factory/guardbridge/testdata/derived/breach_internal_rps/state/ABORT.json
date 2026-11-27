@@ -1,0 +1,18 @@
+{
+  "schema": "day8-live02.abort.v1",
+  "step": "D9A5-FIXTURE-BREACH-INTERNAL-RPS",
+  "at": "2026-10-15T03:01:30+00:00",
+  "breaches": {
+    "internal_http_rps": 330.0
+  },
+  "observed": {
+    "elapsed_s": 30.0,
+    "worlds": [
+      "arena-d9a5-fixture"
+    ]
+  },
+  "policy": {
+    "interval_s": 15,
+    "consecutive": 2
+  }
+}

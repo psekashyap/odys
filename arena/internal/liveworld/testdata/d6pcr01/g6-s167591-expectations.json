@@ -1,0 +1,107 @@
+{
+ "source": "D6 continuous campaign attempt D6CC1-G000006-s167591 (generator 33197534), world.json queues",
+ "provider": "kafka",
+ "backing_resource": "mq-kafka-001",
+ "queues": [
+  {
+   "queue": "queue-001",
+   "consumer": "svc-037"
+  },
+  {
+   "queue": "queue-002",
+   "consumer": "svc-026"
+  },
+  {
+   "queue": "queue-003",
+   "consumer": "svc-031"
+  },
+  {
+   "queue": "queue-004",
+   "consumer": "svc-048"
+  },
+  {
+   "queue": "queue-005",
+   "consumer": "svc-002"
+  },
+  {
+   "queue": "queue-006",
+   "consumer": "svc-046"
+  },
+  {
+   "queue": "queue-007",
+   "consumer": "svc-037"
+  },
+  {
+   "queue": "queue-008",
+   "consumer": "svc-042"
+  },
+  {
+   "queue": "queue-009",
+   "consumer": "svc-038"
+  },
+  {
+   "queue": "queue-010",
+   "consumer": "svc-006"
+  },
+  {
+   "queue": "queue-013",
+   "consumer": "svc-042"
+  },
+  {
+   "queue": "queue-014",
+   "consumer": "svc-015"
+  },
+  {
+   "queue": "queue-015",
+   "consumer": "svc-042"
+  },
+  {
+   "queue": "queue-016",
+   "consumer": "svc-044"
+  },
+  {
+   "queue": "queue-017",
+   "consumer": "svc-020"
+  },
+  {
+   "queue": "queue-018",
+   "consumer": "svc-019"
+  },
+  {
+   "queue": "queue-019",
+   "consumer": "svc-014"
+  },
+  {
+   "queue": "queue-020",
+   "consumer": "svc-016"
+  },
+  {
+   "queue": "queue-022",
+   "consumer": "svc-017"
+  },
+  {
+   "queue": "queue-024",
+   "consumer": "svc-049"
+  },
+  {
+   "queue": "queue-025",
+   "consumer": "svc-053"
+  },
+  {
+   "queue": "queue-026",
+   "consumer": "svc-033"
+  },
+  {
+   "queue": "queue-027",
+   "consumer": "svc-010"
+  },
+  {
+   "queue": "queue-028",
+   "consumer": "svc-024"
+  },
+  {
+   "queue": "queue-029",
+   "consumer": "svc-024"
+  }
+ ]
+}

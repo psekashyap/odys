@@ -1,0 +1,44 @@
+{
+  "consecutive": 2,
+  "front_door_service": "svc-000",
+  "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "image_reference": "example/arena@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "interval_s": 15,
+  "kube_context": "kind-fixture-unused",
+  "kubectl": "/nonexistent/kubectl-never-called",
+  "live": true,
+  "min_running_containers": 20,
+  "namespace": "arena-d9a5-fixture",
+  "prometheus_url": "http://127.0.0.1:9/never-called",
+  "runtime_containers": [
+    "arena-node",
+    "arena-traffic",
+    "arena-trace-sink"
+  ],
+  "state_dir": "/home/odys/day9-wt/a5/arena/internal/factory/guardbridge/testdata/derived/breach_ingress_unobservable/state",
+  "step": "D9A5-FIXTURE-BREACH-INGRESS-UNOBSERVABLE",
+  "system_namespaces": [
+    "default",
+    "kube-system",
+    "kube-public",
+    "kube-node-lease",
+    "arena-observability",
+    "local-path-storage"
+  ],
+  "thresholds": {
+    "abort_wait_s": 1,
+    "cleanup_wait_s": 1,
+    "cumulative_http_requests_max": 120000,
+    "disk_floor_gib": 12,
+    "downstream_retry_rps_max": 30,
+    "ingress_rps_max": 3.0,
+    "internal_http_rps_max": 300,
+    "mem_available_floor_gib": 4,
+    "queue_depth_max": 500,
+    "startup_timeout_s": 900,
+    "teardown_timeout_s": 600,
+    "trace_max_spans": 400000,
+    "trace_retained_fraction_max": 0.8,
+    "wall_clock_s": 3600
+  }
+}

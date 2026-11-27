@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.safety.budget.v1",
+  "title": "Safety budget",
+  "description": "A blast-radius budget for a scope.",
+  "x-odys-contract": "odys.safety.budget.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "budget_id",
+    "scope",
+    "limit",
+    "consumed",
+    "window"
+  ],
+  "properties": {
+    "budget_id": {
+      "type": "string"
+    },
+    "scope": {
+      "type": "string"
+    },
+    "limit": {
+      "type": "number"
+    },
+    "consumed": {
+      "type": "number"
+    },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from_s",
+        "to_s"
+      ],
+      "properties": {
+        "from_s": {
+          "type": "number"
+        },
+        "to_s": {
+          "type": "number"
+        }
+      }
+    }
+  }
+}

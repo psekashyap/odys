@@ -1,0 +1,39 @@
+{
+  "episode": {
+    "faults": {
+      "F-KAFKA-CONSUMER-SLOWDOWN": {
+        "params": {
+          "partition": -1
+        },
+        "ref": "target/p000002",
+        "service": "svc-007",
+        "slot": "q0"
+      }
+    },
+    "world": {
+      "arena_image_digest": "sha256:cd833c22d312b3170ed5cce8a12fba6a071f4e5bae6159244d471ccdd8f6835b",
+      "arena_image_repository": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime",
+      "cluster_cpu_milli": 12000,
+      "cluster_memory_mib": 48128,
+      "cluster_pods": 165,
+      "generation_config_version": "v4",
+      "generator_sha": "54093e77443e215721fbcd473af2ca41f6f51cff",
+      "load_profile": "HEALTHY_LOW",
+      "profile_name": "kind-local",
+      "regime": "small_sparse",
+      "seed": 1895846207,
+      "world_schema_version": "v1"
+    }
+  },
+  "qualify": {},
+  "targets": {
+    "target/p000002": {
+      "container": "arena-node",
+      "deployment": "svc-007",
+      "kind": "kafka",
+      "scope": "episode",
+      "slot": "q0",
+      "topic": "queue-003"
+    }
+  }
+}

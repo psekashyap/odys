@@ -1,0 +1,45 @@
+{
+  "schema": "odys.factory.v2.tests.f05-overlay.v3",
+  "base": "unseen",
+  "add_slots": {
+    "pricing": [
+      {
+        "slot": "sessions",
+        "technology": "cache.redis"
+      }
+    ]
+  },
+  "add_edges": [
+    {
+      "from": "pricing",
+      "to": "sessions",
+      "kind": "datastore",
+      "slot": "sessions"
+    }
+  ],
+  "slot_segments": [
+    {
+      "service": "pricing",
+      "slot": "sessions",
+      "from_raw": {
+        "target": "pricing",
+        "slot_ops": 540
+      },
+      "slot_counts": [
+        480,
+        50,
+        9,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "note": "SYNTHETIC (C-F05): the non-preset diamond with a Redis session cache slot on pricing (1.5 ops per request, so k > 1) and a per-slot series; the shared fixture leaves catalog -> pricing timeout_ms undeclared, so the target must fail closed; never evidence"
+}

@@ -1,0 +1,13 @@
+{
+  "authorization_sha256": "95e383898471837a0938d40ce73e4b5b092a764dbde7cb85862f8f78afbc7e25",
+  "classification": "DAY9/LW-1 controller-launched stage (not an H27 approval)",
+  "config_path": "/home/odys/day9-live-roots/LOCAL-RESEARCH-V1/lr-case-p25/episodes/P000002/gate-a/config/RUNNER.json",
+  "config_sha256": "b96db2f9154a8770a19b2d68b645f7879a54c60b32f3562d1cad668de8ffe15f",
+  "minio_image": "cgr.dev/chainguard/minio@sha256:ad134b2dd572ae0d989d6807c3e45516cc75a34883a8021db2ff04be5d1d496a",
+  "minio_image_contract": "arena.minio-image.v2",
+  "operator": "P Operator",
+  "received_at": "2026-10-24T06:14:08Z",
+  "schema": "arena.day9.operator-go.v1",
+  "scope": "D9-P000002-GATE-A: one stage under the named Day 9 authorization; never retried",
+  "step": "D9-P000002-GATE-A"
+}

@@ -1,0 +1,19 @@
+# ClusterIP only: no NodePort, no Ingress. A runner on the kind Docker
+# network reaches it at its ClusterIP; from the host use a scoped
+# kubectl port-forward (see README).
+apiVersion: v1
+kind: Service
+metadata:
+  name: arena-prometheus
+  namespace: arena-observability
+  labels:
+    app.kubernetes.io/name: arena-prometheus
+    app.kubernetes.io/part-of: arena-qualification
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: arena-prometheus
+  ports:
+    - name: web
+      port: 9090
+      targetPort: web

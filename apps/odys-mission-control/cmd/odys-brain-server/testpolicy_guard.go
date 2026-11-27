@@ -1,0 +1,10 @@
+//go:build odys_testpolicy
+
+package main
+
+// This file makes the build fail on purpose. A server is never compiled
+// with the odys_testpolicy tag, which would link the TEST verification
+// policy (internal/release/testpolicy.go) into it: TEST authority must not
+// exist in any server binary. TestProductionBinariesExcludeTestPolicy
+// (internal/boundary_test.go) proves the build fails.
+var _ = serversAreNeverBuiltWithTheTestPolicyTag

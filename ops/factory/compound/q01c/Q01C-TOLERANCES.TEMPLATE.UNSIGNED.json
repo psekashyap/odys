@@ -1,0 +1,283 @@
+{
+ "anchored_member": {
+  "actuators": [
+   "F-POD-CRASH"
+  ],
+  "confirmation_evidence": "RECORDED",
+  "max_effect_after_removal_seconds": 90
+ },
+ "baseline": {
+  "max_non2xx_ratio": 0.05,
+  "max_queue_depth": 5,
+  "min_requests_per_second": 0.5,
+  "require_targets_up": true
+ },
+ "baseline_reference": "EPISODE_INTERNAL_V1",
+ "campaign_id": "D9_MULTISEED_PILOT_V1",
+ "cluster_uid": "5e5e0004-0000-4000-8000-5e5e00000004",
+ "compound": {
+  "caller_latency_p95_delta_s": 0.24,
+  "propagation": {
+   "min_count": 1,
+   "min_ratio_excess": 0.005
+  },
+  "recovery_grace_seconds": 300,
+  "schedule": {
+   "a_apply_seconds": 180,
+   "b_apply_seconds": 300,
+   "ttl_seconds": 240
+  },
+  "user_facing": {
+   "errors": {
+    "min_count": 1,
+    "min_ratio_excess": 0.005
+   },
+   "p95_delta_s": 0.24
+  }
+ },
+ "contract": "arena.d9.q01c.v1",
+ "member_a": {
+  "actuator": "F-SERVICE-LATENCY",
+  "effect": [
+   {
+    "metric": "target_http_p95_delta_s",
+    "op": ">=",
+    "value": 0.24
+   }
+  ],
+  "effect_window": {
+   "end_offset_seconds": 0,
+   "from": "applied",
+   "start_offset_seconds": 15,
+   "to": "cleared"
+  },
+  "recovery": [
+   {
+    "metric": "target_http_p95_delta_s",
+    "op": "<=",
+    "value": 0.1
+   }
+  ]
+ },
+ "member_b": {
+  "actuator": "F-POD-CRASH",
+  "effect": [
+   {
+    "metric": "target_pod_replaced",
+    "op": ">=",
+    "value": 1
+   }
+  ],
+  "effect_window": {
+   "end_offset_seconds": 60,
+   "from": "applied",
+   "start_offset_seconds": 0,
+   "to": "applied"
+  },
+  "recovery": [
+   {
+    "metric": "target_non2xx_ratio_delta",
+    "op": "<=",
+    "value": 0.05
+   }
+  ]
+ },
+ "post_recovery": {
+  "non2xx_abs_delta": 0.01,
+  "p95_rel_delta": 0.25,
+  "queue_depth_add": 5,
+  "queue_depth_factor": 2,
+  "require_targets_up": true
+ },
+ "pre_injection": {
+  "non2xx_abs_delta": 0.005,
+  "p95_rel_delta": 0.25,
+  "queue_depth_add": 5,
+  "queue_depth_factor": 2,
+  "require_targets_up": true
+ },
+ "preregistered_at": "",
+ "preregistered_by": "",
+ "provenance": {
+  "anchored_member": {
+   "class": "OBSERVATION-LOGIC",
+   "flag_for_review": true,
+   "kind": "REUSED",
+   "rule": "applied to member B (F01) of the compound with C2-C15 unchanged on B's own fault phase",
+   "source": "approved/C13/Q01-V3-TOLERANCES.json (b0a354d3, signed P Operator 2026-10-25T01:24:00Z) anchored_recovery (actuators, max_effect_after_removal_seconds 90, confirmation_evidence RECORDED)"
+  },
+  "baseline": {
+   "class": "OBSERVATION-LOGIC",
+   "flag_for_review": false,
+   "kind": "REUSED",
+   "source": "approved/C13/Q01-V3-TOLERANCES.json (b0a354d3, signed P Operator 2026-10-25T01:24:00Z) baseline (= v2)"
+  },
+  "baseline_reference": {
+   "class": "OBSERVATION-LOGIC",
+   "flag_for_review": false,
+   "kind": "REUSED",
+   "source": "approved/C13/Q01-V3-TOLERANCES.json (b0a354d3, signed P Operator 2026-10-25T01:24:00Z) baseline_reference (= v2)"
+  },
+  "compound.caller_latency_p95_delta_s": {
+   "class": "EFFECT-STANDARD",
+   "flag_for_review": true,
+   "kind": "DERIVED",
+   "rule": "equal to member A's signed effect threshold; applied to the p95 of downstream_duration_seconds over X's callers' call slots to X (the caller-side view of the same latency)",
+   "source": "approved/C13/Q01-V3-TOLERANCES.json (b0a354d3, signed P Operator 2026-10-25T01:24:00Z) families.F-SERVICE-LATENCY.effect[0].value"
+  },
+  "compound.propagation.min_count": {
+   "class": "EFFECT-STANDARD",
+   "flag_for_review": true,
+   "kind": "FIRST_PRINCIPLES",
+   "rule": "zero-reference rule: at least one failure in the judged window on a series family with exactly zero failures in the same episode's pre-B reference [a_A - 180 s, a_B); a reference with any failure makes the excess unattributable (MISSING)",
+   "source": "SEALED_NOISE_EVIDENCE e0d62ea9: 0 non-ok of 87100 caller-side calls and 0 non-2xx of 89334 responses over 24 healthy windows (3600 s) of the 12 sealed E2 stages"
+  },
+  "compound.propagation.min_ratio_excess": {
+   "class": "EFFECT-STANDARD",
+   "flag_for_review": true,
+   "kind": "DERIVED",
+   "rule": "equal to the signed largest non-2xx ratio change still judged stationary: an excess must exceed it",
+   "source": "approved/C13/Q01-V3-TOLERANCES.json (b0a354d3, signed P Operator 2026-10-25T01:24:00Z) pre_injection.non2xx_abs_delta"
+  },
+  "compound.recovery_grace_seconds": {
+   "class": "OBSERVATION-LOGIC",
+   "flag_for_review": true,
+   "kind": "SCOPE",
+   "rule": "journal recovery_deadline - deadline must equal it (the v6 compound timing); the harness recovery must end by the recovery deadline",
+   "source": "design REPORT.md ad9fb93e section 5 O2 (compound RecoveryGrace 5 min), accepted Q2 default (operator decision a92d4c40)"
+  },
+  "compound.schedule": {
+   "class": "IDENTITY",
+   "flag_for_review": true,
+   "kind": "SCOPE",
+   "rule": "used only as lower bounds on the sealed application instants (the schedule was not compressed)",
+   "source": "SCENARIO-DC1.md timing table; go lane AUTHORITY-REV4.md compound.schedule a_apply_s 180, b_apply_s 300, ttl_s 240"
+  },
+  "compound.user_facing.errors.min_count": {
+   "class": "EFFECT-STANDARD",
+   "flag_for_review": true,
+   "kind": "FIRST_PRINCIPLES",
+   "rule": "the zero-reference rule on the front door's non-2xx responses over B's effect window",
+   "source": "SEALED_NOISE_EVIDENCE e0d62ea9 (as compound.propagation.min_count)"
+  },
+  "compound.user_facing.errors.min_ratio_excess": {
+   "class": "EFFECT-STANDARD",
+   "flag_for_review": true,
+   "kind": "DERIVED",
+   "rule": "as compound.propagation.min_ratio_excess",
+   "source": "approved/C13/Q01-V3-TOLERANCES.json (b0a354d3, signed P Operator 2026-10-25T01:24:00Z) pre_injection.non2xx_abs_delta"
+  },
+  "compound.user_facing.p95_delta_s": {
+   "class": "EFFECT-STANDARD",
+   "flag_for_review": true,
+   "kind": "DERIVED",
+   "rule": "equal to member A's signed effect threshold; applied to the front door's http p95 over the overlap vs its pre-injection p95",
+   "source": "approved/C13/Q01-V3-TOLERANCES.json (b0a354d3, signed P Operator 2026-10-25T01:24:00Z) families.F-SERVICE-LATENCY.effect[0].value"
+  },
+  "member_a": {
+   "class": "EFFECT-STANDARD",
+   "flag_for_review": false,
+   "kind": "REUSED",
+   "source": "approved/C13/Q01-V3-TOLERANCES.json (b0a354d3, signed P Operator 2026-10-25T01:24:00Z) families.F-SERVICE-LATENCY (= v2)"
+  },
+  "member_b": {
+   "class": "EFFECT-STANDARD",
+   "flag_for_review": false,
+   "kind": "REUSED",
+   "source": "approved/C13/Q01-V3-TOLERANCES.json (b0a354d3, signed P Operator 2026-10-25T01:24:00Z) families.F-POD-CRASH (effect = v2; recovery = v3 mandatory anchored criterion target_non2xx_ratio_delta <= 0.05)"
+  },
+  "post_recovery": {
+   "class": "EFFECT-STANDARD",
+   "flag_for_review": false,
+   "kind": "REUSED",
+   "source": "approved/C13/Q01-V3-TOLERANCES.json (b0a354d3, signed P Operator 2026-10-25T01:24:00Z) post_recovery (= v2), judged over the joint recovery window RJ"
+  },
+  "pre_injection": {
+   "class": "EFFECT-STANDARD",
+   "flag_for_review": false,
+   "kind": "REUSED",
+   "source": "approved/C13/Q01-V3-TOLERANCES.json (b0a354d3, signed P Operator 2026-10-25T01:24:00Z) pre_injection (= v2), judged over [a_A - 180 s, a_A)"
+  },
+  "recovery_observation": {
+   "class": "OBSERVATION-LOGIC",
+   "flag_for_review": false,
+   "kind": "REUSED",
+   "source": "approved/C13/Q01-V3-TOLERANCES.json (b0a354d3, signed P Operator 2026-10-25T01:24:00Z) recovery_observation (= v2): RJ starts this offset after the last removal / B anchored allowance"
+  },
+  "scenario": {
+   "class": "IDENTITY",
+   "flag_for_review": true,
+   "kind": "SCOPE",
+   "rule": "the only scenario q01c judges",
+   "source": "SCENARIO-DC1.md a720b41e (pre-registered 2026-10-25, operator decision a92d4c40)"
+  },
+  "telemetry": {
+   "class": "OBSERVATION-LOGIC",
+   "flag_for_review": false,
+   "kind": "REUSED",
+   "source": "approved/C13/Q01-V3-TOLERANCES.json (b0a354d3, signed P Operator 2026-10-25T01:24:00Z) telemetry (= v2)"
+  },
+  "timing": {
+   "class": "OBSERVATION-LOGIC",
+   "flag_for_review": false,
+   "kind": "REUSED",
+   "source": "approved/C13/Q01-V3-TOLERANCES.json (b0a354d3, signed P Operator 2026-10-25T01:24:00Z) timing (= v2); min_effect_seconds also bounds the A-only, B-effect, overlap and effect-phase intersection windows"
+  }
+ },
+ "recovery_observation": {
+  "start_offset_seconds": 20
+ },
+ "scenario": "S-DEPENDENT-COMPOUND/DC-1",
+ "schema": "arena.d9.q01c-tolerances.v1",
+ "sources": [
+  {
+   "path": "proposals/COMPOUND/design/REPORT.md",
+   "role": "DESIGN",
+   "sha256": "ad9fb93e41672b7301e2c9ae874c86c465d1e98d9b29efe7e80bad06625f19d1"
+  },
+  {
+   "path": "go-inputs/OPERATOR-DECISION-COMPOUND-1.verbatim.json",
+   "role": "OPERATOR_DECISION",
+   "sha256": "a92d4c40bdda308b22d6ba85b52e6b714ab944232705f286ca2c1d6cb2045db1"
+  },
+  {
+   "path": "go-inputs/OPERATOR-MESSAGE-C14-DELEGATED-LIVE.verbatim.md",
+   "role": "OPERATOR_DELEGATION",
+   "sha256": "75814c72d41f97032a91c0eefc8bb20d313b157739ed7c43274546481f866106"
+  },
+  {
+   "path": "approved/C12/Q01-V2-TOLERANCES.json",
+   "role": "Q01_V2_RECORD",
+   "sha256": "ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b"
+  },
+  {
+   "path": "approved/C13/Q01-V3-TOLERANCES.json",
+   "role": "Q01_V3_RECORD",
+   "sha256": "14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5"
+  },
+  {
+   "path": "proposals/COMPOUND/SCENARIO-DC1.md",
+   "role": "SCENARIO",
+   "sha256": "a720b41eae981fb13ea7ed5802490f3c681225f4fb2bcd6d112963be9469675e"
+  },
+  {
+   "path": "ops/factory/compound/q01c/NOISE-SEALED-E2.json (lane compound-contract)",
+   "role": "SEALED_NOISE_EVIDENCE",
+   "sha256": "e0d62ea9a76970d849c48b8837faf2f4f724ae28e42d7088b60197e79a24f0b2"
+  }
+ ],
+ "status": "UNSIGNED",
+ "telemetry": {
+  "max_gap_seconds": 15,
+  "min_samples": 4
+ },
+ "timing": {
+  "max_clock_skew_seconds": 1,
+  "min_baseline_seconds": 120,
+  "min_effect_seconds": 20,
+  "min_gate_a_gap_seconds": 120,
+  "min_pre_injection_seconds": 60,
+  "min_recovery_seconds": 20,
+  "pre_injection_seconds": 180
+ }
+}

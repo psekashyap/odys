@@ -1,0 +1,12 @@
+{
+ "evaluator_tool_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+ "measures": [
+  {
+   "name": "ODYS-CANARY-EVAL-7f3a91c2",
+   "value": 1
+  }
+ ],
+ "subject_sha256": "2c8426237c41d651ad3bd760b0f1ce0e5affcead5f697fcc686a29b1a02abea7",
+ "truth_seal": "sha256:0b6efa5ca3b229ff38fcd02907294001cdaffca6e47ee26dfe91f5e96d63474a",
+ "verdict": "ODYS-CANARY-EVAL-7f3a91c2"
+}

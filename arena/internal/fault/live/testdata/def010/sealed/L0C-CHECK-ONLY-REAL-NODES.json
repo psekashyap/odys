@@ -1,0 +1,81 @@
+{
+  "schema": "day8-live02.l0-completion.v1",
+  "mode": "--check-only",
+  "script_sha256": "49e554501bdd6b62d049282aefe0e7d5e63933420fc2f77d138836602b5c7d69",
+  "started_at": "2026-10-12T14:07:21.250473+00:00",
+  "classification": "DIAGNOSTIC/UNQUALIFIED",
+  "env_overrides": [],
+  "expected": {
+    "tag": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime:day8-live02-diag-aeb3767a3668",
+    "required_ref": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e",
+    "manifest_digest": "sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e",
+    "config_digest": "sha256:f653834e54403bc65c236a3271a8651f434eb4fedec512924657f78db6cb6a7e",
+    "revision": "aeb3767a36688a79bb954c846569feca94719fe9",
+    "derivation": "manifest digest from frozen BUILD.json; config digest read from the manifest whose bytes hash to it (docker image save of the frozen tag)"
+  },
+  "before": {
+    "arena-day6-control-plane": {
+      "candidate_ref": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime:day8-live02-diag-aeb3767a3668 -> sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e",
+      "required_ref": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e ABSENT",
+      "kubelet_image_id": "sha256:f653834e54403bc65c236a3271a8651f434eb4fedec512924657f78db6cb6a7e",
+      "repo_digests": [],
+      "ref_count": 110,
+      "r4_refs_ok": true
+    },
+    "arena-day6-worker": {
+      "candidate_ref": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime:day8-live02-diag-aeb3767a3668 -> sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e",
+      "required_ref": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e ABSENT",
+      "kubelet_image_id": "sha256:f653834e54403bc65c236a3271a8651f434eb4fedec512924657f78db6cb6a7e",
+      "repo_digests": [],
+      "ref_count": 120,
+      "r4_refs_ok": true
+    },
+    "arena-day6-worker2": {
+      "candidate_ref": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime:day8-live02-diag-aeb3767a3668 -> sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e",
+      "required_ref": "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e ABSENT",
+      "kubelet_image_id": "sha256:f653834e54403bc65c236a3271a8651f434eb4fedec512924657f78db6cb6a7e",
+      "repo_digests": [],
+      "ref_count": 120,
+      "r4_refs_ok": true
+    }
+  },
+  "planned_changes": [
+    {
+      "node": "arena-day6-control-plane",
+      "command": [
+        "ctr",
+        "-n",
+        "k8s.io",
+        "images",
+        "tag",
+        "registry.example.invalid/retired-project/arena-dependencies/arena-runtime:day8-live02-diag-aeb3767a3668",
+        "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e"
+      ]
+    },
+    {
+      "node": "arena-day6-worker",
+      "command": [
+        "ctr",
+        "-n",
+        "k8s.io",
+        "images",
+        "tag",
+        "registry.example.invalid/retired-project/arena-dependencies/arena-runtime:day8-live02-diag-aeb3767a3668",
+        "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e"
+      ]
+    },
+    {
+      "node": "arena-day6-worker2",
+      "command": [
+        "ctr",
+        "-n",
+        "k8s.io",
+        "images",
+        "tag",
+        "registry.example.invalid/retired-project/arena-dependencies/arena-runtime:day8-live02-diag-aeb3767a3668",
+        "registry.example.invalid/retired-project/arena-dependencies/arena-runtime@sha256:c93b741557bcacc9e73c92b1210cf49745e1f971b930e6c87b161c9f3b7dae8e"
+      ]
+    }
+  ],
+  "result": "CHECK_ONLY_PASS"
+}

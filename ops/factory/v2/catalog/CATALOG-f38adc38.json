@@ -1,0 +1,1313 @@
+{
+ "entries": {
+  "DC-1v2": {
+   "budget": {
+    "counts": "runner GO uses (catalog ledger); plan-only never counts",
+    "science_samples": "q1 VALID and q2 ADMIT only (EPISODE_SCIENCE.sample_rule)",
+    "source": "the adopted catalog authorization scenarios.DC-1v2 (launch_budget, cooldown_s)"
+   },
+   "contract_sha256": "ebdbae87ed775ff8c0c48b6f3788cf5c1ac91fc59b28ff5a19c901bbd5e2114f",
+   "evaluation": {
+    "episode_science": {
+     "post_seal_hook": "apps/odys-demo/post_episode.sh (integration lane; recorded path + sha256 when present)",
+     "q1": "VALID | INVALID | INDETERMINATE (did the experiment work?)",
+     "q2": "ADMIT | REFUSE (scientific use)",
+     "records": "EPISODE-SCIENCE-RECORDS.jsonl",
+     "sample_rule": "a scientific sample is a catalog GO use whose record has q1 VALID and q2 ADMIT; nothing else counts",
+     "schema": "odys.factory.v2.episode-science.v1",
+     "source": "~/odys-integration odys/product-2 @ 451611d8 (standalone tool)",
+     "tool": "ops/factory/v2/tools/episode_science.py"
+    },
+    "recovery": {
+     "adoption": "approved/EVAL-COMPOUND-RECOVERY-DC1V2-R2.ADOPTED.json",
+     "contract_id": "odys.factory.v2.compound-recovery.dc1v2.v1",
+     "contract_sha256": "60feb42105ccc4e8d5217403aa5ed6dee9f93f7088740e2fbf59b91501358142",
+     "releases": [
+      "72427b77eb70b2c86df32ba21b2e254eab12db0c",
+      "f38adc3806a9a6f25007f8bdfbb67881e1d225ad",
+      "3f5b8d5f0dac3e0bcc50f6dc0e6782c4db4e6a53"
+     ],
+     "revision": "r2"
+    },
+    "verdict": "independent sealed lifecycle verdict per episode (VALID or not)"
+   },
+   "executor": {
+    "actuators": [
+     "F-SERVICE-LATENCY",
+     "F-POD-CRASH"
+    ],
+    "params": {
+     "F-POD-CRASH": {
+      "pod_count": 1
+     },
+     "F-SERVICE-LATENCY": {
+      "latency_ms": 100
+     }
+    },
+    "pre_injection_gate": true,
+    "shape": "E4",
+    "token": "E4/v11"
+   },
+   "identity": {
+    "members": [
+     "F02",
+     "F01"
+    ],
+    "relationship": "causal_chain",
+    "scenario_identity": "V2-DC-1:F02>F01/v2",
+    "supersedes": "V2-DC-1:F02>F01/v1"
+   },
+   "kind": "compound",
+   "note": "rebound to f38adc38: needs the LIFT-F02-MTA-1 re-adoption (DC-1 v2 contract sha256) and the adoption of evaluator compound-recovery.dc1v2 r2 (GATE_RELEASES 72427b7 + f38adc38); under the catalog the D-2 launch budget is the catalog budget (rules/f02_lane.dc1_launch_problems); the D-2 K rule stays",
+   "provider_consent": {
+    "actuators": [],
+    "required": false,
+    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+   },
+   "recovery_cleanup": {
+    "application_remediation": {
+     "F01": "platform_self_heal",
+     "F02": "restart_workload"
+    },
+    "cleanup": "lifecycle CLEANUP always runs; next episode only after CLEAN + namespace absent (campaign.py); unsafe cleanup STOPs the campaign",
+    "experiment_restoration": "ON (rule G)"
+   },
+   "release": {
+    "binding": "CATALOG",
+    "equivalent_to": "72427b77eb70b2c86df32ba21b2e254eab12db0c",
+    "evidence": "source_identity (catalog release block)",
+    "revision": "f38adc3806a9a6f25007f8bdfbb67881e1d225ad"
+   },
+   "restrictions": [
+    {
+     "enforced_by": "planner.judge_compound",
+     "id": "RELATION",
+     "rule": "planner.relation_problem (same service refused; independent: structurally independent non-entry services; causal: effect = cause or its direct callee)"
+    },
+    {
+     "enforced_by": "family_inputs.build",
+     "id": "MEMBER-ORDER",
+     "rule": "non-F01 first, F-POD-CRASH second"
+    },
+    {
+     "enforced_by": "that branch, when merged",
+     "id": "F01-OBSERVABILITY",
+     "rule": "referenced, not duplicated: branch factory-f01-observability-rule",
+     "status": "PENDING_MERGE"
+    },
+    {
+     "enforced_by": "rules/f02_path_a.py, rules/f02_lane.py, family_inputs.release_gate_problem",
+     "id": "F02-PATH-A",
+     "rule": "measured-amplification screen behind the release pre-injection gate"
+    },
+    {
+     "enforced_by": "planner.dc1_presign, rules/f02_lane.dc1_effective",
+     "id": "DC1V2-D2-K",
+     "rule": "D-2 pre-sign B_pred x A x K x stress < ceiling (K = failure_retry_bound)"
+    }
+   ],
+   "runtime_image": "sha256:77e2d64f3413be641d585d9b6c257f431f078ca73e83baf13a7cd0dc672b6a1e",
+   "safety": {
+    "guard_pin_sha256": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+    "limits": "guard compiled ceilings + adopted policy, by reference; never stated or raised here",
+    "policy": "the adopted approved/POLICY-*.ADOPTED.json, bound by sha256 in the authorization",
+    "traffic_share": 0.5
+   },
+   "scenario": "DC-1v2",
+   "seed": {
+    "enforced_by": "planner.select / consumed_seeds / seed_go_problems / record_go_consumption",
+    "rule": "odys.factory.v2.seed-stream.v1: fresh per selection, never reused, CONSUMED at the runner GO"
+   },
+   "status": "SUPPORTED"
+  },
+  "DC-2v2": {
+   "budget": {
+    "counts": "runner GO uses (catalog ledger); plan-only never counts",
+    "science_samples": "q1 VALID and q2 ADMIT only (EPISODE_SCIENCE.sample_rule)",
+    "source": "the adopted catalog authorization scenarios.DC-2v2 (launch_budget, cooldown_s)"
+   },
+   "contract_sha256": "5b9958a95641cd62fe907ebac274a00d1b42b73be80cc6bca0674e38bf30c603",
+   "evaluation": {
+    "episode_science": {
+     "post_seal_hook": "apps/odys-demo/post_episode.sh (integration lane; recorded path + sha256 when present)",
+     "q1": "VALID | INVALID | INDETERMINATE (did the experiment work?)",
+     "q2": "ADMIT | REFUSE (scientific use)",
+     "records": "EPISODE-SCIENCE-RECORDS.jsonl",
+     "sample_rule": "a scientific sample is a catalog GO use whose record has q1 VALID and q2 ADMIT; nothing else counts",
+     "schema": "odys.factory.v2.episode-science.v1",
+     "source": "~/odys-integration odys/product-2 @ 451611d8 (standalone tool)",
+     "tool": "ops/factory/v2/tools/episode_science.py"
+    },
+    "recovery": {
+     "adoption": "approved/EVAL-COMPOUND-RECOVERY-V1.ADOPTED.json",
+     "contract_id": "odys.factory.v2.compound-recovery.v1",
+     "contract_sha256": "d1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07",
+     "revision": "r2"
+    },
+    "verdict": "independent sealed lifecycle verdict per episode (VALID or not)"
+   },
+   "executor": {
+    "actuators": [
+     "F-ERROR-RATE",
+     "F-POD-CRASH"
+    ],
+    "params": {
+     "F-ERROR-RATE": {
+      "error_ppm": 500000
+     },
+     "F-POD-CRASH": {
+      "pod_count": 1
+     }
+    },
+    "pre_injection_gate": false,
+    "shape": "E4",
+    "token": "E4/v11"
+   },
+   "identity": {
+    "members": [
+     "F03",
+     "F01"
+    ],
+    "relationship": "causal_chain",
+    "scenario_identity": "V2-DC-2:F03>F01/v2",
+    "supersedes": "V2-DC-2:F03>F01/v1"
+   },
+   "kind": "compound",
+   "provider_consent": {
+    "actuators": [],
+    "required": false,
+    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+   },
+   "recovery_cleanup": {
+    "application_remediation": {
+     "F01": "platform_self_heal",
+     "F03": "restart_workload"
+    },
+    "cleanup": "lifecycle CLEANUP always runs; next episode only after CLEAN + namespace absent (campaign.py); unsafe cleanup STOPs the campaign",
+    "experiment_restoration": "ON (rule G)"
+   },
+   "release": {
+    "binding": "CATALOG",
+    "equivalent_to": "72427b77eb70b2c86df32ba21b2e254eab12db0c",
+    "evidence": "source_identity (catalog release block)",
+    "revision": "f38adc3806a9a6f25007f8bdfbb67881e1d225ad"
+   },
+   "restrictions": [
+    {
+     "enforced_by": "planner.judge_compound",
+     "id": "RELATION",
+     "rule": "planner.relation_problem (same service refused; independent: structurally independent non-entry services; causal: effect = cause or its direct callee)"
+    },
+    {
+     "enforced_by": "family_inputs.build",
+     "id": "MEMBER-ORDER",
+     "rule": "non-F01 first, F-POD-CRASH second"
+    },
+    {
+     "enforced_by": "that branch, when merged",
+     "id": "F01-OBSERVABILITY",
+     "rule": "referenced, not duplicated: branch factory-f01-observability-rule",
+     "status": "PENDING_MERGE"
+    }
+   ],
+   "runtime_image": "sha256:77e2d64f3413be641d585d9b6c257f431f078ca73e83baf13a7cd0dc672b6a1e",
+   "safety": {
+    "guard_pin_sha256": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+    "limits": "guard compiled ceilings + adopted policy, by reference; never stated or raised here",
+    "policy": "the adopted approved/POLICY-*.ADOPTED.json, bound by sha256 in the authorization",
+    "traffic_share": 0.6666666666666666
+   },
+   "scenario": "DC-2v2",
+   "seed": {
+    "enforced_by": "planner.select / consumed_seeds / seed_go_problems / record_go_consumption",
+    "rule": "odys.factory.v2.seed-stream.v1: fresh per selection, never reused, CONSUMED at the runner GO"
+   },
+   "status": "SUPPORTED"
+  },
+  "F01": {
+   "budget": {
+    "counts": "runner GO uses (catalog ledger); plan-only never counts",
+    "science_samples": "q1 VALID and q2 ADMIT only (EPISODE_SCIENCE.sample_rule)",
+    "source": "the adopted catalog authorization scenarios.F01 (launch_budget, cooldown_s)"
+   },
+   "contract_sha256": "87e2fa91476c150e71c399ee29148bc85d929ecd9f8486ca2f8db8109adceeed",
+   "evaluation": {
+    "episode_science": {
+     "post_seal_hook": "apps/odys-demo/post_episode.sh (integration lane; recorded path + sha256 when present)",
+     "q1": "VALID | INVALID | INDETERMINATE (did the experiment work?)",
+     "q2": "ADMIT | REFUSE (scientific use)",
+     "records": "EPISODE-SCIENCE-RECORDS.jsonl",
+     "sample_rule": "a scientific sample is a catalog GO use whose record has q1 VALID and q2 ADMIT; nothing else counts",
+     "schema": "odys.factory.v2.episode-science.v1",
+     "source": "~/odys-integration odys/product-2 @ 451611d8 (standalone tool)",
+     "tool": "ops/factory/v2/tools/episode_science.py"
+    },
+    "verdict": "independent sealed lifecycle verdict per episode (VALID or not)"
+   },
+   "executor": {
+    "actuators": [
+     "F-POD-CRASH"
+    ],
+    "params": {
+     "F-POD-CRASH": {
+      "pod_count": 1
+     }
+    },
+    "pre_injection_gate": false,
+    "shape": "E2",
+    "token": null
+   },
+   "identity": {
+    "members": [
+     "F01"
+    ],
+    "relationship": null,
+    "scenario_identity": "V2-F01:E2",
+    "supersedes": null
+   },
+   "kind": "family",
+   "note": "last f38adc38 F01 episode ep-5e00019b5e5e5e5e5e5e INVALID (verdict preserved); the F01 observability rule (branch factory-f01-observability-rule, parallel lane) applies when merged",
+   "provider_consent": {
+    "actuators": [],
+    "required": false,
+    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+   },
+   "recovery_cleanup": {
+    "application_remediation": {
+     "F01": "platform_self_heal"
+    },
+    "cleanup": "lifecycle CLEANUP always runs; next episode only after CLEAN + namespace absent (campaign.py); unsafe cleanup STOPs the campaign",
+    "experiment_restoration": "ON (rule G)"
+   },
+   "release": {
+    "binding": "TABLE",
+    "revision": "f38adc3806a9a6f25007f8bdfbb67881e1d225ad"
+   },
+   "restrictions": [
+    {
+     "enforced_by": "that branch, when merged",
+     "id": "F01-OBSERVABILITY",
+     "rule": "referenced, not duplicated: branch factory-f01-observability-rule",
+     "status": "PENDING_MERGE"
+    }
+   ],
+   "runtime_image": "sha256:77e2d64f3413be641d585d9b6c257f431f078ca73e83baf13a7cd0dc672b6a1e",
+   "safety": {
+    "guard_pin_sha256": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+    "limits": "guard compiled ceilings + adopted policy, by reference; never stated or raised here",
+    "policy": "the adopted approved/POLICY-*.ADOPTED.json, bound by sha256 in the authorization",
+    "traffic_share": 0.6666666666666666
+   },
+   "scenario": "F01",
+   "seed": {
+    "enforced_by": "planner.select / consumed_seeds / seed_go_problems / record_go_consumption",
+    "rule": "odys.factory.v2.seed-stream.v1: fresh per selection, never reused, CONSUMED at the runner GO"
+   },
+   "status": "SUPPORTED"
+  },
+  "F02": {
+   "budget": {
+    "counts": "runner GO uses (catalog ledger); plan-only never counts",
+    "science_samples": "q1 VALID and q2 ADMIT only (EPISODE_SCIENCE.sample_rule)",
+    "source": "the adopted catalog authorization scenarios.F02 (launch_budget, cooldown_s)"
+   },
+   "contract_sha256": "4ccbdebd639737cd20a10f3d77af69e2b16c0739bd7b46df1702b15dcfe4bc12",
+   "evaluation": {
+    "episode_science": {
+     "post_seal_hook": "apps/odys-demo/post_episode.sh (integration lane; recorded path + sha256 when present)",
+     "q1": "VALID | INVALID | INDETERMINATE (did the experiment work?)",
+     "q2": "ADMIT | REFUSE (scientific use)",
+     "records": "EPISODE-SCIENCE-RECORDS.jsonl",
+     "sample_rule": "a scientific sample is a catalog GO use whose record has q1 VALID and q2 ADMIT; nothing else counts",
+     "schema": "odys.factory.v2.episode-science.v1",
+     "source": "~/odys-integration odys/product-2 @ 451611d8 (standalone tool)",
+     "tool": "ops/factory/v2/tools/episode_science.py"
+    },
+    "verdict": "independent sealed lifecycle verdict per episode (VALID or not)"
+   },
+   "executor": {
+    "actuators": [
+     "F-SERVICE-LATENCY"
+    ],
+    "params": {
+     "F-SERVICE-LATENCY": {
+      "latency_ms": 100
+     }
+    },
+    "pre_injection_gate": true,
+    "shape": "E2",
+    "token": null
+   },
+   "identity": {
+    "members": [
+     "F02"
+    ],
+    "relationship": null,
+    "scenario_identity": "V2-F02:E2/v1",
+    "supersedes": null
+   },
+   "kind": "family",
+   "note": "rebound to f38adc38 (rules/f02_path_a.RELEASE_REVISION, family_inputs.RELEASE_GATE_TOKENS): refused by its own activation until the operator re-adopts LIFT-F02-MTA-1 for the new Path A contract / lane control sha256s; under the catalog the ORDINARY phase budget is the catalog budget (rules/f02_lane.launch_problems); the 5 MEASURED Path A observations and ORDINARY 1 of 1 (72427b7) keep their meaning",
+   "provider_consent": {
+    "actuators": [],
+    "required": false,
+    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+   },
+   "recovery_cleanup": {
+    "application_remediation": {
+     "F02": "restart_workload"
+    },
+    "cleanup": "lifecycle CLEANUP always runs; next episode only after CLEAN + namespace absent (campaign.py); unsafe cleanup STOPs the campaign",
+    "experiment_restoration": "ON (rule G)"
+   },
+   "release": {
+    "binding": "TABLE",
+    "revision": "f38adc3806a9a6f25007f8bdfbb67881e1d225ad"
+   },
+   "restrictions": [
+    {
+     "enforced_by": "rules/f02_path_a.py, rules/f02_lane.py, family_inputs.release_gate_problem",
+     "id": "F02-PATH-A",
+     "rule": "measured-amplification screen behind the release pre-injection gate"
+    }
+   ],
+   "runtime_image": "sha256:77e2d64f3413be641d585d9b6c257f431f078ca73e83baf13a7cd0dc672b6a1e",
+   "safety": {
+    "guard_pin_sha256": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+    "limits": "guard compiled ceilings + adopted policy, by reference; never stated or raised here",
+    "policy": "the adopted approved/POLICY-*.ADOPTED.json, bound by sha256 in the authorization",
+    "traffic_share": 0.5
+   },
+   "scenario": "F02",
+   "seed": {
+    "enforced_by": "planner.select / consumed_seeds / seed_go_problems / record_go_consumption",
+    "rule": "odys.factory.v2.seed-stream.v1: fresh per selection, never reused, CONSUMED at the runner GO"
+   },
+   "status": "SUPPORTED"
+  },
+  "F03": {
+   "budget": {
+    "counts": "runner GO uses (catalog ledger); plan-only never counts",
+    "science_samples": "q1 VALID and q2 ADMIT only (EPISODE_SCIENCE.sample_rule)",
+    "source": "the adopted catalog authorization scenarios.F03 (launch_budget, cooldown_s)"
+   },
+   "contract_sha256": "0dd8362fb5db705e8947f4aa17ae8eb3d1a41827ed8ad8ded2c6479b47d5f26b",
+   "evaluation": {
+    "episode_science": {
+     "post_seal_hook": "apps/odys-demo/post_episode.sh (integration lane; recorded path + sha256 when present)",
+     "q1": "VALID | INVALID | INDETERMINATE (did the experiment work?)",
+     "q2": "ADMIT | REFUSE (scientific use)",
+     "records": "EPISODE-SCIENCE-RECORDS.jsonl",
+     "sample_rule": "a scientific sample is a catalog GO use whose record has q1 VALID and q2 ADMIT; nothing else counts",
+     "schema": "odys.factory.v2.episode-science.v1",
+     "source": "~/odys-integration odys/product-2 @ 451611d8 (standalone tool)",
+     "tool": "ops/factory/v2/tools/episode_science.py"
+    },
+    "verdict": "independent sealed lifecycle verdict per episode (VALID or not)"
+   },
+   "executor": {
+    "actuators": [
+     "F-ERROR-RATE"
+    ],
+    "params": {
+     "F-ERROR-RATE": {
+      "error_ppm": 500000
+     }
+    },
+    "pre_injection_gate": false,
+    "shape": "E2",
+    "token": null
+   },
+   "identity": {
+    "members": [
+     "F03"
+    ],
+    "relationship": null,
+    "scenario_identity": "V2-F03:E2",
+    "supersedes": null
+   },
+   "kind": "family",
+   "provider_consent": {
+    "actuators": [],
+    "required": false,
+    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+   },
+   "recovery_cleanup": {
+    "application_remediation": {
+     "F03": "restart_workload"
+    },
+    "cleanup": "lifecycle CLEANUP always runs; next episode only after CLEAN + namespace absent (campaign.py); unsafe cleanup STOPs the campaign",
+    "experiment_restoration": "ON (rule G)"
+   },
+   "release": {
+    "binding": "TABLE",
+    "revision": "f38adc3806a9a6f25007f8bdfbb67881e1d225ad"
+   },
+   "restrictions": [],
+   "runtime_image": "sha256:77e2d64f3413be641d585d9b6c257f431f078ca73e83baf13a7cd0dc672b6a1e",
+   "safety": {
+    "guard_pin_sha256": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+    "limits": "guard compiled ceilings + adopted policy, by reference; never stated or raised here",
+    "policy": "the adopted approved/POLICY-*.ADOPTED.json, bound by sha256 in the authorization",
+    "traffic_share": 0.6666666666666666
+   },
+   "scenario": "F03",
+   "seed": {
+    "enforced_by": "planner.select / consumed_seeds / seed_go_problems / record_go_consumption",
+    "rule": "odys.factory.v2.seed-stream.v1: fresh per selection, never reused, CONSUMED at the runner GO"
+   },
+   "status": "SUPPORTED"
+  },
+  "F04": {
+   "budget": {
+    "counts": "runner GO uses (catalog ledger); plan-only never counts",
+    "science_samples": "q1 VALID and q2 ADMIT only (EPISODE_SCIENCE.sample_rule)",
+    "source": "the adopted catalog authorization scenarios.F04 (launch_budget, cooldown_s)"
+   },
+   "contract_sha256": "e2f7864d330bf104cb9be72a189a3c71b481e333c9970ffcd827e3766b9a95d2",
+   "evaluation": {
+    "episode_science": {
+     "post_seal_hook": "apps/odys-demo/post_episode.sh (integration lane; recorded path + sha256 when present)",
+     "q1": "VALID | INVALID | INDETERMINATE (did the experiment work?)",
+     "q2": "ADMIT | REFUSE (scientific use)",
+     "records": "EPISODE-SCIENCE-RECORDS.jsonl",
+     "sample_rule": "a scientific sample is a catalog GO use whose record has q1 VALID and q2 ADMIT; nothing else counts",
+     "schema": "odys.factory.v2.episode-science.v1",
+     "source": "~/odys-integration odys/product-2 @ 451611d8 (standalone tool)",
+     "tool": "ops/factory/v2/tools/episode_science.py"
+    },
+    "verdict": "independent sealed lifecycle verdict per episode (VALID or not)"
+   },
+   "executor": {
+    "actuators": [
+     "F-PG-LOCK-CONTENTION"
+    ],
+    "params": {
+     "F-PG-LOCK-CONTENTION": {
+      "hold_ms": 240000,
+      "lock_rows": 1
+     }
+    },
+    "pre_injection_gate": false,
+    "shape": "E2",
+    "token": null
+   },
+   "identity": {
+    "members": [
+     "F04"
+    ],
+    "relationship": null,
+    "scenario_identity": "V2-F04:E2",
+    "supersedes": null
+   },
+   "kind": "family",
+   "provider_consent": {
+    "actuators": [],
+    "required": false,
+    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+   },
+   "recovery_cleanup": {
+    "application_remediation": {
+     "F04": "none"
+    },
+    "cleanup": "lifecycle CLEANUP always runs; next episode only after CLEAN + namespace absent (campaign.py); unsafe cleanup STOPs the campaign",
+    "experiment_restoration": "ON (rule G)"
+   },
+   "release": {
+    "binding": "TABLE",
+    "revision": "f38adc3806a9a6f25007f8bdfbb67881e1d225ad"
+   },
+   "restrictions": [
+    {
+     "enforced_by": "rules/f04_bounded_lock.py (digest bound below), f04_governance.launch_problems, f04_governance.authority_problems, family_inputs.build",
+     "id": "F04-BOUNDED-LOCK",
+     "rule": "one E2 fault, hold_ms 240000, lock_rows 1, lock_timeout 400 ms on every target datastore, bounded-lock edge policy, PG route portforward, operator = the authorization approver"
+    }
+   ],
+   "rule_sha256": "5de287b52abeba4a305057d142a303ff118ef45113703a607391767e3bbe9536",
+   "runtime_image": "sha256:77e2d64f3413be641d585d9b6c257f431f078ca73e83baf13a7cd0dc672b6a1e",
+   "safety": {
+    "guard_pin_sha256": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+    "limits": "guard compiled ceilings + adopted policy, by reference; never stated or raised here",
+    "policy": "the adopted approved/POLICY-*.ADOPTED.json, bound by sha256 in the authorization",
+    "traffic_share": 0.5
+   },
+   "scenario": "F04",
+   "seed": {
+    "enforced_by": "planner.select / consumed_seeds / seed_go_problems / record_go_consumption",
+    "rule": "odys.factory.v2.seed-stream.v1: fresh per selection, never reused, CONSUMED at the runner GO"
+   },
+   "status": "SUPPORTED"
+  },
+  "F05": {
+   "budget": {
+    "counts": "runner GO uses (catalog ledger); plan-only never counts",
+    "science_samples": "q1 VALID and q2 ADMIT only (EPISODE_SCIENCE.sample_rule)",
+    "source": "the adopted catalog authorization scenarios.F05 (launch_budget, cooldown_s)"
+   },
+   "contract_sha256": "ce5a7c0a1311f64e63083f613ee3d04332dedfd428fe93951e4ef79dc0cd4954",
+   "evaluation": {
+    "episode_science": {
+     "post_seal_hook": "apps/odys-demo/post_episode.sh (integration lane; recorded path + sha256 when present)",
+     "q1": "VALID | INVALID | INDETERMINATE (did the experiment work?)",
+     "q2": "ADMIT | REFUSE (scientific use)",
+     "records": "EPISODE-SCIENCE-RECORDS.jsonl",
+     "sample_rule": "a scientific sample is a catalog GO use whose record has q1 VALID and q2 ADMIT; nothing else counts",
+     "schema": "odys.factory.v2.episode-science.v1",
+     "source": "~/odys-integration odys/product-2 @ 451611d8 (standalone tool)",
+     "tool": "ops/factory/v2/tools/episode_science.py"
+    },
+    "verdict": "independent sealed lifecycle verdict per episode (VALID or not)"
+   },
+   "executor": {
+    "actuators": [
+     "F-REDIS-LATENCY"
+    ],
+    "params": {
+     "F-REDIS-LATENCY": {
+      "latency_ms": 400
+     }
+    },
+    "pre_injection_gate": false,
+    "shape": "E2",
+    "token": null
+   },
+   "identity": {
+    "members": [
+     "F05"
+    ],
+    "relationship": null,
+    "scenario_identity": "V2-F05:E2",
+    "supersedes": null
+   },
+   "kind": "family",
+   "provider_consent": {
+    "actuators": [],
+    "required": false,
+    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+   },
+   "recovery_cleanup": {
+    "application_remediation": {
+     "F05": "none"
+    },
+    "cleanup": "lifecycle CLEANUP always runs; next episode only after CLEAN + namespace absent (campaign.py); unsafe cleanup STOPs the campaign",
+    "experiment_restoration": "ON (rule G)"
+   },
+   "release": {
+    "binding": "TABLE",
+    "revision": "f38adc3806a9a6f25007f8bdfbb67881e1d225ad"
+   },
+   "restrictions": [],
+   "runtime_image": "sha256:77e2d64f3413be641d585d9b6c257f431f078ca73e83baf13a7cd0dc672b6a1e",
+   "safety": {
+    "guard_pin_sha256": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+    "limits": "guard compiled ceilings + adopted policy, by reference; never stated or raised here",
+    "policy": "the adopted approved/POLICY-*.ADOPTED.json, bound by sha256 in the authorization",
+    "traffic_share": 0.5
+   },
+   "scenario": "F05",
+   "seed": {
+    "enforced_by": "planner.select / consumed_seeds / seed_go_problems / record_go_consumption",
+    "rule": "odys.factory.v2.seed-stream.v1: fresh per selection, never reused, CONSUMED at the runner GO"
+   },
+   "status": "SUPPORTED"
+  },
+  "F06": {
+   "budget": {
+    "counts": "runner GO uses (catalog ledger); plan-only never counts",
+    "science_samples": "q1 VALID and q2 ADMIT only (EPISODE_SCIENCE.sample_rule)",
+    "source": "the adopted catalog authorization scenarios.F06 (launch_budget, cooldown_s)"
+   },
+   "contract_sha256": "12e9cbdc45b9750019d022fc703184bb479087760c12169ad6590dec9340228c",
+   "evaluation": {
+    "episode_science": {
+     "post_seal_hook": "apps/odys-demo/post_episode.sh (integration lane; recorded path + sha256 when present)",
+     "q1": "VALID | INVALID | INDETERMINATE (did the experiment work?)",
+     "q2": "ADMIT | REFUSE (scientific use)",
+     "records": "EPISODE-SCIENCE-RECORDS.jsonl",
+     "sample_rule": "a scientific sample is a catalog GO use whose record has q1 VALID and q2 ADMIT; nothing else counts",
+     "schema": "odys.factory.v2.episode-science.v1",
+     "source": "~/odys-integration odys/product-2 @ 451611d8 (standalone tool)",
+     "tool": "ops/factory/v2/tools/episode_science.py"
+    },
+    "verdict": "independent sealed lifecycle verdict per episode (VALID or not)"
+   },
+   "executor": {
+    "actuators": [
+     "F-BAD-DEPLOY"
+    ],
+    "params": {
+     "F-BAD-DEPLOY": {
+      "bad_variant": 1,
+      "restore_on_recover": 1
+     }
+    },
+    "pre_injection_gate": false,
+    "shape": "E2",
+    "token": null
+   },
+   "identity": {
+    "members": [
+     "F06"
+    ],
+    "relationship": null,
+    "scenario_identity": "V2-F06:E2",
+    "supersedes": null
+   },
+   "kind": "family",
+   "provider_consent": {
+    "actuators": [],
+    "required": false,
+    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+   },
+   "reason": "operator directive: no F06-bearing experiment under guard v4 (GUARD-V5-RELEASE-CANDIDATE.md :11, IC1-GUARD-ADJUDICATION); guard v5 changes arena/internal/factory/guardbridge (a build); the bad-image records (f06/IMAGE-VERIFY) bind 72427b7 / image 85a3c4d4 and must be re-made on the new release",
+   "reason_class": "RELEASE_CHANGE_REQUIRED",
+   "recovery_cleanup": {
+    "application_remediation": {
+     "F06": "rollout_undo"
+    },
+    "cleanup": "lifecycle CLEANUP always runs; next episode only after CLEAN + namespace absent (campaign.py); unsafe cleanup STOPs the campaign",
+    "experiment_restoration": "ON (rule G)"
+   },
+   "release": {
+    "binding": null,
+    "revision": "f38adc3806a9a6f25007f8bdfbb67881e1d225ad"
+   },
+   "restrictions": [
+    {
+     "enforced_by": "planner.f06_problems, planner.bad_deploy_allow, the guard",
+     "id": "F06-BAD-IMAGE",
+     "rule": "DEF-010 strict swap to the verified bad-v1 image only (IMAGE-VERIFY / NODES-VERIFY of this release); guard allowlist exactly as today; never a general image change"
+    }
+   ],
+   "runtime_image": "sha256:77e2d64f3413be641d585d9b6c257f431f078ca73e83baf13a7cd0dc672b6a1e",
+   "safety": {
+    "guard_pin_sha256": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+    "limits": "guard compiled ceilings + adopted policy, by reference; never stated or raised here",
+    "policy": "the adopted approved/POLICY-*.ADOPTED.json, bound by sha256 in the authorization",
+    "traffic_share": 0.5
+   },
+   "scenario": "F06",
+   "seed": {
+    "enforced_by": "planner.select / consumed_seeds / seed_go_problems / record_go_consumption",
+    "rule": "odys.factory.v2.seed-stream.v1: fresh per selection, never reused, CONSUMED at the runner GO"
+   },
+   "status": "UNSUPPORTED_ON_RELEASE"
+  },
+  "F07": {
+   "budget": {
+    "counts": "runner GO uses (catalog ledger); plan-only never counts",
+    "science_samples": "q1 VALID and q2 ADMIT only (EPISODE_SCIENCE.sample_rule)",
+    "source": "the adopted catalog authorization scenarios.F07 (launch_budget, cooldown_s)"
+   },
+   "contract_sha256": "b9ab18f6ede959aa248e9cfac7ff97fc5b837628a7affc0e2b16b99c1757a72f",
+   "evaluation": {
+    "episode_science": {
+     "post_seal_hook": "apps/odys-demo/post_episode.sh (integration lane; recorded path + sha256 when present)",
+     "q1": "VALID | INVALID | INDETERMINATE (did the experiment work?)",
+     "q2": "ADMIT | REFUSE (scientific use)",
+     "records": "EPISODE-SCIENCE-RECORDS.jsonl",
+     "sample_rule": "a scientific sample is a catalog GO use whose record has q1 VALID and q2 ADMIT; nothing else counts",
+     "schema": "odys.factory.v2.episode-science.v1",
+     "source": "~/odys-integration odys/product-2 @ 451611d8 (standalone tool)",
+     "tool": "ops/factory/v2/tools/episode_science.py"
+    },
+    "verdict": "independent sealed lifecycle verdict per episode (VALID or not)"
+   },
+   "executor": {
+    "actuators": [
+     "F-KAFKA-CONSUMER-SLOWDOWN"
+    ],
+    "params": {
+     "F-KAFKA-CONSUMER-SLOWDOWN": {
+      "partition": -1
+     }
+    },
+    "pre_injection_gate": false,
+    "shape": "E2",
+    "token": null
+   },
+   "identity": {
+    "members": [
+     "F07"
+    ],
+    "relationship": null,
+    "scenario_identity": "V2-F07:E2",
+    "supersedes": null
+   },
+   "kind": "family",
+   "note": "deploy-time Kafka deadline non-answer can invalidate an episode before injection (fix 8ec1a9ff unbuilt)",
+   "provider_consent": {
+    "actuators": [
+     "F-KAFKA-CONSUMER-SLOWDOWN"
+    ],
+    "required": true,
+    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+   },
+   "recovery_cleanup": {
+    "application_remediation": {
+     "F07": "restart_workload"
+    },
+    "cleanup": "lifecycle CLEANUP always runs; next episode only after CLEAN + namespace absent (campaign.py); unsafe cleanup STOPs the campaign",
+    "experiment_restoration": "ON (rule G)"
+   },
+   "release": {
+    "binding": "TABLE",
+    "revision": "f38adc3806a9a6f25007f8bdfbb67881e1d225ad"
+   },
+   "restrictions": [
+    {
+     "enforced_by": "planner.offer_problem, family_inputs.build, campaign.scope_problems",
+     "id": "PROVIDER-OPT-IN",
+     "rule": "explicit --provider-opt-in <operator> per invocation"
+    }
+   ],
+   "runtime_image": "sha256:77e2d64f3413be641d585d9b6c257f431f078ca73e83baf13a7cd0dc672b6a1e",
+   "safety": {
+    "guard_pin_sha256": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+    "limits": "guard compiled ceilings + adopted policy, by reference; never stated or raised here",
+    "policy": "the adopted approved/POLICY-*.ADOPTED.json, bound by sha256 in the authorization",
+    "traffic_share": 0.5
+   },
+   "scenario": "F07",
+   "seed": {
+    "enforced_by": "planner.select / consumed_seeds / seed_go_problems / record_go_consumption",
+    "rule": "odys.factory.v2.seed-stream.v1: fresh per selection, never reused, CONSUMED at the runner GO"
+   },
+   "status": "SUPPORTED"
+  },
+  "F08": {
+   "budget": {
+    "counts": "runner GO uses (catalog ledger); plan-only never counts",
+    "science_samples": "q1 VALID and q2 ADMIT only (EPISODE_SCIENCE.sample_rule)",
+    "source": "the adopted catalog authorization scenarios.F08 (launch_budget, cooldown_s)"
+   },
+   "contract_sha256": "869315f8fdf12d78571fa65650740bf980069c4805f8a6151eaec9292b74fba9",
+   "evaluation": {
+    "episode_science": {
+     "post_seal_hook": "apps/odys-demo/post_episode.sh (integration lane; recorded path + sha256 when present)",
+     "q1": "VALID | INVALID | INDETERMINATE (did the experiment work?)",
+     "q2": "ADMIT | REFUSE (scientific use)",
+     "records": "EPISODE-SCIENCE-RECORDS.jsonl",
+     "sample_rule": "a scientific sample is a catalog GO use whose record has q1 VALID and q2 ADMIT; nothing else counts",
+     "schema": "odys.factory.v2.episode-science.v1",
+     "source": "~/odys-integration odys/product-2 @ 451611d8 (standalone tool)",
+     "tool": "ops/factory/v2/tools/episode_science.py"
+    },
+    "verdict": "independent sealed lifecycle verdict per episode (VALID or not)"
+   },
+   "executor": {
+    "actuators": [
+     "F-RABBIT-CONSUMER-SLOWDOWN"
+    ],
+    "params": {
+     "F-RABBIT-CONSUMER-SLOWDOWN": {
+      "delay_ms": 1000
+     }
+    },
+    "pre_injection_gate": false,
+    "shape": "E2",
+    "token": null
+   },
+   "identity": {
+    "members": [
+     "F08"
+    ],
+    "relationship": null,
+    "scenario_identity": "V2-F08:E2",
+    "supersedes": null
+   },
+   "kind": "family",
+   "provider_consent": {
+    "actuators": [
+     "F-RABBIT-CONSUMER-SLOWDOWN"
+    ],
+    "required": true,
+    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+   },
+   "recovery_cleanup": {
+    "application_remediation": {
+     "F08": "restart_workload"
+    },
+    "cleanup": "lifecycle CLEANUP always runs; next episode only after CLEAN + namespace absent (campaign.py); unsafe cleanup STOPs the campaign",
+    "experiment_restoration": "ON (rule G)"
+   },
+   "release": {
+    "binding": "TABLE",
+    "revision": "f38adc3806a9a6f25007f8bdfbb67881e1d225ad"
+   },
+   "restrictions": [
+    {
+     "enforced_by": "planner.offer_problem, family_inputs.build, campaign.scope_problems",
+     "id": "PROVIDER-OPT-IN",
+     "rule": "explicit --provider-opt-in <operator> per invocation"
+    }
+   ],
+   "runtime_image": "sha256:77e2d64f3413be641d585d9b6c257f431f078ca73e83baf13a7cd0dc672b6a1e",
+   "safety": {
+    "guard_pin_sha256": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+    "limits": "guard compiled ceilings + adopted policy, by reference; never stated or raised here",
+    "policy": "the adopted approved/POLICY-*.ADOPTED.json, bound by sha256 in the authorization",
+    "traffic_share": 0.5
+   },
+   "scenario": "F08",
+   "seed": {
+    "enforced_by": "planner.select / consumed_seeds / seed_go_problems / record_go_consumption",
+    "rule": "odys.factory.v2.seed-stream.v1: fresh per selection, never reused, CONSUMED at the runner GO"
+   },
+   "status": "SUPPORTED"
+  },
+  "F09": {
+   "budget": {
+    "counts": "runner GO uses (catalog ledger); plan-only never counts",
+    "science_samples": "q1 VALID and q2 ADMIT only (EPISODE_SCIENCE.sample_rule)",
+    "source": "the adopted catalog authorization scenarios.F09 (launch_budget, cooldown_s)"
+   },
+   "contract_sha256": "78116e7b4b7602b559eee8e464fa0f4ce9727071b26cd107687ef451858af3de",
+   "evaluation": {
+    "episode_science": {
+     "post_seal_hook": "apps/odys-demo/post_episode.sh (integration lane; recorded path + sha256 when present)",
+     "q1": "VALID | INVALID | INDETERMINATE (did the experiment work?)",
+     "q2": "ADMIT | REFUSE (scientific use)",
+     "records": "EPISODE-SCIENCE-RECORDS.jsonl",
+     "sample_rule": "a scientific sample is a catalog GO use whose record has q1 VALID and q2 ADMIT; nothing else counts",
+     "schema": "odys.factory.v2.episode-science.v1",
+     "source": "~/odys-integration odys/product-2 @ 451611d8 (standalone tool)",
+     "tool": "ops/factory/v2/tools/episode_science.py"
+    },
+    "verdict": "independent sealed lifecycle verdict per episode (VALID or not)"
+   },
+   "executor": {
+    "actuators": [
+     "F-MINIO-LATENCY"
+    ],
+    "params": {
+     "F-MINIO-LATENCY": {
+      "latency_ms": 300
+     }
+    },
+    "pre_injection_gate": false,
+    "shape": "E2",
+    "token": null
+   },
+   "identity": {
+    "members": [
+     "F09"
+    ],
+    "relationship": null,
+    "scenario_identity": "V2-F09:E2",
+    "supersedes": null
+   },
+   "kind": "family",
+   "provider_consent": {
+    "actuators": [
+     "F-MINIO-LATENCY"
+    ],
+    "required": true,
+    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+   },
+   "recovery_cleanup": {
+    "application_remediation": {
+     "F09": "none"
+    },
+    "cleanup": "lifecycle CLEANUP always runs; next episode only after CLEAN + namespace absent (campaign.py); unsafe cleanup STOPs the campaign",
+    "experiment_restoration": "ON (rule G)"
+   },
+   "release": {
+    "binding": "TABLE",
+    "revision": "f38adc3806a9a6f25007f8bdfbb67881e1d225ad"
+   },
+   "restrictions": [
+    {
+     "enforced_by": "planner.offer_problem, family_inputs.build, campaign.scope_problems",
+     "id": "PROVIDER-OPT-IN",
+     "rule": "explicit --provider-opt-in <operator> per invocation"
+    }
+   ],
+   "runtime_image": "sha256:77e2d64f3413be641d585d9b6c257f431f078ca73e83baf13a7cd0dc672b6a1e",
+   "safety": {
+    "guard_pin_sha256": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+    "limits": "guard compiled ceilings + adopted policy, by reference; never stated or raised here",
+    "policy": "the adopted approved/POLICY-*.ADOPTED.json, bound by sha256 in the authorization",
+    "traffic_share": 0.5
+   },
+   "scenario": "F09",
+   "seed": {
+    "enforced_by": "planner.select / consumed_seeds / seed_go_problems / record_go_consumption",
+    "rule": "odys.factory.v2.seed-stream.v1: fresh per selection, never reused, CONSUMED at the runner GO"
+   },
+   "status": "SUPPORTED"
+  },
+  "IC-1": {
+   "budget": {
+    "counts": "runner GO uses (catalog ledger); plan-only never counts",
+    "science_samples": "q1 VALID and q2 ADMIT only (EPISODE_SCIENCE.sample_rule)",
+    "source": "the adopted catalog authorization scenarios.IC-1 (launch_budget, cooldown_s)"
+   },
+   "contract_sha256": "fda45599e3f91ef82cce20a4df387641cfde0ebdea58d3dfc95557c798449c21",
+   "evaluation": {
+    "episode_science": {
+     "post_seal_hook": "apps/odys-demo/post_episode.sh (integration lane; recorded path + sha256 when present)",
+     "q1": "VALID | INVALID | INDETERMINATE (did the experiment work?)",
+     "q2": "ADMIT | REFUSE (scientific use)",
+     "records": "EPISODE-SCIENCE-RECORDS.jsonl",
+     "sample_rule": "a scientific sample is a catalog GO use whose record has q1 VALID and q2 ADMIT; nothing else counts",
+     "schema": "odys.factory.v2.episode-science.v1",
+     "source": "~/odys-integration odys/product-2 @ 451611d8 (standalone tool)",
+     "tool": "ops/factory/v2/tools/episode_science.py"
+    },
+    "verdict": "independent sealed lifecycle verdict per episode (VALID or not)"
+   },
+   "executor": {
+    "actuators": [
+     "F-ERROR-RATE",
+     "F-BAD-DEPLOY"
+    ],
+    "params": {
+     "F-BAD-DEPLOY": {
+      "bad_variant": 1,
+      "restore_on_recover": 1
+     },
+     "F-ERROR-RATE": {
+      "error_ppm": 500000
+     }
+    },
+    "pre_injection_gate": false,
+    "shape": "E3",
+    "token": null
+   },
+   "identity": {
+    "members": [
+     "F03",
+     "F06"
+    ],
+    "relationship": "independent",
+    "scenario_identity": "V2-IC-1:F03+F06/v1",
+    "supersedes": null
+   },
+   "kind": "compound",
+   "provider_consent": {
+    "actuators": [],
+    "required": false,
+    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+   },
+   "reason": "its F06 member: guard v5 release + a bad image verified on that release (as F06)",
+   "reason_class": "RELEASE_CHANGE_REQUIRED",
+   "recovery_cleanup": {
+    "application_remediation": {
+     "F03": "restart_workload",
+     "F06": "rollout_undo"
+    },
+    "cleanup": "lifecycle CLEANUP always runs; next episode only after CLEAN + namespace absent (campaign.py); unsafe cleanup STOPs the campaign",
+    "experiment_restoration": "ON (rule G)"
+   },
+   "release": {
+    "binding": null,
+    "revision": "f38adc3806a9a6f25007f8bdfbb67881e1d225ad"
+   },
+   "restrictions": [
+    {
+     "enforced_by": "planner.judge_compound",
+     "id": "RELATION",
+     "rule": "planner.relation_problem (same service refused; independent: structurally independent non-entry services; causal: effect = cause or its direct callee)"
+    },
+    {
+     "enforced_by": "planner.f06_problems, planner.bad_deploy_allow, the guard",
+     "id": "F06-BAD-IMAGE",
+     "rule": "DEF-010 strict swap to the verified bad-v1 image only (IMAGE-VERIFY / NODES-VERIFY of this release); guard allowlist exactly as today; never a general image change"
+    }
+   ],
+   "runtime_image": "sha256:77e2d64f3413be641d585d9b6c257f431f078ca73e83baf13a7cd0dc672b6a1e",
+   "safety": {
+    "guard_pin_sha256": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+    "limits": "guard compiled ceilings + adopted policy, by reference; never stated or raised here",
+    "policy": "the adopted approved/POLICY-*.ADOPTED.json, bound by sha256 in the authorization",
+    "traffic_share": 0.5
+   },
+   "scenario": "IC-1",
+   "seed": {
+    "enforced_by": "planner.select / consumed_seeds / seed_go_problems / record_go_consumption",
+    "rule": "odys.factory.v2.seed-stream.v1: fresh per selection, never reused, CONSUMED at the runner GO"
+   },
+   "status": "UNSUPPORTED_ON_RELEASE"
+  },
+  "IC-2v2": {
+   "budget": {
+    "counts": "runner GO uses (catalog ledger); plan-only never counts",
+    "science_samples": "q1 VALID and q2 ADMIT only (EPISODE_SCIENCE.sample_rule)",
+    "source": "the adopted catalog authorization scenarios.IC-2v2 (launch_budget, cooldown_s)"
+   },
+   "contract_sha256": "8ca5e5ffb73817e6bdc02340217ab91f7c6dc4b3352e71e2a854b9f5f07aabdf",
+   "evaluation": {
+    "episode_science": {
+     "post_seal_hook": "apps/odys-demo/post_episode.sh (integration lane; recorded path + sha256 when present)",
+     "q1": "VALID | INVALID | INDETERMINATE (did the experiment work?)",
+     "q2": "ADMIT | REFUSE (scientific use)",
+     "records": "EPISODE-SCIENCE-RECORDS.jsonl",
+     "sample_rule": "a scientific sample is a catalog GO use whose record has q1 VALID and q2 ADMIT; nothing else counts",
+     "schema": "odys.factory.v2.episode-science.v1",
+     "source": "~/odys-integration odys/product-2 @ 451611d8 (standalone tool)",
+     "tool": "ops/factory/v2/tools/episode_science.py"
+    },
+    "recovery": {
+     "adoption": "approved/EVAL-COMPOUND-RECOVERY-V1.ADOPTED.json",
+     "contract_id": "odys.factory.v2.compound-recovery.v1",
+     "contract_sha256": "d1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07",
+     "revision": "r2"
+    },
+    "verdict": "independent sealed lifecycle verdict per episode (VALID or not)"
+   },
+   "executor": {
+    "actuators": [
+     "F-ERROR-RATE",
+     "F-POD-CRASH"
+    ],
+    "params": {
+     "F-ERROR-RATE": {
+      "error_ppm": 500000
+     },
+     "F-POD-CRASH": {
+      "pod_count": 1
+     }
+    },
+    "pre_injection_gate": false,
+    "shape": "E3",
+    "token": "E3/v10"
+   },
+   "identity": {
+    "members": [
+     "F03",
+     "F01"
+    ],
+    "relationship": "independent",
+    "scenario_identity": "V2-IC-2:F03+F01/v2",
+    "supersedes": "V2-IC-2:F03+F01/v1"
+   },
+   "kind": "compound",
+   "provider_consent": {
+    "actuators": [],
+    "required": false,
+    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+   },
+   "recovery_cleanup": {
+    "application_remediation": {
+     "F01": "platform_self_heal",
+     "F03": "restart_workload"
+    },
+    "cleanup": "lifecycle CLEANUP always runs; next episode only after CLEAN + namespace absent (campaign.py); unsafe cleanup STOPs the campaign",
+    "experiment_restoration": "ON (rule G)"
+   },
+   "release": {
+    "binding": "CATALOG",
+    "equivalent_to": "72427b77eb70b2c86df32ba21b2e254eab12db0c",
+    "evidence": "source_identity (catalog release block)",
+    "revision": "f38adc3806a9a6f25007f8bdfbb67881e1d225ad"
+   },
+   "restrictions": [
+    {
+     "enforced_by": "planner.judge_compound",
+     "id": "RELATION",
+     "rule": "planner.relation_problem (same service refused; independent: structurally independent non-entry services; causal: effect = cause or its direct callee)"
+    },
+    {
+     "enforced_by": "family_inputs.build",
+     "id": "MEMBER-ORDER",
+     "rule": "non-F01 first, F-POD-CRASH second"
+    },
+    {
+     "enforced_by": "that branch, when merged",
+     "id": "F01-OBSERVABILITY",
+     "rule": "referenced, not duplicated: branch factory-f01-observability-rule",
+     "status": "PENDING_MERGE"
+    }
+   ],
+   "runtime_image": "sha256:77e2d64f3413be641d585d9b6c257f431f078ca73e83baf13a7cd0dc672b6a1e",
+   "safety": {
+    "guard_pin_sha256": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+    "limits": "guard compiled ceilings + adopted policy, by reference; never stated or raised here",
+    "policy": "the adopted approved/POLICY-*.ADOPTED.json, bound by sha256 in the authorization",
+    "traffic_share": 0.6666666666666666
+   },
+   "scenario": "IC-2v2",
+   "seed": {
+    "enforced_by": "planner.select / consumed_seeds / seed_go_problems / record_go_consumption",
+    "rule": "odys.factory.v2.seed-stream.v1: fresh per selection, never reused, CONSUMED at the runner GO"
+   },
+   "status": "SUPPORTED"
+  },
+  "QW-1v2": {
+   "budget": {
+    "counts": "runner GO uses (catalog ledger); plan-only never counts",
+    "science_samples": "q1 VALID and q2 ADMIT only (EPISODE_SCIENCE.sample_rule)",
+    "source": "the adopted catalog authorization scenarios.QW-1v2 (launch_budget, cooldown_s)"
+   },
+   "contract_sha256": "949d21de2e2c89fb9b5794fca4cb9ccad9a676111b58ccf83eb7ea2e5e1c86d9",
+   "evaluation": {
+    "episode_science": {
+     "post_seal_hook": "apps/odys-demo/post_episode.sh (integration lane; recorded path + sha256 when present)",
+     "q1": "VALID | INVALID | INDETERMINATE (did the experiment work?)",
+     "q2": "ADMIT | REFUSE (scientific use)",
+     "records": "EPISODE-SCIENCE-RECORDS.jsonl",
+     "sample_rule": "a scientific sample is a catalog GO use whose record has q1 VALID and q2 ADMIT; nothing else counts",
+     "schema": "odys.factory.v2.episode-science.v1",
+     "source": "~/odys-integration odys/product-2 @ 451611d8 (standalone tool)",
+     "tool": "ops/factory/v2/tools/episode_science.py"
+    },
+    "recovery": {
+     "adoption": "approved/EVAL-COMPOUND-RECOVERY-V1.ADOPTED.json",
+     "contract_id": "odys.factory.v2.compound-recovery.v1",
+     "contract_sha256": "d1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07",
+     "revision": "r2"
+    },
+    "verdict": "independent sealed lifecycle verdict per episode (VALID or not)"
+   },
+   "executor": {
+    "actuators": [
+     "F-KAFKA-CONSUMER-SLOWDOWN",
+     "F-POD-CRASH"
+    ],
+    "params": {
+     "F-KAFKA-CONSUMER-SLOWDOWN": {
+      "partition": -1
+     },
+     "F-POD-CRASH": {
+      "pod_count": 1
+     }
+    },
+    "pre_injection_gate": false,
+    "shape": "E4",
+    "token": "E4/v11"
+   },
+   "identity": {
+    "members": [
+     "F07",
+     "F01"
+    ],
+    "relationship": "causal_chain",
+    "scenario_identity": "V2-QW-1:F07>F01/v2",
+    "supersedes": "V2-QW-1:F07>F01/v1"
+   },
+   "kind": "compound",
+   "note": "deploy-time Kafka deadline non-answer can invalidate an episode before injection (fix 8ec1a9ff unbuilt; ep-5e0001735e5e5e5e5e5e INVALID, ep-5e00012a5e5e5e5e5e5e VALID on 72427b7)",
+   "provider_consent": {
+    "actuators": [
+     "F-KAFKA-CONSUMER-SLOWDOWN"
+    ],
+    "required": true,
+    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+   },
+   "recovery_cleanup": {
+    "application_remediation": {
+     "F01": "platform_self_heal",
+     "F07": "restart_workload"
+    },
+    "cleanup": "lifecycle CLEANUP always runs; next episode only after CLEAN + namespace absent (campaign.py); unsafe cleanup STOPs the campaign",
+    "experiment_restoration": "ON (rule G)"
+   },
+   "release": {
+    "binding": "CATALOG",
+    "equivalent_to": "72427b77eb70b2c86df32ba21b2e254eab12db0c",
+    "evidence": "source_identity (catalog release block)",
+    "revision": "f38adc3806a9a6f25007f8bdfbb67881e1d225ad"
+   },
+   "restrictions": [
+    {
+     "enforced_by": "planner.judge_compound",
+     "id": "RELATION",
+     "rule": "planner.relation_problem (same service refused; independent: structurally independent non-entry services; causal: effect = cause or its direct callee)"
+    },
+    {
+     "enforced_by": "family_inputs.build",
+     "id": "MEMBER-ORDER",
+     "rule": "non-F01 first, F-POD-CRASH second"
+    },
+    {
+     "enforced_by": "that branch, when merged",
+     "id": "F01-OBSERVABILITY",
+     "rule": "referenced, not duplicated: branch factory-f01-observability-rule",
+     "status": "PENDING_MERGE"
+    },
+    {
+     "enforced_by": "planner.offer_problem, family_inputs.build, campaign.scope_problems",
+     "id": "PROVIDER-OPT-IN",
+     "rule": "explicit --provider-opt-in <operator> per invocation"
+    }
+   ],
+   "runtime_image": "sha256:77e2d64f3413be641d585d9b6c257f431f078ca73e83baf13a7cd0dc672b6a1e",
+   "safety": {
+    "guard_pin_sha256": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+    "limits": "guard compiled ceilings + adopted policy, by reference; never stated or raised here",
+    "policy": "the adopted approved/POLICY-*.ADOPTED.json, bound by sha256 in the authorization",
+    "traffic_share": 0.5
+   },
+   "scenario": "QW-1v2",
+   "seed": {
+    "enforced_by": "planner.select / consumed_seeds / seed_go_problems / record_go_consumption",
+    "rule": "odys.factory.v2.seed-stream.v1: fresh per selection, never reused, CONSUMED at the runner GO"
+   },
+   "status": "SUPPORTED"
+  }
+ },
+ "generated_from": {
+  "families_registry_sha256": "7405f2bf2ee33e1d486a4c26ae28edbb1d35eb4daa58ac0f669129d91e9f141b",
+  "generator": "ops/factory/v2/catalog.py build",
+  "planner_compounds_sha256": "6c53a9090a0636c5fe587160276548f67846e317654346f19f6912f19fe65f14",
+  "planner_families_sha256": "17ded3a7f16260cb8f042757c9c17303c928f8ef3182aa0a212308981ef0594d"
+ },
+ "release": {
+  "candidate_sha256": "f65bda4cbe6a7a62baffae11c10de76103d7aa3100b62ff0dd9dea74d15bd2c3",
+  "equivalent_to": "72427b77eb70b2c86df32ba21b2e254eab12db0c",
+  "guard_pin_sha256": "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102",
+  "release_id": "f38adc3-DUAL-CADENCE-EXACT-STAGE-R2-RELEASE-CANDIDATE",
+  "revision": "f38adc3806a9a6f25007f8bdfbb67881e1d225ad",
+  "runtime_image": {
+   "digest": "sha256:77e2d64f3413be641d585d9b6c257f431f078ca73e83baf13a7cd0dc672b6a1e",
+   "repository": "localhost/arena-runtime"
+  },
+  "source_differs": {
+   "arena/cmd/arena-gate": "brain_plane_5s.go (new), dataset.go, dataset_dual_cadence.go (new), run.go: BRAIN_5S control and dataset fields; factoryrun.go / pre_injection_gate.go identical",
+   "arena/internal/brainexport": "brainexport.go",
+   "arena/internal/brainview": "brain5s.go, plane5s_status.go (new), logs.go, metrics.go, traces.go, validate.go",
+   "arena/internal/dataset": "brainview5s.go (new), manifest.go",
+   "arena/internal/episodeharness": "dual_cadence.go (new), runner.go BRAIN_5S additions",
+   "arena/internal/episodestore": "store_dual_cadence.go (new), store.go, archive.go",
+   "arena/internal/liveenv": "dual_cadence.go (new), collect.go, liveenv.go, production.go",
+   "arena/internal/liveworld": "dual-cadence exact-stage files (episode_dual_cadence.go new, episode_finalize*.go, episode_telemetry.go)",
+   "inert_for_compounds": "HYPOTHESIS: the changes are gated by ARENA_BRAIN_PLANE_5S=on or add BRAIN_5S fields; not verified by a compound run on f38adc38"
+  },
+  "source_identity": {
+   "arena/cmd/arena-gate/experiment_v2.go": "10b0fde073d5b0bb1f8c8c6c40115b6ff55ba428",
+   "arena/cmd/arena-gate/factory.go": "52d61b55987ad16072b355109b541ddf682c4561",
+   "arena/cmd/arena-gate/factoryrun.go": "4a3a207d4c47c8ac3809f5db5041b797b924e359",
+   "arena/cmd/arena-gate/pre_injection_gate.go": "bc61d5539fcfdd8ee8b57cf3f4aa97d8d81b1523",
+   "arena/cmd/factory-plan": "178a97f0670f7f3bc85aefc6bf106f95d31b2274",
+   "arena/cmd/v2-target": "5bafcb88ba01a8000539798ff9d3b192cebbe55f",
+   "arena/internal/dataset/manifest_causal.go": "b5b992fde6c5ad233b7288b763f53b7b36f7ffac",
+   "arena/internal/dataset/manifest_gate.go": "5025efe3a83f761de18a7bbae1055592e1b31c4d",
+   "arena/internal/episodeharness/compound_e3_member.go": "e37b75ffd2f677ce6ee79fe6e367ae97c3385f99",
+   "arena/internal/episodeharness/compound_e4_causal.go": "c40480077282b90f98be0c1b8057f86eb63ea758",
+   "arena/internal/episodeharness/pre_injection_gate.go": "171ddfe39d7ac4861d6dfdd238ca4fff9478741e",
+   "arena/internal/episodeharness/scenario.go": "3a2c8b1755fa400b1fca08672c630c12b8553e75",
+   "arena/internal/factory": "6b983250745dae5b9efe97a9b95116b07c8c9b14",
+   "arena/internal/fault": "1b49bd87cf84137a55298936cce49d47c9d35535",
+   "arena/internal/worldgen": "9a8be59accc8816400edfab8d0c77298571a23b2"
+  }
+ },
+ "scenario_order": [
+  "F01",
+  "F02",
+  "F03",
+  "F04",
+  "F05",
+  "F06",
+  "F07",
+  "F08",
+  "F09",
+  "DC-1v2",
+  "DC-2v2",
+  "IC-1",
+  "IC-2v2",
+  "QW-1v2"
+ ],
+ "schema": "odys.factory.v2.scenario-catalog.v1"
+}

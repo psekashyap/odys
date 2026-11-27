@@ -1,0 +1,173 @@
+{
+ "action": {
+  "action_id": "a-rollback",
+  "blast_radius": {
+   "pods": 1,
+   "services": 1
+  },
+  "kind": "rollback",
+  "refused": true,
+  "target": "deployment/svc-001"
+ },
+ "approval_sha256": null,
+ "connector_request": null,
+ "content_sha256": "f8d279739e172f891b007882fad2b685026e7dd2e1ecbdb73999726381f6a7fd",
+ "data_state": "SYNTHETIC",
+ "decision_id": "dec-test-rev2-d2",
+ "decision_sha256": "7e204319e8cb02afb7635451fb84ab19ac4ef36ad06f4877e1a66f4c6896ad20",
+ "effective_mode": "SHADOW",
+ "evaluated_at": "2026-01-01T00:06:26Z",
+ "evaluated_at_ts": 1767225987.5,
+ "execution": "NEVER: C0 is not implemented; OBSERVE/SHADOW only",
+ "incident_id": "inc-test-rev2-0001",
+ "ledger": {
+  "seq": 3,
+  "sha256": "949a88c9a6b9278576bd4d972d1bb701da3a02ae391c1ffe86abc6946bdcb3ed"
+ },
+ "mission_control": {
+  "odys.policy.evaluation.v1": {
+   "blast_radius_budget": {
+    "limit": 3,
+    "used": 0
+   },
+   "decision_id": "dec-test-rev2-d2",
+   "policy_id": "synthetic-test-governance",
+   "rules": [
+    {
+     "result": "PASS",
+     "rule_id": "CONTRACT_VALID"
+    },
+    {
+     "result": "PASS",
+     "rule_id": "MODE_ALLOWED"
+    },
+    {
+     "result": "PASS",
+     "rule_id": "DECISION_TTL"
+    },
+    {
+     "result": "PASS",
+     "rule_id": "TARGET_RESOLVABLE"
+    },
+    {
+     "result": "PASS",
+     "rule_id": "ACTION_DEDUP"
+    },
+    {
+     "result": "PASS",
+     "rule_id": "TOKEN_BUCKET_ACTION"
+    },
+    {
+     "result": "PASS",
+     "rule_id": "TOKEN_BUCKET_GLOBAL"
+    },
+    {
+     "result": "PASS",
+     "rule_id": "BLAST_RADIUS"
+    },
+    {
+     "result": "PASS",
+     "rule_id": "COOLDOWN"
+    },
+    {
+     "result": "FAIL",
+     "rule_id": "APPROVAL_REQUIRED"
+    }
+   ]
+  },
+  "odys.safety.budget.v1": [
+   {
+    "budget_id": "synthetic-test-governance:services",
+    "consumed": 0,
+    "limit": 3,
+    "scope": "blast_radius.services",
+    "window": {
+     "from_s": 0,
+     "to_s": 3600
+    }
+   }
+  ]
+ },
+ "policy": {
+  "config_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "policy_id": "synthetic-test-governance",
+  "version": 1
+ },
+ "refusals": [
+  {
+   "detail": "rollback is approval-required (connector APPROVAL_FLOOR ['rollback', 'load_shed']): no human approval was supplied",
+   "rule": "APPROVAL_REQUIRED",
+   "values": {
+    "action": "rollback",
+    "approval_ref": null
+   }
+  }
+ ],
+ "result": "REFUSED",
+ "rules": [
+  {
+   "detail": "ok",
+   "result": "PASS",
+   "rule": "CONTRACT_VALID",
+   "values": {}
+  },
+  {
+   "detail": "ok",
+   "result": "PASS",
+   "rule": "MODE_ALLOWED",
+   "values": {}
+  },
+  {
+   "detail": "ok",
+   "result": "PASS",
+   "rule": "DECISION_TTL",
+   "values": {}
+  },
+  {
+   "detail": "ok",
+   "result": "PASS",
+   "rule": "TARGET_RESOLVABLE",
+   "values": {}
+  },
+  {
+   "detail": "ok",
+   "result": "PASS",
+   "rule": "ACTION_DEDUP",
+   "values": {}
+  },
+  {
+   "detail": "ok",
+   "result": "PASS",
+   "rule": "TOKEN_BUCKET_ACTION",
+   "values": {}
+  },
+  {
+   "detail": "ok",
+   "result": "PASS",
+   "rule": "TOKEN_BUCKET_GLOBAL",
+   "values": {}
+  },
+  {
+   "detail": "ok",
+   "result": "PASS",
+   "rule": "BLAST_RADIUS",
+   "values": {}
+  },
+  {
+   "detail": "ok",
+   "result": "PASS",
+   "rule": "COOLDOWN",
+   "values": {}
+  },
+  {
+   "detail": "rollback is approval-required (connector APPROVAL_FLOOR ['rollback', 'load_shed']): no human approval was supplied",
+   "result": "FAIL",
+   "rule": "APPROVAL_REQUIRED",
+   "values": {
+    "action": "rollback",
+    "approval_ref": null
+   }
+  }
+ ],
+ "schema": "odys.governance.verdict.v1"
+}

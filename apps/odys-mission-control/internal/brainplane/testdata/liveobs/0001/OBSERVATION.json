@@ -1,0 +1,153 @@
+{
+ "brain": {
+  "confidence": {
+   "evidence_grade": "MODERATE",
+   "value": 0.781146
+  },
+  "data_state": "LIVE",
+  "decision_id": "dec-198111ff6b193c8cb24a5eb5",
+  "decision_sha256": "2d4c89b0d998d462bdade505f35e0f49637e07cb81f075da5ca35fe145feb505",
+  "leading_hypothesis": "h-bad-deploy-svc-002",
+  "mode": "OBSERVE",
+  "outcome": "NO_ACTION_NEEDED",
+  "rc": 0,
+  "selected_action_id": null,
+  "wall_s": 0.27
+ },
+ "data_state": "LIVE",
+ "episode_ref": "ep-live-demo",
+ "governance": {
+  "action": null,
+  "connector_status": null,
+  "disposition": "NO_ACTION",
+  "effective_mode": "OBSERVE",
+  "executed": false,
+  "refusals": [
+   {
+    "detail": "decision expired: age 28295871.629 s > decision_ttl_s 600 (decided_at 2026-01-01T00:12:02.700Z, now 2026-11-24T12:09:54Z)",
+    "rule": "DECISION_TTL"
+   }
+  ],
+  "result": "REFUSED"
+ },
+ "models": {
+  "rc": 0,
+  "streams": {
+   "M1": {
+    "parity": "PASS n=13191 max_abs_diff=4.440892098500626e-16 tol={'kind': 'abs', 'value': 1e-09}",
+    "reasons": {
+     "MISSING_FEATURES": 1
+    },
+    "status_counts": {
+     "NOT_SCOREABLE": 1,
+     "SCORED": 0
+    },
+    "view_records": [
+     {
+      "reason": "MISSING_FEATURES",
+      "score_id": "sc:ep-live-demo:VIEW:w000:M1",
+      "window": 0
+     }
+    ]
+   },
+   "M2": {
+    "parity": "PASS n=13191 max_abs_diff=1.1102230246251565e-16 tol={'kind': 'abs', 'value': 1e-09}",
+    "reasons": {
+     "MISSING_FEATURES": 1
+    },
+    "status_counts": {
+     "NOT_SCOREABLE": 1,
+     "SCORED": 0
+    },
+    "view_records": [
+     {
+      "reason": "MISSING_FEATURES",
+      "score_id": "sc:ep-live-demo:VIEW:w000:M2",
+      "window": 0
+     }
+    ]
+   },
+   "M3": {
+    "parity": "PASS n=13191 max_abs_diff=1.3322676295501878e-15 tol={'kind': 'abs_or_rel', 'value': 1e-09}",
+    "reasons": {
+     "MISSING_FEATURES": 1
+    },
+    "status_counts": {
+     "NOT_SCOREABLE": 1,
+     "SCORED": 0
+    },
+    "view_records": [
+     {
+      "reason": "MISSING_FEATURES",
+      "score_id": "sc:ep-live-demo:VIEW:w000:M3",
+      "window": 0
+     }
+    ]
+   },
+   "M4": {
+    "parity": "PASS n=13191 max_abs_diff=0.0 tol={'kind': 'abs', 'value': 1e-06}",
+    "reasons": {
+     "MISSING_FEATURES": 1
+    },
+    "status_counts": {
+     "NOT_SCOREABLE": 1,
+     "SCORED": 0
+    },
+    "view_records": [
+     {
+      "reason": "MISSING_FEATURES",
+      "score_id": "sc:ep-live-demo:VIEW:w000:M4",
+      "window": 0
+     }
+    ]
+   },
+   "M5-D01": {
+    "parity": "M5_SHADOW_COMPUTATIONAL_PARITY (SHADOW scoring only; synthetic computational agreement, NOT historical golden-vector parity; golden parity remains UNVERIFIED: no row-level recorded scores of the fitted D01/D02 models exist in custody (re-checked 2026-11-14: M5-REAL-TRAINING-RESULT.json records fitted_scores_checked_exactly = 30119 per detector, a count with no score values or score digest): TRAINING-EVIDENCE.json, COMPLETION-MANIFEST.json and the fable-diagnostics evidence hold identities, coefficients and counts only, and the adapter-v1.3 results/ fixtures are synthetic or parent-model vectors (not this artifact); a digest over train-eligible rows would need split membership, which lane B may not read): evidence c9a6e5a3a312, reference package f8efd3bc5883",
+    "reasons": {
+     "MISSING_FEATURES": 1
+    },
+    "status_counts": {
+     "NOT_SCOREABLE": 1,
+     "SCORED": 0
+    },
+    "view_records": [
+     {
+      "reason": "MISSING_FEATURES",
+      "score_id": "sc:ep-live-demo:VIEW:w000:M5-D01",
+      "window": 0
+     }
+    ]
+   },
+   "M5-D02": {
+    "parity": "M5_SHADOW_COMPUTATIONAL_PARITY (SHADOW scoring only; synthetic computational agreement, NOT historical golden-vector parity; golden parity remains UNVERIFIED: no row-level recorded scores of the fitted D01/D02 models exist in custody (re-checked 2026-11-14: M5-REAL-TRAINING-RESULT.json records fitted_scores_checked_exactly = 30119 per detector, a count with no score values or score digest): TRAINING-EVIDENCE.json, COMPLETION-MANIFEST.json and the fable-diagnostics evidence hold identities, coefficients and counts only, and the adapter-v1.3 results/ fixtures are synthetic or parent-model vectors (not this artifact); a digest over train-eligible rows would need split membership, which lane B may not read): evidence c9a6e5a3a312, reference package f8efd3bc5883",
+    "reasons": {
+     "MISSING_FEATURES": 1
+    },
+    "status_counts": {
+     "NOT_SCOREABLE": 1,
+     "SCORED": 0
+    },
+    "view_records": [
+     {
+      "reason": "MISSING_FEATURES",
+      "score_id": "sc:ep-live-demo:VIEW:w000:M5-D02",
+      "window": 0
+     }
+    ]
+   }
+  },
+  "wall_s": 4.28
+ },
+ "refusal": null,
+ "schema": "odys.live-observation.v1",
+ "seq": 1,
+ "status": "OK",
+ "view": {
+  "file": "live-0001.brainview.json",
+  "sha256": "732c81933f729625aec34dd224a0da5121666ced81dad2dcc94462492c2827e9"
+ },
+ "window": {
+  "end": "2026-01-01T00:12:00Z",
+  "start": "2026-01-01T00:00:00Z"
+ }
+}

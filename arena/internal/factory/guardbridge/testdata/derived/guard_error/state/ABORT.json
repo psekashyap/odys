@@ -1,0 +1,13 @@
+{
+  "schema": "day8-live02.abort.v1",
+  "step": "D9A5-FIXTURE-GUARD-ERROR",
+  "at": "2026-10-15T03:01:15+00:00",
+  "breaches": {
+    "guard_error": "RuntimeError('stubbed guard internal failure (fixture)')"
+  },
+  "observed": {},
+  "policy": {
+    "interval_s": 15,
+    "consecutive": 2
+  }
+}

@@ -1,0 +1,70 @@
+# Dockerfile.arena-runtime.offline: the arena-runtime image of arena/Dockerfile, built with no network.
+# Identical to arena/Dockerfile except the module source: instead of `RUN go mod download` (the only networked step), the
+# pinned local module cache is copied into the build stage and checked against tools/day9/release/MODCACHE-MANIFEST.sha256
+# with exactly the rule of tools/day9/release/modcache.sh verify (no symlinks; sha256 of the sorted per-file sha256 list
+# equals the manifest's sha256). The cache holds the BUILD CLOSURE only, so `go mod verify` (which needs every module in
+# go.sum) cannot be used here (defect D2); `go build` with GOPROXY=off still checks go.sum for every module it loads.
+# Every build command, flag, label and the final stage are the ones of arena/Dockerfile (GOFLAGS=-mod=readonly is go build's
+# default). Build context (assembled by `cli.py setup image-build` from a clean `git archive` of the commit):
+#   go.mod go.sum cmd/ internal/   (arena/ at the commit)   gomod/   (the verified cache)   MODCACHE-MANIFEST.sha256
+#   docker build --network none --build-arg ARENA_REVISION=<40-hex commit> -f <this file> <context>
+FROM golang:1.22.12-bookworm@sha256:3d699e4d15d0f8f13c9195c0632a16702b8cbdece2955af1c23b37ae5d55a253 AS build
+
+WORKDIR /src
+
+ENV GOTOOLCHAIN=local
+
+ARG ARENA_REVISION
+
+RUN printf '%s\n' "$ARENA_REVISION" | \
+    grep -Eq '^[0-9a-f]{40}$'
+
+ENV GOMODCACHE=/gomod GOPROXY=off GOFLAGS=-mod=readonly
+
+COPY MODCACHE-MANIFEST.sha256 /MODCACHE-MANIFEST.sha256
+COPY gomod /gomod
+COPY go.mod go.sum ./
+RUN test -z "$(find /gomod -type l -print -quit)" && \
+    want=$(sha256sum /MODCACHE-MANIFEST.sha256 | cut -c1-64) && \
+    got=$(cd /gomod && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64) && \
+    echo "modcache manifest=$want got=$got" && test "$got" = "$want"
+
+COPY cmd ./cmd
+COPY internal ./internal
+
+RUN CGO_ENABLED=0 \
+    go build \
+    -trimpath \
+    -ldflags="-s -w" \
+    -o /out/arena-node \
+    ./cmd/arena-node
+
+RUN CGO_ENABLED=0 \
+    go build \
+    -trimpath \
+    -ldflags="-s -w" \
+    -o /out/arena-traffic \
+    ./cmd/arena-traffic
+
+RUN CGO_ENABLED=0 \
+    go build \
+    -trimpath \
+    -ldflags="-s -w" \
+    -o /out/arena-trace-sink \
+    ./cmd/arena-trace-sink
+
+FROM scratch
+
+ARG ARENA_REVISION
+
+LABEL org.opencontainers.image.revision="${ARENA_REVISION}"
+LABEL org.opencontainers.image.source="https://github.com/psekashyap/odys"
+
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=build /out/arena-node /arena-node
+COPY --from=build /out/arena-traffic /arena-traffic
+COPY --from=build /out/arena-trace-sink /arena-trace-sink
+
+USER 65532:65532
+
+ENTRYPOINT ["/arena-node"]

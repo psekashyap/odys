@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.model.inference.telemetry.v1",
+  "title": "Inference telemetry",
+  "description": "Serving telemetry per model and window.",
+  "x-odys-contract": "odys.model.inference.telemetry.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "model_id",
+    "window_rel",
+    "requests",
+    "latency_ms",
+    "errors"
+  ],
+  "properties": {
+    "model_id": {
+      "type": "string"
+    },
+    "window_rel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from_s",
+        "to_s"
+      ],
+      "properties": {
+        "from_s": {
+          "type": "number"
+        },
+        "to_s": {
+          "type": "number"
+        }
+      }
+    },
+    "requests": {
+      "type": "integer"
+    },
+    "latency_ms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "p50",
+        "p95",
+        "p99"
+      ],
+      "properties": {
+        "p50": {
+          "type": "number"
+        },
+        "p95": {
+          "type": "number"
+        },
+        "p99": {
+          "type": "number"
+        }
+      }
+    },
+    "errors": {
+      "type": "integer"
+    }
+  }
+}

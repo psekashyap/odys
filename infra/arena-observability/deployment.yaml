@@ -1,0 +1,84 @@
+# One replica, no PVC: the TSDB lives in a size-limited emptyDir and is
+# bounded twice, by time (3h) and by size (512MB), which comfortably holds
+# repeated 12-minute E1-E4 episodes plus their warm-up. The image is pinned
+# by digest to the prom/prometheus:v2.54.1 image already present locally.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: arena-prometheus
+  namespace: arena-observability
+  labels:
+    app.kubernetes.io/name: arena-prometheus
+    app.kubernetes.io/part-of: arena-qualification
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: arena-prometheus
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: arena-prometheus
+        app.kubernetes.io/part-of: arena-qualification
+    spec:
+      serviceAccountName: arena-prometheus
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v2.54.1@sha256:f6639335d34a77d9d9db382b92eeb7fc00934be8eae81dbc03b31cfe90411a94
+          imagePullPolicy: IfNotPresent
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=3h
+            - --storage.tsdb.retention.size=512MB
+            - --web.listen-address=:9090
+          ports:
+            - name: web
+              containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: web
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: web
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+              ephemeral-storage: 256Mi
+            limits:
+              memory: 1Gi
+              ephemeral-storage: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+              readOnly: true
+            - name: tsdb
+              mountPath: /prometheus
+      volumes:
+        - name: config
+          configMap:
+            name: arena-prometheus-config
+        - name: tsdb
+          emptyDir:
+            sizeLimit: 1Gi

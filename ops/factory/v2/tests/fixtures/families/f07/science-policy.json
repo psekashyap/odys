@@ -1,0 +1,273 @@
+{
+ "note": "TEST FIXTURE (C-F07): science-policy.v1 snapshot of science_policy.default_policy() r1 at gen-c 8fe2bc8, re-identified f07-test-fixture-policy-r1; family-owned so the F07 tests never depend on Workstream A's evolving default policy (LEAD round-3 ruling). The values are Workstream A's to declare. Re-dated declared_at 2026-11-03T22:00:00Z (before the fixture worlds' segments and seal) so a contract can be frozen on the fixture dates (A refuses a policy declared after freeze_at).",
+ "policy": {
+  "alpha": 0.05,
+  "attenuation": {
+   "justification": "the minimum effect of interest is half the nominal mechanism effect (or half the measured healthy baseline quantity the entry names): a realized effect below half of what the mechanism injects is a partial injection, not a training positive; the same fraction defines a residual (non-recovery) of interest and the collateral departures of interest (namespace non-2xx + attenuation x target share; namespace p95 x (1 + attenuation))",
+   "value": 0.5
+  },
+  "content_sha256": "e131336293919cc82b900153ab4bdd3d23da5acaacb659dc96bc6ad6d32c2953",
+  "count_assurance": {
+   "level": 0.99
+  },
+  "declared_at": "2026-11-03T22:00:00Z",
+  "declared_by": "family workstream C-F07: TEST FIXTURE ONLY (a snapshot of science-policy-v1-r1 as of gen-c 8fe2bc8); not a proposal of any value",
+  "family_wise": {
+   "alpha": 0.05,
+   "controlled": "Holm step-down over the m checks of one episode: P(at least one false rejection among the checks whose H0 is true) <= family_wise.alpha, for any configuration of true and false nulls. It is not a claim that each check, or each valid fault episode, has a family_wise.alpha false-rejection probability: a single check is tested at between alpha/m and alpha depending on its p-value rank.",
+   "family": "episode",
+   "method": "holm"
+  },
+  "metric_catalogue": {
+   "schema": "odys.factory.v2.metric-catalogue.v1",
+   "sha256": "5953124b19ef8e58352ae60cde2a78ce2360079db5fd78a2d97f4dbd45287b9b"
+  },
+  "minimum_effect": {
+   "F01": {
+    "target_non2xx_ratio_delta": {
+     "baseline_quantity": "mechanism.nominal_effect.target_non2xx_ratio_delta",
+     "declared_at": "2026-11-03T22:00:00Z",
+     "declared_by": "Day9 nine-family execution agent (Workstream A); adoption: V2-SC-1 r6 class B + verbatim operator decision",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the nominal effect is computed (science_policy.nominal_effect, rule replica_share_error) from the I2 mechanism parameters ['target_replicas'] and the measured pre-injection baseline of the same world",
+      "evidence_ids": [],
+      "formula": "mde = max(z_{1-alpha/2} sd_healthy(T), resolution_floor, 0.5 x nominal); nominal = rule replica_share_error over I2 params ['target_replicas']",
+      "mechanism": "while one of R target replicas is down its share 1/R of target requests can fail; a residual of attenuation x 1/R after the replacement is a non-recovery of interest"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    },
+    "target_pod_replaced": {
+     "baseline_quantity": "mechanism.nominal_effect.target_pod_replaced",
+     "declared_at": "2026-11-03T22:00:00Z",
+     "declared_by": "Day9 nine-family execution agent (Workstream A); adoption: V2-SC-1 r6 class B + verbatim operator decision",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the nominal effect is computed (science_policy.nominal_effect, rule event) from the I2 mechanism parameters ['replacement_ready_s'] and the measured pre-injection baseline of the same world",
+      "evidence_ids": [],
+      "formula": "mde = max(z_{1-alpha/2} sd_healthy(T), resolution_floor, 0.5 x nominal); nominal = rule event over I2 params ['replacement_ready_s']",
+      "mechanism": "the mechanism deletes the target pod: the effect is the replacement event itself (no sampled statistic; the minimum effect is the event)"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    }
+   },
+   "F02": {
+    "target_http_p95_delta_s": {
+     "baseline_quantity": "mechanism.nominal_effect.target_http_p95_delta_s",
+     "declared_at": "2026-11-03T22:00:00Z",
+     "declared_by": "Day9 nine-family execution agent (Workstream A); adoption: V2-SC-1 r6 class B + verbatim operator decision",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the nominal effect is computed (science_policy.nominal_effect, rule latency_shift) from the I2 mechanism parameters ['latency_ms', 'coverage'] and the measured pre-injection baseline of the same world",
+      "evidence_ids": [],
+      "formula": "mde = max(z_{1-alpha/2} sd_healthy(T), resolution_floor, 0.5 x nominal); nominal = rule latency_shift over I2 params ['latency_ms', 'coverage']",
+      "mechanism": "every covered target request is delayed by latency_ms: the target p95 moves by the mixture quantile shift of the measured target latency distribution"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    }
+   },
+   "F03": {
+    "target_non2xx_ratio_delta": {
+     "baseline_quantity": "mechanism.nominal_effect.target_non2xx_ratio_delta",
+     "declared_at": "2026-11-03T22:00:00Z",
+     "declared_by": "Day9 nine-family execution agent (Workstream A); adoption: V2-SC-1 r6 class B + verbatim operator decision",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the nominal effect is computed (science_policy.nominal_effect, rule error_fraction) from the I2 mechanism parameters ['error_fraction', 'coverage'] and the measured pre-injection baseline of the same world",
+      "evidence_ids": [],
+      "formula": "mde = max(z_{1-alpha/2} sd_healthy(T), resolution_floor, 0.5 x nominal); nominal = rule error_fraction over I2 params ['error_fraction', 'coverage']",
+      "mechanism": "a fraction error_fraction of covered target requests is answered non-2xx"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    }
+   },
+   "F04": {
+    "ns_non2xx_ratio_delta": {
+     "baseline_quantity": "mechanism.nominal_effect.ns_non2xx_ratio_delta",
+     "declared_at": "2026-11-03T22:00:00Z",
+     "declared_by": "Day9 nine-family execution agent (Workstream A); adoption: V2-SC-1 r6 class B + verbatim operator decision",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the nominal effect is computed (science_policy.nominal_effect, rule f04_ns_refusal) from the I2 mechanism parameters ['update_share'] and the measured pre-injection baseline of the same world",
+      "evidence_ids": [],
+      "formula": "mde = max(z_{1-alpha/2} sd_healthy(T), resolution_floor, 0.5 x nominal); nominal = rule f04_ns_refusal over I2 params ['update_share']",
+      "mechanism": "E3 / R3: each refused update answers 500 up the request path: the namespace non-2xx ratio rises by at least update_share x slot ops / namespace requests (measured; a lower bound)"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    },
+    "slot_lock_timeout_rate": {
+     "baseline_quantity": "mechanism.nominal_effect.slot_lock_timeout_rate",
+     "declared_at": "2026-11-03T22:00:00Z",
+     "declared_by": "Day9 nine-family execution agent (Workstream A); adoption: V2-SC-1 r6 class B + verbatim operator decision",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the nominal effect is computed (science_policy.nominal_effect, rule f04_refusal_share) from the I2 mechanism parameters ['update_share'] and the measured pre-injection baseline of the same world",
+      "evidence_ids": [],
+      "formula": "mde = max(z_{1-alpha/2} sd_healthy(T), resolution_floor, 0.5 x nominal); nominal = rule f04_refusal_share over I2 params ['update_share']",
+      "mechanism": "E1 / R1: while the row lock is held every contention-row update is refused with 55P03 at lock_timeout_ms: the refused share of update attempts rises by (1 - p0), p0 the healthy share (bounded by the measured slot ops above the lock-wait threshold)"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    },
+    "slot_lock_wait_fraction": {
+     "baseline_quantity": "mechanism.nominal_effect.slot_lock_wait_fraction",
+     "declared_at": "2026-11-03T22:00:00Z",
+     "declared_by": "Day9 nine-family execution agent (Workstream A); adoption: V2-SC-1 r6 class B + verbatim operator decision",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the nominal effect is computed (science_policy.nominal_effect, rule f04_wait_share) from the I2 mechanism parameters ['update_share'] and the measured pre-injection baseline of the same world",
+      "evidence_ids": [],
+      "formula": "mde = max(z_{1-alpha/2} sd_healthy(T), resolution_floor, 0.5 x nominal); nominal = rule f04_wait_share over I2 params ['update_share']",
+      "mechanism": "E2 / R2: updates (update_share of the slot ops) wait lock_timeout_ms > the 250 ms lock-wait threshold: the slot share above the threshold rises by update_share (1 - p0)"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    }
+   },
+   "F05": {
+    "slot_datastore_p95_delta_s": {
+     "baseline_quantity": "slot.p95",
+     "declared_at": "2026-11-03T22:00:00Z",
+     "declared_by": "Day9 nine-family execution agent (Workstream A); adoption: V2-SC-1 r6 class B + verbatim operator decision",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the measured healthy slot p95, its histogram bucket layout and its windowed over-dispersion (I1 latency.slot)",
+      "evidence_ids": [],
+      "formula": "mde_s = max(0.5 x slot.p95 (measured healthy slot p95 of the same world), h(slot.p95) + h(slot.p95 + mde) (half-widths of the measured histogram buckets holding the baseline and the shifted p95: the interpolation-bias bound), z_{1-alpha/2} x sd_healthy(slot p95 delta at the judged window)); the planned latency_ms shift (mixture quantile of the measured slot latency) must be >= mde_s, else INFEASIBLE",
+      "mechanism": "every covered redis slot operation is delayed by latency_ms; the slot latency effect of interest is half the measured healthy slot p95 (the slot tail half as slow again), resolved on the measured histogram"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    }
+   },
+   "F06": {
+    "target_non2xx_ratio_delta": {
+     "baseline_quantity": "mechanism.nominal_effect.target_non2xx_ratio_delta",
+     "declared_at": "2026-11-03T22:00:00Z",
+     "declared_by": "Day9 nine-family execution agent (Workstream A); adoption: V2-SC-1 r6 class B + verbatim operator decision",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the nominal effect is computed (science_policy.nominal_effect, rule error_fraction) from the I2 mechanism parameters ['error_fraction', 'coverage'] and the measured pre-injection baseline of the same world",
+      "evidence_ids": [],
+      "formula": "mde = max(z_{1-alpha/2} sd_healthy(T), resolution_floor, 0.5 x nominal); nominal = rule error_fraction over I2 params ['error_fraction', 'coverage']",
+      "mechanism": "the bad image variant answers non-2xx for error_fraction of the requests reaching the covered (rolled) replicas"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    }
+   },
+   "F07": {
+    "slot_queue_depth_growth": {
+     "baseline_quantity": "mechanism.nominal_effect.slot_queue_depth_growth",
+     "declared_at": "2026-11-03T22:00:00Z",
+     "declared_by": "Day9 nine-family execution agent (Workstream A); adoption: V2-SC-1 r6 class B + verbatim operator decision",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the nominal effect is computed (science_policy.nominal_effect, rule queue_growth) from the I2 mechanism parameters ['consumer_concurrency'] and the measured pre-injection baseline of the same world",
+      "evidence_ids": [],
+      "formula": "mde = max(z_{1-alpha/2} sd_healthy(T), resolution_floor, 0.5 x nominal); nominal = rule queue_growth over I2 params ['consumer_concurrency']",
+      "mechanism": "franz-go fetch pause: fault service rate 0, the backlog grows at the measured arrival rate"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    }
+   },
+   "F08": {
+    "slot_queue_consume_rate_ratio": {
+     "baseline_quantity": "mechanism.nominal_effect.slot_queue_consume_rate_ratio",
+     "declared_at": "2026-11-03T22:00:00Z",
+     "declared_by": "Day9 nine-family execution agent (Workstream A); adoption: V2-SC-1 r6 class B + verbatim operator decision",
+     "direction": "decrease",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the nominal effect is computed (science_policy.nominal_effect, rule consume_rate_decrease) from the I2 mechanism parameters ['consumer_concurrency', 'delay_ms'] and the measured pre-injection baseline of the same world",
+      "evidence_ids": [],
+      "formula": "mde = max(z_{1-alpha/2} sd_healthy(T), resolution_floor, 0.5 x nominal); nominal = rule consume_rate_decrease over I2 params ['consumer_concurrency', 'delay_ms']",
+      "mechanism": "handler delay delay_ms per delivery: the fault service rate is c / (h + delay) (measured handler time h), so the consume rate falls to min(lambda, c / (h + delay)) / lambda of its healthy value; the minimum effect is half of that decrease, detected against the measured healthy consume-rate dispersion and autocorrelation (noise floor)"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    },
+    "slot_queue_depth_growth": {
+     "baseline_quantity": "mechanism.nominal_effect.slot_queue_depth_growth",
+     "declared_at": "2026-11-03T22:00:00Z",
+     "declared_by": "Day9 nine-family execution agent (Workstream A); adoption: V2-SC-1 r6 class B + verbatim operator decision",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the nominal effect is computed (science_policy.nominal_effect, rule queue_growth) from the I2 mechanism parameters ['consumer_concurrency', 'delay_ms'] and the measured pre-injection baseline of the same world",
+      "evidence_ids": [],
+      "formula": "mde = max(z_{1-alpha/2} sd_healthy(T), resolution_floor, 0.5 x nominal); nominal = rule queue_growth over I2 params ['consumer_concurrency', 'delay_ms']",
+      "mechanism": "handler delay delay_ms: fault service rate c / (h + delay), the backlog grows at lambda - c / (h + delay) (measured lambda and handler time h)"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    }
+   },
+   "F09": {
+    "slot_datastore_p95_delta_s": {
+     "baseline_quantity": "slot.p95",
+     "declared_at": "2026-11-03T22:00:00Z",
+     "declared_by": "Day9 nine-family execution agent (Workstream A); adoption: V2-SC-1 r6 class B + verbatim operator decision",
+     "direction": "increase",
+     "form": "relative_to_baseline",
+     "justification": {
+      "baseline_basis": "the measured healthy slot p95, its histogram bucket layout and its windowed over-dispersion (I1 latency.slot)",
+      "evidence_ids": [],
+      "formula": "mde_s = max(0.5 x slot.p95 (measured healthy slot p95 of the same world), h(slot.p95) + h(slot.p95 + mde) (half-widths of the measured histogram buckets holding the baseline and the shifted p95: the interpolation-bias bound), z_{1-alpha/2} x sd_healthy(slot p95 delta at the judged window)); the planned latency_ms shift (mixture quantile of the measured slot latency) must be >= mde_s, else INFEASIBLE",
+      "mechanism": "every covered minio slot operation is delayed by latency_ms; the slot latency effect of interest is half the measured healthy slot p95, resolved on the measured histogram"
+     },
+     "provenance": "DECLARED",
+     "unit": "fraction_of_baseline",
+     "value": 0.5
+    }
+   }
+  },
+  "notes": [
+   "design ci_level = 0.95: measured inputs enter at the end of their CI at this level that makes the requirement more demanding",
+   "design quantile = 0.95: the Q01 latency statistics are p95",
+   "minimum effect b = minimum_effect value x baseline_quantity; effect criteria are non-inferiority tests H0 delta <= b against the full nominal mechanism effect; recovery criteria detect a residual b; variance = max(model, the measured windowed variance at the judged lengths); full-width histogram bias wherever two estimates sit at different locations",
+   "error control: the rejection family at family_wise.alpha / m per check (Bonferroni; = Holm step 1 at the disposition level); effect criteria intersection-union at family_wise.alpha each; power 0.8 per rejection check, 1 - 0.2 / k per effect criterion",
+   "effective sample size n_eff = n / (phi x tau): measured over-dispersion x integrated autocorrelation time",
+   "no V1 / r3 number is a default, floor, ceiling, fallback or veto; V1 values are v1_reference labels only"
+  ],
+  "policy_id": "f07-test-fixture-policy-r1",
+  "power": 0.8,
+  "precision": {
+   "halfwidth_frac_of_criterion": 0.5,
+   "sd_rel": 0.5
+  },
+  "schema": "odys.factory.v2.science-policy.v1",
+  "status": "PROPOSED",
+  "telemetry_alpha": 0.05,
+  "v1_defaults_used": false,
+  "version": 1
+ }
+}

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.authz.v1",
+  "title": "Session claims",
+  "description": "Signed (HMAC-SHA256) evaluator session claims. The operator role exists but grants nothing in v1.",
+  "x-odys-contract": "odys.authz.v1",
+  "x-odys-plane": "both",
+  "x-odys-status": "IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "role",
+    "sub",
+    "iat",
+    "exp",
+    "nonce"
+  ],
+  "properties": {
+    "schema": {
+      "const": "odys.authz.v1"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "evaluator",
+        "brain_viewer"
+      ]
+    },
+    "sub": {
+      "type": "string"
+    },
+    "iat": {
+      "type": "integer"
+    },
+    "exp": {
+      "type": "integer"
+    },
+    "nonce": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{24}$"
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+ "audit": {
+  "request": {
+   "seq": 5,
+   "sha256": "edab72811b79dd771723faa631db38c24048d0d07ca2b99a935a11ab9ee7e855"
+  },
+  "response": {
+   "seq": 6,
+   "sha256": "5ec15d9b34b464fcc717009851e13a1ef2ea7ffeeed2d2728873d82b6506f73a"
+  }
+ },
+ "checks": [],
+ "decided_at": "2026-11-03T00:00:10Z",
+ "decision_id": "dec-0002",
+ "evidence_refs": [
+  {
+   "kind": "brain_evidence",
+   "ref": "odys-api:/api/v1/factory/experiments/x-abc123/telemetry"
+  }
+ ],
+ "execution_record": null,
+ "expires_at": "2026-11-03T00:05:10Z",
+ "final_outcome": "RECORDED_OBSERVE_ONLY",
+ "idempotency_key": "idem-0002",
+ "mode": {
+  "config_problems": [],
+  "configured": "OBSERVE",
+  "effective": "OBSERVE",
+  "requested": "AUTO_RECOVER"
+ },
+ "policy": null,
+ "reasons": [
+  {
+   "code": "MODE_RAISE_REFUSED",
+   "detail": "a request can only lower the operator mode OBSERVE"
+  },
+  {
+   "code": "MODE_OBSERVE",
+   "detail": "recorded; no action executes in OBSERVE"
+  }
+ ],
+ "received_at": "2026-11-03T00:00:10Z",
+ "recovery_measurement_ref": null,
+ "request_sha256": "bd3881d628249d0b6179789e796f2008ab49b4862b07208948d65352c34a9fce",
+ "schema": "odys.factory.v2.brain-response.v1",
+ "status": "ACCEPTED",
+ "would_execute": null
+}

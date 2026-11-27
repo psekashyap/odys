@@ -1,0 +1,11 @@
+{
+    "api_version": "odys.factory.v2.api.v1",
+    "id": "x-ac88ed1ce4905401681ce0b7",
+    "note": "observable symptom resolution only",
+    "observations": [
+        {
+            "returned_to_baseline_at": "2026-11-03T16:52:05Z",
+            "signal": "error_ratio"
+        }
+    ]
+}

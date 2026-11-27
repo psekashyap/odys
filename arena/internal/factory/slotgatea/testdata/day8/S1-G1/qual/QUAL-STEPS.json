@@ -1,0 +1,79 @@
+{
+  "schema": "day8-live02.qualification-driver.v1",
+  "steps": [
+    {
+      "name": "PREDEPLOY_CONFIG_VALIDATION",
+      "at": "2026-10-13T18:11:18.852433+00:00",
+      "attempt_id": "gatea-ea74ed41d78f661d0d2d88446c569af4440e2f76b272b36d1b65be0a089b138c",
+      "config_sha256": "9a82f4ef88f4b434aedf5fb4513c21bf7da067c3ebfdbf2f3ee1fb69ad50472d",
+      "result": "LIVE_CONFIG_VALID"
+    },
+    {
+      "name": "WORLD_ARTIFACT_ROOT_READY",
+      "at": "2026-10-13T18:11:18.853133+00:00",
+      "path": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-G1-attempt-1/qual/world-artifacts",
+      "mode": "0o700"
+    },
+    {
+      "name": "WORLD_DEPLOY_RETURNED",
+      "at": "2026-10-13T18:13:59.894009+00:00",
+      "exit": 0,
+      "seconds": 161.0
+    },
+    {
+      "name": "WORLD_READY",
+      "at": "2026-10-13T18:14:00.070562+00:00",
+      "deployments": 33,
+      "not_ready": []
+    },
+    {
+      "name": "WORLD_IDENTITY",
+      "at": "2026-10-13T18:14:00.072866+00:00",
+      "world_bundle_sha256": "767aa913eda50322c71bc7d5a6e64a63307959dd55d2062f4adda447af18eeb2",
+      "generator_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "namespace": "arena-d8c2-4738283b384c",
+      "image_digest": "sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11"
+    },
+    {
+      "name": "LIVE_CONFIG_VALIDATION",
+      "at": "2026-10-13T18:14:00.423418+00:00",
+      "attempt_id": "gatea-6bb779ff1a3535c1bc864c0d7bce8c4c401f6505cab3b7dbc44a2807eadf2095",
+      "config_sha256": "57e69cf100d11511acada90e14f5c5ebb25e71e6cf6c438b9034618d337af4c3",
+      "result": "LIVE_CONFIG_VALID"
+    },
+    {
+      "name": "QUALIFY_TARGETS",
+      "at": "2026-10-13T18:14:00.424369+00:00",
+      "path": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-G1-attempt-1/qual/live-qualify-targets.json",
+      "sha256": "57e69cf100d11511acada90e14f5c5ebb25e71e6cf6c438b9034618d337af4c3",
+      "pod": "svc-020-ff4d69f6c-rl7pw",
+      "namespace_uid": "05da8ff2-859b-4171-9451-b68eacc41bdf",
+      "attempt_id": "gatea-6bb779ff1a3535c1bc864c0d7bce8c4c401f6505cab3b7dbc44a2807eadf2095"
+    },
+    {
+      "name": "QUALIFY_RETURNED",
+      "at": "2026-10-13T18:15:03.099314+00:00",
+      "exit": 0
+    },
+    {
+      "name": "RECEIPT",
+      "at": "2026-10-13T18:15:03.100318+00:00",
+      "sha256": "a3a41d8d777f5e12902845da6ace9c3b9524d20513b45863850cf95897392c34",
+      "result": "QUALIFIED",
+      "executable_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+      "vcs_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+      "vcs_modified": false,
+      "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006"
+    },
+    {
+      "name": "WORLD_DESTROY_RETURNED",
+      "at": "2026-10-13T18:15:32.461028+00:00",
+      "exit": 0
+    },
+    {
+      "name": "DONE",
+      "at": "2026-10-13T18:15:32.461574+00:00",
+      "exit": 0
+    }
+  ]
+}

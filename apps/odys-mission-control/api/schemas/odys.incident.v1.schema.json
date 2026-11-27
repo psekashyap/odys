@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.incident.v1",
+  "title": "Incident",
+  "description": "An incident opened from inference records or rules, with evidence references into the BrainView.",
+  "x-odys-contract": "odys.incident.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "incident_id",
+    "opened_at_rel",
+    "services",
+    "signals",
+    "evidence_refs"
+  ],
+  "properties": {
+    "incident_id": {
+      "type": "string"
+    },
+    "opened_at_rel": {
+      "type": "number"
+    },
+    "services": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+      }
+    },
+    "signals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "inference_id": {
+            "type": "string"
+          },
+          "rule_id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "brainview_sha256",
+          "json_pointer"
+        ],
+        "properties": {
+          "brainview_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "json_pointer": {
+            "type": "string",
+            "pattern": "^(/[^/]+)+$"
+          }
+        }
+      }
+    }
+  }
+}

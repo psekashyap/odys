@@ -1,0 +1,24 @@
+{
+ "case_id": "synthetic-v4-stationarity",
+ "content_sha256": "4aad7e23548395993a61c7a9a58576c558f5fb44032784244c138978c00edce4",
+ "contract_sha256": "03e0408ccc41270af7509baab2ee1355eff1eb0919a5f9d7124437470c1d6862",
+ "domain_sha256": "5e619184f4f07ae11376f0c95f0607cdcf507ef985d07b6e24fdd4c97c953f7c",
+ "episode_id": "ep-5f0c1a2b3c4d5e6f7a8b",
+ "evaluation_result_sha256": null,
+ "executor_config_sha256": "14a6144f1bce89294c69a2d73424bad09fbfa8e8441b8fefa66f62780256712c",
+ "identity_id": "synthetic-v4-stationarity.identity",
+ "plan_sha256": "c75bccf4839e3bcb90317713e0b7f3062a0e099013ca5f784457bd2b9d8c3354",
+ "recorded_at": "2027-01-15T08:15:00Z",
+ "schema": "odys.factory.v2.evidence-identity.v1",
+ "seed": 1901234567,
+ "seed_ledger": {
+  "claim_event_sha256": "e218c1a7205f3630b7c05a6a1ccc4396570658df52d63022e0e84ebf3706b1f2",
+  "consume_event_sha256": null,
+  "grant_id": "synthetic-grant",
+  "partition": 0,
+  "schema": "odys.factory.v2.seed-ledger.v1"
+ },
+ "stage_seals": {
+  "episode": "a2cfade5a55f2e4fd2988e4c6a0902882f53e46807fcadc436730373b73fde98"
+ }
+}

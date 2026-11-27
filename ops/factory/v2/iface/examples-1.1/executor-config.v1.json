@@ -1,0 +1,104 @@
+{
+ "config_id": "small-sparse-s4711.F04.c1.executor",
+ "content_sha256": "a9cfeb6f0817ad64f642164e6375b207be91f917498c3bde90436feae1cded84",
+ "contract": {
+  "contract_id": "small-sparse-s4711.F04.c1",
+  "schema": "odys.factory.v2.experiment-contract.v2"
+ },
+ "contract_sha256": "8d30089927f826cd032b036111de3f595e7ce013068276f7e69895d868e19812",
+ "experiment_options": {
+  "phase_policy": {
+   "baseline_consecutive": 2,
+   "baseline_poll_s": 15,
+   "baseline_timeout_s": 300,
+   "effect_consecutive": 3,
+   "effect_min_evidence_s": 90,
+   "effect_poll_s": 15,
+   "healthy_min_observation_s": 120,
+   "recovery_consecutive": 3,
+   "recovery_min_evidence_s": 45,
+   "recovery_poll_s": 10,
+   "version": "arena.phase-policy.v2"
+  },
+  "schema": "arena.episodeharness.experiment-options.v2",
+  "targeted_load": [
+   {
+    "milli_rps": 500,
+    "service": "svc-orders"
+   }
+  ],
+  "timing": {
+   "baseline_s": 300,
+   "faults": [
+    {
+     "onset_s": 420,
+     "ttl_s": 180
+    }
+   ],
+   "observation_window_s": 1200,
+   "onset_jitter_s": 30,
+   "recovery_grace_s": 300,
+   "recovery_observation_s": 240
+  }
+ },
+ "experiment_options_sha256": "e1c87c06df7fc6a9096ff379d911bf5ded82c924a5681ffb7d01628d6e618bda",
+ "produced_at": "2026-11-04T10:05:00Z",
+ "producer": "ops/factory/v2/executor_config.py",
+ "scenario": {
+  "front_door_peak_milli_rps": 1500,
+  "id": "E2"
+ },
+ "schema": "odys.factory.v2.executor-config.v1",
+ "wiring": {
+  "experiment_options_path": "run/EXPERIMENT-OPTIONS.json",
+  "world_overrides_path": "run/WORLD-OVERRIDES.json"
+ },
+ "world_overrides": {
+  "latency_buckets": {
+   "bounds_s": [
+    0.001,
+    0.0015,
+    0.00225,
+    0.003375,
+    0.0050625,
+    0.00759375,
+    0.0113906,
+    0.0170859,
+    0.0256289,
+    0.0384434,
+    0.0576651,
+    0.0864976,
+    0.129746,
+    0.194619,
+    0.291928,
+    0.437892,
+    0.656838,
+    0.985257,
+    1.47789,
+    2.21683,
+    3.32524,
+    4.98786,
+    7.48179,
+    11.2227
+   ],
+   "max_s": 10.0,
+   "min_s": 0.001,
+   "relative_width": 0.5,
+   "rule": "arena.telemetry.latency-buckets.log.v1"
+  },
+  "lock_timeouts": [
+   {
+    "datastore": "pg-main",
+    "lock_timeout_ms": 500
+   }
+  ],
+  "schema": "arena.worldgen.world-overrides.v1",
+  "targeted_load": [
+   {
+    "milli_rps": 500,
+    "service": "svc-orders"
+   }
+  ]
+ },
+ "world_overrides_sha256": "d35af7d91dfd95b80ad978317d3a7642010aa0b943f0d6767ad0ebc82fea76c8"
+}

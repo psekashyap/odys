@@ -1,0 +1,1672 @@
+{
+ "fixture_id": "f06-p00-19svc",
+ "measurement": {
+  "segments": [
+   {
+    "duration_s": 900,
+    "queues": {},
+    "scrape": {
+     "gaps_s": [
+      15,
+      15,
+      15
+     ],
+     "interval_s": 15
+    },
+    "segment": "healthy",
+    "services": {
+     "ds-pg-0": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        464,
+        75,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 540
+      },
+      "requests": 540
+     },
+     "ds-redis-0": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        810,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 810
+      },
+      "requests": 810
+     },
+     "svc-000": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        338,
+        574,
+        250,
+        74,
+        19,
+        4,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 1260
+      },
+      "requests": 1260
+     },
+     "svc-001": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        0,
+        11,
+        68,
+        138,
+        174,
+        152,
+        117,
+        81,
+        53,
+        51,
+        18,
+        6,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 871
+      },
+      "requests": 871
+     },
+     "svc-002": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        0,
+        26,
+        126,
+        221,
+        245,
+        199,
+        141,
+        91,
+        56,
+        50,
+        16,
+        5,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 1177
+      },
+      "requests": 1177
+     },
+     "svc-003": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        11,
+        167,
+        312,
+        261,
+        159,
+        82,
+        38,
+        17,
+        7,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 1058
+      },
+      "requests": 1058
+     },
+     "svc-004": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        45,
+        199,
+        157,
+        73,
+        27,
+        9,
+        3,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 514
+      },
+      "requests": 514
+     },
+     "svc-005": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        1,
+        60,
+        196,
+        268,
+        224,
+        154,
+        93,
+        52,
+        28,
+        21,
+        5,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 1103
+      },
+      "requests": 1103
+     },
+     "svc-006": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        0,
+        12,
+        57,
+        97,
+        110,
+        83,
+        58,
+        37,
+        22,
+        19,
+        6,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 502
+      },
+      "requests": 502
+     },
+     "svc-007": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        0,
+        12,
+        57,
+        97,
+        109,
+        84,
+        59,
+        37,
+        22,
+        20,
+        6,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 504
+      },
+      "requests": 504
+     },
+     "svc-008": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        126,
+        490,
+        366,
+        162,
+        58,
+        19,
+        6,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 1229
+      },
+      "requests": 1229
+     },
+     "svc-009": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        5,
+        89,
+        175,
+        149,
+        93,
+        48,
+        23,
+        10,
+        4,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 598
+      },
+      "requests": 598
+     },
+     "svc-010": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        17,
+        176,
+        260,
+        183,
+        97,
+        44,
+        19,
+        7,
+        3,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 807
+      },
+      "requests": 807
+     },
+     "svc-011": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        55,
+        328,
+        322,
+        176,
+        75,
+        28,
+        10,
+        3,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 998
+      },
+      "requests": 998
+     },
+     "svc-012": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        0,
+        20,
+        98,
+        172,
+        193,
+        155,
+        110,
+        71,
+        43,
+        39,
+        12,
+        4,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 918
+      },
+      "requests": 918
+     },
+     "svc-013": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        228,
+        375,
+        160,
+        46,
+        12,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 824
+      },
+      "requests": 824
+     },
+     "svc-014": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        27,
+        247,
+        331,
+        220,
+        110,
+        48,
+        20,
+        8,
+        3,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 1015
+      },
+      "requests": 1015
+     },
+     "svc-015": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        5,
+        83,
+        160,
+        136,
+        84,
+        44,
+        21,
+        9,
+        4,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 548
+      },
+      "requests": 548
+     },
+     "svc-016": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        139,
+        466,
+        319,
+        132,
+        45,
+        14,
+        4,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 1120
+      },
+      "requests": 1120
+     },
+     "svc-017": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        122,
+        348,
+        210,
+        80,
+        25,
+        7,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 794
+      },
+      "requests": 794
+     },
+     "svc-018": {
+      "errors": 0,
+      "latency": {
+       "bounds_s": [
+        0.005,
+        0.01,
+        0.015,
+        0.02,
+        0.025,
+        0.03,
+        0.035,
+        0.04,
+        0.045,
+        0.05,
+        0.06,
+        0.07,
+        0.08,
+        0.09,
+        0.1,
+        0.25,
+        0.5,
+        1.0,
+        2.5,
+        5.0,
+        10.0
+       ],
+       "counts": [
+        0,
+        21,
+        184,
+        241,
+        155,
+        77,
+        33,
+        13,
+        5,
+        2,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "total": 732
+      },
+      "requests": 732
+     }
+    },
+    "sha256": "a1dc276717a903c275fbaaa90e32e4509aefee987b0b70a3baaa08713928a006",
+    "stage": "gate-a"
+   }
+  ]
+ },
+ "profile": {
+  "baseline": {
+   "min_duration_s": 300,
+   "min_requests": 500,
+   "stationarity": "Q01 quiescence tolerances of the bound scientific contract"
+  },
+  "contracts": {
+   "dataset_schema": "odys.factory.v2.dataset.fault-only.v1",
+   "evidence_schema": "odys.factory.v2.episode.v1",
+   "scientific_contract": "Q01-V3 (V1 C13) - binding until a V2 contract is adopted"
+  },
+  "dependencies": {
+   "edges": [],
+   "edges_from": "materialized world graph (worldgen) - authoritative; never inferred from names",
+   "source": "declared"
+  },
+  "description": "Day-9 arena worldgen regime small_sparse expressed as data (arena/internal/worldgen/regimes.go frozenRegimes); the engine has no small_sparse-specific code path.",
+  "durations": {
+   "baseline_s": 300,
+   "fault_s": 240,
+   "observation_s": 240,
+   "recovery_timeout_s": 600
+  },
+  "profile_id": "small-sparse",
+  "recovery": {
+   "fallback": "fault_removal_only",
+   "recovered_when": "baseline band for 3 consecutive scrapes",
+   "strategy": "factory_remediation"
+  },
+  "resource_envelope": {
+   "cpu_cores": 4.5125,
+   "envelope_source": "MEASURED: cpu/memory = max(p95 requests of 96 X32 materialized worlds, p95 requests and p95 namespace peak usage of 131 V1 live episodes / 67 cases); pods = max observed; fault_amplification MEASURED_LIVE (p95 of 64 E2 fault/pre-fault peak ratios). See envelope_evidence.",
+   "fault_amplification": 1.3587,
+   "fault_amplification_by_dimension": {
+    "cpu": 1.2386,
+    "memory": 1.3587,
+    "pods": 1.0358
+   },
+   "fault_amplification_by_family": {
+    "F01": {
+     "cpu": 1.0688,
+     "memory": 1.2785,
+     "pods": 1.0351
+    },
+    "F02": {
+     "cpu": 1.1874,
+     "memory": 1.3195,
+     "pods": 1.0
+    },
+    "F03": {
+     "cpu": 1.2269,
+     "memory": 1.3582,
+     "pods": 1.0
+    },
+    "F06": {
+     "cpu": 1.15,
+     "memory": 1.3196,
+     "pods": 1.0417
+    },
+    "F07": {
+     "cpu": 1.0299,
+     "memory": 1.366,
+     "pods": 1.0
+    },
+    "F08": {
+     "cpu": 1.0369,
+     "memory": 1.0532,
+     "pods": 1.0
+    },
+    "F09": {
+     "cpu": 1.5105,
+     "memory": 1.3783,
+     "pods": 1.0
+    }
+   },
+   "memory_bytes": 9059696640,
+   "pods": 39,
+   "prior": {
+    "cpu_cores": 4.0,
+    "fault_amplification": 1.5,
+    "memory_bytes": 3590324224,
+    "source": "profile v1 ESTIMATE (0.12 core and 96 MiB per service at services_max + 1 core / 1 GiB platform, amplification 1.5); floor for tighten-only"
+   },
+   "safety_margin": 0.25,
+   "usage_cpu_cores": 2.9618,
+   "usage_memory_bytes": 1906311168
+  },
+  "scheduling": {
+   "max_concurrent_worlds": 1,
+   "node_selector": {},
+   "spread": "any",
+   "tolerations": []
+  },
+  "schema": "odys.factory.v2.world-profile.v1",
+  "telemetry": {
+   "max_ingestion_lag_s": 30,
+   "metrics": [
+    "http_requests_total",
+    "http_request_duration_seconds_bucket",
+    "up"
+   ],
+   "optional": [
+    "logs",
+    "kube_events"
+   ],
+   "required": [
+    "metrics",
+    "kube_state",
+    "traces"
+   ],
+   "scrape_interval_s": 5
+  },
+  "topology": {
+   "async_components": [
+    "queue.kafka",
+    "cache.redis",
+    "objectstore.s3"
+   ],
+   "async_ratio": 0.1,
+   "bounded_sync_depth": 0,
+   "class": "sparse",
+   "components_max": 1,
+   "components_min": 1,
+   "fanout_s": 2.2,
+   "generator": {
+    "kind": "arena-worldgen",
+    "regime": "small_sparse"
+   },
+   "services_max": 25,
+   "services_min": 15,
+   "shared_datastore_ratio": 0.2
+  },
+  "traffic": {
+   "baseline_utilization": 0.35,
+   "entry_rps_max": null,
+   "entry_rps_min": 0.5,
+   "model": "open_loop_poisson",
+   "traffic_model_ref": "tools/lr_traffic_budget.py (V1 frozen model)"
+  },
+  "version": 2,
+  "workloads": {
+   "entry": {
+    "role": "front_door"
+   },
+   "namespace_selector": {
+    "name_regex": "^arena-(d6|ep)-"
+   },
+   "workload_selector": {
+    "labels": {}
+   }
+  }
+ },
+ "provenance": "SYNTHETIC test fixture (C-F06): not measured, never evidence (the shape of Run 1 p00: 19 services, replicas 1)",
+ "schema": "odys.factory.v2.tests.family-fixture-world.v1",
+ "world": {
+  "datastores": [
+   {
+    "kind": "redis",
+    "name": "ds-redis-0",
+    "users": [
+     "svc-004"
+    ]
+   },
+   {
+    "kind": "postgres",
+    "lock_timeout_ms": null,
+    "name": "ds-pg-0",
+    "users": [
+     "svc-005"
+    ]
+   }
+  ],
+  "edges": [
+   {
+    "callee": "svc-001",
+    "caller": "svc-000",
+    "kind": "sync",
+    "rps": 0.968
+   },
+   {
+    "callee": "svc-002",
+    "caller": "svc-000",
+    "kind": "sync",
+    "rps": 1.308
+   },
+   {
+    "callee": "svc-003",
+    "caller": "svc-001",
+    "kind": "sync",
+    "rps": 1.175
+   },
+   {
+    "callee": "svc-004",
+    "caller": "svc-001",
+    "kind": "sync",
+    "rps": 0.571
+   },
+   {
+    "callee": "svc-005",
+    "caller": "svc-002",
+    "kind": "sync",
+    "rps": 1.226
+   },
+   {
+    "callee": "svc-006",
+    "caller": "svc-002",
+    "kind": "sync",
+    "rps": 0.558
+   },
+   {
+    "callee": "svc-007",
+    "caller": "svc-003",
+    "kind": "sync",
+    "rps": 0.56
+   },
+   {
+    "callee": "svc-008",
+    "caller": "svc-003",
+    "kind": "sync",
+    "rps": 1.366
+   },
+   {
+    "callee": "svc-009",
+    "caller": "svc-004",
+    "kind": "sync",
+    "rps": 0.665
+   },
+   {
+    "callee": "svc-010",
+    "caller": "svc-004",
+    "kind": "sync",
+    "rps": 0.897
+   },
+   {
+    "callee": "svc-011",
+    "caller": "svc-005",
+    "kind": "sync",
+    "rps": 1.109
+   },
+   {
+    "callee": "svc-012",
+    "caller": "svc-005",
+    "kind": "sync",
+    "rps": 1.02
+   },
+   {
+    "callee": "svc-013",
+    "caller": "svc-006",
+    "kind": "sync",
+    "rps": 0.915
+   },
+   {
+    "callee": "svc-014",
+    "caller": "svc-006",
+    "kind": "sync",
+    "rps": 1.128
+   },
+   {
+    "callee": "svc-015",
+    "caller": "svc-007",
+    "kind": "sync",
+    "rps": 0.609
+   },
+   {
+    "callee": "svc-016",
+    "caller": "svc-007",
+    "kind": "sync",
+    "rps": 1.244
+   },
+   {
+    "callee": "svc-017",
+    "caller": "svc-008",
+    "kind": "sync",
+    "rps": 0.882
+   },
+   {
+    "callee": "svc-018",
+    "caller": "svc-008",
+    "kind": "sync",
+    "rps": 0.813
+   },
+   {
+    "callee": "ds-redis-0",
+    "caller": "svc-004",
+    "kind": "sync",
+    "rps": 0.9
+   },
+   {
+    "callee": "ds-pg-0",
+    "caller": "svc-005",
+    "kind": "sync",
+    "rps": 0.6
+   }
+  ],
+  "queues": [],
+  "regime": "small_sparse",
+  "services": [
+   {
+    "median_latency_s": 0.0124,
+    "name": "svc-000",
+    "replicas": 1,
+    "role": "front_door",
+    "rps": 1.4,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0316,
+    "name": "svc-001",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 0.968,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0295,
+    "name": "svc-002",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 1.308,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0208,
+    "name": "svc-003",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 1.175,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0155,
+    "name": "svc-004",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 0.571,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0257,
+    "name": "svc-005",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 1.226,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0291,
+    "name": "svc-006",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 0.558,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0291,
+    "name": "svc-007",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 0.56,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0151,
+    "name": "svc-008",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 1.366,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0211,
+    "name": "svc-009",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 0.665,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0191,
+    "name": "svc-010",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 0.897,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0167,
+    "name": "svc-011",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 1.109,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0295,
+    "name": "svc-012",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 1.02,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0123,
+    "name": "svc-013",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 0.915,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0185,
+    "name": "svc-014",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 1.128,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.021,
+    "name": "svc-015",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 0.609,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0146,
+    "name": "svc-016",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 1.244,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.014,
+    "name": "svc-017",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 0.882,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.0183,
+    "name": "svc-018",
+    "replicas": 1,
+    "role": "internal",
+    "rps": 0.813,
+    "technology": [],
+    "workload_kind": "deployment"
+   },
+   {
+    "median_latency_s": 0.002,
+    "name": "ds-redis-0",
+    "replicas": 1,
+    "role": "datastore",
+    "rps": 0.9,
+    "technology": [
+     "cache.redis"
+    ],
+    "workload_kind": "statefulset"
+   },
+   {
+    "median_latency_s": 0.004,
+    "name": "ds-pg-0",
+    "replicas": 1,
+    "role": "datastore",
+    "rps": 0.6,
+    "technology": [
+     "db.postgres"
+    ],
+    "workload_kind": "statefulset"
+   }
+  ],
+  "telemetry": {
+   "observed_gaps_s": [
+    15,
+    15,
+    15
+   ],
+   "scrape_interval_s": 15,
+   "signals": [
+    "metrics",
+    "traces",
+    "kube_state",
+    "kube_events"
+   ]
+  },
+  "topology_class": "sparse",
+  "traffic": {
+   "front_door_milli_rps": 1400,
+   "ingress_ceiling_milli_rps": 3000,
+   "internal_ceiling_milli_rps": 300000,
+   "targeted_load_milli_rps": {}
+  }
+ },
+ "world_sha256": "00034db09dd87c70d9b0475953d3b7290955a4b802498a855bcef97deaa1faba"
+}

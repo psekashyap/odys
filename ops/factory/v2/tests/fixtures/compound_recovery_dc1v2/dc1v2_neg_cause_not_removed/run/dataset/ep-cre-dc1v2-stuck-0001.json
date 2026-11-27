@@ -1,0 +1,138 @@
+{
+  "schema": "arena.dataset.manifest.v1",
+  "episode_id": "ep-cre-dc1v2-stuck-0001",
+  "catalogue_id": "E4/v11",
+  "catalogue_version": 0,
+  "scenario_shape": "E4",
+  "scenario_version": 11,
+  "scenario_digest": "sha256:f5750f76a07cf1b7b83aed773d03538a7d1a9c4b5ad1899054b257262c33c94f",
+  "episode_seed": 820000002,
+  "window_start": "2026-09-01T12:00:01.82981675Z",
+  "window_end": "2026-09-01T12:12:01.82981675Z",
+  "provenance": {
+    "source_revision": "af2ad14de90c1f50373dfe4e690ef00fc12aecec-SCRATCH-HARNESS",
+    "source_modified": false,
+    "gate_sha256": "",
+    "go_version": "",
+    "runtime_image": "",
+    "runtime_image_digest": "",
+    "world_seed": 0,
+    "world_profile": "",
+    "generator_sha": "",
+    "cluster_uid": "",
+    "config_sha256": ""
+  },
+  "archive_complete": false,
+  "episode_state": "INVALID",
+  "cleanup_state": "COMPLETE",
+  "phases": {
+    "policy_version": "arena.phase-policy.v1",
+    "policy_digest": "f87978343d3fdc853e7b462cd6604c7d685419c1db74143608cfe43973a5a8fd",
+    "policy": {
+      "baseline_consecutive": 1,
+      "baseline_poll_ns": 15000000000,
+      "baseline_timeout_ns": 300000000000,
+      "healthy_min_observation_ns": 120000000000,
+      "effect_min_evidence_ns": 60000000000,
+      "effect_consecutive": 2,
+      "effect_poll_ns": 15000000000,
+      "recovery_min_evidence_ns": 20000000000,
+      "recovery_consecutive": 3,
+      "recovery_poll_ns": 10000000000
+    },
+    "episode_start": "2026-09-01T12:00:01.7934535Z",
+    "episode_end": "2026-09-01T12:12:01.82981675Z",
+    "episode_duration_ns": 720036363250,
+    "baseline": {
+      "phase": "BASELINE",
+      "start": "2026-09-01T12:00:01.7934535Z",
+      "end": "2026-09-01T12:00:01.7941695Z",
+      "duration_ns": 716000,
+      "stop_reason": "MINIMUM_EVIDENCE_AND_STABLE",
+      "criterion": "ADMITTED",
+      "samples": 1,
+      "consecutive": 1
+    },
+    "observation": {
+      "phase": "OBSERVATION",
+      "start": "2026-09-01T12:00:01.82981675Z",
+      "end": "2026-09-01T12:12:01.82981675Z",
+      "duration_ns": 720000000000,
+      "stop_reason": "PHASE_TIMEOUT",
+      "criterion": "PHASE_TIMEOUT",
+      "samples": 0,
+      "consecutive": 0
+    },
+    "faults": [
+      {
+        "fault_id": "F-SERVICE-LATENCY",
+        "applied_at": "2026-09-01T12:02:14.410184Z",
+        "cleared_at": "0001-01-01T00:00:00Z",
+        "effect": {
+          "phase": "EFFECT",
+          "start": "2026-09-01T12:02:14.410184Z",
+          "end": "2026-09-01T12:08:11.82981675Z",
+          "duration_ns": 357419632750,
+          "stop_reason": "PHASE_TIMEOUT",
+          "criterion": "OBSERVED",
+          "samples": 0,
+          "consecutive": 0
+        }
+      },
+      {
+        "fault_id": "F-POD-CRASH",
+        "applied_at": "2026-09-01T12:04:14.828779Z",
+        "cleared_at": "2026-09-01T12:05:33.49951075Z",
+        "effect": {
+          "phase": "EFFECT",
+          "start": "2026-09-01T12:04:14.828779Z",
+          "end": "2026-09-01T12:05:29.9239815Z",
+          "duration_ns": 75095202500,
+          "stop_reason": "EFFECT_ESTABLISHED",
+          "criterion": "OBSERVED",
+          "samples": 2,
+          "consecutive": 2
+        },
+        "recovery": {
+          "phase": "RECOVERY",
+          "start": "2026-09-01T12:05:33.49951075Z",
+          "end": "2026-09-01T12:09:12.002572Z",
+          "duration_ns": 218503061250,
+          "stop_reason": "PHASE_TIMEOUT",
+          "criterion": "RECOVERY_NOT_OBSERVED",
+          "samples": 0,
+          "consecutive": 0
+        },
+        "recovery_deferral": "DEFERRED_CAUSE_NOT_REMOVED"
+      }
+    ]
+  },
+  "pre_injection_gate": {
+    "schema": "arena.factory.pre-injection-screen.v1",
+    "sha256": "23f14579b4862dd444f9cea6bd125bef0abbdb1993485d43507af948ade29275",
+    "retry_bound": 2,
+    "record": {
+      "metric": "internal_http_rps",
+      "baseline_start": "2026-09-01T12:00:01.7934535Z",
+      "baseline_end": "2026-09-01T12:00:01.79427725Z",
+      "baseline_median_rps": 10,
+      "amplification": 6.43,
+      "stress": 1.25,
+      "projected_rps": 160.75,
+      "ceiling_rps": 300,
+      "verdict": "SCREEN_ADMITTED",
+      "retry_bound": 2
+    }
+  },
+  "decision": {
+    "disposition": "NOT_TRAINABLE",
+    "reasons": [
+      "ARCHIVE_INCOMPLETE",
+      "EPISODE_INVALID",
+      "FACTORY_NOT_QUALIFIED",
+      "RECOVERY_INVALID",
+      "WORKLOAD_NOT_OBSERVED"
+    ]
+  },
+  "diagnostics": []
+}

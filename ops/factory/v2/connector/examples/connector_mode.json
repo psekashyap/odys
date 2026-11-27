@@ -1,0 +1,11 @@
+{
+ "audit": {
+  "entries": 22,
+  "head": "ec685fd94c88ba41992de4c1afd58ef7f62285e1839fddda549bc0f490a6637f"
+ },
+ "config_problems": [],
+ "config_valid": true,
+ "configured": "AUTO_RECOVER",
+ "default": "OBSERVE",
+ "executor_enabled": true
+}

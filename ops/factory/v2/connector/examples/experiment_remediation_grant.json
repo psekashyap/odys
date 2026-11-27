@@ -1,0 +1,67 @@
+{
+ "grant": {
+  "allowed_lifecycle_states": [
+   "OBSERVATION",
+   "REMEDIATION"
+  ],
+  "budget": {
+   "max_actions": 2,
+   "per_workload_max": 1,
+   "scope": "episode"
+  },
+  "content_sha256": "e53f1263d2eb9772d3a04915198eea86b12623fa961d7616d8eb944503e150b5",
+  "contract_sha256": "e09e595636c4922e2a0b9c123d451f2c1bab37691cedaf85538e151d9a9ba2b2",
+  "cooldown_s": 300,
+  "experiment_id": "x-ep0001",
+  "expires_at": "2026-11-04T09:00:00Z",
+  "grant_id": "grant-x-ep0001-c1",
+  "in_episode_auto_remediation": false,
+  "issued_at": "2026-11-04T08:00:00Z",
+  "issued_by": "ops/factory/v2/connector",
+  "max_mode": "AUTO_RECOVER",
+  "namespace": "arena-ep-0001",
+  "schema": "odys.factory.v2.experiment-remediation-grant.v1",
+  "ttl_s": 3600,
+  "verbs": [
+   "rollback",
+   "restart"
+  ],
+  "workloads": [
+   {
+    "kind": "deployment",
+    "name": "cart"
+   },
+   {
+    "kind": "deployment",
+    "name": "checkout"
+   },
+   {
+    "kind": "deployment",
+    "name": "payments"
+   },
+   {
+    "kind": "deployment",
+    "name": "search"
+   }
+  ]
+ },
+ "policy": {
+  "approval_required": [],
+  "blast_radius": {
+   "max_pods_affected": 4
+  },
+  "catalogue": {
+   "sha256": "a32ad675049bb81acb08c1973d9f02d26c0edbf4dbd79f7a232561ad44e2b6e3",
+   "version": "odys.factory.v2.remediation-catalogue.v2"
+  },
+  "executor_timeout_s": 30,
+  "max_request_ttl_s": 600,
+  "min_cover_workloads": 3,
+  "principals": [
+   "odys-brain"
+  ],
+  "workload_cover": "episode_superset"
+ },
+ "schema": "odys.factory.v2.experiment-remediation-grant-adoption.v1",
+ "status": "DRAFT (example; adoption via grant.draft + grant.adopt)"
+}

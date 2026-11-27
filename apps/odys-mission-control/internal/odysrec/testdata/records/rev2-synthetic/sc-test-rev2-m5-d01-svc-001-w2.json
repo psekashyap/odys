@@ -1,0 +1,71 @@
+{
+ "artifact": {
+  "hash_verified": true,
+  "inventory_sha256": "620c87d7fb27fae4090b1182c55f422a4582d0c41a5f5850c2788ff360e627cc",
+  "path": "research/ml5/SYNTHETIC-EXAMPLE.json",
+  "sha256": "620c87d7fb27fae4090b1182c55f422a4582d0c41a5f5850c2788ff360e627cc"
+ },
+ "binding": {
+  "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+  "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+  "observed_through": "2026-01-01T00:05:36Z",
+  "subject": {
+   "id": "svc-001",
+   "kind": "SERVICE"
+  },
+  "window": {
+   "from": "2026-01-01T00:05:21Z",
+   "to": "2026-01-01T00:05:36Z"
+  }
+ },
+ "contributions": {
+  "method": "FORMULA_TERMS",
+  "supported": true,
+  "values": [
+   {
+    "contribution": 0.42,
+    "feature": "http_latency_mean_s"
+   }
+  ]
+ },
+ "data_quality": {
+  "cadence_ok": false,
+  "missing_fraction": 0.8888888888888888
+ },
+ "data_state": "SYNTHETIC",
+ "feature_record": {
+  "content_sha256": "29f7565dd6d9ccd7189986c6b0b8df4454c84fd46ff7c7100d0bbee2ae697634",
+  "contract_id": "M1-RULES-V2-SC-CORE-N2R.features",
+  "feature_record_id": "fr-test-rev2-svc-001-w2"
+ },
+ "mode": "SHADOW",
+ "not_scoreable": null,
+ "produced_at": "2026-11-14T10:02:02Z",
+ "runtime": {
+  "duration_ms": 3.5,
+  "packages": {},
+  "platform": "linux-x86_64",
+  "python": "3.12.3",
+  "started_at": "2026-11-14T10:02:02Z"
+ },
+ "schema": "odys.model.score.v1",
+ "score": 0.34,
+ "score_id": "sc-test-rev2-m5-d01-svc-001-w2",
+ "seal": {
+  "content_sha256": "7d78ac39923b430f8664333a89e7bf206f534edf2d9d892d1bc410837fb727f4",
+  "method": "sha256-canonical-json-without-seal"
+ },
+ "status": "SCORED",
+ "stream": {
+  "direction": "HIGHER_IS_MORE_ANOMALOUS",
+  "frozen_candidate_id": "SYNTHETIC-EXAMPLE",
+  "kind": "FITTED_FORMULA",
+  "stream_id": "M5-D01"
+ },
+ "threshold": {
+  "defined": false,
+  "source": "none fitted (M5 streams have no threshold)",
+  "value": null
+ },
+ "verdict": "NO_THRESHOLD"
+}

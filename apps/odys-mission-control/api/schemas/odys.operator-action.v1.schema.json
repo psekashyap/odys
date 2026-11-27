@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.operator-action.v1",
+  "title": "Operator action (disabled)",
+  "description": "World launch, campaign stop and remediation proposals. Every route answers 501 in v1; enabling one needs a GO record, a separate binary and separate credentials.",
+  "x-odys-contract": "odys.operator-action.v1",
+  "x-odys-plane": "operator",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "action",
+    "target",
+    "requested_by",
+    "go_record_ref"
+  ],
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": [
+        "LaunchWorld",
+        "StopCampaign",
+        "ProposeRemediation"
+      ]
+    },
+    "target": {
+      "type": "string"
+    },
+    "requested_by": {
+      "type": "string"
+    },
+    "go_record_ref": {
+      "type": "string"
+    }
+  }
+}

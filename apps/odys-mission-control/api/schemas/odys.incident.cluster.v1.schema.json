@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:odys:schema:odys.incident.cluster.v1",
+  "title": "Incident cluster",
+  "description": "Grouping of related incidents.",
+  "x-odys-contract": "odys.incident.cluster.v1",
+  "x-odys-plane": "brain",
+  "x-odys-status": "NOT_IMPLEMENTED",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "cluster_id",
+    "incident_ids",
+    "method_ref",
+    "opened_at_rel"
+  ],
+  "properties": {
+    "cluster_id": {
+      "type": "string"
+    },
+    "incident_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "method_ref": {
+      "type": "string"
+    },
+    "opened_at_rel": {
+      "type": "number"
+    }
+  }
+}

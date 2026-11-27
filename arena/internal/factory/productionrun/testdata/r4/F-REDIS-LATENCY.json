@@ -1,0 +1,129 @@
+{
+  "schema": "arena.fault.qualification.receipt.v1",
+  "actuator_id": "F-REDIS-LATENCY",
+  "result": "QUALIFIED",
+  "provider_kind": "redis",
+  "operation": "redis.latency",
+  "recovery_mode": "TARGET_NATIVE_TTL",
+  "definition_sha256": "67668587c2bc2b7e033c750e24a2b36468bbc43fbac9b6fa35ca5d8fa5a812a8",
+  "target_ref": "target/gatea-redis_slow",
+  "qualification_episode_id": "gatea-26c9df6c62d50d4ba401836c6b6117257aaf1c214619549b77ad302072dcc9cf",
+  "params": [
+    {
+      "name": "latency_ms",
+      "value": 25
+    }
+  ],
+  "steps": [
+    {
+      "name": "prepare",
+      "status": "OK",
+      "evidence": null
+    },
+    {
+      "name": "inject",
+      "status": "APPLIED",
+      "evidence": null
+    },
+    {
+      "name": "observe_actuation",
+      "status": "APPLIED",
+      "evidence": {
+        "kind": "ACTUATION",
+        "fault_id": "F-REDIS-LATENCY",
+        "idempotency_key": "gatea-26c9df6c62d50d4ba401836c6b6117257aaf1c214619549b77ad302072dcc9cf/F-REDIS-LATENCY",
+        "observed_at": "2026-10-07T19:20:40.87838191Z",
+        "window_start": "0001-01-01T00:00:00Z",
+        "window_end": "0001-01-01T00:00:00Z",
+        "observations": [
+          {
+            "signal": "target_reachable",
+            "value": 1,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "mutation_present",
+            "value": 1,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "mutation_applied",
+            "value": 1,
+            "unit": "BOOL"
+          }
+        ]
+      }
+    },
+    {
+      "name": "observe_effect",
+      "status": "OBSERVED",
+      "evidence": {
+        "kind": "EFFECT",
+        "fault_id": "F-REDIS-LATENCY",
+        "idempotency_key": "gatea-26c9df6c62d50d4ba401836c6b6117257aaf1c214619549b77ad302072dcc9cf/F-REDIS-LATENCY",
+        "observed_at": "2026-10-07T19:21:11.20204608Z",
+        "window_start": "2026-10-07T19:20:40.878385918Z",
+        "window_end": "2026-10-07T19:21:10.984663999Z",
+        "observations": [
+          {
+            "signal": "exercised_ops",
+            "value": 345,
+            "unit": "COUNT"
+          },
+          {
+            "signal": "client_path_delayed_ops",
+            "value": 345,
+            "unit": "COUNT"
+          }
+        ]
+      }
+    },
+    {
+      "name": "recover",
+      "status": "OK",
+      "evidence": null
+    },
+    {
+      "name": "verify_recovery",
+      "status": "RECOVERED",
+      "evidence": {
+        "kind": "RECOVERY",
+        "fault_id": "F-REDIS-LATENCY",
+        "idempotency_key": "gatea-26c9df6c62d50d4ba401836c6b6117257aaf1c214619549b77ad302072dcc9cf/F-REDIS-LATENCY",
+        "observed_at": "2026-10-07T19:21:42.003696716Z",
+        "window_start": "2026-10-07T19:21:11.433419027Z",
+        "window_end": "2026-10-07T19:21:41.621079164Z",
+        "observations": [
+          {
+            "signal": "mutation_present",
+            "value": 0,
+            "unit": "BOOL"
+          },
+          {
+            "signal": "exercised_ops",
+            "value": 345,
+            "unit": "COUNT"
+          },
+          {
+            "signal": "client_path_delayed_ops",
+            "value": 0,
+            "unit": "COUNT"
+          }
+        ]
+      }
+    }
+  ],
+  "binding": {
+    "build": {
+      "executable_sha256": "7b7e5f9536c0e375a5c34e87acf4077ccbc4ab9a9dc1d703d8efe6e12b8e41f9",
+      "go_version": "go1.22.12",
+      "vcs_revision": "046c0d82ac2904d63b0921e0694a1d8327a0ab84",
+      "vcs_modified": false
+    },
+    "environment": {
+      "kube_context": "kind-arena-day6",
+      "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006"
+    }
+  },
+  "issued_at": "2026-10-07T19:21:42.074795021Z"
+}

@@ -1,0 +1,81 @@
+{
+ "artifact": {
+  "hash_verified": true,
+  "inventory_sha256": "620c87d7fb27fae4090b1182c55f422a4582d0c41a5f5850c2788ff360e627cc",
+  "path": "research/ml5/SYNTHETIC-EXAMPLE.json",
+  "sha256": "620c87d7fb27fae4090b1182c55f422a4582d0c41a5f5850c2788ff360e627cc"
+ },
+ "binding": {
+  "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+  "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+  "observed_through": "2026-01-01T00:05:21Z",
+  "subject": {
+   "id": "svc-001",
+   "kind": "SERVICE"
+  },
+  "window": {
+   "from": "2026-01-01T00:05:06Z",
+   "to": "2026-01-01T00:05:21Z"
+  }
+ },
+ "contributions": {
+  "method": "FORMULA_TERMS",
+  "supported": true,
+  "values": [
+   {
+    "contribution": 0.42,
+    "feature": "http_latency_mean_s"
+   }
+  ]
+ },
+ "data_quality": {
+  "cadence_ok": false,
+  "missing_fraction": 0.8888888888888888
+ },
+ "data_state": "SYNTHETIC",
+ "feature_record": {
+  "content_sha256": "0f88322367929c30659daf597455175c99e25f0418a7801e69751b2b7d9e707e",
+  "contract_id": "M1-RULES-V2-SC-CORE-N2R.features",
+  "feature_record_id": "fr-test-rev2-svc-001-w1"
+ },
+ "mode": "SHADOW",
+ "not_scoreable": null,
+ "parity_evidence": {
+  "class": "M5_SHADOW_COMPUTATIONAL_PARITY",
+  "evidence_sha256sums_sha256": "c9a6e5a3a312fa229d32fb7663d28eb5b0aca9041133fa2eb7d702c5cb780add",
+  "historical_golden_parity": false,
+  "limitations": [
+   "SYNTHETIC test record: synthetic computational agreement only, NOT historical golden-vector parity"
+  ],
+  "reference_package_sha256": "f8efd3bc5883a65feae9fe8b3c41773c9d1bd3d9a3e1a2493e7a8e0d3c4a8e76",
+  "scope": "SHADOW_ONLY"
+ },
+ "produced_at": "2026-11-14T10:02:02Z",
+ "runtime": {
+  "duration_ms": 3.5,
+  "packages": {},
+  "platform": "linux-x86_64",
+  "python": "3.12.3",
+  "started_at": "2026-11-14T10:02:02Z"
+ },
+ "schema": "odys.model.score.v1",
+ "score": 0.23,
+ "score_id": "sc-test-rev2-m5-d01-svc-001-w1",
+ "seal": {
+  "content_sha256": "02a54107b2f9242cface2333b1596c98b29994c9718fe3b3af26020907b13837",
+  "method": "sha256-canonical-json-without-seal"
+ },
+ "status": "SCORED",
+ "stream": {
+  "direction": "HIGHER_IS_MORE_ANOMALOUS",
+  "frozen_candidate_id": "SYNTHETIC-EXAMPLE",
+  "kind": "FITTED_FORMULA",
+  "stream_id": "M5-D01"
+ },
+ "threshold": {
+  "defined": false,
+  "source": "none fitted (M5 streams have no threshold)",
+  "value": null
+ },
+ "verdict": "NO_THRESHOLD"
+}

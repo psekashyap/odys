@@ -1,0 +1,560 @@
+{
+ "schema": "day8-eng.c3.stage-evidence-dq.v1",
+ "classification": "DIAGNOSTIC/UNQUALIFIED",
+ "h27_formal_acceptance": "NOT_GRANTED",
+ "tool_sha256": "72768df2c972cf1fc55cfea435115d6ab5a6362d3386d08e6529632a7c2b0f99",
+ "stage_dir": "/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-H0-attempt-1",
+ "kind": "healthy",
+ "arm": "healthy",
+ "seal_ok": true,
+ "identities": {
+  "sha256sums_sha256": "37ff7d0616f2dce364b6904814e4008292e3d8ca68ad4c7cdfd52c32821a922e",
+  "step": "D8LV3-S1-H0-A1",
+  "namespace": "arena-d8c2-e9968cbcb5b0",
+  "runner_config_sha256": "99a222fe92a7a55bb0b51ce8759c29e2d8b9ebe58946a29a17e31ef7bc4ba8e5",
+  "gate_sha256": "b630a7197448a4c11fbde0a1246f70e68f2ad258899d7667b129ec469b51b1ea",
+  "source_revision": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+  "go_version": "go1.22.12",
+  "cluster_uid": "5e5e0006-0000-4000-8000-5e5e00000006",
+  "receipts": {},
+  "launched_faults": [],
+  "scenario_shape": "E1",
+  "scenario_digest": "sha256:d3967be65e83b11f463d2c049fcf4d570f73b1185ae2931b1fc0f67399b63d83",
+  "world_bundle_sha256": "767aa913eda50322c71bc7d5a6e64a63307959dd55d2062f4adda447af18eeb2",
+  "episode_id": "d8c2-e9968cbcb5b0",
+  "materialized_bundle_sha256": "21b1f8ba325c3f66ad0e5dd5d0021136ab1b68f123fef4197de2427b23e5da85",
+  "execution_bundle_sha256": "37c9e43341f5a6ffdf267760700373724a6d4c91ccada66ce18e3fd4bdb7a6b6",
+  "world_seed": 91000001,
+  "world_regime": "small_sparse",
+  "generator_sha": "4cb1e7583dfc34bf47c14712473e0c627dc2b6da",
+  "runtime_image_digest": "sha256:26579359ba953d5d56c4127aae4737d19214c11709ae75bf2bd345d97696cd11",
+  "manifest_config_sha256": "8840be8d173c263e6f49f0f141edeb09a72a83803c6843bd9e6f8b580ecd9abe",
+  "catalogue_id": "S-HEALTHY",
+  "catalogue_variant": null,
+  "episode_seed": 91000001,
+  "archive_sha256": "a252a1add7eeac8b7307a516e58b31b9274d32ee00f291141e4115e9cc706c8e"
+ },
+ "technical_outcome": "ARCHIVED_VALID",
+ "arena_gate_disposition": "TRAINABLE",
+ "evidence_complete": true,
+ "telemetry_integrity": "OK",
+ "trainability": "TRAINABLE",
+ "trainability_rule": "starts from arena-gate's manifest disposition; any integrity/evidence/identity/safety/scientific failure downgrades; never upgrades",
+ "halt": [],
+ "exit_code": 0,
+ "requirements": {
+  "SEAL": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": [
+    "56 files verify"
+   ]
+  },
+  "SEAL_PIN": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": [
+    "SHA256SUMS matches the external seal pin"
+   ]
+  },
+  "RESULT": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "RESULT_CLASSIFICATION": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "RUNNER_TIMES": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "RUNNER_LEDGER": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "GUARD_LEDGER": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "SAFETY_CLEANUP": {
+   "status": "PASS",
+   "category": "safety",
+   "reasons": []
+  },
+  "SAFETY_GUARD": {
+   "status": "PASS",
+   "category": "safety",
+   "reasons": []
+  },
+  "EP_EXPERIMENT_LOG": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "EP_LAUNCH": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "EP_KIND": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "EP_ADMISSION": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "EP_RECEIPTS": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "ID_CLUSTER": {
+   "status": "PASS",
+   "category": "identity",
+   "reasons": []
+  },
+  "ID_GATE_SHA": {
+   "status": "PASS",
+   "category": "identity",
+   "reasons": []
+  },
+  "ID_SOURCE": {
+   "status": "PASS",
+   "category": "identity",
+   "reasons": []
+  },
+  "EP_EPISODE_ID": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "EP_MANIFEST": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "EP_MANIFEST_VALID": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "EP_MANIFEST_MATCHES_RUN": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "EP_WORLD_ARTIFACT": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "ID_WORLD": {
+   "status": "PASS",
+   "category": "identity",
+   "reasons": []
+  },
+  "ID_IMAGE": {
+   "status": "PASS",
+   "category": "identity",
+   "reasons": []
+  },
+  "ID_MANIFEST_PROVENANCE": {
+   "status": "PASS",
+   "category": "identity",
+   "reasons": []
+  },
+  "CAPTURE_TELEMETRY_BASELINE": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "ID_CAPTURE": {
+   "status": "PASS",
+   "category": "identity",
+   "reasons": []
+  },
+  "CAPTURE_TELEMETRY_FINAL": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "EP_WINDOW_BINDING": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "CAPTURE_LOGS_BASELINE": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "CAPTURE_LOGS_FINAL": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "CAPTURE_PROOF_BASELINE": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "CAPTURE_PROOF_FINAL": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "CAPTURE_LOGS_DIAGNOSTICS": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "ARCHIVE": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": [
+    "10 members verify; bound to d8c2-e9968cbcb5b0"
+   ]
+  },
+  "TRACE_CAPTURE_COMPLETE": {
+   "status": "NOT_APPLICABLE",
+   "category": "integrity",
+   "reasons": [
+    "no observation window captured (state ARCHIVED)"
+   ]
+  },
+  "PLANE_LOGS_COMPLETE": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "PLANE_METRICS_COMPLETE": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "PLANE_KUBERNETES": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": [
+    "kubernetes plane INCOMPLETE (snapshot plane: INCOMPLETE is normal; adequacy is arena-gate's F1-08 rule)"
+   ]
+  },
+  "CORRELATION_IDS": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "COUNTER_RESET_MISSING_GRID": {
+   "status": "PASS",
+   "category": "scientific",
+   "reasons": [
+    "no counter reset, no grid gap in the archived metrics"
+   ]
+  },
+  "ID_TRUTH": {
+   "status": "PASS",
+   "category": "identity",
+   "reasons": []
+  },
+  "MANIFEST_DIAGNOSTICS": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "JOURNAL": {
+   "status": "PASS",
+   "category": "evidence",
+   "reasons": []
+  },
+  "TRACE_SPANS_NO_LOSS": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": [
+    "dropped=0 rejected=0"
+   ]
+  },
+  "TRACE_BUDGET": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": [
+    "max retained 105125 <= 320000"
+   ]
+  },
+  "PROM_EXPORT": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": [
+    "27 families, 251504 samples"
+   ]
+  },
+  "PROM_EXPORT_WINDOW": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "SIGNALS_RED": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "SIGNALS_SATURATION": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "SIGNALS_DEPENDENCY": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "SIGNALS_RETRY": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "SIGNALS_QUEUE_DLQ": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "SIGNALS_SCRAPE": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "PROM_WINDOW_COVERAGE": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "PROM_SCRAPE_HEALTH": {
+   "status": "PASS",
+   "category": "integrity",
+   "reasons": []
+  },
+  "ARENA_GATE_VERDICT": {
+   "status": "PASS",
+   "category": "scientific",
+   "reasons": [
+    "arena-gate TRAINABLE recovery_class=NONE"
+   ]
+  },
+  "SCIENTIFIC_CONSISTENCY": {
+   "status": "PASS",
+   "category": "scientific",
+   "reasons": []
+  }
+ },
+ "facts": {
+  "seal": {
+   "files": 56,
+   "mismatched": [],
+   "missing": [],
+   "unlisted": []
+  },
+  "RUNNER-START-TIME": "2026-10-13T19:01:53Z",
+  "RUNNER-END-TIME": "2026-10-13T19:20:10Z",
+  "runner": {
+   "result": "COMPLETE",
+   "experiment_exit": 0,
+   "guard_outcome": "EXPERIMENT_EXITED",
+   "cleanup_verified": true,
+   "namespace_present_after": false,
+   "aborted": false,
+   "guard_breaches": null
+  },
+  "arm": "healthy",
+  "recorded": {
+   "episode_state": "ARCHIVED",
+   "validity": "VALID",
+   "cleanup": "COMPLETE",
+   "fault_lines": [],
+   "dataset_line": "dataset\tTRAINABLE\treasons=\trecovery_class=NONE\tmanifest=/home/odys/arena-day8-state/day8-live-diagnostics-c2/S1-H0-attempt-1/run/dataset/d8c2-e9968cbcb5b0.json",
+   "manifest_refused": null,
+   "errors": []
+  },
+  "run_telemetry_captures": {
+   "baseline": {
+    "status": "telemetry_complete",
+    "series": 1108,
+    "samples": 9972,
+    "grid_instants": 9,
+    "duplicate_samples": 0,
+    "window": [
+     "2026-10-13T19:03:46.773506715Z",
+     "2026-10-13T19:05:46.773506715Z"
+    ]
+   },
+   "final": {
+    "status": "telemetry_complete",
+    "series": 1108,
+    "samples": 54292,
+    "grid_instants": 49,
+    "duplicate_samples": 0,
+    "window": [
+     "2026-10-13T19:06:23.173543327Z",
+     "2026-10-13T19:18:23.173543327Z"
+    ]
+   }
+  },
+  "archive": {
+   "members": 10,
+   "brainview": {
+    "window": [
+     "2026-10-13T19:06:23.173543327Z",
+     "2026-10-13T19:18:23.173543327Z"
+    ],
+    "logs": 75400,
+    "traces": 75400,
+    "metric_series": 1071,
+    "trace_ids": 720,
+    "logs_with_trace_id": 75400,
+    "logs_linked_to_trace": 75400,
+    "counter_reset_series": 0,
+    "grid_gap_series": 0,
+    "worst_grid_gap_s": 15.0,
+    "first_span_offset_s": 0.058,
+    "last_span_gap_s": 0.705
+   },
+   "plane_completeness": {
+    "logs": "COMPLETE",
+    "metrics": "COMPLETE",
+    "traces": "COMPLETE",
+    "kubernetes": "INCOMPLETE"
+   },
+   "trace_capture": {
+    "capture": {
+     "status": "COMPLETE"
+    },
+    "window": {
+     "start": "2026-10-13T19:06:23.173543327Z",
+     "end": "2026-10-13T19:18:23.173543327Z"
+    },
+    "records": 75400,
+    "schema": "arena.episodeharness.observation.traces.v1"
+   }
+  },
+  "correlation": {
+   "logs_with_trace_id": 75400,
+   "linked": 75400,
+   "linked_fraction": 1.0,
+   "trace_ids": 720
+  },
+  "counter_grid_dq": {
+   "counter_reset_series": 0,
+   "grid_gap_series": 0,
+   "worst_grid_gap_s": 15.0,
+   "contract": "C3B1A counter_policy.counter_reset_action=REJECT_WINDOW, canonical cadence 15 s (feature-window level; not an episode verdict)"
+  },
+  "evaluator_outcome": {
+   "schema_version": "arena.evaluator.outcome.v1",
+   "truth_seal": "sha256:2fcbbc73a58edd12baabf9e33e564cb84f3a431285f79b0f4b7080b86dbfd7b3",
+   "faults": [],
+   "validity": "VALID",
+   "findings": [],
+   "reasons": []
+  },
+  "trace_budget": {
+   "received": 105125,
+   "retained": 105125,
+   "dropped": 0,
+   "rejected": 0,
+   "ticks": 67,
+   "trace_max_spans": 400000,
+   "retained_fraction_max": 0.8,
+   "retained_budget": 320000.0
+  },
+  "prometheus_export": {
+   "families": 27,
+   "series": 1225,
+   "samples": 251504,
+   "start": 1791918053.0,
+   "end": 1791919270.0,
+   "step_s": 5
+  },
+  "signal_classes": {
+   "RED": {
+    "families": [
+     "http_requests_total",
+     "http_request_duration_seconds_bucket",
+     "http_request_duration_seconds_count"
+    ],
+    "missing": [],
+    "required": true
+   },
+   "SATURATION": {
+    "families": [
+     "inflight_requests"
+    ],
+    "missing": [],
+    "required": true
+   },
+   "DEPENDENCY": {
+    "families": [
+     "downstream_calls_total",
+     "downstream_duration_seconds_bucket"
+    ],
+    "missing": [],
+    "required": true
+   },
+   "RETRY": {
+    "families": [
+     "downstream_attempts_total"
+    ],
+    "missing": [],
+    "required": true
+   },
+   "QUEUE_DLQ": {
+    "families": [
+     "queue_depth",
+     "queue_depth_known",
+     "queue_consume_duration_seconds_count"
+    ],
+    "missing": [],
+    "required": true
+   },
+   "SCRAPE": {
+    "families": [
+     "up"
+    ],
+    "missing": [],
+    "required": true
+   },
+   "EVENT_COUNTERS": {
+    "families": [
+     "downstream_retry_suppressed_total",
+     "queue_retry_total",
+     "queue_dlq_publish_total",
+     "queue_poison_total",
+     "shed_requests_total"
+    ],
+    "present": [],
+    "note": "event-driven (lazy) counters: absent = no event emitted, not a measured zero; never zero-filled"
+   }
+  },
+  "prom_window_coverage": {
+   "up": {
+    "samples_in_window": 156,
+    "max_gap_s": 5.0
+   },
+   "http_requests_total": {
+    "samples_in_window": 156,
+    "max_gap_s": 5.0
+   },
+   "up_not_1_points_in_window": 0,
+   "window": [
+    1791918383.1735435,
+    1791919103.1735435
+   ]
+  }
+ }
+}

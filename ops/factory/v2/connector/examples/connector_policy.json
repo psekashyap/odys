@@ -1,0 +1,96 @@
+{
+ "adopted": true,
+ "approval_required": [
+  "rollback",
+  "load_shed"
+ ],
+ "blast_radius": {
+  "max_capacity_reduction_fraction": 0.5,
+  "max_pods_affected": 4
+ },
+ "budgets": {
+  "global": {
+   "max": 5,
+   "window_s": 3600
+  },
+  "per_service": {
+   "max": 2,
+   "window_s": 3600
+  }
+ },
+ "content_sha256": "5b43e94db5a5e77ceeb79c9cfb70904e249025908e120997bfa1150a03f346d6",
+ "cooldowns": {
+  "global_s": 0,
+  "per_target_s": 300
+ },
+ "max_ttl_s": 900,
+ "namespaces_allowed": [
+  "shop"
+ ],
+ "policy_id": "test-pol",
+ "rules": [
+  {
+   "actions": [
+    "restart",
+    "scale",
+    "rollback",
+    "load_shed"
+   ],
+   "load_shed": {
+    "max_duration_s": 600,
+    "max_level_pct": 50,
+    "mechanism": "annotate"
+   },
+   "rule_id": "checkout",
+   "scale": {
+    "max_replicas": 4,
+    "max_step": 2,
+    "min_replicas": 1
+   },
+   "selector": {
+    "kind": "deployment",
+    "name": "checkout",
+    "namespace": "shop"
+   }
+  },
+  {
+   "actions": [
+    "restart",
+    "load_shed"
+   ],
+   "load_shed": {
+    "max_duration_s": 60,
+    "max_level_pct": 50,
+    "mechanism": "gate_scale"
+   },
+   "rule_id": "cart",
+   "selector": {
+    "kind": "deployment",
+    "name": "cart",
+    "namespace": "shop"
+   }
+  },
+  {
+   "actions": [
+    "restart"
+   ],
+   "rule_id": "big",
+   "selector": {
+    "kind": "deployment",
+    "name": "big",
+    "namespace": "shop"
+   }
+  },
+  {
+   "actions": [
+    "escalate"
+   ],
+   "rule_id": "redis",
+   "selector": {
+    "dependency": "redis",
+    "namespace": "shop"
+   }
+  }
+ ],
+ "version": 1
+}

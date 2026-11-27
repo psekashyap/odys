@@ -1,0 +1,3705 @@
+{
+  "schema": "arena.factory.topology_reference_set.v1",
+  "source": {
+    "derivation": "arena.factory.reference-from-corpus.v1",
+    "source_dataset_version": "dataset-v1.1-pre-v4",
+    "source_corpus_sha256": "814034f2a1e39cc09bb80597f88aa61d40c48766c4cf0831ff3040b18e9b0d25",
+    "selected_world_count": 53
+  },
+  "worlds": [
+    {
+      "world_id": "D6CC1-G000000-s966520",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "b25147567bd9468888b4c016235914cec753a577df0cd14f702576935b88e0db",
+        "normalized_topology_fingerprint": "5defcccba60fd7add65d9cc533ebff7e96ee96d76469855ac168f6d9e9eea47a",
+        "features": {
+          "service_count": 47,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 87,
+          "sync_edge_count": 60,
+          "async_edge_count": 27,
+          "graph_depth": 23,
+          "max_fan_in": 5,
+          "max_fan_out": 9,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 26,
+            "2": 7,
+            "3": 5,
+            "4": 6,
+            "5": 2
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 30,
+            "2": 6,
+            "3": 2,
+            "4": 2,
+            "5": 1,
+            "6": 2,
+            "7": 1,
+            "9": 1
+          },
+          "queue_count": 27,
+          "queue_backing_kinds": {
+            "rabbitmq": 27
+          },
+          "queue_fan_histogram": {
+            "1": 8,
+            "2": 1,
+            "3": 4,
+            "5": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 4,
+            "redis": 8
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 8
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 21,
+            "worker": 22
+          },
+          "motif_kinds": {
+            "AsyncWorker": 27,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 14,
+            "FanOut": 13,
+            "FrontDoor": 1,
+            "SharedDatastore": 8
+          },
+          "weisfeiler_lehman_sha256": "2b0ccf828e9358117ef2c4a597f569bd8f16a97afa9d8d5760505fca10dba144"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000001-s774062",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "6a86664ee6abc3a4b90ce53e9037f29246a3a8ffc9371c45c5247726fb40fd80",
+        "normalized_topology_fingerprint": "8d6d47881e351c10df6bc5586ad9f1ebb6a63581f0aef3b866257448ded595fa",
+        "features": {
+          "service_count": 45,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 86,
+          "sync_edge_count": 60,
+          "async_edge_count": 26,
+          "graph_depth": 22,
+          "max_fan_in": 6,
+          "max_fan_out": 11,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 24,
+            "2": 11,
+            "3": 2,
+            "4": 1,
+            "5": 4,
+            "6": 2
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 25,
+            "11": 1,
+            "2": 8,
+            "3": 5,
+            "4": 1,
+            "5": 2,
+            "7": 1
+          },
+          "queue_count": 26,
+          "queue_backing_kinds": {
+            "redis": 26
+          },
+          "queue_fan_histogram": {
+            "1": 10,
+            "2": 5,
+            "6": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 2,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 9
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 26,
+            "worker": 16
+          },
+          "motif_kinds": {
+            "AsyncWorker": 26,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 13,
+            "FanOut": 11,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "2a9a3a6b86b0028607ff0113ebb6a012beee3ffc505091d0035a5955af2dba34"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000002-s243220",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "f2db41b7b626908c9070f89dfd2083a5f6595f6a8aa6ee041c35e1420de171ab",
+        "normalized_topology_fingerprint": "8d52dca0aa46be5296989c22ef8e628f822523ab33507a7264850505c636b9a2",
+        "features": {
+          "service_count": 19,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 25,
+          "sync_edge_count": 23,
+          "async_edge_count": 2,
+          "graph_depth": 18,
+          "max_fan_in": 4,
+          "max_fan_out": 4,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 11,
+            "2": 6,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 12,
+            "2": 4,
+            "3": 1,
+            "4": 1
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "kafka": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 3,
+            "redis": 1
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 14,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 5,
+            "FanOut": 5,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "940ef7ab0f5416f3261ff67a5e926e46cfa486d7647a668e7d8a33ad60e60728"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000003-s989163",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "832af6ae688f42ac3e832f5ebf7523e3340eca0a277ff9b6913886d24da5c2fc",
+        "normalized_topology_fingerprint": "a9d2702d085ad3d31f0f2fdcabf472b26f6510c8ac902fcd0682c51b415d77a0",
+        "features": {
+          "service_count": 51,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 79,
+          "sync_edge_count": 57,
+          "async_edge_count": 22,
+          "graph_depth": 25,
+          "max_fan_in": 5,
+          "max_fan_out": 9,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 30,
+            "2": 12,
+            "3": 6,
+            "4": 1,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 34,
+            "2": 8,
+            "3": 3,
+            "4": 2,
+            "5": 1,
+            "9": 1
+          },
+          "queue_count": 22,
+          "queue_backing_kinds": {
+            "redis": 22
+          },
+          "queue_fan_histogram": {
+            "1": 9,
+            "2": 2,
+            "3": 3
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 3,
+            "redis": 8
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 9
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 31,
+            "worker": 16
+          },
+          "motif_kinds": {
+            "AsyncWorker": 22,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 9,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "58520e604b3620a0a244d8d5094fae3d2caaf4c16d8f0095ebec20cff26f8096"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000004-s357642",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "e2de4de918e035c43906ce29ad0c98c6bcf0667c4ec0251709f062196be83bc0",
+        "normalized_topology_fingerprint": "545096a6fa505940e6ec7f7c78389d6240670e1b6f78e5c6691135224e9b9cec",
+        "features": {
+          "service_count": 30,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 53,
+          "sync_edge_count": 36,
+          "async_edge_count": 17,
+          "graph_depth": 15,
+          "max_fan_in": 5,
+          "max_fan_out": 6,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 14,
+            "2": 10,
+            "3": 1,
+            "4": 2,
+            "5": 2
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 14,
+            "2": 7,
+            "3": 4,
+            "4": 1,
+            "5": 1,
+            "6": 1
+          },
+          "queue_count": 17,
+          "queue_backing_kinds": {
+            "kafka": 17
+          },
+          "queue_fan_histogram": {
+            "1": 11,
+            "2": 3
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "postgres": 3,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 6
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 14,
+            "worker": 13
+          },
+          "motif_kinds": {
+            "AsyncWorker": 17,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 8,
+            "FanOut": 8,
+            "FrontDoor": 1,
+            "SharedDatastore": 6
+          },
+          "weisfeiler_lehman_sha256": "676af495d1b5e9ea0aa0e5f40bdbdac0dc5591dcecaf6a00f285bda1ecb9f538"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000005-s594331",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "b67bb304e1112ed17ddebfafd100808aa56602ea81324d73a87be2a48597f1ef",
+        "normalized_topology_fingerprint": "77eb94ede1b4bbe9ff653a89c8e2d903d479023b025cb543e4ffe884be3a06eb",
+        "features": {
+          "service_count": 17,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 20,
+          "sync_edge_count": 18,
+          "async_edge_count": 2,
+          "graph_depth": 16,
+          "max_fan_in": 4,
+          "max_fan_out": 3,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 12,
+            "2": 3,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 11,
+            "2": 4,
+            "3": 1
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "rabbitmq": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 1,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 13,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 2,
+            "FanOut": 3,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "acc0f3ffa80ae77fb6cc9b7d2614f554f433d377da952bdf1617cbe7297dfd86"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000007-s695706",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "ec425a73b3bcba6d52b6b584085a07912159c929815b702ab9a4212cc797edbf",
+        "normalized_topology_fingerprint": "67faf1fc6f0fec36a2a97983ea023efdb3033e1274f5df4d104865ef5459abb8",
+        "features": {
+          "service_count": 31,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 50,
+          "sync_edge_count": 33,
+          "async_edge_count": 17,
+          "graph_depth": 15,
+          "max_fan_in": 5,
+          "max_fan_out": 7,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 17,
+            "2": 8,
+            "3": 2,
+            "4": 2,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 16,
+            "2": 8,
+            "3": 3,
+            "4": 1,
+            "7": 1
+          },
+          "queue_count": 17,
+          "queue_backing_kinds": {
+            "rabbitmq": 17
+          },
+          "queue_fan_histogram": {
+            "1": 10,
+            "2": 2,
+            "3": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 2,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 5,
+            "2": 6
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 15,
+            "worker": 13
+          },
+          "motif_kinds": {
+            "AsyncWorker": 17,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 7,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 6
+          },
+          "weisfeiler_lehman_sha256": "e350f8732738674da60e140c11d9af88a0561bc7c8cad8f7cb4d81384c97a7dc"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000008-s385230",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "78c277eccf1f9cbdd850841db6e0e921adaa0adba9d3ba5c65ad3e0b85b721c0",
+        "normalized_topology_fingerprint": "48971077848cda4d1fafe151aadc7c63215bd403c2e50081e9de164d91666851",
+        "features": {
+          "service_count": 18,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 29,
+          "sync_edge_count": 26,
+          "async_edge_count": 3,
+          "graph_depth": 17,
+          "max_fan_in": 4,
+          "max_fan_out": 10,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 7,
+            "2": 7,
+            "3": 2,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 12,
+            "10": 1,
+            "2": 3,
+            "3": 1
+          },
+          "queue_count": 3,
+          "queue_backing_kinds": {
+            "redis": 3
+          },
+          "queue_fan_histogram": {
+            "1": 3
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "postgres": 1,
+            "redis": 1
+          },
+          "datastore_sharing": {
+            "1": 1,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 13,
+            "worker": 3
+          },
+          "motif_kinds": {
+            "AsyncWorker": 3,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 8,
+            "FanOut": 2,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "4a25de87514910910441cbab41867fba61c3186156c54c29a22e74883c2474a9"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000010-s420017",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "b7db63364d2ad29cd7654df55630e5b851cb250239556eeb59383faaf3404932",
+        "normalized_topology_fingerprint": "4d8d4ed268c2f3c7b2c6be2f06e75d5ee00e872c9aa1cf10f8d2290fcd7d7a5d",
+        "features": {
+          "service_count": 28,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 59,
+          "sync_edge_count": 36,
+          "async_edge_count": 23,
+          "graph_depth": 27,
+          "max_fan_in": 6,
+          "max_fan_out": 9,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 11,
+            "2": 7,
+            "3": 4,
+            "4": 3,
+            "6": 2
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 13,
+            "2": 9,
+            "4": 1,
+            "5": 2,
+            "7": 1,
+            "9": 1
+          },
+          "queue_count": 23,
+          "queue_backing_kinds": {
+            "redis": 23
+          },
+          "queue_fan_histogram": {
+            "1": 8,
+            "2": 2,
+            "3": 2,
+            "5": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 2,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 1,
+            "2": 4,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 10,
+            "worker": 16
+          },
+          "motif_kinds": {
+            "AsyncWorker": 23,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 8,
+            "FanOut": 7,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "7df25dde3beb9fb52ed309942259fa4e6a48502275b5a806333a1eb2abc7bc2b"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000011-s436442",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "d4850b1b39c7047951c285f0616e3601294f8e6fa7724a81401e63a8ceab427a",
+        "normalized_topology_fingerprint": "c01805bd1955dfeb1b325c0529eaf533bbac1c7311ff0b47dcd68c8747a17e91",
+        "features": {
+          "service_count": 25,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 31,
+          "sync_edge_count": 28,
+          "async_edge_count": 3,
+          "graph_depth": 24,
+          "max_fan_in": 3,
+          "max_fan_out": 3,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 16,
+            "2": 7,
+            "3": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 16,
+            "2": 7,
+            "3": 1
+          },
+          "queue_count": 3,
+          "queue_backing_kinds": {
+            "kafka": 3
+          },
+          "queue_fan_histogram": {
+            "1": 3
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 3,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 5,
+            "2": 1,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 19,
+            "worker": 3
+          },
+          "motif_kinds": {
+            "AsyncWorker": 3,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 7,
+            "FanOut": 7,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "1c19bb8cce7c26d6025c5dbf8f4c4ad8b0007ffa52a434bd6fb7b6511bc254da"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000012-s138931",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "0513cfed8409a8ebfd4a32e202b4549caf50756bb25d69ff29182abd1986bc37",
+        "normalized_topology_fingerprint": "4e556ddb8d5357380ca3843dcf7dfedd10919973d872871e172956c66cc012c1",
+        "features": {
+          "service_count": 64,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 91,
+          "sync_edge_count": 71,
+          "async_edge_count": 20,
+          "graph_depth": 32,
+          "max_fan_in": 4,
+          "max_fan_out": 7,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 42,
+            "2": 14,
+            "3": 5,
+            "4": 2
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 44,
+            "2": 12,
+            "3": 3,
+            "4": 1,
+            "5": 1,
+            "7": 1
+          },
+          "queue_count": 20,
+          "queue_backing_kinds": {
+            "redis": 20
+          },
+          "queue_fan_histogram": {
+            "1": 9,
+            "2": 4,
+            "3": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 4,
+            "redis": 10
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 11
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 45,
+            "worker": 15
+          },
+          "motif_kinds": {
+            "AsyncWorker": 20,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 11,
+            "FanOut": 5,
+            "FrontDoor": 1,
+            "SharedDatastore": 11
+          },
+          "weisfeiler_lehman_sha256": "7b544dba3aba111e57063a73baa9afddcaf0e1c4aace2f7d737f6c98f23ab535"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000014-s687741",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "fe143078cfcdb948860cf41bd4e389a7b5e3a54d466760669b14bd528fca0011",
+        "normalized_topology_fingerprint": "54fb78fc8487ba649622a974b4726cce3db4913f11153fe0f9eabd9839b00a04",
+        "features": {
+          "service_count": 16,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 21,
+          "sync_edge_count": 20,
+          "async_edge_count": 1,
+          "graph_depth": 15,
+          "max_fan_in": 4,
+          "max_fan_out": 5,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 10,
+            "2": 3,
+            "3": 1,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 10,
+            "2": 4,
+            "5": 1
+          },
+          "queue_count": 1,
+          "queue_backing_kinds": {
+            "rabbitmq": 1
+          },
+          "queue_fan_histogram": {
+            "1": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 1,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 12,
+            "worker": 1
+          },
+          "motif_kinds": {
+            "AsyncWorker": 1,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 5,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "534679cb990a403d91ed43372510579b65624f91ea421296dd9c5f16d06c85cf"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000015-s251254",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "25fd8d9543724a23cd7ac966615aee47a51cc6949de9c61014908cca88dd3ed7",
+        "normalized_topology_fingerprint": "05ba8764c0dfd1709ee15f796cedb01dd782e51f8116dd35724963ca9f0c4c86",
+        "features": {
+          "service_count": 64,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 114,
+          "sync_edge_count": 89,
+          "async_edge_count": 25,
+          "graph_depth": 32,
+          "max_fan_in": 6,
+          "max_fan_out": 8,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 34,
+            "2": 16,
+            "3": 5,
+            "4": 6,
+            "5": 1,
+            "6": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 38,
+            "2": 13,
+            "3": 4,
+            "4": 3,
+            "6": 1,
+            "7": 2,
+            "8": 1
+          },
+          "queue_count": 25,
+          "queue_backing_kinds": {
+            "kafka": 25
+          },
+          "queue_fan_histogram": {
+            "1": 10,
+            "2": 4,
+            "3": 1,
+            "4": 1
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 9,
+            "redis": 7
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 11
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 38,
+            "worker": 22
+          },
+          "motif_kinds": {
+            "AsyncWorker": 25,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 18,
+            "FanOut": 15,
+            "FrontDoor": 1,
+            "SharedDatastore": 11
+          },
+          "weisfeiler_lehman_sha256": "5122e7898da2a68d5bc7163552449319ff9451b7f89932542077b31a0f6a61fe"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000016-s909759",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "0b7192a337af8df0889cbe7d3542c4d4a7a17bed0eedbafe3cfe53f6c6b7bc11",
+        "normalized_topology_fingerprint": "b6eecca9194db911b4d941d0c1e6c07f7d2bbaa25eb7b54fd491f22d73b168c8",
+        "features": {
+          "service_count": 26,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 60,
+          "sync_edge_count": 42,
+          "async_edge_count": 18,
+          "graph_depth": 13,
+          "max_fan_in": 6,
+          "max_fan_out": 8,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 8,
+            "2": 6,
+            "3": 6,
+            "4": 2,
+            "5": 2,
+            "6": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 13,
+            "2": 4,
+            "3": 1,
+            "4": 1,
+            "6": 2,
+            "7": 2,
+            "8": 1
+          },
+          "queue_count": 18,
+          "queue_backing_kinds": {
+            "rabbitmq": 18
+          },
+          "queue_fan_histogram": {
+            "1": 4,
+            "2": 4,
+            "3": 2
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 2,
+            "redis": 4
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 5
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 11,
+            "worker": 12
+          },
+          "motif_kinds": {
+            "AsyncWorker": 18,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 13,
+            "FanOut": 7,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "118f7d249b68d623ab1cc76a27572492cd61f7320160b416d53d78a4cce06b46"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000017-s770429",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "a3c99bcca7b73f9bea4d45f22150aafe6d980c3a89ce2b7dc7d158e2e1939a63",
+        "normalized_topology_fingerprint": "f1c8edf01d9f8a2235311185767cbbf63154ac9e435fc6896ee7dbe91566d2cc",
+        "features": {
+          "service_count": 22,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 25,
+          "sync_edge_count": 22,
+          "async_edge_count": 3,
+          "graph_depth": 21,
+          "max_fan_in": 3,
+          "max_fan_out": 2,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 16,
+            "2": 4,
+            "3": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 15,
+            "2": 6
+          },
+          "queue_count": 3,
+          "queue_backing_kinds": {
+            "redis": 3
+          },
+          "queue_fan_histogram": {
+            "1": 3
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "postgres": 1,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 1,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 16,
+            "worker": 3
+          },
+          "motif_kinds": {
+            "AsyncWorker": 3,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 4,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "58ff750896b9af7cebcafa04f4e0f159c2b58f953c91ad31f9c0caf365eb2ba1"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000018-s891525",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "5847ed75d7f0a3c95ed9813d0203ba2d8c3dec065d4b83536580cdd2cb0dd4ad",
+        "normalized_topology_fingerprint": "9d492cf37f56fccc282234af701a5bef29a2740b0d9580a5c504a1f0340a495c",
+        "features": {
+          "service_count": 56,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 98,
+          "sync_edge_count": 72,
+          "async_edge_count": 26,
+          "graph_depth": 28,
+          "max_fan_in": 6,
+          "max_fan_out": 9,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 29,
+            "2": 12,
+            "3": 11,
+            "4": 2,
+            "6": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 37,
+            "2": 10,
+            "3": 2,
+            "5": 1,
+            "6": 1,
+            "8": 1,
+            "9": 2
+          },
+          "queue_count": 26,
+          "queue_backing_kinds": {
+            "rabbitmq": 26
+          },
+          "queue_fan_histogram": {
+            "1": 10,
+            "2": 1,
+            "3": 2,
+            "4": 2
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 7,
+            "redis": 8
+          },
+          "datastore_sharing": {
+            "1": 8,
+            "2": 8,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 30,
+            "worker": 23
+          },
+          "motif_kinds": {
+            "AsyncWorker": 26,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 18,
+            "FanOut": 10,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "7f7006f50abeea35d4593a2be9d772659489140334ce339f5f4de1fb0dcc67c3"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000019-s954033",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "8ace7b86358cd8e3cbfcf161d82ab5d98b566a88a14118969550ab7b1309204e",
+        "normalized_topology_fingerprint": "171eee7a8ff1864248215c18593cd933a39119302bce59cdbe3f1185f10323f7",
+        "features": {
+          "service_count": 35,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 81,
+          "sync_edge_count": 56,
+          "async_edge_count": 25,
+          "graph_depth": 17,
+          "max_fan_in": 6,
+          "max_fan_out": 15,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 8,
+            "2": 12,
+            "3": 9,
+            "4": 2,
+            "5": 2,
+            "6": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 18,
+            "15": 1,
+            "2": 6,
+            "3": 2,
+            "4": 1,
+            "5": 3,
+            "6": 1,
+            "7": 1
+          },
+          "queue_count": 25,
+          "queue_backing_kinds": {
+            "redis": 25
+          },
+          "queue_fan_histogram": {
+            "1": 6,
+            "2": 3,
+            "3": 3,
+            "4": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 3,
+            "redis": 4
+          },
+          "datastore_sharing": {
+            "1": 1,
+            "2": 7
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 12,
+            "worker": 19
+          },
+          "motif_kinds": {
+            "AsyncWorker": 25,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 19,
+            "FanOut": 9,
+            "FrontDoor": 1,
+            "SharedDatastore": 7
+          },
+          "weisfeiler_lehman_sha256": "1b5e7723e23d75430c895c9b323448ea57841e4f770ab1e5a0a71c81b9ea7f70"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000020-s298761",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "39e784ea6769dafa9f7677a8b43e3c04a89131b9e18b90e7d0480b350560ce2e",
+        "normalized_topology_fingerprint": "129be6faff1b89fa1076a2f66bf6b28d2965cb9273e4201631f46734f2931d41",
+        "features": {
+          "service_count": 17,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 31,
+          "sync_edge_count": 28,
+          "async_edge_count": 3,
+          "graph_depth": 16,
+          "max_fan_in": 5,
+          "max_fan_out": 6,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 8,
+            "2": 3,
+            "3": 2,
+            "4": 2,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 9,
+            "2": 3,
+            "3": 1,
+            "4": 1,
+            "5": 1,
+            "6": 1
+          },
+          "queue_count": 3,
+          "queue_backing_kinds": {
+            "kafka": 3
+          },
+          "queue_fan_histogram": {
+            "1": 3
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "postgres": 2,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 12,
+            "worker": 3
+          },
+          "motif_kinds": {
+            "AsyncWorker": 3,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 6,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "115463ec5f67b3f3e480c5c85aa2b5a9daf427043c9bb095e9e83dba113fe8cd"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000021-s792343",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "3c9210b0fd02392bd6c69c3c720905b1a742f3b56a4bba5c915f71a022d020f9",
+        "normalized_topology_fingerprint": "0c1c9ef705ec82a5c6aee02ba568939ea02c5c2888a8df84c1c55f6c60d30510",
+        "features": {
+          "service_count": 64,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 101,
+          "sync_edge_count": 81,
+          "async_edge_count": 20,
+          "graph_depth": 32,
+          "max_fan_in": 6,
+          "max_fan_out": 13,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 39,
+            "2": 18,
+            "3": 1,
+            "4": 2,
+            "5": 1,
+            "6": 2
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 43,
+            "13": 1,
+            "2": 12,
+            "3": 4,
+            "4": 1,
+            "7": 1
+          },
+          "queue_count": 20,
+          "queue_backing_kinds": {
+            "redis": 20
+          },
+          "queue_fan_histogram": {
+            "1": 14,
+            "2": 3
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 5,
+            "postgres": 7,
+            "redis": 7
+          },
+          "datastore_sharing": {
+            "1": 8,
+            "2": 11
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 45,
+            "worker": 16
+          },
+          "motif_kinds": {
+            "AsyncWorker": 20,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 15,
+            "FanOut": 9,
+            "FrontDoor": 1,
+            "SharedDatastore": 11
+          },
+          "weisfeiler_lehman_sha256": "1a0e5148601c7eb6412e5bc67170f0cfa28cf8de1b7ca4e7765231eb0c2d52d4"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000022-s260108",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "4d0b7ff754c562364010394fa6e43a5312b7b2a3ec8eb03119c4575144a29028",
+        "normalized_topology_fingerprint": "f01b67d42de552ad562dc61faec3b16d8de00e0440154f73bb7ec5d64182c792",
+        "features": {
+          "service_count": 26,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 40,
+          "sync_edge_count": 27,
+          "async_edge_count": 13,
+          "graph_depth": 13,
+          "max_fan_in": 5,
+          "max_fan_out": 8,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 16,
+            "2": 3,
+            "3": 5,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 14,
+            "2": 8,
+            "4": 1,
+            "8": 1
+          },
+          "queue_count": 13,
+          "queue_backing_kinds": {
+            "kafka": 13
+          },
+          "queue_fan_histogram": {
+            "1": 10,
+            "3": 1
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 3,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 5,
+            "2": 5
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 11,
+            "worker": 11
+          },
+          "motif_kinds": {
+            "AsyncWorker": 13,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 7,
+            "FanOut": 7,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "f2cf5a291ecad6b3286989f4bad6afb4fbf262d4433c9365b8d449cd725d4aad"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000023-s476107",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "d7e3146cfed45d3a03ebc5b67ee6b56eff83a4e2b2215a2760e08b04dd1b7f24",
+        "normalized_topology_fingerprint": "57a6b33ed9949a3f1ee9baa0d0f25954338b750b5d875ba8fb77c06d92ac20c0",
+        "features": {
+          "service_count": 22,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 27,
+          "sync_edge_count": 24,
+          "async_edge_count": 3,
+          "graph_depth": 21,
+          "max_fan_in": 3,
+          "max_fan_out": 4,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 14,
+            "2": 6,
+            "3": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 15,
+            "2": 5,
+            "4": 1
+          },
+          "queue_count": 3,
+          "queue_backing_kinds": {
+            "rabbitmq": 3
+          },
+          "queue_fan_histogram": {
+            "1": 3
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 2,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 17,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 3,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 4,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "2ce604cc86973ed8d8aeeabfa12ea379d3957308f5975448cfa25f25bf84a86c"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000024-s676577",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "81fa49c0521796d55e292f6d6a8f8584673727ab0a921eb6f4d7d19a00966ef8",
+        "normalized_topology_fingerprint": "e5d9813e37796522b4bbd9aaded0b87ecf5a0b23dceaa2390babcd9e1492c75a",
+        "features": {
+          "service_count": 54,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 91,
+          "sync_edge_count": 64,
+          "async_edge_count": 27,
+          "graph_depth": 27,
+          "max_fan_in": 6,
+          "max_fan_out": 11,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 34,
+            "2": 7,
+            "3": 7,
+            "4": 2,
+            "5": 2,
+            "6": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 36,
+            "11": 1,
+            "2": 8,
+            "3": 5,
+            "7": 1,
+            "8": 1
+          },
+          "queue_count": 27,
+          "queue_backing_kinds": {
+            "kafka": 27
+          },
+          "queue_fan_histogram": {
+            "1": 12,
+            "2": 3,
+            "4": 1,
+            "5": 1
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 5,
+            "redis": 8
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 8,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 34,
+            "worker": 17
+          },
+          "motif_kinds": {
+            "AsyncWorker": 27,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 9,
+            "FanOut": 9,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "f2ce69d921f88cf42eecc595ed7a4bd625b382605a281c0e3a5377a2116366da"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000025-s403330",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "ff692a29607d71d74a2d10a0da07341cfc4eed9f16cf80040a1741d705c9bc01",
+        "normalized_topology_fingerprint": "df28fdffa1c39c640401eccad895ae850fefd52c770bb3eee71e09f0e8266a1d",
+        "features": {
+          "service_count": 34,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 58,
+          "sync_edge_count": 43,
+          "async_edge_count": 15,
+          "graph_depth": 17,
+          "max_fan_in": 6,
+          "max_fan_out": 7,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 16,
+            "2": 11,
+            "3": 4,
+            "4": 1,
+            "6": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 16,
+            "2": 9,
+            "3": 5,
+            "4": 1,
+            "7": 1
+          },
+          "queue_count": 15,
+          "queue_backing_kinds": {
+            "rabbitmq": 15
+          },
+          "queue_fan_histogram": {
+            "1": 10,
+            "2": 1,
+            "3": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 2,
+            "redis": 4
+          },
+          "datastore_sharing": {
+            "1": 2,
+            "2": 5,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 2,
+            "mid": 15,
+            "worker": 14
+          },
+          "motif_kinds": {
+            "AsyncWorker": 15,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 12,
+            "FanOut": 10,
+            "FrontDoor": 1,
+            "SharedDatastore": 6
+          },
+          "weisfeiler_lehman_sha256": "2f3fd2241e5dc113a1813693376eb54be7237c8a3ef1a25928635419a6c816c6"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000026-s174178",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "a08d4fdba190fc8abc204b30fe8579d8f0fb34c59cf450a83e2ce226863fe837",
+        "normalized_topology_fingerprint": "b5db5ca60e7b84bfa56be4806cb65a6d20ac22011c7b1f5abb448b424d50d6f7",
+        "features": {
+          "service_count": 22,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 33,
+          "sync_edge_count": 30,
+          "async_edge_count": 3,
+          "graph_depth": 21,
+          "max_fan_in": 4,
+          "max_fan_out": 8,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 11,
+            "2": 7,
+            "3": 2,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 16,
+            "2": 3,
+            "5": 1,
+            "8": 1
+          },
+          "queue_count": 3,
+          "queue_backing_kinds": {
+            "redis": 3
+          },
+          "queue_fan_histogram": {
+            "1": 3
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "postgres": 6,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 10,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 17,
+            "worker": 3
+          },
+          "motif_kinds": {
+            "AsyncWorker": 3,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 7,
+            "FanOut": 3,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "42c362328fdd728970a2a0cae858d4ea73104185fa61a0800fff08e5976443e4"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000027-s310811",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "ae5145efb224da561ea7f70b71515e44990a499ccf659412f147530aadb8997b",
+        "normalized_topology_fingerprint": "ca0c132939ef13309c2f807ba24f87d917d37b019d86045e99838b19bb5faa06",
+        "features": {
+          "service_count": 46,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 67,
+          "sync_edge_count": 50,
+          "async_edge_count": 17,
+          "graph_depth": 23,
+          "max_fan_in": 4,
+          "max_fan_out": 7,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 26,
+            "2": 15,
+            "3": 3,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 33,
+            "2": 5,
+            "3": 3,
+            "4": 1,
+            "6": 1,
+            "7": 1
+          },
+          "queue_count": 17,
+          "queue_backing_kinds": {
+            "rabbitmq": 17
+          },
+          "queue_fan_histogram": {
+            "1": 9,
+            "2": 1,
+            "3": 2
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 6,
+            "redis": 8
+          },
+          "datastore_sharing": {
+            "1": 9,
+            "2": 8
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 2,
+            "mid": 26,
+            "worker": 15
+          },
+          "motif_kinds": {
+            "AsyncWorker": 17,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 11,
+            "FanOut": 5,
+            "FrontDoor": 1,
+            "SharedDatastore": 8
+          },
+          "weisfeiler_lehman_sha256": "b3fddac8769f641e65fc1a07845b849c8b45dcb7ad7a2aafff0238c0e02961e3"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000028-s122374",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "aa7aefe7bce527763e70fcefcb9b6785eaf0677ac8047a6e1410841ac12f1835",
+        "normalized_topology_fingerprint": "9e578f0657dca0ef4a2b6709e814975f687fad6ed914a6a1bcad7953e91a1540",
+        "features": {
+          "service_count": 27,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 45,
+          "sync_edge_count": 31,
+          "async_edge_count": 14,
+          "graph_depth": 13,
+          "max_fan_in": 4,
+          "max_fan_out": 10,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 11,
+            "2": 10,
+            "3": 4,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 16,
+            "10": 1,
+            "2": 5,
+            "3": 1,
+            "4": 2
+          },
+          "queue_count": 14,
+          "queue_backing_kinds": {
+            "redis": 14
+          },
+          "queue_fan_histogram": {
+            "1": 8,
+            "2": 1,
+            "4": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 2,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 1,
+            "2": 5
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 12,
+            "worker": 11
+          },
+          "motif_kinds": {
+            "AsyncWorker": 14,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 8,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "c972f7a68d70079fc40ff5374864aec41bd2f1051b7ffde5472be81f4a981cc3"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000029-s722312",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "2a277766c24b303dd2cec64619cb76a664f5f12a5a92cb6cb514614cad5a8e8a",
+        "normalized_topology_fingerprint": "35cf1ed1b2aebf553e0e16b3fa50b281068b596030f96501e8395d45fb1e2958",
+        "features": {
+          "service_count": 16,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 19,
+          "sync_edge_count": 17,
+          "async_edge_count": 2,
+          "graph_depth": 15,
+          "max_fan_in": 3,
+          "max_fan_out": 4,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 10,
+            "2": 4,
+            "3": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 11,
+            "2": 3,
+            "4": 1
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "kafka": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 1,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 11,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 5,
+            "FanOut": 2,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "e3cc5236925d70a7265aff5e9ed49e41c8159554a01387457bb430e779f9c8d6"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000030-s672807",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "6be0ee2636a29a1aa8f51e48d8ca6ef4967357a84591ebb10caa7aecb41decea",
+        "normalized_topology_fingerprint": "db68b47b2d64e86d23e5f061e93313272f77651d9461da8fc40dd8b2c4a0e3fc",
+        "features": {
+          "service_count": 53,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 97,
+          "sync_edge_count": 74,
+          "async_edge_count": 23,
+          "graph_depth": 26,
+          "max_fan_in": 6,
+          "max_fan_out": 7,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 26,
+            "2": 12,
+            "3": 11,
+            "5": 2,
+            "6": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 33,
+            "2": 9,
+            "3": 1,
+            "4": 3,
+            "6": 2,
+            "7": 3
+          },
+          "queue_count": 23,
+          "queue_backing_kinds": {
+            "redis": 23
+          },
+          "queue_fan_histogram": {
+            "1": 11,
+            "2": 1,
+            "3": 2,
+            "4": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 6,
+            "redis": 11
+          },
+          "datastore_sharing": {
+            "1": 12,
+            "2": 9
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 28,
+            "worker": 21
+          },
+          "motif_kinds": {
+            "AsyncWorker": 23,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 18,
+            "FanOut": 14,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "4146fdb4ec520482570c238bcab71ba4dc51eb09f4e4f0a690381665a2becc4f"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000031-s963898",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "9f4c5680d7761dd583b0c18dd566c016a6296e935236b095a2391be55922ce1b",
+        "normalized_topology_fingerprint": "bd5b3c849fb7d9c94d970ad3cd3fb150e48ceaf4d8b09198d01dc5c21fcabe49",
+        "features": {
+          "service_count": 26,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 40,
+          "sync_edge_count": 28,
+          "async_edge_count": 12,
+          "graph_depth": 13,
+          "max_fan_in": 4,
+          "max_fan_out": 5,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 14,
+            "2": 6,
+            "3": 4,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 14,
+            "2": 6,
+            "3": 1,
+            "4": 2,
+            "5": 1
+          },
+          "queue_count": 12,
+          "queue_backing_kinds": {
+            "kafka": 12
+          },
+          "queue_fan_histogram": {
+            "1": 8,
+            "2": 2
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 1,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 1,
+            "2": 5
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 2,
+            "mid": 13,
+            "worker": 8
+          },
+          "motif_kinds": {
+            "AsyncWorker": 12,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 7,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "77619c74311ed03d5febaafb9afcb4d82d30e5d8a4901d71ac68cc1a7f3cde66"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000032-s146279",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "5798b85a26904332dfe4c9510c143c859d43905e1c3e489325d97f85170a9917",
+        "normalized_topology_fingerprint": "29b993f7bd85a5107e1a9eb0c799ec2666d955e1977552b404933bc177905ec9",
+        "features": {
+          "service_count": 16,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 27,
+          "sync_edge_count": 24,
+          "async_edge_count": 3,
+          "graph_depth": 15,
+          "max_fan_in": 6,
+          "max_fan_out": 6,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 7,
+            "2": 5,
+            "3": 2,
+            "6": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 10,
+            "2": 2,
+            "4": 1,
+            "5": 1,
+            "6": 1
+          },
+          "queue_count": 3,
+          "queue_backing_kinds": {
+            "rabbitmq": 3
+          },
+          "queue_fan_histogram": {
+            "1": 3
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "postgres": 3,
+            "redis": 1
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 11,
+            "worker": 3
+          },
+          "motif_kinds": {
+            "AsyncWorker": 3,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 7,
+            "FanOut": 3,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "24ab00f4076d073fce304012d905663c74608f72f60945887703377e77b6841f"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000033-s677519",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "7b19d6b664fc5738c86372d226f72fc1cc8a54ee39d442f9eda7e5ec6f05bbfb",
+        "normalized_topology_fingerprint": "28e80ab7f402f01bce976f895434fd5975e1d72f5f0fb845b373103452953237",
+        "features": {
+          "service_count": 56,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 76,
+          "sync_edge_count": 56,
+          "async_edge_count": 20,
+          "graph_depth": 28,
+          "max_fan_in": 3,
+          "max_fan_out": 7,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 37,
+            "2": 13,
+            "3": 5
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 41,
+            "2": 8,
+            "3": 3,
+            "5": 1,
+            "7": 1
+          },
+          "queue_count": 20,
+          "queue_backing_kinds": {
+            "kafka": 20
+          },
+          "queue_fan_histogram": {
+            "1": 13,
+            "2": 1,
+            "5": 1
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 6,
+            "postgres": 6,
+            "redis": 8
+          },
+          "datastore_sharing": {
+            "1": 11,
+            "2": 8,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 2,
+            "mid": 32,
+            "worker": 19
+          },
+          "motif_kinds": {
+            "AsyncWorker": 20,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 7,
+            "FanOut": 7,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "05b4364a1c4019a60ebddf33d1d4e7e063721aed67e9ea983a1e1a0586afc018"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000034-s866242",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "a9d20e3ce49f4b2a762f480716e3767ae438b1fe3ab3b970e9c2e4d30918d481",
+        "normalized_topology_fingerprint": "4d796036eb936383d48308353badcbcbc33bd3021e93b5b6fc71a7678f9d68e1",
+        "features": {
+          "service_count": 30,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 48,
+          "sync_edge_count": 33,
+          "async_edge_count": 15,
+          "graph_depth": 29,
+          "max_fan_in": 4,
+          "max_fan_out": 12,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 14,
+            "2": 10,
+            "3": 4,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 24,
+            "12": 1,
+            "2": 3,
+            "8": 1
+          },
+          "queue_count": 15,
+          "queue_backing_kinds": {
+            "rabbitmq": 15
+          },
+          "queue_fan_histogram": {
+            "1": 2,
+            "5": 1,
+            "8": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 2,
+            "redis": 5
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 6
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 16,
+            "worker": 12
+          },
+          "motif_kinds": {
+            "AsyncWorker": 15,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 4,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 6
+          },
+          "weisfeiler_lehman_sha256": "94f809024bea3d11251d0bb85399d45025d7f22c31b8fc17035561f67274d879"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000035-s710878",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "1b8cafee1ac8c180e6a0efbf7980a8db61b7ba25f98a52373965a9a01f94e9ed",
+        "normalized_topology_fingerprint": "08b8742f663d7320db0c5db2a762974b63492dc3c5c2e66486adf30f0d3c6f2f",
+        "features": {
+          "service_count": 21,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 32,
+          "sync_edge_count": 30,
+          "async_edge_count": 2,
+          "graph_depth": 20,
+          "max_fan_in": 3,
+          "max_fan_out": 6,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 9,
+            "2": 8,
+            "3": 3
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 15,
+            "2": 2,
+            "4": 1,
+            "5": 1,
+            "6": 1
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "redis": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 1,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 2,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 17,
+            "worker": 1
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 9,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "046486149c881508828b6277f1f5b4900b86f94fa76a46191b689efd75b100fa"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000036-s486197",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "e250bcf3d86deec81a0d3924818e844e47a30ca077c70bffe2a5d8273c84aaa2",
+        "normalized_topology_fingerprint": "9dac95e867149f4829d80a3e49a7f8f51b3ccd5a34db521c6faf74c83d3fa017",
+        "features": {
+          "service_count": 54,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 85,
+          "sync_edge_count": 60,
+          "async_edge_count": 25,
+          "graph_depth": 27,
+          "max_fan_in": 5,
+          "max_fan_out": 9,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 33,
+            "2": 12,
+            "3": 4,
+            "4": 2,
+            "5": 2
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 38,
+            "2": 5,
+            "3": 4,
+            "4": 2,
+            "5": 2,
+            "9": 1
+          },
+          "queue_count": 25,
+          "queue_backing_kinds": {
+            "rabbitmq": 25
+          },
+          "queue_fan_histogram": {
+            "1": 13,
+            "2": 6
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 7,
+            "postgres": 4,
+            "redis": 9
+          },
+          "datastore_sharing": {
+            "1": 11,
+            "2": 8,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 30,
+            "worker": 21
+          },
+          "motif_kinds": {
+            "AsyncWorker": 25,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 13,
+            "FanOut": 7,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "af740980697d2a85becbd2357c9f6ce0993e0eb3702a76c23137db62e7488a02"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000037-s867428",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "53ddf6b468274954731f9a8766224674491e4e5db91286bfe915f7f8895d1060",
+        "normalized_topology_fingerprint": "5f7412141342aa8323be33543e9a7c4b4e14c8003dce87fe182e04fc49693aa4",
+        "features": {
+          "service_count": 28,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 43,
+          "sync_edge_count": 30,
+          "async_edge_count": 13,
+          "graph_depth": 14,
+          "max_fan_in": 4,
+          "max_fan_out": 6,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 15,
+            "2": 7,
+            "3": 4,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 17,
+            "2": 3,
+            "3": 4,
+            "4": 1,
+            "6": 1
+          },
+          "queue_count": 13,
+          "queue_backing_kinds": {
+            "redis": 13
+          },
+          "queue_fan_histogram": {
+            "1": 7,
+            "2": 1,
+            "4": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 3,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "2": 4,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 13,
+            "worker": 11
+          },
+          "motif_kinds": {
+            "AsyncWorker": 13,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 8,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "04908eb6ef628d63d9014b6c03e44f027e4cb3dd81cb7ae29af6edd45dfc8c51"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000038-s314637",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "98e2eae9de49240f08019ed32254fe9d1ba007278dc6a1c39c4a2528506a0bb4",
+        "normalized_topology_fingerprint": "d31ca4727afc55ef26f886136ce9a8064334b507273336916631c53ed3142767",
+        "features": {
+          "service_count": 17,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 27,
+          "sync_edge_count": 24,
+          "async_edge_count": 3,
+          "graph_depth": 16,
+          "max_fan_in": 4,
+          "max_fan_out": 6,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 8,
+            "2": 4,
+            "3": 3,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 11,
+            "2": 2,
+            "4": 2,
+            "6": 1
+          },
+          "queue_count": 3,
+          "queue_backing_kinds": {
+            "kafka": 3
+          },
+          "queue_fan_histogram": {
+            "1": 3
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 2,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 5,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 12,
+            "worker": 3
+          },
+          "motif_kinds": {
+            "AsyncWorker": 3,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 6,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "9b59d50cce5338a191f280391df6d626bfa361e5e8faab357fc37942b3b79e27"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000039-s717325",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "5e59ed1fd33d41a35e9989c00d424134f3095d031753697ca445e3359624c2c0",
+        "normalized_topology_fingerprint": "db1d3563e6c543c59f9f4ff9d496a241e0073a25085adde111e3921901876262",
+        "features": {
+          "service_count": 51,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 83,
+          "sync_edge_count": 59,
+          "async_edge_count": 24,
+          "graph_depth": 25,
+          "max_fan_in": 5,
+          "max_fan_out": 6,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 27,
+            "2": 15,
+            "3": 5,
+            "4": 2,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 30,
+            "2": 12,
+            "3": 3,
+            "4": 1,
+            "6": 3
+          },
+          "queue_count": 24,
+          "queue_backing_kinds": {
+            "redis": 24
+          },
+          "queue_fan_histogram": {
+            "1": 8,
+            "2": 6,
+            "4": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 4,
+            "redis": 7
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 9
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 30,
+            "worker": 18
+          },
+          "motif_kinds": {
+            "AsyncWorker": 24,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 9,
+            "FanOut": 9,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "7bf54a17391f035479540292f4f8ee93e67c52b53d3aa339d38cc4ea13e86485"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000040-s463921",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "4f78a50dce1e89c35006b31f79fe315e625faf202b1b1ca4676c76c71d144b50",
+        "normalized_topology_fingerprint": "9c82170f3ac1358304408209e94031dcd058e9d755e71f0bbd653d75cc7106d2",
+        "features": {
+          "service_count": 36,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 77,
+          "sync_edge_count": 50,
+          "async_edge_count": 27,
+          "graph_depth": 18,
+          "max_fan_in": 6,
+          "max_fan_out": 12,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 16,
+            "2": 7,
+            "3": 5,
+            "4": 3,
+            "5": 2,
+            "6": 2
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 16,
+            "12": 1,
+            "2": 12,
+            "3": 1,
+            "4": 1,
+            "5": 1,
+            "7": 1,
+            "8": 1
+          },
+          "queue_count": 27,
+          "queue_backing_kinds": {
+            "kafka": 27
+          },
+          "queue_fan_histogram": {
+            "1": 13,
+            "2": 4,
+            "3": 2
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 2,
+            "redis": 5
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "2": 7
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "mid": 16,
+            "worker": 17
+          },
+          "motif_kinds": {
+            "AsyncWorker": 27,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 14,
+            "FanOut": 9,
+            "FrontDoor": 1,
+            "SharedDatastore": 7
+          },
+          "weisfeiler_lehman_sha256": "40142d2d2693934f47fac7cfb5bb3d37d8f5a1c8b211eaa6b61b9270d33ea437"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000041-s327120",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "22cc9a56d0e02ea4d345db4535d52c3b37b28cc4f72b9d822b2263ac1ca55306",
+        "normalized_topology_fingerprint": "8404839c5e3b95add86ee75b00ae3a491d266c69686687f1fc1f291b4e0a17fc",
+        "features": {
+          "service_count": 19,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 28,
+          "sync_edge_count": 25,
+          "async_edge_count": 3,
+          "graph_depth": 18,
+          "max_fan_in": 5,
+          "max_fan_out": 4,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 12,
+            "2": 3,
+            "3": 1,
+            "4": 1,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 10,
+            "2": 5,
+            "3": 2,
+            "4": 1
+          },
+          "queue_count": 3,
+          "queue_backing_kinds": {
+            "rabbitmq": 3
+          },
+          "queue_fan_histogram": {
+            "1": 3
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 2,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 13,
+            "worker": 3
+          },
+          "motif_kinds": {
+            "AsyncWorker": 3,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 3,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "a5d2a3f6b167f8db491c044dfb756936a85186c62eb60a5eb52b2a53f9f50b77"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000042-s271589",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "e1b88d8efaf42fcfc3d24874e7d4b8e56eaeffbe2c9ecdfe055d28af900db122",
+        "normalized_topology_fingerprint": "773cc1e03f7677848ee04e1cd9a567c63a8db265016a640fb72519e2dbd54438",
+        "features": {
+          "service_count": 49,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 81,
+          "sync_edge_count": 57,
+          "async_edge_count": 24,
+          "graph_depth": 24,
+          "max_fan_in": 4,
+          "max_fan_out": 17,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 20,
+            "2": 22,
+            "3": 5,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 37,
+            "17": 1,
+            "2": 6,
+            "3": 1,
+            "6": 1,
+            "8": 1
+          },
+          "queue_count": 24,
+          "queue_backing_kinds": {
+            "kafka": 24
+          },
+          "queue_fan_histogram": {
+            "1": 15,
+            "2": 2,
+            "5": 1
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 6,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 8,
+            "2": 7,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 27,
+            "worker": 18
+          },
+          "motif_kinds": {
+            "AsyncWorker": 24,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 16,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 8
+          },
+          "weisfeiler_lehman_sha256": "71e2a15c64ffac90f69950492aae99b042477980027477419b1961bc45fa5020"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000043-s980054",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "5c902f887271db0ad1d583a6432dc6b9d1003ca830fe193522ce72a914e4d7e6",
+        "normalized_topology_fingerprint": "ba3736374b1917b9f42bd6c48e8da22b56ba1642c535fe8551c6e8cf16d3a296",
+        "features": {
+          "service_count": 40,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 94,
+          "sync_edge_count": 60,
+          "async_edge_count": 34,
+          "graph_depth": 20,
+          "max_fan_in": 6,
+          "max_fan_out": 13,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 13,
+            "2": 8,
+            "3": 11,
+            "4": 3,
+            "5": 2,
+            "6": 2
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 23,
+            "11": 1,
+            "13": 1,
+            "2": 5,
+            "3": 2,
+            "4": 2,
+            "5": 2,
+            "7": 1,
+            "8": 1
+          },
+          "queue_count": 34,
+          "queue_backing_kinds": {
+            "rabbitmq": 34
+          },
+          "queue_fan_histogram": {
+            "1": 5,
+            "2": 3,
+            "3": 2,
+            "4": 1,
+            "5": 1,
+            "8": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 4,
+            "redis": 5
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "2": 8
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 9,
+            "worker": 27
+          },
+          "motif_kinds": {
+            "AsyncWorker": 34,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 18,
+            "FanOut": 11,
+            "FrontDoor": 1,
+            "SharedDatastore": 8
+          },
+          "weisfeiler_lehman_sha256": "8fcf2f29e4e8e403635412070f04cb711e70b6922df5507ebdca82d0062cc611"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000044-s267855",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "aa4f1745259fe718f8dabf0225cfa26b52cecbc72ae3d8b223c721d9d11bebb3",
+        "normalized_topology_fingerprint": "235a7558dc412b64818727ab0ef6de236ae33b469bfd2ae237f5d7d797c6c5aa",
+        "features": {
+          "service_count": 17,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 15,
+          "sync_edge_count": 13,
+          "async_edge_count": 2,
+          "graph_depth": 16,
+          "max_fan_in": 2,
+          "max_fan_out": 2,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 15,
+            "2": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 15,
+            "2": 1
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "redis": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 1,
+            "redis": 2
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 12,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "0165b1f49621c86fcf7c836a6dedba4ece9e9f6c9810266aba1fcbe12f5ab350"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000045-s128868",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "8d51aba6e8f146fdcacc6a983860927c92be44d878c3ecb896a36d85a63d1894",
+        "normalized_topology_fingerprint": "bbcb1e3a7e1bae0a34828f4bbff8cad0de7ec7c9fbf2dd95bde8944f39501f73",
+        "features": {
+          "service_count": 62,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 83,
+          "sync_edge_count": 63,
+          "async_edge_count": 20,
+          "graph_depth": 31,
+          "max_fan_in": 3,
+          "max_fan_out": 8,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 43,
+            "2": 12,
+            "3": 6
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 48,
+            "2": 8,
+            "3": 1,
+            "4": 1,
+            "6": 1,
+            "8": 1
+          },
+          "queue_count": 20,
+          "queue_backing_kinds": {
+            "rabbitmq": 20
+          },
+          "queue_fan_histogram": {
+            "1": 13,
+            "3": 1,
+            "4": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 3,
+            "redis": 9
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 9,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 40,
+            "worker": 18
+          },
+          "motif_kinds": {
+            "AsyncWorker": 20,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 8,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 10
+          },
+          "weisfeiler_lehman_sha256": "a18fdb9ae13b30c337d5717b13ac13836ba795770c91dd50975f740d1f1118c2"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000046-s821660",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "42013357857a6073a8496b0b0f94a4dd04296073e169c4e536b8f67b70ec6751",
+        "normalized_topology_fingerprint": "06634cf2310f68effed1dcb155501b892f8c4f609b4492b60dd3cf5cb08df995",
+        "features": {
+          "service_count": 36,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 63,
+          "sync_edge_count": 39,
+          "async_edge_count": 24,
+          "graph_depth": 18,
+          "max_fan_in": 4,
+          "max_fan_out": 5,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 19,
+            "2": 6,
+            "3": 6,
+            "4": 4
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 21,
+            "2": 3,
+            "3": 5,
+            "4": 2,
+            "5": 3
+          },
+          "queue_count": 24,
+          "queue_backing_kinds": {
+            "redis": 24
+          },
+          "queue_fan_histogram": {
+            "1": 9,
+            "2": 4,
+            "3": 1,
+            "4": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 5,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 7,
+            "2": 7
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 14,
+            "worker": 18
+          },
+          "motif_kinds": {
+            "AsyncWorker": 24,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 9,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 7
+          },
+          "weisfeiler_lehman_sha256": "8473a9ba78895137448dd3e612eb200b06a2b83ccc6fbf71f8c70dd06861fddf"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000047-s818597",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "c3b46be325412a4f9b96eaafa7862c396852ff97987ffaf104b80a4f203a3a82",
+        "normalized_topology_fingerprint": "fe28297d23cf8ad2e0ab17cb836a0808c32bc609a86aa222440f16cca5806802",
+        "features": {
+          "service_count": 17,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 20,
+          "sync_edge_count": 18,
+          "async_edge_count": 2,
+          "graph_depth": 16,
+          "max_fan_in": 3,
+          "max_fan_out": 3,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 12,
+            "2": 2,
+            "3": 2
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 11,
+            "2": 4,
+            "3": 1
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "kafka": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 2,
+            "redis": 1
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 12,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 4,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 1
+          },
+          "weisfeiler_lehman_sha256": "3c86d6a8c60dfc4ae3b2bcfcbc354708f0fc721d43a25496bd091abfd141b770"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000048-s781775",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "e4f6ab6f0fdfd638f091d624a283af59827b107e1667f30539b26e18510e5e9e",
+        "normalized_topology_fingerprint": "d0ff8f678170bf4570535ac93805741efdc13b4e46c3c29b5ba12ec666977a6f",
+        "features": {
+          "service_count": 60,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 83,
+          "sync_edge_count": 62,
+          "async_edge_count": 21,
+          "graph_depth": 30,
+          "max_fan_in": 5,
+          "max_fan_out": 6,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 44,
+            "2": 7,
+            "3": 6,
+            "4": 1,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 41,
+            "2": 11,
+            "3": 4,
+            "4": 1,
+            "6": 1
+          },
+          "queue_count": 21,
+          "queue_backing_kinds": {
+            "redis": 21
+          },
+          "queue_fan_histogram": {
+            "1": 13,
+            "2": 4
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 5,
+            "redis": 7
+          },
+          "datastore_sharing": {
+            "1": 6,
+            "2": 9,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 40,
+            "worker": 16
+          },
+          "motif_kinds": {
+            "AsyncWorker": 21,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 11,
+            "FanOut": 9,
+            "FrontDoor": 1,
+            "SharedDatastore": 10
+          },
+          "weisfeiler_lehman_sha256": "f6e1ed6abd1d908de71719b26b0e4360116d337e42cb372e964417f692a9895e"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000049-s643350",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "d69226148d03d8203b9238610792257a46a0e5b8fb7c6e6a2a298516e1cd30ad",
+        "normalized_topology_fingerprint": "7a2591dbea551930e3e331f35e110f523b1944cec4b93cba960df7c8efb3ce29",
+        "features": {
+          "service_count": 37,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 64,
+          "sync_edge_count": 45,
+          "async_edge_count": 19,
+          "graph_depth": 18,
+          "max_fan_in": 4,
+          "max_fan_out": 8,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 18,
+            "2": 7,
+            "3": 10,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 25,
+            "2": 3,
+            "3": 3,
+            "4": 1,
+            "7": 2,
+            "8": 1
+          },
+          "queue_count": 19,
+          "queue_backing_kinds": {
+            "kafka": 19
+          },
+          "queue_fan_histogram": {
+            "1": 8,
+            "2": 1,
+            "3": 3
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 3,
+            "postgres": 3,
+            "redis": 5
+          },
+          "datastore_sharing": {
+            "1": 4,
+            "2": 7
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 18,
+            "worker": 15
+          },
+          "motif_kinds": {
+            "AsyncWorker": 19,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 12,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 7
+          },
+          "weisfeiler_lehman_sha256": "8f70dc51446edbc074e6302f51e9bb7bcb090dd857f4db5c70e925d28c419148"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000050-s297202",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "33ab7edd1fcb37b38ea3277fcd4f57bb44a2fded5cb696a9923fae5bfd88d4e7",
+        "normalized_topology_fingerprint": "946f721d9fabc331a27d34fa91867961ec5b78e762026b452d3843955d43bc3d",
+        "features": {
+          "service_count": 19,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 27,
+          "sync_edge_count": 24,
+          "async_edge_count": 3,
+          "graph_depth": 18,
+          "max_fan_in": 4,
+          "max_fan_out": 5,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 10,
+            "2": 6,
+            "3": 1,
+            "4": 1
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 11,
+            "2": 5,
+            "3": 1,
+            "5": 1
+          },
+          "queue_count": 3,
+          "queue_backing_kinds": {
+            "rabbitmq": 3
+          },
+          "queue_fan_histogram": {
+            "1": 3
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 1,
+            "redis": 1
+          },
+          "datastore_sharing": {
+            "1": 1,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 13,
+            "worker": 3
+          },
+          "motif_kinds": {
+            "AsyncWorker": 3,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 6,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "95513a4a0caad40c51a1c4efc83f5530fd21046ea295d3bbff396cdd0d1f1822"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000051-s223641",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "ab656bc410965102fd62b8fb3e49a6cbe14da1edfb17bcc7efd9a8d3d82ec560",
+        "normalized_topology_fingerprint": "15599a4cb2ef971e1f15ef15a5001dee2894b504decd3ff366ab581ec9df54bc",
+        "features": {
+          "service_count": 55,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 79,
+          "sync_edge_count": 59,
+          "async_edge_count": 20,
+          "graph_depth": 27,
+          "max_fan_in": 5,
+          "max_fan_out": 6,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 37,
+            "2": 10,
+            "3": 5,
+            "4": 1,
+            "5": 1
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 39,
+            "2": 7,
+            "3": 3,
+            "4": 2,
+            "5": 1,
+            "6": 1
+          },
+          "queue_count": 20,
+          "queue_backing_kinds": {
+            "kafka": 20
+          },
+          "queue_fan_histogram": {
+            "1": 10,
+            "2": 1,
+            "3": 1,
+            "5": 1
+          },
+          "async_provider": "kafka",
+          "datastore_kinds": {
+            "minio": 5,
+            "postgres": 5,
+            "redis": 10
+          },
+          "datastore_sharing": {
+            "1": 11,
+            "2": 8,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 2,
+            "mid": 34,
+            "worker": 16
+          },
+          "motif_kinds": {
+            "AsyncWorker": 20,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 6,
+            "FanOut": 6,
+            "FrontDoor": 1,
+            "SharedDatastore": 9
+          },
+          "weisfeiler_lehman_sha256": "3e4d98c0ac01374e41e3fa685470f43629484d93bab55a310c966a005b1a1006"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000052-s997119",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "5418ca36cfa2af0a1bc44f722c1cdb7f912d59f67862c1995234ce018a8e50c4",
+        "normalized_topology_fingerprint": "8f939c938a5d790e80991d80c75a431f44869a49877c590e11d89a4517aebc2a",
+        "features": {
+          "service_count": 28,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 49,
+          "sync_edge_count": 32,
+          "async_edge_count": 17,
+          "graph_depth": 27,
+          "max_fan_in": 5,
+          "max_fan_out": 7,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 14,
+            "2": 6,
+            "3": 5,
+            "5": 2
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 18,
+            "2": 3,
+            "3": 2,
+            "4": 2,
+            "6": 1,
+            "7": 1
+          },
+          "queue_count": 17,
+          "queue_backing_kinds": {
+            "rabbitmq": 17
+          },
+          "queue_fan_histogram": {
+            "1": 3,
+            "2": 4,
+            "6": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 4,
+            "redis": 3
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 4,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 14,
+            "worker": 11
+          },
+          "motif_kinds": {
+            "AsyncWorker": 17,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 4,
+            "FanOut": 4,
+            "FrontDoor": 1,
+            "SharedDatastore": 5
+          },
+          "weisfeiler_lehman_sha256": "e826703d8b91b89e746e68c1077475d01326d3750d53731a3f24e1c0094fef8a"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000053-s488245",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "9f08540f065299836a0a5a32e27221fd35fed5ed6035a605bd6d8b591bb77b54",
+        "normalized_topology_fingerprint": "b172ff7452f0ad1bf86d65d206990c6afff70ca196b6b809a5c3643cc0cc1955",
+        "features": {
+          "service_count": 19,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 22,
+          "sync_edge_count": 20,
+          "async_edge_count": 2,
+          "graph_depth": 18,
+          "max_fan_in": 3,
+          "max_fan_out": 4,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 14,
+            "2": 2,
+            "3": 2
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 14,
+            "2": 3,
+            "4": 1
+          },
+          "queue_count": 2,
+          "queue_backing_kinds": {
+            "redis": 2
+          },
+          "queue_fan_histogram": {
+            "1": 2
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 1,
+            "postgres": 2,
+            "redis": 1
+          },
+          "datastore_sharing": {
+            "1": 2,
+            "2": 2
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 15,
+            "worker": 2
+          },
+          "motif_kinds": {
+            "AsyncWorker": 2,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 3,
+            "FanOut": 3,
+            "FrontDoor": 1,
+            "SharedDatastore": 2
+          },
+          "weisfeiler_lehman_sha256": "4fa2b50b434ba86d78ab1e5fc714a10b9b6a99222b79b24f1879c3f14be4b1db"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000054-s758889",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "cbadd5c28ec670b920940051ef5569bb80beba386085951ee35dbeae043a23d2",
+        "normalized_topology_fingerprint": "bb2fbaf4ff30956bf10d1b53daedd1681f0ab6ccd4e84167ad3b7171a37dd824",
+        "features": {
+          "service_count": 49,
+          "entrypoint_count": 2,
+          "component_count": 1,
+          "edge_count": 73,
+          "sync_edge_count": 56,
+          "async_edge_count": 17,
+          "graph_depth": 24,
+          "max_fan_in": 4,
+          "max_fan_out": 8,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 29,
+            "2": 13,
+            "3": 4,
+            "4": 2
+          },
+          "fan_out_histogram": {
+            "0": 2,
+            "1": 31,
+            "2": 10,
+            "3": 4,
+            "4": 1,
+            "8": 1
+          },
+          "queue_count": 17,
+          "queue_backing_kinds": {
+            "rabbitmq": 17
+          },
+          "queue_fan_histogram": {
+            "1": 12,
+            "2": 1,
+            "3": 1
+          },
+          "async_provider": "rabbitmq",
+          "datastore_kinds": {
+            "minio": 4,
+            "postgres": 5,
+            "redis": 7
+          },
+          "datastore_sharing": {
+            "1": 8,
+            "2": 7,
+            "3": 1
+          },
+          "role_counts": {
+            "entry": 2,
+            "front_door": 1,
+            "leaf": 1,
+            "mid": 29,
+            "worker": 16
+          },
+          "motif_kinds": {
+            "AsyncWorker": 17,
+            "CacheAside": 1,
+            "DirectRequestChain": 2,
+            "FanIn": 14,
+            "FanOut": 11,
+            "FrontDoor": 1,
+            "SharedDatastore": 8
+          },
+          "weisfeiler_lehman_sha256": "f1a48c2fb91a1b355aba6266e92d70699e80ae6231d106a11fda2f5979d4075d"
+        }
+      }
+    },
+    {
+      "world_id": "D6CC1-G000055-s668181",
+      "fingerprint": {
+        "topology_fingerprint_version": "v1",
+        "exact_topology_fingerprint": "5b976454df4af1e7f133753d7662433205270b0959f12d7e6783a7f09eb28eac",
+        "normalized_topology_fingerprint": "5d9f7c4b9f1eeacc11c35d3a41e491119dc8b3e94573ecf8dbba15b4eeddca8f",
+        "features": {
+          "service_count": 41,
+          "entrypoint_count": 1,
+          "component_count": 1,
+          "edge_count": 72,
+          "sync_edge_count": 46,
+          "async_edge_count": 26,
+          "graph_depth": 40,
+          "max_fan_in": 4,
+          "max_fan_out": 12,
+          "fan_in_histogram": {
+            "0": 1,
+            "1": 17,
+            "2": 14,
+            "3": 7,
+            "4": 2
+          },
+          "fan_out_histogram": {
+            "0": 1,
+            "1": 25,
+            "12": 1,
+            "2": 9,
+            "3": 3,
+            "4": 1,
+            "6": 1
+          },
+          "queue_count": 26,
+          "queue_backing_kinds": {
+            "redis": 26
+          },
+          "queue_fan_histogram": {
+            "1": 8,
+            "2": 2,
+            "3": 1,
+            "5": 1,
+            "6": 1
+          },
+          "async_provider": "",
+          "datastore_kinds": {
+            "minio": 2,
+            "postgres": 3,
+            "redis": 6
+          },
+          "datastore_sharing": {
+            "1": 3,
+            "2": 8
+          },
+          "role_counts": {
+            "entry": 1,
+            "front_door": 1,
+            "mid": 20,
+            "worker": 19
+          },
+          "motif_kinds": {
+            "AsyncWorker": 26,
+            "CacheAside": 1,
+            "DirectRequestChain": 1,
+            "FanIn": 10,
+            "FanOut": 5,
+            "FrontDoor": 1,
+            "SharedDatastore": 8
+          },
+          "weisfeiler_lehman_sha256": "bd5253a88c429037adfd539b188671af4cee086b859d7d90e6704d84eb37efad"
+        }
+      }
+    }
+  ]
+}

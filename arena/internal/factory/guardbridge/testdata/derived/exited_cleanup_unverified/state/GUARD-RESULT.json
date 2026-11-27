@@ -1,0 +1,8 @@
+{
+  "schema": "day8-live02.guard-result.v1",
+  "step": "D9A5-FIXTURE-EXITED-CLEANUP-UNVERIFIED",
+  "namespace": "arena-d9a5-fixture",
+  "outcome": "EXPERIMENT_EXITED",
+  "cleanup_verified": false,
+  "ledger_head_sha256": "9a553cb8966279a797a0a196b2aa1b2df58b825e04eb18a64a98a418d2a0a411"
+}

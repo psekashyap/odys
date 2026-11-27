@@ -1,0 +1,707 @@
+{
+ "catalogue_id": "odys-v2-mechanism-metrics",
+ "content_sha256": "1282815c794206589f2b36650d401c177500300468eb31a0b58828bb1dc86596",
+ "metrics": {
+  "baseline_non2xx_level": {
+   "aggregation": "ratio (baseline)",
+   "description": "healthy namespace non-2xx ratio level (Q01 baseline.max_non2xx_ratio judges it)",
+   "families": [
+    "F01",
+    "F02",
+    "F03",
+    "F04",
+    "F05",
+    "F06",
+    "F07",
+    "F08",
+    "F09"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "namespace",
+   "source": {
+    "query": "increase(http_requests_total{status!~\"2..\"}) / increase(http_requests_total) over the baseline",
+    "series": [
+     "http_requests_total"
+    ]
+   },
+   "statistic": "level",
+   "unit": "ratio"
+  },
+  "baseline_queue_level": {
+   "aggregation": "max (baseline)",
+   "description": "healthy queue depth level (Q01 baseline.max_queue_depth judges it)",
+   "families": [
+    "F07",
+    "F08"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "queue",
+   "source": {
+    "query": "max queue_depth{service=<target>,queue_slot=<slot>} over the baseline",
+    "series": [
+     "queue_depth"
+    ]
+   },
+   "statistic": "level",
+   "unit": "messages"
+  },
+  "binomial_fraction_consistency": {
+   "aggregation": "two-sided exact binomial p-value of k given n at the expected fraction p + (1 - p) * p0, p = error_ppm / 1e6 the injected error fraction and p0 the measured healthy baseline non-2xx fraction (an injected error and a baseline error are not both counted); on dispersion-deflated effective counts, infl = the check's I4 n_effective_rule.inflation (>= 1, upper-CI phi x tau), rounded conservatively (1.8): binomial_upper floors k_w and n_B and ceils n_w and k_B; binomial_two_sided uses n_eff = ceil(n / infl) and the larger p of k_eff = floor and ceil(k / infl); binomial_band decides on the raw k / n and checks feasibility at n_eff = floor(n / infl); floor(x / infl + 1e-9), ceil(x / infl - 1e-9)",
+   "description": "consistency of the observed non-2xx fraction with the expected fraction under injection, p + (1 - p) * p0 (two-sided; a departure either way refutes the mechanism)",
+   "families": [
+    "F03"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "target",
+   "source": {
+    "query": "k = increase(http_requests_total{service=<target>,status!~\"2..\"}), n = increase(http_requests_total{service=<target>}) over the window",
+    "series": [
+     "http_requests_total"
+    ]
+   },
+   "statistic": "exact_binomial",
+   "unit": "probability"
+  },
+  "caller_visible_error_ratio_delta": {
+   "aggregation": "ratio (window) - ratio (baseline)",
+   "description": "caller-side failed-call ratio on the edges into the target: the crash visible to callers",
+   "families": [
+    "F01"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "edge",
+   "source": {
+    "query": "increase(downstream_calls_total{call_slot=<edge to target>,outcome!=\"ok\"}) / increase(downstream_calls_total{call_slot=<edge to target>})",
+    "series": [
+     "downstream_calls_total"
+    ]
+   },
+   "statistic": "ratio_delta",
+   "unit": "ratio"
+  },
+  "compound_member_attribution": {
+   "aggregation": "MANIFESTED per member (1 | 0), each a test at the check's design_alpha (1.10)",
+   "compound_only": true,
+   "description": "per-member attribution of the compound effect",
+   "families": [],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "member",
+   "source": {
+    "query": "each member's own signal on its own target over its ALONE interval vs the baseline band",
+    "series": [
+     "http_requests_total",
+     "http_request_duration_seconds_bucket",
+     "datastore_duration_seconds_bucket",
+     "queue_depth"
+    ]
+   },
+   "statistic": "attribution",
+   "unit": "bool"
+  },
+  "compound_overlap_error_ratio_excess": {
+   "aggregation": "difference counted only on disjoint Wilson (1 - design_alpha) CIs: a test at the check's design_alpha (1.10)",
+   "compound_only": true,
+   "description": "interaction on the system error ratio",
+   "families": [],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "system",
+   "source": {
+    "query": "namespace non-2xx ratio over OVERLAP minus the larger member-ALONE ratio",
+    "series": [
+     "http_requests_total"
+    ]
+   },
+   "statistic": "interaction_contrast",
+   "unit": "ratio"
+  },
+  "compound_overlap_slow_fraction_excess": {
+   "aggregation": "difference on disjoint Wilson (1 - design_alpha) CIs: a test at the check's design_alpha (1.10)",
+   "compound_only": true,
+   "description": "interaction on the system slow-request fraction",
+   "families": [],
+   "histogram": true,
+   "q01_v3_supported": false,
+   "series": "system",
+   "source": {
+    "query": "slow-request fraction over OVERLAP minus the larger member-ALONE fraction",
+    "series": [
+     "http_request_duration_seconds_bucket"
+    ]
+   },
+   "statistic": "interaction_contrast",
+   "unit": "fraction"
+  },
+  "compound_propagation_edge_error_ratio": {
+   "aggregation": "OVERLAP (1 - design_alpha) CI above the baseline CI: a test at the check's design_alpha (1.10)",
+   "compound_only": true,
+   "description": "callee -> caller propagation on a declared causal_chain edge",
+   "families": [],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "edge",
+   "source": {
+    "query": "increase(downstream_calls_total{service=<caller>,call_slot=<edge>,outcome!=\"ok\"}) / increase(downstream_calls_total{...}) over OVERLAP vs baseline",
+    "series": [
+     "downstream_calls_total"
+    ]
+   },
+   "statistic": "ratio_delta",
+   "unit": "ratio"
+  },
+  "downstream_retry_fraction": {
+   "aggregation": "fraction (window)",
+   "description": "retry attempts per downstream attempt into the target (internal amplification by retry)",
+   "families": [
+    "F02"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "edge",
+   "source": {
+    "query": "increase(downstream_attempts_total{attempt!=\"1\"}) / increase(downstream_attempts_total) on the callers of the target",
+    "series": [
+     "downstream_attempts_total"
+    ]
+   },
+   "statistic": "fraction",
+   "unit": "fraction"
+  },
+  "gate_a_departure": {
+   "aggregation": "two-sided two-sample test at the check's alpha; the variance includes the between-segment term and the degrees of freedom are the effective blocks (batch means of the per-window statistic)",
+   "description": "departure of the episode baseline from Gate-A: Gate-A was not representative, so a measured departure downgrades every FAIL to MISSING (GUARD_DEPARTURE): INCONCLUSIVE (I4 1.9: role baseline, guard, on_fail INCONCLUSIVE)",
+   "families": [
+    "F01",
+    "F02",
+    "F03",
+    "F04",
+    "F05",
+    "F06",
+    "F07",
+    "F08",
+    "F09"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "judged",
+   "source": {
+    "query": "the judged check's per-window statistic over the episode's own pre-injection baseline windows, against the same statistic over the Gate-A windows of the same world",
+    "series": [
+     "http_requests_total",
+     "http_request_duration_seconds_bucket",
+     "datastore_ops_total",
+     "datastore_duration_seconds_bucket",
+     "queue_depth"
+    ]
+   },
+   "statistic": "two_sample_departure",
+   "unit": "dimensionless"
+  },
+  "kafka_offset_lag_growth": {
+   "aggregation": "max lag (window) - max lag (baseline)",
+   "description": "unread backlog growth on the target topic: log_end - consumer position (not the committed offset), summed over partitions",
+   "families": [
+    "F07"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "queue",
+   "source": {
+    "query": "queue_kafka_partition_offset{offset=\"log_end\"} - queue_kafka_partition_offset{offset=\"position\"} summed over partitions on {service=<target>,queue_slot=<slot>}",
+    "series": [
+     "queue_kafka_partition_offset"
+    ]
+   },
+   "statistic": "gauge_growth",
+   "unit": "messages"
+  },
+  "kafka_position_advance": {
+   "aggregation": "advance (window) / advance (baseline)",
+   "description": "consumer position advance: about 0 while the fetch is paused (F07 mechanism)",
+   "families": [
+    "F07"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "queue",
+   "source": {
+    "query": "queue_kafka_partition_offset{offset=\"position\"} increase summed over partitions on {service=<target>,queue_slot=<slot>}",
+    "series": [
+     "queue_kafka_partition_offset"
+    ]
+   },
+   "statistic": "counter_advance",
+   "unit": "messages"
+  },
+  "latency_exceedance_fraction": {
+   "aggregation": "fraction (window) - fraction (baseline), Wilson CI",
+   "description": "target requests slower than the declared threshold (threshold must be a bucket bound)",
+   "families": [
+    "F02"
+   ],
+   "histogram": true,
+   "q01_v3_supported": false,
+   "series": "target",
+   "source": {
+    "query": "1 - cumulative(le=<threshold_s>) / cumulative(+Inf) of sum by (le) increase(http_request_duration_seconds_bucket{service=<target>}[window]) (a bound of histogram_bounds_s)",
+    "series": [
+     "http_request_duration_seconds_bucket"
+    ]
+   },
+   "statistic": "fraction",
+   "unit": "fraction"
+  },
+  "ns_http_p95_rel_delta": {
+   "aggregation": "(p95 (window) - p95 (baseline)) / p95 (baseline)",
+   "description": "namespace http p95 relative change (window vs baseline)",
+   "families": [
+    "F01",
+    "F02",
+    "F03",
+    "F04",
+    "F05",
+    "F06",
+    "F07",
+    "F08",
+    "F09"
+   ],
+   "histogram": true,
+   "notes": "tolerances.go Stationarity.P95RelDelta judges this quantity inside Q01-PRE-INJECTION / Q01-POST-RECOVERY, but it is not a name of the closed Metrics criterion set",
+   "q01_v3_supported": false,
+   "series": "namespace",
+   "source": {
+    "query": "sum by (le) increase(http_request_duration_seconds_bucket[window]) over the namespace",
+    "series": [
+     "http_request_duration_seconds_bucket"
+    ]
+   },
+   "statistic": "quantile_rel_delta",
+   "unit": "ratio"
+  },
+  "ns_internal_http_rate_ratio": {
+   "aggregation": "internal rate (window) / internal rate (baseline)",
+   "description": "internal (non front-door) HTTP request rate amplification during the effect",
+   "families": [
+    "F02"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "namespace",
+   "source": {
+    "query": "rate(http_requests_total) over the namespace minus the front door service",
+    "series": [
+     "http_requests_total"
+    ]
+   },
+   "statistic": "rate_ratio",
+   "unit": "ratio"
+  },
+  "ns_non2xx_ratio_delta": {
+   "aggregation": "ratio (window) - ratio (baseline)",
+   "description": "namespace non-2xx ratio (window) - (baseline)",
+   "families": [
+    "F03",
+    "F04",
+    "F06"
+   ],
+   "histogram": false,
+   "q01_v3_supported": true,
+   "series": "namespace",
+   "source": {
+    "query": "increase(http_requests_total{status!~\"2..\"}) / increase(http_requests_total) over the namespace",
+    "series": [
+     "http_requests_total"
+    ]
+   },
+   "statistic": "ratio_delta",
+   "unit": "ratio"
+  },
+  "ns_request_rate": {
+   "aggregation": "rate (window)",
+   "description": "namespace HTTP request rate (baseline.min_requests_per_second and power planning)",
+   "families": [
+    "F01",
+    "F02",
+    "F03",
+    "F04",
+    "F05",
+    "F06",
+    "F07",
+    "F08",
+    "F09"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "namespace",
+   "source": {
+    "query": "sum(rate(http_requests_total)) over the namespace",
+    "series": [
+     "http_requests_total"
+    ]
+   },
+   "statistic": "rate",
+   "unit": "per_s"
+  },
+  "queue_arrival_count": {
+   "aggregation": "count per window (I1 arrival_counts)",
+   "description": "messages arriving at the target queue slot per window (conservation of messages)",
+   "families": [
+    "F07",
+    "F08"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "queue",
+   "source": {
+    "query": "per window: depth(end) - depth(start) + increase(queue_consume_duration_seconds_count) on {service=<target>,queue_slot=<slot>}",
+    "series": [
+     "queue_depth",
+     "queue_consume_duration_seconds_count"
+    ]
+   },
+   "statistic": "count",
+   "unit": "messages"
+  },
+  "queue_redelivered_total": {
+   "aggregation": "count (window) - count (baseline)",
+   "description": "RabbitMQ deliveries flagged redelivered on the target queue slot",
+   "families": [
+    "F08"
+   ],
+   "histogram": false,
+   "notes": "exported by arena/internal/telemetry/metrics.go as queue_redelivered_total{service,queue_slot} (QueueRedeliveredMetric, from gen-b 57d5626): it counts RabbitMQ delivery.Redelivered (arena/internal/queue/rabbitmq.go); a CounterVec child appears only at the first redelivery",
+   "q01_v3_supported": false,
+   "series": "queue",
+   "source": {
+    "query": "increase(queue_redelivered_total{service=<target>,queue_slot=<slot>}) per window",
+    "series": [
+     "queue_redelivered_total"
+    ]
+   },
+   "statistic": "count",
+   "unit": "messages"
+  },
+  "slot_datastore_p95_delta_s": {
+   "aggregation": "p95 (window) - p95 (baseline)",
+   "description": "target datastore slot p95 (window) - (baseline), seconds",
+   "families": [
+    "F05",
+    "F09"
+   ],
+   "histogram": true,
+   "q01_v3_supported": true,
+   "series": "slot",
+   "source": {
+    "query": "sum by (le) increase(datastore_duration_seconds_bucket{service=<target>,datastore_slot=<slot>}[window])",
+    "series": [
+     "datastore_duration_seconds_bucket"
+    ]
+   },
+   "statistic": "quantile_delta",
+   "unit": "s"
+  },
+  "slot_datastore_slow_fraction": {
+   "aggregation": "fraction with Wilson CI (window vs baseline)",
+   "description": "slot operations slower than the declared threshold",
+   "families": [
+    "F05",
+    "F09"
+   ],
+   "histogram": true,
+   "q01_v3_supported": false,
+   "series": "slot",
+   "source": {
+    "query": "fraction of datastore_duration_seconds_bucket{service=<target>,datastore_slot=<slot>} above the member slow_threshold_s",
+    "series": [
+     "datastore_duration_seconds_bucket"
+    ]
+   },
+   "statistic": "fraction",
+   "unit": "fraction"
+  },
+  "slot_lock_timeout_rate": {
+   "aggregation": "rate (window) - rate (baseline)",
+   "description": "slot operations refused at lock_timeout (55P03) per second",
+   "families": [
+    "F04"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "slot",
+   "source": {
+    "query": "rate(datastore_ops_total{service=<target>,datastore_slot=<slot>,outcome=\"timeout\"}) (SQLSTATE 55P03 at lock_timeout_ms maps to outcome timeout)",
+    "series": [
+     "datastore_ops_total"
+    ]
+   },
+   "statistic": "rate_delta",
+   "unit": "per_s"
+  },
+  "slot_lock_wait_fraction": {
+   "aggregation": "fraction (window) - fraction (baseline)",
+   "description": "share of slot lock waits above the first planned histogram bound >= 0.25 s",
+   "families": [
+    "F04"
+   ],
+   "histogram": true,
+   "q01_v3_supported": false,
+   "series": "slot",
+   "source": {
+    "query": "fraction of datastore_duration_seconds_bucket{service=<target>,datastore_slot=<slot>} observations above le=<b>, b = the first planned histogram bound >= 0.25 s (intervention.LockWaitThreshold 250 ms; 0.25033 on the log layouts); not measurable, and the family refuses TELEMETRY, when no bound lies in [0.25, 1.0) s",
+    "series": [
+     "datastore_duration_seconds_bucket"
+    ]
+   },
+   "statistic": "fraction",
+   "unit": "fraction"
+  },
+  "slot_op_rate_ratio": {
+   "aggregation": "op rate (window) / op rate (baseline)",
+   "description": "target datastore slot op rate (window) / (baseline)",
+   "families": [
+    "F04"
+   ],
+   "histogram": false,
+   "q01_v3_supported": true,
+   "series": "slot",
+   "source": {
+    "query": "rate(datastore_ops_total{service=<target>,datastore_slot=<slot>})",
+    "series": [
+     "datastore_ops_total"
+    ]
+   },
+   "statistic": "rate_ratio",
+   "unit": "ratio"
+  },
+  "slot_queue_arrival_rate": {
+   "aggregation": "rate (baseline)",
+   "description": "message arrival rate of the target queue slot (conservation: growth + consumption)",
+   "families": [
+    "F07",
+    "F08"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "queue",
+   "source": {
+    "query": "d depth / dt + rate(queue_consume_duration_seconds_count) on {service=<target>,queue_slot=<slot>}",
+    "series": [
+     "queue_depth",
+     "queue_consume_duration_seconds_count"
+    ]
+   },
+   "statistic": "gauge_rate",
+   "unit": "per_s"
+  },
+  "slot_queue_consume_rate_ratio": {
+   "aggregation": "consume rate (window) / consume rate (baseline)",
+   "description": "consumer service rate under the fault relative to the healthy consumer",
+   "families": [
+    "F07",
+    "F08"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "queue",
+   "source": {
+    "query": "rate(queue_consume_duration_seconds_count{service=<target>,queue_slot=<slot>})",
+    "series": [
+     "queue_consume_duration_seconds_count"
+    ]
+   },
+   "statistic": "rate_ratio",
+   "unit": "ratio"
+  },
+  "slot_queue_depth_growth": {
+   "aggregation": "max (window) - max (baseline)",
+   "description": "target queue slot depth max (window) - max (baseline)",
+   "families": [
+    "F07",
+    "F08"
+   ],
+   "histogram": false,
+   "q01_v3_supported": true,
+   "series": "queue",
+   "source": {
+    "query": "queue_depth{service=<target>,queue_slot=<slot>}",
+    "series": [
+     "queue_depth"
+    ]
+   },
+   "statistic": "gauge_growth",
+   "unit": "messages"
+  },
+  "slot_queue_growth_rate": {
+   "aggregation": "slope (window)",
+   "description": "queue depth growth rate during the effect (fluid model: arrival - fault service rate)",
+   "families": [
+    "F07",
+    "F08"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "queue",
+   "source": {
+    "query": "least-squares slope of queue_depth{service=<target>,queue_slot=<slot>} over the window (real scrape instants)",
+    "series": [
+     "queue_depth"
+    ]
+   },
+   "statistic": "gauge_rate",
+   "unit": "per_s"
+  },
+  "slot_queue_handler_mean_s": {
+   "aggregation": "mean (window) - mean (baseline)",
+   "description": "consumer handler time per delivery (F08 delay_ms adds to it; F07 baseline service time)",
+   "families": [
+    "F07",
+    "F08"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "queue",
+   "source": {
+    "query": "increase(queue_consume_duration_seconds_sum) / increase(queue_consume_duration_seconds_count) on {service=<target>,queue_slot=<slot>}",
+    "series": [
+     "queue_consume_duration_seconds_sum",
+     "queue_consume_duration_seconds_count"
+    ]
+   },
+   "statistic": "ratio_delta",
+   "unit": "s"
+  },
+  "target_http_p95_delta_s": {
+   "aggregation": "p95 from merged bucket increases (window) - p95 (baseline)",
+   "description": "target service http p95 (window) - (baseline), seconds",
+   "families": [
+    "F02",
+    "F05"
+   ],
+   "histogram": true,
+   "q01_v3_supported": true,
+   "series": "target",
+   "source": {
+    "query": "sum by (le) increase(http_request_duration_seconds_bucket{service=<target>}[window])",
+    "series": [
+     "http_request_duration_seconds_bucket"
+    ]
+   },
+   "statistic": "quantile_delta",
+   "unit": "s"
+  },
+  "target_http_p95_ratio": {
+   "aggregation": "p95 (window) / p95 (baseline)",
+   "description": "target service http p95 (window) / (baseline)",
+   "families": [
+    "F02"
+   ],
+   "histogram": true,
+   "q01_v3_supported": false,
+   "series": "target",
+   "source": {
+    "query": "as target_http_p95_delta_s",
+    "series": [
+     "http_request_duration_seconds_bucket"
+    ]
+   },
+   "statistic": "quantile_ratio",
+   "unit": "ratio"
+  },
+  "target_non2xx_exact_binomial": {
+   "aggregation": "binomial_upper: H0 p_w <= p_B + d vs H1 p_w > p_B + d; the baseline p_B is estimated, not a known plug-in: U_B = one-sided Clopper-Pearson upper bound of p_B (k_B of n_B) at alpha_i / 2, and k_w of n_w is tested exactly against Binomial(n_w, min(1, U_B + d)) at alpha_i / 2; size <= alpha_i by the union bound; on dispersion-deflated effective counts, infl = the check's I4 n_effective_rule.inflation (>= 1, upper-CI phi x tau), rounded conservatively (1.8): binomial_upper floors k_w and n_B and ceils n_w and k_B; binomial_two_sided uses n_eff = ceil(n / infl) and the larger p of k_eff = floor and ceil(k / infl); binomial_band decides on the raw k / n and checks feasibility at n_eff = floor(n / infl); floor(x / infl + 1e-9), ceil(x / infl - 1e-9)",
+   "description": "exact binomial test of the target non-2xx count against the measured baseline ratio, the baseline bounded by its Clopper-Pearson upper bound (never a known plug-in)",
+   "families": [
+    "F03"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "target",
+   "source": {
+    "query": "k = increase(http_requests_total{service=<target>,status!~\"2..\"}), n = increase(http_requests_total{service=<target>}) over the window",
+    "series": [
+     "http_requests_total"
+    ]
+   },
+   "statistic": "exact_binomial",
+   "unit": "probability"
+  },
+  "target_non2xx_ratio_delta": {
+   "aggregation": "ratio (window) - ratio (baseline)",
+   "description": "target service non-2xx ratio (window) - (baseline)",
+   "families": [
+    "F01",
+    "F03",
+    "F06"
+   ],
+   "histogram": false,
+   "q01_v3_supported": true,
+   "series": "target",
+   "source": {
+    "query": "increase(http_requests_total{service=<target>,status!~\"2..\"}) / increase(http_requests_total{service=<target>})",
+    "series": [
+     "http_requests_total"
+    ]
+   },
+   "statistic": "ratio_delta",
+   "unit": "ratio"
+  },
+  "target_pod_replaced": {
+   "aggregation": "1 | 0",
+   "description": "1 when no baseline pod of the target reports after the window and a new one does, else 0",
+   "families": [
+    "F01"
+   ],
+   "histogram": false,
+   "q01_v3_supported": true,
+   "series": "pod",
+   "source": {
+    "query": "baseline pod set of <target> vs pods reporting after the window (up scrape instants; kube_events = the streaming pod-event log capture)",
+    "series": [
+     "up",
+     "kube_events"
+    ]
+   },
+   "statistic": "event",
+   "unit": "bool"
+  },
+  "target_readiness_gap_s": {
+   "aggregation": "duration (per crash event)",
+   "description": "time the target had no Ready replacement serving (pod replacement latency)",
+   "families": [
+    "F01"
+   ],
+   "histogram": false,
+   "q01_v3_supported": false,
+   "series": "pod",
+   "source": {
+    "query": "last Ready instant of the replaced pod -> first Ready instant of its replacement",
+    "series": [
+     "up",
+     "kube_events"
+    ]
+   },
+   "statistic": "duration",
+   "unit": "s"
+  }
+ },
+ "notes": "no I10 query filters endpoints: NON_BUSINESS_ENDPOINTS filtering is not part of any query unless the entry says so; an evaluator that filters must request an I10 change",
+ "q01_reference": {
+  "metrics": [
+   "target_http_p95_delta_s",
+   "target_non2xx_ratio_delta",
+   "ns_non2xx_ratio_delta",
+   "slot_op_rate_ratio",
+   "slot_datastore_p95_delta_s",
+   "slot_queue_depth_growth",
+   "target_pod_replaced"
+  ],
+  "source": "arena/internal/factory/q01/tolerances.go Metrics (closed v1-v3 set)"
+ },
+ "schema": "odys.factory.v2.metric-catalogue.v1",
+ "version": 1
+}

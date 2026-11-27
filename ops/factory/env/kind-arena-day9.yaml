@@ -1,0 +1,13 @@
+# Day 9 live arena cluster on historical-lab-vm-3 (new identity; NOT arena-day6).
+# 3 nodes, mirroring the historical arena-day6 topology (control-plane + 2 workers).
+# No host port mappings: nothing is exposed outside the VM.
+apiVersion: kind.x-k8s.io/v1alpha4
+kind: Cluster
+name: arena-day9
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.34.0@sha256:7416a61b42b1662ca6ca89f02028ac133a309a2a30ba309614e8ec94d976dc5a
+  - role: worker
+    image: kindest/node:v1.34.0@sha256:7416a61b42b1662ca6ca89f02028ac133a309a2a30ba309614e8ec94d976dc5a
+  - role: worker
+    image: kindest/node:v1.34.0@sha256:7416a61b42b1662ca6ca89f02028ac133a309a2a30ba309614e8ec94d976dc5a

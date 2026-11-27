@@ -1,0 +1,40 @@
+# Pod discovery only. Prometheus Kubernetes service discovery lists and
+# watches pods cluster-wide; the scrape configuration then keeps only
+# arena-owned arena-node containers in arena-* episode namespaces. No write
+# verb, no secrets, no configmaps.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: arena-prometheus
+  namespace: arena-observability
+  labels:
+    app.kubernetes.io/name: arena-prometheus
+    app.kubernetes.io/part-of: arena-qualification
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: arena-prometheus-discovery
+  labels:
+    app.kubernetes.io/name: arena-prometheus
+    app.kubernetes.io/part-of: arena-qualification
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: arena-prometheus-discovery
+  labels:
+    app.kubernetes.io/name: arena-prometheus
+    app.kubernetes.io/part-of: arena-qualification
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: arena-prometheus-discovery
+subjects:
+  - kind: ServiceAccount
+    name: arena-prometheus
+    namespace: arena-observability

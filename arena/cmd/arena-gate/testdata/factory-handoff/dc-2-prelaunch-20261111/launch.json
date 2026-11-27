@@ -1,0 +1,51 @@
+{
+ "actuators": [
+  "F-ERROR-RATE",
+  "F-POD-CRASH"
+ ],
+ "argv": [
+  "factory-run",
+  "E4",
+  "ep-5e0000fc5e5e5e5e5e5e",
+  "343439937672611906",
+  "F-ERROR-RATE",
+  "F-POD-CRASH"
+ ],
+ "env": {
+  "ARENA_D9_ALLOW_PROVIDER_UNVERIFIED": "",
+  "ARENA_D9_CLUSTER_UID": "",
+  "ARENA_D9_PILOT_AUTHORITY": "",
+  "ARENA_D9_PILOT_AUTHORITY_SHA256": "",
+  "ARENA_D9_PROVIDER_QUALIFY_OPERATOR": "",
+  "ARENA_D9_SLOT_GATE_A_RECEIPT": "",
+  "ARENA_DATASET_DIR": "/home/odys/factory-work/campaign-prelaunch-20261111T184405Z/runner-validation/prepared/dc-2/run/state/run/dataset",
+  "ARENA_DIAGNOSTIC_MINIO_IMAGE": "cgr.dev/chainguard/minio@sha256:ad134b2dd572ae0d989d6807c3e45516cc75a34883a8021db2ff04be5d1d496a",
+  "ARENA_EPISODE_ARCHIVE_DIR": "/home/odys/factory-work/campaign-prelaunch-20261111T184405Z/runner-validation/prepared/dc-2/run/state/run/archive",
+  "ARENA_EPISODE_JOURNAL_DIR": "/home/odys/factory-work/campaign-prelaunch-20261111T184405Z/runner-validation/prepared/dc-2/run/state/run/journal",
+  "ARENA_EPISODE_LOG_ROOT": "/home/odys/factory-work/campaign-prelaunch-20261111T184405Z/runner-validation/prepared/dc-2/run/state/run/logs",
+  "ARENA_EPISODE_PG_ROUTE": "",
+  "ARENA_EPISODE_PROOF_ROOT": "/home/odys/factory-work/campaign-prelaunch-20261111T184405Z/runner-validation/prepared/dc-2/run/state/run/proof",
+  "ARENA_EPISODE_TELEMETRY_ROOT": "/home/odys/factory-work/campaign-prelaunch-20261111T184405Z/runner-validation/prepared/dc-2/run/state/run/telemetry",
+  "ARENA_FACTORY_AUTO_REMEDIATION": "false",
+  "ARENA_FACTORY_EXPECT_CLUSTER_UID": "5e5e0005-0000-4000-8000-5e5e00000005",
+  "ARENA_FACTORY_EXPECT_EXECUTABLE_SHA256": "0a0b78b0f80d269d8353ade737085147fcb1b40b3019e9c1179d99b13acaf70e",
+  "ARENA_FACTORY_EXPECT_KUBE_CONTEXT": "kind-odys-factory",
+  "ARENA_FACTORY_EXPECT_VCS_REVISION": "c4328fd56fb87f304e30cab39689504cfb269969",
+  "ARENA_FACTORY_EXPECT_WORLD_BUNDLE_SHA256": "dd800cc473f80b14bf72631f44995daffcfb4d9e3dd12d4c0dc55edd0f49a0cd",
+  "ARENA_FACTORY_MAX_RUN_S": "3599",
+  "ARENA_FACTORY_PROVIDER_OPT_IN": "",
+  "ARENA_FACTORY_V4_CONTEXT": "",
+  "ARENA_KUBECTL_CONTEXT": "kind-odys-factory",
+  "ARENA_MINIO_IMAGE_CONTRACT": "",
+  "ARENA_PROMETHEUS_URL": "http://127.0.0.1:19092",
+  "ARENA_QUALIFY_KUBE_CONTEXT": "kind-odys-factory",
+  "ARENA_QUALIFY_TARGETS": "targets.json",
+  "ARENA_V2_EXPERIMENT_OPTIONS": "",
+  "ARENA_V2_EXPERIMENT_OPTIONS_SHA256": "",
+  "ARENA_WORLD_ARTIFACT_ROOT": "/home/odys/factory-work/campaign-prelaunch-20261111T184405Z/runner-validation/prepared/dc-2/run/state/run/world-artifacts",
+  "PATH": "/home/odys/factory-work/campaign-prelaunch-20261111T184405Z/runner-validation/prepared/dc-2/run/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+ },
+ "expect": "ADMITTED",
+ "expect_error": "",
+ "source_run_dir": "/home/odys/factory-work/campaign-prelaunch-20261111T184405Z/runner-validation/prepared/dc-2/run"
+}

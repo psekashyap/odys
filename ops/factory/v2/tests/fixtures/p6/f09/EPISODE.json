@@ -1,0 +1,159 @@
+{
+ "cleanup": {
+  "guard_cleanup_verified": true,
+  "namespace": "arena-ep-5e0000055e5e5e5e5e5e",
+  "namespace_present_now": false,
+  "runner_namespace_present_after": false,
+  "status": "CLEAN",
+  "stopped_descendants": [],
+  "surviving_descendants": []
+ },
+ "content_sha256": "3409dc257aeaf6ef843dc4c4660d921d2be9ba8fd9419916fe94b3f218945eaf",
+ "environment": {
+  "cluster_uid": "00000000-0000-4000-8000-00000000f009",
+  "context": "synthetic-p6",
+  "environment_sha256": "4c21384d48a2a619d6b1637b58db1f180a0981376b71718192285b9668239a1b"
+ },
+ "episode_result": {
+  "fault_manifestation": "OBSERVED",
+  "reasons": [],
+  "result": "VALID_EPISODE"
+ },
+ "events": {
+  "count": 22,
+  "head": "efc48e28fd9ab759cacf8e256f6ac8fb39ccc17ae0d0348a5c3f3f92c5e32753",
+  "path": "EVENTS.jsonl"
+ },
+ "evidence": {
+  "sealed": {
+   "files": 7,
+   "sha256": "c2fb998c5feced9645d74bda01330129b136100683a85f3dc17d868f8129dda1",
+   "stage_dir": "stage",
+   "status": "OK"
+  },
+  "verdict_sha256": "d0dcf0ac6372dad2bd0f58814b8517959d0ae48c1686caca4b4f480a9d8a4c7c"
+ },
+ "experiment_id": "p6-synthetic-f09",
+ "experiment_success": true,
+ "factory_auto_remediation": false,
+ "outcome": "COMPLETE",
+ "phases": {
+  "ADMISSION": {
+   "admission_sha256": "1168ad4c86087b8da96bcc4605b5ecd28b3ee557636e391f8c7bab9d3736e83d",
+   "status": "ADMISSIBLE"
+  },
+  "BASELINE": {
+   "stage": {
+    "barrier_ready": true,
+    "barrier_states": [
+     "WAITING",
+     "READY",
+     "EXEC_ATTEMPTED"
+    ],
+    "evidence_missing": [],
+    "experiment_exec_attempted": true,
+    "experiment_exit": 0,
+    "guard_cleanup_verified": true,
+    "guard_outcome": "EXPERIMENT_EXITED",
+    "namespace_present_after": false,
+    "runner_result": "COMPLETE",
+    "stopped_by_backend": false
+   },
+   "status": "UNKNOWN"
+  },
+  "DISCOVERY": {
+   "environment_sha256": "4c21384d48a2a619d6b1637b58db1f180a0981376b71718192285b9668239a1b",
+   "status": "OK"
+  },
+  "EVIDENCE_FINALIZATION": {
+   "status": "OK"
+  },
+  "FAULT_INJECTION": {
+   "status": "OK",
+   "steps": {
+    "a": {
+     "by": "the arena executor, inside the guarded stage",
+     "status": "INJECTED"
+    }
+   }
+  },
+  "INDEPENDENT_VERDICT": {
+   "status": "VALID_EXECUTION"
+  },
+  "OBSERVATION": {
+   "effect": {
+    "observed": true
+   },
+   "status": "OK"
+  },
+  "RECOVERY_EVALUATION": {
+   "guard_outcome": "EXPERIMENT_EXITED",
+   "sealed": {
+    "files": 7,
+    "sha256": "c2fb998c5feced9645d74bda01330129b136100683a85f3dc17d868f8129dda1",
+    "stage_dir": "stage",
+    "status": "OK"
+   },
+   "status": "RECOVERED"
+  },
+  "REMEDIATION": {
+   "reason": "MODE_DISABLED_BRAIN_VALIDATION",
+   "status": "NOT_PERFORMED"
+  }
+ },
+ "profile": {
+  "profile_id": "small-sparse",
+  "sha256": "e0bdeb06b2bdfa5843e5fce61a5bd840eda53d305974725d6739bf81d196e9af",
+  "version": 2
+ },
+ "remediation": {
+  "decision": {
+   "action": null,
+   "catalogue": "odys.factory.v2.remediation-catalogue.v1",
+   "catalogue_sha256": "e203607c26f829eab82147c617b5e28d9d512256e81f700f9adc11ecacd24a5b",
+   "mode": false,
+   "reason": "MODE_DISABLED_BRAIN_VALIDATION"
+  },
+  "mode": false,
+  "result": {
+   "reason": "MODE_DISABLED_BRAIN_VALIDATION",
+   "status": "NOT_PERFORMED"
+  }
+ },
+ "schema": "odys.factory.v2.episode.v1",
+ "seed": 44,
+ "spec_sha256": "ff373b70e625ad05c8a45dd78b84b8767118bbd378aa2354f1551e7b69218f1d",
+ "steps": [
+  {
+   "family": "F09",
+   "step_id": "a",
+   "target": {
+    "selector": {
+     "name": "svc-005"
+    }
+   }
+  }
+ ],
+ "verdict": {
+  "barrier_states": [
+   "WAITING",
+   "READY",
+   "EXEC_ATTEMPTED"
+  ],
+  "baseline": "UNKNOWN",
+  "episode_id": "ep-5e0000055e5e5e5e5e5e",
+  "execution_validity": "VALID",
+  "failures": [],
+  "fault_manifestation": "OBSERVED",
+  "fault_removed": true,
+  "guard_outcome": "EXPERIMENT_EXITED",
+  "injection": "INJECTED",
+  "missing": [],
+  "recovery": "RECOVERED",
+  "scientific_qualification": "NOT_CLAIMED",
+  "seal_sha256": "c2fb998c5feced9645d74bda01330129b136100683a85f3dc17d868f8129dda1",
+  "training_eligibility": "NOT_ASSESSED",
+  "verdict": "VALID_EXECUTION"
+ },
+ "workflow_status": "COMPLETE"
+}

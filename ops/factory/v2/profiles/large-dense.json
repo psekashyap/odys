@@ -1,0 +1,162 @@
+{
+ "baseline": {
+  "min_duration_s": 300,
+  "min_requests": 500,
+  "stationarity": "Q01 quiescence tolerances of the bound scientific contract"
+ },
+ "contracts": {
+  "dataset_schema": "odys.factory.v2.dataset.fault-only.v1",
+  "evidence_schema": "odys.factory.v2.episode.v1",
+  "scientific_contract": "Q01-V3 (V1 C13) - binding until a V2 contract is adopted"
+ },
+ "dependencies": {
+  "edges": [],
+  "edges_from": "materialized world graph (worldgen) - authoritative; never inferred from names",
+  "source": "declared"
+ },
+ "description": "Day-9 arena worldgen regime large_dense expressed as data (arena/internal/worldgen/regimes.go frozenRegimes); the engine has no large_dense-specific code path.",
+ "durations": {
+  "baseline_s": 300,
+  "fault_s": 240,
+  "observation_s": 240,
+  "recovery_timeout_s": 600
+ },
+ "envelope_evidence": {
+  "derived_by": "ops/factory/v2/tools/derive_envelopes.py",
+  "fault_amplification": {
+   "reason": "no live large_dense fault episode; the scalar 1.5 is an ESTIMATE kept from profile v1 (it exceeds the small_sparse measured pooled p95)",
+   "status": "NO_EVIDENCE",
+   "value": 1.5
+  },
+  "percentile": "p95",
+  "percentile_method": "linear interpolation between order statistics (numpy linear); pods use the max; rounded up",
+  "requests": {
+   "cpu_cores": {
+    "max": 32.8,
+    "median": 25.35,
+    "min": 18.9,
+    "n": 96,
+    "p95": 31.9125
+   },
+   "memory_bytes": {
+    "max": 47311749120,
+    "median": 37446746112,
+    "min": 29460791296,
+    "n": 96,
+    "p95": 46103789568
+   },
+   "method": "frozen C12 materializer requested totals per world (materialize.go requested cpu_milli/memory_mib/pods, in-namespace traffic/trace-sink/otel included); X32 measure, REPORT.r2.md Q4 (reproduces MEDIUM-SWEEP-V1 judgments 384/384)",
+   "n": 96,
+   "pods": {
+    "max": 277,
+    "median": 218,
+    "min": 162,
+    "n": 96,
+    "p95": 272
+   },
+   "sha256": "5b1b426bd647e2165479efca26ed28e526305cb629877118ac82392b104cdd7f",
+   "source": "/home/odys/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/proposals/X32-CROSS-WORLD/measure/PER-WORLD.jsonl",
+   "status": "MEASURED_OFFLINE",
+   "unit": "distinct generated worlds (release x seed)"
+  },
+  "sample_count": {
+   "fault_episodes_v1": 0,
+   "requests_worlds_x32": 96,
+   "usage_cases_v1": 0,
+   "usage_episodes_v1": 0
+  },
+  "sources": [
+   "/home/odys/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/proposals/X32-CROSS-WORLD/measure/PER-WORLD.jsonl",
+   "/home/odys/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/proposals/X32-CROSS-WORLD/measure/REPORT.r2.md"
+  ],
+  "status": "PARTIAL (requests MEASURED_OFFLINE; usage and fault amplification NO_EVIDENCE)",
+  "usage": {
+   "reason": "no live large_dense world has been run: no kubelet resource evidence exists (X32 MEDIUM-REQUIREMENTS R3: the small-world working-set/request ratio is unvalidated here)",
+   "status": "NO_EVIDENCE"
+  }
+ },
+ "profile_id": "large-dense",
+ "recovery": {
+  "fallback": "fault_removal_only",
+  "recovered_when": "baseline band for 3 consecutive scrapes",
+  "strategy": "factory_remediation"
+ },
+ "resource_envelope": {
+  "cpu_cores": 31.9125,
+  "envelope_source": "MEASURED_OFFLINE requests only: cpu/memory = p95 of 96 X32 materialized worlds, pods = max; usage NO_EVIDENCE (no live large_dense world); fault_amplification 1.5 ESTIMATE (NO_EVIDENCE for large_dense). See envelope_evidence.",
+  "fault_amplification": 1.5,
+  "memory_bytes": 46103789568,
+  "pods": 277,
+  "prior": {
+   "cpu_cores": 25.0,
+   "fault_amplification": 1.5,
+   "memory_bytes": 21206401024,
+   "source": "profile v1 ESTIMATE (0.12 core and 96 MiB per service at services_max + 1 core / 1 GiB platform, amplification 1.5); floor for tighten-only"
+  },
+  "safety_margin": 0.25
+ },
+ "scheduling": {
+  "max_concurrent_worlds": 1,
+  "node_selector": {},
+  "spread": "any",
+  "tolerations": []
+ },
+ "schema": "odys.factory.v2.world-profile.v1",
+ "telemetry": {
+  "max_ingestion_lag_s": 30,
+  "metrics": [
+   "http_requests_total",
+   "http_request_duration_seconds_bucket",
+   "up"
+  ],
+  "optional": [
+   "logs",
+   "kube_events"
+  ],
+  "required": [
+   "metrics",
+   "kube_state",
+   "traces"
+  ],
+  "scrape_interval_s": 5
+ },
+ "topology": {
+  "async_components": [
+   "queue.kafka",
+   "cache.redis",
+   "objectstore.s3"
+  ],
+  "async_ratio": 0.35,
+  "bounded_sync_depth": 6,
+  "class": "dense",
+  "components_max": 3,
+  "components_min": 2,
+  "fanout_s": 1.3,
+  "generator": {
+   "kind": "arena-worldgen",
+   "regime": "large_dense"
+  },
+  "services_max": 200,
+  "services_min": 120,
+  "shared_datastore_ratio": 0.45
+ },
+ "traffic": {
+  "baseline_utilization": 0.6,
+  "entry_rps_max": null,
+  "entry_rps_min": 0.5,
+  "model": "open_loop_poisson",
+  "traffic_model_ref": "tools/lr_traffic_budget.py (V1 frozen model)"
+ },
+ "version": 2,
+ "workloads": {
+  "entry": {
+   "role": "front_door"
+  },
+  "namespace_selector": {
+   "name_regex": "^arena-(d6|ep)-"
+  },
+  "workload_selector": {
+   "labels": {}
+  }
+ }
+}

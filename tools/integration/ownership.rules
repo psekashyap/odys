@@ -1,0 +1,49 @@
+# ODYS integration ownership rules, enforced by merge_audit.py (plan before the merge, audit of the staged result).
+#
+# Inventory of 2026-11-21, merge base cae7bcb0: the two histories changed NO path differently. 55 paths were changed on
+# both sides, all under arena/ and all identically, so git's textual merge has no conflict and no rule below settles
+# one. Each rule is an ASSERTION that the audit enforces on the result: these paths are exactly one named parent's bytes,
+# whatever a hand edit during the merge might do.
+#
+# Release-pinned bytes of the installed release 3f5b8d5f and the control plane that launched the campaign: the Factory tip's.
+force factory arena/
+force factory day8eng/
+force factory tools/day9/
+force factory ops/factory/v2/operator/
+force factory ops/factory/v2/catalog/
+force factory ops/factory/v2/rules/
+force factory ops/factory/v2/catalog.py
+force factory ops/factory/v2/cli.py
+force factory ops/factory/v2/factory_cli.py
+force factory ops/factory/v2/campaign.py
+force factory ops/factory/v2/factory_episode.py
+force factory ops/factory/v2/arena_episode.py
+force factory ops/factory/v2/lifecycle.py
+force factory ops/factory/v2/release_proof.py
+force factory ops/factory/v2/lab_env.py
+force factory ops/factory/v2/planner.py
+force factory ops/factory/v2/families.py
+force factory ops/factory/v2/family_inputs.py
+force factory ops/factory/v2/safety_policy.py
+force factory ops/factory/v2/guard_config.py
+force factory ops/factory/v2/handoff_check.py
+force factory ops/factory/v2/launch_prep.py
+force factory ops/factory/v2/evaluator/compound_recovery_dc1.py
+# The evaluator modules pinned by apps/odys-demo/seq2_2_pins.sha256 and by decision_eval_seq2.FROZEN: the ODYS tip's.
+force odys ops/factory/v2/decision_eval_seq2_2.py
+force odys ops/factory/v2/decision_eval_seq2.py
+force odys ops/factory/v2/baseline_observer.py
+force odys ops/factory/v2/decision_eval.py
+force odys ops/factory/v2/decision_eval_seq.py
+force odys ops/factory/v2/brain_scorecard.py
+force odys ops/factory/v2/decision_eval_seq_5s.py
+force odys ops/factory/v2/post_seal_leakage_v2.py
+# The governance and episode-science lanes, the applications, the contracts and the frozen research: the ODYS tip's.
+force odys ops/factory/v2/governance.py
+force odys ops/factory/v2/within_episode.py
+force odys ops/factory/v2/tools/
+force odys apps/
+force odys contracts/
+force odys research/
+# The human-owned plan. The operator amended it (section 8) on the ODYS side only; no session ever edits it.
+force odys CLAUDE.md

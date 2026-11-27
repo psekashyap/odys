@@ -1,0 +1,366 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "odys.factory.v2.qualify-calibration.v1",
+ "title": "QUALIFY transfer calibration registry (qualify_transfer.py; PROPOSED under science-policy-v1-r2-transfer-t2)",
+ "description": "Append-only registry of stratum calibrations. A record is never effective by itself; FROZEN use needs a human qualify-calibration-adoption record and the adopted policy revision. The code validator is qualify_transfer.registry_problems / calibration_problems; tests/test_v2_qualify_generalization.py checks produced records against this schema.",
+ "type": "object",
+ "required": [
+  "schema",
+  "registry_version",
+  "calibrations",
+  "content_sha256"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "schema": {
+   "const": "odys.factory.v2.qualify-calibration-registry.v1"
+  },
+  "registry_version": {
+   "type": "integer",
+   "minimum": 1
+  },
+  "calibrations": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/calibration"
+   }
+  },
+  "supersedes": {
+   "type": "string",
+   "pattern": "^[0-9a-f]{64}$"
+  },
+  "note": {
+   "type": "string"
+  },
+  "content_sha256": {
+   "type": "string",
+   "pattern": "^[0-9a-f]{64}$"
+  }
+ },
+ "$defs": {
+  "range": {
+   "type": [
+    "array",
+    "null"
+   ],
+   "items": {
+    "type": "number"
+   },
+   "minItems": 2,
+   "maxItems": 2
+  },
+  "calibration": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "schema",
+    "calibration_id",
+    "version",
+    "status",
+    "stratum_label",
+    "stratum",
+    "derived_at",
+    "derived_by",
+    "judged_lengths_s",
+    "signals",
+    "derivation_worlds",
+    "excluded_worlds",
+    "provenance",
+    "vif",
+    "coverage",
+    "validation",
+    "refusals",
+    "prediction",
+    "policy_sha256",
+    "code",
+    "effective",
+    "adoption",
+    "content_sha256"
+   ],
+   "properties": {
+    "schema": {
+     "const": "odys.factory.v2.qualify-calibration.v1"
+    },
+    "calibration_id": {
+     "type": "string",
+     "pattern": "^[a-z0-9][a-z0-9._-]{0,94}$"
+    },
+    "version": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "status": {
+     "enum": [
+      "CANDIDATE",
+      "VALIDATED",
+      "REFUSED"
+     ]
+    },
+    "stratum_label": {
+     "type": "string"
+    },
+    "stratum": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "required": [
+      "regime",
+      "providers",
+      "host_profile",
+      "generator_sha",
+      "runtime_image_digest",
+      "traffic_engine",
+      "step_s"
+     ],
+     "properties": {
+      "regime": {
+       "type": "string"
+      },
+      "providers": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "host_profile": {
+       "type": "string"
+      },
+      "generator_sha": {
+       "type": "string"
+      },
+      "runtime_image_digest": {
+       "type": "string"
+      },
+      "traffic_engine": {
+       "type": "string"
+      },
+      "step_s": {
+       "type": "number"
+      }
+     }
+    },
+    "derived_at": {
+     "type": "string"
+    },
+    "derived_by": {
+     "type": "string"
+    },
+    "judged_lengths_s": {
+     "type": "array",
+     "items": {
+      "type": "number",
+      "exclusiveMinimum": 0
+     }
+    },
+    "signals": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^(target|namespace|slot|queue)/(ratio|lograte|p95)$"
+     }
+    },
+    "derivation_worlds": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "excluded_worlds": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "world_id",
+       "refusals"
+      ]
+     }
+    },
+    "provenance": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "object",
+      "required": [
+       "evidence_sha256",
+       "gate_a_coverage",
+       "features",
+       "noise",
+       "world_bundle_sha256"
+      ],
+      "properties": {
+       "evidence_sha256": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "pattern": "^[0-9a-f]{64}$"
+        }
+       },
+       "gate_a_coverage": {
+        "type": "object",
+        "required": [
+         "segments",
+         "span_s",
+         "min_gap_s",
+         "meets"
+        ]
+       },
+       "features": {
+        "type": "object"
+       },
+       "noise": {
+        "type": "object"
+       }
+      }
+     }
+    },
+    "vif": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "object",
+       "required": [
+        "status"
+       ],
+       "properties": {
+        "status": {
+         "enum": [
+          "MEASURED",
+          "INFEASIBLE"
+         ]
+        },
+        "vif_hi": {
+         "type": "number",
+         "exclusiveMinimum": 0
+        },
+        "k": {
+         "type": "integer",
+         "minimum": 2
+        },
+        "log_mean": {
+         "type": "number"
+        },
+        "log_sd": {
+         "type": "number"
+        },
+        "t": {
+         "type": "number"
+        },
+        "per_world": {
+         "type": "object"
+        },
+        "refused": {
+         "type": "array"
+        },
+        "hour": {
+         "type": "object",
+         "required": [
+          "gamma_hi",
+          "gamma_pooled",
+          "nu",
+          "scale",
+          "max_horizon_s",
+          "min_lag_s",
+          "rule"
+         ]
+        }
+       }
+      }
+     }
+    },
+    "coverage": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "required": [
+      "numeric",
+      "counts_per_window",
+      "noise_max",
+      "rule"
+     ],
+     "properties": {
+      "numeric": {
+       "type": "object",
+       "additionalProperties": {
+        "$ref": "#/$defs/range"
+       }
+      },
+      "counts_per_window": {
+       "type": "object",
+       "additionalProperties": {
+        "$ref": "#/$defs/range"
+       }
+      },
+      "noise_max": {
+       "type": "object"
+      },
+      "rule": {
+       "type": "string"
+      }
+     }
+    },
+    "validation": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "required": [
+      "validated_at",
+      "holdout_worlds",
+      "excluded",
+      "checks",
+      "worlds",
+      "H",
+      "H_min",
+      "failing_worlds",
+      "allowed_failing_worlds",
+      "rho_max",
+      "gamma",
+      "baseline_s",
+      "horizon_s",
+      "rule"
+     ]
+    },
+    "refusals": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "prediction": {
+     "type": "object",
+     "required": [
+      "level",
+      "form"
+     ]
+    },
+    "policy_sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "code": {
+     "type": "object",
+     "required": [
+      "modules",
+      "sha256"
+     ]
+    },
+    "effective": {
+     "const": false
+    },
+    "adoption": {
+     "type": "string"
+    },
+    "supersedes": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "content_sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,17 @@
+# ENFORCING holders whose pin the integration merge leaves broken, each accepted with its reason
+# (pin_census.py drift --accepted-enforcing; integrate.sh $ACCEPTED_ENFORCING). One `<holder> <target> <reason...>` per
+# line; the reason is mandatory and is printed on every run. A document (a non-executable file under docs/) belongs in
+# accepted-drift.txt instead. An enforcing holder is a script, a pin file or a module: accept one only when its broken
+# pin fails closed and nothing unattended depends on it; otherwise fix what it pins.
+#
+# The four holders below are human-only operator scripts under ops/factory/v2/operator/ (a frozen tree, the Factory tip's
+# bytes by rule; no session edits or runs them). Checked on 2026-11-21 against the merge 2ce39ae7 (parents f778a42e ODYS
+# and 2f86e503 Factory, base cae7bcb0): each script recomputes the sha256 of the pinned file in the checkout and REFUSES
+# on a difference, so the broken pin fails closed. In every case only the Factory side changed the pinned file (no ODYS
+# commit touches it): the pin is live at the ODYS tip, already broken at the Factory tip, and broken in the merge, which
+# takes the Factory bytes of holder and target alike.
+ops/factory/v2/operator/10-authorize-release-af2ad14.sh ops/factory/v2/release_proof.py authorizes release candidate af2ad14, superseded by 72427b7 and then by the installed 3f5b8d5f; it pins release_proof.py as reviewed for af2ad14 (4745f883...), which the Factory side changed in 7b7a5b93 (port of the 3f5b8d5f control plane); the script is byte-identical in the base and both tips and already refuses at the Factory tip
+ops/factory/v2/operator/11-authorize-release-72427b7.sh ops/factory/v2/release_proof.py authorizes release candidate 72427b7 (the successor of af2ad14), superseded by the installed 3f5b8d5f; the same pin of release_proof.py (4745f883...) as script 10, changed on the Factory side in 7b7a5b93; the script is byte-identical in the base and both tips and already refuses at the Factory tip
+ops/factory/v2/operator/30-f04-decide-and-draft.sh ops/factory/v2/planner.py signs the F04-BOUNDED-LOCK decision and drafts its lift; its activation byte table still pins planner.py as at the merge base (2267040c...), which the Factory side changed (f56e06e1, 36bdeab4, a00e7544); the Factory tip's own copy of the script already fails three entries of that table there (family_inputs.py, factory_episode.py, planner.py), and its release table says that under the 3f5b8d5f catalog F04 needs no lift
+ops/factory/v2/operator/31-f04-adopt.sh ops/factory/v2/planner.py adopts the F04-BOUNDED-LOCK lift drafted by script 30 and carries the same activation byte table: planner.py pinned as at the merge base (2267040c...), changed on the Factory side (f56e06e1, 36bdeab4, a00e7544); the Factory tip's own copy of the script already fails the same three entries there (family_inputs.py, factory_episode.py, planner.py)
+ops/factory/v2/operator/40-f02-decide-and-draft.sh ops/factory/v2/family_inputs.py signs the F02 Path A / DC-1 v2 decision; it pins family_inputs.py as reviewed for 3f5b8d5f (79447f9f...), which the 86dd1e4f post-build commit changed (LIVE_BUILD, RELEASE_BRAIN_PLANE_5S, the PENDING_BUILD rule): the script recomputes the sha256 and refuses, so the pin fails closed; F02 and DC-1v2 are UNSUPPORTED on 86dd1e4f (catalog binding: the gate evidence is not object-identical) and nothing unattended runs the script; a new F02 decision needs its own reviewed re-pin

@@ -1,0 +1,185 @@
+{
+ "brain": {
+  "name": "example-brain",
+  "source_git_sha": "0000000000000000000000000000000000000000",
+  "version": "0"
+ },
+ "candidate_actions": [
+  {
+   "action_id": "a-rollback",
+   "addresses_hypothesis_ids": [
+    "h-deploy"
+   ],
+   "blast_radius": {
+    "pods": 1,
+    "services": 1
+   },
+   "kind": "rollback",
+   "params": {},
+   "rejection_reason": null,
+   "reversible": true,
+   "status": "SELECTED",
+   "target": "deployment/svc-001"
+  },
+  {
+   "action_id": "a-restart",
+   "addresses_hypothesis_ids": [
+    "h-deploy"
+   ],
+   "blast_radius": {
+    "pods": 1,
+    "services": 1
+   },
+   "kind": "restart",
+   "params": {},
+   "rejection_reason": "a restart keeps the faulty revision",
+   "reversible": true,
+   "status": "REJECTED",
+   "target": "deployment/svc-001"
+  }
+ ],
+ "confidence": {
+  "evidence_grade": "MODERATE",
+  "value": 0.85
+ },
+ "data_state": "REPLAY",
+ "decided_at": "2026-11-14T10:11:55Z",
+ "decision_id": "dec-test-bound-replay-0001",
+ "evidence": [
+  {
+   "evidence_id": "ev-1",
+   "json_pointer": "/metrics/0",
+   "kind": "METRIC",
+   "source_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+   "summary": "svc-001 5xx ratio rose from 0.0 to 0.22 after 10:10:44Z"
+  },
+  {
+   "evidence_id": "ev-2",
+   "json_pointer": "/kubernetes/events/0",
+   "kind": "K8S_STATUS",
+   "source_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+   "summary": "Deployment svc-001 scaled a new ReplicaSet at 10:10:44Z"
+  },
+  {
+   "evidence_id": "ev-3",
+   "json_pointer": "/traces/0",
+   "kind": "TRACE",
+   "source_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+   "summary": "errors originate in svc-001 server spans, not in its downstream calls"
+  },
+  {
+   "evidence_id": "ev-4",
+   "json_pointer": "/metrics/999",
+   "kind": "METRIC",
+   "source_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+   "summary": "datastore d0 latency unchanged across the incident"
+  },
+  {
+   "evidence_id": "ev-5",
+   "json_pointer": "/not_scoreable/reason",
+   "kind": "MODEL_SCORE",
+   "source_sha256": "b33a7799eaa1f6be2b587ea266e7d52740425d71fc1b65db00c8269d186df2cb",
+   "summary": "M1 is not scoreable (parity unverified)"
+  },
+  {
+   "evidence_id": "ev-6",
+   "json_pointer": "/metrics",
+   "kind": "METRIC",
+   "source_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+   "summary": "every metric series (too large to excerpt)"
+  }
+ ],
+ "explanation": {
+  "claims": [
+   {
+    "claim": "errors began when the new ReplicaSet started",
+    "evidence_ids": [
+     "ev-1",
+     "ev-2"
+    ]
+   },
+   {
+    "claim": "the datastore is not involved",
+    "evidence_ids": [
+     "ev-4"
+    ]
+   }
+  ],
+  "summary": "TEST FIXTURE (bound-replay): svc-001 errors began with its rollout and stay local to it; recommend rollback (SHADOW, not executed)"
+ },
+ "hypotheses": [
+  {
+   "contradicting_evidence_ids": [],
+   "hypothesis_id": "h-deploy",
+   "mechanism": "BAD_DEPLOY",
+   "posterior": 0.85,
+   "prior": 0.4,
+   "statement": "the new svc-001 rollout introduced the errors",
+   "status": "LEADING",
+   "supporting_evidence_ids": [
+    "ev-1",
+    "ev-2",
+    "ev-3"
+   ],
+   "suspected_component": "svc-001"
+  },
+  {
+   "contradicting_evidence_ids": [
+    "ev-4"
+   ],
+   "hypothesis_id": "h-db",
+   "mechanism": "DB_LOCK_CONTENTION",
+   "posterior": 0.05,
+   "prior": 0.3,
+   "statement": "datastore d0 slowness causes the errors",
+   "status": "REFUTED",
+   "supporting_evidence_ids": [],
+   "suspected_component": "datastore d0"
+  }
+ ],
+ "incident": {
+  "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+  "incident_id": "inc-test-bound-replay-0001",
+  "opened_at": "2026-11-14T10:11:15Z",
+  "trigger_evidence_ids": [
+   "ev-1"
+  ]
+ },
+ "inputs": {
+  "brainview_sha256": "ee524a57ae4ec208e7fb3b8a80c3f71acc1c90266f45bfe380085669caed5330",
+  "feature_record_sha256s": [
+   "f1e3b7d6a2018e5ef6b0809ad770e2dd6ed20ef6119d9af6a8a2ca86515a6f5a"
+  ],
+  "score_sha256s": [
+   "b33a7799eaa1f6be2b587ea266e7d52740425d71fc1b65db00c8269d186df2cb",
+   "8ea6c76e8966fca5f972d4a40320f991b5094585a2eb0fdd18949ef3b55f0ec3",
+   "90532202506712e98c93e500b182d248f212ad419fb01691d97a336d0f4271ff",
+   "4931465e39fd05525783ae8bc6978c3020493507f6d27fef2bf79685107d2c19"
+  ],
+  "truth_accessed": false
+ },
+ "investigation": {
+  "queries": 3,
+  "rounds": 2,
+  "termination": "CONFIDENT",
+  "trace_id": "tr-test-bound-replay-0001",
+  "trace_sha256": "ffa9e27c215108e397b6a7788c9ae47f24fc8555e78605dcd85c01e8a6610e3e"
+ },
+ "mode": "SHADOW",
+ "outcome": {
+  "kind": "RECOMMEND",
+  "refusal_reason": null,
+  "selected_action_id": "a-rollback"
+ },
+ "policy": {
+  "policy_id": "example-policy",
+  "policy_sha256": "1be6bebfe92178b25369edaeaab2f73f5383c929b295f2e550cc8b09c4fa9561",
+  "reasons": [],
+  "result": "ALLOWED"
+ },
+ "schema": "odys.decision.v2",
+ "seal": {
+  "content_sha256": "e6bb2c52a4921181c9adcbc391f016f526f4f67974e8c02cabb6a297ca76827c",
+  "method": "sha256-canonical-json-without-seal"
+ }
+}

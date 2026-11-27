@@ -1,0 +1,133 @@
+{
+ "config_id": "small-sparse-s4711.F04.c1.executor",
+ "content_sha256": "23ee3f75b56e01641d1e8fc5a32a16f9b691922605d58d20dae5524d12e72cb3",
+ "contract": {
+  "contract_id": "small-sparse-s4711.F04.c1",
+  "schema": "odys.factory.v2.experiment-contract.v2"
+ },
+ "contract_sha256": "23c5b9051739bebf9b3905a0134ee6b22b79046857104a68fb21af388b3d36d7",
+ "experiment_options": {
+  "drain_policy": {
+   "derivation": {
+    "evidence_ids": [
+     "small-sparse-s4711/gate-a#healthy"
+    ],
+    "method": "healthy-stage max queue depth per 60 s window, at the stated quantile",
+    "quantile": 0.99
+   },
+   "lookback_s": 60,
+   "queue_depth_factor": 2,
+   "queue_depth_floor": 10,
+   "rate_factor": 1.5,
+   "rate_slack_rps": 0.5
+  },
+  "phase_policy": {
+   "baseline_consecutive": 2,
+   "baseline_poll_s": 15,
+   "baseline_timeout_s": 300,
+   "discovery_lag_provenance": "MEASURED",
+   "discovery_lag_s": 5,
+   "effect_consecutive": 3,
+   "effect_min_evidence_s": 90,
+   "effect_poll_s": 15,
+   "healthy_min_observation_s": 120,
+   "recovery_consecutive": 3,
+   "recovery_min_evidence_s": 45,
+   "recovery_poll_s": 10,
+   "version": "arena.phase-policy.v2"
+  },
+  "pre_injection_screen": {
+   "amplification": 1.36,
+   "ceiling_rps": 300,
+   "metric": "internal_http_rps",
+   "stress": 1.25
+  },
+  "recovery_anchor": {
+   "max_inflight_provenance": "DECLARED",
+   "max_inflight_s": 2.75,
+   "mode": "after_restore_tail",
+   "tail_s": 2
+  },
+  "schema": "arena.episodeharness.experiment-options.v2",
+  "scrape_interval_s": 5,
+  "targeted_load": [
+   {
+    "milli_rps": 500,
+    "service": "svc-orders"
+   }
+  ],
+  "timing": {
+   "baseline_s": 300,
+   "faults": [
+    {
+     "onset_s": 420,
+     "ttl_s": 180
+    }
+   ],
+   "observation_window_s": 1200,
+   "onset_jitter_s": 30,
+   "recovery_grace_s": 300,
+   "recovery_observation_s": 240
+  }
+ },
+ "experiment_options_sha256": "e970f88a0c332b9571574e954f9148019d146e39b295d1080e4d14bd851b7b8f",
+ "produced_at": "2026-11-04T10:05:00Z",
+ "producer": "ops/factory/v2/executor_config.py",
+ "scenario": {
+  "front_door_peak_milli_rps": 1500,
+  "id": "E2"
+ },
+ "schema": "odys.factory.v2.executor-config.v1",
+ "wiring": {
+  "experiment_options_path": "run/EXPERIMENT-OPTIONS.json",
+  "world_overrides_path": "run/WORLD-OVERRIDES.json"
+ },
+ "world_overrides": {
+  "latency_buckets": {
+   "bounds_s": [
+    0.001,
+    0.0015,
+    0.00225,
+    0.003375,
+    0.0050625,
+    0.00759375,
+    0.0113906,
+    0.0170859,
+    0.0256289,
+    0.0384434,
+    0.0576651,
+    0.0864976,
+    0.129746,
+    0.194619,
+    0.291928,
+    0.437892,
+    0.656838,
+    0.985257,
+    1.47789,
+    2.21683,
+    3.32524,
+    4.98786,
+    7.48179,
+    11.2227
+   ],
+   "max_s": 10.0,
+   "min_s": 0.001,
+   "relative_width": 0.5,
+   "rule": "arena.telemetry.latency-buckets.log.v1"
+  },
+  "lock_timeouts": [
+   {
+    "datastore": "pg-main",
+    "lock_timeout_ms": 500
+   }
+  ],
+  "schema": "arena.worldgen.world-overrides.v1",
+  "targeted_load": [
+   {
+    "milli_rps": 500,
+    "service": "svc-orders"
+   }
+  ]
+ },
+ "world_overrides_sha256": "d35af7d91dfd95b80ad978317d3a7642010aa0b943f0d6767ad0ebc82fea76c8"
+}
