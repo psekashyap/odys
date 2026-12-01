@@ -605,8 +605,10 @@ class DefectTests(unittest.TestCase):
     def test_d5_portable_check_go_test_has_an_explicit_package_bound(self):
         # episodeharness takes ~576-600 s on 6 CPUs; go's implicit 10m default panicked it with every test passing.
         sh = _rd(os.path.join(REPO, 'tools/day9/release/portable-check.sh'))
-        line = [l for l in sh.splitlines() if l.startswith('step go-test ')]
-        self.assertEqual(line, ["step go-test gorun 3600 'go test -count=1 -timeout 30m ./...'"])
+        line = [l.strip() for l in sh.splitlines() if 'go test -count=1 -json -timeout' in l and not l.lstrip().startswith('#')]
+        self.assertEqual(len(line), 1)
+        self.assertTrue(line[0].startswith('gorun 3600 "go test -count=1 -json -timeout 30m '), line)
+        self.assertIn('step go-test do_gotest', sh.splitlines())
         self.assertLess(30 * 60, 3600, 'the package bound stays inside the outer container bound')
 
     def test_d6_portable_check_summary_and_buildinfo_are_what_candidate_reads(self):

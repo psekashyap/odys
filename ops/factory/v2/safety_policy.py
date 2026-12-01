@@ -393,6 +393,11 @@ def contract_safety(policy, environment, store, request=None):
             'abort_policy': 'guard v4 RUNNING breach on 2 consecutive 15 s ticks -> abort + cleanup'}
 
 
+# The host-gate disk floor a CANDIDATE profile proposes for a newly discovered host. It applies to candidates derived from
+# now on; an adopted profile keeps the value it was adopted with, and a candidate becomes usable only through adoption.
+HOST_GATE_DISK_FREE_MIN_GIB = 6
+
+
 def candidate_policy(environment, host, declared=None):
     """A CANDIDATE layer-B profile for a newly discovered world, derived from measured facts.
 
@@ -414,7 +419,9 @@ def candidate_policy(environment, host, declared=None):
              lim(max(8, round(0.8 * mem)), 'ESTIMATE', '80 %% of measured MemTotal %.1f GiB (r3 adopted 50 of 62 = 0.81)' % mem))
     if _num(disk) and disk > 0:
         _set(limits, 'host_gate.disk_free_min_gib',
-             lim(min(50, max(12, round(0.25 * disk))), 'ESTIMATE', 'min(50, 25 %% of measured %.0f GiB), >= guard floor 12' % disk))
+             lim(HOST_GATE_DISK_FREE_MIN_GIB, 'DECLARED', 'public Factory default %d GiB (owner decision 2026-11-29; before: '
+                 'min(50, 25 %% of the measured disk)); measured disk %.0f GiB. The guard\'s own disk floor '
+                 '(guard.floors.disk_free_min_gib) is separate, unchanged and still enforced' % (HOST_GATE_DISK_FREE_MIN_GIB, disk)))
     if isinstance(nodes, int) and not isinstance(nodes, bool) and nodes >= 1:
         _set(limits, 'host_gate.nodes_ready', lim(nodes, 'MEASURED', 'discovered node_count (all nodes Ready required)'))
     for k, v in declared.items():

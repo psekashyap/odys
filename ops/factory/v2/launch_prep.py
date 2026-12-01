@@ -141,7 +141,7 @@ def _safe_read(path):
 def _write_exact(path, data, mode):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
-        os.write(fd, data)
+        common.write_all(fd, data)     # every byte, or an error: never a silently short staged file
         os.fsync(fd)
     finally:
         os.close(fd)

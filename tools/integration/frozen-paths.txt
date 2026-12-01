@@ -9,7 +9,7 @@
 # the installed rollback release 3f5b8d5f's arena was 172e8d262123f3d03872033853b910007a5809ae.
 b4d9c6f230f782bab796bd65cb74d1cd9595e62a arena
 c2ef783373f1dca89dae24317f85c6c02b0e4bf5 day8eng
-292f854569f4b24bf10e2f68a4f77b45c9b2e432 tools/day9
+151c42135d78f49736a36feadcf6a4683d46d855 tools/day9
 # The human-only operator scripts and the generated catalogs they pin (re-pinned by the reviewed 86dd1e4f post-build commit:
 # 16-authorize-release-86dd1e4f.sh, 28-adopt-lab-scope-15.sh + its generator, the 60 CAT_SHA re-pin, CATALOG-86dd1e4f.json).
 2919c2b04d95297e592e00e0c0e970605c8f9ce6 ops/factory/v2/operator

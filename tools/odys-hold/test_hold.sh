@@ -31,13 +31,31 @@ cat > "$T/job.sh" <<EOF
 echo \$! > "$T/grandchild"
 wait
 EOF
+# A killed process that its parent has not reaped yet is a zombie: `kill -0` still succeeds for it. Where PID 1 does not
+# reap orphans (a container without an init), a zombie would read as "still alive". It computes nothing: it is dead.
+alive() {
+  kill -0 "$1" 2>/dev/null || return 1
+  case "$(ps -o stat= -p "$1" 2>/dev/null)" in Z*) return 1 ;; esac
+  return 0
+}
 start=$(date +%s)
 ( sleep 2; touch "$T/A" ) &
 bash "$D/hold-run.sh" bash "$T/job.sh" 2>"$T/err"; rc=$?
 end=$(date +%s)
 gc=$(cat "$T/grandchild" 2>/dev/null)
 sleep 1
-if [ $rc -eq 8 ] && ! kill -0 "$gc" 2>/dev/null && [ $((end-start)) -le 8 ]; then ok "run: abort on hold (rc 8, grandchild dead, $((end-start)) s)"
-else bad "run: abort rc=$rc grandchild_alive=$(kill -0 "$gc" 2>/dev/null && echo yes || echo no) t=$((end-start))"; kill -9 "$gc" 2>/dev/null; fi
+# the bound: the hold appears after 2 s, one poll (1 s), the grace (2 s), plus scheduling slack on a loaded host
+if [ $rc -eq 8 ] && ! alive "$gc" && [ $((end-start)) -le 12 ]; then ok "run: abort on hold (rc 8, grandchild dead, $((end-start)) s)"
+else bad "run: abort rc=$rc grandchild_alive=$(alive "$gc" && echo yes || echo no) t=$((end-start))"; kill -9 "$gc" 2>/dev/null; fi
 b1=$(cat "$T/beat"); sleep 1; b2=$(cat "$T/beat"); [ "$b1" = "$b2" ] && ok "run: no computation after abort" || bad "run: still beating"
+# lock_run.py: the flock(1) stand-in passes the exit status through, excludes a second holder, and never creates a lock file.
+PYT=${ODYS_PYTHON:-python3}
+: > "$T/lock"
+"$PYT" -I -B "$D/lock_run.py" "$T/lock" bash -c 'exit 5'; [ $? -eq 5 ] && ok "lock_run: rc passthrough" || bad "lock_run: rc passthrough"
+"$PYT" -I -B "$D/lock_run.py" "$T/lock" bash -c "echo in > $T/order; sleep 2; echo out >> $T/order" &
+sleep 0.7
+"$PYT" -I -B "$D/lock_run.py" "$T/lock" bash -c "echo second >> $T/order"
+wait
+[ "$(tr '\n' ' ' < "$T/order")" = "in out second " ] && ok "lock_run: the second holder waits" || bad "lock_run: order $(tr '\n' ' ' < "$T/order")"
+"$PYT" -I -B "$D/lock_run.py" "$T/absent-lock" true 2>/dev/null; [ $? -eq 64 ] && [ ! -e "$T/absent-lock" ] && ok "lock_run: a missing lock file is refused, not created" || bad "lock_run: missing lock"
 exit $fail

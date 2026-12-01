@@ -16,6 +16,7 @@ dashed grey is blocked or planned.
 |---|---|---|---|
 | Entry point | `odys` | bash | routes to the tools with an exact option allowlist; refuses outputs inside protected trees |
 | Factory control plane | `ops/factory/v2/` (`factory_cli.py`, `catalog.py`, `planner.py`, `admission.py`, `safety_policy.py`, `lifecycle.py`, `campaign.py`) | Python | scenario catalog, planning, admission, safety policy, lifecycle and campaign records |
+| Local environment | `ops/factory/v2/local_env.py`, `apps/odys-demo/odys_local.py` | Python | one disposable, bounded kind cluster that ODYS owns (`odys local`); it reuses the lab's cluster-ownership code and can start no experiment ([LOCAL.md](LOCAL.md)) |
 | Arena executor | `arena/` (`cmd/arena-gate`, `internal/worldgen`, `internal/episodeharness`, `internal/liveenv`, `internal/brainview`) | Go | world generation, deployment, traffic, fault actuators, telemetry capture, the Brain-safe projection, cleanup |
 | Launch path and live observer | `apps/odys-demo/` (`live_campaign.py`, `live_guard.py`, `live_observer.py`) | Python | one scenario per launch behind a pre-launch guard; optional live observation |
 | Post-seal pipeline | `apps/odys-demo/` (`evidence_pack.py`, `pipeline.py`, `post_episode.sh`, `episode_science_step.py`) | Python, bash | splits a sealed episode into the two planes, replays models, Brain and governance, runs the evaluators |

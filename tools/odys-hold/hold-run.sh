@@ -23,7 +23,11 @@ GRACE=${HOLD_GRACE_S:-10}
 held() { local IFS=:; local f; for f in $HOLD_FILES; do [ -n "$f" ] && [ -e "$f" ] && { echo "$f"; return 0; }; done; return 1; }
 ts() { date -u +%FT%TZ; }
 if h=$(held); then echo "HOLD_REFUSED $(ts) hold present: $h" >&2; exit 9; fi
-setsid "$@" &
+# its own session and process group, so that a hold stops the whole tree. setsid(1) is util-linux; where it is missing
+# (macOS) Python makes the session.
+if command -v setsid >/dev/null 2>&1; then setsid "$@" &
+else "${ODYS_PYTHON:-python3}" -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$@" &
+fi
 pid=$!
 pgid=$pid
 while kill -0 "$pid" 2>/dev/null; do

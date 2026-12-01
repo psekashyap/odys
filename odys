@@ -10,15 +10,16 @@
 #      launch checkout, a freeze worktree), recorded outputs and post-seal directories (apps/odys-demo/protected_paths.py).
 #      The path is made absolute here, judged, and handed to the tool as it was judged; a path that begins with '~' is
 #      refused. The same holds for the places the environment names (ODYS_REPLAY_ROOT, ODYS_REQUALIFY_ROOT,
-#      ODYS_DEMO_HOME, ODYS_STATE) and for the file ODYS_HEAVY_LOCK names. Exceptions, by design: `ui up`, `ui synthetic`
+#      ODYS_DEMO_HOME, ODYS_STATE, ODYS_LOCAL_HOME) and for the file ODYS_HEAVY_LOCK names. Exceptions, by design: `ui up`, `ui synthetic`
 #      and `demo` build the web bundle into the git-ignored apps/odys-mission-control/web/dist of this checkout, and
 #      `setup` installs the git-ignored apps/odys-mission-control/web/node_modules.
 #   3. While a host hold file exists, nothing below starts except `help`, `status`, `lab`, `doctor --offline`,
-#      `scenarios`, `check --list` and `ui token | down | clean`.
+#      `scenarios`, `check --list`, `ui token | down | clean` and `local status | run | down` (`local run` starts nothing).
 # The exit status is the tool's. 64 is a usage error of odys itself, 9 a hold file, 2 a refusal to start.
 # There is no `authorize` and no `launch` here, on purpose: human approvals stay in the operator's separate lab
 # authorization procedure (human-only scripts, ops/factory/v2/operator/ where a checkout has them; not part of the public
-# v0.1 workflow), and a live campaign is started only by its operator (apps/odys-demo/live_campaign.py).
+# v0.1 workflow), and a live campaign is started only by its operator (apps/odys-demo/live_campaign.py). `odys local`
+# reaches neither: its session record is not an approval, and the Factory does not accept it.
 #
 # Start here (no Factory, lab, authorization, key, research data or network after setup)
 #   odys setup [--check] [--offline] [--models] [--json]
@@ -27,6 +28,19 @@
 #   odys demo                      Mission Control on the labelled synthetic records (DEMO): http://127.0.0.1:8740 and the
 #                                  evaluator at http://127.0.0.2:8741 (`odys ui token`; the defaults of ODYS_BRAIN_ADDR and
 #                                  ODYS_EVAL_ADDR); stop with `odys ui down`
+#   odys local up [--cpus N] [--memory-gib N] [--max-pods N] [--min-free-disk-gib N] [--ttl-hours N] [--no-observability] [--json]
+#   odys local status [--json]
+#   odys local run <SCENARIO> [--seed N [--reuse-seed]] [--json]
+#   odys local run --all [--json]
+#   odys local down [--json]
+#                                  the LOCAL development environment: one disposable kind cluster that odys creates, owns
+#                                  and bounds (odys-local; CPU, memory and pod caps; its own kubeconfig under
+#                                  ODYS_LOCAL_HOME, never ~/.kube/config). `up` is your request for it: it needs Docker, kind
+#                                  and kubectl and no approval record, and it never touches a cluster it did not create.
+#                                  `run` plans a scenario: it gives it a seed by itself (or takes --seed N to repeat a
+#                                  world), records the plan, and says why it goes no further: today no scenario can be
+#                                  executed, so it starts nothing and exits 5. OBSERVE mode; remediation stays off.
+#                                  `down` deletes the cluster after verifying that odys created it (docs/LOCAL.md)
 #   odys lab [--json] [--margin-s N]
 #                                  the guided lab walk, read-only: resources, latches, launch source, release
 #                                  authorization, lab scope, catalog authorization and the guard's answer, and for each
@@ -96,7 +110,8 @@
 #   odys help
 #
 # Environment (odys.env.example): ODYS_FACTORY_STORE (default ~/factory-store), ODYS_REPLAY_ROOT (~/odys-work/replay),
-# ODYS_REQUALIFY_ROOT (~/odys-work/requalify), ODYS_PYTHON (python3), ODYS_MODELS_PYTHON, ODYS_HEAVY_LOCK
+# ODYS_REQUALIFY_ROOT (~/odys-work/requalify), ODYS_LOCAL_HOME (~/.local/state/odys/local), ODYS_LOCAL_CLUSTER
+# (odys-local), ODYS_PYTHON (python3), ODYS_MODELS_PYTHON, ODYS_HEAVY_LOCK
 # (~/odys-work/.heavy.lock), HOLD_FILES (default ~/odys-work/completion/LIVE-HOLD and the STOP latch of the store in use).
 set -euo pipefail
 set +m                             # no job control here, whatever an inherited SHELLOPTS says
@@ -142,8 +157,11 @@ held() {      # one computation under the host hold watchdog: it is not started 
 }
 guarded() {   # the same, serialized on the shared heavy lock and at low priority. Never for a tool that takes that lock itself
   heavy_lock
-  if [ -e "$ODYS_HEAVY_LOCK" ] && command -v flock >/dev/null; then held flock "$ODYS_HEAVY_LOCK" nice -n 10 "$@"; fi
-  held "$@"
+  # The lock file is created when it is missing (a fresh host), and a host without flock(1) locks through Python: a heavy
+  # computation never runs unserialized because the lock could not be taken. Both forms hold the same flock(2) lock.
+  [ -e "$ODYS_HEAVY_LOCK" ] || (umask 077 && : >> "$ODYS_HEAVY_LOCK") || die "cannot create the heavy lock $ODYS_HEAVY_LOCK: set ODYS_HEAVY_LOCK to a file in a directory you own"
+  if command -v flock >/dev/null; then held flock "$ODYS_HEAVY_LOCK" nice -n 10 "$@"; fi
+  held "$PY" -I -B "$REPO/tools/odys-hold/lock_run.py" "$ODYS_HEAVY_LOCK" nice -n 10 "$@"
 }
 idle() {      # refuse while the Factory writer lock is held or a campaign, launch or post-seal process runs
   "$PY" -I -B "$DEMO/odys_status.py" --store "$STORE" --require-idle || exit 2
@@ -197,10 +215,36 @@ case "$cmd" in
   setup)
     take setup --check --offline --models --json -- "$@"
     if gave --check; then exec "$PY" -I -B "$DEMO/odys_setup.py" "${ARGS[@]}"; fi
-    held "$PY" -I -B "$DEMO/odys_setup.py" ${ARGS[@]+"${ARGS[@]}"} ;;
+    guarded "$PY" -I -B "$DEMO/odys_setup.py" ${ARGS[@]+"${ARGS[@]}"} ;;   # npm ci and the Go module fetch are heavy: one at a time
   demo)
     [ "$#" -eq 0 ] || die "demo takes no argument (sealed evidence: odys ui up <post-seal dir>)"
     exec "$REPO/odys" ui synthetic ;;
+  local)
+    sub=${1:-}
+    [ "$#" -gt 0 ] && shift
+    case "$sub" in
+      up) take "local up" --cpus:val --memory-gib:val --max-pods:val --min-free-disk-gib:val --ttl-hours:val --no-observability --json -- "$@" ;;
+      status | down) take "local $sub" --json -- "$@" ;;
+      run)
+        # one scenario name, or --all; nothing else reaches the tool
+        scen=()
+        if [ "$#" -gt 0 ] && [ "${1#-}" = "$1" ]; then
+          [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,15}$ ]] || die "local run: '$1' is not a scenario name (see: odys scenarios)"
+          scen=("$1")
+          shift
+        fi
+        take "local run" --all --seed:val --reuse-seed --json -- "$@" ;;
+      *) die "local needs one of: up, status, run, down" ;;
+    esac
+    # the local home holds the kubeconfig and the ledger of the local cluster: never inside a store, a checkout or recorded outputs
+    xdg=${XDG_STATE_HOME:-$HOME/.local/state}
+    outside "local: the local home (ODYS_LOCAL_HOME)" "${ODYS_LOCAL_HOME:-$xdg/odys/local}"
+    export ODYS_LOCAL_HOME=$PLACE
+    # `up` changes the host (a cluster, images): not under a hold. The other three are read-only or remove what odys owns.
+    # Not under the watchdog: a cluster creation that is stopped half-way leaves what `up` would otherwise roll back.
+    [ "$sub" != up ] || no_hold
+    if [ "$sub" = run ]; then exec "$PY" -I -B "$DEMO/odys_local.py" run ${scen[@]+"${scen[@]}"} ${ARGS[@]+"${ARGS[@]}"}; fi
+    exec "$PY" -I -B "$DEMO/odys_local.py" "$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
   lab)
     take lab --json --margin-s:val -- "$@"
     exec "$PY" -I -B "$DEMO/odys_lab.py" --store "$STORE" ${ARGS[@]+"${ARGS[@]}"} ;;
