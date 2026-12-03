@@ -19,6 +19,13 @@ Safety rules (enforced below; the cluster lifecycle itself is lab_env.Lab, uncha
   gets an explicit --context;
 - a cluster is created only when absent. An existing one is used, or deleted, only when this tool's ledger recorded its
   kube-system UID, the live UID matches and its API server listens on loopback; anything else is refused and left alone;
+- a start that does not finish deletes the cluster again only when its own `kind create` returned 0 (kind answers a name
+  that exists with an error and creates nothing then: assumed of kind, not verified here; so that cluster is taken to be
+  the one it made) and the node container is still the one kind made, and records the removal once the cluster is seen
+  to be gone. A first Ctrl-C, SIGTERM or SIGHUP while `kind create` runs is held until kind has returned (kind runs in its
+  own session); a second one stops at once. After a failed or cut-short create nothing is deleted; the ledger keeps
+  `creating_since` so that a leftover is explained, until a start has recorded and bounded its cluster, its removal was
+  seen, `down` deleted the cluster it recorded, or its `kind create` failed and nothing of that name is there;
 - CPU and memory of the node container are capped (docker update) and read back; the pod count is capped in the kubelet
   configuration; free disk and the capacity of the container runtime are checked before anything is created;
 - one writer at a time (an exclusive lock), a STOP latch, a timeout on every external command;
@@ -39,11 +46,15 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
+import signal
 import subprocess
+import sys
+import threading
 import time
 
-from . import campaign, catalog, common, families, lab_env, local_seeds
+from . import campaign, catalog, common, families, lab_env, lifecycle, local_seeds
 
 SCHEMA = 'odys.local.v1'
 SESSION_SCHEMA = 'odys.local.session.v1'
@@ -381,18 +392,63 @@ def issue_session(home, name, limits, now, ttl_h=SESSION_TTL_H):
 
 
 # ---------------------------------------------------------------- the cluster
+class HoldSignals:
+    """While an external command that must not be cut short runs, Ctrl-C, SIGTERM and SIGHUP wait for it: like the
+    deferral of lifecycle.Run.execute during CLEANUP, except that a second signal stops at once. The first one is held
+    and raise_held() raises it once the command has returned (SIGTERM and SIGHUP as lifecycle.Terminated). A signal the
+    caller ignores (nohup) stays ignored. Handlers can be set only in the main thread; elsewhere nothing is held."""
+    SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+    def __init__(self, what):
+        self.what, self.held, self.prev = what, [], {}
+
+    def _hold(self, signum, frame):
+        if self.held:
+            self._restore()
+            raise KeyboardInterrupt('signal %d again while %s ran: stopped at once' % (signum, self.what))
+        self.held.append(signum)
+        try:
+            print('odys local: stopping once %s has ended; press Ctrl-C again to stop at once' % self.what, file=sys.stderr, flush=True)
+        except (OSError, ValueError):                  # the terminal is gone (SIGHUP) or stderr is closed: hold all the same
+            pass
+
+    def _restore(self):
+        prev, self.prev = self.prev, {}
+        for s in reversed(list(prev)):                 # SIGINT last: a Ctrl-C meanwhile leaves no handler of this behind
+            signal.signal(s, prev[s])
+
+    def __enter__(self):
+        if threading.current_thread() is threading.main_thread():
+            for s in self.SIGNALS:
+                if signal.getsignal(s) not in (signal.SIG_IGN, None):
+                    self.prev[s] = signal.signal(s, self._hold)
+        return self
+
+    def __exit__(self, *exc):
+        self._restore()
+        return False
+
+    def raise_held(self):
+        if self.held:
+            if self.held[0] == signal.SIGINT:
+                raise KeyboardInterrupt('held until %s had ended' % self.what)
+            raise lifecycle.Terminated('signal %d, held until %s had ended' % (self.held[0], self.what))
+
+
 class LocalSh(lab_env.Sh):
     """lab_env's command runner with KUBECONFIG fixed to the local home's own file: kind and kubectl started here can
-    neither read nor change another kubeconfig."""
+    neither read nor change another kubeconfig. With new_session, the command runs in its own session: a Ctrl-C at the
+    terminal then reaches only this tool, which decides what happens to the command."""
 
     def __init__(self, kubeconfig, timeout_s=600):
         super().__init__(timeout_s)
         self.kubeconfig = kubeconfig
 
-    def __call__(self, argv, timeout_s=None, input_text=None):
+    def __call__(self, argv, timeout_s=None, input_text=None, new_session=False):
         env = dict(os.environ, KUBECONFIG=self.kubeconfig)
         try:
-            p = subprocess.run(list(argv), capture_output=True, text=True, timeout=timeout_s or self.timeout_s, input=input_text, env=env)
+            p = subprocess.run(list(argv), capture_output=True, text=True, timeout=timeout_s or self.timeout_s, input=input_text, env=env,
+                               start_new_session=new_session)
             return p.returncode, p.stdout, p.stderr
         except FileNotFoundError as e:
             return 127, '', str(e)
@@ -411,6 +467,7 @@ class LocalLab(lab_env.Lab):
             raise LocalRefused('the session names %s / %s, which is not a local cluster' % (self.name, self.context))
         self.limits = session['limits']
         self.node = '%s-control-plane' % self.name
+        self.delete_argv = ['kind', 'delete', 'cluster', '--name', self.name, '--kubeconfig', self.paths['kubeconfig']]
 
     def _create(self, state):
         if state == 'STALE_LEDGER':
@@ -421,17 +478,46 @@ class LocalLab(lab_env.Lab):
         cfg_path = os.path.join(self.ledger.dir, 'kind-%s.yaml' % self.name)
         with open(cfg_path, 'w') as f:
             f.write(cfg)
-        self._run_checked('CREATE_CLUSTER', ['kind', 'create', 'cluster', '--config', cfg_path, '--kubeconfig', self.paths['kubeconfig'],
-                                             '--wait', '300s'], 900, kind_config_sha256=self.scope['cluster']['kind_config_sha256'])
+        # recorded before kind can create anything, so that a start that is cut short stays explainable
+        self.ledger.save(creating_since=common.utcnow(), creating_ended=None)
+        self.created_here, self.created_node = False, None
+        argv = ['kind', 'create', 'cluster', '--config', cfg_path, '--name', self.name, '--kubeconfig', self.paths['kubeconfig'],
+                '--wait', '300s']
+        with HoldSignals('`kind create`') as hold:     # kind is not cut short: its own exit status decides what follows
+            rc, _, err = self.sh(argv, timeout_s=900, new_session=True)
+            # kind answers a name that exists with an error and creates nothing then (assumed of kind, not verified here), so
+            # rc 0 is taken as proof that this start made the cluster: taken while a stop is still held, and before the
+            # ledger write below can fail; with the node container it made, which is checked again before the cluster is
+            # recorded or removed
+            self.created_here = rc == 0
+            if self.created_here:
+                self.created_node = self._node_id()
+            self.ledger.event('CREATE_CLUSTER', argv=argv, rc=rc, stderr=err.strip()[-400:], node_container=self.created_node,
+                              kind_config_sha256=self.scope['cluster']['kind_config_sha256'])   # as lab_env.Lab._run_checked
+        if rc != 0:
+            raise lab_env.LabRefused('%s failed (rc %s): %s' % (' '.join(argv[:4]), rc, err.strip()[-300:]))
+        hold.raise_held()                                  # a held stop now removes the cluster that kind reported as created
         rc, out, _ = self._k('get', 'namespace', 'kube-system', '-o', 'jsonpath={.metadata.uid}', timeout_s=60)
         if rc != 0 or not out.strip():
             raise LocalRefused('created %s but could not read its kube-system UID' % self.name)
         o = self.observe()
         if not self._loopback(o['server']):
             raise LocalRefused('created %s but its API server %r is not on loopback' % (self.name, o['server']))
+        if not self._still_created():
+            raise LocalRefused('created %s, but its node container is no longer the one kind made, or that cannot be checked: '
+                               'not recorded' % self.name)
         self.ledger.save(uid=out.strip(), context=self.context, server=o['server'], created_at=common.utcnow(), torn_down=False,
                          node_image=self.scope['cluster']['node_image'], kind_config=cfg_path, profile='LOCAL')
         self.ledger.event('CLUSTER_RECORDED', uid=out.strip())
+
+    def _node_id(self):
+        """The ID of the node container now named for this cluster, or None."""
+        rc, out, _ = self.sh(['docker', 'inspect', '-f', '{{.Id}}', self.node], timeout_s=30)
+        return out.strip() if rc == 0 and out.strip() else None
+
+    def _still_created(self):
+        """Whether the node container of this name is still the one that this start's `kind create` made."""
+        return bool(self.created_node) and self._node_id() == self.created_node
 
     def applied_limits(self):
         """(cpus, memory_bytes) that Docker enforces on the node container now, or (None, None)."""
@@ -462,16 +548,31 @@ class LocalLab(lab_env.Lab):
             raise LocalRefused('refused (%s): %s' % (state, reason))
         done = []
         if state != 'MANAGED':
+            self.created_here = None                       # None: kind not started. False: started. True: `kind create` returned 0
+            # SIGTERM and SIGHUP end the start as Ctrl-C does, as lifecycle.Run.execute turns SIGTERM into an exception
+            term = {}
+            if threading.current_thread() is threading.main_thread():
+                term = {s: signal.signal(s, lifecycle._raise_terminated) for s in (signal.SIGTERM, signal.SIGHUP)
+                        if signal.getsignal(s) not in (signal.SIG_IGN, None)}
             try:
                 self._create(state)
                 done.append('create_cluster')
                 self._apply_limits()
                 done.append('limits')
-            except Exception:
-                self._discard_unbounded()
+            except BaseException as e:                     # Ctrl-C too: a cluster that kind reported as created is removed again
+                left = self._discard_unbounded(e)
+                if left and isinstance(e, Exception):
+                    raise LocalRefused('%s. %s' % (e, left)) from e
+                if left:
+                    e.add_note(left)                       # an interruption carries what is left with it
                 raise
+            finally:
+                for s, h in term.items():
+                    signal.signal(s, h)
         else:
             self._apply_limits()
+        if (self.ledger.state() or {}).get('creating_since'):                  # recorded and bounded: the start has finished
+            self.ledger.save(creating_since=None, creating_ended=None)
         if observability:
             self._observability()
             done.append('observability')
@@ -480,13 +581,67 @@ class LocalLab(lab_env.Lab):
         self.ledger.save(last_verify=v['status'])
         return {'schema': SCHEMA + '.up', 'cluster': self.name, 'steps_done': done, 'verify': v}
 
-    def _discard_unbounded(self):
-        """A cluster this invocation created but could not record or bound is deleted again: no unbounded, unowned
-        cluster is left behind. Only the cluster of this name, and only what this invocation just created."""
-        rc, _, err = self.sh(['kind', 'delete', 'cluster', '--name', self.name, '--kubeconfig', self.paths['kubeconfig']], timeout_s=600)
-        self.ledger.event('CREATE_ROLLED_BACK', rc=rc, stderr=err.strip()[-300:])
-        if rc == 0:
-            self.ledger.save(torn_down=True, torn_down_at=common.utcnow())
+    def _discard_unbounded(self, e):
+        """What is done about a start that did not finish. The cluster is deleted again only when `kind create` returned 0
+        in this invocation and its node container is still the one kind made: only then is it taken to be the one this
+        invocation made, and the removal is recorded once the cluster is seen to be gone. After a create that returned an
+        error nothing is deleted: when nothing of that name is there the start left nothing, otherwise the ledger keeps how
+        the create ended. After a create that was cut short (a second Ctrl-C, a kill) nothing is done: the ledger keeps
+        `creating_since`, and classify explains what is found later. Returns None, or what is there now and what removes it."""
+        if self.created_here:
+            with HoldSignals('the removal of the cluster this start created'):
+                if not self._still_created():          # replaced since kind created it, or not checkable: never deleted
+                    why = ('the cluster now named %s is not the one this start created, or that cannot be checked (its node '
+                           'container was %s)' % (self.name, self.created_node))
+                    self.ledger.event('CREATE_ROLLBACK_REFUSED', reason=why)
+                    self.ledger.save(creating_ended=why)
+                    return 'It is left alone: %s. `odys local status` says what is known' % why
+                rc, _, err = self.sh(self.delete_argv, timeout_s=600, new_session=True)
+            state = 'NOT_OBSERVED'
+            try:
+                state = self.classify(self.observe())[0]
+            finally:                                       # recorded also when the look after the delete fails
+                gone = state in ('ABSENT', 'STALE_LEDGER')
+                self.ledger.event('CREATE_ROLLED_BACK' if gone else 'CREATE_ROLLBACK_INCOMPLETE', rc=rc, stderr=err.strip()[-300:],
+                                  state=state)
+            if gone:
+                self.ledger.save(torn_down=True, torn_down_at=common.utcnow(), creating_since=None, creating_ended=None)
+                return None
+            return ('The cluster this start created could not be removed again (kind delete rc %s; state now %s) and may still exist, '
+                    'with resource caps that are not verified. `odys local down` removes it if `odys local status` says MANAGED; '
+                    'otherwise `%s` does' % (rc, state, shlex.join(self.delete_argv)))
+        if self.created_here is False and isinstance(e, Exception):
+            state = self.classify(self.observe())[0]
+            if state in ('ABSENT', 'STALE_LEDGER'):
+                self.ledger.save(creating_since=None, creating_ended=None)
+            else:
+                self.ledger.save(creating_ended=str(e))
+                if state == 'UNKNOWN_CLUSTER':
+                    return ('A cluster named %s exists now. Nothing shows that this start made it, so it is left alone: '
+                            '`odys local status` says what is known' % self.name)
+        return None
+
+    def classify(self, o):
+        """lab_env's classification, with one addition to the reason: for a cluster of this name that is not managed while
+        the ledger holds a start that did not finish (`creating_since`), the reason says so, with how its `kind create`
+        ended when that is known, and with the command that removes the cluster. The state, and with it what is refused,
+        is unchanged."""
+        state, reason = super().classify(o)
+        led = o['ledger'] or {}
+        if led.get('creating_since') and state == 'UNKNOWN_CLUSTER':
+            if led.get('creating_ended'):
+                reason += ('. A start of this tool began creating %s at %s and ended with: %s. Whether this cluster is what that '
+                           'start left, without resource caps, or somebody else\'s is not shown here (an answer that the name '
+                           'already existed means somebody else\'s), so it is left alone. If nobody else created it, `%s` removes '
+                           'it; then `odys local up`' % (self.name, led['creating_since'], led['creating_ended'],
+                                                         shlex.join(self.delete_argv)))
+            else:
+                reason += ('. But a start of this tool began creating %s at %s and has not been seen to finish: it was cut short, '
+                           'or it is still running. Whether this cluster is what that start left, without resource caps, or '
+                           'somebody else\'s is not shown here, so it is left alone. If no `odys local` command is running and '
+                           'nobody else created it, `%s` removes it; then `odys local up`' % (
+                               self.name, led['creating_since'], shlex.join(self.delete_argv)))
+        return state, reason
 
     def verify(self, o=None, observability=True):
         o = o or self.observe()
@@ -535,7 +690,7 @@ def up(home, name=DEFAULT_NAME, limits=None, ttl_h=SESSION_TTL_H, observability=
     with Writer(home):
         rec, path = latest_session(home, name)
         existing = lab_cls(home, rec, sh=sh).ledger.state() if rec else None
-        if existing and not existing.get('torn_down') and rec and rec['limits'] != limits:
+        if existing and existing.get('uid') and not existing.get('torn_down') and rec and rec['limits'] != limits:
             raise LocalRefused('the local cluster %s exists with the limits %s: `odys local down` first to create it with other limits' % (
                 name, rec['limits']))
         checks = preflight(p['home'], limits, sh, system, which, statvfs)
@@ -733,4 +888,6 @@ def down(home, name=DEFAULT_NAME, sh=None, lab_cls=LocalLab):
             r = lab.teardown()
         except lab_env.LabRefused as e:
             raise LocalRefused(str(e))
+        if r['status'] == 'DELETED' and (lab.ledger.state() or {}).get('creating_since'):
+            lab.ledger.save(creating_since=None, creating_ended=None)     # what that start created was recorded, and is deleted now
         return dict(r, schema=SCHEMA + '.down')

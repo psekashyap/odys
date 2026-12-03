@@ -4,12 +4,19 @@
 
 No Docker daemon, kind or cluster is touched: every external command goes to FakeHost, which keeps the state a real host
 would (kind clusters, node containers and their caps, kubeconfig contexts, namespaces) and records each argv. What these
-tests hold: `up` creates only its own named cluster, bounded, and refuses anything it does not own; nothing is asked of
-the user; the session record cannot serve as a Factory approval; `run` executes nothing; `down` deletes only what the
-ledger proves this tool created; one writer at a time; STOP holds.
+tests hold: `up` creates only its own named cluster, bounded, and refuses anything it does not own; a start that does not
+finish deletes only a cluster that its own `kind create` reported as created, records a removal only when the cluster is
+seen to be gone, revalidates the cluster before it records or removes it, holds a stop while `kind create` runs and
+explains what it leaves; nothing is asked of the user; the session record cannot serve as a Factory
+approval; `run` executes nothing; `down` deletes only what the ledger proves this tool created; one writer at a time;
+STOP holds.
 """
+import contextlib
+import io
 import json
 import os
+import shlex
+import signal
 import shutil
 import sys
 import tempfile
@@ -17,8 +24,9 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
-from v2 import catalog, common, lab_env, local_env as le  # noqa: E402
+from v2 import catalog, common, lab_env, lifecycle, local_env as le  # noqa: E402
 from v2 import factory_cli, store as store_mod  # noqa: E402
+from unittest import mock  # noqa: E402
 
 GIB = 2 ** 30
 NOW = 1_800_000_000
@@ -29,11 +37,14 @@ class FakeHost:
 
     def __init__(self, cpus=8, memory_gib=16, foreign=(), update_works=True, server='https://127.0.0.1:6443'):
         self.cpus, self.memory, self.update_works, self.server = cpus, memory_gib * GIB, update_works, server
-        self.clusters = {n: {'uid': 'uid-foreign-' + n, 'caps': (0, 0), 'pods': 110, 'ns': ['kube-system']} for n in foreign}
-        self.calls, self.n = [], 0
+        self.clusters = {n: {'uid': 'uid-foreign-' + n, 'id': 'ctr-foreign-' + n, 'caps': (0, 0), 'pods': 110, 'ns': ['kube-system']}
+                         for n in foreign}
+        self.calls, self.isolated, self.n = [], [], 0
 
-    def __call__(self, argv, timeout_s=None, input_text=None):
+    def __call__(self, argv, timeout_s=None, input_text=None, new_session=False):
         self.calls.append(list(argv))
+        if new_session:
+            self.isolated.append(list(argv))
         a = list(argv)
         if a[:2] == ['docker', 'info']:
             return (0, '%d %d 29.0.0\n' % (self.cpus, self.memory), '') if 'NCPU' in a[-1] else (0, '29.0.0\n', '')
@@ -43,16 +54,21 @@ class FakeHost:
             name = a[4].split('=')[-1]
             return 0, ('%s-control-plane\n' % name) if name in self.clusters else '', ''
         if a[:3] == ['kubectl', 'config', 'view']:
-            return 0, json.dumps({'contexts': [{'name': 'kind-' + n, 'context': {'cluster': 'kind-' + n}} for n in self.clusters],
-                                  'clusters': [{'name': 'kind-' + n, 'cluster': {'server': self.server}} for n in self.clusters]}), ''
+            known = [n for n in self.clusters if not self.clusters[n].get('no_context')]
+            return 0, json.dumps({'contexts': [{'name': 'kind-' + n, 'context': {'cluster': 'kind-' + n}} for n in known],
+                                  'clusters': [{'name': 'kind-' + n, 'cluster': {'server': self.server}} for n in known]}), ''
         if a[:3] == ['kind', 'create', 'cluster']:
             cfg = common.read_text(a[a.index('--config') + 1])
-            name = [ln.split()[1] for ln in cfg.splitlines() if ln.startswith('name: ')][0]
+            in_cfg = [ln.split()[1] for ln in cfg.splitlines() if ln.startswith('name: ')][0]
+            name = a[a.index('--name') + 1] if '--name' in a else in_cfg
+            if name != in_cfg:
+                return 1, '', 'test double: --name %s and the config file (name %s) disagree' % (name, in_cfg)
             if name in self.clusters:
                 return 1, '', 'node(s) already exist for a cluster with the name "%s"' % name
             self.n += 1
             pods = int([ln.split()[1] for ln in cfg.splitlines() if ln.strip().startswith('maxPods:')][0])
-            self.clusters[name] = {'uid': '%08d-1111-4222-8333-444444444444' % self.n, 'caps': (0, 0), 'pods': pods, 'ns': ['kube-system'], 'kubeconfig': a[a.index('--kubeconfig') + 1]}
+            self.clusters[name] = {'uid': '%08d-1111-4222-8333-444444444444' % self.n, 'id': 'ctr-%d' % self.n,
+                                   'caps': (0, 0), 'pods': pods, 'ns': ['kube-system'], 'kubeconfig': a[a.index('--kubeconfig') + 1]}
             return 0, '', ''
         if a[:3] == ['kind', 'delete', 'cluster']:
             self.clusters.pop(a[a.index('--name') + 1], None)
@@ -66,10 +82,12 @@ class FakeHost:
             return 0, '', ''
         if a[:2] == ['docker', 'inspect']:
             c = self.clusters.get(a[-1][:-len('-control-plane')])
-            return (0, '%d %d\n' % c['caps'], '') if c else (1, '', 'no such object')
+            if c is None:
+                return 1, '', 'no such object'
+            return (0, c['id'] + '\n', '') if '{{.Id}}' in a else (0, '%d %d\n' % c['caps'], '')
         if a[0] == 'kubectl' and a[1] == '--context':
             c = self.clusters.get(a[2][len('kind-'):])
-            if c is None:
+            if c is None or c.get('no_context'):
                 return 1, '', 'context not found'
             rest = a[3:]
             if rest[:3] == ['get', 'namespace', 'kube-system']:
@@ -105,6 +123,92 @@ class Disk:
         self.f_bavail, self.f_frsize = int(free_gib * GIB), 1
 
 
+FOREIGN = {'uid': 'uid-of-somebody-else', 'id': 'ctr-of-somebody-else', 'caps': (0, 0), 'pods': 110, 'ns': ['kube-system']}
+
+
+class Outer(Exception):
+    """SIGTERM or SIGHUP as the caller of `up` handles them in these tests: a test sees whether `up` handled one itself,
+    and a signal never ends the test run."""
+
+
+def _outer(signum, frame):
+    raise Outer(signum)
+
+
+def creating(a):
+    return a[:3] == ['kind', 'create', 'cluster']
+
+
+def deleting(a):
+    return a[:3] == ['kind', 'delete', 'cluster']
+
+
+def reading_uid(a):
+    return a[0] == 'kubectl' and a[3:6] == ['get', 'namespace', 'kube-system']
+
+
+def reading_node_id(a):
+    return a[:2] == ['docker', 'inspect'] and '{{.Id}}' in a
+
+
+def capping(a):
+    return a[:2] == ['docker', 'update']
+
+
+def asking_docker(a):
+    return a[:2] == ['docker', 'info']
+
+
+def appear(host, argv):
+    """Somebody else creates the cluster (or replaces it) at this moment."""
+    host.clusters['odys-local'] = dict(FOREIGN)
+
+
+def send(*signals):
+    """These signals arrive at this process just before the command runs, as from a terminal or `kill`."""
+    def how(host, argv):
+        for s in signals:
+            os.kill(os.getpid(), s)
+    return how
+
+
+class Faulty(FakeHost):
+    """A FakeHost with faults, each met once and in the order given: (at, how, done). `at` picks the command. `how` is what
+    happens there: an exception to raise (KeyboardInterrupt is Ctrl-C), the exit status the command ends with, or a function
+    called before the command runs as usual. `done` says whether the command took effect on the host before it was cut
+    short or failed. What the faults stand for is assumed of the real tools, not verified here: a `kind create` that does
+    not finish has made its node and not yet written its kubeconfig entry (kind writes that last; `done` 'whole' is the
+    moment after), and a `kind delete` with `done` 'context' has removed the kubeconfig entry and left the node."""
+
+    def __init__(self, *faults, **kw):
+        super().__init__(**kw)
+        self.faults = list(faults)
+
+    def __call__(self, argv, timeout_s=None, input_text=None, new_session=False):
+        a = list(argv)
+        if not (self.faults and self.faults[0][0](a)):
+            return super().__call__(argv, timeout_s, input_text, new_session)
+        _, how, done = self.faults.pop(0)
+        if not isinstance(how, (int, type)):
+            how(self, a)
+            return super().__call__(argv, timeout_s, input_text, new_session)
+        if done and creating(a):
+            before = set(self.clusters)
+            super().__call__(argv, timeout_s, input_text, new_session)
+            for n in set(self.clusters) - before:
+                self.clusters[n]['no_context'] = done != 'whole'
+        elif done == 'context':
+            self.calls.append(a)
+            self.clusters[a[a.index('--name') + 1]]['no_context'] = True
+        elif done:
+            super().__call__(argv, timeout_s, input_text, new_session)
+        else:
+            self.calls.append(a)
+        if isinstance(how, int):
+            return how, '', 'timeout after 900s: kind create cluster' if how == 124 else 'ERROR: it failed' if how else ''
+        raise how
+
+
 class LocalEnv(unittest.TestCase):
     def setUp(self):
         self.d = os.path.realpath(tempfile.mkdtemp(prefix='odys-local-'))
@@ -129,6 +233,33 @@ class LocalEnv(unittest.TestCase):
         kw.setdefault('which', all_tools)
         kw.setdefault('statvfs', lambda p: Disk(40))
         return le.up(self.home, **kw)
+
+    def status(self):
+        return le.status(self.home, sh=self.host, now=NOW + 5, which=all_tools)
+
+    def ledger_state(self):
+        return lab_env.Ledger(self.home, 'odys-local').state() or {}
+
+    def delete_argv(self, name='odys-local'):
+        """The command that removes the cluster: the one the tool runs itself, with the local kubeconfig."""
+        return ['kind', 'delete', 'cluster', '--name', name, '--kubeconfig', os.path.join(self.home, 'kubeconfig')]
+
+    @staticmethod
+    def named_removal(text):
+        """The removal command that a text names (in backticks), as a shell splits it; None when it names none."""
+        i = text.find('`kind delete')
+        return shlex.split(text[i + 1:text.index('`', i + 1)]) if i >= 0 else None
+
+    @contextlib.contextmanager
+    def outer_handlers(self):
+        """SIGTERM and SIGHUP handled by the caller (they raise Outer), and the tool's stop message kept out of the test output."""
+        prev = {s: signal.signal(s, _outer) for s in (signal.SIGTERM, signal.SIGHUP)}
+        try:
+            with mock.patch.object(sys, 'stderr', io.StringIO()):
+                yield
+        finally:
+            for s, h in prev.items():
+                signal.signal(s, h)
 
     # ------------------------------------------------------------------------------------------- up
     def test_up_creates_one_bounded_cluster_of_its_own_and_asks_nothing(self):
@@ -203,6 +334,390 @@ class LocalEnv(unittest.TestCase):
             self.up()
         self.assertIn('could not be read back', str(cm.exception))
         self.assertEqual(self.host.clusters, {})
+
+    # ------------------------------------------------------------------------------------------- a start that does not finish
+    def test_kind_is_told_the_name_of_the_cluster_to_create_and_only_kind_runs_in_its_own_session(self):
+        self.up(name='odys-local-b2')
+        self.assertEqual([c[c.index('--name') + 1] if '--name' in c else None for c in self.host.calls if creating(c)], ['odys-local-b2'],
+                         'the name goes to kind itself, which by its help text takes --name before KIND_CLUSTER_NAME and the config file')
+        self.assertEqual([c[:3] for c in self.host.isolated], [['kind', 'create', 'cluster']],
+                         'kind create runs in its own session; every other command as before')
+
+    def test_a_cluster_that_somebody_else_created_meanwhile_is_not_deleted_when_the_create_fails(self):
+        self.host = Faulty((creating, appear, None))                           # after `up` has looked and before kind runs
+        with self.assertRaises((le.LocalRefused, lab_env.LabRefused)) as cm:
+            self.up()
+        self.assertIn('already exist', str(cm.exception), 'kind refuses the name and creates nothing')
+        self.assertEqual([c[:3] for c in self.host.changes()], [['kind', 'create', 'cluster']], 'this start created nothing, so it deletes nothing')
+        self.assertEqual({n: c['uid'] for n, c in self.host.clusters.items()}, {'odys-local': 'uid-of-somebody-else'})
+        self.assertNotIn('CREATE_ROLLED_BACK', self.event_kinds())
+        self.assertFalse(self.ledger_state().get('torn_down'), 'and the ledger records no removal')
+        self.assertIn('exists now', str(cm.exception), 'the refusal says that something of that name is there')
+        reason = self.status()['cluster']['reason']
+        self.assertIn('already exist', reason, 'afterwards the tool repeats what kind answered')
+        self.assertIn('already existed means somebody else', reason, 'and does not present that cluster as its own leftover')
+
+    def test_what_one_start_created_does_not_entitle_another_start(self):
+        """A start deletes only after its own `kind create` returned 0: not when it was refused before kind ran, and not
+        because an earlier start of the same object created (and removed) a cluster."""
+        self.host = Faulty((capping, 1, False))
+        le.ensure_home(self.home)
+        session = le.new_session('odys-local', dict(le.DEFAULT_LIMITS), NOW)
+        good = session['cluster']['kind_config_sha256']
+        lab = le.LocalLab(self.home, session, sh=self.host)
+        session['cluster']['kind_config_sha256'] = '0' * 64                    # the session records another configuration
+        with self.assertRaises(le.LocalRefused) as cm:
+            lab.apply()
+        self.assertIn('kind configuration', str(cm.exception))
+        self.assertEqual((self.host.changes(), self.ledger_state()), ([], {}), 'refused before kind ran: nothing deleted, nothing recorded')
+        session['cluster']['kind_config_sha256'] = good
+        with self.assertRaises(lab_env.LabRefused):
+            lab.apply()                                                        # created, could not be bounded, removed again
+        self.assertEqual((self.host.clusters, len([c for c in self.host.calls if deleting(c)])), ({}, 1))
+        session['cluster']['kind_config_sha256'] = '0' * 64
+        with self.assertRaises(le.LocalRefused):
+            lab.apply()
+        self.assertEqual(len([c for c in self.host.calls if deleting(c)]), 1, 'the earlier creation is no proof for this start')
+        self.assertEqual(self.event_kinds()[-1], 'CREATE_ROLLED_BACK', 'and it records nothing about a removal of its own')
+
+    def test_an_interruption_after_kind_created_the_cluster_removes_it_again(self):
+        """kind returned 0 for a name that did not exist, so the cluster is the one this start made: Ctrl-C or SIGTERM before
+        it is recorded, or before its caps are in force, removes it again and records that, and the next start finds nothing
+        in its way."""
+        cases = (('Ctrl-C before the cluster is recorded', reading_uid, KeyboardInterrupt, KeyboardInterrupt),
+                 ('SIGTERM before the cluster is recorded', reading_uid, send(signal.SIGTERM), lifecycle.Terminated),
+                 ('Ctrl-C before its caps are in force', capping, KeyboardInterrupt, KeyboardInterrupt))
+        for i, (when, at, how, error) in enumerate(cases):
+            with self.subTest(when), self.outer_handlers():
+                self.home, self.host = os.path.join(self.d, 'home-%d' % i), Faulty((at, how, False))
+                with self.assertRaises(BaseException) as cm:
+                    self.up()
+                self.assertIsInstance(cm.exception, error, 'SIGTERM ends the start as Ctrl-C does')
+                self.assertEqual(self.host.clusters, {}, 'no unbounded cluster is left behind')
+                self.assertEqual(self.event_kinds()[-1], 'CREATE_ROLLED_BACK')
+                self.assertIs(self.ledger_state().get('torn_down'), True, 'the removal that was seen is recorded')
+                self.assertEqual(self.status()['status'], 'ABSENT')
+                self.assertEqual(le.down(self.home, sh=self.host)['status'], 'ALREADY_ABSENT')
+                self.assertEqual(self.up(now=NOW + 60)['status'], 'UP')
+                self.assertEqual(self.host.clusters['odys-local']['caps'], (4 * 10 ** 9, 8 * GIB))
+
+    def test_a_signal_just_after_kind_returned_still_removes_what_it_created(self):
+        self.assertTrue(hasattr(le, 'HoldSignals'), 'kind create runs with stops held')
+        real, fired = le.HoldSignals.__exit__, []
+
+        def exit_then_ctrl_c(hold, *exc):
+            real(hold, *exc)
+            if not fired:                                                      # the first hold to end is the one around kind create
+                fired.append(1)
+                os.kill(os.getpid(), signal.SIGINT)
+            return False
+
+        with mock.patch.object(le.HoldSignals, '__exit__', exit_then_ctrl_c), self.assertRaises(KeyboardInterrupt):
+            self.up()
+        self.assertEqual((self.host.clusters, self.event_kinds()[-1]), ({}, 'CREATE_ROLLED_BACK'))
+
+    def test_the_removal_takes_only_the_cluster_that_this_start_created(self):
+        self.host = Faulty()
+        self.up()                                                              # odys-local is up, and stays
+        self.host.faults.append((capping, KeyboardInterrupt, False))
+        with self.assertRaises(KeyboardInterrupt):
+            self.up(name='odys-local-b2')
+        self.assertEqual([c[3:5] for c in self.host.calls if deleting(c)], [['--name', 'odys-local-b2']])
+        self.assertEqual(sorted(self.host.clusters), ['odys-local'])
+        self.assertEqual(self.status()['status'], 'MANAGED')
+
+    def test_a_cluster_that_was_replaced_after_kind_created_it_is_neither_recorded_nor_deleted(self):
+        """rc 0 from `kind create` shows which cluster this start made; it does not cover a cluster of the same name that
+        replaces it afterwards. The node container kind made is checked again before the cluster is recorded or removed."""
+        def replaced_then_ctrl_c(host, argv):
+            appear(host, argv)
+            raise KeyboardInterrupt
+
+        cases = (('replaced, then Ctrl-C before it is recorded', (reading_uid, replaced_then_ctrl_c, None), KeyboardInterrupt),
+                 ('replaced before it is recorded', (reading_uid, appear, None), le.LocalRefused),
+                 ('which node kind made could not be read', [(reading_node_id, 1, False)] * 3, le.LocalRefused))
+        for i, (what, faults, error) in enumerate(cases):
+            with self.subTest(what):
+                self.home, self.host = os.path.join(self.d, 'home-%d' % i), Faulty(*(faults if isinstance(faults, list) else [faults]))
+                with self.assertRaises(BaseException) as cm:
+                    self.up()
+                self.assertIsInstance(cm.exception, error)
+                self.assertEqual([c[:3] for c in self.host.changes()], [['kind', 'create', 'cluster']],
+                                 'nothing is recorded, capped or deleted for a cluster this start cannot show to be its own')
+                self.assertIsNone(self.ledger_state().get('uid'))
+                self.assertEqual(self.event_kinds()[-1], 'CREATE_ROLLBACK_REFUSED')
+                told = str(cm.exception) + ' '.join(getattr(cm.exception, '__notes__', []))
+                self.assertIn('left alone', told)
+                reason = self.status()['cluster']['reason']
+                self.assertIn('not the one this start created', reason)
+                self.assertEqual(self.named_removal(reason), self.delete_argv())
+                self.assertEqual(self.host.clusters['odys-local']['caps'], (0, 0), 'and no cap was applied to it')
+
+    def test_a_stop_while_kind_is_creating_lets_kind_end_then_removes_what_it_reported_as_created(self):
+        """Ctrl-C, SIGTERM or SIGHUP while `kind create` runs: kind runs on (in its own session, so a terminal's Ctrl-C does
+        not reach it), the tool says it will stop once kind has ended, and when kind has returned 0 the cluster it made is
+        removed again and the removal recorded; then the stop takes effect. Also when stderr cannot be written."""
+        closed = io.StringIO()
+        closed.close()
+        cases = (('SIGINT', signal.SIGINT, KeyboardInterrupt, io.StringIO()), ('SIGTERM', signal.SIGTERM, lifecycle.Terminated, io.StringIO()),
+                 ('SIGHUP', signal.SIGHUP, lifecycle.Terminated, io.StringIO()), ('SIGINT, stderr closed', signal.SIGINT, KeyboardInterrupt, closed))
+        for i, (what, sig, error, err) in enumerate(cases):
+            with self.subTest(what), self.outer_handlers(), mock.patch.object(sys, 'stderr', err):
+                self.home, self.host = os.path.join(self.d, 'home-%d' % i), Faulty((creating, send(sig), None))
+                with self.assertRaises(BaseException) as cm:
+                    self.up()
+                self.assertIsInstance(cm.exception, error)
+                self.assertEqual(self.host.clusters, {}, 'what kind reported as created is removed again')
+                self.assertEqual(self.event_kinds()[-2:], ['CREATE_CLUSTER', 'CREATE_ROLLED_BACK'])
+                self.assertEqual([c[:3] for c in self.host.isolated], [['kind', 'create', 'cluster'], ['kind', 'delete', 'cluster']])
+                if not err.closed:
+                    self.assertIn('press Ctrl-C again to stop at once', err.getvalue())
+                self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler, 'the handlers are put back')
+                self.assertIs(signal.getsignal(signal.SIGTERM), _outer)
+                self.assertEqual(self.up(now=NOW + 60)['status'], 'UP')
+
+    def test_a_ctrl_c_while_a_hold_puts_the_handlers_back_leaves_none_of_its_own_in_place(self):
+        self.assertTrue(hasattr(le, 'HoldSignals'), 'kind create and kind delete run with stops held')
+        real, fired = signal.signal, []
+
+        def setting(s, h):                                                     # Ctrl-C arrives as SIGINT's handler is put back
+            prev = real(s, h)
+            if s == signal.SIGINT and h is signal.default_int_handler and not fired:
+                fired.append(1)
+                os.kill(os.getpid(), signal.SIGINT)
+            return prev
+
+        with self.outer_handlers():
+            with mock.patch.object(signal, 'signal', setting), self.assertRaises(KeyboardInterrupt):
+                with le.HoldSignals('a command'):
+                    pass
+            self.assertEqual((signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)), (_outer, _outer))
+
+    def test_a_hangup_the_caller_ignores_stays_ignored(self):
+        prev = signal.signal(signal.SIGHUP, signal.SIG_IGN)                    # nohup odys local up
+        try:
+            self.host = Faulty((creating, send(signal.SIGHUP), None))
+            self.assertEqual(self.up()['status'], 'UP')
+            self.assertIs(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
+        finally:
+            signal.signal(signal.SIGHUP, prev)
+
+    def test_a_stop_at_once_while_kind_is_creating_deletes_nothing_and_the_leftover_is_explained(self):
+        """A second Ctrl-C (or a kill) while kind runs: kind is stopped after it made its node and before it returned.
+        Whether that node is this start's cannot be shown (kind never said so), so nothing is deleted. The tool then says
+        what happened and what removes the cluster, instead of calling it somebody else's, and works again once it is gone.
+        The local home has a space in its path: the named command is quoted as a shell needs it."""
+        for i, done in enumerate((True, 'whole')):                             # kind had not yet written its kubeconfig entry, or just had
+            with self.subTest(kubeconfig_entry=done == 'whole'):
+                self.home, self.host = os.path.join(self.d, 'state dir %d' % i, 'home'), Faulty((creating, KeyboardInterrupt, done))
+                with self.assertRaises(KeyboardInterrupt):
+                    self.up()
+                self.assertEqual({n: c['caps'] for n, c in self.host.clusters.items()}, {'odys-local': (0, 0)}, 'the node kind made is there, unbounded')
+                changed = [c[:3] for c in self.host.changes()]
+                self.assertEqual(changed, [['kind', 'create', 'cluster']], 'nothing is deleted without proof of ownership')
+                st = self.status()
+                self.assertEqual(st['status'], 'UNKNOWN_CLUSTER')
+                told = [st['cluster']['reason']]
+                for f in (lambda: self.up(now=NOW + 10), lambda: le.down(self.home, sh=self.host)):
+                    with self.assertRaises(le.LocalRefused) as cm:
+                        f()
+                    told.append(str(cm.exception))
+                for text in told:
+                    self.assertIn('has not been seen to finish', text, 'the leftover of an interrupted start is not presented as a foreign cluster')
+                    self.assertEqual(self.named_removal(text), self.delete_argv(), 'and the refusal says what removes it')
+                self.assertEqual([c[:3] for c in self.host.changes()], changed, 'still never modified')
+                del self.host.clusters['odys-local']                           # the operator removes it, as told
+                self.assertEqual(self.up(now=NOW + 60)['status'], 'UP')
+                self.assertEqual(self.host.clusters['odys-local']['caps'], (4 * 10 ** 9, 8 * GIB))
+
+    def test_a_stop_at_once_before_kind_made_anything_leaves_nothing_in_the_way(self):
+        with self.outer_handlers():
+            self.host = Faulty((creating, send(signal.SIGINT, signal.SIGINT), None))   # two Ctrl-C: the second stops at once
+            with self.assertRaises(KeyboardInterrupt):
+                self.up()
+        self.assertEqual(self.host.changes(), [], 'kind was stopped before it ran: nothing to delete')
+        self.assertTrue(self.ledger_state().get('creating_since'), 'nothing is looked at right after a stop, so the ledger keeps the start')
+        self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler)
+        st = self.status()
+        self.assertEqual(st['status'], 'ABSENT')
+        self.assertNotIn('start of this tool', st['cluster']['reason'], 'nothing is there, so there is nothing to explain')
+        self.host.clusters['odys-local'] = dict(FOREIGN, no_context=True)      # a node that the stopped kind was still making shows up
+        self.assertIn('has not been seen to finish', self.status()['cluster']['reason'], 'and is explained')
+        del self.host.clusters['odys-local']
+        self.assertEqual(le.down(self.home, sh=self.host)['status'], 'ALREADY_ABSENT')
+        self.assertEqual(self.up(now=NOW + 60, limits={'cpus': 2, 'memory_gib': 4})['status'], 'UP', 'also with other limits: no cluster exists')
+        self.assertEqual(self.host.clusters['odys-local']['caps'], (2 * 10 ** 9, 4 * GIB))
+
+    def test_a_create_that_ends_with_an_error_after_kind_made_its_node_deletes_nothing_and_says_so(self):
+        """kind is killed at the runner's time limit (124) after it made its node: kind never reported a cluster as created.
+        Nothing is deleted; the refusal says that something of that name exists now, and afterwards the tool repeats how the
+        create ended and what removes the node. When nothing can be seen any more, the refusal does not say that."""
+        self.host = Faulty((creating, 124, True))
+        with self.assertRaises((le.LocalRefused, lab_env.LabRefused)) as cm:
+            self.up()
+        self.assertEqual([c[:3] for c in self.host.changes()], [['kind', 'create', 'cluster']], 'nothing is deleted')
+        self.assertEqual({n: c['caps'] for n, c in self.host.clusters.items()}, {'odys-local': (0, 0)})
+        self.assertIn('(rc 124)', str(cm.exception))
+        self.assertIn('exists now', str(cm.exception))
+        st = self.status()
+        self.assertEqual(st['status'], 'UNKNOWN_CLUSTER')
+        self.assertIn('(rc 124)', st['cluster']['reason'], 'how the create ended')
+        self.assertEqual(self.named_removal(st['cluster']['reason']), self.delete_argv())
+        del self.host.clusters['odys-local']
+        self.assertEqual(self.up(now=NOW + 60)['status'], 'UP')
+        self.home, self.host = os.path.join(self.d, 'home-2'), Faulty((creating, 1, True), (asking_docker, 1, False))
+        with self.assertRaises(lab_env.LabRefused) as cm:
+            self.up()                                                          # the runtime stops answering after the failed create
+        self.assertNotIn('exists now', str(cm.exception))
+
+    def test_a_start_that_left_nothing_is_not_held_against_a_later_cluster(self):
+        """The note about an unfinished start is for a cluster that the start may have left. It is not given once the cluster
+        of that start was seen to be removed again, when its `kind create` ended with an error and nothing of that name was
+        there (also over a stale ledger), or once its cluster was recorded and bounded."""
+        cases = (('removed again', (reading_uid, KeyboardInterrupt, False), KeyboardInterrupt, False),
+                 ('kind create failed and made nothing', (creating, 1, False), lab_env.LabRefused, False),
+                 ('kind create failed over a stale ledger', (creating, 1, False), lab_env.LabRefused, True))
+        for i, (what, fault, error, stale) in enumerate(cases):
+            with self.subTest(what):
+                self.home, self.host = os.path.join(self.d, 'home-%d' % i), Faulty()
+                if stale:
+                    self.up()
+                    del self.host.clusters['odys-local']                       # removed outside the tool: STALE_LEDGER
+                self.host.faults.append(fault)
+                with self.assertRaises(error):
+                    self.up(now=NOW + 60)
+                self.assertIsNone(self.ledger_state().get('creating_since'), 'the ledger holds no unfinished start')
+                self.host.clusters['odys-local'] = dict(FOREIGN)               # later, somebody else creates a cluster of that name
+                st = self.status()
+                self.assertEqual(st['status'], 'UNKNOWN_CLUSTER')
+                self.assertNotIn('start of this tool', st['cluster']['reason'])
+        with self.subTest('recorded and bounded'):
+            self.home, self.host = os.path.join(self.d, 'home-finished'), FakeHost()
+            self.assertEqual(self.up()['status'], 'UP')
+            self.assertIsNone(self.ledger_state().get('creating_since'))
+            self.host.clusters['odys-local']['uid'] = 'uid-of-somebody-else'   # later, replaced outside this tool
+            st = self.status()
+            self.assertEqual(st['status'], 'UNKNOWN_CLUSTER')
+            self.assertNotIn('start of this tool', st['cluster']['reason'])
+
+    def test_a_removal_that_was_not_seen_to_happen_is_not_recorded_as_one(self):
+        """The cluster this start created cannot be bounded or recorded, and then is not seen to be gone. The ledger records
+        that the removal was not seen, and no removal; the error says so and names what removes it; a recorded cluster is
+        removed by `down`, an unrecorded one is explained afterwards."""
+        cases = (('kind delete returns 0 and the cluster is still listed', [(deleting, 0, False)], {'update_works': False}, 'MANAGED',
+                  'could not be read back'),
+                 ('kind delete returns 0 and leaves the node without its context', [(deleting, 0, 'context')], {'update_works': False},
+                  'UNKNOWN_CLUSTER', 'could not be read back'),
+                 ('the API server is not on loopback and the removal fails', [(deleting, 1, False)], {'server': 'https://10.0.0.7:6443'},
+                  'UNKNOWN_CLUSTER', 'not on loopback'))
+        for i, (what, faults, kw, state, why) in enumerate(cases):
+            with self.subTest(what):
+                self.home, self.host = os.path.join(self.d, 'home-%d' % i), Faulty(*faults, **kw)
+                with self.assertRaises(le.LocalRefused) as cm:
+                    self.up()
+                self.assertIn('odys-local', self.host.clusters)
+                self.assertEqual([c for c in self.host.calls if deleting(c)], [self.delete_argv()])
+                last = self.events()[-1]
+                self.assertEqual((last['kind'], last.get('state')), ('CREATE_ROLLBACK_INCOMPLETE', state), 'the ledger records that the removal was not seen')
+                self.assertFalse(self.ledger_state().get('torn_down'), 'and no removal')
+                self.assertEqual(cm.exception.code, le.EXIT_REFUSED)
+                self.assertIn(why, str(cm.exception), 'the error says why the start failed')
+                self.assertIn('could not be removed again', str(cm.exception), 'that the cluster it created may still be there')
+                self.assertEqual(self.named_removal(str(cm.exception)), self.delete_argv(), 'and what removes it')
+                if state == 'MANAGED':
+                    self.assertIn('`odys local down`', str(cm.exception))
+                    self.assertEqual(le.down(self.home, sh=self.host)['status'], 'DELETED', 'it is recorded as ours, so `down` removes it')
+                else:
+                    reason = self.status()['cluster']['reason']
+                    self.assertIn('has not been seen to finish', reason, 'a start is unfinished until its cluster is recorded and bounded')
+                    self.assertEqual(self.named_removal(reason), self.delete_argv())
+
+    def test_a_removal_whose_outcome_could_not_be_looked_at_is_recorded_as_not_observed(self):
+        self.host = Faulty((capping, 1, False), (asking_docker, OSError, False))
+        with self.assertRaises(Exception):
+            self.up()
+        last = self.events()[-1]
+        self.assertEqual((last['kind'], last.get('state')), ('CREATE_ROLLBACK_INCOMPLETE', 'NOT_OBSERVED'), 'the started removal is recorded')
+        self.assertFalse(self.ledger_state().get('torn_down'), 'and no removal is claimed')
+
+    def test_ctrl_c_and_a_removal_that_fails_or_is_interrupted_records_no_removal(self):
+        cases = (('the removal fails', (deleting, 1, False), 'CREATE_ROLLBACK_INCOMPLETE'),
+                 ('Ctrl-C twice as the removal starts', (deleting, send(signal.SIGINT, signal.SIGINT), None), 'CREATE_CLUSTER'))
+        for i, (what, fault, last_event) in enumerate(cases):
+            with self.subTest(what), self.outer_handlers():
+                self.home, self.host = os.path.join(self.d, 'home-%d' % i), Faulty((reading_uid, KeyboardInterrupt, False), fault)
+                with self.assertRaises(KeyboardInterrupt) as cm:
+                    self.up()
+                self.assertEqual(self.host.faults, [], 'the removal was started')
+                self.assertIn('odys-local', self.host.clusters)
+                if last_event == 'CREATE_ROLLBACK_INCOMPLETE':
+                    self.assertIn('could not be removed again', ' '.join(getattr(cm.exception, '__notes__', [])),
+                                  'what is left is told with the interruption')
+                self.assertEqual(self.event_kinds()[-1], last_event)
+                self.assertFalse(self.ledger_state().get('torn_down'), 'the ledger records no removal')
+                st = self.status()
+                self.assertEqual(st['status'], 'UNKNOWN_CLUSTER')
+                self.assertIn('has not been seen to finish', st['cluster']['reason'], 'and the leftover is explained')
+
+    def test_one_ctrl_c_while_the_removal_runs_lets_it_finish(self):
+        with self.outer_handlers():
+            self.host = Faulty((reading_uid, KeyboardInterrupt, False), (deleting, send(signal.SIGINT), None))
+            with self.assertRaises(KeyboardInterrupt):
+                self.up()
+        self.assertEqual((self.host.clusters, self.event_kinds()[-1]), ({}, 'CREATE_ROLLED_BACK'))
+
+    def test_status_while_a_start_is_still_running_does_not_offer_to_delete_its_cluster_unconditionally(self):
+        seen = []
+
+        class Asked(FakeHost):                         # a second terminal asks for the status while kind is creating: its node is there
+            def __call__(host, argv, timeout_s=None, input_text=None, new_session=False):
+                out = super().__call__(argv, timeout_s, input_text, new_session)
+                if creating(list(argv)) and not seen:
+                    seen.append(le.status(self.home, sh=host, now=NOW + 1, which=all_tools))
+                return out
+
+        self.host = Asked()
+        self.assertEqual(self.up()['status'], 'UP')
+        reason = seen[0]['cluster']['reason']
+        self.assertIn('still running', reason, 'a start that has not been seen to finish may still be running')
+        self.assertIn('If no `odys local` command is running', reason, 'and the removal is offered only for when none runs')
+        self.assertEqual(self.status()['status'], 'MANAGED')
+
+    def test_down_of_the_cluster_an_unfinished_start_created_ends_that_start(self):
+        self.host = Faulty((deleting, 1, False), update_works=False)           # created and recorded, not bounded, not removed again
+        with self.assertRaises(le.LocalRefused):
+            self.up()
+        self.assertEqual(le.down(self.home, sh=self.host)['status'], 'DELETED')
+        self.assertIsNone(self.ledger_state().get('creating_since'), 'what that start created was recorded and is now deleted')
+        self.host.clusters['odys-local'] = dict(FOREIGN)                       # later, somebody else's cluster of that name
+        self.assertNotIn('start of this tool', self.status()['cluster']['reason'], 'it is not presented as that start\'s leftover')
+
+    def test_the_create_counts_as_this_starts_once_kind_returned_0_even_if_the_ledger_cannot_record_it(self):
+        real = lab_env.Ledger.event
+
+        def event(ledger, kind, **data):
+            if kind == 'CREATE_CLUSTER':
+                raise OSError(28, 'No space left on device')
+            return real(ledger, kind, **data)
+
+        with mock.patch.object(lab_env.Ledger, 'event', event):
+            with self.assertRaises(Exception):
+                self.up()
+        self.assertEqual(self.host.clusters, {}, 'kind reported the cluster as created, so it is removed again, not left unbounded')
+        self.assertEqual([c[:3] for c in self.host.changes()], [['kind', 'create', 'cluster'], ['kind', 'delete', 'cluster']])
+
+    def test_an_unfinished_start_whose_cluster_is_recorded_keeps_its_limits_and_the_next_start_finishes_it(self):
+        self.host = Faulty((capping, KeyboardInterrupt, False), (deleting, 1, False))   # recorded, not bounded, not removed
+        with self.assertRaises(KeyboardInterrupt):
+            self.up()
+        st = self.status()
+        self.assertEqual(st['status'], 'MANAGED', 'a recorded cluster is the tool\'s own')
+        self.assertEqual({c['id']: c['status'] for c in st['verify']['checks']}['resource_caps'], 'FAIL', 'and its missing caps are shown')
+        with self.assertRaises(le.LocalRefused) as cm:
+            self.up(now=NOW + 30, limits={'cpus': 2, 'max_pods': 110})
+        self.assertIn('`odys local down` first', str(cm.exception), 'the limits of a recorded cluster are fixed for its life')
+        self.assertEqual(self.up(now=NOW + 60)['status'], 'UP', 'the same limits bound it')
+        self.assertIsNone(self.ledger_state().get('creating_since'), 'and that start has finished')
 
     def test_prerequisites_are_checked_before_anything_is_created(self):
         cases = ((dict(which=lambda t: None if t == 'kind' else '/x'), 'tool_kind', le.EXIT_PREREQUISITE),
@@ -388,6 +903,9 @@ class LocalEnv(unittest.TestCase):
 
     def test_the_local_command_runner_fixes_the_kubeconfig(self):
         sh = le.LocalSh(os.path.join(self.d, 'kc'))
+        sid = [sys.executable, '-I', '-c', 'import os; print(os.getsid(0))']
+        self.assertEqual((int(sh(sid)[1]), int(sh(sid, new_session=True)[1]) != os.getsid(0)), (os.getsid(0), True),
+                         'a command runs in its own session only when asked: then a Ctrl-C at the terminal reaches only the tool')
         rc, out, _ = sh([sys.executable, '-I', '-c', 'import os; print(os.environ["KUBECONFIG"])'])
         self.assertEqual((rc, out.strip()), (0, os.path.join(self.d, 'kc')))
         self.assertEqual(sh(['/nonexistent/odys-tool'])[0], 127)
