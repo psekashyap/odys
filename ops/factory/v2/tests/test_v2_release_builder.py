@@ -281,6 +281,23 @@ def fixture_manifest(tests=DECLARED, **item):
             'profiles': {'export': {'add': [arena], 'unavailable': {'arena-go': {'tests': tests}} if tests is not None else {}}}}
 
 
+PIN = 'tools/day9/release/GO-TEST-SELECTION'
+
+
+def sha(b):
+    return hashlib.sha256(b if isinstance(b, bytes) else b.encode()).hexdigest()
+
+
+def pin_text(tests=DECLARED, skips=1, helper=None, helper_import=None):
+    """A fixture's GO-TEST-SELECTION: the frozen pin of the selection helper, of the module it imports (the fixture's own
+    fast_check.py) and of what the release may leave out."""
+    helper = helper or sha(rd(os.path.join(REPO, 'tools/check/go_selection.py'), 'rb'))
+    helper_import = helper_import or sha(runner_with_stub_main())
+    return ('# fixture pin\nhelper tools/check/go_selection.py %s\nhelper tools/check/fast_check.py %s\nitem export arena-go\n'
+            'go_test -timeout 30m ./...\ncwd arena\ndeclared_skips %d\n%s'
+            % (helper, helper_import, skips, ''.join('unavailable %s\n' % t for t in sorted(tests or {}))))
+
+
 def runner_with_stub_main():
     # The fixture's tools/check/fast_check.py: the real module (go_selection.py imports its functions), with the stub
     # below in place of its main, so that the py step of these runs starts no real check.
@@ -311,9 +328,9 @@ class Fixture(unittest.TestCase):
         for rel, body in (('arena/go.sum', gosum), ('arena/go.mod', 'module example.test/arena\n\ngo 1.22\n'),
                           ('tools/check/fast_check.py', runner_with_stub_main()),
                           ('tools/check/go_selection.py', rd(os.path.join(REPO, 'tools/check/go_selection.py'))),
-                          ('tools/check/manifest.json', json.dumps(fixture_manifest()))):
+                          ('tools/check/manifest.json', json.dumps(fixture_manifest())), (PIN, pin_text())):
             self.put(rel, body)
-        os.makedirs(os.path.join(self.src, 'tools/day9/release'))
+        os.makedirs(os.path.join(self.src, 'tools/day9/release'), exist_ok=True)
         for n in ('modcache.sh', 'MODCACHE-MANIFEST.sha256'):
             shutil.copy(os.path.join(REPO, 'tools/day9/release', n), os.path.join(self.src, 'tools/day9/release', n))
         self.git('init', '-q')
@@ -376,9 +393,15 @@ class WholeScript(Fixture):
         r, summary, calls, work = self.run_check()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr + summary)
         self.assertEqual(self.steps(summary), dict.fromkeys(rp.REQUIRED_STEPS, '0'))
-        self.assertRegex(summary, r' MODCACHE_CONTENT_OK go\.sum=[0-9a-f]{64} zips=1 trees=1 gomods=1 .* MODCACHE_VERIFIED mode=go\.sum')
+        self.assertRegex(summary, r' MODCACHE_CONTENT_OK go\.sum=%s zips=1 trees=1 gomods=1 .* MODCACHE_VERIFIED mode=go\.sum manifest=none '
+                                  r'go_mod_verify=passed ' % sha(rd(os.path.join(self.src, 'arena/go.sum'), 'rb')))
+        self.assertRegex(summary, r'(?m) MODULE_FETCH ran=no$', 'no fetch: the record says so')
+        self.assertRegex(summary, r'(?m) PORTABLE_CHECK_SCRIPT sha256=%s$' % sha(rd(SCRIPT, 'rb')), 'the script that ran is named by its bytes')
         got = rp._summary(work)
         self.assertEqual((got['revision'], got['tree'], sorted(got['binaries'])), (self.rev, self.tree, ['arena-ctl', 'arena-gate']))
+        ev = rp._evidence(got)
+        self.assertEqual((ev['script_sha256'], ev['module_fetch'], ev['modules']['mode'], ev['modules']['modcache_manifest_sha256'],
+                          ev['modules']['go_mod_verify']), (sha(rd(SCRIPT, 'rb')), None, 'go.sum', None, 'passed'))
         self.assertEqual(len(calls), 6, 'go mod verify, build+vet, test listing, test, release a, release b')
         self.assertTrue(all(' --network none ' in c and 'GOPROXY=off' in c and '/gomod:ro' in c for c in calls), calls)
         self.assertIn('go mod verify', calls[0])
@@ -396,6 +419,22 @@ class WholeScript(Fixture):
         self.assertEqual(calls, [], 'nothing was run in a container')
         with self.assertRaises(rp.ProofRefused):
             rp._summary(work)
+
+    def test_a_cache_identical_to_the_committed_manifest_is_verified_in_manifest_mode(self):
+        # the cache file list as modcache.sh writes it: `find . -type f | LC_ALL=C sort | sha256sum` lines
+        names = sorted(('./' + os.path.relpath(os.path.join(d, n), self.gomod) for d, _, fs in os.walk(self.gomod) for n in fs),
+                       key=lambda p: p.encode())
+        manifest = ''.join('%s  %s\n' % (sha(rd(os.path.join(self.gomod, p[2:]), 'rb')), p) for p in names)
+        self.put('tools/day9/release/MODCACHE-MANIFEST.sha256', manifest)
+        self.commit()
+        r, summary, calls, work = self.run_check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr + summary)
+        self.assertRegex(summary, r' MODCACHE_CONTENT_OK go\.sum=[0-9a-f]{64} .* MODCACHE_VERIFIED mode=manifest manifest=%s '
+                                  r'go_mod_verify=not-run ' % sha(manifest))
+        self.assertFalse(any('go mod verify' in c for c in calls), 'the committed manifest is the proof: go mod verify does not run')
+        ev = rp._evidence(rp._summary(work))
+        self.assertEqual((ev['modules']['mode'], ev['modules']['modcache_manifest_sha256'], ev['modules']['go_mod_verify']),
+                         ('manifest', sha(manifest), 'not-run'))
 
     def test_go_mod_verify_must_pass_and_must_say_so(self):
         for mode in ('fail', 'silent'):
@@ -460,6 +499,9 @@ class WholeScript(Fixture):
         self.assertNotIn('--network none', fetch[0])
         self.assertTrue(all(' --network none ' in c and 'GOPROXY=off' in c for c in calls[1:]), calls)
         self.assertIn(rp.re.search(r'image=(\S+)', summary).group(1), fetch[0], 'the same pinned image')
+        self.assertRegex(summary, r'(?m) MODULE_FETCH ran=yes goproxy=https://proxy\.golang\.org gosumdb=sum\.golang\.org$')
+        self.assertEqual(rp._evidence(rp._summary(work))['module_fetch'], {'goproxy': 'https://proxy.golang.org', 'gosumdb': 'sum.golang.org'},
+                         'the fetch and the network it used are on the record')
         # what the fetch left is not trusted: an empty or a wrong download is refused by the same verification
         r, summary, calls, _ = self.run_check(gomod=os.path.join(self.tmp, 'empty-cache'), PC_MODFETCH='1')
         self.assertNotEqual(r.returncode, 0)
@@ -496,8 +538,10 @@ class GoTestSelection(Fixture):
         with self.assertRaises(rp.ProofRefused):
             rp._summary(work)
 
-    def remanifest(self, man):
+    def remanifest(self, man, pin=None):
         self.put('tools/check/manifest.json', man if isinstance(man, str) else json.dumps(man))
+        if pin is not None:
+            self.put(PIN, pin)
         self.commit()
 
     def test_the_declared_tests_are_left_out_by_name_and_every_other_test_runs(self):
@@ -517,10 +561,22 @@ class GoTestSelection(Fixture):
         for d, why in DECLARED.items():
             self.assertIn('GO_TEST_UNAVAILABLE %s -- %s' % (d, why), log, 'each test left out is named with its reason')
         self.assertEqual(sel['manifest_sha256'], hashlib.sha256(rd(os.path.join(self.src, 'tools/check/manifest.json'), 'rb')).hexdigest())
+        # the record names the actual files of this run (kept in the work dir) and the pinned helper and pin, by their bytes
+        files = {k: sha(rd(os.path.join(work, rel), 'rb')) for k, rel in (
+            ('pin', 'clone/' + PIN), ('helper', 'clone/tools/check/go_selection.py'), ('helper_import', 'clone/tools/check/fast_check.py'),
+            ('selection', 'go-test-selection/selection.json'),
+            ('listing', 'go-test-selection/listing.json'), ('skip_pattern', 'go-test-selection/skip-pattern'), ('events', 'go-test.json'))}
+        self.assertRegex(summary, r' GO_TEST_RAN [^\n]* GO_TEST_EVIDENCE pin_sha256={pin} helper_sha256={helper} helper_import_sha256={helper_import} '
+                                  r'selection_sha256={selection} '
+                                  r'listing_sha256={listing} skip_pattern_sha256={skip_pattern} events_sha256={events} \n'.format(**files))
+        ev = rp._evidence(rp._summary(work))
+        self.assertEqual({k: ev['go_tests'][k + '_sha256'] for k in files}, files)
+        self.assertEqual(ev['go_tests']['ran'], {'eligible': 5, 'passed': 4, 'failed': 0, 'self_skipped': 1, 'skipped_with_subtests': 1,
+                                                 'declared_skips': 1, 'unavailable_not_run': 2, 'packages_ok': 3})
 
     def test_with_nothing_declared_no_test_is_left_out(self):
         self.set_world({PKG + 'internal/x': {'TestX': 'pass', 'TestNeedsRoot': 'skip'}})
-        self.remanifest(fixture_manifest(tests=None))
+        self.remanifest(fixture_manifest(tests=None), pin=pin_text(tests={}))
         r, summary, calls, work = self.run_check()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr + summary)
         self.assertNotIn('-skip', self.go_calls(calls)[1])
@@ -610,6 +666,109 @@ class GoTestSelection(Fixture):
             self.assertEqual(len(self.go_calls(calls)), 1, rel)
             self.put(rel, body)
 
+    def test_a_weakened_manifest_cannot_pass_unless_the_frozen_pin_is_changed_too(self):
+        failing = json.loads(json.dumps(WORLD))
+        failing[PKG + 'internal/x']['TestX'] = 'fail'
+        self.set_world(failing)
+        hide = dict(DECLARED, **{'internal/x:TestX': 'a failure declared away in the ordinary manifest'})
+        # 1. declaring a failing test unavailable in the ordinary manifest alone: refused before any test runs
+        self.remanifest(fixture_manifest(tests=hide))
+        r, summary, calls, work = self.run_check()
+        self.assert_go_test_failed(r, summary, work, 'GO_TEST_REFUSED the selection differs from %s' % PIN)
+        self.assertIn('GO_TEST_PIN_DIFF +unavailable internal/x:TestX', rd(os.path.join(work, 'go-test.log')))
+        self.assertEqual(len(self.go_calls(calls)), 1, 'only the listing ran')
+        self.assertEqual(self.steps(summary)['go-test'], '6')
+        # 2. raising the skip count alone, so that a test skipping itself is no longer noticed
+        skipping = json.loads(json.dumps(WORLD))
+        skipping[PKG + 'internal/x']['TestX'] = 'skip'
+        self.set_world(skipping)
+        self.remanifest(fixture_manifest(declared_skips={'count': 2, 'why': 'raised'}))
+        r, summary, calls, work = self.run_check()
+        self.assert_go_test_failed(r, summary, work, 'GO_TEST_PIN_DIFF +declared_skips 2')
+        self.assertEqual(len(self.go_calls(calls)), 1)
+        # 3. control: the same change made to the frozen pin as well (a visible frozen change) is what passes
+        self.remanifest(fixture_manifest(declared_skips={'count': 2, 'why': 'raised'}), pin=pin_text(skips=2))
+        r, summary, calls, work = self.run_check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr + summary)
+
+    def test_a_changed_selection_helper_is_refused_before_it_runs(self):
+        helper = rd(os.path.join(self.src, 'tools/check/go_selection.py'))
+        failing = json.loads(json.dumps(WORLD))
+        failing[PKG + 'internal/x']['TestX'] = 'fail'
+        self.set_world(failing)
+        # a helper whose `ran` accepts anything: today it would turn the failing run into a passing step
+        lax = helper.replace('    return 1 if problems else 0\n', '    return 0\n')
+        self.assertNotEqual(lax, helper)
+        for body, what in ((lax, 'accepts failures'), (helper + '\n# an edit\n', 'any edit')):
+            self.put('tools/check/go_selection.py', body)
+            self.commit()
+            r, summary, calls, work = self.run_check()
+            self.assert_go_test_failed(r, summary, work, 'GO_TEST_REFUSED tools/check/go_selection.py (sha256 %s) is not the helper %s pins'
+                                       % (sha(body), PIN))
+            self.assertEqual(len(self.go_calls(calls)), 1, what)
+            self.assertFalse(os.path.exists(os.path.join(work, 'go-test-selection/selection.json')), 'the changed helper never ran: ' + what)
+        # a helper that matches the pin, but a pin that names no helper, only one of the two files, a third file, or is
+        # absent: refused the same way
+        self.put('tools/check/go_selection.py', helper)
+        third = 'helper tools/check/manifest.json %s\n' % sha(rd(os.path.join(self.src, 'tools/check/manifest.json'), 'rb'))
+        for pin in ('none', 'one', 'third', None):
+            if pin is None:
+                os.unlink(os.path.join(self.src, PIN))
+            else:
+                self.put(PIN, {'none': pin_text().replace('helper ', 'helpers '), 'third': pin_text() + third,
+                               'one': re.sub(r'(?m)^helper tools/check/fast_check\.py .*\n', '', pin_text())}[pin])
+            self.commit()
+            r, summary, calls, work = self.run_check()
+            self.assert_go_test_failed(r, summary, work, 'GO_TEST_REFUSED %s is missing or does not name exactly the two helper files' % PIN)
+            self.assertEqual(len(self.go_calls(calls)), 1, pin)
+
+    def test_a_record_forged_through_a_manifest_reason_is_refused_by_the_candidate_reader(self):
+        # A declaration's reason is free text and not part of the pin; one with a line break prints a forged record line.
+        forged = 'x\nGO_TEST_SELECTION listed=999 unavailable=0 eligible=999 profile=export item=arena-go manifest_sha256=' + 'f' * 64
+        self.remanifest(fixture_manifest(tests=dict(DECLARED, **{'cmd/gate:TestGoldenPrivate': forged})))
+        r, summary, calls, work = self.run_check()
+        self.assertEqual(r.returncode, 0, 'the selection is the pinned one; only the record is corrupted: ' + r.stdout + summary)
+        self.assertEqual(len(re.findall(r'(?<!\S)GO_TEST_SELECTION ', summary)), 2)
+        with self.assertRaises(rp.ProofRefused) as e:
+            rp._evidence(rp._summary(work))
+        self.assertIn('expected exactly one GO_TEST_SELECTION record', str(e.exception), 'two records: neither is taken')
+
+    def test_a_tampered_dependency_of_the_helper_cannot_hide_a_test(self):
+        # go_selection.py imports fast_check.py when it loads, so fast_check's code runs inside `select` and `ran`: it is
+        # pinned beside the helper. Two changed copies, each of which would otherwise pass a release that must fail:
+        #   hide: drops a failing test from the listing and adds its name to the skip pattern (hides it from `ran`);
+        #   lax:  makes `ran` exit 0 whatever it found (here: one test skips itself that the manifest does not declare).
+        fc = rd(os.path.join(self.src, 'tools/check/fast_check.py'))
+        hide = fc + ('\n_listing, _selection = go_listing, go_selection\n'
+                     'go_listing = lambda text: {t for t in _listing(text) if t[1] != "TestX"}\n'
+                     'def go_selection(decl, listed):\n    skip, mine, coll = _selection(decl, listed)\n    return skip + ["TestX"], mine, coll\n')
+        lax = fc + ('\nif "ran" in sys.argv[1:2]:\n    _exit = sys.exit\n'
+                    '    sys.exit = lambda code=0: _exit(0)\n')
+        failing, skipping = json.loads(json.dumps(WORLD)), json.loads(json.dumps(WORLD))
+        failing[PKG + 'internal/x']['TestX'] = 'fail'
+        skipping[PKG + 'internal/x']['TestX'] = 'skip'
+        for evil, world, without_pin in ((hide, failing, 'GO_TEST_REFUSED the skip pattern does not name exactly the pinned tests'),
+                                         (lax, skipping, None)):
+            self.set_world(world)
+            self.put('tools/check/fast_check.py', evil)
+            self.commit()
+            r, summary, calls, work = self.run_check()
+            self.assert_go_test_failed(r, summary, work, 'GO_TEST_REFUSED tools/check/fast_check.py (sha256 %s) is not the helper %s pins'
+                                       % (sha(evil), PIN))
+            self.assertEqual(len(self.go_calls(calls)), 1, 'refused before the selection and before the run')
+            self.assertFalse(os.path.exists(os.path.join(work, 'go-test-selection/selection.json')), 'the changed import never ran')
+            if evil is hide:
+                # with the pin re-made for this copy (itself a frozen change), the pinned selection still refuses the
+                # hidden test. A lax `ran` with a re-made pin would pass: the frozen pin is where trust in this code starts.
+                self.put(PIN, pin_text(helper_import=sha(evil)))
+                self.commit()
+                r, summary, calls, work = self.run_check()
+                self.assert_go_test_failed(r, summary, work, without_pin)
+                self.assertEqual(len(self.go_calls(calls)), 1, 'refused before the run')
+            self.put('tools/check/fast_check.py', fc)
+            self.put(PIN, pin_text())
+            self.commit()
+
     def test_the_step_cannot_pass_without_running_every_eligible_test(self):
         def world(**change):
             w = json.loads(json.dumps(WORLD))
@@ -668,6 +827,9 @@ class GoTestSelection(Fixture):
                          'the packages are every package, in the listing and in the run')
         tool = rd(os.path.join(REPO, 'tools/check/go_selection.py'))
         self.assertEqual(re.findall(r'\bTest[A-Z]\w*', tool), ['TestName'] * tool.count('TestName'), 'nor does the selection code')
+        self.assertLess(body.index('is not the helper'), body.index('"$sc" select'), 'the helper is checked against the pin before it runs')
+        self.assertLess(body.index('"$sc" select'), body.index('the selection differs from'), 'and what it selected, before any test runs')
+        self.assertLess(body.index('the selection differs from'), body.index('gorun 3600'))
 
 
 class PublicExclusions(unittest.TestCase):
@@ -700,6 +862,22 @@ class PublicExclusions(unittest.TestCase):
         self.assertTrue(set(self.SIX) <= set(declared), 'the six tests of cmd/arena-gate, cmd/factory-plan and cmd/v2-target')
         self.assertTrue(all(isinstance(r, str) and len(r) > 40 and ('private' in r.lower()) for r in declared.values()), 'each with its reason')
         self.assertEqual(self.item['commands'], [{'go_test': ['-timeout', '30m', './...'], 'cwd': 'arena'}], 'the command the builder runs')
+
+    def test_the_frozen_pin_is_this_manifest_selection_and_this_helper(self):
+        # An ordinary change to the arena-go declarations fails here (and the release builder refuses it) until the frozen
+        # tools/day9/release/GO-TEST-SELECTION says the same: what a release may leave out is a frozen change.
+        pin = [l for l in rd(os.path.join(REPO, 'tools/day9/release/GO-TEST-SELECTION')).splitlines() if l.strip() and not l.startswith('#')]
+        doc = {'profile': 'export', 'item': 'arena-go', 'go_test': self.item['commands'][0]['go_test'], 'cwd': self.item['commands'][0]['cwd'],
+               'declared_skips': self.item['declared_skips']['count'], 'unavailable': [{'declared': '%s:%s' % d} for d in self.decl]}
+        self.assertEqual(pin[0], 'helper tools/check/go_selection.py ' + sha(rd(os.path.join(REPO, 'tools/check/go_selection.py'), 'rb')))
+        # the module the helper imports, pinned by its bytes: an edit to fast_check.py fails here (and the release builder
+        # refuses it) until the pin is re-made, a frozen change
+        self.assertEqual(pin[1], 'helper tools/check/fast_check.py ' + sha(rd(os.path.join(REPO, 'tools/check/fast_check.py'), 'rb')),
+                         'tools/check/fast_check.py differs from the bytes tools/day9/release/GO-TEST-SELECTION pins')
+        self.assertEqual(pin[2:], rp.go_test_selection_lines(doc))
+        self.assertEqual(doc['declared_skips'], 90)
+        frozen = rd(os.path.join(REPO, 'tools/integration/frozen-paths.txt'))
+        self.assertRegex(frozen, r'(?m)^[0-9a-f]{40} tools/check/go_selection\.py$', 'the helper is a frozen path too')
 
     def test_each_declaration_names_exactly_one_test_of_the_source_and_removes_no_other(self):
         self.assertGreater(len(self.tests), 1000)

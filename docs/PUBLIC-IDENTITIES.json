@@ -10,7 +10,7 @@
    "substitution": 1487
   },
   "files": 1774,
-  "frozen_paths": 14,
+  "frozen_paths": 15,
   "frozen_paths_removed": 4
  },
  "files": {
@@ -11206,7 +11206,7 @@
     "export-integrity",
     "re-pin"
    ],
-   "sha256": "fc7387d76f79db75808675d8957365aeafb8d27bfdf8c5f2cd26680533eb7e8a"
+   "sha256": "b92d9eb65a335a1b2cfdfdf4dc2b25c36a2e6900714b96c7e997d0abb824684a"
   }
  },
  "frozen_paths": {
@@ -11221,9 +11221,10 @@
   "ops/factory/v2/cli.py": "2c5d7067846903fed4bfa24c1c86c45667b2b0df",
   "ops/factory/v2/eval_rules_r2.py": "48f167d8413dee360f02dab280aca19eb5329f24",
   "ops/factory/v2/operator": "2919c2b04d95297e592e00e0c0e970605c8f9ce6",
-  "ops/factory/v2/release_proof.py": "e7e9b3fbb2e57548e46dd59292c89ac9c63807a1",
+  "ops/factory/v2/release_proof.py": "5db5eb603e91c0bac19abd5233e6571c8ecb4ff6",
   "ops/factory/v2/startup_barrier.py": "fce5ca8b599c9b777792659fd22a48b95b30c7f4",
-  "tools/day9": "151c42135d78f49736a36feadcf6a4683d46d855"
+  "tools/check/go_selection.py": "30f9ba7d7413362c5b875e838c79c954dae7b6f0",
+  "tools/day9": "625f486244e1dafa76f15d81583f84933b16b14e"
  },
  "frozen_paths_file": "tools/integration/frozen-paths.txt",
  "frozen_paths_removed": {
