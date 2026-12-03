@@ -473,7 +473,9 @@ class ControlPlane(unittest.TestCase):
             with open(p, 'w') as f:
                 f.write(body)
         if commit:
-            g = lambda *a: subprocess.run(['git', '-C', top, '-c', 'user.name=t', '-c', 'user.email=t@invalid'] + list(a), check=True, capture_output=True)  # noqa: E731
+            # no automatic maintenance or gc: a newer git runs it detached after a commit, writing in .git while it is digested
+            g = lambda *a: subprocess.run(['git', '-C', top, '-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'maintenance.auto=false',  # noqa: E731
+                                           '-c', 'gc.auto=0'] + list(a), check=True, capture_output=True)
             g('init', '-q')
             g('add', '-A')
             g('commit', '-q', '-m', 'x')
