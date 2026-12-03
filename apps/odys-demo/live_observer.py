@@ -77,11 +77,14 @@ def sha256_file(p):
     return h.hexdigest()
 
 
+def write_bytes_once(path, data, mode=0o444):
+    """Persist data at path exactly once, complete or not at all: the Factory's record writer (v2.common.write_bytes_once)."""
+    from v2 import common
+    return common.write_bytes_once(path, data, mode)
+
+
 def write_once(path, obj):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444)
-    with os.fdopen(fd, 'w') as f:
-        json.dump(obj, f, indent=1, sort_keys=True)
-        f.write('\n')
+    write_bytes_once(path, (json.dumps(obj, indent=1, sort_keys=True) + '\n').encode())
 
 
 def index_lines(live):
@@ -215,12 +218,7 @@ def handoff(verdict, ep, handoff_root, grants_dir, now, ttl_s):
            'issued_at': _iso(now), 'expires_at': _iso(expires)}
     os.makedirs(d, mode=0o750, exist_ok=True)
     n = 1 + sum(1 for x in os.listdir(d) if re.fullmatch(r'request-\d{4}\.json', x))
-    tmp = os.path.join(d, '.' + REQUEST_NAME % n + '.tmp')
-    with open(tmp, 'x') as f:
-        json.dump(req, f, sort_keys=True)
-    os.chmod(tmp, 0o444)
-    os.link(tmp, os.path.join(d, REQUEST_NAME % n))       # refuses an existing name: written once
-    os.unlink(tmp)
+    write_bytes_once(os.path.join(d, REQUEST_NAME % n), json.dumps(req, sort_keys=True).encode())   # refuses an existing name
     return dict(req, file=REQUEST_NAME % n, grant=os.path.basename(path)), None
 
 

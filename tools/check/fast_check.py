@@ -272,10 +272,8 @@ def not_run_problem(items, profile, not_run):
     return None
 
 
-def go_listed(run, env, wrap, c, names, cwd, log, deadline):
-    """(rc, {(package, test)}) for the top-level tests of a go_test command whose names are among `names`."""
-    argv = wrap(['go', 'test', '-count=1', '-json', '-list', '^(%s)$' % '|'.join(sorted(names))] + c['go_test'])
-    rc, text = run.command(argv, cwd, log, deadline, env)
+def go_listing(text, names=None):
+    """{(package, test)} of the top-level tests that `go test -json -list` output names (only those in `names`, if given)."""
     listed = set()
     for line in text.splitlines():
         if line.startswith('{'):
@@ -284,9 +282,28 @@ def go_listed(run, env, wrap, c, names, cwd, log, deadline):
             except ValueError:
                 continue
             out = (e.get('Output') or '').strip()
-            if e.get('Action') == 'output' and e.get('Package') and GO_NAME.match(out) and out in names:
+            if e.get('Action') == 'output' and e.get('Package') and GO_NAME.match(out) and (names is None or out in names):
                 listed.add((e['Package'], out))
-    return rc, listed
+    return listed
+
+
+def go_selection(go_tests, listed):
+    """How declared UNAVAILABLE Go tests ({(package directory, test)}) select among listed ones ({(package, test)}):
+    (the names to skip, the declarations that matched, the undeclared tests the skip pattern would remove as well).
+    A Go package is reported by its import path and declared by its directory: the path ends with it. `go test -skip`
+    matches a name in every package, so a listed test of a declared name in an undeclared package is collateral."""
+    held = {(pkg, t): {d for d in go_tests if d[1] == t and (pkg == d[0] or pkg.endswith('/' + d[0]))} for pkg, t in listed}
+    mine = set().union(*held.values()) if held else set()
+    skip_go = sorted({t for _, t in mine})
+    collateral = sorted('%s:%s' % x for x, ds in held.items() if not ds and x[1] in skip_go)
+    return skip_go, mine, collateral
+
+
+def go_listed(run, env, wrap, c, names, cwd, log, deadline):
+    """(rc, {(package, test)}) for the top-level tests of a go_test command whose names are among `names`."""
+    argv = wrap(['go', 'test', '-count=1', '-json', '-list', '^(%s)$' % '|'.join(sorted(names))] + c['go_test'])
+    rc, text = run.command(argv, cwd, log, deadline, env)
+    return rc, go_listing(text, names)
 
 
 def run_item(run, item, decl=None):
@@ -357,11 +374,7 @@ def run_commands(run, item, res, decl=None):
                     res.update(status={'STOPPED': 'NOT RUN', 'TIMEOUT': 'TIMEOUT'}.get(rc, 'FAIL'),
                                reason='listing the declared UNAVAILABLE Go tests of %s ended %s' % (label, rc))
                     break
-                # a Go package is reported by its import path, declared by its directory: the path ends with it
-                held = {(pkg, t): {d for d in go_tests if d[1] == t and (pkg == d[0] or pkg.endswith('/' + d[0]))} for pkg, t in listed}
-                mine = set().union(*held.values()) if held else set()
-                skip_go = sorted({t for _, t in mine})
-                collateral = sorted('%s:%s' % x for x, ds in held.items() if not ds and x[1] in skip_go)
+                skip_go, mine, collateral = go_selection(go_tests, listed)
                 if collateral:
                     res.update(status='FAIL', reason='the skip pattern of the UNAVAILABLE Go tests would also remove the undeclared %s' % ', '.join(collateral))
                     break

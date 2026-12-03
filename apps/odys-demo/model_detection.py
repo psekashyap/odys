@@ -23,6 +23,7 @@ import datetime as dt
 import glob
 import json
 import os
+import re
 import sys
 
 SCHEMA = 'odys.evaluator.model-detection.v1'
@@ -30,10 +31,17 @@ FIELDS = ('scored', 'not_scoreable', 'pre_fault_alarms_target', 'pre_fault_alarm
           'fault_alarms_target', 'fault_alarms_other_services', 'post_fault_alarms_target')
 
 
+_TS = re.compile(r'^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(?:Z|\+00:00)$')
+
+
 def ts(s):
-    """A journal or record timestamp (UTC, any number of fractional digits) as an aware datetime, to the microsecond."""
-    s = s.replace('Z', '+00:00')
-    return dt.datetime.fromisoformat(s[:26] + '+00:00' if '.' in s else s)
+    """A journal or record timestamp (UTC, any number of fractional digits) as an aware datetime, to the microsecond.
+    Digits past the sixth are dropped (never rounded up: a time is not moved forward); anything else is a ValueError."""
+    m = _TS.match(s)
+    if not m:
+        raise ValueError('not a UTC timestamp (YYYY-MM-DDTHH:MM:SS[.fraction]Z): %r' % (s,))
+    whole = dt.datetime.strptime(m.group(1), '%Y-%m-%dT%H:%M:%S').replace(tzinfo=dt.timezone.utc)
+    return whole.replace(microsecond=int(((m.group(2) or '') + '000000')[:6]))
 
 
 def describe(scores_dir, target, applied_at, removed_at):

@@ -46,15 +46,64 @@ def source_git_sha():
         return '0' * 40
 
 
+class NotDurable(OSError):
+    """The record is complete at its final path, but its directory entry could not be flushed to storage: after a power
+    loss it may be absent (never partial). Not a Refused: the record exists, and writing it again is refused."""
+
+
 def write_once(path, obj):
-    if os.path.exists(path):
+    """Persist one sealed record exactly once, complete or not at all.
+
+    The same steps as the Factory's record writer (ops/factory/v2/common.py, write_bytes_once), kept here on purpose: the
+    Brain imports nothing of the Factory. The bytes are written completely to a temporary file beside the destination and
+    flushed; the directory is flushed; only then does the final name appear, by a hard link, which is atomic and exclusive.
+    A reader sees no file or the whole record. An existing record is never replaced, also not by a second writer racing
+    this one (Refused). A failure leaves nothing at the final path, and a filesystem without hard links or without
+    directory flush is refused: there is no weaker fallback. A flush that fails after the record is visible raises
+    NotDurable, which is not Refused: the record exists and is whole, but is not known to survive a power loss."""
+    if os.path.lexists(path):
         raise Refused('%s exists: sealed records are written once' % path)
-    tmp = path + '.tmp'
-    with open(tmp, 'w') as fh:
-        json.dump(obj, fh, indent=1, sort_keys=True)
-        fh.write('\n')
-    os.replace(tmp, path)
-    os.chmod(path, 0o444)
+    data = (json.dumps(obj, indent=1, sort_keys=True) + '\n').encode()
+    directory = os.path.dirname(os.path.abspath(path))
+    tmp = os.path.join(directory, '.%s.%d.%s.tmp' % (os.path.basename(path), os.getpid(), os.urandom(4).hex()))
+
+    def sync_directory():
+        dfd = os.open(directory, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            view = memoryview(data)
+            while view:
+                n = os.write(fd, view)
+                if n <= 0:
+                    raise OSError('write made no progress: %s is not written' % path)
+                view = view[n:]
+            os.fsync(fd)
+            os.fchmod(fd, 0o444)
+        finally:
+            os.close(fd)
+        with open(tmp, 'rb') as f:
+            if f.read() != data:
+                raise OSError('the stored bytes of %s are not the bytes written' % path)
+        sync_directory()
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            raise Refused('%s exists: sealed records are written once' % path)
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+    try:                                       # reached only when the record was published
+        sync_directory()
+    except OSError as e:
+        raise NotDurable('the record %s is complete, but its directory entry could not be flushed (%s)' % (path, e))
 
 
 def emit(out, decision, trace, sidecar):

@@ -1,0 +1,37 @@
+# The Go test selection a release built by portable-check.sh must use. Part of the frozen path tools/day9.
+#
+# The tests a public export cannot run are declared in tools/check/manifest.json (profile export, item arena-go) and
+# selected by tools/check/go_selection.py: the list `./odys check --profile export` uses. The manifest is an ordinary
+# file, so a release does not rely on it alone. Before go_selection.py runs, its sha256 and that of tools/check/fast_check.py
+# (which go_selection.py imports when it loads, so its code runs inside `select` and `ran`) must be their helper lines
+# below. Before any test runs, the selection must equal the other lines (item, command, directory, skip count and every
+# test left out, by package and name, sorted), and the skip pattern must name exactly those tests. release_proof.py
+# candidate checks the same again from the kept files, re-runs `select` on the kept listing and `ran` on the kept events.
+# Changing what a release may leave out, or either helper file, is therefore a change to this file. fast_check.py itself
+# is not a frozen path: an edit to it fails the release regression test (test_v2_release_builder, in `odys check`) and
+# makes the release builder refuse until this pin is re-made.
+#
+# declared_skips is the count of an unprivileged run. Known limitation: run as root, the tests that need root (runfs
+# Gate05) run instead of skipping, the count differs and the go-test step fails (closed). Run the builder as an
+# ordinary account. The count is not raised to accommodate root.
+helper tools/check/go_selection.py 557ebca8928b1713eaa2e507743a7f54887557ccdfdc1fc546e4411bc0bd8594
+helper tools/check/fast_check.py df2118ccd0f367333edaca74a390ea8d960992bbdc0a3618f15b68b3cbe2ea5b
+item export arena-go
+go_test -timeout 30m ./...
+cwd arena
+declared_skips 90
+unavailable cmd/arena-gate:TestDefaultV1WorldBundleAndMaterializedIdentity
+unavailable cmd/arena-gate:TestF04EdgePolicyHandoffFactoryRunAdmitsAndRefuses
+unavailable cmd/arena-gate:TestFactoryHandoffGeneratedInputs
+unavailable cmd/factory-plan:TestEpisodeTrafficMatchesExecutorRecords
+unavailable cmd/v2-target:TestF04BoundedLockWorldJudgedWithItsOverrides
+unavailable cmd/v2-target:TestGoldenLRD4P14P000002
+unavailable internal/episodeharness:TestD7F4POnsetGoldensUnchanged
+unavailable internal/factory/campaign:TestHistoricalV1FreezeStillVerifiesUnchanged
+unavailable internal/factory/production:TestPilotRevision2SelectionIsUnchanged
+unavailable internal/factory/q01c:TestQ01CTemplatesUnsignedAndComplete
+unavailable internal/factory/worldidentity:TestD7SelectorRegressionE0001
+unavailable internal/factory/worldidentity:TestSealedPilotScheduleReproduces
+unavailable internal/worldgen:TestF04EdgePolicyAbsentKeepsBundlesByteIdentical
+unavailable internal/worldgen:TestF04EdgePolicyBounds
+unavailable internal/worldgen:TestF04EdgePolicySealedAndRealized

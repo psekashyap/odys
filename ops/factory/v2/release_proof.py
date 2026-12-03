@@ -10,14 +10,27 @@
 1. Build (reused, not reimplemented). tools/day9/release/portable-check.sh, run with
    PC_BINS="<V2_EXECUTABLES>" PC_KEEP_RELEASE=1, makes the build:
    - fresh --no-local clone at a full 40-hex commit, whose tree must equal the expected tree;
-   - module cache verified against the clone's MODCACHE-MANIFEST.sha256;
-   - pinned golang image digest, --network none, GOPROXY=off;
+   - module cache verified against the clone's arena/go.sum (every zip, go.mod and extracted tree), then either
+     byte-identical to its MODCACHE-MANIFEST.sha256 (mode manifest) or `go mod verify` offline (mode go.sum); an
+     optional PC_MODFETCH=1 download is the one step with a network;
+   - pinned golang image digest, docker --network none and GOPROXY=off for every Go command of a build, test or module
+     verification (the host-side parts, i.e. the clone, the cache content check, the test selection helper and the py
+     step, are not network-isolated by the script);
+   - Go tests: all but those the frozen GO-TEST-SELECTION pins (it also pins the bytes of the selection helper and of
+     fast_check.py, which the helper imports);
    - CGO_ENABLED=0 -trimpath -buildvcs=true, no ldflags;
    - built twice, with bit-identical binaries required;
    - each build info must stamp vcs.revision=<commit> and vcs.modified=false;
    - each binary's `go version -m` and `go list -deps` are kept.
 2. candidate: derives a CANDIDATE record from that work dir. It checks the build evidence again: SUMMARY steps and hashes,
-   both builds bit-identical, build info and deps identical across builds, exact vcs stamp, flags. It reads the guard
+   both builds bit-identical, build info and deps identical across builds, exact vcs stamp, flags. It records how the
+   build was made, from the SUMMARY records checked against the revision (one of each; missing, repeated or
+   contradictory records are refused): the builder's own bytes (portable-check.sh at the revision); the module
+   verification as it was done (mode, the revision's go.sum and, in mode manifest, its manifest); the network of each
+   phase (none for what ran under docker --network none; the host-side phases as not isolated; an optional fetch with
+   the proxy and checksum database the revision's builder names); and the Go tests (the kept selection and skip pattern
+   must be what the pinned helper, re-run on the kept listing with the revision's manifest, selects, and the pinned
+   selection; the helper's `ran`, re-run on the kept events, must report what SUMMARY reports). It reads the guard
    identities from the source at the revision (`git show <rev>:...`) in the clone:
    - guardbridge.GuardV5SHA256 and guardbridge.Ceilings;
    - the guard file guard_v5_def010.py, which must hash to GuardV5SHA256;
@@ -71,6 +84,7 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 
 if __package__ in (None, ''):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -92,6 +106,35 @@ GUARD_V5_SHA256 = '4e42f9c691fbc1971974cdbb119fa421f5d849885156402256fe39d9a1a30
 RUNNER_PY = 'day8eng/regress/cp-prep/tools/runner.py'   # starts and supervises the guard; pinned by d9live.ToolPins[ToolRunner]
 BARRIER_PY = 'ops/factory/v2/startup_barrier.py'   # guard-first startup barrier; its bytes at the revision join the approved identity
 MODCACHE_MANIFEST = 'tools/day9/release/MODCACHE-MANIFEST.sha256'
+PORTABLE_CHECK = 'tools/day9/release/portable-check.sh'      # the builder; SUMMARY names the bytes that ran
+GO_TEST_PIN = 'tools/day9/release/GO-TEST-SELECTION'          # frozen pin of the helper files and of what may be left out
+GO_SELECTION_PY = 'tools/check/go_selection.py'               # the selection helper (also a frozen path)
+FAST_CHECK_PY = 'tools/check/fast_check.py'                   # imported by the helper when it loads: pinned beside it
+HELPER_FILES = (('helper', GO_SELECTION_PY), ('helper_import', FAST_CHECK_PY))   # (GO_TEST_EVIDENCE key, path)
+TEST_MANIFEST = 'tools/check/manifest.json'                   # the check manifest the helper reads (ordinary file)
+GO_SUM = 'arena/go.sum'
+GO_TEST_FILES = (('selection', 'go-test-selection/selection.json'), ('listing', 'go-test-selection/listing.json'),
+                 ('skip_pattern', 'go-test-selection/skip-pattern'), ('events', 'go-test.json'))   # kept in the work dir
+# The network of each phase of portable-check.sh, as the script runs it. `none`: a Go command in the pinned image under
+# docker --network none and GOPROXY=off (go mod verify in mode go.sum, build and vet, go test, both release builds). The
+# host-side phases make no network call of their own, but the script does not isolate them. The optional module fetch
+# runs on the container runtime's default network and is recorded on its own (network.module_fetch).
+NETWORK_NONE = 'docker run --network none in the pinned image'
+HOST_NETWORK = 'host, not network-isolated by portable-check.sh'
+FETCH_NETWORK = ('the container runtime default network (egress not restricted by portable-check.sh); the Go tool was '
+                 'pointed at the goproxy and gosumdb below')
+
+
+def network_record(mode, fetch):
+    """The candidate's `network`: each phase of the build as it was run (mode: the module verification mode)."""
+    return {'none_means': NETWORK_NONE,
+            'clone': HOST_NETWORK + ' (git clone of the repository argument: a local path or a URL)',
+            'module_fetch': fetch,
+            'module_cache_content': HOST_NETWORK + ' (hashes the cache against go.sum)',
+            'module_verification': 'none' if mode == 'go.sum' else HOST_NETWORK + ' (byte comparison with the committed manifest)',
+            'build': 'none', 'test': 'none', 'release_builds': 'none',
+            'test_selection': HOST_NETWORK + ' (%s select and ran)' % GO_SELECTION_PY,
+            'py': HOST_NETWORK + ' (%s --profile export)' % FAST_CHECK_PY}
 GUARDBRIDGE_PKG_SUFFIX = '/internal/factory/guardbridge'
 CEILING_KEYS = ('internal_http_rps_max', 'downstream_retry_rps_max', 'queue_depth_max', 'trace_max_spans',
                 'trace_retained_fraction_max', 'cumulative_http_requests_max', 'ingress_rps_max')
@@ -269,7 +312,131 @@ def _summary(work):
             raise ProofRefused('SUMMARY.txt lists %s twice' % name)
         bins[name] = h
     rev, tree, host, image = head[0]
-    return {'revision': rev, 'tree': tree, 'host': host.strip(), 'image': image, 'binaries': bins, 'sha256': _sha_bytes(raw)}
+    return {'revision': rev, 'tree': tree, 'host': host.strip(), 'image': image, 'binaries': bins, 'sha256': _sha_bytes(raw),
+            'text': text, 'steps': steps}
+
+
+def _one(text, token, form):
+    """The groups of the ONE well-formed `<token> <form>` record in SUMMARY.txt. The token is counted anywhere in the text,
+    so a second copy (e.g. a forged line printed through a manifest reason) refuses the summary, as do absence and a
+    malformed record."""
+    n = len(re.findall(r'(?<!\S)%s(?=\s)' % re.escape(token), text))
+    found = re.findall(r'(?<!\S)%s %s(?= |$)' % (re.escape(token), form), text, re.M)
+    if n != 1 or len(found) != 1:
+        raise ProofRefused('SUMMARY.txt: expected exactly one %s record of the form `%s %s`; found %d, well-formed %d'
+                           % (token, token, form, n, len(found)))
+    return found[0] if isinstance(found[0], tuple) else (found[0],)
+
+
+def _evidence(sm):
+    """The 1C evidence records of a portable-check SUMMARY (see portable-check.sh): the builder's own sha256, the module
+    fetch, the module-cache verification and the Go test record. Missing, repeated, malformed or contradictory records
+    are refused here; candidate() checks them against the revision and the kept files."""
+    text, steps, hx = sm['text'], sm['steps'], '([0-9a-f]{64})'
+    script, = _one(text, 'PORTABLE_CHECK_SCRIPT', 'sha256=' + hx)
+    fetch, proxy, sumdb = _one(text, 'MODULE_FETCH', r'(ran=no|ran=yes goproxy=(\S+) gosumdb=(\S+))')
+    fetched = fetch != 'ran=no'
+    if fetched != ('modfetch' in steps) or steps.get('modfetch', '0') != '0':
+        raise ProofRefused('SUMMARY.txt: MODULE_FETCH %s contradicts the steps (modfetch %s)' % (fetch, steps.get('modfetch', 'not run')))
+    content = _one(text, 'MODCACHE_CONTENT_OK', r'go\.sum=%s zips=(\d+) trees=(\d+) gomods=(\d+) unextracted_zips=(\d+) '
+                                                r'metadata_files_not_compiled=(\d+)' % hx)
+    mode, manifest, vfy = _one(text, 'MODCACHE_VERIFIED', r'mode=(manifest|go\.sum) manifest=([0-9a-f]{64}|none) go_mod_verify=(passed|not-run)')
+    if (mode == 'manifest') != (manifest != 'none' and vfy == 'not-run') or (mode == 'go.sum') != (manifest == 'none' and vfy == 'passed'):
+        raise ProofRefused('SUMMARY.txt: MODCACHE_VERIFIED mode=%s manifest=%s go_mod_verify=%s contradict each other' % (mode, manifest, vfy))
+    sel = _one(text, 'GO_TEST_SELECTION', r'listed=(\d+) unavailable=(\d+) eligible=(\d+) profile=(\S+) item=(\S+) manifest_sha256=' + hx)
+    keys = ('eligible', 'passed', 'failed', 'self_skipped', 'skipped_with_subtests', 'declared_skips', 'unavailable_not_run', 'packages_ok')
+    ran = _one(text, 'GO_TEST_RAN', '(%s)' % ' '.join(r'%s=(\d+)' % k for k in keys))
+    files = ('pin',) + tuple(k for k, _ in HELPER_FILES) + tuple(k for k, _ in GO_TEST_FILES)
+    ev = _one(text, 'GO_TEST_EVIDENCE', ' '.join('%s_sha256=%s' % (k, hx) for k in files))
+    return {'script_sha256': script, 'module_fetch': {'goproxy': proxy, 'gosumdb': sumdb} if fetched else None,
+            'modules': {'mode': mode, 'go_sum_sha256': content[0], 'modcache_manifest_sha256': None if manifest == 'none' else manifest,
+                        'go_mod_verify': vfy, 'content': dict(zip(('zips', 'trees', 'gomods', 'unextracted_zips',
+                                                                   'metadata_files_not_compiled'), map(int, content[1:])))},
+            'go_tests': dict({k + '_sha256': h for k, h in zip(files, ev)}, listed=int(sel[0]), unavailable=int(sel[1]), eligible=int(sel[2]),
+                             profile=sel[3], item=sel[4], manifest_sha256=sel[5], ran_line=ran[0], ran=dict(zip(keys, map(int, ran[1:]))),
+                             selection_line='listed=%s unavailable=%s eligible=%s profile=%s item=%s manifest_sha256=%s' % sel)}
+
+
+def go_test_selection_lines(doc):
+    """The lines of GO_TEST_PIN (other than its helper line) that a selection.json of go_selection.py must equal."""
+    return (['item %s %s' % (doc['profile'], doc['item']), 'go_test ' + ' '.join(doc['go_test']), 'cwd ' + doc['cwd'],
+             'declared_skips %d' % doc['declared_skips']] + sorted('unavailable ' + u['declared'] for u in doc['unavailable']))
+
+
+def _run_helper(clone, *args):
+    """(exit status, output) of the clone's selection helper, run as portable-check.sh runs it."""
+    try:
+        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(clone, GO_SELECTION_PY)] + list(args),
+                           capture_output=True, text=True, timeout=600)
+        return p.returncode, p.stdout + p.stderr
+    except (OSError, subprocess.SubprocessError) as e:
+        return -1, '%s: %s' % (type(e).__name__, e)
+
+
+def _go_test_record(work, clone, rev, gt):
+    """The Go test record of the build, checked again: the pin and both helper files (the helper and the module it
+    imports) are the revision's and the ones the pin names, the kept files are the ones SUMMARY recorded, the selection is
+    exactly the pinned one AND what the pinned helper selects again from the kept listing with the revision's manifest
+    (byte for byte, with the counts SUMMARY records), and the helper's `ran`, re-run on the kept events, accepts them and
+    reports exactly what SUMMARY reports."""
+    at = lambda rel: _git(clone, 'show', '%s:%s' % (rev, rel))  # noqa: E731
+    pin_raw = at(GO_TEST_PIN)
+    if _sha_bytes(pin_raw) != gt['pin_sha256']:
+        raise ProofRefused('GO_TEST_EVIDENCE: the selection pin that was applied (sha256 %s) is not %s at %s (%s)'
+                           % (gt['pin_sha256'], GO_TEST_PIN, rev[:12], _sha_bytes(pin_raw)))
+    lines = [l for l in pin_raw.decode('utf-8', 'replace').splitlines() if l.strip() and not l.startswith('#')]
+    named = [re.match(r'^helper (\S+) ([0-9a-f]{64})$', l) for l in lines if l.startswith('helper')]
+    pinned = dict(m.groups() for m in named if m)
+    if not all(named) or len(named) != len(HELPER_FILES) or sorted(pinned) != sorted(p for _, p in HELPER_FILES):
+        raise ProofRefused('%s at %s does not name exactly the helper files %s, once each'
+                           % (GO_TEST_PIN, rev[:12], ' and '.join(p for _, p in HELPER_FILES)))
+    want = [l for l in lines if not l.startswith('helper')]
+    for key, rel in HELPER_FILES:
+        in_clone = _regular(os.path.join(clone, rel))
+        shas = (gt[key + '_sha256'], pinned[rel], _sha_bytes(at(rel)), _sha_bytes(in_clone) if in_clone is not None else None)
+        if len(set(shas)) != 1:
+            raise ProofRefused('GO_TEST_EVIDENCE: the selection helper file %s that ran (sha256 %s) is not the helper file %s pins '
+                               '(%s), %s at %s (%s) and the clone file (%s)' % (rel, shas[0], GO_TEST_PIN, shas[1], rel, rev[:12],
+                                                                                shas[2], shas[3]))
+    files = {}
+    for key, rel in GO_TEST_FILES:
+        b = _regular(os.path.join(work, rel))
+        if b is None or _sha_bytes(b) != gt[key + '_sha256']:
+            raise ProofRefused('%s is missing or is not the file the portable check recorded (GO_TEST_EVIDENCE %s_sha256)' % (rel, key))
+        files[key] = b
+    man = _sha_bytes(at(TEST_MANIFEST))
+    if gt['manifest_sha256'] != man:
+        raise ProofRefused('GO_TEST_SELECTION: the manifest the helper read (sha256 %s) is not %s at %s (%s)'
+                           % (gt['manifest_sha256'], TEST_MANIFEST, rev[:12], man))
+    try:
+        doc = json.loads(files['selection'])
+        got = go_test_selection_lines(doc)
+        args = ['--profile', doc['profile'], '--item', doc['item'], '--cwd', doc['cwd'], '--go-test=' + ' '.join(doc['go_test'])]
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
+        raise ProofRefused('go-test-selection/selection.json is not a selection of %s (%s: %s)' % (GO_SELECTION_PY, type(e).__name__, e))
+    if got != want or doc.get('manifest_sha256') != man or (doc['profile'], doc['item']) != (gt['profile'], gt['item']):
+        raise ProofRefused('go-test-selection/selection.json is not the selection %s pins at %s' % (GO_TEST_PIN, rev[:12]))
+    # what was kept and recorded must be what the pinned helper selects from the kept listing (the listing of every test)
+    with tempfile.TemporaryDirectory(prefix='odys-reselect-') as tmp:
+        out = os.path.join(tmp, 'selection')
+        rc, said = _run_helper(clone, 'select', '--manifest', os.path.join(clone, TEST_MANIFEST), *args,
+                               '--listing', os.path.join(work, 'go-test-selection', 'listing.json'), '--out', out)
+        again = tuple(_regular(os.path.join(out, n)) for n in ('selection.json', 'skip-pattern'))
+    if rc != 0 or again != (files['selection'], files['skip_pattern']) or \
+            re.findall(r'^GO_TEST_SELECTION .*$', said, re.M) != ['GO_TEST_SELECTION ' + gt['selection_line']]:
+        raise ProofRefused('the pinned selection helper, re-run on the kept listing, does not select what was kept and recorded '
+                           '(exit %s): %s' % (rc, said.strip()[-600:]))
+    rc, out = _run_helper(clone, 'ran', '--selection', os.path.join(work, 'go-test-selection'), '--events', os.path.join(work, 'go-test.json'),
+                          '--rc', '0')
+    if rc != 0 or re.findall(r'^GO_TEST_RAN .*$', out, re.M) != ['GO_TEST_RAN ' + gt['ran_line']]:
+        raise ProofRefused('the pinned selection helper does not accept the kept test evidence as SUMMARY.txt records it (exit %s): %s'
+                           % (rc, out.strip()[-600:]))
+    return {'pin': GO_TEST_PIN, 'pin_sha256': gt['pin_sha256'], 'helper': GO_SELECTION_PY, 'helper_sha256': gt['helper_sha256'],
+            'helper_import': FAST_CHECK_PY, 'helper_import_sha256': gt['helper_import_sha256'],
+            'manifest': TEST_MANIFEST, 'manifest_sha256': man, 'profile': doc['profile'], 'item': doc['item'],
+            'unavailable': sorted(u['declared'] for u in doc['unavailable']), 'declared_skips': doc['declared_skips'],
+            'listed': gt['listed'], 'eligible': gt['eligible'], 'ran': gt['ran'],
+            'kept_files_sha256': {rel: gt[key + '_sha256'] for key, rel in GO_TEST_FILES}}
 
 
 def _buildinfo(text, rev):
@@ -297,6 +464,7 @@ def candidate(work, release_id, prepared_by):
     if not (isinstance(prepared_by, str) and prepared_by.strip()):
         raise ProofRefused('prepared_by is required')
     sm = _summary(work)
+    ev = _evidence(sm)
     rev, tree = sm['revision'], sm['tree']
     clone = os.path.join(work, 'clone')
     if _git(clone, 'rev-parse', 'HEAD').decode().strip() != rev or _git(clone, 'rev-parse', rev + '^{tree}').decode().strip() != tree:
@@ -363,13 +531,40 @@ def candidate(work, release_id, prepared_by):
             raise ProofRefused('tool %s source %s at %s hashes %s, d9live.ToolPins pins %s' % (name, t['source'], rev[:12], got, t['sha256']))
     if runner_sha != rpins[0]:
         raise ProofRefused('runner source %s at %s hashes %s, d9live.ToolPins pins %s' % (RUNNER_PY, rev[:12], runner_sha, rpins[0]))
+    # the builder, its module verification and its Go test record, as they were done, against the revision
+    at = lambda rel: _sha_bytes(_git(clone, 'show', '%s:%s' % (rev, rel)))  # noqa: E731
+    if ev['script_sha256'] != at(PORTABLE_CHECK):
+        raise ProofRefused('PORTABLE_CHECK_SCRIPT: the check that ran (sha256 %s) is not %s at %s (%s)'
+                           % (ev['script_sha256'], PORTABLE_CHECK, rev[:12], at(PORTABLE_CHECK)))
+    if ev['module_fetch']:   # the script at the revision names the one proxy and checksum database a fetch may use
+        script = _git(clone, 'show', '%s:%s' % (rev, PORTABLE_CHECK)).decode('utf-8', 'replace')
+        named = re.findall(r'^FETCH_PROXY=(\S+) FETCH_SUMDB=(\S+)(?:\s|$)', script, re.M)
+        used = (ev['module_fetch']['goproxy'], ev['module_fetch']['gosumdb'])
+        if len(named) != 1 or named[0] != used:
+            raise ProofRefused('MODULE_FETCH goproxy=%s gosumdb=%s are not the ones %s at %s names (%s)'
+                               % (used[0], used[1], PORTABLE_CHECK, rev[:12], named))
+    mods = ev['modules']
+    if mods['go_sum_sha256'] != at(GO_SUM):
+        raise ProofRefused('MODCACHE_CONTENT_OK: the go.sum the cache was verified against (sha256 %s) is not %s at %s (%s)'
+                           % (mods['go_sum_sha256'], GO_SUM, rev[:12], at(GO_SUM)))
+    if mods['mode'] == 'manifest' and mods['modcache_manifest_sha256'] != at(MODCACHE_MANIFEST):
+        raise ProofRefused('MODCACHE_VERIFIED: the manifest the cache matched (sha256 %s) is not %s at %s (%s)'
+                           % (mods['modcache_manifest_sha256'], MODCACHE_MANIFEST, rev[:12], at(MODCACHE_MANIFEST)))
+    go_tests = _go_test_record(work, clone, rev, ev['go_tests'])
+    fetch = ev['module_fetch'] and {'step': 'modfetch', 'network': FETCH_NETWORK, 'goproxy': ev['module_fetch']['goproxy'],
+                                    'gosumdb': ev['module_fetch']['gosumdb'], 'trusted': 'no: the modcache step verified what it fetched'}
     rec = {'schema': CANDIDATE_SCHEMA, 'status': 'CANDIDATE', 'release_id': release_id, 'prepared_by': prepared_by.strip(),
            'source': {'revision': rev, 'tree': tree},
            'toolchain': {'image': sm['image'], 'go_version': gov.pop(), 'build_host': sm['host'],
-                         'goos': next(iter(platforms))[0], 'goarch': next(iter(platforms))[1],
-                         'modcache_manifest_sha256': _sha_bytes(_git(clone, 'show', '%s:%s' % (rev, MODCACHE_MANIFEST)))},
+                         'goos': next(iter(platforms))[0], 'goarch': next(iter(platforms))[1]},
            'flags': {'CGO_ENABLED': '0', 'build': ['-trimpath', '-buildvcs=true'], 'ldflags': None, 'GOFLAGS': '-mod=readonly',
-                     'GOPROXY': 'off', 'GOTOOLCHAIN': 'local', 'network': 'none'},
+                     'GOPROXY': 'off', 'GOTOOLCHAIN': 'local'},
+           'module_verification': {'mode': mods['mode'], 'go_sum': GO_SUM, 'go_sum_sha256': mods['go_sum_sha256'],
+                                   'modcache_manifest': MODCACHE_MANIFEST if mods['mode'] == 'manifest' else None,
+                                   'modcache_manifest_sha256': mods['modcache_manifest_sha256'],
+                                   'go_mod_verify': 'passed' if mods['go_mod_verify'] == 'passed' else 'not run (the cache is the committed manifest)',
+                                   'content': mods['content']},
+           'network': network_record(mods['mode'], fetch),
            'binaries': bins,
            'tools': tools,
            'guard': {'pin_sha256': pin, 'guard_source': GUARD_PY, 'guard_source_sha256': guard_sha,
@@ -380,7 +575,8 @@ def candidate(work, release_id, prepared_by):
                      'linked_by': sorted(n for n, b in bins.items() if b['links_guardbridge']),
                      'enforced_by': 'the Python guard_v5 process (runner.py launches it with RUNNER.json); linking guardbridge '
                                     'is not enforcement'},
-           'evidence': {'portable_check_summary_sha256': sm['sha256']},
+           'evidence': {'portable_check_summary_sha256': sm['sha256'], 'portable_check_script_sha256': ev['script_sha256'],
+                        'go_tests': go_tests},
            'approval': None,
            'note': 'CANDIDATE only. Trusted only with a separate human GO (ADOPT_RELEASE, release_candidate_sha256) whose '
                    'independent rebuild reproduces these binary hashes.'}

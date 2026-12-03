@@ -1,4 +1,5 @@
-# ODYS offline check of the public repository: `./odys check --profile export` on pull requests and on main.
+# ODYS offline check of the public repository: `./odys check --profile export` on pull requests to the integration
+# branch release/v0.1-rc1 and on pushes to it (this repository has no main branch).
 #
 # What it runs and how it is judged
 # * Read-only. `permissions: contents: read`; no secrets, no registry login, nothing commits or pushes, and no
@@ -18,20 +19,25 @@
 # * The model runtime (docs/QUICKSTART.md) is installed from the exact pins of
 #   apps/odys-models/runtime-requirements.txt (Python 3.12.3, linux-x86_64; about 655 MB, of which nvidia-nccl-cu13 is
 #   about 205 MB; no GPU is used). If that install fails, the job fails: the model contract tests must run in CI.
-# * Actions are pinned by commit SHA, and the checkout leaves no credentials behind. Go comes from the runner image.
-#   One step, before the check, fetches the Go toolchain that apps/odys-mission-control/go.mod names and the modules
-#   of both Go modules: the check itself runs with the Go proxy off.
-# * This workflow has not yet run on GitHub. The time on a hosted runner is not measured; the arena module's tests
-#   alone took about 26 minutes on an 8 vCPU development VM.
+# * Actions are pinned by commit SHA, and the checkout leaves no credentials behind. The `go` command of the runner
+#   image runs with GOTOOLCHAIN=go1.24.7 (the documented Go 1.24 line), so every Go step uses that toolchain whatever
+#   version the image ships: the image's Go 1.26 vet refuses a format in the frozen arena module that Go 1.24 accepts.
+#   One step, before the check, fetches that toolchain and the modules of both Go modules with the network on, and
+#   checks the version; the check itself runs with the Go proxy off and uses the same cached toolchain. This pin is for
+#   CI only: the portable release builder (tools/day9/release/portable-check.sh) keeps its own Go image, pinned by
+#   digest, with GOTOOLCHAIN=local.
+# * First run on GitHub: 2026-12-03, on a pull request to release/v0.1-rc1, with the runner's own Go; the export-profile
+#   job failed there for the reasons the Go pin and a test correction address. The time on a hosted runner is not yet
+#   measured for a complete run; the arena module's tests alone took about 26 minutes on an 8 vCPU development VM.
 name: ODYS offline check
 
 on:
   pull_request:
     branches:
-      - main
+      - release/v0.1-rc1
   push:
     branches:
-      - main
+      - release/v0.1-rc1
   workflow_dispatch:
 
 permissions:
@@ -48,6 +54,7 @@ jobs:
     timeout-minutes: 120
     env:
       ODYS_PYTHON: python
+      GOTOOLCHAIN: go1.24.7     # every Go step of this job, the offline check included (see the header)
       # Items that may be NOT RUN without failing the job (only with the absent-runtime reason). None.
       ALLOWED_NOT_RUN: ""
     steps:
@@ -76,6 +83,7 @@ jobs:
           for m in arena apps/odys-mission-control; do
             (cd "$m" && go version && go mod download && go list -deps -test ./... > /dev/null)
           done
+          test "$(go env GOVERSION)" = "$GOTOOLCHAIN"           # the pinned toolchain, not the image's
 
       - name: Tools on this runner
         run: |
@@ -83,6 +91,7 @@ jobs:
           git --version
           flock --version
           test -x /usr/bin/ssh-keygen
+          test "$(GOPROXY=off go env GOVERSION)" = "$GOTOOLCHAIN" # as the offline check will run it
           ./odys doctor --offline
 
       - name: odys check --profile export

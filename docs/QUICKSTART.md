@@ -1,22 +1,25 @@
 # Quick start
 
 This page installs ODYS on a Linux workstation and starts Mission Control on the synthetic demonstration records. It
-needs no Kubernetes cluster, no cloud account, no keys and no private data. Every command on this page was run as
-written in a fresh clone with an empty home directory.
+needs no Kubernetes cluster, no cloud account, no keys and no private data. The commands of the demonstration were
+run as written in a fresh clone with an empty home directory. The local Kubernetes cluster has its own page,
+[LOCAL.md](LOCAL.md).
 
 ## Requirements
 
 | Tool | Version | Used for |
 |---|---|---|
-| Linux, x86_64 | tested on Ubuntu 24.04 | everything. macOS and Windows are not supported |
+| Linux, x86_64 | tested on Ubuntu 24.04 | everything. macOS is not verified ([LOCAL.md](LOCAL.md#installing-the-prerequisites)); Windows is not supported |
 | `python3` | 3.12 | the `odys` tools (standard library only) |
 | `git` | 2.38 or newer | the checkout and its integrity checks |
 | `bash`, `flock` (util-linux), `curl`, GNU coreutils | any current | the entry point and the demo launcher |
 | `go` | 1.24, or 1.21 or newer, which fetches the go1.24.0 toolchain on first use | the Mission Control servers; the arena tests need 1.22 or newer |
 | `node` and `npm` | Node 22.12.0 or newer | the Mission Control web build |
 
-`go`, `node` and `npm` must be on `PATH`. Docker, kind and kubectl are needed only for a lab, which this page does not
-cover. The first `./odys setup` downloads packages from the npm registry and Go modules from the Go module proxy.
+`go`, `node` and `npm` must be on `PATH`. Docker, kind and kubectl are needed only for the local cluster
+([LOCAL.md](LOCAL.md)) or a Factory lab. `zstd` and `ssh-keygen` are needed only by replays of 5-second telemetry and
+by the test suite. `./odys setup --check` lists all of them, marks the optional ones and says how to install what is
+missing. The first `./odys setup` downloads packages from the npm registry and Go modules from the Go module proxy.
 
 ## Install and run the demo
 
@@ -70,6 +73,8 @@ Every response carries one data-state label, and the interface never upgrades it
 ./odys doctor --offline           # the status sheet: pins of this checkout, tools found, no lab here
 ./odys scenarios                  # the fault scenarios of the pinned Factory release and whether each is supported
 ./odys check --profile export     # the public test profile (see docs/DEVELOPMENT.md); 20 to 40 minutes
+./odys local status               # the local cluster, if any; read-only (docs/LOCAL.md)
+./odys local run --all            # which scenarios can run from this checkout, and what blocks each one
 ```
 
 `./odys scenarios` names scenarios by their catalog ids:
@@ -89,7 +94,8 @@ Every response carries one data-state label, and the interface never upgrades it
 | IC-1, IC-2v2 | independent compound: error rate plus a bad deployment (IC-1) or a pod crash (IC-2v2) on unrelated services |
 | QW-1v2 | Kafka consumer slowdown (queue backlog), then a pod crash |
 
-On the pinned release 12 of the 14 are supported; F02 and DC-1v2 need a new release.
+On the pinned Factory release 12 of the 14 are supported; F02 and DC-1v2 need a new release. From this repository none
+can be executed yet; [SCENARIOS.md](SCENARIOS.md) has the status and the remediation capability of each.
 
 ## Options and troubleshooting
 
@@ -104,13 +110,18 @@ On the pinned release 12 of the 14 are supported; F02 and DC-1v2 need a new rele
   or set `ODYS_STATE` to a directory below private ones.
 - **Go cannot build offline.** Go older than 1.24 downloads the go1.24.0 toolchain on first use. Without network
   access it must already be in the Go module cache; `./odys setup --check` reports this.
-- **Work directory.** `odys` creates `~/odys-work` (mode 700) on first use for its lock and outputs.
+- **Work directory.** `odys` creates `~/odys-work` (mode 700) on first use for its lock and outputs. Every location
+  can be moved: see [odys.env.example](../odys.env.example).
+- **One heavy job at a time.** `setup`, `check` and the evaluation commands wait for the shared lock
+  (`ODYS_HEAVY_LOCK`). A command that seems to hang is waiting for another one to finish.
 - **Model scoring.** The six model streams need the frozen model artifacts, which are not published. In this
   repository `apps/odys-models/score.py` reports `UNAVAILABLE` (exit status 3) and writes no record, and
   `./odys setup` shows SHADOW scoring as not ready.
 
 ## Next
 
+- [Local environment](LOCAL.md): a disposable kind cluster on your workstation.
+- [Scenarios](SCENARIOS.md): the 14 fault scenarios and what can be done with each.
 - [Architecture](ARCHITECTURE.md): how the parts fit together.
 - [Safety and governance](SAFETY.md): what ODYS may and may not do.
 - [Evaluation](EVALUATION.md): how results are judged, and what has been measured.

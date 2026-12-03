@@ -2,27 +2,30 @@
 
 # ODYS
 
-ODYS is a Kubernetes fault-experiment and AIOps evaluation system. It generates disposable service worlds from a
-seed, injects bounded faults into them, lets frozen machine-learning models and a rule-based Brain observe only what
-an on-call engineer could have seen, and then judges what they detected and decided with an independent evaluator
-that holds the ground truth they never saw.
+ODYS is a system for testing automated incident detection and response on Kubernetes. It generates disposable
+service worlds from a seed, injects bounded faults into them, lets frozen anomaly models and a rule-based decision
+engine (the Brain) observe only what an on-call engineer could have seen, and then judges what they detected and
+decided with an independent evaluator that holds the ground truth they never saw.
 
-**Why it matters.** Claims about automated incident detection and remediation are hard to check. Evaluation data
-often leaks the answer, decisions are graded without having been recorded first, and automated actions run without
-bounds. ODYS is built around three controls that make such claims checkable:
+> **Status: v0.1, a personal engineering and research project. Not production software.**
+> From this repository you can run the Mission Control demonstration on synthetic records, the test suite, and the
+> lifecycle of a local kind cluster. You cannot yet run a fault scenario: that needs the operator's private release
+> build and approval records, and the local path to it is blocked
+> ([what works and what does not](#what-works-and-what-does-not)). Nothing in this release acts on a system, and no
+> detection rate is claimed.
 
-- **Ground-truth blinding.** The models and the Brain receive a Brain-safe projection of the telemetry. The injected
-  fault, its target and its timing exist only on a separate evaluator plane.
-- **Sealed before judged.** Every Brain decision is sealed with a content hash, and cites the evidence it rests on,
+## The problem
+
+Claims about automated incident detection and remediation are hard to check. Evaluation data often leaks the
+answer, decisions are graded without having been recorded first, and automated actions run without bounds. ODYS is
+built around three controls that make such claims checkable:
+
+- **Ground-truth blinding.** The models and the Brain receive a Brain-safe projection of the telemetry, built from an
+  allowlist. The injected fault, its target and its timing exist only on a separate evaluator plane.
+- **Sealed before judged.** Every Brain decision is sealed with a content hash and cites the evidence it rests on
   before any evaluator reads the truth.
-- **Governance that cannot act.** Every proposed action passes explicit governance rules, and the remediation
-  executor is never constructed. The Brain runs in OBSERVE mode and the models in SHADOW mode.
-
-> **Status: v0.1, a personal engineering and research project.** It is not production software. Nothing in this
-> release acts on a system, no detection rate is claimed, and the experiment lab needs a dedicated Linux host and
-> human approvals. The public repository runs the demonstration and the test suite; the trained model artifacts and
-> the recorded lab evidence are private, and the lab workflow needs the operator's private release build and approval
-> records, so it cannot be reproduced from this repository alone.
+- **Governance without execution.** Every proposed action passes explicit rules and is recorded with its verdict. No
+  product path executes one: the Brain runs in OBSERVE mode and the models in SHADOW mode.
 
 ## Architecture
 
@@ -75,52 +78,21 @@ flowchart LR
 ```
 
 Blue boxes are implemented and public (dashed blue: experimental), green boxes write to Kubernetes, red boxes hold or
-use the ground truth, orange is human authority, dashed purple is private, and dashed grey is blocked or planned. Every diagram in these
-documents uses the same colours. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes each part.
+use the ground truth, orange is human authority, dashed purple is private, and dashed grey is blocked or planned.
+Every diagram in these documents uses the same colours. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes each
+part.
 
 | Part | Path | Role |
 |---|---|---|
 | Factory control plane | `ops/factory/v2/` | scenario catalog, planning, admission, safety policy, lifecycle, campaign records |
 | Arena executor | `arena/` (Go) | world generation, traffic, fault actuators, telemetry capture, cleanup; the only Kubernetes writer |
+| Local environment | `ops/factory/v2/local_env.py` | one disposable, bounded kind cluster that ODYS owns |
 | Model streams | `apps/odys-models/` | six frozen anomaly models scored in SHADOW mode, or an explicit abstention |
 | Brain | `apps/odys-brain/` | detection, competing hypotheses, bounded read-only investigation, sealed decisions |
-| Governance | `ops/factory/v2/governance.py`, `ops/factory/v2/connector/` | policy verdicts on proposed actions; the executor stays disabled |
+| Governance | `ops/factory/v2/governance.py`, `ops/factory/v2/connector/` | policy verdicts on proposed actions |
 | Evaluator | `ops/factory/v2/` (`brain_scorecard.py`, `decision_eval*.py`, `tools/episode_science.py`) | judges detection, diagnosis, action and recovery against the truth |
 | Mission Control | `apps/odys-mission-control/` (Go, React) | two read-only servers and a web interface; every response carries a data-state label |
 | Contracts | `contracts/` | JSON Schemas and seal rules for features, scores, decisions and traces |
-
-## What is verified, experimental or private
-
-| Capability | State | How it is established |
-|---|---|---|
-| Install and run the Mission Control demonstration from a clone | Verified | run in a fresh clone with an empty home directory ([quick start](docs/QUICKSTART.md)) |
-| Public test profile `./odys check --profile export` | Verified | 7,420 tests pass in a fresh clone with the pinned model runtime installed, the same in three consecutive full runs; without the runtime the model-contract item is `NOT RUN` and 7,409 pass ([details](docs/DEVELOPMENT.md#measured-result)) |
-| Deterministic world generation from a seed | Verified | arena world-generation tests |
-| Brain-safe projection with no ground-truth fields | Verified | arena leakage tests; Brain input guard tests |
-| Brain decisions: OBSERVE or SHADOW only, sealed, every claim linked to evidence | Verified | Brain and contract tests on synthetic fixtures |
-| Governance: decision TTL, deduplication, token buckets, blast radius, cooldown, human approval; executor never constructed | Verified | governance and connector tests |
-| Independent evaluation reads the truth only after decisions are sealed | Verified | evaluator tests on synthetic fixtures |
-| Mission Control: two origins, closed label set, the label `LIVE` never emitted | Verified | Mission Control Go tests |
-| Live observation of a running episode | Experimental | implemented and offline-tested; no evaluated live run is reported |
-| 5-second Brain telemetry plane | Experimental | opt-in; offline-tested |
-| Model scoring | Private | needs the frozen model artifacts, which are not published; the public code abstains with `UNAVAILABLE` |
-| Results of recorded lab episodes | Private | sealed evidence is not published; see [docs/EVALUATION.md](docs/EVALUATION.md) |
-| Live remediation, a learning loop, lab worlds larger than about 25 services | Planned | blocked by project rule or not implemented |
-| macOS, Windows, hosted Mission Control | Unsupported | |
-
-## Screenshots
-
-All screenshots show the public demonstration (`./odys demo`), which runs on **synthetic** records; each view
-carries its SYNTHETIC label. No lab evidence is shown.
-
-| | |
-|---|---|
-| [![World perspective: a generated service world with a synthetic fault window](docs/images/mission-control-world.png)](docs/images/mission-control-world.png) | [![ODYS Replay: the Brain's sealed investigation of a synthetic incident](docs/images/mission-control-replay.png)](docs/images/mission-control-replay.png) |
-| **World.** A generated service world and its error symptoms over the episode timeline. | **Replay.** The Brain's sealed decisions on one incident: hypotheses, evidence, recommendation (SHADOW, never executed). |
-| [![Brain perspective: the Brain-safe telemetry matrix](docs/images/mission-control-brain.png)](docs/images/mission-control-brain.png) | [![AI Observability: six SHADOW model streams with scores and abstentions](docs/images/mission-control-models.png)](docs/images/mission-control-models.png) |
-| **Brain.** What the Brain may see: Brain-safe metrics, logs, traces and events, with no ground truth. | **Models.** The six frozen SHADOW streams of a synthetic episode: per stream, its records (or `NO_RECORD`), its parity status and why it did not score. |
-| [![Evaluator origin: independent evaluation of the synthetic episode](docs/images/mission-control-evaluator.png)](docs/images/mission-control-evaluator.png) | |
-| **Evaluator.** The separate, authenticated evaluator origin: episode science for the synthetic episode (the experiment worked; it is refused as a scientific sample). The demo loads no decision-evaluation records, and the panel says so. | |
 
 ## Quick start
 
@@ -128,14 +100,92 @@ On Linux with Python 3.12, Git, Go 1.24 (or 1.21 or newer) and Node 22.12 or new
 
 ```bash
 git clone https://github.com/psekashyap/odys.git && cd odys
-./odys setup --check     # prerequisites, with the version found
+./odys setup --check     # every prerequisite, with the version found and what to do when one is missing
 ./odys setup             # web dependencies and Go modules (network access once)
 ./odys demo              # Mission Control: http://127.0.0.1:8740 (Brain-safe), http://127.0.0.2:8741 (evaluator)
 ./odys ui down           # stop it
 ```
 
-The demonstration needs no Kubernetes cluster, no keys and no private data. Its records are synthetic and labelled as
-such. [docs/QUICKSTART.md](docs/QUICKSTART.md) explains what you see and how to troubleshoot.
+The demonstration needs no Kubernetes cluster, no keys and no private data. Its records are synthetic and labelled
+as such. [docs/QUICKSTART.md](docs/QUICKSTART.md) explains what you see and how to troubleshoot.
+
+### Local Kubernetes environment
+
+With Docker, kind and kubectl installed:
+
+```bash
+./odys local up          # one bounded, disposable kind cluster (odys-local) with its own kubeconfig
+./odys local status      # ownership, limits, session
+./odys local run F03     # plans one scenario with a seed chosen for you; today it then stops and exits 5
+./odys local run --all   # plans all 14 as one campaign, each with its own seed; lists what blocks execution
+./odys local down        # verifies that ODYS created the cluster, then deletes it
+```
+
+`local up` needs no approval record and never touches a cluster it did not create or your `~/.kube/config`.
+Every command takes `--json` and has documented exit codes, so it can be scripted.
+
+How far each command has been verified:
+
+| Command | Verified on a real system | Verified in tests only |
+|---|---|---|
+| `./odys setup`, `./odys demo`, `./odys check` | yes: fresh clone on Linux | |
+| `./odys local up`, `status`, `down` | **no** | against a simulated Docker, kind and kubectl: creation, caps, ownership, refusals, teardown |
+| `./odys local run` (planning and seeds) | **no** | seed allocation and plan records, including concurrent and killed processes |
+| `./odys local run` (executing a scenario) | **not implemented**: it stops after planning and exits 5 | |
+
+[docs/LOCAL.md](docs/LOCAL.md) has the installation notes for Linux and macOS, the safety rules and the open
+verification steps.
+
+### Seeds, and reproducing a world
+
+A seed fixes a generated world, and you never have to manage one. `./odys local run F03` takes the next seed of that
+scenario's stream, reserves it for the running command and records it in a sealed plan together with everything else
+that determines the world: the world regime and profile, the source revision of the generator, and the limits.
+`./odys local run F03 --seed 588` plans the world of a seed you name instead, on any cluster.
+
+A seed is derived from the cluster identity, the scenario and an index, before any world exists, so it cannot depend
+on an outcome. Reservation and consumption are atomic under one lock; a consumed seed is never allocated again; a
+deliberate repeat is recorded as a reproduction, never as a new sample. This is the Factory's seed stream, reused
+unchanged. Because execution is blocked, no seed is consumed today: a plan releases its seed again.
+[docs/LOCAL.md](docs/LOCAL.md#seeds) describes the lifecycle.
+
+## What works and what does not
+
+| Capability | State | How it is established |
+|---|---|---|
+| Install and run the Mission Control demonstration from a clone | Verified | run in a fresh clone with an empty home directory ([quick start](docs/QUICKSTART.md)) |
+| Public test profile `./odys check --profile export` | Verified at the v0.1 export commit | 7,420 tests passed in a fresh clone with the pinned model runtime, in three consecutive runs ([details](docs/DEVELOPMENT.md#measured-result)). Tests added since are listed there. A baseline run on 2026-12-03 without `/usr/bin/ssh-keygen` passed 12 items with 7,613 tests and could not run `m5-gate` |
+| Deterministic world generation from a seed | Verified | arena world-generation tests |
+| Brain-safe projection with no ground-truth fields | Verified | arena leakage tests; Brain input guard tests |
+| Brain decisions: OBSERVE or SHADOW only, sealed, every claim linked to evidence | Verified | Brain and contract tests on synthetic fixtures |
+| Governance: decision TTL, deduplication, token buckets, blast radius, cooldown, human approval | Verified | governance and connector tests |
+| Independent evaluation reads the truth only after decisions are sealed | Verified | evaluator tests on synthetic fixtures |
+| Mission Control: two origins, closed label set, the label `LIVE` never emitted | Verified | Mission Control Go tests |
+| Local cluster lifecycle: `./odys local up`, `status`, `down` | Implemented, not verified on a real runtime | 44 tests on a simulated runtime, including interrupted and failed starts; [open steps](docs/LOCAL.md#verification-still-to-do) |
+| Automatic seed allocation, explicit seeds, reservation, consumption, plan records | Implemented and tested; never exercised by a real run | 34 tests, including concurrent allocation across processes, killed processes and re-derivation of recorded seeds |
+| Running a fault scenario from this repository (`./odys local run`) | **Blocked: 0 of 14** | each scenario's blockers are in [docs/SCENARIOS.md](docs/SCENARIOS.md) |
+| Running a fault scenario on the Factory lab | Private | needs the operator's release build and approval records |
+| Live observation of a running episode | Experimental | implemented and offline-tested; no evaluated live run is reported |
+| Model scoring | Private | needs the frozen model artifacts, which are not published; the public code abstains with `UNAVAILABLE` |
+| Automatic application remediation | **Off; 0 of 14 scenarios verified** | [remediation capability](docs/SCENARIOS.md#remediation-capability) |
+| macOS | **Not verified.** The `odys` entry point and the local cluster commands avoid Linux-only tools; the demonstration has not been tried there | [docs/LOCAL.md](docs/LOCAL.md#installing-the-prerequisites) |
+| Windows, hosted Mission Control, lab worlds larger than about 25 services | Unsupported | |
+
+## What is automated
+
+| Step | Automated | By |
+|---|---|---|
+| World generation, fault injection, fault removal, cleanup, world destruction | yes, on a Factory lab | the arena executor |
+| Telemetry capture and the Brain-safe projection | yes | the arena executor |
+| Model scoring (SHADOW) | yes, with the private artifacts; otherwise an explicit abstention | the model streams |
+| Detection, hypotheses, investigation, a sealed decision | yes | the Brain |
+| A verdict on the recommended action | yes | governance |
+| **Executing** the recommended action | **no** | nothing: the mode is OBSERVE on every product path |
+| Evaluation against the ground truth | yes, after the decisions are sealed | the evaluator |
+| Starting a Factory experiment, approving a release, a lab scope or a scenario budget | no | the human operator |
+
+Removing an injected fault is experiment safety, done by the executor. It is never counted as remediation by the
+Brain.
 
 ## How detection and decisions work
 
@@ -147,43 +197,77 @@ such. [docs/QUICKSTART.md](docs/QUICKSTART.md) explains what you see and how to 
 3. **Brain (OBSERVE).** The Brain detects symptoms with fixed thresholds against the opening baseline, forms competing
    hypotheses (error rate, latency, pod crash, bad deployment, database lock contention, cache, object-store and
    queue-consumer slowdowns, resource saturation), and runs a bounded, read-only investigation: at most 5 rounds,
-   15 queries and 30 seconds. Its decision recommends an action, refuses, or finds no action needed, and every claim
-   cites evidence items by source hash and JSON pointer. Admitted model scores are cited as context but carry no
-   decision weight.
-4. **Governance.** Each recommended action is checked against explicit rules. An allowed action goes to an executor
-   stand-in that refuses and counts its own construction.
+   15 queries and 30 seconds. Its decision recommends at most one action (restart, scale, rollback or escalation to a
+   human), refuses, or finds no action needed, and every claim cites evidence items by source hash and JSON pointer.
+   Admitted model scores are cited as context but carry no decision weight.
+4. **Governance.** Each recommended action is checked against explicit rules; rollback and load shedding also need a
+   human approval record. An allowed action goes to an executor stand-in that refuses and counts its own
+   construction.
 5. **Evaluation.** After the decisions are sealed, the evaluator reads the ground truth and judges detection delay,
    root cause, action or justified inaction, policy compliance and recovery.
 
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Safety and governance
+## Mission Control
 
-- Every live experiment needs human approval records with expiry: a release authorization for the exact executor
-  build and a lab scope naming the cluster, plus a scenario budget when a catalog campaign runs. The top-level `odys`
-  command never authorizes or launches anything. The Factory command (`ops/factory/v2/bin/odys factory run`) starts an
-  episode only when those records verify, and its `--authorize` flag records that one invocation as the operator's
-  bounded authorization for exactly one episode on a Factory-owned lab ([details](docs/SAFETY.md#human-authority-over-experiments)).
-- The arena executor is the only Kubernetes writer, under a single-writer lock, a STOP latch, an independent resource
-  guard that checks every 15 seconds, and a host capacity gate. Cleanup and world destruction always run; a failed
-  cleanup fails the run and stops a campaign.
-- Application remediation is off. Governance limits are demonstration defaults, approvals are files rather than
-  signatures, and the executor is never built. Experiment-safety restoration (removing the injected fault) stays on.
+Mission Control is a read-only web interface over two servers on separate loopback origins: one serves only what
+the Brain and the models were allowed to see, the other serves the evaluator's records and requires a session token
+(`./odys ui token`). `./odys demo` serves synthetic records; `./odys ui up <post-seal dir>` serves the records of a
+replayed episode. Every response carries one data-state label (`SYNTHETIC`, `REPLAY`, `SHADOW`,
+`LIVE_NOT_VERIFIED`, `UNAVAILABLE` or `NOT_IMPLEMENTED`), and the interface never upgrades it.
+[apps/odys-mission-control/README.md](apps/odys-mission-control/README.md) describes the servers.
+
+All screenshots below show the public demonstration, which runs on **synthetic** records; each view carries its
+`SYNTHETIC` label. No lab evidence is shown.
+
+| | |
+|---|---|
+| [![World perspective: a generated service world with a synthetic fault window](docs/images/mission-control-world.png)](docs/images/mission-control-world.png) | [![ODYS Replay: the Brain's sealed investigation of a synthetic incident](docs/images/mission-control-replay.png)](docs/images/mission-control-replay.png) |
+| **World.** A generated service world and its error symptoms over the episode timeline. | **Replay.** The Brain's sealed decisions on one incident: hypotheses, evidence, recommendation (SHADOW, never executed). |
+| [![Brain perspective: the Brain-safe telemetry matrix](docs/images/mission-control-brain.png)](docs/images/mission-control-brain.png) | [![AI Observability: six SHADOW model streams with scores and abstentions](docs/images/mission-control-models.png)](docs/images/mission-control-models.png) |
+| **Brain.** What the Brain may see: Brain-safe metrics, logs, traces and events, with no ground truth. | **Models.** The six frozen SHADOW streams of a synthetic episode: per stream, its records (or `NO_RECORD`), its parity status and why it did not score. |
+| [![Evaluator origin: independent evaluation of the synthetic episode](docs/images/mission-control-evaluator.png)](docs/images/mission-control-evaluator.png) | |
+| **Evaluator.** The separate, authenticated evaluator origin: episode science for the synthetic episode (the experiment worked; it is refused as a scientific sample). The demo loads no decision-evaluation records, and the panel says so. | |
+
+## Safety model
+
+- **Two ways to get a cluster, kept apart.** The local environment creates only its own bounded, disposable cluster
+  and can run no experiment. A Factory lab needs human approval records with expiry: a release authorization for the
+  exact executor build, a lab scope naming the cluster, and a scenario budget for a catalog campaign. A local session
+  is not such a record, and the Factory does not accept it.
+- **Who can start an experiment.** The top-level `odys` command never authorizes or launches one. The Factory command
+  (`ops/factory/v2/bin/odys factory run`) starts an episode only when the approval records verify. Its `--authorize`
+  flag records that invocation, by the operating-system account that ran it, as the bounded authorization for exactly
+  one episode on a Factory-owned lab; it is not a separate human review, and the record says so
+  ([details](docs/SAFETY.md#human-authority-over-experiments)).
+- **Bounded experiments.** The arena executor is the only Kubernetes writer, under a single-writer lock, a STOP latch,
+  an independent resource guard that checks every 15 seconds, and a host capacity gate. Cleanup and world destruction
+  always run; a failed cleanup fails the run and stops a campaign.
+- **No application remediation.** It is off at every layer. Executor code exists in the repository behind separate,
+  explicit switches and is not reachable from `odys`
+  ([where "off" is enforced](docs/SCENARIOS.md#where-off-is-enforced)).
+- **What is not claimed.** Approval records are protected by file permissions, ownership and location, not by
+  signatures. Nothing verifies which person typed a command.
 
 [docs/SAFETY.md](docs/SAFETY.md) lists every control, its code and its limits.
 
-## Testing and reproducibility
+## Scientific method
 
-`./odys check --profile export` runs the public test profile: the product checks plus every Go package of the arena
-module, with refusing stand-ins for `kubectl`, `docker` and `kind`, the Go module proxy off and nothing written outside
-its output directory. Tests that need private lab evidence, the model artifacts or the private Git history are
-declared `UNAVAILABLE` by exact test id, with a reason, and are never counted as passed.
-[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains the profile and its declarations.
+- The truth of an episode is sealed before the fault is injected, and read only after the Brain's decisions are
+  sealed. Every truth read is logged before the file is opened.
+- The Brain and the models see data only up to their decision cutoff; evidence citations are verified by hash.
+- A model that cannot score abstains with a reason. An abstention is never counted as a miss or a pass.
+- Whether an experiment worked and whether it may be used as a scientific sample are two separate answers. The
+  qualification protocol is proposed, not adopted, so every episode today is refused as a sample, and none is
+  eligible for training.
+- The evaluator's rule modules are pinned by SHA-256; a change to how results are judged shows as a changed pin and
+  needs its own adoption.
+- The sealed records of the Factory, the Brain and the live observer are published atomically: a reader sees no file
+  or the whole record, an existing record is never replaced, and the hash the Factory records for one is the hash of
+  the stored file ([what is and is not guaranteed, and the writers not yet converted](docs/SAFETY.md#record-integrity)).
 
-The GitHub Actions workflow runs the same profile with the pinned model runtime installed, and a second job runs the
-Mission Control web unit tests, typecheck, lint and production build.
-
-World specifications are reproducible from their seed. Runtime telemetry is not byte-identical across hosts.
+[docs/EVALUATION.md](docs/EVALUATION.md) describes the method, its denominators and what the private records do and
+do not show.
 
 ## Evaluation results
 
@@ -191,15 +275,39 @@ No result of a recorded lab episode is published or reproducible from this repos
 sealed evidence is private, the evaluation is retrospective and not blind, and no episode qualifies as a scientific
 sample. What this repository establishes is that the code behaves as its tests describe:
 
-| Measured on 2026-11-27, fresh clone, empty home directory | Result |
+| Measured on 2026-11-27 at the v0.1 export commit, fresh clone, empty home directory | Result |
 |---|---|
 | Product items of `./odys check --profile export` | all 12 pass, 1,684 tests, with the pinned model runtime installed (`./odys setup --models`); without it the model-contract item is `NOT RUN` and the other 11 pass with 1,673 tests |
 | Arena module (`arena-go` item) | 5,736 tests pass in each of four full runs ([details](docs/DEVELOPMENT.md#measured-result)) |
 | Declared unavailable, never counted as passed | 5 items, 4 commands and 73 tests that need private evidence, research records or Git history |
 | Mission Control demonstration | 45 records verified by the servers, 0 refused |
 
-[docs/EVALUATION.md](docs/EVALUATION.md) describes the evaluation method, its denominators and what the private
-records do and do not show.
+## Testing and reproducibility
+
+`./odys check --profile export` runs the public test profile: the product checks plus every Go package of the arena
+module, with refusing stand-ins for `kubectl`, `docker` and `kind`, the Go module proxy off and nothing written
+outside its output directory. Tests that need private lab evidence, the model artifacts or the private Git history
+are declared `UNAVAILABLE` by exact test id, with a reason, and are never counted as passed.
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains the profile and its declarations.
+
+The GitHub Actions workflow (`.github/workflows/odys-check.yml`) runs on pull requests to the integration branch
+`release/v0.1-rc1` and on pushes to it. It runs the same profile with the pinned model runtime installed, and a
+second job runs the Mission Control web unit tests, typecheck, lint and production build. It only reads the
+repository: it holds no secrets and deploys nothing. It has not yet run on GitHub.
+
+Three levels of evidence are kept apart in this repository:
+
+- **Offline verification**: the tests above, with refusing stand-ins for the container runtime and the cluster. This
+  is what `./odys check` and CI establish, and all that is claimed for the local cluster commands today.
+- **Live verification**: a real container runtime, cluster or lab. The local cluster lifecycle and the release builder
+  have not been run live from this repository's current state ([LOCAL.md](docs/LOCAL.md#verification-still-to-do),
+  [SAFETY.md](docs/SAFETY.md#what-the-release-check-verifies-about-its-inputs)).
+- **Release adoption**: a release built by `tools/day9/release/portable-check.sh`, accepted by
+  `release_proof.py candidate`, its installed executables matched by `release_proof.verify`, and authorized by a
+  human. A passing build or check is not an adoption. The release builder has not yet produced a release from a
+  reviewed commit, so nothing built by it has been adopted.
+
+World specifications are reproducible from their seed. Runtime telemetry is not byte-identical across hosts.
 
 ## Tech stack
 
@@ -217,6 +325,8 @@ records do and do not show.
 | Document | For |
 |---|---|
 | [docs/QUICKSTART.md](docs/QUICKSTART.md) | installation and the first demonstration |
+| [docs/LOCAL.md](docs/LOCAL.md) | the local Kubernetes environment: install, commands, safety rules, limits |
+| [docs/SCENARIOS.md](docs/SCENARIOS.md) | the 14 scenarios: what can be executed, and the remediation capability of each |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | components, telemetry, models and the Brain |
 | [docs/SAFETY.md](docs/SAFETY.md) | governance, permissions and automation boundaries |
 | [docs/EVALUATION.md](docs/EVALUATION.md) | evaluation method, results and their limits |
@@ -226,18 +336,26 @@ records do and do not show.
 
 ## Limitations and roadmap
 
+- **Scenarios.** None of the 14 runs from this repository. On the Factory lab, 12 of the 14 are supported on the
+  pinned release (a private build, not distributed); the other two need a new release. No configuration has completed
+  all 14.
+- **Local environment.** Not verified on a real container runtime. Its default limits are below what the smallest
+  generated world needs, and the worlds of the two independent compounds do not fit a 16 GiB machine at all
+  ([capacity](docs/LOCAL.md#limits-of-the-local-profile-and-what-a-scenario-needs)).
+- **Seeds.** A locally allocated seed is a candidate: it is not judged against the scenario until the planner
+  generates its world, which is part of what is blocked.
 - **Lab.** Linux only, one world at a time, small worlds of about 15 to 25 services. The generator can describe
   worlds of up to 200 services; running them in the lab is roadmap work.
-- **Scenarios.** 12 of the 14 catalog scenarios are supported on the pinned lab release (a private build, not
-  distributed); the other two need a new release.
 - **Models.** The model artifacts are private, so the public code abstains. No detection rate or accuracy is claimed
   for any model or for the Brain.
 - **Evaluation.** No episode is a qualified scientific sample: the qualification protocol is proposed, not adopted.
-- **Remediation.** Blocked by rule until it is implemented, proven in a supervised test and separately authorized.
+- **Remediation.** Blocked by rule until it is implemented end to end, proven in a supervised test and separately
+  authorized.
 - **Mission Control.** Loopback only; no operator approval screen; a hosted deployment is not supported.
 
-Roadmap items, without dates: an evaluated live-observed episode on the pinned release, larger lab worlds, a
-prospective qualification protocol, and a supervised remediation test after the operator authorizes one.
+Roadmap items, without dates: a release procedure for a public executor build and a reviewed local admission path, so
+that scenarios run on the local cluster; a smaller world regime for laptops; an evaluated live-observed episode;
+a prospective qualification protocol; and a supervised remediation test after the operator authorizes one.
 
 ## License
 

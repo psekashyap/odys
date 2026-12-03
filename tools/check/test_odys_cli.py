@@ -39,7 +39,8 @@ class Cli(unittest.TestCase):
         self.env = dict(os.environ, PATH=self.shims + os.pathsep + os.environ.get('PATH', ''), KUBECONFIG=os.path.join(self.d, 'no-kubeconfig'),
                         ODYS_FACTORY_STORE=self.store, HOLD_FILES=os.path.join(self.d, 'no-hold'), ODYS_HEAVY_LOCK=os.path.join(self.d, 'no-heavy-lock'),
                         ODYS_REPLAY_ROOT=os.path.join(self.d, 'replay'), ODYS_REQUALIFY_ROOT=os.path.join(self.d, 'requalify'),
-                        ODYS_DEMO_HOME=os.path.join(self.d, 'demo'), ODYS_STATE=os.path.join(self.d, 'mc-state'))
+                        ODYS_DEMO_HOME=os.path.join(self.d, 'demo'), ODYS_STATE=os.path.join(self.d, 'mc-state'),
+                        ODYS_LOCAL_HOME=os.path.join(self.d, 'local-home'))
         for k in ('ODYS_FACTORY_SG', 'ODYS_FACTORY_OPS', 'ARENA_BRAIN_PLANE_5S', 'HOLD_DOCKER_ANCESTOR', 'SHELLOPTS'):
             self.env.pop(k, None)
 
@@ -77,13 +78,113 @@ class Cli(unittest.TestCase):
         time.sleep(0.3)
         return p
 
+    # ------------------------------------------------------------------------------------------------ the local environment
+    def test_local_run_starts_nothing_and_reports_the_blockers_of_all_fourteen_scenarios(self):
+        rc, out = self.odys('local', 'run', '--all', '--json')
+        self.assertEqual(rc, 5, out)                                           # blocked: not available in this checkout
+        r = json.loads(out)
+        self.assertEqual((r['status'], r['executed'], len(r['scenarios'])), ('BLOCKED', 0, 14))
+        self.assertEqual(r['counts']['BLOCKED_BY_DEPENDENCY'], 14)
+        self.assertEqual((r['mode'], r['automatic_remediation']), ('OBSERVE', False))
+        rc, out = self.odys('local', 'run', 'F03')
+        self.assertEqual(rc, 5, out)
+        self.assertIn('BLOCKED_BY_DEPENDENCY', out)
+        rc, out = self.odys('local', 'run', 'F03', '--seed', '588', '--json')
+        self.assertEqual(rc, 5, out)
+        row = json.loads(out)['scenarios'][0]
+        self.assertEqual((row['seed'], row['executed']), (None, False), 'without a local cluster no seed is reserved, and none is consumed')
+        self.assertIn('no local cluster exists', row['seed_status'])
+        self.assertEqual(self.shim_calls(), [], 'run never calls docker, kind or kubectl')
+        self.assertFalse(os.path.exists(self.env['ODYS_LOCAL_HOME']), 'and writes nothing while there is no local cluster')
+
+    def test_local_status_and_down_are_read_only_when_nothing_was_created(self):
+        rc, out = self.odys('local', 'status', '--json')
+        self.assertEqual(rc, 0, out)
+        s = json.loads(out)
+        self.assertEqual((s['status'], s['session'], s['automatic_remediation']), ('ABSENT', None, False))
+        self.assertEqual(s['kubeconfig'], os.path.join(self.env['ODYS_LOCAL_HOME'], 'kubeconfig'), 'its own kubeconfig, never ~/.kube/config')
+        rc, out = self.odys('local', 'down', '--json')
+        self.assertEqual((rc, json.loads(out)['status']), (0, 'ALREADY_ABSENT'), out)
+        self.assertEqual(self.shim_calls(), [])
+        self.assertFalse(os.path.exists(self.env['ODYS_LOCAL_HOME']))
+
+    def test_local_up_refuses_without_a_container_runtime_and_says_what_to_do(self):
+        """Here docker, kind and kubectl are stand-ins that fail: `up` must stop at its checks, exit 3 and create no cluster."""
+        rc, out = self.odys('local', 'up', '--json')
+        self.assertEqual(rc, 3, out)
+        r = json.loads(out)
+        self.assertEqual(r['status'], 'REFUSED')
+        self.assertIn('container_runtime', r['reason'])
+        self.assertIn('Do: ', r['reason'])
+        self.assertEqual([c.split()[:2] for c in self.shim_calls()], [['docker', 'info']], 'nothing but the read-only runtime probe was called')
+        self.assertEqual(os.listdir(os.path.join(self.env['ODYS_LOCAL_HOME'], 'sessions')), [], 'no session is issued for a refused start')
+
+    def test_local_takes_only_its_own_options_and_its_own_cluster_name(self):
+        for args in (['local'], ['local', 'launch'], ['local', 'up', '--authorize'], ['local', 'up', '--cpu', '4'], ['local', 'up', '--cpus=4'],
+                     ['local', 'run', '--al'], ['local', 'run', 'F03', 'F04'], ['local', 'run', '../x'], ['local', 'run'], ['local', 'run', 'F03', '--all'],
+                     ['local', 'down', '--force'], ['local', 'status', 'extra'], ['local', 'up', '--context', 'prod'], ['local', 'up', '--remediate'],
+                     ['local', 'run', 'F03', '--seed'], ['local', 'run', 'F03', '--seed', '12x'], ['local', 'run', 'F03', '--seed', '-5'],
+                     ['local', 'run', 'F03', '--seed=5'], ['local', 'run', '--all', '--seed', '5'], ['local', 'run', 'F03', '--reuse-seed'],
+                     ['local', 'run', 'F03', '--seed', '9223372036854775808'], ['local', 'run', 'F03', '--seed', '007'], ['local', 'up', '--seed', '5']):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+        for name in ('prod', 'odys-factory', 'kind-odys-local', 'odys-local-TOO-LONG-A-SUFFIX'):
+            for sub in ('up', 'status', 'down'):
+                with self.subTest(name + ' ' + sub):
+                    rc, out = self.odys('local', sub, env=dict(self.env, ODYS_LOCAL_CLUSTER=name))
+                    self.assertEqual(rc, 64, out)
+                    self.assertIn('odys-local', out)
+        self.assertEqual([c for c in self.shim_calls() if not c.startswith('docker info')], [], 'no other cluster name reaches kind or kubectl')
+
+    def test_the_local_home_is_never_inside_a_store_or_this_repository(self):
+        self.init_store()
+        for place in (os.path.join(self.store, 'local'), os.path.join(REPO, 'local-home')):
+            for sub in ('up', 'status', 'run', 'down'):
+                with self.subTest(place + ' ' + sub):
+                    rc, out = self.odys('local', sub, *(['--all'] if sub == 'run' else []), env=dict(self.env, ODYS_LOCAL_HOME=place))
+                    self.assertEqual(rc, 64, out)
+                    self.assertIn('the local home (ODYS_LOCAL_HOME)', out)
+            self.assertFalse(os.path.exists(place))
+
+    def test_a_hold_stops_local_up_and_leaves_the_read_only_commands(self):
+        hold = os.path.join(self.d, 'HOLD')
+        open(hold, 'w').close()
+        env = dict(self.env, HOLD_FILES=hold)
+        rc, out = self.odys('local', 'up', env=env)
+        self.assertEqual(rc, 9, out)
+        self.assertEqual(self.shim_calls(), [])
+        self.assertEqual(self.odys('local', 'status', env=env)[0], 0)
+        self.assertEqual(self.odys('local', 'down', env=env)[0], 0)
+        self.assertEqual(self.odys('local', 'run', '--all', env=env)[0], 5)
+
+    def test_the_heavy_lock_is_created_and_taken_on_a_fresh_host(self):
+        """The defect: with no lock file yet, a heavy command ran without the lock. Now the file is created, and the command
+        waits for whoever holds it."""
+        lock = self.env['ODYS_HEAVY_LOCK']
+        self.assertFalse(os.path.exists(lock))
+        rc, out = self.odys('check', '--only', 'imports', '--profile', 'export')
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(os.path.isfile(lock), 'the first heavy command creates the lock file')
+        fd = os.open(lock, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            p = subprocess.Popen(['bash', ODYS, 'check', '--only', 'imports', '--profile', 'export'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 text=True, env=self.env, cwd=self.d)
+            self.addCleanup(lambda: (p.poll() is None and p.kill(), p.wait()))
+            time.sleep(3)
+            self.assertIsNone(p.poll(), 'the second heavy command waits while the lock is held')
+        finally:
+            os.close(fd)                                                       # releases the lock
+        self.assertEqual(p.wait(timeout=120), 0, p.stdout.read())
+
     # ------------------------------------------------------------------------------------------------ what there is
     def test_help_names_every_command_and_an_unknown_command_is_a_usage_error(self):
         rc, out = self.odys('help')
         self.assertEqual(rc, 0)
         for word in ('odys doctor', 'odys status', 'odys scenarios', 'odys plan', 'odys replay', 'odys evaluate science', 'odys evaluate models',
                      'odys evaluate replay', 'odys report', 'odys govern', 'odys ui', 'odys check', 'odys m5', 'odys setup', 'odys demo',
-                     'odys lab', 'odys package'):
+                     'odys lab', 'odys package', 'odys local up', 'odys local status', 'odys local run', 'odys local down'):
             self.assertIn(word, out)
         self.assertIn('There is no `authorize` and no `launch` here', out)
         for bad in ('launch', 'authorize', 'go', 'run', 'execute', 'remediate'):

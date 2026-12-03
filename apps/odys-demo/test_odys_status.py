@@ -295,7 +295,8 @@ class Guard(Store):
             rq.busy_processes = real
 
     def test_the_heavy_scan_leaves_out_only_its_own_process(self):
-        p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', 'a line that names odys_status and runs go test ./...'])
+        p = subprocess.Popen(['python3', '-c', 'import time; time.sleep(60)', 'a line that names odys_status and runs go test ./...'],
+                             executable=sys.executable)   # a short argv[0]: the scan keeps 100 characters of a line
         try:
             seen = False
             for _ in range(50):
@@ -415,7 +416,7 @@ def host(avail=60.0, balloon_now=0.0, disk=120.0):
 
 class Host(Store):
     def adopt(self):
-        policy = am.adopted_policy(core.env(), os.path.join(self.d, 'policy-store'))      # floors: 51 GiB memory, 50 GiB disk
+        policy = am.adopted_policy(core.env(), os.path.join(self.d, 'policy-store'))      # floors: 51 GiB memory, 6 GiB disk (the candidate default)
         self.put('POLICY-SYNTHETIC.ADOPTED.json', policy)
         return policy
 
@@ -428,7 +429,8 @@ class Host(Store):
     def test_the_host_block_is_the_factorys_own_gate_on_one_sample(self):
         policy = self.adopt()
         for name, sample in (('a settled host', host()), ('an inflated balloon', host(balloon_now=3.0)), ('low memory', host(avail=20.0)),
-                             ('low disk', host(disk=37.4)), ('all three', host(avail=20.0, balloon_now=3.0, disk=10.0))):
+                             ('low disk', host(disk=5.9)), ('all three', host(avail=20.0, balloon_now=3.0, disk=5.0)),
+                             ('disk at the floor', host(disk=6.0))):
             with self.subTest(name):
                 before = digest(self.s)
                 s = st.collect(self.s, MARGIN, now=NOW, heavy=lambda: [], pins=(REV, IMG, 'on'), probe=lambda: sample)
@@ -437,9 +439,10 @@ class Host(Store):
                 g = hc.host_gate(policy, probe_fn=lambda: sample, sleep=lambda x: t.__setitem__(0, t[0] + 1e9), clock=lambda: t[0])
                 self.assertEqual((s['host']['meets_host_gate_now'], s['host']['reasons']), (g['samples'][0]['clean'], g['samples'][0]['reasons']))
                 self.assertEqual(s['host']['policy'], 'POLICY-SYNTHETIC.ADOPTED.json')
-                self.assertEqual(s['host']['meets_host_gate_now'], name == 'a settled host')
-        self.assertIn('disk free 10.0 GiB < host-gate floor 50 GiB', st.render(s))
-        self.assertIn('host gate         NOT MET now', st.render(s))
+                self.assertEqual(s['host']['meets_host_gate_now'], name in ('a settled host', 'disk at the floor'))
+                if name == 'all three':
+                    self.assertIn('disk free 5.0 GiB < host-gate floor 6 GiB', st.render(s))
+                    self.assertIn('host gate         NOT MET now', st.render(s))
 
     def test_a_policy_the_factory_would_refuse_is_reported_not_guessed(self):
         self.put('POLICY-SYNTHETIC.ADOPTED.json', {'policy_id': 'SYNTHETIC', 'limits': {}})

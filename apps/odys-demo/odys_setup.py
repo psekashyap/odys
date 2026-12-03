@@ -13,7 +13,8 @@ never creates an authorization record or a key. --check only reports. --offline 
 module cache only (npm --offline, GOPROXY=off).
 
 It prints the prerequisites first (python, git, go, node, npm, curl, flock: the version found, what is needed and, when
-it falls short, what to do), then the readiness, then the one truthful next step.
+it falls short, what to do; then the optional ones, zstd, ssh-keygen, docker, kind and kubectl, which DEMO does not
+need), then the readiness, then the one truthful next step.
 
 Readiness, one line per mode (DEMO also needs node, npm, curl and flock on PATH, Node at least the version package.json
 names, and a Go that is at least the toolchain go.mod names or finds it in the module cache: `odys demo` uses what is on
@@ -21,7 +22,8 @@ PATH, and offline Go cannot fetch a toolchain):
   DEMO       Mission Control on labelled synthetic records             `odys demo`
   REPLAY     Mission Control and replays on sealed evidence you hold   `odys replay`, `odys ui up <post-seal dir>`
   SHADOW     M1-M5 scoring in a replay: the pinned runtime and the private research custody (research/)
-  LAB        a local Factory lab: Docker, kind, kubectl and human authority records   `odys lab`
+  LOCAL      a disposable local kind cluster that odys owns: Docker, kind, kubectl      `odys local up`
+  LAB        a Factory lab: Docker, kind, kubectl and human authority records         `odys lab`
   LIVE       never prepared here: a live run needs the operator's fresh, bounded consent (`odys lab`)
 
     python3 -I -B apps/odys-demo/odys_setup.py [--check] [--offline] [--models] [--json]
@@ -148,7 +150,23 @@ def prerequisites(ts=None):
     row('curl', shutil.which('curl'), 'curl (the demo waits for both servers with it)',
         None if shutil.which('curl') else 'install curl (Ubuntu: sudo apt-get install curl)')
     row('flock', shutil.which('flock'), 'flock from util-linux (the demo builds and starts under the heavy lock)',
-        None if shutil.which('flock') else 'install util-linux (Ubuntu: sudo apt-get install util-linux)')
+        None if shutil.which('flock') else 'install util-linux (Ubuntu: sudo apt-get install util-linux; macOS: brew install flock)')
+    # Not needed by DEMO. Listed so that what needs them fails here, with a remedy, and not later with a traceback.
+    mac = sys.platform == 'darwin'
+
+    def optional(tool, need, remedy, path=None):
+        found = path if path and os.path.isfile(path) else shutil.which(tool)
+        rows.append({'tool': tool, 'found': found, 'need': need, 'ok': bool(found), 'optional': True, 'remedy': None if found else remedy})
+
+    optional('zstd', 'zstd (evidence packs of the 5-second telemetry plane: `odys replay`, and their tests in `odys check`)',
+             'install zstd (%s)' % ('brew install zstd' if mac else 'Ubuntu: sudo apt-get install zstd'))
+    optional('ssh-keygen', 'ssh-keygen at /usr/bin/ssh-keygen (signature checks of the model parity gate, and their tests in `odys check`)',
+             'install the OpenSSH client (%s)' % ('it ships with macOS' if mac else 'Ubuntu: sudo apt-get install openssh-client'),
+             path='/usr/bin/ssh-keygen')
+    for t, how in (('docker', 'Docker Desktop or Colima' if mac else 'Docker Engine (https://docs.docker.com/engine/install/)'),
+                   ('kind', 'brew install kind' if mac else 'kind 0.30 or newer (https://kind.sigs.k8s.io/)'),
+                   ('kubectl', 'brew install kubectl' if mac else 'kubectl (https://kubernetes.io/docs/tasks/tools/)')):
+        optional(t, '%s (the local cluster: `odys local up`)' % t, 'install ' + how)
     return rows
 
 
@@ -278,6 +296,7 @@ def readiness(ts=None):
     if have.get('node'):
         demo_missing += [x for x in [node_problem()] if x and x != 'node']
     custody = os.path.isfile(CUSTODY)
+    local_missing = [x for x in ('docker', 'kind', 'kubectl') if not shutil.which(x)]
     rows = [
         ('DEMO', not demo_missing, 'ready: `odys demo`' if not demo_missing else 'needs ' + ', '.join(demo_missing)),
         ('REPLAY', not demo_missing and os.path.isdir(store),
@@ -289,6 +308,9 @@ def readiness(ts=None):
          'needs ' + ', '.join(x for x, ok in (('the model runtime (odys setup --models)', have.get('model runtime')),
                                               ('the private research custody (research/; not in a public package)', custody)) if not ok)
          + '; without the custody model scoring refuses (UNAVAILABLE, no record), without the runtime the streams report NOT_SCOREABLE'),
+        ('LOCAL', not local_missing,
+         'tools present: `odys local up` creates a bounded, disposable kind cluster (odys-local); `odys local run --all` says what can '
+         'run there' if not local_missing else 'needs ' + ', '.join(local_missing) + ' (docs/LOCAL.md)'),
         ('LAB', not lab, 'tools present; authority and resources: `odys lab`' if not lab else 'needs ' + ', '.join(lab) + ' (and human authority records: `odys lab`)'),
         ('LIVE', False, 'never prepared by setup: a live run needs the operator\'s fresh, bounded consent (`odys lab`)'),
     ]
@@ -331,7 +353,8 @@ def main(argv=None):
         log('')
         log('Prerequisites (docs/QUICKSTART.md):')
         for r in pre:
-            log('  %-7s %-9s %s' % (r['tool'], 'ok' if r['ok'] else 'MISSING' if not r['found'] else 'CHECK', r['found'] or '-'))
+            log('  %-10s %-9s %s' % (r['tool'], 'ok' if r['ok'] else 'optional' if r.get('optional') else 'MISSING' if not r['found'] else 'CHECK',
+                                     r['found'] or '-'))
             if not r['ok']:
                 log('                    needed: %s' % r['need'])
                 log('                    do:     %s' % r['remedy'])
