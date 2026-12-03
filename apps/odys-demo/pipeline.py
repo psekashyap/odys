@@ -253,12 +253,35 @@ def select_view(evidence, e):
     return p, dict(rec, used='5s', cadence='5s', profile='BRAIN_5S', used_sha256=want, verified='SHA256_BEFORE_USE'), []
 
 
+DATA_STATES = ('LIVE', 'REPLAY', 'SYNTHETIC')
+
+
+def pack_data_state(index):
+    """The evidence pack's data_state. An index that names none is REPLAY (as score.py reads it); an index state that is not
+    one of DATA_STATES, or an episode entry that names a different one, is refused: never relabelled as REPLAY."""
+    ds = index.get('data_state', 'REPLAY')
+    if ds not in DATA_STATES:
+        raise SystemExit('refused: BRAIN-INDEX.json data_state %r is not one of %s' % (ds, ', '.join(DATA_STATES)))
+    bad = sorted(str(e.get('episode_id')) for e in index.get('episodes', []) if e.get('data_state', ds) != ds)
+    if bad:
+        raise SystemExit('refused: BRAIN-INDEX.json episode data_state differs from the pack data_state %s: %s' % (ds, ', '.join(bad)))
+    return ds
+
+
+def read_pack_data_state(evidence):
+    with open(os.path.join(evidence, 'brain', 'BRAIN-INDEX.json')) as f:
+        return pack_data_state(json.load(f))
+
+
 def seq_brain_side(evidence, out, episodes, sha, candidate_b1b2=False):
     """Stages 1-2 of run-seq. Reads <evidence>/brain only."""
     import odys_contracts as oc
     idx_path = os.path.join(evidence, 'brain', 'BRAIN-INDEX.json')
     with open(idx_path) as f:
         index = json.load(f)
+    ds_ = pack_data_state(index)
+    # the Brain's default is REPLAY and brain.py does not read it from the index: a non-REPLAY pack names it
+    b_state = [] if ds_ == 'REPLAY' else ['--data-state', ds_]
     rows = []
     for e in sorted(index['episodes'], key=lambda e: e['bytes']):
         ep = e['episode_id']
@@ -272,12 +295,11 @@ def seq_brain_side(evidence, out, episodes, sha, candidate_b1b2=False):
             print('brain   %s REFUSED %s' % (ep, vprob[0]), flush=True)
             continue
         if vrec['used'] == '5s':        # the 5 s file is not the index entry's file: bind by its verified digest
-            # score.py --index takes data_state from the index; with --sha256 it is passed (the Brain's is its default either way)
-            ds_ = index.get('data_state') if index.get('data_state') in ('LIVE', 'REPLAY', 'SYNTHETIC') else 'REPLAY'
+            # score.py --index takes data_state from the index; with --sha256 it is passed
             m_bind = ['--sha256', vrec['used_sha256'], '--data-state', ds_]
-            b_bind = ['--sha256', vrec['used_sha256']]
+            b_bind = ['--sha256', vrec['used_sha256']] + b_state
         else:
-            m_bind = b_bind = ['--index', idx_path]
+            m_bind, b_bind = ['--index', idx_path], ['--index', idx_path] + b_state
         rc_m, t_m = heavy([PY, '-I', '-B', 'apps/odys-models/score.py', '--brainview', view] + m_bind +
                           ['--episode-ref', ep, '--out', os.path.join(w, 'models')], os.path.join(w, 'models.log'))
         scores = os.path.join(w, 'models', 'scores')
@@ -413,13 +435,14 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False):
         raise SystemExit('refused: --out must be outside the repository')
     if os.path.exists(out) and os.listdir(out):
         raise SystemExit('refused: --out exists and is not empty (runs are write-once)')
+    ds_ = read_pack_data_state(evidence)
     os.makedirs(out)
     sha = git_sha()
     dirty = bool(subprocess.run(['git', '-C', REPO, 'status', '--porcelain'], capture_output=True, text=True).stdout.strip())
     rows = seq_brain_side(evidence, out, episodes, sha, candidate_b1b2)
     views = {r['episode_id']: view_summary(r['view']) for r in rows}
     with open(os.path.join(out, 'SUMMARY.brain.json'), 'w') as f:      # Brain plane: no truth
-        json.dump({'schema': 'odys.integration.brain-summary.v2', 'data_state': 'REPLAY', 'source_git_sha': sha,
+        json.dump({'schema': 'odys.integration.brain-summary.v2', 'data_state': ds_, 'source_git_sha': sha,
                    'dirty_tree': dirty, 'episodes': rows, 'views': views}, f, indent=1, sort_keys=True)
     gov, calls = seq_govern(out, rows)
     ev, summ = seq_evaluate(evidence, out, rows)
@@ -450,12 +473,15 @@ def run(evidence, out, episodes):
         raise SystemExit('refused: --out must be outside the repository')
     if os.path.exists(out) and os.listdir(out):
         raise SystemExit('refused: --out exists and is not empty (runs are write-once)')
+    ds_ = read_pack_data_state(evidence)
+    if ds_ != 'REPLAY':     # its Brain and model steps run with the REPLAY default: a pack in another state uses run-seq
+        raise SystemExit('refused: run (the run-2 regression path) takes REPLAY evidence packs only; this pack is %s: use run-seq' % ds_)
     os.makedirs(out)
     sha = git_sha()
     dirty = bool(subprocess.run(['git', '-C', REPO, 'status', '--porcelain'], capture_output=True, text=True).stdout.strip())
     rows = brain_side(evidence, out, episodes, sha)
     with open(os.path.join(out, 'SUMMARY.brain.json'), 'w') as f:      # Brain plane: no truth
-        json.dump({'schema': 'odys.integration.brain-summary.v1', 'data_state': 'REPLAY', 'source_git_sha': sha,
+        json.dump({'schema': 'odys.integration.brain-summary.v1', 'data_state': ds_, 'source_git_sha': sha,
                    'dirty_tree': dirty, 'episodes': rows}, f, indent=1, sort_keys=True)
     gov, calls = govern(out, rows)
     ev = evaluate(evidence, out, rows)
