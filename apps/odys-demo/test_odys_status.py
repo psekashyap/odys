@@ -295,7 +295,8 @@ class Guard(Store):
             rq.busy_processes = real
 
     def test_the_heavy_scan_leaves_out_only_its_own_process(self):
-        p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', 'a line that names odys_status and runs go test ./...'])
+        p = subprocess.Popen(['python3', '-c', 'import time; time.sleep(60)', 'a line that names odys_status and runs go test ./...'],
+                             executable=sys.executable)   # a short argv[0]: the scan keeps 100 characters of a line
         try:
             seen = False
             for _ in range(50):
