@@ -17,10 +17,15 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
-from v2 import common, host_capacity as hc, preflight, safety_policy  # noqa: E402
+sys.path.insert(0, HERE)
+from v2 import admission, common, factory_episode as fe, host_capacity as hc, preflight, safety_policy  # noqa: E402
+import test_v2_admission_modes as am  # noqa: E402
+import test_v2_factory_route as fr  # noqa: E402
+import test_v2_runner_go as rg  # noqa: E402
 
 T0 = 1795000000           # a fixed clock; the record is written at T0
 WORLD = dict(requested_memory_mib=11 * 1024, requested_cpu_milli=6000)   # a small-sparse world: 11 GiB, 6 CPUs requested
@@ -486,6 +491,147 @@ class Command(Base):
         rc, _, err = self.run_cli(*base, '--policy', os.path.join(self.store, 'absent.json'))
         self.assertEqual(rc, 2)
         self.assertFalse(os.path.exists(os.path.join(self.store, hc.BOOTSTRAP_DIR)))
+
+
+class HiddenTemporaries(Base):
+    """A writer killed before or after the link leaves its hidden temporary file `.<name>.<pid>.<random>.tmp` beside the
+    record (common.write_bytes_once). It is never read as a record: not as a first-world record and not as a measurement."""
+
+    def leftover(self, rel, name, data):
+        d = os.path.join(self.store, rel)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, '.%s.4242.deadbeef.tmp' % name), 'w') as f:
+            f.write(data)
+
+    def test_a_record_that_was_never_published_admits_nothing(self):
+        path, _ = self.write()
+        data = common.read_text(path)
+        os.unlink(path)                                      # killed before the link: only the complete temporary is left
+        self.leftover(hc.BOOTSTRAP_DIR, os.path.basename(path), data)
+        a = self.admit()
+        self.assertEqual(a['status'], hc.NOT_VERIFIED)
+        self.assertIn('no first-world bootstrap record', a['reason'])
+
+    def test_a_leftover_beside_the_published_record_changes_nothing(self):
+        path, _ = self.write()
+        for data in (common.read_text(path), '{"schema": '):  # complete (killed after the link) or partial (killed while writing)
+            with self.subTest(complete=data != '{"schema": '):
+                self.leftover(hc.BOOTSTRAP_DIR, os.path.basename(path), data)
+                self.assertEqual(self.admit()['status'], hc.VERIFIED)
+
+    def test_a_partial_leftover_does_not_stop_a_record_from_being_written(self):
+        self.leftover(hc.BOOTSTRAP_DIR, 'BOOTSTRAP-20261118T110640Z.json', '{"schema": ')
+        path, _ = self.write()
+        self.assertEqual(self.admit()['status'], hc.VERIFIED, os.path.basename(path))
+
+    def test_a_leftover_measurement_is_not_a_measurement(self):
+        self.leftover(hc.DIAGNOSTIC_DIR, 'EP-1.json', '{}')
+        _, doc = self.write()
+        self.assertEqual(doc['prior_diagnostics'], [])
+        self.assertEqual(self.admit()['status'], hc.VERIFIED)
+        self.leftover(hc.DIAGNOSTIC_DIR, 'EP-2.json', '{}')  # left after the record was written: still no measurement
+        self.assertEqual(self.admit()['status'], hc.VERIFIED)
+
+
+class OneLaunch(Base):
+    """A first-world record admits at most ONE launch. The runner GO records its use (record_bootstrap_use: write-once, so
+    of several concurrent uses exactly one succeeds); from then on the record admits no world and every further use, by a
+    resumed or repeated campaign too, is refused. A store with a calibration takes the normal path and records nothing."""
+
+    def use(self, episode='EP-1', now=T0 + 60):
+        return hc.record_bootstrap_use(self.store, self.policy, '/runs/%s/PLAN.json' % episode, episode, now=now)
+
+    def test_the_record_admits_one_launch(self):
+        self.write()
+        self.assertEqual(self.admit()['status'], hc.VERIFIED)
+        used = self.use()
+        self.assertTrue(os.path.isfile(used['path']))
+        self.assertEqual(common.read_json(used['path'])['episode_id'], 'EP-1')
+        a = self.admit(now=T0 + 120)
+        self.assertEqual(a['status'], hc.NOT_VERIFIED, 'after its one launch the record admits no world')
+        self.assertIn('one launch', a['reason'])
+        with self.assertRaisesRegex(ValueError, 'one launch'):
+            self.use('EP-2', now=T0 + 120)
+
+    def test_a_use_by_a_process_that_saw_the_record_unused_still_fails_after_another_use(self):
+        self.write()
+        stale = hc.load_bootstrap(self.store, self.policy, T0 + 60)  # what a concurrent process saw before the other use
+        self.use('EP-1')
+        first = common.read_text(os.path.join(self.store, hc.BOOTSTRAP_USE_DIR, os.listdir(os.path.join(self.store, hc.BOOTSTRAP_USE_DIR))[0]))
+        with mock.patch.object(hc, 'load_bootstrap', return_value=stale), self.assertRaises(FileExistsError):
+            self.use('EP-2')
+        self.assertIn('EP-1', first)
+        self.assertEqual(len(os.listdir(os.path.join(self.store, hc.BOOTSTRAP_USE_DIR))), 1, 'the one use is never replaced')
+
+    def test_a_calibrated_store_takes_the_normal_path_and_records_no_use(self):
+        self.write()
+        hc.record_calibration(self.store, {'episode_id': 'EP-CAL', 'services': 22, 'requested_memory_mib': 0,
+                                           'per_service_peak_gib': 0.1409, 'world_peak_gib': 0.1409 * 22, 'excursions': []})
+        self.assertIsNone(self.use())
+        self.assertFalse(os.path.exists(os.path.join(self.store, hc.BOOTSTRAP_USE_DIR)))
+        a = self.admit()
+        self.assertEqual((a['status'], 'basis' in a), (hc.VERIFIED, False), 'admitted by the calibration, as before')
+
+    def test_a_store_that_has_records_but_none_in_force_refuses_the_go(self):
+        self.write(ttl_s=3600)
+        with self.assertRaisesRegex(ValueError, 'expired'):
+            self.use(now=T0 + 3600)                          # expired since the preflight
+        self.assertIsNone(hc.record_bootstrap_use(tempfile.mkdtemp(dir=self.store), self.policy, 'p', 'EP-1', now=T0),
+                          'a store without records leaves the GO to the preflight, as before')
+
+    def test_the_measured_run_still_ends_it_and_a_diagnostic_is_not_a_calibration(self):
+        self.write()
+        self.use()
+        hc.record_diagnostic(self.store, {'episode_id': 'EP-1', 'services': 22}, 'guard outcome ABORTED')
+        self.assertEqual(self.admit(now=T0 + 120)['status'], hc.NOT_VERIFIED, 'a diagnostic-only measurement admits nothing')
+        self.assertFalse(hc.has_history(self.store))
+
+
+class TheRunnerGoUsesTheRecordOnce(rg.GoFixture):
+    """At the runner GO (factory_episode.authorize_runner, under the store's seed lock): the first launch on a first-world
+    record records its use; every further GO on that record is refused, whatever plan, seed or process asks for it."""
+
+    def second(self, name='go2', n=9):
+        seed = fr.SEED + n
+        spec = dict(self.spec, seed=seed)
+        _, plan = self.factory_plan(name, spec=spec, episode_id=fr.EP[:-4] + '%04d' % n, episode_seed=seed)
+        a = dict(am.auth(spec), operator='operator.alice (SYNTHETIC)', approved_at='2026-11-11T00:00:00Z', expires_at=rg.FUTURE)
+        adm = admission.admit(self.e, self.p, spec, a, None, mode='FACTORY', safety_policy_record=self.policy, safety_store=self.store,
+                              launch=self.factory_launch(plan), approved_root=self.root, store=self.root)
+        return lambda: fe.authorize_runner(self.plan_path(plan), spec, self.e, a, adm, self.policy, self.store), plan
+
+    def test_one_launch_then_every_further_go_is_refused(self):
+        hc.bootstrap(self.store, self.policy, 'operator', 24)
+        go = common.read_json(self.authorize(self.authz(expires_at=rg.FUTURE)))
+        self.assertTrue(os.path.isfile(go['first_world_use']['path']), 'the first GO records the use')
+        authorize2, plan2 = self.second()
+        with self.assertRaisesRegex(fe.FactoryEpisodeRefused, 'first-world'):
+            authorize2()
+        self.assertFalse(os.path.lexists(os.path.join(plan2['run_dir'], fe.OPERATOR_GO)), 'no second GO: nothing started')
+
+    def test_concurrent_gos_on_one_record_launch_at_most_one(self):
+        hc.bootstrap(self.store, self.policy, 'operator', 24)
+        attempts = [lambda: self.authorize(self.authz(expires_at=rg.FUTURE))] + [self.second('go%d' % n, n)[0] for n in (2, 3, 4)]
+        kids = []
+        for go in attempts:
+            pid = os.fork()
+            if pid == 0:
+                try:
+                    go()
+                    os._exit(0)
+                except BaseException:   # noqa: BLE001
+                    os._exit(1)
+            kids.append(pid)
+        codes = [os.waitpid(k, 0)[1] for k in kids]
+        self.assertEqual(sum(1 for c in codes if c == 0), 1, 'one GO on the record, whichever process came first')
+
+    def test_a_calibrated_store_launches_as_before(self):
+        hc.bootstrap(self.store, self.policy, 'operator', 24)
+        hc.record_calibration(self.store, {'episode_id': 'EP-CAL', 'services': 22, 'requested_memory_mib': 0,
+                                           'per_service_peak_gib': 0.1409, 'world_peak_gib': 0.1409 * 22, 'excursions': []})
+        go = common.read_json(self.authorize(self.authz(expires_at=rg.FUTURE)))
+        self.assertNotIn('first_world_use', go)
+        self.assertEqual(os.path.basename(self.second()[0]()), fe.OPERATOR_GO, 'a calibrated store has no one-launch limit')
 
 
 if __name__ == '__main__':

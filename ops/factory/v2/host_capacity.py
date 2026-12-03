@@ -26,10 +26,11 @@ Episodes stay sequential: the single-writer lock and the namespace check refuse 
 First world on a store with no capacity history (no calibration can exist before the first valid episode, and admission
 needs a calibration): the operator may write ONE explicit bootstrap record (`bootstrap` below, capacity/bootstrap/).
 It replaces only the missing per-service model, by the world's own requested memory, for a store that has never held a
-calibration file. It is bound to the cluster and the adopted safety profile, limited in world size and in time, dead
-after the first run that leaves a capacity measurement, and it lowers no budget: the OOM budget, the guard floor, the
-physical CPU bound and the policy's disk floor are checked against the measured host, and nothing the operator states
-overrides a failed one. A store with any calibration file is never judged by it.
+calibration file. It is bound to the cluster and the adopted safety profile, limited in world size and in time, admits
+ONE launch (the runner GO records its use under the seed lock, write-once in capacity/bootstrap-use/; from then on it
+admits no world and refuses every further GO), is dead after a run that leaves a capacity measurement, and it lowers no
+budget: the OOM budget, the guard floor, the physical CPU bound and the policy's disk floor are checked against the
+measured host, and nothing the operator states overrides a failed one. A store with any calibration file is never judged by it.
 """
 import argparse
 import calendar
@@ -57,6 +58,7 @@ HOST_IDLE_CPU_MILLI = 500        # partial measurements of ineligible runs: evid
 VERIFIED, REFUSED, NOT_VERIFIED = 'VERIFIED', 'REFUSED', 'NOT_VERIFIED'
 BOOTSTRAP_SCHEMA = common.schema('host-capacity-bootstrap')
 BOOTSTRAP_DIR = 'capacity/bootstrap'
+BOOTSTRAP_USE_DIR = 'capacity/bootstrap-use'   # <record content_sha256>.json: the record's one launch (write-once)
 BOOTSTRAP_MAX_TTL_S = 24 * 3600   # a first-world record is a decision for one session, not a standing permission
 BOOTSTRAP_BASIS = 'FIRST_WORLD_BOOTSTRAP'
 BOOTSTRAP_STATEMENT = ('No valid episode has calibrated this store. I ask that the first world be admitted by its requested '
@@ -273,10 +275,15 @@ def _epoch(at):
 
 
 def _names(store_root, rel):
+    """The records in a directory: a writer's hidden temporary file (common.write_bytes_once) is never one."""
     try:
-        return sorted(os.listdir(os.path.join(store_root, rel)))
+        return sorted(n for n in os.listdir(os.path.join(store_root, rel)) if not n.startswith('.'))
     except FileNotFoundError:
         return []
+
+
+def _use_path(store_root, doc):
+    return os.path.join(store_root, BOOTSTRAP_USE_DIR, '%s.json' % doc['content_sha256'])
 
 
 def has_history(store_root):
@@ -331,6 +338,9 @@ def bootstrap_problems(doc, policy=None, store_root=None, now=None):
         if have != pd:
             why.append('a run has left a capacity measurement since this record was written (%s): a first-world record '
                        'admits no world after that' % ', '.join(sorted(set(have) ^ set(pd))))
+        if os.path.lexists(_use_path(store_root, doc)):
+            why.append('it has had its one launch (%s): further worlds need a calibration from a measured run'
+                       % os.path.relpath(_use_path(store_root, doc), store_root))
     return why
 
 
@@ -398,6 +408,26 @@ def bootstrap(store_root, policy, operator, services_max, ttl_s=4 * 3600, now=No
     p = os.path.join(d, 'BOOTSTRAP-%s.json' % time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(now)))
     common.write_once(p, doc, mode=0o444)
     return p, doc
+
+
+def record_bootstrap_use(store_root, policy, plan_path, episode_id, now=None):
+    """The ONE launch of the first-world record in force, recorded at the runner GO before any other use, seed
+    consumption and the GO file (like the F04 lift use): write-once, so of several concurrent uses exactly one succeeds
+    and the others raise FileExistsError. Raises ValueError when no record is in force (used, expired or replaced since
+    the preflight): the GO is refused. None when the store has a calibration history or no record: its preflight decides."""
+    if has_history(store_root) or not _names(store_root, BOOTSTRAP_DIR):
+        return None
+    now = time.time() if now is None else now
+    b, why = load_bootstrap(store_root, policy, now)
+    if b is None:
+        raise ValueError(why)
+    p = _use_path(store_root, b)
+    os.makedirs(os.path.dirname(p), mode=0o700, exist_ok=True)
+    doc = {'schema': common.schema('host-capacity-bootstrap-use'), 'record': os.path.basename(b['path']), 'record_sha256': b['sha256'],
+           'episode_id': episode_id, 'plan_path': os.path.abspath(plan_path),
+           'used_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now)),
+           'note': 'written at the runner GO: this first-world record has had its one launch, whatever the episode outcome'}
+    return {'path': p, 'sha256': common.write_once(p, doc, mode=0o444)}
 
 
 def _admit_first_world(rec, services, policy, store_root, host, lim, floor, accept_balloon_risk, requested_memory_mib,

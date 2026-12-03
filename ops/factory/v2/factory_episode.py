@@ -410,6 +410,14 @@ def _authorize_locked(planner, plan_path, spec, environment, authorization, adm,
            'written_by': 'factory_episode.authorize_runner: mechanical, after FACTORY admission and the human authorization '
                          're-verified; not itself a human approval'}
     ep = (common.read_json(plan_path).get('expected_episode') or {}).get('episode_id')
+    from . import host_capacity
+    try:   # a first-world capacity record admits ONE launch: recorded first, whatever happens afterwards (like the uses below)
+        first_world = host_capacity.record_bootstrap_use(store_root, policy, plan_path, ep, now)
+    except (OSError, ValueError) as e:
+        raise FactoryEpisodeRefused('runner GO refused (no GO written, nothing started): the first-world record use could not '
+                                    'be recorded (%s: %s); if it was written, the record has had its launch' % (type(e).__name__, e))
+    if first_world:
+        rec['first_world_use'] = first_world
     if cat_route is not None:
         # the catalog launch is recorded first, write-once and hash-chained, whatever happens afterwards (like the F04 lift use)
         try:
