@@ -93,17 +93,18 @@ model streams abstain, because the artifacts are not published.
 
 ### Measured result
 
-The figures below were measured at the v0.1 export commit. Three suites were added after it, all in the
-`factory-contracts` item, and one was extended; they were run on their own and with the Python items of the profile,
-not as part of a full profile run, so the table does not include them:
+The figures below were measured at the v0.1 export commit. The suites in this table were added or extended after it.
+Their counts were measured on 2026-12-03 by running each file on its own. The 2026-11-27 profile table further down
+does not include them; the baseline run after it does:
 
 | Suite | Tests | Covers |
 |---|---|---|
-| `ops/factory/v2/tests/test_v2_local_env.py` | 22 | the local environment on a simulated container runtime |
+| `ops/factory/v2/tests/test_v2_local_env.py` | 44 | the local environment on a simulated container runtime, including a start interrupted or failing during or after `kind create`, the held first signal, rollback only of what this start created, and the explanation of a leftover cluster |
 | `ops/factory/v2/tests/test_v2_local_seeds.py` | 34 | seed derivation (golden values), allocation, uniqueness across processes, the reservation contract, release and retirement, atomic consumption, explicit seeds and reproductions, a crashed holder and a killed planning run, plan records and their re-derivation |
 | `ops/factory/v2/tests/test_v2_record_integrity.py` | 27 | atomic, exclusive record publication: short writes, a full disk, failed flushes, missing permissions, a filesystem without hard links (refused); eight processes racing for one path, a reader polling during a slow write, writers killed mid-write; fractional-second timestamps; the heavy-lock path |
-| `ops/factory/v2/tests/test_v2_capacity_bootstrap.py` | 43 | the host-gate disk floor of a derived candidate profile (5 GiB refused, 6 GiB accepted, the guard's 12 GiB floor still held); the first-world capacity record: admitted only when the measured host fits with every floor kept; insufficient memory, CPU or disk refused whatever is accepted; bound to cluster and safety profile; expiry; malformed, edited or ambiguous records refused; no effect on a calibrated store |
-| `ops/factory/v2/tests/test_v2_release_builder.py` | 41 | the release check: module caches verified against `go.sum` (tampered trees, zips, unknown files and links refused); the Go test selection (the tests `arena-go` declares unavailable are left out by name, every other test must run, a failing, missing or undeclared-skipped test and a stale or malformed declaration fail the step); and the whole script on a fixture repository with a stand-in container runtime (step order, fail closed; no build and no Go test is performed) |
+| `ops/factory/v2/tests/test_v2_capacity_bootstrap.py` | 55 | the host-gate disk floor of a derived candidate profile (5 GiB refused, 6 GiB accepted, the guard's 12 GiB floor still held); the first-world capacity record: admitted only when the measured host fits with every floor kept; insufficient memory, CPU or disk refused whatever is accepted; bound to cluster and safety profile; expiry; malformed, edited or ambiguous records refused; no effect on a calibrated store; one launch per record, recorded write-once at the runner GO, concurrent uses and a used, expired or replaced record refused |
+| `ops/factory/v2/tests/test_v2_release_builder.py` | 47 | the release check: module caches verified against `go.sum` (tampered trees, zips, unknown files and links refused); the Go test selection (the tests `arena-go` declares unavailable are left out by name, every other test must run, a failing, missing or undeclared-skipped test and a stale or malformed declaration fail the step); the selection pin `tools/day9/release/GO-TEST-SELECTION` (a changed manifest, selection helper or `tools/check/fast_check.py` refused, and the committed helper files must equal the pin, so an edit to either fails this suite until the pin is re-made); and the whole script on a fixture repository with a stand-in container runtime (step order, evidence written, fail closed; no build and no Go test is performed) |
+| `ops/factory/v2/tests/test_v2_release_proof.py` | 22 | the release candidate reader: evidence records exactly once, the builder script, `go.sum`, module manifest and selection pin of the release revision, the kept selection files against their hashes, `select` and `ran` re-run on the kept files, and the network record of each build phase |
 | `tools/check/test_odys_cli.py` | 7 added (31 in all) | the `odys local` commands, and the heavy lock on a host that has no lock file yet |
 
 Measured on 2026-11-27 in a fresh clone of this repository with an empty home directory, after `./odys setup` and the
@@ -131,6 +132,16 @@ With the model runtime each of the three runs was GREEN: 13 PASS, 7,420 tests, a
 The Mission Control web unit tests (78), typecheck, lint, API-type check and production build also passed in the same
 clone (`cd apps/odys-mission-control/web && npm test && npm run typecheck && npm run lint && npm run check:api &&
 npm run build`).
+
+**Baseline run, 2026-12-03.** One run of the profile on the baseline tree of the integration work (after the local
+lifecycle, first-world and release-builder repairs), as an ordinary account in a cloud container with 4 CPUs and the
+pinned model runtime: 12 PASS, 0 FAIL, 1 NOT RUN, 7,613 tests in about 17 minutes, so not GREEN. The NOT RUN is
+`m5-gate`, which needs `/usr/bin/ssh-keygen` and that container has none; it is a missing host tool, not a test
+failure. Changed counts against the table above: factory-contracts 498 (the suites listed earlier), operator-commands
+124, m5-gate not run; every other item as in the table. The container has no Docker daemon. `operator-commands` passed
+there with a bound but non-listening socket at `/run/docker.sock`; without any socket, four of its tests in
+`tools/check/test_odys_cli.py` fail, because the Factory route checks for Docker before anything else. The web checks
+were not run in this baseline run.
 
 **Episode-harness timing.** `TestHandoffKeepsTheCompoundScheduleAndOverlap` (`arena/internal/episodeharness`)
 compares the schedules of two simulated runs. It used to run them on a scaled wall clock with a 2-second tolerance and

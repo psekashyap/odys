@@ -154,14 +154,14 @@ unchanged. Because execution is blocked, no seed is consumed today: a plan relea
 | Capability | State | How it is established |
 |---|---|---|
 | Install and run the Mission Control demonstration from a clone | Verified | run in a fresh clone with an empty home directory ([quick start](docs/QUICKSTART.md)) |
-| Public test profile `./odys check --profile export` | Verified at the v0.1 export commit | 7,420 tests passed in a fresh clone with the pinned model runtime, in three consecutive runs ([details](docs/DEVELOPMENT.md#measured-result)). Tests added since are listed there and were run on their own |
+| Public test profile `./odys check --profile export` | Verified at the v0.1 export commit | 7,420 tests passed in a fresh clone with the pinned model runtime, in three consecutive runs ([details](docs/DEVELOPMENT.md#measured-result)). Tests added since are listed there. A baseline run on 2026-12-03 without `/usr/bin/ssh-keygen` passed 12 items with 7,613 tests and could not run `m5-gate` |
 | Deterministic world generation from a seed | Verified | arena world-generation tests |
 | Brain-safe projection with no ground-truth fields | Verified | arena leakage tests; Brain input guard tests |
 | Brain decisions: OBSERVE or SHADOW only, sealed, every claim linked to evidence | Verified | Brain and contract tests on synthetic fixtures |
 | Governance: decision TTL, deduplication, token buckets, blast radius, cooldown, human approval | Verified | governance and connector tests |
 | Independent evaluation reads the truth only after decisions are sealed | Verified | evaluator tests on synthetic fixtures |
 | Mission Control: two origins, closed label set, the label `LIVE` never emitted | Verified | Mission Control Go tests |
-| Local cluster lifecycle: `./odys local up`, `status`, `down` | Implemented, not verified on a real runtime | 22 tests on a simulated runtime; [open steps](docs/LOCAL.md#verification-still-to-do) |
+| Local cluster lifecycle: `./odys local up`, `status`, `down` | Implemented, not verified on a real runtime | 44 tests on a simulated runtime, including interrupted and failed starts; [open steps](docs/LOCAL.md#verification-still-to-do) |
 | Automatic seed allocation, explicit seeds, reservation, consumption, plan records | Implemented and tested; never exercised by a real run | 34 tests, including concurrent allocation across processes, killed processes and re-derivation of recorded seeds |
 | Running a fault scenario from this repository (`./odys local run`) | **Blocked: 0 of 14** | each scenario's blockers are in [docs/SCENARIOS.md](docs/SCENARIOS.md) |
 | Running a fault scenario on the Factory lab | Private | needs the operator's release build and approval records |
@@ -290,8 +290,22 @@ outside its output directory. Tests that need private lab evidence, the model ar
 are declared `UNAVAILABLE` by exact test id, with a reason, and are never counted as passed.
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains the profile and its declarations.
 
-The GitHub Actions workflow runs the same profile with the pinned model runtime installed, and a second job runs the
-Mission Control web unit tests, typecheck, lint and production build.
+The GitHub Actions workflow (`.github/workflows/odys-check.yml`) runs on pull requests to the integration branch
+`release/v0.1-rc1` and on pushes to it. It runs the same profile with the pinned model runtime installed, and a
+second job runs the Mission Control web unit tests, typecheck, lint and production build. It only reads the
+repository: it holds no secrets and deploys nothing. It has not yet run on GitHub.
+
+Three levels of evidence are kept apart in this repository:
+
+- **Offline verification**: the tests above, with refusing stand-ins for the container runtime and the cluster. This
+  is what `./odys check` and CI establish, and all that is claimed for the local cluster commands today.
+- **Live verification**: a real container runtime, cluster or lab. The local cluster lifecycle and the release builder
+  have not been run live from this repository's current state ([LOCAL.md](docs/LOCAL.md#verification-still-to-do),
+  [SAFETY.md](docs/SAFETY.md#what-the-release-check-verifies-about-its-inputs)).
+- **Release adoption**: a release built by `tools/day9/release/portable-check.sh`, accepted by
+  `release_proof.py candidate`, its installed executables matched by `release_proof.verify`, and authorized by a
+  human. A passing build or check is not an adoption. The release builder has not yet produced a release from a
+  reviewed commit, so nothing built by it has been adopted.
 
 World specifications are reproducible from their seed. Runtime telemetry is not byte-identical across hosts.
 

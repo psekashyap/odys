@@ -166,14 +166,16 @@ planner's rule identity), so they need their own reviewed adoption.
 ### What the release check verifies about its inputs
 
 `tools/day9/release/portable-check.sh` builds a release from a fresh clone of one commit, in a Go image pinned by
-digest, with no network in any build, test or verification step. Its inputs are identified as follows.
+digest. The build, the tests and the two release builds run with `docker run --network none`. The clone, the hashing of
+the module cache, the test selection and the control-plane check run on the host and are not network-isolated by the
+script; the candidate records each phase as it ran (`network` in the candidate). Its inputs are identified as follows.
 
 | Input | How it is verified |
 |---|---|
 | Source | the clone is at the given commit, its tree is the expected tree, every tracked file is present and nothing else is; each binary's build information must name that commit and an unmodified tree |
 | Toolchain | the image digest written in the script, and `GOTOOLCHAIN=local` |
 | Go modules | every module zip, every `go.mod` and every extracted module tree in the cache must hash to its line in the clone's `arena/go.sum`; a file that is none of these and not download metadata is refused, as is any link. Then the cache is either byte-identical to the committed manifest, or `go mod verify` must pass offline in the pinned image |
-| Go tests | every test of every package of the frozen arena module is listed first. The tests left out are exactly the ones `tools/check/manifest.json` declares unavailable for item `arena-go` of the `export` profile, each by package and name with its reason: the list `./odys check --profile export` uses, read by the same code (`tools/check/go_selection.py`); the script holds no test name. A declaration that matches no test, a name that would also remove a test of another package, or a malformed manifest fails the step before any test runs. After the run, every other listed test must have run to pass or skip, and the number of skips must be the number the manifest declares; a failed test, a test that did not run, or a declared test that ran fails the step |
+| Go tests | every test of every package of the frozen arena module is listed first. The tests left out are the ones `tools/check/manifest.json` declares unavailable for item `arena-go` of the `export` profile, selected by `tools/check/go_selection.py`: the list `./odys check --profile export` uses. Because the manifest is an ordinary file, the selection is also pinned in `tools/day9/release/GO-TEST-SELECTION`, part of the frozen path `tools/day9`: the SHA-256 of `go_selection.py` and of `tools/check/fast_check.py` (which it imports) must equal the pin before the selection runs, and the selection (command, directory, skip count and every test left out, by package and name) and the skip pattern must equal the pin before any test runs. A declaration that matches no test, a name that would also remove a test of another package, or a malformed manifest fails the step. After the run, every other listed test must have run to pass or skip, and the number of skips must be the declared one; a failed test, a test that did not run, or a declared test that ran fails the step. The script writes `GO_TEST_EVIDENCE` (the hashes of the pin, both helper files, the selection, the listing, the skip pattern and the test events) and keeps those files |
 | Result | two builds of each executable must be bit-identical; their SHA-256 is the identity a release authorization pins |
 | Control plane | the clone's own offline check for the items `imports`, `pins` and `factory-contracts` |
 
@@ -182,11 +184,25 @@ is the only one with network access, and what it fetched is verified like any ot
 hashed explicitly because the Go build does not re-hash them: measured with Go 1.22.12, a changed file in an
 extracted tree is not noticed by `go list`, and is noticed by `go mod verify` and by this check.
 
+`release_proof.py candidate` reads the result again and refuses it unless: each evidence record appears exactly once;
+the builder script, `go.sum`, the module-cache manifest and the selection pin are the bytes of the release revision;
+the module-fetch hosts are the ones that revision's script names; the kept helper files, selection, listing, skip
+pattern and events hash to `GO_TEST_EVIDENCE`; and `select` re-run on the kept listing and `ran` re-run on the kept
+events give the same files and the same result lines.
+
+Limits of this. Trust starts at the frozen pin: a change to the pin is a reviewed change to a frozen path, not
+something the check can judge. The builder's work directory is not signed, so a fully consistent forgery of every kept
+file is not detected; what is re-checked is consistency with the revision and between the files. A builder PASS is
+not release verification: a release is verified only when `release_proof.verify` compares the installed executables
+with a candidate that `candidate` accepted, and adopted only by a human release authorization.
+
 Not verified: download metadata (`list`, `.info`, `.lock` and checksum-database files), which is never compiled and
 differs between downloads. Not run: the Go tests declared unavailable (15 of the 3,045 listed in the arena module;
 `cmd/factory-plan` has a single test, which is one of them, so that package is built and vetted but runs no test).
-Open: the check has been run in the pinned image only on trial copies of this tree, not on a reviewed commit, so no
-release has been built or verified by it yet.
+Run as root, the tests that need root run instead of skipping, the skip count differs and the test step fails closed;
+run the builder as an ordinary account. Open: the check has been run in the pinned image only on trial copies of an
+earlier tree, not on a reviewed commit, and the selection pin and evidence have been exercised only by the regression
+tests (no container runtime was available for them), so no release has been built or verified by it yet.
 
 ### The local profile is a separate authority
 
@@ -231,9 +247,13 @@ The record stands in for the missing model and for nothing else.
   changes that. Accepting the balloon risk only allows a host whose balloon size is unknown to be considered at all.
 - **What it is bound to.** The cluster UID and the SHA-256 of the adopted safety profile, a largest world size, and a
   validity of at most 24 hours.
-- **When it stops applying.** When it expires; when a run has left any capacity measurement in the store (a
-  calibration or a diagnostic record), so it admits at most one measured run; and never in a store that holds a
-  calibration file, which is judged by its calibration exactly as before.
+- **One launch.** Under the store's seed lock, the runner GO records the record's use, write-once under
+  `capacity/bootstrap-use/`, before seed consumption and before the GO file is written, whatever the episode's outcome.
+  Of two concurrent GOs exactly one records the use. A record already used, expired or replaced since the preflight
+  refuses the GO, and nothing is started.
+- **When it stops applying.** After its one launch; when it expires; when a run has left any capacity measurement in
+  the store (a calibration or a diagnostic record); and never in a store that holds a calibration file, which is judged
+  by its calibration exactly as before.
 - **What is refused.** A record with a missing or unknown field, an edited record, a link, two records in force at
   once, or a malformed record beside a valid one.
 

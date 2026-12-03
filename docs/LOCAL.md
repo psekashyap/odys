@@ -38,6 +38,10 @@ Every command takes `--json` and then prints exactly one JSON document on standa
 default 60), `--min-free-disk-gib N` (default 10), `--ttl-hours N` (1 to 24, default 12) and `--no-observability`.
 `run` takes `--seed N` (a whole number from 0 to 2^63-1, with one scenario) and `--reuse-seed`.
 
+`--min-free-disk-gib` is the local profile's own check before a cluster is created. It is neither of the Factory's
+two disk floors, the host gate (6 GiB in a newly derived candidate profile) and the runtime guard (12 GiB), which apply
+to Factory launches and episodes ([SAFETY.md](SAFETY.md#the-two-disk-floors)).
+
 ## What `up` does
 
 1. Checks, read-only: `docker`, `kind` and `kubectl` are on `PATH`; the container runtime answers; it has at least
@@ -46,12 +50,30 @@ default 60), `--min-free-disk-gib N` (default 10), `--ttl-hours N` (1 to 24, def
 3. Creates a one-node kind cluster on the node image the repository pins, with the API server on `127.0.0.1` and the
    pod cap in the kubelet configuration.
 4. Caps the node container with `docker update --cpus --memory --memory-swap` and reads the caps back. If the cluster
-   cannot be recorded or capped, it is deleted again.
+   cannot be recorded or capped, it is deleted again, under the rules of the next section.
 5. Applies the telemetry stack (`infra/arena-observability`: one Prometheus) and waits for it.
 6. Verifies ownership, the node, the caps, the pod cap and the ledger, and reports each check.
 
 Running `up` again changes nothing but the idempotent telemetry apply. The limits are fixed for the life of the
 cluster; to change them, run `down` first.
+
+### When `up` is interrupted or fails
+
+- `up` does not cut `kind create` short. A first Ctrl-C, SIGTERM or SIGHUP while it runs is held until kind returns,
+  and then stops the start; a second signal stops `up` at once, while kind, which runs in its own session, may still
+  finish. The same holds for the `kind delete` of a rollback.
+- A start that does not finish deletes the cluster again only when its own `kind create` returned 0 and the node
+  container is still the one kind made. A failed or cut-short `kind create` deletes nothing: a cluster of that name may
+  be somebody else's.
+- The removal is recorded only once the cluster is seen to be gone.
+- Before `kind create`, the ledger marks the start (`creating_since`, and later how it ended). While that mark stands,
+  `status`, `up` and `down` explain a leftover cluster of that name, without caps, as possibly left by that start, and
+  give the command that removes it. They do not remove it: nothing shows that it is ODYS's. The mark is cleared once a
+  start has recorded and capped its cluster, its removal was seen, `down` deleted it, or its `kind create` failed and
+  nothing of that name is there.
+
+This is covered by the local tests with stand-ins for `kind` and `docker`. It has not been exercised against a real
+kind cluster in this repository's checks.
 
 ## Safety model
 
@@ -232,3 +254,6 @@ None of the following has been done. Until it has, treat `local up` and `local d
 4. A second `up` while the first is running is refused; `touch <local home>/STOP` makes `up` refuse.
 5. With the cluster up: `./odys local run F03` twice gives the same seed; `./odys local run --all --json` gives 14
    distinct seeds and one plan record; `./odys local status` shows the streams with nothing reserved or consumed.
+6. Press Ctrl-C once while `up` is creating the cluster: `up` ends after kind returns and the cluster is gone. Press it
+   twice: `up` stops at once, and `./odys local status` explains the leftover cluster and names the command that
+   removes it.

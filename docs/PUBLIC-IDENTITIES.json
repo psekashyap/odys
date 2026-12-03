@@ -18,7 +18,7 @@
    "classes": [
     "overlay"
    ],
-   "sha256": "b617f5916253ddddcb8d8f1b0d437b2f1286538398a752a01157319f67adbbfa"
+   "sha256": "6cc72cece5cd44da8e2e9297afa094e4219a1b3f39f761c28f183910029e29b7"
   },
   "apps/odys-demo/live_eval.py": {
    "classes": [

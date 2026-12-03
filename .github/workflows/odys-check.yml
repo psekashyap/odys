@@ -1,4 +1,5 @@
-# ODYS offline check of the public repository: `./odys check --profile export` on pull requests and on main.
+# ODYS offline check of the public repository: `./odys check --profile export` on pull requests to the integration
+# branch release/v0.1-rc1 and on pushes to it (this repository has no main branch).
 #
 # What it runs and how it is judged
 # * Read-only. `permissions: contents: read`; no secrets, no registry login, nothing commits or pushes, and no
@@ -28,10 +29,10 @@ name: ODYS offline check
 on:
   pull_request:
     branches:
-      - main
+      - release/v0.1-rc1
   push:
     branches:
-      - main
+      - release/v0.1-rc1
   workflow_dispatch:
 
 permissions:
