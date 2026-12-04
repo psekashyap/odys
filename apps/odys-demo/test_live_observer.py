@@ -253,6 +253,16 @@ class HandoffRequestTest(unittest.TestCase):
         self.assertIsNone(why)
         self.assertEqual(req['file'], 'request-0001.json')
 
+    def test_a_connector_owned_live_verdict_is_never_also_handed_to_the_arena_gate(self):
+        # C0: an AUTO_RECOVER verdict is executed only by the operator connector Engine; the experiment-owned Arena handoff must
+        # never become a second, competing writer for it
+        f = self.fixture()
+        v = dict(self.verdict(), effective_mode='AUTO_RECOVER', connector_request={'requested_mode': 'AUTO_RECOVER'})
+        req, why = self.lo.handoff(v, 'ep-0001', self.root, f.grants_dir, self.now, 300)
+        self.assertIsNone(req)
+        self.assertIn('connector', why)
+        self.assertFalse(os.path.exists(os.path.join(self.root, 'ep-0001')))
+
     def test_handoff_flags_go_together(self):
         p = subprocess.run([sys.executable, '-I', '-B', OBS, '--live-dir', self.tmp.name, '--out', os.path.join(self.tmp.name, 'o'),
                             '--handoff-dir', self.root], capture_output=True, text=True, cwd=REPO)

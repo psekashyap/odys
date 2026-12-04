@@ -39,6 +39,7 @@ state. Without a valid grant an arena-* target is REJECTED.
   checks stay in the CHECKS audit entry. observe_only verbs never read live target state at all.
 """
 import fcntl
+import hashlib
 import json
 import os
 import stat
@@ -51,6 +52,16 @@ from . import executor as ex, grant as grant_mod, policy as pol, schemas, trust
 
 CONFIG_SCHEMA = common.schema('connector-config')
 GENESIS = '0' * 64
+MAX_CONFIG = 1 << 20
+
+
+PENDING_CODES = ('EXECUTED', 'MEASUREMENT_FAILED', 'MEASUREMENT_REFUSED', 'RESPONSE_RECOVERED')  # superseded by the outcome
+
+
+def now():
+    """The connector's clock (wall clock): the one time source of a live submission (request TTL, evidence freshness, the final
+    pre-execution boundary). Governance never reads a clock of its own; its operator live entry point injects this one."""
+    return time.time()
 
 
 class EngineRefused(RuntimeError):
@@ -107,19 +118,38 @@ def verify_audit(path):
 
 def load_config(path):
     """(config, problems). Only an operator-owned 0600/0400 regular file counts; anything else -> OBSERVE."""
+    cfg, p, _ = load_config_bound(path)
+    return cfg, p
+
+
+def load_config_bound(path):
+    """(config, problems, sha256 of the exact bytes parsed). The bytes are read once from the descriptor that was checked
+    (O_NOFOLLOW, same inode as the lstat), so the identity names exactly the configuration the caller then consumes."""
     try:
         st = os.lstat(path)
     except OSError:
-        return None, ['CONFIG_MISSING']
+        return None, ['CONFIG_MISSING'], None
     if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_uid != os.getuid():
-        return None, ['CONFIG_NOT_OPERATOR_OWNED_0600']
+        return None, ['CONFIG_NOT_OPERATOR_OWNED_0600'], None
     try:
-        cfg = common.read_json(path)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            fs = os.fstat(fd)
+            if (fs.st_dev, fs.st_ino) != (st.st_dev, st.st_ino) or not stat.S_ISREG(fs.st_mode) or fs.st_mode & 0o077 \
+                    or fs.st_uid != os.getuid():
+                return None, ['CONFIG_NOT_OPERATOR_OWNED_0600'], None
+            raw = os.read(fd, MAX_CONFIG + 1)
+        finally:
+            os.close(fd)
+        if len(raw) > MAX_CONFIG:
+            return None, ['CONFIG_UNREADABLE'], None
+        sha = hashlib.sha256(raw).hexdigest()
+        cfg = json.loads(raw.decode('utf-8'))
     except (OSError, ValueError):
-        return None, ['CONFIG_UNREADABLE']
+        return None, ['CONFIG_UNREADABLE'], None
     p = []
     if not isinstance(cfg, dict) or cfg.get('schema') != CONFIG_SCHEMA:
-        return None, ['CONFIG_SCHEMA']
+        return None, ['CONFIG_SCHEMA'], sha
     if cfg.get('mode') not in schemas.MODES:
         p.append('CONFIG_MODE')
     exe = cfg.get('executor')
@@ -133,7 +163,12 @@ def load_config(path):
     pins = cfg.get('grant_sha256s', [])
     if not isinstance(pins, list) or len(pins) > 1000 or any(not (isinstance(x, str) and grant_mod.SHA_RE.fullmatch(x)) for x in pins):
         p.append('CONFIG_GRANT_SHA256S')
-    return (None if p else cfg), p
+    return (None if p else cfg), p, sha
+
+
+def is_default_executor(factory):
+    """Whether `factory` is the Engine's own production executor (None selects executor_from_config): the real kubectl."""
+    return factory is None or factory is executor_from_config
 
 
 def executor_from_config(cfg, escalation_dir):
@@ -185,9 +220,12 @@ class Conflicts:
 
 class Engine:
     def __init__(self, state_dir, config_path, cluster=None, executor_factory=None, measure=None, conflicts=None, clock=time.time,
-                 experiments=None):
+                 experiments=None, config_sha256=None):
+        if config_sha256 is not None and not grant_mod.SHA_RE.fullmatch(str(config_sha256)):
+            raise EngineRefused('config_sha256 must be a sha256')
         os.makedirs(state_dir, mode=0o700, exist_ok=True)
         self.state_dir, self.config_path, self.clock = state_dir, config_path, clock
+        self.config_sha256 = config_sha256  # the operator-authorized identity of the config bytes (None: bound per decision only)
         self.experiments = experiments  # grant.ExperimentView; None = RunDirExperimentView(config experiment_runs_dir) per request
         self._lockf = open(os.path.join(state_dir, 'ENGINE.lock'), 'a')
         try:
@@ -204,22 +242,60 @@ class Engine:
             self._lockf.close()
             raise
         self._mu = threading.Lock()
+        self._poisoned = None  # why this engine accepts nothing more (an unanswered execution it could not journal)
         self.by_key, self.by_decision = {}, {}
-        started = {}
         for e in self.audit.entries:
             if e['kind'] == 'RESPONSE' and e['indexed']:
                 self._index(dict(e['response'], audit=dict(e['response']['audit'] or {}, response={'seq': e['seq'], 'sha256': e['sha256']})))
-            elif e['kind'] == 'EXECUTION_STARTED':
-                started[e['decision_id']] = e
-            elif e['kind'] == 'EXECUTION':
-                started.pop(e['decision_id'], None)
-        for did, e in started.items():  # crashed mid-execution: never retried, reported indeterminate
-            self._respond(schemas.response(self._request(did), 'COMPLETED', [{'code': 'EXECUTION_INDETERMINATE', 'detail':
-                                           'engine restarted during execution; not retried'}], final_outcome='EXECUTION_INDETERMINATE',
-                                           audit={'execution_started': {'seq': e['seq'], 'sha256': e['sha256']}}), self.clock())
+        self._recover_unanswered(0, 'engine restarted during execution; not retried',
+                                 'engine restarted after execution, before its response; receipt recovered, not retried')
 
     def close(self):
         self._lockf.close()
+
+    def _recover_unanswered(self, since, why_started, why_executed):
+        """Never retry (every caller): each EXECUTION_STARTED journaled from audit entry `since` on whose decision has no indexed
+        response gets one now. A journaled EXECUTION keeps its receipt (an ok execution stays PENDING_MEASUREMENT, so
+        record_outcome can still finalize it); without one the outcome is EXECUTION_INDETERMINATE. Either way the idempotency
+        and decision indexes answer every later submission with this response, so nothing executes again."""
+        ref = lambda e: {'seq': e['seq'], 'sha256': e['sha256']}  # noqa: E731
+        started, executed, scheduled = {}, {}, set()
+        for e in self.audit.entries[since:]:
+            if e['kind'] == 'EXECUTION_STARTED':
+                started.setdefault(e['decision_id'], e)
+            elif e['kind'] == 'EXECUTION':
+                executed[e['decision_id']] = e
+            elif e['kind'] == 'CLEANUP_SCHEDULED':
+                scheduled.add(e['decision_id'])
+        for did, st in started.items():
+            if did in self.by_decision:
+                continue
+            req, xe = self._request(did), executed.get(did)
+            audit = {'execution_started': ref(st)}
+            if st.get('revert') and did not in scheduled and (xe is None or xe['record'].get('ok')):
+                self._schedule_restoration(did, st)  # the action may have happened: its journaled restoration stays due
+            if xe is None:
+                self._respond(schemas.response(req, 'COMPLETED', [{'code': 'EXECUTION_INDETERMINATE', 'detail': why_started}],
+                                               final_outcome='EXECUTION_INDETERMINATE', audit=audit), self.clock())
+                continue
+            xr, audit['execution'] = xe['record'], ref(xe)
+            if xr.get('ok'):
+                status, out, tail = 'ACCEPTED', 'PENDING_MEASUREMENT', ('EXECUTED', 'recovery measurement pending')
+            else:
+                status, out = 'COMPLETED', 'EXECUTION_TIMEOUT' if xr.get('timed_out') else 'EXECUTION_FAILED'
+                tail = ('EXECUTION_FAILED', 'timeout' if xr.get('timed_out') else 'rc %s' % xr.get('rc'))
+            self._respond(schemas.response(req, status, [{'code': 'RESPONSE_RECOVERED', 'detail': why_executed},
+                                                         {'code': tail[0], 'detail': tail[1]}],
+                                           final_outcome=out, execution_record=dict(xr, audit=audit['execution']), audit=audit),
+                          self.clock())
+
+    def _config(self):
+        """(config, problems, sha256) of the operator config as read now; a config whose bytes are not the operator-authorized
+        identity (config_sha256) does not bind (-> OBSERVE), exactly like an invalid one."""
+        cfg, p, sha = load_config_bound(self.config_path)
+        if cfg is not None and self.config_sha256 is not None and sha != self.config_sha256:
+            return None, p + ['CONFIG_IDENTITY_MISMATCH'], sha
+        return cfg, p, sha
 
     # ---------------------------------------------------------------- state
     def _index(self, r):
@@ -237,13 +313,14 @@ class Engine:
         return r
 
     def mode(self):
-        cfg, p = load_config(self.config_path)
+        cfg, p, _ = self._config()
         return {'configured': cfg['mode'] if cfg else 'OBSERVE', 'default': 'OBSERVE', 'config_valid': cfg is not None,
                 'config_problems': p, 'executor_enabled': bool(cfg and cfg['executor']['enabled'] and cfg['mode'] == 'AUTO_RECOVER'),
                 'audit': {'entries': len(self.audit.entries), 'head': self.audit.head}}
 
-    def policy(self):
-        cfg, _ = load_config(self.config_path)
+    def policy(self, cfg=None):
+        if cfg is None:
+            cfg, _, _ = self._config()
         if not cfg or not cfg.get('policy_path'):
             return None, ['NO_POLICY_CONFIGURED']
         return pol.load(cfg['policy_path'], cfg.get('policy_sha256'))
@@ -255,9 +332,24 @@ class Engine:
         return [e for e in self.audit.entries if e['kind'] == 'EXECUTION_STARTED']
 
     # ---------------------------------------------------------------- pipeline
+    def _schedule_restoration(self, did, st):
+        return self.audit.append('CLEANUP_SCHEDULED', self.clock(), decision_id=did, op=st['revert'], due_ts=st['due_ts'])
+
     def handle(self, req, principal):
         with self._mu:
-            return self._handle(req, principal)
+            if self._poisoned:
+                raise EngineRefused('the audit log could not answer a started execution (%s); this engine accepts nothing '
+                                    'more: a restart recovers from the audit on disk' % self._poisoned)
+            n = len(self.audit.entries)
+            try:
+                return self._handle(req, principal)
+            except BaseException as x:  # whatever failed after an action began, that decision is answered and never retried
+                try:
+                    self._recover_unanswered(n, 'execution failed in process before its receipt; not retried',
+                                             'failed after execution, before its response; receipt recovered, not retried')
+                except BaseException as y:  # noqa: BLE001 - the answer is not journaled: refuse everything until a restart
+                    self._poisoned = '%s, then %s' % (type(x).__name__, type(y).__name__)
+                raise
 
     def _handle(self, req, principal):
         now = self.clock()
@@ -270,6 +362,9 @@ class Engine:
             return self._respond(schemas.response(req, 'REJECTED', [{'code': 'SCHEMA_INVALID', 'detail': x} for x in problems[:50]],
                                                   audit={'request': a}), now, index=False)
         did, key = req['decision_id'], req['idempotency_key']
+        if any(e['decision_id'] not in self.by_decision for e in self._executions()):  # started, never answered: answer first
+            self._recover_unanswered(0, 'execution started without a journaled answer; not retried',
+                                     'executed without a journaled answer; receipt recovered, not retried')
         if key in self.by_key:
             prior = self.by_decision[self.by_key[key]]
             if prior['request_sha256'] == reqsha:
@@ -287,7 +382,7 @@ class Engine:
         base['expires_at'] = schemas.iso(deadline)
         if now >= deadline:
             return self._finish(req, 'EXPIRED', [('TTL_EXPIRED', 'expired at %s' % schemas.iso(deadline))], now, base)
-        cfg, cfg_p = load_config(self.config_path)
+        cfg, cfg_p, cfg_sha = self._config()
         configured = cfg['mode'] if cfg else 'OBSERVE'
         eff = schemas.MODES[min(schemas.mode_rank(configured), schemas.mode_rank(req['requested_mode']))]
         base['mode'] = {'configured': configured, 'requested': req['requested_mode'], 'effective': eff, 'config_problems': cfg_p}
@@ -328,7 +423,8 @@ class Engine:
         if eff == 'OBSERVE':  # a grant max_mode OBSERVE: recorded only, never executed (the checks stay in the audit)
             return self._finish(req, verdict or 'ACCEPTED', reasons, now, base, final_outcome='RECORDED_OBSERVE_ONLY')
         if eff == 'SHADOW':
-            refs['decision'] = self.audit.append('DECISION', now, decision_id=did, mode=eff, would_execute=not failed, **gx)
+            refs['decision'] = self.audit.append('DECISION', now, decision_id=did, mode=eff, would_execute=not failed,
+                                                 config_sha256=cfg_sha, **gx)
             return self._finish(req, verdict or 'ACCEPTED', reasons + [('MODE_SHADOW', 'assessed and recorded; never executed in SHADOW')],
                                 now, base, would_execute=not failed,
                                 final_outcome='SHADOW_WOULD_NOT_EXECUTE' if failed else 'SHADOW_WOULD_EXECUTE')
@@ -342,15 +438,18 @@ class Engine:
                 except (EngineRefused, ex.ExecutorRefused, ValueError) as e:
                     verdict, reasons = 'BLOCKED', reasons + [('EXECUTOR_UNAVAILABLE', str(e)[:200])]
         refs['decision'] = self.audit.append('DECISION', now, decision_id=did, mode=eff, execute=executor is not None, verdict=verdict,
-                                             **gx)
+                                             config_sha256=cfg_sha, **gx)
         if executor is None:
             return self._finish(req, verdict, reasons, now, base, would_execute=not failed)
         t = self.clock()
         if t >= deadline:
             return self._finish(req, 'EXPIRED', [('TTL_EXPIRED', 'expired before execution')], t, base)
-        cfg2, _ = load_config(self.config_path)  # the operator may have lowered the mode during assessment
+        cfg2, _, sha2 = load_config_bound(self.config_path)  # the operator may have lowered the mode during assessment
         if not (cfg2 and cfg2['mode'] == 'AUTO_RECOVER' and cfg2['executor']['enabled']):
             return self._finish(req, 'BLOCKED', [('MODE_CHANGED', 'operator mode/executor changed before execution')], t, base)
+        if sha2 != cfg_sha:  # the executor was built from cfg (whose bytes matched any operator pin): execute only under those bytes
+            return self._finish(req, 'BLOCKED', [('CONFIG_CHANGED', 'the operator config changed between assessment and execution')],
+                                t, base)
         xkw = {}
         if ctx['scope'] == 'grant':
             rp, fresh = self._grant_recheck(req, cfg2, ctx, t, deadline)
@@ -359,26 +458,50 @@ class Engine:
                 return self._finish(req, 'BLOCKED', [('NOT_PERMITTED', 'not permitted under the experiment grant now; not executed')],
                                     t, base)
             xkw = {'grant': ctx['grant_rec'], 'lifecycle_state': fresh['lifecycle_state']}
+        fs = cfg2.get('factory_store')  # the existing ODYS STOP latch (store.paths), checked as lexists like every other reader;
+        # the product (policy) path and an operator-pinned engine fail closed without a store; an unpinned experiment-grant
+        # path honours it whenever one is configured. An escalation (a notification, no infrastructure change) is not withheld.
+        if req['action']['type'] != 'escalate' and ((fs and os.path.lexists(store_mod.paths(fs)['stop']))
+                                                    or (not fs and (ctx['scope'] != 'grant' or self.config_sha256))):
+            return self._finish(req, 'BLOCKED', [('OPERATOR_STOP', 'the operator STOP latch is set (or no factory_store names it): '
+                                                                   'no new action begins')], self.clock(), base)
+        t = self.clock()  # the instant the action begins: the deadline holds at it, and it stamps the journal
+        if t >= deadline:
+            return self._finish(req, 'EXPIRED', [('TTL_EXPIRED', 'expired before execution')], t, base)
+        rv = {'revert': plan['revert'], 'due_ts': t + plan['max_duration_s']} if plan.get('revert') else {}
         refs['execution_started'] = self.audit.append('EXECUTION_STARTED', t, decision_id=did, op=plan['op'], target=plan['target_key'],
                                                       action=req['action']['type'], approval_sha256=plan.get('approval_sha256'),
+                                                      config_sha256=sha2, **rv,
                                                       **(dict(gx, scope='grant', episode_id=ctx['episode_id'], limits=ctx['limits'])
                                                          if gx else {}))
         try:
             xr = executor.execute(plan['op'], did, body['executor_timeout_s'], **xkw)
         except ex.ExecutorRefused as e:  # the executor's independent guard refused: recorded, never retried
             xr = {'ok': False, 'rc': None, 'timed_out': False, 'refused': str(e)[:200]}
+        except Exception as e:  # noqa: BLE001 - the action may have happened: answered indeterminate, never retried
+            if rv:  # and its restoration stays due
+                refs['cleanup_scheduled'] = self._schedule_restoration(did, dict(rv))
+            return self._finish(req, 'COMPLETED', reasons + [('EXECUTION_INDETERMINATE', 'execute raised %s; not retried'
+                                                              % type(e).__name__)], self.clock(), base,
+                                final_outcome='EXECUTION_INDETERMINATE')
         refs['execution'] = self.audit.append('EXECUTION', self.clock(), decision_id=did, record=xr, **gx)
         base['execution_record'] = dict(xr, audit=refs['execution'])
-        if plan.get('revert') and xr['ok']:
-            refs['cleanup_scheduled'] = self.audit.append('CLEANUP_SCHEDULED', self.clock(), decision_id=did, op=plan['revert'],
-                                                          due_ts=t + plan['max_duration_s'])
+        if rv and xr['ok']:
+            refs['cleanup_scheduled'] = self._schedule_restoration(did, dict(rv))
         if not xr['ok']:
             return self._finish(req, 'COMPLETED', reasons + [('EXECUTION_FAILED', 'timeout' if xr['timed_out'] else 'rc %s' % xr['rc'])],
                                 self.clock(), base, final_outcome='EXECUTION_TIMEOUT' if xr['timed_out'] else 'EXECUTION_FAILED')
-        m = self.measure(req, plan, xr) if self.measure else None
-        if m is None:
-            return self._finish(req, 'ACCEPTED', reasons + [('EXECUTED', 'recovery measurement pending')], self.clock(), base,
-                                final_outcome='PENDING_MEASUREMENT')
+        m, why = None, None  # a measurement failure never causes another infrastructure action: the receipt stays bound
+        if self.measure:
+            try:
+                m = self.measure(req, plan, xr)
+            except Exception as e:  # noqa: BLE001
+                why = ('MEASUREMENT_FAILED', 'the measurement hook raised %s; executed once, measurement pending' % type(e).__name__)
+        if m is not None and why is None and schemas.validate_measurement(m):
+            why = ('MEASUREMENT_REFUSED', '; '.join(schemas.validate_measurement(m)[:3])[:300])
+        if m is None or why:
+            return self._finish(req, 'ACCEPTED', reasons + [('EXECUTED', 'recovery measurement pending')] + ([why] if why else []),
+                                self.clock(), base, final_outcome='PENDING_MEASUREMENT')
         return self._outcome(req, base, m, reasons)
 
     def _reject(self, req, now, code, detail):
@@ -424,7 +547,8 @@ class Engine:
             base = {k: r[k] for k in ('audit', 'received_at', 'expires_at', 'mode', 'checks', 'policy', 'evidence_refs',
                                       'execution_record', 'would_execute', 'grant', 'evidence_identity_sha256') if k in r}
             base['audit'] = {k: v for k, v in base['audit'].items() if k != 'response'}
-            return self._outcome(req, base, measurement, [(x['code'], x['detail']) for x in r['reasons'] if x['code'] != 'EXECUTED'])
+            return self._outcome(req, base, measurement, [(x['code'], x['detail']) for x in r['reasons']
+                                                          if x['code'] not in PENDING_CODES])
 
     def run_cleanup(self):
         """Execute due load-shed reverts (experiment-independent restoration; runs whenever the executor is enabled)."""
@@ -454,7 +578,7 @@ class Engine:
         def add(name, ok, detail, cls):
             checks.append({'check': name, 'ok': bool(ok), 'class': cls, 'detail': detail if not ok else 'ok'})
             return ok
-        rec, problems = self.policy()
+        rec, problems = self.policy(cfg)
         if problems:  # full problems (may name host paths) go to the operator audit only
             self.audit.append('POLICY_PROBLEMS', now, decision_id=req['decision_id'], problems=problems[:50])
         if not add('POLICY_ADOPTED', not problems, 'the configured policy does not bind (%d problems; see the audit)' % len(problems), 'BLOCK'):

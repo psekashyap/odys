@@ -482,6 +482,21 @@ class TestPolicy(unittest.TestCase):
         for bad in ('"*"', 'delete', 'create', 'secrets', 'pods/exec'):
             self.assertNotIn(bad, y)
 
+    def test_executor_permission_checks_match_the_generated_manifest(self):
+        """C0 closure B5 (offline): the read-only `kubectl auth can-i` checks for the executor identity come from the same
+        permission set as the generated manifest; nothing is applied or run here."""
+        rec = pol.load(self.f.policy_path)[0]
+        checks = pol.executor_can_i(rec)
+        self.assertIn(('auth', 'can-i', 'patch', 'deployments/checkout', '-n', 'shop'), checks)
+        self.assertIn(('auth', 'can-i', 'update', 'deployments/cart-gate', '--subresource=scale', '-n', 'shop'), checks)
+        self.assertIn(('auth', 'can-i', 'get', 'namespaces/shop'), checks)
+        self.assertTrue(all(c[:2] == ('auth', 'can-i') and c[0] in common.READ_VERBS for c in checks))
+        y = pol.rbac_manifest(rec)
+        for c in checks:
+            self.assertIn('"%s"' % c[3].rsplit('/', 1)[-1], y)  # the resource name (or the resource itself) is in the manifest
+            self.assertIn('"%s"' % c[2], y)
+        self.assertEqual(len(checks), len(set(checks)))
+
     def test_executor_allowlist(self):
         for op in ({'op': 'delete'}, {'op': 'rollout_restart', 'namespace': 'arena-d6-x', 'name': 'a'},
                    {'op': 'rollout_restart', 'namespace': 'shop', 'name': 'a;rm'}, {'op': 'scale', 'namespace': 'shop', 'name': 'a', 'replicas': 5000,
@@ -627,6 +642,385 @@ class TestFactoryWriterLock(unittest.TestCase):
         f = Fixture()
         r = f.handle(f.req())
         self.assertEqual((r['status'], r['final_outcome']), ('ACCEPTED', 'PENDING_MEASUREMENT'))
+
+
+class Raising:
+    """An executor test double whose execute raises (a crash or bug after EXECUTION_STARTED); counts calls."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def execute(self, op, decision_id, timeout_s, **kw):
+        self.calls += 1
+        raise RuntimeError('simulated failure inside execute')
+
+
+class TestEngineNeverRetry(unittest.TestCase):
+    """C0 closure B1: every caller of Engine.handle (governance, the connector server, a restarted engine) gets the same
+    never-retry guarantee. Once EXECUTION_STARTED is journaled the decision always ends in an indexed response; a known
+    execution receipt is preserved; a measurement failure never causes another infrastructure action."""
+
+    def restart(self, f):
+        f.engine.close()
+        f.engine = f.new_engine()
+
+    def test_measure_hook_failure_after_execution_is_bound_and_never_retried(self):
+        f = Fixture()
+
+        def boom(req, plan, xr):
+            raise RuntimeError('measurement backend down')
+        f.engine.measure = boom
+        r = f.handle(f.req())
+        self.assertEqual((r['status'], r['final_outcome']), ('ACCEPTED', 'PENDING_MEASUREMENT'))
+        self.assertIn('MEASUREMENT_FAILED', codes(r))
+        self.assertTrue(r['execution_record']['ok'])
+        self.assertEqual(len(f.fake.ops), 1)
+        self.assertEqual(f.handle(f.req()), r)            # same-process resubmission: the stored response, no new op
+        self.restart(f)
+        self.assertEqual(f.handle(f.req()), r)            # restart: rebuilt from the audit, no new op
+        self.assertEqual(len(f.fake.ops), 1)
+        c = f.engine.record_outcome('dec-0001', {'outcome': 'RECOVERED', 'ref': 'm:1'})
+        self.assertEqual((c['final_outcome'], c['execution_record']), ('RECOVERED', r['execution_record']))
+        self.assertEqual(len(f.fake.ops), 1)
+
+    def test_invalid_measurement_after_execution_is_bound_not_raised(self):
+        f = Fixture()
+        f.measurement = {'outcome': 'MAYBE', 'ref': 'm:1'}
+        r = f.handle(f.req())
+        self.assertEqual((r['status'], r['final_outcome']), ('ACCEPTED', 'PENDING_MEASUREMENT'))
+        self.assertIn('MEASUREMENT_REFUSED', codes(r))
+        self.assertEqual(f.handle(f.req()), r)
+        self.assertEqual(len(f.fake.ops), 1)
+
+    def test_execute_exception_in_process_is_indeterminate_and_never_retried(self):
+        f = Fixture()
+        x = Raising()
+        f.engine.executor_factory = lambda cfg, d: x
+        r = f.handle(f.req())
+        self.assertEqual((r['status'], r['final_outcome']), ('COMPLETED', 'EXECUTION_INDETERMINATE'))
+        self.assertEqual(f.handle(f.req()), r)
+        self.restart(f)
+        f.engine.executor_factory = lambda cfg, d: x
+        self.assertEqual(f.handle(f.req())['final_outcome'], 'EXECUTION_INDETERMINATE')
+        self.assertEqual(x.calls, 1)
+        kinds = [e['kind'] for e in f.engine.audit.entries if e.get('decision_id') == 'dec-0001']
+        self.assertEqual(kinds.count('EXECUTION_STARTED'), 1)
+
+    def test_restart_after_execution_without_response_preserves_the_receipt(self):
+        f = Fixture()
+        a, q = f.engine.audit, f.req(1)
+        a.append('REQUEST', T0, decision_id='dec-0001', request_sha256=common.sha256_obj(q), valid=True, request=q)
+        a.append('EXECUTION_STARTED', T0, decision_id='dec-0001', op={}, target='shop/deployment/checkout', action='restart',
+                 approval_sha256=None)
+        xr = {'ok': True, 'rc': 0, 'timed_out': False}
+        ref = a.append('EXECUTION', T0 + 1, decision_id='dec-0001', record=xr)
+        q2 = f.req(2)
+        a.append('REQUEST', T0, decision_id='dec-0002', request_sha256=common.sha256_obj(q2), valid=True, request=q2)
+        a.append('EXECUTION_STARTED', T0, decision_id='dec-0002', op={}, target='shop/deployment/checkout', action='restart',
+                 approval_sha256=None)
+        a.append('EXECUTION', T0 + 1, decision_id='dec-0002', record={'ok': False, 'rc': 1, 'timed_out': False})
+        self.restart(f)
+        r = f.engine.get('dec-0001')
+        self.assertEqual((r['status'], r['final_outcome']), ('ACCEPTED', 'PENDING_MEASUREMENT'))
+        self.assertEqual(r['execution_record'], dict(xr, audit=ref))
+        self.assertIn('RESPONSE_RECOVERED', codes(r))
+        self.assertEqual(f.handle(q), r)
+        self.assertEqual(f.engine.get('dec-0002')['final_outcome'], 'EXECUTION_FAILED')
+        self.assertEqual(f.handle(q2)['final_outcome'], 'EXECUTION_FAILED')
+        self.assertEqual(f.fake.ops, [])
+        self.restart(f)  # recovery is itself journaled once: a second restart adds nothing
+        self.assertEqual(sum(1 for e in f.engine.audit.entries if e['kind'] == 'RESPONSE'), 2)
+        self.assertEqual(f.engine.record_outcome('dec-0001', {'outcome': 'RECOVERED', 'ref': 'm:1'})['final_outcome'], 'RECOVERED')
+
+    def test_any_failure_after_execution_is_answered_and_never_retried(self):
+        f = Fixture()
+        f.measurement = {'outcome': 'RECOVERED', 'ref': 'm:1'}
+
+        def bug(*a, **k):  # an unexpected failure after EXECUTION is journaled (here: while recording the outcome)
+            raise RuntimeError('bug after execution')
+        f.engine._outcome = bug
+        with self.assertRaises(RuntimeError):
+            f.handle(f.req())
+        r = f.handle(f.req())
+        self.assertEqual((r['status'], r['final_outcome']), ('ACCEPTED', 'PENDING_MEASUREMENT'))
+        self.assertIn('RESPONSE_RECOVERED', codes(r))
+        self.assertTrue(r['execution_record']['ok'])
+        self.assertEqual(len(f.fake.ops), 1)
+
+    def test_direct_connector_server_submission_is_never_retried(self):
+        f = Fixture()
+        f.clock[0] = time.time()
+
+        def boom(req, plan, xr):
+            raise RuntimeError('measurement backend down')
+        f.engine.measure = boom
+        tok, port = 'c' * 40, free_port()
+        srv = csrv.make_server(f.engine, '127.0.0.1', port, tok)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            q = f.req()
+            a = http(port, '/api/v1/connector/requests', tok, q)
+            b = http(port, '/api/v1/connector/requests', tok, q)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(a, b)
+        self.assertEqual(a[1]['final_outcome'], 'PENDING_MEASUREMENT')
+        self.assertEqual(len(f.fake.ops), 1)
+        self.restart(f)
+        port = free_port()
+        srv = csrv.make_server(f.engine, '127.0.0.1', port, tok)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            c = http(port, '/api/v1/connector/requests', tok, q)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(c[1]['execution_record'], a[1]['execution_record'])
+        self.assertEqual(len(f.fake.ops), 1)
+
+
+class TestEngineConfigIdentityAndStop(unittest.TestCase):
+    """C0 closure B2/B3: the configuration bytes the Engine authorizes and executes under are bound (to the operator pin when
+    one is given, and between assessment and the final pre-execution boundary) and recorded in the audit; the existing ODYS
+    STOP latch (store.paths(factory_store)['stop']) refuses a new action at that boundary but never blocks restoration."""
+
+    def sha(self, f):
+        return common.sha256_file(f.cfg_path)
+
+    def test_execution_audit_records_the_verified_config_identity(self):
+        f = Fixture()
+        want = self.sha(f)
+        r = f.handle(f.req())
+        self.assertEqual(r['final_outcome'], 'PENDING_MEASUREMENT')
+        es = [e for e in f.engine.audit.entries if e['kind'] in ('DECISION', 'EXECUTION_STARTED')]
+        self.assertEqual([e.get('config_sha256') for e in es], [want, want])
+
+    def test_config_changed_before_execution_blocks(self):
+        f = Fixture()
+
+        def swap(cfg, d):  # the operator's file changes between assessment and the final boundary (mode unchanged)
+            os.chmod(f.cfg_path, 0o600)
+            c = common.read_json(f.cfg_path)
+            c['executor']['context'] = 'kind-other'
+            wj(f.cfg_path, c)
+            os.chmod(f.cfg_path, 0o600)
+            return f.fake
+        f.engine.executor_factory = swap
+        r = f.handle(f.req())
+        self.assertEqual((r['status'], codes(r)), ('BLOCKED', ['CONFIG_CHANGED']))
+        self.assertEqual(f.fake.ops, [])
+        self.assertNotIn('EXECUTION_STARTED', [e['kind'] for e in f.engine.audit.entries])
+
+    def test_config_not_matching_the_operator_pin_never_executes(self):
+        f = Fixture()
+        f.engine.close()
+        f.engine = eng.Engine(os.path.join(f.d, 'state'), f.cfg_path, cluster=f.cluster, executor_factory=lambda cfg, d: f.fake,
+                              conflicts=eng.Conflicts(v1_lock='/v1/WRITER.lock', v2_lock='/v2/WRITER.lock', v2_store=f.v2store,
+                                                      lock_holders=lambda p: []),
+                              clock=lambda: f.clock[0], config_sha256='0' * 64)
+        r = f.handle(f.req())
+        self.assertEqual(r['final_outcome'], 'RECORDED_OBSERVE_ONLY')
+        self.assertIn('CONFIG_IDENTITY_MISMATCH', r['mode']['config_problems'])
+        self.assertEqual(f.fake.ops, [])
+        f.engine.close()
+        f.engine = eng.Engine(os.path.join(f.d, 'state'), f.cfg_path, cluster=f.cluster, executor_factory=lambda cfg, d: f.fake,
+                              conflicts=eng.Conflicts(v1_lock='/v1/WRITER.lock', v2_lock='/v2/WRITER.lock', v2_store=f.v2store,
+                                                      lock_holders=lambda p: []),
+                              clock=lambda: f.clock[0], config_sha256=self.sha(f))
+        self.assertEqual(f.handle(f.req(2))['final_outcome'], 'PENDING_MEASUREMENT')
+
+    def test_stop_raised_during_assessment_refuses_the_new_action(self):
+        for link in (False, True):
+            f = Fixture()
+            stop = os.path.join(f.d, 'factory-store', 'STOP')
+
+            def latch(cfg, d, stop=stop, link=link, f=f):  # STOP appears after assessment, before the action begins
+                os.makedirs(os.path.dirname(stop), exist_ok=True)
+                os.symlink('/nonexistent-odys-stop-target', stop) if link else wt(stop, 'stop\n')
+                return f.fake
+            f.engine.executor_factory = latch
+            r = f.handle(f.req())
+            self.assertEqual((r['status'], codes(r)), ('BLOCKED', ['OPERATOR_STOP']), link)
+            self.assertEqual(f.fake.ops, [])
+
+    def test_stop_never_blocks_restoration(self):
+        f = Fixture()
+        tgt = {'namespace': 'shop', 'workload': {'kind': 'deployment', 'name': 'cart'}}
+        q = f.req(1, action='load_shed', params={'level_pct': 30}, target=tgt, approval_ref='ls-1')
+        f.approve('ls-1', q)
+        self.assertEqual(f.handle(q)['status'], 'ACCEPTED')
+        os.makedirs(os.path.join(f.d, 'factory-store'), exist_ok=True)
+        wt(os.path.join(f.d, 'factory-store', 'STOP'), 'stop\n')
+        f.clock[0] += 400
+        self.assertEqual(codes(f.handle(f.req(2))), ['OPERATOR_STOP'])
+        out = f.engine.run_cleanup()
+        self.assertEqual([e['kind'] for e in f.engine.audit.entries if e['seq'] in [o['seq'] for o in out]], ['CLEANUP_DONE'])
+        self.assertEqual(f.fake.ops[-1]['replicas'], 2)
+
+
+class FailingAppend:
+    """Audit-write test double: the audit append raises (ENOSPC/EIO) for the listed entry kinds, once each, then recovers."""
+
+    def __init__(self, audit, *kinds, exc=OSError):
+        self.audit, self.kinds, self.exc, self.real = audit, list(kinds), exc, audit.append
+        audit.append = self
+
+    def __call__(self, kind, *a, **k):
+        if kind in self.kinds:
+            self.kinds.remove(kind)
+            raise self.exc('simulated audit write failure (%s)' % kind)
+        return self.real(kind, *a, **k)
+
+
+class TestEngineNeverRetryUnderAuditFailure(unittest.TestCase):
+    """Review closure: the never-retry guarantee holds when the audit itself fails after an action began (a disk error, an
+    interrupt), and a started load-shed always keeps its restoration scheduled."""
+
+    def load_shed(self, f, n=1):
+        q = f.req(n, action='load_shed', params={'level_pct': 30},
+                  target={'namespace': 'shop', 'workload': {'kind': 'deployment', 'name': 'cart'}}, approval_ref='ls-%d' % n)
+        f.approve('ls-%d' % n, q)
+        return q
+
+    def test_a_started_execution_left_unanswered_in_process_is_answered_never_executed_again(self):
+        f = Fixture()
+        a, q = f.engine.audit, f.req(1)
+        a.append('REQUEST', f.clock[0], decision_id='dec-0001', request_sha256=common.sha256_obj(q), valid=True, request=q)
+        a.append('EXECUTION_STARTED', f.clock[0], decision_id='dec-0001', op={}, target='shop/deployment/checkout',
+                 action='restart', approval_sha256=None)
+        r = f.handle(q)                                   # same process, no restart: answered from the audit
+        self.assertEqual(r['final_outcome'], 'EXECUTION_INDETERMINATE')
+        self.assertEqual(f.fake.ops, [])
+        q2 = dict(f.req(2), idempotency_key='idem-0001')  # the same key under another decision id: never a second action
+        self.assertEqual(f.handle(q2)['status'], 'REJECTED')
+        self.assertEqual(f.fake.ops, [])
+
+    def test_audit_failure_after_execution_poisons_the_engine_and_restart_recovers(self):
+        f = Fixture()
+        FailingAppend(f.engine.audit, 'EXECUTION', 'RESPONSE')
+        with self.assertRaises(OSError):
+            f.handle(f.req())
+        self.assertEqual(len(f.fake.ops), 1)
+        with self.assertRaisesRegex(eng.EngineRefused, 'audit'):
+            f.handle(f.req())                             # the disk recovered; this engine still accepts nothing more
+        with self.assertRaisesRegex(eng.EngineRefused, 'audit'):
+            f.handle(f.req(2))
+        self.assertEqual(len(f.fake.ops), 1)
+        f.engine.close()
+        f.engine = f.new_engine()
+        r = f.handle(f.req())
+        self.assertEqual(r['final_outcome'], 'EXECUTION_INDETERMINATE')
+        self.assertEqual(len(f.fake.ops), 1)
+
+    def test_an_interrupt_during_execution_is_answered_before_it_propagates(self):
+        f = Fixture()
+
+        class Interrupted:
+            calls = 0
+
+            def execute(self, *a, **k):
+                Interrupted.calls += 1
+                raise KeyboardInterrupt()
+        f.engine.executor_factory = lambda cfg, d: Interrupted()
+        with self.assertRaises(KeyboardInterrupt):
+            f.handle(f.req())
+        self.assertEqual(f.engine.get('dec-0001')['final_outcome'], 'EXECUTION_INDETERMINATE')
+        self.assertEqual(f.handle(f.req())['final_outcome'], 'EXECUTION_INDETERMINATE')
+        self.assertEqual(Interrupted.calls, 1)
+
+    def test_execution_started_journals_the_restoration(self):
+        f = Fixture()
+        self.assertEqual(f.handle(self.load_shed(f))['status'], 'ACCEPTED')
+        st = next(e for e in f.engine.audit.entries if e['kind'] == 'EXECUTION_STARTED')
+        self.assertEqual(st['revert']['replicas'], 2)
+        self.assertEqual(st['due_ts'], st['ts'] + 60)
+
+    def test_an_indeterminate_load_shed_keeps_its_restoration(self):
+        f = Fixture()
+        f.engine.executor_factory = lambda cfg, d: Raising()
+        r = f.handle(self.load_shed(f))
+        self.assertEqual(r['final_outcome'], 'EXECUTION_INDETERMINATE')
+        f.engine.executor_factory = lambda cfg, d: f.fake
+        f.clock[0] += 61
+        out = f.engine.run_cleanup()
+        self.assertEqual(len(out), 1)
+        self.assertEqual(f.fake.ops, [{'op': 'scale', 'kind': 'deployment', 'name': 'cart-gate', 'namespace': 'shop', 'replicas': 2,
+                                       'current_replicas': 1}])
+
+    def test_a_failure_before_the_restoration_is_journaled_still_schedules_it(self):
+        f = Fixture()
+        FailingAppend(f.engine.audit, 'CLEANUP_SCHEDULED')
+        q = self.load_shed(f)
+        with self.assertRaises(OSError):
+            f.handle(q)
+        r = f.handle(q)
+        self.assertEqual(r['final_outcome'], 'PENDING_MEASUREMENT')
+        f.clock[0] += 61
+        self.assertEqual(len(f.engine.run_cleanup()), 1)
+        self.assertEqual([o['replicas'] for o in f.fake.ops], [1, 2])
+
+    def test_restart_recovery_schedules_the_journaled_restoration(self):
+        f = Fixture()
+        a, q = f.engine.audit, self.load_shed(f)
+        rv = {'op': 'scale', 'kind': 'deployment', 'name': 'cart-gate', 'namespace': 'shop', 'replicas': 2, 'current_replicas': 1}
+        a.append('REQUEST', f.clock[0], decision_id='dec-0001', request_sha256=common.sha256_obj(q), valid=True, request=q)
+        a.append('EXECUTION_STARTED', f.clock[0], decision_id='dec-0001', op=dict(rv, replicas=1, current_replicas=2),
+                 target='shop/deployment/cart-gate', action='load_shed', approval_sha256=None, revert=rv, due_ts=f.clock[0] + 60)
+        f.engine.close()
+        f.engine = f.new_engine()
+        self.assertEqual(f.engine.get('dec-0001')['final_outcome'], 'EXECUTION_INDETERMINATE')
+        f.clock[0] += 61
+        self.assertEqual(len(f.engine.run_cleanup()), 1)
+        self.assertEqual(f.fake.ops, [rv])
+        f.engine.close()
+        f.engine = f.new_engine()                        # scheduled once: a second restart schedules nothing more
+        self.assertEqual(sum(1 for e in f.engine.audit.entries if e['kind'] == 'CLEANUP_SCHEDULED'), 1)
+
+
+class TestEngineStopAndTimingClosure(unittest.TestCase):
+    """Review closure: an operator-pinned engine honours STOP on every scope (fails closed without a store); escalation (a
+    notification, no infrastructure change) is not an action STOP withholds; the TTL is retested at the real start instant."""
+
+    def pinned(self, f):
+        f.engine.close()
+        f.engine = eng.Engine(os.path.join(f.d, 'state'), f.cfg_path, cluster=f.cluster, executor_factory=lambda cfg, d: f.fake,
+                              conflicts=eng.Conflicts(v1_lock='/v1/WRITER.lock', v2_lock='/v2/WRITER.lock', v2_store=f.v2store,
+                                                      lock_holders=lambda p: []),
+                              clock=lambda: f.clock[0], config_sha256=common.sha256_file(f.cfg_path))
+
+    def test_escalation_is_not_withheld_by_stop(self):
+        for no_store in (False, True):
+            f = Fixture()
+            f.no_factory_store = no_store
+            f.write_cfg('AUTO_RECOVER')
+            os.makedirs(os.path.join(f.d, 'factory-store'), exist_ok=True)
+            wt(os.path.join(f.d, 'factory-store', 'STOP'), 'stop\n')
+            q = f.req(1, action='escalate', params={'severity': 'page', 'summary': 'redis latency'},
+                      target={'namespace': 'shop', 'dependency': 'redis'})
+            self.assertEqual(f.handle(q)['status'], 'ACCEPTED', no_store)
+            r = f.handle(f.req(2))  # an infrastructure action: STOP (or, with no store, the existing writer-lock check) holds
+            self.assertEqual((r['status'], codes(r)), ('BLOCKED', ['FACTORY_WRITER_LOCK_FREE' if no_store else 'OPERATOR_STOP']))
+            self.assertEqual(f.fake.ops, [])
+
+    def test_ttl_is_retested_at_the_instant_the_action_begins(self):
+        f = Fixture()
+        real = eng.load_config_bound
+        calls = []
+
+        def slow(path):  # the final boundary's config read takes until past the request deadline
+            calls.append(path)
+            if len(calls) == 2:
+                f.clock[0] += 400
+            return real(path)
+        eng.load_config_bound = slow
+        try:
+            r = f.handle(f.req())
+        finally:
+            eng.load_config_bound = real
+        self.assertEqual((r['status'], codes(r)[-1]), ('EXPIRED', 'TTL_EXPIRED'))
+        self.assertEqual(f.fake.ops, [])
+
 
 if __name__ == '__main__':
     unittest.main()

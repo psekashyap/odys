@@ -1,10 +1,11 @@
-"""ODYS governed remediation: odys.decision.v2 -> governance verdict (ALLOWED | REFUSED) -> connector in OBSERVE or SHADOW only.
+"""ODYS governed remediation: odys.decision.v2 -> governance verdict (ALLOWED | REFUSED) -> connector. OBSERVE/SHADOW by default;
+AUTO_RECOVER only through the C0 governed handoff below (a verified live authority bound to the decision, never a mode string).
 
 Governance EXTENDS the connector (connector/engine.py, connector/policy.py); it does not replace it. It is the stateful layer that
 odys.decision.v2 needs before a decision becomes a brain-request.v1:
   CONTRACT_VALID      the decision (and its trace, when given) passes contracts/odys_contracts.py, seal included;
-  MODE_ALLOWED        decision mode OBSERVE or SHADOW and not above the operator's governance mode. AUTO_RECOVER is refused:
-                      C0 (live application remediation) is not implemented, so nothing in this module can request it;
+  MODE_ALLOWED        decision mode OBSERVE or SHADOW and not above the operator's governance mode. A decision or config mode
+                      AUTO_RECOVER is always refused (C0_REFUSAL): a mode string never authorizes live execution;
   DECISION_TTL        now - decided_at <= decision_ttl_s, and decided_at not beyond the clock skew (expiry);
   TARGET_RESOLVABLE   the selected action maps onto a valid brain-request.v1 (connector schemas.validate_request);
   ACTION_DEDUP        no ALLOWED action with the same incident, action kind and target within dedup_window_s;
@@ -38,32 +39,69 @@ config whose mode is the effective OBSERVE/SHADOW mode and whose executor is DIS
 counts. No executor is ever constructed; a non-zero count or any EXECUTION entry in the connector audit is a safety violation and
 raises.
 
+C0 governed handoff (live execution; the connector Engine is the ONLY executing writer). Off unless BOTH are given: a config
+`live` block {connector_config_sha256, authorized_by} (the operator pins the exact bytes of their own connector config) AND a
+ConnectorBinding to that connector (its state_dir, config, cluster view, executor factory, measurement hook, conflict probes).
+  LIVE_AUTHORITY      evaluated only by a live-bound governor, only for a decision whose data_state is LIVE (SYNTHETIC/REPLAY:
+                      NOT_APPLICABLE, they stay SHADOW) and whose effective mode is SHADOW (OBSERVE never executes). It passes only
+                      if the connector config loads (operator-owned 0600/0400), is the pinned bytes, is AUTO_RECOVER with its
+                      executor enabled, names the governance principal and pins a policy or grants, and the decision binds a
+                      sealed LIVE investigation trace. Then effective_mode is AUTO_RECOVER and the verdict carries live_authority.
+  submit              a live verdict is accepted only exactly as recorded in the ledger (stamp + ledger ref; no edited or
+                      elevated verdict), the connector authority is re-verified (an operator who lowers the mode or disables the
+                      executor stops it), and it goes ONCE to the operator Engine, whose flock excludes any other writer. The
+                      Engine re-runs its policy or grant checks (namespace, rule, params, blast radius, rollout, budgets,
+                      cooldowns, capacity, writer locks, in-episode arbitration, human approval) and TTL, dedupes by
+                      idempotency_key across restarts and never retries an indeterminate execution. CONNECTOR_SUBMITTING,
+                      CONNECTOR (with the request sha256, connector audit refs and execution receipt) or CONNECTOR_REFUSED entries
+                      bind it to the verdict.
+  record_outcome      a measurement from a real measurement source finalizes the execution through Engine.record_outcome; the
+                      OUTCOME entry binds it to the verdict, the request and the execution receipt. Nothing here produces one.
+A verified human approval_ref is carried in the request's authorization_context so the connector verifies it again.
+
   python3 -I -B ops/factory/v2/governance.py govern --state DIR --decision D.json [--trace T.json] [--clock EPOCH] [--approval REF]
+  C0 live (operator only, never through `odys govern`; wall clock, no --clock): add --config C.json with the live block and
+      --connector-state /abs/DIR --connector-config /abs/connector.json --observation BRAINVIEW.json
 """
 import argparse
 import copy
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
 import re
+import stat
 import sys
 
 if __name__ == '__main__':
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from v2 import common  # noqa: E402
-    from v2.connector import engine as eng, policy as pol, schemas  # noqa: E402
+    from v2.connector import engine as eng, executor as ex, policy as pol, schemas  # noqa: E402
 else:
     from . import common
-    from .connector import engine as eng, policy as pol, schemas
+    from .connector import engine as eng, executor as ex, policy as pol, schemas
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 VERDICT_SCHEMA = 'odys.governance.verdict.v1'
 CONFIG_SCHEMA = 'odys.governance.config.v1'
 SUBMIT_MODES = ('OBSERVE', 'SHADOW')     # the only modes governance ever submits; AUTO_RECOVER needs C0 (not implemented)
 C0_REFUSAL = 'LIVE_EXECUTION_BLOCKED: AUTO_RECOVER needs C0, which is not implemented'
+LIVE_MODE = 'AUTO_RECOVER'               # reachable only through a verified live authority (C0 governed handoff), never a mode string
+NON_LIVE_EXECUTION = 'NEVER: C0 is not implemented; OBSERVE/SHADOW only'
+LIVE_EXECUTION = ('GOVERNED_LIVE: submitted once to the operator connector Engine, which re-runs its own policy, conflict, approval, '
+                  'budget, cooldown and TTL checks and executes only if every one passes')
+LIVE_KEYS = ('connector_config_sha256', 'authorized_by', 'cluster_context', 'namespaces', 'max_evidence_age_s',
+             'kubeconfig_sha256')
+LIVE_CLOSED = ('LIVE_EXECUTION_CLOSED: the real executor stays closed until LIVE provenance is bound to the observation producer '
+               '(C0 is accepted for offline engineering only)')
+BINDING = 'GOVERNANCE-BINDING.json'      # in the connector state: the one governance ledger that may submit to it
+BINDING_SCHEMA = 'odys.governance.connector-binding.v1'
+BRAINVIEW_SCHEMA = 'arena.brainview.v1'  # the sealed observation a decision binds (inputs.brainview_sha256)
+CONTEXT_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:/@-]{0,252}')
 LEDGER = 'GOVERNANCE-LEDGER.jsonl'
 LOCK = 'GOVERNANCE.lock'
+SHA_RE = re.compile(r'[0-9a-f]{64}')
 TARGET_RE = re.compile(r'(?:(deployment|statefulset)/)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)')
 
 # Demonstration defaults (rule P): each limit is a safety bound, not a tuned number. One rollback per 30 min and one approval-floor
@@ -143,6 +181,19 @@ def config_problems(c):
         p.append('approval.approvals_dir must be absolute or null')
     if '{episode_ref}' not in str(c.get('namespace_template')):
         p.append('namespace_template must contain {episode_ref}')
+    if 'live' in c:
+        lv = c['live']
+        ns = lv.get('namespaces') if isinstance(lv, dict) else None
+        if not isinstance(lv, dict) or sorted(lv) != sorted(LIVE_KEYS) \
+                or not SHA_RE.fullmatch(str(lv.get('connector_config_sha256'))) \
+                or not SHA_RE.fullmatch(str(lv.get('kubeconfig_sha256'))) \
+                or not schemas.REF_ID_RE.fullmatch(str(lv.get('authorized_by'))) \
+                or not CONTEXT_RE.fullmatch(str(lv.get('cluster_context'))) \
+                or not (isinstance(ns, list) and 1 <= len(ns) <= 100 and all(isinstance(x, str) and schemas.DNS_RE.fullmatch(x) for x in ns)) \
+                or not _pint(lv, 'max_evidence_age_s', 1, 3600):
+            p.append('live must be exactly {connector_config_sha256: <sha256 of the operator connector config>, authorized_by: <id>, '
+                     'cluster_context: <the kube context the connector executes in>, namespaces: [<authorized namespace>, ...], '
+                     'max_evidence_age_s: <1..3600>, kubeconfig_sha256: <sha256 of the connector executor kubeconfig>}')
     if 'service_budget' in c and not (_pint(c['service_budget'], 'window_s', 60, 7 * 86400)
                                       and _pint(c['service_budget'], 'max_actions', 1, 1000)):
         p.append('service_budget needs window_s and max_actions (positive integers)')
@@ -202,9 +253,51 @@ def parse_target(target, episode_ref, template):
     return {'namespace': template.format(episode_ref=episode_ref), 'workload': {'kind': m.group(1) or 'deployment', 'name': m.group(2)}}
 
 
-def brain_request(decision, action, mode, now, cfg):
-    """The brain-request.v1 an ALLOWED action becomes. mode is OBSERVE or SHADOW; anything else is refused."""
-    if mode not in SUBMIT_MODES:
+def observed_at(view, workload, kind='deployment'):
+    """The latest instant a BrainView observes the `kind` workload `workload`, or None. A deployment is observed by its
+    deployment or pod status or a Deployment event; a statefulset only by a StatefulSet event (the view's status lists name no
+    StatefulSet, and a pod does not name its owner's kind). The view is namespace-free by construction (Brain-safe); the
+    namespace is the operator's authorization."""
+    k8s, out = view.get('kubernetes') or {}, []
+    if kind == 'deployment':
+        for name, at in (('deployments', 'observed_at'), ('pods', 'observed_at')):
+            out += [x.get(at) for x in k8s.get(name) or [] if isinstance(x, dict) and workload and x.get('workload') == workload]
+    obj = {'deployment': 'Deployment', 'statefulset': 'StatefulSet'}.get(kind)
+    out += [x.get('at') for x in k8s.get('events') or [] if isinstance(x, dict) and workload and obj
+            and x.get('object_kind') == obj and x.get('object_name') == workload]
+    ok = []
+    for x in out:
+        try:
+            ok.append((ts(x), x))
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return max(ok)[1] if ok else None
+
+
+def file_sha256_nofollow(path, limit=1 << 20):
+    """sha256 of the bytes of a regular, non-symlink file of at most `limit` bytes, or None."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except (OSError, TypeError, ValueError):
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        raw = os.read(fd, limit + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    return None if len(raw) > limit else hashlib.sha256(raw).hexdigest()
+
+
+def brain_request(decision, action, mode, now, cfg, approval_ref=None, live_authority=None):
+    """The brain-request.v1 an ALLOWED action becomes. mode is OBSERVE or SHADOW; AUTO_RECOVER only with the live authority that
+    Governor._live_authority verified for this very decision (C0); anything else is refused. approval_ref (a human approval that
+    governance verified) is carried in authorization_context so the connector verifies it again under its own policy."""
+    live_ok = mode == LIVE_MODE and isinstance(live_authority, dict) and live_authority.get('verified') is True \
+        and live_authority.get('decision_sha256') == (decision.get('seal') or {}).get('content_sha256')
+    if mode not in SUBMIT_MODES and not live_ok:
         raise GovernanceRefused(C0_REFUSAL if mode == 'AUTO_RECOVER' else 'mode %r is not submittable' % (mode,))
     ep = str(decision['incident']['episode_ref'])
     did = request_decision_id(decision)
@@ -214,7 +307,8 @@ def brain_request(decision, action, mode, now, cfg):
            'requested_mode': mode, 'action': {'type': action['kind'], 'params': params},
            'target': parse_target(action['target'], ep, cfg['namespace_template']),
            'evidence_ref': 'odys.decision.v2:sha256:%s' % decision['seal']['content_sha256'],
-           'authorization_context': {'principal': cfg['principal']}, 'ttl_s': cfg['request_ttl_s'],
+           'authorization_context': dict({'principal': cfg['principal']}, **({'approval_ref': approval_ref} if approval_ref else {})),
+           'ttl_s': cfg['request_ttl_s'],
            'idempotency_key': ('idem-act-' + action['idempotency_key']) if action.get('idempotency_key')
            else 'idem-gov-' + decision['seal']['content_sha256'][:40]}
     return req
@@ -229,12 +323,47 @@ class NoExecutor:
         raise eng.EngineRefused('governance: no executor exists (C0 not implemented)')
 
 
+class ConnectorBinding:
+    """C0: the operator's own connector Engine, the only writer that may execute a governed LIVE action. Governance never builds an
+    executor: executor_factory None means the connector Engine's own default factory (the least-privilege kubectl executor with an
+    explicit context); conflicts None means the connector's real Conflicts probes (writer locks, in-episode remediation). The
+    Engine's flock on state_dir/ENGINE.lock makes governance and any other holder (e.g. the connector server) mutually exclusive."""
+
+    def __init__(self, state_dir, config_path, cluster, executor_factory=None, measure=None, conflicts=None, experiments=None):
+        if not all(isinstance(x, str) and os.path.isabs(x) for x in (state_dir, config_path)):
+            raise GovernanceRefused('the connector binding needs absolute state_dir and config_path')
+        self.state_dir, self.config_path, self.cluster = state_dir, config_path, cluster
+        self.executor_factory, self.measure, self.conflicts, self.experiments = executor_factory, measure, conflicts, experiments
+
+
+def operator_binding(state_dir, config_path, pinned_sha256):
+    """The operator's production ConnectorBinding (the C0 entry point): the connector server's own cluster view
+    (KubectlClusterView over the explicit context of the operator connector config, read-only verbs), the Engine's default
+    least-privilege kubectl executor and its real conflict probes. The config bytes it reads must be the pinned bytes, so the
+    cluster view and the executor are built from the configuration the operator authorized."""
+    if not all(isinstance(x, str) and os.path.isabs(x) for x in (state_dir, config_path)):
+        raise GovernanceRefused('the connector binding needs absolute --connector-state and --connector-config')
+    cfg, p, sha = eng.load_config_bound(config_path)
+    if p or sha != pinned_sha256:
+        raise GovernanceRefused('the operator connector config is not the pinned, operator-owned config (%s)'
+                                % (', '.join(p) or 'sha256 %s, pinned %s' % (str(sha)[:16], str(pinned_sha256)[:16])))
+    context = (cfg.get('executor') or {}).get('context')
+    if not context:
+        raise GovernanceRefused('the operator connector config names no explicit kube context')
+    cluster = ex.KubectlClusterView(common.Kubectl(context, kubeconfig=cfg['executor'].get('kubeconfig')))
+    return ConnectorBinding(state_dir, config_path, cluster)
+
+
 # ------------------------------------------------------------------------------------------------------------ governor
 class Governor:
-    def __init__(self, state_dir, config=None, clock=None):
+    def __init__(self, state_dir, config=None, clock=None, connector=None):
         if clock is None:
             raise GovernanceRefused('an injected clock is required (deterministic refill)')
         self.cfg = load_config(config)
+        if ('live' in self.cfg) != (connector is not None) or (connector is not None and not isinstance(connector, ConnectorBinding)):
+            raise GovernanceRefused('C0: a live authorization (config live) and a ConnectorBinding must be given together; '
+                                    'with neither, governance stays OBSERVE/SHADOW')
+        self.connector = connector
         self.cfg_sha256 = common.sha256_obj(self.cfg)
         self.state_dir, self.clock = state_dir, clock
         os.makedirs(state_dir, mode=0o700, exist_ok=True)
@@ -255,7 +384,8 @@ class Governor:
             if e['kind'] != 'VERDICT':
                 continue
             v = e['verdict']
-            self.by_sha[v['decision_sha256']] = dict(v, ledger={'seq': e['seq'], 'sha256': e['sha256']})
+            if (self.by_sha.get(v['decision_sha256']) or {}).get('result') != 'ALLOWED':
+                self.by_sha[v['decision_sha256']] = dict(v, ledger={'seq': e['seq'], 'sha256': e['sha256']})
             self._remember(v, e['ts'], {'seq': e['seq'], 'sha256': e['sha256']}, e['buckets_after'])
 
     def _remember(self, v, at, ref, buckets_after):
@@ -285,10 +415,11 @@ class Governor:
         self.close()
 
     # ------------------------------------------------------------------ evaluate
-    def evaluate(self, decision, trace=None, approval_ref=None, sequence_problems=None):
+    def evaluate(self, decision, trace=None, approval_ref=None, sequence_problems=None, observation=None):
         """The governance verdict for one sealed decision (recorded in the ledger). An ALLOWED decision is idempotent per content;
         a REFUSED one is re-evaluated (e.g. once a human approval exists or a cooldown has passed). sequence_problems (a list, from
-        govern_sequences) adds the SEQUENCE_VALID rule."""
+        govern_sequences) adds the SEQUENCE_VALID rule. observation: the exact bytes of the sealed BrainView the decision binds
+        (inputs.brainview_sha256); only a live-bound governor reads it (C0 evidence freshness and target identity)."""
         now = self.clock()
         sha = (decision.get('seal') or {}).get('content_sha256') if isinstance(decision, dict) else None
         if sha in self.by_sha and self.by_sha[sha]['result'] == 'ALLOWED' and oc.content_sha256(decision) == sha:
@@ -356,7 +487,18 @@ class Governor:
             return self._record(decision, sha, rules, action, eff, None, now, {
                 'disposition': 'DUPLICATE_OF_ALLOWED',
                 'duplicate_of': {'ledger_seq': first['seq'], 'decision_id': first['decision_id'], 'idempotency_key': key}})
-        req = brain_request(decision, act, eff or 'OBSERVE', now, self.cfg)
+        live = None
+        if self.connector is not None:  # C0: only a live-bound governor ever evaluates LIVE_AUTHORITY
+            if decision.get('data_state') != 'LIVE':
+                na('LIVE_AUTHORITY', 'data_state %s never authorizes a live action: %s only' % (decision.get('data_state'), eff))
+            elif eff != 'SHADOW':
+                na('LIVE_AUTHORITY', 'effective mode %s: recorded only, never executed' % eff)
+            else:
+                lp, auth = self._live_authority(decision, trace, observation, act)
+                if rule('LIVE_AUTHORITY', not lp, 'live execution is not authorized: %s' % '; '.join(lp), problems=lp,
+                        connector_config_sha256=auth['connector_config_sha256'], authorized_by=auth['authorized_by']):
+                    eff, live = LIVE_MODE, auth
+        req = brain_request(decision, act, eff or 'OBSERVE', now, self.cfg, live_authority=live)
         rp = ['target %r is not deployment/<name>, statefulset/<name> or <name>' % target] if req['target'] is None else \
             schemas.validate_request(req)
         rule('TARGET_RESOLVABLE', not rp, 'the action does not map onto a valid brain-request.v1: %s' % '; '.join(rp[:5]),
@@ -414,8 +556,9 @@ class Governor:
                 why, ev = pol.verify_approval({'approvals_dir': ap['approvals_dir'], 'approvers': ap['approvers']}, approval_ref,
                                               req, now, self.used_approvals)
                 appr_sha = (ev or {}).get('sha256')
-            rule('APPROVAL_REQUIRED', not why, '; '.join(why), action=kind, approval_ref=approval_ref,
-                 approval_floor=list(pol.APPROVAL_FLOOR))
+            if rule('APPROVAL_REQUIRED', not why, '; '.join(why), action=kind, approval_ref=approval_ref,
+                    approval_floor=list(pol.APPROVAL_FLOOR)):
+                req = dict(req, authorization_context=dict(req['authorization_context'], approval_ref=approval_ref))
         else:
             na('APPROVAL_REQUIRED', '%s is not approval-required' % kind)
         action = {'kind': kind, 'target': target, 'action_id': act['action_id'], 'blast_radius': br}
@@ -431,7 +574,7 @@ class Governor:
                     'idempotency_key': key, 'incident_id': decision['incident']['incident_id'], 'kind': kind, 'target': target,
                     'first_decision_id': decision['decision_id'], 'opened_at': schemas.iso(int(now)),
                     'status': 'PENDING_HUMAN_APPROVAL', 'new': True}
-        return self._record(decision, sha, rules, action, eff, (req, after, appr_sha), now, seqf)
+        return self._record(decision, sha, rules, action, eff, (req, after, appr_sha, live), now, seqf)
 
     def _record(self, decision, sha, rules, action, eff, extra, now, seqf=None):
         failed = [r for r in rules if r['result'] == 'FAIL']
@@ -449,7 +592,9 @@ class Governor:
                 if key in self.refused_keys:
                     seqf['previously_refused'] = self.refused_keys[key]
         ok = isinstance(decision, dict)
-        req, after, appr_sha = extra or (None, {}, None)
+        req, after, appr_sha, live = extra or (None, {}, None, None)
+        if failed and live:  # a REFUSED verdict is never live: nothing is submitted (LIVE_AUTHORITY stays in rules for the audit)
+            eff, live = 'SHADOW', None
         v = {'schema': VERDICT_SCHEMA, 'decision_id': decision.get('decision_id') if ok else None, 'decision_sha256': sha,
              'incident_id': ((decision.get('incident') or {}).get('incident_id')) if ok else None,
              'data_state': decision.get('data_state') if ok else None, 'result': result, 'action': action if not failed else
@@ -457,8 +602,11 @@ class Governor:
              'refusals': [{'rule': r['rule'], 'detail': r['detail'], 'values': r['values']} for r in failed], 'rules': rules,
              'evaluated_at': schemas.iso(int(now)), 'evaluated_at_ts': now,
              'policy': {'policy_id': self.cfg['policy_id'], 'version': self.cfg['version'], 'config_sha256': self.cfg_sha256},
-             'approval_sha256': appr_sha if not failed else None, 'execution': 'NEVER: C0 is not implemented; OBSERVE/SHADOW only',
+             'approval_sha256': appr_sha if not failed else None,
+             'execution': LIVE_EXECUTION if (live and not failed) else NON_LIVE_EXECUTION,
              'connector_request': req if (not failed and req) else None}
+        if live:
+            v['live_authority'] = live
         if seqf is not None:
             v.update(seqf)
         v['mission_control'] = mission_control_projection(v, self.cfg, self.allowed, now)
@@ -471,16 +619,268 @@ class Governor:
                                  buckets_after=after if allowed_act else {})
         self._remember(v, now, ref, after if allowed_act else {})
         v = dict(v, ledger=ref)
-        if sha:
+        if sha and (self.by_sha.get(sha) or {}).get('result') != 'ALLOWED':  # a tampered same-seal copy never displaces it
             self.by_sha[sha] = v
         return v
 
+    # ------------------------------------------------------------------ C0 live authority
+    def _connector_authority(self):
+        """(problems, connector config, its sha256): the operator connector config must load (operator-owned 0600/0400), be the
+        exact bytes the live authorization pins, be AUTO_RECOVER with its executor enabled, name the governance principal and pin
+        a policy or grants, name the STOP latch (factory_store) and execute with the pinned cluster credentials (an explicit
+        kubeconfig whose bytes are kubeconfig_sha256). Any change by the operator (lowering the mode, disabling the executor)
+        breaks the pin: fail closed. Returns (problems, connector config, its sha256, the kubeconfig sha256)."""
+        b, p = self.connector, []
+        ccfg, cp, csha = eng.load_config_bound(b.config_path)  # one read: the checked bytes are the hashed bytes
+        ksha = None
+        if cp:
+            p.append('the operator connector config does not load (%s)' % ', '.join(cp))
+        if csha != self.cfg['live']['connector_config_sha256']:
+            p.append('the operator connector config is not the one the live authorization pins (sha256 %s, pinned %s)'
+                     % (str(csha)[:16], self.cfg['live']['connector_config_sha256'][:16]))
+        if ccfg:
+            if ccfg['mode'] != LIVE_MODE:
+                p.append('the operator connector mode is %s, not %s' % (ccfg['mode'], LIVE_MODE))
+            if not ccfg['executor']['enabled']:
+                p.append('the operator connector executor is disabled')
+            if ccfg['principal'] != self.cfg['principal']:
+                p.append('the operator connector principal is not the governance principal')
+            if not ccfg.get('policy_sha256') and not ccfg.get('grant_sha256s'):
+                p.append('the operator connector pins neither a policy (policy_sha256) nor grants (grant_sha256s)')
+            if not ccfg.get('factory_store'):
+                p.append('the operator connector config names no factory_store: the STOP latch cannot be honoured')
+            kc = (ccfg.get('executor') or {}).get('kubeconfig')
+            ksha = file_sha256_nofollow(kc) if isinstance(kc, str) and os.path.isabs(kc) else None
+            if ksha is None:
+                p.append('the operator connector executor names no explicit, readable kubeconfig (absolute path, no symlink)')
+            elif ksha != self.cfg['live']['kubeconfig_sha256']:
+                p.append('the connector executor kubeconfig is not the one the live authorization pins (sha256 %s, pinned %s)'
+                         % (ksha[:16], self.cfg['live']['kubeconfig_sha256'][:16]))
+        return p, ccfg, csha, ksha
+
+    def _live_authority(self, decision, trace, observation, act):
+        """(problems, authority) for one LIVE decision: the operator authority above, the authorized target (the connector's
+        cluster context and the request namespace must be the ones the operator authorized; the workload must be observed in
+        the sealed observation) and fresh evidence provenance (the sealed BrainView the decision binds and the sealed,
+        contract-valid LIVE trace, each within max_evidence_age_s). Neither episode_ref nor a LIVE label alone authorizes
+        anything; missing, stale or contradictory evidence fails closed."""
+        p, ccfg, csha, ksha = self._connector_authority()
+        lv, now, instants = self.cfg['live'], self.clock(), []
+
+        def fresh(what, iso):
+            try:
+                age = now - ts(iso)
+            except (TypeError, ValueError, AttributeError):
+                return p.append('%s carries no valid timestamp' % what)
+            instants.append(ts(iso))
+            if age > lv['max_evidence_age_s']:
+                p.append('%s is stale: %s is %.0f s old (max_evidence_age_s %d)' % (what, iso, age, lv['max_evidence_age_s']))
+            elif age < -self.cfg['clock_skew_s']:
+                p.append('%s is in the future: %s' % (what, iso))
+        if ccfg and (ccfg.get('executor') or {}).get('context') != lv['cluster_context']:
+            p.append('the connector executes in cluster context %r, not the authorized %r'
+                     % ((ccfg.get('executor') or {}).get('context'), lv['cluster_context']))
+        tgt = parse_target(act['target'], str(decision['incident']['episode_ref']), self.cfg['namespace_template'])
+        if tgt is not None and tgt['namespace'] not in lv['namespaces']:
+            p.append('namespace %r is not an operator-authorized live namespace' % tgt['namespace'])
+        if tgt is not None and ccfg:  # the target's own scope must be pinned: a policy target the policy, a world target grants
+            if pol.WORLD_NS_RE.fullmatch(tgt['namespace']):
+                if not ccfg.get('grant_sha256s'):
+                    p.append('an experiment-world target needs operator-pinned experiment grants (grant_sha256s)')
+            elif not (ccfg.get('policy_path') and ccfg.get('policy_sha256')):
+                p.append('a product target needs the operator-pinned adopted policy (policy_path and policy_sha256)')
+        tsha = None
+        if trace is None:
+            p.append('no investigation trace: a live action needs the decision\'s evidence provenance')
+        else:
+            tsha = (trace.get('seal') or {}).get('content_sha256')
+            if trace.get('data_state') != 'LIVE':
+                p.append('the investigation trace data_state %r is not LIVE (contradictory provenance)' % (trace.get('data_state'),))
+            fresh('the investigation trace', trace.get('ended_at'))
+        fresh('the decision', decision.get('decided_at'))
+        osha, cutoff = None, None
+        if not isinstance(observation, (bytes, bytearray)):
+            p.append('no sealed observation: a live action needs the BrainView the decision binds')
+        else:
+            osha = hashlib.sha256(observation).hexdigest()
+            if osha != (decision.get('inputs') or {}).get('brainview_sha256'):
+                p.append('the observation is not the sealed BrainView the decision binds (sha256 %s)' % osha[:16])
+            else:
+                try:
+                    view = json.loads(bytes(observation).decode('utf-8'))
+                except ValueError:
+                    view = None
+                if not isinstance(view, dict) or view.get('schema_version') != BRAINVIEW_SCHEMA:
+                    p.append('the sealed observation is not a %s view' % BRAINVIEW_SCHEMA)
+                else:
+                    cutoff = (view.get('window') or {}).get('end')
+                    fresh('the sealed observation', cutoff)
+                    w = (tgt or {}).get('workload', {})
+                    seen = observed_at(view, w.get('name'), w.get('kind', 'deployment'))
+                    if seen is None:
+                        p.append('the sealed observation never observes the target workload %r' % act['target'])
+                    else:
+                        fresh('the target workload\'s latest observation', seen)
+        rbac = None  # the generated least-privilege executor permission set of the pinned policy (applied out of band)
+        if ccfg and ccfg.get('policy_path'):
+            rec, pp = pol.load(ccfg['policy_path'], ccfg.get('policy_sha256'))
+            rbac = None if pp else hashlib.sha256(pol.rbac_manifest(rec).encode()).hexdigest()
+        auth = {'verified': not p, 'data_state': decision.get('data_state'), 'decision_sha256': decision['seal']['content_sha256'],
+                'trace_sha256': tsha, 'observation_sha256': osha, 'evidence_cutoff': cutoff, 'executor_rbac_sha256': rbac,
+                'connector_config_sha256': csha, 'kubeconfig_sha256': ksha, 'policy_sha256': (ccfg or {}).get('policy_sha256'),
+                'evidence_valid_until': schemas.iso(int(min(instants) + lv['max_evidence_age_s'])) if instants else None,
+                'grant_sha256s': sorted((ccfg or {}).get('grant_sha256s', [])), 'authorized_by': lv['authorized_by'],
+                'cluster_context': lv['cluster_context'], 'namespace': (tgt or {}).get('namespace')}
+        return p, auth
+
+    def _live_verdict_problems(self, verdict):
+        """A live verdict is submitted only exactly as governance recorded it (no forged, edited or elevated verdict)."""
+        body = {k: x for k, x in verdict.items() if k not in ('ledger', 'idempotent_replay')}
+        recorded = self.by_sha.get(verdict.get('decision_sha256'))
+        p = []
+        if recorded is None or {k: x for k, x in recorded.items() if k not in ('ledger', 'idempotent_replay')} != body \
+                or recorded.get('ledger') != verdict.get('ledger') or not common.verify_stamp(body):
+            p.append('the verdict is not the one recorded in the governance ledger (forged, edited or elevated)')
+        la = verdict.get('live_authority') or {}
+        rmode = (verdict.get('connector_request') or {}).get('requested_mode')
+        if verdict.get('result') != 'ALLOWED' or verdict.get('data_state') != 'LIVE' or la.get('verified') is not True \
+                or verdict.get('effective_mode') != LIVE_MODE or rmode != LIVE_MODE:
+            p.append('the verdict does not carry a verified LIVE authority')
+        return p
+
+    def _engine(self):
+        b = self.connector
+        return eng.Engine(b.state_dir, b.config_path, cluster=b.cluster, executor_factory=b.executor_factory, measure=b.measure,
+                          conflicts=b.conflicts, clock=self.clock, experiments=b.experiments,
+                          config_sha256=self.cfg['live']['connector_config_sha256'])
+
+    def _bind_ledger(self):
+        """Problems binding this governance ledger to the operator connector state: the first governance state that submits
+        live to a connector state owns it, so another --state cannot bypass this ledger's dedup, budgets and cooldowns."""
+        path = os.path.join(self.connector.state_dir, BINDING)
+        me = {'schema': BINDING_SCHEMA, 'governance_state': os.path.realpath(self.state_dir)}
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except FileExistsError:
+            try:
+                bound = common.read_json(path)
+            except (OSError, ValueError):
+                bound = None
+            return [] if bound == me else ['single writer: this connector state answers to another governance ledger (%s)'
+                                           % ((bound or {}).get('governance_state') if isinstance(bound, dict) else 'unreadable')]
+        with os.fdopen(fd, 'w') as f:
+            json.dump(me, f, sort_keys=True)
+            f.flush()
+            os.fsync(f.fileno())
+        return []
+
+    def _refuse_live(self, verdict, problems):
+        self.ledger.append('CONNECTOR_REFUSED', self.clock(), decision_id=verdict.get('decision_id'),
+                           verdict_ref=verdict.get('ledger'), problems=problems[:10])
+        raise GovernanceRefused('live submission refused: %s' % '; '.join(problems[:3]))
+
+    def _submit_live(self, verdict):
+        """C0: submit a verified LIVE verdict ONCE to the operator connector Engine. The Engine re-runs every policy/grant, conflict,
+        approval, budget, cooldown, rollout and TTL check, dedupes by idempotency_key (across restarts) and never retries an
+        indeterminate execution; governance records the bound receipt."""
+        if self.connector is None:
+            raise GovernanceRefused(C0_REFUSAL)
+        p = self._live_verdict_problems(verdict)
+        if not p and eng.is_default_executor(self.connector.executor_factory):
+            p.append(LIVE_CLOSED)
+        if not p:
+            la = verdict['live_authority']
+            cp, _, csha, _ = self._connector_authority()
+            # the connector authority rechecks the config and kubeconfig bytes against the pins the verdict was verified under
+            p = cp or ([] if csha == la['connector_config_sha256'] else ['the operator connector config changed since the verdict'])
+            try:  # the evidence is still within max_evidence_age_s now, at submission (not only when it was evaluated)
+                stale = self.clock() > ts(la.get('evidence_valid_until'))
+            except (TypeError, ValueError, AttributeError):
+                stale = True
+            if stale:
+                p.append('the live evidence is stale at submission (valid until %s)' % la.get('evidence_valid_until'))
+        if p:
+            self._refuse_live(verdict, p)
+        req = verdict['connector_request']
+        try:
+            e = self._engine()
+        except eng.EngineRefused as x:  # single writer: another connector engine holds the operator state
+            self._refuse_live(verdict, ['single writer: %s' % x])
+        try:
+            bp = self._bind_ledger()  # under the engine lock: one governance ledger per connector state
+        except BaseException:
+            e.close()
+            raise
+        if bp:
+            e.close()
+            self._refuse_live(verdict, bp)
+        try:  # never-retry is the connector Engine's own guarantee (every started execution is answered and indexed)
+            self.ledger.append('CONNECTOR_SUBMITTING', self.clock(), decision_id=verdict['decision_id'], verdict_ref=verdict['ledger'],
+                               request_sha256=common.sha256_obj(req))
+            n0 = len(e.audit.entries)
+            try:
+                resp = e.handle(req, self.cfg['principal'])
+            except Exception as x:  # noqa: BLE001 - anything raised mid-submission leaves the execution state unknown
+                self.ledger.append('CONNECTOR_INDETERMINATE', self.clock(), decision_id=verdict['decision_id'],
+                                   verdict_ref=verdict['ledger'], why='%s: %s' % (type(x).__name__, str(x)[:200]))
+                raise GovernanceRefused('indeterminate: the connector raised %s during submission; never resubmitted'
+                                        % type(x).__name__) from x
+            new = e.audit.entries[n0:]
+            head = e.audit.head
+        finally:
+            e.close()
+        xr = resp.get('execution_record')
+        rec = {'mode': LIVE_MODE, 'status': resp['status'], 'final_outcome': resp.get('final_outcome'),
+               'would_execute': resp.get('would_execute'), 'reasons': [r['code'] for r in resp['reasons']],
+               'connector_decision_id': req['decision_id'], 'idempotency_key': req['idempotency_key'],
+               'request_sha256': common.sha256_obj(req), 'response_sha256': common.sha256_obj(resp),
+               'connector_audit': resp.get('audit'), 'connector_audit_head': head,
+               'execution_receipt': {'sha256': common.sha256_obj(xr), 'audit': xr['audit']} if xr else None,
+               'executed': bool(xr), 'executed_now': any(x['kind'] == 'EXECUTION_STARTED' for x in new),
+               'connector_config_sha256': next((x.get('config_sha256') for x in new if x['kind'] == 'EXECUTION_STARTED'), None),
+               'live_authority_sha256': common.sha256_obj(verdict['live_authority'])}
+        self.ledger.append('CONNECTOR', self.clock(), decision_id=verdict['decision_id'], verdict_ref=verdict['ledger'], connector=rec)
+        if rec['executed_now'] and (resp.get('mode') or {}).get('effective') != LIVE_MODE:
+            raise GovernanceRefused('SAFETY VIOLATION: executed outside an effective %s: %s' % (LIVE_MODE, rec))
+        return rec
+
+    def record_outcome(self, verdict, measurement):
+        """Finalize an executed LIVE verdict through the connector's own record_outcome (ACCEPTED/PENDING_MEASUREMENT -> COMPLETED).
+        The measurement must come from a real measurement source; governance never manufactures one."""
+        if self.connector is None:
+            raise GovernanceRefused(C0_REFUSAL)
+        p = self._live_verdict_problems(verdict) + ['measurement: %s' % x for x in schemas.validate_measurement(measurement)]
+        if p:
+            raise GovernanceRefused('outcome refused: %s' % '; '.join(p[:3]))
+        cdid = verdict['connector_request']['decision_id']
+        try:
+            e = self._engine()
+        except eng.EngineRefused as x:
+            raise GovernanceRefused('outcome refused (single writer): %s' % x)
+        try:
+            resp = e.record_outcome(cdid, measurement)
+        except eng.EngineRefused as x:
+            raise GovernanceRefused('outcome refused: %s' % x)
+        finally:
+            e.close()
+        xr = resp.get('execution_record')
+        rec = {'connector_decision_id': cdid, 'status': resp['status'], 'final_outcome': resp.get('final_outcome'),
+               'request_sha256': common.sha256_obj(verdict['connector_request']), 'response_sha256': common.sha256_obj(resp),
+               'measurement': resp.get('recovery_measurement_ref'), 'outcome_evaluation': resp.get('outcome_evaluation'),
+               'connector_audit': resp.get('audit'),
+               'execution_receipt': {'sha256': common.sha256_obj(xr), 'audit': xr['audit']} if xr else None}
+        self.ledger.append('OUTCOME', self.clock(), decision_id=verdict['decision_id'], verdict_ref=verdict['ledger'], outcome=rec)
+        return rec
+
     # ------------------------------------------------------------------ submit
     def submit(self, verdict):
-        """Replay an ALLOWED verdict's request through the connector Engine (OBSERVE/SHADOW; executor disabled and never built)."""
+        """Replay an ALLOWED verdict's request through the connector Engine: OBSERVE/SHADOW with the executor disabled and never
+        built; a verified LIVE verdict (C0) goes to the operator connector instead (_submit_live)."""
         if verdict['result'] != 'ALLOWED' or not verdict.get('connector_request'):
             return None
         req = verdict['connector_request']
+        if verdict.get('effective_mode') == LIVE_MODE or req.get('requested_mode') == LIVE_MODE:
+            return self._submit_live(verdict)
         mode = req['requested_mode']
         if mode not in SUBMIT_MODES or verdict['effective_mode'] not in SUBMIT_MODES:
             raise GovernanceRefused(C0_REFUSAL)
@@ -517,8 +917,8 @@ class Governor:
             raise GovernanceRefused('SAFETY VIOLATION: the connector executed or built an executor: %s' % rec)
         return rec
 
-    def govern(self, decision, trace=None, approval_ref=None):
-        v = self.evaluate(decision, trace, approval_ref)
+    def govern(self, decision, trace=None, approval_ref=None, observation=None):
+        v = self.evaluate(decision, trace, approval_ref, observation=observation)
         c = None if v.get('idempotent_replay') or v.get('disposition') == 'DUPLICATE_OF_ALLOWED' else self.submit(v)
         return {'verdict': v, 'connector': c}
 
@@ -672,13 +1072,17 @@ def mission_control_projection(v, cfg, allowed, now):
 def main(argv=None):
     ap = argparse.ArgumentParser(description='ODYS governance: decision.v2 -> verdict -> connector (OBSERVE/SHADOW only)')
     sub = ap.add_subparsers(dest='cmd', required=True)
-    g = sub.add_parser('govern')
+    g = sub.add_parser('govern', allow_abbrev=False)
     g.add_argument('--state', required=True)
     g.add_argument('--decision', required=True)
     g.add_argument('--trace')
     g.add_argument('--config')
     g.add_argument('--clock', type=float, help='injected epoch seconds (default: the decision decided_at + 1 s, replay)')
     g.add_argument('--approval')
+    g.add_argument('--connector-state', help='C0 live only: the operator connector Engine state directory (absolute)')
+    g.add_argument('--connector-config', help='C0 live only: the operator connector config (absolute, operator 0600), the '
+                                              'exact bytes the --config live block pins')
+    g.add_argument('--observation', help='C0 live only: the sealed BrainView the decision binds (inputs.brainview_sha256)')
     q = sub.add_parser('govern-sequences', help='one ledger over every decision of the given sequence directories')
     q.add_argument('--state', required=True)
     q.add_argument('--sequence-dir', action='append', required=True, help='sequence.json + d000/, d001/, ... (repeatable)')
@@ -699,9 +1103,28 @@ def main(argv=None):
     dec = common.read_json(a.decision)
     tr = common.read_json(a.trace) if a.trace else None
     cfg = common.read_json(a.config) if a.config else None
-    t = a.clock if a.clock is not None else ts(dec['decided_at']) + 1
-    with Governor(a.state, cfg, clock=lambda: t) as gov:
-        out = gov.govern(dec, tr, a.approval)
+    binding, raw = None, None
+    try:
+        if a.connector_state or a.connector_config or a.observation:  # C0: only explicit operator options and authorization
+            if not (a.connector_state and a.connector_config and a.observation):
+                raise GovernanceRefused('a live submission needs --connector-state, --connector-config and --observation together')
+            if a.clock is not None:
+                raise GovernanceRefused('a live submission runs on the wall clock: an injected (replay) --clock is refused')
+            live = (load_config(cfg) or {}).get('live')
+            if not live:
+                raise GovernanceRefused('the connector options need the operator live authorization (the --config live block)')
+            binding = operator_binding(a.connector_state, a.connector_config, live['connector_config_sha256'])
+            with open(a.observation, 'rb') as fh:
+                raw = fh.read(64 << 20)
+            clock = eng.now  # the connector's clock: a live submission never runs on an injected (replay) time
+        else:
+            t = a.clock if a.clock is not None else ts(dec['decided_at']) + 1
+            clock = lambda: t  # noqa: E731
+        with Governor(a.state, cfg, clock=clock, connector=binding) as gov:
+            out = gov.govern(dec, tr, a.approval, observation=raw)
+    except GovernanceRefused as e:
+        print('REFUSED: %s' % e, file=sys.stderr)
+        return 3
     v = out['verdict']
     print(json.dumps({'result': v['result'], 'refusals': [(r['rule'], r['detail']) for r in v['refusals']], 'action': v['action'],
                       'effective_mode': v['effective_mode'], 'connector': out['connector']}, indent=1, sort_keys=True))

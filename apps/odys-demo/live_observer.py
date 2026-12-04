@@ -175,8 +175,9 @@ def handoff(verdict, ep, handoff_root, grants_dir, now, ttl_s):
 
     A request is written only for an ALLOWED governance verdict (TTL, dedup, token buckets, budgets, cooldowns and the human
     approval floor for rollback were all evaluated by governance) of a LIVE decision (data_state exactly LIVE: a SYNTHETIC or
-    REPLAY record never authorizes a live action) whose action is an executor catalogue verb, under exactly
-    one verifying ADOPTED experiment remediation grant for this world that sets in_episode_auto_remediation, admits the
+    REPLAY record never authorizes a live action), never a governed AUTO_RECOVER verdict (the operator connector Engine is its
+    only writer), whose action is an executor catalogue verb, under exactly one verifying ADOPTED experiment remediation grant
+    for this world that sets in_episode_auto_remediation, admits the
     REMEDIATION state, is in force now and grants that verb on that deployment. The executor still decides: it executes only
     its own catalogue action for the faulted workload, refuses rollout_undo (protected) and everything after STOP, and
     reports nothing back during the episode."""
@@ -186,6 +187,8 @@ def handoff(verdict, ep, handoff_root, grants_dir, now, ttl_s):
         return None, 'governance did not allow an action'
     if verdict.get('data_state') != 'LIVE':   # a SYNTHETIC or REPLAY record (or one naming none) never authorizes a live action
         return None, 'the decision data_state %r is not LIVE: no live action is requested' % (verdict.get('data_state'),)
+    if 'AUTO_RECOVER' in (verdict.get('effective_mode'), (verdict.get('connector_request') or {}).get('requested_mode')):
+        return None, 'a governed live (AUTO_RECOVER) verdict belongs to the operator connector Engine: never a second writer here'
     if verdict.get('disposition') == 'DUPLICATE_OF_ALLOWED':
         return None, 'a duplicate of an allowed decision: no new request'
     verb = HANDOFF_VERBS.get(act.get('kind'))
