@@ -456,6 +456,21 @@ def operator_binding(state_dir, config_path, pinned_sha256):
     return ConnectorBinding(state_dir, config_path, cluster)
 
 
+def _connector_record(verdict, resp, new, head):
+    """The governance CONNECTOR record of the connector's answer `resp` to a LIVE verdict's request (`new`: the connector audit
+    entries of that submission; `head`: the audit head after it)."""
+    req, xr = verdict['connector_request'], resp.get('execution_record')
+    return {'mode': LIVE_MODE, 'status': resp['status'], 'final_outcome': resp.get('final_outcome'),
+            'would_execute': resp.get('would_execute'), 'reasons': [r['code'] for r in resp['reasons']],
+            'connector_decision_id': req['decision_id'], 'idempotency_key': req['idempotency_key'],
+            'request_sha256': common.sha256_obj(req), 'response_sha256': common.sha256_obj(resp),
+            'connector_audit': resp.get('audit'), 'connector_audit_head': head,
+            'execution_receipt': {'sha256': common.sha256_obj(xr), 'audit': xr['audit']} if xr else None,
+            'executed': bool(xr), 'executed_now': any(x['kind'] == 'EXECUTION_STARTED' for x in new),
+            'connector_config_sha256': next((x.get('config_sha256') for x in new if x['kind'] == 'EXECUTION_STARTED'), None),
+            'live_authority_sha256': common.sha256_obj(verdict['live_authority'])}
+
+
 # ------------------------------------------------------------------------------------------------------------ governor
 class Governor:
     def __init__(self, state_dir, config=None, clock=None, connector=None):
@@ -944,18 +959,56 @@ class Governor:
             head = e.audit.head
         finally:
             e.close()
-        xr = resp.get('execution_record')
-        rec = {'mode': LIVE_MODE, 'status': resp['status'], 'final_outcome': resp.get('final_outcome'),
-               'would_execute': resp.get('would_execute'), 'reasons': [r['code'] for r in resp['reasons']],
-               'connector_decision_id': req['decision_id'], 'idempotency_key': req['idempotency_key'],
-               'request_sha256': common.sha256_obj(req), 'response_sha256': common.sha256_obj(resp),
-               'connector_audit': resp.get('audit'), 'connector_audit_head': head,
-               'execution_receipt': {'sha256': common.sha256_obj(xr), 'audit': xr['audit']} if xr else None,
-               'executed': bool(xr), 'executed_now': any(x['kind'] == 'EXECUTION_STARTED' for x in new),
-               'connector_config_sha256': next((x.get('config_sha256') for x in new if x['kind'] == 'EXECUTION_STARTED'), None),
-               'live_authority_sha256': common.sha256_obj(verdict['live_authority'])}
+        rec = _connector_record(verdict, resp, new, head)
         self.ledger.append('CONNECTOR', self.clock(), decision_id=verdict['decision_id'], verdict_ref=verdict['ledger'], connector=rec)
         if rec['executed_now'] and (resp.get('mode') or {}).get('effective') != LIVE_MODE:
+            raise GovernanceRefused('SAFETY VIOLATION: executed outside an effective %s: %s' % (LIVE_MODE, rec))
+        return rec
+
+    def reconcile(self, verdict):
+        """After an interruption between CONNECTOR_SUBMITTING and the CONNECTOR record (a killed process): that record rebuilt
+        from the operator connector's own answer in its verified audit (an Engine opened on it answers every started execution,
+        never retried). Nothing is submitted or executed. A submission the connector holds no answer for is recorded
+        CONNECTOR_INDETERMINATE once and never resubmitted. None when there is nothing to reconcile."""
+        ref = verdict.get('ledger')
+        mine = [e for e in self.ledger.entries if e['kind'].startswith('CONNECTOR') and e.get('verdict_ref') == ref]
+        kinds = [e['kind'] for e in mine]
+        if self.connector is None or 'CONNECTOR_SUBMITTING' not in kinds or 'CONNECTOR' in kinds \
+                or any(e['kind'] == 'CONNECTOR_INDETERMINATE' and e.get('reconciled_from_connector_audit') for e in mine):
+            return None  # nothing to reconcile, or settled (a reconciled "no answer" never gets one: nothing was resubmitted)
+        p = self._live_verdict_problems(verdict)
+        try:  # read-only: the connector state this ledger submitted to (bound before CONNECTOR_SUBMITTING), never another
+            bound = common.read_json(os.path.join(self.connector.state_dir, BINDING))
+        except (OSError, ValueError):
+            bound = None
+        if bound != {'schema': BINDING_SCHEMA, 'governance_state': os.path.realpath(self.state_dir)}:
+            p.append('the connector state %s is not the one this governance ledger submitted to' % self.connector.state_dir)
+        if p:
+            raise GovernanceRefused('reconcile refused: %s' % '; '.join(p[:3]))
+        req = verdict['connector_request']
+        try:
+            e = self._engine()
+        except eng.EngineRefused as x:
+            raise GovernanceRefused('reconcile refused (single writer): %s' % x)
+        try:
+            resp = e.by_decision.get(req['decision_id'])
+            since = next(x['ts'] for x in mine if x['kind'] == 'CONNECTOR_SUBMITTING')
+            new = [x for x in e.audit.entries if x.get('decision_id') == req['decision_id'] and x['ts'] >= since]  # this submission's
+            head = e.audit.head
+        finally:
+            e.close()
+        if resp is None:  # recorded once: this reconciled entry settles the verdict (above), it is never resubmitted
+            self.ledger.append('CONNECTOR_INDETERMINATE', self.clock(), decision_id=verdict['decision_id'], verdict_ref=ref,
+                               why='interrupted after submission; the connector holds no answer to it; never resubmitted',
+                               reconciled_from_connector_audit=True)
+            return None
+        if resp.get('request_sha256') != common.sha256_obj(req):
+            raise GovernanceRefused('reconcile refused: the connector answer is not of this verdict\'s request')
+        rec = _connector_record(verdict, resp, new, head)
+        self.ledger.append('CONNECTOR', self.clock(), decision_id=verdict['decision_id'], verdict_ref=ref, connector=rec,
+                           reconciled_from_connector_audit=True)
+        eff = [x.get('mode') for x in new if x['kind'] == 'DECISION']  # a recovered answer carries no mode: the journal does
+        if rec['executed_now'] and eff != [LIVE_MODE]:
             raise GovernanceRefused('SAFETY VIOLATION: executed outside an effective %s: %s' % (LIVE_MODE, rec))
         return rec
 
@@ -1034,7 +1087,9 @@ class Governor:
 
     def govern(self, decision, trace=None, approval_ref=None, live_dir=None):
         v = self.evaluate(decision, trace, approval_ref, live_dir=live_dir)
-        c = None if v.get('idempotent_replay') or v.get('disposition') == 'DUPLICATE_OF_ALLOWED' else self.submit(v)
+        if v.get('idempotent_replay'):  # never resubmitted; an interrupted live submission is reconciled from the connector
+            return {'verdict': v, 'connector': self.reconcile(v)}
+        c = None if v.get('disposition') == 'DUPLICATE_OF_ALLOWED' else self.submit(v)
         return {'verdict': v, 'connector': c}
 
 

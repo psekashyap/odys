@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
@@ -1299,6 +1300,180 @@ class LaneProvenance(LiveBase):
                 self.assert_shadow(v, name)
                 self.assertIn('lane', self.live_rule(v), name)
         self.no_ops()
+
+
+class InterruptedSubmission(LiveBase):
+    """C2 Part C: a process killed between CONNECTOR_SUBMITTING and the CONNECTOR record leaves governance without the record
+    of what the connector did (and the execution unmeasurable). Re-running the same decision reconciles it from the connector's
+    own answer in its audit (an Engine opened on it answers every started execution); nothing is submitted or executed again."""
+
+    def dies_before(self, g, kind):
+        real = g.ledger.append
+
+        def append(k, *a, **kw):
+            if k == kind:
+                raise SystemExit('simulated process death before %s' % k)
+            return real(k, *a, **kw)
+        return mock.patch.object(g.ledger, 'append', append)
+
+    def restart(self, g, factory=None):
+        g.close()
+        self.govs.remove(g)
+        return self.live_gov(factory=factory)
+
+    def kinds(self, g):
+        return [e['kind'] for e in self.ledger(g) if e['kind'] != 'REPLAY']
+
+    def test_a_lost_connector_record_is_reconciled_from_the_connector_audit(self):
+        d, t = live_pair()
+        g = self.live_gov()
+        with self.dies_before(g, 'CONNECTOR'), self.assertRaises(SystemExit):
+            g.govern(d, trace=t, live_dir=obs(d))
+        self.assertEqual(len(self.fake.ops), 1)
+        answered = self.connector_audit()
+        g = self.restart(g)
+        out = g.govern(d, trace=t, live_dir=obs(d))
+        c = out['connector']
+        self.assertTrue(out['verdict']['idempotent_replay'])
+        self.assertEqual((c['executed'], c['final_outcome'], c['request_sha256']),
+                         (True, 'PENDING_MEASUREMENT', common.sha256_obj(out['verdict']['connector_request'])))
+        xe = next(e for e in answered if e['kind'] == 'EXECUTION')
+        self.assertEqual(c['execution_receipt']['audit'], {'seq': xe['seq'], 'sha256': xe['sha256']})
+        self.assertEqual(len(self.fake.ops), 1)  # never executed again
+        self.assertEqual(self.connector_audit(), answered)  # nothing submitted: no REQUEST, no DEDUPE, nothing appended
+        self.assertEqual(self.kinds(g), ['VERDICT', 'CONNECTOR_SUBMITTING', 'CONNECTOR'])
+        self.assertIs(self.ledger(g)[-1]['reconciled_from_connector_audit'], True)
+        self.assertIsNone(g.govern(d, trace=t, live_dir=obs(d))['connector'])  # recorded once: nothing more to reconcile
+        self.assertEqual(self.kinds(g), ['VERDICT', 'CONNECTOR_SUBMITTING', 'CONNECTOR'])
+
+    def test_an_execution_the_connector_answered_before_governance_died_is_reconciled(self):
+        # the executor dies (SystemExit): the connector's own except-BaseException answers it in that process, governance does
+        # not (it never learns the answer); the restarted governance reconciles that answer
+        d, t = live_pair()
+        CrashingExecutor.calls = 0
+
+        class Killed(CrashingExecutor):
+            def execute(self, *a, **kw):
+                CrashingExecutor.calls += 1
+                raise SystemExit('simulated process death during execution')
+        g = self.live_gov(factory=CountingFactory(Killed()))
+        with self.assertRaises(SystemExit):
+            g.govern(d, trace=t, live_dir=obs(d))
+        self.assertEqual(self.kinds(g), ['VERDICT', 'CONNECTOR_SUBMITTING'])  # governance never learnt the answer
+        g = self.restart(g, factory=CountingFactory(Killed()))
+        c = g.govern(d, trace=t, live_dir=obs(d))['connector']
+        self.assertEqual((c['executed'], c['final_outcome']), (False, 'EXECUTION_INDETERMINATE'))
+        self.assertEqual(CrashingExecutor.calls, 1)
+        self.assertEqual(self.kinds(g), ['VERDICT', 'CONNECTOR_SUBMITTING', 'CONNECTOR'])
+
+    def test_a_submission_the_connector_never_answered_is_recorded_indeterminate_and_never_resubmitted(self):
+        d, t = live_pair()
+        g = self.live_gov()
+        with mock.patch.object(eng.Engine, 'handle', side_effect=SystemExit('simulated death before the connector')), \
+                self.assertRaises(SystemExit):
+            g.govern(d, trace=t, live_dir=obs(d))
+        g = self.restart(g)
+        self.assertIsNone(g.govern(d, trace=t, live_dir=obs(d))['connector'])
+        with mock.patch.object(gv.Governor, '_engine', side_effect=AssertionError('the connector was opened again')):
+            self.assertIsNone(g.govern(d, trace=t, live_dir=obs(d))['connector'])  # settled: never reopened on a replay
+        self.assertEqual(self.kinds(g), ['VERDICT', 'CONNECTOR_SUBMITTING', 'CONNECTOR_INDETERMINATE'])
+        audit = os.path.join(self.op, 'state', 'AUDIT.jsonl')
+        self.assertEqual([e for e in (self.connector_audit() if os.path.exists(audit) else []) if e['kind'] == 'REQUEST'], [])
+        self.no_ops()
+
+    def test_a_hard_kill_between_execution_and_its_answer_is_reconciled_from_the_restarted_connector(self):
+        d, t = live_pair()
+        g = self.live_gov()
+        with mock.patch.object(eng.Engine, '_respond', side_effect=SystemExit('simulated kill before the answer')), \
+                self.assertRaises(SystemExit):
+            g.govern(d, trace=t, live_dir=obs(d))
+        audit = self.connector_audit()
+        self.assertEqual([e['kind'] for e in audit if e['kind'] in ('EXECUTION_STARTED', 'EXECUTION', 'RESPONSE')],
+                         ['EXECUTION_STARTED', 'EXECUTION'])  # executed, never answered
+        started = next(e for e in audit if e['kind'] == 'EXECUTION_STARTED')
+        g = self.restart(g)
+        c = g.govern(d, trace=t, live_dir=obs(d))['connector']
+        self.assertEqual((c['executed'], c['executed_now'], c['final_outcome']), (True, True, 'PENDING_MEASUREMENT'))
+        self.assertEqual(c['connector_config_sha256'], started['config_sha256'])
+        self.assertEqual(len(self.fake.ops), 1)
+        self.assertEqual(self.kinds(g), ['VERDICT', 'CONNECTOR_SUBMITTING', 'CONNECTOR'])
+
+    def test_an_answer_the_connector_gave_before_this_submission_is_not_counted_as_executed_by_it(self):
+        d, t = live_pair()
+        g = self.live_gov()
+        v = g.evaluate(d, t, live_dir=obs(d))
+        e = g._engine()
+        self.assertTrue(e.handle(v['connector_request'], g.cfg['principal']).get('execution_record'))  # another caller
+        e.close()
+        self.clock.t += 1
+        with mock.patch.object(eng.Engine, 'handle', side_effect=SystemExit('simulated death before the connector')), \
+                self.assertRaises(SystemExit):
+            g.submit(v)
+        g = self.restart(g)
+        c = g.govern(d, trace=t, live_dir=obs(d))['connector']
+        self.assertEqual((c['executed'], c['executed_now']), (True, False))
+        self.assertEqual(len(self.fake.ops), 1)
+
+    def test_an_answer_to_another_request_is_never_reconciled(self):
+        d, t = live_pair()
+        g = self.live_gov()
+        v = g.evaluate(d, t, live_dir=obs(d))
+        with mock.patch.object(eng.Engine, 'handle', side_effect=SystemExit('simulated death before the connector')), \
+                self.assertRaises(SystemExit):
+            g.submit(v)
+        e = g._engine()  # another writer answers the same connector decision id for a different request
+        e.handle(dict(v['connector_request'], idempotency_key=v['connector_request']['idempotency_key'] + '-other'),
+                 g.cfg['principal'])
+        e.close()
+        g = self.restart(g)
+        with self.assertRaisesRegex(gv.GovernanceRefused, 'not of this verdict'):
+            g.govern(d, trace=t, live_dir=obs(d))
+        self.assertEqual(self.kinds(g), ['VERDICT', 'CONNECTOR_SUBMITTING'])
+
+    def test_reconciliation_needs_the_connector_state_this_ledger_submitted_to(self):
+        d, t = live_pair()
+        g = self.live_gov()
+        with self.dies_before(g, 'CONNECTOR'), self.assertRaises(SystemExit):
+            g.govern(d, trace=t, live_dir=obs(d))
+        g = self.restart(g)
+        g.connector = self.binding(cstate='c-wrong')  # the operator names another --connector-state
+        with self.assertRaisesRegex(gv.GovernanceRefused, 'connector state'):
+            g.govern(d, trace=t, live_dir=obs(d))
+        self.assertFalse(os.path.exists(os.path.join(self.op, 'c-wrong')))  # never opened there
+        self.assertEqual(self.kinds(g), ['VERDICT', 'CONNECTOR_SUBMITTING'])  # and nothing false recorded
+        g.connector = self.binding()
+        self.assertTrue(g.govern(d, trace=t, live_dir=obs(d))['connector']['executed'])
+
+    def test_an_execution_journaled_outside_an_effective_live_mode_is_a_safety_violation(self):
+        d, t = live_pair()
+        g = self.live_gov()
+        with self.dies_before(g, 'CONNECTOR'), self.assertRaises(SystemExit):
+            g.govern(d, trace=t, live_dir=obs(d))
+        real = self.connector_audit()
+        g = self.restart(g)
+
+        class Journal:  # the connector's answer, with its journaled decision made in another mode (defence in depth)
+            by_decision = {e['decision_id']: e['response'] for e in real if e['kind'] == 'RESPONSE'}
+            audit = type('A', (), {'entries': [dict(e, mode='SHADOW') if e['kind'] == 'DECISION' else e for e in real],
+                                   'head': real[-1]['sha256']})
+
+            def close(self):
+                pass
+        with mock.patch.object(gv.Governor, '_engine', return_value=Journal()), \
+                self.assertRaisesRegex(gv.GovernanceRefused, 'SAFETY VIOLATION'):
+            g.govern(d, trace=t, live_dir=obs(d))
+
+    def test_reconciliation_reads_the_connector_without_a_live_executor(self):
+        # the operator's product binding (LIVE_EXECUTION_CLOSED) reconciles too: opening the connector never executes
+        d, t = live_pair()
+        g = self.live_gov()
+        with self.dies_before(g, 'CONNECTOR'), self.assertRaises(SystemExit):
+            g.govern(d, trace=t, live_dir=obs(d))
+        answered = self.connector_audit()
+        g = self.restart(g, factory=eng.executor_from_config)
+        self.assertTrue(g.govern(d, trace=t, live_dir=obs(d))['connector']['executed'])
+        self.assertEqual(len(self.fake.ops), 1)
+        self.assertEqual(self.connector_audit(), answered)  # no request, decision or execution: the executor was never built
 
 
 class ProductionExecutorClosed(LiveBase):
