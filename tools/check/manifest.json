@@ -186,6 +186,7 @@
     {"unittest": "ops/factory/v2/tests/test_v2_governance_sequence.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_connector.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_connector_grant.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_executed_recovery.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_remediation_check.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_remediation_readiness.py"}
    ]
@@ -310,6 +311,7 @@
     {"unittest": "apps/odys-brain/tests/test_sequence.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_decision_eval.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_sequence.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_executed.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_seq_5s.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_seq2.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_seq2_2.py"},
