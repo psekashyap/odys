@@ -9246,7 +9246,7 @@
    "classes": [
     "substitution"
    ],
-   "sha256": "b01e181b23da3b96423fa3478bbcd343fcd4edce6f3c42b54d943aaf49bb77ca"
+   "sha256": "6886c288ff2647e04d7639863bc35585e553c74a37f8fcebaa1b7f33d32b4c16"
   },
   "ops/factory/v2/connector/examples/experiment_remediation_grant.json": {
    "classes": [
@@ -11206,7 +11206,7 @@
     "export-integrity",
     "re-pin"
    ],
-   "sha256": "b92d9eb65a335a1b2cfdfdf4dc2b25c36a2e6900714b96c7e997d0abb824684a"
+   "sha256": "21c4bae74dbee5152685e704d43f90b1ad6415ba28251c34a35de30c582fdab1"
   }
  },
  "frozen_paths": {
@@ -11218,7 +11218,7 @@
   "ops/factory/records": "d7efefd5a9de6312f56a2aa67cf81124f78090a0",
   "ops/factory/v2/catalog": "8fa5754696b6e8beb1042b8001fe62e0ab97fe65",
   "ops/factory/v2/catalog.py": "d5e62abc692437e7e5185818c0f7bc3860c94a77",
-  "ops/factory/v2/cli.py": "2c5d7067846903fed4bfa24c1c86c45667b2b0df",
+  "ops/factory/v2/cli.py": "6e6ad02de6e2aea65e1f81eb70a0a0716df7c59f",
   "ops/factory/v2/eval_rules_r2.py": "48f167d8413dee360f02dab280aca19eb5329f24",
   "ops/factory/v2/operator": "2919c2b04d95297e592e00e0c0e970605c8f9ce6",
   "ops/factory/v2/release_proof.py": "5db5eb603e91c0bac19abd5233e6571c8ecb4ff6",

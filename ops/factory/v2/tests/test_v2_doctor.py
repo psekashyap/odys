@@ -637,6 +637,28 @@ class ExecutorPermissionTests(unittest.TestCase):
         self.assertIn('external credential', c['detail'])
         self.assertEqual((fake.built, fake.calls), ([], []))
 
+    def test_the_doctor_command_routes_the_executor_config_to_the_permission_check(self):
+        # C3 Part B: `odys-factory doctor --executor-config` reaches the same read-only check diagnose() runs
+        fake, real, buf = ExecutorKubectl(), doctor.diagnose, io.StringIO()
+        det = {'which': which_of(), 'run': FakeHostRun(), 'host': linux_host(), 'make_kubectl': FakeKubectl(),
+               'make_executor_kubectl': fake}
+        with contextlib.redirect_stdout(buf), \
+                mock.patch.object(doctor, 'diagnose', side_effect=lambda *a, **k: real(*a, **dict(k, **det))):
+            cli.main(['doctor', '--context', 'ctx-a', '--kubectl', sys.executable, '--json', '--executor-config', self.cfg])
+        c = by_id(json.loads(buf.getvalue()))['executor permissions']
+        self.assertEqual(c['status'], 'PASS', c)
+        self.assertEqual(fake.calls, list(self.pol.executor_can_i(self.pol.load(self.f.policy_path)[0])))
+
+    def test_the_doctor_command_without_an_executor_config_does_not_check_it(self):
+        seen = {}
+
+        def fake_diag(*a, **k):
+            seen.update(k)
+            return {'exit_code': 0, 'checks': []}
+        with mock.patch.object(doctor, 'diagnose', side_effect=fake_diag), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(['doctor', '--context', 'c', '--json']), 0)
+        self.assertIsNone(seen['executor_config'])
+
     def test_not_requested_is_not_checked(self):
         r = run(FakeKubectl())
         self.assertEqual(by_id(r)['executor permissions']['status'], 'NOT_CHECKED')
