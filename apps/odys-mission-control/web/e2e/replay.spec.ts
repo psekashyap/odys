@@ -114,7 +114,10 @@ test('replay: every view renders on the Brain-safe server, labelled, with zero e
       const items = page.getByTestId('replay-governance-item')
       await expect(items).toHaveCount(3)
       await expect(items.filter({ has: page.getByTestId('replay-approval') }).first()).toContainText('rollback deployment/svc-001')
-      await expect(page.locator('tr[data-rule=APPROVAL_REQUIRED][data-result=FAIL]').first()).toBeVisible()
+      // the policy-rule table sits in a collapsed <details class="gov-rules-fold">: open the one that holds the row first
+      const refusedRule = 'tr[data-rule=APPROVAL_REQUIRED][data-result=FAIL]'
+      await page.locator('details.gov-rules-fold', { has: page.locator(refusedRule) }).first().locator('summary').click()
+      await expect(page.locator(refusedRule).first()).toBeVisible()
     }
     if (tab === 'evaluation') await expect(page.getByTestId('replay-evaluation-lock')).toBeVisible()
     await renderAllPanels(page)
