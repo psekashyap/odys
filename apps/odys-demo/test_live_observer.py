@@ -191,9 +191,12 @@ class HandoffRequestTest(unittest.TestCase):
     def fixture(self, **body):
         return self.tg.Fixture(mode='OBSERVE', body_over=dict({'in_episode_auto_remediation': True, 'max_mode': 'SHADOW'}, **body))
 
-    def verdict(self, kind='restart', target='deployment/checkout', result='ALLOWED'):
-        return {'decision_id': 'dec-live-0003', 'result': result, 'content_sha256': 'c' * 64,
-                'action': {'kind': kind, 'target': target, 'action_id': 'a1', 'blast_radius': 1}}
+    def verdict(self, kind='restart', target='deployment/checkout', result='ALLOWED', data_state='LIVE'):
+        v = {'decision_id': 'dec-live-0003', 'result': result, 'content_sha256': 'c' * 64,
+             'action': {'kind': kind, 'target': target, 'action_id': 'a1', 'blast_radius': 1}}
+        if data_state is not None:   # None: a verdict that names no data_state
+            v['data_state'] = data_state
+        return v
 
     def test_allowed_granted_action_writes_one_write_once_request(self):
         f = self.fixture()
@@ -236,6 +239,19 @@ class HandoffRequestTest(unittest.TestCase):
         self.assertIsNone(req)
         self.assertIn('does not authorize in-episode remediation', why)
         self.assertFalse(os.path.exists(os.path.join(self.root, 'ep-0001')))
+
+    def test_only_a_live_verdict_may_request_a_live_action(self):
+        # a SYNTHETIC or REPLAY record never authorizes a live mutation, even under a verifying grant; nor does a verdict that
+        # names no data_state or names one that is not exactly LIVE
+        f = self.fixture()
+        for state in ('SYNTHETIC', 'REPLAY', None, '', 'live'):
+            req, why = self.lo.handoff(self.verdict(data_state=state), 'ep-0001', self.root, f.grants_dir, self.now, 300)
+            self.assertIsNone(req, state)
+            self.assertIn('is not LIVE', why)
+        self.assertFalse(os.path.exists(os.path.join(self.root, 'ep-0001')))
+        req, why = self.lo.handoff(self.verdict(), 'ep-0001', self.root, f.grants_dir, self.now, 300)
+        self.assertIsNone(why)
+        self.assertEqual(req['file'], 'request-0001.json')
 
     def test_handoff_flags_go_together(self):
         p = subprocess.run([sys.executable, '-I', '-B', OBS, '--live-dir', self.tmp.name, '--out', os.path.join(self.tmp.name, 'o'),
