@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { OdysRefusals, OdysStreams } from './Odys'
+import { LiveOperations, OdysRefusals, OdysStreams } from './Odys'
 
 const env = (state: string, data: unknown) => ({ api_version: 'odys.api.v1', state, source: { kind: 'SEALED_RECORD', schema: 'x' }, data })
 
@@ -183,5 +183,76 @@ describe('ODYS decision Brain view', () => {
     const actions = container.querySelector('[data-testid="odys-actions"]')?.textContent ?? ''
     expect(actions).toContain('SELECTED')
     expect(actions).toContain('a restart keeps the faulty revision')
+  })
+})
+
+const h = (c: string) => c.repeat(64)
+const operation = (seq: number, over: Record<string, unknown> = {}) => ({
+  seq,
+  operation_ref: `dec-${seq}`,
+  statement: 'A recovery measured after an action is not proof that the action caused it.',
+  observation: { sha256: h('a'), episode_ref: 'shop', file: 'live-0001.brainview.json', window: { start: '2026-11-14T10:01:55Z', end: '2026-11-14T10:11:55Z' }, evidence_cutoff: '2026-11-14T10:11:55Z', trace_sha256: h('b') },
+  decision: { decision_id: `dec-${seq}`, decision_sha256: h('c'), incident_id: 'inc-1', action: { kind: 'restart', target: 'deployment/checkout' } },
+  governance: { verdict_sha256: h('d'), ledger: { seq: 1, sha256: h('e') }, result: 'ALLOWED', effective_mode: 'AUTO_RECOVER', evaluated_at: '2026-11-14T10:12:00Z', authorized_by: 'test-fixture-operator', cluster_context: 'kind-test-fixture', namespace: 'shop', approval_supplied: false, live_authority_sha256: h('f') },
+  execution: { state: 'ANSWERED', status: 'ACCEPTED', final_outcome: 'RECOVERED', executed: true, execution_receipt_sha256: h('1'), connector_rule_codes: ['EXECUTED'], problems: [], reconciled: false },
+  outcome: { state: 'MEASURED', outcome: 'RECOVERED', recovery_s: 90, measurement_sha256: h('2'), evidence: { stage_sums_sha256: h('3'), export_sha256: h('4'), summary_sha256: h('5') }, reasons: ['back inside the baseline band 90 s after the action finished'] },
+  attribution: { status: 'NOT_ESTABLISHED_NO_COUNTERFACTUAL', recovery_followed_action: true, brain_credited_for_recovery: false },
+  content_sha256: h('6'),
+  file_sha256: h('7'),
+  ...over,
+})
+
+describe('governed LIVE operations (odys.live-operation.v1)', () => {
+  it('links observation, decision, verdict, execution, outcome and attribution, labelled LIVE_NOT_VERIFIED and never causal', async () => {
+    withRoutes({
+      '/api/v1/brain/odys/live-operations': {
+        api_version: 'odys.api.v1',
+        state: 'LIVE_NOT_VERIFIED',
+        reason_code: 'LIVE_OPERATION_AS_STATED_BY_THE_RECORDS',
+        source: { kind: 'COMMITTED_RECORD', schema: 'odys.live-operation.v1' },
+        data: {
+          statement: 'Operational records of governed LIVE decisions. A recovery measured after an action is not proof that the action caused it.',
+          operations: [
+            operation(1),
+            operation(2, {
+              execution: { state: 'ANSWERED', status: 'REJECTED', final_outcome: 'NOT_EXECUTED', executed: false, execution_receipt_sha256: null, connector_rule_codes: ['ACTION_ALLOWED'], problems: [], reconciled: false },
+              outcome: { state: 'NOT_APPLICABLE', outcome: null, recovery_s: null, measurement_sha256: null, evidence: null, reasons: [] },
+              attribution: { status: 'NOT_APPLICABLE_NOT_EXECUTED', recovery_followed_action: false, brain_credited_for_recovery: false },
+            }),
+            operation(3, {
+              execution: { state: 'SUBMITTED_UNANSWERED', status: null, final_outcome: null, executed: null, execution_receipt_sha256: null, connector_rule_codes: [], problems: [], reconciled: false },
+              outcome: { state: 'NOT_APPLICABLE', outcome: null, recovery_s: null, measurement_sha256: null, evidence: null, reasons: [] },
+              attribution: { status: 'NOT_APPLICABLE_NOT_EXECUTED', recovery_followed_action: false, brain_credited_for_recovery: false },
+            }),
+          ],
+          refusals: [{ seq: 4, code: 'RECORD_CLAIMS_CAUSALITY' }],
+        },
+      },
+    })
+    wrap(<LiveOperations scope="s" />)
+    const panel = await screen.findByTestId('odys-live-operations')
+    await waitFor(() => expect(panel.querySelectorAll('tr[data-op-seq]')).toHaveLength(3))
+    expect(panel.getAttribute('data-panel-state')).toBe('LIVE_OBSERVED')
+    expect(panel.textContent).toContain('Live · not verified')
+    expect(panel.textContent).toContain('not proof that the action caused it')
+    const [a, b, c] = Array.from(panel.querySelectorAll('tr[data-op-seq]')) as [Element, Element, Element]
+    expect(a.getAttribute('data-executed')).toBe('true')
+    expect(a.getAttribute('data-outcome')).toBe('MEASURED')
+    expect(a.getAttribute('data-attribution')).toBe('NOT_ESTABLISHED_NO_COUNTERFACTUAL')
+    expect(a.textContent).toContain('shop')
+    expect(a.textContent).toContain('restart')
+    expect(a.textContent).toContain('ALLOWED')
+    expect(a.textContent).toContain('test-fixture-operator')
+    expect(a.textContent).toContain('RECOVERED')
+    expect(a.textContent).toContain('90 s')
+    expect(a.textContent).toContain('no counterfactual')
+    expect(b.getAttribute('data-executed')).toBe('false')
+    expect(b.textContent).toContain('REJECTED')
+    expect(b.textContent).toContain('ACTION_ALLOWED')
+    expect(c.getAttribute('data-executed')).toBe('unknown')
+    expect(c.textContent).toContain('never answered')
+    expect(panel.textContent).toContain('RECORD_CLAIMS_CAUSALITY')
+    // read-only: the panel offers no control that could authorize or execute anything
+    expect(panel.querySelectorAll('button, form, input')).toHaveLength(0)
   })
 })

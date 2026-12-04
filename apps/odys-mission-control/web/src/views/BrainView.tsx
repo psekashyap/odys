@@ -3,7 +3,7 @@ import type { Schemas } from '../api/client'
 import { cursorWindow, useHealth, useKubernetes, useSpans, useSummary, useTopology } from '../api/hooks'
 import { useApp } from '../app/context'
 import FutureContracts from '../components/FutureContracts'
-import { LiveObservations, OdysDecisions, OdysRefusals, OdysReplays } from '../components/Odys'
+import { LiveObservations, LiveOperations, OdysDecisions, OdysRefusals, OdysReplays } from '../components/Odys'
 import { Loading, Panel } from '../components/DataState'
 import RecordNavigator, { type Column } from '../components/RecordNavigator'
 import { BRAIN_CAPABILITIES } from '../contracts'
@@ -87,6 +87,7 @@ export default function BrainView() {
         <OdysReplays scope={scope} viewSha={s?.origin.brainview_sha256 ?? null} dual={dualCadence} />
         <OdysRefusals scope={scope} />
         <LiveObservations scope={scope} />
+        <LiveOperations scope={scope} />
       </section>
 
       <Capabilities />

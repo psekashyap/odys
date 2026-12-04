@@ -62,6 +62,7 @@ func run(args []string, stderr io.Writer) error {
 	peerOrigin := fs.String("peer-origin", defaultPeerOrigin, "the evaluator server's origin: it must not share this server's credential host (cookies ignore ports); in release mode it must equal the deployment's evaluator origin")
 	requireIsolation := fs.Bool("require-os-isolation", false, "refuse to start unless OS isolation holds (always on for SEALED_EXPORT)")
 	liveObs := fs.String("live-observations", "", "odys-live-v1: a live observer output directory (LIVE-OBSERVER.jsonl), served as LIVE_NOT_VERIFIED on /api/v1/brain/odys/live")
+	liveOps := fs.String("live-operations", "", "odys.live-operation.v1: a governance.py operations output directory (LIVE-OPERATIONS.jsonl), served read-only as LIVE_NOT_VERIFIED on /api/v1/brain/odys/live-operations")
 	var unreadable multi
 	var odys odysrec.Flags
 	odys.Register(fs)
@@ -124,6 +125,17 @@ func run(args []string, stderr io.Writer) error {
 		}
 		p.Store.SetLiveObservations(l)
 		log.Printf("odys-brain-server: %d live observations served (LIVE_NOT_VERIFIED), %d refused", len(l.Set().Observations), len(l.Set().Refusals))
+	}
+	if *liveOps != "" {
+		if p.Release {
+			return errors.New("--live-operations is refused in release mode")
+		}
+		ops, err := odysrec.LoadLiveOperations(*liveOps)
+		if err != nil {
+			return err
+		}
+		p.Store.SetLiveOperations(&ops)
+		log.Printf("odys-brain-server: %d live operations served (LIVE_NOT_VERIFIED), %d refused", len(ops.Operations), len(ops.Refusals))
 	}
 	ln, err := httpx.Listen(*addr, *allowRemote && !p.Release)
 	if err != nil {

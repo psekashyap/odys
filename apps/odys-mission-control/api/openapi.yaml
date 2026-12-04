@@ -202,6 +202,12 @@ paths:
       description: odys-live-v1. The live observer's records of one episode (the ODYS Brain's decisions, SHADOW model counts and governance verdicts made on the live lane's Brain-safe views while the episode ran), each bound to the observer's own log by sha256. State LIVE_NOT_VERIFIED, never LIVE; a record that claims an execution is refused. UNAVAILABLE NOT_CONFIGURED without --live-observations.
       responses:
         '200': {description: live observations, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSLive'}}}}
+  /api/v1/brain/odys/live-operations:
+    get:
+      operationId: getODYSLiveOperations
+      description: odys.live-operation.v1. The operational records of governed LIVE decisions (ops/factory/v2/governance.py operations, projected read-only from the governance state), each bound to the producer's log by sha256 and carrying its content_sha256 stamp. One record links the sealed observation, the decision, the governance verdict and its live authorization, the connector's answer or refusal, the recorded or pending outcome with its recovery time and measurement evidence, and an attribution status computed without evaluator truth. State LIVE_NOT_VERIFIED, never LIVE; not evaluator truth; a measured recovery is not proof that the action caused it; a record that credits the Brain or is internally inconsistent is refused. Read-only. UNAVAILABLE NOT_CONFIGURED without --live-operations.
+      responses:
+        '200': {description: live operations, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSLiveOperations'}}}}
   /api/v1/auth/session:
     post:
       operationId: createSession
@@ -2089,6 +2095,93 @@ components:
         statement: {type: string}
         observations: {type: array, items: {$ref: '#/components/schemas/ODYSLiveObservation'}}
         refusals: {type: array, items: {type: object, additionalProperties: false, required: [seq, code], properties: {seq: {type: integer}, code: {type: string}}}}
+    EnvODYSLiveOperations:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, reason_code, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {const: LIVE_NOT_VERIFIED}, reason_code: {const: LIVE_OPERATION_AS_STATED_BY_THE_RECORDS}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSLiveOperationSet'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    ODYSLiveOperationSet:
+      type: object
+      additionalProperties: false
+      required: [statement, operations, refusals]
+      properties:
+        statement: {type: string}
+        operations: {type: array, items: {$ref: '#/components/schemas/ODYSLiveOperation'}}
+        refusals: {type: array, items: {type: object, additionalProperties: false, required: [seq, code], properties: {seq: {type: integer}, code: {type: string}}}}
+    ODYSLiveOperation:
+      type: object
+      additionalProperties: false
+      description: "One governed LIVE decision as its governance state records it. Operational, not evaluator truth: attribution.brain_credited_for_recovery is always false."
+      required: [seq, operation_ref, statement, observation, decision, governance, execution, outcome, attribution, content_sha256, file_sha256]
+      properties:
+        seq: {type: integer, minimum: 1}
+        operation_ref: {type: string}
+        statement: {type: string}
+        observation:
+          type: object
+          additionalProperties: false
+          required: [sha256, episode_ref, file, window, evidence_cutoff, trace_sha256]
+          properties: {sha256: {type: string, pattern: '^[0-9a-f]{64}$'}, episode_ref: {type: [string, 'null']}, file: {type: [string, 'null']}, window: {type: [object, 'null']}, evidence_cutoff: {type: [string, 'null']}, trace_sha256: {type: [string, 'null']}}
+        decision:
+          type: object
+          additionalProperties: false
+          required: [decision_id, decision_sha256, incident_id, action]
+          properties:
+            decision_id: {type: string}
+            decision_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+            incident_id: {type: [string, 'null']}
+            action: {oneOf: [{type: 'null'}, {type: object, additionalProperties: false, required: [kind, target], properties: {kind: {type: string}, target: {type: string}}}]}
+        governance:
+          type: object
+          additionalProperties: false
+          required: [verdict_sha256, ledger, result, effective_mode, evaluated_at, authorized_by, cluster_context, namespace, approval_supplied, live_authority_sha256]
+          properties:
+            verdict_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+            ledger: {type: object, additionalProperties: false, required: [seq, sha256], properties: {seq: {type: integer}, sha256: {type: string}}}
+            result: {const: ALLOWED}
+            effective_mode: {type: string}
+            evaluated_at: {type: string}
+            authorized_by: {type: [string, 'null']}
+            cluster_context: {type: [string, 'null']}
+            namespace: {type: [string, 'null']}
+            approval_supplied: {type: boolean}
+            live_authority_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        execution:
+          type: object
+          additionalProperties: false
+          required: [state, status, final_outcome, executed, execution_receipt_sha256, connector_rule_codes, problems, reconciled]
+          properties:
+            state: {type: string, enum: [NOT_SUBMITTED, SUBMITTED_UNANSWERED, REFUSED, INDETERMINATE, ANSWERED]}
+            status: {type: [string, 'null']}
+            final_outcome: {type: [string, 'null']}
+            executed: {type: [boolean, 'null'], description: "null when it cannot be known (submitted and never answered)"}
+            execution_receipt_sha256: {type: [string, 'null'], pattern: '^[0-9a-f]{64}$'}
+            connector_rule_codes: {type: array, items: {type: string}, description: "the connector's rule identifiers for its answer (codes, not explanations)"}
+            problems: {type: array, items: {type: string}, description: "why governance refused to submit, or why the answer is unknown"}
+            reconciled: {type: boolean, description: "the answer was recovered from the connector audit after an interruption"}
+        outcome:
+          type: object
+          additionalProperties: false
+          required: [state, outcome, recovery_s, measurement_sha256, evidence, reasons]
+          properties:
+            state: {type: string, enum: [NOT_APPLICABLE, PENDING, MEASURED]}
+            outcome: {type: [string, 'null'], enum: [RECOVERED, NOT_RECOVERED, INCONCLUSIVE, null]}
+            recovery_s: {type: [number, 'null'], minimum: 0, description: "seconds from the end of the action back inside the baseline band; only for RECOVERED"}
+            measurement_sha256: {type: [string, 'null'], pattern: '^[0-9a-f]{64}$'}
+            evidence: {oneOf: [{type: 'null'}, {type: object, additionalProperties: false, required: [stage_sums_sha256, export_sha256, summary_sha256], properties: {stage_sums_sha256: {type: [string, 'null']}, export_sha256: {type: [string, 'null']}, summary_sha256: {type: [string, 'null']}}}]}
+            reasons: {type: array, items: {type: string}}
+        attribution:
+          type: object
+          additionalProperties: false
+          required: [status, recovery_followed_action, brain_credited_for_recovery]
+          properties:
+            status: {type: string, enum: [NOT_APPLICABLE_NOT_EXECUTED, PENDING_MEASUREMENT, NOT_APPLICABLE_NOT_RECOVERED, NOT_APPLICABLE_INCONCLUSIVE, EXCLUDED_RECOVERED_BEFORE_ACTION, UNDETERMINED_NO_TRUTH, NOT_ESTABLISHED_NO_COUNTERFACTUAL]}
+            recovery_followed_action: {type: boolean}
+            brain_credited_for_recovery: {const: false}
+        content_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        file_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
     EnvODYSScience:
       oneOf:
         - type: object

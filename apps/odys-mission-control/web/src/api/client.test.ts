@@ -50,3 +50,21 @@ describe('the one data-bearing LIVE_NOT_VERIFIED answer (odys-live-v1)', () => {
     expect(() => parseEnvelope('/api/v1/brain/odys/live', { ...live, state: 'LIVE' })).toThrow(ApiError)
   })
 })
+
+describe('the data-bearing LIVE_NOT_VERIFIED answer of governed operations (odys.live-operation.v1)', () => {
+  const src = { kind: 'COMMITTED_RECORD', schema: 'odys.live-operation.v1' }
+  const ops = { api_version: 'odys.api.v1', state: 'LIVE_NOT_VERIFIED', reason_code: 'LIVE_OPERATION_AS_STATED_BY_THE_RECORDS', source: src, data: { operations: [] } }
+  it('is accepted only on the live-operations route with its own reason', () => {
+    const e = parseEnvelope('/api/v1/brain/odys/live-operations', ops)
+    expect(e.state).toBe('LIVE_NOT_VERIFIED')
+    expect('data' in e && e.data).toEqual({ operations: [] })
+  })
+  it('is refused on any other route, with the observer reason, or as LIVE', () => {
+    expect(() => parseEnvelope('/api/v1/brain/odys/live', ops)).toThrow(ApiError)
+    expect(() => parseEnvelope('/api/v1/brain/odys/governance', ops)).toThrow(ApiError)
+    expect(() => parseEnvelope('/api/v1/brain/odys/live-operations', { ...ops, reason_code: 'LIVE_AS_STATED_BY_THE_RECORDS' })).toThrow(ApiError)
+    // A served LIVE state must be refused: the reserved literal appears here only to prove that refusal.
+    // eslint-disable-next-line no-restricted-syntax
+    expect(() => parseEnvelope('/api/v1/brain/odys/live-operations', { ...ops, state: 'LIVE' })).toThrow(ApiError)
+  })
+})

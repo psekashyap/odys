@@ -362,6 +362,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/brain/odys/live-operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description odys.live-operation.v1. The operational records of governed LIVE decisions (ops/factory/v2/governance.py operations, projected read-only from the governance state), each bound to the producer's log by sha256 and carrying its content_sha256 stamp. One record links the sealed observation, the decision, the governance verdict and its live authorization, the connector's answer or refusal, the recorded or pending outcome with its recovery time and measurement evidence, and an attribution status computed without evaluator truth. State LIVE_NOT_VERIFIED, never LIVE; not evaluator truth; a measured recovery is not proof that the action caused it; a record that credits the Brain or is internally inconsistent is refused. Read-only. UNAVAILABLE NOT_CONFIGURED without --live-operations. */
+        get: operations["getODYSLiveOperations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/session": {
         parameters: {
             query?: never;
@@ -2249,6 +2266,102 @@ export interface components {
                 code: string;
             }[];
         };
+        EnvODYSLiveOperations: {
+            /** @constant */
+            api_version: "odys.api.v1";
+            /** @constant */
+            state: "LIVE_NOT_VERIFIED";
+            /** @constant */
+            reason_code: "LIVE_OPERATION_AS_STATED_BY_THE_RECORDS";
+            source: components["schemas"]["Source"];
+            data: components["schemas"]["ODYSLiveOperationSet"];
+        } | components["schemas"]["EnvValueFree"];
+        ODYSLiveOperationSet: {
+            statement: string;
+            operations: components["schemas"]["ODYSLiveOperation"][];
+            refusals: {
+                seq: number;
+                code: string;
+            }[];
+        };
+        /** @description One governed LIVE decision as its governance state records it. Operational, not evaluator truth: attribution.brain_credited_for_recovery is always false. */
+        ODYSLiveOperation: {
+            seq: number;
+            operation_ref: string;
+            statement: string;
+            observation: {
+                sha256: string;
+                episode_ref: string | null;
+                file: string | null;
+                window: Record<string, never> | null;
+                evidence_cutoff: string | null;
+                trace_sha256: string | null;
+            };
+            decision: {
+                decision_id: string;
+                decision_sha256: string;
+                incident_id: string | null;
+                action: null | {
+                    kind: string;
+                    target: string;
+                };
+            };
+            governance: {
+                verdict_sha256: string;
+                ledger: {
+                    seq: number;
+                    sha256: string;
+                };
+                /** @constant */
+                result: "ALLOWED";
+                effective_mode: string;
+                evaluated_at: string;
+                authorized_by: string | null;
+                cluster_context: string | null;
+                namespace: string | null;
+                approval_supplied: boolean;
+                live_authority_sha256: string;
+            };
+            execution: {
+                /** @enum {string} */
+                state: "NOT_SUBMITTED" | "SUBMITTED_UNANSWERED" | "REFUSED" | "INDETERMINATE" | "ANSWERED";
+                status: string | null;
+                final_outcome: string | null;
+                /** @description null when it cannot be known (submitted and never answered) */
+                executed: boolean | null;
+                execution_receipt_sha256: string | null;
+                /** @description the connector's rule identifiers for its answer (codes, not explanations) */
+                connector_rule_codes: string[];
+                /** @description why governance refused to submit, or why the answer is unknown */
+                problems: string[];
+                /** @description the answer was recovered from the connector audit after an interruption */
+                reconciled: boolean;
+            };
+            outcome: {
+                /** @enum {string} */
+                state: "NOT_APPLICABLE" | "PENDING" | "MEASURED";
+                /** @enum {string|null} */
+                outcome: "RECOVERED" | "NOT_RECOVERED" | "INCONCLUSIVE" | null;
+                /** @description seconds from the end of the action back inside the baseline band; only for RECOVERED */
+                recovery_s: number | null;
+                measurement_sha256: string | null;
+                evidence: null | {
+                    stage_sums_sha256: string | null;
+                    export_sha256: string | null;
+                    summary_sha256: string | null;
+                };
+                reasons: string[];
+            };
+            attribution: {
+                /** @enum {string} */
+                status: "NOT_APPLICABLE_NOT_EXECUTED" | "PENDING_MEASUREMENT" | "NOT_APPLICABLE_NOT_RECOVERED" | "NOT_APPLICABLE_INCONCLUSIVE" | "EXCLUDED_RECOVERED_BEFORE_ACTION" | "UNDETERMINED_NO_TRUTH" | "NOT_ESTABLISHED_NO_COUNTERFACTUAL";
+                recovery_followed_action: boolean;
+                /** @constant */
+                brain_credited_for_recovery: false;
+            };
+            content_sha256: string;
+            file_sha256: string;
+        };
         EnvODYSScience: {
             /** @constant */
             api_version: "odys.api.v1";
@@ -3036,6 +3149,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnvODYSLive"];
+                };
+            };
+        };
+    };
+    getODYSLiveOperations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description live operations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvODYSLiveOperations"];
                 };
             };
         };

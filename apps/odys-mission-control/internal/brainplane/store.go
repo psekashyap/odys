@@ -66,7 +66,8 @@ type Store struct {
 	ids       []string
 	eps       map[string]*loaded
 	providers providers.Registry
-	live      *LiveObservations // odys-live-v1 (liveobs.go); nil: not configured
+	live      *LiveObservations           // odys-live-v1 (liveobs.go); nil: not configured
+	liveOps   *providers.LiveOperationSet // odys.live-operation.v1 (liveops.go); nil: not configured
 	part      *bundle.Partition
 	acct      resource.Account
 	cache     *chunkCache

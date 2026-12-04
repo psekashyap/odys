@@ -35,6 +35,9 @@ export const SERVERS = {
   // records bound into the Brain partition, planted evaluator canaries; unreleased (a SEALED_EXPORT needs root)
   factoryBrain: 'http://127.0.0.1:8766',
   factoryEval: `http://${EVALUATOR_HOST}:8767`,
+  // Governed live operations: the odys.live-operation.v1 TEST FIXTURE (internal/odysrec/testdata/liveops-test-fixture,
+  // made by governance.py operations over test doubles: nothing executed) served LIVE_NOT_VERIFIED, read-only
+  opsBrain: 'http://127.0.0.1:8768',
 } as const
 
 // The ODYS test records the replay servers load (internal/odysrec/testdata).
