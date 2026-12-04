@@ -260,8 +260,9 @@ def capacity_headroom(environment, pod_requests, add, margin, now, max_age_s):
     return ['CAPACITY_SHORTFALL: %s free %.3f < need %.3f' % (k, free[k], need[k]) for k in ('cpu', 'memory', 'pods') if free[k] < need[k]]
 
 
-def rbac_manifest(rec, sa_namespace='odys-connector', sa_name='odys-remediation-connector'):
-    """Least-privilege ServiceAccount/Role/RoleBinding YAML for exactly the adopted rules. GENERATED ONLY: never applied here."""
+def executor_permissions(rec):
+    """{namespace: {(resource, name or None): {verb}}}: exactly what the executor needs for the adopted rules (one source for the
+    generated manifest and the read-only `auth can-i` checks)."""
     b = rec['body']
     per_ns = {}
     for r in b['rules']:
@@ -283,6 +284,27 @@ def rbac_manifest(rec, sa_namespace='odys-connector', sa_name='odys-remediation-
             grant('deployments/scale', ('get', 'patch', 'update'), r['load_shed']['gate'])
         if 'rollback' in r['actions']:
             grant('replicasets', ('list',), None)
+    return per_ns
+
+
+def executor_can_i(rec):
+    """The read-only `kubectl auth can-i` argv (common.Kubectl READ_VERBS) that verify the executor identity holds every generated
+    permission. They prove presence only, not the absence of extra privileges (that needs a review of the identity's bindings).
+    Offline here: running them against a cluster (the executor's own context) is the operator's step."""
+    per_ns, out = executor_permissions(rec), []
+    for ns in sorted(per_ns):
+        out.append(('auth', 'can-i', 'get', 'namespaces/%s' % ns))
+        for (resource, name), verbs in sorted(per_ns[ns].items(), key=lambda x: (x[0][0], x[0][1] or '')):
+            base, _, sub = resource.partition('/')
+            for v in sorted(verbs):
+                out.append(('auth', 'can-i', v, '%s/%s' % (base, name) if name else base)
+                           + (('--subresource=%s' % sub,) if sub else ()) + ('-n', ns))
+    return out
+
+
+def rbac_manifest(rec, sa_namespace='odys-connector', sa_name='odys-remediation-connector'):
+    """Least-privilege ServiceAccount/Role/RoleBinding YAML for exactly the adopted rules. GENERATED ONLY: never applied here."""
+    b, per_ns = rec['body'], executor_permissions(rec)
     out = ['# GENERATED from %s %s v%d (content_sha256 %s). Review and apply out of band; the connector never applies it.'
            % (SCHEMA, b['policy_id'], b['version'], rec['content_sha256']),
            'apiVersion: v1', 'kind: ServiceAccount', 'metadata:', '  name: %s' % sa_name, '  namespace: %s' % sa_namespace]

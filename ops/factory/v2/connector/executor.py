@@ -5,16 +5,21 @@ An Executor runs exactly one planned op. Ops are built by the engine from the ad
   rollout_undo {name, namespace, to_revision?} | annotate {kind, name, namespace, key, value|None (=remove)}
   escalate {severity, summary, target}  -- an escalation record + a notify line; no cluster call, same for every executor.
 KubectlRemediationExecutor is the only cluster writer of this path: explicit --context, a fixed verb allowlist, every token
-re-validated, a per-op timeout, never a retry. It never touches an arena experiment namespace EXCEPT an arena-ep-* world
+re-validated, a per-op timeout, never a retry, and only the operator-pinned kubectl and kubeconfig bytes on the request's own
+target (read_pinned, target_problem). It never touches an arena experiment namespace EXCEPT an arena-ep-* world
 namespace for which the engine hands it the verifying ADOPTED experiment-remediation-grant.v1 that names that namespace, the exact
 workload and an executable catalogue-v2 verb (rollout_undo only; restart is observe_only and is refused here too). It is NEVER
 constructed by tests and only built by the engine when the operator config enables it (engine.executor_from_config) and the
 effective mode is AUTO_RECOVER.
 """
+import hashlib
 import json
 import os
 import re
+import shutil
+import stat
 import subprocess
+import tempfile
 import time
 
 from .. import common
@@ -63,13 +68,13 @@ class Executor:
     def __init__(self, escalation_dir, clock=time.time):
         self.escalation_dir, self.clock = escalation_dir, clock
 
-    def execute(self, op, decision_id, timeout_s, grant=None, lifecycle_state=None):
+    def execute(self, op, decision_id, timeout_s, grant=None, lifecycle_state=None, target=None):
         check_op(op, grant, self.clock(), lifecycle_state)
         t0 = time.time()
         if op['op'] == 'escalate':
             rec = self._escalate(op, decision_id)
         else:
-            rec = self._run(op, timeout_s, grant, lifecycle_state)
+            rec = self._run(op, timeout_s, grant, lifecycle_state, target)
         rec.update(executor=self.name, op=op['op'], started_at=schemas.iso(t0), finished_at=schemas.iso(time.time()))
         return rec
 
@@ -87,7 +92,7 @@ class Executor:
                                 'sha256': sha}, sort_keys=True) + '\n')
         return {'ok': True, 'rc': 0, 'timed_out': False, 'record_sha256': sha}
 
-    def _run(self, op, timeout_s, grant=None, lifecycle_state=None):
+    def _run(self, op, timeout_s, grant=None, lifecycle_state=None, target=None):
         raise NotImplementedError
 
 
@@ -99,21 +104,66 @@ class FakeExecutor(Executor):
         super().__init__(escalation_dir, clock)
         self.ops, self.fail, self.timeout = [], fail, timeout
 
-    def _run(self, op, timeout_s, grant=None, lifecycle_state=None):
+    def _run(self, op, timeout_s, grant=None, lifecycle_state=None, target=None):
         self.ops.append(dict(op))
         if self.timeout:
             return {'ok': False, 'rc': None, 'timed_out': True}
         return {'ok': not self.fail, 'rc': 1 if self.fail else 0, 'timed_out': False}
 
 
+def target_problem(op, target):
+    """Why `op` is not an action on the request's own target workload (namespace, kind, name), or None. rollout_undo acts on a
+    Deployment only."""
+    w = (target or {}).get('workload') if isinstance(target, dict) else None
+    if not isinstance(w, dict):
+        return 'the request names no target workload'
+    if (op.get('namespace'), op.get('kind', 'deployment'), op.get('name')) != (target.get('namespace'), w.get('kind'), w.get('name')):
+        return 'the op is not on the request target %s/%s/%s' % (target.get('namespace'), w.get('kind'), w.get('name'))
+    return None
+
+
+def read_pinned(path, sha256, what, exec_bit=False):
+    """The bytes of `path` if it is an absolute regular non-symlink file owned by root or this user, without group/world
+    write, whose sha256 is the pin; else ExecutorRefused. One read from the checked descriptor: the verified bytes are the
+    bytes used."""
+    if not (isinstance(path, str) and os.path.isabs(path)):
+        raise ExecutorRefused('the %s is not an absolute path' % what)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as e:
+        raise ExecutorRefused('the %s cannot be opened as a regular non-symlink file (%s)' % (what, type(e).__name__))
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid not in (0, os.getuid()) or st.st_mode & 0o022:
+            raise ExecutorRefused('the %s is not a regular file owned by root or this user without group/world write' % what)
+        chunks = []
+        while True:
+            b = os.read(fd, 1 << 20)
+            if not b:
+                break
+            chunks.append(b)
+    finally:
+        os.close(fd)
+    raw = b''.join(chunks)
+    if hashlib.sha256(raw).hexdigest() != sha256:
+        raise ExecutorRefused('the %s is not the operator-pinned bytes' % what)
+    return raw
+
+
 class KubectlRemediationExecutor(Executor):
+    """Runs only bound: kubectl_sha256 and kubeconfig_sha256 (engine.executor_from_config requires both) pin the bytes of the
+    absolute kubectl and kubeconfig. Each execution re-reads and verifies both, copies the verified bytes into a private
+    0700 directory and runs that copy with that kubeconfig copy, so a PATH entry, a replaced binary or an edited kubeconfig
+    never runs. Without the pins nothing runs (argv() still renders the command)."""
     name = 'kubectl'
 
-    def __init__(self, escalation_dir, context, kubectl='kubectl', kubeconfig=None, clock=time.time):
+    def __init__(self, escalation_dir, context, kubectl='kubectl', kubeconfig=None, clock=time.time, kubectl_sha256=None,
+                 kubeconfig_sha256=None):
         super().__init__(escalation_dir, clock)
         if not context:
             raise ExecutorRefused('an explicit kube context is required')
         self.context, self.kubectl, self.kubeconfig = context, kubectl, kubeconfig
+        self.kubectl_sha256, self.kubeconfig_sha256 = kubectl_sha256, kubeconfig_sha256
 
     def argv(self, op, timeout_s, grant=None, lifecycle_state=None):
         check_op(op, grant, self.clock(), lifecycle_state)
@@ -131,16 +181,36 @@ class KubectlRemediationExecutor(Executor):
         cmd = [self.kubectl, '--context', self.context] + (['--kubeconfig', self.kubeconfig] if self.kubeconfig else [])
         return cmd + ['--request-timeout=%ds' % timeout_s, '-n', ns] + args
 
-    def _run(self, op, timeout_s, grant=None, lifecycle_state=None):
+    def _run(self, op, timeout_s, grant=None, lifecycle_state=None, target=None):
+        if not (self.kubectl_sha256 and self.kubeconfig_sha256 and self.kubeconfig):
+            raise ExecutorRefused('the kubectl executor is not bound to pinned kubectl and kubeconfig bytes')
+        why = target_problem(op, target)
+        if why:
+            raise ExecutorRefused(why)
         cmd = self.argv(op, timeout_s, grant, lifecycle_state)
-        shown = ['<kubeconfig>' if self.kubeconfig and a == self.kubeconfig else a for a in cmd[1:]]
+        exe = read_pinned(self.kubectl, self.kubectl_sha256, 'kubectl executable')
+        kc = read_pinned(self.kubeconfig, self.kubeconfig_sha256, 'kubeconfig')
+        bound = {'kubectl_sha256': self.kubectl_sha256, 'kubeconfig_sha256': self.kubeconfig_sha256, 'context': self.context,
+                 'target': target}
+        shown = ['<kubeconfig>' if a == self.kubeconfig else a for a in cmd[1:]]
+        priv = tempfile.mkdtemp(prefix='odys-exec-')  # 0700: the verified copies only this user can touch
         try:
-            p = subprocess.run(cmd, capture_output=True, timeout=timeout_s + 5)
-        except subprocess.TimeoutExpired:
-            return {'ok': False, 'rc': None, 'timed_out': True, 'argv': shown}
-        except OSError as e:
-            return {'ok': False, 'rc': None, 'timed_out': False, 'argv': shown, 'error': type(e).__name__}
-        return {'ok': p.returncode == 0, 'rc': p.returncode, 'timed_out': False, 'argv': shown,
+            xp, kp = os.path.join(priv, 'kubectl'), os.path.join(priv, 'kubeconfig')
+            for path, data, mode in ((xp, exe, 0o500), (kp, kc, 0o400)):
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                with os.fdopen(fd, 'wb') as f:
+                    f.write(data)
+                os.chmod(path, mode)
+            cmd = [xp] + [kp if a == self.kubeconfig else a for a in cmd[1:]]
+            try:
+                p = subprocess.run(cmd, capture_output=True, timeout=timeout_s + 5)
+            except subprocess.TimeoutExpired:
+                return {'ok': False, 'rc': None, 'timed_out': True, 'argv': shown, 'bound': bound}
+            except OSError as e:
+                return {'ok': False, 'rc': None, 'timed_out': False, 'argv': shown, 'error': type(e).__name__, 'bound': bound}
+        finally:
+            shutil.rmtree(priv, ignore_errors=True)
+        return {'ok': p.returncode == 0, 'rc': p.returncode, 'timed_out': False, 'argv': shown, 'bound': bound,
                 'stdout_sha256': common.sha256_obj(p.stdout.decode(errors='replace')),
                 'stderr_tail': p.stderr.decode(errors='replace')[-300:]}
 
