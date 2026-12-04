@@ -21,8 +21,11 @@ def sha(b):
     return hashlib.sha256(b).hexdigest()
 
 
+MISSING = object()      # a pack index that names no data_state
+
+
 class Pack:
-    def __init__(self, root, five=None, data_state='REPLAY', v5_bytes=b'{"five": 1}'):
+    def __init__(self, root, five=None, data_state='REPLAY', v5_bytes=b'{"five": 1}', entry_state=MISSING):
         self.root = root
         os.makedirs(os.path.join(root, 'brain'))
         v15 = b'{"fifteen": 1}'
@@ -30,6 +33,8 @@ class Pack:
             f.write(v15)
         self.entry = {'episode_id': EP, 'file': EP + '.brainview.json', 'brainview_sha256': sha(v15), 'bytes': len(v15),
                       'leakage_precheck': 'PASS'}
+        if entry_state is not MISSING:
+            self.entry['data_state'] = entry_state
         if five is not None:
             with open(os.path.join(root, 'brain', EP + '.brainview-5s.json'), 'wb') as f:
                 f.write(v5_bytes)
@@ -38,7 +43,10 @@ class Pack:
             e5.update(five)
             self.entry.update(cadence='15s', profile='FACTORY_72427B7', brainview_5s={k: v for k, v in e5.items() if v is not None})
         with open(os.path.join(root, 'brain', 'BRAIN-INDEX.json'), 'w') as f:
-            json.dump({'schema': 'odys.evidence-pack.brain-index.v1', 'data_state': data_state, 'episodes': [self.entry]}, f)
+            ix = {'schema': 'odys.evidence-pack.brain-index.v1', 'data_state': data_state, 'episodes': [self.entry]}
+            if data_state is MISSING:
+                del ix['data_state']
+            json.dump(ix, f)
 
 
 class SelectView(unittest.TestCase):
@@ -134,6 +142,88 @@ class CommandLines(unittest.TestCase):
         self.assertEqual(calls[1][3:9], ['apps/odys-brain/brain.py', 'investigate', '--brainview', view, '--sha256', h])
         self.assertNotIn('--index', calls[0] + calls[1])
         self.assertEqual(rows[0]['view']['used'], '5s')
+
+    def test_a_non_replay_pack_names_its_data_state_to_the_brain(self):
+        # the Brain's default is REPLAY: a SYNTHETIC (or LIVE) pack's decisions must not be sealed as REPLAY
+        for ds in ('SYNTHETIC', 'LIVE'):
+            for name, five, entry in (('15', None, MISSING), ('5', {}, MISSING), ('15e', None, ds), ('5e', {}, ds)):
+                name = ds + name
+                p = Pack(os.path.join(self.d, name), five=five, data_state=ds, entry_state=entry)
+                calls, _, _ = self.run_side(p)
+                b = calls[1]
+                self.assertEqual(b[3:5], ['apps/odys-brain/brain.py', 'investigate'], name)
+                self.assertIn('--data-state', b, name)
+                self.assertEqual(b[b.index('--data-state') + 1], ds, name)
+                if five is None:
+                    self.assertNotIn('--data-state', calls[0], name)    # score.py --index takes it from the index itself
+                else:
+                    self.assertEqual(calls[0][calls[0].index('--data-state') + 1], ds, name)
+
+    def test_a_pack_without_data_state_runs_as_replay(self):
+        # score.py reads a missing index data_state as REPLAY; the pipeline keeps that, with the REPLAY command lines
+        p = Pack(os.path.join(self.d, 'nostate'), data_state=MISSING)
+        calls, _, _ = self.run_side(p)
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn('--data-state', calls[0] + calls[1])
+
+    def test_an_invalid_or_inconsistent_data_state_is_refused_before_any_step(self):
+        cases = {'unknown': {'data_state': 'REPLAYED'}, 'null': {'data_state': None}, 'empty': {'data_state': ''},
+                 'lower': {'data_state': 'synthetic'},
+                 'entry-differs': {'data_state': 'REPLAY', 'entry_state': 'SYNTHETIC'},
+                 'entry-unknown': {'data_state': 'SYNTHETIC', 'entry_state': 'FIXTURE'}}
+        for name, kw in cases.items():
+            p = Pack(os.path.join(self.d, 'bad-' + name), **kw)
+            with self.assertRaises(SystemExit, msg=name) as cm:
+                self.run_side(p)
+            self.assertIn('data_state', str(cm.exception), name)
+            calls = []
+            real = pipeline.heavy
+            pipeline.heavy = lambda args, log: calls.append(args) or (1, 0.0)
+            try:
+                for entry in (lambda o: pipeline.run_seq(p.root, o, set(), 'NON_BLIND'), lambda o: pipeline.run(p.root, o, set())):
+                    out = os.path.join(self.d, 'run-bad-' + name)
+                    with self.assertRaises(SystemExit, msg=name):
+                        entry(out)
+                    self.assertFalse(os.path.exists(out), name)     # refused before the run directory is made
+            finally:
+                pipeline.heavy = real
+            self.assertEqual(calls, [], name)
+
+    def test_run_seq_summary_states_the_pack_data_state(self):
+        real = pipeline.heavy
+        pipeline.heavy = lambda args, log: (1, 0.0)
+        try:
+            for ds in ('SYNTHETIC', 'REPLAY'):
+                p = Pack(os.path.join(self.d, 'sum-' + ds), data_state=ds)
+                out = os.path.join(self.d, 'run-sum-' + ds)
+                pipeline.run_seq(p.root, out, set(), 'NON_BLIND')
+                with open(os.path.join(out, 'SUMMARY.brain.json')) as f:
+                    self.assertEqual(json.load(f)['data_state'], ds)
+        finally:
+            pipeline.heavy = real
+
+    def test_legacy_run_refuses_a_non_replay_pack_and_keeps_replay_unchanged(self):
+        calls = []
+        real = pipeline.heavy
+        pipeline.heavy = lambda args, log: calls.append(args) or (1, 0.0)
+        try:
+            for ds in ('SYNTHETIC', 'LIVE'):
+                p = Pack(os.path.join(self.d, 'legacy-' + ds), data_state=ds)
+                out = os.path.join(self.d, 'run-legacy-' + ds)
+                with self.assertRaises(SystemExit) as cm:
+                    pipeline.run(p.root, out, set())
+                self.assertIn(ds, str(cm.exception))
+                self.assertFalse(os.path.exists(out))
+            self.assertEqual(calls, [])
+            p = Pack(os.path.join(self.d, 'legacy-REPLAY'))
+            out = os.path.join(self.d, 'run-legacy-REPLAY')
+            pipeline.run(p.root, out, set())
+        finally:
+            pipeline.heavy = real
+        self.assertEqual([c[3] for c in calls], ['apps/odys-models/score.py', 'apps/odys-brain/brain.py', 'apps/odys-brain/brain.py'])
+        self.assertFalse([c for c in calls if '--data-state' in c])     # the run-2 command lines are unchanged
+        with open(os.path.join(out, 'SUMMARY.brain.json')) as f:
+            self.assertEqual(json.load(f)['data_state'], 'REPLAY')
 
     def test_refused_5s_runs_nothing(self):
         p = Pack(os.path.join(self.d, 'px'), five={'brainview_5s_sha256': '0' * 64})
