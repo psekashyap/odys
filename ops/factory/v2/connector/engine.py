@@ -171,11 +171,27 @@ def is_default_executor(factory):
     return factory is None or factory is executor_from_config
 
 
+EXECUTOR_PINS = ('kubectl', 'kubectl_sha256', 'kubeconfig', 'kubeconfig_sha256', 'context')
+
+
+def executor_binding_problems(exe):
+    """Why the operator executor block does not bind the runtime inputs: an absolute kubectl and kubeconfig, each pinned by
+    the sha256 of its bytes, and an explicit context. [] when bound."""
+    exe = exe if isinstance(exe, dict) else {}
+    p = ['executor.%s' % k for k in ('kubectl', 'kubeconfig') if not (isinstance(exe.get(k), str) and os.path.isabs(exe[k]))]
+    p += ['executor.%s' % k for k in ('kubectl_sha256', 'kubeconfig_sha256') if not grant_mod.SHA_RE.fullmatch(str(exe.get(k)))]
+    return p + ([] if isinstance(exe.get('context'), str) and exe['context'] else ['executor.context'])
+
+
 def executor_from_config(cfg, escalation_dir):
     exe = cfg['executor']
     if exe.get('kind') != 'kubectl':
         raise EngineRefused('executor.kind must be kubectl')
-    return ex.KubectlRemediationExecutor(escalation_dir, exe.get('context'), kubeconfig=exe.get('kubeconfig'))
+    p = executor_binding_problems(exe)
+    if p:
+        raise EngineRefused('the executor is not bound to pinned runtime inputs (%s)' % ', '.join(p))
+    return ex.KubectlRemediationExecutor(escalation_dir, exe['context'], kubectl=exe['kubectl'], kubeconfig=exe['kubeconfig'],
+                                         kubectl_sha256=exe['kubectl_sha256'], kubeconfig_sha256=exe['kubeconfig_sha256'])
 
 
 class Conflicts:
@@ -420,6 +436,13 @@ class Engine:
                 eff = bound
                 base['mode'] = dict(base['mode'], effective=bound, capped_by=sorted({b for b, _, _ in caps}))
             gx = dict(gx, mode_caps=[o for _, _, o in caps])
+        if eff == 'AUTO_RECOVER' and ctx['scope'] != 'grant' and not self.config_sha256 and req['action']['type'] != 'escalate':
+            # a direct entry (server.py builds an Engine with no governance pin): a product action needs the governed authority
+            reasons.append(('GOVERNED_AUTHORITY_REQUIRED', 'a product action executes only through governance, which pins the '
+                                                           'operator config identity; assessed and recorded, never executed here'))
+            eff = 'SHADOW'
+            base['mode'] = dict(base['mode'], effective=eff,
+                                capped_by=sorted(set(base['mode'].get('capped_by', [])) | {'GOVERNED_AUTHORITY_REQUIRED'}))
         if eff == 'OBSERVE':  # a grant max_mode OBSERVE: recorded only, never executed (the checks stay in the audit)
             return self._finish(req, verdict or 'ACCEPTED', reasons, now, base, final_outcome='RECORDED_OBSERVE_ONLY')
         if eff == 'SHADOW':
@@ -432,6 +455,10 @@ class Engine:
         if not failed:
             if not (cfg and cfg['executor']['enabled']):
                 verdict, reasons = 'BLOCKED', reasons + [('EXECUTOR_DISABLED', 'the operator config does not enable the executor')]
+            elif req['action']['type'] == 'load_shed' and is_default_executor(self.executor_factory):
+                verdict, reasons = 'BLOCKED', reasons + [('RESTORATION_UNAVAILABLE', 'load shedding needs its restoration '
+                                                          '(run_cleanup), which has no reliable production caller: the production '
+                                                          'executor never sheds load')]
             else:
                 try:
                     executor = self.executor_factory(cfg, self.escalation_dir)
@@ -459,10 +486,9 @@ class Engine:
                                     t, base)
             xkw = {'grant': ctx['grant_rec'], 'lifecycle_state': fresh['lifecycle_state']}
         fs = cfg2.get('factory_store')  # the existing ODYS STOP latch (store.paths), checked as lexists like every other reader;
-        # the product (policy) path and an operator-pinned engine fail closed without a store; an unpinned experiment-grant
-        # path honours it whenever one is configured. An escalation (a notification, no infrastructure change) is not withheld.
-        if req['action']['type'] != 'escalate' and ((fs and os.path.lexists(store_mod.paths(fs)['stop']))
-                                                    or (not fs and (ctx['scope'] != 'grant' or self.config_sha256))):
+        # every scope and entry fails closed without a store naming it. An escalation (a notification, no infrastructure
+        # change) is not withheld.
+        if req['action']['type'] != 'escalate' and (not fs or os.path.lexists(store_mod.paths(fs)['stop'])):
             return self._finish(req, 'BLOCKED', [('OPERATOR_STOP', 'the operator STOP latch is set (or no factory_store names it): '
                                                                    'no new action begins')], self.clock(), base)
         t = self.clock()  # the instant the action begins: the deadline holds at it, and it stamps the journal
@@ -474,6 +500,8 @@ class Engine:
                                                       config_sha256=sha2, **rv,
                                                       **(dict(gx, scope='grant', episode_id=ctx['episode_id'], limits=ctx['limits'])
                                                          if gx else {}))
+        if req['action']['type'] in ('restart', 'rollback', 'scale'):  # the op acts on the request's own target workload
+            xkw['target'] = req['target']
         try:
             xr = executor.execute(plan['op'], did, body['executor_timeout_s'], **xkw)
         except ex.ExecutorRefused as e:  # the executor's independent guard refused: recorded, never retried

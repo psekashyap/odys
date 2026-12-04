@@ -61,7 +61,7 @@ A verified human approval_ref is carried in the request's authorization_context 
 
   python3 -I -B ops/factory/v2/governance.py govern --state DIR --decision D.json [--trace T.json] [--clock EPOCH] [--approval REF]
   C0 live (operator only, never through `odys govern`; wall clock, no --clock): add --config C.json with the live block and
-      --connector-state /abs/DIR --connector-config /abs/connector.json --observation BRAINVIEW.json
+      --connector-state /abs/DIR --connector-config /abs/connector.json --live-dir <live.lane_root>/<episode-id>
 """
 import argparse
 import copy
@@ -92,12 +92,24 @@ NON_LIVE_EXECUTION = 'NEVER: C0 is not implemented; OBSERVE/SHADOW only'
 LIVE_EXECUTION = ('GOVERNED_LIVE: submitted once to the operator connector Engine, which re-runs its own policy, conflict, approval, '
                   'budget, cooldown and TTL checks and executes only if every one passes')
 LIVE_KEYS = ('connector_config_sha256', 'authorized_by', 'cluster_context', 'namespaces', 'max_evidence_age_s',
-             'kubeconfig_sha256')
-LIVE_CLOSED = ('LIVE_EXECUTION_CLOSED: the real executor stays closed until LIVE provenance is bound to the observation producer '
-               '(C0 is accepted for offline engineering only)')
+             'kubeconfig_sha256', 'lane_root')
+LIVE_CLOSED = ('LIVE_EXECUTION_CLOSED: the real executor stays closed until live validation verifies the applied executor '
+               'permissions on the cluster (doctor executor permissions); provenance, runtime inputs and actions are bound '
+               'offline only')
+# Live actions, in order of adoption: bounded restart first (where the adopted policy permits it) and the notification-only
+# escalation (no cluster call). Protected rollback, scale and load shedding stay SHADOW on the live path for now.
+LIVE_ACTIONS = ('restart', 'escalate')
 BINDING = 'GOVERNANCE-BINDING.json'      # in the connector state: the one governance ledger that may submit to it
 BINDING_SCHEMA = 'odys.governance.connector-binding.v1'
 BRAINVIEW_SCHEMA = 'arena.brainview.v1'  # the sealed observation a decision binds (inputs.brainview_sha256)
+# The one LIVE observation producer: the Arena live lane (arena/cmd/arena-gate/brain_live.go, ARENA_BRAIN_LIVE_DIR). Per episode
+# <lane_root>/<episode-id>/ it writes each view once (O_EXCL, 0444) and appends one LIVE-INDEX.jsonl line {seq, window, file,
+# sha256[, brain_5s {file, sha256}]}; apps/odys-demo/live_observer.py runs the Brain on exactly those views.
+LANE_INDEX = 'LIVE-INDEX.jsonl'
+LANE_VIEW_RE = re.compile(r'live-(\d{4})\.brainview(-5s)?\.json')
+LANE_EPISODE_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}')
+LANE_INSTANT_RE = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ')
+LANE_MAX_BYTES = 64 << 20
 CONTEXT_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:/@-]{0,252}')
 LEDGER = 'GOVERNANCE-LEDGER.jsonl'
 LOCK = 'GOVERNANCE.lock'
@@ -190,10 +202,13 @@ def config_problems(c):
                 or not schemas.REF_ID_RE.fullmatch(str(lv.get('authorized_by'))) \
                 or not CONTEXT_RE.fullmatch(str(lv.get('cluster_context'))) \
                 or not (isinstance(ns, list) and 1 <= len(ns) <= 100 and all(isinstance(x, str) and schemas.DNS_RE.fullmatch(x) for x in ns)) \
-                or not _pint(lv, 'max_evidence_age_s', 1, 3600):
+                or not _pint(lv, 'max_evidence_age_s', 1, 3600) \
+                or not (isinstance(lv.get('lane_root'), str) and os.path.isabs(lv['lane_root'])
+                        and os.path.normpath(lv['lane_root']) == lv['lane_root']):
             p.append('live must be exactly {connector_config_sha256: <sha256 of the operator connector config>, authorized_by: <id>, '
                      'cluster_context: <the kube context the connector executes in>, namespaces: [<authorized namespace>, ...], '
-                     'max_evidence_age_s: <1..3600>, kubeconfig_sha256: <sha256 of the connector executor kubeconfig>}')
+                     'max_evidence_age_s: <1..3600>, kubeconfig_sha256: <sha256 of the connector executor kubeconfig>, '
+                     'lane_root: <the absolute Arena live-lane root, ARENA_BRAIN_LIVE_DIR>}')
     if 'service_budget' in c and not (_pint(c['service_budget'], 'window_s', 60, 7 * 86400)
                                       and _pint(c['service_budget'], 'max_actions', 1, 1000)):
         p.append('service_budget needs window_s and max_actions (positive integers)')
@@ -291,6 +306,89 @@ def file_sha256_nofollow(path, limit=1 << 20):
     return None if len(raw) > limit else hashlib.sha256(raw).hexdigest()
 
 
+def _read_owned_nofollow(path, limit, read_only):
+    """(bytes, None) of a regular, non-symlink file owned by this user and not group/world writable (read_only: no write bit
+    at all, as the lane writes its views 0444), or (None, why)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as e:
+        return None, 'cannot be opened as a regular non-symlink file (%s)' % type(e).__name__
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None, 'is not a regular file'
+        if st.st_uid != os.getuid() or st.st_mode & (0o222 if read_only else 0o022):
+            return None, 'is not owned by this user and %s' % ('read-only' if read_only else 'free of group/world write')
+        chunks, n = [], 0
+        while n <= limit:
+            b = os.read(fd, 1 << 20)
+            if not b:
+                break
+            chunks.append(b)
+            n += len(b)
+    except OSError as e:
+        return None, 'cannot be read (%s)' % type(e).__name__
+    finally:
+        os.close(fd)
+    return (None, 'is larger than %d bytes' % limit) if n > limit else (b''.join(chunks), None)
+
+
+def lane_observation(live_dir, lane_root, episode_ref, sha256):
+    """(problems, view bytes, {file, window}) of the sealed BrainView `sha256` as the Arena live lane recorded it for this
+    episode: live_dir must be <lane_root>/<episode_ref> exactly; the root and the episode directory real (no symlink),
+    owned by this user and not group/world writable (the producer's own ARENA_BRAIN_LIVE_DIR rule); exactly one well-formed
+    LIVE-INDEX.jsonl line names the sha256 (its view or its BRAIN_5S view); the named file is the lane's write-once view
+    (regular, no symlink, read-only) whose bytes hash to it. Caller-supplied bytes never stand in for the lane."""
+    w = 'the live-lane observation'
+    if not (isinstance(live_dir, str) and os.path.isabs(live_dir) and os.path.normpath(live_dir) == live_dir):
+        return ['no live-lane observation: a live action needs the operator lane episode directory (--live-dir)'], None, None
+    if os.path.dirname(live_dir) != lane_root:
+        return ['%s directory %s is not in the operator-pinned lane root %s' % (w, live_dir, lane_root)], None, None
+    ep = os.path.basename(live_dir)
+    if ep != episode_ref or not LANE_EPISODE_RE.fullmatch(ep):
+        return ['%s episode %r is not the decision episode %r' % (w, ep, episode_ref)], None, None
+    for d in (lane_root, live_dir):
+        try:
+            st = os.lstat(d)
+        except OSError:
+            return ['%s directory %s does not exist' % (w, d)], None, None
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o022:
+            return ['%s directory %s is not a real directory owned by this user without group/world write (lane rule)'
+                    % (w, d)], None, None
+    raw, why = _read_owned_nofollow(os.path.join(live_dir, LANE_INDEX), LANE_MAX_BYTES, read_only=False)
+    if raw is None:
+        return ['%s index %s %s' % (w, LANE_INDEX, why)], None, None
+    found = []
+    for text in raw.split(b'\n')[:-1]:  # complete lines only: the producer appends one line per view
+        try:
+            ln = json.loads(text.decode('utf-8'))
+        except ValueError:
+            continue
+        if not isinstance(ln, dict):
+            continue
+        win = ln.get('window') if isinstance(ln.get('window'), dict) else {}
+        named = [(ln.get('file'), ln.get('sha256'))]
+        if isinstance(ln.get('brain_5s'), dict):
+            named.append((ln['brain_5s'].get('file'), ln['brain_5s'].get('sha256')))
+        for name, sha in named:
+            if sha == sha256:
+                m = LANE_VIEW_RE.fullmatch(str(name))
+                ok = m and isinstance(ln.get('seq'), int) and not isinstance(ln['seq'], bool) and int(m.group(1)) == ln['seq'] \
+                    and all(isinstance(win.get(k), str) and LANE_INSTANT_RE.fullmatch(win[k]) for k in ('start', 'end')) \
+                    and win['end'] > win['start']
+                found.append({'file': name, 'window': {'start': win.get('start'), 'end': win.get('end')}} if ok else None)
+    if len(found) != 1 or found[0] is None:
+        return ['%s index names the sealed view %s %s' % (w, sha256[:16] if isinstance(sha256, str) else sha256,
+                                                          'in no well-formed lane line' if not found or found[0] is None
+                                                          else '%d times (contradictory lane)' % len(found))], None, None
+    data, why = _read_owned_nofollow(os.path.join(live_dir, found[0]['file']), LANE_MAX_BYTES, read_only=True)
+    if data is None:
+        return ['%s view %s %s (the lane writes each view once, 0444)' % (w, found[0]['file'], why)], None, None
+    if hashlib.sha256(data).hexdigest() != sha256:
+        return ['%s view %s is not the bytes its lane line and the decision name' % (w, found[0]['file'])], None, None
+    return [], data, found[0]
+
+
 def brain_request(decision, action, mode, now, cfg, approval_ref=None, live_authority=None):
     """The brain-request.v1 an ALLOWED action becomes. mode is OBSERVE or SHADOW; AUTO_RECOVER only with the live authority that
     Governor._live_authority verified for this very decision (C0); anything else is refused. approval_ref (a human approval that
@@ -350,7 +448,11 @@ def operator_binding(state_dir, config_path, pinned_sha256):
     context = (cfg.get('executor') or {}).get('context')
     if not context:
         raise GovernanceRefused('the operator connector config names no explicit kube context')
-    cluster = ex.KubectlClusterView(common.Kubectl(context, kubeconfig=cfg['executor'].get('kubeconfig')))
+    bp = eng.executor_binding_problems(cfg.get('executor'))
+    if bp:
+        raise GovernanceRefused('the operator connector executor does not pin its runtime inputs (%s)' % ', '.join(bp))
+    cluster = ex.KubectlClusterView(common.Kubectl(context, kubectl=cfg['executor']['kubectl'],
+                                                   kubeconfig=cfg['executor']['kubeconfig']))
     return ConnectorBinding(state_dir, config_path, cluster)
 
 
@@ -415,11 +517,12 @@ class Governor:
         self.close()
 
     # ------------------------------------------------------------------ evaluate
-    def evaluate(self, decision, trace=None, approval_ref=None, sequence_problems=None, observation=None):
+    def evaluate(self, decision, trace=None, approval_ref=None, sequence_problems=None, live_dir=None):
         """The governance verdict for one sealed decision (recorded in the ledger). An ALLOWED decision is idempotent per content;
         a REFUSED one is re-evaluated (e.g. once a human approval exists or a cooldown has passed). sequence_problems (a list, from
-        govern_sequences) adds the SEQUENCE_VALID rule. observation: the exact bytes of the sealed BrainView the decision binds
-        (inputs.brainview_sha256); only a live-bound governor reads it (C0 evidence freshness and target identity)."""
+        govern_sequences) adds the SEQUENCE_VALID rule. live_dir: the Arena live-lane episode directory
+        <live.lane_root>/<episode_ref>; only a live-bound governor reads the sealed BrainView the decision binds
+        (inputs.brainview_sha256) from that lane's own index (lane_observation: provenance, freshness, target identity)."""
         now = self.clock()
         sha = (decision.get('seal') or {}).get('content_sha256') if isinstance(decision, dict) else None
         if sha in self.by_sha and self.by_sha[sha]['result'] == 'ALLOWED' and oc.content_sha256(decision) == sha:
@@ -494,7 +597,7 @@ class Governor:
             elif eff != 'SHADOW':
                 na('LIVE_AUTHORITY', 'effective mode %s: recorded only, never executed' % eff)
             else:
-                lp, auth = self._live_authority(decision, trace, observation, act)
+                lp, auth = self._live_authority(decision, trace, live_dir, act)
                 if rule('LIVE_AUTHORITY', not lp, 'live execution is not authorized: %s' % '; '.join(lp), problems=lp,
                         connector_config_sha256=auth['connector_config_sha256'], authorized_by=auth['authorized_by']):
                     eff, live = LIVE_MODE, auth
@@ -656,9 +759,14 @@ class Governor:
             elif ksha != self.cfg['live']['kubeconfig_sha256']:
                 p.append('the connector executor kubeconfig is not the one the live authorization pins (sha256 %s, pinned %s)'
                          % (ksha[:16], self.cfg['live']['kubeconfig_sha256'][:16]))
+            bp = eng.executor_binding_problems(ccfg.get('executor'))  # the executor runs only these pinned bytes
+            if bp:
+                p.append('the operator connector executor does not pin its runtime inputs (%s)' % ', '.join(bp))
+            elif ccfg['executor']['kubeconfig_sha256'] != self.cfg['live']['kubeconfig_sha256']:
+                p.append('the connector executor kubeconfig pin is not the one the live authorization pins')
         return p, ccfg, csha, ksha
 
-    def _live_authority(self, decision, trace, observation, act):
+    def _live_authority(self, decision, trace, live_dir, act):
         """(problems, authority) for one LIVE decision: the operator authority above, the authorized target (the connector's
         cluster context and the request namespace must be the ones the operator authorized; the workload must be observed in
         the sealed observation) and fresh evidence provenance (the sealed BrainView the decision binds and the sealed,
@@ -666,6 +774,9 @@ class Governor:
         anything; missing, stale or contradictory evidence fails closed."""
         p, ccfg, csha, ksha = self._connector_authority()
         lv, now, instants = self.cfg['live'], self.clock(), []
+        if act['kind'] not in LIVE_ACTIONS:
+            p.append('%s is not a live action: the live path executes %s only (protected and capacity actions stay SHADOW)'
+                     % (act['kind'], ' and '.join(LIVE_ACTIONS)))
 
         def fresh(what, iso):
             try:
@@ -698,35 +809,39 @@ class Governor:
                 p.append('the investigation trace data_state %r is not LIVE (contradictory provenance)' % (trace.get('data_state'),))
             fresh('the investigation trace', trace.get('ended_at'))
         fresh('the decision', decision.get('decided_at'))
-        osha, cutoff = None, None
-        if not isinstance(observation, (bytes, bytearray)):
-            p.append('no sealed observation: a live action needs the BrainView the decision binds')
-        else:
-            osha = hashlib.sha256(observation).hexdigest()
-            if osha != (decision.get('inputs') or {}).get('brainview_sha256'):
-                p.append('the observation is not the sealed BrainView the decision binds (sha256 %s)' % osha[:16])
+        osha, cutoff, src = None, None, None
+        want = (decision.get('inputs') or {}).get('brainview_sha256')
+        lp, observation, line = lane_observation(live_dir, lv['lane_root'], str(decision['incident']['episode_ref']), want)
+        p.extend(lp)
+        if observation is not None:
+            osha = want
+            src = {'lane_root': lv['lane_root'], 'episode_ref': os.path.basename(live_dir), 'file': line['file'],
+                   'window': line['window']}
+            try:
+                view = json.loads(observation.decode('utf-8'))
+            except ValueError:
+                view = None
+            if not isinstance(view, dict) or view.get('schema_version') != BRAINVIEW_SCHEMA:
+                p.append('the sealed observation is not a %s view' % BRAINVIEW_SCHEMA)
             else:
-                try:
-                    view = json.loads(bytes(observation).decode('utf-8'))
-                except ValueError:
-                    view = None
-                if not isinstance(view, dict) or view.get('schema_version') != BRAINVIEW_SCHEMA:
-                    p.append('the sealed observation is not a %s view' % BRAINVIEW_SCHEMA)
+                cutoff = (view.get('window') or {}).get('end')
+                if cutoff != line['window']['end']:
+                    p.append('the live-lane index window ends %s, the sealed view %s (contradictory lane)'
+                             % (line['window']['end'], cutoff))
+                fresh('the sealed observation', cutoff)
+                w = (tgt or {}).get('workload', {})
+                seen = observed_at(view, w.get('name'), w.get('kind', 'deployment'))
+                if seen is None:
+                    p.append('the sealed observation never observes the target workload %r' % act['target'])
                 else:
-                    cutoff = (view.get('window') or {}).get('end')
-                    fresh('the sealed observation', cutoff)
-                    w = (tgt or {}).get('workload', {})
-                    seen = observed_at(view, w.get('name'), w.get('kind', 'deployment'))
-                    if seen is None:
-                        p.append('the sealed observation never observes the target workload %r' % act['target'])
-                    else:
-                        fresh('the target workload\'s latest observation', seen)
+                    fresh('the target workload\'s latest observation', seen)
         rbac = None  # the generated least-privilege executor permission set of the pinned policy (applied out of band)
         if ccfg and ccfg.get('policy_path'):
             rec, pp = pol.load(ccfg['policy_path'], ccfg.get('policy_sha256'))
             rbac = None if pp else hashlib.sha256(pol.rbac_manifest(rec).encode()).hexdigest()
         auth = {'verified': not p, 'data_state': decision.get('data_state'), 'decision_sha256': decision['seal']['content_sha256'],
-                'trace_sha256': tsha, 'observation_sha256': osha, 'evidence_cutoff': cutoff, 'executor_rbac_sha256': rbac,
+                'trace_sha256': tsha, 'observation_sha256': osha, 'observation_source': src, 'evidence_cutoff': cutoff,
+                'executor_rbac_sha256': rbac,
                 'connector_config_sha256': csha, 'kubeconfig_sha256': ksha, 'policy_sha256': (ccfg or {}).get('policy_sha256'),
                 'evidence_valid_until': schemas.iso(int(min(instants) + lv['max_evidence_age_s'])) if instants else None,
                 'grant_sha256s': sorted((ccfg or {}).get('grant_sha256s', [])), 'authorized_by': lv['authorized_by'],
@@ -917,8 +1032,8 @@ class Governor:
             raise GovernanceRefused('SAFETY VIOLATION: the connector executed or built an executor: %s' % rec)
         return rec
 
-    def govern(self, decision, trace=None, approval_ref=None, observation=None):
-        v = self.evaluate(decision, trace, approval_ref, observation=observation)
+    def govern(self, decision, trace=None, approval_ref=None, live_dir=None):
+        v = self.evaluate(decision, trace, approval_ref, live_dir=live_dir)
         c = None if v.get('idempotent_replay') or v.get('disposition') == 'DUPLICATE_OF_ALLOWED' else self.submit(v)
         return {'verdict': v, 'connector': c}
 
@@ -1082,7 +1197,8 @@ def main(argv=None):
     g.add_argument('--connector-state', help='C0 live only: the operator connector Engine state directory (absolute)')
     g.add_argument('--connector-config', help='C0 live only: the operator connector config (absolute, operator 0600), the '
                                               'exact bytes the --config live block pins')
-    g.add_argument('--observation', help='C0 live only: the sealed BrainView the decision binds (inputs.brainview_sha256)')
+    g.add_argument('--live-dir', help='C0 live only: the Arena live-lane episode directory <live.lane_root>/<episode-id> holding '
+                                      'the sealed BrainView the decision binds (inputs.brainview_sha256)')
     q = sub.add_parser('govern-sequences', help='one ledger over every decision of the given sequence directories')
     q.add_argument('--state', required=True)
     q.add_argument('--sequence-dir', action='append', required=True, help='sequence.json + d000/, d001/, ... (repeatable)')
@@ -1103,25 +1219,23 @@ def main(argv=None):
     dec = common.read_json(a.decision)
     tr = common.read_json(a.trace) if a.trace else None
     cfg = common.read_json(a.config) if a.config else None
-    binding, raw = None, None
+    binding = None
     try:
-        if a.connector_state or a.connector_config or a.observation:  # C0: only explicit operator options and authorization
-            if not (a.connector_state and a.connector_config and a.observation):
-                raise GovernanceRefused('a live submission needs --connector-state, --connector-config and --observation together')
+        if a.connector_state or a.connector_config or a.live_dir:  # C0: only explicit operator options and authorization
+            if not (a.connector_state and a.connector_config and a.live_dir):
+                raise GovernanceRefused('a live submission needs --connector-state, --connector-config and --live-dir together')
             if a.clock is not None:
                 raise GovernanceRefused('a live submission runs on the wall clock: an injected (replay) --clock is refused')
             live = (load_config(cfg) or {}).get('live')
             if not live:
                 raise GovernanceRefused('the connector options need the operator live authorization (the --config live block)')
             binding = operator_binding(a.connector_state, a.connector_config, live['connector_config_sha256'])
-            with open(a.observation, 'rb') as fh:
-                raw = fh.read(64 << 20)
             clock = eng.now  # the connector's clock: a live submission never runs on an injected (replay) time
         else:
             t = a.clock if a.clock is not None else ts(dec['decided_at']) + 1
             clock = lambda: t  # noqa: E731
         with Governor(a.state, cfg, clock=clock, connector=binding) as gov:
-            out = gov.govern(dec, tr, a.approval, observation=raw)
+            out = gov.govern(dec, tr, a.approval, live_dir=a.live_dir)
     except GovernanceRefused as e:
         print('REFUSED: %s' % e, file=sys.stderr)
         return 3

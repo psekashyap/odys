@@ -411,7 +411,7 @@ class Cli(unittest.TestCase):
                  ['report', '--ledger', x, '--out-m', x], ['report', '--factory', '--camp', x], ['report', '--factory', '--store', x],
                  ['govern', '--stat', x, '--decision', x], ['govern', '--state', x, '--decision', x, '--clock', '0'],
                  ['govern', '--state', x, '--decision', x, '--connector-config', x],  # C0 live options: never through odys
-                 ['govern', '--state', x, '--decision', x, '--connector-state', x], ['govern', '--state', x, '--decision', x, '--observation', x],
+                 ['govern', '--state', x, '--decision', x, '--connector-state', x], ['govern', '--state', x, '--decision', x, '--live-dir', x],
                  ['m5', 'agreement', '--ou', x], ['m5', 'candidate', '--exp', x], ['m5', 'agreement', '--adoption', x], ['m5', 'shadow-check', '--pack', x],
                  ['check', '--manifes', 'manifest.json'], ['check', '--repo', x], ['check', '--lis'],
                  ['report', '--ledger', '--out-md'], ['replay', rec, '--recorded', '-x'], ['check', '--only'], ['check', '--only', ''])

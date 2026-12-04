@@ -151,7 +151,8 @@ class Fixture:
         self.cfg_args = ((mode, enabled), extra)
         cfg = {'schema': eng.CONFIG_SCHEMA, 'mode': mode, 'principal': 'odys-brain', 'grants_dir': self.grants_dir,
                'grant_sha256s': list(self.pins), 'episode_ledger_dir': self.ledger,
-               'executor': {'enabled': enabled, 'kind': 'kubectl', 'context': 'kind-test'}}
+               'executor': {'enabled': enabled, 'kind': 'kubectl', 'context': 'kind-test'},
+               'factory_store': os.path.join(self.d, 'factory-store')}  # the STOP latch every executing entry needs
         cfg.update(extra)
         cfg = {k: v for k, v in cfg.items() if v is not None}
         wj(self.cfg_path, cfg, 0o600)
@@ -944,11 +945,19 @@ class TestStopOnTheGrantPath(unittest.TestCase):
 
     def test_an_operator_pinned_engine_without_a_store_never_acts_on_the_grant_path(self):
         f = Fixture()
+        f.write_cfg('AUTO_RECOVER', factory_store=None)
         f.engine.close()
         f.engine = eng.Engine(os.path.join(f.d, 'state'), f.cfg_path, cluster=f.cluster, executor_factory=lambda cfg, d: f.fake,
                               conflicts=eng.Conflicts(v1_lock='/v1/WRITER.lock', v2_lock='/v2/WRITER.lock', v2_store=f.v2store,
                                                       lock_holders=lambda p: []),
                               clock=lambda: f.clock[0], experiments=f.view, config_sha256=common.sha256_file(f.cfg_path))
+        r = f.handle(f.req())
+        self.assertEqual([x['code'] for x in r['reasons']][-1:], ['OPERATOR_STOP'])
+        self.assertEqual(f.fake.ops, [])
+
+    def test_an_unpinned_engine_without_a_store_never_acts_on_the_grant_path_either(self):
+        f = Fixture()  # the direct connector entry (server.py builds an unpinned Engine): no store names the latch -> fail closed
+        f.write_cfg('AUTO_RECOVER', factory_store=None)
         r = f.handle(f.req())
         self.assertEqual([x['code'] for x in r['reasons']][-1:], ['OPERATOR_STOP'])
         self.assertEqual(f.fake.ops, [])

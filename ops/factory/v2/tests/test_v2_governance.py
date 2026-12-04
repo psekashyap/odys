@@ -414,7 +414,7 @@ OBS = {}  # decision content sha256 -> the exact bytes of the sealed BrainView i
 def brainview(end, workload='checkout', observed=None):
     """Minimal arena.brainview.v1 bytes (test fixture): the window ends at `end`; `workload` is observed at `observed` (or end)."""
     at = observed or end
-    v = {'schema_version': 'arena.brainview.v1', 'window': {'start': '2026-11-14T10:00:00Z', 'end': end},
+    v = {'schema_version': 'arena.brainview.v1', 'window': {'start': schemas.iso(int(gv.ts(end)) - 600), 'end': end},
          'completeness': {}, 'logs': [], 'metrics': [], 'traces': [],
          'kubernetes': {'pods': [], 'events': [],
                         'deployments': [{'observed_at': at, 'workload': workload, 'ready_replicas': 1, 'available_replicas': 1,
@@ -422,8 +422,42 @@ def brainview(end, workload='checkout', observed=None):
     return json.dumps(v, sort_keys=True).encode()
 
 
+LANE = {'root': None}  # the Arena live-lane root of the running test (LiveBase.setUp)
+LANE_DEFAULT_WINDOW = {'start': '2026-11-14T09:50:00Z', 'end': '2026-11-14T10:00:00Z'}
+
+
+def lane_write(root, episode, raw):
+    """Append raw as the next view of the episode <root>/<episode> exactly as the Arena live lane does (arena-gate brain_live.go,
+    test fixture): the episode directory 0750, the view live-NNNN.brainview.json written once 0444, then one LIVE-INDEX.jsonl
+    line {seq, window, file, sha256} (0640). The same bytes are written once. Returns the episode directory."""
+    ep = os.path.join(root, episode)
+    os.makedirs(ep, mode=0o750, exist_ok=True)
+    idx = os.path.join(ep, 'LIVE-INDEX.jsonl')
+    lines = [json.loads(x) for x in rd(idx).splitlines()] if os.path.exists(idx) else []
+    sha = hashlib.sha256(raw).hexdigest()
+    if any(x['sha256'] == sha for x in lines):
+        return ep
+    seq = len(lines) + 1
+    name = 'live-%04d.brainview.json' % seq
+    try:
+        w = json.loads(raw.decode())['window']
+    except (ValueError, KeyError, TypeError):
+        w = LANE_DEFAULT_WINDOW
+    with open(os.path.join(ep, name), 'xb') as f:
+        f.write(raw)
+    os.chmod(os.path.join(ep, name), 0o444)
+    fd = os.open(idx, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o640)
+    with os.fdopen(fd, 'a') as f:
+        f.write(json.dumps({'seq': seq, 'window': {'start': w['start'], 'end': w['end']}, 'file': name, 'sha256': sha}) + '\n')
+    return ep
+
+
 def obs(d):
-    return OBS.get((d.get('seal') or {}).get('content_sha256')) if isinstance(d, dict) else None
+    """The live-lane episode directory holding the sealed BrainView the decision binds (written there first, test fixture)."""
+    raw = OBS.get((d.get('seal') or {}).get('content_sha256')) if isinstance(d, dict) else None
+    if raw is None or LANE['root'] is None:
+        return None
+    return lane_write(LANE['root'], str(d['incident']['episode_ref']), raw)
 
 
 def live_pair(kind='restart', target='deployment/checkout', did='dec-live-0001', incident='inc-live-1', episode='shop',
@@ -482,6 +516,13 @@ class LiveBase(Base):
         self.kubeconfig = os.path.join(self.op, 'kubeconfig')
         tc.wt(self.kubeconfig, 'apiVersion: v1\nkind: Config\ncurrent-context: kind-test-fixture\n')  # test fixture, no cluster
         os.chmod(self.kubeconfig, 0o600)
+        self.kubectl_bin = os.path.join(self.op, 'kubectl')  # test fixture: pinned by sha256, never run in-process
+        tc.wt(self.kubectl_bin, '#!/bin/sh\nexit 99\n')
+        os.chmod(self.kubectl_bin, 0o755)
+        self.lane = os.path.join(self.d, 'lane')  # the operator's Arena live-lane root (ARENA_BRAIN_LIVE_DIR)
+        os.makedirs(self.lane)
+        os.chmod(self.lane, 0o750)
+        LANE['root'] = self.lane
         self.cfg_path = os.path.join(self.op, 'connector.json')
         self.write_connector_cfg()
 
@@ -501,8 +542,12 @@ class LiveBase(Base):
             os.chmod(self.cfg_path, 0o600)
         c = {'schema': eng.CONFIG_SCHEMA, 'mode': mode, 'principal': principal, 'policy_path': self.policy_path,
              'policy_sha256': json.loads(rd(self.policy_path))['content_sha256'], 'environment_path': self.env_path,
-             'executor': {'enabled': enabled, 'kind': 'kubectl', 'context': 'kind-test-fixture', 'kubeconfig': self.kubeconfig},
+             'executor': {'enabled': enabled, 'kind': 'kubectl', 'context': 'kind-test-fixture', 'kubeconfig': self.kubeconfig,
+                          'kubeconfig_sha256': common.sha256_file(self.kubeconfig), 'kubectl': self.kubectl_bin,
+                          'kubectl_sha256': common.sha256_file(self.kubectl_bin)},
              'factory_store': os.path.join(self.op, 'factory-store')}
+        exe_over = over.pop('executor_over', {})
+        c['executor'] = {k: x for k, x in dict(c['executor'], **exe_over).items() if x is not None}
         c.update(over)
         c = {k: x for k, x in c.items() if x is not None}  # an override of None leaves the key out
         tc.wj(self.cfg_path, c)
@@ -512,7 +557,7 @@ class LiveBase(Base):
     def pin(self, **over):
         return dict({'connector_config_sha256': common.sha256_file(self.cfg_path), 'authorized_by': FIXTURE_OPERATOR,
                      'cluster_context': 'kind-test-fixture', 'namespaces': ['shop'], 'max_evidence_age_s': 300,
-                     'kubeconfig_sha256': common.sha256_file(self.kubeconfig)}, **over)
+                     'kubeconfig_sha256': common.sha256_file(self.kubeconfig), 'lane_root': self.lane}, **over)
 
     def binding(self, factory=None, cstate='state'):
         conflicts = eng.Conflicts(v1_lock='/fixture/v1/WRITER.lock', v2_lock='/fixture/v2/WRITER.lock', v2_store=self.v2store,
@@ -555,7 +600,7 @@ class GovernedLive(LiveBase):
     def test_live_restart_executes_once_through_the_connector_with_a_bound_receipt(self):
         d, t = live_pair()
         g = self.live_gov()
-        out = g.govern(d, trace=t, observation=obs(d))
+        out = g.govern(d, trace=t, live_dir=obs(d))
         v, c = out['verdict'], out['connector']
         self.assertEqual(v['result'], 'ALLOWED', v['refusals'])
         self.assertEqual(v['effective_mode'], 'AUTO_RECOVER')
@@ -606,9 +651,9 @@ class GovernedLive(LiveBase):
     def test_repeated_submission_does_not_execute_twice(self):
         d, t = live_pair()
         g = self.live_gov()
-        v = g.govern(d, trace=t, observation=obs(d))['verdict']
+        v = g.govern(d, trace=t, live_dir=obs(d))['verdict']
         self.assertEqual(len(self.fake.ops), 1)
-        again = g.govern(d, trace=t, observation=obs(d))
+        again = g.govern(d, trace=t, live_dir=obs(d))
         self.assertTrue(again['verdict'].get('idempotent_replay'))
         self.assertIsNone(again['connector'])
         c2 = g.submit(v)  # a direct re-submission is deduplicated by the connector (idempotency_key)
@@ -617,7 +662,7 @@ class GovernedLive(LiveBase):
         g.close()
         self.govs.remove(g)
         g2 = self.live_gov()  # across a restart of both governance and the connector
-        self.assertTrue(g2.govern(d, trace=t, observation=obs(d))['verdict'].get('idempotent_replay'))
+        self.assertTrue(g2.govern(d, trace=t, live_dir=obs(d))['verdict'].get('idempotent_replay'))
         self.assertFalse(g2.submit(g2.by_sha[d['seal']['content_sha256']])['executed_now'])
         self.assertEqual(len(self.fake.ops), 1)
         self.assertIn('DEDUPE', [e['kind'] for e in self.connector_audit()])
@@ -625,7 +670,7 @@ class GovernedLive(LiveBase):
     def test_expired_decision_produces_zero_operations(self):
         d, t = live_pair()
         self.clock.t = T_DEC + gv.DEFAULT_CONFIG['decision_ttl_s'] + 1
-        out = self.live_gov().govern(d, trace=t, observation=obs(d))
+        out = self.live_gov().govern(d, trace=t, live_dir=obs(d))
         self.refused(out['verdict'], 'DECISION_TTL')
         self.assertIsNone(out['connector'])
         self.no_ops()
@@ -633,7 +678,7 @@ class GovernedLive(LiveBase):
     def test_request_that_expires_before_submission_produces_zero_operations(self):
         d, t = live_pair()
         g = self.live_gov(request_ttl_s=60)  # the request expires while the evidence (max_evidence_age_s 300) is still fresh
-        v = g.evaluate(d, trace=t, observation=obs(d))
+        v = g.evaluate(d, trace=t, live_dir=obs(d))
         self.clock.t += 61
         c = g.submit(v)
         self.assertEqual((c['status'], c['executed']), ('EXPIRED', False))
@@ -641,23 +686,43 @@ class GovernedLive(LiveBase):
 
     def test_unapproved_rollback_produces_zero_operations_and_protection_is_not_relaxed(self):
         d, t = live_pair(kind='rollback')
-        out = self.live_gov().govern(d, trace=t, observation=obs(d))
+        out = self.live_gov().govern(d, trace=t, live_dir=obs(d))
         self.assertIn('approval-required', self.refused(out['verdict'], 'APPROVAL_REQUIRED')['detail'])
         self.assertIsNone(out['connector'])
         self.no_ops()
 
-    def test_human_approval_reference_propagates_and_admits_one_rollback(self):
+    def approval_restart_gov(self, state='state'):
+        # the operator may require approval for restart too (governance and the adopted policy): the governed live path then
+        # needs the human approval_ref, which the connector verifies again
+        self.adopt(approval_required=['rollback', 'load_shed', 'restart'])
+        self.write_connector_cfg()
+        return self.live_gov(state=state, approval={'required': list(pol.APPROVAL_FLOOR) + ['restart'], 'approvers': ['alice'],
+                                                    'approvals_dir': self.approvals})
+
+    def test_live_is_bounded_restart_only_and_protected_rollback_stays_shadow(self):
         d, t = live_pair(kind='rollback')
         g = self.live_gov()
         probe = gv.brain_request(d, gv.selected_action(d), 'SHADOW', self.clock(), g.cfg)
+        self.approve('appr-fixture-rb', probe)
+        v = g.evaluate(d, trace=t, approval_ref='appr-fixture-rb', live_dir=obs(d))
+        self.assertEqual([r['result'] for r in v['rules'] if r['rule'] == 'APPROVAL_REQUIRED'], ['PASS'])
+        self.assertEqual([r['result'] for r in v['rules'] if r['rule'] == 'LIVE_AUTHORITY'], ['FAIL'])
+        self.assertIn('restart', json.dumps([r for r in v['rules'] if r['rule'] == 'LIVE_AUTHORITY']))
+        self.assertNotEqual(v['effective_mode'], 'AUTO_RECOVER')
+        self.no_ops()
+
+    def test_human_approval_reference_propagates_and_admits_one_restart(self):
+        d, t = live_pair()
+        g = self.approval_restart_gov()
+        probe = gv.brain_request(d, gv.selected_action(d), 'SHADOW', self.clock(), g.cfg)
         self.approve('appr-fixture-1', probe)
-        out = g.govern(d, trace=t, approval_ref='appr-fixture-1', observation=obs(d))
+        out = g.govern(d, trace=t, approval_ref='appr-fixture-1', live_dir=obs(d))
         v, c = out['verdict'], out['connector']
         self.assertEqual(v['result'], 'ALLOWED', v['refusals'])
         self.assertEqual(v['connector_request']['authorization_context'],
                          {'principal': 'odys-brain', 'approval_ref': 'appr-fixture-1'})
         self.assertTrue(c['executed'])
-        self.assertEqual([o['op'] for o in self.fake.ops], ['rollout_undo'])
+        self.assertEqual([o['op'] for o in self.fake.ops], ['rollout_restart'])
         audit = self.connector_audit()
         checks = next(e for e in audit if e['kind'] == 'CHECKS')['checks']
         self.assertEqual([x['ok'] for x in checks if x['check'] == 'HUMAN_APPROVAL'], [True])
@@ -679,7 +744,7 @@ class GovernedLive(LiveBase):
                 if repin:
                     pin = self.pin()  # even a freshly pinned config must itself authorize live execution
                 d, t = live_pair(did='dec-live-u%d' % i, incident='inc-u%d' % i)
-                out = self.live_gov(live=pin, state='state-u%d' % i).govern(d, trace=t, observation=obs(d))
+                out = self.live_gov(live=pin, state='state-u%d' % i).govern(d, trace=t, live_dir=obs(d))
                 self.refused(out['verdict'], 'LIVE_AUTHORITY')
                 self.assertIsNone(out['connector'])
                 self.no_ops()
@@ -691,10 +756,10 @@ class GovernedLive(LiveBase):
         self.write_connector_cfg()
         g = self.live_gov(cooldown_s=0)
         d1, t1 = live_pair(did='dec-live-b1', incident='inc-b1')
-        c1 = g.govern(d1, trace=t1, observation=obs(d1))
+        c1 = g.govern(d1, trace=t1, live_dir=obs(d1))
         self.assertTrue(c1['connector']['executed'])
         d2, t2 = live_pair(did='dec-live-b2', incident='inc-b2')
-        out = g.govern(d2, trace=t2, observation=obs(d2))
+        out = g.govern(d2, trace=t2, live_dir=obs(d2))
         self.assertEqual(out['verdict']['result'], 'ALLOWED', out['verdict']['refusals'])
         c2 = out['connector']
         self.assertEqual((c2['status'], c2['executed']), ('BLOCKED', False))
@@ -705,7 +770,7 @@ class GovernedLive(LiveBase):
         for i, (ds, ts_) in enumerate((('SYNTHETIC', 'SYNTHETIC'), ('REPLAY', 'REPLAY'))):
             with self.subTest(ds):
                 d, t = live_pair(did='dec-live-s%d' % i, incident='inc-s%d' % i, data_state=ds, trace_state=ts_)
-                out = self.live_gov(state='state-s%d' % i).govern(d, trace=t, observation=obs(d))
+                out = self.live_gov(state='state-s%d' % i).govern(d, trace=t, live_dir=obs(d))
                 v = out['verdict']
                 self.assertEqual(v['effective_mode'], 'SHADOW')
                 self.assertEqual([r['result'] for r in v['rules'] if r['rule'] == 'LIVE_AUTHORITY'], ['NOT_APPLICABLE'])
@@ -720,24 +785,24 @@ class GovernedLive(LiveBase):
         for i, (why, ds, tstate) in enumerate(cases):
             with self.subTest(why):
                 d, t = live_pair(did='dec-live-p%d' % i, incident='inc-p%d' % i, data_state=ds, trace_state=tstate or 'LIVE')
-                out = self.live_gov(state='state-p%d' % i).govern(d, trace=None if tstate is None else t, observation=obs(d))
+                out = self.live_gov(state='state-p%d' % i).govern(d, trace=None if tstate is None else t, live_dir=obs(d))
                 self.refused(out['verdict'], 'LIVE_AUTHORITY')
                 self.assertIsNone(out['connector'])
         self.no_ops()
 
     def test_observe_and_shadow_construct_no_live_executor(self):
         d, t = live_pair(mode='OBSERVE')
-        out = self.live_gov().govern(d, trace=t, observation=obs(d))
+        out = self.live_gov().govern(d, trace=t, live_dir=obs(d))
         self.assertEqual(out['verdict']['effective_mode'], 'OBSERVE')
         self.assertEqual(out['connector']['mode'], 'OBSERVE')
         d2, t2 = live_pair(did='dec-live-o2', incident='inc-o2')
-        out2 = self.live_gov(state='state-observe-cfg', mode='OBSERVE').govern(d2, trace=t2, observation=obs(d2))
+        out2 = self.live_gov(state='state-observe-cfg', mode='OBSERVE').govern(d2, trace=t2, live_dir=obs(d2))
         self.assertEqual(out2['verdict']['effective_mode'], 'OBSERVE')
         d3, t3 = live_pair(did='dec-live-o3', incident='inc-o3')
         plain = gv.Governor(os.path.join(self.d, 'plain'), dict(copy.deepcopy(gv.DEFAULT_CONFIG), namespace_template='{episode_ref}'),
                             clock=self.clock)
         self.govs.append(plain)
-        out3 = plain.govern(d3, trace=t3, observation=obs(d3))  # no connector binding: SHADOW, exactly as before C0
+        out3 = plain.govern(d3, trace=t3, live_dir=obs(d3))  # no connector binding: SHADOW, exactly as before C0
         self.assertEqual(out3['verdict']['effective_mode'], 'SHADOW')
         self.assertNotIn('LIVE_AUTHORITY', [r['rule'] for r in out3['verdict']['rules']])
         self.assertEqual(out3['verdict']['execution'], 'NEVER: C0 is not implemented; OBSERVE/SHADOW only')
@@ -748,7 +813,7 @@ class GovernedLive(LiveBase):
     def test_forged_or_elevated_verdict_is_refused(self):
         d, t = live_pair(data_state='SYNTHETIC', trace_state='SYNTHETIC')
         g = self.live_gov(cooldown_s=0)  # two decisions on one target here; the governance cooldown is not under test
-        v = g.evaluate(d, trace=t, observation=obs(d))
+        v = g.evaluate(d, trace=t, live_dir=obs(d))
         self.assertEqual(v['effective_mode'], 'SHADOW')
         elevated = dict(v, effective_mode='AUTO_RECOVER', connector_request=dict(v['connector_request'], requested_mode='AUTO_RECOVER'))
         with self.assertRaisesRegex(gv.GovernanceRefused, 'forged, edited or elevated'):
@@ -757,7 +822,7 @@ class GovernedLive(LiveBase):
         with self.assertRaisesRegex(gv.GovernanceRefused, 'forged, edited or elevated'):  # a recomputed stamp does not help
             g.submit(dict(restamped, ledger=v['ledger']))
         d2, t2 = live_pair(did='dec-live-f2', incident='inc-f2')
-        v2 = g.evaluate(d2, trace=t2, observation=obs(d2))
+        v2 = g.evaluate(d2, trace=t2, live_dir=obs(d2))
         moved = dict(v2, connector_request=dict(v2['connector_request'], target={'namespace': 'shop', 'workload': {
             'kind': 'deployment', 'name': 'cart'}}))
         with self.assertRaisesRegex(gv.GovernanceRefused, 'forged, edited or elevated'):
@@ -771,7 +836,7 @@ class GovernedLive(LiveBase):
     def test_operator_override_between_verdict_and_submission_stops_execution(self):
         d, t = live_pair()
         g = self.live_gov()
-        v = g.evaluate(d, trace=t, observation=obs(d))
+        v = g.evaluate(d, trace=t, live_dir=obs(d))
         self.assertEqual(v['effective_mode'], 'AUTO_RECOVER')
         self.write_connector_cfg(enabled=False)  # the operator's stop: disable the executor (or lower the mode)
         with self.assertRaises(gv.GovernanceRefused):
@@ -782,7 +847,7 @@ class GovernedLive(LiveBase):
     def test_single_writer_is_enforced(self):
         d, t = live_pair()
         g = self.live_gov()
-        v = g.evaluate(d, trace=t, observation=obs(d))
+        v = g.evaluate(d, trace=t, live_dir=obs(d))
         holder = eng.Engine(os.path.join(self.op, 'state'), self.cfg_path, clock=self.clock)  # e.g. the connector server
         try:
             with self.assertRaises(gv.GovernanceRefused):
@@ -802,7 +867,7 @@ class GovernedLive(LiveBase):
                     os.makedirs(exp)
                     tc.wj(os.path.join(exp, 'PUBLIC.json'), {'lifecycle_state': 'RUNNING', 'factory_auto_remediation': True})
                 d, t = live_pair(did='dec-live-w%d' % i, incident='inc-w%d' % i)
-                c = self.live_gov(state='state-w%d' % i).govern(d, trace=t, observation=obs(d))['connector']
+                c = self.live_gov(state='state-w%d' % i).govern(d, trace=t, live_dir=obs(d))['connector']
                 self.assertEqual((c['status'], c['executed']), ('BLOCKED', False))
                 self.assertIn('FACTORY_WRITER_LOCK_FREE' if setup == 'factory-writer' else 'NO_INEPISODE_FACTORY_REMEDIATION',
                               c['reasons'])
@@ -812,12 +877,12 @@ class GovernedLive(LiveBase):
     def test_rollout_in_progress_and_foreign_namespace_block_execution(self):
         self.cluster.workloads['shop/deployment/checkout'] = tc.wl(moving=True)
         d0, t0 = live_pair()
-        c = self.live_gov().govern(d0, trace=t0, observation=obs(d0))['connector']
+        c = self.live_gov().govern(d0, trace=t0, live_dir=obs(d0))['connector']
         self.assertEqual((c['status'], c['executed']), ('BLOCKED', False))
         self.assertIn('NO_ROLLOUT_IN_PROGRESS', c['reasons'])
         d, t = live_pair(did='dec-live-n1', incident='inc-n1', episode='payments')  # namespace outside the adopted policy
         # even with the namespace operator-authorized for live actions, the connector's adopted policy still refuses it
-        c2 = self.live_gov(live=self.pin(namespaces=['shop', 'payments']), state='state-n').govern(d, trace=t, observation=obs(d))['connector']
+        c2 = self.live_gov(live=self.pin(namespaces=['shop', 'payments']), state='state-n').govern(d, trace=t, live_dir=obs(d))['connector']
         self.assertEqual((c2['status'], c2['executed']), ('REJECTED', False))
         self.assertIn('NAMESPACE_ALLOWED', c2['reasons'])
         self.no_ops()
@@ -825,7 +890,7 @@ class GovernedLive(LiveBase):
     def test_experiment_world_is_never_executed_by_the_product_path(self):
         d, t = live_pair(episode='ep-0001')
         out = self.live_gov(live=self.pin(namespaces=['arena-ep-0001']), namespace_template='arena-{episode_ref}').govern(
-            d, trace=t, observation=obs(d))
+            d, trace=t, live_dir=obs(d))
         v = out['verdict']  # an experiment-world target needs operator-pinned experiment grants: the product policy never covers it
         self.assertEqual(v['effective_mode'], 'SHADOW')
         self.assertIn('grant_sha256s', json.dumps([r for r in v['rules'] if r['rule'] == 'LIVE_AUTHORITY']))
@@ -839,7 +904,7 @@ class GovernedLive(LiveBase):
         CrashingExecutor.calls = 0
         crash = CountingFactory(CrashingExecutor())
         g = self.live_gov(factory=crash)
-        c = g.govern(d, trace=t, observation=obs(d))['connector']
+        c = g.govern(d, trace=t, live_dir=obs(d))['connector']
         self.assertEqual((c['status'], c['final_outcome']), ('COMPLETED', 'EXECUTION_INDETERMINATE'))
         self.assertTrue(c['executed_now'])
         g.close()
@@ -863,7 +928,7 @@ class GovernedLive(LiveBase):
         self.measure_hook = broken
         d, t = live_pair()
         g = self.live_gov(cooldown_s=0)
-        c = g.govern(d, trace=t, observation=obs(d))['connector']
+        c = g.govern(d, trace=t, live_dir=obs(d))['connector']
         self.assertEqual((c['status'], c['final_outcome']), ('ACCEPTED', 'PENDING_MEASUREMENT'))
         self.assertIn('MEASUREMENT_FAILED', c['reasons'])
         self.assertTrue(c['executed'] and c['executed_now'])
@@ -885,7 +950,7 @@ class GovernedLive(LiveBase):
     def test_the_connector_engine_is_bound_to_the_operator_pinned_config_bytes(self):
         d, t = live_pair()
         g = self.live_gov()
-        c = g.govern(d, trace=t, observation=obs(d))['connector']
+        c = g.govern(d, trace=t, live_dir=obs(d))['connector']
         pin = common.sha256_file(self.cfg_path)
         started = next(e for e in self.connector_audit() if e['kind'] == 'EXECUTION_STARTED')
         self.assertEqual((started['config_sha256'], c['connector_config_sha256']), (pin, pin))
@@ -900,7 +965,7 @@ class GovernedLive(LiveBase):
             os.chmod(cfg_path, 0o600)
             return self.fake
         d2, t2 = live_pair(did='dec-live-0002', incident='inc-live-2', target='deployment/cart')
-        out = self.live_gov(factory=swap, state='state-swap', cooldown_s=0).govern(d2, trace=t2, observation=obs(d2))
+        out = self.live_gov(factory=swap, state='state-swap', cooldown_s=0).govern(d2, trace=t2, live_dir=obs(d2))
         self.assertEqual(out['verdict']['result'], 'ALLOWED', out['verdict']['refusals'])
         self.assertEqual((out['connector']['status'], out['connector']['reasons']), ('BLOCKED', ['CONFIG_CHANGED']))
         self.assertEqual(len(self.fake.ops), 1)
@@ -919,7 +984,7 @@ class GovernedLive(LiveBase):
             return handle(engine, req, principal)
         eng.Engine.handle = swapped
         try:
-            c = g.govern(d, trace=t, observation=obs(d))['connector']
+            c = g.govern(d, trace=t, live_dir=obs(d))['connector']
         finally:
             eng.Engine.handle = handle
         self.assertEqual(c['final_outcome'], 'RECORDED_OBSERVE_ONLY', c)
@@ -939,7 +1004,7 @@ class GovernedLive(LiveBase):
         d, t = live_pair()
         os.makedirs(os.path.join(self.op, 'factory-store'), exist_ok=True)
         tc.wt(os.path.join(self.op, 'factory-store', 'STOP'), 'operator stop\n')
-        c = self.live_gov().govern(d, trace=t, observation=obs(d))['connector']
+        c = self.live_gov().govern(d, trace=t, live_dir=obs(d))['connector']
         self.assertEqual((c['status'], c['reasons']), ('BLOCKED', ['OPERATOR_STOP']))
         self.no_ops()
 
@@ -955,20 +1020,21 @@ class GovernedLive(LiveBase):
         for i, (name, kw) in enumerate(sorted(cases.items())):
             with self.subTest(name):
                 d, t = live_pair(did='dec-live-s%03d' % i, incident='inc-live-s%d' % i, **kw)
-                v = self.live_gov(state='state-e%d' % i).govern(d, trace=t, observation=obs(d))['verdict']
+                v = self.live_gov(state='state-e%d' % i).govern(d, trace=t, live_dir=obs(d))['verdict']
                 self.assertEqual(v['effective_mode'], 'SHADOW', name)
                 self.assertEqual([r['result'] for r in v['rules'] if r['rule'] == 'LIVE_AUTHORITY'], ['FAIL'], name)
         d, t = live_pair(did='dec-live-s100', incident='inc-live-s100')
-        for i, raw in enumerate((None, brainview(dec_at) + b' ')):  # missing, or not the bytes the decision seals
-            v = self.live_gov(state='state-m%d' % i).govern(d, trace=t, observation=raw)['verdict']
+        other = lane_write(self.lane, 'shop', brainview(dec_at) + b' ')
+        for i, ld in enumerate((None, other)):  # missing, or a lane episode without the bytes the decision seals
+            v = self.live_gov(state='state-m%d' % i).govern(d, trace=t, live_dir=ld)['verdict']
             self.assertEqual(v['effective_mode'], 'SHADOW')
         t2 = oc.seal(dict({k: x for k, x in t.items() if k != 'seal'}, ended_at='2026-11-14T09:00:00Z',
                           started_at='2026-11-14T08:59:00Z'))
         d2 = copy.deepcopy(d)
         d2['investigation']['trace_sha256'] = t2['seal']['content_sha256']
         d2 = oc.seal({k: x for k, x in d2.items() if k != 'seal'})
-        OBS[d2['seal']['content_sha256']] = obs(d)
-        v = self.live_gov(state='state-st').govern(d2, trace=t2, observation=obs(d2))['verdict']
+        OBS[d2['seal']['content_sha256']] = OBS[d['seal']['content_sha256']]
+        v = self.live_gov(state='state-st').govern(d2, trace=t2, live_dir=obs(d2))['verdict']
         self.assertIn('stale', json.dumps(v['rules']))
         self.assertEqual(v['effective_mode'], 'SHADOW')
         self.no_ops()
@@ -977,7 +1043,7 @@ class GovernedLive(LiveBase):
         d, t = live_pair()
         for i, pin in enumerate((self.pin(cluster_context='kind-other'), self.pin(namespaces=['payments']))):
             with self.subTest(i=i):
-                v = self.live_gov(live=pin, state='state-c%d' % i).govern(d, trace=t, observation=obs(d))['verdict']
+                v = self.live_gov(live=pin, state='state-c%d' % i).govern(d, trace=t, live_dir=obs(d))['verdict']
                 self.assertEqual(v['effective_mode'], 'SHADOW')
                 self.assertEqual([r['result'] for r in v['rules'] if r['rule'] == 'LIVE_AUTHORITY'], ['FAIL'])
         self.no_ops()
@@ -985,12 +1051,12 @@ class GovernedLive(LiveBase):
     def test_a_tampered_copy_never_displaces_the_executed_verdict(self):
         d, t = live_pair()
         g = self.live_gov()
-        v = g.govern(d, trace=t, observation=obs(d))['verdict']
+        v = g.govern(d, trace=t, live_dir=obs(d))['verdict']
         bad = copy.deepcopy(d)
         bad['confidence']['value'] = 0.01  # same seal, edited content
-        self.refused(g.evaluate(bad, trace=t, observation=obs(bad)), 'CONTRACT_VALID')
+        self.refused(g.evaluate(bad, trace=t, live_dir=obs(bad)), 'CONTRACT_VALID')
         self.assertEqual(g.by_sha[d['seal']['content_sha256']]['ledger'], v['ledger'])
-        self.assertTrue(g.govern(d, trace=t, observation=obs(d))['verdict'].get('idempotent_replay'))
+        self.assertTrue(g.govern(d, trace=t, live_dir=obs(d))['verdict'].get('idempotent_replay'))
         g.close()
         self.govs.remove(g)
         g2 = self.live_gov()  # the same after the ledger is rebuilt
@@ -999,8 +1065,8 @@ class GovernedLive(LiveBase):
         self.assertEqual(o['final_outcome'], 'INCONCLUSIVE')
 
     def test_a_refused_verdict_carries_no_live_markers(self):
-        d, t = live_pair(kind='rollback')  # LIVE_AUTHORITY passes, APPROVAL_REQUIRED fails
-        v = self.live_gov().evaluate(d, trace=t, observation=obs(d))
+        d, t = live_pair()  # LIVE_AUTHORITY passes, APPROVAL_REQUIRED fails
+        v = self.approval_restart_gov().evaluate(d, trace=t, live_dir=obs(d))
         self.assertEqual(v['result'], 'REFUSED')
         self.assertEqual([r['result'] for r in v['rules'] if r['rule'] == 'LIVE_AUTHORITY'], ['PASS'])
         self.assertNotEqual(v['effective_mode'], 'AUTO_RECOVER')
@@ -1010,7 +1076,7 @@ class GovernedLive(LiveBase):
     def test_outcome_record_is_tied_to_the_decision_and_the_execution_receipt(self):
         d, t = live_pair()
         g = self.live_gov()
-        out = g.govern(d, trace=t, observation=obs(d))
+        out = g.govern(d, trace=t, live_dir=obs(d))
         v, c = out['verdict'], out['connector']
         with self.assertRaises(gv.GovernanceRefused):
             g.record_outcome(v, {'outcome': 'MAYBE', 'ref': 'x'})  # an invalid measurement is refused, nothing recorded
@@ -1042,7 +1108,8 @@ class GovernedLive(LiveBase):
             gv.Governor(os.path.join(self.d, 'n2'), None, clock=self.clock, connector=self.binding())  # binding without authorization
         self.assertEqual(gv.config_problems(dict(cfg, mode='OBSERVE')), [])  # the operator may lower the ceiling: nothing executes
         for bad in (dict(cfg, live={'connector_config_sha256': 'x', 'authorized_by': FIXTURE_OPERATOR}),
-                    dict(cfg, live=dict(self.pin(), extra=1)), dict(cfg, live={'connector_config_sha256': 'a' * 64})):
+                    dict(cfg, live=dict(self.pin(), extra=1)), dict(cfg, live={'connector_config_sha256': 'a' * 64}),
+                    dict(cfg, live=self.pin(lane_root='relative/lane')), dict(cfg, live=self.pin(lane_root='/a/../lane'))):
             self.assertTrue(gv.config_problems(bad), bad)
         self.assertIn('C0', ' '.join(gv.config_problems(dict(cfg, mode='AUTO_RECOVER'))))
 
@@ -1059,10 +1126,23 @@ class LiveReviewClosure(LiveBase):
         self.assertEqual(v['effective_mode'], 'SHADOW', why)
         self.assertIn('"FAIL"', self.live_rule(v), why)
 
+    def test_a_connector_executor_without_its_runtime_pins_never_acts_live(self):
+        cases = {'no kubectl pin': {'kubectl_sha256': None}, 'a PATH kubectl': {'kubectl': 'kubectl'},
+                 'no kubeconfig pin': {'kubeconfig_sha256': None},
+                 'a kubeconfig pin that is not the authorized one': {'kubeconfig_sha256': '0' * 64}}
+        for i, (name, eo) in enumerate(sorted(cases.items())):
+            with self.subTest(name):
+                self.write_connector_cfg(executor_over=eo)
+                d, t = live_pair(did='dec-pin-%03d' % i, incident='inc-pin-%d' % i)
+                v = self.live_gov(state='state-pin-%d' % i).evaluate(d, trace=t, live_dir=obs(d))
+                self.assert_shadow(v, name)
+                self.assertIn('executor', self.live_rule(v), name)
+        self.no_ops()
+
     def test_a_connector_config_that_names_no_stop_latch_never_acts_live(self):
         self.write_connector_cfg(factory_store=None)
         d, t = live_pair()
-        v = self.live_gov().govern(d, trace=t, observation=obs(d))['verdict']
+        v = self.live_gov().govern(d, trace=t, live_dir=obs(d))['verdict']
         self.assert_shadow(v, 'no factory_store')
         self.assertIn('factory_store', self.live_rule(v))
         self.no_ops()
@@ -1070,22 +1150,22 @@ class LiveReviewClosure(LiveBase):
     def test_a_policy_target_needs_the_pinned_policy(self):
         self.write_connector_cfg(policy_sha256=None, grant_sha256s=['a' * 64])
         d, t = live_pair()
-        v = self.live_gov().govern(d, trace=t, observation=obs(d))['verdict']
+        v = self.live_gov().govern(d, trace=t, live_dir=obs(d))['verdict']
         self.assert_shadow(v, 'unpinned policy')
         self.assertIn('policy_sha256', self.live_rule(v))
         self.no_ops()
 
     def test_the_cluster_credentials_are_the_pinned_bytes(self):
         d, t = live_pair()
-        v = self.live_gov(live=self.pin(kubeconfig_sha256='0' * 64), state='state-k0').govern(d, trace=t, observation=obs(d))['verdict']
+        v = self.live_gov(live=self.pin(kubeconfig_sha256='0' * 64), state='state-k0').govern(d, trace=t, live_dir=obs(d))['verdict']
         self.assert_shadow(v, 'kubeconfig not the pinned bytes')
         exe = {'enabled': True, 'kind': 'kubectl', 'context': 'kind-test-fixture'}
         self.write_connector_cfg(executor=exe)  # no explicit kubeconfig: kubectl would read whatever $KUBECONFIG names
-        v = self.live_gov(state='state-k1').govern(d, trace=t, observation=obs(d))['verdict']
+        v = self.live_gov(state='state-k1').govern(d, trace=t, live_dir=obs(d))['verdict']
         self.assert_shadow(v, 'no explicit kubeconfig')
         self.write_connector_cfg()
         g = self.live_gov()
-        v = g.evaluate(d, trace=t, observation=obs(d))
+        v = g.evaluate(d, trace=t, live_dir=obs(d))
         self.assertEqual(v['effective_mode'], 'AUTO_RECOVER')
         self.assertEqual(v['live_authority']['kubeconfig_sha256'], common.sha256_file(self.kubeconfig))
         tc.wt(self.kubeconfig, 'apiVersion: v1\nkind: Config\ncurrent-context: another-cluster\n')
@@ -1096,7 +1176,7 @@ class LiveReviewClosure(LiveBase):
     def test_the_evidence_is_still_fresh_when_it_is_submitted(self):
         d, t = live_pair()
         g = self.live_gov()
-        v = g.evaluate(d, trace=t, observation=obs(d))
+        v = g.evaluate(d, trace=t, live_dir=obs(d))
         self.assertEqual(v['effective_mode'], 'AUTO_RECOVER')
         self.clock.t += 296  # the decision and evidence were sealed at T_DEC; max_evidence_age_s 300 has now passed
         with self.assertRaisesRegex(gv.GovernanceRefused, 'stale'):
@@ -1105,19 +1185,19 @@ class LiveReviewClosure(LiveBase):
 
     def test_the_target_workload_kind_is_the_kind_observed(self):
         d, t = live_pair(target='statefulset/checkout')  # the sealed view observes a Deployment named checkout
-        v = self.live_gov(state='state-sts').evaluate(d, trace=t, observation=obs(d))
+        v = self.live_gov(state='state-sts').evaluate(d, trace=t, live_dir=obs(d))
         self.assert_shadow(v, 'a Deployment named like the StatefulSet target')
         view = json.loads(brainview(EXAMPLE['decided_at'], workload=None).decode())
         view['kubernetes']['events'] = [{'at': EXAMPLE['decided_at'], 'object_kind': 'StatefulSet', 'object_name': 'checkout',
                                          'reason': 'SuccessfulCreate'}]
         d, t = live_pair(target='statefulset/checkout', did='dec-live-sts2', incident='inc-sts2',
                          view=json.dumps(view, sort_keys=True).encode())
-        v = self.live_gov(state='state-sts2').evaluate(d, trace=t, observation=obs(d))
+        v = self.live_gov(state='state-sts2').evaluate(d, trace=t, live_dir=obs(d))
         self.assertEqual(v['effective_mode'], 'AUTO_RECOVER', self.live_rule(v))
 
     def test_one_connector_state_answers_to_one_governance_ledger(self):
         d, t = live_pair()
-        self.assertTrue(self.live_gov().govern(d, trace=t, observation=obs(d))['connector']['executed'])
+        self.assertTrue(self.live_gov().govern(d, trace=t, live_dir=obs(d))['connector']['executed'])
         cfg = copy.deepcopy(gv.DEFAULT_CONFIG)
         cfg.update(namespace_template='{episode_ref}', live=self.pin(),
                    approval={'required': list(pol.APPROVAL_FLOOR), 'approvers': ['alice'], 'approvals_dir': self.approvals})
@@ -1125,8 +1205,100 @@ class LiveReviewClosure(LiveBase):
         self.govs.append(g2)
         d2, t2 = live_pair(did='dec-live-other', incident='inc-other', target='deployment/cart')
         with self.assertRaisesRegex(gv.GovernanceRefused, 'governance'):
-            g2.govern(d2, trace=t2, observation=obs(d2))
+            g2.govern(d2, trace=t2, live_dir=obs(d2))
         self.assertEqual(len(self.fake.ops), 1)
+
+
+class LaneProvenance(LiveBase):
+    """C1-B1: LIVE provenance is the operator's Arena live lane (arena-gate brain_live.go), never caller-supplied bytes. The
+    governed path reads the sealed BrainView the decision binds from the pinned lane root's own episode directory and index:
+    the directory is the decision's episode, every element is operator-owned and not group/world writable, the view is
+    write-once (read-only) and exactly one index line names its sha256 and window."""
+
+    live_rule, assert_shadow = LiveReviewClosure.live_rule, LiveReviewClosure.assert_shadow
+
+    def lane_case(self, i, mutate):
+        self.lane = os.path.join(self.d, 'lane-%d' % i)  # each case its own operator lane root (pinned by self.pin())
+        os.makedirs(self.lane)
+        os.chmod(self.lane, 0o750)
+        LANE['root'] = self.lane
+        d, t = live_pair(did='dec-lane-%03d' % i, incident='inc-lane-%d' % i)
+        ep = obs(d)
+        ld = mutate(ep, d) or ep
+        v = self.live_gov(state='state-lane-%d' % i).govern(d, trace=t, live_dir=ld)['verdict']
+        return v
+
+    def test_the_lane_episode_view_authorizes_and_is_recorded(self):
+        v = self.lane_case(0, lambda ep, d: None)
+        self.assertEqual(v['effective_mode'], 'AUTO_RECOVER', self.live_rule(v))
+        la = v['live_authority']
+        self.assertEqual((la['observation_source']['lane_root'], la['observation_source']['episode_ref']), (self.lane, 'shop'))
+        self.assertEqual(la['observation_source']['file'], 'live-0001.brainview.json')
+        self.assertEqual(la['observation_sha256'], hashlib.sha256(OBS[live_pair()[0]['seal']['content_sha256']]).hexdigest())
+
+    def test_anything_but_the_operator_lane_episode_never_acts_live(self):
+        def elsewhere(ep, d):
+            root = os.path.join(self.d, 'other-lane')
+            os.makedirs(root, mode=0o750, exist_ok=True)
+            return lane_write(root, 'shop', OBS[d['seal']['content_sha256']])
+
+        def other_episode(ep, d):
+            return lane_write(self.lane, 'other', OBS[d['seal']['content_sha256']])
+
+        def chmod(rel, mode):
+            return lambda ep, d: os.chmod(os.path.join(ep, rel) if rel else self.lane, mode)
+
+        def tampered(ep, d):
+            f = os.path.join(ep, 'live-0001.brainview.json')
+            os.chmod(f, 0o600)
+            with open(f, 'ab') as fh:
+                fh.write(b' ')
+            os.chmod(f, 0o444)
+
+        def index_edit(fn):
+            def m(ep, d):
+                idx = os.path.join(ep, 'LIVE-INDEX.jsonl')
+                lines = [json.loads(x) for x in rd(idx).splitlines()]
+                with open(idx, 'w') as f:
+                    f.write(''.join(json.dumps(x) + '\n' for x in fn(lines)))
+            return m
+
+        def symlinked(ep, d):
+            real = os.path.join(self.d, 'real-episode')
+            os.rename(ep, real)
+            os.symlink(real, ep)
+
+        def view_symlink(ep, d):
+            f = os.path.join(ep, 'live-0001.brainview.json')
+            os.rename(f, os.path.join(ep, 'elsewhere.json'))
+            os.symlink(os.path.join(ep, 'elsewhere.json'), f)
+
+        cases = {
+            'a directory outside the pinned lane root': elsewhere,
+            'another episode than the decision': other_episode,
+            'a relative path': lambda ep, d: 'shop',
+            'a group-writable lane root': chmod(None, 0o770),
+            'a world-writable episode directory': chmod('', 0o757),
+            'a writable view': chmod('live-0001.brainview.json', 0o644),
+            'a group-writable index': chmod('LIVE-INDEX.jsonl', 0o660),
+            'a view changed after the lane wrote it': tampered,
+            'no index line names the view': index_edit(lambda ls: []),
+            'two index lines name the view': index_edit(lambda ls: ls + [dict(ls[0], seq=2)]),
+            'an index window that ends before it starts': index_edit(
+                lambda ls: [dict(x, window=dict(x['window'], end='2026-11-14T09:00:00Z')) for x in ls]),
+            'a well-formed index window that is not the view window': index_edit(
+                lambda ls: [dict(x, window=dict(x['window'], end='2099-01-01T00:00:00Z')) for x in ls]),
+            'an index line naming a file outside the lane contract': index_edit(
+                lambda ls: [dict(x, file='../live-0001.brainview.json') for x in ls]),
+            'a symlinked episode directory': symlinked,
+            'a symlinked view': view_symlink,
+        }
+        for i, (name, mutate) in enumerate(sorted(cases.items()), start=1):
+            with self.subTest(name):
+                v = self.lane_case(i, mutate)
+                self.assert_shadow(v, name)
+                self.assertIn('lane', self.live_rule(v), name)
+        self.no_ops()
 
 
 class ProductionExecutorClosed(LiveBase):
@@ -1145,7 +1317,7 @@ class ProductionExecutorClosed(LiveBase):
                 g = gv.Governor(os.path.join(self.d, 'state-prod-%s' % bool(factory)), cfg, clock=self.clock, connector=b)
                 self.govs.append(g)
                 with self.assertRaisesRegex(gv.GovernanceRefused, 'LIVE_EXECUTION_CLOSED'):
-                    g.govern(d, trace=t, observation=obs(d))
+                    g.govern(d, trace=t, live_dir=obs(d))
                 self.assertFalse(os.path.exists(os.path.join(self.op, 'state', 'AUDIT.jsonl')))
         self.no_ops()
 
@@ -1204,7 +1376,8 @@ def fresh_live_pair(now, data_state='LIVE', **kw):
 class OperatorEntryPoint(LiveBase):
     """C0 closure B4: the existing operator CLI (governance.py govern) constructs the ConnectorBinding from explicit operator
     options, with the connector server's own cluster view (KubectlClusterView over the config's explicit context) and the
-    Engine's own least-privilege kubectl executor. The only test double is the kubectl binary on PATH (no cluster)."""
+    Engine's own least-privilege kubectl executor. The binding runs only the config's absolute, sha256-pinned kubectl (a test
+    double here, no cluster), never a PATH lookup; the kubectl on PATH below is a canary that must never be called."""
 
     def setUp(self):
         super().setUp()
@@ -1216,7 +1389,7 @@ class OperatorEntryPoint(LiveBase):
         self.klog = os.path.join(self.d, 'kubectl.log')
         self.n = 0
 
-    def files(self, d, t, raw, live=True, **pin_over):
+    def files(self, d, t, live_dir, live=True, **pin_over):
         self.n += 1
         base = os.path.join(self.d, 'in-%d' % self.n)
         os.makedirs(base)
@@ -1229,9 +1402,7 @@ class OperatorEntryPoint(LiveBase):
         for name, obj in (('decision', d), ('trace', t), ('config', cfg)):
             out[name] = os.path.join(base, name + '.json')
             tc.wj(out[name], obj)
-        out['observation'] = os.path.join(base, 'brainview.json')
-        with open(out['observation'], 'wb') as f:
-            f.write(raw or b'')
+        out['live_dir'] = live_dir
         return out
 
     def cli(self, f, *extra, state='gstate', live=True):
@@ -1239,7 +1410,7 @@ class OperatorEntryPoint(LiveBase):
                 '--trace', f['trace'], '--config', f['config']]
         if live:
             argv += ['--connector-state', os.path.join(self.op, 'state'), '--connector-config', self.cfg_path,
-                     '--observation', f['observation']]
+                     '--live-dir', f['live_dir']]
         env = dict(os.environ, PATH=self.bindir + os.pathsep + os.environ.get('PATH', ''), FAKE_KUBECTL_LOG=self.klog)
         p = subprocess.run(argv + list(extra), capture_output=True, text=True, env=env, timeout=120)
         return p.returncode, p.stdout + p.stderr

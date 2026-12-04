@@ -118,12 +118,15 @@ class Fixture:
                    'executor': {'enabled': enabled, 'kind': 'kubectl', 'context': 'kind-test'},
                    **({} if getattr(self, 'no_factory_store', False) else {'factory_store': os.path.join(self.d, 'factory-store')})})
         os.chmod(self.cfg_path, perm)
+        if getattr(self, 'engine', None) is not None and self.engine.config_sha256 is not None:
+            self.engine.config_sha256 = common.sha256_file(self.cfg_path)  # the operator re-pins the bytes it wrote
 
     def new_engine(self):
         c = eng.Conflicts(v1_lock='/v1/WRITER.lock', v2_lock='/v2/WRITER.lock', v2_store=self.v2store,
                           lock_holders=lambda p: self.locks.get(p, []))
         return eng.Engine(os.path.join(self.d, 'state'), self.cfg_path, cluster=self.cluster, executor_factory=lambda cfg, d: self.fake,
-                          measure=lambda req, plan, xr: self.measurement, conflicts=c, clock=lambda: self.clock[0])
+                          measure=lambda req, plan, xr: self.measurement, conflicts=c, clock=lambda: self.clock[0],
+                          config_sha256=common.sha256_file(self.cfg_path))  # governed: pinned to the operator config bytes
 
     def req(self, n=1, action='restart', params=None, target=None, mode='AUTO_RECOVER', approval_ref=None, ttl_s=300, issued=None):
         az = {'principal': 'odys-brain'}
@@ -1020,6 +1023,177 @@ class TestEngineStopAndTimingClosure(unittest.TestCase):
             eng.load_config_bound = real
         self.assertEqual((r['status'], codes(r)[-1]), ('EXPIRED', 'TTL_EXPIRED'))
         self.assertEqual(f.fake.ops, [])
+
+
+class RecordingExecutor(ex.FakeExecutor):
+    """FakeExecutor that also records the keyword arguments the engine hands the executor (test double)."""
+
+    def execute(self, op, decision_id, timeout_s, **kw):
+        self.kw = kw
+        return super().execute(op, decision_id, timeout_s, **kw)
+
+
+class TestDirectEntryAndActionClosure(unittest.TestCase):
+    """C1-B3/B4: a direct connector entry (server.py builds an Engine with no governance pin) never executes a product action;
+    the production executor never sheds load (no reliable restoration caller); the executor gets the request's own target."""
+
+    def setUp(self):
+        self.f = Fixture()
+
+    def unpinned(self):
+        f = self.f
+        f.engine.close()
+        f.engine = eng.Engine(os.path.join(f.d, 'state'), f.cfg_path, cluster=f.cluster, executor_factory=lambda cfg, d: f.fake,
+                              measure=lambda req, plan, xr: f.measurement, clock=lambda: f.clock[0],
+                              conflicts=eng.Conflicts(v1_lock='/v1/WRITER.lock', v2_lock='/v2/WRITER.lock', v2_store=f.v2store,
+                                                      lock_holders=lambda p: []))
+
+    def test_a_direct_entry_never_executes_a_product_action(self):
+        self.unpinned()
+        r = self.f.handle(self.f.req())
+        self.assertIn('GOVERNED_AUTHORITY_REQUIRED', codes(r))
+        self.assertEqual(r['mode']['effective'], 'SHADOW')
+        self.assertEqual(self.f.fake.ops, [])
+
+    def test_a_direct_entry_still_escalates(self):
+        self.unpinned()
+        r = self.f.handle(self.f.req(action='escalate', params={'severity': 'page', 'summary': 'redis latency'},
+                                     target={'namespace': 'shop', 'dependency': 'redis'}))
+        self.assertNotIn('GOVERNED_AUTHORITY_REQUIRED', codes(r))
+        self.assertTrue(r.get('execution_record', {}).get('ok'), r)
+
+    def test_the_production_executor_never_sheds_load(self):
+        f = self.f
+        f.engine.close()
+        f.engine = eng.Engine(os.path.join(f.d, 'state'), f.cfg_path, cluster=f.cluster, executor_factory=None,
+                              clock=lambda: f.clock[0], config_sha256=common.sha256_file(f.cfg_path),
+                              conflicts=eng.Conflicts(v1_lock='/v1/WRITER.lock', v2_lock='/v2/WRITER.lock', v2_store=f.v2store,
+                                                      lock_holders=lambda p: []))
+        q = f.req(1, action='load_shed', params={'level_pct': 30}, approval_ref='ls-1')
+        f.approve('ls-1', q)
+        r = f.handle(q)
+        self.assertIn('RESTORATION_UNAVAILABLE', codes(r))
+        self.assertIsNone(r['execution_record'])
+        self.assertNotIn('EXECUTION_STARTED', [e['kind'] for e in f.engine.audit.entries])
+
+    def test_the_executor_is_handed_the_request_target(self):
+        f = self.f
+        f.fake = RecordingExecutor(os.path.join(f.d, 'state', 'escalations'))
+        f.engine.close()
+        f.engine = f.new_engine()
+        q = f.req()
+        r = f.handle(q)
+        self.assertTrue(r['execution_record']['ok'], r)
+        self.assertEqual(f.fake.kw.get('target'), q['target'])
+
+
+FAKE_KUBECTL_BOUND = """#!%s
+# Test double for the kubectl binary (no cluster): records argv and the kubeconfig bytes it was handed, exits 0.
+import json, os, sys
+a = sys.argv[1:]
+kc = a[a.index('--kubeconfig') + 1] if '--kubeconfig' in a else None
+with open(os.environ['FAKE_KUBECTL_LOG'], 'a') as f:
+    f.write(json.dumps({'argv': a, 'kubeconfig_bytes': open(kc).read() if kc else None}) + '\\n')
+"""
+
+
+class TestBoundKubectlExecution(unittest.TestCase):
+    """C1-B2: the production executor runs only the operator-pinned kubectl bytes with the operator-pinned kubeconfig bytes in
+    the explicit context, on the request's own target. The only test double is the kubectl binary (no cluster)."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='bound-')
+        self.kubectl = os.path.join(self.d, 'kubectl')
+        wt(self.kubectl, FAKE_KUBECTL_BOUND % sys.executable)
+        os.chmod(self.kubectl, 0o755)
+        self.kubeconfig = os.path.join(self.d, 'kubeconfig')
+        wt(self.kubeconfig, 'apiVersion: v1\nkind: Config\ncurrent-context: kind-test-fixture\n')  # test fixture, no cluster
+        os.chmod(self.kubeconfig, 0o600)
+        self.log = os.path.join(self.d, 'kubectl.log')
+        os.environ['FAKE_KUBECTL_LOG'] = self.log
+        self.op = {'op': 'rollout_restart', 'kind': 'deployment', 'name': 'checkout', 'namespace': 'shop'}
+        self.target = {'namespace': 'shop', 'workload': {'kind': 'deployment', 'name': 'checkout'}}
+
+    def tearDown(self):
+        os.environ.pop('FAKE_KUBECTL_LOG', None)
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def cfg(self, **over):
+        exe = {'enabled': True, 'kind': 'kubectl', 'context': 'kind-test-fixture', 'kubectl': self.kubectl,
+               'kubectl_sha256': common.sha256_file(self.kubectl), 'kubeconfig': self.kubeconfig,
+               'kubeconfig_sha256': common.sha256_file(self.kubeconfig)}
+        exe.update(over)
+        return {'executor': {k: v for k, v in exe.items() if v is not None}}
+
+    def calls(self):
+        return [json.loads(x) for x in rl(self.log)] if os.path.exists(self.log) else []
+
+    def test_the_pinned_bytes_run_in_the_explicit_context_on_the_request_target(self):
+        x = eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
+        xr = x.execute(self.op, 'dec-1', 30, target=self.target)
+        self.assertTrue(xr['ok'], xr)
+        [c] = self.calls()
+        self.assertEqual(c['argv'][:2], ['--context', 'kind-test-fixture'])
+        self.assertNotEqual(c['argv'][c['argv'].index('--kubeconfig') + 1], self.kubeconfig)  # a private verified copy
+        with open(self.kubeconfig) as f:
+            self.assertEqual(c['kubeconfig_bytes'], f.read())
+        self.assertEqual(c['argv'][-3:], ['rollout', 'restart', 'deployment/checkout'])
+        self.assertEqual(xr['bound'], {'kubectl_sha256': common.sha256_file(self.kubectl), 'context': 'kind-test-fixture',
+                                       'kubeconfig_sha256': common.sha256_file(self.kubeconfig), 'target': self.target})
+
+    def test_the_production_executor_needs_every_runtime_pin(self):
+        for k, bad in (('kubectl', None), ('kubectl', 'kubectl'), ('kubectl_sha256', None), ('kubeconfig', None),
+                       ('kubeconfig', 'kubeconfig'), ('kubeconfig_sha256', None), ('context', None), ('kubectl_sha256', 'x')):
+            with self.subTest(k=k, bad=bad):
+                with self.assertRaises(eng.EngineRefused):
+                    eng.executor_from_config(self.cfg(**{k: bad}), os.path.join(self.d, 'esc'))
+
+    def test_changed_substituted_or_unpinned_inputs_never_run(self):
+        def changed(attr):
+            def m():
+                path = getattr(self, attr)
+                os.chmod(path, 0o700)
+                with open(path, 'a') as f:
+                    f.write('# changed\n')
+                os.chmod(path, 0o755 if attr == 'kubectl' else 0o600)
+            return m
+
+        def symlinked():
+            real = os.path.join(self.d, 'kubectl-real')
+            os.rename(self.kubectl, real)
+            os.symlink(real, self.kubectl)
+
+        cases = {
+            'kubectl bytes changed after pinning': changed('kubectl'),
+            'kubeconfig bytes changed after pinning': changed('kubeconfig'),
+            'a group-writable kubectl': lambda: os.chmod(self.kubectl, 0o775),
+            'a world-writable kubeconfig': lambda: os.chmod(self.kubeconfig, 0o606),
+            'a symlinked kubectl': symlinked,
+        }
+        for name, mutate in sorted(cases.items()):
+            with self.subTest(name):
+                self.tearDown()
+                self.setUp()
+                x = eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
+                mutate()
+                with self.assertRaises(ex.ExecutorRefused):
+                    x.execute(self.op, 'dec-1', 30, target=self.target)
+                self.assertEqual(self.calls(), [], name)
+        with self.assertRaises(ex.ExecutorRefused):  # an executor built without the runtime pins never runs
+            ex.KubectlRemediationExecutor(os.path.join(self.d, 'esc'), 'kind-test-fixture', kubectl=self.kubectl).execute(
+                self.op, 'dec-1', 30, target=self.target)
+        self.assertEqual(self.calls(), [])
+
+    def test_an_op_that_is_not_the_request_target_never_runs(self):
+        x = eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
+        for name, tgt in (('another workload', {'namespace': 'shop', 'workload': {'kind': 'deployment', 'name': 'cart'}}),
+                          ('another namespace', {'namespace': 'pay', 'workload': {'kind': 'deployment', 'name': 'checkout'}}),
+                          ('another kind', {'namespace': 'shop', 'workload': {'kind': 'statefulset', 'name': 'checkout'}}),
+                          ('a dependency', {'namespace': 'shop', 'dependency': 'checkout'}), ('no target', None)):
+            with self.subTest(name):
+                with self.assertRaises(ex.ExecutorRefused):
+                    x.execute(self.op, 'dec-1', 30, target=tgt)
+        self.assertEqual(self.calls(), [])
 
 
 if __name__ == '__main__':
