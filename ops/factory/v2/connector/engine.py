@@ -180,6 +180,16 @@ def executor_binding_problems(exe):
     exe = exe if isinstance(exe, dict) else {}
     p = ['executor.%s' % k for k in ('kubectl', 'kubeconfig') if not (isinstance(exe.get(k), str) and os.path.isabs(exe[k]))]
     p += ['executor.%s' % k for k in ('kubectl_sha256', 'kubeconfig_sha256') if not grant_mod.SHA_RE.fullmatch(str(exe.get(k)))]
+    if 'executor.kubeconfig' not in p:
+        try:
+            fd = os.open(exe['kubeconfig'], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, 'rb') as f:
+                refs = ex.kubeconfig_external_refs(f.read(ex.KUBECONFIG_MAX_BYTES + 1)) if stat.S_ISREG(os.fstat(fd).st_mode) \
+                    else ['<not a regular file: unverifiable>']
+        except OSError:
+            refs = []  # an unreadable kubeconfig is refused where its pinned bytes are read (executor.read_pinned)
+        if refs:
+            p.append('executor.kubeconfig references external credential material (%s)' % ', '.join(refs))
     return p + ([] if isinstance(exe.get('context'), str) and exe['context'] else ['executor.context'])
 
 

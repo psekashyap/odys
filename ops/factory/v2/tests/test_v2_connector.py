@@ -1184,6 +1184,69 @@ class TestBoundKubectlExecution(unittest.TestCase):
                 self.op, 'dec-1', 30, target=self.target)
         self.assertEqual(self.calls(), [])
 
+    def test_a_kubeconfig_that_references_unverified_credential_material_never_runs(self):
+        # the kubeconfig pin covers its own bytes only: a credential file path, a token file or an exec/auth-provider plugin
+        # would bring material (or a program) the operator never pinned into the execution, so it fails closed
+        base = 'apiVersion: v1\nkind: Config\ncurrent-context: kind-test-fixture\n'
+        cases = {
+            'a client certificate file': base + 'users:\n- name: u\n  user:\n    client-certificate: /etc/odys/u.crt\n',
+            'a client key file': base + 'users:\n- name: u\n  user:\n    client-certificate-data: QUJD\n    client-key: /k.pem\n',
+            'a certificate authority file': base + 'clusters:\n- name: c\n  cluster:\n    certificate-authority: /ca.crt\n',
+            'a token file': base + 'users:\n- name: u\n  user:\n    tokenFile: /var/run/token\n',
+            'an exec credential plugin': base + 'users:\n- name: u\n  user:\n    exec:\n      command: fetch-token\n',
+            'an auth provider (JSON form)': '{"kind": "Config", "users": [{"name": "u", "user": {"auth-provider": {"name": "x"}}}]}',
+            'bytes that are not UTF-8': base.encode() + b'\xff\xfe',
+            # constructs a lexical check cannot verify (review of C2): each would hide an exec key from it
+            'an alias used as a key': base + 'users:\n- name: &e exec\n  user: {*e : {command: /bin/sh}}\n',
+            'an explicit key split by a comment': base + 'users:\n- name: u\n  user:\n    ? exec\n    # c\n    : {command: x}\n',
+            'a long unicode escape': base + 'users:\n- name: u\n  user: {"\\U00000065xec": {command: x}}\n',
+            'an escaped line break in a key': base + 'users:\n- name: u\n  user:\n    ? "ex\\\n      ec"\n    : {command: x}\n',
+            'a tagged key': base + 'users:\n- name: u\n  user:\n    !!str exec : {command: x}\n',
+            'another letter case (JSON)': '{"kind": "Config", "users": [{"name": "u", "user": {"Exec": {"command": "x"}}}]}',
+        }
+        for name, body in sorted(cases.items()):
+            with self.subTest(name):
+                self.tearDown()
+                self.setUp()
+                with open(self.kubeconfig, 'wb') as f:
+                    f.write(body if isinstance(body, bytes) else body.encode())
+                exe = self.cfg()['executor']
+                self.assertTrue([x for x in eng.executor_binding_problems(exe) if 'kubeconfig' in x], name)
+                with self.assertRaises(eng.EngineRefused):
+                    eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
+                x = ex.KubectlRemediationExecutor(os.path.join(self.d, 'esc'), 'kind-test-fixture', kubectl=self.kubectl,
+                                                  kubeconfig=self.kubeconfig, kubectl_sha256=exe['kubectl_sha256'],
+                                                  kubeconfig_sha256=exe['kubeconfig_sha256'])
+                with self.assertRaises(ex.ExecutorRefused):  # the executor checks the very bytes it would run
+                    x.execute(self.op, 'dec-1', 30, target=self.target)
+                self.assertEqual(self.calls(), [], name)
+        self.tearDown()
+        self.setUp()
+        wt(self.kubeconfig, 'apiVersion: v1\nkind: Config\nclusters:\n- name: c\n  cluster:\n    certificate-authority-data: QUJD\n'
+                            'users:\n- name: u\n  user:\n    client-certificate-data: QUJD\n    client-key-data: QUJD\n'
+                            '    token: inline-test-fixture\n')  # inline material is inside the pinned bytes
+        self.assertEqual(eng.executor_binding_problems(self.cfg()['executor']), [])
+        self.assertTrue(eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc')).execute(
+            self.op, 'dec-1', 30, target=self.target)['ok'])
+
+    def test_a_kubeconfig_path_that_is_not_a_bounded_regular_file_is_refused_promptly(self):
+        exe = self.cfg()['executor']
+        os.remove(self.kubeconfig)
+        os.mkfifo(self.kubeconfig, 0o600)  # a read would never end: the check must refuse without reading it
+        self.assertTrue([x for x in eng.executor_binding_problems(exe) if 'kubeconfig' in x])
+        os.remove(self.kubeconfig)
+        with open(self.kubeconfig, 'wb') as f:
+            f.write(b'apiVersion: v1\n' + b'#' * ex.KUBECONFIG_MAX_BYTES)
+        os.chmod(self.kubeconfig, 0o600)
+        exe = self.cfg()['executor']
+        self.assertTrue([x for x in eng.executor_binding_problems(exe) if 'kubeconfig' in x])
+        x = ex.KubectlRemediationExecutor(os.path.join(self.d, 'esc'), 'kind-test-fixture', kubectl=self.kubectl,
+                                          kubeconfig=self.kubeconfig, kubectl_sha256=exe['kubectl_sha256'],
+                                          kubeconfig_sha256=exe['kubeconfig_sha256'])
+        with self.assertRaises(ex.ExecutorRefused):
+            x.execute(self.op, 'dec-1', 30, target=self.target)
+        self.assertEqual(self.calls(), [])
+
     def test_an_op_that_is_not_the_request_target_never_runs(self):
         x = eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
         for name, tgt in (('another workload', {'namespace': 'shop', 'workload': {'kind': 'deployment', 'name': 'cart'}}),

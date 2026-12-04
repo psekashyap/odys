@@ -626,6 +626,17 @@ class ExecutorPermissionTests(unittest.TestCase):
                 self.assertEqual(c['status'], 'FAIL', c)
                 self.assertEqual(fake.calls, [], name)
 
+    def test_a_kubeconfig_with_external_credential_material_is_never_used(self):
+        # pinned bytes that reference material outside themselves (here an exec plugin doctor would run) fail closed
+        os.chmod(self.kubeconfig, 0o600)
+        self.tc.wt(self.kubeconfig, 'apiVersion: v1\nkind: Config\nusers:\n- name: u\n  user:\n    exec:\n      command: fetch\n')
+        self.write()  # re-pinned: the bytes are the operator's own
+        fake = ExecutorKubectl()
+        c, r = self.check(fake)
+        self.assertEqual(c['status'], 'FAIL', c)
+        self.assertIn('external credential', c['detail'])
+        self.assertEqual((fake.built, fake.calls), ([], []))
+
     def test_not_requested_is_not_checked(self):
         r = run(FakeKubectl())
         self.assertEqual(by_id(r)['executor permissions']['status'], 'NOT_CHECKED')

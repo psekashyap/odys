@@ -150,6 +150,35 @@ def read_pinned(path, sha256, what, exec_bit=False):
     return raw
 
 
+KUBECONFIG_EXTERNAL_KEYS = ('client-certificate', 'client-key', 'certificate-authority', 'tokenFile', 'token-file', 'exec',
+                            'auth-provider')
+KUBECONFIG_MAX_BYTES = 1 << 20
+_KUBECONFIG_EXTERNAL_RE = re.compile(r'(?<![\w-])["\']?(%s)["\']?\s*:' % '|'.join(map(re.escape, KUBECONFIG_EXTERNAL_KEYS)),
+                                     re.IGNORECASE)  # an older kubectl decodes JSON field names regardless of case
+# YAML constructs a lexical check cannot see through (each can spell, or stand for, a key without its plain text): escapes,
+# anchors and aliases, explicit keys and tags. A kubeconfig that uses one is not checked but refused (fail closed).
+_KUBECONFIG_UNVERIFIABLE = ((re.compile(r'\\'), 'a backslash escape'),
+                            (re.compile(r'(?:^|[\s\[{,])[&*][^\s,\]}]'), 'a YAML anchor or alias'),
+                            (re.compile(r'(?m)(?:^[\s-]*|[\[{,]\s*)\?(?:\s|$)'), 'a YAML explicit key'),
+                            (re.compile(r'(?:^|[\s\[{,:-])!'), 'a YAML tag'))
+
+
+def kubeconfig_external_refs(raw):
+    """Why kubeconfig bytes `raw` cannot be run on their pin alone: the keys that reference credential material outside those
+    bytes (a certificate, key or CA file, a token file, an exec or auth-provider plugin; any letter case), and the constructs
+    that make the bytes unverifiable by this lexical check (not UTF-8, over KUBECONFIG_MAX_BYTES, escapes, YAML anchors,
+    aliases, explicit keys or tags). The sha256 pin covers the bytes only, so each fails closed; inline *-data and token
+    fields are inside the pinned bytes. [] when the bytes reference nothing outside themselves."""
+    if len(raw) > KUBECONFIG_MAX_BYTES:
+        return ['<larger than %d bytes: unverifiable>' % KUBECONFIG_MAX_BYTES]
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        return ['<not UTF-8: unverifiable>']
+    found = sorted(set(m.lower() if m.lower() != 'tokenfile' else 'tokenFile' for m in _KUBECONFIG_EXTERNAL_RE.findall(text)))
+    return found + ['<%s: unverifiable>' % why for rx, why in _KUBECONFIG_UNVERIFIABLE if rx.search(text)]
+
+
 class KubectlRemediationExecutor(Executor):
     """Runs only bound: kubectl_sha256 and kubeconfig_sha256 (engine.executor_from_config requires both) pin the bytes of the
     absolute kubectl and kubeconfig. Each execution re-reads and verifies both, copies the verified bytes into a private
@@ -190,6 +219,10 @@ class KubectlRemediationExecutor(Executor):
         cmd = self.argv(op, timeout_s, grant, lifecycle_state)
         exe = read_pinned(self.kubectl, self.kubectl_sha256, 'kubectl executable')
         kc = read_pinned(self.kubeconfig, self.kubeconfig_sha256, 'kubeconfig')
+        refs = kubeconfig_external_refs(kc)
+        if refs:
+            raise ExecutorRefused('the kubeconfig references external credential material outside its pinned bytes (%s)'
+                                  % ', '.join(refs))
         bound = {'kubectl_sha256': self.kubectl_sha256, 'kubeconfig_sha256': self.kubeconfig_sha256, 'context': self.context,
                  'target': target}
         shown = ['<kubeconfig>' if a == self.kubeconfig else a for a in cmd[1:]]

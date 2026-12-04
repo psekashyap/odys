@@ -1476,6 +1476,24 @@ class InterruptedSubmission(LiveBase):
         self.assertEqual(self.connector_audit(), answered)  # no request, decision or execution: the executor was never built
 
 
+class ExternalCredentialMaterial(LiveBase):
+    """C2 Part C: a kubeconfig that references credential material outside its pinned bytes (a file path, a token file, an
+    exec or auth-provider plugin) is not a live authority and never binds the operator entry point."""
+
+    def test_an_unverified_credential_reference_fails_closed(self):
+        tc.wt(self.kubeconfig, 'apiVersion: v1\nkind: Config\ncurrent-context: kind-test-fixture\nusers:\n- name: u\n  user:\n'
+                               '    exec:\n      command: fetch-token\n')
+        os.chmod(self.kubeconfig, 0o600)
+        self.write_connector_cfg()  # pinned: the bytes are the operator's, yet what they reference is not
+        with self.assertRaisesRegex(gv.GovernanceRefused, 'external credential'):
+            gv.operator_binding(os.path.join(self.op, 'state'), self.cfg_path, common.sha256_file(self.cfg_path))
+        d, t = live_pair()
+        v = self.live_gov().govern(d, trace=t, live_dir=obs(d))['verdict']
+        self.assertNotEqual(v['effective_mode'], gv.LIVE_MODE)
+        self.assertIn('external credential', json.dumps([r for r in v['rules'] if r['rule'] == 'LIVE_AUTHORITY']))
+        self.no_ops()
+
+
 class ProductionExecutorClosed(LiveBase):
     """C0 preservation: while LIVE provenance is not bound to the observation producer, a binding that would reach the real
     executor (the Engine's default kubectl executor) never submits; only an injected executor double runs in tests."""
