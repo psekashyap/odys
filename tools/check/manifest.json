@@ -323,13 +323,14 @@
   },
   {
    "id": "mission-control-api",
-   "title": "Mission Control: API contracts, both servers' handlers, record verification, authorization, leak scan (Go, 25 packages)",
+   "title": "Mission Control: API contracts, both servers' handlers, record verification, authorization, leak scan (Go, 26 packages, and the live-operations route of the Brain server)",
    "timeout_s": 240,
    "requires": [{"exe": "go", "why": "the Go toolchain; go.mod asks for 1.24, which must already be in the module cache"}],
-   "env": {"ODYS_ORACLE_BIN": null, "ODYS_EVIDENCE_PACK": null},
-   "declared_skips": {"count": 29, "why": "26 need root (root-owned trust directories, witnesses and file ownership: the gate of a root-owned deployment runs them), 2 need the pinned oracle binary (ODYS_ORACLE_BIN), 1 needs a sealed evidence pack (ODYS_EVIDENCE_PACK)"},
+   "env": {"ODYS_ORACLE_BIN": null, "ODYS_EVIDENCE_PACK": null, "ODYS_RC_PARITY": null, "ODYS_PHASE_H_BUNDLE": null, "ODYS_DUAL_BUNDLE": null},
+   "declared_skips": {"count": 32, "why": "26 need root (root-owned trust directories, witnesses and file ownership: the gate of a root-owned deployment runs them), 2 need the pinned oracle binary (ODYS_ORACLE_BIN), 1 needs a sealed evidence pack (ODYS_EVIDENCE_PACK), 3 of internal/brainplane need the genuine views or bundles (ODYS_RC_PARITY, ODYS_PHASE_H_BUNDLE, ODYS_DUAL_BUNDLE)"},
    "commands": [
-    {"go_test": ["./internal/approval", "./internal/authz", "./internal/brainserve", "./internal/bundle", "./internal/classify", "./internal/contracts", "./internal/envelope", "./internal/evalplane", "./internal/evalserve", "./internal/evidencebridge", "./internal/factoryeval", "./internal/families", "./internal/httpx", "./internal/leakscan", "./internal/localtls", "./internal/odysrec", "./internal/oracle", "./internal/providers", "./internal/release/...", "./internal/releasegate", "./internal/resource", "./internal/sandboxgate", "./internal/science", "./internal/server", "./internal/trustconfig"], "cwd": "apps/odys-mission-control"}
+    {"go_test": ["./internal/approval", "./internal/authz", "./internal/brainplane", "./internal/brainserve", "./internal/bundle", "./internal/classify", "./internal/contracts", "./internal/envelope", "./internal/evalplane", "./internal/evalserve", "./internal/evidencebridge", "./internal/factoryeval", "./internal/families", "./internal/httpx", "./internal/leakscan", "./internal/localtls", "./internal/odysrec", "./internal/oracle", "./internal/providers", "./internal/release/...", "./internal/releasegate", "./internal/resource", "./internal/sandboxgate", "./internal/science", "./internal/server", "./internal/trustconfig"], "cwd": "apps/odys-mission-control"},
+    {"go_test": ["-run", "^TestLiveOperationsRouteConforms$", "./cmd/odys-brain-server"], "cwd": "apps/odys-mission-control"}
    ]
   },
   {
