@@ -7,6 +7,7 @@ fake or a small fake executable script in a temporary directory. Host facts (OS,
 import atexit
 import collections
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -522,6 +523,113 @@ class NamespaceAndMetricsTests(unittest.TestCase):
         self.assertEqual(sum(back['counts'].values()), len(back['checks']))
         self.assertTrue(all(ch['status'] in doctor.STATUSES for ch in back['checks']))
         self.assertTrue(all('remedy' in ch for ch in back['checks'] if ch['status'] == 'FAIL'))
+
+
+def _connector_fixtures():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('odys_test_v2_connector_fixtures_doctor', os.path.join(HERE, 'test_v2_connector.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class ExecutorKubectl:
+    """make_kubectl test double for the executor identity: records how it was built and answers `auth can-i` from `deny`."""
+
+    def __init__(self, deny=(), fail=()):
+        self.deny, self.fail, self.built, self.calls = set(deny), set(fail), [], []
+
+    def __call__(self, context, kubectl=None, kubeconfig=None):
+        self.built.append({'context': context, 'kubectl': kubectl, 'kubeconfig': kubeconfig})
+        self.context = context
+        return self
+
+    def run(self, *args):
+        self.calls.append(args)
+        assert args[:2] == ('auth', 'can-i'), args
+        key = ' '.join(args[2:])
+        if key in self.fail:
+            raise common.KubectlError('auth can-i: rc 1: Unable to connect to the server: i/o timeout')
+        if key in self.deny:
+            raise common.KubectlError('auth can-i: rc 1: no')
+        return 'yes\n'
+
+
+class ExecutorPermissionTests(unittest.TestCase):
+    """C1-B5: doctor (the existing setup mechanism) verifies, read-only, that the executor's own identity (the pinned kubectl,
+    kubeconfig and context of the operator connector config) holds every permission the adopted policy generates, and names
+    the generated manifest it checked. Applying it stays a human, out-of-band step. No cluster: kubectl is a test double."""
+
+    def setUp(self):
+        from v2.connector import engine as eng, policy as pol
+        self.eng, self.pol = eng, pol
+        self.tc = _connector_fixtures()
+        self.f = self.tc.Fixture()
+        self.addCleanup(shutil.rmtree, self.f.d, True)
+        self.addCleanup(self.f.engine.close)
+        self.kubectl = os.path.join(self.f.d, 'kubectl')
+        self.tc.wt(self.kubectl, '#!/bin/sh\nexit 99\n')
+        os.chmod(self.kubectl, 0o755)
+        self.kubeconfig = os.path.join(self.f.d, 'kubeconfig')
+        self.tc.wt(self.kubeconfig, 'apiVersion: v1\nkind: Config\n')  # test fixture
+        os.chmod(self.kubeconfig, 0o600)
+        self.cfg = os.path.join(self.f.d, 'executor-connector.json')
+        self.write()
+
+    def write(self, **exe_over):
+        c = common.read_json(self.f.cfg_path)
+        pins = dict(kubectl=self.kubectl, kubectl_sha256=common.sha256_file(self.kubectl), kubeconfig=self.kubeconfig,
+                    kubeconfig_sha256=common.sha256_file(self.kubeconfig))
+        c['executor'] = dict(c['executor'], **dict(pins, **exe_over))
+        c['executor'] = {k: v for k, v in c['executor'].items() if v is not None}
+        if os.path.exists(self.cfg):
+            os.chmod(self.cfg, 0o600)
+        self.tc.wj(self.cfg, c)
+        os.chmod(self.cfg, 0o600)
+
+    def check(self, fake):
+        r = run(FakeKubectl(), executor_config=self.cfg, make_executor_kubectl=fake)
+        return by_id(r)['executor permissions'], r
+
+    def test_every_generated_permission_held_by_the_executor_identity_passes(self):
+        fake = ExecutorKubectl()
+        c, r = self.check(fake)
+        self.assertEqual(c['status'], 'PASS', c)
+        self.assertTrue(c['mandatory'])
+        rec = self.pol.load(self.f.policy_path)[0]
+        self.assertEqual(fake.calls, list(self.pol.executor_can_i(rec)))
+        self.assertEqual(fake.built, [{'context': 'kind-test', 'kubectl': self.kubectl, 'kubeconfig': self.kubeconfig}])
+        self.assertEqual(c['data']['executor_rbac_sha256'], hashlib.sha256(self.pol.rbac_manifest(rec).encode()).hexdigest())
+        self.assertIn('out of band', c['detail'])
+
+    def test_a_missing_or_undetermined_permission_fails(self):
+        rec = self.pol.load(self.f.policy_path)[0]
+        first = ' '.join(self.pol.executor_can_i(rec)[1][2:])
+        for fake in (ExecutorKubectl(deny={first}), ExecutorKubectl(fail={first})):
+            c, r = self.check(fake)
+            self.assertEqual(c['status'], 'FAIL', c)
+            self.assertIn(first, c['detail'])
+            self.assertEqual(r['exit_code'], doctor.EXIT_MANDATORY)
+            self.assertIn('rbac_manifest', c['remedy'])
+
+    def test_an_unbound_or_changed_executor_identity_is_never_checked(self):
+        for name, mutate in (('no kubectl pin', lambda: self.write(kubectl_sha256=None)),
+                             ('kubectl bytes changed', lambda: self.tc.wt(self.kubectl, '#!/bin/sh\nexit 98\n')),
+                             ('kubeconfig bytes changed', lambda: (os.chmod(self.kubeconfig, 0o600),
+                                                                   self.tc.wt(self.kubeconfig, 'changed\n'))),
+                             ('config not operator 0600', lambda: os.chmod(self.cfg, 0o644))):
+            with self.subTest(name):
+                self.setUp()
+                mutate()
+                fake = ExecutorKubectl()
+                c, r = self.check(fake)
+                self.assertEqual(c['status'], 'FAIL', c)
+                self.assertEqual(fake.calls, [], name)
+
+    def test_not_requested_is_not_checked(self):
+        r = run(FakeKubectl())
+        self.assertEqual(by_id(r)['executor permissions']['status'], 'NOT_CHECKED')
+        self.assertFalse(by_id(r)['executor permissions']['mandatory'])
 
 
 if __name__ == '__main__':

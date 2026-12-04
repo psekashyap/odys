@@ -22,6 +22,7 @@ No resource thresholds are applied; the figures are reported for the operator an
 The doctor never declares an environment safe for live fault injection. Its output is diagnostic only. Live work still needs
 admission (`admission.admit`) and an adopted authorization.
 """
+import hashlib
 import json
 import os
 import platform
@@ -130,10 +131,12 @@ class _Recording:
 
 
 def diagnose(context, kubectl='kubectl', prometheus=None, experiment_namespace_regex=None, images=(), workdir=None,
-             make_kubectl=common.Kubectl, which=shutil.which, run=run_host_command, host=None, release_candidate=None):
+             make_kubectl=common.Kubectl, which=shutil.which, run=run_host_command, host=None, release_candidate=None,
+             executor_config=None, make_executor_kubectl=common.Kubectl):
     """Run the read-only checks and return the doctor report (schema odys.factory.v2.doctor-report.v1).
 
-    `host` optionally overrides the host facts sources (system, machine, cpu_count, meminfo, disk_usage); tests use it."""
+    `host` optionally overrides the host facts sources (system, machine, cpu_count, meminfo, disk_usage); tests use it.
+    `executor_config` (the operator remediation connector config) adds the mandatory `executor permissions` check."""
     checks = []
     blocked = None  # reason the later mandatory checks could not run
 
@@ -200,6 +203,7 @@ def diagnose(context, kubectl='kubectl', prometheus=None, experiment_namespace_r
         checks.append(_not_checked('prometheus', False, blocked))
 
     checks.append(_experiment_namespace_check(env, experiment_namespace_regex, exp_err, blocked))
+    checks.append(executor_permission_check(executor_config, make_executor_kubectl))
 
     host_facts, host_checks = _host_checks(workdir or os.getcwd(), which, run, host or {})
     host_arch = release_proof.host_goarch(host_facts.get('arch') or '')
@@ -309,6 +313,47 @@ def _env_checks(env, k, prometheus):
                               % (prometheus, obs.get('error', 'readiness endpoint did not return 200')),
                               'Check the URL (for an in-cluster Prometheus, a `kubectl port-forward` to it) and retry.'))
     return out
+
+
+def executor_permission_check(config_path, make_kubectl=common.Kubectl):
+    """The remediation executor's own identity holds every permission the adopted policy generates (read-only `auth can-i`,
+    policy.executor_can_i, run with the pinned kubectl, kubeconfig and context of the operator connector config). It proves
+    presence only, never the absence of extra privileges. The generated manifest is applied by a human, out of band."""
+    cid = 'executor permissions'
+    if not config_path:
+        return _not_checked(cid, False, 'not checked: no remediation connector config given (executor_config)')
+    from .connector import engine as eng, policy as pol  # the connector's own loaders: one source for the permission set
+    remedy = ('Review the generated least-privilege manifest (connector.policy.rbac_manifest of the adopted policy) and apply '
+              'it out of band as a cluster admin to the executor identity, then run doctor again. ODYS never applies it.')
+    cfg, p, _ = eng.load_config_bound(config_path)
+    p = list(p) or eng.executor_binding_problems((cfg or {}).get('executor'))
+    exe = (cfg or {}).get('executor') or {}
+    if not p:
+        p = ['executor.%s bytes are not the pinned bytes' % k for k in ('kubectl', 'kubeconfig')
+             if common.sha256_file(exe[k]) != exe[k + '_sha256']] if all(os.path.isfile(exe[k]) for k in ('kubectl', 'kubeconfig')) \
+            else ['executor kubectl or kubeconfig is missing']
+    rec, pp = (pol.load(cfg['policy_path'], cfg.get('policy_sha256')) if not p and cfg.get('policy_path') else (None, ['no policy']))
+    if p or pp:
+        return _check(cid, 'FAIL', True, 'the executor identity was not checked: %s' % ', '.join(p or pp)[:400],
+                      'Fix the operator connector config (an adopted policy and the pinned executor kubectl, kubeconfig and '
+                      'context), then run doctor again.')
+    k = make_kubectl(exe['context'], kubectl=exe['kubectl'], kubeconfig=exe['kubeconfig'])
+    missing = []
+    for argv in pol.executor_can_i(rec):
+        try:
+            ok = k.run(*argv).strip() == 'yes'
+            why = 'no'
+        except common.KubectlError as e:
+            ok, why = False, ('no' if str(e).strip().endswith(': no') else classify_error(e)[0] or 'UNKNOWN')
+        if not ok:
+            missing.append('%s (%s)' % (' '.join(argv[2:]), why))
+    sha = hashlib.sha256(pol.rbac_manifest(rec).encode()).hexdigest()
+    if missing:
+        return _check(cid, 'FAIL', True, 'the executor identity (context %r) lacks or could not confirm %d of the generated '
+                      'permissions: %s' % (exe['context'], len(missing), '; '.join(missing))[:1500], remedy,
+                      executor_rbac_sha256=sha)
+    return _check(cid, 'PASS', True, 'the executor identity (context %r) holds every generated permission (presence only; '
+                  'applied out of band)' % exe['context'], executor_rbac_sha256=sha)
 
 
 def _experiment_namespace_check(env, pattern, pattern_error, blocked):
