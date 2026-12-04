@@ -372,7 +372,7 @@
    "classes": [
     "substitution"
    ],
-   "sha256": "55930bcf1b6481ab014db3837c00c57864037886b9e59264af51c8473c4a1497"
+   "sha256": "89e6486bae9b597fef3b31dca17789116a71ea57de9e0e37e96d800081906d81"
   },
   "apps/odys-mission-control/internal/brainplane/odys.go": {
    "classes": [

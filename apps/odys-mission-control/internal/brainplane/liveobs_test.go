@@ -212,3 +212,115 @@ func TestLiveObservationsServeTimingAndStaleSkips(t *testing.T) {
 		t.Fatalf("stale skip: %+v", s)
 	}
 }
+
+// relogLive rewrites the fixture's observation with edit applied and binds it
+// to the observer's log, so that only the data-state check can refuse it.
+func relogLive(t *testing.T, edit func(m map[string]any)) string {
+	t.Helper()
+	dir := copyLive(t)
+	p := filepath.Join(dir, "0001", "OBSERVATION.json")
+	raw, _ := os.ReadFile(p)
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil {
+		t.Fatal(err)
+	}
+	edit(m)
+	out, _ := json.Marshal(m)
+	_ = os.WriteFile(p, out, 0o600)
+	h := sha256.Sum256(out)
+	_ = os.WriteFile(filepath.Join(dir, "LIVE-OBSERVER.jsonl"), []byte(`{"observation": "0001/OBSERVATION.json", "seq": 1, "sha256": "`+
+		hex.EncodeToString(h[:])+`", "status": "OK"}`+"\n"), 0o600)
+	return dir
+}
+
+// liveStates collects every value of a "state" key anywhere in a served JSON body.
+func liveStates(t *testing.T, body []byte) []string {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal(body, &v); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	var walk func(any)
+	walk = func(x any) {
+		switch y := x.(type) {
+		case map[string]any:
+			for k, e := range y {
+				if s, ok := e.(string); ok && k == "state" {
+					out = append(out, s)
+				}
+				walk(e)
+			}
+		case []any:
+			for _, e := range y {
+				walk(e)
+			}
+		}
+	}
+	walk(v)
+	return out
+}
+
+func TestLiveObservationsAcceptOnlyTheStatedLiveDataState(t *testing.T) {
+	set := func(top, brain any) func(map[string]any) {
+		return func(m map[string]any) {
+			if top == nil {
+				delete(m, "data_state")
+			} else {
+				m["data_state"] = top
+			}
+			if b, ok := m["brain"].(map[string]any); ok && brain != nil {
+				b["data_state"] = brain
+			}
+		}
+	}
+	for name, edit := range map[string]func(map[string]any){
+		"lowercase":    set("live", "live"),
+		"mixed case":   set("Live", "Live"),
+		"unknown":      set("FIXTURE", "FIXTURE"),
+		"synthetic":    set("synthetic", "synthetic"),
+		"a served one": set("SYNTHETIC", "SYNTHETIC"),
+		"empty":        set("", ""),
+		"missing":      set(nil, nil),
+		// the record states LIVE, its Brain decision another state
+		"contradictory": set("LIVE", "REPLAY"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			l, err := LoadLiveObservations(relogLive(t, edit))
+			if err != nil || len(l.Set().Observations) != 0 || len(l.Set().Refusals) != 1 ||
+				l.Set().Refusals[0].Code != "DATA_STATE_NOT_LIVE_OBSERVATION" {
+				t.Fatalf("%+v %v", l.Set(), err)
+			}
+		})
+	}
+}
+
+// Accepted LIVE input is served LIVE_NOT_VERIFIED, and no state anywhere in
+// the answer is LIVE.
+func TestAcceptedLiveObservationsNeverAnswerLive(t *testing.T) {
+	l, err := LoadLiveObservations(relogLive(t, func(map[string]any) {}))
+	if err != nil || len(l.Set().Observations) != 1 {
+		t.Fatalf("%+v %v", l, err)
+	}
+	s := &Store{}
+	s.SetLiveObservations(l)
+	rec := httptest.NewRecorder()
+	s.serveLive(rec, httptest.NewRequest("GET", "/api/v1/brain/odys/live", nil))
+	states := liveStates(t, rec.Body.Bytes())
+	if len(states) == 0 || states[0] == "" {
+		t.Fatalf("no state served: %s", rec.Body.String())
+	}
+	for _, st := range states {
+		if st == "LIVE" {
+			t.Fatalf("a LIVE state was served: %s", rec.Body.String())
+		}
+	}
+	var env struct {
+		State string `json:"state"`
+	}
+	if json.Unmarshal(rec.Body.Bytes(), &env) != nil || env.State != "LIVE_NOT_VERIFIED" {
+		t.Fatalf("envelope: %s", rec.Body.String())
+	}
+}
