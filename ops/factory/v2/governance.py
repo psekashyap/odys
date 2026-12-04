@@ -1239,6 +1239,50 @@ def mission_control_projection(v, cfg, allowed, now):
     return {'odys.policy.evaluation.v1': pe, 'odys.safety.budget.v1': budgets}
 
 
+def _outcome(a):
+    """`outcome` (C1 live only): measure the one executed action of a governed LIVE decision on its sealed-stage telemetry,
+    record the outcome once (executed_recovery.measure_and_record -> record_outcome) and write its executed-action evaluation
+    (decision_eval_executed) on the evaluator plane. Nothing is retried or executed; a pending measurement records nothing."""
+    if __package__ in (None, ''):
+        from v2 import decision_eval as de, decision_eval_executed as dx, executed_recovery as er  # noqa: E402
+    else:
+        from . import decision_eval as de, decision_eval_executed as dx, executed_recovery as er
+    G = er.gv  # one module identity for Governor, binding and refusals, however this file was started
+    try:
+        de._assert_evaluator_path(a.eval_dir)
+        dec, cfg = common.read_json(a.decision), common.read_json(a.config)
+        live = (G.load_config(cfg) or {}).get('live')
+        if not live:
+            raise G.GovernanceRefused('an outcome needs the operator live authorization (the --config live block)')
+        binding = G.operator_binding(a.connector_state, a.connector_config, live['connector_config_sha256'])
+        with G.Governor(a.state, cfg, clock=eng.now, connector=binding) as gov:
+            if not isinstance(dec, dict):
+                raise G.GovernanceRefused('the decision is not a sealed decision record')
+            v = gov.by_sha.get((dec.get('seal') or {}).get('content_sha256'))
+            conn = [e for e in gov.ledger.entries if e['kind'] == 'CONNECTOR' and v and e.get('verdict_ref') == v['ledger']]
+            if len(conn) != 1:
+                raise G.GovernanceRefused('the governance ledger holds no single connector record of this decision\'s verdict')
+            done = [e['outcome'] for e in gov.ledger.entries if e['kind'] == 'OUTCOME' and e.get('verdict_ref') == v['ledger']]
+            if done:  # recorded once already: evaluate the persisted measurement it names, never measure or record again
+                sha = str((done[0].get('measurement') or {}).get('sha256'))
+                if not SHA_RE.fullmatch(sha):
+                    raise G.GovernanceRefused('the recorded outcome names no executed-recovery measurement')
+                out = {'record': common.read_json(os.path.join(gov.state_dir, er.RECORDS, sha + '.json')), 'outcome': done[0]}
+            else:
+                out = er.measure_and_record(gov, dec, v, conn[0]['connector'], a.stage_dir)
+            rec, path = out['record'], None
+            if out['outcome'] is not None:
+                path = dx.write(a.eval_dir, dx.evaluate_executed(gov, dec, v, rec))
+    except (G.GovernanceRefused, er.MeasurementRefused, de.Refused, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as e:
+        print('REFUSED: %s' % e, file=sys.stderr)
+        return 3
+    print(json.dumps({'status': rec['status'], 'outcome': rec['outcome'], 'reasons': rec['reasons'],
+                      'measurement_sha256': rec['content_sha256'] if path else None, 'evaluation': path,
+                      'connector_final_outcome': (out['outcome'] or {}).get('final_outcome')}, indent=1, sort_keys=True))
+    return 0 if path else 5
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description='ODYS governance: decision.v2 -> verdict -> connector (OBSERVE/SHADOW only)')
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -1260,7 +1304,15 @@ def main(argv=None):
     q.add_argument('--write-root', help='write <root>/<episode_ref>/governance-seq/...')
     q.add_argument('--config')
     q.add_argument('--approvals', help='JSON {decision_id or idempotency_key: approval_ref}')
+    o = sub.add_parser('outcome', allow_abbrev=False, help='C1 live only: measure, record once and evaluate the executed action '
+                                                         'of one governed LIVE decision')
+    for opt in ('--state', '--decision', '--config', '--connector-state', '--connector-config'):
+        o.add_argument(opt, required=True)
+    o.add_argument('--stage-dir', required=True, help='the sealed stage (prometheus-export/) of the action target namespace')
+    o.add_argument('--eval-dir', required=True, help='evaluator-plane directory for the odys.decision-eval.executed.v1 record')
     a = ap.parse_args(argv)
+    if a.cmd == 'outcome':
+        return _outcome(a)
     if a.cmd == 'govern-sequences':
         items = []
         for d in a.sequence_dir:

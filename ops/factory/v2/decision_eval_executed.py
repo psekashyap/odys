@@ -152,10 +152,12 @@ def evaluate_executed(gov, decision, verdict, rec, truth=None):
 
 
 def write(work, rec):
-    """Write the record once under `work` (evaluator plane only)."""
+    """Write the record once under `work` (evaluator plane only); the same record already written there is that file."""
     de._assert_evaluator_path(work)
     os.makedirs(work, mode=0o750, exist_ok=True)
     p = os.path.join(work, 'EXECUTED-EVAL-%s.json' % rec['content_sha256'][:16])
     de._assert_evaluator_path(p)
+    if os.path.isfile(p) and not os.path.islink(p) and common.read_json(p) == rec:
+        return p
     common.write_once(p, rec)
     return p
