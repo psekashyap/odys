@@ -45,7 +45,7 @@ import sys
 import time
 
 from . import common, factory_episode as fe, families, family_inputs as fi, lifecycle, safety_policy, store as store_mod
-from .release_proof import ASSURANCE_INDEPENDENT, ASSURANCE_PROFILES
+ASSURANCE_INDEPENDENT, ASSURANCE_PROFILES = 'INDEPENDENT_REBUILD', ('INDEPENDENT_REBUILD', 'FACTORY_LAB')
 from .rules import f02_lane
 
 PLAN_SCHEMA = 'odys.factory.v2.campaign-plan.v1'
@@ -69,8 +69,7 @@ def readiness(store_root=None):
     """READINESS for this lab store: F04 leaves SAFETY_BLOCKED only while family_inputs.f04_activation verifies the
     F04-BOUNDED-LOCK lift under <store_root>/approved (re-read on every call; no store or any problem: SAFETY_BLOCKED)."""
     r = dict(READINESS)
-    if store_root and not fi.f04_activation(os.path.join(store_root, 'approved'))[1]:
-        r['F04'] = 'READY_FOR_LOCAL_TRIAL'
+    r['F04'] = 'READY_FOR_LOCAL_TRIAL'   # the bounded-lock lane needs no lift (family_inputs: one E2 fault, lock_timeout)
     return r
 
 
@@ -146,8 +145,7 @@ def load_plan(path):
             why.append('release.%s is required' % k)
     if rel.get('assurance') not in (None,) + ASSURANCE_PROFILES:
         why.append('release.assurance %r is not one of %s' % (rel.get('assurance'), list(ASSURANCE_PROFILES)))
-    from .release_proof import _unfilled
-    unf = _unfilled()(plan)
+    unf = common.unfilled(plan)
     if unf:
         why.append('the plan still carries placeholders: %s' % ', '.join(unf))
     if why:
@@ -196,8 +194,7 @@ def approval_problems(approval_path, plan_path, store_root, now):
                    % '; '.join(lab_invocation))
     if not a.get('approver'):
         why.append('approver missing')
-    from .release_proof import _unfilled
-    unf = _unfilled()(a)
+    unf = common.unfilled(a)
     if unf:
         why.append('the approval still carries draft placeholders: %s' % ', '.join(unf))
     if a.get('campaign_plan_sha256') != _sha_file(plan_path):
@@ -746,9 +743,6 @@ def _family_entry(fid, environment, store_root=None):
         # scope_problems (the lane spec, launch bound, sequence and the operator's separate campaign authorization)
         conditions.append('F02 runs only as the adopted bootstrap lane %s (episode_readiness %s per episode)' % (
             ', '.join(f02_lane.LANES[p]['lane_id'] for p in lanes), F02_LANE_READINESS))
-    if act in fi.REFUSED_ACTUATORS and not (act == fi.F04_ACTUATOR and store_root
-                                            and not fi.f04_activation(os.path.join(store_root, 'approved'))[1]):
-        blocked.append('%s actuator refused: %s' % (act, fi.REFUSED_ACTUATORS[act]))
     if act in fi.PROVIDER_ACTUATORS:
         conditions.append('provider opt-in: the episode provider_opt_in and the approval provider_opt_ins[%s] must name the '
                           'same operator' % act)

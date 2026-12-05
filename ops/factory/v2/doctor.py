@@ -30,7 +30,7 @@ import re
 import shutil
 import subprocess
 
-from . import common, discovery, release_proof, resources
+from . import build_manifest, common, discovery, resources
 
 STATUSES = ('PASS', 'FAIL', 'UNKNOWN', 'NOT_CHECKED')
 EXIT_OK, EXIT_MANDATORY = 0, 3
@@ -206,7 +206,7 @@ def diagnose(context, kubectl='kubectl', prometheus=None, experiment_namespace_r
     checks.append(executor_permission_check(executor_config, make_executor_kubectl))
 
     host_facts, host_checks = _host_checks(workdir or os.getcwd(), which, run, host or {})
-    host_arch = release_proof.host_goarch(host_facts.get('arch') or '')
+    host_arch = build_manifest.host_goarch(host_facts.get('arch') or '')
     host_checks.append(_release_platform_check(release_candidate, host_facts.get('os'), host_arch))
     checks.extend(host_checks)
     docker_path = which('docker')
@@ -491,16 +491,16 @@ def _docker_engine_check(docker, run):
 def _release_platform_check(candidate_path, system, host_arch):
     cid = 'release_platform'
     if not candidate_path:
-        return _not_checked(cid, False, 'not checked: pass --release-candidate CANDIDATE.json to compare the release platform')
+        return _not_checked(cid, False, 'not checked: pass --release-candidate BUILD-MANIFEST.json (`odys setup`) to compare the build platform')
     try:
         tc = common.read_json(candidate_path).get('toolchain') or {}
     except (OSError, ValueError) as e:
-        return _check(cid, 'UNKNOWN', False, 'release candidate unreadable: %s' % e)
+        return _check(cid, 'UNKNOWN', False, 'build manifest unreadable: %s' % e)
     rel = '%s/%s' % (tc.get('goos'), tc.get('goarch'))
     if tc.get('goos') == 'linux' and tc.get('goarch') == host_arch and system == 'Linux':
         return _check(cid, 'PASS', False, 'release %s matches this host' % rel, release=rel)
     return _check(cid, 'FAIL', False, 'release %s cannot execute on %s/%s' % (rel, system, host_arch),
-                  'Run on a Linux %s host or VM, or build and approve a release for linux/%s.' % (tc.get('goarch'), host_arch),
+                  'Run on a Linux %s host or VM, or run `odys setup` on this linux/%s host.' % (tc.get('goarch'), host_arch),
                   release=rel)
 
 
@@ -528,7 +528,7 @@ def _image_checks(images, docker, engine_status, run, host_arch=None):
                 if img is None:
                     out.append(_check(cid, 'UNKNOWN', False, 'docker image inspect returned unreadable output', **scope))
                     continue
-                img_arch = release_proof.GOARCH.get(str(img.get('Architecture')).lower(), img.get('Architecture'))
+                img_arch = build_manifest.GOARCH.get(str(img.get('Architecture')).lower(), img.get('Architecture'))
                 if host_arch and (img.get('Os') != 'linux' or img_arch != host_arch):
                     out.append(_check(cid, 'FAIL', False, 'image is %s/%s; this host runs linux/%s (LOCAL_CACHE_ONLY)' % (
                         img.get('Os'), img.get('Architecture'), host_arch), 'Use the image built for this architecture.', **scope))

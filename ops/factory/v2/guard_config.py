@@ -2,7 +2,7 @@
 
 Enforcement at runtime:
 - The process that enforces thresholds while an experiment runs is the Python guard
-  tools/guard/guard_v5_def010.py (pin guardbridge.GuardV5SHA256). runner.py starts it as
+  tools/guard/guard_v5_def010.py (its bytes recorded in the build manifest). runner.py starts it as
   `python -I <guard> <RUNNER.json>`, so its configuration IS the stage's RUNNER.json.
 - It reads exactly GUARD_THRESHOLD_KEYS from RUNNER.json["thresholds"], plus interval_s and consecutive (15 s x 2 when live).
 - Nothing in Go enforces at runtime. guardbridge only re-checks a FINISHED guard's GUARD_STARTED thresholds
@@ -11,33 +11,32 @@ Enforcement at runtime:
   never checks them.
 
 derive() computes the thresholds a guard for one experiment stage must run with, only from:
-  - an approved release (release_proof.verify: the candidate, a separate human GO and the installed executables; artifact
-    VERIFIED), whose compiled guard identities came from the source at the release revision;
-  - an ADOPTED safety policy bound to the discovered environment (safety_policy.live_admissible), with its limits from
-    effective_limits().
+  - the build of this checkout (build_manifest.verify: the manifest of `odys setup` and the installed executables),
+    whose compiled guard identities were read from the source it was built from;
+  - the safety policy in force (safety_policy.problems), with its limits from effective_limits().
 The rules:
   - ceilings = the compiled Ceilings exactly (guardbridge rule), and they may not exceed the policy;
   - floors = max(compiled MinFloors, policy guard.floors.*);
   - wall_clock_s = policy wallclock.<stage>_max_s; startup_timeout_s / teardown_timeout_s = policy guard.*;
   - abort_wait_s / cleanup_wait_s have no layer-B limit. They are taken from the stage template, must be > 0 (guardbridge)
-    and may not exceed the policy guard.teardown_timeout_s, the adopted bound on teardown, of which both waits are a part;
+    and may not exceed the policy guard.teardown_timeout_s, the bound on teardown, of which both waits are a part;
   - interval_s / consecutive = the compiled LiveIntervalS / LiveConsecutive.
 
 Results:
 - A template whose thresholds differ from the derived ones is reported (template_conflicts); its values are never used for
   a policy-bounded key.
 - check_runner_config() checks a concrete RUNNER.json against a binding: the exact key set, equal values, interval and
-  consecutive, namespace, step, and the guard file bytes against the pin.
+  consecutive, namespace, step, and the guard file bytes against the build manifest.
 - Every result carries execution_status NOT_EXECUTION_VERIFIED. Nothing here binds the configuration or the guard bytes to
   the process that is actually exec'd (P3C).
 """
 import hashlib
 import math
 
-from . import common, release_proof, safety_policy
+from . import build_manifest, common, safety_policy
 
 SCHEMA = common.schema('guard-config-binding')
-CEILING_KEYS = release_proof.CEILING_KEYS
+CEILING_KEYS = build_manifest.CEILING_KEYS
 FLOOR_POLICY = {'disk_floor_gib': 'guard.floors.disk_free_min_gib', 'mem_available_floor_gib': 'guard.floors.mem_available_min_gib'}
 OPERATIONAL_KEYS = ('wall_clock_s', 'startup_timeout_s', 'teardown_timeout_s', 'abort_wait_s', 'cleanup_wait_s')
 GUARD_THRESHOLD_KEYS = tuple(sorted(CEILING_KEYS + tuple(FLOOR_POLICY) + OPERATIONAL_KEYS))   # exactly what guard_v5 (= v4) reads
@@ -51,32 +50,29 @@ def _num(v):
 
 
 def derive(release, policy, environment, policy_store, stage, namespace, experiment_id, step, template_thresholds=None):
-    """`release` = {candidate_path, approved_root, approval_rel, bin_dir}. Returns the stamped binding record."""
+    """`release` = {manifest_path, bin_dir} (build_manifest.release()). Returns the stamped binding record."""
     reasons, conflicts, missing = [], [], []   # missing: absent evidence (NOT_VERIFIED); any other reason is a FAILED check
+    release = release if isinstance(release, dict) else {}
     try:
-        assurance = release.get('assurance', release_proof.ASSURANCE_INDEPENDENT)
-        rv = release_proof.verify(release.get('candidate_path'), release.get('approved_root'), release.get('approval_rel'),
-                                  release.get('bin_dir'), environment=environment, assurance=assurance)
+        rv = build_manifest.verify(release.get('manifest_path'), release.get('bin_dir'))
     except Exception as e:   # noqa: BLE001 - a verifier error never verifies
-        rv = {'verdict': 'FAILED', 'checks': [], 'candidate_sha256': None, 'error': str(e)}
-    if stage == 'gate_a' and release.get('assurance', release_proof.ASSURANCE_INDEPENDENT) != release_proof.ASSURANCE_INDEPENDENT:
-        reasons.append('Gate-A is QUALIFY research: it needs the INDEPENDENT_REBUILD release, never %s' % release.get('assurance'))
+        rv = {'verdict': 'FAILED', 'checks': [], 'manifest_sha256': None, 'error': str(e)}
     cand = None
     if rv['verdict'] == 'NOT_VERIFIED':
-        missing.append('release')
+        missing.append('build')
     if rv['verdict'] != 'VERIFIED':
-        reasons.append('release artifact %s: %s' % (rv['verdict'], '; '.join(
+        reasons.append('build %s: %s' % (rv['verdict'], '; '.join(
             '%s %s' % (c['id'], c['detail']) for c in rv.get('checks', []) if c['status'] != 'VERIFIED') or rv.get('error')))
     else:
-        cand = common.read_json(release['candidate_path'])
+        cand = common.read_json(release['manifest_path'])
     try:
-        pwhy = safety_policy.live_admissible(policy, environment, policy_store) if policy is not None else ['no safety policy supplied']
+        pwhy = safety_policy.problems(policy) if policy is not None else ['no safety policy supplied']
     except Exception as e:   # noqa: BLE001
-        pwhy = ['policy verifier raised %s: %s' % (type(e).__name__, e)]
+        pwhy = ['policy check raised %s: %s' % (type(e).__name__, e)]
     if policy is None:
         missing.append('policy')
     if pwhy:
-        reasons.append('safety policy not verified for this environment: %s' % '; '.join(pwhy))
+        reasons.append('safety policy not usable: %s' % '; '.join(pwhy))
     if stage not in STAGE_WALLCLOCK:
         reasons.append('stage %r is not one of %s' % (stage, sorted(STAGE_WALLCLOCK)))
     for k, v in (('namespace', namespace), ('experiment_id', experiment_id), ('step', step)):
@@ -85,7 +81,7 @@ def derive(release, policy, environment, policy_store, stage, namespace, experim
 
     thresholds, provenance, rules = None, {}, None
     if cand is not None and not pwhy:
-        compat = release_proof.policy_compatibility(cand, policy)
+        compat = build_manifest.policy_compatibility(cand, policy)
         if compat:
             reasons += compat
         g = cand['guard']
@@ -93,11 +89,11 @@ def derive(release, policy, environment, policy_store, stage, namespace, experim
         L = safety_policy.effective_limits(policy)['limits']
         th = {}
         for k in CEILING_KEYS:
-            th[k], provenance[k] = g['compiled_ceilings'][k], 'compiled guardbridge.Ceilings (release %s)' % cand['release_id']
+            th[k], provenance[k] = g['compiled_ceilings'][k], 'compiled guardbridge.Ceilings (build %s)' % cand['build_id']
         for k, pk in FLOOR_POLICY.items():
             mf = (rules.get('min_floors') or {}).get(k)
             if not _num(mf):
-                reasons.append('compiled MinFloors.%s missing from the release candidate' % k)
+                reasons.append('compiled MinFloors.%s missing from the build manifest' % k)
                 continue
             th[k], provenance[k] = max(mf, L[pk]), 'max(compiled MinFloors %s, policy %s %s)' % (mf, pk, L[pk])
         if stage in STAGE_WALLCLOCK:
@@ -121,7 +117,7 @@ def derive(release, policy, environment, policy_store, stage, namespace, experim
         if template_thresholds is not None:
             conflicts = template_conflicts(template_thresholds, th)
         if rules.get('live_interval_s') is None or rules.get('live_consecutive') is None:
-            reasons.append('compiled live tick policy missing from the release candidate')
+            reasons.append('compiled live tick policy missing from the build manifest')
 
     if not reasons and thresholds is not None:
         verdict = 'VERIFIED'
@@ -132,15 +128,13 @@ def derive(release, policy, environment, policy_store, stage, namespace, experim
     rec = {'schema': SCHEMA, 'verdict': verdict, 'reasons': reasons,
            'execution_status': NOT_EXECUTION_VERIFIED,
            'enforced_by': {'process': 'guard_v5 (Python), started by runner.py with this stage RUNNER.json',
-                           'guard_source': release_proof.GUARD_PY,
+                           'guard_source': build_manifest.GUARD_PY,
                            'guard_pin_sha256': (cand or {}).get('guard', {}).get('pin_sha256')},
            'binding': {'experiment_id': experiment_id, 'step': step, 'namespace': namespace, 'stage': stage,
                        'environment_sha256': (environment or {}).get('content_sha256'),
                        'fingerprint': safety_policy.fingerprint(environment)},
-           'release': {'release_id': (cand or {}).get('release_id'), 'candidate_sha256': rv.get('candidate_sha256'),
-                       'artifact_verdict': rv['verdict'], 'revision': ((cand or {}).get('source') or {}).get('revision'),
-                       'assurance': rv.get('assurance') or {'required': release.get('assurance', release_proof.ASSURANCE_INDEPENDENT),
-                                                            'achieved': None, 'reduced': False}},
+           'build': {'build_id': (cand or {}).get('build_id'), 'manifest_sha256': rv.get('manifest_sha256'),
+                     'verdict': rv['verdict'], 'revision': ((cand or {}).get('source') or {}).get('revision')},
            'policy': {'policy_id': (policy or {}).get('policy_id') if isinstance(policy, dict) else None,
                       'policy_sha256': safety_policy.policy_sha256(policy) if isinstance(policy, dict) else None,
                       'status': 'VERIFIED' if not pwhy else 'NOT_VERIFIED'},

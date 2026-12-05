@@ -19,10 +19,10 @@ Two launch routes (generalization mission):
   FACTORY  factory_episode_launch(): `arena-gate factory-run` directly, with NO receipt, NO launch_v2 and NO d8lv3-tool admit.
            The actuator is admitted by direct checks instead (the Go FACTORY_EPISODE gate, arena/cmd/arena-gate/factoryrun.go):
            an F1-F6 actuator with a registered definition, its bound parameters, its target's provider kind and world service,
-           the expected world bundle, the approved executable and revision, the discovered cluster, and a maximum run taken
-           from the ADOPTED policy (wallclock.episode_max_s). Provider actuators (F07-F09: Kafka, RabbitMQ, MinIO) need an
-           explicit operator opt-in. F04 is refused unless its governed lift verifies (f04_activation). Scenarios: E2 / E5
-           (one fault), E3 (independent) and E4 (causal chain).
+           the expected world bundle, the built executable and revision, the discovered cluster, and a maximum run taken
+           from the safety policy (wallclock.episode_max_s). Provider actuators (F07-F09: Kafka, RabbitMQ, MinIO) run like the
+           others; F04 runs only as the one fault of an E2 episode. Scenarios: E2 / E5 (one fault), E3 (independent) and E4
+           (causal chain).
 Both routes bind the expected episode (F3): expected_episode() names the episode id, seed, faults and the namespace the
 executor will create (arena-<episode id>, materialize.EpisodeNamespace); launch_prep.prepare(expected=...) refuses a plan
 whose namespace or experiment argv / LAUNCH.json disagree, and the guarded backend and the verdict compare the executor's own
@@ -36,7 +36,7 @@ import json
 import os
 import re
 
-from . import common, release_proof, safety_policy
+from . import build_manifest, common, safety_policy
 
 RECEIPT_SCHEMA = 'arena.fault.qualification.receipt.v1'
 LAUNCH_SCHEMA = 'day8-live02.launch-v2.v1'
@@ -162,29 +162,21 @@ RELEASE_GATE_TOKENS = {
 }
 
 
-def brain_plane_5s_problem(value, revision):
-    """None when the BRAIN_5S choice is admissible: exactly False, or exactly True on a release listed in
-    RELEASE_BRAIN_PLANE_5S; else why."""
+def brain_plane_5s_problem(value, revision=None):
+    """None when the BRAIN_5S choice is admissible (exactly True or False: the executor of this checkout implements it)."""
     if value is not True and value is not False:
         return 'brain_plane_5s must be true or false, got %r' % (value,)
-    if value and revision not in RELEASE_BRAIN_PLANE_5S:
-        return ('%s: the installed release %s does not implement %s (the dual-cadence BRAIN_5S control); --brain-plane-5s on '
-                'needs a release listed in RELEASE_BRAIN_PLANE_5S (%s)' % (RELEASE_NOT_INSTALLED, (revision or 'UNKNOWN')[:12],
-                                                                          BRAIN_PLANE_5S_ENV, ', '.join(r[:12] for r in RELEASE_BRAIN_PLANE_5S)))
     return None
 
 
-def release_gate_problem(token, revision):
-    """None when the release with this source revision implements the pre-injection gate for the executor scenario token,
-    else the precise RELEASE_NOT_INSTALLED reason (the installed dd843a6 implements no gate)."""
-    g = RELEASE_GATE_TOKENS.get(revision or '') or {}
-    if token in GATE_SHAPES and token in g.get('tokens', ()):
+GATE_SCHEMA = 'arena.factory.pre-injection-screen.v1'
+
+
+def release_gate_problem(token, revision=None):
+    """None when the executor implements the pre-injection gate for the scenario token (E2 and E4/v11), else why."""
+    if token in GATE_SHAPES:
         return None
-    have = sorted(r[:12] for r, x in RELEASE_GATE_TOKENS.items() if token in x['tokens'])
-    return ('%s: the installed release %s does not implement the run-level pre-injection gate (%s) for %s (arena-gate '
-            'factory-run would ignore or refuse ARENA_FACTORY_PRE_INJECTION_GATE); it is implemented only by release source %s, '
-            'which is not the installed release' % (RELEASE_NOT_INSTALLED, (revision or 'UNKNOWN')[:12],
-                                                    'arena.factory.pre-injection-screen.v1', token, ', '.join(have) or 'none'))
+    return 'the run-level pre-injection gate (%s) applies only to %s, not to %s' % (GATE_SCHEMA, sorted(GATE_SHAPES), token)
 
 
 def gate_shape_problem(scenario, acts):
@@ -196,101 +188,19 @@ def gate_shape_problem(scenario, acts):
     return None
 
 
-def release_token_problem(token, revision):
-    """None when the release with this source revision implements the executor scenario token, else the precise reason."""
-    if token not in VERSIONED_SCENARIOS:
+def release_token_problem(token, revision=None):
+    """None: the executor built from this checkout implements every scenario token (E1-E5, E3/v10, E4/v11)."""
+    if token in SCENARIOS or token in VERSIONED_SCENARIOS:
         return None
-    if token in RELEASE_SCENARIO_TOKENS.get(revision or '', ()):
-        return None
-    have = sorted(r[:12] for r, t in RELEASE_SCENARIO_TOKENS.items() if token in t)
-    return ('%s: the installed release %s does not implement the executor scenario token %s (arena-gate factory-run '
-            'refuses it as an unknown scenario version); it is implemented only by release source %s, which is not the '
-            'installed release' % (RELEASE_NOT_INSTALLED, (revision or 'UNKNOWN')[:12], token, ', '.join(have) or 'none'))
-# F04: the drain is unbounded under the fixed hold (docs/day9/KNOWN-LIMITATIONS.md) unless bounded by a world lock_timeout.
-REFUSED_ACTUATORS = {'F-PG-LOCK-CONTENTION': 'F04 lock contention: SAFETY_APPROVAL_PENDING. Without a world lock_timeout its drain '
-                                             'is unbounded under the fixed hold; arena-gate factory-run implements the bounded-lock '
-                                             'lane (lock_timeout on the target datastore + operator approval), but FACTORY '
-                                             'admission keeps F04 refused until the operator adopts that lane'}
-OPERATOR_RE = re.compile(r'^[a-z][a-z0-9._-]{0,63}$')   # fault.NewOperatorOptIn
-# F04 activation (docs/factory-v2/F04-ACTIVATION-CHANGE.md; F04-BOUNDED-LOCK-LIFT-PACKAGE section 6). REFUSED_ACTUATORS stays the
-# default; F-PG-LOCK-CONTENTION leaves it only while f04_activation() verifies the operator's governed lift, re-read on every call.
+    return 'unknown executor scenario token %r' % (token,)
+# F04 (F-PG-LOCK-CONTENTION) runs as the executor's bounded-lock lane: one E2 fault whose drain arena-gate factory-run bounds
+# with a lock_timeout on the target datastore, reached through the executor's port-forward route (DEF-009): with
+# ARENA_EPISODE_PG_ROUTE empty the resolver dials the datastore ClusterIP from the host, which kind cannot route
+# (F04-LIVE-2026-11-13-R2-INVALID). Every other launch keeps the key empty.
 F04_ACTUATOR = 'F-PG-LOCK-CONTENTION'
-F04_APPROVAL_ENV = 'ARENA_FACTORY_F04_BOUNDED_LOCK_APPROVAL'   # arena-gate factoryrun.go:104 (EnvFactoryF04BoundedLockApproval)
-F04_SCENARIO = 'E2'                                           # the lift adopts ONE F04 E2 episode: no E5, no compound
-# F04-LIVE-2026-11-13-R2-INVALID: with ARENA_EPISODE_PG_ROUTE empty the executor's resolver dials the datastore ClusterIP
-# from the host (fault/live/resolver.go episodePGRoute, the forbidden host route on kind) and F04 was NOT_APPLIED ("postgres
-# unreachable"). An F04 episode uses the executor's existing route v2 (DEF-009): a loopback `kubectl port-forward
-# service/<datastore>` (liveworld.GateAPostgresDSN), released with the resolver. Every other launch keeps the key empty.
+F04_SCENARIO = 'E2'
 F04_PG_ROUTE_ENV = 'ARENA_EPISODE_PG_ROUTE'                    # fault/live.EnvEpisodePGRoute
 F04_PG_ROUTE = 'portforward'                                   # the only non-empty value episodePGRoute accepts
-# The decision header of F04-BOUNDED-LOCK-LIFT-PACKAGE section 9.2; the operator name must be one the executor accepts
-# (fault.NewOperatorOptIn operatorPattern, arena/internal/fault/registry.go:125, = OPERATOR_RE).
-F04_DECISION_RE = re.compile(r'^F04-BOUNDED-LOCK DECISION \(operator: ([^,()]+), [^()]+\)$')
-
-
-def _whole_token(token, text):
-    """token occurs in text delimited on both sides: no adjacent letter, digit, '_', '-' or '.', except a sentence-ending
-    '.' not followed by a word character (so LOCK_TIMEOUT_MS = 4000, a longer sha or ...bounded-lock.v10 never match)."""
-    return re.search(r'(?<![\w.-])%s(?![\w-]|\.\w)' % re.escape(token), text) is not None
-
-
-def f04_activation(approved_root, own_run=None):
-    """(operator, problems): the governed F04-BOUNDED-LOCK lift (f04_lift_activation) first, unchanged. Only when it refuses
-    and an in-force catalog authorization lists F04 (catalog.f04_route: same bounded-lock rule digest, budget, cooldown,
-    validity, revocation, STOP) is the authorization's approver returned instead. With no catalog authorization naming the
-    installed release, the result is exactly f04_lift_activation's. The consumed lifts are never reactivated: the lift route
-    still refuses them; the catalog counts only its own uses (own_run: the run's own catalog use after its GO)."""
-    op, why = f04_lift_activation(approved_root, own_run=own_run)
-    if not why:
-        return op, why
-    try:
-        from . import catalog
-        cop, cwhy = catalog.f04_route(approved_root, own_run=own_run)
-    except Exception as e:   # noqa: BLE001 - an unverifiable catalog route never activates F04
-        return None, why + ['catalog F04 route could not be verified: %s: %s (fail closed)' % (type(e).__name__, e)]
-    return (cop, []) if cop else (None, why + cwhy)
-
-
-def f04_lift_activation(approved_root, own_run=None):
-    """(operator, problems). problems == [] only when the F04-BOUNDED-LOCK lift verifies (rules/f04_bounded_lock.adoption, which
-    re-verifies the 0444 record, the rule module bytes, the decision / dossier / review re-hash) AND the decision it binds carries
-    exactly one section-9.2 header naming an operator the executor accepts, and names the rule sha256, LOCK_TIMEOUT_MS and the
-    edge policy it adopts. Fail closed: no store, any lift problem or any exception keeps every F04 refusal in force."""
-    if not approved_root:
-        return None, ['no lab store approved root: the F04-BOUNDED-LOCK lift cannot be verified']
-    try:
-        from .rules import f04_bounded_lock as f4, lift
-        why = list(f4.adoption(approved_root))
-        if why:
-            return None, why
-        rec, why = lift.verify(approved_root, f4.LIFT_ID, f4.FAMILY, f4.RULE_ID, f4.RULE_SHA256, os.path.abspath(f4.__file__))
-        if why:
-            return None, why
-        text = common.read_text(rec['decision']['path'])
-        heads = [m.group(1).strip() for m in (F04_DECISION_RE.match(ln.strip()) for ln in text.splitlines()) if m]
-        if len(heads) != 1:
-            return None, ['the decision the lift binds has %d "F04-BOUNDED-LOCK DECISION (operator: <name>, <UTC>)" header(s); '
-                          'exactly one is required' % len(heads)]
-        op = heads[0]
-        if not OPERATOR_RE.match(op):
-            why.append('the decision operator %r is not a name the executor accepts (%s, fault.NewOperatorOptIn)' % (op, OPERATOR_RE.pattern))
-        for label, need in (('rule sha256', f4.RULE_SHA256), ('lock timeout', 'LOCK_TIMEOUT_MS = %d' % f4.LOCK_TIMEOUT_MS),
-                            ('edge policy', f4.EDGE_POLICY_RULE)):
-            if not _whole_token(need, text):
-                why.append('the decision does not name the %s %s (as a whole token)' % (label, need))
-        if why:
-            return None, why
-        # MAJOR-1 (reviews/LIFT-F04-DRAFT-REVIEW.md): the exact decision for the installed release, its authority binding to
-        # kind-odys-factory and the lab scope, and single use (f04_governance); the token checks above stay as a first gate
-        from . import f04_governance
-        gop, why = f04_governance.static_problems(approved_root, rec, own_run=own_run)   # own_run: lifecycle after the GO
-        if why:
-            return None, why
-        if gop != op:
-            return None, ['the decision operator parses as %r and %r: refused' % (op, gop)]
-        return op, []
-    except Exception as e:   # noqa: BLE001 - an unverifiable lift never activates F04
-        return None, ['the F04-BOUNDED-LOCK lift could not be verified: %s: %s (fail closed)' % (type(e).__name__, e)]
 # arena/internal/liveworld/deploy_cli.go DiagnosticMinIOImage (the only value EnvDiagnosticMinIOImage accepts)
 DIAGNOSTIC_MINIO_IMAGE = 'cgr.dev/chainguard/minio@sha256:ad134b2dd572ae0d989d6807c3e45516cc75a34883a8021db2ff04be5d1d496a'
 NAMESPACE_PREFIX = 'arena-'        # materialize.EpisodeNamespace
@@ -401,13 +311,13 @@ def episode_launch(run_dir, candidate, actuator, scenario, stage_id, episode_id,
         'episode_id': episode_id, 'episode_seed': episode_seed, 'command': ['run', scenario, actuator],
         'arena_gate': fin('bin/arena-gate'), 'arena_gate_sha256': candidate['binaries']['arena-gate']['sha256'],
         'admit_tool': fin('bin/d8lv3-tool'), 'admit_tool_sha256': candidate['binaries']['d8lv3-tool']['sha256'],
-        'targets': fin('inputs/targets.json'), 'targets_sha256': release_proof._sha_bytes(traw),
+        'targets': fin('inputs/targets.json'), 'targets_sha256': build_manifest.sha_bytes(traw),
         'expected_binding': {'executable_sha256': candidate['binaries']['arena-gate']['sha256'], 'vcs_revision': candidate['source']['revision'],
                              'go_version': candidate['toolchain']['go_version'], 'kube_context': kube_context, 'cluster_uid': cluster_uid},
         'expected_world_bundle_sha256': expected_world_bundle_sha256, 'expected_world': targets['episode']['world'],
         'evidence_root': st, 'receipt_bundle_dir': os.path.join(st, 'receipt-bundle'),
         'roots': [root],
-        'receipts': [{'actuator': actuator, 'source_path': fin('inputs/%s.json' % actuator), 'sha256': release_proof._sha_bytes(rraw),
+        'receipts': [{'actuator': actuator, 'source_path': fin('inputs/%s.json' % actuator), 'sha256': build_manifest.sha_bytes(rraw),
                       'params': f['params'], 'attempt_id': receipt['qualification_episode_id'], 'target_ref': receipt['target_ref'],
                       'gate_service': f['service'], 'gate_slot': f.get('slot', '')}],
         'refused_receipt_dirs': [],
@@ -427,35 +337,25 @@ def episode_launch(run_dir, candidate, actuator, scenario, stage_id, episode_id,
 
 
 def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, episode_id, episode_seed, targets_path,
-                           expected_world_bundle_sha256, cluster_uid, kube_context, prometheus_url, provider_opt_in=None,
-                           experiment_options=None, experiment_options_sha256=None, approved_root=None,
+                           expected_world_bundle_sha256, cluster_uid, kube_context, prometheus_url,
+                           experiment_options=None, experiment_options_sha256=None,
                            pre_injection_gate=None, pre_injection_gate_sha256=None, brain_plane_5s=False):
     """The FACTORY experiment spec for launch_prep.prepare(guarded=True, experiment=..., expected=...): `arena-gate
-    factory-run` from the staged approved release, with no receipt. actuators: one (E2, E5) or two (E3 independent, E4
-    causal chain: cause first). Refuses (FamilyInputsRefused) anything FACTORY does not support; the Go side re-checks every
-    expectation directly before the cluster is touched. provider_opt_in: the operator who opts this episode in to its
-    provider actuator(s) (F07-F09); without it they are refused. experiment_options_sha256: the planner's pin of the sealed
-    options bytes (F02 Path B, rules/f02_path_b.py); a file that does not re-hash to it is refused. approved_root: the lab
-    store's approved root; F04 (F-PG-LOCK-CONTENTION) is refused unless f04_activation(approved_root) verifies there, and
-    then only as the one E2 fault, with ARENA_FACTORY_F04_BOUNDED_LOCK_APPROVAL=<the lift's operator>.
-    pre_injection_gate / _sha256: the planner's sealed run-level gate file and its pin (release candidate Path A,
-    rules/f02_path_a.py); refused unless the release implements the gate (release_gate_problem), the command line is one of the
-    two GATE_SHAPES, no experiment options are given (exclusive), a Prometheus URL is set and the file re-verifies
-    (executor_config.verify_gate_file). Without it nothing changes: no gate key is added to the env."""
+    factory-run` from the staged build (candidate = the build manifest record), with no receipt. actuators: one (E2, E5) or
+    two (E3 independent, E4 causal chain: cause first). Refuses (FamilyInputsRefused) anything FACTORY does not support; the
+    Go side re-checks every expectation directly before the cluster is touched. F04 (F-PG-LOCK-CONTENTION) runs only as the
+    one E2 fault, with the port-forward datastore route. experiment_options_sha256: the planner's pin of the sealed options
+    bytes; a file that does not re-hash to it is refused. pre_injection_gate / _sha256: the planner's sealed run-level gate
+    file and its pin (F02 and DC-1); refused unless the command line is one of the two GATE_SHAPES, no experiment options
+    are given (exclusive), a Prometheus URL is set and the file re-verifies (executor_config.verify_gate_file). Without it
+    nothing changes: no gate key is added to the env."""
     acts = [actuators] if isinstance(actuators, str) else list(actuators or [])
     if not acts or len(acts) != len(set(acts)):
         raise FamilyInputsRefused('actuators %r: one, or two distinct' % (acts,))
-    f04_operator = None
-    if F04_ACTUATOR in acts:
-        f04_operator, f04_why = f04_activation(approved_root)
-        if f04_why or acts != [F04_ACTUATOR] or scenario != F04_SCENARIO:
-            f04_operator = None
+    f04 = F04_ACTUATOR in acts
+    if f04 and (acts != [F04_ACTUATOR] or scenario != F04_SCENARIO):
+        raise FamilyInputsRefused('F-PG-LOCK-CONTENTION (F04) runs only as the one fault of an E2 episode (the bounded-lock lane)')
     for a in acts:
-        if a in REFUSED_ACTUATORS and not (a == F04_ACTUATOR and f04_operator):
-            raise FamilyInputsRefused('%s: %s' % (a, REFUSED_ACTUATORS[a]))
-        if a in PROVIDER_ACTUATORS and not (isinstance(provider_opt_in, str) and OPERATOR_RE.match(provider_opt_in)):
-            raise FamilyInputsRefused('%s is a provider actuator: FACTORY runs it only with an explicit operator opt-in '
-                                      '(provider_opt_in); V1 provider results do not transfer' % a)
         if a not in FACTORY_ACTUATORS and a not in PROVIDER_ACTUATORS:
             raise FamilyInputsRefused('%r is not an F1-F9 actuator' % (a,))
     if scenario not in FACTORY_SCENARIOS.get(len(acts), ()):
@@ -469,11 +369,11 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
     if not (isinstance(cluster_uid, str) and cluster_uid and isinstance(kube_context, str) and kube_context):
         raise FamilyInputsRefused('the discovered cluster uid and kube context are required')
     exe, rev = candidate['binaries']['arena-gate']['sha256'], candidate['source']['revision']
-    why = pending_build_problem(rev) or brain_plane_5s_problem(brain_plane_5s, rev)
+    why = brain_plane_5s_problem(brain_plane_5s)
     if why:
         raise FamilyInputsRefused(why)
     if not (HEX64.match(exe) and HEX40.match(rev)):
-        raise FamilyInputsRefused('the release candidate has no arena-gate digest / source revision')
+        raise FamilyInputsRefused('the build manifest has no arena-gate digest / source revision')
     try:
         max_run = safety_policy.effective_limits(policy)['limits']['wallclock.episode_max_s']
     except Exception as e:   # noqa: BLE001 - no verified bound, no run
@@ -482,15 +382,6 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
         raise FamilyInputsRefused('policy wallclock.episode_max_s %r is not a bounded positive duration' % (max_run,))
     vs = VERSIONED_SCENARIOS.get(scenario)
     if vs:
-        why = release_token_problem(scenario, rev)
-        if why and approved_root:
-            # the catalog's evidence-backed binding (catalog.RELEASE_BINDINGS) under an in-force authorization listing exactly
-            # this (token, actuators); with no catalog authorization for the installed release the refusal is unchanged
-            from . import catalog
-            cwhy = catalog.token_problem(os.path.dirname(os.path.abspath(approved_root)), scenario, acts, rev, cluster_uid)
-            why = None if cwhy is None else why
-        if why:
-            raise FamilyInputsRefused(why)
         if acts[1] != vs['second_actuator'] or acts[0] == vs['second_actuator']:
             raise FamilyInputsRefused('scenario %s needs a non-F01 first member and %s second, not %s' % (
                 scenario, vs['second_actuator'], acts))
@@ -511,7 +402,7 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
     gate_sha = None
     if pre_injection_gate or pre_injection_gate_sha256 is not None:
         from . import executor_config as ec
-        why = gate_shape_problem(scenario, acts) or release_gate_problem(scenario, rev)
+        why = gate_shape_problem(scenario, acts)
         if why:
             raise FamilyInputsRefused(why)
         if experiment_options or experiment_options_sha256 is not None:
@@ -530,7 +421,7 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
     opt_sha = None
     if experiment_options:
         with open(experiment_options, 'rb') as f:
-            opt_sha = release_proof._sha_bytes(f.read())
+            opt_sha = build_manifest.sha_bytes(f.read())
         if experiment_options_sha256 is not None and opt_sha != experiment_options_sha256:
             raise FamilyInputsRefused('the experiment options %s re-hash to %s, the plan pinned %s' % (
                 experiment_options, opt_sha, experiment_options_sha256))
@@ -555,12 +446,10 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
                 'ARENA_FACTORY_EXPECT_KUBE_CONTEXT': kube_context, 'ARENA_FACTORY_EXPECT_CLUSTER_UID': cluster_uid,
                 'ARENA_FACTORY_EXPECT_WORLD_BUNDLE_SHA256': expected_world_bundle_sha256,
                 'ARENA_FACTORY_MAX_RUN_S': str(int(max_run)),
-                'ARENA_FACTORY_PROVIDER_OPT_IN': provider_opt_in if any(a in PROVIDER_ACTUATORS for a in acts) else '',
                 'ARENA_V2_EXPERIMENT_OPTIONS': '{file:experiment-options.json}' if opt_sha else '',
                 'ARENA_V2_EXPERIMENT_OPTIONS_SHA256': opt_sha or '',
                 'PATH': '{bin_dir}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'})
-    if f04_operator:
-        env[F04_APPROVAL_ENV] = f04_operator   # only for an F04 episode whose lift verified above
+    if f04:
         env[F04_PG_ROUTE_ENV] = F04_PG_ROUTE   # F04 only (above); the empty ClusterIP route cannot reach the episode DB
     if brain_plane_5s:
         env[BRAIN_PLANE_5S_ENV] = 'on'   # sealed (verified release above); OFF adds no key, so OFF stays byte-identical
@@ -573,15 +462,13 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
         files['experiment-options.json'] = experiment_options
     if gate_sha:
         files['pre-injection-gate.json'] = pre_injection_gate
-    adm = {'gate': 'FACTORY_EPISODE', 'qualification': 'NOT_CLAIMED', 'receipts': 'NOT_USED',
-           'provider_opt_in': env['ARENA_FACTORY_PROVIDER_OPT_IN'] or None}
+    adm = {'gate': 'FACTORY_EPISODE', 'qualification': 'NOT_CLAIMED', 'receipts': 'NOT_USED'}
     if brain_plane_5s:
         adm['brain_plane_5s'] = 'on'
-    if f04_operator:
-        adm['f04_bounded_lock_approval'] = f04_operator
+    if f04:
         adm['f04_pg_route'] = F04_PG_ROUTE
     if gate_sha:
-        adm['pre_injection_gate'] = {'schema': RELEASE_GATE_TOKENS[rev]['schema'], 'sha256': gate_sha}
+        adm['pre_injection_gate'] = {'schema': GATE_SCHEMA, 'sha256': gate_sha}
     return {'experiment': {'tools': [], 'files': files,
                            'argv': ['{bin:arena-gate}', 'factory-run', scenario, episode_id, str(episode_seed)] + acts,
                            'env': env},

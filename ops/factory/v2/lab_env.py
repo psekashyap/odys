@@ -1,18 +1,13 @@
-"""FACTORY lab environment setup (odys.factory.v2.lab-env.v1): host check, scoped idempotent kind cluster lifecycle,
-offline runtime image build, observability, verification and safe teardown, for ONE dedicated disposable lab host.
+"""Kind cluster lifecycle for ODYS-owned clusters (odys.factory.v2.lab-env.v1): host check, idempotent kind cluster
+lifecycle, offline runtime image build, observability, verification and safe teardown. local_env.LocalLab drives it for
+`odys up` / `odys down`, with the cluster description (name, context, pinned node image, runtime image digest, allowed
+actions) built by local_env.new_session.
 
-  cli.py setup host        [--store S]                                    read-only host check (kernel, CPU, memory, disk,
+  cli.py setup host        [--workdir DIR]                                read-only host check (kernel, CPU, memory, disk,
                                                                           PID namespace, inotify, Docker)
-  cli.py setup scope-draft --store S --cluster NAME --image-digest D       UNFILLED infrastructure-scope draft (operator fills)
-  cli.py setup plan        --store S --scope approved/SCOPE.json            read-only: what apply would do, and why / why not
-  cli.py setup apply       --store S --scope approved/SCOPE.json [--host-inotify]
-  cli.py setup verify      --store S --scope approved/SCOPE.json            read-only: context, UID, nodes, capacity, images
-  cli.py setup teardown    --store S --scope approved/SCOPE.json            delete ONLY the ledger-managed lab cluster
   cli.py setup image-build --gomod DIR [--tag T]                            offline runtime image (Dockerfile.arena-runtime.offline)
 
-Authority. Every change needs a human, read-only (0444) APPROVE_LAB_INFRA scope record under <store>/approved/ that names the
-cluster, the pinned node image, the runtime image digest, the allowed actions and an expiry. A draft carries '<...>'
-placeholders and never verifies. Nothing here is a fault, an experiment or a campaign; it never touches the guard ceilings.
+Nothing here is a fault, an experiment or a campaign; it never touches the guard ceilings.
 
 Safety rules (enforced below):
 - only a kind cluster whose context is kind-<name> and whose API server is on loopback is ever addressed; kubectl always
@@ -33,7 +28,6 @@ import json
 import os
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -41,12 +35,9 @@ import time
 
 from . import common
 from . import store as store_mod
-from .release_proof import _unfilled
 
 SCHEMA = common.schema('lab-env')
-SCOPE_SCHEMA = common.schema('lab-infra-scope')
 LEDGER_SCHEMA = common.schema('lab-infra-ledger')
-SCOPE_DECISION = 'APPROVE_LAB_INFRA'
 ACTIONS = ('host_inotify', 'create_cluster', 'load_image', 'observability', 'teardown')
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 KIND_CONFIG_SRC = 'ops/factory/env/kind-arena-day9.yaml'
@@ -57,7 +48,6 @@ MODCACHE_MANIFEST = 'tools/build/MODCACHE-MANIFEST.sha256'
 RUNTIME_REPOSITORY = 'localhost/arena-runtime'
 NAME_RE = re.compile(r'^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$')
 DIGEST_RE = re.compile(r'^sha256:[0-9a-f]{64}$')
-ISO_Z = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')
 EXPERIMENT_NS_RE = re.compile(r'^arena-ep-')
 # Supported inotify floor (evidence-quality / capability justification, not an arbitrary number): a 3-node kind cluster
 # plus per-episode log capture exhausts the Ubuntu default of 128 instances ("too many open files", see
@@ -183,7 +173,7 @@ def apply_inotify(sh, ledger, proc='/proc'):
     return out
 
 
-# ---------------------------------------------------------------- scope (operator authority)
+# ---------------------------------------------------------------- pinned kind configuration
 def node_image(repo=REPO):
     imgs = set(re.findall(r'^\s*image:\s*(\S+)\s*$', _read(os.path.join(repo, KIND_CONFIG_SRC)) or '', re.M))
     if len(imgs) != 1:
@@ -197,79 +187,6 @@ def kind_config(name, repo=REPO):
     if not src or len(re.findall(r'^name: \S+$', src, re.M)) != 1:
         raise LabRefused('%s: expected exactly one top-level `name:`' % KIND_CONFIG_SRC)
     return re.sub(r'^name: \S+$', 'name: %s' % name, src, flags=re.M)
-
-
-def scope_draft(cluster, image_digest, repo=REPO):
-    if not NAME_RE.match(cluster or ''):
-        raise LabRefused('cluster name %r must match %s' % (cluster, NAME_RE.pattern))
-    return {'schema': SCOPE_SCHEMA, 'decision': SCOPE_DECISION, 'operator': '<your name>',
-            'operator_is_human': '<replace with JSON true>', 'approved_at': '<YYYY-MM-DDTHH:MM:SSZ>',
-            'expires_at': '<YYYY-MM-DDTHH:MM:SSZ>', 'disposable_host_acknowledged': '<replace with JSON true: this VM is a '
-            'dedicated disposable lab host>',
-            'cluster': {'name': cluster, 'context': 'kind-%s' % cluster, 'node_image': node_image(repo),
-                        'kind_config_sha256': hashlib.sha256(kind_config(cluster, repo).encode()).hexdigest()},
-            'runtime_image': {'repository': RUNTIME_REPOSITORY, 'digest': image_digest},
-            'allowed_actions': ['<choose from %s>' % ', '.join(ACTIONS)]}
-
-
-def scope_problems(scope, scope_path, store_root, now, repo=REPO):
-    why = []
-    ap, root = os.path.realpath(scope_path), os.path.realpath(os.path.join(store_root, 'approved'))
-    if not ap.startswith(root + os.sep):
-        why.append('the scope must be under %s' % root)
-    try:
-        st = os.lstat(scope_path)
-        if not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) & 0o222:
-            why.append('the scope must be a read-only (0444) regular file')
-    except OSError as e:
-        return ['scope unreadable: %s' % e]
-    if not isinstance(scope, dict):
-        return why + ['the scope is not a JSON object']
-    unf = _unfilled()(scope)
-    if unf:
-        why.append('the scope still carries draft placeholders: %s' % ', '.join(unf))
-    if scope.get('schema') != SCOPE_SCHEMA or scope.get('decision') != SCOPE_DECISION:
-        why.append('not a %s %s record' % (SCOPE_SCHEMA, SCOPE_DECISION))
-    if scope.get('operator_is_human') is not True or not scope.get('operator'):
-        why.append('a named human operator is required')
-    if scope.get('disposable_host_acknowledged') is not True:
-        why.append('the operator must acknowledge this host is a dedicated disposable lab host')
-    try:
-        if not _epoch(scope['approved_at']) <= now < _epoch(scope['expires_at']):
-            why.append('outside the scope validity %s .. %s' % (scope['approved_at'], scope['expires_at']))
-    except (KeyError, ValueError, TypeError):
-        why.append('approved_at / expires_at must be YYYY-MM-DDTHH:MM:SSZ')
-    c = scope.get('cluster') or {}
-    name = c.get('name')
-    if not NAME_RE.match(str(name or '')) or c.get('context') != 'kind-%s' % name:
-        why.append('cluster.name must be a kind name and cluster.context exactly kind-<name>')
-    else:
-        try:
-            if c.get('node_image') != node_image(repo):
-                why.append('cluster.node_image is not the repo-pinned %s' % node_image(repo))
-            if c.get('kind_config_sha256') != hashlib.sha256(kind_config(name, repo).encode()).hexdigest():
-                why.append('cluster.kind_config_sha256 is not the pinned config for %s' % name)
-        except LabRefused as e:
-            why.append(str(e))
-    ri = scope.get('runtime_image') or {}
-    if ri.get('repository') != RUNTIME_REPOSITORY or not DIGEST_RE.match(str(ri.get('digest'))):
-        why.append('runtime_image must be %s with a sha256 digest' % RUNTIME_REPOSITORY)
-    acts = scope.get('allowed_actions')
-    if not isinstance(acts, list) or not acts or any(a not in ACTIONS for a in acts):
-        why.append('allowed_actions must be a non-empty subset of %s' % list(ACTIONS))
-    return why
-
-
-def load_scope(store_root, scope_rel, now=None):
-    path = os.path.join(store_root, scope_rel)
-    try:
-        scope = common.read_json(path)
-    except (OSError, ValueError) as e:
-        raise LabRefused('scope %s unreadable: %s' % (path, e))
-    why = scope_problems(scope, path, store_root, now if now is not None else time.time())
-    if why:
-        raise LabRefused('infrastructure scope not verified: %s' % '; '.join(why))
-    return scope
 
 
 # ---------------------------------------------------------------- ledger (record every change)
@@ -661,17 +578,6 @@ def main(argv=None):
     sub = ap.add_subparsers(dest='cmd', required=True)
     h = sub.add_parser('host', help='read-only host check')
     h.add_argument('--workdir', default='.')
-    d = sub.add_parser('scope-draft', help='write an UNFILLED infrastructure-scope draft')
-    d.add_argument('--cluster', default='odys-factory')
-    d.add_argument('--image-digest', required=True)
-    d.add_argument('--out', required=True)
-    for n in ('plan', 'apply', 'verify', 'teardown'):
-        p = sub.add_parser(n)
-        p.add_argument('--store', required=True)
-        p.add_argument('--scope', required=True, help='approved/<SCOPE>.json relative to --store (0444, human)')
-        p.add_argument('--kubectl', default='kubectl')
-        if n in ('plan', 'apply'):
-            p.add_argument('--host-inotify', action='store_true', help='also raise inotify limits (scope: host_inotify)')
     ib = sub.add_parser('image-build', help='offline runtime image from the verified module cache')
     ib.add_argument('--gomod', required=True)
     ib.add_argument('--tag')
@@ -681,24 +587,10 @@ def main(argv=None):
             r = host_check(workdir=a.workdir)
             print(json.dumps(r, indent=1, sort_keys=True))
             return 0 if r['status'] == 'READY' else 3
-        if a.cmd == 'scope-draft':
-            print(common.write_once(a.out, scope_draft(a.cluster, a.image_digest), mode=0o644))
-            return 0
         if a.cmd == 'image-build':
             print(json.dumps(image_build(a.gomod, tag=a.tag), indent=1, sort_keys=True))
             return 0
-        lab = Lab(a.store, load_scope(a.store, a.scope), kubectl=a.kubectl)
-        if a.cmd == 'plan':
-            r = lab.plan(a.host_inotify)
-        elif a.cmd == 'apply':
-            r = lab.apply(a.host_inotify)
-        elif a.cmd == 'verify':
-            r = lab.verify()
-        else:
-            r = lab.teardown()
-        print(json.dumps(r, indent=1, sort_keys=True, default=str))
-        ok = r.get('status') in ('OK', 'VERIFIED', 'DELETED', 'ALREADY_ABSENT') or (a.cmd == 'apply' and r['verify']['status'] == 'VERIFIED')
-        return 0 if ok else 3
+        return 2
     except LabRefused as e:
         print('REFUSED: %s' % e, file=sys.stderr)
         return 3

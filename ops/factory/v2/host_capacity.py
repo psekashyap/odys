@@ -23,21 +23,15 @@ Admission (fail closed; NOT_VERIFIED when evidence is missing):
                 settle_min_samples samples spanning settle_s, waiting at most max_hold_s (the V1 host gate, now in V2).
 Episodes stay sequential: the single-writer lock and the namespace check refuse concurrency; nothing here relaxes them.
 
-First world on a store with no capacity history (no calibration can exist before the first valid episode, and admission
-needs a calibration): the operator may write ONE explicit bootstrap record (`bootstrap` below, capacity/bootstrap/).
-It replaces only the missing per-service model, by the world's own requested memory, for a store that has never held a
-calibration file. It is bound to the cluster and the adopted safety profile, limited in world size and in time, admits
-ONE launch (the runner GO records its use under the seed lock, write-once in capacity/bootstrap-use/; from then on it
-admits no world and refuses every further GO), is dead after a run that leaves a capacity measurement, and it lowers no
-budget: the OOM budget, the guard floor, the physical CPU bound and the policy's disk floor are checked against the
-measured host, and nothing the operator states overrides a failed one. A store with any calibration file is never judged by it.
+First world on a store with no capacity history (no calibration can exist before the first valid episode): the world is
+admitted by its own requested memory multiplied by UNCERTAINTY (the per-service model is missing, so the request is
+inflated, never trusted as is), and by its requested CPU against the physical CPUs. Nothing is asked of anyone; nothing
+is lowered: the OOM budget, the guard floor, the balloon rule, the physical CPU bound and the policy's disk floor are
+checked against the measured host exactly as for a calibrated store. The first valid episode writes the calibration
+that every later admission uses.
 """
-import argparse
-import calendar
 import json
 import os
-import re
-import sys
 import time
 
 from . import common, safety_policy
@@ -56,19 +50,9 @@ EXTRAPOLATION_FACTOR = 1.25   # beyond this multiple of the largest calibrated w
 # workers 0.03 each; rounded up. Physical CPUs are counted ONCE (kind nodes all report the whole host).
 HOST_IDLE_CPU_MILLI = 500        # partial measurements of ineligible runs: evidence only, never admission
 VERIFIED, REFUSED, NOT_VERIFIED = 'VERIFIED', 'REFUSED', 'NOT_VERIFIED'
-BOOTSTRAP_SCHEMA = common.schema('host-capacity-bootstrap')
-BOOTSTRAP_DIR = 'capacity/bootstrap'
-BOOTSTRAP_USE_DIR = 'capacity/bootstrap-use'   # <record content_sha256>.json: the record's one launch (write-once)
-BOOTSTRAP_MAX_TTL_S = 24 * 3600   # a first-world record is a decision for one session, not a standing permission
-BOOTSTRAP_BASIS = 'FIRST_WORLD_BOOTSTRAP'
-BOOTSTRAP_STATEMENT = ('No valid episode has calibrated this store. I ask that the first world be admitted by its requested '
-                       'memory against the measured host, with every floor in force.')
-BOOTSTRAP_KEYS = frozenset(('schema', 'statement', 'operator', 'cluster_uid', 'policy_id', 'policy_sha256', 'services_max',
-                            'created_at', 'expires_at', 'prior_diagnostics', 'content_sha256'))
-_UTC = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')
+FIRST_WORLD_BASIS = 'FIRST_WORLD_REQUESTED_MEMORY'
 
 
-# ---------------------------------------------------------------- probe
 def _meminfo(path='/proc/meminfo'):
     out = {}
     with open(path) as f:
@@ -267,13 +251,7 @@ def model(calibration):
                                               'largest_excursion_gib': max(exc) if exc else 0.0}
 
 
-# ---------------------------------------------------------------- first-world bootstrap (no capacity history)
-def _epoch(at):
-    if not (isinstance(at, str) and _UTC.match(at)):
-        raise ValueError('%r is not a UTC time such as 2026-01-31T12:00:00Z' % (at,))
-    return calendar.timegm(time.strptime(at, '%Y-%m-%dT%H:%M:%SZ'))
-
-
+# ---------------------------------------------------------------- first world (no capacity history)
 def _names(store_root, rel):
     """The records in a directory: a writer's hidden temporary file (common.write_bytes_once) is never one."""
     try:
@@ -282,173 +260,23 @@ def _names(store_root, rel):
         return []
 
 
-def _use_path(store_root, doc):
-    return os.path.join(store_root, BOOTSTRAP_USE_DIR, '%s.json' % doc['content_sha256'])
-
-
 def has_history(store_root):
     """Whether this store has ever held a calibration file (current or a kept version), whatever its content."""
     return any(x.startswith('CALIBRATION.') for x in _names(store_root, 'capacity'))
 
 
-def bootstrap_problems(doc, policy=None, store_root=None, now=None):
-    """Reasons a bootstrap record is not in force ([] = in force). With policy / store_root / now it is also judged against
-    the adopted profile, the store's diagnostic measurements and the clock; without them only its form is judged."""
-    if not isinstance(doc, dict):
-        return ['the record is not a JSON object']
-    why = []
-    if set(doc) != BOOTSTRAP_KEYS:
-        why.append('keys differ from the schema (missing %s, unknown %s)' % (sorted(BOOTSTRAP_KEYS - set(doc)), sorted(set(doc) - BOOTSTRAP_KEYS)))
-        return why
-    if doc['schema'] != BOOTSTRAP_SCHEMA:
-        why.append('schema %r' % (doc['schema'],))
-    if doc['statement'] != BOOTSTRAP_STATEMENT:
-        why.append('the statement is not the required one')
-    for k in ('operator', 'cluster_uid', 'policy_id'):
-        if not (isinstance(doc[k], str) and doc[k].strip() and doc[k] == doc[k].strip()):
-            why.append('%s is empty' % k)
-    if not (isinstance(doc['policy_sha256'], str) and re.match(r'^[0-9a-f]{64}$', doc['policy_sha256'])):
-        why.append('policy_sha256 is not a sha256')
-    if type(doc['services_max']) is not int or doc['services_max'] < 1:
-        why.append('services_max is not a positive integer')
-    pd = doc['prior_diagnostics']
-    if not (isinstance(pd, list) and all(isinstance(x, str) for x in pd) and pd == sorted(set(pd))):
-        why.append('prior_diagnostics is not a sorted list of distinct names')
-    if common.sha256_obj({k: v for k, v in doc.items() if k != 'content_sha256'}) != doc['content_sha256']:
-        why.append('content_sha256 does not match the record')
-    try:
-        t0, t1 = _epoch(doc['created_at']), _epoch(doc['expires_at'])
-        if not 0 < t1 - t0 <= BOOTSTRAP_MAX_TTL_S:
-            why.append('the validity is not within (0, %d] seconds' % BOOTSTRAP_MAX_TTL_S)
-    except ValueError as e:
-        t0 = t1 = None
-        why.append(str(e))
-    if why:
-        return why
-    if now is not None and not t0 <= now < t1:
-        why.append('not in force now (valid %s to %s)' % (doc['created_at'], doc['expires_at']))
-    if policy is not None:
-        env = policy.get('environment') or {}
-        if not env.get('cluster_uid') or doc['cluster_uid'] != env.get('cluster_uid'):
-            why.append('bound to cluster %s, the adopted profile is bound to %s' % (doc['cluster_uid'], env.get('cluster_uid')))
-        if doc['policy_id'] != policy.get('policy_id') or doc['policy_sha256'] != safety_policy.policy_sha256(policy):
-            why.append('bound to another safety profile than the adopted one')
-    if store_root is not None:
-        have = _names(store_root, DIAGNOSTIC_DIR)
-        if have != pd:
-            why.append('a run has left a capacity measurement since this record was written (%s): a first-world record '
-                       'admits no world after that' % ', '.join(sorted(set(have) ^ set(pd))))
-        if os.path.lexists(_use_path(store_root, doc)):
-            why.append('it has had its one launch (%s): further worlds need a calibration from a measured run'
-                       % os.path.relpath(_use_path(store_root, doc), store_root))
-    return why
-
-
-def load_bootstrap(store_root, policy, now=None):
-    """(record with path and sha256, None) for the ONE bootstrap record in force, else (None, reason). Every record in
-    capacity/bootstrap must be readable and well formed, and at most one may be in force: anything else is refused."""
-    now = time.time() if now is None else now
-    d = os.path.join(store_root, BOOTSTRAP_DIR)
-    names = _names(store_root, BOOTSTRAP_DIR)
-    if not names:
-        return None, 'no first-world bootstrap record'
-    in_force, expired, other = [], 0, []
-    for n in names:
-        p = os.path.join(d, n)
-        try:
-            if os.path.islink(p) or not os.path.isfile(p):
-                raise ValueError('not a regular file')
-            doc = common.read_json(p)
-        except (OSError, ValueError) as e:
-            return None, 'bootstrap record %s cannot be read (%s): refused while it is there' % (n, e)
-        form = bootstrap_problems(doc)
-        if form:
-            return None, 'bootstrap record %s is malformed (%s): refused while it is there' % (n, '; '.join(form))
-        if now >= _epoch(doc['expires_at']):
-            expired += 1
-            continue
-        why = bootstrap_problems(doc, policy, store_root, now)
-        if why:
-            other.append('%s: %s' % (n, '; '.join(why)))
-        else:
-            in_force.append(dict(doc, path=p, sha256=common.sha256_file(p)))
-    if len(in_force) > 1:
-        return None, 'ambiguous: %d bootstrap records are in force (%s)' % (len(in_force), ', '.join(os.path.basename(x['path']) for x in in_force))
-    if other:
-        return None, 'bootstrap record not in force: ' + ' | '.join(other)
-    if not in_force:
-        return None, 'the first-world bootstrap record has expired (%d record(s))' % expired
-    return in_force[0], None
-
-
-def bootstrap(store_root, policy, operator, services_max, ttl_s=4 * 3600, now=None):
-    """Write the operator's first-world record (write-once) and return (path, record). Refused when the store has a
-    capacity history, when another record is still unexpired, or when a value is out of range. It admits nothing by
-    itself: admit() still measures the host for every world."""
-    now = int(time.time() if now is None else now)
-    if has_history(store_root):
-        raise ValueError('this store has a capacity history (capacity/CALIBRATION.*): a first-world record does not apply')
-    if type(ttl_s) is not int or not 0 < ttl_s <= BOOTSTRAP_MAX_TTL_S:
-        raise ValueError('ttl must be within (0, %d] seconds' % BOOTSTRAP_MAX_TTL_S)
-    d = os.path.join(store_root, BOOTSTRAP_DIR)
-    for n in _names(store_root, BOOTSTRAP_DIR):
-        old = common.read_json(os.path.join(d, n))
-        if bootstrap_problems(old) or now < _epoch(old['expires_at']):
-            raise ValueError('bootstrap record %s is malformed or not yet expired: a second record would be ambiguous' % n)
-    utc = lambda t: time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(t))   # noqa: E731
-    doc = {'schema': BOOTSTRAP_SCHEMA, 'statement': BOOTSTRAP_STATEMENT, 'operator': operator,
-           'cluster_uid': (policy.get('environment') or {}).get('cluster_uid'), 'policy_id': policy.get('policy_id'),
-           'policy_sha256': safety_policy.policy_sha256(policy), 'services_max': services_max,
-           'created_at': utc(now), 'expires_at': utc(now + ttl_s), 'prior_diagnostics': _names(store_root, DIAGNOSTIC_DIR)}
-    doc['content_sha256'] = common.sha256_obj(doc)
-    why = bootstrap_problems(doc, policy, store_root, now)
-    if why:
-        raise ValueError('; '.join(why))
-    os.makedirs(d, mode=0o700, exist_ok=True)
-    p = os.path.join(d, 'BOOTSTRAP-%s.json' % time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(now)))
-    common.write_once(p, doc, mode=0o444)
-    return p, doc
-
-
-def record_bootstrap_use(store_root, policy, plan_path, episode_id, now=None):
-    """The ONE launch of the first-world record in force, recorded at the runner GO before any other use, seed
-    consumption and the GO file (like the F04 lift use): write-once, so of several concurrent uses exactly one succeeds
-    and the others raise FileExistsError. Raises ValueError when no record is in force (used, expired or replaced since
-    the preflight): the GO is refused. None when the store has a calibration history or no record: its preflight decides."""
-    if has_history(store_root) or not _names(store_root, BOOTSTRAP_DIR):
-        return None
-    now = time.time() if now is None else now
-    b, why = load_bootstrap(store_root, policy, now)
-    if b is None:
-        raise ValueError(why)
-    p = _use_path(store_root, b)
-    os.makedirs(os.path.dirname(p), mode=0o700, exist_ok=True)
-    doc = {'schema': common.schema('host-capacity-bootstrap-use'), 'record': os.path.basename(b['path']), 'record_sha256': b['sha256'],
-           'episode_id': episode_id, 'plan_path': os.path.abspath(plan_path),
-           'used_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now)),
-           'note': 'written at the runner GO: this first-world record has had its one launch, whatever the episode outcome'}
-    return {'path': p, 'sha256': common.write_once(p, doc, mode=0o444)}
-
-
 def _admit_first_world(rec, services, policy, store_root, host, lim, floor, accept_balloon_risk, requested_memory_mib,
                        requested_cpu_milli, now):
-    """The verdict for a store with no capacity history. The record only stands in for the missing per-service model;
-    every quantity compared below is measured (host) or the world's own request, and no acceptance overrides a deficit."""
-    no_cal = 'no calibration evidence for this host: capacity cannot be admitted'
-    b, why = load_bootstrap(store_root, policy, now)
-    if b is None:
-        return dict(rec, status=NOT_VERIFIED, reason='%s (%s). Before the first valid episode an operator may write a '
-                    'first-world record: python3 -m v2.host_capacity bootstrap --help' % (no_cal, why))
-    rec = dict(rec, basis=BOOTSTRAP_BASIS, bootstrap={'path': b['path'], 'sha256': b['sha256'], 'operator': b['operator'],
-                                                       'services_max': b['services_max'], 'expires_at': b['expires_at']})
+    """The verdict for a store with no capacity history: the world's requested memory x UNCERTAINTY stands in for the
+    missing per-service model; every other quantity is measured (host), and no acceptance overrides a deficit."""
+    rec = dict(rec, basis=FIRST_WORLD_BASIS, uncertainty=UNCERTAINTY)
     ok = lambda v: type(v) in (int, float) and v == v and v >= 0   # noqa: E731 - a measured, finite, non-negative number
     missing = [k for k in ('mem_available_gib', 'cpus', 'disk_free_gib') if not ok(host.get(k))]
     if missing or not isinstance(host.get('balloon_present'), bool):
         return dict(rec, status=NOT_VERIFIED, reason='first-world admission needs a measured host: no usable %s'
                     % ', '.join(missing or ['balloon_present']))
-    if type(services) is not int or services < 1 or services > b['services_max']:
-        return dict(rec, status=REFUSED, reason='the first-world record covers at most %d services, this world has %r'
-                    % (b['services_max'], services))
+    if type(services) is not int or services < 1:
+        return dict(rec, status=REFUSED, reason='the world has no services (%r)' % (services,))
     if not (ok(requested_memory_mib) and requested_memory_mib > 0 and ok(requested_cpu_milli) and requested_cpu_milli > 0):
         return dict(rec, status=NOT_VERIFIED, reason='first-world admission needs the world\'s requested memory and CPU: '
                     'without a calibration they are the only bound on its footprint')
@@ -464,20 +292,20 @@ def _admit_first_world(rec, services, policy, store_root, host, lim, floor, acce
     if host['disk_free_gib'] < disk_min:
         return dict(rec, status=REFUSED, reason='disk free %.1f GiB is below the host-gate floor %.0f GiB'
                     % (host['disk_free_gib'], disk_min))
-    world, avail = round(requested_memory_mib / 1024.0, 2), host['mem_available_gib']
+    world, avail = round(UNCERTAINTY * requested_memory_mib / 1024.0, 2), host['mem_available_gib']
     rec.update(world_projected_gib=world, balloon_reserve_gib=0.0, mem_available_gib=round(avail, 2),
                oom_budget_gib=round(avail - world - HARD_RESERVE_GIB, 2), completion_budget_gib=round(avail - world - floor, 2))
     if rec['oom_budget_gib'] < 0:
-        return dict(rec, status=REFUSED, reason='modelled OOM risk: the requested world (%.1f GiB) plus %.0f GiB reserve exceeds '
-                    'MemAvailable %.1f GiB' % (world, HARD_RESERVE_GIB, avail))
+        return dict(rec, status=REFUSED, reason='modelled OOM risk: the requested world x %.1f (%.1f GiB) plus %.0f GiB reserve '
+                    'exceeds MemAvailable %.1f GiB' % (UNCERTAINTY, world, HARD_RESERVE_GIB, avail))
     if rec['completion_budget_gib'] < 0:   # no balloon is involved in this deficit, so there is nothing an operator could accept
         return dict(rec, status=REFUSED, reason='the requested world (%.1f GiB) would take MemAvailable %.1f GiB below the '
                     '%.0f GiB guard floor: the guard would abort it' % (world, avail, floor))
     if host['balloon_present']:
         rec['risk'] = 'BALLOON_ABORT_RISK_ACCEPTED'
-    return dict(rec, status=VERIFIED, reason='first world, admitted by its requested memory %.1f GiB (no calibration yet): OOM '
-                'budget %.1f GiB, completion budget %.1f GiB with the %.0f GiB guard floor kept; operator record %s'
-                % (world, rec['oom_budget_gib'], rec['completion_budget_gib'], floor, os.path.basename(b['path'])))
+    return dict(rec, status=VERIFIED, reason='first world, admitted by its requested memory x %.1f = %.1f GiB (no calibration '
+                'yet): OOM budget %.1f GiB, completion budget %.1f GiB with the %.0f GiB guard floor kept'
+                % (UNCERTAINTY, world, rec['oom_budget_gib'], rec['completion_budget_gib'], floor))
 
 
 # ---------------------------------------------------------------- admission
@@ -586,32 +414,17 @@ def host_gate(policy, probe_fn=probe, sleep=time.sleep, clock=time.monotonic, on
 
 # ---------------------------------------------------------------- operator command
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog='python3 -m v2.host_capacity', allow_abbrev=False,
-                                 description='First-world capacity record for a store with no capacity history.')
-    sub = ap.add_subparsers(dest='cmd', required=True)
-    b = sub.add_parser('bootstrap', help='write the first-world record (write-once); it admits nothing by itself')
-    b.add_argument('--store', required=True, help='the Factory store of this lab')
-    b.add_argument('--policy', required=True, help='the ADOPTED safety profile of this cluster (JSON)')
-    b.add_argument('--operator', required=True, help='who takes this decision')
-    b.add_argument('--services-max', required=True, type=int, help='the largest world, in services, this record covers')
-    b.add_argument('--ttl-hours', type=int, default=4, help='validity, 1 to 24 hours (default 4)')
-    b.add_argument('--i-state', required=True, metavar='STATEMENT', help='exactly: %s' % BOOTSTRAP_STATEMENT.replace('%', '%%'))
-    a = ap.parse_args(argv)
-    if a.i_state != BOOTSTRAP_STATEMENT:
-        print('refused: --i-state must be exactly: %s' % BOOTSTRAP_STATEMENT, file=sys.stderr)
-        return 2
-    try:
-        policy = common.read_json(a.policy)
-        if policy.get('status') != 'ADOPTED':
-            raise ValueError('the safety profile is %s, not ADOPTED' % policy.get('status'))
-        path, doc = bootstrap(a.store, policy, a.operator.strip(), a.services_max, ttl_s=a.ttl_hours * 3600)
-    except (OSError, ValueError, KeyError, AttributeError) as e:
-        print('refused: %s' % e, file=sys.stderr)
-        return 2
-    print(json.dumps({'record': path, 'sha256': common.sha256_file(path), 'expires_at': doc['expires_at'],
-                      'cluster_uid': doc['cluster_uid'], 'services_max': doc['services_max']}, sort_keys=True))
+    """Print the host probe and the capacity model of a store (read-only)."""
+    import sys
+    argv = sys.argv[1:] if argv is None else argv
+    store = argv[0] if argv else None
+    out = {'host': probe()}
+    if store:
+        out['model'] = model(effective_calibration(store))[2]
+        out['has_history'] = has_history(store)
+    print(json.dumps(out, indent=1, sort_keys=True, default=str))
     return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    raise SystemExit(main())

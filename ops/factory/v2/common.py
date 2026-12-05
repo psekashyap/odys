@@ -27,6 +27,15 @@ def sha256_obj(obj):
     return hashlib.sha256(canonical(obj)).hexdigest()
 
 
+def unfilled(x, path='GO'):
+    """Paths of draft placeholders ('<...>' strings) left in a record (moved from ops/factory/release)."""
+    if isinstance(x, dict):
+        return [p for k, v in x.items() for p in unfilled(v, '%s.%s' % (path, k))]
+    if isinstance(x, list):
+        return [p for i, v in enumerate(x) for p in unfilled(v, '%s[%d]' % (path, i))]
+    return [path] if isinstance(x, str) and x.lstrip().startswith('<') else []
+
+
 def sha256_file(path):
     h = hashlib.sha256()
     with open(path, 'rb') as f:

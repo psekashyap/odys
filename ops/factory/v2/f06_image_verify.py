@@ -8,15 +8,15 @@ public repository): the same two record schemas, checked by the same consumers.
   python3 -I -B ops/factory/v2/f06_image_verify.py nodes  --store STORE --context CTX [--kubectl K] [--kubeconfig F]
 
 The producer of the two records that planner.f06_problems, the qualification driver (qual_driver_v6_def010.py) and the
-F06 GO read: <store>/f06/IMAGE-VERIFY.json and <store>/f06/NODES-VERIFY.json. It builds nothing, loads nothing and
-writes nothing to a cluster or to Docker; the operator builds the image from arena/Dockerfile.bad-deploy-v1 and loads it
-onto the nodes first (live steps). A record is written only when every check passes, exactly once (common.write_once:
+F06 admission read: <store>/f06/IMAGE-VERIFY.json and <store>/f06/NODES-VERIFY.json. It builds nothing, loads nothing
+and writes nothing to a cluster or to Docker; world_images.prepare_f06 builds the image from arena/Dockerfile.bad-deploy-v1
+and loads it onto the nodes first, then calls it. A record is written only when every check passes, exactly once (common.write_once:
 an existing record is never replaced), so a record of this tool is evidence of what it observed, never a declaration.
 
 images: the identity predicate of arena/Dockerfile.bad-deploy-v1, from `docker image inspect` and `docker image
 history` of the two local images:
-  - the good image is the pinned one (its image ID is the digest of --good-image) and carries the release revision
-    label of the store's installed release (<store>/releases/CANDIDATE.json source.revision);
+  - the good image is the pinned one (its image ID is the digest of --good-image) and carries the revision label of
+    the build of this checkout (build_manifest source.revision);
   - the bad image is another image ID, with rootfs layers identical to the good image's;
   - env(bad) == env(good) + [ARENA_DEPLOY_VARIANT=bad-v1]; labels(bad) == labels(good) + {arena.aiops/deploy-variant:
     bad-v1} (so the same revision label);
@@ -65,15 +65,15 @@ def record_paths(store):
     return d, os.path.join(d, 'IMAGE-VERIFY.json'), os.path.join(d, 'NODES-VERIFY.json')
 
 
-def release_revision(store):
-    """The source revision of the store's installed release (the revision the bad image must be built from)."""
+def release_revision(store, build_home=None):
+    """The source revision of the build of this checkout (`odys setup`, build_manifest), which the bad image is built from."""
+    from v2 import build_manifest
     try:
-        cand = common.read_json(os.path.join(store, 'releases', 'CANDIDATE.json'))
-        rev = (cand.get('source') or {}).get('revision')
-    except (OSError, ValueError, AttributeError) as e:
-        raise Refused('no readable installed release in %s (releases/CANDIDATE.json): %s' % (store, e))
+        rev = (build_manifest.load(build_manifest.paths(build_home)['manifest']).get('source') or {}).get('revision')
+    except (build_manifest.BuildRefused, OSError, ValueError, AttributeError) as e:
+        raise Refused('no readable build manifest (`odys setup`): %s' % e)
     if not isinstance(rev, str) or not REVISION.match(rev):
-        raise Refused('the installed release names no 40-hex source revision (%r)' % (rev,))
+        raise Refused('the build manifest names no 40-hex source revision (%r)' % (rev,))
     return rev
 
 
@@ -115,7 +115,7 @@ def image_checks(good_image, revision, good, bad, good_hist, bad_hist):
     add('good_pinned', bool(m) and good.get('Id') == m.group(2),
         'good image ID %s, pinned %s' % (good.get('Id'), m.group(2) if m else '(not a <repo>@sha256:<64 hex> reference)'))
     add('good_revision', gl.get(REVISION_LABEL) == revision,
-        'good image revision label %r, installed release %s' % (gl.get(REVISION_LABEL), revision))
+        'good image revision label %r, build revision %s' % (gl.get(REVISION_LABEL), revision))
     add('bad_distinct', isinstance(bad.get('Id'), str) and re.match(r'^sha256:[0-9a-f]{64}$', bad['Id']) is not None
         and bad.get('Id') != good.get('Id'), 'bad image ID %s, good %s' % (bad.get('Id'), good.get('Id')))
     gls, bls = (good.get('RootFS') or {}).get('Layers') or [], (bad.get('RootFS') or {}).get('Layers') or []

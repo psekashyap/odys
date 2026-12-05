@@ -27,8 +27,9 @@ world exists); a seed already consumed by any run is skipped; the FIRST candidat
     TRAFFIC_SHARE of the guard queue ceiling and drained within the recovery grace; the target carries enough executed
     traffic for its effect to be observable (MIN_TARGET_OPS in the fault window)
   7 physical-host capacity admits the world (host_capacity.admit) with SELECTION_MARGIN_GIB less memory than now
-Provider families (F07 Kafka, F08 RabbitMQ, F09 MinIO: IMPLEMENTED_UNVERIFIED actuators) are offered only when the operator
-names themselves as the provider opt-in for this invocation (--provider-opt-in <name>); nothing here supplies one.
+Every scenario in OFFERED is offered (the nine families and five compounds); a scenario is refused only by its own safety
+or contract rule (F06 without its verified bad image on every node, a compound contract hold), never by a record.
+The world regime and the profile follow the run profile (RUN_PROFILES; `odys run --profile`).
 """
 import contextlib
 import copy
@@ -42,8 +43,8 @@ import tempfile
 import threading
 import time
 
-from . import campaign as cm, common, families as fam, family_inputs as fi, host_capacity as hc, profile as prof, safety_policy, spec as specmod
-from .rules import f02_lane, f02_mta1, f02_path_a, f02_path_b, f04_bounded_lock
+from . import build_manifest, campaign as cm, common, families as fam, family_inputs as fi, host_capacity as hc, profile as prof, safety_policy, spec as specmod
+from .rules import f02_screen, f04_bounded_lock
 
 SCHEMA = common.schema('factory-planner')
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
@@ -70,12 +71,12 @@ FAMILIES = {
             'provider': True, 'technology': 'queue.amqp'},
     'F09': {'fact': 'MINIO_LATENCY', 'actuator': 'F-MINIO-LATENCY', 'kind': 'minio', 'params': {'latency_ms': 300},
             'latency_param': 'latency_ms', 'provider': True, 'technology': 'objectstore.s3'},
-    # F02: the LOWEST V1 ladder rung (conservative); held by F02-MTA-1 (offer_problem), L2-screened in-episode by the executor
+    # F02: the LOWEST V1 ladder rung (conservative); screened in-episode by the executor's pre-injection gate (rules/f02_screen)
     'F02': {'fact': 'LATENCY_DEGRADATION', 'actuator': 'F-SERVICE-LATENCY', 'kind': 'workload_control', 'params': {'latency_ms': 100},
-            'latency_param': 'latency_ms', 'hold': 'F02-MTA-1'},
+            'latency_param': 'latency_ms'},
     # F04: one row, the E2 TTL, a world lock_timeout on every postgres datastore of the target (rules/f04_bounded_lock.py)
     'F04': {'fact': 'DB_LOCK_CONTENTION', 'actuator': 'F-PG-LOCK-CONTENTION', 'kind': 'postgresql',
-            'params': {'hold_ms': f04_bounded_lock.HOLD_MS, 'lock_rows': f04_bounded_lock.LOCK_ROWS}, 'hold': 'F04-BOUNDED-LOCK',
+            'params': {'hold_ms': f04_bounded_lock.HOLD_MS, 'lock_rows': f04_bounded_lock.LOCK_ROWS},
             # families.py F04 requires db.postgres: the target's PostgreSQL datastore is a fact of the generated world
             # (factory-plan DB_LOCK_CONTENTION target fact), attached as technology_evidence like F05's cache.redis
             'technology': 'db.postgres'},
@@ -85,7 +86,6 @@ FAMILIES = {
 }
 LIVE_VERIFIED_FAMILIES = ('F01', 'F03')   # sealed VALID/OBSERVED/CLEAN episodes on this lab (odys factory status)
 UNVERIFIED_TRAFFIC_SHARE = 0.5             # tighter projected-load budget for every family never live-verified here
-NOT_OFFERED = {}   # every registered family is now judged by offer_problem from its governing evidence (holds, records, opt-ins)
 F06_DIR = 'f06'    # <store>/f06/IMAGE-VERIFY.json and NODES-VERIFY.json (ops/factory/v2/f06_image_verify.py outputs)
 F06_RECIPE = os.path.join(REPO, 'arena', 'Dockerfile.bad-deploy-v1')
 F06_VARIANT = 'bad-v1'
@@ -138,14 +138,30 @@ COMPOUNDS = {
                'distinct': True, 'supersedes': 'V2-DC-2:F03>F01/v1'},
     'QW-1v2': {'id': 'V2-QW-1:F07>F01/v2', 'scenario': 'E4/v11', 'relationship': 'causal_chain', 'members': ('F07', 'F01'),
                'supersedes': 'V2-QW-1:F07>F01/v1'},
-    # DC-1 v2 (release candidate Path A af2ad14, rules/f02_path_a.py): the E4/v11 causal chain F02 > F01 behind the run-level
-    # pre-injection gate. Offered only when the installed release implements the gate for E4/v11
-    # (family_inputs.release_gate_problem: dd843a6 does not -> RELEASE_NOT_INSTALLED), DC-1 v2 is adopted (decision point D-2)
-    # and the Path A lane is CLOSED; worlds whose D-2 pre-sign B_pred x A x K x stress >= ceiling are skipped offline
-    # (failure_retry_bound, the release's K). The v1 entry DC-1 stays as it is (refused) and is never re-credited.
-    'DC-1v2': {'id': f02_path_a.DC1_ID, 'scenario': 'E4/v11', 'relationship': 'causal_chain', 'members': ('F02', 'F01'),
-               'distinct': True, 'supersedes': f02_path_a.DC1_SUPERSEDES, 'gate': True},
+    # DC-1 v2: the E4/v11 causal chain F02 > F01 behind the run-level pre-injection gate (rules/f02_screen); worlds whose
+    # pre-sign B_pred x A x K x stress >= ceiling are skipped offline (failure_retry_bound, the executor's K). The v1 entry
+    # DC-1 stays as it is (not offered) and is never re-credited.
+    'DC-1v2': {'id': f02_screen.DC1_ID, 'scenario': 'E4/v11', 'relationship': 'causal_chain', 'members': ('F02', 'F01'),
+               'distinct': True, 'supersedes': f02_screen.DC1_SUPERSEDES, 'gate': True},
 }
+# What `odys run` offers: the nine families and the current version of each compound. The superseded v1 compounds stay
+# registered (their sealed evidence keeps its identity) but are not offered.
+OFFERED_FAMILIES = ('F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07', 'F08', 'F09')
+OFFERED_COMPOUNDS = ('DC-1v2', 'DC-2v2', 'IC-1', 'IC-2v2', 'QW-1v2')
+OFFERED = OFFERED_FAMILIES + OFFERED_COMPOUNDS
+# `odys run --profile`: (profile id in profiles/, worldgen regime). large-sparse has no envelope of its own; it is judged
+# under the large-dense envelope, an upper bound (large_sparse worlds have 80-150 services, large_dense 120-200).
+RUN_PROFILES = {'small-sparse': ('small-sparse', 'small_sparse'), 'medium': ('medium-mixed', 'medium_mixed'),
+                'large-sparse': ('large-dense', 'large_sparse'), 'large-dense': ('large-dense', 'large_dense')}
+DEFAULT_RUN_PROFILE = 'small-sparse'
+
+
+def run_profile(name=None):
+    """(profile id, worldgen regime) for an `odys run --profile` name; raises PlannerRefused for an unknown one."""
+    name = name or DEFAULT_RUN_PROFILE
+    if name not in RUN_PROFILES:
+        raise PlannerRefused('unknown profile %r (one of %s)' % (name, ', '.join(RUN_PROFILES)))
+    return RUN_PROFILES[name]
 
 
 def scenario_shape(compound):
@@ -153,12 +169,17 @@ def scenario_shape(compound):
     return COMPOUNDS[compound]['scenario'].split('/', 1)[0]
 
 
-def installed_release_revision(store_root):
-    """The source revision of the lab's installed release candidate (<store>/releases/CANDIDATE.json), or None."""
+def installed_build(build_home=None):
+    """The build manifest record of `odys setup` (build_manifest.load), or None."""
     try:
-        return common.read_json(os.path.join(store_root, 'releases', 'CANDIDATE.json'))['source']['revision']
-    except (OSError, ValueError, KeyError, TypeError):
+        return build_manifest.load(build_manifest.paths(build_home)['manifest'])
+    except (build_manifest.BuildRefused, OSError, ValueError):
         return None
+
+
+def installed_release_revision(store_root=None):
+    """The source revision the executor was built from (the build manifest), or None."""
+    return ((installed_build() or {}).get('source') or {}).get('revision')
 
 
 def compound_key(name):
@@ -166,7 +187,6 @@ def compound_key(name):
     return {k.lower(): k for k in list(COMPOUNDS) + list(FAMILIES)}.get(str(name or '').lower())
 
 
-PROVIDER_OPT_IN_RE = fi.OPERATOR_RE
 TRAFFIC_SHARE = 2.0 / 3.0          # projected load kept below this share of every guard ceiling
 # Calibration of traffic_projection on the three VALID live episodes (2026-11-11, ep-5e0001665e5e5e5e5e5e,
 # ep-5e0001235e5e5e5e5e5e, ep-5e0001255e5e5e5e5e5e): cumulative HTTP / (executed rps x HTTP per request) = 1050, 1024, 791 s;
@@ -1126,14 +1146,15 @@ def candidate_seeds(cluster_uid, family, skip, n=CANDIDATES, start=1):
     return cid, out
 
 
-def world_block(release_candidate, image_repository, image_digest, authority):
-    """The episode.world block every candidate shares (only the seed differs): the release generator, the approved
-    runtime image, and the judge authority's deployment profile."""
+def world_block(release_candidate, image_repository, image_digest, authority, regime='small_sparse'):
+    """The episode.world block every candidate shares (only the seed differs): the build's generator, its runtime image,
+    the judge authority's deployment (cluster_capacity.judge_authority: the discovered cluster capacity) and the regime of
+    the run profile (RUN_PROFILES)."""
     d = common.read_json(authority)['deployment']
     return {'arena_image_digest': image_digest, 'arena_image_repository': image_repository,
             'cluster_cpu_milli': d['cluster_cpu_milli'], 'cluster_memory_mib': d['cluster_memory_mib'], 'cluster_pods': d['cluster_pods'],
             'generation_config_version': 'v4', 'generator_sha': release_candidate['source']['revision'], 'load_profile': 'HEALTHY_LOW',
-            'profile_name': d['profile_name'], 'regime': 'small_sparse', 'seed': 0, 'world_schema_version': 'v1'}
+            'profile_name': d['profile_name'], 'regime': regime, 'seed': 0, 'world_schema_version': 'v1'}
 
 
 def run_planner(exe, block, seeds, workdir, sh=subprocess.run):
@@ -1214,9 +1235,9 @@ def _fact_problem(family, f, rec, rps, scale, lim):
         if ops < MIN_TARGET_OPS:
             return '%s: only %.0f requests in the fault window at the executed rate (an effect needs %d)' % (f['service'], ops, MIN_TARGET_OPS)
     if family == 'F02':
-        # the executor's L2 screen (B x A x stress < internal ceiling) evaluated on the predicted baseline with the rule's
-        # raise-only floors: a world that cannot pass L2 even at the floor is never offered
-        a, st = f02_mta1.RULE['amplification']['a_floor']['value'], f02_mta1.RULE['stress_floor']['value']
+        # the executor's gate (B x A x stress < internal ceiling) evaluated on the predicted baseline with the rule's
+        # raise-only floors: a world that cannot pass it even at the floor is never offered
+        a, st = f02_screen.A_FLOOR, f02_screen.STRESS
         b = rps * float((rec.get('amplification') or {}).get('http_per_request') or 0)
         cap = float(lim.get('guard.ceilings.internal', 300))
         if b * a * st >= cap:
@@ -1237,8 +1258,8 @@ def traffic_share(family):
 
 
 def judge_candidate(family, rec, policy, store_root, host, accept_balloon_risk=False, f02_route=None):
-    """(ok, reason, choice): one candidate world under the published rule; reasons are for a human. f02_route 'A': F02 as the
-    ordinary E2 behind the release gate (rules/f02_path_a.py: the executed front door, no v8 overlay); else Path B."""
+    """(ok, reason, choice): one candidate world under the published rule; reasons are for a human. F02 runs as the
+    ordinary E2 behind the executor's pre-injection gate (rules/f02_screen.py; f02_route is accepted and ignored)."""
     spec = FAMILIES[family]
     lim = safety_policy.effective_limits(policy)['limits']
     if rec.get('error'):
@@ -1255,15 +1276,6 @@ def judge_candidate(family, rec, policy, store_root, host, accept_balloon_risk=F
     rps, why = front_door_rps(rec)
     if rps is None:
         return False, 'its executed front-door rate is unknown (%s)' % why, None
-    v8 = None
-    if family == 'F02' and f02_route != 'A':
-        # every F02 factory-run is a version-8 E2 on this release (rules/f02_path_b.py): its front door is the world's
-        # load-profile plan (v2FrontDoor -> WithFactoryLoadTraffic, LoadProfileSpec). Judge at the larger of that rate and the
-        # current projection; a world without a v8 plan, or above the release's 3.0 rps v8 bound, is refused.
-        v8, why8 = f02_path_b.v8_front_door_rps(rec)
-        if v8 is None:
-            return False, 'its F02 v8 front-door rate is unknown or refused (%s)' % why8, None
-        rps, why = max(rps, v8), '%s; %s' % (why, why8)
     if rps > ceiling * INGRESS_SHARE:
         return False, 'its front door would carry %.2f rps (%s), too close to the %.1f rps guard ceiling (limit %.2f)' % (
             rps, why, ceiling, ceiling * INGRESS_SHARE), None
@@ -1305,13 +1317,12 @@ def judge_candidate(family, rec, policy, store_root, host, accept_balloon_risk=F
         'fact': f, 'actuator': spec['actuator'], 'provider_kind': spec['kind'], 'params': dict(spec['params']), 'services': services,
         'front_door_rps': rps, 'capacity': cap, 'traffic': proj, 'topic': topic,
         'world_overrides': (f04_bounded_lock.derive(f, rec, rps, scale)[0]['world_overrides'] if family == 'F04' else None),
-        'executor_contract': (f02_path_a.projection(rps) if f02_route == 'A' else f02_path_b.projection(v8, rps))
-        if family == 'F02' else None}
+        'executor_contract': f02_screen.projection(rps) if family == 'F02' else None}
 
 
 def f06_problems(store_root, runtime_image=None, revision=None, nodes=None, nodes_required=False, cluster_uid=None):
-    """(binding or None, problems): the DEF-010 bad-image records the operator produced with f06_image_verify.py after an
-    approved build and load. Every value is re-checked: PASS verdicts, the recipe file's current sha256, the variant, the
+    """(binding or None, problems): the DEF-010 bad-image records f06_image_verify.py wrote after `odys up` / `odys run`
+    built the bad image and loaded it on every node (local_env.prepare_f06). Every value is re-checked: PASS verdicts, the recipe file's current sha256, the variant, the
     source revision and good image of this release, and every lab node holding both images. An executable admission
     passes nodes_required=True: without the lab's node names and kube-system UID there is nothing to check NODES-VERIFY
     against, so F06 is refused; the records-only precondition (catalogue, preview) keeps the default."""
@@ -1321,9 +1332,9 @@ def f06_problems(store_root, runtime_image=None, revision=None, nodes=None, node
         iv_raw = open(os.path.join(d, 'IMAGE-VERIFY.json'), 'rb').read()
         iv, nv = json.loads(iv_raw), common.read_json(os.path.join(d, 'NODES-VERIFY.json'))
     except (OSError, ValueError) as e:
-        return None, ['no verified bad-deploy image on this lab (%s): build it from arena/Dockerfile.bad-deploy-v1 at the release '
-                      'revision, load it on every node and record IMAGE-VERIFY/NODES-VERIFY under %s (an operator-approved '
-                      'infrastructure step)' % (e.__class__.__name__, d)]
+        return None, ['no verified bad-deploy image on this cluster (%s): `odys run F06` builds it from '
+                      'arena/Dockerfile.bad-deploy-v1, loads it on every node and records IMAGE-VERIFY/NODES-VERIFY under %s'
+                      % (e.__class__.__name__, d)]
     import hashlib
     if iv.get('verdict') != 'PASS' or nv.get('verdict') != 'PASS':
         p.append('IMAGE-VERIFY %s / NODES-VERIFY %s (both must PASS)' % (iv.get('verdict'), nv.get('verdict')))
@@ -1354,120 +1365,34 @@ def f06_problems(store_root, runtime_image=None, revision=None, nodes=None, node
             'recipe_sha256': iv['recipe_sha256'], 'source_revision': iv['source_revision']}, []
 
 
-# Why the one-command path does not compile F02's sealed options (F02-MTA-1-BOOTSTRAP-AMENDMENT-DOSSIER section 6, release
-# c4328fd): factory-run needs experiment-options.v2 for F02, and any options file makes the run a different E2 than every
-# other family's factory-run E2 -- a load-profile front door instead of the default steady plan, an onset range that cannot
-# reach the default's, and a phase policy recorded under another version. A release change or an explicit operator decision
-# is required; nothing here compiles a divergent schedule.
-F02_E2_PARITY = ('RELEASE_CHANGE_REQUIRED: the release accepts F02 in factory-run only under sealed '
-                 'arena.episodeharness.experiment-options.v2, and any such file changes the E2 experiment the other families run '
-                 '(arena-gate applyExperimentOptions -> v2FrontDoor and episodeSpec: the world load-profile front door instead of the '
-                 'default 10 rps steady plan; checkExperiment: onset >= baseline_s + 60 s >= 180 s, while the default E2 onset '
-                 'ranges over [120 s, 300 s]; phase_policy version arena.phase-policy.v2, not v1); the one-command path compiles '
-                 'no options (F02-MTA-1-BOOTSTRAP-AMENDMENT-DOSSIER section 6)')
+def f02_route(store_root=None):
+    """F02 always runs as the ordinary E2 behind the executor's pre-injection gate (rules/f02_screen.py)."""
+    return 'A'
 
 
-def f02_route(store_root):
-    """'A' when F02 Path A (rules/f02_path_a.py: ordinary E2 behind the release gate) is adopted in the lab store, else 'B'
-    (the historical route: Path B, V2-F02:E2v8/v1). Nothing is adopted on the installed release, so it is 'B' there."""
-    approved = os.path.join(store_root, 'approved') if store_root else None
-    # review r1 MINOR-4: Path A is the route only with its contract AND its lane control adopted (f02_lane.activation(A))
-    return 'A' if approved and not f02_lane.activation(approved, path='A') else 'B'
+def f02_gate(store_root, cluster_uid, build_id=None):
+    """The pre-injection gate document the next F02 / DC-1 v2 episode of this build on this cluster carries."""
+    if build_id is None:
+        build_id = (installed_build() or {}).get('build_id') or 'unbuilt'
+    return f02_screen.gate(store_root or '', build_id, cluster_uid or 'unknown')
 
 
-def hold_problems(family, store_root, revision=None):
-    """[] only when the family's governed lift verifies AND nothing else in the shared path still refuses it."""
-    h = FAMILIES[family].get('hold')
-    approved = os.path.join(store_root, 'approved') if store_root else None
-    if not approved:
-        return ['no lab store: the %s lift cannot be verified' % h]
-    if family == 'F02':
-        probs = f02_mta1.adoption(approved_root=approved)[1]
-        if not probs and not f02_path_a.activation(approved) and f02_route(store_root) != 'A':
-            # Path A adopted without its lane control (review r1 MINOR-4): never offered or planned
-            return ['the %s lift verifies, but: Path A lane: %s' % (h, x) for x in f02_lane.activation(approved, path='A')]
-        if not probs and f02_route(store_root) == 'A':
-            # Path A adopted: F02 runs as the ORDINARY E2 V2-F02:E2/v1 behind the release's run-level gate, only on a
-            # release that implements it; what remains is that release and the Path A lane's screen
-            rt = f02_path_a.release_problem(revision or installed_release_revision(store_root), 'E2')
-            if rt:
-                return ['the %s lift verifies, but: %s' % (h, rt)]
-            return ['the %s lift verifies, but: %s' % (h, x) for x in f02_lane.effective(store_root, approved, 'A')[2]]
-        if not probs and not f02_path_b.activation(approved):
-            # Path B adopted (the lift's decision carries f02_path_b.DECISION_LINE): F02 runs as the distinct contract
-            # V2-F02:E2v8/v1, never as ordinary E2; what remains is the bootstrap lane's screen
-            return ['the %s lift verifies, but: %s' % (h, x) for x in f02_path_b.effective(store_root, approved)[2]]
-        rest = ['the FACTORY episode needs sealed experiment options carrying pre_injection_screen with a derived A '
-                '(executor_config.build), and A needs >= %d MEASURED F02 amplification observations on the world regime '
-                '(there are 0 V2 F02 episodes)' % f02_mta1.RULE['amplification']['min_evidence_n'], F02_E2_PARITY]
-    else:
-        probs = f04_bounded_lock.adoption(approved)
-        if probs and not fi.f04_activation(approved)[1]:
-            # no verified lift, but the catalog F04 route activates (family_inputs.f04_activation -> catalog.f04_route: an
-            # in-force authorization listing F04 with the same bounded-lock rule digest); the four F04 refusals all consult
-            # f04_activation, so nothing else is held
-            return []
-        # the four section-6 refusals (family_inputs.REFUSED_ACTUATORS, V2 admission's unqualified mechanism, the campaign
-        # runner's SAFETY_BLOCKED, the executor approval env) all consult family_inputs.f04_activation: what remains is its
-        # own problems (e.g. a decision without an operator name the executor accepts); [] only when all four activate
-        rest = fi.f04_activation(approved)[1] if not probs else [
-            'family_inputs.REFUSED_ACTUATORS, V2 admission (unqualified mechanism) and the campaign runner (SAFETY_BLOCKED) '
-            'still refuse F-PG-LOCK-CONTENTION; lifting them is the reviewed change named in F04-BOUNDED-LOCK-READINESS',
-            'the executor needs ARENA_FACTORY_F04_BOUNDED_LOCK_APPROVAL=<operator> for the episode']
-    return ['HOLD_IN_FORCE %s: %s' % (h, x) for x in probs] + (['the %s lift verifies, but: %s' % (h, x) for x in rest] if not probs else rest)
-
-
-def offer_problem(family, provider_opt_in=None, store_root=None, lab_identity=None, _member=False):
-    """None when the family (or compound) is offered to this invocation, else the precise refusal. A scenario listed by an
-    in-force catalog authorization (catalog.route) is also refused by its catalog checks (budget, cooldown, validity, ...);
-    with no catalog authorization for the installed release nothing here changes. Members of a compound are judged by their
-    own rules only (_member): a compound launch counts against the compound's catalog budget, never a member's."""
-    cat = {'state': 'NONE', 'problems': []}
-    if store_root and not _member:
-        pb = fi.pending_build_problem((lab_identity or {}).get('revision') or installed_release_revision(store_root))
-        if pb:
-            return '%s is not offered: %s' % (family, pb)
-        from . import catalog
-        cat = catalog.route(store_root, family)
-        if cat['state'] == catalog.REFUSED:
-            return '%s is refused by the catalog authorization: %s' % (family, '; '.join(cat['problems']))
-        co = catalog.catalog_only_problem(store_root, family, cat)
-        if co:
-            return '%s is not offered: %s' % (family, co)
+def offer_problem(family, store_root=None, lab_identity=None, _member=False):
+    """None when the scenario is offered, else the precise refusal. Only a scenario's own safety or contract rule refuses
+    it: a compound contract hold, F06 without its verified bad image on every node. Members of a compound are judged by
+    their own rules (_member)."""
+    if not _member and family not in OFFERED:
+        if family in COMPOUNDS or family in FAMILIES:
+            return '%s is not offered (superseded; offered: %s)' % (family, ', '.join(OFFERED))
+        return 'unknown scenario %r (offered: %s)' % (family, ', '.join(OFFERED))
     if family in COMPOUNDS:
         if COMPOUNDS[family].get('contract_hold'):
             return '%s %s is held: %s' % (family, COMPOUNDS[family]['id'], COMPOUNDS[family]['contract_hold'])
-        if COMPOUNDS[family]['scenario'] in fi.VERSIONED_SCENARIOS:
-            # the installed release's identity: the one the lab context loaded (lab_identity revision), else the store's
-            rev = (lab_identity or {}).get('revision') or (installed_release_revision(store_root) if store_root else None)
-            rt = fi.release_token_problem(COMPOUNDS[family]['scenario'], rev)
-            if rt and cat['state'] != 'NONE':
-                # the catalog's evidence-backed binding (catalog.RELEASE_BINDINGS), only under an in-force authorization
-                from . import catalog
-                acts = [FAMILIES[m]['actuator'] for m in COMPOUNDS[family]['members']]
-                cwhy = catalog.token_problem(store_root, COMPOUNDS[family]['scenario'], acts, rev)
-                rt = None if cwhy is None else '%s; %s' % (rt, cwhy)
-            if rt:
-                return '%s %s is not offered: %s' % (family, COMPOUNDS[family]['id'], rt)
-            if COMPOUNDS[family].get('gate'):
-                # DC-1 v2: the release must implement the gate for this token, and DC-1 v2 must be adopted (D-2) with the
-                # Path A lane CLOSED (rules/f02_lane.dc1_effective)
-                rt = fi.release_gate_problem(COMPOUNDS[family]['scenario'], rev)
-                if rt:
-                    return '%s %s is not offered: %s' % (family, COMPOUNDS[family]['id'], rt)
-                dp = f02_lane.dc1_effective(store_root, os.path.join(store_root, 'approved') if store_root else None)[2]
-                if dp:
-                    return '%s %s is not offered: %s' % (family, COMPOUNDS[family]['id'], '; '.join(dp))
-        why = [m + ': ' + w for m in COMPOUNDS[family]['members'] for w in [offer_problem(m, provider_opt_in, store_root, lab_identity,
-                                                                                         _member=True)] if w]
+        why = [m + ': ' + w for m in COMPOUNDS[family]['members'] for w in [offer_problem(m, store_root, lab_identity, _member=True)] if w]
         return ('%s %s needs every member offered: %s' % (family, COMPOUNDS[family]['id'], '; '.join(why))) if why else None
     if family not in FAMILIES:
-        return 'unknown family %r (offered: %s)' % (family, ', '.join(sorted(FAMILIES) + sorted(COMPOUNDS)))
+        return 'unknown family %r (offered: %s)' % (family, ', '.join(OFFERED))
     spec = FAMILIES[family]
-    if spec.get('hold'):
-        hp = hold_problems(family, store_root, (lab_identity or {}).get('revision'))
-        if hp:
-            return '%s (%s) is held: %s' % (family, spec['actuator'], '; '.join(hp))
     if spec.get('needs_bad_image'):
         ident = dict(lab_identity or {})
         if lab_identity is not None:
@@ -1475,24 +1400,17 @@ def offer_problem(family, provider_opt_in=None, store_root=None, lab_identity=No
         _, fp = f06_problems(store_root, nodes_required=lab_identity is not None, **ident)
         if fp:
             return 'F06 bad deploy (DEF-010): %s' % '; '.join(fp)
-    if spec.get('provider'):
-        if not provider_opt_in:
-            return ('%s uses the provider actuator %s (IMPLEMENTED_UNVERIFIED: never executed against a real provider; V1 '
-                    'results do not transfer): it runs only when you name yourself as its opt-in, --provider-opt-in <name>'
-                    % (family, spec['actuator']))
-        if not PROVIDER_OPT_IN_RE.match(provider_opt_in):
-            return 'provider opt-in %r is not an operator name (%s)' % (provider_opt_in, PROVIDER_OPT_IN_RE.pattern)
     return None
 
 
 def select(family, exe, block, policy, store_root, cluster_uid, workdir, host=None, accept_balloon_risk=False, n=CANDIDATES,
-           planner_fn=run_planner, provider_opt_in=None, preview=False, lab_identity=None, reserve=None, max_batches=None):
+           planner_fn=run_planner, preview=False, lab_identity=None, reserve=None, max_batches=None):
     """The published rule for one family or compound, over the family's seed stream. preview=True evaluates a refused family
     read-only (readiness): the selection is marked preview_only with the refusal it is held by, write_inputs never accepts it,
     and only one batch is judged. reserve=<holder> (the one-command path) persists the stream: every judgment is recorded,
     the cursor advances, and the selected key is RESERVED for the holder before any input is written. Without it the stream
     is read, never written (offline tools on a read-only store)."""
-    why = offer_problem(family, provider_opt_in, store_root, lab_identity)
+    why = offer_problem(family, store_root, lab_identity)
     if why and not preview:
         raise PlannerRefused(why)
     if not preview and lab_identity is None and any(FAMILIES.get(m, {}).get('needs_bad_image') for m in
@@ -1798,11 +1716,11 @@ def cache_bounded_http_per_request(amp, margin=DC1_CACHE_MISS_MARGIN):
     return sum(http.values())
 
 
-def dc1_presign(rec, rps, cause, effect, store_root):
-    """(pre-sign, None) when the D-2 rule B_pred x A x K x stress < ceiling holds for this DC-1 v2 member pair, else (None, why).
-    B_pred = the executed front door x the world's HTTP amplification (the F02 L2-at-the-floor baseline, _fact_problem); A,
-    stress and the ceiling are the Path A screen the gate will carry once DC-1 v2 is effective, else the F02-MTA-1 floors
-    (a readiness preview never admits more than the release: it re-checks on the measured B)."""
+def dc1_presign(rec, rps, cause, effect, store_root, screen=None):
+    """(pre-sign, None) when B_pred x A x K x stress < ceiling holds for this DC-1 v2 member pair, else (None, why).
+    B_pred = the executed front door x the world's HTTP amplification (the F02 gate-at-the-floor baseline, _fact_problem); A,
+    stress and the ceiling are those of the gate the episode will carry (`screen`, f02_gate; the floors when not given).
+    The executor's gate re-checks on the measured B."""
     # D-2 / release review 1 MAJOR-1: K is a steady per-request multiplier; it does not bound a consumer backlog drained after
     # the F01 pod returns, nor a one-time broker redelivery at the crash. An effect service that consumes any queue is
     # therefore never selected (fail closed).
@@ -1816,20 +1734,17 @@ def dc1_presign(rec, rps, cause, effect, store_root):
         return None, 'DC-1 v2 K: %s' % e
     if k < 1:
         return None, 'DC-1 v2 K %d < 1' % k
-    approved = os.path.join(store_root, 'approved') if store_root else None
-    s, _, p = f02_lane.dc1_effective(store_root, approved) if store_root else (None, None, ['no store'])
-    if p:
-        s = {kk: f02_lane.boot.RULE['screen'][kk] for kk in ('amplification', 'stress', 'ceiling_rps')}
+    s = screen or {'amplification': f02_screen.A_FLOOR, 'stress': f02_screen.STRESS, 'ceiling_rps': f02_screen.CEILING_RPS}
     hpr = float((rec.get('amplification') or {}).get('http_per_request') or 0)
     try:
         bounded = cache_bounded_http_per_request(rec.get('amplification') or {})
     except (ValueError, KeyError, TypeError) as e:
         return None, 'DC-1 v2 D-2: no cache-bounded baseline: %s' % e
     b = rps * max(hpr, bounded)   # the cache-miss bound, never below the expected rate
-    ps, why = f02_lane.dc1_presign(b, k, s)
+    ps, why = f02_screen.dc1_presign(b, k, s)
     if why:
         return None, '; '.join(why)
-    wr = f02_lane.dc1_world_record(rec)   # review r1 MINOR-1: admission re-derives K and the exclusion from these bytes
+    wr = f02_screen.dc1_world_record(rec)   # review r1 MINOR-1: admission re-derives K and the exclusion from these bytes
     return dict(ps, cause=cause, effect=effect, world_record=wr, world_record_sha256=common.sha256_obj(wr),
                 world_bundle_sha256=rec.get('world_bundle_sha256'),
                 expected_internal_rps=round(rps * hpr, 6), cache_miss_margin=DC1_CACHE_MISS_MARGIN,
@@ -1847,7 +1762,7 @@ def _independent_pairs_exist(rec):
     return any(not (cl[a] & cl[b]) for i, a in enumerate(svcs) for b in svcs[i + 1:])
 
 
-def judge_compound(compound, rec, policy, store_root, host, accept_balloon_risk=False):
+def judge_compound(compound, rec, policy, store_root, host, accept_balloon_risk=False, screen=None):
     """(ok, reason, choice) for one world: every member passes its own rule on the same world and a member pair satisfies the
     relationship (first pair in service order); the tighter member traffic budget applies to the world."""
     c = COMPOUNDS[compound]
@@ -1880,7 +1795,7 @@ def judge_compound(compound, rec, policy, store_root, host, accept_balloon_risk=
             why = relation_problem(compound, fa, fb, rec)
             presign = None
             if not why and c.get('gate'):
-                presign, why = dc1_presign(rec, rps, fa['service'], fb['service'], store_root)
+                presign, why = dc1_presign(rec, rps, fa['service'], fb['service'], store_root, screen)
             if why:
                 seen[why.split(' ')[0]] = why
             if not why:
@@ -1906,13 +1821,18 @@ def select_compound(compound, exe, block, policy, store_root, cluster_uid, workd
     host = host or hc.probe()
     cid = campaign_id(cluster_uid, compound)
     regimes = []
-    for rg, start, ceiling in _ceilings(list(COMPOUNDS[compound].get('regimes') or ((block.get('regime'), 1),))):
+    # independent compounds search small_sparse and small_dense under the default profile; any other profile's regime is
+    # used as it is
+    own = COMPOUNDS[compound].get('regimes') if block.get('regime') in (None, 'small_sparse') else None
+    for rg, start, ceiling in _ceilings(list(own or ((block.get('regime'), 1),))):
         wd = workdir if start == 1 else os.path.join(workdir, rg)
         os.makedirs(wd, exist_ok=True)
         regimes.append({'regime': rg, 'start': start, 'ceiling': ceiling, 'block': dict(block, regime=rg), 'wd': wd})
 
+    screen = f02_gate(store_root, cluster_uid) if COMPOUNDS[compound].get('gate') else None
+
     def judge(rec, seed, r):
-        return judge_compound(compound, rec, policy, store_root, host, accept_balloon_risk) + (rec,)
+        return judge_compound(compound, rec, policy, store_root, host, accept_balloon_risk, screen) + (rec,)
     rejected, basis = [], stream_basis(block, policy)
     with _select_lock(store_root, cid, bool(reserve)):
         r, idx, key, seed, rec, why, choice = _stream_pick(compound, cid, regimes, judge, planner_fn, exe, store_root, n, bool(reserve),
@@ -2065,20 +1985,17 @@ def bad_deploy_allow(selection, bad_image):
 
 
 def key_family(family, route=None):
-    """The candidate-key family: F02 is planned under its own versioned contract key (f02v8.N, f02_path_b.KEY_FAMILY; Path A:
-    f02a.N, f02_path_a.KEY_FAMILY), so its seeds, campaign id and experiment ids never coincide with an ordinary E2 family's
-    nor with each other."""
+    """The candidate-key family: F02 is planned under its own contract key (f02a.N, f02_screen.KEY_FAMILY), so its seeds,
+    campaign id and experiment ids never coincide with an ordinary E2 family's."""
     if family == 'F02':
-        return f02_path_a.KEY_FAMILY if route == 'A' else f02_path_b.KEY_FAMILY
+        return f02_screen.KEY_FAMILY
     return family
 
 
 def scenario_identity(family, route=None):
     """The explicit scenario identity a selection / spec carries when it is not the ordinary one ({} otherwise)."""
-    if family == 'F02' and route == 'A':
-        return {'scenario_identity': f02_path_a.SCENARIO_IDENTITY, 'non_comparable_with': list(f02_path_a.NON_COMPARABLE_WITH)}
     if family == 'F02':
-        return {'scenario_identity': f02_path_b.SCENARIO_IDENTITY, 'non_comparable_with': list(f02_path_b.NON_COMPARABLE_WITH)}
+        return {'scenario_identity': f02_screen.SCENARIO_IDENTITY, 'non_comparable_with': list(f02_screen.NON_COMPARABLE_WITH)}
     c = COMPOUNDS.get(family) or {}
     if c.get('scenario') in fi.VERSIONED_SCENARIOS:
         # a versioned compound: its exact id and executor token are part of the admitted spec (factory_episode.spec_route
@@ -2087,34 +2004,18 @@ def scenario_identity(family, route=None):
     return {}
 
 
-def write_inputs(selection, block, environment, out_dir, bad_image=None, store_root=None):
-    """spec.json, targets.json and world.json for the selected world or compound (the authorization comes from the LAB
-    authority). A preview selection (a held or refused family evaluated for readiness) is never turned into inputs."""
+def write_inputs(selection, block, environment, out_dir, bad_image=None, store_root=None, profile_id='small-sparse',
+                 build_id=None):
+    """spec.json, targets.json and world.json for the selected world or compound, plus the pre-injection gate for F02 and
+    DC-1 v2. A preview selection (a refused scenario evaluated for readiness) is never turned into inputs."""
     if selection.get('preview_only'):
         raise PlannerRefused('a readiness preview is not executable: %s' % selection.get('held_by'))
     family, c = selection['family'], selection['choice']
-    approved = os.path.join(store_root, 'approved') if store_root else None
-    route = 'A' if family == 'F02' and selection.get('scenario_identity') == f02_path_a.SCENARIO_IDENTITY else None
-    gated = route == 'A' or bool(family in COMPOUNDS and COMPOUNDS[family].get('gate'))
-    gate_screen = basis = None
+    route = 'A' if family == 'F02' else None
+    gated = family == 'F02' or bool(family in COMPOUNDS and COMPOUNDS[family].get('gate'))
+    gate_screen = None
     if gated:
-        # Path A / DC-1 v2 (defence in depth: offer_problem refuses them unless adopted and the release implements the gate):
-        # the gate is compiled from the Path A lane screen only, and nothing is written without it
-        tok = 'E2' if route == 'A' else COMPOUNDS[family]['scenario']
-        rt = f02_path_a.release_problem(installed_release_revision(store_root) if store_root else None, tok)
-        gate_screen, basis, gp = (f02_lane.effective(store_root, approved, 'A') if route == 'A'
-                                  else f02_lane.dc1_effective(store_root, approved))
-        if rt or gp:
-            raise PlannerRefused('%s inputs need %s behind the release gate: %s' % (
-                family, selection.get('scenario_identity'), '; '.join(([rt] if rt else []) + list(gp or []))))
-    elif family == 'F02' and f02_path_b.activation(os.path.join(store_root, 'approved') if store_root else None):
-        # defence in depth: offer_problem already refuses F02 unless Path B binds; nothing is compiled without it
-        raise PlannerRefused('F02 inputs need the adopted Path B contract %s: %s' % (
-            f02_path_b.SCENARIO_IDENTITY, '; '.join(f02_path_b.activation(os.path.join(store_root, 'approved') if store_root else None))))
-    f04_why = fi.f04_activation(os.path.join(store_root, 'approved') if store_root else None)[1] if family == 'F04' else []
-    if f04_why:
-        # defence in depth: offer_problem already refuses F04 unless its lift verifies; no F04 inputs are written without it
-        raise PlannerRefused('F04 inputs need the verified F04-BOUNDED-LOCK lift: %s' % '; '.join(f04_why))
+        gate_screen = f02_gate(store_root, environment['cluster']['uid'], build_id)
     world = dict(copy.deepcopy(block), seed=selection['seed'])
     if selection.get('world_regime'):
         world['regime'] = selection['world_regime']    # the regime the selection judged (independent compounds)
@@ -2130,19 +2031,18 @@ def write_inputs(selection, block, environment, out_dir, bad_image=None, store_r
             # the Kafka binding ("binding slot q0 differs from target slot ''", compounds-v2 handoff, 2026-11-12)
             ref = fault['ref'] = '%s/%s' % (ref, sid)
         faults[ch['actuator']], tgts[ref], _ = fault, tgt, steps.append(step)
-    if family == 'F02' or gated:
-        # the F02-MTA-1 L1 pre-sign input (rules/f02_lane.prediction): the projection this selection was judged on, bound into
-        # the spec sha the authorization signs; admission refuses an F02 step without it (fail closed). DC-1 v2 carries it on
-        # its F02 cause step, with the D-2 pre-sign (B_pred, K, the gate's A / stress / ceiling) the admission re-checks
+    if gated:
+        # the traffic projection this selection was judged on, bound into the spec; DC-1 v2 carries it on its F02 cause step,
+        # with the pre-sign (B_pred, K, the gate's A / stress / ceiling)
         if isinstance(c.get('traffic'), dict) and all(k in c['traffic'] for k in ('internal_peak_rps', 'cumulative_http', 'trace_spans')):
             steps[0]['target']['traffic_prediction'] = dict(
                 {k: c['traffic'][k] for k in ('internal_peak_rps', 'cumulative_http', 'trace_spans')}, provenance='ESTIMATE',
                 source='planner.traffic_projection at the judged front door %s rps' % c.get('front_door_rps'))
         if family in COMPOUNDS:
             ps = (c.get('members') or [{}])[0].get('dc1_presign') or {}
-            rec_, why_ = f02_lane.dc1_presign(ps.get('baseline_internal_rps'), ps.get('retry_bound'), gate_screen)
+            rec_, why_ = f02_screen.dc1_presign(ps.get('baseline_internal_rps'), ps.get('retry_bound'), gate_screen)
             if why_:
-                raise PlannerRefused('DC-1 v2 D-2 pre-sign refused: %s' % '; '.join(why_))
+                raise PlannerRefused('DC-1 v2 pre-sign refused: %s' % '; '.join(why_))
             steps[0]['target']['dc1_presign'] = dict(rec_, provenance='ESTIMATE', source=ps.get('source'),
                                                      **{k: ps.get(k) for k in ('cause', 'effect', 'world_record',
                                                                                 'world_record_sha256', 'world_bundle_sha256',
@@ -2156,12 +2056,12 @@ def write_inputs(selection, block, environment, out_dir, bad_image=None, store_r
         # independent, as episodeharness.NewE3 schedules it: a [2m, 6m), b [4m, 8m) -> both relative starts (spec_route -> E3)
         steps[1]['start'] = {'at_s': 120}
     targets = {'episode': {'faults': faults, 'world': world}, 'targets': tgts}
-    p = prof.builtin_profiles()['small-sparse']
+    p = prof.builtin_profiles()[profile_id]
     spec = {'budget': {'grant_id': 'odys-factory-lab', 'max_wallclock_s': 3599},
             'environment': {'cluster_uid': environment['cluster']['uid'], 'context': environment['context'],
                             'environment_sha256': environment['content_sha256']},
             'experiment_id': experiment_id(selection['campaign_id'], selection['key']), 'factory_auto_remediation': False,
-            'profile': {'profile_id': 'small-sparse', 'sha256': prof.profile_sha256(p), 'version': p.get('version')},
+            'profile': {'profile_id': profile_id, 'sha256': prof.profile_sha256(p), 'version': p.get('version')},
             'schema': specmod.SCHEMA,
             'seed': selection['seed'],
             'steps': steps}
@@ -2170,17 +2070,12 @@ def write_inputs(selection, block, environment, out_dir, bad_image=None, store_r
     if why:
         raise PlannerRefused('the generated spec does not validate: %s' % why)
     os.makedirs(out_dir, mode=0o700, exist_ok=False)
-    opts = gate = None
+    gate = None
     if gated:
         try:
-            gate = f02_path_a.compile_gate(gate_screen, out_dir)
-        except f02_path_a.PathARefused as e:
-            raise PlannerRefused(str(e))
-    elif family == 'F02':
-        try:
-            opts = f02_path_b.compile_options(store_root, os.path.join(store_root, 'approved'), out_dir)
-        except f02_path_b.PathBRefused as e:
-            raise PlannerRefused(str(e))
+            gate = f02_screen.write_gate(out_dir, gate_screen)
+        except (ValueError, OSError) as e:
+            raise PlannerRefused('pre-injection gate refused: %s' % e)
     for n, o in (('targets.json', targets), ('spec.json', spec),
                  ('world.json', {'seed': selection['seed'], 'regime': world.get('regime'), 'service_count': selection['service_count'],
                                  'world_bundle_sha256': selection['world_bundle_sha256'], 'selection': selection})):
@@ -2189,6 +2084,6 @@ def write_inputs(selection, block, environment, out_dir, bad_image=None, store_r
             'world': os.path.join(out_dir, 'world.json'), 'spec_sha256': specmod.spec_sha256(spec),
             'min_running_containers': selection['service_count'] + 2,
             'scenario': COMPOUNDS[family]['scenario'] if family in COMPOUNDS else 'E2',
-            'experiment_options': opts['path'] if opts else None, 'experiment_options_sha256': opts['sha256'] if opts else None,
-            'screen_basis': opts['screen_basis'] if opts else (basis if gate else None), **scenario_identity(family, route),
+            'experiment_options': None, 'experiment_options_sha256': None,
+            'screen_basis': ({'rule_id': f02_screen.RULE_ID, 'gate': gate['gate']} if gate else None), **scenario_identity(family, route),
             **({'pre_injection_gate': gate['path'], 'pre_injection_gate_sha256': gate['sha256']} if gate else {})}
