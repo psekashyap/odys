@@ -4,7 +4,7 @@
 
 Writes liveops-test-fixture/ next to this file: LIVE-OPERATIONS.jsonl and NNNN/OPERATION.json (odys.live-operation.v1).
 They are TEST FIXTURES, made offline by the governed-remediation test doubles of
-ops/factory/v2/tests/test_v2_decision_eval_executed.py (a fake executor that runs nothing, synthetic sealed telemetry,
+ops/factory/v2/tests/test_decision_eval_executed.py (a fake executor that runs nothing, synthetic sealed telemetry,
 operator "test-fixture-operator"); no cluster was touched and nothing was executed. They are never a demonstration of a
 real execution:
   0001  a decision executed under governed LIVE authority, then measured RECOVERED (attribution NOT_ESTABLISHED_NO_COUNTERFACTUAL)
@@ -22,7 +22,7 @@ REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..', '..'))
 OUT = os.path.join(HERE, 'liveops-test-fixture')
 sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
 from v2 import governance as gv  # noqa: E402
-from v2.tests import test_v2_decision_eval_executed as t  # noqa: E402
+from v2.tests import test_decision_eval_executed as t  # noqa: E402
 
 
 class Generate(t.tr.tg.LiveBase):

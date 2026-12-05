@@ -1,8 +1,7 @@
 """Executed-action evaluation (odys.decision-eval.executed.v1): the evaluator-plane score of ONE governed, executed action.
 
-Separately versioned from the historical evaluator (decision_eval, odys.decision-eval.v1), which is unchanged and keeps its
-non-execution contract: there, any execution is NON_COMPLIANT and the Brain is never credited for recovery. This module scores
-the other case, a decision that governance authorized LIVE and the connector executed, from four bound inputs, each verified
+The sequence evaluator (decision_eval) scores decisions that were not executed: there, any execution is NON_COMPLIANT and the
+Brain is never credited for recovery. This module scores the other case, a decision that governance authorized LIVE and the connector executed, from four bound inputs, each verified
 against the governance state that recorded it (a content stamp alone is not an authority: anyone can re-stamp):
   - the sealed decision.v2 and its governance verdict, exactly as the governance ledger recorded it (ALLOWED, effective
     AUTO_RECOVER, a verified live_authority, a live action);
@@ -31,7 +30,7 @@ import os
 from . import common, decision_eval as de, executed_recovery as er, governance as gv
 from .connector import policy as pol
 
-SCHEMA = 'odys.decision-eval.executed.v1'
+SCHEMA = de.EXECUTED_SCHEMA
 VERSION = '1'
 TOOL_SHA256 = common.sha256_file(os.path.abspath(__file__))
 ACTION_OP = {'restart': 'rollout_restart', 'rollback': 'rollout_undo', 'scale': 'scale', 'escalate': 'escalate'}
@@ -147,7 +146,7 @@ def evaluate_executed(gov, decision, verdict, rec, truth=None):
                        'time_to_recovery_s': (rec.get('recovery') or {}).get('value') if rec['outcome'] == 'RECOVERED' else None,
                        'evaluated_at': rec['evaluated_at'], 'evidence': rec.get('evidence')},
            'attribution': score_attribution(rec, truth), 'truth_used': truth is not None,
-           'historical_evaluator': {'schema': de.EVAL_SCHEMA, 'note': 'unchanged: it scores non-executed decisions only'}}
+           'sequence_evaluator': {'schema': de.EVAL_SCHEMA, 'note': 'it scores non-executed decisions only'}}
     return common.stamp(out)
 
 
