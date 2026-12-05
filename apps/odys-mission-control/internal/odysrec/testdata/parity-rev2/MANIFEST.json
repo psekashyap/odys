@@ -361,9 +361,106 @@
    "kind": "problems",
    "name": "d1-tampered-seal",
    "problems": [
+    "explanation.bundle.confidence.value is not confidence.value",
     "seal: content_sha256 does not match the record (edited after sealing, or never sealed)"
    ],
    "schema_valid": true
+  },
+  {
+   "file": "d1-no-bundle.json",
+   "kind": "problems",
+   "name": "d1-no-bundle",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-unknown-evidence.json",
+   "kind": "problems",
+   "name": "d1-bundle-unknown-evidence",
+   "problems": [
+    "explanation.bundle cites unknown evidence: ev-10, ev-9"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-confidence-value.json",
+   "kind": "problems",
+   "name": "d1-bundle-confidence-value",
+   "problems": [
+    "explanation.bundle.confidence.value is not confidence.value"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-evidence-only-no-reason.json",
+   "kind": "problems",
+   "name": "d1-bundle-evidence-only-no-reason",
+   "problems": [
+    "explanation.bundle.confidence: EVIDENCE_ONLY needs model_part null, an evidence_only_reason and value = evidence_part"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-fused-ok.json",
+   "kind": "problems",
+   "name": "d1-bundle-fused-ok",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-fused-arithmetic.json",
+   "kind": "problems",
+   "name": "d1-bundle-fused-arithmetic",
+   "problems": [
+    "explanation.bundle.confidence: EVIDENCE_AND_MODELS needs model_part, no evidence_only_reason and value = (1 - model_weight) x evidence_part + model_weight x model_part"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-unused-score.json",
+   "kind": "problems",
+   "name": "d1-bundle-unused-score",
+   "problems": [
+    "explanation.bundle.confidence: a contribution names a score the decision did not use"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-duplicate-gate.json",
+   "kind": "problems",
+   "name": "d1-bundle-duplicate-gate",
+   "problems": [
+    "explanation.bundle.gates: duplicate gate TELEMETRY_HEALTH"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-failed-gates.json",
+   "kind": "problems",
+   "name": "d1-bundle-failed-gates",
+   "problems": [
+    "SELECTED action a-rollback past failed gate(s): MODEL_HEALTH, ROLLOUT, TELEMETRY_HEALTH",
+    "SELECTED rollback a-rollback needs the ROLLOUT gate PASS"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-rollout-not-passed.json",
+   "kind": "problems",
+   "name": "d1-bundle-rollout-not-passed",
+   "problems": [
+    "SELECTED rollback a-rollback needs the ROLLOUT gate PASS"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-bad-image-id.json",
+   "kind": "problems",
+   "name": "d1-bundle-bad-image-id",
+   "problems": [
+    "/explanation/bundle/deploy_risk/image_id: matches 0 of the oneOf alternatives (exactly 1 required)"
+   ],
+   "schema_valid": false
   },
   {
    "file": "seq-index-gap.json",
@@ -1346,6 +1443,6 @@
    ]
   }
  ],
- "contracts_sha256": "d7d276dc1ca48ee7525a62a0027a27df166d1e99b1d088146c87a44d4d0ca9d9",
+ "contracts_sha256": "71e3e6a5be18c0792a9c35e9ac6619e390de09e9c0b5815a2976c059c379fba2",
  "note": "Python verdicts of contracts/odys_contracts.py over SYNTHETIC test records (gen_rev2.py)"
 }

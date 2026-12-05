@@ -575,6 +575,7 @@ func (s *Set) buildDecisions() {
 		}
 		view.Summary = sum
 		view.Revision2 = revision2Of(d)
+		view.Explanation = explanationOf(d)
 		view.Admission = s.admission(r)
 		if g := s.govByDecision[r.sha]; g != nil {
 			view.Governance = ptr(*g)

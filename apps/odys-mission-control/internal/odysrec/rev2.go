@@ -371,7 +371,7 @@ func rulesOf(contract string, raw []byte) ([]string, any, error) {
 		if err := json.Unmarshal(raw, r); err != nil {
 			return nil, nil, err
 		}
-		return append(decisionRules(r), decisionRev2Rules(r)...), r, nil
+		return append(append(decisionRules(r), decisionRev2Rules(r)...), bundleRules(r)...), r, nil
 	case ContractSequence:
 		r := &Sequence{}
 		if err := json.Unmarshal(raw, r); err != nil {

@@ -188,9 +188,16 @@ def decision(i, prev, prev_changes, used, rejected, score_ev):
     ev_ids = {e['evidence_id'] for e in d['evidence']}
     for h in d['hypotheses']:
         h['supporting_evidence_ids'] = [x for x in h['supporting_evidence_ids'] if x in ev_ids]
+    bundle = d['explanation']['bundle']     # the example's bundle, fitted to this step (no M1/M3/M4 score is used)
+    why = 'no M1/M3/M4 score record was admitted at the cutoff'
+    bundle['confidence'].update(value=st['conf'], evidence_part=st['conf'], evidence_only_reason=why,
+                                contributions=[x for x in bundle['confidence']['contributions'] if x['score_sha256'] is None])
+    bundle['model_health'].update(abstaining=0, reason=why)
+    bundle['gates'][0]['reason'] = why
     d['explanation'] = {'summary': st['summary'],
                         'claims': [{'claim': 'errors began when the new ReplicaSet started', 'evidence_ids': ['ev-1', 'ev-2']},
-                                   {'claim': 'the datastore is not involved', 'evidence_ids': ['ev-4']}]}
+                                   {'claim': 'the datastore is not involved', 'evidence_ids': ['ev-4']}],
+                        'bundle': bundle}
     for a in d['candidate_actions']:
         a['status'] = st['actions'][a['action_id']]
         a['rejection_reason'] = 'a restart keeps the faulty revision' if a['status'] == 'REJECTED' else None
@@ -378,6 +385,25 @@ def parity(feats, offered, ds, trs, seq):
     prob('d1-used-and-rejected', mut(d1, lambda r: r['inputs']['rejected_scores'].append(
         {'score_sha256': r['inputs']['score_sha256s'][0], 'reason': 'STALE', 'detail': 'test'})))
     prob('d1-tampered-seal', mut(d1, lambda r: r['confidence'].update(value=0.81), reseal=False))
+    # explanation.bundle (optional): evidence, confidence arithmetic, scores, gates
+    prob('d1-no-bundle', mut(d1, lambda r: r['explanation'].pop('bundle')))
+    prob('d1-bundle-unknown-evidence', mut(d1, lambda r: r['explanation']['bundle']['deploy_risk'].update(evidence_ids=['ev-9', 'ev-10'])))
+    prob('d1-bundle-confidence-value', mut(d1, lambda r: r['confidence'].update(value=0.7)))
+    prob('d1-bundle-evidence-only-no-reason', mut(d1, lambda r: r['explanation']['bundle']['confidence'].update(evidence_only_reason=None)))
+
+    def fused(r, value):
+        r['explanation']['bundle']['confidence'].update(basis='EVIDENCE_AND_MODELS', model_part=1.0, model_weight=0.3,
+                                                        evidence_only_reason=None, value=value)
+        r['confidence']['value'] = value
+    prob('d1-bundle-fused-ok', mut(d1, lambda r: fused(r, 0.86)))
+    prob('d1-bundle-fused-arithmetic', mut(d1, lambda r: fused(r, 0.9)))
+    prob('d1-bundle-unused-score', mut(d1, lambda r: r['explanation']['bundle']['confidence']['contributions'].append(
+        {'source': 'M1', 'score_sha256': 'b' * 64, 'verdict': 'ANOMALOUS', 'counted': False, 'weight': 0.0, 'reason': 'test'})))
+    prob('d1-bundle-duplicate-gate', mut(d1, lambda r: r['explanation']['bundle']['gates'].append(
+        copy.deepcopy(r['explanation']['bundle']['gates'][1]))))
+    prob('d1-bundle-failed-gates', mut(d1, lambda r: [g.update(result='FAIL') for g in r['explanation']['bundle']['gates']]))
+    prob('d1-bundle-rollout-not-passed', mut(d1, lambda r: r['explanation']['bundle']['gates'][2].update(result='NOT_APPLICABLE')))
+    prob('d1-bundle-bad-image-id', mut(d1, lambda r: r['explanation']['bundle']['deploy_risk'].update(image_id='sha256:abc')))
     prob('seq-index-gap', mut(seq, lambda r: r['decisions'][1].update(index=5)))
     prob('seq-cutoff-order', mut(seq, lambda r: r['decisions'][2].update(data_cutoff=r['decisions'][1]['data_cutoff'])))
     prob('seq-cutoff-nanosecond', mut(seq, lambda r: r['decisions'][2].update(data_cutoff=r['decisions'][1]['data_cutoff'][:-1] + '.000000001Z')))

@@ -6,6 +6,8 @@ import (
 	"math"
 	"sort"
 	"time"
+
+	"github.com/psekashyap/odys/apps/odys-mission-control/internal/providers"
 )
 
 // Typed views of the four contracts: only the fields the cross-field rules
@@ -241,9 +243,12 @@ type Decision struct {
 		Reasons []string `json:"reasons"`
 	} `json:"policy"`
 	Explanation struct {
-		Claims []struct {
+		Summary string `json:"summary"`
+		Claims  []struct {
 			EvidenceIDs []string `json:"evidence_ids"`
 		} `json:"claims"`
+		// Bundle (revision 2) is the explanation bundle; nil when absent.
+		Bundle *providers.ExplanationBundle `json:"bundle"`
 	} `json:"explanation"`
 	DecidedAt string `json:"decided_at"`
 	// DataCutoff (revision 2) is the observation cutoff.
