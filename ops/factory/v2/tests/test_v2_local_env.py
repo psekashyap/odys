@@ -174,6 +174,20 @@ class FakeHost:
                 return 0, '', ''
             if rest[:2] == ['apply', '-f']:
                 return self._apply_rbac(c, common.read_text(rest[2]))
+            if rest[:1] in (['delete'], ['get']) and len(rest) > 2 and rest[1] in RBAC_KINDS:
+                kind, obj = RBAC_KINDS[rest[1]], rest[2]
+                ns = rest[rest.index('-n') + 1] if '-n' in rest else None
+                key = (kind, ns if kind in ('Role', 'RoleBinding') else None, obj)
+                present = key in c.get('rbac_objects', {})
+                if rest[0] == 'get':
+                    return (0, '%s/%s\n' % (rest[1], obj), '') if present else \
+                        (1, '', 'Error from server (NotFound): %ss "%s" not found' % (rest[1], obj))
+                if not present:
+                    return (0, '', '') if '--ignore-not-found' in rest else (1, '', 'Error from server (NotFound)')
+                if key not in c.get('undeletable', ()):
+                    rules = c['rbac_objects'].pop(key)
+                    c['grants'] = [g for g in c.get('grants', []) if not any(g[1] is r for r in rules)]
+                return 0, '%s "%s" deleted\n' % (rest[1], obj), ''
             if rest[:1] == ['apply']:
                 c['ns'].append(lab_env.OBSERVABILITY_NS)
                 return 0, '', ''
@@ -192,13 +206,19 @@ class FakeHost:
         for doc in text.split('\n---\n'):
             lines = doc.splitlines()
             kind = next((ln.split(': ', 1)[1] for ln in lines if ln.startswith('kind: ')), None)
+            ns = next((ln.split(': ', 1)[1] for ln in lines if ln.startswith('  namespace: ')), None)
+            name = next((ln.split(': ', 1)[1] for ln in lines if ln.startswith('  name: ')), None)
+            objs = c.setdefault('rbac_objects', {})
+            if kind in ('ClusterRoleBinding', 'RoleBinding'):
+                objs.setdefault((kind, ns if kind == 'RoleBinding' else None, name), [])
             if kind not in ('Role', 'ClusterRole'):
                 continue
-            ns = next((ln.split(': ', 1)[1] for ln in lines if ln.startswith('  namespace: ')), None)
+            mine = objs.setdefault((kind, ns if kind == 'Role' else None, name), [])
             rule = None
             for ln in lines:
                 if ln.startswith('- apiGroups: '):
                     rule = {'names': None}
+                    mine.append(rule)
                     c.setdefault('grants', []).append((ns if kind == 'Role' else None, rule))
                 elif rule is not None and ln.startswith('  ') and ': [' in ln:
                     k, v = ln.strip().split(': ', 1)
@@ -239,6 +259,9 @@ class FakeHost:
         """The commands that change the host."""
         return [c for c in self.calls if c[:3] in (['kind', 'create', 'cluster'], ['kind', 'delete', 'cluster']) or c[:2] == ['docker', 'update']
                 or (c[0] == 'kubectl' and len(c) > 3 and c[3] in ('apply', 'create'))]   # kubectl --context CTX VERB
+
+
+RBAC_KINDS = {'clusterrole': 'ClusterRole', 'clusterrolebinding': 'ClusterRoleBinding', 'role': 'Role', 'rolebinding': 'RoleBinding'}
 
 
 def all_tools(_):
@@ -709,6 +732,107 @@ class LocalEnv(LocalBase):
         with self.assertRaises(le.LocalRefused) as cm:
             self.rbac(now=NOW + 400 * 3600)
         self.assertIn('expired', str(cm.exception))
+
+    # ------------------------------------------------------------------------------------------- per-world RBAC cleanup
+    def rbac_objects(self, ns):
+        c = self.host.clusters.get('odys-local') or {}
+        return sorted(k for k in c.get('rbac_objects', {}) if k[1] == ns or k[2] == '%s-%s-ns-read' % (le.RBAC_SA, ns))
+
+    def test_world_rbac_cleanup_deletes_the_world_rbac_by_name_and_verifies_it_gone(self):
+        self.up()
+        self.world()
+        self.world('arena-other')
+        self.assertEqual(self.rbac()['status'], 'VERIFIED')
+        self.assertEqual(self.rbac('arena-other')['status'], 'VERIFIED')
+        cr = '%s-%s-ns-read' % (le.RBAC_SA, self.WORLD)
+        self.assertEqual(self.rbac_objects(self.WORLD), [('ClusterRole', None, cr), ('ClusterRoleBinding', None, cr),
+                                                         ('Role', self.WORLD, le.RBAC_SA), ('RoleBinding', self.WORLD, le.RBAC_SA)])
+        other = self.rbac_objects('arena-other')
+        record = os.path.join(self.home, 'connector', 'worlds', self.WORLD + '.json')
+        self.assertTrue(os.path.exists(record))
+        n = len(self.host.calls)
+        out = le.world_rbac_cleanup(self.home, self.WORLD, sh=self.host)
+        self.assertEqual(out['status'], 'VERIFIED', out)
+        self.assertEqual(self.rbac_objects(self.WORLD), [], 'the ClusterRole, ClusterRoleBinding, Role and RoleBinding are gone')
+        self.assertEqual(self.rbac_objects('arena-other'), other, 'another world keeps its RBAC')
+        self.assertFalse(os.path.exists(record), 'the Engine has no world record for a world torn down')
+        self.assertTrue(os.path.exists(os.path.join(self.home, 'connector', 'worlds', 'arena-other.json')))
+        c = self.host.clusters['odys-local']
+        self.assertEqual(self.host._can_i(c, ['get', 'namespaces/' + self.WORLD, '--as', le.EXECUTOR_SUBJECT])[1].strip(), 'no')
+        self.assertEqual(self.host._can_i(c, ['get', 'namespaces/arena-other', '--as', le.EXECUTOR_SUBJECT])[1].strip(), 'yes')
+        deletes = [x[3:] for x in self.host.calls[n:] if x[0] == 'kubectl' and x[3:4] == ['delete']]
+        self.assertEqual(deletes, [['delete', 'clusterrolebinding', cr, '--ignore-not-found'], ['delete', 'clusterrole', cr, '--ignore-not-found'],
+                                   ['delete', 'rolebinding', le.RBAC_SA, '-n', self.WORLD, '--ignore-not-found'],
+                                   ['delete', 'role', le.RBAC_SA, '-n', self.WORLD, '--ignore-not-found']],
+                         'by exact name only, never by label or wildcard')
+        for x in self.host.calls[n:]:
+            if x[0] == 'kubectl' and x[1] != 'config':
+                self.assertEqual(x[1:3], ['--context', 'kind-odys-local'])
+        self.assertEqual(sorted(v['object'] for v in out['verified_gone']),
+                         sorted(['clusterrolebinding/' + cr, 'clusterrole/' + cr, 'rolebinding/%s' % le.RBAC_SA, 'role/%s' % le.RBAC_SA]))
+        self.assertEqual(self.event_kinds()[-1], 'RBAC_REMOVED')
+        again = le.world_rbac_cleanup(self.home, self.WORLD, sh=self.host)
+        self.assertEqual(again['status'], 'VERIFIED', 'idempotent: nothing left to delete is verified gone again')
+
+    def test_world_rbac_cleanup_that_leaves_an_object_is_not_verified(self):
+        self.up()
+        self.world()
+        self.rbac()
+        cr = '%s-%s-ns-read' % (le.RBAC_SA, self.WORLD)
+        self.host.clusters['odys-local']['undeletable'] = [('ClusterRole', None, cr)]
+        out = le.world_rbac_cleanup(self.home, self.WORLD, sh=self.host)
+        self.assertEqual(out['status'], 'NOT_VERIFIED')
+        self.assertEqual(out['remaining'], ['clusterrole/' + cr])
+        self.assertFalse(os.path.exists(os.path.join(self.home, 'connector', 'worlds', self.WORLD + '.json')),
+                         'the world record is removed first: the Engine acts on no world being torn down')
+        self.assertEqual(self.event_kinds()[-1], 'RBAC_REMOVAL_NOT_VERIFIED')
+        del self.host.clusters['odys-local']['undeletable']
+        self.assertEqual(le.world_rbac_cleanup(self.home, self.WORLD, sh=self.host)['status'], 'VERIFIED', 'and can be retried')
+
+    def test_world_rbac_cleanup_runs_under_stop_and_after_the_session_expired_but_never_on_another_cluster(self):
+        self.up()
+        self.world()
+        self.rbac()
+        open(os.path.join(self.home, 'STOP'), 'w').close()
+        self.host.now = NOW + 400 * 3600
+        self.assertEqual(le.world_rbac_cleanup(self.home, self.WORLD, sh=self.host)['status'], 'VERIFIED',
+                         'removing what this tool granted is always allowed, as `odys local down` is')
+        self.world('arena-two')
+        for ns in ('shop', 'kube-system', le.RBAC_SA_NAMESPACE, 'arena-*', 'arena-a b'):
+            with self.assertRaises(le.LocalRefused, msg=ns):
+                le.world_rbac_cleanup(self.home, ns, sh=self.host)
+        n = len(self.host.calls)
+        self.host.clusters['odys-local']['uid'] = 'replaced-cluster'
+        with self.assertRaises(le.LocalRefused) as cm:
+            le.world_rbac_cleanup(self.home, 'arena-two', sh=self.host)
+        self.assertIn('UNKNOWN_CLUSTER', str(cm.exception))
+        self.assertFalse([x for x in self.host.calls[n:] if 'delete' in x], 'a cluster that is not the ledger\'s is never changed')
+
+    def test_world_rbac_cleanup_after_the_cluster_is_gone_is_verified_without_a_command(self):
+        self.assertEqual(le.world_rbac_cleanup(self.home, self.WORLD, sh=self.host)['status'], 'VERIFIED', 'no cluster was made')
+        self.assertEqual(self.host.calls, [])
+        self.up()
+        self.world()
+        self.rbac()
+        le.down(self.home, sh=self.host)
+        n = len(self.host.calls)
+        out = le.world_rbac_cleanup(self.home, self.WORLD, sh=self.host)
+        self.assertEqual(out['status'], 'VERIFIED')
+        self.assertIn('cluster', out['reason'])
+        self.assertFalse([x for x in self.host.calls[n:] if 'delete' in x])
+        self.assertFalse(os.path.exists(os.path.join(self.home, 'connector', 'worlds', self.WORLD + '.json')))
+
+    def test_the_run_path_grants_a_world_its_rbac_after_creation_and_removes_it_at_teardown(self):
+        self.up()
+        self.world()
+        self.host.now = NOW + 30
+        env = {'ODYS_LOCAL_HOME': self.home}
+        out = le.rbac_after_world_created(self.WORLD, env=env, sh=self.host, now=NOW + 30, which=all_tools)
+        self.assertEqual((out['status'], out['namespace']), ('VERIFIED', self.WORLD))
+        self.assertTrue(self.rbac_objects(self.WORLD))
+        out = le.rbac_after_world_destroyed(self.WORLD, env=env, sh=self.host)
+        self.assertEqual(out['status'], 'VERIFIED')
+        self.assertEqual(self.rbac_objects(self.WORLD), [])
 
     def test_up_twice_changes_nothing_the_second_time(self):
         self.up()

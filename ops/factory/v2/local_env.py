@@ -1107,6 +1107,81 @@ def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=No
                 'connector': con}
 
 
+def world_rbac_objects(namespace, sa_name=RBAC_SA):
+    """The RBAC objects world_rbac creates for one world (connector/policy.py rbac_manifest), as kubectl (kind, name, namespace),
+    in the order they are removed: the cluster-scoped binding and role first, then the namespaced ones."""
+    cr = '%s-%s-ns-read' % (sa_name, namespace)
+    return [('clusterrolebinding', cr, None), ('clusterrole', cr, None), ('rolebinding', sa_name, namespace), ('role', sa_name, namespace)]
+
+
+def world_rbac_cleanup(home, namespace, name=DEFAULT_NAME, sh=None, lab_cls=LocalLab):
+    """Remove the RBAC world_rbac granted the executor for ONE world when that world is torn down, and verify it gone. The
+    world record <home>/connector/worlds/<namespace>.json goes first (the Engine then acts on that world no more); then the
+    ClusterRoleBinding and ClusterRole <sa>-<namespace>-ns-read (cluster-scoped: they outlive the namespace) and the Role and
+    RoleBinding in the namespace are deleted by exact name (--ignore-not-found) on the ledger-verified local cluster only
+    (MANAGED), and each is read back NotFound. Like `odys local down` it runs under STOP and after the session expired: it only
+    removes what this tool granted. A cluster that is gone (ABSENT, STALE_LEDGER) took the objects with it: VERIFIED with no
+    command. Any other cluster state is refused and nothing is changed. VERIFIED when every object is gone, else NOT_VERIFIED
+    (run it again)."""
+    from .connector import policy as pol
+    _local_name(name)
+    if not pol.WORLD_NS_RE.fullmatch(str(namespace)):
+        raise LocalRefused('RBAC is removed for ODYS world namespaces (arena-*) only, not %r' % (namespace,))
+    p = home_paths(home)
+    record = os.path.join(p['connector'], 'worlds', '%s.json' % namespace)
+    out = {'schema': SCHEMA + '.rbac-cleanup', 'cluster': name, 'namespace': namespace, 'world_record_removed': False,
+           'verified_gone': [], 'remaining': []}
+
+    def drop_record():
+        if os.path.lexists(record):
+            os.unlink(record)
+            out['world_record_removed'] = True
+
+    srec, _ = latest_session(home, name)
+    if not srec:
+        drop_record()
+        return dict(out, status='VERIFIED', reason='no local cluster was created from %s' % p['home'])
+    with Writer(home):
+        lab = lab_cls(home, srec, sh=sh or LocalSh(p['kubeconfig']))
+        state, reason = lab.classify(lab.observe())
+        if state in ('ABSENT', 'STALE_LEDGER'):
+            drop_record()
+            return dict(out, status='VERIFIED', reason='the local cluster is gone and its RBAC with it (%s)' % state)
+        if state != 'MANAGED':
+            raise LocalRefused('RBAC cleanup refused (%s): %s' % (state, reason))
+        drop_record()
+        for kind, obj, ns in world_rbac_objects(namespace):
+            where = ['-n', ns] if ns else []
+            rc, _, err = lab._k('delete', kind, obj, *where, '--ignore-not-found', timeout_s=60)
+            lab.ledger.event('RBAC_DELETE', object='%s/%s' % (kind, obj), namespace=ns, rc=rc, stderr=err.strip()[-300:])
+            grc, _, gerr = lab._k('get', kind, obj, *where, '-o', 'name', timeout_s=60)
+            gone = grc != 0 and 'notfound' in gerr.replace(' ', '').lower()
+            if gone:
+                out['verified_gone'].append({'object': '%s/%s' % (kind, obj), 'namespace': ns})
+            else:
+                out['remaining'].append('%s/%s' % (kind, obj))
+        ok = not out['remaining']
+        lab.ledger.event('RBAC_REMOVED' if ok else 'RBAC_REMOVAL_NOT_VERIFIED', namespace=namespace,
+                         removed=[v['object'] for v in out['verified_gone']], remaining=out['remaining'],
+                         world_record_removed=out['world_record_removed'])
+        return dict(out, status='VERIFIED' if ok else 'NOT_VERIFIED',
+                    reason='every RBAC object of the world is verified gone' if ok else
+                    'still present or not verifiable: %s (run it again)' % ', '.join(out['remaining']))
+
+
+def rbac_after_world_created(namespace, env=None, **kw):
+    """The run path's call right after a world namespace is created on the local cluster: world_rbac in the default local home
+    (ODYS_LOCAL_HOME, else the per-user state directory)."""
+    env = os.environ if env is None else env
+    return world_rbac(default_home(env), namespace, env=env, **kw)
+
+
+def rbac_after_world_destroyed(namespace, env=None, **kw):
+    """The run path's call when a world is torn down: world_rbac_cleanup in the default local home."""
+    env = os.environ if env is None else env
+    return world_rbac_cleanup(default_home(env), namespace, **kw)
+
+
 def _stopped(home):
     return os.path.lexists(home_paths(home)['stop'])
 
