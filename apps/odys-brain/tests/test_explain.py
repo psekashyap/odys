@@ -176,6 +176,20 @@ class TestTelemetryGate(unittest.TestCase):
         self.assertIn('telemetry-health gate failed', d['outcome']['refusal_reason'])
         self.assertEqual(d['policy']['result'], 'REFUSED')
 
+    def test_a_freshness_record_that_ends_before_the_cutoff_fails(self):
+        view = self.freshness_view(False)
+        cut = view.t0 + 450
+        for m in view.raw['metrics']:
+            if m['name'] == 'scrape_timestamp_seconds' and m['service'] == 'svc-002':
+                m['samples'] = [s for s in m['samples'] if ts(s['at']) <= cut - 200]
+        view = view_of(view.raw)
+        self.assertEqual(view.freshness('svc-002', cut), 'UNKNOWN')
+        d = run(view)
+        g = gate(d, 'TELEMETRY_HEALTH')
+        self.assertEqual(g['result'], 'FAIL', g['reason'])
+        self.assertTrue(g['reason'].startswith('DEGRADED'), g['reason'])
+        self.assertEqual(d['outcome']['kind'], 'REFUSE')
+
     def test_stale_and_missing_telemetry(self):
         view = view_of(synth.build('deploy'))
         g = explain.telemetry_gate(view, view.t_end + 120, 'svc-002', (), _Ev(view.sha))

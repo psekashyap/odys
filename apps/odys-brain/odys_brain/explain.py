@@ -25,8 +25,9 @@ from .common import contracts, iso, r6
 from .sequence import HORIZON_S, REASSESS_EVERY_S
 from .view import BUCKET_S, CHANGE_LOOKBACK_S, ROLLOUT_REASON
 
-FUSED_STREAMS = ('M1', 'M3', 'M4')
-EVIDENCE_WEIGHT, MODEL_WEIGHT = 0.7, 0.3
+FUSED_STREAMS = contracts.FUSED_STREAMS
+MODEL_WEIGHT = contracts.FUSED_MODEL_WEIGHT       # pinned by the contract
+EVIDENCE_WEIGHT = 1 - MODEL_WEIGHT
 MIN_AGREEING = 2
 STALE_AFTER_S = 2 * BUCKET_S          # two missed scrapes
 TOP_SIGNALS = 5
@@ -157,11 +158,14 @@ def telemetry_gate(view, t, service, cited, ev):
     if view.fresh is not None and (lf is None or lf[1] != 'FRESH'):
         return fail('DEGRADED', 'the scrape-freshness record of %s at the cutoff is %s' % (
             service, 'missing' if lf is None else '%s at %s' % (lf[1], iso(lf[0]))), ptr)
+    if view.fresh is not None and t - lf[0] > STALE_AFTER_S + 1e-6:
+        return fail('DEGRADED', 'the scrape-freshness record of %s ends at %s, %.0f s before the cutoff (> %d s): '
+                    'UNKNOWN at the cutoff' % (service, iso(lf[0]), t - lf[0], STALE_AFTER_S), ptr)
     ptrs = {e['evidence_id']: e['json_pointer'] for e in ev.items}
-    stale = sorted(x for x in cited if (view.pointer_freshness(ptrs.get(x, '')) or (0, 0, 'FRESH'))[2] == 'STALE')
+    stale = sorted(x for x in cited if (view.pointer_freshness(ptrs.get(x, '')) or (0, 0, 'FRESH'))[2] != 'FRESH')
     if stale:
         return {'gate': 'TELEMETRY_HEALTH', 'result': 'FAIL', 'evidence_ids': stale,
-                'reason': 'DEGRADED: %d cited metric sample(s) carry a STALE scrape freshness' % len(stale)}
+                'reason': 'DEGRADED: %d cited metric sample(s) carry a STALE or UNKNOWN scrape freshness' % len(stale)}
     return {'gate': 'TELEMETRY_HEALTH', 'result': 'PASS', 'evidence_ids': sorted(set(cited))[:6],
             'reason': 'the newest metric sample of %s is %.0f s before the cutoff%s' % (
                 service, t - last, '' if view.fresh is None else ', scrape freshness FRESH')}
