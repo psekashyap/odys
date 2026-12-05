@@ -202,6 +202,10 @@ func (w *worldSink) Event(e brainplane.ArenaKubernetesEvent) error {
 	return nil
 }
 
+// Rollout: the world view keeps each workload's revision from its
+// deployments; rollouts add nothing to it.
+func (w *worldSink) Rollout(brainplane.ArenaRollout) error { return nil }
+
 func (w *worldSink) isName(n string, names []string) bool {
 	for _, x := range names {
 		if x == n {

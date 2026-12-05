@@ -157,6 +157,7 @@ func (nopSink) Span(brainplane.ArenaSpan) error                                 
 func (nopSink) Pod(brainplane.ArenaPodStatus) error                                       { return nil }
 func (nopSink) Deployment(brainplane.ArenaDeploymentStatus) error                         { return nil }
 func (nopSink) Event(brainplane.ArenaKubernetesEvent) error                               { return nil }
+func (nopSink) Rollout(brainplane.ArenaRollout) error                                     { return nil }
 
 // repeat yields n copies of pattern without materializing them.
 type repeat struct {

@@ -29,10 +29,13 @@ const (
 	secPods
 	secDeployments
 	secEvents
+	secRollouts
 	secClosed
 )
 
-var sectionOpen = [...]string{`,"logs":[`, `],"metrics":[`, `],"traces":[`, `],"kubernetes":{"pods":[`, `],"deployments":[`, `],"events":[`, `]}}`}
+// sectionOpen opens each section; rollouts only when one is written (the
+// view omits an empty rollouts list).
+var sectionOpen = [...]string{`,"logs":[`, `],"metrics":[`, `],"traces":[`, `],"kubernetes":{"pods":[`, `],"deployments":[`, `],"events":[`, `],"rollouts":[`, `]}}`}
 
 // NewArenaViewWriter writes the view header to w.
 func NewArenaViewWriter(w io.Writer, schema string, win ArenaWindow, c ArenaCompleteness) *ArenaViewWriter {
@@ -104,11 +107,19 @@ func (a *ArenaViewWriter) Deployment(d ArenaDeploymentStatus) error {
 // Event writes the next Kubernetes event.
 func (a *ArenaViewWriter) Event(e ArenaKubernetesEvent) error { return a.element(secEvents, e) }
 
-// Close writes every remaining section and the closing braces.
+// Rollout writes the next rollout.
+func (a *ArenaViewWriter) Rollout(r ArenaRollout) error { return a.element(secRollouts, r) }
+
+// Close writes every remaining section and the closing braces; the
+// rollouts section only if a rollout was written.
 func (a *ArenaViewWriter) Close() error {
-	for a.section < secClosed {
+	for a.section < secEvents {
 		a.section++
 		a.raw(sectionOpen[a.section])
+	}
+	if a.section < secClosed {
+		a.section = secClosed
+		a.raw(sectionOpen[secClosed])
 	}
 
 	return a.err

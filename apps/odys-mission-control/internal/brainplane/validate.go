@@ -210,6 +210,9 @@ func Validate(ep Episode) error {
 	for i, e := range ep.Kubernetes.Events {
 		v.event(i, e)
 	}
+	for i, r := range ep.Kubernetes.Rollouts {
+		v.rollout(i, r)
+	}
 	v.completeness(ep.Completeness, len(ep.Logs), len(ep.Metrics), len(ep.Spans),
 		len(ep.Kubernetes.Pods)+len(ep.Kubernetes.Deployments)+len(ep.Kubernetes.Events))
 
@@ -444,6 +447,17 @@ func (v *episodeValidator) event(i int, e KubernetesEvent) {
 	}
 	optSet(bad, "kubernetes.events", i, "type", e.Type, eventTypes)
 	optSet(bad, "kubernetes.events", i, "reason", e.Reason, eventReasons)
+}
+
+func (v *episodeValidator) rollout(i int, r Rollout) {
+	finite := func(x *float64) bool { return x == nil || (!math.IsNaN(*x) && !math.IsInf(*x, 0)) }
+	if !serviceNamePattern.MatchString(r.Workload) || r.Revision < 0 || !finite(r.StartS) || !finite(r.EndS) {
+		v.bad("kubernetes.rollouts[%d]", i)
+	}
+	if r.StartS != nil && r.EndS != nil && *r.EndS < *r.StartS {
+		v.bad("kubernetes.rollouts[%d] ends before it starts", i)
+	}
+	optPattern(v.bad, "kubernetes.rollouts", i, "image_id", r.ImageID, imageIDPattern)
 }
 
 func optPattern(bad func(string, ...any), plane string, i int, field, v string, p *regexp.Regexp) {

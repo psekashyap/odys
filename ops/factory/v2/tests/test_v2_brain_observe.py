@@ -90,6 +90,8 @@ class Base(unittest.TestCase):
 # The frozen precheck therefore refuses a BRAIN_5S view (fail closed) and is not used on them; nothing in the live 5 s path
 # calls it. Any other key, in either projection, still fails these tests.
 RC4B_KEYS = frozenset({'metrics_from'})
+# brainview rollout.go (Rollout: workload, revision, image_id, start, end): the two keys no older brainview file has.
+ROLLOUT_KEYS = frozenset({'rollouts', 'image_id'})
 
 
 class TestBrainSafeExport(Base):
@@ -106,9 +108,36 @@ class TestBrainSafeExport(Base):
     def test_allowlist_is_the_pinned_brainview_json_tags(self):
         tags = self.brainview_tags()
         factory = set().union(*(t for p, t in tags.items() if p != 'brain5s.go'))
+        if 'rollout.go' not in tags:   # an arena checkout from before the brainview rollouts section (owner decision 3)
+            factory |= ROLLOUT_KEYS
         self.assertEqual(factory, set(bo.BRAINVIEW_KEYS))
         if 'brain5s.go' in tags:
             self.assertEqual(tags['brain5s.go'] - set(bo.BRAINVIEW_KEYS), set(RC4B_KEYS))
+
+    def test_rollouts_with_an_opaque_image_id_are_allowed(self):
+        v = view('f06')
+        v['kubernetes']['rollouts'] = [
+            {'workload': 'svc-001', 'revision': 2, 'image_id': 'img-0123456789abcdef', 'start': v['window']['start'],
+             'end': v['window']['end']},
+            {'workload': 'svc-001', 'revision': 3}]
+        self.assertEqual(bo.leakage_precheck(v)[0], [])
+
+    def test_the_precheck_refuses_image_like_strings_and_any_image_id_that_is_not_opaque(self):
+        digest = 'sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'
+        for image_id in ('nginx:1.25', 'registry.example.com/arena/svc-001:v1', digest, 'svc-001@' + digest,
+                         'img-FEDCBA9876543210', 'img-0123', 'img-0123456789abcdef0'):
+            with self.subTest(image_id=image_id):
+                v = view('f06')
+                v['kubernetes']['rollouts'] = [{'workload': 'svc-001', 'revision': 2, 'image_id': image_id}]
+                self.assertTrue([p for p in bo.leakage_precheck(v)[0] if 'image' in p], image_id)
+        for leaked in ('ghcr.io/acme/checkout:v1.4.2', 'checkout:latest', digest, 'docker.io/library/postgres:16'):
+            with self.subTest(leaked=leaked):
+                v = view('f06')
+                v['kubernetes']['events'][0]['reason'] = leaked   # an image reference anywhere in the view
+                self.assertTrue([p for p in bo.leakage_precheck(v)[0] if 'image-like' in p], leaked)
+        v = view('f06')
+        v['kubernetes']['rollouts'] = [{'workload': 'svc-001', 'revision': 2, 'image': 'nginx:1.25'}]
+        self.assertIn('key image at $.kubernetes.rollouts[] is not in the brainview allowlist', bo.leakage_precheck(v)[0])
 
     def test_frozen_precheck_refuses_a_brain5s_view(self):
         v = view('f06')

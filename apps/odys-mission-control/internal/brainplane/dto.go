@@ -180,6 +180,19 @@ type KubernetesView struct {
 	Pods        []PodStatus        `json:"pods"`
 	Deployments []DeploymentStatus `json:"deployments"`
 	Events      []KubernetesEvent  `json:"events"`
+	Rollouts    []Rollout          `json:"rollouts,omitempty"`
+}
+
+// Rollout mirrors brainview.Rollout window-relative: one revision of one
+// workload, its opaque per-episode image id (never an image name or digest)
+// and when the rollout started and ended, in seconds since the window start
+// (a rollout may have begun before the window opened).
+type Rollout struct {
+	Workload string   `json:"workload"`
+	Revision int      `json:"revision"`
+	ImageID  string   `json:"image_id,omitempty"`
+	StartS   *float64 `json:"start_s,omitempty"`
+	EndS     *float64 `json:"end_s,omitempty"`
 }
 
 // PodStatus mirrors brainview.PodStatus.

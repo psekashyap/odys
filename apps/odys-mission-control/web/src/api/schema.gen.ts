@@ -926,6 +926,15 @@ export interface components {
             pods: components["schemas"]["PodStatus"][];
             deployments: components["schemas"]["DeploymentStatus"][];
             events: components["schemas"]["KubernetesEvent"][];
+            rollouts?: components["schemas"]["Rollout"][];
+        };
+        /** @description One revision of one workload (arena.brainview.v1 Rollout). image_id is an opaque per-episode id (an HMAC of the image digest under a salt the Brain never sees); no image name or digest is ever served. */
+        Rollout: {
+            workload: string;
+            revision: number;
+            image_id?: string;
+            start_s?: number;
+            end_s?: number;
         };
         EpisodeRef: {
             episode_id: string;

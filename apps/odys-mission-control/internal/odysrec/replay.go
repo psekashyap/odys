@@ -435,6 +435,7 @@ func (*header) Span(brainplane.ArenaSpan) error                   { return nil }
 func (*header) Pod(brainplane.ArenaPodStatus) error               { return nil }
 func (*header) Deployment(brainplane.ArenaDeploymentStatus) error { return nil }
 func (*header) Event(brainplane.ArenaKubernetesEvent) error       { return nil }
+func (*header) Rollout(brainplane.ArenaRollout) error             { return nil }
 
 // verifyBrainView streams the file through the arena verifier. It returns
 // the view or a refusal code.

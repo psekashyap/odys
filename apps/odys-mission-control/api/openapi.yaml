@@ -608,6 +608,18 @@ components:
         pods: {type: array, items: {$ref: '#/components/schemas/PodStatus'}}
         deployments: {type: array, items: {$ref: '#/components/schemas/DeploymentStatus'}}
         events: {type: array, items: {$ref: '#/components/schemas/KubernetesEvent'}}
+        rollouts: {type: array, items: {$ref: '#/components/schemas/Rollout'}}
+    Rollout:
+      description: One revision of one workload (arena.brainview.v1 Rollout). image_id is an opaque per-episode id (an HMAC of the image digest under a salt the Brain never sees); no image name or digest is ever served.
+      type: object
+      additionalProperties: false
+      required: [workload, revision]
+      properties:
+        workload: {type: string}
+        revision: {type: integer, minimum: 0}
+        image_id: {type: string, pattern: '^img-[0-9a-f]{16}$'}
+        start_s: {type: number}
+        end_s: {type: number}
     EpisodeRef:
       type: object
       additionalProperties: false

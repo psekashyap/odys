@@ -27,6 +27,7 @@ func (c *countSink) Span(brainplane.ArenaSpan) error                   { c.spans
 func (c *countSink) Pod(brainplane.ArenaPodStatus) error               { return nil }
 func (c *countSink) Deployment(brainplane.ArenaDeploymentStatus) error { return nil }
 func (c *countSink) Event(brainplane.ArenaKubernetesEvent) error       { return nil }
+func (c *countSink) Rollout(brainplane.ArenaRollout) error             { return nil }
 
 // verifyLogs writes a LABELLED SYNTHETIC archive whose BrainView holds n
 // logs, then verifies it through a counting sink, returning the member size

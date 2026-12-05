@@ -60,11 +60,11 @@ MIN_REQ = 5
 # json tags of every struct in arena/internal/brainview at the pinned release (c4328fd); a test re-derives them from the source.
 BRAINVIEW_KEYS = frozenset('''annotations app arena at attempt available available_replicas cache_hit call_slot completeness conditions
 consumer_attempt container containers count covered datastore_slot db_operation decision_id degraded deployment deployments
-desired_replicas end endpoint endpoint_index event event_id events exit http_method http_route http_status_code involved kind
-kubernetes labels last last_exit_code last_termination_reason latency_ms le logs message_id metadata metrics name object_kind
+desired_replicas end endpoint endpoint_index event event_id events exit http_method http_route http_status_code image_id involved
+kind kubernetes labels last last_exit_code last_termination_reason latency_ms le logs message_id metadata metrics name object_kind
 object_name observed_at op order_id outcome parent_span_id phase pod pods progressing progressing_reason queue_slot ready
-ready_replicas reason replicas request_id required restart restart_count revision role running samples schema_version service
-span_id spec start state state_reason status terminated trace_id traces type unavailable unavailable_replicas updated
+ready_replicas reason replicas request_id required restart restart_count revision role rollouts running samples schema_version
+service span_id spec start state state_reason status terminated trace_id traces type unavailable unavailable_replicas updated
 updated_replicas value waiting window workload'''.split())
 FORBIDDEN_KEYS = frozenset(('fault_id', 'fault', 'faults', 'actuator_id', 'actuation', 'params', 'provider_ref', 'provider_kind',
                             'idempotency_key', 'applied_at', 'removed_at', 'cleared_at', 'recovery_mode', 'recovery_intent',
@@ -73,6 +73,14 @@ FORBIDDEN_KEYS = frozenset(('fault_id', 'fault', 'faults', 'actuator_id', 'actua
 FORBIDDEN_VALUE_RE = re.compile(r'\bF-[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b|\bF0[1-9]\b|TRAINABLE|VALID_EPISODE|VALID_EXECUTION|'
                                 r'RECOVERY_VERIFIED|CONTROLLER_RECONCILE|CONTROLLER_RECOVER|bad_variant|restore_on_recover|'
                                 r'ground.?truth|[Ff]ault|[Ii]nject|[Aa]ctuat')
+
+# kubernetes.rollouts[].image_id (arena brainview Rollout): the only image identity a view carries, an opaque per-episode id
+# (HMAC of the digest under a salt the Brain never sees). Anything else shaped like an image reference or digest is a leak.
+IMAGE_ID_RE = re.compile(r'img-[0-9a-f]{16}')
+IMAGE_LIKE_RE = re.compile(r'sha256:[0-9a-f]{12,}'                                    # a digest
+                           r'|\b[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?/[a-z0-9._-]+'     # registry host/repository
+                           r'|\b[a-z0-9._-]+/[a-z0-9._-]+:[A-Za-z0-9_][A-Za-z0-9_.-]*'  # repository:tag
+                           r'|\b[a-z][a-z0-9._-]*:(?:latest|v?\d+(?:\.\d+)+)\b')       # name:latest, name:1.25
 
 LATENCY = ('http_latency', 'datastore_latency', 'downstream_latency', 'queue_consume_latency', 'queue_delay')
 RATES = ('http_error_rate', 'datastore_error_rate', 'downstream_error_rate')
@@ -161,7 +169,8 @@ def _brainview_member(archive):
 
 # ------------------------------------------------------------------------------------------------------------ 2. leakage
 def leakage_precheck(view):
-    """Problems ([] = clean). Structural, truth-free: schema, key allowlist, forbidden keys and vocabulary."""
+    """Problems ([] = clean). Structural, truth-free: schema, key allowlist, forbidden keys and vocabulary, no image-like
+    string anywhere, and an image_id only in its opaque shape."""
     p, stats = [], {'keys': 0, 'strings': 0}
     if not isinstance(view, dict) or view.get('schema_version') != BRAINVIEW_SCHEMA:
         return ['schema_version is not %s' % BRAINVIEW_SCHEMA], stats
@@ -176,6 +185,8 @@ def leakage_precheck(view):
                     p.append('forbidden key %s at %s' % (k, path))
                 elif k not in BRAINVIEW_KEYS:
                     p.append('key %s at %s is not in the brainview allowlist' % (k, path))
+                elif k == 'image_id' and not (isinstance(v, str) and IMAGE_ID_RE.fullmatch(v)):
+                    p.append('image_id at %s is not an opaque image id (img- and 16 hex digits)' % path)
                 walk(v, path + '.' + k)
         elif isinstance(x, list):
             for v in x:
@@ -185,6 +196,9 @@ def leakage_precheck(view):
             m = FORBIDDEN_VALUE_RE.search(x)
             if m:
                 p.append('forbidden token %r at %s' % (m.group(0), path))
+            m = IMAGE_LIKE_RE.search(x)
+            if m:
+                p.append('image-like string %r at %s' % (m.group(0), path))
     walk(view, '$')
     return sorted(set(p))[:50], stats
 

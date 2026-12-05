@@ -173,7 +173,24 @@ type ArenaKubernetesView struct {
 	Pods        []ArenaPodStatus        `json:"pods"`
 	Deployments []ArenaDeploymentStatus `json:"deployments"`
 	Events      []ArenaKubernetesEvent  `json:"events"`
+	Rollouts    []ArenaRollout          `json:"rollouts,omitempty"`
 }
+
+// ArenaRollout mirrors brainview.Rollout (rollout.go): one revision of one
+// arena-owned Deployment with an opaque per-episode image id (HMAC of the
+// digest under a salt the Brain never sees) and the rollout's start and end.
+// No image name or digest is ever part of a view.
+type ArenaRollout struct {
+	Workload string     `json:"workload"`
+	Revision int        `json:"revision"`
+	ImageID  string     `json:"image_id,omitempty"`
+	Start    *time.Time `json:"start,omitempty"`
+	End      *time.Time `json:"end,omitempty"`
+}
+
+// imageIDPattern is the only shape an image id has in a view (brainview
+// imageIDPattern): "img-" and 64 bits in hex.
+var imageIDPattern = regexp.MustCompile(`^img-[0-9a-f]{16}$`)
 
 // ArenaPodStatus mirrors brainview.PodStatus.
 type ArenaPodStatus struct {
@@ -440,6 +457,19 @@ func (v *viewValidator) deployment(d ArenaDeploymentStatus) {
 	v.closed("deployments.progressing_reason", d.ProgressingReason, progressingReasons)
 }
 
+// rollout mirrors brainview.validateRollouts. Rollouts are not Kubernetes
+// records for completeness (arena counts pods, deployments and events).
+func (v *viewValidator) rollout(i int, r ArenaRollout) {
+	v.pattern("rollouts.workload", r.Workload, serviceNamePattern, true)
+	v.pattern("rollouts.image_id", r.ImageID, imageIDPattern, false)
+	if r.Revision < 0 {
+		v.bad("rollouts[%d]: revision", i)
+	}
+	if r.Start != nil && r.End != nil && r.End.Before(*r.Start) {
+		v.bad("rollouts[%d]: ends before it starts", i)
+	}
+}
+
 func (v *viewValidator) event(e ArenaKubernetesEvent) {
 	v.kube++
 	v.closed("events.type", e.Type, eventTypes)
@@ -519,6 +549,9 @@ func (v ArenaView) ValidateShape(shape ViewShape) error {
 	}
 	for _, e := range v.Kubernetes.Events {
 		val.event(e)
+	}
+	for i, r := range v.Kubernetes.Rollouts {
+		val.rollout(i, r)
 	}
 
 	return val.finish()
@@ -604,6 +637,14 @@ func cmpDeployment(a, b ArenaDeploymentStatus) int {
 	return strings.Compare(a.Workload, b.Workload)
 }
 
+func cmpRollout(a, b ArenaRollout) int {
+	if c := strings.Compare(a.Workload, b.Workload); c != 0 {
+		return c
+	}
+
+	return a.Revision - b.Revision
+}
+
 func cmpEvent(a, b ArenaKubernetesEvent) int {
 	if c := cmpTime(a.At, b.At); c != 0 {
 		return c
@@ -647,6 +688,10 @@ func (v ArenaView) canonical() ArenaView {
 	sortedByKey(k.Pods, cmpPod)
 	sortedByKey(k.Deployments, cmpDeployment)
 	sortedByKey(k.Events, cmpEvent)
+	if len(v.Kubernetes.Rollouts) > 0 {
+		k.Rollouts = append([]ArenaRollout{}, v.Kubernetes.Rollouts...)
+		sortedByKey(k.Rollouts, cmpRollout)
+	}
 	out.Kubernetes = k
 
 	return out
@@ -715,6 +760,21 @@ func DecodeArenaViewShape(data []byte, shape ViewShape) (ArenaView, error) {
 	}
 
 	return v, nil
+}
+
+// projectRollout is r with its instants relative to the window start.
+func projectRollout(r ArenaRollout, rel func(time.Time) float64) Rollout {
+	out := Rollout{Workload: r.Workload, Revision: r.Revision, ImageID: r.ImageID}
+	if r.Start != nil {
+		s := rel(*r.Start)
+		out.StartS = &s
+	}
+	if r.End != nil {
+		e := rel(*r.End)
+		out.EndS = &e
+	}
+
+	return out
 }
 
 // OpaqueEpisodeID derives the Brain-plane episode id from the BrainView
@@ -809,6 +869,9 @@ func ProjectArenaViewShape(v ArenaView, brainViewSHA256, kind string, shape View
 	for _, e := range v.Kubernetes.Events {
 		ep.Kubernetes.Events = append(ep.Kubernetes.Events, KubernetesEvent{TS: rel(e.At), Type: e.Type, Reason: e.Reason,
 			ObjectKind: e.ObjectKind, ObjectName: e.ObjectName, Count: e.Count})
+	}
+	for _, r := range v.Kubernetes.Rollouts {
+		ep.Kubernetes.Rollouts = append(ep.Kubernetes.Rollouts, projectRollout(r, rel))
 	}
 	if err := Validate(ep); err != nil {
 		return Episode{}, err
