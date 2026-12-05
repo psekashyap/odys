@@ -3,7 +3,7 @@
 Everything here is a deterministic local fixture:
 - stores are temporary directories; the policy is the committed default;
 - hosts are simulated; executables, receipts, targets and executor records are SYNTHETIC;
-- the real launch_v2.py runs once against fake arena-gate / d8lv3-tool scripts.
+- the real launch_v2.py runs once against fake arena-gate / admit-tool scripts.
 No cluster, Docker engine or fault is involved. Nothing here is host, release or live evidence.
 
   python3 -I -B ops/factory/v2/tests/test_v2_p4_portability.py
@@ -233,7 +233,7 @@ class F06ActuatorTests(unittest.TestCase):
         self.d = tempfile.mkdtemp()
         self.gate = b'#!/bin/sh\nprintf "%s\\n" "$@" > "$(dirname "$0")/../state/GATE-ARGV.txt"\n'
         self.admit = None
-        self.cand = {'binaries': {'arena-gate': {'sha256': hashlib.sha256(self.gate).hexdigest()}, 'd8lv3-tool': {'sha256': None}},
+        self.cand = {'binaries': {'arena-gate': {'sha256': hashlib.sha256(self.gate).hexdigest()}, 'admit-tool': {'sha256': None}},
                      'source': {'revision': 'a' * 40}, 'toolchain': {'go_version': 'go1.22.12'}}
         self.receipt = {'schema': fi.RECEIPT_SCHEMA, 'result': 'QUALIFIED', 'actuator_id': 'F-BAD-DEPLOY',
                         'params': [{'name': 'bad_variant', 'value': 1}, {'name': 'restore_on_recover', 'value': 1}],
@@ -278,13 +278,13 @@ class F06ActuatorTests(unittest.TestCase):
         d8 = '#!/bin/sh\necho \'{"result":"ADMITTED","receipts_qualified":["F-BAD-DEPLOY"],"receipts_rejected":[],' \
              '"scenario":{"id":"E2","faults":[{"fault_id":"F-BAD-DEPLOY","service":"svc-003","slot":"","params":' \
              '{"bad_variant":1,"restore_on_recover":1}}]},"world":{"bundle":"%s"}}\'\n' % ('b' * 64)
-        self.cand['binaries']['d8lv3-tool']['sha256'] = hashlib.sha256(d8.encode()).hexdigest()
+        self.cand['binaries']['admit-tool']['sha256'] = hashlib.sha256(d8.encode()).hexdigest()
         out = self.build()
         L = out['launch']
         run = out['run_dir']
         for sub in ('bin', 'inputs', 'state'):
             os.makedirs(os.path.join(run, sub))
-        for rel, data in (('bin/arena-gate', self.gate), ('bin/d8lv3-tool', d8.encode())):
+        for rel, data in (('bin/arena-gate', self.gate), ('bin/admit-tool', d8.encode())):
             with open(os.path.join(run, rel), 'wb') as f:
                 f.write(data)
             os.chmod(os.path.join(run, rel), 0o500)

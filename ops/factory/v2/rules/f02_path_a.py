@@ -48,9 +48,9 @@ SCENARIO_IDENTITY = 'V2-F02:E2/v1'
 KEY_FAMILY = 'F02A'           # planner candidate keys f02a.N -> experiment ids odys-factory-<uid8>-f02a-f02a-<n>
 PATH_B_IDENTITY = 'V2-F02:E2v8/v1'
 NON_COMPARABLE_WITH = (PATH_B_IDENTITY,)
-# Rebound from af2ad14 to its successor 72427b7 (F02-PATHA-DC1V2-REBIND-72427B7.md): 72427b7 is af2ad14 plus the v2-target /
+# Rebound from af2ad14 to its successor 72427b7 (F02-PATHA-DC1V2-REBIND-72427B7.md): 72427b7 is af2ad14 plus the factory-target /
 # production.WorldJudge world_overrides judge only; arena-gate's gate path, episodeharness, dataset and worldgen are unchanged
-# (`git diff af2ad14 72427b7` touches only cmd/v2-target and internal/factory/production/judge.go). Nothing was ever signed or
+# (`git diff af2ad14 72427b7` touches only cmd/factory-target and internal/factory/production/judge.go). Nothing was ever signed or
 # adopted for Path A / DC-1 v2 on af2ad14, so no approval carries over: the contract sha256s change and need a new decision.
 # Rebound from 72427b7 to the installed f38adc38 (branch factory-catalog-f02-dc1-rebind; catalog.RELEASE_BINDINGS evidence):
 # `git rev-parse <rev>:<path>` is identical at both revisions for arena/cmd/arena-gate/{factoryrun.go 4a3a207d,

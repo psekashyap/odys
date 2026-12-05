@@ -7,7 +7,7 @@
 
 What it does (offline, read-only inputs, no cluster, no process, no clock in any record; writes only under --out, never replacing):
   world classes  small_sparse, small_dense, medium_mixed, large_dense: the first --per-class ELIGIBLE worlds of each regime in the
-                 outcome-blind (k, c) order of the release-judged WORLDS.jsonl (nf-diagplan / v2-target facts of the release
+                 outcome-blind (k, c) order of the release-judged WORLDS.jsonl (world-judge / factory-target facts of the release
                  2244f550623d: service count, front-door rate, A, safe peak, per-family NF targets with expected rps); plus
                  `unseen`: the non-preset fixture topology (tests/families/worlds unseen) through world_planner.
   per world      I1 world-profile.v2 (world_planner.to_world_profile of a minimal front door -> target graph with the target's
@@ -297,8 +297,8 @@ def planning(fam, cls, w, fr=None):
             'actuator_params': planned_actuator_params(fr),
             'steps': [{'step_id': 'a', 'family': fam, 'offset_s': 0.0, 'ttl_s': 0.0}],
             'measured_inputs': {
-                'world': {'sum_http_mult': N(float(w.get('A') or 1.0), 'ESTIMATE', 'release nf-diagplan A (planned)'),
-                          'safe_peak_rps': N(float(w['safe_peak_milli_rps']) / 1000.0, 'ESTIMATE', 'release nf-diagplan safe peak'),
+                'world': {'sum_http_mult': N(float(w.get('A') or 1.0), 'ESTIMATE', 'release world-judge A (planned)'),
+                          'safe_peak_rps': N(float(w['safe_peak_milli_rps']) / 1000.0, 'ESTIMATE', 'release world-judge safe peak'),
                           'regime': cls if cls != 'unseen' else 'small_sparse'},
                 'healthy': {'internal_realized_over_planned': N(1.0, 'ESTIMATE', 'planned-rate model')},
                 'members': {'a': {'http_mult': N(1.0, 'ESTIMATE', 'model'), 'ops_per_entry': N(1.0, 'ESTIMATE', 'model'),

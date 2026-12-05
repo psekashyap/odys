@@ -136,9 +136,9 @@ class LaunchPrepTests(unittest.TestCase):
         self.refused(self.prep(), 'build')
 
     def test_wrong_binary_hash(self):
-        with open(os.path.join(self.release['bin_dir'], 'v2-q01'), 'ab') as f:
+        with open(os.path.join(self.release['bin_dir'], 'quiescence-eval'), 'ab') as f:
             f.write(b'x')
-        self.refused(self.prep(), 'v2-q01')
+        self.refused(self.prep(), 'quiescence-eval')
 
     def test_wrong_guard_or_runner_hash(self):
         for name in ('guard', 'runner'):

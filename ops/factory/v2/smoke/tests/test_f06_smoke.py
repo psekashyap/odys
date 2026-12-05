@@ -250,7 +250,7 @@ class TestPlan(Env):
             self.build()
 
     def test_release_tool_mismatch_refuses(self):
-        with open(os.path.join(self.rel, 'out-a', 'bin', 'v2-target'), 'ab') as fh:
+        with open(os.path.join(self.rel, 'out-a', 'bin', 'factory-target'), 'ab') as fh:
             fh.write(b'x')
         with self.assertRaises(f.Refused):
             self.build()
@@ -296,7 +296,7 @@ class TestPlan(Env):
         self.assertEqual(before, sorted(os.walk(self.v2)))
         text = out.getvalue()
         for want in ('## CONFORMANCE', 'ARENA_FACTORY_AUTO_REMEDIATION=true', 'ARENA_FACTORY_V4_CONTEXT=', 'lr_scrape_freshness.py assess',
-                     'lr_trace_check.py', 'remediation_check.py', 'v2-q01 -stage-dir', 'stage_evidence_dq_v4.py', 'SEED-LEDGER CONSUME',
+                     'lr_trace_check.py', 'remediation_check.py', 'quiescence-eval -stage-dir', 'stage_evidence_dq_v4.py', 'SEED-LEDGER CONSUME',
                      'case lr-d4-fo-p00', 'episode-inspect --brain-safe'):
             self.assertIn(want, text)
 
@@ -390,13 +390,13 @@ class TestLiveExecutor(Env):
             self.stage_files(e['gate_a_dir'])
         elif key == 'episode.runner':
             self.stage_files(e['stage_dir'], episode=True)
-        elif a[0].endswith('/v2-stage-seal'):
+        elif a[0].endswith('/stage-seal'):
             d = a[1]
             with open(os.path.join(d, 'SHA256SUMS'), 'w') as fh:
                 fh.write('x  y\n')
             with open(d + '.SEAL.sha256', 'w') as fh:
                 fh.write(f.sha_file(os.path.join(d, 'SHA256SUMS')) + '\n')
-        elif a[0].endswith('/v2-q01'):
+        elif a[0].endswith('/quiescence-eval'):
             proc.stdout.write(json.dumps({'outcome': 'PASS'}).encode())
             self.q01_argv = a
         elif hasattr(proc.stdout, 'write') and proc.stdout.mode.startswith('x'):
@@ -660,7 +660,7 @@ class TestGateAndCli(Env):
         self.assertTrue(res['Q01 RECORD PIN (C12 v2)'])
         self.assertFalse(res['NODES_READY == 3'])  # kubectl offline in this fake: fails closed
         self.assertIn('NO_GIT_LOCK_IN_PROTECTED_REPOS', res)
-        self.assertTrue(res['PLAN TOOL v2-target (plan == release == file)'])
+        self.assertTrue(res['PLAN TOOL factory-target (plan == release == file)'])
         res = {n: ok for n, ok, _ in f.preflight_checks(p, run_cmd=run_cmd, proc_locks=lambda path: [os.getpid()], procs=lambda: [],
                                                          own_pids=(os.getpid(),), meminfo='MemAvailable: %d kB\nBalloon: 12 kB\n' % (40 * 2 ** 20))}
         self.assertFalse(res['BALLOON == 0'])

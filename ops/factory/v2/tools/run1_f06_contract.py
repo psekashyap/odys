@@ -10,9 +10,9 @@
         --amp <same> --env <same> --out ~/day9-ops/factory-v2/approved/RUN1-F06-EXPERIMENT-CONTRACT.json
 
 World facts are regenerated with the RELEASE binaries only (read-only, nothing written, no cluster):
-  v2-target   -> verdict, eligible targets, the target's expected rps, safe peak, target (front-door) milli-rps; its canonical
+  factory-target   -> verdict, eligible targets, the target's expected rps, safe peak, target (front-door) milli-rps; its canonical
                  output (f06_smoke.enc) must equal the plan's V2-TARGET.json sha256 (refused otherwise)
-  nf-diagplan judge -> per-service expected rps (= lam x HTTPMultiplicity): A = sum / lam (method reproduces the signed V1 preflight
+  world-judge judge -> per-service expected rps (= lam x HTTPMultiplicity): A = sum / lam (method reproduces the signed V1 preflight
                  A for lr-d4-p14, lr-d2-p02, lr-d3-p56)
 Measured F06 inputs come from sealed V1 evidence (tools/v1_dependency_amplification.py --actuators F-BAD-DEPLOY; the V1 Q01 v2
 verdict records of the same cases). Class B acceptance (C12 Q01 v2 ddf3e512, DQ v4, FRESHNESS-POLICY-V1, trace check, R-REM-1)
@@ -52,7 +52,7 @@ ACCEPTANCE = {
     'q01': {'record': os.path.join(LR, 'approved', 'C12', 'Q01-V2-TOLERANCES.json'),
             'sha256': 'ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b', 'contract': 'arena.d9.q01.v2',
             'family': 'F-BAD-DEPLOY: target_non2xx_ratio_delta >= 0.12 over [applied+15 s, cleared]; recovery delta <= 0.05',
-            'command': 'release out-a/bin/v2-q01 with -tolerances <this path> (pinned path + sha; any other file refused)'},
+            'command': 'release out-a/bin/quiescence-eval with -tolerances <this path> (pinned path + sha; any other file refused)'},
     'dq_v4': {'adoption_sha256': 'a6da8a50818a803d234ccbf77188732102a20280dc0ffe7e898352de52c0a989',
               'tools': {'stage_evidence_dq_v4.py': '982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b',
                         'c4_training_eligibility_v4.py': '9003b82c372aa707df9e5decdfa06e842bdee73ec7d09af4b775fb5d7be1d61e'}},
@@ -141,7 +141,7 @@ def world_facts(b, release):
     world = dict(tw, seed=b['seed'], generator_sha=b['release_rev'], arena_image_digest=digest, arena_image_repository=repo)
     bin_dir = os.path.join(release, 'out-a', 'bin')
     env = {'ARENA_MINIO_IMAGE_CONTRACT': 'arena.minio-image.v2', 'PATH': '/usr/bin:/bin'}
-    argv = [os.path.join(bin_dir, 'v2-target'), '-authority', AUTHORITY, '-world', '/dev/stdin', '-family', 'BAD_DEPLOY', '-seed',
+    argv = [os.path.join(bin_dir, 'factory-target'), '-authority', AUTHORITY, '-world', '/dev/stdin', '-family', 'BAD_DEPLOY', '-seed',
             str(b['seed']), '-generator-sha', b['release_rev'], '-image-digest', digest, '-episode-id', b['episode_id'],
             '-gate-a-episode-id', b['gate_a_episode_id']]
     p = subprocess.run(argv, input=enc({'episode': {'world': world}}), capture_output=True, timeout=120, env=env, check=True)
@@ -152,8 +152,8 @@ def world_facts(b, release):
                                                                'only' % b['release_rev'])))
     match = [k for k, v in variants.items() if v == b['v2_target_sha256']]
     if not match:
-        raise SystemExit('regenerated v2-target output %s does not match the plan V2-TARGET.json %s' % (variants, b['v2_target_sha256']))
-    dargv = [os.path.join(bin_dir, 'nf-diagplan'), 'judge', world['regime'], world['load_profile'], str(b['seed']), b['release_rev'],
+        raise SystemExit('regenerated factory-target output %s does not match the plan V2-TARGET.json %s' % (variants, b['v2_target_sha256']))
+    dargv = [os.path.join(bin_dir, 'world-judge'), 'judge', world['regime'], world['load_profile'], str(b['seed']), b['release_rev'],
              repo, digest]
     d = json.loads(subprocess.run(dargv, capture_output=True, timeout=120, env=env, check=True).stdout)
     lam = tgt['target_milli_rps'] / 1000.0
@@ -161,14 +161,14 @@ def world_facts(b, release):
     for t in d['nine_family_targets']:
         per[t['service']] = max(per.get(t['service'], 0.0), t['expected_rps'])
     if len(per) != tgt['service_count'] or d['judgment']['world_bundle_sha256'] != tgt['world_bundle_sha256']:
-        raise SystemExit('nf-diagplan does not cover every service of the same world bundle')
+        raise SystemExit('world-judge does not cover every service of the same world bundle')
     first = tgt['first_eligible_target']
     if first['service'] != b['target'] or abs(first['expected_rps'] - b['expected_rps']) > 1e-9 or len(tgt['eligible_targets']) != b['eligible']:
         raise SystemExit('the regenerated target is not the plan target')
     return {'tgt': tgt, 'v2_target_argv': [os.path.basename(argv[0])] + argv[1:], 'v2_target_sha256_matched': match[0],
             'diagplan_argv': [os.path.basename(dargv[0])] + dargv[1:], 'lam': lam, 'A': sum(per.values()) / lam,
             'per_service_expected_rps': per, 'release_manifest_sha256': open(os.path.join(release, 'RELEASE-MANIFEST.json.sha256')).read().split()[0],
-            'bin_sha256': {n: common.sha256_file(os.path.join(bin_dir, n)) for n in ('v2-target', 'nf-diagplan')}}
+            'bin_sha256': {n: common.sha256_file(os.path.join(bin_dir, n)) for n in ('factory-target', 'world-judge')}}
 
 
 def v1_q01_f06(amp):
@@ -220,13 +220,13 @@ def main(argv=None):
     qsrc = 'V1 Q01 v2 verdicts (evaluator-private/P000002/q01/Q01-VERDICT.json) of the %d sealed V1 F06 cases' % len(q)
     rel = 'release %s %s' % (b['release_rev'][:12], '%s')
     mi = {'relationship': 'single',
-          'world': {'sum_http_mult': N(round(wf['A'], 6), 'ESTIMATE', rel % 'nf-diagplan judge: sum(per-service expected rps) / target rate '
+          'world': {'sum_http_mult': N(round(wf['A'], 6), 'ESTIMATE', rel % 'world-judge judge: sum(per-service expected rps) / target rate '
                                        '(reproduces signed V1 preflight A 3/3)'),
-                    'safe_peak_rps': N(tgt['safe_peak_milli_rps'] / 1000.0, 'ESTIMATE', rel % 'v2-target safe_peak_milli_rps'),
+                    'safe_peak_rps': N(tgt['safe_peak_milli_rps'] / 1000.0, 'ESTIMATE', rel % 'factory-target safe_peak_milli_rps'),
                     'regime': tgt['world']['regime']},
           'healthy': {'internal_realized_over_planned': N(hr['max'], 'MEASURED', amp_src + '; pre-fault internal / signed L, max (%s)' % hr['argmax'])},
           'members': {'a': {
-              'http_mult': N(round(m_t, 6), 'ESTIMATE', rel % 'v2-target target expected_rps / target_milli_rps'),
+              'http_mult': N(round(m_t, 6), 'ESTIMATE', rel % 'factory-target target expected_rps / target_milli_rps'),
               'ops_per_entry': N(round(m_t, 6), 'ESTIMATE', 'the F06 signal is the target HTTP request ratio: own series = target requests'),
               'amplification': {'family': {'n': fam['amp_fault']['n'], 'regime': 'small_sparse', 'class_id': 'F06',
                                            'fault': N(fam['amp_fault']['max'], 'MEASURED', amp_src + ', argmax ' + fam['amp_fault']['argmax']),
@@ -269,7 +269,7 @@ def main(argv=None):
                   'cleanup_stop_writer_seed': 'mandatory namespace destroy; V2 STOP and V1 STOP polled; V1 + V2 writer locks; V2 seed ledger, '
                                               'one seed per episode, never reused'}}
     policy = {'band': None, 'effect_test': 'acceptance_threshold',
-              'executor': {'plans': 'fixed', 'fixed_rps': N(wf['lam'], 'ESTIMATE', rel % 'v2-target target_milli_rps (the world LOW plan, '
+              'executor': {'plans': 'fixed', 'fixed_rps': N(wf['lam'], 'ESTIMATE', rel % 'factory-target target_milli_rps (the world LOW plan, '
                                                          '0.25 x safe peak); the plan front-door rate'),
                            'min_rps': N(0.25, V1, 'worldgen smallest closed load-profile plan'),
                            'max_rps': N(3.0, V1, 'guard ingress_rps_max (M1 traffic-ceiling rule)')}}

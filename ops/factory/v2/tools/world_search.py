@@ -15,12 +15,12 @@ Search space (all declared before any judgment; outcome-blind):
   seeds        seeds.derive_seed(v2-fo1 candidate domain, k, c), k = partitions, c = 0..K-1; V1 forbidden ranges/seeds
                (seeds.load_v1_forbidden, read-only) and V2 ledger claims are checked; nothing is claimed
 World facts come from the RELEASE binaries only (out-a/bin, sha-verified against out-a/SHA256-bin.txt):
-  nf-diagplan judge   verdict, safe peak, world target rate, every NineFamilyTargetFacts target (expected rps), datastores,
+  world-judge judge   verdict, safe peak, world target rate, every NineFamilyTargetFacts target (expected rps), datastores,
                       queues, per-service slots (-> request multiplicities, A, downstream closures for independence)
-  v2-target           the C12 pilot authority's eligible targets at the family's most severe rung for the families it admits
+  factory-target           the C12 pilot authority's eligible targets at the family's most severe rung for the families it admits
                       (F06 BAD_DEPLOY: lr-d4-p14 authority; F09 MINIO_LATENCY: lr-d4-p10 authority)
   lr-plan             NOT in the release (out-a/bin has no lr-plan): recorded as a tooling limit, never built here
-Per family adapter (technology on the request path = a target fact of the family; actuator eligibility = v2-target where it
+Per family adapter (technology on the request path = a target fact of the family; actuator eligibility = factory-target where it
 supports the family, else the NF target rule) and per executor mode:
   RELEASE_WORLD_PLAN  the front door runs the world's own load-profile rate (the release executor; fixed plan)
   FUTURE_CONTINUOUS   a front-door rate chosen inside the contract envelope (WP1 executor option, not in the release)
@@ -77,7 +77,7 @@ FACT = {'F01': 'POD_CRASH_RESTART', 'F02': 'LATENCY_DEGRADATION', 'F03': 'SERVIC
         'F05': 'REDIS_SLOW', 'F06': 'BAD_DEPLOY', 'F07': 'KAFKA_CONSUMER_SLOWDOWN', 'F08': 'RABBIT_CONSUMER_SLOWDOWN', 'F09': 'MINIO_LATENCY'}
 FAM_OF_FACT = {v: k for k, v in FACT.items()}
 RULE_STATUS = {f: 'PRODUCTION_TARGETFACTS (wave-1 production.TargetFacts)' for f in ('F02', 'F03', 'F04', 'F05')}
-RULE_STATUS.update({f: 'AUTHORITY (v2-target: C12 pilot authority EligibleTargets at the most severe rung)' for f in ('F06', 'F09')})
+RULE_STATUS.update({f: 'AUTHORITY (factory-target: C12 pilot authority EligibleTargets at the most severe rung)' for f in ('F06', 'F09')})
 RULE_STATUS.update({f: 'NF_DIAGNOSTIC (NineFamilyTargetFacts NF-TARGET rule; diagnostic, a scientific use needs an approved contract)'
                     for f in ('F01', 'F07', 'F08')})
 V2TARGET = {'F06': ('BAD_DEPLOY', 'lr-d4-p14.BAD_DEPLOY.LOW.json'), 'F09': ('MINIO_LATENCY', 'lr-d4-p10.MINIO_LATENCY.LOW.json')}
@@ -151,7 +151,7 @@ def release_identity(root):
     bdir = os.path.join(root, 'out-a', 'bin')
     out = {'rev': man['rev'], 'repo': man['runtime_image']['ref'].split('@', 1)[0], 'digest': man['runtime_image']['id'],
            'manifest_sha256': pin, 'bin_dir': bdir, 'bins': {}}
-    for name in ('nf-diagplan', 'v2-target'):
+    for name in ('world-judge', 'factory-target'):
         p = os.path.join(bdir, name)
         got = common.sha256_file(p)
         if got != bins.get(name) or got != man['binaries_sha256'].get(name):
@@ -193,8 +193,8 @@ def judge(rel, cache, regime, profile, seed):
     c = cache.get('judge', regime, profile, seed)
     if c is not None:
         return c
-    wait_for_host('nf-diagplan %s %s %d' % (regime, profile, seed))
-    argv = [os.path.join(rel['bin_dir'], 'nf-diagplan'), 'judge', regime, profile, str(seed), rel['rev'], rel['repo'], rel['digest']]
+    wait_for_host('world-judge %s %s %d' % (regime, profile, seed))
+    argv = [os.path.join(rel['bin_dir'], 'world-judge'), 'judge', regime, profile, str(seed), rel['rev'], rel['repo'], rel['digest']]
     p = subprocess.run(argv, capture_output=True, timeout=300, env=ENV_RUN)
     RUNLOG['judge_calls'] += 1
     out = json.loads(p.stdout) if p.returncode == 0 else {'error': p.stderr.decode()[-600:], 'exit': p.returncode}
@@ -220,8 +220,8 @@ def v2_target(rel, cache, fam, regime, profile, seed):
              'generator_sha': rel['rev'], 'load_profile': profile, 'profile_name': a['deployment']['profile_name'], 'regime': regime,
              'seed': seed, 'world_schema_version': a['contracts']['world_schema_version']}
     ep, ga = episode_ids(regime, profile, seed, rel['rev'])
-    wait_for_host('v2-target %s %s %s %d' % (fam, regime, profile, seed))
-    argv = [os.path.join(rel['bin_dir'], 'v2-target'), '-authority', auth_path, '-world', '/dev/stdin', '-family', family,
+    wait_for_host('factory-target %s %s %s %d' % (fam, regime, profile, seed))
+    argv = [os.path.join(rel['bin_dir'], 'factory-target'), '-authority', auth_path, '-world', '/dev/stdin', '-family', family,
             '-seed', str(seed), '-generator-sha', rel['rev'], '-image-digest', rel['digest'], '-episode-id', ep, '-gate-a-episode-id', ga]
     p = subprocess.run(argv, input=json.dumps({'episode': {'world': world}}).encode(), capture_output=True, timeout=300, env=ENV_RUN)
     RUNLOG['v2_target_calls'] += 1
@@ -240,7 +240,7 @@ def v2_target(rel, cache, fam, regime, profile, seed):
 # ------------------------------------------------------------------------------------------------ world facts
 
 def world_facts(j):
-    """Compact facts of one nf-diagplan judgment: per-service multiplicities, A, family targets, downstream closures."""
+    """Compact facts of one world-judge judgment: per-service multiplicities, A, family targets, downstream closures."""
     jj = j.get('judgment') or {}
     w = {'verdict': jj.get('verdict') or ('JUDGE_ERROR' if 'error' in j else None), 'detail': jj.get('detail') or j.get('error'),
          'safe_peak_milli_rps': jj.get('safe_peak_milli_rps'), 'target_milli_rps': jj.get('target_milli_rps'),
@@ -505,7 +505,7 @@ def member_inputs(ev, f, t, w, mode, share=1.0):
         msrc = 'FUTURE targeted load: each member receives %.2f of the targeted rate directly' % share
     else:
         m_t = t['expected_rps'] / lam
-        msrc = 'release %s nf-diagplan target expected_rps / world target rate' % RELEASE[-12:]
+        msrc = 'release %s world-judge target expected_rps / world target rate' % RELEASE[-12:]
         if OWN[f] == 'target_http':
             o_t = m_t
         elif OWN[f] == 'slot_ops':
@@ -561,13 +561,13 @@ def build_contract(ev, env, pdoc, w, members, mode, steps, relationship, cid, ex
                  'sum mult(v)/mult(s) over s\'s downstream services) x its share')
         peak = None
     else:
-        A, a_src = w['A'], 'release nf-diagplan judge: sum(per-service expected rps) / world target rate'
-        peak = N(w['safe_peak_milli_rps'] / 1000.0, EST, 'release nf-diagplan judge safe_peak_milli_rps')
+        A, a_src = w['A'], 'release world-judge judge: sum(per-service expected rps) / world target rate'
+        peak = N(w['safe_peak_milli_rps'] / 1000.0, EST, 'release world-judge judge safe_peak_milli_rps')
     world = {'sum_http_mult': N(round(A, 6), EST, a_src), 'regime': w['regime']}
     if peak:
         world['safe_peak_rps'] = peak
     if relationship == 'independent':
-        world['independence'] = {'proven': True, 'detail': 'ESTIMATE: disjoint downstream closures over nf-diagplan slots (python '
+        world['independence'] = {'proven': True, 'detail': 'ESTIMATE: disjoint downstream closures over world-judge slots (python '
                                  're-implementation of episodeharness proveIndependent; re-prove before any live use)'}
     mi = {'relationship': relationship, 'world': world, 'healthy': {'internal_realized_over_planned': kappa},
           'members': mi_members, 'host': HOST,
@@ -586,7 +586,7 @@ def build_contract(ev, env, pdoc, w, members, mode, steps, relationship, cid, ex
                            'stress': N(1.25, V1, 'P3-D10'), 'floor_rps': N(1.15, V1, 'lr_traffic_budget.py MIN_TARGET_RPS_PLANNED')}}
     ex = {'max_rps': N(3.0, V1, 'guard ingress_rps_max (M1 traffic-ceiling rule)')}
     if mode == 'RELEASE_WORLD_PLAN':
-        ex.update(plans='fixed', fixed_rps=N(w['lam'], EST, 'release nf-diagplan target_milli_rps: the world %s plan' % w['profile']))
+        ex.update(plans='fixed', fixed_rps=N(w['lam'], EST, 'release world-judge target_milli_rps: the world %s plan' % w['profile']))
     else:
         ex.update(plans='any')
     pol = {'effect_test': 'acceptance_threshold', 'executor': ex, 'extra_bounds': eb}
@@ -812,7 +812,7 @@ def main(argv=None):
                         'and grant (v2-fo1 is CANDIDATE); c > 0 is plan-reachable only if every lower c of the partition is skipped '
                         'outcome-blind under the same (regime, profile, family) declared before the draw'}
 
-    # ---- judgments (nf-diagplan for every world; v2-target for F06/F09 on eligible worlds)
+    # ---- judgments (world-judge for every world; factory-target for F06/F09 on eligible worlds)
     jobs = [(rg, pf, x) for rg in regimes for pf in profiles for x in cands if not x['forbidden']]
     worlds = {}
     with cf.ThreadPoolExecutor(max_workers=a.jobs) as pool:
@@ -830,7 +830,7 @@ def main(argv=None):
     for key, w in worlds.items():
         for f, vtr in (w.get('v2target') or {}).items():
             if vtr.get('verdict') == 'ELIGIBLE' and vtr.get('world_bundle_sha256') != w['world_bundle_sha256']:
-                raise SystemExit('v2-target and nf-diagplan judged different bundles for %s' % (key,))
+                raise SystemExit('factory-target and world-judge judged different bundles for %s' % (key,))
             elig = {(t['service'], t.get('slot', '')) for t in (vtr.get('eligible_targets') or [])} if vtr.get('verdict') == 'ELIGIBLE' else set()
             nf = (w.get('targets') or {}).get(f, [])
             w.setdefault('nf_targets_before_authority', {})[f] = len(nf)
@@ -961,7 +961,7 @@ def main(argv=None):
               'global_conditions': [
                   'contract_builder models the E2 stage only: the in-slot Gate-A stage (same world, FO-1 r2) must pass the same guard '
                   'check with its own measured factors before any live use (V1 frozen GATE_A factors are listed per family in TRAFFIC-FACTORS)',
-                  'independence of compound members is an ESTIMATE (disjoint downstream closures over nf-diagplan slots); '
+                  'independence of compound members is an ESTIMATE (disjoint downstream closures over world-judge slots); '
                   'episodeharness proveIndependent must re-prove it',
                   'FUTURE_TARGETED counts the targeted driver as guard ingress (conservative; the guard v4 ingress metric source is not '
                   'modelled here)',
@@ -1006,7 +1006,7 @@ def main(argv=None):
             if not nat:
                 checks.append({'category': 2, 'detail': 'no searched world has the %s async provider naturally; the generator\'s '
                                'RequestedAsyncProvider input (used by V1 requested-provider worlds) is not exposed by the release tools '
-                               '(nf-diagplan/v2-target; lr-plan not released)' % prov_need})
+                               '(world-judge/factory-target; lr-plan not released)' % prov_need})
         fam_checks[f] = checks
         topo = '%d eligible worlds, %d with a %s target (%s)' % (len(eligible_worlds), sum(1 for w in eligible_worlds if (w.get('targets') or {}).get(f)),
                                                                  f, RULE_STATUS[f])
@@ -1077,7 +1077,7 @@ def reproduce_commands(a, out):
                 rel, a.amp, a.env, out, a.regimes, a.profiles, a.partitions, a.K, a.jobs),
             'nice -n 19 python3 -I -B ops/factory/v2/tests/test_v2_contract_builder.py; nice -n 19 python3 -I -B '
             'ops/factory/v2/tests/test_v2_world_search.py',
-            '(cache/ holds the raw judge outputs; delete it to re-run every nf-diagplan / v2-target call)']
+            '(cache/ holds the raw judge outputs; delete it to re-run every world-judge / factory-target call)']
 
 
 def _fmt(x, p=4):
@@ -1098,9 +1098,9 @@ def _cand(r):
 def render_md(m, brief=False):
     L = ['# FAMILY-WORLD-MATRIX (WP4 offline world-construction search; DRAFT)', '']
     if not brief:
-        L += ['Release `%s` (manifest `%s`); nf-diagplan `%s`, v2-target `%s`; lr-plan: %s.' % (
-            m['release']['rev'][:12], m['release']['manifest_sha256'][:12], m['release']['bins']['nf-diagplan'][:12],
-            m['release']['bins']['v2-target'][:12], m['release']['lr_plan']),
+        L += ['Release `%s` (manifest `%s`); world-judge `%s`, factory-target `%s`; lr-plan: %s.' % (
+            m['release']['rev'][:12], m['release']['manifest_sha256'][:12], m['release']['bins']['world-judge'][:12],
+            m['release']['bins']['factory-target'][:12], m['release']['lr_plan']),
             'Seeds: v2-fo1 %s [%d, %d), K=%d per partition, %d candidates, %d forbidden; nothing claimed.' % (
                 m['search_space']['seeds']['domain']['status'], m['search_space']['seeds']['domain']['start'],
                 m['search_space']['seeds']['domain']['end'], m['search_space']['seeds']['K'], m['search_space']['seeds']['candidates'],

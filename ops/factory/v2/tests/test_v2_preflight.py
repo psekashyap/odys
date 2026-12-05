@@ -96,7 +96,7 @@ class MinIOAndExecutorStatic(PFFixture):
         good = {'verdict': 'ELIGIBLE', 'world_bundle_sha256': 'b' * 64, 'materialized_bundle_sha256': 'e' * 64}
         r, seen = self.static(self.rc, good)
         self.assertEqual(r['status'], pf.VERIFIED, r)
-        self.assertEqual(seen['argv'][0], os.path.join(self.rd, 'bin', 'v2-target'), 'the staged release binary')
+        self.assertEqual(seen['argv'][0], os.path.join(self.rd, 'bin', 'factory-target'), 'the staged release binary')
         for k, v in self.rc['experiment_env'].items():
             self.assertEqual(seen['env'][k], v, 'the executor process env: %s' % k)
         refused = {'verdict': 'DEPLOY_STATIC_ADMISSION_REFUSED', 'detail': 'resolve deployment profile for generated world: '
@@ -197,7 +197,7 @@ class WholePreflightAndRun(PFFixture):
         ref, dig = self.rc['image_reference'], self.rc['image_digest']
 
         def sh(argv, env=None, timeout=None):
-            if argv[0].endswith('v2-target'):
+            if argv[0].endswith('factory-target'):
                 return 0, json.dumps({'verdict': 'ELIGIBLE', 'world_bundle_sha256': fr.WORLD, 'materialized_bundle_sha256': 'e' * 64}), ''
             if argv[:3] == ['docker', 'image', 'inspect']:
                 if docker_denied:

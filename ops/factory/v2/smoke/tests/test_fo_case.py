@@ -103,17 +103,17 @@ def fake_target(code, seed, eligible=2, milli=900, verdict='ELIGIBLE', service_c
 
 
 class FamEnv(T.Env):
-    """test_f06_smoke.Env plus nf-diagplan in the fake release, fixture authorities / Q01 records and a reports dir."""
+    """test_f06_smoke.Env plus world-judge in the fake release, fixture authorities / Q01 records and a reports dir."""
 
     def setUp(self):
         super().setUp()
         bin_dir = os.path.join(self.rel, 'out-a', 'bin')
-        p = os.path.join(bin_dir, 'nf-diagplan')
+        p = os.path.join(bin_dir, 'world-judge')
         with open(p, 'wb') as fh:
-            fh.write(T.go_blob() + b'nf-diagplan')
+            fh.write(T.go_blob() + b'world-judge')
         man_path = os.path.join(self.rel, 'RELEASE-MANIFEST.json')
         man = f.load(man_path)
-        man['binaries_sha256']['nf-diagplan'] = f.sha_file(p)
+        man['binaries_sha256']['world-judge'] = f.sha_file(p)
         with open(os.path.join(self.rel, 'out-a', 'SHA256-bin.txt'), 'w') as fh:
             for b, h in man['binaries_sha256'].items():
                 fh.write('%s  %s\n' % (h, b))
@@ -137,7 +137,7 @@ class FamEnv(T.Env):
         self.rel_v1 = os.path.join(self.v2, 'release', 'fake-v1')
         shutil.copytree(self.rel, self.rel_v1)
         self.set_bin(self.rel, 'arena-gate', T.go_blob() + b'arena-gate ' + b' '.join(A.CATALOGUE_V2_MARKERS))
-        self.set_bin(self.rel, 'v2-q01', T.go_blob() + b'v2-q01 -contract ' + A.Q01_CONTRACT_MARKER)   # an r3-like v2-q01 (-contract)
+        self.set_bin(self.rel, 'quiescence-eval', T.go_blob() + b'quiescence-eval -contract ' + A.Q01_CONTRACT_MARKER)   # an r3-like quiescence-eval (-contract)
         # the mode-true basis (B-1 delta review MAJOR-1): (a) a NO BLOCKER delta review pinned by sha, (b) the r4 A3 adoption GO
         self.real_basis = (A.MODE_TRUE_REVIEW, A.ADOPTION_GO, A.ADOPTION_RECORD)
         os.makedirs(os.path.join(self.v2, 'approved'))
@@ -495,7 +495,7 @@ class TestPlans(FamEnv):
 
     @unittest.skipUnless(os.path.isdir(os.path.join(f.RELEASE_ROOT, '938618dea665')) and os.path.isdir(A.ADAPTERS['F07'].template), 'r2 release / V1 templates absent')
     def test_plan_against_the_r2_release_dir(self):
-        """The real r2 release (938618dea665): its v2-target / nf-diagplan, read-only; the real 2244f release refuses catalogue v2."""
+        """The real r2 release (938618dea665): its factory-target / world-judge, read-only; the real 2244f release refuses catalogue v2."""
         with patch_a('BINDINGS', A.BINDINGS), mock.patch.object(A.ADAPTERS['F07'], 'authority', A.F07Adapter.authority):
             with patch_a('MODE_TRUE_REVIEW', self.real_basis[0]), patch_a('ADOPTION_GO', self.real_basis[1]), \
                     patch_a('ADOPTION_RECORD', self.real_basis[2]):
@@ -528,7 +528,7 @@ class TestPlans(FamEnv):
         b = self.fbuild('F09', fn=lambda seed: fake_target('F09', seed, service_count=31))
         p = b['plan']
         self.assertEqual((p['guard_floor']['value'], p['guard_floor']['provenance'], p['guard_floor']['v1_template_value']), (33, 'DERIVED', 18))
-        self.assertEqual(p['guard_floor']['inputs']['service_count'], {'value': 31, 'provenance': 'MEASURED', 'source': 'release v2-target service_count of the plan world'})
+        self.assertEqual(p['guard_floor']['inputs']['service_count'], {'value': 31, 'provenance': 'MEASURED', 'source': 'release factory-target service_count of the plan world'})
         g = os.path.join(p['episode']['gate_a_dir'], 'config', 'RUNNER.json')
         self.assertEqual(json.loads(b['files'][g])['min_running_containers'], 33)
         self.assertEqual(M('F09').episode_runner_config(p, 'l', 'r')['min_running_containers'], 33)
@@ -733,9 +733,9 @@ class TestLive(FamEnv):
             self.stage_files(e['gate_a_dir'])
         elif len(a) > 2 and a[-2].endswith('/S000001/config/RUNNER.json'):
             self.stage_files(e['stage_dir'], episode=True)
-        elif a[0].endswith('/v2-stage-seal'):
+        elif a[0].endswith('/stage-seal'):
             self.seal(a[1])
-        elif a[0].endswith('/v2-q01'):
+        elif a[0].endswith('/quiescence-eval'):
             v1 = {b_['q01']['path'] for b_ in A.BINDINGS.values()} | {os.path.join(FIX, 'q01', x) for x in ('C12.json', 'C13.json')}
             v1 |= {os.path.join(A.APPROVED, 'C12', 'Q01-V2-TOLERANCES.json'), os.path.join(A.APPROVED, 'C13', 'Q01-V3-TOLERANCES.json')}
             if v1 & set(a):
@@ -990,7 +990,7 @@ class TestLive(FamEnv):
         self.assertEqual(rec['outcome'], 'FAILED')
         self.assertTrue(any('Q01_CONTRACT_UNSUPPORTED_BY_RELEASE' in r for r in rec['reasons']), rec['reasons'])
         self.assertTrue(os.path.exists(f.V2_STOP))
-        self.assertFalse(hasattr(self, 'q01_argv'))   # v2-q01 never ran
+        self.assertFalse(hasattr(self, 'q01_argv'))   # quiescence-eval never ran
         imp.assert_not_called()
         b = self.fbuild('F05', release=self.rel_v1)   # a 2244f-like release: no -contract -> plan blocker
         self.assertTrue(any(x.startswith('Q01_CONTRACT_UNSUPPORTED_BY_RELEASE') for x in b['plan']['blockers']))
@@ -1074,7 +1074,7 @@ class TestGateAndCli(FamEnv):
         res = {n: ok for n, ok, _ in FC.preflight_for(A.bind_plan_q01(M('F08'), p))(p, run_cmd=lambda argv, timeout=60: (1, '', 'offline'), proc_locks=lambda path: [],
                                                         procs=lambda: [], meminfo='MemAvailable: %d kB\nBalloon: 0 kB\n' % (51 * 2 ** 20))}
         self.assertTrue(res['Q01 RECORD PIN (contract-compiled)'])
-        self.assertTrue(res['PLAN TOOL v2-target (plan == release == file)'])
+        self.assertTrue(res['PLAN TOOL factory-target (plan == release == file)'])
         self.assertEqual(FC.dry_run_cmd(['docker', 'exec', 'x'])[0], 1)
 
     def test_cli_refusals(self):

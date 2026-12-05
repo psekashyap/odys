@@ -302,7 +302,7 @@ class TestV1Reproducible(unittest.TestCase):
         args = {'dry': os.path.join(h, 'day9-ops/factory-v2/smoke/DRY-RUN-2.txt'),
                 'amp': os.path.join(h, 'day9-ops/factory-v2/proposals/run1-f06-contract-evidence/V1-F06-AMPLIFICATION.json'),
                 'env': os.path.join(h, 'day9-ops/factory-v2/environments/ENV-kind-arena-day9-2026-11-03T193050Z.json'),
-                'bin': os.path.join(h, 'day9-ops/factory-v2/release/2244f550623d/out-a/bin/v2-target')}
+                'bin': os.path.join(h, 'day9-ops/factory-v2/release/2244f550623d/out-a/bin/factory-target')}
         if not all(os.path.exists(p) for p in args.values()):
             self.skipTest('Run 1 inputs (release binaries / evidence) absent')
         tmp = tempfile.mkdtemp()

@@ -1104,15 +1104,15 @@ class TestQ01Shape(unittest.TestCase):
         self.assertEqual(r['tolerances']['status'], 'UNSIGNED')
 
     def test_go_validator_round_trip(self):
-        """The compiled record is accepted by the release v2-q01 binary's LoadTolerances / Validate (exit != 2); skipped when absent."""
+        """The compiled record is accepted by the release quiescence-eval binary's LoadTolerances / Validate (exit != 2); skipped when absent."""
         binp = None
         for rel in ('938618dea665', '2244f550623d'):
-            p = os.path.expanduser('~/day9-ops/factory-v2/release/%s/out-a/bin/v2-q01' % rel)
+            p = os.path.expanduser('~/day9-ops/factory-v2/release/%s/out-a/bin/quiescence-eval' % rel)
             if os.path.isfile(p) and os.access(p, os.X_OK):
                 binp = p
                 break
         if binp is None:
-            self.skipTest('no release v2-q01 binary')
+            self.skipTest('no release quiescence-eval binary')
         tmp = tempfile.mkdtemp()
         try:
             for w, fam in ((LARGE, 'F06'), (LARGE, 'F02')):

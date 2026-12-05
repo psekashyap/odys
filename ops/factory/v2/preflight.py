@@ -3,7 +3,7 @@ exact execution identity that will launch it, before any runner GO is written.
 
 It exists because four live attempts (2026-11-11) failed safely, after the GO, on prerequisites the offline gates never
 exercised:
-  1. conflicting MinIO image selectors       -> minio_env + executor_static_admission (the release's own v2-target runs
+  1. conflicting MinIO image selectors       -> minio_env + executor_static_admission (the release's own factory-target runs
                                                 the executor's liveworld StaticAdmission under the plan's exact env);
   2. no Docker access for the execution identity / image provenance
                                              -> execution_identity (docker image inspect with the provenance facts the
@@ -19,7 +19,7 @@ overall verdict is VERIFIED only when every check is VERIFIED.
 
 Read-only: it creates no Kubernetes object, deploys no world, injects nothing, consumes no seed, writes no runner GO and
 no approval record. Its only subprocesses are read-only: docker image inspect / docker exec ... ctr images ls, kind get
-kubeconfig / kind get nodes, kubectl get, pgrep, and the release's v2-target (stdout only). It does not replace the
+kubeconfig / kind get nodes, kubectl get, pgrep, and the release's factory-target (stdout only). It does not replace the
 runner's, guard's or executor's own runtime checks, which still run when the episode starts.
 """
 import argparse
@@ -87,11 +87,11 @@ def world_authority(targets_path, out_dir):
 
 
 def check_executor_static(rc, run_dir, episode_id, world_bundle_sha256, authority=None, sh=_sh):
-    """Runs the staged v2-target (stdout only) under the executor's exact environment: its production judge calls
+    """Runs the staged factory-target (stdout only) under the executor's exact environment: its production judge calls
     liveworld EpisodeSpec.StaticAdmission (deployment-profile resolution incl. the MinIO selection, materialization and
     the deploy plan), the same cluster-free code arena-ctl deploy runs before touching the cluster. authority None: the
     judge authority of the staged world (world_authority)."""
-    v2t = os.path.join(run_dir, 'bin', 'v2-target')
+    v2t = os.path.join(run_dir, 'bin', 'factory-target')
     targets = os.path.join(run_dir, 'inputs', 'targets.json')
     if authority is None and os.path.isfile(targets):
         try:
@@ -100,14 +100,14 @@ def check_executor_static(rc, run_dir, episode_id, world_bundle_sha256, authorit
             return _check('executor_static_admission', NOT_VERIFIED, 'no judge authority for the staged world: %s' % e)
     authority = authority or ''
     if not (os.path.isfile(v2t) and os.path.isfile(targets) and os.path.isfile(authority)):
-        return _check('executor_static_admission', NOT_VERIFIED, 'staged v2-target, targets.json or the judge authority is missing')
+        return _check('executor_static_admission', NOT_VERIFIED, 'staged factory-target, targets.json or the judge authority is missing')
     code, out, err = sh([v2t, '-authority', authority, '-world', targets, '-episode-id', episode_id], env=experiment_process_env(rc))
     if code != 0:
-        return _check('executor_static_admission', NOT_VERIFIED, 'v2-target exited %d: %s' % (code, err.strip()[:300]))
+        return _check('executor_static_admission', NOT_VERIFIED, 'factory-target exited %d: %s' % (code, err.strip()[:300]))
     try:
         o = json.loads(out)
     except ValueError:
-        return _check('executor_static_admission', NOT_VERIFIED, 'v2-target output is not JSON')
+        return _check('executor_static_admission', NOT_VERIFIED, 'factory-target output is not JSON')
     ev = {'verdict': o.get('verdict'), 'world_bundle_sha256': o.get('world_bundle_sha256'),
           'materialized_bundle_sha256': o.get('materialized_bundle_sha256'), 'authority_sha256': common.sha256_file(authority)}
     if o.get('verdict') == 'DEPLOY_STATIC_ADMISSION_REFUSED':
