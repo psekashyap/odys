@@ -18,6 +18,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
@@ -330,6 +331,22 @@ class TestConnectorReplay(Base):
             self.assertIsNone(c['response']['execution_record'])
             self.assertNotIn('EXECUTION_STARTED', c['audit_kinds'])
             self.assertEqual(c['request']['requested_mode'], c['mode'])
+
+    def test_the_replay_config_is_one_the_engine_accepts_and_the_operator_switch_never_changes_it(self):
+        # no `mode` key (the policy holds the one switch); the replay mode is the requested OBSERVE or SHADOW whatever the
+        # operator's ODYS_REMEDIATION_MODE, policy override or approvals root say, and nothing is written outside the work dir
+        outside = os.path.join(self.d, 'outside')
+        with mock.patch.dict(os.environ, {'ODYS_REMEDIATION_MODE': 'observe', 'ODYS_APPROVALS_DIR': outside,
+                                          'ODYS_REMEDIATION_POLICY': os.path.join(self.d, 'no-policy.json')}):
+            w = self.sealed('f06')
+        for m in ('OBSERVE', 'SHADOW'):
+            c = common.read_json(os.path.join(w, 'CONNECTOR-%s.json' % m))
+            self.assertEqual((c['response']['mode']['effective'], c['response']['mode']['config_problems']), (m, []))
+            self.assertTrue(c['engine_mode']['config_valid'] and c['engine_mode']['policy_valid'], c['engine_mode'])
+            self.assertEqual(c['executor_factory_calls'], 0)
+            cfg = common.read_json(os.path.join(w, 'connector-%s' % m.lower(), 'connector.json'))
+            self.assertNotIn('mode', cfg)
+        self.assertFalse(os.path.exists(outside))
 
     def test_auto_recover_is_refused(self):
         w = self.sealed('f06')

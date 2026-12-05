@@ -37,10 +37,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if __name__ == '__main__':
     sys.path.insert(0, os.path.dirname(HERE))
     from v2 import common  # noqa: E402
-    from v2.connector import engine as eng, schemas  # noqa: E402
+    from v2.connector import approvals as appr, engine as eng, policy as pol, schemas  # noqa: E402
 else:
     from . import common
-    from .connector import engine as eng, schemas
+    from .connector import approvals as appr, engine as eng, policy as pol, schemas
 
 OBSERVER = {'id': 'baseline_observer', 'version': '1', 'is_odys_brain': False}
 DECISION_SCHEMA = common.schema('baseline-observer-decision')
@@ -435,6 +435,14 @@ def brain_request(decision, mode, now):
             'authorization_context': {'principal': PRINCIPAL}, 'ttl_s': 300, 'idempotency_key': 'idem-' + did}
 
 
+def replay_env(d):
+    """The replay's own environment, never the operator's: the repository policy with its switch held at auto, so the effective
+    mode is exactly the requested OBSERVE or SHADOW (a request only lowers it; AUTO_RECOVER is refused before and would still
+    need governed authority and an executor, neither of which a replay has), and an approvals root inside the replay dir."""
+    return {pol.POLICY_ENV: pol.DEFAULT_PATH, pol.local_env.REMEDIATION_MODE_ENV: pol.local_env.REMEDIATION_MODE_AUTO,
+            appr.ROOT_ENV: os.path.join(d, 'approvals')}
+
+
 def connector_replay(decision, mode, work, clock=time.time):
     """Drive the existing connector Engine in-process. Returns the replay record (also written to CONNECTOR-<mode>.json)."""
     if mode not in ('OBSERVE', 'SHADOW'):
@@ -444,13 +452,13 @@ def connector_replay(decision, mode, work, clock=time.time):
     cfg = os.path.join(d, 'connector.json')
     fd = os.open(cfg, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, 'w') as f:
-        json.dump({'schema': eng.CONFIG_SCHEMA, 'mode': mode, 'principal': PRINCIPAL,
-                   'executor': {'enabled': False, 'kind': 'kubectl'}}, f)
+        json.dump({'schema': eng.CONFIG_SCHEMA, 'principal': PRINCIPAL, 'executor': {}}, f)   # no executor is bound
     noexec = _NoExecutor()
     before = _NoExecutor.calls
     conflicts = eng.Conflicts(v1_lock=os.path.join(d, 'none-v1.lock'), v2_lock=os.path.join(d, 'none-v2.lock'),
                               v2_store=os.path.join(d, 'none-v2store'), lock_holders=lambda p: [])
-    e = eng.Engine(os.path.join(d, 'state'), cfg, cluster=None, executor_factory=noexec, conflicts=conflicts, clock=clock)
+    e = eng.Engine(os.path.join(d, 'state'), cfg, cluster=None, executor_factory=noexec, conflicts=conflicts, clock=clock,
+                   env=replay_env(d))
     try:
         req = brain_request(decision, mode, clock())
         resp = e.handle(req, PRINCIPAL) if req else None
