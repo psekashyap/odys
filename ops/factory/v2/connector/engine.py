@@ -514,10 +514,14 @@ class Engine:
             return self._finish(req, 'EXPIRED', [('TTL_EXPIRED', 'expired before execution')], t, base)
         if plan['tier'] == 'HIGH':  # the approval assessed must still hold now: unexpired, unused, the same record
             used = {e.get('approval_sha256') for e in self._executions() if e.get('approval_sha256')}
-            p, ev = self.approvals().check(dh, t, used)
+            p, ev = self._approval_check(dh, t, used)
             if p or (ev or {}).get('sha256') != plan.get('approval_sha256'):
                 return self._finish(req, 'BLOCKED', [('APPROVAL', 'the approval no longer holds at execution: %s'
                                                       % ('; '.join(p) or 'it is not the approval assessed'))], t, base)
+            try:  # consumed in the one approvals root, under this Engine's lock, before the action: no other Engine uses it
+                self.approvals().consume(dh, plan['approval_sha256'], t, decision_id=did, state_dir=self.state_dir)
+            except appr.ApprovalRefused as e:
+                return self._finish(req, 'BLOCKED', [('APPROVAL', 'the approval no longer holds at execution: %s' % e)], t, base)
         rv = {'revert': plan['revert'], 'due_ts': t + plan['max_duration_s']} if plan.get('revert') else {}
         refs['execution_started'] = self.audit.append('EXECUTION_STARTED', t, decision_id=did, op=plan['op'], target=plan['target_key'],
                                                       action=req['action']['type'], episode=episode, decision_hash=dh,
@@ -739,11 +743,18 @@ class Engine:
         self._approval(req, cfg, rule, plan, add, now)
         return checks, plan
 
+    def _approval_check(self, h, now, used):
+        """approvals.check of the one root; a root that cannot be named (a relative ODYS_APPROVALS_DIR) is a problem."""
+        try:
+            return self.approvals().check(h, now, used)
+        except appr.ApprovalRefused as e:
+            return [str(e)], None
+
     def _approval(self, req, cfg, rule, plan, add, now):
         if rule['tier'] != 'HIGH':
             return
         used = {e.get('approval_sha256') for e in self._executions() if e.get('approval_sha256')}
-        p, ev = self.approvals().check(appr.decision_hash(req), now, used)
+        p, ev = self._approval_check(appr.decision_hash(req), now, used)
         add('APPROVAL', not p, '; '.join(p), 'BLOCK')
         if ev and not p:
             plan['evidence'].append({k: ev[k] for k in ('kind', 'decision_hash', 'sha256')})

@@ -20,7 +20,7 @@ Governance is the stateful layer between a sealed decision and a brain-request.v
   COOLDOWN_GLOBAL     no ALLOWED non-escalate action anywhere within global.cooldown_s;
   APPROVAL_REQUIRED   a HIGH action (policy tier; rollback, terminate_db_connections and load_shed are always HIGH) needs an
                       unexpired, unused APPROVED record bound to its decision hash (connector/approvals.py). When every other
-                      rule passes, governance opens the approval request (`pending`, Mission Control); with --approve-high auto
+                      rule passes, governance opens the approval request (`pending`; Mission Control shows it); with --approve-high auto
                       (or ODYS_APPROVE_HIGH=auto, or the policy approve_high) it records "auto-approved by campaign
                       configuration" with the decision hash instead of waiting.
 Revision-2 decisions (expires_at / sequence / candidate_actions[].idempotency_key) add DECISION_EXPIRES_AT, SEQUENCE_VALID,
@@ -681,8 +681,8 @@ class Governor:
     def _approval(self, decision, req, pa, rules, rule, now):
         """APPROVAL_REQUIRED for a HIGH action: (approval sha256 or None, approval_request or None). The approval is bound to the
         decision hash of the request (appr.decision_hash) and expires at the action's ttl_s. When every other rule passes and no
-        usable approval exists, the request is opened (written once) so a person can answer it (`pending`, `approve <hash>`,
-        Mission Control); with approve_high auto it is approved at once, recorded as campaign configuration with the source of
+        usable approval exists, the request is opened (written once) so a person can answer it (`pending`, `approve <hash>`;
+        Mission Control only shows it); with approve_high auto it is approved at once, recorded as campaign configuration with the source of
         that setting (--approve-high flag, ODYS_APPROVE_HIGH env or policy file). In observe mode nothing is auto-approved: only
         the request is written."""
         h = appr.decision_hash(req)
@@ -711,7 +711,7 @@ class Governor:
                 p, evid = self.approvals.check(h, now, self.used_approvals)
             except appr.ApprovalRefused as e:
                 p = p + [str(e)]
-        why = '; '.join(p) + ('' if not p else ' (answer it: governance.py approve %s | deny %s, or Mission Control)' % (h, h))
+        why = '; '.join(p) + ('' if not p else ' (answer it: ./odys approve %s | ./odys deny %s)' % (h, h))
         rule('APPROVAL_REQUIRED', not p, why, action=req['action']['type'], tier='HIGH', decision_hash=h, approve_high=mode,
              approve_high_source=source,
              approver=(evid or {}).get('approver') if not p else None, approver_kind=(evid or {}).get('approver_kind') if not p else None)
@@ -1316,7 +1316,7 @@ def live_operations(state_dir):
 
 
 def _authorized_by(v):
-    """Who authorized a live verdict's action: the approver of a HIGH action's approval (an OS user, a Mission Control session
+    """Who authorized a live verdict's action: the approver of a HIGH action's approval (the OS user who ran `./odys approve`
     or "campaign configuration"), or the remediation policy for an automatic LOW action."""
     r = next((r for r in v['rules'] if r['rule'] == 'APPROVAL_REQUIRED'), None)
     if r and r['result'] == 'PASS':
@@ -1473,11 +1473,12 @@ def _outcome(a):
 
 def _approvals_cmd(a):
     """`pending`, `approve <decision_hash>`, `deny <decision_hash>`: the approvals of HIGH actions, as files bound to the decision
-    hash (connector/approvals.py; Mission Control writes the same records) under the one approvals root (ODYS_APPROVALS_DIR, else
-    <local home>/connector/approvals). The approver is the OS user running this command."""
-    box = appr.Approvals(appr.default_root())
+    hash (connector/approvals.py; Mission Control only reads them) under the one approvals root (ODYS_APPROVALS_DIR, absolute,
+    else <local home>/connector/approvals). The approver is the OS user running this command; nobody else's name is recorded.
+    An approvals root that is not this user's own, or cannot be read or written, is refused (APPROVALS_UNAVAILABLE)."""
     now = eng.now()
     try:
+        box = appr.Approvals(appr.default_root())
         if a.cmd == 'approvals-root':
             print(box.root)
             return 0

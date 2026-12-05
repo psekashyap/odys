@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from v2 import local_env  # noqa: E402
+from v2 import common, local_env  # noqa: E402
 from v2.connector import approvals as ap, policy as pol  # noqa: E402
 
 T0 = 1_800_000_000
@@ -213,21 +213,21 @@ class Approvals(unittest.TestCase):
         self.assertEqual([p['decision_hash'] for p in self.a.pending(T0 + 1)], [self.h])
         other = ap.decision_hash(req(action='restart'))
         with self.assertRaises(ap.ApprovalRefused):
-            self.a.approve(other, T0 + 1, approver='alice')  # nothing pending for that hash
+            self.a.approve(other, T0 + 1)  # nothing pending for that hash
         self.assertEqual(self.a.check(other, T0 + 2)[0][0][:2], 'no')
-        rec = self.a.approve(self.h, T0 + 10, approver='alice', reason='looks right')
-        self.assertEqual((rec['verdict'], rec['approver'], rec['approver_kind']), ('APPROVED', 'alice', 'local_user'))
+        rec = self.a.approve(self.h, T0 + 10, reason='looks right')
+        self.assertEqual((rec['verdict'], rec['approver'], rec['approver_kind']), ('APPROVED', ap.local_user(), 'local_user'))
         self.assertEqual(self.a.pending(T0 + 11), [])
         p, ev = self.a.check(self.h, T0 + 11)
         self.assertEqual(p, [])
         self.assertEqual(ev['decision_hash'], self.h)
         self.assertTrue(self.a.check(self.h, T0 + 12, used={ev['sha256']})[0])
         with self.assertRaises(ap.ApprovalRefused):
-            self.a.deny(self.h, T0 + 13, approver='bob')  # written once
+            self.a.deny(self.h, T0 + 13)  # written once
 
     def test_an_expired_approval_cannot_be_used(self):
         self.a.request(self.h, self.prop, 300, T0)
-        rec = self.a.approve(self.h, T0 + 100, approver='alice')
+        rec = self.a.approve(self.h, T0 + 100)
         self.assertEqual(rec['expires_at'], ap._iso(T0 + 300), 'capped to the request expiry, not decided_at + ttl_s')
         self.assertEqual(self.a.check(self.h, T0 + 299)[0], [])
         self.assertIn('expired', self.a.check(self.h, T0 + 300)[0][0])
@@ -235,15 +235,15 @@ class Approvals(unittest.TestCase):
     def test_an_approval_never_outlives_its_request_and_is_decided_inside_its_window(self):
         self.a.request(self.h, self.prop, 300, T0)
         with self.assertRaises(ap.ApprovalRefused) as cm:
-            self.a.approve(self.h, T0 - 1, approver='alice')                 # before the request
+            self.a.approve(self.h, T0 - 1)                 # before the request
         self.assertIn('precedes the request', str(cm.exception))
-        rec = self.a.approve(self.h, T0, approver='alice')                   # at the very start: decided_at + ttl_s = expiry
+        rec = self.a.approve(self.h, T0)                   # at the very start: decided_at + ttl_s = expiry
         self.assertEqual(rec['expires_at'], ap._iso(T0 + 300))
         self.assertIn('decided in the future', ' '.join(self.a.check(self.h, T0 - 1)[0]))
 
     def test_a_forged_decision_outside_the_window_or_past_its_cap_is_refused(self):
         self.a.request(self.h, self.prop, 300, T0)
-        rec = self.a.approve(self.h, T0 + 10, approver='alice')
+        rec = self.a.approve(self.h, T0 + 10)
         path = os.path.join(self.tmp.name, self.h, 'DECISION-0001.json')
         for name, change, why in (('outlives the request', {'expires_at': ap._iso(T0 + 310)}, 'after its cap'),
                                   ('decided before the request', {'decided_at': ap._iso(T0 - 5)}, 'outside its request window'),
@@ -257,16 +257,16 @@ class Approvals(unittest.TestCase):
     def test_an_expired_request_cannot_be_approved_and_reopens(self):
         self.a.request(self.h, self.prop, 300, T0)
         with self.assertRaises(ap.ApprovalRefused):
-            self.a.approve(self.h, T0 + 300, approver='alice')
+            self.a.approve(self.h, T0 + 300)
         self.assertEqual(self.a.pending(T0 + 300), [])
         again = self.a.request(self.h, self.prop, 300, T0 + 301)
         self.assertEqual((again['round'], again['new']), (2, True))
-        self.a.approve(self.h, T0 + 302, approver='alice')
+        self.a.approve(self.h, T0 + 302)
         self.assertEqual(self.a.check(self.h, T0 + 303)[0], [])
 
     def test_deny_stands(self):
         self.a.request(self.h, self.prop, 300, T0)
-        self.a.deny(self.h, T0 + 1, approver='bob', reason='not now')
+        self.a.deny(self.h, T0 + 1, reason='not now')
         self.assertIn('DENIED', self.a.check(self.h, T0 + 2)[0][0])
         self.assertTrue(self.a.request(self.h, self.prop, 300, T0 + 3).get('denied'))
 
@@ -282,12 +282,13 @@ class Approvals(unittest.TestCase):
         other = ap.Approvals(self.tmp.name)
         h2 = ap.decision_hash(req(incident='x'))
         other.request(h2, self.prop, 300, T0)
-        for approver, kind, source in (('alice', 'campaign_configuration', 'policy file'),   # no other principal claims the campaign
-                                       (ap.CAMPAIGN, 'campaign_configuration', None),        # an auto-approval without provenance
-                                       (ap.CAMPAIGN, 'campaign_configuration', 'somewhere'),
-                                       ('alice', 'local_user', 'policy file')):              # a person's approval has none
-            with self.subTest(approver=approver, source=source), self.assertRaises(ap.ApprovalRefused):
-                other.decide(h2, 'APPROVED', approver, kind, T0, source=source)
+        for kind, source in (('campaign_configuration', None),             # an auto-approval without provenance
+                             ('campaign_configuration', 'somewhere'),
+                             ('local_user', 'policy file'),                # a person's approval has none
+                             ('mission_control_session', None),            # Mission Control never decides
+                             ('brain', None)):
+            with self.subTest(kind=kind, source=source), self.assertRaises(ap.ApprovalRefused):
+                other.decide(h2, 'APPROVED', kind, T0, source=source)
 
     def test_an_auto_approval_without_its_source_is_not_usable(self):
         self.a.request(self.h, self.prop, 300, T0)
@@ -311,7 +312,7 @@ class Approvals(unittest.TestCase):
 
     def test_a_tampered_decision_does_not_bind(self):
         self.a.request(self.h, self.prop, 300, T0)
-        self.a.approve(self.h, T0 + 1, approver='alice')
+        self.a.approve(self.h, T0 + 1)
         p = os.path.join(self.tmp.name, self.h, 'DECISION-0001.json')
         with open(p) as f:
             rec = json.load(f)
@@ -324,6 +325,114 @@ class Approvals(unittest.TestCase):
     def test_default_root_is_under_the_local_home(self):
         self.assertEqual(ap.default_root({'ODYS_LOCAL_HOME': '/x/home'}), '/x/home/connector/approvals')
         self.assertEqual(ap.default_root({ap.ROOT_ENV: '/y'}), '/y')
+        with self.assertRaises(ap.ApprovalRefused):
+            ap.default_root({ap.ROOT_ENV: 'relative/approvals'})   # refused, as the brain server refuses it
+
+    def forge(self, h, **change):
+        path = os.path.join(self.tmp.name, h, 'DECISION-0001.json')
+        rec = common.read_json(path)
+        os.chmod(path, 0o600)
+        with open(path, 'w') as f:
+            json.dump({k: v for k, v in dict(rec, **change).items() if v is not None}, f)
+
+    def test_only_the_os_user_or_the_campaign_configuration_with_its_source_approves(self):
+        self.a.request(self.h, self.prop, 300, T0)
+        rec = self.a.approve(self.h, T0 + 1)
+        self.assertEqual((rec['approver'], rec['approver_kind']), (ap.local_user(), 'local_user'))
+        self.assertEqual(self.a.check(self.h, T0 + 2)[0], [])
+        for name, change, why in (('another user', {'approver': 'alice'}, 'not by the OS user'),
+                                  ('a person with a source', {'source': 'policy file'}, 'not by the OS user'),
+                                  ('a Mission Control session', {'approver_kind': 'mission_control_session'}, 'approver_kind'),
+                                  ('an unknown kind', {'approver_kind': 'human'}, 'approver_kind'),
+                                  ('the campaign under a person\'s name', {'approver_kind': 'campaign_configuration',
+                                                                            'source': 'policy file'}, 'does not record its source'),
+                                  ('the campaign from elsewhere', {'approver_kind': 'campaign_configuration', 'approver': ap.CAMPAIGN,
+                                                                   'source': 'a web page'}, 'does not record its source')):
+            with self.subTest(name):
+                self.forge(self.h, **dict({'approver': ap.local_user(), 'approver_kind': 'local_user', 'source': None}, **change))
+                self.assertIn(why, ' '.join(self.a.check(self.h, T0 + 2)[0]))
+        self.forge(self.h, approver=ap.CAMPAIGN, approver_kind='campaign_configuration', source='ODYS_APPROVE_HIGH env')
+        self.assertEqual(self.a.check(self.h, T0 + 2)[0], [])
+
+    def test_the_root_is_created_private_and_a_missing_root_holds_no_requests(self):
+        root = os.path.join(self.tmp.name, 'fresh', 'approvals')
+        a = ap.Approvals(root)
+        self.assertEqual(a.pending(T0), [])
+        self.assertIn('no approval was requested', a.check(self.h, T0)[0][0])
+        self.assertFalse(os.path.exists(root), 'reading never creates the root')
+        a.request(self.h, self.prop, 300, T0)
+        self.assertEqual(os.stat(root).st_mode & 0o777, 0o700)
+        self.assertEqual(os.stat(os.path.join(root, self.h)).st_mode & 0o777, 0o700)
+
+    def test_a_root_or_record_that_is_not_this_users_own_is_unavailable(self):
+        def group_root(root, h):
+            os.chmod(root, 0o770)
+
+        def world_hash_dir(root, h):
+            os.chmod(os.path.join(root, h), 0o707)
+
+        def group_record(root, h):
+            os.chmod(os.path.join(root, h, 'REQUEST-0001.json'), 0o464)
+
+        def symlinked_record(root, h):
+            p = os.path.join(root, h, 'REQUEST-0001.json')
+            os.rename(p, p + '.real')
+            os.symlink(p + '.real', p)
+
+        def foreign_record(root, h):
+            p = os.path.join(root, h, 'REQUEST-0001.json')
+            if os.getuid() == 0:
+                os.chown(p, 4242, 4242)
+            else:
+                os.chmod(p, 0o666)
+
+        def foreign_root(root, h):
+            if os.getuid() == 0:
+                os.chown(root, 4242, 4242)
+            else:
+                os.chmod(root, 0o777)
+        for spoil in (group_root, world_hash_dir, group_record, symlinked_record, foreign_record, foreign_root):
+            with self.subTest(spoil.__name__):
+                root = tempfile.mkdtemp(dir=self.tmp.name)
+                a = ap.Approvals(root)
+                a.request(self.h, self.prop, 300, T0)
+                spoil(root, self.h)
+                with self.assertRaises(ap.ApprovalsUnavailable):
+                    a.pending(T0 + 1)
+                with self.assertRaises(ap.ApprovalsUnavailable):
+                    a.approve(self.h, T0 + 1)
+                with self.assertRaises(ap.ApprovalsUnavailable):
+                    a.request(self.h, self.prop, 300, T0 + 1)
+                self.assertIn(ap.UNAVAILABLE, ' '.join(a.check(self.h, T0 + 1)[0]))
+
+    def test_an_unreadable_or_unwritable_root_is_unavailable(self):
+        blocker = os.path.join(self.tmp.name, 'a-file')
+        with open(blocker, 'w') as f:
+            f.write('x')
+        for root in (blocker, os.path.join(blocker, 'approvals')):   # not a directory; cannot be created
+            with self.subTest(root):
+                a = ap.Approvals(root)
+                with self.assertRaises(ap.ApprovalsUnavailable):
+                    a.request(self.h, self.prop, 300, T0)
+                if root == blocker:
+                    with self.assertRaises(ap.ApprovalsUnavailable):
+                        a.pending(T0)
+
+    def test_an_approval_is_consumed_once_whatever_engine_asks(self):
+        self.a.request(self.h, self.prop, 300, T0)
+        self.a.approve(self.h, T0 + 1)
+        p, ev = self.a.check(self.h, T0 + 2)
+        self.assertEqual(p, [])
+        self.a.consume(self.h, ev['sha256'], T0 + 2, decision_id='d1', state_dir='/engine/a')
+        used = os.path.join(self.tmp.name, self.h, 'USED-0001.json')
+        self.assertEqual(os.stat(used).st_mode & 0o777, 0o444)
+        other = ap.Approvals(self.tmp.name)   # another Engine, another state directory, the one root
+        self.assertIn('already used', ' '.join(other.check(self.h, T0 + 3)[0]))
+        with self.assertRaises(ap.ApprovalRefused) as cm:
+            other.consume(self.h, ev['sha256'], T0 + 3, decision_id='d2', state_dir='/engine/b')
+        self.assertIn('already used', str(cm.exception))
+        with self.assertRaises(ap.ApprovalRefused):
+            self.a.consume(self.h, '0' * 64, T0 + 3)   # not the current approval
 
 
 if __name__ == '__main__':

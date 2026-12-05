@@ -121,15 +121,16 @@ class Approval(Base):
         g = self.gov()
         v = g.evaluate(mk(kind='rollback'))
         h = v['decision_hash']
-        for who, kind in (('odys-brain', 'brain'), ('operator', 'campaign_configuration'), ('', 'local_user')):
+        for kind, source in (('brain', None), ('mission_control_session', None), ('campaign_configuration', None),
+                             ('local_user', 'policy file')):
             with self.assertRaises(appr.ApprovalRefused):
-                g.approvals.decide(h, 'APPROVED', who, kind, self.clock())
+                g.approvals.decide(h, 'APPROVED', kind, self.clock(), source=source)
         self.refused(g.evaluate(mk(kind='rollback', did='dec-again')), 'APPROVAL_REQUIRED')
 
     def test_an_edited_approval_record_does_not_bind(self):
         g = self.gov()
         h = g.evaluate(mk(kind='rollback'))['decision_hash']
-        g.approvals.approve(h, self.clock(), approver='alice')
+        g.approvals.approve(h, self.clock())
         p = os.path.join(g.approvals.root, h, 'DECISION-0001.json')
         rec = json.loads(open(p).read())
         os.chmod(p, 0o600)

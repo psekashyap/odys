@@ -332,12 +332,29 @@ class Approvals(Base):
             rc = gv.main(list(args))
         return rc, out.getvalue(), err.getvalue()
 
+    def test_the_cli_refuses_a_relative_or_foreign_approvals_root(self):
+        with mock.patch.dict(os.environ, {appr.ROOT_ENV: 'relative/approvals'}):
+            rc, _, err = self.cli('pending')
+        self.assertEqual(rc, 3)
+        self.assertIn('not an absolute path', err)
+        g = self.gov()
+        h = self.rollback(g)['decision_hash']
+        os.chmod(g.approvals.root, 0o770)
+        try:
+            with mock.patch.object(eng, 'now', lambda: self.clock()):
+                for args in (('pending',), ('approve', h)):
+                    rc, _, err = self.cli(*args)
+                    self.assertEqual(rc, 3, args)
+                    self.assertIn(appr.UNAVAILABLE, err)
+        finally:
+            os.chmod(g.approvals.root, 0o700)
+
     def test_a_high_action_opens_one_request_and_an_approval_of_its_hash_admits_it(self):
         g = self.gov()
         v = self.rollback(g)
         r = self.refused(v, 'APPROVAL_REQUIRED')
         h = v['decision_hash']
-        self.assertIn('governance.py approve %s' % h, r['detail'])
+        self.assertIn('./odys approve %s' % h, r['detail'])
         self.assertEqual((v['approval_request']['new'], v['approval_request']['status']), (True, 'PENDING_APPROVAL'))
         self.assertFalse(self.rollback(g, did='dec-r2')['approval_request']['new'])  # asked again: the same open request
         with mock.patch.object(eng, 'now', lambda: self.clock()):
@@ -357,7 +374,7 @@ class Approvals(Base):
     def test_an_approval_of_another_hash_does_not_authorize_this_one(self):
         g = self.gov()
         other = self.rollback(g, did='dec-o', target='deployment/svc-002', incident='inc-o')
-        g.approvals.approve(other['decision_hash'], self.clock(), approver='alice')
+        g.approvals.approve(other['decision_hash'], self.clock())
         v = self.rollback(g)
         self.refused(v, 'APPROVAL_REQUIRED')
         self.assertNotEqual(v['decision_hash'], other['decision_hash'])
@@ -366,7 +383,7 @@ class Approvals(Base):
         self.edit_policy(lambda doc: doc['global'].update(decision_ttl_s=86400))
         g = self.gov()
         h = self.rollback(g)['decision_hash']
-        g.approvals.approve(h, self.clock(), approver='alice')
+        g.approvals.approve(h, self.clock())
         self.clock.t += 901  # the rollback ttl_s
         v = self.rollback(g, did='dec-late', incident='inc-1')
         self.assertEqual(v['result'], 'REFUSED')
@@ -666,14 +683,13 @@ class GovernedLive(LiveBase):
         self.refused(v, 'APPROVAL_REQUIRED')
         self.no_ops()
         self.assertEqual(g.approvals.root, os.path.realpath(self.approvals_dir))  # the connector's approvals: one record
-        appr.Approvals(self.approvals_dir).approve(v['decision_hash'], self.clock(), approver='mc-session-1',
-                                                   approver_kind='mission_control_session')
+        appr.Approvals(self.approvals_dir).approve(v['decision_hash'], self.clock())   # `./odys approve <hash>`
         out = g.govern(d, trace=t, live_dir=obs(d))
         self.assertEqual((out['verdict']['result'], out['connector']['executed']), ('ALLOWED', True), out['verdict']['refusals'])
         self.assertEqual(self.fake.ops[-1]['op'], 'rollout_undo')
         pre = common.read_json(os.path.join(self.op, 'state', 'interventions', 'gov_dec-live-0001', ex.PRE_INTERVENTION))
         self.assertEqual((pre['authority']['decision_hash'], pre['authority']['approval']['approver_kind']),
-                         (v['decision_hash'], 'mission_control_session'))
+                         (v['decision_hash'], 'local_user'))
 
     def test_one_approvals_root_round_trip_request_pending_approve_execute_once(self):
         # governance, `pending`/`approve` (the CLI, no flag: the one root ODYS_APPROVALS_DIR) and the Engine read one place

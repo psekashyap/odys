@@ -192,7 +192,7 @@ class Base(unittest.TestCase):
         h = appr.decision_hash(req)
         box = self.approvals(state)
         box.request(h, {'decision_id': decision['decision_id']}, ttl_s, at)
-        box.approve(h, at, approver='alice')
+        box.approve(h, at)
         return h
 
 

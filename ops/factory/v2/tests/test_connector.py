@@ -175,11 +175,11 @@ class Fixture:
             r['effect_observed_at'] = schemas.iso(self.clock[0] - effect_age)
         return r
 
-    def approve(self, req, approver='alice', kind='local_user'):
+    def approve(self, req, kind='local_user', source=None):
         a = appr.Approvals(self.approvals_dir)
         h = appr.decision_hash(req)
         a.request(h, {'decision_id': req['decision_id']}, pol.action(self.doc, req['action']['type'])['ttl_s'], self.clock[0])
-        return a.decide(h, 'APPROVED', approver, kind, self.clock[0])
+        return a.decide(h, 'APPROVED', kind, self.clock[0], source=source)
 
     def handle(self, req):
         return self.engine.handle(req, 'odys-brain')
@@ -571,6 +571,54 @@ class TestPipeline(unittest.TestCase):
         q3 = dict(q3, issued_at=schemas.iso(self.f.clock[0]), effect_observed_at=schemas.iso(self.f.clock[0] - 60))
         self.assertIn('expired', self.f.handle(q3)['reasons'][0]['detail'])
         self.assertEqual(len(self.f.fake.ops), 1)
+
+    def test_one_approval_one_execution_across_engine_state_directories(self):
+        # a second Engine with its own state directory (its own journal) shares the one approvals root: the approval consumed
+        # by the first, recorded in the root under the lock before the action, is refused to the second
+        q = self.f.req(1, action='rollback')
+        self.f.approve(q)
+        self.assertEqual(self.f.handle(q)['status'], 'ACCEPTED')
+        h = appr.decision_hash(q)
+        used = common.read_json(os.path.join(self.f.approvals_dir, h, 'USED-0001.json'))
+        self.assertEqual((used['decision_id'], used['decision_hash']), ('dec-0001', h))
+        state2 = os.path.join(self.f.d, 'state-2')
+        e2 = eng.Engine(state2, self.f.cfg_path, cluster=self.f.cluster, executor_factory=lambda cfg, d: self.f.fake,
+                        measure=lambda req, plan, xr: None, conflicts=self.f.conflicts(), clock=lambda: self.f.clock[0], governed=True,
+                        env={appr.ROOT_ENV: self.f.approvals_dir}, config_sha256=common.sha256_file(self.f.cfg_path))
+        try:
+            r = e2.handle(q, 'odys-brain')
+        finally:
+            e2.close()
+        self.assertEqual((r['status'], codes(r)), ('BLOCKED', ['APPROVAL']), r['reasons'])
+        self.assertIn('already used', r['reasons'][0]['detail'])
+        self.assertEqual(len(self.f.fake.ops), 1)
+
+    def test_an_approval_consumed_between_the_check_and_the_action_never_runs(self):
+        q = self.f.req(1, action='rollback')
+        self.f.approve(q)
+        h = appr.decision_hash(q)
+
+        def factory(cfg, d):   # another Engine consumes the approval after this one assessed it
+            box = appr.Approvals(self.f.approvals_dir)
+            box.consume(h, box.check(h, self.f.clock[0])[1]['sha256'], self.f.clock[0], decision_id='elsewhere')
+            return self.f.fake
+        self.f.reopen(executor_factory=factory)
+        r = self.f.handle(q)
+        self.assertEqual((r['status'], codes(r)), ('BLOCKED', ['APPROVAL']), r['reasons'])
+        self.assertEqual(self.f.fake.ops, [])
+        self.assertNotIn('EXECUTION_STARTED', [e['kind'] for e in self.f.engine.audit.entries])
+
+    def test_an_unavailable_approvals_root_blocks_and_is_never_read_as_empty(self):
+        q = self.f.req(1, action='rollback')
+        self.f.approve(q)
+        os.chmod(self.f.approvals_dir, 0o777)
+        try:
+            r = self.f.handle(q)
+        finally:
+            os.chmod(self.f.approvals_dir, 0o700)
+        self.assertEqual((r['status'], codes(r)), ('BLOCKED', ['APPROVAL']), r['reasons'])
+        self.assertIn(appr.UNAVAILABLE, r['reasons'][0]['detail'])
+        self.assertEqual(self.f.fake.ops, [])
 
     def test_the_approval_is_checked_again_at_the_execution_boundary(self):
         # between the assessment and the action the approval expires, or another execution consumes it: nothing runs
