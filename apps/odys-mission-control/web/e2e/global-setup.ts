@@ -162,16 +162,18 @@ async function setUp(children: ChildProcess[]) {
     '--peer-origin', SERVERS.factoryEval])
   start('factory-eval', bin('odys-eval-server'), ['serve', '--bundle', data('factory-v1'), '--web-dir', web, '--addr', addr(SERVERS.factoryEval), '--allow-synthetic',
     '--key-file', path.join(STATE, 'eval.key'), '--peer-origin', SERVERS.factoryBrain])
+  start('ops-brain', bin('odys-brain-server'), ['--bundle', data('synthetic-v1'), '--web-dir', web, '--addr', addr(SERVERS.opsBrain), '--allow-synthetic',
+    '--live-operations', path.join(ODYS_TESTDATA, 'liveops-test-fixture')])
   start('pipeline-canary', bin('odys-brain-server'), ['--bundle', data('pipeline-canary-v1'), '--web-dir', web, '--addr', addr(SERVERS.pipelineCanary), '--allow-synthetic'])
   const bundleOf: Record<keyof typeof SERVERS, string> = {
     brain: 'synthetic-v1', eval: 'synthetic-v1', canary: 'canary-v1', large: 'large-v1', pipeline: 'pipeline-v1',
     pipelineCanary: 'pipeline-canary-v1', stress: 'stress-v1', replayBrain: 'synthetic-v1', replayEval: 'synthetic-v1',
-    factoryBrain: 'factory-v1', factoryEval: 'factory-v1',
+    factoryBrain: 'factory-v1', factoryEval: 'factory-v1', opsBrain: 'synthetic-v1',
   }
   const evaluators: (keyof typeof SERVERS)[] = ['eval', 'pipeline', 'replayEval', 'factoryEval']
   const childOf: Record<keyof typeof SERVERS, string> = {
     brain: 'brain', eval: 'eval', canary: 'canary', large: 'large', pipeline: 'pipeline', pipelineCanary: 'pipeline-canary', stress: 'stress',
-    replayBrain: 'replay-brain', replayEval: 'replay-eval', factoryBrain: 'factory-brain', factoryEval: 'factory-eval',
+    replayBrain: 'replay-brain', replayEval: 'replay-eval', factoryBrain: 'factory-brain', factoryEval: 'factory-eval', opsBrain: 'ops-brain',
   }
   // an evaluator server revokes every session issued before it started: the
   // readiness token is minted only once each evaluator answers at all (the

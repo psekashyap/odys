@@ -456,6 +456,21 @@ def operator_binding(state_dir, config_path, pinned_sha256):
     return ConnectorBinding(state_dir, config_path, cluster)
 
 
+def _connector_record(verdict, resp, new, head):
+    """The governance CONNECTOR record of the connector's answer `resp` to a LIVE verdict's request (`new`: the connector audit
+    entries of that submission; `head`: the audit head after it)."""
+    req, xr = verdict['connector_request'], resp.get('execution_record')
+    return {'mode': LIVE_MODE, 'status': resp['status'], 'final_outcome': resp.get('final_outcome'),
+            'would_execute': resp.get('would_execute'), 'reasons': [r['code'] for r in resp['reasons']],
+            'connector_decision_id': req['decision_id'], 'idempotency_key': req['idempotency_key'],
+            'request_sha256': common.sha256_obj(req), 'response_sha256': common.sha256_obj(resp),
+            'connector_audit': resp.get('audit'), 'connector_audit_head': head,
+            'execution_receipt': {'sha256': common.sha256_obj(xr), 'audit': xr['audit']} if xr else None,
+            'executed': bool(xr), 'executed_now': any(x['kind'] == 'EXECUTION_STARTED' for x in new),
+            'connector_config_sha256': next((x.get('config_sha256') for x in new if x['kind'] == 'EXECUTION_STARTED'), None),
+            'live_authority_sha256': common.sha256_obj(verdict['live_authority'])}
+
+
 # ------------------------------------------------------------------------------------------------------------ governor
 class Governor:
     def __init__(self, state_dir, config=None, clock=None, connector=None):
@@ -944,18 +959,56 @@ class Governor:
             head = e.audit.head
         finally:
             e.close()
-        xr = resp.get('execution_record')
-        rec = {'mode': LIVE_MODE, 'status': resp['status'], 'final_outcome': resp.get('final_outcome'),
-               'would_execute': resp.get('would_execute'), 'reasons': [r['code'] for r in resp['reasons']],
-               'connector_decision_id': req['decision_id'], 'idempotency_key': req['idempotency_key'],
-               'request_sha256': common.sha256_obj(req), 'response_sha256': common.sha256_obj(resp),
-               'connector_audit': resp.get('audit'), 'connector_audit_head': head,
-               'execution_receipt': {'sha256': common.sha256_obj(xr), 'audit': xr['audit']} if xr else None,
-               'executed': bool(xr), 'executed_now': any(x['kind'] == 'EXECUTION_STARTED' for x in new),
-               'connector_config_sha256': next((x.get('config_sha256') for x in new if x['kind'] == 'EXECUTION_STARTED'), None),
-               'live_authority_sha256': common.sha256_obj(verdict['live_authority'])}
+        rec = _connector_record(verdict, resp, new, head)
         self.ledger.append('CONNECTOR', self.clock(), decision_id=verdict['decision_id'], verdict_ref=verdict['ledger'], connector=rec)
         if rec['executed_now'] and (resp.get('mode') or {}).get('effective') != LIVE_MODE:
+            raise GovernanceRefused('SAFETY VIOLATION: executed outside an effective %s: %s' % (LIVE_MODE, rec))
+        return rec
+
+    def reconcile(self, verdict):
+        """After an interruption between CONNECTOR_SUBMITTING and the CONNECTOR record (a killed process): that record rebuilt
+        from the operator connector's own answer in its verified audit (an Engine opened on it answers every started execution,
+        never retried). Nothing is submitted or executed. A submission the connector holds no answer for is recorded
+        CONNECTOR_INDETERMINATE once and never resubmitted. None when there is nothing to reconcile."""
+        ref = verdict.get('ledger')
+        mine = [e for e in self.ledger.entries if e['kind'].startswith('CONNECTOR') and e.get('verdict_ref') == ref]
+        kinds = [e['kind'] for e in mine]
+        if self.connector is None or 'CONNECTOR_SUBMITTING' not in kinds or 'CONNECTOR' in kinds \
+                or any(e['kind'] == 'CONNECTOR_INDETERMINATE' and e.get('reconciled_from_connector_audit') for e in mine):
+            return None  # nothing to reconcile, or settled (a reconciled "no answer" never gets one: nothing was resubmitted)
+        p = self._live_verdict_problems(verdict)
+        try:  # read-only: the connector state this ledger submitted to (bound before CONNECTOR_SUBMITTING), never another
+            bound = common.read_json(os.path.join(self.connector.state_dir, BINDING))
+        except (OSError, ValueError):
+            bound = None
+        if bound != {'schema': BINDING_SCHEMA, 'governance_state': os.path.realpath(self.state_dir)}:
+            p.append('the connector state %s is not the one this governance ledger submitted to' % self.connector.state_dir)
+        if p:
+            raise GovernanceRefused('reconcile refused: %s' % '; '.join(p[:3]))
+        req = verdict['connector_request']
+        try:
+            e = self._engine()
+        except eng.EngineRefused as x:
+            raise GovernanceRefused('reconcile refused (single writer): %s' % x)
+        try:
+            resp = e.by_decision.get(req['decision_id'])
+            since = next(x['ts'] for x in mine if x['kind'] == 'CONNECTOR_SUBMITTING')
+            new = [x for x in e.audit.entries if x.get('decision_id') == req['decision_id'] and x['ts'] >= since]  # this submission's
+            head = e.audit.head
+        finally:
+            e.close()
+        if resp is None:  # recorded once: this reconciled entry settles the verdict (above), it is never resubmitted
+            self.ledger.append('CONNECTOR_INDETERMINATE', self.clock(), decision_id=verdict['decision_id'], verdict_ref=ref,
+                               why='interrupted after submission; the connector holds no answer to it; never resubmitted',
+                               reconciled_from_connector_audit=True)
+            return None
+        if resp.get('request_sha256') != common.sha256_obj(req):
+            raise GovernanceRefused('reconcile refused: the connector answer is not of this verdict\'s request')
+        rec = _connector_record(verdict, resp, new, head)
+        self.ledger.append('CONNECTOR', self.clock(), decision_id=verdict['decision_id'], verdict_ref=ref, connector=rec,
+                           reconciled_from_connector_audit=True)
+        eff = [x.get('mode') for x in new if x['kind'] == 'DECISION']  # a recovered answer carries no mode: the journal does
+        if rec['executed_now'] and eff != [LIVE_MODE]:
             raise GovernanceRefused('SAFETY VIOLATION: executed outside an effective %s: %s' % (LIVE_MODE, rec))
         return rec
 
@@ -1034,7 +1087,9 @@ class Governor:
 
     def govern(self, decision, trace=None, approval_ref=None, live_dir=None):
         v = self.evaluate(decision, trace, approval_ref, live_dir=live_dir)
-        c = None if v.get('idempotent_replay') or v.get('disposition') == 'DUPLICATE_OF_ALLOWED' else self.submit(v)
+        if v.get('idempotent_replay'):  # never resubmitted; an interrupted live submission is reconciled from the connector
+            return {'verdict': v, 'connector': self.reconcile(v)}
+        c = None if v.get('disposition') == 'DUPLICATE_OF_ALLOWED' else self.submit(v)
         return {'verdict': v, 'connector': c}
 
 
@@ -1184,6 +1239,186 @@ def mission_control_projection(v, cfg, allowed, now):
     return {'odys.policy.evaluation.v1': pe, 'odys.safety.budget.v1': budgets}
 
 
+OPERATION_SCHEMA = 'odys.live-operation.v1'
+OPERATIONS_LOG = 'LIVE-OPERATIONS.jsonl'
+OPERATION_STATEMENT = ('Operational record of one governed LIVE decision, projected read-only from the governance state: what was '
+                       'observed, decided, authorized, submitted and measured. A recovery measured after an action is not proof '
+                       'that the action caused it. This is not an evaluator truth record, and it authorizes nothing.')
+
+
+def _executed_modules():
+    if __package__ in (None, ''):
+        from v2 import decision_eval_executed as dx, executed_recovery as er  # noqa: E402
+    else:
+        from . import decision_eval_executed as dx, executed_recovery as er
+    return dx, er
+
+
+def live_operations(state_dir):
+    """The odys.live-operation.v1 records of every LIVE-authorized verdict of a governance state, in ledger order. Read-only:
+    no lock, no write; the ledger chain, every verdict stamp and every recorded measurement must verify (GovernanceRefused)."""
+    dx, er = _executed_modules()
+    p = os.path.join(state_dir, LEDGER)
+    if not os.path.isfile(p) or os.path.islink(p):
+        raise GovernanceRefused('no governance ledger at %s' % p)
+    try:
+        led = eng.AuditLog(p)
+    except eng.EngineRefused as e:
+        raise GovernanceRefused('governance ledger does not verify: %s' % e)
+    # No lock is held, so a writer may append between AuditLog's chain check and its read: the chain is checked again on
+    # exactly the entries read, and nothing outside it is projected.
+    prev = eng.GENESIS
+    for n, e in enumerate(led.entries, 1):
+        if not isinstance(e, dict) or e.get('seq') != n or e.get('prev') != prev or \
+                common.sha256_obj({k: x for k, x in e.items() if k != 'sha256'}) != e.get('sha256'):
+            raise GovernanceRefused('governance ledger entry %d does not chain (changed while it was read)' % n)
+        prev = e['sha256']
+    later = {}
+    for e in led.entries:
+        ref = e.get('verdict_ref')
+        if e['kind'] != 'VERDICT' and isinstance(ref, dict):
+            later.setdefault((ref.get('seq'), ref.get('sha256')), []).append(e)
+    out = []
+    for e in led.entries:
+        if e['kind'] != 'VERDICT' or 'live_authority' not in e['verdict']:
+            continue
+        if not common.verify_stamp(e['verdict']):
+            raise GovernanceRefused('the verdict at ledger seq %d does not verify' % e['seq'])
+        out.append(_operation(len(out) + 1, e['verdict'], {'seq': e['seq'], 'sha256': e['sha256']},
+                              later.get((e['seq'], e['sha256']), []), state_dir, dx, er))
+    return out
+
+
+def _operation(seq, v, ref, entries, state_dir, dx, er):
+    la, act = v['live_authority'], v.get('action') or {}
+    src = la.get('observation_source') or {}
+    by = {k: [x for x in entries if x['kind'] == k] for k in ('CONNECTOR_SUBMITTING', 'CONNECTOR', 'CONNECTOR_REFUSED',
+                                                              'CONNECTOR_INDETERMINATE', 'OUTCOME')}
+    conn, outs = by['CONNECTOR'], by['OUTCOME']
+    if len(conn) > 1 or len(outs) > 1 or (outs and not conn):
+        raise GovernanceRefused('ledger seq %d: not one connector answer and at most one outcome' % ref['seq'])
+    x = {'state': 'NOT_SUBMITTED', 'status': None, 'final_outcome': None, 'executed': False, 'execution_receipt_sha256': None,
+         'connector_rule_codes': [], 'problems': [], 'reconciled': False}
+    if conn:
+        c = conn[0]['connector']
+        x.update(state='ANSWERED', status=c['status'], final_outcome=c.get('final_outcome'), executed=bool(c.get('executed')),
+                 execution_receipt_sha256=(c.get('execution_receipt') or {}).get('sha256'),
+                 connector_rule_codes=[str(r) for r in c.get('reasons') or []], reconciled=bool(conn[0].get('reconciled_from_connector_audit')))
+    elif by['CONNECTOR_REFUSED']:
+        x.update(state='REFUSED', problems=[str(r) for r in by['CONNECTOR_REFUSED'][-1].get('problems') or []])
+    elif by['CONNECTOR_INDETERMINATE']:
+        x.update(state='INDETERMINATE', executed=None, problems=[str(by['CONNECTOR_INDETERMINATE'][-1].get('why'))])
+    elif by['CONNECTOR_SUBMITTING']:
+        x.update(state='SUBMITTED_UNANSWERED', executed=None)
+    o = {'state': 'NOT_APPLICABLE', 'outcome': None, 'recovery_s': None, 'measurement_sha256': None, 'evidence': None, 'reasons': []}
+    att = {'status': 'NOT_APPLICABLE_NOT_EXECUTED', 'recovery_followed_action': False, 'brain_credited_for_recovery': False}
+    if x['executed']:
+        o['state'], att['status'] = 'PENDING', 'PENDING_MEASUREMENT'
+    if outs:
+        sha = str((outs[0]['outcome'].get('measurement') or {}).get('sha256'))
+        rp = os.path.join(state_dir, er.RECORDS, sha + '.json')
+        rec = common.read_json(rp) if SHA_RE.fullmatch(sha) and os.path.isfile(rp) and not os.path.islink(rp) else None
+        idn = (rec or {}).get('identity') or {}
+        if (not isinstance(rec, dict) or not common.verify_stamp(rec) or rec.get('content_sha256') != sha
+                or idn.get('decision_sha256') != v['decision_sha256'] or idn.get('verdict_ledger') != ref
+                or (idn.get('execution_receipt') or {}).get('sha256') != x['execution_receipt_sha256']):
+            raise GovernanceRefused('ledger seq %d: the recorded measurement %s does not verify or is not this execution\'s'
+                                    % (ref['seq'], sha[:12]))
+        ev = rec.get('evidence') or {}
+        rv = (rec.get('recovery') or {}).get('value') if rec['outcome'] == 'RECOVERED' else None
+        o.update(state=rec['status'], outcome=rec['outcome'], recovery_s=rv, measurement_sha256=sha, reasons=list(rec['reasons']),
+                 evidence={k: ev.get(k) for k in ('stage_sums_sha256', 'export_sha256', 'summary_sha256')})
+        x['final_outcome'] = outs[0]['outcome'].get('final_outcome')
+        a = dx.score_attribution(rec)  # no evaluator truth: the operational attribution status only
+        att.update(status=a['verdict'], recovery_followed_action=a['recovery_followed_action'])
+    return common.stamp({
+        'schema': OPERATION_SCHEMA, 'seq': seq, 'operation_ref': v['decision_id'], 'data_state': v['data_state'],
+        'statement': OPERATION_STATEMENT,
+        'observation': {'sha256': la.get('observation_sha256'), 'episode_ref': src.get('episode_ref'), 'file': src.get('file'),
+                        'window': src.get('window'), 'evidence_cutoff': la.get('evidence_cutoff'),
+                        'trace_sha256': la.get('trace_sha256')},
+        'decision': {'decision_id': v['decision_id'], 'decision_sha256': v['decision_sha256'], 'incident_id': v.get('incident_id'),
+                     'action': {'kind': act.get('kind'), 'target': act.get('target')} if act else None},
+        'governance': {'verdict_sha256': v['content_sha256'], 'ledger': ref, 'result': v['result'],
+                       'effective_mode': v['effective_mode'], 'evaluated_at': v['evaluated_at'],
+                       'authorized_by': la.get('authorized_by'), 'cluster_context': la.get('cluster_context'),
+                       'namespace': la.get('namespace'), 'approval_supplied': v.get('approval_sha256') is not None,
+                       'live_authority_sha256': common.sha256_obj(la)},
+        'execution': x, 'outcome': o, 'attribution': att})
+
+
+def _operations(a):
+    """`operations`: write the odys.live-operation.v1 records of a governance state to a new directory (NNNN/OPERATION.json, each
+    bound by sha256 to a LIVE-OPERATIONS.jsonl line) for Mission Control --live-operations. Never overwrites; reads no lock."""
+    try:
+        recs = live_operations(a.state)
+        state, out = os.path.realpath(a.state), os.path.realpath(a.out)
+        if out == state or out.startswith(state + os.sep):
+            raise GovernanceRefused('%s lies inside the governance state %s: the projection never writes there' % (a.out, a.state))
+        if os.path.islink(a.out):
+            raise GovernanceRefused('%s is a link: a projection is written to a new directory, never through a link' % a.out)
+        if os.path.lexists(a.out) and (not os.path.isdir(a.out) or os.listdir(a.out)):
+            raise GovernanceRefused('%s exists and is not empty: a projection is written once, to a new directory' % a.out)
+        os.makedirs(a.out, mode=0o700, exist_ok=True)
+        lines = []
+        for r in recs:
+            rel = '%04d/OPERATION.json' % r['seq']
+            os.makedirs(os.path.join(a.out, '%04d' % r['seq']), mode=0o700)
+            common.write_once(os.path.join(a.out, rel), r)
+            lines.append({'seq': r['seq'], 'operation': rel, 'sha256': common.sha256_file(os.path.join(a.out, rel))})
+        with open(os.path.join(a.out, OPERATIONS_LOG), 'x') as f:
+            f.writelines(json.dumps(x, sort_keys=True) + '\n' for x in lines)
+    except (GovernanceRefused, OSError, ValueError, KeyError, TypeError) as e:
+        print('REFUSED: %s' % e, file=sys.stderr)
+        return 3
+    print(json.dumps({'operations': len(lines), 'out': a.out}, sort_keys=True))
+    return 0
+
+
+def _outcome(a):
+    """`outcome` (C1 live only): measure the one executed action of a governed LIVE decision on its sealed-stage telemetry,
+    record the outcome once (executed_recovery.measure_and_record -> record_outcome) and write its executed-action evaluation
+    (decision_eval_executed) on the evaluator plane. Nothing is retried or executed; a pending measurement records nothing."""
+    if __package__ in (None, ''):
+        from v2 import decision_eval as de, decision_eval_executed as dx, executed_recovery as er  # noqa: E402
+    else:
+        from . import decision_eval as de, decision_eval_executed as dx, executed_recovery as er
+    G = er.gv  # one module identity for Governor, binding and refusals, however this file was started
+    try:
+        de._assert_evaluator_path(a.eval_dir)
+        dec, cfg = common.read_json(a.decision), common.read_json(a.config)
+        live = (G.load_config(cfg) or {}).get('live')
+        if not live:
+            raise G.GovernanceRefused('an outcome needs the operator live authorization (the --config live block)')
+        binding = G.operator_binding(a.connector_state, a.connector_config, live['connector_config_sha256'])
+        with G.Governor(a.state, cfg, clock=eng.now, connector=binding) as gov:
+            if not isinstance(dec, dict):
+                raise G.GovernanceRefused('the decision is not a sealed decision record')
+            v = gov.by_sha.get((dec.get('seal') or {}).get('content_sha256'))
+            conn = [e for e in gov.ledger.entries if e['kind'] == 'CONNECTOR' and v and e.get('verdict_ref') == v['ledger']]
+            if len(conn) != 1:
+                raise G.GovernanceRefused('the governance ledger holds no single connector record of this decision\'s verdict')
+            done = [e['outcome'] for e in gov.ledger.entries if e['kind'] == 'OUTCOME' and e.get('verdict_ref') == v['ledger']]
+            if done:  # recorded once already: evaluate the persisted measurement it names, never measure or record again
+                sha = str((done[0].get('measurement') or {}).get('sha256'))
+                if not SHA_RE.fullmatch(sha):
+                    raise G.GovernanceRefused('the recorded outcome names no executed-recovery measurement')
+                out = {'record': common.read_json(os.path.join(gov.state_dir, er.RECORDS, sha + '.json')), 'outcome': done[0]}
+            else:
+                out = er.measure_and_record(gov, dec, v, conn[0]['connector'], a.stage_dir)
+            rec, path = out['record'], None
+            if out['outcome'] is not None:
+                path = dx.write(a.eval_dir, dx.evaluate_executed(gov, dec, v, rec))
+    except (G.GovernanceRefused, er.MeasurementRefused, de.Refused, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as e:
+        print('REFUSED: %s' % e, file=sys.stderr)
+        return 3
+    print(json.dumps({'status': rec['status'], 'outcome': rec['outcome'], 'reasons': rec['reasons'],
+                      'measurement_sha256': rec['content_sha256'] if path else None, 'evaluation': path,
+                      'connector_final_outcome': (out['outcome'] or {}).get('final_outcome')}, indent=1, sort_keys=True))
+    return 0 if path else 5
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description='ODYS governance: decision.v2 -> verdict -> connector (OBSERVE/SHADOW only)')
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -1205,7 +1440,21 @@ def main(argv=None):
     q.add_argument('--write-root', help='write <root>/<episode_ref>/governance-seq/...')
     q.add_argument('--config')
     q.add_argument('--approvals', help='JSON {decision_id or idempotency_key: approval_ref}')
+    o = sub.add_parser('outcome', allow_abbrev=False, help='C1 live only: measure, record once and evaluate the executed action '
+                                                         'of one governed LIVE decision')
+    for opt in ('--state', '--decision', '--config', '--connector-state', '--connector-config'):
+        o.add_argument(opt, required=True)
+    o.add_argument('--stage-dir', required=True, help='the sealed stage (prometheus-export/) of the action target namespace')
+    o.add_argument('--eval-dir', required=True, help='evaluator-plane directory for the odys.decision-eval.executed.v1 record')
+    p = sub.add_parser('operations', allow_abbrev=False, help='read-only: write the odys.live-operation.v1 records of a '
+                                                               'governance state for Mission Control --live-operations')
+    p.add_argument('--state', required=True)
+    p.add_argument('--out', required=True, help='a new (or empty) directory')
     a = ap.parse_args(argv)
+    if a.cmd == 'outcome':
+        return _outcome(a)
+    if a.cmd == 'operations':
+        return _operations(a)
     if a.cmd == 'govern-sequences':
         items = []
         for d in a.sequence_dir:

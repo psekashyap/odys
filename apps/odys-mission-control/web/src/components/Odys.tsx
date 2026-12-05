@@ -5,7 +5,7 @@
 // derived (REPLAY, SHADOW or SYNTHETIC). Nothing here is computed from truth.
 import { useState } from 'react'
 import type { Envelope, Schemas } from '../api/client'
-import { LIVE_ROUTE } from '../api/client'
+import { LIVE_OPS_ROUTE, LIVE_ROUTE } from '../api/client'
 import { useODYS } from '../api/hooks'
 import { Loading, Panel, StateChip } from './DataState'
 import { shortSha, streamKind } from '../lib/format'
@@ -928,6 +928,158 @@ export function LiveObservations({ scope }: { scope: string }) {
               {set.refusals.map((r) => (
                 <li key={r.seq}>
                   record {r.seq} not served: <code>{r.code}</code>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+    </Panel>
+  )
+}
+
+const ATTRIBUTION_TEXT: Record<string, string> = {
+  NOT_ESTABLISHED_NO_COUNTERFACTUAL: 'not established: no counterfactual',
+  UNDETERMINED_NO_TRUTH: 'undetermined: no truth',
+  EXCLUDED_RECOVERED_BEFORE_ACTION: 'excluded: recovered before the action',
+  NOT_APPLICABLE_NOT_RECOVERED: 'not applicable: not recovered',
+  NOT_APPLICABLE_INCONCLUSIVE: 'not applicable: inconclusive',
+  PENDING_MEASUREMENT: 'pending measurement',
+  NOT_APPLICABLE_NOT_EXECUTED: 'not applicable: not executed',
+}
+const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 12) : '-')
+
+/** odys.live-operation.v1: governed LIVE decisions as their governance state records them, one row from the
+ * observation to the attribution status. LIVE_NOT_VERIFIED, never LIVE; operational, never evaluator truth; a measured
+ * recovery is not proof of causality. Display only: nothing here authorizes or executes. */
+export function LiveOperations({ scope }: { scope: string }) {
+  const q = useODYS<Schemas['ODYSLiveOperationSet']>(scope, LIVE_OPS_ROUTE)
+  const set = data(q.data)
+  return (
+    <Panel
+      title="Governed live operations"
+      subtitle="Observation, decision, governance verdict, connector answer, outcome and attribution of each governed LIVE decision, as stated by its governance state. Operational, not evaluator truth: a recovery after an action is not proof the action caused it."
+      env={q.data}
+      testId="odys-live-operations"
+    >
+      {set ? (
+        <div>
+          <p className="note dim">{set.statement}</p>
+          {set.operations.length === 0 ? <p className="note dim">No governed live operation was recorded.</p> : null}
+          <table className="odys-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Observation</th>
+                <th>Decision</th>
+                <th>Governance</th>
+                <th>Execution</th>
+                <th>Outcome</th>
+                <th>Attribution</th>
+              </tr>
+            </thead>
+            <tbody>
+              {set.operations.map((o) => {
+                const x = o.execution
+                const out = o.outcome
+                const executed = x.executed === null ? 'unknown' : String(x.executed)
+                return (
+                  <tr key={o.seq} data-op-seq={o.seq} data-executed={executed} data-outcome={out.state} data-attribution={o.attribution.status}>
+                    <td>{o.seq}</td>
+                    <td className="mono">
+                      {o.observation.episode_ref ?? '-'} <span className="dim">{o.observation.file ?? ''}</span>
+                      <div className="dim">
+                        cutoff {o.observation.evidence_cutoff ?? '-'} · <code title={o.observation.sha256}>{short(o.observation.sha256)}</code>
+                      </div>
+                    </td>
+                    <td>
+                      <code>{o.decision.decision_id}</code>
+                      {o.decision.action ? (
+                        <div>
+                          <b>{o.decision.action.kind}</b> <code>{o.decision.action.target}</code>
+                        </div>
+                      ) : null}
+                      <div className="dim">{o.decision.incident_id ?? ''}</div>
+                    </td>
+                    <td>
+                      <b>{o.governance.result}</b> <span className="dim">{o.governance.effective_mode}</span>
+                      <div className="dim">
+                        authorized by {o.governance.authorized_by ?? '-'} · {o.governance.cluster_context ?? '-'}/{o.governance.namespace ?? '-'}
+                      </div>
+                      <div className="dim">
+                        verdict <code title={o.governance.verdict_sha256}>{short(o.governance.verdict_sha256)}</code> · ledger {o.governance.ledger.seq}
+                      </div>
+                    </td>
+                    <td>
+                      {x.state === 'ANSWERED' ? (
+                        <>
+                          <b>{x.status}</b> <span className="dim">{x.executed ? 'executed' : 'not executed'}</span>
+                          {x.execution_receipt_sha256 ? (
+                            <div className="dim">
+                              receipt <code title={x.execution_receipt_sha256}>{short(x.execution_receipt_sha256)}</code>
+                            </div>
+                          ) : null}
+                          {x.connector_rule_codes.length ? (
+                            <div className="dim">
+                              connector rules {x.connector_rule_codes.map((c) => <code key={c}>{c} </code>)}
+                            </div>
+                          ) : null}
+                          {x.reconciled ? <div className="dim">recovered from the connector audit after an interruption</div> : null}
+                        </>
+                      ) : x.state === 'SUBMITTED_UNANSWERED' ? (
+                        <span>
+                          <b>submitted</b> <span className="dim">never answered to governance: unknown until reconciled; never resubmitted</span>
+                        </span>
+                      ) : (
+                        <span>
+                          <b>{x.state === 'REFUSED' ? 'refused' : x.state === 'INDETERMINATE' ? 'indeterminate' : 'not submitted'}</b>
+                          {x.problems.length ? (
+                            <ul className="odys-problems">
+                              {x.problems.map((p, i) => (
+                                <li key={i}>{p}</li>
+                              ))}
+                            </ul>
+                          ) : null}
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      {out.state === 'MEASURED' ? (
+                        <>
+                          <b>{out.outcome}</b>
+                          {out.recovery_s !== null ? <span> in {num(out.recovery_s)} s</span> : null}
+                          <div className="dim">
+                            measurement <code title={out.measurement_sha256 ?? ''}>{short(out.measurement_sha256)}</code>
+                            {out.evidence ? (
+                              <>
+                                {' '}
+                                · stage <code title={out.evidence.stage_sums_sha256 ?? ''}>{short(out.evidence.stage_sums_sha256)}</code>
+                              </>
+                            ) : null}
+                          </div>
+                        </>
+                      ) : out.state === 'PENDING' ? (
+                        <span>
+                          <b>pending</b> <span className="dim">not yet measured</span>
+                        </span>
+                      ) : (
+                        <span className="dim">not applicable</span>
+                      )}
+                    </td>
+                    <td>
+                      <span>{ATTRIBUTION_TEXT[o.attribution.status] ?? o.attribution.status}</span>
+                      <div className="dim">the Brain is not credited</div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          {set.refusals.length ? (
+            <ul className="odys-problems">
+              {set.refusals.map((r) => (
+                <li key={r.seq}>
+                  operation {r.seq} not served: <code>{r.code}</code>
                 </li>
               ))}
             </ul>

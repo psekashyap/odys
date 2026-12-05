@@ -12,8 +12,9 @@ export type Source = Schemas['Source']
 export type Envelope<T> =
   | { state: 'REPLAY' | 'SYNTHETIC' | 'SHADOW'; source: Source; data: T; route: string }
   | { state: 'UNAVAILABLE' | 'LIVE_NOT_VERIFIED'; reason: string; route: string }
-  // odys-live-v1: the one data-bearing LIVE_NOT_VERIFIED answer (records that state they were made live; never LIVE)
-  | { state: 'LIVE_NOT_VERIFIED'; reason: typeof LIVE_OBSERVED; source: Source; data: T; route: string }
+  // the data-bearing LIVE_NOT_VERIFIED answers (records that state they were made live; never LIVE): the live observer's
+  // (odys-live-v1) and the governed operations' (odys.live-operation.v1), each only on its own route with its own reason
+  | { state: 'LIVE_NOT_VERIFIED'; reason: typeof LIVE_OBSERVED | typeof LIVE_OPERATED; source: Source; data: T; route: string }
   | { state: 'NOT_IMPLEMENTED'; contract: string; route: string }
 
 export class ApiError extends Error {
@@ -28,6 +29,9 @@ export class ApiError extends Error {
 
 export const LIVE_OBSERVED = 'LIVE_AS_STATED_BY_THE_RECORDS'
 export const LIVE_ROUTE = '/api/v1/brain/odys/live'
+export const LIVE_OPERATED = 'LIVE_OPERATION_AS_STATED_BY_THE_RECORDS'
+export const LIVE_OPS_ROUTE = '/api/v1/brain/odys/live-operations'
+const LIVE_REASON_OF: Record<string, typeof LIVE_OBSERVED | typeof LIVE_OPERATED> = { [LIVE_ROUTE]: LIVE_OBSERVED, [LIVE_OPS_ROUTE]: LIVE_OPERATED }
 
 const STATES = new Set(['REPLAY', 'SYNTHETIC', 'SHADOW', 'LIVE_NOT_VERIFIED', 'UNAVAILABLE', 'NOT_IMPLEMENTED'])
 
@@ -42,10 +46,11 @@ export function parseEnvelope<T>(route: string, raw: unknown): Envelope<T> {
     if (e.data === null || e.data === undefined || !e.source || typeof e.source !== 'object') throw new ApiError(0, 'data_state_without_data')
     return { state, source: e.source as Source, data: e.data as T, route }
   }
-  if (state === 'LIVE_NOT_VERIFIED' && e.reason_code === LIVE_OBSERVED && route === LIVE_ROUTE) {
-    // only this route, only with this reason: the live observer's records, labelled LIVE_NOT_VERIFIED
+  const liveReason = Object.hasOwn(LIVE_REASON_OF, route) ? LIVE_REASON_OF[route] : undefined
+  if (state === 'LIVE_NOT_VERIFIED' && liveReason !== undefined && e.reason_code === liveReason) {
+    // only these routes, each only with its own reason: records labelled LIVE_NOT_VERIFIED
     if (e.data === null || e.data === undefined || !e.source || typeof e.source !== 'object') throw new ApiError(0, 'data_state_without_data')
-    return { state, reason: LIVE_OBSERVED, source: e.source as Source, data: e.data as T, route }
+    return { state, reason: liveReason, source: e.source as Source, data: e.data as T, route }
   }
   if (e.data !== null) throw new ApiError(0, 'value_free_state_with_data')
   if (state === 'NOT_IMPLEMENTED') return { state, contract: String(e.contract_ref ?? ''), route }

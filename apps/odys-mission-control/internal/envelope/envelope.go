@@ -96,6 +96,14 @@ func LiveObserved(src Source, data any) Envelope {
 	return Envelope{APIVersion: APIVersion, State: StateLiveNotVerified, ReasonCode: "LIVE_AS_STATED_BY_THE_RECORDS", Source: src, Data: data}
 }
 
+// LiveOperated is the data-bearing LIVE_NOT_VERIFIED answer of the
+// operational records of governed LIVE decisions (odys.live-operation.v1):
+// what the governance state that made them states ran and was measured,
+// which this server cannot verify. It is never LIVE and never evaluator truth.
+func LiveOperated(src Source, data any) Envelope {
+	return Envelope{APIVersion: APIVersion, State: StateLiveNotVerified, ReasonCode: "LIVE_OPERATION_AS_STATED_BY_THE_RECORDS", Source: src, Data: data}
+}
+
 func LiveNotVerified(reason string) Envelope {
 	return Envelope{APIVersion: APIVersion, State: StateLiveNotVerified, ReasonCode: reason, Source: Source{Kind: SourceNone}}
 }

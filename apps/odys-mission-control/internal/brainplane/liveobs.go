@@ -160,11 +160,10 @@ func loadLiveObservation(p string, seq int, want string) (LiveObservation, strin
 		!episodeRoute.MatchString(r.EpisodeRef) && !liveEpisodeRef.MatchString(r.EpisodeRef) {
 		return LiveObservation{}, "RECORD_MALFORMED"
 	}
-	// The stated data state is never named here (TestNoLiveState): it must be
-	// one this server cannot verify, i.e. none of the states it serves as
-	// verified, and the Brain decision's own stated state must agree with it.
-	switch r.DataState {
-	case "", providers.DataReplay, providers.DataShadow, providers.DataSynthetic:
+	// A live observation states the live data state exactly (input only: it
+	// is served LIVE_NOT_VERIFIED, never in that state), and the Brain
+	// decision's own stated state must agree with it.
+	if r.DataState != providers.DataStatedLive {
 		return LiveObservation{}, "DATA_STATE_NOT_LIVE_OBSERVATION"
 	}
 	if len(r.Brain) > 0 {

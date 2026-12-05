@@ -5,18 +5,22 @@ credits the Brain for a recovery merely because recovery followed the action, no
 preceded the action. The historical evaluator (decision_eval, odys.decision-eval.v1) and its non-execution contract are unchanged.
   python3 -I -B ops/factory/v2/tests/test_v2_decision_eval_executed.py
 """
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 import os
+import subprocess
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
 from v2 import common, decision_eval as de, decision_eval_executed as dx, executed_recovery as er, governance as gv  # noqa: E402
-from v2.connector import schemas  # noqa: E402
+from v2.connector import engine as eng, schemas  # noqa: E402
 
 
 def _recovery_tests():
@@ -184,6 +188,274 @@ class ExecutedEvaluation(tr.tg.LiveBase):
         with self.assertRaises(de.Refused):
             dx.write(forbidden, e)
         self.assertFalse(os.path.lexists(forbidden))  # refused before anything is created on the Brain-readable side
+
+
+class OperatorOutcome(tr.tg.LiveBase):
+    """Part B wiring: the operator reaches measurement and evaluation through the governance entry point (governance.py
+    outcome), on the governance state and operator connector binding that recorded the execution."""
+    executed = tr.ExecutedRecovery.executed
+
+    def outcome(self, g, d, stage_dir, now, **extra):
+        self.clock.t = now
+        dec, cfg = os.path.join(self.d, 'decision.json'), os.path.join(self.d, 'governance-config.json')
+        for p, x in ((dec, d), (cfg, g.cfg)):
+            if not os.path.exists(p):
+                with open(p, 'w') as f:
+                    json.dump(x, f)
+        opts = dict({'state': g.state_dir, 'decision': dec, 'config': cfg, 'connector_state': os.path.join(self.op, 'state'),
+                     'connector_config': self.cfg_path, 'stage_dir': stage_dir, 'eval_dir': os.path.join(self.d, 'eval')}, **extra)
+        argv = self.argv = ['outcome'] + [x for k, v in opts.items() for x in ('--' + k.replace('_', '-'), v)]
+        out = io.StringIO()
+        with mock.patch.object(gv.eng, 'now', lambda: self.clock.t), contextlib.redirect_stdout(out):
+            rc = gv.main(argv)
+        return rc, (json.loads(out.getvalue()) if out.getvalue().strip() else None)
+
+    def test_the_operator_measures_and_evaluates_one_executed_action(self):
+        g, d, v, c = self.executed()
+        g.close()
+        stage_dir = tr.stage(self.d, tr.incident_until(O + 105))
+        rc, out = self.outcome(g, d, stage_dir, O + 300)  # the post-action window has not elapsed: nothing is recorded
+        self.assertEqual((rc, out['status'], out['evaluation']), (5, 'PENDING_MEASUREMENT', None), out)
+        self.assertFalse(os.path.exists(os.path.join(g.state_dir, er.RECORDS)))
+        rc, out = self.outcome(g, d, stage_dir, O + 700)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((out['status'], out['outcome'], out['connector_final_outcome']), ('MEASURED', 'RECOVERED', 'RECOVERED'))
+        e = common.read_json(out['evaluation'])
+        self.assertEqual((e['schema'], e['decision_id'], e['bindings']['decision_sha256']),
+                         (dx.SCHEMA, d['decision_id'], d['seal']['content_sha256']))
+        self.assertEqual(e['compliance']['verdict'], 'EXECUTED_UNDER_GOVERNED_AUTHORITY')
+        self.assertEqual(e['bindings']['measurement_sha256'], out['measurement_sha256'])
+        self.assertIs(e['attribution']['brain_credited_for_recovery'], False)
+        with gv.Governor(g.state_dir, g.cfg, clock=self.clock, connector=self.binding()) as g2:  # it binds the recorded outcome
+            self.assertEqual(dx.evaluate_executed(g2, d, v, common.read_json(os.path.join(
+                g.state_dir, er.RECORDS, out['measurement_sha256'] + '.json'))), e)
+        first = out
+        rc, out = self.outcome(g, d, stage_dir, O + 800)  # one outcome per execution: never measured or recorded again
+        self.assertEqual((rc, out), (0, first))
+        self.assertEqual(os.listdir(os.path.join(g.state_dir, er.RECORDS)), [first['measurement_sha256'] + '.json'])
+        self.assertEqual([e['kind'] for e in self.ledger(g)].count('OUTCOME'), 1)
+
+    def test_an_interrupted_submission_is_measured_once_governance_reconciled_it(self):
+        d, t = tr.tg.live_pair()
+        g = self.live_gov()
+        real = g.ledger.append
+        with mock.patch.object(g.ledger, 'append', lambda k, *a, **kw: (_ for _ in ()).throw(SystemExit(k)) if k == 'CONNECTOR'
+                               else real(k, *a, **kw)), self.assertRaises(SystemExit):
+            g.govern(d, trace=t, live_dir=tr.tg.obs(d))  # killed before governance recorded the connector's answer
+        g.close()
+        stage_dir = tr.stage(self.d, tr.incident_until(O + 105))
+        self.assertEqual(self.outcome(g, d, stage_dir, O + 700), (3, None))  # nothing to bind the measurement to yet
+        g2 = self.live_gov()
+        self.assertTrue(g2.govern(d, trace=t, live_dir=tr.tg.obs(d))['connector']['executed'])  # the operator re-runs govern
+        g2.close()
+        rc, out = self.outcome(g2, d, stage_dir, O + 700)
+        self.assertEqual((rc, out['status'], out['outcome']), (0, 'MEASURED', 'RECOVERED'), out)
+        self.assertEqual(len(self.fake.ops), 1)
+
+    def test_an_evaluation_lost_after_the_outcome_was_recorded_is_written_from_the_recorded_measurement(self):
+        g, d, v, c = self.executed()
+        g.close()
+        stage_dir = tr.stage(self.d, tr.incident_until(O + 105))
+        blocked = os.path.join(self.d, 'eval-blocked')
+        with open(blocked, 'w') as f:
+            f.write('a file where the evaluation directory should be\n')  # the evaluation write fails after the outcome
+        self.assertEqual(self.outcome(g, d, stage_dir, O + 700, eval_dir=blocked), (3, None))
+        recorded = os.listdir(os.path.join(g.state_dir, er.RECORDS))
+        self.assertEqual(len(recorded), 1)
+        for now in (O + 800, O + 900):  # later runs evaluate the recorded measurement: never measured or recorded again
+            rc, out = self.outcome(g, d, stage_dir, now)
+            self.assertEqual((rc, out['measurement_sha256'] + '.json', out['connector_final_outcome']),
+                             (0, recorded[0], 'RECOVERED'), out)
+            self.assertEqual(common.read_json(out['evaluation'])['bindings']['measurement_sha256'], out['measurement_sha256'])
+        self.assertEqual(os.listdir(os.path.join(g.state_dir, er.RECORDS)), recorded)
+        self.assertEqual(len(os.listdir(os.path.join(self.d, 'eval'))), 1)
+
+    def test_malformed_operator_inputs_are_refusals(self):
+        g, d, v, c = self.executed()
+        g.close()
+        stage_dir = tr.stage(self.d, tr.incident_until(O + 105))
+        summary = os.path.join(stage_dir, er.SUMMARY)
+        good = common.read_json(summary)
+        os.chmod(summary, 0o600)
+        with open(summary, 'w') as f:
+            json.dump([good], f)  # a stage SUMMARY that is not an object
+        self.assertEqual(self.outcome(g, d, stage_dir, O + 700), (3, None))
+        with open(os.path.join(self.d, 'decision.json'), 'w') as f:
+            json.dump([d], f)  # a decision that is not an object
+        self.assertEqual(self.outcome(g, d, stage_dir, O + 700), (3, None))
+
+    def test_the_operator_command_line_measures_and_evaluates(self):
+        # governance.py started as a script (its own module identity), on the wall clock: the same measured, evaluated outcome
+        g, d, v, c = self.executed()
+        g.close()
+        self.outcome(g, d, tr.stage(self.d, tr.incident_until(O + 105)), O + 300)  # writes the input files; nothing recorded
+        p = subprocess.run([sys.executable, '-I', '-B', tr.tg.GOV_PY] + self.argv, capture_output=True, text=True, timeout=120)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = json.loads(p.stdout)
+        self.assertEqual((out['status'], out['outcome'], out['connector_final_outcome']), ('MEASURED', 'RECOVERED', 'RECOVERED'))
+        e = common.read_json(out['evaluation'])
+        self.assertEqual((e['schema'], e['compliance']['verdict']), (dx.SCHEMA, 'EXECUTED_UNDER_GOVERNED_AUTHORITY'))
+        self.assertIs(e['attribution']['brain_credited_for_recovery'], False)
+
+    def test_a_decision_that_was_never_executed_has_nothing_to_measure(self):
+        d, t = tr.tg.live_pair()
+        g = self.live_gov(factory=eng.executor_from_config)  # the product binding: LIVE_EXECUTION_CLOSED, nothing runs
+        with self.assertRaisesRegex(gv.GovernanceRefused, 'LIVE_EXECUTION_CLOSED'):
+            g.govern(d, trace=t, live_dir=tr.tg.obs(d))
+        g.close()
+        rc, out = self.outcome(g, d, tr.stage(self.d, tr.incident_until(O + 105)), O + 700)
+        self.assertEqual((rc, out), (3, None))
+        argv = self.argv  # the same refusal from the operator's command line (governance.py started as a script)
+        p = subprocess.run([sys.executable, '-I', '-B', tr.tg.GOV_PY] + argv, capture_output=True, text=True, timeout=60)
+        self.assertEqual((p.returncode, p.stdout), (3, ''), p.stderr)
+        self.assertIn('no single connector record', p.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.d, 'eval')))
+        self.assertFalse(os.path.exists(os.path.join(g.state_dir, er.RECORDS)))
+
+    def test_the_evaluation_is_refused_outside_the_evaluator_plane(self):
+        g, d, v, c = self.executed()
+        g.close()
+        forbidden = os.path.join(de.FORBIDDEN_WRITE_ROOTS[1], 'odys-executed-eval-must-not-exist')
+        rc, _ = self.outcome(g, d, tr.stage(self.d, tr.incident_until(O + 105)), O + 700, eval_dir=forbidden)
+        self.assertEqual(rc, 3)
+        self.assertFalse(os.path.lexists(forbidden))
+        self.assertFalse(os.path.exists(os.path.join(g.state_dir, er.RECORDS)))  # refused before anything was measured
+
+
+class LiveOperationRecords(tr.tg.LiveBase):
+    """C3 Part C: the operational record (odys.live-operation.v1) of each LIVE-authorized decision, projected read-only from
+    the governance state for Mission Control. It links the observation, decision, verdict, connector answer, recorded outcome
+    and an attribution status computed without evaluator truth; it is never a truth record."""
+    executed = tr.ExecutedRecovery.executed
+    outcome = OperatorOutcome.outcome
+
+    def ledger_bytes(self, g):
+        with open(os.path.join(g.state_dir, gv.LEDGER), 'rb') as f:
+            return f.read()
+
+    def test_an_executed_and_measured_decision_is_linked_end_to_end(self):
+        g, d, v, c = self.executed()
+        g.close()
+        [p] = gv.live_operations(g.state_dir)
+        self.assertEqual((p['execution']['state'], p['outcome']['state'], p['attribution']['status']),
+                         ('ANSWERED', 'PENDING', 'PENDING_MEASUREMENT'))
+        rc, out = self.outcome(g, d, tr.stage(self.d, tr.incident_until(O + 105)), O + 700)
+        self.assertEqual(rc, 0, out)
+        before = self.ledger_bytes(g)
+        [r] = gv.live_operations(g.state_dir)
+        self.assertEqual(self.ledger_bytes(g), before)  # read-only
+        self.assertTrue(common.verify_stamp(r))
+        self.assertEqual((r['schema'], r['seq'], r['operation_ref'], r['data_state']),
+                         (gv.OPERATION_SCHEMA, 1, d['decision_id'], d['data_state']))
+        la = v['live_authority']
+        self.assertEqual((r['observation']['sha256'], r['observation']['episode_ref'], r['observation']['window']),
+                         (la['observation_sha256'], la['observation_source']['episode_ref'], la['observation_source']['window']))
+        self.assertEqual((r['decision']['decision_id'], r['decision']['decision_sha256'], r['decision']['action']['kind']),
+                         (d['decision_id'], d['seal']['content_sha256'], v['action']['kind']))
+        gov = r['governance']
+        self.assertEqual((gov['verdict_sha256'], gov['ledger'], gov['result'], gov['effective_mode'], gov['authorized_by']),
+                         (v['content_sha256'], v['ledger'], 'ALLOWED', gv.LIVE_MODE, la['authorized_by']))
+        self.assertEqual(gov['live_authority_sha256'], common.sha256_obj(la))
+        x = r['execution']
+        self.assertEqual((x['state'], x['executed'], x['execution_receipt_sha256'], x['reconciled']),
+                         ('ANSWERED', True, c['execution_receipt']['sha256'], False))
+        self.assertEqual((x['connector_rule_codes'], x['problems']), (c['reasons'], []))
+        rec = common.read_json(os.path.join(g.state_dir, er.RECORDS, out['measurement_sha256'] + '.json'))
+        o = r['outcome']
+        self.assertEqual((o['state'], o['outcome'], o['measurement_sha256'], o['recovery_s']),
+                         ('MEASURED', 'RECOVERED', out['measurement_sha256'], rec['recovery']['value']))
+        self.assertEqual(o['evidence'], {k: rec['evidence'][k] for k in ('stage_sums_sha256', 'export_sha256', 'summary_sha256')})
+        a = dx.score_attribution(rec)
+        self.assertEqual(r['attribution'], {'status': a['verdict'], 'recovery_followed_action': True,
+                                            'brain_credited_for_recovery': False})
+        self.assertIn('not proof', r['statement'])
+
+    def test_an_edited_measurement_record_is_refused(self):
+        g, d, v, c = self.executed()
+        g.close()
+        rc, out = self.outcome(g, d, tr.stage(self.d, tr.incident_until(O + 105)), O + 700)
+        p = os.path.join(g.state_dir, er.RECORDS, out['measurement_sha256'] + '.json')
+        rec = common.read_json(p)
+        rec['recovery']['value'] = 1
+        os.chmod(p, 0o600)
+        with open(p, 'w') as f:
+            json.dump(rec, f)
+        with self.assertRaisesRegex(gv.GovernanceRefused, 'measurement'):
+            gv.live_operations(g.state_dir)
+
+    def test_a_submission_governance_never_saw_answered_is_shown_as_unanswered(self):
+        d, t = tr.tg.live_pair()
+        g = self.live_gov()
+        real = g.ledger.append
+        with mock.patch.object(g.ledger, 'append', lambda k, *a, **kw: (_ for _ in ()).throw(SystemExit(k)) if k == 'CONNECTOR'
+                               else real(k, *a, **kw)), self.assertRaises(SystemExit):
+            g.govern(d, trace=t, live_dir=tr.tg.obs(d))
+        g.close()
+        [r] = gv.live_operations(g.state_dir)  # no lock needed: readable while nothing holds governance
+        self.assertEqual((r['execution']['state'], r['execution']['executed'], r['outcome']['state']),
+                         ('SUBMITTED_UNANSWERED', None, 'NOT_APPLICABLE'))
+        g2 = self.live_gov()  # a governance writer holds the lock: the projection still reads
+        self.assertTrue(g2.govern(d, trace=t, live_dir=tr.tg.obs(d))['connector']['executed'])
+        [r] = gv.live_operations(g2.state_dir)
+        self.assertEqual((r['execution']['state'], r['execution']['executed'], r['execution']['reconciled']),
+                         ('ANSWERED', True, True))
+
+    def test_a_refused_submission_is_shown_as_refused_and_never_measured(self):
+        d, t = tr.tg.live_pair()
+        b = gv.operator_binding(os.path.join(self.op, 'state'), self.cfg_path, common.sha256_file(self.cfg_path))
+        b.executor_factory = None  # the Engine's default (real) executor: LIVE_EXECUTION_CLOSED
+        g = gv.Governor(os.path.join(self.d, 'state-closed'), self.live_gov().cfg, clock=self.clock, connector=b)
+        self.govs.append(g)
+        with self.assertRaisesRegex(gv.GovernanceRefused, 'LIVE_EXECUTION_CLOSED'):
+            g.govern(d, trace=t, live_dir=tr.tg.obs(d))
+        [r] = gv.live_operations(g.state_dir)
+        self.assertEqual((r['execution']['state'], r['execution']['executed'], r['outcome']['state'], r['attribution']['status']),
+                         ('REFUSED', False, 'NOT_APPLICABLE', 'NOT_APPLICABLE_NOT_EXECUTED'))
+        self.assertTrue(any('LIVE_EXECUTION_CLOSED' in why for why in r['execution']['problems']))
+
+    def test_the_operations_command_writes_records_bound_to_their_log(self):
+        g, d, v, c = self.executed()
+        g.close()
+        o = os.path.join(self.d, 'operations')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(gv.main(['operations', '--state', g.state_dir, '--out', o]), 0)
+        with open(os.path.join(o, gv.OPERATIONS_LOG)) as f:
+            [line] = [json.loads(x) for x in f]
+        self.assertEqual((line['seq'], line['operation']), (1, '0001/OPERATION.json'))
+        p = os.path.join(o, line['operation'])
+        self.assertEqual(line['sha256'], common.sha256_file(p))
+        self.assertEqual(common.read_json(p), gv.live_operations(g.state_dir)[0])
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(gv.main(['operations', '--state', g.state_dir, '--out', o]), 3)  # never overwrites
+
+    def test_a_ledger_line_appended_after_the_chain_check_is_never_projected(self):
+        g, d, v, c = self.executed()
+        g.close()
+        real, p = eng.verify_audit, os.path.join(g.state_dir, gv.LEDGER)
+
+        def racing(path):
+            got = real(path)
+            if path == p:  # a writer appends between the chain check and the read; nothing chains it
+                with open(p, 'a') as f:
+                    f.write(json.dumps({'kind': 'CONNECTOR_REFUSED', 'seq': got['entries'] + 1, 'prev': '0' * 64, 'sha256': '0' * 64,
+                                        'verdict_ref': v['ledger'], 'problems': ['forged']}, sort_keys=True) + '\n')
+            return got
+        with mock.patch.object(eng, 'verify_audit', racing), self.assertRaises(gv.GovernanceRefused):
+            gv.live_operations(g.state_dir)
+
+    def test_the_operations_command_writes_nothing_into_the_governance_state_or_through_a_link(self):
+        g, d, v, c = self.executed()
+        g.close()
+        inside = os.path.join(g.state_dir, 'ops')
+        empty = os.path.join(self.d, 'empty')
+        os.mkdir(empty)
+        link = os.path.join(self.d, 'link')
+        os.symlink(empty, link)
+        for out in (inside, link):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(gv.main(['operations', '--state', g.state_dir, '--out', out]), 3, out)
+        self.assertFalse(os.path.lexists(inside))
+        self.assertEqual(os.listdir(empty), [])
 
 
 if __name__ == '__main__':

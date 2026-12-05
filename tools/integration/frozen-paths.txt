@@ -34,7 +34,9 @@ c2ef783373f1dca89dae24317f85c6c02b0e4bf5 day8eng
 # launch_prep.py stages no other bytes. The other two are pinned by the 3f5b8d5f operator scripts
 # (15-renew-release-3f5b8d5f.sh: cli.py; 60-adopt-catalog-authorization.sh: catalog.py).
 fce5ca8b599c9b777792659fd22a48b95b30c7f4 ops/factory/v2/startup_barrier.py
-2c5d7067846903fed4bfa24c1c86c45667b2b0df ops/factory/v2/cli.py
+# cli.py: changed by the reviewed doctor wiring (2c5d70678469 -> this): `doctor --executor-config` passes the operator
+# connector config to doctor.diagnose. These are public export identities; the private release pins are not changed here.
+6e6ad02de6e2aea65e1f81eb70a0a0716df7c59f ops/factory/v2/cli.py
 d5e62abc692437e7e5185818c0f7bc3860c94a77 ops/factory/v2/catalog.py
 # release_proof.py: changed by Checkpoint 1C (e7e9b3fbb2e5 -> this): the candidate records the module verification, the
 # network of each phase and the Go test evidence as they were, and refuses missing or contradictory evidence. Before 1C it

@@ -111,8 +111,10 @@ test.describe('Brain-safe service', () => {
     // 2 capability cards plus the three ODYS record panels (decisions, replays, index), value-free
     // (UNAVAILABLE NOT_CONFIGURED) on a server started without an ODYS record source
     // plus the live observation panel (odys-live-v1), UNAVAILABLE NOT_CONFIGURED without --live-observations
+    // and the governed live operations panel (odys.live-operation.v1), UNAVAILABLE NOT_CONFIGURED without --live-operations
     await expect(page.getByTestId('odys-live')).toHaveAttribute('data-panel-state', 'UNAVAILABLE')
-    expect(await checkValueFreePanels(page)).toBe(6)
+    await expect(page.getByTestId('odys-live-operations')).toHaveAttribute('data-panel-state', 'UNAVAILABLE')
+    expect(await checkValueFreePanels(page)).toBe(7)
     await page.keyboard.press('3')
     await expect(page.getByTestId('feature-quality')).toHaveAttribute('data-panel-state', 'SYNTHETIC')
     // AI Observability: 6 contracts without a producer (model fleet and decision audit are served by ODYS panels) plus its other value-free panels

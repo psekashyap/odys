@@ -87,6 +87,7 @@ def main(argv=None):
     dr.add_argument('--image', action='append', default=[])
     dr.add_argument('--workdir')
     dr.add_argument('--release-candidate')
+    dr.add_argument('--executor-config', help='operator connector config: check the executor permissions')
     d = sub.add_parser('discover')
     d.add_argument('--context', required=True)
     d.add_argument('--kubectl', default='kubectl')
@@ -113,7 +114,8 @@ def main(argv=None):
     x = ap.parse_args(argv)
     if x.cmd == 'doctor':
         r = doctor.diagnose(x.context, kubectl=x.kubectl, prometheus=x.prometheus, images=x.image, workdir=x.workdir,
-                            experiment_namespace_regex=x.experiment_namespace_regex, release_candidate=x.release_candidate)
+                            experiment_namespace_regex=x.experiment_namespace_regex, release_candidate=x.release_candidate,
+                            executor_config=x.executor_config)
         print(json.dumps(r, indent=1, sort_keys=True) if x.json else doctor.render(r))
         return r['exit_code']
     if x.cmd == 'discover':
