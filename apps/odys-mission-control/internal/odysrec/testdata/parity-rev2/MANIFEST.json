@@ -378,7 +378,8 @@
    "kind": "problems",
    "name": "d1-bundle-unknown-evidence",
    "problems": [
-    "explanation.bundle cites unknown evidence: ev-10, ev-9"
+    "explanation.bundle cites unknown evidence: ev-10, ev-9",
+    "explanation.bundle.gates: ROLLOUT PASS needs deploy_risk HIGH or MEDIUM and evidence_ids cited by deploy_risk"
    ],
    "schema_valid": true
   },
@@ -413,6 +414,156 @@
    "name": "d1-bundle-fused-arithmetic",
    "problems": [
     "explanation.bundle.confidence: EVIDENCE_AND_MODELS needs model_part, no evidence_only_reason and value = (1 - model_weight) x evidence_part + model_weight x model_part"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-fused-weight.json",
+   "kind": "problems",
+   "name": "d1-bundle-fused-weight",
+   "problems": [
+    "explanation.bundle.confidence: EVIDENCE_AND_MODELS needs model_part, no evidence_only_reason and value = (1 - model_weight) x evidence_part + model_weight x model_part",
+    "explanation.bundle.confidence: model_weight must be 0 for EVIDENCE_ONLY and 0.3 for EVIDENCE_AND_MODELS"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-fused-no-models.json",
+   "kind": "problems",
+   "name": "d1-bundle-fused-no-models",
+   "problems": [
+    "explanation.bundle.confidence: EVIDENCE_AND_MODELS exactly when model_health is CORROBORATES or CONTRADICTS with at least 2 agreeing healthy models in a strict majority",
+    "explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 contributions, one per healthy model"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-fused-split.json",
+   "kind": "problems",
+   "name": "d1-bundle-fused-split",
+   "problems": [
+    "explanation.bundle.confidence: EVIDENCE_AND_MODELS exactly when model_health is CORROBORATES or CONTRADICTS with at least 2 agreeing healthy models in a strict majority",
+    "explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 contributions, one per healthy model"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-fused-model-part.json",
+   "kind": "problems",
+   "name": "d1-bundle-fused-model-part",
+   "problems": [
+    "explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 contributions, one per healthy model"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-evidence-only-weight.json",
+   "kind": "problems",
+   "name": "d1-bundle-evidence-only-weight",
+   "problems": [
+    "explanation.bundle.confidence: model_weight must be 0 for EVIDENCE_ONLY and 0.3 for EVIDENCE_AND_MODELS"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-evidence-only-counted.json",
+   "kind": "problems",
+   "name": "d1-bundle-evidence-only-counted",
+   "problems": [
+    "explanation.bundle.confidence: EVIDENCE_ONLY counts no M1/M3/M4 contribution"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-risk-no-evidence.json",
+   "kind": "problems",
+   "name": "d1-bundle-risk-no-evidence",
+   "problems": [
+    "explanation.bundle.deploy_risk: HIGH or MEDIUM needs evidence_ids, rollout_at and seconds_before_onset",
+    "explanation.bundle.gates: ROLLOUT PASS needs deploy_risk HIGH or MEDIUM and evidence_ids cited by deploy_risk"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-rollout-pass-level-none.json",
+   "kind": "problems",
+   "name": "d1-bundle-rollout-pass-level-none",
+   "problems": [
+    "explanation.bundle.gates: ROLLOUT PASS needs deploy_risk HIGH or MEDIUM and evidence_ids cited by deploy_risk"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-rollout-pass-foreign-evidence.json",
+   "kind": "problems",
+   "name": "d1-bundle-rollout-pass-foreign-evidence",
+   "problems": [
+    "explanation.bundle.gates: ROLLOUT PASS needs deploy_risk HIGH or MEDIUM and evidence_ids cited by deploy_risk"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-rollout-pass-no-evidence.json",
+   "kind": "problems",
+   "name": "d1-bundle-rollout-pass-no-evidence",
+   "problems": [
+    "explanation.bundle.gates: ROLLOUT PASS needs deploy_risk HIGH or MEDIUM and evidence_ids cited by deploy_risk"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-effect-not-selected.json",
+   "kind": "problems",
+   "name": "d1-bundle-effect-not-selected",
+   "problems": [
+    "explanation.bundle.expected_effect does not name the SELECTED action"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d0-bundle-effect-nothing-selected.json",
+   "kind": "problems",
+   "name": "d0-bundle-effect-nothing-selected",
+   "problems": [
+    "explanation.bundle.expected_effect does not name the SELECTED action"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-rollout-after-cutoff.json",
+   "kind": "problems",
+   "name": "d1-bundle-rollout-after-cutoff",
+   "problems": [
+    "explanation.bundle: deploy_risk.rollout_at is after data_cutoff"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-window-after-cutoff.json",
+   "kind": "problems",
+   "name": "d1-bundle-window-after-cutoff",
+   "problems": [
+    "explanation.bundle: evidence_window.to is after data_cutoff",
+    "explanation.bundle: evidence_window.onset is after data_cutoff"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-evaluation-not-at-cutoff.json",
+   "kind": "problems",
+   "name": "d1-bundle-evaluation-not-at-cutoff",
+   "problems": [
+    "explanation.bundle: evaluation_window.from is not data_cutoff"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-windows-unordered.json",
+   "kind": "problems",
+   "name": "d1-bundle-windows-unordered",
+   "problems": [
+    "explanation.bundle: evidence_window.from is after evidence_window.to",
+    "explanation.bundle: evaluation_window.to is not after evaluation_window.from"
    ],
    "schema_valid": true
   },
@@ -1443,6 +1594,6 @@
    ]
   }
  ],
- "contracts_sha256": "71e3e6a5be18c0792a9c35e9ac6619e390de09e9c0b5815a2976c059c379fba2",
+ "contracts_sha256": "ab4d88eb4cb71868f251c6ca183093c9602d9829d18531808b86bf9c586044fe",
  "note": "Python verdicts of contracts/odys_contracts.py over SYNTHETIC test records (gen_rev2.py)"
 }

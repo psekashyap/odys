@@ -194,6 +194,11 @@ def decision(i, prev, prev_changes, used, rejected, score_ev):
                                 contributions=[x for x in bundle['confidence']['contributions'] if x['score_sha256'] is None])
     bundle['model_health'].update(abstaining=0, reason=why)
     bundle['gates'][0]['reason'] = why
+    # bundle times sit at or before the cutoff: the view's window start, the first cutoff as onset, the view's rollout
+    onset = CUTOFFS[0]
+    bundle['evidence_window'] = {'from': VIEW['window']['start'], 'onset': onset, 'to': cut}
+    bundle['deploy_risk'].update(rollout_at=ROLLOUT, seconds_before_onset=round(oc.ts_epoch(onset) - oc.ts_epoch(ROLLOUT), 6))
+    bundle['evaluation_window'].update({'from': cut, 'to': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(oc.ts_epoch(cut) + 360))})
     d['explanation'] = {'summary': st['summary'],
                         'claims': [{'claim': 'errors began when the new ReplicaSet started', 'evidence_ids': ['ev-1', 'ev-2']},
                                    {'claim': 'the datastore is not involved', 'evidence_ids': ['ev-4']}],
@@ -202,6 +207,13 @@ def decision(i, prev, prev_changes, used, rejected, score_ev):
         a['status'] = st['actions'][a['action_id']]
         a['rejection_reason'] = 'a restart keeps the faulty revision' if a['status'] == 'REJECTED' else None
         a['idempotency_key'] = oc.action_key(INC, a['kind'], a['target'])
+    picked = next((a for a in d['candidate_actions'] if a['status'] == 'SELECTED'), None)
+    if picked is None:      # nothing selected: no rollback needs rollout evidence and no effect is expected
+        bundle['gates'][2].update(result='NOT_APPLICABLE', evidence_ids=[], reason='no rollback proposed: no rollout evidence needed')
+        bundle['expected_effect'] = {'action_id': None, 'kind': None, 'signals': [],
+                                     'effect': 'no action is recommended: no change to the world is expected from this decision'}
+    else:
+        bundle['expected_effect'].update(action_id=picked['action_id'], kind=picked['kind'])
     d['outcome'] = st['outcome']
     d['confidence'] = {'evidence_grade': st['grade'], 'value': st['conf']}
     d['policy'] = {'policy_id': 'synthetic-test-precheck', 'policy_sha256': 'c' * 64, 'result': 'ALLOWED' if st['outcome']['kind'] == 'RECOMMEND' else 'NOT_EVALUATED',
@@ -391,12 +403,46 @@ def parity(feats, offered, ds, trs, seq):
     prob('d1-bundle-confidence-value', mut(d1, lambda r: r['confidence'].update(value=0.7)))
     prob('d1-bundle-evidence-only-no-reason', mut(d1, lambda r: r['explanation']['bundle']['confidence'].update(evidence_only_reason=None)))
 
-    def fused(r, value):
-        r['explanation']['bundle']['confidence'].update(basis='EVIDENCE_AND_MODELS', model_part=1.0, model_weight=0.3,
-                                                        evidence_only_reason=None, value=value)
+    def fused(r, value, *more):
+        b = r['explanation']['bundle']
+        c = b['confidence']
+        row = {'score_sha256': None, 'verdict': 'ANOMALOUS', 'counted': True, 'weight': 0.15, 'reason': 'healthy'}
+        c.update(basis='EVIDENCE_AND_MODELS', model_part=1.0, model_weight=0.3, evidence_only_reason=None, value=value,
+                 contributions=[dict(c['contributions'][0], weight=0.7), dict(row, source='M1'), dict(row, source='M3')])
+        b['model_health'].update(status='CORROBORATES', healthy=2, abstaining=0, agreeing=2)
         r['confidence']['value'] = value
+        for f in more:
+            f(b)
     prob('d1-bundle-fused-ok', mut(d1, lambda r: fused(r, 0.86)))
     prob('d1-bundle-fused-arithmetic', mut(d1, lambda r: fused(r, 0.9)))
+    # the confidence rule: weight pinned by basis, basis tied to model health, model part from the counted models
+    prob('d1-bundle-fused-weight', mut(d1, lambda r: fused(r, 0.86, lambda b: b['confidence'].update(model_weight=1.0))))
+    prob('d1-bundle-fused-no-models', mut(d1, lambda r: fused(r, 0.86, lambda b: b['model_health'].update(
+        status='NO_MODEL_EVIDENCE', healthy=0, agreeing=0))))
+    prob('d1-bundle-fused-split', mut(d1, lambda r: fused(r, 0.86, lambda b: b['model_health'].update(healthy=4))))
+    prob('d1-bundle-fused-model-part', mut(d1, lambda r: fused(r, 0.86, lambda b: b['confidence']['contributions'][2].update(
+        verdict='NOT_ANOMALOUS'))))
+    prob('d1-bundle-evidence-only-weight', mut(d1, lambda r: r['explanation']['bundle']['confidence'].update(model_weight=0.3)))
+    prob('d1-bundle-evidence-only-counted', mut(d1, lambda r: r['explanation']['bundle']['confidence']['contributions'].append(
+        {'source': 'M4', 'score_sha256': None, 'verdict': 'ANOMALOUS', 'counted': True, 'weight': 0.0, 'reason': 'test'})))
+    # ROLLOUT PASS tied to cited rollout evidence
+    prob('d1-bundle-risk-no-evidence', mut(d1, lambda r: r['explanation']['bundle']['deploy_risk'].update(evidence_ids=[], rollout_at=None)))
+    prob('d1-bundle-rollout-pass-level-none', mut(d1, lambda r: r['explanation']['bundle']['deploy_risk'].update(
+        level='NONE', score=0.0, evidence_ids=[], rollout_at=None, seconds_before_onset=None)))
+    prob('d1-bundle-rollout-pass-foreign-evidence', mut(d1, lambda r: r['explanation']['bundle']['gates'][2].update(evidence_ids=['ev-1'])))
+    prob('d1-bundle-rollout-pass-no-evidence', mut(d1, lambda r: r['explanation']['bundle']['gates'][2].update(evidence_ids=[])))
+    # the expected effect of the SELECTED action, and bundle times within the cutoff
+    prob('d1-bundle-effect-not-selected', mut(d1, lambda r: r['explanation']['bundle']['expected_effect'].update(
+        action_id='a-restart', kind='restart')))
+    prob('d0-bundle-effect-nothing-selected', mut(d0, lambda r: r['explanation']['bundle']['expected_effect'].update(
+        action_id='a-rollback', kind='rollback')))
+    prob('d1-bundle-rollout-after-cutoff', mut(d1, lambda r: r['explanation']['bundle']['deploy_risk'].update(rollout_at=T(600))))
+    prob('d1-bundle-window-after-cutoff', mut(d1, lambda r: r['explanation']['bundle']['evidence_window'].update(
+        to=T(600), onset=T(600))))
+    prob('d1-bundle-evaluation-not-at-cutoff', mut(d1, lambda r: r['explanation']['bundle']['evaluation_window'].update(
+        {'from': T(0)})))
+    prob('d1-bundle-windows-unordered', mut(d1, lambda r: (r['explanation']['bundle']['evidence_window'].update({'from': T(300)}),
+                                                           r['explanation']['bundle']['evaluation_window'].update(to=r['data_cutoff']))))
     prob('d1-bundle-unused-score', mut(d1, lambda r: r['explanation']['bundle']['confidence']['contributions'].append(
         {'source': 'M1', 'score_sha256': 'b' * 64, 'verdict': 'ANOMALOUS', 'counted': False, 'weight': 0.0, 'reason': 'test'})))
     prob('d1-bundle-duplicate-gate', mut(d1, lambda r: r['explanation']['bundle']['gates'].append(

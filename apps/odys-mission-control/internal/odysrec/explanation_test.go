@@ -36,13 +36,17 @@ func TestDecisionViewProjectsTheExplanationBundle(t *testing.T) {
 		for _, g := range b.Gates {
 			gates[g.Gate] = g.Result
 		}
-		if len(gates) != 3 || gates["ROLLOUT"] != "PASS" || gates["TELEMETRY_HEALTH"] != "PASS" || gates["MODEL_HEALTH"] != "NOT_APPLICABLE" {
+		rollout, kind := "PASS", "rollback" // d0 selects nothing: no rollback needs rollout evidence, no effect is expected
+		if i == 0 {
+			rollout, kind = "NOT_APPLICABLE", ""
+		}
+		if len(gates) != 3 || gates["ROLLOUT"] != rollout || gates["TELEMETRY_HEALTH"] != "PASS" || gates["MODEL_HEALTH"] != "NOT_APPLICABLE" {
 			t.Errorf("decision %d gates %v", i, gates)
 		}
 		if b.DeployRisk.Level != "MEDIUM" || b.DeployRisk.Revision == nil || *b.DeployRisk.Revision != 7 || b.DeployRisk.ImageID != nil {
 			t.Errorf("decision %d deploy risk %+v", i, b.DeployRisk)
 		}
-		if b.ExpectedEffect.Kind == nil || *b.ExpectedEffect.Kind != "rollback" || b.EvaluationWindow.Rule == "" {
+		if deref(b.ExpectedEffect.Kind) != kind || b.EvaluationWindow.Rule == "" || b.EvaluationWindow.From != dv.Revision2.DataCutoff {
 			t.Errorf("decision %d effect %+v window %+v", i, b.ExpectedEffect, b.EvaluationWindow)
 		}
 	}
@@ -56,6 +60,17 @@ func TestBundleRulesRefuseWhatPythonRefuses(t *testing.T) {
 		"SELECTED rollback a-rollback needs the ROLLOUT gate PASS"}
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("problems %q", got)
+	}
+	for name, msg := range map[string]string{
+		"d1-bundle-effect-not-selected.json":      "explanation.bundle.expected_effect does not name the SELECTED action",
+		"d1-bundle-rollout-after-cutoff.json":     "explanation.bundle: deploy_risk.rollout_at is after data_cutoff",
+		"d1-bundle-rollout-pass-level-none.json":  "explanation.bundle.gates: ROLLOUT PASS needs deploy_risk HIGH or MEDIUM and evidence_ids cited by deploy_risk",
+		"d1-bundle-evidence-only-counted.json":    "explanation.bundle.confidence: EVIDENCE_ONLY counts no M1/M3/M4 contribution",
+		"d1-bundle-evaluation-not-at-cutoff.json": "explanation.bundle: evaluation_window.from is not data_cutoff",
+	} {
+		if p := Problems(readCase(t, name)); len(p) != 1 || p[0] != msg {
+			t.Errorf("%s: problems %q", name, p)
+		}
 	}
 	if p := Problems(readCase(t, "d1-no-bundle.json")); len(p) != 0 {
 		t.Fatalf("a decision without a bundle: %q", p)

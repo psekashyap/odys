@@ -110,20 +110,20 @@
     "level": "MEDIUM",
     "reason": "a rollout shortly before the onset; its image is not identified: rollout of svc-001 to revision 7 to an unidentified image at 2026-11-14T10:10:44.000Z, 16 s before the onset",
     "revision": 7,
-    "rollout_at": "2026-11-14T10:10:44Z",
+    "rollout_at": "2026-01-01T00:04:50Z",
     "score": 0.6,
-    "seconds_before_onset": 16.0,
+    "seconds_before_onset": 31.0,
     "workload": "svc-001"
    },
    "evaluation_window": {
-    "from": "2026-11-14T10:11:45Z",
+    "from": "2026-01-01T00:05:51Z",
     "rule": "the expected effect holds when no monitored signal is outside its baseline band at two consecutive reassessment cutoffs (every 30 s) within 360 s of the cutoff",
-    "to": "2026-11-14T10:17:45Z"
+    "to": "2026-01-01T00:11:51Z"
    },
    "evidence_window": {
-    "from": "2026-11-14T10:00:00Z",
-    "onset": "2026-11-14T10:11:00Z",
-    "to": "2026-11-14T10:11:45Z"
+    "from": "2026-01-01T00:00:00.987654321Z",
+    "onset": "2026-01-01T00:05:21Z",
+    "to": "2026-01-01T00:05:51Z"
    },
    "expected_effect": {
     "action_id": "a-rollback",
@@ -343,7 +343,7 @@
  },
  "schema": "odys.decision.v2",
  "seal": {
-  "content_sha256": "6edb3ba11eb415d71191034e1b5576a14a33b13aa3acf1eceac71613ebd3ceff",
+  "content_sha256": "316c41b9b26564431bbbce39ce8fc1fd572ed1d480600da46601ec632d31ea6f",
   "method": "sha256-canonical-json-without-seal"
  },
  "sequence": {
@@ -373,7 +373,7 @@
   "final": false,
   "final_reason": null,
   "index": 1,
-  "previous_decision_sha256": "933f0010ecf495f91793fcb7903319f28bddbd0b2fd30a449b2f55961d312b67",
+  "previous_decision_sha256": "d9ed213b931d85daff5caa86d538d4e1c2a737515bd256cd3754d005667c9400",
   "trigger": "SCHEDULED_REASSESSMENT"
  }
 }
