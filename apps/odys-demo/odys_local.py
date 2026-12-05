@@ -94,6 +94,8 @@ def _human(cmd, out):
         lines += ['  kubeconfig  %s  (kubectl --kubeconfig %s --context %s get nodes)' % (out['kubeconfig'], out['kubeconfig'], out['context']),
                   '  session     until %s' % out['session']['expires_at'],
                   '  limits      %(cpus)s CPUs, %(memory_gib)s GiB, %(max_pods)s pods' % out['limits'],
+                  '  connector   %s (%s, executor off; check: odys doctor connector --context %s --executor-config %s)' % (
+                      out['connector']['config'], out['connector']['mode'], out['context'], out['connector']['config']),
                   'Next: `odys local status`, `odys local run --all` (what can run here), `odys local down`.']
     elif cmd == 'run':
         lines.append('PLAN ONLY, NO EPISODE EXECUTED. BLOCKED: %s.' % out['reason'])

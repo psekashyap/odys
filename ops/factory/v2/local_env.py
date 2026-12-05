@@ -49,6 +49,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -182,7 +183,7 @@ def home_paths(home):
     h = os.path.abspath(home)
     return {'home': h, 'kubeconfig': os.path.join(h, 'kubeconfig'), 'sessions': os.path.join(h, 'sessions'),
             'lock': os.path.join(h, 'LOCAL.lock'), 'stop': os.path.join(h, 'STOP'), 'infra': os.path.join(h, 'infra'),
-            'plans': os.path.join(h, 'plans'), 'seeds': os.path.join(h, 'seeds')}
+            'plans': os.path.join(h, 'plans'), 'seeds': os.path.join(h, 'seeds'), 'connector': os.path.join(h, 'connector')}
 
 
 def ensure_home(home):
@@ -674,6 +675,51 @@ class LocalLab(lab_env.Lab):
 
 
 # ---------------------------------------------------------------- the commands
+CONNECTOR_PRINCIPAL = 'odys-local'
+
+
+def _sha256_of(path):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    with os.fdopen(fd, 'rb') as f:
+        return hashlib.sha256(f.read()).hexdigest() if stat.S_ISREG(os.fstat(fd).st_mode) else None
+
+
+def connector_init(home, context, which=shutil.which):
+    """The connector configuration and state directory of the local cluster, for `odys doctor connector`, `odys govern` and
+    `odys policy check`: OBSERVE, the executor never enabled (nothing here can act on the cluster), bound to the local
+    kubeconfig and context only, with kubectl and the kubeconfig pinned by the sha256 of their bytes. Written 0600 (the only
+    configuration the connector Engine accepts); rewritten only when the binding changed (a new cluster). Enabling an
+    executor stays an operator decision under governance's live authorization."""
+    from .connector import engine
+    p = home_paths(home)
+    state = os.path.join(p['connector'], 'state')
+    os.makedirs(state, mode=0o700, exist_ok=True)
+    os.chmod(p['connector'], 0o700)
+    kubectl = which('kubectl')
+    kubectl = os.path.realpath(kubectl) if kubectl else None
+    exe = {'kind': 'kubectl', 'enabled': False, 'context': context, 'kubeconfig': p['kubeconfig'],
+           'kubeconfig_sha256': _sha256_of(p['kubeconfig'])}
+    if kubectl:
+        exe.update(kubectl=kubectl, kubectl_sha256=_sha256_of(kubectl))
+    cfg = {'schema': engine.CONFIG_SCHEMA, 'mode': MODE, 'principal': CONNECTOR_PRINCIPAL, 'executor': exe}
+    raw = (json.dumps(cfg, indent=1, sort_keys=True) + '\n').encode()
+    path = os.path.join(p['connector'], 'config.json')
+    if _sha256_of(path) != hashlib.sha256(raw).hexdigest():
+        tmp = path + '.tmp'
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'wb') as f:
+            f.write(raw)
+        os.replace(tmp, path)
+    got, problems, sha = engine.load_config_bound(path)
+    return {'config': path, 'state_dir': state, 'config_sha256': sha, 'config_problems': problems, 'mode': (got or {}).get('mode', MODE),
+            'executor_enabled': bool(got and got['executor']['enabled']), 'executor_binding_problems': engine.executor_binding_problems(exe)}
+
+
 def _stopped(home):
     return os.path.lexists(home_paths(home)['stop'])
 
@@ -709,6 +755,7 @@ def up(home, name=DEFAULT_NAME, limits=None, ttl_h=SESSION_TTL_H, observability=
         if issued:
             lab.ledger.event('SESSION_ISSUED', session=os.path.basename(path), session_sha256=rec['content_sha256'], expires_at=rec['expires_at'])
         out = lab.apply(observability=observability)
+        out['connector'] = connector_init(home, rec['cluster']['context'], which)
         out.update(session={'path': path, 'expires_at': rec['expires_at'], 'issued_now': issued}, kubeconfig=p['kubeconfig'],
                    context=rec['cluster']['context'], limits=limits, mode=MODE, automatic_remediation=False, preflight=checks,
                    status='UP' if out['verify']['status'] == 'VERIFIED' else 'NOT_VERIFIED')

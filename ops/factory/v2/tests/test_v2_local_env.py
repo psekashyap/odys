@@ -280,6 +280,48 @@ class LocalEnv(unittest.TestCase):
         self.assertEqual(kinds[:4], ['SESSION_ISSUED', 'CREATE_CLUSTER', 'CLUSTER_RECORDED', 'LIMITS_APPLY'])
         self.assertTrue(lab_env.Ledger(self.home, 'odys-local').chain_ok())
 
+    def test_up_prepares_an_observe_only_connector_bound_to_the_local_cluster(self):
+        from v2.connector import engine
+        kubectl = os.path.join(self.d, 'kubectl')
+        with open(kubectl, 'wb') as f:
+            f.write(b'#!/bin/sh\n')
+        host = self.host
+
+        def kind_writes_kubeconfig(argv, **kw):
+            r = host(argv, **kw)
+            if argv[:3] == ['kind', 'create', 'cluster'] and r[0] == 0:
+                with open(argv[argv.index('--kubeconfig') + 1], 'w') as f:
+                    f.write('apiVersion: v1\nkind: Config\nclusters: []\n')
+            return r
+        kind_writes_kubeconfig.calls = host.calls
+        out = self.up(sh=kind_writes_kubeconfig, which=lambda t: kubectl if t == 'kubectl' else '/usr/bin/tool')
+        con = out['connector']
+        self.assertEqual(con['config'], os.path.join(self.home, 'connector', 'config.json'))
+        self.assertEqual(con['state_dir'], os.path.join(self.home, 'connector', 'state'))
+        self.assertEqual(os.stat(con['config']).st_mode & 0o777, 0o600, 'operator-owned 0600: the only config the Engine accepts')
+        self.assertEqual(os.stat(con['state_dir']).st_mode & 0o777, 0o700)
+        cfg, problems, sha = engine.load_config_bound(con['config'])
+        self.assertEqual(problems, [], 'the connector Engine accepts the generated config')
+        self.assertEqual(sha, con['config_sha256'], 'the identity an operator pins (governance live.connector_config_sha256)')
+        self.assertEqual((cfg['mode'], cfg['executor']['enabled']), ('OBSERVE', False), 'nothing is enabled: never live by itself')
+        self.assertEqual((con['mode'], con['executor_enabled']), ('OBSERVE', False))
+        exe = cfg['executor']
+        self.assertEqual((exe['kubeconfig'], exe['context']), (os.path.join(self.home, 'kubeconfig'), 'kind-odys-local'),
+                         'bound to the local cluster only, never ~/.kube/config or another context')
+        self.assertEqual(engine.executor_binding_problems(exe), [], 'kubectl and kubeconfig are pinned by the sha256 of their bytes')
+        self.assertEqual(con['executor_binding_problems'], [])
+        before = os.stat(con['config']).st_ino
+        again = self.up(now=NOW + 60, sh=kind_writes_kubeconfig, which=lambda t: kubectl if t == 'kubectl' else '/usr/bin/tool')
+        self.assertEqual(again['connector']['config_sha256'], sha, 'the same cluster gives the same config')
+        self.assertEqual(os.stat(con['config']).st_ino, before, 'an unchanged config is not rewritten')
+
+    def test_the_connector_config_says_what_does_not_bind_when_the_kubeconfig_cannot_be_read(self):
+        out = self.up()                                    # the fake kind writes no kubeconfig and no kubectl exists
+        con = out['connector']
+        self.assertEqual((con['mode'], con['executor_enabled'], con['config_problems']), ('OBSERVE', False, []))
+        self.assertIn('executor.kubeconfig_sha256', con['executor_binding_problems'])
+        self.assertIn('executor.kubectl_sha256', con['executor_binding_problems'])
+
     def test_up_twice_changes_nothing_the_second_time(self):
         self.up()
         before = len(self.host.changes())
