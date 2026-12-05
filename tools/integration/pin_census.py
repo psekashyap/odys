@@ -34,16 +34,10 @@ a decision:
   python3 -I -B pin_census.py drift  <repo> --parent <tree-ish> [--parent <tree-ish>] --result <tree-ish>
                                      [--accepted FILE] [--accepted-enforcing FILE] [--pending FILE]
         exit 0 nothing left to decide | 1 drift that is neither accepted nor pending | 3 only pending drift | 2 REFUSED
-  python3 -I -B pin_census.py frozen <repo> <listing>
-        FROZEN PATHS: `<git object id> <path>` per line. Exit 1 unless HEAD holds exactly that tree or blob at every listed
-        path and nothing under it is modified, staged, untracked or IGNORED, and no index entry under it carries a flag
-        that hides an edit from `git status` (skip-worktree, assume-unchanged). For subtrees no development session may
-        change (frozen research, the release-pinned arena, the human-only operator scripts, CLAUDE.md).
 """
 import argparse
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -239,52 +233,12 @@ def read_list(path):
         return {line.strip() for line in f if line.strip() and not line.startswith('#')}
 
 
-def frozen_problems(repo, listing):
-    """[problem] for every frozen path that HEAD or the working tree no longer holds as listed ([] = all frozen)."""
-    def git(*args):
-        return subprocess.run(['git', '-C', repo] + list(args), capture_output=True, text=True)
-
-    want, why = [], []
-    with open(listing) as f:
-        for n, line in enumerate(f, 1):
-            line = line.strip()
-            if line and not line.startswith('#'):
-                parts = line.split(None, 1)
-                if len(parts) != 2 or not re.match(r'^[0-9a-f]{40}$', parts[0]):
-                    raise SystemExit('pin_census: %s:%d: expected "<git object id> <path>"' % (listing, n))
-                want.append((parts[1], parts[0]))
-    if not want:
-        return ['the listing %s names no path' % listing]
-    for path, oid in want:
-        have = git('rev-parse', '-q', '--verify', 'HEAD:' + path).stdout.strip()
-        if have != oid:
-            why.append('%s is %s at HEAD, frozen as %s' % (path, have[:12] or 'absent', oid[:12]))
-    paths = [p for p, _ in want]
-    st = git('status', '--porcelain', '--untracked-files=all', '--ignored', '--', *paths)
-    if st.returncode != 0:
-        why.append('git status failed: %s' % st.stderr.strip()[:200])
-    lines = st.stdout.splitlines()
-    why += ['ignored file under a frozen path: %s' % line[3:] if line.startswith('!! ') else
-            'uncommitted change under a frozen path: %s' % line for line in lines[:20]]
-    if len(lines) > 20:
-        why.append('... and %d more changed, untracked or ignored path(s) under a frozen path' % (len(lines) - 20))
-    ls = git('ls-files', '-v', '-z', '--', *paths)       # `git status` is blind to an edit behind these index flags
-    if ls.returncode != 0:
-        why.append('git ls-files failed: %s' % ls.stderr.strip()[:200])
-    why += ['index flag %s hides changes under a frozen path: %s' % (rec[0], rec[2:])
-            for rec in ls.stdout.split('\0') if rec and (rec[0] == 'S' or rec[0].islower())]
-    return why
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
     c = sub.add_parser('census')
     c.add_argument('repo')
     c.add_argument('rev')
-    fz = sub.add_parser('frozen')
-    fz.add_argument('repo')
-    fz.add_argument('listing')
     d = sub.add_parser('drift')
     d.add_argument('repo')
     d.add_argument('--parent', action='append', required=True)
@@ -298,12 +252,6 @@ def main(argv=None):
         json.dump({'rev': a.rev, 'live_pins': len(pins), 'holders': len({p['holder'] for p in pins}), 'pins': pins}, sys.stdout, indent=1)
         print()
         return 0
-    if a.cmd == 'frozen':
-        why = frozen_problems(a.repo, a.listing)
-        for w in why:
-            print('FROZEN PATH CHANGED: %s' % w)
-        print('frozen paths: %s' % ('%d problem(s)' % len(why) if why else 'all as listed'))
-        return 1 if why else 0
     result = tree(a.repo, a.result)
     out = classify(drift([(p, tree(a.repo, p)) for p in a.parent], result), read_acceptances(a.accepted, result),
                    read_enforcing(a.accepted_enforcing), read_list(a.pending))

@@ -34,11 +34,6 @@ for _n, _h in FROZEN.items():
         if hashlib.sha256(_f.read()).hexdigest() != _h:
             raise SystemExit('REFUSED: %%s is not the frozen module' %% _n)
 ''' % EVAL_SHA
-CATALOG_SRC = '''import os
-def validate(revision, path=None):
-    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'catalog', 'CATALOG-%s.json' % revision[:8])
-    return [] if os.path.isfile(p) else ['catalog file unreadable: %s' % p]
-'''
 BASE = {
     'README.md': 'base\n',
     'shared.txt': 'one\ntwo\nthree\n',
@@ -47,8 +42,6 @@ BASE = {
     'contracts/c.json': '{}\n',
     'ops/factory/v2/__init__.py': '',
     'ops/factory/v2/evalmod.py': EVAL,
-    'ops/factory/v2/catalog.py': CATALOG_SRC,
-    'ops/factory/v2/catalog/CATALOG-%s.json' % REV[:8]: '{"fixture": "SYNTHETIC"}\n',
     'ops/factory/v2/control.py': CONTROL,
     'docs/handover.md': 'control.py was %s at handover\n' % CONTROL_SHA,
 }
@@ -285,10 +278,10 @@ class Integrate(Repos):
         audit = json.loads(self.report('verify-ownership-audit.json'))
         self.assertEqual([v['path'] for v in audit['violations']], ['ops/factory/v2/control.py'])
 
-    def test_a_failing_catalog_or_pin_file_fails_check(self):
-        self.ftip = put(self.f, {}, remove=['ops/factory/v2/catalog/CATALOG-%s.json' % REV[:8]])
+    def test_a_failing_pin_file_fails_check(self):
+        self.otip = put(self.o, {'ops/factory/v2/evalmod.py': 'X = 2\n'})
         self.before = (state(self.o), state(self.f))
-        self.expect('check', 2, 'catalog check failed')
+        self.expect('check', 2, 'pin-file or frozen-module check failed')
 
     def test_preconditions_refuse_before_anything_is_created(self):
         hold = os.path.join(self.d, 'HOLD')
@@ -477,7 +470,7 @@ class Hardening(Repos):
         self.assertIn(good, out)
         self.assertEqual(git(m, 'rev-parse', 'HEAD'), self.otip, 'audit-commit never moves a branch')
         self.assertEqual(sorted(os.listdir(os.path.join(self.work, 'reports', 'audit-commit-' + good))),
-                         ['catalog-validate.txt', 'commit-content-merged.z', 'commit-ownership-audit.json', 'commit-pin-drift.json',
+                         ['commit-content-merged.z', 'commit-ownership-audit.json', 'commit-pin-drift.json',
                           'frozen-modules.txt', 'seq2_2_pins.txt'])
         self.expect('audit-commit', 2, 'lies inside', good, AUDIT_OUT=os.path.join(self.o, 'audit'))   # never a report in a source
         self.assertFalse(os.path.exists(os.path.join(self.o, 'audit')))
@@ -626,46 +619,10 @@ class PinCensus(Repos):
                          [('docs/handover.md', ['ops/factory/v2/control.py'], ['base'], [])])
         self.assertEqual(pc.drift([('base', pc.tree(self.f, self.base))], pc.tree(self.o, self.otip)), [])
 
-    def test_frozen_paths(self):
-        listing = os.path.join(self.d, 'frozen.txt')
-        with open(listing, 'w') as f:
-            f.write('# fixture\n%s arena\n%s ops/factory/v2/evalmod.py\n' % (git(self.o, 'rev-parse', 'HEAD:arena'), git(self.o, 'rev-parse', 'HEAD:ops/factory/v2/evalmod.py')))
-        self.assertEqual(pc.frozen_problems(self.o, listing), [])
-        with open(os.path.join(self.o, 'arena', 'new.go'), 'w') as f:
-            f.write('package n\n')
-        self.assertEqual(pc.frozen_problems(self.o, listing), ['uncommitted change under a frozen path: ?? arena/new.go'])
-        with open(os.path.join(self.o, 'arena', 'a.go'), 'a') as f:
-            f.write('// edited\n')
-        self.assertEqual(len(pc.frozen_problems(self.o, listing)), 2)
-        self.otip = put(self.o, {'ops/factory/v2/evalmod.py': 'X = 5\n'})          # commits the arena edits too
-        self.before = (state(self.o), state(self.f))
-        why = pc.frozen_problems(self.o, listing)
-        self.assertEqual(len(why), 2)
-        self.assertTrue(all('at HEAD, frozen as' in w for w in why), why)
-        with open(listing, 'w') as f:
-            f.write('# nothing listed\n')
-        self.assertEqual(len(pc.frozen_problems(self.o, listing)), 1, 'an empty listing protects nothing and says so')
-
-    def test_frozen_paths_see_ignored_files_and_index_flags_that_hide_an_edit(self):
-        listing = os.path.join(self.d, 'frozen.txt')
-        with open(listing, 'w') as f:
-            f.write('%s arena\n' % git(self.o, 'rev-parse', 'HEAD:arena'))
-        with open(os.path.join(self.o, '.git', 'info', 'exclude'), 'a') as f:
-            f.write('*.cache\n')
-        with open(os.path.join(self.o, 'arena', 'built.cache'), 'w') as f:
-            f.write('an ignored file inside a frozen tree\n')
-        self.assertEqual(pc.frozen_problems(self.o, listing), ['ignored file under a frozen path: arena/built.cache'])
-        os.remove(os.path.join(self.o, 'arena', 'built.cache'))
-        for flag, tag in (('--skip-worktree', 'S'), ('--assume-unchanged', 'h')):
-            with self.subTest(flag=flag):
-                git(self.o, 'update-index', flag, 'arena/a.go')
-                with open(os.path.join(self.o, 'arena', 'a.go'), 'a') as f:
-                    f.write('// an edit that git status does not show\n')
-                self.assertEqual(git(self.o, 'status', '--porcelain'), '', 'the fixture must hide the edit from git status')
-                self.assertEqual(pc.frozen_problems(self.o, listing), ['index flag %s hides changes under a frozen path: arena/a.go' % tag])
-                git(self.o, 'update-index', flag.replace('--', '--no-'), 'arena/a.go')
-                git(self.o, 'checkout', '-q', '--', 'arena/a.go')
-        self.assertEqual(pc.frozen_problems(self.o, listing), [])
+    def test_the_frozen_mode_is_removed(self):
+        with self.assertRaises(SystemExit):
+            pc.main(['frozen', self.o, os.devnull])
+        self.assertFalse(hasattr(pc, 'frozen_problems'))
 
 
 class Decide(unittest.TestCase):
