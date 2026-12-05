@@ -309,7 +309,7 @@ class TestPlans(FamEnv):
         rc = M('F09').episode_runner_config(p, 'l', 'r')
         self.assertEqual(rc['min_running_containers'], 21)
         self.assertNotIn('bad_deploy_allow', rc)
-        self.assertEqual(rc['experiment_env']['ARENA_D9_ALLOW_PROVIDER_UNVERIFIED'], '')  # no production context in the V2 stage form
+        self.assertNotIn('ARENA_D9_ALLOW_PROVIDER_UNVERIFIED', rc['experiment_env'])  # the retired opt-in key is never carried over
         self.assertEqual(rc['experiment_env'][f.REMEDIATION_ENV], '')
         self.assertEqual(M('F09').launch_config(p)['roots'][0], {'actuator': 'F-MINIO-LATENCY', 'kind': 'minio', 'service': 'svc-007', 'slot': 'd0',
                                                          'params': {'latency_ms': 300}})

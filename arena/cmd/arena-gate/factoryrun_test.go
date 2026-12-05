@@ -320,14 +320,13 @@ func TestFactoryExecuteChecksTheBindingBeforeAnyRegistryOrWorld(t *testing.T) {
 }
 
 // TestFactoryRunAdmitsProvidersAndF04WithoutApproval (D): no operator opt-in
-// or approval variable exists any more. A provider actuator and F04 pass the
-// capability gate on their own and then need their episode binding (and F04
-// the bounded-lock world, TestF04RunsOnlyOnTheBoundedLockLane); a stale
-// opt-in variable changes nothing.
+// or approval exists. A provider actuator and F04 pass the capability gate on
+// their own and then need their episode binding (and F04 the bounded-lock
+// world, TestF04RunsOnlyOnTheBoundedLockLane).
 func TestFactoryRunAdmitsProvidersAndF04WithoutApproval(t *testing.T) {
 	cfg := factoryWorldConfig()
-	for _, env := range []map[string]string{nil, {"ARENA_FACTORY_PROVIDER_OPT_IN": "x", "ARENA_FACTORY_F04_BOUNDED_LOCK_APPROVAL": "y"}} {
-		d, k, _ := factoryRunDeps(t, cfg, env)
+	{
+		d, k, _ := factoryRunDeps(t, cfg, nil)
 		for _, id := range []string{actuator.ActuatorMinIOLatency, actuator.ActuatorKafkaConsumerSlowdown, actuator.ActuatorPostgresLock} {
 			code, out, errOut := invoke(t, d, "factory-run", "E2", "ep-f-4", "7", id)
 			if code == exitOK || out != "" || strings.Contains(errOut, "opt-in") || strings.Contains(errOut, "approval") || !strings.Contains(errOut, "no episode binding") {

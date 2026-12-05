@@ -1153,8 +1153,7 @@ def a_ready():
 
 def c_ready():
     return (importable('v2.families.registry', 'ADAPTERS') and importable('v2.families.base', 'FamilyAdapter.requirements',
-                                                                           'FamilyAdapter.i2_problems',
-                                                                           'families_digest') and
+                                                                           'FamilyAdapter.i2_problems') and
             importable('v2.world_planner', 'to_world_profile', 'topology_problems'))
 
 
@@ -1401,7 +1400,6 @@ class GH3UnseenWorld(unittest.TestCase):
         from v2.families import base, registry
         fx = load(os.path.join(GH_FX, 'unseen-topology.json'))
         topo = fx['topology']
-        digest = base.families_digest()
         self.assertEqual(wpl.topology_problems(topo), [])
         wp = wpl.to_world_profile(topo, profmod.builtin_profiles()['medium-mixed'], 'gh-unseen', 'arena-gh-unseen', '2026-11-04T09:00:00Z',
                                   producer='ops/factory/v2/tests/test_v2_generalization.py (SYNTHETIC)')
@@ -1422,7 +1420,6 @@ class GH3UnseenWorld(unittest.TestCase):
                 statuses[fam] = req['status'] if req['status'] == 'REQUIREMENTS' else req['refusal']['class']
                 assert_i2_or_quantified_refusal(self, ad, req, '%s unseen' % fam)
         self.assertEqual(len(statuses), 9)
-        self.assertEqual(base.families_digest(), digest)                                         # no source changed
         sys.stderr.write('\nG/H 3 unseen topology I2: %s\n' % statuses)
 
 

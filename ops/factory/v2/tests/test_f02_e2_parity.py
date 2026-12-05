@@ -1,12 +1,12 @@
-"""F02-MTA-1-BOOTSTRAP-1 (rules/f02_bootstrap.py; no adoption record activates it) and the one-command F02 options finding (planner
-F02_E2_PARITY). Offline, stdlib unittest; writes only under temporary directories; reads the pinned arena source read-only.
+"""The F02 options finding behind planner.F02_E2_PARITY: any experiment-options file turns an F-SERVICE-LATENCY run into a
+version-8 E2 (Path B, V2-F02:E2v8/v1), never the ordinary version-4 E2. Offline, stdlib unittest; reads the arena source
+read-only.
 
-  cd ops/factory && python3 -B v2/tests/test_v2_f02_bootstrap.py
+  python3 -I -B ops/factory/v2/tests/test_f02_e2_parity.py
 """
 import os
 import re
 import sys
-import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -14,40 +14,9 @@ FACTORY = os.path.dirname(os.path.dirname(HERE))
 REPO = os.path.dirname(os.path.dirname(FACTORY))
 sys.path.insert(0, FACTORY)
 
-from v2 import common, executor_config as ec, planner as pl  # noqa: E402
-from v2.rules import f02_bootstrap as B, f02_mta1 as F02  # noqa: E402
+from v2 import common, executor_config as ec  # noqa: E402
 
 ARENA = os.path.join(REPO, 'arena')
-
-
-class TestRule(unittest.TestCase):
-    def test_rule_is_the_dossier_scope(self):
-        r = B.RULE
-        self.assertEqual(B.RULE_SHA256, common.sha256_obj(r))
-        self.assertEqual(r['amends'], {'rule_id': 'F02-MTA-1', 'rule_sha256': F02.RULE_SHA256})
-        self.assertEqual((r['screen']['amplification'], r['screen']['stress'], r['screen']['ceiling_rps']), (6.43, 1.25, 300.0))
-        self.assertEqual(r['screen']['amplification'], F02.RULE['amplification']['a_floor']['value'], 'the raise-only V1 floor')
-        self.assertLessEqual(r['screen']['ceiling_rps'], ec.INTERNAL_CEILING_RPS, 'never above the guard internal ceiling')
-        self.assertEqual((r['lane']['max_episodes'], r['lane']['regime'], r['lane']['scenario']), (5, 'small_sparse', 'E2'))
-        self.assertEqual(r['lane']['params'], pl.FAMILIES['F02']['params'], '100 ms, the planner F02 rung')
-        self.assertEqual(r['planner_budget_share'], pl.traffic_share('F02'))
-
-    def test_amendment_leaves_f02_mta1_bytes_alone(self):
-        """The F02-MTA-1 rule and module are untouched."""
-        self.assertEqual(F02.RULE_SHA256, common.sha256_obj(F02.RULE))
-        self.assertNotIn('f02_bootstrap', common.read_text(F02.__file__))
-
-
-class TestNoActivation(unittest.TestCase):
-    def test_the_lane_reads_no_lift_or_decision(self):
-        # Rule 4: no adoption record activates the lane; its state comes from its own observation and void records
-        self.assertFalse(hasattr(B, 'activation') or hasattr(B, 'DECISION_LINE'))
-        with tempfile.TemporaryDirectory() as d:
-            st = B.status(d)
-            self.assertEqual((st['state'], st['used'], st['remaining']), (B.OPEN, 0, B.RULE['lane']['max_episodes']))
-            screen, basis = B.screen(d)
-            self.assertEqual(screen['amplification'], B.RULE['screen']['amplification'])
-            self.assertTrue(basis.startswith('BOOTSTRAP 1/5'), basis)
 
 
 @unittest.skipUnless(os.path.isdir(os.path.join(ARENA, 'internal', 'episodeharness')), 'arena source not present')

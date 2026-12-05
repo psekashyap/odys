@@ -783,11 +783,15 @@ def gate_a_go(plan, auth_sha, operator, rc_sha):
     return go
 
 
+# The provider opt-in keys some V1 templates still carry: retired, never carried into a V2 stage.
+RETIRED_ENV = ('ARENA_D9_ALLOW_PROVIDER_UNVERIFIED', 'ARENA_D9_PROVIDER_QUALIFY_OPERATOR')
+
+
 def episode_env(plan):
     st, b = plan['episode']['stage_dir'], plan['binaries']
     run = os.path.join(st, 'run')
     tpl = load(os.path.join(plan['template']['path'], 'config', 'RUNNER.json'))['experiment_env']
-    env = dict(tpl)
+    env = {k: v for k, v in tpl.items() if k not in RETIRED_ENV}
     env.update({
         'ARENA_QUALIFY_TARGETS': os.path.join(st, 'plan', 'targets.json'), 'ARENA_QUALIFY_KUBE_CONTEXT': KUBE_CONTEXT,
         'ARENA_KUBECTL_CONTEXT': KUBE_CONTEXT, 'ARENA_WORLD_ARTIFACT_ROOT': os.path.join(run, 'world-artifacts'),
@@ -798,8 +802,8 @@ def episode_env(plan):
         # No production context: ARENA_FACTORY_V4_CONTEXT empty (arena-gate factory.go: "" = the pre-Factory-v4 Gate-B run);
         # every D9 pilot key empty (no pilot authority, no slot Gate-A envelope).
         'ARENA_FACTORY_V4_CONTEXT': '', 'ARENA_D9_PILOT_AUTHORITY': '', 'ARENA_D9_PILOT_AUTHORITY_SHA256': '',
-        'ARENA_D9_SLOT_GATE_A_RECEIPT': '', 'ARENA_D9_CLUSTER_UID': '', 'ARENA_D9_ALLOW_PROVIDER_UNVERIFIED': '',
-        'ARENA_D9_PROVIDER_QUALIFY_OPERATOR': '', 'ARENA_DIAGNOSTIC_MINIO_IMAGE': '', 'ARENA_EPISODE_PG_ROUTE': '',
+        'ARENA_D9_SLOT_GATE_A_RECEIPT': '', 'ARENA_D9_CLUSTER_UID': '', 'ARENA_DIAGNOSTIC_MINIO_IMAGE': '',
+        'ARENA_EPISODE_PG_ROUTE': '',
         'ARENA_MINIO_IMAGE_CONTRACT': 'arena.minio-image.v2',
         REMEDIATION_ENV: '',
         'PATH': os.path.dirname(b['arena-gate']['path']) + ':/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',

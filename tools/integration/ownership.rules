@@ -15,7 +15,6 @@ force factory tools/data-quality/
 force factory ops/factory/v2/operator/
 force factory ops/factory/v2/catalog/
 force factory ops/factory/v2/rules/
-force factory ops/factory/v2/catalog.py
 force factory ops/factory/v2/cli.py
 force factory ops/factory/v2/factory_cli.py
 force factory ops/factory/v2/campaign.py

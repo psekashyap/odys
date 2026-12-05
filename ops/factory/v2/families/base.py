@@ -1069,13 +1069,3 @@ def _lr(*p):
 
 
 NO_Q01 = 'V2-SC-1 r3 section 1 binds a Q01 record only for F05, F06, F09 (C12 v2 ddf3e512) and F07, F08 (C13 v3 b0a354d3); a live run whose plan cannot fill the Q01 row is refused (section 2)'
-
-
-def families_digest():
-    """sha256 over the families/ package code (each *.py, sorted by name: '<sha256>  <name>' lines): a measurement of the family
-    code that runs, recorded where wanted; never an authorization pin (Rule 6)."""
-    rows = []
-    for name in sorted(os.listdir(PKG)):
-        if name.endswith('.py'):
-            rows.append('%s  %s\n' % (core.sha_file(os.path.join(PKG, name)), name))
-    return core.sha_bytes(''.join(rows).encode())

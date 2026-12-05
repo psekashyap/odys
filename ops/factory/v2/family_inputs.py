@@ -3,7 +3,7 @@
 episode_launch() builds the experiment spec for launch_prep.prepare(guarded=True, experiment=...): the unchanged pinned launcher
 tools/runner/launch_v2.py ("runner.py's experiment for every D9 episode") with a LAUNCH.json in exactly its
 contract (day8-live02.launch-v2.v1: identities, roots, receipts, expected binding and world), derived only from:
-  - the APPROVED release candidate: arena-gate / admit-tool digests and the source revision;
+  - the release candidate: arena-gate / admit-tool digests and the source revision;
   - a QUALIFIED actuator receipt (arena.fault.qualification.receipt.v1) produced by `arena-gate qualify` on THIS build and
     cluster (Gate A: the six-step exact-ID actuator harness - prepare, inject, observe actuation, observe effect, recover, verify
     recovery). The receipt is actuator-mechanism safety admission, not research qualification; it is re-validated here against
@@ -46,24 +46,13 @@ SCENARIOS = ('E1', 'E2', 'E3', 'E4', 'E5')
 REMEDIATION_ENV = 'ARENA_FACTORY_AUTO_REMEDIATION'
 # f06_smoke.episode_env keys: the run roots under the stage, and every D9 pilot / production / diagnostic key empty.
 EMPTY_KEYS = ('ARENA_FACTORY_V4_CONTEXT', 'ARENA_D9_PILOT_AUTHORITY', 'ARENA_D9_PILOT_AUTHORITY_SHA256', 'ARENA_D9_SLOT_GATE_A_RECEIPT',
-              'ARENA_D9_CLUSTER_UID', 'ARENA_D9_ALLOW_PROVIDER_UNVERIFIED', 'ARENA_D9_PROVIDER_QUALIFY_OPERATOR',
-              'ARENA_DIAGNOSTIC_MINIO_IMAGE', 'ARENA_EPISODE_PG_ROUTE')
+              'ARENA_D9_CLUSTER_UID', 'ARENA_DIAGNOSTIC_MINIO_IMAGE', 'ARENA_EPISODE_PG_ROUTE')
 # Dual-cadence BRAIN_5S plane (arena R2, cmd/arena-gate brain_plane_5s.go: unset, empty or 'off' is OFF; 'on' is ON). It is NOT
 # in EMPTY_KEYS, so every OFF launch env is byte-identical to before; an ambient value never reaches the executor because the
 # guarded backend starts the runner without it (arena_episode.runner_env). A FACTORY episode is ON only through
 # factory_episode_launch(brain_plane_5s=True), which writes 'on' into the sealed experiment_env (RUNNER.json / PLAN.json, under
 # the GO's config_sha256). The arena-gate of this checkout implements the control (brain_plane_5s.go).
 BRAIN_PLANE_5S_ENV = 'ARENA_BRAIN_PLANE_5S'
-# The consolidated candidate release: its build record is kept for the sealed F02 path-A evidence (rules/f02_path_a.py).
-CONSOLIDATED_REVISION = '3f5b8d5f0dac3e0bcc50f6dc0e6782c4db4e6a53'
-# POST-BUILD (lane B, ~/factory-work/rc-cons-20261118T053743Z: REPRODUCIBLE=YES, PORTABLE_CHECK=PASS): the values below are the
-# build records' own. ~/factory-work/rc-cons-CANDIDATE.json (sha256 below) is installed byte-identical as releases/CANDIDATE.json
-# (the installation is a byte copy: today's installed f38adc38 CANDIDATE.json = rc-dc-r2-CANDIDATE.json, both f65bda4c...);
-# rc-cons-IMAGE-BUILD.json image_id (tag localhost/arena-runtime:3f5b8d5f0dac, OCI revision 3f5b8d5f).
-CONSOLIDATED_BUILD = {'release_id': '3f5b8d5-CONSOLIDATED-GUARD-V5-RELEASE-CANDIDATE',
-                      'candidate_sha256': 'e29e2596d240e4cbbf15b1a5b4d33414893af5bd96ce1e805de200b8904b3793',
-                      'runtime_image_digest': 'sha256:f932bdc8e2ee2dd484c5914078fe44b5680df5c2786b12c2bf9d256c73d657d2'}
-
 
 ROOT_KEYS = {'ARENA_WORLD_ARTIFACT_ROOT': 'world-artifacts', 'ARENA_EPISODE_TELEMETRY_ROOT': 'telemetry', 'ARENA_EPISODE_LOG_ROOT': 'logs',
              'ARENA_EPISODE_PROOF_ROOT': 'proof', 'ARENA_EPISODE_JOURNAL_DIR': 'journal', 'ARENA_EPISODE_ARCHIVE_DIR': 'archive',
@@ -72,7 +61,7 @@ ROOT_KEYS = {'ARENA_WORLD_ARTIFACT_ROOT': 'world-artifacts', 'ARENA_EPISODE_TELE
 
 # F1-F6: the CONTRACT_VERIFIED actuators (arena/internal/fault/actuator Registrations); FACTORY admits only these.
 FACTORY_ACTUATORS = ('F-POD-CRASH', 'F-SERVICE-LATENCY', 'F-ERROR-RATE', 'F-PG-LOCK-CONTENTION', 'F-REDIS-LATENCY', 'F-BAD-DEPLOY')
-# IMPLEMENTED_UNVERIFIED provider actuators: FACTORY-selectable only with an explicit operator opt-in (V1 results do not transfer).
+# IMPLEMENTED_UNVERIFIED provider actuators: FACTORY-selectable like F1-F6, with no opt-in (V1 results do not transfer).
 PROVIDER_ACTUATORS = ('F-KAFKA-CONSUMER-SLOWDOWN', 'F-RABBIT-CONSUMER-SLOWDOWN', 'F-MINIO-LATENCY')
 FACTORY_SCENARIOS = {1: ('E2', 'E5'), 2: ('E3', 'E4', 'E3/v10', 'E4/v11')}   # E3 independent, E4 causal chain (cause first)
 # Exact versioned executor scenario tokens (arena-gate factory-run factoryScenarioToken, release candidate v10,
@@ -82,29 +71,11 @@ FACTORY_SCENARIOS = {1: ('E2', 'E5'), 2: ('E3', 'E4', 'E3/v10', 'E4/v11')}   # E
 VERSIONED_SCENARIOS = {'E3/v10': {'base': 'E3', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1260},
                        'E4/v11': {'base': 'E4', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1380}}
 # The build of this checkout implements both versioned tokens: arena-gate factory-run accepts them (factoryrun.go).
-# The run-level pre-injection screen gate (ARENA_FACTORY_PRE_INJECTION_GATE, schema arena.factory.pre-injection-screen.v1): the
-# release identities whose arena-gate implements it, and the exact command lines it admits there
-# (arena/cmd/arena-gate/pre_injection_gate.go:68-79 gateTokenProblem at af2ad14): `E2 F-SERVICE-LATENCY` (ordinary F02,
-# V2-F02:E2/v1) and `E4/v11 F-SERVICE-LATENCY F-POD-CRASH` (DC-1, V2-DC-1:F02>F01/v2). Every other token, member order or
-# release is refused, before anything is staged.
+# The run-level pre-injection screen gate (ARENA_FACTORY_PRE_INJECTION_GATE, schema arena.factory.pre-injection-screen.v1) and
+# the exact command lines it admits (arena/cmd/arena-gate/pre_injection_gate.go gateTokenProblem): `E2 F-SERVICE-LATENCY`
+# (ordinary F02, V2-F02:E2/v1) and `E4/v11 F-SERVICE-LATENCY F-POD-CRASH` (DC-1, V2-DC-1:F02>F01/v2). The arena-gate built
+# from this checkout implements it; every other token or member order is refused, before anything is staged.
 GATE_SHAPES = {'E2': ('F-SERVICE-LATENCY',), 'E4/v11': ('F-SERVICE-LATENCY', 'F-POD-CRASH')}
-RELEASE_GATE_TOKENS = {
-    # Joint F02 Path A + DC-1v2 rebinding (docs/factory-v2/F02-PATHA-DC1V2-REBIND-72427B7.md): this table is Path A's only
-    # runtime release check, so it lists exactly the release Path A / DC-1v2 are bound to (rules/f02_path_a.RELEASE_REVISION,
-    # evaluator/compound_recovery_dc1.GATE_RELEASES). Rebound 72427b7 -> f38adc38 (branch factory-catalog-f02-dc1-rebind): the
-    # gate sources are object-identical (arena/cmd/arena-gate/pre_injection_gate.go 89e15932, factoryrun.go 4a3a207d,
-    # episodeharness/pre_injection_gate.go 435a254b, dataset/manifest_gate.go 5025efe3; catalog.RELEASE_BINDINGS). 72427b7 stays
-    # listed: it implemented the gate, and the sealed Path A lane / ORDINARY / DC-1 v2 evidence it produced must keep verifying
-    # (f02_lane.gate_evidence); new launches are bound to f38adc38 by rules/f02_path_a.RELEASE_REVISION (the contract, the lane
-    # control and its authorization line). E4/v11 itself was bound on f38adc38
-    # only through the catalog.
-    '72427b77eb70b2c86df32ba21b2e254eab12db0c': {'schema': 'arena.factory.pre-injection-screen.v1', 'tokens': ('E2', 'E4/v11')},
-    'f38adc3806a9a6f25007f8bdfbb67881e1d225ad': {'schema': 'arena.factory.pre-injection-screen.v1', 'tokens': ('E2', 'E4/v11')},
-    # the consolidated candidate: the gate sources are object-identical (pre_injection_gate.go 89e15932 / 435a254b,
-    # manifest_gate.go 5025efe3); new Path A / DC-1 v2 launches are bound to it (rules/f02_path_a.RELEASE_REVISION), the two
-    # releases above stay listed only so that their sealed evidence verifies
-    '3f5b8d5f0dac3e0bcc50f6dc0e6782c4db4e6a53': {'schema': 'arena.factory.pre-injection-screen.v1', 'tokens': ('E2', 'E4/v11')},
-}
 
 
 def brain_plane_5s_problem(value, revision=None):
@@ -117,13 +88,6 @@ def brain_plane_5s_problem(value, revision=None):
 GATE_SCHEMA = 'arena.factory.pre-injection-screen.v1'
 
 
-def release_gate_problem(token, revision=None):
-    """None when the executor implements the pre-injection gate for the scenario token (E2 and E4/v11), else why."""
-    if token in GATE_SHAPES:
-        return None
-    return 'the run-level pre-injection gate (%s) applies only to %s, not to %s' % (GATE_SCHEMA, sorted(GATE_SHAPES), token)
-
-
 def gate_shape_problem(scenario, acts):
     """None when (scenario, actuators) is exactly one of the two command lines the gate applies to, else why."""
     want = GATE_SHAPES.get(scenario)
@@ -133,11 +97,6 @@ def gate_shape_problem(scenario, acts):
     return None
 
 
-def release_token_problem(token, revision=None):
-    """None: the executor built from this checkout implements every scenario token (E1-E5, E3/v10, E4/v11)."""
-    if token in SCENARIOS or token in VERSIONED_SCENARIOS:
-        return None
-    return 'unknown executor scenario token %r' % (token,)
 # F04 (F-PG-LOCK-CONTENTION) runs as the executor's bounded-lock lane: one E2 fault whose drain arena-gate factory-run bounds
 # with a lock_timeout on the target datastore, reached through the executor's port-forward route (DEF-009): with
 # ARENA_EPISODE_PG_ROUTE empty the resolver dials the datastore ClusterIP from the host, which kind cannot route

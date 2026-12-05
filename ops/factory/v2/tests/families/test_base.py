@@ -44,11 +44,6 @@ class TestSplit(unittest.TestCase):
         self.assertEqual(os.path.basename(base.HERE), 'smoke')
         self.assertIs(base.core, sys.modules['f06_smoke'])
 
-    def test_families_digest_pins_every_family_file(self):
-        rows = ''.join('%s  %s\n' % (base.core.sha_file(os.path.join(base.PKG, n)), n) for n in sorted(os.listdir(base.PKG)) if n.endswith('.py'))
-        self.assertEqual(base.families_digest(), base.core.sha_bytes(rows.encode()))
-        self.assertGreaterEqual(rows.count('\n'), 12)  # __init__, base, registry, f01-f09
-
     def test_the_legacy_family_table_is_re_exported_unchanged(self):
         from v2 import families
         spec = importlib.util.spec_from_file_location('v2._families_table_check', os.path.join(OPS_FACTORY, 'v2', 'families.py'))

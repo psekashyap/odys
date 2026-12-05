@@ -6,6 +6,7 @@ The catalog file is static product data that the same web build serves on the Br
 what may never enter it: an evaluator-only key, a remark that singles out one family, or any episode id, the cited
 Factory LIVE_VERIFIED evidence episodes included (a scenario-to-episode mapping is evaluator truth).
 """
+import hashlib
 import json
 import os
 import re
@@ -16,16 +17,16 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 MC = os.path.join(REPO, 'apps', 'odys-mission-control', 'web', 'src', 'data', 'fault-catalog.json')
 
 
-def pinned_revision():
-    """The Factory catalog revision the Mission Control catalog describes (no release pin file exists: `odys setup` builds
-    this checkout); it must be one of the committed Factory catalogs."""
+def source_catalog():
+    """(path, catalog): the committed Factory catalog the Mission Control catalog names as its source (web_copy.release_refresh),
+    checked against the content sha256 the copy recorded."""
     with open(MC) as f:
-        m = re.search(r'Factory release revision ([0-9a-f]{8}) ', json.load(f)['release_scope'])
-    assert m, 'the Mission Control catalog names no Factory release revision'
-    with open(os.path.join(REPO, 'ops', 'factory', 'v2', 'catalog', 'CATALOG-%s.json' % m.group(1))) as f:
-        rev = json.load(f)['release']['revision']
-    assert re.match(r'^[0-9a-f]{40}$', rev), rev
-    return rev
+        ref = json.load(f)['web_copy']['release_refresh']
+    assert re.match(r'^ops/factory/v2/catalog/CATALOG-[0-9a-f]{8}\.json$', ref['from']), ref['from']
+    with open(os.path.join(REPO, ref['from']), 'rb') as f:
+        raw = f.read()
+    assert hashlib.sha256(raw).hexdigest() == ref['catalog_sha256'], 'the Factory catalog the refresh was made from'
+    return ref['from'], json.loads(raw)
 
 
 def keys(v):
@@ -36,18 +37,17 @@ def keys(v):
 
 class FaultCatalogRelease(unittest.TestCase):
     def setUp(self):
-        self.rev = pinned_revision()
+        self.source, self.factory = source_catalog()
         with open(MC) as f:
             self.text = f.read()
         self.mc = json.loads(self.text)
-        with open(os.path.join(REPO, 'ops', 'factory', 'v2', 'catalog', 'CATALOG-%s.json' % self.rev[:8])) as f:
-            self.factory = json.load(f)
         self.rows = self.mc['families'] + self.mc['compounds']
 
-    def test_names_the_pinned_release(self):
-        self.assertEqual(self.factory['release']['revision'], self.rev)
-        self.assertIn('Factory release revision %s ' % self.rev[:8], self.mc['release_scope'])
-        self.assertNotIn('f38adc38', self.mc['release_scope'], 'the superseded release is not the scope')
+    def test_scope_names_the_source_catalog_revision(self):
+        rev = self.factory['release']['revision']
+        self.assertRegex(rev, r'^[0-9a-f]{40}$')
+        self.assertEqual(self.source, 'ops/factory/v2/catalog/CATALOG-%s.json' % rev[:8])
+        self.assertIn('Factory release revision %s ' % rev[:8], self.mc['release_scope'])
 
     def test_every_scenario_of_the_factory_catalog_is_a_row_with_its_release_status(self):
         want = {k: 'INCLUDED' if e['status'] == 'SUPPORTED' else 'EXCLUDED' for k, e in self.factory['entries'].items()}
@@ -81,13 +81,6 @@ class FaultCatalogRelease(unittest.TestCase):
             self.assertTrue(lv.get('stage_sha256sums'), r['id'])              # the evidence stays named by its seal
         for word in ('applied_at', 'removed_at', 'injection', 'detection_delay', 'target_service'):
             self.assertNotIn(word, [k for k in keys(self.mc)], word)
-
-    def test_the_refresh_names_its_source(self):
-        ref = self.mc['web_copy']['release_refresh']
-        import hashlib
-        with open(os.path.join(REPO, ref['from']), 'rb') as f:
-            self.assertEqual(hashlib.sha256(f.read()).hexdigest(), ref['catalog_sha256'], 'the Factory catalog the refresh was made from')
-        self.assertEqual(ref['from'], 'ops/factory/v2/catalog/CATALOG-%s.json' % self.rev[:8])
 
 
 if __name__ == '__main__':

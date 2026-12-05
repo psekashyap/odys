@@ -184,13 +184,9 @@ four still fail:
 - r2 still refuses DC-1 v2, and the extension refuses r2's scenarios.
 - The r2 adoption record and the DC-1 v2 adoption record are independent of each other.
 
-Also run, unchanged and passing:
-
-- `test_v2_compound_recovery_eval.py` (r2): 56
-- `test_v2_patha_control_plane.py`: 29
-- `test_v2_patha_r1.py`: 12
-- `test_v2_campaign.py`: 19
-- `test_v2_compounds_v2.py`: 15
+Also run at r1, unchanged and passing: `test_v2_compound_recovery_eval.py` (r2) and `test_v2_compounds_v2.py`. The Path A
+control-plane, Path A r1 and campaign test files of that time were deleted with the code they tested (the approval chain and
+the approved-campaign runner), so their counts are not given here.
 
 **Fixtures** (`ops/factory/v2/tests/fixtures/compound_recovery_dc1v2/PROVENANCE.json`) are REAL output of the af2ad14 Go
 harness. The source is an extracted archive of af2ad14 `arena/`. The generator is the scratch test
@@ -220,7 +216,7 @@ downgrade, the anchor, the 20 s offset, members, an extra journal, policy, aggre
 - [ ] `compound_recovery.py` and `seal.py` are byte-identical to their adopted shas (`git diff 202c629 --
       ops/factory/v2/evaluator/compound_recovery.py ops/factory/v2/evaluator/seal.py` is empty).
 - [ ] `_base()` executes only the bytes it hashed, refuses any other sha, and never registers or mutates the real r2 module.
-- [ ] The DC-1 v2 scenario row equals `planner.COMPOUNDS['DC-1v2']`, `f02_path_a.DC1_ID` and `RELEASE_REVISION`.
+- [ ] The DC-1 v2 scenario row equals `planner.COMPOUNDS['DC-1v2']` and `f02_path_a.DC1_ID`.
 - [ ] The CR-GATE FAIL/INCONCLUSIVE split follows the r2 convention: contradiction is FAIL, missing is INCONCLUSIVE.
 - [ ] Adoption binds the contract, this module, r2, `seal.py` and `executor_config.py`, and nothing writes the record.
 - [ ] The wiring changes only DC-1v2 crediting, and every other scenario is byte-identical (the r2, campaign and compounds
@@ -228,37 +224,10 @@ downgrade, the anchor, the 20 s offset, members, an extra journal, policy, aggre
 - [ ] The fixture provenance and the scratch-test sha match `PROVENANCE.json`.
 - [ ] The script pins equal section 2.
 
-## 7. Adoption steps (operator only)
+## 7. Adoption (removed)
 
-(r1: the script adopts revision r1 only; r0 is never adopted.)
-
-1. Review this document and the diff of branch `eval-dc1v2`, then merge it into the checkout at `~/odys`. An agent never
-   merges or pushes it.
-2. Run `bash ~/odys/ops/factory/v2/operator/ADOPT-EVAL-COMPOUND-RECOVERY-DC1V2.sh` yourself. The script then:
-   - recomputes the contract, module, base, seal and gate shas, and refuses unless they equal the pins;
-   - asks for your name and an explicit decision: exactly `ADOPT`, or your own full text that contains the contract sha256;
-     anything else is refused (r1, MINOR-8);
-   - refuses a symlinked or non-directory `approved/` (lstat), then writes
-     `~/factory-store/approved/EVAL-COMPOUND-RECOVERY-DC1V2.ADOPTED.json` once, mode 0444 (`O_EXCL | O_NOFOLLOW`);
-   - prints `adoption_status: adopted True`, and exits non-zero with `NOT ADOPTED` when the post-write adoption_status says
-     otherwise (r1, MINOR-8).
-
-   It never touches the r2 record. `ODYS_FACTORY_STORE` and `ODYS_REPO` override the store and checkout, for a scratch-store
-   test only.
-3. From then on, `campaign.classify`, `family_status` and `scorecard` credit a DC-1 v2 recovery only on this evaluator's
-   PASS. Any later byte change to the extension, r2, `seal.py` or `executor_config.py` voids the adoption automatically.
-
-The script was tested on scratch stores only. Some of these are automated in `Review1Script`:
-
-- an empty name is refused;
-- an empty decision, `yes` or a lowercase `adopt` is refused;
-- a decision text containing the contract sha is accepted;
-- `ADOPT` writes a 0444 record and reports adopted True;
-- a second run is refused (write-once);
-- a symlinked `approved/` is refused, and nothing is written through it;
-- a checkout with a modified module is refused.
-
-The post-write NOT ADOPTED exit is unreachable once every pin matches, so it is asserted from the script text.
+There is no adoption step and no adoption script: both were removed with the operator approval chain. Credit is
+this evaluator's own PASS (see the last section).
 
 ## 8. Revision r1 (independent review 1)
 
@@ -340,3 +309,15 @@ its results record no source hash. The hashes in the earlier sections are histor
 |---|---|
 | CONTRACT_SHA256 (dc1v2.v1 r2, no adoption gate, no source pin) | `534e476506819544236ae33f6d99bd83a9af1fb66e21f87171b0369dc716d89d` |
 | base r2 CONTRACT_SHA256 (`BASE_CONTRACT_SHA256`, unchanged) | `d1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07` |
+
+## No release table
+
+`GATE_RELEASES` is gone, and with it the contract's `release_source_revisions`, the gate's `releases` and the adoption
+status of r0 and r1 in `supersedes`. CR-GATE no longer asks whether the plan ran one of a list of blessed commits. It asks
+that the plan's release and the manifest `provenance.source_revision` are the same full 40-hex revision (a suffix such as
+the fixture marker is still refused) and that `source_modified` is not true. That the executor implements the gate is shown
+by the manifest's own admitted `pre_injection_gate` record, which every other CR-GATE condition still checks.
+
+| Item | sha256 |
+|---|---|
+| CONTRACT_SHA256 (dc1v2.v1 r2, no release table) | `a71a2156c4cc89769b58c79075b95d7a9e0ed1e554da4e4fee3b29ae14b20483` |
