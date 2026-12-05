@@ -12,14 +12,18 @@ approval; `run` executes nothing; `down` deletes only what the ledger proves thi
 STOP holds.
 """
 import contextlib
+import glob
 import io
 import json
 import os
 import shlex
 import signal
+import stat
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -269,7 +273,7 @@ class Faulty(FakeHost):
         raise how
 
 
-class LocalEnv(unittest.TestCase):
+class LocalBase(unittest.TestCase):
     def setUp(self):
         self.d = os.path.realpath(tempfile.mkdtemp(prefix='odys-local-'))
         self.home = os.path.join(self.d, 'home')
@@ -320,6 +324,9 @@ class LocalEnv(unittest.TestCase):
         finally:
             for s, h in prev.items():
                 signal.signal(s, h)
+
+
+class LocalEnv(LocalBase):
 
     # ------------------------------------------------------------------------------------------- up
     def test_up_creates_one_bounded_cluster_of_its_own_and_asks_nothing(self):
@@ -1196,6 +1203,1141 @@ class LocalEnv(unittest.TestCase):
         self.assertEqual(le.default_home({'ODYS_LOCAL_HOME': '/x/y'}), '/x/y')
         self.assertEqual(le.default_home({'XDG_STATE_HOME': '/s'}), '/s/odys/local')
         self.assertTrue(le.default_home({}).endswith(os.path.join('.local', 'state', 'odys', 'local')))
+
+
+
+# ------------------------------------------------------------------------------------------------ the Factory topology
+DIGEST = 'sha256:' + 'ab' * 32
+
+
+class FactoryHost(FakeHost):
+    """FakeHost for a cluster made from the Factory's pinned three-node kind configuration: a control-plane and two workers,
+    each its own node container with its own caps and its own containerd image store."""
+
+    def __init__(self, local_image=DIGEST, **kw):
+        kw.setdefault('cpus', 12)
+        kw.setdefault('memory_gib', 24)
+        super().__init__(**kw)
+        self.local_image = local_image
+
+    def _node(self, container):
+        for n, c in self.clusters.items():
+            if container in c.get('nodes', {}):
+                return c, c['nodes'][container]
+            if container == n + '-control-plane':
+                return c, None
+        return None, None
+
+    def __call__(self, argv, timeout_s=None, input_text=None, new_session=False):
+        a = list(argv)
+        if a and os.path.basename(a[0]) == 'kubectl':
+            a[0] = 'kubectl'
+        if a[:3] == ['kind', 'create', 'cluster']:
+            rc = super().__call__(a, timeout_s, input_text, new_session)
+            if rc[0] == 0:
+                cfg = common.read_text(a[a.index('--config') + 1])
+                name = [ln.split()[1] for ln in cfg.splitlines() if ln.startswith('name: ')][0]
+                roles = [ln.split(':', 1)[1].strip() for ln in cfg.splitlines() if ln.strip().startswith('- role:')]
+                names, w = [], 0
+                for r in roles:
+                    w += r == 'worker'
+                    names.append('%s-control-plane' % name if r == 'control-plane' else '%s-worker%s' % (name, '' if w == 1 else w))
+                self.clusters[name]['nodes'] = {n: {'caps': (0, 0), 'images': set()} for n in names}
+            return rc
+        if a[:2] in (['docker', 'update'], ['docker', 'inspect']):
+            self.calls.append(list(argv))
+            c, node = self._node(a[-1])
+            if c is None:
+                return 1, '', 'no such container'
+            if node is None:
+                return super().__call__(a, timeout_s, input_text, new_session)
+            if a[1] == 'update':
+                m = a[a.index('--memory') + 1]
+                mem = int(m[:-1]) * (GIB if m.endswith('g') else 2 ** 20)
+                if self.update_works:
+                    node['caps'] = (int(float(a[a.index('--cpus') + 1]) * 1e9), mem)
+                    if a[-1].endswith('-control-plane'):
+                        c['caps'] = node['caps']
+                return 0, '', ''
+            return (0, c['id'] + '\n', '') if '{{.Id}}' in a else (0, '%d %d\n' % node['caps'], '')
+        if a[:2] == ['docker', 'images']:
+            self.calls.append(list(argv))
+            return 0, ('%s:t1 %s\n' % (lab_env.RUNTIME_REPOSITORY, self.local_image)) if self.local_image else '', ''
+        if a[:4] == ['kind', 'load', 'docker-image', '--name']:
+            self.calls.append(list(argv))
+            for node in self.clusters[a[4]]['nodes'].values():
+                node['images'].add(a[5])
+            return 0, '', ''
+        if a[:2] == ['docker', 'exec'] and a[3:6] == ['ctr', '-n', 'k8s.io']:
+            self.calls.append(list(argv))
+            c, node = self._node(a[2])
+            node = node if node is not None else (c or {}).get('nodes', {}).get(a[2])
+            if node is None:
+                return 1, '', 'no such container'
+            if a[6:8] == ['images', 'ls']:
+                return 0, '\n'.join(sorted(node['images'])) + '\n', ''
+            if a[6:8] == ['images', 'tag'] and a[-2] in node['images']:
+                node['images'].add(a[-1])
+                return 0, '', ''
+            return 1, '', 'ctr: unexpected'
+        if a[:1] == ['kubectl'] and a[3:5] == ['get', 'nodes']:
+            self.calls.append(list(argv))
+            c = self.clusters.get(a[2][len('kind-'):])
+            if c is None:
+                return 1, '', 'context not found'
+            nodes = list(c.get('nodes') or [a[2][len('kind-'):] + '-control-plane'])
+            return 0, json.dumps({'items': [{'metadata': {'name': n}, 'status': {'conditions': [{'type': 'Ready', 'status': 'True'}],
+                                                                               'allocatable': {'cpu': '4', 'memory': '6Gi', 'pods': str(c['pods'])}}}
+                                            for n in nodes]}), ''
+        return super().__call__(a, timeout_s, input_text, new_session)
+
+
+class FactoryBase(LocalBase):
+    def setUp(self):
+        super().setUp()
+        self.host = FactoryHost()
+
+    def up_factory(self, **kw):
+        kw.setdefault('limits', dict(le.EXECUTION_LIMITS))
+        kw.setdefault('topology', le.TOPOLOGY_FACTORY)
+        kw.setdefault('runtime_image_digest', DIGEST)
+        return self.up(**kw)
+
+
+class FactoryTopology(FactoryBase):
+    """The execution-capable local cluster is the Factory's own pinned three-node topology (lab_env.kind_config), verified by
+    the Factory's own verifier (lab_env.Lab.verify): a one-node cluster is never taken for it."""
+
+    def test_the_factory_session_records_the_pinned_three_node_configuration_and_the_runtime_image(self):
+        rec = le.new_session('odys-local', dict(le.EXECUTION_LIMITS), NOW, topology=le.TOPOLOGY_FACTORY, runtime_image_digest=DIGEST)
+        cfg = le.session_kind_config(rec)
+        pinned = lab_env.kind_config('odys-local')
+        self.assertEqual([ln for ln in cfg.splitlines() if ln.strip().startswith(('- role:', 'image:'))],
+                         [ln for ln in pinned.splitlines() if ln.strip().startswith(('- role:', 'image:'))],
+                         'the same nodes on the same pinned node image as the Factory lab')
+        self.assertEqual(len([ln for ln in cfg.splitlines() if ln.strip().startswith('- role:')]), 3)
+        self.assertIn('apiServerAddress: "127.0.0.1"', cfg)
+        self.assertIn('maxPods: %d' % le.EXECUTION_LIMITS['max_pods'], cfg)
+        self.assertEqual(rec['cluster']['kind_config_sha256'], __import__('hashlib').sha256(cfg.encode()).hexdigest())
+        self.assertEqual(rec['runtime_image'], {'repository': lab_env.RUNTIME_REPOSITORY, 'digest': DIGEST})
+        self.assertEqual(rec['topology'], le.TOPOLOGY_FACTORY)
+        self.assertIn('load_image', rec['allowed_actions'])
+        self.assertIs(rec['operator_is_human'], False, 'still no human approval')
+        self.assertEqual(le.session_problems(rec, 'odys-local', NOW + 1), [])
+        local = le.new_session('odys-local', dict(le.DEFAULT_LIMITS), NOW)
+        self.assertEqual(local['topology'], le.TOPOLOGY_LOCAL)
+        self.assertNotIn('runtime_image', local)
+        for bad in ({'runtime_image_digest': None}, {'runtime_image_digest': 'sha256:short'}, {'topology': 'TWO_NODE'}):
+            kw = dict({'topology': le.TOPOLOGY_FACTORY, 'runtime_image_digest': DIGEST}, **bad)
+            with self.assertRaises(le.LocalRefused, msg=bad):
+                le.new_session('odys-local', dict(le.EXECUTION_LIMITS), NOW, **kw)
+
+    def test_up_creates_three_capped_nodes_with_the_runtime_image_that_the_factory_verifier_accepts(self):
+        out = self.up_factory()
+        self.assertEqual(out['verify']['status'], 'VERIFIED', out['verify'])
+        self.assertIn('load_image', out['steps_done'])
+        nodes = self.host.clusters['odys-local']['nodes']
+        self.assertEqual(sorted(nodes), ['odys-local-control-plane', 'odys-local-worker', 'odys-local-worker2'])
+        self.assertTrue(all(n['caps'][0] > 0 and n['caps'][1] > 0 for n in nodes.values()), 'every node container is capped')
+        self.assertLessEqual(sum(n['caps'][0] for n in nodes.values()), le.EXECUTION_LIMITS['cpus'] * 1e9 + 1)
+        self.assertLessEqual(sum(n['caps'][1] for n in nodes.values()), le.EXECUTION_LIMITS['memory_gib'] * GIB)
+        ref = '%s@%s' % (lab_env.RUNTIME_REPOSITORY, DIGEST)
+        self.assertTrue(all(ref in n['images'] for n in nodes.values()), 'the runtime image is on every node')
+        rec = common.read_json(out['session']['path'])
+        lab = le.LocalLab(self.home, rec, sh=self.host)
+        v = lab_env.Lab.verify(lab)                       # the Factory's own verifier, unchanged
+        self.assertEqual(v['status'], 'VERIFIED', [c for c in v['checks'] if c['status'] != 'PASS'])
+
+    def test_the_plan_on_the_factory_topology_says_what_execute_would_run_and_what_the_factory_still_checks(self):
+        self.up_factory()
+        out = le.run(self.home, ['F01', 'F02'], now=NOW + 1)
+        f01, f02 = out['scenarios']
+        self.assertNotIn('LOCAL_ADMISSION', f01['blockers'], 'a Factory-topology session is the local admission (local_lab_context)')
+        self.assertEqual(f02['blockers'][-1], 'PRE_INJECTION_GATE', 'the scenario gate stays')
+        self.assertEqual((out['status'], out['executed']), ('BLOCKED', 0), 'still a plan: nothing was executed')
+        self.assertIn('--execute', out['reason'])
+        self.assertNotIn('no scenario can be executed', json.dumps(out))
+        one_node = le.run(self.home + '-x', ['F01'], now=NOW + 1)
+        self.assertIn('LOCAL_ADMISSION', one_node['scenarios'][0]['blockers'], 'without a Factory-topology session it stays')
+        self.assertIn('--topology factory', le.BLOCKERS['LOCAL_ADMISSION']['needs'])
+
+    def test_the_one_node_local_cluster_does_not_satisfy_the_factory_verifier(self):
+        out = self.up()
+        rec = common.read_json(out['session']['path'])
+        rec_scope = dict(rec, runtime_image={'repository': lab_env.RUNTIME_REPOSITORY, 'digest': DIGEST})
+        v = lab_env.Lab.verify(le.LocalLab(self.home, rec_scope, sh=self.host))
+        self.assertEqual(v['status'], 'NOT_VERIFIED')
+        self.assertEqual({c['id'] for c in v['checks'] if c['status'] != 'PASS'}, {'nodes', 'runtime_image'})
+
+    def test_a_factory_start_without_the_local_runtime_image_removes_what_it_created(self):
+        self.host.local_image = None
+        with self.assertRaises(le.LocalRefused) as cm:
+            self.up_factory()
+        self.assertIn(lab_env.RUNTIME_REPOSITORY, str(cm.exception))
+        self.assertNotIn('odys-local', self.host.clusters, 'the cluster this start created is removed again')
+
+    def test_an_existing_cluster_of_the_other_topology_is_not_reused(self):
+        self.up()
+        with self.assertRaises(le.LocalRefused) as cm:
+            self.up_factory()
+        self.assertIn('odys local down', str(cm.exception))
+
+
+# ------------------------------------------------------------------- the Factory's own runner from `odys local run`
+class LocalFactoryBase(FactoryBase):
+    """The fixture: a Factory-topology local cluster, its kubeconfig, an operator store with the owner's own release and
+    policy acts standing as fixtures, verified kubectl and module cache."""
+
+    def setUp(self):
+        super().setUp()
+        self.out = self.up_factory()
+        self.kubeconfig = os.path.join(self.home, 'kubeconfig')
+        with open(self.kubeconfig, 'w') as f:
+            f.write('apiVersion: v1\n')
+        os.chmod(self.kubeconfig, 0o600)
+        self.store = os.path.join(self.d, 'store')
+        store_mod.init(self.store, 'synthetic-operator')
+        os.makedirs(os.path.join(self.store, 'releases'), mode=0o700, exist_ok=True)
+        common.write_once(os.path.join(self.store, 'releases', 'CANDIDATE.json'),
+                          {'release_id': 'r1', 'source': {'revision': 'c' * 40}}, mode=0o444)
+        # fixtures standing for the owner's own existing acts (`release lab-authorize`, policy adoption): never made by the code
+        common.write_once(os.path.join(self.store, 'approved', 'LAB-RELEASE-r1-1.json'), {'fixture': True}, mode=0o444)
+        common.write_once(os.path.join(self.store, 'approved', 'POLICY-1.ADOPTED.json'), {'fixture': True}, mode=0o444)
+        self.tools = self.make_tools()
+        self.env = {'KUBECONFIG': self.kubeconfig}
+
+    def make_tools(self):
+        k = os.path.join(self.d, 'bin', 'kubectl')
+        os.makedirs(os.path.dirname(k), mode=0o755)
+        with open(k, 'w') as f:
+            f.write('#!/bin/sh\nexit 0\n')
+        os.chmod(k, 0o755)
+        m = os.path.join(self.d, 'gomod')
+        os.makedirs(m, mode=0o700)
+        return factory_cli.tool_paths(k, m)
+
+    def lab_cls(self, home, session, kubectl='kubectl'):
+        return le.LocalLab(home, session, sh=self.host, kubectl=kubectl)
+
+    def ctx(self, **kw):
+        kw.setdefault('now', NOW + 5)
+        kw.setdefault('tools', self.tools)
+        kw.setdefault('env', self.env)
+        kw.setdefault('lab_cls', self.lab_cls)
+        return factory_cli.local_lab_context(self.store, self.home, **kw)
+
+
+
+class LocalFactory(LocalFactoryBase):
+    """C1/C2: factory_cli.local_lab_context admits the verified ODYS-owned local cluster in place of the human LAB-SCOPE and
+    keeps every other requirement of lab_context; `odys local run S --execute` reaches factory_cli.run_family in a child."""
+
+    # ---- C2
+    def test_kubectl_and_the_module_cache_are_configurable_and_verified(self):
+        k, m = self.tools
+        self.assertEqual((factory_cli.KUBECTL_DEFAULT, factory_cli.MODCACHE_DEFAULT), ('/usr/local/bin/kubectl', '~/factory-work/gomod-build'))
+        for bad_k, bad_m, word in (('kubectl', m, 'absolute'), (k + '-missing', m, 'executable'), (k, m + '-missing', 'directory'),
+                                   (k, 'gomod', 'absolute')):
+            with self.assertRaisesRegex(factory_cli.FactoryRefused, word, msg=(bad_k, bad_m)):
+                factory_cli.tool_paths(bad_k, bad_m)
+        os.chmod(k, 0o775)
+        with self.assertRaisesRegex(factory_cli.FactoryRefused, 'writ'):
+            factory_cli.tool_paths(k, m)
+        os.chmod(k, 0o755)
+        os.chmod(m, 0o777)
+        with self.assertRaisesRegex(factory_cli.FactoryRefused, 'writ'):
+            factory_cli.tool_paths(k, m)
+
+    def test_the_episode_path_uses_the_verified_paths_of_the_lab(self):
+        k, m = self.tools
+        lab = {'store': self.store, 'context': 'kind-odys-local', 'policy': {}, 'candidate': {'source': {'revision': 'c' * 40}},
+               'kubectl': k, 'modcache': m}
+        seen = {}
+
+        class Stop(Exception):
+            pass
+
+        def ensure(store, rev, modcache):
+            seen['modcache'] = modcache
+            raise Stop()
+        with mock.patch.object(factory_cli, 'lab_identity', lambda lab_: seen.setdefault('ident', factory_cli._kubectl(lab_)) and {}), \
+                mock.patch.object(factory_cli.planner, 'offer_problem', lambda *a, **kw: None), \
+                mock.patch.object(factory_cli.hc, 'host_gate', lambda *a, **kw: {'status': factory_cli.hc.VERIFIED, 'reason': 'ok'}), \
+                mock.patch.object(factory_cli, 'fresh_environment', lambda ctx, out, kubectl=None: seen.setdefault('discovery', kubectl) and
+                                  {'cluster': {'uid': 'u'}}), \
+                mock.patch.object(factory_cli, 'verify_authority_base', lambda *a: None), \
+                mock.patch.object(factory_cli.planner, 'ensure_planner', ensure):
+            with self.assertRaises(Stop):
+                factory_cli.plan_episode(lab, 'F01', os.path.join(self.d, 'work'), 1, False, log=lambda s: None)
+        self.assertEqual(seen, {'ident': k, 'discovery': k, 'modcache': m})
+        calls = []
+        with mock.patch.object(factory_cli.subprocess, 'run', lambda argv, **kw: calls.append(argv) or
+                               mock.Mock(returncode=0, stdout='uid-1')):
+            factory_cli.lab_env_uid(lab)
+        self.assertEqual(calls[0][0], k)
+        self.assertEqual(factory_cli._kubectl({}), factory_cli.KUBECTL_DEFAULT, 'a lab without configured paths keeps the defaults')
+        self.assertEqual(factory_cli._modcache({}), os.path.expanduser(factory_cli.MODCACHE_DEFAULT))
+
+    def test_the_prepare_step_hands_the_runner_the_verified_kubectl(self):
+        k, _ = self.tools
+        lab = {'store': self.store, 'policy': {}, 'release': {}, 'kubectl': k}
+        got = {}
+
+        class Stop(Exception):
+            pass
+
+        def prepare(*a, **kw):
+            got['kubectl'] = a[11]
+            raise Stop()
+        sel = {'campaign_id': 'c', 'key': 'f01.1', 'seed': 1, 'world_bundle_sha256': 'w'}
+        with mock.patch.object(factory_cli.planner, 'write_inputs', lambda *a, **kw: {'spec': 's', 'targets': 't', 'min_running_containers': 1,
+                                                                                         'scenario': None}), \
+                mock.patch.object(factory_cli.common, 'read_json', lambda p: {}), \
+                mock.patch.object(factory_cli.planner, 'bad_deploy_allow', lambda *a: None), \
+                mock.patch.object(factory_cli.cm, 'gate_kwargs', lambda i: {}), mock.patch.object(factory_cli.fe, 'prepare', prepare):
+            with self.assertRaises(Stop):
+                factory_cli._prepare_selected(lab, sel, {}, {}, os.path.join(self.d, 'w'), 1, False, None, None)
+        self.assertEqual(got['kubectl'], k)
+
+    # ---- C1
+    def test_the_verified_owned_local_cluster_is_admitted_with_the_release_and_policy_of_the_store(self):
+        lab = self.ctx()
+        self.assertEqual(lab['profile'], 'LOCAL')
+        self.assertEqual((lab['store'], lab['local_home'], lab['context']), (self.store, os.path.abspath(self.home), 'kind-odys-local'))
+        self.assertEqual(lab['scope_path'], self.out['session']['path'], 'the session takes the place of the human LAB-SCOPE')
+        self.assertIs(lab['scope']['operator_is_human'], False, 'and says that it is no human approval')
+        self.assertEqual(lab['lab_verify']['status'], 'VERIFIED')
+        self.assertEqual({c['id'] for c in lab['lab_verify']['checks']} >= {'nodes', 'runtime_image', 'observability', 'ledger_chain',
+                                                                             'resource_caps'}, True, lab['lab_verify']['checks'])
+        self.assertEqual((lab['image_repository'], lab['image_digest']), (lab_env.RUNTIME_REPOSITORY, DIGEST))
+        self.assertEqual(lab['release']['approval_rel'], os.path.join('approved', 'LAB-RELEASE-r1-1.json'))
+        self.assertEqual(lab['release']['assurance'], factory_cli.release_proof.ASSURANCE_FACTORY_LAB)
+        self.assertEqual(os.path.basename(lab['policy_path']), 'POLICY-1.ADOPTED.json')
+        self.assertEqual((lab['kubectl'], lab['modcache']), self.tools)
+        with self.assertRaises(factory_cli.FactoryRefused):
+            factory_cli.lab_context(self.store, now=NOW + 5)    # lab_context is unchanged: still no human scope, still refused
+
+    def test_local_admission_refuses_what_it_cannot_verify(self):
+        cases = []
+
+        def refused(word, **kw):
+            with self.assertRaisesRegex(factory_cli.FactoryRefused, word):
+                self.ctx(**kw)
+            cases.append(word)
+        refused('KUBECONFIG', env={'KUBECONFIG': os.path.join(self.d, 'other')})
+        refused('KUBECONFIG', env={})
+        os.chmod(self.kubeconfig, 0o644)
+        refused('no one else')
+        os.chmod(self.kubeconfig, 0o600)
+        with mock.patch.object(factory_cli.os, 'getuid', return_value=os.getuid() + 1):
+            refused('owned by')
+        refused('expired', now=NOW + 400 * 3600)
+        with open(le.home_paths(self.home)['stop'], 'w'):
+            pass
+        refused('STOP')
+        os.remove(le.home_paths(self.home)['stop'])
+        with open(store_mod.paths(self.store)['stop'], 'w'):
+            pass
+        refused('STOP')
+        os.remove(store_mod.paths(self.store)['stop'])
+        node = self.host.clusters['odys-local']['nodes']['odys-local-worker2']
+        imgs = set(node['images'])
+        node['images'].clear()
+        refused('does not verify')
+        node['images'] |= imgs
+        with mock.patch.dict(factory_cli.catalog_bindings(), {'c' * 40: {'runtime_image': {'digest': 'sha256:' + 'cd' * 32}}}):
+            refused('catalog')
+        self.ctx()                                             # all restored: admitted again
+        os.chmod(os.path.join(self.store, 'approved'), 0o700)
+        os.remove(os.path.join(self.store, 'approved', 'POLICY-1.ADOPTED.json'))
+        refused('ADOPTED')
+        os.remove(os.path.join(self.store, 'approved', 'LAB-RELEASE-r1-1.json'))
+        refused('FACTORY_LAB release authorization')
+        self.assertEqual(len(cases), 11)
+
+    def test_the_one_node_local_cluster_and_any_other_cluster_are_refused(self):
+        le.down(self.home, sh=self.host)
+        self.assertNotIn('odys-local', self.host.clusters)
+        self.up(limits=dict(le.EXECUTION_LIMITS), now=NOW + 3)            # the one-node local profile
+        with self.assertRaisesRegex(factory_cli.FactoryRefused, 'three-node'):
+            self.ctx(now=NOW + 6)
+        rec, path = le.latest_session(self.home, 'odys-local')
+        foreign = common.stamp(dict({k: v for k, v in rec.items() if k != 'content_sha256'},
+                                    cluster=dict(rec['cluster'], name='arena-day9', context='kind-arena-day9')))
+        with mock.patch.object(le, 'latest_session', lambda home, name: (foreign, path)):
+            with self.assertRaisesRegex(factory_cli.FactoryRefused, 'not a local cluster|another cluster'):
+                self.ctx(now=NOW + 6)
+
+    # ---- `odys local run` -> child factory_cli -> run_family
+    def child_argv(self, scenario, inv, authorize=True, opt_in=None):
+        k, m = self.tools
+        argv = [sys.executable, '-I', '-B', os.path.join(lab_env.REPO, 'ops', 'factory', 'v2', 'cli.py'), 'factory', '--store', self.store,
+                '--local-home', os.path.abspath(self.home), '--local-name', 'odys-local', '--kubectl', k, '--modcache', m,
+                '--invocation-dir', inv, 'run', '--family', scenario]
+        return argv + (['--authorize'] if authorize else []) + (['--provider-opt-in', opt_in] if opt_in else [])
+
+    @staticmethod
+    def child_record(argv, result='VALID_EPISODE', cleanup='CLEAN', family=None):
+        """What the Factory child leaves: it claims the invocation directory that the adapter created (the real
+        factory_cli.invocation_dir) and writes its RESULT.json there."""
+        d = factory_cli.invocation_dir(argv[argv.index('--store') + 1], argv[argv.index('--invocation-dir') + 1])
+        fam = family or argv[argv.index('--family') + 1]
+        common.write_once(os.path.join(d, 'RESULT.json'), {'family': fam, 'attempts': [
+            {'attempt': 1, 'episode_id': 'ep-' + fam, 'result': result, 'cleanup': cleanup,
+             'scorecard': os.path.join(d, fam.lower() + '-a1', 'SCORECARD.md')}]}, mode=0o444)
+        return d
+
+    def recorder(self, outcomes=None, side=None):
+        """A runner that is a well-behaved child: records the launch, writes the record the Factory would, returns its exit."""
+        launched = []
+
+        def runner(argv, env, cwd):
+            launched.append((argv, env, cwd))
+            fam = argv[argv.index('--family') + 1]
+            rc, result, cleanup = (outcomes or {}).get(fam, (0, 'VALID_EPISODE' if '--authorize' in argv else 'PLANNED (not executed)', 'CLEAN'))
+            if result is not None:
+                self.child_record(argv, result, cleanup)
+            if side:
+                side(fam)
+            return rc
+        return runner, launched
+
+    def execute(self, scenarios, **kw):
+        kw.setdefault('authorize', True)
+        kw.setdefault('tools', self.tools)
+        kw.setdefault('now', NOW + 5)
+        return le.execute(self.home, self.store, scenarios, **kw)
+
+    # ---- the launch
+    def test_each_episode_is_one_factory_child_with_its_own_new_invocation_directory_and_the_verified_tools(self):
+        runner, launched = self.recorder()
+        out = self.execute(['F01', 'F03', 'F05'], runner=runner)          # one clock reading for all three: the same UTC second
+        invs = [a[a.index('--invocation-dir') + 1] for a, _, _ in launched]
+        self.assertEqual([a for a, _, _ in launched], [self.child_argv(s, i) for s, i in zip(('F01', 'F03', 'F05'), invs)])
+        base = os.path.join(self.store, 'factory', time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(NOW + 5)))
+        self.assertEqual(invs, [base, base + '-1', base + '-2'], 'three invocations in one second, three directories; no clock is advanced')
+        self.assertTrue(all(os.path.isfile(os.path.join(i, factory_cli.INVOCATION_CLAIM)) for i in invs), 'each claimed by its own child')
+        self.assertTrue(all(e['KUBECONFIG'] == self.kubeconfig and c == os.path.join(lab_env.REPO, 'ops', 'factory') for _, e, c in launched))
+        self.assertEqual((out['status'], out['execution'], out['runner']), ('COMPLETE', 'BOUNDED_LOCAL', 'factory_cli.run_family (child process)'))
+        self.assertEqual([(r['scenario'], r['exit'], r['result'], r['cleanup']) for r in out['results']],
+                         [(s, 0, 'VALID_EPISODE', 'CLEAN') for s in ('F01', 'F03', 'F05')])
+        self.assertEqual([r['record'] for r in out['results']], [os.path.join(i, 'RESULT.json') for i in invs])
+        self.assertEqual((out['mode'], out['automatic_remediation']), ('OBSERVE', False))
+        self.assertIn('LIVE_CLOSED', out['remediation'])
+        plan_only = self.execute(['F01'], runner=runner, authorize=False)
+        self.assertNotIn('--authorize', launched[-1][0], 'without the explicit request the Factory only plans')
+        self.assertEqual((plan_only['status'], plan_only['execution'], plan_only['results'][0]['outcome']), ('PLANNED', 'PLAN_ONLY', 'PLANNED'))
+
+    def test_exit_0_is_a_success_only_with_the_childs_own_valid_record(self):
+        cases = [((0, None, None), 'FAILED', 'without its RESULT.json'),
+                 ((0, 'PLANNED (not executed)', 'CLEAN'), 'FAILED', 'PLANNED'),
+                 ((0, 'VALID_EPISODE', 'FAILED_RESIDUE'), 'FAILED', 'cleanup FAILED_RESIDUE'),
+                 ((0, 'VALID_EPISODE', None), 'FAILED', 'cleanup None'),
+                 ((3, 'INVALID_EPISODE', 'CLEAN'), 'FAILED', 'INVALID_EPISODE'),
+                 ((3, 'INCONCLUSIVE_EPISODE', 'CLEAN'), 'FAILED', 'INCONCLUSIVE_EPISODE'),
+                 ((3, 'REFUSED', None), 'REFUSED', 'REFUSED'),
+                 ((3, None, None), 'REFUSED', 'before the runner GO'),
+                 ((1, None, None), 'FAILED', 'exit 1')]
+        for outcome, status, word in cases:
+            with self.subTest(outcome):
+                runner, launched = self.recorder({'F01': outcome})
+                out = self.execute(['F01', 'F03'], runner=runner)
+                self.assertEqual(out['status'], status)
+                self.assertIn(word, out['results'][0]['reason'])
+                self.assertEqual(len(launched), 1, 'the first episode that does not succeed ends the invocation')
+                self.assertEqual(out['not_launched'], ['F03'])
+                self.assertNotEqual(out['results'][0]['outcome'], 'VALID')
+        runner, _ = self.recorder()
+        bad = []
+
+        def other_family(argv, env, cwd):
+            bad.append(argv)
+            self.child_record(argv, family='F05')
+            return 0
+        out = self.execute(['F01'], runner=other_family)
+        self.assertEqual(out['status'], 'FAILED')
+        self.assertIn('names F05', out['results'][0]['reason'])
+
+    def test_a_cleanup_that_is_not_clean_or_a_stop_ends_the_invocation(self):
+        runner, launched = self.recorder({'F01': (3, 'INCONCLUSIVE_EPISODE', 'CLEANUP_UNKNOWN')})
+        out = self.execute(['F01', 'F03', 'F05'], runner=runner)
+        self.assertEqual((out['status'], [a[a.index('--family') + 1] for a, _, _ in launched], out['not_launched']), ('FAILED', ['F01'], ['F03', 'F05']))
+        self.assertTrue(out['results'][0]['unsafe_cleanup'])
+        self.assertIn('RUN_FACTORY_STOPPED', self.event_kinds())
+
+        def latch(fam):
+            open(store_mod.paths(self.store)['stop'], 'w').close()   # e.g. the Factory latched STOP on a cleanup escalation
+        runner, launched = self.recorder(side=latch)
+        out = self.execute(['F01', 'F03'], runner=runner)
+        self.assertEqual((out['status'], len(launched), out['not_launched']), ('REFUSED', 1, ['F03']))
+        self.assertIn('STOP latch', out['reason'])
+
+    def test_every_launch_is_admitted_again_at_its_own_boundary(self):
+        """Not only before the first episode: the STOP latches, the session (in force, the same record), the topology and the caps
+        are checked again before every later one; the child then re-verifies the cluster and the store itself."""
+        rec, path = le.latest_session(self.home, 'odys-local')
+        clock = iter([NOW + 5, NOW + 400 * 3600])
+        runner, launched = self.recorder()
+        out = self.execute(['F01', 'F03'], runner=runner, now=None, clock=lambda: next(clock))
+        self.assertEqual((out['status'], len(launched)), ('REFUSED', 1))
+        self.assertIn('expired', out['reason'], 'the session ran out between two episodes')
+
+        def replace_session(fam):
+            le.issue_session(self.home, 'odys-local', rec['limits'], NOW + 5, topology=le.TOPOLOGY_FACTORY, runtime_image_digest=DIGEST)
+        runner, launched = self.recorder(side=replace_session)
+        out = self.execute(['F01', 'F03'], runner=runner)
+        self.assertEqual((out['status'], len(launched)), ('REFUSED', 1))
+        self.assertIn('session changed', out['reason'])
+
+        def home_stop(fam):
+            open(os.path.join(self.home, 'STOP'), 'w').close()
+        runner, launched = self.recorder(side=home_stop)
+        out = self.execute(['F01', 'F03'], runner=runner, now=NOW + 7)
+        self.assertEqual((out['status'], len(launched)), ('REFUSED', 1))
+        self.assertIn(os.path.join(self.home, 'STOP'), out['reason'])
+
+    def test_refusals_before_anything_is_launched(self):
+        def runner(*a, **kw):
+            raise AssertionError('nothing is launched')
+        for scenarios, word in ((['F02'], 'not offered on the local profile'), (['F99'], 'unknown scenario'), ([], 'unknown scenario')):
+            with self.assertRaisesRegex(le.LocalRefused, word):
+                self.execute(scenarios, runner=runner)
+        for stop in (store_mod.paths(self.store)['stop'], os.path.join(self.home, 'STOP')):
+            open(stop, 'w').close()
+            with self.assertRaisesRegex(le.LocalRefused, 'STOP'):
+                self.execute(['F01'], runner=runner)
+            os.remove(stop)
+        with self.assertRaisesRegex(le.LocalRefused, 'expired'):
+            self.execute(['F01'], runner=runner, now=NOW + 400 * 3600)
+        rec, path = le.latest_session(self.home, 'odys-local')
+        small = common.stamp(dict({k: v for k, v in rec.items() if k != 'content_sha256'}, limits=dict(le.DEFAULT_LIMITS)))
+        with mock.patch.object(le, 'latest_session', lambda home, name: (small, path)):
+            with self.assertRaisesRegex(le.LocalRefused, 'do not hold the smallest world'):
+                self.execute(['F01'], runner=runner)
+        one_node = common.stamp(dict({k: v for k, v in rec.items() if k != 'content_sha256'}, topology=le.TOPOLOGY_LOCAL))
+        with mock.patch.object(le, 'latest_session', lambda home, name: (one_node, path)):
+            with self.assertRaisesRegex(le.LocalRefused, 'three-node'):
+                self.execute(['F01'], runner=runner)
+        with le.Writer(self.home):                                           # another `odys local` command holds the writer lock
+            with self.assertRaisesRegex(le.LocalRefused, 'is held'):
+                self.execute(['F01'], runner=runner)
+        for bad in ('Op', 'a b', '-x', 'x' * 65, ''):
+            with self.assertRaisesRegex(le.LocalRefused, 'operator name'):
+                self.execute(['F07'], runner=runner, provider_opt_in=bad)
+        with mock.patch.object(factory_cli, 'tool_paths', mock.Mock(side_effect=factory_cli.FactoryRefused('kubectl /usr/local/bin/kubectl is not an executable file'))):
+            with self.assertRaisesRegex(le.LocalRefused, 'kubectl') as e:
+                self.execute(['F01'], runner=runner, tools=None)
+        self.assertEqual(e.exception.code, le.EXIT_PREREQUISITE)
+
+    def test_all_runs_only_what_the_local_profile_offers_one_by_one_and_names_every_gate(self):
+        runner, launched = self.recorder()
+        out = self.execute(le.scenario_ids(), runner=runner, suite=True)
+        offered = [s for s in le.scenario_ids() if not le.SCENARIO_BLOCKERS.get(s)]
+        self.assertEqual(offered, ['F01', 'F03', 'F05'])
+        self.assertEqual([a[a.index('--family') + 1] for a, _, _ in launched], offered, 'sequential, one child per episode')
+        self.assertEqual(out['status'], 'INCOMPLETE', 'every offered episode succeeded, but 11 requested scenarios did not run')
+        self.assertIn('not offered on the local profile', out['reason'])
+        self.assertIn('F02 (PRE_INJECTION_GATE)', out['reason'])
+        runner, _ = self.recorder()
+        self.assertEqual(self.execute(['F01', 'F03', 'F05'], runner=runner, suite=True)['status'], 'COMPLETE',
+                         'complete when every requested scenario ran and succeeded')
+        self.assertEqual({x['scenario']: x['gates'] for x in out['not_offered']},
+                         {s: list(b) for s, b in le.SCENARIO_BLOCKERS.items()}, 'no scenario gate is skipped silently')
+        runner, launched = self.recorder()
+        out = self.execute(le.scenario_ids(), runner=runner, suite=True, provider_opt_in='op')
+        self.assertEqual([a[a.index('--family') + 1] for a, _, _ in launched], ['F01', 'F03', 'F05', 'F07', 'F08', 'F09'])
+        self.assertTrue(all(a[-2:] == ['--provider-opt-in', 'op'] for a, _, _ in launched))
+        self.assertIn('QW-1v2', [x['scenario'] for x in out['not_offered']], 'the opt-in waives only the provider gate')
+        self.assertEqual(out['status'], 'INCOMPLETE')
+        with mock.patch.dict(le.SCENARIO_BLOCKERS, {s: ('RELEASE_BUILD',) for s in le.scenario_ids()}):
+            with self.assertRaisesRegex(le.LocalRefused, 'nothing that the local profile offers'):
+                self.execute(le.scenario_ids(), runner=runner, suite=True)
+
+    def test_the_provider_opt_in_is_passed_through_only_when_the_operator_names_themself(self):
+        runner, launched = self.recorder()
+        with self.assertRaisesRegex(le.LocalRefused, 'F07 \\(PROVIDER_ACTUATOR\\)'):
+            self.execute(['F07'], runner=runner)
+        self.execute(['F07'], runner=runner, provider_opt_in='op')
+        inv = launched[0][0][launched[0][0].index('--invocation-dir') + 1]
+        self.assertEqual([a for a, _, _ in launched], [self.child_argv('F07', inv, opt_in='op')], 'the Factory checks the name')
+        with self.assertRaisesRegex(le.LocalRefused, 'QW-1v2 \\(RELEASE_BINDING\\)'):
+            self.execute(['QW-1v2'], runner=runner, provider_opt_in='op')
+        self.assertEqual(len(launched), 1, 'the opt-in waives only the provider blocker')
+
+    def test_an_interruption_lets_the_child_finish_its_cleanup_and_launches_nothing_more(self):
+        class Child:
+            def __init__(self, argv, env, cwd):
+                self.waits, self.killed = 0, False
+
+            def wait(self):
+                self.waits += 1
+                if self.waits == 1:
+                    raise KeyboardInterrupt          # Ctrl-C reaches both; the Factory stops the episode and cleans up (lifecycle S12)
+                return 130
+
+            def kill(self):
+                self.killed = True
+        made, streams = [], []
+        with mock.patch.object(le.subprocess, 'Popen', lambda argv, env, cwd, stdout: streams.append(stdout) or made.append(Child(argv, env, cwd)) or made[-1]):
+            with self.assertRaises(le.ChildInterrupted) as e:
+                le._launch(['x'], env={}, cwd='/')
+        self.assertEqual((e.exception.rc, made[0].waits, made[0].killed), (130, 2, False), 'waited for the child, never killed it')
+        self.assertEqual(streams, [sys.stderr], 'the child talks to the operator on stderr: stdout stays one JSON document with --json')
+
+        def interrupted(argv, env, cwd):
+            raise le.ChildInterrupted(130)
+        out = self.execute(['F01', 'F03'], runner=interrupted)
+        self.assertEqual((out['status'], out['not_launched'], out['results'][0]['exit']), ('INTERRUPTED', ['F03'], 130))
+        self.assertIn('RUN_FACTORY_INTERRUPTED', self.event_kinds())
+
+    def test_the_adapter_creates_each_invocation_directory_and_reads_only_a_record_its_own_child_claimed(self):
+        seen = []
+
+        def child(argv, env, cwd):                       # the directory exists, empty and private, before the child starts
+            d = argv[argv.index('--invocation-dir') + 1]
+            seen.append((os.path.isdir(d) and not os.path.islink(d), os.listdir(d), stat.S_IMODE(os.lstat(d).st_mode)))
+            self.child_record(argv)
+            return 0
+        self.assertEqual(self.execute(['F01'], runner=child)['status'], 'COMPLETE')
+        self.assertEqual(seen, [(True, [], 0o700)])
+
+        def foreign(argv, env, cwd):                     # another process claimed it and wrote its record; the child refused
+            d = argv[argv.index('--invocation-dir') + 1]
+            common.write_once(os.path.join(d, factory_cli.INVOCATION_CLAIM), {'pid': 1, 'ppid': 1}, mode=0o444)
+            common.write_once(os.path.join(d, 'RESULT.json'), {'family': 'F01', 'attempts': [
+                {'episode_id': 'ep-other', 'result': 'VALID_EPISODE', 'cleanup': 'FAILED_RESIDUE'}]}, mode=0o444)
+            return 3
+        for rc in (3, 0):
+            with self.subTest(exit=rc):
+                out = self.execute(['F01', 'F03'], runner=lambda a, env, cwd: foreign(a, env, cwd) and rc)
+                r = out['results'][0]
+                self.assertEqual((r['record'], r['episode_id'], r['result'], r['unsafe_cleanup']), (None, None, None, False),
+                                 'nothing of the other process\'s record is attributed to this child')
+                self.assertNotEqual(r['outcome'], 'VALID')
+                self.assertIn('not claimed by this invocation', r['reason'])
+                self.assertEqual(out['not_launched'], ['F03'])
+
+    def test_without_a_record_the_runner_go_tells_a_refusal_from_a_failure_whose_cleanup_is_unknown(self):
+        def child(rc, go):
+            def run(argv, env, cwd):
+                d = factory_cli.invocation_dir(argv[argv.index('--store') + 1], argv[argv.index('--invocation-dir') + 1])
+                if go:                                   # the runner GO was given (fe.OPERATOR_GO beside the plan): it ran
+                    run_dir = os.path.join(d, 'f01-a1', 'run')
+                    os.makedirs(run_dir)
+                    common.write_once(os.path.join(run_dir, 'OPERATOR-GO.json'), {'go': True}, mode=0o444)
+                return rc
+            return run
+        cases = [((3, False), 'REFUSED', False, 'before the runner GO'),
+                 ((1, False), 'FAILED', False, 'exit 1'),
+                 ((3, True), 'FAILED', True, 'after the runner GO'),
+                 ((1, True), 'FAILED', True, 'after the runner GO'),
+                 ((-9, True), 'FAILED', True, 'cleanup is unknown')]
+        for (rc, go), status, unsafe, word in cases:
+            with self.subTest(exit=rc, go=go):
+                out = self.execute(['F01', 'F03'], runner=child(rc, go))
+                r = out['results'][0]
+                self.assertEqual((out['status'], r['outcome'], r['unsafe_cleanup']), (status, status, unsafe))
+                self.assertIn(word, r['reason'])
+                self.assertEqual(out['not_launched'], ['F03'])
+
+    def test_a_host_hold_stops_the_launch_before_the_first_and_every_later_episode(self):
+        hold = os.path.join(self.d, 'LIVE-HOLD')
+        runner, launched = self.recorder(side=lambda fam: open(hold, 'w').close() if fam == 'F01' else None)
+        with mock.patch.dict(os.environ, {'HOLD_FILES': hold}):
+            out = self.execute(['F01', 'F03', 'F05'], runner=runner, clock=iter([NOW + 5, NOW + 6, NOW + 7]).__next__)
+            self.assertEqual(([a[a.index('--family') + 1] for a, _, _ in launched], out['status'], out['not_launched']),
+                             (['F01'], 'REFUSED', ['F03', 'F05']))
+            self.assertIn('hold file', out['reason'])
+            with self.assertRaisesRegex(le.LocalRefused, 'hold file'):
+                self.execute(['F01'], runner=runner)
+        self.assertEqual(len(launched), 1)
+
+    def test_the_cluster_name_reaches_the_child(self):
+        runner, launched = self.recorder()
+        self.execute(['F01'], runner=runner)
+        a = launched[0][0]
+        self.assertEqual(a[a.index('--local-name') + 1], 'odys-local')
+        seen = []
+
+        def context(store, home, **kw):
+            seen.append(kw.get('name'))
+            raise factory_cli.FactoryRefused('stop here')
+        with mock.patch.object(factory_cli, 'local_lab_context', context), \
+                mock.patch.object(factory_cli, 'ensure_docker', lambda argv: None), \
+                mock.patch.object(factory_cli, 'launch_children_problem', lambda: None):
+            self.assertEqual(factory_cli.main(['--store', self.store, '--local-home', self.home, '--local-name', 'odys-local-2',
+                                               'run', '--family', 'F01']), 3)
+        self.assertEqual(seen, ['odys-local-2'], 'the child admits the cluster the adapter checked, never another')
+
+    def test_sigterm_and_sighup_reach_the_child_which_is_waited_for_and_never_killed(self):
+        for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            with self.subTest(signal=signum):
+                class Child:
+                    def __init__(self, argv, env, cwd, stdout):
+                        self.waits, self.sent, self.killed = 0, [], False
+
+                    def wait(self):
+                        self.waits += 1
+                        if self.waits == 1:
+                            os.kill(os.getpid(), signum)     # to the adapter only (a service manager, a closed terminal)
+                            os.kill(os.getpid(), signum)     # and again: still waited for
+                        return 143
+
+                    def send_signal(self, s):
+                        self.sent.append(s)
+
+                    def kill(self):
+                        self.killed = True
+                made = []
+                before = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+                with mock.patch.object(le.subprocess, 'Popen', lambda *a, **k: made.append(Child(*a, **k)) or made[-1]):
+                    with self.assertRaises(le.ChildInterrupted) as e:
+                        le._launch(['x'], env={}, cwd='/')
+                c = made[0]
+                self.assertEqual((e.exception.rc, c.killed), (143, False), 'waited for its own exit, never killed')
+                # SIGINT reaches the child through the process group; SIGTERM and SIGHUP sent to the adapter alone are passed on
+                self.assertEqual(c.sent, [] if signum == signal.SIGINT else [signum, signum])
+                self.assertEqual({s: signal.getsignal(s) for s in before}, before, 'the handlers are restored')
+
+    def test_a_signal_before_the_child_started_is_passed_on_once_it_runs(self):
+        class Child:
+            def __init__(self, argv, env, cwd, stdout):
+                self.sent = []
+
+            def wait(self):
+                return 143
+
+            def send_signal(self, s):
+                self.sent.append(s)
+        made = []
+
+        def popen(*a, **k):
+            os.kill(os.getpid(), signal.SIGTERM)         # arrives while the child is being started
+            made.append(Child(*a, **k))
+            return made[-1]
+        with mock.patch.object(le.subprocess, 'Popen', popen):
+            with self.assertRaises(le.ChildInterrupted):
+                le._launch(['x'], env={}, cwd='/')
+        self.assertEqual(made[0].sent, [signal.SIGTERM])
+
+    # ---- the child: factory_cli in this process, on the real admission, the real run_family and the real RESULT/exit
+    def in_process(self, plan=None, run=None, gate=None, launch_problem=None):
+        """A runner that is the child: factory_cli.main in this process, on the real local admission, with the episode-level
+        doubles of test_v2_seed_stream / test_v2_zero_friction. Replaced (and only these): plan_episode, fe.run, lab_authority,
+        scorecard, record_run_calibration, ensure_docker, launch_children_problem, the cluster command runner (FactoryHost);
+        planner.consume_seed is spied on and runs for real. The clock is fixed, never advanced."""
+        seen = {'consume_seed': [], 'scorecard': [], 'fe_run': [], 'authority': [], 'plan': [], 'context': [], 'writer_held': []}
+        real_consume, real_ctx = factory_cli.planner.consume_seed, factory_cli.local_lab_context
+        valid = {'outcome': 'COMPLETE', 'cleanup': {'status': 'CLEAN'}, 'episode_result': {'result': 'VALID_EPISODE'}}
+
+        def plan_(lab, family, work, attempt, accept, log=None, provider_opt_in=None):
+            seen['lab'] = lab
+            seen['plan'].append(family)
+            if gate:
+                raise factory_cli.FactoryRefused('host gate: %s' % gate)
+            rd = os.path.join(self.store, 'runs', 'ep-%s' % family)
+            os.makedirs(rd, exist_ok=True)
+            spec = os.path.join(work, 'spec.json')
+            os.makedirs(work, exist_ok=True)
+            common.write_once(spec, {'family': family}, mode=0o444)
+            return {'episode_id': 'ep-%s' % family, 'plan_sha256': 'p' * 64, 'plan_path': os.path.join(rd, 'PLAN.json'),
+                    'preflight': {'verdict': 'VERIFIED', 'checks': []}, 'environment': {'cluster': {'uid': 'u'}},
+                    'inputs': {'spec_sha256': 's', 'spec': spec}, 'selection': {'seed': 5, 'service_count': 16}}
+
+        def run_(store, env, profile, spec, auth, release, policy, plan_path, lifecycle_dir, accept_balloon_risk=False):
+            seen['fe_run'].append({'store': store, 'spec': spec, 'auth': auth, 'release': release})
+            open(os.path.join(os.path.dirname(plan_path), factory_cli.fe.OPERATOR_GO), 'w').close()
+            return valid
+
+        def authority(lab, environment, spec_sha, seed, scope_text, argv, out_path, **kw):
+            seen['authority'].append({'lab_scope': lab['scope_path'], 'seed': seed, 'argv': argv})
+            common.write_once(out_path, {'status': 'ADOPTED', 'seeds': [seed]}, mode=0o444)
+
+        def consume(store, seed, ep, reason):
+            seen['consume_seed'].append((store, seed, ep))
+            return real_consume(store, seed, ep, reason)
+
+        def card(prepared, rec, out_dir, store_root=None):
+            seen['scorecard'].append({'rec': rec, 'store_root': store_root})
+            return {'result': rec['episode_result']['result'], 'fault_manifestation': 'OBSERVED', 'cleanup': rec['cleanup']['status']}
+
+        def ctx(*a, **kw):
+            seen['context'].append(a[1])
+            return real_ctx(*a, **kw)
+
+        def runner(argv, env, cwd):
+            self.assertEqual(argv[:5], [sys.executable, '-I', '-B', os.path.join(lab_env.REPO, 'ops', 'factory', 'v2', 'cli.py'), 'factory'])
+            try:
+                with le.Writer(self.home):
+                    seen['writer_held'].append(False)
+            except le.LocalRefused:
+                seen['writer_held'].append(True)       # the adapter holds the local writer lock while the child runs
+            with mock.patch.dict(os.environ, env), mock.patch.object(factory_cli, 'ensure_docker', lambda a: None), \
+                    mock.patch.object(factory_cli, 'launch_children_problem', lambda: launch_problem), \
+                    mock.patch.object(le, 'LocalSh', lambda kubeconfig: self.host), \
+                    mock.patch.object(factory_cli, 'local_lab_context', ctx), \
+                    mock.patch.object(factory_cli, 'plan_episode', plan or plan_), mock.patch.object(factory_cli.fe, 'run', run or run_), \
+                    mock.patch.object(factory_cli, 'lab_authority', authority), \
+                    mock.patch.object(factory_cli.planner, 'consume_seed', consume), \
+                    mock.patch.object(factory_cli, 'scorecard', card), \
+                    mock.patch.object(factory_cli, 'record_run_calibration', lambda *a, **k: seen.setdefault('calibration', []).append(a[1]['episode_id'])), \
+                    mock.patch.object(factory_cli.time, 'time', lambda: NOW + 5):
+                rc = factory_cli.main(argv[5:])
+            seen.setdefault('rc', []).append(rc)
+            return rc
+        return runner, seen
+
+    def test_local_run_reaches_the_authoritative_factory_runner_for_f01_f03_f05(self):
+        runner, seen = self.in_process()
+        out = self.execute(['F01', 'F03', 'F05'], runner=runner)
+        self.assertEqual((seen['rc'], out['status']), ([0, 0, 0], 'COMPLETE'), out)
+        self.assertEqual(seen['lab']['profile'], 'LOCAL')
+        self.assertEqual(seen['context'], [os.path.abspath(self.home)] * 3, 'every child admits the cluster again (local_lab_context)')
+        self.assertEqual(seen['plan'], ['F01', 'F03', 'F05'], 'every child plans its own episode (host gate, capacity, seed)')
+        self.assertEqual(seen['writer_held'], [True] * 3, 'the local writer lock is held around each child, which does not take it again')
+        self.assertEqual([a['lab_scope'] for a in seen['authority']], [self.out['session']['path']] * 3)
+        self.assertEqual([r['store'] for r in seen['fe_run']], [self.store] * 3, 'fe.run is the episode runner, on the operator store')
+        self.assertEqual([r['spec'] for r in seen['fe_run']], [{'family': f} for f in ('F01', 'F03', 'F05')])
+        self.assertEqual(seen['consume_seed'], [(self.store, 5, 'ep-%s' % f) for f in ('F01', 'F03', 'F05')],
+                         'the seed reconciliation is the planner\'s own ledger')
+        self.assertEqual([c['rec']['cleanup']['status'] for c in seen['scorecard']], ['CLEAN'] * 3)
+        self.assertEqual(seen['calibration'], ['ep-F01', 'ep-F03', 'ep-F05'])
+        for r in out['results']:
+            res = common.read_json(r['record'])
+            self.assertEqual((res['family'], res['attempts'][0]['result'], bool(res['attempts'][0]['seed_reconciliation'])),
+                             (r['scenario'], 'VALID_EPISODE', True), 'the adapter read the Factory\'s own RESULT record of that child')
+        self.assertEqual(len({os.path.dirname(r['record']) for r in out['results']}), 3, 'three children in one second, three records')
+
+    def test_local_run_refusals_inside_the_factory_child(self):
+        runner, seen = self.in_process()
+        out = self.execute(['F01'], runner=runner, authorize=False)
+        self.assertEqual((seen['fe_run'], out['status']), ([], 'PLANNED'), 'without --execute nothing runs')
+        runner, seen = self.in_process(gate='memory below the policy floor')
+        out = self.execute(['F01', 'F03'], runner=runner)
+        self.assertEqual((seen['rc'], seen['fe_run'], out['status'], out['not_launched']), ([3], [], 'REFUSED', ['F03']),
+                         'the Factory capacity gate governs, per episode')
+        runner, seen = self.in_process(launch_problem='a child process is running')
+        out = self.execute(['F01'], runner=runner)
+        self.assertEqual((seen['rc'], seen['fe_run'], out['status']), ([3], [], 'REFUSED'))
+        self.host.clusters['odys-local']['uid'] = 'a-replaced-cluster'           # the same name, not the cluster odys created
+        runner, seen = self.in_process()
+        out = self.execute(['F01'], runner=runner)
+        self.assertEqual((seen['rc'], seen['fe_run'], out['status']), ([3], [], 'REFUSED'), 'a replaced cluster is not admitted')
+        self.assertNotIn('lab', seen)
+
+    def test_missing_authority_in_the_store_refuses_inside_the_child(self):
+        approved = os.path.join(self.store, 'approved')
+        os.chmod(approved, 0o700)
+        for name, word in (('LAB-RELEASE-r1-1.json', 'release'), ('POLICY-1.ADOPTED.json', 'policy')):
+            with self.subTest(name):
+                keep = os.path.join(self.d, name)
+                shutil.move(os.path.join(approved, name), keep)
+                runner, seen = self.in_process()
+                out = self.execute(['F01'], runner=runner)
+                self.assertEqual((seen['rc'], seen['fe_run'], out['status']), ([3], [], 'REFUSED'), 'no %s: nothing runs' % word)
+                self.assertNotIn('lab', seen)
+                shutil.move(keep, os.path.join(approved, name))
+
+        def no_capacity(lab, family, *a, **kw):
+            raise factory_cli.FactoryRefused('no capacity calibration and no first-world bootstrap record in force')
+        runner, seen = self.in_process(plan=no_capacity)
+        out = self.execute(['F01', 'F03'], runner=runner)
+        self.assertEqual((seen['rc'], seen['fe_run'], out['status'], out['not_launched']), ([3], [], 'REFUSED', ['F03']))
+
+
+class RealFactoryChecks(LocalFactoryBase):
+    """The Factory's own release, policy, capacity and authority code on the local lab context (no double of them): the
+    successful episode-level doubles of LocalFactory and PublicExecute never stand in for a refusal."""
+
+    def lab(self):
+        return self.ctx()
+
+    def environment(self):
+        return {'context': 'kind-odys-local', 'cluster': {'uid': self.host.clusters['odys-local']['uid']}}
+
+    def test_the_real_release_proof_refuses_a_release_authorization_that_does_not_verify(self):
+        lab = self.lab()
+        self.assertEqual(lab['profile'], 'LOCAL')
+        with self.assertRaisesRegex(factory_cli.FactoryRefused, 'the FACTORY_LAB release does not verify now'):
+            factory_cli.verify_authority_base(lab, self.environment())
+
+    def test_the_real_policy_admission_refuses_a_policy_that_is_not_live_admissible(self):
+        from v2 import release_proof
+        lab = self.lab()
+        verified = {'verdict': 'VERIFIED', 'checks': []}                 # the release alone stands verified here
+        with mock.patch.object(release_proof, 'verify', lambda *a, **k: verified):
+            with self.assertRaisesRegex(factory_cli.FactoryRefused, 'not live-admissible'):
+                factory_cli.verify_authority_base(lab, self.environment())
+
+    def test_the_real_capacity_admission_admits_one_first_world_launch_from_a_bootstrap_record(self):
+        from v2 import host_capacity as hc, safety_policy
+        pol = safety_policy.current_environment_policy()
+        h = {'mem_available_gib': 30.0, 'mem_total_gib': 31.3, 'cpus': 8, 'disk_free_gib': 60.0, 'balloon_present': False,
+             'balloon_now_gib': 0.0, 'balloon_kb': 0, 'measured': True}
+        first = hc.admit(14, pol, self.store, host=h, requested_memory_mib=4096, requested_cpu_milli=2000)
+        self.assertNotEqual(first['status'], hc.VERIFIED, 'a new store has no calibration: refused')
+        hc.bootstrap(self.store, pol, 'synthetic-operator', 14, now=NOW)
+        once = hc.admit(14, pol, self.store, host=h, requested_memory_mib=4096, requested_cpu_milli=2000, now=NOW + 60)
+        self.assertEqual(once['status'], hc.VERIFIED, once)
+        hc.record_bootstrap_use(self.store, pol, os.path.join(self.d, 'PLAN.json'), 'ep-1', now=NOW + 61)
+        again = hc.admit(14, pol, self.store, host=h, requested_memory_mib=4096, requested_cpu_milli=2000, now=NOW + 62)
+        self.assertNotEqual(again['status'], hc.VERIFIED, 'the bootstrap record admits one launch, not the suite')
+
+    def test_the_real_authority_record_names_the_local_session_not_a_lab_scope(self):
+        from v2 import safety_policy
+        lab = dict(self.lab(), policy=safety_policy.current_environment_policy())
+        out = os.path.join(self.d, 'authorization.json')
+        rec = factory_cli.lab_authority(lab, self.environment(), 'a' * 64, 7, 'one F01 episode', ['odys', 'factory'], out, now=NOW)
+        a = rec['authority']
+        self.assertIsNone(a['lab_scope'], 'no human lab scope stands behind a local episode')
+        self.assertEqual(a['local_session'], {'path': lab['scope_path'], 'content_sha256': lab['scope']['content_sha256']})
+        self.assertEqual(rec['cluster_uid'], self.host.clusters['odys-local']['uid'])
+
+
+class FactoryInvocationDir(LocalBase):
+    """The same-second collision of <store>/factory/<UTC>: allocated exclusively, never by waiting for the next second."""
+
+    def setUp(self):
+        super().setUp()
+        self.store = os.path.join(self.d, 'store')
+        os.makedirs(self.store, mode=0o700)
+
+    def test_two_invocations_in_the_same_second_get_two_directories(self):
+        made = [factory_cli.invocation_dir(self.store, now=NOW) for _ in range(3)]
+        base = os.path.join(self.store, 'factory', time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(NOW)))
+        self.assertEqual(made, [base, base + '-1', base + '-2'])
+        self.assertEqual(sorted(made), made, 'the newest sorts last, as latest_report expects')
+        self.assertTrue(all(os.path.isdir(d) and not os.listdir(d) for d in made))
+
+    def test_a_named_invocation_directory_is_the_callers_empty_private_one_and_is_claimed_once(self):
+        """--invocation-dir names the directory that `odys local run` created exclusively for this child (a Factory that
+        allocates its own can never take that name); the child claims it once, so a record found there is that child's."""
+        base = os.path.join(self.store, 'factory', time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(NOW)))
+        d = le._new_invocation_dir(self.store, NOW)
+        self.assertEqual((d, os.listdir(d), stat.S_IMODE(os.lstat(d).st_mode)), (base, [], 0o700), 'created here, empty, private')
+        self.assertEqual(factory_cli.invocation_dir(self.store, d), d)
+        claim = common.read_json(os.path.join(d, factory_cli.INVOCATION_CLAIM))
+        self.assertEqual((claim['pid'], claim['ppid']), (os.getpid(), os.getppid()))
+        self.assertTrue(le._claimed_here(d), 'claimed by this process (or its child)')
+        with self.assertRaisesRegex(factory_cli.FactoryRefused, 'not empty'):
+            factory_cli.invocation_dir(self.store, d)
+        self.assertEqual(factory_cli.invocation_dir(self.store, now=NOW), base + '-1', 'a Factory allocating its own skips it')
+        with self.assertRaisesRegex(factory_cli.FactoryRefused, 'does not exist'):
+            factory_cli.invocation_dir(self.store, base + '-7')
+        os.mkdir(base + '-8', 0o755)
+        with self.assertRaisesRegex(factory_cli.FactoryRefused, 'private'):
+            factory_cli.invocation_dir(self.store, base + '-8')
+        os.symlink(d, base + '-9')
+        with self.assertRaisesRegex(factory_cli.FactoryRefused, 'not a link'):
+            factory_cli.invocation_dir(self.store, base + '-9')
+        for bad in (os.path.join(self.d, 'elsewhere', '20260101T000000Z'), os.path.join(self.store, 'factory', 'x'),
+                    os.path.join(self.store, 'factory', 'sub', '20260101T000000Z'), os.path.join(self.store, '20260101T000000Z')):
+            with self.assertRaisesRegex(factory_cli.FactoryRefused, '<store>/factory/<UTC>', msg=bad):
+                factory_cli.invocation_dir(self.store, bad)
+        other = le._new_invocation_dir(self.store, NOW)
+        common.write_once(os.path.join(other, factory_cli.INVOCATION_CLAIM), {'pid': 1, 'ppid': 1}, mode=0o444)
+        self.assertFalse(le._claimed_here(other), 'claimed by another process')
+
+
+def _clusters_from_json(clusters):
+    for c in clusters.values():
+        for n in (c.get('nodes') or {}).values():
+            n['images'], n['caps'] = set(n['images']), tuple(n['caps'])
+        c['caps'] = tuple(c['caps'])
+    return clusters
+
+
+def public_doubles(state_dir, script):
+    """Installed by the test interpreter of PublicExecute in every process it starts (odys_local.py, then each Factory child
+    cli.py), never by production code. Every process reads one fixed clock (never advanced). In a Factory child, and only
+    there, the episode-level functions are replaced, exactly those of LocalFactory.in_process: plan_episode, fe.run,
+    lab_authority, scorecard, record_run_calibration, ensure_docker, launch_children_problem and the cluster command runner
+    (FactoryHost, replayed from the state the test wrote). local_lab_context and planner.consume_seed run for real and are
+    logged; run_family, the RESULT.json record and the exit status are the Factory's own."""
+    state = common.read_json(os.path.join(state_dir, 'state.json'))
+    fixed = state['now']
+    time.time = lambda: fixed
+    if os.path.basename(script) != 'cli.py':
+        return
+    host = FactoryHost()
+    host.clusters = _clusters_from_json(state['clusters'])
+
+    def log(**kw):
+        with open(os.path.join(state_dir, 'seen.jsonl'), 'a') as f:
+            f.write(json.dumps(kw, sort_keys=True) + '\n')
+    real_ctx, real_consume = factory_cli.local_lab_context, factory_cli.planner.consume_seed
+    valid = {'outcome': 'COMPLETE', 'cleanup': {'status': 'CLEAN'}, 'episode_result': {'result': 'VALID_EPISODE'}}
+
+    def ctx(store, home, **kw):
+        log(fn='local_lab_context', home=home, kubeconfig=os.environ.get('KUBECONFIG'))
+        return real_ctx(store, home, **kw)
+
+    def plan_(lab, family, work, attempt, accept, log_=None, provider_opt_in=None, **kw):
+        log(fn='plan_episode', family=family, profile=lab.get('profile'), kubectl=lab.get('kubectl'))
+        rd = os.path.join(lab['store'], 'runs', 'ep-%s' % family)
+        os.makedirs(rd, exist_ok=True)
+        os.makedirs(work, exist_ok=True)
+        spec = os.path.join(work, 'spec.json')
+        common.write_once(spec, {'family': family}, mode=0o444)
+        return {'episode_id': 'ep-%s' % family, 'plan_sha256': 'p' * 64, 'plan_path': os.path.join(rd, 'PLAN.json'),
+                'preflight': {'verdict': 'VERIFIED', 'checks': []}, 'environment': {'cluster': {'uid': 'u'}},
+                'inputs': {'spec_sha256': 's', 'spec': spec}, 'selection': {'seed': 5, 'service_count': 16}}
+
+    def run_(store, env, profile, spec, auth, release, policy, plan_path, lifecycle_dir, accept_balloon_risk=False, **kw):
+        log(fn='fe.run', family=spec['family'], store=store, auth=auth['status'])
+        open(os.path.join(os.path.dirname(plan_path), factory_cli.fe.OPERATOR_GO), 'w').close()
+        return valid
+
+    def authority(lab, environment, spec_sha, seed, scope_text, argv, out_path, **kw):
+        log(fn='lab_authority', scope=lab['scope_path'], argv=argv)
+        common.write_once(out_path, {'status': 'ADOPTED', 'seeds': [seed]}, mode=0o444)
+
+    def consume(store, seed, ep, reason):
+        log(fn='planner.consume_seed', store=store, seed=seed, episode=ep)
+        return real_consume(store, seed, ep, reason)
+
+    def card(prepared, rec, out_dir, store_root=None):
+        log(fn='scorecard', episode=prepared['episode_id'], cleanup=rec['cleanup']['status'])
+        return {'result': rec['episode_result']['result'], 'fault_manifestation': 'OBSERVED', 'cleanup': rec['cleanup']['status']}
+    factory_cli.ensure_docker = lambda a: None
+    factory_cli.launch_children_problem = lambda: None
+    le.LocalSh = lambda kubeconfig: host
+    factory_cli.local_lab_context = ctx
+    factory_cli.plan_episode = plan_
+    factory_cli.fe.run = run_
+    factory_cli.lab_authority = authority
+    factory_cli.planner.consume_seed = consume
+    factory_cli.scorecard = card
+    factory_cli.record_run_calibration = lambda lab, prepared, rec, log=None: globals()['_log_calibration'](state_dir, prepared)
+
+
+def _log_calibration(state_dir, prepared):
+    with open(os.path.join(state_dir, 'seen.jsonl'), 'a') as f:
+        f.write(json.dumps({'fn': 'record_run_calibration', 'episode': prepared['episode_id']}) + '\n')
+
+
+class PublicExecute(LocalFactoryBase):
+    """Part D: the actual public entry point, `./odys local run <S>|--all --execute`, as an operator types it: the odys wrapper
+    (its option rules, the hold check, the store it passes), odys_local.py, local_env.execute (its checks, its fixed argv with
+    --authorize, its own RESULT.json reading), a real Factory child process (cli.py factory -> factory_cli.main ->
+    local_lab_context -> run_family -> RESULT.json, exit status). The interpreter the wrapper starts (ODYS_PYTHON) is a test
+    interpreter that installs public_doubles in each process and starts the children through itself; nothing else differs."""
+
+    def setUp(self):
+        super().setUp()
+        self.pub = os.path.join(self.d, 'public')
+        os.makedirs(self.pub, mode=0o700)
+        clusters = json.loads(json.dumps(self.host.clusters, default=sorted))
+        common.write_once(os.path.join(self.pub, 'state.json'), {'now': NOW + 5, 'clusters': clusters}, mode=0o444)
+        self.py = os.path.join(self.d, 'pybin', 'python')
+        os.makedirs(os.path.dirname(self.py), mode=0o755)
+        with open(self.py, 'w') as f:
+            f.write('#!%s -I\n' % sys.executable + (
+                'import os, runpy, sys\n'
+                'sys.path[:0] = [%r, %r]\n'
+                'args = sys.argv[1:]\n'
+                'while args and args[0] in ("-I", "-B"):\n'
+                '    args.pop(0)\n'
+                'sys.argv = args\n'
+                'sys.executable = os.path.abspath(__file__)\n'
+                'import test_v2_local_env\n'
+                'test_v2_local_env.public_doubles(os.environ["ODYS_TEST_DOUBLES"], args[0])\n'
+                'runpy.run_path(args[0], run_name="__main__")\n') % (HERE, os.path.dirname(os.path.dirname(HERE))))
+        os.chmod(self.py, 0o755)
+        self.shims = os.path.join(self.d, 'shims')
+        os.makedirs(self.shims)
+        self.calls = os.path.join(self.d, 'shim-calls.log')
+        for n in ('docker', 'kind', 'kubectl', 'helm'):
+            with open(os.path.join(self.shims, n), 'w') as f:
+                f.write('#!/bin/sh\necho "%s $*" >> "%s"\nexit 97\n' % (n, self.calls))
+            os.chmod(os.path.join(self.shims, n), 0o755)
+        self.odys_env = dict(os.environ, ODYS_PYTHON=self.py, ODYS_FACTORY_STORE=self.store, ODYS_LOCAL_HOME=self.home,
+                             HOLD_FILES=os.path.join(self.d, 'no-hold'), ODYS_TEST_DOUBLES=self.pub,
+                             PATH=self.shims + os.pathsep + os.environ.get('PATH', ''), KUBECONFIG=os.path.join(self.d, 'no-kubeconfig'))
+        for k in ('ODYS_LOCAL_CLUSTER', 'SHELLOPTS'):
+            self.odys_env.pop(k, None)
+
+    def odys(self, *args, env=None):
+        p = subprocess.run(['bash', os.path.join(lab_env.REPO, 'odys')] + list(args), capture_output=True, text=True,
+                           env=env or self.odys_env, timeout=300, cwd=self.d)
+        return p.returncode, p.stdout, p.stderr
+
+    def seen(self, fn=None):
+        path = os.path.join(self.pub, 'seen.jsonl')
+        rows = [json.loads(x) for x in common.read_text(path).splitlines()] if os.path.exists(path) else []
+        return [r for r in rows if fn is None or r['fn'] == fn]
+
+    def tool_args(self):
+        k, m = self.tools
+        return ['--kubectl', k, '--modcache', m]
+
+    def test_odys_local_run_execute_reaches_the_authoritative_runner_for_f01_f03_f05(self):
+        for s in ('F01', 'F03', 'F05'):
+            with self.subTest(s):
+                rc, out, err = self.odys('local', 'run', s, '--execute', *self.tool_args(), '--json')
+                self.assertEqual(rc, 0, out + err)
+                r = json.loads(out)                                       # exactly one JSON document on stdout
+                self.assertIn('record: %s' % r['results'][0]['record'], err, "the Factory's own progress reaches the operator on stderr")
+                self.assertEqual((r['status'], r['execution'], r['authorize']), ('COMPLETE', 'BOUNDED_LOCAL', True))
+                [x] = r['results']
+                self.assertEqual((x['scenario'], x['outcome'], x['result'], x['cleanup'], x['exit']), (s, 'VALID', 'VALID_EPISODE', 'CLEAN', 0))
+                self.assertEqual((x['argv'][0], x['argv'][-1]), (self.py, '--authorize'), 'a real child; --authorize added by local_env')
+                self.assertEqual(common.read_json(x['record'])['family'], s, "the Factory's own RESULT.json of that child")
+                self.assertTrue(x['record'].startswith(os.path.join(self.store, 'factory') + os.sep))
+        self.assertEqual([r['family'] for r in self.seen('plan_episode')], ['F01', 'F03', 'F05'])
+        self.assertEqual({r['profile'] for r in self.seen('plan_episode')}, {'LOCAL'})
+        self.assertEqual({r['kubectl'] for r in self.seen('plan_episode')}, {self.tools[0]}, 'the verified kubectl throughout')
+        self.assertEqual([(r['home'], r['kubeconfig']) for r in self.seen('local_lab_context')],
+                         [(os.path.abspath(self.home), self.kubeconfig)] * 3, 'each child admits the owned cluster again')
+        self.assertEqual([r['family'] for r in self.seen('fe.run')], ['F01', 'F03', 'F05'])
+        self.assertEqual([(r['seed'], r['episode']) for r in self.seen('planner.consume_seed')], [(5, 'ep-F01'), (5, 'ep-F03'), (5, 'ep-F05')])
+        self.assertEqual([r['cleanup'] for r in self.seen('scorecard')], ['CLEAN'] * 3)
+        self.assertEqual([r['episode'] for r in self.seen('record_run_calibration')], ['ep-F01', 'ep-F03', 'ep-F05'])
+        self.assertEqual([e['authorize'] for e in self.events() if e['kind'] == 'RUN_FACTORY_CHILD'], [True] * 3)
+        self.assertFalse(os.path.exists(self.calls), 'no docker, kind or kubectl outside the doubles')
+
+    def test_odys_local_run_all_execute_runs_what_the_profile_offers_one_by_one_and_names_every_gate(self):
+        rc, out, err = self.odys('local', 'run', '--all', '--execute', *self.tool_args(), '--json')
+        self.assertEqual(rc, 4, 'INCOMPLETE: the offered episodes ran, the other requested scenarios stay blocked\n' + out + err)
+        r = json.loads(out)
+        self.assertEqual(r['status'], 'INCOMPLETE')
+        self.assertEqual([x['scenario'] for x in r['results']], ['F01', 'F03', 'F05'])
+        dirs = [os.path.dirname(x['record']) for x in r['results']]
+        self.assertEqual(len(set(dirs)), 3, 'three children in one (fixed) second: three invocation directories')
+        self.assertEqual(sorted(x['scenario'] for x in r['not_offered']), sorted(le.SCENARIO_BLOCKERS))
+        self.assertEqual(len(self.seen('local_lab_context')), 3, 'every episode is admitted by its own child')
+        rc, out, err = self.odys('local', 'run', '--all', '--execute', *self.tool_args())
+        self.assertIn('NOT OFFERED on the local profile: PRE_INJECTION_GATE', out)
+
+    def test_refusals_through_the_public_entry_point(self):
+        approved = os.path.join(self.store, 'approved')
+        os.chmod(approved, 0o700)
+        shutil.move(os.path.join(approved, 'LAB-RELEASE-r1-1.json'), os.path.join(self.d, 'kept.json'))
+        rc, out, err = self.odys('local', 'run', '--all', '--execute', *self.tool_args(), '--json')
+        self.assertEqual(rc, 2, out + err)
+        r = json.loads(out)
+        self.assertEqual((r['status'], r['results'][0]['outcome'], r['not_launched']), ('REFUSED', 'REFUSED', ['F03', 'F05']))
+        self.assertEqual((self.seen('fe.run'), self.seen('plan_episode')), ([], []), 'no release authorization: nothing planned or run')
+        shutil.move(os.path.join(self.d, 'kept.json'), os.path.join(approved, 'LAB-RELEASE-r1-1.json'))
+        open(store_mod.paths(self.store)['stop'], 'w').close()
+        rc, out, err = self.odys('local', 'run', 'F01', '--execute', *self.tool_args(), '--json')
+        self.assertEqual(rc, 2, out + err)
+        self.assertIn('STOP latch', json.loads(out)['reason'])
+        os.remove(store_mod.paths(self.store)['stop'])
+        hold = os.path.join(self.d, 'HOLD')
+        open(hold, 'w').close()
+        rc, out, err = self.odys('local', 'run', 'F01', '--execute', *self.tool_args(), env=dict(self.odys_env, HOLD_FILES=hold))
+        self.assertEqual(rc, 9, out + err)
+        with le.Writer(self.home):
+            rc, out, err = self.odys('local', 'run', 'F01', '--execute', *self.tool_args(), '--json')
+        self.assertEqual(rc, 2, out + err)
+        self.assertIn('is held', json.loads(out)['reason'])
+        self.assertEqual(self.seen('fe.run'), [])
+        rc, out, err = self.odys('local', 'run', 'F01', '--json')
+        self.assertEqual(rc, 5, out + err)
+        self.assertEqual(json.loads(out)['execution'], 'NONE: plan only, no episode was executed', 'without --execute: the plan, nothing run')
+        self.assertEqual(len(self.seen('local_lab_context')), 1, 'one child in all: the one that refused for the release authorization; '
+                                                                  'STOP, the hold, the writer lock and the plan started none')
 
 
 if __name__ == '__main__':

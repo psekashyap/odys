@@ -74,7 +74,7 @@ Every response carries one data-state label, and the interface never upgrades it
 ./odys scenarios                  # the fault scenarios of the pinned Factory release and whether each is supported
 ./odys check --profile export     # the public test profile (see docs/DEVELOPMENT.md); 20 to 40 minutes
 ./odys local status               # the local cluster, if any; read-only (docs/LOCAL.md)
-./odys local run --all            # which scenarios can run from this checkout, and what blocks each one
+./odys local run --all            # which scenarios can run from this checkout, and what blocks each one (plan only)
 ```
 
 `./odys scenarios` names scenarios by their catalog ids:

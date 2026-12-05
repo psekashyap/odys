@@ -54,8 +54,10 @@ What exists for every scenario in the source, without having been run here: the 
 (`arena/internal/fault/actuator/`), world generation from a seed (`arena/internal/worldgen`), fault removal and
 cleanup by the executor, telemetry capture, evidence sealing and the evaluators.
 
-What works locally for every scenario today is the first step of the chain only: `./odys local run` allocates and
-reserves a seed, records a sealed plan, and releases the seed again ([LOCAL.md](LOCAL.md#seeds)). The seed of an
+What works locally for every scenario today is the first step of the chain: `./odys local run` allocates and
+reserves a seed, records a sealed plan, and releases the seed again ([LOCAL.md](LOCAL.md#seeds)). F01, F03 and F05 can
+be handed to the Factory's own runner with `--execute` on the Factory-topology local cluster
+([LOCAL.md](LOCAL.md#executing-scenarios-local-run---execute)); that path is verified in tests only. The seed of an
 episode is derived from the cluster identity and the scenario, so a new cluster generates different worlds than the
 lab did; `--seed` plans a named world on any cluster. IC-1 and IC-2v2 draw their candidates from the larger
 `small-dense` regime, which needs about 14 CPUs and 23 GiB.

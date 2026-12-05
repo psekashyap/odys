@@ -116,8 +116,9 @@ With Docker, kind and kubectl installed:
 ```bash
 ./odys local up          # one bounded, disposable kind cluster (odys-local) with its own kubeconfig
 ./odys local status      # ownership, limits, session
-./odys local run F03     # plans one scenario with a seed chosen for you; today it then stops and exits 5
-./odys local run --all   # plans all 14 as one campaign, each with its own seed; lists what blocks execution
+./odys local run F03     # plans one scenario with a seed chosen for you, starts nothing and exits 5
+./odys local run --all   # plans all 14 as one campaign, each with its own seed; lists what blocks each one
+./odys local run F01 --execute   # runs one bounded Factory episode on the Factory-topology local cluster (below)
 ./odys local down        # verifies that ODYS created the cluster, then deletes it
 ```
 
@@ -131,7 +132,7 @@ How far each command has been verified:
 | `./odys setup`, `./odys demo`, `./odys check` | yes: fresh clone on Linux | |
 | `./odys local up`, `status`, `down` | **no** | against a simulated Docker, kind and kubectl: creation, caps, ownership, refusals, teardown |
 | `./odys local run` (planning and seeds) | **no** | seed allocation and plan records, including concurrent and killed processes |
-| `./odys local run` (executing a scenario) | **not implemented**: it stops after planning and exits 5 | |
+| `./odys local run <S>\|--all --execute` (executing F01, F03, F05) | **no** | through the real entry point, odys_local.py and the adapter to a real Factory child and its `run_family`, with the episode runner and cluster replaced; the Factory's authorization, policy, capacity and lab-authority checks run without doubles (`test_v2_local_env.py` PublicExecute, LocalFactory, RealFactoryChecks). The operator's one-time preparation is listed in [LOCAL.md](docs/LOCAL.md#what-the-operator-prepares-once) |
 
 [docs/LOCAL.md](docs/LOCAL.md) has the installation notes for Linux and macOS, the safety rules and the open
 verification steps.

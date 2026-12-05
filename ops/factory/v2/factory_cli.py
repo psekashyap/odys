@@ -30,10 +30,12 @@ import argparse
 import getpass
 import glob
 import grp
+import hashlib
 import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import time
@@ -56,6 +58,9 @@ SUITES = {'safe': ['F01', 'F03', 'F05'], 'eligible': ['F01', 'F02', 'F03', 'F04'
 # each versioned successor follows its v1 entry; it is offered only on a release that implements its executor token
 COMPOUND_PREFERENCE = ('DC-1', 'DC-1v2', 'DC-2', 'DC-2v2', 'IC-2', 'IC-2v2', 'IC-1', 'QW-1', 'QW-1v2')
 PROM_PORT = 19092
+# C2: the kubectl and the Go module cache of the Factory host, configurable (--kubectl, --modcache) and verified (tool_paths)
+KUBECTL_DEFAULT = '/usr/local/bin/kubectl'
+MODCACHE_DEFAULT = '~/factory-work/gomod-build'
 AUTHORITY_SLACK_S = 1800
 
 
@@ -84,7 +89,67 @@ def ensure_docker(argv):
 
 
 # ---------------------------------------------------------------- the lab context
-def lab_context(store_root, now=None):
+def tool_paths(kubectl=None, modcache=None):
+    """(kubectl, modcache), verified: kubectl an absolute path to an executable regular file, the module cache an absolute
+    directory, neither writable by anyone but its owner (root or this user). Defaults: KUBECTL_DEFAULT, MODCACHE_DEFAULT."""
+    k = kubectl or KUBECTL_DEFAULT
+    m = os.path.expanduser(modcache or MODCACHE_DEFAULT)
+    why = []
+    for path, what, want in ((k, 'kubectl', 'file'), (m, 'the module cache', 'dir')):
+        if not os.path.isabs(path):
+            why.append('%s must be an absolute path (got %r)' % (what, path))
+            continue
+        real = os.path.realpath(path)
+        try:
+            st = os.stat(real)
+        except OSError:
+            st = None
+        if want == 'file' and not (st and os.path.isfile(real) and os.access(real, os.X_OK)):
+            why.append('%s %s is not an executable regular file' % (what, path))
+        elif want == 'dir' and not (st and os.path.isdir(real)):
+            why.append('%s %s is not a directory' % (what, path))
+        elif st.st_uid not in (0, os.getuid()) or st.st_mode & 0o022:
+            why.append('%s %s is writable by others or owned by another user (uid %d, mode %o)' % (what, path, st.st_uid, st.st_mode & 0o777))
+    if why:
+        raise FactoryRefused('; '.join(why))
+    return k, m
+
+
+def _kubectl(lab):
+    return lab.get('kubectl') or KUBECTL_DEFAULT
+
+
+def _modcache(lab):
+    return lab.get('modcache') or os.path.expanduser(MODCACHE_DEFAULT)
+
+
+def catalog_bindings():
+    """The catalog's evidence-backed release bindings (catalog.RELEASE_BINDINGS, frozen)."""
+    from . import catalog
+    return catalog.RELEASE_BINDINGS
+
+
+def _release_and_policy(store_root):
+    """(candidate, release, adopted policy path) of the store: the FACTORY_LAB release authorization of the installed candidate and
+    the newest ADOPTED safety policy, as lab_context has always required them."""
+    cand_path = os.path.join(store_root, 'releases', 'CANDIDATE.json')
+    cand = common.read_json(cand_path)
+    bin_dir = os.path.expanduser('~/factory-release/%s/bin' % cand['release_id'])
+    rel = None
+    for p in sorted(glob.glob(os.path.join(store_root, 'approved', 'LAB-RELEASE-%s-*.json' % cand['release_id'])), reverse=True):
+        r = {'candidate_path': cand_path, 'approved_root': store_root, 'approval_rel': os.path.relpath(p, store_root),
+             'bin_dir': bin_dir, 'assurance': release_proof.ASSURANCE_FACTORY_LAB}
+        rel = r
+        break
+    if not rel:
+        raise FactoryRefused('no FACTORY_LAB release authorization for release %s (the operator runs `release lab-authorize`)' % cand['release_id'])
+    pols = sorted(glob.glob(os.path.join(store_root, 'approved', 'POLICY-*.ADOPTED.json')), key=os.path.getmtime)
+    if not pols:
+        raise FactoryRefused('no ADOPTED safety policy in the store (the operator adopts one once)')
+    return cand, rel, pols[-1]
+
+
+def lab_context(store_root, now=None, kubectl=None, modcache=None):
     """Everything the Factory needs about this lab, verified; raises FactoryRefused with a plain reason."""
     now = now or time.time()
     st = store_mod.problems(store_root)
@@ -103,26 +168,86 @@ def lab_context(store_root, now=None):
     v = lab_env.Lab(store_root, scope).verify()
     if v.get('status') != 'VERIFIED':
         raise FactoryRefused('the lab cluster does not verify as Factory-owned: %s' % [c for c in v['checks'] if c['status'] != 'PASS'])
-    cand_path = os.path.join(store_root, 'releases', 'CANDIDATE.json')
-    cand = common.read_json(cand_path)
-    bin_dir = os.path.expanduser('~/factory-release/%s/bin' % cand['release_id'])
-    rel = None
-    for p in sorted(glob.glob(os.path.join(store_root, 'approved', 'LAB-RELEASE-%s-*.json' % cand['release_id'])), reverse=True):
-        r = {'candidate_path': cand_path, 'approved_root': store_root, 'approval_rel': os.path.relpath(p, store_root),
-             'bin_dir': bin_dir, 'assurance': release_proof.ASSURANCE_FACTORY_LAB}
-        rel = r
-        break
-    if not rel:
-        raise FactoryRefused('no FACTORY_LAB release authorization for release %s (the operator runs `release lab-authorize`)' % cand['release_id'])
-    pols = sorted(glob.glob(os.path.join(store_root, 'approved', 'POLICY-*.ADOPTED.json')), key=os.path.getmtime)
-    if not pols:
-        raise FactoryRefused('no ADOPTED safety policy in the store (the operator adopts one once)')
+    cand, rel, pol = _release_and_policy(store_root)
+    k, m = tool_paths(kubectl, modcache)
     return {'store': store_root, 'scope': scope, 'scope_path': scope_path, 'context': ctx, 'candidate': cand,
-            'release': rel, 'policy_path': pols[-1], 'policy': common.read_json(pols[-1]), 'lab_verify': v,
-            'image_repository': scope['runtime_image']['repository'], 'image_digest': scope['runtime_image']['digest']}
+            'release': rel, 'policy_path': pol, 'policy': common.read_json(pol), 'lab_verify': v,
+            'image_repository': scope['runtime_image']['repository'], 'image_digest': scope['runtime_image']['digest'],
+            'kubectl': k, 'modcache': m}
 
 
-def fresh_environment(ctx, out_path, kubectl='/usr/local/bin/kubectl'):
+def local_lab_context(store_root, home, now=None, tools=None, env=None, lab_cls=None, name=None, kubectl=None, modcache=None):
+    """C1: the Factory context of the ODYS-owned local cluster of an `odys local` home. The verified ownership of that cluster
+    takes the place of the human LAB-SCOPE, and nothing else changes: the operator store, its FACTORY_LAB release
+    authorization and its ADOPTED policy are lab_context's own (_release_and_policy), the cluster passes the Factory's own
+    verifier (lab_env.Lab.verify: the pinned three-node topology, the runtime image on every node, observability, the
+    ledger), and every episode still needs its own --authorize, the host gate, the seed lock, the guards and the verified
+    cleanup of run_family. Admitted only when all of these hold: this process's user owns the home and its kubeconfig,
+    which no one else can read, and KUBECONFIG is that file; neither STOP latch (the home's, the store's) exists; the
+    newest session of the home is in force, is for an odys-local cluster, and was issued for the Factory topology with a
+    runtime image (which, where the catalog binds the installed release, is the catalog's image); and the cluster that
+    the home's ledger recorded is the one there now (MANAGED). Never a cluster of any other name: an external or Factory
+    lab cluster keeps lab_context and its human scope. Raises FactoryRefused with a plain reason."""
+    from . import local_env
+    now = now or time.time()
+    env = os.environ if env is None else env
+    try:
+        name = local_env._local_name(name or local_env.DEFAULT_NAME)
+    except local_env.LocalRefused as e:
+        raise FactoryRefused(str(e))
+    p = local_env.home_paths(home)
+    for path, what, mask in ((p['home'], 'the local home', 0o022), (p['kubeconfig'], 'its kubeconfig', 0o077)):
+        try:
+            st = os.lstat(path)
+        except OSError as e:
+            raise FactoryRefused('%s %s: %s (`odys local up --topology factory` creates it)' % (what, path, e))
+        if os.path.islink(path) or st.st_uid != os.getuid():
+            raise FactoryRefused('%s %s must be owned by this user (uid %d), not a link' % (what, path, os.getuid()))
+        if st.st_mode & mask:
+            raise FactoryRefused('%s %s must be %s by no one else (mode %o)' % (what, path, 'writable' if mask == 0o022 else 'readable',
+                                                                               st.st_mode & 0o777))
+    if os.path.realpath(env.get('KUBECONFIG') or '') != os.path.realpath(p['kubeconfig']):
+        raise FactoryRefused('KUBECONFIG must be the local home\'s own kubeconfig %s (got %r)' % (p['kubeconfig'], env.get('KUBECONFIG')))
+    for stop in (p['stop'], store_mod.paths(store_root)['stop']):
+        if os.path.lexists(stop):
+            raise FactoryRefused('the STOP latch %s exists: nothing is admitted' % stop)
+    st = store_mod.problems(store_root)
+    if st:
+        raise FactoryRefused('operator store %s is not valid: %s' % (store_root, '; '.join(st)))
+    session, session_path = local_env.latest_session(home, name)
+    if not session:
+        raise FactoryRefused('no local session in %s (`odys local up --topology factory`)' % p['sessions'])
+    why = local_env.session_problems(session, name, now)
+    if why:
+        raise FactoryRefused('the local session %s is not in force: %s' % (session_path, '; '.join(why)))
+    if session.get('topology') != local_env.TOPOLOGY_FACTORY or session['cluster'].get('kind_config_sha256') != \
+            hashlib.sha256(local_env.factory_kind_config(name, session['limits']).encode()).hexdigest():
+        raise FactoryRefused('the local cluster is not the Factory\'s pinned three-node topology (%s): `odys local down`, then '
+                             '`odys local up --topology factory --runtime-image sha256:...`' % lab_env.KIND_CONFIG_SRC)
+    img = session.get('runtime_image') or {}
+    if img.get('repository') != lab_env.RUNTIME_REPOSITORY or not local_env.DIGEST_RE.match(str(img.get('digest') or '')):
+        raise FactoryRefused('the local session names no runtime image of %s' % lab_env.RUNTIME_REPOSITORY)
+    k, m = tools or tool_paths(kubectl, modcache)
+    try:
+        lab = (lab_cls or local_env.LocalLab)(home, session, kubectl=k)
+    except (local_env.LocalRefused, lab_env.LabRefused) as e:
+        raise FactoryRefused('not a local cluster: %s' % e)
+    v = lab.verify()
+    if v.get('status') != 'VERIFIED':
+        raise FactoryRefused('the local cluster does not verify as ODYS-owned and Factory-shaped: %s' % [
+            c for c in v['checks'] if c['status'] != 'PASS'])
+    cand, rel, pol = _release_and_policy(store_root)
+    b = catalog_bindings().get((cand.get('source') or {}).get('revision'))
+    if b and (b.get('runtime_image') or {}).get('digest') != img['digest']:
+        raise FactoryRefused('the local runtime image %s is not the catalog\'s image %s of release %s' % (
+            img['digest'][:19], str((b.get('runtime_image') or {}).get('digest'))[:19], cand['source']['revision'][:12]))
+    return {'store': store_root, 'scope': session, 'scope_path': session_path, 'context': session['cluster']['context'],
+            'candidate': cand, 'release': rel, 'policy_path': pol, 'policy': common.read_json(pol), 'lab_verify': v,
+            'image_repository': img['repository'], 'image_digest': img['digest'], 'kubectl': k, 'modcache': m,
+            'profile': 'LOCAL', 'local_home': p['home']}
+
+
+def fresh_environment(ctx, out_path, kubectl=KUBECTL_DEFAULT):
     """Read-only discovery with a temporary Prometheus port-forward (closed before any runner opens its own)."""
     pf = subprocess.Popen([kubectl, '--context', ctx, '-n', 'arena-observability', 'port-forward', 'svc/arena-prometheus',
                            '%d:9090' % PROM_PORT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -177,6 +302,14 @@ def process_lineage(pid=None, limit=12):
     return out
 
 
+def _scope_reference(lab):
+    """What stands behind the lab, for the audit record: the human LAB-SCOPE (relative to the store), or for the ODYS-owned
+    local cluster no lab scope and the local session record that local_lab_context verified (its path and content hash)."""
+    if lab.get('profile') == 'LOCAL':
+        return {'lab_scope': None, 'local_session': {'path': lab['scope_path'], 'content_sha256': lab['scope'].get('content_sha256')}}
+    return {'lab_scope': os.path.relpath(lab['scope_path'], lab['store'])}
+
+
 def lab_authority(lab, environment, spec_sha, seed, scope_text, argv, out_path, now=None, valid_s=None, provider_opt_in=None):
     """The command-invocation authority for exactly one spec/seed/cluster (0444). Honest about what it is."""
     now = now or time.time()
@@ -190,7 +323,7 @@ def lab_authority(lab, environment, spec_sha, seed, scope_text, argv, out_path, 
            'operator': getpass.getuser(), 'approved_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now)),
            'expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now + (valid_s or ep_max + AUTHORITY_SLACK_S))),
            'authority': {'kind': AUTHORITY_KIND, 'scope': scope_text, 'command': list(argv), 'tty': tty, 'pid': os.getpid(),
-                         'separate_human_review': False, 'lab_scope': os.path.relpath(lab['scope_path'], lab['store']),
+                         'separate_human_review': False, **_scope_reference(lab),
                          'release_approval': lab['release']['approval_rel'], 'policy': os.path.basename(lab['policy_path']),
                          'lineage': process_lineage(),
                          'note': 'issued by OS user %s running this command with --authorize on this Factory-owned disposable '
@@ -233,15 +366,14 @@ def plan_episode(lab, family, work, attempt, accept_balloon_risk, log=say, provi
     log('  %s' % g['reason'])
     os.makedirs(work, mode=0o700, exist_ok=True)
     if environment is None:
-        env = fresh_environment(lab['context'], os.path.join(work, 'environment.json'))
+        env = fresh_environment(lab['context'], os.path.join(work, 'environment.json'), kubectl=_kubectl(lab))
     else:
         # a suite plans every scenario against ONE discovery record: the campaign plan carries one environment and every
         # spec must bind it (campaign 20261111t180156z: four episodes refused 'the signed spec binds another environment record')
         env = environment
         common.write_once(os.path.join(work, 'environment.json'), env, mode=0o444)
     verify_authority_base(lab, env)
-    modcache = os.path.expanduser('~/factory-work/gomod-build')
-    exe, tree = planner.ensure_planner(lab['store'], lab['candidate']['source']['revision'], modcache)
+    exe, tree = planner.ensure_planner(lab['store'], lab['candidate']['source']['revision'], _modcache(lab))
     block = planner.world_block(lab['candidate'], lab['image_repository'], lab['image_digest'], preflight.DEFAULT_AUTHORITY)
     # the seed stream (SEED-STREAM-V1): the selected key is RESERVED for this plan before any input is written; the runner GO
     # consumes it (factory_episode.authorize_runner); a plan refused before its GO releases it
@@ -268,7 +400,7 @@ def _prepare_selected(lab, sel, block, env, work, attempt, accept_balloon_risk, 
     spec, targets = common.read_json(inputs['spec']), inputs['targets']
     allow = planner.bad_deploy_allow(sel, bad_image)
     _, plan = fe.prepare(lab['store'], env, spec, lab['release'], pol, targets, ep, sel['seed'], sel['world_bundle_sha256'],
-                         'http://127.0.0.1:%d' % PROM_PORT, os.path.join(lab['store'], 'runs', ep), '/usr/local/bin/kubectl',
+                         'http://127.0.0.1:%d' % PROM_PORT, os.path.join(lab['store'], 'runs', ep), _kubectl(lab),
                          inputs['min_running_containers'], scenario=inputs['scenario'], prometheus_portforward=fe._portforward('http://127.0.0.1:%d' % PROM_PORT),
                          provider_opt_in=opt, bad_deploy_allow=allow, experiment_options=inputs.get('experiment_options'),
                          experiment_options_sha256=inputs.get('experiment_options_sha256'), **cm.gate_kwargs(inputs))
@@ -582,7 +714,7 @@ def run_suite(lab, suite, argv, authorize, accept_balloon_risk, root, log=say, p
             common.write_once(it['bad_deploy_allow'], p['bad_deploy_allow'], mode=0o444)
         items.append(it)
     plan = {'schema': cm.PLAN_SCHEMA, 'campaign_id': cid, 'store': lab['store'], 'environment': os.path.join(prepared[0]['work'], 'environment.json'),
-            'profile': 'small-sparse', 'policy': lab['policy_path'], 'kubectl': '/usr/local/bin/kubectl',
+            'profile': 'small-sparse', 'policy': lab['policy_path'], 'kubectl': _kubectl(lab),
             'prometheus_url': 'http://127.0.0.1:%d' % PROM_PORT, 'prometheus_portforward': True,
             'release': {'candidate': lab['release']['candidate_path'], 'approval_rel': lab['release']['approval_rel'],
                         'bin_dir': lab['release']['bin_dir'], 'assurance': release_proof.ASSURANCE_FACTORY_LAB}, 'episodes': items}
@@ -612,8 +744,7 @@ def run_suite(lab, suite, argv, authorize, accept_balloon_risk, root, log=say, p
             # command and process lineage, not which person typed it; it is valid on this Factory-owned lab only
             'approver_is_human': False, 'approval_kind': AUTHORITY_KIND,
             'invocation': {'os_user': getpass.getuser(), 'command': list(argv), 'tty': tty, 'pid': os.getpid(),
-                           'lineage': process_lineage(), 'separate_human_review': False,
-                           'lab_scope': os.path.relpath(lab['scope_path'], lab['store'])},
+                           'lineage': process_lineage(), 'separate_human_review': False, **_scope_reference(lab)},
             'command': list(argv), 'campaign_plan_sha256': common.sha256_file(plan_path),
             'cluster': {'context': env['context'], 'uid': env['cluster']['uid']},
             'expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + valid_s)),
@@ -674,7 +805,7 @@ def run_suite(lab, suite, argv, authorize, accept_balloon_risk, root, log=say, p
 
 def scale_report(lab, root, accept_balloon_risk, log=say):
     """Read-only scale ladder (planner.scale_ladder): SCALE-LADDER.json and .md under the run root. Deploys nothing."""
-    exe, _ = planner.ensure_planner(lab['store'], lab['candidate']['source']['revision'], os.path.expanduser('~/factory-work/gomod-build'))
+    exe, _ = planner.ensure_planner(lab['store'], lab['candidate']['source']['revision'], _modcache(lab))
     block = planner.world_block(lab['candidate'], lab['image_repository'], lab['image_digest'], preflight.DEFAULT_AUTHORITY)
     uid = lab_env_uid(lab)
     # judge against the settled host, exactly as a run does: a transient balloon excursion is not the host's capacity
@@ -699,8 +830,9 @@ def scale_report(lab, root, accept_balloon_risk, log=say):
     return 0
 
 
-def lab_env_uid(lab, kubectl='/usr/local/bin/kubectl'):
+def lab_env_uid(lab, kubectl=None):
     """The lab cluster's kube-system UID (read-only), the seed-domain key of every candidate list."""
+    kubectl = kubectl or _kubectl(lab)
     p = subprocess.run([kubectl, '--context', lab['context'], 'get', 'namespace', 'kube-system', '-o', 'jsonpath={.metadata.uid}'],
                        capture_output=True, text=True, timeout=60)
     if p.returncode != 0 or not p.stdout.strip():
@@ -708,8 +840,9 @@ def lab_env_uid(lab, kubectl='/usr/local/bin/kubectl'):
     return p.stdout.strip()
 
 
-def lab_identity(lab, kubectl='/usr/local/bin/kubectl'):
+def lab_identity(lab, kubectl=None):
     """The values the F06 records must match: the pinned runtime image, the release revision and the lab's node names."""
+    kubectl = kubectl or _kubectl(lab)
     nodes = None
     try:
         p = subprocess.run([kubectl, '--context', lab['context'], 'get', 'nodes', '-o', 'jsonpath={.items[*].metadata.name}'],
@@ -724,7 +857,7 @@ def lab_identity(lab, kubectl='/usr/local/bin/kubectl'):
 def readiness_report(lab, root, accept_balloon_risk, provider_opt_in=None, log=say):
     """Read-only: every family and compound through the published rule in preview mode (held and refused ones included),
     with what governs it. Nothing executable is written: preview selections are refused by write_inputs."""
-    exe, _ = planner.ensure_planner(lab['store'], lab['candidate']['source']['revision'], os.path.expanduser('~/factory-work/gomod-build'))
+    exe, _ = planner.ensure_planner(lab['store'], lab['candidate']['source']['revision'], _modcache(lab))
     block = planner.world_block(lab['candidate'], lab['image_repository'], lab['image_digest'], preflight.DEFAULT_AUTHORITY)
     uid, ident = lab_env_uid(lab), lab_identity(lab)
     log('host gate: waiting for a settled host (balloon empty, memory and disk above the policy floors)...')
@@ -770,11 +903,12 @@ def _pid_alive(pid):
         return False
 
 
-def reconcile_escalation(lab, escalation_path, kubectl='/usr/local/bin/kubectl', now=None):
+def reconcile_escalation(lab, escalation_path, kubectl=None, now=None):
     """Independently re-verify a cleanup ESCALATION, read-only, and record the result in a SEPARATE write-once file
     <store>/reconciliations/<episode>-<UTC>.json. It never edits the escalation, the episode, its lifecycle verdict or the
     campaign status: the original CLEANUP_UNKNOWN stays the episode's classification; this record only states what was
     verified afterwards. RECONCILED_CLEAN needs every check, else NOT_RECONCILED."""
+    kubectl = kubectl or _kubectl(lab)
     esc = common.read_json(escalation_path)
     run_dir = os.path.dirname(os.path.abspath(escalation_path))
     ns = esc['namespace']
@@ -1001,6 +1135,50 @@ def launch_children_problem(children=None):
             '`set -o pipefail; odys factory ... 2>&1 | tee -a LOG`' % ', '.join('%d (%s)' % (pid, (cmd or '?')[:60]) for pid, cmd in live))
 
 
+INVOCATION_NAME = re.compile(r'^[0-9]{8}T[0-9]{6}Z(-[1-9][0-9]?)?$')
+INVOCATION_CLAIM = 'INVOCATION.json'   # <invocation dir>/INVOCATION.json: the one process that writes there (pid, parent pid)
+
+
+def invocation_dir(store_root, path=None, now=None):
+    """The new directory <store>/factory/<UTC>[-N] of one invocation, created exclusively (os.mkdir). A second invocation in the
+    same second gets <UTC>-1, then -2 .. -99 (they sort after <UTC>, so the newest stays last for latest_report); a hundredth is
+    refused. A named one (--invocation-dir) is the directory that `odys local run` created exclusively for this child (so no
+    Factory that allocates its own can take that name): an existing, empty directory of this user, mode 0700, not a link,
+    directly in <store>/factory with such a name. It is claimed once, by the exclusive INVOCATION.json naming this process
+    and its parent, before anything is written there; `odys local run` reads a RESULT.json only under its own child's claim."""
+    parent = os.path.join(store_root, 'factory')
+    os.makedirs(parent, mode=0o700, exist_ok=True)
+    if path is not None:
+        path = os.path.abspath(path)
+        if os.path.realpath(os.path.dirname(path)) != os.path.realpath(parent) or not INVOCATION_NAME.match(os.path.basename(path)):
+            raise FactoryRefused('--invocation-dir %s must be a <store>/factory/<UTC>[-N] directory of the store %s' % (path, store_root))
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            raise FactoryRefused('the invocation directory %s does not exist: its caller creates it' % path)
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+            raise FactoryRefused('the invocation directory %s must be a directory, not a link' % path)
+        if st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o700:
+            raise FactoryRefused('the invocation directory %s must be private to this user (mode 0700, owner uid %d)' % (path, os.getuid()))
+        if os.listdir(path):
+            raise FactoryRefused('the invocation directory %s is not empty: one invocation, one new directory' % path)
+        try:
+            common.write_once(os.path.join(path, INVOCATION_CLAIM), {'pid': os.getpid(), 'ppid': os.getppid(),
+                                                                      'claimed_at': common.utcnow()}, mode=0o444)
+        except FileExistsError:
+            raise FactoryRefused('the invocation directory %s was claimed by another invocation' % path)
+        return path
+    base = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(now))
+    for n in range(100):
+        d = os.path.join(parent, base + ('-%d' % n if n else ''))
+        try:
+            os.mkdir(d, 0o700)
+            return d
+        except FileExistsError:
+            continue
+    raise FactoryRefused('a hundred Factory invocations began in the second %s: refused, nothing was written' % base)
+
+
 def latest_report(store_root, campaign_dir=None):
     """Read-only: the newest (or the named) Factory invocation's RESULT, suite scorecard and per-episode scorecards."""
     roots = [campaign_dir] if campaign_dir else sorted(glob.glob(os.path.join(store_root, 'factory', '*', 'RESULT.json')), reverse=True)
@@ -1046,6 +1224,17 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     ap = argparse.ArgumentParser(prog='odys factory', description=__doc__.split('\n\n')[0])
     ap.add_argument('--store', default=os.path.expanduser('~/factory-store'))
+    ap.add_argument('--local-home', metavar='DIR',
+                    help='admit the verified ODYS-owned local cluster of this `odys local` home (its Factory-topology session) in '
+                         'place of a human LAB-SCOPE (local_lab_context); KUBECONFIG must be that home\'s kubeconfig. The release '
+                         'authorization, the adopted policy and --authorize are required exactly as on a Factory lab')
+    ap.add_argument('--local-name', metavar='NAME', help='with --local-home: the local cluster (odys-local or odys-local-<suffix>; '
+                                                         'default odys-local)')
+    ap.add_argument('--kubectl', metavar='PATH', help='absolute path of kubectl (default %s); verified' % KUBECTL_DEFAULT)
+    ap.add_argument('--modcache', metavar='DIR', help='Go module cache the planner is built from (default %s); verified' % MODCACHE_DEFAULT)
+    ap.add_argument('--invocation-dir', metavar='DIR',
+                    help='the <store>/factory/<UTC>[-N] directory that the caller created for this invocation (empty, 0700; '
+                         'claimed here, refused otherwise); default: the next free one of this second, created here')
     sub = ap.add_subparsers(dest='cmd', required=True)
     r = sub.add_parser('run', help='plan (and with --authorize run) one bounded episode of a fault family')
     r.add_argument('--family', required=True)
@@ -1112,9 +1301,14 @@ def main(argv=None):
             return 3
     try:
         ensure_docker(['factory'] + argv)
-        lab = lab_context(os.path.abspath(a.store))
-        say('lab: %s (Factory-owned, %s), release %s FACTORY_LAB, policy %s' % (
-            lab['context'], lab['lab_verify']['status'], lab['candidate']['release_id'], os.path.basename(lab['policy_path'])))
+        paths = {k: v for k, v in (('kubectl', a.kubectl), ('modcache', a.modcache)) if v}   # verified by the context (tool_paths)
+        if a.local_home:
+            lab = local_lab_context(os.path.abspath(a.store), os.path.abspath(a.local_home), name=a.local_name, **paths)
+        else:
+            lab = lab_context(os.path.abspath(a.store), **paths)
+        say('lab: %s (%s, %s), release %s FACTORY_LAB, policy %s' % (
+            lab['context'], 'ODYS-owned local cluster, no human lab scope' if lab.get('profile') == 'LOCAL' else 'Factory-owned',
+            lab['lab_verify']['status'], lab['candidate']['release_id'], os.path.basename(lab['policy_path'])))
         if a.cmd == 'reconcile':
             rec, path = reconcile_escalation(lab, a.escalation)
             for c in rec['checks']:
@@ -1149,8 +1343,7 @@ def main(argv=None):
                 h['mem_available_gib'], h['mem_total_gib'], 'present' if h['balloon_present'] else 'absent', h['balloon_now_gib'],
                 h['cpus'], hc.max_services(lab['policy'], lab['store'], host=h)))
             return 0
-        root = os.path.join(lab['store'], 'factory', time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()))
-        os.makedirs(root, mode=0o700)
+        root = invocation_dir(lab['store'], a.invocation_dir)
         if a.cmd == 'scale':
             return scale_report(lab, root, a.accept_balloon_risk)
         if a.cmd == 'readiness':

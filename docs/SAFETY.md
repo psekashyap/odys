@@ -11,7 +11,7 @@ limitation is stated next to it.
 |---|---|---|
 | Human operator | approve a release, a lab scope and a scenario budget; start a live run; stop everything | change a safety floor or guard rule without its own review |
 | `odys` entry point | read status, list scenarios, run checks, process sealed evidence, serve Mission Control | authorize, launch, or wrap any approval script |
-| `odys local` | create, bound and delete one kind cluster named `odys-local` that it owns | touch another cluster or kubeconfig; run an experiment; issue anything the Factory accepts as an approval |
+| `odys local` | create, bound and delete one kind cluster named `odys-local` that it owns; on your explicit `run --execute`, hand bounded Factory episodes to the Factory's own runner on that cluster | touch another cluster or kubeconfig; pass on any Factory option; issue anything the Factory accepts as a lab approval; enable remediation |
 | Arena executor | create one disposable world, inject the admitted fault, remove it, clean up, destroy the world | run a second world at the same time; accept a Brain recovery request in a Factory run |
 | Model streams | score Brain-safe views in SHADOW mode, or abstain | trigger anything; read the evaluator plane |
 | Brain | decide in OBSERVE or SHADOW mode, recommend at most one action | execute; read the evaluator plane |
@@ -221,8 +221,12 @@ tests (no container runtime was available for them), so no release has been buil
   (`factory_cli.lab_context`) and refuses a local session planted there (`lab_env.scope_problems`); both are tested.
 - The local commands accept only the cluster names `odys-local` and `odys-local-<suffix>`, use their own kubeconfig,
   and verify ownership by the recorded cluster UID before any change.
-- The local profile cannot start an experiment. When that is added, it needs its own reviewed admission path; it must
-  not reuse or relax the Factory's.
+- The local profile starts an experiment only on the operator's explicit `odys local run ... --execute`, through the
+  Factory's own runner and its own admission path for the owned cluster (`factory_cli.local_lab_context`): the human lab
+  scope is replaced by the verified ownership of that cluster (its recorded UID, loopback API, three nodes, runtime image,
+  own kubeconfig); the lab-authority record names the local session instead of a lab scope. The other checks are the
+  Factory's own and unchanged (release authorization, adopted policy, capacity, seed reservation, guard, STOP, verified
+  cleanup); the offline tests run them without doubles. An external or replaced cluster is refused.
 
 ## Experiment safety
 

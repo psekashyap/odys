@@ -15,12 +15,15 @@
 #      `setup` installs the git-ignored apps/odys-mission-control/web/node_modules.
 #   3. While a host hold file exists, nothing below starts except `help`, `status`, `lab`, `doctor --offline`,
 #      `scenarios`, `check --list`, `ui token | down | clean`, `security check` and `local status | run | down` (`local run`
-#      starts nothing).
+#      without --execute starts nothing; `local run --execute` is refused under a hold).
 # The exit status is the tool's. 64 is a usage error of odys itself, 9 a hold file, 2 a refusal to start.
 # There is no `authorize` and no `launch` here, on purpose: human approvals stay in the operator's separate lab
 # authorization procedure (human-only scripts, ops/factory/v2/operator/ where a checkout has them; not part of the public
-# v0.1 workflow), and a live campaign is started only by its operator (apps/odys-demo/live_campaign.py). `odys local`
-# reaches neither: its session record is not an approval, and the Factory does not accept it.
+# v0.1 workflow), and a live campaign is started only by its operator (apps/odys-demo/live_campaign.py). odys never passes
+# the Factory's authorization flag itself. The one execution it offers is your explicit request on the cluster that odys created and owns:
+# `odys local run <SCENARIO>|--all --execute` runs bounded Factory episodes, one at a time, on the Factory-topology local
+# cluster, each admitted by the Factory itself (release authorization, adopted policy, capacity, guard, STOP, verified
+# cleanup). Its session record is not a lab approval, an external cluster cannot use it, and it enables no remediation.
 #
 # Start here (no Factory, lab, authorization, key, research data or network after setup)
 #   odys setup [--check] [--offline] [--models] [--json]
@@ -31,18 +34,30 @@
 #                                  evaluator at http://127.0.0.2:8741 (`odys ui token`; the defaults of ODYS_BRAIN_ADDR and
 #                                  ODYS_EVAL_ADDR); stop with `odys ui down`
 #   odys local up [--cpus N] [--memory-gib N] [--max-pods N] [--min-free-disk-gib N] [--ttl-hours N] [--no-observability] [--json]
+#   odys local up --topology factory --runtime-image sha256:<ID> [--cpus N] ...   (the Factory's pinned three-node topology)
 #   odys local status [--cost-rates FILE] [--json]
 #   odys local run <SCENARIO> [--seed N [--reuse-seed]] [--json]
 #   odys local run --all [--json]
+#   odys local run <SCENARIO> --execute [--provider-opt-in NAME] [--kubectl PATH] [--modcache DIR] [--json]
+#   odys local run --all --execute [--provider-opt-in NAME] [--kubectl PATH] [--modcache DIR] [--json]
+#                                  your explicit request for a bounded execution: each scenario the local profile offers
+#                                  (F01, F03, F05; F07-F09 only with --provider-opt-in YOURNAME) as one Factory episode
+#                                  through the Factory's own runner (run_family), one at a time, on the Factory-topology
+#                                  local cluster and the store in use. Each episode is admitted by the Factory itself
+#                                  (release authorization, adopted policy, capacity, guard, STOP, verified cleanup) and
+#                                  re-checked here before it starts; the first one that is not a VALID_EPISODE with CLEAN
+#                                  cleanup, a STOP or a Ctrl-C (the running episode still cleans up) ends the run. With
+#                                  --all every scenario it does not offer is named with its gate. Exit 0 complete,
+#                                  2 refused, 3 an episode failed, 130 interrupted. Remediation stays off (LIVE_CLOSED)
 #   odys local down [--json]
 #   odys local rbac --policy FILE --policy-sha256 SHA256 [--json]
 #                                  the LOCAL development environment: one disposable kind cluster that odys creates, owns
 #                                  and bounds (odys-local; CPU, memory and pod caps; its own kubeconfig under
 #                                  ODYS_LOCAL_HOME, never ~/.kube/config). `up` is your request for it: it needs Docker, kind
 #                                  and kubectl and no approval record, and it never touches a cluster it did not create.
-#                                  `run` plans a scenario: it gives it a seed by itself (or takes --seed N to repeat a
-#                                  world), records the plan, and says why it goes no further: today no scenario can be
-#                                  executed, so it starts nothing and exits 5. OBSERVE mode; remediation stays off.
+#                                  `run` without --execute plans a scenario: it gives it a seed by itself (or takes --seed N
+#                                  to repeat a world), records the plan, says what stands in the way, starts nothing and
+#                                  exits 5. `run --execute`: above. OBSERVE mode; remediation stays off.
 #                                  `down` deletes the cluster after verifying that odys created it (docs/LOCAL.md).
 #                                  `status` keeps apart the configured caps, the observed run time, an ESTIMATED cost (only
 #                                  with operator unit rates, --cost-rates FILE: odys.cost-rates.v1; never a bill) and the
@@ -265,7 +280,9 @@ case "$cmd" in
     sub=${1:-}
     [ "$#" -gt 0 ] && shift
     case "$sub" in
-      up) take "local up" --cpus:val --memory-gib:val --max-pods:val --min-free-disk-gib:val --ttl-hours:val --no-observability --json -- "$@" ;;
+      up)
+        take "local up" --cpus:val --memory-gib:val --max-pods:val --min-free-disk-gib:val --ttl-hours:val --no-observability \
+          --topology:val --runtime-image:val --json -- "$@" ;;
       status) take "local status" --cost-rates:in --json -- "$@" ;;
       down) take "local down" --json -- "$@" ;;
       rbac)
@@ -279,17 +296,35 @@ case "$cmd" in
           scen=("$1")
           shift
         fi
-        take "local run" --all --seed:val --reuse-seed --json -- "$@" ;;
+        take "local run" --all --seed:val --reuse-seed --execute --provider-opt-in:val --kubectl:val --modcache:val --json -- "$@"
+        if gave --execute; then
+          # your explicit request for the bounded local execution: through the Factory's own runner, on the store in use, one
+          # episode at a time. odys passes no Factory authorization flag of any spelling; odys_local.py asks local_env.execute,
+          # which adds it to its own fixed Factory argv only after its checks, and the Factory admits each episode again
+          if [ "${#scen[@]}" -eq 1 ]; then gave --all && die "local run --execute takes one scenario or --all"; else gave --all || die "local run --execute needs a scenario or --all"; fi
+          gave --seed || gave --reuse-seed && die "local run --execute takes no seed: the Factory's planner reserves one"
+          for i in "${!ARGS[@]}"; do
+            if [ "${ARGS[$i]}" = --provider-opt-in ]; then
+              [[ "${ARGS[$((i + 1))]}" =~ ^[a-z][a-z0-9._-]{0,63}$ ]] || die "local run: --provider-opt-in needs an operator name"
+            fi
+          done
+          ARGS+=(--store "$STORE")
+        else
+          for o in --provider-opt-in --kubectl --modcache; do
+            gave "$o" && die "local run: $o goes with --execute (the bounded execution through the Factory)"
+          done
+        fi ;;
       *) die "local needs one of: up, status, run, down, rbac" ;;
     esac
     # the local home holds the kubeconfig and the ledger of the local cluster: never inside a store, a checkout or recorded outputs
     xdg=${XDG_STATE_HOME:-$HOME/.local/state}
     outside "local: the local home (ODYS_LOCAL_HOME)" "${ODYS_LOCAL_HOME:-$xdg/odys/local}"
     export ODYS_LOCAL_HOME=$PLACE
-    # `up` changes the host (a cluster, images) and `rbac` the local cluster: not under a hold. The other three are read-only
-    # or remove what odys owns. Not under the watchdog: a cluster creation that is stopped half-way leaves what `up` would
+    # `up` changes the host (a cluster, images), `rbac` and `run --execute` the local cluster: not under a hold. The others are
+    # read-only, plan, or remove what odys owns. Not under the watchdog: a cluster creation that is stopped half-way leaves what `up` would
     # otherwise roll back.
     case "$sub" in up | rbac) no_hold ;; esac
+    if [ "$sub" = run ] && gave --execute; then no_hold; fi     # an execution changes the cluster: not under a hold
     if [ "$sub" = run ]; then exec "$PY" -I -B "$DEMO/odys_local.py" run ${scen[@]+"${scen[@]}"} ${ARGS[@]+"${ARGS[@]}"}; fi
     exec "$PY" -I -B "$DEMO/odys_local.py" "$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
   lab)
