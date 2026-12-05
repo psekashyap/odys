@@ -1,6 +1,6 @@
 {
  "schema": "odys.check.manifest.v1",
- "about": "The items of `odys check`. Tier A: run after every completed checkpoint. Budgets, profiles and declarations are described in docs/DEVELOPMENT.md. An item that cannot meet the budget is moved to tier B or C by name there; it is never dropped silently. Items that share a `mutex` never run at the same time: the D1 tests start the real launch wrappers under their own names, and the runner and integration tests refuse to start while a process with such a name exists.",
+ "about": "The items of `odys check`. Tier A: run after every completed checkpoint. Budgets, profiles and declarations are described in docs/DEVELOPMENT.md. An item that cannot meet the budget is moved to tier B or C by name there; it is never dropped silently. Items that share a `mutex` never run at the same time: the D1 tests start the real launch wrappers under their own names, the factory-contracts tests of `./odys run` start real `cli.py factory` children, and the runner, status and integration tests refuse to start (or report a busy host) while a process with such a name exists.",
  "budget_s": 300,
  "jobs": 4,
  "profiles": {"vm": {"exclude": {"models-formula-agreement": "parses the protected Day 9 custody features CSV, private research data outside the repository: run it with --only on a host that holds that file", "models-training-source-fixtures": "reads the Day 9 training-source fixtures (projections of the protected Day 9 raw inputs, outside the repository): run it with --only on a host that holds them"}}, "ci": {"budget_s": 1200, "budget_note": "a hosted runner, not the development VM: unmeasured until the workflow has run once; the 300 s target is the VM's", "exclude": {"models-formula-agreement": "needs the custody features CSV, which is not in the repository", "models-training-source-fixtures": "needs the 5 s training-source fixtures, which are not in the repository", "models-formula-shadow-host": "needs the exact pinned M5 runtime of the development VM, the sealed Factory 5 s pack and the reference package, none of which a hosted runner has; the portable formula-stream gate tests run in models-formula-shadow"}},
@@ -8,7 +8,8 @@
    "budget_s": 2400,
    "budget_note": "measured on a loaded development VM (2026-11-26): arena-go alone 1561 s (internal/episodeharness about 880 s and internal/factory/campaign about 280 s at -p 2), the other items 295 s on 3 workers, run beside it; the vm target of 300 s does not hold with the arena module. A published export (one commit, no history, no remote, no private evidence): the vm items plus the arena module, with what needs the private lab evidence, the lab store, the research data or the Git history declared UNAVAILABLE by exact test, each with its reason; never counted as passed",
    "replace": {
-    "models-contract": {"requires": []}},
+    "models-contract": {"requires": []},
+    "models-formula-parity": {"requires": []}},
    "add": [
     {"id": "arena-go", "title": "The frozen arena module (the release-pinned executor): every Go package, under the refusing kubectl, docker and kind stand-ins, each package with a 30 min timeout (export profile only; docs/DEVELOPMENT.md)", "timeout_s": 3600, "requires": [{"exe": "go", "why": "the Go toolchain; arena/go.mod asks for 1.22 or newer, and with GOPROXY=off its modules must already be in the module cache"}], "commands": [{"go_test": ["-timeout", "30m", "./..."], "cwd": "arena"}], "declared_skips": {"count": 59, "why": "opt-in tests that skip themselves unless their inputs are supplied (the runner counts skipped subtests too): 40 tests need recorded or sealed lab evidence or operator-supplied files (DC_*, Q01_*, C14_NR_*, D9_LW*, R2*, K6C, B10 and DEF025 inputs, sealed q01c roots and signed records), 18 need live services (Kafka, RabbitMQ, Postgres, Redis, MinIO, live namespaces, a Prometheus), 1 is a helper process"}}],
    "unavailable": {
@@ -130,6 +131,7 @@
    "id": "factory-contracts",
    "title": "Factory control-plane contracts: the odys spine, safety policy, admission, lifecycle, campaign, route, guard, preflight, doctor",
    "timeout_s": 150,
+   "mutex": "campaign-process-names",
    "commands": [
     {"unittest": "ops/factory/v2/tests/test_v2_safety_policy.py"},
     {"unittest": "ops/factory/v2/tests/test_odys_spine.py"},
