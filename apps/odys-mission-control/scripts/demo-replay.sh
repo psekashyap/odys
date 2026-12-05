@@ -184,10 +184,25 @@ up_with() {
     [[ -z "${ODYS_HEAVY_LOCK:-}" || "$(dirname "$lock")" -ef "$HOME/odys-work" || "$(dirname "$lock")" == "$HOME/odys-work" ]] || { echo "demo-replay.sh: the directory of ODYS_HEAVY_LOCK ($(dirname "$lock")) does not exist: create it (mkdir -m 700 DIR), or unset ODYS_HEAVY_LOCK" >&2; exit 2; }
     mkdir -p -m 700 "$(dirname "$lock")"
   fi
+  # the one approvals root (governance.py approvals-root): the Brain server lists it and, for this session, approves or
+  # denies through `odys approve|deny`, exactly where the CLI writes
+  if [[ -z "${ODYS_APPROVALS_DIR:-}" ]]; then
+    ODYS_APPROVALS_DIR="$("${ODYS_PYTHON:-python3}" -I -B "$here/../../ops/factory/v2/governance.py" approvals-root)" ||
+      { echo "demo-replay.sh: the approvals root could not be resolved (governance.py approvals-root)" >&2; exit 2; }
+  fi
+  export ODYS_APPROVALS_DIR
   ODYS_RECORDS="$records" ODYS_GOVERNANCE="$gov" ODYS_EVAL_RECORDS="$evalrec" ODYS_SCIENCE_RECORDS="$sci" ODYS_REPLAY_INDEX="$*" \
     flock -o "$lock" nice -n 10 "$here/scripts/dev.sh" up
+  # the random per-session token of approve/deny, written by the Brain server (0600) and printed only in this URL
+  local token=""
+  [[ ! -f "$ODYS_STATE/brain-approval.token" ]] || token="$(tr -dc '0-9a-f' <"$ODYS_STATE/brain-approval.token")"
   echo
-  echo "Open http://${ODYS_BRAIN_ADDR:-127.0.0.1:8740}/?view=replay   (Brain-safe: no evaluator data)"
+  if [[ ${#token} -eq 64 ]]; then
+    echo "Open http://${ODYS_BRAIN_ADDR:-127.0.0.1:8740}/?view=replay&token=$token"
+    echo "     (Brain-safe: no evaluator data. The token lets this browser session approve or deny HIGH actions: keep the URL private)"
+  else
+    echo "Open http://${ODYS_BRAIN_ADDR:-127.0.0.1:8740}/?view=replay   (Brain-safe: no evaluator data; approvals are decided with 'odys approve|deny')"
+  fi
   echo "     http://${ODYS_EVAL_ADDR:-127.0.0.2:8741}/?view=replay   (evaluator: run './odys ui token' and paste the token)"
   echo "Server logs and refusals: $ODYS_STATE/brain.log, $ODYS_STATE/eval.log ('clean' stops, copies them and removes the state)"
 }
