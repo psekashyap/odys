@@ -51,10 +51,16 @@
 #                                  running one stops and cleans up. Remove the latch file to continue
 #   odys down [--cluster I] [--json]
 #                                  delete the cluster(s) after verifying that odys created them
-#   odys rbac --policy FILE --policy-sha256 SHA256 [--cluster I] [--json]
-#                                  the remediation executor's least-privilege RBAC of an adopted policy on cluster I
-#   odys approve <DECISION> | deny <DECISION> | pending [<DECISION>]
-#                                  a remediation decision waiting for a human: ops/factory/v2/governance.py
+#   odys rbac --namespace arena-<world> [--postgres DEPLOYMENT] [--policy FILE] [--cluster I] [--json]
+#                                  the remediation executor's least-privilege RBAC for one world namespace on cluster I
+#                                  (local_env.world_rbac; `odys run` applies it itself to each world it creates). Rerun it
+#                                  after a restart: the postgres pod name changes. --policy: the remediation policy file
+#                                  (default ops/factory/v2/policy/remediation-policy.json)
+#   odys pending [--approvals DIR]
+#   odys approve <DECISION_HASH> [--reason TEXT] [--approvals DIR]
+#   odys deny <DECISION_HASH> [--reason TEXT] [--approvals DIR]
+#                                  a high-risk remediation decision waiting for a person (`odys run --approve-high auto`
+#                                  decides them itself): ops/factory/v2/governance.py
 #   odys ui [up <post-seal dir> | synthetic | token | down | clean]
 #                                  Mission Control, loopback only (bare `odys ui` is `odys ui synthetic`)
 #   odys demo                      Mission Control on the labelled synthetic records (`odys ui synthetic`)
@@ -79,15 +85,13 @@
 #   odys evaluate models --scores DIR --target SERVICE --applied-at TIME --removed-at TIME [--out FILE]
 #   odys evaluate replay --recorded DIR --replay DIR [--out FILE]
 #   odys report --ledger LEDGER [--root DIR] [--requalification INDEX] [--out-md FILE] [--out-json FILE]
-#   odys govern --state NEWDIR --decision DECISION.json [--trace TRACE.json] [--approval REF] [--config FILE]
+#   odys govern --state NEWDIR --decision DECISION.json [--trace TRACE.json] [--approve-high manual|auto]
+#               [--approvals DIR] [--config FILE]
 #   odys govern operations --state DIR --out NEWDIR
 #   odys govern outcome --state DIR --decision FILE --config FILE --connector-state DIR --connector-config FILE
 #                       --stage-dir DIR --eval-dir DIR
 #   odys learn export --state DIR --decisions DIR [--evaluations DIR] --out NEWDIR
 #   odys learn recommend --episodes DIR --out NEWFILE [--min-samples N]
-#   odys policy draft --delegation FILE --decision-ref REF --decision-text FILE --body FILE --out NEWFILE
-#   odys policy adopt --draft FILE --review FILE --out-dir DIR
-#   odys policy check --policy FILE [--sha256 SHA] [--rbac-out NEWFILE]
 # Checks
 #   odys check [--list] [--only ID,ID] [--profile vm|ci|export] [--jobs N] [--out DIR] [--manifest NAME.json]
 #                                  the offline product check (docs/DEVELOPMENT.md); a manifest is chosen by name in tools/check/
@@ -201,6 +205,13 @@ take() {
   done
 }
 gave() { case "$SEEN" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+approvals_env() {   # --approvals DIR (judged by take as a written path) is handed to governance.py as ODYS_APPROVALS_DIR
+  local i out=()
+  for ((i = 0; i < ${#ARGS[@]}; i++)); do
+    if [ "${ARGS[$i]}" = --approvals ]; then export ODYS_APPROVALS_DIR="${ARGS[$((i + 1))]}"; i=$((i + 1)); else out+=("${ARGS[$i]}"); fi
+  done
+  ARGS=(${out[@]+"${out[@]}"})
+}
 arg() {       # arg --name: the value given for --name (empty when not given)
   local i
   for i in "${!ARGS[@]}"; do
@@ -241,8 +252,8 @@ case "$cmd" in
       stop) take stop --cluster:val --json -- "$@" ;;
       down) take down --cluster:val --json -- "$@" ;;
       rbac)
-        take rbac --policy:in --policy-sha256:val --cluster:val --json -- "$@"
-        gave --policy && gave --policy-sha256 || die "rbac needs --policy FILE and --policy-sha256 SHA256 (an adopted remediation policy and its pinned content_sha256)" ;;
+        take rbac --namespace:val --postgres:val --policy:in --cluster:val --json -- "$@"
+        gave --namespace || die "rbac needs --namespace arena-<world> (the world namespace the executor may act in)" ;;
       run)
         # one scenario name, or --all
         scen=()
@@ -262,17 +273,20 @@ case "$cmd" in
     if [ "$cmd" = run ]; then exec "$PY" -I -B "$DEMO/odys_local.py" run ${scen[@]+"${scen[@]}"} ${ARGS[@]+"${ARGS[@]}"}; fi
     exec "$PY" -I -B "$DEMO/odys_local.py" "$cmd" ${ARGS[@]+"${ARGS[@]}"} ;;
   approve | deny | pending)
-    # a remediation decision waiting for a human (governance.py owns the decision record and its rules)
-    if [ "$cmd" = pending ]; then
-      [ "$#" -le 1 ] || die "pending takes at most one decision id"
+    # a high-risk remediation decision waiting for a person (governance.py owns the decision record and its rules)
+    hash=()
+    if [ "$cmd" != pending ]; then
+      [ "$#" -ge 1 ] && [ "${1#-}" = "$1" ] || die "$cmd needs a decision hash (see: odys pending)"
+      [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$ ]] || die "$cmd: '$1' is not a decision hash"
+      hash=("$1")
+      shift
+      take "$cmd" --reason:val --approvals:out -- "$@"
     else
-      [ "$#" -eq 1 ] || die "$cmd needs exactly one decision id (see: odys pending)"
+      take pending --approvals:out -- "$@"
     fi
-    if [ "$#" -eq 1 ]; then
-      [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$ ]] || die "$cmd: '$1' is not a decision id"
-    fi
+    approvals_env
     export ODYS_FACTORY_STORE="$STORE"
-    exec "$PY" -I -B "$REPO/ops/factory/v2/governance.py" "$cmd" "$@" ;;
+    exec "$PY" -I -B "$REPO/ops/factory/v2/governance.py" "$cmd" ${hash[@]+"${hash[@]}"} ${ARGS[@]+"${ARGS[@]}"} ;;
   local | lab | plan)
     die "'$cmd' was removed: odys up, odys run <SCENARIO>|--all, odys status, odys stop, odys down (see: odys help)" ;;
   package)
@@ -386,7 +400,9 @@ case "$cmd" in
         exec "$PY" -I -B "$REPO/ops/factory/v2/governance.py" outcome ${ARGS[@]+"${ARGS[@]}"} ;;
     esac
     # governance.py appends to the ledger of an existing state. Here every verdict starts a new state, in a place of its own.
-    take govern --state:new --decision:in --trace:in --approval:val --config:in -- "$@"
+    take govern --state:new --decision:in --trace:in --approve-high:val --approvals:out --config:in -- "$@"
+    case "$(arg --approve-high)" in '' | manual | auto) ;; *) die "govern: --approve-high is manual or auto" ;; esac
+    approvals_env
     held "$PY" -I -B "$REPO/ops/factory/v2/governance.py" govern ${ARGS[@]+"${ARGS[@]}"} ;;
   learn)
     sub=${1:-}
@@ -398,16 +414,7 @@ case "$cmd" in
     esac
     held "$PY" -I -B "$REPO/ops/factory/v2/learning.py" "$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
   policy)
-    sub=${1:-}
-    [ "$#" -gt 0 ] && shift
-    case "$sub" in
-      draft) take "policy draft" --delegation:in --decision-ref:val --decision-text:in --body:in --out:new -- "$@" ;;
-      adopt) take "policy adopt" --draft:in --review:in --out-dir:out -- "$@" ;;
-      check) take "policy check" --policy:in --sha256:val --rbac-out:new -- "$@" ;;
-      *) die "policy needs one of: draft, adopt, check" ;;
-    esac
-    no_hold
-    exec "$PY" -I -B "$REPO/ops/factory/v2/governance.py" "policy-$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
+    die "'policy' was removed: the remediation policy is a plain file you edit (ops/factory/v2/policy/remediation-policy.json, or ODYS_REMEDIATION_POLICY); nothing drafts or adopts it" ;;
   ui)
     script="$REPO/apps/odys-mission-control/scripts/demo-replay.sh"
     sub=${1:-synthetic}

@@ -8,7 +8,7 @@
     odys cluster-status [--cluster I] [--json]
     odys stop [--cluster I] [--json]
     odys down [--cluster I] [--json]
-    odys rbac --policy FILE --policy-sha256 SHA256 [--cluster I] [--json]
+    odys rbac --namespace arena-<world> [--postgres DEPLOYMENT] [--policy FILE] [--cluster I] [--json]
 
 `up` creates (or adopts again, when this tool's ledger recorded it) N bounded, disposable kind clusters with the Factory's
 pinned three-node topology, the runtime image of the build of this checkout (`odys setup`), the execution caps and the
@@ -19,13 +19,16 @@ its own Prometheus port, 19092 + i. It never reads or changes ~/.kube/config and
 `run` runs each scenario as one Factory episode through the Factory's own runner, one at a time, on cluster I (default 0):
 the Factory plans the world for --profile (default small-sparse) from the discovered cluster capacity, admits it, runs it
 under the guard and verifies its cleanup. F06 and IC-1 first get their bad-deploy image built, loaded and verified.
---mode (default observe) and --approve-high are handed to the remediation side as $ODYS_MODE and $ODYS_APPROVE_HIGH.
+--mode (default observe) and --approve-high are handed to the remediation side as $ODYS_REMEDIATION_MODE and
+$ODYS_APPROVE_HIGH (ODYS_APPROVALS_DIR and ODYS_REMEDIATION_POLICY, when set, are inherited).
 --plan-only stops each scenario at its verified plan. The 14 scenarios: F01-F09, DC-1v2, DC-2v2, IC-1, IC-2v2, QW-1v2.
 
 `stop` sets the STOP latch of cluster I (or of every recorded cluster): every check before an episode refuses, and a
 running episode stops and cleans up. Remove the latch file to continue. `down` deletes the cluster(s) after verifying
-that odys created them. `rbac` gives the remediation connector's executor exactly the permissions of an ADOPTED
-remediation policy on cluster I (local_env.rbac) and checks them.
+that odys created them. `rbac` gives the remediation executor's service account its least-privilege permissions in one
+world namespace of cluster I (local_env.world_rbac: the remediation policy file, default
+ops/factory/v2/policy/remediation-policy.json, and the world's postgres deployment) and checks them. Rerun it after a
+restart: the postgres pod name changes.
 
 With --json exactly one JSON document goes to stdout, also for a refusal ({"status": "REFUSED", "reason": ...}).
 Exit: 0 done | 2 refused | 3 a prerequisite is missing or an episode failed | 64 usage | 130 interrupted.
@@ -76,8 +79,9 @@ def parser():
     r.add_argument('--kubectl')
     r.add_argument('--modcache')
     rb = sub.add_parser('rbac', allow_abbrev=False)
-    rb.add_argument('--policy', required=True)
-    rb.add_argument('--policy-sha256', required=True)
+    rb.add_argument('--namespace', required=True, help='the world namespace, arena-<world>')
+    rb.add_argument('--postgres', help="the world's postgres deployment")
+    rb.add_argument('--policy', help='the remediation policy file (default: ODYS_REMEDIATION_POLICY or the committed one)')
     st = sub.add_parser('cluster-status', allow_abbrev=False)
     st.add_argument('--cost-rates', help='operator unit rates (odys.cost-rates.v1) for an estimated cost; never a bill')
     sc = sub.add_parser('scenarios', allow_abbrev=False)
@@ -123,12 +127,12 @@ def _human(cmd, out):
                       '  images      %d provider images loaded' % len(o.get('provider_images') or [])]
         lines.append('Next: `odys run <scenario>` or `odys run --all` (`odys scenarios`), `odys status`, `odys down`.')
     elif cmd == 'rbac':
-        lines.append('Executor RBAC on %s: %s (executor %s, mode %s)' % (out['cluster'], out['status'], 'enabled' if out['executor_enabled'] else 'off', out['mode']))
-        lines += ['  policy      sha256 %s' % out['policy_sha256'], '  manifest    %s' % out['manifest'],
-                  '  identity    %s' % out['service_account'], '  namespaces  %s' % ', '.join(out['namespaces'])]
-        bad = [c for c in out['checks'] if c['result'] != c['expect']]
+        lines.append('Executor RBAC on %s, namespace %s: %s' % (out.get('cluster'), out.get('namespace'), out.get('status')))
+        lines += ['  %-11s %s' % (k, out[k]) for k in ('policy', 'manifest', 'service_account', 'postgres') if out.get(k)]
+        bad = [c for c in out.get('checks') or [] if c.get('result') != c.get('expect')]
         lines += ['  FAIL        can-i %s: %s, expected %s' % (' '.join(c['argv'][2:]), c['result'], c['expect']) for c in bad]
-        lines.append('  checks      %d of %d as expected (granted verbs allowed, others denied)' % (len(out['checks']) - len(bad), len(out['checks'])))
+        n = len(out.get('checks') or [])
+        lines.append('  checks      %d of %d as expected (granted verbs allowed, others denied)' % (n - len(bad), n))
     elif cmd == 'run':
         lines.append('%s: %s on %s through the Factory, profile %s, mode %s%s, store %s%s' % (
             out['status'], 'plan only' if out['execution'] == 'PLAN_ONLY' else 'bounded episodes', out['cluster'], out['profile'],
@@ -244,12 +248,12 @@ def main(argv=None):
                                     prom_port=sl['prom_port'], tools=tools)
             code = EXECUTE_EXIT.get(out['status'], 3)
         elif a.cmd == 'rbac':
-            if not os.path.isfile(a.policy):
-                return refuse('rbac: --policy %s is not a file (the ADOPTED remediation policy)' % a.policy, 64)
-            if not re.fullmatch(r'[0-9a-f]{64}', a.policy_sha256):
-                return refuse('rbac: --policy-sha256 must be the 64 lowercase hex digits of the policy\'s content_sha256', 64)
+            if not re.fullmatch(r'arena-[a-z0-9]([a-z0-9-]{0,55}[a-z0-9])?', a.namespace):
+                return refuse('rbac: --namespace %s is not a world namespace (arena-<world>)' % a.namespace, 64)
+            if a.policy is not None and not os.path.isfile(a.policy):
+                return refuse('rbac: --policy %s is not a file (the remediation policy)' % a.policy, 64)
             sl = _slots(base, a.cluster or 0)[0]
-            out = local_env.rbac(sl['home'], a.policy, a.policy_sha256, sl['name'])
+            out = local_env.world_rbac(sl['home'], a.namespace, sl['name'], postgres=a.postgres, policy_path=a.policy)
             code = local_env.EXIT_OK if out['status'] == 'VERIFIED' else local_env.EXIT_REFUSED
         elif a.cmd == 'stop':
             out, code = {'schema': local_env.SCHEMA + '.stop', 'latches': set_stop(_slots(base, a.cluster))}, local_env.EXIT_OK

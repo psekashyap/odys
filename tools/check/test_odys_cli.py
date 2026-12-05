@@ -4,9 +4,10 @@ kind, helm, sg and sudo are replaced by shims that record the call and fail, and
     python3 -I -B tools/check/test_odys_cli.py
 
 These tests hold five things. Every command reaches the tool it names, with its exit status passed through. There is no
-path from `odys` to an authorized launch. Nothing reaches a tool unless it is spelled out in `odys`: no abbreviation, no
-unlisted option. No output named by the caller lands in a Factory store, this repository or recorded outputs. And under
-a host hold, nothing starts that computes.
+approval step and no option that asks for one: `odys run` is the request, and the removed options and commands are usage
+errors. Nothing reaches a tool unless it is spelled out in `odys`: no abbreviation, no unlisted option. No output named by
+the caller lands in a Factory store, this repository or recorded outputs. And under a host hold, nothing starts that
+changes a cluster or computes.
 """
 import fcntl
 import json
@@ -40,8 +41,9 @@ class Cli(unittest.TestCase):
                         ODYS_FACTORY_STORE=self.store, HOLD_FILES=os.path.join(self.d, 'no-hold'), ODYS_HEAVY_LOCK=os.path.join(self.d, 'no-heavy-lock'),
                         ODYS_REPLAY_ROOT=os.path.join(self.d, 'replay'), ODYS_REQUALIFY_ROOT=os.path.join(self.d, 'requalify'),
                         ODYS_DEMO_HOME=os.path.join(self.d, 'demo'), ODYS_STATE=os.path.join(self.d, 'mc-state'),
-                        ODYS_LOCAL_HOME=os.path.join(self.d, 'local-home'))
-        for k in ('ODYS_FACTORY_SG', 'ODYS_FACTORY_OPS', 'ARENA_BRAIN_PLANE_5S', 'HOLD_DOCKER_ANCESTOR', 'SHELLOPTS'):
+                        ODYS_LOCAL_HOME=os.path.join(self.d, 'local-home'), ODYS_BUILD_HOME=os.path.join(self.d, 'build-home'))
+        for k in ('ODYS_FACTORY_SG', 'ODYS_FACTORY_OPS', 'ARENA_BRAIN_PLANE_5S', 'HOLD_DOCKER_ANCESTOR', 'SHELLOPTS', 'ODYS_PYTHON', 'ODYS_MODELS_PYTHON',
+                  'ODYS_SAFETY_POLICY'):
             self.env.pop(k, None)
 
     def tearDown(self):
@@ -61,9 +63,9 @@ class Cli(unittest.TestCase):
             return f.read().splitlines()
 
     def init_store(self):
-        """A valid, empty Factory store, made by the Factory's own `store init`: no scope, no release, no authorization."""
-        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'ops', 'factory', 'v2', 'cli.py'), 'store', 'init', self.store,
-                            '--operator', 'synthetic-operator'], capture_output=True, text=True, env=self.env)
+        """A valid, empty Factory store, made by the Factory's own `store init`."""
+        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'ops', 'factory', 'v2', 'cli.py'), 'store', 'init', self.store],
+                           capture_output=True, text=True, env=self.env)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
 
     def listing(self, root=None):
@@ -78,161 +80,295 @@ class Cli(unittest.TestCase):
         time.sleep(0.3)
         return p
 
-    # ------------------------------------------------------------------------------------------------ the local environment
-    def test_local_run_starts_nothing_and_reports_the_blockers_of_all_fourteen_scenarios(self):
-        rc, out = self.odys('local', 'run', '--all', '--json')
-        self.assertEqual(rc, 5, out)                                           # blocked: not available in this checkout
-        r = json.loads(out)
-        self.assertEqual((r['status'], r['executed'], len(r['scenarios'])), ('BLOCKED', 0, 14))
-        self.assertEqual(r['counts']['BLOCKED_BY_DEPENDENCY'], 14)
-        self.assertEqual((r['mode'], r['automatic_remediation']), ('OBSERVE', False))
-        rc, out = self.odys('local', 'run', 'F03')
-        self.assertEqual(rc, 5, out)
-        self.assertIn('BLOCKED_BY_DEPENDENCY', out)
-        rc, out = self.odys('local', 'run', 'F03', '--seed', '588', '--json')
-        self.assertEqual(rc, 5, out)
-        row = json.loads(out)['scenarios'][0]
-        self.assertEqual((row['seed'], row['executed']), (None, False), 'without a local cluster no seed is reserved, and none is consumed')
-        self.assertIn('no local cluster exists', row['seed_status'])
-        self.assertEqual(self.shim_calls(), [], 'run never calls docker, kind or kubectl')
-        self.assertFalse(os.path.exists(self.env['ODYS_LOCAL_HOME']), 'and writes nothing while there is no local cluster')
+    def recorder(self):
+        """An ODYS_PYTHON (and ODYS_MODELS_PYTHON) that records the call of a routed tool and starts nothing: every other
+        script (protected_paths.py, the hold and lock helpers) runs on the real interpreter. Returns (env, the calls)."""
+        rec, log = os.path.join(self.d, 'recorder.py'), os.path.join(self.d, 'routed.jsonl')
+        with open(rec, 'w') as f:
+            f.write('#!%s -I\nimport json, os, sys\n'
+                    'ROUTED = ("/odys_local.py", "/governance.py", "/formula_parity.py", "/odys_setup.py")\n'
+                    'if any(a.endswith(ROUTED) for a in sys.argv[1:4]):\n'
+                    '    with open(%r, "a") as f:\n'
+                    '        f.write(json.dumps({"argv": sys.argv[1:], "store": os.environ.get("ODYS_FACTORY_STORE"),\n'
+                    '                            "approvals": os.environ.get("ODYS_APPROVALS_DIR")}) + "\\n")\n'
+                    '    sys.exit(0)\n'
+                    'os.execv(sys.executable, [sys.executable] + sys.argv[1:])\n' % (sys.executable, log))
+        os.chmod(rec, 0o755)
 
-    def test_local_status_and_down_are_read_only_when_nothing_was_created(self):
-        rc, out = self.odys('local', 'status', '--json')
+        def calls():
+            if not os.path.exists(log):
+                return []
+            with open(log) as f:
+                return [json.loads(x) for x in f.read().splitlines()]
+        return dict(self.env, ODYS_PYTHON=rec, ODYS_MODELS_PYTHON=rec), calls
+
+    # ------------------------------------------------------------------------------------------------ the spine: up, run, stop, down
+    def test_scenarios_offers_the_fourteen_scenarios_and_the_four_profiles(self):
+        rc, out = self.odys('scenarios', '--json')
         self.assertEqual(rc, 0, out)
         s = json.loads(out)
-        self.assertEqual((s['status'], s['session'], s['automatic_remediation']), ('ABSENT', None, False))
-        self.assertEqual(s['kubeconfig'], os.path.join(self.env['ODYS_LOCAL_HOME'], 'kubeconfig'), 'its own kubeconfig, never ~/.kube/config')
-        rc, out = self.odys('local', 'down', '--json')
-        self.assertEqual((rc, json.loads(out)['status']), (0, 'ALREADY_ABSENT'), out)
+        self.assertEqual(s['scenarios'], ['F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07', 'F08', 'F09', 'DC-1v2', 'DC-2v2', 'IC-1', 'IC-2v2', 'QW-1v2'])
+        self.assertEqual(sorted(s['profiles']), ['large-dense', 'large-sparse', 'medium', 'small-sparse'])
+        rc, out = self.odys('scenarios')
+        self.assertEqual(rc, 0, out)
+        for name in s['scenarios']:
+            self.assertIn(name, out)
+        self.assertEqual(self.odys('scenarios', '--verify-source')[0], 64)
         self.assertEqual(self.shim_calls(), [])
+        self.assertFalse(os.path.exists(self.store), 'listing the scenarios needs no store and creates none')
         self.assertFalse(os.path.exists(self.env['ODYS_LOCAL_HOME']))
 
-    def test_local_status_keeps_caps_usage_estimate_and_missing_cost_inputs_apart(self):
-        rc, out = self.odys('local', 'status', '--json')
+    def test_cluster_status_and_down_are_read_only_and_stop_only_sets_the_latch_when_nothing_was_created(self):
+        home = self.env['ODYS_LOCAL_HOME']
+        for args in (['stop', '--cluster', '2'], ['status', '--clusters', '--cluster', '1'], ['run', 'F03', '--cluster', '3'], ['down', '--cluster', '1']):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+                self.assertIn('`odys up` recorded clusters 0 to 0', out)
+        rc, out = self.odys('status', '--clusters', '--json')
         self.assertEqual(rc, 0, out)
-        cost = json.loads(out)['cost']
+        c = json.loads(out)['clusters']
+        self.assertEqual(len(c), 1)
+        self.assertEqual((c[0]['cluster']['name'], c[0]['cluster']['state'], c[0]['automatic_remediation']), ('odys-local', 'ABSENT', False))
+        self.assertEqual(c[0]['kubeconfig'], os.path.join(home, 'kubeconfig'), 'its own kubeconfig, never ~/.kube/config')
+        rc, out = self.odys('down', '--json')
+        self.assertEqual(rc, 0, out)
+        d = json.loads(out)['clusters'][0]
+        self.assertEqual((d['status'], d['slot']['prom_port']), ('ALREADY_ABSENT', 19092))
+        self.assertFalse(os.path.exists(home), 'status and down write nothing while there is no cluster')
+        rc, out = self.odys('stop', '--json')
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(json.loads(out)['latches'], [os.path.join(home, 'STOP')])
+        self.assertTrue(os.path.isfile(os.path.join(home, 'STOP')), 'stop sets the latch of the cluster home and nothing else')
+        self.assertEqual(sorted(os.listdir(home)), ['STOP'])
+        self.assertEqual(self.shim_calls(), [])
+
+    def test_cluster_status_keeps_caps_usage_estimate_and_missing_cost_inputs_apart(self):
+        rc, out = self.odys('status', '--clusters', '--json')
+        self.assertEqual(rc, 0, out)
+        cost = json.loads(out)['clusters'][0]['cost']
         self.assertEqual((cost['configured_caps'], cost['estimated_cost']), (None, None))
         self.assertEqual(cost['observed_usage']['cpu'], 'NOT_OBSERVED')
         self.assertIn('operator unit rates (--cost-rates FILE, odys.cost-rates.v1)', cost['missing_inputs'])
         rates = os.path.join(self.d, 'rates.json')
         with open(rates, 'w') as f:
             json.dump({'schema': 'odys.cost-rates.v1', 'currency': 'EUR', 'per_cpu_hour': 0.05, 'per_gib_hour': 0.01, 'warn_at': None}, f)
-        rc, out = self.odys('local', 'status', '--cost-rates', rates, '--json')
+        rc, out = self.odys('status', '--clusters', '--cost-rates', rates, '--json')
         self.assertEqual(rc, 0, out)
-        self.assertEqual(json.loads(out)['cost']['missing_inputs'], ['the configured caps of a local session (odys local up)'])
-        rc, out = self.odys('local', 'status', '--cost-rates', rates)
-        self.assertIn('cost        no estimate: missing the configured caps of a local session (odys local up)', out)
+        self.assertEqual(json.loads(out)['clusters'][0]['cost']['missing_inputs'], ['the configured caps of a local session (odys up)'])
+        rc, out = self.odys('status', '--clusters', '--cost-rates', rates)
+        self.assertIn('cost        no estimate: missing the configured caps of a local session (odys up)', out)
         with open(rates, 'w') as f:
             json.dump({'schema': 'odys.cost-rates.v1', 'currency': 'EUR', 'billing_account': 'x'}, f)
-        rc, out = self.odys('local', 'status', '--cost-rates', rates, '--json')
+        rc, out = self.odys('status', '--clusters', '--cost-rates', rates, '--json')
         self.assertEqual(rc, 2, out)
         self.assertEqual(json.loads(out)['status'], 'REFUSED')
-        for args in (['local', 'status', '--cost', rates], ['local', 'down', '--cost-rates', rates]):
-            rc, out = self.odys(*args)
-            self.assertEqual(rc, 64, out)
+        for args in (['status', '--clusters', '--cost', rates], ['down', '--cost-rates', rates], ['status', '--cost-rates', rates]):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
         self.assertEqual(self.shim_calls(), [])
 
-    def test_local_up_refuses_without_a_container_runtime_and_says_what_to_do(self):
-        """Here docker, kind and kubectl are stand-ins that fail: `up` must stop at its checks, exit 3 and create no cluster."""
-        rc, out = self.odys('local', 'up', '--json')
+    def test_up_refuses_without_a_build_of_this_checkout_and_takes_only_its_own_options(self):
+        """Here no build manifest exists: `up` stops at its checks with exit 3, calls nothing and creates no cluster."""
+        rc, out = self.odys('up', '--json')
         self.assertEqual(rc, 3, out)
         r = json.loads(out)
         self.assertEqual(r['status'], 'REFUSED')
-        self.assertIn('container_runtime', r['reason'])
-        self.assertIn('Do: ', r['reason'])
-        self.assertEqual([c.split()[:2] for c in self.shim_calls()], [['docker', 'info']], 'nothing but the read-only runtime probe was called')
-        self.assertEqual(os.listdir(os.path.join(self.env['ODYS_LOCAL_HOME'], 'sessions')), [], 'no session is issued for a refused start')
-
-    def test_local_takes_only_its_own_options_and_its_own_cluster_name(self):
-        for args in (['local'], ['local', 'launch'], ['local', 'up', '--authorize'], ['local', 'up', '--cpu', '4'], ['local', 'up', '--cpus=4'],
-                     ['local', 'run', '--al'], ['local', 'run', 'F03', 'F04'], ['local', 'run', '../x'], ['local', 'run'], ['local', 'run', 'F03', '--all'],
-                     ['local', 'down', '--force'], ['local', 'status', 'extra'], ['local', 'up', '--context', 'prod'], ['local', 'up', '--remediate'],
-                     ['local', 'run', 'F03', '--seed'], ['local', 'run', 'F03', '--seed', '12x'], ['local', 'run', 'F03', '--seed', '-5'],
-                     ['local', 'run', 'F03', '--seed=5'], ['local', 'run', '--all', '--seed', '5'], ['local', 'run', 'F03', '--reuse-seed'],
-                     ['local', 'run', 'F03', '--seed', '9223372036854775808'], ['local', 'run', 'F03', '--seed', '007'], ['local', 'up', '--seed', '5']):
+        self.assertIn('no build manifest at %s' % os.path.join(self.env['ODYS_BUILD_HOME'], 'BUILD-MANIFEST.json'), r['reason'])
+        self.assertIn('./odys setup', r['reason'])
+        self.assertEqual(self.shim_calls(), [])
+        for args in (['up', '--clusters', '0'], ['up', '--clusters', '9'], ['up', '--clusters', 'x'], ['up', '--clusters'], ['up', '--cpus=4'],
+                     ['up', '--cpu', '4'], ['up', '--cluster', '1'], ['up', '--topology', 'factory'], ['up', '--runtime-image', 'sha256:' + 'a' * 64],
+                     ['up', '--context', 'prod'], ['up', '--remediate'], ['up', '--seed', '5'], ['up', 'extra'], ['up', '--kubeconfig', self.d]):
             with self.subTest(' '.join(args)):
                 rc, out = self.odys(*args)
                 self.assertEqual(rc, 64, out)
-        for name in ('prod', 'odys-factory', 'kind-odys-local', 'odys-local-TOO-LONG-A-SUFFIX'):
-            for sub in ('up', 'status', 'down'):
-                with self.subTest(name + ' ' + sub):
-                    rc, out = self.odys('local', sub, env=dict(self.env, ODYS_LOCAL_CLUSTER=name))
-                    self.assertEqual(rc, 64, out)
-                    self.assertIn('odys-local', out)
-        self.assertEqual([c for c in self.shim_calls() if not c.startswith('docker info')], [], 'no other cluster name reaches kind or kubectl')
+        self.assertEqual(self.shim_calls(), [])
 
-    def test_local_run_execute_takes_only_its_own_options(self):
-        """`odys local run S` plans; `odys local run S --execute` (or `--all --execute`) is the explicit request for the bounded
-        local execution through the Factory's own runner (local_env.execute -> cli.py factory --local-home -> run_family) on the
-        store the wrapper uses. Its options go only with --execute, an opt-in only as an operator name, never a seed; a hold
-        stops it; the Factory topology of `up` only with its runtime image."""
-        for args in (['local', 'run', 'F01', '--provider-opt-in', 'op'], ['local', 'run', 'F01', '--kubectl', '/usr/bin/true'],
-                     ['local', 'run', 'F01', '--modcache', '/tmp'], ['local', 'run', 'F01', '--execute', '--provider-opt-in', 'Not A Name'],
-                     ['local', 'run', 'F01', '--execute', '--seed', '5'], ['local', 'run', 'F01', '--execute', '--reuse-seed'],
-                     ['local', 'run', '--execute'], ['local', 'run', 'F01', '--all', '--execute'], ['local', 'run', 'F01', '--factory'],
-                     ['local', 'run', 'F01', '--execute', '--kubectl', 'kubectl'], ['local', 'up', '--topology', 'three'],
-                     ['local', 'up', '--topology', 'factory'], ['local', 'up', '--runtime-image', 'sha256:' + 'a' * 64],
-                     ['local', 'up', '--topology', 'factory', '--runtime-image', 'latest']):
+    def test_run_refuses_without_a_cluster_session_and_takes_only_its_own_options(self):
+        """`odys run S|--all` is the request: no approval, no opt-in, no seed. Without `odys up` it refuses before anything is
+        called; a scenario outside the 14, a profile outside the four and a Factory option of its own are usage errors."""
+        for args in (['run', 'F03', '--json'], ['run', '--all', '--json'], ['run', '--all', '--plan-only', '--json'],
+                     ['run', 'F06', '--profile', 'large-dense', '--mode', 'auto', '--approve-high', 'auto', '--json']):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 2, out)
+                self.assertIn('no cluster session (`odys up`)', json.loads(out)['reason'])
+        x = os.path.join(self.d, 'x')
+        for args in (['run'], ['run', 'F03', 'F04'], ['run', '../x'], ['run', 'F03', '--all'], ['run', '--al'], ['run', 'NOPE'],
+                     ['run', 'F03', '--profile', 'huge'], ['run', 'F03', '--profile'], ['run', 'F03', '--prof', 'medium'],
+                     ['run', 'F03', '--mode', 'remediate'], ['run', 'F03', '--approve-high', 'yes'], ['run', 'F03', '--cluster', '9'],
+                     ['run', 'F03', '--seed', '5'], ['run', 'F03', '--reuse-seed'], ['run', 'F03', '--execute'], ['run', 'F03', '--topology', 'factory'],
+                     ['run', 'F03', '--store', x], ['run', 'F03', '--local-home', x], ['run', 'F03', '--invocation-dir', x], ['run', 'F03', '--family', 'F04'],
+                     ['run', 'F03', '--max-attempts', '3'], ['run', 'F03', '--accept-balloon-risk'], ['run', 'F03', '--', '--plan-only'],
+                     ['run', 'F03', '--profile=medium'], ['run', 'F03', '--kubectl', '-x']):
             with self.subTest(' '.join(args)):
                 rc, out = self.odys(*args)
                 self.assertEqual(rc, 64, out)
-        for args in (['local', 'run', 'F01', '--execute', '--json'], ['local', 'run', '--all', '--execute', '--json']):
-            rc, out = self.odys(*args)
-            self.assertEqual(rc, 2, out)
-            self.assertIn('no local cluster session', json.loads(out)['reason'])
-        rc, out = self.odys('local', 'run', 'F02', '--execute')
-        self.assertEqual(rc, 2, out)
-        self.assertIn('not offered on the local profile: F02 (PRE_INJECTION_GATE)', out)
+                self.assertNotIn('Traceback', out)
         self.assertEqual(self.shim_calls(), [], 'a refused run starts nothing')
+        self.assertFalse(os.path.exists(x))
         hold = os.path.join(self.d, 'HOLD')
         open(hold, 'w').close()
-        rc, out = self.odys('local', 'run', 'F01', '--execute', env=dict(self.env, HOLD_FILES=hold))
+        rc, out = self.odys('run', 'F01', env=dict(self.env, HOLD_FILES=hold))
         self.assertEqual(rc, 9, out)
         self.assertFalse(os.path.exists(self.env['ODYS_LOCAL_HOME']), 'nothing is written under a hold')
 
-    def test_local_rbac_applies_only_a_pinned_adopted_policy_and_takes_only_its_own_options(self):
-        """`local rbac` binds the executor's least-privilege RBAC to the owned local cluster; a policy that does not bind is
-        refused before anything is called, and nothing names another cluster or context."""
-        junk = os.path.join(self.d, 'policy.json')
-        with open(junk, 'w') as f:
-            f.write('{}')
-        rc, out = self.odys('local', 'rbac', '--policy', junk, '--policy-sha256', '0' * 64, '--json')
-        self.assertEqual(rc, 2, out)
-        r = json.loads(out)
-        self.assertEqual(r['status'], 'REFUSED')
-        self.assertIn('the policy does not bind', r['reason'])
-        self.assertEqual(self.shim_calls(), [], 'nothing reaches kind or kubectl')
-        self.assertFalse(os.path.exists(self.env['ODYS_LOCAL_HOME']), 'and nothing is written')
-        for args in (['local', 'rbac'], ['local', 'rbac', '--policy', junk], ['local', 'rbac', '--policy-sha256', '0' * 64],
-                     ['local', 'rbac', '--policy', junk, '--policy-sha256', '0' * 64, '--context', 'prod'],
-                     ['local', 'rbac', '--policy', junk, '--policy-sha256', '0' * 64, '--kubeconfig', junk],
-                     ['local', 'rbac', '--policy', os.path.join(self.d, 'absent.json'), '--policy-sha256', '0' * 64]):
-            with self.subTest(' '.join(args)):
-                rc, out = self.odys(*args)
-                self.assertEqual(rc, 64, out)
+    def test_run_reaches_the_local_runner_with_the_store_in_use_and_nothing_else(self):
+        env, calls = self.recorder()
+        demo = os.path.join(REPO, 'apps', 'odys-demo', 'odys_local.py')
+        cases = ((['run', 'F03'], ['run', 'F03']),
+                 (['run', '--all', '--profile', 'large-dense', '--mode', 'auto', '--approve-high', 'auto', '--cluster', '2', '--json'],
+                  ['run', '--all', '--profile', 'large-dense', '--mode', 'auto', '--approve-high', 'auto', '--cluster', '2', '--json']),
+                 (['run', 'IC-1', '--plan-only', '--kubectl', '/usr/bin/kubectl', '--modcache', self.d],
+                  ['run', 'IC-1', '--plan-only', '--kubectl', '/usr/bin/kubectl', '--modcache', self.d]))
+        for given, expected in cases:
+            with self.subTest(' '.join(given)):
+                rc, out = self.odys(*given, env=env)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(calls()[-1]['argv'], ['-I', '-B', demo] + expected + ['--store', self.store])
+        for given, expected in ((['up', '--clusters', '3', '--cpus', '4', '--no-preload'], ['up', '--clusters', '3', '--cpus', '4', '--no-preload']),
+                                (['stop', '--cluster', '1'], ['stop', '--cluster', '1']), (['down', '--json'], ['down', '--json']),
+                                (['status', '--clusters', '--cluster', '2'], ['cluster-status', '--cluster', '2'])):
+            with self.subTest(' '.join(given)):
+                rc, out = self.odys(*given, env=env)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(calls()[-1]['argv'], ['-I', '-B', demo] + expected)
+        self.assertEqual(self.shim_calls(), [])
 
-    def test_the_local_home_is_never_inside_a_store_or_this_repository(self):
+    def test_approve_deny_and_pending_reach_governance_with_one_decision_hash(self):
+        env, calls = self.recorder()
+        gov = os.path.join(REPO, 'ops', 'factory', 'v2', 'governance.py')
+        box = os.path.join(self.d, 'approvals')
+        for given, argv, approvals in ((['approve', 'a' * 64], ['approve', 'a' * 64], None),
+                                       (['deny', 'inc-1:dec.2', '--reason', 'not now'], ['deny', 'inc-1:dec.2', '--reason', 'not now'], None),
+                                       (['approve', 'dec-1', '--approvals', box, '--reason', 'ok'], ['approve', 'dec-1', '--reason', 'ok'], box),
+                                       (['pending'], ['pending'], None), (['pending', '--approvals', box], ['pending'], box)):
+            with self.subTest(' '.join(given)):
+                rc, out = self.odys(*given, env=env)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(calls()[-1], {'argv': ['-I', '-B', gov] + argv, 'store': self.store, 'approvals': approvals},
+                                 '--approvals reaches governance.py as ODYS_APPROVALS_DIR')
+        n = len(calls())
+        for given in (['approve'], ['deny'], ['approve', 'a', 'b'], ['pending', 'a'], ['approve', '../x'], ['approve', '-x'],
+                      ['deny', '--all'], ['approve', 'dec 1'], ['approve', 'x' * 129], ['approve', 'dec-1', '--principal', 'someone'],
+                      ['approve', 'dec-1', '--approvals', os.path.join(REPO, 'approvals')], ['pending', '--approvals'],
+                      ['approve', 'dec-1', '--reason']):
+            with self.subTest(' '.join(given)):
+                rc, out = self.odys(*given, env=env)
+                self.assertEqual(rc, 64, out)
+        self.assertEqual(len(calls()), n, 'a refused decision hash reaches nothing')
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'approvals')))
+
+    def test_govern_passes_approve_high_and_the_approvals_directory(self):
+        env, calls = self.recorder()
+        gov = os.path.join(REPO, 'ops', 'factory', 'v2', 'governance.py')
+        box, dec = os.path.join(self.d, 'approvals'), os.path.join(EX, 'decision.json')
+        rc, out = self.odys('govern', '--state', os.path.join(self.d, 'g1'), '--decision', dec, '--approve-high', 'auto',
+                            '--approvals', box, env=env)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(calls()[-1], {'argv': ['-I', '-B', gov, 'govern', '--state', os.path.join(self.d, 'g1'), '--decision', dec,
+                                                '--approve-high', 'auto'], 'store': self.store, 'approvals': box})
+        n = len(calls())
+        for args in (['--approval', 'REF'], ['--approve-high', 'yes'], ['--approvals', os.path.join(REPO, 'approvals')]):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys('govern', '--state', os.path.join(self.d, 'g2'), '--decision', dec, *args, env=env)
+                self.assertEqual(rc, 64, out)
+        self.assertEqual(len(calls()), n)
+
+    def test_removed_options_and_commands_are_usage_errors(self):
+        """Rule 4: no release candidate, GO record, lab scope, opt-in or operator statement. Their options are a usage error
+        wherever they appear, and the commands that took them are gone."""
+        for flag in (['--authorize'], ['--authorize=1'], ['--i-am-the-human-operator'], ['--i-state', 'I approve'], ['--provider-opt-in', 'op']):
+            for cmd in (['run', 'F03'], ['run', '--all'], ['up'], ['status'], ['check', '--list'], ['approve', 'dec-1'], ['report', '--factory']):
+                with self.subTest(' '.join(cmd + flag)):
+                    rc, out = self.odys(*(cmd + flag))
+                    self.assertEqual(rc, 64, out)
+                    self.assertIn('was removed', out)
+        for cmd in (['local', 'up'], ['local', 'run', '--all'], ['lab'], ['lab', 'scope'], ['plan', 'F03'], ['m5', 'agreement'], ['m5', 'adoption-check']):
+            with self.subTest(' '.join(cmd)):
+                rc, out = self.odys(*cmd)
+                self.assertEqual(rc, 64, out)
+                self.assertRegex(out, 'was removed|was renamed')
+        for flag in ('--authorize', '--i-am-the-human-operator', '--provider-opt-in', '--execute'):
+            p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'apps', 'odys-demo', 'odys_local.py'), 'run', 'F01', flag, '--json'],
+                               capture_output=True, text=True, env=self.env)
+            self.assertEqual(p.returncode, 64, 'the tool behind it takes none of them either: ' + p.stdout + p.stderr)
+        self.assertEqual(self.shim_calls(), [])
+        self.assertFalse(os.path.exists(self.store))
+
+    def test_odys_spells_no_approval_and_reaches_the_factory_only_through_its_own_runner(self):
+        with open(ODYS) as f:
+            body = f.read().split('set -euo pipefail', 1)[1]
+        self.assertEqual(sorted(x.strip() for x in body.splitlines() if '"${FACTORY[@]}"' in x),
+                         ['exec "${FACTORY[@]}" check ;;', 'exec "${FACTORY[@]}" report ${rest[@]+"${rest[@]}"}'])
+        for word in ('--authorize', '--i-am-the-human-operator', '--i-state', '--provider-opt-in'):
+            self.assertEqual(body.count(word), 1, '%s appears once: in the refusal of removed options' % word)
+        for word in ('ARENA_FACTORY_PROVIDER_OPT_IN', 'ARENA_FACTORY_F04_BOUNDED_LOCK_APPROVAL', 'LAB-SCOPE', 'release_pins', 'live_campaign',
+                     'live_scenario', 'ops/factory/v2/operator/', 'GO-'):
+            self.assertNotIn(word, body)
+        for rel in (('ops', 'factory', 'v2', 'local_env.py'), ('ops', 'factory', 'v2', 'factory_cli.py'), ('ops', 'factory', 'v2', 'factory_episode.py'),
+                    ('ops', 'factory', 'v2', 'admission.py'), ('ops', 'factory', 'v2', 'preflight.py'), ('ops', 'factory', 'v2', 'planner.py')):
+            with open(os.path.join(REPO, *rel)) as f:
+                src = f.read()
+            for word in ("'--authorize'", 'ARENA_FACTORY_PROVIDER_OPT_IN', 'ARENA_FACTORY_F04_BOUNDED_LOCK_APPROVAL', 'i-am-the-human-operator',
+                         'LAB-SCOPE', 'release_proof', 'provider_opt_in'):
+                self.assertNotIn(word, src, '%s in %s' % (word, '/'.join(rel)))
+        self.assertIn('unset HOLD_DOCKER_ANCESTOR', body, 'the hold wrapper never stops Docker containers on behalf of this entry point')
+
+    def test_rbac_reaches_the_world_rbac_of_one_namespace_and_takes_only_its_own_options(self):
+        """`rbac` gives the executor's least-privilege RBAC for one world namespace (local_env.world_rbac): no adopted policy,
+        no pinned sha256; nothing names another cluster, context or kubeconfig."""
+        env, calls = self.recorder()
+        demo = os.path.join(REPO, 'apps', 'odys-demo', 'odys_local.py')
+        pol = os.path.join(self.d, 'remediation-policy.json')
+        with open(pol, 'w') as f:
+            f.write('{}')
+        for given in (['rbac', '--namespace', 'arena-ep-1'], ['rbac', '--namespace', 'arena-ep-1', '--postgres', 'pg-1', '--policy', pol,
+                                                              '--cluster', '1', '--json']):
+            with self.subTest(' '.join(given)):
+                rc, out = self.odys(*given, env=env)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(calls()[-1]['argv'], ['-I', '-B', demo] + given)
+        n = len(calls())
+        for args in (['rbac'], ['rbac', '--policy', pol], ['rbac', '--namespace', 'arena-ep-1', '--policy-sha256', '0' * 64],
+                     ['rbac', '--namespace', 'arena-ep-1', '--context', 'prod'], ['rbac', '--namespace', 'arena-ep-1', '--kubeconfig', pol]):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args, env=env)
+                self.assertEqual(rc, 64, out)
+        self.assertEqual(len(calls()), n)
+        rc, out = self.odys('rbac', '--namespace', 'kube-system', '--json')
+        self.assertEqual(rc, 64, out)
+        self.assertIn('is not a world namespace', json.loads(out)['reason'])
+        rc, out = self.odys('rbac', '--namespace', 'arena-ep-1', '--cluster', '5', '--json')
+        self.assertEqual(rc, 64, out)
+        self.assertEqual(self.shim_calls(), [], 'nothing reaches kind or kubectl')
+
+    def test_the_cluster_home_is_never_inside_a_store_or_this_repository(self):
         self.init_store()
         for place in (os.path.join(self.store, 'local'), os.path.join(REPO, 'local-home')):
-            for sub in ('up', 'status', 'run', 'down'):
-                with self.subTest(place + ' ' + sub):
-                    rc, out = self.odys('local', sub, *(['--all'] if sub == 'run' else []), env=dict(self.env, ODYS_LOCAL_HOME=place))
+            for args in (['up'], ['status'], ['status', '--clusters'], ['run', '--all'], ['stop'], ['down'], ['doctor', '--offline']):
+                with self.subTest(place + ' ' + ' '.join(args)):
+                    rc, out = self.odys(*args, env=dict(self.env, ODYS_LOCAL_HOME=place))
                     self.assertEqual(rc, 64, out)
-                    self.assertIn('the local home (ODYS_LOCAL_HOME)', out)
+                    self.assertIn('the cluster home (ODYS_LOCAL_HOME)', out)
             self.assertFalse(os.path.exists(place))
 
-    def test_a_hold_stops_local_up_and_leaves_the_read_only_commands(self):
+    def test_a_hold_stops_up_run_and_rbac_and_leaves_status_stop_and_down(self):
         hold = os.path.join(self.d, 'HOLD')
         open(hold, 'w').close()
         env = dict(self.env, HOLD_FILES=hold)
-        rc, out = self.odys('local', 'up', env=env)
-        self.assertEqual(rc, 9, out)
+        for args in (['up'], ['run', '--all'], ['run', 'F03'], ['rbac', '--namespace', 'arena-ep-1']):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args, env=env)
+                self.assertEqual(rc, 9, out)
         self.assertEqual(self.shim_calls(), [])
-        self.assertEqual(self.odys('local', 'status', env=env)[0], 0)
-        self.assertEqual(self.odys('local', 'down', env=env)[0], 0)
-        self.assertEqual(self.odys('local', 'run', '--all', env=env)[0], 5)
-
+        self.assertFalse(os.path.exists(self.env['ODYS_LOCAL_HOME']))
+        for args in (['status'], ['status', '--clusters'], ['down'], ['stop'], ['scenarios']):
+            with self.subTest('still works: ' + ' '.join(args)):
+                self.assertEqual(self.odys(*args, env=env)[0], 0)
+    # ------------------------------------------------------------------------------------------------ holds and the heavy lock
     def test_the_heavy_lock_is_created_and_taken_on_a_fresh_host(self):
         """The defect: with no lock file yet, a heavy command ran without the lock. Now the file is created, and the command
         waits for whoever holds it."""
@@ -257,196 +393,55 @@ class Cli(unittest.TestCase):
     def test_help_names_every_command_and_an_unknown_command_is_a_usage_error(self):
         rc, out = self.odys('help')
         self.assertEqual(rc, 0)
-        for word in ('odys doctor', 'odys status', 'odys scenarios', 'odys plan', 'odys replay', 'odys evaluate science', 'odys evaluate models',
-                     'odys evaluate replay', 'odys report', 'odys govern', 'odys ui', 'odys check', 'odys m5', 'odys setup', 'odys demo',
-                     'odys lab', 'odys package', 'odys local up', 'odys local status', 'odys local run', 'odys local down'):
+        for word in ('odys setup', 'odys up', 'odys run', 'odys scenarios', 'odys status', 'odys stop', 'odys down', 'odys rbac', 'odys approve',
+                     'odys ui', 'odys demo', 'odys package', 'odys security check', 'odys doctor', 'odys report', 'odys replay', 'odys evaluate science',
+                     'odys evaluate models', 'odys evaluate replay', 'odys govern', 'odys learn', 'odys pending', 'odys deny', 'odys check',
+                     'odys models parity agreement', 'odys models parity reference', 'odys models parity shadow-check', 'odys help',
+                     '--profile small-sparse|medium|large-sparse|large-dense', '--clusters N', '--models [PATH]'):
             self.assertIn(word, out)
-        self.assertIn('There is no `authorize` and no `launch` here', out)
-        for bad in ('launch', 'authorize', 'go', 'run', 'execute', 'remediate'):
+        self.assertIn('There is no approval step: `odys run` is the request', out)
+        for word in ('odys local', 'odys lab', 'odys plan', 'odys m5', 'release candidate', 'LAB-SCOPE'):
+            self.assertNotIn(word, out)
+        for bad in ('launch', 'authorize', 'go', 'execute', 'remediate', 'release'):
             rc, out = self.odys(bad)
             self.assertEqual(rc, 64, bad)
             self.assertIn("unknown command '%s'" % bad, out)
-        for args in (['replay', '--help'], ['plan', 'F03', '--help'], ['evaluate', 'science', '-h'], ['govern', '--help']):
+        for args in (['replay', '--help'], ['run', 'F03', '--help'], ['evaluate', 'science', '-h'], ['govern', '--help']):
             rc, out = self.odys(*args)                             # the page of odys itself: a tool's own help would list options that are not passed on
             self.assertEqual(rc, 0, args)
-            self.assertIn('odys: one entry point to the existing ODYS commands.', out)
-        self.assertEqual(self.shim_calls(), [])
-
-    def test_only_the_explicit_owned_local_execute_route_can_lead_to_a_factory_authorization(self):
-        """Narrower than the blanket rule it replaces ("no command of odys can pass --authorize to the Factory"), and still
-        behavioural: odys itself never spells --authorize, and the one route that may lead to a Factory authorization is
-        `odys local run <S>|--all --execute` -> odys_local.py run --execute -> local_env.execute, which adds --authorize to its
-        own fixed Factory argv only after its checks. Held here: (1) no default command can authorize, (2) that route is the only
-        new one, (4) no Factory option is forwarded. (3) external, replaced and unowned clusters, (5) STOP, holds, expired
-        sessions and writer conflicts, (6) missing release, policy or capacity authority and (7) the revalidation at every launch
-        boundary are held by test_local_run_execute_takes_only_its_own_options here and by test_v2_local_env (LocalFactory,
-        PublicExecute)."""
-        with open(ODYS) as f:
-            src = f.read()
-        body = src.split('set -euo pipefail', 1)[1]
-        # the Factory invocations of the entry point itself are unchanged: check, catalog, the plan-only campaign and report
-        lines = sorted(x.strip() for x in body.splitlines() if '"${FACTORY[@]}"' in x)
-        self.assertEqual(lines, sorted([
-            'exec "${FACTORY[@]}" check ;;',
-            'exec "${FACTORY[@]}" catalog --revision "$(pin REV)" check ${ARGS[@]+"${ARGS[@]}"} ;;',
-            'exec "${FACTORY[@]}" campaign --suite full-spectrum --only "$scenario" --include-verified ${opts[@]+"${opts[@]}"} ;;',
-            'exec "${FACTORY[@]}" report ${ARGS[@]+"${ARGS[@]}"}']))
-        self.assertIn('    take scenarios --verify-source -- "$@"\n    exec "${FACTORY[@]}" catalog', body)
-        self.assertIn('      take "report --factory" --campaign:in -- "$@"\n      no_hold\n      exec "${FACTORY[@]}" report', body)
-        self.assertEqual(body.count('opts+=('), 3, 'plan passes on --accept-balloon-risk, --provider-opt-in NAME and the pinned Brain plane, nothing else')
-        # (1) odys never spells --authorize, and no command takes it
-        self.assertNotIn('--authorize "', body)
-        self.assertNotIn('--authorize:', body)
-        self.assertNotIn(' --authorize ', body.replace('(--au is\n    # --authorize)', ''))
-        for args in (['plan', 'F01', '--authorize'], ['local', 'run', 'F01', '--authorize'], ['local', 'run', 'F01', '--execute', '--authorize'],
-                     ['local', 'run', '--all', '--execute', '--authorize'], ['local', 'up', '--authorize'], ['report', '--factory', '--authorize'],
-                     ['local', 'run', 'F01', '--au'], ['local', 'run', 'F01', '--exec'], ['local', 'run', 'F01', '--execute=yes']):
-            with self.subTest(' '.join(args)):
-                rc, out = self.odys(*args)
-                self.assertEqual(rc, 64, out)
-        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'apps', 'odys-demo', 'odys_local.py'), 'run', 'F01', '--authorize', '--json'],
-                           capture_output=True, text=True, env=self.env)
-        self.assertEqual(p.returncode, 64, 'the tool behind it takes no --authorize either: ' + p.stdout + p.stderr)
-        # (2) --execute is taken by one command only, and that command reaches only odys_local.py run
-        self.assertEqual([x.strip() for x in body.splitlines() if '--execute' in x and x.strip().startswith('take ')],
-                         ['take "local run" --all --seed:val --reuse-seed --execute --provider-opt-in:val --kubectl:val --modcache:val --json -- "$@"'])
-        with open(os.path.join(REPO, 'ops', 'factory', 'v2', 'local_env.py')) as f:
-            le_src = f.read()
-        self.assertEqual(le_src.count("'--authorize'"), 1, 'local_env spells --authorize once, in the fixed argv of execute')
-        self.assertIn("(['--authorize'] if authorize else [])", le_src)
-        with open(os.path.join(REPO, 'apps', 'odys-demo', 'odys_local.py')) as f:
-            demo = f.read()
-        self.assertNotIn("'--authorize'", demo)
-        self.assertEqual(demo.count('authorize=True'), 1, 'odys_local asks for an authorized run in one place: --execute')
-        # (4) nothing of the Factory's own is forwarded through --execute
-        for extra in (['--max-attempts', '3'], ['--accept-balloon-risk'], ['--store', self.d], ['--local-home', self.d],
-                      ['--invocation-dir', self.d], ['--local-name', 'odys-local-2'], ['--family', 'F03'], ['--include-verified'], ['--brain-plane-5s', 'on'],
-                      ['--only', 'F03'], ['--suite', 'full-spectrum'], ['--factory'], ['--', '--authorize']):
-            with self.subTest(' '.join(extra)):
-                rc, out = self.odys('local', 'run', 'F01', '--execute', *extra)
-                self.assertEqual(rc, 64, out)
-        named = [x for x in body.splitlines() if 'live_campaign.py' in x]
-        self.assertTrue(named and all('die "' in x for x in named), 'the campaign driver is named for the operator in a refusal, never run')
-        self.assertNotIn('live_scenario.sh', body)
-        self.assertNotIn('ops/factory/v2/operator/', body, 'no human-only script is run or wrapped')
-        self.assertIn('unset HOLD_DOCKER_ANCESTOR', body, 'the hold wrapper never stops Docker containers on behalf of this entry point')
+            self.assertIn('odys: one entry point to the ODYS commands.', out)
         self.assertEqual(self.shim_calls(), [])
 
     def test_status_and_offline_doctor_work_without_a_store(self):
         rc, out = self.odys('status', '--json')
         self.assertEqual(rc, 0, out)
         s = json.loads(out)
-        self.assertEqual((s['store'], s['launch_path']), (None, 'CLOSED'))
-        self.assertRegex(s['pins']['REV'], r'^[0-9a-f]{40}$')
+        self.assertEqual((s['schema'], s['store'], s['ready']), ('odys.operator.status.v2', self.store, False))
+        self.assertEqual((s['policy']['policy_id'], s['policy']['problems']), ('ODYS-DEFAULT', []))
+        self.assertEqual((s['build']['verdict'], s['build']['manifest']), ('NOT_VERIFIED', os.path.join(self.env['ODYS_BUILD_HOME'], 'BUILD-MANIFEST.json')))
+        self.assertEqual([(c['name'], c['prom_port'], c['session_valid']) for c in s['clusters']], [('odys-local', 19092, False)])
+        self.assertIn('no cluster with a session in force (`odys up`)', s['would_refuse'])
+        self.assertNotIn('pins', s)
         rc, out = self.odys('doctor', '--offline')
         self.assertEqual(rc, 0, out)
-        self.assertIn('no Factory store at', out)
+        self.assertIn('safety policy  ODYS-DEFAULT', out)
         self.assertIn('tools                 python', out)
-        self.assertNotIn('Factory lab check', out)
+        self.assertNotIn('Factory check of the cluster', out)
         rc, out = self.odys('doctor', '--fix')
         self.assertEqual(rc, 64)
         self.assertEqual(self.shim_calls(), [])
+        self.assertFalse(os.path.exists(self.store), 'the sheet creates no store')
 
-    def test_doctor_on_a_store_without_a_lab_shows_the_sheet_and_the_factorys_refusal(self):
+    def test_doctor_shows_the_sheet_then_the_factorys_own_check_of_the_cluster(self):
         self.init_store()
         rc, out = self.odys('doctor')
         self.assertEqual(rc, 3, out)
-        self.assertIn('launch path           CLOSED: the pre-launch guard would refuse', out)
-        self.assertIn('no human APPROVE_LAB_INFRA scope', out)
-        self.assertIn('Factory lab check (store, lab scope, lab cluster', out)
-        self.assertIn('REFUSED: no human-approved LAB infrastructure scope', out)
-        self.assertEqual(self.shim_calls(), [], 'the Factory refuses before it asks Docker or the cluster anything')
-
-    def test_scenarios_lists_the_catalog_of_the_pinned_release(self):
-        rc, out = self.odys('scenarios')
-        self.assertEqual(rc, 0, out)
-        with open(os.path.join(REPO, 'apps', 'odys-demo', 'release_pins.conf')) as f:
-            rev = [x.strip()[4:] for x in f if x.startswith('REV=')][0]
-        self.assertIn('for release %s: VALID' % rev[:12], out)
-        rows = [x.split()[0] for x in out.splitlines()[1:] if x.strip()]
-        sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
-        from v2 import catalog
-        self.assertEqual(sorted(rows), sorted(catalog.SCENARIOS))
-        self.assertEqual(len(rows), 14)
-        self.assertEqual(self.shim_calls(), [])
-        self.assertFalse(os.path.exists(self.store), 'listing the catalog needs no store and creates none')
-
-    # ------------------------------------------------------------------------------------------------ plan
-    def test_plan_refuses_without_a_lab_scope_says_why_and_leaves_the_store_as_it_was(self):
-        rc, out = self.odys('plan')
-        self.assertEqual(rc, 64)
-        rc, out = self.odys('plan', 'F03')
-        self.assertEqual(rc, 3, out)
-        self.assertIn('REFUSED: operator store %s is not valid' % self.store, out)
-        self.assertFalse(os.path.exists(self.store))
-        self.init_store()
-        before = self.listing()
-        rc, out = self.odys('plan', 'F03')
-        self.assertEqual(rc, 3, out)
-        self.assertIn('REFUSED: no human-approved LAB infrastructure scope: this is not a Factory-owned lab', out)
-        self.assertEqual(self.listing(), before, 'a refused plan writes nothing')
-        self.assertEqual(self.shim_calls(), [])
-
-    def test_plan_never_authorizes(self):
-        self.init_store()
-        before = self.listing()
-        # the Factory's parser accepts any unambiguous prefix of an option, so every spelling must stop in odys itself
-        with open(os.path.join(REPO, 'ops', 'factory', 'v2', 'factory_cli.py')) as f:
-            self.assertIn("p.add_argument('--authorize', action='store_true'", f.read())
-        spellings = [['--authorize'], ['--accept-balloon-risk', '--authorize'], ['--authorize=1'], ['--au'], ['--aut'], ['--auth'], ['--authoriz'],
-                     ['--authorize', '--provider-opt-in', 'someone'], ['--provider-opt-in', 'someone', '--au'], ['--', '--authorize'],
-                     ['--only', 'F04'], ['--suite', 'full-spectrum'], ['--brain-plane-5s', 'off'], ['--max-attempts', '3'], ['extra']]
-        for extra in spellings:
-            rc, out = self.odys('plan', 'F03', *extra)
-            self.assertEqual(rc, 64, extra)
-            self.assertIn('It never authorizes', out)
-            self.assertNotIn('REFUSED', out, 'the Factory CLI is not even started: %r' % (extra,))
-        for scenario in ('--authorize', '--au', '-x', 'F03 --authorize', ''):
-            rc, out = self.odys('plan', scenario)
-            self.assertEqual(rc, 64, scenario)
-            self.assertNotIn('REFUSED', out)
-        rc, out = self.odys('plan', 'F03', '--provider-opt-in')
-        self.assertEqual(rc, 64)
-        self.assertEqual(self.listing(), before)
-        self.assertEqual(self.shim_calls(), [])
-
-    def test_the_two_options_plan_does_pass_on_reach_the_factory_and_nothing_else_does(self):
-        self.init_store()
-        for extra in (['--accept-balloon-risk'], ['--provider-opt-in', 'synthetic-operator'], ['--accept-balloon-risk', '--provider-opt-in', 'synthetic-operator']):
-            rc, out = self.odys('plan', 'F07', *extra)
-            self.assertEqual(rc, 3, (extra, out))                       # the Factory's own refusal: this store is not a lab
-            self.assertIn('REFUSED: no human-approved LAB infrastructure scope', out)
-        rc, out = self.odys('scenarios', '--science', 'x')
-        self.assertEqual(rc, 64)
-        self.assertIn("scenarios does not take '--science'", out)
-
-    def test_plan_never_starts_beside_a_campaign(self):
-        """A plan takes the Factory writer lock for an instant, and a running campaign that meets a competing writer stops.
-        So a plan is refused while the lock is held and while a campaign process exists, before the Factory is started."""
-        self.init_store()
-        lock = os.path.join(self.store, 'WRITER.lock')
-        open(lock, 'a').close()                                         # as the first writer leaves it
-        before = self.listing()
-        fd = os.open(lock, os.O_RDONLY)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            rc, out = self.odys('plan', 'F03')
-            self.assertEqual(rc, 2, out)
-            self.assertIn('the Factory writer lock of %s is held' % self.store, out)
-            self.assertNotIn('REFUSED:', out, 'the Factory CLI was not started')
-        finally:
-            os.close(fd)
-        p = self.sleeper('fixture-not-a-campaign/live_campaign.py', '--mode', 'synthetic-name-only')
-        rc, out = self.odys('plan', 'F03')
-        self.assertEqual(rc, 2, out)
-        self.assertIn('a campaign, launch or post-seal process is running', out)
-        self.assertNotIn('REFUSED:', out)
-        p.kill()
-        p.wait()
-        rc, out = self.odys('plan', 'F03')
-        self.assertEqual(rc, 3, out)                                    # idle again: the Factory answers, with its own refusal
-        self.assertEqual(self.listing(), before)
-        self.assertEqual(self.shim_calls(), [])
+        self.assertIn('ready          NO', out)
+        self.assertIn('Factory check of the cluster (cluster, build, policy, host capacity', out)
+        self.assertIn('REFUSED: ', out)
+        for args in (['doctor', '--cluster', '8'], ['doctor', '--cluster', 'x'], ['doctor', '--clusters', '1']):
+            with self.subTest(' '.join(args)):
+                self.assertEqual(self.odys(*args)[0], 64)
 
     # ------------------------------------------------------------------------------------------------ sealed evidence
     def test_replay_and_requalification_refuse_on_a_store_that_is_not_one(self):
@@ -479,15 +474,63 @@ class Cli(unittest.TestCase):
         rc, out = self.odys('check', '--list', '--manifest', 'acceptance.json')
         self.assertEqual(rc, 0, out)
         self.assertIn('mission-control-go-all', out)
-        rc, out = self.odys('m5', 'adoption-check', '--export', os.path.join(self.d, 'no-export'), '--signer', 'nobody', '--adoption', os.path.join(self.d, 'none.json'))
-        self.assertNotIn(rc, (0, 64), out)                              # the M5 harness answered: there is no such export
         rc, out = self.odys('evaluate')
         self.assertEqual(rc, 64)
         rc, out = self.odys('evaluate', 'brain')
         self.assertEqual(rc, 64)
         self.assertIn('evaluate needs one of: science, models, replay', out)
-        rc, out = self.odys('m5', 'unlock')
-        self.assertEqual(rc, 64)
+
+    def test_models_parity_reaches_the_formula_parity_harness_with_exact_options(self):
+        """`odys models parity` is the formula parity harness of the models (apps/odys-models/formula_parity.py). It has no
+        signer, no adoption and no candidate: those were approval steps."""
+        env, calls = self.recorder()
+        tool = os.path.join(REPO, 'apps', 'odys-models', 'formula_parity.py')
+        exp, csv, out_dir, out_file = (os.path.join(self.d, x) for x in ('export', 'scores.csv', 'ref-out', 'agreement.json'))
+        os.makedirs(exp)
+        cases = ((['agreement'], ['agreement']), (['agreement', '--csv', csv, '--out', out_file], ['agreement', '--csv', csv, '--out', out_file]),
+                 (['reference', '--export', exp, '--negative-control', '0.5', '--negative-control', '7', '--csv', csv, '--out', out_dir],
+                  ['reference', '--export', exp, '--negative-control', '0.5', '--negative-control', '7', '--csv', csv, '--out', out_dir]),
+                 (['reference', '--export', exp, '--out', out_dir], ['reference', '--export', exp, '--out', out_dir]),
+                 (['shadow-check', '--package', exp], ['shadow-check', '--package', exp]))
+        for given, expected in cases:
+            with self.subTest(' '.join(given)):
+                rc, out = self.odys('models', 'parity', *given, env=env)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(calls()[-1]['argv'], ['-I', '-B', tool] + expected)
+        n = len(calls())
+        for given in (['models'], ['models', 'formula'], ['models', 'parity'], ['models', 'parity', 'candidate', '--export', exp],
+                      ['models', 'parity', 'adoption-check', '--export', exp], ['models', 'parity', 'reference', '--export', exp],
+                      ['models', 'parity', 'reference', '--out', out_dir], ['models', 'parity', 'shadow-check'],
+                      ['models', 'parity', 'shadow-check', '--package', exp, '--adoption', exp],
+                      ['models', 'parity', 'reference', '--export', exp, '--out', out_dir, '--signer', 'someone'],
+                      ['models', 'parity', 'agreement', '--out', os.path.join(REPO, 'parity-out')], ['m5', 'agreement']):
+            with self.subTest(' '.join(given)):
+                rc, out = self.odys(*given, env=env)
+                self.assertEqual(rc, 64, out)
+        self.assertEqual(len(calls()), n, 'a refused call reaches nothing')
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'parity-out')))
+
+    def test_setup_takes_models_with_or_without_a_path(self):
+        env, calls = self.recorder()
+        tool = os.path.join(REPO, 'apps', 'odys-demo', 'odys_setup.py')
+        models = os.path.join(self.d, 'models-venv')
+        for given, expected in ((['setup'], ['--build']), (['setup', '--models'], ['--models', '--build']),
+                                (['setup', '--models', models], ['--models', models, '--build']),
+                                (['setup', '--models', '--json'], ['--models', '--json', '--build']),
+                                (['setup', '--offline', '--models', models, '--json'], ['--offline', '--models', models, '--json', '--build']),
+                                (['setup', '--check'], ['--check']), (['setup', '--check', '--json'], ['--check', '--json'])):
+            with self.subTest(' '.join(given)):
+                rc, out = self.odys(*given, env=env)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(calls()[-1]['argv'], ['-I', '-B', tool] + expected)
+        n = len(calls())
+        for given in (['setup', '--models', os.path.join(REPO, 'models-here')], ['setup', '--models', self.store], ['setup', '--model'],
+                      ['setup', '--models=' + models], ['setup', '--build'], ['setup', '--models', models, models]):
+            with self.subTest(' '.join(given)):
+                rc, out = self.odys(*given, env=env)
+                self.assertEqual(rc, 64, out)
+        self.assertEqual(len(calls()), n)
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'models-here')))
 
     def test_the_exit_status_of_the_tool_is_passed_through(self):
         a, b = os.path.join(self.d, 'a'), os.path.join(self.d, 'b')
@@ -499,8 +542,8 @@ class Cli(unittest.TestCase):
         rc, out = self.odys('report', '--ledger', os.path.join(self.d, 'absent.jsonl'))
         self.assertNotEqual(rc, 0)
         rc, out = self.odys('report', '--factory')
-        self.assertEqual(rc, 3, out)                          # the Factory's own refusal: this store is not a lab
-        self.assertIn('REFUSED: operator store', out)
+        self.assertEqual(rc, 3, out)                          # the Factory's own refusal: no Docker and no cluster here
+        self.assertIn('REFUSED: ', out)
         # an inherited shell option must not cost the tool its exit status (the hold wrapper waits for the tool as a job)
         rc, out = self.odys('evaluate', 'replay', '--recorded', a, '--replay', b, env=dict(self.env, SHELLOPTS='monitor'))
         self.assertEqual(rc, 3, out)
@@ -515,7 +558,7 @@ class Cli(unittest.TestCase):
         x, rec = os.path.join(self.d, 'x'), os.path.join(self.d, 'CAMPAIGN.json')
         before = self.listing()
         cases = (['status', '--jso'], ['status', '--store', x], ['status', '--require-idle'], ['doctor', '--off'], ['scenarios', '--verify'],
-                 ['scenarios', '--science', 'x'], ['replay', rec, '--out-roo', x], ['replay', rec, '--store', x], ['replay', rec, '--out-root=' + x],
+                 ['replay', rec, '--out-roo', x], ['replay', rec, '--store', x], ['replay', rec, '--out-root=' + x],
                  ['replay', rec, '--campaign', x], ['evaluate', 'science', '--ledger', x, '--reason', 'R', '--source-sha', 'f' * 40],
                  ['evaluate', 'science', '--led', x, '--reason', 'R'], ['evaluate', 'science', '--ledger', x, '--reason', 'R', '--store', x],
                  ['evaluate', 'models', '--scor', x], ['evaluate', 'replay', '--recorded', x, '--replay', x, '--ou', x],
@@ -523,7 +566,9 @@ class Cli(unittest.TestCase):
                  ['govern', '--stat', x, '--decision', x], ['govern', '--state', x, '--decision', x, '--clock', '0'],
                  ['govern', '--state', x, '--decision', x, '--connector-config', x],  # C0 live options: never through odys
                  ['govern', '--state', x, '--decision', x, '--connector-state', x], ['govern', '--state', x, '--decision', x, '--live-dir', x],
-                 ['m5', 'agreement', '--ou', x], ['m5', 'candidate', '--exp', x], ['m5', 'agreement', '--adoption', x], ['m5', 'shadow-check', '--pack', x],
+                 ['models', 'parity', 'agreement', '--ou', x], ['models', 'parity', 'reference', '--exp', x], ['models', 'parity', 'agreement', '--adoption', x],
+                 ['models', 'parity', 'shadow-check', '--pack', x], ['run', 'F03', '--prof', 'medium'], ['up', '--cluster', '2'], ['stop', '--clusters', '2'],
+                 ['setup', '--model'], ['scenarios', '--science', 'x'],
                  ['check', '--manifes', 'manifest.json'], ['check', '--repo', x], ['check', '--lis'],
                  ['report', '--ledger', '--out-md'], ['replay', rec, '--recorded', '-x'], ['check', '--only'], ['check', '--only', ''])
         for args in cases:
@@ -577,8 +622,9 @@ class Cli(unittest.TestCase):
                     'report --out-md': lambda p: ['report', '--ledger', a, '--out-md', p],
                     'report --out-json': lambda p: ['report', '--ledger', a, '--out-json', p],
                     'govern --state': lambda p: ['govern', '--state', p, '--decision', dec],
-                    'm5 agreement --out': lambda p: ['m5', 'agreement', '--out', p],
-                    'm5 candidate --out': lambda p: ['m5', 'candidate', '--export', a, '--signer', 'nobody', '--out', p],
+                    'models parity agreement --out': lambda p: ['models', 'parity', 'agreement', '--out', p],
+                    'models parity reference --out': lambda p: ['models', 'parity', 'reference', '--export', a, '--out', p],
+                    'setup --models': lambda p: ['setup', '--models', p],
                     'check --out': lambda p: ['check', '--only', 'imports', '--out', p],
                     'package --out': lambda p: ['package', '--out', p]}
         env = dict(self.env, HOME=home)                         # the default store and the default recorded root of this test only
@@ -633,7 +679,7 @@ class Cli(unittest.TestCase):
         a = os.path.join(self.d, 'a')
         os.makedirs(a)
         env = dict(self.env, ODYS_HEAVY_LOCK=lock)
-        for args in (['check', '--only', 'imports'], ['m5', 'agreement'], ['evaluate', 'science', '--ledger', a, '--reason', 'R'],
+        for args in (['check', '--only', 'imports'], ['models', 'parity', 'agreement'], ['evaluate', 'science', '--ledger', a, '--reason', 'R'],
                      ['evaluate', 'replay', '--recorded', a, '--replay', a], ['ui', 'synthetic'], ['replay', os.path.join(self.d, 'CAMPAIGN.json')]):
             with self.subTest(' '.join(args[:2])):
                 rc, out = self.odys(*args, env=env)
@@ -659,7 +705,7 @@ class Cli(unittest.TestCase):
         os.makedirs(os.path.join(home, 'fs'))
         open(os.path.join(home, 'fs', 'STOP'), 'w').close()
         env = dict({k: v for k, v in self.env.items() if k != 'HOLD_FILES'}, HOME=home, ODYS_FACTORY_STORE='~/fs')
-        for args in (['govern', '--state', os.path.join(self.d, 'g'), '--decision', os.path.join(EX, 'decision.json')], ['status'], ['plan', 'F03'],
+        for args in (['govern', '--state', os.path.join(self.d, 'g'), '--decision', os.path.join(EX, 'decision.json')], ['status'], ['run', 'F03'],
                      ['scenarios'], ['check', '--list']):
             rc, out = self.odys(*args, env=env)
             self.assertEqual(rc, 64, (args, out))
@@ -733,12 +779,12 @@ class Cli(unittest.TestCase):
         stopped = (['replay', os.path.join(self.d, 'CAMPAIGN.json')], ['evaluate', 'science', '--ledger', 'x', '--reason', 'SYNTHETIC-CHECK'],
                    ['evaluate', 'models', '--ledger', a], ['evaluate', 'replay', '--recorded', a, '--replay', a], ['report', '--ledger', a],
                    ['report', '--factory'], ['govern', '--state', os.path.join(self.d, 'g'), '--decision', os.path.join(EX, 'decision.json')],
-                   ['plan', 'F03'], ['doctor'], ['ui', 'up', a], ['ui', 'synthetic'], ['m5', 'agreement'], ['check'], ['check', '--only', 'imports'],
+                   ['run', 'F03'], ['run', '--all'], ['up'], ['doctor'], ['ui', 'up', a], ['ui', 'synthetic'], ['ui'], ['models', 'parity', 'agreement'],
+                   ['check'], ['check', '--only', 'imports'],
                    ['setup'], ['demo'], ['package', '--out', os.path.join(self.d, 'pkg')],
                    ['govern', 'operations', '--state', a, '--out', os.path.join(self.d, 'g')], ['govern', 'outcome', '--state', a],
                    ['learn', 'export', '--state', a, '--decisions', a, '--out', os.path.join(self.d, 'g')],
                    ['learn', 'recommend', '--episodes', a, '--out', os.path.join(self.d, 'g')],
-                   ['policy', 'check', '--policy', os.path.join(a, 'P.json')],
                    ['doctor', 'connector', '--context', 'kind-x', '--executor-config', os.path.join(a, 'c.json')])
         for args in stopped:
             with self.subTest(' '.join(args)):
@@ -746,7 +792,8 @@ class Cli(unittest.TestCase):
                 self.assertEqual(rc, 9, out)
                 self.assertRegex(out, 'HOLD_REFUSED|a host hold file exists')
                 self.assertNotIn('REFUSED: ', out.replace('HOLD_REFUSED', ''), 'the Factory CLI was not started')
-        for args in (['status', '--json'], ['help'], ['scenarios'], ['doctor', '--offline'], ['check', '--list'], ['ui', 'down'], ['lab'], ['setup', '--check']):
+        for args in (['status', '--json'], ['status', '--clusters'], ['help'], ['scenarios'], ['doctor', '--offline'], ['check', '--list'], ['ui', 'down'],
+                     ['setup', '--check'], ['stop'], ['down']):
             with self.subTest('still works: ' + ' '.join(args)):
                 rc, out = self.odys(*args)
                 self.assertNotIn(rc, (9, 64), out)                 # what an operator reads, or stops, during a hold
@@ -761,7 +808,7 @@ class Cli(unittest.TestCase):
         open(os.path.join(self.store, 'STOP'), 'w').close()
         a = os.path.join(self.d, 'a')
         os.makedirs(a)
-        for args in (['evaluate', 'replay', '--recorded', a, '--replay', a], ['plan', 'F03']):
+        for args in (['evaluate', 'replay', '--recorded', a, '--replay', a], ['run', 'F03'], ['up']):
             rc, out = self.odys(*args, env=env)
             self.assertEqual(rc, 9, out)
             self.assertIn(os.path.join(self.store, 'STOP'), out)
@@ -811,40 +858,21 @@ class Cli(unittest.TestCase):
         self.assertIn('odys security check', out)
         self.assertEqual(self.shim_calls(), [])
 
-    def test_policy_draft_adopt_and_check_reach_the_connector_policy_lifecycle(self):
-        sys.path.insert(0, os.path.join(REPO, 'ops', 'factory', 'v2', 'tests'))
-        import test_v2_connector as tc
-        d = os.path.join(self.d, 'pol')
-        os.makedirs(os.path.join(d, 'approvals'))
-        deleg, text, body, draft = (os.path.join(d, x) for x in ('DELEGATION.md', 'DECISION.txt', 'BODY.json', 'DRAFT.json'))
-        tc.wt(deleg, 'operator delegation\n')
-        tc.wt(text, 'I delegate policy adoption.\n')
-        tc.wj(body, tc.body(os.path.join(d, 'approvals')))
-        rc, out = self.odys('policy', 'draft', '--delegation', deleg, '--decision-ref', 'OP-1', '--decision-text', text,
-                            '--body', body, '--out', draft)
-        self.assertEqual(rc, 0, out)
-        sha = json.loads(out)['content_sha256']
-        review = os.path.join(d, 'REVIEW.md')
-        tc.wt(review, 'VERDICT: NO BLOCKER\nreviewed draft %s\n' % sha)
-        rc, out = self.odys('policy', 'adopt', '--draft', draft, '--review', review, '--out-dir', os.path.join(d, 'adopted'))
-        self.assertEqual(rc, 0, out)
-        path = json.loads(out)['policy']
-        rc, out = self.odys('policy', 'check', '--policy', path)
-        self.assertEqual((rc, json.loads(out)['adopted']), (0, True), out)
-        for args in (['policy'], ['policy', 'apply', '--policy', path], ['policy', 'check', '--pol', path],
-                     ['policy', 'adopt', '--draft', draft, '--review', review, '--out-dir', os.path.join(REPO, 'x')],
-                     ['policy', 'draft', '--delegation', deleg, '--decision-ref', 'OP-1', '--decision-text', text, '--body', body,
-                      '--out', draft]):
+    def test_policy_is_a_plain_file_and_has_no_lifecycle_command(self):
+        for args in (['policy'], ['policy', 'draft'], ['policy', 'adopt'], ['policy', 'check', '--policy', 'x']):
             with self.subTest(' '.join(args)):
                 rc, out = self.odys(*args)
                 self.assertEqual(rc, 64, out)
-        self.assertFalse(os.path.exists(os.path.join(REPO, 'x')))
+                self.assertIn('remediation-policy.json', out)
         self.assertEqual(self.shim_calls(), [])
 
     def governed_state(self):
         """A governance state of one SHADOW verdict, made through `odys govern`, and the directory of its sealed decision."""
         sys.path.insert(0, os.path.join(REPO, 'ops', 'factory', 'v2', 'tests'))
-        import test_v2_governance as tg
+        try:
+            import test_governance as tg                      # the governance tests (renamed from test_v2_governance)
+        except ImportError:
+            import test_v2_governance as tg
         decisions, state = os.path.join(self.d, 'decisions'), os.path.join(self.d, 'gov-state')
         os.makedirs(decisions)
         with open(os.path.join(decisions, 'd0.json'), 'w') as f:
@@ -916,7 +944,7 @@ class Cli(unittest.TestCase):
             self.assertTrue('ODYS_LIVE_OPERATIONS' in f.read(), 'odys help names ODYS_LIVE_OPERATIONS')
 
     def test_ui_takes_its_five_commands_and_gives_a_post_seal_directory_its_own_replay_index(self):
-        for args in (['ui'], ['ui', 'stage', self.d, os.path.join(self.d, 'staged')], ['ui', 'up'], ['ui', 'up', self.d, self.d],
+        for args in (['ui', 'stage', self.d, os.path.join(self.d, 'staged')], ['ui', 'up'], ['ui', 'up', self.d, self.d],
                      ['ui', 'up', os.path.join(self.d, 'absent')], ['ui', 'synthetic', 'x'], ['ui', 'down', 'x'], ['ui', 'serve']):
             rc, out = self.odys(*args)
             self.assertEqual(rc, 64, (args, out))
