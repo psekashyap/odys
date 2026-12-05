@@ -61,6 +61,9 @@
 #   odys deny <DECISION_HASH> [--reason TEXT] [--approvals DIR]
 #                                  a high-risk remediation decision waiting for a person (`odys run --approve-high auto`
 #                                  decides them itself): ops/factory/v2/governance.py
+#   odys approvals-root [--approvals DIR]
+#                                  print the one approvals root (ODYS_APPROVALS_DIR, else <local home>/connector/approvals),
+#                                  e.g. for odys-brain-server --approvals
 #   odys ui [up <post-seal dir> | synthetic | token | down | clean]
 #                                  Mission Control, loopback only (bare `odys ui` is `odys ui synthetic`)
 #   odys demo                      Mission Control on the labelled synthetic records (`odys ui synthetic`)
@@ -273,10 +276,12 @@ case "$cmd" in
     case "$cmd" in up | rbac | run) no_hold ;; esac
     if [ "$cmd" = run ]; then exec "$PY" -I -B "$DEMO/odys_local.py" run ${scen[@]+"${scen[@]}"} ${ARGS[@]+"${ARGS[@]}"}; fi
     exec "$PY" -I -B "$DEMO/odys_local.py" "$cmd" ${ARGS[@]+"${ARGS[@]}"} ;;
-  approve | deny | pending)
+  approve | deny | pending | approvals-root)
     # a high-risk remediation decision waiting for a person (governance.py owns the decision record and its rules)
     hash=()
-    if [ "$cmd" != pending ]; then
+    if [ "$cmd" = approvals-root ]; then
+      take approvals-root --approvals:out -- "$@"
+    elif [ "$cmd" != pending ]; then
       [ "$#" -ge 1 ] && [ "${1#-}" = "$1" ] || die "$cmd needs a decision hash (see: odys pending)"
       [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$ ]] || die "$cmd: '$1' is not a decision hash"
       hash=("$1")

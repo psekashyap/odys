@@ -244,7 +244,10 @@ class Cli(unittest.TestCase):
         for given, argv, approvals in ((['approve', 'a' * 64], ['approve', 'a' * 64], None),
                                        (['deny', 'inc-1:dec.2', '--reason', 'not now'], ['deny', 'inc-1:dec.2', '--reason', 'not now'], None),
                                        (['approve', 'dec-1', '--approvals', box, '--reason', 'ok'], ['approve', 'dec-1', '--reason', 'ok'], box),
-                                       (['pending'], ['pending'], None), (['pending', '--approvals', box], ['pending'], box)):
+                                       (['pending'], ['pending'], None), (['pending', '--approvals', box], ['pending'], box),
+                                       # governance.py approvals-root: the one root a launcher hands odys-brain-server --approvals
+                                       (['approvals-root'], ['approvals-root'], None),
+                                       (['approvals-root', '--approvals', box], ['approvals-root'], box)):
             with self.subTest(' '.join(given)):
                 rc, out = self.odys(*given, env=env)
                 self.assertEqual(rc, 0, out)
@@ -254,7 +257,7 @@ class Cli(unittest.TestCase):
         for given in (['approve'], ['deny'], ['approve', 'a', 'b'], ['pending', 'a'], ['approve', '../x'], ['approve', '-x'],
                       ['deny', '--all'], ['approve', 'dec 1'], ['approve', 'x' * 129], ['approve', 'dec-1', '--principal', 'someone'],
                       ['approve', 'dec-1', '--approvals', os.path.join(REPO, 'approvals')], ['pending', '--approvals'],
-                      ['approve', 'dec-1', '--reason']):
+                      ['approve', 'dec-1', '--reason'], ['approvals-root', 'x'], ['approvals-root', '--reason', 'r']):
             with self.subTest(' '.join(given)):
                 rc, out = self.odys(*given, env=env)
                 self.assertEqual(rc, 64, out)
@@ -395,7 +398,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(rc, 0)
         for word in ('odys setup', 'odys up', 'odys run', 'odys scenarios', 'odys status', 'odys stop', 'odys down', 'odys rbac', 'odys approve',
                      'odys ui', 'odys demo', 'odys package', 'odys security check', 'odys doctor', 'odys report', 'odys replay', 'odys evaluate science',
-                     'odys evaluate models', 'odys evaluate replay', 'odys govern', 'odys learn', 'odys pending', 'odys deny', 'odys check',
+                     'odys evaluate models', 'odys evaluate replay', 'odys govern', 'odys learn', 'odys pending', 'odys deny', 'odys check', 'odys approvals-root',
                      'odys models parity agreement', 'odys models parity reference', 'odys models parity shadow-check', 'odys help',
                      '--profile small-sparse|medium|large-sparse|large-dense', '--clusters N', '--models [PATH]'):
             self.assertIn(word, out)

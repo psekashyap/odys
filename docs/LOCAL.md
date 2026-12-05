@@ -98,7 +98,8 @@ built offline, loaded on every node and verified first, at their own turn: if th
 
 `--mode` (default `observe`) and `--approve-high` reach the remediation side as `$ODYS_REMEDIATION_MODE` and `$ODYS_APPROVE_HIGH`; `ODYS_APPROVALS_DIR` and `ODYS_REMEDIATION_POLICY` (default `ops/factory/v2/policy/remediation-policy.json`), when set, are inherited.
 A remediation decision waiting for a human is answered with `./odys approve <DECISION>`, `./odys deny <DECISION>` and
-listed with `./odys pending` (`ops/factory/v2/governance.py`).
+listed with `./odys pending` (`ops/factory/v2/governance.py`). `./odys approvals-root` prints the one approvals root they
+share (`ODYS_APPROVALS_DIR`, else `<local home>/connector/approvals`), for example for `odys-brain-server --approvals`.
 
 With `--all`, a scenario that is refused or not valid is reported and the next one runs; an unclean cleanup, a STOP or an
 interruption ends the invocation. Exit status: 0 complete (or planned with `--plan-only`), 2 refused, 3 an episode
