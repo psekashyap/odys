@@ -1,13 +1,18 @@
 """apps/odys-models/runtime-requirements.txt must pin exactly what golden-vector parity was established with (stdlib).
 
+The parity record is read from the model root (common.PARITY_FILE), where it is regenerated on the scoring host.
+
     python3 -I -B apps/odys-models/tests/test_runtime_requirements.py
 """
 import json
 import os
 import re
+import sys
 import unittest
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, APP)
+from odys_models import common  # noqa: E402  (stdlib: the parity record is data of the model root)
 
 
 class RuntimeRequirements(unittest.TestCase):
@@ -20,7 +25,7 @@ class RuntimeRequirements(unittest.TestCase):
             self.assertIsNotNone(m, 'every requirement is an exact pin: %r' % line)
             self.assertNotIn(m.group(1).lower(), self.pins, 'listed twice: %s' % m.group(1))
             self.pins[m.group(1).lower()] = m.group(2)
-        with open(os.path.join(APP, 'parity', 'GOLDEN-PARITY.json')) as f:
+        with open(common.PARITY_FILE) as f:     # <model root>/apps/odys-models/parity/GOLDEN-PARITY.json
             self.parity = json.load(f)
 
     def test_every_package_of_every_honoured_parity_entry_is_pinned_to_its_version(self):

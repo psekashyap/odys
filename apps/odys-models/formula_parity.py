@@ -21,6 +21,10 @@
       3 otherwise, 2 refused. It writes nothing.
 
 SHADOW scores never act, so none of this needs an approval: the gate is the evidence and the artifact hashes.
+
+M5 stays decision-isolated: the runner emits an M5 SCORED record only under M5_SHADOW_COMPUTATIONAL_PARITY (named on the
+record as parity_evidence, which every admission gate refuses as decision evidence). A golden PASS alone records parity;
+it does not make an M5 score, and the computational class applies only while golden parity is UNVERIFIED.
 """
 import argparse
 import json

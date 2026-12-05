@@ -231,6 +231,7 @@
     {"unittest": "apps/odys-models/tests/test_odys_models_rejections.py"},
     {"unittest": "apps/odys-models/tests/test_model_install.py"},
     {"unittest": "apps/odys-models/tests/test_model_windows.py"},
+    {"unittest": "apps/odys-models/tests/test_formula_isolation.py"},
     {"unittest": "apps/odys-demo/test_odys_setup_models.py"}
    ]
   },
