@@ -2,12 +2,11 @@
 of V2-DC-1:F02>F01/v2 (executor token E4/v11 behind the 72427b7 run-level pre-injection gate, rebound from af2ad14 with the gate source unchanged; cause F-SERVICE-LATENCY, effect
 F-POD-CRASH). Specification: docs/factory-v2/COMPOUND-RECOVERY-EVAL-DC1V2.md.
 
-Why a separate module. The adopted evaluator evaluator/compound_recovery.py (odys.factory.v2.compound-recovery.v1 r2) is bound
-byte for byte by the operator's r2 adoption record (its own CONTRACT['adoption']['path']), which credits IC-2v2, DC-2v2 and
-QW-1v2; any edit to it voids that adoption. Its scenario table does not list DC-1 v2. This module therefore never edits or
-mutates r2: it reads r2's bytes, refuses unless they hash to the pinned BASE_MODULE_SHA256, and executes exactly those bytes as a
-PRIVATE module object (never registered in sys.modules, never the object `import compound_recovery` returns) whose module-level
-CONTRACT / CONTRACT_SHA256 / KEYS / module_sha256 are replaced by this contract's. Every r2 check (CR-SEAL
+Why a separate module. The evaluator evaluator/compound_recovery.py (odys.factory.v2.compound-recovery.v1 r2) credits IC-2v2,
+DC-2v2 and QW-1v2; its scenario table does not list DC-1 v2. This module never edits or mutates r2: it executes r2's source as a
+PRIVATE module object (never registered in sys.modules, never the object `import compound_recovery` returns), refuses unless
+that object's contract is the r2 contract content this extension extends (BASE_CONTRACT_SHA256: a hash of data, not of source),
+and replaces its module-level CONTRACT / CONTRACT_SHA256 / KEYS by this contract's. No source file is pinned (Rule 6). Every r2 check (CR-SEAL
 ... CR-AGGREGATE) then runs unchanged against the DC-1 v2 scenario row, exactly as r2 runs them for DC-2v2 (E4/v11, causal_chain,
 AFTER_CAUSE_REMOVAL at cause removal + 20 s). This module adds ONE check, CR-GATE: the sealed manifest's pre_injection_gate
 record (schema arena.factory.pre-injection-screen.v1, sha256 equal to the plan's staged gate pin, K >= 1, an admitted screen
@@ -17,11 +16,8 @@ injection), K equal to the D-2 pre-signed K when bound, and the manifest produce
 an unmodified tree), cross-checked by rules/f02_lane.gate_evidence. Revision r1 supersedes r0 (CONTRACT_SHA256 1cfa5fd6...,
 never adopted) after independent review 1. Missing evidence is INCONCLUSIVE; an explicit contradiction is FAIL (the r2 conventions).
 
-Governance: the evaluator only RECORDS a verdict. A DC-1 v2 recovery CLAIM (credit()) needs its PASS AND the operator adoption
-record <store>/approved/EVAL-COMPOUND-RECOVERY-DC1V2.ADOPTED.json binding CONTRACT_SHA256, this module's sha256, r2's sha256
-(BASE_MODULE_SHA256), evaluator/seal.py's sha256 and executor_config.py's sha256 (the gate verifier whose result can PASS a
-check), approver_is_human true. Nothing here writes that record. rules/f02_lane.gate_evidence is a downgrade-only cross-check
-(it can only turn PASS into INCONCLUSIVE), so its bytes are recorded in every result but not bound.
+Credit: a DC-1 v2 recovery CLAIM (credit()) is this evaluator's PASS; no adoption record is read. rules/f02_lane.gate_evidence
+is a downgrade-only cross-check (it can only turn PASS into INCONCLUSIVE).
 
 This is FACTORY diagnostic recovery crediting. It is not QUALIFY qualification and never sets training eligibility.
 """
@@ -56,10 +52,7 @@ PROJECTION_RTOL = 1e-9
 GATE_CEILING_MAX = 300.0               # af2ad14 dataset/manifest_gate.go:31 GateInternalCeilingRPS (guard v4 internal max)
 
 BASE_MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'compound_recovery.py')
-BASE_MODULE_SHA256 = '3988acadb78421dbdd5b9f71c7b6f0da775b7055f20b7e8dbc22e91032b64e83'   # r2: the base bytes this extension executes
 BASE_CONTRACT_SHA256 = 'd1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07'
-GATE_MODULE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'executor_config.py')
-LANE_MODULE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'rules', 'f02_lane.py')
 
 CONTRACT = {
     'contract_id': 'odys.factory.v2.compound-recovery.dc1v2.v1',
@@ -70,8 +63,8 @@ CONTRACT = {
                    {'revision': 'r1', 'contract_sha256': '6ab14c547fbb3573057fd8c699b995c43255df7aa467a60f88379114e6e5c89c',
                     'adopted': True, 'adoption': 'approved/EVAL-COMPOUND-RECOVERY-DC1V2.ADOPTED.json (kept unchanged)'}],
     'extends': {'contract_id': _r2.CONTRACT['contract_id'], 'contract_revision': 'r2', 'contract_sha256': BASE_CONTRACT_SHA256,
-                'module': 'evaluator/compound_recovery.py', 'module_sha256': BASE_MODULE_SHA256,
-                'reuse': 'the pinned r2 bytes executed as a private module object with this contract table; r2 never mutated'},
+                'module': 'evaluator/compound_recovery.py',
+                'reuse': 'r2 executed as a private module object with this contract table; r2 never mutated'},
     'scope': 'FACTORY diagnostic recovery of DC-1 v2 behind the release pre-injection gate; not QUALIFY qualification, not '
              'training eligibility',
     'release_source_revisions': list(GATE_RELEASES),
@@ -106,66 +99,29 @@ CONTRACT = {
     'provenance': {'source_revision': 'one of release_source_revisions (exact)', 'source_modified': 'not true'},
     'checks': list(_r2.CONTRACT['checks']) + ['CR-GATE'],
     'verdicts': [PASS, FAIL, INCONCLUSIVE],
-    'adoption': {'path': 'approved/EVAL-COMPOUND-RECOVERY-DC1V2-R2.ADOPTED.json', 'schema': 'odys.factory.v2.evaluator-adoption.v1',
-                 'decision': 'ADOPT_EVALUATOR', 'approver_is_human': True,
-                 'binds': ['contract_sha256', 'contract_revision', 'module_sha256', 'base_module_sha256', 'seal_module_sha256',
-                           'gate_module_sha256']},
 }
 CONTRACT_SHA256 = hashlib.sha256(json.dumps(CONTRACT, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 KEYS = {v['key']: k for k, v in CONTRACT['scenarios'].items()}
 
 
-def _file_sha(path):
-    try:
-        return sealmod.sha256_file(path)
-    except OSError:
-        return None
-
-
-def module_sha256():
-    """sha256 of this module's bytes (the adoption binds it); None when unreadable (fails adoption closed)."""
-    return _file_sha(os.path.abspath(__file__))
-
-
-def base_module_sha256():
-    """sha256 of evaluator/compound_recovery.py as it is on disk now (must equal BASE_MODULE_SHA256)."""
-    return _file_sha(BASE_MODULE)
-
-
-def seal_module_sha256():
-    return _file_sha(os.path.abspath(sealmod.__file__))
-
-
-def gate_module_sha256():
-    return _file_sha(GATE_MODULE)
-
-
-def lane_module_sha256():
-    return _file_sha(LANE_MODULE)
-
-
 def _base():
-    """(private r2 module object configured with this contract, None) or (None, why). The object executes exactly the bytes
-    hashed here (no re-read between hash and exec) and is never placed in sys.modules: r2's own module stays untouched."""
+    """(private r2 module object configured with this contract, None) or (None, why). The object is never placed in
+    sys.modules: r2's own module stays untouched."""
     try:
         with open(BASE_MODULE, 'rb') as f:
             raw = f.read()
     except OSError as e:
         return None, 'the base evaluator %s is unreadable: %s' % (BASE_MODULE, e)
-    got = hashlib.sha256(raw).hexdigest()
-    if got != BASE_MODULE_SHA256:
-        return None, 'the base evaluator compound_recovery.py hashes to %s, this contract extends the adopted r2 %s' % (
-            got[:12], BASE_MODULE_SHA256[:12])
     spec = importlib.util.spec_from_loader(__package__ + '._compound_recovery_r2_for_dc1v2', loader=None, origin=BASE_MODULE)
     mod = importlib.util.module_from_spec(spec)
     mod.__file__, mod.__package__ = BASE_MODULE, __package__
-    exec(compile(raw, BASE_MODULE, 'exec'), mod.__dict__)   # noqa: S102 -- the pinned, adopted r2 bytes only
+    exec(compile(raw, BASE_MODULE, 'exec'), mod.__dict__)   # noqa: S102 -- the repository's own r2 source
     if mod.CONTRACT_SHA256 != BASE_CONTRACT_SHA256:
-        return None, 'the base evaluator contract is %s, not the adopted r2 %s' % (mod.CONTRACT_SHA256[:12], BASE_CONTRACT_SHA256[:12])
+        return None, 'the base evaluator contract is %s, not the r2 contract this extension extends %s' % (
+            mod.CONTRACT_SHA256[:12], BASE_CONTRACT_SHA256[:12])
     mod.CONTRACT = CONTRACT
     mod.CONTRACT_SHA256 = CONTRACT_SHA256
     mod.KEYS = KEYS
-    mod.module_sha256 = module_sha256
     return mod, None
 
 
@@ -317,19 +273,18 @@ def _plain(items, sealed, binding):
                      for c in CONTRACT['checks'] if c not in have]
     return _stamp({'schema': CONTRACT['contract_id'] + '.result', 'contract_id': CONTRACT['contract_id'],
                    'contract_revision': CONTRACT['contract_revision'], 'contract_sha256': CONTRACT_SHA256,
-                   'module_sha256': module_sha256(), 'seal_module_sha256': seal_module_sha256(),
                    'verdict': FAIL if any(i['status'] == FAIL for i in items) else INCONCLUSIVE, 'checks': items,
                    'out_of_contract': False, 'episode_id': None, 'members': [],
                    'scenario_identity': binding.get('scenario_identity') if isinstance(binding, dict) else None,
                    'seal_sha256': sealed.get('sha256') if isinstance(sealed, dict) else None,
                    'scope': 'FACTORY_DIAGNOSTIC_RECOVERY', 'scientific_qualification': 'NOT_CLAIMED',
-                   'recovery_claim': 'NOT_CLAIMED (the evaluator only records; a claim needs credit(): PASS and operator adoption)'})
+                   'recovery_claim': 'NOT_CLAIMED (the evaluator only records; a claim is credit(): its PASS)'})
 
 
 def _stamp(res, gate=None):
-    res['base_module_sha256'] = base_module_sha256()
-    res['gate_module_sha256'] = gate_module_sha256()
-    res['lane_module_sha256'] = lane_module_sha256()
+    """The gate record on a result; r2's own source-hash fields are not carried (no source is pinned or recorded)."""
+    for k in ('module_sha256', 'seal_module_sha256'):
+        res.pop(k, None)
     res['gate'] = gate
     return res
 
@@ -355,8 +310,8 @@ def _evaluate(sealed, binding):
 
 
 def credit(sealed, binding, store_root):
-    """The DC-1 v2 recovery claim: this evaluator's own PASS; anything else is no claim. No operator adoption record is read
-    (the CONTRACT's 'adoption' entry is inert). Total."""
+    """The DC-1 v2 recovery claim: this evaluator's own PASS; anything else is no claim. No operator adoption record is read.
+    Total."""
     try:
         ev = evaluate(sealed, binding)
         ok = ev['verdict'] == PASS

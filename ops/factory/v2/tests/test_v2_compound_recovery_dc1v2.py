@@ -48,9 +48,7 @@ SCRATCH = '-SCRATCH-HARNESS'   # the fixture generator's test-only provenance ma
 R0_CONTRACT_SHA = '1cfa5fd60addeb33b5e5a22a7ff37fc1e2715ca4c25f03e953609ec1388b1253'
 DD = 'dd843a6a63bba2dec26fe3a87ca237f022736644'
 REFS = {'F-SERVICE-LATENCY': 'target/svc-cart', 'F-POD-CRASH': 'target/svc-orders'}
-R2_MODULE_SHA = '3988acadb78421dbdd5b9f71c7b6f0da775b7055f20b7e8dbc22e91032b64e83'
 R2_CONTRACT_SHA = 'd1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07'
-SEAL_SHA = 'a4cccd93423045a90ddc7b9c80c7a1df5898a0c00c481a3e9f525953ce6cb089'
 
 
 def binding(sealed, svc_a='svc-cart', svc_b='svc-orders', **kw):
@@ -166,8 +164,15 @@ class Contract(unittest.TestCase):
         self.assertEqual(crd.CONTRACT['post_cause_offset_ns'], 20 * cr.SECOND)
         self.assertEqual(crd.CONTRACT['phase_policy'], cr.CONTRACT['phase_policy'])
         self.assertEqual(crd.CONTRACT['checks'], cr.CONTRACT['checks'] + ['CR-GATE'])
-        self.assertEqual(crd.CONTRACT['extends']['module_sha256'], R2_MODULE_SHA)
         self.assertEqual(crd.CONTRACT['extends']['contract_sha256'], R2_CONTRACT_SHA)
+
+    def test_no_source_is_pinned(self):
+        # Rule 6: the contract binds data (r2's contract content), never the bytes of our own source
+        for name in ('BASE_MODULE_SHA256', 'module_sha256', 'base_module_sha256', 'seal_module_sha256', 'gate_module_sha256',
+                     'lane_module_sha256', 'GATE_MODULE', 'LANE_MODULE'):
+            self.assertFalse(hasattr(crd, name), name)
+        self.assertNotIn('module_sha256', json.dumps(crd.CONTRACT))
+        self.assertNotIn('adoption', crd.CONTRACT)
         self.assertEqual(crd.KEYS, {'DC-1v2': DC1})
 
     def test_planner_and_path_a_identities_match(self):
@@ -181,8 +186,7 @@ class Contract(unittest.TestCase):
     def test_docs_record_the_current_shas(self):
         with open(DOC) as f:
             doc = f.read()
-        for sha in (crd.CONTRACT_SHA256, crd.module_sha256(), R2_MODULE_SHA, R2_CONTRACT_SHA, crd.seal_module_sha256(),
-                    crd.gate_module_sha256()):
+        for sha in (crd.CONTRACT_SHA256, R2_CONTRACT_SHA):
             self.assertIn(sha, doc)
 
     def test_the_module_never_writes_an_adoption(self):
@@ -222,14 +226,8 @@ class R2Unchanged(r2t.Base):
                cr.evaluate(*(lambda s: (s[0], r2t.binding(r2t.DC2, s[0])))(self.stage('e4v11_neg_premature')))['verdict']]
         return out
 
-    def test_r2_bytes_are_the_pinned_base_bytes(self):
-        self.assertEqual(sm.sha256_file(cr.__file__), R2_MODULE_SHA)
-        self.assertEqual(cr.module_sha256(), R2_MODULE_SHA)
-        self.assertEqual(cr.CONTRACT_SHA256, R2_CONTRACT_SHA)
-        self.assertEqual(cr.seal_module_sha256(), SEAL_SHA)
-
     def test_r2_state_and_verdicts_are_unchanged_by_a_dc1v2_evaluation(self):
-        before, v_before = self.snapshot(), self.r2_verdicts()
+        before, v_before, r2_bytes = self.snapshot(), self.r2_verdicts(), sm.sha256_file(cr.__file__)
         self.assertEqual(v_before, ['PASS', 'PASS', 'PASS', 'FAIL'])
         mods = set(sys.modules)
         sealed, _ = Base.stage(self)   # a DC-1 v2 stage (r2t.Base and Base share root / n)
@@ -243,7 +241,7 @@ class R2Unchanged(r2t.Base):
         self.assertEqual(sorted(cr.KEYS), ['DC-2v2', 'IC-2v2', 'QW-1v2'], 'r2 still does not list DC-1 v2')
         self.assertEqual(sorted(cr.CONTRACT['scenarios']), sorted([r2t.IC2, r2t.DC2, r2t.QW1]))
         self.assertFalse([m for m in set(sys.modules) - mods if 'compound_recovery' in m], 'the private base is never registered')
-        self.assertEqual(sm.sha256_file(cr.__file__), R2_MODULE_SHA)
+        self.assertEqual(sm.sha256_file(cr.__file__), r2_bytes, 'r2 is read, never written')
 
     def test_r2_still_refuses_dc1v2_and_the_extension_refuses_the_r2_scenarios(self):
         sealed, _ = Base.stage(self)
@@ -261,8 +259,8 @@ class RealFixtures(Base):
         self.assertEqual([c['id'] for c in res['checks']], crd.CONTRACT['checks'])
         self.assertEqual([m['recovery_anchor'] for m in res['members']], ['', 'AFTER_CAUSE_REMOVAL'])
         self.assertEqual(res['members'][1]['controller_recovery'], 'RECOVERY_NOT_OBSERVED')
-        self.assertEqual((res['contract_id'], res['contract_sha256'], res['module_sha256'], res['base_module_sha256']),
-                         (crd.CONTRACT['contract_id'], crd.CONTRACT_SHA256, crd.module_sha256(), R2_MODULE_SHA))
+        self.assertEqual((res['contract_id'], res['contract_sha256']), (crd.CONTRACT['contract_id'], crd.CONTRACT_SHA256))
+        self.assertFalse([k for k in res if k.endswith('module_sha256')], 'a result records no source hash')
         self.assertEqual(res['gate']['retry_bound'], 2)
         self.assertEqual(res['gate']['projected_rps'], 160.75)
         self.assertEqual(res['scientific_qualification'], 'NOT_CLAIMED')
@@ -424,7 +422,7 @@ class PinnedBase(Base):
             f.write(raw.replace(b"'post_cause_offset_ns': 20 * SECOND", b"'post_cause_offset_ns': 21 * SECOND"))
         with mock.patch.object(crd, 'BASE_MODULE', tampered):
             res = crd.evaluate(sealed, binding(sealed))
-            self.assertVerdict(res, 'INCONCLUSIVE', 'CR-BASE', 'this contract extends the adopted r2')
+            self.assertVerdict(res, 'INCONCLUSIVE', 'CR-BASE', 'not the r2 contract this extension extends')
             self.assertFalse(crd.credit(sealed, binding(sealed), store)['recovery_credited'])
 
 
