@@ -294,7 +294,7 @@ func (r *StageRunner) Run(ctx context.Context, p production.SlotPlan) error {
 	if err != nil {
 		return fmt.Errorf("%w: launcher configuration for %s: %v", ErrStage, p.ProductionID, err)
 	}
-	// NF-GATE: the pinned pilot authority, the provider opt-in and the
+	// NF-GATE: the pinned pilot authority, the provider actuator and the
 	// episode PostgreSQL route, all from the sealed run configuration.
 	authPath, authSHA, err := r.pilotAuthorityEnv(p)
 	if err != nil {

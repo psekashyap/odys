@@ -194,7 +194,6 @@ func TestLW1BuildRefusesUnsafeInputs(t *testing.T) {
 			f.Cfg.Root = "/home/odys/arena-day7-state/factory-v4-production-v1"
 		}, "run_config"},
 		{"root inside a relocated historical tree", d9live.ScopeCheck, func(f *d9livetest.Fixture) { f.Cfg.Root = "/Users/x/arena-day7-state/p" }, "run_config"},
-		{"provider families without the human opt-in", d9live.ScopeCheck, func(f *d9livetest.Fixture) { f.Cfg.GateAPolicy.AllowProviderUnverified = true }, "run_config"},
 		{"pilot scope without the first-stage validation (R1-F12)", d9live.ScopePilot, func(*d9livetest.Fixture) {}, "dq_first_stage_validation"},
 		{"the D7/H27 authority as the pilot authority", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
 			raw, err := os.ReadFile(filepath.Join(f.Repo, "arena", "internal", "factory", "production", "configs", "D7F4_CONTINUOUS_PRODUCTION_V1.json"))
@@ -257,17 +256,21 @@ func TestLW1BuildRefusesAStaleConfigurationPin(t *testing.T) {
 }
 
 // A live scope without an observer or without the authorization refuses.
-func TestLW1LiveScopeNeedsObserverAndAuthorization(t *testing.T) {
+func TestLW1LiveScopeNeedsTheOwnedCluster(t *testing.T) {
 	f := d9livetest.New(t)
 	inv := f.Invocation(d9live.ScopeGateA)
 	inv.ObserveClusterUID = nil
 	if _, err := d9live.Build(context.Background(), inv); !errors.Is(err, d9live.ErrRefused) {
 		t.Fatalf("no observer: %v", err)
 	}
-	inv = f.Invocation(d9live.ScopePilot)
-	inv.Operator = ""
-	if _, err := d9live.Build(context.Background(), inv); !errors.Is(err, d9live.ErrRefused) {
-		t.Fatalf("no operator: %v", err)
+	inv = f.Invocation(d9live.ScopeGateA)
+	inv.ObserveClusterUID = func(context.Context, string, string) (string, error) {
+		return "33333333-3333-3333-3333-333333333333", nil
+	}
+	if b, err := d9live.Build(context.Background(), inv); !errors.Is(err, d9live.ErrRefused) {
+		t.Fatalf("another cluster: %v", err)
+	} else {
+		checkStatus(t, b, "cluster_uid_observed", "REFUSED")
 	}
 	inv = f.Invocation(d9live.ScopeGateA)
 	inv.ObserveClusterUID = func(context.Context, string, string) (string, error) { return "", errors.New("SYNTHETIC unreachable") }
@@ -330,3 +333,29 @@ func TestLW1RootBindingProtectsRestart(t *testing.T) {
 }
 
 func sha(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
+
+// Running on the cluster ODYS created is the consent: a live scope builds on
+// the observed owned cluster with no named operator or authorization, and a
+// provider family needs only the run configuration's policy.
+func TestLiveScopeNeedsNoNamedOperator(t *testing.T) {
+	f := d9livetest.New(t)
+	f.Cfg.GateAPolicy.AllowProviderUnverified = true
+	f.Save()
+	b, err := d9live.Build(context.Background(), f.Invocation(d9live.ScopeGateA))
+	if err != nil {
+		t.Fatalf("live scope on the owned cluster refused: %v %+v", err, b.Report)
+	}
+	checkStatus(t, b, "cluster_uid_observed", "PASS")
+	for _, c := range b.Report.Checks {
+		if c.Name == "authorization" {
+			t.Fatalf("an authorization check remains: %+v", c)
+		}
+	}
+	raw, err := os.ReadFile(f.CfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "provider_qualify_operator") {
+		t.Fatal("the run configuration still carries a provider operator")
+	}
+}

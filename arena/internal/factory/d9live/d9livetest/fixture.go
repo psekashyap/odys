@@ -265,8 +265,8 @@ func (f *Fixture) Measure(path string) (qualification.BuildIdentity, error) {
 
 // Invocation is a d9live invocation over the fixture's seams.
 func (f *Fixture) Invocation(scope d9live.Scope) d9live.Invocation {
-	return d9live.Invocation{ConfigPath: f.CfgPath, ConfigSHA256: f.CfgSHA, Scope: scope, AuthorizationSHA256: hx([]byte("SYNTHETIC authorization")),
-		Operator: "SYNTHETIC operator", SelfPath: f.SelfPath(), Measure: f.Measure, Process: f.Store.Run, Procs: func() ([]productionrun.Proc, error) { return nil, nil },
+	return d9live.Invocation{ConfigPath: f.CfgPath, ConfigSHA256: f.CfgSHA, Scope: scope,
+		SelfPath: f.SelfPath(), Measure: f.Measure, Process: f.Store.Run, Procs: func() ([]productionrun.Proc, error) { return nil, nil },
 		ObserveClusterUID: func(context.Context, string, string) (string, error) { return f.ObservedUID, nil }}
 }
 

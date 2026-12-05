@@ -61,7 +61,7 @@ func TestNFGateEpisodePGRouteOnlyInApprovedPostgresEpisodeStages(t *testing.T) {
 }
 
 func TestNFGateProviderOptInReachesOnlyProviderEpisodes(t *testing.T) {
-	cfg := RunConfig{GateAPolicy: GateAPolicyConfig{AllowProviderUnverified: true}, Stage: StageConfig{ProviderQualifyOperator: "Named Operator"}}
+	cfg := RunConfig{GateAPolicy: GateAPolicyConfig{AllowProviderUnverified: true}}
 	on, off := &StageRunner{L: &Launcher{Cfg: cfg}}, &StageRunner{L: &Launcher{Cfg: RunConfig{}}}
 	for _, k := range []struct{ id, kind string }{{"F-KAFKA-CONSUMER-SLOWDOWN", "kafka"}, {"F-RABBIT-CONSUMER-SLOWDOWN", "rabbitmq"}, {"F-MINIO-LATENCY", "minio"}} {
 		if o := on.optIns(faultPlan(k.id), k.kind); o.Provider != k.id {
@@ -233,7 +233,7 @@ func TestNFGateStageEnvClearsStageScopedKeys(t *testing.T) {
 		t.Fatalf("nil stage env: %v", env)
 	}
 	own := map[string]string{pilotgate.EnvSlotGateAReceipt: "/r/gate-a-receipt-envelope.json", pilotgate.EnvClusterUID: "uid-1"}
-	episodeOptIns{Provider: "F-KAFKA-CONSUMER-SLOWDOWN", Operator: "Named Operator"}.nfGateEnv(own, "/a/authority.json", strings.Repeat("a", 64))
+	episodeOptIns{Provider: "F-KAFKA-CONSUMER-SLOWDOWN"}.nfGateEnv(own, "/a/authority.json", strings.Repeat("a", 64))
 	env = l.runnerConfig(stageSpec{ExperimentEnv: own}, 60, "/go")["experiment_env"].(map[string]string)
 	for k, v := range own {
 		if env[k] != v {

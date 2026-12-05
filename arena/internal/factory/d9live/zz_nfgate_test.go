@@ -2,7 +2,10 @@ package d9live_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -67,7 +70,6 @@ func TestNFGateEpisodeStagesCarryThePinnedAuthorityAndNothingElse(t *testing.T) 
 	pl := nfPilot(t, 3, func(f *d9livetest.Fixture) {
 		f.Cfg.EpisodePGRoute = d9live.EpisodePGRoutePortForward
 		f.Cfg.GateAPolicy.AllowProviderUnverified = true
-		f.Cfg.Stage.ProviderQualifyOperator = "SYNTHETIC provider operator"
 	})
 	checkStatus(t, pl.b, "episode_pg_route", "PASS")
 	// C6 M5: values inherited from the operator shell (runner.py overlays
@@ -217,29 +219,30 @@ func TestNFGateBuildBindsTheApprovedBadDeploy(t *testing.T) {
 	checkStatus(t, b, "bad_deploy_episode_binding", "REFUSED")
 }
 
-// C6 M6: the provider operator name is validated with arena-gate's rule
-// (exactly its trimmed form), so a padded name is refused at configuration
-// time instead of at every provider episode after its Gate-A.
-func TestNFGateRunConfigProviderOperatorIsExactlyTrimmed(t *testing.T) {
+// A provider family needs only the run configuration's policy; a run
+// configuration that still names a provider operator is refused as an
+// unknown field.
+func TestNFGateProviderFamiliesNeedOnlyThePolicy(t *testing.T) {
 	f := d9livetest.New(t)
-	f.Cfg.GateAPolicy.AllowProviderUnverified, f.Cfg.Stage.ProviderQualifyOperator = true, "SYNTHETIC provider operator"
+	f.Cfg.GateAPolicy.AllowProviderUnverified = true
 	if err := f.Cfg.Validate(); err != nil {
-		t.Fatalf("named operator refused: %v", err)
+		t.Fatalf("provider policy refused: %v", err)
 	}
-	for _, op := range []string{"", " ", "SYNTHETIC provider operator ", " SYNTHETIC provider operator", "SYNTHETIC provider operator\n", "\tX"} {
-		for _, allow := range []bool{true, false} {
-			c := f.Cfg
-			c.GateAPolicy.AllowProviderUnverified, c.Stage.ProviderQualifyOperator = allow, op
-			err := c.Validate()
-			if op == "" && !allow {
-				if err != nil {
-					t.Fatalf("no opt-in and no operator refused: %v", err)
-				}
-				continue
-			}
-			if err == nil || !strings.Contains(err.Error(), "provider_qualify_operator") {
-				t.Fatalf("operator %q (allow=%t) accepted: %v", op, allow, err)
-			}
-		}
+	f.Save()
+	raw, err := os.ReadFile(f.CfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := strings.Replace(string(raw), `"export_prom"`, `"provider_qualify_operator": "someone", "export_prom"`, 1)
+	if old == string(raw) {
+		t.Fatal("fixture has no stage.export_prom to anchor the edit")
+	}
+	path := filepath.Join(t.TempDir(), "run-config.json")
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(old))
+	if _, _, err := d9live.Load(path, hex.EncodeToString(sum[:])); err == nil || !strings.Contains(err.Error(), "provider_qualify_operator") {
+		t.Fatalf("a run configuration naming a provider operator: %v", err)
 	}
 }

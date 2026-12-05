@@ -42,8 +42,6 @@ const (
 type Invocation struct {
 	ConfigPath, ConfigSHA256 string
 	Scope                    Scope
-	// AuthorizationSHA256 and Operator (live scopes) go into every stage GO.
-	AuthorizationSHA256, Operator string
 	// SelfPath is this executable (default os.Executable).
 	SelfPath string
 	// ObserveClusterUID reads the kube-system UID (live scopes; never
@@ -269,8 +267,6 @@ func Build(ctx context.Context, inv Invocation) (*Built, error) {
 		switch {
 		case inv.ObserveClusterUID == nil:
 			refuse("cluster_uid_observed", errors.New("no cluster observer"))
-		case inv.AuthorizationSHA256 == "" || strings.TrimSpace(inv.Operator) == "":
-			refuse("authorization", errors.New("a live scope needs the pinned authorization and a named operator"))
 		default:
 			uid, err := inv.ObserveClusterUID(ctx, cfg.Environment.Kubectl, cfg.Environment.KubeContext)
 			if err != nil || uid != cfg.Environment.ClusterUID {
@@ -288,7 +284,7 @@ func Build(ctx context.Context, inv Invocation) (*Built, error) {
 	layout := production.Layout{Root: cfg.Root}
 	guards := &Guards{Layout: layout, HeartbeatStale: secs(cfg.Stage.HeartbeatStaleSeconds), StartGrace: secs(cfg.Stage.GuardStartGraceSeconds),
 		MaxAge: secs(cfg.Stage.GuardVerdictMaxAgeSeconds), Now: now}
-	l := &Launcher{Cfg: cfg, Toolchain: tc, Guards: guards, AuthorizationSHA256: inv.AuthorizationSHA256, Operator: inv.Operator, Exec: inv.Exec, Now: now, Procs: inv.Procs}
+	l := &Launcher{Cfg: cfg, Toolchain: tc, Guards: guards, Exec: inv.Exec, Now: now, Procs: inv.Procs}
 	b.Launcher = l
 	view := productionrun.PilotView(pilot)
 	judge := pilot.Authority.WorldJudge(cfg.Runtime)

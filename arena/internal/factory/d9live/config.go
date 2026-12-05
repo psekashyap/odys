@@ -184,9 +184,6 @@ type StageConfig struct {
 	// ExportProm runs the pinned Prometheus exporter after the stage, bound
 	// to the environment's kube context and cluster UID (ExportPromArgv).
 	ExportProm bool `json:"export_prom"`
-	// ProviderQualifyOperator is the named human provider opt-in (Kafka,
-	// RabbitMQ, MinIO). Empty: no provider family can run.
-	ProviderQualifyOperator string `json:"provider_qualify_operator,omitempty"`
 }
 
 // GateADriver are the Gate-A drivers' timing knobs (make_stages_c4.py).
@@ -253,7 +250,8 @@ type BudgetSeconds struct {
 type GateAPolicyConfig struct {
 	MaxAgeSeconds        int64 `json:"max_age_seconds"`
 	MaxFutureSkewSeconds int64 `json:"max_future_skew_seconds"`
-	// AllowProviderUnverified needs StageConfig.ProviderQualifyOperator.
+	// AllowProviderUnverified lets the IMPLEMENTED_UNVERIFIED provider
+	// families (Kafka, RabbitMQ, MinIO) run. Off: none can.
 	AllowProviderUnverified bool `json:"allow_provider_unverified"`
 }
 
@@ -449,15 +447,6 @@ func (rc RunConfig) Validate() error {
 	}
 	if rc.GateAPolicy.MaxAgeSeconds <= 0 || rc.GateAPolicy.MaxFutureSkewSeconds < 0 || rc.GateAPolicy.MaxFutureSkewSeconds > 600 {
 		bad("gate_a_policy needs max_age_seconds > 0 and max_future_skew_seconds in [0, 600]")
-	}
-	if rc.GateAPolicy.AllowProviderUnverified && strings.TrimSpace(s.ProviderQualifyOperator) == "" {
-		bad("gate_a_policy.allow_provider_unverified needs a named stage.provider_qualify_operator (human opt-in)")
-	}
-	// arena-gate's pilotgate.ProviderPolicy admits only an operator name that
-	// is exactly its trimmed form; refuse anything else here, before any
-	// slot's Gate-A runs (C6 M6).
-	if op := s.ProviderQualifyOperator; strings.TrimSpace(op) != op {
-		bad("stage.provider_qualify_operator %q has leading or trailing whitespace (arena-gate refuses it)", op)
 	}
 	if _, err := liveworld.MinIOImageForContract(rc.MinIOImageContract); err != nil {
 		bad("minio_image_contract: %v", err)

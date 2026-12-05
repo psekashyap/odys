@@ -90,7 +90,7 @@ func newStage(t *testing.T, actuatorID, family string, mode string) *stageCase {
 	t.Helper()
 	f := d9livetest.New(t)
 	if actuatorID == "F-KAFKA-CONSUMER-SLOWDOWN" {
-		f.Cfg.GateAPolicy.AllowProviderUnverified, f.Cfg.Stage.ProviderQualifyOperator = true, "SYNTHETIC provider operator"
+		f.Cfg.GateAPolicy.AllowProviderUnverified = true
 		f.Save()
 	}
 	runner := &d9livetest.Runner{Mode: mode}
@@ -251,8 +251,15 @@ func TestLW1StageQualifierDriverConfigsForOtherFamilies(t *testing.T) {
 		t.Fatalf("kafka driver %v", kq)
 	}
 	g := readJSONMap(t, filepath.Join(k.req.EvidenceDir, "config", "OPERATOR-GO.json"))
-	if g["provider_actuator"] != "F-KAFKA-CONSUMER-SLOWDOWN" || g["provider_qualify_operator"] != "SYNTHETIC provider operator" {
+	if g["provider_actuator"] != "F-KAFKA-CONSUMER-SLOWDOWN" {
 		t.Fatalf("GO %v", g)
+	}
+	// The GO record binds the step to its configuration; it names no
+	// person and carries no approval.
+	for _, k := range []string{"provider_qualify_operator", "operator", "authorization_sha256"} {
+		if _, ok := g[k]; ok {
+			t.Fatalf("GO record carries %s: %v", k, g)
+		}
 	}
 }
 
@@ -275,7 +282,6 @@ func TestLW1StageQualifierRefusesBeforeDeploy(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
-		"no authorization behind the GO record": func(s *stageCase) { s.q.L.AuthorizationSHA256 = "" },
 		"the evidence directory is not empty": func(s *stageCase) {
 			_ = os.WriteFile(filepath.Join(s.req.EvidenceDir, "stale.json"), []byte("{}"), 0o600)
 		},
