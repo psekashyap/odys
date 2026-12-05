@@ -278,7 +278,9 @@ func TestNoKubernetesClient(t *testing.T) {
 			if strings.HasPrefix(d, "k8s.io/") || strings.Contains(d, "client-go") {
 				t.Errorf("%s depends on %s", cmd, d)
 			}
-			if d == "os/exec" && cmd != "odys-export" { // the exporter runs the pinned oracle, from a private copy
+			// the exporter runs the pinned oracle, from a private copy; the brain server's main package runs the
+			// approvals CLI of approve/deny (TestBrainServerImportBoundary keeps it there)
+			if d == "os/exec" && cmd != "odys-export" && cmd != "odys-brain-server" {
 				t.Errorf("%s depends on %s", cmd, d)
 			}
 			if strings.HasSuffix(d, "/internal/synth") || strings.HasSuffix(d, "/internal/testkit") {
