@@ -527,7 +527,7 @@ class NamespaceAndMetricsTests(unittest.TestCase):
 
 def _connector_fixtures():
     import importlib.util
-    spec = importlib.util.spec_from_file_location('odys_test_v2_connector_fixtures_doctor', os.path.join(HERE, 'test_v2_connector.py'))
+    spec = importlib.util.spec_from_file_location('odys_test_v2_connector_fixtures_doctor', os.path.join(HERE, 'test_connector.py'))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -591,20 +591,34 @@ class ExecutorPermissionTests(unittest.TestCase):
         r = run(FakeKubectl(), executor_config=self.cfg, make_executor_kubectl=fake)
         return by_id(r)['executor permissions'], r
 
+    def expected(self):
+        """The can-i argv of the fixture's one world (arena-ep1, its PostgreSQL pod) and the manifest it was checked against."""
+        doc, pod = self.pol.load(self.f.policy_path), 'postgres-001-6b7c9-x2x9z'
+        return list(self.pol.can_i(doc, self.tc.NS, pod)), self.pol.rbac_manifest(doc, self.tc.NS, pod)
+
     def test_every_generated_permission_held_by_the_executor_identity_passes(self):
         fake = ExecutorKubectl()
         c, r = self.check(fake)
         self.assertEqual(c['status'], 'PASS', c)
         self.assertTrue(c['mandatory'])
-        rec = self.pol.load(self.f.policy_path)[0]
-        self.assertEqual(fake.calls, list(self.pol.executor_can_i(rec)))
+        argvs, manifest = self.expected()
+        self.assertEqual(fake.calls, argvs)
+        self.assertIn(('auth', 'can-i', 'create', 'pods/postgres-001-6b7c9-x2x9z', '--subresource=exec', '-n', self.tc.NS), argvs,
+                      'terminate_db_connections: exec on exactly the world PostgreSQL pod')
         self.assertEqual(fake.built, [{'context': 'kind-test', 'kubectl': self.kubectl, 'kubeconfig': self.kubeconfig}])
-        self.assertEqual(c['data']['executor_rbac_sha256'], hashlib.sha256(self.pol.rbac_manifest(rec).encode()).hexdigest())
-        self.assertIn('out of band', c['detail'])
+        self.assertEqual(c['data']['executor_rbac_sha256'], hashlib.sha256(manifest.encode()).hexdigest())
+        self.assertIn('presence only', c['detail'])
+
+    def test_no_world_rbac_fails_and_checks_nothing(self):
+        shutil.rmtree(self.f.worlds)
+        fake = ExecutorKubectl()
+        c, r = self.check(fake)
+        self.assertEqual(c['status'], 'FAIL', c)
+        self.assertIn('no world RBAC', c['detail'])
+        self.assertEqual(fake.calls, [])
 
     def test_a_missing_or_undetermined_permission_fails(self):
-        rec = self.pol.load(self.f.policy_path)[0]
-        first = ' '.join(self.pol.executor_can_i(rec)[1][2:])
+        first = ' '.join(self.expected()[0][1][2:])
         for fake in (ExecutorKubectl(deny={first}), ExecutorKubectl(fail={first})):
             c, r = self.check(fake)
             self.assertEqual(c['status'], 'FAIL', c)
@@ -647,7 +661,7 @@ class ExecutorPermissionTests(unittest.TestCase):
             cli.main(['doctor', '--context', 'ctx-a', '--kubectl', sys.executable, '--json', '--executor-config', self.cfg])
         c = by_id(json.loads(buf.getvalue()))['executor permissions']
         self.assertEqual(c['status'], 'PASS', c)
-        self.assertEqual(fake.calls, list(self.pol.executor_can_i(self.pol.load(self.f.policy_path)[0])))
+        self.assertEqual(fake.calls, self.expected()[0])
 
     def test_the_doctor_command_without_an_executor_config_does_not_check_it(self):
         seen = {}

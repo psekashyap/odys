@@ -72,6 +72,14 @@ TOPOLOGY_LOCAL, TOPOLOGY_FACTORY = 'LOCAL', 'FACTORY'
 TOPOLOGIES = (TOPOLOGY_LOCAL, TOPOLOGY_FACTORY)
 DIGEST_RE = re.compile(r'^sha256:[0-9a-f]{64}$')
 MODE = 'OBSERVE'
+# The one remediation mode switch (ops/factory/v2/policy/remediation-policy.json `mode`, overridden for one run by
+# ODYS_REMEDIATION_MODE; connector/policy.py reads it): auto executes what the policy allows, observe decides and records only.
+REMEDIATION_MODE_AUTO, REMEDIATION_MODE_OBSERVE = 'auto', 'observe'
+REMEDIATION_MODES = (REMEDIATION_MODE_AUTO, REMEDIATION_MODE_OBSERVE)
+REMEDIATION_MODE_ENV = 'ODYS_REMEDIATION_MODE'
+# --approve-high auto (or ODYS_APPROVE_HIGH=auto): HIGH actions of a campaign are auto-approved, each approval recorded as
+# "auto-approved by campaign configuration" with its decision hash. Unset: the policy's approve_high (manual by default).
+APPROVE_HIGH_ENV = 'ODYS_APPROVE_HIGH'
 GIB = 2 ** 30
 # The laptop profile. A 16 GiB workstation runs the container runtime in a VM of 8 to 12 GiB; the defaults leave room for
 # it. These are safety bounds of the local cluster, not a claim about what a scenario world needs (WORLD_NEED below).
@@ -814,75 +822,135 @@ def _sha256_of(path):
         return hashlib.sha256(f.read()).hexdigest() if stat.S_ISREG(os.fstat(fd).st_mode) else None
 
 
-def connector_init(home, context, which=shutil.which):
-    """The connector configuration and state directory of the local cluster, for `odys doctor connector`, `odys govern` and
-    `odys policy check`: OBSERVE, the executor never enabled (nothing here can act on the cluster), bound to the local
-    kubeconfig and context only, with kubectl and the kubeconfig pinned by the sha256 of their bytes. Written 0600 (the only
-    configuration the connector Engine accepts); rewritten only when the binding changed (a new cluster). Enabling an
-    executor stays an operator decision under governance's live authorization."""
-    from .connector import engine
+def _write_private(path, raw):
+    """Write `raw` to `path` 0600 through a fresh temporary file (never through a symlink); unchanged bytes are not rewritten."""
+    if _sha256_of(path) == hashlib.sha256(raw).hexdigest():
+        return
+    tmp = path + '.tmp'
+    if os.path.lexists(tmp):
+        os.unlink(tmp)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'wb') as f:
+        f.write(raw)
+    os.replace(tmp, path)
+
+
+def connector_init(home, context, which=shutil.which, env=None):
+    """The connector configuration and state directory of the local cluster, for `odys doctor connector` and `odys govern`:
+    bound to the local kubeconfig and context only, with kubectl and the kubeconfig pinned by the sha256 of their bytes, and
+    the approvals and world records under <home>/connector. Written 0600 (the only configuration the connector Engine
+    accepts); rewritten only when the binding changed (a new cluster). The mode is the remediation policy's (auto | observe,
+    the one switch: connector/policy.py); what the executor may touch is the per-world RBAC (world_rbac)."""
+    from .connector import engine, policy as pol
     p = home_paths(home)
     state = os.path.join(p['connector'], 'state')
-    os.makedirs(state, mode=0o700, exist_ok=True)
+    approvals, worlds = os.path.join(p['connector'], 'approvals'), os.path.join(p['connector'], 'worlds')
+    for d in (state, approvals, worlds):
+        os.makedirs(d, mode=0o700, exist_ok=True)
     os.chmod(p['connector'], 0o700)
     kubectl = which('kubectl')
     kubectl = os.path.realpath(kubectl) if kubectl else None
-    exe = {'kind': 'kubectl', 'enabled': False, 'context': context, 'kubeconfig': p['kubeconfig'],
-           'kubeconfig_sha256': _sha256_of(p['kubeconfig'])}
+    exe = {'kind': 'kubectl', 'context': context, 'kubeconfig': p['kubeconfig'], 'kubeconfig_sha256': _sha256_of(p['kubeconfig'])}
     if kubectl:
         exe.update(kubectl=kubectl, kubectl_sha256=_sha256_of(kubectl))
-    cfg = {'schema': engine.CONFIG_SCHEMA, 'mode': MODE, 'principal': CONNECTOR_PRINCIPAL, 'executor': exe}
-    raw = (json.dumps(cfg, indent=1, sort_keys=True) + '\n').encode()
+    cfg = {'schema': engine.CONFIG_SCHEMA, 'principal': CONNECTOR_PRINCIPAL, 'executor': exe, 'approvals_dir': approvals,
+           'worlds_dir': worlds}
     path = os.path.join(p['connector'], 'config.json')
-    if _sha256_of(path) != hashlib.sha256(raw).hexdigest():
-        tmp = path + '.tmp'
-        if os.path.lexists(tmp):
-            os.unlink(tmp)
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, 'wb') as f:
-            f.write(raw)
-        os.replace(tmp, path)
-    got, problems, sha = engine.load_config_bound(path)
-    return {'config': path, 'state_dir': state, 'config_sha256': sha, 'config_problems': problems, 'mode': (got or {}).get('mode', MODE),
-            'executor_enabled': bool(got and got['executor']['enabled']), 'executor_binding_problems': engine.executor_binding_problems(exe)}
+    _write_private(path, (json.dumps(cfg, indent=1, sort_keys=True) + '\n').encode())
+    _, problems, sha = engine.load_config_bound(path)
+    try:
+        mode, policy_problems = pol.mode(pol.load(None, env), env), []
+    except pol.PolicyRefused as e:
+        mode, policy_problems = None, [str(e)]
+    return {'config': path, 'state_dir': state, 'config_sha256': sha, 'config_problems': problems, 'approvals_dir': approvals,
+            'worlds_dir': worlds, 'mode': mode, 'policy_problems': policy_problems,
+            'executor_binding_problems': engine.executor_binding_problems(exe)}
 
 
 RBAC_SA_NAMESPACE, RBAC_SA = 'odys-connector', 'odys-remediation-connector'
-# namespaces of the local cluster itself: a policy may name them (the policy refuses kube-*, default and arena-*), the local
-# cluster does not grant the executor anything in them
-RESERVED_NAMESPACES = ('local-path-storage', lab_env.OBSERVABILITY_NS, RBAC_SA_NAMESPACE)
+NEGATIVE_POD = 'odys-negative-check-not-a-pod'
 
 
-def _negative_checks(namespaces):
-    """`kubectl auth can-i` argv the executor identity must be DENIED: what no adopted policy grants (secrets, exec, deletion,
-    pod creation, RBAC escalation, system namespaces, cluster-wide wildcards)."""
-    out = [('auth', 'can-i', '*', '*', '--all-namespaces'), ('auth', 'can-i', 'get', 'namespaces/kube-system'),
-           ('auth', 'can-i', 'patch', 'deployments', '-n', 'kube-system'), ('auth', 'can-i', 'create', 'clusterrolebindings')]
-    for ns in namespaces:
-        out += [('auth', 'can-i', 'get', 'secrets', '-n', ns), ('auth', 'can-i', 'create', 'pods', '--subresource=exec', '-n', ns),
-                ('auth', 'can-i', 'delete', 'deployments', '-n', ns), ('auth', 'can-i', 'create', 'pods', '-n', ns),
-                ('auth', 'can-i', 'create', 'rolebindings', '-n', ns)]
-    return out
+def _negative_checks(namespace):
+    """`kubectl auth can-i` argv the executor identity must be DENIED: what no world RBAC grants (secrets, exec into any pod
+    but the world's PostgreSQL, listing pods, deletion, pod creation, RBAC escalation, system namespaces, cluster-wide
+    wildcards)."""
+    ns = ('-n', namespace)
+    return [('auth', 'can-i', '*', '*', '--all-namespaces'), ('auth', 'can-i', 'get', 'namespaces/kube-system'),
+            ('auth', 'can-i', 'patch', 'deployments', '-n', 'kube-system'), ('auth', 'can-i', 'create', 'clusterrolebindings'),
+            ('auth', 'can-i', 'get', 'secrets') + ns, ('auth', 'can-i', 'create', 'pods', '--subresource=exec') + ns,
+            ('auth', 'can-i', 'create', 'pods/%s' % NEGATIVE_POD, '--subresource=exec') + ns, ('auth', 'can-i', 'list', 'pods') + ns,
+            ('auth', 'can-i', 'delete', 'deployments') + ns, ('auth', 'can-i', 'delete', 'pods') + ns,
+            ('auth', 'can-i', 'create', 'pods') + ns, ('auth', 'can-i', 'create', 'rolebindings') + ns]
 
 
-def rbac(home, policy_path, policy_sha256, name=DEFAULT_NAME, sh=None, now=None, lab_cls=LocalLab):
-    """Prepare the connector executor's least-privilege RBAC on the ODYS-owned local cluster from an ADOPTED remediation policy
-    (connector.policy: the existing generator and `auth can-i` list). Only the ledger-verified local cluster (MANAGED: ledger UID
-    = live kube-system UID, loopback API server, exact kind-odys-local context through the local kubeconfig) under a valid
-    session; refused under STOP. The manifest is written once (0444) and applied idempotently; then every permission the policy
-    needs is checked present and a fixed set of others checked absent, as the executor identity. The connector stays OBSERVE
-    with its executor disabled: this grants nothing to anyone until an operator binds the executor under live authorization."""
-    from .connector import policy as pol
+def _container_env(container):
+    return {e.get('name'): e.get('value') for e in container.get('env') or [] if isinstance(e, dict) and 'value' in e}
+
+
+def world_postgres(pods, dependency=None):
+    """The world's PostgreSQL from `kubectl get pods -o json` items: {dependency, pod, container, user, database} of the one
+    running, ODYS-owned pod with a container named postgres (named by its app.kubernetes.io/name label; `dependency` selects
+    one), None when the world has none. LocalRefused when several match or the database identity cannot be read."""
+    from .connector import policy as pol, schemas
+    found = []
+    for item in pods:
+        meta, spec = item.get('metadata') or {}, item.get('spec') or {}
+        labels = meta.get('labels') or {}
+        if any(labels.get(k) != v for k, v in pol.OWNER_LABELS.items()) or (item.get('status') or {}).get('phase') != 'Running' \
+                or meta.get('deletionTimestamp'):
+            continue
+        c = next((c for c in spec.get('containers') or [] if c.get('name') == 'postgres'), None)
+        dep = labels.get('app.kubernetes.io/name')
+        if c is None or (dependency and dep != dependency):
+            continue
+        e = _container_env(c)
+        user = e.get('POSTGRES_USER') or 'postgres'
+        found.append({'dependency': dep, 'pod': meta.get('name'), 'container': 'postgres', 'user': user,
+                      'database': e.get('POSTGRES_DB') or user})
+    if len(found) > 1:
+        raise LocalRefused('the world runs several PostgreSQL pods (%s): name one with --postgres'
+                           % ', '.join(sorted('%s/%s' % (f['dependency'], f['pod']) for f in found)))
+    if not found:
+        return None
+    pg = found[0]
+    if not (pg['dependency'] and schemas.DNS_RE.fullmatch(str(pg['pod'])) and pol.PG_IDENT_RE.fullmatch(str(pg['user']))
+            and pol.PG_IDENT_RE.fullmatch(str(pg['database']))):
+        raise LocalRefused('the world PostgreSQL %r has no usable name, user or database' % (pg,))
+    return pg
+
+
+def _json_or_none(rc, out, key):
+    if rc != 0:
+        return None
+    try:
+        return json.loads(out).get(key)
+    except (ValueError, AttributeError):
+        return None
+
+
+def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=None, sh=None, now=None, lab_cls=LocalLab,
+               env=None):
+    """Give the connector executor the least-privilege RBAC of ONE world on the ODYS-owned local cluster, from the remediation
+    policy (connector/policy.py world_permissions: the actions the policy allows, and for terminate_db_connections `pods/exec`
+    `create` on exactly the world's PostgreSQL pod). Only the ledger-verified local cluster (MANAGED: ledger UID = live
+    kube-system UID, loopback API server, exact kind-odys-local context through the local kubeconfig) under a valid session,
+    only an arena-* namespace that exists and carries both ownership labels; refused under STOP. The manifest is written once
+    (0444) and applied idempotently; every generated permission is checked present and a fixed set of others absent, as the
+    executor identity. When verified, the world record <home>/connector/worlds/<namespace>.json names the PostgreSQL the
+    Engine may terminate connections on. A PostgreSQL pod that is replaced gets a new name: run this again for the world."""
+    from .connector import engine, policy as pol
     now = time.time() if now is None else now
     _local_name(name)
     p = home_paths(home)
     if _stopped(home):
         raise LocalRefused('the STOP latch %s exists: nothing is changed' % p['stop'])
-    if not policy_sha256:
-        raise LocalRefused('give the adopted policy\'s pinned sha256 (its content_sha256): an unpinned policy is never applied')
-    rec, problems = pol.load(policy_path, policy_sha256)
-    if problems:
-        raise LocalRefused('the policy does not bind: %s' % '; '.join(problems))
+    if not pol.WORLD_NS_RE.fullmatch(str(namespace)):
+        raise LocalRefused('RBAC is generated for ODYS world namespaces (arena-*) only, not %r' % (namespace,))
+    try:
+        doc = pol.load(policy_path, env)
+    except pol.PolicyRefused as e:
+        raise LocalRefused(str(e))
     if not latest_session(home, name)[0]:
         raise LocalRefused('no local cluster was created from %s (`odys local up` first)' % p['home'])
     with Writer(home):
@@ -896,45 +964,58 @@ def rbac(home, policy_path, policy_sha256, name=DEFAULT_NAME, sh=None, now=None,
         state, reason = lab.classify(lab.observe())
         if state != 'MANAGED':
             raise LocalRefused('RBAC refused (%s): %s' % (state, reason))
-        perms = pol.executor_permissions(rec)
-        nss = sorted(set(perms) | set(rec['body']['namespaces_allowed']))
-        reserved = [n for n in nss if n in RESERVED_NAMESPACES or n.startswith('kube-') or lab_env.EXPERIMENT_NS_RE.match(n)]
-        if reserved:
-            raise LocalRefused('the policy names a reserved namespace of the local cluster: %s' % ', '.join(reserved))
-        rc, out, _ = lab._k('get', 'namespaces', '-o', 'jsonpath={.items[*].metadata.name}', timeout_s=60)
-        present = set(out.split()) if rc == 0 else None
-        if present is None:
-            raise LocalRefused('the namespaces of the local cluster could not be listed')
-        absent = [n for n in sorted(perms) if n not in present]
-        if absent:
-            raise LocalRefused('namespace %s does not exist in the local cluster (it holds the workloads the policy names)' % ', '.join(absent))
-        manifest = pol.rbac_manifest(rec, RBAC_SA_NAMESPACE, RBAC_SA)
+        meta = _json_or_none(*lab._k('get', 'namespace', namespace, '-o', 'json', timeout_s=60)[:2], key='metadata')
+        view = {'exists': isinstance(meta, dict), 'labels': (meta or {}).get('labels') or {},
+                'deleting': bool((meta or {}).get('deletionTimestamp'))}
+        bad = pol.ownership_problems(namespace, view)
+        if bad:
+            raise LocalRefused('RBAC refused: %s' % '; '.join(bad))
+        pg = None
+        if 'terminate_db_connections' in doc['actions']:
+            items = _json_or_none(*lab._k('get', 'pods', '-n', namespace, '-o', 'json', timeout_s=60)[:2], key='items')
+            if not isinstance(items, list):
+                raise LocalRefused('the pods of %s could not be listed' % namespace)
+            pg = world_postgres(items, postgres)
+            if pg is None and postgres:
+                raise LocalRefused('no running ODYS-owned PostgreSQL %r in %s' % (postgres, namespace))
+        pod = pg and pg['pod']
+        rdoc = pol.world_policy(doc, pod)
+        manifest = pol.rbac_manifest(rdoc, namespace, pod, RBAC_SA_NAMESPACE, RBAC_SA)
         msha = hashlib.sha256(manifest.encode()).hexdigest()
         os.makedirs(p['connector'], mode=0o700, exist_ok=True)
-        path = os.path.join(p['connector'], 'rbac-%s.yaml' % msha[:16])
+        path = os.path.join(p['connector'], 'rbac-%s-%s.yaml' % (namespace, msha[:16]))
         if _sha256_of(path) != msha:
             if os.path.lexists(path):
                 raise LocalRefused('%s exists with other content: not overwritten' % path)
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444)
             with os.fdopen(fd, 'w') as f:
                 f.write(manifest)
-        if RBAC_SA_NAMESPACE not in present:
+        rc, out, _ = lab._k('get', 'namespaces', '-o', 'jsonpath={.items[*].metadata.name}', timeout_s=60)
+        if rc != 0:
+            raise LocalRefused('the namespaces of the local cluster could not be listed')
+        if RBAC_SA_NAMESPACE not in out.split():
             lab._run_checked('RBAC_NAMESPACE', [lab.kubectl, '--context', lab.context, 'create', 'namespace', RBAC_SA_NAMESPACE], 60)
+        psha = pol.sha256(doc)
         lab._run_checked('RBAC_APPLY', [lab.kubectl, '--context', lab.context, 'apply', '-f', path], 120,
-                         policy_sha256=rec['content_sha256'], manifest_sha256=msha)
+                         namespace=namespace, policy_sha256=psha, manifest_sha256=msha)
         who = 'system:serviceaccount:%s:%s' % (RBAC_SA_NAMESPACE, RBAC_SA)
         checks = []
-        for expect, argvs in (('yes', pol.executor_can_i(rec)), ('no', _negative_checks(sorted(perms)))):
+        for expect, argvs in (('yes', pol.can_i(rdoc, namespace, pod)), ('no', _negative_checks(namespace))):
             for argv in argvs:
                 rc, out, _ = lab._k(*(list(argv) + ['--as', who]), timeout_s=60)
                 checks.append({'argv': list(argv), 'expect': expect, 'result': 'yes' if out.strip() == 'yes' else 'no'})
         bad = [c for c in checks if c['result'] != c['expect']]
-        status = 'NOT_VERIFIED' if bad else 'VERIFIED'
-        lab.ledger.event('RBAC_APPLIED' if not bad else 'RBAC_NOT_VERIFIED', policy_sha256=rec['content_sha256'],
+        record = None
+        if not bad:
+            record = os.path.join(p['connector'], 'worlds', '%s.json' % namespace)
+            os.makedirs(os.path.dirname(record), mode=0o700, exist_ok=True)
+            _write_private(record, (json.dumps({'schema': engine.WORLD_SCHEMA, 'namespace': namespace, 'postgres': pg,
+                                                'manifest_sha256': msha}, indent=1, sort_keys=True) + '\n').encode())
+        lab.ledger.event('RBAC_APPLIED' if not bad else 'RBAC_NOT_VERIFIED', namespace=namespace, policy_sha256=psha,
                          manifest_sha256=msha, checks=len(checks), failed=[' '.join(c['argv']) for c in bad])
-        return {'schema': SCHEMA + '.rbac', 'cluster': name, 'status': status, 'policy_sha256': rec['content_sha256'],
-                'manifest': path, 'manifest_sha256': msha, 'service_account': who, 'namespaces': sorted(perms), 'checks': checks,
-                'executor_enabled': False, 'mode': MODE}
+        return {'schema': SCHEMA + '.rbac', 'cluster': name, 'status': 'NOT_VERIFIED' if bad else 'VERIFIED', 'namespace': namespace,
+                'postgres': pg, 'policy_sha256': psha, 'manifest': path, 'manifest_sha256': msha, 'service_account': who,
+                'world_record': record, 'checks': checks, 'mode': pol.mode(doc, env)}
 
 
 def _stopped(home):
