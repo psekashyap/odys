@@ -18,7 +18,7 @@ port and Factory store (its own store writer lock, F06 image records and run dir
 ./odys run F03                        # one bounded Factory episode of F03 on cluster 0
 ./odys run --all --profile medium     # the 14 scenarios, one after the other, on medium-mixed worlds
 ./odys run IC-1 --cluster 2           # on cluster 2 (odys-local-3, Prometheus port 19094)
-./odys status                         # build, policy, clusters, STOP, locks, host gate, what `run` would refuse on
+./odys status                         # build, policy, clusters (each with its store, STOP and writer lock), locks, host gate, what `run` would refuse on
 ./odys status --clusters              # each cluster as it is now (Docker, kind, kubectl; read-only) and its cost estimate
 ./odys stop                           # set the STOP latch of every cluster: a running episode stops and cleans up
 ./odys down                           # verify that odys created the cluster(s), then delete them

@@ -163,8 +163,10 @@ def policy_block():
     return pol, {'path': path, 'policy_id': pol.get('policy_id'), 'sha256': sp.policy_sha256(pol), 'problems': []}
 
 
-def clusters_block(local_home=None, now=None):
-    """Every cluster `odys up` recorded, from its records only (no cluster is contacted)."""
+def clusters_block(local_home=None, now=None, store=None):
+    """Every cluster `odys up` recorded, from its records only (no cluster is contacted), with the store it runs on
+    (local_env.cluster_store: the base store for cluster 0, <store>/clusters/<name> for the others) and that store's STOP
+    latch and writer lock."""
     from v2 import local_env as le
     now = time.time() if now is None else now
     base = local_home or le.default_home()
@@ -176,6 +178,10 @@ def clusters_block(local_home=None, now=None):
         rows.append({'name': sl['name'], 'home': sl['home'], 'prom_port': sl['prom_port'], 'session_valid': not why,
                      'session_problems': why, 'expires_at': (rec or {}).get('expires_at'), 'topology': (rec or {}).get('topology'),
                      'writer_lock': lock_state(hp['lock']), 'stop_latch': os.path.lexists(hp['stop'])})
+        if store is not None:
+            cs = le.cluster_store(store, sl['name'])
+            rows[-1].update(store=cs, store_stop_latch=os.path.lexists(os.path.join(cs, 'STOP')),
+                            store_writer_lock=lock_state(os.path.join(cs, 'WRITER.lock')))
     return rows
 
 
@@ -189,7 +195,7 @@ def collect(store, now=None, heavy=heavy_processes, probe=None, build_home=None,
     out['build'] = build_block(build_home, head)
     pol, out['policy'] = policy_block()
     try:
-        out['clusters'] = clusters_block(local_home, now)
+        out['clusters'] = clusters_block(local_home, now, store)
     except Exception as e:     # noqa: BLE001 - a status sheet reports what it could not read
         out['clusters'] = []
         out['clusters_problem'] = '%s: %s' % (type(e).__name__, e)
@@ -207,6 +213,9 @@ def collect(store, now=None, heavy=heavy_processes, probe=None, build_home=None,
     why += ['safety policy: %s' % w for w in out['policy']['problems']]
     if not any(c['session_valid'] for c in out['clusters']):
         why.append('no cluster with a session in force (`odys up`)')
+    elif not any(c['session_valid'] and not c.get('store_stop_latch') for c in out['clusters']):
+        why += ['the STOP latch of cluster %s (%s) exists' % (c['name'], os.path.join(c['store'], 'STOP'))
+                for c in out['clusters'] if c.get('store_stop_latch')]
     if out['stop_latch']:
         why.append('the STOP latch %s exists' % stop)
     if out['hold_files']:
@@ -233,6 +242,9 @@ def render(s):
         lines.append('cluster        %-14s prometheus :%d  session %s  writer lock %s  STOP %s' % (
             c['name'], c['prom_port'], 'until %s' % c['expires_at'] if c['session_valid'] else
             'NONE (%s)' % '; '.join(c['session_problems'])[:80], c['writer_lock'], 'SET' if c['stop_latch'] else 'absent'))
+        if 'store' in c:
+            lines.append('    store %s  writer lock %s  store STOP %s' % (c['store'], c['store_writer_lock'],
+                                                                        'SET' if c['store_stop_latch'] else 'absent'))
     if not s['clusters']:
         lines.append('cluster        none recorded (%s)' % s.get('clusters_problem', '`odys up`'))
     lines += ['STOP latch     %s' % ('SET' if s['stop_latch'] else 'absent'),

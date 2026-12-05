@@ -154,6 +154,31 @@ class Sheet(Store):
             s = self.sheet()
         self.assertEqual((s['clusters'], s['clusters_problem']), ([], 'OSError: unreadable'))
 
+    def test_every_registered_cluster_shows_its_own_store(self):
+        slots = [{'name': 'odys-local', 'home': os.path.join(self.local, 'a'), 'prom_port': 19092},
+                 {'name': 'odys-local-1', 'home': os.path.join(self.local, 'b'), 'prom_port': 19093}]
+        rec = {'expires_at': '2026-11-20T20:00:00Z', 'topology': 'factory'}
+        c1 = le.cluster_store(self.s, 'odys-local-1')
+        os.makedirs(c1)
+        os.symlink('nowhere', os.path.join(c1, 'STOP'))    # a dangling link is a latch, as the Factory reads it
+        with mock.patch.object(le, 'registered_slots', return_value=slots), \
+                mock.patch.object(le, 'latest_session', return_value=(rec, 'p')), \
+                mock.patch.object(le, 'session_problems', return_value=[]):
+            s = self.sheet()
+        a, b = s['clusters']
+        self.assertEqual((a['store'], b['store']), (os.path.abspath(self.s), c1))
+        self.assertEqual((a['store_stop_latch'], b['store_stop_latch']), (False, True))
+        self.assertEqual((a['store_writer_lock'], b['store_writer_lock']), ('ABSENT', 'ABSENT'))
+        text = st.render(s)
+        self.assertIn('store %s' % c1, text)
+        self.assertIn('store STOP SET', text)
+        self.assertNotIn('no cluster with a session in force (`odys up`)', s['would_refuse'], 'cluster 0 can still run')
+        with mock.patch.object(le, 'registered_slots', return_value=slots[1:]), \
+                mock.patch.object(le, 'latest_session', return_value=(rec, 'p')), \
+                mock.patch.object(le, 'session_problems', return_value=[]):
+            s = self.sheet()
+        self.assertIn('the STOP latch of cluster odys-local-1 (%s) exists' % os.path.join(c1, 'STOP'), s['would_refuse'])
+
     def test_ready_needs_everything_and_the_sheet_writes_nothing(self):
         fx = self.built()
         rec = {'expires_at': '2026-11-20T20:00:00Z', 'topology': 'factory'}
