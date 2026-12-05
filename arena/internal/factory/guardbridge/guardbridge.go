@@ -12,7 +12,7 @@
 //	                                  result/ledger/ABORT triple, or the guard
 //	                                  itself failed (GUARD_ERROR_ABORT)
 //
-// The guard (day8eng/c4-commander/guard_v5_def010.py, sha256 GuardV5SHA256;
+// The guard (tools/guard/guard_v5_def010.py, sha256 GuardV5SHA256;
 // versioned from guard v4 by derive_guard_v5_def010.py, IC-1 list-order fix)
 // is not modified and stays the episode's safety owner: it decides and
 // executes the abort. This package only reads its evidence afterwards (or
@@ -75,7 +75,7 @@ const (
 )
 
 // GuardV5SHA256 is the only guard identity whose verdict is accepted
-// (day8eng/c4-commander/guard_v5_def010.py).
+// (tools/guard/guard_v5_def010.py).
 const GuardV5SHA256 = "4e42f9c691fbc1971974cdbb119fa421f5d849885156402256fe39d9a1a30d69"
 
 // GuardV4SHA256 is the superseded guard v4 (guard_v4_def010.py, kept in the

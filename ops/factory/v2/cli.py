@@ -1,18 +1,17 @@
-"""odys-factory CLI (nothing here injects a fault; only `setup apply|teardown` changes infrastructure, under an approved scope).
+"""odys-factory CLI (the `odys` entry point drives it; nothing here injects a fault outside a Factory episode).
 
-  python3 -I -B ops/factory/v2/cli.py setup host|scope-draft|plan|apply|verify|teardown|image-build ...   (lab_env.py)
-  python3 -I -B ops/factory/v2/cli.py release candidate|verify|lab-draft|lab-authorize ...   (release_proof.py)
-  python3 -I -B ops/factory/v2/cli.py campaign prepare|dry-run|run|status|stop ...           (campaign.py)
+  python3 -I -B ops/factory/v2/cli.py setup host|image-build ...                             (lab_env.py)
+  python3 -I -B ops/factory/v2/cli.py factory --local-home H ... run --family S|--all ...    (factory_cli.py)
   python3 -I -B ops/factory/v2/cli.py factory-episode prepare|run ...                        (factory_episode.py)
 
   python3 -I -B ops/factory/v2/cli.py doctor --context CTX [--kubectl PATH] [--prometheus URL] [--json]
                                           [--experiment-namespace-regex RE] [--image REF]... [--workdir DIR]
   python3 -I -B ops/factory/v2/cli.py discover --context CTX [--prometheus URL] [--out FILE]
-  python3 -I -B ops/factory/v2/cli.py store init|check|propose-policy|adopt-policy ...   (operator store, store.py)
+  python3 -I -B ops/factory/v2/cli.py store init|check ...   (store layout, store.py)
   python3 -I -B ops/factory/v2/cli.py topology --profiles | --world-identity ...        (topology.py)
   python3 -I -B ops/factory/v2/cli.py profiles
   python3 -I -B ops/factory/v2/cli.py admit --environment ENV.json --profile PROFILE(.json|id) --spec SPEC.json
-                                         [--authorization AUTH.json] [--contract CONTRACT.json] [--host-probe]
+                                         [--contract CONTRACT.json] [--host-probe]
                                          [--mode FACTORY|QUALIFY]   (no --mode = legacy record and exit code)
                                          [--safety-policy POLICY.json --safety-store DIR]   (FACTORY execution safety)
   python3 -I -B ops/factory/v2/cli.py compile --spec SPEC.json --allocation A --grant G --authority P --release R
@@ -33,11 +32,9 @@ from v2 import admission, arena_backend, common, derive, discovery, doctor, fami
 
 
 DELEGATED = (('setup', 'lab host check, scoped kind cluster lifecycle, offline runtime image (lab_env.py)'),
-             ('release', 'release candidate, verification, FACTORY_LAB authorization (release_proof.py)'),
-             ('store', 'operator store and safety policy (store.py)'),
+             ('store', 'store layout (store.py)'),
              ('topology', 'topology profiles and world identity (topology.py)'),
-             ('campaign', 'campaign prepare / dry-run / run / status / stop (campaign.py)'),
-             ('factory', 'one-command Factory: run --family F01 / campaign --suite safe / check (factory_cli.py)'),
+             ('factory', 'the Factory: run --family S | --all, check, status, readiness (factory_cli.py)'),
              ('factory-episode', 'prepare / run one guarded FACTORY episode (factory_episode.py)'),
              ('derive', 'acceptance derivation (derive.py)'),
              ('derive-from-v1-evidence', 'V1 evidence derivation (derive.py)'))
@@ -58,9 +55,6 @@ def main(argv=None):
     if argv and argv[0] == 'topology':
         from v2 import topology
         return topology.main(argv[1:])
-    if argv and argv[0] == 'campaign':
-        from v2 import campaign
-        return campaign.main(argv[1:])
     if argv and argv[0] == 'factory':
         from v2 import factory_cli
         return factory_cli.main(argv[1:])
@@ -70,9 +64,6 @@ def main(argv=None):
     if argv and argv[0] == 'setup':
         from v2 import lab_env
         return lab_env.main(argv[1:])
-    if argv and argv[0] == 'release':
-        from v2 import release_proof
-        return release_proof.main(argv[1:])
     ap = argparse.ArgumentParser(prog='odys-factory')
     sub = ap.add_subparsers(dest='cmd', required=True)
     # D4: the verbs dispatched above are listed in --help too (their own parsers handle their arguments)
@@ -99,7 +90,6 @@ def main(argv=None):
     a = sub.add_parser('admit')
     for k in ('environment', 'profile', 'spec'):
         a.add_argument('--' + k, required=True)
-    a.add_argument('--authorization')
     a.add_argument('--contract')
     a.add_argument('--host-probe', action='store_true')
     a.add_argument('--mode', choices=admission.MODES)
@@ -138,7 +128,7 @@ def main(argv=None):
     if x.cmd == 'admit':
         env = json.load(open(x.environment))
         load = lambda p: json.load(open(p)) if p else None  # noqa: E731
-        r = admission.admit(env, _profile(x.profile), json.load(open(x.spec)), load(x.authorization), load(x.contract),
+        r = admission.admit(env, _profile(x.profile), json.load(open(x.spec)), load(x.contract),
                             host=resources.host_probe() if x.host_probe else None, mode=x.mode,
                             safety_policy_record=load(x.safety_policy), safety_store=x.safety_store)
         print(json.dumps(r, indent=1, sort_keys=True))

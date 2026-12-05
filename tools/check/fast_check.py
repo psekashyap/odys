@@ -37,7 +37,7 @@ Exit: 0 every item PASS within the time budget | 1 an item is FAIL, TIMEOUT or N
       3 every item PASS but the run exceeded the time budget
 
 Safety on the Factory host. It refuses to start while a campaign, launch or post-seal process is running (Go tests are on
-live_guard's heavy-process list) or while a host hold file exists. Every command runs with kubectl, docker, kind, helm,
+the heavy-work list, local_env.HEAVY_WORK, so `odys run` waits for them) or while a host hold file exists. Every command runs with kubectl, docker, kind, helm,
 sg and sudo replaced by refusing stand-ins that come first on PATH whatever an item adds to it, and with KUBECONFIG
 pointing nowhere, which also leaves a kubectl called by its absolute path without a cluster. The output directory is
 refused inside a Factory store, a Git checkout, recorded outputs or a post-seal directory. Before the first item and

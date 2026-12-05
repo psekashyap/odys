@@ -32,7 +32,7 @@ MODES = {
     'DEMO': 'Mission Control on the labelled synthetic records in this package (odys setup; odys demo). No store, lab, key, research data or network after setup.',
     'REPLAY': 'Replays and Mission Control on sealed Factory evidence you hold (ODYS_FACTORY_STORE and recorded post-seal outputs). Nothing is live.',
     'SHADOW': 'Model scores and Brain decisions computed on sealed views, never acted on. M1-M5 need the private research custody, absent here.',
-    'LIVE': 'No live lane is served. A live run needs a lab and the operator\'s fresh, bounded consent (odys lab); nothing in this package can start one.',
+    'LIVE': 'Bounded episodes on disposable kind clusters that odys creates and owns (odys setup; odys up; odys run). It needs Docker and kind, and reaches no other cluster.',
     'QUALIFIED': 'Only where a record says Q2 ADMIT with a passing qualification protocol. None exists.',
     'NOT QUALIFIED': 'Every episode today: Q2 REFUSE (no prospective registration, healthy control, split or blind evaluation).',
 }

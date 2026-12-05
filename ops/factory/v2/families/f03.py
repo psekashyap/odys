@@ -3,7 +3,7 @@
 requirements(world_profile, measurement=None, overrides=None, *, policy=None, error_ppm=None) is the I2 hook (fault-requirements.v1
 through base.i2_record / i2_refusal). It states target eligibility, the injected fraction and every other mechanism parameter
 ({value, provenance, source, at[, evidence_id]}), the observable signals, the I2 rev 1.2 measures[] / safety_screens[] /
-contract_bounds{}, remediation restart_workload under catalogue v2 (observe-only), quiescence and the hold. design(...) is the
+contract_bounds{}, remediation restart_workload under the connector catalogue v2 (observe-only) and quiescence. design(...) is the
 binomial E / C / R design the record references by sha256; rules/f03_c4v2.py (F03-C4-V2 version 2) judges the governing C on it.
 Both are pure and deterministic: no cluster, no process, no clock. Inputs are the I1 world-profile.v2 and world-measurement.v1 (the
 healthy segment: segment.target for the front door, segment.services{svc} for every other service, I1 rev 1.2) and the I3
@@ -75,13 +75,9 @@ measures[] (I2 rev 1.2): F03-M-E (target_non2xx_ratio_delta, effect), F03-M-C (b
 governing C), F03-M-NS (ns_non2xx_ratio_delta, the namespace effect) and F03-M-R (target_non2xx_ratio_delta, recovery). Each states
 nominal_effect (the mechanism's effect when fully injected, in the metric's unit) with its formula, so Workstream A's
 non-inferiority bar H0: delta <= rho x nominal (review M-1) can be applied.
-
-Hold: F03-C4-V2 / U123 is AUTHORIZATION_REQUIRED (base.hold_problems; an AUTHORIZATION safety screen at the LIVE_GATE), never a
-planning refusal.
 """
 import functools
 import math
-import os
 from statistics import NormalDist
 
 from .. import common
@@ -90,7 +86,6 @@ from ..iface import _v
 from ..iface import derivation as i3
 from ..iface import metrics
 from ..iface import world as i1
-from ..rules import lift
 from .base import OBSERVE_ONLY_REASON, WALL_CLOCK_BOUNDS, FamilyAdapter, NO_Q01  # noqa: F401
 
 DESIGN_SCHEMA = common.schema('f03-binomial-design')
@@ -114,11 +109,6 @@ COVERAGE = {'value': 1.0, 'provenance': 'DECLARED',
             'at': '2026-10-12T12:10:48Z'}
 M_CHECKS = 3
 E_METRIC, C_METRIC, NS_METRIC = 'target_non2xx_ratio_delta', 'binomial_fraction_consistency', 'ns_non2xx_ratio_delta'
-HOLD = {'id': 'F03-C4-V2-U123', 'kind': 'operator_hold',
-        'ref': 'F03 re-block (U123; investigation 663007df report 49e6fc6e; V2-APPROVAL-DECISION-1 A8) stands for V2 until the '
-                  'F03-C4-V2 lift record verifies against rule version 2 (sha256 %s); its operator text pins C4 at p +- 0.05, so '
-                  'it must be re-drafted to name the derived F03-C' % RULE_SHA256[:12],
-        'record': os.path.join(lift.V2_APPROVED, 'LIFT-F03-C4-V2.json')}
 REMEDIATION = {'action': 'restart_workload', 'execute': False, 'reason': OBSERVE_ONLY_REASON}
 ARENA_ROLES = ('front_door', 'service')
 CHECKS = ('E', 'C', 'R')
@@ -995,9 +985,6 @@ def _measures(d, r):
 
 
 SAFETY_SCREENS = [
-    {'id': 'F03-S-HOLD', 'class': 'AUTHORIZATION', 'enforced_at': 'LIVE_GATE',
-     'description': 'operator hold F03-C4-V2-U123: AUTHORIZATION_REQUIRED until the authorization lifts it with the verified '
-                    'LIFT-F03-C4-V2 record (rule version 2); never a planning refusal', 'ref': 'families/f03.py HOLD; base.hold_problems'},
     {'id': 'F03-S-REBLOCK', 'class': 'ADMISSION', 'enforced_at': 'ADMISSION',
      'description': 'F03-C4-V2 ledger: any V2 F03-C FAIL or a pooled-calibration tripwire breach re-blocks F03 permanently for V2',
      'ref': 'rules/f03_c4v2.py state / admission_causes (rule sha256 %s)' % RULE_SHA256},
@@ -1012,11 +999,9 @@ SAFETY_SCREENS = [
 class F03Adapter(FamilyAdapter):
     code, family, actuator = 'F03', 'SERVICE_ERROR', 'F-ERROR-RATE'
     refusal = (NO_Q01 + '; F03 has no fault-only template or Q01 binding: it runs only under a derived V2 contract from '
-               'requirements() (I2), and its F03-C4-V2 / U123 hold is enforced at authorization (AUTHORIZATION_REQUIRED), not here')
+               'requirements() (I2)')
     remediation = dict(REMEDIATION)
-    catalogue = 'v2'            # observe-only: restart_workload is decided with execute=false, never run
-    restart_workload = True
-    holds = (dict(HOLD),)
+    target_identity = True      # the catalogued restart_workload would replace the replicas-1 target: sealed identity check
 
     def design(self, world_profile, measurement=None, overrides=None, *, policy=None, error_ppm=None):
         return design(world_profile, measurement, overrides, policy=policy, error_ppm=error_ppm)

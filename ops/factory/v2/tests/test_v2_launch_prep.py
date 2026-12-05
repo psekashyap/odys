@@ -1,11 +1,12 @@
 """Focused offline tests for ops/factory/v2/launch_prep.py (P3C1). No cluster, no Docker, no process is started.
 
 Inputs:
-- releases: the P3A fixture (real guard and runner sources in a temporary git repo, SYNTHETIC executables, a test-authored GO);
-- policies: the P2B fixture (an ADOPTED RECORD policy verified by the real live_admissible);
+- builds: build_fixture (a SYNTHETIC `odys setup` build: build_manifest.build with a fake toolchain, the guard and runner
+  identities of this checkout);
+- policies: the committed default safety policy (test_v2_admission_modes.default_policy);
 - base runner config: the repo's F05 smoke fixture RUNNER.json;
 - guard and runner bytes: the real repository files.
-None of this is real release or execution evidence.
+None of this is real build or execution evidence.
 
   python3 -I -B ops/factory/v2/tests/test_v2_launch_prep.py
 """
@@ -25,13 +26,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 
-from v2 import common, guard_config as gc, launch_prep as lp, release_proof as rp, safety_policy  # noqa: E402
+from v2 import build_manifest as bm, common, guard_config as gc, launch_prep as lp  # noqa: E402
 import test_v2_core as core  # noqa: E402
 import test_v2_admission_modes as am  # noqa: E402
-import test_v2_release_proof as trp  # noqa: E402
+import build_fixture as bf  # noqa: E402
 
-BASE = common.read_json(os.path.join(trp.REPO, 'ops/factory/v2/smoke/tests/fixtures/templates/F05/config/RUNNER.json'))
-TOOLS = {'guard': os.path.join(trp.REPO, rp.GUARD_PY), 'runner': os.path.join(trp.REPO, rp.RUNNER_PY)}
+BASE = common.read_json(os.path.join(bf.REPO, 'ops/factory/v2/smoke/tests/fixtures/templates/F05/config/RUNNER.json'))
+TOOLS = {'guard': os.path.join(bf.REPO, bm.GUARD_PY), 'runner': os.path.join(bf.REPO, bm.RUNNER_PY)}
+GUARD_V4_PY = 'tools/guard/guard_v4_def010.py'
+V4 = common.sha256_file(os.path.join(bf.REPO, GUARD_V4_PY))
+REPO = bf.REPO
 with open(TOOLS['guard'], 'rb') as _f:
     GUARD_BYTES = _f.read()
 
@@ -41,21 +45,17 @@ class LaunchPrepTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = self.tmp.name
         self.store = os.path.join(self.root, 'v2store')
-        self.patch = mock.patch.object(safety_policy, 'V2_ROOT', self.store)
-        self.patch.start()
+        os.makedirs(self.store)
         self.e = core.env()
         self.spec = core.mk_spec(self.e, core.small_profile())
-        self.policy = am.adopted_policy(self.e, self.store)
+        self.policy = am.default_policy()
         os.makedirs(os.path.join(self.root, 'rel'))
-        self.fx = trp.Fixture(os.path.join(self.root, 'rel'))
-        cp, rec = self.fx.candidate_file()
-        aroot, rel = self.fx.approval(cp, rec)
-        self.release = {'candidate_path': cp, 'approved_root': aroot, 'approval_rel': rel, 'bin_dir': self.fx.install()}
+        self.fx = bf.Fixture(os.path.join(self.root, 'rel'))
+        self.release = self.fx.release_with(self.fx.install())
         self.runs = os.path.join(self.root, 'runs')
         os.makedirs(self.runs)
 
     def tearDown(self):
-        self.patch.stop()
         lp._rmtree(self.root)
         self.tmp.cleanup()
 
@@ -86,17 +86,17 @@ class LaunchPrepTests(unittest.TestCase):
         self.assertTrue(common.verify_stamp(plan))
         rd = plan['run_dir']
         self.assertEqual(common.read_json(os.path.join(rd, 'PLAN.json')), plan)
-        for n in rp.V2_EXECUTABLES:
+        for n in bm.EXECUTABLES:
             p = os.path.join(rd, 'bin', n)
             self.assertEqual(stat.S_IMODE(os.lstat(p).st_mode), 0o500)
             self.assertTrue(os.access(p, os.X_OK), '0500 is executable for the owner; 0400 would not be')
             self.assertEqual(common.sha256_file(p), self.fx.bins[n])
         for rel in ('tools/guard_v5_def010.py', 'tools/runner.py', 'config/RUNNER.json'):
             self.assertEqual(stat.S_IMODE(os.lstat(os.path.join(rd, rel)).st_mode), 0o400)
-        self.assertEqual(common.sha256_file(os.path.join(rd, 'tools/guard_v5_def010.py')), trp.V5)
-        self.assertEqual(plan['staged']['tools/guard_v5_def010.py']['sha256'], trp.V5)
+        self.assertEqual(common.sha256_file(os.path.join(rd, 'tools/guard_v5_def010.py')), bf.V5)
+        self.assertEqual(plan['staged']['tools/guard_v5_def010.py']['sha256'], bf.V5)
         self.assertFalse(os.path.lexists(os.path.join(rd, 'tools/guard_v4_def010.py')), 'only guard v5 is staged')
-        self.assertEqual(common.sha256_file(os.path.join(rd, 'tools/runner.py')), rp.candidate(self.fx.work, 'x-y-z', 'p')['guard']['runner_pin_sha256'])
+        self.assertEqual(common.sha256_file(os.path.join(rd, 'tools/runner.py')), self.fx.manifest['guard']['runner_sha256'])
         self.assertEqual(stat.S_IMODE(os.lstat(os.path.join(rd, 'bin')).st_mode), 0o500)
         self.assertEqual(stat.S_IMODE(os.lstat(os.path.join(rd, 'state')).st_mode), 0o700)
         self.assertEqual(os.listdir(os.path.join(rd, 'state')), [])
@@ -130,15 +130,15 @@ class LaunchPrepTests(unittest.TestCase):
         self.assertEqual(sorted(rc['thresholds']), sorted(gc.GUARD_THRESHOLD_KEYS))
 
     # ---- required negatives
-    def test_missing_approved_release(self):
+    def test_missing_build(self):
         self.refused(self.prep(release={}), 'guard configuration binding NOT_VERIFIED')
-        rel = dict(self.release, approval_rel=None)
-        self.refused(self.prep(release=rel), 'approval')
+        os.remove(self.fx.paths['manifest'])
+        self.refused(self.prep(), 'build')
 
     def test_wrong_binary_hash(self):
-        with open(os.path.join(self.release['bin_dir'], 'v2-q01'), 'ab') as f:
+        with open(os.path.join(self.release['bin_dir'], 'quiescence-eval'), 'ab') as f:
             f.write(b'x')
-        self.refused(self.prep(), 'installed_executables')
+        self.refused(self.prep(), 'quiescence-eval')
 
     def test_wrong_guard_or_runner_hash(self):
         for name in ('guard', 'runner'):
@@ -150,34 +150,22 @@ class LaunchPrepTests(unittest.TestCase):
         self.refused(self.prep(tool_sources={'guard': TOOLS['guard']}), 'no source')
 
     def test_only_guard_v5_is_staged(self):
-        v4 = os.path.join(trp.REPO, trp.GUARD_V4_PY)
-        self.assertEqual(common.sha256_file(v4), trp.V4)
+        v4 = os.path.join(bf.REPO, GUARD_V4_PY)
+        self.assertEqual(common.sha256_file(v4), V4)
         self.refused(self.prep(tool_sources=dict(TOOLS, guard=v4)), 'trusted pin')
-        # defense in depth: even under a VERIFIED binding, a release candidate naming guard v4 is refused before staging
-        cand = common.read_json(self.release['candidate_path'])
-        old = {k: v for k, v in cand.items() if k != 'content_sha256'}
-        old['guard'] = dict(old['guard'], pin_sha256=trp.V4, guard_source=trp.GUARD_V4_PY, guard_source_sha256=trp.V4)
-        p4 = os.path.join(self.root, 'cand-v4.json')
-        common.write_once(p4, common.stamp(old))
-        orig = gc.derive
-        with mock.patch.object(gc, 'derive', side_effect=lambda rel, *a, **k: orig(dict(rel, candidate_path=self.release['candidate_path']), *a, **k)):
-            plan = self.prep(release=dict(self.release, candidate_path=p4), tool_sources=dict(TOOLS, guard=v4))
-        self.refused(plan, 'is not the shipped guard v5')
+        # defense in depth: even under a VERIFIED binding, a build manifest naming another guard than the one the executables
+        # accept (the compiled guardbridge.GuardV5SHA256) is refused before staging
+        with mock.patch.object(bm, 'compiled_guard_pin', return_value=V4):
+            plan = self.prep()
+        self.refused(plan, 'is not the guard the executables accept')
 
-    def test_v5_release_under_an_adopted_v4_policy_refuses(self):
-        # steps 5/6 of GUARD-V5-RELEASE-CANDIDATE.md: an ADOPTED policy still pinning guard v4 never stages a v5 release
-        v4pol = am.adopted_policy(self.e, self.store, declared={'guard.pin_sha256': {'value': trp.V4, 'source': 'the old v4 pin'}})
-        self.assertEqual(v4pol['limits']['guard']['pin_sha256']['value'], trp.V4)
-        b = gc.derive(self.release, v4pol, self.e, self.store, 'episode', 'arena-ep-0001', self.spec['experiment_id'],
-                      'V2-F06-S000001-EPISODE', BASE['thresholds'])
-        self.assertNotEqual(b['verdict'], 'VERIFIED')
-        self.refused(self.prep(policy=v4pol), 'guard configuration binding')
-
-    def test_unadopted_or_foreign_policy(self):
-        self.refused(self.prep(policy=safety_policy.candidate_policy(self.e, {'mem_total_gib': 64})), 'safety policy not verified')
-        self.refused(self.prep(policy=safety_policy.current_environment_policy()), 'safety policy not verified')
-        e3 = core.env(n_nodes=3)
-        self.refused(self.prep(environment=e3, spec=core.mk_spec(e3, core.small_profile())), 'node_count')
+    def test_unusable_policy(self):
+        self.refused(self.prep(policy=None), 'no safety policy supplied')
+        dropped = am.default_policy(tamper=lambda p: p.update(invariants=p['invariants'][1:]))
+        self.refused(self.prep(policy=dropped), 'safety policy not usable')
+        # a policy ceiling below the compiled one: the executor could not enforce it
+        strict = am.default_policy(declared={'guard.ceilings.ingress': {'value': 1.0}})
+        self.refused(self.prep(policy=strict), 'exceeds the policy')
 
     def test_changed_runner_thresholds_after_preparation(self):
         plan = self.prep()

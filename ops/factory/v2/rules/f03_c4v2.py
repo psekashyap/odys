@@ -1,8 +1,7 @@
 """F03-C4-V2: the F03 (F-ERROR-RATE) V2 C4 rule, version 2 (re-drafted with the derived F03-C check of families/f03.py).
 
-INERT until ~/day9-ops/factory-v2/approved/LIFT-F03-C4-V2.json verifies (rules/lift.py). Without it the F03 re-block (U123;
-investigation 663007df report 49e6fc6e; V2-APPROVAL-DECISION-1 A8) stands and admission reports AUTHORIZATION_REQUIRED. The lift
-itself stays an operator decision; version 2 changes the rule's sha256, so a lift drafted for version 1 does not verify.
+The rule runs directly: no lift or adoption record gates it (Rule 4). It is the V2 resolution of the F03 re-block (U123;
+investigation 663007df report 49e6fc6e): admission applies its power floor, its acceptance block and its permanent re-block ledger.
 
   C (governing)            the realised-fraction consistency check F03-C of the FROZEN F03 design (families/f03.py design / judge,
                            pinned by its content_sha256): an exact binomial test at the fixed share alpha_C = alpha_fw / m of the
@@ -47,19 +46,18 @@ if __package__ in (None, ''):   # run as a script
     __package__ = 'v2.rules'
 
 from .. import common, contract_builder as cb, measurement
-from . import lift
+from . import H, PROTECTED, V2_ROOT, under
 
 RULE_ID = 'F03-C4-V2'
-LIFT_ID = 'F03-C4-V2'
 FAMILY = 'F03'
 ACTUATOR = 'F-ERROR-RATE'
 HERE = os.path.dirname(os.path.abspath(__file__))
 FACTORY = os.path.dirname(os.path.dirname(HERE))
 RELEASE_PY = os.path.join(FACTORY, 'records', 'factory_release.py')
 ACCEPTANCE_SHA256 = '4c19f3427840f0514f8908fd0526bcc262bdbcc5e66f3d6a3c0f142ea0ab1b28'
-DOSSIER = os.path.join(lift.V2_ROOT, 'proposals', 'F03-V2-RESOLUTION.PROPOSED.md')
-_LR = os.path.join(lift.H, 'day9-ops', 'nine-family-v1', 'LOCAL-RESEARCH-V1')
-_ROOTS = os.path.join(lift.H, 'day9-live-roots', 'LOCAL-RESEARCH-V1')
+DOSSIER = os.path.join(V2_ROOT, 'proposals', 'F03-V2-RESOLUTION.PROPOSED.md')
+_LR = os.path.join(H, 'day9-ops', 'nine-family-v1', 'LOCAL-RESEARCH-V1')
+_ROOTS = os.path.join(H, 'day9-live-roots', 'LOCAL-RESEARCH-V1')
 
 RULE = {
     'rule_id': RULE_ID, 'family': FAMILY, 'actuator': ACTUATOR, 'version': 2,
@@ -278,7 +276,7 @@ def v1_case_counts(case_id, lr=_LR, roots=_ROOTS):
 # ------------------------------------------------------------------ FAIL ledger and permanent re-block
 
 def _dir(store):
-    return os.path.join(store or lift.V2_ROOT, 'registry', 'f03-c4v2')
+    return os.path.join(store or V2_ROOT, 'registry', 'f03-c4v2')
 
 
 def _slug(x):
@@ -327,7 +325,7 @@ def record_c4(store, case_id, seed, k, n, p, sources=None, design=None, service=
     """Record a V2 F03 case's outcome (write-once): the governing F03-C of the frozen design (judge_c) and the V1 reference band
     beside it. A C FAIL (or a tripwire breach) writes the permanent REBLOCK record; INCONCLUSIVE never re-blocks."""
     d = _dir(store)
-    if any(lift.under(d, x) for x in lift.PROTECTED):
+    if any(under(d, x) for x in PROTECTED):
         raise RuleError('refusing to write under a protected V1 root')
     if case_id in V1_CASES:
         raise RuleError('%s is a V1 case: V1 outcomes are never re-recorded in V2' % case_id)
@@ -387,17 +385,9 @@ def registry_refusal(store, subject_families, status=None, seed=None):
     return None
 
 
-# ------------------------------------------------------------------ adoption and admission
+# ------------------------------------------------------------------ admission
 
-def adoption(approved_root=None):
-    return lift.verify(approved_root or lift.V2_APPROVED, LIFT_ID, FAMILY, RULE_ID, RULE_SHA256, os.path.abspath(__file__))
-
-
-HOLD_TEXT = ('F03 re-block (U123; investigation 663007df report 49e6fc6e; V2-APPROVAL-DECISION-1 A8) stands for V2: rule %s is '
-             'inert' % RULE_ID)
-
-
-def admission_causes(step, inputs, store=None, approved_root=None):
+def admission_causes(step, inputs, store=None):
     sid = step.get('step_id', '?')
     st = state(store)
     if st['reblocked']:
@@ -432,7 +422,6 @@ def main(argv):
         print(__doc__)
         return 2
     cmd, rest = argv[0], argv[1:]
-    _, lp = adoption()
     opts = dict(zip(rest[::2], rest[1::2]))
     if cmd == 'rule':
         doc = {'rule': RULE, 'rule_sha256': RULE_SHA256, 'v1_reference': V1_REFERENCE}
@@ -445,7 +434,6 @@ def main(argv):
     else:
         print(__doc__)
         return 2
-    doc = dict(doc, binding=not lp, lift_problems=lp)
     print(json.dumps(doc, indent=1, sort_keys=True, default=str))
     return 0
 

@@ -118,10 +118,6 @@ SOURCE_SERIES = {
     'target_latency': ['http_request_duration_seconds_bucket'],
     'scrape_coverage': ['up', 'scrape_samples_scraped', 'prometheus_target_interval_length_seconds'],
 }
-HOLD = {'id': 'F01-PV-F01V-1', 'kind': 'authority', 'record': f01v.record_path(),
-        'ref': 'PV-F01V-1 draft 3 (record 189186c6, rule 3be76e93, tool 9f1df158) not adopted for V2 (V2-APPROVAL-DECISION-1 7c21a364 '
-               ':28; F01-V2-RESOLUTION.PROPOSED.md): lifted by the 0444 ADOPTED record in the V2 approved root after the independent '
-               'review and the operator decision'}
 LIVE_PATH_PENDING = ('LIVE_PATH_PENDING: F01 has no V1 template or Q01 binding to inherit (by design); a live plan needs the A2-compiled '
                      'Q01 v4 tolerances supporting the F01 metrics, the I4 experiment-contract.v2 and the I5 executor config. '
                      'requirements(world_profile, measurement, overrides, policy=) is available; the PV-F01V-1 hold is enforced at '
@@ -623,16 +619,9 @@ class F01Adapter(FamilyAdapter):
     refusal = None
     target_kind = 'kubernetes'
     remediation = {'action': 'platform_self_heal', 'execute': False}
-    holds = (HOLD,)
 
     def refuse_if_unsupported(self):
         raise core.Refused('%s (%s) is not runnable by the V2 fault-only driver yet: %s' % (self.code, self.actuator, LIVE_PATH_PENDING))
-
-    def hold_problems(self, a):
-        """The base lift check of the hold record, plus the full PV-F01V-1 V2 adoption check (rules/f01_visibility.adoption)."""
-        why = FamilyAdapter.hold_problems(self, a)
-        _, lp = f01v.adoption()
-        return why + ['AUTHORIZATION_REQUIRED: F01 hold %s: %s' % (HOLD['id'], x) for x in lp]
 
     # ------------------------------------------------------------------ the derivation (pure)
 
@@ -807,10 +796,7 @@ class F01Adapter(FamilyAdapter):
         return self.i2_record(wp, **rec)
 
     def _screens(self):
-        return [{'id': 'F01-S-PV-F01V-1', 'class': 'AUTHORIZATION', 'enforced_at': 'LIVE_GATE', 'ref': HOLD['ref'],
-                 'description': 'hold %s: AUTHORIZATION_REQUIRED until the authorization lifts it with the adopted V2 record %s '
-                                '(never a planning refusal)' % (HOLD['id'], HOLD['record'])},
-                {'id': 'F01-S-POD-COUNT', 'class': 'SAFETY_CEILING', 'enforced_at': 'PLANNING', 'ref': 'arena/internal/fault/actuator/f1_podcrash.go',
+        return [{'id': 'F01-S-POD-COUNT', 'class': 'SAFETY_CEILING', 'enforced_at': 'PLANNING', 'ref': 'arena/internal/fault/actuator/f1_podcrash.go',
                  'description': 'pod_count == 1: the actuator deletes exactly the journaled pod (param bounds [1, 1])'},
                 {'id': 'F01-S-CONTROLLER', 'class': 'ADMISSION', 'enforced_at': 'ADMISSION', 'ref': 'fault/live/kube.go CONTROLLER_RECONCILE',
                  'description': 'the target is a Deployment-backed workload whose ReplicaSet recreates the pod; the fault clears only on '

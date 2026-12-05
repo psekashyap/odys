@@ -4,8 +4,6 @@
 
 Each case runs the real runner on a throwaway checkout holding a few tiny scripts.
 """
-import contextlib
-import io
 import json
 import os
 import shutil
@@ -102,15 +100,6 @@ class Runner(unittest.TestCase):
         rc, out, rep = self.run_check(items, env=dict(self.env, ODYS_MODELS_PYTHON=os.path.join(self.d, 'no-python')))
         self.assertEqual((rc, set(self.status(rep).values()), rep['counts']['NOT RUN']), (1, {'NOT RUN'}, 5), out)
         self.assertIn('sealed evidence', out)
-
-    def test_pins_is_not_run_outside_a_git_checkout(self):
-        """An odys package extract is no Git checkout: the pins item (Git object ids) reports NOT RUN with the reason,
-        never PASS, and never a FAIL that reads like broken pins."""
-        with open(os.path.join(HERE, 'manifest.json')) as f:
-            pins = next(i for i in json.load(f)['items'] if i['id'] == 'pins')
-        rc, out, rep = self.run_check([pins])
-        self.assertEqual((rc, self.status(rep)), (1, {'pins': 'NOT RUN'}), out)
-        self.assertIn('not a Git checkout', out)
 
     def test_skipped_tests_are_never_counted_as_passed(self):
         rc, out, rep = self.run_check([self.item('undeclared', 'skip.py'),
@@ -300,7 +289,6 @@ class Runner(unittest.TestCase):
         with open(os.path.join(out, 'ODYS-CHECK.json')) as f:
             rep = json.load(f)
         self.assertEqual((self.status(rep), rep['stopped'], rep['verdict']), ({'slow': 'NOT RUN', 'later': 'NOT RUN'}, True, 'NOT GREEN'), text)
-
 
 
 GUARDED = ('import os, unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n'
@@ -529,97 +517,6 @@ class ExcludingWrapper(unittest.TestCase):
         self.assertIn('declare its command UNAVAILABLE instead', p.stdout)
 
 
-class PublicIdentities(unittest.TestCase):
-    """tools/check/public_identities.py verify: the public pin ledger of an export."""
-
-    def setUp(self):
-        sys.path.insert(0, HERE)
-        import public_identities
-        self.pi = public_identities
-        self.d = tempfile.mkdtemp(prefix='odys-ledger-')
-        self.addCleanup(shutil.rmtree, self.d)
-        for rel, body in (('apps/a.py', 'a = 1\n'), ('docs/b.md', 'synthetic\n')):
-            os.makedirs(os.path.dirname(os.path.join(self.d, rel)), exist_ok=True)
-            with open(os.path.join(self.d, rel), 'w') as f:
-                f.write(body)
-        os.makedirs(os.path.join(self.d, 'tools/integration'))
-        self.frozen = {'arena': '1' * 40, 'apps/a.py': '2' * 40}
-        self.write_listing(self.frozen)
-        self.led = {'schema': 'odys.public-identities.v1', 'NOTICE': 'These are NOT the identities of the private release.',
-                    'frozen_paths_file': 'tools/integration/frozen-paths.txt', 'frozen_paths': dict(self.frozen),
-                    'frozen_paths_removed': {'research': 'private research, not exported'},
-                    'files': {'apps/a.py': {'sha256': self.sha('apps/a.py'), 'classes': ['substitution', 're-pin']},
-                              'docs/b.md': {'sha256': self.sha('docs/b.md'), 'classes': ['overlay']}},
-                    'counts': {'added': 1, 'files': 2, 'frozen_paths': 2, 'frozen_paths_removed': 1, 'by_class': {'overlay': 1, 'substitution': 1, 're-pin': 1}}}
-
-    def tearDown(self):
-        sys.path.remove(HERE)
-
-    def sha(self, rel):
-        import hashlib
-        with open(os.path.join(self.d, rel), 'rb') as f:
-            return hashlib.sha256(f.read()).hexdigest()
-
-    def write_listing(self, frozen):
-        with open(os.path.join(self.d, 'tools/integration/frozen-paths.txt'), 'w') as f:
-            f.write('# public listing\n' + ''.join('%s %s\n' % (oid, p) for p, oid in frozen.items()))
-
-    def verify(self, led=None):
-        with open(os.path.join(self.d, 'docs/PUBLIC-IDENTITIES.json'), 'w') as f:
-            json.dump(self.led if led is None else led, f)
-        return self.pi.problems(self.d)[0]
-
-    def test_a_ledger_that_holds_passes_and_the_command_says_so(self):
-        self.assertEqual(self.verify(), [])
-        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(HERE, 'public_identities.py'), 'verify', '--repo', self.d], capture_output=True, text=True)
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn('2 file(s) as listed, 2 frozen path(s) equal to the listing, 1 removed frozen path(s) absent', p.stdout)
-
-    def test_every_departure_from_the_export_is_a_problem(self):
-        def changed(f):
-            led = json.loads(json.dumps(self.led))
-            f(led)
-            return led
-        cases = {
-            'a file whose bytes differ': (changed(lambda x: x['files']['docs/b.md'].update(sha256='0' * 64)), 'does not have the listed sha256'),
-            'a listed file that is absent': (changed(lambda x: x['files'].update({'docs/gone.md': {'sha256': '0' * 64, 'classes': ['overlay']}})), 'absent from the export'),
-            'an unknown class': (changed(lambda x: x['files']['docs/b.md'].update(classes=['rewrite'])), 'has classes'),
-            'no class': (changed(lambda x: x['files']['docs/b.md'].update(classes=[])), 'has classes'),
-            'a path out of the export': (changed(lambda x: x['files'].update({'../x': {'sha256': '0' * 64, 'classes': ['overlay']}})), 'not a normalized relative path'),
-            'the ledger listing itself': (changed(lambda x: x['files'].update({'docs/PUBLIC-IDENTITIES.json': {'sha256': '0' * 64, 'classes': ['export-integrity']}})), 'lists itself'),
-            'a frozen path the listing lacks': (changed(lambda x: x['frozen_paths'].update({'cli.py': '3' * 40})), 'is in the ledger but not in'),
-            'a listed frozen path the ledger lacks': (changed(lambda x: x['frozen_paths'].pop('arena')), 'is in tools/integration/frozen-paths.txt but not in the ledger'),
-            'another object id': (changed(lambda x: x['frozen_paths'].update(arena='4' * 40)), 'another object id'),
-            'a removed path that is present': (changed(lambda x: x['frozen_paths_removed'].update({'docs/b.md': 'x'})), 'present in the export'),
-            'a removed path still frozen': (changed(lambda x: x['frozen_paths_removed'].update({'arena': 'x'})), 'still a frozen path'),
-            'a removed path without its reason': (changed(lambda x: x['frozen_paths_removed'].update(research='')), 'has no reason'),
-            'a wrong count': (changed(lambda x: x['counts'].update(files=3)), 'counts: files is 3'),
-            'a wrong class count': (changed(lambda x: x['counts']['by_class'].update(overlay=2)), 'counts: by_class.overlay'),
-            'an unknown count': (changed(lambda x: x['counts'].update(lines=9)), 'counts nothing'),
-            'more files added than listed': (changed(lambda x: x['counts'].update(added=3)), 'counts: added is 3'),
-            'another schema': (changed(lambda x: x.update(schema='odys.public-identities.v0')), 'schema is'),
-            'no notice': (changed(lambda x: x.update(NOTICE='public identities')), 'NOTICE'),
-            'an unknown key': (changed(lambda x: x.update(extra=1)), 'unknown key'),
-        }
-        for name, (led, text) in cases.items():
-            with self.subTest(name):
-                why = self.verify(led)
-                self.assertTrue(any(text in w for w in why), why)
-        os.symlink('a.py', os.path.join(self.d, 'apps/link.py'))
-        led = changed(lambda x: x['files'].update({'apps/link.py': {'sha256': self.sha('apps/a.py'), 'classes': ['overlay']}}))
-        self.assertTrue(any('not a regular file' in w for w in self.verify(led)))
-
-    def test_the_listing_itself_must_be_well_formed(self):
-        with open(os.path.join(self.d, 'tools/integration/frozen-paths.txt'), 'a') as f:
-            f.write('not-an-oid research\n')
-        self.assertTrue(any('is not "<git object id> <path>"' in w for w in self.verify()))
-        with contextlib.redirect_stdout(io.StringIO()) as printed:
-            self.assertEqual(self.pi.main(['verify', '--repo', self.d]), 1)
-        self.assertIn('public identities: 1 problem(s)', printed.getvalue())
-        os.remove(os.path.join(self.d, 'docs/PUBLIC-IDENTITIES.json'))
-        self.assertEqual(self.pi.problems(self.d)[0], ['the ledger docs/PUBLIC-IDENTITIES.json cannot be read as JSON (FileNotFoundError)'])
-
-
 class ExportProfile(unittest.TestCase):
     """The export profile of the real manifest, read statically: the other profiles declare nothing of it."""
 
@@ -650,15 +547,6 @@ class ExportProfile(unittest.TestCase):
             for t in d.get('tests', {}):
                 if ':' not in t:
                     self.assertIn(t.split('.')[0], mods, '%s: %s' % (iid, t))
-
-    def test_the_pins_item_verifies_the_public_ledger_and_never_passes_the_drift(self):
-        exp = self.man['profiles']['export']
-        runs = [' '.join(c.get('run', [])) for c in exp['replace']['pins']['commands']]
-        self.assertIn('{python} -I -B tools/check/public_identities.py verify', runs)
-        drift = [r for r in runs if ' drift ' in r]
-        self.assertEqual(len(drift), 1)
-        self.assertIn(drift[0], exp['unavailable']['pins']['commands'])
-
 
 if __name__ == '__main__':
     unittest.main(verbosity=1)

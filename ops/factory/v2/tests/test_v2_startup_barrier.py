@@ -22,15 +22,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 
-from v2 import common, guard_config as gc, launch_prep as lp, release_proof as rp, startup_barrier as sb  # noqa: E402
+from v2 import build_manifest as bm, common, guard_config as gc, launch_prep as lp, startup_barrier as sb  # noqa: E402
 import test_v2_launch_prep as tlp  # noqa: E402
 
-REPO = tlp.trp.REPO
-with open(os.path.join(REPO, rp.GUARD_PY), 'rb') as f:
+REPO = tlp.REPO
+with open(os.path.join(REPO, bm.GUARD_PY), 'rb') as f:
     GUARD = f.read()
-with open(os.path.join(REPO, rp.RUNNER_PY), 'rb') as f:
+with open(os.path.join(REPO, bm.RUNNER_PY), 'rb') as f:
     RUNNER = f.read()
-with open(os.path.join(REPO, rp.BARRIER_PY), 'rb') as f:
+with open(os.path.join(REPO, bm.BARRIER_PY), 'rb') as f:
     BARRIER = f.read()
 T0 = 1_800_000_000.0
 PY = '/usr/bin/python3'
@@ -307,7 +307,7 @@ class GuardedPreparationTests(tlp.LaunchPrepTests):
     """launch_prep.prepare(guarded=True) on the P3C1 fixtures (the inherited P3C1 tests rerun unchanged here: compatibility)."""
 
     def prep(self, name='run1', **kw):
-        kw.setdefault('tool_sources', dict(tlp.TOOLS, barrier=os.path.join(REPO, rp.BARRIER_PY)))
+        kw.setdefault('tool_sources', dict(tlp.TOOLS, barrier=os.path.join(REPO, bm.BARRIER_PY)))
         return super().prep(name, **kw)
 
     def test_guarded_plan(self):
@@ -325,7 +325,7 @@ class GuardedPreparationTests(tlp.LaunchPrepTests):
         self.assertEqual((bc['timeout_s'], bc['heartbeat_stale_s']), (45, 45))
         self.assertEqual(bc['thresholds'], rc['thresholds'])
         self.assertEqual(common.sha256_file(os.path.join(rd, 'tools/startup_barrier.py')), hashlib.sha256(BARRIER).hexdigest())
-        cand = common.read_json(self.release['candidate_path'])
+        cand = common.read_json(self.release['manifest_path'])
         self.assertEqual(gf['barrier_source_pin_sha256'], cand['guard']['barrier_sha256'])
         self.assertEqual(cand['guard']['barrier_sha256'], hashlib.sha256(BARRIER).hexdigest())
         self.assertEqual(lp.verify_staged(plan), [])
@@ -375,7 +375,7 @@ class GuardedPreparationTests(tlp.LaunchPrepTests):
         self.refused(self.prep(guarded=True, tool_sources=dict(tlp.TOOLS, barrier=bad)), 'trusted pin')
         self.refused(self.prep(guarded=True, tool_sources=dict(tlp.TOOLS)), 'no source')
         link = os.path.join(self.root, 'barrier-link.py')
-        os.symlink(os.path.join(REPO, rp.BARRIER_PY), link)
+        os.symlink(os.path.join(REPO, bm.BARRIER_PY), link)
         self.refused(self.prep(guarded=True, tool_sources=dict(tlp.TOOLS, barrier=link)), 'symlink')
 
     def test_guarded_needs_heartbeat_bound_and_absolute_argv(self):

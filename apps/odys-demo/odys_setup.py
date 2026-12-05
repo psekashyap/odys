@@ -8,8 +8,7 @@ dependencies are fetched. Setup prepares only what that needs:
   2. the Mission Control Go modules the servers build from: `go list -deps ./cmd/...` (the Go module cache);
   3. with --models, the pinned model runtime: a Python 3.12 venv from apps/odys-models/runtime-requirements.txt.
 
-It never writes into a Factory store, recorded outputs or sealed evidence, never touches Docker, kind or a cluster, and
-never creates an authorization record or a key. --check only reports. --offline installs from the local npm cache and Go
+It never writes into a Factory store, recorded outputs or sealed evidence, never touches kind or a cluster, and never creates a record or a key; only --build touches Docker (the offline runtime image build). --check only reports. --offline installs from the local npm cache and Go
 module cache only (npm --offline, GOPROXY=off).
 
 It prints the prerequisites first (python, git, go, node, npm, curl, flock: the version found, what is needed and, when
@@ -22,11 +21,13 @@ PATH, and offline Go cannot fetch a toolchain):
   DEMO       Mission Control on labelled synthetic records             `odys demo`
   REPLAY     Mission Control and replays on sealed evidence you hold   `odys replay`, `odys ui up <post-seal dir>`
   SHADOW     M1-M5 scoring in a replay: the pinned runtime and the private research custody (research/)
-  LOCAL      a disposable local kind cluster that odys owns: Docker, kind, kubectl      `odys local up`
-  LAB        a Factory lab: Docker, kind, kubectl and human authority records         `odys lab`
-  LIVE       never prepared here: a live run needs the operator's fresh, bounded consent (`odys lab`)
+  LOCAL      disposable kind clusters that odys owns: Docker, kind, kubectl          `odys up`, `odys run --all`
+  BUILD      the arena executables and runtime image of this checkout (build manifest)    `odys setup`
 
-    python3 -I -B apps/odys-demo/odys_setup.py [--check] [--offline] [--models] [--json]
+With --build (what `odys setup` passes), setup also builds the arena executables and the runtime image of THIS checkout
+and writes the build manifest (ops/factory/v2/build_manifest.py): what `odys up` and `odys run` use.
+
+    python3 -I -B apps/odys-demo/odys_setup.py [--check] [--offline] [--models] [--build] [--json]
 Exit 0 when DEMO is ready (or, with --check, always after reporting); 1 when a step failed; 2 when DEMO is not ready.
 """
 import argparse
@@ -166,7 +167,7 @@ def prerequisites(ts=None):
     for t, how in (('docker', 'Docker Desktop or Colima' if mac else 'Docker Engine (https://docs.docker.com/engine/install/)'),
                    ('kind', 'brew install kind' if mac else 'kind 0.30 or newer (https://kind.sigs.k8s.io/)'),
                    ('kubectl', 'brew install kubectl' if mac else 'kubectl (https://kubernetes.io/docs/tasks/tools/)')):
-        optional(t, '%s (the local cluster: `odys local up`)' % t, 'install ' + how)
+        optional(t, '%s (the local cluster: `odys up`)' % t, 'install ' + how)
     return rows
 
 
@@ -281,11 +282,34 @@ def prepare_models(log=print):
     return run([py, '-m', 'venv', venv], REPO, None, log) and run([os.path.join(venv, 'bin', 'pip'), 'install', '--no-input', '-r', REQS], REPO, None, log)
 
 
+def prepare_build(log=print):
+    """The arena executables and the runtime image of this checkout, and the build manifest (build_manifest.build)."""
+    sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
+    from v2 import build_manifest
+    log('  building the arena executables and the runtime image of this checkout (build manifest)')
+    try:
+        rec = build_manifest.build(log=lambda m: log('    ' + m))
+    except Exception as e:   # noqa: BLE001 -- BuildRefused, lab_env.LabRefused (image build): reported, setup fails
+        log('  build: FAILED: %s' % e)
+        return False
+    log('  build %s: manifest %s' % (rec['build_id'], build_manifest.paths()['manifest']))
+    return True
+
+
+def build_ready():
+    try:
+        sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
+        from v2 import build_manifest
+        p = build_manifest.paths()
+        return build_manifest.verify(p['manifest'], p['bin'])['verdict'] == 'VERIFIED'
+    except Exception:   # noqa: BLE001 -- readiness reports, it never fails
+        return False
+
+
 def readiness(ts=None):
     ts = ts if ts is not None else odys_status.tools()
     have = {t['tool']: t['found'] for t in ts}
     store = os.path.expanduser(os.environ.get('ODYS_FACTORY_STORE', '~/factory-store'))
-    lab = [x for x in ('docker', 'kind', 'kubectl') if not shutil.which(x)]
     demo_missing = [n for n, ok in (('go (Go 1.21 or newer on PATH)', have.get('go')), ('node (Node 22.12 or newer with npm, on PATH)', have.get('node')),
                                     ('web dependencies (odys setup)', web_deps_ready()),
                                     ('curl (the demo waits for both servers with it)', shutil.which('curl')),
@@ -309,10 +333,9 @@ def readiness(ts=None):
                                               ('the private research custody (research/; not in a public package)', custody)) if not ok)
          + '; without the custody model scoring refuses (UNAVAILABLE, no record), without the runtime the streams report NOT_SCOREABLE'),
         ('LOCAL', not local_missing,
-         'tools present: `odys local up` creates a bounded, disposable kind cluster (odys-local); `odys local run --all` says what can '
-         'run there' if not local_missing else 'needs ' + ', '.join(local_missing) + ' (docs/LOCAL.md)'),
-        ('LAB', not lab, 'tools present; authority and resources: `odys lab`' if not lab else 'needs ' + ', '.join(lab) + ' (and human authority records: `odys lab`)'),
-        ('LIVE', False, 'never prepared by setup: a live run needs the operator\'s fresh, bounded consent (`odys lab`)'),
+         'tools present: `odys up` creates bounded, disposable kind clusters; `odys run --all` runs every scenario there'
+         if not local_missing else 'needs ' + ', '.join(local_missing) + ' (docs/LOCAL.md)'),
+        ('BUILD', build_ready(), 'the build of this checkout is verified' if build_ready() else 'needs `odys setup` (it builds this checkout)'),
     ]
     return [{'mode': m, 'ready': bool(r), 'detail': d} for m, r, d in rows]
 
@@ -335,6 +358,7 @@ def main(argv=None):
     ap.add_argument('--check', action='store_true', help='report only; install nothing')
     ap.add_argument('--offline', action='store_true', help='install from the local npm and Go module caches only')
     ap.add_argument('--models', action='store_true', help='also create the pinned model runtime (Python 3.12 venv)')
+    ap.add_argument('--build', action='store_true', help='also build the arena executables and the runtime image of this checkout')
     ap.add_argument('--json', action='store_true')
     a = ap.parse_args(argv)
     log = (lambda *_: None) if a.json else print
@@ -345,6 +369,8 @@ def main(argv=None):
         ok = prepare_go(a.offline, log) and ok
         if a.models:
             ok = prepare_models(log) and ok
+        if a.build:
+            ok = prepare_build(log) and ok
     ts = odys_status.tools()
     rows, pre = readiness(ts), prerequisites(ts)
     if a.json:

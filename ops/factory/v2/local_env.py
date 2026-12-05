@@ -1,46 +1,34 @@
-"""The LOCAL development environment: one ODYS-owned, disposable kind cluster on a workstation (stdlib).
+"""The ODYS-owned clusters on a workstation: disposable kind clusters this tool creates, runs on and deletes (stdlib).
 
-    odys local up      create (or adopt again) the local cluster, bounded, and issue a local session
-    odys local status  what exists, who owns it, the limits in force, what is missing
-    odys local run     the scenario capability of this checkout on the local cluster (see RUN below)
-    odys local down    delete the local cluster, after verifying that this tool created it
+    odys up [--clusters N]   create (or adopt again) N Factory-topology clusters, bounded, with the build's runtime image,
+                             the provider images (Kafka, RabbitMQ, MinIO, PostgreSQL, Redis) and observability
+    odys run S|--all         every scenario through the Factory's own runner, one episode at a time (execute)
+    odys status | stop | down
 
-What this is, and what it is not. `odys local up` is the user's explicit request for one bounded, disposable cluster. No
-human approval record is asked for, because none of the approvals of a Factory lab is needed to create an empty kind
-cluster that this tool owns. Nothing here weakens the Factory path: the local session is a different record, in a
-different place, that says of itself that it is not a human approval, and the Factory accepts only a human lab scope
-under <store>/approved/ (factory_cli.lab_context). A Factory lab, an external cluster and a production cluster inherit
-nothing from it.
+`odys up` is the user's explicit request for bounded, disposable clusters; nothing else is asked for. Cluster i (0-based)
+is named odys-local (i = 0) or odys-local-<i+1>, lives in its own home (cluster_slots: its kubeconfig, ledger, sessions,
+writer lock LOCAL.lock and STOP latch) and has its own Prometheus port, PROM_PORT_BASE + i.
 
 Safety rules (enforced below; the cluster lifecycle itself is lab_env.Lab, unchanged):
-- one cluster, whose name is `odys-local` or `odys-local-<suffix>`; no other name can be given, so no other cluster can
-  be addressed;
-- its own kubeconfig file under the local home: kind and kubectl never read or write ~/.kube/config, and kubectl always
-  gets an explicit --context;
+- only clusters named `odys-local` or `odys-local-<suffix>`; no other name can be given, so no other cluster can be
+  addressed;
+- its own kubeconfig file under its home: kind and kubectl never read or write ~/.kube/config, and kubectl always gets an
+  explicit --context;
 - a cluster is created only when absent. An existing one is used, or deleted, only when this tool's ledger recorded its
   kube-system UID, the live UID matches and its API server listens on loopback; anything else is refused and left alone;
-- a start that does not finish deletes the cluster again only when its own `kind create` returned 0 (kind answers a name
-  that exists with an error and creates nothing then: assumed of kind, not verified here; so that cluster is taken to be
-  the one it made) and the node container is still the one kind made, and records the removal once the cluster is seen
-  to be gone. A first Ctrl-C, SIGTERM or SIGHUP while `kind create` runs is held until kind has returned (kind runs in its
-  own session); a second one stops at once. After a failed or cut-short create nothing is deleted; the ledger keeps
-  `creating_since` so that a leftover is explained, until a start has recorded and bounded its cluster, its removal was
-  seen, `down` deleted the cluster it recorded, or its `kind create` failed and nothing of that name is there;
-- CPU and memory of the node container are capped (docker update) and read back; the pod count is capped in the kubelet
+- a start that does not finish deletes the cluster again only when its own `kind create` returned 0 and the node container
+  is still the one kind made. A first Ctrl-C, SIGTERM or SIGHUP while `kind create` runs is held until kind has returned;
+  a second one stops at once;
+- CPU and memory of the node containers are capped (docker update) and read back; the pod count is capped in the kubelet
   configuration; free disk and the capacity of the container runtime are checked before anything is created;
-- one writer at a time (an exclusive lock), a STOP latch, a timeout on every external command;
-- the mode is OBSERVE and automatic application remediation is off; no option here changes either;
+- one writer per cluster (an exclusive lock), a STOP latch, a timeout on every external command;
 - every change is appended to a hash-chained ledger, <home>/infra/LAB-<name>.events.jsonl.
 
-RUN. Executing a fault scenario needs the arena executor and the Factory's planner, admission, guard and sealing. `run`
-plans only: it reports, per scenario, what stands in the way (BLOCKERS; each names the code that holds it) and exits 5;
-it never touches the cluster, and it never writes a record that could be read as an execution. EXECUTE (`run --execute`,
-the operator's explicit request) hands each scenario that the local profile offers to that chain itself, one Factory child
-per episode on the Factory-topology cluster that odys owns (`execute`); the scenarios with their own gates
-(SCENARIO_BLOCKERS) are not offered and are named, never skipped silently.
+RUN (execute). Each scenario is one Factory child (`cli.py factory ... run --family S`) on a verified cluster: the Factory
+plans, admits, preflights, runs and verifies the cleanup of each episode itself. F06 and IC-1 first get their bad-deploy
+image built, loaded on every node and verified (world_images.prepare_f06).
 
-Exit: 0 done | 2 refused (a safety rule or a precondition) | 3 a prerequisite is missing | 5 blocked: the capability is
-not available in this checkout | 64 usage.
+Exit: 0 done | 2 refused (a safety rule or a precondition) | 3 a prerequisite is missing or an episode failed | 64 usage.
 """
 import fcntl
 import hashlib
@@ -57,7 +45,7 @@ import sys
 import threading
 import time
 
-from . import campaign, catalog, common, families, lab_env, lifecycle, local_seeds
+from . import common, lab_env, lifecycle, local_seeds
 
 SCHEMA = 'odys.local.v1'
 SESSION_SCHEMA = 'odys.local.session.v1'
@@ -86,7 +74,7 @@ WORLD_NEED = {'profile': 'small-sparse', 'services': '15-25', 'cpus': 7.5, 'memo
 # (kubeadm default requests, about 0.95 CPU, 0.29 GiB, 8 pods), the local-path provisioner and the observability pod
 # (infra/arena-observability/deployment.yaml: 100m, 256Mi), plus memory the node uses beyond requests (kubelet,
 # containerd, etcd, apiserver: about 1.5 GiB, an estimate) and disk for images (the kind node, runtime and world
-# images: about 8 GiB, an estimate). Disk need is the guard's floor (disk_floor_gib, day8eng/c4-commander/make_stages_c4.py).
+# images: about 8 GiB, an estimate). Disk need is the guard's floor (disk_floor_gib, tools/data-quality/v1/make_stages_c4.py).
 CLUSTER_OVERHEAD = {'cpus': 1.05, 'memory_gib': 0.55 + 1.5, 'pods': 10, 'free_disk_gib': 8}
 DISK_NEED_GIB = 12
 # The execution-capable profile: the smallest world plus that overhead, rounded up, with margin on memory and pods. The
@@ -95,93 +83,55 @@ EXECUTION_LIMITS = {'cpus': 9, 'memory_gib': 14, 'max_pods': 64, 'min_free_disk_
 
 EXIT_OK, EXIT_REFUSED, EXIT_PREREQUISITE, EXIT_BLOCKED = 0, 2, 3, 5
 
-# ---------------------------------------------------------------- scenario capability (what `run` answers)
-RUNNABLE_AND_VERIFIED, IMPLEMENTED_NOT_TESTED = 'RUNNABLE_AND_VERIFIED', 'IMPLEMENTED_NOT_TESTED'
-BLOCKED_BY_DEPENDENCY, UNSUPPORTED, FAILED = 'BLOCKED_BY_DEPENDENCY', 'UNSUPPORTED', 'FAILED'
-
-BLOCKERS = {
-    'RELEASE_BUILD': {
-        'summary': 'the local profile builds and stages no executor release',
-        'where': 'tools/day9/release/portable-check.sh (frozen), ops/factory/v2/release_proof.py candidate (frozen)',
-        'needs': 'a release built by the release check from a committed revision (it verifies the Go modules against '
-                 'arena/go.sum and runs the published Python checks; it has not yet been run in the pinned image on '
-                 'this tree), its binaries under ~/factory-release/<id>/bin, its candidate in <store>/releases, and the '
-                 "owner's FACTORY_LAB authorization of it (release lab-authorize)"},
-    'LOCAL_ADMISSION': {
-        'summary': 'the Factory starts an episode on a Factory lab only under a human lab scope; on the local profile only on '
-                   'the Factory-topology cluster that odys created and owns (local_lab_context), never on a one-node session '
-                   'or an external cluster; always with a release authorization and an adopted safety policy',
-        'where': 'ops/factory/v2/factory_cli.py lab_context, local_lab_context, ops/factory/v2/release_proof.py verify (frozen), '
-                 'ops/factory/v2/safety_policy.py live_admissible',
-        'needs': 'a Factory-topology local cluster: `odys local down`, then `odys local up --topology factory --runtime-image '
-                 'sha256:<ID>`; then `odys local run <SCENARIO> --execute`'},
-    'CAPACITY_CALIBRATION': {
-        'summary': 'a new store has no capacity calibration, and only a completed valid episode writes one',
-        'where': 'ops/factory/v2/host_capacity.py admit, bootstrap',
-        'needs': 'the first-world record of the Factory route (an explicit operator record, every floor measured); the '
-                 'local profile writes none'},
-    'WORLD_SIZE': {
-        'summary': 'the smallest generated world (%(services)s services) needs about %(cpus)s CPUs, %(memory_gib)s GiB and '
-                   '%(pods)s pods at admission, more than the default limits of the local profile' % WORLD_NEED,
-        'where': 'arena/internal/worldgen/regimes.go (frozen), ops/factory/v2/profiles/small-sparse.json',
-        'needs': 'a local cluster whose caps hold that world after what the cluster itself takes: `odys local down`, then '
-                 '`odys local up --cpus %(cpus)d --memory-gib %(memory_gib)d --max-pods %(max_pods)d --min-free-disk-gib '
-                 '%(min_free_disk_gib)d` (the container runtime needs one more GiB than the memory cap); or a smaller world '
-                 'regime, which is a release change' % EXECUTION_LIMITS},
-    'RELEASE_BINDING': {
-        'summary': 'the versioned compound scenarios are offered only on releases listed for them; a release built from '
-                   'this repository is not listed',
-        'where': 'ops/factory/v2/family_inputs.py RELEASE_SCENARIO_TOKENS, ops/factory/v2/catalog.py RELEASE_BINDINGS (frozen)',
-        'needs': 'an entry for the public release, with the evidence that its executor implements the scenario'},
-    'PRE_INJECTION_GATE': {
-        'summary': 'the latency scenario is held until its measurement rule is adopted, with measured observations of the '
-                   'release in use',
-        'where': 'ops/factory/v2/rules/f02_mta1.py, ops/factory/v2/family_inputs.py RELEASE_GATE_TOKENS',
-        'needs': 'the adoption record and gate observations measured on the local release'},
-    'LOCK_CONTENTION_LANE': {
-        'summary': 'the database lock scenario is held until its bounded-lock rule is adopted, and is bound to the Factory '
-                   'cluster context',
-        'where': 'ops/factory/v2/f04_governance.py',
-        'needs': 'a local equivalent of the bounded-lock governance'},
-    'BAD_DEPLOY_IMAGE': {
-        'summary': 'the bad-deployment scenarios need a verified faulty image on every node; the tool that verifies it is '
-                   'not published',
-        'where': 'ops/factory/v2/planner.py f06_problems, arena/Dockerfile.bad-deploy-v1',
-        'needs': 'a published image verifier and its records for the local cluster'},
-    'PROVIDER_ACTUATOR': {
-        'summary': 'the Kafka, RabbitMQ and MinIO actuators are implemented but not qualified; each run needs an explicit '
-                   'operator opt-in',
-        'where': 'arena/internal/fault/actuator/unverified.go, ops/factory/v2/planner.py offer_problem',
-        'needs': 'a provider qualification, or an explicit opt-in defined for the local profile'},
-}
-# What every scenario waits for. The planner itself has no objection to F01, F03 and F05 on a release built from this
-# repository: planner.offer_problem offers them and planner.planner_identity accepts the public commit (tested).
-COMMON_BLOCKERS = ('RELEASE_BUILD', 'LOCAL_ADMISSION', 'CAPACITY_CALIBRATION', 'WORLD_SIZE')
-# What planner.offer_problem refuses in addition, per scenario, for a release built from this repository (tested against it).
-SCENARIO_BLOCKERS = {
-    'F02': ('PRE_INJECTION_GATE',), 'F04': ('LOCK_CONTENTION_LANE',), 'F06': ('BAD_DEPLOY_IMAGE',),
-    'F07': ('PROVIDER_ACTUATOR',), 'F08': ('PROVIDER_ACTUATOR',), 'F09': ('PROVIDER_ACTUATOR',),
-    'DC-1v2': ('RELEASE_BINDING', 'PRE_INJECTION_GATE'), 'DC-2v2': ('RELEASE_BINDING',), 'IC-1': ('BAD_DEPLOY_IMAGE',),
-    'IC-2v2': ('RELEASE_BINDING',), 'QW-1v2': ('RELEASE_BINDING', 'PROVIDER_ACTUATOR'),
-}
-COMPOUND_MEMBERS = {'DC-1v2': ('F02', 'F01'), 'DC-2v2': ('F03', 'F01'), 'IC-1': ('F03', 'F06'), 'IC-2v2': ('F03', 'F01'),
-                    'QW-1v2': ('F07', 'F01')}
+PROM_PORT_BASE = 19092          # factory_cli.PROM_PORT_BASE: cluster i forwards its Prometheus to PROM_PORT_BASE + i
+MAX_CLUSTERS = 8
+CLUSTERS_FILE = 'CLUSTERS.json'
 
 
 def scenario_ids():
-    return list(catalog.SCENARIOS)
+    """The scenarios `odys run` offers (planner.OFFERED): F01-F09, DC-1v2, DC-2v2, IC-1, IC-2v2, QW-1v2."""
+    from . import planner
+    return list(planner.OFFERED)
 
 
-def scenario_capability(scenario):
-    """One row of the capability matrix of this checkout on the local profile. Nothing is executed to produce it."""
-    if scenario not in catalog.SCENARIOS:
-        raise LocalRefused('%r is not a scenario (one of: %s)' % (scenario, ', '.join(catalog.SCENARIOS)), 64)
-    members = COMPOUND_MEMBERS.get(scenario, (scenario,))
-    blockers = list(COMMON_BLOCKERS) + [b for b in SCENARIO_BLOCKERS.get(scenario, ())]
-    return {'scenario': scenario, 'kind': 'compound' if scenario in COMPOUND_MEMBERS else 'family',
-            'faults': [families.FAMILIES[m]['name'] for m in members], 'actuators': [families.FAMILIES[m]['actuator'] for m in members],
-            'requires': sorted({t for m in members for t in (families.FAMILIES[m].get('requires') or {}).get('technology') or ()}),
-            'status': BLOCKED_BY_DEPENDENCY, 'executed': False, 'blockers': blockers}
+def cluster_name(index):
+    return DEFAULT_NAME if index == 0 else '%s-%d' % (DEFAULT_NAME, index + 1)
+
+
+def cluster_slots(base_home, n):
+    """[{'index', 'name', 'home', 'prom_port'}] of `odys up --clusters n`: cluster 0 in the base home, cluster i in
+    <base>/clusters/<name>; each has its own kubeconfig, ledger, writer lock and STOP latch."""
+    if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= MAX_CLUSTERS:
+        raise LocalRefused('--clusters is 1 to %d (got %r)' % (MAX_CLUSTERS, n), 64)
+    base = os.path.abspath(base_home)
+    return [{'index': i, 'name': cluster_name(i), 'home': base if i == 0 else os.path.join(base, 'clusters', cluster_name(i)),
+             'prom_port': PROM_PORT_BASE + i} for i in range(n)]
+
+
+def cluster_store(store, name):
+    """The store of cluster `name`: cluster 0 (DEFAULT_NAME) keeps the store itself, cluster i uses <store>/clusters/<name>, so
+    clusters that run at once never share a writer lock, F06 records or run directories. The base store's STOP still stops
+    every cluster (_launch_problem global_store)."""
+    base = os.path.abspath(store)
+    return base if name == DEFAULT_NAME else os.path.join(base, 'clusters', _local_name(name))
+
+
+def registered_slots(base_home):
+    """The slots `odys up` recorded in <base>/CLUSTERS.json (one slot, the base cluster, when there is no record)."""
+    try:
+        n = int(common.read_json(os.path.join(os.path.abspath(base_home), CLUSTERS_FILE))['clusters'])
+    except (OSError, ValueError, KeyError, TypeError):
+        n = 1
+    return cluster_slots(base_home, max(1, min(n, MAX_CLUSTERS)))
+
+
+def _register(base_home, n):
+    os.makedirs(base_home, mode=0o700, exist_ok=True)
+    path = os.path.join(os.path.abspath(base_home), CLUSTERS_FILE)
+    tmp = path + '.tmp-%d' % os.getpid()
+    with open(tmp, 'w') as f:
+        json.dump({'schema': SCHEMA + '.clusters', 'clusters': n}, f)
+    os.replace(tmp, path)
 
 
 def world_fit(limits):
@@ -249,7 +199,7 @@ class Writer:
         except OSError:
             os.close(self.fd)
             self.fd = None
-            raise LocalRefused('another `odys local` command is changing this environment (%s is held): wait for it' % self.path)
+            raise LocalRefused('another `odys` command is changing this environment (%s is held): wait for it' % self.path)
         return self
 
     def __exit__(self, *exc):
@@ -402,7 +352,7 @@ def new_session(name, limits, now, ttl_h=SESSION_TTL_H, user=None, repo=lab_env.
         raise LocalRefused('a runtime image goes with --topology factory: the one-node profile runs no episode', 64)
     cfg = factory_kind_config(name, limits, repo) if topology == TOPOLOGY_FACTORY else local_kind_config(name, limits, repo)
     rec = {'schema': SESSION_SCHEMA, 'decision': SESSION_DECISION,
-           'issued_by': {'kind': 'COMMAND_INVOCATION', 'command': 'odys local up', 'os_user': user or _user()},
+           'issued_by': {'kind': 'COMMAND_INVOCATION', 'command': 'odys up', 'os_user': user or _user()},
            # stated in the record itself, so that nothing downstream can take it for an approval
            'operator_is_human': False, 'separate_human_review': False,
            'not_valid_for': ['a Factory lab', 'an external cluster', 'a production cluster', 'QUALIFY', 'application remediation'],
@@ -414,10 +364,9 @@ def new_session(name, limits, now, ttl_h=SESSION_TTL_H, user=None, repo=lab_env.
         rec['runtime_image'] = {'repository': lab_env.RUNTIME_REPOSITORY, 'digest': runtime_image_digest}
         rec['allowed_actions'] = list(ACTIONS) + ['load_image']
         # still no approval: what it is valid for is a Factory episode admitted by factory_cli.local_lab_context, which
-        # re-verifies this cluster and keeps the release authorization, the adopted policy and each episode's --authorize
-        rec['not_valid_for'] = ['a human-approved Factory lab scope (lab_context)' if x == 'a Factory lab' else x for x in rec['not_valid_for']]
-        rec['valid_for'] = ['FACTORY-route episodes on this owned local cluster, admitted by factory_cli.local_lab_context, each '
-                            'authorized by its own --authorize']
+        # re-verifies this cluster, the build of this checkout and the safety policy before every episode
+        rec['not_valid_for'] = ['a Factory lab other than this cluster' if x == 'a Factory lab' else x for x in rec['not_valid_for']]
+        rec['valid_for'] = ['FACTORY-route episodes on this owned local cluster, admitted by factory_cli.local_lab_context']
     return common.stamp(rec)
 
 
@@ -442,7 +391,7 @@ def session_problems(rec, name, now):
         why.append('the mode must be %s with automatic remediation off' % MODE)
     try:
         if not lab_env._epoch(rec['issued_at']) <= now < lab_env._epoch(rec['expires_at']):
-            why.append('expired at %s (`odys local up` issues a new one)' % rec['expires_at'])
+            why.append('expired at %s (`odys up` issues a new one)' % rec['expires_at'])
     except (KeyError, ValueError, TypeError):
         why.append('issued_at / expires_at must be YYYY-MM-DDTHH:MM:SSZ')
     return why
@@ -494,7 +443,7 @@ class HoldSignals:
             raise KeyboardInterrupt('signal %d again while %s ran: stopped at once' % (signum, self.what))
         self.held.append(signum)
         try:
-            print('odys local: stopping once %s has ended; press Ctrl-C again to stop at once' % self.what, file=sys.stderr, flush=True)
+            print('odys: stopping once %s has ended; press Ctrl-C again to stop at once' % self.what, file=sys.stderr, flush=True)
         except (OSError, ValueError):                  # the terminal is gone (SIGHUP) or stderr is closed: hold all the same
             pass
 
@@ -702,7 +651,7 @@ class LocalLab(lab_env.Lab):
                            'container was %s)' % (self.name, self.created_node))
                     self.ledger.event('CREATE_ROLLBACK_REFUSED', reason=why)
                     self.ledger.save(creating_ended=why)
-                    return 'It is left alone: %s. `odys local status` says what is known' % why
+                    return 'It is left alone: %s. `odys status` says what is known' % why
                 rc, _, err = self.sh(self.delete_argv, timeout_s=600, new_session=True)
             state = 'NOT_OBSERVED'
             try:
@@ -715,7 +664,7 @@ class LocalLab(lab_env.Lab):
                 self.ledger.save(torn_down=True, torn_down_at=common.utcnow(), creating_since=None, creating_ended=None)
                 return None
             return ('The cluster this start created could not be removed again (kind delete rc %s; state now %s) and may still exist, '
-                    'with resource caps that are not verified. `odys local down` removes it if `odys local status` says MANAGED; '
+                    'with resource caps that are not verified. `odys down` removes it if `odys status` says MANAGED; '
                     'otherwise `%s` does' % (rc, state, shlex.join(self.delete_argv)))
         if self.created_here is False and isinstance(e, Exception):
             state = self.classify(self.observe())[0]
@@ -725,7 +674,7 @@ class LocalLab(lab_env.Lab):
                 self.ledger.save(creating_ended=str(e))
                 if state == 'UNKNOWN_CLUSTER':
                     return ('A cluster named %s exists now. Nothing shows that this start made it, so it is left alone: '
-                            '`odys local status` says what is known' % self.name)
+                            '`odys status` says what is known' % self.name)
         return None
 
     def classify(self, o):
@@ -740,13 +689,13 @@ class LocalLab(lab_env.Lab):
                 reason += ('. A start of this tool began creating %s at %s and ended with: %s. Whether this cluster is what that '
                            'start left, without resource caps, or somebody else\'s is not shown here (an answer that the name '
                            'already existed means somebody else\'s), so it is left alone. If nobody else created it, `%s` removes '
-                           'it; then `odys local up`' % (self.name, led['creating_since'], led['creating_ended'],
+                           'it; then `odys up`' % (self.name, led['creating_since'], led['creating_ended'],
                                                          shlex.join(self.delete_argv)))
             else:
                 reason += ('. But a start of this tool began creating %s at %s and has not been seen to finish: it was cut short, '
                            'or it is still running. Whether this cluster is what that start left, without resource caps, or '
-                           'somebody else\'s is not shown here, so it is left alone. If no `odys local` command is running and '
-                           'nobody else created it, `%s` removes it; then `odys local up`' % (
+                           'somebody else\'s is not shown here, so it is left alone. If no `odys` command is running and '
+                           'nobody else created it, `%s` removes it; then `odys up`' % (
                                self.name, led['creating_since'], shlex.join(self.delete_argv)))
         return state, reason
 
@@ -884,11 +833,11 @@ def rbac(home, policy_path, policy_sha256, name=DEFAULT_NAME, sh=None, now=None,
     if problems:
         raise LocalRefused('the policy does not bind: %s' % '; '.join(problems))
     if not latest_session(home, name)[0]:
-        raise LocalRefused('no local cluster was created from %s (`odys local up` first)' % p['home'])
+        raise LocalRefused('no local cluster was created from %s (`odys up` first)' % p['home'])
     with Writer(home):
         srec, _ = latest_session(home, name)
         if not srec:
-            raise LocalRefused('no local cluster was created from %s (`odys local up` first)' % p['home'])
+            raise LocalRefused('no local cluster was created from %s (`odys up` first)' % p['home'])
         why = session_problems(srec, name, now)
         if why:
             raise LocalRefused('the local session is not valid: %s' % '; '.join(why))
@@ -948,7 +897,7 @@ def up(home, name=DEFAULT_NAME, limits=None, ttl_h=SESSION_TTL_H, observability=
     limits = resolve_limits(limits)
     p = ensure_home(home)
     if _stopped(home):
-        raise LocalRefused('the STOP latch %s exists: nothing is created or changed (remove it to continue; `odys local down` still works)' % p['stop'])
+        raise LocalRefused('the STOP latch %s exists: nothing is created or changed (remove it to continue; `odys down` still works)' % p['stop'])
     sh = sh or LocalSh(p['kubeconfig'])
     with Writer(home):
         rec, path = latest_session(home, name)
@@ -956,7 +905,7 @@ def up(home, name=DEFAULT_NAME, limits=None, ttl_h=SESSION_TTL_H, observability=
         same = rec and rec['limits'] == limits and (rec.get('topology') or TOPOLOGY_LOCAL) == topology and \
             (rec.get('runtime_image') or {}).get('digest') == runtime_image_digest
         if existing and existing.get('uid') and not existing.get('torn_down') and rec and not same:
-            raise LocalRefused('the local cluster %s exists with the limits %s, topology %s and runtime image %s: `odys local down` first '
+            raise LocalRefused('the local cluster %s exists with the limits %s, topology %s and runtime image %s: `odys down` first '
                                'to create it otherwise' % (name, rec['limits'], rec.get('topology') or TOPOLOGY_LOCAL,
                                                            (rec.get('runtime_image') or {}).get('digest')))
         checks = preflight(p['home'], limits, sh, system, which, statvfs)
@@ -1013,134 +962,10 @@ def status(home, name=DEFAULT_NAME, sh=None, now=None, lab_cls=LocalLab, system=
     return out
 
 
-PLAN_SCHEMA = 'odys.local.plan.v1'
-# What fixes a generated world besides its seed and its regime (recorded per entry): the values the Factory's planner puts
-# in every world block (planner.world_block). Recorded with every plan, so that a seed can be turned back into the same
-# world specification by the generator of the recorded source revision.
-WORLD_PROFILE = {'load_profile': 'HEALTHY_LOW', 'generation_config_version': 'v4', 'world_schema_version': 'v1'}
-NO_RUNTIME_IMAGE = 'no executor image is built for the local profile yet (RELEASE_BUILD)'
-
-
-def checkout_identity(repo=lab_env.REPO, sh=None):
-    """The source a plan was made from: the commit, the tree of the world generator (arena/) and whether files differ from
-    the commit. Without git (an unpacked archive) the values are None; that is recorded, not guessed."""
-    def git(*args):
-        try:
-            p = subprocess.run(['git', '-C', repo] + list(args), capture_output=True, text=True, timeout=30,
-                               env=dict(os.environ, GIT_OPTIONAL_LOCKS='0'))
-            return p.stdout.strip() if p.returncode == 0 else None
-        except (OSError, subprocess.SubprocessError):
-            return None
-    git = sh or git
-    head, tree, dirty = git('rev-parse', 'HEAD'), git('rev-parse', 'HEAD:arena'), git('status', '--porcelain', '--untracked-files=no')
-    return {'revision': head, 'generator_tree': tree, 'modified_files': None if dirty is None else bool(dirty)}
-
-
-def _owned_uid(home, name):
-    """The kube-system UID of the local cluster as this tool's ledger recorded it, or None when no cluster exists."""
-    led = lab_env.Ledger(home_paths(home)['home'], name).state() or {}
-    return led.get('uid') if led.get('uid') and not led.get('torn_down') else None
-
-
-def run(home, scenarios, name=DEFAULT_NAME, now=None, seed=None, reuse_seed=False, identity=checkout_identity):
-    """Plan the scenarios asked for, as far as this checkout can go, and say why it goes no further.
-
-    With a local cluster and a session in force, each scenario gets a seed (allocated from its stream, or the one given
-    with --seed), reserved under the seed lock, and the plan is written as a record: scenario, seed, the inputs that
-    turn the seed into a world, the source revision and the limits. Then, because this is a plan only, every reservation is
-    released for re-use and the result is BLOCKED. Nothing is started, the cluster is never addressed, and no seed is
-    consumed. The execution is `execute` (`--execute`), where the Factory reserves and consumes its own seeds."""
-    now = time.time() if now is None else now
-    _local_name(name)
-    rows = [scenario_capability(s) for s in scenarios]
-    if seed is not None:
-        if not local_seeds.valid_seed(seed):
-            raise LocalRefused('a seed is a whole number from 0 to %d (got %r)' % (local_seeds.SEED_MAX, seed), 64)
-        if len(rows) != 1:
-            raise LocalRefused('--seed names one world, so it goes with one scenario: --all gives every scenario its own seed', 64)
-    elif reuse_seed:
-        raise LocalRefused('--reuse-seed repeats a seed you name: give it with --seed', 64)
-    p = home_paths(home)
-    rec, _ = latest_session(home, name)
-    caps = rec['limits'] if rec and isinstance(rec.get('limits'), dict) else DEFAULT_LIMITS
-    fit = dict(world_fit(caps), limits_of='the local session' if caps is not DEFAULT_LIMITS else 'the defaults of `odys local up`')
-    if fit['fits']:                    # the caps hold the smallest world: WORLD_SIZE no longer stands in the way
-        for r in rows:
-            r['blockers'] = [b for b in r['blockers'] if b != 'WORLD_SIZE']
-    if rec and rec.get('topology') == TOPOLOGY_FACTORY and not session_problems(rec, name, now):
-        for r in rows:                 # the owned Factory-topology cluster is the local admission (`--execute`, local_lab_context)
-            r['blockers'] = [b for b in r['blockers'] if b != 'LOCAL_ADMISSION']
-    out = {'schema': SCHEMA + '.run', 'world_fit': fit, 'requested': list(scenarios), 'executed': 0, 'execution': 'NONE: plan only, no episode was executed',
-           'scenarios': rows,
-           'blockers': {b: BLOCKERS[b] for b in sorted({b for r in rows for b in r['blockers']})},
-           'mode': MODE, 'automatic_remediation': False, 'world_need': WORLD_NEED, 'plan': None,
-           'counts': {s: sum(1 for r in rows if r['status'] == s) for s in (RUNNABLE_AND_VERIFIED, IMPLEMENTED_NOT_TESTED,
-                                                                          BLOCKED_BY_DEPENDENCY, UNSUPPORTED, FAILED)},
-           'status': 'BLOCKED', 'reason': ('plan only; nothing was started. `odys local run <SCENARIO> --execute` runs what the local '
-                                           'profile offers (F01, F03, F05) as bounded Factory episodes on a Factory-topology local cluster, '
-                                           'where the Factory itself checks the release authorization, the adopted policy and the capacity '
-                                           '(RELEASE_BUILD, CAPACITY_CALIBRATION) before each episode')}
-    uid = _owned_uid(home, name) if rec and os.path.isdir(p['infra']) else None
-    why_not = None
-    if _stopped(home):
-        out['stop_latch'] = p['stop']
-        why_not = 'the STOP latch exists'
-    elif not uid:
-        why_not = 'no local cluster exists (`odys local up`): a seed is derived from the cluster identity'
-    elif session_problems(rec, name, now):
-        why_not = 'the local session is not in force (`odys local up` issues a new one)'
-    if why_not:
-        for r in rows:
-            r.update(seed=None, seed_text=None, seed_status='NOT_ALLOCATED: ' + why_not)
-        return out
-    with Writer(home):
-        holder, held = local_seeds.holder_id(), []
-        try:
-            for r in rows:
-                try:
-                    res = local_seeds.reserve_explicit(p['home'], uid, r['scenario'], seed, holder, reproduce=reuse_seed) if seed is not None \
-                        else local_seeds.allocate(p['home'], uid, r['scenario'], holder, avoid={h['seed'] for h in held})
-                except local_seeds.SeedRefused as e:
-                    raise LocalRefused(str(e))
-                held.append(res)
-                r.update({k: res[k] for k in ('seed', 'seed_text', 'origin', 'index', 'key', 'campaign_id', 'stream_id', 'regime', 'fold',
-                                              'reproduction_of')}, judged=False,
-                         seed_status='RESERVED_THEN_RELEASED: a candidate, not judged by the planner; nothing was started')
-            plan = {'schema': PLAN_SCHEMA, 'status': 'BLOCKED', 'executed': False, 'created_at': _iso(now),
-                    'cluster': {'name': name, 'uid': uid}, 'session_sha256': rec['content_sha256'], 'limits': rec['limits'],
-                    'mode': MODE, 'automatic_remediation': False, 'source': identity(), 'world_profile': dict(WORLD_PROFILE),
-                    'runtime_image': None, 'runtime_image_note': NO_RUNTIME_IMAGE, 'seed_version': campaign.SEED_VERSION,
-                    'entries': [{k: r[k] for k in ('scenario', 'kind', 'faults', 'actuators', 'seed', 'seed_text', 'origin', 'index', 'key',
-                                                   'campaign_id', 'stream_id', 'regime', 'fold', 'reproduction_of', 'judged', 'status',
-                                                   'blockers')} for r in rows]}
-            # the identity of the campaign: what was asked, with which seeds, from which source, under which bounds
-            plan['campaign_identity'] = common.sha256_obj({k: plan[k] for k in ('cluster', 'limits', 'source', 'world_profile', 'runtime_image',
-                                                                              'seed_version')} | {'entries': [[e['scenario'], e['seed_text'], e['key'],
-                                                                                                             e['origin']] for e in plan['entries']]})
-            os.makedirs(p['plans'], mode=0o700, exist_ok=True)
-            base, n = 'PLAN-%s' % time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(now)), 0
-            while True:
-                path = os.path.join(p['plans'], '%s%s.json' % (base, '-%d' % n if n else ''))
-                try:
-                    sha = common.write_once(path, common.stamp(plan), mode=0o444)
-                    break
-                except FileExistsError:
-                    n += 1
-            out['plan'] = {'path': path, 'sha256': sha, 'campaign_identity': plan['campaign_identity']}
-        finally:
-            for res in held:
-                local_seeds.release(p['home'], res, 'BLOCKED: a plan only; nothing was created', reoffer=True)
-        lab_env.Ledger(p['home'], name).event('RUN_REFUSED', requested=list(scenarios), status='BLOCKED', blockers=sorted(out['blockers']),
-                                              plan=os.path.basename(path), plan_sha256=sha,
-                                              seeds={r['scenario']: r['seed_text'] for r in rows})
-    return out
-
-
 FACTORY_RUNNER = 'factory_cli.run_family (child process)'
 FACTORY_CLI = os.path.join(lab_env.REPO, 'ops', 'factory', 'v2', 'cli.py')
-OPT_IN_NAME = re.compile(r'^[a-z][a-z0-9._-]{0,63}$')     # the same rule as the odys entry point
-REMEDIATION = ('LIVE_CLOSED, unchanged: `--execute` runs bounded Factory experiments (a fault, its verified cleanup); it never '
-               'enables Brain-driven or automatic remediation')
+REMEDIATION = ('the remediation mode (--mode, --approve-high) is passed to the Factory child as $ODYS_REMEDIATION_MODE / $ODYS_APPROVE_HIGH '
+               'for the remediation side; nothing here acts on it')
 
 
 class ChildInterrupted(Exception):
@@ -1198,21 +1023,71 @@ def hold_files(store):
     return [f for f in listed.split(':') if f and os.path.lexists(f)]
 
 
-def _launch_problem(home, store, name, now, session_sha=None):
+# Heavy work that must not share the host with an episode: the guard's memory floors and the host gate assume a quiet host
+# (the first live F01 episode lost 23 GiB of MemAvailable to a concurrent build). The same list `odys status` shows.
+HEAVY_WORK = ('go test', 'go build', 'go vet', 'npm ', 'vitest', 'playwright')
+
+
+def heavy_processes(ps=None):
+    """[args] of the heavy work running on this host (HEAVY_WORK), other than this process. A scan that cannot run is itself
+    reported, so the check fails closed."""
+    try:
+        out = ps() if ps else subprocess.run(['ps', '-eo', 'pid=,args='], capture_output=True, text=True, timeout=10, check=True).stdout
+    except (OSError, subprocess.SubprocessError) as e:
+        return ['(the process scan failed: %s)' % e]
+    busy = []
+    for line in out.splitlines():
+        pid, _, args = line.strip().partition(' ')
+        if pid != str(os.getpid()) and any(h in args for h in HEAVY_WORK):
+            busy.append(args.strip()[:100])
+    return busy
+
+
+def heavy_lock_held(path=None):
+    """True when another process holds the shared heavy lock (ODYS_HEAVY_LOCK, default ~/odys-work/.heavy.lock): `odys check`,
+    builds and the demo take it. A missing lock file is not held."""
+    path = path or os.environ.get('ODYS_HEAVY_LOCK') or os.path.expanduser('~/odys-work/.heavy.lock')
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def busy_host():
+    """'' or why the host is too busy for an episode: heavy work running (heavy_processes) or the heavy lock held."""
+    why = []
+    if heavy_lock_held():
+        why.append('another process holds the heavy lock (%s)' % (os.environ.get('ODYS_HEAVY_LOCK') or '~/odys-work/.heavy.lock'))
+    busy = heavy_processes()
+    if busy:
+        why.append('heavy work is running: %s' % '; '.join(busy[:3]))
+    return '; '.join(why)
+
+
+def _launch_problem(home, store, name, now, session_sha=None, busy=busy_host, global_store=None):
     """('' or why not, session record, world fit): may the next episode be launched now? Asked before the first one and again
     before every later one: the STOP latches (local and store), the host hold files, a session in force (and the same record as at the start), the
-    Factory topology, caps that hold the smallest world. The child then re-verifies the cluster and the store itself."""
+    Factory topology, caps that hold the smallest world, a host with no heavy work (busy_host). The child then re-verifies the
+    cluster and the store itself, and the host gate and the guard's memory floors hold during the episode."""
     from . import store as store_mod
     p = home_paths(home)
-    for stop in (p['stop'], store_mod.paths(store)['stop']):
+    for stop in (p['stop'], store_mod.paths(store)['stop']) + ((store_mod.paths(global_store)['stop'],) if global_store else ()):
         if os.path.lexists(stop):
             return 'the STOP latch %s exists: nothing is launched' % stop, None, None
-    held = hold_files(store)
+    held = hold_files(global_store or store)
     if held:
         return 'a hold file exists (%s): nothing is launched' % ', '.join(held), None, None
     rec, _ = latest_session(home, name)
     if not rec:
-        return 'no local cluster session (`odys local up --topology factory --runtime-image sha256:...`)', None, None
+        return 'no cluster session (`odys up`)', None, None
     why = session_problems(rec, name, now)
     if why:
         return 'the local session is not in force: %s' % '; '.join(why), rec, None
@@ -1220,11 +1095,14 @@ def _launch_problem(home, store, name, now, session_sha=None):
         return ('the local session changed during this invocation (%s, now %s): nothing more is launched' % (
             session_sha[:12], str(rec.get('content_sha256'))[:12])), rec, None
     if rec.get('topology') != TOPOLOGY_FACTORY:
-        return ('the local cluster is the one-node profile; the Factory runs on its pinned three-node topology: `odys local '
-                'down`, then `odys local up --topology factory --runtime-image sha256:...`'), rec, None
+        return ('the cluster is the one-node profile; the Factory runs on its pinned three-node topology: `odys down`, '
+                'then `odys up`'), rec, None
     fit = world_fit(rec['limits'])
     if not fit['fits']:
         return 'the session limits %s do not hold the smallest world (%s)' % (rec['limits'], fit), rec, fit
+    loaded = busy() if busy else ''
+    if loaded:
+        return 'the host is busy, nothing is launched: %s' % loaded, rec, fit
     return '', rec, fit
 
 
@@ -1261,7 +1139,7 @@ def _runner_go_given(inv):
     return any(fe.OPERATOR_GO in fs for _, _, fs in os.walk(inv))
 
 
-def _child_outcome(scenario, inv, rc, authorize):
+def _child_outcome(scenario, inv, rc, executed):
     """What one child did, from its exit status AND its own RESULT.json: exit 0 alone is not a success. An executed episode
     succeeded only as VALID_EPISODE with CLEAN cleanup; a plan only as PLANNED. A record is read only from the directory its
     own child claimed; without one, the runner GO (fe.OPERATOR_GO) tells a refusal before anything ran (exit 3) from an
@@ -1277,7 +1155,7 @@ def _child_outcome(scenario, inv, rc, authorize):
         if _runner_go_given(inv):
             return dict(out, outcome='FAILED', unsafe_cleanup=True, reason=(
                 'the child ended (exit %s) after the runner GO without its RESULT.json: the episode\'s cleanup is unknown; '
-                'nothing more is launched (`odys local status`, the run directory under %s)' % (rc, inv)))
+                'nothing more is launched (`odys status`, the run directory under %s)' % (rc, inv)))
         if rc == 0:
             return dict(out, outcome='FAILED', reason='the child exited 0 without its RESULT.json (%s): not a success' % type(e).__name__)
         if rc == 3:
@@ -1288,7 +1166,7 @@ def _child_outcome(scenario, inv, rc, authorize):
         return dict(out, outcome='FAILED', reason='the record %s names %s, not %s' % (path, (res or {}).get('family') if isinstance(res, dict) else '?', scenario))
     last = (res.get('attempts') or [{}])[-1]
     out.update(result=last.get('result'), cleanup=last.get('cleanup'), episode_id=last.get('episode_id'), scorecard=last.get('scorecard'))
-    if authorize:
+    if executed:
         if 'cleanup' in last and last.get('cleanup') != 'CLEAN':
             out['unsafe_cleanup'] = True
         if rc == 0 and out['result'] == 'VALID_EPISODE' and out['cleanup'] == 'CLEAN':
@@ -1302,48 +1180,74 @@ def _child_outcome(scenario, inv, rc, authorize):
     return dict(out, outcome='REFUSED' if out['result'] == 'REFUSED' else 'FAILED', reason='not planned: %s (exit %s)' % (out['result'], rc))
 
 
-def execute(home, store, scenarios, name=DEFAULT_NAME, authorize=False, provider_opt_in=None, tools=None, runner=_launch, now=None,
-            clock=None, suite=False):
-    """`odys local run S [--execute]` on a Factory-topology local cluster: each scenario through the Factory's own runner.
+def _ensure_store(store):
+    """The store, created when absent or empty (store.ensure) before anything is written under it: a fresh host's first run
+    must not leave <store>/factory in a directory that has no STORE.json, which every later store.ensure refuses."""
+    from . import store as store_mod
+    try:
+        return store_mod.ensure(store)
+    except store_mod.StoreRefused as e:
+        raise LocalRefused(str(e))
+
+
+def prepare_images(home, store, name, scenarios, sh=None, log=None, build_home=None):
+    """World images for these scenarios on this cluster: F06 / IC-1 get their verified bad-deploy image
+    (world_images.prepare_f06). Returns what was done."""
+    from . import build_manifest, world_images
+    log = log or (lambda m: print(m, file=sys.stderr))
+    if not world_images.needs_f06(scenarios):
+        return {}
+    _ensure_store(store)
+    rec, _ = latest_session(home, name)
+    p = home_paths(home)
+    try:
+        man = build_manifest.load(build_manifest.paths(build_home)['manifest'])
+    except build_manifest.BuildRefused as e:
+        raise LocalRefused(str(e), EXIT_PREREQUISITE)
+    ctx = rec['cluster']['context']
+    try:
+        nodes, uid = world_images.cluster_facts(ctx, p['kubeconfig'])
+        b = world_images.prepare_f06(store, name, ctx, p['kubeconfig'], man, nodes, uid, sh=sh or LocalSh(p['kubeconfig']), log=log)
+    except world_images.ImagesRefused as e:
+        raise LocalRefused(str(e))
+    return {'f06': b}
+
+
+def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=None, mode='observe', approve_high=None,
+            prom_port=PROM_PORT_BASE, tools=None, runner=_launch, now=None, clock=None, prepare=prepare_images, busy=busy_host):
+    """`odys run S|--all` on one ODYS-owned Factory-topology cluster: each scenario through the Factory's own runner.
 
     Nothing here plans, admits or runs an episode, and no seed is taken here: each scenario is one child process,
-    `cli.py factory --store STORE --local-home HOME --invocation-dir DIR run --family S [--authorize]` (the entry point of
-    `odys factory`), with KUBECONFIG set to this home's kubeconfig. --authorize is added only when the operator asked for the
-    bounded execution (`--execute`) and never comes from the caller as an option. The child is factory_cli:
-    local_lab_context re-verifies this cluster and the store (release authorization, adopted policy), then run_family plans
-    (plan_episode: host gate, capacity admission, seed reservation, preflight) and, with --authorize, runs the episode
-    (lab_authority, fe.run with its guard, STOP and verified cleanup, the seed reconciliation, the scorecard, the capacity
-    calibration). Every episode is admitted by its own child: a first-world bootstrap admits one launch, not the suite.
+    `cli.py factory --store STORE --local-home HOME --local-name NAME --prom-port P --invocation-dir DIR run --family S
+    --profile P --mode M [--approve-high auto] [--plan-only]` (the entry point of `odys factory`), with KUBECONFIG set to
+    this home's kubeconfig. The child is factory_cli: local_lab_context re-verifies this cluster, the build and the policy,
+    then run_family plans (host gate, capacity, seed reservation, preflight) and runs the episode (fe.run with its guard,
+    STOP and verified cleanup, the seed reconciliation, the scorecard, the capacity calibration).
 
     Checked here before the first launch and again before every later one (_launch_problem): the STOP latches, a session in
-    force and unchanged, the topology, the caps. The local writer lock is held throughout (`odys local down` cannot remove the
-    cluster under an episode; the child does not take it). A child succeeded only with its own record (_child_outcome); the
-    first one that did not, an unclean cleanup, a STOP, a hold or an interruption ends the invocation. With suite=True (--all)
-    the scenarios that the local profile does not offer are reported with their gates, not launched, and the status is then
-    INCOMPLETE, never COMPLETE; a named one is refused."""
+    force and unchanged, the topology, the caps, no heavy work on the host. The cluster's writer lock is held throughout (`odys down` cannot remove the
+    cluster under an episode). A child succeeded only with its own record (_child_outcome). A scenario that is refused or
+    not valid is reported and the next one is launched; an unclean or unknown cleanup, a STOP, a hold or an interruption ends
+    the invocation."""
+    from . import factory_cli, planner, world_images
     clock = clock or ((lambda: now) if now is not None else time.time)
     now = clock() if now is None else now
     _local_name(name)
-    from . import factory_cli
-    unknown = [s for s in scenarios if s not in catalog.SCENARIOS]
+    unknown = [x for x in scenarios if x not in planner.OFFERED]
     if unknown or not scenarios:
-        raise LocalRefused('unknown scenario %s (one of: %s)' % (', '.join(unknown) or '(none)', ', '.join(catalog.SCENARIOS)), 64)
-    if provider_opt_in is not None and not OPT_IN_NAME.match(str(provider_opt_in)):
-        raise LocalRefused('--provider-opt-in needs an operator name (lowercase letters, digits, . _ -; got %r)' % provider_opt_in, 64)
-    # the provider actuators run only for an operator who names themself (--provider-opt-in); the Factory checks the name
-    waived = {'PROVIDER_ACTUATOR'} if provider_opt_in else set()
-    blocked = {s: [b for b in SCENARIO_BLOCKERS.get(s, ()) if b not in waived] for s in scenarios}
-    blocked = {s: b for s, b in blocked.items() if b}
-    if blocked and not suite:
-        raise LocalRefused('not offered on the local profile: %s' % '; '.join('%s (%s)' % (s, ', '.join(b)) for s, b in blocked.items()))
-    offered = [s for s in scenarios if s not in blocked]
-    if not offered:
-        raise LocalRefused('nothing that the local profile offers was asked for: %s' % '; '.join('%s (%s)' % (s, ', '.join(b)) for s, b in blocked.items()))
+        raise LocalRefused('unknown scenario %s (one of: %s)' % (', '.join(unknown) or '(none)', ', '.join(planner.OFFERED)), 64)
+    if profile is not None and profile not in planner.RUN_PROFILES:
+        raise LocalRefused('unknown profile %r (one of: %s)' % (profile, ', '.join(planner.RUN_PROFILES)), 64)
+    if mode not in ('auto', 'observe') or approve_high not in (None, 'auto'):
+        raise LocalRefused('--mode is auto or observe and --approve-high is auto (got %r, %r)' % (mode, approve_high), 64)
     p = home_paths(home)
-    store = os.path.abspath(store)
-    why, rec, fit = _launch_problem(home, store, name, now)
+    base_store = os.path.abspath(store)
+    store = cluster_store(base_store, name)
+    why, rec, fit = _launch_problem(home, store, name, now, busy=busy, global_store=base_store)
     if why:
         raise LocalRefused(why)
+    _ensure_store(base_store)
+    _ensure_store(store)
     try:
         k, m = tools or factory_cli.tool_paths()
     except factory_cli.FactoryRefused as e:
@@ -1353,63 +1257,128 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, authorize=False, provider
     results, status, reason, left = [], None, '', []
     with Writer(home):
         ledger = lab_env.Ledger(p['home'], name)
-        for i, s in enumerate(offered):
+        prepared = {}
+        for i, s in enumerate(scenarios):
             t = clock() if i else now                        # the first launch is the one just admitted
-            why = _launch_problem(home, store, name, t, session_sha)[0] if i else ''
+            why = _launch_problem(home, store, name, t, session_sha, busy=busy, global_store=base_store)[0] if i else ''
             if why:                                          # the boundary of this launch: admitted again, or nothing more
-                status, reason, left = 'REFUSED', why, offered[i:]
+                status, reason, left = 'REFUSED', why, scenarios[i:]
                 break
+            if not plan_only and not prepared and world_images.needs_f06([s]):
+                try:                                         # this scenario's world images, once they prepare; else this one is refused
+                    prepared = prepare(home, store, name, [s]) or {}
+                except LocalRefused as e:
+                    results.append({'scenario': s, 'outcome': 'REFUSED', 'reason': 'world image preparation: %s' % e, 'exit': None,
+                                    'argv': None, 'record': None, 'result': None, 'cleanup': None, 'episode_id': None,
+                                    'scorecard': None, 'unsafe_cleanup': False})
+                    ledger.event('RUN_FACTORY_PREPARE_REFUSED', scenario=s, reason=str(e)[:500])
+                    continue
             inv = _new_invocation_dir(store, t)
             argv = [sys.executable, '-I', '-B', FACTORY_CLI, 'factory', '--store', store, '--local-home', p['home'], '--local-name', name,
-                    '--kubectl', k, '--modcache', m, '--invocation-dir', inv, 'run', '--family', s] + (['--authorize'] if authorize else []) + \
-                (['--provider-opt-in', provider_opt_in] if provider_opt_in else [])
-            ledger.event('RUN_FACTORY_CHILD', scenario=s, argv=argv, authorize=bool(authorize), invocation_dir=inv)
+                    '--prom-port', str(int(prom_port)), '--kubectl', k, '--modcache', m, '--invocation-dir', inv,
+                    'run', '--family', s, '--mode', mode] + (['--profile', profile] if profile else []) + \
+                (['--approve-high', approve_high] if approve_high else []) + (['--plan-only'] if plan_only else [])
+            ledger.event('RUN_FACTORY_CHILD', scenario=s, argv=argv, plan_only=bool(plan_only), invocation_dir=inv)
             try:
                 rc = runner(argv, env=env, cwd=os.path.join(lab_env.REPO, 'ops', 'factory'))
             except ChildInterrupted as e:
-                o = dict(_child_outcome(s, inv, e.rc, authorize), outcome='INTERRUPTED', reason=str(e))
+                o = dict(_child_outcome(s, inv, e.rc, not plan_only), outcome='INTERRUPTED', reason=str(e))
                 results.append(dict(o, scenario=s, exit=e.rc, argv=argv))
-                ledger.event('RUN_FACTORY_INTERRUPTED', scenario=s, exit=e.rc, not_launched=offered[i + 1:])
-                status, reason, left = 'INTERRUPTED', '%s: %s; nothing more is launched' % (s, e), offered[i + 1:]
+                ledger.event('RUN_FACTORY_INTERRUPTED', scenario=s, exit=e.rc, not_launched=scenarios[i + 1:])
+                status, reason, left = 'INTERRUPTED', '%s: %s; nothing more is launched' % (s, e), scenarios[i + 1:]
                 break
-            o = _child_outcome(s, inv, rc, authorize)
+            o = _child_outcome(s, inv, rc, not plan_only)
             results.append(dict(o, scenario=s, exit=rc, argv=argv))
             ledger.event('RUN_FACTORY_CHILD_EXIT', scenario=s, exit=rc, outcome=o['outcome'], result=o['result'], cleanup=o['cleanup'],
                          record=o['record'])
-            if o['outcome'] not in ('VALID', 'PLANNED'):
-                status, reason, left = o['outcome'], '%s: %s' % (s, o['reason']), offered[i + 1:]
+            if o['unsafe_cleanup']:                          # an episode whose cleanup is not known CLEAN ends the invocation
+                status, reason, left = 'FAILED', '%s: %s' % (s, o['reason']), scenarios[i + 1:]
                 break
         if status and left:
             ledger.event('RUN_FACTORY_STOPPED', status=status, reason=reason, not_launched=left)
-    if not status and blocked:                           # every offered episode succeeded; requested scenarios did not run
-        status, reason = 'INCOMPLETE', 'not offered on the local profile: %s' % '; '.join(
-            '%s (%s)' % (s, ', '.join(b)) for s, b in blocked.items())
-    status = status or ('COMPLETE' if authorize else 'PLANNED')
-    return {'schema': SCHEMA + '.execute', 'runner': FACTORY_RUNNER, 'store': store, 'authorize': bool(authorize),
-            'execution': 'BOUNDED_LOCAL' if authorize else 'PLAN_ONLY', 'provider_opt_in': provider_opt_in, 'results': results,
-            'not_offered': [{'scenario': s, 'gates': b} for s, b in blocked.items()], 'not_launched': left, 'status': status,
-            'reason': reason, 'records': os.path.join(store, 'factory'), 'world_fit': fit, 'mode': MODE, 'automatic_remediation': False,
-            'remediation': REMEDIATION,
-            'note': ('each episode was run and recorded by the Factory (RESULT.json, SCORECARD.md under %s)' if authorize else
-                     'planned only by the Factory: nothing was run; records under %s') % os.path.join(store, 'factory')}
+    if not status:                                           # every scenario was launched: the worst outcome is the status
+        bad = [r for r in results if r['outcome'] not in ('VALID', 'PLANNED')]
+        status = ('FAILED' if any(r['outcome'] == 'FAILED' for r in bad) else 'REFUSED') if bad else ('PLANNED' if plan_only else 'COMPLETE')
+        reason = '; '.join('%s: %s' % (r['scenario'], r['reason']) for r in bad)[:2000]
+    return {'schema': SCHEMA + '.execute', 'runner': FACTORY_RUNNER, 'store': store, 'cluster': name, 'prom_port': int(prom_port),
+            'execution': 'PLAN_ONLY' if plan_only else 'BOUNDED', 'profile': profile or planner.DEFAULT_RUN_PROFILE, 'mode': mode,
+            'approve_high': approve_high, 'prepared': prepared, 'results': results, 'not_launched': left, 'status': status,
+            'reason': reason, 'records': os.path.join(store, 'factory'), 'world_fit': fit, 'remediation': REMEDIATION}
 
 
-def verify_plan(plan_path):
-    """Problems (an empty list: none) of a plan record: its seal, and every seed re-derived from its recorded inputs."""
+def cluster_exists(slot, sh=None, lab_cls=None):
+    """Whether the cluster of this slot was created and not torn down (its session and its ledger say so). Read-only."""
+    rec, _ = latest_session(slot['home'], slot['name'])
+    if not rec:
+        return False
     try:
-        plan = common.read_json(plan_path)
-    except (OSError, ValueError) as e:
-        return ['unreadable: %s' % e]
-    if not isinstance(plan, dict) or plan.get('schema') != PLAN_SCHEMA:
-        return ['not a %s record' % PLAN_SCHEMA]
-    why = [] if common.verify_stamp(plan) else ['the content hash does not match: the record was changed after it was written']
-    seen = set()
-    for e in plan.get('entries') or []:
-        why += ['%s: %s' % (e.get('scenario'), x) for x in local_seeds.reconstruct(e, (plan.get('cluster') or {}).get('uid'))]
-        if e.get('seed') in seen:
-            why.append('%s: seed %s appears twice in one campaign' % (e.get('scenario'), e.get('seed')))
-        seen.add(e.get('seed'))
-    return why
+        state = (lab_cls or LocalLab)(slot['home'], rec, sh=sh).ledger.state() or {}
+    except (OSError, ValueError, KeyError, TypeError, lab_env.LabRefused):
+        return True                                      # unreadable: never assumed gone
+    return bool(state.get('uid')) and not state.get('torn_down')
+
+
+def _clusters_fit(slots, limits, capacity, sh_for=None, lab_cls=None):
+    """Rule 5 for N clusters: the caps of every cluster that will run (these slots, each with its existing session's caps
+    or the new ones) added up must fit what the container runtime has, less the memory reserve. A runtime that does not
+    answer refuses here too."""
+    cap = capacity()
+    if not cap.get('ok'):
+        raise LocalRefused('the container runtime does not answer (%s): the caps of %d clusters cannot be checked' % (
+            cap.get('error'), len(slots)), EXIT_PREREQUISITE)
+    cpus = mem = 0
+    for sl in slots:
+        rec, _ = latest_session(sl['home'], sl['name'])
+        lim = (rec or {}).get('limits') if rec and cluster_exists(sl, sh=sh_for(sl) if sh_for else None, lab_cls=lab_cls) else None
+        lim = lim or limits
+        cpus += lim['cpus']
+        mem += lim['memory_gib']
+    need = (mem + MEMORY_HEADROOM_GIB) * GIB
+    if cpus > cap['cpus'] or cap['memory_bytes'] < need:
+        raise LocalRefused('%d clusters need %d CPUs and %d GiB (plus %d GiB reserve) together; the container runtime has %d CPUs '
+                           'and %.1f GiB: run fewer clusters (--clusters), lower --cpus / --memory-gib, or give the runtime more' % (
+                               len(slots), cpus, mem, MEMORY_HEADROOM_GIB, cap['cpus'], cap['memory_bytes'] / GIB), EXIT_REFUSED)
+    return {'clusters': len(slots), 'cpus': cpus, 'memory_gib': mem, 'runtime': cap}
+
+
+def up_clusters(base_home, n, build_home=None, ttl_h=SESSION_TTL_H, limits=None, observability=True, preload=True, sh_for=None,
+                lab_cls=None, now=None, images=None, log=None, capacity=None):
+    """`odys up --clusters n`: every slot (cluster_slots) up with the Factory topology, the build's runtime image and the
+    execution caps, then the provider images loaded on its nodes. Refused before anything is created when the build of
+    this checkout is missing (`odys setup`), when a registered cluster beyond n still exists (never deregistered: `odys
+    down` first), or when the caps of all n clusters together do not fit the container runtime (_clusters_fit)."""
+    from . import build_manifest, world_images
+    log = log or (lambda m: print(m, file=sys.stderr))
+    slots = cluster_slots(base_home, n)
+    lim = resolve_limits(dict(limits or EXECUTION_LIMITS))
+    extra = [sl for sl in registered_slots(base_home)[n:] if cluster_exists(sl, sh=sh_for(sl) if sh_for else None, lab_cls=lab_cls)]
+    if extra:
+        raise LocalRefused('cluster(s) %s still exist beyond --clusters %d: `odys down --cluster I` (or `odys down`) first, or ask '
+                           'for --clusters %d' % (', '.join(sl['name'] for sl in extra), n, extra[-1]['index'] + 1), EXIT_REFUSED)
+    try:
+        man = build_manifest.load(build_manifest.paths(build_home)['manifest'])
+    except build_manifest.BuildRefused as e:
+        raise LocalRefused(str(e), EXIT_PREREQUISITE)
+    digest = (man.get('runtime_image') or {}).get('image_id')
+    if not DIGEST_RE.match(str(digest or '')):
+        raise LocalRefused('the build manifest names no runtime image ID (`odys setup` builds it)', EXIT_PREREQUISITE)
+    refs = sorted((images if images is not None else world_images.provider_images()).values())
+    sh0 = sh_for(slots[0]) if sh_for else LocalSh(home_paths(slots[0]['home'])['kubeconfig'])
+    fit = _clusters_fit(slots, lim, capacity or (lambda: runtime_capacity(sh0)), sh_for, lab_cls)
+    _register(base_home, n)
+    out = []
+    for sl in slots:
+        log('cluster %s (home %s, Prometheus port %d)' % (sl['name'], sl['home'], sl['prom_port']))
+        r = up(sl['home'], sl['name'], dict(lim), ttl_h, observability, sh=sh_for(sl) if sh_for else None,
+               now=now, lab_cls=lab_cls or LocalLab, topology=TOPOLOGY_FACTORY, runtime_image_digest=digest)
+        if preload and r.get('status') == 'UP':
+            try:
+                r['provider_images'] = world_images.preload(sl['name'], refs, sh=sh_for(sl) if sh_for else None, log=log)
+            except world_images.ImagesRefused as e:
+                raise LocalRefused('provider images on %s: %s' % (sl['name'], e), EXIT_PREREQUISITE)
+        out.append(dict(r, slot=sl))
+    return {'schema': SCHEMA + '.up', 'clusters': out, 'capacity': fit,
+            'status': 'UP' if all(r.get('status') == 'UP' for r in out) else 'NOT_VERIFIED'}
 
 
 def down(home, name=DEFAULT_NAME, sh=None, lab_cls=LocalLab):

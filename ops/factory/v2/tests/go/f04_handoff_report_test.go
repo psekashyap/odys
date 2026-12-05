@@ -51,7 +51,6 @@ func TestF04HandoffReport(t *testing.T) {
 					VCSRevision: env[EnvFactoryExpectRevision]}, nil
 			}
 			code, out, errOut := invoke(t, d, L.Argv...)
-			t.Logf("APPROVAL_ENV\t%s=%q", EnvFactoryF04BoundedLockApproval, env[EnvFactoryF04BoundedLockApproval])
 			for _, ln := range strings.Split(out, "\n") {
 				if strings.HasPrefix(ln, "factory") {
 					t.Logf("STDOUT\t%s", ln)

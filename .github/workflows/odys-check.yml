@@ -24,8 +24,7 @@
 #   version the image ships: the image's Go 1.26 vet refuses a format in the frozen arena module that Go 1.24 accepts.
 #   One step, before the check, fetches that toolchain and the modules of both Go modules with the network on, and
 #   checks the version; the check itself runs with the Go proxy off and uses the same cached toolchain. This pin is for
-#   CI only: the portable release builder (tools/day9/release/portable-check.sh) keeps its own Go image, pinned by
-#   digest, with GOTOOLCHAIN=local.
+#   CI only: `odys setup` builds with the local Go toolchain.
 # * First run on GitHub: 2026-12-03, on a pull request to release/v0.1-rc1, with the runner's own Go; the export-profile
 #   job failed there for the reasons the Go pin and a test correction address. The time on a hosted runner is not yet
 #   measured for a complete run; the arena module's tests alone took about 26 minutes on an 8 vCPU development VM.

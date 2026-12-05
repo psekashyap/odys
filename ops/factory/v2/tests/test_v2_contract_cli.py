@@ -621,12 +621,12 @@ class TestCompoundRequests(unittest.TestCase):
 
 class TestGoRoundTrip(unittest.TestCase):
     def test_release_v2_q01_accepts_all_nine(self):
-        """Every compiled tolerances record (v2, v3 anchored recovery, v3 queue drain) passes the release v2-q01 LoadTolerances /
+        """Every compiled tolerances record (v2, v3 anchored recovery, v3 queue drain) passes the release quiescence-eval LoadTolerances /
         Validate (exit 0 = a verdict printed; 2 = refused record). Skipped when no release binary is present."""
-        binp = next((p for p in (os.path.expanduser('~/day9-ops/factory-v2/release/%s/out-a/bin/v2-q01' % r)
+        binp = next((p for p in (os.path.expanduser('~/day9-ops/factory-v2/release/%s/out-a/bin/quiescence-eval' % r)
                                  for r in ('938618dea665', '2244f550623d')) if os.access(p, os.X_OK)), None)
         if binp is None:
-            self.skipTest('no release v2-q01 binary')
+            self.skipTest('no release quiescence-eval binary')
         tmp = tempfile.mkdtemp()
         try:
             for fam in sp.FAMILIES:

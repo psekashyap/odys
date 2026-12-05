@@ -2,7 +2,7 @@
 
 A FACTORY reaches the guarded boundary on a new environment with no Gate-A receipt.
 B QUALIFY still enforces its research requirements (receipts, holds).
-C missing release approval, policy, guard pin or operator authority refuses.
+C a missing build, policy or guard pin refuses; no authorization record is needed.
 D an unsupported mechanism, target, parameter or permission refuses.
 E the guard-first barrier stays mandatory.
 F STOP, cleanup and the single writer stay intact; orphaned descendants are stopped and reported (F1).
@@ -23,7 +23,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from v2 import admission, arena_episode as ae, common, factory_episode as fe, family_inputs as fi, lifecycle  # noqa: E402
 from v2 import launch_prep as lp, remediation  # noqa: E402
-import test_v2_admission_modes as am  # noqa: E402
 import test_v2_core as core  # noqa: E402
 import test_v2_p3_execution as p3  # noqa: E402
 
@@ -78,9 +77,9 @@ class FactoryRoute(p3.P3Fixture):
     def factory_admit(self, plan, spec=None, **kw):
         spec = spec or self.spec
         a = dict(safety_policy_record=self.policy, safety_store=self.store, launch=self.factory_launch(plan),
-                 approved_root=self.root, store=self.root)
+                 store=self.root)
         a.update(kw)
-        return admission.admit(self.e, self.p, spec, am.auth(spec), None, mode='FACTORY', **a)
+        return admission.admit(self.e, self.p, spec, None, mode='FACTORY', **a)
 
     def factory_run(self, plan, backend, name='lc'):
         fin = {'policy': self.policy, 'policy_store': self.store, 'launch': self.factory_launch(plan)}
@@ -93,17 +92,16 @@ class A_FactoryWithoutReceipts(FactoryRoute):
     def test_factory_plan_has_no_receipt_and_runs_factory_run(self):
         inputs, plan = self.factory_plan()
         self.assertEqual(plan['status'], 'PREPARED', plan.get('reasons'))
-        self.assertEqual(inputs['admission'], {'gate': 'FACTORY_EPISODE', 'qualification': 'NOT_CLAIMED', 'receipts': 'NOT_USED',
-                                              'provider_opt_in': None})
+        self.assertEqual(inputs['admission'], {'gate': 'FACTORY_EPISODE', 'qualification': 'NOT_CLAIMED', 'receipts': 'NOT_USED'})
         rd = plan['run_dir']
         exp = plan['guard_first']['original_experiment_argv']
         self.assertEqual(exp, [os.path.join(rd, 'bin/arena-gate'), 'factory-run', 'E2', EP, str(SEED), ACT])
         self.assertEqual(sorted(plan['experiment']['files']), ['targets.json'], 'no receipt, no LAUNCH.json')
-        self.assertEqual(plan['experiment']['tools'], {}, 'no launch_v2, no d8lv3-tool admit')
+        self.assertEqual(plan['experiment']['tools'], {}, 'no launch_v2, no admit-tool admit')
         self.assertEqual(plan['expected_episode'], self.expected)
         rc = common.read_json(os.path.join(rd, 'config', 'RUNNER.json'))
         env = rc['experiment_env']
-        cand = common.read_json(self.release['candidate_path'])
+        cand = common.read_json(self.release['manifest_path'])
         self.assertEqual(env['ARENA_FACTORY_EXPECT_EXECUTABLE_SHA256'], cand['binaries']['arena-gate']['sha256'])
         self.assertEqual(env['ARENA_FACTORY_EXPECT_CLUSTER_UID'], self.e['cluster']['uid'])
         self.assertEqual(env['ARENA_FACTORY_EXPECT_WORLD_BUNDLE_SHA256'], WORLD)
@@ -131,7 +129,7 @@ class A_FactoryWithoutReceipts(FactoryRoute):
 
 class B_QualifyUnchanged(FactoryRoute):
     def test_qualify_route_still_requires_a_qualified_receipt(self):
-        cand = common.read_json(self.release['candidate_path'])
+        cand = common.read_json(self.release['manifest_path'])
         bad = os.path.join(self.root, ACT + '.json')
         with open(bad, 'w') as f:
             json.dump({'schema': fi.RECEIPT_SCHEMA, 'result': 'FAILED', 'actuator_id': ACT}, f)
@@ -141,23 +139,23 @@ class B_QualifyUnchanged(FactoryRoute):
 
     def test_qualify_mode_keeps_the_scientific_contract_blocking(self):
         _, plan = self.factory_plan()
-        a = admission.admit(self.e, self.p, self.spec, am.auth(self.spec), None, mode='QUALIFY')
+        a = admission.admit(self.e, self.p, self.spec, None, mode='QUALIFY')
         self.assertNotEqual(a['mode_decision']['execution_admission'], 'ADMISSIBLE')
         self.assertIn('contract.family', [b['check'] for b in a['mode_decision']['blocking_causes']])
 
 
 class C_MissingAuthorityRefuses(FactoryRoute):
-    def test_missing_release_approval_policy_or_authorization(self):
+    def test_missing_build_or_policy_refuses_and_no_authorization_record_is_needed(self):
         _, plan = self.factory_plan()
-        no_go = dict(self.release, approval_rel=None)
-        d = self.factory_admit(plan, launch=dict(self.factory_launch(plan), release=no_go))['mode_decision']
+        no_build = dict(self.release, manifest_path=os.path.join(self.root, 'no-such-BUILD-MANIFEST.json'))
+        d = self.factory_admit(plan, launch=dict(self.factory_launch(plan), release=no_build))['mode_decision']
         self.assertNotEqual(d['execution_admission'], 'ADMISSIBLE')
         d = self.factory_admit(plan, safety_policy_record=None)['mode_decision']
         self.assertNotEqual(d['execution_admission'], 'ADMISSIBLE')
-        a = admission.admit(self.e, self.p, self.spec, None, None, mode='FACTORY', safety_policy_record=self.policy,
+        a = admission.admit(self.e, self.p, self.spec, None, mode='FACTORY', safety_policy_record=self.policy,
                             safety_store=self.store, launch=self.factory_launch(plan))
-        self.assertIn('AUTHORIZATION', a['mode_decision']['blockers_by_category'])
-        self.assertNotEqual(a['mode_decision']['execution_admission'], 'ADMISSIBLE')
+        self.assertNotIn('AUTHORIZATION', a['mode_decision']['blockers_by_category'])
+        self.assertEqual(a['mode_decision']['execution_admission'], 'ADMISSIBLE', a['mode_decision']['blocking_causes'])
 
     def test_modified_guard_refuses_preparation(self):
         g = os.path.join(self.root, 'guard-mod.py')
@@ -175,12 +173,12 @@ class C_MissingAuthorityRefuses(FactoryRoute):
 
 class D_UnsupportedRefuses(FactoryRoute):
     def test_unsupported_mechanisms_targets_and_parameters(self):
-        cand = common.read_json(self.release['candidate_path'])
+        cand = common.read_json(self.release['manifest_path'])
         base = dict(run_dir=os.path.join(self.runs, 'd'), candidate=cand, policy=self.policy, actuators=[ACT], scenario='E2',
                     episode_id=EP, episode_seed=SEED, targets_path=self.targets, expected_world_bundle_sha256=WORLD,
                     cluster_uid='u', kube_context='c', prometheus_url='http://x')
-        for kw, why in ((dict(actuators=['F-KAFKA-CONSUMER-SLOWDOWN']), 'opt-in'), (dict(actuators=['F-NOPE']), 'F1-F9'),
-                        (dict(actuators=['F-PG-LOCK-CONTENTION']), 'drain is unbounded'),
+        for kw, why in ((dict(actuators=['F-NOPE']), 'F1-F9'),
+                        (dict(actuators=['F-PG-LOCK-CONTENTION', 'F-POD-CRASH'], scenario='E3'), 'bounded-lock lane'),
                         (dict(actuators=[ACT, ACT], scenario='E3'), 'distinct'),
                         (dict(scenario='E3'), 'FACTORY offers'), (dict(scenario='E1'), 'FACTORY offers'),
                         (dict(actuators=[ACT, 'F-POD-CRASH'], scenario='E2'), 'FACTORY offers'),
@@ -446,7 +444,7 @@ class K_SpecBindingCompoundsProviders(FactoryRoute):
                          ['factory-run', 'E3', EP, str(SEED), 'F-ERROR-RATE', ACT])
         self.assertEqual(plan['expected_episode']['faults'], ['F-ERROR-RATE', ACT])
 
-    def test_causal_compound_e4_and_provider_opt_in(self):
+    def test_causal_compound_e4_with_a_provider_needs_no_opt_in(self):
         steps = [step('a', 'F07', 'svc-001', {'partition': -1}),
                  step('b', 'F01', 'svc-001', {'pod_count': 1}, start={'after': {'step': 'a', 'edge': 'start'}, 'delay_s': 60})]
         spec = self._compound_spec(steps)
@@ -454,18 +452,18 @@ class K_SpecBindingCompoundsProviders(FactoryRoute):
                                                                 'params': {'partition': -1}},
                                   'F-POD-CRASH': {'ref': 'kubernetes/svc-001', 'service': 'svc-001', 'params': {'pod_count': 1}}})
         self.assertEqual(fe.spec_route(spec, common.read_json(tp)), ('E4', ['F-KAFKA-CONSUMER-SLOWDOWN', 'F-POD-CRASH']))
-        with self.assertRaisesRegex(fi.FamilyInputsRefused, 'opt-in'):
-            self.factory_plan('qw0', spec=spec, targets_path=tp, bad_deploy_allow=None)
-        inputs, plan = self.factory_plan('qw1', spec=spec, targets_path=tp, bad_deploy_allow=None, provider_opt_in='operator.alice')
+        with self.assertRaises(TypeError):
+            self.factory_plan('qw0', spec=spec, targets_path=tp, bad_deploy_allow=None, provider_opt_in='operator.alice')
+        inputs, plan = self.factory_plan('qw1', spec=spec, targets_path=tp, bad_deploy_allow=None)
         self.assertEqual(plan['status'], 'PREPARED', plan.get('reasons'))
         rc = common.read_json(os.path.join(plan['run_dir'], 'config', 'RUNNER.json'))
-        self.assertEqual(rc['experiment_env']['ARENA_FACTORY_PROVIDER_OPT_IN'], 'operator.alice')
+        self.assertNotIn('ARENA_FACTORY_PROVIDER_OPT_IN', rc['experiment_env'], 'no operator name is ever recorded as an opt-in')
         self.assertNotIn('bad_deploy_allow', rc)
         self.assertEqual(plan['guard_first']['original_experiment_argv'][2], 'E4')
         d = self.factory_admit(plan, spec=spec)
         self.assertIn('contract.compound', [x['check'] for x in d['mode_decision']['scientific_findings']])
         self.assertNotIn('contract.compound', [b['check'] for b in d['mode_decision']['blocking_causes']])
-        q = admission.admit(self.e, self.p, spec, am.auth(spec), None, mode='QUALIFY')['mode_decision']
+        q = admission.admit(self.e, self.p, spec, None, mode='QUALIFY')['mode_decision']
         self.assertIn('contract.compound', [b['check'] for b in q['blocking_causes']], 'QUALIFY keeps the compound evaluator')
 
     def test_f06_needs_the_strict_bad_deploy_binding(self):
@@ -538,7 +536,7 @@ class L_PreLiveHardening(FactoryRoute):
         _, plan = self.factory_plan()
         self.assertEqual(fe.required_node_images(plan), ['registry.local/arena-runtime@sha256:' + 'c' * 64, BAD_ALLOW['image_reference']])
         with self.assertRaisesRegex(fe.FactoryEpisodeRefused, 'runtime images'):
-            fe.run(self.store, self.e, self.p, self.spec, am.auth(self.spec), self.release, self.policy, self.plan_path(plan),
+            fe.run(self.store, self.e, self.p, self.spec, self.release, self.policy, self.plan_path(plan),
                    os.path.join(self.root, 'lc-img'), kubectl=self.Kube([self.node('n1', [])]))
         self.assertFalse(os.path.exists(os.path.join(self.root, 'lc-img')), 'nothing started')
 
@@ -577,7 +575,7 @@ class L_PreLiveHardening(FactoryRoute):
 
 
     def test_f02_needs_sealed_screen_options_and_stages_them(self):
-        cand = common.read_json(self.release['candidate_path'])
+        cand = common.read_json(self.release['manifest_path'])
         t = self._targets_f02()
         kw = dict(run_dir=os.path.join(self.runs, 'f2'), candidate=cand, policy=self.policy, actuators=['F-SERVICE-LATENCY'],
                   scenario='E2', episode_id=EP, episode_seed=SEED, targets_path=t, expected_world_bundle_sha256=WORLD,

@@ -1,0 +1,151 @@
+{
+ "invariants": [
+  "grant_wallclock_bound",
+  "guard_active",
+  "guard_ceilings_enforced",
+  "guard_host_floors_enforced",
+  "guard_running_container_floor_world_derived",
+  "guard_startup_teardown_bounds",
+  "host_gate_at_every_case_start",
+  "image_pins_verified",
+  "mandatory_cleanup_namespace_destroy",
+  "no_git_lock_in_protected_repos",
+  "per_step_wallclock_bounds",
+  "planner_tighten_only",
+  "remediation_allowlist_and_episode_namespace_scope",
+  "resource_admission_floored_at_prior_envelope",
+  "seed_protection_one_seed_per_episode",
+  "single_kubernetes_writer",
+  "stop_honoured"
+ ],
+ "limits": {
+  "guard": {
+   "ceilings": {
+    "cumulative": {
+     "provenance": "DECLARED",
+     "source": "guard v5 compiled limits (arena/internal/factory/guardbridge Ceilings and MinFloors)",
+     "value": 120000.0
+    },
+    "ingress": {
+     "provenance": "DECLARED",
+     "source": "guard v5 compiled limits (arena/internal/factory/guardbridge Ceilings and MinFloors)",
+     "value": 3.0
+    },
+    "internal": {
+     "provenance": "DECLARED",
+     "source": "guard v5 compiled limits (arena/internal/factory/guardbridge Ceilings and MinFloors)",
+     "value": 300.0
+    },
+    "queue": {
+     "provenance": "DECLARED",
+     "source": "guard v5 compiled limits (arena/internal/factory/guardbridge Ceilings and MinFloors)",
+     "value": 500.0
+    },
+    "retry": {
+     "provenance": "DECLARED",
+     "source": "guard v5 compiled limits (arena/internal/factory/guardbridge Ceilings and MinFloors)",
+     "value": 30.0
+    },
+    "trace": {
+     "provenance": "DECLARED",
+     "source": "guard v5 compiled limits (arena/internal/factory/guardbridge Ceilings and MinFloors)",
+     "value": 320000.0
+    }
+   },
+   "floors": {
+    "disk_free_min_gib": {
+     "provenance": "DECLARED",
+     "source": "guard v5 compiled limits (arena/internal/factory/guardbridge Ceilings and MinFloors) disk_floor_gib",
+     "value": 12
+    },
+    "mem_available_min_gib": {
+     "provenance": "DECLARED",
+     "source": "guard v5 compiled limits (arena/internal/factory/guardbridge Ceilings and MinFloors) mem_available_floor_gib",
+     "value": 4
+    }
+   },
+   "startup_timeout_s": {
+    "provenance": "DECLARED",
+    "source": "guard startup bound",
+    "value": 900
+   },
+   "teardown_timeout_s": {
+    "provenance": "DECLARED",
+    "source": "guard teardown bound",
+    "value": 600
+   }
+  },
+  "host_gate": {
+   "auto_recover": {
+    "provenance": "DECLARED",
+    "source": "host gate, checked before every episode starts: never changes the host",
+    "value": false
+   },
+   "balloon_kb_max": {
+    "provenance": "DECLARED",
+    "source": "host gate, checked before every episode starts: no memory balloon",
+    "value": 0
+   },
+   "disk_free_min_gib": {
+    "provenance": "DECLARED",
+    "source": "host gate, checked before every episode starts: free disk",
+    "value": 6
+   },
+   "max_hold_s": {
+    "provenance": "DECLARED",
+    "source": "host gate, checked before every episode starts: longest wait for the gate",
+    "value": 1800
+   },
+   "mem_available_min_gib": {
+    "provenance": "DECLARED",
+    "source": "host gate, checked before every episode starts: memory available on the host",
+    "value": 8
+   },
+   "nodes_ready": {
+    "provenance": "DECLARED",
+    "source": "host gate, checked before every episode starts: the three nodes of the Factory topology are Ready",
+    "value": 3
+   },
+   "poll_s": {
+    "provenance": "DECLARED",
+    "source": "host gate, checked before every episode starts: poll interval",
+    "value": 30
+   },
+   "settle_min_samples": {
+    "provenance": "DECLARED",
+    "source": "host gate, checked before every episode starts: settle samples",
+    "value": 3
+   },
+   "settle_s": {
+    "provenance": "DECLARED",
+    "source": "host gate, checked before every episode starts: settle time",
+    "value": 120
+   }
+  },
+  "wallclock": {
+   "episode_max_s": {
+    "provenance": "DECLARED",
+    "source": "per-step wall-clock bound",
+    "value": 3599
+   },
+   "gate_a_gap_max_s": {
+    "provenance": "DECLARED",
+    "source": "per-step wall-clock bound",
+    "value": 1800
+   },
+   "gate_a_gap_min_s": {
+    "provenance": "DECLARED",
+    "source": "per-step wall-clock bound",
+    "value": 125
+   },
+   "gate_a_max_s": {
+    "provenance": "DECLARED",
+    "source": "per-step wall-clock bound",
+    "value": 4196
+   }
+  }
+ },
+ "note": "The safety limits every Factory episode runs under. Edit the values to fit your machine. The guard ceilings are compiled into the executor: a ceiling below the compiled one is refused, because the executor could not enforce it; the guard floors, host gate and wall-clock limits can be tightened. A planner may only tighten a limit. odys loads this file by default; ODYS_SAFETY_POLICY names another one.",
+ "policy_id": "ODYS-DEFAULT",
+ "schema": "odys.factory.v2.safety-policy.v1"
+}

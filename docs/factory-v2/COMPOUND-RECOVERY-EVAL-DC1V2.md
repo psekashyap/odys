@@ -322,3 +322,21 @@ for adoption:
 | module `evaluator/compound_recovery_dc1.py` | `06fc4491551cc97cd2a8c97a803552d8f23cf4cebdc789dbb308e51cfd799625` |
 | base r2 module / base contract / `seal.py` / `executor_config.py` | unchanged: `65896971…` / `d1301d44…` / `a4cccd93…` / `427d2592…` |
 | adoption script `ADOPT-EVAL-COMPOUND-RECOVERY-DC1V2.sh` | `1e474c2ee05799d88a424d6c41dd819efe3660efbf9db0d0767f51018ec5b392` |
+
+## Credit is the evaluator's own result (no adoption record), and no source is pinned
+
+The operator adoption gate is removed from both evaluators. `credit()` in `evaluator/compound_recovery.py` (r2: IC-2v2,
+DC-2v2, QW-1v2) and in `evaluator/compound_recovery_dc1.py` (DC-1v2) credits recovery exactly when the evaluator's verdict
+is PASS. No `approved/*.ADOPTED.json` record is read, and `adoption_status()` no longer exists. `family_status` still
+credits only on that PASS together with the independent aggregate recovery (RECOVERED).
+
+The DC-1 v2 extension pins no source (Rule 6). `BASE_MODULE_SHA256` is gone. So are the module, base, `seal.py`,
+`executor_config.py` and `f02_lane.py` source hashes that an adoption used to bind. The extension still executes r2's source
+as a private module object. It refuses unless that object's contract is the r2 contract content it extends
+(`BASE_CONTRACT_SHA256`), which is a hash of data. Its own `CONTRACT` no longer embeds a module hash or an adoption entry, and
+its results record no source hash. The hashes in the earlier sections are history.
+
+| Item | sha256 |
+|---|---|
+| CONTRACT_SHA256 (dc1v2.v1 r2, no adoption gate, no source pin) | `534e476506819544236ae33f6d99bd83a9af1fb66e21f87171b0369dc716d89d` |
+| base r2 CONTRACT_SHA256 (`BASE_CONTRACT_SHA256`, unchanged) | `d1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07` |

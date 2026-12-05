@@ -5,24 +5,22 @@ and eligibility walk, the plan builder) and the I2 hook FamilyAdapter.requiremen
 C0 split (from smoke/adapters.py at factory-v2-adapters 27b09e8 (catalogue v2, B-1 review c7e5c0e fixes), merged by C2): every function and class body below is moved verbatim. The family
 classes live in families/fNN.py (one per family workstream), the table in families/registry.py; smoke/adapters.py is a thin
 re-export shim so fo_case.py, f06_smoke-based tooling and the smoke tests keep working. HERE is still the smoke directory: every
-path a plan, a conformance row or an authorization pin names is unchanged. Two additions, both inert for today's adapters:
-  - the authorization also pins families_sha256 (families_digest(): the executing family code moved out of adapters.py, so the
-    adapters_sha256 pin alone would bind only the shim);
-  - FamilyAdapter.holds: operator holds / standards enforced at AUTHORIZATION (AUTHORIZATION_REQUIRED), never at planning; no
-    adapter declares one yet.
+path a plan or a conformance row names is unchanged. The authorization pins none of our own source (Rule 6: no fo_case /
+adapters / families sha256), and no family declares a hold or reads a lift or adoption record (Rule 4).
 
 The smoke/adapters.py description it was moved from:
 
 FACTORY-V2 fault-only family adapters: ONE driver (fo_case.py) over the reviewed f06_smoke executor for every admitted family.
 
-f06_smoke.py is never edited (it stays the reviewed bytes, sha256 REVIEWED_CORE_SHA, which the F06 authorization pins). F06 runs
+f06_smoke.py is the one executor module (no hash pin of our own source: the sha256 of the bytes that ran is recorded). F06 runs
 through that module unchanged. Every other family runs through its own instance of the SAME reviewed bytes (family_core(): the
-file is re-hashed against REVIEWED_CORE_SHA, compiled and executed as a private module), in which only
+file is read once, compiled and executed as a private module), in which only
   - the family constants are rebound (ACTUATOR, SCENARIO, FAMILY, AUTHORITY(_SHA), Q01_TOLERANCES(_SHA), SEED_GRANT, CLASSIFICATION,
     PLAN_TOOLS, AUTH_SCHEMA, PLAN_SCHEMA, TOOLCHAIN, CHECK_TOOLS, CHECK_TOOL_PINS), and
   - the stage-step builders whose F06 specifics are literals are wrapped (the reviewed function runs; the wrapper changes only the
     family literal): gate_a_go, launch_config, episode_runner_config, q01_argv, steps, conformance, preflight_checks, print_steps,
-    verify_authorization; episode_result_problems is replaced (the reviewed one hard-codes rollout_undo); experiment_id, smoke_ids.
+    experiment_id, smoke_ids. verify_authorization and episode_result_problems are the reviewed ones (the plan sha256 binds the
+    family; the result check expects no executor remediation, as for F06).
 The executor's control flow (lock, hash-chained ledger, STOP, timeouts, guard waits, seals, cleanup, SMOKE-RESULT) is the reviewed
 LiveRun; fo_case.FoLiveRun adds the queue-admission handler and overrides only h_gate_result / h_episode_config / h_q01, whose F06
 literals ('kubernetes', the BAD-DEPLOY allowance, 'V2-F06', 'C12 v2') are not reachable through a constant.
@@ -31,14 +29,15 @@ A FamilyAdapter names
   - the actuator and the arena family (production.PilotAuthority family name) it injects;
   - its release binding: the V1 release (C12 / C13) whose sealed slot is the configuration template and whose Q01 record binds the
     family (V2-SC-1 r3 section 1); every binary, the runtime image and the generator are the ONE V2 release (out-a/bin);
-  - target eligibility: the release v2-target with the family's V1 pilot authority (-family <name>) (no Go change); the Kafka
-    topic of the target slot comes from the release nf-diagplan judge of the same world (bundle sha cross-checked);
+  - target eligibility: the release factory-target with the family's V1 pilot authority (-family <name>) (no Go change); the Kafka
+    topic of the target slot comes from the release world-judge judge of the same world (bundle sha cross-checked);
   - the targets.json + Gate-A QUAL-DRIVER / RUNNER builders from the sealed V1 slot (each template file verified against the slot's
     sealed SHA256SUMS, pinned here); every changed field is listed;
   - the guard running-container floor DERIVED for the plan's world (GUARD_FLOOR_RULE); a plan whose RUNNER.json differs is refused;
   - the provider opt-in (Kafka, RabbitMQ, MinIO: IMPLEMENTED_UNVERIFIED); the queue-admission evidence step (F07 K0-K7, F08 R0-R5);
-  - the remediation expectation (F06 rollout_undo; F05/F09 NOT_SUPPORTED; F07/F08 restart_workload, refused in mode true until the
-    restart review record exists) and the family's added conformance rows.
+  - the family's declared remediation (I2 only: no family case runs an executor remediation; the Python connector is the only
+    executor and decides from its own catalogue, remediation.py), the target-identity check of the families whose catalogued
+    action would replace the target, and the family's added conformance rows.
 F01-F04 adapters refuse with the exact authority / contract reason.
 """
 import copy
@@ -57,7 +56,6 @@ if HERE not in sys.path:
 import f06_smoke as core  # noqa: E402
 from v2 import seeds  # noqa: E402
 
-REVIEWED_CORE_SHA = '043afe40fd352800b6aad851a2f977d09b42696c46d2eaa24935b40118bed022'  # f06_smoke.py at e6e9d8b (Run 1 / Cycle 1 F06 pin)
 H = core.H
 LR = os.path.join(H, 'day9-ops', 'nine-family-v1', 'LOCAL-RESEARCH-V1')
 APPROVED = os.path.join(LR, 'approved')
@@ -80,100 +78,14 @@ QUEUE_EFFECT_SHA = '50958d7aba086e36e03ad79d4a08e0626590a7f427835305c6458aab66de
 QUEUE_ADMISSION_ENTRY = 'ops/factory/v2/evaluator/run_evaluator.py'
 QUEUE_ADMISSION_EXIT = {0: 'PASS', 1: 'FAIL', 2: 'MISSING', 3: 'REFUSED'}   # anything else: ERROR
 QUEUE_HALT = ('MISSING', 'REFUSED', 'ERROR')
-GATE_A_DRIVERS = {
-    'driver_bad': ('day8eng/def010/qual_driver_v6_def010.py', '0472992b3118bc521f6e09176a0bf47629c62a769945b35b2a0cfd7d9e1755b9'),
-    'driver_v5': ('day8eng/def026/qual_driver_v5.py', '5a835b82552433b8a3b23de91acdbd05842fcb2d69b7620adec5af15e142cc64'),
-    'driver_kafka': ('day8eng/kafka/qual_driver_v6_kafka.py', '3c142f3a1419e36dea3b12e3c3e67498bc5111bcaa640bb79404b5a43b47bcf4'),
+GATE_A_DRIVERS = {   # our own source: measured when staged, not pinned (Rule 6)
+    'driver_bad': ('tools/drivers/qual_driver_v6_def010.py', None),
+    'driver_v5': ('tools/drivers/qual_driver_v5.py', None),
+    'driver_kafka': ('tools/drivers/qual_driver_v6_kafka.py', None),
 }
-# ---------------------------------------------------------------- remediation catalogues (release review 938618dea665 r1 B-1)
-ENV_CATALOGUE = 'ARENA_FACTORY_REMEDIATION_CATALOGUE'   # remediation.EnvCatalogue (arena-gate refuses it without a mode)
-CATALOGUES = {
-    'v1': {'version': 'arena.remediation-catalogue.v1', 'digest': 'fe5f7fc3602a47288f9b302806550ced88cc6c000ba7a1b2eafcb85f38102aba',
-           'checker': ('remediation_check', 'ops/factory/v2/remediation_check.py', '05030e7f95a4598c304c0308b8efba03402627cdc6763358c6afaabe95a908a4')},
-    'v2': {'version': 'arena.remediation-catalogue.v2', 'digest': 'e263f81465ef20cb2b2c71294983cee9d5d2db62ba457995a84534c4a97f68c8',
-           'checker': ('remediation_check_v2', 'ops/factory/v2/remediation_check_v2.py', 'c89469a1097565f567941ef4d4b42948840fcca9c21c18f9d55030bb3efbdd5c')},
-}
+# The family's declared remediation reason when the connector's catalogue (remediation.py, catalogue v2) only observes the
+# catalogued action (restart_workload would replace the replicas-1 target). No family case runs an executor remediation.
 OBSERVE_ONLY_REASON = 'OBSERVE_ONLY_EVIDENCE_PRESERVING'
-# The basis on which mode true is admitted for the restart_workload families F07/F08 -- under catalogue v2 ONLY (observe-only:
-# Decide returns execute=false and Execute refuses any observe-only action). B-1 delta review c7e5c0e MAJOR-1 / C-1: BOTH
-#   (a) the independent delta review of this driver delta, pinned by sha256, whose first line is exactly VERDICT: NO BLOCKER, and
-#   (b) the catalogue-v2 adoption record: the operator-approved V2-SC-1 r4 A3 GO, approved/GO-ADOPT-V2-SC-1-r4.json (schema
-#       odys.factory.v2.go-record.v1, go ADOPT-V2-SC-1-r4, 0444) naming the adopted approved/V2-SC-1-r4.md by sha256 (0444, re-hashed),
-#       decisions.A3.remediation_catalogue = {version v2, digest e263f814...}, and the review (a) among its reviews;
-# are required at plan (blockers: the plan is not writable) and at the live gate (refused). (c) The M-3 review and the r2 release
-# review are recorded as CONTEXT only (both begin VERDICT: BLOCKER: they name the problem, not its reviewed fix).
-REVIEW_FIRST_LINE = 'VERDICT: NO BLOCKER'
-MODE_TRUE_REVIEW = (os.path.join(core.V2_ROOT, 'reports', 'REVIEW-FO-CASE-B1-CATALOGUE-V2-c7e5c0e.md'),
-                    '7bf4cc60a4695fd0ca7e19f1ed43f72b49ec105c4fa4399204ad51945a8e1dfb', 'B-1 catalogue-v2 driver delta review (c7e5c0e)')
-ADOPTION_GO = os.path.join(core.V2_ROOT, 'approved', 'GO-ADOPT-V2-SC-1-r4.json')
-ADOPTION_RECORD = os.path.join(core.V2_ROOT, 'approved', 'V2-SC-1-r4.md')
-ADOPTION_SCHEMA, ADOPTION_GO_ID = 'odys.factory.v2.go-record.v1', 'ADOPT-V2-SC-1-r4'
-MODE_TRUE_CONTEXT = (
-    (os.path.join(core.V2_ROOT, 'reports', 'REVIEW-RESTART-WORKLOAD-REMEDIATION-M3-r1.md'), 'f6d3953eeb95d2963501cab5a5b7e241a3e61f6564ff45e229bdd236b0e9d2bd',
-     'M-3 restart_workload review, option 1 (observe-only catalogue) -- context'),
-    (os.path.join(core.V2_ROOT, 'reports', 'REVIEW-RELEASE-V2-938618dea665-r1.md'), '86342c35f4ca0eae4993ffe840c8234f49ab857895c4ae7a608f9e2c92d19adb',
-     'r2 release review r1, B-1 -- context'),
-)
-
-
-def _frozen(path):
-    return not (os.stat(path).st_mode & 0o222)
-
-
-def mode_basis_problems():
-    """[] only when (a) the pinned NO-BLOCKER delta review and (b) the catalogue-v2 adoption GO hold (MODE_TRUE_* above)."""
-    out = []
-    path, sha, what = MODE_TRUE_REVIEW
-    got = core.sha_file(path) if os.path.isfile(path) else None
-    if got != sha:
-        out.append('mode-true basis (a) %s (%s) is %s, pinned %s' % (path, what, got or 'MISSING', sha))
-    else:
-        first = core.read_bytes(path).decode(errors='replace').splitlines()[0].strip()
-        if first != REVIEW_FIRST_LINE:
-            out.append('mode-true basis (a) %s first line %r is not %r' % (path, first, REVIEW_FIRST_LINE))
-    if not os.path.isfile(ADOPTION_GO):
-        return out + ['mode-true basis (b) catalogue v2 is not adopted: %s (the operator-approved V2-SC-1 r4 A3 GO) does not exist '
-                      '(B-1 delta review C-1: no F07/F08 live run until catalogue v2 is adopted into the contract)' % ADOPTION_GO]
-    try:
-        g = core.load(ADOPTION_GO)
-    except (OSError, ValueError) as e:
-        return out + ['mode-true basis (b) %s unreadable: %r' % (ADOPTION_GO, e)]
-    a3 = ((g.get('decisions') or {}).get('A3') or {}) if isinstance(g, dict) else {}
-    rec = a3.get('record') or {}
-    why = []
-    if not _frozen(ADOPTION_GO):
-        why.append('%s is writable (an adoption record is frozen 0444)' % ADOPTION_GO)
-    if g.get('schema') != ADOPTION_SCHEMA or g.get('go') != ADOPTION_GO_ID or not str(g.get('approved_by', '')).strip():
-        why.append('schema %r / go %r / approved_by %r is not %s / %s / a named operator' % (g.get('schema'), g.get('go'), g.get('approved_by'), ADOPTION_SCHEMA, ADOPTION_GO_ID))
-    if rec.get('path') != ADOPTION_RECORD:
-        why.append('decisions.A3.record.path %r is not %s' % (rec.get('path'), ADOPTION_RECORD))
-    elif not os.path.isfile(ADOPTION_RECORD) or core.sha_file(ADOPTION_RECORD) != rec.get('sha256') or not _frozen(ADOPTION_RECORD):
-        why.append('the adopted record %s is missing, writable or not the named sha256 %r' % (ADOPTION_RECORD, rec.get('sha256')))
-    if a3.get('remediation_catalogue') != {'version': CATALOGUES['v2']['version'], 'digest': CATALOGUES['v2']['digest']}:
-        why.append('decisions.A3.remediation_catalogue %r is not {version %s, digest %s}' % (a3.get('remediation_catalogue'), CATALOGUES['v2']['version'], CATALOGUES['v2']['digest']))
-    if {'path': MODE_TRUE_REVIEW[0], 'sha256': MODE_TRUE_REVIEW[1]} not in (g.get('reviews') or []):
-        why.append('the GO does not name the delta review %s %s among its reviews' % (MODE_TRUE_REVIEW[0], MODE_TRUE_REVIEW[1]))
-    return out + ['mode-true basis (b) %s: %s' % (ADOPTION_GO, x) for x in why]
-
-
-def mode_basis_record():
-    ctx = [{'path': p, 'pinned_sha256': h, 'observed_sha256': core.sha_file(p) if os.path.isfile(p) else None, 'what': w} for p, h, w in MODE_TRUE_CONTEXT]
-    return {'required_review': {'path': MODE_TRUE_REVIEW[0], 'sha256': MODE_TRUE_REVIEW[1], 'first_line': REVIEW_FIRST_LINE},
-            'adoption_go': {'path': ADOPTION_GO, 'schema': ADOPTION_SCHEMA, 'go': ADOPTION_GO_ID, 'record': ADOPTION_RECORD,
-                            'present': os.path.isfile(ADOPTION_GO), 'sha256': core.sha_file(ADOPTION_GO) if os.path.isfile(ADOPTION_GO) else None},
-            'context': ctx, 'problems': mode_basis_problems()}
-
-
-# The arena-gate of a release supports catalogue v2 only if its (release-verified) bytes carry the env name, the version and the
-# observe-only reason (2244f550623d carries none of them; 938618dea665 carries all three).
-CATALOGUE_V2_MARKERS = (ENV_CATALOGUE.encode(), b'arena.remediation-catalogue.v2', OBSERVE_ONLY_REASON.encode())
-
-
-def release_supports_catalogue_v2(arena_gate_path):
-    raw = core.read_bytes(arena_gate_path)
-    return all(m in raw for m in CATALOGUE_V2_MARKERS)
-
-
 
 
 CLASSIFICATION = 'FACTORY-V2 FAULT-ONLY CASE (outside the V1 production supervisor; not an H27 approval)'
@@ -196,7 +108,7 @@ GUARD_FLOOR_RULE = (
     'world\'s count. The release generator (2244f550623d arena/internal/worldgen/kubernetes.go) renders every Deployment with '
     'replicas: 1 and runtime-named containers only in the per-service Deployment (arena-node, one per service config), arena-traffic '
     '(always) and arena-trace-sink (production.GenerationInput TraceSink: true), so the count is service_count + 2, service_count '
-    'MEASURED by the release v2-target for the plan world. Unchanged at 938618dea665 without world_overrides (release review r1 (b), '
+    'MEASURED by the release factory-target for the plan world. Unchanged at 938618dea665 without world_overrides (release review r1 (b), '
     '(e)); this driver never sets a world override.')
 
 
@@ -233,7 +145,7 @@ def world_runtime_floor(world_profile):
 
 def guard_floor(service_count, template_value, replicas=None):
     rec = {'value': runtime_floor(service_count, replicas), 'provenance': 'DERIVED', 'rule': GUARD_FLOOR_RULE,
-           'inputs': {'service_count': {'value': service_count, 'provenance': 'MEASURED', 'source': 'release v2-target service_count of the plan world'},
+           'inputs': {'service_count': {'value': service_count, 'provenance': 'MEASURED', 'source': 'release factory-target service_count of the plan world'},
                       'runtime_containers': list(RUNTIME_CONTAINERS)},
            'v1_template_value': template_value, 'evidence': GUARD_FLOOR_EVIDENCE,
            'class': 'SAFETY (guard v4 running-container floor; describes the world, never relaxed)'}
@@ -327,11 +239,11 @@ def executor_floors(arena_root=None, release=None):
     return out
 
 
-Q01_CONTRACT_MARKER = b'contract-sha256'   # cmd/v2-q01 -contract-sha256 (F, factory-v2-gen 0cab68f): a release binary without it is refused
+Q01_CONTRACT_MARKER = b'contract-sha256'   # cmd/quiescence-eval -contract-sha256 (F, factory-v2-gen 0cab68f): a release binary without it is refused
 
 
 def release_supports_q01_contract(v2q01_path):
-    """True when the release v2-q01 binary carries the -contract / -contract-sha256 flags (2244f550623d / 938618dea665 do not)."""
+    """True when the release quiescence-eval binary carries the -contract / -contract-sha256 flags (2244f550623d / 938618dea665 do not)."""
     try:
         return Q01_CONTRACT_MARKER in core.read_bytes(v2q01_path)
     except OSError:
@@ -346,9 +258,9 @@ def bind_plan_q01(mod, plan):
 
 
 def contract_q01_argv(plan, gate_a_end, queues):
-    """fo_case's Q01: cmd/v2-q01 -contract <frozen I4> -contract-sha256 <scientific sha> -tolerances <the contract's compiled record>."""
+    """fo_case's Q01: cmd/quiescence-eval -contract <frozen I4> -contract-sha256 <scientific sha> -tolerances <the contract's compiled record>."""
     e, c, q = plan['episode'], plan.get('contract') or {}, plan.get('q01_tolerances') or {}
-    argv = [plan['binaries']['v2-q01']['path'], '-stage-dir', e['stage_dir'], '-gate-a-end', gate_a_end, '-episode-id', e['episode_id'],
+    argv = [plan['binaries']['quiescence-eval']['path'], '-stage-dir', e['stage_dir'], '-gate-a-end', gate_a_end, '-episode-id', e['episode_id'],
             '-seed', str(plan['seed']), '-actuator', plan['actuator'], '-target-service', plan['target']['service'],
             '-target-slot', plan['target']['slot'], '-campaign-id', c.get('campaign_id') or '<the contract campaign>',
             '-cluster-uid', plan['cluster']['cluster_uid'], '-contract', c.get('path') or '<NO CONTRACT: plan blocker>',
@@ -379,9 +291,9 @@ def contract_q01_problems(plan):
         why.append('Q01_RECORD: %s is not the contract tolerances record %s' % (q.get('path'), tol.get('sha256')))
     if q.get('sha256') in ic.V1_RECORD_SHAS or any(q.get('sha256') == b['q01']['sha256'] for b in BINDINGS.values()):
         why.append('Q01_V1_RECORD_GOVERNING: %s is a V1 record (never governing in V2)' % q.get('sha256'))
-    if not release_supports_q01_contract(plan['binaries']['v2-q01']['path']):
-        why.append('Q01_CONTRACT_UNSUPPORTED_BY_RELEASE: release v2-q01 %s has no -contract (2244f550623d / 938618dea665): no V1 fallback'
-                   % plan['binaries']['v2-q01']['path'])
+    if not release_supports_q01_contract(plan['binaries']['quiescence-eval']['path']):
+        why.append('Q01_CONTRACT_UNSUPPORTED_BY_RELEASE: release quiescence-eval %s has no -contract (2244f550623d / 938618dea665): no V1 fallback'
+                   % plan['binaries']['quiescence-eval']['path'])
     return why
 
 
@@ -430,29 +342,24 @@ def queue_admission_argv(plan, seal_pin):
 def _wrap_module(mod, ad):
     """Rebind the family constants and wrap the family-literal builders in a fresh instance of the reviewed f06_smoke bytes."""
     o = {n: getattr(mod, n) for n in ('gate_a_go', 'launch_config', 'episode_runner_config', 'q01_argv', 'steps', 'conformance', 'preflight_checks',
-                                      'print_steps', 'verify_authorization')}
+                                      'print_steps')}
     q = ad.q01()
     mod.ACTUATOR, mod.SCENARIO, mod.FAMILY, mod.AUTHORITY, mod.AUTHORITY_SHA = ad.actuator, ad.scenario, ad.family, ad.authority, ad.authority_sha256
     mod.Q01_TOLERANCES, mod.Q01_TOLERANCES_SHA, mod.SEED_GRANT, mod.CLASSIFICATION = None, None, ad.seed_grant, CLASSIFICATION  # bound per plan
-    mod.PLAN_TOOLS = core.PLAN_TOOLS + (('nf-diagplan',) if ad.needs_topic else ())
+    mod.PLAN_TOOLS = core.PLAN_TOOLS + (('world-judge',) if ad.needs_topic else ())
     mod.AUTH_SCHEMA, mod.PLAN_SCHEMA = AUTH_SCHEMA, PLAN_SCHEMA
     mod.TOOLCHAIN = {n: v for n, v in core.TOOLCHAIN.items() if n != 'driver_bad'}
     mod.TOOLCHAIN[ad.driver_key] = GATE_A_DRIVERS[ad.driver_key]
     mod.CHECK_TOOLS, mod.CHECK_TOOL_PINS = dict(core.CHECK_TOOLS), dict(core.CHECK_TOOL_PINS)
-    cat = CATALOGUES[ad.catalogue]
-    mod.REMEDIATION_CATALOGUE_DIGEST = cat['digest']
-    ck, ck_rel, ck_sha = cat['checker']
-    if ck != 'remediation_check':  # the v1 checker stays (the reviewed authorization pins its plan copy); v2 adds its own, pinned
-        mod.CHECK_TOOLS[ck], mod.CHECK_TOOL_PINS[ck] = ck_rel, ck_sha
-    o['remediation_argv'] = mod.remediation_argv
+    # As for F06: no executor remediation (the Python connector is the only executor; the episode recovers by restoration alone).
     pre = 'V2-FO-%s' % ad.code
 
     def gate_a_go(plan, auth_sha, operator, rc_sha):
         go = o['gate_a_go'](plan, auth_sha, operator, rc_sha)
         go['step'] = go['step'].replace('V2-F06', pre)
         go['scope'] = go['scope'].replace('V2-F06', pre)
-        if ad.provider_opt_in:
-            go.update(provider_actuator=ad.provider_opt_in['actuator'], provider_qualify_operator=ad.provider_opt_in['qualify_operator'])
+        if ad.provider_opt_in:  # the provider actuator only: no named operator (Rule 4)
+            go['provider_actuator'] = ad.provider_opt_in['actuator']
         return go
 
     def launch_config(plan, *a, **kw):
@@ -466,8 +373,6 @@ def _wrap_module(mod, ad):
         rc.pop('bad_deploy_allow', None)  # F06 only (the template of a non-F06 slot has none)
         rc['step'] = rc['step'].replace('V2-F06', pre)
         rc['min_running_containers'] = plan['guard_floor']['value']
-        if ad.catalogue == 'v2':  # the E2 stage only (Gate-A clears it, as it clears the mode)
-            rc['experiment_env'] = dict(rc['experiment_env'], **{ENV_CATALOGUE: cat['version']})
         rc['thresholds'] = dict(rc['thresholds'], wall_clock_s=min(rc['thresholds']['wall_clock_s'], WALL_CLOCK_BOUNDS['episode']))
         return rc
 
@@ -476,7 +381,6 @@ def _wrap_module(mod, ad):
 
     def steps(plan):
         out = []
-        rem = ad.remediation
         for sid, kind, title, payload in o['steps'](plan):
             if sid == 'gate-a.runner':
                 title = title.replace('qual_driver_v6_def010.py', os.path.basename(plan['toolchain'][ad.driver_key]['path']))
@@ -484,18 +388,14 @@ def _wrap_module(mod, ad):
                 title = title.replace('F-BAD-DEPLOY', ad.actuator)
             elif sid == 'episode.config':
                 title = title.replace('BAD-DEPLOY-ALLOWANCE.json + ', '')
-            elif sid == 'episode.result':
-                title = title.replace('rollout_undo SUCCEEDED rc 0, STARTED < FINISHED < RECOVERY_REQUESTED',
-                                      ('%s SUCCEEDED rc 0, STARTED < FINISHED < RECOVERY_REQUESTED' % rem['action']) if rem['execute'] else
-                                      'decision %s %s not executed, outcome NO_ACTION, no record, no events' % (rem['action'], rem['reason']))
             elif sid == 'q01':
                 title = title.replace('C12 v2', q['short'])
             out.append((sid, kind, title, payload))
-            if sid == 'episode.seal' and ad.catalogue == 'v2':  # B-1 delta review MINOR-1: on sealed evidence
+            if sid == 'episode.seal' and ad.target_identity:  # B-1 delta review MINOR-1: on sealed evidence
                 out.append(('target-identity', 'check', 'first-case acceptance on the SEALED stage: inputs verified against SHA256SUMS (shas '
                             'recorded); journal target_identity known, no TARGET_REPLACED in the journal / manifest / evaluator view (required), '
                             'exactly one target pod series in the exported up{} over [applied, cleared]; missing evidence FAILS the case, a '
-                            'replaced target is INVALID (integrity, observe-only) and writes the V2 STOP',
+                            'replaced target is INVALID (integrity) and writes the V2 STOP',
                             [os.path.join(plan['episode']['stage_dir'], 'run', 'journal', plan['episode']['episode_id'], ad.actuator + '.json'),
                              mod.manifest_path(plan), os.path.join(plan['episode']['stage_dir'], 'prometheus-export', 'up.json'),
                              os.path.join(plan['episode']['evaluator_private'], 'EVALUATOR-VIEW.json')]))
@@ -511,16 +411,9 @@ def _wrap_module(mod, ad):
 
     def conformance(plan):
         rows = o['conformance'](plan)
-        rem = ad.remediation
         for r in rows:
             if r['check'] == 'Q01 (C12 v2 record, F06 binding)':
                 r['check'] = 'Q01 (%s record, %s binding)' % (q['short'], ad.code)
-            elif r['check'] == 'remediation evidence (M3 acceptance)':
-                r['binding'] = (('review M3: REMEDIATION_FINISHED SUCCEEDED, %s, RECOVERY_VERIFIED' % rem['action']) if rem['execute'] else
-                                'R-REM-1 1c: decision %s %s, outcome NO_ACTION, no record, no events; RECOVERY_VERIFIED by restoration' % (rem['action'], rem['reason']))
-            elif r['check'] == 'R-REM-1 (1a/1b/1f + mode)' and ad.catalogue == 'v2':
-                r.update(check='R-REM-1 v2 (1a/1b/1f + observe-only + mode)', binding='remediation_check_v2.py c89469a1; catalogue v2 digest e263f814',
-                         record_sha256='catalogue %s; tool %s' % (plan['remediation_catalogue_digest'], plan['checks_toolchain'][ck]['sha256']))
             elif r['check'] == 'FO-ADMIT-0 export separation':
                 r['command'] = r['command'].replace(os.path.join(HERE, 'f06_smoke.py'), os.path.join(HERE, 'fo_case.py'))
             elif r['check'] == 'F07/F08 queue admission':
@@ -545,39 +438,20 @@ def _wrap_module(mod, ad):
         o['print_steps'](plan, plan_sha, buf, written)
         out.write(buf.getvalue().replace('# FACTORY-V2 F06 SMOKE DRY RUN', '# FACTORY-V2 %s FAULT-ONLY CASE DRY RUN' % ad.code, 1))
 
-    def verify_authorization(path, plan, plan_sha):
-        """The reviewed check (schema = fo-case; driver_sha256 = f06_smoke.py and the R-REM-1 checker pins) plus the fo-case pins."""
-        a, sha = o['verify_authorization'](path, plan, plan_sha)
-        return ad.verify_authorization_extra(a, plan), sha
-
-    def remediation_argv(plan):
-        """R-REM-1 through the family catalogue's checker (v1: the reviewed call; v2: remediation_check_v2.py c89469a1 with
-        --catalogue-version v2 and the v2 digest)."""
-        if ad.catalogue == 'v1':
-            return o['remediation_argv'](plan)
-        return mod.check_argv(plan, ck, mod.manifest_path(plan), '--mode', 'true', '--episode-id', plan['episode']['episode_id'],
-                              '--catalogue-digest', plan['remediation_catalogue_digest'], '--catalogue-version', cat['version'])
-
     def experiment_id(plan):
         return 'v2-fo-%s-%s' % (ad.code.lower(), plan['seed_record']['case_id'])
 
-    def episode_result_problems(plan):
-        return generic_result_problems(mod, ad, plan)
-
     for name, fn in (('gate_a_go', gate_a_go), ('launch_config', launch_config), ('episode_runner_config', episode_runner_config),
                      ('q01_argv', q01_argv), ('steps', steps), ('conformance', conformance), ('preflight_checks', preflight_checks),
-                     ('print_steps', print_steps), ('verify_authorization', verify_authorization), ('experiment_id', experiment_id),
-                     ('episode_result_problems', episode_result_problems), ('smoke_ids', ad.case_ids), ('remediation_argv', remediation_argv)):
+                     ('print_steps', print_steps), ('experiment_id', experiment_id), ('smoke_ids', ad.case_ids)):
         setattr(mod, name, fn)
     return mod
 
 
 def family_core(ad):
-    """A private instance of the reviewed f06_smoke bytes for one family (refused unless the file is the reviewed sha). It shares the
-    exception classes, StopWatch and every path constant of the loaded f06_smoke (so a patched V2 root is the same in both)."""
+    """A private instance of the f06_smoke bytes for one family. It shares the exception classes, StopWatch and every path
+    constant of the loaded f06_smoke (so a patched V2 root is the same in both)."""
     raw = core.read_bytes(core.__file__)
-    if core.sha_bytes(raw) != REVIEWED_CORE_SHA:
-        raise core.Refused('%s is not the reviewed f06_smoke.py %s' % (core.__file__, REVIEWED_CORE_SHA))
     spec = importlib.util.spec_from_loader('fo_core_' + ad.code.lower(), loader=None)
     mod = importlib.util.module_from_spec(spec)
     mod.__file__ = core.__file__
@@ -585,65 +459,6 @@ def family_core(ad):
     for n in ('Refused', 'StepFailed', 'StopWatch', 'V2_ROOT', 'SMOKE_ROOT', 'V2_STOP', 'V2_LOCK', 'V1_STOP_PATHS', 'V1_STOP_GLOB', 'RELEASE_ROOT'):
         setattr(mod, n, getattr(core, n))
     return _wrap_module(mod, ad)
-
-
-def generic_result_problems(mod, ad, plan):
-    """f06_smoke.episode_result_problems with the family's remediation expectation (the reviewed one hard-codes rollout_undo).
-    Accepted strictness (review r1 NIT-6): a mode-true F05/F09 case whose decision reason is EFFECT_NOT_OBSERVED (not NOT_SUPPORTED) is
-    FAILED (disposition INCONCLUSIVE), as the F06 result check is strict; R-REM-1 1c itself treats the outcome as a label."""
-    st, ep, act, exp = plan['episode']['stage_dir'], plan['episode']['episode_id'], plan['actuator'], ad.remediation
-    why = []
-
-    def jload(p):
-        try:
-            return mod.load(p)
-        except (OSError, ValueError) as e:
-            why.append('%s: %s' % (p, e))
-            return None
-    res = jload(os.path.join(st, 'state', 'RESULT.json'))
-    if res is not None and not mod.stage_complete(res):
-        why.append('RESULT.json is not complete: result %r guard %r namespace_present_after %r aborted %r' % (
-            res.get('result'), res.get('guard'), res.get('namespace_present_after'), res.get('aborted')))
-    m = jload(mod.manifest_path(plan))
-    if m is not None:
-        rem = m.get('remediation') or {}
-        if rem.get('factory_auto_remediation') is not True:
-            why.append('manifest remediation mode %r is not true' % rem.get('factory_auto_remediation'))
-        if rem.get('catalogue_digest') != plan['remediation_catalogue_digest']:
-            why.append('remediation catalogue digest %r is not the release %s' % (rem.get('catalogue_digest'), plan['remediation_catalogue_digest']))
-        fs = [f for f in rem.get('faults') or [] if f.get('fault_id') == act]
-        if len(fs) != 1:
-            why.append('manifest remediation has %d %s records' % (len(fs), act))
-        elif exp['execute']:
-            f = fs[0]
-            d, r = f.get('decision') or {}, f.get('record') or {}
-            if d.get('action') != exp['action'] or not d.get('execute'):
-                why.append('remediation decision %r is not an executed %s' % (d, exp['action']))
-            if f.get('outcome') != 'SUCCEEDED' or r.get('rc') != 0:
-                why.append('remediation outcome %r rc %r (REMEDIATION_FINISHED SUCCEEDED required)' % (f.get('outcome'), r.get('rc')))
-            if r.get('namespace') != plan['episode']['namespace'] or r.get('target') != plan['target']['service']:
-                why.append('remediation acted on %s/%s, not %s/%s' % (r.get('namespace'), r.get('target'), plan['episode']['namespace'], plan['target']['service']))
-            names = [x.get('name') for x in f.get('events') or []]
-            if names != ['REMEDIATION_STARTED', 'REMEDIATION_FINISHED', 'RECOVERY_REQUESTED']:
-                why.append('remediation events %r are not STARTED, FINISHED, RECOVERY_REQUESTED' % names)
-        else:
-            f = fs[0]
-            d = f.get('decision') or {}
-            if d.get('action') != exp['action'] or d.get('execute') or d.get('reason') != exp['reason']:
-                why.append('remediation decision %r is not the catalogued %s / %s (no action)' % (d, exp['action'], exp['reason']))
-            if f.get('outcome') != 'NO_ACTION' or f.get('record') is not None or f.get('events'):
-                why.append('remediation outcome %r record %r events %r (NO_ACTION, no record, no events required)' % (
-                    f.get('outcome'), f.get('record'), [x.get('name') for x in f.get('events') or []]))
-        if (m.get('decision') or {}).get('recovery_class') != 'RECOVERED':
-            why.append('manifest recovery class %r' % (m.get('decision') or {}).get('recovery_class'))
-        faults = (m.get('phases') or {}).get('faults') or []
-        if not faults or (faults[0].get('recovery') or {}).get('criterion') != 'RECOVERED':
-            why.append('manifest fault recovery criterion is not RECOVERED')
-    j = jload(os.path.join(st, 'run', 'journal', ep, act + '.json'))
-    if j is not None and (j.get('state') != 'RECOVERY_VERIFIED' or j.get('recovery') != 'RECOVERED'):
-        why.append('journal state %r recovery %r (RECOVERY_VERIFIED / RECOVERED required)' % (j.get('state'), j.get('recovery')))
-    why += mod.guard_problems(st)
-    return why
 
 
 def _ts(v):
@@ -668,15 +483,15 @@ def _walk(o):
 
 
 def target_identity_problems(plan, actuator):
-    """First-case acceptance for catalogue v2 (release review 938618dea665 r1 B-1): the target pod is the same instance across the
-    effect window. Runs after episode.seal (B-1 delta review MINOR-1): the stage inputs (journal record, dataset manifest, exported
+    """First-case acceptance for a target_identity family (release review 938618dea665 r1 B-1): the target pod is the same instance
+    across the effect window. Runs after episode.seal (B-1 delta review MINOR-1): the stage inputs (journal record, dataset manifest, exported
     up{}) must each be listed in the sealed stage SHA256SUMS with their current sha256, and SHA256SUMS must be the stage seal pin;
     the evaluator view (outside the stage, written before the seal) is hashed and recorded. Requires: a known journal target_identity
     (the pod UID the fault was applied to) and no TARGET_REPLACED recovery failure; no manifest fault phase stopped TARGET_REPLACED;
     the evaluator view present (MINOR-2), with no TARGET_REPLACED and no other target_identity; exactly ONE target-deployment pod in
     up{} over [applied_at, cleared_at] (a restart / replacement creates a new pod name).
-    Returns (problems, record, replaced): replaced is True when the evidence shows a replaced target (an integrity event under
-    observe-only: INVALID + V2 STOP), False for missing or unreadable evidence (the case FAILS)."""
+    Returns (problems, record, replaced): replaced is True when the evidence shows a replaced target (an integrity event:
+    INVALID + V2 STOP), False for missing or unreadable evidence (the case FAILS)."""
     st, ep, svc = plan['episode']['stage_dir'], plan['episode']['episode_id'], plan['target']['service']
     jp = os.path.join(st, 'run', 'journal', ep, actuator + '.json')
     mp = core.manifest_path(plan)
@@ -718,7 +533,7 @@ def target_identity_problems(plan, actuator):
         if (f.get(ph) or {}).get('stop_reason') == 'TARGET_REPLACED':
             rep.append('manifest %s phase stopped TARGET_REPLACED' % ph)
     if not os.path.isfile(view):
-        why.append('the evaluator view %s is missing (required for a catalogue-v2 family: MINOR-2)' % view)
+        why.append('the evaluator view %s is missing (required for a target_identity family: MINOR-2)' % view)
     else:
         try:
             v = core.load(view)
@@ -746,6 +561,12 @@ def target_identity_problems(plan, actuator):
     return why + rep, rec, bool(rep)
 
 
+def catalogue_entry(actuator, action):
+    """The I2 remediation catalogue entry: the Python connector's catalogue (remediation.py v2), the only executor."""
+    from v2 import remediation
+    return '%s %s -> %s' % (remediation.CATALOGUE_VERSION_V2, actuator, action)
+
+
 # ---------------------------------------------------------------- adapters
 
 class FamilyAdapter:
@@ -759,15 +580,13 @@ class FamilyAdapter:
     authority = authority_sha256 = None
     driver_key = None
     target_kind = None
-    provider_opt_in = None      # {'actuator', 'qualify_operator'} for an IMPLEMENTED_UNVERIFIED provider actuator
-    remediation = None          # the expected R-REM-1 decision under mode true
-    catalogue = 'v1'            # CATALOGUES key; restart_workload families run mode true only under 'v2' (observe-only)
-    restart_workload = False    # F07/F08: mode true admitted only under catalogue v2 (mode_basis_problems); refused under v1
+    provider_opt_in = None      # {'actuator', ...} for an IMPLEMENTED_UNVERIFIED provider actuator (the plan and GO name the actuator only)
+    remediation = None          # the declared remediation (I2 only): {action, execute, reason}; no family case runs it
+    target_identity = False     # the sealed target-identity check (the catalogued action would replace the replicas-1 target)
     queue_admission = None      # {'rules': 'K0-K7' | 'R0-R5'}
     needs_topic = False
     seed_grant = None
     scenario = 'E2'
-    holds = ()                  # [{'id', 'kind', 'ref'(, 'record')}]: enforced at authorization (AUTHORIZATION_REQUIRED), never at planning
 
     def refuse_if_unsupported(self):
         if self.refusal:
@@ -794,71 +613,31 @@ class FamilyAdapter:
                 'v2_runtime_and_generator': rev,
                 'note': 'the V1 release binds the configuration template slot only (its Q01 record is a V1_REFERENCE label); the '
                         'governing Q01 record is the frozen I4 contract\'s compiled record; every binary, the runtime image and the world '
-                        'generator are the V2 release %s, and the world is re-judged by its v2-target' % rev[:12]}
+                        'generator are the V2 release %s, and the world is re-judged by its factory-target' % rev[:12]}
 
     def case_ids(self, case, seed, generator_sha):
         def h(kind):
             return 'ep-' + core.sha_bytes(('arena.v2.fo.%s|%s|%s|%d|%s' % (self.code.lower(), kind, case, seed, generator_sha)).encode())[:20]
         return case, h('episode'), h('gate-a')
 
-    def catalogue_problems(self, rel_bin_dir, catalogue=None):
-        """The mode-true rule (release review r1 B-1): a restart_workload family (F07/F08) runs mode true only under catalogue v2 and is
-        refused under v1; catalogue v2 needs a release whose arena-gate carries it (never 2244f550623d) and the pinned basis reviews."""
-        cat = catalogue or self.catalogue
-        why = []
-        if cat not in CATALOGUES:
-            return ['unknown remediation catalogue %r' % cat]
-        if (self.restart_workload or (self.remediation or {}).get('action') == 'restart_workload') and cat != 'v2':  # C2: fail closed on the
-            # remediation action itself, so a family module still declaring an executed restart_workload under v1 is refused, never run
-            why.append('%s mode true under remediation catalogue %s is refused: a restart_workload family runs mode true only under the '
-                       'observe-only catalogue v2 (M-3 review option 1; release review 938618dea665 r1 B-1)' % (self.code, CATALOGUES[cat]['version']))
-        if cat == 'v2':
-            if not release_supports_catalogue_v2(os.path.join(rel_bin_dir, 'arena-gate')):
-                why.append('remediation catalogue v2 is refused on this release: its arena-gate %s does not carry %s / %s (2244f550623d has no '
-                           'catalogue v2; use --release 938618dea665)' % (os.path.join(rel_bin_dir, 'arena-gate'), ENV_CATALOGUE, CATALOGUES['v2']['version']))
-        return why
-
     def requirement_problems(self, plan):
-        """Review r1 MINOR-3: the adapter's own requirements, never the plan's say-so: a provider opt-in, the restart review and the
-        queue admission the family needs must be present in the plan exactly as the adapter declares them."""
+        """Review r1 MINOR-3: the adapter's own requirements, never the plan's say-so: the provider actuator and the queue admission
+        the family needs must be present in the plan exactly as the adapter declares them."""
         if self.code == 'F06':
             return []
         why = []
-        if (self.provider_opt_in or None) != plan.get('provider_opt_in'):
-            why.append('%s provider opt-in %r is not the adapter\'s %r' % (self.code, plan.get('provider_opt_in'), self.provider_opt_in))
-        rc = plan.get('remediation_catalogue') or {}
-        cat = CATALOGUES[self.catalogue]
-        if rc.get('version') != cat['version'] or rc.get('digest') != cat['digest'] or plan.get('remediation_catalogue_digest') != cat['digest']:
-            why.append('%s remediation catalogue %r / digest %r is not the adapter\'s %s %s' % (self.code, rc, plan.get('remediation_catalogue_digest'),
-                                                                                             cat['version'], cat['digest']))
+        if self.provider_plan() != plan.get('provider_opt_in'):
+            why.append('%s provider opt-in %r is not the adapter\'s %r' % (self.code, plan.get('provider_opt_in'), self.provider_plan()))
         if bool(self.queue_admission) != bool(plan.get('queue_admission')) or (self.queue_admission and plan['queue_admission'].get('rules') != self.queue_admission['rules']):
             why.append('%s queue admission %r is not the adapter\'s %r' % (self.code, plan.get('queue_admission'), self.queue_admission))
-        if plan.get('remediation_expectation') != self.remediation:
-            why.append('%s remediation expectation %r is not the adapter\'s %r' % (self.code, plan.get('remediation_expectation'), self.remediation))
+        for k in ('remediation_expectation', 'remediation_catalogue', 'remediation_catalogue_digest'):
+            if k in plan:
+                why.append('%s plan carries %s: no family case runs an executor remediation (the Python connector is the only executor)' % (self.code, k))
         return why
 
-    def verify_authorization_extra(self, a, plan):
-        why = self.requirement_problems(plan)
-        if a.get('family') != self.code or a.get('actuator') != plan['actuator']:
-            why.append('family/actuator %r/%r is not the plan %s/%s' % (a.get('family'), a.get('actuator'), self.code, plan['actuator']))
-        for key, path in (('fo_case_sha256', os.path.join(HERE, 'fo_case.py')), ('adapters_sha256', os.path.join(HERE, 'adapters.py'))):
-            if a.get(key) != core.sha_file(path):
-                why.append('%s %r is not the running %s' % (key, a.get(key), os.path.basename(path)))
-        if a.get('families_sha256') != families_digest():
-            why.append('families_sha256 %r is not the running families/ code %s (families_digest)' % (a.get('families_sha256'), families_digest()))
-        why += self.hold_problems(a)
-        po = plan.get('provider_opt_in')
-        if po and a.get('provider_qualify_operator') != po['qualify_operator']:
-            why.append('provider_qualify_operator %r is not the plan opt-in %r (IMPLEMENTED_UNVERIFIED %s)' % (a.get('provider_qualify_operator'), po['qualify_operator'], po['actuator']))
-        if self.catalogue == 'v2':
-            ck = CATALOGUES['v2']['checker']
-            if a.get('remediation_catalogue') != CATALOGUES['v2']['version']:
-                why.append('remediation_catalogue %r is not %s (the authorization must name catalogue v2)' % (a.get('remediation_catalogue'), CATALOGUES['v2']['version']))
-            if a.get('remediation_check_v2_sha256') != ck[2] or ((plan.get('checks_toolchain') or {}).get(ck[0]) or {}).get('sha256') != ck[2]:
-                why.append('remediation_check_v2_sha256 %r / plan copy is not the pinned %s' % (a.get('remediation_check_v2_sha256'), ck[2]))
-        if why:
-            raise core.Refused('authorization refused: ' + '; '.join(why))
-        return a
+    def provider_plan(self):
+        """The plan's provider opt-in: the actuator only (no named operator, Rule 4)."""
+        return {'actuator': self.provider_opt_in['actuator']} if self.provider_opt_in else None
 
     def conformance_rows(self, plan):
         rows = [{'check': 'guard running-container floor (derived)', 'binding': 'GUARD_FLOOR_RULE (lr-plan runtimeContainers; lr_image_preflight min_running_required)',
@@ -867,22 +646,12 @@ class FamilyAdapter:
                  'status': 'RUN'}]
         po = plan.get('provider_opt_in')
         if po:
-            rows.append({'check': 'provider opt-in (IMPLEMENTED_UNVERIFIED actuator)', 'binding': 'arena-gate qualify ARENA_PROVIDER_QUALIFY_OPERATOR via '
-                         'the Gate-A OPERATOR-GO provider_actuator / provider_qualify_operator (qual driver PROVIDER_OPT_IN step)',
-                         'command': 'gate-a.go writes provider_actuator=%s provider_qualify_operator=%s; the authorization must name the same operator id'
-                         % (po['actuator'], po['qualify_operator']), 'record': os.path.join(plan['episode']['gate_a_dir'], 'config', 'OPERATOR-GO.json'),
+            rows.append({'check': 'provider opt-in (IMPLEMENTED_UNVERIFIED actuator)', 'binding': 'the Gate-A OPERATOR-GO provider_actuator '
+                         '(qual driver PROVIDER_OPT_IN step: the GO binds the actuator; no named operator)',
+                         'command': 'gate-a.go writes provider_actuator=%s' % po['actuator'],
+                         'record': os.path.join(plan['episode']['gate_a_dir'], 'config', 'OPERATOR-GO.json'),
                          'record_sha256': '<produced>', 'status': 'RUN'})
-        if not self.remediation['execute'] and self.catalogue == 'v1':
-            rows.append({'check': 'remediation NOT_SUPPORTED (catalogue none)', 'binding': 'arena.remediation-catalogue.v1 %s -> none; R-REM-1 1c label' % self.actuator,
-                         'command': 'episode.result + remediation-check', 'record': core.manifest_path(plan),
-                         'record_sha256': 'catalogue %s' % plan['remediation_catalogue_digest'], 'status': 'RUN (NOT_SUPPORTED record expected)'})
-        if self.catalogue == 'v2':
-            rows.append({'check': 'remediation observe-only (catalogue v2)', 'binding': 'arena.remediation-catalogue.v2 %s -> restart_workload observe_only; '
-                         'basis: %s %s (NO BLOCKER) + %s (adoption GO)' % (self.actuator, os.path.basename(MODE_TRUE_REVIEW[0]), MODE_TRUE_REVIEW[1][:8],
-                                                                             os.path.basename(ADOPTION_GO)),
-                         'command': 'E2 env %s=%s (Gate-A cleared); episode.result: decision restart_workload execute=false %s, NO_ACTION, no record, no '
-                         'events' % (ENV_CATALOGUE, CATALOGUES['v2']['version'], OBSERVE_ONLY_REASON), 'record': core.manifest_path(plan),
-                         'record_sha256': 'catalogue %s' % plan['remediation_catalogue_digest'], 'status': 'RUN'})
+        if self.target_identity:
             rows.append({'check': 'target identity across the effect window (no TARGET_REPLACED)', 'binding': 'release review 938618dea665 r1 B-1 '
                          'first-case acceptance', 'command': 'fo_case FoLiveRun.h_target_identity (adapters.target_identity_problems)',
                          'record': os.path.join(plan['episode']['stage_dir'], 'run', 'journal'), 'record_sha256': '<produced>', 'status': 'RUN'})
@@ -912,9 +681,9 @@ class FamilyAdapter:
         return out, core.sha_bytes(raw)
 
     def diagplan(self, rel, world, diag_runner=None):
-        """The release nf-diagplan judge of the same world (the slot -> queue topic map); refused unless its world bundle is v2-target's."""
+        """The release world-judge judge of the same world (the slot -> queue topic map); refused unless its world bundle is factory-target's."""
         rt = rel['runtime']
-        argv = [os.path.join(rel['bin_dir'], 'nf-diagplan'), 'judge', world['regime'], world['load_profile'], str(world['seed']), rt['generator_sha'],
+        argv = [os.path.join(rel['bin_dir'], 'world-judge'), 'judge', world['regime'], world['load_profile'], str(world['seed']), rt['generator_sha'],
                 rt['image_repository'], rt['good_digest']]
         env = {'ARENA_MINIO_IMAGE_CONTRACT': 'arena.minio-image.v2', 'PATH': '/usr/bin:/bin'}
         if diag_runner is None:
@@ -923,7 +692,7 @@ class FamilyAdapter:
         else:
             code, out, err = diag_runner(argv, env)
         if code != 0:
-            raise core.Refused('nf-diagplan refused: %s' % err.strip()[:400])
+            raise core.Refused('world-judge refused: %s' % err.strip()[:400])
         return argv, json.loads(out)
 
     @staticmethod
@@ -953,15 +722,17 @@ class FamilyAdapter:
 
     @staticmethod
     def stage_toolchain(mod, tc_dir):
-        """f06_smoke.build_plan's toolchain staging over the family's TOOLCHAIN / CHECK_TOOLS (pins refused on mismatch)."""
+        """f06_smoke.build_plan's toolchain staging over the family's TOOLCHAIN / CHECK_TOOLS (pins refused on mismatch; a
+        None pin, our own source, is measured and recorded)."""
         toolchain, copies, checks_toolchain = {}, {}, {}
         for name, (tool_rel, pin) in mod.TOOLCHAIN.items():
             src = os.path.join(mod.REPO, tool_rel)
-            if mod.sha_file(src) != pin:
+            got = mod.sha_file(src)
+            if pin is not None and got != pin:
                 raise core.Refused('toolchain %s at %s is not the pinned %s' % (name, src, pin))
             dst = os.path.join(tc_dir, os.path.basename(tool_rel))
             copies[dst] = src
-            toolchain[name] = {'path': dst, 'sha256': pin, 'source': src}
+            toolchain[name] = {'path': dst, 'sha256': got, 'source': src}
         for name, rel_path in mod.CHECK_TOOLS.items():
             src = os.path.join(mod.REPO, rel_path)
             dst = os.path.join(tc_dir, os.path.basename(rel_path))
@@ -977,7 +748,7 @@ class FamilyAdapter:
     # ------------------------------------------------------------------ the plan
 
     def build(self, release_root=None, domain_path=None, now=None, template=None, target_runner=None, diag_runner=None, ledger=None,
-              max_candidates=core.MAX_CANDIDATES, sums_sha256=None, catalogue=None, contract=None):
+              max_candidates=core.MAX_CANDIDATES, sums_sha256=None, contract=None):
         mod = self.module()
         template = template or self.template
         rel = mod.release_inputs(release_root or os.path.join(core.RELEASE_ROOT, core.DEFAULT_RELEASE))
@@ -994,9 +765,8 @@ class FamilyAdapter:
             why.append('the judge authority %s is not the pinned %s (template gatea_authority_sha256 %s)' % (self.authority, self.authority_sha256, tq.get('gatea_authority_sha256')))
         if bool(tq.get('provider_opt_in')) != bool(self.provider_opt_in) or tq.get('target_kind') != self.target_kind:
             why.append('the template provider opt-in %r / kind %r is not the adapter\'s %r / %r' % (tq.get('provider_opt_in'), tq.get('target_kind'), bool(self.provider_opt_in), self.target_kind))
-        if self.provider_opt_in and (tgo.get('provider_actuator') != self.actuator or tgo.get('provider_qualify_operator') != self.provider_opt_in['qualify_operator']):
-            why.append('the template Gate-A OPERATOR-GO provider opt-in %r / %r is not %s / %s' % (tgo.get('provider_actuator'), tgo.get('provider_qualify_operator'),
-                                                                                                 self.actuator, self.provider_opt_in['qualify_operator']))
+        if self.provider_opt_in and tgo.get('provider_actuator') != self.actuator:
+            why.append('the template Gate-A OPERATOR-GO provider actuator %r is not %s' % (tgo.get('provider_actuator'), self.actuator))
         if tuple(tep.get('runtime_containers') or ()) != RUNTIME_CONTAINERS or tuple(tgr.get('runtime_containers') or ()) != RUNTIME_CONTAINERS:
             why.append('the template runtime_containers are not %s (the guard floor rule counts exactly these)' % (RUNTIME_CONTAINERS,))
         if why:
@@ -1015,23 +785,12 @@ class FamilyAdapter:
         domain = mod.load_seed_domain(domain_path, revision)
         if domain.get('status') != 'ADOPTED':
             blockers.append('seed domain %s is %s, not ADOPTED: the seed can be derived but not claimed (C-A3-1)' % (domain['domain_id'], domain['status']))
-        if catalogue not in (None, self.catalogue):  # B-1 delta review MINOR-4: --catalogue may only name the adapter's own
-            raise core.Refused('; '.join(['--catalogue %s is not the %s adapter\'s own catalogue %s' % (catalogue, self.code, self.catalogue)]
-                                         + self.catalogue_problems(rel['bin_dir'], catalogue)))
-        why = self.catalogue_problems(rel['bin_dir'])
-        if why:
-            raise core.Refused('; '.join(why))
-        if self.catalogue == 'v2':
-            # MINOR-13 (lead ruling): mode_basis_problems is a LIVE-MODE AUTHORIZATION check (the B-1 review + the catalogue-v2
-            # adoption GO for mode true): it may block a fo-case plan for live mode. It is never an I2 refusal: requirements() records
-            # never refuse because of a hold or this basis (holds are AUTHORIZATION_REQUIRED at the live gate).
-            blockers += mode_basis_problems()
         cref = contract_ref(contract) if contract else None
         if not cref:
             blockers.append('Q01_CONTRACT_MISSING: %s needs a frozen I4 contract (--contract): the governing Q01 record is its compiled record '
                             '(no V1 record is ever used)' % self.code)
-        if not release_supports_q01_contract(os.path.join(rel['bin_dir'], 'v2-q01')):
-            blockers.append('Q01_CONTRACT_UNSUPPORTED_BY_RELEASE: release %s v2-q01 has no -contract (2244f550623d / 938618dea665): '
+        if not release_supports_q01_contract(os.path.join(rel['bin_dir'], 'quiescence-eval')):
+            blockers.append('Q01_CONTRACT_UNSUPPORTED_BY_RELEASE: release %s quiescence-eval has no -contract (2244f550623d / 938618dea665): '
                             'no V1 fallback' % rel['short'])
         if self.queue_admission and not contract:   # the contract-driven queue admission needs the frozen I4 contract
             blockers.append('QUEUE_ADMISSION_CONTRACT: %s needs a frozen I4 contract (--contract) for the contract-driven queue admission; '
@@ -1040,7 +799,7 @@ class FamilyAdapter:
             ledger = mod.seed_ledger(domain)
         k = mod.next_partition(domain, ledger.states() if os.path.exists(ledger.path) else {})
         case = seeds.case_id(domain, k)
-        tool = os.path.join(rel['bin_dir'], 'v2-target')
+        tool = os.path.join(rel['bin_dir'], 'factory-target')
 
         def judge(cand, ep, ga):
             world = dict(tw, seed=cand, generator_sha=generator_sha, arena_image_digest=good_digest, arena_image_repository=repo)
@@ -1050,19 +809,19 @@ class FamilyAdapter:
                                                                                   self.case_ids, self.code)
         tfault = tg['episode']['faults'][self.actuator]
         if tgt.get('actuator_id') != self.actuator or tgt.get('fault_family') != self.family:
-            raise core.Refused('v2-target judged %r / %r, not %s / %s' % (tgt.get('actuator_id'), tgt.get('fault_family'), self.actuator, self.family))
+            raise core.Refused('factory-target judged %r / %r, not %s / %s' % (tgt.get('actuator_id'), tgt.get('fault_family'), self.actuator, self.family))
         if tgt.get('rung') != tfault['params']:
-            raise core.Refused('the template parameters %r are not the authority\'s most severe rung %r (v2-target)' % (tfault['params'], tgt.get('rung')))
+            raise core.Refused('the template parameters %r are not the authority\'s most severe rung %r (factory-target)' % (tfault['params'], tgt.get('rung')))
         first = tgt['first_eligible_target']
         svc, slot = first['service'], first['slot']
         diag = topic = None
         if self.needs_topic:
             dargv, d = self.diagplan(rel, world, diag_runner)
             if d['judgment']['world_bundle_sha256'] != tgt['world_bundle_sha256']:
-                raise core.Refused('nf-diagplan world bundle %s is not the v2-target world %s' % (d['judgment']['world_bundle_sha256'], tgt['world_bundle_sha256']))
+                raise core.Refused('world-judge world bundle %s is not the factory-target world %s' % (d['judgment']['world_bundle_sha256'], tgt['world_bundle_sha256']))
             topic = ((d.get('slots') or {}).get(svc) or {}).get('queues', {}).get(slot)
             if not topic:
-                raise core.Refused('nf-diagplan names no queue topic for %s slot %s' % (svc, slot))
+                raise core.Refused('world-judge names no queue topic for %s slot %s' % (svc, slot))
             diag = {'argv': [os.path.basename(dargv[0])] + dargv[1:], 'world_bundle_sha256': d['judgment']['world_bundle_sha256'], 'topic': topic,
                     'output_sha256': core.sha_bytes(core.enc(d))}
         floor = guard_floor(tgt['service_count'], tep.get('min_running_containers'))
@@ -1096,15 +855,15 @@ class FamilyAdapter:
         bins = binaries
         q = copy.deepcopy(tq)
         q.update(arena_ctl=bins['arena-ctl']['path'], arena_ctl_sha256=bins['arena-ctl']['sha256'], arena_gate=bins['arena-gate']['path'],
-                 arena_gate_sha256=bins['arena-gate']['sha256'], d8lv3_tool=bins['d8lv3-tool']['path'], d8lv3_tool_sha256=bins['d8lv3-tool']['sha256'],
-                 gatea_tool=bins['d8lv2-gatea']['path'], gatea_tool_sha256=bins['d8lv2-gatea']['sha256'], candidate_revision=generator_sha,
+                 arena_gate_sha256=bins['arena-gate']['sha256'], d8lv3_tool=bins['admit-tool']['path'], d8lv3_tool_sha256=bins['admit-tool']['sha256'],
+                 gatea_tool=bins['gatea-tool']['path'], gatea_tool_sha256=bins['gatea-tool']['sha256'], candidate_revision=generator_sha,
                  deploy_args=tgt['gate_a_deploy_args'], evidence_root=gdir, expected_world_bundle_sha256=tgt['world_bundle_sha256'],
                  image_digest=good_digest, image_repository=repo, namespace=gate_ns, operator_go=os.path.join(gdir, 'config', 'OPERATOR-GO.json'),
                  out_dir=os.path.join(gdir, 'qual'), receipt_dir=os.path.join(gdir, 'receipts'), seed=seed, target_deployment=svc,
                  target_ref='target/' + gate_a_id, target_slot=slot,
                  target_fact={'fault_family': self.family, 'service': svc, 'slot': slot, 'expected_rps': first['expected_rps'],
                               'min_caller_timeout_ms': first['min_caller_timeout_ms'], 'worst_call_latency_ms': first['worst_call_latency_ms']},
-                 note='deploy_args = production.EpisodeSpec(...).Args() of the case world under the Gate-A world episode id %s (cmd/v2-target)' % gate_a_id)
+                 note='deploy_args = production.EpisodeSpec(...).Args() of the case world under the Gate-A world episode id %s (cmd/factory-target)' % gate_a_id)
         if topic:
             q['target_topic'] = topic
         q['expected_build_provenance'] = dict(tq['expected_build_provenance'], generator_revision=generator_sha, runtime_revision=generator_sha,
@@ -1115,7 +874,7 @@ class FamilyAdapter:
         # ---- Gate-A RUNNER.json (the template's thresholds unchanged; the guard floor is the world's derived count)
         gr = copy.deepcopy(tgr)
         gpins = {qual_path: core.sha_bytes(qual_bytes)}
-        for x in ('arena-ctl', 'arena-gate', 'd8lv2-gatea', 'd8lv3-tool'):
+        for x in ('arena-ctl', 'arena-gate', 'gatea-tool', 'admit-tool'):
             gpins[bins[x]['path']] = bins[x]['sha256']
         for n in ('guard', self.driver_key, 'runner'):
             gpins[toolchain[n]['path']] = toolchain[n]['sha256']
@@ -1124,7 +883,7 @@ class FamilyAdapter:
                   operator_go=os.path.join(gdir, 'config', 'OPERATOR-GO.json'), state_dir=os.path.join(gdir, 'state'),
                   step='V2-FO-%s-%s-GATE-A' % (self.code, core.SLOT), min_running_containers=floor['value'])
         gr['thresholds'] = dict(tgr['thresholds'], wall_clock_s=wall_clock(tgr['thresholds']['wall_clock_s'], 'gate-a')['value'])
-        gr['experiment_env'] = dict(tgr['experiment_env'], ARENA_FACTORY_V4_CONTEXT='', **{core.REMEDIATION_ENV: '', ENV_CATALOGUE: ''})
+        gr['experiment_env'] = dict(tgr['experiment_env'], ARENA_FACTORY_V4_CONTEXT='', **{core.REMEDIATION_ENV: ''})
         gr['preflight'] = dict(tgr['preflight'], cluster_uid=cluster_uid, file_sha256=gpins)
 
         files = {os.path.join(stage, 'plan', 'targets.json'): core.enc(targets), qual_path: qual_bytes,
@@ -1139,19 +898,14 @@ class FamilyAdapter:
                             'grant_id': self.seed_grant, 'skipped_candidates': skipped, 'ledger': ledger.path,
                             'derivation': 'seeds.derive_seed(v2-fo1, k=%d, c=%d) (template.go seedAt revision 3)' % (k, c_sel)},
             'family_code': self.code, 'family': self.family, 'actuator': self.actuator, 'scenario': self.scenario, 'params': tfault['params'],
-            'factory_auto_remediation': 'true', 'revision': generator_sha,
+            'factory_auto_remediation': 'false', 'revision': generator_sha,
             'cluster': {'kube_context': core.KUBE_CONTEXT, 'cluster_uid': cluster_uid, 'nodes': core.NODES},
             'runtime': {'generator_sha': generator_sha, 'image_repository': repo, 'good_digest': good_digest, 'bad_digest': bad_ref.split('@', 1)[1],
                         'bad_reference': bad_ref, 'recipe_sha256': rt['recipe_sha256'], 'runtime_label': rt['runtime_label'],
                         'image_verify': {'path': iv, 'sha256': core.sha_file(iv) if os.path.isfile(iv) else '<MISSING>'},
                         'nodes_verify': {'path': nv, 'sha256': core.sha_file(nv) if os.path.isfile(nv) else '<MISSING>'}},
             'binaries': binaries, 'plan_tools': plan_tools, 'toolchain': toolchain, 'checks_toolchain': checks_toolchain,
-            'remediation_catalogue_digest': CATALOGUES[self.catalogue]['digest'], 'fo_labels': core.FO_LABELS,
-            'remediation_catalogue': {'version': CATALOGUES[self.catalogue]['version'], 'digest': CATALOGUES[self.catalogue]['digest'],
-                                      'checker': {'path': CATALOGUES[self.catalogue]['checker'][1], 'sha256': CATALOGUES[self.catalogue]['checker'][2]},
-                                      'e2_env': ({ENV_CATALOGUE: CATALOGUES['v2']['version']} if self.catalogue == 'v2' else {}),
-                                      'gate_a_env': {ENV_CATALOGUE: '', core.REMEDIATION_ENV: ''},
-                                      'mode_true_basis': (mode_basis_record() if self.catalogue == 'v2' else None)},
+            'fo_labels': core.FO_LABELS,
             'release': {x: rel[x] for x in ('short', 'root', 'rev', 'manifest_sha256', 'bin_sha256')},
             'release_binding': self.release_binding(revision),
             'judge_authority': {'path': self.authority, 'sha256': self.authority_sha256, 'use': 'contracts, deployment and the %s family rule for '
@@ -1160,22 +914,21 @@ class FamilyAdapter:
                                 'contract': 'frozen I4 contract %s acceptance.tolerances' % cref['contract_id']} if cref else
                                {'path': None, 'sha256': None, 'contract': None}),
             'v1_reference': {'q01': self.v1_q01_reference(), 'governing': False},
-            'provider_opt_in': dict(self.provider_opt_in) if self.provider_opt_in else None,
-            'remediation_expectation': dict(self.remediation), 'guard_floor': floor,
+            'provider_opt_in': self.provider_plan(), 'guard_floor': floor,
             'wall_clock': {'gate-a': wall_clock(tgr['thresholds']['wall_clock_s'], 'gate-a'), 'episode': wall_clock(tep['thresholds']['wall_clock_s'], 'episode')},
             'contract': cref,
             'queue_admission': ({'entry': {'path': os.path.join(core.REPO, QUEUE_ADMISSION_ENTRY), 'evaluator_sha256': evaluator_digest()},
                                  'rules': self.queue_admission['rules'], 'halt_on': list(QUEUE_HALT), 'exit': dict(QUEUE_ADMISSION_EXIT),
                                  'fail': 'recorded: the case FAILED, never imported',
                                  'source': 'the frozen I4 contract (no V1 record, no V1 tool)'} if self.queue_admission else None),
-            'core': {'path': core.__file__, 'sha256': REVIEWED_CORE_SHA, 'use': 'the reviewed f06_smoke bytes, a private module instance per family'},
+            'core': {'path': core.__file__, 'sha256': core.sha_file(core.__file__), 'use': 'the f06_smoke bytes, a private module instance per family'},
             'v2_target': {'argv': argv, 'env': env_note, 'output_sha256': core.sha_bytes(files[os.path.join(sdir, 'V2-TARGET.json')]),
                           'verdict': tgt['verdict'], 'world_bundle_sha256': tgt['world_bundle_sha256'],
                           'materialized_bundle_sha256': tgt['materialized_bundle_sha256'], 'service_count': tgt['service_count'],
                           'target_milli_rps': tgt['target_milli_rps'], 'async_provider': tgt.get('async_provider', ''),
                           'eligible_targets': len(tgt['eligible_targets']), 'order': tgt['order'], 'target_rule': tgt.get('target_rule'), 'rung': tgt.get('rung')},
             'nf_diagplan': diag,
-            'target': dict(first, kind=self.target_kind, topic=topic, selection='FIRST of v2-target eligible_targets (outcome-blind: fixed before any deploy)'),
+            'target': dict(first, kind=self.target_kind, topic=topic, selection='FIRST of factory-target eligible_targets (outcome-blind: fixed before any deploy)'),
             'episode': {'episode_id': episode_id, 'namespace': 'arena-' + episode_id, 'gate_a_episode_id': gate_a_id, 'gate_a_namespace': gate_ns,
                         'smoke_dir': sdir, 'stage_dir': stage, 'gate_a_dir': gdir, 'evaluator_private': os.path.join(sdir, 'evaluator-private', core.SLOT)},
             'template': {'path': template, 'sums_sha256': sums_sha, 'v1_release': self.binding,
@@ -1185,7 +938,7 @@ class FamilyAdapter:
             'changed_fields': changes, 'blockers': blockers,
         }
         plan['changed_fields'] += core.changed_fields('gate-a/config/OPERATOR-GO.json (written at Gate-A start)', tgo,
-                                                      mod.gate_a_go(plan, '<sha256 of the authorization file>', '<authorization operator>',
+                                                      mod.gate_a_go(plan, '<sha256 of the authorization file>', None,
                                                                     plan['files'][os.path.join(gdir, 'config', 'RUNNER.json')]))
         erc = mod.episode_runner_config(plan, '<sha256 of LAUNCH.json>', '<receipt sha>')
         plan['changed_fields'] += core.changed_fields('config/RUNNER.json (episode; written at E2 start)', tep, erc)
@@ -1214,7 +967,8 @@ class FamilyAdapter:
         return why
 
     def live_problems(self, plan, built=None):
-        """Re-checked at plan (F06) and at the live gate: the guard floor of every RUNNER.json; the restart review (F07/F08)."""
+        """Re-checked at plan (F06) and at the live gate: the guard floor and wall clock of every RUNNER.json, the adapter's own
+        requirements; for a family case also its queue admission, its Q01 contract and no executor remediation in either stage."""
         mod = self.module()
         g = os.path.join(plan['episode']['gate_a_dir'], 'config', 'RUNNER.json')
         gr = json.loads(built['files'][g]) if built else core.load(g)
@@ -1223,16 +977,12 @@ class FamilyAdapter:
         why += wall_clock_problems((('gate-a', 'gate-a/config/RUNNER.json', gr), ('episode', 'episode config/RUNNER.json', erc)))
         why += self.requirement_problems(plan)
         if self.code != 'F06':
-            why += self.catalogue_problems(os.path.dirname(plan['binaries']['arena-gate']['path']))
-            if self.catalogue == 'v2':
-                why += mode_basis_problems()
             why += self.queue_admission_problems(plan)
             why += contract_q01_problems(plan)
-            env = erc.get('experiment_env') or {}
-            want = CATALOGUES['v2']['version'] if self.catalogue == 'v2' else None
-            if env.get(ENV_CATALOGUE) != want or (gr.get('experiment_env') or {}).get(ENV_CATALOGUE) != '':
-                why.append('%s catalogue env: E2 %r (want %r), Gate-A %r (want cleared)' % (self.code, env.get(ENV_CATALOGUE), want,
-                                                                                      (gr.get('experiment_env') or {}).get(ENV_CATALOGUE)))
+            for stage, env in (('E2', erc.get('experiment_env') or {}), ('Gate-A', gr.get('experiment_env') or {})):
+                if env.get(core.REMEDIATION_ENV) != '':
+                    why.append('%s %s %s=%r: no executor remediation (the Python connector is the only executor)' % (
+                        self.code, stage, core.REMEDIATION_ENV, env.get(core.REMEDIATION_ENV)))
         return why
 
     # ------------------------------------------------------------------ I2 (plan section B): fault-requirements from the world profile
@@ -1256,28 +1006,21 @@ class FamilyAdapter:
 
     def i2_identity(self):
         """The adapter-declared I2 (fault-requirements.v1) fields of this family: family / name / actuator (families.FAMILIES),
-        remediation (class from the legacy table; action / execute / reason the adapter's expectation; catalogue entry), the provider
-        opt-in, queue quiescence (the queue-admission rules), holds (enforced_at AUTHORIZATION) and the authority reference."""
+        remediation (class from the legacy table; action / execute / reason the adapter's declaration; the connector catalogue entry), the provider
+        opt-in, queue quiescence (the queue-admission rules), holds (always empty: Rule 4) and the authority reference."""
         from v2 import families as table
         fam = table.FAMILIES[self.code]
         rem = dict(self.remediation or {'action': 'none', 'execute': False, 'reason': 'NOT_SUPPORTED'})
-        cat = CATALOGUES.get(getattr(self, 'catalogue', 'v1'), CATALOGUES['v1'])
         remediation = {'class': fam['remediation'], 'action': rem['action'], 'execute': bool(rem['execute']),
-                       'catalogue_entry': '%s %s -> %s' % (cat['version'], self.actuator, rem['action'])}
+                       'catalogue_entry': catalogue_entry(self.actuator, rem['action'])}
         if rem.get('reason'):
             remediation['reason'] = rem['reason']
-        holds = []
-        for h in self.holds:
-            x = {'id': h['id'], 'kind': h.get('kind', 'operator_hold'), 'ref': h.get('ref') or h.get('reason', ''), 'enforced_at': 'AUTHORIZATION'}
-            if h.get('record') and os.path.isfile(h['record']):
-                x['sha256'] = core.sha_file(h['record'])
-            holds.append(x)
         refs = [{'path': self.authority, 'sha256': self.authority_sha256}] if self.authority and self.authority_sha256 else []
         return {'family': self.code, 'name': fam['name'], 'actuator': self.actuator, 'remediation': remediation,
                 'provider_opt_in': dict(self.provider_opt_in) if self.provider_opt_in else None, 'restart_review': False,
                 'quiescence': {'queue': bool(self.queue_admission), 'datastore': False,
                                'rules': self.queue_admission['rules'] if self.queue_admission else None},
-                'holds': holds, 'authority_refs': refs}
+                'holds': [], 'authority_refs': refs}
 
     def i2_record(self, world_profile, **fields):
         """A stamped I2 record for one I1 world profile: the adapter identity (i2_identity), the world and metric-catalogue refs, the
@@ -1308,7 +1051,7 @@ class FamilyAdapter:
 
     def i2_problems(self, req):
         """[] when req validates against the lead's I2 interface (v2.iface.fault, fault-requirements.v1) and carries this adapter's
-        family / actuator and holds (never a refusal for a hold: holds are enforced at authorization); otherwise the reasons."""
+        family / actuator and declares no hold (Rule 4); otherwise the reasons."""
         from v2.iface import fault as i2
         why = list(i2.validate(req))
         if isinstance(req, dict) and req.get('status') == 'REFUSED' and not ((req.get('refusal') or {}).get('numbers')):
@@ -1316,27 +1059,9 @@ class FamilyAdapter:
         if isinstance(req, dict):
             if req.get('family') != self.code or req.get('actuator') != self.actuator:
                 why.append('I2 family / actuator %r / %r is not the adapter\'s %s / %s' % (req.get('family'), req.get('actuator'), self.code, self.actuator))
-            want = sorted(h['id'] for h in self.holds)
-            if sorted(h.get('id') for h in req.get('holds') or []) != want:
-                why.append('I2 holds %r are not the adapter\'s declared holds %r' % ([h.get('id') for h in req.get('holds') or []], want))
-            if req.get('status') == 'REFUSED' and self.holds and any(h['id'] in str((req.get('refusal') or {}).get('reason', '')) for h in self.holds):
-                why.append('I2 refusal names a hold: holds are enforced at authorization (AUTHORIZATION_REQUIRED), never by refusing')
-        return why
-
-    def hold_problems(self, a):
-        """Holds are enforced at AUTHORIZATION: each declared hold must be lifted by the authorization, holds_lifted {hold id:
-        {path, sha256}} naming the lifting record (an operator GO / adopted record), which must exist with that sha256 (and be the
-        hold's own 'record' path when the hold names one). No adapter declares a hold before its family workstream does."""
-        why = []
-        lifted = a.get('holds_lifted') or {}
-        for h in self.holds:
-            x = lifted.get(h['id']) or {}
-            path = x.get('path') if isinstance(x, dict) else None
-            got = core.sha_file(path) if path and os.path.isfile(path) else None
-            if got is None or x.get('sha256') != got or (h.get('record') and path != h['record']):
-                why.append('AUTHORIZATION_REQUIRED: %s hold %s (%s): the authorization must lift it with holds_lifted.%s = {path, sha256} of the '
-                           'lifting record%s (named %r, on disk %s)' % (self.code, h['id'], h.get('ref') or h.get('reason', ''), h['id'],
-                                                                        (' %s' % h['record']) if h.get('record') else '', x or None, got or '<MISSING>'))
+            if req.get('holds'):
+                why.append('I2 holds %r: no family declares a hold (Rule 4: no hold, lift or adoption record)' % (
+                    [h.get('id') for h in req['holds']],))
         return why
 
 def _lr(*p):
@@ -1347,8 +1072,8 @@ NO_Q01 = 'V2-SC-1 r3 section 1 binds a Q01 record only for F05, F06, F09 (C12 v2
 
 
 def families_digest():
-    """sha256 over the families/ package code (each *.py, sorted by name: '<sha256>  <name>' lines): the authorization pin of the
-    family code that runs (adapters.py is now a shim)."""
+    """sha256 over the families/ package code (each *.py, sorted by name: '<sha256>  <name>' lines): a measurement of the family
+    code that runs, recorded where wanted; never an authorization pin (Rule 6)."""
     rows = []
     for name in sorted(os.listdir(PKG)):
         if name.endswith('.py'):

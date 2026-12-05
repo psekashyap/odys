@@ -211,7 +211,7 @@ def load(name, approved=APPROVED, build_root=None):
     return out
 
 
-REQUIRED_BINARIES = ('arena-ctl', 'arena-factory-production', 'arena-gate', 'd8lv2-gatea', 'd8lv3-tool', 'nf-diagplan')
+REQUIRED_BINARIES = ('arena-ctl', 'arena-factory-production', 'arena-gate', 'gatea-tool', 'admit-tool', 'world-judge')
 REQUIRED_HELPERS = ('lr-plan', 'lr-inspect', 'lr-fsv', 'lr-kafka-feasible', 'lr-preseed-go')
 
 

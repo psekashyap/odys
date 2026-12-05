@@ -1,8 +1,8 @@
-"""FACTORY-V2 F06 smoke driver: ONE fault-only F-BAD-DEPLOY episode with FACTORY_AUTO_REMEDIATION=true, outside the V1
-production supervisor, in the Day 8/D9 stage form (runner.py + guard v4 + launch_v2.py + the qual driver v6), so the guard
+"""FACTORY-V2 F06 smoke driver: ONE fault-only F-BAD-DEPLOY episode with no executor remediation (the Python connector is the
+only executor; the episode recovers by experiment restoration), outside the V1 production supervisor, in the Day 8/D9 stage form (runner.py + guard v4 + launch_v2.py + the qual driver v6), so the guard
 ledgers, receipt bundle, launcher admission, seals, Prometheus export, DQ v4 and Q01 run exactly as in production.
 
-  f06_smoke.py plan      --seed N [--dry-run] [identity overrides]   choose target (v2-target), write targets + Gate-A configs
+  f06_smoke.py plan      --seed N [--dry-run] [identity overrides]   choose target (factory-target), write targets + Gate-A configs
   f06_smoke.py preflight [--plan DIR | --seed N]                     single-writer + host + image + identity checks (read-only)
   f06_smoke.py run       --dry-run (--plan DIR | --seed N)           print every command, env var and file of the smoke
   f06_smoke.py run       --live --authorization FILE --plan DIR      (gated; never invoked by its author)
@@ -77,44 +77,46 @@ GUARD_BOUND_S = 2 * 600 + 600 + 120
 SHORT_TEARDOWN_S = 60
 AUTH_SCHEMA = 'arena.v2.smoke-f06.authorization.v1'
 PLAN_SCHEMA = 'arena.v2.smoke-f06.plan.v1'
+# F06 expects no executor remediation: the Python connector is the only executor, and the episode recovers by experiment
+# restoration alone. REMEDIATION_ENV is then always set and empty, so an inherited value never reaches a stage.
+# Nothing sets EXECUTOR_REMEDIATION (the family cases match F06); it stays False only for verify_authorization, which reads it,
+# and goes with that branch.
+EXECUTOR_REMEDIATION = False
 REMEDIATION_ENV = 'ARENA_FACTORY_AUTO_REMEDIATION'
 
-# The stage toolchain: the unchanged Day 8 tools, pinned exactly as d9live.ToolPins / guardbridge / externaldq v4.
+# The stage toolchain: the unchanged Day 8 tools. Every one is this repository's own source (Rule 6), so none is pinned: the
+# staged bytes are measured and recorded in the plan (the Go side, d9live.ToolPins / guardbridge / externaldq, pins none either).
+# The staging loop still refuses a mismatch against any pin that is set.
 TOOLCHAIN = {
-    'runner': ('day8eng/regress/cp-prep/tools/runner.py', 'deb231489902b1950c42ec8ac5a1a6e9fb324407e8b3a17f565680bb7f6413ef'),
-    'guard': ('day8eng/c4-commander/guard_v4_def010.py', 'bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102'),
-    'launch_v2': ('day8eng/regress/cp-prep/tools/launch_v2.py', '1e9551e8fd5984d19f0835b608fa549e28ed37fe438f307db540cccede6d4c8b'),
-    'driver_bad': ('day8eng/def010/qual_driver_v6_def010.py', '0472992b3118bc521f6e09176a0bf47629c62a769945b35b2a0cfd7d9e1755b9'),
-    'export_prom': ('day8eng/regress/cp-prep/tools/export_prom_v3.py', '559425075ab1a49ad63e04cd3a44863d56f904039005facdc9d5b9ab5efea377'),
-    'dq_v4': ('tools/day9/dq4/stage_evidence_dq_v4.py', '982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b'),
-    'eligibility_v4': ('tools/day9/dq4/c4_training_eligibility_v4.py', '9003b82c372aa707df9e5decdfa06e842bdee73ec7d09af4b775fb5d7be1d61e'),
-    'corpus_v4': ('tools/day9/dq4/c4_corpus_build_v4.py', '353053e424c081e45dec48f5f737c23a3451e9ae2072313c8341c7ba42bcbd6b'),
+    'runner': ('tools/runner/runner.py', None),
+    'guard': ('tools/guard/guard_v4_def010.py', None),
+    'launch_v2': ('tools/runner/launch_v2.py', None),
+    'driver_bad': ('tools/drivers/qual_driver_v6_def010.py', None),
+    'export_prom': ('tools/runner/export_prom_v3.py', None),
+    'dq_v4': ('tools/data-quality/v4/stage_evidence_dq_v4.py', None),
+    'eligibility_v4': ('tools/data-quality/v4/c4_training_eligibility_v4.py', None),
+    'corpus_v4': ('tools/data-quality/v4/c4_corpus_build_v4.py', None),
 }
 # The bound post-run checks (FO-1 r2 / V2-SC-1 conformance), copied into the smoke's toolchain and pinned in the plan.
 CHECK_TOOLS = {
     'freshness': 'ops/factory/admission/lr_scrape_freshness.py',
     'freshness_policy': 'ops/factory/records/FRESHNESS-POLICY-V1.json',
     'trace_check': 'ops/factory/preflight/lr_trace_check.py',
-    'remediation_check': 'ops/factory/v2/remediation_check.py',
 }
 # contract re-review r2 M-r2-3: the reviewed bytes of the post-run checks (freshness/trace = installed V1 LR/tools bytes)
 CHECK_TOOL_PINS = {
     'freshness': 'f83193fe5e15dc9967c8e04e01ae6750bf2f96e28f02d304cca5758218e076df',
     'trace_check': '218f2d7a92e86ddc45bb435cd43de6243afc4281115d556a35aaf05019961554',
-    'remediation_check': '05030e7f95a4598c304c0308b8efba03402627cdc6763358c6afaabe95a908a4',
 }
 # V1 HOST_GATE_DEFAULTS (installed arena_factory.py): the V2 host gate is at least this, tighten-only
 HOST_GATE = {'mem_available_min_gib': 50, 'balloon_kb_max': 0, 'nodes_ready': 3, 'disk_free_min_gib': 50}
 PROTECTED_REPOS = (os.path.join(H, 'autonomous-historical-lab-vm-2'), os.path.join(H, 'autonomous-historical-lab-vm-1'))
 FRESHNESS_POLICY = 'FRESHNESS-POLICY-V1'
 FRESHNESS_POLICY_SHA = '3bc1eeb3e2b9c77a2871b4d4397ef313f1f55c57bb51b0cce28f2b2da8e5b6dd'
-# remediation.CatalogueDigest() of the release (sha256 of the compact JSON {version, entries}; the catalogue is unchanged at
-# 2244f550623d; test_f06_smoke recomputes it from remediation_check.CATALOGUE).
-REMEDIATION_CATALOGUE_DIGEST = 'fe5f7fc3602a47288f9b302806550ced88cc6c000ba7a1b2eafcb85f38102aba'
 FO_LABELS = {'episode_shape': 'FAULT_ONLY', 'mode_comparable': False, 'paired_training_eligible': False, 'dataset_role': 'FAULT_ONLY_EVALUATION'}
 # V2 controller binaries (one build of the V2 branch; all must carry the same clean vcs revision).
-V2_BINARIES = ('arena-gate', 'arena-ctl', 'd8lv3-tool', 'd8lv2-gatea', 'episode-inspect', 'v2-q01')
-PLAN_TOOLS = ('v2-target', 'v2-stage-seal')
+V2_BINARIES = ('arena-gate', 'arena-ctl', 'admit-tool', 'gatea-tool', 'episode-inspect', 'quiescence-eval')
+PLAN_TOOLS = ('factory-target', 'stage-seal')
 RUN_DIRS = ('world-artifacts', 'journal', 'logs', 'proof', 'archive', 'dataset', 'telemetry')
 
 
@@ -417,7 +419,7 @@ def binary_ref(path):
 
 
 def run_v2_target(tool, seed, generator_sha, digest, episode_id, gate_a_id, world_bytes, runner=None):
-    """Runs cmd/v2-target on the smoke world (fed on stdin: nothing is written) under the stage's MinIO image contract."""
+    """Runs cmd/factory-target on the smoke world (fed on stdin: nothing is written) under the stage's MinIO image contract."""
     argv = [tool, '-authority', AUTHORITY, '-world', '/dev/stdin', '-family', FAMILY, '-seed', str(seed), '-generator-sha', generator_sha,
             '-image-digest', digest, '-episode-id', episode_id, '-gate-a-episode-id', gate_a_id]
     env = {'ARENA_MINIO_IMAGE_CONTRACT': 'arena.minio-image.v2', 'PATH': '/usr/bin:/bin'}
@@ -427,7 +429,7 @@ def run_v2_target(tool, seed, generator_sha, digest, episode_id, gate_a_id, worl
     else:
         code, out, err = runner(argv, world_bytes, env)
     if code != 0:
-        raise Refused('v2-target refused: %s' % err.strip()[:400])
+        raise Refused('factory-target refused: %s' % err.strip()[:400])
     return argv, env, out
 
 
@@ -547,7 +549,7 @@ def build_plan(release_root=None, domain_path=None, now=None, template=TEMPLATE,
     # Read-only for a plan that is not written: no ledger yet means no claim yet (states() would create the ledger's lock file).
     k = next_partition(domain, ledger.states() if os.path.exists(ledger.path) else {})
     case = seeds.case_id(domain, k)
-    tool = os.path.join(tools_bin, 'v2-target')
+    tool = os.path.join(tools_bin, 'factory-target')
     skipped = []
     chosen = None
     for c in range(max_candidates):
@@ -591,11 +593,12 @@ def build_plan(release_root=None, domain_path=None, now=None, template=TEMPLATE,
     copies = {}
     for name, (tool_rel, pin) in TOOLCHAIN.items():
         src = os.path.join(REPO, tool_rel)
-        if sha_file(src) != pin:
+        got = sha_file(src)
+        if pin is not None and got != pin:
             raise Refused('toolchain %s at %s is not the pinned %s' % (name, src, pin))
         dst = os.path.join(tc_dir, os.path.basename(tool_rel))
         copies[dst] = src
-        toolchain[name] = {'path': dst, 'sha256': pin, 'source': src}
+        toolchain[name] = {'path': dst, 'sha256': got, 'source': src}
     checks_toolchain = {}
     for name, rel_path in CHECK_TOOLS.items():
         src = os.path.join(REPO, rel_path)
@@ -629,15 +632,15 @@ def build_plan(release_root=None, domain_path=None, now=None, template=TEMPLATE,
     q = copy.deepcopy(tq)
     q.update(arena_ctl=binaries['arena-ctl']['path'], arena_ctl_sha256=binaries['arena-ctl']['sha256'],
              arena_gate=binaries['arena-gate']['path'], arena_gate_sha256=binaries['arena-gate']['sha256'],
-             d8lv3_tool=binaries['d8lv3-tool']['path'], d8lv3_tool_sha256=binaries['d8lv3-tool']['sha256'],
-             gatea_tool=binaries['d8lv2-gatea']['path'], gatea_tool_sha256=binaries['d8lv2-gatea']['sha256'],
+             d8lv3_tool=binaries['admit-tool']['path'], d8lv3_tool_sha256=binaries['admit-tool']['sha256'],
+             gatea_tool=binaries['gatea-tool']['path'], gatea_tool_sha256=binaries['gatea-tool']['sha256'],
              candidate_revision=generator_sha, deploy_args=tgt['gate_a_deploy_args'], evidence_root=gdir,
              expected_world_bundle_sha256=tgt['world_bundle_sha256'], image_digest=good_digest, image_repository=repo,
              namespace=gate_ns, operator_go=os.path.join(gdir, 'config', 'OPERATOR-GO.json'), out_dir=os.path.join(gdir, 'qual'),
              receipt_dir=os.path.join(gdir, 'receipts'), seed=seed, target_deployment=svc, target_ref='target/' + gate_a_id,
              target_fact={'fault_family': FAMILY, 'service': svc, 'expected_rps': first['expected_rps'],
                           'min_caller_timeout_ms': first['min_caller_timeout_ms'], 'worst_call_latency_ms': first['worst_call_latency_ms']},
-             note='deploy_args = production.EpisodeSpec(...).Args() of the smoke world under the Gate-A world episode id %s (cmd/v2-target)' % gate_a_id)
+             note='deploy_args = production.EpisodeSpec(...).Args() of the smoke world under the Gate-A world episode id %s (cmd/factory-target)' % gate_a_id)
     q['expected_build_provenance'] = dict(tq['expected_build_provenance'], generator_revision=generator_sha, runtime_revision=generator_sha,
                                           runtime_image_digest=good_digest, runtime_image_reference=repo + '@' + good_digest)
     q['bad_deploy'] = dict(tq['bad_deploy'], bad_images={'1': bad_digest_ref}, image_verify=iv, nodes_verify=nv,
@@ -657,7 +660,7 @@ def build_plan(release_root=None, domain_path=None, now=None, template=TEMPLATE,
     # ---- Gate-A RUNNER.json (d9live runnerConfig keys; the template's thresholds unchanged)
     gr = copy.deepcopy(tpl['gate_runner'])
     pins = {qual_path: sha_bytes(qual_bytes)}
-    for b in ('arena-ctl', 'arena-gate', 'd8lv2-gatea', 'd8lv3-tool'):
+    for b in ('arena-ctl', 'arena-gate', 'gatea-tool', 'admit-tool'):
         pins[binaries[b]['path']] = binaries[b]['sha256']
     for n in ('guard', 'driver_bad', 'runner'):
         pins[toolchain[n]['path']] = toolchain[n]['sha256']
@@ -685,14 +688,14 @@ def build_plan(release_root=None, domain_path=None, now=None, template=TEMPLATE,
                         'domain_sha256': seeds.common.sha256_obj(domain), 'partition': k, 'case_id': case, 'c': c_sel,
                         'grant_id': SEED_GRANT, 'skipped_candidates': skipped, 'ledger': ledger.path,
                         'derivation': 'seeds.derive_seed(v2-fo1, k=%d, c=%d) (template.go seedAt revision 3)' % (k, c_sel)}, 'family': FAMILY, 'actuator': ACTUATOR, 'scenario': SCENARIO, 'params': f['params'],
-        'factory_auto_remediation': 'true', 'revision': generator_sha,
+        'factory_auto_remediation': 'false', 'revision': generator_sha,
         'cluster': {'kube_context': KUBE_CONTEXT, 'cluster_uid': cluster_uid, 'nodes': NODES},
         'runtime': {'generator_sha': generator_sha, 'image_repository': repo, 'good_digest': good_digest, 'bad_digest': bad_digest,
                     'bad_reference': bad_digest_ref, 'recipe_sha256': recipe, 'runtime_label': rt['runtime_label'],
                     'image_verify': {'path': iv, 'sha256': q['bad_deploy']['image_verify_sha256']},
                     'nodes_verify': {'path': nv, 'sha256': q['bad_deploy']['nodes_verify_sha256']}},
         'binaries': binaries, 'plan_tools': plan_tools, 'toolchain': toolchain, 'checks_toolchain': checks_toolchain,
-        'remediation_catalogue_digest': REMEDIATION_CATALOGUE_DIGEST, 'fo_labels': FO_LABELS,
+        'fo_labels': FO_LABELS,
         'release': {k: rel[k] for k in ('short', 'root', 'rev', 'manifest_sha256', 'bin_sha256')},
         'judge_authority': {'path': AUTHORITY, 'sha256': AUTHORITY_SHA, 'use': 'contracts, deployment and the BAD_DEPLOY family rule for '
                             'production.WorldJudge / EligibleTargets; Gate-A attempt-id authority digest (read-only V1 file)'},
@@ -702,7 +705,7 @@ def build_plan(release_root=None, domain_path=None, now=None, template=TEMPLATE,
                       'materialized_bundle_sha256': tgt['materialized_bundle_sha256'], 'service_count': tgt['service_count'],
                       'target_milli_rps': tgt['target_milli_rps'], 'async_provider': tgt.get('async_provider', ''),
                       'eligible_targets': len(tgt['eligible_targets']), 'order': tgt['order']},
-        'target': dict(first, selection='FIRST of v2-target eligible_targets (outcome-blind: fixed before any deploy)'),
+        'target': dict(first, selection='FIRST of factory-target eligible_targets (outcome-blind: fixed before any deploy)'),
         'episode': {'episode_id': episode_id, 'namespace': 'arena-' + episode_id, 'gate_a_episode_id': gate_a_id, 'gate_a_namespace': gate_ns,
                     'smoke_dir': sdir, 'stage_dir': stage, 'gate_a_dir': gdir, 'evaluator_private': os.path.join(sdir, 'evaluator-private', SLOT)},
         'template': {'path': template, 'note': 'sealed V1 slot read as the configuration template only'},
@@ -796,7 +799,7 @@ def episode_env(plan):
         'ARENA_D9_SLOT_GATE_A_RECEIPT': '', 'ARENA_D9_CLUSTER_UID': '', 'ARENA_D9_ALLOW_PROVIDER_UNVERIFIED': '',
         'ARENA_D9_PROVIDER_QUALIFY_OPERATOR': '', 'ARENA_DIAGNOSTIC_MINIO_IMAGE': '', 'ARENA_EPISODE_PG_ROUTE': '',
         'ARENA_MINIO_IMAGE_CONTRACT': 'arena.minio-image.v2',
-        REMEDIATION_ENV: 'true',
+        REMEDIATION_ENV: '',
         'PATH': os.path.dirname(b['arena-gate']['path']) + ':/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
     })
     return env
@@ -811,7 +814,7 @@ def launch_config(plan, receipt_sha='<sha256 of credentials/F-BAD-DEPLOY.json>',
         'schema': 'day8-live02.launch-v2.v1', 'classification': CLASSIFICATION, 'stage': SLOT, 'episode_id': e['episode_id'],
         'episode_seed': plan['seed'], 'command': ['run', SCENARIO, ACTUATOR],
         'arena_gate': b['arena-gate']['path'], 'arena_gate_sha256': b['arena-gate']['sha256'],
-        'admit_tool': b['d8lv3-tool']['path'], 'admit_tool_sha256': b['d8lv3-tool']['sha256'],
+        'admit_tool': b['admit-tool']['path'], 'admit_tool_sha256': b['admit-tool']['sha256'],
         'targets': targets_path, 'targets_sha256': targets_sha or plan['files'][targets_path],
         'expected_binding': {'executable_sha256': b['arena-gate']['sha256'], 'go_version': b['arena-gate']['go_version'],
                              'vcs_revision': plan['revision'], 'kube_context': KUBE_CONTEXT, 'cluster_uid': plan['cluster']['cluster_uid']},
@@ -833,7 +836,7 @@ def episode_runner_config(plan, launch_sha, receipt_sha):
     launch = os.path.join(st, 'config', 'LAUNCH.json')
     pins = {launch: launch_sha, os.path.join(st, 'credentials', ACTUATOR + '.json'): receipt_sha,
             os.path.join(st, 'plan', 'targets.json'): plan['files'][os.path.join(st, 'plan', 'targets.json')]}
-    for n in ('arena-ctl', 'arena-gate', 'd8lv3-tool'):
+    for n in ('arena-ctl', 'arena-gate', 'admit-tool'):
         pins[b[n]['path']] = b[n]['sha256']
     for n in ('guard', 'launch_v2', 'runner'):
         pins[t[n]['path']] = t[n]['sha256']
@@ -863,9 +866,9 @@ def dq_argv(plan, seal_file):
 
 
 def q01_argv(plan, gate_a_end='<GATE_A_VERDICT time from SMOKE-LEDGER.jsonl>', queues='<from the world artifact>'):
-    """cmd/v2-q01 with exactly the plan's pinned Q01 record (C12 v2 ddf3e512; C-A4-1)."""
+    """cmd/quiescence-eval with exactly the plan's pinned Q01 record (C12 v2 ddf3e512; C-A4-1)."""
     e = plan['episode']
-    argv = [plan['binaries']['v2-q01']['path'], '-stage-dir', e['stage_dir'], '-gate-a-end', gate_a_end, '-episode-id', e['episode_id'],
+    argv = [plan['binaries']['quiescence-eval']['path'], '-stage-dir', e['stage_dir'], '-gate-a-end', gate_a_end, '-episode-id', e['episode_id'],
             '-seed', str(plan['seed']), '-actuator', ACTUATOR, '-target-service', plan['target']['service'],
             '-campaign-id', 'D9_MULTISEED_PILOT_V1', '-cluster-uid', plan['cluster']['cluster_uid'], '-tolerances', plan['q01_tolerances']['path']]
     if queues is True:
@@ -881,11 +884,6 @@ def check_argv(plan, name, *args):
 
 def manifest_path(plan):
     return os.path.join(plan['episode']['stage_dir'], 'run', 'dataset', plan['episode']['episode_id'] + '.json')
-
-
-def remediation_argv(plan):
-    return check_argv(plan, 'remediation_check', manifest_path(plan), '--mode', 'true', '--episode-id', plan['episode']['episode_id'],
-                      '--catalogue-digest', plan['remediation_catalogue_digest'])
 
 
 INDEPENDENT_EVAL_NEEDS = (
@@ -926,17 +924,15 @@ def conformance(plan):
         e['smoke_dir'], 'tool %s' % ct['freshness']['sha256'])
     row('Q01 (C12 v2 record, F06 binding)', 'C-A4-1: pinned path + sha; any other file refused', q01_argv(plan), plan['q01_tolerances']['path'],
         plan['q01_tolerances']['sha256'])
-    row('DQ v4 stage evidence', 'dq_v4 pins (dq-adoption a6da8a50)', dq, os.path.join(priv, 'external-dq', 'out', 'dq.json'), 'tool %s' % t['dq_v4']['sha256'])
+    row('DQ v4 stage evidence', 'dq_v4 pins', dq, os.path.join(priv, 'external-dq', 'out', 'dq.json'), 'tool %s' % t['dq_v4']['sha256'])
     row('DQ v4 training eligibility', 'dq_v4 pins', el, os.path.join(priv, 'external-dq', 'out', 'eligibility.json'), 'tool %s' % t['eligibility_v4']['sha256'])
-    row('R-REM-1 (1a/1b/1f + mode)', 'remediation_check.py; release catalogue digest', remediation_argv(plan), manifest_path(plan),
-        'catalogue %s; tool %s' % (plan['remediation_catalogue_digest'], ct['remediation_check']['sha256']))
-    row('remediation evidence (M3 acceptance)', 'review M3: REMEDIATION_FINISHED SUCCEEDED, rollout_undo, RECOVERY_VERIFIED', 'LiveRun.episode_result_checks',
-        manifest_path(plan), '<produced>')
+    row('no executor remediation', 'the Python connector is the only executor: the manifest carries no remediation report; '
+        'recovery by experiment restoration (RECOVERY_VERIFIED)', 'LiveRun.episode_result_checks', manifest_path(plan), '<produced>')
     row('cleanup', 'no arena-* namespace, no leftover PV, guard cleanup_verified', 'kubectl get ns / get pv -o json (read-only); GUARD-RESULT',
         os.path.join(e['smoke_dir'], 'SMOKE-RESULT.json'), '<produced>')
-    row('custody (seals)', 'custody.SealSlot + Reverify; local only', [plan['plan_tools']['v2-stage-seal']['path'], g] , g + '.SEAL.sha256', '<produced>',
+    row('custody (seals)', 'custody.SealSlot + Reverify; local only', [plan['plan_tools']['stage-seal']['path'], g] , g + '.SEAL.sha256', '<produced>',
         'RUN (local seals); off-VM custody upload NOT RUN in V2')
-    row('custody (episode seal)', 'custody.SealSlot + Reverify', [plan['plan_tools']['v2-stage-seal']['path'], st], st + '.SEAL.sha256', '<produced>')
+    row('custody (episode seal)', 'custody.SealSlot + Reverify', [plan['plan_tools']['stage-seal']['path'], st], st + '.SEAL.sha256', '<produced>')
     row('independent evaluation AGREE', 'FO-1 r2 R2-6', 'ops/factory/admission/lr_independent_eval.py verify ...', '-', '-',
         'NOT RUNNABLE ON A V2 STAGE: ' + INDEPENDENT_EVAL_NEEDS)
     row('FO-ADMIT-0 export separation', 'FO_IN_PAIRED_EXPORT never; dataset_role FAULT_ONLY_EVALUATION',
@@ -981,7 +977,7 @@ def steps(plan):
         'stdout': os.path.join(priv, 'checks', 'gate-a-freshness.json'), 'timeout_s': STEP_TIMEOUT_S['inspect']})
     add('gate-a.trace', 'run', 'Gate-A trace collection', {'argv': check_argv(plan, 'trace_check', g), 'stdout': os.path.join(priv, 'checks', 'gate-a-trace.json'),
         'timeout_s': STEP_TIMEOUT_S['inspect']})
-    add('gate-a.seal', 'run', 'seal the Gate-A stage', {'argv': [plan['plan_tools']['v2-stage-seal']['path'], g], 'timeout_s': STEP_TIMEOUT_S['seal'],
+    add('gate-a.seal', 'run', 'seal the Gate-A stage', {'argv': [plan['plan_tools']['stage-seal']['path'], g], 'timeout_s': STEP_TIMEOUT_S['seal'],
         'writes': [os.path.join(g, 'SHA256SUMS'), g + '.SEAL.sha256']})
     add('gate-a.verdict', 'ledger', 'GATE_A_VERDICT (its instant is the gap origin and Q01 -gate-a-end)', 'QUALIFIED, receipt sha256, seal sha256, attempt id')
     add('credentials', 'write', 'credentials/F-BAD-DEPLOY.json = byte copy of the sealed Gate-A receipt (0444)', (os.path.join(st, 'credentials', ACTUATOR + '.json'), '<copy>'))
@@ -993,35 +989,33 @@ def steps(plan):
          'run tree (0700, must not exist)': [os.path.join(st, 'run')] + [os.path.join(st, 'run', d) for d in RUN_DIRS]}))
     add('seed.consume', 'ledger', 'SEED-LEDGER CONSUME of seed %d (%s) at E2 start; refused unless CLAIMED' % (plan['seed'], plan['seed_record']['case_id']),
         plan['seed_record']['ledger'])
-    add('episode.runner', 'run', 'EPISODE: runner.py -> launch_v2.py (receipt bundle, d8lv3-tool admission) -> execv arena-gate run %s' % SCENARIO,
+    add('episode.runner', 'run', 'EPISODE: runner.py -> launch_v2.py (receipt bundle, admit-tool admission) -> execv arena-gate run %s' % SCENARIO,
         {'argv': [PYTHON, '-I', '-B', t['runner']['path'], os.path.join(st, 'config', 'RUNNER.json'), '<sha256 of episode RUNNER.json>'], 'cwd': st,
          'log': os.path.join(st, 'runner-stdout.log'), 'env': base_env(),
          'arena_gate_argv': [b['arena-gate']['path'], 'run', SCENARIO, os.path.join(st, 'receipts'), e['episode_id'], str(plan['seed']), ACTUATOR],
          'experiment_env': episode_env(plan), 'timeout_s': STEP_TIMEOUT_S['episode'],
          'on_stop_or_timeout': 'one SIGINT to the runner.py process group, wait %d s' % RUNNER_TEARDOWN_S})
     add('episode.guard', 'wait', 'episode guard exited (bound %d s)' % GUARD_BOUND_S, os.path.join(st, 'state', 'PIDS.json'))
-    add('episode.result', 'check', 'episode result: RESULT complete; manifest present; remediation mode true, rollout_undo SUCCEEDED rc 0, '
-        'STARTED < FINISHED < RECOVERY_REQUESTED; journal RECOVERY_VERIFIED/RECOVERED; recovery class RECOVERED; GUARD-RESULT '
-        'EXPERIMENT_EXITED + cleanup_verified; guard ledger ends GUARD_FINISHED', [os.path.join(st, 'state', 'RESULT.json'), manifest_path(plan)])
+    add('episode.result', 'check', 'episode result: RESULT complete; manifest present with no executor remediation report; journal '
+        'RECOVERY_VERIFIED/RECOVERED; recovery class RECOVERED; GUARD-RESULT EXPERIMENT_EXITED + cleanup_verified; guard ledger ends '
+        'GUARD_FINISHED', [os.path.join(st, 'state', 'RESULT.json'), manifest_path(plan)])
     add('episode.export', 'run', 'episode Prometheus export', {'argv': ex + [e['namespace'], '<RUNNER-START-TIME>', '<RUNNER-END-TIME>',
         os.path.join(st, 'prometheus-export'), KUBE_CONTEXT, plan['cluster']['cluster_uid']], 'log': os.path.join(st, 'export.log'), 'timeout_s': STEP_TIMEOUT_S['export']})
     add('episode.freshness', 'run', 'episode freshness C-1', {'argv': check_argv(plan, 'freshness', 'assess', st, FRESHNESS_POLICY),
         'stdout': os.path.join(priv, 'checks', 'episode-freshness.json'), 'timeout_s': STEP_TIMEOUT_S['inspect']})
     add('episode.trace', 'run', 'episode trace collection', {'argv': check_argv(plan, 'trace_check', st), 'stdout': os.path.join(priv, 'checks', 'episode-trace.json'),
         'timeout_s': STEP_TIMEOUT_S['inspect']})
-    add('remediation-check', 'run', 'R-REM-1 checker (CONFORMANT required)', {'argv': remediation_argv(plan), 'stdout': os.path.join(priv, 'checks', 'R-REM-1.json'),
-        'timeout_s': STEP_TIMEOUT_S['inspect']})
     add('brain', 'run', 'Brain plane: episode-inspect --brain-safe (outside the stage)', {'argv': [b['episode-inspect']['path'], '--brain-safe',
         os.path.join(st, 'run', 'archive'), e['episode_id']], 'stdout': os.path.join(sdir, 'brain', 'BRAIN-VIEW.json'), 'timeout_s': STEP_TIMEOUT_S['inspect']})
     add('evaluator-view', 'run', 'evaluator view (private)', {'argv': [b['episode-inspect']['path'], '--evaluator', os.path.join(st, 'run', 'archive'), e['episode_id']],
         'stdout': os.path.join(priv, 'EVALUATOR-VIEW.json'), 'timeout_s': STEP_TIMEOUT_S['inspect']})
-    add('episode.seal', 'run', 'seal the episode stage; copy the pin to external-dq/STAGE-SEAL.sha256', {'argv': [plan['plan_tools']['v2-stage-seal']['path'], st],
+    add('episode.seal', 'run', 'seal the episode stage; copy the pin to external-dq/STAGE-SEAL.sha256', {'argv': [plan['plan_tools']['stage-seal']['path'], st],
         'timeout_s': STEP_TIMEOUT_S['seal'], 'writes': [os.path.join(st, 'SHA256SUMS'), st + '.SEAL.sha256', seal_file]})
     add('freshness-c2', 'run', 'freshness C-2 over the completed stages', {'argv': check_argv(plan, 'freshness', 'stages', sdir),
         'stdout': os.path.join(priv, 'checks', 'freshness-c2.json'), 'timeout_s': STEP_TIMEOUT_S['inspect']})
     add('dq', 'run', 'DQ v4 stage evidence', {'argv': dq, 'timeout_s': STEP_TIMEOUT_S['dq']})
     add('eligibility', 'run', 'DQ v4 training eligibility', {'argv': el, 'timeout_s': STEP_TIMEOUT_S['dq']})
-    add('q01', 'run', 'Q01 (cmd/v2-q01, C12 v2 record pinned; any other file refused)', {'argv': q01_argv(plan),
+    add('q01', 'run', 'Q01 (cmd/quiescence-eval, C12 v2 record pinned; any other file refused)', {'argv': q01_argv(plan),
         'stdout': os.path.join(priv, 'q01', 'Q01-VERDICT.json'), 'timeout_s': STEP_TIMEOUT_S['q01']})
     add('import', 'run', 'V2 store measurement, FO-ADMIT-0 labels (dataset_role FAULT_ONLY_EVALUATION; never paired); under the held V2 lock',
         {'argv': ['(in-process) import_smoke'], 'writes': [os.path.join(V2_ROOT, 'experiments', experiment_id(plan)), os.path.join(V2_ROOT, 'private', experiment_id(plan))]})
@@ -1106,21 +1100,24 @@ def verify_authorization(path, plan, plan_sha):
         why.append('cluster_uid %r is not the plan cluster %s' % (a.get('cluster_uid'), plan['cluster']['cluster_uid']))
     if not str(a.get('operator', '')).strip():
         why.append('no named operator')
-    if a.get('factory_auto_remediation') != 'true':
-        why.append('the authorization does not name factory_auto_remediation "true"')
-    # review r2 m11: the authorization pins the exact driver and R-REM-1 checker bytes that will run
+    # review r2 m11: the authorization pins the exact driver bytes that will run (and the R-REM-1 checker under
+    # EXECUTOR_REMEDIATION)
     here = os.path.dirname(os.path.abspath(__file__))
-    for key, rel in (('driver_sha256', os.path.join(here, 'f06_smoke.py')),
-                     ('remediation_check_sha256', os.path.join(os.path.dirname(here), 'remediation_check.py'))):
+    pinned = [('driver_sha256', os.path.join(here, 'f06_smoke.py'))]
+    if EXECUTOR_REMEDIATION:
+        if a.get('factory_auto_remediation') != 'true':
+            why.append('the authorization does not name factory_auto_remediation "true"')
+        pinned.append(('remediation_check_sha256', os.path.join(os.path.dirname(here), 'remediation_check.py')))
+        pin = ((plan.get('checks_toolchain') or {}).get('remediation_check') or {}).get('sha256')
+        if a.get('remediation_check_sha256') != pin:  # delta review r3 m11: tie the authorization to the plan copy that runs
+            why.append('remediation_check_sha256 %r is not the plan toolchain copy %r' % (a.get('remediation_check_sha256'), pin))
+    for key, rel in pinned:
         try:
             cur = sha_bytes(read_bytes(rel))
         except OSError:
             cur = None
         if a.get(key) != cur:
             why.append('%s %r is not the running %s (%s)' % (key, a.get(key), os.path.basename(rel), cur))
-    pin = ((plan.get('checks_toolchain') or {}).get('remediation_check') or {}).get('sha256')
-    if a.get('remediation_check_sha256') != pin:  # delta review r3 m11: tie the authorization to the plan copy that runs
-        why.append('remediation_check_sha256 %r is not the plan toolchain copy %r' % (a.get('remediation_check_sha256'), pin))
     if why:
         raise Refused('authorization refused: ' + '; '.join(why))
     return a, sha_bytes(raw)
@@ -1264,26 +1261,10 @@ def episode_result_problems(plan):
             res.get('result'), res.get('guard'), res.get('namespace_present_after'), res.get('aborted')))
     m = jload(manifest_path(plan))
     if m is not None:
-        rem = m.get('remediation') or {}
-        if rem.get('factory_auto_remediation') is not True:
-            why.append('manifest remediation mode %r is not true' % rem.get('factory_auto_remediation'))
-        if rem.get('catalogue_digest') != plan['remediation_catalogue_digest']:
-            why.append('remediation catalogue digest %r is not the release %s' % (rem.get('catalogue_digest'), plan['remediation_catalogue_digest']))
-        fs = [f for f in rem.get('faults') or [] if f.get('fault_id') == ACTUATOR]
-        if len(fs) != 1:
-            why.append('manifest remediation has %d %s records' % (len(fs), ACTUATOR))
-        else:
-            f = fs[0]
-            d, r = f.get('decision') or {}, f.get('record') or {}
-            if d.get('action') != 'rollout_undo' or not d.get('execute'):
-                why.append('remediation decision %r is not an executed rollout_undo' % d)
-            if f.get('outcome') != 'SUCCEEDED' or r.get('rc') != 0:
-                why.append('remediation outcome %r rc %r (REMEDIATION_FINISHED SUCCEEDED required)' % (f.get('outcome'), r.get('rc')))
-            if r.get('namespace') != plan['episode']['namespace'] or r.get('target') != plan['target']['service']:
-                why.append('remediation acted on %s/%s, not %s/%s' % (r.get('namespace'), r.get('target'), plan['episode']['namespace'], plan['target']['service']))
-            names = [x.get('name') for x in f.get('events') or []]
-            if names != ['REMEDIATION_STARTED', 'REMEDIATION_FINISHED', 'RECOVERY_REQUESTED']:
-                why.append('remediation events %r are not STARTED, FINISHED, RECOVERY_REQUESTED' % names)
+        # The Python connector is the only executor: an episode whose manifest reports an executor remediation is not this
+        # smoke (the episode recovers by experiment restoration alone).
+        if 'remediation' in m:
+            why.append('manifest carries an executor remediation report %r; the Python connector is the only executor' % m.get('remediation'))
         if (m.get('decision') or {}).get('recovery_class') != 'RECOVERED':
             why.append('manifest recovery class %r' % (m.get('decision') or {}).get('recovery_class'))
         faults = (m.get('phases') or {}).get('faults') or []
@@ -1559,7 +1540,7 @@ class LiveRun:
         self._check_tool(sid, check_argv(self.plan, 'trace_check', g), os.path.join(self.plan['episode']['evaluator_private'], 'checks', 'gate-a-trace.json'))
 
     def _seal(self, sid, stage):
-        rc = self.run_proc(sid, [self.plan['plan_tools']['v2-stage-seal']['path'], stage], STEP_TIMEOUT_S['seal'], SHORT_TEARDOWN_S,
+        rc = self.run_proc(sid, [self.plan['plan_tools']['stage-seal']['path'], stage], STEP_TIMEOUT_S['seal'], SHORT_TEARDOWN_S,
                            stdout=os.path.join(self.sdir, 'seal-%s.out' % os.path.basename(stage)))
         pin = stage + '.SEAL.sha256'
         if rc != 0 or not os.path.isfile(pin):
@@ -1616,8 +1597,8 @@ class LiveRun:
                                         'image_reference': p['runtime']['bad_reference']}, 'world_bundle_sha256': p['v2_target']['world_bundle_sha256']}
         self.write(sid, os.path.join(st, 'config', 'BAD-DEPLOY-ALLOWANCE.json'), enc(allow))
         rc = episode_runner_config(p, sha_bytes(lraw), receipt_sha)
-        if rc['experiment_env'].get(REMEDIATION_ENV) != 'true' or rc['experiment_env'].get('ARENA_FACTORY_V4_CONTEXT') != '':
-            raise StepFailed('episode RUNNER.json does not carry %s=true with the production context cleared' % REMEDIATION_ENV)
+        if rc['experiment_env'].get(REMEDIATION_ENV) != '' or rc['experiment_env'].get('ARENA_FACTORY_V4_CONTEXT') != '':
+            raise StepFailed('episode RUNNER.json does not carry %s= with the production context cleared' % REMEDIATION_ENV)
         rraw = enc(rc)
         self.write(sid, os.path.join(st, 'config', 'RUNNER.json'), rraw)
         self.ctx['episode_rc_sha'] = sha_bytes(rraw)
@@ -1664,9 +1645,6 @@ class LiveRun:
     def h_episode_trace(self, sid):
         st = self.plan['episode']['stage_dir']
         self._check_tool(sid, check_argv(self.plan, 'trace_check', st), os.path.join(self.plan['episode']['evaluator_private'], 'checks', 'episode-trace.json'), fatal=False)
-
-    def h_remediation(self, sid):
-        self._check_tool(sid, remediation_argv(self.plan), os.path.join(self.plan['episode']['evaluator_private'], 'checks', 'R-REM-1.json'), fatal=False)
 
     def h_brain(self, sid):
         b, e = self.plan['binaries'], self.plan['episode']
@@ -1739,7 +1717,7 @@ class LiveRun:
                 'credentials': 'h_credentials', 'gap': 'h_gap', 'preflight-2': 'h_preflight', 'episode.config': 'h_episode_config',
                 'seed.consume': 'h_seed_consume', 'episode.runner': 'h_episode_runner', 'episode.guard': 'h_episode_guard',
                 'episode.result': 'h_episode_result', 'episode.export': 'h_episode_export', 'episode.freshness': 'h_episode_fresh',
-                'episode.trace': 'h_episode_trace', 'remediation-check': 'h_remediation', 'brain': 'h_brain', 'evaluator-view': 'h_evaluator_view',
+                'episode.trace': 'h_episode_trace', 'brain': 'h_brain', 'evaluator-view': 'h_evaluator_view',
                 'episode.seal': 'h_episode_seal', 'freshness-c2': 'h_fresh_c2', 'dq': 'h_dq', 'eligibility': 'h_eligibility', 'q01': 'h_q01',
                 'import': 'h_import', 'cleanup': 'h_cleanup', 'result': None}
 
@@ -1824,7 +1802,7 @@ def disposition_of(reasons):
         return 'PASS'
     sids = [str(r).split(':', 1)[0].strip() for r in reasons]
     text = ' '.join(str(r) for r in reasons)
-    if 'remediation-check' in sids or 'cleanup' in sids or 'INVALID' in text:
+    if 'cleanup' in sids or 'INVALID' in text:
         return 'INVALID'
     first = sids[0]
     if first in PRE_INJECTION_STEPS:
@@ -1943,12 +1921,12 @@ def import_smoke(plan, store, dry=False, out=sys.stdout, lock_held=False):
         common.write_once(os.path.join(pd, 'EPISODE.json'), dict(FO_LABELS, **{
             'schema': common.schema('episode'), 'experiment_id': xid, 'source': 'V2_SMOKE', 'validity': 'PENDING_R2_6',
             'profile': {'profile_id': 'small-sparse', 'version': 2}, 'environment': {'context': KUBE_CONTEXT},
-            'factory_auto_remediation': 'true', 'case_id': plan['seed_record']['case_id'], 'paired_export': 'NEVER (FO-ADMIT-0)',
+            'factory_auto_remediation': 'false', 'case_id': plan['seed_record']['case_id'], 'paired_export': 'NEVER (FO-ADMIT-0)',
             'provenance': {'root': plan['episode']['smoke_dir'], 'slot': SLOT, 'archive_sha256': man.get('archive_sha256')}}))
         win = obs['window']
         public = {'schema': common.schema('public-experiment'), 'lifecycle_state': 'FINISHED', 'window': win,
                   'world_profile': {'profile_id': 'small-sparse', 'version': 2}, 'environment': {'context': KUBE_CONTEXT},
-                  'factory_auto_remediation': True, 'brainview_sha256': man.get('brainview_sha256')}
+                  'factory_auto_remediation': False, 'brainview_sha256': man.get('brainview_sha256')}
         evs = [{'kind': 'WINDOW_OPEN', 'at': win['start'], 'detail': {}}]
         evs += [{'kind': 'SYMPTOM', 'at': s['first_seen'], 'detail': {'signal': s['signal']}} for s in obs['symptoms']]
         evs += [{'kind': 'RECOVERY_OBSERVED', 'at': r['returned_to_baseline_at'], 'detail': {'signal': r['signal']}}

@@ -18,7 +18,6 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from v2 import common, factory_episode as fe, family_inputs as fi, preflight as pf  # noqa: E402
-import test_v2_campaign as tc  # noqa: E402
 import test_v2_runner_go as rg  # noqa: E402
 
 REV = 'c' * 40
@@ -97,7 +96,7 @@ class MinIOAndExecutorStatic(PFFixture):
         good = {'verdict': 'ELIGIBLE', 'world_bundle_sha256': 'b' * 64, 'materialized_bundle_sha256': 'e' * 64}
         r, seen = self.static(self.rc, good)
         self.assertEqual(r['status'], pf.VERIFIED, r)
-        self.assertEqual(seen['argv'][0], os.path.join(self.rd, 'bin', 'v2-target'), 'the staged release binary')
+        self.assertEqual(seen['argv'][0], os.path.join(self.rd, 'bin', 'factory-target'), 'the staged release binary')
         for k, v in self.rc['experiment_env'].items():
             self.assertEqual(seen['env'][k], v, 'the executor process env: %s' % k)
         refused = {'verdict': 'DEPLOY_STATIC_ADMISSION_REFUSED', 'detail': 'resolve deployment profile for generated world: '
@@ -198,7 +197,7 @@ class WholePreflightAndRun(PFFixture):
         ref, dig = self.rc['image_reference'], self.rc['image_digest']
 
         def sh(argv, env=None, timeout=None):
-            if argv[0].endswith('v2-target'):
+            if argv[0].endswith('factory-target'):
                 return 0, json.dumps({'verdict': 'ELIGIBLE', 'world_bundle_sha256': fr.WORLD, 'materialized_bundle_sha256': 'e' * 64}), ''
             if argv[:3] == ['docker', 'image', 'inspect']:
                 if docker_denied:
@@ -265,7 +264,7 @@ class WholePreflightAndRun(PFFixture):
         open(os.path.join(self.rd, 'state', 'RUNNER-LEDGER.jsonl'), 'w').close()
         self.assertEqual({c['id']: c for c in self.preflight()['checks']}['plan_unused']['status'], pf.REFUSED)
 
-    def run_fe(self, verdict, basis=None):
+    def run_fe(self, verdict):
         seen = {}
 
         class FakeRun:
@@ -282,11 +281,11 @@ class WholePreflightAndRun(PFFixture):
             orig = fe.admission.admit
 
             def admit(*a, **k):
-                k.update(approved_root=self.root, store=self.root)
+                k.update(store=self.root)
                 return orig(*a, **k)
             with mock.patch.object(fe.admission, 'admit', admit):
-                rec = fe.run(self.store, self.e, self.p, self.spec, self.authz(), self.release, self.policy, self.pp,
-                             os.path.join(self.root, 'lc'), kubectl=object(), preflight_fn=fake_pf, go_basis=basis)
+                rec = fe.run(self.store, self.e, self.p, self.spec, self.release, self.policy, self.pp,
+                             os.path.join(self.root, 'lc'), kubectl=object(), preflight_fn=fake_pf)
         return rec, seen
 
     def test_run_refuses_before_any_go_unless_every_check_is_verified(self):
@@ -300,17 +299,10 @@ class WholePreflightAndRun(PFFixture):
         self.assertEqual(rec['outcome'], 'COMPLETE')
         self.assertTrue(os.path.exists(self.go) and seen['lifecycle'])
 
-    def test_campaign_episodes_take_the_same_preflight_gate(self):
-        basis = rg.CampaignBasis.approval(self)
-        with self.assertRaisesRegex(fe.FactoryEpisodeRefused, 'execution preflight REFUSED'):
-            self.run_fe(pf.REFUSED, basis=basis)
-        self.assertFalse(os.path.lexists(self.go))
-
     def test_cli_is_reachable_and_read_only(self):
         with mock.patch.object(pf, 'run_preflight', return_value={'verdict': pf.REFUSED, 'checks': []}) as m:
             rc = fe.main(['preflight', '--store', self.store, '--environment', self.env_path(), '--policy', self.policy_path(),
-                          '--release-candidate', self.release['candidate_path'], '--release-approval', self.release['approval_rel'],
-                          '--bin-dir', self.release['bin_dir'], '--plan', self.pp])
+                          '--build-manifest', self.release['manifest_path'], '--bin-dir', self.release['bin_dir'], '--plan', self.pp])
         self.assertEqual(rc, 3)
         self.assertTrue(m.called)
 
@@ -325,17 +317,6 @@ class WholePreflightAndRun(PFFixture):
         if not os.path.exists(p):
             common.write_once(p, self.policy, mode=0o644)
         return p
-
-
-class CampaignBlocksOnPreflight(tc.Fixture):
-    def test_preflight_refusal_blocks_the_episode_and_the_campaign_continues_safely(self):
-        self.write_plan([self.item('k1', 'F01'), self.item('k2', 'F03')])
-        self.outcomes['k1'] = fe.FactoryEpisodeRefused('execution preflight REFUSED (no GO written, nothing started): process_scan')
-        st = self.campaign().run()
-        res = {e['key']: e['result'] for e in st['episodes']}
-        self.assertEqual(res['k1'], 'BLOCKED')
-        self.assertEqual(self.ran, ['k1', 'k2'], 'a refused-before-start episode is a clean failure, not an unsafe stop')
-        self.assertEqual(st['status'], 'COMPLETE')
 
 
 import test_v2_factory_route as fr  # noqa: E402  (after the classes: only module constants and helpers are used)

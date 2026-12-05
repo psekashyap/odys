@@ -45,16 +45,13 @@ loads.
                        hook (ADMISSION; the executor hook is CAPABILITY_MISSING) and the runtime retry / non-2xx quiescence screens.
   remediation          catalogue v2: restart_workload is observe_only (a restart replaces the replicas-1 pod holding the intervention
                        -> TARGET_REPLACED -> INVALID); recovery is the intervention's own TTL removal.
-  holds                the operator traffic-risk hold af6da589 is enforced at AUTHORIZATION only (AUTHORIZATION_REQUIRED at the
-                       LIVE_GATE until the authorization names LIFT-F02-MTA-1.json, that record verifies and no void exists).
 """
 import datetime
 import math
-import os
 from statistics import NormalDist
 
 from .. import common
-from ..rules import f02_mta1, lift
+from ..rules import f02_mta1
 from .base import FamilyAdapter, NO_Q01, OBSERVE_ONLY_REASON, core  # noqa: F401
 
 PRODUCER = 'ops/factory/v2/families/f02.py'
@@ -64,7 +61,6 @@ WORLDGEN_EDGE = {                            # arena/internal/worldgen layered_d
     'timeout_ms': (1000, 'worldgen layered_dag.go:157 / generator.go:1017 EdgeSpec TimeoutMs 1000 (per-attempt, downstream.go:341)'),
     'retries': (1, 'worldgen layered_dag.go:158 / generator.go:1018 EdgeSpec RetryCount 1 (downstream.go:315 attempts = retries + 1)'),
     'ops_per_request': (1.0, 'worldgen generator.go:1650-1683: each edge is appended once to Endpoints[0].Calls (one call per request)')}
-HOLD_ID = 'F02-TRAFFIC-RISK-af6da589'
 TARGET_TAG = 'segment.services.'             # I1 rev 1.2 per-service series
 Q = 0.95                                     # the I10 metrics are p95 statistics (target_http_p95_delta_s, ns_http_p95_rel_delta)
 MDE_METRIC, NS_METRIC, EXC_METRIC = 'target_http_p95_delta_s', 'ns_http_p95_rel_delta', 'latency_exceedance_fraction'
@@ -397,39 +393,15 @@ class _World:
 
 class F02Adapter(FamilyAdapter):
     code, family, actuator = 'F02', 'LATENCY_DEGRADATION', 'F-SERVICE-LATENCY'
-    # The fo-case live driver (build / module) stays refused for F02 until a V2 contract binds it. The operator traffic hold is NOT
-    # part of this refusal: it is a hold enforced at authorization (holds below).
+    # The fo-case live driver (build / module) stays refused for F02 until a V2 contract binds it.
     refusal = (NO_Q01 + '; the F02 fo-case live path additionally needs (a) a derived V2 contract compiled from the I2 measures[] '
                '(workstream A; no V1 Q01 record binds F02), (b) the F02-MTA-1 L2 pre-injection admission hook in the executor '
-               '(admission CAPABILITY_MISSING), and (c) a pinned F02 template slot and authority; the traffic-risk hold af6da589 is '
-               'enforced at authorization (holds), not here')
+               '(admission CAPABILITY_MISSING), and (c) a pinned F02 template slot and authority')
     remediation = {'action': 'restart_workload', 'execute': False, 'reason': OBSERVE_ONLY_REASON}
-    catalogue = 'v2'
-    restart_workload = True
-    holds = ({'id': HOLD_ID, 'kind': 'operator_hold', 'record': lift.path_for(None, f02_mta1.LIFT_ID),
-              'ref': 'FINAL-TARGET-140 af6da589 item 6 (AUTONOMY-AUDIT df78d0e8 :101; V2-APPROVAL-DECISION-1 A8): the F02 traffic-risk '
-                     'hold, lifted only by LIFT-F02-MTA-1.json verified by rules/lift with no F02-MTA-1 void record'},)
+    target_identity = True      # the catalogued restart_workload would replace the replicas-1 target: sealed identity check
     amplification_evidence = tuple(V1_BUNDLE['observations'])   # the F02-MTA-1 safety observations (regime-gated by the rule)
     edge_evidence = ()          # I1 1.5 amplification-evidence.v1 records in hand; an edge ref is resolved by content_sha256
     safety = None               # test seam: {'ceilings': ..., 'stress': ...} passed to f02_mta1.derive (it never raises a ceiling)
-    lift_root = None            # test seams: the V2 approved root and the F02-MTA-1 void store (None: the real ones)
-    void_store = None
-
-    # ------------------------------------------------------------------ holds (AUTHORIZATION only)
-
-    def hold_problems(self, a):
-        """The base check (holds_lifted names LIFT-F02-MTA-1.json by path and sha256) plus the hold's own lift rule: the record
-        must verify (rules/lift.verify) and no F02-MTA-1 void record may exist. Every problem is AUTHORIZATION_REQUIRED. Planning
-        (requirements) never calls this."""
-        why = super().hold_problems(a)
-        _, lp = f02_mta1.adoption(self.lift_root)
-        why += ['AUTHORIZATION_REQUIRED: %s hold %s: LIFT-%s does not verify: %s' % (self.code, HOLD_ID, f02_mta1.LIFT_ID, x) for x in lp]
-        vs = f02_mta1.voids(self.void_store)
-        if vs:
-            why.append('AUTHORIZATION_REQUIRED: %s hold %s is re-imposed by %d F02-MTA-1 void record(s) %s' % (
-                self.code, HOLD_ID, len(vs), [os.path.basename(v) for v in vs]))
-        return why
-
     # ------------------------------------------------------------------ I2
 
     def requirements(self, world_profile, measurement=None, overrides=None, *, policy=None):
@@ -573,9 +545,8 @@ class F02Adapter(FamilyAdapter):
                                        'the frozen measured design effect. It is not a claim that every valid fault episode has an alpha '
                                        'false-rejection probability; the baseline-bound non-coverage (one per-check level) is stated '
                                        'separately'} if des else None),
-               'remediation': {'catalogue': 'arena.remediation-catalogue.v2', 'action': 'restart_workload', 'execute': False,
+               'remediation': {'catalogue': 'odys.factory.v2.remediation-catalogue.v2', 'action': 'restart_workload', 'execute': False,
                                'reason': OBSERVE_ONLY_REASON},
-               'holds': [h['id'] for h in self.holds],
                'v1_reference': {'target_http_p95_delta_s': _num(0.24, 'V1_REFERENCE', 'LR/approved/C12/Q01-V2-TOLERANCES.json F02 criterion '
                                                                 '(absolute small-world constant)'),
                                 'latency_ms': _num(600, 'V1_REFERENCE', 'C12 F02 authority rung (the 5 sealed V1 cases)'),
@@ -1099,10 +1070,7 @@ def _screens(des, d):
          'description': 'retry attempts into the target over the effect window above the healthy level mean a timeout fired: the episode is '
                         'INCONCLUSIVE (not a pure latency fault); any V2 E2 with amp > A or a breaching guard tick writes an F02-MTA-1 void'},
         {'id': 'F02-S-NON2XX-QUIESCENCE', 'class': 'QUIESCENCE', 'enforced_at': 'RUNTIME', 'metric': 'target_non2xx_ratio_delta',
-         'description': 'the target non-2xx ratio stays at its baseline through the effect window; a rise is INCONCLUSIVE'},
-        {'id': 'F02-HOLD-AF6DA589', 'class': 'AUTHORIZATION', 'enforced_at': 'LIVE_GATE',
-         'description': 'operator traffic-risk hold %s: AUTHORIZATION_REQUIRED until the authorization names LIFT-F02-MTA-1.json, it verifies '
-                        'under rules/lift and no F02-MTA-1 void exists (never a planning refusal)' % HOLD_ID}]
+         'description': 'the target non-2xx ratio stays at its baseline through the effect window; a rise is INCONCLUSIVE'}]
 
 
 def _bounds(des, d, wp):

@@ -1,4 +1,7 @@
 """F02 Path A: ordinary-E2 F02 (V2-F02:E2/v1) and DC-1 v2 (V2-DC-1:F02>F01/v2) behind the run-level pre-injection gate of
+
+Removed with the lane run control (rules/f02_lane.py): compile_gate (the gate writer), condition / dc1_condition (the lift entries) and projection. Nothing in the Factory called them once the
+approved-campaign runner was gone; F02 runs behind rules/f02_screen.py. The text below is the historical description.
 release candidate af2ad14 (docs/factory-v2/RELEASE-CANDIDATE-PATHA.md section 7; docs/factory-v2/PATHA-CONTROL-PLANE.md).
 
 STATUS: PROPOSED, INERT. Nothing here is adopted, and the release it names is a CANDIDATE, not installed.
@@ -14,14 +17,7 @@ ceiling (E2) or B x A x K x stress >= ceiling (E4/v11, K = worldgen.FailureRetry
   - V2-DC-1:F02>F01/v2 is the E4/v11 causal chain F02 > F01 behind the same gate; it supersedes V2-DC-1:F02>F01/v1 (which
     stays refused) and has its own key family (DC-1v2, planner.COMPOUNDS).
 
-Activation (every condition, re-checked on EVERY call; any problem means INERT and the F02 hold stands):
-  activation()      the operator's LIFT-F02-MTA-1 verifies; its `conditions` carry exactly one entry with path_id PATH_ID
-                    equal to condition() (CONTRACT_SHA256, THIS module's bytes and the gate compiler's module bytes); the
-                    decision file it binds contains DECISION_LINE and D1_DECISION_LINE exactly (each on a line of its own);
-                    the review it binds names CONTRACT_SHA256; and f02_bootstrap.activation() == [] (the amendment).
-  dc1_activation()  activation() == [] AND a second condition (dc1_condition(): DC1_CONTRACT_SHA256) AND DC1_DECISION_LINE and
-                    D2_DECISION_LINE in the decision AND the review names DC1_CONTRACT_SHA256.
-Neither makes anything run: the installed release must implement the gate (release_problem), and the screen comes only from
+No lift, adoption or decision record activates Path A or DC-1 v2 (Rule 4). Nothing here makes anything run: the installed release must implement the gate (release_problem), and the screen comes only from
 the Path A lane (rules/f02_lane.py, its own 5 + 1 bootstrap under this identity: Path B observations do NOT transfer).
 
 What this module never does: set or default A, stress or the ceiling (the screen comes from rules/f02_lane, which takes it
@@ -38,27 +34,27 @@ if __package__ in (None, ''):   # run as a script: python3 -I -B ops/factory/v2/
     __package__ = 'v2.rules'
 
 from .. import common, executor_config as ec, family_inputs as fi
-from . import f02_bootstrap as boot, f02_mta1 as base
+from . import f02_mta1 as base
 
 PATH_ID = 'F02-PATH-A-GATE-1'
 SCENARIO_IDENTITY = 'V2-F02:E2/v1'
 KEY_FAMILY = 'F02A'           # planner candidate keys f02a.N -> experiment ids odys-factory-<uid8>-f02a-f02a-<n>
 PATH_B_IDENTITY = 'V2-F02:E2v8/v1'
 NON_COMPARABLE_WITH = (PATH_B_IDENTITY,)
-# Rebound from af2ad14 to its successor 72427b7 (F02-PATHA-DC1V2-REBIND-72427B7.md): 72427b7 is af2ad14 plus the v2-target /
+# Rebound from af2ad14 to its successor 72427b7 (F02-PATHA-DC1V2-REBIND-72427B7.md): 72427b7 is af2ad14 plus the factory-target /
 # production.WorldJudge world_overrides judge only; arena-gate's gate path, episodeharness, dataset and worldgen are unchanged
-# (`git diff af2ad14 72427b7` touches only cmd/v2-target and internal/factory/production/judge.go). Nothing was ever signed or
+# (`git diff af2ad14 72427b7` touches only cmd/factory-target and internal/factory/production/judge.go). Nothing was ever signed or
 # adopted for Path A / DC-1 v2 on af2ad14, so no approval carries over: the contract sha256s change and need a new decision.
 # Rebound from 72427b7 to the installed f38adc38 (branch factory-catalog-f02-dc1-rebind; catalog.RELEASE_BINDINGS evidence):
 # `git rev-parse <rev>:<path>` is identical at both revisions for arena/cmd/arena-gate/{factoryrun.go 4a3a207d,
 # pre_injection_gate.go 89e15932, factory.go, experiment_v2.go}, arena/internal/episodeharness/{pre_injection_gate.go 435a254b,
 # compound_e4_causal.go d76c3fd6, scenario.go f9d9f532}, arena/internal/dataset/{manifest_gate.go 5025efe3,
-# manifest_causal.go b5b992fd}, arena/internal/{fault, worldgen 3474aeef, factory}. The contract sha256s change: a new
-# LIFT-F02-MTA-1 decision and adoption are required (human only). The 72427b7 records keep their meaning (HISTORICAL_RELEASE).
+# manifest_causal.go b5b992fd}, arena/internal/{fault, worldgen 3474aeef, factory}. The contract sha256s change. The 72427b7
+# records keep their meaning (HISTORICAL_RELEASE).
 # Re-pointed to the consolidated candidate 3f5b8d5f (port branch factory-port-3f5b8d5f): f38adc38 + guard v5 + the Kafka deploy
 # retry; the gate / E2 / E4/v11 / worldgen / fault sources above are object-identical (catalog.RELEASE_BINDINGS). The build facts
 # are family_inputs.CONSOLIDATED_BUILD (PENDING_BUILD until the reviewed post-build commit; every admission refuses meanwhile),
-# so this contract sha256 is final only after the build: the LIFT-F02-MTA-1 re-adoption comes after it.
+# so this contract sha256 is final only after the build.
 RELEASE_REVISION = fi.CONSOLIDATED_REVISION
 RELEASE_ID = fi.CONSOLIDATED_BUILD['release_id']
 CANDIDATE_SHA256 = fi.CONSOLIDATED_BUILD['candidate_sha256']
@@ -103,10 +99,6 @@ CONTRACT = {
                   'DECISION_LINE and D1_DECISION_LINE; its review names this contract sha256',
 }
 CONTRACT_SHA256 = common.sha256_obj(CONTRACT)
-DECISION_LINE = 'ADOPT-F02-PATH: A scenario_identity=%s release=%s contract_sha256=%s' % (SCENARIO_IDENTITY, RELEASE_REVISION,
-                                                                                        CONTRACT_SHA256)
-D1_DECISION_LINE = ('DECIDE-D-1: ACCEPT release=%s gate_floors amplification>=%g stress>=%g raise-only hard-coded in the release'
-                    % (RELEASE_REVISION, ec.GATE_AMPLIFICATION_FLOOR, ec.GATE_STRESS_FLOOR))
 
 DC1_CONTRACT = {
     'compound': DC1_KEY, 'version': 2, 'scenario_identity': DC1_ID, 'supersedes': DC1_SUPERSEDES, 'executor_token': 'E4/v11',
@@ -141,109 +133,11 @@ DC1_CONTRACT = {
                   'and D2_DECISION_LINE; the review names this contract sha256',
 }
 DC1_CONTRACT_SHA256 = common.sha256_obj(DC1_CONTRACT)
-DC1_DECISION_LINE = 'ADOPT-DC-1-GATE: scenario_identity=%s release=%s contract_sha256=%s' % (DC1_ID, RELEASE_REVISION,
-                                                                                           DC1_CONTRACT_SHA256)
-D2_DECISION_LINE = ('DECIDE-D-2: ACCEPT release=%s dc1_rule=B*A*K*stress<ceiling K=worldgen.FailureRetryBound '
-                    'A=path-a-derived-only effect_queue_consumers=excluded max_launches=1 void_if_amp>A*K '
-                    'launch_bound=legacy-only;catalog-budget-when-governed' % RELEASE_REVISION)
-
-
-class PathARefused(ValueError):
-    pass
-
-
-def condition(module_path=MODULE, compiler_path=COMPILER_MODULE):
-    """The lift `conditions` entry adopting Path A (lift.draft(..., conditions=[f02_bootstrap.condition(), condition(),
-    f02_lane.condition(path='A')]))."""
-    return {'path_id': PATH_ID, 'scenario_identity': SCENARIO_IDENTITY, 'contract_sha256': CONTRACT_SHA256,
-            'module': base.lift.ref(module_path), 'gate_compiler': base.lift.ref(compiler_path)}
-
-
-def dc1_condition():
-    """The lift `conditions` entry adopting DC-1 v2 (in addition to condition())."""
-    return {'compound_id': DC1_ID, 'contract_sha256': DC1_CONTRACT_SHA256}
-
-
-def _lift_lines(rec):
-    dec = (rec.get('decision') or {}).get('path')
-    rv = (rec.get('review') or {}).get('path')
-    return (common.read_text(dec).splitlines() if dec and os.path.isfile(dec) else []), (
-        common.read_text(rv) if rv and os.path.isfile(rv) else '')
-
-
-def activation(approved_root, module_path=MODULE, compiler_path=COMPILER_MODULE):
-    """[] when Path A is adopted and binds; otherwise the exact problems (INERT)."""
-    try:
-        rec, p = base.adoption(approved_root)
-        if p:
-            return ['HOLD_IN_FORCE %s: %s' % (base.LIFT_ID, x) for x in p]
-        why = ['bootstrap amendment: %s' % x for x in boot.activation(approved_root)]
-        conds = [c for c in rec.get('conditions') or [] if isinstance(c, dict) and c.get('path_id') == PATH_ID]
-        if len(conds) != 1:
-            return why + ['the verified %s lift carries %d %s condition(s); Path A needs exactly one (the operator decision did '
-                          'not adopt Path A)' % (base.LIFT_ID, len(conds), PATH_ID)]
-        c = conds[0]
-        if c.get('contract_sha256') != CONTRACT_SHA256 or c.get('scenario_identity') != SCENARIO_IDENTITY:
-            why.append('the lift adopts contract %s %s, the installed contract is %s %s (a contract change needs a new review '
-                       'and decision)' % (c.get('scenario_identity'), str(c.get('contract_sha256'))[:12], SCENARIO_IDENTITY,
-                                          CONTRACT_SHA256[:12]))
-        for key, path in (('module', module_path), ('gate_compiler', compiler_path)):
-            ref = c.get(key) or {}
-            if not os.path.isfile(path) or common.sha256_file(path) != ref.get('sha256'):
-                why.append('the %s %s is not the reviewed bytes %s' % (key, path, str(ref.get('sha256'))[:12]))
-        lines, review = _lift_lines(rec)
-        for ln in (DECISION_LINE, D1_DECISION_LINE):
-            if ln not in lines:
-                why.append('the decision file does not contain the exact line %r' % ln)
-        if CONTRACT_SHA256 not in review:
-            why.append('the review does not name the Path A contract sha256 %s' % CONTRACT_SHA256[:12])
-        return why
-    except Exception as e:   # noqa: BLE001 - an unverifiable adoption never activates anything
-        return ['Path A adoption could not be verified: %s: %s (fail closed)' % (type(e).__name__, e)]
-
-
-def dc1_activation(approved_root):
-    """[] when DC-1 v2 is adopted on top of Path A; otherwise the exact problems (DC-1 v2 stays refused)."""
-    why = ['Path A: %s' % x for x in activation(approved_root)]
-    if why:
-        return why
-    try:
-        rec, _ = base.adoption(approved_root)
-        conds = [c for c in rec.get('conditions') or [] if isinstance(c, dict) and c.get('compound_id') == DC1_ID]
-        if len(conds) != 1:
-            return ['the verified %s lift carries %d %s condition(s); DC-1 v2 needs exactly one (decision point D-2 not '
-                    'adopted)' % (base.LIFT_ID, len(conds), DC1_ID)]
-        if conds[0].get('contract_sha256') != DC1_CONTRACT_SHA256:
-            why.append('the lift adopts DC-1 contract %s, the installed one is %s' % (str(conds[0].get('contract_sha256'))[:12],
-                                                                                    DC1_CONTRACT_SHA256[:12]))
-        lines, review = _lift_lines(rec)
-        for ln in (DC1_DECISION_LINE, D2_DECISION_LINE):
-            if ln not in lines:
-                why.append('the decision file does not contain the exact line %r' % ln)
-        if DC1_CONTRACT_SHA256 not in review:
-            why.append('the review does not name the DC-1 v2 contract sha256 %s' % DC1_CONTRACT_SHA256[:12])
-        return why
-    except Exception as e:   # noqa: BLE001
-        return ['DC-1 v2 adoption could not be verified: %s: %s (fail closed)' % (type(e).__name__, e)]
 
 
 def release_problem(revision, token='E2'):
     """None when the release with this source revision implements the gate for token (E2 or E4/v11), else RELEASE_NOT_INSTALLED."""
     return fi.release_gate_problem(token, revision)
-
-
-def compile_gate(screen, out_dir):
-    """Write exactly one canonical GATE_FILE (write-once 0444) for this screen; returns {'path', 'sha256', 'gate'}."""
-    try:
-        doc = ec.pre_injection_gate(screen)
-        path = os.path.join(out_dir, GATE_FILE)
-        os.makedirs(out_dir, exist_ok=True)
-        sha = ec.write_gate(path, doc)
-    except ec.ExecutorConfigError as e:
-        raise PathARefused('pre-injection gate refused: %s' % e)
-    except FileExistsError as e:
-        raise PathARefused('pre-injection gate %s already exists (write once): %s' % (GATE_FILE, e))
-    return {'path': path, 'sha256': sha, 'gate': doc}
 
 
 def gate_problems(ref, screen):
@@ -265,26 +159,11 @@ def gate_problems(ref, screen):
 _EXPERIMENT_KEY = re.compile(r'-(%s)-\1-[0-9]+$' % KEY_FAMILY.lower())
 
 
-def identity_of_experiment_id(experiment_id):
-    """SCENARIO_IDENTITY when an experiment id (planner.experiment_id) names a Path A selection, else None."""
-    return SCENARIO_IDENTITY if _EXPERIMENT_KEY.search(str(experiment_id or '')) else None
-
-
-def projection(rps, scenario='E2', retry_bound=0):
-    """What the planner projects the executor will run under the gate (compared with the Go handoff report)."""
-    return {'scenario_identity': DC1_ID if scenario == 'E4/v11' else SCENARIO_IDENTITY, 'executor_token': scenario,
-            'scenario_version': 11 if scenario == 'E4/v11' else 4, 'front_door': {'mechanism': 'steady', 'judged_rps': rps},
-            'gate_schema': ec.GATE_SCHEMA, 'retry_bound': retry_bound,
-            'timeline_s': {'E2': 960, 'E4/v11': 1080}[scenario], 'cleanup_s': 300}
-
-
 def main(argv):
     import json
     if argv[:1] == ['rule']:
-        print(json.dumps({'contract': CONTRACT, 'contract_sha256': CONTRACT_SHA256, 'decision_line': DECISION_LINE,
-                          'd1_decision_line': D1_DECISION_LINE, 'dc1_contract': DC1_CONTRACT,
-                          'dc1_contract_sha256': DC1_CONTRACT_SHA256, 'dc1_decision_line': DC1_DECISION_LINE,
-                          'd2_decision_line': D2_DECISION_LINE, 'module_sha256': common.sha256_file(MODULE),
+        print(json.dumps({'contract': CONTRACT, 'contract_sha256': CONTRACT_SHA256, 'dc1_contract': DC1_CONTRACT,
+                          'dc1_contract_sha256': DC1_CONTRACT_SHA256, 'module_sha256': common.sha256_file(MODULE),
                           'gate_compiler_sha256': common.sha256_file(COMPILER_MODULE)}, indent=1, sort_keys=True))
         return 0
     print(__doc__)

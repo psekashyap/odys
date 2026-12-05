@@ -9,6 +9,7 @@ byte copies of the pilot authorities and the C12 v2 / C13 v3 Q01 records (same s
 seed domain and ledger come from test_f06_smoke.Env.
 """
 import copy
+import inspect
 import io
 import json
 import os
@@ -31,40 +32,6 @@ TPL = {c: os.path.join(FIX, 'templates', c) for c in ('F05', 'F07', 'F08', 'F09'
 SLOT = {'redis': 'd0', 'minio': 'd0', 'kafka': 'q0', 'rabbitmq': 'q0'}
 RUNNABLE = ('F05', 'F07', 'F08', 'F09')
 
-
-
-# C2 (merge of factory-v2-adapters 27b09e8 onto the C0 split): the family-module part of that reviewed delta is a REQUEST to the
-# family owners (families/f07.py C-F07, families/f08.py C-F08), not applied by the Family Lead. Until each owner lands it, these
-# tests run the adapters with exactly the requested class data (27b09e8 F07Adapter / F08Adapter). Outside the tests an un-updated
-# f07/f08 module is REFUSED (base catalogue_problems fails closed on an executed restart_workload under catalogue v1). Delete an
-# entry when its module carries it (test_c2_requests_still_pending lists what is outstanding).
-C2_REQUESTS = {
-    'F07': {'remediation': {'action': 'restart_workload', 'execute': False, 'reason': A.OBSERVE_ONLY_REASON}, 'catalogue': 'v2', 'restart_workload': True},
-    'F08': {'remediation': {'action': 'restart_workload', 'execute': False, 'reason': A.OBSERVE_ONLY_REASON}, 'catalogue': 'v2', 'restart_workload': True},
-}
-_C2_PATCHES = []
-
-
-def setUpModule():
-    for code, attrs in C2_REQUESTS.items():
-        cls = type(A.ADAPTERS[code])
-        for k, v in attrs.items():
-            if getattr(cls, k, None) != v:
-                p = mock.patch.object(cls, k, v)
-                p.start()
-                _C2_PATCHES.append((code, k, p))
-
-
-def tearDownModule():
-    while _C2_PATCHES:
-        _C2_PATCHES.pop()[2].stop()
-
-
-class TestC2Requests(unittest.TestCase):
-    def test_c2_requests_still_pending(self):
-        """Not a failure: the outstanding family-owner requests of the C2 merge (empty once f07.py / f08.py carry them)."""
-        pending = sorted('%s.%s' % (c, k) for c, k, _ in _C2_PATCHES)
-        self.assertTrue(set(pending) <= {'%s.%s' % (c, k) for c, a in C2_REQUESTS.items() for k in a}, pending)
 
 
 class patch_a:
@@ -103,17 +70,17 @@ def fake_target(code, seed, eligible=2, milli=900, verdict='ELIGIBLE', service_c
 
 
 class FamEnv(T.Env):
-    """test_f06_smoke.Env plus nf-diagplan in the fake release, fixture authorities / Q01 records and a reports dir."""
+    """test_f06_smoke.Env plus world-judge in the fake release, fixture authorities / Q01 records and a reports dir."""
 
     def setUp(self):
         super().setUp()
         bin_dir = os.path.join(self.rel, 'out-a', 'bin')
-        p = os.path.join(bin_dir, 'nf-diagplan')
+        p = os.path.join(bin_dir, 'world-judge')
         with open(p, 'wb') as fh:
-            fh.write(T.go_blob() + b'nf-diagplan')
+            fh.write(T.go_blob() + b'world-judge')
         man_path = os.path.join(self.rel, 'RELEASE-MANIFEST.json')
         man = f.load(man_path)
-        man['binaries_sha256']['nf-diagplan'] = f.sha_file(p)
+        man['binaries_sha256']['world-judge'] = f.sha_file(p)
         with open(os.path.join(self.rel, 'out-a', 'SHA256-bin.txt'), 'w') as fh:
             for b, h in man['binaries_sha256'].items():
                 fh.write('%s  %s\n' % (h, b))
@@ -132,44 +99,11 @@ class FamEnv(T.Env):
             x.start()
         os.makedirs(os.path.join(self.v2, 'reports'))
         self.diag_calls = []
-        # the fake release is an r2-like one (its arena-gate carries catalogue v2); rel_v1 is a 2244f-like copy without it
+        # rel_v1 is a 2244f-like copy: its quiescence-eval has no -contract
         import shutil
         self.rel_v1 = os.path.join(self.v2, 'release', 'fake-v1')
         shutil.copytree(self.rel, self.rel_v1)
-        self.set_bin(self.rel, 'arena-gate', T.go_blob() + b'arena-gate ' + b' '.join(A.CATALOGUE_V2_MARKERS))
-        self.set_bin(self.rel, 'v2-q01', T.go_blob() + b'v2-q01 -contract ' + A.Q01_CONTRACT_MARKER)   # an r3-like v2-q01 (-contract)
-        # the mode-true basis (B-1 delta review MAJOR-1): (a) a NO BLOCKER delta review pinned by sha, (b) the r4 A3 adoption GO
-        self.real_basis = (A.MODE_TRUE_REVIEW, A.ADOPTION_GO, A.ADOPTION_RECORD)
-        os.makedirs(os.path.join(self.v2, 'approved'))
-        rp = os.path.join(self.v2, 'reports', 'REVIEW-FO-CASE-B1-CATALOGUE-V2-c7e5c0e.md')
-        with open(rp, 'w') as fh:
-            fh.write('VERDICT: NO BLOCKER\n\n# delta review\n')
-        rv = (rp, f.sha_file(rp), 'delta review')
-        go, rec = os.path.join(self.v2, 'approved', 'GO-ADOPT-V2-SC-1-r4.json'), os.path.join(self.v2, 'approved', 'V2-SC-1-r4.md')
-        for x in (patch_a('MODE_TRUE_REVIEW', rv), patch_a('ADOPTION_GO', go), patch_a('ADOPTION_RECORD', rec)):
-            x.start()
-            self.more.append(x)
-        self.adopt()
-
-    def adopt(self, **over):
-        """Write the r4 record and its A3 GO (0444), as the operator-approved adoption would; over replaces GO fields."""
-        rec, go = A.ADOPTION_RECORD, A.ADOPTION_GO
-        for path in (rec, go):
-            if os.path.exists(path):
-                os.chmod(path, 0o644)
-                os.remove(path)
-        with open(rec, 'w') as fh:
-            fh.write('# V2-SC-1 r4 (adopted)\nA3: catalogue v2 observe-only\n')
-        os.chmod(rec, 0o444)
-        g = {'schema': A.ADOPTION_SCHEMA, 'go': A.ADOPTION_GO_ID, 'approved_by': 'P Operator', 'nature': 'OPERATOR',
-             'decisions': {'A3': {'adopt': 'remediation catalogue v2', 'record': {'path': rec, 'sha256': f.sha_file(rec)},
-                                  'remediation_catalogue': {'version': A.CATALOGUES['v2']['version'], 'digest': A.CATALOGUES['v2']['digest']}}},
-             'reviews': [{'path': A.MODE_TRUE_REVIEW[0], 'sha256': A.MODE_TRUE_REVIEW[1]}]}
-        g.update(over)
-        with open(go, 'w') as fh:
-            json.dump(g, fh)
-        os.chmod(go, 0o444)
-
+        self.set_bin(self.rel, 'quiescence-eval', T.go_blob() + b'quiescence-eval -contract ' + A.Q01_CONTRACT_MARKER)   # an r3-like quiescence-eval (-contract)
     def ledger_for(self, rev):
         from v2 import seeds
         return seeds.Ledger(self.v2, seeds.candidate_domain(generator_sha256=rev), {'ranges': [], 'seeds': {}})
@@ -196,7 +130,7 @@ class FamEnv(T.Env):
         super().tearDown()
 
     def review(self, *a):
-        pass  # the restart-review file gate is gone (release review 938618dea665 r1 B-1): mode true for F07/F08 = catalogue v2 only
+        pass  # no review, adoption or mode-true record gates a family case (Rule 4)
 
     def frunner(self, code, fn=None):
         def run(argv, stdin, env):
@@ -226,12 +160,12 @@ class FamEnv(T.Env):
                 json.dump(common.stamp(c), fh)
         return path
 
-    def fbuild(self, code, fn=None, template=None, sums=None, release=None, catalogue=None, contract='auto'):
+    def fbuild(self, code, fn=None, template=None, sums=None, release=None, contract='auto'):
         tpl = template or TPL[code]
         if contract == 'auto':
             contract = self.contract_file()   # every fo-case family: the governing Q01 record is the contract's
         return A.ADAPTERS[code].build(release_root=release or self.rel, domain_path=self.domain_path, now='2026-11-03T00:00:00Z', template=tpl,
-                                      target_runner=self.frunner(code, fn), diag_runner=self.diag, ledger=self.ledger, catalogue=catalogue,
+                                      target_runner=self.frunner(code, fn), diag_runner=self.diag, ledger=self.ledger,
                                       sums_sha256=sums or f.sha_file(os.path.join(tpl, 'SHA256SUMS')), contract=contract)
 
 
@@ -240,29 +174,21 @@ def M(code):
 
 
 class TestRegistry(unittest.TestCase):
-    def test_every_family_has_an_adapter_and_f01_f04_holds_are_at_authorization(self):
-        """F01-F04: no blanket NO_Q01 planning refusal; each family's hold / standard is declared and enforced at AUTHORIZATION
-        (AUTHORIZATION_REQUIRED). A family without a fo-case live path yet refuses the fo-case plan with that executor reason."""
+    def test_every_family_has_an_adapter_and_none_declares_a_hold(self):
+        """F01-F04: no blanket NO_Q01 planning refusal and no hold (Rule 4: no hold, lift or adoption record). A family without a
+        fo-case live path yet refuses the fo-case plan with that executor reason."""
         self.assertEqual(sorted(A.ADAPTERS), ['F0%d' % i for i in range(1, 10)])
-        legacy = {'F01': 'PV-F01V-1', 'F02': 'af6da589', 'F03': 'U123', 'F04': 'never qualified'}
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'tests', 'families'))
+        import worlds as W
         for c in ('F01', 'F02', 'F03', 'F04'):
             ad = A.ADAPTERS[c]
             if ad.refusal:
                 with self.assertRaises(f.Refused):
                     ad.build()
-            if ad.holds:  # a delivered family module: the hold, never a planning refusal
-                why = ad.hold_problems({})
-                self.assertGreaterEqual(len(why), len(ad.holds), c)
-                for h in ad.holds:
-                    self.assertTrue(any(h['id'] in x for x in why), (c, h['id']))
-                self.assertTrue(all(x.startswith('AUTHORIZATION_REQUIRED') for x in why), c)
-                sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'tests', 'families'))
-                import worlds as W
-                rec = ad.requirements(W.world_profile('small'), W.world_measurement('small'), W.world_overrides('small'))
-                self.assertIn(rec['status'], ('REQUIREMENTS', 'REFUSED'), c)  # planning yields I2; the hold is never the refusal
-                self.assertEqual([h['id'] for h in rec['holds']], [h['id'] for h in ad.holds], c)
-            else:  # not yet delivered: today's legacy refusal text
-                self.assertIn(legacy[c], ad.refusal, c)
+            self.assertFalse(hasattr(ad, 'holds') or hasattr(ad, 'hold_problems'), c)
+            rec = ad.requirements(W.world_profile('small'), W.world_measurement('small'), W.world_overrides('small'))
+            self.assertIn(rec['status'], ('REQUIREMENTS', 'REFUSED'), c)
+            self.assertEqual(rec['holds'], [], c)
         for c in ('F05', 'F06', 'F07', 'F08', 'F09'):
             self.assertIsNone(A.ADAPTERS[c].refusal)
 
@@ -280,22 +206,22 @@ class TestRegistry(unittest.TestCase):
         for c in ('C12', 'C13'):
             self.assertEqual(f.sha_file(os.path.join(FIX, 'q01', c + '.json')), A.BINDINGS[c]['q01']['sha256'])
 
-    def test_remediation_expectations_follow_the_catalogue(self):
+    def test_declared_remediation_follows_the_catalogue_and_nothing_executes_it(self):
+        # The declared remediation is I2 data only: no family case runs an executor remediation (the Python connector is the only
+        # executor), so no adapter carries a catalogue, a mode-true rule or an adoption basis.
+        for name in ('CATALOGUES', 'ENV_CATALOGUE', 'MODE_TRUE_REVIEW', 'ADOPTION_GO', 'ADOPTION_RECORD', 'mode_basis_problems',
+                     'mode_basis_record', 'release_supports_catalogue_v2', 'generic_result_problems'):
+            self.assertFalse(hasattr(A, name), name)
         for c in ('F05', 'F06', 'F07', 'F08', 'F09'):
             ad = A.ADAPTERS[c]
             self.assertEqual(ad.remediation['action'], remediation_check.CATALOGUE[ad.actuator], c)
-            self.assertEqual(ad.restart_workload, ad.remediation['action'] == 'restart_workload')
-            self.assertEqual(ad.catalogue, 'v2' if ad.restart_workload else 'v1', c)
-            if ad.catalogue == 'v2':  # observe-only under v2 (remediation_check_v2.OBSERVE_ONLY)
+            self.assertFalse(any(hasattr(ad, x) for x in ('catalogue', 'restart_workload', 'catalogue_problems', 'verify_authorization_extra')), c)
+            self.assertEqual(ad.target_identity, ad.remediation['action'] == 'restart_workload', c)
+            if ad.target_identity:  # observe-only in the connector's catalogue v2
                 self.assertIn(ad.actuator, rcv2.OBSERVE_ONLY[rcv2.CATALOGUE_VERSION_V2])
                 self.assertEqual(ad.remediation, {'action': 'restart_workload', 'execute': False, 'reason': rcv2.OBSERVE_ONLY_REASON})
             else:
                 self.assertEqual(ad.remediation['execute'], ad.remediation['action'] == 'rollout_undo')
-        self.assertEqual(f.sha_file(os.path.join(os.path.dirname(os.path.dirname(f.__file__)), 'remediation_check_v2.py')), A.CATALOGUES['v2']['checker'][2])
-        self.assertEqual(A.CATALOGUES['v1']['digest'], f.REMEDIATION_CATALOGUE_DIGEST)
-        b = json.dumps({'version': rcv2.CATALOGUE_VERSION_V2, 'entries': [dict({'actuator_id': k, 'action': v}, **({'observe_only': True} if k in rcv2.OBSERVE_ONLY[rcv2.CATALOGUE_VERSION_V2] else {}))
-                                                                           for k, v in sorted(rcv2.CATALOGUE.items())]}, separators=(',', ':')).encode()
-        self.assertEqual(f.sha_bytes(b), A.CATALOGUES['v2']['digest'])
 
     def test_provider_queue_and_driver_data(self):
         self.assertIsNone(A.ADAPTERS['F05'].provider_opt_in)
@@ -303,8 +229,9 @@ class TestRegistry(unittest.TestCase):
             self.assertEqual(A.ADAPTERS[c].provider_opt_in, {'actuator': A.ADAPTERS[c].actuator, 'qualify_operator': 'p-operator'})
         self.assertEqual({c: (A.ADAPTERS[c].queue_admission or {}).get('rules') for c in RUNNABLE},
                          {'F05': None, 'F07': 'K0-K7', 'F08': 'R0-R5', 'F09': None})
-        for key, (rel, pin) in A.GATE_A_DRIVERS.items():
-            self.assertEqual(f.sha_file(os.path.join(f.REPO, rel)), pin, key)
+        for key, (rel, pin) in A.GATE_A_DRIVERS.items():   # our own source: measured when staged, never pinned (Rule 6)
+            self.assertIsNone(pin, key)
+            self.assertTrue(os.path.isfile(os.path.join(f.REPO, rel)), key)
         self.assertEqual(f.sha_file(os.path.join(f.REPO, A.QUEUE_EFFECT_TOOL)), A.QUEUE_EFFECT_SHA)
         for c in RUNNABLE:
             self.assertEqual(f.sha_file(os.path.join(FIX, 'authority', c + '.json')), A.ADAPTERS[c].authority_sha256)
@@ -360,7 +287,9 @@ class TestPlans(FamEnv):
         checks = {r['check']: r for r in p['conformance']}
         self.assertIn('Q01 (contract-compiled record, F05 binding)', checks)
         self.assertEqual(checks['F07/F08 queue admission']['status'], 'NOT_APPLICABLE (F05)')
-        self.assertIn('NOT_SUPPORTED', checks['remediation NOT_SUPPORTED (catalogue none)']['status'])
+        self.assertIn('no executor remediation', checks)
+        self.assertFalse([c for c in checks if c.startswith('R-REM-1') or c.startswith('remediation ')])
+        self.assertEqual(p['factory_auto_remediation'], 'false')
         self.assertNotIn('provider opt-in (IMPLEMENTED_UNVERIFIED actuator)', checks)
         self.assertEqual(M('F05').gate_a_go(p, 'a', 'o', 'r')['step'], 'V2-FO-F05-S000001-GATE-A')
         self.assertNotIn('provider_actuator', M('F05').gate_a_go(p, 'a', 'o', 'r'))
@@ -374,12 +303,14 @@ class TestPlans(FamEnv):
         p = self.fbuild('F09')['plan']
         self.assertEqual(p['blockers'], [])
         go = M('F09').gate_a_go(p, 'a', 'o', 'r')
-        self.assertEqual((go['provider_actuator'], go['provider_qualify_operator']), ('F-MINIO-LATENCY', 'p-operator'))
+        self.assertEqual(go['provider_actuator'], 'F-MINIO-LATENCY')
+        self.assertNotIn('provider_qualify_operator', go)   # no named operator (Rule 4)
+        self.assertEqual(p['provider_opt_in'], {'actuator': 'F-MINIO-LATENCY'})
         rc = M('F09').episode_runner_config(p, 'l', 'r')
         self.assertEqual(rc['min_running_containers'], 21)
         self.assertNotIn('bad_deploy_allow', rc)
         self.assertEqual(rc['experiment_env']['ARENA_D9_ALLOW_PROVIDER_UNVERIFIED'], '')  # no production context in the V2 stage form
-        self.assertEqual(rc['experiment_env'][f.REMEDIATION_ENV], 'true')
+        self.assertEqual(rc['experiment_env'][f.REMEDIATION_ENV], '')
         self.assertEqual(M('F09').launch_config(p)['roots'][0], {'actuator': 'F-MINIO-LATENCY', 'kind': 'minio', 'service': 'svc-007', 'slot': 'd0',
                                                          'params': {'latency_ms': 300}})
         checks = {r['check'] for r in p['conformance']}
@@ -397,12 +328,12 @@ class TestPlans(FamEnv):
         self.assertTrue(A.ADAPTERS['F07'].queue_admission_problems(dict(p, contract=dict(p['contract'], sha256='0' * 64))))
         self.assertEqual(A.ADAPTERS['F05'].queue_admission_problems(self.fbuild('F05')['plan']), [])
 
-    def test_f07_plan_catalogue_v2_topic_and_queue_admission(self):
+    def test_f07_plan_topic_target_identity_and_queue_admission(self):
         b = self.fbuild('F07')
         p = b['plan']
         self.assertEqual(p['blockers'], [])
-        self.assertEqual((p['remediation_catalogue']['version'], p['remediation_catalogue_digest']), ('arena.remediation-catalogue.v2', A.CATALOGUES['v2']['digest']))
-        self.assertEqual(p['remediation_expectation'], {'action': 'restart_workload', 'execute': False, 'reason': 'OBSERVE_ONLY_EVIDENCE_PRESERVING'})
+        for k in ('remediation_catalogue', 'remediation_catalogue_digest', 'remediation_expectation'):
+            self.assertNotIn(k, p)   # no executor remediation, as for F06
         self.assertEqual(p['target']['topic'], 'queue-009')
         self.assertEqual(len(self.diag_calls), 1)
         self.assertNotEqual(p['q01_tolerances']['sha256'], A.BINDINGS['C13']['q01']['sha256'])
@@ -418,96 +349,53 @@ class TestPlans(FamEnv):
         self.assertNotIn('queue_effect', p['checks_toolchain'])
         self.assertEqual(p['queue_admission']['entry']['evaluator_sha256'], A.evaluator_digest())
         self.assertEqual(p['contract']['sha256'], f.sha_file(p['contract']['path']))
-        rr = [x for x in mod.steps(p) if x[0] == 'remediation-check'][0][3]['argv']
-        self.assertTrue(rr[3].endswith('/remediation_check_v2.py'))
-        self.assertEqual(rr[rr.index('--catalogue-version') + 1], 'arena.remediation-catalogue.v2')
-        self.assertEqual(rr[rr.index('--catalogue-digest') + 1], A.CATALOGUES['v2']['digest'])
-        self.assertEqual(p['checks_toolchain']['remediation_check_v2']['sha256'], A.CATALOGUES['v2']['checker'][2])
-        self.assertEqual(p['checks_toolchain']['remediation_check']['sha256'], A.CATALOGUES['v1']['checker'][2])  # the reviewed v1 copy stays pinned
+        self.assertNotIn('remediation-check', steps)
+        self.assertFalse([k for k in p['checks_toolchain'] if k.startswith('remediation_check')])
         checks = {r['check']: r for r in p['conformance']}
-        for c in ('F07/F08 queue admission', 'R-REM-1 v2 (1a/1b/1f + observe-only + mode)', 'remediation observe-only (catalogue v2)',
-                  'target identity across the effect window (no TARGET_REPLACED)'):
+        for c in ('F07/F08 queue admission', 'target identity across the effect window (no TARGET_REPLACED)', 'no executor remediation'):
             self.assertEqual(checks[c]['status'], 'RUN', c)
+        self.assertFalse([c for c in checks if 'R-REM-1' in c or 'catalogue' in c])
         files = {k[len(p['episode']['smoke_dir']) + 1:]: json.loads(v) for k, v in b['files'].items()}
         self.assertEqual(files['episodes/S000001/plan/targets.json']['targets']['target/s000001']['topic'], 'queue-009')
         self.assertEqual(files['episodes/S000001/gate-a/config/QUAL-DRIVER.json']['target_topic'], 'queue-009')
 
-    def test_catalogue_env_is_e2_only_and_gate_a_clears_it(self):
-        for c, want in (('F07', 'arena.remediation-catalogue.v2'), ('F08', 'arena.remediation-catalogue.v2'), ('F05', None), ('F09', None)):
+    def test_no_executor_remediation_in_either_stage(self):
+        for c in RUNNABLE:
             b = self.fbuild(c)
             p = b['plan']
             g = json.loads(b['files'][os.path.join(p['episode']['gate_a_dir'], 'config', 'RUNNER.json')])
-            self.assertEqual((g['experiment_env'][A.ENV_CATALOGUE], g['experiment_env'][f.REMEDIATION_ENV]), ('', ''), c)
             e = M(c).episode_runner_config(p, 'l', 'r')['experiment_env']
-            self.assertEqual((e.get(A.ENV_CATALOGUE), e[f.REMEDIATION_ENV]), (want, 'true'), c)
+            self.assertEqual((g['experiment_env'][f.REMEDIATION_ENV], e[f.REMEDIATION_ENV]), ('', ''), c)
+            self.assertNotIn('ARENA_FACTORY_REMEDIATION_CATALOGUE', e, c)
             self.assertEqual(A.ADAPTERS[c].live_problems(p, b), [], c)
+            for k in ('remediation_catalogue', 'remediation_expectation'):   # a plan that still carries one is refused at the gate
+                self.assertTrue(A.ADAPTERS[c].live_problems(dict(p, **{k: {}}), b), (c, k))
         mod = M('F07')
         p = self.fbuild('F07')['plan']
         orig = mod.episode_runner_config
         with mock.patch.object(mod, 'episode_runner_config', lambda pl, a, r: dict(orig(pl, a, r), experiment_env={f.REMEDIATION_ENV: 'true'})):
             with mock.patch.object(A.ADAPTERS['F07'], 'module', lambda: mod):
-                self.assertTrue(any('catalogue env' in x for x in A.ADAPTERS['F07'].live_problems(p, self.fbuild('F07'))))
+                self.assertTrue(any('no executor remediation' in x for x in A.ADAPTERS['F07'].live_problems(p, self.fbuild('F07'))))
 
-    def test_mode_true_refused_under_v1_and_on_a_release_without_v2(self):
+    def test_no_catalogue_release_or_mode_true_basis_gates_a_family(self):
+        # Rule 4: no adoption GO, review or mode-true basis; a release is not refused for lacking a remediation catalogue
+        self.assertNotIn('catalogue', inspect.signature(A.FamilyAdapter.build).parameters)
         for c in ('F07', 'F08'):
-            with self.assertRaises(f.Refused) as cm:
-                self.fbuild(c, catalogue='v1')
-            self.assertIn('refused: a restart_workload family runs mode true only under the observe-only catalogue v2', str(cm.exception))
-            with self.assertRaises(f.Refused) as cm:
-                self.fbuild(c, release=self.rel_v1)
-            self.assertIn('catalogue v2 is refused on this release', str(cm.exception))
-        self.assertEqual(self.fbuild('F05', release=self.rel_v1)['plan']['remediation_catalogue']['version'], 'arena.remediation-catalogue.v1')
-        with self.assertRaises(f.Refused) as cm:  # MINOR-4: --catalogue may only name the adapter's own
-            self.fbuild('F05', catalogue='v2')
-        self.assertIn("is not the F05 adapter's own catalogue v1", str(cm.exception))
-        self.assertFalse(A.release_supports_catalogue_v2(os.path.join(self.rel_v1, 'out-a', 'bin', 'arena-gate')))
-        self.assertTrue(A.release_supports_catalogue_v2(os.path.join(self.rel, 'out-a', 'bin', 'arena-gate')))
-
-    def test_mode_true_basis_needs_the_no_blocker_review_and_the_r4_adoption_go(self):
-        self.assertEqual(self.fbuild('F07')['plan']['blockers'], [])
-        rec = self.fbuild('F08')['plan']['remediation_catalogue']['mode_true_basis']
-        self.assertEqual((rec['problems'], rec['adoption_go']['present'], [c['pinned_sha256'][:8] for c in rec['context']]), ([], True, ['f6d3953e', '86342c35']))
-        cases = {
-            'GO missing': lambda: (os.chmod(A.ADOPTION_GO, 0o644), os.remove(A.ADOPTION_GO)),
-            'GO writable': lambda: os.chmod(A.ADOPTION_GO, 0o644),
-            'wrong go id': lambda: self.adopt(go='ADOPT-V2-SC-1-r3'),
-            'no operator': lambda: self.adopt(approved_by=' '),
-            'review not named': lambda: self.adopt(reviews=[]),
-            'v1 catalogue': lambda: self.adopt(decisions={'A3': {'record': {'path': A.ADOPTION_RECORD, 'sha256': f.sha_file(A.ADOPTION_RECORD)},
-                                                                 'remediation_catalogue': {'version': A.CATALOGUES['v1']['version'], 'digest': A.CATALOGUES['v1']['digest']}}}),
-            'record sha': lambda: self.adopt(decisions={'A3': {'record': {'path': A.ADOPTION_RECORD, 'sha256': '0' * 64},
-                                                               'remediation_catalogue': {'version': A.CATALOGUES['v2']['version'], 'digest': A.CATALOGUES['v2']['digest']}}}),
-        }
-        for name, mutate in cases.items():
-            self.adopt()
-            mutate()
-            b = self.fbuild('F07')['plan']['blockers']
-            self.assertTrue(any('mode-true basis (b)' in x for x in b), (name, b))
-            with self.assertRaises(f.Refused, msg=name):
-                M('F07').write_plan(self.fbuild('F07'), self.ledger)
-        self.adopt()
-        with open(A.MODE_TRUE_REVIEW[0], 'w') as fh:  # (a) a BLOCKER review (or any other bytes) is not the basis
-            fh.write('VERDICT: BLOCKER\n')
-        self.assertTrue(any('mode-true basis (a)' in x for x in self.fbuild('F07')['plan']['blockers']))
-        with patch_a('MODE_TRUE_REVIEW', (A.MODE_TRUE_REVIEW[0], f.sha_file(A.MODE_TRUE_REVIEW[0]), 'x')):
-            self.assertTrue(any('first line' in x for x in self.fbuild('F07')['plan']['blockers']))
-        self.assertEqual(self.fbuild('F05')['plan']['blockers'], [])  # v1 families do not depend on it
+            p = self.fbuild(c, release=self.rel_v1)['plan']
+            self.assertFalse([x for x in p['blockers'] if 'catalogue' in x or 'mode-true' in x or 'adopt' in x], (c, p['blockers']))
+            self.assertEqual(self.fbuild(c)['plan']['blockers'], [], c)
 
     @unittest.skipUnless(os.path.isdir(os.path.join(f.RELEASE_ROOT, '938618dea665')) and os.path.isdir(A.ADAPTERS['F07'].template), 'r2 release / V1 templates absent')
     def test_plan_against_the_r2_release_dir(self):
-        """The real r2 release (938618dea665): its v2-target / nf-diagplan, read-only; the real 2244f release refuses catalogue v2."""
+        """The real r2 release (938618dea665): its factory-target / world-judge, read-only."""
         with patch_a('BINDINGS', A.BINDINGS), mock.patch.object(A.ADAPTERS['F07'], 'authority', A.F07Adapter.authority):
-            with patch_a('MODE_TRUE_REVIEW', self.real_basis[0]), patch_a('ADOPTION_GO', self.real_basis[1]), \
-                    patch_a('ADOPTION_RECORD', self.real_basis[2]):
-                b = A.ADAPTERS['F07'].build(release_root=os.path.join(f.RELEASE_ROOT, '938618dea665'), now='2026-11-04T00:00:00Z', ledger=self.ledger_for('938618dea665860309261555e15a1c6b92525725'))
-                p = b['plan']
-                self.assertEqual((p['revision'], p['remediation_catalogue']['version']), ('938618dea665860309261555e15a1c6b92525725', 'arena.remediation-catalogue.v2'))
-                self.assertEqual(p['guard_floor']['value'], p['v2_target']['service_count'] + 2)
-                self.assertTrue(p['target']['topic'])
-                if not os.path.isfile(self.real_basis[1]):  # today: catalogue v2 not adopted -> a blocker (plan not writable)
-                    self.assertTrue(any('catalogue v2 is not adopted' in x for x in p['blockers']))
-                with self.assertRaises(f.Refused):
-                    A.ADAPTERS['F07'].build(release_root=os.path.join(f.RELEASE_ROOT, '2244f550623d'), ledger=self.ledger_for('2244f550623df01d5323721e8373bb21c92ad8f6'))
+            b = A.ADAPTERS['F07'].build(release_root=os.path.join(f.RELEASE_ROOT, '938618dea665'), now='2026-11-04T00:00:00Z', ledger=self.ledger_for('938618dea665860309261555e15a1c6b92525725'))
+            p = b['plan']
+            self.assertEqual(p['revision'], '938618dea665860309261555e15a1c6b92525725')
+            self.assertNotIn('remediation_catalogue', p)
+            self.assertEqual(p['guard_floor']['value'], p['v2_target']['service_count'] + 2)
+            self.assertTrue(p['target']['topic'])
+            self.assertFalse([x for x in p['blockers'] if 'adopt' in x or 'mode-true' in x])
 
     def test_f07_topic_bundle_mismatch_refuses(self):
         self.diag = lambda argv, env: (0, json.dumps({'judgment': {'world_bundle_sha256': 'e' * 64}, 'slots': {}}), '')
@@ -521,14 +409,14 @@ class TestPlans(FamEnv):
         self.assertEqual(p['queue_admission']['rules'], 'R0-R5')
         self.assertIsNone(p['target']['topic'])
         self.assertEqual(self.diag_calls, [])
-        self.assertEqual(p['remediation_expectation'], {'action': 'restart_workload', 'execute': False, 'reason': 'OBSERVE_ONLY_EVIDENCE_PRESERVING'})
-        self.assertEqual(p['remediation_catalogue']['version'], 'arena.remediation-catalogue.v2')
+        for k in ('remediation_catalogue', 'remediation_catalogue_digest', 'remediation_expectation'):
+            self.assertNotIn(k, p)
 
     def test_guard_floor_is_derived_applied_and_refused_when_different(self):
         b = self.fbuild('F09', fn=lambda seed: fake_target('F09', seed, service_count=31))
         p = b['plan']
         self.assertEqual((p['guard_floor']['value'], p['guard_floor']['provenance'], p['guard_floor']['v1_template_value']), (33, 'DERIVED', 18))
-        self.assertEqual(p['guard_floor']['inputs']['service_count'], {'value': 31, 'provenance': 'MEASURED', 'source': 'release v2-target service_count of the plan world'})
+        self.assertEqual(p['guard_floor']['inputs']['service_count'], {'value': 31, 'provenance': 'MEASURED', 'source': 'release factory-target service_count of the plan world'})
         g = os.path.join(p['episode']['gate_a_dir'], 'config', 'RUNNER.json')
         self.assertEqual(json.loads(b['files'][g])['min_running_containers'], 33)
         self.assertEqual(M('F09').episode_runner_config(p, 'l', 'r')['min_running_containers'], 33)
@@ -563,15 +451,14 @@ class TestPlans(FamEnv):
         p7 = self.fbuild('F07')['plan']
         ad7 = A.ADAPTERS['F07']
         self.assertEqual(ad7.requirement_problems(p7), [])
-        for k in ('remediation_catalogue', 'provider_opt_in', 'queue_admission'):
+        for k in ('provider_opt_in', 'queue_admission'):
             self.assertTrue(ad7.requirement_problems(dict(p7, **{k: None})), k)
+        self.assertTrue(ad7.requirement_problems(dict(p7, provider_opt_in=dict(p7['provider_opt_in'], qualify_operator='p-operator'))))
         p9 = self.fbuild('F09')['plan']
         self.assertTrue(A.ADAPTERS['F09'].requirement_problems(dict(p9, queue_admission=p7['queue_admission'])))
         self.assertTrue(A.ADAPTERS['F09'].requirement_problems(dict(p9, remediation_expectation={'action': 'restart_workload', 'execute': True})))
-        self.assertTrue(A.ADAPTERS['F09'].requirement_problems(dict(p9, remediation_catalogue=p7['remediation_catalogue'])))
-        self.assertTrue(ad7.requirement_problems(dict(p7, remediation_expectation={'action': 'restart_workload', 'execute': True})))
-        with self.assertRaises(f.Refused):
-            ad7.verify_authorization_extra({'family': 'F07', 'actuator': p7['actuator']}, dict(p7, remediation_catalogue=None))
+        self.assertTrue(ad7.requirement_problems(dict(p7, remediation_catalogue={'version': 'arena.remediation-catalogue.v2'})))
+        self.assertFalse(hasattr(ad7, 'verify_authorization_extra'))   # the gate re-checks requirement_problems in live_problems
 
     def test_two_plans_claim_p00_then_p01_and_a_stale_plan_is_refused(self):
         b5 = self.fbuild('F05')
@@ -621,7 +508,8 @@ class TestPlans(FamEnv):
             self.assertEqual(len(ids), len(set(ids)))
             H = FC.live_class(mod, A.ADAPTERS[c]).HANDLERS
             self.assertTrue(set(ids) <= set(H), c)
-            self.assertEqual(set(H) - set(ids), ({x for x, on in (('queue-admission', p['queue_admission']), ('target-identity', p['remediation_catalogue']['version'].endswith('v2'))) if not on}), c)
+            self.assertEqual(set(H) - set(ids), ({x for x, on in (('queue-admission', p['queue_admission']), ('target-identity', A.ADAPTERS[c].target_identity)) if not on}), c)
+            self.assertNotIn('remediation-check', H, c)
 
     def test_f06_adapter_is_the_reviewed_build_plan_and_checks_the_floor(self):
         fn = lambda seed: dict(T.fake_target(seed), service_count=19)  # noqa: E731  (19 services + 2 = the template's 21)
@@ -639,18 +527,14 @@ class TestPlans(FamEnv):
             A.ADAPTERS['F06'].build(release_root=self.rel, domain_path=self.domain_path, template=T.TEMPLATE, target_runner=self.runner(), ledger=self.ledger)
         self.assertIn('needs an f06_smoke edit', str(cm.exception))
 
-    def test_reviewed_core_is_pinned(self):
-        self.assertEqual(f.sha_file(f.__file__), A.REVIEWED_CORE_SHA)
+    def test_each_family_gets_a_private_core_and_no_source_pin(self):
+        self.assertFalse(hasattr(A, 'REVIEWED_CORE_SHA'), 'Rule 6: no hash pin of our own source')
         mod = M('F07')
         self.assertIsNot(mod, f)
         self.assertEqual((mod.ACTUATOR, mod.Q01_TOLERANCES_SHA, mod.SEED_GRANT), ('F-KAFKA-CONSUMER-SLOWDOWN', None, 'v2-fo-f07-1'))   # bound per plan
         self.assertEqual((f.ACTUATOR, f.Q01_TOLERANCES_SHA, f.SEED_GRANT), ('F-BAD-DEPLOY', 'ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b', 'v2-smoke-f06-1'))
         self.assertIs(mod.Refused, f.Refused)
-        with patch_a('REVIEWED_CORE_SHA', '0' * 64):
-            with self.assertRaises(f.Refused):
-                M('F05')
-            with self.assertRaises(f.Refused):
-                A.ADAPTERS['F06'].module()
+        self.assertIs(A.ADAPTERS['F06'].module(), f)
 
     def test_dry_run_prints_the_family_and_writes_nothing(self):
         self.review()
@@ -661,11 +545,13 @@ class TestPlans(FamEnv):
         FC.print_family(p, out)
         self.assertEqual(before, sorted(os.walk(self.v2)))
         t = out.getvalue()
-        for want in ('F07 FAULT-ONLY CASE DRY RUN', 'guard floor: min_running_containers 21 (DERIVED', 'qual_driver_v6_kafka.py', '-target-slot q0', 'queue-admission RUN', 'provider_qualify_operator=p-operator',
-                     'OBSERVE_ONLY_EVIDENCE_PRESERVING', 'remediation_check_v2.py', 'arena.remediation-catalogue.v2', 'target-identity CHECK',
+        for want in ('F07 FAULT-ONLY CASE DRY RUN', 'guard floor: min_running_containers 21 (DERIVED', 'qual_driver_v6_kafka.py', '-target-slot q0', 'queue-admission RUN',
+                     'provider_actuator=F-KAFKA-CONSUMER-SLOWDOWN', 'remediation: none in the episode', 'target-identity CHECK',
                      'contract-compiled', '-contract-sha256', 'topic queue-009', 'credentials/F-KAFKA-CONSUMER-SLOWDOWN.json'):
             self.assertIn(want, t)
-        self.assertNotIn('BAD-DEPLOY-ALLOWANCE', t)
+        self.assertIn('provider_qualify_operator\n      v1 "p-operator"\n      v2 "<absent>"', t)   # the V1 template's operator is dropped
+        for unwanted in ('BAD-DEPLOY-ALLOWANCE', 'provider_qualify_operator=', 'remediation_check', 'remediation-catalogue', 'mode true', 'adoption GO'):
+            self.assertNotIn(unwanted, t)
 
 
 class TestLive(FamEnv):
@@ -708,18 +594,12 @@ class TestLive(FamEnv):
                 'binding': {'build': {'executable_sha256': p['binaries']['arena-gate']['sha256'], 'vcs_revision': T.REV, 'vcs_modified': False},
                             'environment': {'kube_context': f.KUBE_CONTEXT, 'cluster_uid': p['cluster']['cluster_uid']}}})
             return
-        rem = p['remediation_expectation']
-        if rem['execute']:
-            fr = {'fault_id': act, 'decision': {'action': rem['action'], 'execute': True}, 'outcome': 'SUCCEEDED',
-                  'record': {'rc': 0, 'namespace': e['namespace'], 'target': p['target']['service']},
-                  'events': [{'name': 'REMEDIATION_STARTED'}, {'name': 'REMEDIATION_FINISHED'}, {'name': 'RECOVERY_REQUESTED'}]}
-        else:
-            fr = {'fault_id': act, 'decision': {'action': rem['action'], 'execute': False, 'reason': rem['reason']}, 'outcome': 'NO_ACTION'}
-        fr = self.overrides.get('remediation', fr)
         ph = {'fault_id': act, 'applied_at': '2027-01-15T08:10:00Z', 'cleared_at': '2027-01-15T08:20:00Z', 'recovery': {'criterion': 'RECOVERED',
               'stop_reason': 'RECOVERY_ESTABLISHED'}, 'effect': {'stop_reason': self.overrides.get('effect_stop', 'EFFECT_ESTABLISHED')}}
-        self.wjson(f.manifest_path(p), {'remediation': {'factory_auto_remediation': True, 'catalogue_digest': p['remediation_catalogue_digest'], 'faults': [fr]},
-                                        'decision': {'recovery_class': 'RECOVERED'}, 'phases': {'faults': [ph]}})
+        man = {'decision': {'recovery_class': 'RECOVERED'}, 'phases': {'faults': [ph]}}
+        if 'remediation' in self.overrides:   # an executor remediation report: not a family case (no executor remediation)
+            man['remediation'] = {'factory_auto_remediation': True, 'faults': [self.overrides['remediation']]}
+        self.wjson(f.manifest_path(p), man)
         self.wjson(os.path.join(stage, 'run', 'journal', e['episode_id'], act + '.json'), {'state': 'RECOVERY_VERIFIED', 'recovery': 'RECOVERED',
                    'target_identity': '96d6e54b-193c-43dc-a2da-40061857995f', 'target_identity_known': True})
         svc, t0 = p['target']['service'], 1800000000 + 600
@@ -737,9 +617,9 @@ class TestLive(FamEnv):
             self.stage_files(e['gate_a_dir'])
         elif len(a) > 2 and a[-2].endswith('/S000001/config/RUNNER.json'):
             self.stage_files(e['stage_dir'], episode=True)
-        elif a[0].endswith('/v2-stage-seal'):
+        elif a[0].endswith('/stage-seal'):
             self.seal(a[1])
-        elif a[0].endswith('/v2-q01'):
+        elif a[0].endswith('/quiescence-eval'):
             v1 = {b_['q01']['path'] for b_ in A.BINDINGS.values()} | {os.path.join(FIX, 'q01', x) for x in ('C12.json', 'C13.json')}
             v1 |= {os.path.join(A.APPROVED, 'C12', 'Q01-V2-TOLERANCES.json'), os.path.join(A.APPROVED, 'C13', 'Q01-V3-TOLERANCES.json')}
             if v1 & set(a):
@@ -787,7 +667,7 @@ class TestLive(FamEnv):
         self.assertTrue(f.verify_smoke_ledger(path)[0])
         return T.read_jsonl(path)
 
-    def test_f05_complete_with_not_supported_remediation(self):
+    def test_f05_complete_with_no_executor_remediation(self):
         self.plan_for('F05')
         with mock.patch.object(self.mod, 'import_smoke', return_value='x') as imp:
             rec = self.live().execute()
@@ -808,15 +688,20 @@ class TestLive(FamEnv):
         self.assertEqual(f.load(os.path.join(self.plan['episode']['smoke_dir'], 'SMOKE-RESULT.json'))['disposition'], 'PASS')
         self.assertNotIn('queue-admission', {x['step'] for x in self.events()})
 
-    def test_f05_executed_action_fails(self):
-        self.plan_for('F05')
-        self.overrides['remediation'] = {'fault_id': 'F-REDIS-LATENCY', 'decision': {'action': 'restart_workload', 'execute': True}, 'outcome': 'SUCCEEDED',
-                                         'record': {'rc': 0}, 'events': [{'name': 'REMEDIATION_STARTED'}]}
-        with mock.patch.object(self.mod, 'import_smoke', return_value='x') as imp:
-            rec = self.live().execute()
-        self.assertEqual(rec['outcome'], 'FAILED')
-        self.assertTrue(any('NOT_SUPPORTED' in r for r in rec['reasons']))
-        imp.assert_not_called()
+    def test_an_executor_remediation_report_fails_the_case(self):
+        for code, act in (('F05', 'F-REDIS-LATENCY'), ('F08', 'F-RABBIT-CONSUMER-SLOWDOWN')):
+            with self.subTest(code=code):
+                if code == 'F08':
+                    self.tearDown()
+                    self.setUp()
+                self.plan_for(code)
+                self.overrides['remediation'] = {'fault_id': act, 'decision': {'action': 'restart_workload', 'execute': True}, 'outcome': 'SUCCEEDED',
+                                                 'record': {'rc': 0}, 'events': [{'name': 'REMEDIATION_STARTED'}]}
+                with mock.patch.object(self.mod, 'import_smoke', return_value='x') as imp:
+                    rec = self.live().execute()
+                self.assertEqual(rec['outcome'], 'FAILED')
+                self.assertTrue(any('executor remediation report' in r for r in rec['reasons']), rec['reasons'])
+                imp.assert_not_called()
 
     def test_f07_queue_pass_complete_with_provider_go(self):
         self.plan_for('F07')
@@ -832,7 +717,8 @@ class TestLive(FamEnv):
         self.assertEqual(len(pin), 64)
         self.assertNotIn(A.BINDINGS['C13']['q01']['path'], self.q01_argv)
         go = f.load(os.path.join(self.plan['episode']['gate_a_dir'], 'config', 'OPERATOR-GO.json'))
-        self.assertEqual((go['provider_actuator'], go['provider_qualify_operator']), ('F-KAFKA-CONSUMER-SLOWDOWN', 'p-operator'))
+        self.assertEqual(go['provider_actuator'], 'F-KAFKA-CONSUMER-SLOWDOWN')
+        self.assertNotIn('provider_qualify_operator', go)
         steps = [x['step'] for x in ev if x['event'] == 'STEP']
         self.assertEqual(steps[steps.index('q01') + 1], 'queue-admission')
         self.assertFalse(os.path.exists(f.V2_STOP))
@@ -864,7 +750,7 @@ class TestLive(FamEnv):
         self.assertTrue(any('HALT' in r for r in rec['reasons']))
         self.assertTrue(os.path.exists(f.V2_STOP))
 
-    def test_f07_v2_observe_only_decision_complete(self):
+    def test_f07_target_identity_complete_with_no_remediation_step(self):
         self.plan_for('F07')
         with mock.patch.object(self.mod, 'import_smoke', return_value='x'):
             rec = self.live().execute()
@@ -873,24 +759,14 @@ class TestLive(FamEnv):
         ti = [x for x in ev if x['event'] == 'TARGET_IDENTITY'][0]['data']
         self.assertEqual((ti['problems'], ti['target_pods'], ti['target_identity']), ([], [self.plan['target']['service'] + '-8bb97fff5-rfmzz'],
                                                                                    '96d6e54b-193c-43dc-a2da-40061857995f'))
-        rr = [x for x in ev if x['event'] == 'START' and x['step'] == 'remediation-check'][0]['data']['argv']
-        self.assertTrue(rr[3].endswith('toolchain/remediation_check_v2.py'))
-        self.assertEqual(rr[rr.index('--catalogue-version') + 1], 'arena.remediation-catalogue.v2')
+        self.assertFalse([x for x in ev if x['step'] == 'remediation-check'])
         st = self.plan['episode']['stage_dir']
-        self.assertEqual(f.load(os.path.join(st, 'config', 'RUNNER.json'))['experiment_env'][A.ENV_CATALOGUE], 'arena.remediation-catalogue.v2')
-        self.assertEqual(f.load(os.path.join(st, 'gate-a', 'config', 'RUNNER.json'))['experiment_env'][A.ENV_CATALOGUE], '')
+        for rel in ('config/RUNNER.json', 'gate-a/config/RUNNER.json'):
+            env = f.load(os.path.join(st, rel))['experiment_env']
+            self.assertEqual(env[f.REMEDIATION_ENV], '', rel)
+            self.assertNotIn('ARENA_FACTORY_REMEDIATION_CATALOGUE', env, rel)
         steps = [x['step'] for x in ev if x['event'] == 'STEP']
         self.assertEqual(steps[steps.index('episode.seal') + 1], 'target-identity')
-
-    def test_f08_v2_executed_restart_fails(self):
-        self.plan_for('F08')
-        self.overrides['remediation'] = {'fault_id': 'F-RABBIT-CONSUMER-SLOWDOWN', 'decision': {'action': 'restart_workload', 'execute': True},
-                                         'outcome': 'SUCCEEDED', 'record': {'rc': 0}, 'events': [{'name': 'REMEDIATION_STARTED'}, {'name': 'REMEDIATION_FINISHED'}]}
-        with mock.patch.object(self.mod, 'import_smoke', return_value='x') as imp:
-            rec = self.live().execute()
-        self.assertEqual(rec['outcome'], 'FAILED')
-        self.assertTrue(any('OBSERVE_ONLY_EVIDENCE_PRESERVING' in r for r in rec['reasons']), rec['reasons'])
-        imp.assert_not_called()
 
     def test_target_replaced_or_second_pod_fails_the_case(self):
         self.plan_for('F07')
@@ -994,7 +870,7 @@ class TestLive(FamEnv):
         self.assertEqual(rec['outcome'], 'FAILED')
         self.assertTrue(any('Q01_CONTRACT_UNSUPPORTED_BY_RELEASE' in r for r in rec['reasons']), rec['reasons'])
         self.assertTrue(os.path.exists(f.V2_STOP))
-        self.assertFalse(hasattr(self, 'q01_argv'))   # v2-q01 never ran
+        self.assertFalse(hasattr(self, 'q01_argv'))   # quiescence-eval never ran
         imp.assert_not_called()
         b = self.fbuild('F05', release=self.rel_v1)   # a 2244f-like release: no -contract -> plan blocker
         self.assertTrue(any(x.startswith('Q01_CONTRACT_UNSUPPORTED_BY_RELEASE') for x in b['plan']['blockers']))
@@ -1002,75 +878,38 @@ class TestLive(FamEnv):
 
 class TestGateAndCli(FamEnv):
     def auth(self, p, **over):
-        a = {'schema': A.AUTH_SCHEMA, 'plan_sha256': 'ab' * 32, 'seed': p['seed'], 'cluster_uid': p['cluster']['cluster_uid'], 'operator': 'P Operator',
-             'factory_auto_remediation': 'true', 'family': p['family_code'], 'actuator': p['actuator']}
-        for key, path in (('driver_sha256', f.__file__), ('remediation_check_sha256', os.path.join(os.path.dirname(os.path.dirname(f.__file__)), 'remediation_check.py')),
-                          ('fo_case_sha256', FC.__file__), ('adapters_sha256', A.__file__)):
-            a[key] = f.sha_file(path)
-        a['families_sha256'] = A.families_digest()
-        ad = A.ADAPTERS.get(p.get('family_code'))
-        lifts = {h['id']: {'path': h['record'], 'sha256': f.sha_file(h['record'])} for h in (ad.holds if ad else ())
-                 if h.get('record') and h['record'].startswith(self.v2) and os.path.isfile(h['record'])}  # synthetic lifts only
-        if lifts:
-            a['holds_lifted'] = lifts
-        if p.get('provider_opt_in'):
-            a['provider_qualify_operator'] = p['provider_opt_in']['qualify_operator']
-        if p['remediation_catalogue']['version'].endswith('v2'):
-            a['remediation_catalogue'] = 'arena.remediation-catalogue.v2'
-            a['remediation_check_v2_sha256'] = A.CATALOGUES['v2']['checker'][2]
+        """The authorization binds the plan sha256, the seed and the owned cluster. The family case adds nothing: no fo_case /
+        adapters / families sha256 (Rule 6), no provider operator and no catalogue (Rule 4). 'operator' and 'driver_sha256' are only
+        what this branch's reviewed f06_smoke.verify_authorization still reads (W3's version drops both)."""
+        a = {'schema': A.AUTH_SCHEMA, 'plan_sha256': 'ab' * 32, 'seed': p['seed'], 'cluster_uid': p['cluster']['cluster_uid'],
+             'operator': 'P Operator', 'driver_sha256': f.sha_file(f.__file__)}
         a.update(over)
         path = os.path.join(self.v2, 'AUTH.json')
         with open(path, 'w') as fh:
             json.dump(a, fh)
         return path
 
-    def synthetic_hold_lift(self, code):
-        """Point the family's declared holds at a SYNTHETIC lifting record under the temporary V2 root (never a real approved/
-        record), restored at tearDown."""
-        cls = type(A.ADAPTERS[code])
-        rec = os.path.join(self.v2, 'SYNTHETIC-HOLD-LIFT-%s.json' % code)
-        with open(rec, 'w') as fh:
-            fh.write('{"synthetic": "test-only hold lift"}\n')
-        p = mock.patch.object(cls, 'holds', tuple(dict(h, record=rec) for h in cls.holds))
-        p.start()
-        self.more.append(p)
-        return rec
-
-    def test_authorization_without_the_hold_lift_is_authorization_required(self):
-        self.review()
-        p = self.fbuild('F07')['plan']
-        self.assertTrue(A.ADAPTERS['F07'].holds)  # F07-C1-CATALOGUE-V2-ADOPTION (C-1)
-        with self.assertRaises(f.Refused) as cm:
-            M('F07').verify_authorization(self.auth(p, holds_lifted={}), p, 'ab' * 32)
-        self.assertIn('AUTHORIZATION_REQUIRED', str(cm.exception))
-        self.synthetic_hold_lift('F07')
-        rec = A.ADAPTERS['F07'].holds[0]['record']
-        with self.assertRaises(f.Refused):  # a lift naming other bytes is refused
-            M('F07').verify_authorization(self.auth(p, holds_lifted={A.ADAPTERS['F07'].holds[0]['id']: {'path': rec, 'sha256': '0' * 64}}), p, 'ab' * 32)
-
     def test_authorization(self):
         self.review()
-        self.synthetic_hold_lift('F07')
         p = self.fbuild('F07')['plan']
         mod = M('F07')
-        self.assertEqual(mod.verify_authorization(self.auth(p), p, 'ab' * 32)[0]['family'], 'F07')
-        for k, v in (('family', 'F08'), ('provider_qualify_operator', 'someone'), ('remediation_catalogue', 'arena.remediation-catalogue.v1'),
-                     ('remediation_check_v2_sha256', '0' * 64), ('adapters_sha256', '0' * 64), ('families_sha256', '0' * 64),
-                     ('driver_sha256', None), ('fo_case_sha256', None), ('schema', f.AUTH_SCHEMA), ('factory_auto_remediation', 'false')):
+        self.assertIs(mod.verify_authorization.__module__, mod.__name__)   # the reviewed check itself, not a family wrapper
+        self.assertEqual(mod.verify_authorization(self.auth(p), p, 'ab' * 32)[0]['schema'], A.AUTH_SCHEMA)
+        for k, v in (('schema', f.AUTH_SCHEMA), ('plan_sha256', '0' * 64), ('seed', -1), ('cluster_uid', 'another-cluster')):
             with self.assertRaises(f.Refused, msg=k):
                 mod.verify_authorization(self.auth(p, **{k: v}), p, 'ab' * 32)
+        for k, v in (('fo_case_sha256', '0' * 64), ('adapters_sha256', '0' * 64), ('families_sha256', '0' * 64),
+                     ('provider_qualify_operator', 'someone'), ('remediation_catalogue', 'arena.remediation-catalogue.v1'), ('family', 'F08')):
+            self.assertTrue(mod.verify_authorization(self.auth(p, **{k: v}), p, 'ab' * 32), k)   # none of these is read
         b = self.fbuild('F07')
         mod.write_plan(b, self.ledger)
         p, sha = f.load_plan(b['plan']['episode']['smoke_dir'])
         args = mock.Mock(authorization=self.auth(p, plan_sha256=sha), mem_floor_gib=50)
-        self.assertEqual(FC.live_gate(args, p, sha, preflight=lambda plan: [('X', True, '')])[2][0]['actuator'], 'F-KAFKA-CONSUMER-SLOWDOWN')
+        self.assertEqual(FC.live_gate(args, p, sha, preflight=lambda plan: [('X', True, '')])[2][0]['plan_sha256'], sha)
         with self.assertRaises(f.Refused):  # a plan whose world count differs from its RUNNER.json floor is refused at the gate
             FC.live_gate(args, dict(p, v2_target=dict(p['v2_target'], service_count=7)), sha, preflight=lambda plan: [('X', True, '')])
-        with open(A.MODE_TRUE_REVIEW[0], 'a') as fh:  # the pinned delta review changed after the plan
-            fh.write('amended\n')
-        with self.assertRaises(f.Refused) as cm:
-            FC.live_gate(args, p, sha, preflight=lambda plan: [('X', True, '')])
-        self.assertIn('mode-true basis', str(cm.exception))
+        with self.assertRaises(f.Refused):  # a plan built for another family's requirements is refused at the gate (live_problems)
+            FC.live_gate(args, dict(p, queue_admission=None), sha, preflight=lambda plan: [('X', True, '')])
 
     def test_preflight_uses_the_family_q01_pin(self):
         self.review()
@@ -1078,13 +917,14 @@ class TestGateAndCli(FamEnv):
         res = {n: ok for n, ok, _ in FC.preflight_for(A.bind_plan_q01(M('F08'), p))(p, run_cmd=lambda argv, timeout=60: (1, '', 'offline'), proc_locks=lambda path: [],
                                                         procs=lambda: [], meminfo='MemAvailable: %d kB\nBalloon: 0 kB\n' % (51 * 2 ** 20))}
         self.assertTrue(res['Q01 RECORD PIN (contract-compiled)'])
-        self.assertTrue(res['PLAN TOOL v2-target (plan == release == file)'])
+        self.assertTrue(res['PLAN TOOL factory-target (plan == release == file)'])
         self.assertEqual(FC.dry_run_cmd(['docker', 'exec', 'x'])[0], 1)
 
     def test_cli_refusals(self):
         out = io.StringIO()
         self.assertEqual(FC.main(['plan', '--family', 'F03'], out), 3)
-        self.assertIn('U123', out.getvalue())
+        self.assertIn('F03 (F-ERROR-RATE) is not runnable', out.getvalue())
+        self.assertNotIn('U123', out.getvalue())   # Rule 4: no hold in the refusal
         self.assertEqual(FC.main(['plan'], out), 3)
         self.assertEqual(FC.main(['run', '--family', 'F05'], out), 3)
         self.assertEqual(FC.main(['run', '--live', '--dry-run', '--plan', '/x'], out), 3)

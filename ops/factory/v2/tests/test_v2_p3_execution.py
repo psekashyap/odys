@@ -26,12 +26,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 
-from v2 import admission, arena_episode as ae, common, family_inputs as fi, launch_prep as lp, lifecycle, remediation, safety_policy  # noqa: E402
+from v2 import admission, arena_episode as ae, common, family_inputs as fi, launch_prep as lp, lifecycle, remediation  # noqa: E402
 import test_v2_core as core  # noqa: E402
 import test_v2_admission_modes as am  # noqa: E402
 import test_v2_launch_prep as tlp  # noqa: E402
 
-REPO = tlp.trp.REPO
+REPO = tlp.REPO
 EXP = {'tools': ['launch_v2'], 'files': {'LAUNCH.json': None},
        'argv': ['{interpreter}', '-I', '-B', '{tool:launch_v2}', '{file:LAUNCH.json}'],
        'env': {'PATH': '{bin_dir}:/usr/bin:/bin', 'ARENA_EPISODE_JOURNAL_DIR': '{state}/journal'}}
@@ -118,7 +118,7 @@ class P3Fixture(unittest.TestCase):
         self.expected = fi.expected_episode(EP, 7, ['F-BAD-DEPLOY'])
         self.spec = core.mk_spec(self.e, core.small_profile(), mode=False)
         self.tools = dict(tlp.TOOLS, barrier=os.path.join(REPO, 'ops/factory/v2/startup_barrier.py'),
-                          launch_v2=os.path.join(REPO, 'day8eng/regress/cp-prep/tools/launch_v2.py'))
+                          launch_v2=os.path.join(REPO, 'tools/runner/launch_v2.py'))
         self.exp = copy.deepcopy(EXP)
         self.exp['files']['LAUNCH.json'] = self.launch_file
 
@@ -162,7 +162,7 @@ class ExplicitExperimentTests(P3Fixture):
         interp = plan['launch']['interpreter']['realpath']
         self.assertEqual(bc['experiment_argv'], [interp, '-I', '-B', os.path.join(rd, 'tools/launch_v2.py'), os.path.join(rd, 'inputs/LAUNCH.json')])
         self.assertEqual(plan['launch']['experiment_argv_unstaged'], [])
-        cand = common.read_json(self.release['candidate_path'])
+        cand = common.read_json(self.release['manifest_path'])
         self.assertEqual(plan['experiment']['tools']['launch_v2']['sha256'], cand['tools']['launch_v2']['sha256'])
         self.assertEqual(plan['experiment']['files']['LAUNCH.json']['sha256'], common.sha256_file(self.launch_file))
         self.assertEqual(rc['experiment_env']['PATH'], os.path.join(rd, 'bin') + ':/usr/bin:/bin')
@@ -177,8 +177,8 @@ class ExplicitExperimentTests(P3Fixture):
             g.write(f.read() + b'# modified\n')
         cases = [
             (dict(tool_sources=dict(self.tools, launch_v2=bad)), 'trusted pin'),
-            (dict(experiment=dict(self.exp, tools=['curl'])), 'not a release ToolPins tool'),
-            (dict(experiment=dict(self.exp, tools=['runner'])), 'not a release ToolPins tool'),
+            (dict(experiment=dict(self.exp, tools=['curl'])), 'not a stage tool of the build'),
+            (dict(experiment=dict(self.exp, tools=['runner'])), 'not a stage tool of the build'),
             (dict(experiment=dict(self.exp, argv=['{interpreter}', '/usr/bin/curl'])), 'name only staged files'),
             (dict(experiment=dict(self.exp, argv=['/usr/bin/env', '{tool:launch_v2}'])), 'staged executable'),
             (dict(experiment=dict(self.exp, argv=['{interpreter}', '{tool:nope}'])), 'unknown or unstaged token'),
@@ -204,11 +204,11 @@ class BoundaryTests(P3Fixture):
         os.remove(self.global_stop)
         with mock.patch.object(lp, 'measure_interpreter', return_value={'realpath': '/usr/bin/other', 'sha256': '0' * 64}):
             self.assertEqual(self.failed(self.boundary(plan)), {'interpreter'})
-        self.assertIn('guard_config_and_policy', self.failed(self.boundary(plan, policy=safety_policy.candidate_policy(self.e, {'mem_total_gib': 64}))))
+        self.assertIn('guard_config_and_policy', self.failed(self.boundary(plan, policy=am.default_policy(tamper=lambda p: p.update(invariants=[])))))
         self.assertIn('environment', self.failed(self.boundary(plan, environment=core.env(n_nodes=3))))
         with open(os.path.join(self.release['bin_dir'], 'arena-gate'), 'ab') as f:
             f.write(b'x')
-        self.assertIn('release', self.failed(self.boundary(plan)))
+        self.assertIn('build', self.failed(self.boundary(plan)))
 
     def test_staged_file_changed(self):
         plan = self.prep()
@@ -237,9 +237,9 @@ class BoundaryTests(P3Fixture):
 
 class AdmissionAndLifecycleTests(P3Fixture):
     def admit(self, plan, **kw):
-        a = dict(safety_policy_record=self.policy, safety_store=self.store, launch=self.launch(plan), approved_root=self.root, store=self.root)
+        a = dict(safety_policy_record=self.policy, safety_store=self.store, launch=self.launch(plan), store=self.root)
         a.update(kw)
-        return admission.admit(self.e, self.p, self.spec, am.auth(self.spec), None, mode='FACTORY', **a)
+        return admission.admit(self.e, self.p, self.spec, None, mode='FACTORY', **a)
 
     def backend(self, plan, scenario=None, kube=None, **kw):
         state = os.path.join(plan['run_dir'], 'state')

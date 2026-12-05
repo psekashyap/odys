@@ -3,15 +3,15 @@
 Prepares and runs ONE receipt-free FACTORY episode by composing the existing components only:
 
   prepare()  family_inputs.factory_episode_launch (the `arena-gate factory-run` experiment: no Gate-A receipt, no launch_v2,
-             no d8lv3-tool admit) -> launch_prep.prepare(guarded=True, experiment=..., expected=...) over a runner base config
+             no admit-tool admit) -> launch_prep.prepare(guarded=True, experiment=..., expected=...) over a runner base config
              derived from the DISCOVERED environment (runner_base) instead of a historical stage template.
   run()      admission.admit(mode='FACTORY', launch=...) -> lifecycle.Run(execution_mode='FACTORY', factory_inputs=...) with
-             arena_episode.GuardedArenaBackend and arena_episode.verdict_for(expected). Admission re-verifies the release, the
-             ADOPTED policy and the prepared plan at the boundary; the backend re-verifies again, takes the store's
+             arena_episode.GuardedArenaBackend and arena_episode.verdict_for(expected). Admission re-verifies the build, the
+             safety policy and the prepared plan at the boundary; the backend re-verifies again, takes the store's
              WRITER.lock, starts only the staged runner (guard-first barrier), honours STOP and verifies cleanup read-only.
 
-What still governs a FACTORY episode (nothing here relaxes it): the operator authorization record, the approved release and
-its installed digests, the ADOPTED safety policy for this cluster fingerprint, guard v4 and its ceilings, the startup barrier,
+What governs a FACTORY episode (nothing here relaxes it): the owned cluster (verified by the caller), the build and its
+installed digests, the safety policy in force, guard v5 and its ceilings, the startup barrier,
 the single writer lock, STOP, the bounded wall clock, the arena executor's own fault TTL / recovery / cleanup, and the Go
 FACTORY_EPISODE checks (F1-F6 only, parameters, target, world, build, cluster, duration). It makes no qualification claim.
 
@@ -19,18 +19,16 @@ The historical template (ops/factory/v2/smoke/tests/fixtures/templates/F05/confi
 kind-arena-day9, /usr/local/bin/kubectl, fixed node names and cluster UID, a retired-GCP image and ~/day9-ops paths.
 """
 import argparse
-import calendar
-import hashlib
 import json
 import os
 import re
 import sys
 import time
 
-from . import admission, arena_episode, common, f04_governance, families, family_inputs, launch_prep, lifecycle, release_proof, remediation, safety_policy
+from . import admission, arena_episode, build_manifest, common, families, family_inputs, launch_prep, lifecycle, remediation, safety_policy
 from . import spec as specmod
 from . import store as store_mod
-from .rules import f02_lane
+from .rules import f02_screen, f04_bounded_lock
 
 SCHEMA = common.schema('factory-episode')
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
@@ -113,8 +111,8 @@ def spec_route(spec, targets, scenario=None):
 
 def tool_sources(repo=REPO):
     """The repo copies of the guard, runner and barrier; launch_prep stages them only if they hash to the release pins."""
-    return {'guard': os.path.join(repo, release_proof.GUARD_PY), 'runner': os.path.join(repo, release_proof.RUNNER_PY),
-            'barrier': os.path.join(repo, release_proof.BARRIER_PY)}
+    return {'guard': os.path.join(repo, build_manifest.GUARD_PY), 'runner': os.path.join(repo, build_manifest.RUNNER_PY),
+            'barrier': os.path.join(repo, build_manifest.BARRIER_PY)}
 
 
 def _bad_deploy_allow(allow, image_reference, image_digest):
@@ -186,10 +184,10 @@ def runner_base(environment, targets, kubectl, min_running_containers, disk_free
                 prometheus_portforward=None, actuators=(), bad_deploy_allow=None):
     """The non-threshold runner/guard keys from the discovered environment and the targets world (thresholds come from the
     ADOPTED policy in launch_prep; namespace, step, guard, state_dir and the preflight pins are set there too).
-    min_running_containers is world-derived (policy: guard_running_container_floor_world_derived): the v2-target
+    min_running_containers is world-derived (policy: guard_running_container_floor_world_derived): the factory-target
     service_count (one arena-node each) plus arena-traffic and arena-trace-sink. It is never defaulted."""
     if not isinstance(min_running_containers, int) or isinstance(min_running_containers, bool) or min_running_containers < 3:
-        raise FactoryEpisodeRefused('min_running_containers must be the world-derived floor (v2-target service_count + 2)')
+        raise FactoryEpisodeRefused('min_running_containers must be the world-derived floor (factory-target service_count + 2)')
     if not (isinstance(kubectl, str) and os.path.isabs(kubectl) and os.access(kubectl, os.X_OK)):
         raise FactoryEpisodeRefused('kubectl must be an absolute executable path on this host (got %r)' % (kubectl,))
     ctx = environment.get('context')
@@ -228,29 +226,30 @@ def runner_base(environment, targets, kubectl, min_running_containers, disk_free
 
 def prepare(store_root, environment, spec, release, policy, targets_path, episode_id, episode_seed, world_bundle_sha256,
             prometheus_url, run_dir, kubectl, min_running_containers, scenario=None, prometheus_portforward=None, repo=REPO,
-            bad_deploy_allow=None, provider_opt_in=None, experiment_options=None, experiment_options_sha256=None,
-            pre_injection_gate=None, pre_injection_gate_sha256=None, brain_plane_5s=False):
+            bad_deploy_allow=None, experiment_options=None, experiment_options_sha256=None,
+            pre_injection_gate=None, pre_injection_gate_sha256=None, brain_plane_5s=False, extra_stop_paths=()):
     """Returns (inputs, plan). plan['status'] is PREPARED or REFUSED (launch_prep's own record). The faults, services and
-    parameters come from the spec (spec_route); scenario only chooses E5 over E2 for a one-step spec."""
+    parameters come from the spec (spec_route); scenario only chooses E5 over E2 for a one-step spec. extra_stop_paths:
+    further STOP latches (absolute; the cluster's own, `odys stop`) bound into the plan beside the store's: every reader of
+    the plan's stop_paths (barrier, preflight, backend) honours them."""
     paths = store_mod.paths(store_root)
-    cand = common.read_json(release['candidate_path'])
+    cand = common.read_json(release['manifest_path'])
     targets = common.read_json(targets_path)
     scenario, actuators = spec_route(spec, targets, scenario)
     inputs = family_inputs.factory_episode_launch(
         run_dir, cand, policy, actuators, scenario, episode_id, episode_seed, targets_path, world_bundle_sha256,
-        (environment.get('cluster') or {}).get('uid'), environment.get('context'), prometheus_url, provider_opt_in=provider_opt_in,
+        (environment.get('cluster') or {}).get('uid'), environment.get('context'), prometheus_url,
         experiment_options=experiment_options, experiment_options_sha256=experiment_options_sha256,
-        approved_root=os.path.join(store_root, 'approved'),   # F04: refused unless its lift verifies there (f04_activation)
-        pre_injection_gate=pre_injection_gate, pre_injection_gate_sha256=pre_injection_gate_sha256,   # Path A / DC-1 v2 only
-        brain_plane_5s=brain_plane_5s)   # dual-cadence BRAIN_5S: sealed experiment_env, approved campaigns only
+        pre_injection_gate=pre_injection_gate, pre_injection_gate_sha256=pre_injection_gate_sha256,   # F02 / DC-1 only
+        brain_plane_5s=brain_plane_5s)   # dual-cadence BRAIN_5S: sealed experiment_env
     lim = safety_policy.effective_limits(policy)['limits']
     base = runner_base(environment, targets, kubectl, min_running_containers,
                        lim['guard.floors.disk_free_min_gib'], min(UNWIND_WAIT_S, lim['guard.teardown_timeout_s']),
                        prometheus_portforward=prometheus_portforward, actuators=actuators, bad_deploy_allow=bad_deploy_allow)
     base['prometheus_url'] = prometheus_url
-    # The release-pinned runner refuses a live step without an operator GO for exactly this RUNNER.json (hash and step).
-    # Its path is declared here, before RUNNER.json is hashed into the plan; only run() writes it, after FACTORY admission
-    # and the human episode authorization (or campaign approval) re-verify (authorize_runner).
+    # The runner refuses a live step without a GO file for exactly this RUNNER.json (hash and step). Its path is declared
+    # here, before RUNNER.json is hashed into the plan; only run() writes it, mechanically, after FACTORY admission and the
+    # execution preflight (authorize_runner).
     base['operator_go'] = os.path.join(os.path.abspath(run_dir), OPERATOR_GO)
     # arena-gate requires its four private evidence roots to exist before it starts (its writers create only the final
     # 'worlds'/'episodes' component, without parents, through safefs); the V1 runner made them (d9live runEvidenceRoots).
@@ -258,24 +257,17 @@ def prepare(store_root, environment, spec, release, policy, targets_path, episod
     base['make_dirs'] = evidence_root_dirs(run_dir)
     plan = launch_prep.prepare(spec, environment, release, policy, store_root, 'episode', inputs['namespace'],
                                '%s-EPISODE' % episode_id.upper(), base, tool_sources(repo), run_dir, guarded=True,
-                               experiment=inputs['experiment'], stop_paths=[paths['stop']], expected=inputs['expected_evidence'])
+                               experiment=inputs['experiment'], stop_paths=[paths['stop']] + list(extra_stop_paths),
+                               expected=inputs['expected_evidence'])
     return inputs, plan
 
 
-def _epoch(iso):
-    return calendar.timegm(time.strptime(iso, '%Y-%m-%dT%H:%M:%SZ'))
-
-
-def runner_go_problems(plan_path, spec, environment, authorization, adm, policy, store_root, basis=None, now=None):
+def runner_go_problems(plan_path, spec, environment, adm, policy, store_root, now=None):
     """Reasons the mechanical runner GO must NOT be written (empty = it may). Re-verified here, independently of the caller:
     - FACTORY admission is ADMISSIBLE with execution safety VERIFIED, for exactly this spec;
-    - the human episode authorization is ADOPTED and binds this spec, this seed (unconsumed) and this cluster, names a
-      human operator, and (if it carries expires_at) outlives the policy episode bound;
-    - for a campaign, the human campaign approval still verifies for its plan and this cluster;
     - the plan is a stamped PREPARED plan for this spec, seed and cluster; its staged RUNNER.json is the hashed one, is live
-      and declares exactly <run_dir>/OPERATOR-GO.json, which does not exist yet; no STOP latch is present.
-    Policy adoption and release authorization are inputs to admission, never a GO by themselves."""
-    now = time.time() if now is None else now
+      and declares exactly <run_dir>/OPERATOR-GO.json, which does not exist yet; no STOP latch is present;
+    - an episode that concerns F04 stages exactly the bounded-lock lane (rules/f04_bounded_lock.launch_problems)."""
     why = []
     md = (adm or {}).get('mode_decision') or {}
     # FACTORY gates on execution_admission (the legacy verdict may carry scientific findings; lifecycle FACTORY rule)
@@ -286,34 +278,8 @@ def runner_go_problems(plan_path, spec, environment, authorization, adm, policy,
     if (adm or {}).get('spec_sha256') != ssha:
         why.append('the admission judged another spec')
     uid = (environment.get('cluster') or {}).get('uid')
-    a = authorization if isinstance(authorization, dict) else {}
-    if a.get('status') != 'ADOPTED':
-        why.append('no ADOPTED human episode authorization')
-    if a.get('spec_sha256') != ssha:
-        why.append('the authorization binds another spec')
-    if a.get('cluster_uid') != uid:
-        why.append('the authorization is for another cluster')
-    if spec.get('seed') not in set(a.get('seeds') or ()) or spec.get('seed') in set(a.get('consumed_seeds') or ()):
-        why.append('the authorization does not grant this (unconsumed) seed')
-    op = a.get('operator')
-    if not (isinstance(op, str) and op.strip() and '<' not in op):
-        why.append('the authorization names no human operator')
-    if 'expires_at' in a:
-        try:
-            ep_max = safety_policy.effective_limits(policy)['limits']['wallclock.episode_max_s']
-            if now + ep_max >= _epoch(a['expires_at']):
-                why.append('the authorization expires (%s) before the episode bound (%ss) would end' % (a['expires_at'], ep_max))
-        except (KeyError, ValueError, TypeError) as e:
-            why.append('authorization expires_at unreadable: %s' % e)
-    if basis is not None:
-        if not isinstance(basis, dict) or basis.get('kind') != 'CAMPAIGN_APPROVAL':
-            why.append('unknown GO basis %r' % (basis,))
-        else:
-            from . import campaign as cm   # lazy: campaign imports this module
-            ap = cm.approval_problems(basis.get('approval_path') or '', basis.get('campaign_plan_path') or '', store_root, now)
-            why += ['campaign approval: %s' % w for w in ap]
-            if not ap and (common.read_json(basis['approval_path']).get('cluster') or {}).get('uid') != uid:
-                why.append('the campaign approval is for another cluster')
+    if not isinstance(spec.get('seed'), int) or isinstance(spec.get('seed'), bool):
+        why.append('the spec has no integer seed')
     try:
         plan = common.read_json(plan_path)
     except (OSError, ValueError) as e:
@@ -341,59 +307,37 @@ def runner_go_problems(plan_path, spec, environment, authorization, adm, policy,
     stops = [p for p in list(plan.get('stop_paths') or []) + [store_mod.paths(store_root)['stop']] if os.path.lexists(p)]
     if stops:
         why.append('STOP latch present: %s' % stops)
+    if f04_bounded_lock.is_f04(spec, run_dir):   # the bounded-lock lane, re-read from the staged, re-hashed inputs
+        try:
+            why += ['F04: %s' % w for w in f04_bounded_lock.launch_problems(plan_path, spec)]
+        except Exception as e:   # noqa: BLE001 - an F04 launch that cannot be checked is refused
+            why.append('F04: the bounded-lock launch checks could not be completed: %s: %s (fail closed)' % (type(e).__name__, e))
     return why
 
 
-def authorize_runner(plan_path, spec, environment, authorization, adm, policy, store_root, basis=None, now=None):
+def authorize_runner(plan_path, spec, environment, adm, policy, store_root, now=None):
     """Write the immutable, hash-bound runner GO (0444, never overwritten) or raise FactoryEpisodeRefused (nothing written).
-    It is the mechanical consequence of the verified human authorization, not an approval of its own.
+    It is the mechanical consequence of a FACTORY admission on an owned cluster, not an approval.
     Seed protection (SEED-STREAM-V1): under the store's seed lock, every GO check is re-run, the seed is refused if any earlier
-    record consumed it (ledger, stream CONSUMED, or a started run directory; planner.seed_go_problems, which admits only a
-    bounded retry of ONE campaign item under its approval's max_attempts), and CONSUMED is recorded BEFORE the GO file is
-    created, in the same critical section. Two plans of one seed made before either ran can therefore never both run. Every
-    failure is a FactoryEpisodeRefused: a failure after CONSUMED leaves the seed excluded and listed by `odys factory streams`
-    as consumed without a GO."""
+    record consumed it (ledger, stream CONSUMED, or a started run directory; planner.seed_go_problems), and CONSUMED is
+    recorded BEFORE the GO file is created, in the same critical section. Two plans of one seed made before either ran can
+    therefore never both run. A failure after CONSUMED leaves the seed excluded and listed by `odys factory streams` as
+    consumed without a GO."""
     from . import planner   # lazy: planner imports campaign, which imports this module
     try:
         with planner.seed_lock(store_root):
-            return _authorize_locked(planner, plan_path, spec, environment, authorization, adm, policy, store_root, basis, now)
+            return _authorize_locked(planner, plan_path, spec, environment, adm, policy, store_root, now)
     except OSError as e:   # the seed lock, the plan or RUNNER.json could not be read: refused, never an uncaught error
         raise FactoryEpisodeRefused('runner GO refused (no GO written, nothing started): %s: %s' % (type(e).__name__, e))
 
 
-def _approval(basis):
-    """{'sha256', 'doc'} of the campaign approval a GO is based on (read once, under the seed lock), or None."""
-    if not (isinstance(basis, dict) and basis.get('approval_path')):
-        return None
-    try:
-        with open(basis['approval_path'], 'rb') as f:
-            raw = f.read()
-        return {'sha256': hashlib.sha256(raw).hexdigest(), 'doc': json.loads(raw)}
-    except (OSError, ValueError) as e:
-        raise FactoryEpisodeRefused('runner GO refused (no GO written, nothing started): campaign approval unreadable: %s' % e)
-
-
-def _authorize_locked(planner, plan_path, spec, environment, authorization, adm, policy, store_root, basis, now):
+def _authorize_locked(planner, plan_path, spec, environment, adm, policy, store_root, now):
     run_dir = os.path.dirname(os.path.abspath(plan_path))
     path = os.path.join(run_dir, OPERATOR_GO)
     now = time.time() if now is None else now
-    approval = _approval(basis)
-    why = runner_go_problems(plan_path, spec, environment, authorization, adm, policy, store_root, basis=basis, now=now)
-    why += planner.seed_go_problems(store_root, spec.get('seed'), approval, run_dir, now)
-    f04 = f04_governance.is_f04(spec, run_dir)
-    # review r1 M1: the lift state is evaluated ONCE, before the F04 GO checks, and reused below (no second wall-clock read)
-    f04_lift_ok = f04 and not family_inputs.f04_lift_activation(os.path.join(store_root, 'approved'))[1]
-    if f04:   # MAJOR-1: the exact decision, authority, prepared bounded-lock inputs, and an unused lift (one launch per lift)
-        why += f04_governance.go_problems(store_root, plan_path, spec, environment, now)
-    # the standing catalog authorization (catalog.py): a catalog-governed spec is re-checked here with the live cluster uid
-    # (budget, cooldown, validity, revocation, STOP) and its use is recorded below; (None, []) without one
-    from . import catalog
-    cat_route, cat_why = catalog.go_problems(store_root, spec, environment, now)
-    why += cat_why
-    # F04 records its lift use exactly as before unless the catalog route governs this GO AND the lift did not verify: then
-    # the launch is the catalog use (there is no lift). Without a catalog route every F04 GO records the lift use (fail closed:
-    # record_use refuses the GO when there is no lift to record).
-    f04_lift = f04 and (cat_route is None or f04_lift_ok)
+    why = runner_go_problems(plan_path, spec, environment, adm, policy, store_root, now=now)
+    if not why and planner._is_seed(spec.get('seed')):
+        why += planner.seed_go_problems(store_root, spec['seed'], None, run_dir, None)
     if why:
         raise FactoryEpisodeRefused('runner GO refused (no GO written, nothing started): %s' % '; '.join(why))
     rc_path = os.path.join(run_dir, 'config', 'RUNNER.json')
@@ -401,41 +345,13 @@ def _authorize_locked(planner, plan_path, spec, environment, authorization, adm,
     rec = {'schema': GO_SCHEMA, 'config_sha256': common.sha256_file(rc_path), 'step': rc['step'],
            'plan_sha256': common.sha256_file(plan_path), 'spec_sha256': specmod.spec_sha256(spec), 'seed': spec['seed'],
            'namespace': rc.get('namespace'), 'cluster_uid': (environment.get('cluster') or {}).get('uid'),
-           'authorization': {'sha256': common.sha256_obj(authorization), 'operator': authorization.get('operator'),
-                             'approved_at': authorization.get('approved_at'), 'expires_at': authorization.get('expires_at')},
-           'basis': ({'kind': 'CAMPAIGN_APPROVAL', 'approval_path': os.path.abspath(basis['approval_path']),
-                      'approval_sha256': approval['sha256']} if basis else {'kind': 'EPISODE_AUTHORIZATION'}),
+           'basis': {'kind': 'OWNED_CLUSTER'},
            'admission': {'execution_admission': adm['mode_decision']['execution_admission'], 'legacy_verdict': adm.get('verdict')},
            'written_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now)),
-           'written_by': 'factory_episode.authorize_runner: mechanical, after FACTORY admission and the human authorization '
-                         're-verified; not itself a human approval'}
+           'written_by': 'factory_episode.authorize_runner: mechanical, after FACTORY admission and the execution preflight'}
     ep = (common.read_json(plan_path).get('expected_episode') or {}).get('episode_id')
-    from . import host_capacity
-    try:   # a first-world capacity record admits ONE launch: recorded first, whatever happens afterwards (like the uses below)
-        first_world = host_capacity.record_bootstrap_use(store_root, policy, plan_path, ep, now)
-    except (OSError, ValueError) as e:
-        raise FactoryEpisodeRefused('runner GO refused (no GO written, nothing started): the first-world record use could not '
-                                    'be recorded (%s: %s); if it was written, the record has had its launch' % (type(e).__name__, e))
-    if first_world:
-        rec['first_world_use'] = first_world
-    if cat_route is not None:
-        # the catalog launch is recorded first, write-once and hash-chained, whatever happens afterwards (like the F04 lift use)
-        try:
-            rec['catalog_use'] = catalog.record_use(store_root, cat_route, plan_path, spec, environment, now)
-        except (OSError, ValueError, KeyError) as e:
-            raise FactoryEpisodeRefused('runner GO refused (no GO written, nothing started): the catalog use could not be '
-                                        'recorded (%s: %s); if it was written, it counts against the budget' % (type(e).__name__, e))
-    if f04_lift:
-        # the lift's ONE launch is recorded first: from here on it is used, whether seed consumption, the GO file or the
-        # episode later fails or the process dies (f04_governance.record_use; O_EXCL, under the seed lock)
-        try:
-            rec['f04_lift_use'] = f04_governance.record_use(store_root, plan_path, spec, now)
-        except (OSError, ValueError, KeyError) as e:
-            raise FactoryEpisodeRefused('runner GO refused (no GO written, nothing started): the F04 lift use could not be '
-                                        'recorded (%s: %s); if it was written, the lift is consumed' % (type(e).__name__, e))
     try:
-        rec['seed_consumption'] = planner.record_go_consumption(store_root, spec['seed'], ep, run_dir,
-                                                                approval['sha256'] if approval else None)
+        rec['seed_consumption'] = planner.record_go_consumption(store_root, spec['seed'], ep, run_dir, None)
     except (planner.PlannerRefused, OSError) as e:
         raise FactoryEpisodeRefused('runner GO refused (no GO written, nothing started): recording the seed consumption failed '
                                     '(%s); if part of it was written, seed %s stays excluded and `odys factory streams` lists '
@@ -477,12 +393,12 @@ def _record_preflight(plan_path, pf):
         json.dump(pf, f, indent=1, sort_keys=True, default=str)
 
 
-def run(store_root, environment, profile_doc, spec, authorization, release, policy, plan_path, lifecycle_dir, kubectl=None,
-        contract=None, go_basis=None, preflight_fn=None, accept_balloon_risk=False):
+def run(store_root, environment, profile_doc, spec, release, policy, plan_path, lifecycle_dir, kubectl=None,
+        contract=None, preflight_fn=None, accept_balloon_risk=False):
     """Admit in FACTORY and run the prepared plan once. Returns the stamped lifecycle record (EPISODE.json). Refuses
     (FactoryEpisodeRefused, nothing started) when a Ready node lacks a required image (S10) or, after an ADMISSIBLE
-    admission, when the runner GO cannot be written (authorize_runner). An admission that is not ADMISSIBLE writes no GO
-    and is recorded by the lifecycle as REFUSED (nothing started). go_basis: the campaign approval, for campaign episodes."""
+    admission, when the execution preflight does not verify or the runner GO cannot be written (authorize_runner). An
+    admission that is not ADMISSIBLE writes no GO and is recorded by the lifecycle as REFUSED (nothing started)."""
     paths = store_mod.paths(store_root)
     plan = common.read_json(plan_path)
     expected = plan.get('expected_episode')
@@ -493,15 +409,11 @@ def run(store_root, environment, profile_doc, spec, authorization, release, poli
     if why:
         raise FactoryEpisodeRefused('runtime images: %s' % '; '.join(why))
     launch = {'plan_path': plan_path, 'release': release, 'stop_paths': [paths['stop']]}
-    approved = os.path.join(store_root, 'approved')
     f02 = any(s.get('family') == 'F02' for s in spec.get('steps') or [])
-    # F02 (rules/f02_lane.py, inert until adopted): admission gets the lane inputs; nothing changes for any other family
-    fam_inputs = {'F02': f02_lane.admission_inputs(store_root, spec, plan, environment)} if f02 else None
-    # held-family lifts are read from the lab store's approved root, where the planner reads them (never the retired ~/day9-ops)
-    adm = admission.admit(environment, profile_doc, spec, authorization, contract, mode='FACTORY', safety_policy_record=policy,
-                          safety_store=store_root, launch=launch, approved_root=approved, family_inputs=fam_inputs)
+    fam_inputs = {'F02': f02_screen.admission_inputs(plan)} if f02 else None
+    adm = admission.admit(environment, profile_doc, spec, contract, mode='FACTORY', safety_policy_record=policy,
+                          safety_store=store_root, launch=launch, family_inputs=fam_inputs)
     md = adm.get('mode_decision') or {}
-    lane_launch = None
     if md.get('execution_admission') == 'ADMISSIBLE':
         # read-only execution preflight in this process's identity, before any runner GO: every check must be VERIFIED
         pf = (preflight_fn(plan_path, release, policy, environment, store_root, kubectl) if preflight_fn else
@@ -510,64 +422,25 @@ def run(store_root, environment, profile_doc, spec, authorization, release, poli
         if pf.get('verdict') != 'VERIFIED':
             bad = ['%s %s: %s' % (c['id'], c['status'], c['detail'][:160]) for c in pf.get('checks', []) if c['status'] != 'VERIFIED']
             raise FactoryEpisodeRefused('execution preflight %s (no GO written, nothing started): %s' % (pf.get('verdict'), '; '.join(bad)))
-        # the lifecycle gate's own FACTORY projection, evaluated BEFORE the GO consumes the seed (and an F04 lift): a mismatch
-        # between admission and the lifecycle refuses here, with nothing consumed (F04-LIVE-2026-11-13-BLOCKED)
+        # the lifecycle gate's own FACTORY projection, evaluated BEFORE the GO consumes the seed: a mismatch between admission
+        # and the lifecycle refuses here, with nothing consumed
         _, proj = admission.lifecycle_projection(adm, spec, environment, policy, store_root, launch)
         if proj.get('execution_admission') != 'ADMISSIBLE':
             raise FactoryEpisodeRefused('the lifecycle admission projection is %r: %s (no GO written, nothing consumed, nothing '
                                         'started)' % (proj.get('execution_admission'), [b['check'] for b in proj['blocking_causes']][:8]))
-        if f02 and f02_lane.path_of(spec) in f02_lane.LAUNCHED_PATHS:   # the lanes and DC-1 v2 (review r1 MINOR-2)
-            # the seed is checked BEFORE the lane launch (a refused seed never opens one), under the same seed lock as the GO
-            from . import planner   # lazy: planner imports campaign, which imports this module
-            with planner.seed_lock(store_root):
-                seed_why = planner.seed_go_problems(store_root, spec['seed'], _approval(go_basis),
-                                                    os.path.dirname(os.path.abspath(plan_path)), None) \
-                    if planner._is_seed(spec.get('seed')) else []   # no seed: authorize_runner refuses it below
-                if seed_why:
-                    raise FactoryEpisodeRefused('runner GO refused before the F02 lane launch (no launch, no GO, nothing started): '
-                                                '%s' % '; '.join(seed_why))
-                # the bounded, sequential lane: the write-once LAUNCH record comes before the runner GO, or nothing starts
-                try:
-                    lane_launch = f02_lane.begin(store_root, approved, spec, plan, environment)
-                except (f02_lane.LaneRunRefused, OSError, ValueError) as e:
-                    raise FactoryEpisodeRefused('%s (no GO written, nothing started)' % e)
-                try:
-                    authorize_runner(plan_path, spec, environment, authorization, adm, policy, store_root, basis=go_basis)
-                except FactoryEpisodeRefused:
-                    # never leave an open launch for a refused GO: close it from this run's (absent) evidence, which records
-                    # EVIDENCE_INCOMPLETE and halts the lane until an operator decides (fail closed, explicit)
-                    try:
-                        f02_lane.close(store_root, approved, lane_launch['episode_id'], plan['run_dir'], **_lane_path(lane_launch))
-                    except (f02_lane.LaneRunRefused, OSError, ValueError, KeyError):
-                        pass
-                    raise
-        else:
-            authorize_runner(plan_path, spec, environment, authorization, adm, policy, store_root, basis=go_basis)
+        authorize_runner(plan_path, spec, environment, adm, policy, store_root)
+    stops = list(dict.fromkeys([paths['stop']] + [x for x in plan.get('stop_paths') or [] if isinstance(x, str) and os.path.isabs(x)]))
     backend = arena_episode.GuardedArenaBackend(plan_path, release, policy, environment, store_root, paths['writer_lock'],
-                                                kubectl=kubectl,
-                                                stop_paths=[paths['stop']])
+                                                kubectl=kubectl, stop_paths=stops)
     r = lifecycle.Run(spec, lifecycle_dir, backend, arena_episode.verdict_for(expected), remediation.Policy(),
-                      stop_paths=[paths['stop']], execution_mode='FACTORY',
+                      stop_paths=stops, execution_mode='FACTORY',
                       factory_inputs={'policy': policy, 'policy_store': store_root, 'launch': launch})
-    rec = r.execute(environment, adm)
-    if lane_launch is not None:
-        # the lane observation comes only from this episode's own sealed evidence (EVIDENCE_INCOMPLETE halts the lane); an
-        # exception above leaves the launch open, which refuses every further lane launch (fail closed)
-        f02_lane.close(store_root, approved, lane_launch['episode_id'], plan['run_dir'], **_lane_path(lane_launch))
-    return rec
-
-
-def _lane_path(lane_launch):
-    """close()'s path keyword for a LAUNCH record that names one (Path A / B); {} otherwise (the historical call)."""
-    return {'path': lane_launch['path']} if isinstance(lane_launch, dict) and lane_launch.get('path') else {}
+    return r.execute(environment, adm)
 
 
 def _release(a):
-    """The release inputs. The FACTORY route may opt in to FACTORY_LAB (single-operator) release assurance; the default stays
-    INDEPENDENT_REBUILD, and every reproducibility, digest and runtime-identity check runs in both profiles."""
-    return {'candidate_path': os.path.abspath(a.release_candidate), 'approved_root': os.path.abspath(a.store),
-            'approval_rel': a.release_approval, 'bin_dir': os.path.abspath(a.bin_dir),
-            'assurance': getattr(a, 'release_assurance', None) or release_proof.ASSURANCE_INDEPENDENT}
+    """The build inputs of a run: the build manifest and the installed executables."""
+    return {'manifest_path': os.path.abspath(a.build_manifest), 'bin_dir': os.path.abspath(a.bin_dir)}
 
 
 def _portforward(url):
@@ -579,7 +452,7 @@ def _portforward(url):
 
 def main(argv=None):
     """CLI: `cli.py factory-episode prepare ...` writes the guarded plan; `cli.py factory-episode run ...` runs it once.
-    Neither creates a cluster; `run` starts the real episode and therefore needs the operator's explicit live authorization."""
+    Neither creates a cluster; `run` starts the real episode on the cluster the environment record names."""
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ['preflight']:   # read-only execution preflight of a PREPARED plan (preflight.py)
         from . import preflight
@@ -591,20 +464,15 @@ def main(argv=None):
         p.add_argument('--store', required=True, help='operator store root (store.py)')
         p.add_argument('--environment', required=True, help='stamped environment.json from `cli.py discover`')
         p.add_argument('--spec', required=True, help='the signed experiment spec')
-        p.add_argument('--policy', required=True, help='the ADOPTED policy file in the store')
-        p.add_argument('--release-candidate', required=True)
-        p.add_argument('--release-approval', required=True, help='GO record path relative to --store (approved/...)')
-        p.add_argument('--bin-dir', required=True, help='installed release binaries')
-        p.add_argument('--release-assurance', choices=release_proof.ASSURANCE_PROFILES, default=release_proof.ASSURANCE_INDEPENDENT,
-                       help='FACTORY_LAB: accept a single-operator lab authorization (release_proof.py lab-authorize) for this '
-                            'disposable cluster; default INDEPENDENT_REBUILD (second-party GO)')
+        p.add_argument('--policy', help='the safety policy file (default: the policy in force, safety_policy.path())')
+        p.add_argument('--build-manifest', default=build_manifest.paths()['manifest'], help='the BUILD-MANIFEST.json of `odys setup`')
+        p.add_argument('--bin-dir', default=build_manifest.paths()['bin'], help='the built executables')
     p = sub.choices['prepare']
-    p.add_argument('--targets', required=True, help='live.Config targets document (v2-target output) for this world')
-    p.add_argument('--world-bundle-sha256', required=True, help='v2-target world_bundle')
-    p.add_argument('--min-running-containers', required=True, type=int, help='v2-target service_count + 2')
+    p.add_argument('--targets', required=True, help='live.Config targets document (factory-target output) for this world')
+    p.add_argument('--world-bundle-sha256', required=True, help='factory-target world_bundle')
+    p.add_argument('--min-running-containers', required=True, type=int, help='factory-target service_count + 2')
     p.add_argument('--scenario', choices=('E2', 'E5', 'E3', 'E4'),
                    help='optional: E5 instead of E2 for a one-step spec; a two-step spec is E3/E4 by its timeline')
-    p.add_argument('--provider-opt-in', help='operator name opting this episode in to its F07-F09 provider actuator(s)')
     p.add_argument('--episode-id', required=True)
     p.add_argument('--seed', required=True, type=int)
     p.add_argument('--prometheus-url', required=True)
@@ -616,15 +484,14 @@ def main(argv=None):
     p = sub.choices['run']
     p.add_argument('--plan', required=True, help='<run-dir>/PLAN.json')
     p.add_argument('--profile', required=True, help='profile JSON (or built-in profile id)')
-    p.add_argument('--authorization', required=True, help='the operator authorization record for this spec')
     p.add_argument('--lifecycle-dir', required=True, help='a NEW directory for the lifecycle record')
     a = ap.parse_args(argv)
-    env, spec, policy = common.read_json(a.environment), common.read_json(a.spec), common.read_json(a.policy)
+    env, spec, policy = common.read_json(a.environment), common.read_json(a.spec), safety_policy.load(a.policy)
     try:
         if a.cmd == 'prepare':
             inputs, plan = prepare(a.store, env, spec, _release(a), policy, a.targets, a.episode_id, a.seed,
                                    a.world_bundle_sha256, a.prometheus_url, a.run_dir, a.kubectl, a.min_running_containers,
-                                   scenario=a.scenario, provider_opt_in=a.provider_opt_in,
+                                   scenario=a.scenario,
                                    prometheus_portforward=_portforward(a.prometheus_url) if a.prometheus_portforward else None,
                                    bad_deploy_allow=common.read_json(a.bad_deploy_allow) if a.bad_deploy_allow else None)
             print(json.dumps({'status': plan['status'], 'reasons': plan.get('reasons'), 'run_dir': plan.get('run_dir'),
@@ -633,7 +500,7 @@ def main(argv=None):
             return 0 if plan['status'] == 'PREPARED' else 3
         from . import profile as prof
         b = prof.builtin_profiles()
-        rec = run(a.store, env, b[a.profile] if a.profile in b else prof.load(a.profile), spec, common.read_json(a.authorization),
+        rec = run(a.store, env, b[a.profile] if a.profile in b else prof.load(a.profile), spec,
                   _release(a), policy, os.path.abspath(a.plan), a.lifecycle_dir)
         print(json.dumps({k: rec.get(k) for k in ('outcome', 'workflow_status', 'episode_result', 'experiment_success', 'cleanup')},
                          indent=1, sort_keys=True, default=str))

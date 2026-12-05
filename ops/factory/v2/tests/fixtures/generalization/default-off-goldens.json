@@ -5,8 +5,8 @@
   "note": "the reviewed default-off base every agent branch starts from (GEN-ENGINEERING-RULES section 3)"
  },
  "files": {
-  "arena/cmd/v2-target/testdata/lr-d4-p14.BAD_DEPLOY.LOW.json": "dce9ecf618813ed151c986fdbe56360c6f8cb5a33148560321a914bd99a15bda",
-  "arena/cmd/v2-target/testdata/lr-d4-p14.P000002.targets.json": "b55272eeb4c2455768a3aaee531d50b72742ed34e8c586028a90bc04b2edd72e",
+  "arena/cmd/factory-target/testdata/bad-deploy-authority.json": "dce9ecf618813ed151c986fdbe56360c6f8cb5a33148560321a914bd99a15bda",
+  "arena/cmd/factory-target/testdata/bad-deploy-targets.json": "b55272eeb4c2455768a3aaee531d50b72742ed34e8c586028a90bc04b2edd72e",
   "arena/internal/dataset/testdata/def033/sealed/BSD-H0-attempt-1--d8lv3-3d54cbe6b47d.json": "45f2751fe97e6d648287a5d9bdc37037a467cb80eb9321431165aa6a5c298471",
   "arena/internal/dataset/testdata/def033/sealed/BSD35-H0-attempt-1--d8lv3-1d5283e7592d.json": "b0e5c42039e280962bc12d0c8fff5f2b8e72fa584f3bbcf1e84de14c6aee51e8",
   "arena/internal/dataset/testdata/def033/sealed/E1-attempt-1--d8lv3-fc4d13a495d7.json": "39f0c71cdc589f4bd2182e0c5c121bfe19a7e00ca08eba6daa3acb6d8a324d63",
@@ -191,12 +191,7 @@
   "arena/internal/factory/slotgatea/testdata/day8/S1-G9/receipts/F-ERROR-RATE.json": "2307d2cbe3fc7705725705bbaa51c0b916667cbc725940e88bbe18321405231d",
   "arena/internal/factory/slotgatea/testdata/day8/S1-G9/state/RESULT.json": "4d0e5cb1f10d97fd8b2f47e3a7b83367c6297e58c9776bbadfd34fc19c5f0b4e",
   "arena/internal/factory/testdata/d7a_c000002_v2_series.json": "70e3a11a3efaaa4ad5b2c64099a11ebfcb5315fe9f7284ae2e7ba2ff7f6f9a69",
-  "arena/internal/factory/worldidentity/testdata/history/E0001-SCHEDULE-51dc6374.json": "c4d9c6200e54c47553b9f98652e00dd7c6605fb95025e8c78257b46ae474b96d",
-  "arena/internal/factory/worldidentity/testdata/history/E0001-SEALED-PARAMETERS-7c9cf6ac.json": "fede8d68795e2001f25dc49c00958ab250230d5249b08000d4250d7897930b8f",
-  "arena/internal/factory/worldidentity/testdata/pilot/PILOT-IDENTITIES-50194f64.json": "a3b8301e48330a03bd33cd068050689ed1eb28eb8c1be709e7b2a07a83179524",
-  "arena/internal/factory/worldidentity/testdata/pilot/PILOT-SCHEDULE-850a7926.json": "72eaa9afb5ace385de6f71c6e947e142caf44a2a837e42cbde1499246ae4dde6",
   "arena/internal/fault/live/testdata/def010/baddeploytarget/main.go": "a22b873f58aba2cbb1e77db02061eaae38eaaa77cbc19c897ee4652e0a1cbf67",
-  "arena/internal/fault/live/testdata/def010/d8lv2gatea/main.go": "7b594243c9ee1352b90651fb965834ac9e1875ac7437005684d0848977e40f01",
   "arena/internal/fault/live/testdata/def010/g8-v6-live-qualify-targets.json": "8c606e85116e09404255380e5e0349b2ddfa0994fb3e5e61de8692ef5d0a8b1e",
   "arena/internal/fault/live/testdata/def010/sealed/L0C-CHECK-ONLY-REAL-NODES.json": "481acbfe15e1a75358a571e5429ea1c4b4bb2004cf0b9a229ff2893a7d51e7b2",
   "arena/internal/fault/live/testdata/def010/sealed/L0C-INDEPENDENT-VERIFICATION.txt": "b7d2bda07b83f25f1e7f00639a15f0d11f41738fa581a83a21c8ab1033377df4",

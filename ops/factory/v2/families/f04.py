@@ -2,9 +2,8 @@
 
 requirements(world_profile, measurement=None, overrides=None, *, policy=None) is the interface. It returns an I2
 fault-requirements.v1 record (rev 1.2: measures[], safety_screens[], contract_bounds{}, dated mechanism parameters) built with
-the base i2_record / i2_refusal helpers, or a REFUSED record with the class and the numbers. The F04 effect standard, and so every
-F04 authorization, is behind the hold F04-EFFECT-STANDARD-ADOPTION (AUTHORIZATION_REQUIRED). It is enforced at authorization
-(base.hold_problems via verify_authorization_extra), never at planning.
+the base i2_record / i2_refusal helpers, or a REFUSED record with the class and the numbers. No hold or adoption record gates
+an F04 authorization (Rule 4).
 
 Mechanism (Go source, read only):
   - actuator/f4_pglock.go: BEGIN; SELECT .. FOR UPDATE on the leading lock_rows rows of arena_events (row 1 is the contention row
@@ -44,13 +43,10 @@ Round 3 (iface 1.5, shared fixtures r3): update_share is measured from slots[*].
 fallback), and the lock-wait bound is iface.metrics.lock_wait_bound_s.
 """
 import math
-import os
 
 from v2 import common
 from .base import NO_Q01, FamilyAdapter, core
 
-H = os.path.expanduser('~')
-HOLD_RECORD = os.path.join(H, 'day9-ops', 'factory-v2', 'approved', 'F04-EFFECT-STANDARD-ADOPTION.json')
 DETAIL_SCHEMA = common.schema('f04-bounded-wait-measures')
 MEASURES_ID = 'f04-bounded-wait-measures.v2'
 PRODUCER = 'ops/factory/v2/families/f04.py'
@@ -134,12 +130,6 @@ SAFETY_SOURCES = {'pool_overflow_eps': 'DECLARED safety tolerance of F04 (famili
                                        'process >= its pgx pool) <= eps at the upper (1 - eps) Poisson bound of the measured op rate'}
 CHECK_COUNT = 6   # E1-E3 + R1-R3: this family's contribution to the episode's Holm family (A designs each check at alpha / m)
 METRIC_OF = {'1': 'slot_lock_timeout_rate', '2': 'slot_lock_wait_fraction', '3': 'ns_non2xx_ratio_delta'}
-
-HOLDS = ({'id': 'F04-EFFECT-STANDARD-ADOPTION', 'kind': 'operator_hold', 'record': HOLD_RECORD,
-          'ref': 'F04 effect-standard adoption: the bounded-wait effect and recovery measures of %s (%s) must be adopted by the '
-                 'operator (class-B) before any F04 authorization. The V1 rate-ratio standard is unreachable under a bounded lock and '
-                 'is not adopted. The adoption record must also dispose of the F04 qualification items N2 (timeout-ON safety '
-                 'budget), N3 (lock evidence), N5 (episode PostgreSQL route) and the evaluator F04 branch' % (PRODUCER, MEASURES_ID)},)
 
 ELIGIBILITY_RULE = ('a PostgreSQL datastore slot (technology db.postgres) with at least one user service on a request path (reachable '
                     'from the front door or a targeted-load stream over sync_http edges) that has a datastore edge to it. The held row '
@@ -992,14 +982,13 @@ class F04Adapter(FamilyAdapter):
     refusal = None
     target_kind = 'postgres'
     remediation = {'action': 'none', 'execute': False, 'reason': 'NOT_SUPPORTED'}
-    holds = HOLDS
 
     # The fo_case V1-template path has nothing to bind for F04: no V1 slot template and no Q01 record. That is an executor gap,
     # not an F04 refusal. The V2 path is requirements() -> A's derived contract -> B's executor config (lock_timeouts) ->
     # authorization (the hold).
     EXECUTOR_GAP = (NO_Q01 + '; F04 has no V1 slot template and no Q01 record to bind. Its V2 plan is requirements(world_profile, '
                     'measurement, overrides, policy=) (I2) -> the derived contract (A) -> executor-config lock_timeouts (B) -> '
-                    'authorization, where the hold %s applies' % HOLDS[0]['id'])
+                    'authorization')
 
     def module(self):
         raise core.Refused('%s (%s): EXECUTOR: %s' % (self.code, self.actuator, self.EXECUTOR_GAP))
@@ -1147,10 +1136,7 @@ class F04Adapter(FamilyAdapter):
                                 % (POOL_SIZE, SAFETY['pool_overflow_eps']), 'ref': SOURCES['pool_size']},
                 {'id': 'F04-S-SELF-EXPIRY', 'class': 'QUIESCENCE', 'enforced_at': 'RUNTIME',
                  'description': 'actuator Inspect = Absent by hold_ms + 2 s (PostgreSQL idle_in_transaction_session_timeout); '
-                                'otherwise a safety HALT', 'ref': SOURCES['self_expiry']},
-                {'id': 'F04-S-EFFECT-STANDARD', 'class': 'AUTHORIZATION', 'enforced_at': 'LIVE_GATE',
-                 'description': 'the F04 effect standard must be adopted by the operator before any F04 authorization',
-                 'ref': HOLD_RECORD}]
+                                'otherwise a safety HALT', 'ref': SOURCES['self_expiry']}]
 
     @staticmethod
     def _params(D, d):

@@ -1,7 +1,8 @@
 """Capability-based admission (odys.factory.v2.admission.v1).
 
-admit(environment, profile, spec, authorization, ...) checks, in order, and returns the FIRST blocking class with every cause found:
-  AUTHORIZATION_REQUIRED      no adopted grant / authorization record binds this spec (sha), environment and seed
+admit(environment, profile, spec, ...) checks, in order, and returns the FIRST blocking class with every cause found:
+  AUTHORIZATION_REQUIRED      kept as a class; no family check produces it (a Factory episode on a cluster ODYS created
+                              takes no authorization record: running ODYS there is the consent)
   CAPABILITY_MISSING          a family's actuator prerequisites, RBAC, technology, telemetry or runtime control are absent
   RESOURCE_BLOCKED            resources.assess shortfall (exact dimension and numbers)
   INADMISSIBLE                isolation / single-writer / target identity / cleanup feasibility / remediation ownership fails
@@ -10,20 +11,16 @@ admit(environment, profile, spec, authorization, ...) checks, in order, and retu
 A profile's regime name is never a reason: only discovered capabilities and evidence are.
 Precedence: INADMISSIBLE (safety) > AUTHORIZATION_REQUIRED > CAPABILITY_MISSING > RESOURCE_BLOCKED > SCIENTIFICALLY_UNSUPPORTED.
 
-Held families (F01, F02, F03; rules/): each has a prospective V2 rule that is INERT unless its adoption record verifies in the V2
-approved root (~/day9-ops/factory-v2/approved/: factory/PV-F01V-1.json, LIFT-F02-MTA-1.json, LIFT-F03-C4-V2.json). Without it the
-hold stands and the step is refused AUTHORIZATION_REQUIRED (`<step>.hold.<F>`) with the exact problems; nothing here lifts a hold.
-With it the rule's refuse-only checks run on `family_inputs[step_id or family]` (missing inputs fail closed):
+Families held in V1 (F01, F03; rules/): each V2 rule runs directly (Rule 4: no lift, adoption or hold record is read) and
+replaces the V1 hold; FACTORY records its refusals as research-only findings (they are statistical / visibility
+qualification, not execution hazards), QUALIFY keeps them blocking.
   F01 PV-F01V-1 P9 on the candidate lr-plan                    REFUSE -> SCIENTIFICALLY_UNSUPPORTED
-  F02 F02-MTA-1 L1 on the plan prediction (L2 runs pre-injection) CANNOT_MEET -> INADMISSIBLE; a void -> AUTHORIZATION_REQUIRED;
-                                                                 no executor pre-injection hook -> CAPABILITY_MISSING
   F03 F03-C4-V2 power floor n_pred >= n_min; permanent re-block   -> SCIENTIFICALLY_UNSUPPORTED
-  F02, only in mode FACTORY and only while the lane path its inputs name is adopted (rules/f02_lane.activation(path=B | A):
-      Path B, or Path A behind the release gate, + bootstrap amendment + lane run control; DC-1 v2: f02_path_a.dc1_activation):
-      f02_lane.admission_causes, the same refusals with the amendment's evidence-count waiver while the lane is OPEN, the
-      lane's launch bound / sequence / operator campaign authorization, and the release screen (sealed options, or the
-      sealed run-level gate on a release that implements it) as the L2 hook.
-A verified F03 lift replaces the V1 RE-BLOCKED state for V2 only.
+F02 (rules/f02_screen.py, rule F02-MTA-1): no hold and no record. An F02 step is admitted only when its prepared plan stages a
+sound pre-injection gate (B x A x stress < ceiling, decided by the executor from the episode's own baseline before it
+injects); without one it is INADMISSIBLE.
+F04 runs as the executor's bounded-lock lane (one E2 fault, lock_timeout on the datastore): its unqualified-mechanism cause is
+a FACTORY finding, never a block.
 
 Modes (P2A; a read-only decision surface, not consumed by lifecycle yet):
   admit(..., mode=None)      legacy: the record is unchanged (no `mode_decision`); `verdict` keeps its exact meaning.
@@ -33,32 +30,28 @@ Modes (P2A; a read-only decision surface, not consumed by lifecycle yet):
                              scientific findings. No verdict class is waived as a whole. Authorization, isolation/STOP/writer
                              lock, capability, resources, remediation ownership and baseline quality stay blocking; a
                              compound's missing scientific evaluator (contract.compound) is research-only.
-                             Generalization mission: the F01 visibility-authority hold (PV-F01V-1) and the F03 C4 statistical
+                             Generalization mission: the F01 visibility rule (PV-F01V-1) and the F03 C4 statistical
                              re-block (U123 / F03-C4-V2) are research qualification (evidence visibility, statistical tail
-                             draws): FACTORY records them as findings. The F02 traffic-risk hold (amplified load against the guard
-                             ceilings) and F04's unqualified mechanism (its drain bound is unbounded under the fixed hold) are
-                             genuine family hazards (project rule F) and stay blocking, as does any rule error or parameter
-                             failure; F04's lifts only while its governed F04-BOUNDED-LOCK lift verifies (_f04_lifted). A declared `qualification_run` step is refused in FACTORY (it is research; use QUALIFY). A
+                             draws): FACTORY records them as findings. Any rule error or parameter failure blocks. A declared
+                             `qualification_run` step is refused in FACTORY (it is research; use QUALIFY). A
                              cause with an unknown class is UNCLASSIFIED and blocks (fail closed).
   admit_mode(...)            the mode-aware entry point; its default mode is FACTORY.
 Execution safety (P2B; FACTORY only): a waived scientific contract never admits by itself. admit(mode='FACTORY') also runs
-execution_safety(): every prerequisite in EXECUTION_SAFETY_PREREQUISITES must be VERIFIED, derived only through the trusted
-verifier safety_policy.live_admissible() (an ADOPTED policy bound to the discovered cluster fingerprint, with its adoption and
-evidence re-hashed in the store). Caller booleans are never read. FAILED and NOT_VERIFIED prerequisites block as
-INADMISSIBLE `execution_safety.<id>`. `runtime_guard_binding` (the release about to run enforces the policy's guard pin and
-ceilings) is VERIFIED only through launch_prep.verify_boundary on a PREPARED guarded plan (P3): the release re-verified with its
-human GO and installed digests, the guard configuration re-derived from the ADOPTED policy, the staged files, interpreter and
-STOP latches re-checked, and the plan bound to this spec. Without launch inputs it stays NOT_VERIFIED. QUALIFY and legacy calls
+execution_safety(): every prerequisite in EXECUTION_SAFETY_PREREQUISITES must be VERIFIED, derived only through the
+verifiers (safety_policy.problems on the policy in force). Caller booleans are never read. FAILED and NOT_VERIFIED
+prerequisites block as INADMISSIBLE `execution_safety.<id>`. `runtime_guard_binding` (the build about to run enforces the
+policy's guard ceilings) is VERIFIED only through launch_prep.verify_boundary on a PREPARED guarded plan (P3): the build
+re-verified against its manifest, the guard configuration re-derived from the policy, the staged files, interpreter and STOP
+latches re-checked, and the plan bound to this spec. Without launch inputs it stays NOT_VERIFIED. QUALIFY and legacy calls
 do not run it and are unchanged.
 In every mode `verdict` is the legacy verdict, so lifecycle (which gates on `verdict`) behaves exactly as before; the mode
 outcome is `mode_decision.execution_admission`.
 """
-import os
 
-from . import common, families as fam, family_inputs as finputs, launch_prep, profile as prof, resources, safety_policy, spec as specmod
-from .rules import f01_visibility, f02_lane, f02_mta1, f02_path_a, f03_c4v2
+from . import common, families as fam, launch_prep, profile as prof, resources, safety_policy, spec as specmod
+from .rules import f01_visibility, f02_screen, f03_c4v2
 
-HELD_RULES = {'F01': f01_visibility, 'F02': f02_mta1, 'F03': f03_c4v2}
+HELD_RULES = {'F01': f01_visibility, 'F03': f03_c4v2}
 
 VERDICTS = ('ADMISSIBLE', 'INADMISSIBLE', 'CAPABILITY_MISSING', 'RESOURCE_BLOCKED', 'AUTHORIZATION_REQUIRED',
             'SCIENTIFICALLY_UNSUPPORTED')
@@ -72,8 +65,7 @@ CATEGORIES = {'INADMISSIBLE': 'SAFETY', 'AUTHORIZATION_REQUIRED': 'AUTHORIZATION
 # authorization property. FACTORY records them as non-blocking findings (project rules C, D). Anything not listed blocks.
 SAFETY_STATUSES = ('VERIFIED', 'FAILED', 'NOT_VERIFIED')
 EXECUTION_SAFETY_PREREQUISITES = {
-    'safety_policy': 'an ADOPTED safety policy bound to this cluster (fingerprint) whose adoption and evidence records '
-                     're-hash in the store (safety_policy.live_admissible)',
+    'safety_policy': 'the safety policy in force is a usable policy (safety_policy.problems)',
     'runtime_guard_binding': 'the release, guard configuration, staged executables/tools, interpreter and STOP latches of a '
                              'PREPARED guarded launch plan re-verify at the boundary (launch_prep.verify_boundary) and the plan '
                              'binds this spec',
@@ -93,59 +85,20 @@ FACTORY_RESEARCH_ONLY_CHECKS = {
 # whose hazard is evidential or statistical, not operational. F02 (traffic amplification vs guard ceilings) and F04 (unbounded
 # drain) are deliberately absent: they are family-specific hazards, not research qualification.
 FACTORY_RESEARCH_ONLY_STEP_CHECKS = {
-    ('AUTHORIZATION_REQUIRED', '.hold.F01', 'F01'): 'F01 visibility authority (PV-F01V-1) decides whether an outage is visible '
-                                                    'enough to qualify scientifically; FACTORY records the episode with no '
-                                                    'qualification claim and grades visibility as evidence confidence.',
     ('SCIENTIFICALLY_UNSUPPORTED', '.PV-F01V-1.plan', 'F01'): 'PV-F01V-1 screen input (research visibility rule).',
     ('SCIENTIFICALLY_UNSUPPORTED', '.PV-F01V-1.P9', 'F01'): 'PV-F01V-1 P9 visibility screen (research visibility rule).',
-    ('AUTHORIZATION_REQUIRED', '.hold.F03', 'F03'): 'F03 re-block U123 is one C4 statistical tail draw (investigation 49e6fc6e); '
-                                                    'it is a statistical qualification decision, not an execution hazard.',
-    ('SCIENTIFICALLY_UNSUPPORTED', '.hold', 'F03'): 'the V1 RE-BLOCKED state of F03 (U123, statistical).',
     ('SCIENTIFICALLY_UNSUPPORTED', '.F03-C4-V2.reblocked', 'F03'): 'F03-C4-V2 statistical re-block ledger.',
     ('SCIENTIFICALLY_UNSUPPORTED', '.F03-C4-V2.power', 'F03'): 'F03-C4-V2 power floor (statistical power).',
     ('SCIENTIFICALLY_UNSUPPORTED', '.F03-C4-V2.class_b', 'F03'): 'F03 registered acceptance block (scientific acceptance).',
 }
 
 
-# F04 activation (docs/factory-v2/F04-ACTIVATION-CHANGE.md): FACTORY only, and only while family_inputs.f04_activation verifies
-# the operator's F04-BOUNDED-LOCK lift under admit()'s approved_root, F04's unqualified-mechanism cause becomes a non-blocking
-# finding. QUALIFY, the legacy verdict and mode_decision() (no approved root) never see it.
-F04_LIFTED_CHECK = ('SCIENTIFICALLY_UNSUPPORTED', '.qualification', 'F04')
-F04_LIFT_BASIS = ('F04 unqualified mechanism: the operator\'s F04-BOUNDED-LOCK lift verifies (decision, independent review, rule '
-                  'module bytes, the exact decision for the installed release and kind-odys-factory, one unused launch); the '
-                  'bounded-lock lane (world lock_timeout, edge policy, lock_rows 1, hold <= 240 s) is set by the planner rule, '
-                  're-checked against the prepared inputs at the runner GO (f04_governance) and bounded again by arena-gate '
-                  'factory-run. FACTORY records the episode with no qualification claim.')
-
-
-def _f04_staged_scenario(launch):
-    """(scenario, actuators) of the prepared plan's staged `factory-run` invocation (config/BARRIER.json experiment_argv), or
-    None when there is no readable factory-run plan (the boundary itself is re-verified by execution_safety)."""
-    try:
-        plan = common.read_json(launch['plan_path'])
-        argv = common.read_json(os.path.join(plan['run_dir'], 'config', 'BARRIER.json'))['experiment_argv']
-        if os.path.basename(argv[0]) != 'arena-gate' or argv[1] != 'factory-run':
-            return None
-        return argv[2], list(argv[5:])
-    except Exception:   # noqa: BLE001 - unreadable: not lifted (fail closed)
-        return None
-
-
-def _f04_lifted(spec, mode, approved_root, launch=None, own_run=None):
-    """{(class, check): basis} when the verified lift lifts F04's unqualified-mechanism cause in FACTORY: only for a ONE-step
-    F04 spec (no executor scenario token) and, when a launch plan is given, only if its staged invocation is factory-run E2
-    with exactly F-PG-LOCK-CONTENTION (the lift adopts one F04 E2 episode; family_inputs enforces the same at launch)."""
-    if mode != 'FACTORY' or not isinstance(spec, dict):
-        return {}
-    steps = spec.get('steps') or []
-    if len(steps) != 1 or not isinstance(steps[0], dict) or steps[0].get('family') != 'F04' \
-            or spec.get('executor_scenario') is not None:
-        return {}
-    if launch is not None and _f04_staged_scenario(launch) != (finputs.F04_SCENARIO, [finputs.F04_ACTUATOR]):
-        return {}
-    if finputs.f04_activation(approved_root, own_run=own_run)[1]:
-        return {}
-    return {(F04_LIFTED_CHECK[0], steps[0].get('step_id') + F04_LIFTED_CHECK[1]): F04_LIFT_BASIS}
+# F04 (F-PG-LOCK-CONTENTION) runs as the executor's bounded-lock lane: family_inputs allows it only as the one fault of an E2
+# episode, and arena-gate factory-run bounds the drain with a lock_timeout on the datastore. Its unqualified mechanism is
+# therefore a FACTORY finding (no qualification claim), not an execution hazard.
+FACTORY_RESEARCH_ONLY_STEP_CHECKS[('SCIENTIFICALLY_UNSUPPORTED', '.qualification', 'F04')] = (
+    'F04 unqualified mechanism: FACTORY runs it only as the one fault of an E2 episode, whose drain arena-gate factory-run '
+    'bounds with a lock_timeout on the datastore; the episode carries no qualification claim.')
 
 
 def _research_only(cls, check, step_family):
@@ -163,34 +116,6 @@ def _cause(cls, check, detail, evidence=None):
     return {'class': cls, 'check': check, 'detail': detail, 'evidence': evidence}
 
 
-def check_authorization(spec, environment, authorization):
-    c = []
-    if not authorization:
-        return [_cause('AUTHORIZATION_REQUIRED', 'authorization', 'no authorization record supplied: a V2 grant naming this '
-                       'experiment spec sha256, environment and seed is required before any live injection')]
-    sha = specmod.spec_sha256(spec)
-    if authorization.get('spec_sha256') != sha:
-        c.append(_cause('AUTHORIZATION_REQUIRED', 'authorization.spec_sha256', 'authorization binds %s, spec is %s' %
-                        (str(authorization.get('spec_sha256'))[:12], sha[:12])))
-    if authorization.get('cluster_uid') != (environment['cluster'] or {}).get('uid'):
-        c.append(_cause('AUTHORIZATION_REQUIRED', 'authorization.cluster_uid', 'authorization is for another cluster'))
-    if authorization.get('status') != 'ADOPTED':
-        c.append(_cause('AUTHORIZATION_REQUIRED', 'authorization.status', 'status %r is not ADOPTED' % authorization.get('status')))
-    if spec['seed'] in set(authorization.get('consumed_seeds') or ()):
-        c.append(_cause('INADMISSIBLE', 'seed', 'seed %d already consumed (seeds are never reused)' % spec['seed']))
-    if spec['seed'] not in set(authorization.get('seeds') or ()):
-        c.append(_cause('AUTHORIZATION_REQUIRED', 'seed', 'seed %d is not in the authorization' % spec['seed']))
-    scope = authorization.get('scope')
-    if scope is not None:   # a V2 grant projection (grants.authorization_for)
-        out = sorted({s['family'] for s in spec['steps']} - set(scope.get('families') or ()))
-        if out:
-            c.append(_cause('AUTHORIZATION_REQUIRED', 'authorization.scope.families', 'families %s are outside the grant scope' % out))
-        if bool(spec['factory_auto_remediation']) != scope.get('remediation_mode'):
-            c.append(_cause('AUTHORIZATION_REQUIRED', 'authorization.scope.remediation_mode', 'spec FACTORY_AUTO_REMEDIATION=%s, grant '
-                            'remediation_mode=%s' % (spec['factory_auto_remediation'], scope.get('remediation_mode'))))
-    return c
-
-
 def check_isolation(environment, writer_state):
     c = []
     if environment['experiment_namespaces_active']:
@@ -203,45 +128,22 @@ def check_isolation(environment, writer_state):
     return c
 
 
-def held_lifts(approved_root=None):
-    """{family: problems} for every held family; [] = its V2 adoption (lift) record verifies."""
-    return {f: m.adoption(approved_root)[1] for f, m in HELD_RULES.items()}
-
-
-def _f02_lane_route(inp, approved_root, mode):
-    """The adopted F02 lane path an F02 step's inputs name, or None (the unchanged F02-MTA-1 path). FACTORY only (review-1
-    finding 7: QUALIFY and legacy admission never take a lane's waiver)."""
-    if mode != 'FACTORY':
-        return None
-    path = inp.get('path') if isinstance(inp, dict) else None
-    path = path or f02_lane.PATH_B
-    if path == f02_lane.PATH_DC1:
-        return path if not f02_path_a.dc1_activation(approved_root) else None
-    return path if path in f02_lane.LANES and not f02_lane.activation(approved_root, path=path) else None
-
-
-def check_held_family(step, lifts, store=None, family_inputs=None, approved_root=None, mode=None):
+def check_held_family(step, store=None, family_inputs=None, mode=None):
+    """The V2 rule of a family held in V1 (HELD_RULES), run directly: its own causes, never a hold or an adoption record."""
     f = step.get('family')
     m = HELD_RULES.get(f)
     if not m:
         return []
     sid = step['step_id']
-    if lifts.get(f):
-        return [_cause('AUTHORIZATION_REQUIRED', '%s.hold.%s' % (sid, f), '%s; adoption record: %s' % (m.HOLD_TEXT, '; '.join(lifts[f])))]
     fi = family_inputs or {}
     inp = fi.get(sid, fi.get(f))
     try:
-        if f == 'F02' and _f02_lane_route(inp, approved_root, mode):
-            # the adopted F02 bootstrap lane (rules/f02_lane.py; Path B, or Path A / DC-1 v2 behind the release gate): the
-            # F02-MTA-1 refusals with only the amendment's evidence-count waiver while the lane is OPEN, plus the lane's own
-            # launch bound (inert otherwise; FACTORY only)
-            return [_cause(c, chk, d) for c, chk, d in f02_lane.admission_causes(step, inp, store=store, approved_root=approved_root)]
-        return [_cause(c, chk, d) for c, chk, d in m.admission_causes(step, inp, store=store, approved_root=approved_root)]
+        return [_cause(c, chk, d) for c, chk, d in m.admission_causes(step, inp, store=store)]
     except Exception as e:   # noqa: BLE001 - a rule error never admits
         return [_cause('INADMISSIBLE', '%s.%s' % (sid, m.RULE_ID), '%s raised %s: %s (fail closed)' % (m.RULE_ID, type(e).__name__, e))]
 
 
-def check_family(step, environment, telemetry_ok, lifted=()):
+def check_family(step, environment, telemetry_ok):
     f = fam.FAMILIES.get(step['family'])
     if not f:
         return [_cause('CAPABILITY_MISSING', 'family', 'family %r is not registered' % step['family'])]
@@ -272,7 +174,7 @@ def check_family(step, environment, telemetry_ok, lifted=()):
     if f['v1']['state'] in ('NOT_QUALIFIED',) and not step.get('qualification_run'):
         c.append(_cause('SCIENTIFICALLY_UNSUPPORTED', step['step_id'] + '.qualification',
                         '%s has no qualified mechanism yet; only a declared qualification run may target it' % step['family']))
-    if f['v1']['state'] == 'RE-BLOCKED' and step['family'] not in lifted:
+    if f['v1']['state'] == 'RE-BLOCKED' and step['family'] not in HELD_RULES:   # a V2 rule replaces the V1 re-block
         c.append(_cause('SCIENTIFICALLY_UNSUPPORTED', step['step_id'] + '.hold', '%s: %s' % (step['family'], f['v1']['note'])))
     return c
 
@@ -326,8 +228,8 @@ def check_science(spec, contract):
     return c
 
 
-def admit(environment, profile_doc, spec, authorization=None, contract=None, writer_state=None, usage=None, host=None,
-          baseline=None, namespace_usage=None, approved_root=None, store=None, family_inputs=None, mode=None,
+def admit(environment, profile_doc, spec, contract=None, writer_state=None, usage=None, host=None,
+          baseline=None, namespace_usage=None, store=None, family_inputs=None, mode=None,
           safety_policy_record=None, safety_store=None, launch=None):
     if mode is not None and mode not in MODES:
         raise ValueError('admission mode %r is not one of %s' % (mode, MODES))
@@ -344,13 +246,13 @@ def admit(environment, profile_doc, spec, authorization=None, contract=None, wri
         if spec['environment'].get('environment_sha256') != environment.get('content_sha256'):
             causes.append(_cause('INADMISSIBLE', 'environment.sha256', 'spec binds another discovery record (re-discover and re-sign)'))
         causes += check_isolation(environment, writer_state)
-        causes += check_authorization(spec, environment, authorization)
         tel = telemetry_capabilities(environment)
-        lifts = held_lifts(approved_root) if any(s['family'] in HELD_RULES for s in spec['steps']) else {}
-        lifted = {f for f, p in lifts.items() if not p}
         for s in spec['steps']:
-            causes += check_family(s, environment, tel, lifted)
-            causes += check_held_family(s, lifts, store, family_inputs, approved_root, mode=mode)
+            causes += check_family(s, environment, tel)
+            causes += check_held_family(s, store, family_inputs, mode=mode)
+            if s['family'] == 'F02':
+                fi = family_inputs or {}
+                causes += [_cause(c, chk, d) for c, chk, d in f02_screen.admission_causes(s, fi.get(s['step_id'], fi.get('F02')))]
         causes += check_remediation_ownership(spec, environment)
         ra = resources.assess(environment, profile_doc, host=host, usage=usage, namespace_usage=namespace_usage,
                               families=[s.get('family') for s in spec['steps']])
@@ -371,21 +273,17 @@ def admit(environment, profile_doc, spec, authorization=None, contract=None, wri
         if mode == 'FACTORY':
             spec_ok = not any(c['check'] in ('spec', 'profile') for c in causes)
             safety = execution_safety(spec if spec_ok else None, environment, safety_policy_record, safety_store, launch)
-        record['mode_decision'] = _project(causes, verdict, mode, spec, safety, _f04_lifted(spec, mode, approved_root, launch))
+        record['mode_decision'] = _project(causes, verdict, mode, spec, safety)
     return common.stamp(record)
 
 
 def lifecycle_projection(adm, spec, environment, policy, policy_store, launch):
     """(trusted execution safety, FACTORY projection) exactly as lifecycle.Run._admission_gate applies it: the lifecycle's own
-    execution-safety verification and the admission causes re-projected with the SAME verified governed lifts as admit()
-    (F04: the lift of the run in launch.plan_path, whose own GO-bound use record is accepted after its GO; F04-LIVE-2026-11-13
-    -BLOCKED). factory_episode.run calls it before the runner GO, so a mismatch refuses before the lift or seed is consumed."""
+    execution-safety verification and the admission causes re-projected. factory_episode.run calls it before the runner GO,
+    so a mismatch refuses before the seed is consumed."""
     trusted = execution_safety(spec, environment, policy, policy_store, launch)
-    own = os.path.dirname(os.path.abspath(launch['plan_path'])) if isinstance(launch, dict) and launch.get('plan_path') else None
-    approved = os.path.join(policy_store, 'approved') if policy_store else None
-    lifted = _f04_lifted(spec, 'FACTORY', approved, launch, own_run=own)
     causes = adm.get('causes') if isinstance(adm, dict) and isinstance(adm.get('causes'), list) else []
-    return trusted, _project(causes, (adm or {}).get('verdict'), 'FACTORY', spec, trusted, lifted)
+    return trusted, _project(causes, (adm or {}).get('verdict'), 'FACTORY', spec, trusted)
 
 
 def admit_mode(environment, profile_doc, spec, mode=DEFAULT_MODE, **kw):
@@ -400,16 +298,14 @@ def _prereq(pid, status, detail, **evidence):
 
 def execution_safety(spec, environment, policy=None, store=None, launch=None):
     """FACTORY execution-safety assessment (odys.factory.v2.execution-safety.v1). Every status is derived here; nothing a
-    caller asserts is trusted. `policy` is a safety-policy record and `store` the directory its adoption is verified in."""
+    caller asserts is trusted. `policy` is the safety-policy record in force; `store` is the run's store (STOP latches)."""
     pre = []
     policy_ok, limits = False, None
     if policy is None:
         pre.append(_prereq('safety_policy', 'NOT_VERIFIED', 'no safety policy record supplied'))
-    elif not store:
-        pre.append(_prereq('safety_policy', 'NOT_VERIFIED', 'no store given to verify the policy adoption and evidence in'))
     else:
         try:
-            why = safety_policy.live_admissible(policy, environment, store)
+            why = safety_policy.problems(policy)
             if not why:
                 limits = safety_policy.effective_limits(policy)['limits']
         except Exception as e:   # noqa: BLE001 - a verifier error never verifies
@@ -420,7 +316,7 @@ def execution_safety(spec, environment, policy=None, store=None, launch=None):
             pre.append(_prereq('safety_policy', 'FAILED', '; '.join(why), **ev))
         else:
             policy_ok = True
-            pre.append(_prereq('safety_policy', 'VERIFIED', 'safety_policy.live_admissible: no reasons',
+            pre.append(_prereq('safety_policy', 'VERIFIED', 'safety_policy.problems: none',
                                policy_sha256=safety_policy.policy_sha256(policy), **ev))
     if not isinstance(launch, dict) or not launch.get('plan_path') or not isinstance(launch.get('release'), dict):
         pre.append(_prereq('runtime_guard_binding', 'NOT_VERIFIED',
@@ -453,7 +349,7 @@ def execution_safety(spec, environment, policy=None, store=None, launch=None):
     statuses = {p['status'] for p in pre}
     verdict = 'VERIFIED' if statuses == {'VERIFIED'} else ('FAILED' if 'FAILED' in statuses else 'NOT_VERIFIED')
     return {'schema': common.schema('execution-safety'), 'verdict': verdict, 'prerequisites': pre,
-            'verifier': 'safety_policy.live_admissible + effective_limits; caller-provided booleans are ignored'}
+            'verifier': 'safety_policy.problems + effective_limits; caller-provided booleans are ignored'}
 
 
 def _safety_causes(safety):
@@ -483,7 +379,7 @@ def mode_decision(causes, verdict, mode, spec=None):
     return _project(causes, verdict, mode, spec, None)
 
 
-def _project(causes, verdict, mode, spec, safety, lifted=None):
+def _project(causes, verdict, mode, spec, safety):
     if mode not in MODES:
         raise ValueError('admission mode %r is not one of %s' % (mode, MODES))
     extra = []
@@ -504,11 +400,8 @@ def _project(causes, verdict, mode, spec, safety, lifted=None):
     for c in list(causes) + extra:
         cls, check = c.get('class'), c.get('check')
         basis = _research_only(cls, check, step_family) if mode == 'FACTORY' else None
-        lift_basis = (lifted or {}).get((cls, check)) if mode == 'FACTORY' else None
         if basis:
             findings.append(dict(c, category='RESEARCH_ONLY', blocking=False, basis=basis))
-        elif lift_basis:
-            findings.append(dict(c, category='GOVERNED_LIFT', blocking=False, basis=lift_basis))
         else:
             blocking.append(dict(c, category=CATEGORIES.get(cls, 'UNCLASSIFIED'), blocking=True))
     if any(b['category'] == 'UNCLASSIFIED' for b in blocking):
@@ -537,8 +430,7 @@ def _project(causes, verdict, mode, spec, safety, lifted=None):
                 '<step>%s (%s, %s)' % (sfx, f, c) for c, sfx, f in FACTORY_RESEARCH_ONLY_STEP_CHECKS)) if mode == 'FACTORY' else [],
             'consumed_by_lifecycle': False,
             'note': ('Read-only decision surface. lifecycle still gates on `verdict` (the legacy verdict). '
-                     'execution_admission is not an authorization to inject; the adopted grant and the executor safety '
-                     'controls still apply.')}
+                     'execution_admission is not an authorization to inject; the executor safety controls still apply.')}
     if mode == 'FACTORY':
         out['execution_safety'] = safety
     return out

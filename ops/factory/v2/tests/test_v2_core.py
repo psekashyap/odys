@@ -366,45 +366,40 @@ class TestAdmission(unittest.TestCase):
         self.e, self.p = env(), small_profile()
         self.contract = {'id': 'V2-SC-1', 'families': ['F06', 'F02', 'F01'], 'compound': {'sequential': True}}
 
-    def auth(self, s):
-        return {'status': 'ADOPTED', 'spec_sha256': specmod.spec_sha256(s), 'cluster_uid': 'uid-1', 'seeds': [s['seed']]}
-
     def test_admissible(self):
         s = mk_spec(self.e, self.p)
-        a = admission.admit(self.e, self.p, s, self.auth(s), self.contract)
+        a = admission.admit(self.e, self.p, s, self.contract)
         self.assertEqual(a['verdict'], 'ADMISSIBLE', a['causes'])
 
     def test_classes(self):
-        s = mk_spec(self.e, self.p)
-        self.assertEqual(admission.admit(self.e, self.p, s, None, self.contract)['verdict'], 'AUTHORIZATION_REQUIRED')
         busy = env(extra_ns=('arena-ep-9',))
         s2 = mk_spec(busy, self.p)
-        self.assertEqual(admission.admit(busy, self.p, s2, self.auth(s2), self.contract)['verdict'], 'INADMISSIBLE')
+        self.assertEqual(admission.admit(busy, self.p, s2, self.contract)['verdict'], 'INADMISSIBLE')
         s3 = mk_spec(self.e, self.p, [dict(mk_spec(self.e, self.p)['steps'][0], family='F07')])
-        a = admission.admit(self.e, self.p, s3, self.auth(s3), dict(self.contract, families=['F07']))
+        a = admission.admit(self.e, self.p, s3, dict(self.contract, families=['F07']))
         self.assertEqual(a['verdict'], 'CAPABILITY_MISSING')
         self.assertTrue(any('queue.kafka' in c['detail'] for c in a['causes']))
         s4 = mk_spec(self.e, self.p)
-        self.assertEqual(admission.admit(self.e, self.p, s4, self.auth(s4), {'id': 'x', 'families': []})['verdict'],
+        self.assertEqual(admission.admit(self.e, self.p, s4, {'id': 'x', 'families': []})['verdict'],
                          'SCIENTIFICALLY_UNSUPPORTED')
         big = copy.deepcopy(self.p)
         big['resource_envelope']['memory_bytes'] = 500 * GI
         s5 = mk_spec(self.e, big)
-        self.assertEqual(admission.admit(self.e, big, s5, self.auth(s5), self.contract)['verdict'], 'RESOURCE_BLOCKED')
+        self.assertEqual(admission.admit(self.e, big, s5, self.contract)['verdict'], 'RESOURCE_BLOCKED')
 
     def test_regime_name_is_not_a_reason(self):
         p = copy.deepcopy(self.p)
         p['profile_id'] = 'totally-new-regime'
         s = mk_spec(self.e, p)
-        self.assertEqual(admission.admit(self.e, p, s, self.auth(s), self.contract)['verdict'], 'ADMISSIBLE')
+        self.assertEqual(admission.admit(self.e, p, s, self.contract)['verdict'], 'ADMISSIBLE')
 
     def test_compound_needs_contract(self):
         st = mk_spec(self.e, self.p)['steps'][0]
         s = mk_spec(self.e, self.p, [st, dict(st, step_id='b', family='F02', start={'at_s': 0}, target={'selector': {'name': 'svc-002'}, 'runtime_control': True})])
-        with tempfile.TemporaryDirectory() as d:   # an approved root with no lift: F02 stays held (rules/f02_mta1.py)
-            a = admission.admit(self.e, self.p, s, self.auth(s), dict(self.contract, compound={}), approved_root=d, store=d)
-        self.assertEqual(a['verdict'], 'AUTHORIZATION_REQUIRED')
-        self.assertTrue(any(c['check'] == 'b.hold.F02' for c in a['causes']), a['causes'])
+        with tempfile.TemporaryDirectory() as d:   # no staged pre-injection gate: F02 is INADMISSIBLE (rules/f02_screen.py)
+            a = admission.admit(self.e, self.p, s, dict(self.contract, compound={}), store=d)
+        self.assertEqual(a['verdict'], 'INADMISSIBLE')
+        self.assertTrue(any(c['check'] == 'b.F02-MTA-1.gate' for c in a['causes']), a['causes'])
         self.assertTrue(any(c['check'] == 'contract.compound' and c['class'] == 'SCIENTIFICALLY_UNSUPPORTED' for c in a['causes']))
 
 

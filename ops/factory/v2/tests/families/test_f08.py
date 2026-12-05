@@ -686,7 +686,7 @@ class TestI2Record(unittest.TestCase):
         sc = {s['id']: s for s in self.req['safety_screens']}
         self.assertEqual(sc['F08-S-REDELIVERY']['metric'], 'queue_redelivered_total')
         self.assertEqual(sc['F08-S-REDELIVERY']['limit'], {'op': '<=', 'value': 1.0})
-        self.assertEqual((sc['F08-S-C1-ADOPTION']['class'], sc['F08-S-C1-ADOPTION']['enforced_at']), ('AUTHORIZATION', 'LIVE_GATE'))
+        self.assertNotIn('F08-S-C1-ADOPTION', sc)                         # Rule 4: no adoption screen
         b = self.req['contract_bounds']
         x = rabbit(AD.design(*steady(), policy=POLICY))['derived']
         self.assertEqual(b['fault_s']['lo'], x['fault_duration_min_s'])
@@ -711,20 +711,20 @@ class TestI2Record(unittest.TestCase):
         rem = self.req['remediation']
         self.assertEqual((rem['class'], rem['action'], rem['execute'], rem['reason']),
                          ('restart_workload', 'restart_workload', False, 'OBSERVE_ONLY_EVIDENCE_PRESERVING'))
-        self.assertIn('arena.remediation-catalogue.v2 e263f814', rem['catalogue_entry'])
+        self.assertEqual(rem['catalogue_entry'], 'odys.factory.v2.remediation-catalogue.v2 F-RABBIT-CONSUMER-SLOWDOWN -> restart_workload observe_only')
         self.assertEqual(AD.remediation, {'action': 'restart_workload', 'execute': False, 'reason': base.OBSERVE_ONLY_REASON})
-        self.assertEqual((AD.catalogue, AD.restart_workload, getattr(AD, 'restart_review', False)), ('v2', True, False))
+        self.assertFalse(getattr(AD, 'restart_review', False))
+        # no executor remediation in any family case: no catalogue / mode-true attributes (the connector decides)
+        self.assertFalse(any(hasattr(AD, x) for x in ('catalogue', 'restart_workload', 'catalogue_problems', 'verify_authorization_extra')))
+        self.assertTrue(AD.target_identity)
         self.assertFalse(self.req['restart_review'])
         self.assertEqual(self.req['quiescence'], {'queue': True, 'datastore': False, 'rules': 'R0-R5'})
         self.assertEqual(self.req['provider_opt_in'], AD.provider_opt_in)  # provider-unverified: an opt-in, not a hold
 
-    def test_the_c1_hold_is_reported_for_authorization_never_a_refusal(self):
-        self.assertEqual(self.req['status'], 'REQUIREMENTS')
-        (h,) = self.req['holds']
-        self.assertEqual((h['id'], h['kind'], h['enforced_at']), ('F08-C1-CATALOGUE-V2-ADOPTION', 'operator_hold', 'AUTHORIZATION'))
-        (ch,) = AD.holds
-        self.assertEqual(ch['record'], base.ADOPTION_GO)
-        self.assertTrue(AD.hold_problems({})[0].startswith('AUTHORIZATION_REQUIRED: F08 hold F08-C1-CATALOGUE-V2-ADOPTION'))
+    def test_no_c1_adoption_hold(self):
+        # Rule 4: no catalogue-v2 adoption GO is read; no hold is declared
+        self.assertEqual((self.req['status'], self.req['holds']), ('REQUIREMENTS', []))
+        self.assertFalse(hasattr(AD, 'holds') or hasattr(AD, 'hold_problems'))
         self.assertEqual(self.req['authority_refs'], [{'path': AD.authority, 'sha256': AD.authority_sha256}])
 
     def test_signals_name_the_catalogue_metrics(self):

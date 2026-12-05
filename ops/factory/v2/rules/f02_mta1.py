@@ -1,8 +1,7 @@
 """F02-MTA-1: the refuse-only two-layer F02 (F-SERVICE-LATENCY) traffic screen for V2 (F02-V2-RESOLUTION.PROPOSED.md, section 3).
 
-INERT until ~/day9-ops/factory-v2/approved/LIFT-F02-MTA-1.json verifies (rules/lift.py). Without it the F02 traffic-risk hold
-(AUTONOMY-AUDIT df78d0e8 :101; FINAL-TARGET-140 af6da589; V2-APPROVAL-DECISION-1 A8) stands and admission reports
-AUTHORIZATION_REQUIRED. Nothing here raises a guard ceiling, lowers stress or touches Q01 / DQ / acceptance: it can only refuse.
+No lift or adoption record gates it (Rule 4); the one-command path screens F02 through rules/f02_screen.py, which derives
+from this rule. Nothing here raises a guard ceiling, lowers stress or touches Q01 / DQ / acceptance: it can only refuse.
 
 Every constant is world-derived from the experiment contract inputs (`derive`), each number carrying provenance
 (MEASURED / V1_REFERENCE / ESTIMATE / DECLARED, contract_builder.PROVENANCES):
@@ -23,7 +22,7 @@ Layers:
                 no breaching tick, decided at or before t_inject). ADMIT iff B x A x stress < ceiling(internal). Missing or stale
                 telemetry refuses. A refusal means no injection: the slot ends TRAFFIC_ADMISSION_REFUSED (no dataset row, no HALT;
                 the seed is consumed and disclosed).
-  void          any V2 F02 E2 with amp > A or any breaching guard tick re-imposes the hold automatically (`record_void`).
+  void          any V2 F02 E2 with amp > A or any breaching guard tick voids the rule automatically (`record_void`).
 V1 values (the dossier's 6.43, 37.32 rps, 85.41 rps and the 5-case table) are carried as labelled references only (V1_REFERENCE);
 the decision path uses the derived constants.
 
@@ -54,17 +53,16 @@ if __package__ in (None, ''):   # run as a script: python3 -I -B ops/factory/v2/
     __package__ = 'v2.rules'
 
 from .. import common, contract_builder as cb
-from . import lift
+from . import H, PROTECTED, V2_ROOT, under
 
 RULE_ID = 'F02-MTA-1'
-LIFT_ID = 'F02-MTA-1'
 FAMILY = 'F02'
 ACTUATOR = 'F-SERVICE-LATENCY'
 HERE = os.path.dirname(os.path.abspath(__file__))
 FACTORY = os.path.dirname(os.path.dirname(HERE))
 RHO_PATH = os.path.join(FACTORY, 'records', 'p3_d10_rho.V2R2.json')
 RHO_SHA256 = 'f2e7ee2136a0103b2613bb135ef21a67d0016452de215602f7e0f23e1ecdcd30'
-DOSSIER = os.path.join(lift.V2_ROOT, 'proposals', 'F02-V2-RESOLUTION.PROPOSED.md')
+DOSSIER = os.path.join(V2_ROOT, 'proposals', 'F02-V2-RESOLUTION.PROPOSED.md')
 METRIC_FIELDS = {'internal': ('metrics', 'internal_http_rps'), 'cumulative': ('metrics', 'cumulative_http_requests'),
                  'trace': ('trace', 'retained'), 'retry': ('metrics', 'retry_rps'), 'ingress': ('metrics', 'ingress_rps'),
                  'queue': ('metrics', 'queue_depth_max')}
@@ -112,8 +110,8 @@ V1_REFERENCE = {
               'lr-d2-p51': {'pred': 63.02, 'meas': 30.52, 'B': 28.52, 'amp': 1.04},
               'lr-d2-p58': {'pred': 33.50, 'meas': 94.12, 'B': 14.64, 'amp': 6.43}},
 }
-_LR = os.path.join(lift.H, 'day9-ops', 'nine-family-v1', 'LOCAL-RESEARCH-V1', 'approved')
-_ROOTS = os.path.join(lift.H, 'day9-live-roots', 'LOCAL-RESEARCH-V1')
+_LR = os.path.join(H, 'day9-ops', 'nine-family-v1', 'LOCAL-RESEARCH-V1', 'approved')
+_ROOTS = os.path.join(H, 'day9-live-roots', 'LOCAL-RESEARCH-V1')
 V1_CASES = {   # the 5 sealed V1 F02 cases (read-only); preflight / ledger sha prefixes per the dossier
     'lr-case-p22': (_LR + '/C12/preflight/GO-3A-P.lr-case-p22.preflight.json', '8c363f49', '912132a1'),
     'lr-case-p24': (_LR + '/M1/preflight/GO-2M.lr-case-p24.preflight.json', '54289dfc', '125f2d46'),
@@ -125,6 +123,11 @@ V1_CASES = {   # the 5 sealed V1 F02 cases (read-only); preflight / ledger sha p
 
 class RuleError(ValueError):
     pass
+
+
+def _ref(path):
+    """{path, sha256} of a piece of sealed evidence."""
+    return {'path': os.path.abspath(path), 'sha256': common.sha256_file(path)}
 
 
 def up3(x):
@@ -207,7 +210,7 @@ def stage_evidence(stage_dir, preflight_path, case_id, regime):
         raise RuleError('%s: preflight slot %s is not stage %s' % (case_id, fault[0]['production_id'], stage_dir))
     e2 = (fault[0].get('stages') or {}).get('E2') or {}
     running = [x for x in ticks if x['phase'] == 'RUNNING']
-    src = {'ledger': lift.ref(lp), 'journal': lift.ref(jp[0]), 'preflight': lift.ref(preflight_path)}
+    src = {'ledger': _ref(lp), 'journal': _ref(jp[0]), 'preflight': _ref(preflight_path)}
     tag = '%s E2 (ledger %s, preflight %s)' % (case_id, src['ledger']['sha256'][:8], src['preflight']['sha256'][:8])
     ratios, maxima = {}, {}
     for m in METRIC_FIELDS:
@@ -406,16 +409,16 @@ def void_check(observation, constants):
 
 
 def _void_dir(store):
-    return os.path.join(store or lift.V2_ROOT, 'registry', 'f02-mta1')
+    return os.path.join(store or V2_ROOT, 'registry', 'f02-mta1')
 
 
 def record_void(store, observation, constants):
-    """Write-once VOID record (the hold returns automatically). Returns the path, or None when the observation does not void."""
+    """Write-once VOID record (the rule is void from then on). Returns the path, or None when the observation does not void."""
     vc = void_check(observation, constants)
     if not vc['void']:
         return None
     d = _void_dir(store)
-    if any(lift.under(d, p) for p in lift.PROTECTED):
+    if any(under(d, p) for p in PROTECTED):
         raise RuleError('refusing to write under a protected V1 root')
     os.makedirs(d, exist_ok=True)
     rec = common.stamp({'schema': common.schema('f02-mta1-void'), 'rule_id': RULE_ID, 'rule_sha256': RULE_SHA256,
@@ -435,21 +438,13 @@ def voids(store):
     return out
 
 
-def adoption(approved_root=None):
-    return lift.verify(approved_root or lift.V2_APPROVED, LIFT_ID, FAMILY, RULE_ID, RULE_SHA256, os.path.abspath(__file__))
-
-
-HOLD_TEXT = ('F02 traffic-risk hold (AUTONOMY-AUDIT df78d0e8 :101; FINAL-TARGET-140 af6da589 item 6; V2-APPROVAL-DECISION-1 A8) '
-             'stands for V2: rule %s is inert' % RULE_ID)
-
-
-def admission_causes(step, inputs, store=None, approved_root=None):
-    """[(class, check, detail)] for an F02 step once the lift verifies (admission.check_held_family calls this)."""
+def admission_causes(step, inputs, store=None):
+    """[(class, check, detail)] for an F02 step under this rule (a void record blocks; no lift or adoption is read)."""
     sid = step.get('step_id', '?')
     vs = voids(store)
     if vs:
-        return [('AUTHORIZATION_REQUIRED', sid + '.F02-MTA-1.void', 'the F02 hold is re-imposed by %d void record(s) %s; a new '
-                 'operator decision is required' % (len(vs), [os.path.basename(v) for v in vs]))]
+        return [('INADMISSIBLE', sid + '.F02-MTA-1.void', 'F02-MTA-1 is void: %d void record(s) %s (an observed amplification above '
+                 'A or a breaching guard tick)' % (len(vs), [os.path.basename(v) for v in vs]))]
     if not isinstance(inputs, dict) or 'prediction' not in inputs:
         return [('INADMISSIBLE', sid + '.F02-MTA-1.inputs', 'F02-MTA-1 needs the contract inputs (regime, MEASURED amplification '
                  'evidence, ceilings, stress) and the plan traffic prediction (fail closed)')]
@@ -468,13 +463,10 @@ def admission_causes(step, inputs, store=None, approved_root=None):
     return out
 
 
-def pre_injection(approved_root, store, inputs, ledger_path, t_inject, now):
-    """The binding L2 gate an executor calls before actuation: refuses unless the lift verifies, no void exists and L2 admits."""
-    _, lp = adoption(approved_root)
-    if lp:
-        return {'verdict': 'TRAFFIC_ADMISSION_REFUSED', 'reasons': ['AUTHORIZATION_REQUIRED: ' + x for x in lp]}
+def pre_injection(store, inputs, ledger_path, t_inject, now):
+    """The L2 gate before actuation: refuses when a void exists, the rule refuses or L2 does not admit."""
     if voids(store):
-        return {'verdict': 'TRAFFIC_ADMISSION_REFUSED', 'reasons': ['AUTHORIZATION_REQUIRED: the F02 hold is re-imposed by a void']}
+        return {'verdict': 'TRAFFIC_ADMISSION_REFUSED', 'reasons': ['VOID: F02-MTA-1 is void (a void record exists)']}
     k, probs = derive(inputs)
     if probs:
         return {'verdict': 'TRAFFIC_ADMISSION_REFUSED', 'reasons': probs}
@@ -523,8 +515,6 @@ def main(argv):
         print(__doc__)
         return 2
     cmd, rest = argv[0], argv[1:]
-    _, lp = adoption()
-    binding = {'binding': not lp, 'lift_problems': lp}
     if cmd == 'rule':
         doc = {'rule': RULE, 'rule_sha256': RULE_SHA256, 'v1_reference': V1_REFERENCE}
     elif cmd == 'evidence':
@@ -545,7 +535,6 @@ def main(argv):
     else:
         print(__doc__)
         return 2
-    doc = dict(doc, **binding) if isinstance(doc, dict) else doc
     print(json.dumps(doc, indent=1, sort_keys=True, default=str))
     return 0
 

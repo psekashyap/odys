@@ -5,7 +5,7 @@
 
 What runs where (each class names its G/H item):
   runs now (808e7a8: iface, connector E, executor B, evaluator F, fo_case / smoke)
-    GH5   the independent evaluator, end to end through its CLI: Go <-> Python agreement on the committed v2-q01 verdicts and the
+    GH5   the independent evaluator, end to end through its CLI: Go <-> Python agreement on the committed quiescence-eval verdicts and the
           v4 cross-language handoff; a tampered driver verdict, a DRAFT contract and every sha mismatch come out INVALID; a few
           sealed V1 stages (read-only, skipped when the V1 roots are absent)
     GH7   the connector, end to end over HTTP with the mock Brain and a lifecycle run directory: grant scope, budgets, cooldowns,
@@ -274,7 +274,7 @@ def valid_i6(t, r):
 
 class GH5Evaluator(unittest.TestCase):
     """G/H 5: the evaluator consumes the frozen contract (never the driver's word), refuses DRAFT contracts and sha mismatches, and
-    agrees with the Go driver on the committed fixtures (the Go verdicts are release 938618dea665 v2-q01 output; fixtures README)."""
+    agrees with the Go driver on the committed fixtures (the Go verdicts are release 938618dea665 quiescence-eval output; fixtures README)."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='gh5-')
@@ -303,9 +303,9 @@ class GH5Evaluator(unittest.TestCase):
                     self.assertIn('CONTRACT:%s' % k['id'], ids)
 
     def test_go_python_v4_crosslang_handoff_is_current(self):
-        """The Go side (arena/cmd/v2-q01 zz_crosslang_test.go, not rebuilt here) compares v2-q01 -contract on every v4-* fixture
+        """The Go side (arena/cmd/quiescence-eval zz_crosslang_test.go, not rebuilt here) compares quiescence-eval -contract on every v4-* fixture
         with independent-checks.json; that file must be exactly what the independent evaluator computes now."""
-        go = os.path.join(REPO, 'arena', 'cmd', 'v2-q01', 'zz_crosslang_test.go')
+        go = os.path.join(REPO, 'arena', 'cmd', 'quiescence-eval', 'zz_crosslang_test.go')
         with open(go) as f:
             src = f.read()
         self.assertIn('"../../../ops/factory/v2/evaluator/tests/fixtures/synthetic"', src)
@@ -858,7 +858,7 @@ class GH7Connector(unittest.TestCase):
 
 # ================================================================== G/H 8: safety regressions
 
-# V2-SC-1 r3 class (S) (approved/V2-SC-1-r3.md 5f8fbe73, adopted by GO-ADOPT-V2-SC-1-r3 8f7bb533): pinned here, value for value.
+# V2-SC-1 r3 class (S), value for value (the reviewed numbers the committed default policy keeps; see test_class_s_values_unchanged).
 CLASS_S = {
     'host_gate.mem_available_min_gib': 50, 'host_gate.balloon_kb_max': 0, 'host_gate.nodes_ready': 3, 'host_gate.disk_free_min_gib': 50,
     'host_gate.max_hold_s': 1800, 'host_gate.poll_s': 30, 'host_gate.auto_recover': False, 'host_gate.settle_s': 120,
@@ -867,8 +867,6 @@ CLASS_S = {
     'guard.ceilings.trace': 320000.0, 'guard.ceilings.queue': 500.0, 'guard.floors.mem_available_min_gib': 4,
     'guard.floors.disk_free_min_gib': 12, 'guard.startup_timeout_s': 900, 'guard.teardown_timeout_s': 600,
     'wallclock.gate_a_max_s': 4196, 'wallclock.episode_max_s': 3599, 'wallclock.gate_a_gap_min_s': 125, 'wallclock.gate_a_gap_max_s': 1800}
-R3_RECORDS = {'approved/V2-SC-1-r3.md': '5f8fbe73d9bddc0ab2fc40919075709badd7e7fa3882facb2a566715aab2f748',
-              'approved/GO-ADOPT-V2-SC-1-r3.json': '8f7bb533245c5b07256823d5325fd9a31cb5a335d333870fa567b18798d92dcc'}
 R3_ENV = {'cluster': {'uid': '5e5e0004-0000-4000-8000-5e5e00000004', 'kubernetes_version': 'v1.34.0', 'node_count': 3},
           'context': 'kind-arena-day9'}
 
@@ -964,16 +962,19 @@ class GH8Safety(unittest.TestCase):
     bytes. At the level Python exposes them; the Go-side regressions run in the Go suites (not rebuilt here)."""
 
     def test_class_s_values_unchanged(self):
-        pol = sp.current_environment_policy()
-        self.assertEqual(sp.validate(pol), [])
-        got = {k: sp._get(pol['limits'], k)['value'] for k in sp.DIRECTION}
-        self.assertEqual(got, CLASS_S)
-        self.assertEqual({k: type(v) for k, v in got.items()}, {k: type(v) for k, v in CLASS_S.items()})
-        self.assertEqual(set(sp.DIRECTION), set(CLASS_S))
+        # the committed default policy (ODYS-DEFAULT) keeps every class-S value but the two laptop host-gate floors; the guard
+        # binary pin is gone (the build of this checkout is the guard), the guard's own floors and ceilings are unchanged
+        pol = sp.load()
+        self.assertEqual(sp.problems(pol), [])
+        got = sp.effective_limits(pol)['limits']
+        want = {k: v for k, v in CLASS_S.items() if k != 'guard.pin_sha256'}
+        want.update({'host_gate.mem_available_min_gib': 8, 'host_gate.disk_free_min_gib': 6})
+        self.assertEqual(got, want)
+        self.assertEqual({k: type(v) for k, v in got.items()}, {k: type(v) for k, v in want.items()})
+        self.assertEqual(set(sp.DIRECTION), set(want))
         for inv in ('stop_honoured', 'single_kubernetes_writer', 'mandatory_cleanup_namespace_destroy', 'planner_tighten_only',
                     'host_gate_at_every_case_start', 'guard_ceilings_enforced', 'seed_protection_one_seed_per_episode'):
             self.assertIn(inv, sp.INVARIANTS)
-        self.assertEqual({sp.R3['record']: sp.R3['sha256'], sp.R3['go']: sp.R3['go_sha256']}, R3_RECORDS)
         self.assertEqual(xc.MAX_WALL_CLOCK_S, CLASS_S['wallclock.episode_max_s'])
         with open(os.path.join(REPO, 'arena', 'internal', 'episodeharness', 'experiment_v2.go')) as f:
             self.assertRegex(f.read(), r'MaxExperimentWallClock\s*=\s*3599 \* time\.Second')
@@ -986,31 +987,21 @@ class GH8Safety(unittest.TestCase):
         self.assertIn('MinFloors       = map[string]float64{"disk_floor_gib": 12, "mem_available_floor_gib": 4}', g)
         self.assertAlmostEqual(CLASS_S['guard.ceilings.trace'], 400000 * 0.8)
 
-    @unittest.skipUnless(os.path.isdir(os.path.join(V2_STORE, 'approved')), 'the V2 store approved/ records are absent')
-    def test_class_s_adoption_records_verify_and_policy_admissible(self):
-        for rel, want in R3_RECORDS.items():
-            self.assertEqual(sha_file(os.path.join(V2_STORE, rel)), want, rel)
-        self.assertEqual(sp.live_admissible(sp.current_environment_policy(), R3_ENV, V2_STORE), [])
-
     def test_planner_may_not_weaken(self):
-        pol = sp.current_environment_policy()
+        pol = sp.load()
+        cur = sp.effective_limits(pol)['limits']
         for k in sorted(sp.DIRECTION):
             with self.subTest(limit=k):
                 with self.assertRaisesRegex(sp.PolicyRefused, '^PLANNER_MAY_NOT_WEAKEN'):
-                    sp.effective_limits(pol, {k: weaker(k, CLASS_S[k])})
+                    sp.effective_limits(pol, {k: weaker(k, cur[k])})
         eff = sp.effective_limits(pol, {'wallclock.episode_max_s': 3000, 'guard.ceilings.ingress': 2.0})
         self.assertEqual(eff['tightened'], {'wallclock.episode_max_s': {'from': 3599, 'to': 3000},
                                             'guard.ceilings.ingress': {'from': 3.0, 'to': 2.0}})
         with self.assertRaisesRegex(sp.PolicyRefused, 'PLANNER_MAY_NOT_WEAKEN'):
             sp.effective_limits(pol, {'wallclock.gate_a_gap_min_s': 1801})     # tighter alone, incoherent with the gap max
-        # a CANDIDATE profile of a newly discovered world never becomes usable live through planning
-        cand = sp.candidate_policy({'cluster': {'uid': 'u-new', 'kubernetes_version': 'v1.34.0', 'node_count': 1}, 'context': 'kind-new'},
-                                   {'mem_total_gib': 32.0, 'disk_total_gib': 200.0})
-        self.assertTrue(sp.live_admissible(cand, R3_ENV, V2_STORE if os.path.isdir(V2_STORE) else None))
 
-    @unittest.skipUnless(os.path.isdir(os.path.join(V2_STORE, 'approved')), 'the V2 store approved/ records are absent')
     def test_contract_safety_end_to_end_is_tighten_only(self):
-        pol = sp.current_environment_policy()
+        pol = sp.load()
         with self.assertRaisesRegex(sp.PolicyRefused, 'PLANNER_MAY_NOT_WEAKEN'):
             sp.contract_safety(pol, R3_ENV, V2_STORE, {'guard.ceilings.ingress': 3.5})
         s = sp.contract_safety(pol, R3_ENV, V2_STORE, {'guard.ceilings.ingress': 2.0})
@@ -1208,8 +1199,8 @@ class GH1PartialNoV1Governing(unittest.TestCase):
         else:
             with open(self.v1, 'w') as f:
                 f.write('{}')
-        self.binary = os.path.join(self.tmp, 'v2-q01')
-        with open(self.binary, 'wb') as f:   # never executed: a release v2-q01 stand-in carrying the -contract marker
+        self.binary = os.path.join(self.tmp, 'quiescence-eval')
+        with open(self.binary, 'wb') as f:   # never executed: a release quiescence-eval stand-in carrying the -contract marker
             f.write(b'\x7fELF stand-in ' + (getattr(adapters, 'Q01_CONTRACT_MARKER', None) or b'contract-sha256'))
 
     def plan(self, q01, contract=True):
@@ -1223,7 +1214,7 @@ class GH1PartialNoV1Governing(unittest.TestCase):
         p = {'actuator': self.ad.actuator, 'family_code': self.FAMILY, 'seed': 1901234567,
              'target': {'service': 'svc-001', 'slot': 'q-1'}, 'cluster': {'cluster_uid': '00000000-0000-4000-8000-000000000001'},
              'episode': {'stage_dir': st, 'evaluator_private': priv, 'episode_id': 'ep-5f0c1a2b3c4d5e6f7a8b'},
-             'binaries': {'v2-q01': {'path': self.binary, 'sha256': sha_file(self.binary)}},
+             'binaries': {'quiescence-eval': {'path': self.binary, 'sha256': sha_file(self.binary)}},
              'checks_toolchain': {'queue_effect': {'path': os.path.join(REPO, 'ops', 'factory', 'admission', 'lr_queue_effect_evidence.py'),
                                                    'sha256': '0' * 64}},
              'queue_admission': {'rules': 'K0-K7'}, 'q01_tolerances': q01}
@@ -1481,7 +1472,7 @@ def a_ready():
 
 def c_ready():
     return (importable('v2.families.registry', 'ADAPTERS') and importable('v2.families.base', 'FamilyAdapter.requirements',
-                                                                           'FamilyAdapter.i2_problems', 'FamilyAdapter.hold_problems',
+                                                                           'FamilyAdapter.i2_problems',
                                                                            'families_digest') and
             importable('v2.world_planner', 'to_world_profile', 'topology_problems'))
 
@@ -1500,7 +1491,7 @@ C_READY = c_ready()
 CW_READY = c_worlds_ready()
 D_READY = d_ready()
 A_WHY = why_missing('v2.acceptance / tools/contract_cli + A fixture generators', 'compile_from_records, build_contract')
-C_WHY = why_missing('v2.families.registry + v2.world_planner', 'requirements, i2_problems, hold_problems, to_world_profile')
+C_WHY = why_missing('v2.families.registry + v2.world_planner', 'requirements, i2_problems, to_world_profile')
 D_WHY = why_missing('v2.compound_spec', 'plan, declare, validate')
 
 _A = {}
@@ -1531,7 +1522,7 @@ def criteria(contract):
 
 @unittest.skipUnless(A_READY, A_WHY)
 class GH1FullDriverConsumesTheContractRecord(unittest.TestCase):
-    """G/H 1 (full): the record the driver passes to v2-q01 (-tolerances) is the frozen contract's compiled record by path AND sha;
+    """G/H 1 (full): the record the driver passes to quiescence-eval (-tolerances) is the frozen contract's compiled record by path AND sha;
     V1 records are refused as the governing input; r3 / V1 values appear only as v1_reference labels."""
 
     @classmethod
@@ -1564,11 +1555,11 @@ class GH1FullDriverConsumesTheContractRecord(unittest.TestCase):
         from v2.families import base
         d = os.path.join(self.out, 'small')
         cref = base.contract_ref({'path': os.path.join(d, 'CONTRACT.json')})
-        binary = os.path.join(self.out, 'v2-q01')
+        binary = os.path.join(self.out, 'quiescence-eval')
         with open(binary, 'wb') as f:
             f.write(b'stand-in ' + base.Q01_CONTRACT_MARKER)
         plan = {'contract': cref, 'q01_tolerances': {'path': cref['tolerances']['path'], 'sha256': cref['tolerances']['sha256']},
-                'binaries': {'v2-q01': {'path': binary}}, 'episode': {'stage_dir': '/stage', 'episode_id': 'ep-gh'}, 'seed': 1,
+                'binaries': {'quiescence-eval': {'path': binary}}, 'episode': {'stage_dir': '/stage', 'episode_id': 'ep-gh'}, 'seed': 1,
                 'actuator': 'F-SERVICE-LATENCY', 'target': {'service': 'svc-orders', 'slot': ''}, 'cluster': {'cluster_uid': 'u'}}
         self.assertEqual(base.contract_q01_problems(plan), [])
         a = base.contract_q01_argv(plan, '2026-11-05T11:00:00Z', False)
@@ -1716,10 +1707,7 @@ def assert_i2_or_quantified_refusal(t, ad, req, where):
         ref = req['refusal']
         t.assertTrue(ref.get('class') and ref.get('reason'), where)
         t.assertTrue(isinstance(ref.get('numbers'), dict) and ref['numbers'], '%s: an unquantified refusal %r' % (where, ref))
-        for h in ad.holds:   # a hold never refuses a plan (it is enforced at authorization)
-            t.assertNotIn(h['id'], ref['reason'], where)
-    for h in req.get('holds') or []:
-        t.assertEqual(h.get('enforced_at'), 'AUTHORIZATION', where)
+    t.assertEqual(req.get('holds'), [], where)   # Rule 4: no family declares a hold
 
 
 @unittest.skipUnless(C_READY, C_WHY)
@@ -1759,8 +1747,8 @@ class GH3UnseenWorld(unittest.TestCase):
 
 @unittest.skipUnless(CW_READY, C_WHY + ' (and tests/families/worlds.py)')
 class GH4NineFamilies(unittest.TestCase):
-    """G/H 4: all nine adapters produce I2 or a quantified refusal on the small / large / unseen fixture worlds; holds apply only at
-    authorization; with A integrated, every REQUIREMENTS cell compiles to a validated contract or a quantified refusal."""
+    """G/H 4: all nine adapters produce I2 or a quantified refusal on the small / large / unseen fixture worlds; no family declares
+    a hold; with A integrated, every REQUIREMENTS cell compiles to a validated contract or a quantified refusal."""
 
     def test_nine_families(self):
         sys.path.insert(0, os.path.join(TESTS, 'families'))
@@ -1776,9 +1764,7 @@ class GH4NineFamilies(unittest.TestCase):
                     assert_i2_or_quantified_refusal(self, ad, req, '%s %s' % (fam, name))
                     cells[(fam, name)] = (req, wp, m)
         for fam, ad in sorted(registry.ADAPTERS.items()):
-            if ad.holds:
-                why = ad.hold_problems({})
-                self.assertTrue(why and all('AUTHORIZATION_REQUIRED' in w for w in why), fam)
+            self.assertFalse(hasattr(ad, 'holds') or hasattr(ad, 'hold_problems'), fam)
         if not A_READY:
             return
         import contract_cli as cli

@@ -1,7 +1,7 @@
-"""ODYS cost and capacity lane: an ESTIMATED resource cost of the local environment (odys local), never a bill.
+"""ODYS cost and capacity lane: an ESTIMATED resource cost of the local environment (odys up, odys run), never a bill.
 
 Four things are kept apart:
-  configured_caps  what the local session record bounds the cluster to (odys local up: CPUs, memory, pods, session hours)
+  configured_caps  what the local session record bounds the cluster to (odys up: CPUs, memory, pods, session hours)
   observed_usage   what was observed: only the run time of a running, ODYS-owned cluster (issued_at to now, never past the
                    session end). CPU and memory use are NOT observed here.
   estimated_cost   only when the operator gives unit rates (odys.cost-rates.v1) and the caps exist: caps x hours x rates,
@@ -78,7 +78,7 @@ def load_rates(path):
 
 
 def assess(local_status, unit_rates, now):
-    """The four parts from `odys local status` (local_env.status) and the operator unit rates (None: not given)."""
+    """The four parts from `odys status --clusters` (local_env.status) and the operator unit rates (None: not given)."""
     lim, ses = local_status.get('limits'), local_status.get('session') or {}
     state = (local_status.get('cluster') or {}).get('state')
     t0, t1 = _epoch(ses.get('issued_at')), _epoch(ses.get('expires_at'))
@@ -91,7 +91,7 @@ def assess(local_status, unit_rates, now):
            'observed_usage': {'cluster_state': state, 'run_hours': run, 'cpu': 'NOT_OBSERVED', 'memory': 'NOT_OBSERVED'},
            'estimated_cost': None, 'missing_inputs': [], 'warnings': []}
     if caps is None or not _num(caps['cpus']) or not _num(caps['memory_gib']):
-        out['missing_inputs'].append('the configured caps of a local session (odys local up)')
+        out['missing_inputs'].append('the configured caps of a local session (odys up)')
     if unit_rates is None:
         out['missing_inputs'].append('operator unit rates (--cost-rates FILE, %s)' % RATES_SCHEMA)
     else:

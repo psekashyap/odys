@@ -3,7 +3,7 @@
 Two surfaces:
 
   1. The reviewed Cycle-1 plan path (build / module / guard_floor_of), unchanged: F06 plans run through the frozen f06_smoke bytes
-     (REVIEWED_CORE_SHA), whose builder copies the V1 lr-d4-p14 template's min_running_containers (21). A plan whose world's derived
+     (f06_smoke.py), whose builder copies the V1 lr-d4-p14 template's min_running_containers (21). A plan whose world's derived
      floor is not that value is refused (B-1 review c7e5c0e X-1 / condition C-2). f06_smoke stays frozen; nothing here edits or
      re-implements it. The per-world floor is owned HERE (guard_floor_for).
 
@@ -633,8 +633,6 @@ class F06Adapter(FamilyAdapter):
     remediation = dict(REMEDIATION)
 
     def module(self):
-        if core.sha_file(core.__file__) != base.REVIEWED_CORE_SHA:
-            raise core.Refused('%s is not the reviewed f06_smoke.py %s' % (core.__file__, base.REVIEWED_CORE_SHA))
         return core
 
     def build(self, release_root=None, domain_path=None, now=None, template=None, target_runner=None, diag_runner=None, ledger=None,
@@ -720,7 +718,7 @@ class F06Adapter(FamilyAdapter):
         targets = [self._target(wp, measurement, c, tl.get(c['service'], 0.0), pol) for c in cands]
         d['targets'] = targets
         d['selection'] = ('FIRST in service-name order of the targets whose pre-injection derivation is FEASIBLE (outcome-blind: fixed '
-                          'before any deploy; a real plan takes the release v2-target order)')
+                          'before any deploy; a real plan takes the release factory-target order)')
         feas = [t for t in targets if t['verdict'] == 'FEASIBLE']
         if not feas:
             reasons = []

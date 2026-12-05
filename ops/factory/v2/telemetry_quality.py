@@ -311,21 +311,21 @@ def q01_from_evaluation(ev):
 
 
 def release_assurance_of(release, sealed):
-    """The release assurance ACHIEVED, recomputed with release_proof.verify(assurance=INDEPENDENT_REBUILD) from the candidate, the
-    approved root / GO and the installed binaries, and bound to the episode's source revision; never a caller string."""
-    from . import release_proof as rp
+    """The build assurance ACHIEVED, recomputed with build_manifest.verify from the build manifest and the installed binaries,
+    and bound to the episode's source revision; never a caller string. A build of this checkout (`odys setup`) achieves
+    LOCAL_BUILD; nothing here achieves INDEPENDENT_REBUILD."""
+    from . import build_manifest
     if not isinstance(release, dict):
-        return 'UNVERIFIED', ['no release files to verify']
-    v = rp.verify(release.get('candidate_path'), release.get('approved_root'), release.get('approval_rel'), release.get('bin_dir'),
-                  assurance=rp.ASSURANCE_INDEPENDENT)
-    why = [] if v['verdict'] == 'VERIFIED' else ['release_proof: %s' % '; '.join(c['detail'] for c in v['checks'] if c['status'] != 'VERIFIED')]
+        return 'UNVERIFIED', ['no build files to verify']
+    v = build_manifest.verify(release.get('manifest_path'), release.get('bin_dir'))
+    why = [] if v['verdict'] == 'VERIFIED' else ['build: %s' % '; '.join(c['detail'] for c in v['checks'] if c['status'] != 'VERIFIED')]
     try:
-        rev = (common.read_json(release['candidate_path']).get('source') or {}).get('revision')
+        rev = (common.read_json(release['manifest_path']).get('source') or {}).get('revision')
     except (OSError, ValueError, KeyError, TypeError):
         rev = None
     if not sealed or rev != sealed.get('source_revision'):
-        why.append('the verified release revision %s is not the episode source revision %s' % (rev, (sealed or {}).get('source_revision')))
-    return ((v['assurance'] or {}).get('achieved') or 'UNVERIFIED') if not why else 'UNVERIFIED', why
+        why.append('the verified build revision %s is not the episode source revision %s' % (rev, (sealed or {}).get('source_revision')))
+    return 'LOCAL_BUILD' if not why else 'UNVERIFIED', why
 
 
 def contract_binding_problems(record, sealed):
@@ -368,7 +368,7 @@ def verify_inputs(ep):
       telemetry                          a stamped telemetry_record whose sources match the sealed SHA256SUMS,
       evaluation                         the evaluator's I6 evaluation-result pinning this episode's seal and the contract,
       contract                           {record, adoption} (contract_problems), bound to the episode's family and regime,
-      release                            {candidate_path, approved_root, approval_rel, bin_dir} (release_proof.verify),
+      release                            {manifest_path, bin_dir} (build_manifest.verify),
       transfer, late, freeze, onset_at, baseline_evidence   (optional; D-STAT-4T)}
     Caller-asserted booleans, strings and dicts (execution, integrity, q01, release_assurance, event_evidence_verified, contract
     flags) are ignored."""

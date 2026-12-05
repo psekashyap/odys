@@ -1,175 +1,114 @@
 #!/bin/bash
-# odys: one entry point to the existing ODYS commands.
+# odys: one entry point to the ODYS commands.
 #
 # Routing, with three rules of its own:
 #   1. Nothing reaches a tool unless it is spelled out here. Every command takes an exact list of options, written in
-#      full. The tools parse with argparse, which accepts any unambiguous prefix of an option (--au is --authorize,
-#      --stat is --state), so an abbreviation, an option that is not listed below and the --option=value form are refused
-#      here and never passed on.
-#   2. A place the caller names for an output must lie outside every Factory store, every Git checkout (this one, the
-#      launch checkout, a freeze worktree), recorded outputs and post-seal directories (apps/odys-demo/protected_paths.py).
-#      The path is made absolute here, judged, and handed to the tool as it was judged; a path that begins with '~' is
-#      refused. The same holds for the places the environment names (ODYS_REPLAY_ROOT, ODYS_REQUALIFY_ROOT,
-#      ODYS_DEMO_HOME, ODYS_STATE, ODYS_LOCAL_HOME) and for the file ODYS_HEAVY_LOCK names. Exceptions, by design: `ui up`, `ui synthetic`
-#      and `demo` build the web bundle into the git-ignored apps/odys-mission-control/web/dist of this checkout, and
-#      `setup` installs the git-ignored apps/odys-mission-control/web/node_modules.
-#   3. While a host hold file exists, nothing below starts except `help`, `status`, `lab`, `doctor --offline`,
-#      `scenarios`, `check --list`, `ui token | down | clean`, `security check` and `local status | run | down` (`local run`
-#      without --execute starts nothing; `local run --execute` is refused under a hold).
-# The exit status is the tool's. 64 is a usage error of odys itself, 9 a hold file, 2 a refusal to start.
-# There is no `authorize` and no `launch` here, on purpose: human approvals stay in the operator's separate lab
-# authorization procedure (human-only scripts, ops/factory/v2/operator/ where a checkout has them; not part of the public
-# v0.1 workflow), and a live campaign is started only by its operator (apps/odys-demo/live_campaign.py). odys never passes
-# the Factory's authorization flag itself. The one execution it offers is your explicit request on the cluster that odys created and owns:
-# `odys local run <SCENARIO>|--all --execute` runs bounded Factory episodes, one at a time, on the Factory-topology local
-# cluster, each admitted by the Factory itself (release authorization, adopted policy, capacity, guard, STOP, verified
-# cleanup). Its session record is not a lab approval, an external cluster cannot use it, and it enables no remediation.
+#      full. The tools parse with argparse, which accepts any unambiguous prefix of an option, so an abbreviation, an
+#      option that is not listed below and the --option=value form are refused here and never passed on.
+#   2. A place the caller names for an output must lie outside every Factory store, every Git checkout and recorded
+#      outputs (apps/odys-demo/protected_paths.py). The path is made absolute here, judged, and handed to the tool as it
+#      was judged; a path that begins with '~' is refused. The same holds for the places the environment names
+#      (ODYS_REPLAY_ROOT, ODYS_REQUALIFY_ROOT, ODYS_DEMO_HOME, ODYS_STATE, ODYS_LOCAL_HOME) and for the file ODYS_HEAVY_LOCK
+#      names. Exceptions, by design: `ui up`, `ui synthetic` and `demo` build the web bundle into the git-ignored
+#      apps/odys-mission-control/web/dist of this checkout, and `setup` installs the git-ignored web/node_modules.
+#   3. While a host hold file exists, nothing that changes a cluster or the host starts (`up`, `run`, `rbac`, `setup`);
+#      `status`, `scenarios`, `stop`, `down` and the read-only commands still work.
+# The exit status is the tool's. 64 is a usage error of odys itself (also for a removed option such as --authorize,
+# --i-am-the-human-operator or --i-state, and for the removed commands local, lab and plan), 9 a hold file, 2 a refusal.
+# There is no approval step: `odys run` is the request. What protects the cluster and the host is unchanged and is checked
+# by the Factory before every episode: an ODYS-owned cluster (ledger and live UID), the caps, the guard and its ceilings,
+# the resource guard, the host gate, STOP, the writer lock, the seed lock and verified cleanup.
 #
-# Start here (no Factory, lab, authorization, key, research data or network after setup)
-#   odys setup [--check] [--offline] [--models] [--json]
-#                                  prepare the Mission Control dependencies (npm ci, the servers' Go modules; --models: the pinned
-#                                  model runtime) and say which modes are ready: DEMO, REPLAY, SHADOW, LAB, LIVE
-#   Start, inspect, stop:  odys demo   then   odys status  (and odys security check)   then   odys ui down
-#   odys demo                      Mission Control on the labelled synthetic records (DEMO): http://127.0.0.1:8740 and the
-#                                  evaluator at http://127.0.0.2:8741 (`odys ui token`; the defaults of ODYS_BRAIN_ADDR and
-#                                  ODYS_EVAL_ADDR); stop with `odys ui down`
-#   odys local up [--cpus N] [--memory-gib N] [--max-pods N] [--min-free-disk-gib N] [--ttl-hours N] [--no-observability] [--json]
-#   odys local up --topology factory --runtime-image sha256:<ID> [--cpus N] ...   (the Factory's pinned three-node topology)
-#   odys local status [--cost-rates FILE] [--json]
-#   odys local run <SCENARIO> [--seed N [--reuse-seed]] [--json]
-#   odys local run --all [--json]
-#   odys local run <SCENARIO> --execute [--provider-opt-in NAME] [--kubectl PATH] [--modcache DIR] [--json]
-#   odys local run --all --execute [--provider-opt-in NAME] [--kubectl PATH] [--modcache DIR] [--json]
-#                                  your explicit request for a bounded execution: each scenario the local profile offers
-#                                  (F01, F03, F05; F07-F09 only with --provider-opt-in YOURNAME) as one Factory episode
-#                                  through the Factory's own runner (run_family), one at a time, on the Factory-topology
-#                                  local cluster and the store in use. Each episode is admitted by the Factory itself
-#                                  (release authorization, adopted policy, capacity, guard, STOP, verified cleanup) and
-#                                  re-checked here before it starts; the first one that is not a VALID_EPISODE with CLEAN
-#                                  cleanup, a STOP or a Ctrl-C (the running episode still cleans up) ends the run. With
-#                                  --all every scenario it does not offer is named with its gate. Exit 0 complete,
-#                                  2 refused, 3 an episode failed, 130 interrupted. Remediation stays off (LIVE_CLOSED)
-#   odys local down [--json]
-#   odys local rbac --policy FILE --policy-sha256 SHA256 [--json]
-#                                  the LOCAL development environment: one disposable kind cluster that odys creates, owns
-#                                  and bounds (odys-local; CPU, memory and pod caps; its own kubeconfig under
-#                                  ODYS_LOCAL_HOME, never ~/.kube/config). `up` is your request for it: it needs Docker, kind
-#                                  and kubectl and no approval record, and it never touches a cluster it did not create.
-#                                  `run` without --execute plans a scenario: it gives it a seed by itself (or takes --seed N
-#                                  to repeat a world), records the plan, says what stands in the way, starts nothing and
-#                                  exits 5. `run --execute`: above. OBSERVE mode; remediation stays off.
-#                                  `down` deletes the cluster after verifying that odys created it (docs/LOCAL.md).
-#                                  `status` keeps apart the configured caps, the observed run time, an ESTIMATED cost (only
-#                                  with operator unit rates, --cost-rates FILE: odys.cost-rates.v1; never a bill) and the
-#                                  cost inputs that are missing. `rbac` gives the connector's executor exactly the
-#                                  permissions of an ADOPTED policy pinned by its sha256 on the local cluster, checks the
-#                                  granted and the denied verbs as that identity, and leaves the executor off
-#   odys lab [--json] [--margin-s N]
-#                                  the guided lab walk, read-only: resources, latches, launch source, release
-#                                  authorization, lab scope, catalog authorization and the guard's answer, and for each
-#                                  missing authority the human-only script and the bounds you would consent to (or, in a
-#                                  checkout without those scripts, that the operator's separate procedure grants it). It
-#                                  writes, authorizes and launches nothing
+# Start here
+#   odys setup [--check] [--offline] [--models [PATH]] [--json]
+#                                  prepare this checkout: the Mission Control dependencies, the model runtime (--models,
+#                                  optionally at PATH),
+#                                  and the build of THIS checkout (the arena executables, the runtime image and the build
+#                                  manifest, ODYS_BUILD_HOME). --check only reports
+#   odys up [--clusters N] [--cpus N] [--memory-gib N] [--max-pods N] [--min-free-disk-gib N] [--ttl-hours N]
+#           [--no-observability] [--no-preload] [--json]
+#                                  N (default 1) bounded, disposable kind clusters that odys creates and owns, with the
+#                                  Factory topology, the build's runtime image, the execution caps and the provider images
+#                                  (Kafka, RabbitMQ, MinIO, PostgreSQL, Redis). Cluster i: odys-local or odys-local-<i+1>,
+#                                  its own home under ODYS_LOCAL_HOME (kubeconfig, writer lock, STOP latch) and its own
+#                                  Prometheus port 19092+i. It never touches ~/.kube/config or a cluster it did not create
+#   odys run <SCENARIO>|--all [--profile small-sparse|medium|large-sparse|large-dense] [--mode auto|observe]
+#            [--approve-high auto] [--plan-only] [--cluster I] [--kubectl PATH] [--modcache DIR] [--json]
+#                                  each scenario as one bounded Factory episode, one at a time, on cluster I (default 0)
+#                                  and the store in use: the Factory sizes the world for --profile (default small-sparse)
+#                                  from the discovered cluster capacity, admits it, runs it under the guard and verifies
+#                                  its cleanup. F06 and IC-1 get their bad-deploy image built and loaded first. --mode
+#                                  (default observe) and --approve-high reach the remediation side. Exit 0 complete,
+#                                  2 refused, 3 an episode failed, 130 interrupted
+#   odys scenarios [--json]        the 14 scenarios: F01-F09, DC-1v2, DC-2v2, IC-1, IC-2v2, QW-1v2, and the profiles
+#   odys status [--json] [--tools] [--refusal-config FILE]
+#                                  the status sheet: build, safety policy, clusters, STOP, locks, host gate, and what `run`
+#                                  would refuse on. It reads records and takes no lock
+#   odys status --clusters [--cluster I] [--cost-rates FILE] [--json]
+#                                  each cluster as it is now (Docker, kind and kubectl, read-only) and its estimated cost
+#   odys stop [--cluster I] [--json]
+#                                  set the STOP latch of cluster I (default: every cluster): no episode starts and a
+#                                  running one stops and cleans up. Remove the latch file to continue
+#   odys down [--cluster I] [--json]
+#                                  delete the cluster(s) after verifying that odys created them
+#   odys rbac --namespace arena-<world> [--postgres DEPLOYMENT] [--policy FILE] [--cluster I] [--json]
+#                                  the remediation executor's least-privilege RBAC for one world namespace on cluster I
+#                                  (local_env.world_rbac; `odys run` applies it itself to each world it creates). Rerun it
+#                                  after a restart: the postgres pod name changes. --policy: the remediation policy file
+#                                  (default ops/factory/v2/policy/remediation-policy.json)
+#   odys pending [--approvals DIR]
+#   odys approve <DECISION_HASH> [--reason TEXT] [--approvals DIR]
+#   odys deny <DECISION_HASH> [--reason TEXT] [--approvals DIR]
+#                                  a high-risk remediation decision waiting for a person (`odys run --approve-high auto`
+#                                  decides them itself): ops/factory/v2/governance.py
+#   odys approvals-root [--approvals DIR]
+#                                  print the one approvals root (ODYS_APPROVALS_DIR, else <local home>/connector/approvals),
+#                                  e.g. for odys-brain-server --approvals
+#   odys ui [up <post-seal dir> | synthetic | token | down | clean]
+#                                  Mission Control, loopback only (bare `odys ui` is `odys ui synthetic`)
+#   odys demo                      Mission Control on the labelled synthetic records (`odys ui synthetic`)
 #   odys package --out DIR [--rev REV]
-#                                  a reproducible local package of one commit (git archive; research/ left out) with
-#                                  PACKAGE.json and SHA256SUMS. It publishes nothing
+#                                  a reproducible local package of one commit (git archive) with PACKAGE.json and SHA256SUMS
 #
-# Where am I, and what is authorized
-#   odys status [--json] [--tools] [--margin-s N] [--refusal-config FILE]
-#                                  the status sheet: pins, release, authorizations and their expiry, launch budget,
-#                                  STOP latch, locks, host gate, and whether the pre-launch guard would refuse now.
-#                                  With a Mission Control state (ODYS_STATE), also the servers' security refusal counts and
-#                                  the warnings at the thresholds of --refusal-config (default: built in).
-#                                  It reads records and takes no lock
+# Diagnostics
 #   odys security check [--config FILE] [--escalate] [--json]
-#                                  the security refusal counts of the Mission Control servers (fixed reason code and minute
-#                                  only, ODYS_STATE/{brain,eval}-REFUSALS.json) against the thresholds: warnings. With
-#                                  --escalate, each warning through the connector's notification-only escalate action into
-#                                  ODYS_STATE/escalations, once per server, code and deduplication window. It never blocks
-#                                  an address, deletes anything or changes a credential
-#   odys doctor [--offline]        the status sheet with the tools, then the Factory's own lab check: store, lab scope,
-#                                  lab cluster, release authorization, policy, host capacity. It reads the lab through
-#                                  Docker, kind and kubectl and writes nothing. --offline: the sheet only
+#                                  the security refusal counts of the Mission Control servers against the thresholds
+#   odys doctor [--offline] [--cluster I]
+#                                  the status sheet with the tools, then the Factory's own check of cluster I (cluster,
+#                                  build, policy, host capacity). --offline: the sheet only
 #   odys doctor connector --context CONTEXT --executor-config FILE [--json]
-#                                  the read-only environment diagnostic with the remediation connector's executor
-#                                  permission check (kubectl auth can-i against the adopted policy). It writes nothing
-#   odys scenarios [--verify-source]
-#                                  the scenario catalog of the pinned release: every scenario, supported or not, and why
-#   odys plan <SCENARIO> [--accept-balloon-risk] [--provider-opt-in NAME]
-#                                  a verified plan for one scenario, or the refusal and its reason. It stops before any
-#                                  world is created; it never authorizes and never launches. On a real lab it is not
-#                                  free of effects: it reads the cluster (Docker, kind, kubectl, one local port-forward),
-#                                  may build the planner image, writes the plan it verified and a reserved seed into the
-#                                  store, and takes the writer lock for an instant. It refuses while a hold file exists,
-#                                  while the writer lock is held and while a campaign process runs
-#   odys report --factory [--campaign DIR]
-#                                  the Factory's own report of its latest (or a named) invocation. It needs the lab and
-#                                  reads it like `doctor`
-# Sealed evidence (no command below touches the cluster, and none writes into the store or into recorded outputs)
+#                                  the read-only environment diagnostic with the remediation executor permission check
+#   odys report --factory [--campaign DIR] [--cluster I]
+#                                  the Factory's own report of its latest (or a named) invocation
+# Sealed evidence (no command below touches a cluster, and none writes into the store or into recorded outputs)
 #   odys replay <CAMPAIGN.json> [--recorded DIR] [--out-root DIR] [--timeout-s N] [--m5-gate current|recorded]
-#                                  re-run the post-seal pipeline of one sealed campaign record with this checkout into a new
-#                                  directory; with --recorded, say whether the content reproduces what was recorded
 #   odys evaluate science --ledger LEDGER --reason ID [--out-root DIR]
 #   odys evaluate science --campaign CAMPAIGN.json --recorded DIR --reason ID [--out-root DIR]
-#                                  Q1/Q2 of every sealed episode of a driver campaign (or of one campaign record), as
-#                                  new write-once records
 #   odys evaluate models --ledger LEDGER [--root DIR] [--out FILE]
 #   odys evaluate models --scores DIR --target SERVICE --applied-at TIME --removed-at TIME [--out FILE]
-#                                  what each SHADOW model stream said during each journalled fault
 #   odys evaluate replay --recorded DIR --replay DIR [--out FILE]
-#                                  compare two post-seal directories leaf by leaf
 #   odys report --ledger LEDGER [--root DIR] [--requalification INDEX] [--out-md FILE] [--out-json FILE]
-#                                  one report of a driver campaign: Factory outcome, Q1/Q2, models, Brain, governance
-#   odys govern --state NEWDIR --decision DECISION.json [--trace TRACE.json] [--approval REF] [--config FILE]
-#                                  what governance says about one Brain decision: ALLOWED or REFUSED with every rule
-#                                  (TTL, deduplication, token buckets, blast radius, cooldown, human approval). The
-#                                  decision is judged as of its own time (one second after it was decided), under the
-#                                  limits and approvers of the configuration given. OBSERVE or SHADOW only: nothing is
-#                                  executed. NEWDIR must not exist: every verdict starts its own ledger
+#   odys govern --state NEWDIR --decision DECISION.json [--trace TRACE.json] [--approve-high manual|auto]
+#               [--approvals DIR] [--config FILE]
 #   odys govern operations --state DIR --out NEWDIR
-#                                  read-only: the odys.live-operation.v1 records of a governance state, for Mission Control
-#                                  (ODYS_LIVE_OPERATIONS=NEWDIR odys demo: shown LIVE_NOT_VERIFIED, never in release mode)
 #   odys govern outcome --state DIR --decision FILE --config FILE --connector-state DIR --connector-config FILE
 #                       --stage-dir DIR --eval-dir DIR
-#                                  live decisions only (operator connector): measure the executed action of one
-#                                  governed LIVE decision from its sealed stage, record the outcome once and write its
-#                                  evaluation on the evaluator plane
 #   odys learn export --state DIR --decisions DIR [--evaluations DIR] --out NEWDIR
 #   odys learn recommend --episodes DIR --out NEWFILE [--min-samples N]
-#                                  offline, evaluator side: content-addressed learning episodes of a governance state (every
-#                                  joined record verified against its ledger identity), and a SHADOW-only tally per
-#                                  incident class and action with sample counts and provenance. An association, never a
-#                                  causal claim; never adopted automatically, no live authority, nothing retrained
-#   odys policy draft --delegation FILE --decision-ref REF --decision-text FILE --body FILE --out NEWFILE
-#   odys policy adopt --draft FILE --review FILE --out-dir DIR
-#   odys policy check --policy FILE [--sha256 SHA] [--rbac-out NEWFILE]
-#                                  the connector's remediation-policy lifecycle (ops/factory/v2/connector/policy.py): a DRAFT
-#                                  written once, ADOPTED only with the operator delegation and an independent review that
-#                                  names the draft, and a check of whether an adopted policy binds, with the shadow_policy
-#                                  block a governance config pins it by; --rbac-out writes the generated least-privilege
-#                                  executor RBAC manifest for an admin to review and apply out of band. Nothing is applied
-#                                  and no cluster is read
-#   odys ui up <post-seal dir> | synthetic | token | down | clean
-#                                  Mission Control on the records of a replay, loopback only
-#                                  (apps/odys-mission-control/README.md)
 # Checks
 #   odys check [--list] [--only ID,ID] [--profile vm|ci|export] [--jobs N] [--out DIR] [--manifest NAME.json]
-#                                  the offline product check; docs/DEVELOPMENT.md (in a public clone: --profile export). A manifest is chosen by
-#                                  name among those in tools/check/ (default manifest.json; acceptance.json is every suite)
-#   odys m5 agreement [--csv FILE] [--out FILE]
-#   odys m5 candidate --export DIR --signer NAME --out FILE [--negative-control STREAM=FILE]... [--csv FILE]
-#   odys m5 adoption-check --export DIR --signer NAME --adoption FILE [--negative-control STREAM=FILE]... [--csv FILE]
-#   odys m5 shadow-check --package FILE [--adoption FILE]
-#                                  agreement, candidate, adoption-check: the M5 golden-parity harness. Golden parity stays
-#                                  UNVERIFIED until a signed training-host export is compared, committed and adopted.
-#                                  shadow-check: the separately adopted M5_SHADOW_COMPUTATIONAL_PARITY (SHADOW only) checked
-#                                  against its evidence, bindings and committed adoption
+#                                  the offline product check (docs/DEVELOPMENT.md); a manifest is chosen by name in tools/check/
+#   odys models parity agreement [--csv FILE] [--out FILE]
+#   odys models parity reference --export DIR --out DIR [--csv FILE] [--negative-control VALUE]...
+#   odys models parity shadow-check --package DIR
+#                                  the formula parity harness of the models (apps/odys-models/formula_parity.py)
 #   odys help
 #
-# Environment (odys.env.example): ODYS_FACTORY_STORE (default ~/factory-store), ODYS_REPLAY_ROOT (~/odys-work/replay),
-# ODYS_REQUALIFY_ROOT (~/odys-work/requalify), ODYS_LOCAL_HOME (~/.local/state/odys/local), ODYS_LOCAL_CLUSTER
-# (odys-local), ODYS_PYTHON (python3), ODYS_MODELS_PYTHON, ODYS_HEAVY_LOCK
-# (~/odys-work/.heavy.lock), HOLD_FILES (default ~/odys-work/completion/LIVE-HOLD and the STOP latch of the store in use).
+# Environment (odys.env.example): ODYS_FACTORY_STORE (default ~/factory-store), ODYS_LOCAL_HOME (~/.local/state/odys/local),
+# ODYS_BUILD_HOME (~/.local/state/odys/build), ODYS_SAFETY_POLICY (ops/factory/v2/policy/safety-policy.json),
+# ODYS_REPLAY_ROOT (~/odys-work/replay), ODYS_REQUALIFY_ROOT (~/odys-work/requalify), ODYS_PYTHON (python3),
+# ODYS_MODELS_PYTHON, ODYS_HEAVY_LOCK (~/odys-work/.heavy.lock), HOLD_FILES (default ~/odys-work/completion/LIVE-HOLD and
+# the STOP latch of the store in use).
 set -euo pipefail
 set +m                             # no job control here, whatever an inherited SHELLOPTS says
 unset HOLD_DOCKER_ANCESTOR         # with it, the hold wrapper stops Docker containers by image: never from this entry point
@@ -177,9 +116,8 @@ REPO=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 PY=${ODYS_PYTHON:-python3}
 STORE=${ODYS_FACTORY_STORE:-$HOME/factory-store}
 DEMO="$REPO/apps/odys-demo"
-FACTORY=("$PY" -I -B "$REPO/ops/factory/v2/cli.py" factory --store "$STORE")
-# The hold files: an empty HOLD_FILES is unset. The wrapper's own default names ~/factory-store/STOP; the latch that
-# counts is the one of the store in use, as on the status sheet.
+FACTORY=()
+# The hold files: an empty HOLD_FILES is unset. The latch that counts is the one of the store in use, as on the status sheet.
 export HOLD_FILES=${HOLD_FILES:-$HOME/odys-work/completion/LIVE-HOLD:$STORE/STOP}
 # a wrapper script is started without the shell options and start-up files of the caller's environment: with
 # SHELLOPTS=monitor in the environment the hold wrapper would lose the tool's exit status
@@ -187,12 +125,23 @@ CLEAN=(env -u SHELLOPTS -u BASHOPTS -u BASH_ENV -u ENV)
 
 usage() { sed -n '2,/^set -euo/p' "$REPO/odys" | sed '$d' | sed 's/^# \{0,1\}//'; }
 die() { echo "odys: $*" >&2; exit 64; }
-pin() { sed -n "s/^$1=//p" "$DEMO/release_pins.conf"; }
 
 PLACE=
 outside() {   # outside <what> <path> [--new]: the caller's destination is in no protected tree. PLACE: the absolute path that was judged
   PLACE=$("$PY" -I -B "$DEMO/protected_paths.py" --store "$STORE" --what "$1" ${3:+"$3"} --print -- "$2") || exit 64
   [ -n "$PLACE" ] || exit 64
+}
+local_home() {   # the clusters' homes hold kubeconfigs and ledgers: never inside a store, a checkout or recorded outputs
+  outside "the cluster home (ODYS_LOCAL_HOME)" "${ODYS_LOCAL_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/odys/local}"
+  export ODYS_LOCAL_HOME=$PLACE
+}
+factory_on() {   # factory_on [I]: FACTORY is the Factory CLI on cluster I (default 0) of `odys up` (local_env.cluster_slots)
+  # each cluster has its own store (local_env.cluster_store): cluster 0 the store itself, cluster I <store>/clusters/<name>
+  local i=${1:-0} home name store=$STORE
+  [[ "$i" =~ ^[0-7]$ ]] || die "--cluster is 0 to 7 (got '$i')"
+  if [ "$i" -eq 0 ]; then name=odys-local; home=$ODYS_LOCAL_HOME; else name="odys-local-$((i + 1))"; home="$ODYS_LOCAL_HOME/clusters/$name"; store="$STORE/clusters/$name"; fi
+  export KUBECONFIG="$home/kubeconfig"
+  FACTORY=("$PY" -I -B "$REPO/ops/factory/v2/cli.py" factory --store "$store" --local-home "$home" --local-name "$name" --prom-port "$((19092 + i))")
 }
 heavy_lock() {   # the shared heavy lock is a file the environment names: never a store's writer lock, by path or as another name of that file
   local given=${ODYS_HEAVY_LOCK:+1}
@@ -220,14 +169,12 @@ guarded() {   # the same, serialized on the shared heavy lock and at low priorit
   if command -v flock >/dev/null; then held flock "$ODYS_HEAVY_LOCK" nice -n 10 "$@"; fi
   held "$PY" -I -B "$REPO/tools/odys-hold/lock_run.py" "$ODYS_HEAVY_LOCK" nice -n 10 "$@"
 }
-idle() {      # refuse while the Factory writer lock is held or a campaign, launch or post-seal process runs
-  "$PY" -I -B "$DEMO/odys_status.py" --store "$STORE" --require-idle || exit 2
-}
 
 # take <command name> <spec>... -- <the caller's arguments>: fills ARGS with what is passed on, and SEEN with the options given.
 #   --name        a flag                              --name:val   a value, passed on as it is
 #   --name:in     a path that is read                 --name:out   a path that is written: see outside
 #   --name:new    a path that is written and must not exist yet
+#   --name:optout an optional value: a path that is written (see outside), taken when the next argument is not an option
 ARGS=()
 SEEN=' '
 take() {
@@ -247,6 +194,10 @@ take() {
     kind=${found#"$1"}
     kind=${kind#:}
     if [ -z "$kind" ]; then ARGS+=("$1"); shift; continue; fi
+    if [ "$kind" = optout ]; then
+      if [ "$#" -ge 2 ] && [ -n "$2" ] && [ "${2#-}" = "$2" ]; then outside "$cmd $1" "$2"; ARGS+=("$1" "$PLACE"); shift 2; else ARGS+=("$1"); shift; fi
+      continue
+    fi
     [ "$#" -ge 2 ] && [ -n "$2" ] || die "$cmd: $1 needs a value"
     case "$2" in -*) die "$cmd: the value of $1 may not begin with '-' (got '$2')" ;; esac
     case "$kind" in
@@ -258,6 +209,19 @@ take() {
   done
 }
 gave() { case "$SEEN" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+approvals_env() {   # --approvals DIR (judged by take as a written path) is handed to governance.py as ODYS_APPROVALS_DIR
+  local i out=()
+  for ((i = 0; i < ${#ARGS[@]}; i++)); do
+    if [ "${ARGS[$i]}" = --approvals ]; then export ODYS_APPROVALS_DIR="${ARGS[$((i + 1))]}"; i=$((i + 1)); else out+=("${ARGS[$i]}"); fi
+  done
+  ARGS=(${out[@]+"${out[@]}"})
+}
+arg() {       # arg --name: the value given for --name (empty when not given)
+  local i
+  for i in "${!ARGS[@]}"; do
+    if [ "${ARGS[$i]}" = "$1" ]; then echo "${ARGS[$((i + 1))]}"; return 0; fi
+  done
+}
 
 cmd=${1:-help}
 [ "$#" -gt 0 ] && shift
@@ -268,74 +232,82 @@ case "$cmd" in help | -h | --help) ;; *)
   # one spelling of the store for everything: the Python tools expand a leading '~', the Factory and the hold wrapper do not
   case "$STORE" in '~'*) die "ODYS_FACTORY_STORE begins with '~', which was not expanded ($STORE): write the path out" ;; esac ;;
 esac
+for a in "$@"; do                  # removed options are a usage error wherever they appear
+  case "${a%%=*}" in
+    --authorize | --i-am-the-human-operator | --i-state | --provider-opt-in)
+      die "${a%%=*} was removed: \`odys run\` is the request; there is no approval, operator statement or opt-in" ;;
+  esac
+done
 case "$cmd" in
   setup)
-    take setup --check --offline --models --json -- "$@"
+    take setup --check --offline --models:optout --json -- "$@"
     if gave --check; then exec "$PY" -I -B "$DEMO/odys_setup.py" "${ARGS[@]}"; fi
-    guarded "$PY" -I -B "$DEMO/odys_setup.py" ${ARGS[@]+"${ARGS[@]}"} ;;   # npm ci and the Go module fetch are heavy: one at a time
+    no_hold
+    guarded "$PY" -I -B "$DEMO/odys_setup.py" ${ARGS[@]+"${ARGS[@]}"} --build ;;   # npm ci, the Go builds and the image: one at a time
   demo)
     [ "$#" -eq 0 ] || die "demo takes no argument (sealed evidence: odys ui up <post-seal dir>)"
     exec "$REPO/odys" ui synthetic ;;
-  local)
-    sub=${1:-}
-    [ "$#" -gt 0 ] && shift
-    case "$sub" in
+  up | run | scenarios | stop | down | rbac)
+    case "$cmd" in
       up)
-        take "local up" --cpus:val --memory-gib:val --max-pods:val --min-free-disk-gib:val --ttl-hours:val --no-observability \
-          --topology:val --runtime-image:val --json -- "$@" ;;
-      status) take "local status" --cost-rates:in --json -- "$@" ;;
-      down) take "local down" --json -- "$@" ;;
+        take up --clusters:val --cpus:val --memory-gib:val --max-pods:val --min-free-disk-gib:val --ttl-hours:val --no-observability \
+          --no-preload --json -- "$@" ;;
+      scenarios) take scenarios --json -- "$@" ;;
+      stop) take stop --cluster:val --json -- "$@" ;;
+      down) take down --cluster:val --json -- "$@" ;;
       rbac)
-        take "local rbac" --policy:in --policy-sha256:val --json -- "$@"
-        gave --policy && gave --policy-sha256 || die "local rbac needs --policy FILE and --policy-sha256 SHA256 (an ADOPTED remediation policy and its pinned content_sha256)" ;;
+        take rbac --namespace:val --postgres:val --policy:in --cluster:val --json -- "$@"
+        gave --namespace || die "rbac needs --namespace arena-<world> (the world namespace the executor may act in)" ;;
       run)
-        # one scenario name, or --all; nothing else reaches the tool
+        # one scenario name, or --all
         scen=()
         if [ "$#" -gt 0 ] && [ "${1#-}" = "$1" ]; then
-          [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,15}$ ]] || die "local run: '$1' is not a scenario name (see: odys scenarios)"
+          [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,15}$ ]] || die "run: '$1' is not a scenario name (see: odys scenarios)"
           scen=("$1")
           shift
         fi
-        take "local run" --all --seed:val --reuse-seed --execute --provider-opt-in:val --kubectl:val --modcache:val --json -- "$@"
-        if gave --execute; then
-          # your explicit request for the bounded local execution: through the Factory's own runner, on the store in use, one
-          # episode at a time. odys passes no Factory authorization flag of any spelling; odys_local.py asks local_env.execute,
-          # which adds it to its own fixed Factory argv only after its checks, and the Factory admits each episode again
-          if [ "${#scen[@]}" -eq 1 ]; then gave --all && die "local run --execute takes one scenario or --all"; else gave --all || die "local run --execute needs a scenario or --all"; fi
-          gave --seed || gave --reuse-seed && die "local run --execute takes no seed: the Factory's planner reserves one"
-          for i in "${!ARGS[@]}"; do
-            if [ "${ARGS[$i]}" = --provider-opt-in ]; then
-              [[ "${ARGS[$((i + 1))]}" =~ ^[a-z][a-z0-9._-]{0,63}$ ]] || die "local run: --provider-opt-in needs an operator name"
-            fi
-          done
-          ARGS+=(--store "$STORE")
-        else
-          for o in --provider-opt-in --kubectl --modcache; do
-            gave "$o" && die "local run: $o goes with --execute (the bounded execution through the Factory)"
-          done
-        fi ;;
-      *) die "local needs one of: up, status, run, down, rbac" ;;
+        take run --all --profile:val --mode:val --approve-high:val --plan-only --cluster:val --kubectl:val --modcache:val --json -- "$@"
+        if [ "${#scen[@]}" -eq 1 ]; then gave --all && die "run takes one scenario or --all"; else gave --all || die "run needs a scenario or --all (see: odys scenarios)"; fi
+        ARGS+=(--store "$STORE") ;;
     esac
-    # the local home holds the kubeconfig and the ledger of the local cluster: never inside a store, a checkout or recorded outputs
-    xdg=${XDG_STATE_HOME:-$HOME/.local/state}
-    outside "local: the local home (ODYS_LOCAL_HOME)" "${ODYS_LOCAL_HOME:-$xdg/odys/local}"
-    export ODYS_LOCAL_HOME=$PLACE
-    # `up` changes the host (a cluster, images), `rbac` and `run --execute` the local cluster: not under a hold. The others are
-    # read-only, plan, or remove what odys owns. Not under the watchdog: a cluster creation that is stopped half-way leaves what `up` would
-    # otherwise roll back.
-    case "$sub" in up | rbac) no_hold ;; esac
-    if [ "$sub" = run ] && gave --execute; then no_hold; fi     # an execution changes the cluster: not under a hold
-    if [ "$sub" = run ]; then exec "$PY" -I -B "$DEMO/odys_local.py" run ${scen[@]+"${scen[@]}"} ${ARGS[@]+"${ARGS[@]}"}; fi
-    exec "$PY" -I -B "$DEMO/odys_local.py" "$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
-  lab)
-    take lab --json --margin-s:val -- "$@"
-    exec "$PY" -I -B "$DEMO/odys_lab.py" --store "$STORE" ${ARGS[@]+"${ARGS[@]}"} ;;
+    local_home
+    # `up`, `rbac` and `run` change the host or a cluster: not under a hold. `stop` and `down` only stop or remove what odys
+    # owns. Not under the watchdog: a cluster creation or an episode that is stopped half-way leaves what it would roll back.
+    case "$cmd" in up | rbac | run) no_hold ;; esac
+    if [ "$cmd" = run ]; then exec "$PY" -I -B "$DEMO/odys_local.py" run ${scen[@]+"${scen[@]}"} ${ARGS[@]+"${ARGS[@]}"}; fi
+    exec "$PY" -I -B "$DEMO/odys_local.py" "$cmd" ${ARGS[@]+"${ARGS[@]}"} ;;
+  approve | deny | pending | approvals-root)
+    # a high-risk remediation decision waiting for a person (governance.py owns the decision record and its rules)
+    hash=()
+    if [ "$cmd" = approvals-root ]; then
+      take approvals-root --approvals:out -- "$@"
+    elif [ "$cmd" != pending ]; then
+      [ "$#" -ge 1 ] && [ "${1#-}" = "$1" ] || die "$cmd needs a decision hash (see: odys pending)"
+      [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$ ]] || die "$cmd: '$1' is not a decision hash"
+      hash=("$1")
+      shift
+      take "$cmd" --reason:val --approvals:out -- "$@"
+    else
+      take pending --approvals:out -- "$@"
+    fi
+    approvals_env
+    export ODYS_FACTORY_STORE="$STORE"
+    exec "$PY" -I -B "$REPO/ops/factory/v2/governance.py" "$cmd" ${hash[@]+"${hash[@]}"} ${ARGS[@]+"${ARGS[@]}"} ;;
+  local | lab | plan)
+    die "'$cmd' was removed: odys up, odys run <SCENARIO>|--all, odys status, odys stop, odys down (see: odys help)" ;;
   package)
     take package --out:new --rev:val -- "$@"
     gave --out || die "package needs --out DIR (a new directory outside every checkout, store and evidence tree)"
     held "$PY" -I -B "$REPO/tools/package/build_package.py" "${ARGS[@]}" ;;
   status)
-    take status --json --tools --margin-s:val --refusal-config:in -- "$@"
+    if [ "${1:-}" = --clusters ]; then
+      shift
+      take "status --clusters" --cluster:val --cost-rates:in --json -- "$@"
+      local_home
+      exec "$PY" -I -B "$DEMO/odys_local.py" cluster-status ${ARGS[@]+"${ARGS[@]}"}
+    fi
+    take status --json --tools --refusal-config:in -- "$@"
+    local_home
     # the security refusal counts of a Mission Control state, when there is one (`odys ui`, scripts/dev.sh)
     outside "status: the Mission Control state (ODYS_STATE)" "${ODYS_STATE:-$HOME/.odys-mc-demo-state}"
     if [ -d "$PLACE" ]; then ARGS+=(--refusal-counts "$PLACE/brain-REFUSALS.json" --refusal-counts "$PLACE/eval-REFUSALS.json"); fi
@@ -368,42 +340,28 @@ case "$cmd" in
       no_hold
       exec "$PY" -I -B "$REPO/ops/factory/v2/cli.py" doctor "${ARGS[@]}"
     fi
-    take doctor --offline -- "$@"
+    take doctor --offline --cluster:val -- "$@"
+    local_home
     "$PY" -I -B "$DEMO/odys_status.py" --store "$STORE" --tools
     ! gave --offline || exit 0
     no_hold
     echo
-    echo "Factory lab check (store, lab scope, lab cluster, release authorization, policy, host capacity; it reads the lab and writes nothing):"
+    echo "Factory check of the cluster (cluster, build, policy, host capacity; it reads and writes nothing):"
+    factory_on "$(arg --cluster)"
     exec "${FACTORY[@]}" check ;;
-  scenarios)
-    take scenarios --verify-source -- "$@"
-    exec "${FACTORY[@]}" catalog --revision "$(pin REV)" check ${ARGS[@]+"${ARGS[@]}"} ;;
-  plan)
-    [ "$#" -ge 1 ] || die "plan needs a scenario (see: odys scenarios)"
-    scenario=$1
-    shift
-    [[ "$scenario" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,15}$ ]] || die "plan: '$scenario' is not a scenario name (see: odys scenarios)"
-    # An ALLOWLIST, spelled out in full. The Factory's parser accepts any unambiguous prefix of an option (--au is
-    # --authorize), so nothing that is not named here is passed on: there is no spelling of "authorize" that gets through.
-    opts=()
-    while [ "$#" -gt 0 ]; do
-      case "$1" in
-        --accept-balloon-risk) opts+=("$1") ;;
-        --provider-opt-in)
-          [ "$#" -ge 2 ] && [[ "$2" =~ ^[a-z][a-z0-9._-]{0,63}$ ]] || die "plan: --provider-opt-in needs an operator name"
-          opts+=("$1" "$2")
-          shift ;;
-        *) die "plan takes only --accept-balloon-risk and --provider-opt-in NAME. It never authorizes: a live run is started by its operator, with fresh human authorization (apps/odys-demo/live_campaign.py)" ;;
-      esac
+  report)
+    if [ "${1:-}" = --factory ]; then
       shift
-    done
-    [ "$(pin BRAIN5S)" = on ] && opts+=(--brain-plane-5s on)      # as the launch wrapper passes it for the pinned release
-    # A plan takes the Factory writer lock for an instant, and a running campaign that meets a competing writer stops.
-    # So: not under a hold, not while the lock is held, not while a campaign process exists. It is not run under the
-    # watchdog: a plan that writes its record is not stopped half-way.
-    no_hold
-    idle
-    exec "${FACTORY[@]}" campaign --suite full-spectrum --only "$scenario" --include-verified ${opts[@]+"${opts[@]}"} ;;
+      take "report --factory" --campaign:in --cluster:val -- "$@"
+      local_home
+      no_hold
+      factory_on "$(arg --cluster)"
+      rest=()
+      gave --campaign && rest=(--campaign "$(arg --campaign)")
+      exec "${FACTORY[@]}" report ${rest[@]+"${rest[@]}"}
+    fi
+    take report --ledger:in --root:in --requalification:in --out-md:out --out-json:out -- "$@"
+    held "$PY" -I -B "$DEMO/campaign_report.py" ${ARGS[@]+"${ARGS[@]}"} ;;
   replay)
     [ "$#" -ge 1 ] || die "replay needs <store>/factory/<UTC>/campaign/CAMPAIGN.json"
     record=$1
@@ -435,15 +393,6 @@ case "$cmd" in
         held "$PY" -I -B "$DEMO/replay_compare.py" ${ARGS[@]+"${ARGS[@]}"} ;;
       *) die "evaluate needs one of: science, models, replay" ;;
     esac ;;
-  report)
-    if [ "${1:-}" = --factory ]; then
-      shift
-      take "report --factory" --campaign:in -- "$@"
-      no_hold
-      exec "${FACTORY[@]}" report ${ARGS[@]+"${ARGS[@]}"}
-    fi
-    take report --ledger:in --root:in --requalification:in --out-md:out --out-json:out -- "$@"
-    held "$PY" -I -B "$DEMO/campaign_report.py" ${ARGS[@]+"${ARGS[@]}"} ;;
   govern)
     case "${1:-}" in
       operations)    # read-only: the odys.live-operation.v1 records of a state, for Mission Control (ODYS_LIVE_OPERATIONS)
@@ -457,7 +406,9 @@ case "$cmd" in
         exec "$PY" -I -B "$REPO/ops/factory/v2/governance.py" outcome ${ARGS[@]+"${ARGS[@]}"} ;;
     esac
     # governance.py appends to the ledger of an existing state. Here every verdict starts a new state, in a place of its own.
-    take govern --state:new --decision:in --trace:in --approval:val --config:in -- "$@"
+    take govern --state:new --decision:in --trace:in --approve-high:val --approvals:out --config:in -- "$@"
+    case "$(arg --approve-high)" in '' | manual | auto) ;; *) die "govern: --approve-high is manual or auto" ;; esac
+    approvals_env
     held "$PY" -I -B "$REPO/ops/factory/v2/governance.py" govern ${ARGS[@]+"${ARGS[@]}"} ;;
   learn)
     sub=${1:-}
@@ -469,19 +420,11 @@ case "$cmd" in
     esac
     held "$PY" -I -B "$REPO/ops/factory/v2/learning.py" "$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
   policy)
-    sub=${1:-}
-    [ "$#" -gt 0 ] && shift
-    case "$sub" in
-      draft) take "policy draft" --delegation:in --decision-ref:val --decision-text:in --body:in --out:new -- "$@" ;;
-      adopt) take "policy adopt" --draft:in --review:in --out-dir:out -- "$@" ;;
-      check) take "policy check" --policy:in --sha256:val --rbac-out:new -- "$@" ;;
-      *) die "policy needs one of: draft, adopt, check" ;;
-    esac
-    no_hold
-    exec "$PY" -I -B "$REPO/ops/factory/v2/governance.py" "policy-$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
+    die "'policy' was removed: the remediation policy is a plain file you edit (ops/factory/v2/policy/remediation-policy.json, or ODYS_REMEDIATION_POLICY); nothing drafts or adopts it" ;;
   ui)
     script="$REPO/apps/odys-mission-control/scripts/demo-replay.sh"
-    sub=${1:-}
+    sub=${1:-synthetic}
+    [ "$#" -gt 0 ] || set -- synthetic
     # the two places the demo script writes to are named by the environment: its staging and its runtime state
     outside "ui: the staging directory (ODYS_DEMO_HOME)" "${ODYS_DEMO_HOME:-$HOME/odys-work/c-mission-control}"
     export ODYS_DEMO_HOME=$PLACE
@@ -516,19 +459,26 @@ case "$cmd" in
         exec "${CLEAN[@]}" bash "$script" "$sub" ;;
       *) die "ui needs one of: up <post-seal dir>, synthetic, token, down, clean" ;;
     esac ;;
-  m5)
+  models)
+    [ "${1:-}" = parity ] || die "models needs: parity agreement | reference | shadow-check"
+    shift
     sub=${1:-}
     [ "$#" -gt 0 ] && shift
     case "$sub" in
-      agreement) take "m5 agreement" --csv:in --out:out -- "$@" ;;
-      candidate) take "m5 candidate" --export:in --signer:val --out:out --negative-control:val --csv:in -- "$@" ;;
-      adoption-check) take "m5 adoption-check" --export:in --signer:val --adoption:in --negative-control:val --csv:in -- "$@" ;;
-      shadow-check) take "m5 shadow-check" --package:in --adoption:in -- "$@" ;;
-      *) die "m5 needs one of: agreement, candidate, adoption-check, shadow-check" ;;
+      agreement) take "models parity agreement" --csv:in --out:out -- "$@" ;;
+      reference)
+        take "models parity reference" --export:in --negative-control:val --csv:in --out:out -- "$@"
+        gave --export && gave --out || die "models parity reference needs --export DIR and --out DIR" ;;
+      shadow-check)
+        take "models parity shadow-check" --package:in -- "$@"
+        gave --package || die "models parity shadow-check needs --package DIR" ;;
+      *) die "models parity needs one of: agreement, reference, shadow-check" ;;
     esac
     models=${ODYS_MODELS_PYTHON:-$HOME/odys-venvs/models/bin/python}
     [ -x "$models" ] || models=$PY
-    guarded "$models" -I -B "$REPO/apps/odys-models/m5_parity.py" "$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
+    guarded "$models" -I -B "$REPO/apps/odys-models/formula_parity.py" "$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
+  m5)
+    die "'m5' was renamed: odys models parity agreement | reference | shadow-check" ;;
   check)
     take check --list --only:val --profile:val --jobs:val --out:out --manifest:val -- "$@"
     # A manifest names the commands that run. It is chosen by NAME among the reviewed ones in tools/check/, never by path.

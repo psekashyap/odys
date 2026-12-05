@@ -7,12 +7,12 @@ would (kind clusters, node containers and their caps, kubeconfig contexts, names
 tests hold: `up` creates only its own named cluster, bounded, and refuses anything it does not own; a start that does not
 finish deletes only a cluster that its own `kind create` reported as created, records a removal only when the cluster is
 seen to be gone, revalidates the cluster before it records or removes it, holds a stop while `kind create` runs and
-explains what it leaves; nothing is asked of the user; the session record cannot serve as a Factory
-approval; `run` executes nothing; `down` deletes only what the ledger proves this tool created; one writer at a time;
+explains what it leaves; nothing is asked of the user; the session record is no approval; `run` (local_env.execute)
+launches each scenario as one Factory child on the build of this checkout and the default policy, with no approval record,
+and reads only its child's own record; `down` deletes only what the ledger proves this tool created; one writer at a time;
 STOP holds.
 """
 import contextlib
-import glob
 import io
 import json
 import os
@@ -28,8 +28,9 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
-from v2 import catalog, common, lab_env, lifecycle, local_env as le  # noqa: E402
-from v2 import factory_cli, store as store_mod  # noqa: E402
+from v2 import common, lab_env, lifecycle, local_env as le  # noqa: E402
+from v2 import factory_cli, safety_policy, store as store_mod  # noqa: E402
+import build_fixture as bf  # noqa: E402
 from unittest import mock  # noqa: E402
 
 GIB = 2 ** 30
@@ -865,7 +866,7 @@ class LocalEnv(LocalBase):
                 self.assertIn('could not be removed again', str(cm.exception), 'that the cluster it created may still be there')
                 self.assertEqual(self.named_removal(str(cm.exception)), self.delete_argv(), 'and what removes it')
                 if state == 'MANAGED':
-                    self.assertIn('`odys local down`', str(cm.exception))
+                    self.assertIn('`odys down`', str(cm.exception))
                     self.assertEqual(le.down(self.home, sh=self.host)['status'], 'DELETED', 'it is recorded as ours, so `down` removes it')
                 else:
                     reason = self.status()['cluster']['reason']
@@ -920,7 +921,7 @@ class LocalEnv(LocalBase):
         self.assertEqual(self.up()['status'], 'UP')
         reason = seen[0]['cluster']['reason']
         self.assertIn('still running', reason, 'a start that has not been seen to finish may still be running')
-        self.assertIn('If no `odys local` command is running', reason, 'and the removal is offered only for when none runs')
+        self.assertIn('If no `odys` command is running', reason, 'and the removal is offered only for when none runs')
         self.assertEqual(self.status()['status'], 'MANAGED')
 
     def test_down_of_the_cluster_an_unfinished_start_created_ends_that_start(self):
@@ -955,7 +956,7 @@ class LocalEnv(LocalBase):
         self.assertEqual({c['id']: c['status'] for c in st['verify']['checks']}['resource_caps'], 'FAIL', 'and its missing caps are shown')
         with self.assertRaises(le.LocalRefused) as cm:
             self.up(now=NOW + 30, limits={'cpus': 2, 'max_pods': 110})
-        self.assertIn('`odys local down` first', str(cm.exception), 'the limits of a recorded cluster are fixed for its life')
+        self.assertIn('`odys down` first', str(cm.exception), 'the limits of a recorded cluster are fixed for its life')
         self.assertEqual(self.up(now=NOW + 60)['status'], 'UP', 'the same limits bound it')
         self.assertIsNone(self.ledger_state().get('creating_since'), 'and that start has finished')
 
@@ -986,7 +987,7 @@ class LocalEnv(LocalBase):
         self.assertEqual(self.host.clusters['odys-local']['caps'], (2 * 10 ** 9, 4 * GIB))
         with self.assertRaises(le.LocalRefused) as cm:
             self.up(limits={'cpus': 6})
-        self.assertIn('`odys local down` first', str(cm.exception))
+        self.assertIn('`odys down` first', str(cm.exception))
 
     def test_stop_and_a_second_writer_refuse(self):
         le.ensure_home(self.home)
@@ -998,7 +999,7 @@ class LocalEnv(LocalBase):
         with le.Writer(self.home):
             with self.assertRaises(le.LocalRefused) as cm:
                 self.up()
-            self.assertIn('another `odys local` command', str(cm.exception))
+            self.assertIn('another `odys` command', str(cm.exception))
         self.assertEqual(self.host.changes(), [])
 
     def test_a_home_that_others_can_write_is_refused(self):
@@ -1031,28 +1032,16 @@ class LocalEnv(LocalBase):
             self.assertTrue(le.session_problems(dict(rec, **change), 'odys-local', NOW + 1), change)
         self.assertTrue(le.session_problems(rec, 'odys-local-x', NOW + 1), 'a session is for one cluster')
 
-    def test_the_session_is_not_an_approval_and_the_factory_does_not_accept_it(self):
-        """The simplified local permission must not reach the Factory path: not as a lab scope, not from the local home,
-        and not when somebody copies it into a store's approved/ directory."""
+    def test_the_session_is_not_an_approval(self):
+        """The session record says what it is: an invocation of `odys up`, not a person's approval; the Factory admits an
+        episode on it only through local_lab_context, which re-verifies the cluster, the build and the policy."""
         out = self.up()
         rec = common.read_json(out['session']['path'])
         self.assertIs(rec['operator_is_human'], False)
         self.assertIs(rec['separate_human_review'], False)
+        self.assertEqual(rec['issued_by']['command'], 'odys up')
         self.assertIn('a Factory lab', rec['not_valid_for'])
-        with self.assertRaises(factory_cli.FactoryRefused):
-            factory_cli.lab_context(self.home)                                 # the local home is not an operator store
-        store = os.path.join(self.d, 'store')
-        store_mod.init(store, 'synthetic-operator')
-        approved = os.path.join(store, 'approved')
-        planted = os.path.join(approved, 'LAB-SCOPE-99.json')
-        shutil.copy(out['session']['path'], planted)
-        self.assertTrue(lab_env.scope_problems(rec, planted, store, NOW + 1), 'lab_env refuses it as an infrastructure scope')
-        with self.assertRaises(lab_env.LabRefused):
-            lab_env.load_scope(store, 'approved/LAB-SCOPE-99.json', now=NOW + 1)
-        self.assertEqual(store_mod.problems(store), [])
-        with self.assertRaises(factory_cli.FactoryRefused) as cm:
-            factory_cli.lab_context(store, now=NOW + 1)
-        self.assertIn('no human-approved LAB infrastructure scope', str(cm.exception))
+        self.assertFalse(hasattr(factory_cli, 'lab_context'), 'no human-approved lab scope route is left')
 
     # ------------------------------------------------------------------------------------------- status, run, down
     def test_status_is_read_only_and_works_with_nothing_there(self):
@@ -1095,76 +1084,13 @@ class LocalEnv(LocalBase):
             with self.subTest(k):
                 self.assertFalse(le.world_fit(dict(le.EXECUTION_LIMITS, **{k: less}))['fits'])
 
-    def test_run_and_status_state_the_world_fit_and_world_size_stays_until_the_session_caps_fit(self):
+    def test_status_states_the_world_fit_and_execute_refuses_until_the_session_caps_fit(self):
         self.up()
-        out = le.run(self.home, ['F03'], now=NOW + 1)
-        self.assertFalse(out['world_fit']['fits'])
-        self.assertIn('WORLD_SIZE', out['scenarios'][0]['blockers'])
-        self.assertIn('--cpus %(cpus)d --memory-gib %(memory_gib)d --max-pods %(max_pods)d --min-free-disk-gib %(min_free_disk_gib)d'
-                      % le.EXECUTION_LIMITS, out['blockers']['WORLD_SIZE']['needs'])
         self.assertFalse(self.status()['world_fit']['fits'])
         le.down(self.home, sh=self.host)
         self.host.cpus, self.host.memory = 12, 16 * le.GIB
         self.assertEqual(self.up(limits=dict(le.EXECUTION_LIMITS))['status'], 'UP')
-        out = le.run(self.home, ['F03', 'F02'], now=NOW + 2)
-        self.assertTrue(out['world_fit']['fits'])
         self.assertTrue(self.status()['world_fit']['fits'])
-        for r in out['scenarios']:
-            self.assertNotIn('WORLD_SIZE', r['blockers'])
-            self.assertTrue({'RELEASE_BUILD', 'LOCAL_ADMISSION', 'CAPACITY_CALIBRATION'} <= set(r['blockers']), 'the others still hold')
-        self.assertNotIn('WORLD_SIZE', out['blockers'])
-        self.assertEqual((out['status'], out['executed']), ('BLOCKED', 0))
-
-    def test_run_executes_nothing_and_says_why_for_each_of_the_fourteen(self):
-        self.up()
-        calls = len(self.host.calls)
-        out = le.run(self.home, le.scenario_ids(), now=NOW + 1)
-        self.assertEqual(len(self.host.calls), calls, 'run never addresses the cluster')
-        self.assertEqual((out['status'], out['executed']), ('BLOCKED', 0))
-        self.assertEqual([r['scenario'] for r in out['scenarios']], list(catalog.SCENARIOS))
-        self.assertEqual(len(out['scenarios']), 14)
-        self.assertEqual(out['counts'], {'RUNNABLE_AND_VERIFIED': 0, 'IMPLEMENTED_NOT_TESTED': 0, 'BLOCKED_BY_DEPENDENCY': 14, 'UNSUPPORTED': 0, 'FAILED': 0})
-        for r in out['scenarios']:
-            self.assertFalse(r['executed'])
-            self.assertTrue(set(le.COMMON_BLOCKERS) <= set(r['blockers']))
-            self.assertTrue(all(b in out['blockers'] and out['blockers'][b]['needs'] for b in r['blockers']))
-        last = self.events()[-1]
-        self.assertEqual((last['kind'], last['status']), ('RUN_REFUSED', 'BLOCKED'), 'the ledger records a refusal, never an execution')
-        with self.assertRaises(le.LocalRefused) as cm:
-            le.run(self.home, ['F99'])
-        self.assertEqual(cm.exception.code, 64)
-
-    def test_the_scenario_blockers_are_what_the_planner_answers_for_a_release_of_this_repository(self):
-        """The table is checked against the planner itself, on an empty operator store, for a release whose revision is this
-        checkout's commit: what it offers has no scenario blocker, and each refusal is the blocker the table names."""
-        import subprocess
-        from v2 import planner
-        head = subprocess.run(['git', '-C', lab_env.REPO, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
-        if len(head) != 40:
-            self.skipTest('not a git checkout: the planner identifies a release by its commit')
-        store = os.path.join(self.d, 'store')
-        store_mod.init(store, 'synthetic-operator')
-        words = {'PRE_INJECTION_GATE': 'F02-MTA-1', 'LOCK_CONTENTION_LANE': 'F04-BOUNDED-LOCK', 'BAD_DEPLOY_IMAGE': 'bad-deploy image',
-                 'PROVIDER_ACTUATOR': 'provider actuator', 'RELEASE_BINDING': 'RELEASE_NOT_INSTALLED'}
-        for s in catalog.SCENARIOS:
-            with self.subTest(s):
-                why = planner.offer_problem(s, None, store, {'revision': head})
-                table = le.SCENARIO_BLOCKERS.get(s, ())
-                if not table:
-                    self.assertIsNone(why, 'the planner offers %s on a release built here' % s)
-                else:
-                    self.assertTrue(any(words[b] in why for b in table), '%s: %s' % (s, why))
-        self.assertEqual(planner.planner_identity(head)[1], [], 'the planner accepts the public commit as a release source')
-        self.assertEqual(sorted(s for s in catalog.SCENARIOS if s not in le.SCENARIO_BLOCKERS), ['F01', 'F03', 'F05'])
-
-    def test_every_blocker_names_code_that_exists(self):
-        for b, d in le.BLOCKERS.items():
-            for word in d['where'].replace(',', ' ').split():
-                if '/' in word:
-                    self.assertTrue(os.path.exists(os.path.join(lab_env.REPO, word)), '%s: %s' % (b, word))
-        self.assertEqual(set(le.SCENARIO_BLOCKERS) | {'F01', 'F03', 'F05'}, set(catalog.SCENARIOS))
-        self.assertEqual({b for bs in le.SCENARIO_BLOCKERS.values() for b in bs} | set(le.COMMON_BLOCKERS), set(le.BLOCKERS), 'no unused blocker')
-        self.assertEqual(set(le.COMPOUND_MEMBERS), set(catalog.COMPOUND_KEYS))
 
     def test_down_deletes_only_the_cluster_the_ledger_proves_is_ours(self):
         self.assertEqual(le.down(self.home, sh=self.host)['status'], 'ALREADY_ABSENT')
@@ -1348,19 +1274,6 @@ class FactoryTopology(FactoryBase):
         v = lab_env.Lab.verify(lab)                       # the Factory's own verifier, unchanged
         self.assertEqual(v['status'], 'VERIFIED', [c for c in v['checks'] if c['status'] != 'PASS'])
 
-    def test_the_plan_on_the_factory_topology_says_what_execute_would_run_and_what_the_factory_still_checks(self):
-        self.up_factory()
-        out = le.run(self.home, ['F01', 'F02'], now=NOW + 1)
-        f01, f02 = out['scenarios']
-        self.assertNotIn('LOCAL_ADMISSION', f01['blockers'], 'a Factory-topology session is the local admission (local_lab_context)')
-        self.assertEqual(f02['blockers'][-1], 'PRE_INJECTION_GATE', 'the scenario gate stays')
-        self.assertEqual((out['status'], out['executed']), ('BLOCKED', 0), 'still a plan: nothing was executed')
-        self.assertIn('--execute', out['reason'])
-        self.assertNotIn('no scenario can be executed', json.dumps(out))
-        one_node = le.run(self.home + '-x', ['F01'], now=NOW + 1)
-        self.assertIn('LOCAL_ADMISSION', one_node['scenarios'][0]['blockers'], 'without a Factory-topology session it stays')
-        self.assertIn('--topology factory', le.BLOCKERS['LOCAL_ADMISSION']['needs'])
-
     def test_the_one_node_local_cluster_does_not_satisfy_the_factory_verifier(self):
         out = self.up()
         rec = common.read_json(out['session']['path'])
@@ -1380,13 +1293,14 @@ class FactoryTopology(FactoryBase):
         self.up()
         with self.assertRaises(le.LocalRefused) as cm:
             self.up_factory()
-        self.assertIn('odys local down', str(cm.exception))
+        self.assertIn('odys down', str(cm.exception))
 
 
 # ------------------------------------------------------------------- the Factory's own runner from `odys local run`
 class LocalFactoryBase(FactoryBase):
-    """The fixture: a Factory-topology local cluster, its kubeconfig, an operator store with the owner's own release and
-    policy acts standing as fixtures, verified kubectl and module cache."""
+    """The fixture: a Factory-topology local cluster, its kubeconfig, an operator store, a SYNTHETIC build of `odys setup`
+    (build_fixture, whose runtime image is the session's) named by ODYS_BUILD_HOME, the committed default policy, verified
+    kubectl and module cache. No approval record of any kind."""
 
     def setUp(self):
         super().setUp()
@@ -1397,12 +1311,10 @@ class LocalFactoryBase(FactoryBase):
         os.chmod(self.kubeconfig, 0o600)
         self.store = os.path.join(self.d, 'store')
         store_mod.init(self.store, 'synthetic-operator')
-        os.makedirs(os.path.join(self.store, 'releases'), mode=0o700, exist_ok=True)
-        common.write_once(os.path.join(self.store, 'releases', 'CANDIDATE.json'),
-                          {'release_id': 'r1', 'source': {'revision': 'c' * 40}}, mode=0o444)
-        # fixtures standing for the owner's own existing acts (`release lab-authorize`, policy adoption): never made by the code
-        common.write_once(os.path.join(self.store, 'approved', 'LAB-RELEASE-r1-1.json'), {'fixture': True}, mode=0o444)
-        common.write_once(os.path.join(self.store, 'approved', 'POLICY-1.ADOPTED.json'), {'fixture': True}, mode=0o444)
+        with mock.patch.object(bf, 'DIGEST', DIGEST):
+            self.build = bf.Fixture(os.path.join(self.d, 'b'), revision='c' * 40)
+        self.enterContext(mock.patch.dict(os.environ, {'ODYS_BUILD_HOME': self.build.home}))
+        os.environ.pop('ODYS_SAFETY_POLICY', None)
         self.tools = self.make_tools()
         self.env = {'KUBECONFIG': self.kubeconfig}
 
@@ -1429,8 +1341,8 @@ class LocalFactoryBase(FactoryBase):
 
 
 class LocalFactory(LocalFactoryBase):
-    """C1/C2: factory_cli.local_lab_context admits the verified ODYS-owned local cluster in place of the human LAB-SCOPE and
-    keeps every other requirement of lab_context; `odys local run S --execute` reaches factory_cli.run_family in a child."""
+    """C1/C2: factory_cli.local_lab_context admits only the verified ODYS-owned cluster, with the build of this checkout and
+    the safety policy; `odys run S` reaches factory_cli.run_family in a child."""
 
     # ---- C2
     def test_kubectl_and_the_module_cache_are_configurable_and_verified(self):
@@ -1463,9 +1375,9 @@ class LocalFactory(LocalFactoryBase):
         with mock.patch.object(factory_cli, 'lab_identity', lambda lab_: seen.setdefault('ident', factory_cli._kubectl(lab_)) and {}), \
                 mock.patch.object(factory_cli.planner, 'offer_problem', lambda *a, **kw: None), \
                 mock.patch.object(factory_cli.hc, 'host_gate', lambda *a, **kw: {'status': factory_cli.hc.VERIFIED, 'reason': 'ok'}), \
-                mock.patch.object(factory_cli, 'fresh_environment', lambda ctx, out, kubectl=None: seen.setdefault('discovery', kubectl) and
-                                  {'cluster': {'uid': 'u'}}), \
-                mock.patch.object(factory_cli, 'verify_authority_base', lambda *a: None), \
+                mock.patch.object(factory_cli, 'fresh_environment', lambda ctx, out, kubectl=None, port=None:
+                                  seen.setdefault('discovery', kubectl) and {'cluster': {'uid': 'u'}}), \
+                mock.patch.object(factory_cli, 'verify_build_and_policy', lambda *a: None), \
                 mock.patch.object(factory_cli.planner, 'ensure_planner', ensure):
             with self.assertRaises(Stop):
                 factory_cli.plan_episode(lab, 'F01', os.path.join(self.d, 'work'), 1, False, log=lambda s: None)
@@ -1480,7 +1392,7 @@ class LocalFactory(LocalFactoryBase):
 
     def test_the_prepare_step_hands_the_runner_the_verified_kubectl(self):
         k, _ = self.tools
-        lab = {'store': self.store, 'policy': {}, 'release': {}, 'kubectl': k}
+        lab = {'store': self.store, 'policy': {}, 'release': {}, 'kubectl': k, 'candidate': {}, 'local_home': self.home}
         got = {}
 
         class Stop(Exception):
@@ -1500,22 +1412,22 @@ class LocalFactory(LocalFactoryBase):
         self.assertEqual(got['kubectl'], k)
 
     # ---- C1
-    def test_the_verified_owned_local_cluster_is_admitted_with_the_release_and_policy_of_the_store(self):
+    def test_the_verified_owned_local_cluster_is_admitted_with_the_build_and_the_policy(self):
         lab = self.ctx()
         self.assertEqual(lab['profile'], 'LOCAL')
         self.assertEqual((lab['store'], lab['local_home'], lab['context']), (self.store, os.path.abspath(self.home), 'kind-odys-local'))
-        self.assertEqual(lab['scope_path'], self.out['session']['path'], 'the session takes the place of the human LAB-SCOPE')
+        self.assertEqual(lab['scope_path'], self.out['session']['path'], 'the session of `odys up` names the cluster')
         self.assertIs(lab['scope']['operator_is_human'], False, 'and says that it is no human approval')
         self.assertEqual(lab['lab_verify']['status'], 'VERIFIED')
         self.assertEqual({c['id'] for c in lab['lab_verify']['checks']} >= {'nodes', 'runtime_image', 'observability', 'ledger_chain',
                                                                              'resource_caps'}, True, lab['lab_verify']['checks'])
         self.assertEqual((lab['image_repository'], lab['image_digest']), (lab_env.RUNTIME_REPOSITORY, DIGEST))
-        self.assertEqual(lab['release']['approval_rel'], os.path.join('approved', 'LAB-RELEASE-r1-1.json'))
-        self.assertEqual(lab['release']['assurance'], factory_cli.release_proof.ASSURANCE_FACTORY_LAB)
-        self.assertEqual(os.path.basename(lab['policy_path']), 'POLICY-1.ADOPTED.json')
+        self.assertEqual(lab['release'], self.build.release, 'the build of `odys setup`')
+        self.assertEqual(lab['candidate']['source']['revision'], 'c' * 40)
+        self.assertEqual(lab['policy_path'], safety_policy.path(), 'the committed default policy')
+        self.assertEqual(safety_policy.problems(lab['policy']), [])
         self.assertEqual((lab['kubectl'], lab['modcache']), self.tools)
-        with self.assertRaises(factory_cli.FactoryRefused):
-            factory_cli.lab_context(self.store, now=NOW + 5)    # lab_context is unchanged: still no human scope, still refused
+        self.assertFalse(os.path.lexists(os.path.join(self.store, 'approved', 'LAB-RELEASE-r1-1.json')), 'no record was needed')
 
     def test_local_admission_refuses_what_it_cannot_verify(self):
         cases = []
@@ -1545,14 +1457,18 @@ class LocalFactory(LocalFactoryBase):
         node['images'].clear()
         refused('does not verify')
         node['images'] |= imgs
-        with mock.patch.dict(factory_cli.catalog_bindings(), {'c' * 40: {'runtime_image': {'digest': 'sha256:' + 'cd' * 32}}}):
-            refused('catalog')
+        other = bf.Fixture(os.path.join(self.d, 'b2'), revision='c' * 40)     # a build whose runtime image is not the cluster's
+        with mock.patch.dict(os.environ, {'ODYS_BUILD_HOME': other.home}):
+            refused('runtime image')
         self.ctx()                                             # all restored: admitted again
-        os.chmod(os.path.join(self.store, 'approved'), 0o700)
-        os.remove(os.path.join(self.store, 'approved', 'POLICY-1.ADOPTED.json'))
-        refused('ADOPTED')
-        os.remove(os.path.join(self.store, 'approved', 'LAB-RELEASE-r1-1.json'))
-        refused('FACTORY_LAB release authorization')
+        bad = os.path.join(self.d, 'policy.json')
+        pol = safety_policy.load()
+        pol['invariants'] = pol['invariants'][1:]
+        common.write_once(bad, pol, mode=0o600)
+        with mock.patch.dict(os.environ, {'ODYS_SAFETY_POLICY': bad}):
+            refused('safety policy')
+        with mock.patch.dict(os.environ, {'ODYS_BUILD_HOME': os.path.join(self.d, 'no-build')}):
+            refused('odys setup')
         self.assertEqual(len(cases), 11)
 
     def test_the_one_node_local_cluster_and_any_other_cluster_are_refused(self):
@@ -1568,13 +1484,13 @@ class LocalFactory(LocalFactoryBase):
             with self.assertRaisesRegex(factory_cli.FactoryRefused, 'not a local cluster|another cluster'):
                 self.ctx(now=NOW + 6)
 
-    # ---- `odys local run` -> child factory_cli -> run_family
-    def child_argv(self, scenario, inv, authorize=True, opt_in=None):
+    # ---- `odys run` -> child factory_cli -> run_family
+    def child_argv(self, scenario, inv, plan_only=False):
         k, m = self.tools
         argv = [sys.executable, '-I', '-B', os.path.join(lab_env.REPO, 'ops', 'factory', 'v2', 'cli.py'), 'factory', '--store', self.store,
-                '--local-home', os.path.abspath(self.home), '--local-name', 'odys-local', '--kubectl', k, '--modcache', m,
-                '--invocation-dir', inv, 'run', '--family', scenario]
-        return argv + (['--authorize'] if authorize else []) + (['--provider-opt-in', opt_in] if opt_in else [])
+                '--local-home', os.path.abspath(self.home), '--local-name', 'odys-local', '--prom-port', str(le.PROM_PORT_BASE),
+                '--kubectl', k, '--modcache', m, '--invocation-dir', inv, 'run', '--family', scenario, '--mode', 'observe']
+        return argv + (['--plan-only'] if plan_only else [])
 
     @staticmethod
     def child_record(argv, result='VALID_EPISODE', cleanup='CLEAN', family=None):
@@ -1582,9 +1498,11 @@ class LocalFactory(LocalFactoryBase):
         factory_cli.invocation_dir) and writes its RESULT.json there."""
         d = factory_cli.invocation_dir(argv[argv.index('--store') + 1], argv[argv.index('--invocation-dir') + 1])
         fam = family or argv[argv.index('--family') + 1]
-        common.write_once(os.path.join(d, 'RESULT.json'), {'family': fam, 'attempts': [
-            {'attempt': 1, 'episode_id': 'ep-' + fam, 'result': result, 'cleanup': cleanup,
-             'scorecard': os.path.join(d, fam.lower() + '-a1', 'SCORECARD.md')}]}, mode=0o444)
+        a = {'attempt': 1, 'episode_id': 'ep-' + fam, 'result': result, 'cleanup': cleanup,
+             'scorecard': os.path.join(d, fam.lower() + '-a1', 'SCORECARD.md')}
+        if result == 'REFUSED' and cleanup is None:
+            del a['cleanup']                             # run_family: a refused attempt started nothing and has no cleanup
+        common.write_once(os.path.join(d, 'RESULT.json'), {'family': fam, 'attempts': [a]}, mode=0o444)
         return d
 
     def recorder(self, outcomes=None, side=None):
@@ -1594,7 +1512,7 @@ class LocalFactory(LocalFactoryBase):
         def runner(argv, env, cwd):
             launched.append((argv, env, cwd))
             fam = argv[argv.index('--family') + 1]
-            rc, result, cleanup = (outcomes or {}).get(fam, (0, 'VALID_EPISODE' if '--authorize' in argv else 'PLANNED (not executed)', 'CLEAN'))
+            rc, result, cleanup = (outcomes or {}).get(fam, (0, 'PLANNED (not executed)' if '--plan-only' in argv else 'VALID_EPISODE', 'CLEAN'))
             if result is not None:
                 self.child_record(argv, result, cleanup)
             if side:
@@ -1603,9 +1521,10 @@ class LocalFactory(LocalFactoryBase):
         return runner, launched
 
     def execute(self, scenarios, **kw):
-        kw.setdefault('authorize', True)
         kw.setdefault('tools', self.tools)
+        kw.setdefault('prepare', lambda *a: {})
         kw.setdefault('now', NOW + 5)
+        kw.setdefault('busy', lambda: '')                    # the host scan is a double here (BusyHost tests the real one)
         return le.execute(self.home, self.store, scenarios, **kw)
 
     # ---- the launch
@@ -1618,14 +1537,14 @@ class LocalFactory(LocalFactoryBase):
         self.assertEqual(invs, [base, base + '-1', base + '-2'], 'three invocations in one second, three directories; no clock is advanced')
         self.assertTrue(all(os.path.isfile(os.path.join(i, factory_cli.INVOCATION_CLAIM)) for i in invs), 'each claimed by its own child')
         self.assertTrue(all(e['KUBECONFIG'] == self.kubeconfig and c == os.path.join(lab_env.REPO, 'ops', 'factory') for _, e, c in launched))
-        self.assertEqual((out['status'], out['execution'], out['runner']), ('COMPLETE', 'BOUNDED_LOCAL', 'factory_cli.run_family (child process)'))
+        self.assertEqual((out['status'], out['execution'], out['runner']), ('COMPLETE', 'BOUNDED', 'factory_cli.run_family (child process)'))
         self.assertEqual([(r['scenario'], r['exit'], r['result'], r['cleanup']) for r in out['results']],
                          [(s, 0, 'VALID_EPISODE', 'CLEAN') for s in ('F01', 'F03', 'F05')])
         self.assertEqual([r['record'] for r in out['results']], [os.path.join(i, 'RESULT.json') for i in invs])
-        self.assertEqual((out['mode'], out['automatic_remediation']), ('OBSERVE', False))
-        self.assertIn('LIVE_CLOSED', out['remediation'])
-        plan_only = self.execute(['F01'], runner=runner, authorize=False)
-        self.assertNotIn('--authorize', launched[-1][0], 'without the explicit request the Factory only plans')
+        self.assertEqual((out['mode'], out['approve_high']), ('observe', None))
+        self.assertIn('ODYS_REMEDIATION_MODE', out['remediation'])
+        plan_only = self.execute(['F01'], runner=runner, plan_only=True)
+        self.assertEqual(launched[-1][0][-1], '--plan-only')
         self.assertEqual((plan_only['status'], plan_only['execution'], plan_only['results'][0]['outcome']), ('PLANNED', 'PLAN_ONLY', 'PLANNED'))
 
     def test_exit_0_is_a_success_only_with_the_childs_own_valid_record(self):
@@ -1644,8 +1563,9 @@ class LocalFactory(LocalFactoryBase):
                 out = self.execute(['F01', 'F03'], runner=runner)
                 self.assertEqual(out['status'], status)
                 self.assertIn(word, out['results'][0]['reason'])
-                self.assertEqual(len(launched), 1, 'the first episode that does not succeed ends the invocation')
-                self.assertEqual(out['not_launched'], ['F03'])
+                unsafe = outcome[0] == 0 and outcome[1] == 'VALID_EPISODE'      # a cleanup that is not CLEAN
+                self.assertEqual(len(launched), 1 if unsafe else 2, 'only an unclean or unknown cleanup ends the invocation')
+                self.assertEqual(out['not_launched'], ['F03'] if unsafe else [])
                 self.assertNotEqual(out['results'][0]['outcome'], 'VALID')
         runner, _ = self.recorder()
         bad = []
@@ -1699,7 +1619,7 @@ class LocalFactory(LocalFactoryBase):
     def test_refusals_before_anything_is_launched(self):
         def runner(*a, **kw):
             raise AssertionError('nothing is launched')
-        for scenarios, word in ((['F02'], 'not offered on the local profile'), (['F99'], 'unknown scenario'), ([], 'unknown scenario')):
+        for scenarios, word in ((['F99'], 'unknown scenario'), ([], 'unknown scenario')):
             with self.assertRaisesRegex(le.LocalRefused, word):
                 self.execute(scenarios, runner=runner)
         for stop in (store_mod.paths(self.store)['stop'], os.path.join(self.home, 'STOP')):
@@ -1718,51 +1638,72 @@ class LocalFactory(LocalFactoryBase):
         with mock.patch.object(le, 'latest_session', lambda home, name: (one_node, path)):
             with self.assertRaisesRegex(le.LocalRefused, 'three-node'):
                 self.execute(['F01'], runner=runner)
-        with le.Writer(self.home):                                           # another `odys local` command holds the writer lock
+        with le.Writer(self.home):                                           # another `odys` command holds the writer lock
             with self.assertRaisesRegex(le.LocalRefused, 'is held'):
                 self.execute(['F01'], runner=runner)
-        for bad in ('Op', 'a b', '-x', 'x' * 65, ''):
-            with self.assertRaisesRegex(le.LocalRefused, 'operator name'):
-                self.execute(['F07'], runner=runner, provider_opt_in=bad)
         with mock.patch.object(factory_cli, 'tool_paths', mock.Mock(side_effect=factory_cli.FactoryRefused('kubectl /usr/local/bin/kubectl is not an executable file'))):
             with self.assertRaisesRegex(le.LocalRefused, 'kubectl') as e:
                 self.execute(['F01'], runner=runner, tools=None)
         self.assertEqual(e.exception.code, le.EXIT_PREREQUISITE)
 
-    def test_all_runs_only_what_the_local_profile_offers_one_by_one_and_names_every_gate(self):
+    def test_all_runs_the_fourteen_one_by_one_with_no_gate_of_a_person(self):
         runner, launched = self.recorder()
-        out = self.execute(le.scenario_ids(), runner=runner, suite=True)
-        offered = [s for s in le.scenario_ids() if not le.SCENARIO_BLOCKERS.get(s)]
-        self.assertEqual(offered, ['F01', 'F03', 'F05'])
-        self.assertEqual([a[a.index('--family') + 1] for a, _, _ in launched], offered, 'sequential, one child per episode')
-        self.assertEqual(out['status'], 'INCOMPLETE', 'every offered episode succeeded, but 11 requested scenarios did not run')
-        self.assertIn('not offered on the local profile', out['reason'])
-        self.assertIn('F02 (PRE_INJECTION_GATE)', out['reason'])
-        runner, _ = self.recorder()
-        self.assertEqual(self.execute(['F01', 'F03', 'F05'], runner=runner, suite=True)['status'], 'COMPLETE',
-                         'complete when every requested scenario ran and succeeded')
-        self.assertEqual({x['scenario']: x['gates'] for x in out['not_offered']},
-                         {s: list(b) for s, b in le.SCENARIO_BLOCKERS.items()}, 'no scenario gate is skipped silently')
-        runner, launched = self.recorder()
-        out = self.execute(le.scenario_ids(), runner=runner, suite=True, provider_opt_in='op')
-        self.assertEqual([a[a.index('--family') + 1] for a, _, _ in launched], ['F01', 'F03', 'F05', 'F07', 'F08', 'F09'])
-        self.assertTrue(all(a[-2:] == ['--provider-opt-in', 'op'] for a, _, _ in launched))
-        self.assertIn('QW-1v2', [x['scenario'] for x in out['not_offered']], 'the opt-in waives only the provider gate')
-        self.assertEqual(out['status'], 'INCOMPLETE')
-        with mock.patch.dict(le.SCENARIO_BLOCKERS, {s: ('RELEASE_BUILD',) for s in le.scenario_ids()}):
-            with self.assertRaisesRegex(le.LocalRefused, 'nothing that the local profile offers'):
-                self.execute(le.scenario_ids(), runner=runner, suite=True)
+        out = self.execute(list(le.scenario_ids()), runner=runner)
+        self.assertEqual(len(le.scenario_ids()), 14)
+        self.assertEqual([a[a.index('--family') + 1] for a, _, _ in launched], list(le.scenario_ids()), 'sequential, one child each')
+        self.assertEqual(out['status'], 'COMPLETE')
+        self.assertTrue(all('--provider-opt-in' not in a and '--authorize' not in a for a, _, _ in launched))
 
-    def test_the_provider_opt_in_is_passed_through_only_when_the_operator_names_themself(self):
+    def test_the_bad_deploy_image_is_prepared_once_before_f06_and_ic1_and_never_for_a_plan(self):
+        """The F06 / IC-1 bad image is built and verified on this cluster (prepare_images -> world_images.prepare_f06) before
+        the first child; the child then checks the records again against the lab's nodes and kube-system UID."""
+        seen = []
         runner, launched = self.recorder()
-        with self.assertRaisesRegex(le.LocalRefused, 'F07 \\(PROVIDER_ACTUATOR\\)'):
-            self.execute(['F07'], runner=runner)
-        self.execute(['F07'], runner=runner, provider_opt_in='op')
-        inv = launched[0][0][launched[0][0].index('--invocation-dir') + 1]
-        self.assertEqual([a for a, _, _ in launched], [self.child_argv('F07', inv, opt_in='op')], 'the Factory checks the name')
-        with self.assertRaisesRegex(le.LocalRefused, 'QW-1v2 \\(RELEASE_BINDING\\)'):
-            self.execute(['QW-1v2'], runner=runner, provider_opt_in='op')
-        self.assertEqual(len(launched), 1, 'the opt-in waives only the provider blocker')
+        out = self.execute(['F01', 'F06', 'IC-1'], runner=runner, prepare=lambda home, store, name, sc: seen.append(list(sc)) or {'f06': 'b'})
+        self.assertEqual((seen, out['prepared']), ([['F06']], {'f06': 'b'}), 'prepared at the first scenario that needs it, then reused')
+        self.assertEqual([a[a.index('--family') + 1] for a, _, _ in launched], ['F01', 'F06', 'IC-1'])
+        self.execute(['F06'], runner=runner, plan_only=True, prepare=lambda *a: seen.append('plan'))
+        self.assertEqual(len(seen), 1, 'a plan builds nothing')
+
+    def test_a_bad_image_that_does_not_prepare_refuses_only_the_scenarios_that_need_it(self):
+        """`odys run --all`: an F06 image preparation failure refuses F06 (and IC-1, tried again at its own turn) and the run
+        goes on with every other scenario; it never aborts the invocation."""
+        tried = []
+        runner, launched = self.recorder()
+
+        def refuse(home, store, name, sc):
+            tried.append(list(sc))
+            raise le.LocalRefused('the bad image does not verify')
+        out = self.execute(['F06', 'F01', 'IC-1', 'F03'], runner=runner, prepare=refuse)
+        self.assertEqual(tried, [['F06'], ['IC-1']])
+        self.assertEqual([a[a.index('--family') + 1] for a, _, _ in launched], ['F01', 'F03'])
+        rows = {r['scenario']: r for r in out['results']}
+        self.assertEqual([r['scenario'] for r in out['results']], ['F06', 'F01', 'IC-1', 'F03'])
+        for s in ('F06', 'IC-1'):
+            self.assertEqual((rows[s]['outcome'], rows[s]['argv'], rows[s]['unsafe_cleanup']), ('REFUSED', None, False))
+            self.assertIn('does not verify', rows[s]['reason'])
+        self.assertEqual((rows['F01']['outcome'], rows['F03']['outcome']), ('VALID', 'VALID'))
+        self.assertEqual((out['status'], out['not_launched']), ('REFUSED', []))
+
+    def test_a_fresh_host_store_is_created_before_anything_is_written_under_it(self):
+        """First run on a fresh host: the store directory does not exist. execute creates it (store.ensure) before it makes
+        <store>/factory, so the child's own store.ensure finds a valid store, not a non-empty directory without STORE.json."""
+        self.store = os.path.join(self.d, 'fresh', 'store')
+        self.assertFalse(os.path.lexists(self.store))
+        at_launch = []
+        runner, launched = self.recorder(side=lambda fam: at_launch.append(store_mod.problems(self.store)))
+        out = self.execute(['F01'], runner=runner)
+        self.assertEqual((out['status'], at_launch), ('COMPLETE', [[]]))
+        self.assertEqual(store_mod.ensure(self.store)['root'], self.store, 'the child would accept it')
+
+    def test_prepare_images_creates_an_absent_store_before_the_f06_records(self):
+        from v2 import world_images
+        store = os.path.join(self.d, 'fresh2', 'store')
+        seen = []
+        with mock.patch.object(world_images, 'cluster_facts', lambda ctx, kc: (['n1'], 'uid-1')), \
+                mock.patch.object(world_images, 'prepare_f06', lambda st, *a, **k: seen.append(store_mod.problems(st)) or 'bound'):
+            out = le.prepare_images(self.home, store, 'odys-local', ['F06'], log=lambda m: None, build_home=self.build.home)
+        self.assertEqual((out, seen), ({'f06': 'bound'}, [[]]))
 
     def test_an_interruption_lets_the_child_finish_its_cleanup_and_launches_nothing_more(self):
         class Child:
@@ -1815,7 +1756,7 @@ class LocalFactory(LocalFactoryBase):
                                  'nothing of the other process\'s record is attributed to this child')
                 self.assertNotEqual(r['outcome'], 'VALID')
                 self.assertIn('not claimed by this invocation', r['reason'])
-                self.assertEqual(out['not_launched'], ['F03'])
+                self.assertEqual(out['not_launched'], [], 'not a success: reported, and the next scenario runs')
 
     def test_without_a_record_the_runner_go_tells_a_refusal_from_a_failure_whose_cleanup_is_unknown(self):
         def child(rc, go):
@@ -1838,7 +1779,7 @@ class LocalFactory(LocalFactoryBase):
                 r = out['results'][0]
                 self.assertEqual((out['status'], r['outcome'], r['unsafe_cleanup']), (status, status, unsafe))
                 self.assertIn(word, r['reason'])
-                self.assertEqual(out['not_launched'], ['F03'])
+                self.assertEqual(out['not_launched'], ['F03'] if unsafe else [], 'an unknown cleanup ends the invocation')
 
     def test_a_host_hold_stops_the_launch_before_the_first_and_every_later_episode(self):
         hold = os.path.join(self.d, 'LIVE-HOLD')
@@ -1851,6 +1792,43 @@ class LocalFactory(LocalFactoryBase):
             with self.assertRaisesRegex(le.LocalRefused, 'hold file'):
                 self.execute(['F01'], runner=runner)
         self.assertEqual(len(launched), 1)
+
+    def test_heavy_work_or_the_heavy_lock_stops_the_launch_before_the_first_and_every_later_episode(self):
+        """The busy-host guard (formerly the pre-launch live_guard): no episode starts while a build, a Go test, npm, vitest or
+        playwright runs, or while another process holds the shared heavy lock; checked before every launch."""
+        loads = iter(['', 'heavy work is running: go test ./...'])
+        runner, launched = self.recorder()
+        out = self.execute(['F01', 'F03'], runner=runner, busy=lambda: next(loads), clock=iter([NOW + 5, NOW + 6]).__next__)
+        self.assertEqual(([a[a.index('--family') + 1] for a, _, _ in launched], out['status'], out['not_launched']),
+                         (['F01'], 'REFUSED', ['F03']))
+        self.assertIn('the host is busy', out['reason'])
+        with self.assertRaisesRegex(le.LocalRefused, 'the host is busy.*go build'):
+            self.execute(['F01'], runner=runner, busy=lambda: 'heavy work is running: go build ./cmd/arena-gate')
+        self.assertEqual(len(launched), 1)
+
+    def test_the_busy_host_scan_names_heavy_work_and_fails_closed(self):
+        table = '  1 /sbin/init\n 77 go test -timeout 30m ./...\n 78 node npm run build\n%d python3 x.py go build\n' % os.getpid()
+        self.assertEqual(le.heavy_processes(lambda: table), ['go test -timeout 30m ./...', 'node npm run build'],
+                         'this process itself is not counted')
+        self.assertEqual(le.heavy_processes(lambda: '  1 /sbin/init\n'), [])
+
+        def broken():
+            raise OSError('no ps')
+        self.assertTrue(le.heavy_processes(broken), 'a scan that cannot run reports the host as busy')
+        lock = os.path.join(self.d, 'heavy.lock')
+        self.assertFalse(le.heavy_lock_held(lock), 'no lock file: not held')
+        open(lock, 'w').close()
+        self.assertFalse(le.heavy_lock_held(lock))
+        import fcntl
+        with open(lock) as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            self.assertTrue(le.heavy_lock_held(lock))
+            with mock.patch.dict(os.environ, {'ODYS_HEAVY_LOCK': lock}), mock.patch.object(le, 'heavy_processes', lambda ps=None: []):
+                self.assertIn('heavy lock', le.busy_host())
+        with mock.patch.dict(os.environ, {'ODYS_HEAVY_LOCK': lock}), mock.patch.object(le, 'heavy_processes', lambda ps=None: ['go vet ./...']):
+            self.assertIn('go vet', le.busy_host())
+        with mock.patch.dict(os.environ, {'ODYS_HEAVY_LOCK': lock}), mock.patch.object(le, 'heavy_processes', lambda ps=None: []):
+            self.assertEqual(le.busy_host(), '')
 
     def test_the_cluster_name_reaches_the_child(self):
         runner, launched = self.recorder()
@@ -1923,14 +1901,14 @@ class LocalFactory(LocalFactoryBase):
     # ---- the child: factory_cli in this process, on the real admission, the real run_family and the real RESULT/exit
     def in_process(self, plan=None, run=None, gate=None, launch_problem=None):
         """A runner that is the child: factory_cli.main in this process, on the real local admission, with the episode-level
-        doubles of test_v2_seed_stream / test_v2_zero_friction. Replaced (and only these): plan_episode, fe.run, lab_authority,
+        doubles of test_v2_seed_stream / test_v2_zero_friction. Replaced (and only these): plan_episode, fe.run,
         scorecard, record_run_calibration, ensure_docker, launch_children_problem, the cluster command runner (FactoryHost);
         planner.consume_seed is spied on and runs for real. The clock is fixed, never advanced."""
         seen = {'consume_seed': [], 'scorecard': [], 'fe_run': [], 'authority': [], 'plan': [], 'context': [], 'writer_held': []}
         real_consume, real_ctx = factory_cli.planner.consume_seed, factory_cli.local_lab_context
         valid = {'outcome': 'COMPLETE', 'cleanup': {'status': 'CLEAN'}, 'episode_result': {'result': 'VALID_EPISODE'}}
 
-        def plan_(lab, family, work, attempt, accept, log=None, provider_opt_in=None):
+        def plan_(lab, family, work, attempt, accept, log=None, environment=None):
             seen['lab'] = lab
             seen['plan'].append(family)
             if gate:
@@ -1944,14 +1922,10 @@ class LocalFactory(LocalFactoryBase):
                     'preflight': {'verdict': 'VERIFIED', 'checks': []}, 'environment': {'cluster': {'uid': 'u'}},
                     'inputs': {'spec_sha256': 's', 'spec': spec}, 'selection': {'seed': 5, 'service_count': 16}}
 
-        def run_(store, env, profile, spec, auth, release, policy, plan_path, lifecycle_dir, accept_balloon_risk=False):
-            seen['fe_run'].append({'store': store, 'spec': spec, 'auth': auth, 'release': release})
+        def run_(store, env, profile, spec, release, policy, plan_path, lifecycle_dir, accept_balloon_risk=False):
+            seen['fe_run'].append({'store': store, 'spec': spec, 'release': release})
             open(os.path.join(os.path.dirname(plan_path), factory_cli.fe.OPERATOR_GO), 'w').close()
             return valid
-
-        def authority(lab, environment, spec_sha, seed, scope_text, argv, out_path, **kw):
-            seen['authority'].append({'lab_scope': lab['scope_path'], 'seed': seed, 'argv': argv})
-            common.write_once(out_path, {'status': 'ADOPTED', 'seeds': [seed]}, mode=0o444)
 
         def consume(store, seed, ep, reason):
             seen['consume_seed'].append((store, seed, ep))
@@ -1977,7 +1951,6 @@ class LocalFactory(LocalFactoryBase):
                     mock.patch.object(le, 'LocalSh', lambda kubeconfig: self.host), \
                     mock.patch.object(factory_cli, 'local_lab_context', ctx), \
                     mock.patch.object(factory_cli, 'plan_episode', plan or plan_), mock.patch.object(factory_cli.fe, 'run', run or run_), \
-                    mock.patch.object(factory_cli, 'lab_authority', authority), \
                     mock.patch.object(factory_cli.planner, 'consume_seed', consume), \
                     mock.patch.object(factory_cli, 'scorecard', card), \
                     mock.patch.object(factory_cli, 'record_run_calibration', lambda *a, **k: seen.setdefault('calibration', []).append(a[1]['episode_id'])), \
@@ -1995,7 +1968,7 @@ class LocalFactory(LocalFactoryBase):
         self.assertEqual(seen['context'], [os.path.abspath(self.home)] * 3, 'every child admits the cluster again (local_lab_context)')
         self.assertEqual(seen['plan'], ['F01', 'F03', 'F05'], 'every child plans its own episode (host gate, capacity, seed)')
         self.assertEqual(seen['writer_held'], [True] * 3, 'the local writer lock is held around each child, which does not take it again')
-        self.assertEqual([a['lab_scope'] for a in seen['authority']], [self.out['session']['path']] * 3)
+        self.assertEqual([r['release'] for r in seen['fe_run']], [self.build.release] * 3, 'the build of this checkout')
         self.assertEqual([r['store'] for r in seen['fe_run']], [self.store] * 3, 'fe.run is the episode runner, on the operator store')
         self.assertEqual([r['spec'] for r in seen['fe_run']], [{'family': f} for f in ('F01', 'F03', 'F05')])
         self.assertEqual(seen['consume_seed'], [(self.store, 5, 'ep-%s' % f) for f in ('F01', 'F03', 'F05')],
@@ -2010,12 +1983,12 @@ class LocalFactory(LocalFactoryBase):
 
     def test_local_run_refusals_inside_the_factory_child(self):
         runner, seen = self.in_process()
-        out = self.execute(['F01'], runner=runner, authorize=False)
-        self.assertEqual((seen['fe_run'], out['status']), ([], 'PLANNED'), 'without --execute nothing runs')
+        out = self.execute(['F01'], runner=runner, plan_only=True)
+        self.assertEqual((seen['fe_run'], out['status']), ([], 'PLANNED'), 'with --plan-only nothing runs')
         runner, seen = self.in_process(gate='memory below the policy floor')
         out = self.execute(['F01', 'F03'], runner=runner)
-        self.assertEqual((seen['rc'], seen['fe_run'], out['status'], out['not_launched']), ([3], [], 'REFUSED', ['F03']),
-                         'the Factory capacity gate governs, per episode')
+        self.assertEqual((seen['rc'], seen['fe_run'], out['status'], out['not_launched']), ([3, 3], [], 'REFUSED', []),
+                         'the Factory host gate governs, per episode')
         runner, seen = self.in_process(launch_problem='a child process is running')
         out = self.execute(['F01'], runner=runner)
         self.assertEqual((seen['rc'], seen['fe_run'], out['status']), ([3], [], 'REFUSED'))
@@ -2025,73 +1998,23 @@ class LocalFactory(LocalFactoryBase):
         self.assertEqual((seen['rc'], seen['fe_run'], out['status']), ([3], [], 'REFUSED'), 'a replaced cluster is not admitted')
         self.assertNotIn('lab', seen)
 
-    def test_missing_authority_in_the_store_refuses_inside_the_child(self):
-        approved = os.path.join(self.store, 'approved')
-        os.chmod(approved, 0o700)
-        for name, word in (('LAB-RELEASE-r1-1.json', 'release'), ('POLICY-1.ADOPTED.json', 'policy')):
-            with self.subTest(name):
-                keep = os.path.join(self.d, name)
-                shutil.move(os.path.join(approved, name), keep)
+    def test_a_missing_build_or_an_unusable_policy_refuses_inside_the_child(self):
+        bad = os.path.join(self.d, 'policy.json')
+        pol = safety_policy.load()
+        pol['limits']['guard']['ceilings']['ingress']['value'] = 0
+        common.write_once(bad, pol, mode=0o600)
+        for var, val in (('ODYS_BUILD_HOME', os.path.join(self.d, 'no-build')), ('ODYS_SAFETY_POLICY', bad)):
+            with self.subTest(var), mock.patch.dict(os.environ, {var: val}):
                 runner, seen = self.in_process()
                 out = self.execute(['F01'], runner=runner)
-                self.assertEqual((seen['rc'], seen['fe_run'], out['status']), ([3], [], 'REFUSED'), 'no %s: nothing runs' % word)
+                self.assertEqual((seen['rc'], seen['fe_run'], out['status']), ([3], [], 'REFUSED'), '%s: nothing runs' % var)
                 self.assertNotIn('lab', seen)
-                shutil.move(keep, os.path.join(approved, name))
 
         def no_capacity(lab, family, *a, **kw):
-            raise factory_cli.FactoryRefused('no capacity calibration and no first-world bootstrap record in force')
+            raise factory_cli.FactoryRefused('cluster capacity: the nodes cannot be read')
         runner, seen = self.in_process(plan=no_capacity)
         out = self.execute(['F01', 'F03'], runner=runner)
-        self.assertEqual((seen['rc'], seen['fe_run'], out['status'], out['not_launched']), ([3], [], 'REFUSED', ['F03']))
-
-
-class RealFactoryChecks(LocalFactoryBase):
-    """The Factory's own release, policy, capacity and authority code on the local lab context (no double of them): the
-    successful episode-level doubles of LocalFactory and PublicExecute never stand in for a refusal."""
-
-    def lab(self):
-        return self.ctx()
-
-    def environment(self):
-        return {'context': 'kind-odys-local', 'cluster': {'uid': self.host.clusters['odys-local']['uid']}}
-
-    def test_the_real_release_proof_refuses_a_release_authorization_that_does_not_verify(self):
-        lab = self.lab()
-        self.assertEqual(lab['profile'], 'LOCAL')
-        with self.assertRaisesRegex(factory_cli.FactoryRefused, 'the FACTORY_LAB release does not verify now'):
-            factory_cli.verify_authority_base(lab, self.environment())
-
-    def test_the_real_policy_admission_refuses_a_policy_that_is_not_live_admissible(self):
-        from v2 import release_proof
-        lab = self.lab()
-        verified = {'verdict': 'VERIFIED', 'checks': []}                 # the release alone stands verified here
-        with mock.patch.object(release_proof, 'verify', lambda *a, **k: verified):
-            with self.assertRaisesRegex(factory_cli.FactoryRefused, 'not live-admissible'):
-                factory_cli.verify_authority_base(lab, self.environment())
-
-    def test_the_real_capacity_admission_admits_one_first_world_launch_from_a_bootstrap_record(self):
-        from v2 import host_capacity as hc, safety_policy
-        pol = safety_policy.current_environment_policy()
-        h = {'mem_available_gib': 30.0, 'mem_total_gib': 31.3, 'cpus': 8, 'disk_free_gib': 60.0, 'balloon_present': False,
-             'balloon_now_gib': 0.0, 'balloon_kb': 0, 'measured': True}
-        first = hc.admit(14, pol, self.store, host=h, requested_memory_mib=4096, requested_cpu_milli=2000)
-        self.assertNotEqual(first['status'], hc.VERIFIED, 'a new store has no calibration: refused')
-        hc.bootstrap(self.store, pol, 'synthetic-operator', 14, now=NOW)
-        once = hc.admit(14, pol, self.store, host=h, requested_memory_mib=4096, requested_cpu_milli=2000, now=NOW + 60)
-        self.assertEqual(once['status'], hc.VERIFIED, once)
-        hc.record_bootstrap_use(self.store, pol, os.path.join(self.d, 'PLAN.json'), 'ep-1', now=NOW + 61)
-        again = hc.admit(14, pol, self.store, host=h, requested_memory_mib=4096, requested_cpu_milli=2000, now=NOW + 62)
-        self.assertNotEqual(again['status'], hc.VERIFIED, 'the bootstrap record admits one launch, not the suite')
-
-    def test_the_real_authority_record_names_the_local_session_not_a_lab_scope(self):
-        from v2 import safety_policy
-        lab = dict(self.lab(), policy=safety_policy.current_environment_policy())
-        out = os.path.join(self.d, 'authorization.json')
-        rec = factory_cli.lab_authority(lab, self.environment(), 'a' * 64, 7, 'one F01 episode', ['odys', 'factory'], out, now=NOW)
-        a = rec['authority']
-        self.assertIsNone(a['lab_scope'], 'no human lab scope stands behind a local episode')
-        self.assertEqual(a['local_session'], {'path': lab['scope_path'], 'content_sha256': lab['scope']['content_sha256']})
-        self.assertEqual(rec['cluster_uid'], self.host.clusters['odys-local']['uid'])
+        self.assertEqual((seen['rc'], seen['fe_run'], out['status'], out['not_launched']), ([3, 3], [], 'REFUSED', []))
 
 
 class FactoryInvocationDir(LocalBase):
@@ -2151,20 +2074,25 @@ def public_doubles(state_dir, script):
     """Installed by the test interpreter of PublicExecute in every process it starts (odys_local.py, then each Factory child
     cli.py), never by production code. Every process reads one fixed clock (never advanced). In a Factory child, and only
     there, the episode-level functions are replaced, exactly those of LocalFactory.in_process: plan_episode, fe.run,
-    lab_authority, scorecard, record_run_calibration, ensure_docker, launch_children_problem and the cluster command runner
+    scorecard, record_run_calibration, ensure_docker, launch_children_problem and the cluster command runner
     (FactoryHost, replayed from the state the test wrote). local_lab_context and planner.consume_seed run for real and are
-    logged; run_family, the RESULT.json record and the exit status are the Factory's own."""
+    logged; run_family, the RESULT.json record and the exit status are the Factory's own. In odys_local.py, only the
+    cluster side of the F06 / IC-1 image preparation (world_images.cluster_facts, prepare_f06) is replaced and logged."""
     state = common.read_json(os.path.join(state_dir, 'state.json'))
     fixed = state['now']
     time.time = lambda: fixed
-    if os.path.basename(script) != 'cli.py':
-        return
-    host = FactoryHost()
-    host.clusters = _clusters_from_json(state['clusters'])
 
     def log(**kw):
         with open(os.path.join(state_dir, 'seen.jsonl'), 'a') as f:
             f.write(json.dumps(kw, sort_keys=True) + '\n')
+    if os.path.basename(script) != 'cli.py':
+        from v2 import world_images
+        world_images.cluster_facts = lambda ctx, kubeconfig: (['odys-local-worker'], 'ks-uid')
+        world_images.prepare_f06 = lambda store, name, ctx, kc, man, nodes, uid, **kw: log(fn='prepare_f06', name=name) or 'f06'
+        le.heavy_processes = lambda ps=None: list(state.get('heavy') or [])   # the process table of the test's host
+        return
+    host = FactoryHost()
+    host.clusters = _clusters_from_json(state['clusters'])
     real_ctx, real_consume = factory_cli.local_lab_context, factory_cli.planner.consume_seed
     valid = {'outcome': 'COMPLETE', 'cleanup': {'status': 'CLEAN'}, 'episode_result': {'result': 'VALID_EPISODE'}}
 
@@ -2172,7 +2100,7 @@ def public_doubles(state_dir, script):
         log(fn='local_lab_context', home=home, kubeconfig=os.environ.get('KUBECONFIG'))
         return real_ctx(store, home, **kw)
 
-    def plan_(lab, family, work, attempt, accept, log_=None, provider_opt_in=None, **kw):
+    def plan_(lab, family, work, attempt, accept, log_=None, **kw):
         log(fn='plan_episode', family=family, profile=lab.get('profile'), kubectl=lab.get('kubectl'))
         rd = os.path.join(lab['store'], 'runs', 'ep-%s' % family)
         os.makedirs(rd, exist_ok=True)
@@ -2183,14 +2111,10 @@ def public_doubles(state_dir, script):
                 'preflight': {'verdict': 'VERIFIED', 'checks': []}, 'environment': {'cluster': {'uid': 'u'}},
                 'inputs': {'spec_sha256': 's', 'spec': spec}, 'selection': {'seed': 5, 'service_count': 16}}
 
-    def run_(store, env, profile, spec, auth, release, policy, plan_path, lifecycle_dir, accept_balloon_risk=False, **kw):
-        log(fn='fe.run', family=spec['family'], store=store, auth=auth['status'])
+    def run_(store, env, profile, spec, release, policy, plan_path, lifecycle_dir, accept_balloon_risk=False, **kw):
+        log(fn='fe.run', family=spec['family'], store=store, manifest=release['manifest_path'])
         open(os.path.join(os.path.dirname(plan_path), factory_cli.fe.OPERATOR_GO), 'w').close()
         return valid
-
-    def authority(lab, environment, spec_sha, seed, scope_text, argv, out_path, **kw):
-        log(fn='lab_authority', scope=lab['scope_path'], argv=argv)
-        common.write_once(out_path, {'status': 'ADOPTED', 'seeds': [seed]}, mode=0o444)
 
     def consume(store, seed, ep, reason):
         log(fn='planner.consume_seed', store=store, seed=seed, episode=ep)
@@ -2205,7 +2129,6 @@ def public_doubles(state_dir, script):
     factory_cli.local_lab_context = ctx
     factory_cli.plan_episode = plan_
     factory_cli.fe.run = run_
-    factory_cli.lab_authority = authority
     factory_cli.planner.consume_seed = consume
     factory_cli.scorecard = card
     factory_cli.record_run_calibration = lambda lab, prepared, rec, log=None: globals()['_log_calibration'](state_dir, prepared)
@@ -2217,9 +2140,9 @@ def _log_calibration(state_dir, prepared):
 
 
 class PublicExecute(LocalFactoryBase):
-    """Part D: the actual public entry point, `./odys local run <S>|--all --execute`, as an operator types it: the odys wrapper
-    (its option rules, the hold check, the store it passes), odys_local.py, local_env.execute (its checks, its fixed argv with
-    --authorize, its own RESULT.json reading), a real Factory child process (cli.py factory -> factory_cli.main ->
+    """Part D: the actual public entry point, `./odys run <S>|--all`, as an operator types it: the odys wrapper (its option
+    rules, the hold check, the store it passes), odys_local.py, local_env.execute (its checks, its fixed argv, its own
+    RESULT.json reading), a real Factory child process (cli.py factory -> factory_cli.main ->
     local_lab_context -> run_family -> RESULT.json, exit status). The interpreter the wrapper starts (ODYS_PYTHON) is a test
     interpreter that installs public_doubles in each process and starts the children through itself; nothing else differs."""
 
@@ -2253,6 +2176,7 @@ class PublicExecute(LocalFactoryBase):
             os.chmod(os.path.join(self.shims, n), 0o755)
         self.odys_env = dict(os.environ, ODYS_PYTHON=self.py, ODYS_FACTORY_STORE=self.store, ODYS_LOCAL_HOME=self.home,
                              HOLD_FILES=os.path.join(self.d, 'no-hold'), ODYS_TEST_DOUBLES=self.pub,
+                             ODYS_HEAVY_LOCK=os.path.join(self.d, 'heavy.lock'),
                              PATH=self.shims + os.pathsep + os.environ.get('PATH', ''), KUBECONFIG=os.path.join(self.d, 'no-kubeconfig'))
         for k in ('ODYS_LOCAL_CLUSTER', 'SHELLOPTS'):
             self.odys_env.pop(k, None)
@@ -2271,17 +2195,19 @@ class PublicExecute(LocalFactoryBase):
         k, m = self.tools
         return ['--kubectl', k, '--modcache', m]
 
-    def test_odys_local_run_execute_reaches_the_authoritative_runner_for_f01_f03_f05(self):
+    def test_odys_run_reaches_the_authoritative_runner_for_f01_f03_f05(self):
         for s in ('F01', 'F03', 'F05'):
             with self.subTest(s):
-                rc, out, err = self.odys('local', 'run', s, '--execute', *self.tool_args(), '--json')
+                rc, out, err = self.odys('run', s, *self.tool_args(), '--json')
                 self.assertEqual(rc, 0, out + err)
                 r = json.loads(out)                                       # exactly one JSON document on stdout
                 self.assertIn('record: %s' % r['results'][0]['record'], err, "the Factory's own progress reaches the operator on stderr")
-                self.assertEqual((r['status'], r['execution'], r['authorize']), ('COMPLETE', 'BOUNDED_LOCAL', True))
+                self.assertEqual((r['status'], r['execution'], r['mode'], r['approve_high']), ('COMPLETE', 'BOUNDED', 'observe', None))
                 [x] = r['results']
                 self.assertEqual((x['scenario'], x['outcome'], x['result'], x['cleanup'], x['exit']), (s, 'VALID', 'VALID_EPISODE', 'CLEAN', 0))
-                self.assertEqual((x['argv'][0], x['argv'][-1]), (self.py, '--authorize'), 'a real child; --authorize added by local_env')
+                self.assertEqual((x['argv'][0], x['argv'][-2:]), (self.py, ['--profile', 'small-sparse']),
+                                 'a real child with the default profile, and no approval option')
+                self.assertNotIn('--authorize', x['argv'])
                 self.assertEqual(common.read_json(x['record'])['family'], s, "the Factory's own RESULT.json of that child")
                 self.assertTrue(x['record'].startswith(os.path.join(self.store, 'factory') + os.sep))
         self.assertEqual([r['family'] for r in self.seen('plan_episode')], ['F01', 'F03', 'F05'])
@@ -2289,55 +2215,356 @@ class PublicExecute(LocalFactoryBase):
         self.assertEqual({r['kubectl'] for r in self.seen('plan_episode')}, {self.tools[0]}, 'the verified kubectl throughout')
         self.assertEqual([(r['home'], r['kubeconfig']) for r in self.seen('local_lab_context')],
                          [(os.path.abspath(self.home), self.kubeconfig)] * 3, 'each child admits the owned cluster again')
-        self.assertEqual([r['family'] for r in self.seen('fe.run')], ['F01', 'F03', 'F05'])
+        self.assertEqual([(r['family'], r['manifest']) for r in self.seen('fe.run')],
+                         [(f, self.build.release['manifest_path']) for f in ('F01', 'F03', 'F05')], 'on the build of this checkout')
         self.assertEqual([(r['seed'], r['episode']) for r in self.seen('planner.consume_seed')], [(5, 'ep-F01'), (5, 'ep-F03'), (5, 'ep-F05')])
         self.assertEqual([r['cleanup'] for r in self.seen('scorecard')], ['CLEAN'] * 3)
         self.assertEqual([r['episode'] for r in self.seen('record_run_calibration')], ['ep-F01', 'ep-F03', 'ep-F05'])
-        self.assertEqual([e['authorize'] for e in self.events() if e['kind'] == 'RUN_FACTORY_CHILD'], [True] * 3)
+        self.assertEqual([e['plan_only'] for e in self.events() if e['kind'] == 'RUN_FACTORY_CHILD'], [False] * 3)
         self.assertFalse(os.path.exists(self.calls), 'no docker, kind or kubectl outside the doubles')
 
-    def test_odys_local_run_all_execute_runs_what_the_profile_offers_one_by_one_and_names_every_gate(self):
-        rc, out, err = self.odys('local', 'run', '--all', '--execute', *self.tool_args(), '--json')
-        self.assertEqual(rc, 4, 'INCOMPLETE: the offered episodes ran, the other requested scenarios stay blocked\n' + out + err)
+    def test_odys_run_all_runs_the_fourteen_one_by_one(self):
+        rc, out, err = self.odys('run', '--all', *self.tool_args(), '--json')
+        self.assertEqual(rc, 0, out + err)
         r = json.loads(out)
-        self.assertEqual(r['status'], 'INCOMPLETE')
-        self.assertEqual([x['scenario'] for x in r['results']], ['F01', 'F03', 'F05'])
-        dirs = [os.path.dirname(x['record']) for x in r['results']]
-        self.assertEqual(len(set(dirs)), 3, 'three children in one (fixed) second: three invocation directories')
-        self.assertEqual(sorted(x['scenario'] for x in r['not_offered']), sorted(le.SCENARIO_BLOCKERS))
-        self.assertEqual(len(self.seen('local_lab_context')), 3, 'every episode is admitted by its own child')
-        rc, out, err = self.odys('local', 'run', '--all', '--execute', *self.tool_args())
-        self.assertIn('NOT OFFERED on the local profile: PRE_INJECTION_GATE', out)
+        self.assertEqual(r['status'], 'COMPLETE')
+        self.assertEqual([x['scenario'] for x in r['results']], list(le.scenario_ids()))
+        self.assertEqual({x['outcome'] for x in r['results']}, {'VALID'})
+        self.assertEqual(len({os.path.dirname(x['record']) for x in r['results']}), 14, 'one invocation directory per child')
+        self.assertEqual(len(self.seen('local_lab_context')), 14, 'every episode is admitted by its own child')
+        self.assertEqual([x['name'] for x in self.seen('prepare_f06')], ['odys-local'], 'the F06 / IC-1 image, once, before the first child')
 
     def test_refusals_through_the_public_entry_point(self):
-        approved = os.path.join(self.store, 'approved')
-        os.chmod(approved, 0o700)
-        shutil.move(os.path.join(approved, 'LAB-RELEASE-r1-1.json'), os.path.join(self.d, 'kept.json'))
-        rc, out, err = self.odys('local', 'run', '--all', '--execute', *self.tool_args(), '--json')
+        rc, out, err = self.odys('run', 'F01', *self.tool_args(), '--json',
+                                 env=dict(self.odys_env, ODYS_BUILD_HOME=os.path.join(self.d, 'no-build')))
         self.assertEqual(rc, 2, out + err)
         r = json.loads(out)
-        self.assertEqual((r['status'], r['results'][0]['outcome'], r['not_launched']), ('REFUSED', 'REFUSED', ['F03', 'F05']))
-        self.assertEqual((self.seen('fe.run'), self.seen('plan_episode')), ([], []), 'no release authorization: nothing planned or run')
-        shutil.move(os.path.join(self.d, 'kept.json'), os.path.join(approved, 'LAB-RELEASE-r1-1.json'))
+        self.assertEqual((r['status'], r['results'][0]['outcome']), ('REFUSED', 'REFUSED'))
+        self.assertEqual((self.seen('fe.run'), self.seen('plan_episode')), ([], []), 'no build: nothing planned or run')
         open(store_mod.paths(self.store)['stop'], 'w').close()
-        rc, out, err = self.odys('local', 'run', 'F01', '--execute', *self.tool_args(), '--json')
+        rc, out, err = self.odys('run', 'F01', *self.tool_args(), '--json')
         self.assertEqual(rc, 2, out + err)
         self.assertIn('STOP latch', json.loads(out)['reason'])
         os.remove(store_mod.paths(self.store)['stop'])
         hold = os.path.join(self.d, 'HOLD')
         open(hold, 'w').close()
-        rc, out, err = self.odys('local', 'run', 'F01', '--execute', *self.tool_args(), env=dict(self.odys_env, HOLD_FILES=hold))
+        rc, out, err = self.odys('run', 'F01', *self.tool_args(), env=dict(self.odys_env, HOLD_FILES=hold))
         self.assertEqual(rc, 9, out + err)
         with le.Writer(self.home):
-            rc, out, err = self.odys('local', 'run', 'F01', '--execute', *self.tool_args(), '--json')
+            rc, out, err = self.odys('run', 'F01', *self.tool_args(), '--json')
         self.assertEqual(rc, 2, out + err)
         self.assertIn('is held', json.loads(out)['reason'])
+        for removed in ('--execute', '--authorize', '--provider-opt-in'):
+            rc, out, err = self.odys('run', 'F01', removed, *self.tool_args())
+            self.assertEqual(rc, 64, (removed, out + err))
         self.assertEqual(self.seen('fe.run'), [])
-        rc, out, err = self.odys('local', 'run', 'F01', '--json')
-        self.assertEqual(rc, 5, out + err)
-        self.assertEqual(json.loads(out)['execution'], 'NONE: plan only, no episode was executed', 'without --execute: the plan, nothing run')
-        self.assertEqual(len(self.seen('local_lab_context')), 1, 'one child in all: the one that refused for the release authorization; '
-                                                                  'STOP, the hold, the writer lock and the plan started none')
+        self.assertEqual(len(self.seen('local_lab_context')), 1, 'one child in all: the one that refused for the missing build; '
+                                                                  'STOP, the hold, the writer lock and the usage errors started none')
+
+
+# ---------------------------------------------------------------- C3: the DEF-010 bad-image verifier and the F06 node identity
+from v2 import planner as pl  # noqa: E402
+
+
+def _bad_image_verifier():
+    import importlib.util
+    p = os.path.join(lab_env.REPO, 'ops', 'factory', 'v2', 'f06_image_verify.py')
+    spec = importlib.util.spec_from_file_location('f06_image_verify', p)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+class _ImageSh:
+    """docker image inspect / history of two local images, as the Docker CLI prints them (no daemon)."""
+
+    def __init__(self, images, history):
+        self.images, self.history, self.calls = images, history, []
+
+    def __call__(self, argv, timeout_s=None, input_text=None):
+        self.calls.append(list(argv))
+        ref = argv[-1]
+        if argv[:3] == ['docker', 'image', 'inspect']:
+            return (0, json.dumps([self.images[ref]]), '') if ref in self.images else (1, '[]', 'Error: No such image: %s' % ref)
+        if argv[:3] == ['docker', 'image', 'history']:
+            if ref not in self.history:
+                return 1, '', 'Error: No such image'
+            return 0, ''.join(json.dumps(h) + '\n' for h in self.history[ref]), ''
+        return 127, '', 'unexpected %r' % argv
+
+
+class _NodeKube:
+    """A read-only kubectl double for `get nodes -o json` and the kube-system UID."""
+
+    def __init__(self, nodes, uid='ks-uid-1', fail=False):
+        self.nodes, self.uid, self.fail, self.calls = nodes, uid, fail, []
+
+    def run(self, *args):
+        self.calls.append(args)
+        if args[0] != 'get':
+            raise AssertionError('the verifier wrote to the cluster: %r' % (args,))
+        if self.fail:
+            raise common.KubectlError('get nodes: rc 1: connection refused')
+        if args[1] == 'nodes':
+            return json.dumps({'items': self.nodes})
+        return self.uid
+
+
+class BadImageVerifier(LocalBase):
+    """C3: ops/factory/v2/f06_image_verify.py (the producer of the records planner.f06_problems reads) records IMAGE-VERIFY and
+    NODES-VERIFY only from what it observed, only when every check passes, and never replaces a record; f06_problems then
+    accepts them for this release, and refuses F06 at an executable admission whose node identity is unavailable."""
+
+    REV = 'a' * 40
+    GOOD_ID = 'sha256:' + '1' * 64
+    BAD_ID = 'sha256:' + '2' * 64
+
+    def setUp(self):
+        super().setUp()
+        self.v = _bad_image_verifier()
+        self.store = os.path.join(self.d, 'store')
+        os.makedirs(self.store)
+        self.build = bf.Fixture(os.path.join(self.d, 'b'), revision=self.REV)   # the build of `odys setup` names the revision
+        self.enterContext(mock.patch.dict(os.environ, {'ODYS_BUILD_HOME': self.build.home}))
+        self.good_ref = 'localhost/arena-runtime@' + self.GOOD_ID
+        self.bad_ref = 'localhost/arena-runtime@' + self.BAD_ID
+
+    def images(self, **bad_over):
+        cfg = {'Env': ['PATH=/usr/bin', 'ARENA_ROLE=node'], 'Labels': {'org.opencontainers.image.revision': self.REV},
+               'Entrypoint': ['/arena-node'], 'Cmd': None, 'User': '65532', 'WorkingDir': '/', 'ExposedPorts': {'8080/tcp': {}},
+               'Volumes': None}
+        good = {'Id': self.GOOD_ID, 'RootFS': {'Layers': ['sha256:' + 'a' * 64, 'sha256:' + 'b' * 64]}, 'Config': cfg,
+                'Os': 'linux', 'Architecture': 'amd64'}
+        bcfg = dict(cfg, Env=cfg['Env'] + ['ARENA_DEPLOY_VARIANT=bad-v1'],
+                    Labels=dict(cfg['Labels'], **{'arena.aiops/deploy-variant': 'bad-v1'}))
+        bad = dict(good, Id=self.BAD_ID, Config=bcfg)
+        for k, val in bad_over.items():
+            if k.startswith('cfg_'):
+                bad['Config'] = dict(bad['Config'], **{k[4:]: val})
+            else:
+                bad[k] = val
+        hist = [{'CreatedBy': 'COPY arena-node /', 'Size': '41.2MB'}, {'CreatedBy': 'FROM scratch', 'Size': '0B'}]
+        added = [{'CreatedBy': 'ENV ARENA_DEPLOY_VARIANT=bad-v1', 'Size': '0B'},
+                 {'CreatedBy': 'LABEL arena.aiops/deploy-variant=bad-v1', 'Size': '0B'}]
+        return {self.GOOD_ID: good, 'localhost/arena-runtime:bad-v1': bad}, {self.GOOD_ID: hist, 'localhost/arena-runtime:bad-v1': added + hist}
+
+    def node(self, name, refs, ready='True'):
+        return {'metadata': {'name': name, 'uid': 'uid-' + name},
+                'status': {'conditions': [{'type': 'Ready', 'status': ready}], 'images': [{'names': [r]} for r in refs]}}
+
+    def verified(self):
+        imgs, hist = self.images()
+        iv = self.v.verify_images(self.store, self.good_ref, 'localhost/arena-runtime:bad-v1', sh=_ImageSh(imgs, hist))
+        names = ['odys-local-control-plane', 'odys-local-worker', 'odys-local-worker2']
+        nv = self.v.verify_nodes(self.store, 'kind-odys-local', kube=_NodeKube([self.node(n, [self.good_ref, self.bad_ref]) for n in names]))
+        return iv, nv, names
+
+    def test_verified_records_are_what_the_planner_accepts_for_this_release_and_these_nodes(self):
+        iv, nv, names = self.verified()
+        self.assertEqual((iv['schema'], iv['verdict'], iv['variant'], iv['source_revision']),
+                         ('day8-eng.def010.image-verify.v1', 'PASS', 'bad-v1', self.REV))
+        self.assertEqual((iv['good_image'], iv['bad_image']), (self.good_ref, self.bad_ref))
+        self.assertEqual(iv['recipe_sha256'], common.sha256_file(pl.F06_RECIPE))
+        self.assertEqual({c['id'] for c in iv['checks']},
+                         {'good_pinned', 'good_revision', 'bad_distinct', 'layers', 'env', 'labels', 'config', 'history'})
+        self.assertEqual(sorted(nv['nodes']), names)
+        self.assertEqual(nv['cluster_uid'], 'ks-uid-1')
+        self.assertTrue(all(x['good']['names'] == [self.good_ref] and x['bad']['names'] == [self.bad_ref] for x in nv['nodes'].values()))
+        for p in self.v.record_paths(self.store)[1:]:
+            self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o444, 'a written record is read-only')
+        ident = {'runtime_image': self.good_ref, 'revision': self.REV, 'nodes': names, 'cluster_uid': 'ks-uid-1'}
+        b, why = pl.f06_problems(self.store, nodes_required=True, **ident)
+        self.assertEqual(why, [])
+        self.assertEqual((b['bad_image'], b['bad_digest'], b['source_revision']), (self.bad_ref, self.BAD_ID, self.REV))
+        self.assertIsNone(pl.offer_problem('F06', store_root=self.store, lab_identity=ident))
+        # another release, another good image, another node set: refused
+        self.assertIn('source revision', ' '.join(pl.f06_problems(self.store, **dict(ident, revision='b' * 40))[1]))
+        self.assertIn('pinned runtime image', ' '.join(pl.f06_problems(self.store, **dict(ident, runtime_image='x@sha256:' + '3' * 64))[1]))
+        self.assertIn('NODES-VERIFY covers', ' '.join(pl.f06_problems(self.store, **dict(ident, nodes=names[:2]))[1]))
+        # review finding 3: the records bind the cluster they were made on (its kube-system UID), not only node names
+        self.assertIn('kube-system uid', ' '.join(pl.f06_problems(self.store, nodes_required=True, **dict(ident, cluster_uid='ks-uid-2'))[1]))
+        self.assertIn('kube-system uid', ' '.join(pl.f06_problems(self.store, nodes_required=True, **dict(ident, cluster_uid=None))[1]))
+        self.assertIn('kube-system uid', str(pl.offer_problem('F06', store_root=self.store, lab_identity=dict(ident, cluster_uid='ks-uid-2'))))
+        self.assertIn('kube-system uid', str(pl.offer_problem('F06', store_root=self.store, lab_identity=dict(ident, cluster_uid=None))))
+        self.assertIn('kube-system uid', str(pl.offer_problem('F06', store_root=self.store,
+                                                              lab_identity={k: v for k, v in ident.items() if k != 'cluster_uid'})),
+                      'an executable identity without the kube-system uid is a missing identity, never a node-names-only check')
+
+    def test_the_factory_lab_identity_always_carries_the_cluster_uid_and_none_when_unreadable(self):
+        """Review finding 3: the identity every executable admission uses (factory_cli.lab_identity) names the lab's kube-system
+        UID, so a NODES-VERIFY made on another cluster with the same node names is refused, and an unreadable UID refuses."""
+        lab = {'context': 'kind-odys-local', 'image_repository': 'localhost/arena-runtime', 'image_digest': self.GOOD_ID,
+               'candidate': {'source': {'revision': self.REV}}}
+        for script, want in (('case "$*" in *nodes*) echo "n1 n2";; *kube-system*) echo "ks-uid-9";; esac', 'ks-uid-9'),
+                             ('case "$*" in *nodes*) echo "n1 n2";; *) exit 1;; esac', None)):
+            k = os.path.join(self.d, 'kubectl-%s' % want)
+            with open(k, 'w') as f:
+                f.write('#!/bin/sh\n%s\n' % script)
+            os.chmod(k, 0o755)
+            ident = factory_cli.lab_identity(lab, kubectl=k)
+            self.assertEqual((ident['nodes'], ident['cluster_uid']), (['n1', 'n2'], want))
+        iv, nv, names = self.verified()
+        ident = dict(factory_cli.lab_identity(lab, kubectl=k), nodes=names)
+        self.assertIn('kube-system uid', str(pl.offer_problem('F06', store_root=self.store, lab_identity=ident)))
+
+    def test_every_clause_of_the_identity_predicate_refuses_and_writes_nothing(self):
+        cases = {
+            'layers': dict(RootFS={'Layers': ['sha256:' + 'a' * 64, 'sha256:' + 'b' * 64, 'sha256:' + 'c' * 64]}),
+            'env': dict(cfg_Env=['PATH=/usr/bin', 'ARENA_ROLE=node', 'ARENA_DEPLOY_VARIANT=bad-v1', 'EXTRA=1']),
+            'labels': dict(cfg_Labels={'org.opencontainers.image.revision': self.REV}),
+            'config': dict(cfg_Cmd=['--fault']),
+            'bad_distinct': dict(Id=self.GOOD_ID),
+        }
+        for cid, over in cases.items():
+            imgs, hist = self.images(**over)
+            with self.subTest(cid), self.assertRaises(self.v.Refused) as cm:
+                self.v.verify_images(self.store, self.good_ref, 'localhost/arena-runtime:bad-v1', sh=_ImageSh(imgs, hist))
+            self.assertIn(cid, [c['id'] for c in cm.exception.checks if c['status'] == 'FAIL'])
+            self.assertFalse(os.path.lexists(self.v.record_paths(self.store)[1]), cid)
+        imgs, hist = self.images()
+        hist['localhost/arena-runtime:bad-v1'][0]['Size'] = '12kB'          # an added layer in the history
+        with self.assertRaisesRegex(self.v.Refused, 'history'):
+            self.v.verify_images(self.store, self.good_ref, 'localhost/arena-runtime:bad-v1', sh=_ImageSh(imgs, hist))
+        imgs, hist = self.images()
+        with self.assertRaisesRegex(self.v.Refused, 'good_pinned'):            # the tag resolved to another good image
+            self.v.verify_images(self.store, 'localhost/arena-runtime@' + self.GOOD_ID, 'localhost/arena-runtime:bad-v1',
+                                 sh=_ImageSh(dict(imgs, **{self.GOOD_ID: dict(imgs[self.GOOD_ID], Id='sha256:' + '9' * 64)}), hist))
+        with self.assertRaisesRegex(self.v.Refused, 'pinned'):
+            self.v.verify_images(self.store, 'localhost/arena-runtime:latest', 'x', sh=_ImageSh(imgs, hist))
+        other = bf.Fixture(os.path.join(self.d, 'b2'), revision='c' * 40)   # the images were built from another revision
+        with mock.patch.dict(os.environ, {'ODYS_BUILD_HOME': other.home}), self.assertRaisesRegex(self.v.Refused, 'good_revision'):
+            self.v.verify_images(self.store, self.good_ref, 'localhost/arena-runtime:bad-v1', sh=_ImageSh(imgs, hist))
+        with mock.patch.dict(os.environ, {'ODYS_BUILD_HOME': os.path.join(self.d, 'no-build')}), \
+                self.assertRaisesRegex(self.v.Refused, 'no readable build manifest'):
+            self.v.verify_images(self.store, self.good_ref, 'localhost/arena-runtime:bad-v1', sh=_ImageSh(imgs, hist))
+        self.assertFalse(os.path.lexists(self.v.record_paths(self.store)[0]), 'nothing at all was written')
+
+    def test_nodes_refuse_unless_every_ready_node_holds_both_images(self):
+        imgs, hist = self.images()
+        self.v.verify_images(self.store, self.good_ref, 'localhost/arena-runtime:bad-v1', sh=_ImageSh(imgs, hist))
+        both = [self.good_ref, self.bad_ref]
+        cases = {
+            'does not hold': [self.node('n1', both), self.node('n2', [self.good_ref])],
+            'is not Ready': [self.node('n1', both), self.node('n2', both, ready='False')],
+            'no nodes': [],
+        }
+        for why, nodes in cases.items():
+            with self.subTest(why), self.assertRaisesRegex(self.v.Refused, why):
+                self.v.verify_nodes(self.store, 'kind-odys-local', kube=_NodeKube(nodes))
+        with self.assertRaisesRegex(self.v.Refused, 'could not be read|node image check failed'):
+            self.v.verify_nodes(self.store, 'kind-odys-local', kube=_NodeKube([], fail=True))
+        with self.assertRaisesRegex(self.v.Refused, 'kube-system UID'):
+            self.v.verify_nodes(self.store, 'kind-odys-local', kube=_NodeKube([self.node('n1', both)], uid=''))
+        self.assertFalse(os.path.lexists(self.v.record_paths(self.store)[2]))
+        class Vanishing(_NodeKube):                 # the nodes are gone after the one read
+            def run(self, *args):
+                out = super().run(*args)
+                if args[1] == 'nodes':
+                    self.nodes = []
+                return out
+        rec = self.v.verify_nodes(self.store, 'kind-odys-local', kube=Vanishing([self.node('n1', both)]))
+        self.assertEqual(sorted(rec['nodes']), ['n1'], 'the node list that was checked is the one recorded')
+        os.chmod(self.v.record_paths(self.store)[2], 0o600)
+        os.remove(self.v.record_paths(self.store)[2])
+        class Appearing(_NodeKube):                 # review finding 2: a node joins after the node list was read
+            def run(self, *args):
+                out = super().run(*args)
+                if args[1] == 'nodes':
+                    self.nodes = self.nodes + [{'metadata': {'name': 'n-new', 'uid': 'u'},
+                                                'status': {'conditions': [{'type': 'Ready', 'status': 'False'}], 'images': []}}]
+                return out
+        kube = Appearing([self.node('n1', both)])
+        rec = self.v.verify_nodes(self.store, 'kind-odys-local', kube=kube)
+        self.assertEqual(sorted(rec['nodes']), ['n1'], 'only the nodes that were checked are recorded')
+        self.assertEqual(sum(1 for c in kube.calls if c[1] == 'nodes'), 1, 'one node list is both checked and recorded')
+        os.chmod(self.v.record_paths(self.store)[2], 0o600)
+        os.remove(self.v.record_paths(self.store)[2])
+        kube = _NodeKube([self.node('n1', both)])
+        self.v.verify_nodes(self.store, 'kind-odys-local', kube=kube)
+        self.assertTrue(all(c[0] == 'get' for c in kube.calls), 'read-only')
+
+    def test_nodes_need_a_pass_image_verify_and_no_record_is_ever_replaced(self):
+        with self.assertRaisesRegex(self.v.Refused, 'run `images` first'):
+            self.v.verify_nodes(self.store, 'kind-odys-local', kube=_NodeKube([]))
+        d, iv_path, nv_path = self.v.record_paths(self.store)
+        os.makedirs(d, mode=0o700)
+        both = [self.good_ref, self.bad_ref]
+        for over in ({'verdict': 'FAIL'}, {'schema': 'other'}, {'bad_image': 'localhost/arena-runtime:bad-v1'}):
+            rec = dict({'schema': 'day8-eng.def010.image-verify.v1', 'verdict': 'PASS', 'good_image': self.good_ref,
+                        'bad_image': self.bad_ref}, **over)
+            with open(iv_path, 'w') as f:
+                json.dump(rec, f)
+            with self.subTest(over), self.assertRaisesRegex(self.v.Refused, 'is not a PASS record'):
+                self.v.verify_nodes(self.store, 'kind-odys-local', kube=_NodeKube([self.node('n1', both)]))
+            self.assertFalse(os.path.lexists(nv_path))
+        os.remove(iv_path)
+        iv, nv, _ = self.verified()
+        before = [open(p, 'rb').read() for p in self.v.record_paths(self.store)[1:]]
+        imgs, hist = self.images()
+        with self.assertRaisesRegex(self.v.Refused, 'never replaced'):
+            self.v.verify_images(self.store, self.good_ref, 'localhost/arena-runtime:bad-v1', sh=_ImageSh(imgs, hist))
+        with self.assertRaisesRegex(self.v.Refused, 'never replaced'):
+            self.v.verify_nodes(self.store, 'kind-odys-local', kube=_NodeKube([]))
+        self.assertEqual([open(p, 'rb').read() for p in self.v.record_paths(self.store)[1:]], before)
+
+    def test_the_command_line_exits_1_with_the_reason_and_writes_nothing(self):
+        r = subprocess.run([sys.executable, '-I', '-B', os.path.join(lab_env.REPO, 'ops', 'factory', 'v2', 'f06_image_verify.py'),
+                            'images', '--store', self.store, '--good-image', 'localhost/arena-runtime:latest', '--bad-tag', 'x'],
+                           capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertEqual(json.loads(r.stdout)['verdict'], 'REFUSED')
+        r = subprocess.run([sys.executable, '-I', '-B', os.path.join(lab_env.REPO, 'ops', 'factory', 'v2', 'f06_image_verify.py'),
+                            'images', '--store', self.store, '--good-im', 'x', '--bad-tag', 'x'], capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 2, 'no abbreviated options')
+        self.assertFalse(os.path.lexists(self.v.record_paths(self.store)[0]))
+
+    def test_f06_is_refused_at_an_executable_admission_without_the_lab_node_identity(self):
+        _, _, names = self.verified()
+        ident = {'runtime_image': self.good_ref, 'revision': self.REV}
+        for nodes in (None, []):
+            with self.subTest(nodes=nodes):
+                b, why = pl.f06_problems(self.store, nodes_required=True, **dict(ident, nodes=nodes))
+                self.assertIsNone(b)
+                self.assertIn('node identity is unavailable', ' '.join(why))
+                self.assertIn('node identity is unavailable', pl.offer_problem('F06', store_root=self.store, lab_identity=dict(ident, nodes=nodes)))
+        self.assertIn('node identity is unavailable', pl.offer_problem('F06', store_root=self.store, lab_identity=ident),
+                      'a live identity without node names is a missing identity')
+        # the preview stays honest and records-only: no lab identity, or the catalogue's records-only precondition
+        self.assertIsNone(pl.offer_problem('F06', store_root=self.store))
+        self.assertEqual(pl.f06_problems(self.store, runtime_image=self.good_ref, revision=self.REV)[1], [])
+        os.chmod(os.path.join(self.store, 'f06'), 0o700)
+        for p in self.v.record_paths(self.store)[1:]:
+            os.chmod(p, 0o600)
+            os.remove(p)
+        self.assertIn('no verified bad-deploy image', pl.offer_problem('F06', store_root=self.store))
+
+    def test_every_executable_f06_and_ic1_admission_refuses_without_the_node_and_cluster_identity(self):
+        """Part A (scenario eligibility): the three executable boundaries -- offer_problem with a lab identity, a non-preview
+        select, and plan_episode's bad-image binding -- refuse F06 and IC-1 when the node names or the kube-system uid are
+        missing; only the preview (no lab identity) stays records-only."""
+        _, _, names = self.verified()
+        full = {'runtime_image': self.good_ref, 'revision': self.REV, 'nodes': names, 'cluster_uid': 'ks-uid-1'}
+        no_uid = {k: v for k, v in full.items() if k != 'cluster_uid'}
+        b, why = pl.f06_problems(self.store, nodes_required=True, **no_uid)
+        self.assertIsNone(b)
+        self.assertIn('kube-system uid', ' '.join(why))
+        self.assertIn('kube-system uid', str(pl.offer_problem('IC-1', self.store, no_uid)))
+        self.assertIsNone(pl.offer_problem('F06', store_root=self.store), 'the preview stays records-only')
+        wd = os.path.join(self.d, 'sel')
+        for fam in ('F06', 'IC-1'):
+            with self.subTest(family=fam), self.assertRaises(pl.PlannerRefused) as cm:
+                pl.select(fam, None, None, {}, self.store, 'ks-uid-1', wd, lab_identity=None,
+                          planner_fn=lambda *a, **kw: self.fail('a select without the lab identity never plans F06'))
+            self.assertIn('node identity is unavailable', str(cm.exception))
+        lab = {'store': self.store, 'context': 'kind-odys-local', 'policy': {}, 'candidate': {'source': {'revision': self.REV}}}
+        for ident, rx in ((no_uid, 'kube-system uid'), (dict(full, nodes=None), 'node identity is unavailable')):
+            with self.subTest(ident=sorted(ident)), \
+                    mock.patch.object(factory_cli, 'lab_identity', lambda lab_, ident=ident: dict(ident)), \
+                    mock.patch.object(factory_cli.planner, 'offer_problem', lambda *a, **kw: None), \
+                    mock.patch.object(factory_cli.hc, 'host_gate', lambda *a, **kw: self.fail('refused before the host gate')), \
+                    self.assertRaises(factory_cli.FactoryRefused) as cm:
+                factory_cli.plan_episode(lab, 'F06', os.path.join(self.d, 'work'), 1, False, log=lambda s: None)
+            self.assertIn(rx, str(cm.exception))
 
 
 if __name__ == '__main__':

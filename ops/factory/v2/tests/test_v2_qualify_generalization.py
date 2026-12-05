@@ -941,39 +941,19 @@ class TestAxes(unittest.TestCase):
         self.assertTrue(tq.evaluation_problems(dict(ev, disposition='REJECT'), sealed, {'scientific_sha256': ev['contract_sha256']}))
 
     def test_release_assurance_is_recomputed(self):
-        from v2 import release_proof as rp
+        """The build assurance is recomputed from the build manifest and the installed executables (build_manifest.verify),
+        bound to the episode's source revision: a build of this checkout achieves LOCAL_BUILD, never INDEPENDENT_REBUILD."""
+        import build_fixture as bf
+        from v2 import build_manifest as bm
         self.assertEqual(tq.release_assurance_of(None, {})[0], 'UNVERIFIED')
         with tempfile.TemporaryDirectory() as tdir:
-            bins = {n: ('bin-%s' % n).encode() for n in rp.V2_EXECUTABLES}
-            os.makedirs(os.path.join(tdir, 'bin'))
-            for n, b in bins.items():
-                with open(os.path.join(tdir, 'bin', n), 'wb') as fh:
-                    fh.write(b)
-            sha = {n: common.sha256_obj(None) if False else __import__('hashlib').sha256(b).hexdigest() for n, b in bins.items()}
-            cand = common.stamp({'schema': rp.CANDIDATE_SCHEMA, 'status': 'CANDIDATE', 'release_id': 'rel-test', 'prepared_by': 'Preparer',
-                                 'source': {'revision': 'a' * 40, 'tree': 'b' * 40}, 'binaries': {n: {'sha256': h} for n, h in sha.items()},
-                                 'approval': None})
-            os.makedirs(os.path.join(tdir, 'cand'))
-            cp = os.path.join(tdir, 'cand', 'CANDIDATE.json')
-            with open(cp, 'w') as fh:
-                json.dump(cand, fh)
-            go = {'schema': rp.GO_SCHEMA, 'approver_is_human': True, 'approved_by': 'Approver', 'approved_at': '2026-11-12T12:00:00Z',
-                  'decisions': {'decision': 'ADOPT_RELEASE', 'release_id': 'rel-test', 'release_candidate_sha256': common.sha256_file(cp),
-                                'independent_rebuild': {'source_revision': 'a' * 40, 'source_tree': 'b' * 40, 'binaries': sha,
-                                                        'built_by': 'Rebuilder'}}}
-            os.makedirs(os.path.join(tdir, 'root', 'approved'))
-            gp = os.path.join(tdir, 'root', 'approved', 'GO.json')
-            with open(gp, 'w') as fh:
-                json.dump(go, fh)
-            os.chmod(gp, 0o444)
-            rel = {'candidate_path': cp, 'approved_root': os.path.join(tdir, 'root'), 'approval_rel': 'approved/GO.json',
-                   'bin_dir': os.path.join(tdir, 'bin')}
-            a, why = tq.release_assurance_of(rel, {'source_revision': 'a' * 40})
-            self.assertEqual((a, why), ('INDEPENDENT_REBUILD', []))
+            fx = bf.Fixture(tdir, revision='a' * 40)
+            rel = fx.release_with(fx.install())
+            self.assertEqual(tq.release_assurance_of(rel, {'source_revision': 'a' * 40}), ('LOCAL_BUILD', []))
             a, why = tq.release_assurance_of(rel, {'source_revision': 'c' * 40})                   # another revision than the episode
             self.assertEqual(a, 'UNVERIFIED')
-            with open(os.path.join(tdir, 'bin', rp.V2_EXECUTABLES[0]), 'wb') as fh:
-                fh.write(b'tampered')
+            self.assertTrue(any('episode source revision' in w for w in why))
+            rel = fx.release_with(fx.install(alter=bm.EXECUTABLES[0]))                             # an installed executable changed
             self.assertEqual(tq.release_assurance_of(rel, {'source_revision': 'a' * 40})[0], 'UNVERIFIED')
 
     def test_contract_bound_to_family_and_regime(self):

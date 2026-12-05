@@ -212,7 +212,7 @@ def skip_record(d, k, r, c, skipped, forbidden=None):
     """The CLAIM event's skipped list for a claim at candidate c of (k, r): exactly c entries {c: 0..c-1, reason}, each seed
     re-derived here (a given seed must equal it). Reasons are a closed set (delta review D-s1): FORBIDDEN is re-verified with
     forbidden_reason(); NOT_ELIGIBLE / GUARD_CEILING must cite the sha256 of the planner output that refused the candidate
-    (v2-target / contract record) as evidence_sha256."""
+    (factory-target / contract record) as evidence_sha256."""
     if not isinstance(c, int) or isinstance(c, bool) or c < 0:
         raise SeedRefused('candidate c %r is not a non-negative integer' % (c,))
     skipped = [] if skipped is None else skipped

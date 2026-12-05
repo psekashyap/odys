@@ -78,7 +78,7 @@ def stream_for(scenario):
 def derive(cluster_uid, scenario, index):
     """(campaign id, key, seed) of one index of a scenario's stream on a cluster: the Factory's derivation, bit for bit."""
     if not isinstance(cluster_uid, str) or len(cluster_uid) < 8:
-        raise SeedRefused('a seed is derived from the cluster identity: no cluster UID is recorded (run `odys local up`)')
+        raise SeedRefused('a seed is derived from the cluster identity: no cluster UID is recorded (run `odys up`)')
     if not isinstance(index, int) or isinstance(index, bool) or index < FIRST_INDEX:
         raise SeedRefused('a stream index is a whole number from %d (got %r)' % (FIRST_INDEX, index))
     cid = planner.campaign_id(cluster_uid, scenario)
@@ -159,7 +159,7 @@ def reserve_explicit(home, cluster_uid, scenario, seed, holder, reproduce=False)
     if not valid_seed(seed):
         raise SeedRefused('a seed is a whole number from 0 to %d (got %r)' % (SEED_MAX, seed))
     if not isinstance(cluster_uid, str) or len(cluster_uid) < 8:
-        raise SeedRefused('no cluster UID is recorded (run `odys local up`)')
+        raise SeedRefused('no cluster UID is recorded (run `odys up`)')
     cid = planner.campaign_id(cluster_uid, scenario)
     try:
         with planner.seed_lock(home):

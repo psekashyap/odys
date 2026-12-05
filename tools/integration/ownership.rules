@@ -7,8 +7,11 @@
 #
 # Release-pinned bytes of the installed release 3f5b8d5f and the control plane that launched the campaign: the Factory tip's.
 force factory arena/
-force factory day8eng/
-force factory tools/day9/
+force factory tools/build/
+force factory tools/guard/
+force factory tools/runner/
+force factory tools/drivers/
+force factory tools/data-quality/
 force factory ops/factory/v2/operator/
 force factory ops/factory/v2/catalog/
 force factory ops/factory/v2/rules/

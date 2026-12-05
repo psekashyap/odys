@@ -1,9 +1,9 @@
-"""Tests of seed management for the local environment (ops/factory/v2/local_seeds.py, and `run` of local_env.py).
+"""Tests of seed management for the local environment (ops/factory/v2/local_seeds.py; its report is part of `odys status`).
 
     python3 -I -B ops/factory/v2/tests/test_v2_local_seeds.py
 
-No cluster and no executor: seeds are allocated, reserved, released and consumed in a temporary local home, and the
-`run` tests use the simulated container runtime of test_v2_local_env.py. No episode is executed or simulated here; a
+No cluster and no executor: seeds are allocated, reserved, released and consumed in a temporary local home. An episode of
+`odys run` takes its seed in the Factory child (the planner's seed stream, test_v2_seed_stream.py). No episode is executed or simulated here; a
 consumption is recorded for an episode id only to test that a consumed seed is never offered again.
 
 Held here: automatic allocation, uniqueness (within a campaign, across commands, across processes), the reservation
@@ -16,17 +16,14 @@ import json
 import multiprocessing
 import os
 import shutil
-import signal
 import sys
 import tempfile
-import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
-from v2 import campaign, catalog, common, local_env as le, local_seeds as ls, planner, preflight  # noqa: E402
-import test_v2_local_env as sim  # noqa: E402
+from v2 import campaign, local_env as le, local_seeds as ls, planner  # noqa: E402
 
 UID = '0a1b2c3d-1111-4222-8333-444444444444'
 OTHER_UID = 'ffffffff-1111-4222-8333-444444444444'
@@ -70,7 +67,7 @@ class Seeds(unittest.TestCase):
         self.assertEqual(ls.derive(UID, 'DC-1v2', 7)[1:], ('dc-1v2.7', 7215062508545986016))
         digest = hashlib.sha256(('%s|%s|%s' % (campaign.SEED_VERSION, cid, key)).encode()).digest()
         self.assertEqual(seed, int.from_bytes(digest[:8], 'big') >> 1)
-        self.assertTrue(all(ls.valid_seed(ls.derive(UID, s, i)[2]) for s in catalog.SCENARIOS for i in (1, 2, 1000)))
+        self.assertTrue(all(ls.valid_seed(ls.derive(UID, s, i)[2]) for s in le.scenario_ids() for i in (1, 2, 1000)))
 
     def test_a_seed_depends_on_the_cluster_the_scenario_and_the_index_and_on_nothing_else(self):
         base = ls.derive(UID, 'F03', 1)[2]
@@ -96,7 +93,7 @@ class Seeds(unittest.TestCase):
 
     # ------------------------------------------------------------------------------------- allocation and uniqueness
     def test_each_scenario_draws_from_the_regime_and_key_range_the_planner_uses(self):
-        for s in catalog.SCENARIOS:
+        for s in le.scenario_ids():
             want = ('small_dense', 100001) if s in ('IC-1', 'IC-2v2') else ('small_sparse', 1)
             self.assertEqual(ls.stream_for(s), want, s)
         self.assertEqual(ls.stream_for('IC-2v2'), tuple(planner.INDEPENDENT_REGIMES[-1]))
@@ -112,7 +109,7 @@ class Seeds(unittest.TestCase):
 
     def test_no_seed_repeats_within_a_campaign(self):
         taken, got = set(), []
-        for s in catalog.SCENARIOS:
+        for s in le.scenario_ids():
             r = ls.allocate(self.home, UID, s, self.me, avoid=taken)
             taken.add(r['seed'])
             got.append(r)
@@ -310,177 +307,6 @@ class Seeds(unittest.TestCase):
             os.environ.update(old)
         self.assertEqual(a['seed'], ls.derive(UID, 'F03', 1)[2])
         self.assertEqual(sorted(os.listdir(self.home)), ['seeds'])
-
-
-class Run(unittest.TestCase):
-    """`odys local run` on the simulated runtime: seeds are automatic, recorded and released; nothing is executed."""
-
-    def setUp(self):
-        self.d = os.path.realpath(tempfile.mkdtemp(prefix='odys-run-'))
-        self.home = os.path.join(self.d, 'home')
-        self.host = sim.FakeHost()
-        le.up(self.home, sh=self.host, now=sim.NOW, which=sim.all_tools, statvfs=lambda p: sim.Disk(40))
-        self.uid = self.host.clusters['odys-local']['uid']
-        self.calls = len(self.host.calls)
-
-    def tearDown(self):
-        for r, ds, _ in os.walk(self.d):
-            for x in ds:
-                os.chmod(os.path.join(r, x), 0o700)
-        shutil.rmtree(self.d)
-
-    def run_(self, scenarios, **kw):
-        kw.setdefault('now', sim.NOW + 10)
-        kw.setdefault('identity', lambda: {'revision': 'a' * 40, 'generator_tree': 'b' * 40, 'modified_files': False})
-        return le.run(self.home, scenarios, **kw)
-
-    def test_a_run_gets_its_seed_by_itself_and_records_the_plan(self):
-        out = self.run_(['F03'])
-        row = out['scenarios'][0]
-        self.assertEqual((out['status'], out['executed'], row['executed']), ('BLOCKED', 0, False))
-        self.assertEqual((row['seed'], row['key'], row['origin'], row['judged']), (ls.derive(self.uid, 'F03', 1)[2], 'f03.1', 'DERIVED', False))
-        plan = common.read_json(out['plan']['path'])
-        self.assertEqual(os.stat(out['plan']['path']).st_mode & 0o777, 0o444)
-        self.assertEqual(out['plan']['sha256'], common.sha256_file(out['plan']['path']))
-        self.assertEqual((plan['status'], plan['executed'], plan['mode'], plan['automatic_remediation']), ('BLOCKED', False, 'OBSERVE', False))
-        self.assertEqual(plan['cluster'], {'name': 'odys-local', 'uid': self.uid})
-        self.assertEqual(plan['source'], {'revision': 'a' * 40, 'generator_tree': 'b' * 40, 'modified_files': False})
-        self.assertEqual(plan['world_profile'], le.WORLD_PROFILE)
-        self.assertEqual((plan['runtime_image'], plan['seed_version']), (None, campaign.SEED_VERSION))
-        self.assertIn('no executor image', plan['runtime_image_note'])
-        self.assertEqual(plan['limits'], le.DEFAULT_LIMITS)
-        self.assertEqual(le.verify_plan(out['plan']['path']), [])
-        self.assertEqual(len(self.host.calls), self.calls, 'the cluster is never addressed')
-
-    def test_the_recorded_world_profile_is_the_planners(self):
-        block = planner.world_block({'source': {'revision': 'c' * 40}}, 'repo', 'sha256:' + '0' * 64, preflight.DEFAULT_AUTHORITY)
-        self.assertEqual({k: block[k] for k in le.WORLD_PROFILE}, le.WORLD_PROFILE)
-        self.assertEqual(block['regime'], ls.REGIME, 'the regime of a single-fault scenario; recorded per entry')
-
-    def test_a_blocked_run_consumes_no_seed_and_the_next_run_is_offered_the_same_one(self):
-        first = self.run_(['F03'])
-        self.assertEqual(planner.consumed_seeds(self.home), set())
-        self.assertEqual([s['reserved_live'] for s in ls.report(self.home)], [[]], 'nothing stays reserved')
-        second = self.run_(['F03'], now=sim.NOW + 20)
-        self.assertEqual(second['scenarios'][0]['seed'], first['scenarios'][0]['seed'], 'no world was created with it')
-        self.assertNotEqual(second['plan']['path'], first['plan']['path'], 'each plan is its own record')
-        self.assertEqual(second['plan']['campaign_identity'], first['plan']['campaign_identity'], 'the same inputs are the same campaign')
-
-    def test_a_campaign_gives_every_scenario_its_own_seed_and_one_identity(self):
-        out = self.run_(le.scenario_ids())
-        seeds = [r['seed'] for r in out['scenarios']]
-        self.assertEqual(len(set(seeds)), 14)
-        self.assertEqual(out['counts']['BLOCKED_BY_DEPENDENCY'], 14)
-        plan = common.read_json(out['plan']['path'])
-        self.assertEqual([e['scenario'] for e in plan['entries']], list(catalog.SCENARIOS))
-        self.assertEqual(le.verify_plan(out['plan']['path']), [])
-        other = self.run_(['F03'], now=sim.NOW + 30)
-        self.assertNotEqual(other['plan']['campaign_identity'], out['plan']['campaign_identity'])
-        event = [json.loads(x) for x in common.read_text(os.path.join(self.home, 'infra', 'LAB-odys-local.events.jsonl')).splitlines()][-2]
-        self.assertEqual((event['kind'], event['status'], len(event['seeds'])), ('RUN_REFUSED', 'BLOCKED', 14))
-
-    def test_an_explicit_seed_reproduces_a_world_and_goes_with_one_scenario(self):
-        out = self.run_(['F03'], seed=588)
-        row = out['scenarios'][0]
-        self.assertEqual((row['seed'], row['seed_text'], row['origin'], row['key']), (588, '588', 'EXPLICIT', 'explicit.588'))
-        self.assertEqual(le.verify_plan(out['plan']['path']), [])
-        self.assertEqual(self.run_(['F03'], seed=588, now=sim.NOW + 40)['scenarios'][0]['seed'], 588, 'not consumed: it can be planned again')
-        for kw, scen in ((dict(seed=588), le.scenario_ids()), (dict(seed=588), ['F03', 'F05']), (dict(reuse_seed=True), ['F03']),
-                         (dict(seed=-1), ['F03']), (dict(seed='588'), ['F03']), (dict(seed=2 ** 63), ['F03'])):
-            with self.subTest(kw), self.assertRaises(le.LocalRefused) as cm:
-                self.run_(scen, **kw)
-            self.assertEqual(cm.exception.code, 64)
-
-    def test_a_seed_already_used_is_refused_unless_the_reproduction_is_declared(self):
-        res = ls.reserve_explicit(self.home, self.uid, 'F03', 588, ls.holder_id('earlier'))
-        ls.consume(self.home, res, 'ep-earlier', os.path.join(self.home, 'runs', 'ep-earlier'))   # as a completed earlier run would have
-        with self.assertRaises(le.LocalRefused) as cm:
-            self.run_(['F03'], seed=588)
-        self.assertIn('already used here (ep-earlier)', str(cm.exception))
-        out = self.run_(['F03'], seed=588, reuse_seed=True)
-        self.assertEqual(out['scenarios'][0]['reproduction_of'], ['ep-earlier'])
-        self.assertEqual(common.read_json(out['plan']['path'])['entries'][0]['reproduction_of'], ['ep-earlier'])
-
-    def test_a_failure_while_planning_releases_what_was_reserved(self):
-        def broken():
-            raise RuntimeError('the source identity could not be read')
-        with self.assertRaises(RuntimeError):
-            self.run_(le.scenario_ids(), identity=broken)
-        self.assertTrue(all(s['reserved_live'] == [] and s['reserved'] == [] for s in ls.report(self.home)), 'no reservation is left behind')
-        self.assertFalse(os.path.isdir(os.path.join(self.home, 'plans')) and os.listdir(os.path.join(self.home, 'plans')), 'and no plan record')
-        self.assertEqual(self.run_(['F03'])['scenarios'][0]['key'], 'f03.1')
-
-    def test_a_run_killed_while_planning_blocks_nothing_and_keeps_no_seed(self):
-        def stuck():
-            time.sleep(120)
-        pid = os.fork()
-        if pid == 0:
-            try:
-                le.run(self.home, ['F03'], now=sim.NOW + 10, identity=stuck)
-            finally:
-                os._exit(0)
-        deadline = time.time() + 30
-        while time.time() < deadline and not any(s['reserved_live'] for s in ls.report(self.home)):
-            time.sleep(0.05)
-        held = [s for s in ls.report(self.home) if s['reserved_live']]
-        self.assertEqual(len(held), 1, 'the planning command holds its seed while it lives')
-        with self.assertRaises(le.LocalRefused) as cm:
-            self.run_(['F03'])
-        self.assertIn('another `odys local` command', str(cm.exception), 'one writer at a time')
-        os.kill(pid, signal.SIGKILL)
-        os.waitpid(pid, 0)
-        out = self.run_(['F03'])                                               # the writer lock died with the process
-        self.assertEqual((out['scenarios'][0]['key'], out['status']), ('f03.1', 'BLOCKED'), 'and its seed is offered again')
-        self.assertEqual(planner.consumed_seeds(self.home), set())
-        self.assertEqual(os.listdir(os.path.join(self.home, 'plans')), [os.path.basename(out['plan']['path'])], 'the killed run left no plan record')
-
-    def test_a_run_never_reports_an_execution(self):
-        for out in (self.run_(['F03']), self.run_(le.scenario_ids(), now=sim.NOW + 11), self.run_(['F03'], seed=588, now=sim.NOW + 12)):
-            text = json.dumps(out) + json.dumps(common.read_json(out['plan']['path']))
-            for word in ('RUN_COMPLETE', 'SUCCESS', 'COMPLETED', 'VALID_EPISODE', 'PASS', '"VERIFIED"', 'RECOVERED'):
-                self.assertNotIn(word, text, word)
-            self.assertEqual((out['executed'], out['execution'], out['status']), (0, 'NONE: plan only, no episode was executed', 'BLOCKED'))
-            self.assertTrue(all(r['executed'] is False and r['judged'] is False for r in out['scenarios']))
-            self.assertEqual(out['counts']['RUNNABLE_AND_VERIFIED'], 0)
-
-    def test_without_a_cluster_a_session_or_under_stop_no_seed_is_allocated(self):
-        bare = os.path.join(self.d, 'bare')
-        out = le.run(bare, ['F03'], now=sim.NOW)
-        self.assertEqual((out['plan'], out['scenarios'][0]['seed']), (None, None))
-        self.assertIn('no local cluster exists', out['scenarios'][0]['seed_status'])
-        self.assertFalse(os.path.exists(bare), 'and nothing is written')
-        out = self.run_(['F03'], now=sim.NOW + 13 * 3600)
-        self.assertIn('session is not in force', out['scenarios'][0]['seed_status'])
-        open(os.path.join(self.home, 'STOP'), 'w').close()
-        out = self.run_(['F03'])
-        self.assertIn('STOP latch', out['scenarios'][0]['seed_status'])
-        self.assertFalse(os.path.isdir(os.path.join(self.home, 'seeds')), 'no seed stream was opened by any of these')
-
-    def test_a_plan_record_that_was_changed_does_not_verify(self):
-        out = self.run_(le.scenario_ids())
-        plan = common.read_json(out['plan']['path'])
-        for edit in (lambda p: p['entries'][0].update(seed=1, seed_text='1'), lambda p: p.update(status='COMPLETED', executed=True),
-                     lambda p: p['entries'][1].update(seed=p['entries'][0]['seed'], seed_text=p['entries'][0]['seed_text'])):
-            changed = json.loads(json.dumps(plan))
-            edit(changed)
-            path = os.path.join(self.d, 'changed.json')
-            with open(path, 'w') as f:
-                json.dump(changed, f)
-            self.assertTrue(le.verify_plan(path))
-        self.assertEqual(le.verify_plan(os.path.join(self.d, 'absent.json'))[0][:10], 'unreadable')
-
-    def test_the_seed_and_scenario_stay_out_of_every_brain_safe_place(self):
-        """A plan names the scenario and its seed: evaluator-side facts. They are written under the local home's plans/ and
-        seeds/ only, never into a view directory, and the session record, which the cluster lifecycle reads, carries neither."""
-        out = self.run_(['F03'])
-        seed = out['scenarios'][0]['seed_text']
-        hits = []
-        for r, _, fs in os.walk(self.home):
-            for f in fs:
-                if seed in common.read_text(os.path.join(r, f)):
-                    hits.append(os.path.relpath(os.path.join(r, f), self.home).split(os.sep)[0])
-        self.assertEqual(sorted(set(hits)), ['infra', 'plans', 'seeds'])
-        self.assertNotIn(seed, common.read_text(le.latest_session(self.home, 'odys-local')[1]))
 
 
 if __name__ == '__main__':

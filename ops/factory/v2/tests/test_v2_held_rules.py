@@ -1,13 +1,11 @@
-"""Tests for the prospective V2 held-family rules (rules/f02_mta1.py, rules/f03_c4v2.py, rules/f01_visibility.py, rules/lift.py)
-and their admission / registry wiring (stdlib unittest; offline; no cluster).
+"""Tests for the V2 rules of the families held in V1 (rules/f02_mta1.py, rules/f03_c4v2.py, rules/f01_visibility.py) and their
+admission / registry wiring. Rule 4: no lift, adoption or hold record gates any of them (stdlib unittest; offline; no cluster).
 
   python3 -I -B ops/factory/v2/tests/test_v2_held_rules.py
 
 Writes only under temporary directories. Reads (read-only, bounded, skipped when unreadable): the 5 sealed V1 F02 and F03 cases
 (~/day9-live-roots/LOCAL-RESEARCH-V1 and LOCAL-RESEARCH-V1/approved), and the V1 roots the frozen F01 tool's validity check reads.
-The real V2 approved root is only read (it must hold no lift).
 """
-import copy
 import json
 import math
 import os
@@ -23,7 +21,8 @@ sys.path.insert(0, FACTORY)
 sys.path.insert(0, HERE)
 
 from v2 import admission, common, contract_builder as cb, registry  # noqa: E402
-from v2.rules import f01_visibility as F01, f02_mta1 as F02, f03_c4v2 as F03, lift  # noqa: E402
+from v2 import rules as R  # noqa: E402
+from v2.rules import f01_visibility as F01, f02_mta1 as F02, f03_c4v2 as F03  # noqa: E402
 import test_v2_core as core  # noqa: E402
 
 N = cb.num
@@ -47,28 +46,6 @@ def put(path, data, mode=None):
     if mode is not None:
         os.chmod(path, mode)
     return path
-
-
-def make_lift(d, mod, family, review_text=None):
-    """An operator-side adoption in a scratch root (what the operator would do on the live root after the dossier's steps)."""
-    dossier = put(d + '/in/DOSSIER-%s.md' % family, '# %s dossier (test)\n' % family)
-    decision = put(d + '/in/DECISION-%s.md' % family, 'COMMAND CENTER - %s V2 (test decision text)\n' % family)
-    dr = lift.draft(mod.LIFT_ID, family, mod.RULE_ID, mod.RULE_SHA256, os.path.abspath(mod.__file__), dossier, decision)
-    rv = review_text if review_text is not None else 'VERDICT: NO BLOCKER\ndraft %s\ndossier %s\nrule %s\n' % (
-        dr['content_sha256'], dr['dossier']['sha256'], mod.RULE_SHA256)
-    review = put(d + '/in/REVIEW-%s.md' % family, rv)
-    return lift.adopt(dr, review, d + '/approved'), dr
-
-
-def make_f01_record(d, **over):
-    draft = common.read_json(F01.DRAFT)
-    decision = put(d + '/in/DECISION-F01.md', 'COMMAND CENTER - F01 V2 VISIBILITY AUTHORITY (test)\n')
-    review = put(d + '/in/REVIEW-F01.md', 'VERDICT: NO BLOCKER\nrecord %s\nrule %s\ntool %s\n' % (
-        F01.FROZEN['record_sha256'], F01.FROZEN['rule_sha256'], F01.FROZEN['tool_sha256']))
-    rec = dict(draft, status='ADOPTED', adopted=True, scope='V2', draft_sha256=F01.FROZEN['record_sha256'],
-               adoption_evidence={'decision': lift.ref(decision), 'review': lift.ref(review)})
-    rec.update(over)
-    return put(d + '/approved/factory/PV-F01V-1.json', rec, 0o444)
 
 
 def f02_obs(i, amp, regime='small_sparse', ratios=None, breaching=0):
@@ -127,10 +104,6 @@ def setUpModule():
     warnings.filterwarnings('ignore', category=ResourceWarning)
 
 
-# ===================================================================================================== lift records
-
-
-
 def f03_design(n_pred_c=None):
     """A FROZEN F03 design (families/f03.py) on the shared small fixture world at error_ppm 500000 (p = 0.5), target svc-000;
     n_pred_c re-stamps it with another planned C sample size (admission tests)."""
@@ -149,61 +122,6 @@ def f03_design(n_pred_c=None):
 
 def rec_c4(store, case, seed, k, n, p=0.5, d=None):
     return F03.record_c4(store, case, seed, k, n, p, design=d or f03_design(), service='svc-000')
-
-class TestLift(unittest.TestCase):
-    def test_absent_lift_is_a_hold(self):
-        with tempfile.TemporaryDirectory() as d:
-            rec, p = F02.adoption(d)
-            self.assertIsNone(rec)
-            self.assertTrue(p and 'no adoption record' in p[0] and 'LIFT-F02-MTA-1.json' in p[0])
-
-    def test_adopt_and_verify(self):
-        with tempfile.TemporaryDirectory() as d:
-            path, _ = make_lift(d, F02, 'F02')
-            self.assertEqual(os.stat(path).st_mode & 0o777, 0o444)
-            self.assertEqual(F02.adoption(d + '/approved')[1], [])
-            with self.assertRaises(lift.LiftRefused):   # write once
-                make_lift(d, F02, 'F02')
-
-    def test_tamper_and_drift_void_the_lift(self):
-        with tempfile.TemporaryDirectory() as d:
-            path, _ = make_lift(d, F03, 'F03')
-            os.chmod(path, 0o644)
-            self.assertTrue(any('0444' in x for x in F03.adoption(d + '/approved')[1]))
-            rec = common.read_json(path)
-            rec['family'] = 'F02'
-            put(path, rec, 0o444)
-            p = F03.adoption(d + '/approved')[1]
-            self.assertTrue(any('edited' in x for x in p) and any('family' in x for x in p), p)
-        with tempfile.TemporaryDirectory() as d:
-            make_lift(d, F03, 'F03')
-            other = put(d + '/mod.py', '# other bytes\n')   # the reviewed module bytes changed
-            p = lift.verify(d + '/approved', F03.LIFT_ID, 'F03', F03.RULE_ID, F03.RULE_SHA256, other)[1]
-            self.assertTrue(any('reviewed bytes' in x for x in p), p)
-            p = lift.verify(d + '/approved', F03.LIFT_ID, 'F03', F03.RULE_ID, 'f' * 64, os.path.abspath(F03.__file__))[1]
-            self.assertTrue(any('new review' in x for x in p), p)
-            os.chmod(d + '/in/DECISION-F03.md', 0o644)
-            put(d + '/in/DECISION-F03.md', 'changed\n')
-            self.assertTrue(any('decision' in x and 're-hash' in x for x in F03.adoption(d + '/approved')[1]))
-
-    def test_adopt_refusals(self):
-        with tempfile.TemporaryDirectory() as d:
-            with self.assertRaises(lift.LiftRefused):
-                make_lift(d, F02, 'F02', review_text='VERDICT: BLOCKER\n')
-        with tempfile.TemporaryDirectory() as d:
-            with self.assertRaises(lift.LiftRefused):   # the review must name draft, dossier and rule sha256
-                make_lift(d, F02, 'F02', review_text='VERDICT: NO BLOCKER\nnothing named\n')
-        dr = {'schema': lift.SCHEMA, 'status': 'DRAFT'}
-        with self.assertRaises(lift.LiftRefused):
-            lift.adopt(common.stamp(dr), '/nonexistent', os.path.join(lift.PROTECTED[0], 'x'))
-        rec, p = lift.verify(os.path.join(lift.PROTECTED[0], 'approved'), F02.LIFT_ID, 'F02', F02.RULE_ID, F02.RULE_SHA256, F02.__file__)
-        self.assertTrue(p and 'protected' in p[0])
-
-    def test_the_live_v2_root_holds_no_lift(self):
-        """Nothing is lifted by this change: every held family is still held in the real V2 approved root (read-only)."""
-        lifts = admission.held_lifts()
-        self.assertEqual(sorted(lifts), ['F01', 'F02', 'F03'])
-        self.assertTrue(all(lifts[f] for f in lifts), lifts)
 
 
 # ===================================================================================================== F02-MTA-1
@@ -341,19 +259,21 @@ class TestF02(unittest.TestCase):
             self.assertEqual(os.stat(p).st_mode & 0o777, 0o444)
             self.assertEqual(F02.voids(d), [p])
             c = F02.admission_causes({'step_id': 'a'}, {'prediction': slot(10)}, store=d)
-            self.assertEqual(c[0][0], 'AUTHORIZATION_REQUIRED')
+            self.assertEqual((c[0][0], c[0][1]), ('INADMISSIBLE', 'a.F02-MTA-1.void'))
             with self.assertRaises(FileExistsError):
                 F02.record_void(d, f02_obs('v2-b', 7.0), k)
 
-    def test_pre_injection_gate_refuses_without_lift(self):
+    def test_pre_injection_gate_reads_no_lift(self):
+        # Rule 4: no lift record is read; missing telemetry and a void still refuse
         with tempfile.TemporaryDirectory() as d:
-            r = F02.pre_injection(d, d, {'regime': 'small_sparse', 'evidence': f02_v1_evidence()}, '/nonexistent', 1000.0, 1000.0)
-            self.assertEqual(r['verdict'], 'TRAFFIC_ADMISSION_REFUSED')
-            self.assertTrue(r['reasons'][0].startswith('AUTHORIZATION_REQUIRED'))
-            make_lift(d, F02, 'F02')
             lp = put(d + '/GUARD-LEDGER.jsonl', '')
-            r = F02.pre_injection(d + '/approved', d, {'regime': 'small_sparse', 'evidence': f02_v1_evidence()}, lp, 1000.0, 1000.0)
+            r = F02.pre_injection(d, {'regime': 'small_sparse', 'evidence': f02_v1_evidence()}, lp, 1000.0, 1000.0)
+            self.assertEqual(r['verdict'], 'TRAFFIC_ADMISSION_REFUSED')
             self.assertTrue(r['reasons'][0].startswith('missing telemetry'), r)
+            k, _ = self.k()
+            F02.record_void(d, f02_obs('v2-b', 7.0), k)
+            r = F02.pre_injection(d, {'regime': 'small_sparse', 'evidence': f02_v1_evidence()}, lp, 1000.0, 1000.0)
+            self.assertTrue(r['reasons'][0].startswith('VOID'), r)
 
     @unittest.skipUnless(SEALED_F02, 'sealed V1 F02 evidence not readable')
     def test_sealed_v1_evidence_reproduces_the_table(self):
@@ -531,90 +451,61 @@ class TestF01(unittest.TestCase):
         self.assertEqual((T.RULE['theta'], T.RULE['outage_shift_s'], T.VALIDITY_FLOOR_S), (0.95, -0.5, 1.30))
         self.assertEqual([o['case'] for o in T.RULE['outages']], ['lr-d2-p09', 'lr-case-p29', 'lr-d2-p43', 'lr-d2-p61', 'lr-d2-p13'])
 
-    def test_not_adopted_refuses_everything(self):
+    def test_no_adoption_record_is_read(self):
+        # Rule 4: the rule screens directly; with an unreadable V2 root it fails closed on the science, never on a record
         with tempfile.TemporaryDirectory() as d:
-            r = F01.evaluate_plan(f01_world('direct', 4000), d, [d])
-            self.assertEqual((r['verdict'], r['class']), ('REFUSE', 'AUTHORIZATION_REQUIRED'))
-            self.assertNotIn('tool_result', r)
-            y = F01.yield_check([{'id': 'a', 'plan': f01_world('direct', 4000)}], d, [d])
-            self.assertEqual((y['verdict'], y['class'], y['screened']), ('REFUSE', 'AUTHORIZATION_REQUIRED', 0))
-        r = F01.evaluate_plan(f01_world('direct', 4000))     # the real V2 root: not adopted
-        self.assertEqual(r['class'], 'AUTHORIZATION_REQUIRED')
-
-    def test_adoption_checks(self):
-        with tempfile.TemporaryDirectory() as d:
-            make_f01_record(d)
-            self.assertEqual(F01.adoption(d + '/approved')[1], [])
-        for over, needle in (({'scope': 'V1'}, 'scope'), ({'status': 'UNSIGNED_DRAFT'}, 'not an ADOPTED'),
-                             ({'draft_sha256': 'x'}, 'draft_sha256'), ({'tool': {'sha256': 'f' * 64}}, 'pins tool')):
-            with tempfile.TemporaryDirectory() as d:
-                make_f01_record(d, **over)
-                p = F01.adoption(d + '/approved')[1]
-                self.assertTrue(any(needle in x for x in p), (over, p))
-        with tempfile.TemporaryDirectory() as d:
-            rule = copy.deepcopy(common.read_json(F01.DRAFT)['rule'])
-            rule['theta'] = 0.9
-            make_f01_record(d, rule=rule, rule_sha256=F01._canon_sha(rule))
-            self.assertTrue(any('frozen rule' in x for x in F01.adoption(d + '/approved')[1]))
-        with tempfile.TemporaryDirectory() as d:
-            p = make_f01_record(d)
-            os.chmod(p, 0o644)
-            self.assertTrue(any('writable' in x for x in F01.adoption(d + '/approved')[1]))
-        p = F01.adoption(os.path.join(lift.PROTECTED[0], 'LOCAL-RESEARCH-V1', 'approved'))[1]
-        self.assertTrue(p and 'protected V1 root' in p[0])
+            r = F01.evaluate_plan(f01_world('direct', 4000), [d + '/missing'])
+            self.assertEqual(r['verdict'], 'REFUSE')
+            self.assertNotEqual(r['class'], 'AUTHORIZATION_REQUIRED')
 
     @unittest.skipUnless(F01_V1_ROOTS, 'V1 roots for the tool validity check not readable')
-    def test_screen_adopted(self):
+    def test_screen(self):
         with tempfile.TemporaryDirectory() as d:
-            make_f01_record(d)
-            ap, v2 = d + '/approved', d + '/v2roots'
+            v2 = d + '/v2roots'
             os.makedirs(v2)
-            r = F01.evaluate_plan(f01_world('direct', 4000), ap, [v2])
+            r = F01.evaluate_plan(f01_world('direct', 4000), [v2])
             self.assertEqual(r['verdict'], 'PASS', r['reasons'])
             self.assertGreaterEqual(r['p_obs'], 0.95)
-            r = F01.evaluate_plan(f01_world('direct', 1000), ap, [v2])         # low load: touches every 2 s, outage 1.30 s
+            r = F01.evaluate_plan(f01_world('direct', 1000), [v2])         # low load: touches every 2 s, outage 1.30 s
             self.assertEqual(r['verdict'], 'REFUSE')
             self.assertLess(r['p_obs'], 0.95)
-            r = F01.evaluate_plan(f01_world('route_only', 4000), ap, [v2])    # only routing reaches the target
+            r = F01.evaluate_plan(f01_world('route_only', 4000), [v2])    # only routing reaches the target
             self.assertEqual((r['verdict'], r['class']), ('REFUSE', 'SCIENTIFICALLY_UNSUPPORTED'))
-            r = F01.evaluate_plan(f01_world('direct', 4000), ap, [d + '/missing'])
+            r = F01.evaluate_plan(f01_world('direct', 4000), [d + '/missing'])
             self.assertEqual(r['verdict'], 'REFUSE')                          # a missing V2 root fails closed
             fake_v2_f01_stage(v2, 1.0)                                         # a 32-vCPU outage under 1.30 s voids the rule
-            r = F01.evaluate_plan(f01_world('direct', 4000), ap, [v2])
+            r = F01.evaluate_plan(f01_world('direct', 4000), [v2])
             self.assertEqual(r['verdict'], 'REFUSE')
             self.assertTrue(any('void for V2' in x for x in r['reasons']), r['reasons'])
         with tempfile.TemporaryDirectory() as d:
-            make_f01_record(d)
             fake_v2_f01_stage(d + '/v2roots', 1.5)
-            self.assertEqual(F01.evaluate_plan(f01_world('direct', 4000), d + '/approved', [d + '/v2roots'])['verdict'], 'PASS')
+            self.assertEqual(F01.evaluate_plan(f01_world('direct', 4000), [d + '/v2roots'])['verdict'], 'PASS')
 
     @unittest.skipUnless(F01_V1_ROOTS, 'V1 roots for the tool validity check not readable')
     def test_yield_check_and_cli(self):
         with tempfile.TemporaryDirectory() as d:
-            make_f01_record(d)
-            ap, v2 = d + '/approved', d + '/v2roots'
+            v2 = d + '/v2roots'
             os.makedirs(v2)
             led = d + '/scratch/P9-LEDGER.jsonl'
             os.makedirs(os.path.dirname(led))
             y = F01.yield_check([{'id': 'route', 'plan': f01_world('route_only', 4000)}, {'id': 'direct', 'plan': f01_world('direct', 4000)}],
-                                ap, [v2], led)
+                                [v2], led)
             self.assertEqual((y['screened'], y['pass'], y['first_pass'], y['verdict']), (2, 1, 'direct', 'QUALIFIABLE_CANDIDATES_EXIST'))
             self.assertAlmostEqual(y['batch_disclosure']['3'], 1 - 0.95 ** 3)
             self.assertEqual(len(common.read_text(led).splitlines()), 2)
-            y = F01.yield_check([{'id': 'low', 'plan': f01_world('direct', 1000)}], ap, [v2])
+            y = F01.yield_check([{'id': 'low', 'plan': f01_world('direct', 1000)}], [v2])
             self.assertEqual((y['pass'], y['verdict']), (0, 'NOT_QUALIFIABLE_IN_V2'))
-            y = F01.yield_check([], ap, [v2], os.path.join(lift.PROTECTED[1], 'x.jsonl'))
+            y = F01.yield_check([], [v2], os.path.join(R.PROTECTED[1], 'x.jsonl'))
             self.assertEqual(y['class'], 'INADMISSIBLE')
             put(d + '/c/route.json', f01_world('route_only', 4000))
             put(d + '/c/direct.json', f01_world('direct', 4000))
             man = put(d + '/c/MANIFEST.json', {'candidates': [{'id': 'route', 'plan': 'route.json'}, {'id': 'direct', 'plan': 'direct.json'}]})
             cmd = [sys.executable, '-I', '-B', os.path.abspath(F01.__file__), 'yield', '--candidates', man, '--v2-root', v2]
-            r = subprocess.run(cmd + ['--approved', ap], capture_output=True, text=True, timeout=600)
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
             self.assertEqual(r.returncode, 0, r.stderr[-800:])
             self.assertEqual(json.loads(r.stdout)['pass'], 1)
             r = subprocess.run(cmd + ['--approved', d + '/empty'], capture_output=True, text=True, timeout=600)
-            self.assertEqual(r.returncode, 4)
-            self.assertEqual(json.loads(r.stdout)['class'], 'AUTHORIZATION_REQUIRED')
+            self.assertEqual(r.returncode, 2, 'the --approved option is gone')
 
 
 # ===================================================================================================== admission wiring
@@ -624,54 +515,43 @@ class TestAdmissionWiring(unittest.TestCase):
         self.e, self.p = core.env(), core.small_profile()
         self.contract = {'id': 'V2-SC-1', 'families': ['F01', 'F02', 'F03', 'F06']}
 
-    def auth(self, s):
-        return {'status': 'ADOPTED', 'spec_sha256': core.specmod.spec_sha256(s), 'cluster_uid': 'uid-1', 'seeds': [s['seed']]}
-
     def spec(self, family, params=None):
         st = {'step_id': 'a', 'family': family, 'target': {'selector': {'name': 'svc-001'}, 'runtime_control': True},
               'params': params or {}, 'start': {'at_s': 0}, 'duration_s': 240, 'cleanup': {'mandatory': True}}
         return core.mk_spec(self.e, self.p, [st], mode=False)
 
     def admit(self, s, d, fi=None):
-        return admission.admit(self.e, self.p, s, self.auth(s), self.contract, approved_root=d + '/approved', store=d, family_inputs=fi)
+        return admission.admit(self.e, self.p, s, self.contract, store=d, family_inputs=fi)
 
-    def test_holds_without_lift(self):
+    def test_no_hold_and_no_record(self):
+        # Rule 4: the held families' rules run directly; nothing reports AUTHORIZATION_REQUIRED or a hold
         with tempfile.TemporaryDirectory() as d:
-            for fam, extra in (('F01', None), ('F02', None), ('F03', {'error_ppm': 500000})):
+            for fam, extra in (('F01', None), ('F03', {'error_ppm': 500000})):
                 a = self.admit(self.spec(fam, extra), d)
-                self.assertEqual(a['verdict'], 'AUTHORIZATION_REQUIRED', (fam, a['causes']))
-                h = [c for c in a['causes'] if c['check'] == 'a.hold.%s' % fam]
-                self.assertEqual(len(h), 1)
-                self.assertIn('inert' if fam != 'F01' else 'not adopted', h[0]['detail'])
-            a = self.admit(self.spec('F03', {'error_ppm': 500000}), d)
-            self.assertTrue(any(c['check'] == 'a.hold' for c in a['causes']))      # the V1 RE-BLOCKED state also stands
+                self.assertEqual(a['verdict'], 'SCIENTIFICALLY_UNSUPPORTED', (fam, a['causes']))
+                self.assertFalse([c for c in a['causes'] if c['class'] == 'AUTHORIZATION_REQUIRED' or '.hold' in c['check']], fam)
             self.assertEqual(self.admit(self.spec('F06'), d)['verdict'], 'ADMISSIBLE')   # non-held families unaffected
-
-    def test_f02_lifted(self):
-        with tempfile.TemporaryDirectory() as d:
-            make_lift(d, F02, 'F02')
-            s = self.spec('F02')
-            base = {'regime': 'small_sparse', 'evidence': f02_v1_evidence(), 'prediction': slot(33.5)}
-            a = self.admit(s, d, {'a': base})
-            self.assertEqual(a['verdict'], 'CAPABILITY_MISSING')
-            self.assertTrue(any(c['check'] == 'a.F02-MTA-1.L2' for c in a['causes']))
-            ok = dict(base, l2_pre_injection_hook={'available': True, 'ref': 'test'})
-            self.assertEqual(self.admit(s, d, {'F02': ok})['verdict'], 'ADMISSIBLE')
-            a = self.admit(s, d, {'a': dict(ok, prediction=slot(90.0))})
+            a = self.admit(self.spec('F02'), d)                                     # F02: no hold, but no staged gate
             self.assertEqual(a['verdict'], 'INADMISSIBLE')
-            self.assertTrue(any('CANNOT_MEET' in c['detail'] for c in a['causes']))
-            self.assertEqual(self.admit(s, d, None)['verdict'], 'INADMISSIBLE')       # no inputs: fail closed
-            k, _ = F02.derive(ok)
-            F02.record_void(d, f02_obs('v2-x', 9.0), k)
-            self.assertEqual(self.admit(s, d, {'a': ok})['verdict'], 'AUTHORIZATION_REQUIRED')
+            self.assertEqual([c['check'] for c in a['causes']], ['a.F02-MTA-1.gate'])
 
-    def test_f03_lifted(self):
+    def test_f02_runs_only_behind_the_pre_injection_gate(self):
+        """F02 is admitted only when the plan stages the pre-injection gate (rules/f02_screen.py)."""
         with tempfile.TemporaryDirectory() as d:
-            make_lift(d, F03, 'F03')
+            s = self.spec('F02')
+            ok = {'regime': 'small_sparse', 'evidence': f02_v1_evidence(), 'prediction': slot(33.5),
+                  'l2_pre_injection_hook': {'available': True, 'ref': 'test'}}
+            for inputs in (None, {'a': ok}, {'F02': ok}):
+                a = self.admit(s, d, inputs)
+                self.assertEqual(a['verdict'], 'INADMISSIBLE', inputs)
+                self.assertIn('a.F02-MTA-1.gate', [c['check'] for c in a['causes']])
+
+    def test_f03_rule(self):
+        with tempfile.TemporaryDirectory() as d:
             s = self.spec('F03', {'error_ppm': 500000})
             good = {'design': f03_design(n_pred_c=1300), 'service': 'svc-000'}      # n_pred >= the design n_required[C] 1245
             a = self.admit(s, d, {'a': good})
-            self.assertEqual(a['verdict'], 'ADMISSIBLE', a['causes'])                # the lift replaces the V1 RE-BLOCKED state for V2
+            self.assertEqual(a['verdict'], 'ADMISSIBLE', a['causes'])                # the V2 rule replaces the V1 RE-BLOCKED state
             a = self.admit(s, d, {'a': dict(good, design=f03_design())})              # n_pred 270 < 1245
             self.assertEqual(a['verdict'], 'SCIENTIFICALLY_UNSUPPORTED')
             self.assertTrue(any('CANNOT_MEET' in c['detail'] for c in a['causes']))
@@ -682,9 +562,8 @@ class TestAdmissionWiring(unittest.TestCase):
             self.assertTrue(any(c['check'] == 'a.F03-C4-V2.reblocked' for c in a['causes']))
 
     @unittest.skipUnless(F01_V1_ROOTS, 'V1 roots for the tool validity check not readable')
-    def test_f01_lifted(self):
+    def test_f01_rule(self):
         with tempfile.TemporaryDirectory() as d:
-            make_f01_record(d)
             os.makedirs(d + '/v2roots')
             s = self.spec('F01')
             self.assertEqual(self.admit(s, d, {'a': {'plan': f01_world('direct', 4000), 'v2_roots': [d + '/v2roots']}})['verdict'], 'ADMISSIBLE')
@@ -701,11 +580,13 @@ class TestCli(unittest.TestCase):
 
     def test_rule_and_floor(self):
         rc, doc = self.run_cli(F02, 'rule')
-        self.assertEqual((rc, doc['rule_sha256'], doc['binding']), (0, F02.RULE_SHA256, False))
+        self.assertEqual((rc, doc['rule_sha256']), (0, F02.RULE_SHA256))
+        self.assertNotIn('binding', doc)
         rc, doc = self.run_cli(F03, 'floor')
-        self.assertEqual((rc, doc['n_min'], doc['binding']), (0, 710, False))
-        rc, doc = self.run_cli(F01, 'status')
-        self.assertEqual((rc, doc['adopted_for_v2']), (4, False))
+        self.assertEqual((rc, doc['n_min']), (0, 710))
+        self.assertNotIn('lift_problems', doc)
+        rc, _ = self.run_cli(F01, 'status')
+        self.assertEqual(rc, 2, 'no status command: there is no adoption record')
 
 
 if __name__ == '__main__':

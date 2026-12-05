@@ -17,7 +17,6 @@ import json
 import math
 import os
 import sys
-import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,7 +25,7 @@ sys.path.insert(0, OPS_FACTORY)
 sys.path.insert(0, HERE)
 import worlds as W  # noqa: E402
 from v2 import common, remediation, remediation_check_v2, science_policy as sp  # noqa: E402
-from v2.families import base, f02 as F, registry  # noqa: E402
+from v2.families import f02 as F, registry  # noqa: E402
 from v2.iface import derivation as i3, fault, metrics, world as iw  # noqa: E402
 from v2.rules import f02_mta1  # noqa: E402
 
@@ -225,7 +224,7 @@ class TestGatesOnTheSharedFixtures(unittest.TestCase):
                     self.assertEqual(a, F.F02Adapter().requirements(W.world_profile(n), copy.deepcopy(m), W.world_overrides(n),
                                                                     policy=copy.deepcopy(pol)), n)
                     self.assertEqual(a['produced_at'], W.world_profile(n)['produced_at'])
-                    self.assertEqual([h['id'] for h in a['holds']], [F.HOLD_ID])
+                    self.assertEqual(a['holds'], [])
 
     def test_shared_fixtures_results_are_quantified(self):
         r = {n: AD.requirements(W.world_profile(n), W.world_measurement(n), W.world_overrides(n), policy=POLICY) for n in W.NAMES}
@@ -459,7 +458,7 @@ class TestSmallWorld(unittest.TestCase):
         sc = {x['id']: x for x in self.r['safety_screens']}
         self.assertEqual((sc['F02-S-MTA1-L2']['class'], sc['F02-S-MTA1-L2']['enforced_at']), ('ADMISSION', 'ADMISSION'))
         self.assertIn('CAPABILITY_MISSING', sc['F02-S-MTA1-L2']['description'])
-        self.assertEqual((sc['F02-HOLD-AF6DA589']['class'], sc['F02-HOLD-AF6DA589']['enforced_at']), ('AUTHORIZATION', 'LIVE_GATE'))
+        self.assertNotIn('F02-HOLD-AF6DA589', sc)                          # Rule 4: no hold screen
         self.assertEqual(self.r['contract_bounds']['f02.l2_internal_b_rps']['hi'], round(300 / (6.43 * 1.25), 6))
         for k in ('amplification_a', 'stress', 'internal_ceiling_rps'):     # V1_REFERENCE safety constants are not mechanism params
             self.assertNotIn(k, self.r['mechanism']['params'])
@@ -468,11 +467,12 @@ class TestSmallWorld(unittest.TestCase):
         rem = self.r['remediation']
         self.assertEqual((rem['class'], rem['action'], rem['execute'], rem['reason']),
                          ('restart_workload', 'restart_workload', False, 'OBSERVE_ONLY_EVIDENCE_PRESERVING'))
-        self.assertTrue(rem['catalogue_entry'].startswith('arena.remediation-catalogue.v2 F-SERVICE-LATENCY'))
-        self.assertEqual((AD.catalogue, AD.restart_workload, self.r['restart_review']), ('v2', True, False))
+        self.assertTrue(rem['catalogue_entry'].startswith('%s F-SERVICE-LATENCY' % remediation.CATALOGUE_VERSION_V2))
+        self.assertFalse(self.r['restart_review'])
+        self.assertFalse(hasattr(AD, 'catalogue') or hasattr(AD, 'restart_workload'))   # no executor remediation
+        self.assertTrue(AD.target_identity)
         self.assertIn('F02', remediation.catalogue(remediation.CATALOGUE_VERSION_V2)['observe_only'])
         self.assertIn('F-SERVICE-LATENCY', remediation_check_v2.OBSERVE_ONLY[remediation_check_v2.CATALOGUE_VERSION_V2])
-        self.assertTrue(AD.catalogue_problems('/nonexistent', 'v1'))   # never mode true under v1
         self.assertEqual(self.r['quiescence'], {'queue': False, 'datastore': False, 'rules': None})
         self.assertEqual(self.r['mechanism']['moves'], {'target_http_p95_delta_s': 'increase', 'latency_exceedance_fraction': 'increase'})
 
@@ -739,29 +739,12 @@ class TestEvidenceAndHolds(unittest.TestCase):
         self.assertEqual((p, k['A']['value'], k['evidence_n']), ([], 6.43, 5))
         self.assertTrue(common.verify_stamp(F.V1_BUNDLE))
 
-    def test_hold_is_declared_and_never_refuses_planning(self):
-        (h,) = AD.holds
-        self.assertEqual((h['id'], h['kind']), (F.HOLD_ID, 'operator_hold'))
-        self.assertTrue(h['record'].endswith('LIFT-F02-MTA-1.json'))
+    def test_no_hold_and_no_lift(self):
+        # Rule 4: no hold is declared and no LIFT record is read; planning is unchanged
+        self.assertFalse(hasattr(AD, 'holds') or hasattr(AD, 'hold_problems') or hasattr(AD, 'lift_root'))
         r = AD.requirements(W.world_profile('small'), measured('small'), policy=POLICY)
-        self.assertEqual(r['status'], 'REQUIREMENTS')
-        self.assertEqual([(x['id'], x['kind'], x['enforced_at']) for x in r['holds']], [(F.HOLD_ID, 'operator_hold', 'AUTHORIZATION')])
-        self.assertIn('af6da589', r['holds'][0]['ref'])
-        self.assertNotIn('is under the operator traffic-risk hold', AD.refusal)
-        self.assertIn('enforced at authorization', AD.refusal)
-
-    def test_authorization_requires_a_verified_lift(self):
-        with tempfile.TemporaryDirectory() as d:
-            rec = os.path.join(d, 'approved', 'LIFT-F02-MTA-1.json')
-            ad = adapter(holds=(dict(AD.holds[0], record=rec),), lift_root=os.path.join(d, 'approved'), void_store=os.path.join(d, 'store'))
-            why = ad.hold_problems({})
-            self.assertTrue(why and all(x.startswith('AUTHORIZATION_REQUIRED') for x in why), why)
-            os.makedirs(os.path.dirname(rec))
-            with open(rec, 'w') as fh:
-                fh.write('{}')
-            why = ad.hold_problems({'holds_lifted': {F.HOLD_ID: {'path': rec, 'sha256': base.core.sha_file(rec)}}})
-            self.assertTrue(why, 'a named but unverified LIFT record must still refuse')
-            self.assertTrue(all('LIFT-F02-MTA-1 does not verify' in x for x in why), why)
+        self.assertEqual((r['status'], r['holds']), ('REQUIREMENTS', []))
+        self.assertNotIn('hold', AD.refusal)
 
     def test_live_driver_stays_refused(self):
         with self.assertRaises(F.core.Refused):

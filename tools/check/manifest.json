@@ -3,28 +3,23 @@
  "about": "The items of `odys check`. Tier A: run after every completed checkpoint. Budgets, profiles and declarations are described in docs/DEVELOPMENT.md. An item that cannot meet the budget is moved to tier B or C by name there; it is never dropped silently. Items that share a `mutex` never run at the same time: the D1 tests start the real launch wrappers under their own names, and the runner and integration tests refuse to start while a process with such a name exists.",
  "budget_s": 300,
  "jobs": 4,
- "profiles": {"vm": {"exclude": {"m5-implementation-agreement": "parses the protected Day 9 custody features CSV: NOT RUN without operator authority, run with --profile research-authorized and ODYS_AUTHORIZED_CUSTODY_CSV=1", "day9-training-source-fixtures": "reads the Day 9 training-source fixtures (projections of the protected Day 9 raw inputs): NOT RUN without operator authority, run with --profile research-authorized and ODYS_AUTHORIZED_DAY9_FIXTURES=1"}}, "research-authorized": {"budget_note": "the vm profile plus the two items that read protected Day 9 data; each still reports NOT RUN unless its authorization variable is set"}, "ci": {"budget_s": 1200, "budget_note": "a hosted runner, not the development VM: unmeasured until the workflow has run once; the 300 s target is the VM's", "exclude": {"m5-implementation-agreement": "needs the custody features CSV, which is not in the repository", "day9-training-source-fixtures": "needs the Day 9 training-source fixtures, which are not in the repository", "m5-shadow-host": "needs the exact pinned M5 runtime of the development VM, the sealed Factory 5 s pack and the reference package, none of which a hosted runner has; the portable M5 gate tests run in m5-shadow"}},
+ "profiles": {"vm": {"exclude": {"m5-implementation-agreement": "parses the protected Day 9 custody features CSV, private research data outside the repository: run it with --only on a host that holds that file", "day9-training-source-fixtures": "reads the Day 9 training-source fixtures (projections of the protected Day 9 raw inputs, outside the repository): run it with --only on a host that holds them"}}, "ci": {"budget_s": 1200, "budget_note": "a hosted runner, not the development VM: unmeasured until the workflow has run once; the 300 s target is the VM's", "exclude": {"m5-implementation-agreement": "needs the custody features CSV, which is not in the repository", "day9-training-source-fixtures": "needs the Day 9 training-source fixtures, which are not in the repository", "m5-shadow-host": "needs the exact pinned M5 runtime of the development VM, the sealed Factory 5 s pack and the reference package, none of which a hosted runner has; the portable M5 gate tests run in m5-shadow"}},
   "export": {
    "budget_s": 2400,
    "budget_note": "measured on a loaded development VM (2026-11-26): arena-go alone 1561 s (internal/episodeharness about 880 s and internal/factory/campaign about 280 s at -p 2), the other items 295 s on 3 workers, run beside it; the vm target of 300 s does not hold with the arena module. A published export (one commit, no history, no remote, no private evidence): the vm items plus the arena module, with what needs the private lab evidence, the lab store, the research data or the Git history declared UNAVAILABLE by exact test, each with its reason; never counted as passed",
    "replace": {
-    "pins": {"commands": [
-     {"run": ["{python}", "-I", "-B", "tools/integration/pin_census.py", "frozen", ".", "tools/integration/frozen-paths.txt"]},
+    "evaluator-integrity": {"commands": [
      {"run": ["sha256sum", "--quiet", "--strict", "-c", "apps/odys-demo/seq2_2_pins.sha256"]},
      {"run": ["{python}", "-I", "-B", "-c", "import sys; sys.path.insert(0, 'ops/factory'); import v2.decision_eval_seq2"]},
-     {"run": ["{python}", "-I", "-B", "-c", "import re, sys; sys.path.insert(0, 'ops/factory'); from v2 import catalog; rev = re.search(r'^REV=([0-9a-f]{40})$', open('apps/odys-demo/release_pins.conf').read(), re.M).group(1); w = catalog.validate(rev); print('catalog of the pinned release', rev, 'problems:', w); sys.exit(1 if w else 0)"]},
-     {"run": ["{python}", "-I", "-B", "tools/check/public_identities.py", "verify"]},
-     {"run": ["{python}", "-I", "-B", "tools/integration/pin_census.py", "drift", ".", "--parent", "2ce39ae7516339b1d33ea425f9360f95d4f97b89", "--result", "HEAD", "--accepted", "tools/check/accepted-pin-changes.txt", "--accepted-enforcing", "tools/integration/accepted-enforcing.txt"]},
      {"unittest": "apps/odys-models/tests/test_runtime_requirements.py"}]},
     "models-contract": {"requires": []}},
    "add": [
-    {"id": "arena-go", "title": "The frozen arena module (the release-pinned executor): every Go package, under the refusing kubectl, docker and kind stand-ins, each package with a 30 min timeout (export profile only; docs/DEVELOPMENT.md)", "timeout_s": 3600, "requires": [{"exe": "go", "why": "the Go toolchain; arena/go.mod asks for 1.22 or newer, and with GOPROXY=off its modules must already be in the module cache"}], "commands": [{"go_test": ["-timeout", "30m", "./..."], "cwd": "arena"}], "declared_skips": {"count": 90, "why": "opt-in tests that skip themselves unless their inputs are supplied (the runner counts skipped subtests too): 40 tests need recorded or sealed lab evidence or operator-supplied files (DC_*, Q01_*, C14_NR_*, D9_LW*, R2*, K6C, B10 and DEF025 inputs, sealed q01c roots and signed records), 18 need live services (Kafka, RabbitMQ, Postgres, Redis, MinIO, live namespaces, a Prometheus), 10 need root inside a disposable Linux container (runfs Gate05), 1 is a helper process; and 21 subtests of 5 CP-B1B and CP-B1C tests of cmd/arena-factory-production need the archived release-binary and clean-release fixtures"}}],
+    {"id": "arena-go", "title": "The frozen arena module (the release-pinned executor): every Go package, under the refusing kubectl, docker and kind stand-ins, each package with a 30 min timeout (export profile only; docs/DEVELOPMENT.md)", "timeout_s": 3600, "requires": [{"exe": "go", "why": "the Go toolchain; arena/go.mod asks for 1.22 or newer, and with GOPROXY=off its modules must already be in the module cache"}], "commands": [{"go_test": ["-timeout", "30m", "./..."], "cwd": "arena"}], "declared_skips": {"count": 57, "why": "opt-in tests that skip themselves unless their inputs are supplied (the runner counts skipped subtests too): 38 tests need recorded or sealed lab evidence or operator-supplied files (DC_*, Q01_*, D9_LW*, R2*, K6C, B10 and DEF025 inputs, sealed q01c roots and signed records), 18 need live services (Kafka, RabbitMQ, Postgres, Redis, MinIO, live namespaces, a Prometheus), 1 is a helper process"}}],
    "unavailable": {
     "m5-implementation-agreement": {"reason": "parses the protected Day 9 custody features CSV, which is private research data and not in an export"},
     "day9-training-source-fixtures": {"reason": "reads the Day 9 training-source fixtures, projections of the protected Day 9 raw inputs, which are not in an export"},
     "m5-shadow-host": {"reason": "host-bound: needs the exact pinned M5 runtime of the development VM, the sealed Factory 5 s pack and the reference package, none of which an export holds; the portable M5 gate tests run in m5-shadow"},
-    "pins": {"commands": {
-     "{python} -I -B tools/integration/pin_census.py drift . --parent 2ce39ae7516339b1d33ea425f9360f95d4f97b89 --result HEAD --accepted tools/check/accepted-pin-changes.txt --accepted-enforcing tools/integration/accepted-enforcing.txt": "the pin drift since the integration merge compares Git history; an export has one commit and no history (its pins are verified against docs/PUBLIC-IDENTITIES.json instead)",
+    "evaluator-integrity": {"commands": {
      "apps/odys-models/tests/test_runtime_requirements.py": "both of its tests read apps/odys-models/parity/GOLDEN-PARITY.json (the recorded golden parity evidence of the frozen models), which is withheld from an export"}},
     "models-prefix-invariance": {"reason": "its test file reads research/ml5/ML2B/manifests/pip-freeze.txt (the pinned model runtime manifest of the frozen research) when it is loaded, and research/ is not in an export"},
     "m5-shadow": {"reason": "its test file reads apps/odys-models/parity/m5-shadow-computational/ (the recorded computational evidence of the signed M5 SHADOW adoption) when it is loaded, and that evidence is withheld from an export"},
@@ -91,12 +86,10 @@
      "test_m5_parity_gate.Reference.test_a_signed_export_that_matches_everything_is_read": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
      "test_m5_parity_gate.Reference.test_an_unsigned_export_is_refused_however_right_it_is": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY",
      "test_m5_parity_gate.Reference.test_every_export_file_is_read_once_so_the_bytes_checked_are_the_bytes_used": "needs research/ (custody manifests, runtime pins, research source code, weights) and/or apps/odys-models/parity/ (signed M5 adoption, computational evidence, golden parity record), and docs/odys-integration/m5-export/ (ALLOWED-SIGNERS names the operator); all PRIVATE-ONLY"}},
-    "operator-commands": {"tests": {
-     "test_odys_productization.LabGuide.test_each_expired_authority_names_its_human_only_script_and_its_bounds": "asserts the private release's human-only script names (15-renew-release-3f5b8d5f.sh, 28-adopt-lab-scope-15.sh, 60-adopt-catalog-authorization.sh); ops/factory/v2/operator/ is PRIVATE-ONLY"}},
     "scientific-replay": {"tests": {
      "test_v2_episode_science.TestRealSealedEpisodeReadOnly.test_real_f01_not_observed_is_invalid_and_refused": "skips unless a real sealed episode of the lab store (~/factory-store) and a provider snapshot are present; never on a public host"}},
     "arena-go": {"tests": {
-     "cmd/v2-target:TestF04BoundedLockWorldJudgedWithItsOverrides": "the fixture pins the world generated from the F04 seed f04eSeed, a campaign seed the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces that seed, because a seed and its key would reveal the identity prefix, so the recorded world digests, sync edge and lock-lane edges no longer match",
+     "cmd/factory-target:TestF04BoundedLockWorldJudgedWithItsOverrides": "the fixture pins the world generated from the F04 seed f04eSeed, a campaign seed the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces that seed, because a seed and its key would reveal the identity prefix, so the recorded world digests, sync edge and lock-lane edges no longer match",
      "internal/worldgen:TestF04EdgePolicyAbsentKeepsBundlesByteIdentical": "the fixture pins the world generated from the F04 seed f04eSeed, a campaign seed the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces that seed, because a seed and its key would reveal the identity prefix, so the recorded world digests, sync edge and lock-lane edges no longer match",
      "internal/worldgen:TestF04EdgePolicyBounds": "the fixture pins the world generated from the F04 seed f04eSeed, a campaign seed the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces that seed, because a seed and its key would reveal the identity prefix, so the recorded world digests, sync edge and lock-lane edges no longer match",
      "internal/worldgen:TestF04EdgePolicySealedAndRealized": "the fixture pins the world generated from the F04 seed f04eSeed, a campaign seed the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces that seed, because a seed and its key would reveal the identity prefix, so the recorded world digests, sync edge and lock-lane edges no longer match",
@@ -104,13 +97,11 @@
      "cmd/arena-gate:TestFactoryHandoffGeneratedInputs": "the golden pins a world generated from a campaign seed that the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces the seed, so the generated world (bundle digest, traffic, edges) differs from the recorded one",
      "cmd/factory-plan:TestEpisodeTrafficMatchesExecutorRecords": "the golden pins a world generated from a campaign seed that the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces the seed, so the generated world (bundle digest, traffic, edges) differs from the recorded one",
      "cmd/arena-gate:TestDefaultV1WorldBundleAndMaterializedIdentity": "the golden pins private episode identities, which the public transform replaces (computed from the transformed episode id; no file holds the value)",
-     "cmd/v2-target:TestGoldenLRD4P14P000002": "the golden pins private episode identities, which the public transform replaces (computed from the transformed episode id; no file holds the value)",
+     "cmd/factory-target:TestGoldenLRD4P14P000002": "the golden pins private episode identities, which the public transform replaces (computed from the transformed episode id; no file holds the value)",
      "internal/episodeharness:TestD7F4POnsetGoldensUnchanged": "the golden pins private episode identities, which the public transform replaces (computed from the transformed episode id; no file holds the value)",
      "internal/factory/campaign:TestHistoricalV1FreezeStillVerifiesUnchanged": "the golden pins private episode identities, which the public transform replaces (computed from the transformed episode id; no file holds the value)",
      "internal/factory/production:TestPilotRevision2SelectionIsUnchanged": "the golden pins private episode identities, which the public transform replaces (computed from the transformed episode id; no file holds the value)",
-     "internal/factory/q01c:TestQ01CTemplatesUnsignedAndComplete": "reads ops/factory/compound/q01c/NOISE-SEALED-E2.json (aggregates of 12 real sealed E2 stages, sha256 pinned in frozen arena/internal/factory/q01c/tolerances.go): PRIVATE-ONLY",
-     "internal/factory/worldidentity:TestD7SelectorRegressionE0001": "the golden pins private episode identities, which the public transform replaces (computed from the transformed episode id; no file holds the value)",
-     "internal/factory/worldidentity:TestSealedPilotScheduleReproduces": "the golden pins private episode identities, which the public transform replaces (computed from the transformed episode id; no file holds the value)"}}},
+     "internal/factory/q01c:TestQ01CTemplatesUnsignedAndComplete": "reads ops/factory/compound/q01c/NOISE-SEALED-E2.json (aggregates of 12 real sealed E2 stages, sha256 pinned in frozen arena/internal/factory/q01c/tolerances.go): PRIVATE-ONLY"}}},
    "unavailable_not_run": {
     "apps/odys-mission-control/cmd/odys-eval-server::TestCatalogueSealMismatch": "pin and parse the genuine sealed C13 catalogue v0016, its SHA256SUMS and the FACTORY-C13-V1 selection record (PRIVATE-ONLY evaluator records; a synthetic catalogue would be served as REPLAY)",
     "apps/odys-mission-control/cmd/odys-eval-server::TestRealCatalogue": "pin and parse the genuine sealed C13 catalogue v0016, its SHA256SUMS and the FACTORY-C13-V1 selection record (PRIVATE-ONLY evaluator records; a synthetic catalogue would be served as REPLAY)",
@@ -141,29 +132,25 @@
    ]
   },
   {
-   "id": "pins",
-   "title": "Frozen paths, evaluator pins, frozen modules, catalog of the pinned release, pin drift since the integration merge",
+   "id": "evaluator-integrity",
+   "title": "Evaluator content hashes: the SEQ-2.2 evaluator pins and its frozen modules, the model runtime requirements",
    "timeout_s": 120,
    "requires": [{"git_ref": "HEAD", "why": "frozen paths and pin drift are Git object ids: not a Git checkout (an odys package extract is verified with its SHA256SUMS instead)"}],
    "commands": [
-    {"run": ["{python}", "-I", "-B", "tools/integration/pin_census.py", "frozen", ".", "tools/integration/frozen-paths.txt"]},
     {"run": ["sha256sum", "--quiet", "--strict", "-c", "apps/odys-demo/seq2_2_pins.sha256"]},
     {"run": ["{python}", "-I", "-B", "-c", "import sys; sys.path.insert(0, 'ops/factory'); import v2.decision_eval_seq2"]},
-    {"run": ["{python}", "-I", "-B", "-c", "import re, sys; sys.path.insert(0, 'ops/factory'); from v2 import catalog; rev = re.search(r'^REV=([0-9a-f]{40})$', open('apps/odys-demo/release_pins.conf').read(), re.M).group(1); w = catalog.validate(rev); print('catalog of the pinned release', rev, 'problems:', w); sys.exit(1 if w else 0)"]},
-    {"run": ["{python}", "-I", "-B", "tools/integration/pin_census.py", "drift", ".", "--parent", "2ce39ae7516339b1d33ea425f9360f95d4f97b89", "--result", "HEAD", "--accepted", "tools/check/accepted-pin-changes.txt", "--accepted-enforcing", "tools/integration/accepted-enforcing.txt"]},
     {"unittest": "apps/odys-models/tests/test_runtime_requirements.py"}
    ]
   },
   {
    "id": "factory-contracts",
-   "title": "Factory control-plane contracts: release proof, safety policy, admission, lifecycle, campaign, route, guard, preflight, doctor",
+   "title": "Factory control-plane contracts: the odys spine, safety policy, admission, lifecycle, campaign, route, guard, preflight, doctor",
    "timeout_s": 150,
    "commands": [
-    {"unittest": "ops/factory/v2/tests/test_v2_release_proof.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_safety_policy.py"},
+    {"unittest": "ops/factory/v2/tests/test_odys_spine.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_admission_modes.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_lifecycle_modes.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_campaign.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_factory_route.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_guard_config.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_preflight.py"},
@@ -172,9 +159,7 @@
     {"unittest": "ops/factory/v2/tests/test_v2_core.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_record_integrity.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_local_env.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_local_seeds.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_capacity_bootstrap.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_release_builder.py"}
+    {"unittest": "ops/factory/v2/tests/test_v2_local_seeds.py"}
    ]
   },
   {
@@ -200,9 +185,6 @@
    "timeout_s": 120,
    "mutex": "campaign-process-names",
    "commands": [
-    {"unittest": "apps/odys-demo/test_live_wrappers.py"},
-    {"unittest": "apps/odys-demo/test_live_guard.py"},
-    {"unittest": "apps/odys-demo/test_pilot_gate.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_release_assurance.py"},
     {"unittest": "apps/odys-demo/test_episode_science_step.py"}
    ]

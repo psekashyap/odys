@@ -2,12 +2,11 @@
 of V2-DC-1:F02>F01/v2 (executor token E4/v11 behind the 72427b7 run-level pre-injection gate, rebound from af2ad14 with the gate source unchanged; cause F-SERVICE-LATENCY, effect
 F-POD-CRASH). Specification: docs/factory-v2/COMPOUND-RECOVERY-EVAL-DC1V2.md.
 
-Why a separate module. The adopted evaluator evaluator/compound_recovery.py (odys.factory.v2.compound-recovery.v1 r2) is bound
-byte for byte by the operator's r2 adoption record (its own CONTRACT['adoption']['path']), which credits IC-2v2, DC-2v2 and
-QW-1v2; any edit to it voids that adoption. Its scenario table does not list DC-1 v2. This module therefore never edits or
-mutates r2: it reads r2's bytes, refuses unless they hash to the pinned BASE_MODULE_SHA256, and executes exactly those bytes as a
-PRIVATE module object (never registered in sys.modules, never the object `import compound_recovery` returns) whose module-level
-CONTRACT / CONTRACT_SHA256 / KEYS / module_sha256 are replaced by this contract's. Every r2 check (CR-SEAL
+Why a separate module. The evaluator evaluator/compound_recovery.py (odys.factory.v2.compound-recovery.v1 r2) credits IC-2v2,
+DC-2v2 and QW-1v2; its scenario table does not list DC-1 v2. This module never edits or mutates r2: it executes r2's source as a
+PRIVATE module object (never registered in sys.modules, never the object `import compound_recovery` returns), refuses unless
+that object's contract is the r2 contract content this extension extends (BASE_CONTRACT_SHA256: a hash of data, not of source),
+and replaces its module-level CONTRACT / CONTRACT_SHA256 / KEYS by this contract's. No source file is pinned (Rule 6). Every r2 check (CR-SEAL
 ... CR-AGGREGATE) then runs unchanged against the DC-1 v2 scenario row, exactly as r2 runs them for DC-2v2 (E4/v11, causal_chain,
 AFTER_CAUSE_REMOVAL at cause removal + 20 s). This module adds ONE check, CR-GATE: the sealed manifest's pre_injection_gate
 record (schema arena.factory.pre-injection-screen.v1, sha256 equal to the plan's staged gate pin, K >= 1, an admitted screen
@@ -17,11 +16,8 @@ injection), K equal to the D-2 pre-signed K when bound, and the manifest produce
 an unmodified tree), cross-checked by rules/f02_lane.gate_evidence. Revision r1 supersedes r0 (CONTRACT_SHA256 1cfa5fd6...,
 never adopted) after independent review 1. Missing evidence is INCONCLUSIVE; an explicit contradiction is FAIL (the r2 conventions).
 
-Governance: the evaluator only RECORDS a verdict. A DC-1 v2 recovery CLAIM (credit()) needs its PASS AND the operator adoption
-record <store>/approved/EVAL-COMPOUND-RECOVERY-DC1V2.ADOPTED.json binding CONTRACT_SHA256, this module's sha256, r2's sha256
-(BASE_MODULE_SHA256), evaluator/seal.py's sha256 and executor_config.py's sha256 (the gate verifier whose result can PASS a
-check), approver_is_human true. Nothing here writes that record. rules/f02_lane.gate_evidence is a downgrade-only cross-check
-(it can only turn PASS into INCONCLUSIVE), so its bytes are recorded in every result but not bound.
+Credit: a DC-1 v2 recovery CLAIM (credit()) is this evaluator's PASS; no adoption record is read. rules/f02_lane.gate_evidence
+is a downgrade-only cross-check (it can only turn PASS into INCONCLUSIVE).
 
 This is FACTORY diagnostic recovery crediting. It is not QUALIFY qualification and never sets training eligibility.
 """
@@ -30,7 +26,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import stat
 
 from . import compound_recovery as _r2   # read only: never mutated (tests assert its state and bytes are unchanged)
 from . import seal as sealmod
@@ -57,10 +52,7 @@ PROJECTION_RTOL = 1e-9
 GATE_CEILING_MAX = 300.0               # af2ad14 dataset/manifest_gate.go:31 GateInternalCeilingRPS (guard v4 internal max)
 
 BASE_MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'compound_recovery.py')
-BASE_MODULE_SHA256 = '658969710867ee06448d0d2af626bd54a2b7ac4a51c64fbd30d9db6d4e4798a1'   # r2, as adopted
 BASE_CONTRACT_SHA256 = 'd1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07'
-GATE_MODULE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'executor_config.py')
-LANE_MODULE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'rules', 'f02_lane.py')
 
 CONTRACT = {
     'contract_id': 'odys.factory.v2.compound-recovery.dc1v2.v1',
@@ -71,8 +63,8 @@ CONTRACT = {
                    {'revision': 'r1', 'contract_sha256': '6ab14c547fbb3573057fd8c699b995c43255df7aa467a60f88379114e6e5c89c',
                     'adopted': True, 'adoption': 'approved/EVAL-COMPOUND-RECOVERY-DC1V2.ADOPTED.json (kept unchanged)'}],
     'extends': {'contract_id': _r2.CONTRACT['contract_id'], 'contract_revision': 'r2', 'contract_sha256': BASE_CONTRACT_SHA256,
-                'module': 'evaluator/compound_recovery.py', 'module_sha256': BASE_MODULE_SHA256,
-                'reuse': 'the pinned r2 bytes executed as a private module object with this contract table; r2 never mutated'},
+                'module': 'evaluator/compound_recovery.py',
+                'reuse': 'r2 executed as a private module object with this contract table; r2 never mutated'},
     'scope': 'FACTORY diagnostic recovery of DC-1 v2 behind the release pre-injection gate; not QUALIFY qualification, not '
              'training eligibility',
     'release_source_revisions': list(GATE_RELEASES),
@@ -107,67 +99,29 @@ CONTRACT = {
     'provenance': {'source_revision': 'one of release_source_revisions (exact)', 'source_modified': 'not true'},
     'checks': list(_r2.CONTRACT['checks']) + ['CR-GATE'],
     'verdicts': [PASS, FAIL, INCONCLUSIVE],
-    'adoption': {'path': 'approved/EVAL-COMPOUND-RECOVERY-DC1V2-R2.ADOPTED.json', 'schema': 'odys.factory.v2.evaluator-adoption.v1',
-                 'decision': 'ADOPT_EVALUATOR', 'approver_is_human': True,
-                 'binds': ['contract_sha256', 'contract_revision', 'module_sha256', 'base_module_sha256', 'seal_module_sha256',
-                           'gate_module_sha256']},
 }
 CONTRACT_SHA256 = hashlib.sha256(json.dumps(CONTRACT, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-ADOPTION_PATH = CONTRACT['adoption']['path']   # relative to the store
 KEYS = {v['key']: k for k, v in CONTRACT['scenarios'].items()}
 
 
-def _file_sha(path):
-    try:
-        return sealmod.sha256_file(path)
-    except OSError:
-        return None
-
-
-def module_sha256():
-    """sha256 of this module's bytes (the adoption binds it); None when unreadable (fails adoption closed)."""
-    return _file_sha(os.path.abspath(__file__))
-
-
-def base_module_sha256():
-    """sha256 of evaluator/compound_recovery.py as it is on disk now (must equal BASE_MODULE_SHA256)."""
-    return _file_sha(BASE_MODULE)
-
-
-def seal_module_sha256():
-    return _file_sha(os.path.abspath(sealmod.__file__))
-
-
-def gate_module_sha256():
-    return _file_sha(GATE_MODULE)
-
-
-def lane_module_sha256():
-    return _file_sha(LANE_MODULE)
-
-
 def _base():
-    """(private r2 module object configured with this contract, None) or (None, why). The object executes exactly the bytes
-    hashed here (no re-read between hash and exec) and is never placed in sys.modules: r2's own module stays untouched."""
+    """(private r2 module object configured with this contract, None) or (None, why). The object is never placed in
+    sys.modules: r2's own module stays untouched."""
     try:
         with open(BASE_MODULE, 'rb') as f:
             raw = f.read()
     except OSError as e:
         return None, 'the base evaluator %s is unreadable: %s' % (BASE_MODULE, e)
-    got = hashlib.sha256(raw).hexdigest()
-    if got != BASE_MODULE_SHA256:
-        return None, 'the base evaluator compound_recovery.py hashes to %s, this contract extends the adopted r2 %s' % (
-            got[:12], BASE_MODULE_SHA256[:12])
     spec = importlib.util.spec_from_loader(__package__ + '._compound_recovery_r2_for_dc1v2', loader=None, origin=BASE_MODULE)
     mod = importlib.util.module_from_spec(spec)
     mod.__file__, mod.__package__ = BASE_MODULE, __package__
-    exec(compile(raw, BASE_MODULE, 'exec'), mod.__dict__)   # noqa: S102 -- the pinned, adopted r2 bytes only
+    exec(compile(raw, BASE_MODULE, 'exec'), mod.__dict__)   # noqa: S102 -- the repository's own r2 source
     if mod.CONTRACT_SHA256 != BASE_CONTRACT_SHA256:
-        return None, 'the base evaluator contract is %s, not the adopted r2 %s' % (mod.CONTRACT_SHA256[:12], BASE_CONTRACT_SHA256[:12])
+        return None, 'the base evaluator contract is %s, not the r2 contract this extension extends %s' % (
+            mod.CONTRACT_SHA256[:12], BASE_CONTRACT_SHA256[:12])
     mod.CONTRACT = CONTRACT
     mod.CONTRACT_SHA256 = CONTRACT_SHA256
     mod.KEYS = KEYS
-    mod.module_sha256 = module_sha256
     return mod, None
 
 
@@ -319,19 +273,18 @@ def _plain(items, sealed, binding):
                      for c in CONTRACT['checks'] if c not in have]
     return _stamp({'schema': CONTRACT['contract_id'] + '.result', 'contract_id': CONTRACT['contract_id'],
                    'contract_revision': CONTRACT['contract_revision'], 'contract_sha256': CONTRACT_SHA256,
-                   'module_sha256': module_sha256(), 'seal_module_sha256': seal_module_sha256(),
                    'verdict': FAIL if any(i['status'] == FAIL for i in items) else INCONCLUSIVE, 'checks': items,
                    'out_of_contract': False, 'episode_id': None, 'members': [],
                    'scenario_identity': binding.get('scenario_identity') if isinstance(binding, dict) else None,
                    'seal_sha256': sealed.get('sha256') if isinstance(sealed, dict) else None,
                    'scope': 'FACTORY_DIAGNOSTIC_RECOVERY', 'scientific_qualification': 'NOT_CLAIMED',
-                   'recovery_claim': 'NOT_CLAIMED (the evaluator only records; a claim needs credit(): PASS and operator adoption)'})
+                   'recovery_claim': 'NOT_CLAIMED (the evaluator only records; a claim is credit(): its PASS)'})
 
 
 def _stamp(res, gate=None):
-    res['base_module_sha256'] = base_module_sha256()
-    res['gate_module_sha256'] = gate_module_sha256()
-    res['lane_module_sha256'] = lane_module_sha256()
+    """The gate record on a result; r2's own source-hash fields are not carried (no source is pinned or recorded)."""
+    for k in ('module_sha256', 'seal_module_sha256'):
+        res.pop(k, None)
     res['gate'] = gate
     return res
 
@@ -356,102 +309,28 @@ def _evaluate(sealed, binding):
     return _stamp(base._result(items, sealed, binding, res.get('episode_id'), res.get('members') or []), gate)
 
 
-# ---------------------------------------------------------------- governance (inert until the operator adopts this contract)
-def adoption_status(store_root):
-    """{'adopted', 'path', 'problems'}: the operator's DC-1 v2 adoption record, fail closed and total. Never written here.
-    The same rules as r2's adoption_status (every path component a real directory / regular file, the field set, a human
-    approver), plus base_module_sha256 (r2's bytes, which this module executes) and gate_module_sha256 (executor_config.py)."""
-    try:
-        return _adoption_status(store_root)
-    except Exception as e:   # noqa: BLE001 -- any malformed input is "not adopted", never a crash
-        return {'adopted': False, 'path': None, 'problems': ['adoption could not be evaluated: %s: %s' % (type(e).__name__, e)]}
-
-
-def _adoption_status(store_root):
-    path = os.path.join(store_root, ADOPTION_PATH) if isinstance(store_root, str) and store_root else None
-    out = {'adopted': False, 'path': path, 'problems': []}
-    if path is None:
-        out['problems'].append('no store: the adoption record cannot be located')
-        return out
-    cur = store_root
-    parts = ADOPTION_PATH.split('/')
-    for i, part in enumerate(parts):
-        cur = os.path.join(cur, part)
-        try:
-            st = os.lstat(cur)
-        except OSError:
-            out['problems'].append('no operator adoption record %s (the contract is PROPOSED, not adopted)' % ADOPTION_PATH)
-            return out
-        last = i == len(parts) - 1
-        if (last and not stat.S_ISREG(st.st_mode)) or (not last and not stat.S_ISDIR(st.st_mode)):
-            out['problems'].append('%s is not a %s (symlinks are refused)' % (
-                os.path.relpath(cur, store_root), 'regular file' if last else 'directory'))
-            return out
-    try:
-        with open(path, 'rb') as f:
-            doc = json.loads(f.read().decode('utf-8'))
-    except (OSError, UnicodeDecodeError, ValueError) as e:
-        out['problems'].append('the adoption record is unreadable: %s' % e)
-        return out
-    if not isinstance(doc, dict):
-        out['problems'].append('the adoption record is not a JSON object')
-        return out
-    want = CONTRACT['adoption']
-    req = {'contract_sha256': CONTRACT_SHA256, 'module_sha256': module_sha256(), 'base_module_sha256': base_module_sha256(),
-           'seal_module_sha256': seal_module_sha256(), 'gate_module_sha256': gate_module_sha256(),
-           'contract_revision': CONTRACT['contract_revision'], 'scenarios': sorted(CONTRACT['scenarios'])}
-    scen = doc.get('scenarios')
-    approver = doc.get('approver')
-    shas = [(k, req[k] is not None and doc.get(k) == req[k]) for k in ('module_sha256', 'base_module_sha256',
-                                                                       'seal_module_sha256', 'gate_module_sha256')]
-    for field, ok in [('schema', doc.get('schema') == want['schema']),
-                      ('decision', doc.get('decision') == want['decision']),
-                      ('contract_id', doc.get('contract_id') == CONTRACT['contract_id']),
-                      ('contract_revision', doc.get('contract_revision') == CONTRACT['contract_revision']),
-                      ('contract_sha256', doc.get('contract_sha256') == CONTRACT_SHA256)] + shas + [
-                      ('approver_is_human', doc.get('approver_is_human') is True),
-                      ('approver', isinstance(approver, str) and bool(approver.strip())),
-                      ('adopted_at', _r2._parse(doc.get('adopted_at'))[0] == 'OK'),
-                      ('scenarios', isinstance(scen, list) and all(isinstance(x, str) for x in scen) and len(scen) == len(set(scen))
-                       and sorted(scen) == sorted(CONTRACT['scenarios']))]:
-        if not ok:
-            out['problems'].append('adoption field %s is %r (required: %s)' % (
-                field, doc.get(field), req.get(field, want.get(field, 'present'))))
-    if req['base_module_sha256'] != BASE_MODULE_SHA256:
-        out['problems'].append('the base evaluator compound_recovery.py on disk hashes to %s, not the pinned adopted r2 %s (this '
-                               'extension cannot be adopted over another base)' % (req['base_module_sha256'], BASE_MODULE_SHA256))
-    out['adopted'] = not out['problems']
-    return out
-
-
 def credit(sealed, binding, store_root):
-    """The DC-1 v2 recovery claim: this evaluator's PASS AND its operator adoption; anything else is no claim. Total."""
+    """The DC-1 v2 recovery claim: this evaluator's own PASS; anything else is no claim. No operator adoption record is read.
+    Total."""
     try:
         ev = evaluate(sealed, binding)
-        ad = adoption_status(store_root)
-        ok = ev['verdict'] == PASS and ad['adopted'] is True
+        ok = ev['verdict'] == PASS
         why = 'recovery credited under %s %s (%s)' % (CONTRACT['contract_id'], CONTRACT['contract_revision'], CONTRACT_SHA256[:12]) \
-            if ok else '; '.join(
-                (['evaluator %s: %s' % (ev['verdict'], '; '.join('%s %s' % (c['id'], c['detail']) for c in ev['checks']
-                                                                  if c['status'] in (FAIL, INCONCLUSIVE))[:400])]
-                 if ev['verdict'] != PASS else []) + (['not adopted: %s' % '; '.join(ad['problems'])] if not ad['adopted'] else []))
-        return {'recovery_credited': ok, 'reason': why, 'evaluation': ev, 'adoption': ad}
+            if ok else 'evaluator %s: %s' % (ev['verdict'], '; '.join('%s %s' % (c['id'], c['detail']) for c in ev['checks']
+                                                                       if c['status'] in (FAIL, INCONCLUSIVE))[:400])
+        return {'recovery_credited': ok, 'reason': why, 'evaluation': ev}
     except Exception as e:   # noqa: BLE001
         return {'recovery_credited': False, 'reason': 'credit could not be evaluated: %s: %s' % (type(e).__name__, e),
-                'evaluation': {'verdict': INCONCLUSIVE, 'checks': []}, 'adoption': {'adopted': False, 'problems': []}}
+                'evaluation': {'verdict': INCONCLUSIVE, 'checks': []}}
 
 
-def recovery_credit_text(adopted, credited_episodes, path_a_note):
-    """r1 (review 1 NIT-7): the DC-1 v2 recovery-credit text family_status / classify print. path_a_note is the bound
-    f02_path_a.DC1_CONTRACT['recovery_credit'] text (written before this extension existed; never edited, only superseded here
-    once this contract is adopted)."""
+def recovery_credit_text(credited_episodes):
+    """r1 (review 1 NIT-7): the DC-1 v2 recovery-credit text family_status / classify print: credit is this evaluator's PASS
+    (the bound Path A note, written before this extension existed, is superseded by it)."""
     who = '%s %s (%s)' % (CONTRACT['contract_id'], CONTRACT['contract_revision'], CONTRACT_SHA256[:12])
     if credited_episodes:
-        return ('CREDITED under %s, operator-adopted, for %s (the Path A note "%s" is superseded by this adopted extension)'
-                % (who, ', '.join(sorted(credited_episodes)), path_a_note))
-    if adopted:
-        return 'credited only on a PASS of %s (operator-adopted); no episode is credited yet' % who
-    return '%s; the extension %s exists but is NOT adopted, so nothing is credited' % (path_a_note, who)
+        return 'CREDITED under %s for %s' % (who, ', '.join(sorted(credited_episodes)))
+    return 'credited only on a PASS of %s; no episode is credited yet' % who
 
 
 def binding_from_record(key, rec, plan_path=None):
@@ -496,4 +375,4 @@ def credit_record(key, rec, store_root, stage_dir=None, plan_path=None):
         return credit(sealed or None, binding_from_record(key, rec, plan_path), store_root)
     except Exception as e:   # noqa: BLE001
         return {'recovery_credited': False, 'reason': 'credit could not be evaluated: %s: %s' % (type(e).__name__, e),
-                'evaluation': {'verdict': INCONCLUSIVE, 'checks': []}, 'adoption': {'adopted': False, 'problems': []}}
+                'evaluation': {'verdict': INCONCLUSIVE, 'checks': []}}

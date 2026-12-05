@@ -2,16 +2,13 @@
 starts a process, never contacts a cluster, and never permits a fault.
 
 prepare() refuses unless guard_config.derive() returns VERIFIED. That in turn requires:
-- release_proof.verify artifact VERIFIED: the candidate, a separate human GO, and the installed executables at the approved
-  digests;
-- an ADOPTED safety policy bound to the discovered environment (safety_policy.live_admissible).
+- build_manifest.verify VERIFIED: the build manifest of `odys setup` and the installed executables at its digests;
+- a usable safety policy (safety_policy.problems), whose ceilings are no looser than the compiled ones.
 It then:
   1. reads every source as a regular, non-symlink file, through a path with no symlink component, with O_NOFOLLOW:
-     - the 8 approved executables from the release bin dir;
-     - the guard (pin = compiled GuardV5SHA256, which must be exactly release_proof.GUARD_V5_SHA256, staged as
-       tools/guard_v5_def010.py) and the runner (pin = compiled d9live.ToolPins[ToolRunner]), both from the release
-       candidate;
-     each must hash to its trusted pin.
+     - the 8 built executables from the build bin dir;
+     - the guard (staged as tools/guard_v5_def010.py), the runner and the startup barrier;
+     each must hash to what the build manifest recorded.
   2. stages exact copies into a NEW private run directory. It is built under a temporary name and renamed into place only
      when complete:
      - directories 0700, then 0500 for bin/ and tools/;
@@ -25,7 +22,7 @@ It then:
      checks the result with guard_config.check_runner_config against the staged guard bytes.
   4. writes a stamped PLAN.json binding:
      - the spec sha, the environment sha and its fingerprint, the namespace, step and stage;
-     - the release (candidate and GO hashes), the policy sha, the guard-config binding sha and the RUNNER.json sha;
+     - the build (id, manifest hash, revision), the policy sha, the guard-config binding sha and the RUNNER.json sha;
      - every staged file hash and mode;
      - the exact runner argv.
 Its status is PREPARED at most. execution_status is always NOT_EXECUTION_VERIFIED and fault_permitted is always false.
@@ -39,7 +36,7 @@ What a PREPARED plan does NOT prove (same-UID limits):
   exists, fault_permitted() refuses.
 
 guarded=True (P3C2, opt-in):
-- The pinned startup_barrier.py is staged (0400). Its pin is guard.barrier_sha256 in the APPROVED release candidate, i.e. the
+- The pinned startup_barrier.py is staged (0400). Its pin is guard.barrier_sha256 in the build manifest, i.e. the
   barrier bytes at the release revision.
 - config/BARRIER.json (0400) binds: the original experiment_argv; namespace, step and state_dir; the staged guard, runner
   and their pins; the bound thresholds, interval_s and consecutive; heartbeat_stale_s;
@@ -58,10 +55,10 @@ import stat
 import sys
 import tempfile
 
-from . import common, family_inputs, guard_config, release_proof, safety_policy, spec as specmod
+from . import build_manifest, common, family_inputs, guard_config, safety_policy, spec as specmod
 
 SCHEMA = common.schema('launch-plan')
-GUARD_REL = 'tools/' + os.path.basename(release_proof.GUARD_PY)   # tools/guard_v5_def010.py
+GUARD_REL = 'tools/' + os.path.basename(build_manifest.GUARD_PY)   # tools/guard_v5_def010.py
 EXE_MODE, PY_MODE, CFG_MODE, DIR_MODE, RO_DIR_MODE = 0o500, 0o400, 0o400, 0o700, 0o500
 NOT_EXECUTION_VERIFIED = guard_config.NOT_EXECUTION_VERIFIED
 GUARD_FIRST_FINDING = (
@@ -149,7 +146,7 @@ def _write_exact(path, data, mode):
 
 
 def _sha(b):
-    return release_proof._sha_bytes(b)
+    return build_manifest.sha_bytes(b)
 
 
 def prepare(spec, environment, release, policy, policy_store, stage, namespace, step, base_runner_config, tool_sources, run_dir,
@@ -157,7 +154,7 @@ def prepare(spec, environment, release, policy, policy_store, stage, namespace, 
     """Returns the plan dict: status PREPARED, or status REFUSED with reasons (and nothing staged).
 
     experiment (P3): {'tools': [ToolPins names], 'files': {name: source path}, 'argv': [...], 'env': {k: v}}. Tools are staged
-    against the release candidate's compiled d9live.ToolPins; files are run inputs bound by hash. argv/env may name executables
+    against the stage tools of the build manifest; files are run inputs bound by hash. argv/env may name executables
     and inputs only through tokens: {interpreter} {tool:NAME} {file:NAME} {bin:NAME} {bin_dir} {state} {run}. Any other
     absolute path in the rendered argv is refused. stop_paths: operator/global STOP latches (absolute) the barrier also honours.
     expected (F3): family_inputs.expected_episode(...); when given, the namespace and the rendered experiment (factory-run argv
@@ -186,20 +183,23 @@ def prepare(spec, environment, release, policy, policy_store, stage, namespace, 
     if binding['verdict'] != 'VERIFIED':
         return _refused(['guard configuration binding %s: %s' % (binding['verdict'], '; '.join(binding['reasons']))],
                         binding=binding)
-    cand = common.read_json(release['candidate_path'])
+    cand = common.read_json(release['manifest_path'])
     g = cand['guard']
-    if (g.get('pin_sha256'), g.get('guard_source')) != (release_proof.GUARD_V5_SHA256, release_proof.GUARD_PY):
-        return _refused(['the release guard %s (%s) is not the shipped guard v5 %s (%s)' % (
-            str(g.get('pin_sha256'))[:12], g.get('guard_source'), release_proof.GUARD_V5_SHA256[:12], release_proof.GUARD_PY)],
-            binding=binding)
+    try:
+        compiled = build_manifest.compiled_guard_pin()
+    except build_manifest.BuildRefused as e:
+        return _refused(['the compiled guard pin is unreadable: %s' % e], binding=binding)
+    if (g.get('pin_sha256'), g.get('guard_source')) != (compiled, build_manifest.GUARD_PY):
+        return _refused(['the build guard %s (%s) is not the guard the executables accept %s (%s)' % (
+            str(g.get('pin_sha256'))[:12], g.get('guard_source'), str(compiled)[:12], build_manifest.GUARD_PY)], binding=binding)
     exp_spec = experiment if isinstance(experiment, dict) else None
     if experiment is not None and exp_spec is None:
         return _refused(['experiment must be a dict'], binding=binding)
     if any(not (isinstance(p, str) and os.path.isabs(p)) for p in stop_paths):
         return _refused(['stop_paths must be absolute paths'], binding=binding)
     pins = {GUARD_REL: (tool_sources.get('guard'), g['pin_sha256'], PY_MODE),
-            'tools/runner.py': (tool_sources.get('runner'), g.get('runner_pin_sha256'), PY_MODE)}
-    for n in release_proof.V2_EXECUTABLES:
+            'tools/runner.py': (tool_sources.get('runner'), g.get('runner_sha256'), PY_MODE)}
+    for n in build_manifest.EXECUTABLES:
         pins['bin/' + n] = (os.path.join(release['bin_dir'], n), cand['binaries'][n]['sha256'], EXE_MODE)
     if guarded:
         pins['tools/startup_barrier.py'] = (tool_sources.get('barrier'), g.get('barrier_sha256'), PY_MODE)
@@ -209,7 +209,7 @@ def prepare(spec, environment, release, policy, policy_store, stage, namespace, 
             for name in exp_spec.get('tools') or []:
                 t = (cand.get('tools') or {}).get(name)
                 if not t or name in ('runner', 'guard'):
-                    raise PrepRefused('experiment tool %r is not a release ToolPins tool (runner/guard are staged already)' % name)
+                    raise PrepRefused('experiment tool %r is not a stage tool of the build (runner/guard are staged already)' % name)
                 tool_rel[name] = 'tools/' + os.path.basename(t['source'])
                 pins[tool_rel[name]] = (tool_sources.get(name), t['sha256'], PY_MODE)
             for name in sorted(exp_spec.get('files') or {}):
@@ -255,7 +255,7 @@ def prepare(spec, environment, release, policy, policy_store, stage, namespace, 
             subst = {'interpreter': interp['realpath'], 'run': target, 'state': fin('state'), 'bin_dir': fin('bin')}
             subst.update({'tool:' + n: fin(r) for n, r in tool_rel.items()})
             subst.update({'file:' + n: fin(r) for n, r in file_rel.items()})
-            subst.update({'bin:' + n: fin('bin/' + n) for n in release_proof.V2_EXECUTABLES})
+            subst.update({'bin:' + n: fin('bin/' + n) for n in build_manifest.EXECUTABLES})
 
             def render(v):
                 if not isinstance(v, str):
@@ -328,8 +328,8 @@ def prepare(spec, environment, release, policy, policy_store, stage, namespace, 
                 'binding': {'spec_sha256': specmod.spec_sha256(spec), 'experiment_id': spec['experiment_id'],
                             'environment_sha256': env_sha, 'fingerprint': safety_policy.fingerprint(environment),
                             'namespace': namespace, 'step': step, 'stage': stage},
-                'release': {'release_id': cand['release_id'], 'candidate_sha256': binding['release']['candidate_sha256'],
-                            'revision': cand['source']['revision'], 'assurance': binding['release'].get('assurance')},
+                'release': {'build_id': cand['build_id'], 'manifest_sha256': binding['build']['manifest_sha256'],
+                            'revision': cand['source']['revision'], 'modified': cand['source'].get('modified')},
                 'policy': dict(binding['policy']),
                 'guard_config': {'binding_sha256': binding['content_sha256'], 'thresholds_sha256': binding['thresholds_sha256'],
                                  'template_conflicts': binding['template_conflicts']},
@@ -428,9 +428,8 @@ def verify_boundary(plan_path, release, policy, environment, policy_store, stop_
     from the trusted verifiers at call time rather than from anything the plan claims. VERIFIED requires all of:
     - the plan: stamped, PREPARED, guarded (BARRIER_PREPARED), with an explicit experiment and no unstaged argv;
     - every staged file still hashes to the plan (verify_staged);
-    - the release artifact verifies again (separate human GO plus installed digests) and is the plan's candidate;
-    - guard_config.derive() again yields VERIFIED, i.e. the policy is still ADOPTED for this environment, with the same
-      thresholds; the staged RUNNER.json still matches that binding and the staged guard bytes;
+    - the build verifies again (installed digests) and is the plan's build manifest;
+    - guard_config.derive() again yields VERIFIED with the same policy and thresholds; the staged RUNNER.json still matches that binding and the staged guard bytes;
     - the environment record is the one the plan is bound to;
     - the interpreter still measures as the plan recorded;
     - no STOP latch exists (the plan's and the caller's).
@@ -459,19 +458,12 @@ def verify_boundary(plan_path, release, policy, environment, policy_store, stop_
     vs = verify_staged(plan)
     add('staged', not vs, '; '.join(vs) or 'every staged file hashes to the plan')
     try:
-        rv = release_proof.verify(release.get('candidate_path'), release.get('approved_root'), release.get('approval_rel'),
-                                  release.get('bin_dir'), environment=environment,
-                                  assurance=release.get('assurance', release_proof.ASSURANCE_INDEPENDENT))
+        rv = build_manifest.verify(release.get('manifest_path'), release.get('bin_dir'))
     except Exception as e:   # noqa: BLE001
-        rv = {'verdict': 'FAILED', 'candidate_sha256': None, 'checks': [{'id': 'release', 'status': 'FAILED', 'detail': str(e)}]}
-    add('release', rv['verdict'] == 'VERIFIED' and rv.get('candidate_sha256') == plan['release']['candidate_sha256'],
-        'release artifact %s, candidate %s (plan %s)' % (rv['verdict'], str(rv.get('candidate_sha256'))[:12],
-                                                         plan['release']['candidate_sha256'][:12]))
-    # the boundary requires the same assurance profile the plan was prepared under (a plan without one is INDEPENDENT_REBUILD)
-    want = ((plan['release'].get('assurance') or {}).get('required')) or release_proof.ASSURANCE_INDEPENDENT
-    got = release.get('assurance', release_proof.ASSURANCE_INDEPENDENT)
-    add('release_assurance', want == got and ((rv.get('assurance') or {}).get('achieved') is not None),
-        'release assurance %s (plan %s, achieved %s)' % (got, want, (rv.get('assurance') or {}).get('achieved')))
+        rv = {'verdict': 'FAILED', 'manifest_sha256': None, 'checks': [{'id': 'build', 'status': 'FAILED', 'detail': str(e)}]}
+    want = (plan.get('release') or {}).get('manifest_sha256')
+    add('build', rv['verdict'] == 'VERIFIED' and rv.get('manifest_sha256') == want,
+        'build %s, manifest %s (plan %s)' % (rv['verdict'], str(rv.get('manifest_sha256'))[:12], str(want)[:12]))
     b = plan['binding']
     add('environment', (environment or {}).get('content_sha256') == b['environment_sha256'] and common.verify_stamp(environment or {}),
         'environment record %s (plan %s)' % (str((environment or {}).get('content_sha256'))[:12], b['environment_sha256'][:12]))
@@ -498,19 +490,19 @@ def verify_boundary(plan_path, release, policy, environment, policy_store, stop_
         add('interpreter', False, str(e))
     try:   # the guard and the startup barrier read /proc: they only run on Linux, on the release architecture
         import platform
-        cand = common.read_json(release.get('candidate_path'))
+        cand = common.read_json(release.get('manifest_path'))
         tc = cand.get('toolchain') or {}
-        host = release_proof.host_goarch()
+        host = build_manifest.host_goarch()
         bad = []
         if platform.system() != 'Linux' or not os.path.isfile('/proc/self/stat'):
             bad.append('host is %s without Linux /proc: run the Factory inside a Linux host or VM' % platform.system())
         if tc.get('goos') != 'linux' or tc.get('goarch') != host:
-            bad.append('release is %s/%s, host is linux/%s' % (tc.get('goos'), tc.get('goarch'), host))
-        for n in release_proof.V2_EXECUTABLES:
-            arch, w = release_proof.elf_goarch(_safe_read(os.path.join(plan['run_dir'], 'bin', n))[:64])
+            bad.append('build is %s/%s, host is linux/%s' % (tc.get('goos'), tc.get('goarch'), host))
+        for n in build_manifest.EXECUTABLES:
+            arch, w = build_manifest.elf_goarch(_safe_read(os.path.join(plan['run_dir'], 'bin', n))[:64])
             if w or arch != host:
                 bad.append('bin/%s: %s' % (n, w or 'ELF %s, host %s' % (arch, host)))
-        add('platform', not bad, '; '.join(bad) or 'Linux /proc, release and staged ELF executables are %s' % host)
+        add('platform', not bad, '; '.join(bad) or 'Linux /proc, build and staged ELF executables are %s' % host)
     except (PrepRefused, OSError, ValueError, TypeError) as e:
         add('platform', False, 'platform could not be verified: %s' % e)
     latches = list(plan.get('stop_paths') or []) + list(stop_paths)

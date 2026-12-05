@@ -3,7 +3,7 @@ exact execution identity that will launch it, before any runner GO is written.
 
 It exists because four live attempts (2026-11-11) failed safely, after the GO, on prerequisites the offline gates never
 exercised:
-  1. conflicting MinIO image selectors       -> minio_env + executor_static_admission (the release's own v2-target runs
+  1. conflicting MinIO image selectors       -> minio_env + executor_static_admission (the release's own factory-target runs
                                                 the executor's liveworld StaticAdmission under the plan's exact env);
   2. no Docker access for the execution identity / image provenance
                                              -> execution_identity (docker image inspect with the provenance facts the
@@ -19,7 +19,7 @@ overall verdict is VERIFIED only when every check is VERIFIED.
 
 Read-only: it creates no Kubernetes object, deploys no world, injects nothing, consumes no seed, writes no runner GO and
 no approval record. Its only subprocesses are read-only: docker image inspect / docker exec ... ctr images ls, kind get
-kubeconfig / kind get nodes, kubectl get, pgrep, and the release's v2-target (stdout only). It does not replace the
+kubeconfig / kind get nodes, kubectl get, pgrep, and the release's factory-target (stdout only). It does not replace the
 runner's, guard's or executor's own runtime checks, which still run when the episode starts.
 """
 import argparse
@@ -32,16 +32,16 @@ import subprocess
 import sys
 import time
 
-from . import common, launch_prep, release_proof, safety_policy
+from . import build_manifest, cluster_capacity, common, launch_prep, safety_policy
 from . import store as store_mod
 
 SCHEMA = common.schema('factory-preflight')
 VERIFIED, REFUSED, NOT_VERIFIED = 'VERIFIED', 'REFUSED', 'NOT_VERIFIED'
 MINIO_CONTRACTS = ('', 'arena.minio-image.v1', 'arena.minio-image.v2')   # liveworld.MinIOImageForContract
 OCI_SOURCE = 'https://github.com/psekashyap/odys'      # liveworld.arenaRuntimeSourceRepository
-# the in-repo pilot authority used as the world judge for FACTORY worlds; only its judge path is used here
-DEFAULT_AUTHORITY = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'arena', 'cmd', 'v2-target',
-                                 'testdata', 'lr-d4-p14.BAD_DEPLOY.LOW.json')
+# the world judge: the in-repo judge template with the deployment the world was generated for (cluster_capacity: the
+# discovered capacity of the cluster); DEFAULT_AUTHORITY is the template itself, never used for a world
+DEFAULT_AUTHORITY = cluster_capacity.TEMPLATE
 SCAN_RE = re.compile(r"\[\s*'pgrep'\s*,\s*'-af'\s*,\s*'([^']+)'\s*\]")
 TIMEOUT_S = 120
 
@@ -79,21 +79,35 @@ def check_minio_env(rc, diagnostic_image):
 
 
 # ---------------------------------------------------------------- 1b. the executor's own static deploy admission
-def check_executor_static(rc, run_dir, episode_id, world_bundle_sha256, authority=DEFAULT_AUTHORITY, sh=_sh):
-    """Runs the staged release v2-target (stdout only) under the executor's exact environment: its production judge calls
+def world_authority(targets_path, out_dir):
+    """The judge authority for the world of targets_path: the template with that world's deployment (the cluster capacity
+    it was generated for, cluster_capacity.discover)."""
+    w = (common.read_json(targets_path).get('episode') or {}).get('world') or {}
+    return cluster_capacity.judge_authority({k: w[k] for k in ('cluster_cpu_milli', 'cluster_memory_mib', 'cluster_pods')}, out_dir)
+
+
+def check_executor_static(rc, run_dir, episode_id, world_bundle_sha256, authority=None, sh=_sh):
+    """Runs the staged factory-target (stdout only) under the executor's exact environment: its production judge calls
     liveworld EpisodeSpec.StaticAdmission (deployment-profile resolution incl. the MinIO selection, materialization and
-    the deploy plan), the same cluster-free code arena-ctl deploy runs before touching the cluster."""
-    v2t = os.path.join(run_dir, 'bin', 'v2-target')
+    the deploy plan), the same cluster-free code arena-ctl deploy runs before touching the cluster. authority None: the
+    judge authority of the staged world (world_authority)."""
+    v2t = os.path.join(run_dir, 'bin', 'factory-target')
     targets = os.path.join(run_dir, 'inputs', 'targets.json')
+    if authority is None and os.path.isfile(targets):
+        try:
+            authority = world_authority(targets, os.path.join(run_dir, 'state'))
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            return _check('executor_static_admission', NOT_VERIFIED, 'no judge authority for the staged world: %s' % e)
+    authority = authority or ''
     if not (os.path.isfile(v2t) and os.path.isfile(targets) and os.path.isfile(authority)):
-        return _check('executor_static_admission', NOT_VERIFIED, 'staged v2-target, targets.json or the judge authority is missing')
+        return _check('executor_static_admission', NOT_VERIFIED, 'staged factory-target, targets.json or the judge authority is missing')
     code, out, err = sh([v2t, '-authority', authority, '-world', targets, '-episode-id', episode_id], env=experiment_process_env(rc))
     if code != 0:
-        return _check('executor_static_admission', NOT_VERIFIED, 'v2-target exited %d: %s' % (code, err.strip()[:300]))
+        return _check('executor_static_admission', NOT_VERIFIED, 'factory-target exited %d: %s' % (code, err.strip()[:300]))
     try:
         o = json.loads(out)
     except ValueError:
-        return _check('executor_static_admission', NOT_VERIFIED, 'v2-target output is not JSON')
+        return _check('executor_static_admission', NOT_VERIFIED, 'factory-target output is not JSON')
     ev = {'verdict': o.get('verdict'), 'world_bundle_sha256': o.get('world_bundle_sha256'),
           'materialized_bundle_sha256': o.get('materialized_bundle_sha256'), 'authority_sha256': common.sha256_file(authority)}
     if o.get('verdict') == 'DEPLOY_STATIC_ADMISSION_REFUSED':
@@ -361,7 +375,7 @@ def check_namespace_absent(rc, sh=_sh):
 
 
 # ---------------------------------------------------------------- driver
-def run_preflight(plan_path, release, policy, environment, store_root, authority=DEFAULT_AUTHORITY, sh=_sh, kubectl=None,
+def run_preflight(plan_path, release, policy, environment, store_root, authority=None, sh=_sh, kubectl=None,
                   accept_balloon_risk=False, host=None):
     """The preflight record. Never raises for a failed check; every check reports VERIFIED / REFUSED / NOT_VERIFIED."""
     from . import factory_episode as fe, family_inputs as fi   # lazy: factory_episode calls this module
@@ -417,19 +431,16 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog='odys-factory factory-episode preflight')
     ap.add_argument('--store', required=True)
     ap.add_argument('--environment', required=True)
-    ap.add_argument('--policy', required=True)
-    ap.add_argument('--release-candidate', required=True)
-    ap.add_argument('--release-approval', required=True)
-    ap.add_argument('--bin-dir', required=True)
-    ap.add_argument('--release-assurance', choices=release_proof.ASSURANCE_PROFILES, default=release_proof.ASSURANCE_INDEPENDENT)
+    ap.add_argument('--policy', help='the safety policy file (default: the policy in force)')
+    ap.add_argument('--build-manifest', default=build_manifest.paths()['manifest'])
+    ap.add_argument('--bin-dir', default=build_manifest.paths()['bin'])
     ap.add_argument('--plan', required=True)
-    ap.add_argument('--authority', default=DEFAULT_AUTHORITY)
+    ap.add_argument('--authority', help='a judge authority (default: the one of the staged world)')
     ap.add_argument('--out')
     a = ap.parse_args(argv)
-    release = {'candidate_path': os.path.abspath(a.release_candidate), 'approved_root': os.path.abspath(a.store),
-               'approval_rel': a.release_approval, 'bin_dir': os.path.abspath(a.bin_dir), 'assurance': a.release_assurance}
-    rec = run_preflight(os.path.abspath(a.plan), release, common.read_json(a.policy), common.read_json(a.environment),
-                        os.path.abspath(a.store), authority=os.path.abspath(a.authority))
+    release = {'manifest_path': os.path.abspath(a.build_manifest), 'bin_dir': os.path.abspath(a.bin_dir)}
+    rec = run_preflight(os.path.abspath(a.plan), release, safety_policy.load(a.policy), common.read_json(a.environment),
+                        os.path.abspath(a.store), authority=os.path.abspath(a.authority) if a.authority else None)
     text = json.dumps(rec, indent=1, sort_keys=True, default=str)
     if a.out:
         common.write_once(a.out, rec, mode=0o444)

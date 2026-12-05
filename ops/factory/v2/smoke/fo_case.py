@@ -4,7 +4,7 @@ ledger-derived seeds, conformance table). f06_smoke.py is not edited: F06 runs t
 authorization); every other family runs through a private instance of the same reviewed bytes (adapters.family_core). F01-F04
 refuse with their authority / contract reason.
 
-  fo_case.py plan      --family Fxx [--release R] [--domain D] [--dry-run]   derive seed + target (v2-target), write the plan
+  fo_case.py plan      --family Fxx [--release R] [--domain D] [--dry-run]   derive seed + target (factory-target), write the plan
   fo_case.py preflight --plan DIR                                            read-only checks
   fo_case.py run       --dry-run (--plan DIR | --family Fxx ...)              print every command, env var and file of the case
   fo_case.py run       --live --authorization FILE --plan DIR                 (gated; never invoked by its author)
@@ -14,8 +14,9 @@ refuse with their authority / contract reason.
 Family-specific steps on top of the reviewed F06 step list: the queue-admission step after Q01 (F07 K0-K7, F08 R0-R5): F's
 contract-driven entry point (run_evaluator.py queue-admission, thresholds / windows from the frozen I4 contract; the V1
 lr_queue_effect_evidence.py never runs): MISSING / REFUSED / error HALT = V2 STOP written; FAIL is recorded and the case is FAILED; the provider opt-in in
-the Gate-A OPERATOR-GO (F07, F08, F09); the remediation expectation of the family (F05/F09 NOT_SUPPORTED; F07/F08 restart_workload,
-refused in mode true until the restart review record is present); the guard floor derived for the world (refused when different;
+the Gate-A OPERATOR-GO (F07, F08, F09: the provider actuator, no named operator); no executor remediation in any family case (the
+Python connector is the only executor; the episode recovers by restoration alone, as for F06); the sealed target-identity check
+of the families whose catalogued action would replace the target; the guard floor derived for the world (refused when different;
 F06 included). A dry run's preflight never execs into the kind nodes (docker).
 """
 import argparse
@@ -92,11 +93,8 @@ def live_class(mod, ad):
             lraw = m.enc(m.launch_config(p, receipt_sha=receipt_sha, attempt=self.ctx['attempt'], gate_result_sha=self.ctx['gate_result_sha']))
             self.write(sid, os.path.join(st, 'config', 'LAUNCH.json'), lraw)
             rc = m.episode_runner_config(p, m.sha_bytes(lraw), receipt_sha)
-            if rc['experiment_env'].get(m.REMEDIATION_ENV) != 'true' or rc['experiment_env'].get('ARENA_FACTORY_V4_CONTEXT') != '':
-                raise m.StepFailed('episode RUNNER.json does not carry %s=true with the production context cleared' % m.REMEDIATION_ENV)
-            want = adapters.CATALOGUES['v2']['version'] if ad.catalogue == 'v2' else None
-            if rc['experiment_env'].get(adapters.ENV_CATALOGUE) != want:
-                raise m.StepFailed('episode RUNNER.json %s=%r is not the plan catalogue %r' % (adapters.ENV_CATALOGUE, rc['experiment_env'].get(adapters.ENV_CATALOGUE), want))
+            if rc['experiment_env'].get(m.REMEDIATION_ENV) != '' or rc['experiment_env'].get('ARENA_FACTORY_V4_CONTEXT') != '':
+                raise m.StepFailed('episode RUNNER.json does not carry %s= (no executor remediation) with the production context cleared' % m.REMEDIATION_ENV)
             bad = adapters.guard_floor_problems(p, (('episode config/RUNNER.json', rc),))
             if bad:
                 raise m.StepFailed('%s: %s' % (sid, '; '.join(bad)))
@@ -104,16 +102,16 @@ def live_class(mod, ad):
             self.write(sid, os.path.join(st, 'config', 'RUNNER.json'), rraw)
             self.ctx['episode_rc_sha'] = m.sha_bytes(rraw)
             pre = 'V2-FO-%s-%s' % (ad.code, m.SLOT)
-            go = dict(m.gate_a_go(p, self.auth_sha, self.auth['operator'], self.ctx['episode_rc_sha']), step=pre + '-EPISODE',
+            go = dict(m.gate_a_go(p, self.auth_sha, self.auth.get('operator'), self.ctx['episode_rc_sha']), step=pre + '-EPISODE',
                       config_path=os.path.join(st, 'config', 'RUNNER.json'),
                       received_at=datetime.datetime.fromtimestamp(self.now(), datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
                       scope=pre + '-EPISODE: one stage under the named V2 smoke authorization; never retried')
             self.write(sid, os.path.join(st, 'config', 'OPERATOR-GO.json'), m.enc(go))
 
         def h_q01(self, sid):
-            """fo_case-owned Q01 (the reviewed f06_smoke h_q01 is not called: it runs v2-q01 with a V1 record): cmd/v2-q01 -contract
+            """fo_case-owned Q01 (the reviewed f06_smoke h_q01 is not called: it runs quiescence-eval with a V1 record): cmd/quiescence-eval -contract
             <frozen I4> -contract-sha256 <its scientific sha> -tolerances <the contract's compiled record>. Fail closed, never a V1
-            fallback: a release v2-q01 without -contract (2244f550623d / 938618dea665), a contract or record that is not the plan pin, or
+            fallback: a release quiescence-eval without -contract (2244f550623d / 938618dea665), a contract or record that is not the plan pin, or
             a V1 record HALTS (V2 STOP written: Q01_CONTRACT_UNSUPPORTED_BY_RELEASE / Q01_CONTRACT_* / Q01_V1_RECORD_GOVERNING)."""
             m, p = self.M, self.plan
             why = adapters.contract_q01_problems(p)
@@ -135,12 +133,12 @@ def live_class(mod, ad):
                 self.failed.append('%s: Q01 outcome %r (contract %s)' % (sid, v.get('outcome'), p['contract']['contract_id']))
 
         def h_target_identity(self, sid):
-            """First-case acceptance (catalogue v2) on the sealed stage: no TARGET_REPLACED, one target pod across the effect window.
+            """First-case acceptance (a target_identity family) on the sealed stage: no TARGET_REPLACED, one target pod across the effect window.
             Missing evidence FAILS the case (record-and-continue); a replaced target is INVALID and writes the V2 STOP. Never a retry."""
             why, rec, replaced = adapters.target_identity_problems(self.plan, ad.actuator)
             self.L.record('TARGET_IDENTITY', sid, problems=why, replaced=replaced, **rec)
-            if replaced:  # B-1 delta review MINOR-2: TARGET_REPLACED under observe-only is an integrity event (M-3: INVALID)
-                msg = '%s: INVALID: target replaced under observe-only catalogue v2 (integrity; M-3 INVALID / ClassPause): %s' % (sid, '; '.join(why))
+            if replaced:  # B-1 delta review MINOR-2: TARGET_REPLACED is an integrity event (M-3: INVALID)
+                msg = '%s: INVALID: target replaced (integrity; M-3 INVALID / ClassPause): %s' % (sid, '; '.join(why))
                 self.failed.append(msg)
                 self._write_v2_stop(msg)
             elif why:
@@ -194,8 +192,8 @@ def is_stop(reason):
     return reason.startswith('STOP:') or ': STOP: ' in reason
 
 
-F06_LIVE_REFUSAL = ('F06 runs live only through the reviewed driver f06_smoke.py run --live (e6e9d8b, sha256 %s; its authorization pins '
-                    'f06_smoke.py, not fo_case.py / adapters.py; review r1 MINOR-4)' % adapters.REVIEWED_CORE_SHA)
+F06_LIVE_REFUSAL = ('F06 runs live only through the driver f06_smoke.py run --live (not fo_case.py / adapters.py; '
+                    'review r1 MINOR-4)')
 
 
 def preflight_for(mod, mem_floor_gib=core.MEM_FLOOR_GIB):
@@ -225,10 +223,11 @@ def print_family(plan, out):
     w = out.write
     a = adapters.for_plan(plan)
     w('\n## FAMILY ADAPTER %s (%s / %s)\n' % (a.code, plan['actuator'], plan['family']))
-    w('  executor: %s\n' % ('the reviewed f06_smoke.py module itself (build_plan, LiveRun, authorization), sha256 %s' % adapters.REVIEWED_CORE_SHA if a.code == 'F06'
-                            else 'a private instance of the reviewed f06_smoke.py bytes (sha256 %s) with the family constants and wrapped builders; '
-                                 'FoLiveRun_%s = its LiveRun + queue admission + h_gate_result/h_episode_config/h_q01' % (adapters.REVIEWED_CORE_SHA, a.code)))
-    w('  release binding: V1 %s (template + Q01 record); V2 runtime + generator %s (world re-judged by the release v2-target)\n' % (a.binding, plan['revision']))
+    sha = core.sha_file(core.__file__)
+    w('  executor: %s\n' % ('the f06_smoke.py module itself (build_plan, LiveRun, authorization), sha256 %s' % sha if a.code == 'F06'
+                            else 'a private instance of the f06_smoke.py bytes (sha256 %s) with the family constants and wrapped builders; '
+                                 'FoLiveRun_%s = its LiveRun + queue admission + h_gate_result/h_episode_config/h_q01' % (sha, a.code)))
+    w('  release binding: V1 %s (template + Q01 record); V2 runtime + generator %s (world re-judged by the release factory-target)\n' % (a.binding, plan['revision']))
     w('  Q01 record: %s %s (%s; contract %s scientific %s; V1 reference %s, never governing)\n' % (
         plan['q01_tolerances']['path'], plan['q01_tolerances']['sha256'], a.q01()['short'], (plan.get('contract') or {}).get('path'),
         (plan.get('contract') or {}).get('scientific_sha256'), ((plan.get('v1_reference') or {}).get('q01') or {}).get('sha256')))
@@ -239,28 +238,15 @@ def print_family(plan, out):
     w('  target: %s slot %r kind %s%s; params %s\n' % (plan['target']['service'], plan['target'].get('slot', ''), a.target_kind,
                                                    (' topic %s' % plan['target'].get('topic')) if plan['target'].get('topic') else '', json.dumps(plan['params'])))
     fl = plan.get('guard_floor') or a.guard_floor_of(plan)
-    w('  guard floor: min_running_containers %d (%s; service_count %d MEASURED by v2-target + arena-traffic + arena-trace-sink; V1 template value %r; '
+    w('  guard floor: min_running_containers %d (%s; service_count %d MEASURED by factory-target + arena-traffic + arena-trace-sink; V1 template value %r; '
       'rule: lr-plan runtimeContainers / lr_image_preflight min_running_required; evidence %s)%s\n'
       % (fl['value'], fl['provenance'], fl['inputs']['service_count']['value'], fl['v1_template_value'], fl['evidence'],
          ' (F06: checked equal to the value the reviewed builder copies; a different value is refused)' if a.code == 'F06' else ' (applied to both RUNNER.json)'))
     po = plan.get('provider_opt_in')
-    w('  provider opt-in: %s\n' % (('IMPLEMENTED_UNVERIFIED %s; Gate-A OPERATOR-GO provider_actuator=%s provider_qualify_operator=%s; QUAL-DRIVER '
-                                   'provider_opt_in=true; the authorization must name provider_qualify_operator %s' % (po['actuator'], po['actuator'],
-                                   po['qualify_operator'], po['qualify_operator'])) if po else 'none (not a provider actuator)'))
-    rem = a.remediation
-    w('  remediation (FACTORY_AUTO_REMEDIATION=true): %s\n' % (('%s executed, SUCCEEDED rc 0' % rem['action']) if rem['execute'] else
-                                                              ('catalogue %s -> decision %s, outcome NO_ACTION expected' % (rem['action'], rem['reason']))))
-    rc = plan.get('remediation_catalogue') or {'version': adapters.CATALOGUES['v1']['version'], 'digest': plan['remediation_catalogue_digest'],
-                                                'checker': {'path': adapters.CATALOGUES['v1']['checker'][1], 'sha256': adapters.CATALOGUES['v1']['checker'][2]}}
-    w('  remediation catalogue: %s digest %s; R-REM-1 checker %s %s; E2 env %s; Gate-A env %s\n' % (rc['version'], rc['digest'], rc['checker']['path'],
-      rc['checker']['sha256'], json.dumps(rc.get('e2_env', {})), json.dumps(rc.get('gate_a_env', {}))))
-    mb = rc.get('mode_true_basis')
-    if mb:
-        w('  mode true admitted for %s only under catalogue v2 (refused under v1), on (a) %s %s (first line %r) and (b) the adoption GO %s '
-          '(%s, go %s, naming %s): %s; context only: %s\n' % (a.code, mb['required_review']['path'], mb['required_review']['sha256'], mb['required_review']['first_line'],
-                                                              mb['adoption_go']['path'], mb['adoption_go']['schema'], mb['adoption_go']['go'], mb['adoption_go']['record'],
-                                                              ('; '.join(mb['problems']) if mb['problems'] else 'present and valid'),
-                                                              '; '.join('%s %s' % (x['path'], x['pinned_sha256'][:8]) for x in mb['context'])))
+    w('  provider opt-in: %s\n' % (('IMPLEMENTED_UNVERIFIED %s; Gate-A OPERATOR-GO provider_actuator=%s; QUAL-DRIVER provider_opt_in=true '
+                                   '(no named operator)' % (po['actuator'], po['actuator'])) if po else 'none (not a provider actuator)'))
+    w('  remediation: none in the episode (%s=; the Python connector is the only executor; recovery by restoration alone)%s\n' % (
+        core.REMEDIATION_ENV, '; target identity checked on the sealed stage' if a.target_identity else ''))
     qa = plan.get('queue_admission')
     w('  queue admission: %s\n' % (('%s contract-driven %s (evaluator %s; contract %s); HALT on %s' % (
         qa['rules'], qa['entry']['path'], qa['entry']['evaluator_sha256'], (plan.get('contract') or {}).get('sha256', '<NONE: blocker>'),
@@ -272,13 +258,9 @@ def print_family(plan, out):
 
 
 def build(args):
-    """--catalogue may only name the adapter's own catalogue (B-1 delta review MINOR-4), checked here for every family, so the
-    adapter builds with its own and the keyword is passed only to a family build that takes it (C2: F06's reviewed path does not)."""
+    """The family adapter's build; --contract is passed only to a family build that takes it (C2: F06's reviewed path does not)."""
     ad = adapters.get(args.family)
-    cat = getattr(args, 'catalogue', None)
-    if cat not in (None, getattr(ad, 'catalogue', 'v1')):
-        raise core.Refused('--catalogue %s is not the %s adapter\'s own catalogue %s' % (cat, ad.code, getattr(ad, 'catalogue', 'v1')))
-    kw = {'catalogue': cat} if cat is not None and 'catalogue' in inspect.signature(ad.build).parameters else {}
+    kw = {}
     if getattr(args, 'contract', None) and 'contract' in inspect.signature(ad.build).parameters:
         kw['contract'] = args.contract
     return ad.build(release_root=os.path.join(core.RELEASE_ROOT, args.release), domain_path=args.domain, **kw)
@@ -303,7 +285,6 @@ def main(argv=None, out=sys.stdout):
         p.add_argument('--release', default=core.DEFAULT_RELEASE)
         p.add_argument('--domain', help='the ADOPTED v2-fo1 seed-domain record (without it: the candidate record; derive only, no claim)')
         p.add_argument('--dry-run', action='store_true')
-        p.add_argument('--catalogue', choices=sorted(adapters.CATALOGUES), help='remediation catalogue (default: the family\'s; F07/F08 need v2)')
         p.add_argument('--contract', help='the frozen I4 experiment contract (F07/F08: the contract-driven queue admission reads it)')
         p.add_argument('--mem-floor-gib', type=int, default=core.MEM_FLOOR_GIB)
         if name == 'run':

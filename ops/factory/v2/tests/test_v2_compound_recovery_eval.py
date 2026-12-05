@@ -8,7 +8,6 @@ Fixture provenance (tests/fixtures/compound_recovery_v1/PROVENANCE.json):
   F-ERROR-RATE; provider refs rewritten to the factory-run form target/<svc>); every phase, instant and verdict unchanged.
 - SYNTHETIC: a DERIVED fixture with one stated field edited to produce a negative case.
 """
-import copy
 import glob
 import json
 import os
@@ -19,7 +18,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-from v2 import campaign as cm, common, factory_cli as fc  # noqa: E402
+from v2 import common, factory_cli as fc  # noqa: E402
 from v2.evaluator import compound_recovery as cr, seal as sm  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -409,60 +408,23 @@ class Inconclusive(Base):
         self.assertNotEqual(res['verdict'], 'PASS')
 
 
-ADOPT = {'schema': 'odys.factory.v2.evaluator-adoption.v1', 'decision': 'ADOPT_EVALUATOR',
-         'contract_id': 'odys.factory.v2.compound-recovery.v1', 'approver': 'operator.test (SYNTHETIC)', 'approver_is_human': True,
-         'adopted_at': '2026-11-12T20:00:00Z', 'scenarios': [IC2, DC2, QW1]}
+class Credit(Base):
+    def test_there_is_no_adoption_gate(self):
+        # the recovery claim is the evaluator's own result: no operator adoption record is read or required
+        self.assertFalse(hasattr(cr, 'adoption_status'))
+        self.assertFalse(hasattr(cr, 'ADOPTION_RELPATH'))
 
-
-def adopt(store, **over):
-    doc = dict(ADOPT, contract_sha256=cr.CONTRACT_SHA256, module_sha256=cr.module_sha256(), contract_revision=cr.CONTRACT['contract_revision'],
-               seal_module_sha256=cr.seal_module_sha256())
-    doc.update(over)
-    os.makedirs(os.path.join(store, 'approved'), exist_ok=True)
-    with open(os.path.join(store, cr.ADOPTION_RELPATH), 'w') as f:
-        json.dump(doc, f)
-
-
-class Adoption(Base):
-    def test_fail_closed_without_a_valid_record(self):
-        store = os.path.join(self.root, 'store')
-        self.assertFalse(cr.adoption_status(None)['adopted'])
-        self.assertFalse(cr.adoption_status(store)['adopted'])
-        adopt(store)
-        self.assertTrue(cr.adoption_status(store)['adopted'], cr.adoption_status(store)['problems'])
-        for field, bad in (('approver_is_human', 'true'), ('approver_is_human', False), ('contract_sha256', 'a' * 64),
-                           ('module_sha256', 'b' * 64), ('decision', 'APPROVE_CAMPAIGN'), ('schema', 'x'), ('approver', ' '),
-                           ('adopted_at', 'soon'), ('scenarios', [DC2]), ('contract_id', 'odys.factory.v2.compound-recovery.v2')):
-            os.remove(os.path.join(store, cr.ADOPTION_RELPATH))
-            adopt(store, **{field: bad})
-            st = cr.adoption_status(store)
-            self.assertFalse(st['adopted'], field)
-            self.assertTrue(any(field in p for p in st['problems']), st['problems'])
-        os.remove(os.path.join(store, cr.ADOPTION_RELPATH))
-        os.makedirs(os.path.join(store, cr.ADOPTION_RELPATH))
-        self.assertFalse(cr.adoption_status(store)['adopted'])
-        os.rmdir(os.path.join(store, cr.ADOPTION_RELPATH))
-        real = os.path.join(self.root, 'elsewhere.json')
-        with open(real, 'w') as f:
-            json.dump(dict(ADOPT, contract_sha256=cr.CONTRACT_SHA256, module_sha256=cr.module_sha256()), f)
-        os.symlink(real, os.path.join(store, cr.ADOPTION_RELPATH))
-        self.assertFalse(cr.adoption_status(store)['adopted'], 'a symlinked record is refused')
-        os.remove(os.path.join(store, cr.ADOPTION_RELPATH))
-        with open(os.path.join(store, cr.ADOPTION_RELPATH), 'w') as f:
-            f.write('{not json')
-        self.assertFalse(cr.adoption_status(store)['adopted'])
-
-    def test_credit_needs_pass_and_adoption(self):
-        store = os.path.join(self.root, 'store')
+    def test_credit_is_the_evaluators_pass(self):
+        store = os.path.join(self.root, 'store')   # empty: nothing in the store is consulted
         sealed, ep = self.e4()
-        self.assertFalse(cr.credit(sealed, binding(DC2, sealed), store)['recovery_credited'], 'PASS without adoption is no claim')
-        adopt(store)
         c = cr.credit(sealed, binding(DC2, sealed), store)
         self.assertTrue(c['recovery_credited'], c['reason'])
+        self.assertNotIn('adoption', c)
+        self.assertTrue(cr.credit(sealed, binding(DC2, sealed), None)['recovery_credited'], 'no store needed')
         bad, _ = self.e4(lambda man, j: fault(man, 1).update(recovery_deferral='DEFERRED_CAUSE_NOT_REMOVED'))
-        self.assertFalse(cr.credit(bad, binding(DC2, bad), store)['recovery_credited'], 'adoption never credits a FAIL')
+        self.assertFalse(cr.credit(bad, binding(DC2, bad), store)['recovery_credited'], 'a FAIL is never credited')
         unsealed, _ = self.e4(seal=False)
-        self.assertFalse(cr.credit(unsealed, binding(DC2, unsealed), store)['recovery_credited'], 'adoption never credits an INCONCLUSIVE')
+        self.assertFalse(cr.credit(unsealed, binding(DC2, unsealed), store)['recovery_credited'], 'an INCONCLUSIVE is never credited')
 
     def test_the_module_never_writes_an_adoption(self):
         with open(cr.__file__) as f:
@@ -472,7 +434,7 @@ class Adoption(Base):
 
 
 class Wiring(Base):
-    """family_status and campaign.classify credit the v2 compounds only on PASS AND adoption; v1, IC-1 and families unchanged."""
+    """family_status credits the v2 compounds on the evaluator's PASS; v1, IC-1 and families unchanged."""
 
     def record(self, key, sealed, ep, steps, recovery='RECOVERED'):
         seed = None
@@ -506,7 +468,7 @@ class Wiring(Base):
         common.write_once(os.path.join(rd + '-lifecycle', 'EPISODE.json'), self.record(key, sealed, ep, steps, recovery))
         return sealed
 
-    def test_family_status_v2_needs_pass_and_adoption_and_v1_is_unchanged(self):
+    def test_family_status_v2_credits_the_evaluators_pass_and_v1_is_unchanged(self):
         store = os.path.join(self.root, 'store')
         dc2, ep_dc2 = self.e4()
         ic2, ep_ic2 = self.e3()
@@ -520,70 +482,17 @@ class Wiring(Base):
         self.store_run(store, 'IC-1', 'ep-ic1', dc2, self.steps('F03'))
         fams = ('DC-2v2', 'IC-2v2', 'QW-1v2', 'DC-2', 'IC-1')
         st = fc.family_status(store, fams)
-        self.assertEqual((st['DC-2v2']['live_episodes'], st['IC-2v2']['live_episodes']), ([], []), 'no adoption: nothing credited')
-        self.assertEqual(sorted(st['DC-2v2']['manifestation_only_episodes']), sorted([ep_dc2, 'ep-dc2v2-bad']))
-        self.assertEqual(st['DC-2v2']['compound_recovery']['episodes'][ep_dc2]['verdict'], 'PASS')
-        self.assertFalse(st['DC-2v2']['compound_recovery']['adopted'])
-        self.assertEqual(st['DC-2']['live_episodes'], ['ep-dc2v1'], 'v1 crediting is unchanged')
-        self.assertEqual(st['IC-1']['live_episodes'], ['ep-ic1'], 'IC-1 crediting is unchanged')
-        self.assertNotIn('compound_recovery', st['DC-2'])
-        adopt(store)
-        st = fc.family_status(store, fams)
         self.assertEqual(st['DC-2v2']['live_episodes'], [ep_dc2])
         self.assertEqual(st['IC-2v2']['live_episodes'], [ep_ic2])
-        self.assertEqual(st['DC-2v2']['manifestation_only_episodes'], ['ep-dc2v2-bad'], 'FAIL is never credited, adopted or not')
+        self.assertEqual(st['DC-2v2']['manifestation_only_episodes'], ['ep-dc2v2-bad'], 'FAIL is never credited')
+        self.assertEqual(st['DC-2v2']['compound_recovery']['episodes'][ep_dc2]['verdict'], 'PASS')
         self.assertEqual(st['DC-2v2']['compound_recovery']['episodes']['ep-dc2v2-bad']['verdict'], 'FAIL')
+        self.assertNotIn('adopted', st['DC-2v2']['compound_recovery'])
+        self.assertNotIn('adopted', st['DC-2v2']['compound_recovery']['episodes'][ep_dc2])
         self.assertEqual(st['QW-1v2']['live_episodes'], [])
-        self.assertEqual((st['DC-2']['live_episodes'], st['IC-1']['live_episodes']), (['ep-dc2v1'], ['ep-ic1']))
-
-    def test_campaign_classify_v2_needs_credit_and_v1_is_unchanged(self):
-        store = os.path.join(self.root, 'store')
-        sealed, ep = self.e4()
-        rec = self.record('DC-2v2', sealed, ep, self.steps('F03'))
-        res, why, _ = cm.classify(rec, store)
-        self.assertEqual(res, 'INCONCLUSIVE')
-        self.assertIn('not adopted', ' '.join(why))
-        self.assertEqual(cm.classify(rec)[0], 'INCONCLUSIVE', 'no store: adoption fails closed')
-        adopt(store)
-        self.assertEqual(cm.classify(rec, store)[0], 'PASS')
-        bad, ep_b = self.e4(lambda man, j: fault(man, 1).update(recovery_anchor='EFFECT_END'))
-        self.assertEqual(cm.classify(self.record('DC-2v2', bad, ep_b, self.steps('F03')), store)[0], 'INCONCLUSIVE')
-        # v1 / IC-1 / single family: the bare criterion decides, with or without a store, exactly as before
-        for key in ('DC-2', 'IC-1', 'IC-2', 'QW-1'):
-            v1 = self.record(key, {'status': 'NOT_SEALED'}, 'ep-x', self.steps('F03'))
-            self.assertEqual(cm.classify(v1)[0], 'PASS', key)
-            self.assertEqual(cm.classify(v1, store)[0], 'PASS', key)
-            self.assertEqual(cm.classify(dict(v1, verdict=dict(v1['verdict'], recovery='NOT_RECOVERED')))[0], 'INCONCLUSIVE', key)
-        single = {'experiment_id': 'odys-factory-5e5e0005-f01-f01-1', 'steps': [{'family': 'F01'}], 'cleanup': {'status': 'CLEAN'},
-                  'episode_result': {'result': 'VALID_EPISODE', 'fault_manifestation': 'OBSERVED'}, 'verdict': {'recovery': 'RECOVERED'}}
-        self.assertEqual(cm.classify(single)[0], 'PASS')
-        self.assertEqual(cm.classify(copy.deepcopy(single), store)[0], 'PASS')
-
-    def test_scorecard_reports_the_v2_recovery_claim_only_on_pass_and_adoption(self):
-        store = os.path.join(self.root, 'store')
-        sealed, ep = self.e4()
-        rec = self.record('DC-2v2', sealed, ep, self.steps('F03'))
-
-        def card(key, n):
-            out = os.path.join(self.root, 'card%d' % n)
-            os.makedirs(out)
-            # the prepared plan is the stage's own PLAN.json (factory_cli passes prepared['plan_path'] as the planned episode)
-            prepared = {'plan_path': os.path.join(os.path.dirname(sealed['stage_dir']), 'PLAN.json'), 'episode_id': ep,
-                        'plan_sha256': 'p' * 64,
-                        'selection': {'family': key, 'key': key.lower() + '.1', 'seed': 9, 'service_count': 17, 'explanation': 'x'}}
-            c = fc.scorecard(prepared, rec, out, store_root=store)
-            with open(os.path.join(out, 'SCORECARD.md')) as f:
-                return c, f.read()
-        c, md = card('DC-2v2', 1)
-        self.assertEqual((c['compound_recovery']['verdict'], c['compound_recovery']['recovery_credited']), ('PASS', False))
-        self.assertIn('recovery credited NO', md)
-        adopt(store)
-        c, md = card('DC-2v2', 2)
-        self.assertTrue(c['compound_recovery']['recovery_credited'], c['compound_recovery']['reason'])
-        self.assertIn('recovery credited YES', md)
-        c, md = card('DC-2', 3)
-        self.assertNotIn('compound_recovery', c, 'v1 scorecards are unchanged')
-        self.assertNotIn('Compound recovery', md)
+        self.assertEqual((st['DC-2']['live_episodes'], st['IC-1']['live_episodes']), (['ep-dc2v1'], ['ep-ic1']),
+                         'v1 and IC-1 crediting is unchanged')
+        self.assertNotIn('compound_recovery', st['DC-2'])
 
 
 class Review1(Base):
@@ -597,7 +506,6 @@ class Review1(Base):
         store = os.path.join(self.root, 'store')
         dc2, ep = self.e4()
         self.store_run(store, 'DC-2v2', ep, dc2, self.steps('F03'), recovery='NOT_RECOVERED')
-        adopt(store)
         st = fc.family_status(store, ('DC-2v2',))
         self.assertEqual(st['DC-2v2']['compound_recovery']['episodes'][ep]['recovery_credited'], True)
         self.assertEqual(st['DC-2v2']['live_episodes'], [], 'credited by the evaluator but the bare aggregate is NOT_RECOVERED')
@@ -606,14 +514,6 @@ class Review1(Base):
     # finding 2: total functions
     def test_malformed_inputs_never_raise(self):
         store = os.path.join(self.root, 'store')
-        for scen in ([1, 'a'], {k: 1 for k in (IC2, DC2, QW1)}, [IC2, DC2, QW1, DC2], [IC2, DC2, 3], 'V2', None, [[IC2], DC2, QW1]):
-            if os.path.lexists(os.path.join(store, cr.ADOPTION_RELPATH)):
-                os.remove(os.path.join(store, cr.ADOPTION_RELPATH))
-            adopt(store, scenarios=scen)
-            st = cr.adoption_status(store)
-            self.assertFalse(st['adopted'], scen)
-        for root in (7, ['x'], {'a': 1}, b'/tmp', ''):
-            self.assertFalse(cr.adoption_status(root)['adopted'])
         for rec in (None, 'x', [], {'steps': 'x'}, {'steps': [None, 'x', {'family': ['F01'], 'target': 'x'}]},
                     {'steps': [{'family': 'F03', 'target': {'selector': 'svc'}}]}, {'evidence': 'x'}, {'evidence': {'sealed': 'x'}},
                     {'evidence': {'sealed': ['x']}}, {'evidence': {'sealed': {'status': 'OK', 'stage_dir': 7, 'sha256': 1}}}):
@@ -630,8 +530,8 @@ class Review1(Base):
                 f.write(body)
             self.assertIsInstance(cr.binding_from_record('DC-2v2', {}, bad), dict)
         rec = self.record('DC-2v2', 'x', 'ep-x', self.steps('F03'))
-        self.assertEqual(cm.classify(rec, store)[0], 'INCONCLUSIVE')
-        self.assertEqual(cm.classify(dict(rec, steps='x'), store)[0], 'INCONCLUSIVE')
+        self.assertFalse(cr.credit_record('DC-2v2', rec, store)['recovery_credited'])
+        self.assertFalse(cr.credit_record('DC-2v2', dict(rec, steps='x'), store)['recovery_credited'])
 
     # finding 4: exactly the two member journals
     def test_extra_or_foreign_journals_fail(self):
@@ -744,7 +644,6 @@ class Review1(Base):
         self.assertVerdict(res, 'INCONCLUSIVE', 'CR-RECOVERY-B', 'E3_F01_CLEARED_AFTER_ESTABLISHED_EFFECT')
         self.assertTrue(res['out_of_contract'])
         store = os.path.join(self.root, 'store')
-        adopt(store)
         st = self.e3(m)[0]
         self.assertFalse(cr.credit(st, binding(IC2, st), store)['recovery_credited'])
 
@@ -784,23 +683,7 @@ class Review1(Base):
         res = self.verdict(self.e4(lambda man, j: j['F-ERROR-RATE'].update(removed_at=12345)), DC2)
         self.assertVerdict(res, 'INCONCLUSIVE', 'CR-TIMESTAMPS')
 
-    # findings 8 / 10: adoption path, seal binding, remediation pairing, distinct IC-2v2 services, no writer
-    def test_symlinked_approved_dir_and_seal_binding(self):
-        store = os.path.join(self.root, 'store')
-        adopt(os.path.join(self.root, 'other'))
-        os.makedirs(store)
-        os.symlink(os.path.join(self.root, 'other', 'approved'), os.path.join(store, 'approved'))
-        st = cr.adoption_status(store)
-        self.assertFalse(st['adopted'])
-        self.assertIn('symlinks are refused', ' '.join(st['problems']))
-        store2 = os.path.join(self.root, 'store2')
-        for over in ({'seal_module_sha256': 'c' * 64}, {'contract_revision': 'r0'},
-                     {'contract_sha256': '8566e165daa7d39a2fc00941f65677d913700f9be7248f24a3d96524d12934d9'}):
-            if os.path.lexists(os.path.join(store2, cr.ADOPTION_RELPATH)):
-                os.remove(os.path.join(store2, cr.ADOPTION_RELPATH))
-            adopt(store2, **over)
-            self.assertFalse(cr.adoption_status(store2)['adopted'], over)
-
+    # findings 8 / 10: remediation pairing, distinct IC-2v2 services, no writer
     def test_remediation_is_paired_by_fault_id(self):
         def rem(order):
             return {'faults': [{'fault_id': f, 'decision': {'target': t}} for f, t in order]}
@@ -818,21 +701,8 @@ class Review1(Base):
                                       refs=dict(REFS, **{'F-POD-CRASH': 'target/svc-009/b'})), QW1, svc_a='svc-009', svc_b='svc-009')
         self.assertVerdict(res, 'PASS')
 
-    def test_no_code_path_writes_the_adoption_record(self):
+    def test_the_evaluator_writes_nothing(self):
         import ast
-        repo = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..'))
-        name = os.path.basename(cr.ADOPTION_RELPATH)
-        refs = []
-        for root, dirs, files in os.walk(os.path.join(repo, 'ops')):
-            dirs[:] = [d for d in dirs if d not in ('.git', '__pycache__')]
-            for n in files:
-                if n.endswith('.py') and not n.startswith('test_'):
-                    p = os.path.join(root, n)
-                    with open(p, encoding='utf-8', errors='replace') as f:
-                        src = f.read()
-                    if name in src or 'ADOPTION_RELPATH' in src:
-                        refs.append(os.path.relpath(p, repo))
-        self.assertEqual(refs, ['ops/factory/v2/evaluator/compound_recovery.py'], 'only the evaluator names the adoption record')
         with open(cr.__file__) as f:
             tree = ast.parse(f.read())
         for node in ast.walk(tree):
@@ -896,7 +766,6 @@ class Review2(Base):
         self.assertVerdict(res, 'INCONCLUSIVE', 'CR-RECOVERY-B', 'E4_EFFECT_START_AFTER_POST_CAUSE_INSTANT')
         self.assertTrue(res['out_of_contract'])
         store = os.path.join(self.root, 'store')
-        adopt(store)
         st = self.e4(lambda man, j: self.kept_effect_end(man, j, False))[0]
         self.assertFalse(cr.credit(st, binding(DC2, st), store)['recovery_credited'], 'OUT_OF_CONTRACT is never credited')
 

@@ -2319,7 +2319,7 @@ def _tolerances(fam, req, checks, W, tel, MV, sk, identity, signer, freeze_at, u
 
 def validate_tolerances(t):
     """A Python mirror of q01.(Tolerances).Validate for the fields the compiler writes (the Go validator stays authoritative; a CLI
-    round-trip test runs the release v2-q01 binary when it is present). Signature fields are not checked here (UNSIGNED drafts)."""
+    round-trip test runs the release quiescence-eval binary when it is present). Signature fields are not checked here (UNSIGNED drafts)."""
     why = []
     tm, tel = t['timing'], t['telemetry']
     for k in ('min_baseline_seconds', 'min_pre_injection_seconds', 'pre_injection_seconds', 'min_effect_seconds', 'min_recovery_seconds',
@@ -2373,5 +2373,5 @@ def verify(rec):
 
 
 def tolerances_bytes(rec):
-    """Canonical bytes of the tolerances record as written for v2-q01 -tolerances (its sha256 is the contract pin)."""
+    """Canonical bytes of the tolerances record as written for quiescence-eval -tolerances (its sha256 is the contract pin)."""
     return (__import__('json').dumps(rec['tolerances'], indent=1, sort_keys=True) + '\n').encode()

@@ -12,7 +12,6 @@ import json
 import math
 import os
 import sys
-import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -214,9 +213,9 @@ class TestSharedWorlds(unittest.TestCase):
             for r in self.R[n].values():
                 gates(self, r)
                 self.assertEqual(r['produced_at'], W.world_profile(n)['produced_at'])
-                self.assertEqual([h['id'] for h in r['holds']], ['F04-EFFECT-STANDARD-ADOPTION'])
+                self.assertEqual(r['holds'], [])
                 if r['refusal']:
-                    self.assertTrue(all(h['id'] not in r['refusal']['reason'] for h in AD.holds))
+                    self.assertNotIn('F04-EFFECT-STANDARD-ADOPTION', r['refusal']['reason'])
                 else:
                     check_requirements(self, r, W.world_profile(n), W.world_measurement(n))
         self.assertEqual(got, EXP['shared'])
@@ -241,7 +240,7 @@ class TestSharedWorlds(unittest.TestCase):
         for s in r['signals']:
             self.assertIn(s['metric'], cat)
         self.assertNotIn('slot_op_rate_ratio', r['mechanism']['moves'])
-        self.assertEqual({x['class'] for x in r['safety_screens']}, {'SAFETY_CEILING', 'ADMISSION', 'QUIESCENCE', 'AUTHORIZATION'})
+        self.assertEqual({x['class'] for x in r['safety_screens']}, {'SAFETY_CEILING', 'ADMISSION', 'QUIESCENCE'})
 
     def test_mechanism_params_are_dated_measured_and_never_v1(self):
         for n in W.NAMES:
@@ -566,31 +565,16 @@ class TestHoldAndExecutor(unittest.TestCase):
             with self.assertRaises(f04.core.Refused) as cm:
                 call()
             self.assertIn('EXECUTOR', str(cm.exception))
-            self.assertIn('F04-EFFECT-STANDARD-ADOPTION', str(cm.exception))
+            self.assertNotIn('F04-EFFECT-STANDARD-ADOPTION', str(cm.exception))
 
-    def test_the_hold_is_enforced_at_authorization_only(self):
-        why = AD.hold_problems({})
-        self.assertEqual(len(why), 1)
-        self.assertTrue(why[0].startswith('AUTHORIZATION_REQUIRED: F04 hold F04-EFFECT-STANDARD-ADOPTION'))
-        self.assertIn('effect-standard adoption', why[0])
-        with self.assertRaises(f04.core.Refused) as cm:
-            AD.verify_authorization_extra({'family': 'F04', 'actuator': AD.actuator}, {'actuator': AD.actuator})
-        self.assertIn('AUTHORIZATION_REQUIRED: F04 hold F04-EFFECT-STANDARD-ADOPTION', str(cm.exception))
-        r = AD.requirements(*world('small'), policy=POLICY)          # planning is not refused by the hold
+    def test_no_hold_and_no_adoption_record(self):
+        # Rule 4: the F04 effect standard is no hold; no adoption record is read at planning or authorization (no
+        # verify_authorization_extra: the reviewed authorization binds the plan sha256, nothing family-specific)
+        self.assertFalse(hasattr(AD, 'holds') or hasattr(AD, 'hold_problems') or hasattr(f04, 'HOLDS') or hasattr(f04, 'HOLD_RECORD'))
+        self.assertFalse(hasattr(AD, 'verify_authorization_extra'))
+        r = AD.requirements(*world('small'), policy=POLICY)
         self.assertEqual(r['status'], 'REQUIREMENTS')
-        scr = [x for x in r['safety_screens'] if x['class'] == 'AUTHORIZATION']
-        self.assertEqual([(x['enforced_at'], x['ref']) for x in scr], [('LIVE_GATE', f04.HOLD_RECORD)])
-        with tempfile.TemporaryDirectory() as d:
-            rec = os.path.join(d, 'F04-EFFECT-STANDARD-ADOPTION.json')
-            with open(rec, 'w') as fh:
-                fh.write('{"adopted": "%s"}\n' % f04.MEASURES_ID)
-
-            class Lifted(f04.F04Adapter):
-                holds = (dict(f04.HOLDS[0], record=rec),)
-            ad = Lifted()
-            self.assertTrue(ad.hold_problems({'holds_lifted': {'F04-EFFECT-STANDARD-ADOPTION': {'path': rec, 'sha256': '0' * 64}}}))
-            self.assertEqual(ad.hold_problems({'holds_lifted': {'F04-EFFECT-STANDARD-ADOPTION':
-                                                                {'path': rec, 'sha256': f04.core.sha_file(rec)}}}), [])
+        self.assertEqual([x for x in r['safety_screens'] if x['class'] == 'AUTHORIZATION'], [])
 
 
 class TestCitations(unittest.TestCase):

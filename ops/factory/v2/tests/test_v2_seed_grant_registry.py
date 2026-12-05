@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 
-from v2 import admission, common, grants, registry, seeds, spec as specmod  # noqa: E402
+from v2 import common, grants, registry, seeds, spec as specmod  # noqa: E402
 import test_v2_core as core  # noqa: E402
 
 GEN = '0123456789abcdef0123456789abcdef01234567'
@@ -224,7 +224,6 @@ class TestLedger(Tmp):
                           rep['v1_seeds_checked']), (2, 2, 1, 2))
         lst = self.write('fb.json', json.dumps([{'start': 7, 'end': 9, 'basis': 'x'}]))
         self.assertEqual(seeds.load_forbidden(lst)['ranges'][0]['end'], 9)
-
 
 
 class TestOrdinals(Tmp):
@@ -474,53 +473,6 @@ class TestGrants(GrantBase):
         forged = dict(dr, status='ADOPTED')
         with self.assertRaisesRegex(grants.GrantRefused, 'DRAFT'):
             grants.adopt(forged, rv, out)
-
-    def test_adopt_write_once_0444_and_admission(self):
-        path = self.adopt()
-        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o444)
-        with self.assertRaisesRegex(grants.GrantRefused, 'write once'):
-            self.adopt()
-        L = self.ledger()
-        auth = grants.authorization_for(path, 'lr-d4-fo-p00', L)
-        self.assertEqual(auth['status'], 'ADOPTED', auth['problems'])
-        sp = self.cases[0]['_spec']
-        self.assertEqual(admission.check_authorization(sp, self.e, auth), [])
-        other = self.cases[1]['_spec']
-        self.assertTrue(admission.check_authorization(other, self.e, auth))    # another case's spec/seed
-        off = copy.deepcopy(sp)
-        off['factory_auto_remediation'] = False
-        why = admission.check_authorization(off, self.e, auth)
-        self.assertIn('authorization.scope.remediation_mode', [c['check'] for c in why])
-
-    def test_claim_consume_usage_and_refusals(self):
-        path = self.adopt()
-        L = self.ledger()
-        grants.claim(path, L, 'lr-d4-fo-p00')
-        s0 = self.cases[0]['seed']
-        grants.consume(path, L, s0, 'ep-1', 3600)
-        auth = grants.authorization_for(path, 'lr-d4-fo-p00', L)
-        self.assertEqual(auth['consumed_seeds'], [s0])
-        why = admission.check_authorization(self.cases[0]['_spec'], self.e, auth)
-        self.assertIn('INADMISSIBLE', [c['class'] for c in why])
-        grants.claim(path, L, 'lr-d4-fo-p01')
-        with self.assertRaisesRegex(grants.GrantRefused, 'wallclock'):
-            grants.consume(path, L, self.cases[1]['seed'], 'ep-2', 3601)
-        self.assertEqual(grants.check_usage(grants.load(path)[0], L, add_seeds=1), ['seeds 2 + 1 > max_seeds 2'])
-        with self.assertRaisesRegex(grants.GrantRefused, 'not in grant'):
-            grants.claim(path, L, 'lr-d4-fo-p02')
-        u = grants.usage(grants.load(path)[0], L)
-        self.assertEqual((u['seeds_claimed'], u['seeds_consumed'], u['wallclock_s']), (2, 1, 3600))
-
-    def test_tampered_grant_is_invalid(self):
-        path = self.adopt()
-        os.chmod(path, 0o644)
-        rec = rj(path)
-        rec['scope']['max_cases'] = rec['scope']['max_seeds'] = 99
-        wj(path, rec)
-        os.chmod(path, 0o444)
-        auth = grants.authorization_for(path, 'lr-d4-fo-p00')
-        self.assertEqual(auth['status'], 'INVALID')
-        self.assertTrue(admission.check_authorization(self.cases[0]['_spec'], self.e, auth))
 
     def test_delegation_changed_after_adopt_invalidates(self):
         path = self.adopt()

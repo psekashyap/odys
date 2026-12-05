@@ -164,7 +164,7 @@ class TestI2Gates(unittest.TestCase):
                 self.assertEqual(AD.i2_problems(r), [], (n, key))
                 self.assertEqual((r['family'], r['actuator'], r['name']), ('F01', 'F-POD-CRASH', 'POD_CRASH_RESTART'), n)
                 self.assertEqual(r['produced_at'], args(n)[0]['produced_at'], n)
-                self.assertEqual([h['id'] for h in r['holds']], ['F01-PV-F01V-1'], n)
+                self.assertEqual(r['holds'], [], n)
                 if r['status'] == 'REFUSED':
                     self.assertTrue(r['refusal']['numbers'], (n, key))      # quantified
                     self.assertFalse(r['refusal']['reason'].startswith('POLICY:'), (n, key))   # the retired prefix
@@ -601,7 +601,7 @@ class TestRecordShape(unittest.TestCase):
     def test_safety_screens(self):
         for n in ('v:small-gatea', 'small'):
             s = {x['id']: x for x in req(n)['safety_screens']}
-            self.assertEqual((s['F01-S-PV-F01V-1']['class'], s['F01-S-PV-F01V-1']['enforced_at']), ('AUTHORIZATION', 'LIVE_GATE'))
+            self.assertNotIn('F01-S-PV-F01V-1', s)             # Rule 4: no hold screen
             self.assertEqual(s['F01-S-POD-COUNT']['class'], 'SAFETY_CEILING')
 
     def test_input_problems_refuse_telemetry(self):
@@ -619,7 +619,7 @@ class TestRecordShape(unittest.TestCase):
             AD.requirements({'schema': 'x'})
 
 
-class TestHoldAtAuthorization(unittest.TestCase):
+class TestNoHold(unittest.TestCase):
     def test_no_planning_refusal_and_no_q01_text(self):
         self.assertIsNone(AD.refusal)
         self.assertFalse(hasattr(f01, 'NO_Q01'))          # neither imported nor used
@@ -630,13 +630,9 @@ class TestHoldAtAuthorization(unittest.TestCase):
                 self.assertNotIn('PV-F01V-1', r['refusal']['reason'])   # a hold never refuses
                 self.assertNotIn('AUTHORIZATION_REQUIRED', r['refusal']['reason'])
 
-    def test_pv_f01v_1_is_a_hold_enforced_at_authorization(self):
-        (h,) = AD.i2_identity()['holds']
-        self.assertEqual((h['id'], h['kind'], h['enforced_at']), ('F01-PV-F01V-1', 'authority', 'AUTHORIZATION'))
-        self.assertEqual(AD.holds[0]['record'], f01.f01v.record_path())
-        why = AD.hold_problems({})
-        self.assertTrue(why and all(x.startswith('AUTHORIZATION_REQUIRED') for x in why))
-        self.assertTrue(AD.hold_problems({'holds_lifted': {'F01-PV-F01V-1': {'path': f01.f01v.record_path(), 'sha256': '0' * 64}}}))
+    def test_pv_f01v_1_is_no_hold(self):
+        self.assertEqual(AD.i2_identity()['holds'], [])
+        self.assertFalse(hasattr(AD, 'holds') or hasattr(AD, 'hold_problems'))
 
     def test_live_path_refuses_with_its_own_reason(self):
         with self.assertRaises(base.core.Refused) as cm:

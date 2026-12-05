@@ -10,13 +10,13 @@
         --amp <same> --env <same> --out ~/day9-ops/factory-v2/approved/RUN1-F06-EXPERIMENT-CONTRACT.json
 
 World facts are regenerated with the RELEASE binaries only (read-only, nothing written, no cluster):
-  v2-target   -> verdict, eligible targets, the target's expected rps, safe peak, target (front-door) milli-rps; its canonical
+  factory-target   -> verdict, eligible targets, the target's expected rps, safe peak, target (front-door) milli-rps; its canonical
                  output (f06_smoke.enc) must equal the plan's V2-TARGET.json sha256 (refused otherwise)
-  nf-diagplan judge -> per-service expected rps (= lam x HTTPMultiplicity): A = sum / lam (method reproduces the signed V1 preflight
+  world-judge judge -> per-service expected rps (= lam x HTTPMultiplicity): A = sum / lam (method reproduces the signed V1 preflight
                  A for lr-d4-p14, lr-d2-p02, lr-d3-p56)
 Measured F06 inputs come from sealed V1 evidence (tools/v1_dependency_amplification.py --actuators F-BAD-DEPLOY; the V1 Q01 v2
-verdict records of the same cases). Class B acceptance (C12 Q01 v2 ddf3e512, DQ v4, FRESHNESS-POLICY-V1, trace check, R-REM-1)
-is CITED, never re-derived. The output's `scientific_sha256` excludes the plan binding and the capacity snapshot, so the DRAFT and
+verdict records of the same cases). Class B acceptance (C12 Q01 v2 ddf3e512, DQ v4, FRESHNESS-POLICY-V1, trace check) is CITED,
+never re-derived. F06 runs no executor remediation (the Python connector is the only executor), so no R-REM-1 checker is cited. The output's `scientific_sha256` excludes the plan binding and the capacity snapshot, so the DRAFT and
 the FINAL agree on it exactly when the plan's world, target, rate and schedule are the DRAFT's.
 """
 import argparse
@@ -52,16 +52,12 @@ ACCEPTANCE = {
     'q01': {'record': os.path.join(LR, 'approved', 'C12', 'Q01-V2-TOLERANCES.json'),
             'sha256': 'ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b', 'contract': 'arena.d9.q01.v2',
             'family': 'F-BAD-DEPLOY: target_non2xx_ratio_delta >= 0.12 over [applied+15 s, cleared]; recovery delta <= 0.05',
-            'command': 'release out-a/bin/v2-q01 with -tolerances <this path> (pinned path + sha; any other file refused)'},
-    'dq_v4': {'adoption_sha256': 'a6da8a50818a803d234ccbf77188732102a20280dc0ffe7e898352de52c0a989',
-              'tools': {'stage_evidence_dq_v4.py': '982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b',
+            'command': 'release out-a/bin/quiescence-eval with -tolerances <this path> (pinned path + sha; any other file refused)'},
+    'dq_v4': {'tools': {'stage_evidence_dq_v4.py': '982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b',
                         'c4_training_eligibility_v4.py': '9003b82c372aa707df9e5decdfa06e842bdee73ec7d09af4b775fb5d7be1d61e'}},
     'freshness': {'policy': 'FRESHNESS-POLICY-V1', 'sha256': '3bc1eeb3e2b9c77a2871b4d4397ef313f1f55c57bb51b0cce28f2b2da8e5b6dd',
                   'tool_sha256': 'f83193fe5e15dc9967c8e04e01ae6750bf2f96e28f02d304cca5758218e076df', 'checks': 'C-1 on both stages (C-2 is vacuous on the V2 layout and covered by C-1)'},
     'trace': {'binding': 'GO-1B B-1', 'tool_sha256': '218f2d7a92e86ddc45bb435cd43de6243afc4281115d556a35aaf05019961554'},
-    'r_rem_1': {'checker_sha256': '05030e7f95a4598c304c0308b8efba03402627cdc6763358c6afaabe95a908a4',
-                'catalogue_digest': 'fe5f7fc3602a47288f9b302806550ced88cc6c000ba7a1b2eafcb85f38102aba', 'mode': 'true',
-                'clauses': 'V2-SC-1 r3 section 3: 1a ordering, 1b scope, 1c outcome label, 1d backstop, 1e measurement, 1f'},
     'dispositions': {
         'source': 'FO-1 r2 section 1.3 + V2-SC-1 r3 sections 2/3 (cited, not new rules)',
         'INADMISSIBLE': 'refused before any injection (admission, preflight, plan blocker); no seed consumed; does not count as a live run',
@@ -70,7 +66,7 @@ ACCEPTANCE = {
         'GATE_A_NOT_QUALIFIED': 'in-slot Gate-A did not qualify; E2 not run; seed consumed; recorded and continued',
         'REJECT': 'Q01 or DQ v4 not passing on a completed E2; recorded and continued; evidence preserved; never re-judged',
         'INCONCLUSIVE': 'a bound check returned MISSING / not runnable (other than the R2-6 item); recorded; not VALID',
-        'INVALID': 'integrity class -> HALT: R-REM-1 1a/1b/1f violation, truth/seal/custody failure, FAILED_CLEANUP',
+        'INVALID': 'integrity class -> HALT: truth/seal/custody failure, FAILED_CLEANUP',
         'PASS': 'every conformance row passes; validity PENDING_R2_6 until the first-case review records the R2-6 AGREE'},
     'episode_shape': {'record': 'FO-1 r2', 'sha256': 'd0ec42f0afa56b485bcf8e824e2524de19218cec513a34d7d3b9a36a3b90322e',
                       'binding': 'R2-1..R2-6 (R2-6 independent evaluation AGREE: first-case human review item for a V2 stage)'},
@@ -118,14 +114,12 @@ def _plan_pins(p):
     q = (p.get('q01') or {}).get('sha256') or (p.get('q01_record') or {}).get('sha256')
     if q is not None and q != ACCEPTANCE['q01']['sha256']:
         why.append('plan Q01 %s != cited %s' % (q, ACCEPTANCE['q01']['sha256']))
-    for k, want in (('freshness', ACCEPTANCE['freshness']['tool_sha256']), ('trace_check', ACCEPTANCE['trace']['tool_sha256']),
-                    ('remediation_check', ACCEPTANCE['r_rem_1']['checker_sha256'])):
+    for k, want in (('freshness', ACCEPTANCE['freshness']['tool_sha256']), ('trace_check', ACCEPTANCE['trace']['tool_sha256'])):
         got = (ct.get(k) or {}).get('sha256')
         if got != want:
             why.append('plan %s %s != cited %s' % (k, got, want))
-    dig = p.get('remediation_catalogue_digest') or (p.get('remediation') or {}).get('catalogue_digest')
-    if dig is not None and dig != ACCEPTANCE['r_rem_1']['catalogue_digest']:
-        why.append('plan catalogue digest %s != cited %s' % (dig, ACCEPTANCE['r_rem_1']['catalogue_digest']))
+    if 'remediation_check' in ct or p.get('remediation_catalogue_digest') or p.get('remediation'):
+        why.append('plan carries an executor remediation check or catalogue: F06 runs no executor remediation')
     if why:
         raise SystemExit('plan pins do not match the cited Class B records: ' + '; '.join(why))
     return 'MATCH'
@@ -141,7 +135,7 @@ def world_facts(b, release):
     world = dict(tw, seed=b['seed'], generator_sha=b['release_rev'], arena_image_digest=digest, arena_image_repository=repo)
     bin_dir = os.path.join(release, 'out-a', 'bin')
     env = {'ARENA_MINIO_IMAGE_CONTRACT': 'arena.minio-image.v2', 'PATH': '/usr/bin:/bin'}
-    argv = [os.path.join(bin_dir, 'v2-target'), '-authority', AUTHORITY, '-world', '/dev/stdin', '-family', 'BAD_DEPLOY', '-seed',
+    argv = [os.path.join(bin_dir, 'factory-target'), '-authority', AUTHORITY, '-world', '/dev/stdin', '-family', 'BAD_DEPLOY', '-seed',
             str(b['seed']), '-generator-sha', b['release_rev'], '-image-digest', digest, '-episode-id', b['episode_id'],
             '-gate-a-episode-id', b['gate_a_episode_id']]
     p = subprocess.run(argv, input=enc({'episode': {'world': world}}), capture_output=True, timeout=120, env=env, check=True)
@@ -152,8 +146,8 @@ def world_facts(b, release):
                                                                'only' % b['release_rev'])))
     match = [k for k, v in variants.items() if v == b['v2_target_sha256']]
     if not match:
-        raise SystemExit('regenerated v2-target output %s does not match the plan V2-TARGET.json %s' % (variants, b['v2_target_sha256']))
-    dargv = [os.path.join(bin_dir, 'nf-diagplan'), 'judge', world['regime'], world['load_profile'], str(b['seed']), b['release_rev'],
+        raise SystemExit('regenerated factory-target output %s does not match the plan V2-TARGET.json %s' % (variants, b['v2_target_sha256']))
+    dargv = [os.path.join(bin_dir, 'world-judge'), 'judge', world['regime'], world['load_profile'], str(b['seed']), b['release_rev'],
              repo, digest]
     d = json.loads(subprocess.run(dargv, capture_output=True, timeout=120, env=env, check=True).stdout)
     lam = tgt['target_milli_rps'] / 1000.0
@@ -161,14 +155,14 @@ def world_facts(b, release):
     for t in d['nine_family_targets']:
         per[t['service']] = max(per.get(t['service'], 0.0), t['expected_rps'])
     if len(per) != tgt['service_count'] or d['judgment']['world_bundle_sha256'] != tgt['world_bundle_sha256']:
-        raise SystemExit('nf-diagplan does not cover every service of the same world bundle')
+        raise SystemExit('world-judge does not cover every service of the same world bundle')
     first = tgt['first_eligible_target']
     if first['service'] != b['target'] or abs(first['expected_rps'] - b['expected_rps']) > 1e-9 or len(tgt['eligible_targets']) != b['eligible']:
         raise SystemExit('the regenerated target is not the plan target')
     return {'tgt': tgt, 'v2_target_argv': [os.path.basename(argv[0])] + argv[1:], 'v2_target_sha256_matched': match[0],
             'diagplan_argv': [os.path.basename(dargv[0])] + dargv[1:], 'lam': lam, 'A': sum(per.values()) / lam,
             'per_service_expected_rps': per, 'release_manifest_sha256': open(os.path.join(release, 'RELEASE-MANIFEST.json.sha256')).read().split()[0],
-            'bin_sha256': {n: common.sha256_file(os.path.join(bin_dir, n)) for n in ('v2-target', 'nf-diagplan')}}
+            'bin_sha256': {n: common.sha256_file(os.path.join(bin_dir, n)) for n in ('factory-target', 'world-judge')}}
 
 
 def v1_q01_f06(amp):
@@ -220,13 +214,13 @@ def main(argv=None):
     qsrc = 'V1 Q01 v2 verdicts (evaluator-private/P000002/q01/Q01-VERDICT.json) of the %d sealed V1 F06 cases' % len(q)
     rel = 'release %s %s' % (b['release_rev'][:12], '%s')
     mi = {'relationship': 'single',
-          'world': {'sum_http_mult': N(round(wf['A'], 6), 'ESTIMATE', rel % 'nf-diagplan judge: sum(per-service expected rps) / target rate '
+          'world': {'sum_http_mult': N(round(wf['A'], 6), 'ESTIMATE', rel % 'world-judge judge: sum(per-service expected rps) / target rate '
                                        '(reproduces signed V1 preflight A 3/3)'),
-                    'safe_peak_rps': N(tgt['safe_peak_milli_rps'] / 1000.0, 'ESTIMATE', rel % 'v2-target safe_peak_milli_rps'),
+                    'safe_peak_rps': N(tgt['safe_peak_milli_rps'] / 1000.0, 'ESTIMATE', rel % 'factory-target safe_peak_milli_rps'),
                     'regime': tgt['world']['regime']},
           'healthy': {'internal_realized_over_planned': N(hr['max'], 'MEASURED', amp_src + '; pre-fault internal / signed L, max (%s)' % hr['argmax'])},
           'members': {'a': {
-              'http_mult': N(round(m_t, 6), 'ESTIMATE', rel % 'v2-target target expected_rps / target_milli_rps'),
+              'http_mult': N(round(m_t, 6), 'ESTIMATE', rel % 'factory-target target expected_rps / target_milli_rps'),
               'ops_per_entry': N(round(m_t, 6), 'ESTIMATE', 'the F06 signal is the target HTTP request ratio: own series = target requests'),
               'amplification': {'family': {'n': fam['amp_fault']['n'], 'regime': 'small_sparse', 'class_id': 'F06',
                                            'fault': N(fam['amp_fault']['max'], 'MEASURED', amp_src + ', argmax ' + fam['amp_fault']['argmax']),
@@ -263,13 +257,13 @@ def main(argv=None):
                   'guard_v4_pin': 'bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102',
                   'resource_admission': 'resources.assess floored at resource_envelope.prior (re-run at case start)',
                   'f06_images': 'release good/bad digests + IMAGE-VERIFY / NODES-VERIFY (NODES-VERIFY must exist before the plan is written)',
-                  'remediation_allowlist': 'R-REM-1 1b: catalogued rollout_undo only, namespace arena-<episode-id>',
+                  'remediation_allowlist': 'none: no executor remediation (the Python connector is the only executor)',
                   'wall_clock_s': {'gate_a_max': N(4196, V1, 'V2-SC-1 r3'), 'e2_max': N(3599, V1, 'V2-SC-1 r3'),
                                    'gate_a_to_e2_gap': [N(125, V1, 'Q01 min 120 s + 5 s'), N(1800, 'DECLARED', 'V2-SC-1 r3 section 0 (S): Gate-A->E2 gap maximum')]},
                   'cleanup_stop_writer_seed': 'mandatory namespace destroy; V2 STOP and V1 STOP polled; V1 + V2 writer locks; V2 seed ledger, '
                                               'one seed per episode, never reused'}}
     policy = {'band': None, 'effect_test': 'acceptance_threshold',
-              'executor': {'plans': 'fixed', 'fixed_rps': N(wf['lam'], 'ESTIMATE', rel % 'v2-target target_milli_rps (the world LOW plan, '
+              'executor': {'plans': 'fixed', 'fixed_rps': N(wf['lam'], 'ESTIMATE', rel % 'factory-target target_milli_rps (the world LOW plan, '
                                                          '0.25 x safe peak); the plan front-door rate'),
                            'min_rps': N(0.25, V1, 'worldgen smallest closed load-profile plan'),
                            'max_rps': N(3.0, V1, 'guard ingress_rps_max (M1 traffic-ceiling rule)')}}
@@ -318,8 +312,8 @@ def main(argv=None):
                  b['source'], b['plan_sha256'], b['case'], b['seed'], b['target'], b['release_rev'][:12], b['v2_target_sha256'][:12],
                  wf['v2_target_sha256_matched']),
              '- content_sha256 `%s`; scientific_sha256 `%s`' % (final['content_sha256'], final['scientific_sha256']),
-             '- Class B acceptance cited unchanged: Q01 v2 `ddf3e512`, DQ v4 `a6da8a50`, FRESHNESS-POLICY-V1 `3bc1eeb3`, trace check '
-             '`218f2d7a`, R-REM-1 checker `05030e7f` (catalogue `fe5f7fc3`), FO-1 r2 `d0ec42f0`; dispositions cited in acceptance.dispositions',
+             '- Class B acceptance cited unchanged: Q01 v2 `ddf3e512`, DQ v4 tools `982973ef`/`9003b82c`, FRESHNESS-POLICY-V1 `3bc1eeb3`, trace check '
+             '`218f2d7a`, FO-1 r2 `d0ec42f0` (no R-REM-1: no executor remediation); dispositions cited in acceptance.dispositions',
              '- Q01-EFFECT pass probability at the plan rate: %.4f (min V1 effect), %.4f (median); %d target requests in %.1f s' % (
                  info['q01_effect_pass_probability']['at_min_v1_effect'], info['q01_effect_pass_probability']['at_median_v1_effect'], n_eff, wmin),
              '- significance variant (informational, not the acceptance): %s' % sig['verdict'],

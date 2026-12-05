@@ -1,9 +1,9 @@
-"""P4 portability, adoption, topology and P3 corrections - OFFLINE ONLY.
+"""P4 portability, the operator store, topology and P3 corrections - OFFLINE ONLY.
 
 Everything here is a deterministic local fixture:
-- stores and policies are temporary directories, and the "human" GO and review are TEST-AUTHORED;
+- stores are temporary directories; the policy is the committed default;
 - hosts are simulated; executables, receipts, targets and executor records are SYNTHETIC;
-- the real launch_v2.py runs once against fake arena-gate / d8lv3-tool scripts.
+- the real launch_v2.py runs once against fake arena-gate / admit-tool scripts.
 No cluster, Docker engine or fault is involved. Nothing here is host, release or live evidence.
 
   python3 -I -B ops/factory/v2/tests/test_v2_p4_portability.py
@@ -23,8 +23,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 
-from v2 import (arena_episode as ae, common, discovery, doctor, family_inputs as fi, launch_prep as lp, release_proof as rp,  # noqa: E402
-                safety_policy, store, topology)
+from v2 import (arena_episode as ae, build_manifest as bm, common, discovery, doctor, family_inputs as fi,  # noqa: E402
+                store, topology)
+import build_fixture as bf  # noqa: E402
 import test_v2_core as core  # noqa: E402
 import test_v2_p3_execution as p3  # noqa: E402
 
@@ -52,100 +53,19 @@ class StoreFixture(unittest.TestCase):
                     os.chmod(os.path.join(d, f), 0o644)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def put(self, rel, text, mode=0o444):
-        p = os.path.join(self.root, rel)
-        with open(p, 'w') as f:
-            f.write(text)
-        os.chmod(p, mode)
-        return rel, common.sha256_file(p)
 
-    def adopt(self, env=None, edit=None, go_mode=0o444, review_text=None):
-        """The full proposal -> TEST-AUTHORED human GO -> adoption flow."""
-        prop = store.propose_policy(self.root, env or self.e, {'mem_total_gib': 64, 'disk_total_gib': 200})
-        rv, rvs = self.put('reports/REVIEW-policy.md', review_text or 'VERDICT: NO BLOCKER\ncandidate %s\n' % prop['candidate_sha256'])
-        ev, evs = self.put('reports/healthy-envelope.json', '{"guard_breaches": 0}')
-        go = common.read_json(prop['draft_go'])
-        go.pop('_DRAFT_NOTICE')
-        go.update(approved_by='operator (test fixture)', approved_at='2026-11-10T00:00:00Z', approver_is_human=True, channel='test')
-        go['decisions'].update(decision='ADOPT_SAFETY_POLICY', review={'path': rv, 'sha256': rvs},
-                               validation_evidence=[{'path': ev, 'sha256': evs}])
-        if edit:
-            edit(go)
-        gp = os.path.join(self.root, 'approved', 'GO-ADOPT-test.json')
-        with open(gp, 'w') as f:
-            json.dump(go, f)
-        os.chmod(gp, go_mode)
-        return prop, 'approved/GO-ADOPT-test.json'
-
-
-class StoreAndAdoptionTests(StoreFixture):
+class StoreTests(StoreFixture):
     def test_fresh_store_layout(self):
         self.assertEqual(store.problems(self.root), [])
         with self.assertRaises(store.StoreRefused):
             store.init(self.root, 'again')
-        os.chmod(os.path.join(self.root, 'approved'), 0o777)
+        sub = store.paths(self.root)[store.LAYOUT[0]]
+        os.chmod(sub, 0o777)
         self.assertTrue(any('group/other-writable' in w for w in store.problems(self.root)))
-        os.chmod(os.path.join(self.root, 'approved'), 0o700)
+        os.chmod(sub, 0o700)
         link = os.path.join(self.tmp, 'store-link')
         os.symlink(self.root, link)
         self.assertTrue(any('symlink' in w for w in store.problems(link)))
-
-    def test_proposal_is_not_adoption(self):
-        prop = store.propose_policy(self.root, self.e, {'mem_total_gib': 64})
-        cand = common.read_json(prop['candidate'])
-        self.assertEqual((cand['status'], cand['adoption']), ('CANDIDATE', None))
-        self.assertTrue(rp._unfilled()(common.read_json(prop['draft_go'])), 'the draft GO carries placeholders only a human fills')
-        self.assertTrue(safety_policy.live_admissible(cand, self.e, self.root))
-        cap = common.read_json(prop['capacity_report'])
-        self.assertEqual(cap['schema'], common.schema('capacity-report'))
-        self.assertIn(cap['recommended'], cap['feasible'] or [None])
-
-    def test_fresh_environment_adoption(self):
-        prop, go = self.adopt()
-        adopted, path = store.adopt_policy(self.root, prop['candidate'], go)
-        self.assertEqual(adopted['status'], 'ADOPTED')
-        self.assertEqual(safety_policy.live_admissible(adopted, self.e, self.root), [])
-        rec = common.read_json(os.path.join(self.root, adopted['adoption']['record']))
-        self.assertEqual(rec['go']['path'], go)
-        self.assertEqual(rec['candidate']['sha256'], prop['candidate_sha256'])
-        self.assertNotEqual(os.path.realpath(self.root), os.path.realpath(safety_policy.V2_ROOT), 'no ~/day9-ops dependency')
-
-    def test_go_refusals(self):
-        cases = {
-            'writable GO': dict(go_mode=0o644),
-            'placeholders': dict(edit=lambda g: g.update(approver_is_human='<OPERATOR: true>')),
-            'other candidate': dict(edit=lambda g: g['decisions'].update(policy_candidate_sha256='0' * 64)),
-            'wrong decision': dict(edit=lambda g: g['decisions'].update(decision='ADOPT_RELEASE')),
-            'no evidence': dict(edit=lambda g: g['decisions'].update(validation_evidence=[])),
-            'review without NO BLOCKER': dict(review_text='VERDICT: BLOCKER\n'),
-            'foreign fingerprint': dict(edit=lambda g: g['decisions'].update(environment=dict(g['decisions']['environment'], cluster_uid='x'))),
-            'caller boolean': dict(edit=lambda g: g.update(approver_is_human=False, safety_passed=True)),
-        }
-        for name, kw in cases.items():
-            self.tearDown()
-            self.setUp()
-            prop, go = self.adopt(**kw)
-            with self.assertRaises(store.StoreRefused, msg=name):
-                store.adopt_policy(self.root, prop['candidate'], go)
-
-    def test_foreign_stale_and_historical_policies_refused(self):
-        prop, go = self.adopt()
-        adopted, _ = store.adopt_policy(self.root, prop['candidate'], go)
-        other = env_with_uid('uid-other')
-        self.assertTrue(any('cluster_uid' in w for w in safety_policy.live_admissible(adopted, other, self.root)), 'wrong cluster UID')
-        stale = copy.deepcopy(adopted)
-        stale['limits']['guard']['ceilings']['ingress']['value'] = 2.5
-        self.assertTrue(safety_policy.live_admissible(stale, self.e, self.root), 'a policy changed after adoption is refused')
-        self.assertTrue(any('BY_REFERENCE' in w for w in safety_policy.live_admissible(
-            safety_policy.current_environment_policy(), self.e, self.root)), 'the historical r3 approval is never reused')
-        os.chmod(os.path.join(self.root, rec_path(adopted)), 0o644)
-        self.assertTrue(safety_policy.live_admissible(adopted, self.e, self.root))
-
-    def test_legacy_root_still_accepted_for_legacy_callers(self):
-        d = tempfile.mkdtemp(dir=self.tmp)
-        with mock.patch.object(safety_policy, 'V2_ROOT', d):
-            why = safety_policy.live_admissible(safety_policy.candidate_policy(self.e, {'mem_total_gib': 8}), self.e, d)
-        self.assertFalse(any('not a valid operator store' in w for w in why))
 
     def test_capacity_inadequate_resources(self):
         tiny = env_with_uid('uid-tiny', n_nodes=1)
@@ -156,10 +76,6 @@ class StoreAndAdoptionTests(StoreFixture):
         self.assertIsNone(cap['recommended'])
         self.assertIn('more CPU/memory', cap['advice'])
         self.assertTrue(all(r['shortfalls'] for r in cap['profiles']))
-
-
-def rec_path(adopted):
-    return adopted['adoption']['record']
 
 
 class HostAndArchitectureTests(unittest.TestCase):
@@ -194,10 +110,10 @@ class HostAndArchitectureTests(unittest.TestCase):
         self.assertEqual(doctor._image_checks(['busybox:1'], '/usr/bin/docker', 'PASS', run, 'arm64')[0]['status'], 'PASS')
 
     def test_elf_and_goarch(self):
-        self.assertEqual(rp.elf_goarch(p3.tlp.trp.synthetic_elf('x', 'arm64'))[0], 'arm64')
-        self.assertEqual(rp.elf_goarch(p3.tlp.trp.synthetic_elf('x', 'amd64'))[0], 'amd64')
-        self.assertIsNotNone(rp.elf_goarch(b'#!/bin/sh\n')[1])
-        self.assertEqual((rp.host_goarch('x86_64'), rp.host_goarch('aarch64'), rp.host_goarch('arm64'), rp.host_goarch('ppc64le')),
+        self.assertEqual(bm.elf_goarch(bf.synthetic_elf('x', 'arm64'))[0], 'arm64')
+        self.assertEqual(bm.elf_goarch(bf.synthetic_elf('x', 'amd64'))[0], 'amd64')
+        self.assertIsNotNone(bm.elf_goarch(b'#!/bin/sh\n')[1])
+        self.assertEqual((bm.host_goarch('x86_64'), bm.host_goarch('aarch64'), bm.host_goarch('arm64'), bm.host_goarch('ppc64le')),
                          ('amd64', 'arm64', 'arm64', None))
 
 
@@ -205,17 +121,14 @@ class BoundaryArchitectureTests(p3.P3Fixture):
     def test_wrong_architecture_fails_the_boundary(self):
         plan = self.prep()
         self.assertEqual(self.boundary(plan)['verdict'], 'VERIFIED')
-        other = 'arm64' if rp.host_goarch() == 'amd64' else 'amd64'
-        with mock.patch.object(rp, 'host_goarch', return_value=other):
+        other = 'arm64' if bm.host_goarch() == 'amd64' else 'amd64'
+        with mock.patch.object(bm, 'host_goarch', return_value=other):
             self.assertIn('platform', self.failed(self.boundary(plan)))
 
-    def test_candidate_refuses_wrong_format(self):
-        for v in ('a', 'b'):
-            self.fx._put(os.path.join(self.fx.work, 'release-' + v), 'arena-gate', b'#!/bin/sh\necho not-elf\n')
-        self.fx.write_summary(bins=dict(self.fx.bins, **{'arena-gate': hashlib.sha256(b'#!/bin/sh\necho not-elf\n').hexdigest()}))
-        with self.assertRaises(rp.ProofRefused) as e:
-            rp.candidate(self.fx.work, 'ODYS-V2-R2', 'release-engineer')
-        self.assertIn('linux ELF', str(e.exception))
+    def test_an_executable_that_is_not_an_elf_fails_the_boundary(self):
+        plan = self.prep()
+        with mock.patch.object(bm, 'elf_goarch', return_value=(None, 'not an ELF executable')):
+            self.assertIn('platform', self.failed(self.boundary(plan)))
 
 
 class TopologyTests(unittest.TestCase):
@@ -320,7 +233,7 @@ class F06ActuatorTests(unittest.TestCase):
         self.d = tempfile.mkdtemp()
         self.gate = b'#!/bin/sh\nprintf "%s\\n" "$@" > "$(dirname "$0")/../state/GATE-ARGV.txt"\n'
         self.admit = None
-        self.cand = {'binaries': {'arena-gate': {'sha256': hashlib.sha256(self.gate).hexdigest()}, 'd8lv3-tool': {'sha256': None}},
+        self.cand = {'binaries': {'arena-gate': {'sha256': hashlib.sha256(self.gate).hexdigest()}, 'admit-tool': {'sha256': None}},
                      'source': {'revision': 'a' * 40}, 'toolchain': {'go_version': 'go1.22.12'}}
         self.receipt = {'schema': fi.RECEIPT_SCHEMA, 'result': 'QUALIFIED', 'actuator_id': 'F-BAD-DEPLOY',
                         'params': [{'name': 'bad_variant', 'value': 1}, {'name': 'restore_on_recover', 'value': 1}],
@@ -365,13 +278,13 @@ class F06ActuatorTests(unittest.TestCase):
         d8 = '#!/bin/sh\necho \'{"result":"ADMITTED","receipts_qualified":["F-BAD-DEPLOY"],"receipts_rejected":[],' \
              '"scenario":{"id":"E2","faults":[{"fault_id":"F-BAD-DEPLOY","service":"svc-003","slot":"","params":' \
              '{"bad_variant":1,"restore_on_recover":1}}]},"world":{"bundle":"%s"}}\'\n' % ('b' * 64)
-        self.cand['binaries']['d8lv3-tool']['sha256'] = hashlib.sha256(d8.encode()).hexdigest()
+        self.cand['binaries']['admit-tool']['sha256'] = hashlib.sha256(d8.encode()).hexdigest()
         out = self.build()
         L = out['launch']
         run = out['run_dir']
         for sub in ('bin', 'inputs', 'state'):
             os.makedirs(os.path.join(run, sub))
-        for rel, data in (('bin/arena-gate', self.gate), ('bin/d8lv3-tool', d8.encode())):
+        for rel, data in (('bin/arena-gate', self.gate), ('bin/admit-tool', d8.encode())):
             with open(os.path.join(run, rel), 'wb') as f:
                 f.write(data)
             os.chmod(os.path.join(run, rel), 0o500)
@@ -379,7 +292,7 @@ class F06ActuatorTests(unittest.TestCase):
             if name != 'LAUNCH.json':
                 shutil.copyfile(src, os.path.join(run, 'inputs', name))
         self.assertEqual(L['receipts'][0]['source_path'], os.path.join(run, 'inputs', 'F-BAD-DEPLOY.json'))
-        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'day8eng/regress/cp-prep/tools/launch_v2.py'), out['launch_path']
+        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'tools/runner/launch_v2.py'), out['launch_path']
                             if 'launch_path' in out else os.path.join(self.d, 'run1-LAUNCH.json')], capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn('LAUNCH_V2_ADMITTED', p.stdout)

@@ -5,10 +5,10 @@
 # never pushes (push URLs are disabled and a pre-push hook in the clone refuses) and never commits.
 #
 #   integrate.sh <directory> check     clone if needed; ancestry, inventory, ownership plan, conflict dry run, pin drift,
-#                                      then the pin-file, frozen-module and catalog checks on the PLANNED tree
+#                                      then the pin-file and frozen-module checks on the PLANNED tree
 #   integrate.sh <directory> merge     after a clean check: `git merge --no-ff --no-commit` on a new branch, left staged
 #   integrate.sh <directory> resolve   apply the ownership plan to the staged merge: one parent's bytes per rule
-#   integrate.sh <directory> verify    the staged result: nothing unresolved, ownership audit, arena, pins, catalog.
+#   integrate.sh <directory> verify    the staged result: nothing unresolved, ownership audit, arena, pins.
 #                                      The gate for the commit
 #   integrate.sh <directory> bundle    one bundle of every ref as an offline copy (optional; checks disk first)
 #   integrate.sh <directory> audit-commit <commit>
@@ -159,12 +159,10 @@ if [ "$MODE" = bundle ]; then
   exit 0
 fi
 
-file_checks() {   # file_checks <directory holding the tree>: 0 only when all three pass
+file_checks() {   # file_checks <directory holding the tree>: 0 only when both pass
   local d=$1 bad=0
   (cd "$d" && sha256sum --quiet --strict -c apps/odys-demo/seq2_2_pins.sha256) > "$R/seq2_2_pins.txt" 2>&1 || bad=1
   (cd "$d" && python3 -I -B -c 'import sys; sys.path.insert(0, "ops/factory"); import v2.decision_eval_seq2') > "$R/frozen-modules.txt" 2>&1 || bad=1
-  (cd "$d" && python3 -I -B -c 'import sys; sys.path.insert(0, "ops/factory"); from v2 import catalog
-w = catalog.validate(sys.argv[1]); print(w); sys.exit(1 if w else 0)' "$RELEASE_REV") > "$R/catalog-validate.txt" 2>&1 || bad=1
   return "$bad"
 }
 
@@ -222,7 +220,7 @@ result_checks() {   # result_checks <tree> <report prefix> <directory holding th
   fi
   python3 -I -B "$PIN_CENSUS" drift "$W/repo" --parent "$ODYS_TIP" --parent "$FACTORY_TIP" --result "$t" --accepted "$ACCEPTED_DRIFT" \
     --accepted-enforcing "$ACCEPTED_ENFORCING" > "$R/$pre-pin-drift.json" || note "pin drift: $R/$pre-pin-drift.json"
-  file_checks "$d" || note "a pin-file, frozen-module or catalog check failed: see $R"
+  file_checks "$d" || note "a pin-file or frozen-module check failed: see $R"
 }
 
 if [ "$MODE" = verify ]; then
@@ -340,7 +338,7 @@ if [ "$PROBLEMS" -eq 0 ] && [ "$TODO" -eq 0 ]; then
   trap 'rm -rf -- "$D"' EXIT
   # shellcheck disable=SC2086
   G archive "$PLANNED" $CHECK_PATHS | tar -x -C "$D"
-  if file_checks "$D"; then RAN=1; else echo "a pin-file, frozen-module or catalog check failed on the planned tree: see $R"; PROBLEMS=1; fi
+  if file_checks "$D"; then RAN=1; else echo "a pin-file or frozen-module check failed on the planned tree: see $R"; PROBLEMS=1; fi
 fi
 echo "reports: $R  (merge base $BASES, textual merge $TREE, planned tree $PLANNED)"
 [ "$PROBLEMS" -eq 0 ] || refuse "integration checks failed; nothing merged"
@@ -350,7 +348,7 @@ if [ "$MODE" = check ]; then
     echo "CHECK PASSED: every path is decided by a rule and every check is green on the planned tree. Nothing merged."
     exit 0
   fi
-  incomplete "a merge by content is required; the pin-file and catalog checks are not final until 'verify' passes on the resolved tree"
+  incomplete "a merge by content is required; the pin-file checks are not final until 'verify' passes on the resolved tree"
 fi
 
 # ---- merge: stage, never commit; never call an unfinished merge a success

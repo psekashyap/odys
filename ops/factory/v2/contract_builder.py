@@ -263,18 +263,17 @@ def build(environment, profile, steps, measured_inputs, safety, policy=None, con
 
     # ---- safety ceilings (non-negotiable) and V2 planning parameters
     ceil = {}
-    # The reference ceilings are the current environment's guard v4 set. Only an ADOPTED policy record that passes
-    # safety_policy.live_admissible() for the given environment and store replaces them (review B-1: never caller-supplied
-    # numbers; a 'policy_ceilings' key is ignored).
+    # The reference ceilings are the current environment's guard v4 set. Only a valid safety policy record (the committed
+    # policy file, safety_policy.problems() empty) replaces them, never upward (review B-1: never caller-supplied numbers;
+    # a 'policy_ceilings' key is ignored).
     ceil_ref, spol = GUARD_V4_CEILINGS, safety.get('policy_record')
     if spol is not None:
         from . import safety_policy
-        # the policy is checked against THIS contract's environment (delta review D-M1), never a caller-supplied one
-        why = safety_policy.live_admissible(spol, environment, safety.get('store'))
+        why = safety_policy.problems(spol)
         if why:
-            raise ContractError('safety policy %s is not admissible: %s' % (spol.get('policy_id'), '; '.join(why)))
-        # until a release with matching compiled guard ceilings is bound, the runtime enforces guard v4: clamp (D-m1)
-        ceil_ref = {m: min(GUARD_V4_CEILINGS[m], v) for m, v in safety_policy.adopted_ceilings(spol).items()}
+            raise ContractError('safety policy %s is not usable: %s' % (spol.get('policy_id'), '; '.join(why)))
+        # the runtime enforces guard v4: clamp (D-m1)
+        ceil_ref = {m: min(GUARD_V4_CEILINGS[m], v) for m, v in safety_policy.ceilings(spol).items()}
     for m in GUARD_METRICS:
         c = (safety.get('ceilings') or {}).get(m)
         ceil[m] = _v(c, 'safety.ceilings.' + m)

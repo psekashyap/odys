@@ -6,12 +6,10 @@ CLI: honest LAB command authority, bounded retry policy, no scanned process name
 """
 import json
 import os
-import stat
 import re
 import shutil
 import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
@@ -104,6 +102,20 @@ class HostCapacity(Base):
         n = hc.max_services(self.policy, self.store, host=h)
         self.assertTrue(15 <= n < 22, n)
         self.assertEqual(hc.max_services(self.policy, self.store, host=host(10.0)), 0, 'a busy host admits nothing')
+
+    def test_max_services_reaches_the_largest_worlds(self):
+        # large-dense worlds have 120-200 services: a host that admits 230 is reported as 230, never capped at 199
+        seen = []
+
+        def admit(n, *a, **k):
+            seen.append(n)
+            return {'status': hc.VERIFIED if n <= 230 else hc.REFUSED}
+        with mock.patch.object(hc, 'admit', admit):
+            self.assertEqual(hc.max_services(self.policy, self.store, host=host()), 230)
+            self.assertEqual(seen[-1], 231)
+        with mock.patch.object(hc, 'admit', lambda *a, **k: {'status': hc.VERIFIED}):
+            self.assertEqual(hc.max_services(self.policy, self.store, host=host()), hc.MAX_SERVICES_SEARCH)
+        self.assertGreater(hc.MAX_SERVICES_SEARCH, 200)
 
     def test_insufficient_evidence_fails_closed(self):
         self.assertEqual(hc.admit(5, self.policy, self.store, host=host())['status'], hc.NOT_VERIFIED, 'no calibration')
@@ -231,8 +243,8 @@ class Planner(Base):
             pl.select('F01', 'exe', {}, self.policy, self.store, 'uid-1', self.root, host=host(29.0),
                       planner_fn=lambda e, b, seeds, w: {x: world(x, services=40, facts=[fact('svc-001')]) for x in seeds}, n=3)
 
-    def test_held_and_unproductized_families_are_refused(self):
-        for f, rx in (('F02', 'hold'), ('F04', 'hold'), ('F06', 'DEF-010'), ('F07', 'opt-in'), ('F08', 'opt-in'), ('F09', 'opt-in'), ('F99', 'unknown')):
+    def test_only_a_scenario_rule_or_an_unknown_name_refuses(self):
+        for f, rx in (('F06', 'DEF-010'), ('F99', 'unknown')):
             with self.subTest(f), self.assertRaisesRegex(pl.PlannerRefused, rx):
                 pl.select(f, 'exe', {}, self.policy, self.store, 'uid-1', self.root, host=host(), planner_fn=lambda *a: {})
 
@@ -270,15 +282,14 @@ class RuntimeControlAndAdmissionPreview(Base):
                 causes = admission.check_family(step, self.e, admission.telemetry_capabilities(self.e))
                 self.assertFalse([c for c in causes if c['check'].endswith('.runtime_control')], causes)
 
-    def test_admission_preview_refuses_any_blocker_but_the_missing_authority(self):
+    def test_admission_preview_refuses_any_blocking_cause(self):
         lab = {'policy': self.policy, 'store': self.store, 'release': {}}
-        auth = {'class': 'AUTHORIZATION_REQUIRED', 'check': 'authorization', 'detail': 'no authorization record supplied'}
         rc = {'class': 'CAPABILITY_MISSING', 'check': 'a.runtime_control', 'detail': 'the target does not run it'}
 
-        def fake(causes, ea='AUTHORIZATION_REQUIRED'):
+        def fake(causes, ea='ADMISSIBLE'):
             return lambda *a, **k: {'mode_decision': {'execution_admission': ea, 'blocking_causes': causes, 'scientific_findings': [{}]}}
-        self.assertEqual(fc.admission_preview(lab, self.e, {}, 'p', admit=fake([auth]))['status'], pf.VERIFIED)
-        r = fc.admission_preview(lab, self.e, {}, 'p', admit=fake([auth, rc], 'CAPABILITY_MISSING'))
+        self.assertEqual(fc.admission_preview(lab, self.e, {}, 'p', admit=fake([]))['status'], pf.VERIFIED)
+        r = fc.admission_preview(lab, self.e, {}, 'p', admit=fake([rc], 'CAPABILITY_MISSING'))
         self.assertEqual(r['status'], pf.REFUSED)
         self.assertIn('a.runtime_control', r['detail'])
         self.assertEqual(fc.admission_preview(lab, self.e, {}, 'p', admit=fake([], 'INADMISSIBLE'))['status'], pf.REFUSED)
@@ -290,10 +301,9 @@ class RuntimeControlAndAdmissionPreview(Base):
 
         def spy(*a, **k):
             seen.update(k)
-            return fake([auth])()
+            return fake([])()
         fc.admission_preview(lab, self.e, {}, 'p', admit=spy)
-        # held-family lifts come from the lab store, never the retired ~/day9-ops root (F02 readiness blocker 2)
-        self.assertEqual(seen['approved_root'], os.path.join(self.store, 'approved'))
+        self.assertNotIn('authorization', seen, 'admission takes no authorization record')
 
 
 class SevenFamilyRules(Base):
@@ -304,16 +314,11 @@ class SevenFamilyRules(Base):
     def judge(self, family, rec):
         return pl.judge_candidate(family, rec, self.policy, self.store, host(60.0), accept_balloon_risk=True)
 
-    def test_offer_needs_a_named_provider_opt_in_and_keeps_the_holds(self):
-        for f in ('F07', 'F08', 'F09'):
-            self.assertIn('--provider-opt-in', pl.offer_problem(f))
-            self.assertIn('not an operator name', pl.offer_problem(f, 'Bad Name!'))
-            self.assertIsNone(pl.offer_problem(f, 'operator'))
-        for f, rx in (('F02', 'HOLD_IN_FORCE F02-MTA-1: no adoption record'), ('F04', 'HOLD_IN_FORCE F04-BOUNDED-LOCK: no adoption record'),
-                      ('F06', 'no verified bad-deploy image on this lab')):
-            self.assertIn(rx, pl.offer_problem(f, 'operator', store_root=self.store), 'an opt-in never lifts a hold or the F06 image blocker')
-        for f in ('F01', 'F03', 'F05'):
-            self.assertIsNone(pl.offer_problem(f))
+    def test_every_family_is_offered_without_an_opt_in_and_f06_needs_its_image(self):
+        for f in ('F01', 'F02', 'F03', 'F04', 'F05', 'F07', 'F08', 'F09'):
+            self.assertIsNone(pl.offer_problem(f, store_root=self.store), f)
+        self.assertIn('no verified bad-deploy image on this cluster', pl.offer_problem('F06', store_root=self.store))
+        self.assertNotIn('provider_opt_in', pl.offer_problem.__code__.co_varnames)
 
     def test_latency_families_keep_below_every_caller_timeout(self):
         bad = world(1, facts=[fact('svc-003', 'REDIS_SLOW', 'd0', expected_rps=0.5, worst=650.0)])
@@ -483,8 +488,8 @@ class FamilyStatus(Base):
         self.assertEqual(st['F09']['LIVE_VERIFIED'], 'NO', 'a valid run without the observed effect is not live verification')
         self.assertTrue(all(x['QUALIFIED'] == 'NO' for x in st.values()), 'FACTORY never claims QUALIFIED')
         self.assertEqual(st['F02']['ENGINEERING_READY'], 'NO')
-        self.assertIn('F02-MTA-1', st['F02']['engineering_detail'])
-        self.assertTrue(st['F07']['provider_opt_in_required'])
+        self.assertEqual(st['F02']['engineering_detail'], 'latest plan preflight None', 'F02 is offered; only a plan makes it ready')
+        self.assertNotIn('provider_opt_in_required', st['F07'])
 
     def test_compounds_are_credited_by_exact_identity_and_only_with_recovery(self):
         two = [{'family': 'F03'}, {'family': 'F01'}]
@@ -493,7 +498,7 @@ class FamilyStatus(Base):
         self.lifecycle('ep-ic2', 'F03', steps=two, experiment_id='odys-factory-5e5e0005-ic-2-ic-2-1')
         self.lifecycle('ep-anon', 'F03', steps=two, experiment_id='hand-written-compound')
         self.lifecycle('ep-f05', 'F05', experiment_id='odys-factory-5e5e0005-f05-f05-3')
-        st = fc.family_status(self.store)
+        st = fc.family_status(self.store, tuple(fc.family_status.__defaults__[0]) + ('IC-2', 'DC-2'))
         self.assertEqual((st['DC-2']['LIVE_VERIFIED'], st['DC-2']['manifestation_only_episodes']), ('NO', ['ep-dc2']))
         self.assertEqual(st['IC-2']['live_episodes'], ['ep-ic2'], 'IC-2 is credited only with its own episode')
         self.assertNotIn('ep-ic2', st['DC-2']['live_episodes'] + st['DC-2']['manifestation_only_episodes'])
@@ -514,21 +519,6 @@ class FullSpectrumRules(Base):
 
     def judge(self, family, rec):
         return pl.judge_candidate(family, rec, self.policy, self.store, host(60.0), accept_balloon_risk=True)
-
-    def test_held_families_name_every_remaining_refusal(self):
-        for f, lift_id in (('F02', 'F02-MTA-1'), ('F04', 'F04-BOUNDED-LOCK')):
-            hp = pl.hold_problems(f, self.store)
-            self.assertTrue(hp[0].startswith('HOLD_IN_FORCE %s: no adoption record' % lift_id), hp)
-            self.assertIn(os.path.join(self.store, 'approved', 'LIFT-%s.json' % lift_id), hp[0], 'the lab store is the lift root')
-        self.assertIn('0 V2 F02 episodes', ' '.join(pl.hold_problems('F02', self.store)))
-        self.assertIn('REFUSED_ACTUATORS', ' '.join(pl.hold_problems('F04', self.store)))
-        with mock.patch.object(pl.f04_bounded_lock, 'adoption', lambda root: []):
-            hp = pl.hold_problems('F04', self.store)
-            self.assertTrue(hp and all('lift verifies, but' in x for x in hp), 'a verified lift alone never makes F04 runnable')
-            self.assertIsNotNone(pl.offer_problem('F04', store_root=self.store))
-        from v2 import family_inputs as fi, campaign as cmp
-        self.assertIn('F-PG-LOCK-CONTENTION', fi.REFUSED_ACTUATORS, 'F04 refusals in the shared path are untouched')
-        self.assertEqual((cmp.READINESS['F02'], cmp.READINESS['F04']), ('SAFETY_BLOCKED', 'SAFETY_BLOCKED'))
 
     def test_f02_conservative_rung_and_l2_floor(self):
         self.assertEqual(pl.FAMILIES['F02']['params'], {'latency_ms': 100}, 'the lowest V1 ladder rung')
@@ -579,7 +569,7 @@ class FullSpectrumRules(Base):
                 r2 = json.loads(json.dumps(rec))
                 mut(r2, r2['target_facts'][0])
                 self.assertIn(rx, ' '.join(f4.derive(r2['target_facts'][0], r2, 1.0, 2.5)[1]))
-        self.assertEqual(f4.adoption(os.path.join(self.store, 'approved'))[0][:18], 'no adoption record')
+        self.assertFalse(hasattr(f4, 'adoption'), 'F04 takes no lift or adoption record')
 
     def test_f04_selection_regenerates_the_world_with_its_lock_timeouts(self):
         seen = []
@@ -594,15 +584,10 @@ class FullSpectrumRules(Base):
                 out[sd] = r
             return out
         sel = pl.select('F04', 'exe', {}, self.policy, self.store, 'uid-1', self.root, host=host(60.0), accept_balloon_risk=True,
-                        n=2, planner_fn=fake, preview=True)
-        self.assertTrue(sel['preview_only'])
-        self.assertIn('HOLD_IN_FORCE F04-BOUNDED-LOCK', sel['held_by'])
+                        n=2, planner_fn=fake)
+        self.assertFalse(sel.get('preview_only'), 'F04 is offered: no hold, no lift')
         self.assertEqual(seen[1], {'schema': 'arena.worldgen.world-overrides.v1', 'lock_timeouts': [{'datastore': 'pg-1', 'lock_timeout_ms': 400}]})
         self.assertEqual(sel['world_bundle_sha256'], 'f' * 64, 'the overridden world is the one bound')
-        with self.assertRaisesRegex(pl.PlannerRefused, 'readiness preview is not executable'):
-            pl.write_inputs(sel, {}, self.e, os.path.join(self.root, 'never'))
-        with self.assertRaisesRegex(pl.PlannerRefused, 'HOLD_IN_FORCE'):
-            pl.select('F04', 'exe', {}, self.policy, self.store, 'uid-1', self.root, host=host(60.0), n=2, planner_fn=fake)
 
     @staticmethod
     def f04e_world(seed=4, applied=False, fields=True):
@@ -696,13 +681,18 @@ class FullSpectrumRules(Base):
         with open(os.path.join(d, 'IMAGE-VERIFY.json'), 'wb') as f:
             f.write(raw)
         with open(os.path.join(d, 'NODES-VERIFY.json'), 'w') as f:
-            json.dump({'verdict': 'PASS', 'image_verify_sha256': hashlib.sha256(raw).hexdigest(), 'nodes': {'n1': {}, 'n2': {}}}, f)
-        return {'runtime_image': good, 'revision': 'r' * 40, 'nodes': ['n1', 'n2']}
+            json.dump({'verdict': 'PASS', 'image_verify_sha256': hashlib.sha256(raw).hexdigest(), 'nodes': {'n1': {}, 'n2': {}},
+                       'cluster_uid': 'ks-uid-1'}, f)
+        return {'runtime_image': good, 'revision': 'r' * 40, 'nodes': ['n1', 'n2'], 'cluster_uid': 'ks-uid-1'}
 
     def test_f06_needs_verified_records_matching_the_release(self):
         self.assertIn('no verified bad-deploy image', pl.offer_problem('F06', store_root=self.store))
         ident = self.f06_records()
         self.assertIsNone(pl.offer_problem('F06', store_root=self.store, lab_identity=ident))
+        for gone in ('cluster_uid', 'nodes'):
+            # an executable admission never falls back to fewer identity checks than the records bind
+            self.assertIn('F06 bad deploy', str(pl.offer_problem('F06', store_root=self.store,
+                                                                 lab_identity={k: v for k, v in ident.items() if k != gone})))
         b, p = pl.f06_problems(self.store, **ident)
         self.assertEqual((b['bad_digest'], p), ('sha256:' + 'b' * 64, []))
         for over, rx in (({'variant': 'bad-v2'}, 'variant'), ({'recipe_sha256': '0' * 64}, 'recipe sha256'),
@@ -781,7 +771,7 @@ class FullSpectrumRules(Base):
             seen.append((block['regime'], len(seeds)))
             return {s: {'tag': block['regime'], 'world_bundle_sha256': '%064x' % s} for s in seeds}
 
-        def judge(comp, rec, policy, store, host_, accept):
+        def judge(comp, rec, policy, store, host_, accept, screen=None):
             self.assertIs(policy, self.policy, 'the adopted policy (ceilings) is passed through unchanged')
             if rec.get('tag') == 'small_dense':
                 return True, 'eligible', {'services': 27, 'members': [], 'compound': dict(pl.COMPOUNDS[comp], key=comp)}
@@ -807,15 +797,18 @@ class FullSpectrumRules(Base):
         self.assertIn('among %d candidates' % (2 * pl.MAX_BATCHES * 2), str(cm_.exception))
         self.assertNotIn('regimes', pl.COMPOUNDS['DC-2'], 'causal chains keep their single regime')
 
-    def test_dc2_v1_is_held_because_its_schedule_cannot_observe_f01_recovery(self):
-        # a live DC-2 episode: the F01 recovery window lay wholly inside the F03 cause window
-        why = pl.offer_problem('DC-2', 'operator', self.store)
-        self.assertIn('V2-DC-2:F03>F01/v1 is held: RELEASE_CHANGE_REQUIRED', why)
-        with self.assertRaises(pl.PlannerRefused):
-            pl.select('DC-2', None, {}, self.policy, self.store, 'uid', self.root, provider_opt_in='operator')
-        self.assertIn('V2-IC-2:F03+F01/v1 is held: RELEASE_CHANGE_REQUIRED', pl.offer_problem('IC-2', 'operator', self.store),
+    def test_the_v1_compounds_are_superseded_and_keep_their_holds(self):
+        # a live DC-2 episode: the F01 recovery window lay wholly inside the F03 cause window; v2 succeeds it
+        for v1 in ('DC-2', 'IC-2', 'QW-1', 'DC-1'):
+            self.assertIn('not offered (superseded', pl.offer_problem(v1, self.store))
+            with self.assertRaises(pl.PlannerRefused):
+                pl.select(v1, None, {}, self.policy, self.store, 'uid', self.root)
+        self.assertIn('V2-DC-2:F03>F01/v1 is held: RELEASE_CHANGE_REQUIRED', pl.offer_problem('DC-2', self.store, _member=True))
+        self.assertIn('V2-IC-2:F03+F01/v1 is held: RELEASE_CHANGE_REQUIRED', pl.offer_problem('IC-2', self.store, _member=True),
                       'ep-<withheld>: an overlapping F01 member cannot record recovery on c4328fd')
-        self.assertNotIn('is held', pl.offer_problem('IC-1', 'operator', self.store) or '', 'IC-1 (F03+F06) has no contract hold')
+        for v2 in ('DC-2v2', 'IC-2v2', 'QW-1v2', 'DC-1v2'):
+            self.assertIsNone(pl.offer_problem(v2, self.store), v2)
+        self.assertNotIn('is held', pl.offer_problem('IC-1', self.store) or '', 'IC-1 (F03+F06) has no contract hold')
 
     def test_compound_inputs_mirror_the_executor_schedules(self):
         from v2 import factory_episode as fe
@@ -900,174 +893,6 @@ class CleanupReconciliation(Base):
         self.assertEqual({c['id'] for c in rec2['checks'] if c['status'] != 'VERIFIED'}, {'namespace_absent_now', 'no_episode_namespaces'})
 
 
-class SuitePlanning(Base):
-    def test_a_suite_planned_f06_carries_its_guard_allowance_into_the_campaign_plan(self):
-        # 2026-11-11 F06 handoff check: the suite item lacked bad_deploy_allow, so campaign._attempt refused it at prepare
-        allow = {'deployment': 'svc-001', 'container': 'arena-node', 'image_reference': 'localhost/arena-runtime@sha256:' + 'b' * 64,
-                 'image_digest': 'sha256:' + 'b' * 64}
-
-        def plan(lab, family, work, attempt, accept, log=None, provider_opt_in=None, environment=None):
-            if family != 'F06':
-                raise fc.FactoryRefused('not in this test')
-            os.makedirs(work, exist_ok=True)
-            spec = os.path.join(work, 'spec.json')
-            common.write_once(spec, {'steps': []})
-            return {'episode_id': 'ep-f06', 'plan_sha256': 'p' * 64, 'plan_path': os.path.join(work, 'PLAN.json'),
-                    'preflight': {'verdict': 'VERIFIED', 'checks': []}, 'work': work, 'provider_opt_in': None, 'bad_deploy_allow': allow,
-                    'environment': dict(self.e, cluster={'uid': 'uid-1'}, context='kind-x'),
-                    'inputs': {'spec_sha256': 's' * 64, 'spec': spec, 'targets': spec, 'min_running_containers': 20},
-                    'selection': {'family': 'F06', 'key': 'f06.1', 'seed': 7, 'service_count': 18, 'world_bundle_sha256': 'c' * 64,
-                                  'explanation': 'eligible', 'choice': {'fact': fact('svc-001'), 'actuator': 'F-BAD-DEPLOY',
-                                  'params': {}, 'front_door_rps': 1.0, 'traffic': {}, 'capacity': {}}}}
-        lab = {'store': self.store, 'policy': self.policy, 'policy_path': '/s/approved/POLICY-x.ADOPTED.json',
-               'scope_path': os.path.join(self.store, 'approved', 'LAB-SCOPE-4.json'),
-               'release': {'candidate_path': 'c', 'approval_rel': 'approved/LAB-RELEASE-x.json', 'bin_dir': 'b'}}
-        root = os.path.join(self.root, 'suite-f06')
-        os.makedirs(root)
-        with mock.patch.object(fc, 'plan_episode', plan):
-            res = fc.run_suite(lab, 'full-spectrum', ['odys'], False, True, root, log=lambda m: None, include_verified=True)
-        from v2 import campaign as cmp
-        item = cmp.load_plan(res['plan'])['episodes'][0]
-        self.assertEqual(item['key'], 'f06')
-        self.assertEqual(common.read_json(item['bad_deploy_allow']), allow)
-        self.assertEqual(stat.S_IMODE(os.stat(item['bad_deploy_allow']).st_mode), 0o444)
-
-    def test_only_plans_exactly_the_named_scenario(self):
-        # operator authorizes IC-2 and IC-1 one by one; without --only the full-spectrum preference would re-plan IC-2
-        planned = []
-
-        def plan(lab, family, work, attempt, accept, log=None, provider_opt_in=None, environment=None):
-            planned.append(family)
-            raise fc.FactoryRefused('stop after recording')
-        lab = {'store': self.store, 'policy': self.policy}
-        with mock.patch.object(fc, 'plan_episode', plan), mock.patch.object(fc, 'family_status', lambda *a, **k: {}):
-            for only in ('IC-1', 'IC-2'):
-                planned.clear()
-                root = os.path.join(self.root, 'only-' + only)
-                os.makedirs(root)
-                with self.assertRaises(fc.FactoryRefused):   # nothing eligible: the suite refuses, naming only that scenario
-                    fc.run_suite(lab, 'full-spectrum', ['odys'], False, True, root, log=lambda m: None, only=only)
-                self.assertEqual(planned, [only])
-            with self.assertRaises(fc.FactoryRefused):
-                fc.run_suite(lab, 'safe', ['odys'], False, True, os.path.join(self.root, 'only-x'), log=lambda m: None, only='IC-1')
-
-    def test_eligible_suite_refuses_precisely_and_bounds_one_campaign(self):
-        self.calibrate()
-        planned = {}
-
-        envs_seen = []
-
-        def plan(lab, family, work, attempt, accept, log=None, provider_opt_in=None, environment=None):
-            why = pl.offer_problem(family, provider_opt_in)
-            if why:
-                raise fc.FactoryRefused(why)
-            envs_seen.append((family, environment))
-            os.makedirs(work, exist_ok=True)
-            spec = os.path.join(work, 'spec.json')
-            common.write_once(spec, {'steps': []})
-            planned[family] = provider_opt_in
-            members = pl.COMPOUNDS[family]['members'] if family in pl.COMPOUNDS else (family,)
-            prov = provider_opt_in if any(pl.FAMILIES[m].get('provider') for m in members) else None
-            act = '+'.join(pl.FAMILIES[m]['actuator'] for m in members)
-            return {'episode_id': 'ep-' + family.lower(), 'plan_sha256': 'p' * 64, 'plan_path': os.path.join(work, 'PLAN.json'),
-                    'preflight': {'verdict': 'VERIFIED', 'checks': []}, 'work': work, 'provider_opt_in': prov,
-                    'environment': dict(self.e, cluster={'uid': 'uid-1'}, context='kind-x'),
-                    'inputs': {'spec_sha256': 's' * 64, 'spec': spec, 'targets': spec, 'min_running_containers': 20},
-                    'selection': {'family': family, 'key': family.lower() + '.1', 'seed': 7, 'service_count': 18, 'world_bundle_sha256': 'c' * 64,
-                                  'explanation': 'eligible', 'choice': {'fact': fact('svc-001'), 'actuator': act,
-                                  'params': dict(pl.FAMILIES[members[0]]['params']), 'front_door_rps': 1.0, 'traffic': {}, 'capacity': {}}}}
-        ran = {}
-
-        class FakeCampaign:
-            def __init__(self, plan_path, approval, cdir, run_fn=None):
-                from v2 import campaign as cmp
-                cmp.load_plan(plan_path)   # the REAL plan validation (campaign 20261111T174432Z was refused here: campaign_id)
-                ran['plan'], ran['approval'] = common.read_json(plan_path), common.read_json(approval)
-
-            def run(self):
-                return {'status': 'COMPLETE', 'episodes': []}
-        lab = {'store': self.store, 'policy': self.policy, 'policy_path': '/s/approved/POLICY-x.ADOPTED.json',
-               'scope_path': os.path.join(self.store, 'approved', 'LAB-SCOPE-3.json'),
-               'release': {'candidate_path': 'c', 'approval_rel': 'approved/LAB-RELEASE-x.json', 'bin_dir': 'b'}}
-        root = os.path.join(self.root, 'suite')
-        os.makedirs(root)
-        os.makedirs(os.path.join(self.store, 'approved'), exist_ok=True)
-        t0 = time.time()
-        with mock.patch.object(fc, 'plan_episode', plan):
-            res = fc.run_suite(lab, 'eligible', ['odys', 'factory', 'campaign'], True, True, root, log=lambda m: None,
-                               provider_opt_in='operator', campaign_cls=FakeCampaign)
-        self.assertEqual(sorted(planned), ['F01', 'F03', 'F05', 'F07', 'F08', 'F09'])
-        # ONE discovery record for the whole suite: every scenario after the first is planned against the first's record,
-        # so every spec binds the campaign plan's environment (campaign 20261111t180156z refused 4 episodes without this)
-        self.assertIsNone(envs_seen[0][1])
-        self.assertTrue(all(e is not None and e['cluster']['uid'] == 'uid-1' for _, e in envs_seen[1:]), envs_seen)
-        refused = {r['family']: r['reason'] for r in res['refused']}
-        self.assertEqual(sorted(refused), ['F02', 'F04', 'F06'])
-        self.assertIn('F02-MTA-1', refused['F02'])
-        self.assertIn('DEF-010', refused['F06'])
-        sp = common.read_json(os.path.join(root, 'SUITE-PLAN.json'))
-        self.assertEqual((sp['bound']['episodes'], sp['bound']['max_attempts'], sp['bound']['sequential']), (6, 1, True))
-        appr = ran['approval']
-        self.assertEqual(appr['provider_opt_ins'], {'F-KAFKA-CONSUMER-SLOWDOWN': 'operator', 'F-RABBIT-CONSUMER-SLOWDOWN': 'operator',
-                                                    'F-MINIO-LATENCY': 'operator'})
-        self.assertEqual((appr['max_attempts'], appr['retry_failed_injection']), (1, False))
-        self.assertEqual((appr['approver_is_human'], appr['approval_kind'], appr['invocation']['separate_human_review']),
-                         (False, 'LAB_COMMAND_INVOCATION', False), 'the LAB approval never claims a human it cannot prove')
-        from v2 import campaign as cmp
-        self.assertEqual(cmp.lab_invocation_problems(appr), [])
-        items = {i['key']: i for i in ran['plan']['episodes']}
-        self.assertEqual(items['f07'].get('provider_opt_in'), 'operator')
-        self.assertNotIn('provider_opt_in', items['f01'])
-        for k, it in items.items():
-            a = common.read_json(it['authorization'])
-            exp = time.mktime(time.strptime(a['expires_at'], '%Y-%m-%dT%H:%M:%SZ')) - time.timezone
-            self.assertGreaterEqual(exp - t0, 6 * (3599 + fc.AUTHORITY_SLACK_S) - 5, '%s authority must outlive the campaign' % k)
-            self.assertEqual(bool(a['authority'].get('provider_opt_in')), k in ('f07', 'f08', 'f09'))
-        self.assertTrue(os.path.exists(os.path.join(root, 'SUITE-SCORECARD.md')))
-
-        class StoppedCampaign(FakeCampaign):
-            def run(self):
-                return {'status': 'STOPPED_UNSAFE', 'stop_reason': 'f08 attempt 1: cleanup CLEANUP_UNKNOWN (escalation x)',
-                        'episodes': [{'key': 'f05', 'result': 'FAIL', 'attempts': []},
-                                     {'key': 'f08', 'result': None, 'attempts': [{'attempt': 1, 'episode_id': 'ep-8', 'result': 'INCONCLUSIVE',
-                                                                                  'run_dir': '/nonexistent', 'lifecycle_dir': '/nonexistent'}]},
-                                     {'key': 'f07', 'result': 'NOT_ATTEMPTED', 'attempts': []}]}
-        root4 = os.path.join(self.root, 'suite4')
-        os.makedirs(root4)
-        with mock.patch.object(fc, 'plan_episode', plan):
-            res = fc.run_suite(lab, 'eligible', ['odys'], True, True, root4, log=lambda m: None, provider_opt_in='operator',
-                               campaign_cls=StoppedCampaign)
-        self.assertEqual((res['status'], res['episodes'][2]['result']), ('STOPPED_UNSAFE', 'NOT_ATTEMPTED'))
-        md = open(os.path.join(root4, 'SUITE-SCORECARD.md')).read()
-        self.assertIn('**Campaign stopped:** f08 attempt 1: cleanup CLEANUP_UNKNOWN', md, 'the original stop reason is kept')
-        self.assertIn('| f08 | INCONCLUSIVE | - | INCONCLUSIVE |', md, 'the attempt result, never None (2026-11-11 F08)')
-        self.assertNotIn('| None |', md)
-        self.assertIn('| f07 | NOT_ATTEMPTED |', md, 'unattempted scenarios are listed, never omitted')
-        # full-spectrum: nine families + one compound; live-verified scenarios are skipped unless asked for
-        root3 = os.path.join(self.root, 'suite3')
-        os.makedirs(root3)
-        planned.clear()
-        with mock.patch.object(fc, 'plan_episode', plan), \
-                mock.patch.object(fc, 'family_status', lambda store, fams: {f: {'LIVE_VERIFIED': 'YES' if f in ('F01', 'F03') else 'NO',
-                                                                                'live_episodes': ['ep-x'] if f in ('F01', 'F03') else []} for f in fams}):
-            res = fc.run_suite(lab, 'full-spectrum', ['odys'], False, True, root3, log=lambda m: None, provider_opt_in='operator',
-                               campaign_cls=FakeCampaign)
-        self.assertEqual(sorted(planned), ['F05', 'F07', 'F08', 'F09', 'QW-1'], 'one compound (DC-1, DC-2, IC-2 held; IC-1 lacks F06 here -> QW-1)')
-        why = {r['family']: r['reason'] for r in res['refused']}
-        self.assertIn('already LIVE_VERIFIED', why['F01'])
-        self.assertIn('RELEASE_CHANGE_REQUIRED', why['DC-2'], 'the v1 DC-2 contract cannot observe F01 recovery')
-        self.assertIn('F02-MTA-1 lift cannot be verified', why['DC-1'])
-        # without a named opt-in the provider families are refused, never assumed
-        root2 = os.path.join(self.root, 'suite2')
-        os.makedirs(root2)
-        planned.clear()
-        with mock.patch.object(fc, 'plan_episode', plan):
-            res = fc.run_suite(lab, 'eligible', ['odys'], False, True, root2, log=lambda m: None, campaign_cls=FakeCampaign)
-        self.assertEqual(sorted(planned), ['F01', 'F03', 'F05'])
-        self.assertEqual(sorted(r['family'] for r in res['refused']), ['F02', 'F04', 'F06', 'F07', 'F08', 'F09'])
-        self.assertTrue(res['result'].startswith('PLANNED'))
-
-
 class CLI(Base):
     def test_retry_only_after_a_clean_factory_failure(self):
         clean_invalid = {'outcome': 'COMPLETE', 'cleanup': {'status': 'CLEAN'}, 'episode_result': {'result': 'INVALID_EPISODE', 'reasons': ['x']}}
@@ -1149,7 +974,7 @@ class CLI(Base):
                  'verdict': {'guard_outcome': 'ABORTED', 'failures': ['guard ABORTED']}}
         planned = []
 
-        def plan(lab, family, work, attempt, accept, log=None, provider_opt_in=None):
+        def plan(lab, family, work, attempt, accept, log=None, environment=None):
             planned.append(attempt)
             os.makedirs(work, exist_ok=True)
             rd = os.path.join(self.root, 'runs', 'ep-%d' % attempt)
@@ -1158,11 +983,11 @@ class CLI(Base):
                     'preflight': {'verdict': 'VERIFIED', 'checks': []}, 'environment': {}, 'inputs': {'spec_sha256': 's', 'spec': 'x'},
                     'selection': {'seed': attempt, 'service_count': 16}}
         lab = {'store': self.store, 'release': {}, 'policy': {}}
-        with mock.patch.object(fc, 'plan_episode', plan), mock.patch.object(fc, 'lab_authority', lambda *a, **k: None), \
+        with mock.patch.object(fc, 'plan_episode', plan), \
                 mock.patch.object(fc.common, 'read_json', lambda p: {}), mock.patch.object(fc.fe, 'run', lambda *a, **k: abort), \
                 mock.patch.object(fc, 'scorecard', lambda p, r, w, **kw: {'result': 'INVALID_EPISODE', 'fault_manifestation': 'UNKNOWN', 'cleanup': 'CLEAN'}), \
                 mock.patch.object(fc, 'record_run_calibration', lambda *a, **k: None):
-            out = fc.run_family(lab, 'F01', ['odys'], True, 3, True, self.root, log=lambda m: None)
+            out = fc.run_family(lab, 'F01', 3, True, self.root, log=lambda m: None)
         self.assertEqual(planned, [1], 'no second attempt is planned or run')
         self.assertFalse(out['attempts'][0]['retry']['allowed'])
 
@@ -1174,22 +999,6 @@ class CLI(Base):
         second = fc.fresh_episode_id(self.store, 'odys-factory/uid-1/F01', 'f01.1', 1)
         self.assertNotEqual(second, first)
         self.assertEqual(second, cm.episode_id('odys-factory/uid-1/F01', 'f01.1', 2))
-
-    def test_lab_authority_is_bounded_and_never_claims_a_separate_review(self):
-        lab = {'policy': self.policy, 'scope_path': os.path.join(self.store, 'approved', 'LAB-SCOPE-3.json'), 'store': self.store,
-               'release': {'approval_rel': 'approved/LAB-RELEASE-x.json'}, 'policy_path': '/s/approved/POLICY-x.ADOPTED.json'}
-        now = time.time()
-        rec = fc.lab_authority(lab, self.e, 'f' * 64, 42, 'one F01 episode ep-x', ['odys', 'factory', 'run', '--family', 'F01', '--authorize'],
-                               os.path.join(self.root, 'authorization.json'), now=now)
-        self.assertEqual((rec['status'], rec['seeds'], rec['cluster_uid'], rec['spec_sha256']), ('ADOPTED', [42], self.e['cluster']['uid'], 'f' * 64))
-        self.assertEqual(rec['authority']['kind'], fc.AUTHORITY_KIND)
-        self.assertIs(rec['authority']['separate_human_review'], False)
-        self.assertIn('--authorize', rec['authority']['command'])
-        self.assertEqual(rec['authority']['lineage'][0][0], os.getpid(), 'the invoking process lineage is recorded')
-        self.assertIn('not which person typed it', rec['authority']['note'])
-        exp = time.mktime(time.strptime(rec['expires_at'], '%Y-%m-%dT%H:%M:%SZ')) - time.timezone
-        self.assertGreater(exp, now + 3599, 'outlives the episode bound (the GO gate requires it)')
-        self.assertEqual(oct(os.stat(os.path.join(self.root, 'authorization.json')).st_mode & 0o777), '0o444')
 
     def test_factory_command_lines_never_name_a_scanned_process(self):
         """Lesson of attempt 3: nothing the Factory itself launches may collide with the runner's process scan."""

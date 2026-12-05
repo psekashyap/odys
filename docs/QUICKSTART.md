@@ -17,8 +17,8 @@ run as written in a fresh clone with an empty home directory. The local Kubernet
 | `node` and `npm` | Node 22.12.0 or newer | the Mission Control web build |
 
 `go`, `node` and `npm` must be on `PATH`. Docker, kind and kubectl are needed only for the local cluster
-([LOCAL.md](LOCAL.md)) or a Factory lab. `zstd` and `ssh-keygen` are needed only by replays of 5-second telemetry and
-by the test suite. `./odys setup --check` lists all of them, marks the optional ones and says how to install what is
+([LOCAL.md](LOCAL.md)) or a Factory lab. `zstd` is needed only by replays of 5-second telemetry and by the test
+suite. `./odys setup --check` lists all of them, marks the optional ones and says how to install what is
 missing. The first `./odys setup` downloads packages from the npm registry and Go modules from the Go module proxy.
 
 ## Install and run the demo
@@ -71,13 +71,13 @@ Every response carries one data-state label, and the interface never upgrades it
 ```bash
 ./odys help                       # every command and option
 ./odys doctor --offline           # the status sheet: pins of this checkout, tools found, no lab here
-./odys scenarios                  # the fault scenarios of the pinned Factory release and whether each is supported
+./odys scenarios                  # the 14 fault scenarios
 ./odys check --profile export     # the public test profile (see docs/DEVELOPMENT.md); 20 to 40 minutes
-./odys local status               # the local cluster, if any; read-only (docs/LOCAL.md)
-./odys local run --all            # which scenarios can run from this checkout, and what blocks each one (plan only)
+./odys status                     # build, policy, clusters and what `odys run` would refuse on; read-only (docs/LOCAL.md)
+./odys run --all --plan-only      # after `./odys up`: plan the 14 scenarios on the local cluster, start nothing
 ```
 
-`./odys scenarios` names scenarios by their catalog ids:
+`./odys scenarios` names scenarios by their ids:
 
 | Id | Scenario |
 |---|---|

@@ -34,12 +34,12 @@ func fileSHA(t *testing.T, p string) (string, []byte) {
 // ceilings' numeric values are those of the Day 8 live runner config
 // generator and the guard's own test.
 func TestGuardSourcePin(t *testing.T) {
-	sha, src := fileSHA(t, filepath.Join(repoRoot, "day8eng/c4-commander/guard_v5_def010.py"))
-	if sha != GuardV5SHA256 || GuardV5SHA256 != "4e42f9c691fbc1971974cdbb119fa421f5d849885156402256fe39d9a1a30d69" {
+	sha, src := fileSHA(t, filepath.Join(repoRoot, "tools/guard/guard_v5_def010.py"))
+	if sha != GuardV5SHA256 {
 		t.Fatalf("guard_v5_def010.py sha256 %s, pinned %s: the guard changed", sha, GuardV5SHA256)
 	}
 	// The superseded v4 bytes stay in the tree (the v5 derivation input) and stay refused.
-	if v4, _ := fileSHA(t, filepath.Join(repoRoot, "day8eng/c4-commander/guard_v4_def010.py")); v4 != GuardV4SHA256 || v4 == GuardV5SHA256 {
+	if v4, _ := fileSHA(t, filepath.Join(repoRoot, "tools/guard/guard_v4_def010.py")); v4 != GuardV4SHA256 || v4 == GuardV5SHA256 {
 		t.Fatalf("guard_v4_def010.py sha256 %s, recorded %s", v4, GuardV4SHA256)
 	}
 	s := string(src)
@@ -83,15 +83,12 @@ func TestGuardSourcePin(t *testing.T) {
 		}
 	}
 	// The numeric ceilings live in the runner config generator and the
-	// guard's test (both pinned by hash here).
-	for _, p := range []struct{ path, sha string }{
-		{"day8eng/c4-commander/make_stages_c4.py", "d3a9ea925b76c80824df9a2048db79cc34234d112a564c9da415925762feb122"},
-		{"day8eng/c4-commander/test_guard_v4.py", "f07a8163c1f769c31e3fda4745673591b504f744ebe1b640018cf58b2eebc173"},
+	// guard's test (our own source: read, not pinned by hash; Rule 6).
+	for _, p := range []struct{ path string }{
+		{"tools/data-quality/v1/make_stages_c4.py"},
+		{"tools/guard/test_guard_v4.py"},
 	} {
-		got, raw := fileSHA(t, filepath.Join(repoRoot, p.path))
-		if got != p.sha {
-			t.Fatalf("%s sha256 %s, pinned %s", p.path, got, p.sha)
-		}
+		_, raw := fileSHA(t, filepath.Join(repoRoot, p.path))
 		for k, v := range Ceilings {
 			lit := fmt.Sprintf("'%s': %v", k, v)
 			if k == "ingress_rps_max" {

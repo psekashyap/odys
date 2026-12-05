@@ -1,4 +1,4 @@
-"""The Mission Control fault catalog must describe the pinned Factory release and agree with the Factory's generated catalog.
+"""The Mission Control fault catalog must describe a committed Factory catalog and agree with it.
 
     python3 -I -B apps/odys-demo/test_fault_catalog_release.py
 
@@ -17,10 +17,15 @@ MC = os.path.join(REPO, 'apps', 'odys-mission-control', 'web', 'src', 'data', 'f
 
 
 def pinned_revision():
-    with open(os.path.join(HERE, 'release_pins.conf')) as f:
-        revs = [line.strip()[4:] for line in f if line.startswith('REV=')]
-    assert len(revs) == 1 and re.match(r'^[0-9a-f]{40}$', revs[0]), revs
-    return revs[0]
+    """The Factory catalog revision the Mission Control catalog describes (no release pin file exists: `odys setup` builds
+    this checkout); it must be one of the committed Factory catalogs."""
+    with open(MC) as f:
+        m = re.search(r'Factory release revision ([0-9a-f]{8}) ', json.load(f)['release_scope'])
+    assert m, 'the Mission Control catalog names no Factory release revision'
+    with open(os.path.join(REPO, 'ops', 'factory', 'v2', 'catalog', 'CATALOG-%s.json' % m.group(1))) as f:
+        rev = json.load(f)['release']['revision']
+    assert re.match(r'^[0-9a-f]{40}$', rev), rev
+    return rev
 
 
 def keys(v):

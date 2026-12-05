@@ -1,10 +1,8 @@
 """F07 family adapter (families/f07.py, owned by family workstream C-F07): F-KAFKA-CONSUMER-SLOWDOWN.
 
 The class body's executor fields (template lr-d4-p24, authority, driver, provider opt-in, K0-K7 queue admission) are moved from
-smoke/adapters.py; the remediation is the catalogue-v2 observe-only restart (27b09e8 via base 855f593), and the C-1 catalogue-v2
-adoption is a declared hold, lifted only at authorization by base.ADOPTION_GO (base.hold_problems: no lift and a synthetic lift are
-both AUTHORIZATION_REQUIRED at the LIVE_GATE; neither is an I2 refusal - a live-mode fo-case plan is blocked by
-base.mode_basis_problems until the C-1 GO exists, a live-mode authorization check). This module implements the I2 hook
+smoke/adapters.py; the declared remediation is the connector catalogue-v2 observe-only restart (I2 only: no family case runs
+an executor remediation). No hold, lift or adoption record gates F07 (Rule 4). This module implements the I2 hook
 requirements(world_profile, measurement=None, overrides=None, *, policy=None) and its derivation. Pure and deterministic: no
 cluster, no process, no clock, no file read (produced_at is the profile's).
 
@@ -96,7 +94,7 @@ import os
 import re
 import statistics
 
-from .base import (ADOPTION_GO, APPROVED, BINDINGS, MODE_TRUE_REVIEW, OBSERVE_ONLY_REASON, QUEUE_EFFECT_SHA, QUEUE_EFFECT_TOOL,  # noqa: F401
+from .base import (APPROVED, BINDINGS, OBSERVE_ONLY_REASON, QUEUE_EFFECT_SHA, QUEUE_EFFECT_TOOL,  # noqa: F401
                    FamilyAdapter, _lr)
 
 
@@ -108,13 +106,9 @@ class F07Adapter(FamilyAdapter):
     authority_sha256 = 'bcda532642e150d35d9fb8f80e510d5dd77643be6f148cd18defa5f4a2d4485f'
     driver_key, target_kind, seed_grant, needs_topic = 'driver_kafka', 'kafka', 'v2-fo-f07-1', True
     provider_opt_in = {'actuator': 'F-KAFKA-CONSUMER-SLOWDOWN', 'qualify_operator': 'p-operator'}
-    remediation = {'action': 'restart_workload', 'execute': False, 'reason': OBSERVE_ONLY_REASON}  # catalogue v2: observe-only
-    catalogue, restart_workload = 'v2', True
+    remediation = {'action': 'restart_workload', 'execute': False, 'reason': OBSERVE_ONLY_REASON}  # connector catalogue v2: observe-only
+    target_identity = True      # the catalogued restart_workload would replace the replicas-1 target: sealed identity check
     queue_admission = {'rules': 'K0-K7'}
-    holds = ({'id': 'F07-C1-CATALOGUE-V2-ADOPTION', 'kind': 'review', 'record': ADOPTION_GO,
-              'ref': 'B-1 delta review C-1 (%s %s): no F07/F08 live run until catalogue v2 is adopted into the contract by the '
-                     'operator-approved V2-SC-1 r4 A3 GO' % (os.path.basename(MODE_TRUE_REVIEW[0]), MODE_TRUE_REVIEW[1][:8])},)
-
     def derivation(self, world_profile, measurement=None, overrides=None, *, policy=None):
         """The full F07 derivation for one world (per Kafka queue slot: eligibility, measured inputs, the window / drain solution)."""
         return derive(world_profile, measurement, policy=policy)
@@ -870,9 +864,6 @@ NOTES = (
     'K0-K7 evidence (%s): the pinned tool reads G and D from the Q01 v3 record (14 messages, 20 s); under derived acceptance '
     'G = effect_criterion and D = drain_s must come from the frozen contract (requested). Broker lag is the unread backlog '
     'log_end - position everywhere (I10 rev 1.4 kafka_offset_lag_growth, K5 / K6), never log_end - committed.' % K_TOOL,
-    'Authorization: the C-1 catalogue-v2 hold is enforced at the LIVE_GATE (base.hold_problems): no lift (holds_lifted absent) and a '
-    'synthetic lift (any record other than the ADOPTION_GO path, or a sha256 mismatch) are both AUTHORIZATION_REQUIRED; neither is a '
-    'planning refusal.',
     'V1 references (comparative only, never floors / fallbacks): Q01 v3 effect >= %d messages, queue_drain.drain_seconds %d s; the '
     'pinned tool settle %g s, offset %g s, baseline %g s, slack %d records + %g of the log-end advance (all replaced by the D-CONST-1 '
     'derivations).' % (V1_REFERENCE['effect_messages'], V1_REFERENCE['drain_seconds'], V1_TOOL['pause_settle_s'], V1_TOOL['effect_offset_s'],
@@ -951,11 +942,7 @@ def measures(t):
 
 
 def safety_screens(ad, t=None):
-    out = [{'id': 'F07-S-C1-ADOPTION', 'class': 'AUTHORIZATION', 'enforced_at': 'LIVE_GATE',
-            'description': 'hold F07-C1-CATALOGUE-V2-ADOPTION: no lift and a synthetic lift (a record other than the ADOPTION_GO path, or a '
-                           'sha256 mismatch) are both AUTHORIZATION_REQUIRED (base.hold_problems); never a planning refusal',
-            'ref': ad.holds[0]['ref']},
-           {'id': 'F07-S-SOLE-POD', 'class': 'ADMISSION', 'enforced_at': 'ADMISSION',
+    out = [{'id': 'F07-S-SOLE-POD', 'class': 'ADMISSION', 'enforced_at': 'ADMISSION',
             'description': 'the consumer Deployment has exactly one Ready, non-terminating pod at the pause (soleReadyPod)',
             'ref': 'arena/internal/fault/live/resolver.go soleReadyPod'}]
     if t is not None:

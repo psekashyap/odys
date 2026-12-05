@@ -178,13 +178,13 @@ class Gates(object):
         self.assertEqual(fault.validate(req), [])
         self.assertEqual(req['remediation'], {'class': 'restart_workload', 'action': 'restart_workload', 'execute': False,
                                               'reason': 'OBSERVE_ONLY_EVIDENCE_PRESERVING',
-                                              'catalogue_entry': 'arena.remediation-catalogue.v2 F-KAFKA-CONSUMER-SLOWDOWN -> restart_workload'})
-        self.assertEqual([h['id'] for h in req['holds']], ['F07-C1-CATALOGUE-V2-ADOPTION'])
+                                              'catalogue_entry': 'odys.factory.v2.remediation-catalogue.v2 F-KAFKA-CONSUMER-SLOWDOWN -> restart_workload'})
+        self.assertEqual(req['holds'], [])
         self.assertEqual(req['quiescence'], {'queue': True, 'datastore': False, 'rules': 'K0-K7'})
         self.assertFalse(req['restart_review'])
         if req['refusal']:
             self.assertTrue(req['refusal']['numbers'], 'a refusal is quantified')
-            self.assertNotIn('F07-C1', req['refusal']['reason'], 'a hold never refuses')
+            self.assertNotIn('F07-C1', req['refusal']['reason'])
         q01 = base.BINDINGS['C13']['q01']
         self.assertNotIn(q01['sha256'], [r['sha256'] for r in req['authority_refs']], 'the C13 Q01 v3 record is not an authority (D-CONST-1)')
         self.assertEqual((req['v1_reference']['governing'], req['v1_reference']['record']['sha256']), (False, q01['sha256']))
@@ -202,7 +202,7 @@ class Gates(object):
         for s in req['signals']:
             self.assertIn(s['metric'], cat)
         auth = [s for s in req.get('safety_screens', []) if s['class'] == 'AUTHORIZATION']
-        self.assertEqual([(s['id'], s['enforced_at']) for s in auth], [('F07-S-C1-ADOPTION', 'LIVE_GATE')])
+        self.assertEqual(auth, [], 'Rule 4: no adoption screen')
         for k, p in req['mechanism']['params'].items():
             self.assertTrue(math.isfinite(p['value']), k)
             self.assertIn('at', p, k)                   # prospective provenance on every parameter
@@ -218,8 +218,11 @@ class Gates(object):
 class TestAdapter(unittest.TestCase):
     def test_declared_fields(self):
         self.assertEqual(AD.remediation, {'action': 'restart_workload', 'execute': False, 'reason': base.OBSERVE_ONLY_REASON})
-        self.assertEqual((AD.catalogue, AD.restart_workload, getattr(AD, 'restart_review', False)), ('v2', True, False))
-        self.assertEqual([(h['id'], h['kind'], h['record']) for h in AD.holds], [('F07-C1-CATALOGUE-V2-ADOPTION', 'review', base.ADOPTION_GO)])
+        self.assertFalse(getattr(AD, 'restart_review', False))
+        # no executor remediation in any family case: no catalogue / mode-true attributes (the connector decides)
+        self.assertFalse(any(hasattr(AD, x) for x in ('catalogue', 'restart_workload', 'catalogue_problems', 'verify_authorization_extra')))
+        self.assertTrue(AD.target_identity)
+        self.assertFalse(hasattr(AD, 'holds'), 'Rule 4: no catalogue-v2 adoption hold')
         self.assertEqual(AD.provider_opt_in, {'actuator': 'F-KAFKA-CONSUMER-SLOWDOWN', 'qualify_operator': 'p-operator'})
 
     def test_hook_signature_has_keyword_only_policy(self):
@@ -229,18 +232,10 @@ class TestAdapter(unittest.TestCase):
             self.assertEqual(sig.parameters['policy'].kind, inspect.Parameter.KEYWORD_ONLY)
             self.assertIsNone(sig.parameters['policy'].default)
 
-    def test_authorization_split_no_lift_and_synthetic_lift(self):
-        """Both stay AUTHORIZATION_REQUIRED at the live gate; neither changes the planning record."""
-        no_lift = AD.hold_problems({})
-        self.assertEqual(len(no_lift), 1)
-        self.assertTrue(no_lift[0].startswith('AUTHORIZATION_REQUIRED: F07 hold F07-C1-CATALOGUE-V2-ADOPTION'))
-        fake = {'path': VARIANTS, 'sha256': base.core.sha_file(VARIANTS)}  # a real file with its true sha256, not the ADOPTION_GO record
-        synthetic = AD.hold_problems({'holds_lifted': {'F07-C1-CATALOGUE-V2-ADOPTION': fake}})
-        self.assertEqual(len(synthetic), 1)
-        self.assertTrue(synthetic[0].startswith('AUTHORIZATION_REQUIRED'))
-        bad_sha = AD.hold_problems({'holds_lifted': {'F07-C1-CATALOGUE-V2-ADOPTION': {'path': base.ADOPTION_GO, 'sha256': '0' * 64}}})
-        self.assertTrue(bad_sha and bad_sha[0].startswith('AUTHORIZATION_REQUIRED'))
-        self.assertEqual(req_of('small')['status'], 'REQUIREMENTS')  # the hold is not a planning refusal
+    def test_no_adoption_hold(self):
+        """Rule 4: no catalogue-v2 adoption GO is read; the planning record is unchanged."""
+        self.assertFalse(hasattr(AD, 'hold_problems'))
+        self.assertEqual(req_of('small')['status'], 'REQUIREMENTS')
 
 
 class TestPolicy(Gates, unittest.TestCase):

@@ -1,30 +1,28 @@
 """The one-command Factory (odys.factory.v2.factory-cli.v1).
 
-  odys factory run --family F01 [--authorize] [--max-attempts N] [--accept-balloon-risk]
-  odys factory campaign --suite safe [--authorize] [--accept-balloon-risk]
-  odys factory check                     (read-only: lab, release, policy, host, planner)
+  odys factory run --family F01 --local-home DIR [--profile P] [--max-attempts N] [--plan-only] [--accept-balloon-risk]
+  odys factory run --all --local-home DIR [--profile P] [--accept-balloon-risk]
+  odys factory check | status | readiness | scale | streams | report | reconcile
 
 THE OPERATOR SAYS WHAT TO TEST; THE FACTORY DECIDES HOW, SAFELY. Every step is the existing shared path:
-  lab ownership (lab_env verify of the ledger-managed cluster named by a human-approved LAB infrastructure scope)
-  -> release (release_proof.verify FACTORY_LAB, installed digests) -> policy (ADOPTED, live_admissible)
-  -> fresh read-only discovery -> host gate (balloon, memory, disk, settled) -> deterministic world/seed/target selection
-  (planner.py, production judge facts) -> spec/targets -> factory_episode.prepare (guarded plan)
-  -> preflight (15+ read-only checks incl. physical-host capacity) -> [--authorize] LAB authority record
+  the ODYS-owned cluster (local_lab_context: the cluster this tool created, verified by its ledger and live UID, the
+  Factory topology, the runtime image on every node) -> the build of this checkout (build_manifest.verify: the manifest of
+  `odys setup` and the installed digests) -> the safety policy in force (safety_policy.load) -> fresh read-only discovery
+  -> host gate (balloon, memory, disk, settled) -> the discovered cluster capacity (cluster_capacity) -> deterministic
+  world/seed/target selection (planner.py, production judge facts, the regime of --profile) -> spec/targets
+  -> factory_episode.prepare (guarded plan) -> preflight (15+ read-only checks incl. physical-host capacity)
   -> factory_episode.run (admission, preflight again, runner GO, guard-first runner, executor) -> sealed evidence
   -> independent verdict -> scorecard.
 
-Authority. Without --authorize nothing runs: the command stops at a fully verified plan. With --authorize, the command
-invocation itself is the operator's bounded authorization for exactly this episode (or suite) on this Factory-owned
-disposable lab: it writes a LAB authority record (status ADOPTED for exactly one spec, seed and cluster, with an expiry)
-naming the invoking OS user, the command line and that it is a command invocation, NOT a separate human review. It is
-refused unless the lab is Factory-owned (ledger-managed cluster, human LAB scope), the FACTORY_LAB release authorization
-verifies, and the adopted policy is live-admissible. It never applies to another cluster, QUALIFY or production. The
-runner's OPERATOR-GO stays a mechanical acknowledgement written by factory_episode.authorize_runner after admission.
+`run` is the request: there is no separate authorization step, approval record or operator statement. What protects the
+cluster and the host is unchanged: owned-cluster verification, the guard and its ceilings, the resource guard, the host
+gate, STOP, the writer lock, the seed lock and verified cleanup. --plan-only stops at a fully verified plan.
 
 Retries (--max-attempts, default 1): only after a started attempt ended INVALID or INCONCLUSIVE with cleanup CLEAN, no
 STOP, no escalation and no unsafe boundary; each retry consumes a fresh seed (next world under the rule), a fresh episode
 id and namespace, and re-runs host gate, discovery, planning and preflight. A VALID episode (whatever the fault effect) is
-a result, never retried. Nothing is retried after incomplete cleanup, STOP, a missing or expired authority, or a refusal.
+a result, never retried. Nothing is retried after incomplete cleanup, STOP or a refusal. `--all` runs every offered
+scenario once, in order, one episode at a time, and stops at the first unsafe cleanup, STOP or guard safety abort.
 """
 import argparse
 import getpass
@@ -41,27 +39,24 @@ import sys
 import time
 import urllib.request
 
-from . import (admission, campaign as cm, common, discovery, factory_episode as fe, family_inputs as fi, host_capacity as hc, lab_env,
-               planner, preflight, release_proof, safety_policy)
+from . import (admission, build_manifest, campaign as cm, cluster_capacity, common, discovery, factory_episode as fe, host_capacity as hc,
+               lab_env, planner, preflight, safety_policy)
 from . import store as store_mod
 from .evaluator import compound_recovery as cr
 from .evaluator import compound_recovery_dc1 as crd
-from .rules import f02_lane, f02_path_a, f02_path_b
+from .rules import f02_lane, f02_path_a, f02_path_b, f02_screen   # f02_lane/path_a/path_b: status of sealed evidence only
 
 SCHEMA = common.schema('factory-cli')
-AUTHORITY_KIND = 'LAB_COMMAND_INVOCATION'
-# 'eligible': every family the one-command Factory knows; the planner refuses the held and unproductized ones with their
-# precise reason, and the provider families unless the operator names themselves with --provider-opt-in.
-SUITES = {'safe': ['F01', 'F03', 'F05'], 'eligible': ['F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07', 'F08', 'F09'],
-          # the nine families and one compound: the first eligible of COMPOUND_PREFERENCE (DC-1 first, as the operator prefers)
-          'full-spectrum': ['F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07', 'F08', 'F09', 'COMPOUND']}
-# each versioned successor follows its v1 entry; it is offered only on a release that implements its executor token
-COMPOUND_PREFERENCE = ('DC-1', 'DC-1v2', 'DC-2', 'DC-2v2', 'IC-2', 'IC-2v2', 'IC-1', 'QW-1', 'QW-1v2')
-PROM_PORT = 19092
+# what `run --all` runs, in order: the nine families and the five current compounds (planner.OFFERED)
+ALL = planner.OFFERED
+COMPOUND_PREFERENCE = planner.OFFERED_COMPOUNDS
+# Prometheus of the cluster with index i (`odys up --clusters N`) is port-forwarded to PROM_PORT_BASE + i
+PROM_PORT_BASE = 19092
+# --mode / --approve-high are passed to the remediation side (W4) through these variables; nothing here reads them
+MODE_ENV, APPROVE_HIGH_ENV = 'ODYS_REMEDIATION_MODE', 'ODYS_APPROVE_HIGH'
 # C2: the kubectl and the Go module cache of the Factory host, configurable (--kubectl, --modcache) and verified (tool_paths)
 KUBECTL_DEFAULT = '/usr/local/bin/kubectl'
 MODCACHE_DEFAULT = '~/factory-work/gomod-build'
-AUTHORITY_SLACK_S = 1800
 
 
 class FactoryRefused(RuntimeError):
@@ -123,71 +118,32 @@ def _modcache(lab):
     return lab.get('modcache') or os.path.expanduser(MODCACHE_DEFAULT)
 
 
-def catalog_bindings():
-    """The catalog's evidence-backed release bindings (catalog.RELEASE_BINDINGS, frozen)."""
-    from . import catalog
-    return catalog.RELEASE_BINDINGS
+def build_and_policy(build_home=None, policy_path=None):
+    """(manifest record, release {manifest_path, bin_dir}, policy path, policy) of this checkout: the build of `odys setup`
+    and the safety policy in force (safety_policy.path()). Raises FactoryRefused with a plain reason."""
+    rel = build_manifest.release(build_home)
+    try:
+        man = build_manifest.load(rel['manifest_path'])
+    except build_manifest.BuildRefused as e:
+        raise FactoryRefused(str(e))
+    pp = os.path.abspath(policy_path) if policy_path else safety_policy.path()
+    try:
+        pol = safety_policy.load(pp)
+    except safety_policy.PolicyRefused as e:
+        raise FactoryRefused('safety policy %s: %s' % (pp, e))
+    return man, rel, pp, pol
 
 
-def _release_and_policy(store_root):
-    """(candidate, release, adopted policy path) of the store: the FACTORY_LAB release authorization of the installed candidate and
-    the newest ADOPTED safety policy, as lab_context has always required them."""
-    cand_path = os.path.join(store_root, 'releases', 'CANDIDATE.json')
-    cand = common.read_json(cand_path)
-    bin_dir = os.path.expanduser('~/factory-release/%s/bin' % cand['release_id'])
-    rel = None
-    for p in sorted(glob.glob(os.path.join(store_root, 'approved', 'LAB-RELEASE-%s-*.json' % cand['release_id'])), reverse=True):
-        r = {'candidate_path': cand_path, 'approved_root': store_root, 'approval_rel': os.path.relpath(p, store_root),
-             'bin_dir': bin_dir, 'assurance': release_proof.ASSURANCE_FACTORY_LAB}
-        rel = r
-        break
-    if not rel:
-        raise FactoryRefused('no FACTORY_LAB release authorization for release %s (the operator runs `release lab-authorize`)' % cand['release_id'])
-    pols = sorted(glob.glob(os.path.join(store_root, 'approved', 'POLICY-*.ADOPTED.json')), key=os.path.getmtime)
-    if not pols:
-        raise FactoryRefused('no ADOPTED safety policy in the store (the operator adopts one once)')
-    return cand, rel, pols[-1]
-
-
-def lab_context(store_root, now=None, kubectl=None, modcache=None):
-    """Everything the Factory needs about this lab, verified; raises FactoryRefused with a plain reason."""
-    now = now or time.time()
-    st = store_mod.problems(store_root)
-    if st:
-        raise FactoryRefused('operator store %s is not valid: %s' % (store_root, '; '.join(st)))
-    scopes = sorted(glob.glob(os.path.join(store_root, 'approved', 'LAB-SCOPE*.json')), key=os.path.getmtime)
-    scope = None
-    for p in reversed(scopes):
-        s = common.read_json(p)
-        if s.get('decision') == 'APPROVE_LAB_INFRA' and s.get('operator_is_human') is True:
-            scope, scope_path = s, p
-            break
-    if not scope:
-        raise FactoryRefused('no human-approved LAB infrastructure scope: this is not a Factory-owned lab (run `setup`)')
-    ctx = scope['cluster']['context']
-    v = lab_env.Lab(store_root, scope).verify()
-    if v.get('status') != 'VERIFIED':
-        raise FactoryRefused('the lab cluster does not verify as Factory-owned: %s' % [c for c in v['checks'] if c['status'] != 'PASS'])
-    cand, rel, pol = _release_and_policy(store_root)
-    k, m = tool_paths(kubectl, modcache)
-    return {'store': store_root, 'scope': scope, 'scope_path': scope_path, 'context': ctx, 'candidate': cand,
-            'release': rel, 'policy_path': pol, 'policy': common.read_json(pol), 'lab_verify': v,
-            'image_repository': scope['runtime_image']['repository'], 'image_digest': scope['runtime_image']['digest'],
-            'kubectl': k, 'modcache': m}
-
-
-def local_lab_context(store_root, home, now=None, tools=None, env=None, lab_cls=None, name=None, kubectl=None, modcache=None):
-    """C1: the Factory context of the ODYS-owned local cluster of an `odys local` home. The verified ownership of that cluster
-    takes the place of the human LAB-SCOPE, and nothing else changes: the operator store, its FACTORY_LAB release
-    authorization and its ADOPTED policy are lab_context's own (_release_and_policy), the cluster passes the Factory's own
-    verifier (lab_env.Lab.verify: the pinned three-node topology, the runtime image on every node, observability, the
-    ledger), and every episode still needs its own --authorize, the host gate, the seed lock, the guards and the verified
-    cleanup of run_family. Admitted only when all of these hold: this process's user owns the home and its kubeconfig,
-    which no one else can read, and KUBECONFIG is that file; neither STOP latch (the home's, the store's) exists; the
-    newest session of the home is in force, is for an odys-local cluster, and was issued for the Factory topology with a
-    runtime image (which, where the catalog binds the installed release, is the catalog's image); and the cluster that
-    the home's ledger recorded is the one there now (MANAGED). Never a cluster of any other name: an external or Factory
-    lab cluster keeps lab_context and its human scope. Raises FactoryRefused with a plain reason."""
+def local_lab_context(store_root, home, now=None, tools=None, env=None, lab_cls=None, name=None, kubectl=None, modcache=None,
+                      build_home=None, policy_path=None, prom_port=PROM_PORT_BASE):
+    """The Factory context of an ODYS-owned cluster of an `odys up` home: the only kind of cluster the Factory runs on. The
+    cluster passes the Factory's own verifier (lab_env.Lab.verify: the pinned three-node topology, the runtime image on
+    every node, observability, the ledger), the build is this checkout's (build_and_policy), and every episode still gets
+    the host gate, the seed lock, the guards and the verified cleanup of run_family. Admitted only when all of these hold:
+    this process's user owns the home and its kubeconfig, which no one else can read, and KUBECONFIG is that file; neither
+    STOP latch (the home's, the store's) exists; the newest session of the home is in force, is for an odys-local cluster,
+    and was issued for the Factory topology with the runtime image of the build; and the cluster that the home's ledger
+    recorded is the one there now (MANAGED). Never a cluster of any other name. Raises FactoryRefused with a plain reason."""
     from . import local_env
     now = now or time.time()
     env = os.environ if env is None else env
@@ -200,7 +156,7 @@ def local_lab_context(store_root, home, now=None, tools=None, env=None, lab_cls=
         try:
             st = os.lstat(path)
         except OSError as e:
-            raise FactoryRefused('%s %s: %s (`odys local up --topology factory` creates it)' % (what, path, e))
+            raise FactoryRefused('%s %s: %s (`odys up` creates it)' % (what, path, e))
         if os.path.islink(path) or st.st_uid != os.getuid():
             raise FactoryRefused('%s %s must be owned by this user (uid %d), not a link' % (what, path, os.getuid()))
         if st.st_mode & mask:
@@ -211,19 +167,20 @@ def local_lab_context(store_root, home, now=None, tools=None, env=None, lab_cls=
     for stop in (p['stop'], store_mod.paths(store_root)['stop']):
         if os.path.lexists(stop):
             raise FactoryRefused('the STOP latch %s exists: nothing is admitted' % stop)
-    st = store_mod.problems(store_root)
-    if st:
-        raise FactoryRefused('operator store %s is not valid: %s' % (store_root, '; '.join(st)))
+    try:
+        store_mod.ensure(store_root)
+    except (store_mod.StoreRefused, OSError) as e:
+        raise FactoryRefused(str(e))
     session, session_path = local_env.latest_session(home, name)
     if not session:
-        raise FactoryRefused('no local session in %s (`odys local up --topology factory`)' % p['sessions'])
+        raise FactoryRefused('no local session in %s (`odys up`)' % p['sessions'])
     why = local_env.session_problems(session, name, now)
     if why:
         raise FactoryRefused('the local session %s is not in force: %s' % (session_path, '; '.join(why)))
     if session.get('topology') != local_env.TOPOLOGY_FACTORY or session['cluster'].get('kind_config_sha256') != \
             hashlib.sha256(local_env.factory_kind_config(name, session['limits']).encode()).hexdigest():
-        raise FactoryRefused('the local cluster is not the Factory\'s pinned three-node topology (%s): `odys local down`, then '
-                             '`odys local up --topology factory --runtime-image sha256:...`' % lab_env.KIND_CONFIG_SRC)
+        raise FactoryRefused('the local cluster is not the Factory\'s pinned three-node topology (%s): `odys down`, then '
+                             '`odys up`' % lab_env.KIND_CONFIG_SRC)
     img = session.get('runtime_image') or {}
     if img.get('repository') != lab_env.RUNTIME_REPOSITORY or not local_env.DIGEST_RE.match(str(img.get('digest') or '')):
         raise FactoryRefused('the local session names no runtime image of %s' % lab_env.RUNTIME_REPOSITORY)
@@ -236,23 +193,27 @@ def local_lab_context(store_root, home, now=None, tools=None, env=None, lab_cls=
     if v.get('status') != 'VERIFIED':
         raise FactoryRefused('the local cluster does not verify as ODYS-owned and Factory-shaped: %s' % [
             c for c in v['checks'] if c['status'] != 'PASS'])
-    cand, rel, pol = _release_and_policy(store_root)
-    b = catalog_bindings().get((cand.get('source') or {}).get('revision'))
-    if b and (b.get('runtime_image') or {}).get('digest') != img['digest']:
-        raise FactoryRefused('the local runtime image %s is not the catalog\'s image %s of release %s' % (
-            img['digest'][:19], str((b.get('runtime_image') or {}).get('digest'))[:19], cand['source']['revision'][:12]))
+    cand, rel, pp, pol = build_and_policy(build_home, policy_path)
+    built = (cand.get('runtime_image') or {}).get('image_id')
+    if built and built != img['digest']:
+        raise FactoryRefused('the cluster runs runtime image %s, the build of this checkout is %s: `odys up` again after '
+                             '`odys setup`' % (img['digest'][:19], str(built)[:19]))
     return {'store': store_root, 'scope': session, 'scope_path': session_path, 'context': session['cluster']['context'],
-            'candidate': cand, 'release': rel, 'policy_path': pol, 'policy': common.read_json(pol), 'lab_verify': v,
+            'candidate': cand, 'release': rel, 'policy_path': pp, 'policy': pol, 'lab_verify': v,
             'image_repository': img['repository'], 'image_digest': img['digest'], 'kubectl': k, 'modcache': m,
-            'profile': 'LOCAL', 'local_home': p['home']}
+            'profile': 'LOCAL', 'local_home': p['home'], 'prom_port': int(prom_port)}
 
 
-def fresh_environment(ctx, out_path, kubectl=KUBECTL_DEFAULT):
+def prom_url(lab):
+    return 'http://127.0.0.1:%d' % int(lab.get('prom_port') or PROM_PORT_BASE)
+
+
+def fresh_environment(ctx, out_path, kubectl=KUBECTL_DEFAULT, port=PROM_PORT_BASE):
     """Read-only discovery with a temporary Prometheus port-forward (closed before any runner opens its own)."""
     pf = subprocess.Popen([kubectl, '--context', ctx, '-n', 'arena-observability', 'port-forward', 'svc/arena-prometheus',
-                           '%d:9090' % PROM_PORT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                           '%d:9090' % port], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        url = 'http://127.0.0.1:%d' % PROM_PORT
+        url = 'http://127.0.0.1:%d' % port
         for _ in range(60):
             try:
                 urllib.request.urlopen(url + '/-/ready', timeout=1).read()
@@ -271,72 +232,33 @@ def fresh_environment(ctx, out_path, kubectl=KUBECTL_DEFAULT):
     return env
 
 
-def verify_authority_base(lab, environment):
-    """The release and policy conditions a LAB authority requires, re-verified now (never assumed)."""
-    rv = release_proof.verify(lab['release']['candidate_path'], lab['store'], lab['release']['approval_rel'], lab['release']['bin_dir'],
-                              environment=environment, assurance=release_proof.ASSURANCE_FACTORY_LAB)
+def verify_build_and_policy(lab):
+    """The build and the policy, re-verified now (never assumed): build_manifest.verify and safety_policy.problems."""
+    rv = build_manifest.verify(lab['release']['manifest_path'], lab['release']['bin_dir'])
     if rv['verdict'] != 'VERIFIED':
-        raise FactoryRefused('the FACTORY_LAB release does not verify now: %s' % [c for c in rv['checks'] if c['status'] != 'VERIFIED'])
-    why = safety_policy.live_admissible(lab['policy'], environment, lab['store'])
+        raise FactoryRefused('the build does not verify now (`odys setup`): %s' % [c for c in rv['checks'] if c['status'] != 'VERIFIED'])
+    why = safety_policy.problems(lab['policy'])
     if why:
-        raise FactoryRefused('the adopted safety policy is not live-admissible here: %s' % '; '.join(why))
+        raise FactoryRefused('the safety policy is not usable: %s' % '; '.join(why))
     return rv
 
 
-def process_lineage(pid=None, limit=12):
-    """[(pid, comm)] from this process up to init: shows whether the command came from an SSH/tmux terminal or from
-    another program (for example an agent session), for the audit record. Never raises."""
-    out, pid = [], pid or os.getpid()
-    for _ in range(limit):
-        try:
-            with open('/proc/%d/stat' % pid) as f:
-                st = f.read()
-            comm = st[st.index('(') + 1:st.rindex(')')]
-            ppid = int(st[st.rindex(')') + 2:].split()[1])
-        except (OSError, ValueError, IndexError):
-            break
-        out.append([pid, comm])
-        if ppid <= 1:
-            break
-        pid = ppid
-    return out
-
-
-def _scope_reference(lab):
-    """What stands behind the lab, for the audit record: the human LAB-SCOPE (relative to the store), or for the ODYS-owned
-    local cluster no lab scope and the local session record that local_lab_context verified (its path and content hash)."""
-    if lab.get('profile') == 'LOCAL':
-        return {'lab_scope': None, 'local_session': {'path': lab['scope_path'], 'content_sha256': lab['scope'].get('content_sha256')}}
-    return {'lab_scope': os.path.relpath(lab['scope_path'], lab['store'])}
-
-
-def lab_authority(lab, environment, spec_sha, seed, scope_text, argv, out_path, now=None, valid_s=None, provider_opt_in=None):
-    """The command-invocation authority for exactly one spec/seed/cluster (0444). Honest about what it is."""
-    now = now or time.time()
-    ep_max = safety_policy.effective_limits(lab['policy'])['limits']['wallclock.episode_max_s']
-    tty = None
+def judge_authority(lab, work):
+    """The discovered capacity of the lab cluster (cluster_capacity.discover, the one source) and the world judge authority
+    written for it under work/."""
     try:
-        tty = os.ttyname(0)
-    except OSError:
-        pass
-    rec = {'status': 'ADOPTED', 'spec_sha256': spec_sha, 'seeds': [seed], 'cluster_uid': environment['cluster']['uid'],
-           'operator': getpass.getuser(), 'approved_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now)),
-           'expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now + (valid_s or ep_max + AUTHORITY_SLACK_S))),
-           'authority': {'kind': AUTHORITY_KIND, 'scope': scope_text, 'command': list(argv), 'tty': tty, 'pid': os.getpid(),
-                         'separate_human_review': False, **_scope_reference(lab),
-                         'release_approval': lab['release']['approval_rel'], 'policy': os.path.basename(lab['policy_path']),
-                         'lineage': process_lineage(),
-                         'note': 'issued by OS user %s running this command with --authorize on this Factory-owned disposable '
-                                 'lab (tty %s); the record proves the account, command and process lineage, not which person '
-                                 'typed it; QUALIFY and production are unaffected' % (getpass.getuser(), tty)}}
-    if provider_opt_in:
-        rec['authority']['provider_opt_in'] = {
-            'operator': provider_opt_in,
-            'note': 'named by the invoking operator with --provider-opt-in for the IMPLEMENTED_UNVERIFIED provider actuator of '
-                    'this episode only; the executor receives it as ARENA_FACTORY_PROVIDER_OPT_IN; it is an authorization, not a '
-                    'qualification receipt'}
-    common.write_once(out_path, rec, mode=0o444)
-    return rec
+        cap = cluster_capacity.discover(common.Kubectl(lab['context'], kubectl=_kubectl(lab)))
+        return cap, cluster_capacity.judge_authority(cap, work)
+    except cluster_capacity.CapacityRefused as e:
+        raise FactoryRefused('cluster capacity: %s' % e)
+
+
+def run_profile(lab):
+    """(profile id, regime) of the run (`--profile`, planner.RUN_PROFILES)."""
+    try:
+        return planner.run_profile(lab.get('run_profile'))
+    except planner.PlannerRefused as e:
+        raise FactoryRefused(str(e))
 
 
 # ---------------------------------------------------------------- one episode
@@ -349,16 +271,20 @@ def fresh_episode_id(store_root, cid, key, attempt):
     return cm.episode_id(cid, key, n)
 
 
-def plan_episode(lab, family, work, attempt, accept_balloon_risk, log=say, provider_opt_in=None, environment=None):
-    """Host gate -> discovery -> selection -> inputs -> prepare -> preflight. Returns the prepared episode (not run)."""
+def plan_episode(lab, family, work, attempt, accept_balloon_risk, log=say, environment=None):
+    """Host gate -> discovery -> capacity -> selection -> inputs -> prepare -> preflight. Returns the prepared episode."""
     pol = lab['policy']
     ident = lab_identity(lab)
-    why = planner.offer_problem(family, provider_opt_in, lab['store'], ident)
+    why = planner.offer_problem(family, lab['store'], ident)
     if why:
         raise FactoryRefused(why)
     members = planner.COMPOUNDS[family]['members'] if family in planner.COMPOUNDS else (family,)
-    opt = provider_opt_in if any(planner.FAMILIES[m].get('provider') for m in members) else None
-    bad_image = planner.f06_problems(lab['store'], **ident)[0] if 'F06' in members else None
+    bad_image = None
+    if 'F06' in members:
+        # the binding written into the inputs is the one judged against this lab's nodes and kube-system UID
+        bad_image, fp = planner.f06_problems(lab['store'], nodes_required=True, **ident)
+        if fp:
+            raise FactoryRefused('F06 bad deploy (DEF-010): %s' % '; '.join(fp))
     log('host gate: waiting for a settled host (balloon empty, memory and disk above the policy floors)...')
     g = hc.host_gate(pol, on_wait=lambda why: log('  waiting: %s' % '; '.join(why)))
     if g['status'] != hc.VERIFIED:
@@ -366,24 +292,28 @@ def plan_episode(lab, family, work, attempt, accept_balloon_risk, log=say, provi
     log('  %s' % g['reason'])
     os.makedirs(work, mode=0o700, exist_ok=True)
     if environment is None:
-        env = fresh_environment(lab['context'], os.path.join(work, 'environment.json'), kubectl=_kubectl(lab))
+        env = fresh_environment(lab['context'], os.path.join(work, 'environment.json'), kubectl=_kubectl(lab),
+                                port=int(lab.get('prom_port') or PROM_PORT_BASE))
     else:
         # a suite plans every scenario against ONE discovery record: the campaign plan carries one environment and every
         # spec must bind it (campaign 20261111t180156z: four episodes refused 'the signed spec binds another environment record')
         env = environment
         common.write_once(os.path.join(work, 'environment.json'), env, mode=0o444)
-    verify_authority_base(lab, env)
+    verify_build_and_policy(lab)
     exe, tree = planner.ensure_planner(lab['store'], lab['candidate']['source']['revision'], _modcache(lab))
-    block = planner.world_block(lab['candidate'], lab['image_repository'], lab['image_digest'], preflight.DEFAULT_AUTHORITY)
+    cap, authority = judge_authority(lab, work)
+    log('cluster capacity: %d mCPU, %d MiB, %d pods on %d node(s)' % (cap['cluster_cpu_milli'], cap['cluster_memory_mib'],
+                                                                      cap['cluster_pods'], len(cap['nodes'])))
+    block = planner.world_block(lab['candidate'], lab['image_repository'], lab['image_digest'], authority, regime=run_profile(lab)[1])
     # the seed stream (SEED-STREAM-V1): the selected key is RESERVED for this plan before any input is written; the runner GO
     # consumes it (factory_episode.authorize_runner); a plan refused before its GO releases it
     sel = planner.select(family, exe, block, pol, lab['store'], env['cluster']['uid'], work,
-                         accept_balloon_risk=accept_balloon_risk, provider_opt_in=opt, lab_identity=ident, reserve=os.path.abspath(work))
+                         accept_balloon_risk=accept_balloon_risk, lab_identity=ident, reserve=os.path.abspath(work))
     log('world: %s seed %d -> %s' % (sel['key'], sel['seed'], sel['explanation']))
     for r in sel['rejected'][:5]:
         log('  skipped %s: %s' % (r['key'], r['why']))
     try:
-        prepared = _prepare_selected(lab, sel, block, env, work, attempt, accept_balloon_risk, bad_image, opt)
+        prepared = _prepare_selected(lab, sel, block, env, work, attempt, accept_balloon_risk, bad_image, authority)
     except Exception as e:
         planner.release_seed(lab['store'], sel, 'plan refused before the runner GO: %s' % e)
         raise
@@ -392,55 +322,55 @@ def plan_episode(lab, family, work, attempt, accept_balloon_risk, log=say, provi
     return dict(prepared, planner_tree=tree)
 
 
-def _prepare_selected(lab, sel, block, env, work, attempt, accept_balloon_risk, bad_image, opt):
+def _prepare_selected(lab, sel, block, env, work, attempt, accept_balloon_risk, bad_image, authority=None):
     """Inputs -> prepare -> preflight for one selection (plan_episode releases its seed if this refuses)."""
+    from . import local_env
     pol = lab['policy']
-    inputs = planner.write_inputs(sel, block, env, os.path.join(work, 'inputs'), bad_image=bad_image, store_root=lab['store'])
+    inputs = planner.write_inputs(sel, block, env, os.path.join(work, 'inputs'), bad_image=bad_image, store_root=lab['store'],
+                                  profile_id=run_profile(lab)[0], build_id=lab['candidate'].get('build_id'))
     ep = fresh_episode_id(lab['store'], sel['campaign_id'], sel['key'], attempt)
     spec, targets = common.read_json(inputs['spec']), inputs['targets']
     allow = planner.bad_deploy_allow(sel, bad_image)
     _, plan = fe.prepare(lab['store'], env, spec, lab['release'], pol, targets, ep, sel['seed'], sel['world_bundle_sha256'],
-                         'http://127.0.0.1:%d' % PROM_PORT, os.path.join(lab['store'], 'runs', ep), _kubectl(lab),
-                         inputs['min_running_containers'], scenario=inputs['scenario'], prometheus_portforward=fe._portforward('http://127.0.0.1:%d' % PROM_PORT),
-                         provider_opt_in=opt, bad_deploy_allow=allow, experiment_options=inputs.get('experiment_options'),
-                         experiment_options_sha256=inputs.get('experiment_options_sha256'), **cm.gate_kwargs(inputs))
+                         prom_url(lab), os.path.join(lab['store'], 'runs', ep), _kubectl(lab),
+                         inputs['min_running_containers'], scenario=inputs['scenario'], prometheus_portforward=fe._portforward(prom_url(lab)),
+                         bad_deploy_allow=allow, experiment_options=inputs.get('experiment_options'),
+                         experiment_options_sha256=inputs.get('experiment_options_sha256'),
+                         extra_stop_paths=[local_env.home_paths(lab['local_home'])['stop']], **cm.gate_kwargs(inputs))
     if plan.get('status') != 'PREPARED':
         raise FactoryRefused('plan refused: %s' % plan.get('reasons'))
     pp = os.path.join(plan['run_dir'], 'PLAN.json')
-    pfr = preflight.run_preflight(pp, lab['release'], pol, env, lab['store'], accept_balloon_risk=accept_balloon_risk)
+    pfr = preflight.run_preflight(pp, lab['release'], pol, env, lab['store'], authority=authority, accept_balloon_risk=accept_balloon_risk)
     pfr['checks'].append(admission_preview(lab, env, spec, pp))
     if pfr['checks'][-1]['status'] != preflight.VERIFIED:
         pfr['verdict'] = preflight.REFUSED
     common.write_once(os.path.join(work, 'PREFLIGHT.json'), pfr, mode=0o444)
     return {'episode_id': ep, 'selection': sel, 'inputs': inputs, 'environment': env, 'plan_path': pp, 'plan_sha256': common.sha256_file(pp),
-            'preflight': pfr, 'work': work, 'provider_opt_in': opt, 'bad_deploy_allow': allow}
+            'preflight': pfr, 'work': work, 'bad_deploy_allow': allow}
 
 
 def admission_preview(lab, env, spec, plan_path, admit=None):
-    """The FACTORY admission fe.run will apply, evaluated read-only before any authority exists: every blocking cause
-    except the (expected) missing authorization refuses the plan, so a plan-only run never reports a family as ready
-    that admission would refuse (F03/F05 runtime_control, 2026-11-11). Nothing is written."""
+    """The FACTORY admission fe.run will apply, evaluated read-only before the run: every blocking cause refuses the plan,
+    so a plan-only run never reports a family as ready that admission would refuse. Nothing is written."""
     admit = admit or admission.admit
     try:
-        # the F02 lane inputs exactly as factory_episode.run builds them (review-1 finding 2: without them an adopted lane was
-        # INADMISSIBLE here, so it could never run through the public CLI); every other family gets none, as before
+        # the F02 gate input exactly as factory_episode.run builds it; every other family gets none
         fam_inputs = None
         if any(s.get('family') == 'F02' for s in spec.get('steps') or []):
-            fam_inputs = {'F02': f02_lane.admission_inputs(lab['store'], spec, common.read_json(plan_path), env)}
-        adm = admit(env, _profile(), spec, None, None, mode='FACTORY', safety_policy_record=lab['policy'], safety_store=lab['store'],
-                    approved_root=os.path.join(lab['store'], 'approved'),
+            fam_inputs = {'F02': f02_screen.admission_inputs(common.read_json(plan_path))}
+        adm = admit(env, _profile(lab), spec, None, mode='FACTORY', safety_policy_record=lab['policy'], safety_store=lab['store'],
                     launch={'plan_path': plan_path, 'release': lab['release'], 'stop_paths': [store_mod.paths(lab['store'])['stop']]},
                     **({'family_inputs': fam_inputs} if fam_inputs else {}))
     except Exception as e:   # noqa: BLE001 -- any failure to evaluate is a refusal (fail closed)
         return {'id': 'factory_admission_preview', 'status': preflight.REFUSED, 'detail': 'admission could not be evaluated: %s' % e}
     md = adm.get('mode_decision') or {}
-    bad = [c for c in md.get('blocking_causes') or [] if c.get('check') != 'authorization']
-    if bad or md.get('execution_admission') not in ('ADMISSIBLE', 'AUTHORIZATION_REQUIRED'):
+    bad = list(md.get('blocking_causes') or [])
+    if bad or md.get('execution_admission') != 'ADMISSIBLE':
         return {'id': 'factory_admission_preview', 'status': preflight.REFUSED,
                 'detail': 'FACTORY admission would refuse: %s' % ('; '.join('%s %s: %s' % (c.get('class'), c.get('check'), c.get('detail'))
                                                                   for c in bad) or md.get('execution_admission'))}
     return {'id': 'factory_admission_preview', 'status': preflight.VERIFIED,
-            'detail': 'FACTORY admission has no blocking cause but the authority --authorize supplies (%d research finding(s) recorded)'
+            'detail': 'FACTORY admission has no blocking cause (%d research finding(s) recorded)'
                       % len(md.get('scientific_findings') or [])}
 
 
@@ -473,7 +403,7 @@ def scorecard(prepared, rec, out_dir, store_root=None):
         ev = cr if key in cr.KEYS else crd   # DC-1 v2: its own extension contract (r2 does not list it)
         c = ev.credit_record(key, rec, store_root, plan_path=prepared['plan_path'])
         card['compound_recovery'] = {'contract_id': ev.CONTRACT['contract_id'], 'contract_sha256': ev.CONTRACT_SHA256,
-                                     'verdict': c['evaluation']['verdict'], 'adopted': c['adoption']['adopted'],
+                                     'verdict': c['evaluation']['verdict'],
                                      'recovery_credited': c['recovery_credited'], 'reason': c['reason'],
                                      'checks': c['evaluation']['checks']}
     common.write_once(os.path.join(out_dir, 'SCORECARD.json'), card, mode=0o444)
@@ -489,8 +419,8 @@ def scorecard(prepared, rec, out_dir, store_root=None):
              '', 'Reasons: %s' % (card['reasons'] or 'none')]
     if 'compound_recovery' in card:
         cr_ = card['compound_recovery']
-        lines += ['', 'Compound recovery (%s): evaluator %s, adopted %s, recovery credited %s: %s' % (
-            cr_['contract_id'], cr_['verdict'], cr_['adopted'], 'YES' if cr_['recovery_credited'] else 'NO', cr_['reason'])]
+        lines += ['', 'Compound recovery (%s): evaluator %s, recovery credited %s: %s' % (
+            cr_['contract_id'], cr_['verdict'], 'YES' if cr_['recovery_credited'] else 'NO', cr_['reason'])]
     with open(os.path.join(out_dir, 'SCORECARD.md'), 'x') as f:
         f.write('\n'.join(lines) + '\n')
     return card
@@ -556,11 +486,12 @@ def reconcile_seed(store_root, seed, episode_id, reason, log=say):
         return 'PROBLEM: %s' % e
 
 
-def run_family(lab, family, argv, authorize, max_attempts, accept_balloon_risk, root, log=say, provider_opt_in=None):
+def run_family(lab, family, max_attempts, accept_balloon_risk, root, log=say, plan_only=False, environment=None):
+    """Plan and run one scenario (up to max_attempts started attempts). Returns {'family', 'attempts'}."""
     out = {'family': family, 'attempts': []}
     for attempt in range(1, max_attempts + 1):
         work = os.path.join(root, '%s-a%d' % (family.lower(), attempt))
-        prepared = plan_episode(lab, family, work, attempt, accept_balloon_risk, log=log, provider_opt_in=provider_opt_in)
+        prepared = plan_episode(lab, family, work, attempt, accept_balloon_risk, log=log, environment=environment)
         bad = [c for c in prepared['preflight']['checks'] if c['status'] != preflight.VERIFIED]
         a = {'attempt': attempt, 'episode_id': prepared['episode_id'], 'plan_sha256': prepared['plan_sha256'],
              'preflight': prepared['preflight']['verdict'], 'work': work}
@@ -571,18 +502,15 @@ def run_family(lab, family, argv, authorize, max_attempts, accept_balloon_risk, 
         if bad:
             a['result'] = 'REFUSED'
             return out
-        if not authorize:
-            a['result'] = 'PLANNED (not executed: add --authorize to run this bounded episode on this lab)'
+        if plan_only:
+            a['result'] = 'PLANNED (--plan-only: not executed)'
+            planner.release_seed(lab['store'], prepared['selection'], 'plan only')
             return out
-        auth_path = os.path.join(work, 'authorization.json')
-        lab_authority(lab, prepared['environment'], prepared['inputs']['spec_sha256'], prepared['selection']['seed'],
-                      'one %s episode %s' % (family, prepared['episode_id']), argv, auth_path,
-                      provider_opt_in=prepared.get('provider_opt_in'))
-        log('authorized by command invocation; running (STOP: touch %s)' % store_mod.paths(lab['store'])['stop'])
+        log('running (STOP: touch %s)' % store_mod.paths(lab['store'])['stop'])
         spec = common.read_json(prepared['inputs']['spec'])
         try:
-            rec = fe.run(lab['store'], prepared['environment'], _profile(), spec,
-                         common.read_json(auth_path), lab['release'], lab['policy'], prepared['plan_path'],
+            rec = fe.run(lab['store'], prepared['environment'], _profile(lab), spec,
+                         lab['release'], lab['policy'], prepared['plan_path'],
                          os.path.join(lab['store'], 'runs', prepared['episode_id'] + '-lifecycle'), accept_balloon_risk=accept_balloon_risk)
         except fe.FactoryEpisodeRefused as e:
             a['result'] = 'REFUSED'
@@ -607,206 +535,49 @@ def run_family(lab, family, argv, authorize, max_attempts, accept_balloon_risk, 
     return out
 
 
-def _profile():
+def _profile(lab=None):
+    """The scenario profile of the run (`--profile`, planner.RUN_PROFILES; default small-sparse)."""
     from . import profile as prof
-    return prof.builtin_profiles()['small-sparse']
+    return prof.builtin_profiles()[planner.run_profile((lab or {}).get('run_profile'))[0]]
 
 
-# ---------------------------------------------------------------- campaign (the existing campaign runner)
-def run_suite(lab, suite, argv, authorize, accept_balloon_risk, root, log=say, provider_opt_in=None, campaign_cls=None,
-              include_verified=False, only=None, brain_plane_5s=False):
-    """Plan every family of the suite (refusing each ineligible one with its reason), then, with --authorize, run the
-    eligible ones as ONE bounded sequential campaign through the existing campaign runner: one episode at a time, cleanup
-    verified before the next, the whole campaign stopped on unsafe cleanup, STOP, a lost supervisor or a guard safety
-    abort. Writes SUITE-PLAN.json (always) and SUITE-SCORECARD.md (after a run)."""
-    # --brain-plane-5s on: refused before anything is planned unless the installed release implements the control
-    why = fi.brain_plane_5s_problem(brain_plane_5s, lab['candidate']['source']['revision'] if brain_plane_5s else None)
-    if why:
-        raise FactoryRefused(why)
-    fams = SUITES[suite]
-    prepared, refused = [], []
-    expanded = []
-    for fam in fams:
-        expanded += list(COMPOUND_PREFERENCE) if fam == 'COMPOUND' else [fam]
-    if only:
-        # --only: exactly one named scenario of the suite (an operator authorizes compounds one by one; the full-spectrum
-        # preference order would otherwise re-plan an earlier compound on a fresh seed, which is an unrequested retry)
-        if only not in expanded:
-            raise FactoryRefused('--only %s is not a scenario of suite %s (%s)' % (only, suite, ', '.join(expanded)))
-        expanded = [only]
-    verified = {} if include_verified or suite != 'full-spectrum' else {
-        f: x['live_episodes'] for f, x in family_status(lab['store'], tuple(expanded)).items() if x['LIVE_VERIFIED'] == 'YES'}
-    suite_env = None
-    for fam in expanded:
-        if fam in verified:
-            refused.append({'family': fam, 'reason': 'skipped: already LIVE_VERIFIED by %s (seal and archive re-verified); '
-                                                     '--include-verified runs it again' % ', '.join(verified[fam])})
-            log('%s skipped: already LIVE_VERIFIED (%s)' % (fam, ', '.join(verified[fam])))
-            continue
-        if fam in planner.COMPOUNDS and any(p['selection']['family'] in planner.COMPOUNDS for p in prepared):
-            refused.append({'family': fam, 'reason': 'not planned: the suite runs one compound (%s is planned)' % next(
-                p['selection']['family'] for p in prepared if p['selection']['family'] in planner.COMPOUNDS)})
-            continue
+def run_all(lab, accept_balloon_risk, root, log=say, plan_only=False, scenarios=None):
+    """Every offered scenario (ALL), once each, in order, one episode at a time, against one discovery record. Stops at the
+    first started episode whose cleanup is not CLEAN, at STOP and at a guard safety abort; a scenario refused before it
+    started is recorded and the next one is planned."""
+    out = {'status': 'COMPLETE', 'scenarios': []}
+    env = None
+    for f in scenarios or ALL:
+        if os.path.lexists(store_mod.paths(lab['store'])['stop']):
+            out.update(status='STOPPED', stop_reason='STOP latch present')
+            break
+        log('== %s' % f)
         try:
-            p = plan_episode(lab, fam, os.path.join(root, fam.lower()), 1, accept_balloon_risk, log=log, provider_opt_in=provider_opt_in,
-                             environment=suite_env)
-        except (FactoryRefused, planner.PlannerRefused, fe.FactoryEpisodeRefused) as e:
-            refused.append({'family': fam, 'reason': str(e)})
-            log('%s refused: %s' % (fam, e))
+            if env is None:
+                os.makedirs(root, mode=0o700, exist_ok=True)
+                env = fresh_environment(lab['context'], os.path.join(root, 'environment.json'), kubectl=_kubectl(lab),
+                                        port=int(lab.get('prom_port') or PROM_PORT_BASE))
+            r = run_family(lab, f, 1, accept_balloon_risk, root, log=log, plan_only=plan_only, environment=env)
+        except (FactoryRefused, planner.PlannerRefused) as e:
+            log('  refused: %s' % e)
+            out['scenarios'].append({'family': f, 'result': 'REFUSED', 'reason': str(e)})
             continue
-        bad = [c for c in p['preflight']['checks'] if c['status'] != preflight.VERIFIED]
-        if bad:
-            refused.append({'family': fam, 'reason': 'preflight %s: %s' % (p['preflight']['verdict'], '; '.join(
-                '%s %s: %s' % (c['id'], c['status'], c['detail'][:160]) for c in bad))})
-            log('%s preflight %s: %s' % (fam, p['preflight']['verdict'], '; '.join('%s %s' % (c['id'], c['status']) for c in bad)))
-            continue
-        prepared.append(p)
-        suite_env = suite_env or p['environment']
-    ep_max = safety_policy.effective_limits(lab['policy'])['limits']['wallclock.episode_max_s']
-    suite_plan = {'schema': SCHEMA + '.suite-plan', 'suite': suite, 'refused': refused,
-                  'bound': {'episodes': len(prepared), 'episode_max_s': ep_max, 'max_attempts': 1, 'sequential': True,
-                            'campaign_max_s': len(prepared) * (ep_max + AUTHORITY_SLACK_S)},
-                  'planned': [{'family': p['selection']['family'], 'world': p['selection']['key'], 'seed': p['selection']['seed'],
-                               'services': p['selection']['service_count'], 'target': p['selection']['choice']['fact'],
-                               'actuator': p['selection']['choice']['actuator'], 'params': p['selection']['choice']['params'],
-                               'front_door_rps': p['selection']['choice']['front_door_rps'],
-                               'traffic': p['selection']['choice'].get('traffic'),
-                               'projected_gib': p['selection']['choice']['capacity'].get('world_projected_gib'),
-                               'capacity_risk': p['selection']['choice']['capacity'].get('risk'),
-                               'provider_opt_in': p.get('provider_opt_in'), 'plan_sha256': p['plan_sha256'],
-                               'explanation': p['selection']['explanation']} for p in prepared]}
-    common.write_once(os.path.join(root, 'SUITE-PLAN.json'), suite_plan, mode=0o444)
-    if not prepared:
-        raise FactoryRefused('no family of suite %r is eligible on this lab now: %s' % (
-            suite, '; '.join('%s: %s' % (r['family'], r['reason'][:120]) for r in refused)))
-    env = prepared[0]['environment']
-    import uuid
-    # campaign.load_plan requires family_inputs.ID_RE (lowercase, no '/'): the id is used for episode ids and file names
-    cid = 'odys-factory.%s.suite-%s.%s-%s' % (env['cluster']['uid'][:8], suite, time.strftime('%Y%m%dt%H%M%Sz', time.gmtime()),
-                                             uuid.uuid4().hex[:6])   # unique even for invocations in the same second
-    valid_s = len(prepared) * (ep_max + AUTHORITY_SLACK_S)   # every episode's authority lasts the whole bounded campaign
-    items = []
-    for p in prepared:
-        auth = os.path.join(p['work'], 'authorization.json')
-        if authorize:
-            lab_authority(lab, env, p['inputs']['spec_sha256'], p['selection']['seed'], 'suite %s campaign %s' % (suite, cid), argv, auth,
-                          valid_s=valid_s, provider_opt_in=p.get('provider_opt_in'))
-        it = {'key': p['selection']['family'].lower(), 'seed': p['selection']['seed'], 'spec': p['inputs']['spec'],
-              'targets': p['inputs']['targets'], 'authorization': auth, 'world_bundle_sha256': p['selection']['world_bundle_sha256'],
-              'min_running_containers': p['inputs']['min_running_containers'], 'scenario': p['inputs'].get('scenario', 'E2')}
-        if p.get('provider_opt_in'):
-            it['provider_opt_in'] = p['provider_opt_in']
-        if brain_plane_5s:
-            # sealed plan field (the approval below pins this plan's sha256 and must say the same); absent when OFF
-            it['brain_plane_5s'] = True
-        if p['inputs'].get('experiment_options'):
-            # F02 Path B: the sealed options and the planner's sha pin travel with the item (family_inputs re-checks the pin)
-            it['experiment_options'] = p['inputs']['experiment_options']
-            it['experiment_options_sha256'] = p['inputs']['experiment_options_sha256']
-        if p['inputs'].get('pre_injection_gate'):
-            # F02 Path A / DC-1 v2: the sealed run-level gate and its pin travel with the item (family_inputs re-verifies it)
-            it['pre_injection_gate'] = p['inputs']['pre_injection_gate']
-            it['pre_injection_gate_sha256'] = p['inputs']['pre_injection_gate_sha256']
-        if p.get('bad_deploy_allow') is not None:
-            # the campaign runner hands an F-BAD-DEPLOY episode its guard allowance from the plan item (campaign._attempt);
-            # without it a planned F06 is refused at prepare (2026-11-11 F06 handoff check)
-            it['bad_deploy_allow'] = os.path.join(p['work'], 'bad_deploy_allow.json')
-            common.write_once(it['bad_deploy_allow'], p['bad_deploy_allow'], mode=0o444)
-        items.append(it)
-    plan = {'schema': cm.PLAN_SCHEMA, 'campaign_id': cid, 'store': lab['store'], 'environment': os.path.join(prepared[0]['work'], 'environment.json'),
-            'profile': 'small-sparse', 'policy': lab['policy_path'], 'kubectl': _kubectl(lab),
-            'prometheus_url': 'http://127.0.0.1:%d' % PROM_PORT, 'prometheus_portforward': True,
-            'release': {'candidate': lab['release']['candidate_path'], 'approval_rel': lab['release']['approval_rel'],
-                        'bin_dir': lab['release']['bin_dir'], 'assurance': release_proof.ASSURANCE_FACTORY_LAB}, 'episodes': items}
-    cdir = os.path.join(root, 'campaign')
-    os.makedirs(cdir, mode=0o700)
-    plan_path = os.path.join(root, 'CAMPAIGN-PLAN.json')
-    common.write_once(plan_path, plan, mode=0o444)
-    log('campaign %s: %d episode(s) planned (%s); refused: %s' % (cid, len(items), ', '.join(i['key'] for i in items),
-                                                                 ', '.join(r['family'] for r in refused) or 'none'))
-    if not authorize:
-        return {'campaign_id': cid, 'plan': plan_path, 'suite_plan': os.path.join(root, 'SUITE-PLAN.json'),
-                'refused': refused, 'result': 'PLANNED (not executed: add --authorize)'}
-    ceil, opt_ins, appr_fams = {}, {}, []
-    for p in prepared:
-        c = p['selection']['choice']
-        for m, ch in (zip(c['compound']['members'], c['members']) if 'compound' in c else [(p['selection']['family'], c)]):
-            ceil[ch['actuator']] = dict(ch['params'])
-            appr_fams.append(m)
-            if p.get('provider_opt_in') and planner.FAMILIES[m].get('provider'):
-                opt_ins[ch['actuator']] = p['provider_opt_in']
-    try:
-        tty = os.ttyname(0)
-    except OSError:
-        tty = None
-    appr = {'schema': cm.APPROVAL_SCHEMA, 'decision': 'APPROVE_CAMPAIGN', 'approver': getpass.getuser(),
-            # honest audit semantics (store.py: no code path asserts a human): a LAB command invocation proves the account,
-            # command and process lineage, not which person typed it; it is valid on this Factory-owned lab only
-            'approver_is_human': False, 'approval_kind': AUTHORITY_KIND,
-            'invocation': {'os_user': getpass.getuser(), 'command': list(argv), 'tty': tty, 'pid': os.getpid(),
-                           'lineage': process_lineage(), 'separate_human_review': False, **_scope_reference(lab)},
-            'command': list(argv), 'campaign_plan_sha256': common.sha256_file(plan_path),
-            'cluster': {'context': env['context'], 'uid': env['cluster']['uid']},
-            'expires_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + valid_s)),
-            'families': sorted(set(appr_fams)), 'scenarios': [p['selection']['family'] for p in prepared],
-            'param_ceilings': ceil, 'max_episode_s': ep_max,
-            'provider_opt_ins': opt_ins, 'max_attempts': 1, 'retry_blocked': False, 'retry_failed_injection': False}
-    if brain_plane_5s:
-        appr['brain_plane_5s'] = True   # the matching approval field (campaign.scope_problems); absent when OFF
-    ap = os.path.join(lab['store'], 'approved', 'CAMPAIGN-%s.json' % cid.replace('/', '_'))
-    common.write_once(ap, appr, mode=0o444)
-    import functools
-    camp = (campaign_cls or cm.Campaign)(plan_path, ap, cdir, run_fn=functools.partial(fe.run, accept_balloon_risk=accept_balloon_risk))
-    stt = camp.run()
-    by_key = {p['selection']['family'].lower(): p for p in prepared}
-    cards = []
-    for e in stt.get('episodes', []):
-        for at in e.get('attempts', []):
-            if os.path.lexists(os.path.join(at['run_dir'], fe.OPERATOR_GO)):
-                at['seed_reconciliation'] = reconcile_seed(lab['store'], at['seed'], at['episode_id'], 'campaign runner started', log)
-            p = by_key.get(e.get('key'))
-            ep_rec = os.path.join(at.get('lifecycle_dir') or '', 'EPISODE.json')
-            if not p or not os.path.exists(ep_rec):
-                continue
-            rec = common.read_json(ep_rec)
-            pr = dict(p, plan_path=os.path.join(at['run_dir'], 'PLAN.json'), episode_id=at['episode_id'])
-            out = os.path.join(root, 'scorecards', '%s-a%d' % (e['key'], at['attempt']))
-            os.makedirs(out, mode=0o700, exist_ok=True)
-            cards.append(dict(scorecard(pr, rec, out, store_root=lab['store']), md=os.path.join(out, 'SCORECARD.md')))
-            record_run_calibration(lab, pr, rec, log=log)
-    lines = ['# Suite %s campaign %s: %s' % (suite, cid, stt.get('status')), '']
-    if stt.get('stop_reason'):
-        lines += ['**Campaign stopped:** %s' % stt['stop_reason'], '']
-    lines += ['| Scenario | Campaign result | World | Result | Effect | Cleanup | Guard breaching ticks | Scorecard |',
-              '|---|---|---|---|---|---|---|---|']
-    by_ep = {c['episode_id']: c for c in cards}
-    for e in stt.get('episodes', []):
-        ats = e.get('attempts') or []
-        c = by_ep.get(ats[-1]['episode_id']) if ats else None
-        if c:
-            lines.append('| %s | %s | %s (%s services) | %s | %s | %s | %s | %s |' % (
-                         e.get('key'), e.get('result') or (ats[-1].get('result') if ats else None) or e.get('state'), c['world']['key'],
-                         c['world']['services'], c['result'], c['fault_manifestation'], c['cleanup'], c['guard']['breaching_ticks'], c['md']))
-        elif ats:   # an attempt that left no lifecycle record: its own result (e.g. INCONCLUSIVE), never omitted
-            lines.append('| %s | %s | - | %s | - | - | - | - |' % (e.get('key'), e.get('result') or ats[-1].get('result') or e.get('state'),
-                                                                 ats[-1].get('result') or '-'))
-        else:   # NOT_ATTEMPTED after a stop, or BLOCKED before anything started: stated explicitly, never omitted
-            lines.append('| %s | %s | - | - | - | - | - | - |' % (e.get('key'), e.get('result') or e.get('state')))
-    lines += ['', 'Refused families:'] + ['- %s: %s' % (r['family'], r['reason']) for r in refused]
-    with open(os.path.join(root, 'SUITE-SCORECARD.md'), 'w') as f:
-        f.write('\n'.join(lines) + '\n')
-    log('campaign %s: %s' % (cid, stt.get('status')))
-    for e in stt.get('episodes', []):
-        log('  %s: %s' % (e.get('key'), e.get('result')))
-    return {'campaign_id': cid, 'status': stt.get('status'), 'stop_reason': stt.get('stop_reason'), 'refused': refused,
-            'episodes': [{k: e.get(k) for k in ('key', 'result')} for e in stt.get('episodes', [])],
-            'scorecard': os.path.join(root, 'SUITE-SCORECARD.md')}
+        last = (r.get('attempts') or [{}])[-1]
+        out['scenarios'].append(dict(r, result=last.get('result')))
+        if last.get('cleanup') not in (None, 'CLEAN'):
+            out.update(status='STOPPED', stop_reason='%s cleanup %s' % (f, last.get('cleanup')))
+            break
+        if (last.get('retry') or {}).get('why', '').startswith(('GUARD', 'guard')):
+            out.update(status='STOPPED', stop_reason='%s: %s' % (f, last['retry']['why']))
+            break
+    return out
 
 
 def scale_report(lab, root, accept_balloon_risk, log=say):
     """Read-only scale ladder (planner.scale_ladder): SCALE-LADDER.json and .md under the run root. Deploys nothing."""
     exe, _ = planner.ensure_planner(lab['store'], lab['candidate']['source']['revision'], _modcache(lab))
-    block = planner.world_block(lab['candidate'], lab['image_repository'], lab['image_digest'], preflight.DEFAULT_AUTHORITY)
+    _, authority = judge_authority(lab, root)
+    block = planner.world_block(lab['candidate'], lab['image_repository'], lab['image_digest'], authority, regime=run_profile(lab)[1])
     uid = lab_env_uid(lab)
     # judge against the settled host, exactly as a run does: a transient balloon excursion is not the host's capacity
     log('host gate: waiting for a settled host (balloon empty, memory and disk above the policy floors)...')
@@ -841,7 +612,8 @@ def lab_env_uid(lab, kubectl=None):
 
 
 def lab_identity(lab, kubectl=None):
-    """The values the F06 records must match: the pinned runtime image, the release revision and the lab's node names."""
+    """The values the F06 records must match: the pinned runtime image, the release revision, the lab's node names and its
+    kube-system UID (None when unreadable: planner.f06_problems then refuses F06)."""
     kubectl = kubectl or _kubectl(lab)
     nodes = None
     try:
@@ -850,15 +622,20 @@ def lab_identity(lab, kubectl=None):
         nodes = p.stdout.split() if p.returncode == 0 and p.stdout.strip() else None
     except (OSError, subprocess.SubprocessError):
         nodes = None
+    try:
+        cluster_uid = lab_env_uid(lab, kubectl)
+    except (FactoryRefused, OSError, subprocess.SubprocessError):
+        cluster_uid = None
     return {'runtime_image': '%s@%s' % (lab['image_repository'], lab['image_digest']),
-            'revision': lab['candidate']['source']['revision'], 'nodes': nodes}
+            'revision': lab['candidate']['source']['revision'], 'nodes': nodes, 'cluster_uid': cluster_uid}
 
 
-def readiness_report(lab, root, accept_balloon_risk, provider_opt_in=None, log=say):
-    """Read-only: every family and compound through the published rule in preview mode (held and refused ones included),
-    with what governs it. Nothing executable is written: preview selections are refused by write_inputs."""
+def readiness_report(lab, root, accept_balloon_risk, log=say):
+    """Read-only: every offered scenario through the published rule in preview mode (refused ones included), with what
+    governs it. Nothing executable is written: preview selections are refused by write_inputs."""
     exe, _ = planner.ensure_planner(lab['store'], lab['candidate']['source']['revision'], _modcache(lab))
-    block = planner.world_block(lab['candidate'], lab['image_repository'], lab['image_digest'], preflight.DEFAULT_AUTHORITY)
+    _, authority = judge_authority(lab, root)
+    block = planner.world_block(lab['candidate'], lab['image_repository'], lab['image_digest'], authority, regime=run_profile(lab)[1])
     uid, ident = lab_env_uid(lab), lab_identity(lab)
     log('host gate: waiting for a settled host (balloon empty, memory and disk above the policy floors)...')
     g = hc.host_gate(lab['policy'], on_wait=lambda why: log('  waiting: %s' % '; '.join(why)))
@@ -866,13 +643,13 @@ def readiness_report(lab, root, accept_balloon_risk, provider_opt_in=None, log=s
         raise FactoryRefused('host gate: %s' % g['reason'])
     host = hc.probe()
     out = {'schema': SCHEMA + '.readiness', 'host': host, 'accept_balloon_risk': accept_balloon_risk, 'scenarios': {}}
-    for f in list(STATUS_FAMILIES) + list(COMPOUND_PREFERENCE):
+    for f in ALL:
         wd = os.path.join(root, 'readiness', f.lower())
         os.makedirs(wd, mode=0o700, exist_ok=True)
-        gov = planner.offer_problem(f, provider_opt_in, lab['store'], ident)
+        gov = planner.offer_problem(f, lab['store'], ident)
         try:
             sel = planner.select(f, exe, block, lab['policy'], lab['store'], uid, wd, host=host, accept_balloon_risk=accept_balloon_risk,
-                                 provider_opt_in=provider_opt_in, preview=True, lab_identity=ident)
+                                 preview=True, lab_identity=ident)
             c = sel['choice']
             tgt = [(m, x['fact']['service'], x['fact'].get('slot')) for m, x in zip(c['compound']['members'], c['members'])] \
                 if 'compound' in c else [(f, c['fact']['service'], c['fact'].get('slot'))]
@@ -1038,7 +815,7 @@ def family_status(store_root, families=STATUS_FAMILIES + COMPOUND_PREFERENCE):
                      'record': rec})
     out = {}
     for f in families:
-        offer = planner.offer_problem(f, 'any-operator', store_root)   # provider families: offered once an opt-in is named
+        offer = planner.offer_problem(f, store_root)
         plans = sorted(glob.glob(os.path.join(store_root, 'factory', '*', f.lower() + '-a[0-9]*', 'PREFLIGHT.json')) +
                        glob.glob(os.path.join(store_root, 'factory', '*', f.lower(), 'PREFLIGHT.json')))
         last = common.read_json(plans[-1]).get('verdict') if plans else None
@@ -1068,20 +845,20 @@ def family_status(store_root, families=STATUS_FAMILIES + COMPOUND_PREFERENCE):
             if (r['result'], r['effect'], r['cleanup']) == ('VALID_EPISODE', 'OBSERVED', 'CLEAN') and r['guard'] != 'ABORTED' \
                     and _seal_ok(r['state_dir']) and _archive_ok(r['state_dir']):
                 if f in cr.KEYS:
-                    # v2 compounds: recovery only through the compound-recovery v1 evaluator's PASS AND the operator's
-                    # adoption of that contract, never through the bare executor criterion
+                    # v2 compounds: recovery only through the compound-recovery evaluator's own PASS, never through the
+                    # bare executor criterion
                     c = cr.credit_record(f, r['record'], store_root, r['state_dir'])
-                    recovery_eval[r['episode_id']] = {'verdict': c['evaluation']['verdict'], 'adopted': c['adoption']['adopted'],
+                    recovery_eval[r['episode_id']] = {'verdict': c['evaluation']['verdict'],
                                                       'recovery_credited': c['recovery_credited'], 'reason': c['reason']}
                     # on top of (never instead of) the independent aggregate recovery, as classify does
                     credited = r['recovery'] == 'RECOVERED' and c['recovery_credited'] is True
                     (live if credited else manifest_only).append(r['episode_id'])
                     continue
                 if f == f02_path_a.DC1_KEY:
-                    # DC-1 v2: r2 does not list it; recovery only through the DC-1 v2 extension's PASS AND its own operator
-                    # adoption (evaluator/compound_recovery_dc1.py), on top of the independent aggregate recovery
+                    # DC-1 v2: r2 does not list it; recovery only through the DC-1 v2 extension's own PASS
+                    # (evaluator/compound_recovery_dc1.py), on top of the independent aggregate recovery
                     c = crd.credit_record(f, r['record'], store_root, r['state_dir'])
-                    recovery_eval[r['episode_id']] = {'verdict': c['evaluation']['verdict'], 'adopted': c['adoption']['adopted'],
+                    recovery_eval[r['episode_id']] = {'verdict': c['evaluation']['verdict'],
                                                       'recovery_credited': c['recovery_credited'], 'reason': c['reason']}
                     credited = r['recovery'] == 'RECOVERED' and c['recovery_credited'] is True
                     (live if credited else manifest_only).append(r['episode_id'])
@@ -1089,7 +866,6 @@ def family_status(store_root, families=STATUS_FAMILIES + COMPOUND_PREFERENCE):
                 # full-recovery LIVE_VERIFIED needs the independent aggregate recovery as well
                 (live if r['recovery'] == 'RECOVERED' else manifest_only).append(r['episode_id'])
         out[f] = {'ENGINEERING_READY': 'YES' if ready else 'NO', 'engineering_detail': offer or ('latest plan preflight %s' % last),
-                  'provider_opt_in_required': any(planner.FAMILIES.get(m, {}).get('provider') for m in want),
                   'LIVE_VERIFIED': 'YES' if live else 'NO', 'live_episodes': sorted(live),
                   'manifestation_only_episodes': sorted(manifest_only),
                   'QUALIFIED': 'NO', 'qualification': QUALIFY_REQUIREMENTS,
@@ -1097,14 +873,12 @@ def family_status(store_root, families=STATUS_FAMILIES + COMPOUND_PREFERENCE):
                   'scenario_id': planner.COMPOUNDS[f]['id'] if f in planner.COMPOUNDS else None}
         if f in cr.KEYS:
             out[f]['compound_recovery'] = {'contract_id': cr.CONTRACT['contract_id'], 'contract_sha256': cr.CONTRACT_SHA256,
-                                           'adopted': cr.adoption_status(store_root)['adopted'], 'episodes': recovery_eval}
-        if f == f02_path_a.DC1_KEY:
-            dc1_adopted = crd.adoption_status(store_root)['adopted']
-            # review 1 NIT-7: say so when the adopted extension credits (the bound Path A note is superseded, never edited)
-            out[f]['recovery_credit'] = crd.recovery_credit_text(dc1_adopted, live, f02_path_a.DC1_CONTRACT['recovery_credit'])
-            out[f]['compound_recovery'] = {'contract_id': crd.CONTRACT['contract_id'], 'contract_sha256': crd.CONTRACT_SHA256,
-                                           'contract_revision': crd.CONTRACT['contract_revision'], 'adopted': dc1_adopted,
                                            'episodes': recovery_eval}
+        if f == f02_path_a.DC1_KEY:
+            # review 1 NIT-7: say so when the extension credits (the bound Path A note is superseded, never edited)
+            out[f]['recovery_credit'] = crd.recovery_credit_text(live)
+            out[f]['compound_recovery'] = {'contract_id': crd.CONTRACT['contract_id'], 'contract_sha256': crd.CONTRACT_SHA256,
+                                           'contract_revision': crd.CONTRACT['contract_revision'], 'episodes': recovery_eval}
         if f == 'F02' and gate_eval:
             out[f]['gate_verification'] = gate_eval
         if f == 'F02':
@@ -1120,7 +894,7 @@ def families_mod():
 
 
 def launch_children_problem(children=None):
-    """None, or why a live (--authorize) invocation must not start: this process already has children. The episode backend
+    """None, or why a live `run` invocation must not start: this process already has children. The episode backend
     makes this process the child subreaper and, after the runner exits, stops every descendant it finds; anything already
     attached at launch would be stopped and would make cleanup CLEANUP_UNKNOWN. That is exactly what a launcher's process
     substitution does (`cmd > >(tee log)` forks tee as a child of cmd: F06 ep-5e0001265e5e5e5e5e5e, 2026-11-12). At launch,
@@ -1142,10 +916,10 @@ INVOCATION_CLAIM = 'INVOCATION.json'   # <invocation dir>/INVOCATION.json: the o
 def invocation_dir(store_root, path=None, now=None):
     """The new directory <store>/factory/<UTC>[-N] of one invocation, created exclusively (os.mkdir). A second invocation in the
     same second gets <UTC>-1, then -2 .. -99 (they sort after <UTC>, so the newest stays last for latest_report); a hundredth is
-    refused. A named one (--invocation-dir) is the directory that `odys local run` created exclusively for this child (so no
+    refused. A named one (--invocation-dir) is the directory that `odys run` created exclusively for this child (so no
     Factory that allocates its own can take that name): an existing, empty directory of this user, mode 0700, not a link,
     directly in <store>/factory with such a name. It is claimed once, by the exclusive INVOCATION.json naming this process
-    and its parent, before anything is written there; `odys local run` reads a RESULT.json only under its own child's claim."""
+    and its parent, before anything is written there; `odys run` reads a RESULT.json only under its own child's claim."""
     parent = os.path.join(store_root, 'factory')
     os.makedirs(parent, mode=0o700, exist_ok=True)
     if path is not None:
@@ -1224,54 +998,47 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     ap = argparse.ArgumentParser(prog='odys factory', description=__doc__.split('\n\n')[0])
     ap.add_argument('--store', default=os.path.expanduser('~/factory-store'))
-    ap.add_argument('--local-home', metavar='DIR',
-                    help='admit the verified ODYS-owned local cluster of this `odys local` home (its Factory-topology session) in '
-                         'place of a human LAB-SCOPE (local_lab_context); KUBECONFIG must be that home\'s kubeconfig. The release '
-                         'authorization, the adopted policy and --authorize are required exactly as on a Factory lab')
-    ap.add_argument('--local-name', metavar='NAME', help='with --local-home: the local cluster (odys-local or odys-local-<suffix>; '
+    ap.add_argument('--local-home', metavar='DIR', required=True,
+                    help='the `odys up` home of the ODYS-owned cluster to run on (local_lab_context); KUBECONFIG must be '
+                         'that home\'s kubeconfig')
+    ap.add_argument('--local-name', metavar='NAME', help='the cluster of that home (odys-local or odys-local-<suffix>; '
                                                          'default odys-local)')
+    ap.add_argument('--prom-port', type=int, default=PROM_PORT_BASE,
+                    help='local port for the cluster\'s Prometheus port-forward (odys up --clusters: %d + index)' % PROM_PORT_BASE)
+    ap.add_argument('--build-home', metavar='DIR', help='the build of `odys setup` (default $%s or %s)' % (
+        build_manifest.ENV_HOME, build_manifest.DEFAULT_HOME))
+    ap.add_argument('--policy', metavar='FILE', help='the safety policy (default $%s or %s)' % (
+        safety_policy.ENV_PATH, os.path.relpath(safety_policy.DEFAULT_PATH, build_manifest.REPO)))
     ap.add_argument('--kubectl', metavar='PATH', help='absolute path of kubectl (default %s); verified' % KUBECTL_DEFAULT)
     ap.add_argument('--modcache', metavar='DIR', help='Go module cache the planner is built from (default %s); verified' % MODCACHE_DEFAULT)
     ap.add_argument('--invocation-dir', metavar='DIR',
                     help='the <store>/factory/<UTC>[-N] directory that the caller created for this invocation (empty, 0700; '
                          'claimed here, refused otherwise); default: the next free one of this second, created here')
     sub = ap.add_subparsers(dest='cmd', required=True)
-    r = sub.add_parser('run', help='plan (and with --authorize run) one bounded episode of a fault family')
-    r.add_argument('--family', required=True)
+    r = sub.add_parser('run', help='plan and run one bounded episode of a scenario, or every offered scenario (--all)')
+    g = r.add_mutually_exclusive_group(required=True)
+    g.add_argument('--family', help='one of: %s' % ', '.join(ALL))
+    g.add_argument('--all', action='store_true', help='every offered scenario, once each, in order')
     r.add_argument('--max-attempts', type=int, default=1)
-    c = sub.add_parser('campaign', help='plan (and with --authorize run) a sequential suite')
-    c.add_argument('--suite', choices=sorted(SUITES), required=True)
-    c.add_argument('--only', metavar='SCENARIO', help='plan/run exactly this one family or compound of the suite (e.g. IC-1)')
-    c.add_argument('--include-verified', action='store_true',
-                   help='full-spectrum: also run scenarios that already have re-verified LIVE_VERIFIED evidence')
-    for p in (r, c):
-        p.add_argument('--authorize', action='store_true', help='this invocation authorizes the bounded run on this Factory-owned lab')
-        p.add_argument('--provider-opt-in', metavar='NAME',
-                       help='you, by name, opt in to the IMPLEMENTED_UNVERIFIED provider actuators (F07 Kafka, F08 RabbitMQ, '
-                            'F09 MinIO) for the episodes of this invocation; without it those families are refused')
-        p.add_argument('--accept-balloon-risk', action='store_true',
-                       help='accept that a hypervisor balloon excursion may make the guard abort the episode (safe stop)')
-    c.add_argument('--brain-plane-5s', choices=('on', 'off'), default='off',
-                   help='dual-cadence BRAIN_5S plane for every episode of this campaign (default off): on writes the sealed plan '
-                        'and approval field brain_plane_5s and is refused unless the installed release implements it')
+    r.add_argument('--plan-only', action='store_true', help='stop at the verified plan (nothing is started)')
+    r.add_argument('--accept-balloon-risk', action='store_true',
+                   help='accept that a hypervisor balloon excursion may make the guard abort the episode (safe stop)')
+    r.add_argument('--mode', choices=('auto', 'observe'), default='observe',
+                   help='remediation mode, passed to the remediation side as $%s (default observe)' % MODE_ENV)
+    r.add_argument('--approve-high', choices=('auto',), help='passed to the remediation side as $%s' % APPROVE_HIGH_ENV)
+    for p_ in [r]:
+        p_.add_argument('--profile', choices=sorted(planner.RUN_PROFILES), default=planner.DEFAULT_RUN_PROFILE,
+                        help='world size and density (default %s)' % planner.DEFAULT_RUN_PROFILE)
     sub.add_parser('check', help='read-only: lab, release, policy, host capacity')
     sub.add_parser('status', help='read-only: ENGINEERING_READY / LIVE_VERIFIED / QUALIFIED per family, from store evidence')
     rc_ = sub.add_parser('reconcile', help='read-only: independently re-verify a cleanup ESCALATION into a separate record')
     rc_.add_argument('--escalation', required=True)
     rd = sub.add_parser('readiness', help='read-only: every family and compound through the rule (held ones previewed), with what governs it')
     rd.add_argument('--accept-balloon-risk', action='store_true')
-    rd.add_argument('--provider-opt-in', metavar='NAME')
     sc = sub.add_parser('scale', help='read-only: the deterministic world-size ladder and the binding limit of each world')
     sc.add_argument('--accept-balloon-risk', action='store_true', help='evaluate as a run with --accept-balloon-risk would')
     sub.add_parser('streams', help='read-only: every seed stream (cursor, eligibility, reservations, consumption, duplicates, '
                                    'world diversity); needs no cluster')
-    ct = sub.add_parser('catalog', help='read-only: the unified scenario catalog of the installed release (check), its '
-                                        'generated bytes (build), or the catalog authorizations\' launch and science counts (usage)')
-    ct.add_argument('action', choices=('check', 'build', 'usage'))
-    ct.add_argument('--revision', help='a release source revision (default: the installed release)')
-    ct.add_argument('--verify-source', action='store_true', help='check: re-derive the source-identity evidence with git')
-    ct.add_argument('--science', action='append', default=[], metavar='EPISODE-SCIENCE-RECORDS.jsonl',
-                    help='usage: count scientific samples (q1 VALID + q2 ADMIT) from these episode_science records')
     rp = sub.add_parser('report', help='read-only: the latest (or a named) invocation\'s results and scorecards')
     rp.add_argument('--campaign', metavar='DIR', help='a <store>/factory/<UTC> invocation directory')
     a = ap.parse_args(argv)
@@ -1281,34 +1048,25 @@ def main(argv=None):
         except planner.PlannerRefused as e:
             say('REFUSED: %s' % e)
             return 3
-    if a.cmd == 'catalog':   # offline and read-only: no docker, no cluster, nothing written
-        from . import catalog
-        try:
-            if a.action == 'build':
-                sys.stdout.write(catalog.render(catalog.build(a.revision or catalog.installed(os.path.abspath(a.store))[0]['source']['revision'])).decode())
-                return 0
-            if a.action == 'usage':
-                say(json.dumps(catalog.usage(os.path.abspath(a.store), a.science), indent=1, sort_keys=True))
-                return 0
-            return catalog.main_check(os.path.abspath(a.store), a.revision, a.verify_source, say=say)
-        except (catalog.CatalogRefused, OSError, ValueError) as e:
-            say('REFUSED: %s' % e)
-            return 3
-    if a.cmd in ('run', 'campaign') and a.authorize:
+    if a.cmd == 'run':
         why = launch_children_problem()
         if why:
             say('REFUSED: %s' % why)
             return 3
+        os.environ[MODE_ENV] = a.mode
+        if a.approve_high:
+            os.environ[APPROVE_HIGH_ENV] = a.approve_high
+        else:
+            os.environ.pop(APPROVE_HIGH_ENV, None)
     try:
         ensure_docker(['factory'] + argv)
         paths = {k: v for k, v in (('kubectl', a.kubectl), ('modcache', a.modcache)) if v}   # verified by the context (tool_paths)
-        if a.local_home:
-            lab = local_lab_context(os.path.abspath(a.store), os.path.abspath(a.local_home), name=a.local_name, **paths)
-        else:
-            lab = lab_context(os.path.abspath(a.store), **paths)
-        say('lab: %s (%s, %s), release %s FACTORY_LAB, policy %s' % (
-            lab['context'], 'ODYS-owned local cluster, no human lab scope' if lab.get('profile') == 'LOCAL' else 'Factory-owned',
-            lab['lab_verify']['status'], lab['candidate']['release_id'], os.path.basename(lab['policy_path'])))
+        lab = local_lab_context(os.path.abspath(a.store), os.path.abspath(a.local_home), name=a.local_name,
+                                build_home=a.build_home, policy_path=a.policy, prom_port=a.prom_port, **paths)
+        lab['run_profile'] = getattr(a, 'profile', None)
+        say('cluster: %s (ODYS-owned, %s), build %s, policy %s, profile %s' % (
+            lab['context'], lab['lab_verify']['status'], lab['candidate'].get('build_id'), lab['policy_path'],
+            lab['run_profile'] or planner.DEFAULT_RUN_PROFILE))
         if a.cmd == 'reconcile':
             rec, path = reconcile_escalation(lab, a.escalation)
             for c in rec['checks']:
@@ -1347,23 +1105,19 @@ def main(argv=None):
         if a.cmd == 'scale':
             return scale_report(lab, root, a.accept_balloon_risk)
         if a.cmd == 'readiness':
-            return readiness_report(lab, root, a.accept_balloon_risk, a.provider_opt_in)
-        if a.cmd == 'run':
+            return readiness_report(lab, root, a.accept_balloon_risk)
+        if a.all:
+            res = run_all(lab, a.accept_balloon_risk, root, plan_only=a.plan_only)
+        else:
             if a.max_attempts < 1 or a.max_attempts > 3:
                 raise FactoryRefused('--max-attempts must be 1..3')
-            res = run_family(lab, a.family.upper(), ['odys', 'factory'] + argv, a.authorize, a.max_attempts, a.accept_balloon_risk, root,
-                             provider_opt_in=a.provider_opt_in)
-        else:
-            res = run_suite(lab, a.suite, ['odys', 'factory'] + argv, a.authorize, a.accept_balloon_risk, root,
-                            provider_opt_in=a.provider_opt_in, include_verified=a.include_verified,
-                            # case-insensitive, to the exact key (versioned compounds keep a lowercase v: IC-2v2)
-                            only=(planner.compound_key(a.only) or a.only.upper()) if a.only else None,
-                            brain_plane_5s=a.brain_plane_5s == 'on')
+            fam = planner.compound_key(a.family) or a.family.upper()
+            res = run_family(lab, fam, a.max_attempts, a.accept_balloon_risk, root, plan_only=a.plan_only)
         common.write_once(os.path.join(root, 'RESULT.json'), res, mode=0o444)
         say('record: %s' % os.path.join(root, 'RESULT.json'))
         last = (res.get('attempts') or [{}])[-1]
         return 0 if last.get('result') in ('VALID_EPISODE',) or str(last.get('result', '')).startswith('PLANNED') or \
-            str(res.get('result', '')).startswith('PLANNED') or res.get('status') == 'COMPLETE' else 3
+            res.get('status') == 'COMPLETE' else 3
     except (FactoryRefused, planner.PlannerRefused, lab_env.LabRefused) as e:
         say('REFUSED: %s' % e)
         return 3
