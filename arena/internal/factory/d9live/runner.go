@@ -14,7 +14,6 @@ import (
 	"github.com/psekashyap/odys/arena/internal/factory/productionrun"
 	"github.com/psekashyap/odys/arena/internal/factory/slotgatea"
 	"github.com/psekashyap/odys/arena/internal/fault/qualification"
-	"github.com/psekashyap/odys/arena/internal/remediation"
 )
 
 // LaunchSchema is the Day 8 launcher-v2 configuration that the pinned,
@@ -27,7 +26,7 @@ const LaunchSchema = "day8-live02.launch-v2.v1"
 // runner.py (guard v4 from its first instant, E4) runs the pinned Day 8
 // launcher launch_v2.py as its experiment; the launcher builds the receipt
 // bundle from the controller-admitted credential copy, runs the real
-// offline admission (d8lv3-tool admit: receipt load, live.LoadConfig, the
+// offline admission (admit-tool admit: receipt load, live.LoadConfig, the
 // scenario build, worldgen, capacity/trace contract, AdmitPlan) and then
 // execv's the candidate `arena-gate run <scenario> <bundle> <episode>
 // <seed> [fault]` with the D7 gateRunner's environment. The stage is the
@@ -295,7 +294,7 @@ func (r *StageRunner) Run(ctx context.Context, p production.SlotPlan) error {
 	if err != nil {
 		return fmt.Errorf("%w: launcher configuration for %s: %v", ErrStage, p.ProductionID, err)
 	}
-	// NF-GATE: the pinned pilot authority, the provider opt-in and the
+	// NF-GATE: the pinned pilot authority, the provider actuator and the
 	// episode PostgreSQL route, all from the sealed run configuration.
 	authPath, authSHA, err := r.pilotAuthorityEnv(p)
 	if err != nil {
@@ -338,14 +337,6 @@ func (r *StageRunner) Run(ctx context.Context, p production.SlotPlan) error {
 	}
 	if regular(envelope) {
 		env["ARENA_D9_SLOT_GATE_A_RECEIPT"], env["ARENA_D9_CLUSTER_UID"] = envelope, cfg.Environment.ClusterUID
-	}
-	// V2 FACTORY_AUTO_REMEDIATION: only when the run configuration names it
-	// (absent: the key is not set and the stage bytes are today's).
-	if m := cfg.FactoryAutoRemediation; m != nil {
-		env[remediation.EnvMode] = *m
-	}
-	if v := cfg.FactoryRemediationCatalogue; v != nil {
-		env[remediation.EnvCatalogue] = *v
 	}
 	// C14-COMPOUND: member B's admitted envelope (compound plan only).
 	if compoundPlan(p) {

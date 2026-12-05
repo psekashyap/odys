@@ -62,8 +62,12 @@ func gate07DeployRequest() deployRequest {
 		Profile: materialize.DeploymentProfile{
 			Resources: materialize.ExecutionResourceProfile{
 				ArenaNode: materialize.PodResourceRequest{
-					CPUMilli:  100,
-					MemoryMiB: 128,
+					CPUMilli:  50,
+					MemoryMiB: 64,
+				},
+				ArenaNodeLimit: &materialize.PodResourceRequest{
+					CPUMilli:  1000,
+					MemoryMiB: 256,
 				},
 				Traffic: materialize.PodResourceRequest{
 					CPUMilli:  50,

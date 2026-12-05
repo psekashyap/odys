@@ -9,7 +9,8 @@ import (
 
 // TestFactoryEpisodeRegistryNeedsNoReceiptAndPromotesNothing: every F1-F6
 // actuator is FACTORY-selectable at CONTRACT_VERIFIED with no receipt store;
-// every provider actuator is refused; nothing is reported QUALIFIED.
+// every provider actuator is selectable at IMPLEMENTED_UNVERIFIED; nothing is
+// reported QUALIFIED.
 func TestFactoryEpisodeRegistryNeedsNoReceiptAndPromotesNothing(t *testing.T) {
 	reg, err := NewFactoryEpisodeRegistry(actuator.Env{})
 	if err != nil {
@@ -26,8 +27,9 @@ func TestFactoryEpisodeRegistryNeedsNoReceiptAndPromotesNothing(t *testing.T) {
 		}
 	}
 	for _, r := range actuator.UnverifiedRegistrations() {
-		if _, err := reg.SelectForEpisode(r.Descriptor().ID); err == nil {
-			t.Fatalf("%s: FACTORY selected an IMPLEMENTED_UNVERIFIED provider actuator", r.Descriptor().ID)
+		res, err := reg.SelectForEpisode(r.Descriptor().ID)
+		if err != nil || res.Gate() != fault.GateFactoryEpisode || res.Descriptor().Qualification != fault.ImplementedUnverified {
+			t.Fatalf("%s: %v gate %s state %s", r.Descriptor().ID, err, res.Gate(), res.Descriptor().Qualification)
 		}
 	}
 }

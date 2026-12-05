@@ -18,7 +18,7 @@ import (
 // stage.
 
 // providerKinds are the IMPLEMENTED_UNVERIFIED provider target kinds (the
-// StageQualifier's provider opt-in rule).
+// StageQualifier's provider rule).
 var providerKinds = map[string]bool{"kafka": true, "rabbitmq": true, "minio": true}
 
 // pilotAuthorityEnv is the EnvPilotAuthority / EnvPilotAuthoritySHA256 pair
@@ -45,13 +45,13 @@ func (r *StageRunner) pilotAuthorityEnv(p production.SlotPlan) (path, sum string
 	return ref.Path, ref.SHA256, nil
 }
 
-// episodeOptIns are the episode stage's provider opt-in and PostgreSQL
+// episodeOptIns are the episode stage's provider actuator and PostgreSQL
 // route for a fault slot whose (only) target kind is kind.
 type episodeOptIns struct {
-	// Provider is the provider actuator when the human provider opt-in
-	// applies (recorded in the stage GO), else "".
-	Provider, Operator string
-	PGRoute            string
+	// Provider is the provider actuator when the run configuration allows
+	// the provider families (recorded in the stage GO), else "".
+	Provider string
+	PGRoute  string
 }
 
 func (r *StageRunner) optIns(p production.SlotPlan, kind string) episodeOptIns {
@@ -60,8 +60,8 @@ func (r *StageRunner) optIns(p production.SlotPlan, kind string) episodeOptIns {
 	if len(p.FaultIDs) != 1 {
 		return o
 	}
-	if providerKinds[kind] && cfg.GateAPolicy.AllowProviderUnverified && strings.TrimSpace(cfg.Stage.ProviderQualifyOperator) != "" {
-		o.Provider, o.Operator = p.FaultIDs[0], cfg.Stage.ProviderQualifyOperator
+	if providerKinds[kind] && cfg.GateAPolicy.AllowProviderUnverified {
+		o.Provider = p.FaultIDs[0]
 	}
 	if kind == "postgresql" && cfg.EpisodePGRoute == EpisodePGRoutePortForward {
 		o.PGRoute = EpisodePGRoutePortForward
@@ -112,10 +112,6 @@ func checkPilotPGRoute(scope Scope, cfg RunConfig, a production.PilotAuthority) 
 // all four; empty when unused).
 func (o episodeOptIns) nfGateEnv(env map[string]string, authPath, authSHA string) {
 	env[pilotgate.EnvPilotAuthority], env[pilotgate.EnvPilotAuthoritySHA256] = authPath, authSHA
-	env[pilotgate.EnvAllowProviderUnverified], env[pilotgate.EnvProviderQualifyOperator] = "", ""
-	if o.Provider != "" {
-		env[pilotgate.EnvAllowProviderUnverified], env[pilotgate.EnvProviderQualifyOperator] = "true", o.Operator
-	}
 }
 
 // badDeployAllowKeys are guard v4's bad_deploy_allow keys.

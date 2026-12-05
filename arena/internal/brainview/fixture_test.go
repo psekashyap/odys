@@ -19,21 +19,26 @@ import (
 // Distinctive sentinels planted in every privileged location. None of them
 // may appear anywhere in a serialized BrainView.
 const (
-	sentinelEpisodeID    = "ep-sentinel-episode-id-4411"
-	sentinelPlanID       = "plan-sentinel-plan-id-4412"
-	sentinelFaultID      = "F-SENTINEL-HOSTILE-FAULT"
-	sentinelFamily       = "SENTINEL_FAMILY_DATASTORE_LATENCY"
-	sentinelQueue        = "queue-sentinel-real-name"
-	sentinelDatastore    = "pgsentinel-real-datastore"
-	sentinelProviderRef  = "postgresql/sentinel-provider-ref"
-	sentinelEnv          = "ENV_VALUE_SENTINEL_7F3A"
-	sentinelSecret       = "SECRET_BODY_SENTINEL_91C2"
-	sentinelConfig       = "CONFIGMAP_BODY_SENTINEL_44DE"
-	sentinelArm          = "ARM_SENTINEL_FAULTED"
-	sentinelVerdict      = "VERDICT_SENTINEL_INVALID"
-	sentinelIdemKey      = "idem-sentinel-key-5521"
-	sentinelJournal      = "JOURNAL_ANNOTATION_SENTINEL"
-	sentinelImage        = "registry.invalid/bad-image-sentinel:v666"
+	sentinelEpisodeID   = "ep-sentinel-episode-id-4411"
+	sentinelPlanID      = "plan-sentinel-plan-id-4412"
+	sentinelFaultID     = "F-SENTINEL-HOSTILE-FAULT"
+	sentinelFamily      = "SENTINEL_FAMILY_DATASTORE_LATENCY"
+	sentinelQueue       = "queue-sentinel-real-name"
+	sentinelDatastore   = "pgsentinel-real-datastore"
+	sentinelProviderRef = "postgresql/sentinel-provider-ref"
+	sentinelEnv         = "ENV_VALUE_SENTINEL_7F3A"
+	sentinelSecret      = "SECRET_BODY_SENTINEL_91C2"
+	sentinelConfig      = "CONFIGMAP_BODY_SENTINEL_44DE"
+	sentinelArm         = "ARM_SENTINEL_FAULTED"
+	sentinelVerdict     = "VERDICT_SENTINEL_INVALID"
+	sentinelIdemKey     = "idem-sentinel-key-5521"
+	sentinelJournal     = "JOURNAL_ANNOTATION_SENTINEL"
+	sentinelImage       = "registry.invalid/bad-image-sentinel:v666"
+	// sentinelDigest is the digest of the pinned sentinel image; neither it
+	// nor any part of it may reach a view.
+	sentinelDigest       = "sha256:5e471e1d16e5e471e1d16e5e471e1d16e5e471e1d16e5e471e1d16e5e471e1d1"
+	sentinelPinnedImage  = "registry.invalid/bad-image-sentinel@" + sentinelDigest
+	sentinelImageSalt    = "IMAGE_SALT_SENTINEL_0F9E"
 	sentinelEventMsg     = "EVENT_MESSAGE_SENTINEL"
 	sentinelStatusMsg    = "SPAN_STATUS_MESSAGE_SENTINEL"
 	sentinelNamespace    = "ns-episode-sentinel"
@@ -70,7 +75,7 @@ func forbiddenValues() []string {
 		sentinelEpisodeID, sentinelPlanID, sentinelFaultID, sentinelFamily, sentinelQueue,
 		sentinelDatastore, sentinelProviderRef, "sentinel-provider-ref", sentinelEnv, sentinelSecret,
 		sentinelConfig, sentinelArm, sentinelVerdict, sentinelIdemKey, sentinelJournal,
-		sentinelImage, "bad-image-sentinel", sentinelEventMsg, sentinelStatusMsg,
+		sentinelImage, "bad-image-sentinel", sentinelDigest, sentinelDigest[len("sha256:"):], sentinelImageSalt, sentinelEventMsg, sentinelStatusMsg,
 		sentinelNamespace, sentinelOwnership, sentinelIntervention,
 		strconv.FormatInt(sentinelSeedWorld, 10), strconv.FormatInt(sentinelSeedEpisode, 10),
 		strconv.FormatInt(sentinelParam, 10), calleeURL, "http://", "https://",
@@ -433,13 +438,33 @@ func hostileKubernetes(t *testing.T, blobs map[string]string) []brainview.RawKub
 	deployment := map[string]any{
 		"kind":     "Deployment",
 		"metadata": map[string]any{"name": frontService, "namespace": sentinelNamespace, "labels": labels, "annotations": annotations},
-		"spec":     map[string]any{"replicas": 1, "template": map[string]any{"spec": podSpec}},
+		"spec": map[string]any{"replicas": 1, "template": map[string]any{"spec": map[string]any{
+			"containers": []any{map[string]any{"name": "arena-node", "image": sentinelPinnedImage, "env": podSpec["containers"].([]any)[0].(map[string]any)["env"]}},
+		}}},
 		"status": map[string]any{
 			"readyReplicas": 0, "availableReplicas": 0, "updatedReplicas": 1, "unavailableReplicas": 1,
 			"conditions": []any{
 				map[string]any{"type": "Available", "status": "False", "reason": "MinimumReplicasUnavailable", "message": sentinelEventMsg},
 				map[string]any{"type": "Progressing", "status": "True", "reason": "ReplicaSetUpdated", "message": sentinelEventMsg},
 			},
+		},
+	}
+	// The read before: revision 3 of another image, rolled out. Revision 4
+	// (the sentinel image) is then a rollout.
+	previousAnnotations := map[string]any{}
+	for k, v := range annotations {
+		previousAnnotations[k] = v
+	}
+	previousAnnotations["deployment.kubernetes.io/revision"] = "3"
+	previous := map[string]any{
+		"kind":     "Deployment",
+		"metadata": map[string]any{"name": frontService, "namespace": sentinelNamespace, "labels": labels, "annotations": previousAnnotations},
+		"spec": map[string]any{"replicas": 1, "template": map[string]any{"spec": map[string]any{
+			"containers": []any{map[string]any{"name": "arena-node", "image": "registry.invalid/arena-node@" + otherDigest}},
+		}}},
+		"status": map[string]any{
+			"readyReplicas": 1, "availableReplicas": 1, "updatedReplicas": 1, "unavailableReplicas": 0,
+			"conditions": []any{map[string]any{"type": "Progressing", "status": "True", "reason": "NewReplicaSetAvailable", "message": sentinelEventMsg}},
 		},
 	}
 	event := map[string]any{
@@ -469,7 +494,7 @@ func hostileKubernetes(t *testing.T, blobs map[string]string) []brainview.RawKub
 	}
 
 	return []brainview.RawKubernetesObject{
-		obj(at, pod), obj(at, deployment), obj(at, event), obj(at, hostileEvent),
+		obj(t0.Add(time.Minute), previous), obj(at, pod), obj(at, deployment), obj(at, event), obj(at, hostileEvent),
 		obj(at, configMap), obj(at, secret), obj(at, notOwned),
 	}
 }
@@ -490,7 +515,7 @@ func hostileInput(t *testing.T) (brainview.Input, privileged) {
 		Logs:       brainview.LogInput{Capture: completeCapture(), Lines: hostileLogs(t, blobs)},
 		Metrics:    brainview.MetricInput{Capture: completeCapture(), Series: hostileMetrics(blobs)},
 		Traces:     brainview.TraceInput{Capture: completeCapture(), Spans: hostileSpans(blobs)},
-		Kubernetes: brainview.KubernetesInput{Capture: completeCapture(), Objects: hostileKubernetes(t, blobs)},
+		Kubernetes: brainview.KubernetesInput{Capture: completeCapture(), Objects: hostileKubernetes(t, blobs), ImageSalt: []byte(sentinelImageSalt)},
 	}, p
 }
 

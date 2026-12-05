@@ -101,14 +101,10 @@ func TestQualificationPathsStaySeparate(t *testing.T) {
 	if _, err := r.run(e2(t, f5), "ep-0sep"); !errors.Is(err, fault.ErrQualificationRejected) {
 		t.Fatalf("episode path admitted a CONTRACT_VERIFIED actuator: %v", err)
 	}
-	// Provider qualification resolves an unverified actuator only with the
-	// exact opt-in, and never through the ordinary qualification harness.
+	// Provider qualification resolves an unverified actuator, never through
+	// the ordinary qualification harness.
 	kafka := actuator.ActuatorKafkaConsumerSlowdown
-	optIn, err := fault.NewOperatorOptIn("operator.test", kafka)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.reg.ResolveForProviderQualification(kafka, optIn); err != nil {
+	if _, err := r.reg.ResolveForProviderQualification(kafka); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.reg.ResolveForQualification(kafka); !errors.Is(err, fault.ErrQualificationRejected) {

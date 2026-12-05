@@ -562,12 +562,7 @@ func (h *harness) mustOpen(plan *crashPlan) *process {
 func (p *process) resolve(id string) (fault.Resolved, error) {
 	for _, fc := range p.h.faults {
 		if fc.s.id == id && fc.s.unverified {
-			optIn, err := fault.NewOperatorOptIn("cp7-matrix", id)
-			if err != nil {
-				return fault.Resolved{}, err
-			}
-
-			return p.reg.ResolveForProviderQualification(id, optIn)
+			return p.reg.ResolveForProviderQualification(id)
 		}
 	}
 

@@ -11,64 +11,18 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
-	"time"
 
 	"github.com/psekashyap/odys/arena/internal/factory/externaldq"
 )
 
-// DQAuthorityV4 is the only selectable external DQ generation (LW-2).
+// DQAuthorityV4 is the external DQ generation of a Day 9 run (LW-2).
 const DQAuthorityV4 = "day9-dq-v4"
 
-// DQAuthorityV4C is the C14-COMPOUND generation (tools/day9/dq4c): v4 plus
-// the ordered multi-actuator binding and the DC-1 compound requirements. It
-// is selectable only through its own adoption record (AdoptionV4CSchema),
-// never through the v4 adoption; v4 stays selectable and unchanged.
+// DQAuthorityV4C is the C14-COMPOUND generation (tools/data-quality/v4c): v4
+// plus the ordered multi-actuator binding and the DC-1 compound requirements.
+// v4 stays selectable and unchanged.
 const DQAuthorityV4C = "day9-dq-v4c"
-
-// AdoptionV4CSchema is the v4c adoption record (C14-COMPOUND,
-// make_lr_c14_records.py adopt from one bounded delegated GO).
-const AdoptionV4CSchema = "arena.day9.dq-adoption.v4c.v1"
-
-// The bounded C14 delegation a v4c adoption must name (operator message
-// go-inputs/OPERATOR-MESSAGE-C14-DELEGATED-LIVE.verbatim.md, decision X11).
-const (
-	DelegationNature = "DELEGATED_OPERATOR_AUTHORITY"
-	C14DelegationSHA = "75814c72d41f97032a91c0eefc8bb20d313b157739ed7c43274546481f866106"
-)
-
-// AdoptionV4C is the v4c adoption record: the v4 record's fields (the exact
-// reviewed pins, file names, schemas, accepted residuals, first-stage
-// validation required, a named approver and time) plus the truthful
-// delegated-approval disclosure of the bounded C14 delegation and the
-// release it belongs to.
-type AdoptionV4C struct {
-	Schema                       string                     `json:"schema"`
-	Decision                     string                     `json:"decision"`
-	Adopts                       string                     `json:"adopts"`
-	Status                       string                     `json:"status"`
-	Release                      string                     `json:"release"`
-	Revision                     string                     `json:"revision"`
-	Tools                        map[externaldq.Tool]string `json:"tools"`
-	FileNames                    map[externaldq.Tool]string `json:"file_names"`
-	DQSchema                     string                     `json:"dq_schema"`
-	EligibilitySchema            string                     `json:"eligibility_schema"`
-	ResidualsAccepted            []string                   `json:"residuals_accepted"`
-	FirstStageValidationRequired bool                       `json:"first_stage_validation_required"`
-	Rule                         string                     `json:"rule"`
-	DQV4Unchanged                map[string]string          `json:"dq_v4_unchanged"`
-	AdoptedBy                    string                     `json:"adopted_by"`
-	AdoptedAt                    time.Time                  `json:"adopted_at"`
-	ApproverIsHuman              bool                       `json:"approver_is_human"`
-	ApprovalNature               string                     `json:"approval_nature"`
-	ApproverDisclosure           string                     `json:"approver_disclosure"`
-	Delegation                   struct {
-		Path   string `json:"path"`
-		SHA256 string `json:"sha256"`
-	} `json:"delegation"`
-	GoRecord string `json:"go_record"`
-}
 
 // DQAuthorityV3 is the L28 generation. It is no longer selectable: its
 // episode check equates a healthy arm with the catalogue S-HEALTHY, so it
@@ -77,151 +31,34 @@ type AdoptionV4C struct {
 // scenario (LW-2). Its pinned files are unchanged.
 const DQAuthorityV3 = "day9-dq-v3"
 
-// AdoptionSchema is the recorded human dq adoption decision
-// (DAY9-DQ3-ADOPTION-PACKAGE.md section 5).
-const AdoptionSchema = "arena.day9.dq-adoption.v1"
-
-// Adoption is the human dq_v4 adoption record. It must restate the exact
-// reviewed pins: an adoption of other bytes is not an adoption of v4.
-type Adoption struct {
-	Schema   string                     `json:"schema"`
-	Decision string                     `json:"decision"`
-	Adopts   string                     `json:"adopts"`
-	Tools    map[externaldq.Tool]string `json:"tools"`
-	// FileNames and the schemas are restated too.
-	FileNames         map[externaldq.Tool]string `json:"file_names"`
-	DQSchema          string                     `json:"dq_schema"`
-	EligibilitySchema string                     `json:"eligibility_schema"`
-	// ResidualsAccepted names the accepted residuals (adoption package
-	// section 4); FirstStageValidationRequired must be true (R1-F12).
-	ResidualsAccepted            []string  `json:"residuals_accepted"`
-	FirstStageValidationRequired bool      `json:"first_stage_validation_required"`
-	AdoptedBy                    string    `json:"adopted_by"`
-	AdoptedAt                    time.Time `json:"adopted_at"`
-	ApproverIsHuman              bool      `json:"approver_is_human"`
-}
-
 // ErrDQAuthority reports an external DQ authority that cannot decide.
 var ErrDQAuthority = errors.New("d9live: external DQ authority refused")
 
-// ResolveDQAuthority returns the AUTHORITATIVE dq_v4 authority, or an error.
-// Without an adoption record it refuses (fail closed): it never falls back to
-// v1 (every Day 9 slot X01, D9-025), v2 (missing evidence passes, A4-P1-3)
-// or v3 (every Day 9 healthy slot refused, LW-2). The tool files in toolDir
-// must be the pinned bytes.
-func ResolveDQAuthority(name string, adoption *FileRef, toolDir string) (externaldq.Authority, string, error) {
-	if name == DQAuthorityV4C {
-		return resolveDQV4C(adoption, toolDir)
+// ResolveDQAuthority returns the AUTHORITATIVE authority of the selected
+// generation (v4 or v4c) whose tool files in toolDir are its pinned bytes,
+// or an error. The run configuration selecting the generation is the
+// decision: no adoption record is read (Rule 4). It never falls back to v1
+// (every Day 9 slot X01, D9-025), v2 (missing evidence passes, A4-P1-3) or
+// v3 (every Day 9 healthy slot refused, LW-2).
+func ResolveDQAuthority(name, toolDir string) (externaldq.Authority, error) {
+	var a externaldq.Authority
+	switch name {
+	case DQAuthorityV4:
+		a = externaldq.AuthorityV4Proposed()
+	case DQAuthorityV4C:
+		a = externaldq.AuthorityV4CProposed()
+	case DQAuthorityV3:
+		return externaldq.AuthorityV4Proposed(), fmt.Errorf("%w: %s is not selectable: it refuses every Day 9 healthy slot and does not bind the contract scenario (LW-2); only %s or %s",
+			ErrDQAuthority, name, DQAuthorityV4, DQAuthorityV4C)
+	default:
+		return externaldq.AuthorityV4Proposed(), fmt.Errorf("%w: %q is not selectable; only %s or %s", ErrDQAuthority, name, DQAuthorityV4, DQAuthorityV4C)
 	}
-	proposed := externaldq.AuthorityV4Proposed()
-	if name == DQAuthorityV3 {
-		return proposed, "", fmt.Errorf("%w: %s is not selectable: it refuses every Day 9 healthy slot and does not bind the contract scenario (LW-2); only %s", ErrDQAuthority, name, DQAuthorityV4)
+	if err := verifyDQTools(a, toolDir); err != nil {
+		return a, err
 	}
-	if name != DQAuthorityV4 {
-		return proposed, "", fmt.Errorf("%w: %q is not selectable; only %s", ErrDQAuthority, name, DQAuthorityV4)
-	}
-	if err := verifyDQTools(proposed, toolDir); err != nil {
-		return proposed, "", err
-	}
-	if adoption == nil {
-		return proposed, "", fmt.Errorf("%w: dq_v4 is PROPOSED and no human adoption is recorded (DAY9-DQ3-ADOPTION-PACKAGE.md section 5, LW-2)", ErrDQAuthority)
-	}
-	if err := adoption.Verify(); err != nil {
-		return proposed, "", fmt.Errorf("%w: adoption record: %v", ErrDQAuthority, err)
-	}
-	raw, err := os.ReadFile(adoption.Path)
-	if err != nil || sha256Hex(raw) != adoption.SHA256 {
-		return proposed, "", fmt.Errorf("%w: adoption record changed or unreadable", ErrDQAuthority)
-	}
-	var a Adoption
-	if err := strictJSON(raw, &a); err != nil {
-		return proposed, "", fmt.Errorf("%w: adoption record: %v", ErrDQAuthority, err)
-	}
-	var why []string
-	if a.Schema != AdoptionSchema || a.Decision != "ADOPT" || a.Adopts != proposed.Name {
-		why = append(why, fmt.Sprintf("schema/decision/adopts %q/%q/%q, want %q/ADOPT/%q", a.Schema, a.Decision, a.Adopts, AdoptionSchema, proposed.Name))
-	}
-	if !sameTools(a.Tools, proposed.Tools) || !sameTools(a.FileNames, proposed.FileNames) || a.DQSchema != proposed.DQSchema || a.EligibilitySchema != proposed.EligibilitySchema {
-		why = append(why, "the recorded pins, file names or schemas are not the reviewed dq_v4 set")
-	}
-	if len(a.ResidualsAccepted) == 0 || !a.FirstStageValidationRequired {
-		why = append(why, "the residuals are not accepted in writing or the first-stage validation (R1-F12) is not required")
-	}
-	if strings.TrimSpace(a.AdoptedBy) == "" || !a.ApproverIsHuman || a.AdoptedAt.IsZero() {
-		why = append(why, "no named human approver and time")
-	}
-	if len(why) > 0 {
-		return proposed, "", fmt.Errorf("%w: %s", ErrDQAuthority, strings.Join(why, "; "))
-	}
-	adopted := proposed
-	adopted.Name, adopted.Status = DQAuthorityV4, externaldq.StatusAuthoritative
+	a.Name, a.Status = name, externaldq.StatusAuthoritative
 
-	return adopted, adoption.SHA256, adopted.Validate()
-}
-
-// resolveDQV4C returns the AUTHORITATIVE dq_v4c authority from its own
-// adoption record, or an error (fail closed, exactly as v4: the tool files
-// must be the pinned bytes; no adoption, another record or an undisclosed
-// approval refuses).
-func resolveDQV4C(adoption *FileRef, toolDir string) (externaldq.Authority, string, error) {
-	proposed := externaldq.AuthorityV4CProposed()
-	if err := verifyDQTools(proposed, toolDir); err != nil {
-		return proposed, "", err
-	}
-	if adoption == nil {
-		return proposed, "", fmt.Errorf("%w: dq_v4c is PROPOSED and no adoption is recorded", ErrDQAuthority)
-	}
-	if err := adoption.Verify(); err != nil {
-		return proposed, "", fmt.Errorf("%w: v4c adoption record: %v", ErrDQAuthority, err)
-	}
-	raw, err := os.ReadFile(adoption.Path)
-	if err != nil || sha256Hex(raw) != adoption.SHA256 {
-		return proposed, "", fmt.Errorf("%w: v4c adoption record changed or unreadable", ErrDQAuthority)
-	}
-	var a AdoptionV4C
-	if err := strictJSON(raw, &a); err != nil {
-		return proposed, "", fmt.Errorf("%w: v4c adoption record: %v", ErrDQAuthority, err)
-	}
-	var why []string
-	if a.Schema != AdoptionV4CSchema || a.Decision != "ADOPT" || a.Adopts != proposed.Name || a.Status != "ADOPTED" || a.Release != "C14-COMPOUND" ||
-		!regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(a.Revision) {
-		why = append(why, fmt.Sprintf("schema/decision/adopts/status/release/revision %q/%q/%q/%q/%q/%q, want %q/ADOPT/%q/ADOPTED/C14-COMPOUND/<commit>",
-			a.Schema, a.Decision, a.Adopts, a.Status, a.Release, a.Revision, AdoptionV4CSchema, proposed.Name))
-	}
-	if !sameTools(a.Tools, proposed.Tools) || !sameTools(a.FileNames, proposed.FileNames) || a.DQSchema != proposed.DQSchema || a.EligibilitySchema != proposed.EligibilitySchema {
-		why = append(why, "the recorded pins, file names or schemas are not the reviewed dq_v4c set")
-	}
-	if len(a.ResidualsAccepted) == 0 || !a.FirstStageValidationRequired {
-		why = append(why, "the residuals are not accepted in writing or the first-stage validation (R1-F12) is not required")
-	}
-	if strings.TrimSpace(a.AdoptedBy) == "" || a.AdoptedAt.IsZero() || strings.TrimSpace(a.GoRecord) == "" {
-		why = append(why, "no named approver, time and GO record")
-	}
-	// The approval is the bounded C14 delegation, disclosed as such: an
-	// approver_is_human claim is never accepted without it.
-	if a.ApprovalNature != DelegationNature || a.Delegation.SHA256 != C14DelegationSHA || !strings.HasPrefix(a.ApproverDisclosure, "DELEGATED:") {
-		why = append(why, fmt.Sprintf("approval %q / delegation %q / disclosure %.20q is not the disclosed bounded C14 delegation", a.ApprovalNature, a.Delegation.SHA256, a.ApproverDisclosure))
-	}
-	if len(why) > 0 {
-		return proposed, "", fmt.Errorf("%w: %s", ErrDQAuthority, strings.Join(why, "; "))
-	}
-	adopted := proposed
-	adopted.Name, adopted.Status = DQAuthorityV4C, externaldq.StatusAuthoritative
-
-	return adopted, adoption.SHA256, adopted.Validate()
-}
-
-func sameTools(a, b map[externaldq.Tool]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range b {
-		if a[k] != v {
-			return false
-		}
-	}
-
-	return true
+	return a, a.Validate()
 }
 
 func verifyDQTools(a externaldq.Authority, toolDir string) error {

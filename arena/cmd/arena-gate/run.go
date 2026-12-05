@@ -19,7 +19,6 @@ import (
 	"github.com/psekashyap/odys/arena/internal/fault/qualification"
 	"github.com/psekashyap/odys/arena/internal/liveenv"
 	"github.com/psekashyap/odys/arena/internal/liveworld"
-	"github.com/psekashyap/odys/arena/internal/remediation"
 )
 
 // scenarioArity is how many fault IDs each scenario takes, in scenario
@@ -179,14 +178,6 @@ func execute(
 
 		return exitUsage
 	}
-	// V2 FACTORY_AUTO_REMEDIATION: parsed strictly before anything touches
-	// a cluster; unset is no controller (today's run).
-	remediator, err := remediationController(d.getenv, episodeID)
-	if err != nil {
-		fmt.Fprintf(stderr, "arena-gate: %v\n", err)
-
-		return exitUsage
-	}
 	// R2 M3: the BRAIN_5S plane control, parsed strictly before anything
 	// touches a cluster; unset, empty or off is the 72427b7 run.
 	brain5s, err := brainPlane5sRequested(d.getenv)
@@ -272,14 +263,6 @@ func execute(
 		fmt.Fprintf(stdout, "factory_v4\tV2_EXPERIMENT_BUDGET\tschema=%s\tphase_policy_sha256=%s\twall_clock_s=%d\tin_run_context_s=%d\tfront_door=%s\n",
 			scenario.Experiment.Schema, p.Digest(), int(b.Total/time.Second), int(b.InRunContext/time.Second), scenario.Plan.Traffic.Kind)
 	}
-	// An explicitly selected remediation catalogue is sealed into the
-	// scenario after every other override, so the controller and the plan
-	// name the same catalogue (the runner refuses any other pairing).
-	if scenario, err = sealRemediationCatalogue(scenario, d.getenv); err != nil {
-		fmt.Fprintf(stderr, "arena-gate: %v\n", err)
-
-		return exitUsage
-	}
 	if frun != nil && frun.canonicalReceipts != nil {
 		for id, ref := range frun.canonicalReceipts {
 			if _, err := targetedcanary.ReadPinned(production.ArtifactRef{Path: store.Path(id), SHA256: ref.SHA256}); err != nil {
@@ -328,7 +311,7 @@ func execute(
 	if factory != nil {
 		// FACTORY: no receipt is read; GateFactoryEpisode admits only the
 		// F1-F6 actuators factory-run already checked directly.
-		if registry, err = qualification.NewFactoryEpisodeRegistry(actuator.Env{Resolver: r, Now: time.Now}, factory.optIns...); err != nil {
+		if registry, err = qualification.NewFactoryEpisodeRegistry(actuator.Env{Resolver: r, Now: time.Now}); err != nil {
 			fmt.Fprintf(stderr, "arena-gate: %v\n", err)
 
 			return exitFailed
@@ -397,34 +380,6 @@ func execute(
 		// the observation window, evaluator-only.
 		environment.EnableResourceSampling()
 	}
-	// odys-live-v1: the ODYS recovery handoff, parsed strictly before
-	// anything touches a cluster; unset is the run without it.
-	handoff, err := brainHandoff(d.getenv, episodeID, remediator)
-	if err != nil {
-		refused := "refused"
-		if factory != nil {
-			refused = "factory-run refused"
-		}
-		fmt.Fprintf(stderr, "arena-gate: %s: %v\n", refused, err)
-
-		return exitUsage
-	}
-	var audit remediation.InterventionAudit
-	if err == nil {
-		hroot := ""
-		if handoff != nil {
-			hroot = d.getenv(EnvBrainHandoffDir)
-		}
-		audit, err = interventionAudit(d.getenv, episodeID, hroot, liveDir)
-	}
-	if err != nil {
-		fmt.Fprintf(stderr, "arena-gate: refused: %v\n", err)
-
-		return exitUsage
-	}
-	if handoff != nil {
-		fmt.Fprintf(stdout, "brain_handoff\tENABLED\t%s\n", EnvBrainHandoffDir)
-	}
 	// R2 M3: only ARENA_BRAIN_PLANE_5S=on enables the Brain plane (and
 	// prints its one line); otherwise nothing here runs.
 	applyBrainPlane5s(brain5s, environment, stdout)
@@ -451,12 +406,6 @@ func execute(
 		Screen:   screenProbe(d.getenv(EnvPrometheusURL), episodeID, stdout),
 		// nil unless factory-run admitted the run-level pre-injection gate.
 		PreInjectionGate: factoryGate(factory),
-		// nil unless the episode stage carried remediation.EnvMode.
-		Remediation: remediator,
-		// nil unless ARENA_BRAIN_HANDOFF_DIR (with the controller on).
-		Handoff: handoff,
-		// required with the handoff (ARENA_FACTORY_INTERVENTION_AUDIT_DIR).
-		Audit: audit,
 	}.Run(ctx, scenario, episodeharness.RunInput{EpisodeID: episodeID, EpisodeSeed: seed})
 	notes := operatorNotes(result, environment.TraceCaptures())
 	for _, n := range notes {

@@ -11,11 +11,10 @@ import (
 	"regexp"
 	"syscall"
 
-	"github.com/psekashyap/odys/arena/internal/factory/guardbridge"
 	"github.com/psekashyap/odys/arena/internal/fault/qualification"
 )
 
-// Tool names one pinned file of the Day 8 stage toolchain.
+// Tool names one file of the Day 8 stage toolchain.
 type Tool string
 
 // The stage toolchain. Every tool is the unchanged Day 8 live tool (the
@@ -33,18 +32,19 @@ const (
 	ToolLaunchV2 Tool = "launch_v2" // tools/runner/launch_v2.py
 )
 
-// ToolPins are the compiled sha256 pins of the stage toolchain. A run
-// configuration names where the files are; it cannot change what they are.
-// The guard pin is guardbridge's (the only guard whose verdict is accepted).
-var ToolPins = map[Tool]string{
-	ToolRunner:      "deb231489902b1950c42ec8ac5a1a6e9fb324407e8b3a17f565680bb7f6413ef",
-	ToolGuard:       guardbridge.GuardV5SHA256,
-	ToolExportProm:  "559425075ab1a49ad63e04cd3a44863d56f904039005facdc9d5b9ab5efea377",
-	ToolDriverL1A3:  "799e6500fe805c3b505996d5f528e74d8c46c9245043b4e09d58df2e6bb219b2",
-	ToolDriverV5:    "", // our own source (the three drivers and the launcher): measured by Verify, not pinned (Rule 6)
-	ToolDriverKafka: "",
-	ToolDriverBad:   "",
-	ToolLaunchV2:    "", // our own source: not pinned (Rule 6); Verify measures it and the runner re-hashes those bytes
+// ToolFiles are the file names of the stage toolchain. A run configuration
+// names where each file is. The tools are our own source, so no sha256 is
+// compiled in (Rule 6): Toolchain.Verify measures each file and records its
+// sha256, and the runner re-hashes exactly those bytes before every stage.
+var ToolFiles = map[Tool]string{
+	ToolRunner:      "runner.py",
+	ToolGuard:       "guard_v5_def010.py",
+	ToolExportProm:  "export_prom_v3.py",
+	ToolDriverL1A3:  "qual_driver_l1a3.py",
+	ToolDriverV5:    "qual_driver_v5.py",
+	ToolDriverKafka: "qual_driver_v6_kafka.py",
+	ToolDriverBad:   "qual_driver_v6_def010.py",
+	ToolLaunchV2:    "launch_v2.py",
 }
 
 // ExportPromArgv is the exporter's argv (D9-034). The historical
@@ -142,8 +142,8 @@ func (r FileRef) Verify() error {
 }
 
 // Toolchain is the resolved stage toolchain: each tool's path with its
-// compiled pin, the interpreter, and the two candidate Go helpers the
-// drivers call (d8lv2-gatea, d8lv3-tool), which must be clean builds of the
+// measured sha256, the interpreter, and the two candidate Go helpers the
+// drivers call (gatea-tool, admit-tool), which must be clean builds of the
 // candidate revision.
 type Toolchain struct {
 	Python    string
@@ -155,8 +155,10 @@ type Toolchain struct {
 	Measure func(path string) (qualification.BuildIdentity, error)
 }
 
-// Verify re-hashes every tool (called at load and immediately before every
-// stage launch) and checks the Go helpers' build identity.
+// Verify measures every tool on its first call (at load) and records the
+// sha256; every later call (immediately before every stage launch) re-hashes
+// the tool and refuses bytes that changed since. It also checks the Go
+// helpers' build identity.
 func (t Toolchain) Verify(revision string) error {
 	if !filepath.IsAbs(t.Python) {
 		return fmt.Errorf("%w: interpreter %q is not absolute", ErrPin, t.Python)
@@ -164,12 +166,15 @@ func (t Toolchain) Verify(revision string) error {
 	if st, err := os.Stat(t.Python); err != nil || !st.Mode().IsRegular() {
 		return fmt.Errorf("%w: interpreter %s: %v", ErrPin, t.Python, err)
 	}
-	for tool, pin := range ToolPins {
+	for tool, name := range ToolFiles {
 		ref, ok := t.Tools[tool]
 		if !ok {
 			return fmt.Errorf("%w: toolchain names no %s", ErrPin, tool)
 		}
-		if pin == "" && ref.SHA256 == "" {
+		if filepath.Base(ref.Path) != name {
+			return fmt.Errorf("%w: %s %s is not %s", ErrPin, tool, ref.Path, name)
+		}
+		if ref.SHA256 == "" {
 			got, err := HashRegular(ref.Path)
 			if err != nil {
 				return err
@@ -177,13 +182,7 @@ func (t Toolchain) Verify(revision string) error {
 			t.Tools[tool] = FileRef{Path: ref.Path, SHA256: got}
 			continue
 		}
-		if pin == "" {
-			pin = ref.SHA256 // measured before: it must not have changed since
-		}
-		if ref.SHA256 != pin {
-			return fmt.Errorf("%w: %s pin %s is not the compiled pin %s", ErrPin, tool, ref.SHA256, pin)
-		}
-		if err := ref.Verify(); err != nil {
+		if err := ref.Verify(); err != nil { // measured before: it must not have changed since
 			return err
 		}
 	}

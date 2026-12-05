@@ -166,6 +166,71 @@ class TestDiscoveryResources(unittest.TestCase):
         self.assertIn('host_balloon', [s['dimension'] for s in a['shortfalls']])
 
 
+def host_workers(limits):
+    """The resources.assess environment of the Factory-topology workers node_caps gives these caps (nothing running)."""
+    from v2 import local_env
+    return {'nodes': [{'name': n, 'ready': True, 'unschedulable': False, 'pressure': [],
+                       'allocatable': {'cpu': cpu, 'memory': mib * (1 << 20), 'pods': limits['max_pods']}}
+                      for n, cpu, mib in local_env.node_caps('odys-local', limits, local_env.TOPOLOGY_FACTORY) if 'worker' in n],
+            'pods': []}
+
+
+class TestScale(unittest.TestCase):
+    """docs/SCALE.md: the 32-vCPU caps, and what the resource guard says about each built-in profile on them."""
+
+    # The tighten-only floor and the fault amplification of the profiles without live evidence (the guard, unchanged)
+    GUARD = {'small-dense': (6.4, 5603590144), 'medium-mixed': (10.6, 9126805504), 'large-dense': (25.0, 21206401024)}
+
+    def test_the_32_vcpu_caps_are_the_capacity_the_go_scale_test_materializes_against(self):
+        from v2 import local_env
+        limits = local_env.LARGE_WORLD_LIMITS
+        self.assertEqual(local_env.resolve_limits(dict(limits)), limits, 'inside the limit range, so `up` accepts it')
+        w = host_workers(limits)['nodes']
+        # arena/internal/liveworld/scale_test.go host32Capacity
+        self.assertEqual((round(sum(n['allocatable']['cpu'] for n in w) * 1000), sum(n['allocatable']['memory'] for n in w) >> 20,
+                          sum(n['allocatable']['pods'] for n in w)), (30940, 63436, 500))
+
+    def test_the_guard_of_the_unmeasured_profiles_is_kept(self):
+        b = profile.builtin_profiles()
+        for pid, (cpu, mem) in self.GUARD.items():
+            with self.subTest(pid):
+                env_ = b[pid]['resource_envelope']
+                self.assertEqual((env_['prior']['cpu_cores'], env_['prior']['memory_bytes'], env_['prior']['fault_amplification']),
+                                 (cpu, mem, 1.5))
+                self.assertEqual((env_['fault_amplification'], env_['safety_margin']), (1.5, 0.25))
+                # only measured usage may drive the usage branch, and none of these has any
+                self.assertNotIn('usage_cpu_cores', env_)
+                self.assertNotIn('usage_memory_bytes', env_)
+                self.assertEqual(b[pid]['envelope_evidence']['usage']['status'], 'NO_EVIDENCE')
+
+    def test_the_guard_needs_on_the_32_vcpu_caps(self):
+        from v2 import local_env
+        host = host_workers(local_env.LARGE_WORLD_LIMITS)
+        b = profile.builtin_profiles()
+        for pid in ('small-sparse', 'small-dense', 'medium-mixed'):
+            with self.subTest(pid):
+                a = resources.assess(host, b[pid])
+                self.assertEqual(a['verdict'], 'OK', a['shortfalls'])
+        ld = b['large-dense']
+        a = resources.assess(host, ld)
+        env_ = ld['resource_envelope']
+        # requests x 1.5 x 1.25, never below the prior floor 25 cores x 1.5 x 1.25: more CPU than 32 vCPUs give a world
+        self.assertAlmostEqual(a['need']['cpu'], max(env_['cpu_cores'], 25.0) * 1.5 * 1.25)
+        self.assertAlmostEqual(a['need']['cpu'], 46.875)
+        self.assertAlmostEqual(a['need']['memory'], env_['memory_bytes'] * 1.5 * 1.25)
+        self.assertEqual(a['need']['pods'], 354)
+        self.assertEqual((a['verdict'], [s['dimension'] for s in a['shortfalls']]), ('RESOURCE_BLOCKED', ['cpu']))
+
+    def test_a_cap_below_the_need_is_refused(self):
+        from v2 import local_env
+        mm = profile.builtin_profiles()['medium-mixed']
+        self.assertEqual(resources.assess(host_workers(dict(local_env.LARGE_WORLD_LIMITS, cpus=22)), mm)['verdict'], 'OK')
+        for k, less in (('cpus', 20), ('memory_gib', 24), ('max_pods', 69)):
+            with self.subTest(k):
+                a = resources.assess(host_workers(dict(local_env.LARGE_WORLD_LIMITS, **{k: less})), mm)
+                self.assertEqual(a['verdict'], 'RESOURCE_BLOCKED')
+
+
 class TestSpec(unittest.TestCase):
     def setUp(self):
         self.e, self.p = env(), small_profile()

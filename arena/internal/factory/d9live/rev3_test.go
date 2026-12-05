@@ -87,7 +87,7 @@ func TestRev2PilotAuthorityBindingUnchanged(t *testing.T) {
 // The UNSIGNED kind-arena-day9 revision-3 proposal: refused as written, and
 // once its notices are stripped its UNSET budget still refuses live use.
 func TestRev3ProposalRefusesLiveUse(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(d9livetest.RepoRoot(t), "docs", "day9", "nf", "D9_NINE_FAMILY_AUTHORITY_REV3.PROPOSED.json"))
+	raw, err := os.ReadFile(filepath.Join(d9livetest.RepoRoot(t), "arena", "internal", "factory", "production", "testdata", "pilot-authority-rev3.proposed.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

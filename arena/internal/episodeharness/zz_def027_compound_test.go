@@ -13,8 +13,8 @@ package episodeharness
 //     TARGETS and receipts;
 //   - the small_dense/482302501 root-pair enumeration for IC-1/IC-4 (and the
 //     IC-3/IC-5/IC-6 feasibility report), every verdict from proveIndependent;
-//   - "admit v2": the CP-PREP d8lv3-tool admit stages (ported unchanged from
-//     tools/src/d8lv3-tool/main.go) plus the one stage the campaign was
+//   - "admit v2": the CP-PREP admit-tool admit stages (ported unchanged from
+//     tools/src/admit-tool/main.go) plus the one stage the campaign was
 //     missing, the harness's own pre-injection independence proof. Built with
 //     `go test -c`, the test binary is a drop-in admission tool:
 //     `<bin> admit SPEC.json` (same spec, same JSON verdict shape, exit 1 on
@@ -135,7 +135,7 @@ func def027LoadConfigFile(path string) (live.Config, error) {
 }
 
 // ---------------------------------------------------------------------------
-// Ported unchanged from CP-PREP tools/src/d8lv3-tool/main.go (topology,
+// Ported unchanged from CP-PREP tools/src/admit-tool/main.go (topology,
 // satisfied, build, admitSpec): the campaign admission stages. Only the
 // package qualifier is dropped (this file is package episodeharness).
 // ---------------------------------------------------------------------------
@@ -302,7 +302,7 @@ func def027Independence(sc Scenario, b worldgen.Bundle) (def027IndependenceVerdi
 	return v, nil
 }
 
-// def027Admit is d8lv3-tool admit with the independence stage appended after
+// def027Admit is admit-tool admit with the independence stage appended after
 // admit_plan (the harness order: arena-gate admits, then the runner
 // materializes and proves independence before anything is injected). It
 // returns the JSON verdict and the process exit code.

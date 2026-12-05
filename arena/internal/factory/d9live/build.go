@@ -20,7 +20,6 @@ import (
 	"github.com/psekashyap/odys/arena/internal/factory/slotgatea"
 	"github.com/psekashyap/odys/arena/internal/fault/qualification"
 	"github.com/psekashyap/odys/arena/internal/liveworld"
-	"github.com/psekashyap/odys/arena/internal/remediation"
 )
 
 // Scope is what one invocation may do.
@@ -43,8 +42,6 @@ const (
 type Invocation struct {
 	ConfigPath, ConfigSHA256 string
 	Scope                    Scope
-	// AuthorizationSHA256 and Operator (live scopes) go into every stage GO.
-	AuthorizationSHA256, Operator string
 	// SelfPath is this executable (default os.Executable).
 	SelfPath string
 	// ObserveClusterUID reads the kube-system UID (live scopes; never
@@ -83,7 +80,6 @@ type Report struct {
 	PilotAuthoritySHA256 string                        `json:"pilot_authority_sha256,omitempty"`
 	CampaignID           string                        `json:"campaign_id,omitempty"`
 	DQAuthority          string                        `json:"dq_authority,omitempty"`
-	DQAdoptionSHA256     string                        `json:"dq_adoption_sha256,omitempty"`
 	Binaries             productionrun.Binaries        `json:"binaries"`
 	GateBuild            qualification.BuildIdentity   `json:"gate_build"`
 	Checks               []Check                       `json:"checks"`
@@ -154,15 +150,6 @@ func Build(ctx context.Context, inv Invocation) (*Built, error) {
 			refuse("diagnostic_switches", fmt.Errorf("%s is set (%q): a DIAGNOSTIC-only switch never reaches a scientific command", k, v))
 		}
 	}
-	// FACTORY_AUTO_REMEDIATION reaches an episode only from the sealed run
-	// configuration, never from the operator's environment (runner.py
-	// overlays experiment_env on its own environment).
-	if v := getenv(remediation.EnvMode); v != "" {
-		refuse(remediation.ConfigKey, fmt.Errorf("%s is set (%q) in the environment: the mode comes only from the run configuration", remediation.EnvMode, v))
-	}
-	if v := getenv(remediation.EnvCatalogue); v != "" {
-		refuse(remediation.CatalogueConfigKey, fmt.Errorf("%s is set (%q) in the environment: the catalogue comes only from the run configuration", remediation.EnvCatalogue, v))
-	}
 	cfg, _, err := Load(inv.ConfigPath, inv.ConfigSHA256)
 	if err != nil {
 		refuse("run_config", err)
@@ -223,27 +210,26 @@ func Build(ctx context.Context, inv Invocation) (*Built, error) {
 	}
 	r.Binaries = productionrun.Binaries{ArenaGateSHA256: gb.ExecutableSHA256, ArenaCtlSHA256: cfg.Binaries.ArenaCtl.SHA256, ArenaProductionSHA256: sb.ExecutableSHA256}
 
-	// Stage toolchain: compiled pins, re-hashed now and before every stage.
+	// Stage toolchain: measured and recorded now, re-hashed before every stage.
 	tc := Toolchain{Python: cfg.Stage.Python, Tools: map[Tool]FileRef{}, GateATool: cfg.Stage.GateATool, D8LV3Tool: cfg.Stage.D8LV3Tool, Measure: inv.Measure}
-	for t, pin := range ToolPins {
-		tc.Tools[t] = FileRef{Path: cfg.Stage.Tools[t], SHA256: pin}
+	for t := range ToolFiles {
+		tc.Tools[t] = FileRef{Path: cfg.Stage.Tools[t]}
 	}
 	if err := tc.Verify(cfg.Runtime.GeneratorSHA); err != nil {
 		refuse("stage_toolchain", err)
 	} else {
-		add("stage_toolchain", "PASS", "runner, guard v4, exporter, 4 drivers, launcher v2, d8lv2-gatea, d8lv3-tool")
+		add("stage_toolchain", "PASS", "runner, guard v5, exporter, 4 drivers, launcher v2 (measured), gatea-tool, admit-tool")
 	}
 
-	// External DQ: dq_v4 only, AUTHORITATIVE only through a recorded human
-	// adoption; v1/v2/v3 are never selected.
-	dq, adoptionSHA, err := ResolveDQAuthority(cfg.DQ.Authority, cfg.DQ.Adoption, cfg.DQ.ToolDir)
+	// External DQ: dq_v4 (or the C14-COMPOUND v4c) over its pinned tool files,
+	// with no adoption record (Rule 4); v1/v2/v3 are never selected.
+	dq, err := ResolveDQAuthority(cfg.DQ.Authority, cfg.DQ.ToolDir)
 	b.DQ = dq
 	r.DQAuthority = dq.Name + "/" + string(dq.Status)
 	if err != nil {
 		refuse("dq_authority", err)
 	} else {
-		r.DQAdoptionSHA256 = adoptionSHA
-		add("dq_authority", "PASS", "%s AUTHORITATIVE by adoption %s", dq.Name, adoptionSHA)
+		add("dq_authority", "PASS", "%s AUTHORITATIVE over its pinned tool files", dq.Name)
 	}
 	expect := externaldq.Expectation{SourceRevision: cfg.Runtime.GeneratorSHA, GateSHA256: cfg.Binaries.ArenaGate.SHA256,
 		ImageDigest: cfg.Runtime.ArenaImageDigest, ClusterUID: cfg.Environment.ClusterUID}
@@ -279,8 +265,6 @@ func Build(ctx context.Context, inv Invocation) (*Built, error) {
 		switch {
 		case inv.ObserveClusterUID == nil:
 			refuse("cluster_uid_observed", errors.New("no cluster observer"))
-		case inv.AuthorizationSHA256 == "" || strings.TrimSpace(inv.Operator) == "":
-			refuse("authorization", errors.New("a live scope needs the pinned authorization and a named operator"))
 		default:
 			uid, err := inv.ObserveClusterUID(ctx, cfg.Environment.Kubectl, cfg.Environment.KubeContext)
 			if err != nil || uid != cfg.Environment.ClusterUID {
@@ -298,7 +282,7 @@ func Build(ctx context.Context, inv Invocation) (*Built, error) {
 	layout := production.Layout{Root: cfg.Root}
 	guards := &Guards{Layout: layout, HeartbeatStale: secs(cfg.Stage.HeartbeatStaleSeconds), StartGrace: secs(cfg.Stage.GuardStartGraceSeconds),
 		MaxAge: secs(cfg.Stage.GuardVerdictMaxAgeSeconds), Now: now}
-	l := &Launcher{Cfg: cfg, Toolchain: tc, Guards: guards, AuthorizationSHA256: inv.AuthorizationSHA256, Operator: inv.Operator, Exec: inv.Exec, Now: now, Procs: inv.Procs}
+	l := &Launcher{Cfg: cfg, Toolchain: tc, Guards: guards, Exec: inv.Exec, Now: now, Procs: inv.Procs}
 	b.Launcher = l
 	view := productionrun.PilotView(pilot)
 	judge := pilot.Authority.WorldJudge(cfg.Runtime)
@@ -324,15 +308,6 @@ func Build(ctx context.Context, inv Invocation) (*Built, error) {
 	if l := cfg.LocalResearch; l != nil {
 		d9.Uploader, d9.Reader = LocalUploader{Root: l.CustodyRoot}, LocalReader{Root: l.CustodyRoot}
 		d9.LocalResearch = &productionrun.LocalResearch{Schema: l.Schema, Notice: l.Notice}
-	}
-	if m := cfg.FactoryAutoRemediation; m != nil {
-		d9.FactoryAutoRemediation = *m
-		catalogue := remediation.CatalogueVersion
-		if v := cfg.FactoryRemediationCatalogue; v != nil {
-			catalogue = *v
-		}
-		add(remediation.ConfigKey, "PASS", "%s=%s from the run configuration (episode stages only; catalogue %s %s)",
-			remediation.ModeKey, *m, catalogue, remediation.CatalogueDigestFor(catalogue))
 	}
 	host, _ := os.Hostname()
 	ctl := &productionrun.Controller{
@@ -508,7 +483,6 @@ type RootBinding struct {
 	ArenaGateSHA256      string `json:"arena_gate_sha256"`
 	KubeContext          string `json:"kube_context"`
 	ClusterUID           string `json:"cluster_uid"`
-	DQAdoptionSHA256     string `json:"dq_adoption_sha256"`
 }
 
 // BindingPath is the root's binding file.
@@ -519,7 +493,7 @@ func BindingPath(root string) string { return filepath.Join(root, "D9-ROOT-BINDI
 func (b *Built) Bind(resume bool) error {
 	want := RootBinding{Schema: BindingSchema, Scope: b.Report.Scope, RunConfigSHA256: b.Report.ConfigSHA256, PilotAuthoritySHA256: b.Pilot.SHA256,
 		ExecutableSHA256: b.Report.Binaries.ArenaProductionSHA256, ArenaGateSHA256: b.Report.Binaries.ArenaGateSHA256,
-		KubeContext: b.Config.Environment.KubeContext, ClusterUID: b.Config.Environment.ClusterUID, DQAdoptionSHA256: b.Report.DQAdoptionSHA256}
+		KubeContext: b.Config.Environment.KubeContext, ClusterUID: b.Config.Environment.ClusterUID}
 	raw, err := encodeJSON(want)
 	if err != nil {
 		return err

@@ -61,33 +61,30 @@ func TestNFGateEpisodePGRouteOnlyInApprovedPostgresEpisodeStages(t *testing.T) {
 }
 
 func TestNFGateProviderOptInReachesOnlyProviderEpisodes(t *testing.T) {
-	cfg := RunConfig{GateAPolicy: GateAPolicyConfig{AllowProviderUnverified: true}, Stage: StageConfig{ProviderQualifyOperator: "Named Operator"}}
+	cfg := RunConfig{GateAPolicy: GateAPolicyConfig{AllowProviderUnverified: true}}
 	on, off := &StageRunner{L: &Launcher{Cfg: cfg}}, &StageRunner{L: &Launcher{Cfg: RunConfig{}}}
 	for _, k := range []struct{ id, kind string }{{"F-KAFKA-CONSUMER-SLOWDOWN", "kafka"}, {"F-RABBIT-CONSUMER-SLOWDOWN", "rabbitmq"}, {"F-MINIO-LATENCY", "minio"}} {
-		o := on.optIns(faultPlan(k.id), k.kind)
-		env := map[string]string{}
-		o.nfGateEnv(env, "", "")
-		if o.Provider != k.id || env[pilotgate.EnvAllowProviderUnverified] != "true" || env[pilotgate.EnvProviderQualifyOperator] != "Named Operator" {
-			t.Fatalf("%s: %+v %v", k.id, o, env)
+		if o := on.optIns(faultPlan(k.id), k.kind); o.Provider != k.id {
+			t.Fatalf("%s: %+v", k.id, o)
 		}
-		o = off.optIns(faultPlan(k.id), k.kind)
-		env = map[string]string{pilotgate.EnvAllowProviderUnverified: "true", pilotgate.EnvProviderQualifyOperator: "ambient"}
-		o.nfGateEnv(env, "", "")
-		if o.Provider != "" || env[pilotgate.EnvAllowProviderUnverified] != "" || env[pilotgate.EnvProviderQualifyOperator] != "" {
-			t.Fatalf("%s without the opt-in: %+v %v", k.id, o, env)
+		if o := off.optIns(faultPlan(k.id), k.kind); o.Provider != "" {
+			t.Fatalf("%s without the configuration: %+v", k.id, o)
 		}
 	}
 	for name, o := range map[string]episodeOptIns{
 		"non-provider fault": on.optIns(faultPlan("F-SERVICE-LATENCY"), "workload_control"),
 		"healthy":            on.optIns(production.SlotPlan{}, ""),
 	} {
-		env := map[string]string{}
-		o.nfGateEnv(env, "", "")
-		if o.Provider != "" || env[pilotgate.EnvAllowProviderUnverified] != "" {
-			t.Fatalf("%s: %+v %v", name, o, env)
+		if o.Provider != "" {
+			t.Fatalf("%s: %+v", name, o)
 		}
-		if _, set := env[pilotgate.EnvAllowProviderUnverified]; !set {
-			t.Fatalf("%s: the opt-in keys are not always set (an inherited value would pass through)", name)
+	}
+	// the stage environment carries no provider opt-in variable any more
+	env := map[string]string{}
+	on.optIns(faultPlan("F-MINIO-LATENCY"), "minio").nfGateEnv(env, "", "")
+	for k := range env {
+		if k != pilotgate.EnvPilotAuthority && k != pilotgate.EnvPilotAuthoritySHA256 {
+			t.Fatalf("unexpected stage variable %s", k)
 		}
 	}
 }
@@ -236,7 +233,7 @@ func TestNFGateStageEnvClearsStageScopedKeys(t *testing.T) {
 		t.Fatalf("nil stage env: %v", env)
 	}
 	own := map[string]string{pilotgate.EnvSlotGateAReceipt: "/r/gate-a-receipt-envelope.json", pilotgate.EnvClusterUID: "uid-1"}
-	episodeOptIns{Provider: "F-KAFKA-CONSUMER-SLOWDOWN", Operator: "Named Operator"}.nfGateEnv(own, "/a/authority.json", strings.Repeat("a", 64))
+	episodeOptIns{Provider: "F-KAFKA-CONSUMER-SLOWDOWN"}.nfGateEnv(own, "/a/authority.json", strings.Repeat("a", 64))
 	env = l.runnerConfig(stageSpec{ExperimentEnv: own}, 60, "/go")["experiment_env"].(map[string]string)
 	for k, v := range own {
 		if env[k] != v {

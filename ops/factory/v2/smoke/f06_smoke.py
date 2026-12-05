@@ -79,9 +79,6 @@ AUTH_SCHEMA = 'arena.v2.smoke-f06.authorization.v1'
 PLAN_SCHEMA = 'arena.v2.smoke-f06.plan.v1'
 # F06 expects no executor remediation: the Python connector is the only executor, and the episode recovers by experiment
 # restoration alone. REMEDIATION_ENV is then always set and empty, so an inherited value never reaches a stage.
-# Nothing sets EXECUTOR_REMEDIATION (the family cases match F06); it stays False only for verify_authorization, which reads it,
-# and goes with that branch.
-EXECUTOR_REMEDIATION = False
 REMEDIATION_ENV = 'ARENA_FACTORY_AUTO_REMEDIATION'
 
 # The stage toolchain: the unchanged Day 8 tools. Every one is this repository's own source (Rule 6), so none is pinned: the
@@ -773,12 +770,17 @@ def load_plan(pdir):
 # ---------------------------------------------------------------- the stage steps (dry-run prints them; live runs them)
 
 def gate_a_go(plan, auth_sha, operator, rc_sha):
+    """The per-stage GO record runner.py reads (it checks the step and config sha256 only). An authorization need not name an
+    operator (Rule 4): the GO carries one only when the authorization names it."""
     g = plan['episode']['gate_a_dir']
-    return {'schema': 'arena.day9.operator-go.v1', 'classification': CLASSIFICATION, 'step': 'V2-F06-%s-GATE-A' % SLOT,
+    go = {'schema': 'arena.day9.operator-go.v1', 'classification': CLASSIFICATION, 'step': 'V2-F06-%s-GATE-A' % SLOT,
             'config_sha256': rc_sha, 'config_path': os.path.join(g, 'config', 'RUNNER.json'), 'received_at': '<at launch>',
-            'authorization_sha256': auth_sha, 'operator': operator, 'minio_image_contract': 'arena.minio-image.v2',
+            'authorization_sha256': auth_sha, 'minio_image_contract': 'arena.minio-image.v2',
             'minio_image': 'cgr.dev/chainguard/minio@sha256:ad134b2dd572ae0d989d6807c3e45516cc75a34883a8021db2ff04be5d1d496a',
             'scope': 'V2-F06-%s-GATE-A: one stage under the named V2 smoke authorization; never retried' % SLOT}
+    if str(operator or '').strip():
+        go['operator'] = operator
+    return go
 
 
 def episode_env(plan):
@@ -1098,26 +1100,8 @@ def verify_authorization(path, plan, plan_sha):
         why.append('seed %r is not the plan seed %d' % (a.get('seed'), plan['seed']))
     if a.get('cluster_uid') != plan['cluster']['cluster_uid']:
         why.append('cluster_uid %r is not the plan cluster %s' % (a.get('cluster_uid'), plan['cluster']['cluster_uid']))
-    if not str(a.get('operator', '')).strip():
-        why.append('no named operator')
-    # review r2 m11: the authorization pins the exact driver bytes that will run (and the R-REM-1 checker under
-    # EXECUTOR_REMEDIATION)
-    here = os.path.dirname(os.path.abspath(__file__))
-    pinned = [('driver_sha256', os.path.join(here, 'f06_smoke.py'))]
-    if EXECUTOR_REMEDIATION:
-        if a.get('factory_auto_remediation') != 'true':
-            why.append('the authorization does not name factory_auto_remediation "true"')
-        pinned.append(('remediation_check_sha256', os.path.join(os.path.dirname(here), 'remediation_check.py')))
-        pin = ((plan.get('checks_toolchain') or {}).get('remediation_check') or {}).get('sha256')
-        if a.get('remediation_check_sha256') != pin:  # delta review r3 m11: tie the authorization to the plan copy that runs
-            why.append('remediation_check_sha256 %r is not the plan toolchain copy %r' % (a.get('remediation_check_sha256'), pin))
-    for key, rel in pinned:
-        try:
-            cur = sha_bytes(read_bytes(rel))
-        except OSError:
-            cur = None
-        if a.get(key) != cur:
-            why.append('%s %r is not the running %s (%s)' % (key, a.get(key), os.path.basename(rel), cur))
+    # No named operator (Rule 4) and no pin of f06_smoke.py's own bytes (Rule 6): the authorization binds the plan, the seed and
+    # the owned cluster.
     if why:
         raise Refused('authorization refused: ' + '; '.join(why))
     return a, sha_bytes(raw)
@@ -1457,7 +1441,7 @@ class LiveRun:
     def h_gate_go(self, sid):
         g = self.plan['episode']['gate_a_dir']
         rc_path = os.path.join(g, 'config', 'RUNNER.json')
-        go = dict(gate_a_go(self.plan, self.auth_sha, self.auth['operator'], self.plan['files'][rc_path]),
+        go = dict(gate_a_go(self.plan, self.auth_sha, self.auth.get('operator'), self.plan['files'][rc_path]),
                   received_at=datetime.datetime.fromtimestamp(self.now(), datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
         self.write(sid, os.path.join(g, 'config', 'OPERATOR-GO.json'), enc(go))
 
@@ -1602,7 +1586,7 @@ class LiveRun:
         rraw = enc(rc)
         self.write(sid, os.path.join(st, 'config', 'RUNNER.json'), rraw)
         self.ctx['episode_rc_sha'] = sha_bytes(rraw)
-        go = dict(gate_a_go(p, self.auth_sha, self.auth['operator'], self.ctx['episode_rc_sha']), step='V2-F06-%s-EPISODE' % SLOT,
+        go = dict(gate_a_go(p, self.auth_sha, self.auth.get('operator'), self.ctx['episode_rc_sha']), step='V2-F06-%s-EPISODE' % SLOT,
                   config_path=os.path.join(st, 'config', 'RUNNER.json'),
                   received_at=datetime.datetime.fromtimestamp(self.now(), datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
                   scope='V2-F06-%s-EPISODE: one stage under the named V2 smoke authorization; never retried' % SLOT)

@@ -408,7 +408,7 @@ func LoadTolerances(path, sha string) (Tolerances, error) {
 	return ParseTolerances(raw)
 }
 
-// LoadTolerancesV4 is LoadTolerances for the Factory V2 path (v2-q01
+// LoadTolerancesV4 is LoadTolerances for the Factory V2 path (quiescence-eval
 // -contract): it also accepts a contract v4 record. No V1 production path
 // calls it.
 func LoadTolerancesV4(path, sha string) (Tolerances, error) {

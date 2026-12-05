@@ -313,7 +313,7 @@ func BuildBrain5s(in Input, metricsFrom *time.Time) (BrainView5s, error) {
 		Logs:       projectLogsWith(brain5sRules.callSlot, in.Logs.Lines, plain),
 		Metrics:    projectMetrics5s(in.Metrics.Series, w.metricWindow()),
 		Traces:     projectSpansWith(brain5sRules.callSlot, in.Traces.Spans, plain),
-		Kubernetes: projectKubernetes(in.Kubernetes.Objects, plain),
+		Kubernetes: projectKubernetes(in.Kubernetes, plain),
 	}, nil
 }
 

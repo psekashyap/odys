@@ -2,7 +2,6 @@ package episodeharness
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -16,7 +15,6 @@ import (
 	"github.com/psekashyap/odys/arena/internal/fault"
 	"github.com/psekashyap/odys/arena/internal/fault/actuator"
 	"github.com/psekashyap/odys/arena/internal/fault/controlstate"
-	"github.com/psekashyap/odys/arena/internal/remediation"
 )
 
 // Runner executes one scenario as one episode. Every field is required.
@@ -55,16 +53,6 @@ type Runner struct {
 	// refused, before anything is admitted, on any scenario it does not
 	// apply to and together with an options screen.
 	PreInjectionGate *PreInjectionGate
-	// Remediation, when set, is the run's FACTORY_AUTO_REMEDIATION
-	// controller (remediation.go). Nil (the default) is fully inert.
-	Remediation *remediation.Controller
-	// Handoff, when set, gates every Remediation decision on a
-	// governance-approved ODYS request (remediation/handoff.go). It needs a
-	// Remediation controller: a handoff without one is refused at start.
-	Handoff *remediation.Handoff
-	// Audit persists the evaluator-side pre-intervention record before an
-	// action runs and its outcome after (required with Handoff).
-	Audit remediation.InterventionAudit
 }
 
 // DrainCheck reports whether the world's queues and request rate are back
@@ -138,9 +126,6 @@ type FaultReport struct {
 	// recoveryDeferral is why a version-11 effect member's recovery read
 	// was never taken (CriterionCauseNotRemoved); empty otherwise.
 	recoveryDeferral string
-	// Remediation is this fault's remediation record; nil unless the run
-	// has a Remediation controller.
-	Remediation *remediation.FaultRemediation `json:"Remediation,omitempty"`
 }
 
 // Result is the outcome of one run.
@@ -176,9 +161,6 @@ type Result struct {
 	// Screen is the pre-injection screen evaluation; nil unless the
 	// scenario's options declare one or the run has a PreInjectionGate.
 	Screen *ScreenRecord `json:"Screen,omitempty"`
-	// Remediation is the run's FACTORY_AUTO_REMEDIATION record (mode,
-	// catalogue identity, per-fault decisions); nil without a controller.
-	Remediation *remediation.Report `json:"Remediation,omitempty"`
 	// BrainPlane5s (DUAL-CADENCE CANDIDATE) is the Brain plane's outcome:
 	// ARCHIVED or why the episode has no BRAIN_5S view; "" when the
 	// environment has no Brain plane (disabled). In-process only; the
@@ -246,21 +228,6 @@ func (r Runner) Run(ctx context.Context, sc Scenario, in RunInput) (Result, erro
 	// any other runner policy is refused before anything is admitted.
 	if want, declared := sc.ExperimentPhasePolicy(); declared && policy != want {
 		return res, fmt.Errorf("%w: runner phase policy %s, the scenario's options declare %s", ErrRunner, policy.Digest(), want.Digest())
-	}
-	if r.Handoff != nil && r.Remediation == nil {
-		return res, fmt.Errorf("%w: a recovery handoff without a remediation controller", ErrRunner)
-	}
-	if r.Handoff != nil && r.Audit == nil {
-		return res, fmt.Errorf("%w: a recovery handoff without an intervention audit", ErrRunner)
-	}
-	if r.Remediation != nil {
-		// The controller decides by exactly the catalogue the scenario
-		// seals (v1 when it names none); any other pairing is refused
-		// before anything is admitted or touched.
-		if got, want := r.Remediation.CatalogueVersion(), sc.remediationCatalogue(); got != want {
-			return res, fmt.Errorf("%w: remediation controller catalogue %s, scenario selects %s", ErrRunner, got, want)
-		}
-		res.Remediation = r.Remediation.NewReport()
 	}
 
 	plan := sc.Plan
@@ -597,13 +564,6 @@ func (e *episodeRun) execute(ctx context.Context, in RunInput, bindings map[stri
 	if !reflect.DeepEqual(outcome.Verdict, verdict) {
 		return e.fail(ctx, fmt.Errorf("evaluator outcome verdict %+v disagrees with the episode verdict %+v", outcome.Verdict, verdict))
 	}
-	// V2: the remediation record joins the evaluator-side outcome (never
-	// the BrainView); without a controller the outcome is unchanged.
-	if e.res.Remediation != nil {
-		if outcome.Remediation, err = json.Marshal(e.res.Remediation); err != nil {
-			return e.fail(ctx, err)
-		}
-	}
 	if verdict.Validity == episode.Invalid {
 		if err := e.advance(episode.EpisodeInvalid); err != nil {
 			return e.fail(ctx, err)
@@ -673,9 +633,6 @@ func (e *episodeRun) collectReports() {
 	for _, f := range e.plan.Faults {
 		rep := e.reports[f.FaultID]
 		e.res.Faults = append(e.res.Faults, *rep)
-		if e.res.Remediation != nil && rep.Remediation != nil {
-			e.res.Remediation.Faults = append(e.res.Remediation.Faults, *rep.Remediation)
-		}
 		fp := FaultPhases{
 			FaultID: f.FaultID, AppliedAt: rep.AppliedAt, ClearedAt: rep.RemovedAt,
 			Effect: rep.Effect, Recovery: rep.Recovery,
@@ -1003,7 +960,6 @@ func (e *episodeRun) drive(ctx context.Context, lc *episode.FaultLifecycle) erro
 		if err := lc.RecordEffect(earlyStatus); err != nil {
 			return err
 		}
-		e.remediate(ctx, rep, resolved.Descriptor().ID, choice.Target.Service, earlyStatus, step)
 
 		return e.recover(ctx, lc, rep, key, resolved, h, step)
 	}
@@ -1064,7 +1020,6 @@ func (e *episodeRun) drive(ctx context.Context, lc *episode.FaultLifecycle) erro
 	if err := lc.RecordEffect(effect); err != nil {
 		return err
 	}
-	e.remediate(ctx, rep, resolved.Descriptor().ID, choice.Target.Service, effect, step)
 
 	return e.recover(ctx, lc, rep, key, resolved, h, step)
 }
@@ -1092,7 +1047,6 @@ func (e *episodeRun) recover(
 		return fmt.Errorf("request recovery: %w", err)
 	}
 	rep.RecoveryRequestedAt = clock.Now()
-	e.remediationRecoveryRequested(rep)
 	if err := e.mirror(lc, rep, rec); err != nil {
 		return err
 	}

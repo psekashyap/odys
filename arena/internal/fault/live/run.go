@@ -29,16 +29,15 @@ func RunQualification(ctx context.Context, actuatorID string, r *Resolver) (actu
 // RunProviderQualification is the live exact-ID entry point for one
 // IMPLEMENTED_UNVERIFIED actuator. It registers only the unverified
 // actuators and runs the harness through the registry's provider-
-// qualification gate, which requires the operator opt-in bound to that same
-// ID. It never changes a registered qualification state.
-func RunProviderQualification(ctx context.Context, actuatorID string, optIn fault.OperatorOptIn, r *Resolver) (actuator.QualificationReport, error) {
+// qualification gate. It never changes a registered qualification state.
+func RunProviderQualification(ctx context.Context, actuatorID string, r *Resolver) (actuator.QualificationReport, error) {
 	reg := fault.NewRegistry()
 	if err := actuator.RegisterUnverified(reg, actuator.Env{Resolver: r, Now: r.deps.Now}); err != nil {
 		return actuator.QualificationReport{ID: actuatorID}, err
 	}
 
 	return runWithSetup(ctx, actuatorID, r, reg, func(env actuator.QualificationEnv) (actuator.QualificationReport, error) {
-		return actuator.QualifyProviderUnverified(ctx, actuatorID, optIn, env)
+		return actuator.QualifyProviderUnverified(ctx, actuatorID, env)
 	})
 }
 

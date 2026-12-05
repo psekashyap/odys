@@ -44,7 +44,7 @@ func hostShim(a production.Authority) campaign.SelectorConfigV2 {
 			PreflightDiskFreeGiBMin: 0, PreflightDiskUsedPctMax: 100, ExecuteDiskFreeGiBMin: 0,
 			PreflightMemAvailableGiBMin: c.Memory.PreflightAvailableGiBMin, ExecuteMemAvailableGiBMin: c.Memory.ExecuteAvailableGiBMin,
 			InotifyMaxUserInstances: c.InotifyMaxUserInstances, InotifyMode: campaign.InotifyModeExact,
-			InotifyAuthority:         "D6-LOG-01 scripts/day6/kind-inotify-authority.sh (AUTHORITY=1024); applied only by a human",
+			InotifyAuthority:         "fs.inotify.max_user_instances floor set by ops/factory/v2/lab_env.py host_inotify",
 			InotifyMaxUserWatchesMin: c.InotifyMaxUserWatchesMin, NodesReady: c.NodesReady, RuntimeImageOnEveryNode: true, NoAutomaticRemediation: true,
 		}},
 	}

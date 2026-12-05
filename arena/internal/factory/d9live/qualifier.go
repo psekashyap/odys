@@ -139,8 +139,8 @@ func (q *StageQualifier) plan(req slotgatea.Request) (gatePlan, error) {
 	provider := ""
 	switch b.Target.Kind {
 	case "kafka", "rabbitmq", "minio":
-		if !cfg.GateAPolicy.AllowProviderUnverified || cfg.Stage.ProviderQualifyOperator == "" {
-			return bad("%s is a provider family: it needs the named human provider opt-in", b.ActuatorID)
+		if !cfg.GateAPolicy.AllowProviderUnverified {
+			return bad("%s is a provider family: gate_a_policy.allow_provider_unverified is off", b.ActuatorID)
 		}
 		provider = b.ActuatorID
 	}

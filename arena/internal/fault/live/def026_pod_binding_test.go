@@ -34,7 +34,7 @@ func def026Config(t *testing.T, name string) Config {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	cfg, err := LoadConfig(f) // the real validator the drivers' d8lv2-gatea validate also runs
+	cfg, err := LoadConfig(f) // the real validator the drivers' gatea-tool validate also runs
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}

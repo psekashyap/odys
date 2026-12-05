@@ -92,11 +92,7 @@ func run(t *testing.T, id string, pass bool) actuator.QualificationReport {
 	var rep actuator.QualificationReport
 	var err error
 	if unverified {
-		optIn, oerr := fault.NewOperatorOptIn("operator.test", id)
-		if oerr != nil {
-			t.Fatal(oerr)
-		}
-		rep, err = actuator.QualifyProviderUnverified(context.Background(), id, optIn, qenv)
+		rep, err = actuator.QualifyProviderUnverified(context.Background(), id, qenv)
 	} else {
 		rep, err = actuator.Qualify(context.Background(), id, qenv)
 	}

@@ -24,7 +24,7 @@ func TestLW1GuardHeartbeatOfARegisteredStep(t *testing.T) {
 	if err := os.MkdirAll(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	g.register(dir, guardRun{stateDir: state, configSHA256: strings.Repeat("a", 64), guardSHA256: ToolPins[ToolGuard], step: "D9-P000004-EPISODE",
+	g.register(dir, guardRun{stateDir: state, configSHA256: strings.Repeat("a", 64), guardSHA256: strings.Repeat("b", 64), step: "D9-P000004-EPISODE",
 		namespace: "arena-ep-x", at: now})
 	if err := g.Live(4, productionrun.GuardStepEpisode); err != nil {
 		t.Fatalf("absent heartbeat within the start grace: %v", err)

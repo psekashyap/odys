@@ -1,8 +1,8 @@
-// Package crashmatrix holds the Day-5 CP7 deterministic crash/interleaving
+// Package crashmatrix holds the deterministic crash/interleaving
 // test matrix. It has no production code: every file except this one is a
 // test.
 //
-// The matrix drives the already-landed Day-5 system (fault.Controller over
+// The matrix drives the fault system (fault.Controller over
 // the controlstate.FSStore journal, the F1-F6 and IMPLEMENTED_UNVERIFIED
 // actuators over provider.Fake targets, episodestore.LocalStore finalization
 // and RunEnvelope records) through three test-only models:

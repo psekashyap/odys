@@ -15,7 +15,7 @@ import (
 // embedded, and even with the notice removed its slot budget is unset (no
 // live use) and it admits exactly the revision-2 families.
 func TestPilotRevision3ProposalIsNotLiveUsable(t *testing.T) {
-	p := filepath.Join("..", "..", "..", "..", "docs", "day9", "nf", "D9_NINE_FAMILY_AUTHORITY_REV3.PROPOSED.json")
+	p := filepath.Join("testdata", "pilot-authority-rev3.proposed.json")
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatalf("proposal: %v", err)

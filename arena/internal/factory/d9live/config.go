@@ -10,9 +10,9 @@
 //     and guard, so every episode has an independent guard (E4);
 //   - the GuardSource (Guards) reads the guard v4 evidence of each step
 //     (guardbridge) and its heartbeat;
-//   - externaldq.CommandInvoker runs the pinned external DQ tools under an
-//     authority that is AUTHORITATIVE only through a recorded human
-//     adoption of dq_v4 (ResolveDQAuthority; v1, v2 and v3 are refused);
+//   - externaldq.CommandInvoker runs the pinned external DQ tools under the
+//     dq_v4 (or v4c) authority, AUTHORITATIVE over its pinned tool files with
+//     no adoption record (ResolveDQAuthority; v1, v2 and v3 are refused);
 //   - the custody Uploader and Reader are pinned commands with distinct
 //     principals (CommandUploader, CommandReader).
 //
@@ -40,7 +40,6 @@ import (
 	"github.com/psekashyap/odys/arena/internal/factory/canary"
 	"github.com/psekashyap/odys/arena/internal/factory/guardbridge"
 	"github.com/psekashyap/odys/arena/internal/factory/production"
-	"github.com/psekashyap/odys/arena/internal/remediation"
 )
 
 // RunConfigSchema names the Day 9 run configuration.
@@ -97,18 +96,6 @@ type RunConfig struct {
 	// local-research mode: custody is a local copy (not independent) and no
 	// canonical INCLUDE is ever recorded. Absent: canonical.
 	LocalResearch *LocalResearchConfig `json:"local_research,omitempty"`
-	// FactoryAutoRemediation (V2) is the optional FACTORY_AUTO_REMEDIATION
-	// mode, exactly "true" or "false" (remediation.ParseMode; anything
-	// else refuses the configuration). Absent: no remediation controller,
-	// today's behaviour and today's bytes. Present, it is part of the
-	// sealed configuration bytes and reaches only the episode stage
-	// (remediation.EnvMode).
-	FactoryAutoRemediation *string `json:"factory_auto_remediation,omitempty"`
-	// FactoryRemediationCatalogue (V2) explicitly selects the remediation
-	// catalogue version (remediation.CatalogueVersion or
-	// remediation.CatalogueVersionV2), sealed into each episode's scenario.
-	// It needs factory_auto_remediation. Absent: v1, today's bytes.
-	FactoryRemediationCatalogue *string `json:"factory_remediation_catalogue,omitempty"`
 }
 
 // EpisodePGRoutePortForward is the only selectable non-default episode
@@ -154,13 +141,10 @@ type PortForward struct {
 type DQConfig struct {
 	Python  string `json:"python"`
 	ToolDir string `json:"tool_dir"`
-	// Authority must be DQAuthorityV4 (v1 rejects every D9 slot, D9-025; v2
-	// accepts missing evidence, A4-P1-3; v3 rejects every D9 healthy slot,
-	// LW-2).
+	// Authority must be DQAuthorityV4 or DQAuthorityV4C (v1 rejects every D9
+	// slot, D9-025; v2 accepts missing evidence, A4-P1-3; v3 rejects every D9
+	// healthy slot, LW-2).
 	Authority string `json:"authority"`
-	// Adoption is the recorded human adoption of that authority. Without it
-	// the run refuses (fail closed).
-	Adoption *FileRef `json:"adoption,omitempty"`
 	// FirstStageValidation is the recorded runbook step 8 report (the pinned
 	// validator on the first real Day 9 Gate-A stage). d9-run refuses
 	// without it (R1-F12); d9-gatea produces it.
@@ -197,9 +181,6 @@ type StageConfig struct {
 	// ExportProm runs the pinned Prometheus exporter after the stage, bound
 	// to the environment's kube context and cluster UID (ExportPromArgv).
 	ExportProm bool `json:"export_prom"`
-	// ProviderQualifyOperator is the named human provider opt-in (Kafka,
-	// RabbitMQ, MinIO). Empty: no provider family can run.
-	ProviderQualifyOperator string `json:"provider_qualify_operator,omitempty"`
 }
 
 // GateADriver are the Gate-A drivers' timing knobs (make_stages_c4.py).
@@ -266,7 +247,8 @@ type BudgetSeconds struct {
 type GateAPolicyConfig struct {
 	MaxAgeSeconds        int64 `json:"max_age_seconds"`
 	MaxFutureSkewSeconds int64 `json:"max_future_skew_seconds"`
-	// AllowProviderUnverified needs StageConfig.ProviderQualifyOperator.
+	// AllowProviderUnverified lets the IMPLEMENTED_UNVERIFIED provider
+	// families (Kafka, RabbitMQ, MinIO) run. Off: none can.
 	AllowProviderUnverified bool `json:"allow_provider_unverified"`
 }
 
@@ -406,22 +388,20 @@ func (rc RunConfig) Validate() error {
 	if !absClean(d.Python) || !absClean(d.ToolDir) || d.ToolTimeoutSeconds <= 0 {
 		bad("dq needs an absolute interpreter, an absolute tool dir and a tool timeout")
 	}
-	for name, f := range map[string]*FileRef{"adoption": d.Adoption, "first_stage_validation": d.FirstStageValidation} {
-		if f != nil && (!absClean(f.Path) || !hex64.MatchString(f.SHA256)) {
-			bad("dq.%s must name an absolute path and a sha256", name)
-		}
+	if f := d.FirstStageValidation; f != nil && (!absClean(f.Path) || !hex64.MatchString(f.SHA256)) {
+		bad("dq.first_stage_validation must name an absolute path and a sha256")
 	}
 	s := rc.Stage
 	if !absClean(s.Python) {
 		bad("stage.python is not absolute")
 	}
-	for t := range ToolPins {
+	for t := range ToolFiles {
 		if !absClean(s.Tools[t]) {
 			bad("stage.tools.%s is not an absolute clean path", t)
 		}
 	}
 	for t := range s.Tools {
-		if _, ok := ToolPins[t]; !ok {
+		if _, ok := ToolFiles[t]; !ok {
 			bad("stage.tools.%s is not a stage tool", t)
 		}
 	}
@@ -463,29 +443,8 @@ func (rc RunConfig) Validate() error {
 	if rc.GateAPolicy.MaxAgeSeconds <= 0 || rc.GateAPolicy.MaxFutureSkewSeconds < 0 || rc.GateAPolicy.MaxFutureSkewSeconds > 600 {
 		bad("gate_a_policy needs max_age_seconds > 0 and max_future_skew_seconds in [0, 600]")
 	}
-	if rc.GateAPolicy.AllowProviderUnverified && strings.TrimSpace(s.ProviderQualifyOperator) == "" {
-		bad("gate_a_policy.allow_provider_unverified needs a named stage.provider_qualify_operator (human opt-in)")
-	}
-	// arena-gate's pilotgate.ProviderPolicy admits only an operator name that
-	// is exactly its trimmed form; refuse anything else here, before any
-	// slot's Gate-A runs (C6 M6).
-	if op := s.ProviderQualifyOperator; strings.TrimSpace(op) != op {
-		bad("stage.provider_qualify_operator %q has leading or trailing whitespace (arena-gate refuses it)", op)
-	}
 	if _, err := liveworld.MinIOImageForContract(rc.MinIOImageContract); err != nil {
 		bad("minio_image_contract: %v", err)
-	}
-	if m := rc.FactoryAutoRemediation; m != nil {
-		if _, err := remediation.ParseMode(*m); err != nil {
-			bad("%s: %v", remediation.ConfigKey, err)
-		}
-	}
-	if v := rc.FactoryRemediationCatalogue; v != nil {
-		if err := remediation.CheckCatalogueVersion(*v); err != nil {
-			bad("%s: %v", remediation.CatalogueConfigKey, err)
-		} else if rc.FactoryAutoRemediation == nil {
-			bad("%s needs %s", remediation.CatalogueConfigKey, remediation.ConfigKey)
-		}
 	}
 	c := rc.Custody
 	if !prefixRE.MatchString(c.UploadPrefix) || !prefixRE.MatchString(c.EvaluatorPrivatePrefix) ||

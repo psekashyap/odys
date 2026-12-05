@@ -27,7 +27,7 @@ func TestNFGateEmbeddedPilotClaimRecordsItsAuthority(t *testing.T) {
 	}
 }
 
-func TestNFGateArenaGateRefusesBadAuthorityAndOptInEnvironments(t *testing.T) {
+func TestNFGateArenaGateRefusesBadAuthority(t *testing.T) {
 	s, _ := production.LoadPilot()
 	rev2 := filepath.Join(t.TempDir(), "rev2.json")
 	if err := os.WriteFile(rev2, s.Raw, 0o444); err != nil {
@@ -44,8 +44,6 @@ func TestNFGateArenaGateRefusesBadAuthorityAndOptInEnvironments(t *testing.T) {
 			pilotgate.EnvPilotAuthoritySHA256: strings.Repeat("0", 64)}, pilotgate.RefuseAuthorityInvalid},
 		"external revision 2": {factory.EpisodeModeHealthy, map[string]string{pilotgate.EnvPilotAuthority: rev2, pilotgate.EnvPilotAuthoritySHA256: s.SHA256},
 			pilotgate.RefuseAuthorityInvalid},
-		"partial provider opt-in": {factory.EpisodeModeControlledFault, map[string]string{pilotgate.EnvAllowProviderUnverified: "true"}, pilotgate.RefuseProviderOptInBad},
-		"operator without allow":  {factory.EpisodeModeControlledFault, map[string]string{pilotgate.EnvProviderQualifyOperator: "Named Operator"}, pilotgate.RefuseProviderOptInBad},
 	} {
 		c := d9Setup(t, d9Opts{mode: tc.mode})
 		for k, v := range tc.env {
@@ -61,13 +59,14 @@ func TestNFGateArenaGateRefusesBadAuthorityAndOptInEnvironments(t *testing.T) {
 	}
 }
 
-// A complete opt-in is recorded on the verified fault claim.
-func TestNFGateArenaGateRecordsTheProviderOptIn(t *testing.T) {
+// No provider opt-in exists: the verified fault claim is admitted without
+// one, and the retired opt-in variables change nothing.
+func TestNFGateArenaGateNeedsNoProviderOptIn(t *testing.T) {
 	c := d9Setup(t, d9Opts{mode: factory.EpisodeModeControlledFault})
-	c.env[pilotgate.EnvAllowProviderUnverified], c.env[pilotgate.EnvProviderQualifyOperator] = "true", "Named Operator"
+	c.env["ARENA_D9_ALLOW_PROVIDER_UNVERIFIED"], c.env["ARENA_D9_PROVIDER_QUALIFY_OPERATOR"] = "maybe", "x"
 	code, out, errOut := d9Run(t, c)
-	if !strings.Contains(out, "D9_PROVIDER_UNVERIFIED_OPT_IN\tprovider_qualify_operator=\"Named Operator\"") || !strings.Contains(out, "D9_SLOT_GATE_A_ADMITTED") {
-		t.Fatalf("opt-in fault claim: code=%d out=%s err=%s", code, out, errOut)
+	if strings.Contains(out, "OPT_IN") || !strings.Contains(out, "D9_SLOT_GATE_A_ADMITTED") {
+		t.Fatalf("fault claim: code=%d out=%s err=%s", code, out, errOut)
 	}
 }
 
@@ -77,9 +76,8 @@ func TestNFGateDiagnosticRunIgnoresTheNFGateEnvironment(t *testing.T) {
 	c := d9Setup(t, d9Opts{mode: factory.EpisodeModeHealthy})
 	delete(c.env, EnvFactoryV4Context)
 	c.env[pilotgate.EnvPilotAuthority] = "relative/partial.json"
-	c.env[pilotgate.EnvAllowProviderUnverified] = "maybe"
 	_, out, errOut := d9Run(t, c)
-	if strings.Contains(out, "factory_v4") || strings.Contains(out, pilotgate.RefuseAuthorityInvalid) || strings.Contains(out, pilotgate.RefuseProviderOptInBad) {
+	if strings.Contains(out, "factory_v4") || strings.Contains(out, pilotgate.RefuseAuthorityInvalid) {
 		t.Fatalf("diagnostic run consulted the pilot gate: out=%s err=%s", out, errOut)
 	}
 }

@@ -9,13 +9,13 @@ import (
 	"testing"
 )
 
-// Day 9 LW-2: dq_v4 (tools/day9/dq4), judged here on REAL tool outputs
+// Day 9 LW-2: dq_v4 (tools/data-quality/v4), judged here on REAL tool outputs
 // produced with exactly the scenario-bound Plan argv on real sealed Day 8
 // episode content in the Day 9 stage layout (testdata/PROVENANCE.txt). A
 // positive here proves that the Day 9 layout and command form are judged by
 // the real admission path; it is not live Day 9 scientific validity.
 
-var v4Tools = "../../../../tools/day9/dq4"
+var v4Tools = "../../../../tools/data-quality/v4"
 
 const (
 	sealD9Healthy = "d65379452ff27efc1a11dd3e8ef4ae4975a1989876a4497b01494251d0311160"

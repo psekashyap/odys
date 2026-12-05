@@ -331,7 +331,7 @@ func newD9Harness(t *testing.T, families []string) *d9Harness {
 	}
 	h.raw, _ = json.Marshal(h.auth)
 	h.sha = hx2(h.raw)
-	tools, _ := filepath.Abs(filepath.Join("..", "..", "..", "..", "day8eng", "c4-commander"))
+	tools, _ := filepath.Abs(filepath.Join("..", "..", "..", "..", "tools", "data-quality", "v1"))
 	d := &d9Harness{harness: h, pilot: pilot, guard: &fakeGuard{verdicts: map[string]guardbridge.Verdict{}}, store: &memStore{objects: map[string][]byte{}},
 		invoker: &templateInvoker{}}
 	d.d9 = &D9{Pilot: pilot, KubeContext: d9KubeContext, ExternalDQ: d.invoker, DQAuthority: externaldq.AuthorityV1(), Python: "/usr/bin/python3",

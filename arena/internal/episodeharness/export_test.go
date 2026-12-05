@@ -12,11 +12,3 @@ func EnableRecoveryAnchorForTest() func() {
 
 // OnsetShiftForTest is the run's deterministic onset shift (test builds).
 func OnsetShiftForTest(sc Scenario, in RunInput) time.Duration { return onsetShift(sc, in) }
-
-// SetAuditBudgetForTest shortens the intervention-audit write bound.
-func SetAuditBudgetForTest(d time.Duration) func() {
-	old := auditBudget
-	auditBudget = d
-
-	return func() { auditBudget = old }
-}

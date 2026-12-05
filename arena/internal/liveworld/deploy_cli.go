@@ -24,27 +24,50 @@ const (
 	currentKafkaImage = "apache/kafka@sha256:" +
 		"77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837"
 
-	currentMinIOImage = "registry.example.invalid/retired-project/" +
-		"arena-dependencies/minio@sha256:" +
-		"7e3c18326421c9d4c72cdc6ff566d462af0dd8f950e6fe55dee032d0e45b0c74"
-	// DiagnosticMinIOImage is the D4-BLK-4 diagnostic substitute (Day 9
-	// nine-family branch): the pinned GAR image above is not pullable from
-	// the Day 9 lab, and this public image passed the world pod spec and
-	// TestMinIOBackendIntegration. It is used only when the operator sets
-	// EnvDiagnosticMinIOImage to exactly this reference, so a world deployed
-	// with it is DIAGNOSTIC: its materialized bundle records the substitute.
-	// It never replaces currentMinIOImage in any scientific contract.
+	// currentMinIOImage is the default MinIO image of every MinIO world: the
+	// public Chainguard MinIO build (RELEASE.2026-09-22T19-25-18Z), pinned by
+	// its digest, the image the nine-family lane qualified (world pod spec,
+	// TestMinIOBackendIntegration, F09 Gate-A and E2). The former default
+	// pointed at a retired private registry and could not be pulled. MinIO
+	// no longer publishes images to Docker Hub (minio/minio is gone), and
+	// Chainguard's free tier keeps only a moving `latest` tag, so the pin is
+	// the digest alone; the same build is mirrored as
+	// docker.io/chainguard/minio.
+	currentMinIOImage = "cgr.dev/chainguard/minio@sha256:" +
+		"ad134b2dd572ae0d989d6807c3e45516cc75a34883a8021db2ff04be5d1d496a"
+	// DiagnosticMinIOImage is kept as an accepted value of
+	// EnvDiagnosticMinIOImage for older run configurations; it is the same
+	// reference as currentMinIOImage.
 	DiagnosticMinIOImage = "cgr.dev/chainguard/minio@sha256:" +
 		"ad134b2dd572ae0d989d6807c3e45516cc75a34883a8021db2ff04be5d1d496a"
 	currentOTelCollectorImage = "otel/opentelemetry-collector:0.96.0@sha256:" +
 		"71ac13c2a9b875b953cf6b96af6f06897ba9be07f6f9c90b10d34865853e78d2"
 )
 
+// Arena-node sizing (docs/SCALE.md). Measured on the arena-node binary
+// serving a generated large_dense leaf (4 ms CPU and 16 KiB allocation per
+// request, OTLP export on): resident set 22.7 MiB idle, 27.1 MiB at 10 rps,
+// 28.0 MiB at 50 rps, peak 31.8 MiB at 200 rps; CPU 0.041 cores at 10 rps,
+// 0.215 at 50 rps, 0.674 at 200 rps. A world service sees a few rps, so the
+// request is the 10 rps CPU with headroom (50m) and twice the 200 rps peak
+// memory (64Mi). The limit stops one runaway service from starving the
+// world: one core, and eight times the measured memory peak (256Mi).
+const (
+	arenaNodeRequestCPUMilli  = 50
+	arenaNodeRequestMemoryMiB = 64
+	arenaNodeLimitCPUMilli    = 1000
+	arenaNodeLimitMemoryMiB   = 256
+)
+
 func defaultExecutionResourceProfile() materialize.ExecutionResourceProfile {
 	return materialize.ExecutionResourceProfile{
 		ArenaNode: materialize.PodResourceRequest{
-			CPUMilli:  100,
-			MemoryMiB: 128,
+			CPUMilli:  arenaNodeRequestCPUMilli,
+			MemoryMiB: arenaNodeRequestMemoryMiB,
+		},
+		ArenaNodeLimit: &materialize.PodResourceRequest{
+			CPUMilli:  arenaNodeLimitCPUMilli,
+			MemoryMiB: arenaNodeLimitMemoryMiB,
 		},
 		Traffic: materialize.PodResourceRequest{
 			CPUMilli:  50,
@@ -354,9 +377,8 @@ const EnvDiagnosticMinIOImage = "ARENA_DIAGNOSTIC_MINIO_IMAGE"
 // configuration (d9live RunConfig.MinIOImageContract) and handed to every
 // stage as EnvMinIOImageContract; it is never an arbitrary reference.
 //
-//   - MinIOImageContractV1 is the Day 8 contract, currentMinIOImage (the
-//     project-owned GAR digest). It is the default: unset or empty selects
-//     it, so nothing changes without an explicit decision.
+//   - MinIOImageContractV1 is currentMinIOImage. It is the default: unset
+//     or empty selects it.
 //   - MinIOImageContractV2 is MinIOImageV2, the Chainguard build
 //     (RELEASE.2026-09-22T19-25-18Z) the nine-family diagnostic lane
 //     qualified (the world pod spec, TestMinIOBackendIntegration, F09

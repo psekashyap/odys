@@ -139,8 +139,8 @@ func TestKubernetesProjectionExcludesRawObjectContent(t *testing.T) {
 		}
 	}
 
-	if len(v.Kubernetes.Pods) != 1 || len(v.Kubernetes.Deployments) != 1 {
-		t.Fatalf("pods=%d deployments=%d, want only the arena-owned workload", len(v.Kubernetes.Pods), len(v.Kubernetes.Deployments))
+	if len(v.Kubernetes.Pods) != 1 || len(v.Kubernetes.Deployments) != 2 {
+		t.Fatalf("pods=%d deployments=%d, want only the arena-owned workload (two Deployment reads)", len(v.Kubernetes.Pods), len(v.Kubernetes.Deployments))
 	}
 	pod := v.Kubernetes.Pods[0]
 	c := pod.Containers[0]
@@ -149,7 +149,7 @@ func TestKubernetesProjectionExcludesRawObjectContent(t *testing.T) {
 		c.LastTerminationReason != "Error" || c.LastExitCode == nil || *c.LastExitCode != 2 {
 		t.Errorf("pod runtime facts not projected: %+v %+v", pod, c)
 	}
-	d := v.Kubernetes.Deployments[0]
+	d := v.Kubernetes.Deployments[1] // the faulted read; [0] is the revision before
 	if d.Revision == nil || *d.Revision != 4 || d.DesiredReplicas == nil || *d.DesiredReplicas != 1 ||
 		d.UnavailableReplicas != 1 || d.Available != "False" || d.ProgressingReason != "ReplicaSetUpdated" {
 		t.Errorf("deployment runtime facts not projected: %+v", d)

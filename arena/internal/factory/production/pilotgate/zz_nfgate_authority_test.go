@@ -110,7 +110,7 @@ func TestNFGateEmbeddedAuthorityIsUnchanged(t *testing.T) {
 	in := f.input(t, f.first(factory.EpisodeModeHealthy), nil)
 	in.Sealed = nil
 	a, reason, err := VerifyAdmission(in)
-	if err != nil || a.AuthoritySource != AuthorityEmbedded || a.AuthoritySHA256 != embeddedPilotSHA256 || a.ProviderQualifyOperator != "" {
+	if err != nil || a.AuthoritySource != AuthorityEmbedded || a.AuthoritySHA256 != embeddedPilotSHA256 {
 		t.Fatalf("embedded healthy claim: %+v %s %v", a, reason, err)
 	}
 }
@@ -187,53 +187,29 @@ func TestNFGateExternalAuthorityRefusals(t *testing.T) {
 }
 
 func TestNFGateProviderPolicy(t *testing.T) {
-	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
-	if p, op, err := ProviderPolicy(nil); err != nil || p.AllowProviderUnverified || op != "" || p != slotgatea.DefaultPolicy() {
-		t.Fatalf("nil getenv: %+v %q %v", p, op, err)
-	}
-	if p, op, err := ProviderPolicy(env(nil)); err != nil || p.AllowProviderUnverified || op != "" {
-		t.Fatalf("no opt-in: %+v %q %v", p, op, err)
-	}
-	p, op, err := ProviderPolicy(env(map[string]string{EnvAllowProviderUnverified: "true", EnvProviderQualifyOperator: "Named Operator"}))
 	want := slotgatea.DefaultPolicy()
 	want.AllowProviderUnverified = true
-	if err != nil || p != want || op != "Named Operator" {
-		t.Fatalf("opt-in: %+v %q %v", p, op, err)
+	if p := ProviderPolicy(); p != want {
+		t.Fatalf("policy %+v, want %+v", p, want)
 	}
-	for name, m := range map[string]map[string]string{
-		"allow without operator": {EnvAllowProviderUnverified: "true"},
-		"operator without allow": {EnvProviderQualifyOperator: "Named Operator"},
-		"allow false":            {EnvAllowProviderUnverified: "false", EnvProviderQualifyOperator: "Named Operator"},
-		"allow not exactly true": {EnvAllowProviderUnverified: "TRUE", EnvProviderQualifyOperator: "Named Operator"},
-		"blank operator":         {EnvAllowProviderUnverified: "true", EnvProviderQualifyOperator: "   "},
-		"padded operator":        {EnvAllowProviderUnverified: "true", EnvProviderQualifyOperator: " Named Operator"},
-	} {
-		if _, _, err := ProviderPolicy(env(m)); err == nil {
-			t.Errorf("%s accepted", name)
-		}
-	}
-	// Through VerifyPending: a partial opt-in refuses every claim; the
-	// opt-in reaches the pending admission's policy and is recorded.
+	// Through VerifyPending: no opt-in variable exists; the retired ones
+	// change nothing and the pending admission carries the policy.
 	f := newFixture(t, nil)
 	h, fi := f.first(factory.EpisodeModeHealthy), f.first(factory.EpisodeModeControlledFault)
-	if _, _, reason, err := VerifyPending(f.input(t, h, map[string]string{EnvAllowProviderUnverified: "true"})); err == nil || reason != RefuseProviderOptInBad {
-		t.Fatalf("partial opt-in: %s %v", reason, err)
+	if _, _, reason, err := VerifyPending(f.input(t, h, map[string]string{"ARENA_D9_ALLOW_PROVIDER_UNVERIFIED": "maybe"})); err != nil {
+		t.Fatalf("stale opt-in variable: %s %v", reason, err)
 	}
 	pending, _ := pendingFor(t, f, fi, testUID)
-	if pending.Policy.AllowProviderUnverified {
-		t.Fatal("a pending admission allows provider-unverified families without the opt-in")
-	}
-	in := f.input(t, h, map[string]string{EnvAllowProviderUnverified: "true", EnvProviderQualifyOperator: "Named Operator"})
-	if a, reason, err := VerifyAdmission(in); err != nil || a.ProviderQualifyOperator != "Named Operator" {
-		t.Fatalf("recorded opt-in: %+v %s %v", a, reason, err)
+	if !pending.Policy.AllowProviderUnverified {
+		t.Fatal("the pending admission does not carry the provider policy")
 	}
 }
 
 // A Kafka (IMPLEMENTED_UNVERIFIED) slot receipt is refused by the default
-// policy as such; under the human opt-in that refusal is lifted (the
+// slotgatea policy as such; under ProviderPolicy that refusal is lifted (the
 // receipt is then judged on its evidence; this SYNTHETIC one has none, the
 // qualification package issues no Kafka receipt offline).
-func TestNFGateProviderSlotReceiptNeedsTheOptIn(t *testing.T) {
+func TestNFGateProviderSlotReceiptUnderTheProviderPolicy(t *testing.T) {
 	observed := qualification.EnvironmentIdentity{KubeContext: "kind-arena-day6", ClusterUID: testUID}
 	now := func() time.Time { return time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC) }
 	receipt := []byte(`{"schema":"synthetic"}`)
@@ -243,15 +219,11 @@ func TestNFGateProviderSlotReceiptNeedsTheOptIn(t *testing.T) {
 			Params: map[string]int64{"partition": -1}, ReceiptSHA256: shaHex(receipt)}}
 	}
 	unverified := func(v slotgatea.Verdict) bool { return strings.Contains(strings.Join(v.Reasons, ";"), "IMPLEMENTED_UNVERIFIED") }
-	def, _, _ := ProviderPolicy(nil)
-	v, reason, err := mk(def).AdmitObserved(observed, testBuild, nil, nil)
+	v, reason, err := mk(slotgatea.DefaultPolicy()).AdmitObserved(observed, testBuild, nil, nil)
 	if err == nil || reason != production.RefuseGateAAttestationRejected || !unverified(v) {
 		t.Fatalf("kafka receipt under the default policy: %s %v %v", reason, err, v.Reasons)
 	}
-	opt, _, _ := ProviderPolicy(func(k string) string {
-		return map[string]string{EnvAllowProviderUnverified: "true", EnvProviderQualifyOperator: "Named Operator"}[k]
-	})
-	if v, _, _ := mk(opt).AdmitObserved(observed, testBuild, nil, nil); unverified(v) {
-		t.Fatalf("the opt-in did not reach the admission: %v", v.Reasons)
+	if v, _, _ := mk(ProviderPolicy()).AdmitObserved(observed, testBuild, nil, nil); unverified(v) {
+		t.Fatalf("the provider policy did not reach the admission: %v", v.Reasons)
 	}
 }

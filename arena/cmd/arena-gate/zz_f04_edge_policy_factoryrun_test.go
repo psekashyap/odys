@@ -54,12 +54,11 @@ func f04eConfig(o *worldgen.WorldOverrides) live.Config {
 }
 
 // The regenerated world with the edge policy passes every factory-run F04
-// check (approval, parameters, provider presence, boundedLockLane incl. the
+// check (parameters, provider presence, boundedLockLane incl. the
 // no-retry-on-the-lock-path check, timeline). Without the policy, or with an
 // excessive policy, it is refused before any cluster call beyond the
 // read-only cluster-identity lookup.
 func TestF04EdgePolicyHandoffFactoryRunAdmitsAndRefuses(t *testing.T) {
-	approval := map[string]string{EnvFactoryF04BoundedLockApproval: "operator.alice"}
 	cfg := f04eConfig(f04eOverrides())
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("config: %v", err)
@@ -85,9 +84,9 @@ func TestF04EdgePolicyHandoffFactoryRunAdmitsAndRefuses(t *testing.T) {
 		t.Fatalf("timeline %s above the 3600 s run", bound)
 	}
 	// and the real command path: with the declared maximum run one second below that bound, factory-run passes every
-	// check before it (approval, build, resolver, world sha, F04 lane) and refuses at the timeline, the last check before
+	// check before it (build, resolver, world sha, F04 lane) and refuses at the timeline, the last check before
 	// ADMITTED, so nothing is executed in this offline test
-	short := map[string]string{EnvFactoryF04BoundedLockApproval: "operator.alice", EnvFactoryMaxRunSeconds: strconv.Itoa(int(bound/time.Second) - 1)}
+	short := map[string]string{EnvFactoryMaxRunSeconds: strconv.Itoa(int(bound/time.Second) - 1)}
 	d, k, _ := factoryRunDeps(t, cfg, short)
 	code, out, errOut := invoke(t, d, "factory-run", "E2", "ep-f04e-1", "7", actuator.ActuatorPostgresLock)
 	if code != exitUsage || out != "" || !strings.Contains(errOut, "the fault timeline, recovery and cleanup need") {
@@ -103,7 +102,7 @@ func TestF04EdgePolicyHandoffFactoryRunAdmitsAndRefuses(t *testing.T) {
 	lockOnly := f04eOverrides()
 	lockOnly.EdgePolicies = nil
 	c2 := f04eConfig(lockOnly)
-	d2, k2, called2 := factoryRunDeps(t, c2, approval)
+	d2, k2, called2 := factoryRunDeps(t, c2, nil)
 	code, out, errOut = invoke(t, d2, "factory-run", "E2", "ep-f04e-2", "7", actuator.ActuatorPostgresLock)
 	if code != exitUsage || out != "" || !strings.Contains(errOut, "retries 1 time(s) on a path to the locked datastore") || len(k2.calls) > 1 {
 		t.Fatalf("lock-only: exit=%d stdout=%q stderr=%q", code, out, errOut)
@@ -127,7 +126,7 @@ func TestF04EdgePolicyHandoffFactoryRunAdmitsAndRefuses(t *testing.T) {
 		o := f04eOverrides()
 		mut(o)
 		c3 := f04eConfig(o)
-		d3, k3, _ := factoryRunDeps(t, f04eConfig(f04eOverrides()), approval) // expectation = the valid world's sha
+		d3, k3, _ := factoryRunDeps(t, f04eConfig(f04eOverrides()), nil) // expectation = the valid world's sha
 		d3.resolver = func(getenv func(string) string) (*live.Resolver, error) {
 			return live.NewResolver(c3, live.Deps{Kubectl: k3, Now: time.Now, Getenv: getenv,
 				Sleep: func(context.Context, time.Duration) error { return nil }})
@@ -136,13 +135,6 @@ func TestF04EdgePolicyHandoffFactoryRunAdmitsAndRefuses(t *testing.T) {
 		if code != exitUsage || out != "" || !strings.Contains(errOut, "invalid world overrides") || len(k3.calls) > 1 {
 			t.Errorf("%s: exit=%d stdout=%q stderr=%q", name, code, out, errOut)
 		}
-	}
-
-	// without the operator approval F04 stays refused, edge policy or not
-	d4, k4, called4 := factoryRunDeps(t, cfg, nil)
-	if code, _, errOut := invoke(t, d4, "factory-run", "E2", "ep-f04e-4", "7", actuator.ActuatorPostgresLock); code != exitUsage ||
-		!strings.Contains(errOut, "bounded-lock lane") || *called4 || len(k4.calls) != 0 {
-		t.Fatalf("no approval: exit=%d stderr=%q", code, errOut)
 	}
 
 	// a misspelled policy field is not silently ignored by the executor's strict live-config decoder

@@ -301,25 +301,20 @@ func TestKafkaChainPreexistingPauseNotOwned(t *testing.T) {
 	}
 }
 
-func journalHarness(t *testing.T, w *world) (*fault.Registry, controlstate.Store, fault.OperatorOptIn) {
+func journalHarness(t *testing.T, w *world) (*fault.Registry, controlstate.Store) {
 	t.Helper()
 
-	optIn, err := fault.NewOperatorOptIn("operator", actuator.ActuatorKafkaConsumerSlowdown)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return nil, controlstate.NewFake(), optIn
+	return nil, controlstate.NewFake()
 }
 
-func newController(t *testing.T, w *world, r *Resolver, store controlstate.Store, optIn fault.OperatorOptIn) (*fault.Controller, fault.Resolved) {
+func newController(t *testing.T, w *world, r *Resolver, store controlstate.Store) (*fault.Controller, fault.Resolved) {
 	t.Helper()
 
 	reg := fault.NewRegistry()
 	if err := actuator.RegisterUnverified(reg, actuator.Env{Resolver: r, Now: w.clk.now}); err != nil {
 		t.Fatal(err)
 	}
-	resolve := func(id string) (fault.Resolved, error) { return reg.ResolveForProviderQualification(id, optIn) }
+	resolve := func(id string) (fault.Resolved, error) { return reg.ResolveForProviderQualification(id) }
 	c, err := fault.NewController(fault.ControllerConfig{Store: store, Resolve: resolve, Now: w.clk.now, RecoveryGrace: time.Minute})
 	if err != nil {
 		t.Fatal(err)
@@ -346,9 +341,9 @@ func kafkaSpec(w *world) fault.FaultSpec {
 func TestKafkaControllerRestartSameNodeRemovesOwnedPauseWithoutRepause(t *testing.T) {
 	w, node, r := kafkaWorld(t)
 	ctx := context.Background()
-	_, store, optIn := journalHarness(t, w)
+	_, store := journalHarness(t, w)
 
-	c1, res := newController(t, w, r, store, optIn)
+	c1, res := newController(t, w, r, store)
 	ph, err := r.Resolve(ctx, refKafka)
 	if err != nil {
 		t.Fatal(err)
@@ -363,7 +358,7 @@ func TestKafkaControllerRestartSameNodeRemovesOwnedPauseWithoutRepause(t *testin
 
 	// Controller process vanishes. A fresh controller and resolver, same store, same node.
 	r2 := chainResolver(w, node)
-	c2, _ := newController(t, w, r2, store, optIn)
+	c2, _ := newController(t, w, r2, store)
 	if _, err := c2.Resume(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +373,7 @@ func TestKafkaControllerRestartSameNodeRemovesOwnedPauseWithoutRepause(t *testin
 	}
 
 	// Duplicate resume by yet another controller is a no-op.
-	c3, _ := newController(t, w, chainResolver(w, node), store, optIn)
+	c3, _ := newController(t, w, chainResolver(w, node), store)
 	if _, err := c3.Resume(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -395,9 +390,9 @@ func TestKafkaControllerRestartSameNodeRemovesOwnedPauseWithoutRepause(t *testin
 func TestKafkaArenaNodeRestartReconcilesWithoutReapplying(t *testing.T) {
 	w, oldNode, r := kafkaWorld(t)
 	ctx := context.Background()
-	_, store, optIn := journalHarness(t, w)
+	_, store := journalHarness(t, w)
 
-	c1, res := newController(t, w, r, store, optIn)
+	c1, res := newController(t, w, r, store)
 	ph, _ := r.Resolve(ctx, refKafka)
 	rec, err := c1.Inject(ctx, res, kafkaSpec(w), ph)
 	if err != nil || rec.State != episode.FaultActive {
@@ -414,7 +409,7 @@ func TestKafkaArenaNodeRestartReconcilesWithoutReapplying(t *testing.T) {
 		t.Fatal("fresh node is not clean")
 	}
 	r2 := chainResolver(w, newNode)
-	c2, _ := newController(t, w, r2, store, optIn)
+	c2, _ := newController(t, w, r2, store)
 
 	// The fresh controller resumes: ACTIVE -> recovery requested -> the target
 	// reports the mutation absent -> REMOVED.
@@ -457,9 +452,9 @@ func TestKafkaArenaNodeRestartReconcilesWithoutReapplying(t *testing.T) {
 func TestKafkaRestartRecoveryNotVerifiedWhileTargetPaused(t *testing.T) {
 	w, _, r := kafkaWorld(t)
 	ctx := context.Background()
-	_, store, optIn := journalHarness(t, w)
+	_, store := journalHarness(t, w)
 
-	c1, res := newController(t, w, r, store, optIn)
+	c1, res := newController(t, w, r, store)
 	ph, _ := r.Resolve(ctx, refKafka)
 	if _, err := c1.Inject(ctx, res, kafkaSpec(w), ph); err != nil {
 		t.Fatal(err)
@@ -468,7 +463,7 @@ func TestKafkaRestartRecoveryNotVerifiedWhileTargetPaused(t *testing.T) {
 	newNode := newKafkaNode(t, w.clk, "orders")
 	newNode.spy.PauseFetchTopics("orders") // fresh client paused by something else
 	before := newNode.spy.Mutations()
-	c2, _ := newController(t, w, chainResolver(w, newNode), store, optIn)
+	c2, _ := newController(t, w, chainResolver(w, newNode), store)
 	if _, err := c2.Resume(ctx); err != nil {
 		t.Fatal(err)
 	}

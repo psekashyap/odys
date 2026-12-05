@@ -174,7 +174,7 @@ const (
 	RankRuleHolm       = "holm_stepdown"
 )
 
-// RankRuleOf is rankRule, exported for the v2-q01 contract binding.
+// RankRuleOf is rankRule, exported for the quiescence-eval contract binding.
 func RankRuleOf(text string) (string, bool) { return rankRule(text) }
 
 // rankRule validates a rank_rule: exactly bonferroni or holm_stepdown (an

@@ -20,8 +20,10 @@
 //   - Traces: the topology plane; the emitting service of every span and the
 //     parent/child span structure carry real dependency identity.
 //   - Kubernetes: a typed runtime/status projection of arena-owned Pods and
-//     Deployments plus Event reasons; no spec, image, env, volume, ConfigMap,
-//     Secret, annotation (except the rollout revision) or event message text.
+//     Deployments plus Event reasons and Rollouts (revision, start, end and
+//     an opaque per-episode image id); no spec, image name or digest, env,
+//     volume, ConfigMap, Secret, annotation (except the rollout revision) or
+//     event message text.
 package brainview
 
 import (
@@ -111,7 +113,7 @@ func Build(in Input) (BrainView, error) {
 		Logs:       projectLogs(in.Logs.Lines, w),
 		Metrics:    projectMetrics(in.Metrics.Series, w),
 		Traces:     projectSpans(in.Traces.Spans, w),
-		Kubernetes: projectKubernetes(in.Kubernetes.Objects, w),
+		Kubernetes: projectKubernetes(in.Kubernetes, w),
 	}
 
 	return v, nil

@@ -26,17 +26,14 @@ package main
 //
 //   - capability: the fault is one of the F1-F6 actuators with a registered,
 //     pinned Definition (actuator.DefinitionSHA256), or a provider actuator
-//     (Kafka, RabbitMQ, MinIO: IMPLEMENTED_UNVERIFIED in this source) with an
-//     explicit operator opt-in for FACTORY (EnvFactoryProviderOptIn). Their
+//     (Kafka, RabbitMQ, MinIO: IMPLEMENTED_UNVERIFIED in this source). Their
 //     mechanisms are bounded and confined to the episode world (a Kafka fetch
 //     pause only Recover resumes; RabbitMQ / MinIO arena-node delays that
-//     self-expire); V1 provider-qualification results never transfer to this
-//     build, so the opt-in is a human authorization, not a receipt.
-//     F-PG-LOCK-CONTENTION (F04) runs only on the bounded-lock lane: an
-//     explicit operator approval (EnvFactoryF04BoundedLockApproval) AND a
-//     world lock_timeout override on every PostgreSQL datastore the target
-//     uses (without it the drain under the fixed hold is unbounded,
-//     docs/day9/KNOWN-LIMITATIONS.md);
+//     self-expire), and a FACTORY episode makes no qualification claim, so
+//     they are admitted on the same direct checks as every other actuator.
+//     F-PG-LOCK-CONTENTION (F04) runs only on the bounded-lock lane: a world
+//     lock_timeout override on every PostgreSQL datastore the target uses
+//     (without it the drain under the fixed hold is unbounded);
 //   - provider presence: the episode world realizes the provider the actuator
 //     acts on (the async transport for Kafka / RabbitMQ with the target as a
 //     queue consumer; a datastore of that kind used by the target for Redis,
@@ -54,8 +51,9 @@ package main
 //     ones;
 //   - duration: the scenario's fault timeline plus recovery fits inside the
 //     declared maximum run, which also bounds the run context;
-//   - no application remediation, no Factory-v4/D9 context and no V2
-//     experiment options (they change the world or need research authority).
+//   - no Factory-v4/D9 context and no V2 experiment options (they change
+//     the world or need research authority). The executor itself never
+//     remediates: governed remediation is the ODYS connector executor's.
 //   - F-SERVICE-LATENCY (F02): the measured pre-injection traffic screen,
 //     either from sealed V2 options (version 8, Path B) or from the sealed
 //     run-level pre-injection gate (release candidate Path A,
@@ -80,12 +78,10 @@ import (
 	"time"
 
 	"github.com/psekashyap/odys/arena/internal/episodeharness"
-	"github.com/psekashyap/odys/arena/internal/fault"
 	"github.com/psekashyap/odys/arena/internal/fault/actuator"
 	"github.com/psekashyap/odys/arena/internal/fault/live"
 	"github.com/psekashyap/odys/arena/internal/fault/provider"
 	"github.com/psekashyap/odys/arena/internal/fault/qualification"
-	"github.com/psekashyap/odys/arena/internal/remediation"
 	"github.com/psekashyap/odys/arena/internal/worldgen"
 )
 
@@ -99,17 +95,10 @@ const (
 	EnvFactoryExpectClusterUID  = "ARENA_FACTORY_EXPECT_CLUSTER_UID"
 	EnvFactoryExpectWorld       = "ARENA_FACTORY_EXPECT_WORLD_BUNDLE_SHA256"
 	EnvFactoryMaxRunSeconds     = "ARENA_FACTORY_MAX_RUN_S"
-	// EnvFactoryProviderOptIn names the operator who opts this FACTORY
-	// episode in to its provider actuator(s); empty: no provider actuator.
-	EnvFactoryProviderOptIn = "ARENA_FACTORY_PROVIDER_OPT_IN"
 )
 
-// EnvFactoryF04BoundedLockApproval names the operator who approved running
-// F04 on the bounded-lock lane for this episode; empty: F04 is refused.
-const EnvFactoryF04BoundedLockApproval = "ARENA_FACTORY_F04_BOUNDED_LOCK_APPROVAL"
-
 // f04Unbounded is why F04 is refused without the bounded-lock lane.
-const f04Unbounded = "F04 PostgreSQL lock contention: under the fixed hold the drain (the work queued behind the lock) is unbounded (docs/day9/KNOWN-LIMITATIONS.md)"
+const f04Unbounded = "F04 PostgreSQL lock contention: under the fixed hold the drain (the work queued behind the lock) is unbounded"
 
 // maxFactoryRun is the absolute ceiling of a declared maximum run.
 const maxFactoryRun = 24 * time.Hour
@@ -125,7 +114,6 @@ type factoryAdmission struct {
 	environment qualification.EnvironmentIdentity
 	worldBundle string
 	maxRun      time.Duration
-	optIns      []fault.OperatorOptIn
 	// needsScreen: an F02 fault is scheduled, so the sealed options must
 	// carry the F02-MTA-1 L2 pre-injection screen, or the run carries the
 	// run-level pre-injection gate.
@@ -154,28 +142,13 @@ func runFactoryEpisode(args []string, stdout, stderr io.Writer, d deps) int {
 	if len(faultIDs) != arity {
 		return refuse(exitUsage, "%s takes exactly %d fault id(s), got %d", id, arity, len(faultIDs))
 	}
-	var optIns []fault.OperatorOptIn
 	seen := map[string]bool{}
 	for _, faultID := range faultIDs {
 		if seen[faultID] {
 			return refuse(exitUsage, "%s is scheduled twice; a compound needs two distinct actuators", faultID)
 		}
 		seen[faultID] = true
-		if faultID == actuator.ActuatorPostgresLock {
-			if _, err := fault.NewOperatorOptIn(d.getenv(EnvFactoryF04BoundedLockApproval), faultID); err != nil {
-				return refuse(exitUsage, "%s: %s; it runs only on the bounded-lock lane (a world lock_timeout on the target's PostgreSQL datastore) with %s=<operator>", faultID, f04Unbounded, EnvFactoryF04BoundedLockApproval)
-			}
-		}
-		switch {
-		case provisional(faultID):
-		case actuator.IsProviderActuator(faultID):
-			op := d.getenv(EnvFactoryProviderOptIn)
-			o, err := fault.NewOperatorOptIn(op, faultID)
-			if op == "" || err != nil {
-				return refuse(exitUsage, "%s is a provider actuator (IMPLEMENTED_UNVERIFIED in this source): FACTORY runs it only with %s=<operator> (an explicit human opt-in for this episode); V1 provider results do not transfer", faultID, EnvFactoryProviderOptIn)
-			}
-			optIns = append(optIns, o)
-		default:
+		if !provisional(faultID) && !actuator.IsProviderActuator(faultID) {
 			return refuse(exitUsage, "%s is not an F1-F6 or provider actuator with a registered definition", faultID)
 		}
 	}
@@ -196,12 +169,6 @@ func runFactoryEpisode(args []string, stdout, stderr io.Writer, d deps) int {
 	expect, problems := factoryExpectations(d.getenv)
 	if len(problems) > 0 {
 		return refuse(exitUsage, "%s", strings.Join(problems, "; "))
-	}
-	if m := d.getenv(remediation.EnvMode); m != "" && m != "false" {
-		return refuse(exitUsage, "%s=%q: application remediation is not authorized in a FACTORY episode (Brain OBSERVE/SHADOW only)", remediation.EnvMode, m)
-	}
-	if h := d.getenv(EnvBrainHandoffDir); h != "" {
-		return refuse(exitUsage, "%s is set: the ODYS recovery handoff is application remediation, not authorized in a FACTORY episode (C0; Brain OBSERVE/SHADOW only)", EnvBrainHandoffDir)
 	}
 
 	build, err := d.build()
@@ -273,7 +240,7 @@ func runFactoryEpisode(args []string, stdout, stderr io.Writer, d deps) int {
 	// so any key derived from it names its version (E3/v10, E4/v11).
 	return execute(scenario, label{catalogueID: args[0], healthy: id == episodeharness.E1},
 		r, nil, build, episodeID, seed, stdout, stderr, d,
-		&factoryAdmission{environment: expect.environment, worldBundle: expect.world, maxRun: expect.maxRun, optIns: optIns, needsScreen: needsScreen,
+		&factoryAdmission{environment: expect.environment, worldBundle: expect.world, maxRun: expect.maxRun, needsScreen: needsScreen,
 			gate: gate, gateSHA256: gateSHA256})
 }
 

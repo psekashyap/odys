@@ -27,8 +27,9 @@ type prometheusReadContract struct {
 	// MaxChunks bounds the requests one window may take. A 12-minute window
 	// at a 15 s step has 49 instants, so even single-instant chunks fit.
 	MaxChunks int
-	// MaxSamples bounds the merged result held in memory: ~12x the largest
-	// supported world's window (150 services: 328,741 samples).
+	// MaxSamples bounds the merged result held in memory: ~12x a
+	// 150-service window (328,741 samples) and ~9x a 200-service one
+	// (~440,000), the largest world the generator makes.
 	MaxSamples int
 }
 

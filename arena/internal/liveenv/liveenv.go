@@ -32,6 +32,7 @@ package liveenv
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"sort"
@@ -200,7 +201,16 @@ type Environment struct {
 	// brainPlane is the last observation-window capture's BRAIN_5S metric
 	// plane (DUAL-CADENCE CANDIDATE), nil when none was read.
 	brainPlane *brainPlane
+
+	// imageSalt keys the opaque image ids of this episode's Brain views
+	// (brainview.Rollout). It is drawn once per environment, which is one
+	// episode, and is never written anywhere: the ids are stable within the
+	// episode and unrelated across episodes.
+	imageSalt []byte
 }
+
+// imageSaltBytes is the size of the per-episode image salt.
+const imageSaltBytes = 32
 
 // TraceCaptureReport is why one window's trace plane was or was not
 // COMPLETE, from the sink's own retention report (DBLV-002). DIAG-02 lost
@@ -355,7 +365,12 @@ func New(opts Options) (*Environment, error) {
 		opts.TraceHorizonTimeout = DefaultTraceHorizonTimeout
 	}
 
-	return &Environment{opts: opts}, nil
+	salt := make([]byte, imageSaltBytes)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, fmt.Errorf("%w: image salt: %v", ErrEnvironment, err)
+	}
+
+	return &Environment{opts: opts, imageSalt: salt}, nil
 }
 
 // Resolver is the live provider seam.

@@ -41,10 +41,6 @@ type Launcher struct {
 	Cfg       RunConfig
 	Toolchain Toolchain
 	Guards    *Guards
-	// AuthorizationSHA256 / Operator are the human authorization and the
-	// named operator of this invocation; they are written into every GO.
-	AuthorizationSHA256 string
-	Operator            string
 	// Exec runs the runner (nil: liveworld.RunArenaGateProcess).
 	Exec ExecFunc
 	Now  func() time.Time
@@ -211,14 +207,13 @@ func clearDiagnostic(m map[string]string) map[string]string {
 }
 
 // stageScopedKeys are the arena-gate D9 keys only the stage that sets them
-// may carry: the NF-GATE pilot authority and provider opt-in (episode
+// may carry: the NF-GATE pilot authority (episode
 // stages, nfGateEnv) and the slot Gate-A receipt / cluster UID (fault
 // episode stages). Every other stage sets them empty, so a value inherited
 // from the operator shell (runner.py overlays experiment_env on its own
 // environment) never reaches it.
 var stageScopedKeys = []string{
 	pilotgate.EnvPilotAuthority, pilotgate.EnvPilotAuthoritySHA256,
-	pilotgate.EnvAllowProviderUnverified, pilotgate.EnvProviderQualifyOperator,
 	pilotgate.EnvClusterUID, pilotgate.EnvSlotGateAReceipt,
 }
 
@@ -374,9 +369,6 @@ func (l *Launcher) launch(ctx context.Context, sp stageSpec) (stageResult, error
 			return res, fmt.Errorf("%w: %v", ErrStage, err)
 		}
 	}
-	if l.AuthorizationSHA256 == "" || strings.TrimSpace(l.Operator) == "" {
-		return res, fmt.Errorf("%w: no human authorization or operator for the GO record", ErrStage)
-	}
 	if others, err := l.otherArenaProcesses(); err != nil || len(others) > 0 {
 		return res, fmt.Errorf("%w: other arena processes before the stage (%v): %v", ErrStage, err, others)
 	}
@@ -406,10 +398,10 @@ func (l *Launcher) launch(ctx context.Context, sp stageSpec) (stageResult, error
 	}
 	res.RunnerConfigSHA256 = sha256Hex(rcRaw)
 	goRec := map[string]any{"schema": OperatorGoSchema, "classification": Classification, "step": sp.Step, "config_sha256": res.RunnerConfigSHA256,
-		"config_path": rcPath, "received_at": l.now().Format(time.RFC3339), "authorization_sha256": l.AuthorizationSHA256, "operator": l.Operator,
-		"scope": sp.Step + ": one stage under the named Day 9 authorization; never retried"}
+		"config_path": rcPath, "received_at": l.now().Format(time.RFC3339),
+		"scope": sp.Step + ": one stage of this run configuration on the owned cluster; never retried"}
 	if sp.Provider != "" {
-		goRec["provider_actuator"], goRec["provider_qualify_operator"] = sp.Provider, l.Cfg.Stage.ProviderQualifyOperator
+		goRec["provider_actuator"] = sp.Provider
 	}
 	if sp.EpisodePGRoute != "" {
 		goRec["episode_pg_route"] = sp.EpisodePGRoute

@@ -93,20 +93,26 @@ type episodeBrainCapture struct {
 //     samples 7.1 s in 7 requests; at the slowest observed lab transfer
 //     rate the ~56 MB alone is ~15 s;
 //   - the read contract's ceiling (4,000,000 samples) took 85 s offline in
-//     167 requests: it is NOT covered.
+//     167 requests: it is NOT covered;
+//   - the largest world the generator makes is 200 services (large_dense,
+//     docs/SCALE.md): series grow with services, so its window is ~4/3 of
+//     the 150-service one, ~1.33 M samples (~41 MB) at 5 s, ~9.5 s for the
+//     reader offline and, halving from the whole window down to 8 MiB
+//     chunks, ~15 requests and ~100 MB on the wire, ~27 s at the slowest
+//     observed lab transfer rate.
 //
-// So each read gets 45 s: ~2-3x the estimated largest supported world
-// (reader, transfer and repeated evaluation), >20x the largest lab episode.
-// READ_TIMEOUT is expected above roughly 2 M samples per window (about
-// twice the largest supported world), which only drops the Brain plane.
-// The whole Brain plane gets 60 s: the selector's bound plus 15 s for the
-// two sub-0.2 MB Brain-only reads. The worst case a stalled Prometheus can
-// add to an episode is therefore 60 s, against a FACTORY run context of
-// episode_max_s - 5 min (3599 s policy: ~55 min) whose lab episodes took
-// 18.6-21.6 min end to end (cleanup included).
+// So each read gets 60 s: ~2x the estimated 200-service world (reader,
+// transfer and repeated evaluation), >25x the largest lab episode.
+// READ_TIMEOUT is expected above roughly 2.5 M samples per window, which
+// only drops the Brain plane. The whole Brain plane gets 75 s: the
+// selector's bound plus 15 s for the two sub-0.2 MB Brain-only reads. The
+// worst case a stalled Prometheus can add to an episode is therefore 75 s,
+// against a FACTORY run context of episode_max_s - 5 min (3599 s policy:
+// ~55 min) whose lab episodes took 18.6-21.6 min end to end (cleanup
+// included).
 const (
-	defaultBrainReadTimeout = 45 * time.Second
-	defaultBrainPlaneBudget = 60 * time.Second
+	defaultBrainReadTimeout = 60 * time.Second
+	defaultBrainPlaneBudget = 75 * time.Second
 )
 
 // brainReadTimeout is the bound of one Brain-step read (zero: the default;

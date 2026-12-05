@@ -29,19 +29,12 @@ func fileSHA(t *testing.T, p string) (string, []byte) {
 	return hex.EncodeToString(s[:]), raw
 }
 
-// TestGuardSourcePin pins the guard source and checks that every pinned
-// threshold key is the one the guard actually compares, and that the
-// ceilings' numeric values are those of the Day 8 live runner config
-// generator and the guard's own test.
-func TestGuardSourcePin(t *testing.T) {
-	sha, src := fileSHA(t, filepath.Join(repoRoot, "tools/guard/guard_v5_def010.py"))
-	if sha != GuardV5SHA256 {
-		t.Fatalf("guard_v5_def010.py sha256 %s, pinned %s: the guard changed", sha, GuardV5SHA256)
-	}
-	// The superseded v4 bytes stay in the tree (the v5 derivation input) and stay refused.
-	if v4, _ := fileSHA(t, filepath.Join(repoRoot, "tools/guard/guard_v4_def010.py")); v4 != GuardV4SHA256 || v4 == GuardV5SHA256 {
-		t.Fatalf("guard_v4_def010.py sha256 %s, recorded %s", v4, GuardV4SHA256)
-	}
+// TestGuardSourceThresholds reads the guard source (our own source: read,
+// not pinned by hash; Rule 6) and checks that every threshold key is the one
+// the guard actually compares, and that the ceilings' numeric values are
+// those of the Day 8 live runner config generator and the guard's own test.
+func TestGuardSourceThresholds(t *testing.T) {
+	_, src := fileSHA(t, filepath.Join(repoRoot, "tools/guard/guard_v5_def010.py"))
 	s := string(src)
 	for k := range Ceilings {
 		if !strings.Contains(s, "T['"+k+"']") {
@@ -125,7 +118,7 @@ func loadFixture(t *testing.T, dir string) fixture {
 		t.Fatal(err)
 	}
 
-	return fixture{dir: dir, files: f, want: Expect{GuardSHA256: GuardV5SHA256, ConfigSHA256: cfgSHA, Step: res.Step, Namespace: res.Namespace,
+	return fixture{dir: dir, files: f, want: Expect{GuardSHA256: derivedGuard(t, filepath.Dir(dir)), ConfigSHA256: cfgSHA, Step: res.Step, Namespace: res.Namespace,
 		NotBefore: recs[0].at, Now: recs[len(recs)-1].at.Add(time.Minute), MaxAge: time.Hour}}
 }
 
@@ -157,28 +150,50 @@ func checks(v Verdict) []string {
 	return out
 }
 
+type derivation struct {
+	Label       string `json:"label"`
+	GuardSHA256 string `json:"guard_sha256"`
+	Scenarios   map[string]struct {
+		Outcome string `json:"outcome"`
+	} `json:"scenarios"`
+}
+
+func readDerivation(t *testing.T, set string) derivation {
+	t.Helper()
+	_, raw := fileSHA(t, filepath.Join(set, "DERIVATION.json"))
+	var d derivation
+	if err := json.Unmarshal(raw, &d); err != nil {
+		t.Fatal(err)
+	}
+
+	return d
+}
+
+// derivedGuard is the guard sha256 a fixture set's DERIVATION.json records
+// (evidence: the guard whose main() emitted the fixtures).
+func derivedGuard(t *testing.T, set string) string {
+	t.Helper()
+	return readDerivation(t, set).GuardSHA256
+}
+
+// The two derived fixture sets each record the guard that emitted them (the
+// v4 and the v5 guard: two distinct measured identities), and the evidence
+// of either evaluates under its own recorded identity.
 func TestDerivedFixtureProvenance(t *testing.T) {
-	for dir, guard := range map[string]string{"derived-v5": GuardV5SHA256, "derived": GuardV4SHA256} {
-		_, raw := fileSHA(t, filepath.Join("testdata", dir, "DERIVATION.json"))
-		var d struct {
-			Label       string `json:"label"`
-			GuardSHA256 string `json:"guard_sha256"`
-			Scenarios   map[string]struct {
-				Outcome string `json:"outcome"`
-			} `json:"scenarios"`
-		}
-		if err := json.Unmarshal(raw, &d); err != nil {
-			t.Fatal(err)
-		}
-		if d.GuardSHA256 != guard || !strings.HasPrefix(d.Label, "DERIVED") || len(d.Scenarios) != 9 {
+	seen := map[string]string{}
+	for _, dir := range []string{"derived-v5", "derived"} {
+		d := readDerivation(t, filepath.Join("testdata", dir))
+		if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(d.GuardSHA256) || !strings.HasPrefix(d.Label, "DERIVED") || len(d.Scenarios) != 9 {
 			t.Fatalf("%s derivation record %+v", dir, d)
 		}
-	}
-	// the historical v4-derived verdicts are refused under the v4 identity (B04, superseded)
-	fx := loadFixture(t, filepath.Join("testdata", "derived", "pass_exited"))
-	fx.want.GuardSHA256 = GuardV4SHA256
-	if v := Evaluate(fx.files, fx.want); v.RuleID != RuleVerdictMissing || !strings.Contains(strings.Join(v.Reasons, " "), "superseded by v5") {
-		t.Fatalf("v4 identity: %+v, want B04 naming guard v4 superseded", v)
+		if other, dup := seen[d.GuardSHA256]; dup {
+			t.Fatalf("%s and %s record the same guard %s", dir, other, d.GuardSHA256)
+		}
+		seen[d.GuardSHA256] = dir
+		fx := loadFixture(t, filepath.Join("testdata", dir, "pass_exited"))
+		if v := Evaluate(fx.files, fx.want); !v.OK() {
+			t.Fatalf("%s pass_exited under its recorded guard: %+v", dir, v)
+		}
 	}
 }
 
@@ -216,11 +231,14 @@ func TestDerivedFixtures(t *testing.T) {
 	}
 }
 
-// TestRealHistoricalSamples: REAL Day 8 guard output (guard v2 5958e23c,
-// testdata/real/PROVENANCE.txt). With the true guard identity the bridge
-// refuses (B04, wrong guard). With the v5 identity substituted
-// (COUNTERFACTUAL, format-compatibility only: v5 shares v2's ledger, result
-// and abort serialization) the format parses and maps as expected.
+// realGuardSHA256 is the guard the REAL Day 8 samples ran (guard v2, the
+// RUNNER.json preflight pin recorded in testdata/real/PROVENANCE.txt): an
+// evidence hash, not a pin of the guard source.
+const realGuardSHA256 = "5958e23ce863dfd893e440658540bd0ea4607ae73b42929c3c381da172ee3597"
+
+// TestRealHistoricalSamples: REAL Day 8 guard output, under the identity of
+// the guard that ran it (format compatibility: v5 shares v2's ledger, result
+// and abort serialization), parses and maps as expected.
 func TestRealHistoricalSamples(t *testing.T) {
 	cases := []struct {
 		dir, cfgSHA, rule string
@@ -241,14 +259,10 @@ func TestRealHistoricalSamples(t *testing.T) {
 			}
 			var res result
 			_ = json.Unmarshal(f.Result, &res)
-			want := Expect{GuardSHA256: GuardV2SHA256, ConfigSHA256: tc.cfgSHA, Step: res.Step, Namespace: res.Namespace,
+			want := Expect{GuardSHA256: realGuardSHA256, ConfigSHA256: tc.cfgSHA, Step: res.Step, Namespace: res.Namespace,
 				NotBefore: recs[0].at, Now: recs[len(recs)-1].at.Add(time.Minute), MaxAge: time.Hour}
-			if v := Evaluate(f, want); v.RuleID != RuleVerdictMissing || !strings.Contains(strings.Join(v.Reasons, " "), "guard v2") {
-				t.Fatalf("true identity (v2): %+v, want B04 naming guard v2", v)
-			}
-			want.GuardSHA256 = GuardV5SHA256
 			if v := Evaluate(f, want); v.RuleID != tc.rule || fmt.Sprint(checks(v)) != fmt.Sprint(tc.checks) {
-				t.Fatalf("counterfactual v5 identity: %+v, want %q %v", v, tc.rule, tc.checks)
+				t.Fatalf("real sample: %+v, want %q %v", v, tc.rule, tc.checks)
 			}
 		})
 	}
@@ -269,10 +283,8 @@ func TestB04ExpectationAndStaleness(t *testing.T) {
 		t.Fatalf("baseline pass: %+v", v)
 	}
 	mut := map[string]func(e *Expect){
-		"guard v2 sha":        func(e *Expect) { e.GuardSHA256 = GuardV2SHA256 },
-		"guard v4 sha":        func(e *Expect) { e.GuardSHA256 = GuardV4SHA256 },
 		"empty guard sha":     func(e *Expect) { e.GuardSHA256 = "" },
-		"other guard sha":     func(e *Expect) { e.GuardSHA256 = strings.Repeat("f", 64) },
+		"malformed guard sha": func(e *Expect) { e.GuardSHA256 = strings.Repeat("F", 64) },
 		"wrong config":        func(e *Expect) { e.ConfigSHA256 = strings.Repeat("0", 64) },
 		"empty config":        func(e *Expect) { e.ConfigSHA256 = "" },
 		"wrong step":          func(e *Expect) { e.Step = "D9-OTHER" },
