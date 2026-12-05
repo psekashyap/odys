@@ -414,7 +414,7 @@ class TestLiveExecutor(Env):
         return 1, '', 'unexpected'
 
     def live(self):
-        return f.LiveRun(self.plan, self.plan_sha, {'operator': 'P Operator'}, 'ab' * 32, popen=self.popen, run_cmd=self.run_cmd, now=self.now,
+        return f.LiveRun(self.plan, self.plan_sha, {}, 'ab' * 32, popen=self.popen, run_cmd=self.run_cmd, now=self.now,
                          sleep=self.sleep, killpg=self.killpg, alive=lambda pid: False, preflight=lambda plan, **kw: [('X', True, '')],
                          procs=lambda: [], ledger=self.ledger)
 
@@ -624,17 +624,17 @@ class TestGateAndCli(Env):
     def test_authorization_gate(self):
         p = self.build()['plan']
         sha = 'ab' * 32
-        good = {'schema': f.AUTH_SCHEMA, 'plan_sha256': sha, 'seed': p['seed'], 'cluster_uid': p['cluster']['cluster_uid'],
-                'operator': 'P Operator', 'driver_sha256': f.sha_bytes(f.read_bytes(f.__file__))}
+        # Rule 4: no named operator; Rule 6: no pin of f06_smoke.py's own bytes. The authorization binds the plan, seed and
+        # owned cluster only.
+        good = {'schema': f.AUTH_SCHEMA, 'plan_sha256': sha, 'seed': p['seed'], 'cluster_uid': p['cluster']['cluster_uid']}
         path = os.path.join(self.v2, 'AUTH.json')
 
         def write(d):
             with open(path, 'w') as fh:
                 json.dump(d, fh)
         write(good)
-        self.assertEqual(f.verify_authorization(path, p, sha)[0]['operator'], 'P Operator')
-        for k, v in (('plan_sha256', 'cd' * 32), ('seed', p['seed'] + 1), ('cluster_uid', 'other'), ('operator', ' '),
-                     ('schema', 'x')):
+        self.assertEqual(f.verify_authorization(path, p, sha)[0], good)
+        for k, v in (('plan_sha256', 'cd' * 32), ('seed', p['seed'] + 1), ('cluster_uid', 'other'), ('schema', 'x')):
             write(dict(good, **{k: v}))
             with self.assertRaises(f.Refused):
                 f.verify_authorization(path, p, sha)
@@ -642,9 +642,11 @@ class TestGateAndCli(Env):
         args = mock.Mock(authorization=path)
         with self.assertRaises(f.Refused):
             f.live_gate(args, p, sha, preflight=lambda plan: [('X', False, 'no')])
-        self.assertEqual(f.live_gate(args, p, sha, preflight=lambda plan: [('X', True, '')])[0]['operator'], 'P Operator')
+        self.assertEqual(f.live_gate(args, p, sha, preflight=lambda plan: [('X', True, '')])[0], good)
         with self.assertRaises(f.Refused):
             f.live_gate(mock.Mock(authorization=None), p, sha)
+        self.assertNotIn('operator', f.gate_a_go(p, sha, None, 'cd' * 32))   # the GO record names no operator unless given
+        self.assertEqual(f.gate_a_go(p, sha, 'P Operator', 'cd' * 32)['operator'], 'P Operator')
 
     def test_preflight_memory_balloon_and_own_lock(self):
         p = self.build()['plan']
