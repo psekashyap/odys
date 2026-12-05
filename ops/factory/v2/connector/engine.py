@@ -22,7 +22,8 @@ Status: REJECTED = malformed or outside the policy; BLOCKED = allowed in princip
 ACCEPTED = recorded/assessed or executed with measurement pending; COMPLETED = executed and outcome final. An execution is never
 retried: an EXECUTION_STARTED without EXECUTION found at start-up becomes EXECUTION_INDETERMINATE.
 Before every cluster action the executor re-reads namespace ownership and writes the durable pre-intervention record
-(executor.InterventionAudit); the STOP latch of the factory_store and the one-action cap are checked again right before it.
+(executor.InterventionAudit); the config bytes, the policy mode, the STOP latch of the factory_store, the one-action cap, the
+TTL and, for a HIGH action, its approval (unexpired, unused, the very record assessed) are checked again right before it.
 """
 import fcntl
 import hashlib
@@ -509,6 +510,12 @@ class Engine:
         t = self.clock()  # the instant the action begins: the deadline holds at it, and it stamps the journal
         if t >= deadline:
             return self._finish(req, 'EXPIRED', [('TTL_EXPIRED', 'expired before execution')], t, base)
+        if plan['tier'] == 'HIGH':  # the approval assessed must still hold now: unexpired, unused, the same record
+            used = {e.get('approval_sha256') for e in self._executions() if e.get('approval_sha256')}
+            p, ev = self.approvals().check(dh, t, used)
+            if p or (ev or {}).get('sha256') != plan.get('approval_sha256'):
+                return self._finish(req, 'BLOCKED', [('APPROVAL', 'the approval no longer holds at execution: %s'
+                                                      % ('; '.join(p) or 'it is not the approval assessed'))], t, base)
         rv = {'revert': plan['revert'], 'due_ts': t + plan['max_duration_s']} if plan.get('revert') else {}
         refs['execution_started'] = self.audit.append('EXECUTION_STARTED', t, decision_id=did, op=plan['op'], target=plan['target_key'],
                                                       action=req['action']['type'], episode=episode, decision_hash=dh,

@@ -472,6 +472,36 @@ class TestPipeline(unittest.TestCase):
         self.assertIn('expired', self.f.handle(q3)['reasons'][0]['detail'])
         self.assertEqual(len(self.f.fake.ops), 1)
 
+    def test_the_approval_is_checked_again_at_the_execution_boundary(self):
+        # between the assessment and the action the approval expires, or another execution consumes it: nothing runs
+        def expire(f, q, sha):
+            f.clock[0] += 20                                                   # past the approval, inside the request TTL
+
+        def consume(f, q, sha):
+            f.engine.audit.append('EXECUTION_STARTED', f.clock[0], decision_id='other', op={}, target='x', action='rollback',
+                                  episode='other', decision_hash=appr.decision_hash(q), approval_sha256=sha)
+        for name, between in (('expired', expire), ('consumed', consume)):
+            with self.subTest(name):
+                f = Fixture()
+                q = f.req(1, action='rollback')
+                t = f.clock[0]
+                f.clock[0] = t - pol.action(f.doc, 'rollback')['ttl_s'] + 10   # approved long ago: it expires 10 s from t
+                ap = f.approve(q)
+                f.clock[0] = t
+                sha = appr.Approvals(f.approvals_dir).check(appr.decision_hash(q), t)[1]['sha256']
+                self.assertEqual(ap['expires_at'], schemas.iso(t + 10))
+
+                def factory(cfg, d, f=f, q=q, sha=sha, between=between):
+                    between(f, q, sha)
+                    return f.fake
+                f.reopen(executor_factory=factory)
+                r = f.handle(q)
+                self.assertEqual((r['status'], codes(r)), ('BLOCKED', ['APPROVAL']), r['reasons'])
+                self.assertIn('no longer holds at execution', r['reasons'][0]['detail'])
+                self.assertEqual(f.fake.ops, [])
+                self.assertNotIn(sha, [e.get('approval_sha256') for e in f.engine.audit.entries
+                                       if e['kind'] == 'EXECUTION_STARTED' and e['decision_id'] == q['decision_id']])
+
     def test_terminate_db_connections_on_the_world_postgres_only(self):
         q = self.f.req(1, action='terminate_db_connections', target=pg_target())
         self.assertEqual(codes(self.f.handle(q)), ['APPROVAL'])
