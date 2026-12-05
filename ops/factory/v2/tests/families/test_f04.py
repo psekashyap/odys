@@ -569,7 +569,7 @@ class TestHoldAndExecutor(unittest.TestCase):
 
     def test_no_hold_and_no_adoption_record(self):
         # Rule 4: the F04 effect standard is no hold; no adoption record is read at planning or authorization (no
-        # verify_authorization_extra: the reviewed authorization binds the plan sha256, nothing family-specific)
+        # verify_authorization_extra: no authorization file is read before a live run, nothing family-specific)
         self.assertFalse(hasattr(AD, 'holds') or hasattr(AD, 'hold_problems') or hasattr(f04, 'HOLDS') or hasattr(f04, 'HOLD_RECORD'))
         self.assertFalse(hasattr(AD, 'verify_authorization_extra'))
         r = AD.requirements(*world('small'), policy=POLICY)

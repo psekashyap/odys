@@ -291,8 +291,8 @@ class TestPlans(FamEnv):
         self.assertFalse([c for c in checks if c.startswith('R-REM-1') or c.startswith('remediation ')])
         self.assertEqual(p['factory_auto_remediation'], 'false')
         self.assertNotIn('provider opt-in (IMPLEMENTED_UNVERIFIED actuator)', checks)
-        self.assertEqual(M('F05').gate_a_go(p, 'a', 'o', 'r')['step'], 'V2-FO-F05-S000001-GATE-A')
-        self.assertNotIn('provider_actuator', M('F05').gate_a_go(p, 'a', 'o', 'r'))
+        self.assertEqual(M('F05').gate_a_go(p, 'r')['step'], 'V2-FO-F05-S000001-GATE-A')
+        self.assertNotIn('provider_actuator', M('F05').gate_a_go(p, 'r'))
         self.assertNotIn('queue-admission', [s[0] for s in M('F05').steps(p)])
         argv = self.calls[0][0]
         self.assertEqual(argv[argv.index('-family') + 1], 'REDIS_SLOW')
@@ -302,7 +302,7 @@ class TestPlans(FamEnv):
     def test_f09_plan_provider_opt_in(self):
         p = self.fbuild('F09')['plan']
         self.assertEqual(p['blockers'], [])
-        go = M('F09').gate_a_go(p, 'a', 'o', 'r')
+        go = M('F09').gate_a_go(p, 'r')
         self.assertEqual(go['provider_actuator'], 'F-MINIO-LATENCY')
         self.assertNotIn('provider_qualify_operator', go)   # no named operator (Rule 4)
         self.assertEqual(p['provider_opt_in'], {'actuator': 'F-MINIO-LATENCY'})
@@ -658,7 +658,7 @@ class TestLive(FamEnv):
             fh.write(f.sha_file(os.path.join(d, 'SHA256SUMS')) + '\n')
 
     def live(self):
-        return FC.live_class(self.mod, A.ADAPTERS[self.code])(self.plan, self.plan_sha, {'operator': 'P Operator'}, 'ab' * 32, popen=self.popen, run_cmd=self.run_cmd, now=self.now,
+        return FC.live_class(self.mod, A.ADAPTERS[self.code])(self.plan, self.plan_sha, popen=self.popen, run_cmd=self.run_cmd, now=self.now,
                             sleep=self.sleep, killpg=self.killpg, alive=lambda pid: False, preflight=lambda plan, **kw: [('X', True, '')],
                             procs=lambda: [], ledger=self.ledger)
 
@@ -877,35 +877,20 @@ class TestLive(FamEnv):
 
 
 class TestGateAndCli(FamEnv):
-    def auth(self, p, **over):
-        """The authorization binds the plan sha256, the seed and the owned cluster. The family case adds nothing: no fo_case /
-        adapters / families sha256 (Rule 6), no provider operator and no catalogue (Rule 4). 'operator' and 'driver_sha256' are only
-        what this branch's reviewed f06_smoke.verify_authorization still reads (W3's version drops both)."""
-        a = {'schema': A.AUTH_SCHEMA, 'plan_sha256': 'ab' * 32, 'seed': p['seed'], 'cluster_uid': p['cluster']['cluster_uid'],
-             'operator': 'P Operator', 'driver_sha256': f.sha_file(f.__file__)}
-        a.update(over)
-        path = os.path.join(self.v2, 'AUTH.json')
-        with open(path, 'w') as fh:
-            json.dump(a, fh)
-        return path
-
-    def test_authorization(self):
+    def test_live_gate_reads_no_approval_record(self):
+        """Rule 4: no authorization file, no named operator, no catalogue; Rule 6: no fo_case / adapters / families sha256. The
+        family gate is the reviewed live_gate of the family's private instance plus the adapter checks."""
         self.review()
-        p = self.fbuild('F07')['plan']
         mod = M('F07')
-        self.assertIs(mod.verify_authorization.__module__, mod.__name__)   # the reviewed check itself, not a family wrapper
-        self.assertEqual(mod.verify_authorization(self.auth(p), p, 'ab' * 32)[0]['schema'], A.AUTH_SCHEMA)
-        for k, v in (('schema', f.AUTH_SCHEMA), ('plan_sha256', '0' * 64), ('seed', -1), ('cluster_uid', 'another-cluster')):
-            with self.assertRaises(f.Refused, msg=k):
-                mod.verify_authorization(self.auth(p, **{k: v}), p, 'ab' * 32)
-        for k, v in (('fo_case_sha256', '0' * 64), ('adapters_sha256', '0' * 64), ('families_sha256', '0' * 64),
-                     ('provider_qualify_operator', 'someone'), ('remediation_catalogue', 'arena.remediation-catalogue.v1'), ('family', 'F08')):
-            self.assertTrue(mod.verify_authorization(self.auth(p, **{k: v}), p, 'ab' * 32), k)   # none of these is read
+        self.assertFalse(hasattr(mod, 'verify_authorization') or hasattr(mod, 'AUTH_SCHEMA') or hasattr(A, 'AUTH_SCHEMA'))
+        self.assertIs(mod.live_gate.__module__, mod.__name__)   # the reviewed gate itself, not a family wrapper
         b = self.fbuild('F07')
         mod.write_plan(b, self.ledger)
         p, sha = f.load_plan(b['plan']['episode']['smoke_dir'])
-        args = mock.Mock(authorization=self.auth(p, plan_sha256=sha), mem_floor_gib=50)
-        self.assertEqual(FC.live_gate(args, p, sha, preflight=lambda plan: [('X', True, '')])[2][0]['plan_sha256'], sha)
+        args = mock.Mock(plan=b['plan']['episode']['smoke_dir'], mem_floor_gib=50)
+        got = FC.live_gate(args, p, sha, preflight=lambda plan: [('X', True, '')])
+        self.assertEqual(got[1].code, 'F07')
+        self.assertIsNone(got[2])   # the reviewed gate hands nothing on: no approval record
         with self.assertRaises(f.Refused):  # a plan whose world count differs from its RUNNER.json floor is refused at the gate
             FC.live_gate(args, dict(p, v2_target=dict(p['v2_target'], service_count=7)), sha, preflight=lambda plan: [('X', True, '')])
         with self.assertRaises(f.Refused):  # a plan built for another family's requirements is refused at the gate (live_problems)
@@ -928,14 +913,14 @@ class TestGateAndCli(FamEnv):
         self.assertEqual(FC.main(['plan'], out), 3)
         self.assertEqual(FC.main(['run', '--family', 'F05'], out), 3)
         self.assertEqual(FC.main(['run', '--live', '--dry-run', '--plan', '/x'], out), 3)
-        self.assertEqual(FC.main(['run', '--live', '--family', 'F05', '--authorization', '/x'], out), 3)
+        self.assertEqual(FC.main(['run', '--live', '--family', 'F05'], out), 3)
         self.assertIn('written plan', out.getvalue())
-        self.assertEqual(FC.main(['run', '--live', '--family', 'F06', '--plan', '/x', '--authorization', '/x'], out), 3)
+        self.assertEqual(FC.main(['run', '--live', '--family', 'F06', '--plan', '/x'], out), 3)
         self.assertIn('only through the reviewed driver f06_smoke.py', out.getvalue())
         fn = lambda seed: dict(T.fake_target(seed), service_count=19)  # noqa: E731
         p6 = A.ADAPTERS['F06'].build(release_root=self.rel, domain_path=self.domain_path, template=T.TEMPLATE, target_runner=self.runner(fn), ledger=self.ledger)['plan']
         with self.assertRaises(f.Refused) as cm:
-            FC.live_gate(mock.Mock(authorization='/x'), p6, 'ab' * 32)
+            FC.live_gate(mock.Mock(plan='/x'), p6, 'ab' * 32)
         self.assertIn('f06_smoke.py run --live', str(cm.exception))
         self.assertEqual(FC.main(['preflight', '--plan', '/nonexistent', '--mem-floor-gib', '10'], out), 3)
         self.assertIn('upward only', out.getvalue())
