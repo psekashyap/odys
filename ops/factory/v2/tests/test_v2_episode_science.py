@@ -293,21 +293,33 @@ class TestQ2NegativeControls(unittest.TestCase):
 
 
 class TestPostSealView(unittest.TestCase):
-    def test_prefers_seq2_and_flags_conflicting_leakage(self):
+    def test_reads_the_evaluator_record_and_flags_conflicting_leakage(self):
         tmp = tempfile.mkdtemp()
         try:
-            a = os.path.join(tmp, 'a.json')
-            with open(a, 'w') as f:
-                json.dump({}, f)
-            seq1 = {'episode_id': EID, 'schema': 'odys.decision-sequence-eval.v1', 'blinding': 'NON_BLIND'}
-            seq2 = {'episode_id': EID, 'evaluator_version': 'DECISION-EVAL-SEQ-2', 'rule_set': '2.1', 'blinding': 'NON_BLIND',
-                    'evaluation_mode': 'RETROSPECTIVE', 'data_state': 'REPLAY', 'side_channel': {'status': 'PRESENT'},
-                    'leakage': {'status': 'PASS'}}
-            v = es.post_seal_view({'seq': [(a, seq2), (a, seq1)], 'leak': [(a, {'status': 'PASS'})]})
-            self.assertEqual((v['evaluator_version'], v['side_channel'], v['leakage']), ('DECISION-EVAL-SEQ-2', 'PRESENT', 'PASS'))
-            v = es.post_seal_view({'seq': [(a, seq2)], 'leak': [(a, {'status': 'FAIL'})]})
+            a, b = os.path.join(tmp, 'a.json'), os.path.join(tmp, 'b.json')
+            for x in (a, b):
+                with open(x, 'w') as f:
+                    json.dump({}, f)
+            old = {'episode_id': EID, 'schema': 'odys.decision-sequence-eval.v1', 'blinding': 'NON_BLIND'}
+            cur = {'episode_id': EID, 'schema': 'odys.decision-sequence-eval.5s.v1', 'evaluator_version': 'decision_eval-1',
+                   'blinding': 'NON_BLIND', 'evaluation_mode': 'RETROSPECTIVE', 'data_state': 'REPLAY',
+                   'side_channel': {'status': 'PRESENT'}, 'leakage': {'status': 'PASS'}}
+            v = es.post_seal_view({'seq': [(b, cur), (a, old)], 'leak': [(a, {'status': 'PASS'})]})
+            self.assertEqual((v['evaluator_version'], v['side_channel'], v['leakage']), ('decision_eval-1', 'PRESENT', 'PASS'))
+            v = es.post_seal_view({'seq': [(b, cur)], 'leak': [(a, {'status': 'FAIL'})]})
             self.assertEqual(v['leakage'], 'CONFLICTING')
             self.assertIsNone(es.post_seal_view(None))
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_reads_only_the_evaluator_s_record_names(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(tmp, EID))
+            with open(os.path.join(tmp, EID, 'DECISION-EVAL-SEQ-2.json'), 'w') as f:
+                json.dump({'episode_id': EID, 'blinding': 'BLIND_CANDIDATE'}, f)
+            self.assertEqual(es.post_seal_index([tmp]), {})
+            self.assertEqual(es.POST_SEAL_NAMES, ('SEQUENCE-EVALUATION.json', 'POST-SEAL-LEAKAGE.v2.json'))
         finally:
             shutil.rmtree(tmp)
 
@@ -331,9 +343,9 @@ class TestEndToEndSynthetic(unittest.TestCase):
                 f.write('%s  records/%s.json\n' % (hashlib.sha256(raw).hexdigest(), EID))
             with open(os.path.join(snap, 'MANIFEST.json'), 'w') as f:
                 json.dump({'content_sha256': H}, f)
-            os.makedirs(os.path.join(ps_root, EID))
-            with open(os.path.join(ps_root, EID, 'DECISION-EVAL-SEQ-2.json'), 'w') as f:
-                json.dump({'episode_id': EID, 'evaluator_version': 'DECISION-EVAL-SEQ-2', 'blinding': 'BLIND_CANDIDATE',
+            os.makedirs(os.path.join(ps_root, EID, 'eval-seq'))
+            with open(os.path.join(ps_root, EID, 'eval-seq', 'SEQUENCE-EVALUATION.json'), 'w') as f:
+                json.dump({'episode_id': EID, 'evaluator_version': 'decision_eval-1', 'blinding': 'BLIND_CANDIDATE',
                            'evaluation_mode': 'PROSPECTIVE', 'data_state': 'LIVE', 'side_channel': {'status': 'ABSENT'},
                            'leakage': {'status': 'PASS'}}, f)
             recs, meta = es.run(store, snap, [ps_root], None)

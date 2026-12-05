@@ -51,7 +51,9 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'ops', 'factory'))
 import protected_paths  # noqa: E402
+from v2 import decision_eval  # noqa: E402
 
 SCHEMA = 'odys.post-seal.requalification.v1'
 INDEX_SCHEMA = 'odys.post-seal.requalification-index.v1'
@@ -59,7 +61,7 @@ REASON_RE = re.compile(r'^[A-Z0-9][A-Z0-9._-]{2,63}$')
 CAMPAIGN_ID_RE = re.compile(r'^[a-z0-9][a-z0-9._-]{0,94}$')     # ops/factory/v2/common.ID_RE
 SHA_RE = re.compile(r'^[0-9a-f]{64}$')
 BUSY = ('live_campaign.py', 'live_scenario.sh', 'post_episode.sh', 'cli.py factory')
-POST_SEAL_NAMES = ('SEQUENCE-EVALUATION.json', 'POST-SEAL-LEAKAGE.v2.json')   # the evaluator's records that tools/episode_science.py reads
+POST_SEAL_NAMES = decision_eval.POST_SEAL_RECORDS     # the evaluator's records that tools/episode_science.py reads
 POST_SEAL_PARTS = ('evidence', 'run', 'episode-science')       # what post_episode.sh writes for one campaign
 TERMINAL = ('CAMPAIGN_END', 'CAMPAIGN_STOP')
 

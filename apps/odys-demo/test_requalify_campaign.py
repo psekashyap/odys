@@ -384,6 +384,13 @@ class Requalify(Fixture):
         self.assertIs(rq.lock_held(lock), False)
 
 
+class PostSealNames(unittest.TestCase):
+    def test_the_identity_hashes_the_records_episode_science_reads(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'ops', 'factory', 'v2', 'tools'))
+        import episode_science
+        self.assertEqual(rq.POST_SEAL_NAMES, episode_science.POST_SEAL_NAMES)
+
+
 class Ledger(Fixture):
     """A driver campaign that launched three scenarios out of five and then STOPPED."""
 
