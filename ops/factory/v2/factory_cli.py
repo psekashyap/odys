@@ -489,16 +489,22 @@ def reconcile_seed(store_root, seed, episode_id, reason, log=say):
 def world_access(lab):
     """The executor's RBAC in the episode's world on the lab's local cluster (local_env.WorldRbac: granted once the world
     namespace exists, re-granted when its PostgreSQL pod is replaced, removed and verified at cleanup); None for a context
-    without a local home."""
+    without a local home. Under `odys run` it uses the local writer lock the parent holds ($ODYS_LOCAL_WRITER_FD, verified by
+    local_env.inherited_writer); a named fd that is not that held lock refuses before anything starts."""
     if not lab.get('local_home') or not (lab.get('scope') or {}).get('cluster'):
         return None
     from . import local_env
-    return local_env.WorldRbac(lab['local_home'], name=lab['scope']['cluster']['name'])
+    try:
+        writer = local_env.writer_from_env(lab['local_home'])
+    except local_env.LocalRefused as e:
+        raise FactoryRefused('the world RBAC cannot run under the local writer lock: %s' % e)
+    return local_env.WorldRbac(lab['local_home'], name=lab['scope']['cluster']['name'], writer=writer)
 
 
 def run_family(lab, family, max_attempts, accept_balloon_risk, root, log=say, plan_only=False, environment=None):
     """Plan and run one scenario (up to max_attempts started attempts). Returns {'family', 'attempts'}."""
     out = {'family': family, 'attempts': []}
+    access = None if plan_only else world_access(lab)   # before any seed is reserved: a refusal here starts nothing
     for attempt in range(1, max_attempts + 1):
         work = os.path.join(root, '%s-a%d' % (family.lower(), attempt))
         prepared = plan_episode(lab, family, work, attempt, accept_balloon_risk, log=log, environment=environment)
@@ -518,7 +524,6 @@ def run_family(lab, family, max_attempts, accept_balloon_risk, root, log=say, pl
             return out
         log('running (STOP: touch %s)' % store_mod.paths(lab['store'])['stop'])
         spec = common.read_json(prepared['inputs']['spec'])
-        access = world_access(lab)
         try:
             rec = fe.run(lab['store'], prepared['environment'], _profile(lab), spec,
                          lab['release'], lab['policy'], prepared['plan_path'],

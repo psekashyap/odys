@@ -225,6 +225,58 @@ class Writer:
         return False
 
 
+WRITER_FD_ENV = 'ODYS_LOCAL_WRITER_FD'   # execute -> the Factory child: the fd of the writer lock execute holds for it
+
+
+class _InheritedWriter:
+    """The local writer lock a parent `odys` command holds and handed to this process (inherited_writer). Entering it
+    re-verifies that the lock is still this one and held; leaving it never unlocks or closes (the lock is the parent's)."""
+
+    def __init__(self, home, fd):
+        self.home, self.fd = home, fd
+        self.check()
+
+    def check(self):
+        path = home_paths(self.home)['lock']
+        try:
+            st, fst = os.lstat(path), os.fstat(self.fd)
+        except (OSError, TypeError, ValueError, OverflowError) as e:
+            raise LocalRefused('the inherited writer lock (fd %r) is not %s: %s' % (self.fd, path, e))
+        if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (fst.st_dev, fst.st_ino):
+            raise LocalRefused('the inherited writer lock (fd %r) is not %s' % (self.fd, path))
+        try:   # the same open file description as the holder's: re-locking it succeeds; any other is refused
+            fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise LocalRefused('the inherited writer lock (fd %r) is not the held lock of %s' % (self.fd, path))
+
+    def __enter__(self):
+        self.check()
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def inherited_writer(home, fd):
+    """The writer lock of `home` that the parent `odys run` (execute) holds and passed to this process as fd: verified to be
+    <home>/LOCAL.lock (same device and inode, a regular file, no link) and held through that very open file description.
+    LocalRefused otherwise. world_rbac / world_rbac_cleanup take it as `writer=` instead of taking the lock again."""
+    if not isinstance(fd, int) or isinstance(fd, bool):
+        raise LocalRefused('the inherited writer lock fd %r is not a file descriptor number' % (fd,))
+    return _InheritedWriter(home, fd)
+
+
+def writer_from_env(home, env=None):
+    """inherited_writer for the fd named in $ODYS_LOCAL_WRITER_FD, or None when it is unset (then a command takes the lock
+    itself). A set but unusable value is refused, never ignored."""
+    v = (os.environ if env is None else env).get(WRITER_FD_ENV)
+    if not v:
+        return None
+    if not v.isdigit():
+        raise LocalRefused('%s=%r is not a file descriptor number' % (WRITER_FD_ENV, v))
+    return inherited_writer(home, int(v))
+
+
 # ---------------------------------------------------------------- prerequisites
 INSTALL = {
     'Darwin': {'docker': 'install Docker Desktop (https://docs.docker.com/desktop/setup/install/mac-install/) or Colima '
@@ -980,7 +1032,7 @@ def _json_or_none(rc, out, key):
 
 
 def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=None, sh=None, now=None, lab_cls=LocalLab,
-               env=None, which=shutil.which, several_postgres='refuse'):
+               env=None, which=shutil.which, several_postgres='refuse', writer=None):
     """Give the connector executor the least-privilege RBAC of ONE world on the ODYS-owned local cluster, from the remediation
     policy (connector/policy.py world_permissions: the actions the policy allows, and for terminate_db_connections `pods/exec`
     `create` on exactly the world's PostgreSQL pod). Only the ledger-verified local cluster (MANAGED: ledger UID = live
@@ -991,7 +1043,8 @@ def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=No
     (connector_init, which issues or renews it), authenticated as its ServiceAccount (`auth whoami`). When verified, the world record <home>/connector/worlds/<namespace>.json names the PostgreSQL the
     Engine may terminate connections on. A PostgreSQL pod that is replaced gets a new name: run this again for the world
     (the run path does, WorldRbac). Several running PostgreSQL pods and no `postgres`: refused, or with several_postgres=
-    'no_exec' (the run path) the world gets the policy's other actions and no pods/exec at all."""
+    'no_exec' (the run path) the world gets the policy's other actions and no pods/exec at all. `writer`: the local writer
+    lock a parent `odys run` holds for this process (inherited_writer); without it the lock is taken here."""
     from .connector import engine, policy as pol
     now = time.time() if now is None else now
     _local_name(name)
@@ -1006,7 +1059,7 @@ def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=No
         raise LocalRefused(str(e))
     if not latest_session(home, name)[0]:
         raise LocalRefused('no local cluster was created from %s (`odys up` first)' % p['home'])
-    with Writer(home):
+    with writer or Writer(home):
         srec, _ = latest_session(home, name)
         if not srec:
             raise LocalRefused('no local cluster was created from %s (`odys up` first)' % p['home'])
@@ -1081,7 +1134,7 @@ def world_rbac_objects(namespace, sa_name=RBAC_SA):
     return [('clusterrolebinding', cr, None), ('clusterrole', cr, None), ('rolebinding', sa_name, namespace), ('role', sa_name, namespace)]
 
 
-def world_rbac_cleanup(home, namespace, name=DEFAULT_NAME, sh=None, lab_cls=LocalLab):
+def world_rbac_cleanup(home, namespace, name=DEFAULT_NAME, sh=None, lab_cls=LocalLab, writer=None):
     """Remove the RBAC world_rbac granted the executor for ONE world when that world is torn down, and verify it gone. The
     world record <home>/connector/worlds/<namespace>.json goes first (the Engine then acts on that world no more); then the
     ClusterRoleBinding and ClusterRole <sa>-<namespace>-ns-read (cluster-scoped: they outlive the namespace) and the Role and
@@ -1089,7 +1142,7 @@ def world_rbac_cleanup(home, namespace, name=DEFAULT_NAME, sh=None, lab_cls=Loca
     (MANAGED), and each is read back NotFound. Like `odys local down` it runs under STOP and after the session expired: it only
     removes what this tool granted. A cluster that is gone (ABSENT, STALE_LEDGER) took the objects with it: VERIFIED with no
     command. Any other cluster state is refused and nothing is changed. VERIFIED when every object is gone, else NOT_VERIFIED
-    (run it again)."""
+    (run it again). `writer` as for world_rbac."""
     from .connector import policy as pol
     _local_name(name)
     if not pol.WORLD_NS_RE.fullmatch(str(namespace)):
@@ -1108,7 +1161,7 @@ def world_rbac_cleanup(home, namespace, name=DEFAULT_NAME, sh=None, lab_cls=Loca
     if not srec:
         drop_record()
         return dict(out, status='VERIFIED', reason='no local cluster was created from %s' % p['home'])
-    with Writer(home):
+    with writer or Writer(home):
         lab = lab_cls(home, srec, sh=sh or LocalSh(p['kubeconfig']))
         state, reason = lab.classify(lab.observe())
         if state in ('ABSENT', 'STALE_LEDGER'):
@@ -1165,13 +1218,16 @@ class WorldRbac:
         again at the next interval.
 
     teardown() removes the world's RBAC with rbac_after_world_destroyed and verifies every object gone; the episode's
-    cleanup is CLEAN only when it is VERIFIED."""
+    cleanup is CLEAN only when it is VERIFIED. Under `odys run` the local writer lock is already held by execute for the
+    whole run: `writer` is that lock (inherited_writer, from $ODYS_LOCAL_WRITER_FD), so the single-writer rule holds without
+    taking the lock a second time."""
 
     def __init__(self, home, name=DEFAULT_NAME, sh=None, kubectl='kubectl', env=None, interval_s=15.0, clock=time.monotonic,
-                 sleep=time.sleep, apply_kw=None):
+                 sleep=time.sleep, apply_kw=None, writer=None):
         self.home, self.name, self.env, self.interval_s = home, _local_name(name), env, interval_s
         self.sh = sh or LocalSh(home_paths(home)['kubeconfig'])
         self.kubectl, self.clock, self.sleep, self.apply_kw = kubectl, clock, sleep, dict(apply_kw or {})
+        self.writer = writer   # the writer lock `odys run` holds for this process (inherited_writer), else None: take it
         self.granted, self.last_poll = (), None   # granted: the PostgreSQL pod (or None) the last VERIFIED grant was for
 
     def _k(self, *args):
@@ -1196,16 +1252,16 @@ class WorldRbac:
         self.last_poll = now
         try:
             exists, pod = self._wanted(namespace)
-            if not exists or self.granted == (pod,):
+            if not exists or self.granted == (namespace, pod):
                 return None
             out = rbac_after_world_created(namespace, env=self.env, home=self.home, name=self.name, sh=self.sh,
-                                           several_postgres='no_exec', **self.apply_kw)
+                                           several_postgres='no_exec', writer=self.writer, **self.apply_kw)
         except (LocalRefused, lab_env.LabRefused, OSError, ValueError) as e:
             return {'event': 'WORLD_RBAC_NOT_APPLIED', 'namespace': namespace, 'reason': str(e)[:300]}
         if out['status'] != 'VERIFIED':
             return {'event': 'WORLD_RBAC_NOT_APPLIED', 'namespace': namespace, 'manifest_sha256': out['manifest_sha256'],
                     'reason': 'not verified: %s' % [' '.join(c['argv']) for c in out['checks'] if c['result'] != c['expect']][:5]}
-        self.granted = (pod,)
+        self.granted = (namespace, pod)
         return {'event': 'WORLD_RBAC_APPLIED', 'namespace': namespace, 'postgres_pod': (out['postgres'] or {}).get('pod'),
                 'manifest_sha256': out['manifest_sha256'], 'policy_sha256': out['policy_sha256']}
 
@@ -1216,7 +1272,8 @@ class WorldRbac:
         reason = None
         for i in range(max(1, attempts)):
             try:
-                out = rbac_after_world_destroyed(namespace, env=self.env, home=self.home, name=self.name, sh=self.sh)
+                out = rbac_after_world_destroyed(namespace, env=self.env, home=self.home, name=self.name, sh=self.sh,
+                                                 writer=self.writer)
                 if out['status'] == 'VERIFIED':
                     return out
                 reason = out.get('reason')

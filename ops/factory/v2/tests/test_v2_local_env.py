@@ -920,6 +920,37 @@ class LocalEnv(LocalBase):
         self.assertTrue(self.rbac_objects(self.WORLD))
         self.assertEqual(w.teardown(self.WORLD)['status'], 'VERIFIED')
 
+    def test_under_odys_run_the_episode_uses_the_writer_lock_execute_holds(self):
+        """`odys run` (execute) holds <home>/LOCAL.lock around the Factory child, and the child's episode grants and removes the
+        world RBAC: it must use that held writer (the inherited fd), not take the lock again, and only that writer."""
+        self.up()
+        self.host.now = NOW + 30
+        self.world()
+        with le.Writer(self.home) as held:      # as execute holds it while the child runs
+            plain, t = self.watcher()
+            t[0] = 20.0
+            self.assertEqual(plain.poll(self.WORLD)['event'], 'WORLD_RBAC_NOT_APPLIED', 'taking the lock again is refused')
+            t0 = [0.0]
+            w = le.WorldRbac(self.home, sh=self.host, clock=lambda: t0[0], env={}, apply_kw={'now': NOW + 30, 'which': all_tools},
+                             writer=le.inherited_writer(self.home, held.fd))
+            t0[0] = 20.0
+            ev = w.poll(self.WORLD)
+            self.assertEqual((ev['event'], ev['postgres_pod']), ('WORLD_RBAC_APPLIED', self.PG_POD))
+            self.assertEqual(w.teardown(self.WORLD, attempts=1)['status'], 'VERIFIED')
+            self.assertEqual(self.rbac_objects(self.WORLD), [])
+            with self.assertRaises(le.LocalRefused, msg='the inherited writer never releases the lock'):
+                le.Writer(self.home).__enter__()
+            other = os.path.join(self.d, 'other.lock')
+            fd = os.open(other, os.O_RDWR | os.O_CREAT, 0o600)
+            self.addCleanup(os.close, fd)
+            for bad in (fd, 'x', None, 10 ** 6):
+                with self.subTest(bad=bad), self.assertRaises(le.LocalRefused):
+                    le.inherited_writer(self.home, bad)
+            fd2 = os.open(le.home_paths(self.home)['lock'], os.O_RDWR)   # the same file, but not the held lock
+            self.addCleanup(os.close, fd2)
+            with self.assertRaises(le.LocalRefused):
+                le.inherited_writer(self.home, fd2)
+
     def test_up_twice_changes_nothing_the_second_time(self):
         self.up()
         before = len(self.host.changes())
