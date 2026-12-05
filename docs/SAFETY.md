@@ -150,8 +150,8 @@ checked by the Factory before every episode, and none of it can be satisfied by 
   and the host gate assume a quiet host.
 - **F04 (rule F04-BOUNDED-LOCK).** Before the runner GO of an F04 episode the staged plan is re-read and refused unless
   it is exactly the bounded lane: one E2 fault with lock_rows 1 and a hold of at most 240 s, lock_timeout_ms 400 on
-  every PostgreSQL datastore, no retry in its edge policy, the guard-first barrier, re-hashed files
-  (`rules/f04_bounded_lock.launch_problems`); the executor bounds the lock timeout and the hold again.
+  every PostgreSQL datastore, no retry in its edge policy, the guard-first barrier, re-hashed files, and a world
+  generated on the installed build's revision (the build manifest; `rules/f04_bounded_lock.launch_problems`); the executor bounds the lock timeout and the hold again.
 - **The seed, STOP and the writer lock.** As in [Experiment safety](#experiment-safety).
 
 The options `--authorize`, `--i-am-the-human-operator`, `--i-state` and `--provider-opt-in` are gone and are usage

@@ -12,11 +12,12 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
-from v2 import common, factory_episode as fe, family_inputs as fi  # noqa: E402
+from v2 import common, factory_episode as fe, family_inputs as fi, planner  # noqa: E402
 from v2.rules import f04_bounded_lock as F4  # noqa: E402
 
 EP = 'ep-' + 'f' * 20
@@ -74,6 +75,10 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = self.tmp.name
+        self.installed = 'a' * 40                       # the build manifest revision of `odys setup` (world(rev=...) default)
+        p = mock.patch.object(planner, 'installed_release_revision', lambda store_root=None: self.installed)
+        p.start()
+        self.addCleanup(p.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -106,6 +111,17 @@ class PreparedInputs(Base):
         for i, (name, kw) in enumerate(cases.items()):
             with self.subTest(name):
                 self.assertTrue(self.lp(make_plan(self.root, name='r%d' % i, **kw)), name)
+
+    def test_the_staged_world_is_generated_on_the_installed_build_revision(self):
+        """world.generator_sha must be the build manifest's revision (planner.installed_release_revision), not just any
+        40-hex name: a world staged by another build is refused, and with no installed build nothing is launched."""
+        self.assertEqual(self.lp(make_plan(self.root, name='same')), [])
+        other = make_plan(self.root, name='other', wld=world(rev='b' * 40))
+        self.assertTrue([w for w in self.lp(other) if 'installed build revision' in w], self.lp(other))
+        self.installed = None
+        self.assertTrue([w for w in self.lp(make_plan(self.root, name='nobuild')) if 'installed build revision' in w])
+        self.installed = 'b' * 40
+        self.assertEqual(self.lp(other), [])
 
     def test_pg_route_must_be_the_port_forward(self):
         # F04-LIVE-2026-11-13-R2-INVALID: the r2 staged env had ARENA_EPISODE_PG_ROUTE '' (ClusterIP from the host)

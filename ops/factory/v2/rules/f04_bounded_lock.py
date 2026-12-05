@@ -392,4 +392,9 @@ def launch_problems(plan_path, spec):
     rev = world.get('generator_sha')
     if world.get('seed') != spec.get('seed') or not (isinstance(rev, str) and len(rev) == 40 and set(rev) <= HEX):
         why.append('the staged world is not this spec seed on a named build revision')
+    else:
+        from .. import planner
+        installed = planner.installed_release_revision()   # the build manifest's source revision (`odys setup`)
+        if rev != installed:
+            why.append('the staged world was generated on %s, not on the installed build revision %s' % (rev[:12], installed or '(no build)'))
     return why
