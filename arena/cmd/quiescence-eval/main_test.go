@@ -191,9 +191,7 @@ func writeContract(t *testing.T, dir, tolName string, tolRaw []byte, checks []ma
 	}
 	sum := sha256.Sum256(tolRaw)
 	c := map[string]any{"schema": ContractSchema, "status": "FROZEN", "freeze_at": "2026-11-04T00:00:00Z",
-		"lifecycle": map[string]any{"derivation": map[string]any{"at": "2026-11-03T23:30:00Z"}, "freeze": map[string]any{"at": "2026-11-04T00:00:00Z"}, "admission": nil},
-		"policy_adoption": map[string]any{"policy_sha256": p, "status": "ADOPTED", "proposal": map[string]any{"id": "V2-SC-1-r6", "sha256": strings.Repeat("6", 64)},
-			"adoption_record": map[string]any{"schema": "go-adopt", "sha256": strings.Repeat("7", 64)}, "decided_at": "2026-11-03T22:00:00Z"},
+		"lifecycle":        map[string]any{"derivation": map[string]any{"at": "2026-11-03T23:30:00Z"}, "freeze": map[string]any{"at": "2026-11-04T00:00:00Z"}, "admission": nil},
 		"measurement_seal": map[string]any{"sealed_at": "2026-11-03T23:00:00Z", "stage_sums_sha256": strings.Repeat("5", 64)},
 		"acceptance": map[string]any{"family_wise": map[string]any{"method": "bonferroni", "alpha": 0.05, "controlled": "Bonferroni over the family"},
 			"tolerances": map[string]any{"path": tolName, "sha256": hex.EncodeToString(sum[:]),
@@ -307,12 +305,12 @@ func TestRunContractModeUsesThePinnedV4Record(t *testing.T) {
 	}
 	// -tolerances may name the pinned file itself (the path is optional and
 	// outside the scientific view).
-	adopted := writeContract(t, t.TempDir(), "tol-v4.json", rec, checks, d, p, func(c map[string]any) {
+	noPath := writeContract(t, t.TempDir(), "tol-v4.json", rec, checks, d, p, func(c map[string]any) {
 		delete(c["acceptance"].(map[string]any)["tolerances"].(map[string]any), "path")
 		c["acceptance"].(map[string]any)["family_wise"] = map[string]any{"method": "bonferroni"}
 	})
-	if code := run(append(withContract(stage, adopted), "-tolerances", filepath.Join(dir, "tol-v4.json")), &bytes.Buffer{}, &errOut); code != 0 {
-		t.Fatalf("adopted contract with -tolerances: %d %s", code, errOut.String())
+	if code := run(append(withContract(stage, noPath), "-tolerances", filepath.Join(dir, "tol-v4.json")), &bytes.Buffer{}, &errOut); code != 0 {
+		t.Fatalf("contract without a tolerances path, with -tolerances: %d %s", code, errOut.String())
 	}
 	b, err := readContract(contract, "")
 	if err != nil {
@@ -389,25 +387,8 @@ func TestRunContractModeRefusals(t *testing.T) {
 			return withContract(stage, good(t, nil), "-contract-sha256", strings.Repeat("0", 64))
 		},
 		"-tolerances not the contract's pinned record": func(t *testing.T) []string { return append(args(stage), "-contract", good(t, nil)) },
-		"FROZEN with a PROPOSED policy": func(t *testing.T) []string {
-			return withContract(stage, good(t, func(c map[string]any) { c["policy_adoption"].(map[string]any)["status"] = "PROPOSED" }))
-		},
-		"FROZEN without policy_adoption": func(t *testing.T) []string {
-			return withContract(stage, good(t, func(c map[string]any) { delete(c, "policy_adoption") }))
-		},
 		"FROZEN without measurement_seal": func(t *testing.T) []string {
 			return withContract(stage, good(t, func(c map[string]any) { delete(c, "measurement_seal") }))
-		},
-		"no adoption record": func(t *testing.T) []string {
-			return withContract(stage, good(t, func(c map[string]any) { delete(c["policy_adoption"].(map[string]any), "adoption_record") }))
-		},
-		"decided at the freeze": func(t *testing.T) []string {
-			return withContract(stage, good(t, func(c map[string]any) { c["policy_adoption"].(map[string]any)["decided_at"] = "2026-11-04T00:00:00Z" }))
-		},
-		"another policy sha": func(t *testing.T) []string {
-			return withContract(stage, good(t, func(c map[string]any) {
-				c["policy_adoption"].(map[string]any)["policy_sha256"] = strings.Repeat("8", 64)
-			}))
 		},
 		"sealed at the freeze": func(t *testing.T) []string {
 			return withContract(stage, good(t, func(c map[string]any) { c["measurement_seal"].(map[string]any)["sealed_at"] = "2026-11-04T00:00:00Z" }))
@@ -458,21 +439,30 @@ func TestFrozenContractGolden(t *testing.T) {
 	if b.ScientificSHA256() != c.Sci || b.Schema() != q01.TolerancesSchemaV4 || len(b.CheckIDs()) == 0 {
 		t.Fatalf("binding %+v", b)
 	}
-	// Breaking one rule of the golden is refused (decided_at at the freeze).
-	var m map[string]any
-	_ = json.Unmarshal(raw, &m)
-	m["policy_adoption"].(map[string]any)["decided_at"] = m["freeze_at"]
-	delete(m, "content_sha256")
-	edited, _ := json.Marshal(m)
-	sci, _ := scientificSHA256(edited)
-	m["scientific_sha256"] = sci
-	edited, _ = json.Marshal(m)
-	p := filepath.Join(t.TempDir(), "c.json")
-	if err := os.WriteFile(p, stamp(t, edited), 0o600); err != nil {
-		t.Fatal(err)
+	edit := func(change func(m map[string]any)) string {
+		var m map[string]any
+		_ = json.Unmarshal(raw, &m)
+		change(m)
+		delete(m, "content_sha256")
+		edited, _ := json.Marshal(m)
+		sci, _ := scientificSHA256(edited)
+		m["scientific_sha256"] = sci
+		edited, _ = json.Marshal(m)
+		p := filepath.Join(t.TempDir(), "c.json")
+		if err := os.WriteFile(p, stamp(t, edited), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		return p
 	}
-	if _, err := readContract(p, ""); err == nil || !strings.Contains(err.Error(), "decided_at") {
-		t.Fatalf("decided_at at the freeze: %v", err)
+	// No policy adoption record is read (Rule 4): the golden without one binds.
+	if _, err := readContract(edit(func(m map[string]any) { delete(m, "policy_adoption") }), ""); err != nil {
+		t.Fatalf("the golden without policy_adoption was refused: %v", err)
+	}
+	// Breaking one rule of the golden is refused (the measurement sealed at the freeze).
+	p := edit(func(m map[string]any) { m["measurement_seal"].(map[string]any)["sealed_at"] = m["freeze_at"] })
+	if _, err := readContract(p, ""); err == nil || !strings.Contains(err.Error(), "sealed_at") {
+		t.Fatalf("sealed_at at the freeze: %v", err)
 	}
 }
 

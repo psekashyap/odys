@@ -176,7 +176,7 @@ func ReadContractV4(path, pin string) (*ContractBinding, error) {
 	if err := i4Rules(raw, c.FreezeAt); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if err := adoptionRule(raw, c.Status, c.FreezeAt); err != nil {
+	if err := sealRule(raw, c.Status, c.FreezeAt); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	b := &ContractBinding{path: p, sha256: t.SHA256, schema: t.Schema, derivationSHA256: t.DerivationSHA256, policySHA256: t.PolicySHA256,
@@ -188,7 +188,7 @@ func ReadContractV4(path, pin string) (*ContractBinding, error) {
 	return b, nil
 }
 
-// i4Rules are the I4 rules -contract checks beyond adoptionRule (review
+// i4Rules are the I4 rules -contract checks beyond sealRule (review
 // MINOR-1): lifecycle.freeze.at is freeze_at; acceptance.family_wise is
 // present; every check states a rank_rule; each holm_family has exactly m
 // checks, all stating that m.
@@ -251,32 +251,19 @@ func i4Rules(raw []byte, freezeAt string) error {
 	return nil
 }
 
-// adoptionRule is I4 rev 1.3's policy-adoption and measurement-seal rule
-// (review REVIEW-STATISTICAL-GEN-A r6r1 item 4):
+// sealRule is I4 rev 1.3's measurement-seal and family-wise rule (review
+// REVIEW-STATISTICAL-GEN-A r6r1 item 4):
 //   - measurement_seal.sealed_at is strictly before freeze_at (any status)
 //     and not after lifecycle.derivation.at;
-//   - FROZEN / ADMITTED need policy_adoption and measurement_seal, the
-//     policy ADOPTED with its adoption_record and decided_at, decided_at
-//     strictly before freeze_at;
-//   - policy_adoption.policy_sha256 is acceptance.tolerances.policy_sha256;
+//   - FROZEN / ADMITTED need measurement_seal;
 //   - acceptance.family_wise.method is holm or bonferroni; a bonferroni
 //     family holds only bonferroni checks, and under holm each holm_family
 //     states a single rank rule.
-func adoptionRule(raw []byte, status, freezeAt string) error {
+//
+// No policy adoption record is read (Rule 4): the frozen contract pins its
+// tolerance policy by acceptance.tolerances.policy_sha256.
+func sealRule(raw []byte, status, freezeAt string) error {
 	var c struct {
-		PolicyAdoption *struct {
-			PolicySHA256 string `json:"policy_sha256"`
-			Status       string `json:"status"`
-			Proposal     *struct {
-				ID     string `json:"id"`
-				SHA256 string `json:"sha256"`
-			} `json:"proposal"`
-			AdoptionRecord *struct {
-				Schema string `json:"schema"`
-				SHA256 string `json:"sha256"`
-			} `json:"adoption_record"`
-			DecidedAt string `json:"decided_at"`
-		} `json:"policy_adoption"`
 		MeasurementSeal *struct {
 			SealedAt        string `json:"sealed_at"`
 			StageSumsSHA256 string `json:"stage_sums_sha256"`
@@ -287,9 +274,6 @@ func adoptionRule(raw []byte, status, freezeAt string) error {
 			} `json:"derivation"`
 		} `json:"lifecycle"`
 		Acceptance struct {
-			Tolerances struct {
-				PolicySHA256 string `json:"policy_sha256"`
-			} `json:"tolerances"`
 			FamilyWise *struct {
 				Method string `json:"method"`
 			} `json:"family_wise"`
@@ -340,33 +324,6 @@ func adoptionRule(raw []byte, status, freezeAt string) error {
 		}
 	} else if frozen {
 		return fmt.Errorf("status %s requires measurement_seal", status)
-	}
-	pa := c.PolicyAdoption
-	switch {
-	case pa == nil && frozen:
-		return fmt.Errorf("status %s requires policy_adoption", status)
-	case pa != nil:
-		if pa.Status != "PROPOSED" && pa.Status != "ADOPTED" {
-			return fmt.Errorf("policy_adoption.status %q", pa.Status)
-		}
-		if pa.Proposal == nil || pa.Proposal.ID == "" || len(pa.Proposal.SHA256) != 64 {
-			return fmt.Errorf("policy_adoption.proposal {id, sha256} is required")
-		}
-		if pa.PolicySHA256 != c.Acceptance.Tolerances.PolicySHA256 {
-			return fmt.Errorf("policy_adoption.policy_sha256 %s is not acceptance.tolerances.policy_sha256 %s", pa.PolicySHA256, c.Acceptance.Tolerances.PolicySHA256)
-		}
-		if frozen {
-			if pa.Status != "ADOPTED" || pa.AdoptionRecord == nil || len(pa.AdoptionRecord.SHA256) != 64 || pa.DecidedAt == "" {
-				return fmt.Errorf("status %s requires an ADOPTED policy with its adoption_record and decided_at", status)
-			}
-			dec, err := ts("policy_adoption.decided_at", pa.DecidedAt)
-			if err != nil {
-				return err
-			}
-			if !dec.Before(freeze) {
-				return fmt.Errorf("policy_adoption.decided_at %s must be strictly before freeze_at %s", pa.DecidedAt, freezeAt)
-			}
-		}
 	}
 	if fw := c.Acceptance.FamilyWise; fw != nil {
 		switch fw.Method {
