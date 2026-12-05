@@ -15,10 +15,10 @@ dashed grey is blocked or planned.
 | Component | Path | Language | Responsibility |
 |---|---|---|---|
 | Entry point | `odys` | bash | routes to the tools with an exact option allowlist; refuses outputs inside protected trees |
-| Factory control plane | `ops/factory/v2/` (`factory_cli.py`, `catalog.py`, `planner.py`, `admission.py`, `safety_policy.py`, `lifecycle.py`, `campaign.py`) | Python | scenario catalog, planning, admission, safety policy, lifecycle and campaign records |
-| Local environment | `ops/factory/v2/local_env.py`, `apps/odys-demo/odys_local.py` | Python | one disposable, bounded kind cluster that ODYS owns (`odys local`); it reuses the lab's cluster-ownership code and can start no experiment ([LOCAL.md](LOCAL.md)) |
+| Factory control plane | `ops/factory/v2/` (`factory_cli.py`, `build_manifest.py`, `planner.py`, `admission.py`, `safety_policy.py`, `cluster_capacity.py`, `lifecycle.py`, `campaign.py`) | Python | the build of this checkout, planning, admission, safety policy, lifecycle and campaign records |
+| Local environment | `ops/factory/v2/local_env.py`, `apps/odys-demo/odys_local.py` | Python | one to eight disposable, bounded kind clusters that ODYS owns (`odys up`), and the Factory episodes `odys run` starts on them; it reuses the lab's cluster-ownership code ([LOCAL.md](LOCAL.md)) |
 | Arena executor | `arena/` (`cmd/arena-gate`, `internal/worldgen`, `internal/episodeharness`, `internal/liveenv`, `internal/brainview`) | Go | world generation, deployment, traffic, fault actuators, telemetry capture, the Brain-safe projection, cleanup |
-| Launch path and live observer | `apps/odys-demo/` (`live_campaign.py`, `live_guard.py`, `live_observer.py`) | Python | one scenario per launch behind a pre-launch guard; optional live observation |
+| Launch path and live observer | `apps/odys-demo/odys_local.py`, `ops/factory/v2/local_env.py` (`execute`), `apps/odys-demo/live_observer.py` | Python | `odys run`: one Factory child per scenario, each launch checked first (STOP, hold files, session, caps, no heavy work on the host); optional live observation |
 | Post-seal pipeline | `apps/odys-demo/` (`evidence_pack.py`, `pipeline.py`, `post_episode.sh`, `episode_science_step.py`) | Python, bash | splits a sealed episode into the two planes, replays models, Brain and governance, runs the evaluators |
 | Model streams | `apps/odys-models/` | Python | features, bundle trust, runtime pins, parity gates and SHADOW scoring |
 | Brain | `apps/odys-brain/` | Python | detection, hypotheses, bounded investigation, sealed decisions and decision sequences |

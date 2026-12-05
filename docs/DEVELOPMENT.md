@@ -15,20 +15,21 @@ apps/
   odys-mission-control/  the two servers (Go) and the web interface (React, TypeScript)
 contracts/               JSON Schemas, seal rules and examples for the shared records
 ops/factory/v2/          the Factory control plane, governance and connector, evaluators, episode science;
-                         local_env.py is the local environment (`odys local`), on top of lab_env.py, and
-                         local_seeds.py its seed management, on top of the planner's seed stream
-ops/factory/             older Factory tooling the control plane and its tests still use (admission, preflight, release, ...)
+                         local_env.py is the local environment (`odys up`, `odys run`), on top of lab_env.py;
+                         build_manifest.py the build of this checkout (`odys setup`); policy/safety-policy.json the
+                         default safety policy; local_seeds.py the seed management, on top of the planner's seed stream
+ops/factory/             older Factory tooling the control plane and its tests still use (admission, preflight, ...)
 arena/                   the arena executor (Go module): worlds, traffic, faults, telemetry, guard bridge, cleanup
 tools/guard/             the resource guard (guard v5, and v4 kept for older evidence)
 tools/runner/            the stage runner, its episode launcher, Prometheus export and the L1A3 traffic driver
 tools/drivers/           the traffic drivers of the provider and bad-deploy families
 tools/data-quality/      the stage-evidence data-quality, training-eligibility and corpus tools (v1 to v4c)
-tools/build/             the module-cache verifier and the portable release builder
-tools/check/             the test runner, its manifests and the public pin ledger verifier
-tools/integration/       pin and frozen-path tools
+tools/build/             the module-cache verifier
+tools/check/             the test runner and its manifests
+tools/integration/       the evaluator pin census and the integration tools
 tools/odys-hold/         the host hold protocol and the portable lock runner
 tools/package/           the reproducible package builder
-docs/                    these documents; docs/PUBLIC-IDENTITIES.json lists files that differ from the private source
+docs/                    these documents
 ```
 
 Some file names (`seq2_2`, `d8lv2-*`, `lr-*`, `guard_v5_def010.py`) come from the project's development history.
@@ -40,7 +41,7 @@ The Go module paths are `github.com/psekashyap/odys/arena` and
 `github.com/psekashyap/odys/apps/odys-mission-control`.
 
 Not in this repository: the trained model artifacts and their research records, sealed lab evidence, the operator's
-approval scripts, the private lab release build, and the original application platform the project started from.
+private lab release build, and the original application platform the project started from.
 
 ## The test runner
 
@@ -48,8 +49,7 @@ approval scripts, the private lab release build, and the original application pl
 `TIMEOUT`, `NOT RUN` or `UNAVAILABLE`. Only `PASS` is green.
 
 Before the first run, fetch every Go module the tests need (`./odys setup` fetches only what the demo builds; the
-check itself runs with the module proxy off), and optionally create the pinned model runtime. The profile also needs
-`ssh-keygen` (package `openssh-client`) for its signature tests:
+check itself runs with the module proxy off), and optionally create the pinned model runtime:
 
 ```bash
 for m in arena apps/odys-mission-control; do (cd "$m" && go mod download && go list -deps -test ./... > /dev/null); done
@@ -87,9 +87,9 @@ matches a test fails the run.
 
 | Declared unavailable | Count | Why |
 |---|---|---|
-| whole items | 5 | `models-prefix-invariance`, `m5-shadow`, `m5-shadow-host`, `m5-implementation-agreement`, `day9-training-source-fixtures`: they read the model research records, private training data or the exact model runtime of the development host |
-| commands inside items | 4 | the pin-drift comparison needs Git history (this repository has one commit; its pins are verified against `docs/PUBLIC-IDENTITIES.json` instead); two model tests read the golden parity record, which is withheld |
-| tests inside items | 73 | `models-contract` 29, `m5-gate` 21, `arena-go` 15, `brain-evaluation` 4, `mission-control-api` 2, `operator-commands` 1, `scientific-replay` 1: each reads private lab evidence, recorded fixtures bound to private seeds, or withheld research records |
+| whole items | 5 | `models-prefix-invariance`, `models-formula-shadow`, `models-formula-shadow-host`, `models-formula-agreement`, `models-training-source-fixtures`: they read the model research records, private training data or the exact model runtime of the development host |
+| commands inside items | 4 | the pin-drift comparison needs Git history (this repository has one commit); two model tests read the golden parity record, which is withheld |
+| tests inside items | 73 | `models-contract` 29, `models-formula-parity` 21, `arena-go` 15, `brain-evaluation` 4, `mission-control-api` 2, `operator-commands` 1, `scientific-replay` 1: each reads private lab evidence, recorded fixtures bound to private seeds, or withheld research records |
 | ids declared for items that do not run here | 61 | tests of the whole items above |
 
 `models-contract` is `NOT RUN` unless a Python 3.12.3 environment with exactly the packages of
@@ -107,10 +107,8 @@ does not include them; the baseline run after it does:
 | `ops/factory/v2/tests/test_v2_local_env.py` | 44 | the local environment on a simulated container runtime, including a start interrupted or failing during or after `kind create`, the held first signal, rollback only of what this start created, and the explanation of a leftover cluster |
 | `ops/factory/v2/tests/test_v2_local_seeds.py` | 34 | seed derivation (golden values), allocation, uniqueness across processes, the reservation contract, release and retirement, atomic consumption, explicit seeds and reproductions, a crashed holder and a killed planning run, plan records and their re-derivation |
 | `ops/factory/v2/tests/test_v2_record_integrity.py` | 27 | atomic, exclusive record publication: short writes, a full disk, failed flushes, missing permissions, a filesystem without hard links (refused); eight processes racing for one path, a reader polling during a slow write, writers killed mid-write; fractional-second timestamps; the heavy-lock path |
-| `ops/factory/v2/tests/test_v2_capacity_bootstrap.py` | 55 | the host-gate disk floor of a derived candidate profile (5 GiB refused, 6 GiB accepted, the guard's 12 GiB floor still held); the first-world capacity record: admitted only when the measured host fits with every floor kept; insufficient memory, CPU or disk refused whatever is accepted; bound to cluster and safety profile; expiry; malformed, edited or ambiguous records refused; no effect on a calibrated store; one launch per record, recorded write-once at the runner GO, concurrent uses and a used, expired or replaced record refused |
-| `ops/factory/v2/tests/test_v2_release_builder.py` | 47 | the release check: module caches verified against `go.sum` (tampered trees, zips, unknown files and links refused); the Go test selection (the tests `arena-go` declares unavailable are left out by name, every other test must run, a failing, missing or undeclared-skipped test and a stale or malformed declaration fail the step); the selection pin `tools/build/GO-TEST-SELECTION` (a changed manifest, selection helper or `tools/check/fast_check.py` refused, and the committed helper files must equal the pin, so an edit to either fails this suite until the pin is re-made); and the whole script on a fixture repository with a stand-in container runtime (step order, evidence written, fail closed; no build and no Go test is performed) |
-| `ops/factory/v2/tests/test_v2_release_proof.py` | 22 | the release candidate reader: evidence records exactly once, the builder script, `go.sum`, module manifest and selection pin of the release revision, the kept selection files against their hashes, `select` and `ran` re-run on the kept files, and the network record of each build phase |
-| `tools/check/test_odys_cli.py` | 7 added (31 in all) | the `odys local` commands, and the heavy lock on a host that has no lock file yet |
+| `ops/factory/v2/tests/test_odys_spine.py` | 32 | the build manifest of `odys setup`, the default safety policy, the cluster slots of `odys up --clusters`, provider images, the F06 image verification, the run profiles, cluster capacity, the Factory child of `odys run`, the removed options, the F02 screen and the store created on first use |
+| `tools/check/test_odys_cli.py` | 39 | `odys setup`, `up`, `run`, `status`, `stop`, `down`, `rbac`, `approve`, `deny`, `pending`, `models parity`; the removed options and commands; the heavy lock on a host that has no lock file yet |
 
 Measured on 2026-11-27 in a fresh clone of this repository with an empty home directory, after `./odys setup` and the
 Go module step above, the Go module proxy off during the check, on an 8-CPU Linux host with no other heavy jobs. The
@@ -119,13 +117,13 @@ profile ran four times: once without the model runtime, then three times in a ro
 | Item | Without the model runtime | With the model runtime (3 runs) | Tests |
 |---|---|---|---|
 | imports | PASS | PASS | - |
-| pins | PASS (2 commands unavailable) | PASS | - |
+| pins (now `evaluator-integrity`) | PASS (2 commands unavailable) | PASS | - |
 | factory-contracts | PASS | PASS | 286 |
 | governed-remediation | PASS | PASS | 156 |
 | d1-d2-regressions | PASS | PASS | 80 |
 | scientific-replay | PASS (1 test unavailable) | PASS | 194 |
 | models-contract | NOT RUN: no model runtime | PASS (29 tests unavailable) | 11 |
-| m5-gate | PASS (21 tests unavailable) | PASS | 26 |
+| m5-gate (now `models-formula-parity`) | PASS (21 tests unavailable) | PASS | 26 |
 | brain-evaluation | PASS (4 tests unavailable) | PASS | 335 |
 | mission-control-api | PASS (2 tests unavailable, 29 declared skips) | PASS | 395 |
 | operator-commands | PASS (1 test unavailable) | PASS | 117 |
@@ -140,9 +138,9 @@ npm run build`).
 
 **Baseline run, 2026-12-03.** One run of the profile on the baseline tree of the integration work (after the local
 lifecycle, first-world and release-builder repairs), as an ordinary account in a cloud container with 4 CPUs and the
-pinned model runtime: 12 PASS, 0 FAIL, 1 NOT RUN, 7,613 tests in about 17 minutes, so not GREEN. The NOT RUN is
-`m5-gate`, which needs `/usr/bin/ssh-keygen` and that container has none; it is a missing host tool, not a test
-failure. Changed counts against the table above: factory-contracts 498 (the suites listed earlier), operator-commands
+pinned model runtime: 12 PASS, 0 FAIL, 1 NOT RUN, 7,613 tests in about 17 minutes, so not GREEN. The NOT RUN was
+`m5-gate` (now `models-formula-parity`), which then needed `/usr/bin/ssh-keygen`, and that container had none; it was a
+missing host tool, not a test failure. Changed counts against the table above: factory-contracts 498 (the suites listed earlier), operator-commands
 124, m5-gate not run; every other item as in the table. The container has no Docker daemon. `operator-commands` passed
 there with a bound but non-listening socket at `/run/docker.sock`; without any socket, four of its tests in
 `tools/check/test_odys_cli.py` fail, because the Factory route checks for Docker before anything else. The web checks
@@ -162,6 +160,7 @@ and passed when rerun alone. The public profile and CI do not use the race detec
 python3 -I -B apps/odys-brain/tests/test_brain.py                     # any Python suite runs by itself
 python3 -I -B ops/factory/v2/tests/test_v2_governance.py
 python3 -I -B ops/factory/v2/tests/test_v2_local_env.py              # the local environment; no Docker needed
+python3 -I -B ops/factory/v2/tests/test_odys_spine.py                # setup, up --clusters, run --profile, policy, F02
 python3 -I -B ops/factory/v2/tests/test_v2_local_seeds.py            # seed allocation, reservation, consumption
 python3 -I -B contracts/test_contracts_rev2.py                       # two tests in test_contracts.py need the private model inventory
 python3 -I contracts/odys_contracts.py check <record.json>            # VALID, or the list of problems
@@ -178,12 +177,10 @@ python3 -I contracts/odys_contracts.py check <record.json>            # VALID, o
 
 ## Rules for changes
 
-- **Frozen paths.** `tools/integration/frozen-paths.txt` lists paths by Git object id: the arena module, the
-  resource guard, the scenario catalogs, the release pins, the evaluator pin list and the live evaluator. The `pins`
-  item fails when one of them changes. A change there is a release change and needs its own review.
-- **Evaluator modules** are additionally pinned by SHA-256 in `apps/odys-demo/seq2_2_pins.sha256`.
-- **Public identities.** `docs/PUBLIC-IDENTITIES.json` lists every file whose bytes differ from the private source,
-  with its public SHA-256; `python3 -I -B tools/check/public_identities.py verify` checks them.
+- **Evaluator modules** are pinned by SHA-256 in `apps/odys-demo/seq2_2_pins.sha256`; the `evaluator-integrity` item
+  fails when one of them changes. A change to how results are judged needs its own review.
+- **Build identity.** An episode runs on the executables `./odys setup` built from this checkout; their content hashes
+  are in `BUILD-MANIFEST.json`, not in the repository.
 - **Never weaken a check to make it pass.** Do not add an `UNAVAILABLE` declaration, a declared skip or an allowlist
   entry for a test that fails for another reason. A test that needs private evidence is declared with its reason; any
   other failure is a defect.
@@ -201,5 +198,5 @@ python3 -I contracts/odys_contracts.py check <record.json>            # VALID, o
 
 Issues that report a defect should include the command, its full output and `./odys doctor --offline`. A change
 should come with the focused tests that show it, and `./odys check --profile export` should be no worse after it than
-before. Changes to frozen paths, safety floors, governance defaults or evaluator rules are reviewed separately and are
+before. Changes to the arena executor, the resource guard, safety floors, governance defaults or evaluator rules are reviewed separately and are
 not accepted as part of an unrelated change. See [LICENSE](../LICENSE) for the terms.

@@ -11,7 +11,7 @@ scientific finding.
 flowchart TB
   subgraph RUN["1. Episode on the lab: the arena executor is the only writer"]
     direction LR
-    A["Human approvals<br/>release, lab scope,<br/>scenario budget"]:::human --> B["Plan and<br/>admission<br/>safety policy,<br/>host gate"]:::core
+    A["odys run<br/>on a cluster<br/>ODYS created"]:::human --> B["Plan and<br/>admission<br/>safety policy,<br/>host gate"]:::core
     B --> C["Isolated world<br/>from a seed;<br/>traffic, healthy<br/>baseline"]:::writer
     C --> TS["Truth sealed<br/>before the fault"]:::truth
     TS --> E["Bounded fault<br/>guard every 15 s"]:::writer

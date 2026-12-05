@@ -111,43 +111,43 @@ as such. [docs/QUICKSTART.md](docs/QUICKSTART.md) explains what you see and how 
 
 ### Local Kubernetes environment
 
-With Docker, kind and kubectl installed:
+With Docker, kind, kubectl and Go installed:
 
 ```bash
-./odys local up          # one bounded, disposable kind cluster (odys-local) with its own kubeconfig
-./odys local status      # ownership, limits, session
-./odys local run F03     # plans one scenario with a seed chosen for you, starts nothing and exits 5
-./odys local run --all   # plans all 14 as one campaign, each with its own seed; lists what blocks each one
-./odys local run F01 --execute   # runs one bounded Factory episode on the Factory-topology local cluster (below)
-./odys local down        # verifies that ODYS created the cluster, then deletes it
+./odys setup                        # build the arena executables and runtime image of THIS checkout
+./odys up [--clusters N]            # N bounded, disposable kind clusters that ODYS owns (default 1)
+./odys run F03                      # one bounded Factory episode, with a seed chosen for you
+./odys run --all --profile medium   # the 14 scenarios, one after the other
+./odys status                       # build, policy, clusters, STOP, locks, and what `run` would refuse on
+./odys stop                         # STOP every cluster: a running episode stops and cleans up
+./odys down                         # verify that ODYS created the cluster(s), then delete them
 ```
 
-`local up` needs no approval record and never touches a cluster it did not create or your `~/.kube/config`.
-Every command takes `--json` and has documented exit codes, so it can be scripted.
+There is no approval step: `odys run` is the request, and the Factory checks what protects the cluster and the host
+before every episode. ODYS never touches a cluster it did not create or your `~/.kube/config`. Every command takes
+`--json` and has documented exit codes, so it can be scripted.
 
 How far each command has been verified:
 
 | Command | Verified on a real system | Verified in tests only |
 |---|---|---|
 | `./odys setup`, `./odys demo`, `./odys check` | yes: fresh clone on Linux | |
-| `./odys local up`, `status`, `down` | **no** | against a simulated Docker, kind and kubectl: creation, caps, ownership, refusals, teardown |
-| `./odys local run` (planning and seeds) | **no** | seed allocation and plan records, including concurrent and killed processes |
-| `./odys local run <S>\|--all --execute` (executing F01, F03, F05) | **no** | through the real entry point, odys_local.py and the adapter to a real Factory child and its `run_family`, with the episode runner and cluster replaced; the Factory's authorization, policy, capacity and lab-authority checks run without doubles (`test_v2_local_env.py` PublicExecute, LocalFactory, RealFactoryChecks). The operator's one-time preparation is listed in [LOCAL.md](docs/LOCAL.md#what-the-operator-prepares-once) |
+| `./odys up`, `status`, `stop`, `down` | **no** | against a simulated Docker, kind and kubectl: creation, caps, ownership, several clusters, provider images, refusals, teardown |
+| `./odys run <S>\|--all` | **no** | through the real entry point, odys_local.py and the adapter to a real Factory child and its `run_family`, with the episode runner and cluster replaced (`ops/factory/v2/tests/test_odys_spine.py`, `test_v2_local_env.py`) |
 
 [docs/LOCAL.md](docs/LOCAL.md) has the installation notes for Linux and macOS, the safety rules and the open
 verification steps.
 
 ### Seeds, and reproducing a world
 
-A seed fixes a generated world, and you never have to manage one. `./odys local run F03` takes the next seed of that
+A seed fixes a generated world, and you never have to manage one. `./odys run F03` takes the next seed of that
 scenario's stream, reserves it for the running command and records it in a sealed plan together with everything else
 that determines the world: the world regime and profile, the source revision of the generator, and the limits.
-`./odys local run F03 --seed 588` plans the world of a seed you name instead, on any cluster.
 
 A seed is derived from the cluster identity, the scenario and an index, before any world exists, so it cannot depend
 on an outcome. Reservation and consumption are atomic under one lock; a consumed seed is never allocated again; a
 deliberate repeat is recorded as a reproduction, never as a new sample. This is the Factory's seed stream, reused
-unchanged. Because execution is blocked, no seed is consumed today: a plan releases its seed again.
+unchanged. A plan that stops before anything was created releases its seed again.
 [docs/LOCAL.md](docs/LOCAL.md#seeds) describes the lifecycle.
 
 ## What works and what does not
@@ -155,17 +155,16 @@ unchanged. Because execution is blocked, no seed is consumed today: a plan relea
 | Capability | State | How it is established |
 |---|---|---|
 | Install and run the Mission Control demonstration from a clone | Verified | run in a fresh clone with an empty home directory ([quick start](docs/QUICKSTART.md)) |
-| Public test profile `./odys check --profile export` | Verified at the v0.1 export commit | 7,420 tests passed in a fresh clone with the pinned model runtime, in three consecutive runs ([details](docs/DEVELOPMENT.md#measured-result)). Tests added since are listed there. A baseline run on 2026-12-03 without `/usr/bin/ssh-keygen` passed 12 items with 7,613 tests and could not run `m5-gate` |
+| Public test profile `./odys check --profile export` | Verified at the v0.1 export commit | 7,420 tests passed in a fresh clone with the pinned model runtime, in three consecutive runs ([details](docs/DEVELOPMENT.md#measured-result)). Tests added since are listed there. A baseline run on 2026-12-03 passed 12 items with 7,613 tests |
 | Deterministic world generation from a seed | Verified | arena world-generation tests |
 | Brain-safe projection with no ground-truth fields | Verified | arena leakage tests; Brain input guard tests |
 | Brain decisions: OBSERVE or SHADOW only, sealed, every claim linked to evidence | Verified | Brain and contract tests on synthetic fixtures |
 | Governance: decision TTL, deduplication, token buckets, blast radius, cooldown, human approval | Verified | governance and connector tests |
 | Independent evaluation reads the truth only after decisions are sealed | Verified | evaluator tests on synthetic fixtures |
 | Mission Control: two origins, closed label set, the label `LIVE` never emitted | Verified | Mission Control Go tests |
-| Local cluster lifecycle: `./odys local up`, `status`, `down` | Implemented, not verified on a real runtime | 44 tests on a simulated runtime, including interrupted and failed starts; [open steps](docs/LOCAL.md#verification-still-to-do) |
+| Local cluster lifecycle: `./odys up`, `status`, `stop`, `down`, one to eight clusters | Implemented, not verified on a real runtime | tests on a simulated runtime, including interrupted and failed starts; [open steps](docs/LOCAL.md#verification-still-to-do) |
 | Automatic seed allocation, explicit seeds, reservation, consumption, plan records | Implemented and tested; never exercised by a real run | 34 tests, including concurrent allocation across processes, killed processes and re-derivation of recorded seeds |
-| Running a fault scenario from this repository (`./odys local run`) | **Blocked: 0 of 14** | each scenario's blockers are in [docs/SCENARIOS.md](docs/SCENARIOS.md) |
-| Running a fault scenario on the Factory lab | Private | needs the operator's release build and approval records |
+| Running a fault scenario from this repository (`./odys run`) | Implemented, not verified on a real runtime | the 14 scenarios reach the Factory runner in tests with the runner and cluster replaced; [docs/SCENARIOS.md](docs/SCENARIOS.md) |
 | Live observation of a running episode | Experimental | implemented and offline-tested; no evaluated live run is reported |
 | Model scoring | Private | needs the frozen model artifacts, which are not published; the public code abstains with `UNAVAILABLE` |
 | Automatic application remediation | **Off; 0 of 14 scenarios verified** | [remediation capability](docs/SCENARIOS.md#remediation-capability) |
@@ -183,7 +182,7 @@ unchanged. Because execution is blocked, no seed is consumed today: a plan relea
 | A verdict on the recommended action | yes | governance |
 | **Executing** the recommended action | **no** | nothing: the mode is OBSERVE on every product path |
 | Evaluation against the ground truth | yes, after the decisions are sealed | the evaluator |
-| Starting a Factory experiment, approving a release, a lab scope or a scenario budget | no | the human operator |
+| Starting a Factory experiment | on request | `./odys run`, on a cluster ODYS created |
 
 Removing an injected fault is experiment safety, done by the executor. It is never counted as remediation by the
 Brain.
@@ -232,23 +231,20 @@ All screenshots below show the public demonstration, which runs on **synthetic**
 
 ## Safety model
 
-- **Two ways to get a cluster, kept apart.** The local environment creates only its own bounded, disposable cluster
-  and can run no experiment. A Factory lab needs human approval records with expiry: a release authorization for the
-  exact executor build, a lab scope naming the cluster, and a scenario budget for a catalog campaign. A local session
-  is not such a record, and the Factory does not accept it.
-- **Who can start an experiment.** The top-level `odys` command never authorizes or launches one. The Factory command
-  (`ops/factory/v2/bin/odys factory run`) starts an episode only when the approval records verify. Its `--authorize`
-  flag records that invocation, by the operating-system account that ran it, as the bounded authorization for exactly
-  one episode on a Factory-owned lab; it is not a separate human review, and the record says so
-  ([details](docs/SAFETY.md#human-authority-over-experiments)).
+- **Only clusters ODYS created.** `./odys up` creates bounded, disposable kind clusters and records their identity;
+  every later command verifies it before any change. Running ODYS on a cluster it created is the consent: there is
+  no release authorization, lab scope, scenario budget or policy adoption to record.
+- **Who can start an experiment.** `./odys run`, on such a cluster, with the build of this checkout
+  (`BUILD-MANIFEST.json`, written by `./odys setup`) and the committed default safety policy
+  (`ops/factory/v2/policy/safety-policy.json`, whose guard ceilings cannot be set below the ones the executor enforces)
+  ([details](docs/SAFETY.md#who-can-start-an-experiment)).
 - **Bounded experiments.** The arena executor is the only Kubernetes writer, under a single-writer lock, a STOP latch,
   an independent resource guard that checks every 15 seconds, and a host capacity gate. Cleanup and world destruction
   always run; a failed cleanup fails the run and stops a campaign.
 - **No application remediation.** It is off at every layer. Executor code exists in the repository behind separate,
   explicit switches and is not reachable from `odys`
   ([where "off" is enforced](docs/SCENARIOS.md#where-off-is-enforced)).
-- **What is not claimed.** Approval records are protected by file permissions, ownership and location, not by
-  signatures. Nothing verifies which person typed a command.
+- **What is not claimed.** Nothing verifies which person typed a command.
 
 [docs/SAFETY.md](docs/SAFETY.md) lists every control, its code and its limits.
 
@@ -301,13 +297,10 @@ Three levels of evidence are kept apart in this repository:
 
 - **Offline verification**: the tests above, with refusing stand-ins for the container runtime and the cluster. This
   is what `./odys check` and CI establish, and all that is claimed for the local cluster commands today.
-- **Live verification**: a real container runtime, cluster or lab. The local cluster lifecycle and the release builder
-  have not been run live from this repository's current state ([LOCAL.md](docs/LOCAL.md#verification-still-to-do),
-  [SAFETY.md](docs/SAFETY.md#what-the-release-check-verifies-about-its-inputs)).
-- **Release adoption**: a release built by `tools/build/portable-check.sh`, accepted by
-  `release_proof.py candidate`, its installed executables matched by `release_proof.verify`, and authorized by a
-  human. A passing build or check is not an adoption. The release builder has not yet produced a release from a
-  reviewed commit, so nothing built by it has been adopted.
+- **Live verification**: a real container runtime, cluster or lab. The local cluster lifecycle has not been run live
+  from this repository's current state ([LOCAL.md](docs/LOCAL.md#verification-still-to-do)).
+- **Build identity**: `./odys setup` builds the executables of this checkout and records their content hashes in
+  `BUILD-MANIFEST.json`; every episode verifies the installed executables against it.
 
 World specifications are reproducible from their seed. Runtime telemetry is not byte-identical across hosts.
 
@@ -338,14 +331,10 @@ World specifications are reproducible from their seed. Runtime telemetry is not 
 
 ## Limitations and roadmap
 
-- **Scenarios.** None of the 14 runs from this repository. On the Factory lab, 12 of the 14 are supported on the
-  pinned release (a private build, not distributed); the other two need a new release. No configuration has completed
-  all 14.
-- **Local environment.** Not verified on a real container runtime. Its default limits are below what the smallest
-  generated world needs, and the worlds of the two independent compounds do not fit a 16 GiB machine at all
-  ([capacity](docs/LOCAL.md#limits-of-the-local-profile-and-what-a-scenario-needs)).
-- **Seeds.** A locally allocated seed is a candidate: it is not judged against the scenario until the planner
-  generates its world, which is part of what is blocked.
+- **Scenarios.** The 14 reach the Factory runner from this repository in tests; no configuration has completed all 14
+  on a real cluster.
+- **Local environment.** Not verified on a real container runtime. The worlds are not a laptop workload: the
+  smallest needs about 7.5 CPUs and 11 GiB ([installing](docs/LOCAL.md#installing-the-prerequisites)).
 - **Lab.** Linux only, one world at a time, small worlds of about 15 to 25 services. The generator can describe
   worlds of up to 200 services; running them in the lab is roadmap work.
 - **Models.** The model artifacts are private, so the public code abstains. No detection rate or accuracy is claimed
@@ -355,8 +344,8 @@ World specifications are reproducible from their seed. Runtime telemetry is not 
   authorized.
 - **Mission Control.** Loopback only; no operator approval screen; a hosted deployment is not supported.
 
-Roadmap items, without dates: a release procedure for a public executor build and a reviewed local admission path, so
-that scenarios run on the local cluster; a smaller world regime for laptops; an evaluated live-observed episode;
+Roadmap items, without dates: a live verification of the local cluster with all 14 scenarios; a smaller world regime
+for laptops; an evaluated live-observed episode;
 a prospective qualification protocol; and a supervised remediation test after the operator authorizes one.
 
 ## License
