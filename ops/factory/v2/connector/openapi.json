@@ -35,7 +35,7 @@
   "schemas": {
    "BrainRequest": {
     "additionalProperties": false,
-    "description": "Exactly one of target.workload / target.dependency. Max 16384 bytes canonical.",
+    "description": "Exactly one of target.workload / target.dependency (terminate_db_connections names the world PostgreSQL dependency). Max 16384 bytes canonical.",
     "properties": {
      "action": {
       "additionalProperties": false,
@@ -50,7 +50,8 @@
          "scale",
          "rollback",
          "load_shed",
-         "escalate"
+         "escalate",
+         "terminate_db_connections"
         ],
         "type": "string"
        }
@@ -103,6 +104,11 @@
      },
      "decision_id": {
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{7,127}$",
+      "type": "string"
+     },
+     "effect_observed_at": {
+      "description": "when the Brain first observed the effect it is answering (UTC, Z). A world action needs the effect observed for at least the policy global.min_effect_observed_s before it may run (EFFECT_OBSERVED).",
+      "pattern": "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z",
       "type": "string"
      },
      "evidence_ref": {
@@ -259,6 +265,12 @@
        "replicas"
       ],
       "type": "object"
+     },
+     "terminate_db_connections": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
      }
     }
    },
@@ -304,14 +316,14 @@
      "decided_at": {
       "type": "string"
      },
-     "decision_id": {
+     "decision_hash": {
+      "description": "sha256 of {episode, incident, action, target}: what an approval of a HIGH action is bound to (governance.py approve <decision_hash>)",
       "type": [
        "string",
        "null"
       ]
      },
-     "evidence_identity_sha256": {
-      "description": "sha256 of the experiment evidence identity (I9: seed, case_id, contract_sha256, episode_id, ...). The identity itself is in the operator audit only.",
+     "decision_id": {
       "type": [
        "string",
        "null"
@@ -348,25 +360,6 @@
       ],
       "type": "string"
      },
-     "grant": {
-      "description": "experiment-world targets only: the binding grant identity. The grant scope (workloads, lifecycle states, contract path) is never shown to a Brain.",
-      "properties": {
-       "adoption_sha256": {
-        "type": "string"
-       },
-       "grant_id": {
-        "type": "string"
-       },
-       "grant_sha256": {
-        "description": "I8 record content_sha256",
-        "type": "string"
-       }
-      },
-      "type": [
-       "object",
-       "null"
-      ]
-     },
      "idempotency_key": {
       "type": [
        "string",
@@ -374,7 +367,7 @@
       ]
      },
      "mode": {
-      "description": "{configured, requested, effective, config_problems, capped_by?}. capped_by lists why an experiment-world request was capped to SHADOW (INEPISODE_REMEDIATION_SHADOW_ONLY, OBSERVE_ONLY_EVIDENCE_PRESERVING).",
+      "description": "{configured, requested, effective, config_problems, capped_by?}. configured comes from the remediation policy mode (auto -> AUTO_RECOVER, observe -> OBSERVE); capped_by lists why a request was capped (GOVERNED_AUTHORITY_REQUIRED: only governance submissions execute world actions).",
       "type": [
        "object",
        "null"
@@ -391,6 +384,7 @@
       ]
      },
      "policy": {
+      "description": "{sha256, tier, action}: the remediation policy the decision was assessed under",
       "type": [
        "object",
        "null"
@@ -458,175 +452,6 @@
     ],
     "type": "object"
    },
-   "ExperimentRemediationGrantAdoption": {
-    "description": "Operator-side file (never served to a Brain), GRANT-<grant sha16>.json, written once 0444 and re-verified on every request. grant = the I8 record verbatim (iface/connector.py; validated by iface.connector.validate); policy = the connector floor adopted with it. A grant binds only when grant.content_sha256 is in the operator config grant_sha256s; every file is owner/mode-checked (trust.py).",
-    "properties": {
-     "adopted_at": {
-      "type": "string"
-     },
-     "content_sha256": {
-      "type": "string"
-     },
-     "decision": {
-      "type": "object"
-     },
-     "delegation": {
-      "type": "object"
-     },
-     "draft_sha256": {
-      "type": "string"
-     },
-     "grant": {
-      "description": "I8 odys.factory.v2.experiment-remediation-grant.v1 (authoritative spec: ops/factory/v2/iface/connector.py). contract_sha256 = the frozen contract scientific_sha256; namespace = arena-<I9 episode_id>.",
-      "properties": {
-       "allowed_lifecycle_states": {
-        "description": "connector floor = I8 rev 1.1: RECOVERY_EVALUATION is never grantable",
-        "items": {
-         "enum": [
-          "OBSERVATION",
-          "REMEDIATION"
-         ]
-        },
-        "type": "array"
-       },
-       "contract_sha256": {
-        "type": "string"
-       },
-       "in_episode_auto_remediation": {
-        "type": "boolean"
-       },
-       "max_mode": {
-        "enum": [
-         "OBSERVE",
-         "SHADOW",
-         "AUTO_RECOVER"
-        ]
-       },
-       "schema": {
-        "const": "odys.factory.v2.experiment-remediation-grant.v1"
-       },
-       "verbs": {
-        "description": "connector floor within I8 actions: rollback = catalogue v2 rollout_undo (executes); restart = restart_workload (observe_only); escalate = record only",
-        "items": {
-         "enum": [
-          "escalate",
-          "restart",
-          "rollback"
-         ]
-        },
-        "type": "array"
-       }
-      },
-      "type": "object"
-     },
-     "policy": {
-      "additionalProperties": false,
-      "properties": {
-       "approval_required": {
-        "items": {
-         "enum": [
-          "escalate",
-          "restart",
-          "rollback"
-         ]
-        },
-        "type": "array"
-       },
-       "approvals_dir": {
-        "type": "string"
-       },
-       "approvers": {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "blast_radius": {
-        "properties": {
-         "max_pods_affected": {
-          "maximum": 1000,
-          "minimum": 1,
-          "type": "integer"
-         }
-        },
-        "type": "object"
-       },
-       "catalogue": {
-        "properties": {
-         "sha256": {
-          "const": "a32ad675049bb81acb08c1973d9f02d26c0edbf4dbd79f7a232561ad44e2b6e3"
-         },
-         "version": {
-          "const": "odys.factory.v2.remediation-catalogue.v2"
-         }
-        },
-        "type": "object"
-       },
-       "contract_path": {
-        "description": "optional: the frozen contract file; scientific_sha256 is recomputed and must equal grant.contract_sha256",
-        "type": "string"
-       },
-       "executor_timeout_s": {
-        "maximum": 300,
-        "type": "integer"
-       },
-       "max_request_ttl_s": {
-        "type": "integer"
-       },
-       "min_cover_workloads": {
-        "maximum": 16,
-        "minimum": 2,
-        "type": "integer"
-       },
-       "principals": {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "workload_cover": {
-        "description": "episode_superset: grant.workloads = the target plus non-target episode services (>= min_cover_workloads, sorted) so the granted set does not reveal the fault target; exact: target only (recorded as a disclosure)",
-        "enum": [
-         "episode_superset",
-         "exact"
-        ]
-       }
-      },
-      "required": [
-       "principals",
-       "catalogue",
-       "blast_radius",
-       "max_request_ttl_s",
-       "executor_timeout_s",
-       "approval_required",
-       "workload_cover"
-      ],
-      "type": "object"
-     },
-     "review": {
-      "type": "object"
-     },
-     "schema": {
-      "const": "odys.factory.v2.experiment-remediation-grant-adoption.v1"
-     },
-     "status": {
-      "enum": [
-       "DRAFT",
-       "ADOPTED"
-      ]
-     }
-    },
-    "required": [
-     "schema",
-     "status",
-     "grant",
-     "policy",
-     "delegation",
-     "decision",
-     "content_sha256"
-    ],
-    "type": "object"
-   },
    "OutcomeEvaluation": {
     "description": "Outcome evaluation fields of a measured execution; linked to the independent evaluation (I6 evaluation-result.v1).",
     "properties": {
@@ -660,18 +485,6 @@
         "type": "string"
        }
       },
-      "type": [
-       "object",
-       "null"
-      ]
-     },
-     "evidence_identity_sha256": {
-      "type": [
-       "string",
-       "null"
-      ]
-     },
-     "grant": {
       "type": [
        "object",
        "null"
@@ -712,7 +525,7 @@
   }
  },
  "info": {
-  "description": "Integration contract for the EXTERNAL ODYS Brain (not a Brain). Separate service from the read-only API; loopback/private bind; its own bearer token. A request is a proposal, never authorization: the operator-owned mode (default OBSERVE), the adopted remediation policy, conflict checks and human approvals decide. Dedupe returns the stored response for an idempotency_key, including REJECTED/BLOCKED ones: a retry needs a new decision_id and key. HTTP 200 for every engine disposition; status in the body.",
+  "description": "Integration contract for the EXTERNAL ODYS Brain (not a Brain). Separate service from the read-only API; loopback/private bind; its own bearer token. A request is a proposal, never authorization: the remediation policy (mode auto|observe, tiers, bounds), conflict checks, namespace ownership and, for HIGH actions, an approval bound to the decision hash decide. Only governance submissions execute world actions; this HTTP entry assesses (and escalates). Dedupe returns the stored response for an idempotency_key, including REJECTED/BLOCKED ones: a retry needs a new decision_id and key. HTTP 200 for every engine disposition; status in the body.",
   "title": "ODYS Factory V2 Brain connector",
   "version": "odys.factory.v2.connector-api.v1"
  },
@@ -742,7 +555,6 @@
           "configured": {
            "enum": [
             "OBSERVE",
-            "SHADOW",
             "AUTO_RECOVER"
            ],
            "type": "string"
@@ -753,7 +565,13 @@
            ],
            "type": "string"
           },
-          "executor_enabled": {
+          "executor_bound": {
+           "type": "boolean"
+          },
+          "policy_problems": {
+           "type": "array"
+          },
+          "policy_valid": {
            "type": "boolean"
           }
          },
@@ -781,7 +599,7 @@
          "$ref": "examples/connector_policy.json"
         },
         "schema": {
-         "description": "sanitized adopted policy (no paths, no approver identities)",
+         "description": "the remediation policy (ops/factory/v2/policy/remediation-policy.json, odys.remediation-policy.v1) with its sha256 and HIGH actions",
          "type": "object"
         }
        }

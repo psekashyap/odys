@@ -21,7 +21,7 @@ from v2.connector import engine as eng, schemas  # noqa: E402
 
 
 def _governance_tests():
-    spec = importlib.util.spec_from_file_location('odys_test_v2_governance_fixtures', os.path.join(HERE, 'test_v2_governance.py'))
+    spec = importlib.util.spec_from_file_location('odys_test_governance_fixtures', os.path.join(HERE, 'test_governance.py'))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -37,7 +37,7 @@ def healthy(t):
 
 
 def stage(root, err, service='checkout', start=O - 400, end=O + 700, skip=(), name='stage', extra_series=None, traffic=lambda t: 100,
-          namespace='shop', series_namespace=None):
+          namespace='arena-shop', series_namespace=None):
     """A sealed stage (test fixture) in the collector's shape (export_prom_v3: SUMMARY.json names the exported namespace, every
     series carries its namespace label): request counters of `service` at 5 s, traffic(t) requests per step (100) with error
     ratio err(t). namespace None records none; series_namespace labels the series of another namespace than the stage's."""
@@ -145,7 +145,7 @@ class ExecutedRecovery(tg.LiveBase):
             'a scrape gap inside the post-action window': dict(skip=set(range(int(O + 200), int(O + 260), STEP))),
             'no request series for the target service': dict(service='payments'),
             'a duplicate series contradicts the target counters': dict(extra_series=[
-                {'metric': {'namespace': 'shop', 'service': 'checkout', 'status': '200'}, 'values': [[O - 400, '5'], [O + 700, '1']]}]),
+                {'metric': {'namespace': 'arena-shop', 'service': 'checkout', 'status': '200'}, 'values': [[O - 400, '5'], [O + 700, '1']]}]),
             'no requests in part of the post-action window (fresh scrapes, unmeasured windows, still failing)': dict(
                 err=incident_until(O + 10_000), traffic=lambda t: 0 if O + 200 <= t < O + 300 else 100),
             'the target series vanish after a brief recovery (a stale, mostly unmeasured post-action window)': dict(
@@ -237,7 +237,7 @@ class ExecutedRecovery(tg.LiveBase):
 
     def test_a_target_without_a_workload_service_is_inconclusive(self):
         g, d, v, c = self.executed()
-        idn = dict(er.receipt(g, d, v, c), target={'namespace': 'shop', 'dependency': 'redis'})
+        idn = dict(er.receipt(g, d, v, c), target={'namespace': 'arena-shop', 'dependency': 'redis'})
         r = er.evaluate(idn, stage(self.d, incident_until(O + 105)), O + 700)
         self.assertEqual((r['status'], r['outcome']), ('MEASURED', 'INCONCLUSIVE'))
         self.assertIn('workload', r['reasons'][-1])

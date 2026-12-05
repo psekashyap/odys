@@ -191,7 +191,7 @@ class ExecutedEpisodes(tg.LiveBase):
         self.assertEqual(e['execution']['state'], 'EXECUTED')
         ev = e['evaluation']
         self.assertEqual((ev['eval_sha256'], ev['measurement_sha256']), (self.eval_rec['content_sha256'], self.rec['content_sha256']))
-        self.assertEqual((ev['outcome'], ev['attribution']), ('RECOVERED', 'NOT_ESTABLISHED_NO_COUNTERFACTUAL'))
+        self.assertEqual((ev['outcome'], ev['attribution']), ('RECOVERED', 'UNDETERMINED_NO_TRUTH'))
         self.assertIs(ev['brain_credited_for_recovery'], False)
 
     def test_an_evaluation_that_is_not_of_this_execution_is_refused(self):

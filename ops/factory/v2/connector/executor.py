@@ -1,16 +1,20 @@
-"""Bounded remediation executors and the read-only cluster view the engine assesses against.
+"""The one remediation executor of ODYS and the read-only cluster view the engine assesses against.
 
-An Executor runs exactly one planned op. Ops are built by the engine from the adopted policy, never from Brain text:
+An Executor runs exactly one planned op. Ops are built by the engine from the remediation policy, never from Brain text:
   rollout_restart {kind, name, namespace} | scale {kind, name, namespace, replicas, current_replicas}
   rollout_undo {name, namespace, to_revision?} | annotate {kind, name, namespace, key, value|None (=remove)}
+  pg_terminate {namespace, dependency, pod, container, user, database}: pg_terminate_backend for every session of that database
+      on the world's PostgreSQL pod except the executor's own (pid <> pg_backend_pid());
   escalate {severity, summary, target}  -- an escalation record + a notify line; no cluster call, same for every executor.
-KubectlRemediationExecutor is the only cluster writer of this path: explicit --context, a fixed verb allowlist, every token
-re-validated, a per-op timeout, never a retry, and only the operator-pinned kubectl and kubeconfig bytes on the request's own
-target (read_pinned, target_problem). It never touches an arena experiment namespace EXCEPT an arena-ep-* world
-namespace for which the engine hands it the verifying ADOPTED experiment-remediation-grant.v1 that names that namespace, the exact
-workload and an executable catalogue-v2 verb (rollout_undo only; restart is observe_only and is refused here too). It is NEVER
-constructed by tests and only built by the engine when the operator config enables it (engine.executor_from_config) and the
-effective mode is AUTO_RECOVER.
+Every cluster op (ported from arena/internal/remediation, which this replaces):
+  - acts only in an ODYS world namespace (arena-*, policy.WORLD_NS_RE) that exists, is not being deleted and carries both
+    ownership labels, read live right before the action (policy.ownership_problems; remediation/kubectl.go KubectlExecutor.Run);
+  - is preceded by a durable, write-once PRE-INTERVENTION.json in the intervention audit and followed by its
+    INTERVENTION-OUTCOME.json bound to it by sha256; an audit that cannot be written refuses the action (InterventionAudit;
+    arena-gate intervention_audit.go and remediation/audit.go).
+KubectlRemediationExecutor is the only cluster writer: explicit --context, a fixed verb allowlist, every token re-validated, a
+per-op timeout, never a retry, and only the kubectl and kubeconfig bytes pinned by sha256 in the connector config (read_pinned)
+on the request's own target (target_problem).
 """
 import hashlib
 import json
@@ -23,33 +27,45 @@ import tempfile
 import time
 
 from .. import common
-from . import grant as grant_mod, policy as pol, schemas
+from . import policy as pol, schemas
 
 KUBECTL_VERBS = {'rollout_restart': ('rollout', 'restart'), 'scale': ('scale',), 'rollout_undo': ('rollout', 'undo'),
-                 'annotate': ('annotate',)}
+                 'annotate': ('annotate',), 'pg_terminate': ('exec',)}
 ANN_KEY_RE = re.compile(r'[a-z0-9.-]{1,63}/[a-z0-9-]{1,63}')
+PRE_INTERVENTION, INTERVENTION_OUTCOME = 'PRE-INTERVENTION.json', 'INTERVENTION-OUTCOME.json'
+PRE_SCHEMA, OUTCOME_SCHEMA = 'odys.pre-intervention.v1', 'odys.intervention-outcome.v1'
+AUDIT_UNWRITABLE = 'INTERVENTION_AUDIT_UNWRITABLE'
 
 
 class ExecutorRefused(RuntimeError):
     pass
 
 
-def check_op(op, grant=None, now=None, lifecycle_state=None):
-    """Refuse any op outside the allowlist or with an invalid token (defense in depth; the engine already validated). An arena-ep-*
-    namespace passes only with a grant record for which grant.op_problems(grant, op, now, lifecycle_state) == [] (time window
-    and granted lifecycle state included); every other reserved namespace is refused whatever is passed."""
+def pg_terminate_sql(database):
+    """The one statement pg_terminate runs: every other session of `database`, never the executor's own."""
+    if not pol.PG_IDENT_RE.fullmatch(str(database)):
+        raise ExecutorRefused('database name refused')
+    return ("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = '%s' AND pid <> pg_backend_pid()"
+            % database)
+
+
+def check_op(op):
+    """Refuse any op outside the allowlist, outside an ODYS world namespace or with an invalid token (defense in depth; the
+    engine already validated)."""
     o = op.get('op')
     if o == 'escalate':
         return
     if o not in KUBECTL_VERBS:
         raise ExecutorRefused('op %r is not allowlisted' % (o,))
     ns = op.get('namespace')
-    granted = grant is not None and grant_mod.EPISODE_NS_RE.fullmatch(str(ns)) and \
-        not grant_mod.op_problems(grant, op, time.time() if now is None else now, lifecycle_state)
-    if not schemas.DNS_RE.fullmatch(str(ns)) or (pol.RESERVED_NS_RE.fullmatch(str(ns)) and not granted):
-        raise ExecutorRefused('namespace %r refused' % (ns,))
-    if grant is not None and not granted:
-        raise ExecutorRefused('the grant does not cover this op')
+    if not schemas.DNS_RE.fullmatch(str(ns)) or not pol.WORLD_NS_RE.fullmatch(str(ns)):
+        raise ExecutorRefused('namespace %r refused: not an ODYS world namespace' % (ns,))
+    if o == 'pg_terminate':
+        if not schemas.DNS_RE.fullmatch(str(op.get('pod'))) or not pol.PG_IDENT_RE.fullmatch(str(op.get('user'))) \
+                or not schemas.DNS_RE.fullmatch(str(op.get('container'))):
+            raise ExecutorRefused('pg_terminate target refused')
+        pg_terminate_sql(op.get('database'))
+        return
     if not schemas.DNS_RE.fullmatch(str(op.get('name'))) or op.get('kind', 'deployment') not in schemas.WORKLOAD_KINDS:
         raise ExecutorRefused('workload refused')
     if o == 'scale' and not all(isinstance(op.get(k), int) and not isinstance(op.get(k), bool) and 0 <= op[k] <= 1000
@@ -62,19 +78,101 @@ def check_op(op, grant=None, now=None, lifecycle_state=None):
         raise ExecutorRefused('to_revision refused')
 
 
+def _nested(path, base):
+    return path == base or path.startswith(base.rstrip(os.sep) + os.sep)
+
+
+class InterventionAudit:
+    """The intervention audit (ported from arena-gate intervention_audit.go): <root>/<decision>/PRE-INTERVENTION.json written,
+    fsynced and made read-only BEFORE the action, INTERVENTION-OUTCOME.json after it (succeeded, failed or interrupted), each
+    written once and bound by sha256. The root is an absolute directory of this user that no one else can write and that lies
+    apart from every directory the Brain reads (`apart`). One directory per decision, never reused."""
+
+    def __init__(self, root, apart=()):
+        if not (isinstance(root, str) and os.path.isabs(root)):
+            raise ExecutorRefused('the intervention audit root must be an absolute path')
+        os.makedirs(root, mode=0o700, exist_ok=True)
+        st = os.lstat(root)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o022:
+            raise ExecutorRefused('the intervention audit root must be a directory of this user without group/world write')
+        real = os.path.realpath(root)
+        for other in apart:
+            ro = os.path.realpath(other)
+            if _nested(real, ro) or _nested(ro, real):
+                raise ExecutorRefused('the intervention audit overlaps a directory the Brain reads')
+        self.root = real
+
+    def _dir(self, decision_id):
+        name = re.sub(r'[^A-Za-z0-9._-]', '_', str(decision_id))
+        if name in ('', '.', '..'):
+            raise ExecutorRefused('decision id is not a path element')
+        return os.path.join(self.root, name)
+
+    def before(self, decision_id, record):
+        d = self._dir(decision_id)
+        try:
+            os.mkdir(d, 0o700)  # one directory per decision, never shared or reused
+            return self._write(d, PRE_INTERVENTION, dict(record, schema=PRE_SCHEMA, decision_id=decision_id))
+        except OSError as e:
+            raise ExecutorRefused('%s: %s' % (AUDIT_UNWRITABLE, type(e).__name__))
+
+    def after(self, decision_id, pre_sha256, record):
+        return self._write(self._dir(decision_id), INTERVENTION_OUTCOME,
+                           dict(record, schema=OUTCOME_SCHEMA, decision_id=decision_id, pre_intervention_sha256=pre_sha256))
+
+    @staticmethod
+    def _write(d, name, obj):
+        raw = (json.dumps(obj, indent=1, sort_keys=True) + '\n').encode()
+        p = os.path.join(d, name)
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            os.write(fd, raw)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.chmod(p, 0o444)
+        dfd = os.open(d, os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+        return hashlib.sha256(raw).hexdigest()
+
+
 class Executor:
     name = 'abstract'
 
     def __init__(self, escalation_dir, clock=time.time):
         self.escalation_dir, self.clock = escalation_dir, clock
 
-    def execute(self, op, decision_id, timeout_s, grant=None, lifecycle_state=None, target=None):
-        check_op(op, grant, self.clock(), lifecycle_state)
+    def execute(self, op, decision_id, timeout_s, target=None, namespace_view=None, audit=None, authority=None):
+        """Run one op. A cluster op needs `namespace_view` (ns -> {exists, labels, deleting}, read now) and `audit`
+        (InterventionAudit); without either it is refused before anything runs."""
+        check_op(op)
         t0 = time.time()
         if op['op'] == 'escalate':
             rec = self._escalate(op, decision_id)
         else:
-            rec = self._run(op, timeout_s, grant, lifecycle_state, target)
+            if namespace_view is None or audit is None:
+                raise ExecutorRefused('a cluster op needs the live namespace ownership check and the intervention audit')
+            try:
+                view = namespace_view(op['namespace'])
+            except Exception as e:  # noqa: BLE001 - an unreadable namespace refuses (fail closed)
+                raise ExecutorRefused('namespace %s could not be read (%s)' % (op['namespace'], type(e).__name__))
+            why = pol.ownership_problems(op['namespace'], view)
+            if why:
+                raise ExecutorRefused('; '.join(why))
+            pre = audit.before(decision_id, {'op': op, 'target': target, 'authority': authority, 'recorded_at': schemas.iso(t0)})
+            rec, interrupted = None, True
+            try:
+                rec = self._run(op, timeout_s, target)
+                interrupted = False
+            finally:
+                outcome = 'SUCCEEDED' if rec and rec.get('ok') else 'INTERRUPTED' if interrupted else 'FAILED'
+                body = dict(rec or {})
+                rec = dict(body, intervention_audit={'pre_intervention_sha256': pre, 'outcome_sha256': audit.after(
+                    decision_id, pre, {'op': op['op'], 'started_at': schemas.iso(t0), 'finished_at': schemas.iso(time.time()),
+                                       'outcome': outcome, 'record': body, 'interrupted': interrupted})})
         rec.update(executor=self.name, op=op['op'], started_at=schemas.iso(t0), finished_at=schemas.iso(time.time()))
         return rec
 
@@ -92,7 +190,7 @@ class Executor:
                                 'sha256': sha}, sort_keys=True) + '\n')
         return {'ok': True, 'rc': 0, 'timed_out': False, 'record_sha256': sha}
 
-    def _run(self, op, timeout_s, grant=None, lifecycle_state=None, target=None):
+    def _run(self, op, timeout_s, target=None):
         raise NotImplementedError
 
 
@@ -104,7 +202,7 @@ class FakeExecutor(Executor):
         super().__init__(escalation_dir, clock)
         self.ops, self.fail, self.timeout = [], fail, timeout
 
-    def _run(self, op, timeout_s, grant=None, lifecycle_state=None, target=None):
+    def _run(self, op, timeout_s, target=None):
         self.ops.append(dict(op))
         if self.timeout:
             return {'ok': False, 'rc': None, 'timed_out': True}
@@ -112,12 +210,17 @@ class FakeExecutor(Executor):
 
 
 def target_problem(op, target):
-    """Why `op` is not an action on the request's own target workload (namespace, kind, name), or None. rollout_undo acts on a
-    Deployment only."""
-    w = (target or {}).get('workload') if isinstance(target, dict) else None
+    """Why `op` is not an action on the request's own target (namespace and workload; for pg_terminate the namespace and the
+    PostgreSQL dependency), or None."""
+    if not isinstance(target, dict) or op.get('namespace') != target.get('namespace'):
+        return 'the op is not in the request target namespace'
+    if op.get('op') == 'pg_terminate':
+        return None if target.get('dependency') and op.get('dependency') == target['dependency'] else \
+            'the op is not on the request target dependency'
+    w = target.get('workload')
     if not isinstance(w, dict):
         return 'the request names no target workload'
-    if (op.get('namespace'), op.get('kind', 'deployment'), op.get('name')) != (target.get('namespace'), w.get('kind'), w.get('name')):
+    if (op.get('kind', 'deployment'), op.get('name')) != (w.get('kind'), w.get('name')):
         return 'the op is not on the request target %s/%s/%s' % (target.get('namespace'), w.get('kind'), w.get('name'))
     return None
 
@@ -146,7 +249,7 @@ def read_pinned(path, sha256, what, exec_bit=False):
         os.close(fd)
     raw = b''.join(chunks)
     if hashlib.sha256(raw).hexdigest() != sha256:
-        raise ExecutorRefused('the %s is not the operator-pinned bytes' % what)
+        raise ExecutorRefused('the %s is not the pinned bytes' % what)
     return raw
 
 
@@ -194,10 +297,10 @@ class KubectlRemediationExecutor(Executor):
         self.context, self.kubectl, self.kubeconfig = context, kubectl, kubeconfig
         self.kubectl_sha256, self.kubeconfig_sha256 = kubectl_sha256, kubeconfig_sha256
 
-    def argv(self, op, timeout_s, grant=None, lifecycle_state=None):
-        check_op(op, grant, self.clock(), lifecycle_state)
+    def argv(self, op, timeout_s):
+        check_op(op)
         o, ns = op['op'], op['namespace']
-        ref = '%s/%s' % (op.get('kind', 'deployment'), op['name'])
+        ref = '%s/%s' % (op.get('kind', 'deployment'), op.get('name'))
         args = list(KUBECTL_VERBS[o])
         if o == 'rollout_restart':
             args += [ref]
@@ -207,16 +310,19 @@ class KubectlRemediationExecutor(Executor):
             args += ['deployment/%s' % op['name']] + (['--to-revision=%d' % op['to_revision']] if op.get('to_revision') else [])
         elif o == 'annotate':
             args += [ref, '--overwrite', ('%s=%s' % (op['key'], op['value'])) if op['value'] is not None else op['key'] + '-']
+        elif o == 'pg_terminate':
+            args += [op['pod'], '-c', op['container'], '--', 'psql', '-U', op['user'], '-d', op['database'], '-At', '-c',
+                     pg_terminate_sql(op['database'])]
         cmd = [self.kubectl, '--context', self.context] + (['--kubeconfig', self.kubeconfig] if self.kubeconfig else [])
         return cmd + ['--request-timeout=%ds' % timeout_s, '-n', ns] + args
 
-    def _run(self, op, timeout_s, grant=None, lifecycle_state=None, target=None):
+    def _run(self, op, timeout_s, target=None):
         if not (self.kubectl_sha256 and self.kubeconfig_sha256 and self.kubeconfig):
             raise ExecutorRefused('the kubectl executor is not bound to pinned kubectl and kubeconfig bytes')
         why = target_problem(op, target)
         if why:
             raise ExecutorRefused(why)
-        cmd = self.argv(op, timeout_s, grant, lifecycle_state)
+        cmd = self.argv(op, timeout_s)
         exe = read_pinned(self.kubectl, self.kubectl_sha256, 'kubectl executable')
         kc = read_pinned(self.kubeconfig, self.kubeconfig_sha256, 'kubeconfig')
         refs = kubeconfig_external_refs(kc)

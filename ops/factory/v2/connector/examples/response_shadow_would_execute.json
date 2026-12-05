@@ -2,30 +2,30 @@
  "audit": {
   "checks": {
    "seq": 2,
-   "sha256": "01f8357b38ab70f3a5716cb0c02f32285ab4a14193253dd8deb7a84f03cd0d6b"
+   "sha256": "6aab7d1e0ee5536826815ab5253bd6c7ec51637b02a2b4b7bde88e72bbe78dd0"
   },
   "decision": {
    "seq": 3,
-   "sha256": "e1811e8bc8288a0d272059e6a4672d9148e094d38114983a1ede35c9ee592f8e"
+   "sha256": "e52e999f5fc49499fa6d0851d206030178c247f1cb3bb29592e9fcd7b1f56b71"
   },
   "request": {
    "seq": 1,
-   "sha256": "a4f3a503247a6ee17a46598f69883ad889df0d034094949b282c57456c97a531"
+   "sha256": "7acb3848ddb0d36b8f3c91c45c16da72e279dfb5fd6d394a6ab0a5c910fb1d65"
   },
   "response": {
    "seq": 4,
-   "sha256": "2c23559277877646a885391a755a36dbb5dfbe21b3cd83682fa0939ae3913da3"
+   "sha256": "e074c8f71f11692ef5043dee2d1aa1a255b1090e688d356156455754b18bf6cc"
   }
  },
  "checks": [
   {
-   "check": "POLICY_ADOPTED",
+   "check": "POLICY_VALID",
    "class": "BLOCK",
    "detail": "ok",
    "ok": true
   },
   {
-   "check": "PRINCIPAL_ALLOWED",
+   "check": "ACTION_ALLOWED",
    "class": "REJECT",
    "detail": "ok",
    "ok": true
@@ -37,14 +37,20 @@
    "ok": true
   },
   {
-   "check": "NAMESPACE_ALLOWED",
+   "check": "WORLD_NAMESPACE",
    "class": "REJECT",
    "detail": "ok",
    "ok": true
   },
   {
-   "check": "ACTION_ALLOWED",
-   "class": "REJECT",
+   "check": "EFFECT_OBSERVED",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "ONE_ACTION_PER_EPISODE",
+   "class": "BLOCK",
    "detail": "ok",
    "ok": true
   },
@@ -61,9 +67,9 @@
    "ok": true
   },
   {
-   "check": "NOT_AN_EXPERIMENT_NAMESPACE",
+   "check": "FACTORY_WRITER_LOCK_FREE",
    "class": "BLOCK",
-   "detail": "ok",
+   "detail": "free",
    "ok": true
   },
   {
@@ -73,13 +79,25 @@
    "ok": true
   },
   {
+   "check": "NAMESPACE_OWNED",
+   "class": "BLOCK",
+   "detail": "ok",
+   "ok": true
+  },
+  {
+   "check": "TARGET_IS_WORKLOAD",
+   "class": "REJECT",
+   "detail": "ok",
+   "ok": true
+  },
+  {
    "check": "TARGET_STATE_READ",
    "class": "BLOCK",
    "detail": "ok",
    "ok": true
   },
   {
-   "check": "PARAMS_WITHIN_RULE",
+   "check": "PARAMS_WITHIN_POLICY",
    "class": "REJECT",
    "detail": "ok",
    "ok": true
@@ -95,32 +113,15 @@
    "class": "BLOCK",
    "detail": "ok",
    "ok": true
-  },
-  {
-   "check": "BUDGET_GLOBAL",
-   "class": "BLOCK",
-   "detail": "ok",
-   "ok": true
-  },
-  {
-   "check": "BUDGET_PER_SERVICE",
-   "class": "BLOCK",
-   "detail": "ok",
-   "ok": true
-  },
-  {
-   "check": "COOLDOWN",
-   "class": "BLOCK",
-   "detail": "ok",
-   "ok": true
   }
  ],
  "decided_at": "2026-11-03T00:00:10Z",
+ "decision_hash": "63593fc37bcaea1808ade73d8ff45e531264e121c51575c2225f9aee8ad4f719",
  "decision_id": "dec-0001",
  "evidence_refs": [
   {
    "kind": "brain_evidence",
-   "ref": "odys-api:/api/v1/factory/experiments/x-abc123/telemetry"
+   "ref": "odys-api:/api/v1/factory/experiments/ep-abc123/telemetry"
   }
  ],
  "execution_record": null,
@@ -129,20 +130,16 @@
  "idempotency_key": "idem-0001",
  "mode": {
   "config_problems": [],
-  "configured": "SHADOW",
+  "configured": "AUTO_RECOVER",
   "effective": "SHADOW",
-  "requested": "AUTO_RECOVER"
+  "requested": "SHADOW"
  },
+ "outcome_evaluation": null,
  "policy": {
-  "content_sha256": "5b43e94db5a5e77ceeb79c9cfb70904e249025908e120997bfa1150a03f346d6",
-  "policy_id": "test-pol",
-  "version": 1
+  "sha256": "48645546c48cd340ea14bf423b5bb305a7c41ccd69a9cb254dd7ef7b635bb9bb",
+  "tier": "LOW"
  },
  "reasons": [
-  {
-   "code": "MODE_RAISE_REFUSED",
-   "detail": "a request can only lower the operator mode SHADOW"
-  },
   {
    "code": "MODE_SHADOW",
    "detail": "assessed and recorded; never executed in SHADOW"
@@ -150,7 +147,7 @@
  ],
  "received_at": "2026-11-03T00:00:10Z",
  "recovery_measurement_ref": null,
- "request_sha256": "b9f7e2d6ccabcb6cc2467e9d8abe57a8f84cfb9abdaba33129ee09c1cc725241",
+ "request_sha256": "fdd6b20717d947782c554372fff6c62eeb687aaaa8f4186160c242b2bb134bc1",
  "schema": "odys.factory.v2.brain-response.v1",
  "status": "ACCEPTED",
  "would_execute": true

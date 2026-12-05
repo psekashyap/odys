@@ -1,96 +1,145 @@
 {
- "adopted": true,
- "approval_required": [
-  "rollback",
-  "load_shed"
- ],
- "blast_radius": {
-  "max_capacity_reduction_fraction": 0.5,
-  "max_pods_affected": 4
- },
- "budgets": {
-  "global": {
-   "max": 5,
-   "window_s": 3600
-  },
-  "per_service": {
-   "max": 2,
-   "window_s": 3600
-  }
- },
- "content_sha256": "5b43e94db5a5e77ceeb79c9cfb70904e249025908e120997bfa1150a03f346d6",
- "cooldowns": {
-  "global_s": 0,
-  "per_target_s": 300
- },
- "max_ttl_s": 900,
- "namespaces_allowed": [
-  "shop"
- ],
- "policy_id": "test-pol",
- "rules": [
-  {
-   "actions": [
-    "restart",
-    "scale",
-    "rollback",
-    "load_shed"
-   ],
-   "load_shed": {
-    "max_duration_s": 600,
-    "max_level_pct": 50,
-    "mechanism": "annotate"
+ "actions": {
+  "escalate": {
+   "blast_radius": {
+    "max_pods": 0
    },
-   "rule_id": "checkout",
-   "scale": {
-    "max_replicas": 4,
+   "cooldown_s": 0,
+   "required_evidence": [],
+   "tier": "LOW",
+   "token_bucket": {
+    "capacity": 10,
+    "refill_interval_s": 60,
+    "refill_tokens": 1
+   },
+   "ttl_s": 300
+  },
+  "load_shed": {
+   "blast_radius": {
+    "max_pods": 0
+   },
+   "bounds": {
+    "annotation_key": "odys.io/load-shed-pct",
+    "max_duration_s": 600,
+    "max_level_pct": 50
+   },
+   "cooldown_s": 1800,
+   "required_evidence": [
+    "effect_observed",
+    "namespace_owned"
+   ],
+   "tier": "HIGH",
+   "token_bucket": {
+    "capacity": 1,
+    "refill_interval_s": 1800,
+    "refill_tokens": 1
+   },
+   "ttl_s": 600
+  },
+  "restart": {
+   "blast_radius": {
+    "max_pods": 3
+   },
+   "cooldown_s": 600,
+   "required_evidence": [
+    "effect_observed",
+    "namespace_owned",
+    "no_rollout_in_progress"
+   ],
+   "tier": "LOW",
+   "token_bucket": {
+    "capacity": 2,
+    "refill_interval_s": 900,
+    "refill_tokens": 1
+   },
+   "ttl_s": 300
+  },
+  "rollback": {
+   "blast_radius": {
+    "max_pods": 3
+   },
+   "cooldown_s": 1800,
+   "required_evidence": [
+    "effect_observed",
+    "namespace_owned",
+    "no_rollout_in_progress"
+   ],
+   "tier": "HIGH",
+   "token_bucket": {
+    "capacity": 1,
+    "refill_interval_s": 1800,
+    "refill_tokens": 1
+   },
+   "ttl_s": 900
+  },
+  "scale": {
+   "blast_radius": {
+    "max_pods": 2
+   },
+   "bounds": {
+    "max_replicas": 5,
     "max_step": 2,
     "min_replicas": 1
    },
-   "selector": {
-    "kind": "deployment",
-    "name": "checkout",
-    "namespace": "shop"
-   }
-  },
-  {
-   "actions": [
-    "restart",
-    "load_shed"
+   "cooldown_s": 600,
+   "required_evidence": [
+    "effect_observed",
+    "namespace_owned",
+    "no_rollout_in_progress",
+    "capacity_headroom"
    ],
-   "load_shed": {
-    "max_duration_s": 60,
-    "max_level_pct": 50,
-    "mechanism": "gate_scale"
+   "tier": "LOW",
+   "token_bucket": {
+    "capacity": 2,
+    "refill_interval_s": 900,
+    "refill_tokens": 1
    },
-   "rule_id": "cart",
-   "selector": {
-    "kind": "deployment",
-    "name": "cart",
-    "namespace": "shop"
-   }
+   "ttl_s": 300
   },
-  {
-   "actions": [
-    "restart"
+  "terminate_db_connections": {
+   "blast_radius": {
+    "max_pods": 1
+   },
+   "cooldown_s": 1800,
+   "required_evidence": [
+    "effect_observed",
+    "namespace_owned"
    ],
-   "rule_id": "big",
-   "selector": {
-    "kind": "deployment",
-    "name": "big",
-    "namespace": "shop"
-   }
-  },
-  {
-   "actions": [
-    "escalate"
-   ],
-   "rule_id": "redis",
-   "selector": {
-    "dependency": "redis",
-    "namespace": "shop"
-   }
+   "tier": "HIGH",
+   "token_bucket": {
+    "capacity": 1,
+    "refill_interval_s": 1800,
+    "refill_tokens": 1
+   },
+   "ttl_s": 600
   }
+ },
+ "approve_high": "manual",
+ "global": {
+  "blast_radius": {
+   "max_pods": 6,
+   "max_services": 3,
+   "window_s": 3600
+  },
+  "clock_skew_s": 60,
+  "cooldown_s": 120,
+  "decision_ttl_s": 600,
+  "dedup_window_s": 1800,
+  "executor_timeout_s": 60,
+  "max_actions_per_episode": 1,
+  "min_effect_observed_s": 30,
+  "token_bucket": {
+   "capacity": 6,
+   "refill_interval_s": 600,
+   "refill_tokens": 1
+  }
+ },
+ "high_actions": [
+  "load_shed",
+  "rollback",
+  "terminate_db_connections"
  ],
- "version": 1
+ "mode": "auto",
+ "schema": "odys.remediation-policy.v1",
+ "sha256": "48645546c48cd340ea14bf423b5bb305a7c41ccd69a9cb254dd7ef7b635bb9bb"
 }

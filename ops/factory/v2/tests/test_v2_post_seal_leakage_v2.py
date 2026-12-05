@@ -20,7 +20,7 @@ from v2 import decision_eval_seq as v1, decision_eval_seq_5s as s5, post_seal_le
 import test_v2_decision_eval as tde  # noqa: E402
 import test_v2_decision_eval_sequence as tds  # noqa: E402
 import test_v2_decision_eval_seq_5s as t5  # noqa: E402
-import test_v2_governance_sequence as tgs  # noqa: E402
+import test_governance_sequence as tgs  # noqa: E402
 
 START = tds.START
 SEC_A = '2026-11-14T10:10:44'

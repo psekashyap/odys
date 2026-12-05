@@ -27,7 +27,7 @@ from v2 import baseline_observer as bo, brain_scorecard as bs, common, decision_
 from v2 import decision_eval_seq as v1, decision_eval_seq_5s as s5  # noqa: E402
 import test_v2_decision_eval as tde  # noqa: E402
 import test_v2_decision_eval_sequence as tds  # noqa: E402
-import test_v2_governance_sequence as tgs  # noqa: E402
+import test_governance_sequence as tgs  # noqa: E402
 
 oc = gv.oc
 REPO = gv.REPO

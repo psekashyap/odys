@@ -62,7 +62,7 @@ class ExecutedEvaluation(tr.tg.LiveBase):
         self.assertEqual(e['compliance']['verdict'], 'EXECUTED_UNDER_GOVERNED_AUTHORITY', e['compliance'])
         self.assertEqual((e['outcome']['outcome'], e['outcome']['time_to_recovery_s']), ('RECOVERED', r['recovery']['value']))
         self.assertTrue(e['attribution']['recovery_followed_action'])
-        self.assertEqual(e['attribution']['verdict'], 'NOT_ESTABLISHED_NO_COUNTERFACTUAL')
+        self.assertEqual(e['attribution']['verdict'], 'UNDETERMINED_NO_TRUTH')  # a world namespace without its truth
         self.assertIs(e['attribution']['brain_credited_for_recovery'], False)
         self.assertEqual(e['appropriateness']['verdict'], 'UNVERIFIED_NO_TRUTH')
         self.assertEqual(e['bindings'], {'decision_sha256': d['seal']['content_sha256'], 'verdict_ledger': v['ledger'],
@@ -299,16 +299,17 @@ class OperatorOutcome(tr.tg.LiveBase):
 
     def test_a_decision_that_was_never_executed_has_nothing_to_measure(self):
         d, t = tr.tg.live_pair()
-        g = self.live_gov(factory=eng.executor_from_config)  # the product binding: LIVE_EXECUTION_CLOSED, nothing runs
-        with self.assertRaisesRegex(gv.GovernanceRefused, 'LIVE_EXECUTION_CLOSED'):
-            g.govern(d, trace=t, live_dir=tr.tg.obs(d))
+        os.makedirs(os.path.join(self.op, 'factory-store'))
+        tr.tg.tc.wt(os.path.join(self.op, 'factory-store', 'STOP'), 'stop\n')  # the connector refuses: nothing runs
+        g = self.live_gov()
+        self.assertFalse(g.govern(d, trace=t, live_dir=tr.tg.obs(d))['connector']['executed'])
         g.close()
         rc, out = self.outcome(g, d, tr.stage(self.d, tr.incident_until(O + 105)), O + 700)
         self.assertEqual((rc, out), (3, None))
         argv = self.argv  # the same refusal from the operator's command line (governance.py started as a script)
         p = subprocess.run([sys.executable, '-I', '-B', tr.tg.GOV_PY] + argv, capture_output=True, text=True, timeout=60)
         self.assertEqual((p.returncode, p.stdout), (3, ''), p.stderr)
-        self.assertIn('no single connector record', p.stderr)
+        self.assertIn('never executed', p.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.d, 'eval')))
         self.assertFalse(os.path.exists(os.path.join(g.state_dir, er.RECORDS)))
 
@@ -354,7 +355,7 @@ class LiveOperationRecords(tr.tg.LiveBase):
                          (d['decision_id'], d['seal']['content_sha256'], v['action']['kind']))
         gov = r['governance']
         self.assertEqual((gov['verdict_sha256'], gov['ledger'], gov['result'], gov['effective_mode'], gov['authorized_by']),
-                         (v['content_sha256'], v['ledger'], 'ALLOWED', gv.LIVE_MODE, la['authorized_by']))
+                         (v['content_sha256'], v['ledger'], 'ALLOWED', gv.LIVE_MODE, 'remediation policy (LOW tier, automatic)'))
         self.assertEqual(gov['live_authority_sha256'], common.sha256_obj(la))
         x = r['execution']
         self.assertEqual((x['state'], x['executed'], x['execution_receipt_sha256'], x['reconciled']),
@@ -402,16 +403,17 @@ class LiveOperationRecords(tr.tg.LiveBase):
 
     def test_a_refused_submission_is_shown_as_refused_and_never_measured(self):
         d, t = tr.tg.live_pair()
-        b = gv.operator_binding(os.path.join(self.op, 'state'), self.cfg_path, common.sha256_file(self.cfg_path))
-        b.executor_factory = None  # the Engine's default (real) executor: LIVE_EXECUTION_CLOSED
-        g = gv.Governor(os.path.join(self.d, 'state-closed'), self.live_gov().cfg, clock=self.clock, connector=b)
-        self.govs.append(g)
-        with self.assertRaisesRegex(gv.GovernanceRefused, 'LIVE_EXECUTION_CLOSED'):
-            g.govern(d, trace=t, live_dir=tr.tg.obs(d))
+        g = self.live_gov()
+        other = eng.Engine(os.path.join(self.op, 'state'), self.cfg_path, cluster=self.cluster, clock=self.clock, env={})
+        try:  # another connector writer holds the state: the submission is refused (single writer)
+            with self.assertRaisesRegex(gv.GovernanceRefused, 'single writer'):
+                g.govern(d, trace=t, live_dir=tr.tg.obs(d))
+        finally:
+            other.close()
         [r] = gv.live_operations(g.state_dir)
         self.assertEqual((r['execution']['state'], r['execution']['executed'], r['outcome']['state'], r['attribution']['status']),
                          ('REFUSED', False, 'NOT_APPLICABLE', 'NOT_APPLICABLE_NOT_EXECUTED'))
-        self.assertTrue(any('LIVE_EXECUTION_CLOSED' in why for why in r['execution']['problems']))
+        self.assertTrue(any('single writer' in why for why in r['execution']['problems']))
 
     def test_the_operations_command_writes_records_bound_to_their_log(self):
         g, d, v, c = self.executed()

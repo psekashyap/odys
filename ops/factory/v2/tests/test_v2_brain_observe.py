@@ -321,7 +321,7 @@ class TestConnectorReplay(Base):
         self.assertEqual(s['response']['mode']['effective'], 'SHADOW')
         self.assertIs(s['response']['would_execute'], False)
         self.assertEqual(s['response']['final_outcome'], 'SHADOW_WOULD_NOT_EXECUTE')
-        self.assertIn('NOT_AN_EXPERIMENT_NAMESPACE', [r['code'] for r in s['response']['reasons']])
+        self.assertIn('NAMESPACE_OWNED', [r['code'] for r in s['response']['reasons']])
         self.assertIn('DECISION', s['audit_kinds'])
         for c in (o, s):
             self.assertTrue(c['audit_ok'])

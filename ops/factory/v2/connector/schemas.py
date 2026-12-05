@@ -1,7 +1,7 @@
 """Versioned external-Brain contract: odys.factory.v2.brain-request.v1 / brain-response.v1 (strict, bounded; stdlib only).
 
 A request is a structured PROPOSAL from an external ODYS Brain. It never authorizes anything by itself: the engine decides under
-the operator-owned mode, the adopted remediation policy and the conflict checks. Unknown keys, wrong types, oversize values and
+the remediation policy (policy.py: mode, tiers, limits), the approvals of HIGH actions and the conflict checks. Unknown keys, wrong types, oversize values and
 out-of-range numbers are refused with every problem listed (no partial acceptance).
 """
 import calendar
@@ -13,7 +13,7 @@ from .. import common
 REQUEST_SCHEMA = common.schema('brain-request')
 RESPONSE_SCHEMA = common.schema('brain-response')
 MODES = ('OBSERVE', 'SHADOW', 'AUTO_RECOVER')  # ordered: a request can only LOWER the configured mode
-ACTIONS = ('restart', 'scale', 'rollback', 'load_shed', 'escalate')
+ACTIONS = ('restart', 'scale', 'rollback', 'load_shed', 'escalate', 'terminate_db_connections')
 STATUSES = ('ACCEPTED', 'REJECTED', 'BLOCKED', 'EXPIRED', 'COMPLETED')
 OUTCOMES = ('RECORDED_OBSERVE_ONLY', 'SHADOW_WOULD_EXECUTE', 'SHADOW_WOULD_NOT_EXECUTE', 'NOT_EXECUTED', 'PENDING_MEASUREMENT',
             'RECOVERED', 'NOT_RECOVERED', 'INCONCLUSIVE', 'EXECUTION_FAILED', 'EXECUTION_TIMEOUT', 'EXECUTION_INDETERMINATE')
@@ -39,6 +39,7 @@ PARAMS = {  # action -> {param: (type, lo, hi, required)}
     'rollback': {'to_revision': (int, 1, 1 << 30, False)},
     'load_shed': {'level_pct': (int, 0, 100, True)},
     'escalate': {'severity': (str, ('page', 'ticket'), None, True), 'summary': (str, 1, 500, True)},
+    'terminate_db_connections': {},
 }
 
 
@@ -91,13 +92,14 @@ def _params(action):
 def validate_request(req):
     """Every problem with a brain-request.v1 ([] = valid). Bounds are part of the contract."""
     p = _keys(req, 'request', ('schema', 'decision_id', 'issued_at', 'correlation', 'requested_mode', 'action', 'target',
-                               'evidence_ref', 'authorization_context', 'ttl_s', 'idempotency_key'))
+                               'evidence_ref', 'authorization_context', 'ttl_s', 'idempotency_key'), ('effect_observed_at',))
     if not isinstance(req, dict):
         return p
     if req.get('schema') != REQUEST_SCHEMA:
         p.append('request.schema must be %s' % REQUEST_SCHEMA)
     p += _str(req, 'decision_id', ID_RE, 'request') + _str(req, 'idempotency_key', ID_RE, 'request')
     p += _str(req, 'evidence_ref', REF_RE, 'request') + _str(req, 'issued_at', TS_RE, 'request')
+    p += _str(req, 'effect_observed_at', TS_RE, 'request', True)
     if req.get('requested_mode') not in MODES:
         p.append('request.requested_mode must be one of %s' % list(MODES))
     ttl = req.get('ttl_s')
@@ -184,7 +186,7 @@ def response(req, status, reasons, **kw):
     r = {'schema': RESPONSE_SCHEMA, 'decision_id': did, 'idempotency_key': key, 'status': status, 'reasons': reasons,
          'mode': None, 'would_execute': None, 'checks': [], 'execution_record': None, 'recovery_measurement_ref': None,
          'final_outcome': 'NOT_EXECUTED', 'evidence_refs': [], 'policy': None, 'request_sha256': common.sha256_obj(req),
-         'audit': None, 'grant': None, 'evidence_identity_sha256': None, 'outcome_evaluation': None}
+         'audit': None, 'decision_hash': None, 'outcome_evaluation': None}
     r.update(kw)
     assert r['final_outcome'] in OUTCOMES
     return r

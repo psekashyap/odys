@@ -1,42 +1,28 @@
-"""Connector decision engine: brain-request.v1 -> brain-response.v1 under operator mode, adopted policy and conflict checks.
+"""Connector decision engine: brain-request.v1 -> brain-response.v1 under the one remediation policy (policy.py).
 
 Pipeline (each step journaled in the hash-chained append-only AUDIT.jsonl):
   validate (schema + authenticated principal) -> dedupe (idempotency_key -> the same stored response; a reused key with other
-  bytes or a reused decision_id is REJECTED) -> TTL (issued_at + ttl_s; EXPIRED, re-checked right before execution) -> mode gate
-  -> single-writer/conflict checks -> policy checks -> executor -> outcome measurement hook -> response.
-Mode: read from the operator-owned config file (regular, owned by this user, 0600/0400) on EVERY request, so lowering it is
-immediate; missing or invalid config = OBSERVE. effective = min(configured, requested): a Brain can only lower the mode.
+  bytes or a reused decision_id is REJECTED) -> TTL (issued_at + ttl_s; EXPIRED, re-checked right before execution) -> mode
+  -> assessment under the policy -> executor -> outcome measurement hook -> response.
+Mode: the policy's one switch (auto | observe, ODYS_REMEDIATION_MODE overrides), read on EVERY request: auto = AUTO_RECOVER,
+observe = OBSERVE; an unreadable or invalid policy = OBSERVE. effective = min(policy mode, requested): a request can only lower it.
   OBSERVE      record only; never assessed for execution, never executed.
-  SHADOW       full assessment; would_execute recorded; never executed.
-  AUTO_RECOVER executed only when every check passes AND the operator config enables the executor.
-A Brain request is never authorization: approval-required classes need a human approval record (policy.verify_approval).
-Status: REJECTED = malformed or outside the adopted policy; BLOCKED = allowed in principle but a safety precondition fails now
-(conflict, rollout, budget, cooldown, capacity, approval, no policy, executor disabled); EXPIRED; ACCEPTED = recorded/assessed or
-executed with measurement pending; COMPLETED = executed and outcome final. An execution is never retried: an EXECUTION_STARTED
-without EXECUTION found at start-up becomes EXECUTION_INDETERMINATE.
-
-Experiment worlds (arena-* targets) never go through the remediation policy. They are assessed ONLY under an ADOPTED
-experiment-remediation-grant.v1 (grant.py) found in the operator-configured grants_dir. NOT_AN_EXPERIMENT_NAMESPACE is replaced
-by the grant checks only for the grant's own arena-ep-* namespace, and only while the grant is unexpired, its experiment, principal,
-episode and frozen-contract sha256 match the running experiment's evidence identity, and the experiment is in a granted lifecycle
-state. Without a valid grant an arena-* target is REJECTED.
-  Arbitration: while FACTORY_AUTO_REMEDIATION=true is active (the granted experiment's own mode, an unknown mode, or any RUNNING
-  mode-true experiment in the V2 store) the connector is SHADOW-only for experiment targets: the in-episode Go catalogue acts and
-  the connector records. A catalogue-v2 observe_only verb (restart) is likewise SHADOW-only.
-  Budgets and cooldowns are per episode (counted over that episode's executions only) and never shared with the policy budgets.
-  Every grant-path CHECKS / DECISION / EXECUTION_STARTED / EXECUTION / OUTCOME audit entry carries the evidence identity
-  (seed, case_id, contract_sha256, episode_id, ...) and its sha256; the Brain sees only the sha256 and the grant identity.
-  The grant, the experiment state and the arbitration are re-checked right before execution.
-  Trust root: a grant binds only if its I8 content_sha256 is in the operator config's grant_sha256s allowlist, and every grant /
-  delegation / review / contract / run-dir file passes trust.py (owner = connector uid, no group/world write, regular, bounded).
-  One state_dir per episode: the first grant-path assessment claims EPISODE-<episode_id>.json in the operator-owned
-  episode_ledger_dir (O_EXCL); another state_dir is refused for that episode, so budgets, cooldowns and dedupe cannot be split.
-  Re-grants only tighten: the effective max_actions / per_workload_max are the minimum, cooldown_s the maximum, over every
-  pinned grant of the episode and every limit already recorded in its EXECUTION_STARTED entries.
-  Blinding (review M2/m4): Brain-visible grant-path checks never carry live target state or the lifecycle / arbitration outcome.
-  Those checks (experiment state, episode, contract, lifecycle, cover, episode claim, target state, blast radius) collapse into
-  one GRANT_CONDITIONS check whose failure code is NOT_PERMITTED; the arbitration cap is reported as NOT_PERMITTED too. The full
-  checks stay in the CHECKS audit entry. observe_only verbs never read live target state at all.
+  SHADOW       full assessment; would_execute recorded; never executed (replayed and synthetic decisions).
+  AUTO_RECOVER executed only when every check passes, the executor is bound to its pinned runtime inputs and the request came
+               through governance (governed=True: governance owns the token buckets, cooldowns, dedup and blast-radius window).
+Assessment (one path; every failed check is listed):
+  POLICY_VALID, ACTION_ALLOWED (the policy names the action), TTL_WITHIN_POLICY (ttl_s <= the action's ttl_s),
+  WORLD_NAMESPACE (arena-*), NAMESPACE_OWNED (exists, not deleting, both ownership labels; read live),
+  EFFECT_OBSERVED (effect_observed_at at least min_effect_observed_s ago; ported from remediation.Controller.Decide),
+  ONE_ACTION_PER_EPISODE (global.max_actions_per_episode executed actions per episode; ported MaxHandoffActions),
+  writer-lock and in-episode-controller conflicts, TARGET_STATE_READ, PARAMS_WITHIN_POLICY (scale bounds, load-shed level),
+  BLAST_RADIUS (pods affected <= the action's blast_radius.max_pods), NO_ROLLOUT_IN_PROGRESS, CAPACITY_HEADROOM (scale up),
+  APPROVAL (a HIGH action: an unexpired, unused approval of its decision hash, approvals.py).
+Status: REJECTED = malformed or outside the policy; BLOCKED = allowed in principle but a safety precondition fails now; EXPIRED;
+ACCEPTED = recorded/assessed or executed with measurement pending; COMPLETED = executed and outcome final. An execution is never
+retried: an EXECUTION_STARTED without EXECUTION found at start-up becomes EXECUTION_INDETERMINATE.
+Before every cluster action the executor re-reads namespace ownership and writes the durable pre-intervention record
+(executor.InterventionAudit); the STOP latch of the factory_store and the one-action cap are checked again right before it.
 """
 import fcntl
 import hashlib
@@ -46,13 +32,16 @@ import stat
 import threading
 import time
 
-from .. import common, remediation, store as store_mod
+from .. import common, store as store_mod
 from ..smoke.f06_smoke import V1_LOCK, V2_LOCK, V2_ROOT, proc_locks_holders
-from . import executor as ex, grant as grant_mod, policy as pol, schemas, trust
+from . import approvals as appr, executor as ex, policy as pol, schemas, trust
 
 CONFIG_SCHEMA = common.schema('connector-config')
 GENESIS = '0' * 64
 MAX_CONFIG = 1 << 20
+SHA_RE = appr.HASH_RE
+WORLD_SCHEMA = 'odys.remediation-world.v1'
+CAPACITY_MARGIN, ENVIRONMENT_MAX_AGE_S = 0.2, 900  # scale-up headroom: 20 % margin over a discovered environment <= 15 min old
 
 
 PENDING_CODES = ('EXECUTED', 'MEASUREMENT_FAILED', 'MEASUREMENT_REFUSED', 'RESPONSE_RECOVERED')  # superseded by the outcome
@@ -60,7 +49,7 @@ PENDING_CODES = ('EXECUTED', 'MEASUREMENT_FAILED', 'MEASUREMENT_REFUSED', 'RESPO
 
 def now():
     """The connector's clock (wall clock): the one time source of a live submission (request TTL, evidence freshness, the final
-    pre-execution boundary). Governance never reads a clock of its own; its operator live entry point injects this one."""
+    pre-execution boundary). Governance never reads a clock of its own; its live entry point injects this one."""
     return time.time()
 
 
@@ -117,9 +106,12 @@ def verify_audit(path):
 
 
 def load_config(path):
-    """(config, problems). Only an operator-owned 0600/0400 regular file counts; anything else -> OBSERVE."""
+    """(config, problems). Only a 0600/0400 regular file of this user counts (it pins the executor's runtime inputs)."""
     cfg, p, _ = load_config_bound(path)
     return cfg, p
+
+
+CONFIG_PATHS = ('factory_store', 'environment_path', 'policy_path', 'approvals_dir', 'worlds_dir', 'intervention_audit_dir')
 
 
 def load_config_bound(path):
@@ -130,14 +122,14 @@ def load_config_bound(path):
     except OSError:
         return None, ['CONFIG_MISSING'], None
     if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_uid != os.getuid():
-        return None, ['CONFIG_NOT_OPERATOR_OWNED_0600'], None
+        return None, ['CONFIG_NOT_OWNED_0600'], None
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         try:
             fs = os.fstat(fd)
             if (fs.st_dev, fs.st_ino) != (st.st_dev, st.st_ino) or not stat.S_ISREG(fs.st_mode) or fs.st_mode & 0o077 \
                     or fs.st_uid != os.getuid():
-                return None, ['CONFIG_NOT_OPERATOR_OWNED_0600'], None
+                return None, ['CONFIG_NOT_OWNED_0600'], None
             raw = os.read(fd, MAX_CONFIG + 1)
         finally:
             os.close(fd)
@@ -150,19 +142,15 @@ def load_config_bound(path):
     p = []
     if not isinstance(cfg, dict) or cfg.get('schema') != CONFIG_SCHEMA:
         return None, ['CONFIG_SCHEMA'], sha
-    if cfg.get('mode') not in schemas.MODES:
-        p.append('CONFIG_MODE')
-    exe = cfg.get('executor')
-    if not isinstance(exe, dict) or not isinstance(exe.get('enabled'), bool):
+    if 'mode' in cfg:
+        p.append('CONFIG_MODE_MOVED_TO_POLICY')  # one mode switch: the remediation policy
+    if not isinstance(cfg.get('executor'), dict):
         p.append('CONFIG_EXECUTOR')
     if not schemas.REF_ID_RE.fullmatch(str(cfg.get('principal'))):
         p.append('CONFIG_PRINCIPAL')
-    for k in ('grants_dir', 'experiment_runs_dir', 'episode_ledger_dir', 'factory_store'):
+    for k in CONFIG_PATHS:
         if k in cfg and not (isinstance(cfg[k], str) and os.path.isabs(cfg[k])):
             p.append('CONFIG_%s' % k.upper())
-    pins = cfg.get('grant_sha256s', [])
-    if not isinstance(pins, list) or len(pins) > 1000 or any(not (isinstance(x, str) and grant_mod.SHA_RE.fullmatch(x)) for x in pins):
-        p.append('CONFIG_GRANT_SHA256S')
     return (None if p else cfg), p, sha
 
 
@@ -175,11 +163,11 @@ EXECUTOR_PINS = ('kubectl', 'kubectl_sha256', 'kubeconfig', 'kubeconfig_sha256',
 
 
 def executor_binding_problems(exe):
-    """Why the operator executor block does not bind the runtime inputs: an absolute kubectl and kubeconfig, each pinned by
-    the sha256 of its bytes, and an explicit context. [] when bound."""
+    """Why the executor block does not bind the runtime inputs: an absolute kubectl and kubeconfig, each pinned by the sha256 of
+    its bytes, and an explicit context. [] when bound."""
     exe = exe if isinstance(exe, dict) else {}
     p = ['executor.%s' % k for k in ('kubectl', 'kubeconfig') if not (isinstance(exe.get(k), str) and os.path.isabs(exe[k]))]
-    p += ['executor.%s' % k for k in ('kubectl_sha256', 'kubeconfig_sha256') if not grant_mod.SHA_RE.fullmatch(str(exe.get(k)))]
+    p += ['executor.%s' % k for k in ('kubectl_sha256', 'kubeconfig_sha256') if not SHA_RE.fullmatch(str(exe.get(k)))]
     if 'executor.kubeconfig' not in p:
         try:
             fd = os.open(exe['kubeconfig'], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -204,8 +192,20 @@ def executor_from_config(cfg, escalation_dir):
                                          kubectl_sha256=exe['kubectl_sha256'], kubeconfig_sha256=exe['kubeconfig_sha256'])
 
 
+def world_binding(worlds_dir, namespace):
+    """The world record written when the world's RBAC was generated (local_env.world_rbac): {namespace, postgres: {dependency,
+    pod, container, user, database}}. None when absent or unreadable."""
+    if not worlds_dir or not pol.WORLD_NS_RE.fullmatch(str(namespace)):
+        return None
+    try:
+        rec = trust.read_json(os.path.join(worlds_dir, '%s.json' % namespace), trust.MAX_SMALL, 'world record', owner=False)
+    except trust.Untrusted:
+        return None
+    return rec if isinstance(rec, dict) and rec.get('schema') == WORLD_SCHEMA and rec.get('namespace') == namespace else None
+
+
 class Conflicts:
-    """Single-writer and controller-conflict probes (read-only: /proc/locks, the V2 store's public files, namespace labels)."""
+    """Single-writer and controller-conflict probes (read-only: /proc/locks and the V2 store's public files)."""
 
     def __init__(self, v1_lock=V1_LOCK, v2_lock=V2_LOCK, v2_store=V2_ROOT, lock_holders=proc_locks_holders):
         self.v1_lock, self.v2_lock, self.v2_store, self.lock_holders = v1_lock, v2_lock, v2_store, lock_holders
@@ -222,22 +222,18 @@ class Conflicts:
                 out.append(n)
         return out
 
-    def checks(self, ns, ns_view, env, factory_store=None):
-        """factory_store (F2): the operator store (store.py) whose WRITER.lock the guarded Factory backend holds while an
-        experiment runs. Without it the Factory writer cannot be checked, so the check fails closed."""
+    def checks(self, factory_store=None):
+        """factory_store: the store (store.py) whose WRITER.lock the guarded Factory backend holds while it changes a world (fault
+        injection, cleanup). Without it the Factory writer cannot be checked, so the check fails closed."""
         c = []
         for name, path in (('V1_WRITER_LOCK_FREE', self.v1_lock), ('V2_EXPERIMENT_WRITER_LOCK_FREE', self.v2_lock)):
             held = self.lock_holders(path)
-            c.append((name, not held, 'held by %d process(es)' % len(held) if held else 'free'))  # no host paths to the Brain
+            c.append((name, not held, 'held by %d process(es)' % len(held) if held else 'free'))
         if not factory_store:
             c.append(('FACTORY_WRITER_LOCK_FREE', False, 'no factory_store configured: the Factory writer lock cannot be checked'))
         else:
             held = self.lock_holders(store_mod.paths(factory_store)['writer_lock'])
             c.append(('FACTORY_WRITER_LOCK_FREE', not held, 'held by %d process(es)' % len(held) if held else 'free'))
-        labels = (ns_view or {}).get('labels') or {}
-        exp = pol.WORLD_NS_RE.fullmatch(ns) or labels.get('arena.aiops/owned') == 'true' or \
-            labels.get('app.kubernetes.io/managed-by') == 'arena-ctl' or ns in ((env or {}).get('experiment_namespaces_active') or [])
-        c.append(('NOT_AN_EXPERIMENT_NAMESPACE', not exp, 'a Factory experiment owns %s' % ns if exp else 'ok'))
         live = self.running_inepisode_remediation()
         c.append(('NO_INEPISODE_FACTORY_REMEDIATION', not live,
                   'FACTORY_AUTO_REMEDIATION=true experiment(s) running: %s' % live[:5] if live else 'none'))
@@ -246,13 +242,13 @@ class Conflicts:
 
 class Engine:
     def __init__(self, state_dir, config_path, cluster=None, executor_factory=None, measure=None, conflicts=None, clock=time.time,
-                 experiments=None, config_sha256=None):
-        if config_sha256 is not None and not grant_mod.SHA_RE.fullmatch(str(config_sha256)):
+                 config_sha256=None, governed=False, env=None):
+        if config_sha256 is not None and not SHA_RE.fullmatch(str(config_sha256)):
             raise EngineRefused('config_sha256 must be a sha256')
         os.makedirs(state_dir, mode=0o700, exist_ok=True)
-        self.state_dir, self.config_path, self.clock = state_dir, config_path, clock
-        self.config_sha256 = config_sha256  # the operator-authorized identity of the config bytes (None: bound per decision only)
-        self.experiments = experiments  # grant.ExperimentView; None = RunDirExperimentView(config experiment_runs_dir) per request
+        self.state_dir, self.config_path, self.clock, self.env = state_dir, config_path, clock, env
+        self.config_sha256 = config_sha256  # the identity of the config bytes governance bound the submission to
+        self.governed = governed            # True only for governance's submission (it owns the rate limits)
         self._lockf = open(os.path.join(state_dir, 'ENGINE.lock'), 'a')
         try:
             fcntl.flock(self._lockf, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -282,8 +278,7 @@ class Engine:
     def _recover_unanswered(self, since, why_started, why_executed):
         """Never retry (every caller): each EXECUTION_STARTED journaled from audit entry `since` on whose decision has no indexed
         response gets one now. A journaled EXECUTION keeps its receipt (an ok execution stays PENDING_MEASUREMENT, so
-        record_outcome can still finalize it); without one the outcome is EXECUTION_INDETERMINATE. Either way the idempotency
-        and decision indexes answer every later submission with this response, so nothing executes again."""
+        record_outcome can still finalize it); without one the outcome is EXECUTION_INDETERMINATE."""
         ref = lambda e: {'seq': e['seq'], 'sha256': e['sha256']}  # noqa: E731
         started, executed, scheduled = {}, {}, set()
         for e in self.audit.entries[since:]:
@@ -316,12 +311,33 @@ class Engine:
                           self.clock())
 
     def _config(self):
-        """(config, problems, sha256) of the operator config as read now; a config whose bytes are not the operator-authorized
-        identity (config_sha256) does not bind (-> OBSERVE), exactly like an invalid one."""
+        """(config, problems, sha256) of the config as read now; bytes that are not the identity governance bound
+        (config_sha256) do not bind, exactly like an invalid config."""
         cfg, p, sha = load_config_bound(self.config_path)
         if cfg is not None and self.config_sha256 is not None and sha != self.config_sha256:
             return None, p + ['CONFIG_IDENTITY_MISMATCH'], sha
         return cfg, p, sha
+
+    def policy(self, cfg=None):
+        """(policy document or None, problems)."""
+        if cfg is None:
+            cfg, _, _ = self._config()
+        try:
+            return pol.load((cfg or {}).get('policy_path'), self.env), []
+        except pol.PolicyRefused as e:
+            return None, [str(e)]
+
+    def _policy_mode(self, doc):
+        """The engine mode of the policy's switch (OBSERVE when the policy or its override is unusable)."""
+        if doc is None:
+            return 'OBSERVE'
+        try:
+            return pol.ENGINE_MODE[pol.mode(doc, self.env)]
+        except pol.PolicyRefused:
+            return 'OBSERVE'
+
+    def approvals(self, cfg):
+        return appr.Approvals((cfg or {}).get('approvals_dir') or appr.default_root(self.env))
 
     # ---------------------------------------------------------------- state
     def _index(self, r):
@@ -340,16 +356,16 @@ class Engine:
 
     def mode(self):
         cfg, p, _ = self._config()
-        return {'configured': cfg['mode'] if cfg else 'OBSERVE', 'default': 'OBSERVE', 'config_valid': cfg is not None,
-                'config_problems': p, 'executor_enabled': bool(cfg and cfg['executor']['enabled'] and cfg['mode'] == 'AUTO_RECOVER'),
+        doc, pp = self.policy(cfg)
+        configured = self._policy_mode(doc)
+        return {'configured': configured, 'default': 'OBSERVE', 'policy_valid': doc is not None, 'policy_problems': pp,
+                'config_valid': cfg is not None, 'config_problems': p,
+                'executor_bound': bool(cfg and not executor_binding_problems(cfg.get('executor'))),
                 'audit': {'entries': len(self.audit.entries), 'head': self.audit.head}}
 
-    def policy(self, cfg=None):
-        if cfg is None:
-            cfg, _, _ = self._config()
-        if not cfg or not cfg.get('policy_path'):
-            return None, ['NO_POLICY_CONFIGURED']
-        return pol.load(cfg['policy_path'], cfg.get('policy_sha256'))
+    def policy_summary(self):
+        doc, p = self.policy()
+        return pol.summary(doc) if doc else {'valid': False, 'problems': len(p)}
 
     def get(self, decision_id):
         return self.by_decision.get(decision_id)
@@ -357,9 +373,13 @@ class Engine:
     def _executions(self):
         return [e for e in self.audit.entries if e['kind'] == 'EXECUTION_STARTED']
 
+    def _episode_actions(self, episode):
+        return [e for e in self._executions() if e.get('episode') == episode and e.get('action') != 'escalate']
+
     # ---------------------------------------------------------------- pipeline
     def _schedule_restoration(self, did, st):
-        return self.audit.append('CLEANUP_SCHEDULED', self.clock(), decision_id=did, op=st['revert'], due_ts=st['due_ts'])
+        return self.audit.append('CLEANUP_SCHEDULED', self.clock(), decision_id=did, op=st['revert'], due_ts=st['due_ts'],
+                                 target=st.get('target'))
 
     def handle(self, req, principal):
         with self._mu:
@@ -399,8 +419,11 @@ class Engine:
             return self._reject(req, now, 'IDEMPOTENCY_KEY_REUSED', 'the key was used for a different request')
         if did in self.by_decision:
             return self._reject(req, now, 'DECISION_ID_REUSED', 'the decision_id was used with another idempotency_key')
-        refs = {'request': self.audit.append('REQUEST', now, decision_id=did, request_sha256=reqsha, valid=True, request=req)}
-        base = {'audit': refs, 'received_at': schemas.iso(now), 'evidence_refs': [{'kind': 'brain_evidence', 'ref': req['evidence_ref']}]}
+        dh = appr.decision_hash(req)
+        refs = {'request': self.audit.append('REQUEST', now, decision_id=did, request_sha256=reqsha, valid=True, request=req,
+                                             decision_hash=dh)}
+        base = {'audit': refs, 'received_at': schemas.iso(now), 'decision_hash': dh,
+                'evidence_refs': [{'kind': 'brain_evidence', 'ref': req['evidence_ref']}]}
         issued = schemas.parse_ts(req['issued_at'])
         if issued > now + schemas.CLOCK_SKEW_S:
             return self._finish(req, 'REJECTED', [('ISSUED_IN_FUTURE', 'issued_at is beyond the %ds skew' % schemas.CLOCK_SKEW_S)], now, base)
@@ -409,62 +432,39 @@ class Engine:
         if now >= deadline:
             return self._finish(req, 'EXPIRED', [('TTL_EXPIRED', 'expired at %s' % schemas.iso(deadline))], now, base)
         cfg, cfg_p, cfg_sha = self._config()
-        configured = cfg['mode'] if cfg else 'OBSERVE'
+        doc, pol_p = self.policy(cfg)
+        configured = self._policy_mode(doc)
         eff = schemas.MODES[min(schemas.mode_rank(configured), schemas.mode_rank(req['requested_mode']))]
         base['mode'] = {'configured': configured, 'requested': req['requested_mode'], 'effective': eff, 'config_problems': cfg_p}
         reasons = []
         if schemas.mode_rank(req['requested_mode']) > schemas.mode_rank(configured):
-            reasons.append(('MODE_RAISE_REFUSED', 'a request can only lower the operator mode %s' % configured))
+            reasons.append(('MODE_RAISE_REFUSED', 'a request can only lower the policy mode %s' % configured))
         if eff == 'OBSERVE':
-            return self._finish(req, 'ACCEPTED', reasons + [('MODE_OBSERVE', 'recorded; no action executes in OBSERVE')], now,
+            return self._finish(req, 'ACCEPTED', reasons + [('MODE_OBSERVE', 'recorded; no action executes in observe mode')], now,
                                 base, final_outcome='RECORDED_OBSERVE_ONLY')
-        checks, plan, rec, body, ctx = self._assess(req, cfg, now)
-        full_checks, checks = checks, self._brain_checks(checks)
+        checks, plan = self._assess(req, cfg, doc, pol_p, now)
         base['checks'] = checks
-        gx = self._grant_audit(ctx)
-        if ctx['scope'] == 'grant':
-            base['grant'] = ctx.get('grant_ref')
-            base['evidence_identity_sha256'] = ctx.get('evidence_identity_sha256')
-        else:
-            base['policy'] = {'policy_id': body['policy_id'], 'version': body['version'], 'content_sha256': rec['content_sha256']} if body else None
+        base['policy'] = {'sha256': pol.sha256(doc), 'tier': pol.tier(doc, req['action']['type'])} if doc else None
         base['evidence_refs'] += (plan or {}).get('evidence', [])
-        refs['checks'] = self.audit.append('CHECKS', now, decision_id=did, checks=full_checks, plan=plan,
-                                           **(dict(gx, scope='grant', grant_assessment=ctx['operator_detail'])
-                                              if ctx['scope'] == 'grant' else {}))
+        refs['checks'] = self.audit.append('CHECKS', now, decision_id=did, checks=checks, plan=plan)
         failed = [c for c in checks if not c['ok']]
         verdict = 'REJECTED' if any(c['class'] == 'REJECT' for c in failed) else 'BLOCKED' if failed else None
-        reasons += [('NOT_PERMITTED' if c['check'] == 'GRANT_CONDITIONS' else c['check'], c['detail']) for c in failed]
-        caps = ctx.get('mode_caps') or []  # [(brain code, brain detail, operator code)]
-        if caps:
-            seen = []
-            for b, d, _ in caps:
-                if (b, d) not in seen:
-                    seen.append((b, d))
-            reasons += seen
-            bound = 'OBSERVE' if ctx.get('max_mode') == 'OBSERVE' else 'SHADOW'
-            if schemas.mode_rank(eff) > schemas.mode_rank(bound):
-                eff = bound
-                base['mode'] = dict(base['mode'], effective=bound, capped_by=sorted({b for b, _, _ in caps}))
-            gx = dict(gx, mode_caps=[o for _, _, o in caps])
-        if eff == 'AUTO_RECOVER' and ctx['scope'] != 'grant' and not self.config_sha256 and req['action']['type'] != 'escalate':
-            # a direct entry (server.py builds an Engine with no governance pin): a product action needs the governed authority
-            reasons.append(('GOVERNED_AUTHORITY_REQUIRED', 'a product action executes only through governance, which pins the '
-                                                           'operator config identity; assessed and recorded, never executed here'))
+        reasons += [(c['check'], c['detail']) for c in failed]
+        if eff == 'AUTO_RECOVER' and not self.governed and req['action']['type'] != 'escalate':
+            reasons.append(('GOVERNED_AUTHORITY_REQUIRED', 'an action executes only through governance (its token buckets, '
+                                                           'cooldowns and dedup); assessed and recorded, never executed here'))
             eff = 'SHADOW'
-            base['mode'] = dict(base['mode'], effective=eff,
-                                capped_by=sorted(set(base['mode'].get('capped_by', [])) | {'GOVERNED_AUTHORITY_REQUIRED'}))
-        if eff == 'OBSERVE':  # a grant max_mode OBSERVE: recorded only, never executed (the checks stay in the audit)
-            return self._finish(req, verdict or 'ACCEPTED', reasons, now, base, final_outcome='RECORDED_OBSERVE_ONLY')
+            base['mode'] = dict(base['mode'], effective=eff, capped_by=['GOVERNED_AUTHORITY_REQUIRED'])
         if eff == 'SHADOW':
             refs['decision'] = self.audit.append('DECISION', now, decision_id=did, mode=eff, would_execute=not failed,
-                                                 config_sha256=cfg_sha, **gx)
+                                                 config_sha256=cfg_sha)
             return self._finish(req, verdict or 'ACCEPTED', reasons + [('MODE_SHADOW', 'assessed and recorded; never executed in SHADOW')],
                                 now, base, would_execute=not failed,
                                 final_outcome='SHADOW_WOULD_NOT_EXECUTE' if failed else 'SHADOW_WOULD_EXECUTE')
         executor = None
         if not failed:
-            if not (cfg and cfg['executor']['enabled']):
-                verdict, reasons = 'BLOCKED', reasons + [('EXECUTOR_DISABLED', 'the operator config does not enable the executor')]
+            if cfg is None:
+                verdict, reasons = 'BLOCKED', reasons + [('EXECUTOR_UNAVAILABLE', 'the connector config does not load')]
             elif req['action']['type'] == 'load_shed' and is_default_executor(self.executor_factory):
                 verdict, reasons = 'BLOCKED', reasons + [('RESTORATION_UNAVAILABLE', 'load shedding needs its restoration '
                                                           '(run_cleanup), which has no reliable production caller: the production '
@@ -475,57 +475,52 @@ class Engine:
                 except (EngineRefused, ex.ExecutorRefused, ValueError) as e:
                     verdict, reasons = 'BLOCKED', reasons + [('EXECUTOR_UNAVAILABLE', str(e)[:200])]
         refs['decision'] = self.audit.append('DECISION', now, decision_id=did, mode=eff, execute=executor is not None, verdict=verdict,
-                                             config_sha256=cfg_sha, **gx)
+                                             config_sha256=cfg_sha)
         if executor is None:
             return self._finish(req, verdict, reasons, now, base, would_execute=not failed)
         t = self.clock()
         if t >= deadline:
             return self._finish(req, 'EXPIRED', [('TTL_EXPIRED', 'expired before execution')], t, base)
-        cfg2, _, sha2 = load_config_bound(self.config_path)  # the operator may have lowered the mode during assessment
-        if not (cfg2 and cfg2['mode'] == 'AUTO_RECOVER' and cfg2['executor']['enabled']):
-            return self._finish(req, 'BLOCKED', [('MODE_CHANGED', 'operator mode/executor changed before execution')], t, base)
-        if sha2 != cfg_sha:  # the executor was built from cfg (whose bytes matched any operator pin): execute only under those bytes
-            return self._finish(req, 'BLOCKED', [('CONFIG_CHANGED', 'the operator config changed between assessment and execution')],
+        cfg2, _, sha2 = load_config_bound(self.config_path)
+        if sha2 != cfg_sha or cfg2 is None:  # the executor was built from cfg: execute only under those bytes
+            return self._finish(req, 'BLOCKED', [('CONFIG_CHANGED', 'the connector config changed between assessment and execution')],
                                 t, base)
-        xkw = {}
-        if ctx['scope'] == 'grant':
-            rp, fresh = self._grant_recheck(req, cfg2, ctx, t, deadline)
-            if rp:
-                refs['grant_recheck'] = self.audit.append('GRANT_RECHECK_FAILED', t, decision_id=did, problems=rp[:20], **gx)
-                return self._finish(req, 'BLOCKED', [('NOT_PERMITTED', 'not permitted under the experiment grant now; not executed')],
-                                    t, base)
-            xkw = {'grant': ctx['grant_rec'], 'lifecycle_state': fresh['lifecycle_state']}
-        fs = cfg2.get('factory_store')  # the existing ODYS STOP latch (store.paths), checked as lexists like every other reader;
-        # every scope and entry fails closed without a store naming it. An escalation (a notification, no infrastructure
-        # change) is not withheld.
+        doc2, _ = self.policy(cfg2)
+        if self._policy_mode(doc2) != 'AUTO_RECOVER':  # the user may have switched to observe during assessment
+            return self._finish(req, 'BLOCKED', [('MODE_CHANGED', 'the policy mode changed before execution')], t, base)
+        fs = cfg2.get('factory_store')  # the STOP latch (store.paths), lexists like every other reader; fails closed without it.
+        # An escalation (a notification, no infrastructure change) is not withheld.
         if req['action']['type'] != 'escalate' and (not fs or os.path.lexists(store_mod.paths(fs)['stop'])):
-            return self._finish(req, 'BLOCKED', [('OPERATOR_STOP', 'the operator STOP latch is set (or no factory_store names it): '
-                                                                   'no new action begins')], self.clock(), base)
+            return self._finish(req, 'BLOCKED', [('OPERATOR_STOP', 'the STOP latch is set (or no factory_store names it): no new '
+                                                                   'action begins')], self.clock(), base)
+        episode = req['correlation']['experiment_id']
+        cap = doc2['global']['max_actions_per_episode']
+        if req['action']['type'] != 'escalate' and len(self._episode_actions(episode)) >= cap:
+            return self._finish(req, 'BLOCKED', [('ONE_ACTION_PER_EPISODE', 'episode %s already used its %d action(s)'
+                                                  % (episode, cap))], t, base)
         t = self.clock()  # the instant the action begins: the deadline holds at it, and it stamps the journal
         if t >= deadline:
             return self._finish(req, 'EXPIRED', [('TTL_EXPIRED', 'expired before execution')], t, base)
         rv = {'revert': plan['revert'], 'due_ts': t + plan['max_duration_s']} if plan.get('revert') else {}
         refs['execution_started'] = self.audit.append('EXECUTION_STARTED', t, decision_id=did, op=plan['op'], target=plan['target_key'],
-                                                      action=req['action']['type'], approval_sha256=plan.get('approval_sha256'),
-                                                      config_sha256=sha2, **rv,
-                                                      **(dict(gx, scope='grant', episode_id=ctx['episode_id'], limits=ctx['limits'])
-                                                         if gx else {}))
-        if req['action']['type'] in ('restart', 'rollback', 'scale'):  # the op acts on the request's own target workload
-            xkw['target'] = req['target']
+                                                      action=req['action']['type'], episode=episode, decision_hash=dh,
+                                                      approval_sha256=plan.get('approval_sha256'), config_sha256=sha2, **rv)
+        authority = {'decision_hash': dh, 'tier': plan['tier'], 'approval': plan.get('approval'), 'policy_sha256': pol.sha256(doc2)}
         try:
-            xr = executor.execute(plan['op'], did, body['executor_timeout_s'], **xkw)
+            xr = executor.execute(plan['op'], did, doc2['global']['executor_timeout_s'], target=req['target'],
+                                  namespace_view=self._namespace_view, audit=self._intervention_audit(cfg2), authority=authority)
         except ex.ExecutorRefused as e:  # the executor's independent guard refused: recorded, never retried
             xr = {'ok': False, 'rc': None, 'timed_out': False, 'refused': str(e)[:200]}
         except Exception as e:  # noqa: BLE001 - the action may have happened: answered indeterminate, never retried
             if rv:  # and its restoration stays due
-                refs['cleanup_scheduled'] = self._schedule_restoration(did, dict(rv))
+                refs['cleanup_scheduled'] = self._schedule_restoration(did, dict(rv, target=req['target']))
             return self._finish(req, 'COMPLETED', reasons + [('EXECUTION_INDETERMINATE', 'execute raised %s; not retried'
                                                               % type(e).__name__)], self.clock(), base,
                                 final_outcome='EXECUTION_INDETERMINATE')
-        refs['execution'] = self.audit.append('EXECUTION', self.clock(), decision_id=did, record=xr, **gx)
+        refs['execution'] = self.audit.append('EXECUTION', self.clock(), decision_id=did, record=xr)
         base['execution_record'] = dict(xr, audit=refs['execution'])
         if rv and xr['ok']:
-            refs['cleanup_scheduled'] = self._schedule_restoration(did, dict(rv))
+            refs['cleanup_scheduled'] = self._schedule_restoration(did, dict(rv, target=req['target']))
         if not xr['ok']:
             return self._finish(req, 'COMPLETED', reasons + [('EXECUTION_FAILED', 'timeout' if xr['timed_out'] else 'rc %s' % xr['rc'])],
                                 self.clock(), base, final_outcome='EXECUTION_TIMEOUT' if xr['timed_out'] else 'EXECUTION_FAILED')
@@ -541,6 +536,14 @@ class Engine:
             return self._finish(req, 'ACCEPTED', reasons + [('EXECUTED', 'recovery measurement pending')] + ([why] if why else []),
                                 self.clock(), base, final_outcome='PENDING_MEASUREMENT')
         return self._outcome(req, base, m, reasons)
+
+    def _namespace_view(self, ns):
+        if self.cluster is None:
+            raise LookupError('no cluster view configured')
+        return self.cluster.namespace(ns)
+
+    def _intervention_audit(self, cfg):
+        return ex.InterventionAudit(cfg.get('intervention_audit_dir') or os.path.join(self.state_dir, 'interventions'))
 
     def _reject(self, req, now, code, detail):
         a = self.audit.append('REQUEST', now, decision_id=req['decision_id'], request_sha256=common.sha256_obj(req), valid=False,
@@ -559,15 +562,9 @@ class Engine:
         ev = {'outcome': m['outcome'], 'measurement_ref': m['ref'], 'measurement_sha256': m.get('sha256'),
               'evaluator': m.get('evaluator'), 'evaluation_result_sha256': m.get('evaluation_result_sha256'),
               'disposition': m.get('disposition'), 'time_to_recovery_s': m.get('time_to_recovery_s'),
-              'evaluated_at': m.get('evaluated_at'), 'evidence_identity_sha256': base.get('evidence_identity_sha256'),
-              'grant': base.get('grant')}
-        gx = {}
-        if base.get('evidence_identity_sha256'):
-            ei = next((e.get('evidence_identity') for e in reversed(self.audit.entries)
-                       if e.get('decision_id') == req['decision_id'] and e.get('evidence_identity')), None)
-            gx = {'evidence_identity': ei, 'evidence_identity_sha256': base['evidence_identity_sha256'], 'grant': base.get('grant')}
+              'evaluated_at': m.get('evaluated_at')}
         base['audit']['outcome'] = self.audit.append('OUTCOME', self.clock(), decision_id=req['decision_id'], measurement=mref,
-                                                     evaluation=ev, **gx)
+                                                     evaluation=ev)
         base['recovery_measurement_ref'] = mref
         base['outcome_evaluation'] = ev
         base['evidence_refs'] = base.get('evidence_refs', []) + [dict(mref, kind='recovery_measurement')]
@@ -583,385 +580,148 @@ class Engine:
                 raise EngineRefused('decision %s has no pending measurement' % decision_id)
             req = self._request(decision_id)
             base = {k: r[k] for k in ('audit', 'received_at', 'expires_at', 'mode', 'checks', 'policy', 'evidence_refs',
-                                      'execution_record', 'would_execute', 'grant', 'evidence_identity_sha256') if k in r}
+                                      'execution_record', 'would_execute', 'decision_hash') if k in r}
             base['audit'] = {k: v for k, v in base['audit'].items() if k != 'response'}
             return self._outcome(req, base, measurement, [(x['code'], x['detail']) for x in r['reasons']
                                                           if x['code'] not in PENDING_CODES])
 
     def run_cleanup(self):
-        """Execute due load-shed reverts (experiment-independent restoration; runs whenever the executor is enabled)."""
+        """Execute due load-shed reverts (restoration; runs whenever the executor and the policy are usable)."""
         with self._mu:
             now, done = self.clock(), {e['decision_id'] for e in self.audit.entries if e['kind'] == 'CLEANUP_DONE'}
             due = [e for e in self.audit.entries if e['kind'] == 'CLEANUP_SCHEDULED' and e['decision_id'] not in done and e['due_ts'] <= now]
             cfg, _ = load_config(self.config_path)
-            rec, p = self.policy()
+            doc, p = self.policy(cfg)
             out = []
             for e in due:
-                if not (cfg and cfg['executor']['enabled']) or p:
-                    out.append(self.audit.append('CLEANUP_BLOCKED', now, decision_id=e['decision_id'], why='executor disabled or no policy'))
+                if not cfg or p:
+                    out.append(self.audit.append('CLEANUP_BLOCKED', now, decision_id=e['decision_id'], why='no config or no policy'))
                     continue
-                xr = self.executor_factory(cfg, self.escalation_dir).execute(e['op'], e['decision_id'], rec['body']['executor_timeout_s'])
+                try:
+                    xr = self.executor_factory(cfg, self.escalation_dir).execute(
+                        e['op'], e['decision_id'] + '-restore', doc['global']['executor_timeout_s'], target=e.get('target'),
+                        namespace_view=self._namespace_view, audit=self._intervention_audit(cfg))
+                except (EngineRefused, ex.ExecutorRefused) as x:
+                    xr = {'ok': False, 'refused': str(x)[:200]}
                 out.append(self.audit.append('CLEANUP_DONE' if xr['ok'] else 'CLEANUP_FAILED', self.clock(), decision_id=e['decision_id'], record=xr))
             return out
 
     # ---------------------------------------------------------------- assessment
-    def _assess(self, req, cfg, now):
-        if pol.WORLD_NS_RE.fullmatch(req['target']['namespace']):
-            return self._assess_grant(req, cfg, now)
-        return self._assess_policy(req, cfg, now) + ({'scope': 'policy'},)
-
-    def _assess_policy(self, req, cfg, now):
+    def _assess(self, req, cfg, doc, pol_problems, now):
+        """(checks, plan) under the one remediation policy."""
         checks = []
 
         def add(name, ok, detail, cls):
             checks.append({'check': name, 'ok': bool(ok), 'class': cls, 'detail': detail if not ok else 'ok'})
             return ok
-        rec, problems = self.policy(cfg)
-        if problems:  # full problems (may name host paths) go to the operator audit only
-            self.audit.append('POLICY_PROBLEMS', now, decision_id=req['decision_id'], problems=problems[:50])
-        if not add('POLICY_ADOPTED', not problems, 'the configured policy does not bind (%d problems; see the audit)' % len(problems), 'BLOCK'):
-            return checks, None, rec, None
-        body, t, a = rec['body'], req['target'], req['action']
-        prm = a.get('params', {})
-        add('PRINCIPAL_ALLOWED', req['authorization_context']['principal'] in body['principals'], 'principal not in policy', 'REJECT')
-        add('TTL_WITHIN_POLICY', req['ttl_s'] <= body['max_ttl_s'], 'ttl_s > max_ttl_s %d' % body['max_ttl_s'], 'REJECT')
-        add('NAMESPACE_ALLOWED', t['namespace'] in body['namespaces_allowed'], 'namespace not allowed by policy', 'REJECT')
-        rule = pol.match_rule(body, t)
-        if not add('ACTION_ALLOWED', rule and a['type'] in rule['actions'], 'no rule allows %s on %s' % (a['type'], schemas.target_key(t)), 'REJECT'):
-            return checks, None, rec, body
+        if not add('POLICY_VALID', doc is not None, '; '.join(pol_problems)[:300], 'BLOCK'):
+            return checks, None
+        a, t = req['action'], req['target']
+        kind, prm, ns = a['type'], a.get('params', {}), t['namespace']
+        rule = pol.action(doc, kind)
+        if not add('ACTION_ALLOWED', rule is not None, 'the policy does not allow %s' % kind, 'REJECT'):
+            return checks, None
+        add('TTL_WITHIN_POLICY', req['ttl_s'] <= rule['ttl_s'], 'ttl_s %d > the policy ttl_s %d of %s' % (req['ttl_s'], rule['ttl_s'], kind),
+            'REJECT')
         tk = schemas.target_key(t)
-        plan = {'target_key': tk, 'rule_id': rule['rule_id'], 'evidence': []}
-        if a['type'] == 'escalate':
+        plan = {'target_key': tk, 'tier': rule['tier'], 'evidence': []}
+        if kind == 'escalate':
             plan['op'] = {'op': 'escalate', 'severity': prm['severity'], 'summary': prm['summary'], 'target': t}
-            return checks, plan, rec, body
+            return checks, plan
+        if not add('WORLD_NAMESPACE', pol.WORLD_NS_RE.fullmatch(ns), 'namespace %s is not an ODYS world namespace (arena-*)' % ns,
+                   'REJECT'):
+            return checks, None
+        evidence = set(rule['required_evidence'])
+        g = doc['global']
+        if 'effect_observed' in evidence:
+            seen = req.get('effect_observed_at')
+            age = now - schemas.parse_ts(seen) if seen else None
+            add('EFFECT_OBSERVED', age is not None and age >= g['min_effect_observed_s'],
+                'the incident effect was not observed' if age is None else 'the effect was observed %.0f s ago (< %d s)'
+                % (age, g['min_effect_observed_s']), 'BLOCK')
+        episode = req['correlation']['experiment_id']
+        used = len(self._episode_actions(episode))
+        add('ONE_ACTION_PER_EPISODE', used < g['max_actions_per_episode'], 'episode %s already used %d of %d action(s)'
+            % (episode, used, g['max_actions_per_episode']), 'BLOCK')
         try:
-            env = common.read_json(cfg['environment_path']) if cfg.get('environment_path') else None
+            env = common.read_json(cfg['environment_path']) if cfg and cfg.get('environment_path') else None
         except (OSError, ValueError):
             env = None
-        ns, w = t['namespace'], t['workload']
+        checks += self.conflicts.checks((cfg or {}).get('factory_store'))
         try:
-            if self.cluster is None:
-                raise LookupError('no cluster view configured')
-            nsv = self.cluster.namespace(ns)
-            wl = self.cluster.workload(ns, w['kind'], w['name']) if nsv.get('exists') and not nsv.get('deleting') else None
-            gate = self.cluster.workload(ns, 'deployment', rule['load_shed']['gate']) \
-                if a['type'] == 'load_shed' and rule['load_shed']['mechanism'] == 'gate_scale' and wl else None
-            err = None if wl else 'namespace missing or deleting'
-        except Exception as e:  # noqa: BLE001 - any read failure blocks (fail closed)
-            nsv, wl, gate, err = None, None, None, 'cluster read failed (%s)' % type(e).__name__
-        checks += self.conflicts.checks(ns, nsv, env, cfg.get('factory_store'))
-        if not add('TARGET_STATE_READ', wl is not None, err, 'BLOCK'):
-            return checks, None, rec, body
-        cur = wl['replicas']
-        affected, reduction, ok, why, add_pods = cur, 0.0, True, '', 0
-        if a['type'] == 'restart':
-            plan['op'] = {'op': 'rollout_restart', 'kind': w['kind'], 'name': w['name'], 'namespace': ns}
-        elif a['type'] == 'rollback':
-            plan['op'] = {'op': 'rollout_undo', 'name': w['name'], 'namespace': ns, 'to_revision': prm.get('to_revision')}
-        elif a['type'] == 'scale':
-            new, sc = prm['replicas'], rule['scale']
-            ok = sc['min_replicas'] <= new <= sc['max_replicas'] and abs(new - cur) <= sc['max_step']
-            why = 'replicas %d outside %d..%d or step |%d| > %d' % (new, sc['min_replicas'], sc['max_replicas'], new - cur, sc['max_step'])
-            affected, reduction, add_pods = abs(new - cur), (cur - new) / cur if new < cur and cur else 0.0, max(0, new - cur)
-            plan['op'] = {'op': 'scale', 'kind': w['kind'], 'name': w['name'], 'namespace': ns, 'replicas': new, 'current_replicas': cur}
-        else:  # load_shed
-            ls, lvl = rule['load_shed'], prm['level_pct']
-            ok, why, reduction, plan['max_duration_s'] = 0 < lvl <= ls['max_level_pct'], 'level_pct must be 1..%d' % ls['max_level_pct'], lvl / 100.0, ls['max_duration_s']
-            if ls['mechanism'] == 'annotate':
-                affected = 0
-                plan['op'] = {'op': 'annotate', 'kind': w['kind'], 'name': w['name'], 'namespace': ns, 'key': ls['annotation_key'], 'value': str(lvl)}
-                plan['revert'] = dict(plan['op'], value=None)
-            else:
-                gr = gate['replicas']
-                affected = max(0, gr - ls['shed_replicas'])
-                plan['op'] = {'op': 'scale', 'kind': 'deployment', 'name': ls['gate'], 'namespace': ns, 'replicas': ls['shed_replicas'], 'current_replicas': gr}
-                plan['revert'] = dict(plan['op'], replicas=gr, current_replicas=ls['shed_replicas'])
-        add('PARAMS_WITHIN_RULE', ok, why, 'REJECT')
-        br = body['blast_radius']
-        add('BLAST_RADIUS', affected <= br['max_pods_affected'] and reduction <= br['max_capacity_reduction_fraction'] + 1e-9,
-            'affects %d pods (max %d), capacity reduction %.2f (max %.2f)' % (affected, br['max_pods_affected'], reduction,
-                                                                             br['max_capacity_reduction_fraction']), 'REJECT')
-        add('NO_ROLLOUT_IN_PROGRESS', not wl.get('rollout_in_progress') and not (gate or {}).get('rollout_in_progress'),
-            'a rollout is in progress on the target', 'BLOCK')
-        execs = [e for e in self._executions() if e['action'] != 'escalate' and e.get('episode_id') is None]  # grant budgets are per episode
-        for name, scope in (('BUDGET_GLOBAL', None), ('BUDGET_PER_SERVICE', tk)):
-            b = body['budgets']['global' if scope is None else 'per_service']
-            n = sum(1 for e in execs if e['ts'] > now - b['window_s'] and (scope is None or e['target'] == scope))
-            add(name, n < b['max'], '%d executions in %ds >= budget %d' % (n, b['window_s'], b['max']), 'BLOCK')
-        cd = body['cooldowns']
-        last_t = max([e['ts'] for e in execs if e['target'] == tk] or [-1e18])
-        last_g = max([e['ts'] for e in execs] or [-1e18])
-        add('COOLDOWN', now - last_t >= cd['per_target_s'] and now - last_g >= cd['global_s'],
-            'cooldown: %.0fs since target, %.0fs since any (need %d / %d)' % (now - last_t, now - last_g, cd['per_target_s'], cd['global_s']), 'BLOCK')
-        if add_pods:
-            cp = body['capacity']
-            hp = pol.capacity_headroom(env, wl.get('pod_requests'), add_pods, cp['safety_margin'], now, cp['max_environment_age_s'])
-            add('CAPACITY_HEADROOM', not hp, '; '.join(hp), 'BLOCK')
-        if a['type'] in body['approval_required']:
-            ar = req['authorization_context'].get('approval_ref')
-            if ar is None:
-                add('HUMAN_APPROVAL', False, '%s requires a human approval_ref' % a['type'], 'BLOCK')
-            else:
-                used = {e.get('approval_sha256') for e in self._executions()}
-                ap, aref = pol.verify_approval(body, ar, req, now, used)
-                add('HUMAN_APPROVAL', not ap, '; '.join(ap), 'BLOCK')
-                if aref:
-                    plan['evidence'].append(aref)
-                    plan['approval_sha256'] = aref['sha256']
-        return checks, plan, rec, body
-
-    # ---------------------------------------------------------------- experiment-world grant path
-    @staticmethod
-    def _grant_audit(ctx):
-        """Operator-audit linkage for a grant-path entry: the grant identity and the full evidence identity (seed included)."""
-        if ctx.get('scope') != 'grant' or not ctx.get('grant_ref'):
-            return {}
-        return {'grant': ctx['grant_ref'], 'evidence_identity': ctx.get('evidence_identity'),
-                'evidence_identity_sha256': ctx.get('evidence_identity_sha256')}
-
-    def _view(self, cfg):
-        if self.experiments is not None:
-            return self.experiments
-        return grant_mod.RunDirExperimentView(cfg['experiment_runs_dir']) if cfg.get('experiment_runs_dir') else None
-
-    @staticmethod
-    def _brain_checks(checks):
-        """The Brain-visible projection: checks marked brain=False (live target state, lifecycle, episode/contract binding, cover,
-        episode claim) are replaced by ONE GRANT_CONDITIONS check with a generic detail; the full list goes to the audit only."""
-        vis = [{k: v for k, v in c.items() if k != 'brain'} for c in checks if c.get('brain', True)]
-        masked = [c for c in checks if not c.get('brain', True)]
-        if masked:
-            ok = all(c['ok'] for c in masked)
-            vis.append({'check': 'GRANT_CONDITIONS', 'ok': ok, 'class': 'BLOCK',
-                        'detail': 'ok' if ok else 'not permitted under the experiment grant now'})
-        return vis
-
-    def _select_grant(self, cfg, req, now):
-        """(path, adoption record, operator_problems, peers). Only grants whose I8 content_sha256 is operator-pinned in the config
-        (grant_sha256s) and which verify can bind. Among those for this namespace and experiment, the one whose validity window
-        contains now binds (latest issued_at; a tie is ambiguous and refused); with none current, the latest is returned so its
-        expiry is reported. peers = every pinned verifying grant of this episode (for the tighten-only limits)."""
-        ns, xid = req['target']['namespace'], req['correlation']['experiment_id']
-        if not cfg.get('grants_dir'):
-            return None, None, ['NO_GRANTS_DIR_CONFIGURED'], []
-        pins = set(cfg.get('grant_sha256s') or [])
-        if not pins:
-            return None, None, ['NO_GRANT_PINS_CONFIGURED: the config pins no grant_sha256s'], []
-        dp = trust.dir_problems(cfg['grants_dir'], 'grants_dir')
-        if dp:
-            return None, None, dp, []
-        found = grant_mod.find(cfg['grants_dir'], ns) if grant_mod.EPISODE_NS_RE.fullmatch(ns) else []
-        if not found:
-            return None, None, ['no grant names %s' % ns], []
-        good, why = [], []
-        for p, r, pr in found:
-            if pr:
-                why.append('%s: %s' % (os.path.basename(p), '; '.join(pr)))
-            elif r['grant']['content_sha256'] not in pins:
-                why.append('%s: grant %s is not operator-pinned' % (os.path.basename(p), r['grant']['content_sha256'][:12]))
-            elif r['grant']['experiment_id'] != xid:
-                why.append('%s: another experiment' % os.path.basename(p))
-            else:
-                good.append((p, r))
-        if not good:
-            return None, None, why[:20], []
-        cur = [(p, r) for p, r in good if not grant_mod.time_problems(r['grant'], now)] or good
-        top = max(schemas.parse_ts(r['grant']['issued_at']) for _, r in cur)
-        cur = [(p, r) for p, r in cur if schemas.parse_ts(r['grant']['issued_at']) == top]
-        if len(cur) > 1:
-            return None, None, ['GRANT_AMBIGUOUS: %s' % sorted(os.path.basename(p) for p, _ in cur)], []
-        return cur[0][0], cur[0][1], [], [r for _, r in good]
-
-    def _limits(self, episode, grant, peers):
-        """Tighten-only: min max_actions / per_workload_max and max cooldown_s over every pinned grant of the episode and every limit
-        already recorded for it in the audit (a later, looser re-grant never raises a cap or shortens the cooldown)."""
-        ls = [{'max_actions': g['budget']['max_actions'], 'per_workload_max': g['budget']['per_workload_max'],
-               'cooldown_s': g['cooldown_s']} for g in [grant] + [r['grant'] for r in peers]]
-        ls += [e['limits'] for e in self._executions() if e.get('episode_id') == episode and isinstance(e.get('limits'), dict)]
-        return {'max_actions': min(x['max_actions'] for x in ls), 'per_workload_max': min(x['per_workload_max'] for x in ls),
-                'cooldown_s': max(x['cooldown_s'] for x in ls)}
-
-    def _claim_episode(self, cfg, episode, now):
-        """Problems ([] = this state_dir holds the episode). The claim file is created once (O_EXCL, 0444) in the operator-owned
-        episode_ledger_dir; a claim by another state_dir refuses this engine for that episode."""
-        d = cfg.get('episode_ledger_dir')
-        if not d:
-            return ['NO_EPISODE_LEDGER_CONFIGURED']
-        dp = trust.dir_problems(d, 'episode_ledger_dir')
-        if dp:
-            return dp
-        path = os.path.join(d, 'EPISODE-%s.json' % episode)  # episode matches the I8 namespace rule: [a-z0-9-] only
-        me = os.path.realpath(self.state_dir)
-        body = {'schema': common.schema('connector-episode-claim'), 'episode_id': episode, 'state_dir': me,
-                'claimed_at': schemas.iso(now)}
-        try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444)
-        except FileExistsError:
-            try:
-                rec = trust.read_json(path, 1 << 16, 'episode claim')
-            except trust.Untrusted as e:
-                return [str(e)]
-            if not isinstance(rec, dict) or rec.get('episode_id') != episode or rec.get('state_dir') != me:
-                return ['episode %s is held by another connector state_dir' % episode]
-            return []
-        except OSError as e:
-            return ['episode claim failed (%s)' % type(e).__name__]
-        try:
-            os.write(fd, (json.dumps(body, sort_keys=True) + '\n').encode())
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        self.audit.append('EPISODE_CLAIMED', now, episode_id=episode, claim=body)
-        return []
-
-    def _assess_grant(self, req, cfg, now):
-        checks, op_detail = [], {}
-        ctx = {'scope': 'grant', 'operator_detail': op_detail, 'mode_caps': []}
-
-        def add(name, ok, detail, cls, operator=None, brain=True):
-            c = {'check': name, 'ok': bool(ok), 'class': cls, 'detail': detail if not ok else 'ok'}
-            if not brain:
-                c['brain'] = False
-            checks.append(c)
-            if operator is not None and not ok:
-                op_detail[name] = operator
-            return ok
-        t, a = req['target'], req['action']
-        ns = t['namespace']
-        path, rec, gp, peers = self._select_grant(cfg, req, now)
-        if gp:
-            self.audit.append('GRANT_PROBLEMS', now, decision_id=req['decision_id'], namespace=ns, problems=gp[:50])
-        if rec is None:  # the blanket refusal stands unless a valid, pinned grant binds this namespace and experiment
-            add('NOT_AN_EXPERIMENT_NAMESPACE', False, 'an experiment world namespace needs a valid, operator-pinned adopted '
-                'experiment-remediation-grant.v1 for this experiment (see the audit)', 'REJECT', gp[:20])
-            return checks, None, None, None, ctx
-        g, gpol = rec['grant'], rec['policy']
-        episode = grant_mod.episode_id(g)
-        ctx.update(grant_rec=rec, grant_path=path, grant_ref=grant_mod.ref(rec), episode_id=episode)
-        add('EXPERIMENT_GRANT', True, 'ok', 'REJECT')
-        add('GRANT_PRINCIPAL', req['authorization_context']['principal'] in gpol['principals'], 'principal not in the grant', 'REJECT')
-        add('TTL_WITHIN_GRANT', req['ttl_s'] <= gpol['max_request_ttl_s'], 'ttl_s > max_request_ttl_s %d' % gpol['max_request_ttl_s'],
-            'REJECT')
-        deadline = schemas.parse_ts(req['issued_at']) + req['ttl_s']
-        tp = grant_mod.time_problems(g, now, deadline)
-        add('GRANT_UNEXPIRED', not tp, '; '.join(tp), 'REJECT')
-        w, prm = t.get('workload'), a.get('params', {})
-        if not add('ACTION_ALLOWED', bool(w) and grant_mod.granted(g, w['kind'], w['name'], a['type']),
-                   'the grant does not allow %s on %s' % (a['type'], schemas.target_key(t)), 'REJECT'):
-            return checks, None, rec, gpol, ctx
-        if a['type'] == 'rollback':
-            add('PARAMS_WITHIN_GRANT', 'to_revision' not in prm, 'catalogue v2 rollout_undo is a plain undo (no to_revision)', 'REJECT')
-        tk = schemas.target_key(t)
-        plan = {'target_key': tk, 'grant_id': g['grant_id'], 'evidence': []}
-        cp = self._claim_episode(cfg, episode, now)
-        add('EPISODE_LEDGER', not cp, 'not permitted', 'BLOCK', cp, brain=False)
-        view = self._view(cfg)
-        try:
-            if view is None:
-                raise LookupError('no experiment view configured')
-            st = view.state(g['experiment_id'])
-            eip = grant_mod.validate_evidence_identity(st.get('evidence_identity'))
-            if eip:
-                raise LookupError('; '.join(eip))
+            nsv = self._namespace_view(ns)
             err = None
         except Exception as e:  # noqa: BLE001 - any read failure blocks (fail closed)
-            st, err = None, '%s: %s' % (type(e).__name__, str(e)[:200])
-        if not add('EXPERIMENT_STATE_READ', st is not None, 'not permitted', 'BLOCK', err, brain=False):
-            return checks, None, rec, gpol, ctx
-        ei = st['evidence_identity']
-        ctx.update(evidence_identity=ei, evidence_identity_sha256=common.sha256_obj(ei), lifecycle_state=st.get('lifecycle_state'))
-        add('GRANT_EPISODE', ei['episode_id'] == episode, 'not permitted', 'REJECT', {'running': ei['episode_id'], 'granted': episode},
-            brain=False)
-        cpp = grant_mod.contract_problems(rec, ei)
-        add('GRANT_CONTRACT_SHA', not cpp, 'not permitted', 'REJECT', cpp, brain=False)
-        add('LIFECYCLE_STATE', st.get('lifecycle_state') in g['allowed_lifecycle_states'], 'not permitted', 'BLOCK', {'state': st.get('lifecycle_state'),
-                                                               'granted': g['allowed_lifecycle_states']}, brain=False)
-        cov = grant_mod.cover_problems(g, st.get('services'))
-        add('GRANT_COVER', not cov, 'not permitted', 'REJECT', cov, brain=False)
-        # arbitration with in-episode FACTORY_AUTO_REMEDIATION: mode true (or unknown) -> SHADOW-only (the Go catalogue acts)
-        live = self.conflicts.running_inepisode_remediation()
-        mode = st.get('factory_auto_remediation')
-        if mode is not False or live or g['in_episode_auto_remediation']:
-            ctx['mode_caps'].append(('NOT_PERMITTED', 'not permitted under the experiment grant now; recorded only',
-                                     'INEPISODE_REMEDIATION_SHADOW_ONLY'))
-            op_detail['ARBITRATION'] = {'experiment_mode': mode, 'grant_declares': g['in_episode_auto_remediation'],
-                                        'running_mode_true': live[:5]}
-        if schemas.mode_rank(g['max_mode']) < schemas.mode_rank('AUTO_RECOVER'):
-            ctx['mode_caps'].append(('GRANT_MAX_MODE', 'the grant bounds the connector mode to %s' % g['max_mode'], 'GRANT_MAX_MODE'))
-            ctx['max_mode'] = g['max_mode']
-        observe_only = not grant_mod.GRANT_VERBS[a['type']]['executes']
-        if observe_only:
-            ctx['mode_caps'].append((remediation.OBSERVE_ONLY_REASON, '%s is observe_only in %s: assessed and recorded, never '
-                                     'executed' % (a['type'], grant_mod.CATALOGUE_VERSION), remediation.OBSERVE_ONLY_REASON))
-        held = self.conflicts.lock_holders(self.conflicts.v1_lock)
-        add('V1_WRITER_LOCK_FREE', not held, 'held by %d process(es)' % len(held), 'BLOCK')
-        if a['type'] == 'escalate':
-            plan['op'] = {'op': 'escalate', 'severity': prm['severity'], 'summary': prm['summary'], 'target': t}
-        elif observe_only:  # never executed: live target state is neither read nor reported (no oracle over the cover)
-            plan['op'] = {'op': 'rollout_restart', 'kind': w['kind'], 'name': w['name'], 'namespace': ns}
-        else:
-            try:
-                if self.cluster is None:
-                    raise LookupError('no cluster view configured')
-                nsv = self.cluster.namespace(ns)
-                wl = self.cluster.workload(ns, w['kind'], w['name']) if nsv.get('exists') and not nsv.get('deleting') else None
-                err = None if wl else 'namespace missing or deleting'
-            except Exception as e:  # noqa: BLE001
-                wl, err = None, 'cluster read failed (%s)' % type(e).__name__
-            if not add('TARGET_STATE_READ', wl is not None, 'not permitted', 'BLOCK', err, brain=False):
-                return checks, None, rec, gpol, ctx
-            # rollback: a stuck bad rollout is the very fault rollout_undo remediates, so rollout-in-progress does not block
-            plan['op'] = {'op': 'rollout_undo', 'name': w['name'], 'namespace': ns, 'to_revision': None}
-            mx = gpol['blast_radius']['max_pods_affected']
-            add('BLAST_RADIUS', wl['replicas'] <= mx, 'not permitted', 'REJECT',
-                'affects %d pods (max %d)' % (wl['replicas'], mx), brain=False)
-        lim = self._limits(episode, g, peers)
-        ctx['limits'] = lim
-        if lim != {'max_actions': g['budget']['max_actions'], 'per_workload_max': g['budget']['per_workload_max'],
-                   'cooldown_s': g['cooldown_s']}:
-            op_detail['REGRANT_TIGHTEN_ONLY'] = {'effective': lim}
-        execs = [e for e in self._executions() if e.get('episode_id') == episode]
-        add('BUDGET_EPISODE', len(execs) < lim['max_actions'],
-            '%d actions in this episode >= budget %d' % (len(execs), lim['max_actions']), 'BLOCK')
-        nt = sum(1 for e in execs if e['target'] == tk)
-        add('BUDGET_WORKLOAD', nt < lim['per_workload_max'], '%d actions on this workload in this episode >= budget %d'
-            % (nt, lim['per_workload_max']), 'BLOCK')
-        last = max([e['ts'] for e in execs] or [-1e18])
-        add('COOLDOWN', now - last >= lim['cooldown_s'], 'episode cooldown: %.0fs since the last action (need %d)'
-            % (now - last, lim['cooldown_s']), 'BLOCK')
-        if a['type'] in gpol['approval_required']:
-            ar = req['authorization_context'].get('approval_ref')
-            if ar is None:
-                add('HUMAN_APPROVAL', False, '%s requires a human approval_ref under this grant' % a['type'], 'BLOCK')
-            else:
-                used = {e.get('approval_sha256') for e in self._executions()}
-                ap, aref = pol.verify_approval(gpol, ar, req, now, used)
-                add('HUMAN_APPROVAL', not ap, '; '.join(ap), 'BLOCK')
-                if aref:
-                    plan['evidence'].append(aref)
-                    plan['approval_sha256'] = aref['sha256']
-        return checks, plan, rec, gpol, ctx
-
-    def _grant_recheck(self, req, cfg, ctx, t, deadline):
-        """Problems ([] = still valid) right before execution: the same grant still binds, is unexpired, the experiment is still in a
-        granted state under the same evidence identity, and no in-episode remediation became active."""
-        path, rec, gp, peers = self._select_grant(cfg, req, t)
-        if gp or rec['content_sha256'] != ctx['grant_ref']['adoption_sha256']:
-            return ['grant changed or no longer verifies'] + gp[:5], None
-        g = rec['grant']
-        p = grant_mod.time_problems(g, t, deadline)
-        if self._limits(ctx['episode_id'], g, peers) != ctx['limits']:
-            p.append('the effective episode limits changed')
-        p += self._claim_episode(cfg, ctx['episode_id'], t)
+            nsv, err = None, 'cluster read failed (%s)' % type(e).__name__
+        own = [err] if err else pol.ownership_problems(ns, nsv)
+        if not add('NAMESPACE_OWNED', not own, '; '.join(own), 'BLOCK'):
+            return checks, None
+        if kind == 'terminate_db_connections':
+            return self._assess_postgres(req, cfg, rule, plan, checks, add, now)
+        w = t.get('workload')
+        if not add('TARGET_IS_WORKLOAD', isinstance(w, dict), '%s acts on a workload target' % kind, 'REJECT'):
+            return checks, None
         try:
-            st = self._view(cfg).state(g['experiment_id'])
+            wl = self.cluster.workload(ns, w['kind'], w['name'])
+            err = None
         except Exception as e:  # noqa: BLE001
-            return p + ['experiment state unreadable (%s)' % type(e).__name__], None
-        if common.sha256_obj(st.get('evidence_identity')) != ctx['evidence_identity_sha256']:
-            p.append('evidence identity changed')
-        if st.get('lifecycle_state') not in g['allowed_lifecycle_states']:
-            p.append('lifecycle state %s not granted' % st.get('lifecycle_state'))
-        if st.get('factory_auto_remediation') is not False or self.conflicts.running_inepisode_remediation():
-            p.append('in-episode remediation active')
-        p += grant_mod.cover_problems(g, st.get('services'))
-        return p + grant_mod.contract_problems(rec, st.get('evidence_identity')), st
+            wl, err = None, 'cluster read failed (%s)' % type(e).__name__
+        if not add('TARGET_STATE_READ', wl is not None, err, 'BLOCK'):
+            return checks, None
+        cur = wl['replicas']
+        affected, ok, why, add_pods = cur, True, '', 0
+        if kind == 'restart':
+            plan['op'] = {'op': 'rollout_restart', 'kind': w['kind'], 'name': w['name'], 'namespace': ns}
+        elif kind == 'rollback':
+            ok, why = w['kind'] == 'deployment', 'rollback acts on deployments only'
+            plan['op'] = {'op': 'rollout_undo', 'name': w['name'], 'namespace': ns, 'to_revision': prm.get('to_revision')}
+        elif kind == 'scale':
+            new, b = prm['replicas'], rule['bounds']
+            ok = b['min_replicas'] <= new <= b['max_replicas'] and abs(new - cur) <= b['max_step']
+            why = 'replicas %d outside %d..%d or step |%d| > %d' % (new, b['min_replicas'], b['max_replicas'], new - cur, b['max_step'])
+            affected, add_pods = abs(new - cur), max(0, new - cur)
+            plan['op'] = {'op': 'scale', 'kind': w['kind'], 'name': w['name'], 'namespace': ns, 'replicas': new, 'current_replicas': cur}
+        else:  # load_shed (annotate; restored after max_duration_s)
+            b, lvl = rule['bounds'], prm['level_pct']
+            ok, why, affected = 0 < lvl <= b['max_level_pct'], 'level_pct must be 1..%d' % b['max_level_pct'], 0
+            plan['max_duration_s'] = b['max_duration_s']
+            plan['op'] = {'op': 'annotate', 'kind': w['kind'], 'name': w['name'], 'namespace': ns, 'key': b['annotation_key'], 'value': str(lvl)}
+            plan['revert'] = dict(plan['op'], value=None)
+        add('PARAMS_WITHIN_POLICY', ok, why, 'REJECT')
+        mx = rule['blast_radius']['max_pods']
+        add('BLAST_RADIUS', affected <= mx, 'affects %d pods (max %d for %s)' % (affected, mx, kind), 'REJECT')
+        if 'no_rollout_in_progress' in evidence:
+            add('NO_ROLLOUT_IN_PROGRESS', not wl.get('rollout_in_progress'), 'a rollout is in progress on the target', 'BLOCK')
+        if add_pods and 'capacity_headroom' in evidence:
+            hp = pol.capacity_headroom(env, wl.get('pod_requests'), add_pods, CAPACITY_MARGIN, now, ENVIRONMENT_MAX_AGE_S)
+            add('CAPACITY_HEADROOM', not hp, '; '.join(hp), 'BLOCK')
+        self._approval(req, cfg, rule, plan, add, now)
+        return checks, plan
+
+    def _assess_postgres(self, req, cfg, rule, plan, checks, add, now):
+        t, ns = req['target'], req['target']['namespace']
+        world = world_binding((cfg or {}).get('worlds_dir'), ns)
+        pg = (world or {}).get('postgres') or {}
+        ok = isinstance(t.get('dependency'), str) and pg.get('dependency') == t['dependency'] and \
+            schemas.DNS_RE.fullmatch(str(pg.get('pod'))) and pol.PG_IDENT_RE.fullmatch(str(pg.get('database'))) and \
+            pol.PG_IDENT_RE.fullmatch(str(pg.get('user'))) and schemas.DNS_RE.fullmatch(str(pg.get('container')))
+        if not add('WORLD_POSTGRES_BOUND', ok, 'the world record (generated with its RBAC) names no PostgreSQL %r'
+                   % t.get('dependency'), 'BLOCK'):
+            return checks, None
+        plan['op'] = {'op': 'pg_terminate', 'namespace': ns, 'dependency': t['dependency'], 'pod': pg['pod'],
+                      'container': pg['container'], 'user': pg['user'], 'database': pg['database']}
+        add('BLAST_RADIUS', 1 <= rule['blast_radius']['max_pods'], 'the policy blast radius admits no pod for %s'
+            % req['action']['type'], 'REJECT')
+        self._approval(req, cfg, rule, plan, add, now)
+        return checks, plan
+
+    def _approval(self, req, cfg, rule, plan, add, now):
+        if rule['tier'] != 'HIGH':
+            return
+        used = {e.get('approval_sha256') for e in self._executions() if e.get('approval_sha256')}
+        p, ev = self.approvals(cfg).check(appr.decision_hash(req), now, used)
+        add('APPROVAL', not p, '; '.join(p), 'BLOCK')
+        if ev and not p:
+            plan['evidence'].append({k: ev[k] for k in ('kind', 'decision_hash', 'sha256')})
+            plan['approval_sha256'] = ev['sha256']
+            plan['approval'] = {k: ev[k] for k in ('approver', 'approver_kind', 'sha256', 'expires_at')}

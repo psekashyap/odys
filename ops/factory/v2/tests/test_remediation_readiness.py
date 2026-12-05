@@ -1,14 +1,14 @@
 """Governed-remediation readiness (lane I, P2): properties of governance.py + connector that had no focused test.
 
-  python3 -I -B ops/factory/v2/tests/test_v2_remediation_readiness.py
+  python3 -I -B ops/factory/v2/tests/test_remediation_readiness.py
 Offline: no cluster, no kubectl, no executor. Every test ends with NoExecutor.calls unchanged (Base.tearDown).
-Covered here (the rest is in test_v2_governance*.py / test_v2_connector*.py / test_v2_core.py):
+Covered here (the rest is in test_governance*.py / test_connector.py / test_v2_core.py):
   - scale: no approval, its own token bucket, blast-radius budget after refill;
   - escalation: no blast radius required, exempt from COOLDOWN and SERVICE_BUDGET, never resets a target's cooldown;
-  - the governance SHADOW replay of any experiment-world action is REJECTED by the connector (no grant): would_execute False;
+  - the governance SHADOW replay of a world action without a cluster view is BLOCKED by the connector: would_execute False;
   - a held Factory WRITER.lock never turns governance into a writer (0 executor calls, executed False);
-  - human approval: the Brain principal can never be an approver; unlisted approver and group-writable records refused;
-  - mode can only be lowered by the decision too (SHADOW config + OBSERVE decision -> OBSERVE);
+  - approvals: only an OS user, a Mission Control session or "campaign configuration" approves; an edited record never binds;
+  - mode can only be lowered by the decision (OBSERVE decision -> OBSERVE); no config mode exists;
   - RBAC is generated only: no code path of governance/connector applies manifests; executor verbs are an allowlist.
 """
 import copy
@@ -24,8 +24,8 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
 from v2 import governance as gv  # noqa: E402
-from v2.connector import executor as ex, policy as pol, schemas  # noqa: E402
-from test_v2_governance import Base, mk  # noqa: E402  (fixtures only; its TestCases are not collected here)
+from v2.connector import approvals as appr, executor as ex, schemas  # noqa: E402
+from test_governance import Base, mk  # noqa: E402  (fixtures only; its TestCases are not collected here)
 
 V2 = os.path.dirname(HERE)
 
@@ -36,6 +36,7 @@ def rules(v):
 
 class Scale(Base):
     def test_scale_needs_no_approval_and_has_its_own_bucket_then_blast_radius(self):
+        self.edit_policy(cooldown=0)
         g = self.gov()
         vs = [g.evaluate(mk(kind='scale', params={'replicas': 3}, did='dec-s%d' % i, incident='inc-s%d' % i,
                             target='deployment/svc-00%d' % i)) for i in (1, 2, 3)]
@@ -70,7 +71,7 @@ class Escalation(Base):
         self.assertEqual(r['values']['last_action_ledger_seq'], 1)   # the cooldown still counts from the restart, not the escalate
 
     def test_escalate_is_not_service_budgeted(self):
-        g = self.gov(service_budget={'window_s': 3600, 'max_actions': 1})
+        g = self.gov(config={'service_budget': {'window_s': 3600, 'max_actions': 1}})
         self.assertEqual(g.evaluate(mk(did='dec-r1', incident='inc-1'))['result'], 'ALLOWED')
         v = g.evaluate(mk(kind='escalate', services=0, pods=0, did='dec-e1', incident='inc-2'))
         self.assertEqual(v['result'], 'ALLOWED', v['refusals'])
@@ -81,9 +82,10 @@ class Escalation(Base):
 
 
 class ExperimentWorldReplay(Base):
-    def test_shadow_replay_of_a_world_action_is_rejected_without_a_grant(self):
-        """Governance targets arena-<episode_ref>; the connector admits an experiment world only under an adopted, pinned grant.
-        Governance's replay config has none, so even an ALLOWED verdict is never would_execute (C0 gap, pinned)."""
+    def test_shadow_replay_of_a_world_action_never_would_execute_without_a_cluster_view(self):
+        """Governance targets arena-<episode_ref>; the connector acts only in a world namespace it reads as owned. The replay
+        has no cluster view, so even an ALLOWED verdict is never would_execute."""
+        self.edit_policy(cooldown=0)
         g = self.gov()
         for kind, params in (('restart', {}), ('scale', {'replicas': 2})):
             out = g.govern(mk(kind=kind, params=params, did='dec-' + kind, incident='inc-' + kind,
@@ -91,8 +93,8 @@ class ExperimentWorldReplay(Base):
             self.assertEqual(out['verdict']['result'], 'ALLOWED', out['verdict']['refusals'])
             self.assertTrue(out['verdict']['connector_request']['target']['namespace'].startswith('arena-'))
             c = out['connector']
-            self.assertEqual((c['status'], c['final_outcome'], c['would_execute']), ('REJECTED', 'SHADOW_WOULD_NOT_EXECUTE', False))
-            self.assertIn('NOT_AN_EXPERIMENT_NAMESPACE', c['reasons'])
+            self.assertEqual((c['status'], c['final_outcome'], c['would_execute']), ('BLOCKED', 'SHADOW_WOULD_NOT_EXECUTE', False))
+            self.assertIn('NAMESPACE_OWNED', c['reasons'])
             self.assertEqual((c['executor_factory_calls'], c['executed']), (0, False))
 
 
@@ -115,30 +117,25 @@ class SingleWriter(Base):
 
 
 class Approval(Base):
-    def _approval(self, ad, ref, d, g, approver='alice', mode=0o600):
-        req = gv.brain_request(d, gv.selected_action(d), 'SHADOW', self.clock(), g.cfg)
-        p = os.path.join(ad, ref + '.json')
+    def test_an_approval_names_who_approved_and_no_fixed_principal_passes(self):
+        g = self.gov()
+        v = g.evaluate(mk(kind='rollback'))
+        h = v['decision_hash']
+        for who, kind in (('odys-brain', 'brain'), ('operator', 'campaign_configuration'), ('', 'local_user')):
+            with self.assertRaises(appr.ApprovalRefused):
+                g.approvals.decide(h, 'APPROVED', who, kind, self.clock())
+        self.refused(g.evaluate(mk(kind='rollback', did='dec-again')), 'APPROVAL_REQUIRED')
+
+    def test_an_edited_approval_record_does_not_bind(self):
+        g = self.gov()
+        h = g.evaluate(mk(kind='rollback'))['decision_hash']
+        g.approvals.approve(h, self.clock(), approver='alice')
+        p = os.path.join(g.approvals.root, h, 'DECISION-0001.json')
+        rec = json.loads(open(p).read())
+        os.chmod(p, 0o600)
         with open(p, 'w') as f:
-            json.dump({'schema': pol.APPROVAL_SCHEMA, 'approval_ref': ref, 'approver': approver, 'decision_id': req['decision_id'],
-                       'action_type': 'rollback', 'target': req['target'], 'expires_at': schemas.iso(int(self.clock()) + 600)}, f)
-        os.chmod(p, mode)
-
-    def test_brain_principal_can_never_approve(self):
-        with self.assertRaises(gv.GovernanceRefused) as cm:
-            self.gov(approval={'required': ['rollback', 'load_shed'], 'approvers': ['odys-brain'], 'approvals_dir': self.d})
-        self.assertIn('cannot approve itself', str(cm.exception))
-
-    def test_unlisted_approver_and_writable_record_refused(self):
-        ad = os.path.join(self.d, 'approvals')
-        os.makedirs(ad)
-        g = self.gov(approval={'required': ['rollback', 'load_shed'], 'approvers': ['alice'], 'approvals_dir': ad})
-        d = mk(kind='rollback')
-        self._approval(ad, 'appr-m', d, g, approver='mallory')
-        self.assertIn('not a listed human approver', self.refused(g.evaluate(d, approval_ref='appr-m'), 'APPROVAL_REQUIRED')['detail'])
-        self._approval(ad, 'appr-w', d, g, mode=0o666)
-        self.assertIn('not group/world writable', self.refused(g.evaluate(d, approval_ref='appr-w'), 'APPROVAL_REQUIRED')['detail'])
-        self._approval(ad, 'appr-ok', d, g)
-        self.assertEqual(g.evaluate(d, approval_ref='appr-ok')['result'], 'ALLOWED')
+            json.dump(dict(rec, request_sha256='0' * 64), f)
+        self.assertIn('does not bind', self.refused(g.evaluate(mk(kind='rollback', did='dec-2')), 'APPROVAL_REQUIRED')['detail'])
 
 
 class ModeLowering(Base):
@@ -147,9 +144,9 @@ class ModeLowering(Base):
         self.assertEqual(out['verdict']['effective_mode'], 'OBSERVE')
         self.assertEqual((out['connector']['mode'], out['connector']['final_outcome']), ('OBSERVE', 'RECORDED_OBSERVE_ONLY'))
 
-    def test_auto_recover_is_unreachable_from_every_entry(self):
+    def test_auto_recover_is_unreachable_without_a_live_binding(self):
         cfg = dict(copy.deepcopy(gv.DEFAULT_CONFIG), mode='AUTO_RECOVER')
-        self.assertIn(gv.C0_REFUSAL, ' '.join(gv.config_problems(cfg)))
+        self.assertIn("unknown key 'mode'", ' '.join(gv.config_problems(cfg)))
         self.assertNotIn('AUTO_RECOVER', gv.SUBMIT_MODES)
         v = self.gov().evaluate(mk())
         with self.assertRaises(gv.GovernanceRefused):
@@ -173,7 +170,7 @@ class RbacGeneratedOnly(unittest.TestCase):
 
     def test_executor_verbs_are_a_closed_allowlist(self):
         words = {w for v in ex.KUBECTL_VERBS.values() for w in v}
-        self.assertEqual(words, {'rollout', 'restart', 'undo', 'scale', 'annotate'})
+        self.assertEqual(words, {'rollout', 'restart', 'undo', 'scale', 'annotate', 'exec'})  # exec: pg_terminate only
         for op in ('apply', 'create', 'delete', 'patch', 'exec'):
             with self.assertRaises(ex.ExecutorRefused):
                 ex.check_op({'op': op, 'namespace': 'shop', 'name': 'a'})

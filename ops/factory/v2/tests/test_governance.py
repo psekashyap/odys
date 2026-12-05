@@ -1,0 +1,758 @@
+"""Governance (ops/factory/v2/governance.py) under the one remediation policy: every rule refuses with an explanation; limits
+(token buckets, cooldowns per target and global, dedup, blast radius, TTLs) come from the policy file; HIGH actions need an
+approval bound to their decision hash (or --approve-high auto, recorded as campaign configuration); observe never executes;
+hash-chained, flocked ledger and learning store; and the governed live path through the one connector Engine.
+
+  nice -n 19 python3 -I -B ops/factory/v2/tests/test_governance.py
+Offline: no cluster, no kubectl. TEST FIXTURES, SIMULATED EXECUTION: every connector config, policy copy, approval and lane
+view is written into a temporary directory; every cluster read is FakeClusterView and every executor is FakeExecutor.
+"""
+import contextlib
+import copy
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+
+from v2 import common, governance as gv, learning  # noqa: E402
+from v2.connector import approvals as appr, engine as eng, executor as ex, policy as pol, schemas  # noqa: E402
+
+oc = gv.oc
+REPO = gv.REPO
+with open(os.path.join(REPO, 'contracts', 'examples', 'decision.json')) as _f:
+    EXAMPLE = json.load(_f)
+with open(os.path.join(REPO, 'contracts', 'examples', 'investigation-trace.json')) as _f:
+    TRACE = json.load(_f)
+T_DEC = oc.ts_epoch(EXAMPLE['decided_at'])
+GOV_PY = os.path.join(REPO, 'ops', 'factory', 'v2', 'governance.py')
+
+
+def _connector_tests():
+    spec = importlib.util.spec_from_file_location('odys_test_connector_fixtures', os.path.join(HERE, 'test_connector.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+tc = _connector_tests()  # the connector suite's environment and workload builders (reused, not copied)
+
+
+def rd(path):
+    with open(path) as f:
+        return f.read()
+
+
+def mk(kind='restart', target='deployment/svc-001', incident='inc-1', did='dec-0001', decided_at=None, services=1, pods=1,
+       mode='SHADOW', outcome='RECOMMEND', params=None):
+    """A contract-valid sealed decision derived from the contracts example (no trace binding is checked without a trace)."""
+    d = copy.deepcopy(EXAMPLE)
+    d.update(decision_id=did, mode=mode, decided_at=decided_at or EXAMPLE['decided_at'])
+    d['incident']['incident_id'] = incident
+    if outcome == 'RECOMMEND':
+        d['candidate_actions'] = [{'action_id': 'a-1', 'kind': kind, 'target': target,
+                                   'params': params if params is not None else ({'severity': 'ticket', 'summary': 'look'}
+                                                                                if kind == 'escalate' else {}),
+                                   'addresses_hypothesis_ids': ['h-deploy'], 'blast_radius': {'services': services, 'pods': pods},
+                                   'reversible': True, 'status': 'SELECTED', 'rejection_reason': None}]
+        d['outcome'] = {'kind': 'RECOMMEND', 'selected_action_id': 'a-1', 'refusal_reason': None}
+    else:
+        d['candidate_actions'] = []
+        d['outcome'] = {'kind': outcome, 'selected_action_id': None,
+                        'refusal_reason': None if outcome == 'NO_ACTION_NEEDED' else 'insufficient'}
+    return oc.seal(d)
+
+
+class Clock:
+    def __init__(self, t):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='gov-')
+        self.clock = Clock(T_DEC + 5)
+        self.calls0 = gv.NoExecutor.calls
+        self.govs = []
+        self.policy_path = os.path.join(self.d, 'remediation-policy.json')
+        self.edit_policy()
+
+    def tearDown(self):
+        for g in self.govs:
+            g.close()
+        shutil.rmtree(self.d, ignore_errors=True)
+        self.assertEqual(gv.NoExecutor.calls, self.calls0, 'an executor factory was invoked')
+
+    def edit_policy(self, fn=None, cooldown=None):
+        """Write the test's policy file: the committed policy, edited by fn(doc); cooldown sets every cooldown_s."""
+        doc = pol.load(pol.DEFAULT_PATH)
+        if cooldown is not None:
+            doc['global']['cooldown_s'] = cooldown
+            for a in doc['actions'].values():
+                a['cooldown_s'] = cooldown
+        if fn:
+            fn(doc)
+        tc.wj(self.policy_path, doc)
+        return doc
+
+    def gov(self, env=None, state='state', config=None, **kw):
+        cfg = dict(copy.deepcopy(gv.DEFAULT_CONFIG), policy_path=self.policy_path, **(config or {}))
+        g = gv.Governor(os.path.join(self.d, state), cfg, clock=self.clock, env=env or {}, **kw)
+        self.govs.append(g)
+        return g
+
+    def refused(self, v, rule):
+        self.assertEqual(v['result'], 'REFUSED')
+        r = [x for x in v['refusals'] if x['rule'] == rule]
+        self.assertTrue(r, 'expected %s in %s' % (rule, [x['rule'] for x in v['refusals']]))
+        self.assertTrue(r[0]['detail'] and r[0]['detail'] != 'ok')
+        return r[0]
+
+
+class Rules(Base):
+    def test_allowed_restart_is_explained_and_assessed_in_shadow(self):
+        out = self.gov().govern(mk())
+        v, c = out['verdict'], out['connector']
+        self.assertEqual((v['result'], v['effective_mode']), ('ALLOWED', 'SHADOW'))
+        self.assertTrue(all(r['detail'] for r in v['rules']))
+        req = v['connector_request']
+        self.assertEqual((req['ttl_s'], req['effect_observed_at'], req['target']['namespace']),
+                         (300, EXAMPLE['incident']['opened_at'], 'arena-example-episode'))
+        self.assertEqual(v['decision_hash'], appr.decision_hash(req))
+        self.assertEqual(v['policy']['policy_sha256'], pol.sha256(pol.load(self.policy_path)))
+        self.assertEqual((c['mode'], c['executed'], c['executor_factory_calls']), ('SHADOW', False, 0))
+
+    def test_contract_invalid_is_refused(self):
+        d = mk()
+        d['candidate_actions'][0]['kind'] = 'reboot'
+        self.refused(self.gov().evaluate(d), 'CONTRACT_VALID')
+
+    def test_trace_binding_is_checked_when_given(self):
+        self.refused(self.gov().evaluate(mk(), trace=TRACE), 'CONTRACT_VALID')
+
+    def test_ttl_and_future_decisions_come_from_the_policy(self):
+        g = self.gov()
+        self.clock.t = T_DEC + 601
+        self.assertIn('expired', self.refused(g.evaluate(mk()), 'DECISION_TTL')['detail'])
+        self.clock.t = T_DEC - 61
+        self.assertIn('future', self.refused(g.evaluate(mk(did='dec-f')), 'DECISION_TTL')['detail'])
+
+    def test_dedup_same_incident_action_target(self):
+        self.edit_policy(cooldown=0)
+        g = self.gov()
+        self.assertEqual(g.evaluate(mk(did='dec-a'))['result'], 'ALLOWED')
+        self.refused(g.evaluate(mk(did='dec-b')), 'ACTION_DEDUP')
+        self.assertEqual(g.evaluate(mk(did='dec-c', incident='inc-2'))['result'], 'ALLOWED')
+
+    def test_same_decision_is_idempotent(self):
+        g = self.gov()
+        v = g.govern(mk())['verdict']
+        again = g.govern(mk())
+        self.assertTrue(again['verdict']['idempotent_replay'])
+        self.assertEqual(again['verdict']['ledger'], v['ledger'])
+        self.assertIsNone(again['connector'])
+
+    def test_cooldown_per_target_and_global(self):
+        self.edit_policy(lambda doc: doc['global'].update(cooldown_s=0))
+        g = self.gov()
+        g.evaluate(mk(did='dec-a'))
+        self.clock.t += 60
+        r = self.refused(g.evaluate(mk(did='dec-b', kind='scale', params={'replicas': 2})), 'COOLDOWN')
+        self.assertEqual(r['values']['cooldown_s'], 600)
+        self.edit_policy()  # the committed policy: global cooldown 120 s, an edit applies at the next evaluation
+        r = self.refused(g.evaluate(mk(did='dec-c', target='deployment/svc-002', incident='inc-3')), 'COOLDOWN_GLOBAL')
+        self.assertEqual(r['values']['cooldown_s'], 120)
+        self.clock.t += 61
+        self.assertEqual(g.evaluate(mk(did='dec-d', target='deployment/svc-002', incident='inc-3'))['result'], 'ALLOWED')
+
+    def test_escalation_is_not_cooled_down(self):
+        g = self.gov()
+        g.evaluate(mk(did='dec-a'))
+        self.assertEqual(g.evaluate(mk(did='dec-b', kind='escalate', target='svc-001'))['result'], 'ALLOWED')
+
+    def test_blast_radius_budget_and_declaration(self):
+        self.edit_policy(lambda doc: doc['global']['blast_radius'].update(max_services=1), cooldown=0)
+        g = self.gov()
+        g.evaluate(mk(did='dec-a'))
+        self.refused(g.evaluate(mk(did='dec-b', target='deployment/svc-002', incident='inc-2')), 'BLAST_RADIUS')
+        self.assertIn('at least 1 service', self.refused(g.evaluate(mk(did='dec-c', services=0, incident='inc-3')),
+                                                         'BLAST_RADIUS')['detail'])
+
+    def test_an_action_the_policy_does_not_allow_is_refused(self):
+        self.edit_policy(lambda doc: doc['actions'].pop('scale'))
+        self.refused(self.gov().evaluate(mk(kind='scale', params={'replicas': 2})), 'ACTION_ALLOWED')
+
+    def test_an_unusable_policy_refuses_everything(self):
+        self.edit_policy(lambda doc: doc['actions']['rollback'].update(tier='LOW'))  # below the floor
+        v = self.gov().evaluate(mk())
+        self.assertIn('must stay HIGH', self.refused(v, 'POLICY_VALID')['detail'])
+        self.assertIsNone(v['connector_request'])
+
+    def test_no_action_decision_has_nothing_to_govern(self):
+        out = self.gov().govern(mk(outcome='NO_ACTION_NEEDED'))
+        self.assertEqual((out['verdict']['result'], out['verdict']['action'], out['connector']), ('ALLOWED', None, None))
+
+    def test_refusal_lists_every_failed_rule(self):
+        self.edit_policy(lambda doc: doc['global']['blast_radius'].update(max_services=1))
+        g = self.gov()
+        g.evaluate(mk(did='dec-a'))
+        v = g.evaluate(mk(did='dec-b', kind='rollback', target='deployment/svc-002', incident='inc-2'))
+        self.assertEqual({r['rule'] for r in v['refusals']}, {'BLAST_RADIUS', 'COOLDOWN_GLOBAL', 'APPROVAL_REQUIRED'})
+        self.assertIsNone(v.get('approval_request'))  # nobody is asked to approve what would be refused anyway
+
+    def test_mission_control_projection_shapes(self):
+        v = self.gov().evaluate(mk())
+        mc = v['mission_control']
+        self.assertEqual(set(mc['odys.policy.evaluation.v1']), {'decision_id', 'policy_id', 'rules', 'blast_radius_budget'})
+        self.assertEqual([b['scope'] for b in mc['odys.safety.budget.v1']], ['blast_radius.services', 'blast_radius.pods'])
+
+
+class Modes(Base):
+    def test_observe_policy_records_and_never_executes(self):
+        self.edit_policy(lambda doc: doc.update(mode='observe'))
+        out = self.gov().govern(mk())
+        self.assertEqual((out['verdict']['effective_mode'], out['connector']['final_outcome']), ('OBSERVE', 'RECORDED_OBSERVE_ONLY'))
+
+    def test_the_mode_override_and_an_unusable_override(self):
+        out = self.gov(env={'ODYS_REMEDIATION_MODE': 'observe'}).govern(mk())
+        self.assertEqual(out['verdict']['effective_mode'], 'OBSERVE')
+        v = self.gov(env={'ODYS_REMEDIATION_MODE': 'live'}, state='s2').evaluate(mk())
+        self.refused(v, 'POLICY_VALID')
+
+    def test_an_observe_decision_stays_observe(self):
+        self.assertEqual(self.gov().govern(mk(mode='OBSERVE'))['verdict']['effective_mode'], 'OBSERVE')
+
+    def test_a_decision_never_asks_for_execution(self):
+        d = mk()
+        d['mode'] = 'AUTO_RECOVER'
+        v = self.gov().govern(oc.seal(d))
+        self.assertIn('the remediation policy decides', self.refused(v['verdict'], 'MODE_ALLOWED')['detail'])
+        self.assertIsNone(v['connector'])
+
+    def test_a_request_above_shadow_needs_a_verified_live_authority(self):
+        d = mk()
+        g = self.gov()
+        with self.assertRaises(gv.GovernanceRefused):
+            gv.brain_request(d, gv.selected_action(d), 'AUTO_RECOVER', self.clock(), g.cfg, pol.load(self.policy_path))
+        v = g.evaluate(d)
+        forged = dict(v, connector_request=dict(v['connector_request'], requested_mode='AUTO_RECOVER'))
+        with self.assertRaises(gv.GovernanceRefused):
+            g.submit(forged)
+
+    def test_the_governance_config_holds_no_limits_or_mode(self):
+        for extra in ({'mode': 'SHADOW'}, {'token_buckets': {}}, {'cooldown_s': 0}, {'approval': {'approvers': ['x']}}):
+            with self.assertRaises(gv.GovernanceRefused):
+                gv.Governor(os.path.join(self.d, 'x'), dict(gv.DEFAULT_CONFIG, **extra), clock=self.clock)
+
+    def test_module_never_reads_wall_clock_or_builds_executors(self):
+        src = rd(os.path.join(REPO, 'ops', 'factory', 'v2', 'governance.py'))
+        for s in ('time.time', 'KubectlRemediationExecutor', 'FakeExecutor', 'executor_from_config'):
+            self.assertNotIn(s, src)
+
+
+class Buckets(Base):
+    CFG = {'capacity': 2, 'refill_tokens': 1, 'refill_interval_s': 100}
+
+    def test_refill_is_integer_and_deterministic(self):
+        s = {'tokens': 0, 'last_ts': 1000.0}
+        self.assertEqual(gv.bucket_refill(s, self.CFG, 1099.999), (0, 1000.0))
+        self.assertEqual(gv.bucket_refill(s, self.CFG, 1100.0), (1, 1100.0))
+        self.assertEqual(gv.bucket_refill(s, self.CFG, 1250.0), (2, 1250.0))   # capped: no banked time
+        self.assertEqual(gv.bucket_refill(s, self.CFG, 900.0), (0, 1000.0))    # clock went backwards: nothing
+        self.assertEqual(gv.bucket_refill(None, self.CFG, 5.0), (2, 5.0))
+
+    def one_restart_per_300s(self, doc):
+        doc['actions']['restart']['token_bucket'] = {'capacity': 1, 'refill_tokens': 1, 'refill_interval_s': 300}
+        doc['global'].update(dedup_window_s=1, decision_ttl_s=86400)
+
+    def test_the_action_bucket_empties_and_refills(self):
+        self.edit_policy(self.one_restart_per_300s, cooldown=0)
+        g = self.gov()
+        self.assertEqual(g.evaluate(mk(did='dec-a', target='deployment/a'))['result'], 'ALLOWED')
+        self.clock.t += 299
+        self.assertIn('empty', self.refused(g.evaluate(mk(did='dec-b', target='deployment/b')), 'TOKEN_BUCKET_ACTION')['detail'])
+        self.clock.t += 1
+        self.assertEqual(g.evaluate(mk(did='dec-c', target='deployment/c'))['result'], 'ALLOWED')
+
+    def test_the_global_bucket(self):
+        self.edit_policy(lambda doc: doc['global'].update(token_bucket={'capacity': 1, 'refill_tokens': 1, 'refill_interval_s': 3600}))
+        g = self.gov()
+        g.evaluate(mk(did='dec-a', kind='escalate', target='svc-001'))
+        self.refused(g.evaluate(mk(did='dec-b', kind='restart', target='deployment/x', incident='inc-2')), 'TOKEN_BUCKET_GLOBAL')
+
+    def test_state_survives_reopen(self):
+        self.edit_policy(self.one_restart_per_300s, cooldown=0)
+        g = self.gov()
+        g.evaluate(mk(did='dec-a', target='deployment/a'))
+        g.close()
+        self.govs.remove(g)
+        self.refused(self.gov().evaluate(mk(did='dec-b', target='deployment/b')), 'TOKEN_BUCKET_ACTION')
+
+
+class Approvals(Base):
+    def rollback(self, g, did='dec-r', target='deployment/svc-001', incident='inc-1'):
+        return g.evaluate(mk(kind='rollback', did=did, target=target, incident=incident))
+
+    def cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = gv.main(list(args) + ['--approvals', os.path.join(self.d, 'state', 'approvals')])
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_a_high_action_opens_one_request_and_an_approval_of_its_hash_admits_it(self):
+        g = self.gov()
+        v = self.rollback(g)
+        r = self.refused(v, 'APPROVAL_REQUIRED')
+        h = v['decision_hash']
+        self.assertIn('governance.py approve %s' % h, r['detail'])
+        self.assertEqual((v['approval_request']['new'], v['approval_request']['status']), (True, 'PENDING_APPROVAL'))
+        self.assertFalse(self.rollback(g, did='dec-r2')['approval_request']['new'])  # asked again: the same open request
+        with mock.patch.object(eng, 'now', lambda: self.clock()):
+            rc, out, _ = self.cli('pending')
+        self.assertEqual((rc, [p['decision_hash'] for p in json.loads(out)['pending']]), (0, [h]))
+        with mock.patch.object(eng, 'now', lambda: self.clock()):
+            rc, out, err = self.cli('approve', h, '--reason', 'restores the previous image')
+        self.assertEqual(rc, 0, err)
+        rec = json.loads(out)
+        self.assertEqual((rec['approver'], rec['approver_kind'], rec['decision_hash']), (appr.local_user(), 'local_user', h))
+        v = self.rollback(g, did='dec-r3')
+        self.assertEqual(v['result'], 'ALLOWED', v['refusals'])
+        ap = next(r for r in v['rules'] if r['rule'] == 'APPROVAL_REQUIRED')
+        self.assertEqual((ap['values']['approver'], ap['values']['decision_hash']), (appr.local_user(), h))
+        self.assertEqual(v['approval_sha256'], appr.Approvals(g.approvals.root).history(h)[0]['decision_sha256'])
+
+    def test_an_approval_of_another_hash_does_not_authorize_this_one(self):
+        g = self.gov()
+        other = self.rollback(g, did='dec-o', target='deployment/svc-002', incident='inc-o')
+        g.approvals.approve(other['decision_hash'], self.clock(), approver='alice')
+        v = self.rollback(g)
+        self.refused(v, 'APPROVAL_REQUIRED')
+        self.assertNotEqual(v['decision_hash'], other['decision_hash'])
+
+    def test_an_expired_approval_cannot_be_used(self):
+        self.edit_policy(lambda doc: doc['global'].update(decision_ttl_s=86400))
+        g = self.gov()
+        h = self.rollback(g)['decision_hash']
+        g.approvals.approve(h, self.clock(), approver='alice')
+        self.clock.t += 901  # the rollback ttl_s
+        v = self.rollback(g, did='dec-late', incident='inc-1')
+        self.assertEqual(v['result'], 'REFUSED')
+        self.assertEqual((v['approval_request']['round'], v['approval_request']['status']), (2, 'PENDING_APPROVAL'))
+
+    def test_a_denial_stands_for_the_proposal(self):
+        g = self.gov()
+        h = self.rollback(g)['decision_hash']
+        with mock.patch.object(eng, 'now', lambda: self.clock()):
+            self.assertEqual(self.cli('deny', h, '--reason', 'not now')[0], 0)
+        v = self.rollback(g, did='dec-r2')
+        self.assertIn('DENIED', self.refused(v, 'APPROVAL_REQUIRED')['detail'])
+        self.assertEqual(v['approval_request']['status'], 'DENIED')
+
+    def test_the_cli_refuses_what_it_cannot_answer(self):
+        self.assertEqual(self.cli('approve', 'not-a-hash')[0], 3)
+        self.assertIn('nothing is pending', self.cli('approve', 'a' * 64)[2])
+
+    def test_approve_high_auto_records_campaign_configuration(self):
+        for kw, env, state in (({'approve_high': 'auto'}, {}, 'opt'), ({}, {'ODYS_APPROVE_HIGH': 'auto'}, 'env')):
+            g = self.gov(env=env, state=state, **kw)
+            v = self.rollback(g)
+            self.assertEqual(v['result'], 'ALLOWED', v['refusals'])
+            self.assertEqual(v['approval_request']['status'], 'AUTO_APPROVED')
+            [rnd] = g.approvals.history(v['decision_hash'])
+            self.assertEqual((rnd['decision']['approver'], rnd['decision']['approver_kind'], rnd['decision']['reason'],
+                              rnd['decision']['decision_hash']),
+                             ('campaign configuration', 'campaign_configuration', 'auto-approved by campaign configuration',
+                              v['decision_hash']))
+        with self.assertRaises(gv.GovernanceRefused):
+            self.gov(state='bad', approve_high='always')
+
+
+class Ledger(Base):
+    def test_hash_chain_verifies_and_tamper_is_refused(self):
+        g = self.gov()
+        g.govern(mk())
+        g.evaluate(mk(kind='rollback', did='dec-r', incident='inc-r'))
+        g.close()
+        self.govs.remove(g)
+        path = os.path.join(self.d, 'state', gv.LEDGER)
+        self.assertTrue(eng.verify_audit(path)['ok'])
+        lines = rd(path).splitlines()
+        e = json.loads(lines[0])
+        e['verdict']['result'] = 'REFUSED'
+        lines[0] = json.dumps(e, sort_keys=True)
+        tc.wt(path, '\n'.join(lines) + '\n')
+        with self.assertRaises(gv.GovernanceRefused):
+            self.gov()
+
+    def test_every_decision_verdict_and_action_is_appended_to_the_learning_store(self):
+        g = self.gov()
+        g.govern(mk())
+        g.govern(mk(kind='rollback', did='dec-r', incident='inc-r'))
+        kinds = [e['kind'] for e in g.learning.entries()]
+        self.assertEqual(kinds, ['DECISION', 'VERDICT', 'ACTION', 'DECISION', 'VERDICT'])
+        act = g.learning.entries('action')[0]['record']
+        self.assertEqual((act['mode'], act['executed']), ('SHADOW', False))
+        path = os.path.join(self.d, 'state', learning.STORE)
+        self.assertTrue(eng.verify_audit(path)['ok'])
+        with self.assertRaises(learning.LearningRefused):
+            g.learning.append('rumour', 0, {})
+
+    def test_single_writer_flock(self):
+        self.gov()
+        with self.assertRaises(gv.GovernanceRefused):
+            gv.Governor(os.path.join(self.d, 'state'), None, clock=self.clock)
+        code = ('import fcntl,sys\nf=open(sys.argv[1],"a")\ntry:\n fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)\nexcept OSError:\n'
+                ' sys.exit(7)\nsys.exit(0)\n')
+        p = subprocess.run([sys.executable, '-I', '-c', code, os.path.join(self.d, 'state', gv.LOCK)])
+        self.assertEqual(p.returncode, 7)
+
+    def test_clock_is_required(self):
+        with self.assertRaises(gv.GovernanceRefused):
+            gv.Governor(os.path.join(self.d, 'state2'), None)
+
+
+# ------------------------------------------------------------------------------------------------ governed live path
+NS = 'arena-shop'
+OBS = {}  # decision content sha256 -> the exact bytes of the sealed BrainView it binds (test fixture)
+LANE = {'root': None}
+
+
+def brainview(end, workload='checkout'):
+    v = {'schema_version': 'arena.brainview.v1', 'window': {'start': schemas.iso(int(gv.ts(end)) - 600), 'end': end},
+         'completeness': {}, 'logs': [], 'metrics': [], 'traces': [],
+         'kubernetes': {'pods': [], 'events': [], 'deployments': [{'observed_at': end, 'workload': workload, 'ready_replicas': 1,
+                                                                   'available_replicas': 1, 'updated_replicas': 1,
+                                                                   'unavailable_replicas': 0}]}}
+    return json.dumps(v, sort_keys=True).encode()
+
+
+def lane_write(root, episode, raw):
+    """Append raw as the next view of <root>/<episode> exactly as the Arena live lane does (test fixture)."""
+    ep = os.path.join(root, episode)
+    os.makedirs(ep, mode=0o750, exist_ok=True)
+    idx = os.path.join(ep, 'LIVE-INDEX.jsonl')
+    lines = [json.loads(x) for x in rd(idx).splitlines()] if os.path.exists(idx) else []
+    sha = hashlib.sha256(raw).hexdigest()
+    if any(x['sha256'] == sha for x in lines):
+        return ep
+    seq = len(lines) + 1
+    name = 'live-%04d.brainview.json' % seq
+    w = json.loads(raw.decode())['window']
+    with open(os.path.join(ep, name), 'xb') as f:
+        f.write(raw)
+    os.chmod(os.path.join(ep, name), 0o444)
+    with open(idx, 'a') as f:
+        f.write(json.dumps({'seq': seq, 'window': {'start': w['start'], 'end': w['end']}, 'file': name, 'sha256': sha}) + '\n')
+    os.chmod(idx, 0o640)
+    return ep
+
+
+def obs(d):
+    return lane_write(LANE['root'], str(d['incident']['episode_ref']), OBS[d['seal']['content_sha256']])
+
+
+def live_pair(kind='restart', target='deployment/checkout', did='dec-live-0001', incident='inc-live-1', episode='shop',
+              data_state='LIVE', params=None):
+    t = copy.deepcopy(TRACE)
+    t.update(decision_id=did, incident_id=incident, data_state=data_state)
+    t = oc.seal(t)
+    d = mk(kind=kind, target=target, incident=incident, did=did, params=params)
+    d['data_state'] = data_state
+    d['incident']['episode_ref'] = episode
+    d['investigation']['trace_sha256'] = t['seal']['content_sha256']
+    raw = brainview(d['decided_at'], workload=target.split('/')[-1])
+    d['inputs']['brainview_sha256'] = hashlib.sha256(raw).hexdigest()
+    d = oc.seal(d)
+    OBS[d['seal']['content_sha256']] = raw
+    return d, t
+
+
+class CountingFactory:
+    def __init__(self, executor):
+        self.executor, self.calls = executor, 0
+
+    def __call__(self, cfg, escalation_dir):
+        self.calls += 1
+        return self.executor
+
+
+class CrashingExecutor:
+    calls = 0
+
+    def execute(self, op, decision_id, timeout_s, **kw):
+        CrashingExecutor.calls += 1
+        raise RuntimeError('simulated crash during execution')
+
+
+class LiveBase(Base):
+    def setUp(self):
+        super().setUp()
+        self.op = os.path.join(self.d, 'connector')
+        os.makedirs(self.op)
+        self.fake = ex.FakeExecutor(os.path.join(self.op, 'escalations'), clock=self.clock)
+        self.factory = CountingFactory(self.fake)
+        self.locks = {}
+        self.cluster = ex.FakeClusterView({NS: copy.deepcopy(tc.OWNED)},
+                                          {NS + '/deployment/checkout': tc.wl(), NS + '/deployment/cart': tc.wl(3)})
+        self.env_path = os.path.join(self.op, 'ENV.json')
+        tc.wj(self.env_path, tc.env(now=int(self.clock())))
+        self.kubeconfig = os.path.join(self.op, 'kubeconfig')
+        tc.wt(self.kubeconfig, 'apiVersion: v1\nkind: Config\ncurrent-context: kind-test-fixture\n')  # test fixture, no cluster
+        os.chmod(self.kubeconfig, 0o600)
+        self.kubectl_bin = os.path.join(self.op, 'kubectl')  # test fixture: pinned by sha256, never run (FakeExecutor)
+        tc.wt(self.kubectl_bin, '#!/bin/sh\nexit 99\n')
+        os.chmod(self.kubectl_bin, 0o755)
+        self.lane = os.path.join(self.d, 'lane')
+        os.makedirs(self.lane)
+        os.chmod(self.lane, 0o750)
+        LANE['root'] = self.lane
+        self.approvals_dir = os.path.join(self.op, 'approvals')
+        self.cfg_path = os.path.join(self.op, 'connector.json')
+        self.write_connector_cfg()
+
+    def write_connector_cfg(self, **over):
+        if os.path.exists(self.cfg_path):
+            os.chmod(self.cfg_path, 0o600)
+        c = {'schema': eng.CONFIG_SCHEMA, 'principal': 'odys-brain', 'policy_path': self.policy_path,
+             'environment_path': self.env_path, 'approvals_dir': self.approvals_dir,
+             'executor': {'kind': 'kubectl', 'context': 'kind-test-fixture', 'kubeconfig': self.kubeconfig,
+                          'kubeconfig_sha256': common.sha256_file(self.kubeconfig), 'kubectl': self.kubectl_bin,
+                          'kubectl_sha256': common.sha256_file(self.kubectl_bin)},
+             'factory_store': os.path.join(self.op, 'factory-store')}
+        c.update(over)
+        tc.wj(self.cfg_path, c)
+        os.chmod(self.cfg_path, 0o600)
+
+    def binding(self, factory=None):
+        conflicts = eng.Conflicts(v1_lock='/fixture/v1/WRITER.lock', v2_lock='/fixture/v2/WRITER.lock',
+                                  v2_store=os.path.join(self.op, 'v2store'), lock_holders=lambda p: self.locks.get(p, []))
+        return gv.ConnectorBinding(os.path.join(self.op, 'state'), self.cfg_path, cluster=self.cluster,
+                                   executor_factory=factory or self.factory, measure=lambda req, plan, xr: None,
+                                   conflicts=conflicts)
+
+    def live_gov(self, factory=None, env=None, **kw):
+        cfg = dict(copy.deepcopy(gv.DEFAULT_CONFIG), policy_path=self.policy_path,
+                   live={'lane_root': self.lane, 'max_evidence_age_s': 300})
+        g = gv.Governor(os.path.join(self.d, 'state'), cfg, clock=self.clock, connector=self.binding(factory), env=env or {}, **kw)
+        self.govs.append(g)
+        return g
+
+    def connector_audit(self):
+        p = os.path.join(self.op, 'state', 'AUDIT.jsonl')
+        self.assertTrue(eng.verify_audit(p)['ok'])
+        return [json.loads(x) for x in rd(p).splitlines()]
+
+    def ledger(self, g):
+        return [json.loads(x) for x in rd(os.path.join(g.state_dir, gv.LEDGER)).splitlines()]
+
+    def no_ops(self):
+        self.assertEqual(self.fake.ops, [], 'the simulated executor received an operation')
+
+
+class GovernedLive(LiveBase):
+    def test_a_low_action_executes_once_through_the_connector_with_a_bound_receipt(self):
+        d, t = live_pair()
+        g = self.live_gov()
+        out = g.govern(d, trace=t, live_dir=obs(d))
+        v, c = out['verdict'], out['connector']
+        self.assertEqual((v['result'], v['effective_mode']), ('ALLOWED', 'AUTO_RECOVER'), v['refusals'])
+        la = v['live_authority']
+        self.assertEqual((la['connector_config_sha256'], la['trace_sha256'], la['namespace']),
+                         (common.sha256_file(self.cfg_path), t['seal']['content_sha256'], NS))
+        self.assertEqual(self.fake.ops, [{'op': 'rollout_restart', 'kind': 'deployment', 'name': 'checkout', 'namespace': NS}])
+        audit = self.connector_audit()
+        checks = {x['check']: x['ok'] for x in next(e for e in audit if e['kind'] == 'CHECKS')['checks']}
+        for n in ('POLICY_VALID', 'WORLD_NAMESPACE', 'EFFECT_OBSERVED', 'ONE_ACTION_PER_EPISODE', 'NAMESPACE_OWNED',
+                  'FACTORY_WRITER_LOCK_FREE', 'BLAST_RADIUS', 'NO_ROLLOUT_IN_PROGRESS'):
+            self.assertTrue(checks[n], n)
+        self.assertEqual((c['mode'], c['status'], c['final_outcome'], c['executed']), ('AUTO_RECOVER', 'ACCEPTED',
+                                                                                    'PENDING_MEASUREMENT', True))
+        done = next(e for e in audit if e['kind'] == 'EXECUTION')
+        self.assertEqual(c['execution_receipt']['audit'], {'seq': done['seq'], 'sha256': done['sha256']})
+        pre = os.path.join(self.op, 'state', 'interventions', 'gov:dec-live-0001'.replace(':', '_'), ex.PRE_INTERVENTION)
+        self.assertEqual(common.read_json(pre)['authority']['tier'], 'LOW')
+        [led] = [e for e in self.ledger(g) if e['kind'] == 'CONNECTOR']
+        self.assertEqual((led['verdict_ref'], led['connector']), (v['ledger'], c))
+        act = g.learning.entries('action')[-1]['record']
+        self.assertEqual((act['executed'], act['execution_receipt_sha256']), (True, c['execution_receipt']['sha256']))
+
+    def test_repeated_submission_does_not_execute_twice(self):
+        d, t = live_pair()
+        g = self.live_gov()
+        g.govern(d, trace=t, live_dir=obs(d))
+        self.assertTrue(g.govern(d, trace=t, live_dir=obs(d))['verdict'].get('idempotent_replay'))
+        self.assertEqual(len(self.fake.ops), 1)
+
+    def test_observe_never_executes(self):
+        self.edit_policy(lambda doc: doc.update(mode='observe'))
+        d, t = live_pair()
+        out = self.live_gov().govern(d, trace=t, live_dir=obs(d))
+        self.assertEqual(out['verdict']['effective_mode'], 'OBSERVE')
+        self.assertEqual(out['connector']['final_outcome'], 'RECORDED_OBSERVE_ONLY')
+        self.no_ops()
+        self.assertEqual(self.live_gov_env_observe()['verdict']['effective_mode'], 'OBSERVE')
+        self.no_ops()
+
+    def live_gov_env_observe(self):
+        self.edit_policy()
+        d, t = live_pair(did='dec-live-0002', incident='inc-live-2')
+        for g in self.govs:
+            g.close()
+        self.govs.clear()
+        return self.live_gov(env={'ODYS_REMEDIATION_MODE': 'observe'}).govern(d, trace=t, live_dir=obs(d))
+
+    def test_synthetic_and_replay_records_never_act(self):
+        for i, state in enumerate(('SYNTHETIC', 'REPLAY')):
+            d, t = live_pair(data_state=state, did='dec-syn-%04d' % i, incident='inc-syn-%d' % i)
+            out = self.live_gov().govern(d, trace=t, live_dir=obs(d))
+            self.assertNotEqual(out['verdict']['effective_mode'], 'AUTO_RECOVER')
+            self.govs.pop().close()
+        self.no_ops()
+
+    def test_a_high_action_waits_for_the_approval_of_its_hash_then_executes(self):
+        d, t = live_pair(kind='rollback')
+        g = self.live_gov()
+        v = g.govern(d, trace=t, live_dir=obs(d))['verdict']
+        self.refused(v, 'APPROVAL_REQUIRED')
+        self.no_ops()
+        self.assertEqual(g.approvals.root, os.path.realpath(self.approvals_dir))  # the connector's approvals: one record
+        appr.Approvals(self.approvals_dir).approve(v['decision_hash'], self.clock(), approver='mc-session-1',
+                                                   approver_kind='mission_control_session')
+        out = g.govern(d, trace=t, live_dir=obs(d))
+        self.assertEqual((out['verdict']['result'], out['connector']['executed']), ('ALLOWED', True), out['verdict']['refusals'])
+        self.assertEqual(self.fake.ops[-1]['op'], 'rollout_undo')
+        pre = common.read_json(os.path.join(self.op, 'state', 'interventions', 'gov_dec-live-0001', ex.PRE_INTERVENTION))
+        self.assertEqual((pre['authority']['decision_hash'], pre['authority']['approval']['approver_kind']),
+                         (v['decision_hash'], 'mission_control_session'))
+
+    def test_approve_high_auto_executes_a_high_action_recorded_as_campaign_configuration(self):
+        d, t = live_pair(kind='rollback')
+        out = self.live_gov(approve_high='auto').govern(d, trace=t, live_dir=obs(d))
+        self.assertEqual(out['connector']['executed'], True, out['verdict']['refusals'])
+        pre = common.read_json(os.path.join(self.op, 'state', 'interventions', 'gov_dec-live-0001', ex.PRE_INTERVENTION))
+        self.assertEqual(pre['authority']['approval']['approver'], appr.CAMPAIGN)
+
+    def test_stale_or_foreign_evidence_never_executes(self):
+        d, t = live_pair()
+        g = self.live_gov()
+        self.clock.t += 400
+        v = g.evaluate(d, t, live_dir=obs(d))
+        self.assertIn('stale', self.refused(v, 'LIVE_AUTHORITY')['detail'])
+        self.clock.t -= 400
+        d2, t2 = live_pair(did='dec-live-0002', incident='inc-live-2')
+        v = g.evaluate(d2, t2, live_dir=os.path.join(self.d, 'elsewhere', 'shop'))
+        self.assertIn('lane root', self.refused(v, 'LIVE_AUTHORITY')['detail'])
+        self.no_ops()
+
+    def test_a_forged_or_elevated_verdict_is_refused(self):
+        d, t = live_pair()
+        g = self.live_gov()
+        self.edit_policy(lambda doc: doc.update(mode='observe'))
+        v = g.evaluate(d, t, live_dir=obs(d))
+        forged = dict(v, effective_mode='AUTO_RECOVER', live_authority={'verified': True},
+                      connector_request=dict(v['connector_request'], requested_mode='AUTO_RECOVER'))
+        with self.assertRaises(gv.GovernanceRefused):
+            g.submit(forged)
+        self.no_ops()
+
+    def test_a_connector_config_changed_after_the_binding_never_executes(self):
+        d, t = live_pair()
+        g = self.live_gov()
+        self.write_connector_cfg(principal='odys-brain', factory_store=os.path.join(self.op, 'other-store'))
+        self.refused(g.evaluate(d, t, live_dir=obs(d)), 'LIVE_AUTHORITY')
+        self.no_ops()
+
+    def test_the_connector_rechecks_stop_ownership_and_the_one_action_cap(self):
+        def edit(doc):  # governance lets every attempt through: the connector must stop them itself
+            doc['actions']['restart']['token_bucket']['capacity'] = 10
+            doc['global']['blast_radius'].update(max_services=10, max_pods=20)
+        self.edit_policy(edit, cooldown=0)
+        g = self.live_gov()
+        os.makedirs(os.path.join(self.op, 'factory-store'))
+        tc.wt(os.path.join(self.op, 'factory-store', 'STOP'), 'stop\n')
+        d, t = live_pair()
+        self.assertIn('OPERATOR_STOP', g.govern(d, trace=t, live_dir=obs(d))['connector']['reasons'])
+        os.unlink(os.path.join(self.op, 'factory-store', 'STOP'))
+        self.cluster.namespaces[NS]['labels'] = {}
+        d, t = live_pair(did='dec-live-0002', incident='inc-live-2')
+        self.assertIn('NAMESPACE_OWNED', g.govern(d, trace=t, live_dir=obs(d))['connector']['reasons'])
+        self.cluster.namespaces[NS] = copy.deepcopy(tc.OWNED)
+        d, t = live_pair(did='dec-live-0003', incident='inc-live-3')
+        self.assertTrue(g.govern(d, trace=t, live_dir=obs(d))['connector']['executed'])
+        d, t = live_pair(did='dec-live-0004', incident='inc-live-4', target='deployment/cart')
+        self.assertIn('ONE_ACTION_PER_EPISODE', g.govern(d, trace=t, live_dir=obs(d))['connector']['reasons'])
+        self.assertEqual(len(self.fake.ops), 1)
+
+    def test_an_indeterminate_execution_is_never_retried(self):
+        d, t = live_pair()
+        g = self.live_gov(factory=CountingFactory(CrashingExecutor()))
+        before = CrashingExecutor.calls
+        c = g.govern(d, trace=t, live_dir=obs(d))['connector']
+        self.assertEqual(c['final_outcome'], 'EXECUTION_INDETERMINATE')
+        g.govern(d, trace=t, live_dir=obs(d))
+        self.assertEqual(CrashingExecutor.calls - before, 1)
+
+    def test_a_lost_connector_record_is_reconciled_and_never_resubmitted(self):
+        d, t = live_pair()
+        g = self.live_gov()
+        real = g.ledger.append
+
+        def dies(k, *a, **kw):
+            if k == 'CONNECTOR':
+                raise SystemExit('simulated process death')
+            return real(k, *a, **kw)
+        with mock.patch.object(g.ledger, 'append', dies), self.assertRaises(SystemExit):
+            g.govern(d, trace=t, live_dir=obs(d))
+        g.close()
+        self.govs.remove(g)
+        g = self.live_gov()
+        c = g.govern(d, trace=t, live_dir=obs(d))['connector']
+        self.assertEqual((c['executed'], c['final_outcome']), (True, 'PENDING_MEASUREMENT'))
+        self.assertIs(self.ledger(g)[-1]['reconciled_from_connector_audit'], True)
+        self.assertEqual(len(self.fake.ops), 1)
+
+    def test_an_outcome_is_recorded_once_and_appended_to_the_learning_store(self):
+        d, t = live_pair()
+        g = self.live_gov()
+        v = g.govern(d, trace=t, live_dir=obs(d))['verdict']
+        rec = g.record_outcome(v, {'outcome': 'RECOVERED', 'ref': 'executed-recovery:test', 'sha256': 'b' * 64,
+                                   'time_to_recovery_s': 42.0})
+        self.assertEqual(rec['final_outcome'], 'RECOVERED')
+        out = g.learning.entries('outcome')[-1]['record']
+        self.assertEqual((out['final_outcome'], out['time_to_recovery_s']), ('RECOVERED', 42.0))
+        with self.assertRaises(gv.GovernanceRefused):
+            g.record_outcome(v, {'outcome': 'RECOVERED', 'ref': 'executed-recovery:test'})
+
+    def test_a_live_lane_and_a_binding_go_together(self):
+        with self.assertRaises(gv.GovernanceRefused):
+            gv.Governor(os.path.join(self.d, 'x'), dict(gv.DEFAULT_CONFIG, live={'lane_root': self.lane, 'max_evidence_age_s': 300}),
+                        clock=self.clock)
+        with self.assertRaises(gv.GovernanceRefused):
+            gv.Governor(os.path.join(self.d, 'y'), None, clock=self.clock, connector=self.binding())
+
+    def test_one_engine_writer(self):
+        e = eng.Engine(os.path.join(self.op, 'state'), self.cfg_path, cluster=self.cluster, executor_factory=self.factory,
+                       clock=self.clock, env={})
+        try:
+            d, t = live_pair()
+            with self.assertRaises(gv.GovernanceRefused):
+                self.live_gov().govern(d, trace=t, live_dir=obs(d))
+        finally:
+            e.close()
+        self.no_ops()
+
+
+if __name__ == '__main__':
+    unittest.main()

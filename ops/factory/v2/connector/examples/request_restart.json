@@ -7,17 +7,18 @@
   "principal": "odys-brain"
  },
  "correlation": {
-  "experiment_id": "x-abc123",
+  "experiment_id": "ep-abc123",
   "incident_id": "inc-1"
  },
- "decision_id": "dec-0001",
- "evidence_ref": "odys-api:/api/v1/factory/experiments/x-abc123/telemetry",
- "idempotency_key": "idem-0001",
+ "decision_id": "dec-0003",
+ "effect_observed_at": "2026-11-02T23:59:10Z",
+ "evidence_ref": "odys-api:/api/v1/factory/experiments/ep-abc123/telemetry",
+ "idempotency_key": "idem-0003",
  "issued_at": "2026-11-03T00:00:10Z",
  "requested_mode": "AUTO_RECOVER",
  "schema": "odys.factory.v2.brain-request.v1",
  "target": {
-  "namespace": "shop",
+  "namespace": "arena-ep1",
   "workload": {
    "kind": "deployment",
    "name": "checkout"

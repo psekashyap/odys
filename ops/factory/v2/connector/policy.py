@@ -1,30 +1,42 @@
-"""Adopted remediation POLICY (odys.factory.v2.remediation-policy.v1): the only authority the external-action path has.
+"""The one remediation policy (odys.remediation-policy.v1): a committed, user-editable, tiered JSON file.
 
-Lifecycle mirrors grants.py: `draft()` builds a DRAFT (stamped); `adopt()` is the only way to ADOPTED and requires the operator
-delegation message to re-hash, the operator decision quoted with a ref, and an independent review whose first line is exactly
-`VERDICT: NO BLOCKER` and which names the draft content_sha256; it writes POLICY-<id>-v<version>.json exactly once, mode 0444.
-`load()` re-verifies on every read (stamp, 0444, delegation + review re-hash, body rules); a policy that does not verify binds
-nothing. The policy is distinct from the Factory's in-episode remediation (FACTORY_AUTO_REMEDIATION, remediation.py): it never
-admits an arena experiment namespace and it is never consulted by the experiment executor.
+ops/factory/v2/policy/remediation-policy.json is read on every use (ODYS_REMEDIATION_POLICY names another file). It holds
+  mode           auto | observe: the one mode switch (ODYS_REMEDIATION_MODE overrides it for one run). observe decides and
+                 records and never executes;
+  approve_high   manual | auto: whether HIGH actions wait for an approval bound to their decision hash (approvals.py), or are
+                 auto-approved and recorded as "auto-approved by campaign configuration" (--approve-high auto / ODYS_APPROVE_HIGH);
+  global         max_actions_per_episode (the one-action cap), min_effect_observed_s, decision_ttl_s, clock_skew_s,
+                 executor_timeout_s, cooldown_s (any target), dedup_window_s, token_bucket, blast_radius {window_s,
+                 max_services, max_pods};
+  actions        per action: tier LOW | HIGH, ttl_s, cooldown_s (per target), optional dedup_window_s, token_bucket,
+                 blast_radius {max_pods}, required_evidence, and bounds where the action takes parameters.
+Floors (enforced on load, an edit cannot weaken them): rollback, terminate_db_connections and load_shed are HIGH; every limit
+is bounded; only an ODYS world namespace (arena-*) that carries the ODYS ownership labels is ever acted on.
 
-Floors enforced at draft AND load (a policy cannot weaken them): rollback and load_shed are approval-required; rollout and
-experiment-namespace suppression are on; scale-up requires measured capacity headroom; selectors name exact workloads; dependency
-targets may only escalate; approvers are disjoint from request principals; kube-* and arena-* namespaces are refused.
-Experiment worlds (arena-ep-*) are governed ONLY by the separate experiment-remediation-grant.v1 class (grant.py); this policy
-class never admits them, whatever a grant says.
+It also generates the executor's least-privilege RBAC for one world (world_permissions / rbac_manifest / can_i): only the verbs
+the policy's actions need in that world's namespace, and for terminate_db_connections exactly the world's PostgreSQL pod.
 """
+import copy
+import json
 import os
 import re
 
-from .. import common, grants, resources
+from .. import local_env, resources
 from . import schemas
 
-SCHEMA = common.schema('remediation-policy')
-APPROVAL_SCHEMA = common.schema('remediation-approval')
-APPROVAL_FLOOR = ('rollback', 'load_shed')
-WORLD_NS_RE = re.compile(r'arena-[a-z0-9]([a-z0-9-]{0,55}[a-z0-9])?')  # = arena/internal/remediation worldNamespaceRe
-RESERVED_NS_RE = re.compile(r'kube-.*|default|local-path-storage|arena-.*')
-POLICY_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,62}')
+SCHEMA = 'odys.remediation-policy.v1'
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+DEFAULT_PATH = os.path.join(REPO, 'ops', 'factory', 'v2', 'policy', 'remediation-policy.json')
+POLICY_ENV = 'ODYS_REMEDIATION_POLICY'
+TIERS = ('LOW', 'HIGH')
+APPROVAL_FLOOR = ('rollback', 'terminate_db_connections', 'load_shed')   # destructive: never automatic without an approval
+APPROVE_HIGH = ('manual', 'auto')
+EVIDENCE = ('effect_observed', 'namespace_owned', 'no_rollout_in_progress', 'capacity_headroom')
+ENGINE_MODE = {local_env.REMEDIATION_MODE_AUTO: 'AUTO_RECOVER', local_env.REMEDIATION_MODE_OBSERVE: 'OBSERVE'}
+# An ODYS world namespace (= arena/internal/remediation worldNamespaceRe) and the ownership labels every generated world carries
+WORLD_NS_RE = re.compile(r'arena-[a-z0-9]([a-z0-9-]{0,55}[a-z0-9])?')
+OWNER_LABELS = {'arena.aiops/owned': 'true', 'app.kubernetes.io/managed-by': 'arena-ctl'}
+PG_IDENT_RE = re.compile(r'[a-z_][a-z0-9_]{0,62}')
 
 
 class PolicyRefused(RuntimeError):
@@ -32,212 +44,151 @@ class PolicyRefused(RuntimeError):
 
 
 def _int(d, k, lo=0, hi=10 ** 9):
-    v = (d or {}).get(k)
+    v = (d or {}).get(k) if isinstance(d, dict) else None
     return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
 
 
-def validate_body(b):
-    """Every reason the policy body is unusable ([] = usable)."""
-    if not isinstance(b, dict):
-        return ['policy body must be an object']
+def _bucket_ok(b):
+    return _int(b, 'capacity', 1, 1000) and _int(b, 'refill_tokens', 1, 1000) and _int(b, 'refill_interval_s', 1, 86400)
+
+
+def validate(doc):
+    """Every reason the policy is unusable ([] = usable)."""
+    if not isinstance(doc, dict) or doc.get('schema') != SCHEMA:
+        return ['the policy schema must be %s' % SCHEMA]
     p = []
-    if not POLICY_ID_RE.fullmatch(str(b.get('policy_id'))) or not _int(b, 'version', 1):
-        p.append('policy_id and version (>= 1) are required')
-    for k in ('principals', 'namespaces_allowed', 'rules', 'approvers'):
-        if not isinstance(b.get(k), list) or not b[k]:
-            p.append('%s must be a non-empty list' % k)
-    if p:
-        return p
-    if any(not schemas.REF_ID_RE.fullmatch(str(x)) for x in b['principals'] + b['approvers']):
-        p.append('principals/approvers must be ids')
-    if set(b['principals']) & set(b['approvers']):
-        p.append('approvers must be disjoint from request principals (a Brain cannot approve itself)')
-    for ns in b['namespaces_allowed']:
-        if not schemas.DNS_RE.fullmatch(str(ns)) or RESERVED_NS_RE.fullmatch(str(ns)):
-            p.append('namespace %r is not allowed (kube-*, default, arena experiment namespaces are refused)' % (ns,))
-    if not os.path.isabs(str(b.get('approvals_dir'))):
-        p.append('approvals_dir must be an absolute path')
-    appr = b.get('approval_required')
-    if not isinstance(appr, list) or not set(APPROVAL_FLOOR) <= set(appr) or not set(appr) <= set(schemas.ACTIONS):
-        p.append('approval_required must include %s and only name known actions' % list(APPROVAL_FLOOR))
-    bud = b.get('budgets') or {}
-    for k in ('global', 'per_service'):
-        if not (_int(bud.get(k), 'max', 1, 1000) and _int(bud.get(k), 'window_s', 60, 7 * 86400)):
-            p.append('budgets.%s needs max 1..1000 and window_s 60..604800' % k)
-    if not (_int(b.get('cooldowns'), 'per_target_s', 0) and _int(b.get('cooldowns'), 'global_s', 0)):
-        p.append('cooldowns.per_target_s and global_s are required')
-    br = b.get('blast_radius') or {}
-    f = br.get('max_capacity_reduction_fraction')
-    if not _int(br, 'max_pods_affected', 1, 1000) or not isinstance(f, (int, float)) or isinstance(f, bool) or not 0 <= f <= 1:
-        p.append('blast_radius.max_pods_affected 1..1000 and max_capacity_reduction_fraction 0..1 are required')
-    cap = b.get('capacity') or {}
-    if cap.get('scale_up_requires_headroom') is not True or not _int(cap, 'max_environment_age_s', 1, 86400) \
-            or not isinstance(cap.get('safety_margin'), (int, float)) or not 0 <= cap['safety_margin'] <= 2:
-        p.append('capacity.scale_up_requires_headroom must be true, with max_environment_age_s and safety_margin 0..2')
-    rs = b.get('rollout_suppression') or {}
-    if rs.get('refuse_while_rollout_in_progress') is not True or rs.get('refuse_experiment_namespaces') is not True:
-        p.append('rollout_suppression flags must both be true')
-    if not _int(b, 'max_ttl_s', 1, schemas.MAX_TTL_S) or not _int(b, 'executor_timeout_s', 1, 300):
-        p.append('max_ttl_s (1..%d) and executor_timeout_s (1..300) are required' % schemas.MAX_TTL_S)
-    ids = set()
-    for r in b['rules']:
-        p += ['rule %s: %s' % ((r or {}).get('rule_id'), x) for x in _rule_problems(r, b['namespaces_allowed'])]
-        if isinstance(r, dict):
-            if r.get('rule_id') in ids:
-                p.append('rule ids are not distinct')
-            ids.add(r.get('rule_id'))
+    allowed = {'schema', 'description', 'mode', 'approve_high', 'global', 'actions'}
+    p += ['unknown key %r' % k for k in sorted(set(doc) - allowed)]
+    if doc.get('mode') not in local_env.REMEDIATION_MODES:
+        p.append('mode must be one of %s' % list(local_env.REMEDIATION_MODES))
+    if doc.get('approve_high') not in APPROVE_HIGH:
+        p.append('approve_high must be one of %s' % list(APPROVE_HIGH))
+    g = doc.get('global')
+    if not isinstance(g, dict):
+        return p + ['global must be an object']
+    for k, lo, hi in (('max_actions_per_episode', 1, 100), ('min_effect_observed_s', 0, 3600), ('decision_ttl_s', 1, 86400),
+                      ('clock_skew_s', 0, 3600), ('executor_timeout_s', 1, 300), ('cooldown_s', 0, 7 * 86400),
+                      ('dedup_window_s', 1, 7 * 86400)):
+        if not _int(g, k, lo, hi):
+            p.append('global.%s must be an integer in %d..%d' % (k, lo, hi))
+    if not _bucket_ok(g.get('token_bucket')):
+        p.append('global.token_bucket needs capacity, refill_tokens and refill_interval_s (positive integers)')
+    br = g.get('blast_radius')
+    if not (_int(br, 'window_s', 60, 7 * 86400) and _int(br, 'max_services', 1, 1000) and _int(br, 'max_pods', 1, 10000)):
+        p.append('global.blast_radius needs window_s 60..604800, max_services 1..1000 and max_pods 1..10000')
+    acts = doc.get('actions')
+    if not isinstance(acts, dict) or not acts:
+        return p + ['actions must be a non-empty object']
+    for name, a in sorted(acts.items()):
+        p += ['actions.%s: %s' % (name, x) for x in _action_problems(name, a)]
     return p
 
 
-def _rule_problems(r, namespaces):
-    if not isinstance(r, dict) or not schemas.REF_ID_RE.fullmatch(str(r.get('rule_id'))):
-        return ['rule must be an object with a rule_id']
-    s, acts, p = r.get('selector') or {}, r.get('actions'), []
-    if s.get('namespace') not in namespaces:
-        p.append('selector.namespace must be in namespaces_allowed')
-    if not isinstance(acts, list) or not acts or not set(acts) <= set(schemas.ACTIONS):
-        return p + ['actions must be a non-empty subset of %s' % list(schemas.ACTIONS)]
-    if 'dependency' in s:
-        if set(s) != {'namespace', 'dependency'} or not schemas.DNS_RE.fullmatch(str(s['dependency'])):
-            p.append('dependency selector is {namespace, dependency}')
-        if acts != ['escalate']:
-            p.append('a dependency target may only escalate')
-        return p
-    if set(s) != {'namespace', 'kind', 'name'} or s.get('kind') not in schemas.WORKLOAD_KINDS \
-            or not schemas.DNS_RE.fullmatch(str(s.get('name'))):
-        p.append('workload selector is {namespace, kind, name} with an exact name (least privilege)')
-    if 'scale' in acts and not (_int(r.get('scale'), 'min_replicas', 0, 1000) and _int(r.get('scale'), 'max_replicas', 1, 1000)
-                                and _int(r.get('scale'), 'max_step', 1, 1000)
-                                and r['scale']['min_replicas'] <= r['scale']['max_replicas']):
-        p.append('scale needs min_replicas <= max_replicas and max_step')
-    if 'load_shed' in acts:
-        ls = r.get('load_shed') or {}
-        if not (_int(ls, 'max_level_pct', 1, 100) and _int(ls, 'max_duration_s', 1, 86400)):
-            p.append('load_shed needs max_level_pct and max_duration_s')
-        if ls.get('mechanism') == 'annotate':
-            if not re.fullmatch(r'[a-z0-9.-]{1,63}/[a-z0-9-]{1,63}', str(ls.get('annotation_key'))):
-                p.append('load_shed.annotation_key must be a prefixed annotation key')
-        elif ls.get('mechanism') == 'gate_scale':
-            if not schemas.DNS_RE.fullmatch(str(ls.get('gate'))) or not _int(ls, 'shed_replicas', 0, 1000):
-                p.append('load_shed gate_scale needs a gate deployment name and shed_replicas')
-        else:
-            p.append('load_shed.mechanism must be annotate or gate_scale')
-    if 'rollback' in acts and s.get('kind') != 'deployment':
-        p.append('rollback is allowed for deployments only')
+def _action_problems(name, a):
+    if name not in schemas.ACTIONS:
+        return ['not a known action (%s)' % ', '.join(schemas.ACTIONS)]
+    if not isinstance(a, dict):
+        return ['must be an object']
+    p = []
+    known = {'tier', 'ttl_s', 'cooldown_s', 'dedup_window_s', 'token_bucket', 'blast_radius', 'required_evidence', 'bounds'}
+    p += ['unknown key %r' % k for k in sorted(set(a) - known)]
+    if a.get('tier') not in TIERS:
+        p.append('tier must be LOW or HIGH')
+    elif name in APPROVAL_FLOOR and a['tier'] != 'HIGH':
+        p.append('%s is destructive and must stay HIGH (needs an approval)' % name)
+    if not _int(a, 'ttl_s', 1, schemas.MAX_TTL_S):
+        p.append('ttl_s must be an integer in 1..%d' % schemas.MAX_TTL_S)
+    if not _int(a, 'cooldown_s', 0, 7 * 86400):
+        p.append('cooldown_s must be an integer in 0..604800')
+    if 'dedup_window_s' in a and not _int(a, 'dedup_window_s', 1, 7 * 86400):
+        p.append('dedup_window_s must be an integer in 1..604800')
+    if not _bucket_ok(a.get('token_bucket')):
+        p.append('token_bucket needs capacity, refill_tokens and refill_interval_s (positive integers)')
+    if not _int(a.get('blast_radius'), 'max_pods', 0, 1000):
+        p.append('blast_radius.max_pods must be an integer in 0..1000')
+    ev = a.get('required_evidence')
+    if not isinstance(ev, list) or not set(ev) <= set(EVIDENCE):
+        p.append('required_evidence must be a list of %s' % list(EVIDENCE))
+    elif name != 'escalate' and 'namespace_owned' not in ev:
+        p.append('every cluster action requires namespace_owned evidence')
+    b = a.get('bounds')
+    if name == 'scale' and not (_int(b, 'min_replicas', 0, 1000) and _int(b, 'max_replicas', 1, 1000) and _int(b, 'max_step', 1, 1000)
+                                and b['min_replicas'] <= b['max_replicas']):
+        p.append('bounds needs min_replicas <= max_replicas and max_step')
+    if name == 'load_shed' and not (_int(b, 'max_level_pct', 1, 100) and _int(b, 'max_duration_s', 1, 86400)
+                                    and re.fullmatch(r'[a-z0-9.-]{1,63}/[a-z0-9-]{1,63}', str((b or {}).get('annotation_key')))):
+        p.append('bounds needs max_level_pct 1..100, max_duration_s and a prefixed annotation_key')
     return p
 
 
-def draft(delegation_path, decision, body):
-    if not (decision.get('ref') and str(decision.get('text', '')).strip()):
-        raise PolicyRefused('the operator decision must be quoted verbatim with a ref')
-    why = validate_body(body)
-    if why:
-        raise PolicyRefused('; '.join(why))
-    return common.stamp({'schema': SCHEMA, 'status': 'DRAFT', 'delegation': grants._ref(delegation_path),
-                         'decision': {'ref': decision['ref'], 'text': decision['text']}, 'body': body})
+def path(env=None):
+    env = os.environ if env is None else env
+    return env.get(POLICY_ENV) or DEFAULT_PATH
 
 
-def adopt(draft_rec, review_path, out_dir):
-    if draft_rec.get('schema') != SCHEMA or draft_rec.get('status') != 'DRAFT' or not common.verify_stamp(draft_rec):
-        raise PolicyRefused('not an intact DRAFT %s record' % SCHEMA)
-    why = grants._delegation_problems(draft_rec['delegation']) + validate_body(draft_rec['body'])
-    if not review_path or not os.path.isfile(review_path):
-        why.append('an independent review file is required')
-    else:
-        if os.path.abspath(review_path) == draft_rec['delegation']['path']:
-            why.append('the review cannot be the delegation message')
-        why += grants._review_problems(grants._ref(review_path), draft_rec['content_sha256'])
-    if why:
-        raise PolicyRefused('adopt refused: ' + '; '.join(why))
-    rec = {k: v for k, v in draft_rec.items() if k != 'content_sha256'}
-    rec.update(status='ADOPTED', draft_sha256=draft_rec['content_sha256'], review=grants._ref(review_path), adopted_at=common.utcnow())
-    rec = common.stamp(rec)
-    os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, 'POLICY-%s-v%d.json' % (rec['body']['policy_id'], rec['body']['version']))
+def load(policy_path=None, env=None):
+    """The policy document, validated (PolicyRefused with every problem otherwise). Read on every call: an edit applies at once."""
+    pth = policy_path or path(env)
     try:
-        common.write_once(path, rec)
-    except FileExistsError:
-        raise PolicyRefused('%s already exists (write once)' % path)
-    return path
-
-
-def load(path, expect_sha256=None):
-    """(record, problems). problems == [] means the policy binds. expect_sha256 pins the operator-configured content sha."""
-    try:
-        st = os.lstat(path)
-        rec = common.read_json(path)
+        with open(pth, encoding='utf-8') as f:
+            doc = json.load(f)
     except (OSError, ValueError) as e:
-        return None, ['policy unreadable: %s' % type(e).__name__]
-    if not isinstance(rec, dict) or rec.get('schema') != SCHEMA or rec.get('status') != 'ADOPTED':
-        return rec, ['not an ADOPTED %s record' % SCHEMA]
-    p = [] if common.verify_stamp(rec) else ['content_sha256 does not verify (edited)']
-    if not os.path.isfile(path) or os.path.islink(path) or st.st_mode & 0o777 != 0o444:
-        p.append('policy file is not a regular 0444 file')
-    if expect_sha256 and rec.get('content_sha256') != expect_sha256:
-        p.append('policy content_sha256 is not the operator-pinned %s' % expect_sha256[:12])
-    p += grants._delegation_problems(rec.get('delegation') or {'path': '', 'sha256': ''})
-    p += grants._review_problems(rec.get('review') or {'path': '', 'sha256': ''}, rec.get('draft_sha256', ''))
-    p += validate_body(rec.get('body'))
-    return rec, p
+        raise PolicyRefused('the remediation policy %s cannot be read (%s)' % (pth, type(e).__name__))
+    p = validate(doc)
+    if p:
+        raise PolicyRefused('the remediation policy %s is not usable: %s' % (pth, '; '.join(p)))
+    return doc
 
 
-def match_rule(body, target):
-    """The first rule whose selector equals the target (exact match; deterministic order), else None."""
-    for r in body['rules']:
-        s = r['selector']
-        if s['namespace'] != target['namespace']:
-            continue
-        w = target.get('workload')
-        if w and s.get('kind') == w['kind'] and s.get('name') == w['name']:
-            return r
-        if not w and s.get('dependency') == target.get('dependency'):
-            return r
-    return None
+def sha256(doc):
+    from .. import common
+    return common.sha256_obj(doc)
 
 
-def sanitized(rec, problems):
-    """Brain-visible projection: no paths, no approver identities, no delegation/review text."""
-    if not rec or problems:
-        return {'adopted': False, 'problems': len(problems or [1])}
-    b = rec['body']
-    return {'adopted': True, 'policy_id': b['policy_id'], 'version': b['version'], 'content_sha256': rec['content_sha256'],
-            'namespaces_allowed': b['namespaces_allowed'], 'approval_required': b['approval_required'],
-            'budgets': b['budgets'], 'cooldowns': b['cooldowns'], 'blast_radius': b['blast_radius'], 'max_ttl_s': b['max_ttl_s'],
-            'rules': [{'rule_id': r['rule_id'], 'selector': r['selector'], 'actions': r['actions'],
-                       **{k: r[k] for k in ('scale',) if k in r},
-                       **({'load_shed': {k: r['load_shed'][k] for k in ('mechanism', 'max_level_pct', 'max_duration_s')}}
-                          if 'load_shed' in r else {})} for r in b['rules']]}
+def mode(doc, env=None):
+    """auto | observe: ODYS_REMEDIATION_MODE when set (it must name a mode), else the policy's own mode."""
+    env = os.environ if env is None else env
+    m = env.get(local_env.REMEDIATION_MODE_ENV) or doc['mode']
+    if m not in local_env.REMEDIATION_MODES:
+        raise PolicyRefused('%s=%r is not one of %s' % (local_env.REMEDIATION_MODE_ENV, m, list(local_env.REMEDIATION_MODES)))
+    return m
 
 
-def verify_approval(body, approval_ref, req, now, used_shas):
-    """(problems, evidence_ref). The approval is a human record in approvals_dir binding this decision, action and target."""
-    path = os.path.join(body['approvals_dir'], approval_ref + '.json')
-    try:
-        st = os.lstat(path)
-        rec = common.read_json(path)
-    except (OSError, ValueError):
-        return ['approval record %s is missing or unreadable' % approval_ref], None
-    p = []
-    if not os.path.isfile(path) or os.path.islink(path) or st.st_mode & 0o022:
-        p.append('approval record must be a regular file not group/world writable')
-    if not isinstance(rec, dict) or rec.get('schema') != APPROVAL_SCHEMA:
-        return p + ['approval record is not %s' % APPROVAL_SCHEMA], None
-    if rec.get('approval_ref') != approval_ref:
-        p.append('approval_ref mismatch')
-    if rec.get('approver') not in body['approvers'] or rec.get('approver') == req['authorization_context']['principal']:
-        p.append('approver is not a listed human approver distinct from the requesting principal')
-    if rec.get('decision_id') != req['decision_id'] or rec.get('action_type') != req['action']['type'] \
-            or rec.get('target') != req['target']:
-        p.append('approval does not bind this decision_id, action type and target')
-    try:
-        if schemas.parse_ts(rec.get('expires_at')) <= now:
-            p.append('approval expired')
-    except (TypeError, ValueError):
-        p.append('approval expires_at is not a timestamp')
-    sha = common.sha256_file(path)
-    if sha in used_shas:
-        p.append('approval already used by an executed decision (one approval, one execution)')
-    return p, {'kind': 'approval', 'ref': approval_ref, 'sha256': sha}
+def approve_high(doc, option=None, env=None):
+    """auto | manual: the --approve-high option, else ODYS_APPROVE_HIGH, else the policy's approve_high."""
+    env = os.environ if env is None else env
+    v = option or env.get(local_env.APPROVE_HIGH_ENV) or doc['approve_high']
+    if v not in APPROVE_HIGH:
+        raise PolicyRefused('approve-high %r is not one of %s' % (v, list(APPROVE_HIGH)))
+    return v
+
+
+def action(doc, kind):
+    """The policy entry of one action, or None when the policy does not allow it."""
+    return (doc.get('actions') or {}).get(kind)
+
+
+def tier(doc, kind):
+    a = action(doc, kind)
+    return a['tier'] if a else None
+
+
+def high_actions(doc):
+    return sorted(k for k, a in doc['actions'].items() if a['tier'] == 'HIGH')
+
+
+def ownership_problems(ns, view):
+    """Why namespace `ns` (its read-only view {exists, labels, deleting}) is not an ODYS world namespace this executor may act
+    in: the name, existence, not being deleted and both ownership labels (arena/internal/remediation KubectlExecutor.Run)."""
+    if not WORLD_NS_RE.fullmatch(str(ns)):
+        return ['namespace %r is not an ODYS world namespace (arena-*)' % (ns,)]
+    v = view if isinstance(view, dict) else {}
+    if not v.get('exists'):
+        return ['namespace %s does not exist' % ns]
+    p = ['namespace %s is being deleted' % ns] if v.get('deleting') else []
+    labels = v.get('labels') or {}
+    p += ['namespace %s lacks the ownership label %s=%s' % (ns, k, x) for k, x in sorted(OWNER_LABELS.items()) if labels.get(k) != x]
+    return p
 
 
 def capacity_headroom(environment, pod_requests, add, margin, now, max_age_s):
@@ -260,69 +211,102 @@ def capacity_headroom(environment, pod_requests, add, margin, now, max_age_s):
     return ['CAPACITY_SHORTFALL: %s free %.3f < need %.3f' % (k, free[k], need[k]) for k in ('cpu', 'memory', 'pods') if free[k] < need[k]]
 
 
-def executor_permissions(rec):
-    """{namespace: {(resource, name or None): {verb}}}: exactly what the executor needs for the adopted rules (one source for the
-    generated manifest and the read-only `auth can-i` checks)."""
-    b = rec['body']
-    per_ns = {}
-    for r in b['rules']:
-        s = r['selector']
-        if 'dependency' in s:
-            continue  # escalate needs no cluster permission
-        res = per_ns.setdefault(s['namespace'], {})
-        kind = s['kind'] + 's'
-
-        def grant(resource, verbs, name):
-            res.setdefault((resource, name), set()).update(verbs)
-        grant(kind, ('get',), s['name'])  # state read (replicas, rollout status, requests)
-        if 'restart' in r['actions'] or 'rollback' in r['actions'] or \
-                ('load_shed' in r['actions'] and r['load_shed']['mechanism'] == 'annotate'):
-            grant(kind, ('patch',), s['name'])
-        if 'scale' in r['actions']:
-            grant(kind + '/scale', ('get', 'patch', 'update'), s['name'])
-        if 'load_shed' in r['actions'] and r['load_shed']['mechanism'] == 'gate_scale':
-            grant('deployments/scale', ('get', 'patch', 'update'), r['load_shed']['gate'])
-        if 'rollback' in r['actions']:
-            grant('replicasets', ('list',), None)
-    return per_ns
+# ---------------------------------------------------------------------------------------------- RBAC of one world
+def world_permissions(doc, namespace, postgres_pod=None):
+    """[(apiGroup, resource, resourceName or None, (verbs...))] the executor needs in one world namespace for the policy's
+    actions, least privilege. terminate_db_connections adds exactly the world's PostgreSQL pod: `get` (kubectl exec reads the
+    pod first) and `create` on its exec subresource, both bound to that pod's name; nothing else names pods."""
+    if not WORLD_NS_RE.fullmatch(str(namespace)):
+        raise PolicyRefused('RBAC is generated for ODYS world namespaces only, not %r' % (namespace,))
+    acts = set(doc['actions'])
+    rules = []
+    if acts & {'restart', 'rollback', 'load_shed', 'scale'}:
+        rules.append(('apps', 'deployments', None, ('get', 'patch') if acts & {'restart', 'rollback', 'load_shed'} else ('get',)))
+        rules.append(('apps', 'statefulsets', None, ('get', 'patch') if 'restart' in acts else ('get',)))
+    if 'scale' in acts:
+        rules.append(('apps', 'deployments/scale', None, ('get', 'patch', 'update')))
+        rules.append(('apps', 'statefulsets/scale', None, ('get', 'patch', 'update')))
+    if 'rollback' in acts:
+        rules.append(('apps', 'replicasets', None, ('list',)))
+    if 'terminate_db_connections' in acts:
+        if not schemas.DNS_RE.fullmatch(str(postgres_pod or '')):
+            raise PolicyRefused('terminate_db_connections needs the world\'s PostgreSQL pod name')
+        rules.append(('', 'pods', postgres_pod, ('get',)))
+        rules.append(('', 'pods/exec', postgres_pod, ('create',)))
+    return rules
 
 
-def executor_can_i(rec):
-    """The read-only `kubectl auth can-i` argv (common.Kubectl READ_VERBS) that verify the executor identity holds every generated
-    permission. They prove presence only, not the absence of extra privileges (that needs a review of the identity's bindings).
-    Offline here: running them against a cluster (the executor's own context) is the operator's step."""
-    per_ns, out = executor_permissions(rec), []
-    for ns in sorted(per_ns):
-        out.append(('auth', 'can-i', 'get', 'namespaces/%s' % ns))
-        for (resource, name), verbs in sorted(per_ns[ns].items(), key=lambda x: (x[0][0], x[0][1] or '')):
-            base, _, sub = resource.partition('/')
-            for v in sorted(verbs):
-                out.append(('auth', 'can-i', v, '%s/%s' % (base, name) if name else base)
-                           + (('--subresource=%s' % sub,) if sub else ()) + ('-n', ns))
+def world_policy(doc, postgres_pod):
+    """The policy as one world's RBAC can grant it: a world without a PostgreSQL pod gets no terminate_db_connections (no pod
+    is named, so nothing to exec into; the Engine refuses that action there: WORLD_POSTGRES_BOUND)."""
+    if postgres_pod or 'terminate_db_connections' not in doc['actions']:
+        return doc
+    return dict(doc, actions={k: v for k, v in doc['actions'].items() if k != 'terminate_db_connections'})
+
+
+def world_records(worlds_dir):
+    """The world records (local_env.world_rbac) under worlds_dir, sorted by namespace; unreadable ones are skipped."""
+    out = []
+    try:
+        names = sorted(os.listdir(worlds_dir)) if worlds_dir else []
+    except OSError:
+        names = []
+    for n in names:
+        if not n.endswith('.json'):
+            continue
+        try:
+            with open(os.path.join(worlds_dir, n), encoding='utf-8') as f:
+                rec = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(rec, dict) and WORLD_NS_RE.fullmatch(str(rec.get('namespace'))) and n == rec['namespace'] + '.json':
+            out.append(rec)
     return out
 
 
-def rbac_manifest(rec, sa_namespace='odys-connector', sa_name='odys-remediation-connector'):
-    """Least-privilege ServiceAccount/Role/RoleBinding YAML for exactly the adopted rules. GENERATED ONLY: never applied here."""
-    b, per_ns = rec['body'], executor_permissions(rec)
-    out = ['# GENERATED from %s %s v%d (content_sha256 %s). Review and apply out of band; the connector never applies it.'
-           % (SCHEMA, b['policy_id'], b['version'], rec['content_sha256']),
-           'apiVersion: v1', 'kind: ServiceAccount', 'metadata:', '  name: %s' % sa_name, '  namespace: %s' % sa_namespace]
-    nss = sorted(per_ns)
-    out += ['---', 'apiVersion: rbac.authorization.k8s.io/v1', 'kind: ClusterRole', 'metadata:', '  name: %s-ns-read' % sa_name,
-            'rules:', '- apiGroups: [""]', '  resources: ["namespaces"]', '  resourceNames: [%s]' % ', '.join('"%s"' % n for n in nss),
-            '  verbs: ["get"]', '---', 'apiVersion: rbac.authorization.k8s.io/v1', 'kind: ClusterRoleBinding', 'metadata:',
-            '  name: %s-ns-read' % sa_name, 'roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: %s-ns-read}' % sa_name,
+def _role_rules_yaml(rules):
+    out = []
+    for group, resource, name, verbs in rules:
+        out += ['- apiGroups: ["%s"]' % group, '  resources: ["%s"]' % resource]
+        if name:
+            out.append('  resourceNames: ["%s"]' % name)
+        out.append('  verbs: [%s]' % ', '.join('"%s"' % v for v in verbs))
+    return out
+
+
+def rbac_manifest(doc, namespace, postgres_pod=None, sa_namespace='odys-connector', sa_name='odys-remediation-connector'):
+    """The executor identity's ServiceAccount, a namespace read bound to this world's namespace only, and one Role/RoleBinding
+    in the world namespace (world_permissions). GENERATED per world; applying it is the caller's step."""
+    rules = world_permissions(doc, namespace, postgres_pod)
+    out = ['# GENERATED for world %s from %s (policy sha256 %s)' % (namespace, SCHEMA, sha256(doc)),
+           'apiVersion: v1', 'kind: ServiceAccount', 'metadata:', '  name: %s' % sa_name, '  namespace: %s' % sa_namespace,
+           '---', 'apiVersion: rbac.authorization.k8s.io/v1', 'kind: ClusterRole', 'metadata:', '  name: %s-%s-ns-read' % (sa_name, namespace),
+           'rules:', '- apiGroups: [""]', '  resources: ["namespaces"]', '  resourceNames: ["%s"]' % namespace, '  verbs: ["get"]',
+           '---', 'apiVersion: rbac.authorization.k8s.io/v1', 'kind: ClusterRoleBinding', 'metadata:',
+           '  name: %s-%s-ns-read' % (sa_name, namespace),
+           'roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: %s-%s-ns-read}' % (sa_name, namespace),
+           'subjects: [{kind: ServiceAccount, name: %s, namespace: %s}]' % (sa_name, sa_namespace),
+           '---', 'apiVersion: rbac.authorization.k8s.io/v1', 'kind: Role', 'metadata:', '  name: %s' % sa_name,
+           '  namespace: %s' % namespace, 'rules:'] + _role_rules_yaml(rules)
+    out += ['---', 'apiVersion: rbac.authorization.k8s.io/v1', 'kind: RoleBinding', 'metadata:', '  name: %s' % sa_name,
+            '  namespace: %s' % namespace, 'roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: %s}' % sa_name,
             'subjects: [{kind: ServiceAccount, name: %s, namespace: %s}]' % (sa_name, sa_namespace)]
-    for ns in nss:
-        out += ['---', 'apiVersion: rbac.authorization.k8s.io/v1', 'kind: Role', 'metadata:', '  name: %s' % sa_name,
-                '  namespace: %s' % ns, 'rules:']
-        for (resource, name), verbs in sorted(per_ns[ns].items(), key=lambda x: (x[0][0], x[0][1] or '')):
-            out += ['- apiGroups: ["apps"]', '  resources: ["%s"]' % resource]
-            if name:
-                out.append('  resourceNames: ["%s"]' % name)
-            out.append('  verbs: [%s]' % ', '.join('"%s"' % v for v in sorted(verbs)))
-        out += ['---', 'apiVersion: rbac.authorization.k8s.io/v1', 'kind: RoleBinding', 'metadata:', '  name: %s' % sa_name,
-                '  namespace: %s' % ns, 'roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: %s}' % sa_name,
-                'subjects: [{kind: ServiceAccount, name: %s, namespace: %s}]' % (sa_name, sa_namespace)]
     return '\n'.join(out) + '\n'
+
+
+def can_i(doc, namespace, postgres_pod=None):
+    """The read-only `kubectl auth can-i` argv proving the executor identity holds every generated permission of one world."""
+    out = [('auth', 'can-i', 'get', 'namespaces/%s' % namespace)]
+    for group, resource, name, verbs in world_permissions(doc, namespace, postgres_pod):
+        base, _, sub = resource.partition('/')
+        for v in verbs:
+            out.append(('auth', 'can-i', v, '%s/%s' % (base, name) if name else base)
+                       + (('--subresource=%s' % sub,) if sub else ()) + ('-n', namespace))
+    return out
+
+
+def summary(doc):
+    """The policy as Mission Control and the Brain may see it (no paths)."""
+    d = copy.deepcopy(doc)
+    d.pop('description', None)
+    return dict(d, sha256=sha256(doc), high_actions=high_actions(doc))

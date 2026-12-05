@@ -1,0 +1,949 @@
+"""Tests for the remediation connector: the engine under the one tiered policy and the one executor (stdlib unittest; no cluster).
+
+  python3 -B -m unittest ops/factory/v2/tests/test_connector.py
+Every executor here is FakeExecutor (or a fake kubectl binary); every cluster read is FakeClusterView; lock holders are faked.
+"""
+import copy
+import json
+import os
+import shutil
+import socket
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+
+from v2 import common  # noqa: E402
+from v2.api import server as roapi  # noqa: E402
+from v2.connector import approvals as appr, engine as eng, executor as ex, mock_brain, policy as pol, schemas, server as csrv  # noqa: E402
+
+T0 = 1793664000  # 2026-11-03T00:00:00Z
+MI = 1 << 20
+NS = 'arena-ep1'
+OWNED = {'exists': True, 'deleting': False, 'labels': dict(pol.OWNER_LABELS)}
+
+
+def wj(path, obj):
+    with open(path, 'w') as f:
+        json.dump(obj, f)
+
+
+def wt(path, text):
+    with open(path, 'w') as f:
+        f.write(text)
+
+
+def rl(path):
+    with open(path) as f:
+        return f.readlines()
+
+
+def env(cpu='4', now=T0):
+    return {'discovered_at': schemas.iso(now), 'nodes': [{'name': 'n0', 'ready': True, 'unschedulable': False, 'pressure': [],
+                                                         'allocatable': {'cpu': common.parse_quantity(cpu), 'memory': 8 << 30, 'pods': 110}}],
+            'pods': [{'node': 'n0', 'phase': 'Running', 'namespace': NS, 'containers': [{'requests': {'cpu': 1.0, 'memory': 1 << 30}}]}],
+            'experiment_namespaces_active': []}
+
+
+def wl(replicas=2, moving=False):
+    return {'replicas': replicas, 'ready_replicas': replicas, 'rollout_in_progress': moving, 'pod_requests': {'cpu': 0.1, 'memory': 128 * MI}}
+
+
+FIXTURES = []
+
+
+def tearDownModule():
+    for f in FIXTURES:
+        f.engine.close()
+        shutil.rmtree(f.d, ignore_errors=True)
+
+
+class Fixture:
+    def __init__(self, mode='auto', policy=None, write_env=True, governed=True):
+        self.d = tempfile.mkdtemp()
+        FIXTURES.append(self)
+        self.approvals_dir = os.path.join(self.d, 'approvals')
+        self.policy_path = os.path.join(self.d, 'remediation-policy.json')
+        self.doc = copy.deepcopy(pol.load(pol.DEFAULT_PATH))
+        if policy:
+            policy(self.doc)
+        self.set_mode(mode)
+        self.env_path = os.path.join(self.d, 'ENV.json')
+        if write_env:
+            wj(self.env_path, env())
+        self.worlds = os.path.join(self.d, 'worlds')
+        os.makedirs(self.worlds)
+        wj(os.path.join(self.worlds, NS + '.json'), {'schema': eng.WORLD_SCHEMA, 'namespace': NS, 'postgres': {
+            'dependency': 'postgres-001', 'pod': 'postgres-001-6b7c9-x2x9z', 'container': 'postgres', 'user': 'arena', 'database': 'arena'}})
+        self.cfg_path = os.path.join(self.d, 'connector.json')
+        self.write_cfg()
+        self.clock = [T0 + 10]
+        self.locks = {}
+        self.v2store = os.path.join(self.d, 'v2store')
+        self.cluster = ex.FakeClusterView({NS: copy.deepcopy(OWNED), 'shop': {'exists': True, 'labels': {}, 'deleting': False}},
+                                          {NS + '/deployment/checkout': wl(), NS + '/deployment/cart': wl(3), NS + '/deployment/big': wl(10)})
+        self.fake = ex.FakeExecutor(os.path.join(self.d, 'state', 'escalations'))
+        self.measurement = None
+        self.governed = governed
+        self.engine = self.new_engine()
+
+    def set_mode(self, mode):
+        self.doc['mode'] = mode
+        wj(self.policy_path, self.doc)
+
+    def write_cfg(self, perm=0o600, **over):
+        if os.path.exists(self.cfg_path):
+            os.chmod(self.cfg_path, 0o600)
+        c = {'schema': eng.CONFIG_SCHEMA, 'principal': 'odys-brain', 'policy_path': self.policy_path, 'environment_path': self.env_path,
+             'approvals_dir': self.approvals_dir, 'worlds_dir': self.worlds, 'executor': {'kind': 'kubectl', 'context': 'kind-test'},
+             **({} if getattr(self, 'no_factory_store', False) else {'factory_store': os.path.join(self.d, 'factory-store')})}
+        c.update(over)
+        wj(self.cfg_path, c)
+        os.chmod(self.cfg_path, perm)
+        if getattr(self, 'engine', None) is not None and self.engine.config_sha256 is not None:
+            self.engine.config_sha256 = common.sha256_file(self.cfg_path)  # governance binds the bytes it reads
+
+    def conflicts(self):
+        return eng.Conflicts(v1_lock='/v1/WRITER.lock', v2_lock='/v2/WRITER.lock', v2_store=self.v2store,
+                             lock_holders=lambda p: self.locks.get(p, []))
+
+    def new_engine(self, **kw):
+        a = dict(cluster=self.cluster, executor_factory=lambda cfg, d: self.fake, measure=lambda req, plan, xr: self.measurement,
+                 conflicts=self.conflicts(), clock=lambda: self.clock[0], governed=self.governed, env={},
+                 config_sha256=common.sha256_file(self.cfg_path) if self.governed else None)
+        a.update(kw)
+        return eng.Engine(os.path.join(self.d, 'state'), self.cfg_path, **a)
+
+    def reopen(self, **kw):
+        self.engine.close()
+        self.engine = self.new_engine(**kw)
+
+    def req(self, n=1, action='restart', params=None, target=None, mode='AUTO_RECOVER', ttl_s=300, issued=None, episode=None,
+            effect_age=60):
+        r = {'schema': schemas.REQUEST_SCHEMA, 'decision_id': 'dec-%04d' % n, 'issued_at': schemas.iso(issued or self.clock[0]),
+             'correlation': {'experiment_id': episode or 'ep%d' % n, 'incident_id': 'inc-1'}, 'requested_mode': mode,
+             'action': {'type': action, 'params': params or {}},
+             'target': target or {'namespace': NS, 'workload': {'kind': 'deployment', 'name': 'checkout'}},
+             'evidence_ref': 'odys.decision.v2:sha256:%s' % ('a' * 64), 'authorization_context': {'principal': 'odys-brain'},
+             'ttl_s': ttl_s, 'idempotency_key': 'idem-%04d' % n}
+        if effect_age is not None:
+            r['effect_observed_at'] = schemas.iso(self.clock[0] - effect_age)
+        return r
+
+    def approve(self, req, approver='alice', kind='local_user'):
+        a = appr.Approvals(self.approvals_dir)
+        h = appr.decision_hash(req)
+        a.request(h, {'decision_id': req['decision_id']}, pol.action(self.doc, req['action']['type'])['ttl_s'], self.clock[0])
+        return a.decide(h, 'APPROVED', approver, kind, self.clock[0])
+
+    def handle(self, req):
+        return self.engine.handle(req, 'odys-brain')
+
+
+def codes(r):
+    return [x['code'] for x in r['reasons']]
+
+
+def pg_target():
+    return {'namespace': NS, 'dependency': 'postgres-001'}
+
+
+class TestSchema(unittest.TestCase):
+    def setUp(self):
+        self.f = Fixture()
+
+    def test_valid_and_strict(self):
+        self.assertEqual(schemas.validate_request(self.f.req()), [])
+        self.assertEqual(schemas.validate_request(self.f.req(action='terminate_db_connections', target=pg_target())), [])
+        bad = [dict(self.f.req(), extra=1), dict(self.f.req(), ttl_s=True), dict(self.f.req(), ttl_s=99999),
+               dict(self.f.req(), requested_mode='ON'), self.f.req(action='reboot'), self.f.req(action='scale', params={'replicas': -1}),
+               self.f.req(action='scale', params={}), self.f.req(params={'x': 1}), dict(self.f.req(), effect_observed_at='yesterday'),
+               self.f.req(action='escalate', params={'severity': 'page', 'summary': 'x' * 501}, target={'namespace': NS, 'dependency': 'redis'}),
+               self.f.req(target={'namespace': NS, 'dependency': 'redis', 'workload': {'kind': 'deployment', 'name': 'a'}}),
+               self.f.req(target={'namespace': 'Shop!', 'workload': {'kind': 'pod', 'name': 'a'}}), dict(self.f.req(), decision_id='x'), []]
+        for b in bad:
+            self.assertTrue(schemas.validate_request(b), b)
+        r = self.f.handle(dict(self.f.req(), ttl_s='5'))
+        self.assertEqual((r['status'], codes(r)[0]), ('REJECTED', 'SCHEMA_INVALID'))
+
+    def test_principal_must_match_authenticated(self):
+        r = self.f.engine.handle(self.f.req(), 'someone-else')
+        self.assertEqual(r['status'], 'REJECTED')
+        self.assertEqual(self.f.fake.ops, [])
+
+
+class TestModes(unittest.TestCase):
+    def test_observe_never_executes(self):
+        f = Fixture(mode='observe')
+        for n, q in enumerate((f.req(1), f.req(2, action='scale', params={'replicas': 3})), 1):
+            r = f.handle(q)
+            self.assertEqual((r['status'], r['final_outcome'], r['mode']['effective']), ('ACCEPTED', 'RECORDED_OBSERVE_ONLY', 'OBSERVE'))
+            self.assertIn('MODE_RAISE_REFUSED', codes(r))
+        self.assertEqual(f.fake.ops, [])
+        self.assertNotIn('EXECUTION_STARTED', [e['kind'] for e in f.engine.audit.entries])
+        self.assertEqual(f.engine.mode()['configured'], 'OBSERVE')
+
+    def test_the_mode_override_switches_for_one_run(self):
+        f = Fixture()
+        f.reopen(env={'ODYS_REMEDIATION_MODE': 'observe'})
+        self.assertEqual(f.handle(f.req())['final_outcome'], 'RECORDED_OBSERVE_ONLY')
+        f.reopen(env={'ODYS_REMEDIATION_MODE': 'nonsense'})
+        self.assertEqual(f.handle(f.req(2))['final_outcome'], 'RECORDED_OBSERVE_ONLY')  # an unusable switch is observe
+        self.assertEqual(f.fake.ops, [])
+
+    def test_an_unusable_policy_is_observe(self):
+        f = Fixture()
+        wt(f.policy_path, '{')
+        r = f.handle(f.req())
+        self.assertEqual(r['mode']['effective'], 'OBSERVE')
+        self.assertEqual(f.fake.ops, [])
+
+    def test_a_config_others_can_write_never_executes(self):
+        f = Fixture()
+        f.write_cfg(perm=0o644)
+        r = f.handle(f.req())
+        self.assertIn('CONFIG_NOT_OWNED_0600', r['mode']['config_problems'])
+        self.assertEqual(f.fake.ops, [])
+
+    def test_a_config_mode_is_refused_one_switch_only(self):
+        f = Fixture()
+        f.write_cfg(mode='AUTO_RECOVER')
+        r = f.handle(f.req())
+        self.assertIn('CONFIG_MODE_MOVED_TO_POLICY', r['mode']['config_problems'])
+        self.assertEqual(f.fake.ops, [])
+
+    def test_request_can_only_lower(self):
+        f = Fixture()
+        r = f.handle(f.req(2, mode='SHADOW'))
+        self.assertEqual((r['mode']['effective'], r['would_execute'], r['final_outcome']), ('SHADOW', True, 'SHADOW_WOULD_EXECUTE'))
+        r = f.handle(f.req(3, mode='SHADOW', action='rollback'))
+        self.assertEqual((r['status'], r['would_execute'], r['final_outcome']), ('BLOCKED', False, 'SHADOW_WOULD_NOT_EXECUTE'))
+        self.assertIn('APPROVAL', codes(r))
+        self.assertEqual(f.fake.ops, [])
+
+    def test_auto_executes_and_measures(self):
+        f = Fixture()
+        r = f.handle(f.req())
+        self.assertEqual((r['status'], r['final_outcome']), ('ACCEPTED', 'PENDING_MEASUREMENT'))
+        self.assertEqual(f.fake.ops, [{'op': 'rollout_restart', 'kind': 'deployment', 'name': 'checkout', 'namespace': NS}])
+        self.assertTrue(r['execution_record']['ok'])
+        self.assertEqual(r['policy']['tier'], 'LOW')
+        c = f.engine.record_outcome('dec-0001', {'outcome': 'RECOVERED', 'ref': 'odys-api:recovery/ep1', 'sha256': 'a' * 64})
+        self.assertEqual((c['status'], c['final_outcome']), ('COMPLETED', 'RECOVERED'))
+        f.measurement = {'outcome': 'NOT_RECOVERED', 'ref': 'm:2'}
+        r = f.handle(f.req(2))
+        self.assertEqual((r['status'], r['final_outcome']), ('COMPLETED', 'NOT_RECOVERED'))
+
+    def test_failure_is_final(self):
+        f = Fixture()
+        f.fake.timeout = True
+        r = f.handle(f.req())
+        self.assertEqual((r['status'], r['final_outcome']), ('COMPLETED', 'EXECUTION_TIMEOUT'))
+
+    def test_mode_switched_to_observe_before_execution(self):
+        f = Fixture()
+
+        def factory(cfg, d):
+            f.set_mode('observe')
+            return f.fake
+        f.engine.executor_factory = factory
+        r = f.handle(f.req())
+        self.assertEqual((r['status'], codes(r)), ('BLOCKED', ['MODE_CHANGED']))
+        self.assertEqual(f.fake.ops, [])
+
+
+class TestPortedSafety(unittest.TestCase):
+    """The four behaviours ported from arena/internal/remediation: effect observed, one action per episode, namespace
+    ownership and the durable intervention audit."""
+
+    def test_effect_must_be_observed_for_the_minimum(self):
+        f = Fixture()
+        r = f.handle(f.req(1, effect_age=None))
+        self.assertEqual((r['status'], codes(r)), ('BLOCKED', ['EFFECT_OBSERVED']))
+        r = f.handle(f.req(2, effect_age=5))
+        self.assertEqual(codes(r), ['EFFECT_OBSERVED'])
+        self.assertEqual(f.handle(f.req(3, effect_age=30))['final_outcome'], 'PENDING_MEASUREMENT')
+        self.assertEqual(len(f.fake.ops), 1)
+
+    def test_one_action_per_episode(self):
+        f = Fixture()
+        self.assertEqual(f.handle(f.req(1, episode='ep-x'))['final_outcome'], 'PENDING_MEASUREMENT')
+        r = f.handle(f.req(2, episode='ep-x', target={'namespace': NS, 'workload': {'kind': 'deployment', 'name': 'cart'}}))
+        self.assertEqual((r['status'], codes(r)), ('BLOCKED', ['ONE_ACTION_PER_EPISODE']))
+        esc = f.req(3, episode='ep-x', action='escalate', params={'severity': 'page', 'summary': 'still bad'},
+                    target={'namespace': NS, 'dependency': 'redis'})
+        self.assertEqual(f.handle(esc)['status'], 'ACCEPTED')  # a notification is not an action on the world
+        self.assertEqual(f.handle(f.req(4, episode='ep-y'))['final_outcome'], 'PENDING_MEASUREMENT')
+        self.assertEqual(len(f.fake.ops), 2)
+
+    def test_the_cap_is_rechecked_right_before_the_action(self):
+        f = Fixture()
+        q1, q2 = f.req(1, episode='ep-x'), f.req(2, episode='ep-x', target={'namespace': NS, 'workload': {'kind': 'deployment', 'name': 'cart'}})
+
+        def factory(cfg, d):  # another submission of the same episode executes between assessment and the action
+            if not f.fake.ops:
+                f.engine.audit.append('EXECUTION_STARTED', f.clock[0], decision_id='other', op={}, target='x', action='restart',
+                                      episode='ep-x')
+            return f.fake
+        f.engine.executor_factory = factory
+        r = f.handle(q1)
+        self.assertEqual(codes(r), ['ONE_ACTION_PER_EPISODE'])
+        self.assertEqual(f.fake.ops, [])
+        del q2
+
+    def test_only_an_owned_world_namespace(self):
+        f = Fixture()
+        r = f.handle(f.req(1, target={'namespace': 'shop', 'workload': {'kind': 'deployment', 'name': 'checkout'}}))
+        self.assertEqual((r['status'], codes(r)), ('REJECTED', ['WORLD_NAMESPACE']))
+        f.cluster.namespaces[NS]['labels'] = {'arena.aiops/owned': 'true'}
+        r = f.handle(f.req(2))
+        self.assertEqual((r['status'], codes(r)), ('BLOCKED', ['NAMESPACE_OWNED']))
+        f.cluster.namespaces[NS] = dict(OWNED, deleting=True)
+        self.assertEqual(codes(f.handle(f.req(3))), ['NAMESPACE_OWNED'])
+        self.assertEqual(f.fake.ops, [])
+
+    def test_the_executor_rechecks_ownership_right_before_the_action(self):
+        f = Fixture()
+
+        def factory(cfg, d):  # the namespace loses its ownership label after assessment
+            f.cluster.namespaces[NS]['labels'] = {}
+            return f.fake
+        f.engine.executor_factory = factory
+        r = f.handle(f.req())
+        self.assertEqual(r['final_outcome'], 'EXECUTION_FAILED')
+        self.assertIn('ownership label', r['execution_record']['refused'])
+        self.assertEqual(f.fake.ops, [])
+
+    def test_the_intervention_audit_is_written_before_and_after(self):
+        f = Fixture()
+        r = f.handle(f.req())
+        d = os.path.join(f.d, 'state', 'interventions', 'dec-0001')
+        pre, out = (os.path.join(d, n) for n in (ex.PRE_INTERVENTION, ex.INTERVENTION_OUTCOME))
+        self.assertEqual(os.stat(pre).st_mode & 0o777, 0o444)
+        self.assertEqual(common.read_json(pre)['op']['name'], 'checkout')
+        o = common.read_json(out)
+        self.assertEqual((o['outcome'], o['pre_intervention_sha256']), ('SUCCEEDED', common.sha256_file(pre)))
+        self.assertEqual(r['execution_record']['intervention_audit']['pre_intervention_sha256'], common.sha256_file(pre))
+
+    def test_an_unwritable_audit_refuses_the_action(self):
+        f = Fixture()
+        root = os.path.join(f.d, 'audit')
+        os.makedirs(os.path.join(root, 'dec-0001'))  # the decision's directory exists already: never reused
+        f.write_cfg(intervention_audit_dir=root)
+        r = f.handle(f.req())
+        self.assertEqual(r['final_outcome'], 'EXECUTION_FAILED')
+        self.assertIn(ex.AUDIT_UNWRITABLE, r['execution_record']['refused'])
+        self.assertEqual(f.fake.ops, [])
+
+    def test_the_audit_must_be_apart_from_what_the_brain_reads(self):
+        d = tempfile.mkdtemp()
+        try:
+            with self.assertRaises(ex.ExecutorRefused):
+                ex.InterventionAudit(os.path.join(d, 'lane', 'audit'), apart=[os.path.join(d, 'lane')])
+            os.chmod(d, 0o777)
+            with self.assertRaises(ex.ExecutorRefused):
+                ex.InterventionAudit(d)
+        finally:
+            os.chmod(d, 0o700)
+            shutil.rmtree(d)
+
+    def test_a_cluster_op_without_ownership_check_or_audit_never_runs(self):
+        x = ex.FakeExecutor('/nonexistent-esc')
+        op = {'op': 'rollout_restart', 'kind': 'deployment', 'name': 'checkout', 'namespace': NS}
+        with self.assertRaises(ex.ExecutorRefused):
+            x.execute(op, 'dec-1', 30)
+        self.assertEqual(x.ops, [])
+
+
+class TestPipeline(unittest.TestCase):
+    def setUp(self):
+        self.f = Fixture()
+
+    def test_idempotency(self):
+        a = self.f.handle(self.f.req())
+        b = self.f.handle(self.f.req())
+        self.assertEqual(a, b)
+        self.assertEqual(len(self.f.fake.ops), 1)
+        r = self.f.handle(dict(self.f.req(), ttl_s=301))
+        self.assertEqual(codes(r), ['IDEMPOTENCY_KEY_REUSED'])
+        r = self.f.handle(dict(self.f.req(), idempotency_key='idem-other'))
+        self.assertEqual(codes(r), ['DECISION_ID_REUSED'])
+        self.f.reopen()  # rebuilt from the audit log
+        self.assertEqual(self.f.handle(self.f.req()), a)
+        self.assertEqual(len(self.f.fake.ops), 1)
+
+    def test_ttl(self):
+        r = self.f.handle(self.f.req(ttl_s=5, issued=self.f.clock[0] - 10))
+        self.assertEqual((r['status'], codes(r)), ('EXPIRED', ['TTL_EXPIRED']))
+        r = self.f.handle(self.f.req(2, issued=self.f.clock[0] + 3600))
+        self.assertEqual(codes(r), ['ISSUED_IN_FUTURE'])
+        r = self.f.handle(self.f.req(3, ttl_s=1000))
+        self.assertEqual(r['status'], 'REJECTED')
+        self.assertIn('TTL_WITHIN_POLICY', codes(r))
+        self.assertEqual(self.f.fake.ops, [])
+
+    def test_blast_radius_and_scale_bounds(self):
+        r = self.f.handle(self.f.req(1, target={'namespace': NS, 'workload': {'kind': 'deployment', 'name': 'big'}}))
+        self.assertEqual((r['status'], codes(r)), ('REJECTED', ['BLAST_RADIUS']))
+        r = self.f.handle(self.f.req(2, action='scale', params={'replicas': 9}))
+        self.assertEqual((r['status'], codes(r)), ('REJECTED', ['PARAMS_WITHIN_POLICY', 'BLAST_RADIUS']))
+        self.assertEqual(self.f.fake.ops, [])
+
+    def test_scale_up_needs_headroom(self):
+        r = self.f.handle(self.f.req(1, action='scale', params={'replicas': 4}))
+        self.assertEqual(r['status'], 'ACCEPTED')
+        self.assertEqual(self.f.fake.ops[-1], {'op': 'scale', 'kind': 'deployment', 'name': 'checkout', 'namespace': NS,
+                                               'replicas': 4, 'current_replicas': 2})
+        wj(self.f.env_path, env(cpu='1100m'))
+        r = self.f.handle(self.f.req(2, action='scale', params={'replicas': 4}))
+        self.assertEqual(codes(r), ['CAPACITY_HEADROOM'])
+        self.assertIn('CAPACITY_SHORTFALL: cpu', r['reasons'][0]['detail'])
+        wj(self.f.env_path, env(now=T0 - 7200))
+        self.assertIn('CAPACITY_STALE', self.f.handle(self.f.req(3, action='scale', params={'replicas': 4}))['reasons'][0]['detail'])
+        os.unlink(self.f.env_path)
+        self.assertIn('CAPACITY_UNKNOWN', self.f.handle(self.f.req(4, action='scale', params={'replicas': 4}))['reasons'][0]['detail'])
+
+    def test_high_action_needs_an_approval_bound_to_its_decision_hash(self):
+        q = self.f.req(1, action='rollback')
+        r = self.f.handle(q)
+        self.assertEqual((r['status'], codes(r), r['policy']['tier']), ('BLOCKED', ['APPROVAL'], 'HIGH'))
+        self.assertEqual(r['decision_hash'], appr.decision_hash(q))
+        q2 = self.f.req(2, action='rollback')
+        self.f.approve(self.f.req(99, action='rollback', episode='other-episode'))  # another hash
+        self.assertEqual(codes(self.f.handle(q2)), ['APPROVAL'])
+        q3 = self.f.req(3, action='rollback')
+        ap = self.f.approve(q3)
+        r = self.f.handle(q3)
+        self.assertEqual(r['status'], 'ACCEPTED')
+        self.assertEqual(self.f.fake.ops[-1]['op'], 'rollout_undo')
+        self.assertIn({'kind': 'approval', 'decision_hash': appr.decision_hash(q3), 'sha256': r['evidence_refs'][-1]['sha256']},
+                      r['evidence_refs'])
+        st = next(e for e in self.f.engine.audit.entries if e['kind'] == 'EXECUTION_STARTED')
+        self.assertEqual(st['decision_hash'], appr.decision_hash(q3))
+        pre = common.read_json(os.path.join(self.f.d, 'state', 'interventions', 'dec-0003', ex.PRE_INTERVENTION))
+        self.assertEqual(pre['authority']['approval']['approver'], ap['approver'])
+
+    def test_an_approval_is_used_once_and_expires(self):
+        q = self.f.req(1, action='rollback', episode='ep-a')
+        self.f.approve(q)
+        self.assertEqual(self.f.handle(q)['status'], 'ACCEPTED')
+        q2 = dict(self.f.req(2, action='rollback', episode='ep-a'), correlation=q['correlation'])
+        q2['correlation'] = dict(q['correlation'])
+        q2['decision_id'], q2['idempotency_key'] = 'dec-0002', 'idem-0002'
+        self.f.doc['global']['max_actions_per_episode'] = 5
+        self.f.set_mode('auto')
+        r = self.f.handle(q2)  # same proposal, same hash: the approval was used by the first execution
+        self.assertIn('already used', ' '.join(x['detail'] for x in r['reasons']))
+        q3 = self.f.req(3, action='rollback', episode='ep-b')
+        self.f.approve(q3)
+        self.f.clock[0] += 901
+        q3 = dict(q3, issued_at=schemas.iso(self.f.clock[0]), effect_observed_at=schemas.iso(self.f.clock[0] - 60))
+        self.assertIn('expired', self.f.handle(q3)['reasons'][0]['detail'])
+        self.assertEqual(len(self.f.fake.ops), 1)
+
+    def test_terminate_db_connections_on_the_world_postgres_only(self):
+        q = self.f.req(1, action='terminate_db_connections', target=pg_target())
+        self.assertEqual(codes(self.f.handle(q)), ['APPROVAL'])
+        q = self.f.req(2, action='terminate_db_connections', target=pg_target())
+        self.f.approve(q)
+        r = self.f.handle(q)
+        self.assertEqual(r['status'], 'ACCEPTED', r['reasons'])
+        self.assertEqual(self.f.fake.ops[-1], {'op': 'pg_terminate', 'namespace': NS, 'dependency': 'postgres-001',
+                                               'pod': 'postgres-001-6b7c9-x2x9z', 'container': 'postgres', 'user': 'arena',
+                                               'database': 'arena'})
+        q = self.f.req(3, action='terminate_db_connections', target={'namespace': NS, 'dependency': 'postgres-002'})
+        self.f.approve(q)
+        self.assertEqual(codes(self.f.handle(q)), ['WORLD_POSTGRES_BOUND'])
+
+    def test_conflicts_block(self):
+        for n, (path, code) in enumerate((('/v1/WRITER.lock', 'V1_WRITER_LOCK_FREE'),
+                                          ('/v2/WRITER.lock', 'V2_EXPERIMENT_WRITER_LOCK_FREE')), 1):
+            self.f.locks = {path: [4242]}
+            r = self.f.handle(self.f.req(n))
+            self.assertEqual((r['status'], codes(r)), ('BLOCKED', [code]))
+        self.f.locks = {}
+        x = os.path.join(self.f.v2store, 'experiments', 'x-run1')
+        os.makedirs(x)
+        wj(os.path.join(x, 'PUBLIC.json'), {'lifecycle_state': 'RUNNING', 'factory_auto_remediation': True})
+        self.assertEqual(codes(self.f.handle(self.f.req(5))), ['NO_INEPISODE_FACTORY_REMEDIATION'])
+        os.unlink(os.path.join(x, 'PUBLIC.json'))
+        self.f.cluster.workloads[NS + '/deployment/checkout'] = wl(moving=True)
+        self.assertEqual(codes(self.f.handle(self.f.req(6))), ['NO_ROLLOUT_IN_PROGRESS'])
+        self.f.cluster.workloads.pop(NS + '/deployment/checkout')
+        self.assertIn('TARGET_STATE_READ', codes(self.f.handle(self.f.req(7))))
+        self.assertEqual(self.f.fake.ops, [])
+
+    def test_outside_policy_rejected(self):
+        f = Fixture(policy=lambda d: d['actions'].pop('scale'))
+        r = f.handle(f.req(1, action='scale', params={'replicas': 3}))
+        self.assertEqual((r['status'], codes(r)), ('REJECTED', ['ACTION_ALLOWED']))
+
+    def test_load_shed_and_cleanup(self):
+        q = self.f.req(1, action='load_shed', params={'level_pct': 30})
+        self.f.approve(q)
+        r = self.f.handle(q)
+        self.assertEqual(r['status'], 'ACCEPTED')
+        self.assertEqual(self.f.fake.ops[-1], {'op': 'annotate', 'kind': 'deployment', 'name': 'checkout', 'namespace': NS,
+                                               'key': 'odys.io/load-shed-pct', 'value': '30'})
+        self.assertEqual(self.f.engine.run_cleanup(), [])
+        self.f.clock[0] += 601
+        self.assertEqual(len(self.f.engine.run_cleanup()), 1)
+        self.assertIsNone(self.f.fake.ops[-1]['value'])
+        self.assertEqual(self.f.engine.run_cleanup(), [])
+        q = self.f.req(2, action='load_shed', params={'level_pct': 80})
+        self.f.approve(q)
+        self.assertEqual(self.f.handle(q)['status'], 'REJECTED')
+
+    def test_escalate_writes_record(self):
+        q = self.f.req(1, action='escalate', params={'severity': 'page', 'summary': 'redis latency'},
+                       target={'namespace': NS, 'dependency': 'redis'})
+        self.assertEqual(self.f.handle(q)['status'], 'ACCEPTED')
+        d = os.path.join(self.f.d, 'state', 'escalations')
+        self.assertEqual(common.read_json(os.path.join(d, 'ESC-dec-0001.json'))['severity'], 'page')
+        self.assertEqual(len(rl(os.path.join(d, 'NOTIFY.jsonl'))), 1)
+        self.assertEqual(self.f.fake.ops, [])
+
+    def test_audit_chain_and_tamper(self):
+        self.f.handle(self.f.req(1))
+        self.f.handle(self.f.req(2, mode='SHADOW'))
+        path = os.path.join(self.f.d, 'state', 'AUDIT.jsonl')
+        v = eng.verify_audit(path)
+        self.assertTrue(v['ok'], v)
+        kinds = [json.loads(x)['kind'] for x in rl(path)]
+        for k in ('REQUEST', 'CHECKS', 'DECISION', 'EXECUTION_STARTED', 'EXECUTION', 'RESPONSE'):
+            self.assertIn(k, kinds)
+        lines = rl(path)
+        e = json.loads(lines[1])
+        e['checks'] = []
+        wt(path, ''.join([lines[0], json.dumps(e, sort_keys=True) + '\n'] + lines[2:]))
+        self.assertIn('line 2: hash mismatch', eng.verify_audit(path)['errors'])
+        self.f.engine.close()
+        with self.assertRaises(eng.EngineRefused):
+            self.f.new_engine()
+
+    def test_single_engine_and_indeterminate(self):
+        with self.assertRaises(eng.EngineRefused):
+            self.f.new_engine()
+        a = self.f.engine.audit
+        q = self.f.req(1)
+        a.append('REQUEST', T0, decision_id='dec-0001', request_sha256=common.sha256_obj(q), valid=True, request=q)
+        a.append('EXECUTION_STARTED', T0, decision_id='dec-0001', op={}, target=NS + '/deployment/checkout', action='restart')
+        self.f.reopen()
+        self.assertEqual(self.f.engine.get('dec-0001')['final_outcome'], 'EXECUTION_INDETERMINATE')
+        self.assertEqual(self.f.handle(q)['final_outcome'], 'EXECUTION_INDETERMINATE')
+        self.assertEqual(self.f.fake.ops, [])
+
+    def test_executor_allowlist(self):
+        for op in ({'op': 'delete'}, {'op': 'rollout_restart', 'namespace': 'shop', 'name': 'a'},
+                   {'op': 'rollout_restart', 'namespace': NS, 'name': 'a;rm'},
+                   {'op': 'scale', 'namespace': NS, 'name': 'a', 'replicas': 5000, 'current_replicas': 1},
+                   {'op': 'annotate', 'namespace': NS, 'name': 'a', 'key': 'bad key', 'value': '1'},
+                   {'op': 'pg_terminate', 'namespace': NS, 'pod': 'pg', 'container': 'postgres', 'user': 'arena',
+                    'database': "arena'; DROP TABLE x; --"},
+                   {'op': 'pg_terminate', 'namespace': 'default', 'pod': 'pg', 'container': 'postgres', 'user': 'arena', 'database': 'arena'}):
+            with self.assertRaises(ex.ExecutorRefused):
+                ex.check_op(op)
+
+
+class TestContractFiles(unittest.TestCase):
+    def test_openapi_and_examples_match_schemas(self):
+        d = os.path.join(os.path.dirname(HERE), 'connector')
+        with open(os.path.join(d, 'openapi.json')) as f:
+            doc = json.load(f)
+        sc = doc['components']['schemas']
+        self.assertEqual(sc['BrainRequest']['properties']['requested_mode']['enum'], list(schemas.MODES))
+        self.assertEqual(sc['BrainRequest']['properties']['action']['properties']['type']['enum'], list(schemas.ACTIONS))
+        self.assertEqual(sc['BrainResponse']['properties']['status']['enum'], list(schemas.STATUSES))
+        self.assertEqual(sc['BrainResponse']['properties']['final_outcome']['enum'], list(schemas.OUTCOMES))
+        for n in sorted(os.listdir(os.path.join(d, 'examples'))):
+            with open(os.path.join(d, 'examples', n)) as f:
+                x = json.load(f)
+            if n.startswith('request_'):
+                self.assertEqual(schemas.validate_request(x), [], n)
+            if n.startswith('response_'):
+                self.assertIn(x['status'], schemas.STATUSES)
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(('127.0.0.1', 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def http(port, path, tok=None, body=None, method=None, ctype='application/json', raw=None):
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    rq = urllib.request.Request('http://127.0.0.1:%d%s' % (port, path), data=data, method=method)
+    if tok:
+        rq.add_header('Authorization', 'Bearer ' + tok)
+    if data is not None:
+        rq.add_header('Content-Type', ctype)
+    try:
+        with urllib.request.urlopen(rq, timeout=10) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b'{}')
+
+
+class TestServerAndMockBrain(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.f = Fixture()
+        cls.f.reopen(governed=False, config_sha256=None)  # the direct HTTP entry: assessed, never executes a world action
+        cls.f.clock[0] = time.time()  # the mock Brain stamps issued_at with the wall clock
+        cls.tok, cls.rotok = 'c' * 40, 'r' * 40
+        cls.port = free_port()
+        cls.srv = csrv.make_server(cls.f.engine, '127.0.0.1', cls.port, cls.tok, readonly_token=cls.rotok)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        st = tempfile.mkdtemp()
+        x = os.path.join(st, 'experiments', 'ep-abc123')
+        os.makedirs(os.path.join(x, 'telemetry'))
+        first = schemas.iso(time.time() - 300)
+        wj(os.path.join(x, 'PUBLIC.json'), {'id': 'ep-abc123', 'lifecycle_state': 'FINISHED',
+                                            'window': {'start': first, 'end': schemas.iso(time.time()), 'length_s': 300}})
+        wj(os.path.join(x, 'telemetry', 'OBSERVABLE.json'), {'series': [], 'symptoms': [{'signal': 'error_ratio', 'first_seen': first,
+                                                                                         'last_seen': first}]})
+        cls.roport = free_port()
+        cls.ro = roapi.make_server(st, '127.0.0.1', cls.roport, cls.rotok, mode=False)
+        threading.Thread(target=cls.ro.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        for s in (cls.srv, cls.ro):
+            s.shutdown()
+            s.server_close()
+
+    def test_bind_and_token(self):
+        for addr in ('0.0.0.0', '8.8.8.8', '::', '10.0.0.1'):
+            with self.assertRaises(ValueError):
+                csrv.make_server(self.f.engine, addr, 0, self.tok)
+        with self.assertRaises(ValueError):
+            csrv.make_server(self.f.engine, '127.0.0.1', 0, self.rotok, readonly_token=self.rotok)
+
+    def test_auth_limits_methods(self):
+        self.assertEqual(http(self.port, '/healthz')[0], 200)
+        self.assertEqual(http(self.port, '/api/v1/connector/mode')[0], 401)
+        self.assertEqual(http(self.port, '/api/v1/connector/mode', self.rotok)[0], 401)
+        st, m = http(self.port, '/api/v1/connector/mode', self.tok)
+        self.assertEqual((st, m['configured'], m['default']), (200, 'AUTO_RECOVER', 'OBSERVE'))
+        st, p = http(self.port, '/api/v1/connector/policy', self.tok)
+        self.assertEqual((p['mode'], p['high_actions']), ('auto', ['load_shed', 'rollback', 'terminate_db_connections']))
+        self.assertNotIn(self.f.d, json.dumps(p))
+        self.assertEqual(http(self.port, '/api/v1/connector/requests', self.tok, raw=b'x' * (17 << 10))[0], 413)
+        self.assertEqual(http(self.port, '/api/v1/connector/requests', self.tok, raw=b'{}', ctype='text/plain')[0], 415)
+        self.assertEqual(http(self.port, '/api/v1/connector/requests', self.tok, raw=b'not json')[0], 400)
+        self.assertEqual(http(self.port, '/api/v1/connector/requests', self.tok, method='PUT', raw=b'{}')[0], 405)
+        self.assertEqual(http(self.port, '/api/v1/connector/requests/../etc', self.tok)[0], 404)
+        self.assertEqual(http(self.port, '/api/v1/connector/requests/dec-unknown1', self.tok)[0], 404)
+        st, r = http(self.port, '/api/v1/connector/requests', self.tok, body={'schema': 'x'})
+        self.assertEqual((st, r['status']), (200, 'REJECTED'))
+
+    def test_mock_brain_end_to_end(self):
+        b = mock_brain.MockBrain('http://127.0.0.1:%d' % self.roport, self.rotok, 'http://127.0.0.1:%d' % self.port, self.tok, 'odys-brain')
+        out = {}
+        for n, mode in enumerate(('OBSERVE', 'SHADOW', 'AUTO_RECOVER')):
+            res = b.run(NS + '/deployment/checkout', mode=mode, n=n)
+            self.assertEqual(len(res), 1)
+            out[mode] = res[0]
+            self.assertEqual(res[0]['readback'], res[0]['response'])
+        self.assertEqual(out['OBSERVE']['response']['final_outcome'], 'RECORDED_OBSERVE_ONLY')
+        self.assertEqual(out['SHADOW']['response']['would_execute'], True, out['SHADOW']['response']['reasons'])
+        self.assertIn('GOVERNED_AUTHORITY_REQUIRED', codes(out['AUTO_RECOVER']['response']))
+        self.assertEqual(self.f.fake.ops, [])
+
+
+class TestFactoryWriterLock(unittest.TestCase):
+    """The connector honours the store's Factory WRITER.lock and fails closed when no factory_store is configured."""
+
+    def test_held_factory_store_lock_blocks_execution(self):
+        f = Fixture()
+        f.locks[os.path.join(f.d, 'factory-store', 'WRITER.lock')] = [4242]
+        r = f.handle(f.req())
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertIn('FACTORY_WRITER_LOCK_FREE', codes(r))
+        self.assertEqual(f.fake.ops, [])
+
+    def test_unconfigured_factory_store_fails_closed(self):
+        f = Fixture()
+        f.no_factory_store = True
+        f.write_cfg()
+        r = f.handle(f.req())
+        self.assertIn('FACTORY_WRITER_LOCK_FREE', codes(r))
+        self.assertEqual(f.fake.ops, [])
+
+
+class Raising:
+    """An executor test double whose execute raises (a crash or bug after EXECUTION_STARTED); counts calls."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def execute(self, op, decision_id, timeout_s, **kw):
+        self.calls += 1
+        raise RuntimeError('simulated failure inside execute')
+
+
+class TestEngineNeverRetry(unittest.TestCase):
+    """Once EXECUTION_STARTED is journaled the decision always ends in an indexed response; a known execution receipt is
+    preserved; a measurement failure never causes another infrastructure action."""
+
+    def test_measure_hook_failure_after_execution_is_bound_and_never_retried(self):
+        f = Fixture()
+
+        def boom(req, plan, xr):
+            raise RuntimeError('measurement backend down')
+        f.engine.measure = boom
+        r = f.handle(f.req())
+        self.assertEqual((r['status'], r['final_outcome']), ('ACCEPTED', 'PENDING_MEASUREMENT'))
+        self.assertIn('MEASUREMENT_FAILED', codes(r))
+        self.assertEqual(f.handle(f.req()), r)
+        f.reopen()
+        self.assertEqual(f.handle(f.req()), r)
+        self.assertEqual(len(f.fake.ops), 1)
+        c = f.engine.record_outcome('dec-0001', {'outcome': 'RECOVERED', 'ref': 'm:1'})
+        self.assertEqual((c['final_outcome'], c['execution_record']), ('RECOVERED', r['execution_record']))
+
+    def test_invalid_measurement_after_execution_is_bound_not_raised(self):
+        f = Fixture()
+        f.measurement = {'outcome': 'MAYBE', 'ref': 'm:1'}
+        r = f.handle(f.req())
+        self.assertEqual((r['status'], r['final_outcome']), ('ACCEPTED', 'PENDING_MEASUREMENT'))
+        self.assertIn('MEASUREMENT_REFUSED', codes(r))
+        self.assertEqual(len(f.fake.ops), 1)
+
+    def test_execute_exception_in_process_is_indeterminate_and_never_retried(self):
+        f = Fixture()
+        x = Raising()
+        f.engine.executor_factory = lambda cfg, d: x
+        r = f.handle(f.req())
+        self.assertEqual((r['status'], r['final_outcome']), ('COMPLETED', 'EXECUTION_INDETERMINATE'))
+        self.assertEqual(f.handle(f.req()), r)
+        f.reopen(executor_factory=lambda cfg, d: x)
+        self.assertEqual(f.handle(f.req())['final_outcome'], 'EXECUTION_INDETERMINATE')
+        self.assertEqual(x.calls, 1)
+
+    def test_restart_after_execution_without_response_preserves_the_receipt(self):
+        f = Fixture()
+        a, q = f.engine.audit, f.req(1)
+        a.append('REQUEST', T0, decision_id='dec-0001', request_sha256=common.sha256_obj(q), valid=True, request=q)
+        a.append('EXECUTION_STARTED', T0, decision_id='dec-0001', op={}, target='t', action='restart')
+        xr = {'ok': True, 'rc': 0, 'timed_out': False}
+        ref = a.append('EXECUTION', T0 + 1, decision_id='dec-0001', record=xr)
+        f.reopen()
+        r = f.engine.get('dec-0001')
+        self.assertEqual((r['status'], r['final_outcome']), ('ACCEPTED', 'PENDING_MEASUREMENT'))
+        self.assertEqual(r['execution_record'], dict(xr, audit=ref))
+        self.assertEqual(f.handle(q), r)
+        self.assertEqual(f.fake.ops, [])
+
+    def test_an_interrupt_during_execution_is_answered_before_it_propagates(self):
+        f = Fixture()
+
+        class Interrupted:
+            calls = 0
+
+            def execute(self, *a, **k):
+                Interrupted.calls += 1
+                raise KeyboardInterrupt()
+        f.engine.executor_factory = lambda cfg, d: Interrupted()
+        with self.assertRaises(KeyboardInterrupt):
+            f.handle(f.req())
+        self.assertEqual(f.engine.get('dec-0001')['final_outcome'], 'EXECUTION_INDETERMINATE')
+        self.assertEqual(f.handle(f.req())['final_outcome'], 'EXECUTION_INDETERMINATE')
+        self.assertEqual(Interrupted.calls, 1)
+
+
+class TestEngineConfigIdentityAndStop(unittest.TestCase):
+    def test_config_changed_before_execution_blocks(self):
+        f = Fixture()
+
+        def swap(cfg, d):
+            f.write_cfg(executor={'kind': 'kubectl', 'context': 'kind-other'})
+            f.engine.config_sha256 = None  # even without a governance binding the bytes must not change mid-decision
+            return f.fake
+        f.engine.executor_factory = swap
+        r = f.handle(f.req())
+        self.assertEqual((r['status'], codes(r)), ('BLOCKED', ['CONFIG_CHANGED']))
+        self.assertEqual(f.fake.ops, [])
+
+    def test_config_not_matching_the_bound_identity_never_executes(self):
+        f = Fixture()
+        f.reopen(config_sha256='0' * 64)
+        r = f.handle(f.req())
+        self.assertIn('CONFIG_IDENTITY_MISMATCH', r['mode']['config_problems'])
+        self.assertEqual(f.fake.ops, [])
+
+    def test_stop_raised_during_assessment_refuses_the_new_action(self):
+        for link in (False, True):
+            f = Fixture()
+            stop = os.path.join(f.d, 'factory-store', 'STOP')
+
+            def latch(cfg, d, stop=stop, link=link, f=f):
+                os.makedirs(os.path.dirname(stop), exist_ok=True)
+                os.symlink('/nonexistent-odys-stop-target', stop) if link else wt(stop, 'stop\n')
+                return f.fake
+            f.engine.executor_factory = latch
+            r = f.handle(f.req())
+            self.assertEqual((r['status'], codes(r)), ('BLOCKED', ['OPERATOR_STOP']), link)
+            self.assertEqual(f.fake.ops, [])
+
+    def test_escalation_is_not_withheld_by_stop(self):
+        f = Fixture()
+        os.makedirs(os.path.join(f.d, 'factory-store'), exist_ok=True)
+        wt(os.path.join(f.d, 'factory-store', 'STOP'), 'stop\n')
+        q = f.req(1, action='escalate', params={'severity': 'page', 'summary': 'redis latency'}, target={'namespace': NS, 'dependency': 'redis'})
+        self.assertEqual(f.handle(q)['status'], 'ACCEPTED')
+        self.assertEqual(codes(f.handle(f.req(2))), ['OPERATOR_STOP'])
+        self.assertEqual(f.fake.ops, [])
+
+    def test_ttl_is_retested_at_the_instant_the_action_begins(self):
+        f = Fixture()
+        real = eng.load_config_bound
+        calls = []
+
+        def slow(path):
+            calls.append(path)
+            if len(calls) == 2:
+                f.clock[0] += 400
+            return real(path)
+        eng.load_config_bound = slow
+        try:
+            r = f.handle(f.req())
+        finally:
+            eng.load_config_bound = real
+        self.assertEqual((r['status'], codes(r)[-1]), ('EXPIRED', 'TTL_EXPIRED'))
+        self.assertEqual(f.fake.ops, [])
+
+
+class TestDirectEntry(unittest.TestCase):
+    def test_a_direct_entry_never_executes_and_still_escalates(self):
+        f = Fixture(governed=False)
+        r = f.handle(f.req())
+        self.assertIn('GOVERNED_AUTHORITY_REQUIRED', codes(r))
+        self.assertEqual((r['mode']['effective'], f.fake.ops), ('SHADOW', []))
+        r = f.handle(f.req(2, action='escalate', params={'severity': 'page', 'summary': 'redis latency'},
+                           target={'namespace': NS, 'dependency': 'redis'}))
+        self.assertTrue((r.get('execution_record') or {}).get('ok'), r)
+
+    def test_the_production_executor_never_sheds_load(self):
+        f = Fixture()
+        f.reopen(executor_factory=None)
+        q = f.req(1, action='load_shed', params={'level_pct': 30})
+        f.approve(q)
+        r = f.handle(q)
+        self.assertIn('RESTORATION_UNAVAILABLE', codes(r))
+        self.assertNotIn('EXECUTION_STARTED', [e['kind'] for e in f.engine.audit.entries])
+
+
+FAKE_KUBECTL_BOUND = """#!%s
+# Test double for the kubectl binary (no cluster): records argv and the kubeconfig bytes it was handed, exits 0.
+import json, os, sys
+a = sys.argv[1:]
+kc = a[a.index('--kubeconfig') + 1] if '--kubeconfig' in a else None
+with open(os.environ['FAKE_KUBECTL_LOG'], 'a') as f:
+    f.write(json.dumps({'argv': a, 'kubeconfig_bytes': open(kc).read() if kc else None}) + '\\n')
+"""
+
+
+class TestBoundKubectlExecution(unittest.TestCase):
+    """The production executor runs only the pinned kubectl bytes with the pinned kubeconfig bytes in the explicit context, on
+    the request's own target, after the live ownership check and the pre-intervention record. Only kubectl is faked."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='bound-')
+        self.kubectl = os.path.join(self.d, 'kubectl')
+        wt(self.kubectl, FAKE_KUBECTL_BOUND % sys.executable)
+        os.chmod(self.kubectl, 0o755)
+        self.kubeconfig = os.path.join(self.d, 'kubeconfig')
+        wt(self.kubeconfig, 'apiVersion: v1\nkind: Config\ncurrent-context: kind-test-fixture\n')  # test fixture, no cluster
+        os.chmod(self.kubeconfig, 0o600)
+        self.log = os.path.join(self.d, 'kubectl.log')
+        os.environ['FAKE_KUBECTL_LOG'] = self.log
+        self.op = {'op': 'rollout_restart', 'kind': 'deployment', 'name': 'checkout', 'namespace': NS}
+        self.target = {'namespace': NS, 'workload': {'kind': 'deployment', 'name': 'checkout'}}
+        self.n = 0
+
+    def tearDown(self):
+        os.environ.pop('FAKE_KUBECTL_LOG', None)
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def cfg(self, **over):
+        exe = {'kind': 'kubectl', 'context': 'kind-test-fixture', 'kubectl': self.kubectl,
+               'kubectl_sha256': common.sha256_file(self.kubectl), 'kubeconfig': self.kubeconfig,
+               'kubeconfig_sha256': common.sha256_file(self.kubeconfig)}
+        exe.update(over)
+        return {'executor': {k: v for k, v in exe.items() if v is not None}}
+
+    def run_op(self, x, op=None, target=None):
+        self.n += 1
+        return x.execute(op or self.op, 'dec-%d' % self.n, 30, target=target or self.target, namespace_view=lambda ns: OWNED,
+                         audit=ex.InterventionAudit(os.path.join(self.d, 'audit')))
+
+    def calls(self):
+        return [json.loads(x) for x in rl(self.log)] if os.path.exists(self.log) else []
+
+    def test_the_pinned_bytes_run_in_the_explicit_context_on_the_request_target(self):
+        x = eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
+        xr = self.run_op(x)
+        self.assertTrue(xr['ok'], xr)
+        [c] = self.calls()
+        self.assertEqual(c['argv'][:2], ['--context', 'kind-test-fixture'])
+        self.assertNotEqual(c['argv'][c['argv'].index('--kubeconfig') + 1], self.kubeconfig)  # a private verified copy
+        self.assertEqual(c['argv'][-3:], ['rollout', 'restart', 'deployment/checkout'])
+        self.assertEqual(xr['bound']['target'], self.target)
+
+    def test_terminate_db_connections_runs_one_statement_that_spares_its_own_session(self):
+        x = eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
+        op = {'op': 'pg_terminate', 'namespace': NS, 'dependency': 'postgres-001', 'pod': 'postgres-001-6b7c9-x2x9z',
+              'container': 'postgres', 'user': 'arena', 'database': 'arena'}
+        self.assertTrue(self.run_op(x, op, {'namespace': NS, 'dependency': 'postgres-001'})['ok'])
+        [c] = self.calls()
+        i = c['argv'].index('exec')
+        self.assertEqual(c['argv'][i:i + 8], ['exec', 'postgres-001-6b7c9-x2x9z', '-c', 'postgres', '--', 'psql', '-U', 'arena'])
+        self.assertEqual(c['argv'][-1], "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = 'arena' "
+                                        "AND pid <> pg_backend_pid()")
+        self.assertEqual(c['argv'][c['argv'].index('-n') + 1], NS)
+
+    def test_the_production_executor_needs_every_runtime_pin(self):
+        for k, bad in (('kubectl', None), ('kubectl', 'kubectl'), ('kubectl_sha256', None), ('kubeconfig', None),
+                       ('kubeconfig', 'kubeconfig'), ('kubeconfig_sha256', None), ('context', None), ('kubectl_sha256', 'x')):
+            with self.subTest(k=k, bad=bad):
+                with self.assertRaises(eng.EngineRefused):
+                    eng.executor_from_config(self.cfg(**{k: bad}), os.path.join(self.d, 'esc'))
+
+    def test_changed_inputs_never_run(self):
+        x = eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
+        os.chmod(self.kubectl, 0o700)
+        with open(self.kubectl, 'a') as f:
+            f.write('# changed\n')
+        with self.assertRaises(ex.ExecutorRefused):
+            self.run_op(x)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_kubeconfig_that_references_external_credentials_never_runs(self):
+        wt(self.kubeconfig, 'apiVersion: v1\nkind: Config\nusers:\n- name: u\n  user:\n    exec:\n      command: fetch-token\n')
+        self.assertTrue([p for p in eng.executor_binding_problems(self.cfg()['executor']) if 'kubeconfig' in p])
+        with self.assertRaises(eng.EngineRefused):
+            eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
+
+    def test_an_op_that_is_not_the_request_target_never_runs(self):
+        x = eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
+        for name, tgt in (('another workload', {'namespace': NS, 'workload': {'kind': 'deployment', 'name': 'cart'}}),
+                          ('another namespace', {'namespace': 'arena-ep2', 'workload': {'kind': 'deployment', 'name': 'checkout'}}),
+                          ('another kind', {'namespace': NS, 'workload': {'kind': 'statefulset', 'name': 'checkout'}}),
+                          ('a dependency', {'namespace': NS, 'dependency': 'checkout'})):
+            with self.subTest(name):
+                with self.assertRaises(ex.ExecutorRefused):
+                    self.run_op(x, target=tgt)
+        self.assertEqual(self.calls(), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

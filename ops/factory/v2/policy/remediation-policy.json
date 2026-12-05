@@ -1,0 +1,57 @@
+{
+ "schema": "odys.remediation-policy.v1",
+ "description": "The one remediation policy of ODYS: edit it to change what ODYS may do on a world it created. In mode auto, LOW actions run automatically and HIGH actions wait for an approval bound to the decision hash (odys approve <hash>), unless the campaign runs with --approve-high auto. In mode observe ODYS decides and records and never executes. The loader enforces floors: rollback, terminate_db_connections and load_shed are always HIGH, every limit is bounded, and ODYS only acts on world namespaces it owns (arena-*, labelled arena.aiops/owned=true and app.kubernetes.io/managed-by=arena-ctl).",
+ "mode": "auto",
+ "approve_high": "manual",
+ "global": {
+  "max_actions_per_episode": 1,
+  "min_effect_observed_s": 30,
+  "decision_ttl_s": 600,
+  "clock_skew_s": 60,
+  "executor_timeout_s": 60,
+  "cooldown_s": 120,
+  "dedup_window_s": 1800,
+  "token_bucket": {"capacity": 6, "refill_tokens": 1, "refill_interval_s": 600},
+  "blast_radius": {"window_s": 3600, "max_services": 3, "max_pods": 6}
+ },
+ "actions": {
+  "restart": {
+   "tier": "LOW", "ttl_s": 300, "cooldown_s": 600,
+   "token_bucket": {"capacity": 2, "refill_tokens": 1, "refill_interval_s": 900},
+   "blast_radius": {"max_pods": 3},
+   "required_evidence": ["effect_observed", "namespace_owned", "no_rollout_in_progress"]
+  },
+  "scale": {
+   "tier": "LOW", "ttl_s": 300, "cooldown_s": 600,
+   "token_bucket": {"capacity": 2, "refill_tokens": 1, "refill_interval_s": 900},
+   "blast_radius": {"max_pods": 2},
+   "bounds": {"min_replicas": 1, "max_replicas": 5, "max_step": 2},
+   "required_evidence": ["effect_observed", "namespace_owned", "no_rollout_in_progress", "capacity_headroom"]
+  },
+  "rollback": {
+   "tier": "HIGH", "ttl_s": 900, "cooldown_s": 1800,
+   "token_bucket": {"capacity": 1, "refill_tokens": 1, "refill_interval_s": 1800},
+   "blast_radius": {"max_pods": 3},
+   "required_evidence": ["effect_observed", "namespace_owned", "no_rollout_in_progress"]
+  },
+  "terminate_db_connections": {
+   "tier": "HIGH", "ttl_s": 600, "cooldown_s": 1800,
+   "token_bucket": {"capacity": 1, "refill_tokens": 1, "refill_interval_s": 1800},
+   "blast_radius": {"max_pods": 1},
+   "required_evidence": ["effect_observed", "namespace_owned"]
+  },
+  "load_shed": {
+   "tier": "HIGH", "ttl_s": 600, "cooldown_s": 1800,
+   "token_bucket": {"capacity": 1, "refill_tokens": 1, "refill_interval_s": 1800},
+   "blast_radius": {"max_pods": 0},
+   "bounds": {"max_level_pct": 50, "max_duration_s": 600, "annotation_key": "odys.io/load-shed-pct"},
+   "required_evidence": ["effect_observed", "namespace_owned"]
+  },
+  "escalate": {
+   "tier": "LOW", "ttl_s": 300, "cooldown_s": 0,
+   "token_bucket": {"capacity": 10, "refill_tokens": 1, "refill_interval_s": 60},
+   "blast_radius": {"max_pods": 0},
+   "required_evidence": []
+  }
+ }
+}

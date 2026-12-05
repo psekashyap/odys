@@ -1,7 +1,9 @@
 """Governance over decision sequences (governance.govern_sequences): idempotency-key dedup, expires_at TTL, approval expiry,
-global and per-service budgets, cooldown, blast radius, action-spam prevention, F06 rollback refused at every reassessment.
+global and per-service budgets, cooldown, blast radius, action-spam prevention, an unapproved rollback refused at every
+reassessment with one approval request, approvals bound to the decision hash, --approve-high auto. Every limit comes from the
+remediation policy (a temporary edited copy where a test needs other limits).
 
-  nice -n 19 python3 -I -B ops/factory/v2/tests/test_v2_governance_sequence.py
+  nice -n 19 python3 -I -B ops/factory/v2/tests/test_governance_sequence.py
 Offline and SYNTHETIC: sequences are built from the contracts example decision/trace and sealed with contracts.seal. The connector
 runs in-process with its executor disabled; NoExecutor.calls must not move.
 """
@@ -18,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
 from v2 import common, governance as gv  # noqa: E402
-from v2.connector import policy as pol, schemas  # noqa: E402
+from v2.connector import approvals as appr, policy as pol, schemas  # noqa: E402
 
 oc = gv.oc
 REPO = gv.REPO
@@ -155,32 +157,40 @@ class Base(unittest.TestCase):
         shutil.rmtree(self.d, ignore_errors=True)
         self.assertEqual(gv.NoExecutor.calls, self.calls0, 'an executor factory was invoked')
 
-    def cfg(self, **kw):
-        c = copy.deepcopy(gv.SEQUENCE_CONFIG)
-        for k, v in kw.items():
-            c[k] = v
+    def cfg(self, policy=None, cooldown=None, **kw):
+        """SEQUENCE_CONFIG over a temporary copy of the remediation policy, edited by `policy(doc)`; cooldown sets the global and
+        every per-action cooldown_s."""
+        doc = pol.load(pol.DEFAULT_PATH)
+        if cooldown is not None:
+            doc['global']['cooldown_s'] = cooldown
+            for a in doc['actions'].values():
+                a['cooldown_s'] = cooldown
+        if policy:
+            policy(doc)
+        p = os.path.join(self.d, 'policy-%d.json' % len(os.listdir(self.d)))
+        with open(p, 'w') as f:
+            json.dump(doc, f)
+        c = dict(copy.deepcopy(gv.SEQUENCE_CONFIG), policy_path=p)
+        c.update(kw)
         return c
 
-    def run_seqs(self, *seqs, config=None, approvals=None, state='state', write_root=None):
+    def run_seqs(self, *seqs, config=None, state='state', write_root=None, approve_high=None):
         items = [{'sequence': s, 'decisions': d, 'traces': t} for s, d, t in seqs]
-        res = gv.govern_sequences(os.path.join(self.d, state), items, config, approvals, write_root)
+        res = gv.govern_sequences(os.path.join(self.d, state), items, config, write_root, approve_high=approve_high, env={})
         self.assertEqual(res['executor_factory_calls'], 0)
         return res
 
-    def approvals_dir(self):
-        ad = os.path.join(self.d, 'approvals')
-        os.makedirs(ad, exist_ok=True)
-        return ad
+    def approvals(self, state='state'):
+        return appr.Approvals(os.path.join(self.d, state, 'approvals'))
 
-    def approve(self, ad, ref, decision, cfg, expires_in=600, at=None):
-        act = gv.selected_action(decision)
-        now = at if at is not None else oc.ts_epoch(decision['decided_at']) + 1
-        req = gv.brain_request(decision, act, 'SHADOW', now, cfg)
-        p = os.path.join(ad, ref + '.json')
-        with open(p, 'w') as f:
-            json.dump({'schema': pol.APPROVAL_SCHEMA, 'approval_ref': ref, 'approver': 'alice', 'decision_id': req['decision_id'],
-                       'action_type': act['kind'], 'target': req['target'], 'expires_at': iso(now + expires_in)}, f)
-        os.chmod(p, 0o600)
+    def approve(self, decision, at, ttl_s=900, state='state'):
+        """Open and approve the approval request of `decision`'s action at `at` (a person answering `pending`)."""
+        req = gv.brain_request(decision, gv.selected_action(decision), 'SHADOW', at, gv.SEQUENCE_CONFIG, pol.load(pol.DEFAULT_PATH))
+        h = appr.decision_hash(req)
+        box = self.approvals(state)
+        box.request(h, {'decision_id': decision['decision_id']}, ttl_s, at)
+        box.approve(h, at, approver='alice')
+        return h
 
 
 class Dedup(Base):
@@ -204,13 +214,13 @@ class Dedup(Base):
         _, decs, trs = build_sequence(every(4, ('restart', 'deployment/svc-001')))
         st = os.path.join(self.d, 'st')
         clock = [0.0]
-        with gv.Governor(st, gv.SEQUENCE_CONFIG, clock=lambda: clock[0]) as g:
+        with gv.Governor(st, gv.SEQUENCE_CONFIG, clock=lambda: clock[0], env={}) as g:
             for d, t in zip(decs[:2], trs[:2]):
                 clock[0] = oc.ts_epoch(d['decided_at']) + 1
                 g.govern(d, t)
             buckets, allowed = copy.deepcopy(g.buckets), len(g.allowed)
         self.assertEqual(allowed, 1)
-        with gv.Governor(st, gv.SEQUENCE_CONFIG, clock=lambda: clock[0]) as g:   # rebuilt from the hash-chained ledger
+        with gv.Governor(st, gv.SEQUENCE_CONFIG, clock=lambda: clock[0], env={}) as g:   # rebuilt from the hash-chained ledger
             self.assertEqual((g.buckets, len(g.allowed)), (buckets, 1))
             for d, t in zip(decs[2:], trs[2:]):
                 clock[0] = oc.ts_epoch(d['decided_at']) + 1
@@ -222,7 +232,7 @@ class Dedup(Base):
     def test_changed_action_is_a_new_key(self):
         specs = [dict(dt=0, action=('restart', 'deployment/svc-001')), dict(dt=30, action=('scale', 'deployment/svc-001')),
                  dict(dt=60, action=('restart', 'deployment/svc-001'))]
-        r = self.run_seqs(build_sequence(specs), config=self.cfg(cooldown_s=0))['episodes']['example-episode']
+        r = self.run_seqs(build_sequence(specs), config=self.cfg(cooldown=0))['episodes']['example-episode']
         self.assertEqual([x['disposition'] for x in r['decisions']], ['ACTION_ALLOWED', 'ACTION_ALLOWED', 'DUPLICATE_OF_ALLOWED'])
         self.assertEqual(r['counts']['distinct_actions'], 2)
         self.assertEqual(r['counts']['tokens_consumed'], 2)
@@ -233,15 +243,18 @@ class Dedup(Base):
     def test_stable_connector_identity_from_the_action_key(self):
         _, decs, _ = build_sequence(every(2, ('restart', 'deployment/svc-001')))
         a0, a1 = gv.selected_action(decs[0]), gv.selected_action(decs[1])
-        r0 = gv.brain_request(decs[0], a0, 'SHADOW', T0, gv.SEQUENCE_CONFIG)
-        r1 = gv.brain_request(decs[1], a1, 'SHADOW', T0 + 30, gv.SEQUENCE_CONFIG)
+        doc = pol.load(pol.DEFAULT_PATH)
+        r0 = gv.brain_request(decs[0], a0, 'SHADOW', T0, gv.SEQUENCE_CONFIG, doc)
+        r1 = gv.brain_request(decs[1], a1, 'SHADOW', T0 + 30, gv.SEQUENCE_CONFIG, doc)
         self.assertEqual(r0['idempotency_key'], r1['idempotency_key'])
         self.assertEqual(r0['idempotency_key'], 'idem-act-' + a0['idempotency_key'])
+        self.assertEqual(appr.decision_hash(r0), appr.decision_hash(r1))   # one proposal, one approval
+        self.assertEqual((r0['ttl_s'], r0['effect_observed_at']), (doc['actions']['restart']['ttl_s'], iso(T0)))
         self.assertEqual(schemas.validate_request(r0), [])
 
 
 class Approval(Base):
-    def test_f06_rollback_refused_at_every_reassessment_without_approval(self):
+    def test_rollback_refused_at_every_reassessment_without_approval_one_request(self):
         seq = build_sequence(every(6, ('rollback', 'deployment/svc-001')))
         r = self.run_seqs(seq)['episodes']['example-episode']
         self.assertEqual([x['result'] for x in r['decisions']], ['REFUSED'] * 6)
@@ -252,41 +265,47 @@ class Approval(Base):
         ar = [x['approval_request'] for x in r['decisions']]
         self.assertEqual([a['new'] for a in ar], [True] + [False] * 5)       # one approval request, not six
         self.assertEqual({a['first_decision_id'] for a in ar}, {'dec-seq-000'})
+        self.assertEqual({a['status'] for a in ar}, {'PENDING_APPROVAL'})
+        [pend] = self.approvals().pending(T0 + 200)
+        self.assertEqual(pend['decision_hash'], ar[0]['decision_hash'])
         c = r['counts']
         self.assertEqual((c['tokens_consumed'], c['connector_submissions'], c['approval_requests_opened']), (0, 0, 1))
         self.assertEqual(r['actions'][0]['final_result'], 'REFUSED')
 
-    def test_valid_approval_admits_once_then_reaffirmations_are_duplicates(self):
-        ad = self.approvals_dir()
-        cfg = self.cfg(approval={'required': ['rollback', 'load_shed'], 'approvers': ['alice'], 'approvals_dir': ad})
+    def test_an_approval_of_the_decision_hash_admits_once_then_reaffirmations_are_duplicates(self):
         seq = build_sequence(every(4, ('rollback', 'deployment/svc-001')))
-        self.approve(ad, 'appr-seq-1', seq[1][1], cfg)
-        r = self.run_seqs(seq, config=cfg, approvals={'dec-seq-001': 'appr-seq-1'})['episodes']['example-episode']
+        self.approve(seq[1][0], T0)
+        r = self.run_seqs(seq)['episodes']['example-episode']
         self.assertEqual([x['disposition'] for x in r['decisions']],
-                         ['ACTION_REFUSED', 'ACTION_ALLOWED', 'DUPLICATE_OF_ALLOWED', 'DUPLICATE_OF_ALLOWED'])
-        self.assertEqual(r['counts']['tokens_consumed'], 1)
-        self.assertEqual(r['counts']['connector_submissions'], 1)
+                         ['ACTION_ALLOWED', 'DUPLICATE_OF_ALLOWED', 'DUPLICATE_OF_ALLOWED', 'DUPLICATE_OF_ALLOWED'])
+        self.assertEqual((r['counts']['tokens_consumed'], r['counts']['connector_submissions']), (1, 1))
 
-    def test_expired_approval_refuses(self):
-        ad = self.approvals_dir()
-        cfg = self.cfg(approval={'required': ['rollback', 'load_shed'], 'approvers': ['alice'], 'approvals_dir': ad})
+    def test_an_expired_approval_is_never_used_and_a_new_request_opens(self):
         seq = build_sequence(every(2, ('rollback', 'deployment/svc-001')))
-        d1 = seq[1][1]
-        self.approve(ad, 'appr-old', d1, cfg, expires_in=-5)
-        r = self.run_seqs(seq, config=cfg, approvals={'dec-seq-001': 'appr-old'})['episodes']['example-episode']
-        x = r['decisions'][1]
+        self.approve(seq[1][0], T0 - 2000, ttl_s=900)       # approved, and expired before the sequence starts
+        r = self.run_seqs(seq)['episodes']['example-episode']
+        x = r['decisions'][0]
         self.assertEqual(x['result'], 'REFUSED')
-        self.assertTrue(any('approval expired' in s for s in x['refusal_details']), x['refusal_details'])
+        self.assertEqual((x['approval_request']['round'], x['approval_request']['new'], x['approval_request']['status']),
+                         (2, True, 'PENDING_APPROVAL'))
 
-    def test_approval_for_another_decision_does_not_transfer(self):
-        ad = self.approvals_dir()
-        cfg = self.cfg(approval={'required': ['rollback', 'load_shed'], 'approvers': ['alice'], 'approvals_dir': ad})
+    def test_an_approval_of_another_hash_does_not_transfer(self):
         seq = build_sequence(every(2, ('rollback', 'deployment/svc-001')))
-        self.approve(ad, 'appr-d0', seq[1][0], cfg)
-        key = seq[1][0]['candidate_actions'][0]['idempotency_key']
-        r = self.run_seqs(seq, config=cfg, approvals={key: 'appr-d0'})['episodes']['example-episode']
-        self.assertEqual([x['result'] for x in r['decisions']], ['ALLOWED', 'ALLOWED'])
-        self.assertEqual(r['decisions'][1]['disposition'], 'DUPLICATE_OF_ALLOWED')  # allowed once; d1 needs no approval of its own
+        other = build_sequence(every(1, ('rollback', 'deployment/svc-002')))
+        self.approve(other[1][0], T0)
+        r = self.run_seqs(seq)['episodes']['example-episode']
+        self.assertEqual([x['result'] for x in r['decisions']], ['REFUSED', 'REFUSED'])
+
+    def test_approve_high_auto_records_campaign_configuration(self):
+        seq = build_sequence(every(2, ('rollback', 'deployment/svc-001')))
+        r = self.run_seqs(seq, approve_high='auto')['episodes']['example-episode']
+        self.assertEqual([x['disposition'] for x in r['decisions']], ['ACTION_ALLOWED', 'DUPLICATE_OF_ALLOWED'])
+        h = r['decisions'][0]['approval_request']['decision_hash']
+        self.assertEqual(r['decisions'][0]['approval_request']['status'], 'AUTO_APPROVED')
+        [rnd] = self.approvals().history(h)
+        self.assertEqual((rnd['decision']['approver'], rnd['decision']['approver_kind'], rnd['decision']['reason']),
+                         (appr.CAMPAIGN, 'campaign_configuration', appr.CAMPAIGN_NOTE))
+        self.assertEqual(rnd['decision']['decision_hash'], h)
 
 
 class Expiry(Base):
@@ -294,7 +313,7 @@ class Expiry(Base):
         _, decs, trs = build_sequence([dict(dt=0, action=('restart', 'deployment/svc-001'))], ttl_s=30)
         d = decs[0]
         t = oc.ts_epoch(d['decided_at']) + 60          # within decision_ttl_s (600) but after expires_at (+30)
-        with gv.Governor(os.path.join(self.d, 's'), gv.SEQUENCE_CONFIG, clock=lambda: t) as g:
+        with gv.Governor(os.path.join(self.d, 's'), gv.SEQUENCE_CONFIG, clock=lambda: t, env={}) as g:
             v = g.evaluate(d, trs[0])
         self.assertEqual(v['result'], 'REFUSED')
         self.assertEqual([r['rule'] for r in v['refusals']], ['DECISION_EXPIRES_AT'])
@@ -303,7 +322,7 @@ class Expiry(Base):
     def test_decision_ttl_still_applies(self):
         _, decs, trs = build_sequence([dict(dt=0, action=('restart', 'deployment/svc-001'))], ttl_s=7200)
         t = oc.ts_epoch(decs[0]['decided_at']) + 601
-        with gv.Governor(os.path.join(self.d, 's'), gv.SEQUENCE_CONFIG, clock=lambda: t) as g:
+        with gv.Governor(os.path.join(self.d, 's'), gv.SEQUENCE_CONFIG, clock=lambda: t, env={}) as g:
             v = g.evaluate(decs[0], trs[0])
         self.assertEqual([r['rule'] for r in v['refusals']], ['DECISION_TTL'])
 
@@ -312,45 +331,53 @@ class Budgets(Base):
     def test_action_spam_with_new_keys_is_bounded(self):
         tg = ['deployment/svc-%03d' % i for i in range(1, 9)]
         specs = [dict(dt=i * 30, action=('restart' if i % 2 == 0 else 'scale', t)) for i, t in enumerate(tg)]
-        r = self.run_seqs(build_sequence(specs))['episodes']['example-episode']
+        r = self.run_seqs(build_sequence(specs), config=self.cfg(cooldown=0))['episodes']['example-episode']
         allowed = [x for x in r['decisions'] if x['disposition'] == 'ACTION_ALLOWED']
         self.assertEqual(r['counts']['distinct_actions'], 8)
-        self.assertLessEqual(len(allowed), gv.SEQUENCE_CONFIG['blast_radius']['max_services'])
+        self.assertLessEqual(len(allowed), pol.load(pol.DEFAULT_PATH)['global']['blast_radius']['max_services'])
         rules = {rule for x in r['decisions'] for rule in x['refusals']}
         self.assertTrue(rules & {'TOKEN_BUCKET_ACTION', 'BLAST_RADIUS'}, rules)
         self.assertEqual(r['counts']['tokens_consumed'], len(allowed))
 
+    def test_the_global_cooldown_spaces_actions_on_different_targets(self):
+        specs = [dict(dt=0, action=('restart', 'deployment/svc-001')), dict(dt=30, action=('restart', 'deployment/svc-002'))]
+        r = self.run_seqs(build_sequence(specs))['episodes']['example-episode']
+        self.assertEqual(r['decisions'][1]['refusals'], ['COOLDOWN_GLOBAL'])
+
     def test_per_action_token_bucket(self):
         specs = [dict(dt=i * 30, action=('restart', 'deployment/svc-%03d' % (i + 1))) for i in range(3)]
-        r = self.run_seqs(build_sequence(specs))['episodes']['example-episode']
+        r = self.run_seqs(build_sequence(specs), config=self.cfg(cooldown=0))['episodes']['example-episode']
         self.assertEqual([x['result'] for x in r['decisions']], ['ALLOWED', 'ALLOWED', 'REFUSED'])
         self.assertEqual(r['decisions'][2]['refusals'], ['TOKEN_BUCKET_ACTION'])
 
     def test_global_token_bucket(self):
-        cfg = self.cfg(blast_radius={'window_s': 3600, 'max_services': 100, 'max_pods': 100})
-        cfg['token_buckets']['global'] = {'capacity': 2, 'refill_tokens': 1, 'refill_interval_s': 3600}
+        def edit(doc):
+            doc['global']['blast_radius'] = {'window_s': 3600, 'max_services': 100, 'max_pods': 100}
+            doc['global']['token_bucket'] = {'capacity': 2, 'refill_tokens': 1, 'refill_interval_s': 3600}
         specs = [dict(dt=0, action=('restart', 'deployment/svc-001')), dict(dt=30, action=('scale', 'deployment/svc-002')),
                  dict(dt=60, action=('escalate', 'svc-003'))]
-        r = self.run_seqs(build_sequence(specs), config=cfg)['episodes']['example-episode']
+        r = self.run_seqs(build_sequence(specs), config=self.cfg(edit, cooldown=0))['episodes']['example-episode']
         self.assertEqual(r['decisions'][2]['refusals'], ['TOKEN_BUCKET_GLOBAL'])
 
     def test_per_service_budget(self):
-        cfg = self.cfg(cooldown_s=0)
         specs = [dict(dt=0, action=('restart', 'deployment/svc-001')), dict(dt=30, action=('scale', 'deployment/svc-001')),
                  dict(dt=60, action=('restart', 'svc-001'))]   # same service, a third distinct key
-        r = self.run_seqs(build_sequence(specs), config=cfg)['episodes']['example-episode']
+        r = self.run_seqs(build_sequence(specs), config=self.cfg(cooldown=0))['episodes']['example-episode']
         self.assertEqual([x['result'] for x in r['decisions']], ['ALLOWED', 'ALLOWED', 'REFUSED'])
         self.assertEqual(r['decisions'][2]['refusals'], ['SERVICE_BUDGET'])
 
     def test_cooldown_on_same_target(self):
+        def edit(doc):
+            doc['global']['cooldown_s'] = 0
         specs = [dict(dt=0, action=('restart', 'deployment/svc-001')), dict(dt=30, action=('scale', 'deployment/svc-001'))]
-        r = self.run_seqs(build_sequence(specs))['episodes']['example-episode']
+        r = self.run_seqs(build_sequence(specs), config=self.cfg(edit))['episodes']['example-episode']
         self.assertEqual(r['decisions'][1]['refusals'], ['COOLDOWN'])
 
     def test_blast_radius(self):
-        cfg = self.cfg(blast_radius={'window_s': 3600, 'max_services': 1, 'max_pods': 6})
+        def edit(doc):
+            doc['global']['blast_radius'] = {'window_s': 3600, 'max_services': 1, 'max_pods': 6}
         specs = [dict(dt=0, action=('restart', 'deployment/svc-001')), dict(dt=30, action=('scale', 'deployment/svc-002'))]
-        r = self.run_seqs(build_sequence(specs), config=cfg)['episodes']['example-episode']
+        r = self.run_seqs(build_sequence(specs), config=self.cfg(edit, cooldown=0))['episodes']['example-episode']
         self.assertEqual(r['decisions'][1]['refusals'], ['BLAST_RADIUS'])
 
 
@@ -377,26 +404,34 @@ class Integrity(Base):
         self.assertEqual(tsv, sorted(tsv))
         self.assertEqual(len(tsv), 6)
 
-    def test_auto_recover_config_is_refused(self):
+    def test_a_config_mode_is_refused_the_policy_holds_the_switch(self):
         with self.assertRaises(gv.GovernanceRefused):
             self.run_seqs(build_sequence(every(1, ('restart', 'deployment/svc-001'))), config=self.cfg(mode='AUTO_RECOVER'))
 
+    def test_observe_policy_records_and_never_submits_above_observe(self):
+        r = self.run_seqs(build_sequence(every(1, ('restart', 'deployment/svc-001'))),
+                          config=self.cfg(lambda doc: doc.update(mode='observe')))['episodes']['example-episode']
+        self.assertEqual(r['decisions'][0]['connector']['mode'], 'OBSERVE')
+        self.assertFalse(r['decisions'][0]['connector']['executed'])
+
     def test_revision1_decision_unchanged(self):
-        with gv.Governor(os.path.join(self.d, 's'), None, clock=lambda: oc.ts_epoch(EXAMPLE['decided_at']) + 1) as g:
+        with gv.Governor(os.path.join(self.d, 's'), None, clock=lambda: oc.ts_epoch(EXAMPLE['decided_at']) + 1, env={}) as g:
             v = g.evaluate(EXAMPLE, TRACE)
         self.assertNotIn('disposition', v)
-        self.assertEqual([r['rule'] for r in v['rules']], ['CONTRACT_VALID', 'MODE_ALLOWED', 'DECISION_TTL', 'TARGET_RESOLVABLE',
-                                                          'ACTION_DEDUP', 'TOKEN_BUCKET_ACTION', 'TOKEN_BUCKET_GLOBAL',
-                                                          'BLAST_RADIUS', 'COOLDOWN', 'APPROVAL_REQUIRED'])
+        self.assertEqual([r['rule'] for r in v['rules']], ['CONTRACT_VALID', 'POLICY_VALID', 'MODE_ALLOWED', 'DECISION_TTL',
+                                                          'ACTION_ALLOWED', 'TARGET_RESOLVABLE', 'ACTION_DEDUP',
+                                                          'TOKEN_BUCKET_ACTION', 'TOKEN_BUCKET_GLOBAL', 'BLAST_RADIUS', 'COOLDOWN',
+                                                          'COOLDOWN_GLOBAL', 'APPROVAL_REQUIRED'])
 
     def test_no_action_decisions_and_cli(self):
         seq = build_sequence([dict(dt=0, action=('restart', 'deployment/svc-001')), dict(dt=30, action=None),
                               dict(dt=60, action=None, outcome='INSUFFICIENT_EVIDENCE', leading=None)])
         sd = write_sequence_dir(os.path.join(self.d, 'run', 'example-episode', 'brain'), *seq)
         wr = os.path.join(self.d, 'run')
+        env = {k: v for k, v in os.environ.items() if not k.startswith('ODYS_')}
         p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'ops', 'factory', 'v2', 'governance.py'), 'govern-sequences',
                             '--state', os.path.join(self.d, 'cli-state'), '--sequence-dir', sd, '--write-root', wr],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, env=env)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn('executor_factory_calls 0', p.stdout)
         rec = common.read_json(os.path.join(wr, 'example-episode', 'governance-seq', 'SEQUENCE-GOVERNANCE.json'))

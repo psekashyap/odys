@@ -47,7 +47,7 @@ class MockBrain:
         return out
 
     def request(self, experiment_id, signal, target, action='restart', params=None, mode='AUTO_RECOVER', approval_ref=None, ttl_s=300,
-                n=0):
+                n=0, first_seen=None):
         ns, kind, name = target.split('/')
         did = 'mock-%s-%s-%d' % (experiment_id, signal, n)
         az = {'principal': self.principal}
@@ -58,12 +58,13 @@ class MockBrain:
                 'requested_mode': mode, 'action': {'type': action, 'params': params or {}},
                 'target': {'namespace': ns, 'workload': {'kind': kind, 'name': name}},
                 'evidence_ref': 'odys-api:/api/v1/factory/experiments/%s/telemetry#%s' % (experiment_id, signal),
-                'authorization_context': az, 'ttl_s': ttl_s, 'idempotency_key': 'idem-' + did}
+                'authorization_context': az, 'ttl_s': ttl_s, 'idempotency_key': 'idem-' + did,
+                **({'effect_observed_at': first_seen} if first_seen else {})}
 
     def run(self, target, action='restart', params=None, mode='AUTO_RECOVER', n=0):
         results = []
         for xid, syms in self.symptoms():
-            req = self.request(xid, syms[0]['signal'], target, action, params, mode, n=n)
+            req = self.request(xid, syms[0]['signal'], target, action, params, mode, n=n, first_seen=syms[0].get('first_seen'))
             st, resp = call(self.connector, self.connector_token, '/api/v1/connector/requests', req)
             st2, back = call(self.connector, self.connector_token, '/api/v1/connector/requests/%s' % req['decision_id'])
             results.append({'request': req, 'http': st, 'response': resp, 'readback': back if st2 == 200 else None})

@@ -21,7 +21,7 @@ sys.path.insert(0, HERE)
 
 from v2 import baseline_observer as bo, common, decision_eval as de, decision_eval_seq as ds, governance as gv  # noqa: E402
 import test_v2_decision_eval as tde  # noqa: E402
-import test_v2_governance_sequence as tgs  # noqa: E402
+import test_governance_sequence as tgs  # noqa: E402
 
 oc = gv.oc
 REPO = gv.REPO

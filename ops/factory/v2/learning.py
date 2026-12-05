@@ -15,7 +15,11 @@ recommend  a deterministic tally per Brain-stated incident class (the decision's
            with at least min_samples measured episodes, else INSUFFICIENT_EVIDENCE. The output is SHADOW only: it carries no
            live authority, is never adopted automatically and claims no causation. Nothing is retrained.
 
-Both write on the evaluator plane only (decision_eval._assert_evaluator_path) and never into the governance state.
+store      the append-only learning store of a governance state (Store, LEARNING.jsonl, hash-chained like the governance
+           ledger): governance appends every decision, verdict, connector action, measured outcome and executed-action
+           evaluation as it happens, so nothing is lost between exports.
+
+export and recommend write on the evaluator plane only (decision_eval._assert_evaluator_path) and never into the governance state.
   python3 -I -B ops/factory/v2/learning.py export --state DIR --decisions DIR [--evaluations DIR] --out NEWDIR
   python3 -I -B ops/factory/v2/learning.py recommend --episodes DIR --out NEWFILE [--min-samples N]
 """
@@ -27,8 +31,10 @@ import sys
 if __name__ == '__main__':
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from v2 import common, decision_eval as de, decision_eval_executed as dx, governance as gv  # noqa: E402
+    from v2.connector import engine as eng  # noqa: E402
 else:
     from . import common, decision_eval as de, decision_eval_executed as dx, governance as gv
+    from .connector import engine as eng
 
 EPISODE_SCHEMA = 'odys.learning-episode.v1'
 MANIFEST_SCHEMA = 'odys.learning-episodes.v1'
@@ -42,11 +48,34 @@ EPISODE_STATEMENT = ('what was decided, governed, executed and measured; a recov
 RECOMMENDATION_STATEMENT = ('how often a recovery followed each action in governed, measured episodes of the same Brain-stated '
                             'incident class: an association, not a causal estimate; recoveries before the action and by experiment '
                             'cleanup are not counted')
-ADOPTION = 'NONE: never adopted automatically; a human may draft a policy from it (odys policy draft)'
+ADOPTION = 'NONE: never adopted automatically; a person may edit the remediation policy file from it'
+
+
+STORE = 'LEARNING.jsonl'
+STORE_KINDS = ('decision', 'verdict', 'action', 'outcome', 'evaluation')
 
 
 class LearningRefused(RuntimeError):
     pass
+
+
+class Store:
+    """The append-only learning store: one hash-chained JSONL line per decision, verdict, connector action, outcome and
+    evaluation (engine.AuditLog: seq, prev, sha256; verified on open, never rewritten). The governance writer holds the lock."""
+
+    def __init__(self, path):
+        try:
+            self.log = eng.AuditLog(path)
+        except eng.EngineRefused as e:
+            raise LearningRefused('the learning store does not verify: %s' % e)
+
+    def append(self, kind, ts, record):
+        if kind not in STORE_KINDS:
+            raise LearningRefused('kind %r is not one of %s' % (kind, list(STORE_KINDS)))
+        return self.log.append(kind.upper(), ts, record=record)
+
+    def entries(self, kind=None):
+        return [e for e in self.log.entries if kind is None or e['kind'] == kind.upper()]
 
 
 def _json_files(d, prefix=''):
