@@ -144,10 +144,13 @@ BLOCKERS = {
         'where': 'ops/factory/v2/f04_governance.py',
         'needs': 'a local equivalent of the bounded-lock governance'},
     'BAD_DEPLOY_IMAGE': {
-        'summary': 'the bad-deployment scenarios need a verified faulty image on every node; the tool that verifies it is '
-                   'not published',
-        'where': 'ops/factory/v2/planner.py f06_problems, arena/Dockerfile.bad-deploy-v1',
-        'needs': 'a published image verifier and its records for the local cluster'},
+        'summary': 'the bad-deployment scenarios need a verified faulty image on every node; no verification record of '
+                   'this release and these nodes exists',
+        'where': 'ops/factory/v2/planner.py f06_problems, ops/factory/v2/f06_image_verify.py, arena/Dockerfile.bad-deploy-v1',
+        'needs': 'the image built from the recipe and loaded onto every node (live steps), then f06_image_verify.py '
+                 '`images` and `nodes`, whose records f06_problems checks for this release, its runtime image, the '
+                 "cluster's nodes and its kube-system UID (an unreadable node list or UID refuses); `execute` offers F06 "
+                 'and IC-1 once the records verify for this release and runtime image'},
     'PROVIDER_ACTUATOR': {
         'summary': 'the Kafka, RabbitMQ and MinIO actuators are implemented but not qualified; each run needs an explicit '
                    'operator opt-in',
@@ -1036,6 +1039,24 @@ def checkout_identity(repo=lab_env.REPO, sh=None):
     return {'revision': head, 'generator_tree': tree, 'modified_files': None if dirty is None else bool(dirty)}
 
 
+def _f06_record_problems(store, home, name):
+    """[] when the bad-deploy records (IMAGE-VERIFY / NODES-VERIFY, made by f06_image_verify.py) verify for the installed
+    release and the runtime image of this Factory-topology session (planner.f06_problems, records only). Only whether
+    `execute` offers F06 / IC-1; the child's Factory checks them again against the lab's node names and kube-system UID
+    (planner.offer_problem with the lab identity: fail closed)."""
+    from . import planner
+    rec, _ = latest_session(home, name)
+    img = (rec or {}).get('runtime_image') or {}
+    if not img.get('digest'):
+        return ['no Factory-topology session with a runtime image']
+    try:
+        cand, _ = catalog.installed(store)
+        return planner.f06_problems(store, runtime_image='%s@%s' % (img.get('repository'), img['digest']),
+                                    revision=(cand.get('source') or {}).get('revision'))[1]
+    except Exception as e:   # noqa: BLE001 - unverifiable records offer nothing
+        return ['the bad-deploy records could not be checked: %s: %s' % (type(e).__name__, e)]
+
+
 def _owned_uid(home, name):
     """The kube-system UID of the local cluster as this tool's ledger recorded it, or None when no cluster exists."""
     led = lab_env.Ledger(home_paths(home)['home'], name).state() or {}
@@ -1332,6 +1353,8 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, authorize=False, provider
         raise LocalRefused('--provider-opt-in needs an operator name (lowercase letters, digits, . _ -; got %r)' % provider_opt_in, 64)
     # the provider actuators run only for an operator who names themself (--provider-opt-in); the Factory checks the name
     waived = {'PROVIDER_ACTUATOR'} if provider_opt_in else set()
+    if any('BAD_DEPLOY_IMAGE' in SCENARIO_BLOCKERS.get(s, ()) for s in scenarios) and not _f06_record_problems(store, home, name):
+        waived.add('BAD_DEPLOY_IMAGE')                    # the records verify for this release and runtime image
     blocked = {s: [b for b in SCENARIO_BLOCKERS.get(s, ()) if b not in waived] for s in scenarios}
     blocked = {s: b for s, b in blocked.items() if b}
     if blocked and not suite:
