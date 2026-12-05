@@ -6,11 +6,12 @@ package brainplane
 //   - the approvals of HIGH remediation actions: the write-once records
 //     ops/factory/v2/connector/approvals.py keeps per decision hash
 //     (<root>/<hash>/REQUEST-NNNN.json, odys.remediation-approval-request.v1,
-//     and DECISION-NNNN.json, odys.remediation-approval.v1). A decision made
-//     here is the same record, with approver_kind mission_control_session and
-//     the approver this server runs as; it is bound to the request it answers
-//     (request_sha256) and expires at the action's TTL. The connector checks
-//     it like any other approval and uses it for one execution at most;
+//     and DECISION-NNNN.json, odys.remediation-approval.v1). Read only: a
+//     decision is made by `./odys approve|deny <decision_hash>`
+//     (governance.py), as the OS user who runs it, never here. The root and
+//     every record in it must belong to the user this server runs as and be
+//     writable by nobody else (approvals.py applies the same rule), else the
+//     root is UNAVAILABLE; a root that does not exist yet holds no requests;
 //   - the connector Engine's hash-chained journal (<state>/AUDIT.jsonl): each
 //     entry's sha256 and its link to the previous one are recomputed here, as
 //     the Engine computes them, before anything is served.
@@ -20,7 +21,6 @@ package brainplane
 import (
 	"bufio"
 	"bytes"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -34,13 +34,11 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
-	"strings"
-	"sync"
+	"syscall"
 	"time"
 	"unicode/utf16"
 
 	"github.com/psekashyap/odys/apps/odys-mission-control/internal/envelope"
-	"github.com/psekashyap/odys/apps/odys-mission-control/internal/httpx"
 )
 
 // Schemas of the live remediation state.
@@ -51,12 +49,19 @@ const (
 	ApprovalSetSchema = "odys.remediation-approvals.v1"
 	// LiveRemediationSchema is this server's projection of the journal.
 	LiveRemediationSchema = "odys.remediation-live.v1"
-	// ApproverKindSession is the approver kind of a decision made here.
-	ApproverKindSession = "mission_control_session"
+	// ApproverKindLocalUser is a decision of `./odys approve|deny` by the OS
+	// user who ran it; ApproverKindCampaign is approve_high auto, recorded
+	// with its source (approvals.py KINDS, AUTO_SOURCES).
+	ApproverKindLocalUser = "local_user"
+	ApproverKindCampaign  = "campaign_configuration"
+	campaignApprover      = "campaign configuration"
 )
 
+// campaignSources are where an approve_high auto may come from
+// (connector/policy.py SOURCE_FLAG, SOURCE_ENV, SOURCE_POLICY).
+var campaignSources = map[string]bool{"--approve-high flag": true, "ODYS_APPROVE_HIGH env": true, "policy file": true}
+
 const (
-	approvalReasonMax  = 500
 	approvalRecordMax  = 64 << 10
 	journalMaxBytes    = 64 << 20
 	journalMaxEntries  = 200000
@@ -70,49 +75,39 @@ var (
 	decisionHashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	approvalFilePattern = regexp.MustCompile(`^(REQUEST|DECISION)-([0-9]{4})\.json$`)
 	episodeFilter       = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-	approvalPathPattern = regexp.MustCompile(`^/api/v1/brain/odys/approvals/[0-9a-f]{64}/(approve|deny)$`)
 )
 
-// ErrApproval refusals (each maps to one HTTP status and error code).
-var (
-	ErrApprovalNotPending = errors.New("nothing is pending for this decision hash")
-	ErrApprovalDecided    = errors.New("this decision hash was already decided")
-	ErrApprovalExpired    = errors.New("the approval request expired")
-	ErrApprovalInvalid    = errors.New("invalid approval")
-	// ErrApprovalsUnreadable: the approvals root cannot be listed; nothing is
-	// served as LIVE then (an empty list would claim nothing is pending).
-	ErrApprovalsUnreadable = errors.New("the approvals directory cannot be read")
-)
+// ErrApprovalsUnreadable: the approvals root cannot be listed, or it or a
+// record in it is not this user's own (another owner, group or world
+// write, not a plain directory or file); nothing is served as LIVE then (an
+// empty list would claim nothing is pending).
+var ErrApprovalsUnreadable = errors.New("the approvals directory cannot be read or is not private to this user")
 
-// LiveRemediation reads (and, when writable, answers) the live remediation
-// state of this host.
+// LiveRemediation reads the live remediation state of this host.
 type LiveRemediation struct {
 	approvals string // the approvals root ("" when not configured)
 	journal   string // the connector state directory ("" when not configured)
-	writable  bool   // approvals may be decided here
-	approver  string // the OS account this server runs as
+	user      string // the OS user this server runs as: the only local_user approver
 	now       func() time.Time
-	mu        sync.Mutex
 }
 
 // LiveRemediationConfig configures NewLiveRemediation.
 type LiveRemediationConfig struct {
-	ApprovalsDir   string // absolute; "" leaves the approval routes UNAVAILABLE
-	ConnectorState string // absolute; "" leaves the live view without a journal
-	Writable       bool   // allow Mission Control to approve or deny
+	ApprovalsDir   string // absolute; "" leaves the approval routes UNAVAILABLE; may not exist yet
+	ConnectorState string // absolute, an existing directory; "" leaves the live view without a journal
 	Now            func() time.Time
 }
 
-// NewLiveRemediation checks the configured directories (absolute, existing
-// directories) and names the approver: the OS account running this server.
+// NewLiveRemediation checks the configured directories: both absolute; the
+// connector state an existing directory. The approvals root may not exist
+// yet (a fresh host: no requests yet).
 func NewLiveRemediation(c LiveRemediationConfig) (*LiveRemediation, error) {
 	for _, d := range []string{c.ApprovalsDir, c.ConnectorState} {
-		if d == "" {
-			continue
-		}
-		if !filepath.IsAbs(d) {
+		if d != "" && !filepath.IsAbs(d) {
 			return nil, fmt.Errorf("brainplane: %q is not an absolute path", d)
 		}
+	}
+	if d := c.ConnectorState; d != "" {
 		if st, err := os.Stat(d); err != nil || !st.IsDir() {
 			return nil, fmt.Errorf("brainplane: %q is not a directory", d)
 		}
@@ -125,11 +120,12 @@ func NewLiveRemediation(c LiveRemediationConfig) (*LiveRemediation, error) {
 		now = time.Now
 	}
 
-	return &LiveRemediation{approvals: c.ApprovalsDir, journal: c.ConnectorState, writable: c.Writable && c.ApprovalsDir != "",
-		approver: osApprover(), now: now}, nil
+	return &LiveRemediation{approvals: c.ApprovalsDir, journal: c.ConnectorState, user: osUser(), now: now}, nil
 }
 
-func osApprover() string {
+// osUser is the name of the OS user this process runs as (approvals.py
+// local_user()).
+func osUser() string {
 	uid := os.Getuid()
 	if u, err := user.LookupId(strconv.Itoa(uid)); err == nil && printable(u.Username, 128) {
 		return u.Username
@@ -177,11 +173,14 @@ type ApprovalRequest struct {
 
 // ApprovalDecision is one decided approval (APPROVED or DENIED).
 type ApprovalDecision struct {
-	DecisionHash  string `json:"decision_hash"`
-	Round         int    `json:"round"`
-	Verdict       string `json:"verdict"`
-	Approver      string `json:"approver"`
-	ApproverKind  string `json:"approver_kind"`
+	DecisionHash string `json:"decision_hash"`
+	Round        int    `json:"round"`
+	Verdict      string `json:"verdict"`
+	Approver     string `json:"approver"`
+	ApproverKind string `json:"approver_kind"`
+	// Source is where an approve_high auto came from (campaign_configuration
+	// only; "" for a local_user decision).
+	Source        string `json:"source"`
 	DecidedAt     string `json:"decided_at"`
 	ExpiresAt     string `json:"expires_at"`
 	RequestSHA256 string `json:"request_sha256"`
@@ -194,11 +193,9 @@ type ApprovalDecision struct {
 type ApprovalSet struct {
 	Pending []ApprovalRequest  `json:"pending"`
 	Decided []ApprovalDecision `json:"decided"`
-	// Approver is who a decision made here is recorded as (approver_kind
-	// mission_control_session); Writable says whether this server may
-	// record one.
-	Approver string `json:"approver"`
-	Writable bool   `json:"writable"`
+	// NoRequestsYet: the approvals root does not exist yet (a fresh host);
+	// nothing was ever requested.
+	NoRequestsYet bool `json:"no_requests_yet"`
 }
 
 type approvalRound struct {
@@ -206,31 +203,55 @@ type approvalRound struct {
 	requestSHA, decisionSHA string
 }
 
-func readRecord(p string) (map[string]any, string, bool) {
+// private reports whether st is this user's own and writable by nobody
+// else (no group or world write): the rule for the approvals root, each
+// decision-hash directory and each record (approvals.py _private).
+func private(st os.FileInfo) bool {
+	sys, ok := st.Sys().(*syscall.Stat_t)
+
+	return ok && int(sys.Uid) == os.Getuid() && st.Mode().Perm()&0o022 == 0
+}
+
+// readRecord reads one record; ok false when it is not a plain JSON record,
+// private false when it is not this user's own (the root is then
+// UNAVAILABLE).
+func readRecord(p string) (rec map[string]any, sha string, ok, priv bool) {
 	st, err := os.Lstat(p)
-	if err != nil || !st.Mode().IsRegular() || st.Size() > approvalRecordMax {
-		return nil, "", false
+	if err != nil {
+		return nil, "", false, true
+	}
+	if !st.Mode().IsRegular() || !private(st) {
+		return nil, "", false, false
+	}
+	if st.Size() > approvalRecordMax {
+		return nil, "", false, true
 	}
 	b, err := os.ReadFile(p)
 	if err != nil || len(b) > approvalRecordMax {
-		return nil, "", false
+		return nil, "", false, true
 	}
 	var m map[string]any
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	if dec.Decode(&m) != nil || m == nil {
-		return nil, "", false
+		return nil, "", false, true
 	}
 	sum := sha256.Sum256(b)
 
-	return m, hex.EncodeToString(sum[:]), true
+	return m, hex.EncodeToString(sum[:]), true, true
 }
 
-func (l *LiveRemediation) rounds(h string) map[int]*approvalRound {
+// rounds reads the rounds of one decision hash; ErrApprovalsUnreadable when
+// its directory or a record in it is not this user's own.
+func (l *LiveRemediation) rounds(h string) (map[int]*approvalRound, error) {
 	out := map[int]*approvalRound{}
-	ents, err := os.ReadDir(filepath.Join(l.approvals, h))
+	d := filepath.Join(l.approvals, h)
+	if st, err := os.Lstat(d); err != nil || !st.IsDir() || !private(st) {
+		return nil, ErrApprovalsUnreadable
+	}
+	ents, err := os.ReadDir(d)
 	if err != nil {
-		return out
+		return nil, ErrApprovalsUnreadable
 	}
 	for _, e := range ents {
 		m := approvalFilePattern.FindStringSubmatch(e.Name())
@@ -238,7 +259,10 @@ func (l *LiveRemediation) rounds(h string) map[int]*approvalRound {
 			continue
 		}
 		n, _ := strconv.Atoi(m[2])
-		rec, sha, ok := readRecord(filepath.Join(l.approvals, h, e.Name()))
+		rec, sha, ok, priv := readRecord(filepath.Join(d, e.Name()))
+		if !priv {
+			return nil, ErrApprovalsUnreadable
+		}
 		if !ok {
 			continue
 		}
@@ -259,7 +283,7 @@ func (l *LiveRemediation) rounds(h string) map[int]*approvalRound {
 		}
 	}
 
-	return out
+	return out, nil
 }
 
 func current(rs map[int]*approvalRound) (int, *approvalRound) {
@@ -279,10 +303,11 @@ func current(rs map[int]*approvalRound) (int, *approvalRound) {
 // decided inside the request window [requested_at, expires_at), not after
 // now, and expiring no later than min(decided_at + ttl_s, the request's
 // expires_at).
-func bound(h string, n int, r *approvalRound, now time.Time) bool {
+func (l *LiveRemediation) bound(h string, n int, r *approvalRound, now time.Time) bool {
 	d := r.decision
 	if d == nil || str(d, "schema") != ApprovalSchema || str(d, "decision_hash") != h || num(d, "round") != int64(n) ||
-		str(d, "request_sha256") != r.requestSHA || (str(d, "verdict") != "APPROVED" && str(d, "verdict") != "DENIED") {
+		str(d, "request_sha256") != r.requestSHA || (str(d, "verdict") != "APPROVED" && str(d, "verdict") != "DENIED") ||
+		!l.approverOK(d) {
 		return false
 	}
 	decided, ok1 := parseISO(str(d, "decided_at"))
@@ -295,6 +320,21 @@ func bound(h string, n int, r *approvalRound, now time.Time) bool {
 	}
 
 	return !exp.After(approvalCap(decided, ttl, closes))
+}
+
+// approverOK: a local_user decision by the OS user this server runs as
+// (`./odys approve|deny`), without a source; or the campaign configuration
+// with one of its three sources (approvals.py check()).
+func (l *LiveRemediation) approverOK(d map[string]any) bool {
+	src, hasSrc := d["source"].(string)
+	switch str(d, "approver_kind") {
+	case ApproverKindLocalUser:
+		return str(d, "approver") == l.user && d["source"] == nil
+	case ApproverKindCampaign:
+		return str(d, "approver") == campaignApprover && hasSrc && campaignSources[src]
+	}
+
+	return false
 }
 
 // approvalCap is when an approval decided at `decided` expires at the latest:
@@ -378,9 +418,18 @@ func requestOf(h string, r *approvalRound) ApprovalRequest {
 // and the latest decided rounds (newest first). The listing digest is the
 // sha256 over every record read, by name and content hash.
 // ErrApprovalsUnreadable when the approvals root cannot be listed.
+// A root that does not exist yet is NoRequestsYet.
 func (l *LiveRemediation) Approvals() (ApprovalSet, string, error) {
-	out := ApprovalSet{Pending: []ApprovalRequest{}, Decided: []ApprovalDecision{}, Approver: l.approver, Writable: l.writable}
+	out := ApprovalSet{Pending: []ApprovalRequest{}, Decided: []ApprovalDecision{}}
 	digest := sha256.New()
+	st, err := os.Lstat(l.approvals)
+	if errors.Is(err, os.ErrNotExist) {
+		out.NoRequestsYet = true
+		return out, hex.EncodeToString(digest.Sum(nil)), nil
+	}
+	if err != nil || !st.IsDir() || !private(st) {
+		return ApprovalSet{}, "", ErrApprovalsUnreadable
+	}
 	ents, err := os.ReadDir(l.approvals)
 	if err != nil {
 		return ApprovalSet{}, "", ErrApprovalsUnreadable
@@ -388,10 +437,14 @@ func (l *LiveRemediation) Approvals() (ApprovalSet, string, error) {
 	now := l.now()
 	for _, e := range ents {
 		h := e.Name()
-		if !decisionHashPattern.MatchString(h) || !e.IsDir() {
+		if !decisionHashPattern.MatchString(h) {
 			continue
 		}
-		n, r := current(l.rounds(h))
+		rs, err := l.rounds(h)
+		if err != nil {
+			return ApprovalSet{}, "", err
+		}
+		n, r := current(rs)
 		if r == nil {
 			continue
 		}
@@ -401,10 +454,10 @@ func (l *LiveRemediation) Approvals() (ApprovalSet, string, error) {
 			if exp, ok := parseISO(str(r.request, "expires_at")); ok && now.Before(exp) {
 				out.Pending = append(out.Pending, requestOf(h, r))
 			}
-		case bound(h, n, r, now):
+		case l.bound(h, n, r, now):
 			d := r.decision
 			out.Decided = append(out.Decided, ApprovalDecision{DecisionHash: h, Round: n, Verdict: str(d, "verdict"), Approver: str(d, "approver"),
-				ApproverKind: str(d, "approver_kind"), DecidedAt: str(d, "decided_at"), ExpiresAt: str(d, "expires_at"),
+				ApproverKind: str(d, "approver_kind"), Source: str(d, "source"), DecidedAt: str(d, "decided_at"), ExpiresAt: str(d, "expires_at"),
 				RequestSHA256: r.requestSHA, Reason: str(d, "reason"), SHA256: r.decisionSHA, Summary: str(r.request, "summary")})
 		}
 	}
@@ -421,127 +474,6 @@ func (l *LiveRemediation) Approvals() (ApprovalSet, string, error) {
 	}
 
 	return out, hex.EncodeToString(digest.Sum(nil)), nil
-}
-
-// Decide answers the open request of decision hash h: verdict APPROVED or
-// DENIED, recorded as approver_kind mission_control_session by the OS
-// account this server runs as. The record is the connector's own
-// (approvals.py decide): bound to the request it answers, decided inside its
-// window [requested_at, expires_at), expiring at min(decided_at + the
-// action's ttl_s, the request's expires_at), written once.
-func (l *LiveRemediation) Decide(h, verdict, reason string) (ApprovalDecision, error) {
-	if !l.writable {
-		return ApprovalDecision{}, ErrApprovalInvalid
-	}
-	if !decisionHashPattern.MatchString(h) || (verdict != "APPROVED" && verdict != "DENIED") {
-		return ApprovalDecision{}, ErrApprovalInvalid
-	}
-	if reason != "" && (len(reason) > approvalReasonMax || !printableText(reason)) {
-		return ApprovalDecision{}, ErrApprovalInvalid
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	n, r := current(l.rounds(h))
-	if r == nil {
-		return ApprovalDecision{}, ErrApprovalNotPending
-	}
-	if r.decision != nil {
-		return ApprovalDecision{}, ErrApprovalDecided
-	}
-	now := l.now().UTC().Truncate(time.Second)
-	exp, ok := parseISO(str(r.request, "expires_at"))
-	opened, ok2 := parseISO(str(r.request, "requested_at"))
-	ttl := num(r.request, "ttl_s")
-	if !ok || !ok2 || ttl <= 0 {
-		return ApprovalDecision{}, ErrApprovalInvalid
-	}
-	if !now.Before(exp) {
-		return ApprovalDecision{}, ErrApprovalExpired
-	}
-	if now.Before(opened) { // never decided before the request it answers
-		return ApprovalDecision{}, ErrApprovalInvalid
-	}
-	rec := map[string]any{"schema": ApprovalSchema, "decision_hash": h, "round": n, "verdict": verdict, "approver": l.approver,
-		"approver_kind": ApproverKindSession, "decided_at": iso(now), "expires_at": iso(approvalCap(now, ttl, exp)),
-		"request_sha256": r.requestSHA, "reason": nil}
-	if reason != "" {
-		rec["reason"] = reason
-	}
-	b, err := json.MarshalIndent(rec, "", " ")
-	if err != nil {
-		return ApprovalDecision{}, err
-	}
-	b = append(b, '\n')
-	if err := writeOnce(filepath.Join(l.approvals, h, fmt.Sprintf("DECISION-%04d.json", n)), b); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return ApprovalDecision{}, ErrApprovalDecided
-		}
-		return ApprovalDecision{}, err
-	}
-	sum := sha256.Sum256(b)
-
-	return ApprovalDecision{DecisionHash: h, Round: n, Verdict: verdict, Approver: l.approver, ApproverKind: ApproverKindSession,
-		DecidedAt: rec["decided_at"].(string), ExpiresAt: rec["expires_at"].(string), RequestSHA256: r.requestSHA, Reason: reason,
-		SHA256: hex.EncodeToString(sum[:]), Summary: str(r.request, "summary")}, nil
-}
-
-func printableText(s string) bool {
-	for _, r := range s {
-		if r < 32 || r == 127 {
-			return false
-		}
-	}
-
-	return true
-}
-
-// writeOnce publishes b at path exactly once, as the connector's
-// write_bytes_once does: a complete hidden temporary file beside it
-// (exclusive, fsynced, 0444), then an atomic, exclusive hard link to the
-// final name; an existing record is never replaced (os.ErrExist).
-func writeOnce(path string, b []byte) error {
-	dir, name := filepath.Dir(path), filepath.Base(path)
-	var rnd [8]byte
-	if _, err := rand.Read(rnd[:]); err != nil {
-		return err
-	}
-	tmp := filepath.Join(dir, fmt.Sprintf(".%s.%d.%s.tmp", name, os.Getpid(), hex.EncodeToString(rnd[:])))
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp) }()
-	_, werr := f.Write(b)
-	if werr == nil {
-		werr = f.Sync()
-	}
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		return werr
-	}
-	if err := os.Chmod(tmp, 0o444); err != nil {
-		return err
-	}
-	if err := syncDir(dir); err != nil {
-		return err
-	}
-	if err := os.Link(tmp, path); err != nil {
-		return err
-	}
-
-	return syncDir(dir)
-}
-
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-
-	return d.Sync()
 }
 
 // LiveDecision is one answered request of the connector journal.
@@ -826,9 +758,6 @@ func pyString(b *bytes.Buffer, s string) {
 	b.WriteByte('"')
 }
 
-// IsApprovalPath accepts the POST routes of the approval decisions.
-func IsApprovalPath(p string) bool { return approvalPathPattern.MatchString(p) }
-
 // SetLiveRemediation attaches the live remediation state (nil: the routes
 // answer UNAVAILABLE NOT_CONFIGURED).
 func (s *Store) SetLiveRemediation(l *LiveRemediation) { s.liveRem = l }
@@ -844,49 +773,6 @@ func (s *Store) serveApprovals(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	envelope.Write(w, http.StatusOK, envelope.Live(envelope.Source{Kind: envelope.SourceLiveJournal, Schema: ApprovalSetSchema, SHA256: digest}, set))
-}
-
-func (s *Store) decideApproval(w http.ResponseWriter, r *http.Request) {
-	l := s.liveRem
-	switch {
-	case l == nil || l.approvals == "":
-		envelope.WriteError(w, http.StatusNotFound, "not_configured")
-		return
-	case !l.writable:
-		envelope.WriteError(w, http.StatusForbidden, "approvals_read_only")
-		return
-	case !httpx.SameOrigin(r):
-		envelope.WriteError(w, http.StatusForbidden, "forbidden_origin")
-		return
-	case !httpx.JSONBody(r):
-		envelope.WriteError(w, http.StatusUnsupportedMediaType, "unsupported_media_type")
-		return
-	}
-	var body struct {
-		Reason string `json:"reason"`
-	}
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&body); err != nil {
-		envelope.WriteError(w, http.StatusBadRequest, "bad_request")
-		return
-	}
-	verdict := map[string]string{"approve": "APPROVED", "deny": "DENIED"}[r.PathValue("verdict")]
-	d, err := l.Decide(r.PathValue("hash"), verdict, strings.TrimSpace(body.Reason))
-	switch {
-	case errors.Is(err, ErrApprovalNotPending):
-		envelope.WriteError(w, http.StatusNotFound, "not_pending")
-	case errors.Is(err, ErrApprovalDecided):
-		envelope.WriteError(w, http.StatusConflict, "already_decided")
-	case errors.Is(err, ErrApprovalExpired):
-		envelope.WriteError(w, http.StatusConflict, "request_expired")
-	case errors.Is(err, ErrApprovalInvalid):
-		envelope.WriteError(w, http.StatusBadRequest, "bad_request")
-	case err != nil:
-		envelope.WriteError(w, http.StatusInternalServerError, "not_recorded")
-	default:
-		envelope.Write(w, http.StatusOK, envelope.Live(envelope.Source{Kind: envelope.SourceLiveJournal, Schema: ApprovalSchema, SHA256: d.SHA256}, d))
-	}
 }
 
 func (s *Store) serveLiveRemediation(w http.ResponseWriter, r *http.Request) {

@@ -1,32 +1,22 @@
 // Live remediation (LIVE): the approvals of HIGH remediation actions and the
 // connector's answers, read by the server from the remediation connector on
 // its own host when the request arrives and verified there (the approval
-// records' binding to their requests, the journal's hash chain). Approving
-// here writes the connector's own approval record for one decision hash; it
-// expires at the action's TTL and authorizes at most one execution.
+// records' binding to their requests, the journal's hash chain). Read only:
+// a request is approved or denied on the host with the command shown,
+// `./odys approve|deny <decision_hash>`, as the OS user who runs it; the
+// approval expires at the action's TTL and authorizes at most one execution.
 //
 // Scorecards: placeholders for the evaluator's per-episode SCORECARD.json and
 // the campaign's CAMPAIGN-SCORECARD.json, naming the evaluator-server
 // endpoint each expects. Nothing is computed here.
-import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { ApiError, APPROVALS_ROUTE, decideApproval, LIVE_EPISODE_ROUTE, type Envelope, type Schemas } from '../api/client'
+import { ApiError, type Envelope, type Schemas } from '../api/client'
 import { useApprovals, useEvaluatorRoute, useLiveEpisode } from '../api/hooks'
 import { Failure, Loading, Panel } from './DataState'
 import { ProvChip, provenanceOf } from './Provenance'
 
 const data = <T,>(e: Envelope<T> | undefined): T | undefined => (e && 'data' in e ? e.data : undefined)
 const short = (s: string | null | undefined) => (s ? s.slice(0, 12) : '-')
-
-const REFUSAL_TEXT: Record<string, string> = {
-  approvals_read_only: 'This server is read-only for approvals (not loopback, or behind an external origin). Approve on the host: ./odys approve <decision_hash>.',
-  forbidden_origin: 'The request did not come from this page’s own origin.',
-  not_pending: 'Nothing is pending for this decision hash any more.',
-  already_decided: 'This request was already decided.',
-  request_expired: 'The request expired before it was decided. The connector opens a new one if the decision is proposed again.',
-  not_recorded: 'The decision could not be written on the server.',
-  bad_request: 'The decision was refused as malformed (the reason must be printable text of at most 500 characters).',
-}
 
 function LiveChip({ env }: { env: Envelope<unknown> | undefined }) {
   const p = provenanceOf(env?.state)
@@ -46,24 +36,22 @@ export function Approvals({ scope }: { scope: string }) {
     >
       {q.error ? <Failure error={q.error} /> : null}
       {!q.data && !q.error ? <Loading /> : null}
-      {set ? <ApprovalList set={set} scope={scope} /> : null}
+      {set ? <ApprovalList set={set} /> : null}
     </Panel>
   )
 }
 
-function ApprovalList({ set, scope }: { set: Schemas['ODYSApprovalSet']; scope: string }) {
+function ApprovalList({ set }: { set: Schemas['ODYSApprovalSet'] }) {
   return (
     <div>
       <p className="note dim">
-        {set.writable ? (
-          <>
-            A decision made here is recorded as <code>mission_control_session</code> by <b>{set.approver}</b>, the account running this server.
-          </>
-        ) : (
-          <>This server is read-only for approvals. Approve or deny on the host with <code>./odys approve|deny &lt;decision_hash&gt;</code>.</>
-        )}
+        Mission Control only shows approvals. Approve or deny on the host, as yourself, with the command next to each request.
       </p>
-      {set.pending.length === 0 ? <p className="note dim" data-testid="no-pending">No approval is pending.</p> : null}
+      {set.pending.length === 0 ? (
+        <p className="note dim" data-testid="no-pending">
+          {set.no_requests_yet ? 'No requests yet: nothing has asked for an approval on this host.' : 'No approval is pending.'}
+        </p>
+      ) : null}
       {set.pending.length ? (
         <div className="remediation-table-wrap">
           <table className="odys-table">
@@ -73,12 +61,12 @@ function ApprovalList({ set, scope }: { set: Schemas['ODYSApprovalSet']; scope: 
                 <th>Target</th>
                 <th>Decision</th>
                 <th>Expires</th>
-                <th>Decide</th>
+                <th>Decide on the host</th>
               </tr>
             </thead>
             <tbody>
               {set.pending.map((p) => (
-                <PendingRow key={`${p.decision_hash}-${p.round}`} p={p} writable={set.writable} scope={scope} />
+                <PendingRow key={`${p.decision_hash}-${p.round}`} p={p} />
               ))}
             </tbody>
           </table>
@@ -99,6 +87,11 @@ function ApprovalList({ set, scope }: { set: Schemas['ODYSApprovalSet']; scope: 
                   <td>{d.summary}</td>
                   <td>
                     {d.approver} <span className="dim">({d.approver_kind})</span>
+                    {d.source ? (
+                      <div className="dim" data-source={d.source}>
+                        source: {d.source}
+                      </div>
+                    ) : null}
                     {d.reason ? <div className="dim">{d.reason}</div> : null}
                   </td>
                   <td className="mono">
@@ -118,25 +111,7 @@ function ApprovalList({ set, scope }: { set: Schemas['ODYSApprovalSet']; scope: 
   )
 }
 
-function PendingRow({ p, writable, scope }: { p: Schemas['ODYSApprovalRequest']; writable: boolean; scope: string }) {
-  const qc = useQueryClient()
-  const [reason, setReason] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const decide = async (verdict: 'approve' | 'deny') => {
-    setBusy(true)
-    setError(null)
-    try {
-      await decideApproval(p.decision_hash, verdict, reason)
-    } catch (e) {
-      const code = e instanceof ApiError ? e.code : 'error'
-      setError(REFUSAL_TEXT[code] ?? `Refused: ${code}`)
-    } finally {
-      setBusy(false)
-      await qc.invalidateQueries({ queryKey: [scope, APPROVALS_ROUTE] })
-      await qc.invalidateQueries({ predicate: (x) => typeof x.queryKey[1] === 'string' && x.queryKey[1].startsWith(LIVE_EPISODE_ROUTE) })
-    }
-  }
+function PendingRow({ p }: { p: Schemas['ODYSApprovalRequest'] }) {
   return (
     <tr className="approval-row" data-decision-hash={p.decision_hash} data-tier={p.tier}>
       <td>
@@ -155,32 +130,11 @@ function PendingRow({ p, writable, scope }: { p: Schemas['ODYSApprovalRequest'];
         {p.expires_at}
         <div className="dim">TTL {p.ttl_s} s</div>
       </td>
-      <td>
-        {writable ? (
-          <div className="approval-actions">
-            <input
-              aria-label={`Reason for ${p.decision_id}`}
-              placeholder="reason (optional)"
-              maxLength={500}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              disabled={busy}
-            />
-            <button type="button" className="btn small primary" disabled={busy} onClick={() => void decide('approve')}>
-              Approve
-            </button>
-            <button type="button" className="btn small" disabled={busy} onClick={() => void decide('deny')}>
-              Deny
-            </button>
-          </div>
-        ) : (
-          <code className="dim">./odys approve {short(p.decision_hash)}…</code>
-        )}
-        {error ? (
-          <div className="approval-error" role="alert">
-            {error}
-          </div>
-        ) : null}
+      <td className="approval-commands">
+        <code data-command="approve">./odys approve {p.decision_hash}</code>
+        <code className="dim" data-command="deny">
+          ./odys deny {p.decision_hash}
+        </code>
       </td>
     </tr>
   )

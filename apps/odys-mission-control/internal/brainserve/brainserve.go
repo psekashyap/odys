@@ -134,16 +134,7 @@ func Handler(store *brainplane.Store, web http.Handler, lim httpx.Limits, hosts 
 	}
 
 	return httpx.HostGuard(httpx.Harden(httpx.RefuseCookies(httpx.RefuseHeaders(httpx.Bound(mux, lim), credentialHeaders...), sessionCookies...),
-		allowPost), hosts)
-}
-
-// allowPost admits POST only to the operator surface (501) and to the
-// approval decisions of the live remediation state, which check the
-// request's origin and content type themselves (brainplane.decideApproval)
-// and exist only when the server was started with a writable approvals
-// directory (loopback, not in release mode).
-func allowPost(p string) bool {
-	return server.IsOperatorPath(p) || brainplane.IsApprovalPath(p)
+		server.IsOperatorPath), hosts)
 }
 
 func refuse(format string, args ...any) error { return fmt.Errorf("brainserve: "+format, args...) }

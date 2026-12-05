@@ -48,7 +48,7 @@ const REASONS: Record<string, string> = {
   DAY9_CONSTRUCT_NOT_APPLICABLE_TO_FACTORY_V2_EPISODE:
     'This record belongs to the case workflow of the earlier single-VM lab; a Factory episode has none, so nothing is mapped onto it.',
   NOT_APPLICABLE_TO_FACTORY_V2_EPISODE: 'A Factory episode is not part of a case, so there is no case result.',
-  APPROVALS_UNREADABLE: 'The approvals directory on this host cannot be read, so whether any HIGH action waits for an approval is unknown.',
+  APPROVALS_UNREADABLE: 'The approvals directory on this host cannot be read, or it or a record in it is not private to the user running this server, so whether any HIGH action waits for an approval is unknown.',
   LIVE_JOURNAL_DOES_NOT_VERIFY: 'The remediation connector journal on this host does not verify (its hash chain is broken), so nothing from it is served.',
 }
 

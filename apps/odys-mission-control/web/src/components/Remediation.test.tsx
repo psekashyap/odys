@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { STATE_LIVE } from '../api/client'
@@ -43,17 +43,8 @@ function wrap(node: ReactNode) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('pending approvals', () => {
-  it('lists the pending HIGH action under a LIVE label and approves exactly its decision hash', async () => {
-    let decided = false
-    const f = withRoutes({
-      '/api/v1/brain/odys/approvals': () => ({
-        body: live({ pending: decided ? [] : [pending], decided: [], approver: 'operator', writable: true }),
-      }),
-      [`/api/v1/brain/odys/approvals/${H}/approve`]: () => {
-        decided = true
-        return { body: live({ ...pending, verdict: 'APPROVED', approver: 'operator', approver_kind: 'mission_control_session', sha256: 'a'.repeat(64) }) }
-      },
-    })
+  it('lists the pending HIGH action under a LIVE label with the exact command that decides it, and never posts', async () => {
+    const f = withRoutes({ '/api/v1/brain/odys/approvals': { body: live({ pending: [pending], decided: [], no_requests_yet: false }) } })
     wrap(<Approvals scope="brain" />)
     const panel = await screen.findByTestId('odys-approvals')
     await waitFor(() => expect(panel.querySelector(`[data-decision-hash="${H}"]`)).not.toBeNull())
@@ -61,30 +52,43 @@ describe('pending approvals', () => {
     expect(panel.querySelector(`[data-state="${STATE_LIVE}"]`)).not.toBeNull()
     expect(panel.querySelector('[data-provenance="LIVE_DATA"]')).not.toBeNull()
     expect(panel.textContent).toContain('terminate_db_connections')
-    expect(panel.textContent).toContain('mission_control_session')
-    fireEvent.change(screen.getByLabelText('Reason for dec-0002'), { target: { value: 'pool exhausted' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
-    await waitFor(() => expect(screen.getByTestId('no-pending')).toBeTruthy())
-    const post = f.mock.calls.find(([u]) => u.endsWith('/approve'))
-    expect(post?.[1]?.method).toBe('POST')
-    expect(post?.[1]?.body).toBe(JSON.stringify({ reason: 'pool exhausted' }))
+    const cmd = panel.querySelector(`[data-decision-hash="${H}"] [data-command="approve"]`)
+    expect(cmd?.textContent).toBe(`./odys approve ${H}`)
+    expect(panel.querySelector(`[data-decision-hash="${H}"] [data-command="deny"]`)?.textContent).toBe(`./odys deny ${H}`)
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull()
+    expect(panel.querySelector('input')).toBeNull()
+    expect(f.mock.calls.every(([, init]) => !init || !(init as RequestInit).method || (init as RequestInit).method === 'GET')).toBe(true)
   })
 
-  it('shows the server refusal and offers no buttons on a read-only server', async () => {
-    withRoutes({
-      '/api/v1/brain/odys/approvals': { body: live({ pending: [pending], decided: [], approver: 'operator', writable: true }) },
-      [`/api/v1/brain/odys/approvals/${H}/deny`]: { status: 409, body: { api_version: 'odys.api.v1', error: 'request_expired' } },
-    })
-    const { unmount } = wrap(<Approvals scope="brain" />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Deny' }))
-    expect((await screen.findByRole('alert')).textContent).toContain('expired')
-    unmount()
-
-    withRoutes({ '/api/v1/brain/odys/approvals': { body: live({ pending: [pending], decided: [], approver: 'operator', writable: false }) } })
+  it('shows who decided, how and from which source', async () => {
+    const decided = {
+      decision_hash: H,
+      round: 1,
+      verdict: 'APPROVED',
+      approver: 'campaign configuration',
+      approver_kind: 'campaign_configuration',
+      source: 'policy file',
+      decided_at: '2027-01-15T08:00:10Z',
+      expires_at: '2027-01-15T08:10:00Z',
+      request_sha256: 'f'.repeat(64),
+      reason: 'auto-approved by campaign configuration (source: policy file)',
+      sha256: 'a'.repeat(64),
+      summary: 'rollback',
+    }
+    withRoutes({ '/api/v1/brain/odys/approvals': { body: live({ pending: [], decided: [decided], no_requests_yet: false }) } })
     wrap(<Approvals scope="brain" />)
     const panel = await screen.findByTestId('odys-approvals')
-    await waitFor(() => expect(panel.textContent).toContain('./odys approve'))
-    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    await waitFor(() => expect(panel.querySelector('[data-verdict="APPROVED"]')).not.toBeNull())
+    expect(panel.querySelector('[data-verdict="APPROVED"] [data-source]')?.textContent).toContain('policy file')
+  })
+
+  it('says no requests yet on a fresh host', async () => {
+    withRoutes({ '/api/v1/brain/odys/approvals': { body: live({ pending: [], decided: [], no_requests_yet: true }) } })
+    wrap(<Approvals scope="brain" />)
+    const panel = await screen.findByTestId('odys-approvals')
+    await waitFor(() => expect(screen.getByTestId('no-pending').textContent).toContain('No requests yet'))
+    expect(panel.getAttribute('data-panel-state')).toBe(STATE_LIVE)
   })
 
   it('is value-free when the server has no approvals directory', async () => {

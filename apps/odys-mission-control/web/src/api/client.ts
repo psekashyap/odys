@@ -96,40 +96,6 @@ export async function getEnvelope<T>(route: string, signal?: AbortSignal): Promi
   return parseEnvelope<T>(route, body)
 }
 
-const DECISION_HASH = /^[0-9a-f]{64}$/
-
-/** Approve or deny the open approval request of one decision hash. The
- * server records it as the connector's own approval record (approver_kind
- * mission_control_session), bound to the request it answers and expiring at
- * the action's TTL; it accepts only a same-origin JSON POST. */
-export async function decideApproval(
-  hash: string,
-  verdict: 'approve' | 'deny',
-  reason: string,
-): Promise<Schemas['ODYSApprovalDecision']> {
-  if (!DECISION_HASH.test(hash)) throw new ApiError(0, 'bad_decision_hash')
-  const route = `${APPROVALS_ROUTE}/${hash}/${verdict}`
-  const res = await fetch(route, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(reason.trim() ? { reason: reason.trim() } : {}),
-  })
-  let body: unknown = null
-  try {
-    body = await res.json()
-  } catch {
-    throw new ApiError(res.status, 'not_json')
-  }
-  if (!res.ok) {
-    const code = body && typeof body === 'object' && 'error' in body ? String((body as { error: unknown }).error) : 'error'
-    throw new ApiError(res.status, code)
-  }
-  const e = parseEnvelope<Schemas['ODYSApprovalDecision']>(APPROVALS_ROUTE, body)
-  if (e.state !== STATE_LIVE || e.data.decision_hash !== hash) throw new ApiError(0, 'decision_not_recorded')
-  return e.data
-}
-
 export type Meta = Schemas['Meta']
 
 export async function getMeta(): Promise<Meta> {

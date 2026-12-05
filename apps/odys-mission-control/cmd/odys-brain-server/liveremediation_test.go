@@ -19,8 +19,8 @@ import (
 
 // TestLiveRemediationRoutesConform: the approvals and live-episode routes,
 // through the hardened brain-server handler, answer LIVE in the shape
-// openapi.yaml declares, accept an approval POST from the same origin, and
-// answer UNAVAILABLE NOT_CONFIGURED without --approvals/--connector-state.
+// openapi.yaml declares, refuse every POST (approvals are read only here),
+// and answer UNAVAILABLE NOT_CONFIGURED without --approvals/--connector-state.
 func TestLiveRemediationRoutesConform(t *testing.T) {
 	store, err := brainplane.Open(testkit.Bundle(t, synth.Default), true)
 	if err != nil {
@@ -35,6 +35,9 @@ func TestLiveRemediationRoutesConform(t *testing.T) {
 	}
 
 	root, state := t.TempDir(), t.TempDir()
+	if err := os.Chmod(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	journal, err := os.ReadFile(filepath.Join("..", "..", "internal", "brainplane", "testdata", "connector-journal", "AUDIT.jsonl"))
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +59,7 @@ func TestLiveRemediationRoutesConform(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, hash, "REQUEST-0001.json"), append(req, '\n'), 0o444); err != nil {
 		t.Fatal(err)
 	}
-	lr, err := brainplane.NewLiveRemediation(brainplane.LiveRemediationConfig{ApprovalsDir: root, ConnectorState: state, Writable: true})
+	lr, err := brainplane.NewLiveRemediation(brainplane.LiveRemediationConfig{ApprovalsDir: root, ConnectorState: state})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,20 +78,38 @@ func TestLiveRemediationRoutesConform(t *testing.T) {
 		t.Fatalf("live episode %s %+v %v", l.State, live, err)
 	}
 
-	path := fmt.Sprintf("/api/v1/brain/odys/approvals/%s/approve", hash)
-	code, body := testkit.Do(t, h, "POST", path, "", []byte(`{"reason":"checked"}`))
-	if code != 200 {
-		t.Fatalf("approve: %d %s", code, body)
+	// no decision is written here: every POST is refused
+	for _, v := range []string{"approve", "deny"} {
+		path := fmt.Sprintf("/api/v1/brain/odys/approvals/%s/%s", hash, v)
+		if code, body := testkit.Do(t, h, "POST", path, "", []byte(`{"reason":"checked"}`)); code != 405 {
+			t.Fatalf("POST %s: %d %s", v, code, body)
+		}
 	}
-	testkit.ValidateSchema(t, "EnvODYSApprovalDecision", body)
-	code, body = testkit.Do(t, h, "POST", path, "", []byte(`{}`))
-	if code != 409 {
-		t.Fatalf("a second decision: %d %s", code, body)
-	}
-	testkit.ValidateSchema(t, "Error", body)
-	// the operator surface and any other POST stay refused
 	if code, _ := testkit.Do(t, h, "POST", "/api/v1/brain/odys/approvals", "", []byte(`{}`)); code != 405 {
 		t.Fatalf("POST on the listing: %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(root, hash, "DECISION-0001.json")); !os.IsNotExist(err) {
+		t.Fatal("the brain server wrote a decision")
+	}
+}
+
+// TestTheBrainServerStartsOnAFreshHost: an approvals root that does not
+// exist yet is served as no requests yet, never a start failure.
+func TestTheBrainServerStartsOnAFreshHost(t *testing.T) {
+	fresh := filepath.Join(t.TempDir(), "connector", "approvals")
+	lr, err := liveRemediation("", "", false, func(k string) string { return map[string]string{approvalsRootEnv: fresh}[k] })
+	if err != nil || lr == nil {
+		t.Fatalf("a fresh host: %v", err)
+	}
+	set, _, err := lr.Approvals()
+	if err != nil || !set.NoRequestsYet {
+		t.Fatalf("no requests yet: %+v %v", set, err)
+	}
+	if _, err := liveRemediation("", "", true, func(string) string { return fresh }); err != nil {
+		t.Fatalf("release mode does not read the environment: %v", err)
+	}
+	if _, err := liveRemediation(fresh, "", true, os.Getenv); err == nil {
+		t.Fatal("--approvals is refused in release mode")
 	}
 }
 

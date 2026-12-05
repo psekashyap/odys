@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, decideApproval, parseEnvelope, STATE_LIVE } from './client'
+import { describe, expect, it } from 'vitest'
+import { ApiError, parseEnvelope, STATE_LIVE } from './client'
 
 const src = { kind: 'SYNTHETIC_FIXTURE' }
 
@@ -84,36 +84,10 @@ describe('the LIVE answers of the live remediation routes', () => {
   })
 })
 
-describe('decideApproval', () => {
-  afterEach(() => vi.unstubAllGlobals())
-  const hash = 'b'.repeat(64)
-  const recorded = {
-    api_version: 'odys.api.v1',
-    state: STATE_LIVE,
-    source: { kind: 'LIVE_JOURNAL' },
-    data: { decision_hash: hash, verdict: 'APPROVED', approver_kind: 'mission_control_session' },
-  }
-  it('posts a same-origin JSON body to the route of exactly that decision hash', async () => {
-    const f = vi.fn(async () => ({ ok: true, status: 200, json: async () => recorded }))
-    vi.stubGlobal('fetch', f)
-    const d = await decideApproval(hash, 'approve', '  checked  ')
-    expect(d.verdict).toBe('APPROVED')
-    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit]
-    expect(url).toBe(`/api/v1/brain/odys/approvals/${hash}/approve`)
-    expect(init.method).toBe('POST')
-    expect(init.credentials).toBe('same-origin')
-    expect((init.headers as Record<string, string>)['Content-Type']).toBe('application/json')
-    expect(init.body).toBe(JSON.stringify({ reason: 'checked' }))
-  })
-  it('refuses a malformed hash without a request, and passes the server refusal on', async () => {
-    const f = vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ api_version: 'odys.api.v1', error: 'already_decided' }) }))
-    vi.stubGlobal('fetch', f)
-    await expect(decideApproval('nope', 'deny', '')).rejects.toMatchObject({ code: 'bad_decision_hash' })
-    expect(f).not.toHaveBeenCalled()
-    await expect(decideApproval(hash, 'deny', '')).rejects.toMatchObject({ status: 409, code: 'already_decided' })
-  })
-  it('refuses an answer for another decision hash', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ...recorded, data: { decision_hash: 'c'.repeat(64) } }) })))
-    await expect(decideApproval(hash, 'approve', '')).rejects.toMatchObject({ code: 'decision_not_recorded' })
+describe('approvals are read only', () => {
+  it('the client has no way to write an approval', async () => {
+    const client = await import('./client')
+    expect(Object.keys(client).filter((k) => /decide|approve|deny/i.test(k))).toEqual([])
   })
 })
+
