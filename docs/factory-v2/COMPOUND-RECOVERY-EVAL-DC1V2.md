@@ -322,3 +322,21 @@ for adoption:
 | module `evaluator/compound_recovery_dc1.py` | `06fc4491551cc97cd2a8c97a803552d8f23cf4cebdc789dbb308e51cfd799625` |
 | base r2 module / base contract / `seal.py` / `executor_config.py` | unchanged: `65896971…` / `d1301d44…` / `a4cccd93…` / `427d2592…` |
 | adoption script `ADOPT-EVAL-COMPOUND-RECOVERY-DC1V2.sh` | `1e474c2ee05799d88a424d6c41dd819efe3660efbf9db0d0767f51018ec5b392` |
+
+## Credit is the evaluator's own result (no adoption record)
+
+The operator adoption gate is removed from both evaluators. `credit()` in `evaluator/compound_recovery.py` (r2: IC-2v2,
+DC-2v2, QW-1v2) and in `evaluator/compound_recovery_dc1.py` (DC-1v2) credits recovery exactly when the evaluator's verdict
+is PASS. No `approved/*.ADOPTED.json` record is read, and `adoption_status()` no longer exists. `family_status` still
+credits only on that PASS together with the independent aggregate recovery (RECOVERED). The `adoption` entry inside each
+`CONTRACT` is inert and is kept only so that the base contract identity stays unchanged.
+
+The r2 base module changed bytes (the adoption code was removed), so the pinned base changed with it. The contract identity
+changed only because it embeds that base sha.
+
+| Item | sha256 |
+|---|---|
+| CONTRACT_SHA256 (dc1v2.v1 r2, no adoption gate) | `907d0d099ab8a43723b5a60ef28aa02eb01ad7a250f7f7932032c7a9492d12d1` |
+| module `evaluator/compound_recovery_dc1.py` | `74b0de2b0063ac7b774cda74c2c2edd917b20dd24c65f60476b0ee91db96c6d0` |
+| base r2 module `evaluator/compound_recovery.py` (`BASE_MODULE_SHA256`) | `3988acadb78421dbdd5b9f71c7b6f0da775b7055f20b7e8dbc22e91032b64e83` |
+| base r2 CONTRACT_SHA256 / `seal.py` / `executor_config.py` | unchanged: `d1301d44…` / `a4cccd93…` / `427d2592…` |

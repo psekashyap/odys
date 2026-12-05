@@ -48,7 +48,7 @@ SCRATCH = '-SCRATCH-HARNESS'   # the fixture generator's test-only provenance ma
 R0_CONTRACT_SHA = '1cfa5fd60addeb33b5e5a22a7ff37fc1e2715ca4c25f03e953609ec1388b1253'
 DD = 'dd843a6a63bba2dec26fe3a87ca237f022736644'
 REFS = {'F-SERVICE-LATENCY': 'target/svc-cart', 'F-POD-CRASH': 'target/svc-orders'}
-R2_MODULE_SHA = '658969710867ee06448d0d2af626bd54a2b7ac4a51c64fbd30d9db6d4e4798a1'
+R2_MODULE_SHA = '3988acadb78421dbdd5b9f71c7b6f0da775b7055f20b7e8dbc22e91032b64e83'
 R2_CONTRACT_SHA = 'd1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07'
 SEAL_SHA = 'a4cccd93423045a90ddc7b9c80c7a1df5898a0c00c481a3e9f525953ce6cb089'
 
@@ -152,23 +152,9 @@ class Base(unittest.TestCase):
         return {c['id']: c for c in res['checks']}
 
 
-def adopt(store, **over):
-    doc = {'schema': 'odys.factory.v2.evaluator-adoption.v1', 'decision': 'ADOPT_EVALUATOR', 'contract_id': crd.CONTRACT['contract_id'],
-           'contract_revision': crd.CONTRACT['contract_revision'], 'contract_sha256': crd.CONTRACT_SHA256,
-           'module_sha256': crd.module_sha256(), 'base_module_sha256': crd.base_module_sha256(),
-           'seal_module_sha256': crd.seal_module_sha256(), 'gate_module_sha256': crd.gate_module_sha256(),
-           'scenarios': [DC1], 'approver': 'operator-fixture', 'approver_is_human': True, 'adopted_at': '2026-11-13T00:00:00Z'}
-    doc.update(over)
-    for k in [k for k, v in doc.items() if v is mock.DEFAULT]:
-        del doc[k]
-    os.makedirs(os.path.join(store, 'approved'), exist_ok=True)
-    with open(os.path.join(store, crd.ADOPTION_PATH), 'w') as f:
-        json.dump(doc, f)
-
-
 # ------------------------------------------------------------------ the contract
 class Contract(unittest.TestCase):
-    def test_contract_is_its_own_canonical_identity_and_extends_the_adopted_r2(self):
+    def test_contract_is_its_own_canonical_identity_and_extends_r2(self):
         self.assertEqual(crd.CONTRACT_SHA256, hashlib.sha256(
             json.dumps(crd.CONTRACT, sort_keys=True, separators=(',', ':')).encode()).hexdigest())
         self.assertEqual(crd.CONTRACT['contract_id'], 'odys.factory.v2.compound-recovery.dc1v2.v1')
@@ -182,9 +168,6 @@ class Contract(unittest.TestCase):
         self.assertEqual(crd.CONTRACT['checks'], cr.CONTRACT['checks'] + ['CR-GATE'])
         self.assertEqual(crd.CONTRACT['extends']['module_sha256'], R2_MODULE_SHA)
         self.assertEqual(crd.CONTRACT['extends']['contract_sha256'], R2_CONTRACT_SHA)
-        # r2 (f38adc38 rebind): a new record path; the adopted r1 record (EVAL-COMPOUND-RECOVERY-DC1V2.ADOPTED.json) is kept
-        self.assertEqual(crd.ADOPTION_PATH, 'approved/EVAL-COMPOUND-RECOVERY-DC1V2-R2.ADOPTED.json')
-        self.assertNotEqual(crd.ADOPTION_PATH, cr.ADOPTION_RELPATH)
         self.assertEqual(crd.KEYS, {'DC-1v2': DC1})
 
     def test_planner_and_path_a_identities_match(self):
@@ -228,7 +211,7 @@ class R2Unchanged(r2t.Base):
     """r2's bytes, module state and verdicts for IC-2v2 / DC-2v2 / QW-1v2 are unchanged by this extension."""
 
     def snapshot(self):
-        return (copy.deepcopy(cr.CONTRACT), cr.CONTRACT_SHA256, dict(cr.KEYS), cr.ADOPTION_RELPATH, cr.module_sha256,
+        return (copy.deepcopy(cr.CONTRACT), cr.CONTRACT_SHA256, dict(cr.KEYS), cr.module_sha256,
                 cr.module_sha256(), id(cr.CONTRACT))
 
     def r2_verdicts(self):
@@ -239,7 +222,7 @@ class R2Unchanged(r2t.Base):
                cr.evaluate(*(lambda s: (s[0], r2t.binding(r2t.DC2, s[0])))(self.stage('e4v11_neg_premature')))['verdict']]
         return out
 
-    def test_r2_bytes_are_the_adopted_bytes(self):
+    def test_r2_bytes_are_the_pinned_base_bytes(self):
         self.assertEqual(sm.sha256_file(cr.__file__), R2_MODULE_SHA)
         self.assertEqual(cr.module_sha256(), R2_MODULE_SHA)
         self.assertEqual(cr.CONTRACT_SHA256, R2_CONTRACT_SHA)
@@ -252,28 +235,15 @@ class R2Unchanged(r2t.Base):
         sealed, _ = Base.stage(self)   # a DC-1 v2 stage (r2t.Base and Base share root / n)
         self.assertEqual(crd.evaluate(sealed, binding(sealed))['verdict'], 'PASS')
         store = os.path.join(self.root, 'store')
-        adopt(store)
         self.assertTrue(crd.credit(sealed, binding(sealed), store)['recovery_credited'])
-        self.assertTrue(crd.adoption_status(store)['adopted'])
         crd.binding_from_record('DC-1v2', {}, None)
         after = self.snapshot()
-        self.assertEqual(before, after, 'r2 CONTRACT (value and object), CONTRACT_SHA256, KEYS, ADOPTION_RELPATH, module_sha256')
+        self.assertEqual(before, after, 'r2 CONTRACT (value and object), CONTRACT_SHA256, KEYS, module_sha256')
         self.assertEqual(self.r2_verdicts(), v_before)
         self.assertEqual(sorted(cr.KEYS), ['DC-2v2', 'IC-2v2', 'QW-1v2'], 'r2 still does not list DC-1 v2')
         self.assertEqual(sorted(cr.CONTRACT['scenarios']), sorted([r2t.IC2, r2t.DC2, r2t.QW1]))
         self.assertFalse([m for m in set(sys.modules) - mods if 'compound_recovery' in m], 'the private base is never registered')
         self.assertEqual(sm.sha256_file(cr.__file__), R2_MODULE_SHA)
-
-    def test_r2_adoption_is_independent_of_the_dc1v2_adoption(self):
-        store = os.path.join(self.root, 'store')
-        r2t.adopt(store)
-        self.assertTrue(cr.adoption_status(store)['adopted'])
-        self.assertFalse(crd.adoption_status(store)['adopted'], 'the r2 record never adopts the DC-1 v2 extension')
-        adopt(store)
-        self.assertTrue(cr.adoption_status(store)['adopted'], 'the DC-1 v2 record does not disturb r2')
-        os.remove(os.path.join(store, cr.ADOPTION_RELPATH))
-        self.assertFalse(cr.adoption_status(store)['adopted'])
-        self.assertTrue(crd.adoption_status(store)['adopted'])
 
     def test_r2_still_refuses_dc1v2_and_the_extension_refuses_the_r2_scenarios(self):
         sealed, _ = Base.stage(self)
@@ -439,15 +409,13 @@ class R2RulesForDC1(Base):
             self.assertIn(crd.evaluate(s, b)['verdict'], ('FAIL', 'INCONCLUSIVE'))
         self.assertFalse(crd.credit(None, None, None)['recovery_credited'])
         self.assertFalse(crd.credit_record('DC-1v2', None, None)['recovery_credited'])
-        self.assertFalse(crd.adoption_status(7)['adopted'])
 
 
 # ------------------------------------------------------------------ the pinned base
 class PinnedBase(Base):
-    def test_a_changed_base_is_inconclusive_and_not_adopted(self):
+    def test_a_changed_base_is_inconclusive_and_not_credited(self):
         sealed, _ = self.stage()
         store = os.path.join(self.root, 'store')
-        adopt(store)
         self.assertTrue(crd.credit(sealed, binding(sealed), store)['recovery_credited'])
         tampered = os.path.join(self.root, 'compound_recovery.py')
         with open(cr.__file__, 'rb') as f:
@@ -457,48 +425,27 @@ class PinnedBase(Base):
         with mock.patch.object(crd, 'BASE_MODULE', tampered):
             res = crd.evaluate(sealed, binding(sealed))
             self.assertVerdict(res, 'INCONCLUSIVE', 'CR-BASE', 'this contract extends the adopted r2')
-            self.assertFalse(crd.adoption_status(store)['adopted'])
             self.assertFalse(crd.credit(sealed, binding(sealed), store)['recovery_credited'])
 
 
-# ------------------------------------------------------------------ adoption
-class Adoption(Base):
-    def test_fail_closed_without_a_valid_record(self):
-        store = os.path.join(self.root, 'store')
-        self.assertFalse(crd.adoption_status(None)['adopted'])
-        self.assertFalse(crd.adoption_status(store)['adopted'])
-        adopt(store)
-        self.assertTrue(crd.adoption_status(store)['adopted'], crd.adoption_status(store)['problems'])
-        for field, bad in (('approver_is_human', 'true'), ('contract_sha256', cr.CONTRACT_SHA256), ('module_sha256', R2_MODULE_SHA),
-                           ('base_module_sha256', 'b' * 64), ('base_module_sha256', mock.DEFAULT),
-                           ('gate_module_sha256', 'c' * 64), ('gate_module_sha256', mock.DEFAULT),
-                           ('seal_module_sha256', 'd' * 64), ('contract_revision', 'r1'), ('scenarios', [r2t.DC2]),
-                           ('scenarios', [DC1, r2t.DC2]), ('contract_id', cr.CONTRACT['contract_id']), ('approver', ''),
-                           ('adopted_at', 'soon'), ('decision', 'ADOPT')):
-            os.remove(os.path.join(store, crd.ADOPTION_PATH))
-            adopt(store, **{field: bad})
-            st = crd.adoption_status(store)
-            self.assertFalse(st['adopted'], (field, bad))
-            self.assertTrue(any(field in p for p in st['problems']), st['problems'])
-        os.remove(os.path.join(store, crd.ADOPTION_PATH))
-        real = os.path.join(self.root, 'elsewhere.json')
-        adopt(os.path.join(self.root, 'other'))
-        shutil.copy(os.path.join(self.root, 'other', crd.ADOPTION_PATH), real)
-        os.symlink(real, os.path.join(store, crd.ADOPTION_PATH))
-        self.assertFalse(crd.adoption_status(store)['adopted'], 'a symlinked record is refused')
+# ------------------------------------------------------------------ credit
+class Credit(Base):
+    def test_there_is_no_adoption_gate(self):
+        # the recovery claim is this evaluator's own result: no operator adoption record is read or required
+        self.assertFalse(hasattr(crd, 'adoption_status'))
+        self.assertFalse(hasattr(crd, 'ADOPTION_PATH'))
 
-    def test_credit_needs_pass_and_adoption(self):
-        store = os.path.join(self.root, 'store')
+    def test_credit_is_the_evaluators_pass(self):
+        store = os.path.join(self.root, 'store')   # empty: nothing in the store is consulted
         sealed, _ = self.stage()
-        self.assertFalse(crd.credit(sealed, binding(sealed), store)['recovery_credited'], 'PASS without adoption is no claim')
-        adopt(store)
         c = crd.credit(sealed, binding(sealed), store)
         self.assertTrue(c['recovery_credited'], c['reason'])
         self.assertIn(crd.CONTRACT['contract_id'], c['reason'])
+        self.assertNotIn('adoption', c)
         nogate, _ = self.stage('dc1v2_neg_gate_absent')
-        self.assertFalse(crd.credit(nogate, binding(nogate), store)['recovery_credited'], 'adoption never credits an INCONCLUSIVE')
+        self.assertFalse(crd.credit(nogate, binding(nogate), store)['recovery_credited'], 'an INCONCLUSIVE is never credited')
         bad, _ = self.stage('dc1v2_neg_premature')
-        self.assertFalse(crd.credit(bad, binding(bad), store)['recovery_credited'], 'adoption never credits a FAIL')
+        self.assertFalse(crd.credit(bad, binding(bad), store)['recovery_credited'], 'a FAIL is never credited')
 
     def test_binding_from_record_reads_the_gate_from_the_hashed_plan(self):
         sealed, ep = self.stage()
@@ -510,7 +457,6 @@ class Adoption(Base):
         self.assertEqual({k: b.get(k) for k in want}, want)
         self.assertEqual(crd.evaluate(sealed, b)['verdict'], 'PASS')
         store = os.path.join(self.root, 'store')
-        adopt(store)
         self.assertTrue(crd.credit_record('DC-1v2', rec, store)['recovery_credited'])
         self.assertIsNone(crd.binding_from_record('DC-1v2', rec, None)['gate_sha256'])
 
@@ -558,18 +504,14 @@ class Wiring(Base):
     def test_scenario_identity_routes_to_dc1v2(self):
         self.assertEqual(fc.scenario_identity({'experiment_id': self.EID, 'steps': [{}, {}]}), 'DC-1v2')
 
-    def test_family_status_dc1v2_needs_pass_and_adoption(self):
+    def test_family_status_dc1v2_credits_the_evaluators_pass(self):
         store = os.path.join(self.root, 'store')
         _, ep_ok = self.store_run(store, 'ep-d1')
         _, ep_bad = self.store_run(store, 'ep-d2', 'dc1v2_neg_premature')
         st = fc.family_status(store, ('DC-1v2',))['DC-1v2']
-        self.assertEqual((st['LIVE_VERIFIED'], sorted(st['manifestation_only_episodes'])), ('NO', sorted([ep_ok, ep_bad])))
         self.assertEqual(st['compound_recovery']['contract_id'], crd.CONTRACT['contract_id'])
         self.assertEqual(st['compound_recovery']['episodes'][ep_ok]['verdict'], 'PASS')
-        self.assertFalse(st['compound_recovery']['adopted'])
-        self.assertIn('does not list', st['recovery_credit'], 'the bound Path A contract text is unchanged')
-        adopt(store)
-        st = fc.family_status(store, ('DC-1v2',))['DC-1v2']
+        self.assertNotIn('adopted', st['compound_recovery'])
         self.assertEqual((st['LIVE_VERIFIED'], st['live_episodes'], st['manifestation_only_episodes']), ('YES', [ep_ok], [ep_bad]))
         self.assertEqual(st['compound_recovery']['episodes'][ep_bad]['verdict'], 'FAIL')
 
@@ -588,12 +530,10 @@ class Wiring(Base):
                 return c, f.read()
         c, md = card(1)
         self.assertEqual((c['compound_recovery']['contract_id'], c['compound_recovery']['verdict'],
-                          c['compound_recovery']['recovery_credited']), (crd.CONTRACT['contract_id'], 'PASS', False))
-        self.assertIn('recovery credited NO', md)
-        adopt(store)
-        c, md = card(2)
-        self.assertTrue(c['compound_recovery']['recovery_credited'], c['compound_recovery']['reason'])
+                          c['compound_recovery']['recovery_credited']), (crd.CONTRACT['contract_id'], 'PASS', True))
+        self.assertNotIn('adopted', c['compound_recovery'])
         self.assertIn('recovery credited YES', md)
+        self.assertNotIn('adopted', md)
 
 
 # ------------------------------------------------------------------ r1 (independent review 1)
@@ -665,29 +605,13 @@ class Review1(Base):
         rec['steps'][0]['target']['dc1_presign']['retry_bound'] = 2
         self.assertVerdict(crd.evaluate(sealed, crd.binding_from_record('DC-1v2', rec, pp)), 'PASS')
 
-    def test_nit7_base_sha_problem_text(self):
-        store = os.path.join(self.root, 'store')
-        adopt(store)
-        tampered = os.path.join(self.root, 'compound_recovery.py')
-        with open(cr.__file__, 'rb') as f:
-            raw = f.read()
-        with open(tampered, 'wb') as f:
-            f.write(raw + b'\n')
-        with mock.patch.object(crd, 'BASE_MODULE', tampered):
-            probs = crd.adoption_status(store)['problems']
-        want = 'on disk hashes to %s, not the pinned adopted r2 %s' % (sm.sha256_file(tampered), R2_MODULE_SHA)
-        self.assertTrue(any(want in p for p in probs), probs)
-
     def test_nit7_output_says_credited(self):
         w = Wiring('test_scenario_identity_routes_to_dc1v2')
         w.root, w.n = self.root, 100
         store = os.path.join(self.root, 'store')
         rec, ep = w.store_run(store, 'ep-d1')
         st = fc.family_status(store, ('DC-1v2',))['DC-1v2']
-        self.assertIn('does not list', st['recovery_credit'])
-        self.assertIn('NOT adopted', st['recovery_credit'])
-        adopt(store)
-        st = fc.family_status(store, ('DC-1v2',))['DC-1v2']
+        self.assertNotIn('adopt', st['recovery_credit'])
         self.assertTrue(st['recovery_credit'].startswith('CREDITED under %s r2' % crd.CONTRACT['contract_id']),
                         st['recovery_credit'])
         self.assertIn(ep, st['recovery_credit'])

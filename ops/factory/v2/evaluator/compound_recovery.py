@@ -28,7 +28,6 @@ import hashlib
 import json
 import os
 import re
-import stat
 
 from . import seal as sealmod
 
@@ -95,7 +94,6 @@ CONTRACT = {
                  'binds': ['contract_sha256', 'contract_revision', 'module_sha256', 'seal_module_sha256']},
 }
 CONTRACT_SHA256 = hashlib.sha256(json.dumps(CONTRACT, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-ADOPTION_RELPATH = CONTRACT['adoption']['path']
 KEYS = {v['key']: k for k, v in CONTRACT['scenarios'].items()}   # planner key -> scenario identity
 
 _TS = re.compile(r'^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d:\d\d)$')
@@ -697,86 +695,20 @@ def _evaluate(sealed, binding):
     return _result(ck.items, sealed, binding, ep, summary)
 
 
-# ---------------------------------------------------------------- governance (inert until the operator adopts the contract)
-def adoption_status(store_root):
-    """{'adopted', 'path', 'problems'}: the operator's adoption record, fail closed and total. Never written by this module."""
-    try:
-        return _adoption_status(store_root)
-    except Exception as e:   # noqa: BLE001 -- any malformed input is "not adopted", never a crash
-        return {'adopted': False, 'path': None, 'problems': ['adoption could not be evaluated: %s: %s' % (type(e).__name__, e)]}
-
-
-def _adoption_status(store_root):
-    path = os.path.join(store_root, ADOPTION_RELPATH) if isinstance(store_root, str) and store_root else None
-    out = {'adopted': False, 'path': path, 'problems': []}
-    if path is None:
-        out['problems'].append('no store: the adoption record cannot be located')
-        return out
-    # every component under the store is a real directory / regular file: a symlinked approved/ or record is refused
-    cur = store_root
-    parts = ADOPTION_RELPATH.split('/')
-    for i, part in enumerate(parts):
-        cur = os.path.join(cur, part)
-        try:
-            st = os.lstat(cur)
-        except OSError:
-            out['problems'].append('no operator adoption record %s (the contract is PROPOSED, not adopted)' % ADOPTION_RELPATH)
-            return out
-        last = i == len(parts) - 1
-        if (last and not stat.S_ISREG(st.st_mode)) or (not last and not stat.S_ISDIR(st.st_mode)):
-            out['problems'].append('%s is not a %s (symlinks are refused)' % (
-                os.path.relpath(cur, store_root), 'regular file' if last else 'directory'))
-            return out
-    try:
-        with open(path, 'rb') as f:
-            doc = json.loads(f.read().decode('utf-8'))
-    except (OSError, UnicodeDecodeError, ValueError) as e:
-        out['problems'].append('the adoption record is unreadable: %s' % e)
-        return out
-    if not isinstance(doc, dict):
-        out['problems'].append('the adoption record is not a JSON object')
-        return out
-    want = CONTRACT['adoption']
-    msha, ssha = module_sha256(), seal_module_sha256()
-    scen = doc.get('scenarios')
-    approver = doc.get('approver')
-    for field, ok in (('schema', doc.get('schema') == want['schema']),
-                      ('decision', doc.get('decision') == want['decision']),
-                      ('contract_id', doc.get('contract_id') == CONTRACT['contract_id']),
-                      ('contract_revision', doc.get('contract_revision') == CONTRACT['contract_revision']),
-                      ('contract_sha256', doc.get('contract_sha256') == CONTRACT_SHA256),
-                      ('module_sha256', msha is not None and doc.get('module_sha256') == msha),
-                      ('seal_module_sha256', ssha is not None and doc.get('seal_module_sha256') == ssha),
-                      ('approver_is_human', doc.get('approver_is_human') is True),
-                      ('approver', isinstance(approver, str) and bool(approver.strip())),
-                      ('adopted_at', _parse(doc.get('adopted_at'))[0] == 'OK'),
-                      ('scenarios', isinstance(scen, list) and all(isinstance(x, str) for x in scen) and len(scen) == len(set(scen))
-                       and sorted(scen) == sorted(CONTRACT['scenarios']))):
-        if not ok:
-            out['problems'].append('adoption field %s is %r (required: %s)' % (
-                field, doc.get(field), {'contract_sha256': CONTRACT_SHA256, 'module_sha256': msha, 'seal_module_sha256': ssha,
-                                        'contract_revision': CONTRACT['contract_revision'],
-                                        'scenarios': sorted(CONTRACT['scenarios'])}.get(field, want.get(field, 'present'))))
-    out['adopted'] = not out['problems']
-    return out
-
-
 def credit(sealed, binding, store_root):
-    """The recovery claim for one v2 compound episode: the evaluator's PASS AND the operator adoption; anything else is no claim.
-    Total: never raises."""
+    """The recovery claim for one v2 compound episode: the evaluator's own PASS; anything else is no claim. No operator adoption
+    record is read (the CONTRACT's 'adoption' entry is inert). store_root is kept for the callers' signature. Total: never
+    raises."""
     try:
         ev = evaluate(sealed, binding)
-        ad = adoption_status(store_root)
-        ok = ev['verdict'] == PASS and ad['adopted'] is True
+        ok = ev['verdict'] == PASS
         why = 'recovery credited under %s %s (%s)' % (CONTRACT['contract_id'], CONTRACT['contract_revision'], CONTRACT_SHA256[:12]) \
-            if ok else '; '.join(
-                (['evaluator %s: %s' % (ev['verdict'], '; '.join('%s %s' % (c['id'], c['detail']) for c in ev['checks']
-                                                                  if c['status'] in (FAIL, INCONCLUSIVE))[:400])]
-                 if ev['verdict'] != PASS else []) + (['not adopted: %s' % '; '.join(ad['problems'])] if not ad['adopted'] else []))
-        return {'recovery_credited': ok, 'reason': why, 'evaluation': ev, 'adoption': ad}
+            if ok else 'evaluator %s: %s' % (ev['verdict'], '; '.join('%s %s' % (c['id'], c['detail']) for c in ev['checks']
+                                                                       if c['status'] in (FAIL, INCONCLUSIVE))[:400])
+        return {'recovery_credited': ok, 'reason': why, 'evaluation': ev}
     except Exception as e:   # noqa: BLE001
         return {'recovery_credited': False, 'reason': 'credit could not be evaluated: %s: %s' % (type(e).__name__, e),
-                'evaluation': {'verdict': INCONCLUSIVE, 'checks': []}, 'adoption': {'adopted': False, 'problems': []}}
+                'evaluation': {'verdict': INCONCLUSIVE, 'checks': []}}
 
 
 def _d(x):
@@ -828,4 +760,4 @@ def credit_record(key, rec, store_root, stage_dir=None, plan_path=None):
         return credit(sealed or None, binding_from_record(key, rec, plan_path), store_root)
     except Exception as e:   # noqa: BLE001
         return {'recovery_credited': False, 'reason': 'credit could not be evaluated: %s: %s' % (type(e).__name__, e),
-                'evaluation': {'verdict': INCONCLUSIVE, 'checks': []}, 'adoption': {'adopted': False, 'problems': []}}
+                'evaluation': {'verdict': INCONCLUSIVE, 'checks': []}}

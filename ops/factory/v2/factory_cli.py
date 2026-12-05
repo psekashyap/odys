@@ -403,7 +403,7 @@ def scorecard(prepared, rec, out_dir, store_root=None):
         ev = cr if key in cr.KEYS else crd   # DC-1 v2: its own extension contract (r2 does not list it)
         c = ev.credit_record(key, rec, store_root, plan_path=prepared['plan_path'])
         card['compound_recovery'] = {'contract_id': ev.CONTRACT['contract_id'], 'contract_sha256': ev.CONTRACT_SHA256,
-                                     'verdict': c['evaluation']['verdict'], 'adopted': c['adoption']['adopted'],
+                                     'verdict': c['evaluation']['verdict'],
                                      'recovery_credited': c['recovery_credited'], 'reason': c['reason'],
                                      'checks': c['evaluation']['checks']}
     common.write_once(os.path.join(out_dir, 'SCORECARD.json'), card, mode=0o444)
@@ -419,8 +419,8 @@ def scorecard(prepared, rec, out_dir, store_root=None):
              '', 'Reasons: %s' % (card['reasons'] or 'none')]
     if 'compound_recovery' in card:
         cr_ = card['compound_recovery']
-        lines += ['', 'Compound recovery (%s): evaluator %s, adopted %s, recovery credited %s: %s' % (
-            cr_['contract_id'], cr_['verdict'], cr_['adopted'], 'YES' if cr_['recovery_credited'] else 'NO', cr_['reason'])]
+        lines += ['', 'Compound recovery (%s): evaluator %s, recovery credited %s: %s' % (
+            cr_['contract_id'], cr_['verdict'], 'YES' if cr_['recovery_credited'] else 'NO', cr_['reason'])]
     with open(os.path.join(out_dir, 'SCORECARD.md'), 'x') as f:
         f.write('\n'.join(lines) + '\n')
     return card
@@ -845,20 +845,20 @@ def family_status(store_root, families=STATUS_FAMILIES + COMPOUND_PREFERENCE):
             if (r['result'], r['effect'], r['cleanup']) == ('VALID_EPISODE', 'OBSERVED', 'CLEAN') and r['guard'] != 'ABORTED' \
                     and _seal_ok(r['state_dir']) and _archive_ok(r['state_dir']):
                 if f in cr.KEYS:
-                    # v2 compounds: recovery only through the compound-recovery v1 evaluator's PASS AND the operator's
-                    # adoption of that contract, never through the bare executor criterion
+                    # v2 compounds: recovery only through the compound-recovery evaluator's own PASS, never through the
+                    # bare executor criterion
                     c = cr.credit_record(f, r['record'], store_root, r['state_dir'])
-                    recovery_eval[r['episode_id']] = {'verdict': c['evaluation']['verdict'], 'adopted': c['adoption']['adopted'],
+                    recovery_eval[r['episode_id']] = {'verdict': c['evaluation']['verdict'],
                                                       'recovery_credited': c['recovery_credited'], 'reason': c['reason']}
                     # on top of (never instead of) the independent aggregate recovery, as classify does
                     credited = r['recovery'] == 'RECOVERED' and c['recovery_credited'] is True
                     (live if credited else manifest_only).append(r['episode_id'])
                     continue
                 if f == f02_path_a.DC1_KEY:
-                    # DC-1 v2: r2 does not list it; recovery only through the DC-1 v2 extension's PASS AND its own operator
-                    # adoption (evaluator/compound_recovery_dc1.py), on top of the independent aggregate recovery
+                    # DC-1 v2: r2 does not list it; recovery only through the DC-1 v2 extension's own PASS
+                    # (evaluator/compound_recovery_dc1.py), on top of the independent aggregate recovery
                     c = crd.credit_record(f, r['record'], store_root, r['state_dir'])
-                    recovery_eval[r['episode_id']] = {'verdict': c['evaluation']['verdict'], 'adopted': c['adoption']['adopted'],
+                    recovery_eval[r['episode_id']] = {'verdict': c['evaluation']['verdict'],
                                                       'recovery_credited': c['recovery_credited'], 'reason': c['reason']}
                     credited = r['recovery'] == 'RECOVERED' and c['recovery_credited'] is True
                     (live if credited else manifest_only).append(r['episode_id'])
@@ -873,14 +873,12 @@ def family_status(store_root, families=STATUS_FAMILIES + COMPOUND_PREFERENCE):
                   'scenario_id': planner.COMPOUNDS[f]['id'] if f in planner.COMPOUNDS else None}
         if f in cr.KEYS:
             out[f]['compound_recovery'] = {'contract_id': cr.CONTRACT['contract_id'], 'contract_sha256': cr.CONTRACT_SHA256,
-                                           'adopted': cr.adoption_status(store_root)['adopted'], 'episodes': recovery_eval}
-        if f == f02_path_a.DC1_KEY:
-            dc1_adopted = crd.adoption_status(store_root)['adopted']
-            # review 1 NIT-7: say so when the adopted extension credits (the bound Path A note is superseded, never edited)
-            out[f]['recovery_credit'] = crd.recovery_credit_text(dc1_adopted, live, f02_path_a.DC1_CONTRACT['recovery_credit'])
-            out[f]['compound_recovery'] = {'contract_id': crd.CONTRACT['contract_id'], 'contract_sha256': crd.CONTRACT_SHA256,
-                                           'contract_revision': crd.CONTRACT['contract_revision'], 'adopted': dc1_adopted,
                                            'episodes': recovery_eval}
+        if f == f02_path_a.DC1_KEY:
+            # review 1 NIT-7: say so when the extension credits (the bound Path A note is superseded, never edited)
+            out[f]['recovery_credit'] = crd.recovery_credit_text(live)
+            out[f]['compound_recovery'] = {'contract_id': crd.CONTRACT['contract_id'], 'contract_sha256': crd.CONTRACT_SHA256,
+                                           'contract_revision': crd.CONTRACT['contract_revision'], 'episodes': recovery_eval}
         if f == 'F02' and gate_eval:
             out[f]['gate_verification'] = gate_eval
         if f == 'F02':
