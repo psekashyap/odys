@@ -112,7 +112,7 @@ def gate_driver_config(stage, root):
                             '-arena-image-digest', DIGEST, '-cluster-cpu-milli', '12000', '-cluster-memory-mib', '48128', '-cluster-pods', '165', '-trace-sink',
                             '-episode-load-profile-traffic'],
             'note': 'deploy_args = the L1 attempt-3 Gate-A world template (candidate generator SHA + image digest), episode id = this stage',
-            'evidence_root': d, 'gatea_tool': PKG + '/tools/bin/d8lv2-gatea', 'gatea_tool_sha256': hashlib.sha256(open(PKG + '/tools/bin/d8lv2-gatea', 'rb').read()).hexdigest(),
+            'evidence_root': d, 'gatea_tool': PKG + '/tools/bin/gatea-tool', 'gatea_tool_sha256': hashlib.sha256(open(PKG + '/tools/bin/gatea-tool', 'rb').read()).hexdigest(),
             'gatea_authority_sha256': None,  # filled with the SHA-256 of config/STAGES.json (the frozen diagnostic campaign plan, not an H27 authority)
             'family': x['family'], 'target_fact': fact,
             'image_repository': REPO, 'regime': WORLD['regime'], 'seed': WORLD['seed'],
@@ -162,7 +162,7 @@ def main():
         if x['kind'] != 'workload_control':  # qual driver v4 fields (the L1-a3 driver refuses unknown use by ignoring none of them: it never sees this config)
             q.update(target_kind=x['kind'], target_slot=x['slot'], target_container='arena-node', probe_mode=stages['gates'][g]['probe_mode'],
                      provider_opt_in=stages['gates'][g]['provider_opt_in_required'], operator_go='%s/plan/OPERATOR-GO-%s-A1.json' % (V3, g),
-                     d8lv3_tool=PKG + '/tools/bin/d8lv3-tool', d8lv3_tool_sha256=hashlib.sha256(open(PKG + '/tools/bin/d8lv3-tool', 'rb').read()).hexdigest(),
+                     d8lv3_tool=PKG + '/tools/bin/admit-tool', d8lv3_tool_sha256=hashlib.sha256(open(PKG + '/tools/bin/admit-tool', 'rb').read()).hexdigest(),
                      replacement_timeout_sec=x.get('replacement_timeout_sec', 180 if x['kind'] == 'kubernetes' else 0), pg_service=x.get('pg_service', ''), pg_dsn_env='ARENA_GATEA_PG_DSN' if x['kind'] == 'postgresql' else '')
         for k, v in (x.get('qual_extra') or {}).items():
             q[k] = v

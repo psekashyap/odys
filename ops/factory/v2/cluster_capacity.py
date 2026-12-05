@@ -2,7 +2,7 @@
 
 discover() is the ONE place the capacity comes from: the summed allocatable CPU, memory and pods of the cluster's Ready,
 schedulable nodes without a NoSchedule/NoExecute taint, read with a read-only kubectl. judge_authority() writes the world
-judge authority v2-target and the planner read: the in-repo judge template (its contracts, families and ladders) with its
+judge authority factory-target and the planner read: the in-repo judge template (its contracts, families and ladders) with its
 deployment block replaced by the discovered capacity. The template's own deployment (a historical 16-vCPU pilot host) is
 never used for a world.
 
@@ -15,8 +15,8 @@ import os
 
 from . import common
 
-TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'arena', 'cmd', 'v2-target',
-                        'testdata', 'lr-d4-p14.BAD_DEPLOY.LOW.json')
+TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'arena', 'cmd', 'factory-target',
+                        'testdata', 'bad-deploy-authority.json')
 PROFILE_NAME = 'kind-local'
 _BLOCKING_EFFECTS = ('NoSchedule', 'NoExecute')
 

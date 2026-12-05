@@ -1,7 +1,7 @@
 """DAY8-LIVE-02 campaign episode launcher v2 (DEF-015; DIAGNOSTIC/UNQUALIFIED). Generalizes the proven L2 launcher
 (l2_launch.py 1f7e61ae...): it runs as the runner's experiment process, so the guard monitors it from its first instant,
 and it deploys NOTHING itself.
-  1. identities: candidate arena-gate, the admission tool (d8lv3-tool, real candidate packages) and the stage targets;
+  1. identities: candidate arena-gate, the admission tool (admit-tool, real candidate packages) and the stage targets;
   2. the targets file names exactly the launch roots (actuator, service, slot, params);
   3. builds the receipt bundle: a FRESH 0700 directory inside this attempt's evidence root holding byte-identical copies
      of the pinned sealed Gate-A receipts (SHA-256 checked before and after the copy, 0400). Each receipt must be

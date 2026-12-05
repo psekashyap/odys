@@ -31,7 +31,7 @@ else:
 SCHEMA = common.schema('build-manifest')
 VERIFY_SCHEMA = common.schema('build-verification')
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
-EXECUTABLES = ('arena-gate', 'arena-ctl', 'd8lv3-tool', 'd8lv2-gatea', 'episode-inspect', 'v2-q01', 'v2-target', 'v2-stage-seal')
+EXECUTABLES = ('arena-gate', 'arena-ctl', 'admit-tool', 'gatea-tool', 'episode-inspect', 'quiescence-eval', 'factory-target', 'stage-seal')
 GUARDBRIDGE_GO = 'arena/internal/factory/guardbridge/guardbridge.go'
 TOOLCHAIN_GO = 'arena/internal/factory/d9live/toolchain.go'
 GUARD_PY = 'tools/guard/guard_v5_def010.py'

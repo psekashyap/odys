@@ -116,7 +116,7 @@ class BuildManifest(Tmp):
 
     def test_a_failed_build_writes_no_manifest(self):
         with self.assertRaises(bm.BuildRefused):
-            self.build(fail='v2-q01')
+            self.build(fail='quiescence-eval')
         self.assertFalse(os.path.exists(bm.paths(os.path.join(self.d, 'build'))['manifest']))
 
     def test_verification_refuses_a_missing_or_tampered_build(self):
