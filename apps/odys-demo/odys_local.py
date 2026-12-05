@@ -7,6 +7,7 @@
     odys local run <SCENARIO>|--all --execute --store DIR [--provider-opt-in NAME] [--kubectl PATH] [--modcache DIR] [--json]
     odys local down [--json]
     odys local rbac --policy FILE --policy-sha256 SHA256 [--json]
+    odys local prepare --store DIR [--operator NAME] [--json]
 
 `up` is your request for one bounded cluster named odys-local, with its own kubeconfig under the local home
 (ODYS_LOCAL_HOME, default ~/.local/state/odys/local). It asks no question and needs no approval record; it refuses
@@ -29,6 +30,12 @@ cluster, and nothing more (ops/factory/v2/connector/policy.py rbac_manifest): it
 the sha256 you pinned, a cluster that is not the one odys created, a reserved or absent namespace, an expired session and
 STOP. After applying it checks every granted verb (`kubectl auth can-i --as` the executor's service account) and a set of
 verbs that must be denied; any surplus or missing permission gives NOT_VERIFIED. It never enables the executor.
+
+`prepare` lists the operator's preparation for `run --execute` in order, each step DONE or still to do, with the existing
+command that does it (local_env.prepare: store, runtime image, release, the owner's release authorization, the owner's
+safety policy, the owner's first-launch record, the F04 decision naming this cluster, the faulty-image records). It does
+one thing itself: with --operator it initialises an absent or empty store (store init). It takes no owner decision.
+Exit 0 when every step is done, 5 otherwise.
 
 `status` also keeps four things apart (ops/factory/v2/cost_estimate.py): the configured caps of the session, the usage
 observed (run time only), an ESTIMATED cost (only with operator unit rates, --cost-rates FILE, odys.cost-rates.v1: an upper
@@ -86,7 +93,10 @@ def parser():
     rb.add_argument('--policy-sha256', required=True)
     st = sub.add_parser('status', allow_abbrev=False)
     st.add_argument('--cost-rates', help='operator unit rates (odys.cost-rates.v1) for an estimated cost; never a bill')
-    for p in (u, r, st, rb, sub.add_parser('down', allow_abbrev=False)):
+    pr = sub.add_parser('prepare', allow_abbrev=False)
+    pr.add_argument('--store')
+    pr.add_argument('--operator')
+    for p in (u, r, st, rb, pr, sub.add_parser('down', allow_abbrev=False)):
         p.add_argument('--json', action='store_true')
     return ap
 
@@ -131,6 +141,14 @@ def _human(cmd, out):
         bad = [c for c in out['checks'] if c['result'] != c['expect']]
         lines += ['  FAIL        can-i %s: %s, expected %s' % (' '.join(c['argv'][2:]), c['result'], c['expect']) for c in bad]
         lines.append('  checks      %d of %d as expected (granted verbs allowed, others denied)' % (len(out['checks']) - len(bad), len(out['checks'])))
+    elif cmd == 'prepare':
+        lines.append('Preparation for `odys local run --execute`, store %s (%s)' % (
+            out['store'], 'complete' if out['next'] is None else 'next: %s' % out['next']))
+        for s in out['steps']:
+            lines.append('  %-7s %-8s %-22s %s' % (s['state'], s['kind'], s['id'], s['detail']))
+            if s['command']:
+                lines.append('                                   do: %s' % s['command'])
+        lines.append('  %s' % out['note'])
     elif cmd == 'run' and out.get('runner'):
         lines.append('%s: %s through the Factory (%s), store %s%s' % (
             out['status'], 'bounded local execution' if out['authorize'] else 'plan only', out['runner'], out['store'],
@@ -204,7 +222,7 @@ def main(argv=None):
     except _Usage as e:
         return refuse('usage: %s (see `odys help`)' % e, 64)
     if not a.cmd:
-        return refuse('local needs one of: up, status, run, down, rbac', 64)
+        return refuse('local needs one of: up, status, run, down, rbac, prepare', 64)
     home = local_env.default_home()
     name = os.environ.get('ODYS_LOCAL_CLUSTER') or local_env.DEFAULT_NAME
     try:
@@ -249,6 +267,13 @@ def main(argv=None):
                 return refuse(str(e), 64)
             out = local_env.run(home, local_env.scenario_ids() if a.all else [a.scenario], name, seed=seed, reuse_seed=a.reuse_seed)
             code = local_env.EXIT_BLOCKED          # run plans and stops: it never reports an execution (local_env.run)
+        elif a.cmd == 'prepare':
+            if not a.store:
+                return refuse('prepare needs --store DIR (the operator store to prepare)', 64)
+            if a.operator is not None and not local_env.OPT_IN_NAME.match(a.operator):
+                return refuse('prepare: --operator needs an operator name', 64)
+            out = local_env.prepare(home, a.store, name, operator=a.operator)
+            code = local_env.EXIT_OK if out['next'] is None else local_env.EXIT_BLOCKED
         elif a.cmd == 'rbac':
             if not os.path.isfile(a.policy):
                 return refuse('rbac: --policy %s is not a file (the ADOPTED remediation policy)' % a.policy, 64)

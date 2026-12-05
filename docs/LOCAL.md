@@ -288,7 +288,13 @@ runner and the cluster. It has not yet run on a real system.
 
 ### What the operator prepares once
 
-None of this is done for you yet; each step is an existing public command or a decision only the owner takes.
+`./odys local prepare` lists these steps for the store in use, in order, each `DONE` or still to do, with the exact
+command that does it; `--json` gives the same as one document (exit 0 when every step is done, 5 otherwise). Its kinds
+are `ADMIN` (a command), `LIVE` (needs the real host or cluster) and `DECISION` (only the owner takes it). The one step it
+does itself is the administrative `store init`, and only when you pass `--operator NAME` and the store directory is
+absent or empty; it writes no authorization, policy, first-launch record, decision or verification record. It also names
+the two scenario-specific owner steps: the F04 bounded-lock decision, which must name this cluster's context and
+kube-system UID (the value is printed), and the faulty-image records of F06 / IC-1 (`ops/factory/v2/f06_image_verify.py`).
 
 1. The runtime image: `python3 -I -B ops/factory/v2/cli.py setup image-build --gomod <module cache>`, then
    `./odys local up --topology factory --runtime-image sha256:<ID>`.

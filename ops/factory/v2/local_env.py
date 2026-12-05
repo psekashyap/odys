@@ -1464,6 +1464,132 @@ def verify_plan(plan_path):
     return why
 
 
+PREPARE_SCHEMA = 'odys.local.prepare.v1'
+# The operator's preparation, in order. ADMIN: administrative, done by a command; LIVE: needs the real host or cluster;
+# DECISION: only the owner takes it, with the existing command that records it.
+PREPARE_STEPS = ('store', 'runtime_image', 'release_candidate', 'release_authorization', 'safety_policy', 'first_launch',
+                 'f04_decision', 'f06_images')
+_CLI = 'python3 -I -B ops/factory/v2/cli.py'
+
+
+def prepare(home, store, name=DEFAULT_NAME, operator=None, now=None):
+    """The operator's preparation for `run --execute`, as one ordered account made by the checks that already exist:
+    store.problems / store.init, the session record, release_proof.verify (candidate and installed binaries),
+    catalog.release_auth_expiry, catalog.adopted_policy, host_capacity (calibration or first-world record),
+    f04_governance (through _f04_lane_problems) and planner.f06_problems (through _f06_record_problems). The only thing
+    it does is the administrative `store init`, and only with an explicit operator name and on an absent or empty directory
+    (store.init refuses anything else). It never writes an approval, policy, bootstrap, decision or verification record: each of those is the owner's
+    act or a live step, given here as the command that makes it."""
+    from . import f04_governance, host_capacity, release_proof, store as store_mod
+    now = time.time() if now is None else now
+    store = os.path.abspath(store)
+    steps, applied = [], []
+
+    def add(sid, kind, ok, detail, command, state=None):
+        st = state or ('DONE' if ok else 'TODO')
+        steps.append({'id': sid, 'kind': kind, 'state': st, 'detail': detail, 'command': None if st == 'DONE' else command})
+
+    q = shlex.quote
+    # 1. the operator store (ADMIN; the only step applied here)
+    init_cmd = '%s store init --operator <you> %s' % (_CLI, q(store))
+    why = store_mod.problems(store)
+    if not why:
+        add('store', 'ADMIN', True, 'a valid operator store', init_cmd)
+    elif operator:
+        try:
+            store_mod.init(store, operator)
+            applied.append('store')
+            add('store', 'ADMIN', False, 'initialised for operator %s (store init)' % operator, init_cmd, state='APPLIED')
+        except (store_mod.StoreRefused, OSError) as e:
+            add('store', 'ADMIN', False, 'store init refused: %s' % e, init_cmd)
+    else:
+        add('store', 'ADMIN', False, '%s (`prepare --operator NAME` initialises an absent or empty directory)' % '; '.join(why),
+            init_cmd)
+    store_ok = not store_mod.problems(store)
+    # 2. the runtime image and the Factory-topology cluster (LIVE)
+    rec, _ = latest_session(home, name)
+    img = (rec or {}).get('runtime_image') or {}
+    sp = session_problems(rec, name, now) if rec else ['no local cluster session']
+    ok = bool(rec) and not sp and rec.get('topology') == TOPOLOGY_FACTORY and bool(img.get('digest'))
+    add('runtime_image', 'LIVE', ok, ('Factory-topology session of %s with runtime image %s' % (name, img.get('digest'))) if ok else
+        '; '.join(sp) if sp else 'the session is the one-node profile, not the Factory topology',
+        '%s setup image-build --gomod <module cache>; then `./odys local down` and `./odys local up --topology factory '
+        '--runtime-image sha256:<ID>`' % _CLI)
+    # 3. the executor release: its candidate and installed binaries, by the release verification itself (ADMIN)
+    cand_path = os.path.join(store, 'releases', 'CANDIDATE.json')
+    try:
+        cand, csha = catalog.installed(store)
+    except (OSError, ValueError):
+        cand, csha = None, None
+    rel_cmd = ('%s release candidate <work> --release-id <id> --prepared-by <you> --out <candidate>; its binaries under '
+               '~/factory-release/<id>/bin; the candidate copied byte-identical to %s' % (_CLI, q(cand_path)))
+    if not cand:
+        add('release_candidate', 'ADMIN', False, 'no release candidate in the store', rel_cmd)
+    else:
+        bin_dir = os.path.expanduser('~/factory-release/%s/bin' % cand.get('release_id'))
+        try:
+            checks = [c for c in release_proof.verify(cand_path, bin_dir=bin_dir, now=now)['checks']
+                      if c['id'] in ('candidate', 'installed_executables')]
+        except Exception as e:   # noqa: BLE001 - an unverifiable release is not prepared
+            checks = [{'id': 'verify', 'status': 'FAILED', 'detail': '%s: %s' % (type(e).__name__, e)}]
+        add('release_candidate', 'ADMIN', bool(checks) and all(c['status'] == 'VERIFIED' for c in checks),
+            'release %s, binaries %s: %s' % (cand.get('release_id'), bin_dir, '; '.join(
+                '%s %s (%s)' % (c['id'], c['status'], c['detail']) for c in checks)), rel_cmd)
+    # 4. the owner's FACTORY_LAB release authorization of exactly this candidate (DECISION)
+    rx = catalog.release_auth_expiry(store, cand, csha, now) if cand else None
+    add('release_authorization', 'DECISION', rx is not None,
+        ('a human FACTORY_LAB authorization of this candidate until %s' % _iso(rx)) if rx is not None else
+        'no unexpired human FACTORY_LAB authorization of the installed candidate',
+        '%s release lab-authorize %s --environment <environment.json of this cluster> --store %s --operator <you> '
+        '--expires-at <YYYY-MM-DDTHH:MM:SSZ> --acknowledge %s --i-am-the-human-operator' % (
+            _CLI, q(cand_path), q(store), q(release_proof.LAB_ACK)))
+    # 5. the owner's adopted safety policy (DECISION; the Factory re-verifies it against the cluster before each episode)
+    pol = catalog.adopted_policy(store) if store_ok else None
+    add('safety_policy', 'DECISION', bool(pol), ('adopted policy %s (the Factory re-verifies it against the cluster before each episode)' % os.path.basename(pol)) if pol else 'no ADOPTED safety policy',
+        '%s store propose-policy --environment <environment.json> --mem-total-gib <N> %s; then the owner places a read-only GO '
+        'and runs %s store adopt-policy --candidate <candidate> --go approved/<GO>.json %s' % (_CLI, q(store), _CLI, q(store)))
+    # 6. the first launch: a capacity calibration, or the owner's first-world record (DECISION)
+    done, detail = False, 'no capacity calibration and no first-world record in force'
+    try:
+        cal = host_capacity.effective_calibration(store) if store_ok else None
+        if cal and cal.get('records'):
+            done, detail = True, 'a capacity calibration from a valid episode'
+        elif pol:
+            b, bwhy = host_capacity.load_bootstrap(store, common.read_json(pol), now)
+            done, detail = (True, 'first-world record %s in force' % os.path.basename(b['path'])) if b else (False, bwhy)
+    except Exception as e:   # noqa: BLE001 - an unreadable record is not a prepared launch
+        detail = '%s: %s' % (type(e).__name__, e)
+    add('first_launch', 'DECISION', done, detail,
+        'cd ops/factory && python3 -B -m v2.host_capacity bootstrap --store %s --policy <adopted policy> --operator <you> '
+        '--services-max <N> --i-state %s' % (q(store), q(host_capacity.BOOTSTRAP_STATEMENT)))
+    # 7. F04: the owner's bounded-lock decision naming THIS cluster, its review and adoption (DECISION)
+    uid = _owned_uid(home, name)
+    try:
+        fwhy = _f04_lane_problems(store, home, name) if store_ok else ['no valid store']
+    except Exception as e:   # noqa: BLE001
+        fwhy = ['%s: %s' % (type(e).__name__, e)]
+    token = f04_governance.cluster_token('kind-%s' % name, uid) if uid else None
+    add('f04_decision', 'DECISION', not fwhy,
+        'the F04 lift binds this cluster' if not fwhy else '%s%s' % (
+            ('the decision must name %s; ' % token) if token else 'no local cluster recorded yet; ', '; '.join(fwhy)),
+        'the owner writes the F04 decision exactly as f04_governance.TEMPLATE (f04_governance.decision_text) with the cluster '
+        '%s, then the existing lift steps: independent review and adoption (no public command drafts it; the private '
+        'operator script 30 does so only for kind-odys-factory)' % (token or 'kind-<name> (kube-system uid <UID>)'))
+    # 8. F06 / IC-1: the faulty image built, loaded and verified on every node (LIVE)
+    good = '%s@%s' % (img.get('repository'), img.get('digest')) if img.get('digest') else None
+    fp = _f06_record_problems(store, home, name)
+    add('f06_images', 'LIVE', not fp, 'IMAGE-VERIFY and NODES-VERIFY verify for this release and image' if not fp else '; '.join(fp),
+        'build arena/Dockerfile.bad-deploy-v1 and load it onto every node, then python3 -I -B ops/factory/v2/f06_image_verify.py '
+        'images --store %s --good-image %s --bad-tag <tag> and python3 -I -B ops/factory/v2/f06_image_verify.py nodes --store %s '
+        '--context kind-%s --kubeconfig %s' % (q(store), q(good or '<repo>@sha256:<ID>'), q(store), name,
+                                               q(home_paths(home)['kubeconfig'])))
+    nxt = next((s['id'] for s in steps if s['state'] not in ('DONE', 'APPLIED')), None)   # APPLIED: done by this call
+    return {'schema': PREPARE_SCHEMA, 'store': store, 'home': home, 'cluster': name, 'steps': steps, 'next': nxt, 'applied': applied,
+            'note': 'prepare applies only `store init`, and only with --operator; every DECISION is the owner\'s, with the command '
+                    'shown. F02, DC-1v2 and the versioned compounds also wait for the public release binding, the provider '
+                    'scenarios for --provider-opt-in at run time (docs/SCENARIOS.md).'}
+
+
 def down(home, name=DEFAULT_NAME, sh=None, lab_cls=LocalLab):
     """Delete the local cluster. Works after the session expired and under STOP: removing what this tool owns is always
     allowed. Ownership is verified first (lab_env.Lab.teardown: ledger UID, loopback, no experiment namespace)."""

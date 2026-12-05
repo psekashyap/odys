@@ -2739,5 +2739,130 @@ class BadImageVerifier(LocalBase):
             self.assertIn(rx, str(cm.exception))
 
 
+class Prepare(LocalFactoryBase):
+    """Part F: `odys local prepare` is one ordered account of the operator's preparation, made by the checks that already
+    exist (store.problems, the session record, release_proof.verify, catalog.release_auth_expiry, catalog.adopted_policy,
+    host_capacity, f04_governance, planner.f06_problems). It applies only the administrative store init, and only with an
+    explicit operator name; every owner decision stays a command the owner runs."""
+
+    def prepare(self, store=None, **kw):
+        kw.setdefault('now', NOW + 5)
+        return le.prepare(self.home, store or self.store, **kw)
+
+    def step(self, out, sid):
+        return next(s for s in out['steps'] if s['id'] == sid)
+
+    def approved_files(self, store=None):
+        return sorted(os.listdir(os.path.join(store or self.store, 'approved')))
+
+    def test_the_steps_come_in_order_and_each_is_admin_live_or_an_owner_decision(self):
+        out = self.prepare()
+        self.assertEqual([s['id'] for s in out['steps']], list(le.PREPARE_STEPS))
+        for s in out['steps']:
+            self.assertIn(s['kind'], ('ADMIN', 'LIVE', 'DECISION'))
+            self.assertIn(s['state'], ('DONE', 'TODO', 'APPLIED'))
+            if s['state'] != 'DONE':
+                self.assertTrue(s['command'], s)
+        self.assertEqual(out['next'], next(s['id'] for s in out['steps'] if s['state'] != 'DONE'))
+        new = le.prepare(self.home, os.path.join(self.d, 'fresh-store'), operator='synthetic-operator', now=NOW + 5)
+        self.assertEqual((new['steps'][0]['state'], new['next']), ('APPLIED', 'release_candidate'), 'the step just done is not next')
+
+    def test_a_new_store_is_initialised_only_with_an_explicit_operator_and_never_over_records(self):
+        new = os.path.join(self.d, 'new-store')
+        out = self.prepare(new)
+        self.assertEqual(self.step(out, 'store')['state'], 'TODO')
+        self.assertFalse(os.path.lexists(new))
+        out = self.prepare(new, operator='synthetic-operator')
+        self.assertEqual(self.step(out, 'store')['state'], 'APPLIED')
+        self.assertEqual(store_mod.problems(new), [])
+        self.assertEqual(self.step(self.prepare(new, operator='synthetic-operator'), 'store')['state'], 'DONE')
+        busy = os.path.join(self.d, 'busy')
+        os.makedirs(busy, mode=0o700)
+        common.write_once(os.path.join(busy, 'something'), {'x': 1})
+        out = self.prepare(busy, operator='synthetic-operator')
+        self.assertEqual(self.step(out, 'store')['state'], 'TODO')
+        self.assertIn('not an empty directory', self.step(out, 'store')['detail'])
+        self.assertEqual(os.listdir(busy), ['something'])
+
+    def test_it_takes_no_owner_decision_and_writes_nothing_into_an_existing_store(self):
+        before = sorted(os.path.relpath(os.path.join(r, f), self.store) for r, _, fs in os.walk(self.store) for f in fs)
+        out = self.prepare(operator='synthetic-operator')
+        after = sorted(os.path.relpath(os.path.join(r, f), self.store) for r, _, fs in os.walk(self.store) for f in fs)
+        self.assertEqual(before, after)
+        for s in out['steps']:
+            if s['kind'] == 'DECISION':
+                self.assertNotEqual(s['state'], 'APPLIED', s)
+        self.assertEqual(out['applied'], [])
+
+    def test_the_release_step_reuses_release_verification_of_the_installed_binaries(self):
+        s = self.step(self.prepare(), 'release_candidate')
+        self.assertEqual(s['state'], 'TODO')
+        self.assertIn('installed_executables', s['detail'])
+        self.assertIn(os.path.expanduser('~/factory-release/r1/bin'), s['detail'])
+
+    def test_the_release_authorization_counts_only_an_unexpired_human_authorization_of_this_candidate(self):
+        self.assertEqual(self.step(self.prepare(), 'release_authorization')['state'], 'TODO')   # the fixture is no authorization
+        csha = common.sha256_file(os.path.join(self.store, 'releases', 'CANDIDATE.json'))
+        rec = {'operator_is_human': True, 'release': {'candidate_sha256': csha}, 'expires_at': '2030-01-01T00:00:00Z'}
+        common.write_once(os.path.join(self.store, 'approved', 'LAB-RELEASE-r1-2.json'), rec, mode=0o444)
+        self.assertEqual(self.step(self.prepare(), 'release_authorization')['state'], 'DONE')
+        self.assertEqual(self.step(self.prepare(now=catalog._epoch('2030-01-01T00:00:00Z')), 'release_authorization')['state'], 'TODO')
+        other = dict(rec, release={'candidate_sha256': 'f' * 64})
+        os.chmod(os.path.join(self.store, 'approved', 'LAB-RELEASE-r1-2.json'), 0o600)
+        os.unlink(os.path.join(self.store, 'approved', 'LAB-RELEASE-r1-2.json'))
+        common.write_once(os.path.join(self.store, 'approved', 'LAB-RELEASE-r1-3.json'), other, mode=0o444)
+        self.assertEqual(self.step(self.prepare(), 'release_authorization')['state'], 'TODO')
+        self.assertEqual(self.step(self.prepare(), 'release_authorization')['kind'], 'DECISION')
+
+    def test_the_first_launch_is_the_owner_statement_printed_verbatim_and_never_made(self):
+        from v2 import host_capacity
+        s = self.step(self.prepare(), 'first_launch')
+        self.assertEqual((s['kind'], s['state']), ('DECISION', 'TODO'))
+        self.assertIn(host_capacity.BOOTSTRAP_STATEMENT, s['command'])
+        self.assertFalse(os.listdir(os.path.join(self.store, 'capacity')) if os.path.isdir(os.path.join(self.store, 'capacity')) else [])
+
+    def test_the_runtime_image_step_is_done_by_the_factory_topology_session_and_not_by_the_one_node_profile(self):
+        self.assertEqual(self.step(self.prepare(), 'runtime_image')['state'], 'DONE')
+        self.assertIn(DIGEST, self.step(self.prepare(), 'runtime_image')['detail'])
+        other = os.path.join(self.d, 'home2')
+        out = le.prepare(other, self.store, now=NOW + 5)
+        self.assertEqual(self.step(out, 'runtime_image')['state'], 'TODO')
+        self.assertIn('--topology factory', self.step(out, 'runtime_image')['command'])
+        self.assertEqual(le.up(other, sh=FakeHost(), now=NOW, which=all_tools, statvfs=lambda p: Disk(40))['status'], 'UP')
+        s = self.step(le.prepare(other, self.store, now=NOW + 5), 'runtime_image')
+        self.assertEqual(s['state'], 'TODO')
+        self.assertIn('one-node profile', s['detail'])
+
+    def test_the_f04_step_names_this_owned_cluster_and_its_uid_for_the_owner_decision(self):
+        from v2 import f04_governance
+        uid = le._owned_uid(self.home, 'odys-local')
+        self.assertTrue(uid)
+        s = self.step(self.prepare(), 'f04_decision')
+        self.assertEqual((s['kind'], s['state']), ('DECISION', 'TODO'))
+        self.assertIn(f04_governance.cluster_token('kind-odys-local', uid), s['detail'])
+
+    def test_the_f06_step_is_live_and_waits_for_real_verification_records(self):
+        s = self.step(self.prepare(), 'f06_images')
+        self.assertEqual((s['kind'], s['state']), ('LIVE', 'TODO'))
+        self.assertIn('f06_image_verify.py', s['command'])
+        self.assertIn('no verified bad-deploy image', s['detail'])
+
+    def test_the_odys_local_tool_routes_prepare_with_its_store(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('odys_local_t', os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.dirname(HERE)))), 'apps', 'odys-demo', 'odys_local.py'))
+        ol = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ol)
+        buf = io.StringIO()
+        with mock.patch.dict(os.environ, {'ODYS_LOCAL_HOME': self.home}), mock.patch.object(sys, 'stdout', buf):
+            code = ol.main(['prepare', '--store', self.store, '--json'])
+        out = json.loads(buf.getvalue())
+        self.assertEqual((code, out['schema'], out['store']), (le.EXIT_BLOCKED, le.PREPARE_SCHEMA, os.path.abspath(self.store)))
+        with mock.patch.object(sys, 'stdout', io.StringIO()):
+            self.assertEqual(ol.main(['prepare', '--json']), 64)
+            self.assertEqual(ol.main(['prepare', '--store', os.path.join(self.d, 'x'), '--operator', 'Not A Name', '--json']), 64)
+        self.assertFalse(os.path.lexists(os.path.join(self.d, 'x')))
+
+
 if __name__ == '__main__':
     unittest.main()

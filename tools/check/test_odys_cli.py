@@ -162,6 +162,33 @@ class Cli(unittest.TestCase):
                     self.assertIn('odys-local', out)
         self.assertEqual([c for c in self.shim_calls() if not c.startswith('docker info')], [], 'no other cluster name reaches kind or kubectl')
 
+    def test_local_prepare_lists_the_preparation_initialises_only_an_empty_store_and_decides_nothing(self):
+        """`odys local prepare` on the store in use: one ordered account of what the operator still has to do (local_env.prepare),
+        with the only automated step, store init, taken only with --operator; it never contacts a cluster or takes a decision."""
+        rc, out = self.odys('local', 'prepare', '--json')
+        doc = json.loads(out)
+        self.assertEqual((rc, doc['store'], doc['next'], doc['applied']), (5, self.store, 'store', []), out)
+        self.assertFalse(os.path.lexists(self.store))
+        rc, out = self.odys('local', 'prepare', '--operator', 'synthetic-operator', '--json')
+        doc = json.loads(out)
+        self.assertEqual((rc, doc['applied'], doc['steps'][0]['state']), (5, ['store'], 'APPLIED'), out)
+        before = self.listing()
+        rc, out = self.odys('local', 'prepare', '--operator', 'synthetic-operator', '--json')
+        self.assertEqual((rc, json.loads(out)['applied']), (5, []), out)
+        self.assertEqual(self.listing(), before)
+        rc, out = self.odys('local', 'prepare')
+        self.assertIn('DECISION release_authorization', out)
+        for args in (['local', 'prepare', '--operator', 'Not A Name'], ['local', 'prepare', '--store', '/tmp/x'],
+                     ['local', 'prepare', '--authorize'], ['local', 'prepare', 'extra']):
+            with self.subTest(' '.join(args)):
+                self.assertEqual(self.odys(*args)[0], 64)
+        self.assertIn('local prepare: --operator needs an operator name', self.odys('local', 'prepare', '--operator', 'Not A Name')[1])
+        rc, out = self.odys('local', 'prepare', '--operator', 'synthetic-operator', env=dict(self.env, ODYS_FACTORY_STORE=os.path.join(self.d, 's2'),
+                                                                                          HOLD_FILES=self.store + '/STORE.json'))
+        self.assertEqual(rc, 9, out)
+        self.assertFalse(os.path.lexists(os.path.join(self.d, 's2')))
+        self.assertEqual([c for c in self.shim_calls() if not c.startswith('docker info')], [])
+
     def test_local_run_execute_takes_only_its_own_options(self):
         """`odys local run S` plans; `odys local run S --execute` (or `--all --execute`) is the explicit request for the bounded
         local execution through the Factory's own runner (local_env.execute -> cli.py factory --local-home -> run_family) on the

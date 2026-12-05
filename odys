@@ -51,6 +51,10 @@
 #                                  2 refused, 3 an episode failed, 130 interrupted. Remediation stays off (LIVE_CLOSED)
 #   odys local down [--json]
 #   odys local rbac --policy FILE --policy-sha256 SHA256 [--json]
+#   odys local prepare [--operator NAME] [--json]
+#                                  the operator's preparation for `local run --execute` on the store in use, in order: each
+#                                  step DONE or to do, with the existing command that does it. With --operator it initialises
+#                                  an absent or empty store (store init) and nothing else; it takes no owner decision.
 #                                  the LOCAL development environment: one disposable kind cluster that odys creates, owns
 #                                  and bounds (odys-local; CPU, memory and pod caps; its own kubeconfig under
 #                                  ODYS_LOCAL_HOME, never ~/.kube/config). `up` is your request for it: it needs Docker, kind
@@ -314,7 +318,17 @@ case "$cmd" in
             gave "$o" && die "local run: $o goes with --execute (the bounded execution through the Factory)"
           done
         fi ;;
-      *) die "local needs one of: up, status, run, down, rbac" ;;
+      prepare)
+        # the operator's preparation for `run --execute` on the store in use (local_env.prepare): it lists each step and
+        # applies only `store init`, and only with --operator, on an absent or empty store
+        take "local prepare" --operator:val --json -- "$@"
+        for i in "${!ARGS[@]}"; do
+          if [ "${ARGS[$i]}" = --operator ]; then
+            [[ "${ARGS[$((i + 1))]}" =~ ^[a-z][a-z0-9._-]{0,63}$ ]] || die "local prepare: --operator needs an operator name"
+          fi
+        done
+        ARGS+=(--store "$STORE") ;;
+      *) die "local needs one of: up, status, run, down, rbac, prepare" ;;
     esac
     # the local home holds the kubeconfig and the ledger of the local cluster: never inside a store, a checkout or recorded outputs
     xdg=${XDG_STATE_HOME:-$HOME/.local/state}
@@ -324,6 +338,7 @@ case "$cmd" in
     # read-only, plan, or remove what odys owns. Not under the watchdog: a cluster creation that is stopped half-way leaves what `up` would
     # otherwise roll back.
     case "$sub" in up | rbac) no_hold ;; esac
+    if [ "$sub" = prepare ] && gave --operator; then no_hold; fi   # it may create the store: not under a hold
     if [ "$sub" = run ] && gave --execute; then no_hold; fi     # an execution changes the cluster: not under a hold
     if [ "$sub" = run ]; then exec "$PY" -I -B "$DEMO/odys_local.py" run ${scen[@]+"${scen[@]}"} ${ARGS[@]+"${ARGS[@]}"}; fi
     exec "$PY" -I -B "$DEMO/odys_local.py" "$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
