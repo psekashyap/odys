@@ -28,7 +28,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-from v2 import campaign as cm, common, executor_config as ec, factory_cli as fc, planner as pl  # noqa: E402
+from v2 import common, executor_config as ec, factory_cli as fc, planner as pl  # noqa: E402
 from v2.evaluator import compound_recovery as cr, compound_recovery_dc1 as crd, seal as sm  # noqa: E402
 from v2.rules import f02_path_a as A  # noqa: E402
 import test_v2_compound_recovery_eval as r2t  # noqa: E402  (r2's own fixture helpers, reused read-only)
@@ -558,27 +558,6 @@ class Wiring(Base):
     def test_scenario_identity_routes_to_dc1v2(self):
         self.assertEqual(fc.scenario_identity({'experiment_id': self.EID, 'steps': [{}, {}]}), 'DC-1v2')
 
-    def test_campaign_classify_dc1v2_needs_pass_and_adoption(self):
-        store = os.path.join(self.root, 'store')
-        rec, _ = self.store_run(store, 'ep-d1')
-        res, why, _ = cm.classify(rec, store)
-        self.assertEqual(res, 'INCONCLUSIVE')
-        self.assertTrue(any('not credited' in w for w in why), why)
-        self.assertIn('not adopted', ' '.join(why))
-        self.assertEqual(cm.classify(rec)[0], 'INCONCLUSIVE', 'no store: adoption fails closed')
-        adopt(store)
-        res, why, unsafe = cm.classify(rec, store)
-        self.assertEqual((res, unsafe), ('PASS', False))
-        self.assertEqual(len(why), 1)
-        self.assertIn('DC-1v2 recovery recovery credited under %s r2' % crd.CONTRACT['contract_id'], why[0])
-        self.assertEqual(cm.classify(dict(rec, verdict=dict(rec['verdict'], recovery='NOT_RECOVERED')), store)[0], 'INCONCLUSIVE',
-                         'the aggregate recovery is still required')
-        nogate, _ = self.store_run(store, 'ep-d2', 'dc1v2_neg_gate_absent')
-        self.assertEqual(cm.classify(nogate, store)[0], 'INCONCLUSIVE')
-        r2t.adopt(store)
-        os.remove(os.path.join(store, crd.ADOPTION_PATH))
-        self.assertEqual(cm.classify(rec, store)[0], 'INCONCLUSIVE', 'the r2 adoption never credits DC-1 v2')
-
     def test_family_status_dc1v2_needs_pass_and_adoption(self):
         store = os.path.join(self.root, 'store')
         _, ep_ok = self.store_run(store, 'ep-d1')
@@ -713,15 +692,6 @@ class Review1(Base):
                         st['recovery_credit'])
         self.assertIn(ep, st['recovery_credit'])
         self.assertEqual(st['compound_recovery']['contract_revision'], 'r2')
-        self.assertIn('credited under', ' '.join(cm.classify(rec, store)[1]))
-        # adopted but not credited: the stale "a new evaluator revision ... is required" note is not printed
-        bad = dict(rec, verdict=dict(rec['verdict'], recovery='NOT_RECOVERED'))
-        res, why, _ = cm.classify(bad, store)
-        self.assertEqual(res, 'INCONCLUSIVE')
-        self.assertNotIn('a new evaluator revision', ' '.join(why))
-        self.assertIn('not credited by %s r2' % crd.CONTRACT['contract_id'], ' '.join(why))
-        os.remove(os.path.join(store, crd.ADOPTION_PATH))
-        self.assertIn('a new evaluator revision', ' '.join(cm.classify(bad, store)[1]), 'not adopted: the Path A note stands')
 
 
 class FixtureProvenance(unittest.TestCase):

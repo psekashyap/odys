@@ -14,7 +14,7 @@ FACTORY = os.path.dirname(os.path.dirname(HERE))
 REPO = os.path.dirname(os.path.dirname(FACTORY))
 sys.path.insert(0, FACTORY)
 
-from v2 import common, contract_builder as cb, executor_config as ec, planner as pl  # noqa: E402
+from v2 import common, executor_config as ec, planner as pl  # noqa: E402
 from v2.rules import f02_bootstrap as B, f02_mta1 as F02, lift  # noqa: E402
 
 ARENA = os.path.join(REPO, 'arena')
@@ -40,11 +40,6 @@ def adopt(d, conditions=(), decision_line=B.DECISION_LINE, review_names_amendmen
     return lift.adopt(dr, review, d + '/approved')
 
 
-def obs(i, amp, breaching=0, regime='small_sparse', prov='MEASURED'):
-    return {'id': i, 'actuator': F02.ACTUATOR, 'stage': 'E2', 'regime': regime, 'amp': cb.num(amp, prov, 'test'),
-            'breaching_ticks': breaching, 'ratios': {}}
-
-
 class TestRule(unittest.TestCase):
     def test_rule_is_the_dossier_scope(self):
         r = B.RULE
@@ -65,17 +60,6 @@ class TestRule(unittest.TestCase):
 
 
 class TestActivation(unittest.TestCase):
-    def test_no_lift_is_inert(self):
-        with tempfile.TemporaryDirectory() as d:
-            st = B.status(d, d + '/approved')
-            self.assertEqual(st['state'], B.INERT)
-            self.assertIn('no adoption record', st['problems'][0])
-            with self.assertRaises(B.LaneRefused):
-                B.screen(d, d + '/approved')
-            with self.assertRaises(B.LaneRefused):
-                B.record(d, d + '/approved', obs('e1', 1.0))
-            self.assertFalse(os.path.isdir(os.path.join(d, 'registry')), 'nothing written while inert')
-
     def test_lift_without_the_amendment_is_inert(self):
         with tempfile.TemporaryDirectory() as d:
             adopt(d)
@@ -83,111 +67,6 @@ class TestActivation(unittest.TestCase):
             st = B.status(d, d + '/approved')
             self.assertEqual(st['state'], B.INERT)
             self.assertIn('did not adopt the amendment', st['problems'][0])
-
-    def test_decision_review_and_module_bytes_are_required(self):
-        with tempfile.TemporaryDirectory() as d:
-            adopt(d, conditions=[B.condition()], decision_line='ADOPT-AMENDMENT: something else')
-            self.assertTrue(any('exact line' in x for x in B.activation(d + '/approved')))
-        with tempfile.TemporaryDirectory() as d:
-            adopt(d, conditions=[B.condition()], review_names_amendment=False)
-            self.assertTrue(any('review does not name' in x for x in B.activation(d + '/approved')))
-        with tempfile.TemporaryDirectory() as d:
-            adopt(d, conditions=[dict(B.condition(), rule_sha256='0' * 64)])
-            self.assertTrue(any('new review and decision' in x for x in B.activation(d + '/approved')))
-        with tempfile.TemporaryDirectory() as d:
-            adopt(d, conditions=[B.condition()])
-            self.assertEqual(B.activation(d + '/approved'), [])
-            other = put(d + '/edited.py', '# edited amendment bytes\n')
-            self.assertTrue(any('reviewed bytes' in x for x in B.activation(d + '/approved', module_path=other)))
-            os.chmod(d + '/in/DECISION.md', 0o644)
-            put(d + '/in/DECISION.md', 'changed\n')
-            self.assertEqual(B.status(d, d + '/approved')['state'], B.INERT, 'a changed decision voids the lift')
-
-
-class TestLane(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.d = self.tmp.name
-        self.ap = self.d + '/approved'
-        adopt(self.d, conditions=[B.condition()])
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def test_open_lane_screen_is_canonical_and_bounded(self):
-        st = B.status(self.d, self.ap)
-        self.assertEqual((st['state'], st['used'], st['remaining']), (B.OPEN, 0, 5))
-        s, basis = B.screen(self.d, self.ap)
-        self.assertEqual(s, {'metric': 'internal_http_rps', 'amplification': 6.43, 'stress': 1.25, 'ceiling_rps': 300.0})
-        self.assertEqual(ec.encode(s), ec.encode(B.screen(self.d, self.ap)[0]), 'byte-stable')
-        self.assertEqual(ec.encode(s), b'{"amplification":6.43,"ceiling_rps":300.0,"metric":"internal_http_rps","stress":1.25}')
-        self.assertIn('BOOTSTRAP 1/5', basis)
-
-    def test_screen_bounds_refuse(self):
-        good = {'amplification': 6.43, 'stress': 1.25, 'ceiling_rps': 300.0}
-        self.assertEqual(B.check_screen(good, 6.43)['amplification'], 6.43)
-        for bad in ({'stress': 1.2}, {'stress': 0.9}, {'ceiling_rps': 301.0}, {'ceiling_rps': 0}, {'amplification': 6.42},
-                    {'amplification': 0.5}, {'amplification': 1001.0}, {'amplification': True}):
-            with self.assertRaises(B.LaneRefused, msg=bad):
-                B.check_screen(dict(good, **bad), 6.43)
-        with self.assertRaises(B.LaneRefused):
-            B.check_screen({'amplification': 6.43, 'stress': 1.25}, 6.43)   # missing ceiling: refused, never defaulted
-
-    def test_five_clean_episodes_close_the_lane_and_the_ordinary_rule_derives(self):
-        for i, a in enumerate((1.0, 1.9, 6.43, 1.2, 1.04), 1):
-            st = B.record(self.d, self.ap, obs('ep-%d' % i, a))
-            self.assertFalse(st['void'])
-            self.assertEqual(st['used'], i)
-        self.assertEqual(st['state'], B.CLOSED)
-        with self.assertRaises(B.LaneRefused):
-            B.record(self.d, self.ap, obs('ep-6', 1.0))
-        s, basis = B.screen(self.d, self.ap)
-        self.assertEqual((s['amplification'], s['stress'], s['ceiling_rps']), (6.43, 1.25, 300.0))
-        self.assertTrue(basis.startswith('DERIVED n=5'), basis)
-        files = sorted(os.listdir(os.path.join(self.d, 'registry', 'f02-mta1', 'bootstrap')))
-        self.assertEqual(len(files), 5)
-        self.assertTrue(all(os.stat(os.path.join(self.d, 'registry', 'f02-mta1', 'bootstrap', f)).st_mode & 0o777 == 0o444 for f in files))
-
-    def _assert_void(self):
-        st = B.status(self.d, self.ap)
-        self.assertEqual(st['state'], B.VOID)
-        self.assertEqual(len(F02.voids(self.d)), 1)
-        c = F02.admission_causes({'step_id': 'a'}, {'prediction': {}}, store=self.d)
-        self.assertEqual(c[0][0], 'AUTHORIZATION_REQUIRED', 'the hold is re-imposed')
-        with self.assertRaises(B.LaneRefused):
-            B.screen(self.d, self.ap)
-        with self.assertRaises(B.LaneRefused):
-            B.record(self.d, self.ap, obs('ep-next', 1.0))
-
-    def test_amp_above_the_floor_voids(self):
-        B.record(self.d, self.ap, obs('ep-1', 2.0))
-        st = B.record(self.d, self.ap, obs('ep-2', 6.44))
-        self.assertTrue(st['void'] and st['void_record'])
-        self._assert_void()
-
-    def test_breaching_tick_voids(self):
-        st = B.record(self.d, self.ap, obs('ep-1', 1.0, breaching=1))
-        self.assertTrue(st['void'])
-        self._assert_void()
-
-    def test_observation_refusals(self):
-        for o in (obs('x', 1.0, regime='small_dense'), obs('x', 1.0, prov='ESTIMATE'), dict(obs('x', 1.0), stage='E3'),
-                  {k: v for k, v in obs('x', 1.0).items() if k != 'breaching_ticks'}, dict(obs('x', 1.0), actuator='F-ERROR-RATE')):
-            with self.assertRaises(B.LaneRefused):
-                B.record(self.d, self.ap, o)
-        B.record(self.d, self.ap, obs('x', 1.0))
-        with self.assertRaises(B.LaneRefused):
-            B.record(self.d, self.ap, obs('x', 1.0))   # recorded once
-
-    def test_edited_lane_record_fails_closed(self):
-        B.record(self.d, self.ap, obs('ep-1', 1.0))
-        d = os.path.join(self.d, 'registry', 'f02-mta1', 'bootstrap')
-        p = os.path.join(d, os.listdir(d)[0])
-        os.chmod(p, 0o644)
-        put(p, common.read_text(p).replace('"value": 1.0', '"value": 0.5'))
-        self.assertEqual(B.status(self.d, self.ap)['state'], B.VOID)
-        with self.assertRaises(B.LaneRefused):
-            B.screen(self.d, self.ap)
 
 
 @unittest.skipUnless(os.path.isdir(os.path.join(ARENA, 'internal', 'episodeharness')), 'arena source not present')

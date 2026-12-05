@@ -1,5 +1,5 @@
 """Deployment-autonomy refactor, offline: scoped idempotent lab cluster lifecycle (P2),
-host inotify configuration (P3), campaign preparation and nine-family / three-compound coverage (P4), integration defects
+host inotify configuration (P3), integration defects
 D2 / D4 (P5). No Docker, no kind, no cluster, no sudo: every external command goes to a fake.
 
   python3 -B -m unittest ops.factory.v2.tests.test_v2_deployment_autonomy
@@ -17,8 +17,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
-from v2 import campaign as cm, cli, common, lab_env  # noqa: E402
-import test_v2_campaign as tc  # noqa: E402
+from v2 import cli, common, lab_env  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..'))
 NOW = 1_800_000_000
@@ -183,91 +182,6 @@ class LabEnvTests(unittest.TestCase):
         src = _rd(os.path.join(REPO, lab_env.KIND_CONFIG_SRC))
         self.assertEqual(cfg, src.replace('name: arena-day9', 'name: odys-factory'))
         self.assertTrue(lab_env.node_image().startswith('kindest/node:v1.34.0@sha256:7416a61b'))
-
-
-# ================================================================ P4 campaign preparation and coverage
-class CampaignPrepTests(tc.Fixture):
-    def base(self):
-        return {'campaign_id': 'lab-001', 'store': self.store, 'environment': self.env_path, 'profile': 'small-sparse',
-                'policy': self.policy_path, 'kubectl': '/usr/local/bin/kubectl', 'prometheus_url': 'http://127.0.0.1:19092',
-                'release': {'candidate': self.cand, 'approval_rel': 'approved/LAB.json', 'bin_dir': self.root,
-                            'assurance': 'FACTORY_LAB'}}
-
-    def test_catalogue_has_nine_families_and_three_compounds(self):
-        cat = cm.catalogue('lab-001', self.e)
-        self.assertEqual(sorted(k for k, e in cat.items() if e['kind'] == 'family'), ['f0%d' % i for i in range(1, 10)])
-        self.assertEqual(sorted(e['compound'] for e in cat.values() if e['kind'] == 'compound'), ['DC-1', 'IC-1', 'QW-1'])
-        blocked = sorted(k for k, e in cat.items() if e['blocked'])
-        self.assertEqual(blocked, ['dc-1', 'f02'], 'F02 and the compound containing F02 stay BLOCKED in a campaign')
-        self.assertEqual(cat['f04']['blocked'], [], 'F04 runs as the bounded-lock lane: no lift to verify')
-        self.assertTrue(any('provider opt-in' in c for c in cat['f07']['conditions']))
-        self.assertTrue(any('bad_deploy' in c for c in cat['ic-1']['conditions']))
-        self.assertEqual((cat['dc-1']['scenario'], cat['ic-1']['scenario'], cat['qw-1']['scenario']), ('E4', 'E3', 'E4'))
-        self.assertEqual(cm.catalogue('lab-001', self.e), cat, 'reproducible')
-        self.assertNotEqual(cm.catalogue('lab-002')['f01']['seed'], cat['f01']['seed'])
-        self.assertTrue(all(0 <= e['seed'] < 2 ** 63 for e in cat.values()))
-
-    def test_prepare_plan_from_operator_inputs_and_unfilled_draft(self):
-        inputs = os.path.join(self.root, 'inputs')
-        it = self.item('f01', 'F01')
-        seed = cm.entry_seed('lab-001', 'f01')
-        tc.wj(os.path.join(inputs, 'f01', 'authorization.json'), common.read_json(it['authorization']))
-        tc.wj(os.path.join(inputs, 'f01', 'world.json'), {'world_bundle_sha256': 'c' * 64, 'service_count': 10, 'seed': seed})
-        # f05: inputs bind the wrong family -> INPUT_MISMATCH, never silently planned
-        it5 = self.item('f05', 'F01')
-        tc.wj(os.path.join(inputs, 'f05', 'authorization.json'), common.read_json(it5['authorization']))
-        tc.wj(os.path.join(inputs, 'f05', 'world.json'), {'world_bundle_sha256': 'c' * 64, 'service_count': 10})
-        # f02 has inputs but stays BLOCKED
-        self.item('f02', 'F02')
-        tc.wj(os.path.join(inputs, 'f02', 'authorization.json'), {})
-        tc.wj(os.path.join(inputs, 'f02', 'world.json'), {'world_bundle_sha256': 'c' * 64, 'service_count': 10})
-        out = os.path.join(self.root, 'prep')
-        r = cm.prepare(self.base(), inputs, out)
-        cat = common.read_json(r['catalogue'])['entries']
-        self.assertEqual(cat['f01']['status'], 'IN_PLAN')
-        self.assertEqual(cat['f05']['status'], 'INPUT_MISMATCH')
-        self.assertEqual(cat['f02']['status'], 'BLOCKED')
-        self.assertEqual(cat['f03']['status'], 'NEEDS_INPUTS')
-        self.assertIn(str(cat['f03']['seed']), cat['f03']['how'])
-        self.assertEqual(r['counts']['IN_PLAN'], 1)
-        plan = cm.load_plan(r['plan'])
-        self.assertEqual([(e['key'], e['seed'], e['min_running_containers']) for e in plan['episodes']], [('f01', seed, 12)])
-        self.assertEqual(plan['release']['assurance'], 'FACTORY_LAB')
-        # the draft binds this plan's sha but carries placeholders: it never verifies, even installed 0444
-        appr = os.path.join(self.store, 'approved', 'CAMPAIGN-APPROVAL.json')
-        shutil.copyfile(r['approval_draft'], appr)
-        os.chmod(appr, 0o444)
-        why = cm.approval_problems(appr, r['plan'], self.store, tc.NOW)
-        self.assertTrue(any('placeholders' in w for w in why), why)
-        self.assertFalse(any('binds plan' in w for w in why))
-        with self.assertRaises(cm.CampaignRefused):
-            cm.prepare(self.base(), inputs, out)
-
-    def test_template_placeholders_never_approve(self):
-        self.write_plan([self.item('a', 'F01')], approval_kw={'approver': '<operator>'})
-        self.assertTrue(any('placeholders' in w for w in cm.approval_problems(self.approval_path, self.plan_path, self.store, tc.NOW)))
-
-    def test_summary_covers_all_families_and_compounds_and_continues_after_inconclusive(self):
-        self.write_plan([self.item('a', 'F01'), self.item('b', 'F03'), self.item('c', 'F05'), self.item('d', 'F02')])
-        self.outcomes['a'] = tc.record(result='UNKNOWN', manifestation='UNKNOWN')        # INCONCLUSIVE, cleanup CLEAN
-        self.outcomes['b'] = tc.record(manifestation='NOT_OBSERVED')                     # FAIL, cleanup CLEAN
-        st = self.campaign().run()
-        self.assertEqual(st['status'], 'COMPLETE')
-        self.assertEqual(self.results(st), {'a': 'INCONCLUSIVE', 'b': 'FAIL', 'c': 'PASS', 'd': 'BLOCKED'})
-        cov = common.read_json(os.path.join(self.dir, 'SUMMARY.json'))['coverage']
-        self.assertEqual(sorted(cov['families']), ['F0%d' % i for i in range(1, 10)])
-        self.assertEqual(sorted(cov['compounds']), ['DC-1', 'IC-1', 'QW-1'])
-        self.assertEqual(cov['families']['F02']['status'], 'BLOCKED')
-        self.assertEqual(cov['families']['F01']['episodes'], [{'key': 'a', 'result': 'INCONCLUSIVE'}])
-        self.assertEqual(cov['families']['F09']['status'], 'NOT_IN_PLAN')
-        self.assertEqual(cov['compounds']['DC-1']['blocked_members'], ['F02'])
-        # unsafe cleanup still stops everything
-        shutil.rmtree(self.dir)
-        self.ran.clear()
-        self.outcomes = {'a': tc.record(cleanup='FAILED_CLEANUP')}
-        st = self.campaign().run()
-        self.assertEqual(st['status'], 'STOPPED_UNSAFE')
-        self.assertEqual(self.ran, ['a'])
 
 
 # ================================================================ P5 integration defects

@@ -1,4 +1,7 @@
 """F02 Path A: ordinary-E2 F02 (V2-F02:E2/v1) and DC-1 v2 (V2-DC-1:F02>F01/v2) behind the run-level pre-injection gate of
+
+Removed with the lane run control (rules/f02_lane.py): compile_gate (the gate writer), condition / dc1_condition (the lift entries) and projection. Nothing in the Factory called them once the
+approved-campaign runner was gone; F02 runs behind rules/f02_screen.py. The text below is the historical description.
 release candidate af2ad14 (docs/factory-v2/RELEASE-CANDIDATE-PATHA.md section 7; docs/factory-v2/PATHA-CONTROL-PLANE.md).
 
 STATUS: PROPOSED, INERT. Nothing here is adopted, and the release it names is a CANDIDATE, not installed.
@@ -148,22 +151,6 @@ D2_DECISION_LINE = ('DECIDE-D-2: ACCEPT release=%s dc1_rule=B*A*K*stress<ceiling
                     'launch_bound=legacy-only;catalog-budget-when-governed' % RELEASE_REVISION)
 
 
-class PathARefused(ValueError):
-    pass
-
-
-def condition(module_path=MODULE, compiler_path=COMPILER_MODULE):
-    """The lift `conditions` entry adopting Path A (lift.draft(..., conditions=[f02_bootstrap.condition(), condition(),
-    f02_lane.condition(path='A')]))."""
-    return {'path_id': PATH_ID, 'scenario_identity': SCENARIO_IDENTITY, 'contract_sha256': CONTRACT_SHA256,
-            'module': base.lift.ref(module_path), 'gate_compiler': base.lift.ref(compiler_path)}
-
-
-def dc1_condition():
-    """The lift `conditions` entry adopting DC-1 v2 (in addition to condition())."""
-    return {'compound_id': DC1_ID, 'contract_sha256': DC1_CONTRACT_SHA256}
-
-
 def _lift_lines(rec):
     dec = (rec.get('decision') or {}).get('path')
     rv = (rec.get('review') or {}).get('path')
@@ -232,20 +219,6 @@ def release_problem(revision, token='E2'):
     return fi.release_gate_problem(token, revision)
 
 
-def compile_gate(screen, out_dir):
-    """Write exactly one canonical GATE_FILE (write-once 0444) for this screen; returns {'path', 'sha256', 'gate'}."""
-    try:
-        doc = ec.pre_injection_gate(screen)
-        path = os.path.join(out_dir, GATE_FILE)
-        os.makedirs(out_dir, exist_ok=True)
-        sha = ec.write_gate(path, doc)
-    except ec.ExecutorConfigError as e:
-        raise PathARefused('pre-injection gate refused: %s' % e)
-    except FileExistsError as e:
-        raise PathARefused('pre-injection gate %s already exists (write once): %s' % (GATE_FILE, e))
-    return {'path': path, 'sha256': sha, 'gate': doc}
-
-
 def gate_problems(ref, screen):
     """[] when the staged gate {path, sha256} re-verifies AND is exactly the gate of this screen; else the problems."""
     if not isinstance(ref, dict) or not ref.get('path'):
@@ -263,19 +236,6 @@ def gate_problems(ref, screen):
 
 
 _EXPERIMENT_KEY = re.compile(r'-(%s)-\1-[0-9]+$' % KEY_FAMILY.lower())
-
-
-def identity_of_experiment_id(experiment_id):
-    """SCENARIO_IDENTITY when an experiment id (planner.experiment_id) names a Path A selection, else None."""
-    return SCENARIO_IDENTITY if _EXPERIMENT_KEY.search(str(experiment_id or '')) else None
-
-
-def projection(rps, scenario='E2', retry_bound=0):
-    """What the planner projects the executor will run under the gate (compared with the Go handoff report)."""
-    return {'scenario_identity': DC1_ID if scenario == 'E4/v11' else SCENARIO_IDENTITY, 'executor_token': scenario,
-            'scenario_version': 11 if scenario == 'E4/v11' else 4, 'front_door': {'mechanism': 'steady', 'judged_rps': rps},
-            'gate_schema': ec.GATE_SCHEMA, 'retry_bound': retry_bound,
-            'timeline_s': {'E2': 960, 'E4/v11': 1080}[scenario], 'cleanup_s': 300}
 
 
 def main(argv):

@@ -3,8 +3,7 @@
 - The guarded backend starts the staged runner WITHOUT an ambient ARENA_BRAIN_PLANE_5S (arena_episode.runner_env); the runner execs
   the experiment with dict(os.environ, **experiment_env), so only the sealed experiment_env (RUNNER.json, under the operator GO's
   config_sha256) can set it. OFF adds no key: an OFF launch env is byte-identical to before the patch.
-- ON: a campaign plan field brain_plane_5s: true (campaign.scope_problems requires it to be literal true);
-  family_inputs.factory_episode_launch(brain_plane_5s=True) writes ARENA_BRAIN_PLANE_5S=on into experiment_env. The arena-gate of
+- ON: family_inputs.factory_episode_launch(brain_plane_5s=True) writes ARENA_BRAIN_PLANE_5S=on into experiment_env. The arena-gate of
   this checkout implements the control, so no release list gates it.
 """
 import os
@@ -15,7 +14,6 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from v2 import arena_episode as ae, common, family_inputs as fi  # noqa: E402
-import test_v2_campaign as tc  # noqa: E402
 import test_v2_factory_route as fr  # noqa: E402
 
 KEY = 'ARENA_BRAIN_PLANE_5S'
@@ -72,37 +70,6 @@ class FactoryLaunch(fr.FactoryRoute):
         a.pop('ARENA_QUALIFY_TARGETS'), b.pop('ARENA_QUALIFY_TARGETS')
         self.assertEqual({k: v.replace('/off/', '/x/') for k, v in a.items()}, {k: v.replace('/on/', '/x/') for k, v in b.items()},
                          'ON differs from OFF by exactly the sealed key')
-
-
-class CampaignOption(tc.Fixture):
-    def prepare_fn(self, store, env, spec, release, policy, targets, ep, seed, world, prom, run_dir, kubectl, minrc, **kw):
-        self.brain = getattr(self, 'brain', []) + [kw.get('brain_plane_5s')]
-        return super().prepare_fn(store, env, spec, release, policy, targets, ep, seed, world, prom, run_dir, kubectl, minrc, **kw)
-
-    def rows(self):
-        return {x['key']: x for x in self.campaign().dry_run()['episodes']}
-
-    def test_plan_field_needs_the_approval_field(self):
-        on = dict(self.item('on', 'F01'), brain_plane_5s=True)
-        self.write_plan([on, self.item('off', 'F03')])
-        rows = self.rows()
-        self.assertTrue(any('approval field brain_plane_5s' in p for p in rows['on']['problems']), rows['on']['problems'])
-        self.assertEqual(rows['off']['problems'], [])
-        self.write_plan([on], {'brain_plane_5s': True})
-        self.assertEqual(self.rows()['on']['problems'], [])
-
-    def test_invalid_values_refused(self):
-        for bad in ('on', 1, 'true', False):
-            self.write_plan([dict(self.item('x', 'F01'), brain_plane_5s=bad)], {'brain_plane_5s': True})
-            self.assertTrue(any('must be true' in p for p in self.rows()['x']['problems']), bad)
-        self.write_plan([self.item('y', 'F01')], {'brain_plane_5s': 'on'})
-        self.assertTrue(any('approval field brain_plane_5s' in p for p in self.rows()['y']['problems']))
-
-    def test_approved_on_reaches_prepare_and_off_never_passes_it(self):
-        self.write_plan([dict(self.item('on', 'F01'), brain_plane_5s=True), self.item('off', 'F03')], {'brain_plane_5s': True})
-        st = self.campaign().run()
-        self.assertEqual(self.results(st), {'on': 'PASS', 'off': 'PASS'})
-        self.assertEqual(self.brain, [True, None])
 
 
 class RunnerStartedEvent(fr.FactoryRoute):

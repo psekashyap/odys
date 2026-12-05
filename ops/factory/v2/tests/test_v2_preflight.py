@@ -18,7 +18,6 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from v2 import common, factory_episode as fe, family_inputs as fi, preflight as pf  # noqa: E402
-import test_v2_campaign as tc  # noqa: E402
 import test_v2_runner_go as rg  # noqa: E402
 
 REV = 'c' * 40
@@ -318,17 +317,6 @@ class WholePreflightAndRun(PFFixture):
         if not os.path.exists(p):
             common.write_once(p, self.policy, mode=0o644)
         return p
-
-
-class CampaignBlocksOnPreflight(tc.Fixture):
-    def test_preflight_refusal_blocks_the_episode_and_the_campaign_continues_safely(self):
-        self.write_plan([self.item('k1', 'F01'), self.item('k2', 'F03')])
-        self.outcomes['k1'] = fe.FactoryEpisodeRefused('execution preflight REFUSED (no GO written, nothing started): process_scan')
-        st = self.campaign().run()
-        res = {e['key']: e['result'] for e in st['episodes']}
-        self.assertEqual(res['k1'], 'BLOCKED')
-        self.assertEqual(self.ran, ['k1', 'k2'], 'a refused-before-start episode is a clean failure, not an unsafe stop')
-        self.assertEqual(st['status'], 'COMPLETE')
 
 
 import test_v2_factory_route as fr  # noqa: E402  (after the classes: only module constants and helpers are used)

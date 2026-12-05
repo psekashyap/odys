@@ -15,7 +15,7 @@ dashed grey is blocked or planned.
 | Component | Path | Language | Responsibility |
 |---|---|---|---|
 | Entry point | `odys` | bash | routes to the tools with an exact option allowlist; refuses outputs inside protected trees |
-| Factory control plane | `ops/factory/v2/` (`factory_cli.py`, `build_manifest.py`, `planner.py`, `admission.py`, `safety_policy.py`, `cluster_capacity.py`, `lifecycle.py`, `campaign.py`) | Python | the build of this checkout, planning, admission, safety policy, lifecycle and campaign records |
+| Factory control plane | `ops/factory/v2/` (`factory_cli.py`, `build_manifest.py`, `planner.py`, `admission.py`, `safety_policy.py`, `cluster_capacity.py`, `lifecycle.py`, `campaign.py`) | Python | the build of this checkout, planning, admission, safety policy, lifecycle records, and the per-episode seed and id helpers (`campaign.py`; there is no campaign runner) |
 | Local environment | `ops/factory/v2/local_env.py`, `apps/odys-demo/odys_local.py` | Python | one to eight disposable, bounded kind clusters that ODYS owns (`odys up`), and the Factory episodes `odys run` starts on them; it reuses the lab's cluster-ownership code ([LOCAL.md](LOCAL.md)) |
 | Arena executor | `arena/` (`cmd/arena-gate`, `internal/worldgen`, `internal/episodeharness`, `internal/liveenv`, `internal/brainview`) | Go | world generation, deployment, traffic, fault actuators, telemetry capture, the Brain-safe projection, cleanup |
 | Launch path and live observer | `apps/odys-demo/odys_local.py`, `ops/factory/v2/local_env.py` (`execute`), `apps/odys-demo/live_observer.py` | Python | `odys run`: one Factory child per scenario, each launch checked first (STOP, hold files, session, caps, no heavy work on the host); optional live observation |

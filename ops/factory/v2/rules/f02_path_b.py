@@ -1,5 +1,8 @@
 """F02 Path B: the distinct, versioned F02 diagnostic contract V2-F02:E2v8/v1 on release c4328fd's version-8 E2 path.
 
+Removed with the lane run control (rules/f02_lane.py): compile_options / verify_options_file / options_problems (the options writer and its checks), onset_s, projection and condition. Nothing in the Factory called them once the
+approved-campaign runner was gone; F02 runs behind rules/f02_screen.py. The text below is the historical description.
+
 STATUS: PROPOSED, INERT. Nothing here is adopted. Package: docs/factory-v2/F02-PATH-B-LIFT-PACKAGE.md; decision background:
 docs/factory-v2/F02-OPTIONS-RELEASE-DECISION.md (Path B) and F02-MTA-1-BOOTSTRAP-AMENDMENT-DOSSIER.md section 6.
 
@@ -25,11 +28,9 @@ What it does when effective: compile_options() writes ONE canonical experiment-o
 values under arena.phase-policy.v2 and the bootstrap lane's pre_injection_screen. Missing baseline telemetry is refused by the
 release screen (episodeharness.screen, ErrScreenRefused, no injection); nothing here supplies a default for any screen field.
 """
-import hashlib
 import json
 import os
 import re
-import struct
 import sys
 
 if __package__ in (None, ''):   # run as a script: python3 -I -B ops/factory/v2/rules/f02_path_b.py rule
@@ -93,12 +94,6 @@ class PathBRefused(ValueError):
     pass
 
 
-def condition(module_path=MODULE, compiler_path=COMPILER_MODULE):
-    """The lift `conditions` entry that adopts Path B (lift.draft(..., conditions=[f02_bootstrap.condition(), condition()]))."""
-    return {'path_id': PATH_ID, 'scenario_identity': SCENARIO_IDENTITY, 'contract_sha256': CONTRACT_SHA256,
-            'module': base.lift.ref(module_path), 'options_compiler': base.lift.ref(compiler_path)}
-
-
 def activation(approved_root, module_path=MODULE, compiler_path=COMPILER_MODULE):
     """[] when Path B is adopted and binds; otherwise the exact problems (INERT: the F02 hold and F02_E2_PARITY stand)."""
     rec, p = base.adoption(approved_root)
@@ -137,42 +132,6 @@ def effective(store, approved_root):
     return s, basis, []
 
 
-def v8_front_door_rps(rec):
-    """(rps, why): the rate the release's v8 front door drives for this planner record: the world's HEALTHY_LOW load-profile
-    plan, steady at exactly target_milli_rps (no capacity clamp; the deploy refuses an inadmissible profile). None when the
-    planner record carries no eligible steady profile, or the plan would exceed the release's 3.0 rps v8 front-door bound."""
-    lp = rec.get('load_profile') or {}
-    if lp.get('eligibility') != 'ELIGIBLE' or not isinstance(lp.get('target_milli_rps'), int) or lp['target_milli_rps'] < 1:
-        return None, 'no eligible HEALTHY_LOW load profile (the v8 front door has no plan)'
-    if lp.get('profile') not in (None, 'HEALTHY_LOW'):
-        return None, 'load profile %r is not HEALTHY_LOW (only its steady plan is projected)' % lp.get('profile')
-    rps = lp['target_milli_rps'] / 1000.0
-    if rps > V8_FRONT_DOOR_CEILING_RPS:
-        return None, 'the v8 front-door plan %.3f rps exceeds the release bound %.1f rps (checkExperiment)' % (rps, V8_FRONT_DOOR_CEILING_RPS)
-    return rps, 'v8 front door: load-profile HEALTHY_LOW steady %.3f rps' % rps
-
-
-def onset_s(episode_id, episode_seed):
-    """The release's onset for this run under the contract (onset.go onsetShift/onsetDraw for a version-8 scenario)."""
-    steps = TIMING['onset_jitter_s'] + 1
-    h = hashlib.sha256(('%s\x00%s\x00%d' % (ONSET_DOMAIN, episode_id, episode_seed)).encode()).digest()
-    return TIMING['onset_s'] + struct.unpack('>Q', h[:8])[0] % steps
-
-
-def projection(v8_rps, judged_rps):
-    """What the planner projects the executor will run (compared with the Go handoff report)."""
-    t = TIMING
-    pp = dict(ec.DEFAULT_PHASE_POLICY, version=ec.PHASE_POLICY_VERSION)
-    b = ec.budget({'observation_window_s': t['observation_window_s'], 'onset_jitter_s': t['onset_jitter_s'],
-                   'recovery_grace_s': t['recovery_grace_s'], 'recovery_observation_s': t['recovery_observation_s'],
-                   'faults': [{'onset_s': t['onset_s'], 'ttl_s': t['ttl_s']}]}, pp)
-    return {'scenario_identity': SCENARIO_IDENTITY, 'non_comparable_with': list(NON_COMPARABLE_WITH), 'contract_sha256': CONTRACT_SHA256,
-            'scenario_version': 8, 'front_door': {'mechanism': 'load_profile', 'kind': 'LOW', 'v8_rps': v8_rps, 'judged_rps': judged_rps},
-            'onset_range_s': list(CONTRACT['onset']['range_s']), 'ttl_s': t['ttl_s'], 'observation_window_s': t['observation_window_s'],
-            'recovery_observation_s': t['recovery_observation_s'], 'recovery_grace_s': t['recovery_grace_s'],
-            'phase_policy': pp, 'wall_clock_s': b['total_s'], 'in_run_context_s': b['in_run_context_s']}
-
-
 def options_for(screen):
     """The canonical options document for a screen (executor_config.f02_v8_options); refused on any bound."""
     t = TIMING
@@ -187,54 +146,6 @@ def options_for(screen):
         raise PathBRefused('options refused: %s' % e)
 
 
-def options_problems(doc):
-    """[] when doc is exactly this contract's options (any screen that passes the bootstrap floors), else the problems."""
-    if not isinstance(doc, dict):
-        return ['the options are not an object']
-    try:
-        s = boot.check_screen({k: (doc.get('pre_injection_screen') or {}).get(k) for k in ('amplification', 'stress', 'ceiling_rps')},
-                              boot.RULE['screen']['amplification'])
-    except boot.LaneRefused as e:
-        return ['pre_injection_screen refused: %s' % e]
-    want = options_for(s)
-    if common.canonical(doc) != common.canonical(want):
-        return ['the options are not the %s contract options (differing keys %s)' % (
-            SCENARIO_IDENTITY, sorted(k for k in set(doc) | set(want) if doc.get(k) != want.get(k)))]
-    return []
-
-
-def compile_options(store, approved_root, out_dir):
-    """Write exactly one canonical OPTIONS_FILE (write-once 0444) under out_dir; returns {'path', 'sha256', 'screen_basis',
-    'options'}. Refused (PathBRefused) unless effective()."""
-    s, basis, why = effective(store, approved_root)
-    if why:
-        raise PathBRefused('F02 Path B is not in force: %s' % '; '.join(why))
-    doc = options_for(s)
-    path = os.path.join(out_dir, OPTIONS_FILE)
-    os.makedirs(out_dir, exist_ok=True)
-    sha = ec.write_options(path, doc)
-    return {'path': path, 'sha256': sha, 'screen_basis': basis, 'options': doc}
-
-
-def verify_options_file(path, sha256=None):
-    """[] when the file is canonical, re-hashes to sha256 (when given) and is this contract's options."""
-    try:
-        with open(path, 'rb') as f:
-            raw = f.read()
-    except OSError as e:
-        return ['options file unreadable: %s' % e]
-    got = hashlib.sha256(raw).hexdigest()
-    if sha256 is not None and got != sha256:
-        return ['options file %s re-hashes to %s, pinned %s' % (path, got[:12], str(sha256)[:12])]
-    try:
-        doc = json.loads(raw)
-    except ValueError as e:
-        return ['options file is not JSON: %s' % e]
-    if ec.encode(doc) != raw:
-        return ['options file is not canonical bytes']
-    return options_problems(doc)
-
-
 _EXPERIMENT_KEY = re.compile(r'-(%s)-\1-[0-9]+$' % KEY_FAMILY.lower())
 
 
@@ -244,7 +155,6 @@ def identity_of_experiment_id(experiment_id):
 
 
 def main(argv):
-    import json
     if argv[:1] == ['rule']:
         print(json.dumps({'contract': CONTRACT, 'contract_sha256': CONTRACT_SHA256, 'decision_line': DECISION_LINE,
                           'module_sha256': common.sha256_file(MODULE), 'options_compiler_sha256': common.sha256_file(COMPILER_MODULE),

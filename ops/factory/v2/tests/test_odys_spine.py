@@ -488,6 +488,30 @@ class RemovedOptions(Tmp):
                 self.assertNotIn(word, src, '%s in %s' % (word, rel))
 
 
+class NoCampaignRunner(Tmp):
+    """The one multi-episode path is `odys run --all` (local_env.execute -> one factory_cli child per scenario -> fe.run).
+    campaign.py keeps only the helpers that path uses (entry_seed, episode_id, gate_kwargs, guard_safety_abort) and the
+    episode classification; the approved-campaign runner, its approval chain and its F02 lane launch check are gone."""
+
+    def test_the_approved_campaign_runner_and_its_approval_chain_are_gone(self):
+        from v2 import campaign as cm
+        for gone in ('Campaign', 'approval_problems', 'scope_problems', 'lab_invocation_problems', 'LAB_INVOCATION_KIND',
+                     'APPROVAL_SCHEMA', 'PLAN_SCHEMA', 'load_plan', 'prepare', 'catalogue', 'main', 'episode_readiness',
+                     'readiness', 'safety_block_reason', 'classify', 'CLEAN_CLEANUP'):
+            self.assertFalse(hasattr(cm, gone), gone)
+        with open(cm.__file__) as f:
+            src = f.read()
+        for word in ('f02_lane', 'APPROVE_CAMPAIGN', 'approver_is_human', 'factory_episode as fe', 'run_fn'):
+            self.assertNotIn(word, src)
+        for kept in ('entry_seed', 'episode_id', 'gate_kwargs', 'guard_safety_abort'):
+            self.assertTrue(callable(getattr(cm, kept)), kept)
+
+    def test_no_entry_point_offers_a_campaign(self):
+        with self.assertRaises(SystemExit) as e:
+            factory_cli.main(['--local-home', os.path.join(self.d, 'h'), 'campaign'])
+        self.assertEqual(e.exception.code, 2)
+
+
 class F02Screen(Tmp):
     """F02-MTA-1 without records or approvals: B x A x stress < ceiling. B is the episode's own baseline (the executor's
     pre-injection gate measures it); A is derived here."""

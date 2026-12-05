@@ -1,5 +1,8 @@
 """F02-MTA-1-BOOTSTRAP-1: the PROPOSED evidence-bootstrap amendment to F02-MTA-1 (F02-MTA-1-LIFT-READINESS.md section 4).
 
+Removed with the lane run control (rules/f02_lane.py): record (the observation writer), lane_constants and condition. Nothing in the Factory called them once the
+approved-campaign runner was gone; F02 runs behind rules/f02_screen.py. The text below is the historical description.
+
 STATUS: PROPOSED, DRAFT, INERT. Nothing here is adopted. Dossier: docs/factory-v2/F02-MTA-1-BOOTSTRAP-AMENDMENT-DOSSIER.md.
 
 Why an amendment: F02-MTA-1 derives A from >= 5 MEASURED F02 E2 amplification observations on the world regime, and there are
@@ -24,7 +27,6 @@ The one-command path still refuses F02 (planner.hold_problems): the sealed exper
 F02 factory-run cannot reproduce the default E2 experiment the other families run (dossier section 6).
 """
 import os
-import re
 import sys
 
 if __package__ in (None, ''):   # run as a script: python3 -I -B ops/factory/v2/rules/f02_bootstrap.py
@@ -32,7 +34,7 @@ if __package__ in (None, ''):   # run as a script: python3 -I -B ops/factory/v2/
     import v2.rules  # noqa: F401
     __package__ = 'v2.rules'
 
-from .. import common, contract_builder as cb, executor_config as ec
+from .. import common, executor_config as ec
 from . import f02_mta1 as base
 
 AMENDMENT_ID = 'F02-MTA-1-BOOTSTRAP-1'
@@ -74,11 +76,6 @@ class LaneRefused(ValueError):
     pass
 
 
-def condition(module_path=MODULE):
-    """The lift `conditions` entry that adopts this amendment (lift.draft(..., conditions=[condition()]))."""
-    return {'amendment_id': AMENDMENT_ID, 'rule_sha256': RULE_SHA256, 'module': base.lift.ref(module_path)}
-
-
 def activation(approved_root, module_path=MODULE):
     """[] when the amendment is adopted and binds; otherwise the exact problems (the lane is INERT, the hold stands)."""
     rec, p = base.adoption(approved_root)
@@ -102,13 +99,6 @@ def activation(approved_root, module_path=MODULE):
     if not rv or RULE_SHA256 not in common.read_text(rv):
         why.append('the review does not name the amendment rule sha256 %s' % RULE_SHA256[:12])
     return why
-
-
-def lane_constants():
-    """The constants the lane screens and voids against (the f02_mta1.void_check shape)."""
-    return {'A': cb.num(RULE['screen']['amplification'], _A['provenance'], '%s bootstrap floor (%s)' % (AMENDMENT_ID, _A['source'])),
-            'stress': dict(_STRESS), 'ceilings': {'internal': cb.num(RULE['screen']['ceiling_rps'], 'V1_REFERENCE', 'guard v4 internal')},
-            'rule_sha256': RULE_SHA256}
 
 
 def _dir(store):
@@ -184,54 +174,6 @@ def screen(store, approved_root):
         x = {'amplification': k['A']['value'], 'stress': k['stress']['value'], 'ceiling_rps': k['ceilings']['internal']['value']}
         return check_screen(x, _A['value']), 'DERIVED n=%d (%s, %s)' % (k['evidence_n'], base.RULE_ID, k['A']['provenance'])
     raise LaneRefused('F02 bootstrap lane %s: %s' % (st['state'], '; '.join(st['problems'])))
-
-
-def _observation_problems(o, seen):
-    L = RULE['lane']
-    if not isinstance(o, dict) or not isinstance(o.get('id'), str) or not o['id']:
-        return ['the observation carries no id']
-    why = []
-    if o.get('actuator') != L['actuator'] or o.get('stage') != L['scenario']:
-        why.append('%s is %s %s, not an %s %s observation' % (o['id'], o.get('actuator'), o.get('stage'), L['actuator'], L['scenario']))
-    if o.get('regime') != L['regime']:
-        why.append('%s regime %r is not %s' % (o['id'], o.get('regime'), L['regime']))
-    if not isinstance(o.get('amp'), dict) or o['amp'].get('provenance') != 'MEASURED':
-        why.append('%s amp is not MEASURED evidence' % o['id'])
-    else:
-        try:
-            cb._v(o['amp'], 'amp')
-        except cb.ContractError as e:
-            why.append(str(e))
-    if not isinstance(o.get('breaching_ticks'), int) or isinstance(o.get('breaching_ticks'), bool) or o['breaching_ticks'] < 0:
-        why.append('%s carries no breaching-tick count (fail closed)' % o['id'])
-    if o['id'] in seen:
-        why.append('%s is already recorded' % o['id'])
-    return why
-
-
-def record(store, approved_root, observation):
-    """Record one lane episode's MEASURED E2 observation (f02_mta1.stage_evidence output). Refused unless the lane is OPEN.
-    A void observation first writes f02_mta1.record_void (the hold returns), then the lane record. Returns the lane status after."""
-    st = status(store, approved_root)
-    if st['state'] != OPEN:
-        raise LaneRefused('F02 bootstrap lane %s: nothing is recorded (%s)' % (st['state'], '; '.join(st['problems']) or 'closed'))
-    obs, _ = observations(store)
-    why = _observation_problems(observation, {r['observation']['id'] for r in obs})
-    if why:
-        raise LaneRefused('observation refused: %s' % '; '.join(why))
-    k = lane_constants()
-    vc = base.void_check(observation, k)
-    void_path = base.record_void(store, observation, k) if vc['void'] else None
-    seq = len(obs) + 1
-    d = _dir(store)
-    if any(base.lift.under(d, p) for p in base.lift.PROTECTED):
-        raise LaneRefused('refusing to write under a protected V1 root')
-    os.makedirs(d, exist_ok=True)
-    rec = common.stamp({'schema': OBS_SCHEMA, 'amendment_id': AMENDMENT_ID, 'rule_sha256': RULE_SHA256, 'seq': seq,
-                        'observation': observation, 'void': vc['void'], 'void_reasons': vc['reasons'], 'void_record': void_path,
-                        'recorded_at': common.utcnow()})
-    common.write_once(os.path.join(d, 'OBS-%02d-%s.json' % (seq, re.sub(r'[^A-Za-z0-9._-]', '_', observation['id'])[:60])), rec)
-    return dict(status(store, approved_root), recorded=seq, void=vc['void'], void_record=void_path)
 
 
 def main(argv):

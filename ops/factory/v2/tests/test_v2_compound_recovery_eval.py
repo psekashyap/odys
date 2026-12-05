@@ -8,7 +8,6 @@ Fixture provenance (tests/fixtures/compound_recovery_v1/PROVENANCE.json):
   F-ERROR-RATE; provider refs rewritten to the factory-run form target/<svc>); every phase, instant and verdict unchanged.
 - SYNTHETIC: a DERIVED fixture with one stated field edited to produce a negative case.
 """
-import copy
 import glob
 import json
 import os
@@ -19,7 +18,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-from v2 import campaign as cm, common, factory_cli as fc  # noqa: E402
+from v2 import common, factory_cli as fc  # noqa: E402
 from v2.evaluator import compound_recovery as cr, seal as sm  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -472,7 +471,7 @@ class Adoption(Base):
 
 
 class Wiring(Base):
-    """family_status and campaign.classify credit the v2 compounds only on PASS AND adoption; v1, IC-1 and families unchanged."""
+    """family_status credits the v2 compounds only on PASS AND adoption; v1, IC-1 and families unchanged."""
 
     def record(self, key, sealed, ep, steps, recovery='RECOVERED'):
         seed = None
@@ -536,54 +535,7 @@ class Wiring(Base):
         self.assertEqual(st['QW-1v2']['live_episodes'], [])
         self.assertEqual((st['DC-2']['live_episodes'], st['IC-1']['live_episodes']), (['ep-dc2v1'], ['ep-ic1']))
 
-    def test_campaign_classify_v2_needs_credit_and_v1_is_unchanged(self):
-        store = os.path.join(self.root, 'store')
-        sealed, ep = self.e4()
-        rec = self.record('DC-2v2', sealed, ep, self.steps('F03'))
-        res, why, _ = cm.classify(rec, store)
-        self.assertEqual(res, 'INCONCLUSIVE')
-        self.assertIn('not adopted', ' '.join(why))
-        self.assertEqual(cm.classify(rec)[0], 'INCONCLUSIVE', 'no store: adoption fails closed')
-        adopt(store)
-        self.assertEqual(cm.classify(rec, store)[0], 'PASS')
-        bad, ep_b = self.e4(lambda man, j: fault(man, 1).update(recovery_anchor='EFFECT_END'))
-        self.assertEqual(cm.classify(self.record('DC-2v2', bad, ep_b, self.steps('F03')), store)[0], 'INCONCLUSIVE')
-        # v1 / IC-1 / single family: the bare criterion decides, with or without a store, exactly as before
-        for key in ('DC-2', 'IC-1', 'IC-2', 'QW-1'):
-            v1 = self.record(key, {'status': 'NOT_SEALED'}, 'ep-x', self.steps('F03'))
-            self.assertEqual(cm.classify(v1)[0], 'PASS', key)
-            self.assertEqual(cm.classify(v1, store)[0], 'PASS', key)
-            self.assertEqual(cm.classify(dict(v1, verdict=dict(v1['verdict'], recovery='NOT_RECOVERED')))[0], 'INCONCLUSIVE', key)
-        single = {'experiment_id': 'odys-factory-5e5e0005-f01-f01-1', 'steps': [{'family': 'F01'}], 'cleanup': {'status': 'CLEAN'},
-                  'episode_result': {'result': 'VALID_EPISODE', 'fault_manifestation': 'OBSERVED'}, 'verdict': {'recovery': 'RECOVERED'}}
-        self.assertEqual(cm.classify(single)[0], 'PASS')
-        self.assertEqual(cm.classify(copy.deepcopy(single), store)[0], 'PASS')
 
-    def test_scorecard_reports_the_v2_recovery_claim_only_on_pass_and_adoption(self):
-        store = os.path.join(self.root, 'store')
-        sealed, ep = self.e4()
-        rec = self.record('DC-2v2', sealed, ep, self.steps('F03'))
-
-        def card(key, n):
-            out = os.path.join(self.root, 'card%d' % n)
-            os.makedirs(out)
-            # the prepared plan is the stage's own PLAN.json (factory_cli passes prepared['plan_path'] as the planned episode)
-            prepared = {'plan_path': os.path.join(os.path.dirname(sealed['stage_dir']), 'PLAN.json'), 'episode_id': ep,
-                        'plan_sha256': 'p' * 64,
-                        'selection': {'family': key, 'key': key.lower() + '.1', 'seed': 9, 'service_count': 17, 'explanation': 'x'}}
-            c = fc.scorecard(prepared, rec, out, store_root=store)
-            with open(os.path.join(out, 'SCORECARD.md')) as f:
-                return c, f.read()
-        c, md = card('DC-2v2', 1)
-        self.assertEqual((c['compound_recovery']['verdict'], c['compound_recovery']['recovery_credited']), ('PASS', False))
-        self.assertIn('recovery credited NO', md)
-        adopt(store)
-        c, md = card('DC-2v2', 2)
-        self.assertTrue(c['compound_recovery']['recovery_credited'], c['compound_recovery']['reason'])
-        self.assertIn('recovery credited YES', md)
-        c, md = card('DC-2', 3)
-        self.assertNotIn('compound_recovery', c, 'v1 scorecards are unchanged')
-        self.assertNotIn('Compound recovery', md)
 
 
 class Review1(Base):
@@ -630,8 +582,8 @@ class Review1(Base):
                 f.write(body)
             self.assertIsInstance(cr.binding_from_record('DC-2v2', {}, bad), dict)
         rec = self.record('DC-2v2', 'x', 'ep-x', self.steps('F03'))
-        self.assertEqual(cm.classify(rec, store)[0], 'INCONCLUSIVE')
-        self.assertEqual(cm.classify(dict(rec, steps='x'), store)[0], 'INCONCLUSIVE')
+        self.assertFalse(cr.credit_record('DC-2v2', rec, store)['recovery_credited'])
+        self.assertFalse(cr.credit_record('DC-2v2', dict(rec, steps='x'), store)['recovery_credited'])
 
     # finding 4: exactly the two member journals
     def test_extra_or_foreign_journals_fail(self):

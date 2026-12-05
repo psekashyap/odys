@@ -151,7 +151,6 @@
     {"unittest": "ops/factory/v2/tests/test_odys_spine.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_admission_modes.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_lifecycle_modes.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_campaign.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_factory_route.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_guard_config.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_preflight.py"},
