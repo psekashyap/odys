@@ -444,8 +444,8 @@ def connector_replay(decision, mode, work, clock=time.time):
     cfg = os.path.join(d, 'connector.json')
     fd = os.open(cfg, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, 'w') as f:
-        json.dump({'schema': eng.CONFIG_SCHEMA, 'principal': PRINCIPAL,
-                   'executor': {'kind': 'kubectl'}}, f)  # the mode is the remediation policy's, capped by the request
+        json.dump({'schema': eng.CONFIG_SCHEMA, 'mode': mode, 'principal': PRINCIPAL,
+                   'executor': {'enabled': False, 'kind': 'kubectl'}}, f)
     noexec = _NoExecutor()
     before = _NoExecutor.calls
     conflicts = eng.Conflicts(v1_lock=os.path.join(d, 'none-v1.lock'), v2_lock=os.path.join(d, 'none-v2.lock'),
