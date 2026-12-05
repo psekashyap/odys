@@ -51,12 +51,17 @@ max_evidence_age_s}):
   record_outcome      a measurement (executed_recovery) finalizes the execution through Engine.record_outcome (OUTCOME).
 
   python3 -I -B ops/factory/v2/governance.py govern --state DIR --decision D.json [--trace T.json] [--clock EPOCH]
-      [--approve-high auto] [--approvals DIR]
+      [--approve-high auto]
       live: --config C.json (live block) --connector-state /abs/DIR --connector-config /abs/connector.json
             --live-dir <live.lane_root>/<episode-id>   (wall clock, no --clock)
-  python3 -I -B ops/factory/v2/governance.py pending [--approvals DIR]
-  python3 -I -B ops/factory/v2/governance.py approve <decision_hash> [--reason TEXT] [--approvals DIR]
-  python3 -I -B ops/factory/v2/governance.py deny <decision_hash> [--reason TEXT] [--approvals DIR]
+  python3 -I -B ops/factory/v2/governance.py pending
+  python3 -I -B ops/factory/v2/governance.py approve <decision_hash> [--reason TEXT]
+  python3 -I -B ops/factory/v2/governance.py deny <decision_hash> [--reason TEXT]
+  python3 -I -B ops/factory/v2/governance.py approvals-root
+The approvals live under ONE root for all of these, the connector Engine and Mission Control's brain server:
+ODYS_APPROVALS_DIR, else <local home>/connector/approvals (connector/approvals.py default_root; the local home is
+ODYS_LOCAL_HOME, else $XDG_STATE_HOME/odys/local, else ~/.local/state/odys/local). odys-brain-server reads
+ODYS_APPROVALS_DIR when --approvals is not given; a launcher passes --approvals "$(governance.py approvals-root)".
 """
 import argparse
 import copy
@@ -111,7 +116,7 @@ DEFAULT_CONFIG = {'schema': CONFIG_SCHEMA, 'principal': 'odys-brain', 'namespace
 # Sequences (revision 2): a per-service budget on top of the policy. Two remediating actions per service per hour bounds what one
 # incident's reassessments can ask for on one workload even when every action is new (a safety bound, not a tuned number).
 SEQUENCE_CONFIG = dict(copy.deepcopy(DEFAULT_CONFIG), service_budget={'window_s': 3600, 'max_actions': 2})
-CONFIG_KEYS = ('schema', 'principal', 'namespace_template', 'policy_path', 'approvals_dir', 'service_budget', 'live')
+CONFIG_KEYS = ('schema', 'principal', 'namespace_template', 'policy_path', 'service_budget', 'live')
 DISPOSITIONS = ('NO_ACTION', 'ACTION_ALLOWED', 'ACTION_REFUSED', 'REPEAT_OF_REFUSED', 'DUPLICATE_OF_ALLOWED', 'REFUSED_UNGOVERNABLE')
 
 
@@ -142,14 +147,16 @@ def config_problems(c):
     """Every reason a governance config is unusable ([] = usable)."""
     if not isinstance(c, dict) or c.get('schema') != CONFIG_SCHEMA:
         return ['config schema must be %s (every limit now lives in the remediation policy)' % CONFIG_SCHEMA]
-    p = ['unknown key %r' % k for k in sorted(set(c) - set(CONFIG_KEYS))]
+    p = ['unknown key %r' % k for k in sorted(set(c) - set(CONFIG_KEYS) - {'approvals_dir'})]
+    if 'approvals_dir' in c:
+        p.append('approvals_dir is not configurable: the approvals live under the one approvals root (%s, else '
+                 '<local home>/connector/approvals)' % appr.ROOT_ENV)
     if not schemas.REF_ID_RE.fullmatch(str(c.get('principal'))):
         p.append('principal must be an id')
     if '{episode_ref}' not in str(c.get('namespace_template')):
         p.append('namespace_template must contain {episode_ref}')
-    for k in ('policy_path', 'approvals_dir'):
-        if c.get(k) is not None and not _abs(c[k]):
-            p.append('%s must be an absolute path or absent' % k)
+    if c.get('policy_path') is not None and not _abs(c['policy_path']):
+        p.append('policy_path must be an absolute path or absent')
     if 'live' in c:
         lv = c['live']
         if not (isinstance(lv, dict) and sorted(lv) == sorted(LIVE_KEYS) and _abs(lv.get('lane_root'))
@@ -390,7 +397,7 @@ class ConnectorBinding:
             raise GovernanceRefused('the connector config does not load (%s)' % ', '.join(p))
         self.state_dir, self.config_path, self.cluster = state_dir, config_path, cluster
         self.executor_factory, self.measure, self.conflicts = executor_factory, measure, conflicts
-        self.config_sha256, self.approvals_dir = sha, cfg.get('approvals_dir')
+        self.config_sha256 = sha
 
 
 def operator_binding(state_dir, config_path):
@@ -438,10 +445,11 @@ def _learning():
 
 # ------------------------------------------------------------------------------------------------------------ governor
 class Governor:
-    def __init__(self, state_dir, config=None, clock=None, connector=None, env=None, approve_high=None, approvals_dir=None):
+    def __init__(self, state_dir, config=None, clock=None, connector=None, env=None, approve_high=None):
         """approve_high: the --approve-high option (auto | manual), else ODYS_APPROVE_HIGH, else the policy's approve_high.
-        approvals_dir: where approval requests and records live (default: a live binding's connector approvals_dir or the
-        local approvals root; without a binding the config approvals_dir or <state>/approvals)."""
+        The approval requests and records live under the one approvals root (approvals.default_root of `env`:
+        ODYS_APPROVALS_DIR, else <local home>/connector/approvals), the root pending/approve/deny, the connector Engine and
+        Mission Control's brain server use."""
         if clock is None:
             raise GovernanceRefused('an injected clock is required (deterministic refill)')
         self.cfg = load_config(config)
@@ -454,9 +462,7 @@ class Governor:
             raise GovernanceRefused('--approve-high must be one of %s' % list(pol.APPROVE_HIGH))
         self.cfg_sha256 = common.sha256_obj(self.cfg)
         self.state_dir, self.clock = state_dir, clock
-        root = approvals_dir or (connector.approvals_dir or appr.default_root(self.env) if connector is not None else None) \
-            or self.cfg.get('approvals_dir') or os.path.join(state_dir, 'approvals')
-        self.approvals = appr.Approvals(root)
+        self.approvals = appr.Approvals(appr.default_root(self.env))
         os.makedirs(state_dir, mode=0o700, exist_ok=True)
         self._lockf = open(os.path.join(state_dir, LOCK), 'a')
         try:
@@ -1049,8 +1055,7 @@ class Governor:
         d = os.path.join(self.state_dir, 'connector', mode.lower())
         os.makedirs(d, mode=0o700, exist_ok=True)
         cfgp = os.path.join(d, 'connector.json')
-        conf = {'schema': eng.CONFIG_SCHEMA, 'principal': self.cfg['principal'], 'approvals_dir': self.approvals.root,
-                'executor': {'kind': 'kubectl'}}
+        conf = {'schema': eng.CONFIG_SCHEMA, 'principal': self.cfg['principal'], 'executor': {'kind': 'kubectl'}}
         if self.cfg.get('policy_path'):
             conf['policy_path'] = self.cfg['policy_path']
         if os.path.exists(cfgp):
@@ -1140,7 +1145,7 @@ def govern_sequences(state_dir, items, config=None, write_root=None, approve_hig
 
     items      [{'sequence': seq, 'decisions': [d0, d1, ...], 'traces': [t0, t1, ...] or None}]  (load_sequence_dir order)
     config     governance config (default SEQUENCE_CONFIG); every limit comes from the remediation policy
-    approve_high  --approve-high (auto | manual); approvals are the records of <state>/approvals (or config approvals_dir)
+    approve_high  --approve-high (auto | manual); approvals are the records of the one approvals root (approvals.default_root)
     write_root when given, <write_root>/<episode_ref>/governance-seq/dNNN/VERDICT.json (+ CONNECTOR.json) and
                <write_root>/<episode_ref>/governance-seq/SEQUENCE-GOVERNANCE.json are written once
     Returns {'episodes': {episode_ref: SEQUENCE-GOVERNANCE record}, 'executor_factory_calls': n}."""
@@ -1447,10 +1452,14 @@ def _outcome(a):
 
 def _approvals_cmd(a):
     """`pending`, `approve <decision_hash>`, `deny <decision_hash>`: the approvals of HIGH actions, as files bound to the decision
-    hash (connector/approvals.py; Mission Control writes the same records). The approver is the OS user running this command."""
-    box = appr.Approvals(a.approvals or appr.default_root())
+    hash (connector/approvals.py; Mission Control writes the same records) under the one approvals root (ODYS_APPROVALS_DIR, else
+    <local home>/connector/approvals). The approver is the OS user running this command."""
+    box = appr.Approvals(appr.default_root())
     now = eng.now()
     try:
+        if a.cmd == 'approvals-root':
+            print(box.root)
+            return 0
         if a.cmd == 'pending':
             print(json.dumps({'approvals_dir': box.root, 'pending': box.pending(now)}, indent=1, sort_keys=True))
             return 0
@@ -1475,7 +1484,6 @@ def main(argv=None):
     g.add_argument('--clock', type=float, help='injected epoch seconds (default: the decision decided_at + 1 s, replay)')
     g.add_argument('--approve-high', choices=pol.APPROVE_HIGH, help='auto: approve HIGH actions at once, recorded as '
                                                                    '"auto-approved by campaign configuration" (env ODYS_APPROVE_HIGH)')
-    g.add_argument('--approvals', help='the approvals directory (default: the connector config approvals_dir or the local root)')
     g.add_argument('--connector-state', help='live only: the connector Engine state directory (absolute)')
     g.add_argument('--connector-config', help='live only: the connector config (absolute, owner 0600)')
     g.add_argument('--live-dir', help='live only: the Arena live-lane episode directory <live.lane_root>/<episode-id> holding '
@@ -1496,15 +1504,15 @@ def main(argv=None):
                                                                'governance state for Mission Control --live-operations')
     p.add_argument('--state', required=True)
     p.add_argument('--out', required=True, help='a new (or empty) directory')
-    pe = sub.add_parser('pending', allow_abbrev=False, help='the open approval requests of HIGH actions')
-    pe.add_argument('--approvals')
+    sub.add_parser('pending', allow_abbrev=False, help='the open approval requests of HIGH actions')
+    sub.add_parser('approvals-root', allow_abbrev=False, help='print the one approvals root (ODYS_APPROVALS_DIR, else '
+                                                              '<local home>/connector/approvals), e.g. for odys-brain-server --approvals')
     for name in ('approve', 'deny'):
         x = sub.add_parser(name, allow_abbrev=False, help='%s the HIGH action with this decision hash (approver: this OS user)' % name)
         x.add_argument('decision_hash')
         x.add_argument('--reason')
-        x.add_argument('--approvals')
     a = ap.parse_args(argv)
-    if a.cmd in ('pending', 'approve', 'deny'):
+    if a.cmd in ('pending', 'approve', 'deny', 'approvals-root'):
         return _approvals_cmd(a)
     if a.cmd == 'outcome':
         return _outcome(a)
@@ -1541,8 +1549,7 @@ def main(argv=None):
         else:
             t = a.clock if a.clock is not None else ts(dec['decided_at']) + 1
             clock = lambda: t  # noqa: E731
-        with Governor(a.state, cfg, clock=clock, connector=binding, approve_high=a.approve_high,
-                      approvals_dir=a.approvals) as gov:
+        with Governor(a.state, cfg, clock=clock, connector=binding, approve_high=a.approve_high) as gov:
             out = gov.govern(dec, tr, live_dir=a.live_dir)
     except GovernanceRefused as e:
         print('REFUSED: %s' % e, file=sys.stderr)

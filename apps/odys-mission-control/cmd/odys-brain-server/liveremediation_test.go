@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -99,6 +100,17 @@ func TestLiveRemediationFlagsMustNameDirectories(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%v accepted", args)
 		}
+	}
+}
+
+// TestApprovalsDefaultToTheOneRoot: without --approvals the server reads
+// ODYS_APPROVALS_DIR, the root governance and the connector Engine use (a
+// relative one is refused like the flag).
+func TestApprovalsDefaultToTheOneRoot(t *testing.T) {
+	t.Setenv(approvalsRootEnv, "relative/dir")
+	err := run([]string{"--bundle", testkit.Bundle(t, synth.Default), "--allow-synthetic", "--addr", "127.0.0.1:0"}, &discard{})
+	if err == nil || !strings.Contains(err.Error(), "absolute") {
+		t.Fatalf("ODYS_APPROVALS_DIR not used as the approvals root: %v", err)
 	}
 }
 

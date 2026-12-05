@@ -118,7 +118,7 @@ class Fixture:
         if os.path.exists(self.cfg_path):
             os.chmod(self.cfg_path, 0o600)
         c = {'schema': eng.CONFIG_SCHEMA, 'principal': 'odys-brain', 'policy_path': self.policy_path, 'environment_path': self.env_path,
-             'approvals_dir': self.approvals_dir, 'worlds_dir': self.worlds, 'executor': {'kind': 'kubectl', 'context': 'kind-test'},
+             'worlds_dir': self.worlds, 'executor': {'kind': 'kubectl', 'context': 'kind-test'},
              **({} if getattr(self, 'no_factory_store', False) else {'factory_store': os.path.join(self.d, 'factory-store')})}
         c.update(over)
         wj(self.cfg_path, c)
@@ -132,7 +132,8 @@ class Fixture:
 
     def new_engine(self, **kw):
         a = dict(cluster=self.cluster, executor_factory=lambda cfg, d: self.fake, measure=lambda req, plan, xr: self.measurement,
-                 conflicts=self.conflicts(), clock=lambda: self.clock[0], governed=self.governed, env={},
+                 conflicts=self.conflicts(), clock=lambda: self.clock[0], governed=self.governed,
+                 env={appr.ROOT_ENV: self.approvals_dir},  # the one approvals root
                  config_sha256=common.sha256_file(self.cfg_path) if self.governed else None)
         a.update(kw)
         return eng.Engine(os.path.join(self.d, 'state'), self.cfg_path, **a)
@@ -233,6 +234,13 @@ class TestModes(unittest.TestCase):
         f.write_cfg(mode='AUTO_RECOVER')
         r = f.handle(f.req())
         self.assertIn('CONFIG_MODE_MOVED_TO_POLICY', r['mode']['config_problems'])
+        self.assertEqual(f.fake.ops, [])
+
+    def test_a_config_approvals_dir_is_refused_one_approvals_root_only(self):
+        f = Fixture()
+        f.write_cfg(approvals_dir=os.path.join(f.d, 'elsewhere'))
+        r = f.handle(f.req())
+        self.assertIn('CONFIG_APPROVALS_DIR_IS_THE_ONE_ROOT', r['mode']['config_problems'])
         self.assertEqual(f.fake.ops, [])
 
     def test_request_can_only_lower(self):

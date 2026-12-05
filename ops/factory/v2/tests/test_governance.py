@@ -88,6 +88,11 @@ class Base(unittest.TestCase):
         self.govs = []
         self.policy_path = os.path.join(self.d, 'remediation-policy.json')
         self.edit_policy()
+        # the one approvals root (approvals.default_root): governance, pending/approve/deny and the Engine all read it
+        self.approvals_root = os.path.join(self.d, 'approvals')
+        p = mock.patch.dict(os.environ, {appr.ROOT_ENV: self.approvals_root})
+        p.start()
+        self.addCleanup(p.stop)
 
     def tearDown(self):
         for g in self.govs:
@@ -109,7 +114,8 @@ class Base(unittest.TestCase):
 
     def gov(self, env=None, state='state', config=None, **kw):
         cfg = dict(copy.deepcopy(gv.DEFAULT_CONFIG), policy_path=self.policy_path, **(config or {}))
-        g = gv.Governor(os.path.join(self.d, state), cfg, clock=self.clock, env=env or {}, **kw)
+        g = gv.Governor(os.path.join(self.d, state), cfg, clock=self.clock, env=dict({appr.ROOT_ENV: self.approvals_root}, **(env or {})),
+                        **kw)
         self.govs.append(g)
         return g
 
@@ -308,7 +314,7 @@ class Approvals(Base):
     def cli(self, *args):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = gv.main(list(args) + ['--approvals', os.path.join(self.d, 'state', 'approvals')])
+            rc = gv.main(list(args))
         return rc, out.getvalue(), err.getvalue()
 
     def test_a_high_action_opens_one_request_and_an_approval_of_its_hash_admits_it(self):
@@ -367,7 +373,7 @@ class Approvals(Base):
     def test_approve_high_auto_records_campaign_configuration(self):
         for kw, env, state in (({'approve_high': 'auto'}, {}, 'opt'), ({}, {'ODYS_APPROVE_HIGH': 'auto'}, 'env')):
             g = self.gov(env=env, state=state, **kw)
-            v = self.rollback(g)
+            v = self.rollback(g, target='deployment/svc-%s' % state)   # one approvals root: one decision hash per case
             self.assertEqual(v['result'], 'ALLOWED', v['refusals'])
             self.assertEqual(v['approval_request']['status'], 'AUTO_APPROVED')
             [rnd] = g.approvals.history(v['decision_hash'])
@@ -518,7 +524,7 @@ class LiveBase(Base):
         os.makedirs(self.lane)
         os.chmod(self.lane, 0o750)
         LANE['root'] = self.lane
-        self.approvals_dir = os.path.join(self.op, 'approvals')
+        self.approvals_dir = self.approvals_root
         self.cfg_path = os.path.join(self.op, 'connector.json')
         self.write_connector_cfg()
 
@@ -526,7 +532,7 @@ class LiveBase(Base):
         if os.path.exists(self.cfg_path):
             os.chmod(self.cfg_path, 0o600)
         c = {'schema': eng.CONFIG_SCHEMA, 'principal': 'odys-brain', 'policy_path': self.policy_path,
-             'environment_path': self.env_path, 'approvals_dir': self.approvals_dir,
+             'environment_path': self.env_path,
              'executor': {'kind': 'kubectl', 'context': 'kind-test-fixture', 'kubeconfig': self.kubeconfig,
                           'kubeconfig_sha256': common.sha256_file(self.kubeconfig), 'kubectl': self.kubectl_bin,
                           'kubectl_sha256': common.sha256_file(self.kubectl_bin)},
@@ -545,7 +551,8 @@ class LiveBase(Base):
     def live_gov(self, factory=None, env=None, **kw):
         cfg = dict(copy.deepcopy(gv.DEFAULT_CONFIG), policy_path=self.policy_path,
                    live={'lane_root': self.lane, 'max_evidence_age_s': 300})
-        g = gv.Governor(os.path.join(self.d, 'state'), cfg, clock=self.clock, connector=self.binding(factory), env=env or {}, **kw)
+        g = gv.Governor(os.path.join(self.d, 'state'), cfg, clock=self.clock, connector=self.binding(factory),
+                        env=dict({appr.ROOT_ENV: self.approvals_root}, **(env or {})), **kw)
         self.govs.append(g)
         return g
 
@@ -636,6 +643,42 @@ class GovernedLive(LiveBase):
         pre = common.read_json(os.path.join(self.op, 'state', 'interventions', 'gov_dec-live-0001', ex.PRE_INTERVENTION))
         self.assertEqual((pre['authority']['decision_hash'], pre['authority']['approval']['approver_kind']),
                          (v['decision_hash'], 'mission_control_session'))
+
+    def test_one_approvals_root_round_trip_request_pending_approve_execute_once(self):
+        # governance, `pending`/`approve` (the CLI, no flag: the one root ODYS_APPROVALS_DIR) and the Engine read one place
+        d, t = live_pair(kind='rollback')
+        g = self.live_gov()
+        v = g.govern(d, trace=t, live_dir=obs(d))['verdict']
+        self.refused(v, 'APPROVAL_REQUIRED')
+        h = v['decision_hash']
+        self.assertEqual(g.approvals.root, self.approvals_root)
+
+        def cli(*args):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch.object(eng, 'now', self.clock):
+                return gv.main(list(args)), out.getvalue(), err.getvalue()
+        rc, out, _ = cli('approvals-root')
+        self.assertEqual((rc, out.strip()), (0, self.approvals_root))
+        rc, out, _ = cli('pending')
+        self.assertEqual((rc, json.loads(out)['approvals_dir'], [p['decision_hash'] for p in json.loads(out)['pending']]),
+                         (0, self.approvals_root, [h]), 'pending lists the request governance wrote')
+        rc, out, err = cli('approve', h, '--reason', 'roll back the bad image')
+        self.assertEqual(rc, 0, err)
+        self.assertEqual((json.loads(out)['approver'], json.loads(out)['decision_hash']), (appr.local_user(), h))
+        _, approval = appr.Approvals(self.approvals_root).check(h, self.clock())
+        out = g.govern(d, trace=t, live_dir=obs(d))
+        self.assertEqual((out['verdict']['result'], out['connector']['executed']), ('ALLOWED', True), out['verdict']['refusals'])
+        self.assertEqual([o['op'] for o in self.fake.ops], ['rollout_undo'], 'the Engine executed once')
+        started = [e for e in self.connector_audit() if e['kind'] == 'EXECUTION_STARTED']
+        self.assertEqual([e['approval_sha256'] for e in started], [approval['sha256']])
+        self.assertEqual(json.loads(cli('pending')[1])['pending'], [])
+        # a second use of the same approval: refused by governance and by the Engine's own check
+        d2, t2 = live_pair(kind='rollback', did='dec-live-0002')
+        self.clock.t += 1
+        v2 = g.evaluate(d2, t2, live_dir=obs(d2))
+        self.assertEqual((v2['decision_hash'], v2['result']), (h, 'REFUSED'))
+        self.assertIn('used', ' '.join(appr.Approvals(self.approvals_root).check(h, self.clock(), {approval['sha256']})[0]))
+        self.assertEqual(len(self.fake.ops), 1, 'never a second execution')
 
     def test_approve_high_auto_executes_a_high_action_recorded_as_campaign_configuration(self):
         d, t = live_pair(kind='rollback')

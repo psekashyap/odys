@@ -111,7 +111,7 @@ def load_config(path):
     return cfg, p
 
 
-CONFIG_PATHS = ('factory_store', 'environment_path', 'policy_path', 'approvals_dir', 'worlds_dir', 'intervention_audit_dir')
+CONFIG_PATHS = ('factory_store', 'environment_path', 'policy_path', 'worlds_dir', 'intervention_audit_dir')
 
 
 def load_config_bound(path):
@@ -144,6 +144,8 @@ def load_config_bound(path):
         return None, ['CONFIG_SCHEMA'], sha
     if 'mode' in cfg:
         p.append('CONFIG_MODE_MOVED_TO_POLICY')  # one mode switch: the remediation policy
+    if 'approvals_dir' in cfg:
+        p.append('CONFIG_APPROVALS_DIR_IS_THE_ONE_ROOT')  # one approvals root: approvals.default_root (ODYS_APPROVALS_DIR)
     if not isinstance(cfg.get('executor'), dict):
         p.append('CONFIG_EXECUTOR')
     if not schemas.REF_ID_RE.fullmatch(str(cfg.get('principal'))):
@@ -340,8 +342,10 @@ class Engine:
         except pol.PolicyRefused:
             return 'OBSERVE'
 
-    def approvals(self, cfg):
-        return appr.Approvals((cfg or {}).get('approvals_dir') or appr.default_root(self.env))
+    def approvals(self):
+        """The one approvals root (approvals.default_root of this Engine's env: ODYS_APPROVALS_DIR, else
+        <local home>/connector/approvals), the same governance, pending/approve/deny and the brain server use."""
+        return appr.Approvals(appr.default_root(self.env))
 
     # ---------------------------------------------------------------- state
     def _index(self, r):
@@ -723,7 +727,7 @@ class Engine:
         if rule['tier'] != 'HIGH':
             return
         used = {e.get('approval_sha256') for e in self._executions() if e.get('approval_sha256')}
-        p, ev = self.approvals(cfg).check(appr.decision_hash(req), now, used)
+        p, ev = self.approvals().check(appr.decision_hash(req), now, used)
         add('APPROVAL', not p, '; '.join(p), 'BLOCK')
         if ev and not p:
             plan['evidence'].append({k: ev[k] for k in ('kind', 'decision_hash', 'sha256')})
