@@ -43,6 +43,7 @@ VERDICT, CONNECTOR = RUN + 'governance-seq/d000/VERDICT.json', RUN + 'governance
 M4, M5, FEATURE = RUN + 'models/scores/sc-1_M4.json', RUN + 'models/scores/sc-1_M5-D01.json', RUN + 'models/features/ft-1.json'
 LEDGER, AUDIT = 'run/_governance/GOVERNANCE-LEDGER.jsonl', 'run/_governance/connector/observe/state/AUDIT.jsonl'
 SUMMARY, EVALUATOR = 'run/SUMMARY.brain.json', 'run/evaluator/SUMMARY.json'
+CARD, CAMPAIGN = RUN + 'SCORECARD.json', 'run/CAMPAIGN-SCORECARD.json'
 
 
 def tree(root, commit, at, digest):
@@ -137,7 +138,7 @@ def tree(root, commit, at, digest):
                  'response': {'decision_id': 'gov:' + dec, 'request_sha256': seal('connector request'), 'final_outcome': 'OBSERVED',
                               'evidence_refs': [{'kind': 'decision', 'ref': request['evidence_ref']}]}}], lines=True)
 
-    access = {'at': at, 'at_ts': ts, 'decision_file_sha256': decision_file, 'episode_id': EP, 'reader': 'decision_eval_seq'}
+    access = {'at': at, 'at_ts': ts, 'decision_file_sha256': decision_file, 'episode_id': EP, 'reader': 'decision_eval'}
     put(INTAKE, {'episode_id': EP, 'sequence_content_sha256': seal('sequence'), 'sequence_file_sha256': sequence_file, 'sealed_at': at, 'sealed_at_ts': ts,
                  'decisions': [{'index': 0, 'decision_id': dec, 'decision_content_sha256': seal('decision'), 'decision_file_sha256': decision_file,
                                 'trace_content_sha256': seal('trace'), 'trace_file_sha256': trace_file}],
@@ -147,13 +148,14 @@ def tree(root, commit, at, digest):
              'decisions': [{'index': 0, 'decision_id': dec, 'declared_seal': seal('decision'), 'verdict': 'PARTIAL', 'future_information': {'used_scores': {
                  m4: {'status': 'USED', 'reason': None}, m5: {'status': 'FUTURE', 'reason': 'its window ends after the cutoff'}}}}],
              'truth_access': access, 'sealed_before_truth': True, 'content_sha256': seal('evaluation')})
-    put('run/evaluator/SEQUENCE-SUMMARY.5s.json', {'overall': {'PARTIAL': 1}, 'episodes_detail': [{'episode_id': EP, 'evaluation_sha256': seal('evaluation')}],
-                                                   'content_sha256': seal('summary 5s')})
+    put(CARD, {'schema': 'odys.episode-scorecard.v1', 'episode_id': EP, 'outcome': 'PARTIAL', 'detection': {'verdict': 'DETECTED_DURING_FAULT'},
+               'evaluation_sha256': seal('evaluation'), 'content_sha256': seal('scorecard')})
+    put(CAMPAIGN, {'schema': 'odys.campaign-scorecard.v1', 'outcome': {'PARTIAL': 1}, 'blinding': {'NON_BLIND': 1},
+                   'episodes': [{'episode_id': EP, 'scorecard_sha256': seal('scorecard')}], 'content_sha256': seal('campaign scorecard')})
     # the first processing of a fresh campaign pack asks to be a blind candidate; a replay by a later commit does not
     put(EVALUATOR, {'blinding': {'NON_BLIND': 1}, 'blinding_requested': 'BLIND_CANDIDATE' if first else 'NON_BLIND', 'source_git_sha': commit,
                     'dirty_tree': False, 'executor_factory_calls_total': 0,
-                    'evaluation': {'sequence_summary_5s': os.path.join(root, 'run', 'evaluator', 'SEQUENCE-SUMMARY.5s.json')}})
-    put('eval-seq2/evaluator/SEQUENCE-SUMMARY.seq2.json', {'content_sha256': seal('seq2 summary'), 'outcome': {'PARTIAL': 1}, 'detection': {'DETECTED_DURING_FAULT': 1}})
+                    'evaluation': {'evaluated': 1, 'campaign_scorecard': os.path.join(root, 'run', 'CAMPAIGN-SCORECARD.json')}})
     put(SUMMARY, {'source_git_sha': commit, 'dirty_tree': False, 'episodes': [{
         'episode_id': EP, 'n_decisions': 1, 'final_reason': 'SYMPTOMS_RESOLVED', 'incident_id': 'inc-1', 'scores_used': 2, 'contract_problems': [],
         'brainview_sha256': VIEW_SHA, 'sequence_sha256': seal('sequence'), 'brain_wall_s': 60.0 if first else 99.0, 'models_wall_s': 5.0 if first else 6.5,
@@ -265,7 +267,8 @@ class Compare(Fixture):
             'a decision cutoff': (SEQ, lambda d: decision(d).update(data_cutoff='2026-11-19T13:13:49.302Z')),
             'an evaluation outcome': (EV, lambda d: d.update(outcome='PASS')),
             'what the evaluator says about a used score': (EV, lambda d: [v.update(status='FUTURE', reason='x') for v in decision(d)['future_information']['used_scores'].values()]),
-            'the summary of the product evaluator': ('eval-seq2/evaluator/SEQUENCE-SUMMARY.seq2.json', lambda d: d.update(detection={'NOT_DETECTED': 1})),
+            'the scorecard of the evaluator': (CARD, lambda d: d.update(detection={'verdict': 'NOT_DETECTED'})),
+            'the campaign scorecard': (CAMPAIGN, lambda d: d.update(outcome={'PASS': 1})),
             'a text that changed beyond its identifiers': (VERDICT, lambda d: d['rules'][0].update(detail=d['rules'][0]['detail'].replace('deduplicated', 'escalated'))),
             'the decisions of the summary': (SUMMARY, lambda d: d['episodes'][0]['decisions'][0].update(action_key='other')),
             'the model status counts': (SUMMARY, lambda d: d['episodes'][0]['models_summary']['streams']['M4'].update(status_counts={'SCORED': 2})),
@@ -305,17 +308,18 @@ class Compare(Fixture):
         shutil.rmtree(os.path.join(self.b, 'run'))
         self.assertEqual(self.verdict()[0], 'INCOMPLETE')
 
-    def test_a_missing_evaluation_summary_is_incomplete(self):
-        os.remove(os.path.join(self.b, 'eval-seq2', 'evaluator', 'SEQUENCE-SUMMARY.seq2.json'))
+    def test_a_missing_scorecard_is_incomplete(self):
+        os.remove(os.path.join(self.b, CARD))
         v, out = self.verdict()
-        self.assertEqual((v, out['missing']), ('INCOMPLETE', ['replay lacks eval-seq2/evaluator/SEQUENCE-SUMMARY.seq2.json']))
-        shutil.rmtree(os.path.join(self.b, 'eval-seq2'))
-        self.assertEqual(self.verdict()[1]['missing'], ['replay lacks eval-seq2/ (1 file)'], 'a directory one side lacks is named once')
+        self.assertEqual((v, out['missing']), ('INCOMPLETE', ['replay lacks ' + CARD]))
+        shutil.rmtree(os.path.join(self.b, RUN + 'eval-seq'))
+        self.assertEqual(self.verdict()[1]['missing'], ['replay lacks ' + CARD, 'replay lacks %seval-seq/ (3 files)' % RUN],
+                         'a directory one side lacks is named once')
 
     def test_a_file_only_the_replay_wrote_is_incomplete_too(self):
-        write(self.b, 'run/evaluator/SEQUENCE-SUMMARY.15s.json', {'overall': {'PASS': 1}})
+        write(self.b, 'run/evaluator/EXTRA.json', {'overall': {'PASS': 1}})
         v, out = self.verdict()
-        self.assertEqual((v, out['missing']), ('INCOMPLETE', ['recorded lacks run/evaluator/SEQUENCE-SUMMARY.15s.json']))
+        self.assertEqual((v, out['missing']), ('INCOMPLETE', ['recorded lacks run/evaluator/EXTRA.json']))
 
     def test_a_score_record_missing_on_one_side_is_caught(self):
         """A score record is a file like any other: one side lacking it is INCOMPLETE (it was CONTENT_DIFFERS while score records
@@ -395,7 +399,7 @@ class Review(Fixture):
             'a score record the replay lacks': gone(M4),
             'a feature record the replay lacks': gone(FEATURE),
             'a log the replay lacks': gone(RUN + 'brain.log'),
-            'a file of the product evaluation only the replay wrote': lambda: write(self.b, 'eval-seq2-2/evaluator/SEQUENCE-SUMMARY.seq2-2.json', {'outcome': {}}),
+            'a scorecard only the replay wrote': lambda: write(self.b, 'run/ep-other/SCORECARD.json', {'outcome': 'PASS'}),
         }
         for name, arrange in cases.items():
             with self.subTest(name):
@@ -537,7 +541,7 @@ class Rules(Fixture):
                 'wrong place: a path outside the provenance of a record': [(DRUN, rename('provenance', 'origin'), 'both')],
                 'wrong shape: another file below the root': [(DRUN, lambda d: opened(d).__setitem__(0, opened(d)[0].replace('sc-1_M4', 'sc-1_M5-D01')), 'replay')],
                 'wrong shape: a file of the recorded tree': [(DRUN, lambda d: opened(d).__setitem__(0, opened(d)[0].replace(self.b, self.a)), 'replay')],
-                'wrong shape: a path outside both trees': [(EVALUATOR, lambda d: d['evaluation'].update(sequence_summary_5s='/tmp/SEQUENCE-SUMMARY.5s.json'), 'replay')],
+                'wrong shape: a path outside both trees': [(EVALUATOR, lambda d: d['evaluation'].update(campaign_scorecard='/tmp/CAMPAIGN-SCORECARD.json'), 'replay')],
             },
             'score lookup digest': {
                 'wrong name': [(TRACE, lambda d: rename('result_sha256', 'answer_sha256')(query(d)), 'both')],
@@ -612,7 +616,7 @@ class Walk(Fixture):
     def test_every_file_is_compared_or_listed_with_a_reason(self):
         v, out = self.verdict()
         self.assertEqual(v, 'CONTENT_REPRODUCED', out['unexplained'])
-        n = sum(len(fs) for top in ('evidence', 'run', 'eval-seq2') for _, _, fs in os.walk(os.path.join(self.a, top)))
+        n = sum(len(fs) for top in ('evidence', 'run') for _, _, fs in os.walk(os.path.join(self.a, top)))
         self.assertEqual(out['files'], {'recorded': n, 'replay': n})
         logs = [x for x in out['not_compared'] if x['kind'] == '*.log']
         self.assertEqual([(x['files'], x['paths']) for x in logs], [(1, [RUN + 'brain.log'])])
@@ -693,12 +697,12 @@ class Walk(Fixture):
         self.assertIn('replays', [x for x in out['not_compared'] if 'recorded' in x][0]['recorded'])
 
     def test_a_file_where_a_directory_belongs_is_not_passed_over(self):
-        shutil.rmtree(os.path.join(self.b, 'eval-seq2'))
-        with open(os.path.join(self.b, 'eval-seq2'), 'w') as f:
+        shutil.rmtree(os.path.join(self.b, 'evidence'))
+        with open(os.path.join(self.b, 'evidence'), 'w') as f:
             f.write('{}')
         v, out = self.verdict()
         self.assertEqual(v, 'INCOMPLETE')
-        self.assertTrue(any(u['file'] == 'eval-seq2' for u in out['unexplained']), out['unexplained'])
+        self.assertTrue(any(u['file'] == 'evidence' for u in out['unexplained']), out['unexplained'])
 
     def test_the_identities_of_the_evidence_pack_are_collected_from_its_files_and_its_index(self):
         out = rc.compare(self.a, self.b)

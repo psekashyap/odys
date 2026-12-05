@@ -1,22 +1,6 @@
-"""ODYS integrated offline pipeline over the genuine evidence pack (integration owner; stdlib).
+"""ODYS integrated offline pipeline over an evidence pack (stdlib).
 
-Runs the merged lanes in data-flow order on each sealed Brain-safe view, then governs and evaluates:
-
-  1. models    (lane B) apps/odys-models/score.py   -> six SHADOW odys.model.score.v1 streams, or honest NOT_SCOREABLE
-  2. brain     (lane A) apps/odys-brain/brain.py    -> sealed odys.investigation.trace.v1 + odys.decision.v2, decided
-                       at detection time: a retrospective pass over the whole view finds incident.opened_at (detection is
-                       causal and prefix-invariant), then the primary decision is made with --at opened_at, i.e. on exactly
-                       the data an online Brain had when it opened the incident. No truth is used to choose that time.
-  3. govern    (lane D) ops/factory/v2/governance.py -> verdict; OBSERVE/SHADOW connector replay, executor disabled
-  4. evaluate  (lane D) ops/factory/v2/decision_eval.py -> evaluator-plane score of the sealed decision vs truth
-
-Stages 1-2 read only <evidence>/brain/. Only stage 4 reads <evidence>/evaluator/, and only after the decision is
-sealed (decision_eval enforces sealed-before-truth). Replay over the 14 credited scenarios is NON_BLIND development
-evidence. Nothing is executed and nothing touches Kubernetes.
-
-    python3 -I -B apps/odys-demo/pipeline.py run --evidence ~/odys-evidence/v1 --out ~/odys-work/integration/run-<n> [--only EP ...]
-
-run-seq (contract revision 2) is the investigation-lifecycle pipeline; `run` stays as the run-2 regression path:
+run-seq runs the lanes in data-flow order on each sealed Brain-safe view, then governs and evaluates:
 
   1. models    score.py -> bound odys.model.score.v1 records (<ep>/models/scores), or bound abstentions
   2. brain     brain.py investigate -> causal detection at every observed sample instant, then bounded reassessments on
@@ -24,25 +8,22 @@ run-seq (contract revision 2) is the investigation-lifecycle pipeline; `run` sta
                contracts.select_scores at each cutoff)
   3. govern    governance.govern_sequences -> ONE ledger over all episodes in global decided_at order; dedup by
                idempotency_key; NoExecutor (executor_factory_calls must be 0)
-  4. evaluate  decision_eval_seq evaluate-sequence + summarize (only when <evidence>/evaluator/SCENARIOS.json exists)
+  4. evaluate  ops/factory/v2/decision_eval.py episode <run>/<ep> -> <ep>/SCORECARD.json (the evaluator seals the sequence
+               before it reads truth), then decision_eval.py campaign <run> -> <run>/CAMPAIGN-SCORECARD.json. Only when
+               <evidence>/evaluator/SCENARIOS.json exists.
+
+Stages 1-3 read only <evidence>/brain/. Only stage 4 reads <evidence>/evaluator/. Nothing is executed and nothing touches
+Kubernetes.
 
     python3 -I -B apps/odys-demo/pipeline.py run-seq --evidence <pack> --out <run> [--only EP ...] [--blinding NON_BLIND|BLIND_CANDIDATE]
 
-run-seq view selection (SI3 S2). Per episode, the Brain plane uses the pack's authenticated 5 s view when its BRAIN-INDEX
-entry carries brainview_5s with status EXPORTED, record_status ARCHIVED, leakage_precheck PASS, cadence 5s / profile
-BRAIN_5S and file <episode>.brainview-5s.json, and the file's sha256 equals the entry's brainview_5s_sha256 (verified here,
-then given to score.py and brain.py as --sha256, with the index's data_state). An EXPORTED entry that fails any of these
-refuses the episode (never a silent 15 s fallback). Otherwise (no 5 s entry, or a 5 s entry that is not EXPORTED) the
-15 s view is used exactly as before: same command lines, same evaluator (decision_eval_seq.py v1). A 5 s-bound sequence
-is evaluated by the separately versioned DECISION-EVAL-SEQ-5S-1 (decision_eval_seq_5s.py) on that same 5 s view; its
-summary is evaluator/SEQUENCE-SUMMARY.5s.json. Both planes' summaries record per episode which view was used (cadence,
-profile) and both sealed digests; the 15 s view and its provenance are kept in the pack and in that record.
-
-LEAK-VERDICT-V2 (pre-release gate P5). After each sequence evaluation is written, run-seq runs
-ops/factory/v2/post_seal_leakage_v2.py verdict on that episode (same view, scenarios and governance directory). It writes
-<ep>/eval-seq/POST-SEAL-LEAKAGE.v2.json beside the recorded SEQUENCE-EVALUATION.json (never changed), then
-evaluator/POST-SEAL-LEAKAGE-SUMMARY.v2.json. Every earlier command line and summary is unchanged.
-Preregistration: docs/odys-integration/LEAK-VERDICT-V2-PREREGISTRATION.md.
+View selection. Per episode, the Brain plane uses the pack's authenticated 5 s view when its BRAIN-INDEX entry carries
+brainview_5s with status EXPORTED, record_status ARCHIVED, leakage_precheck PASS, cadence 5s / profile BRAIN_5S and file
+<episode>.brainview-5s.json, and the file's sha256 equals the entry's brainview_5s_sha256 (verified here, then given to
+score.py and brain.py as --sha256, with the index's data_state). An EXPORTED entry that fails any of these refuses the
+episode (never a silent 15 s fallback). Otherwise the 15 s view is used. The evaluator binds the sequence to whichever
+sealed view it names. The Brain-plane summary records per episode which view was used (cadence, profile) and both sealed
+digests.
 """
 import argparse
 import json
@@ -72,143 +53,6 @@ def heavy(args, log):
     return rc, round(time.time() - t, 1)
 
 
-def check(decision, trace):
-    import odys_contracts as oc
-    with open(decision) as f:
-        d = json.load(f)
-    with open(trace) as f:
-        t = json.load(f)
-    return oc.problems(d) + oc.problems(t) + oc.decision_trace_problems(d, t)
-
-
-def brain_side(evidence, out, episodes, sha):
-    """Stages 1-2. Reads <evidence>/brain only."""
-    with open(os.path.join(evidence, 'brain', 'BRAIN-INDEX.json')) as f:
-        index = json.load(f)
-    rows = []
-    for e in sorted(index['episodes'], key=lambda e: e['bytes']):
-        ep = e['episode_id']
-        if episodes and ep not in episodes:
-            continue
-        view, w = os.path.join(evidence, 'brain', e['file']), os.path.join(out, ep)
-        os.makedirs(w, exist_ok=True)
-        rc_m, t_m = heavy([PY, '-I', '-B', 'apps/odys-models/score.py', '--brainview', view, '--out', os.path.join(w, 'models'),
-                           '--episode-ref', ep], os.path.join(w, 'models.log'))
-        scores = os.path.join(w, 'models', 'samples')
-
-        def decide(out_dir, at=None):
-            a = [PY, '-I', '-B', 'apps/odys-brain/brain.py', 'decide', '--brainview', view,
-                 '--index', os.path.join(evidence, 'brain', 'BRAIN-INDEX.json'), '--episode-ref', ep, '--source-sha', sha]
-            if rc_m == 0 and os.path.isdir(scores):
-                a += ['--scores', scores]
-            if at:
-                a += ['--at', at]
-            return heavy(a + ['--out', out_dir], out_dir + '.log')
-
-        rc_r, t_r = decide(os.path.join(w, 'brain-retro'))          # retrospective: whole view
-        at, decision_time = None, 'END_OF_VIEW_NO_INCIDENT'
-        retro = os.path.join(w, 'brain-retro', 'decision.json')
-        if rc_r == 0 and os.path.isfile(retro):
-            with open(retro) as f:
-                rd = json.load(f)
-            if not rd['incident']['incident_id'].startswith('noinc-'):
-                at, decision_time = rd['incident']['opened_at'], 'AT_DETECTION'
-        rc_b, t_b = decide(os.path.join(w, 'brain'), at)            # primary: governed and evaluated
-        t_b = round(t_b + t_r, 1)
-        dec, tr = os.path.join(w, 'brain', 'decision.json'), os.path.join(w, 'brain', 'trace.json')
-        probs = check(dec, tr) if rc_b == 0 and os.path.isfile(dec) else ['brain step failed rc=%d' % rc_b]
-        obs = {}
-        op = os.path.join(w, 'models', 'observability.json')
-        if os.path.isfile(op):
-            with open(op) as f:
-                obs = json.load(f)
-        row = {'episode_id': ep, 'brainview_sha256': e['brainview_sha256'], 'models_rc': rc_m, 'models_wall_s': t_m,
-               'decision_time': decision_time, 'decided_at_cutoff': at,
-               'stream_status': {k: v.get('status_counts') for k, v in (obs.get('streams') or {}).items()},
-               'brain_rc': rc_b, 'brain_wall_s': t_b, 'contract_problems': probs}
-        if not probs:
-            with open(dec) as f:
-                d = json.load(f)
-            lead = max(d['hypotheses'], key=lambda h: h['posterior'])
-            row.update(decision_sha256=d['seal']['content_sha256'], outcome=d['outcome']['kind'],
-                       action=next(([a['kind'], a['target']] for a in d['candidate_actions'] if a['status'] == 'SELECTED'), None),
-                       leading=[lead['mechanism'], lead['suspected_component'], round(lead['posterior'], 3)],
-                       grade=d['confidence']['evidence_grade'], opened_at=d['incident']['opened_at'],
-                       rounds=d['investigation']['rounds'], queries=d['investigation']['queries'])
-        rows.append(row)
-        print('brain   %s models rc=%d %5.1fs  brain rc=%d %5.1fs  %-23s %s %s' % (ep, rc_m, t_m, rc_b, t_b, decision_time,
-              'VALID' if not probs else 'INVALID', row.get('outcome', '')), flush=True)
-    return rows
-
-
-def govern(out, rows):
-    """Stage 3: one governance ledger, decisions in decided_at order, replay clock decided_at + 1 s (lane D convention)."""
-    from v2 import common, governance as gv
-    items = []
-    for r in rows:
-        if r['contract_problems']:
-            continue
-        b = os.path.join(out, r['episode_id'], 'brain')
-        d, t = common.read_json(os.path.join(b, 'decision.json')), common.read_json(os.path.join(b, 'trace.json'))
-        items.append((gv.ts(d['decided_at']), r['episode_id'], d, t))
-    items.sort()
-    clock, res = [0.0], {}
-    before = gv.NoExecutor.calls
-    with gv.Governor(os.path.join(out, '_governance'), None, clock=lambda: clock[0]) as g:
-        for t0, ep, d, t in items:
-            clock[0] = t0 + 1
-            r = g.govern(d, t)
-            gd = os.path.join(out, ep, 'governance')
-            os.makedirs(gd, exist_ok=True)
-            common.write_once(os.path.join(gd, 'VERDICT.json'), r['verdict'])
-            if r['connector'] is not None:
-                common.write_once(os.path.join(gd, 'CONNECTOR.json'), r['connector'])
-            res[ep] = {'result': r['verdict']['result'], 'refusals': [x['rule'] for x in r['verdict']['refusals']],
-                       'connector': r['connector'] and [r['connector']['mode'], r['connector']['status'],
-                                                        r['connector']['final_outcome'], r['connector']['executor_factory_calls']]}
-            print('govern  %s %s %s' % (ep, res[ep]['result'], ','.join(res[ep]['refusals'])), flush=True)
-    return res, gv.NoExecutor.calls - before
-
-
-def evaluate(evidence, out, rows):
-    """Stage 4 (evaluator plane): decision_eval registers the sealed decision before it reads truth."""
-    res = {}
-    for r in rows:
-        ep = r['episode_id']
-        gd = os.path.join(out, ep, 'governance')
-        if r['contract_problems'] or not os.path.isfile(os.path.join(gd, 'VERDICT.json')):
-            continue
-        b = os.path.join(out, ep, 'brain')
-        args = [PY, '-I', '-B', 'ops/factory/v2/decision_eval.py', 'evaluate', '--work', os.path.join(out, ep, 'eval'),
-                '--decision', os.path.join(b, 'decision.json'), '--trace', os.path.join(b, 'trace.json'),
-                '--brainview', os.path.join(evidence, 'brain', ep + '.brainview.json'),
-                '--scenarios', os.path.join(evidence, 'evaluator', 'SCENARIOS.json'),
-                '--governance', os.path.join(gd, 'VERDICT.json')]
-        if os.path.isfile(os.path.join(gd, 'CONNECTOR.json')):
-            args += ['--connector', os.path.join(gd, 'CONNECTOR.json')]
-        if os.path.isdir(os.path.join(out, ep, 'models', 'samples')):
-            args += ['--scores', os.path.join(out, ep, 'models', 'samples')]   # Brain-safe score inputs, for XAI fidelity
-        rc, t = heavy(args, os.path.join(out, ep, 'eval.log'))
-        p = os.path.join(out, ep, 'eval', 'EVALUATION.json')
-        if rc != 0 or not os.path.isfile(p):
-            res[ep] = {'rc': rc}
-            print('eval    %s rc=%d' % (ep, rc), flush=True)
-            continue
-        with open(p) as f:
-            x = json.load(f)
-        s = x['scores']
-        res[ep] = {'scenario': x['scenario'], 'blinding': x['blinding'], 'overall': x['overall'],
-                   'detection': [s['detection']['verdict'], s['detection']['delay_s']],
-                   'diagnosis': s['diagnosis']['verdict'], 'topk': s['diagnosis']['topk_step_coverage'],
-                   'xai': [s['xai_fidelity']['verdict'], s['xai_fidelity']['evidence_pass'], s['xai_fidelity']['evidence_total']],
-                   'action': s['action']['verdict'], 'inaction': s['action']['inaction']['verdict'],
-                   'policy': s['policy_compliance']['verdict'], 'recovered_by': s['recovery']['recovered_by'],
-                   'leakage_ok': x['leakage_post_seal']['ok'], 'sealed_before_truth': x['sealed_before_truth'],
-                   'evaluation_sha256': x['content_sha256']}
-        print('eval    %s %-7s %s' % (ep, x['overall'], x['scenario']), flush=True)
-    return res
-
-
 def _sha256_file(p):
     import hashlib
     h = hashlib.sha256()
@@ -219,7 +63,7 @@ def _sha256_file(p):
 
 
 def select_view(evidence, e):
-    """(view path or None, view record, problems) for one BRAIN-INDEX entry (SI3 S2; module docstring)."""
+    """(view path or None, view record, problems) for one BRAIN-INDEX entry (module docstring)."""
     ep = e['episode_id']
     v5 = e.get('brainview_5s')
     rec = {'views': {'15s': {'cadence': e.get('cadence', '15s'), 'profile': e.get('profile', 'FACTORY_72427B7'), 'file': e['file'],
@@ -352,7 +196,7 @@ def seq_brain_side(evidence, out, episodes, sha, candidate_b1b2=False):
 
 
 def view_summary(v):
-    """Which view an episode used (cadence, profile) and both sealed digests (SI3 S2)."""
+    """Which view an episode used (cadence, profile) and both sealed digests."""
     v15, v5 = v['views']['15s'], v['views']['5s'] or {}
     return {'used': v.get('used'), 'cadence': v.get('cadence'), 'profile': v.get('profile'), 'used_sha256': v.get('used_sha256'),
             'brainview_sha256_15s': v15['brainview_sha256'], 'brainview_5s_sha256': v5.get('brainview_5s_sha256'),
@@ -376,57 +220,31 @@ def seq_govern(out, rows):
     return res['episodes'], res['executor_factory_calls']
 
 
+EVALUATOR = 'ops/factory/v2/decision_eval.py'
+
+
 def seq_evaluate(evidence, out, rows):
+    """Stage 4 (evaluator plane): one scorecard per governed episode, then the campaign scorecard over the run.
+    Returns ({'evaluated': n}, campaign scorecard path or None)."""
     scen = os.path.join(evidence, 'evaluator', 'SCENARIOS.json')
     if not os.path.isfile(scen):
         print('eval    NOT_EVALUATED: no evaluator truth in this evidence pack', flush=True)
         return {}, None
-    done, done5, done_v2 = [], [], []
+    os.makedirs(os.path.join(out, 'evaluator'), exist_ok=True)
+    done = []
     for r in rows:
         ep = r['episode_id']
         if r['contract_problems'] or not r.get('n_decisions'):
             continue
-        five = r['view']['used'] == '5s'       # a 5 s-bound sequence: the versioned evaluator, on the view actually used
-        tool = 'ops/factory/v2/decision_eval_seq_5s.py' if five else 'ops/factory/v2/decision_eval_seq.py'
-        view = os.path.join(evidence, 'brain', r['view']['views']['5s']['file'] if five else ep + '.brainview.json')
-        args = [PY, '-I', '-B', tool, 'evaluate-sequence', '--work', os.path.join(out, ep, 'eval-seq'),
-                '--sequence-dir', os.path.join(out, ep, 'brain'), '--brainview', view,
-                '--scenarios', scen, '--governance-dir', os.path.join(out, ep, 'governance-seq')]
-        if os.path.isdir(os.path.join(out, ep, 'models', 'scores')):
-            args += ['--scores', os.path.join(out, ep, 'models', 'scores')]
-        rc, t = heavy(args, os.path.join(out, ep, 'eval-seq.log'))
-        p = os.path.join(out, ep, 'eval-seq', 'SEQUENCE-EVALUATION.json')
+        rc, t = heavy([PY, '-I', '-B', EVALUATOR, 'episode', os.path.join(out, ep), '--evidence', evidence],
+                      os.path.join(out, ep, 'eval.log'))
+        card = os.path.join(out, ep, 'SCORECARD.json')
         print('eval    %s rc=%d %5.1fs' % (ep, rc, t), flush=True)
-        if rc == 0 and os.path.isfile(p):
-            (done5 if five else done).append(p)
-            # LEAK-VERDICT-V2 (P5): the separately versioned post-seal verdict, beside the recorded one, on the same view
-            rc2, t2 = heavy([PY, '-I', '-B', 'ops/factory/v2/post_seal_leakage_v2.py', 'verdict', '--work', os.path.join(out, ep, 'eval-seq'),
-                             '--brainview', view, '--scenarios', scen, '--governance-dir', os.path.join(out, ep, 'governance-seq'),
-                             '--governance-ledger', os.path.join(out, '_governance', 'GOVERNANCE-LEDGER.jsonl')],
-                            os.path.join(out, ep, 'leakv2.log'))
-            p2 = os.path.join(out, ep, 'eval-seq', 'POST-SEAL-LEAKAGE.v2.json')
-            print('leakv2  %s rc=%d %5.1fs' % (ep, rc2, t2), flush=True)
-            if rc2 == 0 and os.path.isfile(p2):
-                done_v2.append(p2)
-    summ = os.path.join(out, 'evaluator', 'SEQUENCE-SUMMARY.json')
-    os.makedirs(os.path.dirname(summ), exist_ok=True)
-    if done:
-        heavy([PY, '-I', '-B', 'ops/factory/v2/decision_eval_seq.py', 'summarize', '--out', summ] + done,
-              os.path.join(out, 'evaluator', 'summarize.log'))
-    ev = {'evaluated': len(done) + len(done5)}
-    if done5 or any(r.get('view', {}).get('used') == '5s' for r in rows):
-        s5 = os.path.join(out, 'evaluator', 'SEQUENCE-SUMMARY.5s.json')
-        if done5:
-            heavy([PY, '-I', '-B', 'ops/factory/v2/decision_eval_seq_5s.py', 'summarize', '--out', s5] + done5,
-                  os.path.join(out, 'evaluator', 'summarize-5s.log'))
-        ev.update(evaluated_by={'DECISION-EVAL-SEQ-v1': len(done), 'DECISION-EVAL-SEQ-5S-1': len(done5)},
-                  sequence_summary_5s=s5 if os.path.isfile(s5) else None)
-    if done_v2:     # its own summary file; evaluator/SUMMARY.json and SUMMARY.brain.json are not changed
-        heavy([PY, '-I', '-B', 'ops/factory/v2/post_seal_leakage_v2.py', 'summarize', '--out',
-               os.path.join(out, 'evaluator', 'POST-SEAL-LEAKAGE-SUMMARY.v2.json')] + done_v2,
-              os.path.join(out, 'evaluator', 'summarize-leakv2.log'))
-    print('leakv2  %d verdicts written (LEAK-VERDICT-V2)' % len(done_v2), flush=True)
-    return ev, summ if os.path.isfile(summ) else None
+        if rc == 0 and os.path.isfile(card):
+            done.append(card)
+    camp = os.path.join(out, 'CAMPAIGN-SCORECARD.json')
+    heavy([PY, '-I', '-B', EVALUATOR, 'campaign', out], os.path.join(out, 'evaluator', 'campaign.log'))
+    return {'evaluated': len(done)}, camp if os.path.isfile(camp) else None
 
 
 def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False):
@@ -445,65 +263,28 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False):
         json.dump({'schema': 'odys.integration.brain-summary.v2', 'data_state': ds_, 'source_git_sha': sha,
                    'dirty_tree': dirty, 'episodes': rows, 'views': views}, f, indent=1, sort_keys=True)
     gov, calls = seq_govern(out, rows)
-    ev, summ = seq_evaluate(evidence, out, rows)
+    ev, camp = seq_evaluate(evidence, out, rows)
     os.makedirs(os.path.join(out, 'evaluator'), exist_ok=True)
+    blind = 'NOT_EVALUATED'
+    if camp:
+        with open(camp) as fh:
+            blind = json.load(fh).get('blinding')       # the evaluator's own per-episode labels are authoritative
     with open(os.path.join(out, 'evaluator', 'SUMMARY.json'), 'w') as f:
-        blind = 'NOT_EVALUATED'
-        for sp_ in (summ, ev.get('sequence_summary_5s')):   # v1 and (when used) the 5 s-version summary
-            if sp_:
-                with open(sp_) as fh:
-                    b = json.load(fh).get('blinding')        # the evaluator's own per-episode labels are authoritative
-                blind = b if blind == 'NOT_EVALUATED' else {k: blind.get(k, 0) + b.get(k, 0) for k in set(blind) | set(b)}
         json.dump({'schema': 'odys.integration.evaluation-summary.v2', 'blinding': blind, 'blinding_requested': blinding,
-                   'blinding_note': 'blinding is the evaluator\'s label; blinding_requested is the operator-side claim, '
-                                    'confirmed only by an operator review that the source was frozen before the GO',
+                   'blinding_note': 'blinding is the evaluator\'s label; blinding_requested is the operator-side claim',
                    'source_git_sha': sha,
                    'dirty_tree': dirty, 'executor_factory_calls_total': calls,
                    'governance': {ep: g.get('counts') for ep, g in gov.items()},
                    'governance_actions': {ep: g.get('actions') for ep, g in gov.items()},
-                   'evaluation': ev, 'sequence_summary': summ, 'views': views}, f, indent=1, sort_keys=True)
+                   'evaluation': dict(ev, campaign_scorecard=camp), 'views': views}, f, indent=1, sort_keys=True)
     valid = sum(1 for r in rows if not r['contract_problems'])
     print('SUMMARY sequences %d/%d VALID; executor_factory_calls %d; %s' % (valid, len(rows), calls, ev), flush=True)
-    return 0 if valid == len(rows) and calls == 0 else 1
-
-
-def run(evidence, out, episodes):
-    evidence, out = os.path.abspath(os.path.expanduser(evidence)), os.path.abspath(os.path.expanduser(out))
-    if out.startswith(REPO + os.sep):
-        raise SystemExit('refused: --out must be outside the repository')
-    if os.path.exists(out) and os.listdir(out):
-        raise SystemExit('refused: --out exists and is not empty (runs are write-once)')
-    ds_ = read_pack_data_state(evidence)
-    if ds_ != 'REPLAY':     # its Brain and model steps run with the REPLAY default: a pack in another state uses run-seq
-        raise SystemExit('refused: run (the run-2 regression path) takes REPLAY evidence packs only; this pack is %s: use run-seq' % ds_)
-    os.makedirs(out)
-    sha = git_sha()
-    dirty = bool(subprocess.run(['git', '-C', REPO, 'status', '--porcelain'], capture_output=True, text=True).stdout.strip())
-    rows = brain_side(evidence, out, episodes, sha)
-    with open(os.path.join(out, 'SUMMARY.brain.json'), 'w') as f:      # Brain plane: no truth
-        json.dump({'schema': 'odys.integration.brain-summary.v1', 'data_state': ds_, 'source_git_sha': sha,
-                   'dirty_tree': dirty, 'episodes': rows}, f, indent=1, sort_keys=True)
-    gov, calls = govern(out, rows)
-    ev = evaluate(evidence, out, rows)
-    os.makedirs(os.path.join(out, 'evaluator'), exist_ok=True)
-    with open(os.path.join(out, 'evaluator', 'SUMMARY.json'), 'w') as f:  # evaluator plane: truth-bearing
-        json.dump({'schema': 'odys.integration.evaluation-summary.v1', 'blinding': 'NON_BLIND', 'source_git_sha': sha,
-                   'dirty_tree': dirty, 'executor_factory_calls_total': calls, 'governance': gov, 'evaluation': ev},
-                  f, indent=1, sort_keys=True)
-    valid = sum(1 for r in rows if not r['contract_problems'])
-    print('SUMMARY decisions %d/%d VALID; governance %s; executor_factory_calls %d; evaluated %d' % (
-        valid, len(rows), {k: sum(1 for v in gov.values() if v['result'] == k) for k in ('ALLOWED', 'REFUSED')}, calls,
-        sum(1 for v in ev.values() if 'overall' in v)))
     return 0 if valid == len(rows) and calls == 0 else 1
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
-    r = sub.add_parser('run')
-    r.add_argument('--evidence', required=True)
-    r.add_argument('--out', required=True)
-    r.add_argument('--only', nargs='*')
     q = sub.add_parser('run-seq')
     q.add_argument('--evidence', required=True)
     q.add_argument('--out', required=True)
@@ -514,9 +295,7 @@ def main(argv=None):
     q.add_argument('--brain-candidate-b1b2', action='store_true',
                    help='offline replay only: run the Brain with the CANDIDATE rules B1/B2 (default OFF = frozen Brain)')
     a = ap.parse_args(argv)
-    if a.cmd == 'run-seq':
-        return run_seq(a.evidence, a.out, set(a.only or ()), a.blinding, a.brain_candidate_b1b2)
-    return run(a.evidence, a.out, set(a.only or ()))
+    return run_seq(a.evidence, a.out, set(a.only or ()), a.blinding, a.brain_candidate_b1b2)
 
 
 if __name__ == '__main__':

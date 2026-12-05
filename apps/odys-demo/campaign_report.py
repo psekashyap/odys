@@ -6,7 +6,7 @@ Per launched scenario it joins, exactly as recorded:
   science      Q1 / Q2, from a requalification index when one is given (--requalification), else from the step record
                written at the time (which may say MISSING);
   models       what each SHADOW stream said during each journalled fault (model_detection.py);
-  Brain        decisions, the first decision as the 5 s evaluator judged it, and the SEQ-2.2 outcome with its reasons;
+  Brain        decisions and the episode scorecard (verdict and reasons, detection, diagnosis, remediation);
   governance   dispositions and executor calls.
 A record that does not exist is shown as "not recorded". Nothing is re-evaluated, re-thresholded or summarised into a
 rate: every row is one episode. The ledger's terminal event is quoted as it is; a stopped campaign is reported as stopped.
@@ -71,20 +71,16 @@ def brain_row(out_dir, eid):
         return None
     row = {'decisions': ep.get('n_decisions'), 'final_reason': ep.get('final_reason'), 'produced_by': summ.get('source_git_sha'),
            'view': (ep.get('view') or {}).get('used'), 'models': {s: v.get('status_counts') for s, v in sorted((((ep.get('models_summary') or {}).get('streams')) or {}).items())}}
-    s5 = load(os.path.join(run, 'evaluator', 'SEQUENCE-SUMMARY.5s.json')) or load(os.path.join(run, 'evaluator', 'SEQUENCE-SUMMARY.json')) or {}
-    d = next((x for x in s5.get('episodes_detail') or [] if x.get('episode_id') == eid), None)
-    if d:
-        row['first_decision'] = d.get('first_decision')
-        row['sequence_overall'] = d.get('overall')
-        row['recovered_by'], row['brain_credited_for_recovery'] = d.get('recovered_by'), d.get('brain_credited_for_recovery')
-        row['final_diagnosis'] = (d.get('trajectory') or {}).get('final_diagnosis')
-        row['leakage_ok'], row['sealed_before_truth'] = d.get('leakage_ok'), d.get('sealed_before_truth')
-    e22 = load(os.path.join(out_dir, 'eval-seq2-2', eid, 'eval-seq', 'DECISION-EVAL-SEQ-2.2.json'))
-    if e22:
-        c = e22.get('counts') or {}
-        row['seq2_2'] = {'outcome': e22.get('outcome'), 'reasons': e22.get('reasons'), 'detection': (e22.get('detection') or {}).get('verdict'),
-                         'blinding': e22.get('blinding'), 'evaluation_mode': e22.get('evaluation_mode'), 'action': c.get('action'),
-                         'decision_reasons': c.get('reasons')}
+    card = load(os.path.join(run, eid, 'SCORECARD.json'))       # ops/factory/v2/decision_eval.py: odys.episode-scorecard.v1
+    if card:
+        det, dia, rem = card.get('detection') or {}, card.get('diagnosis') or {}, card.get('remediation') or {}
+        row['scorecard'] = {'verdict': card.get('verdict'), 'reasons': card.get('reasons'), 'blinding': card.get('blinding'),
+                            'evaluation_mode': card.get('evaluation_mode'), 'sealed_before_truth': card.get('sealed_before_truth'),
+                            'leakage': (card.get('leakage') or {}).get('status'),
+                            'detection': det.get('verdict'), 'delay_s': det.get('delay_s'),
+                            'diagnosis': {'initial': dia.get('initial'), 'final': dia.get('final')},
+                            'action_classes': rem.get('classes'), 'remediation_score': rem.get('score'),
+                            'recovered_by': rem.get('recovered_by'), 'brain_credited_for_recovery': rem.get('brain_credited_for_recovery')}
     g = load(os.path.join(run, eid, 'governance-seq', 'SEQUENCE-GOVERNANCE.json'))
     if g:
         row['governance'] = {'dispositions': (g.get('counts') or {}).get('dispositions'), 'executor_calls': g.get('executor_factory_calls_run'),
@@ -161,19 +157,19 @@ def render(doc):
             else:
                 out.append('| %s | %s | — | %s |' % (r['scenario'], x.get('fault_id') or '—', ' | '.join([x['why']] + [''] * (len(streams) - 1))))
     out += ['', '## Brain (OBSERVE; no executor)', '',
-            '| Scenario | Decisions | First decision (5 s evaluator) | Final diagnosis | Sequence | SEQ-2.2 outcome | SEQ-2.2 decision reasons | Recovered by | Final reason |',
+            '| Scenario | Decisions | Detection | Diagnosis (initial -> final) | Verdict | Verdict reasons | Action classes | Recovered by | Final reason |',
             '|---|---|---|---|---|---|---|---|---|']
     for r in doc['episodes']:
         b = r['brain']
         if not b:
             out.append('| %s | %s | | | | | | | |' % (r['scenario'], 'no Brain run (%s)' % (r['factory']['episode_result'] or r['factory']['result'])))
             continue
-        fd, s22 = b.get('first_decision') or {}, b.get('seq2_2') or {}
-        first = '%s at %s s; diagnosis %s; action %s' % (fd.get('detection'), fd.get('delay_s'), fd.get('diagnosis'), fd.get('action')) if fd else NA
-        out.append('| %s | %s | %s | %s | %s | %s | %s | %s | %s |' % (
-            r['scenario'], b.get('decisions'), first, b.get('final_diagnosis', NA), b.get('sequence_overall', NA), s22.get('outcome', NA),
-            json.dumps(s22.get('decision_reasons'), sort_keys=True) if s22 else NA,
-            '%s (Brain credited: %s)' % (b.get('recovered_by'), b.get('brain_credited_for_recovery')) if 'recovered_by' in b else NA, b.get('final_reason')))
+        c = b.get('scorecard')
+        cells = [NA] * 6 if not c else [
+            '%s at %s s' % (c['detection'], c['delay_s']), '%s -> %s' % (c['diagnosis']['initial'], c['diagnosis']['final']), c['verdict'],
+            json.dumps(c['reasons'], sort_keys=True), json.dumps(c['action_classes'], sort_keys=True),
+            '%s (Brain credited: %s)' % (c['recovered_by'], c['brain_credited_for_recovery'])]
+        out.append('| %s | %s | %s | %s | %s | %s | %s | %s | %s |' % tuple([r['scenario'], b.get('decisions')] + cells + [b.get('final_reason')]))
     out += ['', '## Governance', '', '| Scenario | Dispositions | Executor calls | Execution |', '|---|---|---|---|']
     for r in doc['episodes']:
         g = (r['brain'] or {}).get('governance')
