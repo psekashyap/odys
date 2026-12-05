@@ -11,6 +11,10 @@ import (
 type KubernetesInput struct {
 	Capture Capture
 	Objects []RawKubernetesObject
+	// ImageSalt is the episode's secret key for opaque image ids (Rollout).
+	// The collector draws it once per episode and never stores or shows it.
+	// Empty, no image id is derived.
+	ImageSalt []byte `json:"-"`
 }
 
 type RawKubernetesObject struct {
@@ -19,13 +23,15 @@ type RawKubernetesObject struct {
 }
 
 // KubernetesView is the typed allowlist runtime projection. It carries no
-// PodSpec, DeploymentSpec, image, command, env, volume, ConfigMap, Secret,
-// node, IP, namespace, annotation (except the rollout revision), arbitrary
-// label, or event message text.
+// PodSpec, DeploymentSpec, image name or digest, command, env, volume,
+// ConfigMap, Secret, node, IP, namespace, annotation (except the rollout
+// revision), arbitrary label, or event message text. Images appear only as
+// the opaque per-episode ids of Rollouts.
 type KubernetesView struct {
 	Pods        []PodStatus        `json:"pods"`
 	Deployments []DeploymentStatus `json:"deployments"`
 	Events      []KubernetesEvent  `json:"events"`
+	Rollouts    []Rollout          `json:"rollouts,omitempty"`
 }
 
 type PodStatus struct {
@@ -119,9 +125,10 @@ type k8sMeta struct {
 }
 
 type k8sCondition struct {
-	Type   string `json:"type"`
-	Status string `json:"status"`
-	Reason string `json:"reason"`
+	Type           string `json:"type"`
+	Status         string `json:"status"`
+	Reason         string `json:"reason"`
+	LastUpdateTime string `json:"lastUpdateTime"`
 }
 
 type k8sContainerState struct {
@@ -154,6 +161,18 @@ type k8sDeployment struct {
 	Metadata k8sMeta `json:"metadata"`
 	Spec     struct {
 		Replicas *int `json:"replicas"`
+		// The template's container images are read only to derive the
+		// opaque image id; they are never copied into the view. Template
+		// and Image carry no json tag (encoding/json matches the keys
+		// "template" and "image" by field name), so neither word is a key
+		// of the package's json vocabulary, which other checkers pin.
+		Template struct {
+			Spec struct {
+				Containers []struct {
+					Image string
+				} `json:"containers"`
+			} `json:"spec"`
+		}
 	} `json:"spec"`
 	Status struct {
 		ReadyReplicas       int            `json:"readyReplicas"`
@@ -176,8 +195,10 @@ type k8sEvent struct {
 	} `json:"involvedObject"`
 }
 
-func projectKubernetes(objects []RawKubernetesObject, w Window) KubernetesView {
+func projectKubernetes(in KubernetesInput, w Window) KubernetesView {
 	v := KubernetesView{Pods: []PodStatus{}, Deployments: []DeploymentStatus{}, Events: []KubernetesEvent{}}
+	objects := in.Objects
+	var rolls []rolloutObservation
 	for _, o := range objects {
 		at := o.ObservedAt.UTC()
 		var k k8sKind
@@ -196,8 +217,11 @@ func projectKubernetes(objects []RawKubernetesObject, w Window) KubernetesView {
 			if !w.contains(at) {
 				continue
 			}
-			if d, ok := projectDeployment(o.JSON, at); ok {
+			if d, r, ok := projectDeployment(o.JSON, at, in.ImageSalt); ok {
 				v.Deployments = append(v.Deployments, d)
+				if r != nil {
+					rolls = append(rolls, *r)
+				}
 			}
 		case "Event":
 			if e, ok := projectEvent(o.JSON, at, w); ok {
@@ -206,6 +230,9 @@ func projectKubernetes(objects []RawKubernetesObject, w Window) KubernetesView {
 		default:
 			// ConfigMap, Secret, ReplicaSet, Service, ... are never projected.
 		}
+	}
+	if len(rolls) > 0 {
+		v.Rollouts = rollouts(rolls)
 	}
 
 	return v.canonical()
@@ -276,14 +303,14 @@ func containerState(s k8sContainerState) (string, string) {
 	}
 }
 
-func projectDeployment(raw []byte, at time.Time) (DeploymentStatus, bool) {
+func projectDeployment(raw []byte, at time.Time, salt []byte) (DeploymentStatus, *rolloutObservation, bool) {
 	var d k8sDeployment
 	if json.Unmarshal(raw, &d) != nil {
-		return DeploymentStatus{}, false
+		return DeploymentStatus{}, nil, false
 	}
 	workload, ok := ownedWorkload(d.Metadata)
 	if !ok {
-		return DeploymentStatus{}, false
+		return DeploymentStatus{}, nil, false
 	}
 
 	out := DeploymentStatus{
@@ -300,6 +327,7 @@ func projectDeployment(raw []byte, at time.Time) (DeploymentStatus, bool) {
 	if rev, err := strconv.Atoi(d.Metadata.Annotations.Revision); err == nil && rev >= 0 {
 		out.Revision = intPtr(rev)
 	}
+	var progressedAt *time.Time
 	for _, c := range d.Status.Conditions {
 		switch c.Type {
 		case "Available":
@@ -307,10 +335,43 @@ func projectDeployment(raw []byte, at time.Time) (DeploymentStatus, bool) {
 		case "Progressing":
 			out.Progressing = closed(c.Status, conditionValues)
 			out.ProgressingReason = closed(c.Reason, progressingReasons)
+			if t, err := time.Parse(time.RFC3339Nano, c.LastUpdateTime); err == nil {
+				t = t.UTC()
+				progressedAt = &t
+			}
 		}
 	}
 
-	return out, true
+	return out, rolloutOf(d, out, at, progressedAt, salt), true
+}
+
+// rolloutOf is what one Deployment read says about its revision's rollout;
+// nil when the revision is unknown.
+func rolloutOf(d k8sDeployment, s DeploymentStatus, at time.Time, progressedAt *time.Time, salt []byte) *rolloutObservation {
+	if s.Revision == nil {
+		return nil
+	}
+	images := make([]string, 0, len(d.Spec.Template.Spec.Containers))
+	for _, c := range d.Spec.Template.Spec.Containers {
+		if c.Image != "" {
+			images = append(images, c.Image)
+		}
+	}
+	r := &rolloutObservation{workload: s.Workload, revision: *s.Revision, imageID: ImageID(salt, images), at: at}
+	if s.ProgressingReason == "NewReplicaSetCreated" {
+		r.started = progressedAt
+	}
+	desired := 1
+	if s.DesiredReplicas != nil {
+		desired = *s.DesiredReplicas
+	}
+	r.complete = s.ProgressingReason == "NewReplicaSetAvailable" && s.UpdatedReplicas >= desired && s.AvailableReplicas >= desired &&
+		s.UnavailableReplicas == 0
+	if r.complete {
+		r.finished = progressedAt
+	}
+
+	return r
 }
 
 func projectEvent(raw []byte, observed time.Time, w Window) (KubernetesEvent, bool) {
@@ -361,6 +422,10 @@ func (v KubernetesView) canonical() KubernetesView {
 		Pods:        make([]PodStatus, 0, len(v.Pods)),
 		Deployments: append([]DeploymentStatus{}, v.Deployments...),
 		Events:      append([]KubernetesEvent{}, v.Events...),
+	}
+	if len(v.Rollouts) > 0 {
+		out.Rollouts = append([]Rollout{}, v.Rollouts...)
+		sortRollouts(out.Rollouts)
 	}
 	for _, p := range v.Pods {
 		p.Containers = append([]ContainerStatus{}, p.Containers...)

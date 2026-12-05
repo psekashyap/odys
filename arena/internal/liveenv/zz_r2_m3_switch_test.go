@@ -45,6 +45,8 @@ func TestR2BrainPlaneIsOffByDefault(t *testing.T) {
 		len(fake.telemetryPhases) != 1 || fake.telemetryPhases[0] != liveworld.EpisodeCaptureFinal {
 		t.Fatalf("telemetry phases %v, legacy %v", fake.telemetryPhases, legacyFake.telemetryPhases)
 	}
+	// Each environment is its own episode with its own image salt.
+	got.Kubernetes.ImageSalt = legacy.Kubernetes.ImageSalt
 	if !reflect.DeepEqual(got, legacy) {
 		t.Fatal("the default environment's collected input differs from the 72427b7 collection")
 	}

@@ -129,6 +129,7 @@ func (v BrainView) validateTracesAndKubernetes(bad func(string, ...any), r proje
 		checkClosed(bad, "deployments.progressing", d.Progressing, conditionValues)
 		checkClosed(bad, "deployments.progressing_reason", d.ProgressingReason, progressingReasons)
 	}
+	validateRollouts(bad, k.Rollouts)
 	for _, e := range k.Events {
 		checkClosed(bad, "events.type", e.Type, eventTypes)
 		checkClosed(bad, "events.reason", e.Reason, eventReasons)

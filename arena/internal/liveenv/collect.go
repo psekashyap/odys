@@ -83,7 +83,7 @@ func (e *Environment) collect(
 		e.trackPodsLocked(objects, kubeErr)
 		e.mu.Unlock()
 	}
-	in.Kubernetes = kubernetesPlane(objects, window, kubeErr)
+	in.Kubernetes = kubernetesPlane(objects, window, kubeErr, e.imageSalt)
 
 	if in.Logs.Capture.Status == brainview.CaptureComplete && !e.logPodsCovered(logs.Pods) {
 		// Real lines, but not provably all of them: a runtime pod the
@@ -248,7 +248,7 @@ func rawSpan(s tracesink.Span) brainview.RawSpan {
 // plane. Objects are read at one instant, so the plane covers the window
 // only in the sense that the read happened inside it; a read outside the
 // window is reported INCOMPLETE at the instant it covers.
-func kubernetesPlane(objects []liveworld.EpisodeKubernetesObject, window brainview.Window, err error) brainview.KubernetesInput {
+func kubernetesPlane(objects []liveworld.EpisodeKubernetesObject, window brainview.Window, err error, imageSalt []byte) brainview.KubernetesInput {
 	if err != nil {
 		return brainview.KubernetesInput{Capture: brainview.Capture{Status: brainview.CaptureUnavailable}}
 	}
@@ -276,7 +276,7 @@ func kubernetesPlane(objects []liveworld.EpisodeKubernetesObject, window brainvi
 		}
 	}
 
-	return brainview.KubernetesInput{Capture: capture, Objects: out}
+	return brainview.KubernetesInput{Capture: capture, Objects: out, ImageSalt: imageSalt}
 }
 
 // observedIngressRate is the arrival rate the world's traffic ingress served

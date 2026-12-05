@@ -38,7 +38,7 @@ func (e *Environment) LiveObservation(ctx context.Context, window brainview.Wind
 		in.Metrics = metricPlane(m, err)
 	}
 	objects, err := e.opts.Session.CollectKubernetes(ctx)
-	in.Kubernetes = kubernetesPlane(objects, window, err)
+	in.Kubernetes = kubernetesPlane(objects, window, err, e.imageSalt)
 
 	return in, nil
 }
@@ -96,7 +96,7 @@ func (e *Environment) LiveObservationBrain5s(ctx context.Context, window brainvi
 		p.Metrics, p.From = brain.MetricInput(), brain.MetricsFrom
 	}
 	objects, kerr := e.opts.Session.CollectKubernetes(ctx)
-	in.Kubernetes = kubernetesPlane(objects, window, kerr)
+	in.Kubernetes = kubernetesPlane(objects, window, kerr, e.imageSalt)
 
 	return in, p, nil
 }

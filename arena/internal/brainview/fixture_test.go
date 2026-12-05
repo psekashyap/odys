@@ -34,6 +34,11 @@ const (
 	sentinelIdemKey      = "idem-sentinel-key-5521"
 	sentinelJournal      = "JOURNAL_ANNOTATION_SENTINEL"
 	sentinelImage        = "registry.invalid/bad-image-sentinel:v666"
+	// sentinelDigest is the digest of the pinned sentinel image; neither it
+	// nor any part of it may reach a view.
+	sentinelDigest       = "sha256:5e471e1d16e5e471e1d16e5e471e1d16e5e471e1d16e5e471e1d16e5e471e1d1"
+	sentinelPinnedImage  = "registry.invalid/bad-image-sentinel@" + sentinelDigest
+	sentinelImageSalt    = "IMAGE_SALT_SENTINEL_0F9E"
 	sentinelEventMsg     = "EVENT_MESSAGE_SENTINEL"
 	sentinelStatusMsg    = "SPAN_STATUS_MESSAGE_SENTINEL"
 	sentinelNamespace    = "ns-episode-sentinel"
@@ -70,7 +75,7 @@ func forbiddenValues() []string {
 		sentinelEpisodeID, sentinelPlanID, sentinelFaultID, sentinelFamily, sentinelQueue,
 		sentinelDatastore, sentinelProviderRef, "sentinel-provider-ref", sentinelEnv, sentinelSecret,
 		sentinelConfig, sentinelArm, sentinelVerdict, sentinelIdemKey, sentinelJournal,
-		sentinelImage, "bad-image-sentinel", sentinelEventMsg, sentinelStatusMsg,
+		sentinelImage, "bad-image-sentinel", sentinelDigest, sentinelDigest[len("sha256:"):], sentinelImageSalt, sentinelEventMsg, sentinelStatusMsg,
 		sentinelNamespace, sentinelOwnership, sentinelIntervention,
 		strconv.FormatInt(sentinelSeedWorld, 10), strconv.FormatInt(sentinelSeedEpisode, 10),
 		strconv.FormatInt(sentinelParam, 10), calleeURL, "http://", "https://",
@@ -433,7 +438,9 @@ func hostileKubernetes(t *testing.T, blobs map[string]string) []brainview.RawKub
 	deployment := map[string]any{
 		"kind":     "Deployment",
 		"metadata": map[string]any{"name": frontService, "namespace": sentinelNamespace, "labels": labels, "annotations": annotations},
-		"spec":     map[string]any{"replicas": 1, "template": map[string]any{"spec": podSpec}},
+		"spec": map[string]any{"replicas": 1, "template": map[string]any{"spec": map[string]any{
+			"containers": []any{map[string]any{"name": "arena-node", "image": sentinelPinnedImage, "env": podSpec["containers"].([]any)[0].(map[string]any)["env"]}},
+		}}},
 		"status": map[string]any{
 			"readyReplicas": 0, "availableReplicas": 0, "updatedReplicas": 1, "unavailableReplicas": 1,
 			"conditions": []any{
@@ -490,7 +497,7 @@ func hostileInput(t *testing.T) (brainview.Input, privileged) {
 		Logs:       brainview.LogInput{Capture: completeCapture(), Lines: hostileLogs(t, blobs)},
 		Metrics:    brainview.MetricInput{Capture: completeCapture(), Series: hostileMetrics(blobs)},
 		Traces:     brainview.TraceInput{Capture: completeCapture(), Spans: hostileSpans(blobs)},
-		Kubernetes: brainview.KubernetesInput{Capture: completeCapture(), Objects: hostileKubernetes(t, blobs)},
+		Kubernetes: brainview.KubernetesInput{Capture: completeCapture(), Objects: hostileKubernetes(t, blobs), ImageSalt: []byte(sentinelImageSalt)},
 	}, p
 }
 

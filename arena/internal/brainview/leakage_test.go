@@ -46,6 +46,9 @@ func TestHostileSentinelValuesNeverReachBrainView(t *testing.T) {
 		t.Fatalf("unexpected projection sizes: logs=%d traces=%d pods=%d deployments=%d events=%d",
 			len(v.Logs), len(v.Traces), len(v.Kubernetes.Pods), len(v.Kubernetes.Deployments), len(v.Kubernetes.Events))
 	}
+	if len(v.Kubernetes.Rollouts) != 1 || v.Kubernetes.Rollouts[0].Revision != 4 || v.Kubernetes.Rollouts[0].ImageID == "" {
+		t.Fatalf("rollouts %+v, want revision 4 with an opaque image id", v.Kubernetes.Rollouts)
+	}
 	for _, want := range []string{`"status":504`, `"outcome":"timeout"`, `"restart_count":3`, `"state_reason":"CrashLoopBackOff"`, `"reason":"BackOff"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("legitimate symptom %s missing from BrainView", want)
@@ -114,6 +117,11 @@ func TestBrainViewJSONHasNoPrivilegedKeys(t *testing.T) {
 	for _, key := range jsonKeys(x) {
 		lk := strings.ToLower(key)
 		for _, bad := range forbiddenKeyFragments {
+			// image_id is the opaque per-episode HMAC of a rollout's image
+			// (never a name or digest; TestImageIDNeverRevealsTheImage).
+			if lk == "image_id" && bad == "image" {
+				continue
+			}
 			if strings.Contains(lk, bad) {
 				t.Errorf("BrainView JSON key %q contains privileged fragment %q", key, bad)
 			}
