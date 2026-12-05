@@ -223,8 +223,10 @@ def seq_govern(out, rows):
 EVALUATOR = 'ops/factory/v2/decision_eval.py'
 
 
-def seq_evaluate(evidence, out, rows):
-    """Stage 4 (evaluator plane): one scorecard per governed episode, then the campaign scorecard over the run.
+def seq_evaluate(evidence, out, rows, blinding='NON_BLIND'):
+    """Stage 4 (evaluator plane): one scorecard per governed episode, then the campaign scorecard over the run. A
+    BLIND_CANDIDATE request is passed to the evaluator (--request-blind), which grants it only under its own rule (requested,
+    prospective, LIVE, no timing side channel, every decision sealed before truth was read).
     Returns ({'evaluated': n}, campaign scorecard path or None)."""
     scen = os.path.join(evidence, 'evaluator', 'SCENARIOS.json')
     if not os.path.isfile(scen):
@@ -236,8 +238,8 @@ def seq_evaluate(evidence, out, rows):
         ep = r['episode_id']
         if r['contract_problems'] or not r.get('n_decisions'):
             continue
-        rc, t = heavy([PY, '-I', '-B', EVALUATOR, 'episode', os.path.join(out, ep), '--evidence', evidence],
-                      os.path.join(out, ep, 'eval.log'))
+        rc, t = heavy([PY, '-I', '-B', EVALUATOR, 'episode', os.path.join(out, ep), '--evidence', evidence]
+                      + (['--request-blind'] if blinding == 'BLIND_CANDIDATE' else []), os.path.join(out, ep, 'eval.log'))
         card = os.path.join(out, ep, 'SCORECARD.json')
         print('eval    %s rc=%d %5.1fs' % (ep, rc, t), flush=True)
         if rc == 0 and os.path.isfile(card):
@@ -263,7 +265,7 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False):
         json.dump({'schema': 'odys.integration.brain-summary.v2', 'data_state': ds_, 'source_git_sha': sha,
                    'dirty_tree': dirty, 'episodes': rows, 'views': views}, f, indent=1, sort_keys=True)
     gov, calls = seq_govern(out, rows)
-    ev, camp = seq_evaluate(evidence, out, rows)
+    ev, camp = seq_evaluate(evidence, out, rows, blinding)
     os.makedirs(os.path.join(out, 'evaluator'), exist_ok=True)
     blind = 'NOT_EVALUATED'
     if camp:
@@ -271,7 +273,9 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False):
             blind = json.load(fh).get('blinding')       # the evaluator's own per-episode labels are authoritative
     with open(os.path.join(out, 'evaluator', 'SUMMARY.json'), 'w') as f:
         json.dump({'schema': 'odys.integration.evaluation-summary.v2', 'blinding': blind, 'blinding_requested': blinding,
-                   'blinding_note': 'blinding is the evaluator\'s label; blinding_requested is the operator-side claim',
+                   'blinding_note': 'blinding is the evaluator\'s per-episode label (blind only when requested, prospective, LIVE, '
+                                    'without a timing side channel and with every decision sealed before truth was read); '
+                                    'blinding_requested is what this run asked for',
                    'source_git_sha': sha,
                    'dirty_tree': dirty, 'executor_factory_calls_total': calls,
                    'governance': {ep: g.get('counts') for ep, g in gov.items()},
@@ -290,8 +294,8 @@ def main(argv=None):
     q.add_argument('--out', required=True)
     q.add_argument('--only', nargs='*')
     q.add_argument('--blinding', choices=('NON_BLIND', 'BLIND_CANDIDATE'), default='NON_BLIND',
-                   help='requested claim, recorded as blinding_requested: BLIND_CANDIDATE only for a fresh campaign pack '
-                        'processed by a source frozen before its GO (the evaluator label stays authoritative)')
+                   help='requested label, recorded as blinding_requested and passed to the evaluator (--request-blind), '
+                        'which grants BLIND_CANDIDATE only under its own rule')
     q.add_argument('--brain-candidate-b1b2', action='store_true',
                    help='offline replay only: run the Brain with the CANDIDATE rules B1/B2 (default OFF = frozen Brain)')
     a = ap.parse_args(argv)

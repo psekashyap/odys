@@ -219,7 +219,7 @@ class EvaluatorWiring(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.d)
 
-    def run_eval(self, eval_rc=0, scenarios=True, rows=None):
+    def run_eval(self, eval_rc=0, scenarios=True, rows=None, blinding='NON_BLIND'):
         p = Pack(os.path.join(self.d, 'p'), five={})
         if scenarios:
             os.makedirs(os.path.join(p.root, 'evaluator'))
@@ -242,7 +242,7 @@ class EvaluatorWiring(unittest.TestCase):
             return (eval_rc if args[4] == 'episode' else 0), 0.0
         pipeline.heavy = fake
         try:
-            ev = pipeline.seq_evaluate(p.root, out, rows)
+            ev = pipeline.seq_evaluate(p.root, out, rows, blinding)
         finally:
             pipeline.heavy = real
         return calls, p, out, ev
@@ -253,6 +253,11 @@ class EvaluatorWiring(unittest.TestCase):
                                   '--evidence', p.root],
                                  [pipeline.PY, '-I', '-B', 'ops/factory/v2/decision_eval.py', 'campaign', out]])
         self.assertEqual((ev, camp), ({'evaluated': 1}, os.path.join(out, 'CAMPAIGN-SCORECARD.json')))
+
+    def test_a_blind_request_is_the_evaluator_s_to_grant(self):
+        calls, p, out, (ev, camp) = self.run_eval(blinding='BLIND_CANDIDATE')
+        self.assertEqual(calls[0][-1], '--request-blind')
+        self.assertNotIn('--request-blind', calls[-1])
 
     def test_a_failed_episode_is_not_counted(self):
         calls, p, out, (ev, camp) = self.run_eval(eval_rc=3)
@@ -284,6 +289,7 @@ class EvaluatorWiring(unittest.TestCase):
         with open(os.path.join(out, 'evaluator', 'SUMMARY.json')) as f:
             s = json.load(f)
         self.assertEqual((s['blinding'], s['blinding_requested']), ({'NON_BLIND': 2}, 'BLIND_CANDIDATE'))
+        self.assertNotIn('operator', s['blinding_note'])
         self.assertEqual(s['evaluation']['campaign_scorecard'], os.path.join(out, 'CAMPAIGN-SCORECARD.json'))
 
 

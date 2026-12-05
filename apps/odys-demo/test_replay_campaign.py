@@ -72,6 +72,17 @@ class Replay(trq.Fixture):
         self.assertEqual(self.tool(), 2, 'a second replay by the same commit into the same root is refused (write-once)')
         self.assertIn('exists (write-once)', self.said[0])
 
+    def test_post_episode_takes_no_source_pin_and_no_operator_review(self):
+        with open(os.path.join(HERE, 'post_episode.sh')) as f:
+            src = f.read()
+        self.assertIn('CAMPAIGN=${1:?', src)
+        self.assertIn('ROOT=${2:?', src)
+        for gone in ('FROZEN', 'frozen source', 'operator review', 'rev-parse HEAD)\nif'):
+            self.assertNotIn(gone, src)
+        with open(os.path.join(HERE, 'live_campaign.py')) as f:
+            live = f.read()
+        self.assertIn("'post_episode.sh'),\n                                     summ['campaign_record']", live)
+
     def test_the_steps_are_post_episode_shs_own(self):
         """post_episode.sh is the reference for the post-seal pipeline. If its steps change, this fails and the replay follows."""
         with open(os.path.join(HERE, 'post_episode.sh')) as f:

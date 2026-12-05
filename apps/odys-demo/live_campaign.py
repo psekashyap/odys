@@ -328,7 +328,7 @@ def main(argv=None):
             rec.update(summ, outcome=outcome, global_stop=stop)
             append(out_path, rec)
             if outcome == 'EXECUTED':
-                pe = subprocess.run(['bash', os.path.join(fw, 'apps', 'odys-demo', 'post_episode.sh'), frozen,
+                pe = subprocess.run(['bash', os.path.join(fw, 'apps', 'odys-demo', 'post_episode.sh'),
                                      summ['campaign_record'], os.path.expanduser('~/odys-work/live-shadow')],
                                     capture_output=True, text=True, cwd=fw)
                 append(out_path, {'event': 'ODYS_POST_SEAL', 'scenario': scen, 'rc': pe.returncode,
