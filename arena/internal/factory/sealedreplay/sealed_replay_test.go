@@ -25,17 +25,21 @@ import (
 
 // C14-COMPOUND non-retroactivity (design section 12, T-NR-1/2): every sealed
 // C12/C13 input re-derives byte for byte through this tree. Inputs are read
-// only: C14_NR_APPROVED is LOCAL-RESEARCH-V1/approved, C14_NR_ROOTS the
-// directory of the sealed LOCAL-RESEARCH-V1 case roots. Skipped without them.
+// only: C14_NR_RECORDS is the directory of the sealed LOCAL-RESEARCH-V1
+// records, C14_NR_ROOTS the directory of its sealed case roots. Both are
+// private lab evidence, not in this repository: the tests skip when either
+// directory is not present.
 
 func env(t *testing.T) (string, string) {
 	t.Helper()
-	a, r := os.Getenv("C14_NR_APPROVED"), os.Getenv("C14_NR_ROOTS")
-	if a == "" || r == "" {
-		t.Skip("C14_NR_APPROVED / C14_NR_ROOTS not set")
+	recs, roots := os.Getenv("C14_NR_RECORDS"), os.Getenv("C14_NR_ROOTS")
+	for _, d := range []string{recs, roots} {
+		if st, err := os.Stat(d); d == "" || err != nil || !st.IsDir() {
+			t.Skip("needs the sealed LOCAL-RESEARCH-V1 records (C14_NR_RECORDS) and case roots (C14_NR_ROOTS): private lab evidence, not in this repository")
+		}
 	}
 
-	return a, r
+	return recs, roots
 }
 
 func sha(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
@@ -90,10 +94,10 @@ type sealedSet struct {
 	counts      map[string]int
 }
 
-func loadApproved(t *testing.T, approved string) sealedSet {
+func loadSealed(t *testing.T, records string) sealedSet {
 	t.Helper()
 	s := sealedSet{authorities: map[string]production.PilotSealed{}, configs: map[string]d9live.RunConfig{}, counts: map[string]int{}}
-	for _, p := range jsonFiles(t, approved) {
+	for _, p := range jsonFiles(t, records) {
 		raw, err := os.ReadFile(p)
 		if err != nil {
 			t.Fatal(err)
@@ -148,11 +152,11 @@ func loadApproved(t *testing.T, approved string) sealedSet {
 	return s
 }
 
-// T-NR-1/2 over approved/: authorities, run configurations and
+// T-NR-1/2 over the sealed records: authorities, run configurations and
 // authorizations.
 func TestSealedRecordsReplay(t *testing.T) {
-	approved, _ := env(t)
-	s := loadApproved(t, approved)
+	records, _ := env(t)
+	s := loadSealed(t, records)
 	t.Logf("sealed records decoded unchanged: %v", s.counts)
 	if s.counts["authority"] < 20 || s.counts["run_config"] < 20 || s.counts["authorization"] < 20 {
 		t.Fatalf("too few sealed records found: %v", s.counts)
@@ -237,8 +241,8 @@ func reencode(t *testing.T, name string, e entry) {
 // under its sealed runtime; every sealed plan file re-builds byte for byte;
 // every dataset manifest validates and re-encodes byte for byte.
 func TestSealedRootsReplay(t *testing.T) {
-	approved, roots := env(t)
-	set := loadApproved(t, approved)
+	records, roots := env(t)
+	set := loadSealed(t, records)
 	dirs, _ := filepath.Glob(filepath.Join(roots, "*"))
 	n := map[string]int{}
 	for _, root := range dirs {
@@ -253,7 +257,7 @@ func TestSealedRootsReplay(t *testing.T) {
 		}
 		ps, ok := set.authorities[b.PilotAuthoritySHA256]
 		if !ok {
-			t.Errorf("%s: authority %s not among the approved records", name, b.PilotAuthoritySHA256)
+			t.Errorf("%s: authority %s not among the sealed records", name, b.PilotAuthoritySHA256)
 			continue
 		}
 		cfg, cok := set.configs[b.RunConfigSHA256]

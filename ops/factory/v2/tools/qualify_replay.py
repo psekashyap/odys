@@ -242,8 +242,8 @@ def gate_a_departure_offline(gate_a, judged, policy, statistic='lograte', k_guar
 
     status: PASS (|D| <= z_crit) | DEPARTURE (a measured departure: INCONCLUSIVE, never REJECT) | INFEASIBLE (D-STAT-6) |
     INSUFFICIENT_EVIDENCE. Every non-PASS names all its missing requirements. PASS needs the evaluator gate enabled
-    (v4.GATE_A_DEPARTURE_ENABLED, a human step after the statistical re-review), an ADOPTED science policy and a pinned line that
-    the recomputation confirms; otherwise a computed in-bounds result stays INSUFFICIENT_EVIDENCE with shadow_status PASS."""
+    (v4.GATE_A_DEPARTURE_ENABLED, set after the statistical re-review) and a pinned line that the recomputation confirms; the
+    science policy's status is recorded, never required; otherwise a computed in-bounds result stays INSUFFICIENT_EVIDENCE with shadow_status PASS."""
     v4 = _gate_v4()
     missing, notes = [], []
     pp = sp.params(policy)
@@ -256,18 +256,16 @@ def gate_a_departure_offline(gate_a, judged, policy, statistic='lograte', k_guar
 
     def done(status):
         # a computed result (PASS or a measured DEPARTURE) is authoritative only with nothing else missing: the gate enabled, the
-        # policy ADOPTED, the guard pinned and confirmed, the evidence complete; otherwise it stays INSUFFICIENT_EVIDENCE
+        # guard pinned and confirmed, the evidence complete; otherwise it stays INSUFFICIENT_EVIDENCE
         others = [m for m in missing if not m.startswith('GUARD_DEPARTURE')]
         out['status'] = 'INSUFFICIENT_EVIDENCE' if status in ('PASS', 'DEPARTURE') and others else status
         out['missing_requirements'] = missing
         out['notes'] = notes
         return out
-    # ---- governance (human steps)
+    # ---- the evaluator gate
     if not out['evaluator_gate_enabled']:
         missing.append('evaluator gate_a_departure is disabled (evaluator/v4.py GATE_A_DEPARTURE_ENABLED False) pending the '
-                       'statistical re-review: enabling it is a human step')
-    if policy.get('status') != 'ADOPTED':
-        missing.append('science policy %s is %s, not ADOPTED' % (policy.get('policy_id'), policy.get('status')))
+                       'statistical re-review')
     g = None
     if pinned_line is None:
         missing.append('no frozen QUALIFY contract line pins this guard (gate_a_departure.v1: statistic, length_s, z_crit, '

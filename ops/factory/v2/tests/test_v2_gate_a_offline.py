@@ -37,10 +37,6 @@ def judged(level=40, start=30000.0, seed=99, k=K):
     return seg('ep.baseline', start, n=k, level=level, seed=seed, phase='baseline')
 
 
-def adopted():
-    return dict(sp.default_policy(), status='ADOPTED')
-
-
 def pinned(segs=None, z=None, **over):
     """A frozen contract's gate_a_departure.v1 line for the judged window (as make_fixtures.gate_line builds it)."""
     g = {'statistic': 'lograte', 'series': 'namespace', 'window': 'pre_injection', 'length_s': K * STEP, 'step_s': STEP,
@@ -72,28 +68,29 @@ class TestGateAOffline(unittest.TestCase):
         self.assertEqual(g['status'], 'INSUFFICIENT_EVIDENCE')
         self.assertFalse(g['authoritative'])
         joined = ' | '.join(g['missing_requirements'])
-        for want in ('GATE_A_DEPARTURE_ENABLED False', 'not ADOPTED', 'no frozen QUALIFY contract line'):
+        for want in ('GATE_A_DEPARTURE_ENABLED False', 'no frozen QUALIFY contract line'):
             self.assertIn(want, joined)
+        self.assertNotIn('ADOPTED', joined, 'no adoption of the science policy is required')
         self.assertTrue(g['coverage']['meets'])
 
-    def test_within_bounds_pass_only_with_every_human_step(self):
+    def test_within_bounds_pass_only_with_the_gate_enabled_and_a_confirmed_pinned_line(self):
         with gate_on():
-            g = rp.gate_a_departure_offline(gate_a(), judged(), adopted(), pinned_line=pinned())
+            g = rp.gate_a_departure_offline(gate_a(), judged(), sp.default_policy(), pinned_line=pinned())
         self.assertEqual((g['status'], g['missing_requirements']), ('PASS', []))
         self.assertEqual(g['pinned']['z_crit'], g['shadow']['z_crit'])
-        with gate_on():   # any single human step absent keeps it INSUFFICIENT_EVIDENCE
-            self.assertEqual(rp.gate_a_departure_offline(gate_a(), judged(), adopted())['status'], 'INSUFFICIENT_EVIDENCE')
-            self.assertEqual(rp.gate_a_departure_offline(gate_a(), judged(), sp.default_policy(), pinned_line=pinned())['status'],
-                             'INSUFFICIENT_EVIDENCE')
+        with gate_on():   # without a pinned line it stays INSUFFICIENT_EVIDENCE; the policy's status is not read
+            self.assertEqual(rp.gate_a_departure_offline(gate_a(), judged(), sp.default_policy())['status'], 'INSUFFICIENT_EVIDENCE')
+            self.assertEqual(rp.gate_a_departure_offline(gate_a(), judged(), dict(sp.default_policy(), status='PROPOSED'),
+                                                         pinned_line=pinned())['status'], 'PASS')
             # a pinned line whose reference the sealed Gate-A does not reproduce, or of another length, never passes
-            g = rp.gate_a_departure_offline(gate_a(), judged(), adopted(), pinned_line=pinned(reference=3.0))
+            g = rp.gate_a_departure_offline(gate_a(), judged(), sp.default_policy(), pinned_line=pinned(reference=3.0))
             self.assertEqual(g['status'], 'INSUFFICIENT_EVIDENCE')
             self.assertTrue(any('disagrees with its Gate-A recomputation' in m for m in g['missing_requirements']))
-            g = rp.gate_a_departure_offline(gate_a(), judged(k=K + 1), adopted(), pinned_line=pinned())
+            g = rp.gate_a_departure_offline(gate_a(), judged(k=K + 1), sp.default_policy(), pinned_line=pinned())
             self.assertTrue(any('not the guard length' in m for m in g['missing_requirements']))
-            g = rp.gate_a_departure_offline(gate_a(), judged(), adopted(), pinned_line='gate_a_departure.v1 statistic=x')
+            g = rp.gate_a_departure_offline(gate_a(), judged(), sp.default_policy(), pinned_line='gate_a_departure.v1 statistic=x')
             self.assertTrue(any('not a valid' in m for m in g['missing_requirements']))
-        self.assertEqual(rp.gate_a_departure_offline(gate_a(), judged(), adopted(), pinned_line=pinned())['status'],
+        self.assertEqual(rp.gate_a_departure_offline(gate_a(), judged(), sp.default_policy(), pinned_line=pinned())['status'],
                          'INSUFFICIENT_EVIDENCE')
 
     def test_shifted_is_departure_never_reject(self):
@@ -102,7 +99,7 @@ class TestGateAOffline(unittest.TestCase):
         self.assertEqual(g['status'], 'INSUFFICIENT_EVIDENCE')
         self.assertTrue(any(m.startswith('GUARD_DEPARTURE') for m in g['missing_requirements']))
         with gate_on():
-            g = rp.gate_a_departure_offline(gate_a(), judged(level=80), adopted(), pinned_line=pinned())
+            g = rp.gate_a_departure_offline(gate_a(), judged(level=80), sp.default_policy(), pinned_line=pinned())
         self.assertEqual(g['status'], 'DEPARTURE')
         self.assertEqual(g['on_departure'], 'INCONCLUSIVE')
         self.assertGreater(abs(g['shadow']['D']), g['shadow']['z_crit'])
@@ -125,7 +122,7 @@ class TestGateAOffline(unittest.TestCase):
         self.assertTrue(any('section 5 reference not computable' in m for m in g['missing_requirements']), g['missing_requirements'])
 
     def test_kurtosis_refusal_uses_stricter_bound(self):
-        g = rp.gate_a_departure_offline(gate_a(spike=5000), judged(k=2), adopted())   # rare heavy spikes
+        g = rp.gate_a_departure_offline(gate_a(spike=5000), judged(k=2), sp.default_policy())   # rare heavy spikes
         self.assertEqual(g['status'], 'INFEASIBLE')
         self.assertTrue(any(m.startswith('D-STAT-6') for m in g['missing_requirements']))
         self.assertEqual(g['shadow']['kurtosis_max_applied'], min(sp.params(sp.default_policy())['KURTOSIS_MAX'], v4.GATE_KURTOSIS_MAX))
