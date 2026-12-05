@@ -154,12 +154,6 @@ def run(argv, log):
     return rc, round(time.monotonic() - t, 2)
 
 
-HANDOFF_SCHEMA = 'odys.recovery-request.v1'      # = arena/internal/remediation HandoffSchema
-HANDOFF_MAX_TTL_S = 900                         # = remediation.MaxHandoffTTL
-HANDOFF_VERBS = {'restart': 'restart_workload', 'rollback': 'rollout_undo'}   # = connector grant CONNECTOR_TO_CATALOGUE
-REQUEST_NAME = 'request-%04d.json'
-
-
 def _epoch(ts):
     import datetime
     return datetime.datetime.strptime(ts.rstrip('Z').split('.')[0], '%Y-%m-%dT%H:%M:%S').replace(
@@ -168,64 +162,6 @@ def _epoch(ts):
 
 def _iso(t):
     return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(int(t)))
-
-
-def handoff(verdict, ep, handoff_root, grants_dir, now, ttl_s):
-    """The ODYS side of the recovery handoff: (request written or None, refusal or None).
-
-    A request is written only for an ALLOWED governance verdict (TTL, dedup, token buckets, budgets, cooldowns and the human
-    approval floor for rollback were all evaluated by governance) of a LIVE decision (data_state exactly LIVE: a SYNTHETIC or
-    REPLAY record never authorizes a live action), never a governed AUTO_RECOVER verdict (the operator connector Engine is its
-    only writer), whose action is an executor catalogue verb, under exactly one verifying ADOPTED experiment remediation grant
-    for this world that sets in_episode_auto_remediation, admits the
-    REMEDIATION state, is in force now and grants that verb on that deployment. The executor still decides: it executes only
-    its own catalogue action for the faulted workload, refuses rollout_undo (protected) and everything after STOP, and
-    reports nothing back during the episode."""
-    from v2.connector import grant as gr
-    act = verdict.get('action') or {}
-    if verdict.get('result') != 'ALLOWED' or not act or act.get('refused'):
-        return None, 'governance did not allow an action'
-    if verdict.get('data_state') != 'LIVE':   # a SYNTHETIC or REPLAY record (or one naming none) never authorizes a live action
-        return None, 'the decision data_state %r is not LIVE: no live action is requested' % (verdict.get('data_state'),)
-    if 'AUTO_RECOVER' in (verdict.get('effective_mode'), (verdict.get('connector_request') or {}).get('requested_mode')):
-        return None, 'a governed live (AUTO_RECOVER) verdict belongs to the operator connector Engine: never a second writer here'
-    if verdict.get('disposition') == 'DUPLICATE_OF_ALLOWED':
-        return None, 'a duplicate of an allowed decision: no new request'
-    verb = HANDOFF_VERBS.get(act.get('kind'))
-    if not verb:
-        return None, 'action %r is not an executor catalogue verb' % act.get('kind')
-    m = re.fullmatch(r'(?:(deployment)/)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)', str(act.get('target')))
-    if not m:
-        return None, 'target %r is not one deployment' % act.get('target')
-    name = m.group(2)
-    found = gr.find(grants_dir, 'arena-' + ep)
-    good = [(p, r) for p, r, why in found if not why]
-    if len(good) != 1:
-        return None, 'no single verifying adopted grant for arena-%s (%d found, %d verify)' % (ep, len(found), len(good))
-    path, rec = good[0]
-    g = rec['grant']
-    if not g.get('in_episode_auto_remediation') or 'REMEDIATION' not in g.get('allowed_lifecycle_states', []):
-        return None, 'the grant does not authorize in-episode remediation'
-    if not (_epoch(g['issued_at']) <= now < _epoch(g['expires_at'])):
-        return None, 'the grant is not in force'
-    if not gr.granted(g, 'deployment', name, act['kind']):
-        return None, 'the grant does not grant %s on deployment/%s' % (act['kind'], name)
-    d = os.path.join(handoff_root, ep)
-    for x in sorted(os.listdir(d)) if os.path.isdir(d) else []:
-        if re.fullmatch(r'request-\d{4}\.json', x):
-            with open(os.path.join(d, x)) as f:
-                prev = json.load(f)
-            if prev.get('action') == verb and prev.get('target') == name and _epoch(prev['expires_at']) > now:
-                return None, 'an unexpired request for %s on %s already exists (%s): not renewed' % (verb, name, x)
-    expires = min(now + min(ttl_s, HANDOFF_MAX_TTL_S), _epoch(g['expires_at']))
-    vsha = verdict.get('content_sha256') or hashlib.sha256(json.dumps(verdict, sort_keys=True).encode()).hexdigest()
-    req = {'schema': HANDOFF_SCHEMA, 'episode_id': ep, 'decision_id': str(verdict.get('decision_id')),
-           'verdict_sha256': vsha, 'grant_sha256': g['content_sha256'], 'action': verb, 'target': name,
-           'issued_at': _iso(now), 'expires_at': _iso(expires)}
-    os.makedirs(d, mode=0o750, exist_ok=True)
-    n = 1 + sum(1 for x in os.listdir(d) if re.fullmatch(r'request-\d{4}\.json', x))
-    write_bytes_once(os.path.join(d, REQUEST_NAME % n), json.dumps(req, sort_keys=True).encode())   # refuses an existing name
-    return dict(req, file=REQUEST_NAME % n, grant=os.path.basename(path)), None
 
 
 DEFAULT_MAX_LAG_S = 120
@@ -254,7 +190,7 @@ def skip_stale(out, line, ep, newer_seq, now, max_lag_s):
     return rec
 
 
-def observe_one(live, line, out, ep, gov, models=True, ho=None, max_lag_s=DEFAULT_MAX_LAG_S):
+def observe_one(live, line, out, ep, gov, models=True, max_lag_s=DEFAULT_MAX_LAG_S):
     seq = line['seq']
     d = os.path.join(out, '%04d' % seq)
     os.makedirs(d, mode=0o750)
@@ -318,13 +254,6 @@ def observe_one(live, line, out, ep, gov, models=True, ho=None, max_lag_s=DEFAUL
                              'refusals': [{'rule': r.get('rule'), 'detail': r.get('detail')} for r in v.get('refusals') or []],
                              'connector_status': (g.get('connector') or {}).get('status') if isinstance(g.get('connector'), dict) else None,
                              'executed': False}
-        if ho:
-            try:
-                req, why = handoff(v, ep, ho['root'], ho['grants'], time.time(), gov.cfg['request_ttl_s'])
-            except Exception as e:  # noqa: BLE001 - a handoff failure writes nothing and is recorded
-                req, why = None, 'handoff failed: %s' % type(e).__name__
-            # 'requested' is ODYS's side only: whether the executor ran it is evaluator-side (sealed), never shown here
-            rec['handoff'] = {'requested': req is not None, 'request': req, 'refusal': why}
     except Exception as e:  # noqa: BLE001 - a governance refusal is recorded, never raised past the episode
         rec['governance'] = {'result': 'REFUSED_UNGOVERNABLE', 'error': type(e).__name__, 'executed': False}
     rec['timing']['finished_at'] = _iso(time.time())
@@ -348,20 +277,7 @@ def main(argv=None):
     ap.add_argument('--no-catch-up', action='store_true',
                     help='with --follow: process every view in order even when newer ones are waiting (default: views '
                          'overtaken by a newer one are recorded SKIPPED_STALE and the newest is processed)')
-    ap.add_argument('--handoff-dir', help='the executor\'s ARENA_BRAIN_HANDOFF_DIR: write governance-approved, granted requests')
-    ap.add_argument('--grants', help='with --handoff-dir: the adopted experiment remediation grants directory')
     a = ap.parse_args(argv)
-    if bool(a.handoff_dir) != bool(a.grants):
-        print('live_observer: --handoff-dir and --grants go together', file=sys.stderr)
-        return 2
-    ho = None
-    if a.handoff_dir:
-        hd = os.path.abspath(a.handoff_dir)
-        st = os.lstat(hd) if os.path.lexists(hd) else None
-        if st is None or not os.path.isdir(hd) or os.path.islink(hd) or st.st_mode & 0o022 or st.st_uid != os.getuid():
-            print('live_observer: --handoff-dir must be an existing directory owned by you, not group or world writable', file=sys.stderr)
-            return 2
-        ho = {'root': hd, 'grants': os.path.abspath(a.grants)}
     if a.lane_root:
         root, t0 = os.path.abspath(a.lane_root), time.monotonic()
         while True:
@@ -401,7 +317,7 @@ def main(argv=None):
                         and isinstance(newest, int):
                     rec = skip_stale(out, line, ep, newest, time.time(), a.max_lag_s)
                 else:
-                    rec = observe_one(live, line, out, ep, gov, models=not a.no_models, ho=ho, max_lag_s=a.max_lag_s)
+                    rec = observe_one(live, line, out, ep, gov, models=not a.no_models, max_lag_s=a.max_lag_s)
                 p = os.path.join(out, '%04d' % rec['seq'], 'OBSERVATION.json')
                 with open(os.path.join(out, LOG), 'a') as f:
                     f.write(json.dumps({'seq': rec['seq'], 'status': rec['status'], 'observation': os.path.relpath(p, out),
