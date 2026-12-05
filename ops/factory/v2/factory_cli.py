@@ -331,7 +331,7 @@ def lab_authority(lab, environment, spec_sha, seed, scope_text, argv, out_path, 
                                  'typed it; QUALIFY and production are unaffected' % (getpass.getuser(), tty)}}
     if provider_opt_in:
         rec['authority']['provider_opt_in'] = {
-            'operator': provider_opt_in,
+            'operator': provider_opt_in, 'self_declared': True, 'authenticated': False, 'os_user': getpass.getuser(),
             'note': 'named by the invoking operator with --provider-opt-in for the IMPLEMENTED_UNVERIFIED provider actuator of '
                     'this episode only; the executor receives it as ARENA_FACTORY_PROVIDER_OPT_IN; it is an authorization, not a '
                     'qualification receipt'}
@@ -1048,6 +1048,7 @@ def family_status(store_root, families=STATUS_FAMILIES + COMPOUND_PREFERENCE):
                      'record': rec})
     out = {}
     for f in families:
+        authorized = planner.offer_problem(f, None, store_root)       # what runs with nobody's consent: no automatic opt-in
         offer = planner.offer_problem(f, 'any-operator', store_root)   # provider families: offered once an opt-in is named
         plans = sorted(glob.glob(os.path.join(store_root, 'factory', '*', f.lower() + '-a[0-9]*', 'PREFLIGHT.json')) +
                        glob.glob(os.path.join(store_root, 'factory', '*', f.lower(), 'PREFLIGHT.json')))
@@ -1100,6 +1101,8 @@ def family_status(store_root, families=STATUS_FAMILIES + COMPOUND_PREFERENCE):
                 (live if r['recovery'] == 'RECOVERED' else manifest_only).append(r['episode_id'])
         out[f] = {'ENGINEERING_READY': 'YES' if ready else 'NO', 'engineering_detail': offer or ('latest plan preflight %s' % last),
                   'provider_opt_in_required': any(planner.FAMILIES.get(m, {}).get('provider') for m in want),
+                  'OFFERED': 'YES' if offer is None else 'NO', 'AUTHORIZED': 'YES' if authorized is None else 'NO',
+                  'authorization_detail': authorized or 'no consent needed',
                   'LIVE_VERIFIED': 'YES' if live else 'NO', 'live_episodes': sorted(live),
                   'manifestation_only_episodes': sorted(manifest_only),
                   'QUALIFIED': 'NO', 'qualification': QUALIFY_REQUIREMENTS,
