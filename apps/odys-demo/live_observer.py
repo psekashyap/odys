@@ -15,7 +15,11 @@ For every new view, in order, this observer:
      used for steps 2 and 3 (view_used 5s); one that is absent or does not verify is recorded (view_5s) and the
      Factory-step view is used (view_used 15s, where the models abstain: they need 5 s scrapes);
   2. scores it with the six frozen SHADOW streams (apps/odys-models/score.py --data-state LIVE): scores never drive an
-     action; M5 stays experimental and decision-isolated;
+     action; M5 stays experimental and decision-isolated. The latest 15 s window of each stream and service is recorded
+     in OBSERVATION.json (models.windows: SCORED with score, verdict and top signals from the record's contributions, or
+     ABSTAIN with the record's reason) and exported to Prometheus (see Metrics). When no record could be produced the
+     observation says why (models.abstain_all: MODELS_UNAVAILABLE when the artifacts are not installed, MODELS_FAILED,
+     MODELS_OFF); there is never a score without a sealed record behind it;
   3. lets the ODYS Brain decide on it at the view's end (apps/odys-brain/brain.py decide --mode OBSERVE
      --data-state LIVE): hypotheses, investigation, a sealed decision.v2 and its trace;
   4. gives the decision to governance (ops/factory/v2/governance.py Governor: TTL, deduplication, token buckets,
@@ -32,10 +36,15 @@ Records, under --out (a new directory outside every protected tree), each writte
                              timing (lag behind the data cutoff, CURRENT or LATE). With --follow, a view overtaken by a
                              newer one before it was processed is recorded SKIPPED_STALE (never scored or decided on)
   LIVE-OBSERVER.jsonl        one line per OBSERVATION.json (its sha256), in sequence order
+  odys-models.prom           the model metrics of the latest view (replaced after each view; not a record)
   _governance/               the governance ledger (hash-chained) and the connector audit
 
     python3 -I -B apps/odys-demo/live_observer.py (--live-dir DIR/<episode-id> | --lane-root DIR) --out NEWDIR [--follow]
-        [--until-file F] [--idle-exit-s 900] [--poll-s 5] [--no-models]
+        [--until-file F] [--idle-exit-s 900] [--poll-s 5] [--no-models] [--metrics-port N]
+
+Metrics: odys-models.prom (Prometheus text format; with --metrics-port also served on http://127.0.0.1:N/metrics):
+odys_anomaly_score{stream,service} is the score of the latest SCORED window; an abstaining window emits NO sample (not
+NaN, not 0) and odys_model_abstain{stream,service,reason} 1 says why (apps/odys-models/odys_models/windows.py).
 Exit 0 when every view seen verified and was decided on; 1 when a view was refused or a step failed; 2 on a usage
 refusal.
 """
@@ -52,7 +61,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(REPO, 'apps', 'odys-models'))
 import protected_paths  # noqa: E402
+from odys_models import windows as model_windows  # noqa: E402  (stdlib: the per-window model state and its metrics)
 
 SCHEMA = 'odys.live-observation.v1'
 INDEX = 'LIVE-INDEX.jsonl'
@@ -63,6 +74,7 @@ PLANE5S_STATUS_RE = re.compile(r'[A-Z][A-Z0-9_]{0,63}')
 INSTANT_RE = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ')   # whole seconds, UTC (the lane aligns its windows)
 EPISODE_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}')
 PY = sys.executable
+METRICS_FILE = 'odys-models.prom'
 
 
 class Refused(Exception):
@@ -288,6 +300,23 @@ def observe_one(live, line, out, ep, gov, models=True, ho=None, max_lag_s=DEFAUL
             rec['models']['streams'] = {k: v.get('counts', v) if isinstance(v, dict) else v
                                         for k, v in (s.get('streams') or {}).items()}
             scores = os.path.join(d, 'models', 'scores')
+            mw = model_windows.summary(scores)
+            if mw['abstain_all'] and s.get('refused'):
+                mw['abstain_all']['detail'] = 'score.py refused the view: %s' % s['refused']
+        elif rc == 3:
+            mw = model_windows.abstain_all(model_windows.MODELS_UNAVAILABLE,
+                                           'the model artifacts are not installed (odys setup --models <path>)')
+        else:
+            mw = model_windows.abstain_all(model_windows.MODELS_FAILED, 'score.py exited %s without a summary (models.log)' % rc)
+    else:
+        rec['models'] = {'rc': None, 'wall_s': 0.0}
+        mw = model_windows.abstain_all(model_windows.MODELS_OFF, 'the observer runs with --no-models')
+    rec['models'].update(mode='SHADOW', windows=mw['windows'], abstain_all=mw['abstain_all'], counts=mw['counts'],
+                         abstain_reasons=mw['abstain_reasons'])
+    try:
+        model_windows.write_prometheus(os.path.join(out, METRICS_FILE), mw)
+    except OSError as e:   # the metrics file is a convenience: the observation is the record
+        rec['models']['metrics_error'] = type(e).__name__
     argv = [PY, '-I', '-B', 'apps/odys-brain/brain.py', 'decide', '--brainview', view, '--sha256', used_sha,
             '--at', line['window']['end'], '--mode', 'OBSERVE', '--data-state', 'LIVE', '--episode-ref', ep,
             '--out', os.path.join(d, 'brain')]
@@ -332,6 +361,35 @@ def observe_one(live, line, out, ep, gov, models=True, ho=None, max_lag_s=DEFAUL
     return rec
 
 
+def serve_metrics(out, port):
+    """Serve <out>/odys-models.prom on http://127.0.0.1:port/metrics (a daemon thread; loopback only)."""
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            if self.path != '/metrics':
+                self.send_error(404)
+                return
+            try:
+                with open(os.path.join(out, METRICS_FILE), 'rb') as f:
+                    body = f.read()
+            except OSError:
+                body = b''
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/plain; version=0.0.4')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', port), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], allow_abbrev=False)
     src = ap.add_mutually_exclusive_group(required=True)
@@ -343,6 +401,7 @@ def main(argv=None):
     ap.add_argument('--idle-exit-s', type=int, default=900)
     ap.add_argument('--poll-s', type=float, default=5.0)
     ap.add_argument('--no-models', action='store_true')
+    ap.add_argument('--metrics-port', type=int, help='also serve the model metrics on 127.0.0.1:PORT/metrics')
     ap.add_argument('--max-lag-s', type=int, default=DEFAULT_MAX_LAG_S,
                     help='a record processed more than this many seconds after its data cutoff is marked LATE')
     ap.add_argument('--no-catch-up', action='store_true',
@@ -387,6 +446,7 @@ def main(argv=None):
               % (': ' + why if why else ''), file=sys.stderr)
         return 2
     os.makedirs(out, mode=0o750)
+    srv = serve_metrics(out, a.metrics_port) if a.metrics_port else None
     from v2 import governance as gv
     done, bad, skipped, late, idle_since = 0, 0, 0, 0, time.monotonic()
     with gv.Governor(os.path.join(out, '_governance'), None, clock=time.time) as gov:
@@ -420,6 +480,8 @@ def main(argv=None):
             time.sleep(a.poll_s)
     print('live_observer: %d views, %d not OK, %d skipped as stale, %d processed LATE (> %d s after their cutoff)'
           % (done, bad, skipped, late, a.max_lag_s))
+    if srv:
+        srv.shutdown()
     return 0 if bad == 0 else 1
 
 
