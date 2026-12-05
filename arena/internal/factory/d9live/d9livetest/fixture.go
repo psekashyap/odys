@@ -152,14 +152,14 @@ func New(t testing.TB) *Fixture {
 	py := f.placeholder("python3")
 	wbin, rbin := f.placeholder("gcloud-writer"), f.placeholder("gcloud-reader")
 	tools := map[d9live.Tool]string{
-		d9live.ToolRunner: "day8eng/regress/cp-prep/tools/runner.py", d9live.ToolGuard: "day8eng/c4-commander/guard_v5_def010.py",
-		d9live.ToolExportProm: "day8eng/regress/cp-prep/tools/export_prom_v3.py", d9live.ToolDriverL1A3: "day8eng/regress/cp-prep/tools/qual_driver_l1a3.py",
-		d9live.ToolDriverV5: "day8eng/def026/qual_driver_v5.py", d9live.ToolDriverKafka: "day8eng/kafka/qual_driver_v6_kafka.py",
-		d9live.ToolDriverBad: "day8eng/def010/qual_driver_v6_def010.py", d9live.ToolLaunchV2: "day8eng/regress/cp-prep/tools/launch_v2.py"}
+		d9live.ToolRunner: "tools/runner/runner.py", d9live.ToolGuard: "tools/guard/guard_v5_def010.py",
+		d9live.ToolExportProm: "tools/runner/export_prom_v3.py", d9live.ToolDriverL1A3: "tools/runner/qual_driver_l1a3.py",
+		d9live.ToolDriverV5: "tools/drivers/qual_driver_v5.py", d9live.ToolDriverKafka: "tools/drivers/qual_driver_v6_kafka.py",
+		d9live.ToolDriverBad: "tools/drivers/qual_driver_v6_def010.py", d9live.ToolLaunchV2: "tools/runner/launch_v2.py"}
 	for k, v := range tools {
 		tools[k] = filepath.Join(f.Repo, v)
 	}
-	dqDir := filepath.Join(f.Repo, "tools", "day9", "dq4")
+	dqDir := filepath.Join(f.Repo, "tools", "data-quality", "v4")
 	adoption := f.WriteAdoption(nil)
 	families := map[string]d9live.FamilyProfile{}
 	for _, id := range []string{"F-POD-CRASH", "F-SERVICE-LATENCY", "F-ERROR-RATE", "F-PG-LOCK-CONTENTION", "F-REDIS-LATENCY", "F-BAD-DEPLOY",

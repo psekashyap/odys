@@ -44,7 +44,7 @@ var ToolPins = map[Tool]string{
 	ToolDriverV5:    "5a835b82552433b8a3b23de91acdbd05842fcb2d69b7620adec5af15e142cc64",
 	ToolDriverKafka: "3c142f3a1419e36dea3b12e3c3e67498bc5111bcaa640bb79404b5a43b47bcf4",
 	ToolDriverBad:   "0472992b3118bc521f6e09176a0bf47629c62a769945b35b2a0cfd7d9e1755b9",
-	ToolLaunchV2:    "1e9551e8fd5984d19f0835b608fa549e28ed37fe438f307db540cccede6d4c8b",
+	ToolLaunchV2:    "", // our own source: not pinned (Rule 6); Verify measures it and the runner re-hashes those bytes
 }
 
 // ExportPromArgv is the exporter's argv (D9-034). The historical
@@ -168,6 +168,17 @@ func (t Toolchain) Verify(revision string) error {
 		ref, ok := t.Tools[tool]
 		if !ok {
 			return fmt.Errorf("%w: toolchain names no %s", ErrPin, tool)
+		}
+		if pin == "" && ref.SHA256 == "" {
+			got, err := HashRegular(ref.Path)
+			if err != nil {
+				return err
+			}
+			t.Tools[tool] = FileRef{Path: ref.Path, SHA256: got}
+			continue
+		}
+		if pin == "" {
+			pin = ref.SHA256 // measured before: it must not have changed since
 		}
 		if ref.SHA256 != pin {
 			return fmt.Errorf("%w: %s pin %s is not the compiled pin %s", ErrPin, tool, ref.SHA256, pin)

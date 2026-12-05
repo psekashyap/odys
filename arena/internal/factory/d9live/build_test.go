@@ -140,8 +140,8 @@ func TestLW1BuildRefusesUnsafeInputs(t *testing.T) {
 			f.Cfg.DQ.Adoption = &a
 		}, "dq_authority"},
 		{"the stage toolchain has no launcher (LW-2)", d9live.ScopeCheck, func(f *d9livetest.Fixture) { delete(f.Cfg.Stage.Tools, d9live.ToolLaunchV2) }, "run_config"},
-		{"the launcher is not the pinned Day 8 launcher", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
-			f.Cfg.Stage.Tools[d9live.ToolLaunchV2] = f.Cfg.Stage.Tools[d9live.ToolRunner]
+		{"the launcher is not a readable regular file (measured, not pinned)", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
+			f.Cfg.Stage.Tools[d9live.ToolLaunchV2] = filepath.Join(f.Cfg.Root, "no-such-launcher.py")
 		}, "stage_toolchain"},
 		{"named cluster is not the authority's cohort", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
 			f.Cfg.Environment.ClusterUID = "00000000-0000-0000-0000-000000000000"

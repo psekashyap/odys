@@ -950,15 +950,17 @@ class FamilyAdapter:
 
     @staticmethod
     def stage_toolchain(mod, tc_dir):
-        """f06_smoke.build_plan's toolchain staging over the family's TOOLCHAIN / CHECK_TOOLS (pins refused on mismatch)."""
+        """f06_smoke.build_plan's toolchain staging over the family's TOOLCHAIN / CHECK_TOOLS (pins refused on mismatch; a
+        None pin, our own source, is measured and recorded)."""
         toolchain, copies, checks_toolchain = {}, {}, {}
         for name, (tool_rel, pin) in mod.TOOLCHAIN.items():
             src = os.path.join(mod.REPO, tool_rel)
-            if mod.sha_file(src) != pin:
+            got = mod.sha_file(src)
+            if pin is not None and got != pin:
                 raise core.Refused('toolchain %s at %s is not the pinned %s' % (name, src, pin))
             dst = os.path.join(tc_dir, os.path.basename(tool_rel))
             copies[dst] = src
-            toolchain[name] = {'path': dst, 'sha256': pin, 'source': src}
+            toolchain[name] = {'path': dst, 'sha256': got, 'source': src}
         for name, rel_path in mod.CHECK_TOOLS.items():
             src = os.path.join(mod.REPO, rel_path)
             dst = os.path.join(tc_dir, os.path.basename(rel_path))

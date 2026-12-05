@@ -79,11 +79,12 @@ AUTH_SCHEMA = 'arena.v2.smoke-f06.authorization.v1'
 PLAN_SCHEMA = 'arena.v2.smoke-f06.plan.v1'
 REMEDIATION_ENV = 'ARENA_FACTORY_AUTO_REMEDIATION'
 
-# The stage toolchain: the unchanged Day 8 tools, pinned exactly as d9live.ToolPins / guardbridge / externaldq v4.
+# The stage toolchain: the unchanged Day 8 tools, pinned exactly as d9live.ToolPins / guardbridge / externaldq v4. A None
+# pin is this repository's own source (Rule 6: launch_v2): not pinned, the staged bytes are measured and recorded.
 TOOLCHAIN = {
     'runner': ('tools/runner/runner.py', 'deb231489902b1950c42ec8ac5a1a6e9fb324407e8b3a17f565680bb7f6413ef'),
     'guard': ('tools/guard/guard_v4_def010.py', 'bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102'),
-    'launch_v2': ('tools/runner/launch_v2.py', '1e9551e8fd5984d19f0835b608fa549e28ed37fe438f307db540cccede6d4c8b'),
+    'launch_v2': ('tools/runner/launch_v2.py', None),
     'driver_bad': ('tools/drivers/qual_driver_v6_def010.py', '0472992b3118bc521f6e09176a0bf47629c62a769945b35b2a0cfd7d9e1755b9'),
     'export_prom': ('tools/runner/export_prom_v3.py', '559425075ab1a49ad63e04cd3a44863d56f904039005facdc9d5b9ab5efea377'),
     'dq_v4': ('tools/data-quality/v4/stage_evidence_dq_v4.py', '982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b'),
@@ -591,11 +592,12 @@ def build_plan(release_root=None, domain_path=None, now=None, template=TEMPLATE,
     copies = {}
     for name, (tool_rel, pin) in TOOLCHAIN.items():
         src = os.path.join(REPO, tool_rel)
-        if sha_file(src) != pin:
+        got = sha_file(src)
+        if pin is not None and got != pin:
             raise Refused('toolchain %s at %s is not the pinned %s' % (name, src, pin))
         dst = os.path.join(tc_dir, os.path.basename(tool_rel))
         copies[dst] = src
-        toolchain[name] = {'path': dst, 'sha256': pin, 'source': src}
+        toolchain[name] = {'path': dst, 'sha256': got, 'source': src}
     checks_toolchain = {}
     for name, rel_path in CHECK_TOOLS.items():
         src = os.path.join(REPO, rel_path)
