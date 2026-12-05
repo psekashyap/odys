@@ -179,5 +179,68 @@ class NoHandoffTest(unittest.TestCase):
         self.assertIn('unrecognized arguments: --handoff-dir', p.stderr)
 
 
+class ModelWindowsTest(unittest.TestCase):
+    """The model part: per-window state in OBSERVATION.json and the Prometheus export, with a clean abstention when no
+    score record exists (never a score without a sealed record)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix='odys-live-models-')
+        self.live = os.path.join(self.tmp.name, 'lane', 'ep-live-test-0002')
+        os.makedirs(self.live)
+        put_view(self.live, 1, synth.dumps(synth.build('deploy')))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_obs(self, out, *extra, env=None):
+        return subprocess.run([sys.executable, '-I', '-B', OBS, '--live-dir', self.live, '--out', out] + list(extra),
+                              cwd=REPO, capture_output=True, text=True, timeout=600, env=env)
+
+    def read(self, out):
+        with open(os.path.join(out, '0001', 'OBSERVATION.json')) as f:
+            obs = json.load(f)
+        with open(os.path.join(out, 'odys-models.prom')) as f:
+            return obs, f.read()
+
+    def assert_abstains(self, obs, prom, reason):
+        m = obs['models']
+        self.assertEqual((m['mode'], m['windows'], m['abstain_all']['reason']), ('SHADOW', [], reason))
+        self.assertNotRegex(prom, r'(?m)^odys_anomaly_score\{')
+        self.assertIn('odys_model_abstain{stream="*",service="*",reason="%s"} 1' % reason, prom)
+        self.assertEqual(obs['status'], 'OK')                     # the Brain still decides; the models never gate it
+
+    def test_models_off_is_an_explained_abstention(self):
+        out = os.path.join(self.tmp.name, 'obs-off')
+        p = self.run_obs(out, '--no-models')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assert_abstains(*self.read(out), 'MODELS_OFF')
+
+    def test_artifacts_not_installed_abstain_as_unavailable(self):
+        env = dict(os.environ, ODYS_MODEL_ROOT=os.path.join(self.tmp.name, 'no-models-installed'))
+        out = os.path.join(self.tmp.name, 'obs-unavailable')
+        p = self.run_obs(out, env=env)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        obs, prom = self.read(out)
+        self.assertEqual(obs['models']['rc'], 3)
+        self.assert_abstains(obs, prom, 'MODELS_UNAVAILABLE')
+        self.assertIn('odys setup --models', obs['models']['abstain_all']['detail'])
+
+    def test_the_metrics_endpoint_serves_the_textfile_on_loopback(self):
+        import urllib.request
+        sys.path.insert(0, HERE)
+        import live_observer
+        with open(os.path.join(self.tmp.name, 'odys-models.prom'), 'w') as f:
+            f.write('odys_anomaly_score{stream="M1",service="svc-a"} 0.5\n')
+        srv = live_observer.serve_metrics(self.tmp.name, 0)
+        try:
+            host, port = srv.server_address[:2]
+            self.assertEqual(host, '127.0.0.1')
+            with urllib.request.urlopen('http://127.0.0.1:%d/metrics' % port, timeout=10) as r:
+                self.assertIn(b'odys_anomaly_score{stream="M1",service="svc-a"} 0.5', r.read())
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
 if __name__ == '__main__':
     unittest.main()

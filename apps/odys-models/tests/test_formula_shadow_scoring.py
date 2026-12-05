@@ -1,8 +1,8 @@
 """M5 shadow scoring through the product path: BrainView -> features.FeatureTable -> runner.score_rows -> models.block
 (ArrayBlock) -> FormulaArtifact -> sealed odys.model.score.v1 records. THROWAWAY keys and temporary paths only (the Chain
-harness of test_m5_shadow_gate); nothing in the repository is written and no dataset is read.
+harness of test_formula_shadow_gate); nothing in the repository is written and no dataset is read.
 
-    ~/odys-venvs/models/bin/python3 -I -B apps/odys-models/tests/test_m5_shadow_scoring.py
+    ~/odys-venvs/models/bin/python3 -I -B apps/odys-models/tests/test_formula_shadow_scoring.py
 
 Views: deterministic SYNTHETIC 5 s views (tests/synthetic.py) always; and, when present on this host, the sealed Factory
 V2 5 s Brain-safe views of the dual-cadence qualification pack (REPLAY, `BRAIN_5S`; each file's sha256 is checked against
@@ -15,7 +15,7 @@ abstained by a runner gate. Then: window numbering and order, D01/D02 selection,
 and fail-closed behaviour.
 
 What this cannot show: that live feature generation reproduces the training-time feature values, or that these windows
-are distributed like the Day 9 training windows. That needs the authentic training outputs, which do not exist.
+are distributed like the training windows. That needs the authentic training outputs, which do not exist.
 """
 import json
 import math
@@ -27,8 +27,8 @@ from fractions import Fraction as F
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import test_m5_parity_gate as G  # noqa: E402  (puts the app on sys.path)
-import test_m5_shadow_gate as S  # noqa: E402
+import test_formula_parity_gate as G  # noqa: E402  (puts the app on sys.path)
+import test_formula_shadow_gate as S  # noqa: E402
 import synthetic  # noqa: E402
 from odys_models import brainview, common, features, parity, runner  # noqa: E402
 
@@ -76,11 +76,10 @@ def real_views():
 
 @S.NEEDS_RUNTIME
 class Scoring(S.ChainBase):
-    """After a key ceremony (throwaway key), with the shadow computational adoption in place."""
+    """With the shadow computational evidence installed (a temporary copy)."""
 
     def setUp(self):
         super().setUp()
-        self.adopt()
 
     def context(self, m5_only=True):
         ctx = runner.Context()
@@ -238,15 +237,15 @@ class Scoring(S.ChainBase):
 
     def test_fail_closed(self):
         doc = synthetic.view(interval_s=5.0, n_services=2, duration_s=300)
-        # 1. no adoption: the shipped state abstains, golden parity unverified, no evidence class anywhere
-        os.remove(parity.M5_SC_ADOPTION_FILE)
+        # 1. no evidence installed: the streams abstain, golden parity unverified, no evidence class anywhere
+        parity.M5_SC_DIR = os.path.join(self.d, 'no-evidence-here')
         ctx = self.context()
         _, obs, pairs = self.score_view(ctx, doc=doc)
         for sid in M5:
             self.assertEqual(obs['streams'][sid]['status_counts']['SCORED'], 0)
         self.assertTrue(all(rec['not_scoreable']['reason'] == 'GOLDEN_VECTOR_PARITY_UNVERIFIED' and 'parity_evidence' not in rec for _, rec in pairs))
-        # 2. adopted, then the evidence changes after the start: score() re-checks the chain and every row abstains
-        self.adopt()
+        # 2. installed, then the evidence changes after the start: score() re-checks the chain and every row abstains
+        parity.M5_SC_DIR = os.path.join(self.d, 'evidence')
         ctx = self.context()
         p = os.path.join(parity.M5_SC_DIR, 'wrapper-result.json')
         G.write(p, G.read(p) + b' ')
@@ -282,29 +281,18 @@ class Scoring(S.ChainBase):
 
 
     @unittest.skipUnless(os.path.isfile(S.PACKAGE), 'the approved reference archive is not at %s' % S.PACKAGE)
-    def test_the_operator_check_names_the_entries_and_refuses_a_wrong_record(self):
+    def test_the_shadow_check_re_hashes_the_package_and_checks_the_evidence(self):
         import contextlib
         import io
-        import m5_parity
+        import formula_parity
         fake = os.path.join(self.d, 'not-the-package.tar.gz')
         G.write(fake, b'synthetic')
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            with self.assertRaises(SystemExit):
-                m5_parity.main(['shadow-check'])                         # the package must be named and re-hashed
-            self.assertEqual(m5_parity.main(['shadow-check', '--package', fake]), 3)
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            self.assertEqual(m5_parity.main(['shadow-check', '--package', S.PACKAGE]), 0)
-        for sid in M5:
-            self.assertIn('%s: entry_sha256 %s' % (sid, S.h(parity.m5_sc_entry(self.b[sid]))), out.getvalue())
-        wrong = os.path.join(self.d, 'draft.json')
-        G.write(wrong, self.record(streams={'M5-D01': {'entry_sha256': 'e' * 64}}))
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(m5_parity.main(['shadow-check', '--package', S.PACKAGE, '--adoption', wrong]), 3)
-            G.write(wrong, self.record(scope='PRODUCTION'))
-            self.assertEqual(m5_parity.main(['shadow-check', '--package', S.PACKAGE, '--adoption', wrong]), 3)
-            G.write(wrong, self.record())
-            self.assertEqual(m5_parity.main(['shadow-check', '--package', S.PACKAGE, '--adoption', wrong]), 0)
+            self.assertEqual(formula_parity.main(['shadow-check', '--package', fake]), 3)
+            self.assertEqual(formula_parity.main(['shadow-check', '--package', S.PACKAGE]), 0)
+            p = os.path.join(parity.M5_SC_DIR, 'wrapper-result.json')
+            G.write(p, G.read(p) + b' ')
+            self.assertEqual(formula_parity.main(['shadow-check', '--package', S.PACKAGE]), 3)
 
 
 if __name__ == '__main__':

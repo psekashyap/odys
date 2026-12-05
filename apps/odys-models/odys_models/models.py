@@ -140,7 +140,7 @@ def m5_adapter():
     before the package is imported; the adapter core uses the standard library only."""
     import glob
     import sys
-    root = os.path.join(common.REPO, M5_ADAPTER)
+    root = os.path.join(common.MODEL_ROOT, M5_ADAPTER)
     sources = sorted(glob.glob(os.path.join(root, 'odys_m5_adapter_v1_3', '*.py')))
     if not sources:
         raise common.TrustError('BUNDLE_TRUST_FAILED', 'adapter v1.3 sources not found under %s' % M5_ADAPTER)
@@ -173,7 +173,7 @@ class FormulaArtifact:
         if m.get('version_label') != spec.candidate_id:
             raise common.TrustError('BUNDLE_TRUST_FAILED', '%s version label differs from the inventory candidate id' % spec.stream_id)
         A, bridge = m5_adapter()
-        m5 = os.path.join(common.REPO, M5_ROOT)
+        m5 = os.path.join(common.MODEL_ROOT, M5_ROOT)
         parent = A.load_model(spec.stream_id.split('-', 1)[1], m5, expected_model_identity=m['parent_model_identity'])
         reg = m['constraint_region']
         if reg['id'] == 'CODEX_NATIVE_CAPPED_SIMPLEX':
@@ -200,7 +200,7 @@ class FormulaArtifact:
     def require_parity(self):
         """The inference entry point refuses on its own, whatever its caller checked: no score without an honoured
         golden-parity PASS for these artifact files, this adapter code and this runtime (parity.honoured). The files are
-        re-hashed and the adoption signature re-verified at every call."""
+        re-hashed and the evidence re-checked at every call."""
         import types
         from . import parity, trust
         hashes = trust.verify_files(self.spec)

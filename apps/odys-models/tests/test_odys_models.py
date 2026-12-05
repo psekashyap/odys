@@ -125,13 +125,13 @@ class TestTrust(unittest.TestCase):
             b = trust.Bundle(self.specs[sid])
             self.assertTrue(b.ok, b.detail)
             self.assertTrue(b.artifact['hash_verified'])
-            saved = parity.M5_SC_ADOPTION_FILE                    # without the signed shadow adoption the scorer itself refuses
-            parity.M5_SC_ADOPTION_FILE = '/nonexistent/M5-SHADOW-COMPUTATIONAL-ADOPTION.json'
+            saved = parity.M5_SC_DIR                              # without the shadow computational evidence the scorer itself refuses
+            parity.M5_SC_DIR = os.path.join(os.sep, 'nonexistent', 'm5-shadow-computational')
             try:
                 with self.assertRaises(common.TrustError) as cm:
                     b.scorer.score(None)
             finally:
-                parity.M5_SC_ADOPTION_FILE = saved
+                parity.M5_SC_DIR = saved
             self.assertEqual(cm.exception.reason, 'GOLDEN_VECTOR_PARITY_UNVERIFIED')
 
     def test_inventory_specs(self):
@@ -572,11 +572,14 @@ class TestParityLogic(unittest.TestCase):
         allowed = {'stream', 'status', 'reason', 'detail', 'n', 'n_scored', 'n_missing_input_rows', 'status_mismatches', 'status_counts_linux',
                    'max_abs_diff', 'tolerance', 'nan_pattern_equal', 'artifact_sha256', 'scoring_file', 'files_sha256',
                    'recorded_scores_sha256', 'features_csv_sha256', 'runtime'}
+        # the M5 entries a reference comparison writes (formula_parity.py reference) carry its aggregates and bindings too
+        formula = {'key_mismatches', 'within_tolerance', 'scored_exact_digest', 'negative_control', 'fitted_model_identity',
+                   'adapter_sources_sha256', 'reference'}
         for sid, e in rec['streams'].items():
-            self.assertLessEqual(set(e), allowed, sid)
+            self.assertLessEqual(set(e), allowed | (formula if sid.startswith('M5-') else set()), sid)
             self.assertEqual(e['artifact_sha256'], specs[sid].file_entry(specs[sid].scoring_file)['sha256'])
-        self.assertEqual({s: e['status'] for s, e in rec['streams'].items()},
-                         {'M1': 'PASS', 'M2': 'PASS', 'M3': 'PASS', 'M4': 'PASS', 'M5-D01': 'UNVERIFIED', 'M5-D02': 'UNVERIFIED'})
+        self.assertEqual({s: e['status'] for s, e in rec['streams'].items() if not s.startswith('M5-')},
+                         {'M1': 'PASS', 'M2': 'PASS', 'M3': 'PASS', 'M4': 'PASS'})
         self.assertNotIn('label', parity.RECORDED_KEYS)
         self.assertEqual(set(parity.RECORDED_KEYS), {'score', 'status', 'episode', 'window_index', 'service'})
 

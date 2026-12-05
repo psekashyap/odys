@@ -204,10 +204,13 @@ def score_record(ctx, spec, fr, w, data_state, status, score, ns, contrib, start
     b = ctx.bundles[spec.stream_id]
     pe = parity.m5_sc_provenance(ctx.parity[spec.stream_id])
     if status == 'SCORED' and spec.stream_id in parity.M5_SC_STREAMS and pe is None:
-        # historical golden parity is unverified for M5: a new M5 score exists only with its evidence class on the record
+        # M5 stays SHADOW and decision-isolated: a score exists only with its experimental evidence class on the record,
+        # which the one admission gate (contracts score_admission, Mission Control odysrec) refuses as decision evidence.
+        # A golden PASS alone would not isolate it, so under any other gate result the row abstains.
         status, score, contrib = 'NOT_SCOREABLE', None, None
         ns = {'reason': 'GOLDEN_VECTOR_PARITY_UNVERIFIED',
-              'detail': 'an M5 SCORED record requires parity_evidence (%s); none for this stream, so it abstains' % parity.M5_SC_CLASS}
+              'detail': 'an M5 SCORED record requires parity_evidence (%s), which keeps it decision-isolated; none for this '
+                        'stream, so it abstains' % parity.M5_SC_CLASS}
     binding = {'brainview_sha256': fr['source']['sha256'], 'episode_ref': fr['source']['episode_ref'], 'subject': dict(fr['subject']),
                'window': {'from': fr['window']['from'], 'to': fr['window']['to']}, 'observed_through': fr['source']['observed_through']}
     thr = dict(spec.threshold)

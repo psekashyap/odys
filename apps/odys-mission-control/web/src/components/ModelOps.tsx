@@ -23,9 +23,28 @@ export const REASON_TEXT: Record<string, string> = {
   GOLDEN_VECTOR_PARITY_UNVERIFIED: 'the model artifact has not passed golden-vector parity on this platform, so the stream refuses to score',
   GOLDEN_VECTOR_PARITY_FAILED: 'golden-vector parity failed: the stream refuses to score',
   INSUFFICIENT_HISTORY: 'not enough earlier windows to score this one yet',
+  ARTIFACT_HASH_MISMATCH: 'the installed model artifact does not hash to its manifest: the model is missing or altered',
+  BUNDLE_TRUST_FAILED: 'the model bundle could not be verified or loaded: the model is unhealthy',
+  RUNTIME_PIN_MISMATCH: 'the model runtime is not the pinned one its parity was established in',
+  FEATURE_CONTRACT_MISMATCH: 'the telemetry does not carry the features this model was trained on (incompatible)',
+  FEATURE_CADENCE_MISMATCH: 'the telemetry cadence is not the one the model needs (5 s scrapes): incompatible',
+  MISSING_FEATURES: 'too many of the model features are missing in this window (thinned telemetry)',
+  STALE_SOURCE: 'the scrapes behind this window are stale',
+  LEAKAGE_CHECK_FAILED: 'the view failed the leakage check, so it is not scored',
+  INFERENCE_ERROR: 'the model failed while scoring this window',
+  TIMEOUT: 'the model did not answer in time',
 }
 
-const reasonText = (r: string) => REASON_TEXT[r] ?? (/HISTORY/.test(r) ? 'not enough earlier windows to score this one yet' : '')
+export const reasonText = (r: string) => REASON_TEXT[r] ?? (/HISTORY/.test(r) ? 'not enough earlier windows to score this one yet' : '')
+
+type Point = Subject['points'][number]
+
+/** The served point whose window contains time t (seconds from t0): the first window ending at or after t; else the latest. */
+export function pointAt(points: Point[], t0: number, t: number): Point | null {
+  if (!points.length) return null
+  for (const p of points) if ((Date.parse(p.window_to) - t0) / 1000 >= t) return p
+  return points[points.length - 1] ?? null
+}
 
 /** Abstentions of a stream by reason, counted over the served points. */
 export function abstentionsByReason(subjects: Subject[], stream: string): [string, number][] {
@@ -119,9 +138,70 @@ export function ModelStatus({ scope, viewSha, viewStart }: { scope: string; view
             stream produced no score at all, with its reason; SCORING · PARTIAL means some windows were scored and the rest abstained for the reasons listed.
           </p>
           <ScoreTimeline subjects={subjects} services={services} subject={subject} onSubject={setPicked} viewStart={viewStart} streams={o.streams.map((s) => s.stream_id)} />
+          <WindowAtCursor subjects={subjects} subject={subject} viewStart={viewStart} streams={o.streams.map((s) => s.stream_id)} />
         </>
       )}
     </Panel>
+  )
+}
+
+/** One 15 s window of the chosen subject, at the shared cursor: per stream its status, score and verdict, and the
+ * record's own top signals, or why it abstained. Values are the served records' only. */
+export function WindowAtCursor({ subjects, subject, viewStart, streams }: { subjects: Subject[]; subject: string | null; viewStart: string | null; streams: string[] }) {
+  const cursor = useMission((m) => m.cursor)
+  const t0 = viewStart ? Date.parse(viewStart) : NaN
+  if (!Number.isFinite(t0) || subject === null) return null
+  return (
+    <div className="window-at-cursor" data-testid="window-at-cursor">
+      <h4>
+        Window at the cursor <span className="dim">({subject}, {tplus(cursor)})</span>
+      </h4>
+      <table className="odys-table">
+        <thead>
+          <tr>
+            <th>Stream</th>
+            <th>Window end</th>
+            <th>Status</th>
+            <th>Score · verdict</th>
+            <th>Top signals / why it abstained</th>
+          </tr>
+        </thead>
+        <tbody>
+          {streams.map((id) => {
+            const s = subjects.find((x) => x.stream_id === id && x.subject_id === subject)
+            const p = s ? pointAt(s.points ?? [], t0, cursor) : null
+            const scored = p?.status === 'SCORED' && p.score !== null
+            return (
+              <tr key={id} data-stream={id} data-window-status={p ? (scored ? 'SCORED' : 'ABSTAIN') : 'NO_RECORD'} data-testid="window-row">
+                <td>
+                  <b>{id}</b>
+                </td>
+                <td className="mono">{p ? tplus((Date.parse(p.window_to) - t0) / 1000) : '—'}</td>
+                <td>{p ? (scored ? 'SCORED' : 'ABSTAIN') : 'no record'}</td>
+                <td className="mono">{scored ? `${num(p.score as number)} · ${p.verdict || '—'}` : '—'}</td>
+                <td>
+                  {!p ? (
+                    <span className="dim">no score record for this subject</span>
+                  ) : scored ? (
+                    (p.top_signals ?? []).length ? (
+                      <span className="mono" title={p.contribution_method || undefined}>
+                        {(p.top_signals ?? []).map((g) => `${g.feature} ${num(g.contribution)}`).join(' · ')}
+                      </span>
+                    ) : (
+                      <span className="dim">no contributions recorded</span>
+                    )
+                  ) : (
+                    <span title={p.detail || undefined}>
+                      <code>{p.reason || 'NOT_STATED'}</code> <span className="dim">{reasonText(p.reason) || p.detail}</span>
+                    </span>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
   )
 }
 

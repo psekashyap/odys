@@ -49,7 +49,7 @@ class TestModelRuntime(unittest.TestCase):
         for sid in ('M1', 'M2', 'M3', 'M4'):
             self.assertTrue(self.ctx.bundles[sid].ok, self.ctx.bundles[sid].detail)
             self.assertTrue(self.ctx.parity[sid][0], self.ctx.parity[sid])
-        for sid in ('M5-D01', 'M5-D02'):      # adopted SHADOW_ONLY (2026-11-24): this class only, golden stays unverified
+        for sid in ('M5-D01', 'M5-D02'):      # SHADOW_ONLY computational evidence: this class only, golden stays unverified
             ok, reason, detail = self.ctx.parity[sid]
             if m5_on_evidence_runtime():
                 self.assertEqual((ok, reason), (True, None), detail)

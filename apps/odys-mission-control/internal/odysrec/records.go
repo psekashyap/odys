@@ -103,7 +103,8 @@ type Score struct {
 		Supported bool    `json:"supported"`
 		Method    *string `json:"method"`
 		Values    []struct {
-			Feature string `json:"feature"`
+			Feature      string  `json:"feature"`
+			Contribution float64 `json:"contribution"`
 		} `json:"values"`
 	} `json:"contributions"`
 	Runtime struct {

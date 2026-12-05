@@ -74,13 +74,13 @@ def research_import_path():
     if not _SRC_OK:
         n = 0
         for d in RESEARCH_SRC:
-            for p in sorted(glob.glob(os.path.join(common.REPO, d, '**', '*.py'), recursive=True)):
+            for p in sorted(glob.glob(os.path.join(common.MODEL_ROOT, d, '**', '*.py'), recursive=True)):
                 common.verify_custody(p)
                 n += 1
         if n == 0:
             raise common.TrustError('BUNDLE_TRUST_FAILED', 'no research source files found')
         for d in RESEARCH_SRC:
-            p = os.path.join(common.REPO, d)
+            p = os.path.join(common.MODEL_ROOT, d)
             if p not in sys.path:
                 sys.path.insert(0, p)
         _SRC_OK = True

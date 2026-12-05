@@ -1,0 +1,5 @@
+{
+ "files": {},
+ "schema": "odys.models.artifact-manifest.v1",
+ "statement": "Content hashes of the model artifacts the model runtime reads, by repository path. Data hashes only: no artifact is in the repository. `odys setup --models <path>` installs exactly these files into the model root and refuses any that differ. Empty until it is produced on the host that holds the artifacts (`python3 -I -B apps/odys-models/odys_models/install.py manifest --from <tree>`): with no entry every install is refused."
+}

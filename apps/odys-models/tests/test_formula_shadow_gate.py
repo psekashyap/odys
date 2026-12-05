@@ -1,26 +1,27 @@
 """M5_SHADOW_COMPUTATIONAL_PARITY: a separate evidence class that can let M5-D01/M5-D02 score in SHADOW only, never golden
-parity. THROWAWAY keys and temporary paths only (the Keyed harness of test_m5_parity_gate): nothing in the repository is
-written, no dataset is read, nothing is scored.
+parity. Temporary copies of the installed evidence only: nothing in the repository or the model root is written, no
+dataset is read, nothing is scored. No approval is part of the class: installed, verifying evidence opens it.
 
-    ~/odys-venvs/models/bin/python3 -I -B apps/odys-models/tests/test_m5_shadow_gate.py
+    ~/odys-venvs/models/bin/python3 -I -B apps/odys-models/tests/test_formula_shadow_gate.py
 
 Run it with the models runtime: the evidence is bound to the runtime it was produced on (Python 3.12.3, NumPy 2.5.4), so
 under any other interpreter the class must refuse, and the tests that need acceptance are skipped (with the reason).
 
-The questions: in the shipped state, does anything change? After a key ceremony, is the complete chain honoured as this
-class and only as this class? Does removing or changing any one link (adoption, signature, namespace, scope, evidence bytes,
-recorded numbers, fitted identity, files, adapter, wrapper, runtime, threshold) refuse it? Is a golden FAIL ever overridden?
+The questions: is the complete chain honoured as this class and only as this class? Does removing or changing any one link
+(evidence bytes, recorded numbers, fitted identity, files, adapter, runtime, threshold) refuse it? Is a golden FAIL ever
+overridden?
 """
 import json
 import os
 import shutil
 import sys
+import tempfile
 import types
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import test_m5_parity_gate as G  # noqa: E402  (the Keyed harness: throwaway signer pinned through temporary paths)
+import test_formula_parity_gate as G  # noqa: E402  (shared helpers: sha, read, write, DROP)
 from odys_models import common, inventory, parity, runner, trust  # noqa: E402
 
 UNVERIFIED = 'GOLDEN_VECTOR_PARITY_UNVERIFIED'
@@ -54,24 +55,14 @@ def variant(b, hashes=None, **spec_kw):
 
 
 class Shipped(unittest.TestCase):
-    """The committed state: the operator's signed SHADOW_ONLY adoption (2026-11-24) and its pinned signer. Golden parity
-    stays UNVERIFIED; the streams open only under this class, and only on the runtime the evidence was produced on."""
+    """The installed state: golden parity stays UNVERIFIED; the streams open only under this class, and only on the runtime
+    the evidence was produced on."""
 
     @classmethod
     def setUpClass(cls):
         cls.specs = inventory.load()
         cls.bundles = {sid: trust.Bundle(cls.specs[sid]) for sid in STREAMS}
         cls.rec = parity.load_record()
-
-    def test_the_committed_adoption_is_signed_and_shadow_only(self):
-        self.assertEqual(G.sha(G.read(parity.M5_SC_ADOPTION_FILE)), 'f42324a453260a9230a60ab7b75f71e0522e37f8161b770ace45d1fa0f4cdd6e')
-        ad, why = parity.m5_sc_adoption()
-        self.assertIsNone(why)
-        self.assertEqual((ad['decided_by'], ad['scope'], ad['historical_golden_parity']), ('example-owner', 'SHADOW_ONLY', False))
-        self.assertIn('TRAINING_WINDOW_ALIGNMENT_UNVERIFIED (solely for experimental shadow scoring)', ad['accepted_limitations'])
-        for authority in ('historical golden-vector parity', 'production operation', 'influence on Brain decisions', 'QUALIFY', 'remediation'):
-            self.assertIn(authority, ad['not_authorized'])
-        self.assertIsNone(parity.m5_adoption(), 'no golden adoption exists')
 
     def test_golden_stays_unverified_and_only_this_class_opens(self):
         for sid in STREAMS:
@@ -115,9 +106,9 @@ class Shipped(unittest.TestCase):
         parity.m5_sc_runtime = lambda: dict(real(), numpy='2.5.3')
         self.assertTrue(any('runtime' in w for w in parity.m5_sc_pass_problems('M5-D01', docs)))
 
-    def test_the_gate_takes_no_verifier_and_no_adoption_argument(self):
+    def test_the_gate_takes_no_verifier_and_no_adoption(self):
         import inspect
-        self.assertEqual(list(inspect.signature(parity.m5_sc_adoption).parameters), [])
+        self.assertFalse(hasattr(parity, 'm5_sc_adoption'))
         self.assertEqual(list(inspect.signature(parity.m5_shadow_computational).parameters), ['entry', 'bundle', 'golden'])
 
     def test_only_the_gate_consults_the_class(self):
@@ -136,46 +127,29 @@ class Shipped(unittest.TestCase):
                         except SyntaxError:
                             continue
                     for node in ast.walk(tree):
-                        if isinstance(node, ast.Call) and getattr(node.func, 'attr', getattr(node.func, 'id', None)) in ('m5_shadow_computational', 'm5_sc_adoption'):
+                        if isinstance(node, ast.Call) and getattr(node.func, 'attr', getattr(node.func, 'id', None)) == 'm5_shadow_computational':
                             calls.append(os.path.relpath(path, G.APP))
         self.assertEqual(sorted(set(calls)), [os.path.join('odys_models', 'parity.py')])
 
 
-class ChainBase(G.Keyed):
-    """After a key ceremony (throwaway key pinned through temporary paths), with the evidence copied to a temporary directory.
-    Helpers only, no tests (test_m5_shadow_scoring builds on it)."""
+class ChainBase(unittest.TestCase):
+    """The evidence copied to a temporary directory. Helpers only, no tests (test_formula_shadow_scoring builds on it)."""
 
     def setUp(self):
-        super().setUp()
-        for k in ('M5_SC_ADOPTION_FILE', 'M5_SC_DIR', 'M5_SC_EVIDENCE_SHA256SUMS', 'M5_SC_STREAMS', 'M5_SC_SCORER_SHA256',
-                  'm5_sc_runtime', 'm5_sc_evidence'):
+        self.d = tempfile.mkdtemp(prefix='m5sc-')
+        self.addCleanup(shutil.rmtree, self.d)
+        for k in ('M5_SC_DIR', 'M5_SC_EVIDENCE_SHA256SUMS', 'M5_SC_STREAMS', 'm5_sc_runtime', 'm5_sc_evidence', 'm5_adapter_closure'):
             self.addCleanup(setattr, parity, k, getattr(parity, k))
         if not ON_EVIDENCE_RUNTIME:
             # another interpreter (CI): the chain logic is tested against the runtime the evidence names; the runtime binding
             # itself is tested on the real runtime (Shipped.test_another_runtime_is_refused_by_the_evidence and above)
             parity.m5_sc_runtime = lambda: dict(EVIDENCE_RUNTIME)
-        parity.M5_SC_ADOPTION_FILE = os.path.join(self.d, 'M5-SHADOW-COMPUTATIONAL-ADOPTION.json')
         ev = os.path.join(self.d, 'evidence')
         shutil.copytree(parity.M5_SC_DIR, ev)
         parity.M5_SC_DIR = ev
         self.specs = inventory.load()
         self.b = {sid: trust.Bundle(self.specs[sid]) for sid in STREAMS}
         self.rec = parity.load_record()
-
-    def record(self, streams=STREAMS, **kw):
-        a = {'fixture': 'SYNTHETIC', 'schema': parity.M5_SC_ADOPTION_SCHEMA, 'decision': parity.M5_SC_DECISION, 'scope': parity.M5_SC_SCOPE,
-             'historical_golden_parity': False, 'decided_by': G.OPERATOR, 'evidence_sha256sums_sha256': parity.M5_SC_EVIDENCE_SHA256SUMS,
-             'reference_package_sha256': parity.M5_SC_PACKAGE_SHA256,
-             'streams': streams if isinstance(streams, dict) else {sid: {'entry_sha256': h(parity.m5_sc_entry(self.b[sid]))} for sid in streams}}
-        for k, v in kw.items():
-            if v is G.DROP:
-                a.pop(k, None)
-            else:
-                a[k] = v
-        return json.dumps(a, sort_keys=True)
-
-    def adopt(self, ns=parity.M5_SC_NS, key=None, **kw):
-        self.put(parity.M5_SC_ADOPTION_FILE, self.record(**kw), ns, key)
 
     def gate(self, sid, b=None, entry=G.DROP):
         return parity.honoured(self.rec.get(sid) if entry is G.DROP else entry, b or self.b[sid])
@@ -217,7 +191,6 @@ class Chain(ChainBase):
     def test_the_complete_chain_is_honoured_as_this_class_only(self):
         with open(common.PARITY_FILE, 'rb') as fh:
             golden_bytes = fh.read()
-        self.adopt()
         for sid in STREAMS:
             with self.subTest(sid):
                 ok, reason, detail = self.gate(sid)
@@ -238,39 +211,7 @@ class Chain(ChainBase):
         with open(common.PARITY_FILE, 'rb') as fh:
             self.assertEqual(fh.read(), golden_bytes, 'the golden parity record is never written')
 
-    def test_each_adoption_link_is_required(self):
-        other = self.keygen('other')
-        cases = {
-            'an unsigned record': lambda: self.put(parity.M5_SC_ADOPTION_FILE, self.record()),
-            'a signature by a key that is not pinned': lambda: self.adopt(key=other),
-            'a golden adoption signature': lambda: self.adopt(ns=parity.M5_ADOPTION_NS),
-            'an export signature': lambda: self.adopt(ns=parity.M5_EXPORT_NS),
-            'the golden decision': lambda: self.adopt(decision='ADOPT_M5_AUTHENTIC_PARITY'),
-            'the golden schema': lambda: self.adopt(schema=parity.M5_ADOPTION_SCHEMA),
-            'a production scope': lambda: self.adopt(scope='PRODUCTION'),
-            'no scope': lambda: self.adopt(scope=G.DROP),
-            'a claim of golden parity': lambda: self.adopt(historical_golden_parity=True),
-            'no golden-parity statement': lambda: self.adopt(historical_golden_parity=G.DROP),
-            'other evidence': lambda: self.adopt(evidence_sha256sums_sha256='e' * 64),
-            'another reference package': lambda: self.adopt(reference_package_sha256='e' * 64),
-            'another signer name': lambda: self.adopt(decided_by='someone-else'),
-            'the entry of the other detector': lambda: self.adopt(streams={'M5-D01': {'entry_sha256': h(parity.m5_sc_entry(self.b['M5-D02']))}}),
-            'M5-D01 not adopted': lambda: self.adopt(streams=('M5-D02',)),
-            'no stream adopted': lambda: self.adopt(streams=()),
-            'a record that is not JSON': lambda: self.put(parity.M5_SC_ADOPTION_FILE, self.record()[:-1], parity.M5_SC_NS),
-            'the signer no longer pinned': lambda: (self.adopt(), setattr(parity, 'M5_ALLOWED_SIGNERS_SHA256', None)),
-        }
-        for name, step in cases.items():
-            with self.subTest(name):
-                self.pin('%s %s\n' % (G.OPERATOR, self.public(self.key)))
-                step()
-                self.refused()
-        self.pin('%s %s\n' % (G.OPERATOR, self.public(self.key)))
-        self.adopt(streams=('M5-D02',))
-        self.assertTrue(self.gate('M5-D02')[0], 'adopting one detector adopts that one only')
-
     def test_evidence_tampering_is_refused(self):
-        self.adopt()
         self.assertTrue(self.gate('M5-D01')[0])
         ev = parity.M5_SC_DIR
         clean = os.path.join(self.d, 'clean')
@@ -298,7 +239,6 @@ class Chain(ChainBase):
         cases = {
             'one byte of an evidence file': (flip_byte, 'differs from its SHA256SUMS'),
             'an evidence file removed': (lambda: os.remove(os.path.join(ev, 'wrapper_check.py')), 'missing'),
-            'the evidence not committed': (lambda: shutil.rmtree(ev), 'not committed'),
             'a re-hashed SHA256SUMS that is not the pinned one': (lambda: G.write(os.path.join(ev, 'SHA256SUMS'), G.read(os.path.join(ev, 'SHA256SUMS')) + b'\n'), 'not the pinned'),
             'an exact-score mismatch (re-pinned)': (set_path('wrapper-result.json', ('detectors', 'M5-D01', 'exact_score_mismatches'), 1), 'not exact'),
             'a numerical error beyond 1e-12 (re-pinned)': (set_path('m5-computational-ubuntu.json', ('detectors', 'D01', 'max_absolute_score_error'), 1e-9), 'not exact'),
@@ -320,14 +260,11 @@ class Chain(ChainBase):
             with self.subTest(name):
                 restore()
                 step()
-                self.adopt(evidence_sha256sums_sha256=parity.M5_SC_EVIDENCE_SHA256SUMS)     # the operator signs the changed evidence
                 self.refused(needle=needle)
         restore()
-        self.adopt()
         self.assertTrue(self.gate('M5-D01')[0], 'the untouched evidence passes again')
 
     def test_identity_and_binding_mismatches_are_refused(self):
-        self.adopt()
         b = self.b['M5-D01']
         real_closure, real_runtime = parity.m5_adapter_closure, parity.m5_sc_runtime
         files = dict(b.hashes, **{'M5-D01-NORMALIZATION-STATE.json': 'e' * 64})
@@ -337,22 +274,19 @@ class Chain(ChainBase):
             'a changed normalization state file': (variant(b, hashes=files), None, 'artifact or normalization files'),
             'a stream with a threshold': (variant(b, threshold={'defined': True, 'value': 1.0}), None, 'threshold'),
             'changed adapter sources': (b, lambda: setattr(parity, 'm5_adapter_closure', lambda: 'e' * 64), 'adapter v1.3'),
-            'a changed FormulaArtifact wrapper': (b, lambda: setattr(parity, 'M5_SC_SCORER_SHA256', 'e' * 64), 'wrapper source'),
             'another runtime': (b, lambda: setattr(parity, 'm5_sc_runtime', lambda: dict(real_runtime(), python='3.12.4')), 'runtime'),
         }
         for name, (bb, step, needle) in cases.items():
             with self.subTest(name):
                 parity.m5_adapter_closure, parity.m5_sc_runtime = real_closure, real_runtime
-                parity.M5_SC_SCORER_SHA256 = '14fe68407880c05879a7f2ee4c9b309607e5bffa1ee07aea2b84681cd145ef7a'
                 if step:
                     step()
                 self.refused(b=bb, needle=needle)
         parity.m5_adapter_closure, parity.m5_sc_runtime = real_closure, real_runtime
 
     def test_the_replay_variable_can_only_close_the_class(self):
-        """ODYS_REPLAY_M5_SHADOW_GATE=CLOSED_AS_RECORDED (replay of evidence recorded before the adoption) returns exactly the
+        """ODYS_REPLAY_M5_SHADOW_GATE=CLOSED_AS_RECORDED (replay of evidence recorded while the class was closed) returns exactly the
         golden result; any other value, or none, changes nothing."""
-        self.adopt()
         self.addCleanup(os.environ.pop, parity.M5_SC_REPLAY_ENV, None)
         golden = parity.golden_honoured(self.rec.get('M5-D01'), self.b['M5-D01'])
         os.environ[parity.M5_SC_REPLAY_ENV] = parity.M5_SC_REPLAY_CLOSED
@@ -365,7 +299,6 @@ class Chain(ChainBase):
         self.assertTrue(self.gate('M5-D01')[0])
 
     def test_a_golden_fail_is_never_overridden(self):
-        self.adopt()
         fail = dict(self.rec['M5-D01'], status='FAIL', max_abs_diff=1.0, status_mismatches=3)
         ok, reason, detail = self.gate('M5-D01', entry=fail)
         self.assertEqual((ok, reason), (False, 'GOLDEN_VECTOR_PARITY_FAILED'))
@@ -374,7 +307,6 @@ class Chain(ChainBase):
     def test_only_an_absent_or_unverified_golden_entry_is_stood_in_for(self):
         """Review finding 1: the golden gate also says UNVERIFIED for a refused golden PASS (an integrity alarm) and for a status
         it does not know. The class must not hide either; it stands in only for no entry or status exactly UNVERIFIED."""
-        self.adopt()
         base = self.rec['M5-D01']
         self.assertTrue(self.gate('M5-D01', entry=None)[0], 'no golden entry at all')
         self.assertTrue(self.gate('M5-D01', entry=dict(base, status='UNVERIFIED'))[0])
@@ -387,25 +319,13 @@ class Chain(ChainBase):
                 self.assertFalse(got[0])
                 self.assertNotIn(SC, got[2])
 
-    def test_a_shadow_signed_record_is_no_golden_adoption(self):
-        """The reverse replay: the shadow adoption, presented as the golden adoption record, must not verify as one."""
-        self.adopt()
-        self.put(parity.M5_ADOPTION_FILE, G.read(parity.M5_SC_ADOPTION_FILE), parity.M5_SC_NS)
-        self.assertIsNone(parity.m5_adoption())
-        self.put(parity.M5_ADOPTION_FILE, self.record(schema=parity.M5_ADOPTION_SCHEMA, decision='ADOPT_M5_AUTHENTIC_PARITY'), parity.M5_SC_NS)
-        self.assertIsNone(parity.m5_adoption(), 'a golden-shaped record signed in the shadow namespace')
-
     def test_other_streams_never_consult_the_class(self):
-        self.adopt()
         b = trust.Bundle(self.specs['M1'])
         for entry in (None, dict(self.rec['M1'], status='UNVERIFIED')):
             self.assertEqual(parity.honoured(entry, b), parity.golden_honoured(entry, b))
 
     def test_the_scorer_entry_point_follows_the_same_chain(self):
         scorer = self.b['M5-D02'].scorer
-        with self.assertRaises(common.TrustError):
-            scorer.require_parity()
-        self.adopt()
         scorer.require_parity()
         p = os.path.join(parity.M5_SC_DIR, 'm5-computational-ubuntu.json')
         G.write(p, G.read(p) + b' ')
@@ -414,7 +334,6 @@ class Chain(ChainBase):
         self.assertEqual(cm.exception.reason, UNVERIFIED)
 
     def test_a_check_that_cannot_run_is_a_refusal(self):
-        self.adopt()
 
         def boom():
             raise RuntimeError('synthetic failure')

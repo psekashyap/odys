@@ -3,7 +3,9 @@
 
   ~/odys-venvs/models/bin/python -I -B apps/odys-models/parity.py [--features-csv <DAY9-ML-RICH-FEATURES.csv>] [--out <file>]
 
-Default output: apps/odys-models/parity/GOLDEN-PARITY.json (aggregate statistics and hashes only).
+Default output: <model root>/apps/odys-models/parity/GOLDEN-PARITY.json (aggregate statistics and hashes only). Run it on
+the host that scores, after `odys setup --models <path>`; it rewrites the record, so run `formula_parity.py reference`
+(the M5 entries) after it.
 """
 import argparse
 import json

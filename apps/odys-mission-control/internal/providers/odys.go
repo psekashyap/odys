@@ -138,7 +138,7 @@ type BrainViewRef struct {
 	// FACTORY_SEALED_VIEW, FACTORY_P6_REDUCED_FIXTURE, or
 	// DAY9_CUSTODY_5S_FIXTURE (a historical Day 9 custody fixture projected
 	// to the BrainView metric plane: not a Factory episode).
-	Origin string   `json:"origin"`
+	Origin string `json:"origin"`
 	// DisplayLabel is what a person is shown: REPLAY OF FRESH LIVE
 	// EXPERIMENT (an evidence pack of kind CAMPAIGN), REPLAY (development)
 	// (CREDITED_14), HISTORICAL FIXTURE or REDUCED TEST FIXTURE.
@@ -151,8 +151,8 @@ type BrainViewRef struct {
 	// Shape is the rule set the view verified under: ARENA_72427B7, or
 	// RC_5S_EB3F29D7 (the release-candidate 5 s shape, only when the view
 	// uses a candidate-only feature).
-	Shape string `json:"shape"`
-	Index  IndexRef `json:"index"`
+	Shape string   `json:"shape"`
+	Index IndexRef `json:"index"`
 	// ArenaCheck is VERIFIED when the bytes pass the arena.brainview.v1
 	// strict decode, Validate rules and canonical form, or NOT_CANONICAL
 	// when strict decode and the schema version pass and the verifier's
@@ -675,6 +675,9 @@ type StreamSubject struct {
 	MissingFraction float64  `json:"missing_fraction"`
 	CadenceOK       bool     `json:"cadence_ok"`
 	SourceDataState string   `json:"source_data_state"`
+	// TopSignals are the latest record's own largest contributions (empty
+	// when it abstained or its stream has no contribution method).
+	TopSignals []ModelSignal `json:"top_signals"`
 	// Points is every verified score record of this (stream, subject,
 	// view) in window order: the served anomaly-score timeline. A
 	// NOT_SCOREABLE record has a null score and states its reason.
@@ -682,11 +685,26 @@ type StreamSubject struct {
 }
 
 // ScorePoint is one verified score record of a StreamSubject, exactly as
-// recorded (window end, status, score, verdict, abstention reason).
+// recorded (window end, status, score, verdict, abstention reason and its
+// detail, and the record's top signals).
 type ScorePoint struct {
 	WindowTo string   `json:"window_to"`
 	Status   string   `json:"status"`
 	Reason   string   `json:"reason"`
+	Detail   string   `json:"detail"`
 	Score    *float64 `json:"score"`
 	Verdict  string   `json:"verdict"`
+	// TopSignals: the record's contributions of largest magnitude (at most
+	// TopSignalsN), as recorded; empty for an abstention.
+	TopSignals         []ModelSignal `json:"top_signals"`
+	ContributionMethod string        `json:"contribution_method"`
 }
+
+// ModelSignal is one feature contribution of a score record, as recorded.
+type ModelSignal struct {
+	Feature      string  `json:"feature"`
+	Contribution float64 `json:"contribution"`
+}
+
+// TopSignalsN is how many contributions a ScorePoint carries.
+const TopSignalsN = 3
