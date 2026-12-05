@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-// Day 9 release closure: dq_v3 (tools/day9/dq3), judged here on REAL tool
+// Day 9 release closure: dq_v3 (tools/data-quality/v3), judged here on REAL tool
 // outputs produced with exactly the Plan argv (testdata/PROVENANCE.txt).
 
-var v3Tools = "../../../../tools/day9/dq3"
+var v3Tools = "../../../../tools/data-quality/v3"
 
 const (
 	sealS1H0       = "37ff7d0616f2dce364b6904814e4008292e3d8ca68ad4c7cdfd52c32821a922e"

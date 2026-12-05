@@ -10,9 +10,9 @@
 //     and guard, so every episode has an independent guard (E4);
 //   - the GuardSource (Guards) reads the guard v4 evidence of each step
 //     (guardbridge) and its heartbeat;
-//   - externaldq.CommandInvoker runs the pinned external DQ tools under an
-//     authority that is AUTHORITATIVE only through a recorded human
-//     adoption of dq_v4 (ResolveDQAuthority; v1, v2 and v3 are refused);
+//   - externaldq.CommandInvoker runs the pinned external DQ tools under the
+//     dq_v4 (or v4c) authority, AUTHORITATIVE over its pinned tool files with
+//     no adoption record (ResolveDQAuthority; v1, v2 and v3 are refused);
 //   - the custody Uploader and Reader are pinned commands with distinct
 //     principals (CommandUploader, CommandReader).
 //
@@ -141,13 +141,10 @@ type PortForward struct {
 type DQConfig struct {
 	Python  string `json:"python"`
 	ToolDir string `json:"tool_dir"`
-	// Authority must be DQAuthorityV4 (v1 rejects every D9 slot, D9-025; v2
-	// accepts missing evidence, A4-P1-3; v3 rejects every D9 healthy slot,
-	// LW-2).
+	// Authority must be DQAuthorityV4 or DQAuthorityV4C (v1 rejects every D9
+	// slot, D9-025; v2 accepts missing evidence, A4-P1-3; v3 rejects every D9
+	// healthy slot, LW-2).
 	Authority string `json:"authority"`
-	// Adoption is the recorded human adoption of that authority. Without it
-	// the run refuses (fail closed).
-	Adoption *FileRef `json:"adoption,omitempty"`
 	// FirstStageValidation is the recorded runbook step 8 report (the pinned
 	// validator on the first real Day 9 Gate-A stage). d9-run refuses
 	// without it (R1-F12); d9-gatea produces it.
@@ -391,22 +388,20 @@ func (rc RunConfig) Validate() error {
 	if !absClean(d.Python) || !absClean(d.ToolDir) || d.ToolTimeoutSeconds <= 0 {
 		bad("dq needs an absolute interpreter, an absolute tool dir and a tool timeout")
 	}
-	for name, f := range map[string]*FileRef{"adoption": d.Adoption, "first_stage_validation": d.FirstStageValidation} {
-		if f != nil && (!absClean(f.Path) || !hex64.MatchString(f.SHA256)) {
-			bad("dq.%s must name an absolute path and a sha256", name)
-		}
+	if f := d.FirstStageValidation; f != nil && (!absClean(f.Path) || !hex64.MatchString(f.SHA256)) {
+		bad("dq.first_stage_validation must name an absolute path and a sha256")
 	}
 	s := rc.Stage
 	if !absClean(s.Python) {
 		bad("stage.python is not absolute")
 	}
-	for t := range ToolPins {
+	for t := range ToolFiles {
 		if !absClean(s.Tools[t]) {
 			bad("stage.tools.%s is not an absolute clean path", t)
 		}
 	}
 	for t := range s.Tools {
-		if _, ok := ToolPins[t]; !ok {
+		if _, ok := ToolFiles[t]; !ok {
 			bad("stage.tools.%s is not a stage tool", t)
 		}
 	}

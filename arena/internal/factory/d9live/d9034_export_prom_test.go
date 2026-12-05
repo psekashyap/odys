@@ -41,7 +41,7 @@ func TestD9034ExportPromRefusesAnUnboundContext(t *testing.T) {
 		t.Skip("python3 not installed")
 	}
 	f := d9livetest.New(t)
-	script := filepath.Join(f.Repo, "day8eng", "regress", "cp-prep", "tools", "export_prom_v3.py")
+	script := filepath.Join(f.Repo, "tools", "runner", "export_prom_v3.py")
 	bin := t.TempDir()
 	fake := "#!/bin/sh\n[ \"$2\" = kind-good ] && { printf 11111111-2222-3333-4444-555555555555; exit 0; }\necho 'no such context' >&2; exit 1\n"
 	if err := os.WriteFile(filepath.Join(bin, "kubectl"), []byte(fake), 0o755); err != nil {

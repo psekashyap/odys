@@ -1,5 +1,5 @@
 // Package externaldq turns the outputs of the pinned external DQ validator
-// and training-eligibility tool (day8eng/c4-commander) into one typed,
+// and training-eligibility tool (tools/data-quality) into one typed,
 // deterministic slot verdict for the production controller (Day 9 E3).
 //
 // The package never decides eligibility itself and never upgrades a
@@ -85,7 +85,7 @@ var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // AuthorityV1 is the sealed authoritative route (forensics §E E3; lineage
 // map §6): stage_evidence_dq_v1.py 7f982ba4…, c4_training_eligibility.py
-// 3ece2dda…, c4_corpus_build.py 8ac09978… under day8eng/c4-commander/.
+// 3ece2dda…, c4_corpus_build.py 8ac09978… under tools/data-quality/v1/.
 func AuthorityV1() Authority {
 	return Authority{
 		Name:   "day8-session-v5-v1",
@@ -106,8 +106,9 @@ func AuthorityV1() Authority {
 }
 
 // AuthorityV2Proposed is Agent B's R10 repair (agent-b-repair-v1/tools,
-// copied byte-identically to tools/day9/a4/dq). PROPOSED: adopting it is a
-// human decision (PCC-R10-1/2). Evaluate never returns Eligible under it.
+// copied byte-identically to tools/data-quality/v2). PROPOSED and not
+// selectable (d9live.ResolveDQAuthority). Evaluate never returns Eligible
+// under it.
 func AuthorityV2Proposed() Authority {
 	return Authority{
 		Name:   "c7-agent-b-dq-v2-PROPOSED",
@@ -128,14 +129,14 @@ func AuthorityV2Proposed() Authority {
 }
 
 // AuthorityV3Proposed is the Day 9 release-closure generation in
-// tools/day9/dq3 (v2 plus the A4-P1-2/A4-P1-3 and D9-025 fixes: no Day 8
+// tools/data-quality/v3 (v2 plus the A4-P1-2/A4-P1-3 and D9-025 fixes: no Day 8
 // cluster default, recorded cluster re-applied by the corpus build, missing
 // is never zero, arm kinds healthy/fault give an episode verdict), plus the
 // R1 follow-up fixes (L23: V3-8 trace readings bound by the guard's RUNNING
 // phase, C3-7 malformed records rejected alone, C3-8 arm kind required;
 // L25: R2-F2 deep/unreadable records rejected alone).
-// PROPOSED: adopting it is a human decision. Evaluate never returns
-// Eligible under it.
+// PROPOSED and not selectable (LW-2). Evaluate never returns Eligible
+// under it.
 func AuthorityV3Proposed() Authority {
 	return Authority{
 		Name:   "day9-dq-v3-PROPOSED",
@@ -155,13 +156,13 @@ func AuthorityV3Proposed() Authority {
 	}
 }
 
-// AuthorityV4Proposed is the Day 9 LW-2 generation in tools/day9/dq4: v3
+// AuthorityV4Proposed is the Day 9 LW-2 generation in tools/data-quality/v4: v3
 // plus V4-1 (the Day 9 healthy run scenario E1 is a healthy arm, as
 // arena-gate's own run.go defines it) and V4-2/E4-1/C4-1 (the slot's
 // contract scenario binds the manifest catalogue and the launched command;
 // required for the arm kinds healthy|fault, recorded and re-derived).
-// PROPOSED: adopting it is a human decision. Evaluate never returns
-// Eligible under it.
+// PROPOSED until d9live.ResolveDQAuthority verifies its pinned tool files
+// (no adoption record). Evaluate never returns Eligible under it.
 func AuthorityV4Proposed() Authority {
 	return Authority{
 		Name:   "day9-dq-v4-PROPOSED",
@@ -182,14 +183,14 @@ func AuthorityV4Proposed() Authority {
 	}
 }
 
-// AuthorityV4CProposed is the C14-COMPOUND generation in tools/day9/dq4c:
-// v4 (tools/day9/dq4, unchanged) plus V4C-1 (a repeatable --expect-actuator
+// AuthorityV4CProposed is the C14-COMPOUND generation in
+// tools/data-quality/v4c: v4 (tools/data-quality/v4, unchanged) plus V4C-1 (a repeatable --expect-actuator
 // bound by ordered equality to the launched faults), V4C-2 (the v4c
 // schemas) and V4C-3 (--expect-compound DC-1 --expect-pair X Y: the 13
 // compound requirements C14_* of the contract lane). The pins are
-// tools/day9/dq4c/PROVENANCE.json. PROPOSED: adopting it is a separate
-// record (d9live AdoptionV4CSchema). Evaluate never returns Eligible under
-// it.
+// tools/data-quality/v4c/PROVENANCE.json. PROPOSED until
+// d9live.ResolveDQAuthority verifies its pinned tool files (no adoption
+// record). Evaluate never returns Eligible under it.
 func AuthorityV4CProposed() Authority {
 	return Authority{
 		Name:   "day9-dq-v4c-PROPOSED",

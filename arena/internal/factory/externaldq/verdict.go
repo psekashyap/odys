@@ -286,7 +286,7 @@ func Evaluate(in Input) Verdict {
 		c.add(RuleX02, "AUTHORITY_INVALID: %v", err)
 		authOK = false
 	} else if in.Authority.Status != StatusAuthoritative {
-		c.add(RuleX02, "AUTHORITY_NOT_ADOPTED: %s is %s (adoption is a human decision)", in.Authority.Name, in.Authority.Status)
+		c.add(RuleX02, "AUTHORITY_NOT_ADOPTED: %s is %s (not resolved AUTHORITATIVE over its pinned tool files)", in.Authority.Name, in.Authority.Status)
 	}
 	for _, t := range []Tool{ToolDQ, ToolEligibility, ToolCorpusBuild} {
 		p, given := in.ToolPaths[t]

@@ -12,7 +12,7 @@
 //	                                  result/ledger/ABORT triple, or the guard
 //	                                  itself failed (GUARD_ERROR_ABORT)
 //
-// The guard (tools/guard/guard_v5_def010.py, sha256 GuardV5SHA256;
+// The guard (tools/guard/guard_v5_def010.py, measured by its caller;
 // versioned from guard v4 by derive_guard_v5_def010.py, IC-1 list-order fix)
 // is not modified and stays the episode's safety owner: it decides and
 // executes the abort. This package only reads its evidence afterwards (or
@@ -61,6 +61,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"syscall"
@@ -74,20 +75,8 @@ const (
 	RuleVerdictMissing = "B04"
 )
 
-// GuardV5SHA256 is the only guard identity whose verdict is accepted
-// (tools/guard/guard_v5_def010.py).
-const GuardV5SHA256 = "4e42f9c691fbc1971974cdbb119fa421f5d849885156402256fe39d9a1a30d69"
-
-// GuardV4SHA256 is the superseded guard v4 (guard_v4_def010.py, kept in the
-// tree for reproducibility; its ReplicaSet-before-pod list order produced the
-// IC-1 false positive, docs/odys-integration/IC1-GUARD-ADJUDICATION.md). It is
-// recorded for diagnostics only and is refused (B04).
-const GuardV4SHA256 = "bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102"
-
-// GuardV2SHA256 is the guard most Day 8 stages actually ran (26 of 27 runner
-// configs pin it; v4 with no bad_deploy_allow is code-equivalent). It is
-// recorded for diagnostics only and is refused (B04).
-const GuardV2SHA256 = "5958e23ce863dfd893e440658540bd0ea4607ae73b42929c3c381da172ee3597"
+// measuredSHA is the form of a measured guard identity.
+var measuredSHA = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Guard output schemas and live policy.
 const (
@@ -135,7 +124,8 @@ var breachKind = map[string]string{
 // Expect is what the caller (A1) binds the verdict to.
 type Expect struct {
 	// GuardSHA256 is the sha256 the caller measured of the exact guard file
-	// it passed to the interpreter. It must equal GuardV5SHA256.
+	// it passed to the interpreter (our own source: measured and recorded,
+	// not pinned, Rule 6). It must be a sha256.
 	GuardSHA256 string
 	// ConfigSHA256 is the sha256 of the runner config the caller wrote for
 	// this guard run; GUARD_STARTED.config_sha256 must equal it.
@@ -405,16 +395,8 @@ func canonEqual(a, b json.RawMessage) bool {
 // Evaluate is the pure verdict over the raw guard evidence.
 func Evaluate(f Files, want Expect) Verdict {
 	switch {
-	case want.GuardSHA256 != GuardV5SHA256:
-		label := "unknown"
-		switch want.GuardSHA256 {
-		case GuardV2SHA256:
-			label = "guard v2 (Day 8 default)"
-		case GuardV4SHA256:
-			label = "guard v4 (superseded by v5)"
-		}
-
-		return missing("guard sha256 %q (%s) is not the pinned guard v5 %s", want.GuardSHA256, label, GuardV5SHA256)
+	case !measuredSHA.MatchString(want.GuardSHA256):
+		return missing("guard sha256 %q is not the measured sha256 of the guard that ran", want.GuardSHA256)
 	case len(want.ConfigSHA256) != 64 || want.Step == "" || want.Namespace == "":
 		return missing("expectation incomplete: config sha, step and namespace are required")
 	case want.NotBefore.IsZero() || want.Now.IsZero() || want.MaxAge <= 0 || want.NotBefore.After(want.Now):

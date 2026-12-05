@@ -70,7 +70,7 @@ func TestLiveCommandPathConstructsRealSeams(t *testing.T) {
 		_, r := b.Controller.Runner.(*d9live.StageRunner)
 		ok = q && g && x && u && r && d.DQAuthority.Status == externaldq.StatusAuthoritative && lw1Check(b, "cluster_uid_observed") == "NOT_OBSERVED_OFFLINE"
 	}
-	mustPass(t, "LW1-01", "a complete sealed config builds Config.D9 with every d9live seam, AUTHORITATIVE dq_v4 only by adoption, no cluster observed offline",
+	mustPass(t, "LW1-01", "a complete sealed config builds Config.D9 with every d9live seam, AUTHORITATIVE dq_v4 over its pinned tool files, no cluster observed offline",
 		fmt.Sprintf("err=%v", err), ok)
 }
 
@@ -80,16 +80,12 @@ func TestLiveRefusalsBeforeAnyLedger(t *testing.T) {
 		scope             d9live.Scope
 		edit              func(*d9livetest.Fixture)
 	}{
-		{"LW1-02", "dq_v4 PROPOSED without a recorded human adoption refuses (no fallback)", "dq_authority", d9live.ScopeCheck,
-			func(f *d9livetest.Fixture) { f.Cfg.DQ.Adoption = nil }},
+		{"LW1-02", "dq_v4 over tool files that are not its pinned bytes refuses (no fallback)", "dq_authority", d9live.ScopeCheck,
+			func(f *d9livetest.Fixture) { f.Cfg.DQ.ToolDir = filepath.Join(f.Repo, "tools", "data-quality", "v3") }},
 		{"LW1-03a", "v1 tools (every D9 slot X01) are not selectable", "run_config", d9live.ScopeCheck,
 			func(f *d9livetest.Fixture) { f.Cfg.DQ.Authority = externaldq.AuthorityV1().Name }},
 		{"LW1-03b", "v2 tools (missing evidence passes) are not selectable", "run_config", d9live.ScopeCheck,
 			func(f *d9livetest.Fixture) { f.Cfg.DQ.Authority = externaldq.AuthorityV2Proposed().Name }},
-		{"LW1-04", "an adoption restating other pins (missing DQ pins) refuses", "dq_authority", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
-			a := f.WriteAdoption(func(a *d9live.Adoption) { delete(a.Tools, externaldq.ToolCorpusBuild) })
-			f.Cfg.DQ.Adoption = &a
-		}},
 		{"LW1-05", "an observed cluster UID other than the named one refuses", "cluster_uid_observed", d9live.ScopeGateA,
 			func(f *d9livetest.Fixture) { f.ObservedUID = "44444444-4444-4444-4444-444444444444" }},
 		{"LW1-06", "an UNSET slot budget (incomplete authority) refuses", "slot_budget", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
@@ -98,8 +94,8 @@ func TestLiveRefusalsBeforeAnyLedger(t *testing.T) {
 			_ = os.WriteFile(p, raw, 0o644)
 			f.Cfg.PilotAuthority = d9live.FileRef{Path: p, SHA256: sha(raw)}
 		}},
-		{"LW1-07", "a stage guard other than the pinned guard v4 (guard v2) refuses", "stage_toolchain", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
-			f.Cfg.Stage.Tools[d9live.ToolGuard] = filepath.Join(f.Repo, "day8eng", "regress", "cp-prep", "tools", "guard.py")
+		{"LW1-07", "a stage guard other than guard_v5_def010.py (the Day 8 guard v2) refuses", "stage_toolchain", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
+			f.Cfg.Stage.Tools[d9live.ToolGuard] = filepath.Join(f.Repo, "tools", "runner", "guard.py")
 		}},
 		{"LW1-10a", "an unavailable custody uploader refuses", "custody_uploader", d9live.ScopeCheck,
 			func(f *d9livetest.Fixture) { f.Cfg.Custody.Uploader.Binary.Path = filepath.Join(f.Dir, "absent") }},

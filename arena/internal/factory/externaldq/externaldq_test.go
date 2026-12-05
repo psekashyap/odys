@@ -17,8 +17,8 @@ import (
 
 // Tool files in the repository (the source is mounted read-only).
 var (
-	v1Tools = "../../../../day8eng/c4-commander"
-	v2Tools = "../../../../tools/day9/a4/dq"
+	v1Tools = "../../../../tools/data-quality/v1"
+	v2Tools = "../../../../tools/data-quality/v2"
 )
 
 const (

@@ -22,8 +22,8 @@ import (
 
 const (
 	lw2Fixtures = "../externaldq/testdata"
-	lw2V4Tools  = "../../../../tools/day9/dq4"
-	lw2V3Tools  = "../../../../tools/day9/dq3"
+	lw2V4Tools  = "../../../../tools/data-quality/v4"
+	lw2V3Tools  = "../../../../tools/data-quality/v3"
 )
 
 // lw2Outputs copies one recorded tool-output pair to a temp dir.
@@ -59,7 +59,7 @@ func lw2HealthyExpect() externaldq.Expectation {
 		StageSealSHA256: "d65379452ff27efc1a11dd3e8ef4ae4975a1989876a4497b01494251d0311160", Scenario: "E1"}
 }
 
-func lw2Adopted(a externaldq.Authority) externaldq.Authority {
+func lw2Authoritative(a externaldq.Authority) externaldq.Authority {
 	a.Status = externaldq.StatusAuthoritative
 
 	return a
@@ -71,19 +71,15 @@ func TestLiveAuthorityRefusals(t *testing.T) {
 		edit              func(*d9livetest.Fixture)
 	}{
 		{"LW2-01", "dq_v3 (refuses every D9 healthy slot, no scenario binding) is not selectable", "run_config", func(f *d9livetest.Fixture) {
-			f.Cfg.DQ.Authority, f.Cfg.DQ.ToolDir = d9live.DQAuthorityV3, filepath.Join(f.Repo, "tools", "day9", "dq3")
+			f.Cfg.DQ.Authority, f.Cfg.DQ.ToolDir = d9live.DQAuthorityV3, filepath.Join(f.Repo, "tools", "data-quality", "v3")
 		}},
-		{"LW2-02", "an adoption restating the v3 pins is not an adoption of v4", "dq_authority", func(f *d9livetest.Fixture) {
-			v3 := externaldq.AuthorityV3Proposed()
-			a := f.WriteAdoption(func(a *d9live.Adoption) {
-				a.Adopts, a.Tools, a.FileNames, a.DQSchema, a.EligibilitySchema = v3.Name, v3.Tools, v3.FileNames, v3.DQSchema, v3.EligibilitySchema
-			})
-			f.Cfg.DQ.Adoption = &a
+		{"LW2-02", "the v3 tool files under the v4 authority refuse", "dq_authority", func(f *d9livetest.Fixture) {
+			f.Cfg.DQ.ToolDir = filepath.Join(f.Repo, "tools", "data-quality", "v3")
 		}},
-		{"LW2-03", "a stage toolchain without the pinned Day 8 launcher refuses", "run_config", func(f *d9livetest.Fixture) {
+		{"LW2-03", "a stage toolchain without the launcher refuses", "run_config", func(f *d9livetest.Fixture) {
 			delete(f.Cfg.Stage.Tools, d9live.ToolLaunchV2)
 		}},
-		{"LW2-04", "a launcher other than the pinned launch_v2.py refuses", "stage_toolchain", func(f *d9livetest.Fixture) {
+		{"LW2-04", "a launcher other than launch_v2.py refuses", "stage_toolchain", func(f *d9livetest.Fixture) {
 			f.Cfg.Stage.Tools[d9live.ToolLaunchV2] = f.Cfg.Stage.Tools[d9live.ToolRunner]
 		}},
 	}
@@ -107,12 +103,12 @@ func TestLiveScenarioBinding(t *testing.T) {
 
 	dq, el := lw2Outputs(t, "v4-D9-S1-H0-healthy-E1")
 	x := lw2HealthyExpect()
-	pos := externaldq.Evaluate(lw2Input(lw2Adopted(v4), lw2V4Tools, dq, el, x))
+	pos := externaldq.Evaluate(lw2Input(lw2Authoritative(v4), lw2V4Tools, dq, el, x))
 	prop := externaldq.Evaluate(lw2Input(v4, lw2V4Tools, dq, el, x))
 	x.Scenario = "E2"
-	other := externaldq.Evaluate(lw2Input(lw2Adopted(v4), lw2V4Tools, dq, el, x))
+	other := externaldq.Evaluate(lw2Input(lw2Authoritative(v4), lw2V4Tools, dq, el, x))
 	x.Scenario = ""
-	none := externaldq.Evaluate(lw2Input(lw2Adopted(v4), lw2V4Tools, dq, el, x))
+	none := externaldq.Evaluate(lw2Input(lw2Authoritative(v4), lw2V4Tools, dq, el, x))
 	mustPass(t, "LW2-06", "the real v4 verdict on the Day 9 healthy stage is ELIGIBLE only once adopted (PROPOSED: X02), and only for its contract scenario (other/none: X01)",
 		"adopted="+pos.RuleID+" proposed="+prop.RuleID+" other="+other.RuleID+" none="+none.RuleID,
 		pos.Eligible && pos.RuleID == "" && !prop.Eligible && prop.RuleID == externaldq.RuleX02 && !other.Eligible && other.RuleID == externaldq.RuleX01 &&
@@ -121,8 +117,8 @@ func TestLiveScenarioBinding(t *testing.T) {
 	dq3, el3 := lw2Outputs(t, "v3-D9-S1-H0-healthy-E1")
 	x = lw2HealthyExpect()
 	x.Scenario = ""
-	v3 := externaldq.Evaluate(lw2Input(lw2Adopted(externaldq.AuthorityV3Proposed()), lw2V3Tools, dq3, el3, x))
-	mix := externaldq.Evaluate(lw2Input(lw2Adopted(v4), lw2V4Tools, dq3, el3, lw2HealthyExpect()))
+	v3 := externaldq.Evaluate(lw2Input(lw2Authoritative(externaldq.AuthorityV3Proposed()), lw2V3Tools, dq3, el3, x))
+	mix := externaldq.Evaluate(lw2Input(lw2Authoritative(v4), lw2V4Tools, dq3, el3, lw2HealthyExpect()))
 	mustPass(t, "LW2-07", "the LW-2 defect stays visible: the real v3 verdict on the Day 9 healthy stage is INELIGIBLE, and v3 outputs never pass under v4 pins (X02)",
 		"v3="+v3.ExternalVerdict+" mix="+mix.RuleID, !v3.Eligible && v3.ExternalVerdict == externaldq.ExternalIneligible && !mix.Eligible && mix.RuleID == externaldq.RuleX02)
 }

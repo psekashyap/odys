@@ -940,7 +940,7 @@ def conformance(plan):
         e['smoke_dir'], 'tool %s' % ct['freshness']['sha256'])
     row('Q01 (C12 v2 record, F06 binding)', 'C-A4-1: pinned path + sha; any other file refused', q01_argv(plan), plan['q01_tolerances']['path'],
         plan['q01_tolerances']['sha256'])
-    row('DQ v4 stage evidence', 'dq_v4 pins (dq-adoption a6da8a50)', dq, os.path.join(priv, 'external-dq', 'out', 'dq.json'), 'tool %s' % t['dq_v4']['sha256'])
+    row('DQ v4 stage evidence', 'dq_v4 pins', dq, os.path.join(priv, 'external-dq', 'out', 'dq.json'), 'tool %s' % t['dq_v4']['sha256'])
     row('DQ v4 training eligibility', 'dq_v4 pins', el, os.path.join(priv, 'external-dq', 'out', 'eligibility.json'), 'tool %s' % t['eligibility_v4']['sha256'])
     if EXECUTOR_REMEDIATION:
         row('R-REM-1 (1a/1b/1f + mode)', 'remediation_check.py; release catalogue digest', remediation_argv(plan), manifest_path(plan),

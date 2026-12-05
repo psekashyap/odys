@@ -1,9 +1,9 @@
 // Package d9livetest builds offline fixtures for the Day 9 command path
 // (LW-1). It is imported only by tests. Everything it produces is
 // SYNTHETIC: placeholder executables with injected build identities, a
-// SYNTHETIC pre-registered slot budget, a SYNTHETIC dq_v4 adoption record
-// and an in-memory custody store. The stage tools, guard, DQ tools,
-// reference set and pilot authority base are the real repository files.
+// SYNTHETIC pre-registered slot budget and an in-memory custody store. The
+// stage tools, guard, DQ tools, reference set and pilot authority base are
+// the real repository files.
 package d9livetest
 
 import (
@@ -19,7 +19,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/psekashyap/odys/arena/internal/dc1"
 	"github.com/psekashyap/odys/arena/internal/factory"
@@ -134,7 +133,7 @@ func (f *Fixture) UsePilot(name string, raw []byte) {
 	f.Cfg.PilotAuthority = d9live.FileRef{Path: f.write(filepath.Join("authority", name), raw), SHA256: hx(raw)}
 }
 
-// New builds a valid configuration (adoption recorded, budget set).
+// New builds a valid configuration (budget set).
 func New(t testing.TB) *Fixture {
 	t.Helper()
 	f := &Fixture{T: t, Repo: RepoRoot(t), Dir: t.TempDir(), Builds: map[string]qualification.BuildIdentity{}, Store: &Store{Objects: map[string][]byte{}}}
@@ -160,7 +159,6 @@ func New(t testing.TB) *Fixture {
 		tools[k] = filepath.Join(f.Repo, v)
 	}
 	dqDir := filepath.Join(f.Repo, "tools", "data-quality", "v4")
-	adoption := f.WriteAdoption(nil)
 	families := map[string]d9live.FamilyProfile{}
 	for _, id := range []string{"F-POD-CRASH", "F-SERVICE-LATENCY", "F-ERROR-RATE", "F-PG-LOCK-CONTENTION", "F-REDIS-LATENCY", "F-BAD-DEPLOY",
 		"F-KAFKA-CONSUMER-SLOWDOWN", "F-RABBIT-CONSUMER-SLOWDOWN", "F-MINIO-LATENCY"} {
@@ -183,7 +181,7 @@ func New(t testing.TB) *Fixture {
 			ImageOnNodes: coh.Nodes, SystemNamespaces: []string{"default", "kube-system", "kube-public", "kube-node-lease", "arena-observability", "local-path-storage"},
 			PrometheusURL: "http://127.0.0.1:19092", PrometheusPortForward: &d9live.PortForward{Namespace: "arena-observability", Service: "svc/arena-prometheus", Ports: "19092:9090"},
 			FrontDoorService: "svc-000", DiskFreeFloorGiB: 40},
-		DQ: d9live.DQConfig{Python: py.Path, ToolDir: dqDir, Authority: d9live.DQAuthorityV4, Adoption: &adoption, ToolTimeoutSeconds: 600},
+		DQ: d9live.DQConfig{Python: py.Path, ToolDir: dqDir, Authority: d9live.DQAuthorityV4, ToolTimeoutSeconds: 600},
 		Stage: d9live.StageConfig{Python: py.Path, Tools: tools, GateATool: gtool, D8LV3Tool: d8,
 			RuntimeContainers: []string{"arena-node", "arena-traffic", "arena-trace-sink"}, MinRunningContainers: 20,
 			HeartbeatStaleSeconds: 45, GuardStartGraceSeconds: 300, GuardVerdictMaxAgeSeconds: 900,
@@ -218,23 +216,6 @@ func (f *Fixture) write(rel string, raw []byte) string {
 	}
 
 	return p
-}
-
-// WriteAdoption writes a SYNTHETIC dq_v4 adoption (mutate edits it).
-func (f *Fixture) WriteAdoption(mutate func(*d9live.Adoption)) d9live.FileRef {
-	f.T.Helper()
-	v4 := externaldq.AuthorityV4Proposed()
-	a := d9live.Adoption{Schema: d9live.AdoptionSchema, Decision: "ADOPT", Adopts: v4.Name, Tools: v4.Tools, FileNames: v4.FileNames,
-		DQSchema: v4.DQSchema, EligibilitySchema: v4.EligibilitySchema,
-		ResidualsAccepted:            []string{"SYNTHETIC: R1-F12 first-stage validation", "SYNTHETIC: unsigned records", "SYNTHETIC: R10 incomplete-log acceptance"},
-		FirstStageValidationRequired: true, AdoptedBy: "SYNTHETIC test human", AdoptedAt: time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC), ApproverIsHuman: true}
-	if mutate != nil {
-		mutate(&a)
-	}
-	raw, _ := json.MarshalIndent(a, "", "  ")
-	p := f.write(fmt.Sprintf("dq/ADOPTION-%s.json", hx(raw)[:12]), raw)
-
-	return d9live.FileRef{Path: p, SHA256: hx(raw)}
 }
 
 // Save writes the configuration and updates its pin.

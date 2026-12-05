@@ -469,7 +469,7 @@ func newD9FxWith(t *testing.T, families []string, pilot production.PilotSealed) 
 	if err != nil {
 		t.Fatalf("reference set: %v", err)
 	}
-	tools, _ := filepath.Abs(filepath.Join("..", "..", "..", "..", "day8eng", "c4-commander"))
+	tools, _ := filepath.Abs(filepath.Join("..", "..", "..", "..", "tools", "data-quality", "v1"))
 	d := &d9fx{fx: f, pilot: pilot, guard: &a7Guard{verdicts: map[string]guardbridge.Verdict{}}, store: newStore(), inv: &a7Invoker{},
 		ref: factory.ReferenceSetSelection{Mode: factory.ReferenceSetFile, Path: refPath, SHA256: sha(refRaw)}}
 	d.q = newQualifier(f.sim.Clock)

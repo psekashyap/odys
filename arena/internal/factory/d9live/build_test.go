@@ -44,7 +44,7 @@ func checkStatus(t *testing.T, b *d9live.Built, name, status string) d9live.Chec
 
 // The positive offline control: a complete sealed configuration builds a
 // D9 controller whose every seam is the real (non-test) implementation,
-// the DQ authority is AUTHORITATIVE only through the recorded adoption,
+// the DQ authority is AUTHORITATIVE over its pinned tool files,
 // and the controller's own D9 preflight (checkPaths + checkD9) passes.
 func TestLW1BuildCheckScopeConstructsEveryRealSeam(t *testing.T) {
 	f := d9livetest.New(t)
@@ -108,37 +108,14 @@ func TestLW1BuildRefusesUnsafeInputs(t *testing.T) {
 		edit  func(f *d9livetest.Fixture)
 		check string
 	}{
-		{"no dq_v4 adoption recorded (PROPOSED stays non-deciding)", d9live.ScopeCheck, func(f *d9livetest.Fixture) { f.Cfg.DQ.Adoption = nil }, "dq_authority"},
-		{"adoption restates another pin", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
-			a := f.WriteAdoption(func(a *d9live.Adoption) {
-				a.Tools = map[externaldq.Tool]string{externaldq.ToolDQ: strings.Repeat("0", 64), externaldq.ToolEligibility: a.Tools[externaldq.ToolEligibility],
-					externaldq.ToolCorpusBuild: a.Tools[externaldq.ToolCorpusBuild]}
-			})
-			f.Cfg.DQ.Adoption = &a
-		}, "dq_authority"},
-		{"adoption by no named human", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
-			a := f.WriteAdoption(func(a *d9live.Adoption) { a.ApproverIsHuman = false })
-			f.Cfg.DQ.Adoption = &a
-		}, "dq_authority"},
-		{"adoption does not require the first-stage validation", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
-			a := f.WriteAdoption(func(a *d9live.Adoption) { a.FirstStageValidationRequired = false })
-			f.Cfg.DQ.Adoption = &a
-		}, "dq_authority"},
 		{"v1 tools (reject every D9 slot) are not selectable", d9live.ScopeCheck, func(f *d9livetest.Fixture) { f.Cfg.DQ.Authority = "day8-session-v5-v1" }, "run_config"},
 		{"v2 tools (accept missing evidence) are not selectable", d9live.ScopeCheck, func(f *d9livetest.Fixture) { f.Cfg.DQ.Authority = "c7-agent-b-dq-v2-PROPOSED" }, "run_config"},
 		{"dq tool dir is not the pinned v4 bytes", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
-			f.Cfg.DQ.ToolDir = filepath.Join(f.Repo, "tools", "day9", "dq3")
+			f.Cfg.DQ.ToolDir = filepath.Join(f.Repo, "tools", "data-quality", "v3")
 		}, "dq_authority"},
 		{"v3 tools (refuse every D9 healthy slot, LW-2) are not selectable", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
-			f.Cfg.DQ.Authority, f.Cfg.DQ.ToolDir = d9live.DQAuthorityV3, filepath.Join(f.Repo, "tools", "day9", "dq3")
+			f.Cfg.DQ.Authority, f.Cfg.DQ.ToolDir = d9live.DQAuthorityV3, filepath.Join(f.Repo, "tools", "data-quality", "v3")
 		}, "run_config"},
-		{"an adoption of the v3 pins is not an adoption of v4", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
-			v3 := externaldq.AuthorityV3Proposed()
-			a := f.WriteAdoption(func(a *d9live.Adoption) {
-				a.Adopts, a.Tools, a.FileNames, a.DQSchema, a.EligibilitySchema = v3.Name, v3.Tools, v3.FileNames, v3.DQSchema, v3.EligibilitySchema
-			})
-			f.Cfg.DQ.Adoption = &a
-		}, "dq_authority"},
 		{"the stage toolchain has no launcher (LW-2)", d9live.ScopeCheck, func(f *d9livetest.Fixture) { delete(f.Cfg.Stage.Tools, d9live.ToolLaunchV2) }, "run_config"},
 		{"the launcher is not a readable regular file (measured, not pinned)", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
 			f.Cfg.Stage.Tools[d9live.ToolLaunchV2] = filepath.Join(f.Cfg.Root, "no-such-launcher.py")
@@ -158,7 +135,7 @@ func TestLW1BuildRefusesUnsafeInputs(t *testing.T) {
 			f.Cfg.PilotAuthority = d9live.FileRef{Path: p, SHA256: sha(raw)}
 		}, "slot_budget"},
 		{"tampered stage tool", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
-			f.Cfg.Stage.Tools[d9live.ToolGuard] = filepath.Join(f.Repo, "day8eng", "regress", "cp-prep", "tools", "guard.py")
+			f.Cfg.Stage.Tools[d9live.ToolGuard] = filepath.Join(f.Repo, "tools", "runner", "guard.py")
 		}, "stage_toolchain"},
 		{"arena-gate vcs_modified", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
 			b := f.Builds[f.Cfg.Binaries.ArenaGate.Path]

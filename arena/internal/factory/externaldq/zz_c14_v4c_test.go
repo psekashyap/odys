@@ -11,10 +11,10 @@ import (
 )
 
 // C14 integration (item 3): the v4c authority pins exactly the tools-lane
-// files tools/day9/dq4c (and their PROVENANCE.json), with the v4c schemas;
+// files tools/data-quality/v4c (and their PROVENANCE.json), with the v4c schemas;
 // v4 is unchanged.
 func TestC14AuthorityV4CPinsTheDQ4CTools(t *testing.T) {
-	dir := filepath.Join("..", "..", "..", "..", "tools", "day9", "dq4c")
+	dir := filepath.Join("..", "..", "..", "..", "tools", "data-quality", "v4c")
 	a := AuthorityV4CProposed()
 	if err := a.Validate(); err != nil {
 		t.Fatal(err)

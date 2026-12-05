@@ -12,7 +12,7 @@ import (
 )
 
 // launchV2 is a SYNTHETIC port of the pinned Day 8 launcher
-// (day8eng/regress/cp-prep/tools/launch_v2.py) up to its execv: every
+// (tools/runner/launch_v2.py) up to its execv: every
 // refusal the launcher makes before the admission (identities, roots vs
 // targets, world, receipt bundle, receipt binding), the receipt bundle, the
 // admission spec, and the two evidence lines. The admission itself is

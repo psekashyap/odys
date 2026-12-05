@@ -80,7 +80,6 @@ type Report struct {
 	PilotAuthoritySHA256 string                        `json:"pilot_authority_sha256,omitempty"`
 	CampaignID           string                        `json:"campaign_id,omitempty"`
 	DQAuthority          string                        `json:"dq_authority,omitempty"`
-	DQAdoptionSHA256     string                        `json:"dq_adoption_sha256,omitempty"`
 	Binaries             productionrun.Binaries        `json:"binaries"`
 	GateBuild            qualification.BuildIdentity   `json:"gate_build"`
 	Checks               []Check                       `json:"checks"`
@@ -211,27 +210,26 @@ func Build(ctx context.Context, inv Invocation) (*Built, error) {
 	}
 	r.Binaries = productionrun.Binaries{ArenaGateSHA256: gb.ExecutableSHA256, ArenaCtlSHA256: cfg.Binaries.ArenaCtl.SHA256, ArenaProductionSHA256: sb.ExecutableSHA256}
 
-	// Stage toolchain: compiled pins, re-hashed now and before every stage.
+	// Stage toolchain: measured and recorded now, re-hashed before every stage.
 	tc := Toolchain{Python: cfg.Stage.Python, Tools: map[Tool]FileRef{}, GateATool: cfg.Stage.GateATool, D8LV3Tool: cfg.Stage.D8LV3Tool, Measure: inv.Measure}
-	for t, pin := range ToolPins {
-		tc.Tools[t] = FileRef{Path: cfg.Stage.Tools[t], SHA256: pin}
+	for t := range ToolFiles {
+		tc.Tools[t] = FileRef{Path: cfg.Stage.Tools[t]}
 	}
 	if err := tc.Verify(cfg.Runtime.GeneratorSHA); err != nil {
 		refuse("stage_toolchain", err)
 	} else {
-		add("stage_toolchain", "PASS", "runner, guard v4, exporter, 4 drivers, launcher v2, gatea-tool, admit-tool")
+		add("stage_toolchain", "PASS", "runner, guard v5, exporter, 4 drivers, launcher v2 (measured), gatea-tool, admit-tool")
 	}
 
-	// External DQ: dq_v4 only, AUTHORITATIVE only through a recorded human
-	// adoption; v1/v2/v3 are never selected.
-	dq, adoptionSHA, err := ResolveDQAuthority(cfg.DQ.Authority, cfg.DQ.Adoption, cfg.DQ.ToolDir)
+	// External DQ: dq_v4 (or the C14-COMPOUND v4c) over its pinned tool files,
+	// with no adoption record (Rule 4); v1/v2/v3 are never selected.
+	dq, err := ResolveDQAuthority(cfg.DQ.Authority, cfg.DQ.ToolDir)
 	b.DQ = dq
 	r.DQAuthority = dq.Name + "/" + string(dq.Status)
 	if err != nil {
 		refuse("dq_authority", err)
 	} else {
-		r.DQAdoptionSHA256 = adoptionSHA
-		add("dq_authority", "PASS", "%s AUTHORITATIVE by adoption %s", dq.Name, adoptionSHA)
+		add("dq_authority", "PASS", "%s AUTHORITATIVE over its pinned tool files", dq.Name)
 	}
 	expect := externaldq.Expectation{SourceRevision: cfg.Runtime.GeneratorSHA, GateSHA256: cfg.Binaries.ArenaGate.SHA256,
 		ImageDigest: cfg.Runtime.ArenaImageDigest, ClusterUID: cfg.Environment.ClusterUID}
@@ -485,7 +483,6 @@ type RootBinding struct {
 	ArenaGateSHA256      string `json:"arena_gate_sha256"`
 	KubeContext          string `json:"kube_context"`
 	ClusterUID           string `json:"cluster_uid"`
-	DQAdoptionSHA256     string `json:"dq_adoption_sha256"`
 }
 
 // BindingPath is the root's binding file.
@@ -496,7 +493,7 @@ func BindingPath(root string) string { return filepath.Join(root, "D9-ROOT-BINDI
 func (b *Built) Bind(resume bool) error {
 	want := RootBinding{Schema: BindingSchema, Scope: b.Report.Scope, RunConfigSHA256: b.Report.ConfigSHA256, PilotAuthoritySHA256: b.Pilot.SHA256,
 		ExecutableSHA256: b.Report.Binaries.ArenaProductionSHA256, ArenaGateSHA256: b.Report.Binaries.ArenaGateSHA256,
-		KubeContext: b.Config.Environment.KubeContext, ClusterUID: b.Config.Environment.ClusterUID, DQAdoptionSHA256: b.Report.DQAdoptionSHA256}
+		KubeContext: b.Config.Environment.KubeContext, ClusterUID: b.Config.Environment.ClusterUID}
 	raw, err := encodeJSON(want)
 	if err != nil {
 		return err
