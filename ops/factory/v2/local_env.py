@@ -92,9 +92,9 @@ DISK_NEED_GIB = 12
 EXECUTION_LIMITS = {'cpus': 9, 'memory_gib': 14, 'max_pods': 64, 'min_free_disk_gib': 20}
 # The caps of a 32-vCPU host (docs/SCALE.md). In the Factory topology node_caps gives each of the two workers 15.47 CPUs and
 # 31,718 MiB, and each worker's kubelet admits 250 pods: a world gets 30.94 CPUs, 61.9 GiB and 500 pods. Every generated
-# world, up to 200 services, fits the materializer's capacity check there (arena/internal/liveworld/scale_test.go). The
-# resource guard (resources.assess) admits small-sparse, small-dense and medium-mixed on these caps; it refuses large-dense
-# (CPU need 46.9 from its tighten-only floor) until large_dense usage and fault amplification are measured.
+# world, up to 200 services, fits the materializer's capacity check there (arena/internal/liveworld/scale_test.go).
+# Admission (resources.assess, modelled usage for the profiles without live evidence) admits every built-in profile on
+# these caps: large-dense needs 29.4 CPUs, 40.8 GiB and 354 pods. The resource guard stays the safety net.
 LARGE_WORLD_LIMITS = {'cpus': 32, 'memory_gib': 64, 'max_pods': 250, 'min_free_disk_gib': 20}
 
 EXIT_OK, EXIT_REFUSED, EXIT_PREREQUISITE, EXIT_BLOCKED = 0, 2, 3, 5

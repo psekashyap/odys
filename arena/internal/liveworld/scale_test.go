@@ -20,8 +20,9 @@ import (
 // with the default deployment profile on a 32-vCPU host, and each world
 // profile's request envelope (ops/factory/v2/profiles) covers every one of
 // those worlds. Admission (ops/factory/v2/resources.py) is a separate,
-// stricter guard: it amplifies these requests and keeps a tighten-only
-// floor, and refuses large-dense on this host.
+// stricter check: it adds the 25% margin to these requests, and to the
+// modelled usage times the fault amplification, and admits every profile,
+// large-dense included, on this host.
 //
 // SCALE_ENVELOPES_OUT=<file> writes the per-regime request statistics the
 // envelopes are derived from.
