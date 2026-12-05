@@ -14,7 +14,7 @@ FACTORY = os.path.dirname(os.path.dirname(HERE))
 REPO = os.path.dirname(os.path.dirname(FACTORY))
 sys.path.insert(0, FACTORY)
 
-from v2 import common, contract_builder as cb, executor_config as ec, family_inputs as fi, planner as pl  # noqa: E402
+from v2 import common, contract_builder as cb, executor_config as ec, planner as pl  # noqa: E402
 from v2.rules import f02_bootstrap as B, f02_mta1 as F02, lift  # noqa: E402
 
 ARENA = os.path.join(REPO, 'arena')
@@ -188,20 +188,6 @@ class TestLane(unittest.TestCase):
         self.assertEqual(B.status(self.d, self.ap)['state'], B.VOID)
         with self.assertRaises(B.LaneRefused):
             B.screen(self.d, self.ap)
-
-
-class TestOneCommandStaysHeld(unittest.TestCase):
-    def test_f02_is_refused_even_with_the_lift_and_amendment(self):
-        with tempfile.TemporaryDirectory() as d:
-            self.assertIn('RELEASE_CHANGE_REQUIRED', ' '.join(pl.hold_problems('F02', d)))
-            adopt(d, conditions=[B.condition()])
-            self.assertEqual(B.status(d, d + '/approved')['state'], B.OPEN)
-            hp = pl.hold_problems('F02', d)
-            self.assertTrue(hp and all('lift verifies, but' in x for x in hp), hp)
-            self.assertTrue(any('RELEASE_CHANGE_REQUIRED' in x and 'v2FrontDoor' in x for x in hp), hp)
-            self.assertIn('is held', pl.offer_problem('F02', store_root=d))
-        self.assertIn('F-SERVICE-LATENCY (F02) runs only behind', common.read_text(fi.__file__),
-                      'family_inputs still refuses F02 without sealed options')
 
 
 @unittest.skipUnless(os.path.isdir(os.path.join(ARENA, 'internal', 'episodeharness')), 'arena source not present')

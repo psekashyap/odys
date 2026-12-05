@@ -66,8 +66,7 @@ SAFETY_BLOCK_REASON = {'F02': 'F02 traffic-risk hold (F02-MTA-1 inert without th
 
 
 def readiness(store_root=None):
-    """READINESS for this lab store: F04 leaves SAFETY_BLOCKED only while family_inputs.f04_activation verifies the
-    F04-BOUNDED-LOCK lift under <store_root>/approved (re-read on every call; no store or any problem: SAFETY_BLOCKED)."""
+    """READINESS for this lab store: F04 runs on the bounded-lock lane (rules/f04_bounded_lock), with no lift record."""
     r = dict(READINESS)
     r['F04'] = 'READY_FOR_LOCAL_TRIAL'   # the bounded-lock lane needs no lift (family_inputs: one E2 fault, lock_timeout)
     return r
@@ -520,8 +519,6 @@ class Campaign:
                                                     acts, sc, row['episode_id'], item['seed'], item['targets'],
                                                     item['world_bundle_sha256'], (self.environment.get('cluster') or {}).get('uid'),
                                                     self.environment.get('context'), self.plan['prometheus_url'],
-                                                    provider_opt_in=item.get('provider_opt_in'),
-                                                    approved_root=os.path.join(self.store, 'approved'),
                                                     brain_plane_5s=item.get('brain_plane_5s') is True)
                     row.update(scenario=sc, actuators=acts, argv=inp['experiment']['argv'], namespace=inp['namespace'],
                                compound=_compound_id(spec))
@@ -668,7 +665,7 @@ class Campaign:
                 item['min_running_containers'], scenario=item.get('scenario'),
                 prometheus_portforward=fe._portforward(self.plan['prometheus_url']) if self.plan.get('prometheus_portforward') else None,
                 bad_deploy_allow=common.read_json(item['bad_deploy_allow']) if item.get('bad_deploy_allow') else None,
-                provider_opt_in=item.get('provider_opt_in'), experiment_options=item.get('experiment_options'),
+                experiment_options=item.get('experiment_options'),
                 experiment_options_sha256=item.get('experiment_options_sha256'), **gate_kwargs(item),
                 **brain_plane_5s_kwargs(item))
         except (fe.FactoryEpisodeRefused, fi.FamilyInputsRefused) as ex:

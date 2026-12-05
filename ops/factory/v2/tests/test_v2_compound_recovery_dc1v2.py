@@ -36,7 +36,6 @@ import test_v2_compound_recovery_eval as r2t  # noqa: E402  (r2's own fixture he
 HERE = os.path.dirname(os.path.abspath(__file__))
 FX = os.path.join(HERE, 'fixtures', 'compound_recovery_dc1v2')
 DOC = os.path.join(HERE, '..', '..', '..', '..', 'docs', 'factory-v2', 'COMPOUND-RECOVERY-EVAL-DC1V2.md')
-SCRIPT = os.path.join(HERE, '..', 'operator', 'ADOPT-EVAL-COMPOUND-RECOVERY-DC1V2.sh')
 DC1 = 'V2-DC-1:F02>F01/v2'
 # AF_FIXTURE: the revision whose Go harness wrote the REAL fixtures (af2ad14). AF: the release the gate contract is bound to
 # (72427b7 since the joint rebinding, F02-PATHA-DC1V2-REBIND-72427B7.md). The harness, dataset and gate source are identical
@@ -200,7 +199,7 @@ class Contract(unittest.TestCase):
         with open(DOC) as f:
             doc = f.read()
         for sha in (crd.CONTRACT_SHA256, crd.module_sha256(), R2_MODULE_SHA, R2_CONTRACT_SHA, crd.seal_module_sha256(),
-                    crd.gate_module_sha256(), common.sha256_file(SCRIPT)):
+                    crd.gate_module_sha256()):
             self.assertIn(sha, doc)
 
     def test_the_module_never_writes_an_adoption(self):
@@ -723,76 +722,6 @@ class Review1(Base):
         self.assertIn('not credited by %s r2' % crd.CONTRACT['contract_id'], ' '.join(why))
         os.remove(os.path.join(store, crd.ADOPTION_PATH))
         self.assertIn('a new evaluator revision', ' '.join(cm.classify(bad, store)[1]), 'not adopted: the Path A note stands')
-
-
-class Review1Script(unittest.TestCase):
-    """Review 1 MINOR-8: the adoption script, run non-interactively on scratch stores only (never the real store)."""
-
-    def setUp(self):
-        self.root = tempfile.mkdtemp(prefix='cr-dc1v2-script-')
-        self.addCleanup(shutil.rmtree, self.root, True)
-        self.repo = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..'))
-
-    def run_script(self, store, answers):
-        import subprocess
-        env = dict(os.environ, ODYS_FACTORY_STORE=store, ODYS_REPO=self.repo)
-        p = subprocess.run(['bash', SCRIPT], input=answers, env=env, capture_output=True, text=True, timeout=120)
-        return p.returncode, p.stdout + p.stderr
-
-    def store(self, name):
-        s = os.path.join(self.root, name)
-        os.makedirs(os.path.join(s, 'approved'))
-        return s
-
-    def test_decision_must_be_adopt_or_contain_the_contract_sha(self):
-        s = self.store('a')
-        rc, out = self.run_script(s, 'tester\nyes\n')
-        self.assertNotEqual(rc, 0)
-        self.assertIn('exactly ADOPT', out)
-        self.assertFalse(os.path.exists(os.path.join(s, crd.ADOPTION_PATH)))
-        rc, out = self.run_script(s, 'tester\nadopt\n')
-        self.assertNotEqual(rc, 0, 'only the exact keyword')
-        rc, out = self.run_script(s, 'tester\nI adopt contract %s for DC-1v2 diagnostic recovery only\n' % crd.CONTRACT_SHA256)
-        self.assertEqual(rc, 0, out)
-        self.assertTrue(crd.adoption_status(s)['adopted'])
-        self.assertEqual(oct(os.stat(os.path.join(s, crd.ADOPTION_PATH)).st_mode & 0o777), '0o444')
-        rc, out = self.run_script(s, 'tester\nADOPT\n')
-        self.assertNotEqual(rc, 0)
-        self.assertIn('already exists', out)
-
-    def test_adopt_keyword_and_symlinked_approved_is_refused(self):
-        s = self.store('b')
-        rc, out = self.run_script(s, 'tester\nADOPT\n')
-        self.assertEqual(rc, 0, out)
-        self.assertIn('adoption_status: adopted True', out)
-        real = self.store('elsewhere')
-        link = os.path.join(self.root, 'c')
-        os.makedirs(link)
-        os.symlink(os.path.join(real, 'approved'), os.path.join(link, 'approved'))
-        rc, out = self.run_script(link, 'tester\nADOPT\n')
-        self.assertNotEqual(rc, 0)
-        self.assertIn('symlinked approved/ is refused', out)
-        self.assertEqual(os.listdir(os.path.join(real, 'approved')), [], 'nothing written through the symlink')
-
-    def test_a_record_that_does_not_adopt_exits_non_zero(self):
-        with open(SCRIPT) as f:
-            src = f.read()
-        self.assertIn("if st['adopted'] is not True:\n    sys.exit('NOT ADOPTED", src)
-        self.assertIn('O_NOFOLLOW', src)
-
-
-# ------------------------------------------------------------------ the operator adoption script
-class OperatorScript(unittest.TestCase):
-    def test_script_pins_the_current_shas_and_is_human_only(self):
-        with open(SCRIPT) as f:
-            src = f.read()
-        self.assertIn('HUMAN-ONLY', src)
-        for sha in (crd.CONTRACT_SHA256, crd.module_sha256(), crd.base_module_sha256(), crd.seal_module_sha256(),
-                    crd.gate_module_sha256()):
-            self.assertIn(sha, src)
-        self.assertIn('O_EXCL', src)
-        self.assertIn('0o444', src)
-        self.assertIn('adoption_status', src)
 
 
 class FixtureProvenance(unittest.TestCase):

@@ -127,8 +127,7 @@ COMPOUNDS = {
              'regimes': INDEPENDENT_REGIMES},
     'QW-1': {'id': 'V2-QW-1:F07>F01/v1', 'scenario': 'E4', 'relationship': 'causal_chain', 'members': ('F07', 'F01')},
     # Versioned successors (release candidate v10, docs/factory-v2/RELEASE-CANDIDATE-V10.md section 7). Each runs under an
-    # exact executor scenario token and is offered ONLY when the lab's installed release implements that token
-    # (family_inputs.RELEASE_SCENARIO_TOKENS; the pinned c4328fd does not: RELEASE_NOT_INSTALLED). Distinct keys, so their
+    # exact executor scenario token (family_inputs.VERSIONED_SCENARIOS), which the build of this checkout implements. Distinct keys, so their
     # campaign ids, candidate key lists (ic-2v2.N, ...), experiment ids and family-status credit never meet the v1 ones;
     # the v1 entries, their holds and their evidence stay as they are and are never re-credited. Members stay ordered
     # (non-F01, F01): both tokens require the F01 member second.

@@ -1,8 +1,8 @@
 """Capability-based admission (odys.factory.v2.admission.v1).
 
-admit(environment, profile, spec, authorization, ...) checks, in order, and returns the FIRST blocking class with every cause found:
-  AUTHORIZATION_REQUIRED      a grant record supplied with the spec does not bind it (remediation grants; a Factory episode
-                              on a cluster ODYS created needs none: running ODYS there is the consent)
+admit(environment, profile, spec, ...) checks, in order, and returns the FIRST blocking class with every cause found:
+  AUTHORIZATION_REQUIRED      a held family (F01, F03) whose rule hold stands (a Factory episode on a cluster ODYS created
+                              takes no authorization record: running ODYS there is the consent)
   CAPABILITY_MISSING          a family's actuator prerequisites, RBAC, technology, telemetry or runtime control are absent
   RESOURCE_BLOCKED            resources.assess shortfall (exact dimension and numbers)
   INADMISSIBLE                isolation / single-writer / target identity / cleanup feasibility / remediation ownership fails
@@ -120,38 +120,6 @@ def _research_only(cls, check, step_family):
 
 def _cause(cls, check, detail, evidence=None):
     return {'class': cls, 'check': check, 'detail': detail, 'evidence': evidence}
-
-
-def check_authorization(spec, environment, authorization):
-    """Causes when a supplied grant / authorization record does not bind this spec. None supplied: nothing to check (an
-    episode on a cluster ODYS created needs no authorization record)."""
-    if authorization is None:
-        return []
-    c = []
-    if not authorization:
-        return [_cause('AUTHORIZATION_REQUIRED', 'authorization', 'no authorization record supplied: a V2 grant naming this '
-                       'experiment spec sha256, environment and seed is required before any live injection')]
-    sha = specmod.spec_sha256(spec)
-    if authorization.get('spec_sha256') != sha:
-        c.append(_cause('AUTHORIZATION_REQUIRED', 'authorization.spec_sha256', 'authorization binds %s, spec is %s' %
-                        (str(authorization.get('spec_sha256'))[:12], sha[:12])))
-    if authorization.get('cluster_uid') != (environment['cluster'] or {}).get('uid'):
-        c.append(_cause('AUTHORIZATION_REQUIRED', 'authorization.cluster_uid', 'authorization is for another cluster'))
-    if authorization.get('status') != 'ADOPTED':
-        c.append(_cause('AUTHORIZATION_REQUIRED', 'authorization.status', 'status %r is not ADOPTED' % authorization.get('status')))
-    if spec['seed'] in set(authorization.get('consumed_seeds') or ()):
-        c.append(_cause('INADMISSIBLE', 'seed', 'seed %d already consumed (seeds are never reused)' % spec['seed']))
-    if spec['seed'] not in set(authorization.get('seeds') or ()):
-        c.append(_cause('AUTHORIZATION_REQUIRED', 'seed', 'seed %d is not in the authorization' % spec['seed']))
-    scope = authorization.get('scope')
-    if scope is not None:   # a V2 grant projection (grants.authorization_for)
-        out = sorted({s['family'] for s in spec['steps']} - set(scope.get('families') or ()))
-        if out:
-            c.append(_cause('AUTHORIZATION_REQUIRED', 'authorization.scope.families', 'families %s are outside the grant scope' % out))
-        if bool(spec['factory_auto_remediation']) != scope.get('remediation_mode'):
-            c.append(_cause('AUTHORIZATION_REQUIRED', 'authorization.scope.remediation_mode', 'spec FACTORY_AUTO_REMEDIATION=%s, grant '
-                            'remediation_mode=%s' % (spec['factory_auto_remediation'], scope.get('remediation_mode'))))
-    return c
 
 
 def check_isolation(environment, writer_state):
@@ -272,7 +240,7 @@ def check_science(spec, contract):
     return c
 
 
-def admit(environment, profile_doc, spec, authorization=None, contract=None, writer_state=None, usage=None, host=None,
+def admit(environment, profile_doc, spec, contract=None, writer_state=None, usage=None, host=None,
           baseline=None, namespace_usage=None, approved_root=None, store=None, family_inputs=None, mode=None,
           safety_policy_record=None, safety_store=None, launch=None):
     if mode is not None and mode not in MODES:
@@ -290,7 +258,6 @@ def admit(environment, profile_doc, spec, authorization=None, contract=None, wri
         if spec['environment'].get('environment_sha256') != environment.get('content_sha256'):
             causes.append(_cause('INADMISSIBLE', 'environment.sha256', 'spec binds another discovery record (re-discover and re-sign)'))
         causes += check_isolation(environment, writer_state)
-        causes += check_authorization(spec, environment, authorization)
         tel = telemetry_capabilities(environment)
         lifts = held_lifts(approved_root) if any(s['family'] in HELD_RULES for s in spec['steps']) else {}
         lifted = {f for f, p in lifts.items() if not p}

@@ -1,8 +1,7 @@
 """Versioned compound successors (IC-2v2 E3/v10, DC-2v2 E4/v11, QW-1v2 E4/v11), offline (SYNTHETIC fixtures, no cluster).
 
-The successors run under the exact executor tokens of release candidate v10 (dd843a6) and are offered and launched only
-when the lab's installed release implements the token; on the pinned c4328fd they refuse with RELEASE_NOT_INSTALLED.
-The v1 entries, their holds and their crediting are unchanged.
+The successors run under the exact executor tokens E3/v10 and E4/v11, which the build of this checkout implements; they are
+offered and launched on it with no release binding. The v1 entries keep their holds and their crediting and are not offered.
 """
 import json
 import os
@@ -17,12 +16,10 @@ from v2 import planner as pl  # noqa: E402
 import test_v2_factory_route as fr  # noqa: E402
 import test_v2_zero_friction as zf  # noqa: E402
 
-PINNED = 'c4328fd56fb87f304e30cab39689504cfb269969'
-RC = 'dd843a6a63bba2dec26fe3a87ca237f022736644'
+REV = 'f' * 40   # SYNTHETIC build revision
 V2 = {'IC-2v2': ('V2-IC-2:F03+F01/v2', 'E3/v10', 'V2-IC-2:F03+F01/v1'),
       'DC-2v2': ('V2-DC-2:F03>F01/v2', 'E4/v11', 'V2-DC-2:F03>F01/v1'),
       'QW-1v2': ('V2-QW-1:F07>F01/v2', 'E4/v11', 'V2-QW-1:F07>F01/v1')}
-OPT = 'operator.alice'   # SYNTHETIC opt-in, test only
 
 
 def members(comp, svc_a='svc-001', svc_b='svc-004'):
@@ -57,11 +54,7 @@ class Identities(zf.Base):
         self.assertEqual(fi.VERSIONED_SCENARIOS, {
             'E3/v10': {'base': 'E3', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1260},
             'E4/v11': {'base': 'E4', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1380}})
-        # the Path A candidate af2ad14 (dd843a6 + the run-level gate) keeps both tokens (docs/factory-v2/PATHA-CONTROL-PLANE.md)
-        # and its successor 72427b7 (af2ad14 + the F04 v2-target fix; arena-gate source unchanged) keeps them too
-        self.assertEqual(fi.RELEASE_SCENARIO_TOKENS, {RC: ('E3/v10', 'E4/v11'), 'af2ad14de90c1f50373dfe4e690ef00fc12aecec':
-                                                     ('E3/v10', 'E4/v11'), '72427b77eb70b2c86df32ba21b2e254eab12db0c':
-                                                     ('E3/v10', 'E4/v11')}, 'the pinned release implements no token')
+        self.assertFalse(hasattr(fi, 'RELEASE_SCENARIO_TOKENS'), 'no release list: the build of this checkout implements both')
         for k in V2:
             self.assertIn(k, fc.COMPOUND_PREFERENCE)
 
@@ -76,35 +69,15 @@ class Identities(zf.Base):
         self.assertEqual(pl.candidate_seeds('5e5e0005-18fa', 'DC-2v2', consumed, n=1)[1][0][0], 'dc-2v2.2', 'a consumed seed is skipped')
 
 
-class ReleaseGate(zf.Base):
-    def candidate(self, rev):
-        d = os.path.join(self.store, 'releases')
-        os.makedirs(d, exist_ok=True)
-        common.write_once(os.path.join(d, 'CANDIDATE.json'), {'release_id': rev[:12], 'source': {'revision': rev}})
-
-    def test_pinned_release_refuses_every_successor_with_release_not_installed(self):
-        for k, (cid, tok, _) in V2.items():
-            why = pl.offer_problem(k, OPT, self.store, {'revision': PINNED})
-            self.assertTrue(why and why.startswith('%s %s is not offered: RELEASE_NOT_INSTALLED' % (k, cid)), why)
-            self.assertIn('c4328fd56fb8 does not implement the executor scenario token %s' % tok, why)
-            with self.assertRaises(pl.PlannerRefused):
-                pl.select(k, None, {}, self.policy, self.store, 'uid', self.root, provider_opt_in=OPT, lab_identity={'revision': PINNED})
-        # no lab identity: the store's installed release decides; no store record at all is UNKNOWN (fails closed)
-        self.assertIn('installed release UNKNOWN', pl.offer_problem('IC-2v2', None, self.store))
-        self.candidate(PINNED)
-        self.assertIn('RELEASE_NOT_INSTALLED', pl.offer_problem('DC-2v2', None, self.store))
-        self.assertIn('RELEASE_NOT_INSTALLED', fc.family_status(self.store, ('IC-2v2',))['IC-2v2']['engineering_detail'])
-
-    def test_the_candidate_release_offers_them_and_members_still_govern(self):
-        self.assertIsNone(pl.offer_problem('IC-2v2', None, self.store, {'revision': RC}))
-        self.assertIsNone(pl.offer_problem('DC-2v2', None, self.store, {'revision': RC}))
-        self.assertIn('--provider-opt-in', pl.offer_problem('QW-1v2', None, self.store, {'revision': RC}), 'QW-1 keeps the opt-in')
-        self.assertIsNone(pl.offer_problem('QW-1v2', OPT, self.store, {'revision': RC}))
-        self.candidate(RC)
-        self.assertIsNone(pl.offer_problem('DC-2v2', None, self.store), 'the store record of an installed candidate')
-        # the v1 holds do not lift with the release: v1 stays v1
-        self.assertIn('is held: RELEASE_CHANGE_REQUIRED', pl.offer_problem('IC-2', None, self.store, {'revision': RC}))
-        self.assertIn('is held: RELEASE_CHANGE_REQUIRED', pl.offer_problem('DC-2', None, self.store, {'revision': RC}))
+class Offer(zf.Base):
+    def test_successors_are_offered_on_the_build_of_this_checkout(self):
+        for k in V2:
+            self.assertIsNone(pl.offer_problem(k, self.store), k)
+            self.assertIsNone(pl.offer_problem(k, self.store, {'revision': REV}), k)
+        # the v1 entries stay registered for their sealed evidence but are not offered, and their holds stay
+        for k in ('IC-2', 'DC-2'):
+            self.assertIn('is not offered (superseded', pl.offer_problem(k, self.store))
+            self.assertIn('RELEASE_CHANGE_REQUIRED', pl.COMPOUNDS[k]['contract_hold'])
 
 
 class Inputs(zf.Base):
@@ -177,23 +150,18 @@ class Launch(zf.Base):
                                              'binaries': {'arena-gate': {'sha256': 'e' * 64}}}, pol, list(acts), tok, 'ep-x', 9, tp,
                                              'a' * 64, 'uid-1', 'kind-x', 'http://127.0.0.1:9')
 
-    def test_pinned_release_never_launches_a_versioned_token(self):
-        for tok in ('E3/v10', 'E4/v11'):
-            with self.assertRaisesRegex(fi.FamilyInputsRefused, 'RELEASE_NOT_INSTALLED'):
-                self.launch(tok, PINNED, name='p' + tok[1])
-
-    def test_candidate_release_launches_the_exact_token_within_the_bounds(self):
-        inp = self.launch('E3/v10', RC, name='a')
+    def test_the_build_launches_the_exact_token_within_the_bounds(self):
+        inp = self.launch('E3/v10', REV, name='a')
         self.assertEqual(inp['experiment']['argv'][1:3], ['factory-run', 'E3/v10'])
-        self.assertEqual(self.launch('E4/v11', RC, max_run=1380, name='b')['experiment']['env']['ARENA_FACTORY_MAX_RUN_S'], '1380')
+        self.assertEqual(self.launch('E4/v11', REV, max_run=1380, name='b')['experiment']['env']['ARENA_FACTORY_MAX_RUN_S'], '1380')
         with self.assertRaisesRegex(fi.FamilyInputsRefused, 'at least 1380 s'):
-            self.launch('E4/v11', RC, max_run=1379, name='c')
+            self.launch('E4/v11', REV, max_run=1379, name='c')
         with self.assertRaisesRegex(fi.FamilyInputsRefused, 'at least 1260 s'):
-            self.launch('E3/v10', RC, max_run=1259, name='d')
+            self.launch('E3/v10', REV, max_run=1259, name='d')
         with self.assertRaisesRegex(fi.FamilyInputsRefused, 'F-POD-CRASH second'):
-            self.launch('E3/v10', RC, acts=('F-POD-CRASH', 'F-ERROR-RATE'), name='e')
+            self.launch('E3/v10', REV, acts=('F-POD-CRASH', 'F-ERROR-RATE'), name='e')
         with self.assertRaisesRegex(fi.FamilyInputsRefused, 'FACTORY offers'):
-            self.launch('E4/v9', RC, name='f')
+            self.launch('E4/v9', REV, name='f')
 
 
 class PreparedPlan(fr.FactoryRoute):
@@ -201,17 +169,13 @@ class PreparedPlan(fr.FactoryRoute):
     _targets = fr.K_SpecBindingCompoundsProviders._targets
     _compound_spec = fr.K_SpecBindingCompoundsProviders._compound_spec
 
-    def test_prepare_stages_the_token_only_on_a_release_that_implements_it(self):
+    def test_prepare_stages_the_token_on_the_build(self):
         steps = [fr.step('a', 'F03', 'svc-001', {'error_ppm': 500000}),
                  fr.step('b', 'F01', 'svc-002', {'pod_count': 1}, start={'at_s': 120})]
         spec = dict(self._compound_spec(steps), executor_scenario='E3/v10', scenario_identity='V2-IC-2:F03+F01/v2')
         tp = self._targets('ic2v2', {'F-ERROR-RATE': {'ref': 'workload/svc-001', 'service': 'svc-001', 'params': {'error_ppm': 500000}},
                                      'F-POD-CRASH': {'ref': 'kubernetes/svc-002', 'service': 'svc-002', 'params': {'pod_count': 1}}})
-        with self.assertRaisesRegex(fi.FamilyInputsRefused, 'RELEASE_NOT_INSTALLED'):
-            self.factory_plan('v2a', spec=spec, targets_path=tp, bad_deploy_allow=None, scenario='E3/v10')
-        rev = common.read_json(self.release['candidate_path'])['source']['revision']
-        with mock.patch.dict(fi.RELEASE_SCENARIO_TOKENS, {rev: ('E3/v10', 'E4/v11')}):
-            _, plan = self.factory_plan('v2b', spec=spec, targets_path=tp, bad_deploy_allow=None, scenario='E3/v10')
+        _, plan = self.factory_plan('v2b', spec=spec, targets_path=tp, bad_deploy_allow=None, scenario='E3/v10')
         self.assertEqual(plan['status'], 'PREPARED', plan.get('reasons'))
         self.assertEqual(plan['guard_first']['original_experiment_argv'][1:],
                          ['factory-run', 'E3/v10', fr.EP, str(fr.SEED), 'F-ERROR-RATE', 'F-POD-CRASH'])
@@ -225,7 +189,7 @@ class Crediting(zf.Base):
         self.lifecycle('ep-ic2v2', 'F03', steps=two, experiment_id='odys-factory-5e5e0005-ic-2v2-ic-2v2-100086')
         self.lifecycle('ep-dc2v2', 'F03', steps=two, experiment_id='odys-factory-5e5e0005-dc-2v2-dc-2v2-1')
         self.lifecycle('ep-dc2v1', 'F03', steps=two, recovery='NOT_RECOVERED', experiment_id='odys-factory-5e5e0005-dc-2-dc-2-1')
-        st = fc.family_status(self.store)
+        st = fc.family_status(self.store, tuple(fc.family_status.__defaults__[0]) + ('IC-2', 'DC-2'))
         # a v2 recovery is credited only through the compound-recovery v1 evaluator's PASS AND the operator's adoption
         # (test_v2_compound_recovery_eval.py); these SYNTHETIC records carry no sealed executor evidence: not credited
         self.assertEqual(st['IC-2v2']['live_episodes'], [])
@@ -252,7 +216,7 @@ class OnlyArgumentKeepsTheVersionedKey(unittest.TestCase):
         import inspect
         from v2 import factory_cli
         src = inspect.getsource(factory_cli.main)
-        self.assertIn('planner.compound_key(a.only)', src)
+        self.assertIn('planner.compound_key(a.family)', src)
         self.assertNotIn('only=a.only.upper() if a.only else None', src)
 
 class CausalChainF01EffectNeedsAnotherService(unittest.TestCase):

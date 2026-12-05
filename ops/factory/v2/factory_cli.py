@@ -53,7 +53,7 @@ COMPOUND_PREFERENCE = planner.OFFERED_COMPOUNDS
 # Prometheus of the cluster with index i (`odys up --clusters N`) is port-forwarded to PROM_PORT_BASE + i
 PROM_PORT_BASE = 19092
 # --mode / --approve-high are passed to the remediation side (W4) through these variables; nothing here reads them
-MODE_ENV, APPROVE_HIGH_ENV = 'ODYS_MODE', 'ODYS_APPROVE_HIGH'
+MODE_ENV, APPROVE_HIGH_ENV = 'ODYS_REMEDIATION_MODE', 'ODYS_APPROVE_HIGH'
 # C2: the kubectl and the Go module cache of the Factory host, configurable (--kubectl, --modcache) and verified (tool_paths)
 KUBECTL_DEFAULT = '/usr/local/bin/kubectl'
 MODCACHE_DEFAULT = '~/factory-work/gomod-build'
@@ -358,7 +358,7 @@ def admission_preview(lab, env, spec, plan_path, admit=None):
         fam_inputs = None
         if any(s.get('family') == 'F02' for s in spec.get('steps') or []):
             fam_inputs = {'F02': f02_screen.admission_inputs(common.read_json(plan_path))}
-        adm = admit(env, _profile(lab), spec, None, None, mode='FACTORY', safety_policy_record=lab['policy'], safety_store=lab['store'],
+        adm = admit(env, _profile(lab), spec, None, mode='FACTORY', safety_policy_record=lab['policy'], safety_store=lab['store'],
                     launch={'plan_path': plan_path, 'release': lab['release'], 'stop_paths': [store_mod.paths(lab['store'])['stop']]},
                     **({'family_inputs': fam_inputs} if fam_inputs else {}))
     except Exception as e:   # noqa: BLE001 -- any failure to evaluate is a refusal (fail closed)

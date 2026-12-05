@@ -370,11 +370,17 @@ def admit(services, policy, store_root, host=None, accept_balloon_risk=False, re
                                                                         rec['completion_budget_gib'], floor, reserve))
 
 
+# The largest world a run profile generates is large-dense (120-200 services); the search goes well past it, so a host
+# that admits a 200-service world is reported as such and never capped at the search bound.
+MAX_SERVICES_SEARCH = 512
+
+
 def max_services(policy, store_root, host=None, accept_balloon_risk=False):
-    """The largest service count admit() would accept now (0 when none), for the planner's explanations."""
+    """The largest service count admit() would accept now (0 when none, MAX_SERVICES_SEARCH at most), for the planner's
+    explanations."""
     host = host or probe()
     best = 0
-    for n in range(1, 200):
+    for n in range(1, MAX_SERVICES_SEARCH + 1):
         if admit(n, policy, store_root, host=host, accept_balloon_risk=accept_balloon_risk)['status'] != VERIFIED:
             break
         best = n

@@ -81,7 +81,7 @@ def heavy_processes():
         return None
     mine = str(os.getpid())
     rows = [line.strip().partition(' ') for line in out]
-    return [args.strip()[:100] for pid, _, args in rows if pid != mine and any(h in args for h in HEAVY) and 'live_guard' not in args]
+    return [args.strip()[:100] for pid, _, args in rows if pid != mine and any(h in args for h in HEAVY)]
 
 
 def tools():

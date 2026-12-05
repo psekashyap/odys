@@ -9,13 +9,12 @@ import os
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 
-from v2 import admission, common, lifecycle, remediation, safety_policy  # noqa: E402
+from v2 import admission, common, lifecycle, remediation  # noqa: E402
 import test_v2_core as core  # noqa: E402
 import test_v2_admission_modes as am  # noqa: E402
 
@@ -38,10 +37,9 @@ class LifecycleModeTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def admit(self, mode, spec=None, env=None, contract=CONTRACT, authorization='auto', **kw):
+    def admit(self, mode, spec=None, env=None, contract=CONTRACT, **kw):
         s = spec or self.spec
-        return admission.admit(env or self.e, self.p, s, am.auth(s) if authorization == 'auto' else authorization, contract,
-                               mode=mode, approved_root=self.d, store=self.d, **kw)
+        return admission.admit(env or self.e, self.p, s, contract, mode=mode, approved_root=self.d, store=self.d, **kw)
 
     def run_(self, execution_mode, adm, env=None, backend=None, stop=False, spec=None):
         self.n += 1
@@ -127,9 +125,7 @@ class LifecycleModeTests(unittest.TestCase):
     # 5 FACTORY with a verified policy but NOT_VERIFIED runtime guard
     def test_factory_runtime_guard_not_verified_refuses(self):
         store = os.path.join(self.d, 'v2store')
-        with mock.patch.object(safety_policy, 'V2_ROOT', store):
-            pol = am.adopted_policy(self.e, store)
-            adm = self.admit('FACTORY', safety_policy_record=pol, safety_store=store)
+        adm = self.admit('FACTORY', safety_policy_record=am.default_policy(), safety_store=store)
         st = {p['id']: p['status'] for p in adm['mode_decision']['execution_safety']['prerequisites']}
         self.assertEqual(st['safety_policy'], 'VERIFIED')
         self.assertEqual(st['runtime_guard_binding'], 'NOT_VERIFIED')
@@ -211,7 +207,7 @@ class LifecycleModeTests(unittest.TestCase):
         self.assertNotIn('remediate', b.calls)
 
     def test_factory_never_reaches_backend_in_any_variant(self):
-        variants = [self.admit('FACTORY'), self.admit('FACTORY', contract=None), self.admit('FACTORY', authorization=None)]
+        variants = [self.admit('FACTORY'), self.admit('FACTORY', contract=None)]
         for adm in variants:
             r, rec, b, ev = self.run_('FACTORY', adm)
             self.assertEqual(rec['outcome'], 'REFUSED')

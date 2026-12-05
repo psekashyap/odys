@@ -90,7 +90,7 @@ class Fixture(unittest.TestCase):
                     'targets': {'x/' + svc: {'bad_deploy': {'good_image': 'r/a@sha256:' + 'c' * 64,
                                                             'variants': {'1': {'image': 'r/a@sha256:' + 'd' * 64}}}}},
                     'episode': {'faults': {act: {'ref': 'x/' + svc, 'service': svc, 'params': prm}}}}),
-                'authorization': wj(os.path.join(d, 'auth.json'), am.auth(spec)), 'world_bundle_sha256': 'c' * 64,
+                'authorization': wj(os.path.join(d, 'auth.json'), {}), 'world_bundle_sha256': 'c' * 64,
                 'min_running_containers': 12, **({'provider_opt_in': opt} if opt else {})}
 
     def write_plan(self, items, approval_kw=None, mode=0o444):
@@ -142,13 +142,12 @@ class PlanningTests(Fixture):
         rows = {x['key']: x for x in r['episodes']}
         for f in sorted(PARAMS):
             row = rows['k%s' % f.lower()]
-            self.assertEqual(row['would_run'], f not in ('F02', 'F04'), (f, row['problems']))
+            self.assertEqual(row['would_run'], f != 'F02', (f, row['problems']))
             if row['would_run']:
                 self.assertEqual(row['argv'][1:5], ['factory-run', 'E2', row['episode_id'], str(row['seed'])])
                 self.assertEqual(row['actuators'], [PARAMS[f][0]])
         self.assertTrue(any('SAFETY_BLOCKED' in p for p in rows['kf02']['problems']))
-        self.assertTrue(any('SAFETY_BLOCKED' in p for p in rows['kf04']['problems']))
-        self.assertEqual(r['would_run'], 7)
+        self.assertEqual(r['would_run'], 8)
         self.assertEqual(self.prepared, [], 'a dry-run prepares nothing')
         self.assertEqual(self.kube.calls, [], 'a dry-run touches no cluster')
 
@@ -213,7 +212,7 @@ class RunTests(Fixture):
         s = common.read_json(os.path.join(self.dir, 'SUMMARY.json'))
         self.assertEqual(s['counts'], {'PASS': 2, 'FAIL': 1, 'BLOCKED': 1, 'INCONCLUSIVE': 0, 'NOT_ATTEMPTED': 0})
         self.assertEqual(s['source']['revision'], 'a' * 40)
-        self.assertEqual(s['readiness']['F04'], 'SAFETY_BLOCKED')
+        self.assertEqual(s['readiness']['F04'], 'READY_FOR_LOCAL_TRIAL', 'the bounded-lock lane takes no lift')
         self.assertEqual(len({p[0] for p in self.prepared}), 3, 'a fresh episode id every episode')
 
     def test_unsafe_or_unknown_cleanup_stops_everything(self):

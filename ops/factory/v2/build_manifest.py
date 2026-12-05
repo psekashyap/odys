@@ -306,7 +306,8 @@ def verify(manifest_path, bin_dir=None):
 
 
 def policy_compatibility(manifest, policy):
-    """Problems between the compiled guard ceilings and a safety policy: the policy may be stricter, never looser."""
+    """Problems between the compiled guard ceilings and a safety policy. The executor enforces its compiled ceilings, so a
+    policy ceiling below a compiled one is refused: the runtime would enforce a looser limit than the policy states."""
     why = []
     L = (policy or {}).get('limits') or {}
     pc = (L.get('guard') or {}).get('ceilings') or {}

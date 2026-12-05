@@ -30,25 +30,6 @@ class Review1(tl.Lab):
     def launches(self):
         return sorted(n for n in os.listdir(L._dir(self.d)) if n.startswith('LAUNCH-'))
 
-    def test_f2_public_cli_and_campaign_paths_see_the_adopted_lane(self):
-        """Finding 2: the catalogue no longer blocks an adopted F02 lane, and factory_cli.admission_preview hands admission the
-        same F02 inputs factory_episode.run does (on 76d7295 it passed none: INADMISSIBLE a.F02-LANE.store)."""
-        self.assertEqual(cm.catalogue('odys-factory.test', None, self.d)['f02']['blocked'], [])
-        self.assertTrue(cm.catalogue('odys-factory.test', None, None)['f02']['blocked'], 'no store: unchanged')
-        p = self.plan()
-        pp = tl.put(os.path.join(p['run_dir'], 'PLAN.json.preview'), json.dumps(p))
-        seen = {}
-
-        def admit(*a, **k):
-            seen.update(k)
-            return {'mode_decision': {'execution_admission': 'AUTHORIZATION_REQUIRED', 'blocking_causes': []}}
-        lab = {'policy': {}, 'store': self.d, 'release': {}}
-        r = fc.admission_preview(lab, ENV, self.spec(), pp, admit=admit)
-        self.assertEqual(r['status'], 'VERIFIED')
-        inp = (seen.get('family_inputs') or {}).get('F02')
-        self.assertIsInstance(inp, dict)
-        self.assertEqual(inp['store'], self.d)
-
     def test_f6_production_inputs_through_the_preview_and_real_admission(self):
         """Finding 6: the production inputs (admission_inputs over the plan) through the public preview into the REAL
         admission.check_held_family give no F02 cause for the adopted lane."""
@@ -56,7 +37,7 @@ class Review1(tl.Lab):
         pp = tl.put(os.path.join(p['run_dir'], 'PLAN.json.preview'), json.dumps(p))
         f02 = {}
 
-        def admit(env, prof, spec, auth, contract, **k):
+        def admit(env, prof, spec, contract, **k):
             f02['causes'] = admission.check_held_family(spec['steps'][0], {'F02': []}, None, k.get('family_inputs'),
                                                         k.get('approved_root'), mode=k.get('mode'))
             return {'mode_decision': {'execution_admission': 'AUTHORIZATION_REQUIRED', 'blocking_causes': []}}
@@ -97,16 +78,6 @@ class Review1(tl.Lab):
         c = L.close(self.d, self.approved, p['expected_episode']['episode_id'], rd)
         self.assertEqual((c['outcome'], c['observation']), ('EVIDENCE_INCOMPLETE', None))
         self.assertIn('hash chain', c['reasons'][0])
-
-    def test_f7_the_lane_is_factory_only(self):
-        """Finding 7: QUALIFY (and legacy, mode None) admission never takes the lane path."""
-        p = self.plan()
-        inp = {'F02': L.admission_inputs(self.d, self.spec(), p, ENV)}
-        step = {'step_id': 'a', 'family': 'F02'}
-        self.assertEqual(admission.check_held_family(step, {'F02': []}, None, inp, self.approved, mode='FACTORY'), [])
-        for mode in ('QUALIFY', None):
-            cs = admission.check_held_family(step, {'F02': []}, None, inp, self.approved, mode=mode)
-            self.assertTrue(cs and not [c for c in cs if 'F02-LANE' in c['check']], (mode, cs))
 
     def test_f9_malformed_ledger_files_refuse_never_raise(self):
         """Finding 9: a list, a record without seq / episode id, a non-JSON file: problems, never exceptions."""

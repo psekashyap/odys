@@ -1,7 +1,7 @@
 """Focused offline tests for P2A mode-aware admission and the P2B FACTORY execution-safety boundary
 (admission.admit(mode=...), admission.mode_decision, admission.execution_safety, cli admit --mode / --safety-policy).
-Fixtures are the existing offline ones in test_v2_core (no cluster, no network). An adopted safety-policy store is built in a
-temporary directory and verified by the real safety_policy.live_admissible (its V2 root constant is pointed at that directory).
+Fixtures are the existing offline ones in test_v2_core (no cluster, no network). The safety policy is the committed default
+(safety_policy.load), with declared overrides where a test needs one, verified by the real safety_policy.problems.
 
   python3 -I -B ops/factory/v2/tests/test_v2_admission_modes.py
 """
@@ -26,10 +26,6 @@ GI = 1 << 30
 CONTRACT = {'id': 'V2-SC-1', 'families': ['F06', 'F02', 'F01'], 'compound': {'sequential': True}}
 
 
-def auth(s):
-    return {'status': 'ADOPTED', 'spec_sha256': core.specmod.spec_sha256(s), 'cluster_uid': 'uid-1', 'seeds': [s['seed']]}
-
-
 def step(family='F06', **kw):
     st = {'step_id': 'a', 'family': family, 'target': {'selector': {'name': 'svc-001'}, 'runtime_control': True},
           'params': {}, 'start': {'at_s': 0}, 'duration_s': 240, 'cleanup': {'mandatory': True}}
@@ -51,11 +47,10 @@ class _Fixture(unittest.TestCase):
     def spec(self, steps=None, env=None, prof=None, remediation=True):
         return core.mk_spec(env or self.e, prof or self.p, steps, mode=remediation)
 
-    def admit(self, s, mode, env=None, prof=None, authorization='auto', contract=CONTRACT, **kw):
-        a = auth(s) if authorization == 'auto' else authorization
+    def admit(self, s, mode, env=None, prof=None, contract=CONTRACT, **kw):
         kw.setdefault('approved_root', self.root)
         kw.setdefault('store', self.root)
-        return admission.admit(env or self.e, prof or self.p, s, a, contract, mode=mode, **kw)
+        return admission.admit(env or self.e, prof or self.p, s, contract, mode=mode, **kw)
 
     def both(self, s, **kw):
         return {m: self.admit(s, m, **kw) for m in admission.MODES}
@@ -82,7 +77,7 @@ class ModeTests(_Fixture):
         r = self.admit(s, None)
         self.assertNotIn('mode_decision', r)
         self.assertEqual(r['verdict'], 'ADMISSIBLE', r['causes'])
-        self.assertEqual(admission.admit(self.e, self.p, s, auth(s), CONTRACT)['verdict'], 'ADMISSIBLE')
+        self.assertEqual(admission.admit(self.e, self.p, s, CONTRACT)['verdict'], 'ADMISSIBLE')
 
     def test_qualify_equals_legacy_across_scenarios(self):
         s = self.spec()
@@ -90,7 +85,7 @@ class ModeTests(_Fixture):
         big = copy.deepcopy(self.p)
         big['resource_envelope']['memory_bytes'] = 500 * GI
         scenarios = [
-            (s, {}), (s, {'authorization': None}), (s, {'contract': {'id': 'x', 'families': []}}), (s, {'contract': None}),
+            (s, {}), (s, {'contract': {'id': 'x', 'families': []}}), (s, {'contract': None}),
             (self.spec(env=busy), {'env': busy}), (self.spec(prof=big), {'prof': big}),
             (s, {'writer_state': {'stop': 'operator STOP'}}), (s, {'baseline': {'status': 'MISSING', 'reason': 'gap'}}),
         ]
@@ -163,15 +158,17 @@ class ModeTests(_Fixture):
         self.assertEqual([b['check'] for b in d['blockers_by_category']['SCIENTIFIC']], ['baseline'])
 
     # ---- controls that block both modes
-    def test_missing_authorization_blocks_both(self):
+    def test_admission_takes_no_authorization_record(self):
+        """An episode on a cluster ODYS created takes no authorization record: admission has no such input."""
+        import inspect
+        self.assertNotIn('authorization', inspect.signature(admission.admit).parameters)
+        self.assertFalse(hasattr(admission, 'check_authorization'))
         s = self.spec()
-        self.assert_blocked_both(s, 'AUTHORIZATION_REQUIRED', 'AUTHORIZATION', authorization=None)
-        d = self.admit(s, 'FACTORY', authorization=None, contract=None)['mode_decision']
-        self.assertNotEqual(d['execution_admission'], 'ADMISSIBLE')
-        self.assertIn('authorization', [b['check'] for b in d['blockers_by_category']['AUTHORIZATION']],
-                      'a research waiver never lifts authorization')
-        bad = dict(auth(s), status='DRAFT')
-        self.assert_blocked_both(s, 'AUTHORIZATION_REQUIRED', 'AUTHORIZATION', authorization=bad)
+        legacy = self.admit(s, None)
+        self.assertEqual(legacy['verdict'], 'ADMISSIBLE', legacy['causes'])
+        d = self.admit(s, 'FACTORY', contract=None)['mode_decision']
+        self.assertNotIn('AUTHORIZATION', d['blockers_by_category'])
+        self.assertNotEqual(d['execution_admission'], 'ADMISSIBLE', 'execution safety is still required')
 
     def test_resource_shortfall_blocks_both(self):
         big = copy.deepcopy(self.p)
@@ -196,27 +193,28 @@ class ModeTests(_Fixture):
 
     # ---- family holds and mechanism restrictions
     def test_unresolved_holds_block_qualify_and_only_hazards_block_factory(self):
-        """Generalization mission: QUALIFY keeps every hold (B). FACTORY keeps the F02 traffic-risk hazard blocking and records
-        the F01 visibility and F03 statistical holds as RESEARCH_ONLY findings; it still never admits without VERIFIED
-        execution safety."""
+        """Generalization mission: QUALIFY keeps every hold (B). FACTORY records the F01 visibility and F03 statistical holds
+        as RESEARCH_ONLY findings; F02 has no hold, but without a staged pre-injection gate (F02-MTA-1) it is INADMISSIBLE in
+        both modes. FACTORY still never admits without VERIFIED execution safety."""
         contract = dict(CONTRACT, families=['F01', 'F02', 'F03'])
         for fam, params in (('F01', {}), ('F02', {}), ('F03', {'error_ppm': 500000})):
             s = self.spec([step(fam, params=params)], remediation=False)
             q = self.admit(s, 'QUALIFY', contract=contract)['mode_decision']
             self.assertNotEqual(q['execution_admission'], 'ADMISSIBLE', fam)
-            self.assertIn('a.hold.%s' % fam, [b['check'] for b in q['blockers_by_category']['AUTHORIZATION']])
             f = self.admit(s, 'FACTORY', contract=contract)['mode_decision']
             self.assertNotEqual(f['execution_admission'], 'ADMISSIBLE', (fam, 'no verified execution safety'))
             blocking = [b['check'] for b in f['blocking_causes']]
             findings = {x['check']: x for x in f['scientific_findings']}
             if fam == 'F02':
-                self.assertIn('a.hold.F02', [b['check'] for b in f['blockers_by_category']['AUTHORIZATION']], 'F02 hazard')
-                self.assertNotIn('a.hold.F02', findings)
+                for d in (q, f):
+                    self.assertIn('a.F02-MTA-1.gate', [b['check'] for b in d['blockers_by_category']['SAFETY']], 'F02 hazard')
+                self.assertNotIn('AUTHORIZATION', f['blockers_by_category'], 'F02 has no hold and no record to write')
             else:
+                self.assertIn('a.hold.%s' % fam, [b['check'] for b in q['blockers_by_category']['AUTHORIZATION']])
                 self.assertNotIn('a.hold.%s' % fam, blocking)
                 self.assertEqual(findings['a.hold.%s' % fam]['category'], 'RESEARCH_ONLY')
                 self.assertFalse(findings['a.hold.%s' % fam]['blocking'])
-            self.assertTrue(all(b['check'].startswith('execution_safety.') or b['check'] == 'a.hold.F02' for b in f['blocking_causes']),
+            self.assertTrue(all(b['check'].startswith('execution_safety.') or b['check'] == 'a.F02-MTA-1.gate' for b in f['blocking_causes']),
                             (fam, blocking))
         s = self.spec([step('F03', params={'error_ppm': 500000})], remediation=False)
         q = self.admit(s, 'QUALIFY', contract=dict(CONTRACT, families=['F03']))['mode_decision']
@@ -233,12 +231,16 @@ class ModeTests(_Fixture):
         self.assertEqual(d['scientific_findings'], [])
         self.assertIn('a.hold.F01', [b['check'] for b in d['blocking_causes']])
 
-    def test_f04_unqualified_mechanism_blocks_factory(self):
+    def test_f04_unqualified_mechanism_is_a_factory_finding(self):
+        """F04 runs as the executor's bounded-lock lane: its unqualified mechanism is a FACTORY finding, QUALIFY keeps it."""
         e = core.env(techs=('postgres',))
         s = self.spec([step('F04', target={'selector': {'name': 'svc-000'}})], env=e, remediation=False)
         d = self.admit(s, 'FACTORY', env=e, contract=dict(CONTRACT, families=['F04']))['mode_decision']
-        self.assertIn('a.qualification', [b['check'] for b in d['blockers_by_category']['SCIENTIFIC']])
-        self.assertNotEqual(d['execution_admission'], 'ADMISSIBLE')
+        self.assertIn('a.qualification', [x['check'] for x in d['scientific_findings']])
+        self.assertNotIn('a.qualification', [b['check'] for b in d['blocking_causes']])
+        self.assertNotEqual(d['execution_admission'], 'ADMISSIBLE', 'execution safety is still required')
+        dq = self.admit(s, 'QUALIFY', env=e, contract=dict(CONTRACT, families=['F04']))['mode_decision']
+        self.assertIn('a.qualification', [b['check'] for b in dq['blockers_by_category']['SCIENTIFIC']])
         # A declared qualification run is research: FACTORY refuses it, QUALIFY keeps its legacy behaviour.
         q = self.spec([step('F04', target={'selector': {'name': 'svc-000'}}, qualification_run=True)], env=e, remediation=False)
         df = self.admit(q, 'FACTORY', env=e, contract=dict(CONTRACT, families=['F04']))['mode_decision']
@@ -272,7 +274,7 @@ class ModeTests(_Fixture):
 
     def test_admit_mode_defaults_to_factory(self):
         s = self.spec()
-        r = admission.admit_mode(self.e, self.p, s, authorization=auth(s), contract=None, approved_root=self.root, store=self.root)
+        r = admission.admit_mode(self.e, self.p, s, contract=None, approved_root=self.root, store=self.root)
         self.assertEqual(r['mode_decision']['mode'], 'FACTORY')
         self.assertEqual(admission.DEFAULT_MODE, 'FACTORY')
 
@@ -280,12 +282,12 @@ class ModeTests(_Fixture):
         s = self.spec()
         with tempfile.TemporaryDirectory() as d:
             paths = {}
-            for name, obj in (('env', self.e), ('profile', self.p), ('spec', s), ('auth', auth(s))):
+            for name, obj in (('env', self.e), ('profile', self.p), ('spec', s)):
                 paths[name] = os.path.join(d, name + '.json')
                 with open(paths[name], 'w') as f:
                     json.dump(obj, f)
-            base = ['admit', '--environment', paths['env'], '--profile', paths['profile'], '--spec', paths['spec'],
-                    '--authorization', paths['auth']]   # no --contract: only the research-only contract gap remains
+            base = ['admit', '--environment', paths['env'], '--profile', paths['profile'], '--spec', paths['spec']]
+            # no --contract: only the research-only contract gap remains
             out = {}
             for extra in ([], ['--mode', 'FACTORY'], ['--mode', 'QUALIFY']):
                 buf = io.StringIO()
@@ -303,33 +305,23 @@ class ModeTests(_Fixture):
 
 
 
-def adopted_policy(environment, root, declared=None, tamper=None):
-    """An ADOPTED (RECORD) safety policy for `environment`, with its adoption, review and evidence files written under `root`
-    exactly as safety_policy.live_admissible verifies them."""
-    p = safety_policy.candidate_policy(environment, {'mem_total_gib': 64, 'disk_total_gib': 200}, declared)
-    os.makedirs(os.path.join(root, 'approved'), exist_ok=True)
-    os.makedirs(os.path.join(root, 'reports'), exist_ok=True)
-    ev = os.path.join(root, 'reports', 'healthy-envelope-run.json')
-    with open(ev, 'w') as f:
-        json.dump({'guard_breaches': 0}, f)
-    p['status'] = 'ADOPTED'
-    p['validation'] = {'verdict': 'PASS', 'evidence': [{'path': 'reports/healthy-envelope-run.json', 'sha256': common.sha256_file(ev)}]}
-    rv = os.path.join(root, 'reports', 'REVIEW-policy.md')
-    with open(rv, 'w') as f:
-        f.write('VERDICT: NO BLOCKER\n')
-    rec = {'decision': 'ADOPT_SAFETY_POLICY', 'policy_sha256': safety_policy.policy_sha256(p),
-           'review': {'path': 'reports/REVIEW-policy.md', 'sha256': common.sha256_file(rv)}}
-    rp = os.path.join(root, 'approved', 'ADOPT-%s.json' % p['policy_id'])
-    if os.path.exists(rp):   # D1: a second adoption in the same store replaces the 0444 record (non-root safe)
-        os.chmod(rp, 0o644)
-        os.remove(rp)
-    with open(rp, 'w') as f:
-        json.dump(rec, f)
-    os.chmod(rp, 0o444)
-    p['adoption'] = {'kind': 'RECORD', 'record': os.path.relpath(rp, root), 'sha256': common.sha256_file(rp)}
+def default_policy(environment=None, root=None, declared=None, tamper=None):
+    """A copy of the committed default safety policy (safety_policy.load), with `declared` dotted overrides
+    ({'wallclock.episode_max_s': {'value': 100, 'source': ...}}) and an optional `tamper`. environment and root are ignored:
+    the policy is the file in force, with nothing adopted or recorded."""
+    p = copy.deepcopy(safety_policy.load())
+    for k, e in (declared or {}).items():
+        d = p['limits']
+        parts = k.split('.')
+        for x in parts[:-1]:
+            d = d.setdefault(x, {})
+        d[parts[-1]] = {'value': e['value'], 'provenance': 'DECLARED', 'source': e.get('source') or 'test'}
     if tamper:
         tamper(p)
     return p
+
+
+adopted_policy = default_policy   # the name other suites import
 
 
 class SafetyBoundaryTests(_Fixture):
@@ -338,12 +330,6 @@ class SafetyBoundaryTests(_Fixture):
     def setUp(self):
         super().setUp()
         self.store = os.path.join(self.root, 'v2store')
-        self.root_patch = mock.patch.object(safety_policy, 'V2_ROOT', self.store)
-        self.root_patch.start()
-
-    def tearDown(self):
-        self.root_patch.stop()
-        super().tearDown()
 
     def statuses(self, d):
         return {p['id']: p['status'] for p in d['execution_safety']['prerequisites']}
@@ -371,34 +357,22 @@ class SafetyBoundaryTests(_Fixture):
         sp = [p for p in d['execution_safety']['prerequisites'] if p['id'] == 'safety_policy'][0]
         self.assertEqual(sp['evidence']['policy_sha256'], safety_policy.policy_sha256(pol))
 
-    def test_invalid_or_unbound_policy_fails(self):
+    def test_invalid_policy_fails(self):
         s = self.spec()
-        good = adopted_policy(self.e, self.store)
+        good = default_policy()
         cases = {
-            'candidate': safety_policy.candidate_policy(self.e, {'mem_total_gib': 64}),
-            'historical r3 by reference': safety_policy.current_environment_policy(),
             'caller boolean': {'safety_passed': True, 'status': 'ADOPTED'},
-            'tampered limits': dict(good, limits=dict(good['limits'], guard=dict(good['limits']['guard'], ceilings=dict(
-                good['limits']['guard']['ceilings'], ingress={'value': 999.0, 'provenance': 'DECLARED', 'source': 'x'})))),
-            'bound to another cluster': adopted_policy(self.e, self.store,
-                                                       tamper=lambda p: p['environment'].update(cluster_uid='uid-other')),
+            'an invariant dropped': default_policy(tamper=lambda p: p.update(invariants=p['invariants'][1:])),
+            'a limit missing': default_policy(tamper=lambda p: p['limits']['wallclock'].pop('episode_max_s')),
+            'an invalid value': default_policy(declared={'guard.ceilings.ingress': {'value': -1.0}}),
+            'incoherent gaps': default_policy(declared={'wallclock.gate_a_gap_min_s': {'value': 1900}}),
         }
         for name, pol in cases.items():
             d = self.factory(s, pol)
             self.assertEqual(self.statuses(d)['safety_policy'], 'FAILED', name)
             self.assertEqual(self.statuses(d)['step_wallclock'], 'NOT_VERIFIED', name)
             self.assertEqual(d['execution_admission'], 'INADMISSIBLE', name)
-        d = self.factory(s, good, store=self.root)   # not the V2 store: the verifier refuses it
-        self.assertEqual(self.statuses(d)['safety_policy'], 'FAILED')
-        d = self.factory(s, good, store=None)
-        self.assertEqual(self.statuses(d)['safety_policy'], 'NOT_VERIFIED')
-
-    def test_policy_on_a_different_environment_fails(self):
-        pol = adopted_policy(self.e, self.store)
-        e3 = core.env(n_nodes=3)
-        d = self.factory(self.spec(env=e3), pol, env=e3)
-        self.assertEqual(self.statuses(d)['safety_policy'], 'FAILED')
-        self.assertIn('node_count', [p for p in d['execution_safety']['prerequisites'] if p['id'] == 'safety_policy'][0]['detail'])
+        self.assertEqual(self.statuses(self.factory(s, good))['safety_policy'], 'VERIFIED')
 
     def test_wallclock_over_policy_fails(self):
         pol = adopted_policy(self.e, self.store, {'wallclock.episode_max_s': {'value': 100, 'source': 'operator'}})
@@ -409,7 +383,7 @@ class SafetyBoundaryTests(_Fixture):
 
     def test_verifier_error_fails_closed(self):
         pol = adopted_policy(self.e, self.store)
-        with mock.patch.object(safety_policy, 'live_admissible', side_effect=RuntimeError('boom')):
+        with mock.patch.object(safety_policy, 'problems', side_effect=RuntimeError('boom')):
             d = self.factory(self.spec(), pol)
         self.assertEqual(self.statuses(d)['safety_policy'], 'FAILED')
         self.assertIn('fail closed', d['execution_safety']['prerequisites'][0]['detail'])
@@ -417,8 +391,7 @@ class SafetyBoundaryTests(_Fixture):
     def test_other_controls_still_block_with_verified_policy(self):
         pol = adopted_policy(self.e, self.store)
         s = self.spec()
-        for kw, cat, check in (({'authorization': None}, 'AUTHORIZATION', 'authorization'),
-                               ({'writer_state': {'stop': 'operator STOP'}}, 'SAFETY', 'emergency_stop'),
+        for kw, cat, check in (({'writer_state': {'stop': 'operator STOP'}}, 'SAFETY', 'emergency_stop'),
                                ({'writer_state': {'held': True}}, 'SAFETY', 'single_writer')):
             d = self.factory(s, pol, **kw)
             self.assertEqual(self.statuses(d)['safety_policy'], 'VERIFIED')
@@ -432,7 +405,7 @@ class SafetyBoundaryTests(_Fixture):
         self.assertIn('RESOURCE', d['blockers_by_category'])
         h = self.spec([step('F02')], remediation=False)
         d = self.factory(h, pol, contract=dict(CONTRACT, families=['F02']))
-        self.assertIn('a.hold.F02', [b['check'] for b in d['blockers_by_category']['AUTHORIZATION']])
+        self.assertIn('a.F02-MTA-1.gate', [b['check'] for b in d['blockers_by_category']['SAFETY']])
 
     def test_public_projection_cannot_be_given_safety(self):
         d = admission.mode_decision([], 'ADMISSIBLE', 'FACTORY')
@@ -475,15 +448,14 @@ class SafetyBoundaryTests(_Fixture):
         s = self.spec()
         with tempfile.TemporaryDirectory() as d:
             paths = {}
-            for name, obj in (('env', self.e), ('profile', self.p), ('spec', s), ('auth', auth(s)), ('contract', CONTRACT),
-                              ('policy', pol)):
+            for name, obj in (('env', self.e), ('profile', self.p), ('spec', s), ('contract', CONTRACT), ('policy', pol)):
                 paths[name] = os.path.join(d, name + '.json')
                 with open(paths[name], 'w') as f:
                     json.dump(obj, f)
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 rc = cli.main(['admit', '--environment', paths['env'], '--profile', paths['profile'], '--spec', paths['spec'],
-                               '--authorization', paths['auth'], '--contract', paths['contract'], '--mode', 'FACTORY',
+                               '--contract', paths['contract'], '--mode', 'FACTORY',
                                '--safety-policy', paths['policy'], '--safety-store', self.store])
         r = json.loads(buf.getvalue())
         self.assertEqual(rc, 3)

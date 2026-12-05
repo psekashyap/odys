@@ -37,17 +37,18 @@ class LaunchChildren(unittest.TestCase):
         self.assertIn('8 (tee -a x.log)', w)
         self.assertNotIn('7 (old)', w)
 
-    def test_authorized_main_refuses_before_touching_the_lab(self):
+    def test_run_refuses_before_touching_the_cluster(self):
+        """Every `run` is checked (there is no separate authorized run): it refuses before Docker or the cluster."""
         with mock.patch.object(fc, 'launch_children_problem', lambda: 'has a child'), \
-                mock.patch.object(fc, 'lab_context', side_effect=AssertionError('lab touched')), \
+                mock.patch.object(fc, 'local_lab_context', side_effect=AssertionError('cluster touched')), \
                 mock.patch.object(fc, 'ensure_docker', side_effect=AssertionError('docker touched')):
-            self.assertEqual(fc.main(['campaign', '--suite', 'full-spectrum', '--authorize']), 3)
-            self.assertEqual(fc.main(['run', '--family', 'F06', '--authorize']), 3)
+            for argv in (['run', '--family', 'F06'], ['run', '--all'], ['run', '--family', 'F01', '--plan-only']):
+                self.assertEqual(fc.main(['--local-home', '/nonexistent-odys-home'] + argv), 3, argv)
 
-    def test_plan_only_is_not_subject_to_the_check(self):
+    def test_read_only_commands_are_not_subject_to_the_check(self):
         with mock.patch.object(fc, 'launch_children_problem', side_effect=AssertionError('checked')), \
                 mock.patch.object(fc, 'ensure_docker', side_effect=fc.FactoryRefused('stop here')):
-            self.assertEqual(fc.main(['run', '--family', 'F06']), 3)
+            self.assertEqual(fc.main(['--local-home', '/nonexistent-odys-home', 'check']), 3)
 
 
 def _q(s):

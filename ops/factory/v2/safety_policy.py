@@ -12,8 +12,9 @@ Three layers are kept apart:
      is validated again.
 
 `problems(policy)` is the structural check every user of a policy applies (empty = usable). The guard ceilings are
-compiled into the executables (guardbridge.go); guard_config refuses a policy whose ceilings are looser than the compiled
-ones, so editing this file can only tighten what the guard enforces.
+compiled into the executables (guardbridge.go): build_manifest.policy_compatibility refuses a policy whose ceiling is below
+a compiled one, because the executor could not enforce it. The guard floors, the host gate and the wall-clock limits can be
+tightened in this file.
 """
 import json
 import math

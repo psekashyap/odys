@@ -1,11 +1,10 @@
-"""Deployment-autonomy refactor, offline: FACTORY_LAB release assurance (P1), scoped idempotent lab cluster lifecycle (P2),
+"""Deployment-autonomy refactor, offline: scoped idempotent lab cluster lifecycle (P2),
 host inotify configuration (P3), campaign preparation and nine-family / three-compound coverage (P4), integration defects
 D2 / D4 (P5). No Docker, no kind, no cluster, no sudo: every external command goes to a fake.
 
   python3 -B -m unittest ops.factory.v2.tests.test_v2_deployment_autonomy
 """
 import contextlib
-import fcntl
 import io
 import json
 import os
@@ -18,10 +17,8 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
-from v2 import campaign as cm, cli, common, guard_config, lab_env, release_proof as rp  # noqa: E402
+from v2 import campaign as cm, cli, common, lab_env  # noqa: E402
 import test_v2_campaign as tc  # noqa: E402
-import test_v2_p3_execution as tp3  # noqa: E402
-import test_v2_release_proof as trp  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..'))
 NOW = 1_800_000_000
@@ -39,188 +36,6 @@ def env(context='kind-odys-factory', uid=UID):
     return common.stamp({'schema': 'test-env', 'context': context, 'cluster': {'uid': uid}})
 
 
-# ================================================================ P1 release assurance
-class LabReleaseTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.fx = trp.Fixture(self.tmp.name)
-        self.cp, self.rec = self.fx.candidate_file()
-        self.bd = self.fx.install()
-        self.store = os.path.join(self.tmp.name, 'store')
-        self.env = env()
-
-    def tearDown(self):
-        for d, _, fs in os.walk(self.tmp.name):
-            for f in fs:
-                os.chmod(os.path.join(d, f), 0o644)
-        self.tmp.cleanup()
-
-    def authorize(self, **kw):
-        a = dict(cand_path=self.cp, environment=self.env, operator='operator.alice', acknowledgment=rp.LAB_ACK,
-                 expires_at=ISO(NOW + 86400), approved_root=self.store, now=NOW)
-        a.update(kw)
-        return rp.lab_authorize(**a)
-
-    def lab_record(self, edit=None, name='approved/LAB.json', mode=0o444):
-        rec = rp.lab_draft(self.cp, self.env, 'operator.alice')
-        rec.update(operator_is_human=True, reduced_assurance_acknowledgment=rp.LAB_ACK, authorized_at=ISO(NOW - 60),
-                   expires_at=ISO(NOW + 3600))
-        if edit:
-            edit(rec)
-        p = os.path.join(self.store, name)
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        if os.path.exists(p):
-            os.chmod(p, 0o644)
-            os.remove(p)
-        with open(p, 'w') as f:
-            json.dump(rec, f)
-        os.chmod(p, mode)
-        return name
-
-    def v(self, rel, assurance=rp.ASSURANCE_FACTORY_LAB, environment='default', bd=None, root=None):
-        return rp.verify(self.cp, root or self.store, rel, bd or self.bd, environment=self.env if environment == 'default' else environment,
-                         assurance=assurance, now=NOW)
-
-    def why(self, rep):
-        return ' '.join(c['detail'] for c in rep['checks'] if c['status'] != 'VERIFIED')
-
-    def test_single_operator_lab_release_verifies_with_reduced_assurance(self):
-        rel = self.authorize()
-        self.assertTrue(rel.startswith('approved/LAB-RELEASE-'))
-        self.assertEqual(os.stat(os.path.join(self.store, rel)).st_mode & 0o777, 0o444)
-        rep = self.v(rel)
-        self.assertEqual(rep['verdict'], 'VERIFIED', rep['checks'])
-        self.assertEqual(rep['assurance'], {'required': 'FACTORY_LAB', 'achieved': 'FACTORY_LAB', 'reduced': True,
-                                            'allowed_modes': ['FACTORY']})
-        self.assertEqual(rep['execution_safety'], 'NOT_VERIFIED', 'an artifact verdict is never execution safety')
-        rec = common.read_json(os.path.join(self.store, rel))
-        self.assertEqual((rec['operator'], rec['allowed_modes'], rec['cluster']['kube_system_uid']), ('operator.alice', ['FACTORY'], UID))
-        self.assertNotIn('independent_rebuild', json.dumps(rec), 'no fabricated second party')
-
-    def test_qualify_and_production_keep_the_independent_rebuild_go(self):
-        rel = self.authorize()
-        for rep in (rp.verify(self.cp, self.store, rel, self.bd, environment=self.env, now=NOW),          # default profile
-                    self.v(rel, assurance=rp.ASSURANCE_INDEPENDENT)):
-            self.assertEqual(rep['verdict'], 'FAILED')
-            self.assertIn('never satisfies INDEPENDENT_REBUILD', self.why(rep))
-        aroot, grel = self.fx.approval(self.cp, self.rec)          # the unchanged second-party GO
-        for prof in rp.ASSURANCE_PROFILES:
-            rep = rp.verify(self.cp, aroot, grel, self.bd, environment=self.env, assurance=prof, now=NOW)
-            self.assertEqual((rep['verdict'], rep['assurance']['achieved'], rep['assurance']['reduced']),
-                             ('VERIFIED', 'INDEPENDENT_REBUILD', False), prof)
-        # the GO rule itself is unchanged: approver == preparer is still refused
-        aroot, grel = self.fx.approval(self.cp, self.rec, edit=lambda g: g.update(approved_by='release-engineer'))
-        self.assertEqual(rp.verify(self.cp, aroot, grel, self.bd, now=NOW)['verdict'], 'FAILED')
-
-    def test_integrity_checks_still_run_under_factory_lab(self):
-        rel = self.authorize()
-        bad = self.fx.install(alter='arena-gate')
-        rep = self.v(rel, bd=bad)
-        self.assertEqual(rep['verdict'], 'FAILED')
-        self.assertIn('arena-gate', self.why(rep))
-        rep = rp.verify(self.cp, self.store, rel, None, environment=self.env, assurance=rp.ASSURANCE_FACTORY_LAB, now=NOW)
-        self.assertEqual(rep['verdict'], 'NOT_VERIFIED', 'no installed binaries -> not verified')
-
-    def test_fail_closed_lab_records(self):
-        cases = {
-            'second party asserted': (lambda r: r.update(independent_rebuild={'built_by': 'someone'}), 'must not assert a second party'),
-            'approver field': (lambda r: r.update(approved_by='bob'), 'must not assert a second party'),
-            'qualify mode': (lambda r: r.update(allowed_modes=['FACTORY', 'QUALIFY']), 'allowed_modes'),
-            'no ack': (lambda r: r.update(reduced_assurance_acknowledgment='ok'), 'acknowledgement'),
-            'not human': (lambda r: r.update(operator_is_human=False), 'human operator'),
-            'expired': (lambda r: r.update(expires_at=ISO(NOW - 1)), 'outside the validity'),
-            'inverted': (lambda r: r.update(authorized_at=ISO(NOW - 10), expires_at=ISO(NOW - 20)), 'expires_at must be after'),
-            'not yet': (lambda r: r.update(authorized_at=ISO(NOW + 10), expires_at=ISO(NOW + 20)), 'outside the validity'),
-            'other cluster': (lambda r: r['cluster'].update(kube_system_uid='x'), 'the lab authorization names'),
-            'other binaries': (lambda r: r['release']['binaries'].update({'arena-gate': '0' * 64}), 'binary hashes'),
-            'other candidate': (lambda r: r['release'].update(candidate_sha256='0' * 64), 'names release'),
-            'bad time': (lambda r: r.update(expires_at='tomorrow'), 'validity period'),
-        }
-        for label, (edit, msg) in cases.items():
-            rep = self.v(self.lab_record(edit))
-            self.assertEqual(rep['verdict'], 'FAILED', label)
-            self.assertIn(msg, self.why(rep), label)
-        rep = self.v(self.lab_record(), environment=None)
-        self.assertIn('no stamped environment record', self.why(rep))
-        rep = self.v(self.lab_record(), environment={'context': 'kind-odys-factory', 'cluster': {'uid': UID}})
-        self.assertIn('no stamped environment record', self.why(rep), 'an unstamped environment is not evidence')
-        rep = self.v(self.lab_record(mode=0o644))
-        self.assertIn('writable', self.why(rep))
-        rep = self.v(self.lab_record(), assurance='WHATEVER')
-        self.assertEqual(rep['verdict'], 'FAILED')
-
-    def test_draft_never_verifies_and_authorize_refuses_bad_input(self):
-        draft = rp.lab_draft(self.cp, self.env)
-        self.assertTrue(rp._unfilled()(draft))
-        rel = self.lab_record(lambda r: r.update(rp.lab_draft(self.cp, self.env)))
-        self.assertIn('draft placeholders', self.why(self.v(rel)))
-        for kw, msg in (({'acknowledgment': 'yes'}, 'acknowledgement'), ({'expires_at': ISO(NOW - 5)}, 'expires_at'),
-                        ({'environment': env(uid='')}, 'kube-system uid')):
-            with self.assertRaises(rp.ProofRefused) as e:
-                self.authorize(**kw)
-            self.assertIn(msg, str(e.exception))
-
-    def test_gate_a_never_takes_a_lab_release(self):
-        rel = self.authorize()
-        release = {'candidate_path': self.cp, 'approved_root': self.store, 'approval_rel': rel, 'bin_dir': self.bd,
-                   'assurance': rp.ASSURANCE_FACTORY_LAB}
-        b = guard_config.derive(release, None, self.env, None, 'gate_a', 'arena-x', 'exp', 'step')
-        self.assertEqual(b['verdict'], 'FAILED')
-        self.assertTrue(any('Gate-A is QUALIFY research' in r for r in b['reasons']), b['reasons'])
-        b = guard_config.derive(dict(release, assurance=rp.ASSURANCE_INDEPENDENT), None, self.env, None, 'episode', 'arena-x', 'e', 's')
-        self.assertTrue(any('never satisfies INDEPENDENT_REBUILD' in r for r in b['reasons']), 'default route refuses a lab record')
-
-    def test_cli_lab_authorize_and_verify(self):
-        ep = os.path.join(self.tmp.name, 'env.json')
-        with open(ep, 'w') as f:
-            json.dump(self.env, f)
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            rc = rp.main(['lab-authorize', self.cp, '--environment', ep, '--store', self.store, '--operator', 'op',
-                          '--expires-at', ISO(time.time() + 3600), '--acknowledge', rp.LAB_ACK, '--i-am-the-human-operator'])
-        self.assertEqual(rc, 0, out.getvalue())
-        rel = json.loads(out.getvalue())['authorized']
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(rp.main(['verify', self.cp, '--approved-root', self.store, '--approval', rel, '--bin-dir', self.bd,
-                                      '--assurance', 'FACTORY_LAB', '--environment', ep]), 0)
-            self.assertEqual(rp.main(['verify', self.cp, '--approved-root', self.store, '--approval', rel, '--bin-dir', self.bd,
-                                      '--environment', ep]), 3, 'default assurance refuses the lab record')
-
-
-# ================================================================ P1 at the execution boundary (prepared guarded plans)
-class BoundaryAssuranceTests(tp3.P3Fixture):
-    def lab_release(self):
-        rel = rp.lab_authorize(self.release['candidate_path'], self.e, 'operator.alice', rp.LAB_ACK,
-                               ISO(time.time() + 3600), self.release['approved_root'])
-        return dict(self.release, approval_rel=rel, assurance=rp.ASSURANCE_FACTORY_LAB)
-
-    def test_lab_release_prepares_and_verifies_only_under_its_own_profile(self):
-        lab = self.lab_release()
-        plan = self.prep('lab', release=lab)
-        self.assertEqual(plan['status'], 'PREPARED', plan.get('reasons'))
-        self.assertEqual(plan['release']['assurance'], {'required': 'FACTORY_LAB', 'achieved': 'FACTORY_LAB', 'reduced': True,
-                                                        'allowed_modes': ['FACTORY']})
-        self.assertEqual(self.boundary(plan, release=lab)['verdict'], 'VERIFIED', self.boundary(plan, release=lab)['checks'])
-        no_profile = {k: v for k, v in lab.items() if k != 'assurance'}
-        self.assertEqual(self.failed(self.boundary(plan, release=no_profile)), {'release', 'release_assurance', 'guard_config_and_policy'})
-
-    def test_default_plan_never_accepts_a_downgraded_profile(self):
-        plan = self.prep('go')
-        self.assertEqual(plan['status'], 'PREPARED', plan.get('reasons'))
-        self.assertEqual(plan['release']['assurance']['achieved'], 'INDEPENDENT_REBUILD')
-        self.assertEqual(self.boundary(plan)['verdict'], 'VERIFIED')
-        self.assertEqual(self.failed(self.boundary(plan, release=dict(self.release, assurance=rp.ASSURANCE_FACTORY_LAB))),
-                         {'release_assurance'}, 'a plan prepared under INDEPENDENT_REBUILD is not run under FACTORY_LAB')
-        self.assertEqual(self.failed(self.boundary(plan, release=self.lab_release())), {'release_assurance'})
-
-    def test_default_route_refuses_to_prepare_with_a_lab_record(self):
-        lab = self.lab_release()
-        plan = self.prep('x', release={k: v for k, v in lab.items() if k != 'assurance'})
-        self.assertEqual(plan['status'], 'REFUSED')
-        self.assertIn('never satisfies INDEPENDENT_REBUILD', ' '.join(plan['reasons']))
-
-
-# ================================================================ P2 / P3 lab environment
 class FakeWorld:
     """A fake docker + kind + kubectl host. Commands mutate this state the way the real tools would."""
 
@@ -319,147 +134,15 @@ class FakeWorld:
 
 
 class LabEnvTests(unittest.TestCase):
+    """The host check, the inotify floor, the ledger chain and the pinned kind configuration of lab_env (the LAB-SCOPE
+    lab that used them is gone: a cluster is one `odys up` created, test_v2_local_env)."""
+
     def setUp(self):
         self.root = tempfile.mkdtemp()
-        self.store = os.path.join(self.root, 'store')
-        os.makedirs(os.path.join(self.store, 'approved'))
         self.w = FakeWorld(self.root)
 
     def tearDown(self):
-        for d, _, fs in os.walk(self.root):
-            for f in fs:
-                p = os.path.join(d, f)
-                if not os.path.islink(p):
-                    os.chmod(p, 0o644)
         shutil.rmtree(self.root, ignore_errors=True)
-
-    def scope(self, actions=lab_env.ACTIONS, edit=None, mode=0o444, name='approved/SCOPE.json'):
-        s = lab_env.scope_draft('odys-factory', DIGEST)
-        s.update(operator='operator.alice', operator_is_human=True, approved_at=ISO(time.time() - 60),
-                 expires_at=ISO(time.time() + 3600), disposable_host_acknowledged=True, allowed_actions=list(actions))
-        if edit:
-            edit(s)
-        p = os.path.join(self.store, name)
-        if os.path.exists(p):
-            os.chmod(p, 0o644)
-            os.remove(p)
-        with open(p, 'w') as f:
-            json.dump(s, f)
-        os.chmod(p, mode)
-        return name
-
-    def lab(self, **kw):
-        return lab_env.Lab(self.store, lab_env.load_scope(self.store, self.scope(**kw)), sh=self.w, proc=self.w.proc)
-
-    def creates(self):
-        return [c for c in self.w.calls if c[:3] == ['kind', 'create', 'cluster']]
-
-    def test_scope_is_human_readonly_current_and_complete(self):
-        self.assertTrue(lab_env._unfilled()(lab_env.scope_draft('odys-factory', DIGEST)), 'the draft is unfilled')
-        with self.assertRaises(lab_env.LabRefused):
-            lab_env.load_scope(self.store, self.scope(edit=lambda s: s.update(lab_env.scope_draft('odys-factory', DIGEST))))
-        for edit, msg in ((lambda s: s.update(expires_at=ISO(time.time() - 1)), 'validity'),
-                          (lambda s: s.update(disposable_host_acknowledged=False), 'disposable'),
-                          (lambda s: s['cluster'].update(context='gke_prod'), 'kind-<name>'),
-                          (lambda s: s['cluster'].update(node_image='kindest/node:latest'), 'node_image'),
-                          (lambda s: s.update(allowed_actions=['create_cluster', 'delete_everything']), 'allowed_actions'),
-                          (lambda s: s['runtime_image'].update(digest='latest'), 'runtime_image')):
-            with self.assertRaises(lab_env.LabRefused) as e:
-                lab_env.load_scope(self.store, self.scope(edit=edit))
-            self.assertIn(msg, str(e.exception))
-        with self.assertRaises(lab_env.LabRefused) as e:
-            lab_env.load_scope(self.store, self.scope(mode=0o644))
-        self.assertIn('0444', str(e.exception))
-
-    def test_create_when_absent_then_idempotent(self):
-        lab = self.lab()
-        p = lab.plan()
-        self.assertEqual((p['state'], p['status']), ('ABSENT', 'OK'))
-        r = lab.apply()
-        self.assertEqual(r['steps_done'], ['create_cluster', 'load_image', 'observability'])
-        self.assertEqual(r['verify']['status'], 'VERIFIED', r['verify']['checks'])
-        self.assertEqual(len(self.creates()), 1)
-        led = lab.ledger.state()
-        self.assertEqual((led['uid'], led['torn_down']), (self.w.uid, False))
-        self.assertTrue(all('localhost/arena-runtime@' + DIGEST in s for s in self.w.images.values()))
-        # second run: nothing is re-created or re-loaded
-        n_load = sum(1 for c in self.w.calls if c[:3] == ['kind', 'load', 'docker-image'])
-        r2 = self.lab().apply()
-        self.assertEqual(r2['steps_done'], ['observability'], 'apply -k is idempotent; create / load are skipped')
-        self.assertEqual(len(self.creates()), 1)
-        self.assertEqual(sum(1 for c in self.w.calls if c[:3] == ['kind', 'load', 'docker-image']), n_load)
-        self.assertTrue(lab.ledger.chain_ok())
-        kinds = [json.loads(l)['kind'] for l in _rd(lab.ledger.events_path).splitlines()]
-        self.assertIn('CREATE_CLUSTER', kinds)
-        self.assertIn('CLUSTER_RECORDED', kinds)
-        # every kubectl call names the lab context explicitly
-        self.assertTrue(all(c[1:3] == ['--context', 'kind-odys-factory'] for c in self.w.calls if c[0] == 'kubectl' and c[1] != 'config'))
-
-    def test_unknown_or_foreign_clusters_are_never_modified(self):
-        self.w.clusters['odys-factory'] = True       # exists, but this tool has no ledger for it
-        self.w.uid = 'someone-elses'
-        p = self.lab().plan()
-        self.assertEqual((p['state'], p['status']), ('UNKNOWN_CLUSTER', 'REFUSED'))
-        with self.assertRaises(lab_env.LabRefused):
-            self.lab().apply()
-        with self.assertRaises(lab_env.LabRefused):
-            self.lab().teardown()
-        self.assertFalse([c for c in self.w.calls if c[:2] in (['kind', 'create'], ['kind', 'delete'], ['kind', 'load'])])
-        # a managed cluster whose UID changed (re-created behind our back) is unknown too
-        self.w.clusters.clear()
-        lab = self.lab()
-        lab.apply()
-        self.w.uid = 'replaced'
-        self.assertEqual(self.lab().plan()['state'], 'UNKNOWN_CLUSTER')
-        # a non-loopback API server is never addressed
-        self.w.uid = lab.ledger.state()['uid']
-        self.w.server = 'https://34.1.2.3:443'
-        self.assertEqual(self.lab().plan()['state'], 'UNKNOWN_CLUSTER')
-        # orphan kind containers without a cluster
-        self.w.clusters.clear()
-        self.w.orphans = ['odys-factory-worker']
-        self.assertEqual(self.lab().plan()['state'], 'ORPHAN_CONTAINERS')
-
-    def test_scope_limits_actions(self):
-        p = self.lab(actions=('load_image', 'observability')).plan()
-        self.assertEqual(p['status'], 'REFUSED')
-        self.assertEqual([s['step'] for s in p['refused']], ['create_cluster'])
-        with self.assertRaises(lab_env.LabRefused):
-            self.lab(actions=('load_image', 'observability')).apply()
-        self.assertFalse(self.creates())
-
-    def test_missing_local_image_refuses_load(self):
-        self.w.local = {}
-        with self.assertRaises(lab_env.LabRefused) as e:
-            self.lab().apply()
-        self.assertIn('image-build', str(e.exception))
-
-    def test_teardown_guards(self):
-        self.lab().apply()
-        self.w.namespaces = ['arena-ep-abc']
-        with self.assertRaises(lab_env.LabRefused) as e:
-            self.lab().teardown()
-        self.assertIn('experiment namespaces', str(e.exception))
-        self.w.namespaces = []
-        lock = os.path.join(self.store, 'WRITER.lock')
-        fd = open(lock, 'a')
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        try:
-            with self.assertRaises(lab_env.LabRefused) as e:
-                self.lab().teardown()
-            self.assertIn('WRITER.lock', str(e.exception))
-        finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-            fd.close()
-        with self.assertRaises(lab_env.LabRefused):
-            self.lab(actions=('create_cluster',)).teardown()
-        r = self.lab().teardown()
-        self.assertEqual(r['status'], 'DELETED')
-        self.assertNotIn('odys-factory', self.w.clusters)
-        self.assertTrue(self.lab().ledger.state()['torn_down'])
-        self.assertEqual(self.lab().teardown()['status'], 'ALREADY_ABSENT')
-        # after teardown a fresh cluster may be created again (ledger marks the old one torn down)
-        self.assertEqual(self.lab().plan()['state'], 'ABSENT')
 
     def test_host_check_and_inotify_raise_only(self):
         h = lab_env.host_check(self.w, self.root, self.w.proc)
@@ -467,35 +150,33 @@ class LabEnvTests(unittest.TestCase):
         self.assertEqual(st['fs.inotify.max_user_instances'], 'BELOW_FLOOR')
         self.assertEqual(st['pid_namespace'], 'PASS')
         self.assertEqual(h['status'], 'ACTION_NEEDED')
-        self.w.clusters.clear()
-        p = self.lab(actions=('create_cluster', 'load_image', 'observability')).plan(host_inotify=True)
-        self.assertEqual([s['step'] for s in p['refused']], ['host_inotify'], 'inotify needs its own scope action')
-        lab = self.lab()
-        out = lab_env.apply_inotify(self.w, lab.ledger, self.w.proc)
+        ledger = lab_env.Ledger(self.root, 'odys-factory')
+        out = lab_env.apply_inotify(self.w, ledger, self.w.proc)
         self.assertTrue(all(v['verified'] for v in out.values()))
         self.assertIn('fs.inotify.max_user_instances = 1024', self.w.persisted)
-        priv = [json.loads(l) for l in _rd(lab.ledger.events_path).splitlines() if json.loads(l)['kind'] == 'PRIVILEGED']
+        priv = [json.loads(x) for x in _rd(ledger.events_path).splitlines() if json.loads(x)['kind'] == 'PRIVILEGED']
         self.assertEqual(len(priv), 3, 'two sysctl writes and one persisted file are recorded as privileged')
         # never lowers: a value above the floor is untouched
         with open(os.path.join(self.w.proc, 'sys', 'fs', 'inotify', 'max_user_watches'), 'w') as f:
             f.write('9999999\n')
         n = len(self.w.calls)
-        out = lab_env.apply_inotify(self.w, lab.ledger, self.w.proc)
+        out = lab_env.apply_inotify(self.w, ledger, self.w.proc)
         self.assertEqual(out['fs.inotify.max_user_watches'], {'before': 9999999, 'after': 9999999, 'changed': False})
         self.assertEqual(len(self.w.calls), n, 'no sudo call when already at or above the floor')
         self.assertEqual(lab_env.host_check(self.w, self.root, self.w.proc)['status'], 'READY')
 
     def test_ledger_tamper_is_detected(self):
-        lab = self.lab()
-        lab.apply()
-        lines = _rd(lab.ledger.events_path).splitlines()
+        ledger = lab_env.Ledger(self.root, 'odys-factory')
+        ledger.event('CREATE', rc=0)
+        ledger.event('VERIFY', rc=0)
+        self.assertTrue(ledger.chain_ok())
+        lines = _rd(ledger.events_path).splitlines()
         ev = json.loads(lines[0])
-        ev['rc'] = 0 if ev.get('rc') else 1
+        ev['rc'] = 1
         lines[0] = json.dumps(ev, sort_keys=True)
-        with open(lab.ledger.events_path, 'w') as f:
+        with open(ledger.events_path, 'w') as f:
             f.write('\n'.join(lines) + '\n')
-        self.assertFalse(lab.ledger.chain_ok())
-        self.assertEqual({c['id']: c['status'] for c in lab.verify()['checks']}['ledger_chain'], 'FAIL')
+        self.assertFalse(ledger.chain_ok())
 
     def test_kind_config_is_the_pinned_one_renamed(self):
         cfg = lab_env.kind_config('odys-factory')
@@ -510,15 +191,15 @@ class CampaignPrepTests(tc.Fixture):
         return {'campaign_id': 'lab-001', 'store': self.store, 'environment': self.env_path, 'profile': 'small-sparse',
                 'policy': self.policy_path, 'kubectl': '/usr/local/bin/kubectl', 'prometheus_url': 'http://127.0.0.1:19092',
                 'release': {'candidate': self.cand, 'approval_rel': 'approved/LAB.json', 'bin_dir': self.root,
-                            'assurance': rp.ASSURANCE_FACTORY_LAB}}
+                            'assurance': 'FACTORY_LAB'}}
 
     def test_catalogue_has_nine_families_and_three_compounds(self):
         cat = cm.catalogue('lab-001', self.e)
         self.assertEqual(sorted(k for k, e in cat.items() if e['kind'] == 'family'), ['f0%d' % i for i in range(1, 10)])
         self.assertEqual(sorted(e['compound'] for e in cat.values() if e['kind'] == 'compound'), ['DC-1', 'IC-1', 'QW-1'])
         blocked = sorted(k for k, e in cat.items() if e['blocked'])
-        self.assertEqual(blocked, ['dc-1', 'f02', 'f04'], 'F02, F04 and the compound containing F02 stay BLOCKED')
-        self.assertTrue(any('F-PG-LOCK-CONTENTION' in b for b in cat['f04']['blocked']))
+        self.assertEqual(blocked, ['dc-1', 'f02'], 'F02 and the compound containing F02 stay BLOCKED in a campaign')
+        self.assertEqual(cat['f04']['blocked'], [], 'F04 runs as the bounded-lock lane: no lift to verify')
         self.assertTrue(any('provider opt-in' in c for c in cat['f07']['conditions']))
         self.assertTrue(any('bad_deploy' in c for c in cat['ic-1']['conditions']))
         self.assertEqual((cat['dc-1']['scenario'], cat['ic-1']['scenario'], cat['qw-1']['scenario']), ('E4', 'E3', 'E4'))
@@ -602,39 +283,6 @@ class DefectTests(unittest.TestCase):
         std = _rd(os.path.join(REPO, 'arena/Dockerfile'))
         self.assertEqual(std[std.index('FROM scratch'):], src[src.index('FROM scratch'):], 'identical final stage')
 
-    def test_d5_portable_check_go_test_has_an_explicit_package_bound(self):
-        # episodeharness takes ~576-600 s on 6 CPUs; go's implicit 10m default panicked it with every test passing.
-        sh = _rd(os.path.join(REPO, 'tools/build/portable-check.sh'))
-        line = [l.strip() for l in sh.splitlines() if 'go test -count=1 -json -timeout' in l and not l.lstrip().startswith('#')]
-        self.assertEqual(len(line), 1)
-        self.assertTrue(line[0].startswith('gorun 3600 "go test -count=1 -json -timeout 30m '), line)
-        self.assertIn('step go-test do_gotest', sh.splitlines())
-        self.assertLess(30 * 60, 3600, 'the package bound stays inside the outer container bound')
-
-    def test_d6_portable_check_summary_and_buildinfo_are_what_candidate_reads(self):
-        # Before D6 the script wrote untimestamped "BINARY ..." lines (rp._summary found none) and ran
-        # `go version -m /out/<a|b>/<bin>`, whose first line differs between the two builds (buildinfo "differs").
-        import hashlib
-        import subprocess
-        sh = _rd(os.path.join(REPO, 'tools/build/portable-check.sh'))
-        log_fn = [l for l in sh.splitlines() if l.startswith('log() {')]
-        emit = [l.strip() for l in sh.splitlines() if l.strip().startswith('log "REPRODUCIBLE=YES"')]
-        self.assertEqual((len(log_fn), len(emit)), (1, 1))
-        self.assertIn('(cd /out/$0 && go version -m $b) > /out/$0/$b.buildinfo', sh)
-        self.assertNotIn('go version -m /out/$0/$b', sh)
-        names = sorted(rp.V2_EXECUTABLES)
-        with tempfile.TemporaryDirectory() as work:
-            with open(os.path.join(work, 'go-release-a.log'), 'w') as f:
-                f.write(''.join('%s  %s\n' % (hashlib.sha256(n.encode()).hexdigest(), n) for n in names))
-            head = ('log "PORTABLE_CHECK rev=%s expected_tree=%s host=Linux x86_64 cpus=6 mem=12g image=golang@sha256:%s"\n'
-                    % ('1' * 40, '2' * 40, '3' * 64))
-            steps = ''.join('log "STEP %s rc=0"\n' % s for s in rp.REQUIRED_STEPS)
-            script = 'work=%s\n%s\n%s%s%s\nlog "PORTABLE_CHECK=PASS"\n' % (work, log_fn[0], head, steps, emit[0])
-            subprocess.run(['bash', '-c', script], check=True, stdout=subprocess.DEVNULL)
-            sm = rp._summary(work)
-        self.assertEqual(sorted(sm['binaries']), names)
-        self.assertEqual(sm['binaries'][names[0]], hashlib.sha256(names[0].encode()).hexdigest())
-
     def test_d7_metrics_capability_is_the_configured_scrape_job_before_any_world(self):
         from v2 import admission, discovery
         from unittest import mock
@@ -675,18 +323,15 @@ class DefectTests(unittest.TestCase):
         with mock.patch('urllib.request.urlopen', broken):
             self.assertIsNone(discovery.probe_prometheus('http://127.0.0.1:9')['scrape_jobs'], 'unknown, never configured')
 
-    def test_d3_runbook_build_passes_the_revision(self):
-        rb = _rd(os.path.join(REPO, 'docs/factory-v2/FACTORY-INTEL-MAC-RUNBOOK.md'))
-        for line in rb.splitlines():
-            if line.startswith('docker build') and 'arena/Dockerfile' in line:
-                self.assertIn('--build-arg ARENA_REVISION=', line)
-
     def test_d4_help_lists_every_verb(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
             cli.main(['--help'])
-        for verb in ('setup', 'release', 'store', 'topology', 'campaign', 'factory-episode', 'doctor', 'discover'):
+        for verb in ('setup', 'store', 'topology', 'factory', 'factory-episode', 'doctor', 'discover'):
             self.assertIn(verb, out.getvalue())
+        for gone in ('release', 'campaign'):
+            self.assertNotIn('{%s,' % gone, out.getvalue())
+            self.assertNotIn(',%s,' % gone, out.getvalue())
 
 
 if __name__ == '__main__':

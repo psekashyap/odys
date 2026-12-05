@@ -16,7 +16,7 @@ FACTORY = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 sys.path.insert(0, FACTORY)
 
-from v2 import admission, campaign as cm, common, factory_episode as fe, planner as pl  # noqa: E402
+from v2 import admission, campaign as cm, common, planner as pl  # noqa: E402
 from v2.rules import f02_bootstrap as B, f02_lane as L, f02_mta1 as F02, f02_path_b as P, lift  # noqa: E402
 
 UID = '5e5e0005-0000-4000-8000-000000000001'
@@ -168,12 +168,6 @@ class TestInertUntilAdopted(Lab):
         other = put(self.d + '/edited.py', '# edited\n')
         self.assertTrue(any('not the reviewed bytes' in x for x in L.activation(self.approved, module_path=other)))
 
-    def test_admission_keeps_the_f02_mta1_path_until_the_lane_is_adopted(self):
-        adopt(self.d, lane=False)
-        step = {'step_id': 'a', 'family': 'F02'}
-        cs = admission.check_held_family(step, {'F02': []}, None, {'F02': {'store': self.d}}, self.approved)
-        self.assertIn('a.F02-MTA-1.inputs', [c['check'] for c in cs], 'unchanged: the lane inputs are not F02-MTA-1 inputs')
-
     def test_hooks_are_inert_without_adoption(self):
         p = self.plan(options=False)
         with self.assertRaises(L.LaneRunRefused):
@@ -306,20 +300,6 @@ class TestBoundedSequentialLane(Lab):
 
 
 class TestHooks(Lab):
-    def test_campaign_scope_allows_only_the_launchable_lane_spec(self):
-        env = {'cluster': {'uid': UID}}
-        self.assertEqual(cm.episode_readiness('F02', self.spec(), self.d, env), 'SAFETY_BLOCKED')
-        self.full()
-        self.assertEqual(cm.episode_readiness('F02', self.spec(), self.d, env), cm.F02_LANE_READINESS)
-        self.assertEqual(cm.episode_readiness('F02', self.spec(), None, env), 'SAFETY_BLOCKED', 'no store: unchanged')
-        two = self.spec(steps=[self.spec()['steps'][0], {'step_id': 'b', 'family': 'F01'}])
-        self.assertEqual(cm.episode_readiness('F02', two, self.d, env), 'SAFETY_BLOCKED', 'DC-1 stays blocked')
-        self.assertEqual(cm.episode_readiness('F04', self.spec(), self.d, env), 'SAFETY_BLOCKED')
-        self.assertEqual(cm.READINESS['F02'], 'SAFETY_BLOCKED', 'the table itself is unchanged')
-        p = self.plan()
-        L.begin(self.d, self.approved, self.spec(), p, env)
-        self.assertEqual(cm.episode_readiness('F02', self.spec(2), self.d, env), 'SAFETY_BLOCKED', 'sequential: an open launch blocks')
-
     def test_planner_binds_the_l1_prediction_into_the_spec(self):
         adopt(self.d)
         sel = {'schema': pl.SCHEMA, 'family': 'F02', 'campaign_id': 'odys-factory/5e5e0005/F02V8', 'key': 'f02v8.5', 'seed': 77,
@@ -333,54 +313,6 @@ class TestHooks(Lab):
         tp = spec['steps'][0]['target']['traffic_prediction']
         self.assertEqual((tp['internal_peak_rps'], tp['provenance']), (48.8, 'ESTIMATE'))
         self.assertEqual(L.prediction(spec)['slots'][0]['stages']['E2']['internal']['predicted'], 48.8)
-
-    def test_factory_episode_run_brackets_the_episode_with_launch_and_close(self):
-        calls, saved = [], {}
-
-        class Run:
-            def __init__(self, *a, **k):
-                pass
-
-            def execute(self, env, adm):
-                calls.append('execute')
-                return {'outcome': 'COMPLETE'}
-
-        plan = {'expected_episode': {'episode_id': 'ep-x'}, 'run_dir': self.d + '/runs/ep-x', 'experiment': {'files': {}}}
-        pp = put(self.d + '/runs/ep-x/PLAN.json', json.dumps(plan))
-        patches = {'node_image_problems': lambda k, imgs: [], 'required_node_images': lambda p: [],
-                   'authorize_runner': lambda *a, **k: calls.append('GO')}
-        mods = {(fe, k): v for k, v in patches.items()}
-        mods[(fe.admission, 'admit')] = lambda *a, **k: (saved.update(fi=k.get('family_inputs')), {
-            'mode_decision': {'execution_admission': 'ADMISSIBLE'}})[1]
-        # the pre-GO lifecycle projection (F04-LIVE-2026-11-13-BLOCKED fix) is stubbed like admit above
-        mods[(fe.admission, 'lifecycle_projection')] = lambda *a, **k: ({}, {'execution_admission': 'ADMISSIBLE', 'blocking_causes': []})
-        mods[(fe.f02_lane, 'begin')] = lambda *a: (calls.append('LAUNCH'), {'episode_id': 'ep-x'})[1]
-        mods[(fe.f02_lane, 'close')] = lambda store, ap, ep, rd, path=None: calls.append('CLOSE %s %s' % (ep, rd == plan['run_dir']))
-        mods[(fe.lifecycle, 'Run')] = Run
-        mods[(fe.arena_episode, 'GuardedArenaBackend')] = lambda *a, **k: None
-        mods[(fe.arena_episode, 'verdict_for')] = lambda e: None
-        old = {k: getattr(*k) for k in mods}
-        try:
-            for (m, n), v in mods.items():
-                setattr(m, n, v)
-            fe.run(self.d, {'cluster': {'uid': UID}}, {}, self.spec(), {}, {}, {}, pp, self.d + '/lc', kubectl=object(),
-                   preflight_fn=lambda *a: {'verdict': 'VERIFIED', 'checks': []})
-            self.assertEqual(calls, ['LAUNCH', 'GO', 'execute', 'CLOSE ep-x True'])
-            self.assertEqual(sorted(saved['fi']), ['F02'])
-            calls.clear()
-            setattr(fe.f02_lane, 'begin', lambda *a: (_ for _ in ()).throw(L.LaneRunRefused('sequential')))
-            with self.assertRaisesRegex(fe.FactoryEpisodeRefused, 'nothing started'):
-                fe.run(self.d, {'cluster': {'uid': UID}}, {}, self.spec(), {}, {}, {}, pp, self.d + '/lc2', kubectl=object(),
-                       preflight_fn=lambda *a: {'verdict': 'VERIFIED', 'checks': []})
-            self.assertEqual(calls, [], 'no GO when the lane refuses')
-            other = {'steps': [{'step_id': 'a', 'family': 'F01'}]}
-            fe.run(self.d, {'cluster': {'uid': UID}}, {}, other, {}, {}, {}, pp, self.d + '/lc3', kubectl=object(),
-                   preflight_fn=lambda *a: {'verdict': 'VERIFIED', 'checks': []})
-            self.assertEqual((calls, saved['fi']), (['GO', 'execute'], None), 'other families: no lane call, no family inputs')
-        finally:
-            for (m, n), v in old.items():
-                setattr(m, n, v)
-
 
 if __name__ == '__main__':
     unittest.main()

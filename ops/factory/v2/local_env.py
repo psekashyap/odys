@@ -357,7 +357,7 @@ def new_session(name, limits, now, ttl_h=SESSION_TTL_H, user=None, repo=lab_env.
         rec['allowed_actions'] = list(ACTIONS) + ['load_image']
         # still no approval: what it is valid for is a Factory episode admitted by factory_cli.local_lab_context, which
         # re-verifies this cluster, the build of this checkout and the safety policy before every episode
-        rec['not_valid_for'] = ['a human-approved Factory lab scope (lab_context)' if x == 'a Factory lab' else x for x in rec['not_valid_for']]
+        rec['not_valid_for'] = ['a Factory lab other than this cluster' if x == 'a Factory lab' else x for x in rec['not_valid_for']]
         rec['valid_for'] = ['FACTORY-route episodes on this owned local cluster, admitted by factory_cli.local_lab_context']
     return common.stamp(rec)
 
@@ -956,7 +956,7 @@ def status(home, name=DEFAULT_NAME, sh=None, now=None, lab_cls=LocalLab, system=
 
 FACTORY_RUNNER = 'factory_cli.run_family (child process)'
 FACTORY_CLI = os.path.join(lab_env.REPO, 'ops', 'factory', 'v2', 'cli.py')
-REMEDIATION = ('the remediation mode (--mode, --approve-high) is passed to the Factory child as $ODYS_MODE / $ODYS_APPROVE_HIGH '
+REMEDIATION = ('the remediation mode (--mode, --approve-high) is passed to the Factory child as $ODYS_REMEDIATION_MODE / $ODYS_APPROVE_HIGH '
                'for the remediation side; nothing here acts on it')
 
 
@@ -1015,10 +1015,60 @@ def hold_files(store):
     return [f for f in listed.split(':') if f and os.path.lexists(f)]
 
 
-def _launch_problem(home, store, name, now, session_sha=None):
+# Heavy work that must not share the host with an episode: the guard's memory floors and the host gate assume a quiet host
+# (the first live F01 episode lost 23 GiB of MemAvailable to a concurrent build). The same list `odys status` shows.
+HEAVY_WORK = ('go test', 'go build', 'go vet', 'npm ', 'vitest', 'playwright')
+
+
+def heavy_processes(ps=None):
+    """[args] of the heavy work running on this host (HEAVY_WORK), other than this process. A scan that cannot run is itself
+    reported, so the check fails closed."""
+    try:
+        out = ps() if ps else subprocess.run(['ps', '-eo', 'pid=,args='], capture_output=True, text=True, timeout=10, check=True).stdout
+    except (OSError, subprocess.SubprocessError) as e:
+        return ['(the process scan failed: %s)' % e]
+    busy = []
+    for line in out.splitlines():
+        pid, _, args = line.strip().partition(' ')
+        if pid != str(os.getpid()) and any(h in args for h in HEAVY_WORK):
+            busy.append(args.strip()[:100])
+    return busy
+
+
+def heavy_lock_held(path=None):
+    """True when another process holds the shared heavy lock (ODYS_HEAVY_LOCK, default ~/odys-work/.heavy.lock): `odys check`,
+    builds and the demo take it. A missing lock file is not held."""
+    path = path or os.environ.get('ODYS_HEAVY_LOCK') or os.path.expanduser('~/odys-work/.heavy.lock')
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def busy_host():
+    """'' or why the host is too busy for an episode: heavy work running (heavy_processes) or the heavy lock held."""
+    why = []
+    if heavy_lock_held():
+        why.append('another process holds the heavy lock (%s)' % (os.environ.get('ODYS_HEAVY_LOCK') or '~/odys-work/.heavy.lock'))
+    busy = heavy_processes()
+    if busy:
+        why.append('heavy work is running: %s' % '; '.join(busy[:3]))
+    return '; '.join(why)
+
+
+def _launch_problem(home, store, name, now, session_sha=None, busy=busy_host):
     """('' or why not, session record, world fit): may the next episode be launched now? Asked before the first one and again
     before every later one: the STOP latches (local and store), the host hold files, a session in force (and the same record as at the start), the
-    Factory topology, caps that hold the smallest world. The child then re-verifies the cluster and the store itself."""
+    Factory topology, caps that hold the smallest world, a host with no heavy work (busy_host). The child then re-verifies the
+    cluster and the store itself, and the host gate and the guard's memory floors hold during the episode."""
     from . import store as store_mod
     p = home_paths(home)
     for stop in (p['stop'], store_mod.paths(store)['stop']):
@@ -1042,6 +1092,9 @@ def _launch_problem(home, store, name, now, session_sha=None):
     fit = world_fit(rec['limits'])
     if not fit['fits']:
         return 'the session limits %s do not hold the smallest world (%s)' % (rec['limits'], fit), rec, fit
+    loaded = busy() if busy else ''
+    if loaded:
+        return 'the host is busy, nothing is launched: %s' % loaded, rec, fit
     return '', rec, fit
 
 
@@ -1142,7 +1195,7 @@ def prepare_images(home, store, name, scenarios, sh=None, log=None, build_home=N
 
 
 def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=None, mode='observe', approve_high=None,
-            prom_port=PROM_PORT_BASE, tools=None, runner=_launch, now=None, clock=None, prepare=prepare_images):
+            prom_port=PROM_PORT_BASE, tools=None, runner=_launch, now=None, clock=None, prepare=prepare_images, busy=busy_host):
     """`odys run S|--all` on one ODYS-owned Factory-topology cluster: each scenario through the Factory's own runner.
 
     Nothing here plans, admits or runs an episode, and no seed is taken here: each scenario is one child process,
@@ -1153,7 +1206,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
     STOP and verified cleanup, the seed reconciliation, the scorecard, the capacity calibration).
 
     Checked here before the first launch and again before every later one (_launch_problem): the STOP latches, a session in
-    force and unchanged, the topology, the caps. The cluster's writer lock is held throughout (`odys down` cannot remove the
+    force and unchanged, the topology, the caps, no heavy work on the host. The cluster's writer lock is held throughout (`odys down` cannot remove the
     cluster under an episode). A child succeeded only with its own record (_child_outcome). A scenario that is refused or
     not valid is reported and the next one is launched; an unclean or unknown cleanup, a STOP, a hold or an interruption ends
     the invocation."""
@@ -1170,7 +1223,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
         raise LocalRefused('--mode is auto or observe and --approve-high is auto (got %r, %r)' % (mode, approve_high), 64)
     p = home_paths(home)
     store = os.path.abspath(store)
-    why, rec, fit = _launch_problem(home, store, name, now)
+    why, rec, fit = _launch_problem(home, store, name, now, busy=busy)
     if why:
         raise LocalRefused(why)
     try:
@@ -1185,7 +1238,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
         prepared = prepare(home, store, name, scenarios) if not plan_only else {}
         for i, s in enumerate(scenarios):
             t = clock() if i else now                        # the first launch is the one just admitted
-            why = _launch_problem(home, store, name, t, session_sha)[0] if i else ''
+            why = _launch_problem(home, store, name, t, session_sha, busy=busy)[0] if i else ''
             if why:                                          # the boundary of this launch: admitted again, or nothing more
                 status, reason, left = 'REFUSED', why, scenarios[i:]
                 break

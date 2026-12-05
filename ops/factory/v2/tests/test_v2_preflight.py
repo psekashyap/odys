@@ -265,7 +265,7 @@ class WholePreflightAndRun(PFFixture):
         open(os.path.join(self.rd, 'state', 'RUNNER-LEDGER.jsonl'), 'w').close()
         self.assertEqual({c['id']: c for c in self.preflight()['checks']}['plan_unused']['status'], pf.REFUSED)
 
-    def run_fe(self, verdict, basis=None):
+    def run_fe(self, verdict):
         seen = {}
 
         class FakeRun:
@@ -285,8 +285,8 @@ class WholePreflightAndRun(PFFixture):
                 k.update(approved_root=self.root, store=self.root)
                 return orig(*a, **k)
             with mock.patch.object(fe.admission, 'admit', admit):
-                rec = fe.run(self.store, self.e, self.p, self.spec, self.authz(), self.release, self.policy, self.pp,
-                             os.path.join(self.root, 'lc'), kubectl=object(), preflight_fn=fake_pf, go_basis=basis)
+                rec = fe.run(self.store, self.e, self.p, self.spec, self.release, self.policy, self.pp,
+                             os.path.join(self.root, 'lc'), kubectl=object(), preflight_fn=fake_pf)
         return rec, seen
 
     def test_run_refuses_before_any_go_unless_every_check_is_verified(self):
@@ -300,17 +300,10 @@ class WholePreflightAndRun(PFFixture):
         self.assertEqual(rec['outcome'], 'COMPLETE')
         self.assertTrue(os.path.exists(self.go) and seen['lifecycle'])
 
-    def test_campaign_episodes_take_the_same_preflight_gate(self):
-        basis = rg.CampaignBasis.approval(self)
-        with self.assertRaisesRegex(fe.FactoryEpisodeRefused, 'execution preflight REFUSED'):
-            self.run_fe(pf.REFUSED, basis=basis)
-        self.assertFalse(os.path.lexists(self.go))
-
     def test_cli_is_reachable_and_read_only(self):
         with mock.patch.object(pf, 'run_preflight', return_value={'verdict': pf.REFUSED, 'checks': []}) as m:
             rc = fe.main(['preflight', '--store', self.store, '--environment', self.env_path(), '--policy', self.policy_path(),
-                          '--release-candidate', self.release['candidate_path'], '--release-approval', self.release['approval_rel'],
-                          '--bin-dir', self.release['bin_dir'], '--plan', self.pp])
+                          '--build-manifest', self.release['manifest_path'], '--bin-dir', self.release['bin_dir'], '--plan', self.pp])
         self.assertEqual(rc, 3)
         self.assertTrue(m.called)
 

@@ -12,7 +12,6 @@ import multiprocessing
 import os
 import subprocess
 import sys
-import tempfile
 import unittest
 import warnings
 from unittest import mock
@@ -309,7 +308,7 @@ class SeedStream(StreamBase):
     def test_12_independent_compound_regimes_find_keys_beyond_the_old_window(self):
         fake = Fake('IC-2v2', lambda i: 'bad', starts=(1, 100001), span=1200)
 
-        def judge(comp, rec, policy, store, host_, accept):
+        def judge(comp, rec, policy, store, host_, accept, screen=None):
             if rec.get('tag') == 'small_dense' and rec['seed'] in {s for s, i in fake.idx.items() if i == 100401}:
                 return True, 'eligible', {'services': 27, 'members': [], 'compound': dict(pl.COMPOUNDS[comp], key=comp)}
             return False, 'no two services of this world are structurally independent', None
@@ -336,10 +335,9 @@ class TwoPlansOneSeedAtTheRealGo(rg.GoFixture):
         _, plan2 = self.factory_plan('go-second')
         self.assertEqual(plan2['status'], 'PREPARED', plan2.get('reasons'))
         pp2 = self.plan_path(plan2)
-        a = self.authz(expires_at=rg.FUTURE)
-        self.assertEqual(self.authorize(a), self.go)
+        self.assertEqual(self.authorize(), self.go)
         with self.assertRaisesRegex(fe.FactoryEpisodeRefused, 'seed %d is already consumed by' % self.spec['seed']):
-            fe.authorize_runner(pp2, self.spec, self.e, a, self.adm(a), self.policy, self.store)
+            fe.authorize_runner(pp2, self.spec, self.e, self.adm(), self.policy, self.store)
         self.assertFalse(os.path.lexists(os.path.join(plan2['run_dir'], fe.OPERATOR_GO)))
         led = [json.loads(x) for x in open(os.path.join(self.store, 'seeds', 'CONSUMED.jsonl'))]
         self.assertEqual([x['seed'] for x in led], [self.spec['seed']], 'CONSUMED was written once, before the first GO')
@@ -347,56 +345,6 @@ class TwoPlansOneSeedAtTheRealGo(rg.GoFixture):
 
 
 # ---------------------------------------------------------------- revision r1 (independent review 1 findings)
-def _go_dir(root, camp, key, attempt):
-    return os.path.join(root, camp, 'episodes', key, 'a%d' % attempt, 'run')
-
-
-class R1RetryIsBounded(rg.CampaignBasis):
-    """MAJOR-1: the same-approval exception admits a consumed seed only for the same campaign directory and item key, below
-    the approval's max_attempts, while the approval is unexpired (real fe.authorize_runner)."""
-
-    test_verified_campaign_approval_writes_a_go_naming_it = None   # inherited fixture tests run in test_v2_runner_go
-    test_expired_mismatched_or_unhuman_campaign_approval_refuses = None
-
-    def plan_at(self, run_dir):
-        os.makedirs(os.path.dirname(run_dir), exist_ok=True)
-        _, p = self.factory_plan(os.path.basename(os.path.dirname(os.path.dirname(run_dir))) + os.path.basename(os.path.dirname(run_dir)),
-                                 run_dir=run_dir)
-        self.assertEqual(p['status'], 'PREPARED', p.get('reasons'))
-        return self.plan_path(p)
-
-    def go_at(self, pp, a, basis):
-        return fe.authorize_runner(pp, self.spec, self.e, a, self.adm(a), self.policy, self.store, basis=basis)
-
-    def test_r1_retry_needs_same_campaign_item_and_is_bounded_by_max_attempts(self):
-        a = self.authz(expires_at=rg.FUTURE)
-        one = self.approval()                       # max_attempts absent: 1
-        self.go_at(self.plan_at(_go_dir(self.root, 'campA', 'f06', 1)), a, one)
-        for name, rd, rx in (('another campaign directory', _go_dir(self.root, 'campB', 'f06', 2), 'same approval, campaign directory'),
-                             ('another item key', _go_dir(self.root, 'campA', 'f01', 2), 'same approval, campaign directory'),
-                             ('not a campaign run dir', os.path.join(self.root, 'loose', 'x', 'run'), 'already consumed'),
-                             ('same item, max_attempts 1 used', _go_dir(self.root, 'campA', 'f06', 2), 'max_attempts 1')):
-            with self.subTest(name):
-                with self.assertRaisesRegex(fe.FactoryEpisodeRefused, rx):
-                    self.go_at(self.plan_at(rd), a, one)
-                self.assertFalse(os.path.lexists(os.path.join(rd, fe.OPERATOR_GO)))
-        led = [json.loads(x) for x in open(os.path.join(self.store, 'seeds', 'CONSUMED.jsonl'))]
-        self.assertEqual(len([x for x in led if x['seed'] == self.spec['seed']]), 1, 'exactly one consumption')
-
-    def test_r1_retry_within_max_attempts_is_admitted_once_more_then_refused(self):
-        a = self.authz(expires_at=rg.FUTURE)
-        two = self.approval(max_attempts=2)
-        self.go_at(self.plan_at(_go_dir(self.root, 'campA', 'f06', 1)), a, two)
-        self.go_at(self.plan_at(_go_dir(self.root, 'campA', 'f06', 2)), a, two)
-        with self.assertRaisesRegex(fe.FactoryEpisodeRefused, 'max_attempts 2'):
-            self.go_at(self.plan_at(_go_dir(self.root, 'campA', 'f06', 3)), a, two)
-        with self.assertRaisesRegex(fe.FactoryEpisodeRefused, 'same approval, campaign directory'):
-            self.go_at(self.plan_at(_go_dir(self.root, 'campA', 'f06', 4)), a, self.approval(max_attempts=5))
-        doc = dict(json.load(open(two['approval_path'])), expires_at=rg.PAST)
-        with pl.seed_lock(self.store):
-            why = pl.seed_go_problems(self.store, self.spec['seed'], {'sha256': common.sha256_file(two['approval_path']), 'doc': doc},
-                                      _go_dir(self.root, 'campA', 'f06', 2))
-        self.assertIn('expired', ' '.join(why))
 
 
 def _no_space_open(real):
@@ -426,7 +374,7 @@ class R1MalformedRecordsRefuse(rg.GoFixture):
                 with pl.seed_lock(self.store):
                     self.assertIn('SEED_LEDGER_CORRUPT', ' '.join(pl.seed_go_problems(self.store, self.spec['seed'])))
                 with self.assertRaisesRegex(fe.FactoryEpisodeRefused, 'SEED_LEDGER_CORRUPT'):
-                    self.authorize(self.authz(expires_at=rg.FUTURE))
+                    self.authorize()
                 self.assertFalse(os.path.lexists(self.go))
                 with self.assertRaisesRegex(pl.PlannerRefused, 'SEED_LEDGER_CORRUPT'):
                     pl.consume_seed(self.store, 5, 'ep-5', 'x')
@@ -444,7 +392,7 @@ class R1MalformedRecordsRefuse(rg.GoFixture):
             with self.assertRaisesRegex(pl.PlannerRefused, 'STREAM_LOG_UNREADABLE'):
                 pl.consumed_seeds(self.store)
             with self.assertRaisesRegex(fe.FactoryEpisodeRefused, 'STREAM_LOG_UNREADABLE'):
-                self.authorize(self.authz(expires_at=rg.FUTURE))
+                self.authorize()
             self.assertEqual(pl.stream_report(self.store)[0]['status'], 'CORRUPT')
         finally:
             os.chmod(p, 0o600)
@@ -459,18 +407,17 @@ class R1MalformedRecordsRefuse(rg.GoFixture):
             self.assertIn('STREAM_LOG_CORRUPT', ' '.join(pl.seed_go_problems(self.store, 99)))
 
     def test_r4_go_file_failure_after_consumed_is_a_recorded_refusal(self):
-        a = self.authz(expires_at=rg.FUTURE)
-        adm = self.adm(a)
+        adm = self.adm()
         with mock.patch.object(fe.os, 'open', _no_space_open(fe.os.open)):
             with self.assertRaisesRegex(fe.FactoryEpisodeRefused, 'CONSUMED WITHOUT GO'):
-                self.authorize(a, adm=adm)
+                self.authorize(adm)
         self.assertFalse(os.path.lexists(self.go))
         self.assertEqual([x for x in os.listdir(self.plan['run_dir']) if x.startswith(fe.OPERATOR_GO)], [], 'no partial GO file')
         self.assertIn(self.spec['seed'], pl.consumed_seeds(self.store))
         self.assertEqual([x['seed'] for x in pl.ledger_consumed_without_go(self.store)], [self.spec['seed']],
                          'a ledger-only consumption (no stream reserved this seed) is listed')
         with self.assertRaisesRegex(fe.FactoryEpisodeRefused, 'already consumed'):
-            self.authorize(a, adm=adm)
+            self.authorize(adm)
 
 
 class R1Reconciliation(zf.Base):
@@ -482,7 +429,7 @@ class R1Reconciliation(zf.Base):
         valid = {'outcome': 'COMPLETE', 'cleanup': {'status': 'CLEAN'}, 'episode_result': {'result': 'VALID_EPISODE'}}
         rd = os.path.join(self.root, 'runs', 'ep-1')
 
-        def plan(lab, family, work, attempt, accept, log=None, provider_opt_in=None):
+        def plan(lab, family, work, attempt, accept, log=None, environment=None):
             os.makedirs(rd, exist_ok=True)
             return {'episode_id': 'ep-1', 'plan_sha256': 'p' * 64, 'plan_path': os.path.join(rd, 'PLAN.json'),
                     'preflight': {'verdict': 'VERIFIED', 'checks': []}, 'environment': {}, 'inputs': {'spec_sha256': 's', 'spec': 'x'},
@@ -494,11 +441,11 @@ class R1Reconciliation(zf.Base):
         logs = []
         lab = {'store': self.store, 'release': {}, 'policy': {}}
         card = {'result': 'VALID_EPISODE', 'fault_manifestation': 'OBSERVED', 'cleanup': 'CLEAN'}
-        with mock.patch.object(fc, 'plan_episode', plan), mock.patch.object(fc, 'lab_authority', lambda *a, **k: None), \
+        with mock.patch.object(fc, 'plan_episode', plan), \
                 mock.patch.object(fc.common, 'read_json', lambda p: {}), mock.patch.object(fc.fe, 'run', run), \
                 mock.patch.object(fc, 'scorecard', lambda p, r, w, **kw: card), \
                 mock.patch.object(fc, 'record_run_calibration', lambda *a, **k: None):
-            out = fc.run_family(lab, 'F01', ['odys'], True, 1, True, self.root, log=logs.append)
+            out = fc.run_family(lab, 'F01', 1, True, self.root, log=logs.append)
         at = out['attempts'][0]
         self.assertEqual(at['result'], 'VALID_EPISODE', 'the completed run is kept')
         self.assertTrue(at['seed_reconciliation'].startswith('PROBLEM: SEED_LEDGER_CORRUPT'), at.get('seed_reconciliation'))
@@ -564,63 +511,6 @@ class R1BoundedAndScoped(StreamBase):
             self.fail('nested seed_lock through a symlinked store path deadlocked')
         finally:
             os.unlink(link)
-
-
-class _Patches:
-    def __init__(self, mods):
-        self.mods, self.old = mods, {}
-
-    def __enter__(self):
-        for (m, n), v in self.mods.items():
-            self.old[(m, n)] = getattr(m, n)
-            setattr(m, n, v)
-
-    def __exit__(self, *a):
-        for (m, n), v in self.old.items():
-            setattr(m, n, v)
-
-
-class R1LaneLaunch(unittest.TestCase):
-    """10: an F02 seed refused at the GO never opens a lane launch; a GO refused after the launch closes it (fail closed)."""
-
-    def setUp(self):
-        self.d = tempfile.mkdtemp()
-
-    def run_f02(self, seed_consumed):
-        calls = []
-        if seed_consumed:
-            os.makedirs(os.path.join(self.d, 'seeds'))
-            with open(os.path.join(self.d, 'seeds', 'CONSUMED.jsonl'), 'w') as f:
-                f.write(json.dumps({'seed': 77, 'episode_id': 'ep-earlier'}) + '\n')
-        plan = {'expected_episode': {'episode_id': 'ep-x'}, 'run_dir': self.d + '/runs/ep-x', 'experiment': {'files': {}}}
-        os.makedirs(plan['run_dir'])
-        pp = os.path.join(plan['run_dir'], 'PLAN.json')
-        with open(pp, 'w') as f:
-            json.dump(plan, f)
-        spec = {'seed': 77, 'steps': [{'step_id': 'a', 'family': 'F02'}]}
-        mods = {(fe, 'node_image_problems'): lambda k, imgs: [], (fe, 'required_node_images'): lambda p: [],
-                (fe.admission, 'admit'): lambda *a, **k: {'mode_decision': {'execution_admission': 'ADMISSIBLE'}},
-                # the pre-GO lifecycle projection (F04-LIVE-2026-11-13-BLOCKED fix) is stubbed like admit
-                (fe.admission, 'lifecycle_projection'): lambda *a, **k: ({}, {'execution_admission': 'ADMISSIBLE', 'blocking_causes': []}),
-                (fe.f02_lane, 'admission_inputs'): lambda *a: {},
-                (fe.f02_lane, 'begin'): lambda *a: (calls.append('LAUNCH'), {'episode_id': 'ep-x'})[1],
-                (fe.f02_lane, 'close'): lambda store, ap, ep, rd: calls.append('CLOSE %s' % ep)}
-        with _Patches(mods):
-            with self.assertRaises(fe.FactoryEpisodeRefused) as cm_:
-                fe.run(self.d, {'cluster': {'uid': UID}}, {}, spec, {}, {}, {}, pp, self.d + '/lc', kubectl=object(),
-                       preflight_fn=lambda *a: {'verdict': 'VERIFIED', 'checks': []})
-        self.assertFalse(os.path.lexists(os.path.join(plan['run_dir'], fe.OPERATOR_GO)))
-        return calls, str(cm_.exception)
-
-    def test_r10_consumed_seed_opens_no_lane_launch(self):
-        calls, why = self.run_f02(True)
-        self.assertEqual(calls, [], 'no LAUNCH record for a seed the GO would refuse')
-        self.assertIn('already consumed', why)
-
-    def test_r10_go_refused_after_launch_closes_it(self):
-        calls, why = self.run_f02(False)
-        self.assertEqual(calls, ['LAUNCH', 'CLOSE ep-x'], 'the launch is closed (EVIDENCE_INCOMPLETE halts the lane), never left open')
-        self.assertIn('runner GO refused', why)
 
 
 if __name__ == '__main__':

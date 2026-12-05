@@ -202,7 +202,7 @@ class TestLift(unittest.TestCase):
     def test_the_live_v2_root_holds_no_lift(self):
         """Nothing is lifted by this change: every held family is still held in the real V2 approved root (read-only)."""
         lifts = admission.held_lifts()
-        self.assertEqual(sorted(lifts), ['F01', 'F02', 'F03'])
+        self.assertEqual(sorted(lifts), ['F01', 'F03'], 'F02 has no hold: it runs behind the pre-injection gate (f02_screen)')
         self.assertTrue(all(lifts[f] for f in lifts), lifts)
 
 
@@ -624,20 +624,17 @@ class TestAdmissionWiring(unittest.TestCase):
         self.e, self.p = core.env(), core.small_profile()
         self.contract = {'id': 'V2-SC-1', 'families': ['F01', 'F02', 'F03', 'F06']}
 
-    def auth(self, s):
-        return {'status': 'ADOPTED', 'spec_sha256': core.specmod.spec_sha256(s), 'cluster_uid': 'uid-1', 'seeds': [s['seed']]}
-
     def spec(self, family, params=None):
         st = {'step_id': 'a', 'family': family, 'target': {'selector': {'name': 'svc-001'}, 'runtime_control': True},
               'params': params or {}, 'start': {'at_s': 0}, 'duration_s': 240, 'cleanup': {'mandatory': True}}
         return core.mk_spec(self.e, self.p, [st], mode=False)
 
     def admit(self, s, d, fi=None):
-        return admission.admit(self.e, self.p, s, self.auth(s), self.contract, approved_root=d + '/approved', store=d, family_inputs=fi)
+        return admission.admit(self.e, self.p, s, self.contract, approved_root=d + '/approved', store=d, family_inputs=fi)
 
     def test_holds_without_lift(self):
         with tempfile.TemporaryDirectory() as d:
-            for fam, extra in (('F01', None), ('F02', None), ('F03', {'error_ppm': 500000})):
+            for fam, extra in (('F01', None), ('F03', {'error_ppm': 500000})):
                 a = self.admit(self.spec(fam, extra), d)
                 self.assertEqual(a['verdict'], 'AUTHORIZATION_REQUIRED', (fam, a['causes']))
                 h = [c for c in a['causes'] if c['check'] == 'a.hold.%s' % fam]
@@ -646,24 +643,22 @@ class TestAdmissionWiring(unittest.TestCase):
             a = self.admit(self.spec('F03', {'error_ppm': 500000}), d)
             self.assertTrue(any(c['check'] == 'a.hold' for c in a['causes']))      # the V1 RE-BLOCKED state also stands
             self.assertEqual(self.admit(self.spec('F06'), d)['verdict'], 'ADMISSIBLE')   # non-held families unaffected
+            a = self.admit(self.spec('F02'), d)                                     # F02: no hold, but no staged gate
+            self.assertEqual(a['verdict'], 'INADMISSIBLE')
+            self.assertEqual([c['check'] for c in a['causes']], ['a.F02-MTA-1.gate'])
 
-    def test_f02_lifted(self):
+    def test_f02_takes_no_lift_and_runs_only_behind_the_pre_injection_gate(self):
+        """The F02-MTA-1 lift (rules/f02_mta1.py) is kept for its sealed evidence only: admission no longer reads it. F02 is
+        admitted only when the plan stages the pre-injection gate (rules/f02_screen.py)."""
         with tempfile.TemporaryDirectory() as d:
             make_lift(d, F02, 'F02')
             s = self.spec('F02')
-            base = {'regime': 'small_sparse', 'evidence': f02_v1_evidence(), 'prediction': slot(33.5)}
-            a = self.admit(s, d, {'a': base})
-            self.assertEqual(a['verdict'], 'CAPABILITY_MISSING')
-            self.assertTrue(any(c['check'] == 'a.F02-MTA-1.L2' for c in a['causes']))
-            ok = dict(base, l2_pre_injection_hook={'available': True, 'ref': 'test'})
-            self.assertEqual(self.admit(s, d, {'F02': ok})['verdict'], 'ADMISSIBLE')
-            a = self.admit(s, d, {'a': dict(ok, prediction=slot(90.0))})
-            self.assertEqual(a['verdict'], 'INADMISSIBLE')
-            self.assertTrue(any('CANNOT_MEET' in c['detail'] for c in a['causes']))
-            self.assertEqual(self.admit(s, d, None)['verdict'], 'INADMISSIBLE')       # no inputs: fail closed
-            k, _ = F02.derive(ok)
-            F02.record_void(d, f02_obs('v2-x', 9.0), k)
-            self.assertEqual(self.admit(s, d, {'a': ok})['verdict'], 'AUTHORIZATION_REQUIRED')
+            ok = {'regime': 'small_sparse', 'evidence': f02_v1_evidence(), 'prediction': slot(33.5),
+                  'l2_pre_injection_hook': {'available': True, 'ref': 'test'}}
+            for inputs in (None, {'a': ok}, {'F02': ok}):
+                a = self.admit(s, d, inputs)
+                self.assertEqual(a['verdict'], 'INADMISSIBLE', inputs)
+                self.assertIn('a.F02-MTA-1.gate', [c['check'] for c in a['causes']])
 
     def test_f03_lifted(self):
         with tempfile.TemporaryDirectory() as d:

@@ -28,7 +28,7 @@ import time
 from . import admission, arena_episode, build_manifest, common, families, family_inputs, launch_prep, lifecycle, remediation, safety_policy
 from . import spec as specmod
 from . import store as store_mod
-from .rules import f02_screen
+from .rules import f02_screen, f04_bounded_lock
 
 SCHEMA = common.schema('factory-episode')
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
@@ -266,7 +266,8 @@ def runner_go_problems(plan_path, spec, environment, adm, policy, store_root, no
     """Reasons the mechanical runner GO must NOT be written (empty = it may). Re-verified here, independently of the caller:
     - FACTORY admission is ADMISSIBLE with execution safety VERIFIED, for exactly this spec;
     - the plan is a stamped PREPARED plan for this spec, seed and cluster; its staged RUNNER.json is the hashed one, is live
-      and declares exactly <run_dir>/OPERATOR-GO.json, which does not exist yet; no STOP latch is present."""
+      and declares exactly <run_dir>/OPERATOR-GO.json, which does not exist yet; no STOP latch is present;
+    - an episode that concerns F04 stages exactly the bounded-lock lane (rules/f04_bounded_lock.launch_problems)."""
     why = []
     md = (adm or {}).get('mode_decision') or {}
     # FACTORY gates on execution_admission (the legacy verdict may carry scientific findings; lifecycle FACTORY rule)
@@ -306,6 +307,11 @@ def runner_go_problems(plan_path, spec, environment, adm, policy, store_root, no
     stops = [p for p in list(plan.get('stop_paths') or []) + [store_mod.paths(store_root)['stop']] if os.path.lexists(p)]
     if stops:
         why.append('STOP latch present: %s' % stops)
+    if f04_bounded_lock.is_f04(spec, run_dir):   # the bounded-lock lane, re-read from the staged, re-hashed inputs
+        try:
+            why += ['F04: %s' % w for w in f04_bounded_lock.launch_problems(plan_path, spec)]
+        except Exception as e:   # noqa: BLE001 - an F04 launch that cannot be checked is refused
+            why.append('F04: the bounded-lock launch checks could not be completed: %s: %s (fail closed)' % (type(e).__name__, e))
     return why
 
 
@@ -405,7 +411,7 @@ def run(store_root, environment, profile_doc, spec, release, policy, plan_path, 
     launch = {'plan_path': plan_path, 'release': release, 'stop_paths': [paths['stop']]}
     f02 = any(s.get('family') == 'F02' for s in spec.get('steps') or [])
     fam_inputs = {'F02': f02_screen.admission_inputs(plan)} if f02 else None
-    adm = admission.admit(environment, profile_doc, spec, None, contract, mode='FACTORY', safety_policy_record=policy,
+    adm = admission.admit(environment, profile_doc, spec, contract, mode='FACTORY', safety_policy_record=policy,
                           safety_store=store_root, launch=launch, family_inputs=fam_inputs)
     md = adm.get('mode_decision') or {}
     if md.get('execution_admission') == 'ADMISSIBLE':

@@ -17,7 +17,7 @@ REPO = os.path.dirname(os.path.dirname(FACTORY))
 sys.path.insert(0, HERE)
 sys.path.insert(0, FACTORY)
 
-from v2 import common, executor_config as ec, factory_cli as fc, family_inputs as fi, handoff_check as hcheck, planner as pl  # noqa: E402
+from v2 import common, executor_config as ec, factory_cli as fc, family_inputs as fi, planner as pl  # noqa: E402
 from v2.rules import f02_bootstrap as B, f02_mta1 as F02, f02_path_b as P, lift  # noqa: E402
 from v2.tools import evidence_regression as er  # noqa: E402
 import test_v2_zero_friction as zf  # noqa: E402
@@ -133,71 +133,6 @@ class TestActivation(unittest.TestCase):
             self.assertEqual({k: s[k] for k in FLOOR}, FLOOR)
             self.assertIn('BOOTSTRAP 1/5', basis)
 
-    def test_path_b_without_the_bootstrap_lane_has_no_screen(self):
-        with tempfile.TemporaryDirectory() as d:
-            adopt(d, bootstrap=False)
-            self.assertEqual(P.activation(d + '/approved'), [])
-            _, _, why = P.effective(d, d + '/approved')
-            self.assertTrue(why and 'screen is unavailable' in why[0], why)
-            self.assertIn('is held', pl.offer_problem('F02', store_root=d))
-
-
-class TestPlanner(unittest.TestCase):
-    def test_parity_refusal_stands_unless_path_b_is_adopted(self):
-        with tempfile.TemporaryDirectory() as d:
-            adopt(d, path_b=False)
-            hp = pl.hold_problems('F02', d)
-            self.assertTrue(any('RELEASE_CHANGE_REQUIRED' in x for x in hp), hp)
-        with tempfile.TemporaryDirectory() as d:
-            adopt(d)
-            self.assertEqual(pl.hold_problems('F02', d), [])
-            self.assertIsNone(pl.offer_problem('F02', store_root=d))
-            os.chmod(d + '/in/DECISION.md', 0o644)
-            put(d + '/in/DECISION.md', 'changed\n')
-            self.assertIn('is held', pl.offer_problem('F02', store_root=d), 'an edited decision re-imposes the hold')
-
-    def test_f02_is_planned_under_its_own_identity(self):
-        self.assertEqual(pl.key_family('F02'), 'F02V8')
-        self.assertEqual(pl.key_family('F01'), 'F01')
-        cid, c = pl.candidate_seeds('5e5e0005-0000', pl.key_family('F02'), set(), n=1)
-        eid = pl.experiment_id(cid, c[0][0])
-        self.assertEqual(eid, 'odys-factory-5e5e0005-f02v8-f02v8-1')
-        self.assertEqual(P.identity_of_experiment_id(eid), 'V2-F02:E2v8/v1')
-        self.assertEqual(fc.scenario_identity({'experiment_id': eid, 'steps': [{'family': 'F02'}]}), 'V2-F02:E2v8/v1')
-        self.assertIsNone(P.identity_of_experiment_id('odys-factory-5e5e0005-f02-f02-1'))
-        self.assertEqual(pl.scenario_identity('F02'), {'scenario_identity': 'V2-F02:E2v8/v1', 'non_comparable_with': ['E2']})
-        self.assertEqual(pl.scenario_identity('F03'), {})
-
-
-class TestJudge(zf.Base):
-    def setUp(self):
-        super().setUp()
-        self.calibrate()
-
-    def judge(self, rec):
-        return pl.judge_candidate('F02', rec, self.policy, self.store, zf.host(60.0), accept_balloon_risk=True)
-
-    def test_v8_front_door_is_projected_conservatively(self):
-        f = [zf.fact('svc-003', 'LATENCY_DEGRADATION', expected_rps=0.5)]
-        ok, why, ch = self.judge(zf.world(1, facts=f, rps=1800, episode_milli=1000, http_per_request=20.0))
-        self.assertTrue(ok, why)
-        self.assertEqual(ch['front_door_rps'], 1.8, 'the v8 load-profile rate is above the executed projection: judged at 1.8')
-        x = ch['executor_contract']
-        self.assertEqual((x['scenario_identity'], x['scenario_version'], x['front_door']['v8_rps'], x['front_door']['judged_rps']),
-                         ('V2-F02:E2v8/v1', 8, 1.8, 1.8))
-        self.assertEqual((x['onset_range_s'], x['ttl_s'], x['phase_policy']['version']), ([180, 300], 240, 'arena.phase-policy.v2'))
-        ok, why, ch = self.judge(zf.world(2, facts=f, rps=400, episode_milli=1000))
-        self.assertTrue(ok, why)
-        self.assertEqual((ch['front_door_rps'], ch['executor_contract']['front_door']['v8_rps']), (1.0, 0.4), 'max of both rates')
-        ok, why, _ = self.judge(zf.world(3, facts=f, rps=3500, episode_milli=1000))
-        self.assertFalse(ok)
-        self.assertIn('exceeds the release bound 3.0 rps', why)
-        ok, why, _ = self.judge(zf.world(4, facts=f, eligible='INELIGIBLE'))
-        self.assertFalse(ok)
-        ok, _, ch = pl.judge_candidate('F03', zf.world(5, facts=[zf.fact('svc-003', 'SERVICE_ERROR')]), self.policy, self.store,
-                                       zf.host(60.0), accept_balloon_risk=True)
-        self.assertIsNone(ch['executor_contract'], 'other families are unchanged')
-
 
 class TestWiring(zf.Base):
     lifecycle = zf.FamilyStatus.lifecycle
@@ -210,21 +145,6 @@ class TestWiring(zf.Base):
 
     def env(self):
         return {'cluster': {'uid': '5e5e0005-x'}, 'context': 'kind-x', 'content_sha256': 'e' * 64}
-
-    def test_inputs_need_the_adoption_and_pin_the_options(self):
-        block = {'regime': 'small_sparse', 'seed': 0, 'load_profile': 'HEALTHY_LOW'}
-        with self.assertRaisesRegex(pl.PlannerRefused, 'Path B'):
-            pl.write_inputs(self.sel(), block, self.env(), os.path.join(self.root, 'in0'), store_root=self.store)
-        self.assertFalse(os.path.exists(os.path.join(self.root, 'in0')))
-        adopt(self.store)
-        out = pl.write_inputs(self.sel(), block, self.env(), os.path.join(self.root, 'in1'), store_root=self.store)
-        self.assertEqual(out['experiment_options'], os.path.join(self.root, 'in1', 'experiment-options.json'))
-        self.assertEqual(out['experiment_options_sha256'], common.sha256_file(out['experiment_options']))
-        self.assertEqual(P.verify_options_file(out['experiment_options'], out['experiment_options_sha256']), [])
-        self.assertEqual((out['scenario_identity'], out['non_comparable_with']), ('V2-F02:E2v8/v1', ['E2']))
-        spec = common.read_json(out['spec'])
-        self.assertEqual((spec['scenario_identity'], spec['experiment_id']), ('V2-F02:E2v8/v1', 'odys-factory-5e5e0005-f02v8-f02v8-5'))
-        self.assertIn('BOOTSTRAP 1/5', out['screen_basis'])
 
     def test_family_inputs_refuse_a_wrong_pin(self):
         t = put(os.path.join(self.root, 't.json'), json.dumps({'episode': {'faults': {'F-SERVICE-LATENCY': {
@@ -250,25 +170,6 @@ class TestWiring(zf.Base):
                  'dataset': None, 'seed': 1, 'provenance': {}}]
         bad = er.check(rows, {'F02': {'live_episodes': ['ep-v8'], 'manifestation_only_episodes': []}})
         self.assertTrue(any(b.startswith('I6 ep-v8') for b in bad), bad)
-
-    def test_handoff_export_carries_the_options_bytes(self):
-        rd = os.path.join(self.root, 'run')
-        o = put(os.path.join(rd, 'staged', 'experiment-options.json'), '{"x":1}')
-        os.makedirs(os.path.join(rd, 'config'))
-        t = put(os.path.join(rd, 'staged', 'targets.json'), '{}')
-        common.write_once(os.path.join(rd, 'config', 'RUNNER.json'), {'experiment_env': {
-            'ARENA_QUALIFY_TARGETS': t, 'ARENA_V2_EXPERIMENT_OPTIONS': o, 'ARENA_V2_EXPERIMENT_OPTIONS_SHA256': 'abc'}})
-        common.write_once(os.path.join(rd, 'config', 'BARRIER.json'), {'experiment_argv': [
-            '/x/bin/arena-gate', 'factory-run', 'E2', 'ep-a', '1', 'F-SERVICE-LATENCY']})
-        fx = os.path.join(self.root, 'fx', 'f02')
-        hcheck.export_fixture(rd, fx)
-        L = common.read_json(os.path.join(fx, 'launch.json'))
-        self.assertEqual(L['env']['ARENA_V2_EXPERIMENT_OPTIONS'], '/fixtures/f02/experiment-options.json')
-        self.assertEqual(L['env']['ARENA_V2_EXPERIMENT_OPTIONS_SHA256'], 'abc', 'the pin is unchanged')
-        self.assertEqual((L['expect'], L['expect_error']), ('REFUSED_FACTORY_RUN', hcheck.HARNESS_TIMEOUT_REFUSAL),
-                         'the 1-minute test harness refuses any optioned run; the production replay decides')
-        self.assertEqual((L['production_expect'], L['production_expect_error']), ('ADMITTED', ''))
-        self.assertEqual(common.read_text(os.path.join(fx, 'experiment-options.json')), '{"x":1}')
 
 
 @unittest.skipUnless(os.path.isdir(os.path.join(ARENA, 'internal', 'episodeharness')), 'arena source not present')

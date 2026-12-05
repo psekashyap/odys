@@ -128,7 +128,7 @@ def main(argv=None):
     if x.cmd == 'admit':
         env = json.load(open(x.environment))
         load = lambda p: json.load(open(p)) if p else None  # noqa: E731
-        r = admission.admit(env, _profile(x.profile), json.load(open(x.spec)), None, load(x.contract),
+        r = admission.admit(env, _profile(x.profile), json.load(open(x.spec)), load(x.contract),
                             host=resources.host_probe() if x.host_probe else None, mode=x.mode,
                             safety_policy_record=load(x.safety_policy), safety_store=x.safety_store)
         print(json.dumps(r, indent=1, sort_keys=True))

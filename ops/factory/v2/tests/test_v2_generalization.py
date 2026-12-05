@@ -858,7 +858,7 @@ class GH7Connector(unittest.TestCase):
 
 # ================================================================== G/H 8: safety regressions
 
-# V2-SC-1 r3 class (S) (approved/V2-SC-1-r3.md 5f8fbe73, adopted by GO-ADOPT-V2-SC-1-r3 8f7bb533): pinned here, value for value.
+# V2-SC-1 r3 class (S), value for value (the reviewed numbers the committed default policy keeps; see test_class_s_values_unchanged).
 CLASS_S = {
     'host_gate.mem_available_min_gib': 50, 'host_gate.balloon_kb_max': 0, 'host_gate.nodes_ready': 3, 'host_gate.disk_free_min_gib': 50,
     'host_gate.max_hold_s': 1800, 'host_gate.poll_s': 30, 'host_gate.auto_recover': False, 'host_gate.settle_s': 120,
@@ -867,8 +867,6 @@ CLASS_S = {
     'guard.ceilings.trace': 320000.0, 'guard.ceilings.queue': 500.0, 'guard.floors.mem_available_min_gib': 4,
     'guard.floors.disk_free_min_gib': 12, 'guard.startup_timeout_s': 900, 'guard.teardown_timeout_s': 600,
     'wallclock.gate_a_max_s': 4196, 'wallclock.episode_max_s': 3599, 'wallclock.gate_a_gap_min_s': 125, 'wallclock.gate_a_gap_max_s': 1800}
-R3_RECORDS = {'approved/V2-SC-1-r3.md': '5f8fbe73d9bddc0ab2fc40919075709badd7e7fa3882facb2a566715aab2f748',
-              'approved/GO-ADOPT-V2-SC-1-r3.json': '8f7bb533245c5b07256823d5325fd9a31cb5a335d333870fa567b18798d92dcc'}
 R3_ENV = {'cluster': {'uid': '5e5e0004-0000-4000-8000-5e5e00000004', 'kubernetes_version': 'v1.34.0', 'node_count': 3},
           'context': 'kind-arena-day9'}
 
@@ -964,16 +962,19 @@ class GH8Safety(unittest.TestCase):
     bytes. At the level Python exposes them; the Go-side regressions run in the Go suites (not rebuilt here)."""
 
     def test_class_s_values_unchanged(self):
-        pol = sp.current_environment_policy()
-        self.assertEqual(sp.validate(pol), [])
-        got = {k: sp._get(pol['limits'], k)['value'] for k in sp.DIRECTION}
-        self.assertEqual(got, CLASS_S)
-        self.assertEqual({k: type(v) for k, v in got.items()}, {k: type(v) for k, v in CLASS_S.items()})
-        self.assertEqual(set(sp.DIRECTION), set(CLASS_S))
+        # the committed default policy (ODYS-DEFAULT) keeps every class-S value but the two laptop host-gate floors; the guard
+        # binary pin is gone (the build of this checkout is the guard), the guard's own floors and ceilings are unchanged
+        pol = sp.load()
+        self.assertEqual(sp.problems(pol), [])
+        got = sp.effective_limits(pol)['limits']
+        want = {k: v for k, v in CLASS_S.items() if k != 'guard.pin_sha256'}
+        want.update({'host_gate.mem_available_min_gib': 8, 'host_gate.disk_free_min_gib': 6})
+        self.assertEqual(got, want)
+        self.assertEqual({k: type(v) for k, v in got.items()}, {k: type(v) for k, v in want.items()})
+        self.assertEqual(set(sp.DIRECTION), set(want))
         for inv in ('stop_honoured', 'single_kubernetes_writer', 'mandatory_cleanup_namespace_destroy', 'planner_tighten_only',
                     'host_gate_at_every_case_start', 'guard_ceilings_enforced', 'seed_protection_one_seed_per_episode'):
             self.assertIn(inv, sp.INVARIANTS)
-        self.assertEqual({sp.R3['record']: sp.R3['sha256'], sp.R3['go']: sp.R3['go_sha256']}, R3_RECORDS)
         self.assertEqual(xc.MAX_WALL_CLOCK_S, CLASS_S['wallclock.episode_max_s'])
         with open(os.path.join(REPO, 'arena', 'internal', 'episodeharness', 'experiment_v2.go')) as f:
             self.assertRegex(f.read(), r'MaxExperimentWallClock\s*=\s*3599 \* time\.Second')
@@ -986,31 +987,21 @@ class GH8Safety(unittest.TestCase):
         self.assertIn('MinFloors       = map[string]float64{"disk_floor_gib": 12, "mem_available_floor_gib": 4}', g)
         self.assertAlmostEqual(CLASS_S['guard.ceilings.trace'], 400000 * 0.8)
 
-    @unittest.skipUnless(os.path.isdir(os.path.join(V2_STORE, 'approved')), 'the V2 store approved/ records are absent')
-    def test_class_s_adoption_records_verify_and_policy_admissible(self):
-        for rel, want in R3_RECORDS.items():
-            self.assertEqual(sha_file(os.path.join(V2_STORE, rel)), want, rel)
-        self.assertEqual(sp.live_admissible(sp.current_environment_policy(), R3_ENV, V2_STORE), [])
-
     def test_planner_may_not_weaken(self):
-        pol = sp.current_environment_policy()
+        pol = sp.load()
+        cur = sp.effective_limits(pol)['limits']
         for k in sorted(sp.DIRECTION):
             with self.subTest(limit=k):
                 with self.assertRaisesRegex(sp.PolicyRefused, '^PLANNER_MAY_NOT_WEAKEN'):
-                    sp.effective_limits(pol, {k: weaker(k, CLASS_S[k])})
+                    sp.effective_limits(pol, {k: weaker(k, cur[k])})
         eff = sp.effective_limits(pol, {'wallclock.episode_max_s': 3000, 'guard.ceilings.ingress': 2.0})
         self.assertEqual(eff['tightened'], {'wallclock.episode_max_s': {'from': 3599, 'to': 3000},
                                             'guard.ceilings.ingress': {'from': 3.0, 'to': 2.0}})
         with self.assertRaisesRegex(sp.PolicyRefused, 'PLANNER_MAY_NOT_WEAKEN'):
             sp.effective_limits(pol, {'wallclock.gate_a_gap_min_s': 1801})     # tighter alone, incoherent with the gap max
-        # a CANDIDATE profile of a newly discovered world never becomes usable live through planning
-        cand = sp.candidate_policy({'cluster': {'uid': 'u-new', 'kubernetes_version': 'v1.34.0', 'node_count': 1}, 'context': 'kind-new'},
-                                   {'mem_total_gib': 32.0, 'disk_total_gib': 200.0})
-        self.assertTrue(sp.live_admissible(cand, R3_ENV, V2_STORE if os.path.isdir(V2_STORE) else None))
 
-    @unittest.skipUnless(os.path.isdir(os.path.join(V2_STORE, 'approved')), 'the V2 store approved/ records are absent')
     def test_contract_safety_end_to_end_is_tighten_only(self):
-        pol = sp.current_environment_policy()
+        pol = sp.load()
         with self.assertRaisesRegex(sp.PolicyRefused, 'PLANNER_MAY_NOT_WEAKEN'):
             sp.contract_safety(pol, R3_ENV, V2_STORE, {'guard.ceilings.ingress': 3.5})
         s = sp.contract_safety(pol, R3_ENV, V2_STORE, {'guard.ceilings.ingress': 2.0})

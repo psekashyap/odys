@@ -145,7 +145,7 @@
    }
   }
  },
- "note": "The safety limits every Factory episode runs under. Edit the values to fit your machine. A guard ceiling looser than the compiled guard limit is refused, and a planner may only tighten a limit. odys loads this file by default; ODYS_SAFETY_POLICY names another one.",
+ "note": "The safety limits every Factory episode runs under. Edit the values to fit your machine. The guard ceilings are compiled into the executor: a ceiling below the compiled one is refused, because the executor could not enforce it; the guard floors, host gate and wall-clock limits can be tightened. A planner may only tighten a limit. odys loads this file by default; ODYS_SAFETY_POLICY names another one.",
  "policy_id": "ODYS-DEFAULT",
  "schema": "odys.factory.v2.safety-policy.v1"
 }

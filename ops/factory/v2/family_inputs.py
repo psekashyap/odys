@@ -52,24 +52,9 @@ EMPTY_KEYS = ('ARENA_FACTORY_V4_CONTEXT', 'ARENA_D9_PILOT_AUTHORITY', 'ARENA_D9_
 # in EMPTY_KEYS, so every OFF launch env is byte-identical to before; an ambient value never reaches the executor because the
 # guarded backend starts the runner without it (arena_episode.runner_env). A FACTORY episode is ON only through
 # factory_episode_launch(brain_plane_5s=True), which writes 'on' into the sealed experiment_env (RUNNER.json / PLAN.json, under
-# the operator GO's config_sha256), and only on a release whose arena-gate implements the control:
+# the GO's config_sha256). The arena-gate of this checkout implements the control (brain_plane_5s.go).
 BRAIN_PLANE_5S_ENV = 'ARENA_BRAIN_PLANE_5S'
-RELEASE_BRAIN_PLANE_5S = (
-    # release candidate exact-stage dual-cadence R2 (branch release-candidate-dual-cadence-72427b7-exact-stage-r2,
-    # docs/odys-integration/DUAL-CADENCE-CANDIDATE.md R2): implements ARENA_BRAIN_PLANE_5S. Listing it here states what that
-    # source implements; it approves nothing (release_proof still needs the installed, approved CANDIDATE).
-    'f38adc3806a9a6f25007f8bdfbb67881e1d225ad',
-    # the consolidated candidate (branch release-candidate-consolidated-f38adc38): f38adc38 + guard v5 + the Kafka deploy retry;
-    # its BRAIN_5S sources (cmd/arena-gate brain_plane_5s.go, run.go, episodeharness dual_cadence.go) are f38adc38's, unchanged
-    '3f5b8d5f0dac3e0bcc50f6dc0e6782c4db4e6a53',
-    # the live-observation release (rc/odys-live-v1-arena 86dd1e4f): brain_plane_5s.go and its run.go wiring unchanged, and the
-    # live lane reads the same BRAIN_5S plane for its live views
-    '86dd1e4f1cf3cd7733e6d31f04f0cfb930f70d04',
-)
-# The consolidated candidate release (port branch factory-port-3f5b8d5f). Its build facts exist only after the reproducible
-# build: until both are filled (by the reviewed post-build commit) EVERY admission on this revision refuses (pending_build_problem:
-# planner.offer_problem, family_inputs.build, the catalog). Never filled by hand from anything but the build record.
-PENDING_BUILD = 'PENDING_BUILD'
+# The consolidated candidate release: its build record is kept for the sealed F02 path-A evidence (rules/f02_path_a.py).
 CONSOLIDATED_REVISION = '3f5b8d5f0dac3e0bcc50f6dc0e6782c4db4e6a53'
 # POST-BUILD (lane B, ~/factory-work/rc-cons-20261118T053743Z: REPRODUCIBLE=YES, PORTABLE_CHECK=PASS): the values below are the
 # build records' own. ~/factory-work/rc-cons-CANDIDATE.json (sha256 below) is installed byte-identical as releases/CANDIDATE.json
@@ -78,30 +63,6 @@ CONSOLIDATED_REVISION = '3f5b8d5f0dac3e0bcc50f6dc0e6782c4db4e6a53'
 CONSOLIDATED_BUILD = {'release_id': '3f5b8d5-CONSOLIDATED-GUARD-V5-RELEASE-CANDIDATE',
                       'candidate_sha256': 'e29e2596d240e4cbbf15b1a5b4d33414893af5bd96ce1e805de200b8904b3793',
                       'runtime_image_digest': 'sha256:f932bdc8e2ee2dd484c5914078fe44b5680df5c2786b12c2bf9d256c73d657d2'}
-
-
-# The live-observation release (rc/odys-live-v1-arena; arena tree 922109c8). Filled only by the reviewed post-build commit
-# from the build records (two portable checks, release_proof candidate, the image build); until then every admission on it
-# refuses, as for CONSOLIDATED_BUILD.
-LIVE_REVISION = '86dd1e4f1cf3cd7733e6d31f04f0cfb930f70d04'
-# POST-BUILD (~/factory-work/rc-live-a-20261125T034139Z and rc-live-b-20261125T040140Z: both REPRODUCIBLE=YES,
-# PORTABLE_CHECK=PASS, all four release builds byte-identical): rc-live-CANDIDATE.json and rc-live-IMAGE-BUILD.json.
-LIVE_BUILD = {'release_id': '86dd1e4-LIVE-OBSERVATION-RELEASE-CANDIDATE',
-              'candidate_sha256': 'f560444481c748a519dd695c7e42d7c0159e57415005a2d51c39e7412699b8bd',
-              'runtime_image_digest': 'sha256:4653479884742a14619b94bae02a2e4e81723c537d2e16829288068463a00044'}
-
-
-def pending_build_problem(revision):
-    """None unless `revision` is the consolidated candidate and its build facts are still PENDING_BUILD (then the refusal)."""
-    if revision == CONSOLIDATED_REVISION and PENDING_BUILD in CONSOLIDATED_BUILD.values():
-        return ('PENDING_BUILD: release %s has no recorded build yet (family_inputs.CONSOLIDATED_BUILD %s is unfilled); every '
-                'admission on it refuses until the reviewed post-build commit fills the candidate sha256 and runtime image'
-                % (revision[:12], sorted(k for k, v in CONSOLIDATED_BUILD.items() if v == PENDING_BUILD)))
-    if revision == LIVE_REVISION and PENDING_BUILD in LIVE_BUILD.values():
-        return ('PENDING_BUILD: release %s has no recorded build yet (family_inputs.LIVE_BUILD %s is unfilled); every admission '
-                'on it refuses until the reviewed post-build commit fills the candidate sha256 and runtime image'
-                % (revision[:12], sorted(k for k, v in LIVE_BUILD.items() if v == PENDING_BUILD)))
-    return None
 
 
 ROOT_KEYS = {'ARENA_WORLD_ARTIFACT_ROOT': 'world-artifacts', 'ARENA_EPISODE_TELEMETRY_ROOT': 'telemetry', 'ARENA_EPISODE_LOG_ROOT': 'logs',
@@ -120,23 +81,7 @@ FACTORY_SCENARIOS = {1: ('E2', 'E5'), 2: ('E3', 'E4', 'E3/v10', 'E4/v11')}   # E
 # (factoryTimeline + cleanupTimeout: E3/v10 16 m + 5 m, E4/v11 18 m + 5 m). Nothing else is a versioned token.
 VERSIONED_SCENARIOS = {'E3/v10': {'base': 'E3', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1260},
                        'E4/v11': {'base': 'E4', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1380}}
-# The release identities (source revision) whose arena-gate implements each versioned token. The pinned release c4328fd
-# implements none; dd843a6 is the PROPOSED, NOT INSTALLED candidate (branch release-candidate-v10-f04). A token is offered
-# and launched only when the lab's installed release (store releases/CANDIDATE.json source.revision) is listed here.
-RELEASE_SCENARIO_TOKENS = {
-    'dd843a6a63bba2dec26fe3a87ca237f022736644': ('E3/v10', 'E4/v11'),
-    # release candidate Path A (branch release-candidate-pathA, docs/factory-v2/RELEASE-CANDIDATE-PATHA.md): dd843a6 plus the
-    # run-level pre-injection gate; it keeps both versioned tokens unchanged (CANDIDATE, NOT INSTALLED)
-    'af2ad14de90c1f50373dfe4e690ef00fc12aecec': ('E3/v10', 'E4/v11'),
-    # release candidate F04 v2-target (branch release-candidate-f04-v2target, docs/factory-v2/RELEASE-CANDIDATE-F04-V2TARGET.md):
-    # af2ad14 plus v2-target / production.WorldJudge judging world_overrides; the arena-gate, episodeharness, dataset and
-    # worldgen sources are unchanged (arena-gate links the changed production package; no behaviour change found, review NIT)
-    '72427b77eb70b2c86df32ba21b2e254eab12db0c': ('E3/v10', 'E4/v11'),
-    # NOT listed (port review MAJOR-1, coordinator decision): on f38adc38 and the consolidated candidate 3f5b8d5f the compound
-    # tokens E3/v10 / E4/v11 are bound ONLY through the catalog (catalog.RELEASE_BINDINGS catalog_tokens, with the
-    # source-identity evidence), so IC-2v2 / DC-2v2 / QW-1v2 / DC-1v2 run there only while a catalog authorization governs them
-}
-RELEASE_NOT_INSTALLED = 'RELEASE_NOT_INSTALLED'
+# The build of this checkout implements both versioned tokens: arena-gate factory-run accepts them (factoryrun.go).
 # The run-level pre-injection screen gate (ARENA_FACTORY_PRE_INJECTION_GATE, schema arena.factory.pre-injection-screen.v1): the
 # release identities whose arena-gate implements it, and the exact command lines it admits there
 # (arena/cmd/arena-gate/pre_injection_gate.go:68-79 gateTokenProblem at af2ad14): `E2 F-SERVICE-LATENCY` (ordinary F02,
@@ -151,8 +96,8 @@ RELEASE_GATE_TOKENS = {
     # episodeharness/pre_injection_gate.go 435a254b, dataset/manifest_gate.go 5025efe3; catalog.RELEASE_BINDINGS). 72427b7 stays
     # listed: it implemented the gate, and the sealed Path A lane / ORDINARY / DC-1 v2 evidence it produced must keep verifying
     # (f02_lane.gate_evidence); new launches are bound to f38adc38 by rules/f02_path_a.RELEASE_REVISION (the contract, the lane
-    # control and its authorization line). E4/v11 itself is bound on f38adc38 only through the catalog (RELEASE_SCENARIO_TOKENS
-    # is unchanged).
+    # control and its authorization line). E4/v11 itself was bound on f38adc38
+    # only through the catalog.
     '72427b77eb70b2c86df32ba21b2e254eab12db0c': {'schema': 'arena.factory.pre-injection-screen.v1', 'tokens': ('E2', 'E4/v11')},
     'f38adc3806a9a6f25007f8bdfbb67881e1d225ad': {'schema': 'arena.factory.pre-injection-screen.v1', 'tokens': ('E2', 'E4/v11')},
     # the consolidated candidate: the gate sources are object-identical (pre_injection_gate.go 89e15932 / 435a254b,
@@ -452,7 +397,7 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
     if f04:
         env[F04_PG_ROUTE_ENV] = F04_PG_ROUTE   # F04 only (above); the empty ClusterIP route cannot reach the episode DB
     if brain_plane_5s:
-        env[BRAIN_PLANE_5S_ENV] = 'on'   # sealed (verified release above); OFF adds no key, so OFF stays byte-identical
+        env[BRAIN_PLANE_5S_ENV] = 'on'   # sealed; OFF adds no key, so OFF stays byte-identical
     if gate_sha:
         # only for a gated F02 / DC-1 episode (verified above); every other launch env is byte-identical to before
         env.update({'ARENA_FACTORY_PRE_INJECTION_GATE': '{file:pre-injection-gate.json}',

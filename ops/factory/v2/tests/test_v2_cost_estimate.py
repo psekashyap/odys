@@ -61,7 +61,7 @@ class CostEstimate(unittest.TestCase):
         out = ce.assess(status(state='ABSENT', limits=None, issued=None), ce.rates(RATES), T0)
         self.assertIsNone(out['estimated_cost'])
         self.assertIsNone(out['configured_caps'])
-        self.assertIn('the configured caps of a local session (odys local up)', out['missing_inputs'])
+        self.assertIn('the configured caps of a local session (odys up)', out['missing_inputs'])
 
     def test_a_rate_that_is_not_given_is_a_missing_input_not_zero(self):
         r = ce.rates(dict(RATES, per_gib_hour=None))

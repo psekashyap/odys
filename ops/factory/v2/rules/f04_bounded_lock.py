@@ -1,9 +1,7 @@
 """F04-BOUNDED-LOCK: the refuse-only bounded PostgreSQL lock-contention rule for the one-command Factory (stdlib only).
 
-INERT until <lab store>/approved/LIFT-F04-BOUNDED-LOCK.json verifies (rules/lift.py: an operator decision, the dossier and an
-independent review naming this module's exact bytes). Without it F04 stays refused everywhere it is refused today (V2
-admission, family_inputs.REFUSED_ACTUATORS, the campaign runner's SAFETY_BLOCKED and the executor's approval env); nothing here
-lifts or bypasses any of them. It can only refuse.
+F04 is offered by `odys run` behind this rule; no lift, adoption or approval record gates it. The rule can only refuse
+(planner.judge_candidate, planner.select after regeneration).
 
 What the release executor already guarantees (arena c4328fd, unchanged):
   - the hold is one PostgreSQL transaction (BEGIN; SELECT ... FOR UPDATE on lock_rows rows; hold; release) whose hold never
@@ -12,8 +10,7 @@ What the release executor already guarantees (arena c4328fd, unchanged):
     or without the controller, and a lost executor connection rolls the transaction back (PostgreSQL semantics);
   - the bounded-lock lane (arena-gate factoryrun.go boundedLockLane): every PostgreSQL datastore the target uses must carry
     a world lock_timeout override strictly inside (250, 1000) ms (worldgen MinLockTimeoutMs/MaxLockTimeoutMs), so every
-    contending request gives up within that bound and the drain after release is bounded by it; plus
-    ARENA_FACTORY_F04_BOUNDED_LOCK_APPROVAL=<operator>;
+    contending request gives up within that bound and the drain after release is bounded by it (no approval variable);
   - the database is the episode world's own (materialized in arena-<episode>), destroyed with the namespace by the
     executor's RunEnvelope cleanup or the guard's fallback cleanup; no orphan transaction can outlive the namespace.
 
@@ -52,9 +49,6 @@ Every earlier refusal is kept; with the policy the generated-retry terms of P3 a
 """
 import os
 
-from . import lift
-
-LIFT_ID = 'F04-BOUNDED-LOCK'
 FAMILY = 'F04'
 RULE_ID = 'F04-BOUNDED-LOCK'
 ACTUATOR = 'F-PG-LOCK-CONTENTION'
@@ -75,7 +69,7 @@ OVERRIDES_SCHEMA = 'arena.worldgen.world-overrides.v1'
 EDGE_POLICY_RULE = 'arena.worldgen.edge-policy.bounded-lock.v1'  # worldgen overrides.go EdgePolicyRule
 EDGE_POLICY_RETRIES = 0                                  # a failed (lock-timed-out) attempt is never re-entered
 MAX_EDGE_POLICY_TIMEOUT_MS = 2010                        # worldgen MaxEdgePolicyTimeoutMs (= generated cap 1000 x 2 + 10)
-RULE_SHA256 = None   # stamped below from this module's bytes (the lift binds them)
+RULE_SHA256 = None   # stamped below from this module's bytes (recorded with each selection)
 
 
 def _self_sha():
@@ -289,6 +283,113 @@ def realized(rec, world_overrides):
     return out
 
 
-def adoption(approved_root):
-    """[] when the operator's governed lift verifies under the lab store's approved root, else the problems."""
-    return lift.verify(approved_root, LIFT_ID, FAMILY, RULE_ID, RULE_SHA256, os.path.abspath(__file__))[1]
+# ---------------------------------------------------------------- the launch re-check (runner GO)
+# Before the runner GO of any episode that concerns F04, factory_episode.runner_go_problems re-reads the staged, re-hashed
+# plan and refuses unless it is exactly this bounded lane: one F04 step, the guard-first startup barrier, `arena-gate
+# factory-run E2 <episode> <seed> F-PG-LOCK-CONTENTION`, the port-forward PostgreSQL route, the pinned targets.json with
+# exactly this fault and these params, lock_timeout_ms on every listed datastore, the edge policy, the spec's seed.
+# (Ported from the removed f04_governance.launch_problems without its lift, decision, authority and operator checks.)
+SCENARIO = 'E2'
+MAX_HOLD_MS = 240000
+HEX = frozenset('0123456789abcdef')
+
+
+def _sha_file(path):
+    import hashlib
+    with open(path, 'rb') as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def _read_json(path):
+    import json
+    with open(path) as f:
+        return json.load(f)
+
+
+def is_f04(spec, run_dir=None):
+    """True when this GO concerns F04 in any way: a step of family F04, or a staged invocation that names its actuator. An
+    unreadable staged invocation counts as F04, so its checks (which then refuse) apply."""
+    if any(isinstance(s, dict) and s.get('family') == FAMILY for s in (spec or {}).get('steps') or []):
+        return True
+    if run_dir:
+        try:
+            rc = _read_json(os.path.join(run_dir, 'config', 'RUNNER.json'))
+            argv = list(rc.get('experiment_argv') or [])
+            bp = os.path.join(run_dir, 'config', 'BARRIER.json')
+            if os.path.lexists(bp):
+                argv += list(_read_json(bp).get('experiment_argv') or [])
+            return ACTUATOR in argv
+        except (OSError, ValueError, AttributeError):
+            return True
+    return False
+
+
+def guarded_argv(run_dir, rc, plan):
+    """(executor argv, problems): RUNNER.json starts tools/startup_barrier.py with config/BARRIER.json and its sha256, which
+    must also be the plan's staged pin; BARRIER.json carries the executor argv. F04 runs only behind the guard-first barrier."""
+    ra = list(rc.get('experiment_argv') or [])
+    bp = os.path.join(run_dir, 'config', 'BARRIER.json')
+    if not (len(ra) == 6 and ra[1:3] == ['-I', '-B'] and os.path.basename(str(ra[3])) == 'startup_barrier.py'
+            and os.path.realpath(str(ra[4])) == os.path.realpath(bp)):
+        return None, ['the plan does not start the executor through the guard-first startup barrier (config/BARRIER.json)']
+    bsha = _sha_file(bp)
+    pin = ((plan.get('staged') or {}).get('config/BARRIER.json') or {}).get('sha256')
+    if ra[5] != bsha or pin != bsha:
+        return None, ['config/BARRIER.json does not re-hash to the sha256 RUNNER.json and the plan bind']
+    return list(_read_json(bp).get('experiment_argv') or []), []
+
+
+def launch_problems(plan_path, spec):
+    """Reasons the staged inputs of this plan are not exactly the bounded F04 E2 lane for this spec ([] = they are)."""
+    from .. import family_inputs as fi
+    why = []
+    steps = (spec or {}).get('steps') or []
+    if len(steps) != 1 or not isinstance(steps[0], dict) or steps[0].get('family') != FAMILY or spec.get('executor_scenario') is not None:
+        why.append('F04 runs only as a one-step F04 spec (no compound, no executor scenario token)')
+    plan = _read_json(plan_path)
+    run_dir = os.path.dirname(os.path.abspath(plan_path))
+    rc_path = os.path.join(run_dir, 'config', 'RUNNER.json')
+    if _sha_file(rc_path) != plan.get('runner_config_sha256'):
+        return why + ['the staged RUNNER.json is not the one the plan hashed']
+    rc = _read_json(rc_path)
+    argv, why_b = guarded_argv(run_dir, rc, plan)
+    if why_b:
+        return why + why_b
+    env = rc.get('experiment_env') or {}
+    exp = plan.get('expected_episode') or {}
+    if not (len(argv) == 6 and os.path.basename(str(argv[0])) == 'arena-gate' and argv[1] == 'factory-run' and argv[2] == SCENARIO
+            and argv[3] == exp.get('episode_id') and argv[4] == str(spec.get('seed')) and argv[5:] == [ACTUATOR]):
+        why.append('the staged invocation %r is not `arena-gate factory-run E2 <episode> <seed> %s` for this spec' % (argv[1:], ACTUATOR))
+    if env.get(fi.F04_PG_ROUTE_ENV) != fi.F04_PG_ROUTE:
+        why.append('the staged %s is %r, not %r: the empty route dials the datastore ClusterIP from the host and cannot reach the '
+                   'episode PostgreSQL (F04-LIVE-2026-11-13-R2-INVALID)' % (fi.F04_PG_ROUTE_ENV, env.get(fi.F04_PG_ROUTE_ENV), fi.F04_PG_ROUTE))
+    tp = env.get('ARENA_QUALIFY_TARGETS') or ''
+    rel = os.path.relpath(os.path.realpath(tp), os.path.realpath(run_dir)) if tp else ''
+    pin = ((plan.get('staged') or {}).get(rel) or {}).get('sha256')
+    if not tp or rel.startswith('..') or not pin or _sha_file(tp) != pin:
+        return why + ['the staged targets.json %r is not a pinned file of this plan' % tp]
+    t = _read_json(tp)
+    faults = ((t.get('episode') or {}).get('faults')) or {}
+    if sorted(faults) != [ACTUATOR]:
+        why.append('the targets name faults %r, not exactly %s' % (sorted(faults), ACTUATOR))
+    prm = (faults.get(ACTUATOR) or {}).get('params')
+    if prm != {'hold_ms': HOLD_MS, 'lock_rows': LOCK_ROWS} or not (0 < HOLD_MS <= MAX_HOLD_MS) or LOCK_ROWS != 1:
+        why.append('the F04 params %r are not exactly {hold_ms: %d (<= %d), lock_rows: 1}' % (prm, HOLD_MS, MAX_HOLD_MS))
+    world = (t.get('episode') or {}).get('world') or {}
+    wo = world.get('world_overrides') or {}
+    lts = wo.get('lock_timeouts')
+    if wo.get('schema') != OVERRIDES_SCHEMA or not isinstance(lts, list) or not lts or any(
+            not isinstance(x, dict) or not x.get('datastore') or x.get('lock_timeout_ms') != LOCK_TIMEOUT_MS for x in lts):
+        why.append('the world overrides do not set lock_timeout_ms = %d on every listed datastore' % LOCK_TIMEOUT_MS)
+    ep_ = wo.get('edge_policies')
+    if ep_ is not None:
+        edges = ep_.get('edges') if isinstance(ep_, dict) else None
+        if not isinstance(ep_, dict) or ep_.get('rule') != EDGE_POLICY_RULE or not isinstance(edges, list) or any(
+                not isinstance(e, dict) or e.get('retry_count') != EDGE_POLICY_RETRIES or not isinstance(e.get('timeout_ms'), int)
+                or isinstance(e.get('timeout_ms'), bool) or not 0 < e['timeout_ms'] <= MAX_EDGE_POLICY_TIMEOUT_MS for e in edges):
+            why.append('the world edge policy is not %s (retry_count %d, 0 < timeout_ms <= %d)' % (
+                EDGE_POLICY_RULE, EDGE_POLICY_RETRIES, MAX_EDGE_POLICY_TIMEOUT_MS))
+    rev = world.get('generator_sha')
+    if world.get('seed') != spec.get('seed') or not (isinstance(rev, str) and len(rev) == 40 and set(rev) <= HEX):
+        why.append('the staged world is not this spec seed on a named build revision')
+    return why
