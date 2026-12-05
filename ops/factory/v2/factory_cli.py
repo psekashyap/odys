@@ -358,6 +358,13 @@ def plan_episode(lab, family, work, attempt, accept_balloon_risk, log=say, provi
         raise FactoryRefused(why)
     members = planner.COMPOUNDS[family]['members'] if family in planner.COMPOUNDS else (family,)
     opt = provider_opt_in if any(planner.FAMILIES[m].get('provider') for m in members) else None
+    if 'F04' in members:
+        # the verified lift's decision names one cluster (kind-odys-factory under its lab scope, or the owned-local cluster by
+        # context and kube-system uid); an episode plans only on the lab this invocation admitted as that cluster
+        from . import f04_governance
+        fw = f04_governance.lab_problems(lab['store'], lab)
+        if fw:
+            raise FactoryRefused('F04 is not bound to this lab: %s' % '; '.join(fw))
     bad_image = None
     if 'F06' in members:
         # the binding written into the inputs is the one judged against this lab's nodes and kube-system UID

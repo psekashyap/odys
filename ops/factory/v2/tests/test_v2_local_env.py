@@ -13,6 +13,7 @@ STOP holds.
 """
 import contextlib
 import glob
+import hashlib
 import io
 import json
 import os
@@ -2862,6 +2863,129 @@ class Prepare(LocalFactoryBase):
             self.assertEqual(ol.main(['prepare', '--json']), 64)
             self.assertEqual(ol.main(['prepare', '--store', os.path.join(self.d, 'x'), '--operator', 'Not A Name', '--json']), 64)
         self.assertFalse(os.path.lexists(os.path.join(self.d, 'x')))
+
+
+
+class F04Route(LocalFactoryBase):
+    """Part B: the public route to the existing F04 decision for the owned-local cluster. `f04-decide` writes the decision
+    exactly as f04_governance.decision_text for kind-<name> and the kube-system UID of this tool's ledger, only on the owner's
+    explicit statement, and drafts the lift (rules/lift.draft); `f04-adopt` adopts it with the owner's independent review
+    (rules/lift.adopt). It writes no review, no approval of anything else, and nothing for another cluster."""
+    prepare, step, approved_files = Prepare.prepare, Prepare.step, Prepare.approved_files
+
+    def setUp(self):
+        super().setUp()
+        sys.path.insert(0, HERE)
+        import test_v2_f04_activation as t4
+        from v2 import f04_governance as G
+        self.t4, self.G = t4, G
+        self.uid = le._owned_uid(self.home, 'odys-local')
+        self.f4 = os.path.join(self.d, 'f4-store')
+        store_mod.init(self.f4, 'synthetic-operator')
+        # fixtures standing for the owner's release and its human FACTORY_LAB authorization of THIS cluster (never the code's)
+        t4.govern_fixture(self.f4, now=NOW, release_edit=lambda r: r['cluster'].update(context='kind-odys-local', kube_system_uid=self.uid))
+        sc = os.path.join(self.f4, 'approved', 'LAB-SCOPE-FIXTURE.json')
+        os.chmod(sc, 0o644)
+        os.remove(sc)
+        self.dossier = os.path.join(self.d, 'PACKAGE.md')
+        with open(self.dossier, 'w') as f:
+            f.write('# the package the owner reviewed (OFFLINE TEST FIXTURE)\n')
+
+    def decide(self, **kw):
+        kw.setdefault('operator', self.t4.OPERATOR)
+        kw.setdefault('dossier', self.dossier)
+        kw.setdefault('human', True)
+        kw.setdefault('now', NOW + 5)
+        return le.f04_decide(self.home, kw.pop('store', self.f4), **kw)
+
+    def review(self, out, path=None):
+        path = path or os.path.join(self.d, 'REVIEW.md')
+        with open(path, 'w') as f:
+            f.write('VERDICT: NO BLOCKER\nOFFLINE TEST FIXTURE - NOT AN INDEPENDENT REVIEW\ndraft %s\ndossier %s\nrule %s\n' % (
+                out['draft_content_sha256'], out['dossier_sha256'], self.t4.F4.RULE_SHA256))
+        return path
+
+    def test_decide_writes_the_exact_decision_for_this_owned_cluster_and_a_draft_and_approves_nothing(self):
+        before = self.approved_files(self.f4)
+        out = self.decide()
+        cand, csha = self.G.installed_release(self.f4)
+        with open(self.dossier, 'rb') as f:
+            dsha = hashlib.sha256(f.read()).hexdigest()
+        text = self.G.read_decision(out['decision'])
+        self.assertEqual(text, self.G.decision_text(self.t4.OPERATOR, le._iso(NOW + 5), cand, csha, dsha, 'kind-odys-local', self.uid))
+        self.assertEqual(self.G.decision_problems(text, cand, csha, dsha, 'kind-odys-local', self.uid), (self.t4.OPERATOR, []))
+        dr = common.read_json(out['draft'])
+        self.assertEqual((dr['status'], dr['decision']['path'], dr['dossier']['sha256']), ('DRAFT', out['decision'], dsha))
+        for p in (out['decision'], out['dossier'], out['draft']):
+            self.assertFalse(os.stat(p).st_mode & 0o222, p)
+        self.assertEqual(self.approved_files(self.f4), before, 'no lift, review or approval is written')
+        self.assertIn('VERDICT: NO BLOCKER', out['review_needs'])
+        self.assertEqual(self.step(self.prepare(self.f4), 'f04_decision')['state'], 'TODO')
+
+    def test_decide_refuses_without_the_owner_statement_a_cluster_an_authorization_or_the_authorizing_operator(self):
+        cases = {'the owner statement': dict(human=False), 'an operator name': dict(operator='Not A Name'),
+                 'the release authorization operator': dict(operator='someone-else'),
+                 'a dossier': dict(dossier=os.path.join(self.d, 'absent.md'))}
+        for why, kw in cases.items():
+            with self.subTest(why):
+                with self.assertRaises(le.LocalRefused):
+                    self.decide(**kw)
+        with self.assertRaisesRegex(le.LocalRefused, 'no local cluster'):
+            le.f04_decide(os.path.join(self.d, 'no-home'), self.f4, operator=self.t4.OPERATOR, dossier=self.dossier, human=True,
+                          now=NOW + 5)
+        with self.assertRaisesRegex(le.LocalRefused, 'FACTORY_LAB'):
+            self.decide(now=NOW + 2 * 86400)   # the authorization has expired
+        self.assertFalse(os.path.lexists(os.path.join(self.f4, 'proposals', 'f04')) and os.listdir(os.path.join(self.f4, 'proposals', 'f04')),
+                         'a refused decision writes nothing')
+
+    def test_adopt_with_the_owners_review_binds_this_cluster_once(self):
+        out = self.decide()
+        with self.assertRaisesRegex(le.LocalRefused, 'review'):
+            le.f04_adopt(self.home, self.f4, out['draft'], os.path.join(self.d, 'absent-review.md'))
+        res = le.f04_adopt(self.home, self.f4, out['draft'], self.review(out))
+        self.assertEqual(res['binds'], [])
+        self.assertIn('LIFT-F04-BOUNDED-LOCK.json', self.approved_files(self.f4))
+        self.assertEqual(le._f04_lane_problems(self.f4, self.home, 'odys-local'), [])
+        self.assertEqual(self.step(self.prepare(self.f4), 'f04_decision')['state'], 'DONE')
+        with self.assertRaises(le.LocalRefused):
+            le.f04_adopt(self.home, self.f4, out['draft'], self.review(out))   # write-once: one lift
+
+    def test_adopt_refuses_a_draft_whose_decision_names_another_cluster(self):
+        out = self.decide()
+        other = '99999999-1111-4222-8333-444444444444'
+        dec = os.path.join(self.d, 'OTHER-DECISION.md')
+        cand, csha = self.G.installed_release(self.f4)
+        with open(dec, 'w') as f:
+            f.write(self.G.decision_text(self.t4.OPERATOR, le._iso(NOW), cand, csha, out['dossier_sha256'], 'kind-odys-local', other))
+        F4, lift = self.t4.F4, self.t4.lift
+        dr = lift.draft(F4.LIFT_ID, F4.FAMILY, F4.RULE_ID, F4.RULE_SHA256, os.path.abspath(F4.__file__), out['dossier'], dec)
+        bad = os.path.join(self.d, 'OTHER-DRAFT.json')
+        common.write_once(bad, dr)
+        with self.assertRaisesRegex(le.LocalRefused, 'kind-odys-local'):
+            le.f04_adopt(self.home, self.f4, bad, self.review(dict(out, draft_content_sha256=dr['content_sha256'])))
+        self.assertNotIn('LIFT-F04-BOUNDED-LOCK.json', self.approved_files(self.f4))
+
+    def test_prepare_names_the_public_route_and_the_odys_local_tool_routes_it(self):
+        s = self.step(self.prepare(self.f4), 'f04_decision')
+        self.assertIn('odys local f04-decide', s['command'])
+        self.assertIn('odys local f04-adopt', s['command'])
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('odys_local_t', os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.dirname(HERE)))), 'apps', 'odys-demo', 'odys_local.py'))
+        ol = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ol)
+        args = ['f04-decide', '--store', self.f4, '--operator', self.t4.OPERATOR, '--dossier', self.dossier, '--json']
+        with mock.patch.dict(os.environ, {'ODYS_LOCAL_HOME': self.home}), mock.patch.object(sys, 'stdout', io.StringIO()):
+            self.assertEqual(ol.main(args), le.EXIT_REFUSED, 'the owner statement is required')
+        buf = io.StringIO()
+        with mock.patch.dict(os.environ, {'ODYS_LOCAL_HOME': self.home}), mock.patch.object(sys, 'stdout', buf):
+            self.assertEqual(ol.main(args + ['--i-am-the-human-operator']), le.EXIT_OK)
+        out = json.loads(buf.getvalue())
+        buf = io.StringIO()
+        with mock.patch.dict(os.environ, {'ODYS_LOCAL_HOME': self.home}), mock.patch.object(sys, 'stdout', buf):
+            self.assertEqual(ol.main(['f04-adopt', '--store', self.f4, '--draft', out['draft'], '--review', self.review(out), '--json']),
+                             le.EXIT_OK)
+        self.assertEqual(json.loads(buf.getvalue())['binds'], [])
 
 
 if __name__ == '__main__':

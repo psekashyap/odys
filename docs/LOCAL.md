@@ -296,6 +296,15 @@ absent or empty; it writes no authorization, policy, first-launch record, decisi
 the two scenario-specific owner steps: the F04 bounded-lock decision, which must name this cluster's context and
 kube-system UID (the value is printed), and the faulty-image records of F06 / IC-1 (`ops/factory/v2/f06_image_verify.py`).
 
+The F04 decision has its own public route through the existing F04 governance. `./odys local f04-decide --operator <you>
+--dossier <the package you decide on> --i-am-the-human-operator` writes the decision exactly as the governance reads it
+(this cluster's context and the kube-system UID of the ledger, the installed release, the package's sha256), a copy of
+the package, and the lift draft, write-once under `<store>/proposals/f04/`. It refuses unless you are the operator of the
+human release authorization of this cluster. It writes no review. With an independent review of that draft (first line
+`VERDICT: NO BLOCKER`, naming the draft, package and rule sha256 it prints), `./odys local f04-adopt --draft <DRAFT.json>
+--review <file>` adopts the one write-once lift. The Factory then binds each F04 episode to this cluster again when
+it plans (`factory_cli.plan_episode`) and at the runner GO. Verified offline only.
+
 1. The runtime image: `python3 -I -B ops/factory/v2/cli.py setup image-build --gomod <module cache>`, then
    `./odys local up --topology factory --runtime-image sha256:<ID>`.
 2. The store: `python3 -I -B ops/factory/v2/cli.py store init --operator <you> <store>`, and

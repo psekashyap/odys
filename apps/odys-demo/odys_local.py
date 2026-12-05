@@ -8,6 +8,8 @@
     odys local down [--json]
     odys local rbac --policy FILE --policy-sha256 SHA256 [--json]
     odys local prepare --store DIR [--operator NAME] [--json]
+    odys local f04-decide --store DIR --operator NAME --dossier FILE --i-am-the-human-operator [--json]
+    odys local f04-adopt --store DIR --draft FILE --review FILE [--json]
 
 `up` is your request for one bounded cluster named odys-local, with its own kubeconfig under the local home
 (ODYS_LOCAL_HOME, default ~/.local/state/odys/local). It asks no question and needs no approval record; it refuses
@@ -36,6 +38,13 @@ command that does it (local_env.prepare: store, runtime image, release, the owne
 safety policy, the owner's first-launch record, the F04 decision naming this cluster, the faulty-image records). It does
 one thing itself: with --operator it initialises an absent or empty store (store init). It takes no owner decision.
 Exit 0 when every step is done, 5 otherwise.
+
+`f04-decide` is the owner's F04-BOUNDED-LOCK decision for this owned cluster through the existing F04 governance
+(local_env.f04_decide): the decision text exactly as f04_governance.decision_text for kind-<name> and the kube-system UID
+the ledger recorded, the package you decide on (--dossier) copied beside it, and the lift draft (rules/lift.draft), all
+write-once under proposals/f04/ in the store. Only with --i-am-the-human-operator, and only for the operator of the human
+FACTORY_LAB authorization of the installed release for this cluster. `f04-adopt` adopts that draft with an independent
+review you supply (rules/lift.adopt: approved/LIFT-F04-BOUNDED-LOCK.json, write-once). Neither writes a review.
 
 `status` also keeps four things apart (ops/factory/v2/cost_estimate.py): the configured caps of the session, the usage
 observed (run time only), an ESTIMATED cost (only with operator unit rates, --cost-rates FILE, odys.cost-rates.v1: an upper
@@ -96,7 +105,16 @@ def parser():
     pr = sub.add_parser('prepare', allow_abbrev=False)
     pr.add_argument('--store')
     pr.add_argument('--operator')
-    for p in (u, r, st, rb, pr, sub.add_parser('down', allow_abbrev=False)):
+    fd = sub.add_parser('f04-decide', allow_abbrev=False)
+    fd.add_argument('--store')
+    fd.add_argument('--operator')
+    fd.add_argument('--dossier')
+    fd.add_argument('--i-am-the-human-operator', dest='human', action='store_true')
+    fa = sub.add_parser('f04-adopt', allow_abbrev=False)
+    fa.add_argument('--store')
+    fa.add_argument('--draft')
+    fa.add_argument('--review')
+    for p in (u, r, st, rb, pr, fd, fa, sub.add_parser('down', allow_abbrev=False)):
         p.add_argument('--json', action='store_true')
     return ap
 
@@ -149,6 +167,14 @@ def _human(cmd, out):
             if s['command']:
                 lines.append('                                   do: %s' % s['command'])
         lines.append('  %s' % out['note'])
+    elif cmd == 'f04-decide':
+        lines += ['F04 decision of %s for %s (nothing adopted)' % (out['operator'], out['cluster']),
+                  '  decision    %s' % out['decision'], '  dossier     %s (sha256 %s)' % (out['dossier'], out['dossier_sha256']),
+                  '  draft       %s (content sha256 %s)' % (out['draft'], out['draft_content_sha256']),
+                  '  review      %s' % out['review_needs'], 'Next: %s' % out['next']]
+    elif cmd == 'f04-adopt':
+        lines += ['F04 lift adopted for %s: %s' % (out['cluster'], out['lift']),
+                  '  binds this cluster now' if not out['binds'] else '  does not bind now: %s' % '; '.join(out['binds'])]
     elif cmd == 'run' and out.get('runner'):
         lines.append('%s: %s through the Factory (%s), store %s%s' % (
             out['status'], 'bounded local execution' if out['authorize'] else 'plan only', out['runner'], out['store'],
@@ -222,7 +248,7 @@ def main(argv=None):
     except _Usage as e:
         return refuse('usage: %s (see `odys help`)' % e, 64)
     if not a.cmd:
-        return refuse('local needs one of: up, status, run, down, rbac, prepare', 64)
+        return refuse('local needs one of: up, status, run, down, rbac, prepare, f04-decide, f04-adopt', 64)
     home = local_env.default_home()
     name = os.environ.get('ODYS_LOCAL_CLUSTER') or local_env.DEFAULT_NAME
     try:
@@ -274,6 +300,16 @@ def main(argv=None):
                 return refuse('prepare: --operator needs an operator name', 64)
             out = local_env.prepare(home, a.store, name, operator=a.operator)
             code = local_env.EXIT_OK if out['next'] is None else local_env.EXIT_BLOCKED
+        elif a.cmd == 'f04-decide':
+            if not (a.store and a.operator and a.dossier):
+                return refuse('f04-decide needs --store DIR, --operator NAME and --dossier FILE', 64)
+            out = local_env.f04_decide(home, a.store, name, operator=a.operator, dossier=a.dossier, human=a.human)
+            code = local_env.EXIT_OK
+        elif a.cmd == 'f04-adopt':
+            if not (a.store and a.draft and a.review):
+                return refuse('f04-adopt needs --store DIR, --draft FILE and --review FILE', 64)
+            out = local_env.f04_adopt(home, a.store, a.draft, a.review, name)
+            code = local_env.EXIT_OK if not out['binds'] else local_env.EXIT_BLOCKED
         elif a.cmd == 'rbac':
             if not os.path.isfile(a.policy):
                 return refuse('rbac: --policy %s is not a file (the ADOPTED remediation policy)' % a.policy, 64)

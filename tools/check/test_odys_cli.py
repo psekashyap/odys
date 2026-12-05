@@ -189,6 +189,29 @@ class Cli(unittest.TestCase):
         self.assertFalse(os.path.lexists(os.path.join(self.d, 's2')))
         self.assertEqual([c for c in self.shim_calls() if not c.startswith('docker info')], [])
 
+    def test_local_f04_decide_and_adopt_take_only_their_own_options_and_the_owner_statement(self):
+        """`odys local f04-decide` / `f04-adopt`: the owner's F04 decision for the owned cluster and the adoption of its draft
+        with the owner's review (local_env.f04_decide / f04_adopt) on the store in use. The wrapper passes only their own
+        options; the decision needs --i-am-the-human-operator, and none of it runs under a hold or reaches a cluster."""
+        dossier = os.path.join(self.d, 'PACKAGE.md')
+        with open(dossier, 'w') as f:
+            f.write('package\n')
+        for args in (['local', 'f04-decide', '--operator', 'synthetic-operator'], ['local', 'f04-decide', '--dossier', dossier],
+                     ['local', 'f04-decide', '--operator', 'Not A Name', '--dossier', dossier],
+                     ['local', 'f04-decide', '--operator', 'synthetic-operator', '--dossier', dossier, '--store', '/tmp/x'],
+                     ['local', 'f04-adopt', '--draft', dossier], ['local', 'f04-adopt', '--draft', dossier, '--review', dossier, '--authorize']):
+            with self.subTest(' '.join(args)):
+                self.assertEqual(self.odys(*args)[0], 64)
+        rc, out = self.odys('local', 'f04-decide', '--operator', 'synthetic-operator', '--dossier', dossier, '--json')
+        doc = json.loads(out)
+        self.assertEqual((rc, doc['status']), (2, 'REFUSED'), out)
+        self.assertIn('--i-am-the-human-operator', doc['reason'])
+        rc, out = self.odys('local', 'f04-decide', '--operator', 'synthetic-operator', '--dossier', dossier, '--i-am-the-human-operator',
+                            '--json')
+        self.assertEqual((rc, json.loads(out)['status']), (2, 'REFUSED'), 'no store, no cluster: refused, nothing written')
+        self.assertFalse(os.path.lexists(self.store))
+        self.assertEqual([c for c in self.shim_calls() if not c.startswith('docker info')], [])
+
     def test_local_run_execute_takes_only_its_own_options(self):
         """`odys local run S` plans; `odys local run S --execute` (or `--all --execute`) is the explicit request for the bounded
         local execution through the Factory's own runner (local_env.execute -> cli.py factory --local-home -> run_family) on the

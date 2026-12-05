@@ -55,6 +55,12 @@
 #                                  the operator's preparation for `local run --execute` on the store in use, in order: each
 #                                  step DONE or to do, with the existing command that does it. With --operator it initialises
 #                                  an absent or empty store (store init) and nothing else; it takes no owner decision.
+#   odys local f04-decide --operator NAME --dossier FILE --i-am-the-human-operator [--json]
+#                                  your F04-BOUNDED-LOCK decision for this owned cluster (kind-<name> and its kube-system
+#                                  UID), exactly as the F04 governance reads it, and its lift draft, in the store in use.
+#                                  Only for the operator of the release authorization of this cluster; writes no review
+#   odys local f04-adopt --draft FILE --review FILE [--json]
+#                                  adopts that draft with the independent review you supply (write-once lift record)
 #                                  the LOCAL development environment: one disposable kind cluster that odys creates, owns
 #                                  and bounds (odys-local; CPU, memory and pod caps; its own kubeconfig under
 #                                  ODYS_LOCAL_HOME, never ~/.kube/config). `up` is your request for it: it needs Docker, kind
@@ -328,7 +334,21 @@ case "$cmd" in
           fi
         done
         ARGS+=(--store "$STORE") ;;
-      *) die "local needs one of: up, status, run, down, rbac, prepare" ;;
+      f04-decide)
+        # your F04 decision for this owned cluster through the existing governance (local_env.f04_decide); never a review
+        take "local f04-decide" --operator:val --dossier:in --i-am-the-human-operator --json -- "$@"
+        gave --operator && gave --dossier || die "local f04-decide needs --operator NAME and --dossier FILE"
+        for i in "${!ARGS[@]}"; do
+          if [ "${ARGS[$i]}" = --operator ]; then
+            [[ "${ARGS[$((i + 1))]}" =~ ^[a-z][a-z0-9._-]{0,63}$ ]] || die "local f04-decide: --operator needs an operator name"
+          fi
+        done
+        ARGS+=(--store "$STORE") ;;
+      f04-adopt)
+        take "local f04-adopt" --draft:in --review:in --json -- "$@"
+        gave --draft && gave --review || die "local f04-adopt needs --draft FILE and --review FILE"
+        ARGS+=(--store "$STORE") ;;
+      *) die "local needs one of: up, status, run, down, rbac, prepare, f04-decide, f04-adopt" ;;
     esac
     # the local home holds the kubeconfig and the ledger of the local cluster: never inside a store, a checkout or recorded outputs
     xdg=${XDG_STATE_HOME:-$HOME/.local/state}
@@ -339,6 +359,7 @@ case "$cmd" in
     # otherwise roll back.
     case "$sub" in up | rbac) no_hold ;; esac
     if [ "$sub" = prepare ] && gave --operator; then no_hold; fi   # it may create the store: not under a hold
+    case "$sub" in f04-decide | f04-adopt) no_hold ;; esac          # they write the owner's records into the store
     if [ "$sub" = run ] && gave --execute; then no_hold; fi     # an execution changes the cluster: not under a hold
     if [ "$sub" = run ]; then exec "$PY" -I -B "$DEMO/odys_local.py" run ${scen[@]+"${scen[@]}"} ${ARGS[@]+"${ARGS[@]}"}; fi
     exec "$PY" -I -B "$DEMO/odys_local.py" "$sub" ${ARGS[@]+"${ARGS[@]}"} ;;

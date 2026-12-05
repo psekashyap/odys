@@ -1076,6 +1076,107 @@ def _owned_uid(home, name):
     return led.get('uid') if led.get('uid') and not led.get('torn_down') else None
 
 
+F04_DECISIONS = os.path.join('proposals', 'f04')
+
+
+def _f04_installed(store, home, name, operator):
+    """(ctx, uid, cand, cand_sha): this owned cluster, as this tool's ledger recorded it, and the installed release, when the
+    owner's human FACTORY_LAB authorization of that release binds this context and UID to `operator` now. Else LocalRefused."""
+    from . import f04_governance as G, store as store_mod
+    _local_name(name)
+    why = store_mod.problems(store)
+    if why:
+        raise LocalRefused('not a valid operator store: %s' % '; '.join(why))
+    if not (isinstance(operator, str) and G.OPERATOR_RE.match(operator)):
+        raise LocalRefused('the decision needs the operator name the executor accepts (%s)' % G.OPERATOR_RE.pattern)
+    uid = _owned_uid(home, name)
+    if not uid:
+        raise LocalRefused('no local cluster recorded in the ledger of %s: the decision names an existing owned cluster' % home)
+    try:
+        cand, csha = G.installed_release(store)
+    except (OSError, ValueError) as e:
+        raise LocalRefused('no installed release in %s: %s' % (store, e))
+    return 'kind-%s' % name, uid, cand, csha
+
+
+def f04_decide(home, store, name=DEFAULT_NAME, operator=None, dossier=None, human=False, now=None):
+    """The owner's F04-BOUNDED-LOCK decision for THIS owned cluster, by the existing mechanisms: the decision text exactly as
+    f04_governance.decision_text for kind-<name> and the kube-system UID this tool's ledger recorded, the dossier (the
+    package the owner decides on) copied beside it, and the lift DRAFT (rules/lift.draft). Only on the owner's explicit
+    statement (human=True), only for the operator of the human FACTORY_LAB authorization of the installed release for this
+    context and UID (f04_governance.authority_problems), all files write-once 0444 under proposals/f04/. It never writes a
+    review, a lift or any approval: the independent review is the owner's to obtain, adoption is `f04-adopt`."""
+    from . import f04_governance as G
+    from .rules import f04_bounded_lock as F4, lift
+    if human is not True:
+        raise LocalRefused('the F04 decision is the human owner\'s act: state it with --i-am-the-human-operator')
+    now = time.time() if now is None else now
+    store = os.path.abspath(store)
+    ctx, uid, cand, csha = _f04_installed(store, home, name, operator)
+    why = G.authority_problems(store, cand, csha, now, operator=operator, context=ctx, uid=uid)
+    if why:
+        raise LocalRefused('; '.join(why))
+    if not dossier or not os.path.isfile(dossier):
+        raise LocalRefused('--dossier must be the package file the owner decides on (%s is not a file)' % dossier)
+    with open(dossier, 'rb') as f:
+        package = f.read()
+    dsha = hashlib.sha256(package).hexdigest()
+    text = G.decision_text(operator, _iso(now), cand, csha, dsha, ctx, uid)
+    if G.decision_problems(text, cand, csha, dsha, ctx, uid)[1]:   # the governance reads it back exactly as written
+        raise LocalRefused('the decision text does not verify: %s' % '; '.join(G.decision_problems(text, cand, csha, dsha, ctx, uid)[1]))
+    d = os.path.join(store, F04_DECISIONS, time.strftime('%Y%m%dt%H%M%Sz', time.gmtime(now)).lower())
+    if os.path.lexists(d):
+        raise LocalRefused('%s exists: one decision per second, never over an earlier one' % d)
+    os.makedirs(d, mode=0o700)
+    common.write_bytes_once(os.path.join(d, 'DOSSIER.md'), package)
+    common.write_bytes_once(os.path.join(d, 'DECISION.md'), text.encode('utf-8'))
+    dr = lift.draft(F4.LIFT_ID, F4.FAMILY, F4.RULE_ID, F4.RULE_SHA256, os.path.abspath(F4.__file__), os.path.join(d, 'DOSSIER.md'),
+                    os.path.join(d, 'DECISION.md'))
+    common.write_once(os.path.join(d, 'DRAFT.json'), dr)
+    return {'schema': SCHEMA + '.f04-decision', 'cluster': G.cluster_token(ctx, uid), 'operator': operator,
+            'decision': os.path.join(d, 'DECISION.md'), 'dossier': os.path.join(d, 'DOSSIER.md'), 'dossier_sha256': dsha,
+            'draft': os.path.join(d, 'DRAFT.json'), 'draft_content_sha256': dr['content_sha256'],
+            'review_needs': 'an independent review file whose first line is "VERDICT: NO BLOCKER" and which names the draft %s, '
+                            'the dossier %s and the rule %s (rules/lift.adopt); a reviewer other than the decision\'s author' % (
+                                dr['content_sha256'], dsha, F4.RULE_SHA256),
+            'next': './odys local f04-adopt --draft %s --review <the review file>' % shlex.quote(os.path.join(d, 'DRAFT.json'))}
+
+
+def f04_adopt(home, store, draft, review, name=DEFAULT_NAME, now=None):
+    """Adopt the F04 lift DRAFT of `f04-decide` with the owner's independent review (rules/lift.adopt: write-once 0444
+    approved/LIFT-F04-BOUNDED-LOCK.json), only when its decision is exactly the decision for THIS owned cluster and the
+    installed release. Returns whether the adopted lift binds this cluster now (f04_governance through _f04_lane_problems)."""
+    from . import f04_governance as G
+    from .rules import lift
+    store = os.path.abspath(store)
+    try:
+        dr = common.read_json(draft)
+        dec = dr['decision']['path']
+        text, dsha = G.read_decision(dec), dr['dossier']['sha256']
+    except (OSError, ValueError, KeyError, TypeError, UnicodeDecodeError) as e:
+        raise LocalRefused('%s is not a readable F04 lift draft: %s' % (draft, e))
+    m = re.match(r'F04-BOUNDED-LOCK DECISION \(operator: ([^,]*),', text)
+    octx, ouid, cand, csha = _f04_installed(store, home, name, m.group(1) if m else None)
+    ctx, uid = G.decision_cluster(text)
+    if (ctx, uid) != (octx, ouid):
+        raise LocalRefused('the draft decides for %s, this owned cluster is %s' % (G.cluster_token(ctx, uid) if ctx else 'no cluster',
+                                                                                 G.cluster_token(octx, ouid)))
+    # adoption is write-once: adopt only a lift whose decision and release authorization bind this cluster now
+    op, why = G.decision_problems(text, cand, csha, dsha, octx, ouid)
+    why = why or G.authority_problems(store, cand, csha, time.time() if now is None else now, operator=op, context=octx, uid=ouid)
+    if why:
+        raise LocalRefused('; '.join(why))
+    if not review or not os.path.isfile(review):
+        raise LocalRefused('--review must be the independent review file (%s is not a file)' % review)
+    try:
+        rec = lift.adopt(dr, review, os.path.join(store, 'approved'))
+    except (lift.LiftRefused, OSError) as e:
+        raise LocalRefused('lift adoption refused: %s' % e)
+    return {'schema': SCHEMA + '.f04-adoption', 'cluster': G.cluster_token(octx, ouid), 'lift': lift.path_for(os.path.join(store, 'approved'), dr['lift_id']),
+            'lift_content_sha256': (rec or {}).get('content_sha256') if isinstance(rec, dict) else None,
+            'binds': _f04_lane_problems(store, home, name)}
+
+
 def run(home, scenarios, name=DEFAULT_NAME, now=None, seed=None, reuse_seed=False, identity=checkout_identity):
     """Plan the scenarios asked for, as far as this checkout can go, and say why it goes no further.
 
@@ -1572,9 +1673,9 @@ def prepare(home, store, name=DEFAULT_NAME, operator=None, now=None):
     add('f04_decision', 'DECISION', not fwhy,
         'the F04 lift binds this cluster' if not fwhy else '%s%s' % (
             ('the decision must name %s; ' % token) if token else 'no local cluster recorded yet; ', '; '.join(fwhy)),
-        'the owner writes the F04 decision exactly as f04_governance.TEMPLATE (f04_governance.decision_text) with the cluster '
-        '%s, then the existing lift steps: independent review and adoption (no public command drafts it; the private '
-        'operator script 30 does so only for kind-odys-factory)' % (token or 'kind-<name> (kube-system uid <UID>)'))
+        './odys local f04-decide --operator <you> --dossier <the package you decide on> --i-am-the-human-operator (the decision '
+        'exactly as f04_governance.decision_text for %s, and its lift draft); then an independent review of that draft, and '
+        './odys local f04-adopt --draft <DRAFT.json> --review <the review file>' % (token or 'kind-<name> (kube-system uid <UID>)'))
     # 8. F06 / IC-1: the faulty image built, loaded and verified on every node (LIVE)
     good = '%s@%s' % (img.get('repository'), img.get('digest')) if img.get('digest') else None
     fp = _f06_record_problems(store, home, name)

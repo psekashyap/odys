@@ -577,6 +577,33 @@ class TestOwnedLocalBinding(unittest.TestCase):
             os.remove(p)
         self.assertTrue(G.lab_problems(self.store, self.local_lab()), 'no lift: nothing binds a local lab')
 
+    def test_plan_episode_refuses_an_f04_episode_on_a_lab_the_lift_does_not_bind_before_the_host_gate(self):
+        """C4: factory_cli.plan_episode judges the verified lift's cluster against the lab it admitted (lab_problems) before
+        the host gate, so a lift for the owned-local cluster never plans on the Factory lab, a replaced local cluster, or a
+        lab admitted another way; the lab it does bind passes this check and goes on to the host gate."""
+        from v2 import factory_cli
+        local_fixture(self.store)
+        base = {'policy': {}, 'candidate': {'source': {'revision': 'a' * 40}}}
+        cases = {'the factory lab': dict(base, store=self.store, context=G.CLUSTER_CONTEXT, profile='FACTORY'),
+                 'a replaced local cluster': dict(base, **self.local_lab(lab_verify={'status': 'VERIFIED', 'uid': 'another-uid'})),
+                 'a human-scoped lab of that name': dict(base, **self.local_lab(profile=None))}
+
+        class Reached(Exception):
+            pass
+
+        def gate(*a, **kw):
+            raise Reached()
+        with mock.patch.object(factory_cli, 'lab_identity', lambda lab_: {}), \
+                mock.patch.object(factory_cli.planner, 'offer_problem', lambda *a, **kw: None), \
+                mock.patch.object(factory_cli.hc, 'host_gate', gate):
+            for why, lab in cases.items():
+                with self.subTest(why):
+                    with self.assertRaisesRegex(factory_cli.FactoryRefused, 'F04 is not bound to this lab'):
+                        factory_cli.plan_episode(lab, 'F04', os.path.join(self.tmp.name, 'work'), 1, False, log=lambda s: None)
+            with self.assertRaises(Reached, msg='the bound local lab reaches the host gate'):
+                factory_cli.plan_episode(dict(base, **self.local_lab()), 'F04', os.path.join(self.tmp.name, 'work'), 1, False,
+                                         log=lambda s: None)
+
     def test_the_go_binds_the_live_local_cluster_by_context_and_uid(self):
         local_fixture(self.store)
         cand, csha = G.installed_release(self.store)
