@@ -1410,18 +1410,32 @@ def _operations(a):
     return 0
 
 
+EXECUTED_EVAL_DIR = os.path.join('eval-seq', 'executed')   # under <root>/<episode_ref>/, beside SEQUENCE-EVALUATION.json
+
+
+def executed_eval_dir(root, decision):
+    """<root>/<episode_ref>/eval-seq/executed: where `outcome` writes an executed-action evaluation by default."""
+    ep = (decision.get('incident') or {}).get('episode_ref') if isinstance(decision, dict) else None
+    if not isinstance(ep, str) or not LANE_EPISODE_RE.fullmatch(ep):
+        raise GovernanceRefused('the decision names no usable episode_ref for its evaluation directory')
+    return os.path.join(root, ep, EXECUTED_EVAL_DIR)
+
+
 def _outcome(a):
     """`outcome` (live only): measure the one executed action of a governed LIVE decision on its sealed-stage telemetry,
     record the outcome once (executed_recovery.measure_and_record -> record_outcome) and write its executed-action evaluation
-    (decision_eval_executed) on the evaluator plane. Nothing is retried or executed; a pending measurement records nothing."""
+    (decision_eval_executed) on the evaluator plane: <--write-root>/<episode_ref>/eval-seq/executed/EXECUTED-EVAL-*.json, beside
+    the episode's sequence evaluation, or into --eval-dir when given instead. Nothing is retried or executed; a pending
+    measurement records nothing."""
     if __package__ in (None, ''):
         from v2 import decision_eval as de, decision_eval_executed as dx, executed_recovery as er  # noqa: E402
     else:
         from . import decision_eval as de, decision_eval_executed as dx, executed_recovery as er
     G = er.gv  # one module identity for Governor, binding and refusals, however this file was started
     try:
-        de._assert_evaluator_path(a.eval_dir)
         dec, cfg = common.read_json(a.decision), common.read_json(a.config)
+        eval_dir = a.eval_dir or G.executed_eval_dir(a.write_root, dec)
+        de._assert_evaluator_path(eval_dir)
         if not (G.load_config(cfg) or {}).get('live'):
             raise G.GovernanceRefused('an outcome needs the live lane (the --config live block)')
         binding = G.operator_binding(a.connector_state, a.connector_config)
@@ -1443,7 +1457,7 @@ def _outcome(a):
             rec, path = out['record'], None
             if out['outcome'] is not None:
                 ev = dx.evaluate_executed(gov, dec, v, rec)
-                path = dx.write(a.eval_dir, ev)
+                path = dx.write(eval_dir, ev)
                 gov.learning.append('evaluation', gov.clock(), {'decision_id': v['decision_id'], 'verdict_ledger': v['ledger'],
                                                                 'evaluation_sha256': common.sha256_file(path),
                                                                 'measurement_sha256': rec['content_sha256']})
@@ -1506,7 +1520,10 @@ def main(argv=None):
     for opt in ('--state', '--decision', '--config', '--connector-state', '--connector-config'):
         o.add_argument(opt, required=True)
     o.add_argument('--stage-dir', required=True, help='the sealed stage (prometheus-export/) of the action target namespace')
-    o.add_argument('--eval-dir', required=True, help='evaluator-plane directory for the odys.decision-eval.executed.v1 record')
+    w = o.add_mutually_exclusive_group(required=True)
+    w.add_argument('--write-root', help='evaluator-plane run root: the odys.decision-eval.executed.v1 record goes to '
+                                        '<root>/<episode_ref>/eval-seq/executed/EXECUTED-EVAL-*.json')
+    w.add_argument('--eval-dir', help='instead of --write-root: the exact evaluator-plane directory for the record')
     p = sub.add_parser('operations', allow_abbrev=False, help='read-only: write the odys.live-operation.v1 records of a '
                                                                'governance state for Mission Control --live-operations')
     p.add_argument('--state', required=True)

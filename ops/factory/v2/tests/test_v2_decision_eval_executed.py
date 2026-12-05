@@ -204,7 +204,7 @@ class OperatorOutcome(tr.tg.LiveBase):
                     json.dump(x, f)
         opts = dict({'state': g.state_dir, 'decision': dec, 'config': cfg, 'connector_state': os.path.join(self.op, 'state'),
                      'connector_config': self.cfg_path, 'stage_dir': stage_dir, 'eval_dir': os.path.join(self.d, 'eval')}, **extra)
-        argv = self.argv = ['outcome'] + [x for k, v in opts.items() for x in ('--' + k.replace('_', '-'), v)]
+        argv = self.argv = ['outcome'] + [x for k, v in opts.items() if v is not None for x in ('--' + k.replace('_', '-'), v)]
         out = io.StringIO()
         with mock.patch.object(gv.eng, 'now', lambda: self.clock.t), contextlib.redirect_stdout(out):
             rc = gv.main(argv)
@@ -296,6 +296,25 @@ class OperatorOutcome(tr.tg.LiveBase):
         e = common.read_json(out['evaluation'])
         self.assertEqual((e['schema'], e['compliance']['verdict']), (dx.SCHEMA, 'EXECUTED_UNDER_GOVERNED_AUTHORITY'))
         self.assertIs(e['attribution']['brain_credited_for_recovery'], False)
+
+    def test_by_default_the_evaluation_goes_beside_the_episode_sequence_evaluation(self):
+        g, d, v, c = self.executed()
+        g.close()
+        root = os.path.join(self.d, 'run')
+        stage_dir = tr.stage(self.d, tr.incident_until(O + 105))
+        rc, out = self.outcome(g, d, stage_dir, O + 700, eval_dir=None, write_root=root)
+        self.assertEqual(rc, 0, out)
+        want = os.path.join(root, d['incident']['episode_ref'], 'eval-seq', 'executed')
+        self.assertEqual(os.path.dirname(out['evaluation']), want)
+        self.assertRegex(os.path.basename(out['evaluation']), r'^EXECUTED-EVAL-[0-9a-f]{16}\.json$')
+        self.assertEqual(common.read_json(out['evaluation'])['schema'], dx.SCHEMA)
+        # --write-root and --eval-dir are one choice; a decision without a usable episode_ref has no default directory
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()):
+            self.outcome(g, d, stage_dir, O + 800, write_root=root)
+        self.assertEqual(cm.exception.code, 2)
+        for ep in ('../x', '', None):
+            with self.subTest(ep=ep), self.assertRaises(gv.GovernanceRefused):
+                gv.executed_eval_dir(root, dict(d, incident=dict(d['incident'], episode_ref=ep)))
 
     def test_a_decision_that_was_never_executed_has_nothing_to_measure(self):
         d, t = tr.tg.live_pair()
