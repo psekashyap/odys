@@ -1,4 +1,4 @@
-"""End-to-end parity of the Day 9 5 s fixtures against the recorded Day 9 feature table and recorded scores.
+"""End-to-end parity of the training-source 5 s fixtures against the recorded training feature table and recorded scores.
 
 Evaluator-private inputs, read-only, outside the repository (CAMPAIGN rule 4, lane B):
   raw exports   per-family Prometheus exports of the chosen episodes (custody RAW-INPUTS asset, SHA256SUMS-verified)
@@ -6,7 +6,7 @@ Evaluator-private inputs, read-only, outside the repository (CAMPAIGN rule 4, la
   recorded      each candidate's validation-scores.npz: ONLY score, status, episode, window_index, service
 Never labels, splits, arms, run/dataset/*.json, DERIVED.json, SUMMARY.json or fault metadata.
 
-The Day 9 window grid (origin and length) comes from run/dataset/*.json, which lane B may not read. The length is the
+The training window grid (origin and length) comes from run/dataset/*.json, which lane B may not read. The length is the
 number of table windows of the episode (join keys). The origin is FITTED: among every 5 s step point p and the
 open interval after it (p + 2.5 s), the origin whose windows reproduce two cheap columns (http_rps, inflight_max) of
 every service best. That is one fitted parameter per episode; every other cell is the check. The integration owner can
@@ -15,7 +15,7 @@ confirm the origin against phases.baseline.start.
 Layers, each a separate diff so a mismatch has an address:
   L1 csv_alone_vs_recorded   the CSV rows of one episode scored alone (Linux) vs the recorded Mac scores
   L2 raw_direct_vs_csv       raw export (all step points, pre-origin samples included) through the pinned research
-                             code exactly as the Day 9 builder ran it, vs the CSV cells ('%.6g' strings, empty pattern too)
+                             code exactly as the training feature builder ran it, vs the CSV cells ('%.6g' strings, empty pattern too)
   L3 view_vs_raw_direct      FeatureTable of the projected fixture view vs L2 (and vs the CSV), with the reason of
                              every cell the view leaves empty where the table has a value
   L4 scores                  M1-M4 on the fixture view vs recorded scores (direct, where recorded rows exist) and vs

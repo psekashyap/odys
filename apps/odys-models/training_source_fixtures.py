@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Day 9 5 s inference-compatibility fixtures: grid fit, projection, and end-to-end parity (lane B, offline).
+"""Training-source 5 s inference-compatibility fixtures: grid fit, projection, and end-to-end parity (lane B, offline).
 
 HISTORICAL TRAINING-SOURCE DATA. A SCORED record on these fixtures proves inference compatibility only, never
 detection accuracy: the episodes are the frozen models' own training-source episodes.
 
   R=~/odys-work/b-models/raw-d9/DAY9-ML-RICH-V1-v0077-20261107T1950Z-RAW-INPUTS-20261107T2014Z
-  # 1. fit the Day 9 window origin of the first N manifest episode keys (sorted; chosen without labels)
+  # 1. fit the training window origin of the first N manifest episode keys (sorted; chosen without labels)
   python3 -I -B apps/odys-models/training_source_fixtures.py align --raw-root $R --first 4 --out ~/odys-work/b-models/d9-grid.json
   # 2. project them (plus the incompatible variants of the first key) to Brain-safe views + index + provenance
   python3 -I -B apps/odys-models/training_source_fixtures.py project --raw-root $R --grid ~/odys-work/b-models/d9-grid.json \\
       --tarball ~/odys-research-assets/DAY9-ML-RICH-V1-v0077-20261107T1950Z-RAW-INPUTS-20261107T2014Z.tar.gz \\
       --out ~/odys-evidence/fixtures-d9-5s/brain
-  # 3. layered parity (model venv): features vs the Day 9 table, scores vs recorded scores
+  # 3. layered parity (model venv): features vs the training feature table, scores vs recorded scores
   ~/odys-venvs/models/bin/python -I -B apps/odys-models/training_source_fixtures.py parity --raw-root $R --grid ~/odys-work/b-models/d9-grid.json \\
       --index ~/odys-evidence/fixtures-d9-5s/brain/BRAIN-INDEX.json --out ~/odys-work/b-models/D9-FIXTURE-PARITY.full.json \\
       --redacted-out apps/odys-models/parity/D9-FIXTURE-PARITY.json
@@ -117,7 +117,7 @@ def cmd_project(a):
                     'projector_source_sha256': src_sha, 'source_git_sha': index['source_git_sha'],
                     'grid': {'origin_s': g['origin_s'], 'n_windows': g['n_windows'], 'origin_fitted': True, 'fit_match': g['match'],
                              'fit_runner_up_match': g['runner_up_match'], 'fit_method': g['method'],
-                             'note': 'the Day 9 origin (phases.baseline.start) was not read; fitted on 2 columns, to be confirmed by the integration owner'},
+                             'note': 'the training origin (phases.baseline.start) was not read; fitted on 2 columns, to be confirmed by the integration owner'},
                     'sample_timestamps': 'Prometheus range-query step instants (5 s step); each point verified fresh against SCRAPE-TIMESTAMPS',
                     'projection': stats, 'leakage_precheck': 'PASS' if not leak else 'FAIL', 'leakage_problems': leak, 'leakage_scan_stats': lstats}
             with open(os.path.join(a.out, ep + '.provenance.json'), 'w') as fh:
@@ -219,7 +219,7 @@ def cmd_parity(a):
                for sid, v in out['L4_scores'].items()}, flush=True)
     _write(a.out, res)
     if a.redacted_out:
-        # repository copy: no Day 9 episode key and no fitted origin (which approximates the episode's lifecycle start)
+        # repository copy: no training episode key and no fitted origin (which approximates the episode's lifecycle start)
         import copy
         red = copy.deepcopy(res)
         red['episodes'] = {}
@@ -283,7 +283,7 @@ def cmd_project_rc(a):
                     'source_files_sha256': {'raw/%s/%s' % (g['export_dir'], f): h for f, h in sorted(stats.pop('source_files').items())},
                     'projector_source_sha256': src_sha, 'source_git_sha': index['source_git_sha'],
                     'window': {'start_s': g['origin_s'], 'metrics_from_s': g['origin_s'] - projector.PREROLL_S, 'n_windows': g['n_windows'],
-                               'origin': 'Day 9 table grid origin, fitted by `align` (one parameter) and confirmed by the integration owner '
+                               'origin': 'training table grid origin, fitted by `align` (one parameter) and confirmed by the integration owner '
                                          'against phases.baseline.start within one 2.5 s half-step; pre-roll = the real 15 s of raw step points before it'},
                     'scrape_timestamp_seconds': ('JOIN, not a measurement: per pod, SCRAPE-TIMESTAMPS timestamp(up) of that pod\'s scrape target at '
                                                  'the step instants of the same pod\'s inflight_requests series (the same scrape, so the same timestamp '

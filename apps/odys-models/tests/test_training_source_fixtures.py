@@ -1,6 +1,6 @@
-"""Tests on the Day 9 5 s inference-compatibility fixtures (~/odys-evidence/fixtures-d9-5s-rc/brain).
+"""Tests on the training-source 5 s inference-compatibility fixtures (~/odys-evidence/fixtures-d9-5s-rc/brain).
 
-These fixtures are projections of the private Day 9 raw inputs (apps/odys-models/training_source_fixtures.py:
+These fixtures are projections of the private training raw inputs (apps/odys-models/training_source_fixtures.py:
 "HISTORICAL TRAINING-SOURCE DATA"); they are not in the repository, so every class is skipped where they are absent and
 the `odys check` item `models-training-source-fixtures` requires their directory. Relocated unchanged from
 test_odys_models_prefix.py and test_odys_models_rejections.py.
@@ -23,22 +23,22 @@ from test_odys_models_prefix import PINS_OK, SKIP, PrefixBase  # noqa: E402
 
 FIXTURE_DIR = os.path.expanduser('~/odys-evidence/fixtures-d9-5s-rc/brain')     # candidate shape (RC-1..RC-4)
 PRESENT = os.path.isdir(FIXTURE_DIR)
-ABSENT = 'the Day 9 training-source fixtures are not at %s' % FIXTURE_DIR
+ABSENT = 'the training-source fixtures are not at %s' % FIXTURE_DIR
 RC_DIR = FIXTURE_DIR
 C = common.contracts()
 
 
 @unittest.skipUnless(PRESENT, ABSENT)
 @unittest.skipUnless(PINS_OK, SKIP)
-class TestD9PrefixModels(PrefixBase, unittest.TestCase):
-    """Prefix invariance of the real scorers on a Day 9 compatible 5 s fixture."""
+class TestTrainingSourcePrefixModels(PrefixBase, unittest.TestCase):
+    """Prefix invariance of the real scorers on a compatible 5 s training-source fixture."""
 
     @classmethod
     def setUpClass(cls):
         cls.ctx = runner.Context()
         cls.score_rows = None
 
-    @unittest.skipUnless(PRESENT, 'Day 9 5 s fixtures not built on this host')
+    @unittest.skipUnless(PRESENT, '5 s training-source fixtures not built on this host')
     def test_score_prefix_real_5s_fixture(self):
         import json
         idx = common.read_json(os.path.join(FIXTURE_DIR, 'BRAIN-INDEX.json'))
@@ -51,7 +51,7 @@ class TestD9PrefixModels(PrefixBase, unittest.TestCase):
 
 
 @unittest.skipUnless(PRESENT, ABSENT)
-@unittest.skipUnless(PINS_OK and PRESENT, 'needs the model venv and the Day 9 5 s fixtures')
+@unittest.skipUnless(PINS_OK and PRESENT, 'needs the model venv and the 5 s training-source fixtures')
 class TestFixtures(unittest.TestCase):
     """Compatible 5 s fixture -> valid bound SCORED records; incompatible fixtures and a Factory 15 s view -> honest
     NOT_SCOREABLE with the right reason. A SCORED fixture record proves inference compatibility only."""
@@ -116,7 +116,7 @@ class TestFixtures(unittest.TestCase):
 
 
 @unittest.skipUnless(PRESENT, ABSENT)
-@unittest.skipUnless(PINS_OK and PRESENT, 'needs the model venv and the candidate-shape Day 9 fixtures')
+@unittest.skipUnless(PINS_OK and PRESENT, 'needs the model venv and the candidate-shape training-source fixtures')
 class TestRejectionsOnRealFixtures(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

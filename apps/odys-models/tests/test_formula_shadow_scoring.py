@@ -15,7 +15,7 @@ abstained by a runner gate. Then: window numbering and order, D01/D02 selection,
 and fail-closed behaviour.
 
 What this cannot show: that live feature generation reproduces the training-time feature values, or that these windows
-are distributed like the Day 9 training windows. That needs the authentic training outputs, which do not exist.
+are distributed like the training windows. That needs the authentic training outputs, which do not exist.
 """
 import json
 import math
