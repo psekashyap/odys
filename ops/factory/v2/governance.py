@@ -1268,10 +1268,8 @@ def _executed_modules():
     return dx, er
 
 
-def live_operations(state_dir):
-    """The odys.live-operation.v1 records of every LIVE-authorized verdict of a governance state, in ledger order. Read-only:
-    no lock, no write; the ledger chain, every verdict stamp and every recorded measurement must verify (GovernanceRefused)."""
-    dx, er = _executed_modules()
+def verified_ledger(state_dir):
+    """The entries of a governance state's ledger, read without a lock, the chain checked on exactly the entries read."""
     p = os.path.join(state_dir, LEDGER)
     if not os.path.isfile(p) or os.path.islink(p):
         raise GovernanceRefused('no governance ledger at %s' % p)
@@ -1287,13 +1285,21 @@ def live_operations(state_dir):
                 common.sha256_obj({k: x for k, x in e.items() if k != 'sha256'}) != e.get('sha256'):
             raise GovernanceRefused('governance ledger entry %d does not chain (changed while it was read)' % n)
         prev = e['sha256']
+    return led.entries
+
+
+def live_operations(state_dir):
+    """The odys.live-operation.v1 records of every LIVE-authorized verdict of a governance state, in ledger order. Read-only:
+    no lock, no write; the ledger chain, every verdict stamp and every recorded measurement must verify (GovernanceRefused)."""
+    dx, er = _executed_modules()
+    entries = verified_ledger(state_dir)
     later = {}
-    for e in led.entries:
+    for e in entries:
         ref = e.get('verdict_ref')
         if e['kind'] != 'VERDICT' and isinstance(ref, dict):
             later.setdefault((ref.get('seq'), ref.get('sha256')), []).append(e)
     out = []
-    for e in led.entries:
+    for e in entries:
         if e['kind'] != 'VERDICT' or 'live_authority' not in e['verdict']:
             continue
         if not common.verify_stamp(e['verdict']):

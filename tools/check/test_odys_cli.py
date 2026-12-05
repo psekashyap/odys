@@ -750,6 +750,38 @@ class Cli(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(REPO, 'x')))
         self.assertEqual(self.shim_calls(), [])
 
+    def governed_state(self):
+        """A governance state of one SHADOW verdict, made through `odys govern`, and the directory of its sealed decision."""
+        sys.path.insert(0, os.path.join(REPO, 'ops', 'factory', 'v2', 'tests'))
+        import test_v2_governance as tg
+        decisions, state = os.path.join(self.d, 'decisions'), os.path.join(self.d, 'gov-state')
+        os.makedirs(decisions)
+        with open(os.path.join(decisions, 'd0.json'), 'w') as f:
+            json.dump(tg.mk(did='dec-0001', incident='inc-1'), f)
+        rc, out = self.odys('govern', '--state', state, '--decision', os.path.join(decisions, 'd0.json'))
+        self.assertEqual(rc, 0, out)
+        return state, decisions
+
+    def test_learn_exports_episodes_and_a_shadow_recommendation_through_exact_options(self):
+        state, decisions = self.governed_state()
+        eps, rec = os.path.join(self.d, 'episodes'), os.path.join(self.d, 'RECOMMENDATION.json')
+        rc, out = self.odys('learn', 'export', '--state', state, '--decisions', decisions, '--out', eps)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(json.loads(out)['episodes'], 1)
+        rc, out = self.odys('learn', 'recommend', '--episodes', eps, '--out', rec, '--min-samples', '5')
+        self.assertEqual(rc, 0, out)
+        with open(rec) as f:
+            r = json.load(f)
+        self.assertEqual((r['mode'], r['live_authority']), ('SHADOW', None))
+        for args in (['learn'], ['learn', 'adopt', '--episodes', eps], ['learn', 'export', '--sta', state, '--decisions', decisions, '--out', eps + '2'],
+                     ['learn', 'export', '--state', state, '--decisions', decisions, '--out', eps],
+                     ['learn', 'recommend', '--episodes', eps, '--out', os.path.join(REPO, 'REC.json')]):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'REC.json')))
+        self.assertEqual(self.shim_calls(), [])
+
     def test_ui_takes_its_five_commands_and_gives_a_post_seal_directory_its_own_replay_index(self):
         for args in (['ui'], ['ui', 'stage', self.d, os.path.join(self.d, 'staged')], ['ui', 'up'], ['ui', 'up', self.d, self.d],
                      ['ui', 'up', os.path.join(self.d, 'absent')], ['ui', 'synthetic', 'x'], ['ui', 'down', 'x'], ['ui', 'serve']):

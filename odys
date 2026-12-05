@@ -104,6 +104,12 @@
 #                                  decision is judged as of its own time (one second after it was decided), under the
 #                                  limits and approvers of the configuration given. OBSERVE or SHADOW only: nothing is
 #                                  executed. NEWDIR must not exist: every verdict starts its own ledger
+#   odys learn export --state DIR --decisions DIR [--evaluations DIR] --out NEWDIR
+#   odys learn recommend --episodes DIR --out NEWFILE [--min-samples N]
+#                                  offline, evaluator side: content-addressed learning episodes of a governance state (every
+#                                  joined record verified against its ledger identity), and a SHADOW-only tally per
+#                                  incident class and action with sample counts and provenance. An association, never a
+#                                  causal claim; never adopted automatically, no live authority, nothing retrained
 #   odys policy draft --delegation FILE --decision-ref REF --decision-text FILE --body FILE --out NEWFILE
 #   odys policy adopt --draft FILE --review FILE --out-dir DIR
 #   odys policy check --policy FILE [--sha256 SHA] [--rbac-out NEWFILE]
@@ -381,6 +387,15 @@ case "$cmd" in
     # governance.py appends to the ledger of an existing state. Here every verdict starts a new state, in a place of its own.
     take govern --state:new --decision:in --trace:in --approval:val --config:in -- "$@"
     held "$PY" -I -B "$REPO/ops/factory/v2/governance.py" govern ${ARGS[@]+"${ARGS[@]}"} ;;
+  learn)
+    sub=${1:-}
+    [ "$#" -gt 0 ] && shift
+    case "$sub" in
+      export) take "learn export" --state:in --decisions:in --evaluations:in --out:new -- "$@" ;;
+      recommend) take "learn recommend" --episodes:in --out:new --min-samples:val -- "$@" ;;
+      *) die "learn needs one of: export, recommend" ;;
+    esac
+    held "$PY" -I -B "$REPO/ops/factory/v2/learning.py" "$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
   policy)
     sub=${1:-}
     [ "$#" -gt 0 ] && shift
