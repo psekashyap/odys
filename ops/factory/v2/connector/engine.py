@@ -532,7 +532,7 @@ class Engine:
                                   namespace_view=self._namespace_view, audit=self._intervention_audit(cfg2), authority=authority,
                                   stop=lambda: not fs or os.path.lexists(store_mod.paths(fs)['stop']))
         except ex.ExecutorRefused as e:  # the executor's independent guard refused: recorded, never retried
-            xr = {'ok': False, 'rc': None, 'timed_out': False, 'refused': str(e)[:200]}
+            xr = {'ok': False, 'rc': None, 'timed_out': False, 'refused': str(e)[:200], 'refused_code': getattr(e, 'code', None)}
         except Exception as e:  # noqa: BLE001 - the action may have happened: answered indeterminate, never retried
             if rv:  # and its restoration stays due
                 refs['cleanup_scheduled'] = self._schedule_restoration(did, dict(rv, target=req['target']))

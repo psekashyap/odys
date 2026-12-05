@@ -13,13 +13,16 @@ Every cluster op (ported from arena/internal/remediation, which this replaces):
     INTERVENTION-OUTCOME.json bound to it by sha256 (InterventionAudit; arena-gate intervention_audit.go and
     remediation/audit.go). A pre record that fails, or takes more than AUDIT_WRITE_TIMEOUT_S, refuses the action; STOP seen
     after the pre record and before the action gives NO_ACTION (interrupted); the outcome record is always attempted after the
-    action, under the same bound, and its failure is recorded without failing the answer. A pre record without its outcome
-    is an intervention whose result is unknown (InterventionAudit.result).
+    action, under the same bound, and its failure is recorded without failing the answer. A guard of the executor that refuses
+    after the pre record and before kubectl runs (pins, identity, target) is recorded REFUSED with its code, never INTERRUPTED.
+    A pre record without its outcome is an intervention whose result is unknown (InterventionAudit.result).
 KubectlRemediationExecutor is the only cluster writer: explicit --context, a fixed verb allowlist, every token re-validated, a
 per-op timeout, never a retry, and only the kubectl and kubeconfig bytes pinned by sha256 in the connector config (read_pinned)
 on the request's own target (target_problem). It runs only as its own service account: the kubeconfig carries one bounded-lifetime
-bearer token and no client certificate or password (kubeconfig_identity_problems), and before every op the identity is asked
-whether it holds cluster-admin rights or can read secrets (MUST_DENY); a `yes`, or an answer that is not a plain `no`, refuses.
+bearer token and no client certificate or password (kubeconfig_identity_problems); before every op the API server is asked who
+that token is (`kubectl auth whoami`, a SelfSubjectReview), which must be the executor ServiceAccount (EXECUTOR_SUBJECT), and
+whether it holds cluster-admin rights or can read secrets, anywhere or in the op's world namespace, or do anything there
+(MUST_DENY, MUST_DENY_IN_NAMESPACE); another user, a `yes`, or an answer that is not a plain `no` refuses.
 """
 import base64
 import binascii
@@ -34,7 +37,7 @@ import tempfile
 import threading
 import time
 
-from .. import common
+from .. import common, local_env
 from . import policy as pol, schemas
 
 KUBECTL_VERBS = {'rollout_restart': ('rollout', 'restart'), 'scale': ('scale',), 'rollout_undo': ('rollout', 'undo'),
@@ -68,7 +71,11 @@ AUDIT_UNWRITABLE = 'INTERVENTION_AUDIT_UNWRITABLE'
 
 
 class ExecutorRefused(RuntimeError):
-    pass
+    """A refusal before anything ran; `code` names it in the intervention outcome (REFUSED)."""
+
+    def __init__(self, msg, code='EXECUTOR_REFUSED'):
+        super().__init__(msg)
+        self.code = code
 
 
 def pg_terminate_sql(database):
@@ -158,7 +165,7 @@ class InterventionAudit:
 
     def result(self, decision_id):
         """NO_RECORD (no intervention began), RESULT_UNKNOWN (a pre record without its outcome: the action may or may not
-        have run), else the recorded outcome (SUCCEEDED, FAILED, INTERRUPTED or NO_ACTION)."""
+        have run), else the recorded outcome (SUCCEEDED, FAILED, INTERRUPTED, REFUSED or NO_ACTION)."""
         d = self._dir(decision_id)
         if not os.path.exists(os.path.join(d, PRE_INTERVENTION)):
             return NO_RECORD
@@ -214,14 +221,19 @@ class Executor:
             if stop is not None and stop():
                 self._after(audit, decision_id, pre, op, t0, 'NO_ACTION', {}, True)
                 raise ExecutorRefused('OPERATOR_STOP after the pre-intervention record: no action ran (NO_ACTION)')
-            rec, interrupted = None, True
+            rec, interrupted, refused = None, True, False
             try:
                 rec = self._run(op, timeout_s, target)
                 interrupted = False
+            except ExecutorRefused as e:   # refused by a guard before kubectl ran: REFUSED with its code, not INTERRUPTED
+                refused = True
+                self._after(audit, decision_id, pre, op, t0, 'REFUSED', {'refused': e.code, 'detail': str(e)[:300]}, False)
+                raise
             finally:
-                outcome = 'SUCCEEDED' if rec and rec.get('ok') else 'INTERRUPTED' if interrupted else 'FAILED'
-                body = dict(rec or {})
-                rec = dict(body, intervention_audit=self._after(audit, decision_id, pre, op, t0, outcome, body, interrupted))
+                if not refused:
+                    outcome = 'SUCCEEDED' if rec and rec.get('ok') else 'INTERRUPTED' if interrupted else 'FAILED'
+                    body = dict(rec or {})
+                    rec = dict(body, intervention_audit=self._after(audit, decision_id, pre, op, t0, outcome, body, interrupted))
         rec.update(executor=self.name, op=op['op'], started_at=schemas.iso(t0), finished_at=schemas.iso(time.time()))
         return rec
 
@@ -352,6 +364,10 @@ TOKEN_MAX_LIFETIME_S = 24 * 3600   # a token that lives longer is not bounded (l
 # What the executor identity must be DENIED, asked before every op with the pinned bytes (`kubectl auth can-i`): cluster-admin
 # (every verb on every resource everywhere) and reading secrets anywhere.
 MUST_DENY = (('auth', 'can-i', '*', '*', '--all-namespaces'), ('auth', 'can-i', 'list', 'secrets', '--all-namespaces'))
+# ... and in the world namespace of the op: reading its secrets, or every verb on every resource there.
+MUST_DENY_IN_NAMESPACE = (('auth', 'can-i', 'get', 'secrets'), ('auth', 'can-i', '*', '*'))
+# The one identity the executor runs as: its ServiceAccount (local_env issues its bounded token).
+EXECUTOR_SUBJECT = local_env.EXECUTOR_SUBJECT
 
 
 def _no_duplicate_keys(pairs):
@@ -438,20 +454,24 @@ class KubectlRemediationExecutor(Executor):
 
     def _run(self, op, timeout_s, target=None):
         if not (self.kubectl_sha256 and self.kubeconfig_sha256 and self.kubeconfig):
-            raise ExecutorRefused('the kubectl executor is not bound to pinned kubectl and kubeconfig bytes')
+            raise ExecutorRefused('the kubectl executor is not bound to pinned kubectl and kubeconfig bytes', 'EXECUTOR_NOT_BOUND')
         why = target_problem(op, target)
         if why:
-            raise ExecutorRefused(why)
+            raise ExecutorRefused(why, 'NOT_THE_REQUEST_TARGET')
         cmd = self.argv(op, timeout_s)
-        exe = read_pinned(self.kubectl, self.kubectl_sha256, 'kubectl executable')
-        kc = read_pinned(self.kubeconfig, self.kubeconfig_sha256, 'kubeconfig')
+        try:
+            exe = read_pinned(self.kubectl, self.kubectl_sha256, 'kubectl executable')
+            kc = read_pinned(self.kubeconfig, self.kubeconfig_sha256, 'kubeconfig')
+        except ExecutorRefused as e:
+            raise ExecutorRefused(str(e), 'NOT_THE_PINNED_BYTES')
         refs = kubeconfig_external_refs(kc)
         if refs:
             raise ExecutorRefused('the kubeconfig references external credential material outside its pinned bytes (%s)'
-                                  % ', '.join(refs))
+                                  % ', '.join(refs), 'KUBECONFIG_EXTERNAL_CREDENTIALS')
         who = kubeconfig_identity_problems(kc, self.clock())
         if who:
-            raise ExecutorRefused('the kubeconfig is not the executor\'s own bounded identity (%s)' % '; '.join(who))
+            raise ExecutorRefused('the kubeconfig is not the executor\'s own bounded identity (%s)' % '; '.join(who),
+                                  'EXECUTOR_IDENTITY')
         bound = {'kubectl_sha256': self.kubectl_sha256, 'kubeconfig_sha256': self.kubeconfig_sha256, 'context': self.context,
                  'target': target}
         shown = ['<kubeconfig>' if a == self.kubeconfig else a for a in cmd[1:]]
@@ -464,7 +484,7 @@ class KubectlRemediationExecutor(Executor):
                     f.write(data)
                 os.chmod(path, mode)
             cmd = [xp] + [kp if a == self.kubeconfig else a for a in cmd[1:]]
-            self._must_deny(xp, kp)
+            self._identity_check(xp, kp, op['namespace'])
             try:
                 p = subprocess.run(cmd, capture_output=True, timeout=timeout_s + 5)
             except subprocess.TimeoutExpired:
@@ -478,21 +498,36 @@ class KubectlRemediationExecutor(Executor):
                 'stderr_tail': p.stderr.decode(errors='replace')[-300:]}
 
 
-    def _must_deny(self, xp, kp):
-        """Ask the identity, with the verified copies, each MUST_DENY question; anything but a plain `no` refuses the op."""
-        for q in MUST_DENY:
-            try:
-                p = subprocess.run([xp, '--context', self.context, '--kubeconfig', kp, '--request-timeout=10s'] + list(q),
-                                   capture_output=True, timeout=15)
-            except (OSError, subprocess.TimeoutExpired) as e:
-                raise ExecutorRefused('the executor identity could not be checked (%s): nothing runs' % type(e).__name__)
+    def _ask(self, xp, kp, q):
+        try:
+            return subprocess.run([xp, '--context', self.context, '--kubeconfig', kp, '--request-timeout=10s'] + list(q),
+                                  capture_output=True, timeout=15)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise ExecutorRefused('the executor identity could not be checked (%s): nothing runs' % type(e).__name__,
+                                  'EXECUTOR_IDENTITY')
+
+    def _identity_check(self, xp, kp, namespace):
+        """With the verified copies: the API server authenticates the token as the executor ServiceAccount (`auth whoami`),
+        and each MUST_DENY question, and each MUST_DENY_IN_NAMESPACE question in `namespace`, is answered a plain `no`; anything
+        else refuses the op."""
+        p = self._ask(xp, kp, ('auth', 'whoami', '-o', 'json'))
+        try:
+            who = ((json.loads(p.stdout.decode(errors='replace')).get('status') or {}).get('userInfo') or {}).get('username') \
+                if p.returncode == 0 else None
+        except (ValueError, AttributeError):
+            who = None
+        if who != EXECUTOR_SUBJECT:
+            raise ExecutorRefused('the API server authenticates the executor token as %r, not the executor ServiceAccount %s: '
+                                  'nothing runs' % (who, EXECUTOR_SUBJECT), 'EXECUTOR_IDENTITY')
+        for q in MUST_DENY + tuple(x + ('-n', namespace) for x in MUST_DENY_IN_NAMESPACE):
+            p = self._ask(xp, kp, q)
             answer = p.stdout.decode(errors='replace').strip()
             if answer == 'yes':
-                raise ExecutorRefused('the executor identity may `%s`: it has cluster-admin or secret-reading rights, nothing '
-                                      'runs' % ' '.join(q[2:]))
+                raise ExecutorRefused('the executor identity may `%s`: it has cluster-admin, secret-reading or namespace-wide '
+                                      'rights, nothing runs' % ' '.join(q[2:]), 'EXECUTOR_IDENTITY')
             if (p.returncode, answer) != (1, 'no'):
                 raise ExecutorRefused('the executor identity could not be checked (`%s` answered rc %s): nothing runs'
-                                      % (' '.join(q[2:]), p.returncode))
+                                      % (' '.join(q[2:]), p.returncode), 'EXECUTOR_IDENTITY')
 
 
 class ClusterView:

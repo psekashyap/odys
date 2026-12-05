@@ -1050,14 +1050,21 @@ class TestDirectEntry(unittest.TestCase):
 
 FAKE_KUBECTL_BOUND = """#!%s
 # Test double for the kubectl binary (no cluster): records argv and the kubeconfig bytes it was handed, exits 0; `auth can-i`
-# answers FAKE_CAN_I (default no, exit 1, as kubectl does).
+# answers FAKE_CAN_I (default no, exit 1, as kubectl does), or FAKE_CAN_I_NS_SECRETS for `get secrets -n <ns>`; `auth whoami
+# -o json` answers the user FAKE_WHOAMI (default the executor ServiceAccount).
 import json, os, sys
 a = sys.argv[1:]
 kc = a[a.index('--kubeconfig') + 1] if '--kubeconfig' in a else None
 with open(os.environ['FAKE_KUBECTL_LOG'], 'a') as f:
     f.write(json.dumps({'argv': a, 'kubeconfig_bytes': open(kc).read() if kc else None}) + '\\n')
+if 'whoami' in a:
+    print(json.dumps({'kind': 'SelfSubjectReview', 'status': {'userInfo': {'username': os.environ.get(
+        'FAKE_WHOAMI', 'system:serviceaccount:odys-connector:odys-remediation-connector')}}}))
+    sys.exit(0)
 if 'can-i' in a:
     answer = os.environ.get('FAKE_CAN_I', 'no')
+    if a[a.index('can-i') + 1:a.index('can-i') + 3] == ['get', 'secrets'] and '-n' in a:
+        answer = os.environ.get('FAKE_CAN_I_NS_SECRETS', answer)
     print(answer)
     sys.exit(0 if answer == 'yes' else 1)
 """
@@ -1083,7 +1090,8 @@ class TestBoundKubectlExecution(unittest.TestCase):
 
     def tearDown(self):
         os.environ.pop('FAKE_KUBECTL_LOG', None)
-        os.environ.pop('FAKE_CAN_I', None)
+        for k in ('FAKE_CAN_I', 'FAKE_CAN_I_NS_SECRETS', 'FAKE_WHOAMI'):
+            os.environ.pop(k, None)
         shutil.rmtree(self.d, ignore_errors=True)
 
     def cfg(self, **over):
@@ -1103,14 +1111,16 @@ class TestBoundKubectlExecution(unittest.TestCase):
 
     def calls(self):
         """The ops run (not the identity checks before each)."""
-        return [c for c in self.all_calls() if 'can-i' not in c['argv']]
+        return [c for c in self.all_calls() if 'auth' not in c['argv']]
 
     def test_before_every_op_the_identity_is_checked_not_to_be_cluster_admin_or_read_secrets(self):
         x = eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
         self.assertTrue(self.run_op(x)['ok'])
         asked = [c['argv'] for c in self.all_calls()]
         self.assertEqual([a[a.index('auth'):] for a in asked[:-1]],
-                         [['auth', 'can-i', '*', '*', '--all-namespaces'], ['auth', 'can-i', 'list', 'secrets', '--all-namespaces']])
+                         [['auth', 'whoami', '-o', 'json'],
+                          ['auth', 'can-i', '*', '*', '--all-namespaces'], ['auth', 'can-i', 'list', 'secrets', '--all-namespaces'],
+                          ['auth', 'can-i', 'get', 'secrets', '-n', NS], ['auth', 'can-i', '*', '*', '-n', NS]])
         for a in asked:
             self.assertEqual(a[:2], ['--context', 'kind-test-fixture'])
         for answer in ('yes', 'maybe'):
@@ -1121,6 +1131,45 @@ class TestBoundKubectlExecution(unittest.TestCase):
                     self.run_op(x)
                 self.assertIn('cluster-admin' if answer == 'yes' else 'could not be checked', str(cm.exception))
                 self.assertEqual(self.calls(), [], 'an identity with cluster-admin (or one that cannot be checked) runs nothing')
+
+    def test_only_the_executor_service_account_runs(self):
+        # another ServiceAccount's bounded token (one that may read secrets in the world namespace, say) is not the executor
+        x = eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
+        for who in ('system:serviceaccount:%s:default' % NS, 'system:serviceaccount:odys-connector:other', 'kubernetes-admin', ''):
+            with self.subTest(who):
+                os.environ['FAKE_WHOAMI'] = who
+                with self.assertRaises(ex.ExecutorRefused) as cm:
+                    self.run_op(x)
+                self.assertIn('not the executor ServiceAccount', str(cm.exception))
+                self.assertEqual(self.calls(), [])
+
+    def test_a_refusal_before_kubectl_runs_is_recorded_refused_with_its_code_not_interrupted(self):
+        x = eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
+        audit = ex.InterventionAudit(os.path.join(self.d, 'audit'))
+        for name, setup, code in (('another identity', lambda: os.environ.__setitem__('FAKE_WHOAMI', 'kubernetes-admin'),
+                                   'EXECUTOR_IDENTITY'),
+                                  ('another target', lambda: None, 'NOT_THE_REQUEST_TARGET')):
+            with self.subTest(name):
+                setup()
+                did = 'dec-refused-%s' % code
+                tgt = self.target if code != 'NOT_THE_REQUEST_TARGET' else {'namespace': NS, 'workload': {'kind': 'deployment',
+                                                                                                         'name': 'cart'}}
+                with self.assertRaises(ex.ExecutorRefused) as cm:
+                    x.execute(self.op, did, 30, target=tgt, namespace_view=lambda ns: OWNED, audit=audit)
+                self.assertEqual(cm.exception.code, code)
+                self.assertEqual(audit.result(did), 'REFUSED')
+                out = common.read_json(os.path.join(audit.root, did, ex.INTERVENTION_OUTCOME))
+                self.assertEqual((out['interrupted'], out['record']['refused']), (False, code))
+                os.environ.pop('FAKE_WHOAMI', None)
+        self.assertEqual(self.calls(), [])
+
+    def test_an_identity_that_may_read_secrets_or_do_anything_in_the_world_namespace_never_runs(self):
+        x = eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
+        os.environ['FAKE_CAN_I_NS_SECRETS'] = 'yes'      # the executor's own token, given secrets in the world namespace
+        with self.assertRaises(ex.ExecutorRefused) as cm:
+            self.run_op(x)
+        self.assertIn('get secrets -n %s' % NS, str(cm.exception))
+        self.assertEqual(self.calls(), [])
 
     def test_a_client_certificate_kubeconfig_never_runs(self):
         # kind's admin kubeconfig: a client certificate identity (cluster-admin), never the executor's
