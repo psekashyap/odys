@@ -12,7 +12,9 @@ launches each scenario as one Factory child on the build of this checkout and th
 and reads only its child's own record; `down` deletes only what the ledger proves this tool created; one writer at a time;
 STOP holds.
 """
+import base64
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -29,7 +31,9 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 from v2 import common, lab_env, lifecycle, local_env as le  # noqa: E402
+from v2.connector import executor as ex, schemas  # noqa: E402
 from v2 import factory_cli, safety_policy, store as store_mod  # noqa: E402
+sys.path.insert(0, HERE)
 import build_fixture as bf  # noqa: E402
 from unittest import mock  # noqa: E402
 
@@ -45,12 +49,45 @@ class FakeHost:
         self.clusters = {n: {'uid': 'uid-foreign-' + n, 'id': 'ctr-foreign-' + n, 'caps': (0, 0), 'pods': 110, 'ns': ['kube-system']}
                          for n in foreign}
         self.calls, self.isolated, self.n = [], [], 0
+        self.now, self.tokens = NOW, {}      # the API server's clock; the tokens it minted: token -> (cluster uid, subject, exp)
+
+    def _mint(self, c, sa, ns, duration_s):
+        sub = 'system:serviceaccount:%s:%s' % (ns, sa)
+        seg = lambda o: base64.urlsafe_b64encode(json.dumps(o).encode()).decode().rstrip('=')  # noqa: E731
+        tok = '%s.%s.sig%d' % (seg({'alg': 'RS256'}), seg({'sub': sub, 'iat': int(self.now), 'exp': int(self.now + duration_s)}),
+                               len(self.tokens))
+        self.tokens[tok] = (c['uid'], sub, self.now + duration_s)
+        c.setdefault('minted', []).append(duration_s)
+        return tok
+
+    def _as_executor(self, a):
+        """`kubectl --kubeconfig PATH --context CTX ...`: authenticated by the bearer token of that kubeconfig alone (a client
+        certificate or a token this cluster did not mint, or one that expired, is Unauthorized)."""
+        try:
+            kc = json.loads(common.read_text(a[2]))
+            ctx = next(x['context'] for x in kc['contexts'] if x['name'] == a[4])
+            user = next(u['user'] for u in kc['users'] if u['name'] == ctx['user'])
+            server = next(x['cluster']['server'] for x in kc['clusters'] if x['name'] == ctx['cluster'])
+        except (OSError, ValueError, KeyError, StopIteration, TypeError):
+            return 1, '', 'error: invalid kubeconfig'
+        uid, sub, exp = self.tokens.get(user.get('token'), (None, None, 0))
+        c = next((c for c in self.clusters.values() if c['uid'] == uid), None)
+        if server != self.server or c is None or exp <= self.now:
+            return 1, '', 'error: You must be logged in to the server (Unauthorized)'
+        rest = a[5:]
+        if rest[:2] == ['auth', 'whoami']:
+            return 0, json.dumps({'status': {'userInfo': {'username': sub}}}), ''
+        if rest[:2] == ['auth', 'can-i']:
+            return self._can_i(c, rest[2:] + ['--as', sub])
+        return 1, '', 'unexpected command: %s' % ' '.join(a)
 
     def __call__(self, argv, timeout_s=None, input_text=None, new_session=False):
         self.calls.append(list(argv))
         if new_session:
             self.isolated.append(list(argv))
         a = list(argv)
+        if a[:2] == ['kubectl', '--kubeconfig'] and a[3:5] == ['--context', le.EXECUTOR_CONTEXT]:
+            return self._as_executor(a)
         if a[:2] == ['docker', 'info']:
             return (0, '%d %d 29.0.0\n' % (self.cpus, self.memory), '') if 'NCPU' in a[-1] else (0, '29.0.0\n', '')
         if a[:3] == ['kind', 'get', 'clusters']:
@@ -95,6 +132,27 @@ class FakeHost:
             if c is None or c.get('no_context'):
                 return 1, '', 'context not found'
             rest = a[3:]
+            if rest[:2] == ['config', 'view']:            # the admin kubeconfig of kind: a client certificate (cluster-admin)
+                return 0, json.dumps({'clusters': [{'name': a[2], 'cluster': {'server': self.server,
+                                                                              'certificate-authority-data': 'Q0EtREFUQQ=='}}],
+                                      'users': [{'name': a[2], 'user': {'client-certificate-data': 'Q0VSVA==',
+                                                                         'client-key-data': 'S0VZ'}}],
+                                      'contexts': [{'name': a[2], 'context': {'cluster': a[2], 'user': a[2]}}]}), ''
+            if rest[:2] == ['get', 'serviceaccount']:
+                ns = rest[rest.index('-n') + 1]
+                return (0, 'serviceaccount/%s\n' % rest[2], '') if (ns, rest[2]) in c.get('sas', []) else \
+                    (1, '', 'serviceaccounts "%s" not found' % rest[2])
+            if rest[:2] == ['create', 'serviceaccount']:
+                ns = rest[rest.index('-n') + 1]
+                if ns not in c['ns']:
+                    return 1, '', 'namespaces "%s" not found' % ns
+                c.setdefault('sas', []).append((ns, rest[2]))
+                return 0, '', ''
+            if rest[:2] == ['create', 'token']:
+                ns = rest[rest.index('-n') + 1]
+                if (ns, rest[2]) not in c.get('sas', []):
+                    return 1, '', 'serviceaccounts "%s" not found' % rest[2]
+                return 0, self._mint(c, rest[2], ns, int(rest[rest.index('--duration') + 1].rstrip('s'))) + '\n', ''
             if rest[:3] == ['get', 'namespace', 'kube-system']:
                 return 0, c['uid'], ''
             if rest[:2] == ['get', 'nodes']:
@@ -104,7 +162,13 @@ class FakeHost:
             if rest[:2] == ['get', 'namespaces']:
                 return 0, ' '.join(c['ns']), ''
             if rest[:2] == ['get', 'namespace']:
-                return (0, rest[2], '') if rest[2] in c['ns'] else (1, '', 'namespaces "%s" not found' % rest[2])
+                if rest[2] not in c['ns']:
+                    return 1, '', 'namespaces "%s" not found' % rest[2]
+                if rest[3:5] == ['-o', 'json']:
+                    return 0, json.dumps({'metadata': {'name': rest[2], 'labels': c.get('ns_labels', {}).get(rest[2], {})}}), ''
+                return 0, rest[2], ''
+            if rest[:2] == ['get', 'pods']:
+                return 0, json.dumps({'items': c.get('world_pods', {}).get(rest[rest.index('-n') + 1], [])}), ''
             if rest[:2] == ['create', 'namespace']:
                 if rest[2] in c['ns']:
                     return 1, '', 'namespaces "%s" already exists' % rest[2]
@@ -112,6 +176,20 @@ class FakeHost:
                 return 0, '', ''
             if rest[:2] == ['apply', '-f']:
                 return self._apply_rbac(c, common.read_text(rest[2]))
+            if rest[:1] in (['delete'], ['get']) and len(rest) > 2 and rest[1] in RBAC_KINDS:
+                kind, obj = RBAC_KINDS[rest[1]], rest[2]
+                ns = rest[rest.index('-n') + 1] if '-n' in rest else None
+                key = (kind, ns if kind in ('Role', 'RoleBinding') else None, obj)
+                present = key in c.get('rbac_objects', {})
+                if rest[0] == 'get':
+                    return (0, '%s/%s\n' % (rest[1], obj), '') if present else \
+                        (1, '', 'Error from server (NotFound): %ss "%s" not found' % (rest[1], obj))
+                if not present:
+                    return (0, '', '') if '--ignore-not-found' in rest else (1, '', 'Error from server (NotFound)')
+                if key not in c.get('undeletable', ()):
+                    rules = c['rbac_objects'].pop(key)
+                    c['grants'] = [g for g in c.get('grants', []) if not any(g[1] is r for r in rules)]
+                return 0, '%s "%s" deleted\n' % (rest[1], obj), ''
             if rest[:1] == ['apply']:
                 c['ns'].append(lab_env.OBSERVABILITY_NS)
                 return 0, '', ''
@@ -130,13 +208,19 @@ class FakeHost:
         for doc in text.split('\n---\n'):
             lines = doc.splitlines()
             kind = next((ln.split(': ', 1)[1] for ln in lines if ln.startswith('kind: ')), None)
+            ns = next((ln.split(': ', 1)[1] for ln in lines if ln.startswith('  namespace: ')), None)
+            name = next((ln.split(': ', 1)[1] for ln in lines if ln.startswith('  name: ')), None)
+            objs = c.setdefault('rbac_objects', {})
+            if kind in ('ClusterRoleBinding', 'RoleBinding'):
+                objs.setdefault((kind, ns if kind == 'RoleBinding' else None, name), [])
             if kind not in ('Role', 'ClusterRole'):
                 continue
-            ns = next((ln.split(': ', 1)[1] for ln in lines if ln.startswith('  namespace: ')), None)
+            mine = objs.setdefault((kind, ns if kind == 'Role' else None, name), [])
             rule = None
             for ln in lines:
                 if ln.startswith('- apiGroups: '):
                     rule = {'names': None}
+                    mine.append(rule)
                     c.setdefault('grants', []).append((ns if kind == 'Role' else None, rule))
                 elif rule is not None and ln.startswith('  ') and ': [' in ln:
                     k, v = ln.strip().split(': ', 1)
@@ -177,6 +261,9 @@ class FakeHost:
         """The commands that change the host."""
         return [c for c in self.calls if c[:3] in (['kind', 'create', 'cluster'], ['kind', 'delete', 'cluster']) or c[:2] == ['docker', 'update']
                 or (c[0] == 'kubectl' and len(c) > 3 and c[3] in ('apply', 'create'))]   # kubectl --context CTX VERB
+
+
+RBAC_KINDS = {'clusterrole': 'ClusterRole', 'clusterrolebinding': 'ClusterRoleBinding', 'role': 'Role', 'rolebinding': 'RoleBinding'}
 
 
 def all_tools(_):
@@ -295,6 +382,8 @@ class LocalBase(unittest.TestCase):
     def up(self, **kw):
         kw.setdefault('sh', self.host)
         kw.setdefault('now', NOW)
+        if isinstance(kw['sh'], FakeHost):
+            kw['sh'].now = kw['now']
         kw.setdefault('which', all_tools)
         kw.setdefault('statvfs', lambda p: Disk(40))
         return le.up(self.home, **kw)
@@ -343,7 +432,9 @@ class LocalEnv(LocalBase):
         self.assertEqual((out['mode'], out['automatic_remediation']), ('OBSERVE', False))
         for call in self.host.calls:
             if call[0] == 'kubectl' and call[1:3] != ['config', 'view']:
-                self.assertEqual(call[1:3], ['--context', 'kind-odys-local'], 'kubectl always gets the explicit local context')
+                self.assertIn(call[1:3] if call[1] == '--context' else call[3:5],
+                              (['--context', 'kind-odys-local'], ['--context', le.EXECUTOR_CONTEXT]),
+                              'kubectl always gets the explicit local context, or the executor\'s own')
         kinds = self.event_kinds()
         self.assertEqual(kinds[:4], ['SESSION_ISSUED', 'CREATE_CLUSTER', 'CLUSTER_RECORDED', 'LIMITS_APPLY'])
         self.assertTrue(lab_env.Ledger(self.home, 'odys-local').chain_ok())
@@ -370,156 +461,380 @@ class LocalEnv(LocalBase):
         self.assertEqual(os.stat(con['state_dir']).st_mode & 0o777, 0o700)
         cfg, problems, sha = engine.load_config_bound(con['config'])
         self.assertEqual(problems, [], 'the connector Engine accepts the generated config')
-        self.assertEqual(sha, con['config_sha256'], 'the identity an operator pins (governance live.connector_config_sha256)')
-        self.assertEqual((cfg['mode'], cfg['executor']['enabled']), ('OBSERVE', False), 'nothing is enabled: never live by itself')
-        self.assertEqual((con['mode'], con['executor_enabled']), ('OBSERVE', False))
+        self.assertEqual(sha, con['config_sha256'], 'the identity governance binds (ConnectorBinding.config_sha256)')
+        self.assertNotIn('mode', cfg, 'the one mode switch is the remediation policy')
+        self.assertNotIn('enabled', cfg['executor'])
+        self.assertNotIn('approvals_dir', cfg, 'the approvals are under the one approvals root (approvals.default_root)')
+        self.assertEqual(cfg['worlds_dir'], con['worlds_dir'])
+        self.assertEqual(con['worlds_dir'], os.path.join(self.home, 'connector', 'worlds'))
+        self.assertIn(con['mode'], ('auto', 'observe'))
         exe = cfg['executor']
-        self.assertEqual((exe['kubeconfig'], exe['context']), (os.path.join(self.home, 'kubeconfig'), 'kind-odys-local'),
-                         'bound to the local cluster only, never ~/.kube/config or another context')
+        kc = os.path.join(self.home, 'connector', le.EXECUTOR_KUBECONFIG)
+        self.assertEqual((exe['kubeconfig'], exe['context']), (kc, le.EXECUTOR_CONTEXT),
+                         'the executor uses only its own kubeconfig: never the admin kubeconfig, ~/.kube/config or another context')
         self.assertEqual(engine.executor_binding_problems(exe), [], 'kubectl and kubeconfig are pinned by the sha256 of their bytes')
-        self.assertEqual(con['executor_binding_problems'], [])
+        self.assertEqual((con['executor_binding_problems'], con['executor_credentials_problems']), ([], []))
+        self.assertEqual(os.stat(kc).st_mode & 0o777, 0o600)
+        doc = common.read_json(kc)
+        self.assertEqual(doc['clusters'], [{'name': 'odys-local', 'cluster': {'server': 'https://127.0.0.1:6443',
+                                                                             'certificate-authority-data': 'Q0EtREFUQQ=='}}],
+                         'the API server and the CA of the local cluster')
+        [user] = doc['users']
+        self.assertEqual(list(user['user']), ['token'], 'a bearer token only: no client certificate or key')
+        self.assertNotIn('client-certificate', common.read_text(kc))
+        self.assertEqual(ex.kubeconfig_identity_problems(common.read_text(kc).encode(), NOW), [])
+        claims = ex.token_claims(user['user']['token'])
+        self.assertEqual((claims['sub'], claims['exp'] - claims['iat']), (le.EXECUTOR_SUBJECT, le.EXECUTOR_TOKEN_TTL_S),
+                         'a token of the executor ServiceAccount with a bounded lifetime')
+        self.assertEqual(con['executor_identity'], le.EXECUTOR_SUBJECT)
+        self.assertEqual(con['executor_token_expires_at'], schemas.iso(NOW + le.EXECUTOR_TOKEN_TTL_S))
+        minted = [c for c in host.calls if c[3:5] == ['create', 'token']]
+        self.assertEqual(minted, [['kubectl', '--context', 'kind-odys-local', 'create', 'token', le.RBAC_SA, '-n', le.RBAC_SA_NAMESPACE,
+                                   '--duration', '%ds' % le.EXECUTOR_TOKEN_TTL_S]])
+        ledger = common.read_text(os.path.join(self.home, 'infra', 'LAB-odys-local.events.jsonl'))
+        self.assertNotIn(user['user']['token'], ledger, 'the token never reaches the ledger')
+        self.assertIn('EXECUTOR_TOKEN_ISSUED', self.event_kinds())
         before = os.stat(con['config']).st_ino
         again = self.up(now=NOW + 60, sh=kind_writes_kubeconfig, which=lambda t: kubectl if t == 'kubectl' else '/usr/bin/tool')
-        self.assertEqual(again['connector']['config_sha256'], sha, 'the same cluster gives the same config')
+        self.assertEqual(again['connector']['config_sha256'], sha, 'the same cluster and a token with time left give the same config')
         self.assertEqual(os.stat(con['config']).st_ino, before, 'an unchanged config is not rewritten')
+        self.assertEqual(len([c for c in host.calls if c[3:5] == ['create', 'token']]), 1, 'the token is not minted again')
 
-    def test_the_connector_config_says_what_does_not_bind_when_the_kubeconfig_cannot_be_read(self):
-        out = self.up()                                    # the fake kind writes no kubeconfig and no kubectl exists
+    def test_the_executor_token_is_renewed_before_it_expires_and_never_outlives_the_session(self):
+        self.up()
+        first = common.read_text(os.path.join(self.home, 'connector', le.EXECUTOR_KUBECONFIG))
+        late = NOW + le.EXECUTOR_TOKEN_TTL_S - le.EXECUTOR_TOKEN_RENEW_S + 1        # less than the renewal margin left
+        out = self.up(now=late)
         con = out['connector']
-        self.assertEqual((con['mode'], con['executor_enabled'], con['config_problems']), ('OBSERVE', False, []))
+        self.assertEqual(con['executor_credentials_problems'], [])
+        self.assertNotEqual(common.read_text(con['executor_kubeconfig']), first, 'a new token')
+        self.assertEqual(con['executor_token_expires_at'], schemas.iso(NOW + 12 * 3600), 'never past the session expiry')
+        self.assertEqual(self.host.clusters['odys-local']['minted'], [le.EXECUTOR_TOKEN_TTL_S, 12 * 3600 - (late - NOW)])
+        self.assertEqual(self.host.clusters['odys-local']['sas'], [(le.RBAC_SA_NAMESPACE, le.RBAC_SA)], 'one ServiceAccount')
+
+    def test_the_executor_refuses_the_admin_kubeconfig_of_the_local_cluster(self):
+        # kind's admin kubeconfig authenticates with a client certificate (cluster-admin): never the executor's identity
+        from v2.connector import engine
+        self.up()
+        admin = json.loads(self.host(['kubectl', '--context', 'kind-odys-local', 'config', 'view', '--raw', '--minify', '-o', 'json'])[1])
+        raw = json.dumps(admin).encode()
+        self.assertTrue([p for p in ex.kubeconfig_identity_problems(raw) if 'client-certificate-data' in p])
+        cfg = common.read_json(os.path.join(self.home, 'connector', 'config.json'))
+        exe = dict(cfg['executor'], kubeconfig=os.path.join(self.d, 'admin.json'), kubeconfig_sha256=hashlib.sha256(raw).hexdigest())
+        with open(exe['kubeconfig'], 'wb') as f:
+            f.write(raw)
+        self.assertTrue([p for p in engine.executor_binding_problems(exe) if 'own bounded identity' in p])
+
+    def test_the_connector_config_says_what_does_not_bind_when_the_credentials_cannot_be_issued(self):
+        self.host.server = 'https://127.0.0.1:6443'
+        real = self.host.__call__
+        host = self.host
+
+        def no_tokens(argv, **kw):
+            return (1, '', 'error: tokens are disabled') if argv[3:5] == ['create', 'token'] else real(argv, **kw)
+        no_tokens.calls = host.calls
+        out = self.up(sh=no_tokens)                         # no token, and no kubectl exists
+        con = out['connector']
+        self.assertEqual((con['config_problems'], con['policy_problems']), ([], []))
+        self.assertIn('tokens are disabled', ' '.join(con['executor_credentials_problems']))
+        self.assertIsNone(con['executor_identity'])
         self.assertIn('executor.kubeconfig_sha256', con['executor_binding_problems'])
         self.assertIn('executor.kubectl_sha256', con['executor_binding_problems'])
+        self.assertFalse(os.path.exists(con['executor_kubeconfig']))
 
-    # ------------------------------------------------------------------------------------------- rbac
-    def adopted_policy(self, namespace='shop', tag='p'):
-        """An ADOPTED remediation policy, through the real lifecycle (operator delegation, draft, independent review, adopt)."""
-        from v2.connector import policy as pol
-        d = os.path.join(self.d, 'policy-' + tag)
-        os.makedirs(os.path.join(d, 'approvals'))
-        deleg = os.path.join(d, 'DELEGATION.md')
-        with open(deleg, 'w') as f:
-            f.write('operator delegation: adopt a local remediation policy\n')
-        body = {'policy_id': 'local-pol', 'version': 1, 'principals': ['odys-brain'], 'approvers': ['alice'],
-                'namespaces_allowed': [namespace], 'approvals_dir': os.path.join(d, 'approvals'), 'approval_required': ['rollback', 'load_shed'],
-                'budgets': {'global': {'max': 5, 'window_s': 3600}, 'per_service': {'max': 2, 'window_s': 3600}},
-                'cooldowns': {'per_target_s': 300, 'global_s': 0},
-                'blast_radius': {'max_pods_affected': 4, 'max_capacity_reduction_fraction': 0.5},
-                'capacity': {'scale_up_requires_headroom': True, 'safety_margin': 0.25, 'max_environment_age_s': 900},
-                'rollout_suppression': {'refuse_while_rollout_in_progress': True, 'refuse_experiment_namespaces': True},
-                'max_ttl_s': 900, 'executor_timeout_s': 30,
-                'rules': [{'rule_id': 'checkout', 'selector': {'namespace': namespace, 'kind': 'deployment', 'name': 'checkout'},
-                           'actions': ['restart', 'scale', 'rollback'], 'scale': {'min_replicas': 1, 'max_replicas': 4, 'max_step': 2}}]}
-        draft = pol.draft(deleg, {'ref': 'OP-1', 'text': 'I delegate policy adoption.'}, body)
-        review = os.path.join(d, 'REVIEW.md')
-        with open(review, 'w') as f:
-            f.write('VERDICT: NO BLOCKER\nreviewed draft %s\n' % draft['content_sha256'])
-        path = pol.adopt(draft, review, os.path.join(d, 'adopted'))
-        return path, common.read_json(path)['content_sha256']
+    # ------------------------------------------------------------------------------------------- per-world RBAC
+    WORLD = 'arena-shop'
+    PG_POD = 'orders-db-7c9f8d6b5-x2k4q'
 
-    def rbac(self, policy, sha, **kw):
+    @staticmethod
+    def pod(name, app, postgres=True, owned=True, phase='Running', user='arena', db='arena'):
+        labels = {'app.kubernetes.io/name': app}
+        if owned:
+            labels.update({'arena.aiops/owned': 'true', 'app.kubernetes.io/managed-by': 'arena-ctl'})
+        c = {'name': 'postgres' if postgres else 'app'}
+        if postgres:
+            c['env'] = [{'name': 'POSTGRES_USER', 'value': user}, {'name': 'POSTGRES_PASSWORD', 'value': 'x'},
+                        {'name': 'POSTGRES_DB', 'value': db}]
+        return {'metadata': {'name': name, 'labels': labels}, 'spec': {'containers': [c]}, 'status': {'phase': phase}}
+
+    def world(self, ns=WORLD, pods=None, owned=True):
+        """An ODYS world namespace on the local cluster (the arena ownership labels) with its pods (default: the app and its
+        PostgreSQL, as arena/internal/worldgen renderPostgresDeployment makes it)."""
+        c = self.host.clusters['odys-local']
+        c['ns'].append(ns)
+        c.setdefault('ns_labels', {})[ns] = {'arena.aiops/owned': 'true', 'app.kubernetes.io/managed-by': 'arena-ctl'} if owned else {}
+        c.setdefault('world_pods', {})[ns] = [self.pod('checkout-5d8f-abcde', 'checkout', postgres=False),
+                                              self.pod(self.PG_POD, 'orders-db')] if pods is None else pods
+        return c
+
+    def rbac(self, ns=WORLD, **kw):
         kw.setdefault('sh', self.host)
         kw.setdefault('now', NOW + 30)
-        return le.rbac(self.home, policy, sha, **kw)
+        kw.setdefault('env', {})
+        kw.setdefault('which', all_tools)
+        self.host.now = kw['now']
+        return le.world_rbac(self.home, ns, **kw)
 
-    def test_rbac_grants_the_executor_exactly_the_adopted_policy_on_the_owned_cluster(self):
-        from v2.connector import policy as pol
+    def test_world_rbac_grants_exec_on_exactly_the_world_postgres_pod(self):
+        from v2.connector import engine, policy as pol
         self.up()
-        self.host.clusters['odys-local']['ns'].append('shop')
-        policy, sha = self.adopted_policy()
+        c = self.world()
+        doc = pol.load(None, {})
         before = len(self.host.calls)
-        out = self.rbac(policy, sha)
-        self.assertEqual(out['status'], 'VERIFIED', out)
-        rec = common.read_json(policy)
+        out = self.rbac()
+        self.assertEqual(out['status'], 'VERIFIED', [x for x in out['checks'] if x['result'] != x['expect']])
+        expected = pol.rbac_manifest(doc, self.WORLD, self.PG_POD, le.RBAC_SA_NAMESPACE, le.RBAC_SA)
         with open(out['manifest']) as f:
-            self.assertEqual(f.read(), pol.rbac_manifest(rec, le.RBAC_SA_NAMESPACE, le.RBAC_SA), 'the existing generator, unchanged')
+            self.assertEqual(f.read(), expected)
         self.assertEqual(os.stat(out['manifest']).st_mode & 0o777, 0o444)
-        self.assertEqual(self.host.clusters['odys-local']['rbac_applies'], [pol.rbac_manifest(rec, le.RBAC_SA_NAMESPACE, le.RBAC_SA)])
-        self.assertIn(le.RBAC_SA_NAMESPACE, self.host.clusters['odys-local']['ns'])
-        pos = [c for c in out['checks'] if c['expect'] == 'yes']
-        neg = [c for c in out['checks'] if c['expect'] == 'no']
-        self.assertEqual(len(pos), len(pol.executor_can_i(rec)), 'every permission the policy needs is checked')
-        self.assertGreaterEqual(len(neg), 6)
-        self.assertTrue(all(c['result'] == c['expect'] for c in out['checks']), out['checks'])
+        self.assertEqual(c['rbac_applies'], [expected])
+        # the rule as the cluster recorded it (FakeHost parses the manifest independently of the generator)
+        execs = [(ns, r) for ns, r in c['grants'] if 'pods/exec' in r['resources'] or 'pods' in r['resources']]
+        self.assertEqual(sorted((ns, r['resources'][0], tuple(r['verbs']), tuple(r['names'])) for ns, r in execs),
+                         [(self.WORLD, 'pods', ('get',), (self.PG_POD,)), (self.WORLD, 'pods/exec', ('create',), (self.PG_POD,))],
+                         'pods/exec create and pods get, both bound to the PostgreSQL pod name, in the world namespace only')
+        who = out['service_account']
+        can = lambda *a: self.host._can_i(c, list(a) + ['--as', who])[1].strip()  # noqa: E731
+        self.assertEqual(can('create', 'pods/' + self.PG_POD, '--subresource=exec', '-n', self.WORLD), 'yes')
+        self.assertEqual(can('create', 'pods/checkout-5d8f-abcde', '--subresource=exec', '-n', self.WORLD), 'no')
+        self.assertEqual(can('create', 'pods', '--subresource=exec', '-n', self.WORLD), 'no')
+        self.assertEqual(can('create', 'pods/' + self.PG_POD, '--subresource=exec', '-n', 'arena-other'), 'no')
+        self.assertEqual(can('delete', 'pods/' + self.PG_POD, '-n', self.WORLD), 'no')
+        pos = [x for x in out['checks'] if x['expect'] == 'yes']
+        self.assertEqual(len(pos), len(pol.can_i(doc, self.WORLD, self.PG_POD)), 'every generated permission is checked')
+        negatives = [x['argv'] for x in out['checks'] if x['expect'] == 'no']
+        self.assertEqual(negatives, [list(a) for a in pol.must_deny(self.WORLD)])
+        for q in (['auth', 'can-i', 'create', 'pods/%s' % pol.NEGATIVE_POD, '--subresource=exec', '-n', self.WORLD],
+                  ['auth', 'can-i', '*', '*', '--all-namespaces'], ['auth', 'can-i', 'list', 'secrets', '--all-namespaces'],
+                  ['auth', 'can-i', 'create', 'pods', '--subresource=exec', '-n', 'kube-system']):
+            self.assertIn(q, negatives, 'no exec into any other pod, no secrets, no cluster-admin')
+        self.assertEqual(out['checks'][0], {'argv': ['auth', 'whoami'], 'expect': le.EXECUTOR_SUBJECT, 'result': le.EXECUTOR_SUBJECT},
+                         'the API server authenticates the executor kubeconfig as the ServiceAccount')
+        kc = os.path.join(self.home, 'connector', le.EXECUTOR_KUBECONFIG)
+        self.assertEqual(out['executor_kubeconfig'], kc)
+        self.assertEqual(len([call for call in self.host.calls[before:] if 'can-i' in call]), len(out['checks']) - 1)
         for call in self.host.calls[before:]:
-            if call[0] == 'kubectl' and call[1:3] != ['config', 'view']:
+            if call[0] != 'kubectl':
+                continue
+            if 'can-i' in call or 'whoami' in call:
+                self.assertEqual(call[1:5], ['--kubeconfig', kc, '--context', le.EXECUTOR_CONTEXT],
+                                 'asked AS the executor through its own kubeconfig, never as the admin kubeconfig')
+                self.assertNotIn('--as', call, 'not impersonated by the admin')
+            elif call[1:3] != ['config', 'view']:
                 self.assertEqual(call[1:3], ['--context', 'kind-odys-local'], 'only the exact local context is addressed')
-            if 'can-i' in call:
-                self.assertEqual(call[-2:], ['--as', 'system:serviceaccount:%s:%s' % (le.RBAC_SA_NAMESPACE, le.RBAC_SA)],
-                                 'checked as the executor identity, never as the admin kubeconfig')
+        rec = common.read_json(out['world_record'])
+        self.assertEqual(rec, {'schema': engine.WORLD_SCHEMA, 'namespace': self.WORLD, 'manifest_sha256': out['manifest_sha256'],
+                               'postgres': {'dependency': 'orders-db', 'pod': self.PG_POD, 'container': 'postgres', 'user': 'arena',
+                                            'database': 'arena'}})
+        self.assertEqual(engine.world_binding(os.path.join(self.home, 'connector', 'worlds'), self.WORLD), rec,
+                         'the record the Engine reads for terminate_db_connections')
         self.assertEqual(self.event_kinds()[-1], 'RBAC_APPLIED')
-        self.assertEqual((out['policy_sha256'], out['executor_enabled']), (sha, False), 'the executor stays disabled: OBSERVE')
-        cfg = common.read_json(os.path.join(self.home, 'connector', 'config.json'))
-        self.assertEqual((cfg['mode'], cfg['executor']['enabled']), ('OBSERVE', False))
 
-    def test_rbac_twice_is_idempotent(self):
+    def test_world_rbac_fails_when_the_executor_kubeconfig_is_not_the_service_account(self):
         self.up()
-        self.host.clusters['odys-local']['ns'].append('shop')
-        policy, sha = self.adopted_policy()
-        first = self.rbac(policy, sha)
+        self.world()
+        real = self.host._as_executor
+        self.host._as_executor = lambda a: (0, json.dumps({'status': {'userInfo': {'username': 'kubernetes-admin'}}}), '') \
+            if 'whoami' in a else real(a)
+        with self.assertRaises(le.LocalRefused) as cm:
+            self.rbac()
+        self.assertIn("as 'kubernetes-admin'", str(cm.exception))
+        self.assertFalse(os.path.exists(os.path.join(self.home, 'connector', 'worlds', self.WORLD + '.json')))
+        self.assertNotIn('rbac_applies', self.host.clusters['odys-local'], 'nothing is applied for an identity that is not the executor')
+
+    def test_world_rbac_twice_is_idempotent(self):
+        self.up()
+        self.world()
+        first = self.rbac()
         ino = os.stat(first['manifest']).st_ino
         n = len(self.host.calls)
-        second = self.rbac(policy, sha, now=NOW + 90)
+        second = self.rbac(now=NOW + 90)
         self.assertEqual(second['status'], 'VERIFIED')
         self.assertEqual((second['manifest'], second['manifest_sha256']), (first['manifest'], first['manifest_sha256']))
         self.assertEqual(os.stat(second['manifest']).st_ino, ino, 'the manifest is written once')
         self.assertFalse([c for c in self.host.calls[n:] if c[0] == 'kubectl' and c[3:4] == ['create']], 'the namespace is not created again')
         self.assertEqual(self.host.clusters['odys-local']['ns'].count(le.RBAC_SA_NAMESPACE), 1)
 
-    def test_an_identity_with_more_than_the_policy_fails_the_negative_checks(self):
+    def test_an_identity_with_more_than_the_world_rbac_fails_the_negative_checks_and_gets_no_world_record(self):
+        from v2.connector import policy as pol
         self.up()
-        c = self.host.clusters['odys-local']
-        c['ns'].append('shop')
-        c['extra'] = [('shop', {'resources': ['secrets'], 'verbs': ['get'], 'names': None})]   # a binding odys did not make
-        policy, sha = self.adopted_policy()
-        out = self.rbac(policy, sha)
+        c = self.world()
+        c['extra'] = [(self.WORLD, {'resources': ['pods/exec'], 'verbs': ['create'], 'names': None})]   # exec into every pod
+        out = self.rbac()
         self.assertEqual(out['status'], 'NOT_VERIFIED')
-        self.assertEqual([x['argv'][2:4] for x in out['checks'] if x['result'] != x['expect']], [['get', 'secrets']])
+        self.assertEqual(sorted(x['argv'][3] for x in out['checks'] if x['result'] != x['expect']),
+                         ['pods', 'pods/%s' % pol.NEGATIVE_POD])
+        self.assertIsNone(out['world_record'])
+        self.assertFalse(os.path.exists(os.path.join(self.home, 'connector', 'worlds', self.WORLD + '.json')),
+                         'no world record: the Engine cannot terminate connections in an unverified world')
         self.assertEqual(self.event_kinds()[-1], 'RBAC_NOT_VERIFIED')
 
-    def test_rbac_refuses_anything_that_is_not_the_owned_local_cluster_and_an_exactly_pinned_policy(self):
-        policy, sha = self.adopted_policy()
+    def test_a_world_without_postgres_gets_no_pod_permission(self):
+        self.up()
+        c = self.world(pods=[self.pod('checkout-5d8f-abcde', 'checkout', postgres=False),
+                             self.pod('foreign-db-0', 'foreign-db', owned=False),          # not ODYS-owned
+                             self.pod('old-db-0', 'old-db', phase='Succeeded')])           # not running
+        out = self.rbac()
+        self.assertEqual((out['status'], out['postgres']), ('VERIFIED', None))
+        self.assertFalse([r for _, r in c['grants'] if any(x.startswith('pods') for x in r['resources'])])
+        self.assertIsNone(common.read_json(out['world_record'])['postgres'])
+        with self.assertRaises(le.LocalRefused) as cm:
+            self.rbac(postgres='orders-db')
+        self.assertIn('no running ODYS-owned PostgreSQL', str(cm.exception))
+
+    def test_several_postgres_pods_need_one_named(self):
+        self.up()
+        self.world(pods=[self.pod(self.PG_POD, 'orders-db'), self.pod('users-db-0', 'users-db', user='u1', db='users')])
+        with self.assertRaises(le.LocalRefused) as cm:
+            self.rbac()
+        self.assertIn('several PostgreSQL pods', str(cm.exception))
+        out = self.rbac(postgres='users-db')
+        self.assertEqual(out['postgres'], {'dependency': 'users-db', 'pod': 'users-db-0', 'container': 'postgres', 'user': 'u1',
+                                           'database': 'users'})
+
+    def test_world_postgres_refuses_an_unusable_database_identity(self):
+        with self.assertRaises(le.LocalRefused):
+            le.world_postgres([self.pod('db-0', 'db', user='x; DROP')])
+        self.assertEqual(le.world_postgres([self.pod('db-0', 'db', user='', db='')])['user'], 'postgres', 'the image default')
+
+    def test_world_rbac_refuses_anything_but_an_owned_world_on_the_owned_cluster(self):
         with self.assertRaises(le.LocalRefused) as cm:                      # nothing created yet
-            self.rbac(policy, sha)
+            self.rbac()
         self.assertIn('no local cluster', str(cm.exception))
         self.assertEqual(self.host.calls, [])
         self.up()
-        self.host.clusters['odys-local']['ns'].append('shop')
-        for bad_sha, why in (('0' * 64, 'operator-pinned'), ('', 'pinned sha256')):
-            with self.assertRaises(le.LocalRefused) as cm:
-                self.rbac(policy, bad_sha)
-            self.assertIn(why, str(cm.exception))
+        self.world()
+        self.world('arena-foreign', owned=False)
+        bad_policy = os.path.join(self.d, 'policy.json')
+        with open(bad_policy, 'w') as f:
+            json.dump({'schema': 'odys.remediation-policy.v1', 'mode': 'auto'}, f)
         n = len(self.host.calls)
+        for ns, kw, why in (('shop', {}, 'world namespaces (arena-*) only'), ('kube-system', {}, 'world namespaces'),
+                            (le.RBAC_SA_NAMESPACE, {}, 'world namespaces'), ('arena-absent', {}, 'does not exist'),
+                            ('arena-foreign', {}, 'lacks the ownership label'),
+                            (self.WORLD, {'policy_path': bad_policy}, 'not usable')):
+            with self.assertRaises(le.LocalRefused, msg=ns) as cm:
+                self.rbac(ns, **kw)
+            self.assertIn(why, str(cm.exception))
+        self.assertFalse([c for c in self.host.calls[n:] if c[0] == 'kubectl' and c[3:4] in (['apply'], ['create'])])
         self.host.clusters['odys-local']['uid'] = 'replaced-cluster'          # not the cluster the ledger recorded
         with self.assertRaises(le.LocalRefused) as cm:
-            self.rbac(policy, sha)
+            self.rbac()
         self.assertIn('UNKNOWN_CLUSTER', str(cm.exception))
         self.assertFalse([c for c in self.host.calls[n:] if 'apply' in c or 'create' in c], 'a mismatched target is never changed')
 
-    def test_rbac_refuses_reserved_and_absent_namespaces(self):
+    def test_world_rbac_refuses_under_stop_and_with_an_expired_session(self):
         self.up()
-        # kube-*, default, local-path-storage and arena-* are refused by the policy itself at adoption; the connector's own
-        # service-account namespace is one a policy may name but the local cluster reserves
-        for ns, why in ((le.RBAC_SA_NAMESPACE, 'reserved namespace'),
-                        ('shop', 'does not exist in the local cluster')):
-            policy, sha = self.adopted_policy(namespace=ns, tag=ns)
-            n = len(self.host.calls)
-            with self.assertRaises(le.LocalRefused) as cm:
-                self.rbac(policy, sha)
-            self.assertIn(why, str(cm.exception))
-            self.assertFalse([c for c in self.host.calls[n:] if c[0] == 'kubectl' and c[3:4] in (['apply'], ['create'])])
-
-    def test_rbac_refuses_under_stop_and_with_an_expired_session(self):
-        self.up()
-        self.host.clusters['odys-local']['ns'].append('shop')
-        policy, sha = self.adopted_policy()
+        self.world()
         open(os.path.join(self.home, 'STOP'), 'w').close()
         with self.assertRaises(le.LocalRefused) as cm:
-            self.rbac(policy, sha)
+            self.rbac()
         self.assertIn('STOP', str(cm.exception))
         os.unlink(os.path.join(self.home, 'STOP'))
         with self.assertRaises(le.LocalRefused) as cm:
-            self.rbac(policy, sha, now=NOW + 400 * 3600)
+            self.rbac(now=NOW + 400 * 3600)
         self.assertIn('expired', str(cm.exception))
+
+    # ------------------------------------------------------------------------------------------- per-world RBAC cleanup
+    def rbac_objects(self, ns):
+        c = self.host.clusters.get('odys-local') or {}
+        return sorted(k for k in c.get('rbac_objects', {}) if k[1] == ns or k[2] == '%s-%s-ns-read' % (le.RBAC_SA, ns))
+
+    def test_world_rbac_cleanup_deletes_the_world_rbac_by_name_and_verifies_it_gone(self):
+        self.up()
+        self.world()
+        self.world('arena-other')
+        self.assertEqual(self.rbac()['status'], 'VERIFIED')
+        self.assertEqual(self.rbac('arena-other')['status'], 'VERIFIED')
+        cr = '%s-%s-ns-read' % (le.RBAC_SA, self.WORLD)
+        self.assertEqual(self.rbac_objects(self.WORLD), [('ClusterRole', None, cr), ('ClusterRoleBinding', None, cr),
+                                                         ('Role', self.WORLD, le.RBAC_SA), ('RoleBinding', self.WORLD, le.RBAC_SA)])
+        other = self.rbac_objects('arena-other')
+        record = os.path.join(self.home, 'connector', 'worlds', self.WORLD + '.json')
+        self.assertTrue(os.path.exists(record))
+        n = len(self.host.calls)
+        out = le.world_rbac_cleanup(self.home, self.WORLD, sh=self.host)
+        self.assertEqual(out['status'], 'VERIFIED', out)
+        self.assertEqual(self.rbac_objects(self.WORLD), [], 'the ClusterRole, ClusterRoleBinding, Role and RoleBinding are gone')
+        self.assertEqual(self.rbac_objects('arena-other'), other, 'another world keeps its RBAC')
+        self.assertFalse(os.path.exists(record), 'the Engine has no world record for a world torn down')
+        self.assertTrue(os.path.exists(os.path.join(self.home, 'connector', 'worlds', 'arena-other.json')))
+        c = self.host.clusters['odys-local']
+        self.assertEqual(self.host._can_i(c, ['get', 'namespaces/' + self.WORLD, '--as', le.EXECUTOR_SUBJECT])[1].strip(), 'no')
+        self.assertEqual(self.host._can_i(c, ['get', 'namespaces/arena-other', '--as', le.EXECUTOR_SUBJECT])[1].strip(), 'yes')
+        deletes = [x[3:] for x in self.host.calls[n:] if x[0] == 'kubectl' and x[3:4] == ['delete']]
+        self.assertEqual(deletes, [['delete', 'clusterrolebinding', cr, '--ignore-not-found'], ['delete', 'clusterrole', cr, '--ignore-not-found'],
+                                   ['delete', 'rolebinding', le.RBAC_SA, '-n', self.WORLD, '--ignore-not-found'],
+                                   ['delete', 'role', le.RBAC_SA, '-n', self.WORLD, '--ignore-not-found']],
+                         'by exact name only, never by label or wildcard')
+        for x in self.host.calls[n:]:
+            if x[0] == 'kubectl' and x[1] != 'config':
+                self.assertEqual(x[1:3], ['--context', 'kind-odys-local'])
+        self.assertEqual(sorted(v['object'] for v in out['verified_gone']),
+                         sorted(['clusterrolebinding/' + cr, 'clusterrole/' + cr, 'rolebinding/%s' % le.RBAC_SA, 'role/%s' % le.RBAC_SA]))
+        self.assertEqual(self.event_kinds()[-1], 'RBAC_REMOVED')
+        again = le.world_rbac_cleanup(self.home, self.WORLD, sh=self.host)
+        self.assertEqual(again['status'], 'VERIFIED', 'idempotent: nothing left to delete is verified gone again')
+
+    def test_world_rbac_cleanup_that_leaves_an_object_is_not_verified(self):
+        self.up()
+        self.world()
+        self.rbac()
+        cr = '%s-%s-ns-read' % (le.RBAC_SA, self.WORLD)
+        self.host.clusters['odys-local']['undeletable'] = [('ClusterRole', None, cr)]
+        out = le.world_rbac_cleanup(self.home, self.WORLD, sh=self.host)
+        self.assertEqual(out['status'], 'NOT_VERIFIED')
+        self.assertEqual(out['remaining'], ['clusterrole/' + cr])
+        self.assertFalse(os.path.exists(os.path.join(self.home, 'connector', 'worlds', self.WORLD + '.json')),
+                         'the world record is removed first: the Engine acts on no world being torn down')
+        self.assertEqual(self.event_kinds()[-1], 'RBAC_REMOVAL_NOT_VERIFIED')
+        del self.host.clusters['odys-local']['undeletable']
+        self.assertEqual(le.world_rbac_cleanup(self.home, self.WORLD, sh=self.host)['status'], 'VERIFIED', 'and can be retried')
+
+    def test_world_rbac_cleanup_runs_under_stop_and_after_the_session_expired_but_never_on_another_cluster(self):
+        self.up()
+        self.world()
+        self.rbac()
+        open(os.path.join(self.home, 'STOP'), 'w').close()
+        self.host.now = NOW + 400 * 3600
+        self.assertEqual(le.world_rbac_cleanup(self.home, self.WORLD, sh=self.host)['status'], 'VERIFIED',
+                         'removing what this tool granted is always allowed, as `odys local down` is')
+        self.world('arena-two')
+        for ns in ('shop', 'kube-system', le.RBAC_SA_NAMESPACE, 'arena-*', 'arena-a b'):
+            with self.assertRaises(le.LocalRefused, msg=ns):
+                le.world_rbac_cleanup(self.home, ns, sh=self.host)
+        n = len(self.host.calls)
+        self.host.clusters['odys-local']['uid'] = 'replaced-cluster'
+        with self.assertRaises(le.LocalRefused) as cm:
+            le.world_rbac_cleanup(self.home, 'arena-two', sh=self.host)
+        self.assertIn('UNKNOWN_CLUSTER', str(cm.exception))
+        self.assertFalse([x for x in self.host.calls[n:] if 'delete' in x], 'a cluster that is not the ledger\'s is never changed')
+
+    def test_world_rbac_cleanup_after_the_cluster_is_gone_is_verified_without_a_command(self):
+        self.assertEqual(le.world_rbac_cleanup(self.home, self.WORLD, sh=self.host)['status'], 'VERIFIED', 'no cluster was made')
+        self.assertEqual(self.host.calls, [])
+        self.up()
+        self.world()
+        self.rbac()
+        le.down(self.home, sh=self.host)
+        n = len(self.host.calls)
+        out = le.world_rbac_cleanup(self.home, self.WORLD, sh=self.host)
+        self.assertEqual(out['status'], 'VERIFIED')
+        self.assertIn('cluster', out['reason'])
+        self.assertFalse([x for x in self.host.calls[n:] if 'delete' in x])
+        self.assertFalse(os.path.exists(os.path.join(self.home, 'connector', 'worlds', self.WORLD + '.json')))
+
+    def test_the_run_path_grants_a_world_its_rbac_after_creation_and_removes_it_at_teardown(self):
+        self.up()
+        self.world()
+        self.host.now = NOW + 30
+        env = {'ODYS_LOCAL_HOME': self.home}
+        out = le.rbac_after_world_created(self.WORLD, env=env, sh=self.host, now=NOW + 30, which=all_tools)
+        self.assertEqual((out['status'], out['namespace']), ('VERIFIED', self.WORLD))
+        self.assertTrue(self.rbac_objects(self.WORLD))
+        out = le.rbac_after_world_destroyed(self.WORLD, env=env, sh=self.host)
+        self.assertEqual(out['status'], 'VERIFIED')
+        self.assertEqual(self.rbac_objects(self.WORLD), [])
 
     def test_up_twice_changes_nothing_the_second_time(self):
         self.up()

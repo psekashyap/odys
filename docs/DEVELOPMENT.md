@@ -158,7 +158,7 @@ and passed when rerun alone. The public profile and CI do not use the race detec
 
 ```bash
 python3 -I -B apps/odys-brain/tests/test_brain.py                     # any Python suite runs by itself
-python3 -I -B ops/factory/v2/tests/test_v2_governance.py
+python3 -I -B ops/factory/v2/tests/test_governance.py
 python3 -I -B ops/factory/v2/tests/test_v2_local_env.py              # the local environment; no Docker needed
 python3 -I -B ops/factory/v2/tests/test_odys_spine.py                # setup, up --clusters, run --profile, policy, F02
 python3 -I -B ops/factory/v2/tests/test_v2_local_seeds.py            # seed allocation, reservation, consumption

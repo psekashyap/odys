@@ -37,10 +37,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if __name__ == '__main__':
     sys.path.insert(0, os.path.dirname(HERE))
     from v2 import common  # noqa: E402
-    from v2.connector import engine as eng, schemas  # noqa: E402
+    from v2.connector import approvals as appr, engine as eng, policy as pol, schemas  # noqa: E402
 else:
     from . import common
-    from .connector import engine as eng, schemas
+    from .connector import approvals as appr, engine as eng, policy as pol, schemas
 
 OBSERVER = {'id': 'baseline_observer', 'version': '1', 'is_odys_brain': False}
 DECISION_SCHEMA = common.schema('baseline-observer-decision')
@@ -60,11 +60,11 @@ MIN_REQ = 5
 # json tags of every struct in arena/internal/brainview at the pinned release (c4328fd); a test re-derives them from the source.
 BRAINVIEW_KEYS = frozenset('''annotations app arena at attempt available available_replicas cache_hit call_slot completeness conditions
 consumer_attempt container containers count covered datastore_slot db_operation decision_id degraded deployment deployments
-desired_replicas end endpoint endpoint_index event event_id events exit http_method http_route http_status_code involved kind
-kubernetes labels last last_exit_code last_termination_reason latency_ms le logs message_id metadata metrics name object_kind
+desired_replicas end endpoint endpoint_index event event_id events exit http_method http_route http_status_code image_id involved
+kind kubernetes labels last last_exit_code last_termination_reason latency_ms le logs message_id metadata metrics name object_kind
 object_name observed_at op order_id outcome parent_span_id phase pod pods progressing progressing_reason queue_slot ready
-ready_replicas reason replicas request_id required restart restart_count revision role running samples schema_version service
-span_id spec start state state_reason status terminated trace_id traces type unavailable unavailable_replicas updated
+ready_replicas reason replicas request_id required restart restart_count revision role rollouts running samples schema_version
+service span_id spec start state state_reason status terminated trace_id traces type unavailable unavailable_replicas updated
 updated_replicas value waiting window workload'''.split())
 FORBIDDEN_KEYS = frozenset(('fault_id', 'fault', 'faults', 'actuator_id', 'actuation', 'params', 'provider_ref', 'provider_kind',
                             'idempotency_key', 'applied_at', 'removed_at', 'cleared_at', 'recovery_mode', 'recovery_intent',
@@ -73,6 +73,18 @@ FORBIDDEN_KEYS = frozenset(('fault_id', 'fault', 'faults', 'actuator_id', 'actua
 FORBIDDEN_VALUE_RE = re.compile(r'\bF-[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b|\bF0[1-9]\b|TRAINABLE|VALID_EPISODE|VALID_EXECUTION|'
                                 r'RECOVERY_VERIFIED|CONTROLLER_RECONCILE|CONTROLLER_RECOVER|bad_variant|restore_on_recover|'
                                 r'ground.?truth|[Ff]ault|[Ii]nject|[Aa]ctuat')
+
+# kubernetes.rollouts[].image_id (arena brainview Rollout): the only image identity a view carries, an opaque per-episode id
+# (HMAC of the digest under a salt the Brain never sees). Anything else shaped like an image reference or digest is a leak.
+IMAGE_ID_RE = re.compile(r'img-[0-9a-f]{16}')
+# A full image reference is refused in any string of the view: a digest, registry host/repository, repository/name:tag.
+IMAGE_LIKE_RE = re.compile(r'sha256:[0-9a-f]{12,}'                                    # a digest
+                           r'|\b[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?/[a-z0-9._-]+'     # registry host/repository
+                           r'|\b[a-z0-9._-]+/[a-z0-9._-]+:[A-Za-z0-9_][A-Za-z0-9_.-]*')  # repository:tag
+# A bare name:tag (name:latest, name:1.25) is image identity only where a workload, rollout or container is described
+# (IMAGE_FIELDS_RE paths); in log and event text it is ordinary prose ("name:1.25 ratio") and passes.
+IMAGE_TAG_RE = re.compile(r'\b[a-z][a-z0-9._-]*:(?:latest|v?\d+(?:\.\d+)+)\b')
+IMAGE_FIELDS_RE = re.compile(r'\$\.kubernetes\.(?:pods|deployments|rollouts)\b')
 
 LATENCY = ('http_latency', 'datastore_latency', 'downstream_latency', 'queue_consume_latency', 'queue_delay')
 RATES = ('http_error_rate', 'datastore_error_rate', 'downstream_error_rate')
@@ -161,7 +173,9 @@ def _brainview_member(archive):
 
 # ------------------------------------------------------------------------------------------------------------ 2. leakage
 def leakage_precheck(view):
-    """Problems ([] = clean). Structural, truth-free: schema, key allowlist, forbidden keys and vocabulary."""
+    """Problems ([] = clean). Structural, truth-free: schema, key allowlist, forbidden keys and vocabulary, no full image
+    reference anywhere and no bare name:tag in a workload, rollout or container field, and an image_id only in its opaque
+    shape."""
     p, stats = [], {'keys': 0, 'strings': 0}
     if not isinstance(view, dict) or view.get('schema_version') != BRAINVIEW_SCHEMA:
         return ['schema_version is not %s' % BRAINVIEW_SCHEMA], stats
@@ -176,6 +190,8 @@ def leakage_precheck(view):
                     p.append('forbidden key %s at %s' % (k, path))
                 elif k not in BRAINVIEW_KEYS:
                     p.append('key %s at %s is not in the brainview allowlist' % (k, path))
+                elif k == 'image_id' and not (isinstance(v, str) and IMAGE_ID_RE.fullmatch(v)):
+                    p.append('image_id at %s is not an opaque image id (img- and 16 hex digits)' % path)
                 walk(v, path + '.' + k)
         elif isinstance(x, list):
             for v in x:
@@ -185,6 +201,9 @@ def leakage_precheck(view):
             m = FORBIDDEN_VALUE_RE.search(x)
             if m:
                 p.append('forbidden token %r at %s' % (m.group(0), path))
+            m = IMAGE_LIKE_RE.search(x) or (IMAGE_FIELDS_RE.match(path) and IMAGE_TAG_RE.search(x))
+            if m:
+                p.append('image-like string %r at %s' % (m.group(0), path))
     walk(view, '$')
     return sorted(set(p))[:50], stats
 
@@ -435,6 +454,14 @@ def brain_request(decision, mode, now):
             'authorization_context': {'principal': PRINCIPAL}, 'ttl_s': 300, 'idempotency_key': 'idem-' + did}
 
 
+def replay_env(d):
+    """The replay's own environment, never the operator's: the repository policy with its switch held at auto, so the effective
+    mode is exactly the requested OBSERVE or SHADOW (a request only lowers it; AUTO_RECOVER is refused before and would still
+    need governed authority and an executor, neither of which a replay has), and an approvals root inside the replay dir."""
+    return {pol.POLICY_ENV: pol.DEFAULT_PATH, pol.local_env.REMEDIATION_MODE_ENV: pol.local_env.REMEDIATION_MODE_AUTO,
+            appr.ROOT_ENV: os.path.join(d, 'approvals')}
+
+
 def connector_replay(decision, mode, work, clock=time.time):
     """Drive the existing connector Engine in-process. Returns the replay record (also written to CONNECTOR-<mode>.json)."""
     if mode not in ('OBSERVE', 'SHADOW'):
@@ -444,13 +471,13 @@ def connector_replay(decision, mode, work, clock=time.time):
     cfg = os.path.join(d, 'connector.json')
     fd = os.open(cfg, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, 'w') as f:
-        json.dump({'schema': eng.CONFIG_SCHEMA, 'mode': mode, 'principal': PRINCIPAL,
-                   'executor': {'enabled': False, 'kind': 'kubectl'}}, f)
+        json.dump({'schema': eng.CONFIG_SCHEMA, 'principal': PRINCIPAL, 'executor': {}}, f)   # no executor is bound
     noexec = _NoExecutor()
     before = _NoExecutor.calls
     conflicts = eng.Conflicts(v1_lock=os.path.join(d, 'none-v1.lock'), v2_lock=os.path.join(d, 'none-v2.lock'),
                               v2_store=os.path.join(d, 'none-v2store'), lock_holders=lambda p: [])
-    e = eng.Engine(os.path.join(d, 'state'), cfg, cluster=None, executor_factory=noexec, conflicts=conflicts, clock=clock)
+    e = eng.Engine(os.path.join(d, 'state'), cfg, cluster=None, executor_factory=noexec, conflicts=conflicts, clock=clock,
+                   env=replay_env(d))
     try:
         req = brain_request(decision, mode, clock())
         resp = e.handle(req, PRINCIPAL) if req else None

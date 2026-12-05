@@ -162,112 +162,21 @@ class LiveObserverTest(unittest.TestCase):
         self.assertIn('3 views, 0 not OK, 0 skipped as stale, 3 processed LATE', p.stdout)
 
 
-class HandoffRequestTest(unittest.TestCase):
-    """The ODYS side of the recovery handoff: a request only for an ALLOWED verdict under a verifying adopted grant that
-    authorizes in-episode remediation of exactly that verb on exactly that deployment, in force now."""
+class NoHandoffTest(unittest.TestCase):
+    """The observer never asks for an action: in-episode remediation runs only through the connector Engine (governance.py
+    govern with a connector binding: approvals, the one-action cap, the executor's own service account). The handoff to
+    the Arena gate is gone, with its grant files."""
 
-    @classmethod
-    def setUpClass(cls):
-        sys.path.insert(0, os.path.join(REPO, 'ops', 'factory', 'v2', 'tests'))
+    def test_the_observer_has_no_handoff_path(self):
         sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
         sys.path.insert(0, HERE)
         import live_observer
-        import test_v2_connector_grant as tg
-        cls.lo, cls.tg = live_observer, tg
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.tg.tearDownModule()      # removes the grant fixtures' temporary directories
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix='odys-handoff-')
-        self.root = os.path.join(self.tmp.name, 'handoff')
-        os.mkdir(self.root, 0o750)
-        self.now = self.tg.T0 + 10
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def fixture(self, **body):
-        return self.tg.Fixture(mode='OBSERVE', body_over=dict({'in_episode_auto_remediation': True, 'max_mode': 'SHADOW'}, **body))
-
-    def verdict(self, kind='restart', target='deployment/checkout', result='ALLOWED', data_state='LIVE'):
-        v = {'decision_id': 'dec-live-0003', 'result': result, 'content_sha256': 'c' * 64,
-             'action': {'kind': kind, 'target': target, 'action_id': 'a1', 'blast_radius': 1}}
-        if data_state is not None:   # None: a verdict that names no data_state
-            v['data_state'] = data_state
-        return v
-
-    def test_allowed_granted_action_writes_one_write_once_request(self):
-        f = self.fixture()
-        req, why = self.lo.handoff(self.verdict(), 'ep-0001', self.root, f.grants_dir, self.now, 300)
-        self.assertIsNone(why)
-        p = os.path.join(self.root, 'ep-0001', req['file'])
-        self.assertEqual(os.stat(p).st_mode & 0o777, 0o444)
-        with open(p) as fh:
-            body = json.load(fh)
-        self.assertEqual(set(body), {'schema', 'episode_id', 'decision_id', 'verdict_sha256', 'grant_sha256', 'action', 'target',
-                                     'issued_at', 'expires_at'})
-        self.assertEqual((body['schema'], body['action'], body['target'], body['verdict_sha256']),
-                         ('odys.recovery-request.v1', 'restart_workload', 'checkout', 'c' * 64))
-        self.assertEqual(self.lo._epoch(body['expires_at']) - self.lo._epoch(body['issued_at']), 300)
-        # an unexpired request for the same action and target is never renewed; a duplicate verdict writes nothing
-        req2, why2 = self.lo.handoff(self.verdict(), 'ep-0001', self.root, f.grants_dir, self.now + 60, 300)
-        self.assertIsNone(req2)
-        self.assertIn('already exists', why2)
-        dup = dict(self.verdict(), disposition='DUPLICATE_OF_ALLOWED')
-        self.assertIsNone(self.lo.handoff(dup, 'ep-0001', self.root, f.grants_dir, self.now + 400, 300)[0])
-        # once it expired, a fresh ALLOWED verdict may request again
-        req3, _ = self.lo.handoff(self.verdict(), 'ep-0001', self.root, f.grants_dir, self.now + 400, 300)
-        self.assertEqual(req3['file'], 'request-0002.json')
-
-    def test_every_missing_authority_writes_nothing(self):
-        f = self.fixture()
-        cases = [
-            (self.verdict(result='REFUSED'), f.grants_dir, self.now, 'did not allow'),
-            (self.verdict(kind='scale'), f.grants_dir, self.now, 'not an executor catalogue verb'),
-            (self.verdict(target='deployment/other'), f.grants_dir, self.now, 'does not grant'),
-            (self.verdict(), f.grants_dir, self.tg.T0 + 7200, 'not in force'),
-            (self.verdict(), os.path.join(self.tmp.name, 'no-grants'), self.now, 'no single verifying adopted grant'),
-        ]
-        for v, gd, now, want in cases:
-            req, why = self.lo.handoff(v, 'ep-0001', self.root, gd, now, 300)
-            self.assertIsNone(req)
-            self.assertIn(want, why)
-        plain = self.tg.Fixture(mode='OBSERVE')     # a grant without in_episode_auto_remediation
-        req, why = self.lo.handoff(self.verdict(), 'ep-0001', self.root, plain.grants_dir, self.now, 300)
-        self.assertIsNone(req)
-        self.assertIn('does not authorize in-episode remediation', why)
-        self.assertFalse(os.path.exists(os.path.join(self.root, 'ep-0001')))
-
-    def test_only_a_live_verdict_may_request_a_live_action(self):
-        # a SYNTHETIC or REPLAY record never authorizes a live mutation, even under a verifying grant; nor does a verdict that
-        # names no data_state or names one that is not exactly LIVE
-        f = self.fixture()
-        for state in ('SYNTHETIC', 'REPLAY', None, '', 'live'):
-            req, why = self.lo.handoff(self.verdict(data_state=state), 'ep-0001', self.root, f.grants_dir, self.now, 300)
-            self.assertIsNone(req, state)
-            self.assertIn('is not LIVE', why)
-        self.assertFalse(os.path.exists(os.path.join(self.root, 'ep-0001')))
-        req, why = self.lo.handoff(self.verdict(), 'ep-0001', self.root, f.grants_dir, self.now, 300)
-        self.assertIsNone(why)
-        self.assertEqual(req['file'], 'request-0001.json')
-
-    def test_a_connector_owned_live_verdict_is_never_also_handed_to_the_arena_gate(self):
-        # C0: an AUTO_RECOVER verdict is executed only by the operator connector Engine; the experiment-owned Arena handoff must
-        # never become a second, competing writer for it
-        f = self.fixture()
-        v = dict(self.verdict(), effective_mode='AUTO_RECOVER', connector_request={'requested_mode': 'AUTO_RECOVER'})
-        req, why = self.lo.handoff(v, 'ep-0001', self.root, f.grants_dir, self.now, 300)
-        self.assertIsNone(req)
-        self.assertIn('connector', why)
-        self.assertFalse(os.path.exists(os.path.join(self.root, 'ep-0001')))
-
-    def test_handoff_flags_go_together(self):
-        p = subprocess.run([sys.executable, '-I', '-B', OBS, '--live-dir', self.tmp.name, '--out', os.path.join(self.tmp.name, 'o'),
-                            '--handoff-dir', self.root], capture_output=True, text=True, cwd=REPO)
+        self.assertFalse([n for n in dir(live_observer) if 'handoff' in n.lower() or 'grant' in n.lower()])
+        with tempfile.TemporaryDirectory(prefix='odys-no-handoff-') as d:
+            p = subprocess.run([sys.executable, '-I', '-B', OBS, '--live-dir', d, '--out', os.path.join(d, 'o'),
+                                '--handoff-dir', d], capture_output=True, text=True, cwd=REPO)
         self.assertEqual(p.returncode, 2)
-        self.assertIn('go together', p.stderr)
+        self.assertIn('unrecognized arguments: --handoff-dir', p.stderr)
 
 
 if __name__ == '__main__':

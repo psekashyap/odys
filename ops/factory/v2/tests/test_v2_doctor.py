@@ -14,6 +14,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -527,17 +528,21 @@ class NamespaceAndMetricsTests(unittest.TestCase):
 
 def _connector_fixtures():
     import importlib.util
-    spec = importlib.util.spec_from_file_location('odys_test_v2_connector_fixtures_doctor', os.path.join(HERE, 'test_v2_connector.py'))
+    spec = importlib.util.spec_from_file_location('odys_test_v2_connector_fixtures_doctor', os.path.join(HERE, 'test_connector.py'))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
 class ExecutorKubectl:
-    """make_kubectl test double for the executor identity: records how it was built and answers `auth can-i` from `deny`."""
+    """make_kubectl test double for the executor identity: records how it was built and answers `auth can-i` as the world RBAC
+    would: yes to what it grants, no (exit 1, `no` on stdout, as common.Kubectl raises it) to policy.must_deny, unless the
+    question is in `deny` (no), `fail` (an error) or `allow` (yes: a privilege the identity must not have)."""
 
-    def __init__(self, deny=(), fail=()):
-        self.deny, self.fail, self.built, self.calls = set(deny), set(fail), [], []
+    def __init__(self, deny=(), fail=(), allow=()):
+        from v2.connector import policy as pol
+        self.deny, self.fail, self.allow, self.built, self.calls = set(deny), set(fail), set(allow), [], []
+        self.denied = {' '.join(a[2:]) for a in pol.must_deny('arena-ep1')}
 
     def __call__(self, context, kubectl=None, kubeconfig=None):
         self.built.append({'context': context, 'kubectl': kubectl, 'kubeconfig': kubeconfig})
@@ -550,8 +555,10 @@ class ExecutorKubectl:
         key = ' '.join(args[2:])
         if key in self.fail:
             raise common.KubectlError('auth can-i: rc 1: Unable to connect to the server: i/o timeout')
-        if key in self.deny:
-            raise common.KubectlError('auth can-i: rc 1: no')
+        if key in self.allow:
+            return 'yes\n'
+        if key in self.deny or key in self.denied:
+            raise common.KubectlError('auth can-i: rc 1: ')
         return 'yes\n'
 
 
@@ -571,7 +578,7 @@ class ExecutorPermissionTests(unittest.TestCase):
         self.tc.wt(self.kubectl, '#!/bin/sh\nexit 99\n')
         os.chmod(self.kubectl, 0o755)
         self.kubeconfig = os.path.join(self.f.d, 'kubeconfig')
-        self.tc.wt(self.kubeconfig, 'apiVersion: v1\nkind: Config\n')  # test fixture
+        self.tc.wt(self.kubeconfig, self.tc.token_kubeconfig())  # test fixture: the executor's own token kubeconfig
         os.chmod(self.kubeconfig, 0o600)
         self.cfg = os.path.join(self.f.d, 'executor-connector.json')
         self.write()
@@ -591,20 +598,62 @@ class ExecutorPermissionTests(unittest.TestCase):
         r = run(FakeKubectl(), executor_config=self.cfg, make_executor_kubectl=fake)
         return by_id(r)['executor permissions'], r
 
+    def expected(self):
+        """The can-i argv of the fixture's one world (arena-ep1, its PostgreSQL pod) and the manifest it was checked against."""
+        doc, pod = self.pol.load(self.f.policy_path), 'postgres-001-6b7c9-x2x9z'
+        return list(self.pol.can_i(doc, self.tc.NS, pod)), self.pol.rbac_manifest(doc, self.tc.NS, pod)
+
     def test_every_generated_permission_held_by_the_executor_identity_passes(self):
         fake = ExecutorKubectl()
         c, r = self.check(fake)
         self.assertEqual(c['status'], 'PASS', c)
         self.assertTrue(c['mandatory'])
-        rec = self.pol.load(self.f.policy_path)[0]
-        self.assertEqual(fake.calls, list(self.pol.executor_can_i(rec)))
+        argvs, manifest = self.expected()
+        self.assertEqual(fake.calls, argvs + self.pol.must_deny(self.tc.NS), 'every grant, then every privilege it must lack')
+        for q in (('auth', 'can-i', '*', '*', '--all-namespaces'), ('auth', 'can-i', 'list', 'secrets', '--all-namespaces'),
+                  ('auth', 'can-i', 'create', 'pods/%s' % self.pol.NEGATIVE_POD, '--subresource=exec', '-n', self.tc.NS)):
+            self.assertIn(q, fake.calls, 'no cluster-admin, no secrets, no exec on another pod')
+        self.assertIn('denied', c['detail'])
+        self.assertIn(('auth', 'can-i', 'create', 'pods/postgres-001-6b7c9-x2x9z', '--subresource=exec', '-n', self.tc.NS), argvs,
+                      'terminate_db_connections: exec on exactly the world PostgreSQL pod')
         self.assertEqual(fake.built, [{'context': 'kind-test', 'kubectl': self.kubectl, 'kubeconfig': self.kubeconfig}])
-        self.assertEqual(c['data']['executor_rbac_sha256'], hashlib.sha256(self.pol.rbac_manifest(rec).encode()).hexdigest())
-        self.assertIn('out of band', c['detail'])
+        self.assertEqual(c['data']['executor_rbac_sha256'], hashlib.sha256(manifest.encode()).hexdigest())
+
+    def test_an_identity_with_a_privilege_it_must_not_have_fails(self):
+        for q in ('* * --all-namespaces', 'list secrets --all-namespaces', 'create pods --subresource=exec -n kube-system'):
+            with self.subTest(q):
+                c, r = self.check(ExecutorKubectl(allow={q}))
+                self.assertEqual(c['status'], 'FAIL', c)
+                self.assertIn(q, c['detail'])
+                self.assertIn('must not have', c['detail'])
+                self.assertEqual(r['exit_code'], doctor.EXIT_MANDATORY)
+        c, _ = self.check(ExecutorKubectl(fail={'* * --all-namespaces'}))
+        self.assertEqual(c['status'], 'FAIL', 'an absence that cannot be confirmed fails')
+
+    def test_the_admin_kubeconfig_or_an_expired_token_is_never_used(self):
+        for name, text in (('client certificate (kind admin)', self.tc.token_kubeconfig(
+                                user={'client-certificate-data': 'Q0VSVA==', 'client-key-data': 'S0VZ'})),
+                           ('expired token', self.tc.token_kubeconfig(iat=int(time.time()) - 7200))):
+            with self.subTest(name):
+                os.chmod(self.kubeconfig, 0o600)
+                self.tc.wt(self.kubeconfig, text)
+                self.write()
+                fake = ExecutorKubectl()
+                c, r = self.check(fake)
+                self.assertEqual(c['status'], 'FAIL', c)
+                self.assertIn('identity', c['detail'])
+                self.assertEqual((fake.built, fake.calls), ([], []))
+
+    def test_no_world_rbac_fails_and_checks_nothing(self):
+        shutil.rmtree(self.f.worlds)
+        fake = ExecutorKubectl()
+        c, r = self.check(fake)
+        self.assertEqual(c['status'], 'FAIL', c)
+        self.assertIn('no world RBAC', c['detail'])
+        self.assertEqual(fake.calls, [])
 
     def test_a_missing_or_undetermined_permission_fails(self):
-        rec = self.pol.load(self.f.policy_path)[0]
-        first = ' '.join(self.pol.executor_can_i(rec)[1][2:])
+        first = ' '.join(self.expected()[0][1][2:])
         for fake in (ExecutorKubectl(deny={first}), ExecutorKubectl(fail={first})):
             c, r = self.check(fake)
             self.assertEqual(c['status'], 'FAIL', c)
@@ -647,7 +696,7 @@ class ExecutorPermissionTests(unittest.TestCase):
             cli.main(['doctor', '--context', 'ctx-a', '--kubectl', sys.executable, '--json', '--executor-config', self.cfg])
         c = by_id(json.loads(buf.getvalue()))['executor permissions']
         self.assertEqual(c['status'], 'PASS', c)
-        self.assertEqual(fake.calls, list(self.pol.executor_can_i(self.pol.load(self.f.policy_path)[0])))
+        self.assertEqual(fake.calls, self.expected()[0] + self.pol.must_deny(self.tc.NS))
 
     def test_the_doctor_command_without_an_executor_config_does_not_check_it(self):
         seen = {}

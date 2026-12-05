@@ -160,16 +160,16 @@
   },
   {
    "id": "governed-remediation",
-   "title": "Governance and the remediation connector: TTL, deduplication, budgets, cooldowns, approvals, no executor in shadow",
+   "title": "Governance and the remediation connector: the tiered policy, mode switch, TTL, deduplication, token buckets, cooldowns, approvals, world RBAC, no executor in observe",
    "timeout_s": 90,
    "commands": [
-    {"unittest": "ops/factory/v2/tests/test_v2_governance.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_governance_sequence.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_connector.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_connector_grant.py"},
+    {"unittest": "ops/factory/v2/tests/test_remediation_policy.py"},
+    {"unittest": "ops/factory/v2/tests/test_governance.py"},
+    {"unittest": "ops/factory/v2/tests/test_governance_sequence.py"},
+    {"unittest": "ops/factory/v2/tests/test_connector.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_executed_recovery.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_remediation_check.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_remediation_readiness.py"},
+    {"unittest": "ops/factory/v2/tests/test_remediation_readiness.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_refusal_watch.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_cost_estimate.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_learning.py"}

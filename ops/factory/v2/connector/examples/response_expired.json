@@ -1,38 +1,40 @@
 {
  "audit": {
   "request": {
-   "seq": 21,
-   "sha256": "1c46b7e6adce2de3834534976ea4d4a1a74d54220b7fc0dc71d623110fa9c5fc"
+   "seq": 19,
+   "sha256": "699cd7d3003ea893628b8da336b6ace1da94d85ad6e384f1f78a7c526091cdf3"
   },
   "response": {
-   "seq": 22,
-   "sha256": "ec685fd94c88ba41992de4c1afd58ef7f62285e1839fddda549bc0f490a6637f"
+   "seq": 20,
+   "sha256": "bc873d19b72de1190479a574beb67f4127c6da4444dcefda71e3b372b98e8fac"
   }
  },
  "checks": [],
- "decided_at": "2026-11-03T00:06:50Z",
+ "decided_at": "2026-11-03T00:00:10Z",
+ "decision_hash": "63593fc37bcaea1808ade73d8ff45e531264e121c51575c2225f9aee8ad4f719",
  "decision_id": "dec-0005",
  "evidence_refs": [
   {
    "kind": "brain_evidence",
-   "ref": "odys-api:/api/v1/factory/experiments/x-abc123/telemetry"
+   "ref": "odys-api:/api/v1/factory/experiments/ep-abc123/telemetry"
   }
  ],
  "execution_record": null,
- "expires_at": "2026-11-03T00:05:55Z",
+ "expires_at": "2026-11-03T00:00:05Z",
  "final_outcome": "NOT_EXECUTED",
  "idempotency_key": "idem-0005",
  "mode": null,
+ "outcome_evaluation": null,
  "policy": null,
  "reasons": [
   {
    "code": "TTL_EXPIRED",
-   "detail": "expired at 2026-11-03T00:05:55Z"
+   "detail": "expired at 2026-11-03T00:00:05Z"
   }
  ],
- "received_at": "2026-11-03T00:06:50Z",
+ "received_at": "2026-11-03T00:00:10Z",
  "recovery_measurement_ref": null,
- "request_sha256": "5b076dd7a1e58dfc1af89e6fbe6ddf5a719f404c4f5686d527607d2d131cd1e5",
+ "request_sha256": "064eb298529109826d5aca756eb26372e8743d19c424c0bfe296b685024f7071",
  "schema": "odys.factory.v2.brain-response.v1",
  "status": "EXPIRED",
  "would_execute": null

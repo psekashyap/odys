@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { getEnvelope, getMeta, type Envelope, type Schemas } from './client'
+import { APPROVALS_ROUTE, LIVE_EPISODE_ROUTE, getEnvelope, getMeta, type Envelope, type Schemas } from './client'
 
 // Envelopes are immutable per bundle, so cached data never goes stale; the
 // query key always includes the server kind so roles never share entries.
@@ -66,6 +66,24 @@ export const useTrace = (scope: string, id: string | null, trace: string | null)
 export const useODYS = <T,>(scope: string, route: string | null) => useEnv<T>(route, scope)
 
 export const useCapability = (scope: string, route: string | null) => useEnv<never>(route, scope)
+
+// The live remediation state (LIVE): read by the server when the request
+// arrives, so it is polled and never cached as immutable.
+const live = { staleTime: 0, gcTime: 60_000, retry: false, refetchInterval: 5_000, refetchOnWindowFocus: true } as const
+export const useApprovals = (scope: string) =>
+  useQuery<Envelope<Schemas['ODYSApprovalSet']>>({
+    queryKey: [scope, APPROVALS_ROUTE],
+    queryFn: ({ signal }) => getEnvelope<Schemas['ODYSApprovalSet']>(APPROVALS_ROUTE, signal),
+    ...live,
+  })
+export const liveEpisodeRoute = (episode: string | null) =>
+  episode ? `${LIVE_EPISODE_ROUTE}?episode=${encodeURIComponent(episode)}` : LIVE_EPISODE_ROUTE
+export const useLiveEpisode = (scope: string, episode: string | null) =>
+  useQuery<Envelope<Schemas['ODYSLiveRemediationSet']>>({
+    queryKey: [scope, liveEpisodeRoute(episode)],
+    queryFn: ({ signal }) => getEnvelope<Schemas['ODYSLiveRemediationSet']>(liveEpisodeRoute(episode), signal),
+    ...live,
+  })
 
 // Evaluator plane: only ever enabled on an authenticated evaluator server.
 export const useCatalogue = (enabled: boolean) => useEnv<Schemas['Catalogue']>(enabled ? '/api/v1/evaluator/catalogue' : null, 'evaluator')

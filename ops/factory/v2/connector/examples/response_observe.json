@@ -2,20 +2,21 @@
  "audit": {
   "request": {
    "seq": 5,
-   "sha256": "edab72811b79dd771723faa631db38c24048d0d07ca2b99a935a11ab9ee7e855"
+   "sha256": "86541eeb7dd12afde85ce745088211729614e8c3185316e3ac35e51b80496f58"
   },
   "response": {
    "seq": 6,
-   "sha256": "5ec15d9b34b464fcc717009851e13a1ef2ea7ffeeed2d2728873d82b6506f73a"
+   "sha256": "5155d54ebaea2732cec16774d02516a308e175337dd2509e3784fdb990d04861"
   }
  },
  "checks": [],
  "decided_at": "2026-11-03T00:00:10Z",
+ "decision_hash": "63593fc37bcaea1808ade73d8ff45e531264e121c51575c2225f9aee8ad4f719",
  "decision_id": "dec-0002",
  "evidence_refs": [
   {
    "kind": "brain_evidence",
-   "ref": "odys-api:/api/v1/factory/experiments/x-abc123/telemetry"
+   "ref": "odys-api:/api/v1/factory/experiments/ep-abc123/telemetry"
   }
  ],
  "execution_record": null,
@@ -28,20 +29,21 @@
   "effective": "OBSERVE",
   "requested": "AUTO_RECOVER"
  },
+ "outcome_evaluation": null,
  "policy": null,
  "reasons": [
   {
    "code": "MODE_RAISE_REFUSED",
-   "detail": "a request can only lower the operator mode OBSERVE"
+   "detail": "a request can only lower the policy mode OBSERVE"
   },
   {
    "code": "MODE_OBSERVE",
-   "detail": "recorded; no action executes in OBSERVE"
+   "detail": "recorded; no action executes in observe mode"
   }
  ],
  "received_at": "2026-11-03T00:00:10Z",
  "recovery_measurement_ref": null,
- "request_sha256": "bd3881d628249d0b6179789e796f2008ab49b4862b07208948d65352c34a9fce",
+ "request_sha256": "4d98543d968ef7d195abd8095a7e4b52b620dc0af7d26ac41eeb9fb1eb32d1fc",
  "schema": "odys.factory.v2.brain-response.v1",
  "status": "ACCEPTED",
  "would_execute": null

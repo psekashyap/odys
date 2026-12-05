@@ -1,5 +1,6 @@
 // Honest data states. A panel is either backed by a source (REPLAY /
-// SYNTHETIC / SHADOW model output, with schema and sha) or it is value-free (UNAVAILABLE,
+// SYNTHETIC / SHADOW model output, or LIVE remediation state verified by the
+// server on its own host, with schema and sha) or it is value-free (UNAVAILABLE,
 // LIVE_NOT_VERIFIED, NOT_IMPLEMENTED) and renders no numbers, no charts and
 // no placeholders — only what is missing and why.
 import type { ReactNode } from 'react'
@@ -11,6 +12,7 @@ const LABEL: Record<DataStateName, string> = {
   REPLAY: 'Replay',
   SYNTHETIC: 'Synthetic',
   SHADOW: 'Shadow',
+  LIVE: 'Live',
   LIVE_NOT_VERIFIED: 'Live · not verified',
   UNAVAILABLE: 'Unavailable',
   NOT_IMPLEMENTED: 'Not implemented',
@@ -46,6 +48,8 @@ const REASONS: Record<string, string> = {
   DAY9_CONSTRUCT_NOT_APPLICABLE_TO_FACTORY_V2_EPISODE:
     'This record belongs to the case workflow of the earlier single-VM lab; a Factory episode has none, so nothing is mapped onto it.',
   NOT_APPLICABLE_TO_FACTORY_V2_EPISODE: 'A Factory episode is not part of a case, so there is no case result.',
+  APPROVALS_UNREADABLE: 'The approvals directory on this host cannot be read, or it or a record in it is not private to the user running this server, so whether any HIGH action waits for an approval is unknown.',
+  LIVE_JOURNAL_DOES_NOT_VERIFY: 'The remediation connector journal on this host does not verify (its hash chain is broken), so nothing from it is served.',
 }
 
 // NOT_IMPLEMENTED contracts that do have a producer: the panel says what is missing on this server instead

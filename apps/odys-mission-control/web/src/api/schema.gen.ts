@@ -379,6 +379,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/brain/odys/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description odys.remediation-approvals.v1. The approval requests of HIGH remediation actions (ops/factory/v2/connector/approvals.py, one directory per decision hash) that are open (unexpired, undecided; oldest first), and the latest decided rounds (newest first, at most 50) whose decision binds the request it answers. LIVE, read when the request arrives, and read only; a request is decided by `./odys approve|deny <decision_hash>` (governance.py), as the OS user who runs it. Decided rounds are listed only when decided by the OS user this server runs as (approver_kind local_user) or by the campaign configuration with its source. `no_requests_yet` when the approvals root does not exist yet (a fresh host). UNAVAILABLE APPROVALS_UNREADABLE when the approvals root cannot be read, or it, a decision-hash directory or a record in it is not this user's own or is writable by its group or the world; UNAVAILABLE NOT_CONFIGURED without --approvals or ODYS_APPROVALS_DIR. */
+        get: operations["getODYSApprovals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/brain/odys/live-episode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description odys.remediation-live.v1. The remediation connector's answered requests (newest first, at most 100), optionally of one episode, from its hash-chained journal (AUDIT.jsonl), verified entry by entry when the request arrives, with the configured mode and the count of open approvals. LIVE; UNAVAILABLE LIVE_JOURNAL_DOES_NOT_VERIFY when the chain does not verify; UNAVAILABLE APPROVALS_UNREADABLE when the approvals root cannot be read or is not private to this user; UNAVAILABLE NOT_CONFIGURED without --connector-state or --approvals. */
+        get: operations["getODYSLiveEpisode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/session": {
         parameters: {
             query?: never;
@@ -691,10 +725,10 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        State: "REPLAY" | "SYNTHETIC" | "SHADOW" | "LIVE_NOT_VERIFIED" | "UNAVAILABLE" | "NOT_IMPLEMENTED";
+        State: "REPLAY" | "SYNTHETIC" | "SHADOW" | "LIVE" | "LIVE_NOT_VERIFIED" | "UNAVAILABLE" | "NOT_IMPLEMENTED";
         Source: {
             /** @enum {string} */
-            kind: "SEALED_ARCHIVE" | "COMMITTED_RECORD" | "SEALED_RECORD" | "SYNTHETIC_FIXTURE" | "DERIVED" | "NONE";
+            kind: "SEALED_ARCHIVE" | "COMMITTED_RECORD" | "SEALED_RECORD" | "SYNTHETIC_FIXTURE" | "DERIVED" | "LIVE_JOURNAL" | "NONE";
             schema?: string;
             sha256?: string;
             derivation?: string;
@@ -892,6 +926,15 @@ export interface components {
             pods: components["schemas"]["PodStatus"][];
             deployments: components["schemas"]["DeploymentStatus"][];
             events: components["schemas"]["KubernetesEvent"][];
+            rollouts?: components["schemas"]["Rollout"][];
+        };
+        /** @description One revision of one workload (arena.brainview.v1 Rollout). image_id is an opaque per-episode id (an HMAC of the image digest under a salt the Brain never sees); no image name or digest is ever served. */
+        Rollout: {
+            workload: string;
+            revision: number;
+            image_id?: string;
+            start_s?: number;
+            end_s?: number;
         };
         EpisodeRef: {
             episode_id: string;
@@ -2283,6 +2326,101 @@ export interface components {
                 code: string;
             }[];
         };
+        EnvODYSApprovals: {
+            /** @constant */
+            api_version: "odys.api.v1";
+            /** @constant */
+            state: "LIVE";
+            source: components["schemas"]["Source"];
+            data: components["schemas"]["ODYSApprovalSet"];
+        } | components["schemas"]["EnvValueFree"];
+        ODYSApprovalSet: {
+            pending: components["schemas"]["ODYSApprovalRequest"][];
+            decided: components["schemas"]["ODYSApprovalDecision"][];
+            /** @description the approvals root does not exist yet: nothing was ever requested on this host */
+            no_requests_yet: boolean;
+        };
+        ODYSApprovalRequest: {
+            decision_hash: string;
+            round: number;
+            requested_at: string;
+            expires_at: string;
+            ttl_s: number;
+            decision_id: string;
+            episode: string;
+            incident: string;
+            action: {
+                type: string;
+                /** @description canonical JSON text */
+                params: string;
+            };
+            target: string;
+            tier: string;
+            summary: string;
+            request_sha256: string;
+        };
+        ODYSApprovalDecision: {
+            decision_hash: string;
+            round: number;
+            /** @enum {string} */
+            verdict: "APPROVED" | "DENIED";
+            approver: string;
+            /**
+             * @description local_user: `./odys approve|deny` by the OS user who ran it; campaign_configuration: approve_high auto
+             * @enum {string}
+             */
+            approver_kind: "local_user" | "campaign_configuration";
+            /**
+             * @description where an approve_high auto came from; empty for a local_user decision
+             * @enum {string}
+             */
+            source: "" | "--approve-high flag" | "ODYS_APPROVE_HIGH env" | "policy file";
+            decided_at: string;
+            expires_at: string;
+            request_sha256: string;
+            reason: string;
+            sha256: string;
+            summary: string;
+        };
+        EnvODYSLiveEpisode: {
+            /** @constant */
+            api_version: "odys.api.v1";
+            /** @constant */
+            state: "LIVE";
+            source: components["schemas"]["Source"];
+            data: components["schemas"]["ODYSLiveRemediationSet"];
+        } | components["schemas"]["EnvValueFree"];
+        ODYSLiveRemediationSet: {
+            journal: {
+                configured: boolean;
+                entries: number;
+                head: string;
+            };
+            /** @description the configured mode of the latest answer (AUTO_RECOVER or OBSERVE); empty before the first one */
+            mode: string;
+            episode: string;
+            decisions: components["schemas"]["ODYSLiveRemediationDecision"][];
+            pending_approvals: number;
+        };
+        ODYSLiveRemediationDecision: {
+            decision_id: string;
+            episode: string;
+            incident: string;
+            action: string;
+            target: string;
+            requested_mode: string;
+            effective_mode: string;
+            status: string;
+            final_outcome: string;
+            tier: string;
+            decision_hash: string;
+            executed: boolean;
+            execution_ok: boolean;
+            reasons: string[];
+            received_at: string;
+            answered_at: string;
+            audit_seq: number;
+        };
         EnvODYSLiveOperations: {
             /** @constant */
             api_version: "odys.api.v1";
@@ -3248,6 +3386,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnvODYSLiveOperations"];
+                };
+            };
+        };
+    };
+    getODYSApprovals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description approvals */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvODYSApprovals"];
+                };
+            };
+        };
+    };
+    getODYSLiveEpisode: {
+        parameters: {
+            query?: {
+                episode?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description live remediation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvODYSLiveEpisode"];
                 };
             };
         };

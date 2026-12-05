@@ -9,8 +9,22 @@ export type DataStateName = Schemas['State']
 
 export type Source = Schemas['Source']
 
+// STATE_LIVE is the one LIVE literal of the application (the lint rule
+// reserves it everywhere else). The server serves LIVE only from its
+// verified live producer (the remediation connector's hash-chained journal
+// and its approval records, read when the request arrives; source kind
+// LIVE_JOURNAL), and only on LIVE_ROUTES; parseEnvelope refuses it anywhere else.
+// eslint-disable-next-line no-restricted-syntax
+export const STATE_LIVE = 'LIVE' as const
+export const APPROVALS_ROUTE = '/api/v1/brain/odys/approvals'
+export const LIVE_EPISODE_ROUTE = '/api/v1/brain/odys/live-episode'
+const LIVE_ROUTES = new Set([APPROVALS_ROUTE, LIVE_EPISODE_ROUTE])
+const LIVE_SOURCE = 'LIVE_JOURNAL'
+
 export type Envelope<T> =
   | { state: 'REPLAY' | 'SYNTHETIC' | 'SHADOW'; source: Source; data: T; route: string }
+  // the verified live remediation state (approvals and the connector journal), only on its routes
+  | { state: typeof STATE_LIVE; source: Source; data: T; route: string }
   | { state: 'UNAVAILABLE' | 'LIVE_NOT_VERIFIED'; reason: string; route: string }
   // the data-bearing LIVE_NOT_VERIFIED answers (records that state they were made live; never LIVE): the live observer's
   // (odys-live-v1) and the governed operations' (odys.live-operation.v1), each only on its own route with its own reason
@@ -33,7 +47,10 @@ export const LIVE_OPERATED = 'LIVE_OPERATION_AS_STATED_BY_THE_RECORDS'
 export const LIVE_OPS_ROUTE = '/api/v1/brain/odys/live-operations'
 const LIVE_REASON_OF: Record<string, typeof LIVE_OBSERVED | typeof LIVE_OPERATED> = { [LIVE_ROUTE]: LIVE_OBSERVED, [LIVE_OPS_ROUTE]: LIVE_OPERATED }
 
-const STATES = new Set(['REPLAY', 'SYNTHETIC', 'SHADOW', 'LIVE_NOT_VERIFIED', 'UNAVAILABLE', 'NOT_IMPLEMENTED'])
+const STATES = new Set(['REPLAY', 'SYNTHETIC', 'SHADOW', STATE_LIVE, 'LIVE_NOT_VERIFIED', 'UNAVAILABLE', 'NOT_IMPLEMENTED'])
+
+/** the route without its query string */
+const routePath = (route: string) => route.split('?', 1)[0] ?? route
 
 export function parseEnvelope<T>(route: string, raw: unknown): Envelope<T> {
   if (!raw || typeof raw !== 'object') throw new ApiError(0, 'not_an_envelope')
@@ -45,6 +62,13 @@ export function parseEnvelope<T>(route: string, raw: unknown): Envelope<T> {
   if (state === 'REPLAY' || state === 'SYNTHETIC' || state === 'SHADOW') {
     if (e.data === null || e.data === undefined || !e.source || typeof e.source !== 'object') throw new ApiError(0, 'data_state_without_data')
     return { state, source: e.source as Source, data: e.data as T, route }
+  }
+  if (state === STATE_LIVE) {
+    // LIVE only on the live remediation routes, only from the verified journal source, always with data
+    const src = e.source as Source | undefined
+    if (!LIVE_ROUTES.has(routePath(route)) || !src || typeof src !== 'object' || src.kind !== LIVE_SOURCE) throw new ApiError(0, 'live_outside_live_routes')
+    if (e.data === null || e.data === undefined) throw new ApiError(0, 'data_state_without_data')
+    return { state, source: src, data: e.data as T, route }
   }
   const liveReason = Object.hasOwn(LIVE_REASON_OF, route) ? LIVE_REASON_OF[route] : undefined
   if (state === 'LIVE_NOT_VERIFIED' && liveReason !== undefined && e.reason_code === liveReason) {

@@ -45,6 +45,7 @@ type ElementSink interface {
 	Pod(ArenaPodStatus) error
 	Deployment(ArenaDeploymentStatus) error
 	Event(ArenaKubernetesEvent) error
+	Rollout(ArenaRollout) error
 }
 
 // StreamSummary describes a verified view.
@@ -57,6 +58,7 @@ type StreamSummary struct {
 	Pods        int
 	Deployments int
 	Events      int
+	Rollouts    int
 	MaxElement  int64
 }
 
@@ -162,7 +164,11 @@ func (s *streamVerifier) delim(want json.Delim) error {
 }
 
 var arenaKeys = []string{"schema_version", "window", "completeness", "logs", "metrics", "traces", "kubernetes"}
-var kubeKeys = []string{"pods", "deployments", "events"}
+var kubeKeys = []string{"pods", "deployments", "events", "rollouts"}
+
+// kubeRequired is how many kubeKeys every view carries; rollouts is
+// omitted when there are none (brainview: omitempty).
+const kubeRequired = 3
 
 // VerifyArenaStream verifies the BrainView read from r; see the package
 // comment above. maxElement <= 0 means DefaultMaxElementBytes.
@@ -594,12 +600,37 @@ func (s *streamVerifier) kubernetes() error {
 
 				return nil
 			})
+		case "rollouts":
+			var prev *ArenaRollout
+			n := 0
+			err = s.array(func(i int) error {
+				var r ArenaRollout
+				if err := s.decodeValue(&r); err != nil {
+					return err
+				}
+				s.encode(r)
+				if prev != nil && lessByKey(r, *prev, cmpRollout) {
+					s.noncanonical("rollouts[%d] out of order", i)
+				}
+				prev = &r
+				s.val.rollout(i, r)
+				s.sum.Rollouts++
+				n++
+				if s.sink != nil {
+					return s.toSink(s.sink.Rollout(r))
+				}
+
+				return nil
+			})
+			if err == nil && n == 0 {
+				s.noncanonical("empty rollouts (omitted when there are none)")
+			}
 		}
 		if err != nil {
 			return err
 		}
 	}
-	if next != len(kubeKeys) {
+	if next < kubeRequired {
 		s.noncanonical("missing kubernetes fields")
 	}
 	if err := s.delim('}'); err != nil {
@@ -676,5 +707,9 @@ func (c *CollectSink) Deployment(d ArenaDeploymentStatus) error {
 }
 func (c *CollectSink) Event(e ArenaKubernetesEvent) error {
 	c.View.Kubernetes.Events = append(c.View.Kubernetes.Events, e)
+	return nil
+}
+func (c *CollectSink) Rollout(r ArenaRollout) error {
+	c.View.Kubernetes.Rollouts = append(c.View.Kubernetes.Rollouts, r)
 	return nil
 }

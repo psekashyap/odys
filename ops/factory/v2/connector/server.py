@@ -6,8 +6,8 @@
   POST /api/v1/connector/requests            submit a brain-request.v1, returns the brain-response.v1 (HTTP 200 for every
                                              engine disposition; the body status is the contract)
   GET  /api/v1/connector/requests/{id}       latest response for a decision_id
-  GET  /api/v1/connector/mode                configured mode (operator file), default OBSERVE, executor enabled, audit head
-  GET  /api/v1/connector/policy              sanitized adopted policy (no paths, no approver identities)
+  GET  /api/v1/connector/mode                configured mode (remediation policy auto/observe), default OBSERVE, executor bound, audit head
+  GET  /api/v1/connector/policy              the remediation policy summary (no paths, no approver identities)
   GET  /healthz                              unauthenticated
 Bind: api.server.check_bind (loopback; RFC1918/ULA only with --allow-private). Auth: its own bearer token (connector principal,
 named in the operator config), 0600 file, constant-time compare; refused if equal to the read-only API token. Body: JSON object,
@@ -105,8 +105,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/v1/connector/mode':
                 return self._send(200, e.mode())
             if path == '/api/v1/connector/policy':
-                from v2.connector import policy as pol
-                return self._send(200, pol.sanitized(*e.policy()))
+                return self._send(200, e.policy_summary())
             m = re.fullmatch(r'/api/v1/connector/requests/([^/]+)', path)
             if m:
                 if not schemas.ID_RE.fullmatch(m.group(1)):

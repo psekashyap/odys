@@ -1,4 +1,4 @@
-"""Tests for V2 seed ledger, authorization grants and the Qualification Registry (stdlib unittest; temp stores only).
+"""Tests for the V2 seed ledger and the Qualification Registry (stdlib unittest; temp stores only).
 
   python3 -I -B ops/factory/v2/tests/test_v2_seed_grant_registry.py
 """
@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 
-from v2 import common, grants, registry, seeds, spec as specmod  # noqa: E402
+from v2 import admission, common, registry, seeds, spec as specmod  # noqa: E402
 import test_v2_core as core  # noqa: E402
 
 GEN = '0123456789abcdef0123456789abcdef01234567'
@@ -400,84 +400,6 @@ class TestOrdinals(Tmp):
             self.assertNotIn(k, rep1)    # the L = 1 report is e6e9d8b's key for key
         self.assertIn('lr-alloc-fo1-v1', rep1['note'])
         self.assertEqual(len(seeds.verify_domain(self.d, v1_like_forbidden(), provenance=True)['tool']['sha256']), 64)
-
-
-class TestGrantOrdinals(Tmp):
-    def test_grant_claim_carries_skips_at_l2(self):
-        self.d = dict(self.d, per_partition_limit=2, ordinal_case_id_format='lr-d4-fo-p%02d-r%d', claim_order=seeds.CLAIM_ORDER)
-        e, prof = core.env(), core.small_profile()
-        s1 = seeds.derive_seed(self.d, 0, 1)
-        sp = core.mk_spec(e, prof, seed=s1)
-        cases = [{'case_id': 'lr-d4-fo-p00', 'seed': s1, 'c': 1, 'spec_sha256': specmod.spec_sha256(sp), 'families': ['F06'],
-                  'skipped': [{'c': 0, 'reason': 'NOT_ELIGIBLE', 'evidence_sha256': 'a' * 64}]}]
-        dlg = self.write('DELEGATION.md', 'Operator delegation: one case.\n')
-        dr = grants.draft('V2-G2', dlg, {'ref': 'r', 'a5': 'a5', 'a6': 'a6'},
-                          {'families': ['F06'], 'max_cases': 1, 'max_seeds': 1, 'max_wallclock_s': 7200, 'remediation_mode': True,
-                           'purpose': 'dataset_generation'}, cases, 'uid-1')
-        rv = self.write('REVIEW.md', 'VERDICT: NO BLOCKER\nreviewed draft %s\n' % dr['content_sha256'])
-        path = grants.adopt(dr, rv, os.path.join(self.store, 'grants'))
-        ev = grants.claim(path, self.ledger(), 'lr-d4-fo-p00')
-        self.assertEqual(ev['skipped'], [{'c': 0, 'seed': seeds.derive_seed(self.d, 0, 0), 'reason': 'NOT_ELIGIBLE',
-                                         'evidence_sha256': 'a' * 64}])
-
-
-class GrantBase(Tmp):
-    def setUp(self):
-        super().setUp()
-        self.e, self.p = core.env(), core.small_profile()
-        self.dlg = self.write('DELEGATION.md', 'Operator delegation: V2 dataset generation, F06 only, 2 cases.\n')
-        self.cases = []
-        for k in (0, 1):
-            sp = core.mk_spec(self.e, self.p, seed=seeds.derive_seed(self.d, k))
-            self.cases.append({'case_id': seeds.case_id(self.d, k), 'seed': sp['seed'], 'c': 0,
-                               'spec_sha256': specmod.spec_sha256(sp), 'families': ['F06'], '_spec': sp})
-        self.scope = {'families': ['F06'], 'max_cases': 2, 'max_seeds': 2, 'max_wallclock_s': 7200, 'remediation_mode': True,
-                      'purpose': 'dataset_generation'}
-        self.decision = {'ref': 'OPERATOR-DECISIONS.md#A5-A6', 'a5': '"A5: approve the V2 FO1 domain"',
-                         'a6': '"A6: one seed per episode, remediation on for datasets"'}
-
-    def mk_draft(self, **kw):
-        cases = [{k: v for k, v in c.items() if k != '_spec'} for c in self.cases]
-        return grants.draft(kw.get('grant_id', 'V2-G1'), self.dlg, self.decision, kw.get('scope', self.scope), cases, 'uid-1')
-
-    def adopt(self, dr=None):
-        dr = dr or self.mk_draft()
-        rv = self.write('REVIEW.md', 'VERDICT: NO BLOCKER\nreviewed draft %s\n' % dr['content_sha256'])
-        return grants.adopt(dr, rv, os.path.join(self.store, 'grants'))
-
-
-class TestGrants(GrantBase):
-    def test_scope_rules(self):
-        for bad, msg in (({'max_seeds': 3}, 'one seed per episode'), ({'remediation_mode': False}, 'remediation_mode true'),
-                         ({'max_cases': 1, 'max_seeds': 1}, '> max_seeds'), ({'families': ['F01']}, 'not within scope')):
-            with self.assertRaisesRegex(grants.GrantRefused, msg):
-                self.mk_draft(scope=dict(self.scope, **bad))
-        self.assertEqual(self.mk_draft(scope=dict(self.scope, remediation_mode=False, purpose='brain_validation'))['status'],
-                         'DRAFT')
-
-    def test_adopt_requires_review_and_delegation(self):
-        dr = self.mk_draft()
-        out = os.path.join(self.store, 'grants')
-        with self.assertRaisesRegex(grants.GrantRefused, 'independent review'):
-            grants.adopt(dr, None, out)
-        rv = self.write('R1.md', 'VERDICT: BLOCKER\n%s\n' % dr['content_sha256'])
-        with self.assertRaisesRegex(grants.GrantRefused, 'first line'):
-            grants.adopt(dr, rv, out)
-        rv = self.write('R2.md', 'VERDICT: NO BLOCKER\nsome other draft\n')
-        with self.assertRaisesRegex(grants.GrantRefused, 'draft sha256'):
-            grants.adopt(dr, rv, out)
-        wt(self.dlg, 'edited\n', 'a')
-        rv = self.write('R3.md', 'VERDICT: NO BLOCKER\n%s\n' % dr['content_sha256'])
-        with self.assertRaisesRegex(grants.GrantRefused, 're-hash'):
-            grants.adopt(dr, rv, out)
-        forged = dict(dr, status='ADOPTED')
-        with self.assertRaisesRegex(grants.GrantRefused, 'DRAFT'):
-            grants.adopt(forged, rv, out)
-
-    def test_delegation_changed_after_adopt_invalidates(self):
-        path = self.adopt()
-        wt(self.dlg, 'x', 'a')
-        self.assertEqual(grants.authorization_for(path, 'lr-d4-fo-p00')['status'], 'INVALID')
 
 
 def evidence(review, **over):

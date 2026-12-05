@@ -277,6 +277,19 @@ a { color: var(--accent); }
 .state-unavailable { color: var(--state-unavailable); border-color: var(--hairline-strong); }
 .state-not_implemented { color: var(--state-notimpl); border-color: color-mix(in srgb, var(--state-notimpl) 35%, transparent); }
 .state-live_not_verified { color: var(--state-livenv); border-color: color-mix(in srgb, var(--state-livenv) 40%, transparent); }
+/* LIVE: remediation state the server verified on its own host when the request arrived */
+.state-live { color: var(--state-live); border-color: color-mix(in srgb, var(--state-live) 45%, transparent); background: color-mix(in srgb, var(--state-live) 8%, transparent); }
+.state-live .state-dot { animation: prov-pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .state-live .state-dot { animation: none; } }
+.approval-commands { display: flex; flex-direction: column; gap: 4px; }
+.approval-commands code { overflow-wrap: anywhere; user-select: all; font-size: var(--fs-12); }
+.tier-high { color: var(--critical); font-weight: 600; }
+.remediation-table-wrap { overflow-x: auto; }
+.scorecard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.scorecard-grid dl.cap-meta { margin: 0 0 8px; }
+.scorecard-grid dl.cap-meta dt { text-transform: uppercase; letter-spacing: 0.08em; font-size: var(--fs-10); color: var(--text-4); }
+.scorecard-grid dl.cap-meta dd { margin: 0 0 4px; overflow-wrap: anywhere; }
+.live-filter { width: 140px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--hairline-strong); background: var(--surface-2); font-size: var(--fs-12); }
 .source-line { font-size: var(--fs-11); color: var(--text-4); }
 .value-free { display: flex; gap: 12px; align-items: flex-start; color: var(--text-3); padding: 4px 0; }
 .value-free svg { flex: 0 0 auto; margin-top: 2px; color: var(--text-4); }

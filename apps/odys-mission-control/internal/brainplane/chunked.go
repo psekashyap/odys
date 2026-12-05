@@ -490,6 +490,20 @@ func (ew *EpisodeWriter) Event(e KubernetesEvent) error {
 	return nil
 }
 
+// Rollout adds one rollout.
+func (ew *EpisodeWriter) Rollout(r Rollout) error {
+	if ew.err != nil {
+		return ew.err
+	}
+	ew.val.rollout(len(ew.kube.Rollouts), r)
+	if err := ew.checked(); err != nil {
+		return err
+	}
+	ew.kube.Rollouts = append(ew.kube.Rollouts, r)
+
+	return nil
+}
+
 // Err is the writer's first refusal, if any.
 func (ew *EpisodeWriter) Err() error { return ew.err }
 
@@ -936,6 +950,15 @@ func (p *ArenaProjector) Event(e ArenaKubernetesEvent) error {
 		ObjectKind: e.ObjectKind, ObjectName: e.ObjectName, Count: e.Count}))
 }
 
+// Rollout implements ElementSink.
+func (p *ArenaProjector) Rollout(r ArenaRollout) error {
+	if !p.ready() {
+		return nil
+	}
+
+	return p.keep(p.ew.Rollout(projectRollout(r, p.rel)))
+}
+
 // EndRecords releases the projector's buffers once the view has streamed.
 func (p *ArenaProjector) EndRecords() {
 	if p.ready() {
@@ -967,3 +990,4 @@ func (DiscardSink) Span(ArenaSpan) error                                { return
 func (DiscardSink) Pod(ArenaPodStatus) error                            { return nil }
 func (DiscardSink) Deployment(ArenaDeploymentStatus) error              { return nil }
 func (DiscardSink) Event(ArenaKubernetesEvent) error                    { return nil }
+func (DiscardSink) Rollout(ArenaRollout) error                          { return nil }

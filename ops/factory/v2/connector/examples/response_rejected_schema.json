@@ -1,23 +1,29 @@
 {
  "audit": {
   "request": {
-   "seq": 19,
-   "sha256": "fa3bb45263a3d93185ff631b17eb1b9a193c0d060020d3bb540b8c60cae80ffe"
+   "seq": 21,
+   "sha256": "9e661dad641702c5d1c15c110243f88a546d9c01127ff1c17281842483adb30f"
   },
   "response": {
-   "seq": 20,
-   "sha256": "6051da6c5d3df1dce91769d853c6fae5b74e90ab17703b4f0daee825f53766c7"
+   "seq": 22,
+   "sha256": "1336b8801354dd604d27118267b96a4cbe38222714496782ee44f5a68b5e6139"
   }
  },
  "checks": [],
+ "decision_hash": null,
  "decision_id": null,
  "evidence_refs": [],
  "execution_record": null,
  "final_outcome": "NOT_EXECUTED",
  "idempotency_key": null,
  "mode": null,
+ "outcome_evaluation": null,
  "policy": null,
  "reasons": [
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.decision_id is required"
+  },
   {
    "code": "SCHEMA_INVALID",
    "detail": "request.issued_at is required"
@@ -53,6 +59,10 @@
   {
    "code": "SCHEMA_INVALID",
    "detail": "request.idempotency_key is required"
+  },
+  {
+   "code": "SCHEMA_INVALID",
+   "detail": "request.schema must be odys.factory.v2.brain-request.v1"
   },
   {
    "code": "SCHEMA_INVALID",
@@ -96,7 +106,7 @@
   }
  ],
  "recovery_measurement_ref": null,
- "request_sha256": "fa69a4d54ac860600ddf73bc6b27735aaee0552434415541b68f450d26e6cb4b",
+ "request_sha256": "baaadc98adc0eb80921693b0ffd31ed284571d6e24da4eceb14b6f465b0ffc74",
  "schema": "odys.factory.v2.brain-response.v1",
  "status": "REJECTED",
  "would_execute": null

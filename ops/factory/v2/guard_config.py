@@ -1,4 +1,4 @@
-"""Guard configuration binding (P3B; odys.factory.v2.guard-config-binding.v1). Read-only, offline, stdlib only.
+"""Guard configuration binding (odys.factory.v2.guard-config-binding.v1). Read-only, offline, stdlib only.
 
 Enforcement at runtime:
 - The process that enforces thresholds while an experiment runs is the Python guard
@@ -28,7 +28,7 @@ Results:
 - check_runner_config() checks a concrete RUNNER.json against a binding: the exact key set, equal values, interval and
   consecutive, namespace, step, and the guard file bytes against the build manifest.
 - Every result carries execution_status NOT_EXECUTION_VERIFIED. Nothing here binds the configuration or the guard bytes to
-  the process that is actually exec'd (P3C).
+  the process that is actually exec'd.
 """
 import hashlib
 import math

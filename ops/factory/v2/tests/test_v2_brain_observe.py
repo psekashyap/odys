@@ -19,6 +19,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
@@ -34,6 +35,29 @@ HAVE_ZSTD = shutil.which('zstd') is not None
 def view(fam):
     with open(os.path.join(FX, fam, 'brainview.json')) as f:
         return json.load(f)
+
+
+# the bad-image sentinel of the arena brainview fixtures (arena/internal/brainview/fixture_test.go)
+SENTINEL_IMAGE = 'registry.invalid/bad-image-sentinel:v666'
+
+
+def with_text(v, where, text):
+    """v with `text` in one string field: an event reason, a log event, a container state reason, a deployment's
+    progressing reason or a rollout's workload."""
+    k, at = v['kubernetes'], v['window']['start']
+    if where == 'event':
+        k['events'][0]['reason'] = text
+    elif where == 'log':
+        v['logs'] = [{'at': at, 'event': text, 'service': 'svc-001'}]
+    elif where == 'container':
+        k['pods'] = [{'observed_at': at, 'workload': 'svc-001', 'pod': 'svc-001-abc', 'phase': 'Pending',
+                      'containers': [{'name': 'app', 'ready': False, 'restart_count': 0, 'state': 'waiting', 'state_reason': text}]}]
+    elif where == 'deployment':
+        k['deployments'] = [{'observed_at': at, 'workload': 'svc-001', 'revision': 2, 'ready_replicas': 0, 'available_replicas': 0,
+                             'updated_replicas': 1, 'unavailable_replicas': 1, 'progressing_reason': text}]
+    else:
+        k['rollouts'] = [{'workload': text, 'revision': 2}]
+    return v
 
 
 def vsha(v):
@@ -86,6 +110,8 @@ class Base(unittest.TestCase):
 # The frozen precheck therefore refuses a BRAIN_5S view (fail closed) and is not used on them; nothing in the live 5 s path
 # calls it. Any other key, in either projection, still fails these tests.
 RC4B_KEYS = frozenset({'metrics_from'})
+# brainview rollout.go (Rollout: workload, revision, image_id, start, end): the two keys no older brainview file has.
+ROLLOUT_KEYS = frozenset({'rollouts', 'image_id'})
 
 
 class TestBrainSafeExport(Base):
@@ -102,9 +128,47 @@ class TestBrainSafeExport(Base):
     def test_allowlist_is_the_pinned_brainview_json_tags(self):
         tags = self.brainview_tags()
         factory = set().union(*(t for p, t in tags.items() if p != 'brain5s.go'))
+        if 'rollout.go' not in tags:   # an arena checkout from before the brainview rollouts section (owner decision 3)
+            factory |= ROLLOUT_KEYS
         self.assertEqual(factory, set(bo.BRAINVIEW_KEYS))
         if 'brain5s.go' in tags:
             self.assertEqual(tags['brain5s.go'] - set(bo.BRAINVIEW_KEYS), set(RC4B_KEYS))
+
+    def test_rollouts_with_an_opaque_image_id_are_allowed(self):
+        v = view('f06')
+        v['kubernetes']['rollouts'] = [
+            {'workload': 'svc-001', 'revision': 2, 'image_id': 'img-0123456789abcdef', 'start': v['window']['start'],
+             'end': v['window']['end']},
+            {'workload': 'svc-001', 'revision': 3}]
+        self.assertEqual(bo.leakage_precheck(v)[0], [])
+
+    def test_the_precheck_refuses_image_like_strings_and_any_image_id_that_is_not_opaque(self):
+        digest = 'sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'
+        for image_id in ('nginx:1.25', 'registry.example.com/arena/svc-001:v1', digest, 'svc-001@' + digest,
+                         'img-FEDCBA9876543210', 'img-0123', 'img-0123456789abcdef0'):
+            with self.subTest(image_id=image_id):
+                v = view('f06')
+                v['kubernetes']['rollouts'] = [{'workload': 'svc-001', 'revision': 2, 'image_id': image_id}]
+                self.assertTrue([p for p in bo.leakage_precheck(v)[0] if 'image' in p], image_id)
+        for leaked in ('ghcr.io/acme/checkout:v1.4.2', digest, 'docker.io/library/postgres:16', SENTINEL_IMAGE):
+            for where in ('event', 'log', 'container'):
+                with self.subTest(leaked=leaked, where=where):
+                    v = with_text(view('f06'), where, 'pulled %s ok' % leaked)   # a full image reference anywhere in the view
+                    self.assertTrue([p for p in bo.leakage_precheck(v)[0] if 'image-like' in p], leaked)
+        for leaked in ('checkout:latest', 'nginx:1.25'):
+            for where in ('container', 'deployment', 'rollout'):
+                with self.subTest(leaked=leaked, where=where):
+                    v = with_text(view('f06'), where, leaked)              # a bare name:tag where image identity can sit
+                    self.assertTrue([p for p in bo.leakage_precheck(v)[0] if 'image-like' in p], leaked)
+        v = view('f06')
+        v['kubernetes']['rollouts'] = [{'workload': 'svc-001', 'revision': 2, 'image': 'nginx:1.25'}]
+        self.assertIn('key image at $.kubernetes.rollouts[] is not in the brainview allowlist', bo.leakage_precheck(v)[0])
+
+    def test_ordinary_log_and_event_text_shaped_like_name_and_version_passes(self):
+        for text in ('name:1.25 ratio', 'retry:2.5 backoff', 'cache:latest hit', 'svc-001 ratio name:1.25'):
+            for where in ('event', 'log'):
+                with self.subTest(text=text, where=where):
+                    self.assertEqual(bo.leakage_precheck(with_text(view('f06'), where, text))[0], [])
 
     def test_frozen_precheck_refuses_a_brain5s_view(self):
         v = view('f06')
@@ -318,7 +382,8 @@ class TestConnectorReplay(Base):
         self.assertEqual(s['response']['mode']['effective'], 'SHADOW')
         self.assertIs(s['response']['would_execute'], False)
         self.assertEqual(s['response']['final_outcome'], 'SHADOW_WOULD_NOT_EXECUTE')
-        self.assertIn('NOT_AN_EXPERIMENT_NAMESPACE', [r['code'] for r in s['response']['reasons']])
+        # the observer names no effect time: nothing else is weighed before the effect is observed (arena remediation order)
+        self.assertEqual([r['code'] for r in s['response']['reasons']], ['EFFECT_OBSERVED', 'MODE_SHADOW'])
         self.assertIn('DECISION', s['audit_kinds'])
         for c in (o, s):
             self.assertTrue(c['audit_ok'])
@@ -327,6 +392,22 @@ class TestConnectorReplay(Base):
             self.assertIsNone(c['response']['execution_record'])
             self.assertNotIn('EXECUTION_STARTED', c['audit_kinds'])
             self.assertEqual(c['request']['requested_mode'], c['mode'])
+
+    def test_the_replay_config_is_one_the_engine_accepts_and_the_operator_switch_never_changes_it(self):
+        # no `mode` key (the policy holds the one switch); the replay mode is the requested OBSERVE or SHADOW whatever the
+        # operator's ODYS_REMEDIATION_MODE, policy override or approvals root say, and nothing is written outside the work dir
+        outside = os.path.join(self.d, 'outside')
+        with mock.patch.dict(os.environ, {'ODYS_REMEDIATION_MODE': 'observe', 'ODYS_APPROVALS_DIR': outside,
+                                          'ODYS_REMEDIATION_POLICY': os.path.join(self.d, 'no-policy.json')}):
+            w = self.sealed('f06')
+        for m in ('OBSERVE', 'SHADOW'):
+            c = common.read_json(os.path.join(w, 'CONNECTOR-%s.json' % m))
+            self.assertEqual((c['response']['mode']['effective'], c['response']['mode']['config_problems']), (m, []))
+            self.assertTrue(c['engine_mode']['config_valid'] and c['engine_mode']['policy_valid'], c['engine_mode'])
+            self.assertEqual(c['executor_factory_calls'], 0)
+            cfg = common.read_json(os.path.join(w, 'connector-%s' % m.lower(), 'connector.json'))
+            self.assertNotIn('mode', cfg)
+        self.assertFalse(os.path.exists(outside))
 
     def test_auto_recover_is_refused(self):
         w = self.sealed('f06')

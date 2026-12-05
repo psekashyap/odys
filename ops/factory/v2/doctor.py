@@ -29,6 +29,7 @@ import platform
 import re
 import shutil
 import subprocess
+import time
 
 from . import build_manifest, common, discovery, resources
 
@@ -315,16 +316,30 @@ def _env_checks(env, k, prometheus):
     return out
 
 
-def executor_permission_check(config_path, make_kubectl=common.Kubectl):
-    """The remediation executor's own identity holds every permission the adopted policy generates (read-only `auth can-i`,
-    policy.executor_can_i, run with the pinned kubectl, kubeconfig and context of the operator connector config). It proves
-    presence only, never the absence of extra privileges. The generated manifest is applied by a human, out of band."""
+def _can_i_answer(k, argv):
+    """'yes' | 'no' | an error class for one `kubectl auth can-i` (kubectl answers no with exit 1 and `no` on stdout, so only an
+    exit 1 with nothing but `no` or warnings is a no; anything else is not an answer)."""
+    try:
+        return 'yes' if k.run(*argv).strip() == 'yes' else 'no'
+    except common.KubectlError as e:
+        m = re.search(r'rc 1:(.*)$', str(e), re.S)
+        if m and all(ln.strip() in ('', 'no') or ln.strip().startswith('Warning:') for ln in m.group(1).splitlines()):
+            return 'no'
+        return classify_error(e)[0] or 'UNKNOWN'
+
+
+def executor_permission_check(config_path, make_kubectl=common.Kubectl, clock=None):
+    """The remediation executor's own identity, asked AS that identity (read-only `auth can-i` with the pinned kubectl,
+    kubeconfig and context of the connector config), holds every permission the remediation policy generates for each world it
+    has RBAC for (policy.can_i of every world record in worlds_dir) and is denied every privilege it must not have
+    (policy.must_deny: cluster-admin, secrets, exec into other pods, deletion, RBAC escalation, system namespaces). The
+    kubeconfig must be the executor's bounded service-account token, unexpired (no client certificate: never the admin's)."""
     cid = 'executor permissions'
     if not config_path:
         return _not_checked(cid, False, 'not checked: no remediation connector config given (executor_config)')
-    from .connector import engine as eng, policy as pol  # the connector's own loaders: one source for the permission set
-    remedy = ('Review the generated least-privilege manifest (connector.policy.rbac_manifest of the adopted policy) and apply '
-              'it out of band as a cluster admin to the executor identity, then run doctor again. ODYS never applies it.')
+    from .connector import engine as eng, executor as ex, policy as pol  # the connector's own loaders: one permission set
+    remedy = ('Generate and apply the world\'s least-privilege RBAC (`odys local rbac --namespace arena-<world>`: '
+              'connector.policy.rbac_manifest of the remediation policy), then run doctor again.')
     cfg, p, _ = eng.load_config_bound(config_path)
     p = list(p) or eng.executor_binding_problems((cfg or {}).get('executor'))
     exe = (cfg or {}).get('executor') or {}
@@ -332,28 +347,47 @@ def executor_permission_check(config_path, make_kubectl=common.Kubectl):
         p = ['executor.%s bytes are not the pinned bytes' % k for k in ('kubectl', 'kubeconfig')
              if common.sha256_file(exe[k]) != exe[k + '_sha256']] if all(os.path.isfile(exe[k]) for k in ('kubectl', 'kubeconfig')) \
             else ['executor kubectl or kubeconfig is missing']
-    rec, pp = (pol.load(cfg['policy_path'], cfg.get('policy_sha256')) if not p and cfg.get('policy_path') else (None, ['no policy']))
+    if not p:
+        with open(exe['kubeconfig'], 'rb') as f:
+            p = ['executor.kubeconfig: %s' % x for x in ex.kubeconfig_identity_problems(f.read(), (clock or time.time)())]
+    doc, pp = None, []
+    if not p:
+        try:
+            doc = pol.load(cfg.get('policy_path'))
+        except pol.PolicyRefused as e:
+            pp = [str(e)]
+    worlds = pol.world_records(cfg.get('worlds_dir')) if doc else []
+    if doc and not worlds:
+        pp = ['no world RBAC has been generated (no world record in %s)' % cfg.get('worlds_dir')]
     if p or pp:
         return _check(cid, 'FAIL', True, 'the executor identity was not checked: %s' % ', '.join(p or pp)[:400],
-                      'Fix the operator connector config (an adopted policy and the pinned executor kubectl, kubeconfig and '
-                      'context), then run doctor again.')
+                      'Fix the connector config (the pinned executor kubectl, its own service-account kubeconfig from `odys '
+                      'local up`, its context, a usable remediation policy) and generate the world RBAC, then run doctor again.')
     k = make_kubectl(exe['context'], kubectl=exe['kubectl'], kubeconfig=exe['kubeconfig'])
-    missing = []
-    for argv in pol.executor_can_i(rec):
-        try:
-            ok = k.run(*argv).strip() == 'yes'
-            why = 'no'
-        except common.KubectlError as e:
-            ok, why = False, ('no' if str(e).strip().endswith(': no') else classify_error(e)[0] or 'UNKNOWN')
-        if not ok:
-            missing.append('%s (%s)' % (' '.join(argv[2:]), why))
-    sha = hashlib.sha256(pol.rbac_manifest(rec).encode()).hexdigest()
-    if missing:
-        return _check(cid, 'FAIL', True, 'the executor identity (context %r) lacks or could not confirm %d of the generated '
-                      'permissions: %s' % (exe['context'], len(missing), '; '.join(missing))[:1500], remedy,
-                      executor_rbac_sha256=sha)
-    return _check(cid, 'PASS', True, 'the executor identity (context %r) holds every generated permission (presence only; '
-                  'applied out of band)' % exe['context'], executor_rbac_sha256=sha)
+    missing, extra, manifests, asked = [], [], [], 0
+    for w in worlds:
+        pod = (w.get('postgres') or {}).get('pod')
+        wdoc = pol.world_policy(doc, pod)
+        manifests.append(pol.rbac_manifest(wdoc, w['namespace'], pod))
+        for expect, argvs in (('yes', pol.can_i(wdoc, w['namespace'], pod)), ('no', pol.must_deny(w['namespace']))):
+            for argv in argvs:
+                asked += 1
+                got = _can_i_answer(k, argv)
+                if got != expect:
+                    (missing if expect == 'yes' else extra).append('%s (%s)' % (' '.join(argv[2:]), got))
+    sha = hashlib.sha256(''.join(manifests).encode()).hexdigest()
+    names = ', '.join(w['namespace'] for w in worlds)
+    if missing or extra:
+        return _check(cid, 'FAIL', True, 'the executor identity (context %r) %s' % (exe['context'], '; '.join(
+            ([('lacks or could not confirm %d of the generated permissions of %s: %s' % (len(missing), names, '; '.join(missing)))]
+             if missing else []) + ([('holds or could not be shown to lack %d privileges it must not have: %s'
+                                      % (len(extra), '; '.join(extra)))] if extra else [])))[:1500],
+                      remedy if missing and not extra else 'The executor identity has more than the world RBAC grants (or its '
+                      'answer could not be read): remove every other binding of %s, never run the executor as an admin '
+                      'kubeconfig, then run doctor again.' % pol.EXECUTOR_SUBJECT, executor_rbac_sha256=sha)
+    return _check(cid, 'PASS', True, 'the executor identity (context %r) holds every generated permission of %s and is denied '
+                  'each of the privileges it must not have (%d questions asked as that identity)' % (exe['context'], names, asked),
+                  executor_rbac_sha256=sha)
 
 
 def _experiment_namespace_check(env, pattern, pattern_error, blocked):

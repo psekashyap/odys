@@ -14,18 +14,24 @@ import (
 	"testing"
 )
 
-// TestNoLiveState pins that no Go source in the module can name a LIVE
-// state value: LIVE is reserved until a verified live producer exists.
-// One exemption, input only: providers.DataStatedLive, declared once in
-// internal/providers/statedlive.go, is the data state a live record states.
-// It may appear only as an operand of == or != in the two live loaders, so a
-// record's stated state can be compared with it but never served, stored or
-// passed on (those loaders serve LIVE_NOT_VERIFIED at most).
-func TestNoLiveState(t *testing.T) {
+// TestLiveStateOnlyFromLiveProducers pins who may serve LIVE. The state is
+// declared once (envelope.StateLive) and served only through envelope.Live,
+// which only the verified live producers call: internal/brainplane/approvals.go
+// reads the connector's hash-chained journal and the approval records when the
+// request arrives and verifies them itself. No other Go source may name a LIVE
+// value. One more exemption, input only: providers.DataStatedLive, declared
+// once in internal/providers/statedlive.go, is the data state a live record
+// states. It may appear only as an operand of == or != in the two live
+// loaders, so a record's stated state can be compared with it but never
+// served, stored or passed on (those loaders serve LIVE_NOT_VERIFIED at most:
+// a record that says it is live is not a verified live producer).
+func TestLiveStateOnlyFromLiveProducers(t *testing.T) {
+	found := false
 	for _, s := range States {
-		if s == "LIVE" {
-			t.Fatal("LIVE must not be a v1 state")
-		}
+		found = found || s == StateLive
+	}
+	if !found || StateLive != "LIVE" {
+		t.Fatal("LIVE must be in the closed state set")
 	}
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -40,18 +46,37 @@ func TestNoLiveState(t *testing.T) {
 	}
 }
 
+func TestLiveRequiresData(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("Live(nil) did not panic")
+		}
+	}()
+	e := Live(Source{Kind: SourceLiveJournal}, map[string]int{"n": 1})
+	if e.State != StateLive || e.Data == nil {
+		t.Fatalf("Live answer: %+v", e)
+	}
+	Live(Source{Kind: SourceLiveJournal}, nil)
+}
+
 const (
 	statedLiveDecl = "internal/providers/statedlive.go"
 	statedLiveName = "DataStatedLive"
+	envelopeDecl   = "internal/envelope/envelope.go"
 )
 
 // statedLiveUsers are the only files that may compare with DataStatedLive.
 var statedLiveUsers = map[string]bool{"internal/brainplane/liveobs.go": true, "internal/odysrec/liveops.go": true,
 	"internal/evalplane/scorecards.go": true}
 
+// liveProducers are the only files that may serve LIVE (envelope.Live,
+// envelope.StateLive).
+var liveProducers = map[string]bool{"internal/brainplane/approvals.go": true}
+
 func liveStateViolations(root string) ([]string, error) {
 	live := regexp.MustCompile(`"LIVE"`)
 	decl := regexp.MustCompile(`(?m)^const DataStatedLive = "LIVE"$`)
+	stateDecl := regexp.MustCompile(`(?m)^\s*StateLive\s+State = "LIVE"$`)
 	var out []string
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -78,6 +103,10 @@ func liveStateViolations(root string) ([]string, error) {
 			if n != 1 || !decl.Match(b) {
 				out = append(out, rel+`: its one LIVE literal must be the input-only declaration const DataStatedLive = "LIVE"`)
 			}
+		case rel == envelopeDecl:
+			if n != 1 || !stateDecl.Match(b) {
+				out = append(out, rel+`: its one LIVE literal must be the declaration StateLive State = "LIVE"`)
+			}
 		case n > 0:
 			out = append(out, rel+" names a LIVE state")
 		}
@@ -86,11 +115,35 @@ func liveStateViolations(root string) ([]string, error) {
 			return err
 		}
 		out = append(out, statedLiveUses(rel, f)...)
+		out = append(out, liveServes(rel, f)...)
 
 		return nil
 	})
 
 	return out, err
+}
+
+// liveServes names every use of envelope.Live or envelope.StateLive outside
+// the live producers (and, inside package envelope, outside envelope.go).
+func liveServes(rel string, f *ast.File) []string {
+	var out []string
+	inEnvelope := strings.HasPrefix(rel, "internal/envelope/")
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.SelectorExpr:
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == "envelope" && (x.Sel.Name == "Live" || x.Sel.Name == "StateLive") && !liveProducers[rel] {
+				out = append(out, rel+": serves LIVE (envelope."+x.Sel.Name+") but is not a verified live producer")
+			}
+			return false
+		case *ast.Ident:
+			if inEnvelope && rel != envelopeDecl && (x.Name == "Live" || x.Name == "StateLive") {
+				out = append(out, rel+": names "+x.Name+" outside its declaration")
+			}
+		}
+		return true
+	})
+
+	return out
 }
 
 // statedLiveUses names every use of DataStatedLive in f other than its
@@ -131,12 +184,15 @@ func statedLiveUses(rel string, f *ast.File) []string {
 	return out
 }
 
-// The guard still refuses every LIVE literal outside the one declaration and
-// every use of the constant other than a comparison in a live loader.
-func TestNoLiveStateGuardRefusesEveryOtherUse(t *testing.T) {
+// The guard refuses every LIVE literal outside the two declarations, every
+// use of the stated-live constant other than a comparison in a live loader,
+// and every LIVE answer outside the verified live producers.
+func TestLiveStateGuardRefusesEveryOtherUse(t *testing.T) {
 	const (
-		declOK = "package providers\n\nconst DataStatedLive = \"LIVE\"\n"
-		userOK = "package odysrec\n\nfunc ok(s string) bool { return s != providers.DataStatedLive }\n"
+		declOK     = "package providers\n\nconst DataStatedLive = \"LIVE\"\n"
+		userOK     = "package odysrec\n\nfunc ok(s string) bool { return s != providers.DataStatedLive }\n"
+		envOK      = "package envelope\n\nconst (\n\tStateLive State = \"LIVE\"\n)\n\nfunc Live() Envelope { return Envelope{State: StateLive} }\n"
+		producerOK = "package brainplane\n\nfunc f() { envelope.Write(w, 200, envelope.Live(src, data)) }\n"
 	)
 	tree := func(files map[string]string) []string {
 		root := t.TempDir()
@@ -153,7 +209,8 @@ func TestNoLiveStateGuardRefusesEveryOtherUse(t *testing.T) {
 		}
 		return bad
 	}
-	if bad := tree(map[string]string{statedLiveDecl: declOK, "internal/odysrec/liveops.go": userOK}); len(bad) != 0 {
+	if bad := tree(map[string]string{statedLiveDecl: declOK, "internal/odysrec/liveops.go": userOK, envelopeDecl: envOK,
+		"internal/brainplane/approvals.go": producerOK}); len(bad) != 0 {
 		t.Fatalf("the allowed shape was refused: %v", bad)
 	}
 	for name, files := range map[string]map[string]string{
@@ -164,6 +221,11 @@ func TestNoLiveStateGuardRefusesEveryOtherUse(t *testing.T) {
 		"stored":                              {statedLiveDecl: declOK, "internal/brainplane/liveobs.go": "package brainplane\n\nfunc f() { x := providers.DataStatedLive; _ = x }\n"},
 		"compared outside a live loader":      {statedLiveDecl: declOK, "internal/server/x.go": "package server\n\nfunc f(s string) bool { return s == providers.DataStatedLive }\n"},
 		"used inside providers":               {statedLiveDecl: declOK + "\nvar copied = DataStatedLive\n"},
+		"Live served elsewhere":               {envelopeDecl: envOK, "internal/odysrec/liveops.go": "package odysrec\n\nvar e = envelope.Live(src, 1)\n"},
+		"StateLive named elsewhere":           {envelopeDecl: envOK, "internal/server/x.go": "package server\n\nvar s = envelope.StateLive\n"},
+		"a second LIVE in envelope.go":        {envelopeDecl: envOK + "\nconst other State = \"LIVE\"\n"},
+		"LIVE named in another envelope file": {envelopeDecl: envOK, "internal/envelope/x.go": "package envelope\n\nvar s = StateLive\n"},
+		"a stated-live record served LIVE":    {statedLiveDecl: declOK, envelopeDecl: envOK, "internal/brainplane/liveobs.go": "package brainplane\n\nfunc f() { envelope.Live(src, 1) }\n"},
 	} {
 		if bad := tree(files); len(bad) == 0 {
 			t.Errorf("%s: not refused", name)

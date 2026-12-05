@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
@@ -26,7 +27,7 @@ sys.path.insert(0, HERE)
 
 from v2 import baseline_observer as bo, common, decision_eval as de, governance as gv  # noqa: E402
 from v2.connector import engine as eng  # noqa: E402
-import test_v2_governance_sequence as tgs  # noqa: E402
+import test_governance_sequence as tgs  # noqa: E402
 
 oc = gv.oc
 REPO = gv.REPO
@@ -179,6 +180,9 @@ class Clock:
 class Base(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp(prefix='deval-')
+        p = mock.patch.dict(os.environ, {'ODYS_APPROVALS_DIR': os.path.join(self.d, 'approvals')})  # never the user's own root
+        p.start()
+        self.addCleanup(p.stop)
         self.calls0 = gv.NoExecutor.calls
         self.view = timed_view()
         self.vsha = view_sha(self.view)

@@ -12,8 +12,11 @@ import (
 // APIVersion identifies the envelope and the route tree.
 const APIVersion = "odys.api.v1"
 
-// State is the data state of one response. LIVE is deliberately absent: no
-// v1 code path can produce a verified live value (see TestNoLiveState).
+// State is the data state of one response. LIVE is served only by the
+// verified live producers of this host (brainplane/approvals.go: the
+// connector's hash-chained journal and the approval records, read when the
+// request arrives); TestLiveStateOnlyFromLiveProducers pins that no other
+// code can name it.
 type State string
 
 const (
@@ -22,14 +25,17 @@ const (
 	// StateShadow is a SHADOW model output: computed by a frozen scoring
 	// stream that never drives an action, over inputs whose own state the
 	// response names.
-	StateShadow          State = "SHADOW"
+	StateShadow State = "SHADOW"
+	// StateLive is a value this server read, at request time, from a
+	// producer running on this host and verified itself (Live).
+	StateLive            State = "LIVE"
 	StateLiveNotVerified State = "LIVE_NOT_VERIFIED"
 	StateUnavailable     State = "UNAVAILABLE"
 	StateNotImplemented  State = "NOT_IMPLEMENTED"
 )
 
 // States is the closed set a response may carry.
-var States = []State{StateReplay, StateSynthetic, StateShadow, StateLiveNotVerified, StateUnavailable, StateNotImplemented}
+var States = []State{StateReplay, StateSynthetic, StateShadow, StateLive, StateLiveNotVerified, StateUnavailable, StateNotImplemented}
 
 // SourceKind says what kind of artifact backs a response.
 type SourceKind string
@@ -42,7 +48,11 @@ const (
 	// SourceSealedRecord: ODYS contract records whose content seals were
 	// re-derived and matched (a single record's seal, or a set digest).
 	SourceSealedRecord SourceKind = "SEALED_RECORD"
-	SourceNone         SourceKind = "NONE"
+	// SourceLiveJournal: the live state of a producer on this host, read at
+	// request time and verified (a hash-chained journal, write-once records
+	// bound to their requests).
+	SourceLiveJournal SourceKind = "LIVE_JOURNAL"
+	SourceNone        SourceKind = "NONE"
 )
 
 // Source binds a response to the exact bytes it was computed from.
@@ -102,6 +112,19 @@ func LiveObserved(src Source, data any) Envelope {
 // which this server cannot verify. It is never LIVE and never evaluator truth.
 func LiveOperated(src Source, data any) Envelope {
 	return Envelope{APIVersion: APIVersion, State: StateLiveNotVerified, ReasonCode: "LIVE_OPERATION_AS_STATED_BY_THE_RECORDS", Source: src, Data: data}
+}
+
+// Live is the data-bearing LIVE answer: values read when the request
+// arrived from a producer running on this host whose integrity this server
+// checked itself (the connector journal's hash chain, an approval record's
+// binding to its request). Only the live producers may call it (pinned by
+// TestLiveStateOnlyFromLiveProducers); src names what was verified.
+func Live(src Source, data any) Envelope {
+	if data == nil {
+		panic("envelope: Live requires data")
+	}
+
+	return Envelope{APIVersion: APIVersion, State: StateLive, Source: src, Data: data}
 }
 
 func LiveNotVerified(reason string) Envelope {
