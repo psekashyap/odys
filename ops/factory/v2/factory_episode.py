@@ -393,12 +393,34 @@ def _record_preflight(plan_path, pf):
         json.dump(pf, f, indent=1, sort_keys=True, default=str)
 
 
+def record_f02_amplification(store_root, environment, release, plan, plan_path):
+    """After an F02 episode: measure its amplification from the sealed stage and record it for this build on this cluster
+    (rules/f02_screen.record_episode), so later F02 plans use A = max(6.43, measured). The build and cluster are the ones the
+    planner read A for (planner.write_inputs: the build manifest's build_id, the environment's cluster uid). The result is
+    written to <run_dir>/F02-AMPLIFICATION.json (write-once). Never raises: the finished run is never masked."""
+    run_dir = os.path.dirname(os.path.abspath(plan_path))
+    try:
+        build_id = build_manifest.load(release['manifest_path']).get('build_id')
+    except (build_manifest.BuildRefused, OSError, ValueError, KeyError, TypeError) as e:
+        out = {'status': 'NOT_MEASURED', 'problems': ['the build manifest is unreadable: %s' % e]}
+    else:
+        out = f02_screen.record_episode(store_root, build_id, (environment.get('cluster') or {}).get('uid') or 'unknown', run_dir,
+                                        (plan.get('expected_episode') or {}).get('episode_id'))
+    try:
+        common.write_once(os.path.join(run_dir, 'F02-AMPLIFICATION.json'), dict(out, schema=common.schema('f02-amplification-result')),
+                          mode=0o444)
+    except (OSError, ValueError):
+        pass
+    return out
+
+
 def run(store_root, environment, profile_doc, spec, release, policy, plan_path, lifecycle_dir, kubectl=None,
         contract=None, preflight_fn=None, accept_balloon_risk=False):
     """Admit in FACTORY and run the prepared plan once. Returns the stamped lifecycle record (EPISODE.json). Refuses
     (FactoryEpisodeRefused, nothing started) when a Ready node lacks a required image (S10) or, after an ADMISSIBLE
     admission, when the execution preflight does not verify or the runner GO cannot be written (authorize_runner). An
-    admission that is not ADMISSIBLE writes no GO and is recorded by the lifecycle as REFUSED (nothing started)."""
+    admission that is not ADMISSIBLE writes no GO and is recorded by the lifecycle as REFUSED (nothing started).
+    After an F02 episode its measured amplification is recorded (record_f02_amplification)."""
     paths = store_mod.paths(store_root)
     plan = common.read_json(plan_path)
     expected = plan.get('expected_episode')
@@ -435,7 +457,10 @@ def run(store_root, environment, profile_doc, spec, release, policy, plan_path, 
     r = lifecycle.Run(spec, lifecycle_dir, backend, arena_episode.verdict_for(expected), remediation.Policy(),
                       stop_paths=stops, execution_mode='FACTORY',
                       factory_inputs={'policy': policy, 'policy_store': store_root, 'launch': launch})
-    return r.execute(environment, adm)
+    rec = r.execute(environment, adm)
+    if f02 and getattr(backend, 'proc', None) is not None:     # the runner started: there is a stage to measure
+        record_f02_amplification(store_root, environment, release, plan, plan_path)
+    return rec
 
 
 def _release(a):

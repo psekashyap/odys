@@ -8,7 +8,7 @@ factor, stays under the guard's internal-rate ceiling:
     B       median guard internal_http_rps of the RUNNING ticks in [t_inject - 120 s, t_inject - 15 s] of THIS episode,
             measured by the executor immediately before it injects (arena-gate factory-run, the pre-injection gate);
     A       max(a_floor 6.43, the largest amplification recorded for an earlier F02 episode of the same build on the same
-            cluster), raise-only. A = 6.43 floor until a measured value exists: nothing records one yet (see below);
+            cluster), raise-only. A = 6.43 floor until a measured value exists (the measurement is below);
     stress  1.25 (the registered floor; never lowered);
     ceiling the compiled guard internal ceiling (300 rps), never raised.
 
@@ -18,14 +18,19 @@ then a human lift), A is the V1 floor, the largest amplification ever sealed (6.
 this build on this cluster (amplification(), cached per build and cluster under the store; a higher value only tightens
 the screen, nothing lowers A).
 
-Not wired yet (the missing measurement): no step measures a finished F02 episode's amplification, the guard ledger's
-peak internal_http_rps while the fault is applied over the episode's pre-injection baseline B, and calls record() with
-it. record() has no production caller, so A = 6.43 for every build and cluster today. A breaching guard tick is not handled here: the guard aborts the
-episode and the cleanup runs, as for every family.
+The measurement (measure(), record_episode()): after every F02 episode factory_episode.run reads the SEALED stage and
+records amp = the guard ledger's peak RUNNING internal_http_rps over [fault applied, fault removed + 2 guard intervals]
+divided by B, the baseline the executor itself measured and screened with (the episode manifest's pre_injection_gate
+record). Only a plain F02 E2 run that the screen admitted, with exactly one latency fault journal that was applied and
+removed, is measured; anything missing, ambiguous or changed after the seal records nothing. The record is data from
+this build on this cluster, not an approval. A breaching guard tick is not handled here: the guard aborts the episode and
+the cleanup runs, as for every family.
 
 The executor does the decision (it refuses the injection, the episode ends TRAFFIC_ADMISSION_REFUSED with no fault). The
 planner stages the gate file (gate()); admission checks that it is staged and sound (admission_causes()).
 """
+import datetime
+import glob
 import json
 import os
 import re
@@ -49,6 +54,8 @@ NON_COMPARABLE_WITH = ('V2-F02:E2v8/v1',)
 DC1_KEY = 'DC-1v2'
 DC1_ID = 'V2-DC-1:F02>F01/v2'
 DC1_SUPERSEDES = 'V2-DC-1:F02>F01/v1'
+REMOVAL_TAIL_TICKS = 2                    # the fault window ends 2 guard intervals after removal (as f02_mta1 defines amp)
+DEFAULT_INTERVAL_S = 15.0                 # the guard interval when the ledger does not state one
 
 
 def cache_dir(store_root, build_id, cluster_uid):
@@ -93,6 +100,95 @@ def record(store_root, build_id, cluster_uid, episode_id, amp, source):
                                           'cluster_uid': cluster_uid, 'episode_id': episode_id, 'amplification': float(amp),
                                           'source': source, 'at': common.utcnow()}))
     return path
+
+
+def _instant(s):
+    """An RFC 3339 UTC instant (up to nanoseconds) as epoch seconds, or None."""
+    m = re.fullmatch(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|\+00:00)', str(s))
+    if not m:
+        return None
+    t = datetime.datetime.strptime(m.group(1), '%Y-%m-%dT%H:%M:%S').replace(tzinfo=datetime.timezone.utc).timestamp()
+    return t + (int(m.group(2).ljust(9, '0')) / 1e9 if m.group(2) else 0.0)
+
+
+def _rate(v):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 else None
+
+
+def measure(run_dir, episode_id):
+    """(observation, problems) of one finished F02 episode, read-only from its sealed stage <run_dir>/state:
+    B = the executor's own pre-injection baseline (run/dataset/<episode>.json pre_injection_gate.record baseline_median_rps
+    of an admitted plain E2 screen), the fault window [applied_at, removed_at + REMOVAL_TAIL_TICKS guard intervals] of the one
+    latency fault journal (run/journal/*/F-SERVICE-LATENCY.json), and the peak RUNNING guard internal_http_rps in that window
+    (GUARD-LEDGER.jsonl). observation is None whenever problems is not empty. Never raises."""
+    from ..evaluator import seal as sealmod
+    st = os.path.join(run_dir, 'state')
+    try:
+        chk = sealmod.verify_structure(st, full=True)
+        if not chk['ok']:
+            return None, ['the stage is not sealed or changed after its seal: %s' % '; '.join(chk['problems'][:3])]
+        man = common.read_json(os.path.join(st, 'run', 'dataset', '%s.json' % episode_id))
+        rec = ((man or {}).get('pre_injection_gate') or {}).get('record') or {}
+        b, why = _rate(rec.get('baseline_median_rps')), []
+        if rec.get('verdict') != 'SCREEN_ADMITTED':
+            why.append('the pre-injection screen did not admit the injection (%s)' % rec.get('verdict'))
+        if rec.get('retry_bound'):
+            why.append('a compound gate (K = %r) is not a plain F02 amplification' % rec.get('retry_bound'))
+        if not b:
+            why.append('no positive baseline B in the screen record (%r)' % rec.get('baseline_median_rps'))
+        jps = glob.glob(os.path.join(st, 'run', 'journal', '*', ACTUATOR + '.json'))
+        j = common.read_json(jps[0]) if len(jps) == 1 else {}
+        applied, removed = _instant(j.get('applied_at')), _instant(j.get('removed_at'))
+        if len(jps) != 1:
+            why.append('%d %s fault journals (exactly one)' % (len(jps), ACTUATOR))
+        elif j.get('actuation') != 'APPLIED' or applied is None or removed is None:
+            why.append('the latency fault was not applied and removed (%s, %r, %r)' % (
+                j.get('actuation'), j.get('applied_at'), j.get('removed_at')))
+        if why:
+            return None, why
+        interval, ticks = DEFAULT_INTERVAL_S, []
+        with open(os.path.join(st, 'GUARD-LEDGER.jsonl')) as f:
+            for line in f:
+                e = json.loads(line) if line.strip() else {}
+                d = e.get('data') or {}
+                if e.get('stage') == 'GUARD_STARTED' and _rate(d.get('interval_s')):
+                    interval = float(d['interval_s'])
+                if e.get('stage') == 'TICK' and d.get('phase') == 'RUNNING':
+                    v = _rate(((d.get('observed') or {}).get('metrics') or {}).get('internal_http_rps'))
+                    t = _instant(e.get('at'))
+                    if v is not None and t is not None:
+                        ticks.append((t, v))
+        tail = REMOVAL_TAIL_TICKS * interval
+        window = [v for t, v in ticks if applied <= t <= removed + tail]
+        if not window:
+            return None, ['no RUNNING guard tick in the fault window']
+        peak = max(window)
+        return {'episode_id': episode_id, 'baseline_rps': b, 'fault_window_max_rps': peak, 'amplification': peak / b,
+                'window': {'applied_at': j['applied_at'], 'removed_at': j['removed_at'], 'tail_s': tail},
+                'ticks_in_window': len(window), 'stage_seal_sha256': chk['manifest_sha256']}, []
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        return None, ['the stage evidence is unreadable: %s' % e]
+
+
+def record_episode(store_root, build_id, cluster_uid, run_dir, episode_id):
+    """Measure one finished F02 episode (measure()) and record its amplification for this build on this cluster (record()),
+    so later F02 plans use A = max(floor, measured). {'status': RECORDED | NOT_MEASURED, 'amplification', 'path', 'problems',
+    'a_now'}. Never raises: a finished run is never masked by its measurement."""
+    obs, why = measure(run_dir, episode_id)
+    out = {'status': 'NOT_MEASURED', 'amplification': None, 'path': None, 'problems': why}
+    if obs is not None:
+        src = dict({k: v for k, v in obs.items() if k != 'episode_id'}, kind='measured', run_dir=os.path.abspath(run_dir))
+        try:
+            path = record(store_root, build_id, cluster_uid, episode_id, obs['amplification'], src)
+        except (OSError, ValueError) as e:
+            path, out['problems'] = None, ['not recorded: %s' % e]
+        if path:
+            out.update(status='RECORDED', amplification=obs['amplification'], path=path)
+    try:
+        out['a_now'] = amplification(store_root, build_id, cluster_uid)
+    except (OSError, ValueError):
+        out['a_now'] = None
+    return out
 
 
 def gate(store_root, build_id, cluster_uid):
