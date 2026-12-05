@@ -44,11 +44,30 @@ const (
 		"71ac13c2a9b875b953cf6b96af6f06897ba9be07f6f9c90b10d34865853e78d2"
 )
 
+// Arena-node sizing (docs/SCALE.md). Measured on the arena-node binary
+// serving a generated large_dense leaf (4 ms CPU and 16 KiB allocation per
+// request, OTLP export on): resident set 22.7 MiB idle, 27.1 MiB at 10 rps,
+// 28.0 MiB at 50 rps, peak 31.8 MiB at 200 rps; CPU 0.041 cores at 10 rps,
+// 0.215 at 50 rps, 0.674 at 200 rps. A world service sees a few rps, so the
+// request is the 10 rps CPU with headroom (50m) and twice the 200 rps peak
+// memory (64Mi). The limit stops one runaway service from starving the
+// world: one core, and eight times the measured memory peak (256Mi).
+const (
+	arenaNodeRequestCPUMilli  = 50
+	arenaNodeRequestMemoryMiB = 64
+	arenaNodeLimitCPUMilli    = 1000
+	arenaNodeLimitMemoryMiB   = 256
+)
+
 func defaultExecutionResourceProfile() materialize.ExecutionResourceProfile {
 	return materialize.ExecutionResourceProfile{
 		ArenaNode: materialize.PodResourceRequest{
-			CPUMilli:  100,
-			MemoryMiB: 128,
+			CPUMilli:  arenaNodeRequestCPUMilli,
+			MemoryMiB: arenaNodeRequestMemoryMiB,
+		},
+		ArenaNodeLimit: &materialize.PodResourceRequest{
+			CPUMilli:  arenaNodeLimitCPUMilli,
+			MemoryMiB: arenaNodeLimitMemoryMiB,
 		},
 		Traffic: materialize.PodResourceRequest{
 			CPUMilli:  50,

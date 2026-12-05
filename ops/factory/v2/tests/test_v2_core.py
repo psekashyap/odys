@@ -166,6 +166,49 @@ class TestDiscoveryResources(unittest.TestCase):
         self.assertIn('host_balloon', [s['dimension'] for s in a['shortfalls']])
 
 
+def host_workers(limits):
+    """The resources.assess environment of the Factory-topology workers node_caps gives these caps (nothing running)."""
+    from v2 import local_env
+    return {'nodes': [{'name': n, 'ready': True, 'unschedulable': False, 'pressure': [],
+                       'allocatable': {'cpu': cpu, 'memory': mib * (1 << 20), 'pods': limits['max_pods']}}
+                      for n, cpu, mib in local_env.node_caps('odys-local', limits, local_env.TOPOLOGY_FACTORY) if 'worker' in n],
+            'pods': []}
+
+
+class TestScale(unittest.TestCase):
+    """docs/SCALE.md: every built-in profile, up to the 200-service large-dense world, admits on a 32-vCPU host."""
+
+    def test_the_32_vcpu_caps_are_the_capacity_the_go_scale_test_materializes_against(self):
+        from v2 import local_env
+        limits = local_env.LARGE_WORLD_LIMITS
+        self.assertEqual(local_env.resolve_limits(dict(limits)), limits, 'inside the limit range, so `up` accepts it')
+        w = host_workers(limits)['nodes']
+        # arena/internal/liveworld/scale_test.go host32Capacity
+        self.assertEqual((round(sum(n['allocatable']['cpu'] for n in w) * 1000), sum(n['allocatable']['memory'] for n in w) >> 20,
+                          sum(n['allocatable']['pods'] for n in w)), (30940, 63436, 500))
+
+    def test_every_builtin_profile_admits_on_a_32_vcpu_host(self):
+        from v2 import local_env
+        for pid, p in profile.builtin_profiles().items():
+            with self.subTest(pid):
+                a = resources.assess(host_workers(local_env.LARGE_WORLD_LIMITS), p)
+                self.assertEqual(a['verdict'], 'OK', a['shortfalls'])
+
+    def test_large_dense_is_still_refused_below_its_need(self):
+        from v2 import local_env
+        ld = profile.builtin_profiles()['large-dense']
+        for k, less in (('cpus', 30), ('memory_gib', 40), ('max_pods', 170)):
+            with self.subTest(k):
+                a = resources.assess(host_workers(dict(local_env.LARGE_WORLD_LIMITS, **{k: less})), ld)
+                self.assertEqual(a['verdict'], 'RESOURCE_BLOCKED')
+        # the requests are the 200-service world's, kept with the 25% margin; usage x 1.5 stays below them
+        need = resources.assess(host_workers(local_env.LARGE_WORLD_LIMITS), ld)['need']
+        env_ = ld['resource_envelope']
+        self.assertAlmostEqual(need['cpu'], env_['cpu_cores'] * 1.25)
+        self.assertAlmostEqual(need['memory'], env_['memory_bytes'] * 1.25)
+        self.assertEqual(need['pods'], 354)
+
+
 class TestSpec(unittest.TestCase):
     def setUp(self):
         self.e, self.p = env(), small_profile()

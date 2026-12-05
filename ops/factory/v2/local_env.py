@@ -76,7 +76,9 @@ GIB = 2 ** 30
 # The laptop profile. A 16 GiB workstation runs the container runtime in a VM of 8 to 12 GiB; the defaults leave room for
 # it. These are safety bounds of the local cluster, not a claim about what a scenario world needs (WORLD_NEED below).
 DEFAULT_LIMITS = {'cpus': 4, 'memory_gib': 8, 'max_pods': 60, 'min_free_disk_gib': 10}
-LIMIT_RANGE = {'cpus': (2, 16), 'memory_gib': (4, 32), 'max_pods': (20, 110), 'min_free_disk_gib': (5, 200)}
+# The range `up` accepts, up to a 32-vCPU host running the largest world (LARGE_WORLD_LIMITS). maxPods stays within the
+# 254 pod addresses of kind's default /24 node pod CIDR.
+LIMIT_RANGE = {'cpus': (2, 32), 'memory_gib': (4, 128), 'max_pods': (20, 250), 'min_free_disk_gib': (5, 200)}
 MEMORY_HEADROOM_GIB = 1            # what the container runtime must have beyond the cluster's cap
 SESSION_TTL_H, SESSION_TTL_MAX_H = 12, 24
 # What admission needs for the smallest world the generator makes (profile small-sparse, 15 to 25 services):
@@ -92,6 +94,11 @@ DISK_NEED_GIB = 12
 # The execution-capable profile: the smallest world plus that overhead, rounded up, with margin on memory and pods. The
 # laptop defaults above stay the defaults; `up` takes these caps when they are asked for.
 EXECUTION_LIMITS = {'cpus': 9, 'memory_gib': 14, 'max_pods': 64, 'min_free_disk_gib': 20}
+# The caps of a 32-vCPU host for the largest world (profile large-dense, 200 services; docs/SCALE.md). In the Factory topology
+# node_caps gives each of the two workers 15.47 CPUs and 31,718 MiB, and each worker's kubelet admits 250 pods: a world gets
+# 30.94 CPUs, 61.9 GiB and 500 pods, which hold large-dense's admission need (29.4 CPUs, 40.8 GiB, 354 pods).
+# arena/internal/liveworld/scale_test.go materializes every generated world against exactly that capacity.
+LARGE_WORLD_LIMITS = {'cpus': 32, 'memory_gib': 64, 'max_pods': 250, 'min_free_disk_gib': 20}
 
 EXIT_OK, EXIT_REFUSED, EXIT_PREREQUISITE, EXIT_BLOCKED = 0, 2, 3, 5
 

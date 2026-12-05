@@ -131,7 +131,7 @@ func r2Finalizer(t *testing.T, srv *httptest.Server, read, budget time.Duration)
 
 func TestR2BrainReadBoundsDefaults(t *testing.T) {
 	var f episodeFinalizer
-	if f.brainReadTimeout() != 45*time.Second || f.brainPlaneBudget() != 60*time.Second {
+	if f.brainReadTimeout() != 60*time.Second || f.brainPlaneBudget() != 75*time.Second {
 		t.Fatalf("defaults %v %v", f.brainReadTimeout(), f.brainPlaneBudget())
 	}
 	if defaultBrainPlaneBudget < defaultBrainReadTimeout {

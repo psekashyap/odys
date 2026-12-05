@@ -39,7 +39,7 @@ func TestLD001WorldExplicitlyConfiguresTraceRetention(t *testing.T) {
 		"- name: GOMEMLIMIT\n          value: \"" + fmt.Sprint(contract.GoMemLimitMiB) + "MiB\"",
 		"- name: " + tracesink.EnvMemoryLimitBytes + "\n          valueFrom:\n            resourceFieldRef:\n" +
 			"              containerName: " + worldgen.TraceSinkName + "\n              resource: limits.memory",
-		"requests:\n            cpu: \"100m\"\n            memory: \"" + fmt.Sprint(contract.MemoryMiB) + "Mi\"",
+		"requests:\n            cpu: \"" + fmt.Sprint(arenaNodeRequestCPUMilli) + "m\"\n            memory: \"" + fmt.Sprint(contract.MemoryMiB) + "Mi\"",
 		"limits:\n            memory: \"" + fmt.Sprint(contract.MemoryMiB) + "Mi\"",
 	} {
 		if !strings.Contains(text, want) {

@@ -82,6 +82,10 @@ type ExecutionResourceProfile struct {
 	Kafka         *PodResourceRequest `json:"kafka,omitempty"`
 	MinIO         *PodResourceRequest `json:"minio,omitempty"`
 	OTelCollector PodResourceRequest  `json:"otel_collector"`
+	// ArenaNodeLimit is the CPU and memory limit of every arena-node service
+	// container (docs/SCALE.md). nil renders no limits block. The trace sink
+	// keeps its own memory limit from the world's retention contract.
+	ArenaNodeLimit *PodResourceRequest `json:"arena_node_limit,omitempty"`
 }
 
 func (r PodResourceRequest) validate(name string) error {
@@ -135,7 +139,39 @@ func (r ExecutionResourceProfile) Validate() error {
 			return err
 		}
 	}
+
+	if r.ArenaNodeLimit != nil {
+		if err := r.ArenaNodeLimit.validate("arena_node_limit"); err != nil {
+			return err
+		}
+		if r.ArenaNodeLimit.CPUMilli < r.ArenaNode.CPUMilli ||
+			r.ArenaNodeLimit.MemoryMiB < r.ArenaNode.MemoryMiB {
+			return fmt.Errorf("arena_node_limit must not be below the arena_node request")
+		}
+	}
 	return nil
+}
+
+// withArenaNodeLimits renders the arena-node limits block right after the
+// memory request line of a service deployment's only container, at the
+// indentation of its requests block.
+func withArenaNodeLimits(text string, memoryRequestLine string, limit PodResourceRequest) (string, error) {
+	if strings.Count(text, memoryRequestLine) != 1 {
+		return "", fmt.Errorf("arena-node memory request line count=%d want=1", strings.Count(text, memoryRequestLine))
+	}
+	at := strings.Index(text, memoryRequestLine)
+	lineStart := strings.LastIndex(text[:at], "\n") + 1
+	indent := text[lineStart:at]
+	if strings.TrimLeft(indent, " ") != "" || len(indent) < 2 {
+		return "", fmt.Errorf("arena-node memory request is not an indented YAML line")
+	}
+	if strings.Contains(text, "\n"+indent[2:]+"limits:\n") {
+		return "", fmt.Errorf("arena-node deployment already declares limits")
+	}
+	end := at + len(memoryRequestLine)
+	block := fmt.Sprintf("%slimits:\n%scpu: \"%dm\"\n%smemory: \"%dMi\"\n",
+		indent[2:], indent, limit.CPUMilli, indent, limit.MemoryMiB)
+	return text[:end] + block + text[end:], nil
 }
 
 type ClusterCapacitySpec struct {
@@ -841,6 +877,7 @@ func Materialize(
 				1,
 			)
 
+			memoryRequestLine := fmt.Sprintf("memory: \"%dMi\"\n", request.MemoryMiB)
 			text = strings.Replace(
 				text,
 				memoryPlaceholder,
@@ -850,6 +887,14 @@ func Materialize(
 				),
 				1,
 			)
+
+			if imageKey == "arena_node" && path != traceSinkManifest &&
+				profile.Resources.ArenaNodeLimit != nil {
+				text, err = withArenaNodeLimits(text, memoryRequestLine, *profile.Resources.ArenaNodeLimit)
+				if err != nil {
+					return Result{}, fmt.Errorf("arena-node limits for %s: %w", path, err)
+				}
+			}
 		}
 
 		if err := validateMaterializedRuntimePlaceholders(

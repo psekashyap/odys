@@ -14,7 +14,7 @@
   "edges_from": "materialized world graph (worldgen) - authoritative; never inferred from names",
   "source": "declared"
  },
- "description": "Day-9 arena worldgen regime medium_mixed expressed as data (arena/internal/worldgen/regimes.go frozenRegimes); the engine has no medium_mixed-specific code path.",
+ "description": "Arena worldgen regime medium_mixed expressed as data (arena/internal/worldgen/regimes.go frozenRegimes); the engine has no medium_mixed-specific code path.",
  "durations": {
   "baseline_s": 300,
   "fault_s": 240,
@@ -22,57 +22,60 @@
   "recovery_timeout_s": 600
  },
  "envelope_evidence": {
-  "derived_by": "ops/factory/v2/tools/derive_envelopes.py",
+  "derived_by": "arena/internal/liveworld/scale_test.go TestEveryGeneratedWorldFitsA32VCPUHost (SCALE_ENVELOPES_OUT)",
   "fault_amplification": {
    "reason": "no live medium_mixed fault episode; the scalar 1.5 is an ESTIMATE kept from profile v1 (it exceeds the small_sparse measured pooled p95)",
    "status": "NO_EVIDENCE",
    "value": 1.5
   },
-  "percentile": "p95",
-  "percentile_method": "linear interpolation between order statistics (numpy linear); pods use the max; rounded up",
+  "percentile": "max",
+  "percentile_method": "requests and pods use the max over the generated worlds; statistics use linear interpolation between order statistics",
   "requests": {
    "cpu_cores": {
-    "max": 12.3,
-    "median": 9.2,
-    "min": 6.55,
-    "n": 85,
-    "p95": 12.18
+    "max": 9.2,
+    "median": 6.625,
+    "min": 4.7,
+    "p95": 8.175
    },
+   "infeasible_seeds": 20,
    "memory_bytes": {
-    "max": 20602421248,
-    "median": 15300820992,
-    "min": 10670309376,
-    "n": 85,
-    "p95": 18978386739
+    "max": 15032385536,
+    "median": 11374952448,
+    "min": 8388608000,
+    "p95": 14512291840
    },
-   "method": "frozen C12 materializer requested totals per world (materialize.go requested cpu_milli/memory_mib/pods, in-namespace traffic/trace-sink/otel included); X32 measure, REPORT.r2.md Q4 (reproduces MEDIUM-SWEEP-V1 judgments 384/384)",
-   "n": 85,
+   "method": "materialize.Materialize requested cpu_milli / memory_mib / pods per world (arena-node, traffic, datastores, brokers, OTel collector and trace sink), default deployment profile of arena/internal/liveworld/deploy_cli.go",
+   "n": 76,
    "pods": {
     "max": 111,
-    "median": 80,
-    "min": 61,
-    "n": 85,
-    "p95": 105
+    "median": 86,
+    "min": 63,
+    "p95": 105.25
    },
-   "sha256": "5b1b426bd647e2165479efca26ed28e526305cb629877118ac82392b104cdd7f",
-   "source": "/home/odys/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/proposals/X32-CROSS-WORLD/measure/PER-WORLD.jsonl",
-   "status": "MEASURED_OFFLINE",
-   "unit": "distinct generated worlds (release x seed)"
+   "services": {
+    "max": 81,
+    "median": 64,
+    "min": 46,
+    "p95": 78.25
+   },
+   "status": "DERIVED_OFFLINE",
+   "unit": "distinct generated worlds (generation config v4, seeds 1-96)"
   },
   "sample_count": {
    "fault_episodes_v1": 0,
-   "requests_worlds_x32": 85,
+   "requests_worlds": 76,
    "usage_cases_v1": 0,
    "usage_episodes_v1": 0
   },
   "sources": [
-   "/home/odys/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/proposals/X32-CROSS-WORLD/measure/PER-WORLD.jsonl",
-   "/home/odys/day9-ops/nine-family-v1/LOCAL-RESEARCH-V1/proposals/X32-CROSS-WORLD/measure/REPORT.r2.md"
+   "arena/internal/liveworld/scale_test.go",
+   "docs/SCALE.md"
   ],
-  "status": "PARTIAL (requests MEASURED_OFFLINE; usage and fault amplification NO_EVIDENCE)",
+  "status": "PARTIAL (requests DERIVED_OFFLINE; usage MODELED; fault amplification NO_EVIDENCE)",
   "usage": {
-   "reason": "no live medium_mixed world has been run: no kubelet resource evidence exists (X32 MEDIUM-REQUIREMENTS R3: the small-world working-set/request ratio is unvalidated here)",
-   "status": "NO_EVIDENCE"
+   "method": "usage_cpu = 2.9618 cores (small-sparse measured p95) x modelled arena-node CPU 2.655 / 2.547 + 0.025 cores per pod beyond the 39 small-sparse pods; usage_memory = 1906311168 bytes (small-sparse measured p95) x pods / 39. The modelled arena-node CPU is the world safe-peak span rate (bounded by the trace sink at ~1,672 spans/s) times each execution's generated work plus 0.5 ms; it barely grows with services, so the per-pod term carries the idle cost of the extra datastores",
+   "reason": "no live medium_mixed world has been run: no kubelet resource evidence exists",
+   "status": "MODELED"
   }
  },
  "profile_id": "medium-mixed",
@@ -82,18 +85,20 @@
   "strategy": "factory_remediation"
  },
  "resource_envelope": {
-  "cpu_cores": 12.18,
-  "envelope_source": "MEASURED_OFFLINE requests only: cpu/memory = p95 of 85 X32 materialized worlds, pods = max; usage NO_EVIDENCE (no live medium_mixed world); fault_amplification 1.5 ESTIMATE (NO_EVIDENCE for medium_mixed). See envelope_evidence.",
+  "cpu_cores": 9.2,
+  "envelope_source": "requests: the largest of 76 generated worlds (seeds 1-96) under the default deployment profile (arena-node 50m / 64Mi, docs/SCALE.md); usage MODELED from the measured small-sparse usage; fault_amplification 1.5 ESTIMATE (NO_EVIDENCE). See envelope_evidence.",
   "fault_amplification": 1.5,
-  "memory_bytes": 18979225600,
+  "memory_bytes": 15032385536,
   "pods": 111,
   "prior": {
-   "cpu_cores": 10.6,
-   "fault_amplification": 1.5,
-   "memory_bytes": 9126805504,
-   "source": "profile v1 ESTIMATE (0.12 core and 96 MiB per service at services_max + 1 core / 1 GiB platform, amplification 1.5); floor for tighten-only"
+   "cpu_cores": 9.2,
+   "fault_amplification": 1.0,
+   "memory_bytes": 15032385536,
+   "source": "the request model (arena/internal/liveworld/scale_test.go): requests do not grow with a fault, only with surge pods, which the safety margin covers; floor for tighten-only"
   },
-  "safety_margin": 0.25
+  "safety_margin": 0.25,
+  "usage_cpu_cores": 4.8874,
+  "usage_memory_bytes": 5425654863
  },
  "scheduling": {
   "max_concurrent_worlds": 1,
