@@ -39,7 +39,7 @@ class TestContract(unittest.TestCase):
                                     'recovery_observation_s': 60, 'recovery_grace_s': 180})
         self.assertEqual(c['onset']['range_s'], [180, 300])
         self.assertEqual(c['params'], pl.FAMILIES['F02']['params'])
-        self.assertEqual(P.DECISION_LINE, 'ADOPT-F02-PATH: B scenario_identity=V2-F02:E2v8/v1 contract_sha256=' + P.CONTRACT_SHA256)
+        self.assertFalse(hasattr(P, 'DECISION_LINE') or hasattr(P, 'activation'), 'Rule 4: no adoption decision line')
 
 
 class TestWiring(zf.Base):

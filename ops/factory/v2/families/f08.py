@@ -1,9 +1,7 @@
 """F08 family adapter (families/f08.py, owned by family workstream C-F08): F-RABBIT-CONSUMER-SLOWDOWN.
 
 Executor path: catalogue v2 (27b09e8, now in families/base.py): the R-REM-1 expectation is restart_workload observe-only
-(execute false, OBSERVE_ONLY_EVIDENCE_PRESERVING). Mode true is admitted only by base.mode_basis_problems: the pinned B-1 review AND
-the catalogue-v2 adoption GO. That GO is this family's one declared hold, C-1 (record base.ADOPTION_GO), lifted only at
-authorization. The provider opt-in (IMPLEMENTED_UNVERIFIED) is not a hold: authorization already enforces it and I2 carries it.
+(execute false, OBSERVE_ONLY_EVIDENCE_PRESERVING). No hold, lift or adoption record gates F08 (Rule 4).
 
 I2: requirements(world_profile, measurement=None, overrides=None, *, policy=None) -> fault-requirements.v1 (rev 1.2) via i2_record.
   world_profile  I1 world-profile.v2 (services with queue_slots[] incl. 1.2 consumer_concurrency / consumer_rps, sync_http /
@@ -62,7 +60,7 @@ import statistics
 
 from v2 import common, derive
 
-from .base import (ADOPTION_GO, APPROVED, CATALOGUES, OBSERVE_ONLY_REASON, FamilyAdapter, _lr, core)
+from .base import (APPROVED, CATALOGUES, OBSERVE_ONLY_REASON, FamilyAdapter, _lr, core)
 from .base import executor_floors as _executor_floors
 
 DESIGN_SCHEMA = common.schema('families.f08-design')
@@ -800,10 +798,6 @@ class F08Adapter(FamilyAdapter):
     remediation = {'action': 'restart_workload', 'execute': False, 'reason': OBSERVE_ONLY_REASON}  # catalogue v2: observe-only
     catalogue, restart_workload = 'v2', True
     queue_admission = {'rules': 'R0-R5'}
-    holds = ({'id': 'F08-C1-CATALOGUE-V2-ADOPTION', 'kind': 'operator_hold', 'record': ADOPTION_GO,
-              'ref': 'B-1 review C-1 (%s %s): no F07/F08 live run until catalogue v2 is adopted into the contract by the operator-approved '
-                     'V2-SC-1 r4 A3 GO' % (os.path.basename(B1_REVIEW[0]), B1_REVIEW[1][:8])},)
-
     # ------------------------------------------------------------------ the family-local derivation record
     def design(self, world_profile, measurement=None, overrides=None, *, policy=None):
         _check_types(world_profile, measurement, overrides, policy)
@@ -911,9 +905,7 @@ class F08Adapter(FamilyAdapter):
                      'limit': {'op': '<=', 'value': U},
                      'description': 'RQ-5: redeliveries over [applied, removed + T_D] <= U = r c (one admitted restart after removal); '
                                     'needs the gen-b queue_redelivered_total counter in the release',
-                     'ref': 'gen-b arena/internal/queue/rabbitmq.go recordQueueRedelivered (delivery.Redelivered)'},
-                    {'id': 'F08-S-C1-ADOPTION', 'class': 'AUTHORIZATION', 'enforced_at': 'LIVE_GATE',
-                     'description': 'hold F08-C1-CATALOGUE-V2-ADOPTION lifted by the operator GO at authorization'}]
+                     'ref': 'gen-b arena/internal/queue/rabbitmq.go recordQueueRedelivered (delivery.Redelivered)'}]
                 bounds = {'recovery_timeout_s': {'lo': _n(x['recovery_observation_s']), 'unit': 's', 'class': 'CAPACITY',
                                                  'detail': 'drain %g s + %d judged scrapes + the largest gap' % (x['drain_s'], x['recovery_judged_samples'])},
                           'baseline_s': {'lo': _n(x['baseline_window_s']), 'unit': 's', 'class': 'STATISTICAL_POWER',

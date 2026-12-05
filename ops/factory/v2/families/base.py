@@ -8,8 +8,7 @@ re-export shim so fo_case.py, f06_smoke-based tooling and the smoke tests keep w
 path a plan, a conformance row or an authorization pin names is unchanged. Two additions, both inert for today's adapters:
   - the authorization also pins families_sha256 (families_digest(): the executing family code moved out of adapters.py, so the
     adapters_sha256 pin alone would bind only the shim);
-  - FamilyAdapter.holds: operator holds / standards enforced at AUTHORIZATION (AUTHORIZATION_REQUIRED), never at planning; no
-    adapter declares one yet.
+  - (removed) FamilyAdapter.holds: no family declares a hold, and no lift or adoption record is read (Rule 4).
 
 The smoke/adapters.py description it was moved from:
 
@@ -767,7 +766,6 @@ class FamilyAdapter:
     needs_topic = False
     seed_grant = None
     scenario = 'E2'
-    holds = ()                  # [{'id', 'kind', 'ref'(, 'record')}]: enforced at authorization (AUTHORIZATION_REQUIRED), never at planning
 
     def refuse_if_unsupported(self):
         if self.refusal:
@@ -846,7 +844,6 @@ class FamilyAdapter:
                 why.append('%s %r is not the running %s' % (key, a.get(key), os.path.basename(path)))
         if a.get('families_sha256') != families_digest():
             why.append('families_sha256 %r is not the running families/ code %s (families_digest)' % (a.get('families_sha256'), families_digest()))
-        why += self.hold_problems(a)
         po = plan.get('provider_opt_in')
         if po and a.get('provider_qualify_operator') != po['qualify_operator']:
             why.append('provider_qualify_operator %r is not the plan opt-in %r (IMPLEMENTED_UNVERIFIED %s)' % (a.get('provider_qualify_operator'), po['qualify_operator'], po['actuator']))
@@ -1026,7 +1023,7 @@ class FamilyAdapter:
         if self.catalogue == 'v2':
             # MINOR-13 (lead ruling): mode_basis_problems is a LIVE-MODE AUTHORIZATION check (the B-1 review + the catalogue-v2
             # adoption GO for mode true): it may block a fo-case plan for live mode. It is never an I2 refusal: requirements() records
-            # never refuse because of a hold or this basis (holds are AUTHORIZATION_REQUIRED at the live gate).
+            # never refuse because of this basis.
             blockers += mode_basis_problems()
         cref = contract_ref(contract) if contract else None
         if not cref:
@@ -1259,7 +1256,7 @@ class FamilyAdapter:
     def i2_identity(self):
         """The adapter-declared I2 (fault-requirements.v1) fields of this family: family / name / actuator (families.FAMILIES),
         remediation (class from the legacy table; action / execute / reason the adapter's expectation; catalogue entry), the provider
-        opt-in, queue quiescence (the queue-admission rules), holds (enforced_at AUTHORIZATION) and the authority reference."""
+        opt-in, queue quiescence (the queue-admission rules), holds (always empty: Rule 4) and the authority reference."""
         from v2 import families as table
         fam = table.FAMILIES[self.code]
         rem = dict(self.remediation or {'action': 'none', 'execute': False, 'reason': 'NOT_SUPPORTED'})
@@ -1268,18 +1265,12 @@ class FamilyAdapter:
                        'catalogue_entry': '%s %s -> %s' % (cat['version'], self.actuator, rem['action'])}
         if rem.get('reason'):
             remediation['reason'] = rem['reason']
-        holds = []
-        for h in self.holds:
-            x = {'id': h['id'], 'kind': h.get('kind', 'operator_hold'), 'ref': h.get('ref') or h.get('reason', ''), 'enforced_at': 'AUTHORIZATION'}
-            if h.get('record') and os.path.isfile(h['record']):
-                x['sha256'] = core.sha_file(h['record'])
-            holds.append(x)
         refs = [{'path': self.authority, 'sha256': self.authority_sha256}] if self.authority and self.authority_sha256 else []
         return {'family': self.code, 'name': fam['name'], 'actuator': self.actuator, 'remediation': remediation,
                 'provider_opt_in': dict(self.provider_opt_in) if self.provider_opt_in else None, 'restart_review': False,
                 'quiescence': {'queue': bool(self.queue_admission), 'datastore': False,
                                'rules': self.queue_admission['rules'] if self.queue_admission else None},
-                'holds': holds, 'authority_refs': refs}
+                'holds': [], 'authority_refs': refs}
 
     def i2_record(self, world_profile, **fields):
         """A stamped I2 record for one I1 world profile: the adapter identity (i2_identity), the world and metric-catalogue refs, the
@@ -1310,7 +1301,7 @@ class FamilyAdapter:
 
     def i2_problems(self, req):
         """[] when req validates against the lead's I2 interface (v2.iface.fault, fault-requirements.v1) and carries this adapter's
-        family / actuator and holds (never a refusal for a hold: holds are enforced at authorization); otherwise the reasons."""
+        family / actuator and declares no hold (Rule 4); otherwise the reasons."""
         from v2.iface import fault as i2
         why = list(i2.validate(req))
         if isinstance(req, dict) and req.get('status') == 'REFUSED' and not ((req.get('refusal') or {}).get('numbers')):
@@ -1318,27 +1309,9 @@ class FamilyAdapter:
         if isinstance(req, dict):
             if req.get('family') != self.code or req.get('actuator') != self.actuator:
                 why.append('I2 family / actuator %r / %r is not the adapter\'s %s / %s' % (req.get('family'), req.get('actuator'), self.code, self.actuator))
-            want = sorted(h['id'] for h in self.holds)
-            if sorted(h.get('id') for h in req.get('holds') or []) != want:
-                why.append('I2 holds %r are not the adapter\'s declared holds %r' % ([h.get('id') for h in req.get('holds') or []], want))
-            if req.get('status') == 'REFUSED' and self.holds and any(h['id'] in str((req.get('refusal') or {}).get('reason', '')) for h in self.holds):
-                why.append('I2 refusal names a hold: holds are enforced at authorization (AUTHORIZATION_REQUIRED), never by refusing')
-        return why
-
-    def hold_problems(self, a):
-        """Holds are enforced at AUTHORIZATION: each declared hold must be lifted by the authorization, holds_lifted {hold id:
-        {path, sha256}} naming the lifting record (an operator GO / adopted record), which must exist with that sha256 (and be the
-        hold's own 'record' path when the hold names one). No adapter declares a hold before its family workstream does."""
-        why = []
-        lifted = a.get('holds_lifted') or {}
-        for h in self.holds:
-            x = lifted.get(h['id']) or {}
-            path = x.get('path') if isinstance(x, dict) else None
-            got = core.sha_file(path) if path and os.path.isfile(path) else None
-            if got is None or x.get('sha256') != got or (h.get('record') and path != h['record']):
-                why.append('AUTHORIZATION_REQUIRED: %s hold %s (%s): the authorization must lift it with holds_lifted.%s = {path, sha256} of the '
-                           'lifting record%s (named %r, on disk %s)' % (self.code, h['id'], h.get('ref') or h.get('reason', ''), h['id'],
-                                                                        (' %s' % h['record']) if h.get('record') else '', x or None, got or '<MISSING>'))
+            if req.get('holds'):
+                why.append('I2 holds %r: no family declares a hold (Rule 4: no hold, lift or adoption record)' % (
+                    [h.get('id') for h in req['holds']],))
         return why
 
 def _lr(*p):

@@ -77,7 +77,7 @@ class FactoryRoute(p3.P3Fixture):
     def factory_admit(self, plan, spec=None, **kw):
         spec = spec or self.spec
         a = dict(safety_policy_record=self.policy, safety_store=self.store, launch=self.factory_launch(plan),
-                 approved_root=self.root, store=self.root)
+                 store=self.root)
         a.update(kw)
         return admission.admit(self.e, self.p, spec, None, mode='FACTORY', **a)
 

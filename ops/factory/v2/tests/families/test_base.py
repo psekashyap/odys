@@ -9,7 +9,6 @@ import json
 import os
 import re
 import sys
-import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -166,29 +165,16 @@ class TestI2Hook(unittest.TestCase):
         self.assertTrue(ad.i2_problems(bad))
 
 
-class TestHoldsAtAuthorization(unittest.TestCase):
-    def test_a_declared_hold_refuses_only_an_authorization_that_does_not_lift_it(self):
-        with tempfile.TemporaryDirectory() as d:
-            rec = os.path.join(d, 'HOLD-LIFT.json')
-            with open(rec, 'w') as fh:
-                fh.write('{"go": "LIFT H-1"}\n')
-
-            class Held(base.FamilyAdapter):
-                code, actuator = 'F99', 'F-TEST'
-                holds = ({'id': 'H-1', 'kind': 'operator_hold', 'ref': 'operator hold af6da589', 'record': rec},)
-            ad = Held()
-            why = ad.hold_problems({})
-            self.assertEqual(len(why), 1)
-            self.assertTrue(why[0].startswith('AUTHORIZATION_REQUIRED: F99 hold H-1'))
-            self.assertTrue(ad.hold_problems({'holds_lifted': {'H-1': {'path': rec, 'sha256': '0' * 64}}})[0].startswith('AUTHORIZATION_REQUIRED'))
-            other = os.path.join(d, 'OTHER.json')
-            with open(other, 'w') as fh:
-                fh.write('{}')
-            self.assertTrue(ad.hold_problems({'holds_lifted': {'H-1': {'path': other, 'sha256': base.core.sha_file(other)}}}))
-            self.assertEqual(ad.hold_problems({'holds_lifted': {'H-1': {'path': rec, 'sha256': base.core.sha_file(rec)}}}), [])
+class TestNoHolds(unittest.TestCase):
+    def test_no_family_declares_a_hold_and_no_authorization_reads_one(self):
+        # Rule 4: no hold, lift or adoption record; an I2 record that lists one is a problem
+        self.assertFalse(hasattr(base.FamilyAdapter, 'holds') or hasattr(base.FamilyAdapter, 'hold_problems'))
         for c in CODES:
-            self.assertEqual([h['id'] for h in registry.ADAPTERS[c].i2_identity()['holds']], [h['id'] for h in registry.ADAPTERS[c].holds])
-            self.assertTrue(all(h['enforced_at'] == 'AUTHORIZATION' for h in registry.ADAPTERS[c].i2_identity()['holds']))
+            ad = registry.ADAPTERS[c]
+            self.assertEqual(ad.i2_identity()['holds'], [], c)
+            self.assertFalse(hasattr(ad, 'holds') or hasattr(ad, 'hold_problems'), c)
+            held = dict(ad.i2_identity(), holds=[{'id': 'H-1', 'kind': 'operator_hold', 'ref': 'x', 'enforced_at': 'AUTHORIZATION'}])
+            self.assertTrue([x for x in ad.i2_problems(held) if 'no family declares a hold' in x], c)
 
 
 class TestFixtureWorlds(unittest.TestCase):

@@ -1,27 +1,20 @@
 """F01 V2 visibility wrapper: PV-F01V-1 draft 3, frozen, evaluated for V2 only (F01-V2-RESOLUTION.PROPOSED.md, section 3).
 
-INERT until the V2 root holds the adopted record ~/day9-ops/factory-v2/approved/factory/PV-F01V-1.json. Without it F01's visibility
-authority is unresolved for V2 (V2-APPROVAL-DECISION-1 :28) and every call here refuses with AUTHORIZATION_REQUIRED; nothing is
-screened. The rule is never re-implemented: the frozen candidate tool bytes (records/lr_f01_visibility.py, sha256 9f1df158, rule
+The rule runs directly: no adoption record gates it (Rule 4). The rule is never re-implemented: the frozen candidate tool bytes (records/lr_f01_visibility.py, sha256 9f1df158, rule
 3be76e93, record draft 189186c6) are loaded only after they re-hash, and decide unchanged (theta 0.95, -0.5 s shift, MIN aggregate,
 async deliver, the 1.30 s validity void, refuse-only). This wrapper only ADDS:
-  - the V2 adoption check: 0444, schema day9.factory.f01-visibility-rule.v1, status ADOPTED, scope V2, rule byte-identical to the
-    frozen draft rule and re-hashing to 3be76e93, tool pin 9f1df158 and the staged tool bytes, draft_sha256 189186c6, the operator
-    decision and the independent review (first line `VERDICT: NO BLOCKER`, naming the record, rule and tool sha256) re-hashing;
   - the V2 validity check: the tool's own validity_problems over the V2 stage roots as well (the first 32-vCPU F01 E2 outage must be
     >= 1.30 s, else every later F01 plan refuses until a reviewed PV-F01V-2);
   - the scratch P9 yield check over world-search candidates (one lr-plan document, or config + pre-seed gate, per candidate), with
     the batch disclosure 1 - theta^n. Zero PASS reports NOT_QUALIFIABLE_IN_V2; nothing is relaxed.
 
-CLI (offline; never writes under a V1 root or the V2 approved root):
-  python3 -I -B ops/factory/v2/rules/f01_visibility.py status [--approved DIR]
-  python3 -I -B ops/factory/v2/rules/f01_visibility.py screen --plan <lr-plan.json> [--approved DIR] [--v2-root DIR]...
+CLI (offline; never writes under a V1 root):
+  python3 -I -B ops/factory/v2/rules/f01_visibility.py screen --plan <lr-plan.json> [--v2-root DIR]...
   python3 -I -B ops/factory/v2/rules/f01_visibility.py yield --candidates <manifest.json> [--ledger <scratch.jsonl>]
-          [--approved DIR] [--v2-root DIR]...
+          [--v2-root DIR]...
       manifest: {"candidates": [{"id": ..., "plan": <lr-plan.json>} | {"id": ..., "config": <config.json>, "gate": <gate.py>}]}
       rc 0 at least one PASS, 4 none (NOT_QUALIFIABLE_IN_V2) or refused, 2 usage.
 """
-import hashlib
 import importlib.util
 import json
 import os
@@ -34,7 +27,7 @@ if __package__ in (None, ''):   # run as a script
     __package__ = 'v2.rules'
 
 from .. import common
-from . import lift
+from . import PROTECTED, V2_ROOT, under
 
 RULE_ID = 'PV-F01V-1'
 FAMILY = 'F01'
@@ -45,68 +38,12 @@ DRAFT = os.path.join(FACTORY, 'records', 'PV-F01V-1.DRAFT.json')
 FROZEN = {'record_sha256': 'd898d75f2b2f9cadb65447417f7da5e7fd437223f21534e184ee83a6786c8807',
           'rule_sha256': '3be76e93b69863602875bd5e55641eeb6244a5f1180aa75c7f863743369afa61',
           'tool_sha256': '9f1df158b2e321b7f98a1e2eefb034d5657d17d745abc370c7258e4ad9213990'}
-RECORD_SCHEMA = 'day9.factory.f01-visibility-rule.v1'
-RECORD_REL = os.path.join('factory', 'PV-F01V-1.json')
-V2_VALIDITY_ROOTS = (os.path.join(lift.V2_ROOT, 'smoke'),)
-DOSSIER = os.path.join(lift.V2_ROOT, 'proposals', 'F01-V2-RESOLUTION.PROPOSED.md')
-HOLD_TEXT = ('F01 visibility authority unresolved for V2 (V2-APPROVAL-DECISION-1 7c21a364 :28): PV-F01V-1 is not adopted in the '
-             'V2 root, so every F01 candidate is refused')
+V2_VALIDITY_ROOTS = (os.path.join(V2_ROOT, 'smoke'),)
+DOSSIER = os.path.join(V2_ROOT, 'proposals', 'F01-V2-RESOLUTION.PROPOSED.md')
 
 
 class RuleError(ValueError):
     pass
-
-
-def _canon_sha(x):
-    return hashlib.sha256(json.dumps(x, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()).hexdigest()
-
-
-def record_path(approved_root=None):
-    return os.path.join(approved_root or lift.V2_APPROVED, RECORD_REL)
-
-
-def adoption(approved_root=None):
-    """(record, problems) of the V2 adoption record; [] = adopted for V2."""
-    rp = record_path(approved_root)
-    if any(lift.under(rp, p) for p in lift.PROTECTED):
-        return None, ['%s lies under a protected V1 root: the V2 record is only read from the V2 root (V1 F01 refusals stand)' % rp]
-    if not os.path.isfile(rp):
-        return None, ['no adopted PV-F01V-1 record %s (needs the section 6 operator decision, an independent review with VERDICT: '
-                      'NO BLOCKER, and the record written once, 0444, status ADOPTED, in the V2 root only)' % rp]
-    try:
-        rec = common.read_json(rp)
-    except (OSError, ValueError) as e:
-        return None, ['%s is unreadable: %s' % (rp, e)]
-    p = []
-    if os.stat(rp).st_mode & 0o222:
-        p.append('%s is writable (an adopted record is 0444)' % rp)
-    if not isinstance(rec, dict) or rec.get('schema') != RECORD_SCHEMA or rec.get('rule_id') != RULE_ID or rec.get('status') != 'ADOPTED':
-        return rec, p + ['%s is not an ADOPTED %s %s record (status %r)' % (rp, RECORD_SCHEMA, RULE_ID, (rec or {}).get('status'))]
-    if rec.get('scope') != 'V2':
-        p.append('record scope %r is not V2' % rec.get('scope'))
-    rule = rec.get('rule') or {}
-    if _canon_sha(rule) != rec.get('rule_sha256') or rec.get('rule_sha256') != FROZEN['rule_sha256']:
-        p.append('the record rule does not re-hash to the frozen rule %s' % FROZEN['rule_sha256'][:12])
-    try:
-        draft = common.read_json(DRAFT)
-        if common.sha256_file(DRAFT) != FROZEN['record_sha256']:
-            p.append('the staged draft %s is not the frozen record %s' % (DRAFT, FROZEN['record_sha256'][:12]))
-        elif rule != draft.get('rule'):
-            p.append('the record rule is not byte-identical to the frozen draft-3 rule')
-    except (OSError, ValueError) as e:
-        p.append('the frozen draft %s is unreadable: %s' % (DRAFT, e))
-    if rec.get('draft_sha256') != FROZEN['record_sha256']:
-        p.append('draft_sha256 %r is not the frozen candidate %s' % (rec.get('draft_sha256'), FROZEN['record_sha256'][:12]))
-    tsha = (rec.get('tool') or {}).get('sha256')
-    if tsha != FROZEN['tool_sha256']:
-        p.append('the record pins tool %s, not the frozen %s' % (str(tsha)[:12], FROZEN['tool_sha256'][:12]))
-    if not os.path.isfile(TOOL) or common.sha256_file(TOOL) != FROZEN['tool_sha256']:
-        p.append('the staged tool %s is not the frozen bytes %s' % (TOOL, FROZEN['tool_sha256'][:12]))
-    ev = rec.get('adoption_evidence') or {}
-    p += lift._ref_problems('decision', ev.get('decision'))
-    p += lift.review_problems(ev.get('review'), (('record', FROZEN['record_sha256']), ('rule', FROZEN['rule_sha256']),
-                                                 ('tool', FROZEN['tool_sha256'])))
-    return rec, p
 
 
 def load_tool():
@@ -158,24 +95,18 @@ def _screen(tool, cand, v2_roots):
     return out
 
 
-def evaluate_plan(plan, approved_root=None, v2_roots=None):
+def evaluate_plan(plan, v2_roots=None):
     """PV-F01V-1 on one candidate plan (an lr-plan.v1 path or document: the world facts). Never raises."""
-    _, lp = adoption(approved_root)
-    if lp:
-        return _refused('AUTHORIZATION_REQUIRED', ['%s: %s' % (HOLD_TEXT, x) for x in lp])
     try:
         return _screen(load_tool(), {'id': 'plan', 'plan': plan}, v2_roots)
     except Exception as e:   # noqa: BLE001 - fail closed
         return _refused('SCIENTIFICALLY_UNSUPPORTED', ['%s: %s (fail closed)' % (type(e).__name__, str(e)[:600])])
 
 
-def yield_check(candidates, approved_root=None, v2_roots=None, ledger=None):
-    """Scratch P9 dry plan over world-search candidates. Refuses outright (nothing screened) unless PV-F01V-1 is adopted for V2."""
-    _, lp = adoption(approved_root)
-    if lp:
-        return _refused('AUTHORIZATION_REQUIRED', ['%s: %s' % (HOLD_TEXT, x) for x in lp], screened=0)
-    if ledger and (any(lift.under(ledger, p) for p in lift.PROTECTED) or lift.under(ledger, approved_root or lift.V2_APPROVED)):
-        return _refused('INADMISSIBLE', ['refusing to write the scratch ledger %s under a protected or approved root' % ledger], screened=0)
+def yield_check(candidates, v2_roots=None, ledger=None):
+    """Scratch P9 dry plan over world-search candidates."""
+    if ledger and any(under(ledger, p) for p in PROTECTED):
+        return _refused('INADMISSIBLE', ['refusing to write the scratch ledger %s under a protected root' % ledger], screened=0)
     try:
         tool = load_tool()
     except RuleError as e:
@@ -203,13 +134,13 @@ def yield_check(candidates, approved_root=None, v2_roots=None, ledger=None):
             'batch_disclosure': {str(n): 1 - theta ** n for n in (1, 2, 3, 5)}, 'rows': rows, 'ledger': ledger}
 
 
-def admission_causes(step, inputs, store=None, approved_root=None):
+def admission_causes(step, inputs, store=None):
     sid = step.get('step_id', '?')
     plan = (inputs or {}).get('plan')
     if plan is None:
         return [('SCIENTIFICALLY_UNSUPPORTED', sid + '.PV-F01V-1.plan', 'PV-F01V-1 needs the candidate lr-plan (world facts) to screen '
                  '(fail closed)')]
-    r = evaluate_plan(plan, approved_root, (inputs or {}).get('v2_roots'))
+    r = evaluate_plan(plan, (inputs or {}).get('v2_roots'))
     if r['verdict'] == 'PASS':
         return []
     return [(r.get('class') or 'SCIENTIFICALLY_UNSUPPORTED', sid + '.PV-F01V-1.P9', 'P9 REFUSE: ' + x) for x in r['reasons'] or ['REFUSE']]
@@ -224,19 +155,15 @@ def main(argv):
     while i < len(a):
         if a[i] == '--v2-root' and i + 1 < len(a):
             roots.append(a[i + 1])
-        elif a[i] in ('--approved', '--plan', '--candidates', '--ledger') and i + 1 < len(a):
+        elif a[i] in ('--plan', '--candidates', '--ledger') and i + 1 < len(a):
             opts[a[i]] = a[i + 1]
         else:
             print(__doc__)
             return 2
         i += 2
     v2r = roots or None
-    if cmd == 'status':
-        rec, lp = adoption(opts.get('--approved'))
-        doc = {'rule_id': RULE_ID, 'record': record_path(opts.get('--approved')), 'adopted_for_v2': not lp, 'problems': lp, 'frozen': FROZEN}
-        rc = 0 if not lp else 4
-    elif cmd == 'screen' and '--plan' in opts:
-        doc = evaluate_plan(opts['--plan'], opts.get('--approved'), v2r)
+    if cmd == 'screen' and '--plan' in opts:
+        doc = evaluate_plan(opts['--plan'], v2r)
         rc = 0 if doc['verdict'] == 'PASS' else 4
     elif cmd == 'yield' and '--candidates' in opts:
         man = common.read_json(opts['--candidates'])
@@ -248,7 +175,7 @@ def main(argv):
                 if isinstance(c.get(k), str) and not os.path.isabs(c[k]):
                     c[k] = os.path.join(base, c[k])
             cands.append(c)
-        doc = yield_check(cands, opts.get('--approved'), v2r, opts.get('--ledger'))
+        doc = yield_check(cands, v2r, opts.get('--ledger'))
         rc = 0 if doc.get('pass') else 4
     else:
         print(__doc__)

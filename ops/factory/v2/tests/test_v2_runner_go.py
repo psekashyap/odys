@@ -26,7 +26,7 @@ class GoFixture(fr.FactoryRoute):
 
     def adm(self):
         return admission.admit(self.e, self.p, self.spec, None, mode='FACTORY', safety_policy_record=self.policy,
-                               safety_store=self.store, launch=self.factory_launch(self.plan), approved_root=self.root,
+                               safety_store=self.store, launch=self.factory_launch(self.plan),
                                store=self.root)
 
     def authorize(self, adm=None):
@@ -118,7 +118,7 @@ class RunOrdering(GoFixture):
             orig = admission.admit
 
             def admit(*a, **k):
-                k.update(approved_root=self.root, store=self.root)
+                k.update(store=self.root)
                 r = orig(*a, **k)
                 return admit_patch(r) if admit_patch else r
             with mock.patch.object(fe.admission, 'admit', admit):

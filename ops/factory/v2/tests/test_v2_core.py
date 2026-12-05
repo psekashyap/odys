@@ -397,7 +397,7 @@ class TestAdmission(unittest.TestCase):
         st = mk_spec(self.e, self.p)['steps'][0]
         s = mk_spec(self.e, self.p, [st, dict(st, step_id='b', family='F02', start={'at_s': 0}, target={'selector': {'name': 'svc-002'}, 'runtime_control': True})])
         with tempfile.TemporaryDirectory() as d:   # no staged pre-injection gate: F02 is INADMISSIBLE (rules/f02_screen.py)
-            a = admission.admit(self.e, self.p, s, dict(self.contract, compound={}), approved_root=d, store=d)
+            a = admission.admit(self.e, self.p, s, dict(self.contract, compound={}), store=d)
         self.assertEqual(a['verdict'], 'INADMISSIBLE')
         self.assertTrue(any(c['check'] == 'b.F02-MTA-1.gate' for c in a['causes']), a['causes'])
         self.assertTrue(any(c['check'] == 'contract.compound' and c['class'] == 'SCIENTIFICALLY_UNSUPPORTED' for c in a['causes']))

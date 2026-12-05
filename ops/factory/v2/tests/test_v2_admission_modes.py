@@ -48,7 +48,6 @@ class _Fixture(unittest.TestCase):
         return core.mk_spec(env or self.e, prof or self.p, steps, mode=remediation)
 
     def admit(self, s, mode, env=None, prof=None, contract=CONTRACT, **kw):
-        kw.setdefault('approved_root', self.root)
         kw.setdefault('store', self.root)
         return admission.admit(env or self.e, prof or self.p, s, contract, mode=mode, **kw)
 
@@ -192,11 +191,13 @@ class ModeTests(_Fixture):
         self.assert_blocked_both(self.spec(env=e), 'INADMISSIBLE', 'SAFETY', env=e)
 
     # ---- family holds and mechanism restrictions
-    def test_unresolved_holds_block_qualify_and_only_hazards_block_factory(self):
-        """Generalization mission: QUALIFY keeps every hold (B). FACTORY records the F01 visibility and F03 statistical holds
-        as RESEARCH_ONLY findings; F02 has no hold, but without a staged pre-injection gate (F02-MTA-1) it is INADMISSIBLE in
-        both modes. FACTORY still never admits without VERIFIED execution safety."""
+    def test_held_family_rules_block_qualify_and_only_hazards_block_factory(self):
+        """Generalization mission, Rule 4: the F01 / F03 V2 rules run directly (no hold, lift or adoption record). QUALIFY keeps
+        their refusals blocking; FACTORY records them as RESEARCH_ONLY findings. F02 has no hold, but without a staged
+        pre-injection gate (F02-MTA-1) it is INADMISSIBLE in both modes. FACTORY still never admits without VERIFIED execution
+        safety."""
         contract = dict(CONTRACT, families=['F01', 'F02', 'F03'])
+        rule_check = {'F01': 'a.PV-F01V-1.plan', 'F03': 'a.F03-C4-V2.power'}
         for fam, params in (('F01', {}), ('F02', {}), ('F03', {'error_ppm': 500000})):
             s = self.spec([step(fam, params=params)], remediation=False)
             q = self.admit(s, 'QUALIFY', contract=contract)['mode_decision']
@@ -205,22 +206,19 @@ class ModeTests(_Fixture):
             self.assertNotEqual(f['execution_admission'], 'ADMISSIBLE', (fam, 'no verified execution safety'))
             blocking = [b['check'] for b in f['blocking_causes']]
             findings = {x['check']: x for x in f['scientific_findings']}
+            for d in (q, f):
+                self.assertNotIn('AUTHORIZATION', d['blockers_by_category'], (fam, 'no hold and no record to write'))
+                self.assertFalse([c for c in blocking + list(findings) if '.hold' in c], fam)
             if fam == 'F02':
                 for d in (q, f):
                     self.assertIn('a.F02-MTA-1.gate', [b['check'] for b in d['blockers_by_category']['SAFETY']], 'F02 hazard')
-                self.assertNotIn('AUTHORIZATION', f['blockers_by_category'], 'F02 has no hold and no record to write')
             else:
-                self.assertIn('a.hold.%s' % fam, [b['check'] for b in q['blockers_by_category']['AUTHORIZATION']])
-                self.assertNotIn('a.hold.%s' % fam, blocking)
-                self.assertEqual(findings['a.hold.%s' % fam]['category'], 'RESEARCH_ONLY')
-                self.assertFalse(findings['a.hold.%s' % fam]['blocking'])
+                self.assertIn(rule_check[fam], [b['check'] for b in q['blockers_by_category']['SCIENTIFIC']], fam)
+                self.assertNotIn(rule_check[fam], blocking)
+                self.assertEqual(findings[rule_check[fam]]['category'], 'RESEARCH_ONLY')
+                self.assertFalse(findings[rule_check[fam]]['blocking'])
             self.assertTrue(all(b['check'].startswith('execution_safety.') or b['check'] == 'a.F02-MTA-1.gate' for b in f['blocking_causes']),
                             (fam, blocking))
-        s = self.spec([step('F03', params={'error_ppm': 500000})], remediation=False)
-        q = self.admit(s, 'QUALIFY', contract=dict(CONTRACT, families=['F03']))['mode_decision']
-        self.assertIn('a.hold', [b['check'] for b in q['blockers_by_category']['SCIENTIFIC']], 'F03 RE-BLOCKED blocks QUALIFY')
-        f = self.admit(s, 'FACTORY', contract=dict(CONTRACT, families=['F03']))['mode_decision']
-        self.assertIn('a.hold', [x['check'] for x in f['scientific_findings']], 'F03 RE-BLOCKED is a FACTORY finding')
 
     def test_factory_research_only_allowlist_is_family_bound(self):
         """A hold suffix is research-only only for its own family: an F02 step reporting `.hold.F01` still blocks."""
@@ -274,7 +272,7 @@ class ModeTests(_Fixture):
 
     def test_admit_mode_defaults_to_factory(self):
         s = self.spec()
-        r = admission.admit_mode(self.e, self.p, s, contract=None, approved_root=self.root, store=self.root)
+        r = admission.admit_mode(self.e, self.p, s, contract=None, store=self.root)
         self.assertEqual(r['mode_decision']['mode'], 'FACTORY')
         self.assertEqual(admission.DEFAULT_MODE, 'FACTORY')
 

@@ -281,7 +281,7 @@ class WholePreflightAndRun(PFFixture):
             orig = fe.admission.admit
 
             def admit(*a, **k):
-                k.update(approved_root=self.root, store=self.root)
+                k.update(store=self.root)
                 return orig(*a, **k)
             with mock.patch.object(fe.admission, 'admit', admit):
                 rec = fe.run(self.store, self.e, self.p, self.spec, self.release, self.policy, self.pp,

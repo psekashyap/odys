@@ -206,7 +206,7 @@ class TestGates(unittest.TestCase):
 
     def test_the_reviewed_plan_path_is_unchanged(self):
         self.assertIs(AD.module(), base.core)
-        self.assertEqual(AD.holds, ())
+        self.assertFalse(hasattr(AD, 'holds'))
         self.assertEqual(f06.COMPOUND_ROLES_ALLOWED, ('B',))
 
 

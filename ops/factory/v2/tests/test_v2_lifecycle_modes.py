@@ -39,7 +39,7 @@ class LifecycleModeTests(unittest.TestCase):
 
     def admit(self, mode, spec=None, env=None, contract=CONTRACT, **kw):
         s = spec or self.spec
-        return admission.admit(env or self.e, self.p, s, contract, mode=mode, approved_root=self.d, store=self.d, **kw)
+        return admission.admit(env or self.e, self.p, s, contract, mode=mode, store=self.d, **kw)
 
     def run_(self, execution_mode, adm, env=None, backend=None, stop=False, spec=None):
         self.n += 1

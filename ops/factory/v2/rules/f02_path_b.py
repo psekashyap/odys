@@ -13,14 +13,8 @@ family's E2 (version 4): the front door is the world's load-profile plan, the on
 recorded under arena.phase-policy.v2. Path B accepts that and names it: V2-F02:E2v8/v1, never compared with or pooled into
 ordinary E2 evidence (NON_COMPARABLE_WITH).
 
-Activation (activation(); re-checked on EVERY call; any problem means INERT and the F02 hold stands):
-  1. the operator's LIFT-F02-MTA-1.json verifies (f02_mta1.adoption, rules/lift.py);
-  2. the lift record's `conditions` carry exactly one entry with path_id PATH_ID, equal to condition(): CONTRACT_SHA256, the
-     sha256 of THIS module's bytes and the sha256 of the options-compiler module (executor_config.py) bytes;
-  3. THE DECISION FIELD: the decision file the lift binds contains DECISION_LINE exactly, on a line of its own:
-        ADOPT-F02-PATH: B scenario_identity=V2-F02:E2v8/v1 contract_sha256=<CONTRACT_SHA256>
-  4. the review the lift binds names CONTRACT_SHA256.
-effective() additionally needs the bootstrap lane (rules/f02_bootstrap.py) to give a screen (OPEN: A 6.43; CLOSED: derived A):
+No lift, adoption or decision record activates Path B (Rule 4).
+effective() needseffective() additionally needs the bootstrap lane (rules/f02_bootstrap.py) to give a screen (OPEN: A 6.43; CLOSED: derived A):
 the screen A is never set here.
 
 What it does when effective: compile_options() writes ONE canonical experiment-options.v2 file through executor_config
@@ -85,7 +79,6 @@ CONTRACT = {
                   'contract sha256; and the bootstrap lane gives the screen',
 }
 CONTRACT_SHA256 = common.sha256_obj(CONTRACT)
-DECISION_LINE = 'ADOPT-F02-PATH: B scenario_identity=%s contract_sha256=%s' % (SCENARIO_IDENTITY, CONTRACT_SHA256)
 MODULE = os.path.abspath(__file__)
 COMPILER_MODULE = os.path.abspath(ec.__file__)
 
@@ -94,41 +87,12 @@ class PathBRefused(ValueError):
     pass
 
 
-def activation(approved_root, module_path=MODULE, compiler_path=COMPILER_MODULE):
-    """[] when Path B is adopted and binds; otherwise the exact problems (INERT: the F02 hold and F02_E2_PARITY stand)."""
-    rec, p = base.adoption(approved_root)
-    if p:
-        return ['HOLD_IN_FORCE %s: %s' % (base.LIFT_ID, x) for x in p]
-    conds = [c for c in rec.get('conditions') or [] if isinstance(c, dict) and c.get('path_id') == PATH_ID]
-    if len(conds) != 1:
-        return ['the verified %s lift carries %d %s condition(s); Path B needs exactly one (the operator decision did not adopt '
-                'Path B)' % (base.LIFT_ID, len(conds), PATH_ID)]
-    c, why = conds[0], []
-    if c.get('contract_sha256') != CONTRACT_SHA256 or c.get('scenario_identity') != SCENARIO_IDENTITY:
-        why.append('the lift adopts contract %s %s, the installed contract is %s %s (a contract change needs a new review and '
-                   'decision)' % (c.get('scenario_identity'), str(c.get('contract_sha256'))[:12], SCENARIO_IDENTITY, CONTRACT_SHA256[:12]))
-    for key, path in (('module', module_path), ('options_compiler', compiler_path)):
-        ref = c.get(key) or {}
-        if not os.path.isfile(path) or common.sha256_file(path) != ref.get('sha256'):
-            why.append('the %s %s is not the reviewed bytes %s' % (key, path, str(ref.get('sha256'))[:12]))
-    dec = (rec.get('decision') or {}).get('path')
-    if not dec or DECISION_LINE not in common.read_text(dec).splitlines():
-        why.append('the decision file does not contain the exact line %r' % DECISION_LINE)
-    rv = (rec.get('review') or {}).get('path')
-    if not rv or CONTRACT_SHA256 not in common.read_text(rv):
-        why.append('the review does not name the Path B contract sha256 %s' % CONTRACT_SHA256[:12])
-    return why
-
-
-def effective(store, approved_root):
-    """(pre_injection_screen, basis, problems). problems == [] only when Path B binds AND the bootstrap lane gives a screen."""
-    why = activation(approved_root)
-    if why:
-        return None, None, why
+def effective(store):
+    """(pre_injection_screen, basis, problems). problems == [] only when the bootstrap lane gives a screen."""
     try:
-        s, basis = boot.screen(store, approved_root)
+        s, basis = boot.screen(store)
     except boot.LaneRefused as e:
-        return None, None, ['Path B is adopted, but the F02 screen is unavailable: %s' % e]
+        return None, None, ['the Path B F02 screen is unavailable: %s' % e]
     return s, basis, []
 
 
@@ -156,7 +120,7 @@ def identity_of_experiment_id(experiment_id):
 
 def main(argv):
     if argv[:1] == ['rule']:
-        print(json.dumps({'contract': CONTRACT, 'contract_sha256': CONTRACT_SHA256, 'decision_line': DECISION_LINE,
+        print(json.dumps({'contract': CONTRACT, 'contract_sha256': CONTRACT_SHA256,
                           'module_sha256': common.sha256_file(MODULE), 'options_compiler_sha256': common.sha256_file(COMPILER_MODULE),
                           'options_at_bootstrap_floor': options_for(boot.check_screen(
                               {k: boot.RULE['screen'][k] for k in ('amplification', 'stress', 'ceiling_rps')},

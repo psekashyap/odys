@@ -1,4 +1,4 @@
-"""F02-MTA-1-BOOTSTRAP-1 (rules/f02_bootstrap.py, PROPOSED and inert) and the one-command F02 options finding (planner
+"""F02-MTA-1-BOOTSTRAP-1 (rules/f02_bootstrap.py; no adoption record activates it) and the one-command F02 options finding (planner
 F02_E2_PARITY). Offline, stdlib unittest; writes only under temporary directories; reads the pinned arena source read-only.
 
   cd ops/factory && python3 -B v2/tests/test_v2_f02_bootstrap.py
@@ -15,29 +15,9 @@ REPO = os.path.dirname(os.path.dirname(FACTORY))
 sys.path.insert(0, FACTORY)
 
 from v2 import common, executor_config as ec, planner as pl  # noqa: E402
-from v2.rules import f02_bootstrap as B, f02_mta1 as F02, lift  # noqa: E402
+from v2.rules import f02_bootstrap as B, f02_mta1 as F02  # noqa: E402
 
 ARENA = os.path.join(REPO, 'arena')
-
-
-def put(path, text, mode=None):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'w') as f:
-        f.write(text)
-    if mode is not None:
-        os.chmod(path, mode)
-    return path
-
-
-def adopt(d, conditions=(), decision_line=B.DECISION_LINE, review_names_amendment=True):
-    """An operator-side adoption in a scratch store d (d/approved): what the dossier's section 5 asks the operator to do."""
-    dossier = put(d + '/in/DOSSIER.md', '# F02 bootstrap dossier (test copy)\n')
-    decision = put(d + '/in/DECISION.md', 'COMMAND CENTER - F02 (test decision)\n%s\n' % (decision_line or ''))
-    dr = lift.draft(F02.LIFT_ID, 'F02', F02.RULE_ID, F02.RULE_SHA256, os.path.abspath(F02.__file__), dossier, decision,
-                    conditions=list(conditions))
-    review = put(d + '/in/REVIEW.md', 'VERDICT: NO BLOCKER\ndraft %s\ndossier %s\nrule %s\n%s\n' % (
-        dr['content_sha256'], dr['dossier']['sha256'], F02.RULE_SHA256, ('amendment ' + B.RULE_SHA256) if review_names_amendment else ''))
-    return lift.adopt(dr, review, d + '/approved')
 
 
 class TestRule(unittest.TestCase):
@@ -51,22 +31,23 @@ class TestRule(unittest.TestCase):
         self.assertEqual((r['lane']['max_episodes'], r['lane']['regime'], r['lane']['scenario']), (5, 'small_sparse', 'E2'))
         self.assertEqual(r['lane']['params'], pl.FAMILIES['F02']['params'], '100 ms, the planner F02 rung')
         self.assertEqual(r['planner_budget_share'], pl.traffic_share('F02'))
-        self.assertEqual(B.DECISION_LINE, 'ADOPT-AMENDMENT: F02-MTA-1-BOOTSTRAP-1 rule_sha256=' + B.RULE_SHA256)
 
     def test_amendment_leaves_f02_mta1_bytes_alone(self):
-        """The F02-MTA-1 rule and module are untouched, so the lift's rule binding is the existing one."""
+        """The F02-MTA-1 rule and module are untouched."""
         self.assertEqual(F02.RULE_SHA256, common.sha256_obj(F02.RULE))
         self.assertNotIn('f02_bootstrap', common.read_text(F02.__file__))
 
 
-class TestActivation(unittest.TestCase):
-    def test_lift_without_the_amendment_is_inert(self):
+class TestNoActivation(unittest.TestCase):
+    def test_the_lane_reads_no_lift_or_decision(self):
+        # Rule 4: no adoption record activates the lane; its state comes from its own observation and void records
+        self.assertFalse(hasattr(B, 'activation') or hasattr(B, 'DECISION_LINE'))
         with tempfile.TemporaryDirectory() as d:
-            adopt(d)
-            self.assertEqual(F02.adoption(d + '/approved')[1], [], 'the F02-MTA-1 lift itself verifies')
-            st = B.status(d, d + '/approved')
-            self.assertEqual(st['state'], B.INERT)
-            self.assertIn('did not adopt the amendment', st['problems'][0])
+            st = B.status(d)
+            self.assertEqual((st['state'], st['used'], st['remaining']), (B.OPEN, 0, B.RULE['lane']['max_episodes']))
+            screen, basis = B.screen(d)
+            self.assertEqual(screen['amplification'], B.RULE['screen']['amplification'])
+            self.assertTrue(basis.startswith('BOOTSTRAP 1/5'), basis)
 
 
 @unittest.skipUnless(os.path.isdir(os.path.join(ARENA, 'internal', 'episodeharness')), 'arena source not present')

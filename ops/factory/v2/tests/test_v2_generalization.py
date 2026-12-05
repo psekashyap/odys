@@ -1472,7 +1472,7 @@ def a_ready():
 
 def c_ready():
     return (importable('v2.families.registry', 'ADAPTERS') and importable('v2.families.base', 'FamilyAdapter.requirements',
-                                                                           'FamilyAdapter.i2_problems', 'FamilyAdapter.hold_problems',
+                                                                           'FamilyAdapter.i2_problems',
                                                                            'families_digest') and
             importable('v2.world_planner', 'to_world_profile', 'topology_problems'))
 
@@ -1491,7 +1491,7 @@ C_READY = c_ready()
 CW_READY = c_worlds_ready()
 D_READY = d_ready()
 A_WHY = why_missing('v2.acceptance / tools/contract_cli + A fixture generators', 'compile_from_records, build_contract')
-C_WHY = why_missing('v2.families.registry + v2.world_planner', 'requirements, i2_problems, hold_problems, to_world_profile')
+C_WHY = why_missing('v2.families.registry + v2.world_planner', 'requirements, i2_problems, to_world_profile')
 D_WHY = why_missing('v2.compound_spec', 'plan, declare, validate')
 
 _A = {}
@@ -1707,10 +1707,7 @@ def assert_i2_or_quantified_refusal(t, ad, req, where):
         ref = req['refusal']
         t.assertTrue(ref.get('class') and ref.get('reason'), where)
         t.assertTrue(isinstance(ref.get('numbers'), dict) and ref['numbers'], '%s: an unquantified refusal %r' % (where, ref))
-        for h in ad.holds:   # a hold never refuses a plan (it is enforced at authorization)
-            t.assertNotIn(h['id'], ref['reason'], where)
-    for h in req.get('holds') or []:
-        t.assertEqual(h.get('enforced_at'), 'AUTHORIZATION', where)
+    t.assertEqual(req.get('holds'), [], where)   # Rule 4: no family declares a hold
 
 
 @unittest.skipUnless(C_READY, C_WHY)
@@ -1750,8 +1747,8 @@ class GH3UnseenWorld(unittest.TestCase):
 
 @unittest.skipUnless(CW_READY, C_WHY + ' (and tests/families/worlds.py)')
 class GH4NineFamilies(unittest.TestCase):
-    """G/H 4: all nine adapters produce I2 or a quantified refusal on the small / large / unseen fixture worlds; holds apply only at
-    authorization; with A integrated, every REQUIREMENTS cell compiles to a validated contract or a quantified refusal."""
+    """G/H 4: all nine adapters produce I2 or a quantified refusal on the small / large / unseen fixture worlds; no family declares
+    a hold; with A integrated, every REQUIREMENTS cell compiles to a validated contract or a quantified refusal."""
 
     def test_nine_families(self):
         sys.path.insert(0, os.path.join(TESTS, 'families'))
@@ -1767,9 +1764,7 @@ class GH4NineFamilies(unittest.TestCase):
                     assert_i2_or_quantified_refusal(self, ad, req, '%s %s' % (fam, name))
                     cells[(fam, name)] = (req, wp, m)
         for fam, ad in sorted(registry.ADAPTERS.items()):
-            if ad.holds:
-                why = ad.hold_problems({})
-                self.assertTrue(why and all('AUTHORIZATION_REQUIRED' in w for w in why), fam)
+            self.assertFalse(hasattr(ad, 'holds') or hasattr(ad, 'hold_problems'), fam)
         if not A_READY:
             return
         import contract_cli as cli

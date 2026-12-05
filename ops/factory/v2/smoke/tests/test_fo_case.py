@@ -240,29 +240,21 @@ def M(code):
 
 
 class TestRegistry(unittest.TestCase):
-    def test_every_family_has_an_adapter_and_f01_f04_holds_are_at_authorization(self):
-        """F01-F04: no blanket NO_Q01 planning refusal; each family's hold / standard is declared and enforced at AUTHORIZATION
-        (AUTHORIZATION_REQUIRED). A family without a fo-case live path yet refuses the fo-case plan with that executor reason."""
+    def test_every_family_has_an_adapter_and_none_declares_a_hold(self):
+        """F01-F04: no blanket NO_Q01 planning refusal and no hold (Rule 4: no hold, lift or adoption record). A family without a
+        fo-case live path yet refuses the fo-case plan with that executor reason."""
         self.assertEqual(sorted(A.ADAPTERS), ['F0%d' % i for i in range(1, 10)])
-        legacy = {'F01': 'PV-F01V-1', 'F02': 'af6da589', 'F03': 'U123', 'F04': 'never qualified'}
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'tests', 'families'))
+        import worlds as W
         for c in ('F01', 'F02', 'F03', 'F04'):
             ad = A.ADAPTERS[c]
             if ad.refusal:
                 with self.assertRaises(f.Refused):
                     ad.build()
-            if ad.holds:  # a delivered family module: the hold, never a planning refusal
-                why = ad.hold_problems({})
-                self.assertGreaterEqual(len(why), len(ad.holds), c)
-                for h in ad.holds:
-                    self.assertTrue(any(h['id'] in x for x in why), (c, h['id']))
-                self.assertTrue(all(x.startswith('AUTHORIZATION_REQUIRED') for x in why), c)
-                sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'tests', 'families'))
-                import worlds as W
-                rec = ad.requirements(W.world_profile('small'), W.world_measurement('small'), W.world_overrides('small'))
-                self.assertIn(rec['status'], ('REQUIREMENTS', 'REFUSED'), c)  # planning yields I2; the hold is never the refusal
-                self.assertEqual([h['id'] for h in rec['holds']], [h['id'] for h in ad.holds], c)
-            else:  # not yet delivered: today's legacy refusal text
-                self.assertIn(legacy[c], ad.refusal, c)
+            self.assertFalse(hasattr(ad, 'holds') or hasattr(ad, 'hold_problems'), c)
+            rec = ad.requirements(W.world_profile('small'), W.world_measurement('small'), W.world_overrides('small'))
+            self.assertIn(rec['status'], ('REQUIREMENTS', 'REFUSED'), c)
+            self.assertEqual(rec['holds'], [], c)
         for c in ('F05', 'F06', 'F07', 'F08', 'F09'):
             self.assertIsNone(A.ADAPTERS[c].refusal)
 
@@ -1005,11 +997,6 @@ class TestGateAndCli(FamEnv):
                           ('fo_case_sha256', FC.__file__), ('adapters_sha256', A.__file__)):
             a[key] = f.sha_file(path)
         a['families_sha256'] = A.families_digest()
-        ad = A.ADAPTERS.get(p.get('family_code'))
-        lifts = {h['id']: {'path': h['record'], 'sha256': f.sha_file(h['record'])} for h in (ad.holds if ad else ())
-                 if h.get('record') and h['record'].startswith(self.v2) and os.path.isfile(h['record'])}  # synthetic lifts only
-        if lifts:
-            a['holds_lifted'] = lifts
         if p.get('provider_opt_in'):
             a['provider_qualify_operator'] = p['provider_opt_in']['qualify_operator']
         if p['remediation_catalogue']['version'].endswith('v2'):
@@ -1021,33 +1008,8 @@ class TestGateAndCli(FamEnv):
             json.dump(a, fh)
         return path
 
-    def synthetic_hold_lift(self, code):
-        """Point the family's declared holds at a SYNTHETIC lifting record under the temporary V2 root (never a real approved/
-        record), restored at tearDown."""
-        cls = type(A.ADAPTERS[code])
-        rec = os.path.join(self.v2, 'SYNTHETIC-HOLD-LIFT-%s.json' % code)
-        with open(rec, 'w') as fh:
-            fh.write('{"synthetic": "test-only hold lift"}\n')
-        p = mock.patch.object(cls, 'holds', tuple(dict(h, record=rec) for h in cls.holds))
-        p.start()
-        self.more.append(p)
-        return rec
-
-    def test_authorization_without_the_hold_lift_is_authorization_required(self):
-        self.review()
-        p = self.fbuild('F07')['plan']
-        self.assertTrue(A.ADAPTERS['F07'].holds)  # F07-C1-CATALOGUE-V2-ADOPTION (C-1)
-        with self.assertRaises(f.Refused) as cm:
-            M('F07').verify_authorization(self.auth(p, holds_lifted={}), p, 'ab' * 32)
-        self.assertIn('AUTHORIZATION_REQUIRED', str(cm.exception))
-        self.synthetic_hold_lift('F07')
-        rec = A.ADAPTERS['F07'].holds[0]['record']
-        with self.assertRaises(f.Refused):  # a lift naming other bytes is refused
-            M('F07').verify_authorization(self.auth(p, holds_lifted={A.ADAPTERS['F07'].holds[0]['id']: {'path': rec, 'sha256': '0' * 64}}), p, 'ab' * 32)
-
     def test_authorization(self):
         self.review()
-        self.synthetic_hold_lift('F07')
         p = self.fbuild('F07')['plan']
         mod = M('F07')
         self.assertEqual(mod.verify_authorization(self.auth(p), p, 'ab' * 32)[0]['family'], 'F07')

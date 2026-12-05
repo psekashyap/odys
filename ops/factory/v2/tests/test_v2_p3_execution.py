@@ -237,7 +237,7 @@ class BoundaryTests(P3Fixture):
 
 class AdmissionAndLifecycleTests(P3Fixture):
     def admit(self, plan, **kw):
-        a = dict(safety_policy_record=self.policy, safety_store=self.store, launch=self.launch(plan), approved_root=self.root, store=self.root)
+        a = dict(safety_policy_record=self.policy, safety_store=self.store, launch=self.launch(plan), store=self.root)
         a.update(kw)
         return admission.admit(self.e, self.p, self.spec, None, mode='FACTORY', **a)
 

@@ -11,7 +11,6 @@ import json
 import math
 import os
 import sys
-import tempfile
 import unittest
 from statistics import NormalDist
 
@@ -434,7 +433,7 @@ class TestMeasuresAndProvenance(unittest.TestCase):
         wp, m, _ = variant('long_fault')
         r = AD.requirements(*variant('long_fault'), policy=POLICY)
         sc = {x['id']: x for x in r['safety_screens']}
-        self.assertEqual((sc['F03-S-HOLD']['class'], sc['F03-S-HOLD']['enforced_at']), ('AUTHORIZATION', 'LIVE_GATE'))
+        self.assertNotIn('F03-S-HOLD', sc)                                 # Rule 4: no hold screen
         self.assertIn(f03_c4v2.RULE_SHA256, sc['F03-S-REBLOCK']['ref'])
         row = AD.design(*variant('long_fault'), policy=POLICY)['targets'][0]
         g, rate = guard_of(wp, m), rate_of(wp, m, 'svc-000')
@@ -457,7 +456,7 @@ class TestVariants(unittest.TestCase):
         self.assertEqual((AD.i2_problems(r), fault.validate(r)), ([], []))
         self.assertEqual([e['service'] for e in r['target_eligibility']['eligible']][0], 'svc-000')
         self.assertIn({'service': 'svc-001', 'slot': None, 'kind': 'service'}, r['target_eligibility']['eligible'])
-        self.assertEqual(r['holds'][0]['enforced_at'], 'AUTHORIZATION')   # the hold never refuses planning
+        self.assertEqual(r['holds'], [])                                    # Rule 4: no hold
         wp, m, _ = variant('long_fault')
         d = AD.design(*variant('long_fault'), policy=POLICY)
         self.assertEqual(d['primary_target'], 'svc-000')
@@ -848,28 +847,14 @@ class TestTypeIAllocationJudgeAndRule(unittest.TestCase):
 
 
 class TestHoldRemediationAdapter(unittest.TestCase):
-    def test_hold_is_enforced_at_authorization(self):
-        self.assertEqual([(h['id'], h['kind']) for h in AD.holds], [('F03-C4-V2-U123', 'operator_hold')])
-        self.assertEqual(AD.holds[0]['record'], os.path.join(f03_c4v2.lift.V2_APPROVED, 'LIFT-F03-C4-V2.json'))
-        why = AD.hold_problems({})
-        self.assertEqual(len(why), 1)
-        self.assertTrue(why[0].startswith('AUTHORIZATION_REQUIRED: F03 hold F03-C4-V2-U123'), why)
-        with tempfile.TemporaryDirectory() as tmp:
-            rec = os.path.join(tmp, 'LIFT-F03-C4-V2.json')
-            with open(rec, 'w') as fh:
-                fh.write('{}\n')
-
-            class Lifted(f03.F03Adapter):
-                holds = (dict(f03.HOLD, record=rec),)
-            ad = Lifted()
-            self.assertTrue(ad.hold_problems({})[0].startswith('AUTHORIZATION_REQUIRED'))
-            self.assertEqual(ad.hold_problems({'holds_lifted': {'F03-C4-V2-U123': {'path': rec, 'sha256': base.core.sha_file(rec)}}}), [])
-        for tag, r, _ in all_records():   # planning never refuses on the hold: it is listed only
-            self.assertEqual([(h['id'], h['kind'], h['enforced_at']) for h in r['holds']],
-                             [('F03-C4-V2-U123', 'operator_hold', 'AUTHORIZATION')], tag)
+    def test_no_hold(self):
+        # Rule 4: the F03-C4-V2 rule runs at admission; no hold is declared and no LIFT record is read
+        self.assertFalse(hasattr(AD, 'holds') or hasattr(AD, 'hold_problems') or hasattr(f03, 'HOLD'))
+        for tag, r, _ in all_records():
+            self.assertEqual(r['holds'], [], tag)
             if r['refusal']:
                 self.assertNotIn('U123', r['refusal']['reason'], tag)
-        self.assertEqual(vreq('long_fault', policy=POLICY)['status'], 'REQUIREMENTS')   # held, yet planned
+        self.assertEqual(vreq('long_fault', policy=POLICY)['status'], 'REQUIREMENTS')
 
     def test_remediation_catalogue_v2_observe_only(self):
         self.assertEqual(AD.remediation, {'action': 'restart_workload', 'execute': False, 'reason': base.OBSERVE_ONLY_REASON})
@@ -889,10 +874,11 @@ class TestHoldRemediationAdapter(unittest.TestCase):
                          [('world_profile', 'POSITIONAL_OR_KEYWORD'), ('measurement', 'POSITIONAL_OR_KEYWORD'),
                           ('overrides', 'POSITIONAL_OR_KEYWORD'), ('policy', 'KEYWORD_ONLY'), ('error_ppm', 'KEYWORD_ONLY')])
 
-    def test_the_fault_only_driver_still_refuses_without_the_hold_as_a_planning_reason(self):
+    def test_the_fault_only_driver_still_refuses_without_a_hold_as_a_planning_reason(self):
         with self.assertRaises(base.core.Refused) as cm:
             AD.module()
-        self.assertIn('AUTHORIZATION_REQUIRED', str(cm.exception))
+        self.assertNotIn('AUTHORIZATION_REQUIRED', str(cm.exception))
+        self.assertNotIn('U123', str(cm.exception))
         self.assertNotIn('RE-BLOCKED', str(cm.exception))
 
 

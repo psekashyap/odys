@@ -5,8 +5,9 @@ route and its bounded 5 + 1 launch budget) is removed: nothing in the Factory la
 runner was removed, and F02 now runs as the ordinary E2 behind the run-level traffic screen of rules/f02_screen.py (no record,
 no approval). What stays reads sealed evidence and identities that factory_cli status, family_inputs, executor_config and the
 DC-1 v2 evaluator (evaluator/compound_recovery_dc1.py) still use:
-  - CONTROL / CONTROL_A and their sha256 / decision lines (the historical identity of the lane, bound by sealed records);
-  - observations / lane_status / screen / effective / dc1_effective: the lane state an adopted lift would give (read-only);
+  - CONTROL / CONTROL_A and their sha256 (the historical identity of the lane, bound by sealed records);
+  - observations / lane_status / screen / effective / dc1_effective: the lane state read from its own observation and void
+    records (read-only; no lift, adoption or decision record activates it, Rule 4);
   - _gate_hook_problems / dc1_presign: the evaluator's cross-check of a staged gate and the D-2 pre-sign;
   - gate_evidence(run_dir, episode_id): whether a sealed F02 / DC-1 v2 run carried a verified run-level gate (family_status).
 `python3 -m v2.rules.f02_lane rule` prints the control and its sha256.
@@ -62,7 +63,6 @@ CONTROL = {
     'authorization': 'a separate operator file %s in the approved root (0444) with the exact auth_line()' % AUTH_FILE,
 }
 CONTROL_SHA256 = common.sha256_obj(CONTROL)
-DECISION_LINE = 'ADOPT-F02-LANE-RUN: %s control_sha256=%s' % (LANE_ID, CONTROL_SHA256)
 MODULE = os.path.abspath(__file__)
 
 
@@ -96,12 +96,11 @@ CONTROL_A = {
     'authorization': 'a separate operator file %s in the approved root (0444) with the exact auth_line(path=A)' % AUTH_FILE_A,
 }
 CONTROL_A_SHA256 = common.sha256_obj(CONTROL_A)
-DECISION_LINE_A = 'ADOPT-F02-LANE-RUN: %s control_sha256=%s' % (LANE_ID_A, CONTROL_A_SHA256)
 LANES = {
-    PATH_B: {'lane_id': LANE_ID, 'control_sha256': CONTROL_SHA256, 'decision_line': DECISION_LINE, 'auth_file': AUTH_FILE,
+    PATH_B: {'lane_id': LANE_ID, 'control_sha256': CONTROL_SHA256, 'auth_file': AUTH_FILE,
              'auth_prefix': AUTH_PREFIX, 'identity': pathb.SCENARIO_IDENTITY, 'ledger': ('bootstrap', 'lane'),
              'observations': ('bootstrap',)},
-    PATH_A: {'lane_id': LANE_ID_A, 'control_sha256': CONTROL_A_SHA256, 'decision_line': DECISION_LINE_A, 'auth_file': AUTH_FILE_A,
+    PATH_A: {'lane_id': LANE_ID_A, 'control_sha256': CONTROL_A_SHA256, 'auth_file': AUTH_FILE_A,
              'auth_prefix': AUTH_PREFIX_A, 'identity': patha.SCENARIO_IDENTITY, 'ledger': ('path-a', 'lane'),
              'observations': ('path-a', 'bootstrap')},
 }
@@ -117,51 +116,8 @@ def _lane(path):
     return LANES[path]
 
 
-def activation(approved_root, module_path=MODULE, path=PATH_B):
-    """[] when the path's contract, the bootstrap amendment and this run control are all adopted and bind; otherwise the
-    problems. Never raises (an unverifiable adoption is a problem)."""
-    try:
-        ln = _lane(path)
-        if path == PATH_A:
-            why = ['Path A: %s' % x for x in patha.activation(approved_root)]
-        else:
-            why = ['Path B: %s' % x for x in pathb.activation(approved_root)] + [
-                'bootstrap amendment: %s' % x for x in boot.activation(approved_root)]
-        if why:
-            return why
-        rec, _ = base.adoption(approved_root)
-        ids = {c.get('lane_id') for c in rec.get('conditions') or [] if isinstance(c, dict) and c.get('lane_id')}
-        paths = {c.get('path_id') for c in rec.get('conditions') or [] if isinstance(c, dict) and c.get('path_id')}
-        if len(ids & {LANE_ID, LANE_ID_A}) > 1 or {pathb.PATH_ID, patha.PATH_ID} <= paths:
-            # review r1 NIT-2: one F02 lane path per lift (never two independent 5 + 1 budgets)
-            return ['the verified %s lift adopts both F02 paths (A and B) or both lane controls; only one lane path may be active '
-                    '(a new decision adopting exactly one is required)' % base.LIFT_ID]
-        conds = [c for c in rec.get('conditions') or [] if isinstance(c, dict) and c.get('lane_id') == ln['lane_id']]
-        if len(conds) != 1:
-            return ['the verified %s lift carries %d %s condition(s); the lane run control needs exactly one (the operator '
-                    'decision did not adopt it)' % (base.LIFT_ID, len(conds), ln['lane_id'])]
-        c = conds[0]
-        if c.get('control_sha256') != ln['control_sha256']:
-            why.append('the lift adopts lane control %s, the installed control is %s (a change needs a new review and decision)' % (
-                str(c.get('control_sha256'))[:12], ln['control_sha256'][:12]))
-        ref = c.get('module') or {}
-        if not os.path.isfile(module_path) or common.sha256_file(module_path) != ref.get('sha256'):
-            why.append('the lane control module %s is not the reviewed bytes %s' % (module_path, str(ref.get('sha256'))[:12]))
-        dec = (rec.get('decision') or {}).get('path')
-        if not dec or ln['decision_line'] not in common.read_text(dec).splitlines():
-            why.append('the decision file does not contain the exact line %r' % ln['decision_line'])
-        rv = (rec.get('review') or {}).get('path')
-        if not rv or ln['control_sha256'] not in common.read_text(rv):
-            why.append('the review does not name the lane control sha256 %s' % ln['control_sha256'][:12])
-        return why
-    except LaneRunRefused as e:
-        return [str(e)]
-    except Exception as e:   # noqa: BLE001 - fail closed
-        return ['the F02 lane adoption could not be verified: %s: %s (fail closed)' % (type(e).__name__, e)]
-
-
 DC1_LEDGER = ('dc1v2', 'ledger')
-DC1_MAX_LAUNCHES = 1   # review r1 MINOR-2: ONE DC-1 v2 episode per D-2 adoption (per LIFT-F02-MTA-1 record bytes)
+DC1_MAX_LAUNCHES = 1   # review r1 MINOR-2
 LAUNCHED_PATHS = (PATH_B, PATH_A, PATH_DC1)
 
 
@@ -221,16 +177,17 @@ def observations(store, path=PATH_B):
     return out, why
 
 
-def lane_status(store, approved_root, path=PATH_B):
-    """{'state': INERT | OPEN | CLOSED | VOID, 'used', 'remaining', 'problems'} of the path's bootstrap. Never raises."""
+def lane_status(store, path=PATH_B):
+    """{'state': OPEN | CLOSED | VOID, 'used', 'remaining', 'problems'} of the path's bootstrap. Never raises."""
     if path == PATH_B:
         try:
-            return boot.status(store, approved_root)
+            return boot.status(store)
         except Exception as e:   # noqa: BLE001
             return {'state': boot.VOID, 'used': 0, 'remaining': 0, 'problems': ['bootstrap status unreadable: %s' % e]}
-    act = activation(approved_root, path=PATH_A)   # review r1 MINOR-4: Path A contract + amendment + lane control
-    if act:
-        return {'state': boot.INERT, 'used': 0, 'remaining': 0, 'problems': act}
+    try:
+        _lane(path)
+    except LaneRunRefused as e:
+        return {'state': boot.VOID, 'used': 0, 'remaining': 0, 'problems': [str(e)]}
     obs, why = observations(store, path)
     n, cap = len(obs), boot.RULE['lane']['max_episodes']
     if why:
@@ -244,13 +201,13 @@ def lane_status(store, approved_root, path=PATH_B):
     return {'state': boot.OPEN, 'used': n, 'remaining': cap - n, 'problems': []}
 
 
-def screen(store, approved_root, path=PATH_B):
+def screen(store, path=PATH_B):
     """(pre_injection_screen, basis) for the next lane episode of the path, or LaneRefused with the exact reason.
     Path B: f02_bootstrap.screen (unchanged). Path A: OPEN -> the bootstrap floor; CLOSED -> f02_mta1.derive over the Path A
     observations (the ordinary rule)."""
     if path == PATH_B:
-        return boot.screen(store, approved_root)
-    st = lane_status(store, approved_root, path)
+        return boot.screen(store)
+    st = lane_status(store, path)
     if st['state'] == boot.OPEN:
         x = {k: boot.RULE['screen'][k] for k in ('amplification', 'stress', 'ceiling_rps')}
         return boot.check_screen(x, boot.RULE['screen']['amplification']), 'BOOTSTRAP %d/%d (%s, %s)' % (
@@ -266,33 +223,27 @@ def screen(store, approved_root, path=PATH_B):
     raise boot.LaneRefused('F02 Path A lane %s: %s' % (st['state'], '; '.join(st['problems'])))
 
 
-def effective(store, approved_root, path=PATH_B):
-    """(screen, basis, problems): problems == [] only when the path's contract binds AND its lane gives a screen."""
+def effective(store, path=PATH_B):
+    """(screen, basis, problems): problems == [] only when the path's lane gives a screen."""
     if path == PATH_B:
-        return pathb.effective(store, approved_root)
-    why = activation(approved_root, path=PATH_A)   # review r1 MINOR-4: never plannable without the lane control
-    if why:
-        return None, None, why
+        return pathb.effective(store)
     try:
-        s, basis = screen(store, approved_root, path)
-    except boot.LaneRefused as e:
-        return None, None, ['Path A is adopted, but the F02 screen is unavailable: %s' % e]
+        s, basis = screen(store, path)
+    except (boot.LaneRefused, LaneRunRefused) as e:
+        return None, None, ['the Path A F02 screen is unavailable: %s' % e]
     return s, basis, []
 
 
-def dc1_effective(store, approved_root):
-    """(screen, basis, problems) for DC-1 v2: dc1_activation, and the Path A lane CLOSED (the derived A; never the floor)."""
-    why = patha.dc1_activation(approved_root)
-    if why:
-        return None, None, why
-    st = lane_status(store, approved_root, PATH_A)
+def dc1_effective(store):
+    """(screen, basis, problems) for DC-1 v2: the Path A lane CLOSED (the derived A; never the floor)."""
+    st = lane_status(store, PATH_A)
     if st['state'] != boot.CLOSED:
         return None, None, ['DC-1 v2 uses the Path A F02 screen only once the Path A lane is CLOSED (A derived from %d MEASURED '
                             'single-F02 observations); it is %s (%d used)%s' % (
                                 boot.RULE['lane']['max_episodes'], st['state'], st['used'],
                                 (': ' + '; '.join(st['problems'])) if st['problems'] else '')]
     try:
-        s, basis = screen(store, approved_root, PATH_A)
+        s, basis = screen(store, PATH_A)
     except boot.LaneRefused as e:
         return None, None, [str(e)]
     return s, basis + ' for %s' % patha.DC1_ID, []
@@ -301,7 +252,7 @@ def dc1_effective(store, approved_root):
 _PROJECTION_KEYS = (('internal', 'internal_peak_rps'), ('cumulative', 'cumulative_http'), ('trace', 'trace_spans'))
 
 
-def _gate_hook_problems(store, approved_root, ref, revision, token, dc1=False):
+def _gate_hook_problems(store, ref, revision, token, dc1=False):
     """The Path A L2 hook: the installed (plan) release implements the gate for the token, and the staged gate re-verifies
     against the current screen. [] = the release gate is the available L2 pre-injection hook."""
     rp = patha.release_problem(revision, token)
@@ -313,7 +264,7 @@ def _gate_hook_problems(store, approved_root, ref, revision, token, dc1=False):
         return ['a new %s launch needs the bound release %s (rules/f02_path_a.RELEASE_REVISION); the plan release %s implements '
                 'the gate but is kept only for verifying its sealed evidence' % (
                     'DC-1 v2' if dc1 else 'Path A', patha.RELEASE_REVISION[:12], str(revision)[:12])]
-    s, _, p = dc1_effective(store, approved_root) if dc1 else effective(store, approved_root, PATH_A)
+    s, _, p = dc1_effective(store) if dc1 else effective(store, PATH_A)
     if p:
         return p
     return patha.gate_problems(ref, s)
@@ -415,8 +366,8 @@ def gate_evidence(run_dir, episode_id, compound=False, gate_sha256=None):
 
 def main(argv):
     if argv[:1] == ['rule']:
-        print(json.dumps({'control': CONTROL, 'control_sha256': CONTROL_SHA256, 'decision_line': DECISION_LINE,
-                          'control_a': CONTROL_A, 'control_a_sha256': CONTROL_A_SHA256, 'decision_line_a': DECISION_LINE_A,
+        print(json.dumps({'control': CONTROL, 'control_sha256': CONTROL_SHA256,
+                          'control_a': CONTROL_A, 'control_a_sha256': CONTROL_A_SHA256,
                           'module_sha256': common.sha256_file(MODULE)}, indent=1, sort_keys=True))
         return 0
     print(__doc__)

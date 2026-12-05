@@ -12,15 +12,8 @@ stress 1.25, ceiling 300 rps; each measured amp is recorded as MEASURED evidence
 voids the lane (f02_mta1.record_void), which re-imposes the hold through f02_mta1.admission_causes; after 5 recorded,
 non-void observations the lane closes and the ordinary rule (f02_mta1.derive, n >= 5) derives A.
 
-Activation (every condition, re-checked on EVERY call; any problem means the lane is INERT and the F02 hold stands):
-  1. the operator's LIFT-F02-MTA-1.json verifies (f02_mta1.adoption, rules/lift.py: mode 0444, stamp, rule sha256 and the
-     f02_mta1.py module bytes, decision / dossier / review re-hash, review VERDICT: NO BLOCKER);
-  2. the lift record's `conditions` carry exactly one entry equal to condition() (this amendment's id, RULE_SHA256 and the
-     sha256 of THIS module's bytes, so any later edit of this file voids the activation);
-  3. the decision file the lift binds contains the exact line DECISION_LINE (the decision field this amendment requires);
-  4. the review the lift binds names RULE_SHA256.
-The lift's draft content_sha256 covers `conditions`, and the review must already name that draft sha (lift.adopt), so the
-review binds these bytes twice.
+No lift, adoption or decision record activates the lane (Rule 4): status() and screen() read the lane's own observation
+records and the void records only.
 
 What this module does NOT do: it does not compile experiment options, change the planner's selection, or make F02 runnable.
 The one-command path still refuses F02 (planner.hold_problems): the sealed experiment-options.v2 the release requires for an
@@ -66,7 +59,6 @@ RULE = {
                   'its decision file contains DECISION_LINE exactly; its review names this rule sha256',
 }
 RULE_SHA256 = common.sha256_obj(RULE)
-DECISION_LINE = 'ADOPT-AMENDMENT: %s rule_sha256=%s' % (AMENDMENT_ID, RULE_SHA256)
 MODULE = os.path.abspath(__file__)
 
 INERT, OPEN, CLOSED, VOID = 'INERT', 'OPEN', 'CLOSED', 'VOID'
@@ -74,31 +66,6 @@ INERT, OPEN, CLOSED, VOID = 'INERT', 'OPEN', 'CLOSED', 'VOID'
 
 class LaneRefused(ValueError):
     pass
-
-
-def activation(approved_root, module_path=MODULE):
-    """[] when the amendment is adopted and binds; otherwise the exact problems (the lane is INERT, the hold stands)."""
-    rec, p = base.adoption(approved_root)
-    if p:
-        return ['HOLD_IN_FORCE %s: %s' % (base.LIFT_ID, x) for x in p]
-    conds = [c for c in rec.get('conditions') or [] if isinstance(c, dict) and c.get('amendment_id') == AMENDMENT_ID]
-    if len(conds) != 1:
-        return ['the verified %s lift carries %d %s condition(s); the bootstrap lane needs exactly one (the operator decision did '
-                'not adopt the amendment)' % (base.LIFT_ID, len(conds), AMENDMENT_ID)]
-    c, why = conds[0], []
-    if c.get('rule_sha256') != RULE_SHA256:
-        why.append('the lift adopts amendment rule %s, the installed rule is %s (a rule change needs a new review and decision)' % (
-            str(c.get('rule_sha256'))[:12], RULE_SHA256[:12]))
-    mod = c.get('module') or {}
-    if not os.path.isfile(module_path) or common.sha256_file(module_path) != mod.get('sha256'):
-        why.append('the amendment module %s is not the reviewed bytes %s' % (module_path, str(mod.get('sha256'))[:12]))
-    dec = (rec.get('decision') or {}).get('path')
-    if not dec or DECISION_LINE not in common.read_text(dec).splitlines():
-        why.append('the decision file does not contain the exact line %r' % DECISION_LINE)
-    rv = (rec.get('review') or {}).get('path')
-    if not rv or RULE_SHA256 not in common.read_text(rv):
-        why.append('the review does not name the amendment rule sha256 %s' % RULE_SHA256[:12])
-    return why
 
 
 def _dir(store):
@@ -127,11 +94,8 @@ def observations(store):
     return out, why
 
 
-def status(store, approved_root):
-    """{'state': INERT | OPEN | CLOSED | VOID, 'used', 'remaining', 'problems'}."""
-    act = activation(approved_root)
-    if act:
-        return {'state': INERT, 'used': 0, 'remaining': 0, 'problems': act}
+def status(store):
+    """{'state': OPEN | CLOSED | VOID, 'used', 'remaining', 'problems'}."""
     obs, why = observations(store)
     vs = base.voids(store)
     n, cap = len(obs), RULE['lane']['max_episodes']
@@ -159,10 +123,10 @@ def check_screen(x, floor_a):
     return s
 
 
-def screen(store, approved_root):
+def screen(store):
     """(pre_injection_screen, basis) for the next F02 E2 episode, or LaneRefused with the exact reason.
     OPEN: the bootstrap floor A = 6.43. CLOSED: A = f02_mta1.derive over the lane's MEASURED observations (ordinary rule)."""
-    st = status(store, approved_root)
+    st = status(store)
     if st['state'] == OPEN:
         x = {k: RULE['screen'][k] for k in ('amplification', 'stress', 'ceiling_rps')}
         return check_screen(x, _A['value']), 'BOOTSTRAP %d/%d (%s)' % (st['used'] + 1, RULE['lane']['max_episodes'], AMENDMENT_ID)
@@ -179,7 +143,7 @@ def screen(store, approved_root):
 def main(argv):
     import json
     if argv[:1] == ['rule']:
-        print(json.dumps({'rule': RULE, 'rule_sha256': RULE_SHA256, 'decision_line': DECISION_LINE,
+        print(json.dumps({'rule': RULE, 'rule_sha256': RULE_SHA256,
                           'module_sha256': common.sha256_file(MODULE)}, indent=1, sort_keys=True))
         return 0
     print(__doc__)

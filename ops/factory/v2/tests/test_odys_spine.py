@@ -585,6 +585,32 @@ class RemovedOptions(Tmp):
             for word in ('F04BoundedLockApproval', 'F04_BOUNDED_LOCK_APPROVAL', 'approval variable'):
                 self.assertNotIn(word, src, '%s in %s' % (word, rel))
 
+    def test_no_lift_or_adoption_record_gates_a_family(self):
+        # Rule 4: the held-family rules run directly; no lift, adoption or hold record is read anywhere on the family path
+        from v2 import admission
+        from v2.families import base as fb, registry as freg
+        from v2.rules import f01_visibility, f02_bootstrap, f02_lane, f02_mta1, f02_path_a, f02_path_b, f03_c4v2
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'ops', 'factory', 'v2', 'rules', 'lift.py')))
+        for m, gone in ((f01_visibility, ('adoption', 'record_path', 'HOLD_TEXT', 'RECORD_SCHEMA')),
+                        (f02_mta1, ('adoption', 'LIFT_ID', 'HOLD_TEXT')), (f03_c4v2, ('adoption', 'LIFT_ID', 'HOLD_TEXT')),
+                        (f02_path_a, ('activation', 'dc1_activation', '_lift_lines', 'DECISION_LINE', 'DC1_DECISION_LINE')),
+                        (f02_path_b, ('activation', 'DECISION_LINE')), (f02_bootstrap, ('activation', 'DECISION_LINE')),
+                        (f02_lane, ('activation', 'DECISION_LINE', 'DECISION_LINE_A')),
+                        (admission, ('held_lifts',)), (fb.FamilyAdapter, ('hold_problems', 'holds'))):
+            for n in gone:
+                self.assertFalse(hasattr(m, n), '%s.%s' % (m.__name__, n))
+        for code, ad in freg.ADAPTERS.items():
+            self.assertFalse(hasattr(ad, 'holds') or hasattr(ad, 'hold_problems'), code)
+        for dirpath, _, names in os.walk(os.path.join(REPO, 'ops', 'factory', 'v2')):
+            if '/tests' in dirpath or '__pycache__' in dirpath:
+                continue
+            for n in names:
+                if n.endswith('.py'):
+                    with open(os.path.join(dirpath, n)) as f:
+                        src = f.read()
+                    for word in ('holds_lifted', 'rules import lift', 'lift.verify', 'held_lifts'):
+                        self.assertNotIn(word, src, '%s in %s' % (word, n))
+
 
 class NoCampaignRunner(Tmp):
     """The one multi-episode path is `odys run --all` (local_env.execute -> one factory_cli child per scenario -> fe.run).

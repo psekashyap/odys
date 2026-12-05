@@ -1,7 +1,7 @@
 """Capability-based admission (odys.factory.v2.admission.v1).
 
 admit(environment, profile, spec, ...) checks, in order, and returns the FIRST blocking class with every cause found:
-  AUTHORIZATION_REQUIRED      a held family (F01, F03) whose rule hold stands (a Factory episode on a cluster ODYS created
+  AUTHORIZATION_REQUIRED      kept as a class; no family check produces it (a Factory episode on a cluster ODYS created
                               takes no authorization record: running ODYS there is the consent)
   CAPABILITY_MISSING          a family's actuator prerequisites, RBAC, technology, telemetry or runtime control are absent
   RESOURCE_BLOCKED            resources.assess shortfall (exact dimension and numbers)
@@ -11,9 +11,9 @@ admit(environment, profile, spec, ...) checks, in order, and returns the FIRST b
 A profile's regime name is never a reason: only discovered capabilities and evidence are.
 Precedence: INADMISSIBLE (safety) > AUTHORIZATION_REQUIRED > CAPABILITY_MISSING > RESOURCE_BLOCKED > SCIENTIFICALLY_UNSUPPORTED.
 
-Held families (F01, F03; rules/): each has a prospective V2 rule that is INERT unless its adoption record verifies in the V2
-approved root. Without it the hold stands (`<step>.hold.<F>`); FACTORY records both holds as research-only findings (they are
-statistical / visibility qualification, not execution hazards), QUALIFY keeps them blocking.
+Families held in V1 (F01, F03; rules/): each V2 rule runs directly (Rule 4: no lift, adoption or hold record is read) and
+replaces the V1 hold; FACTORY records its refusals as research-only findings (they are statistical / visibility
+qualification, not execution hazards), QUALIFY keeps them blocking.
   F01 PV-F01V-1 P9 on the candidate lr-plan                    REFUSE -> SCIENTIFICALLY_UNSUPPORTED
   F03 F03-C4-V2 power floor n_pred >= n_min; permanent re-block   -> SCIENTIFICALLY_UNSUPPORTED
 F02 (rules/f02_screen.py, rule F02-MTA-1): no hold and no record. An F02 step is admitted only when its prepared plan stages a
@@ -30,7 +30,7 @@ Modes (P2A; a read-only decision surface, not consumed by lifecycle yet):
                              scientific findings. No verdict class is waived as a whole. Authorization, isolation/STOP/writer
                              lock, capability, resources, remediation ownership and baseline quality stay blocking; a
                              compound's missing scientific evaluator (contract.compound) is research-only.
-                             Generalization mission: the F01 visibility-authority hold (PV-F01V-1) and the F03 C4 statistical
+                             Generalization mission: the F01 visibility rule (PV-F01V-1) and the F03 C4 statistical
                              re-block (U123 / F03-C4-V2) are research qualification (evidence visibility, statistical tail
                              draws): FACTORY records them as findings. Any rule error or parameter failure blocks. A declared
                              `qualification_run` step is refused in FACTORY (it is research; use QUALIFY). A
@@ -85,14 +85,8 @@ FACTORY_RESEARCH_ONLY_CHECKS = {
 # whose hazard is evidential or statistical, not operational. F02 (traffic amplification vs guard ceilings) and F04 (unbounded
 # drain) are deliberately absent: they are family-specific hazards, not research qualification.
 FACTORY_RESEARCH_ONLY_STEP_CHECKS = {
-    ('AUTHORIZATION_REQUIRED', '.hold.F01', 'F01'): 'F01 visibility authority (PV-F01V-1) decides whether an outage is visible '
-                                                    'enough to qualify scientifically; FACTORY records the episode with no '
-                                                    'qualification claim and grades visibility as evidence confidence.',
     ('SCIENTIFICALLY_UNSUPPORTED', '.PV-F01V-1.plan', 'F01'): 'PV-F01V-1 screen input (research visibility rule).',
     ('SCIENTIFICALLY_UNSUPPORTED', '.PV-F01V-1.P9', 'F01'): 'PV-F01V-1 P9 visibility screen (research visibility rule).',
-    ('AUTHORIZATION_REQUIRED', '.hold.F03', 'F03'): 'F03 re-block U123 is one C4 statistical tail draw (investigation 49e6fc6e); '
-                                                    'it is a statistical qualification decision, not an execution hazard.',
-    ('SCIENTIFICALLY_UNSUPPORTED', '.hold', 'F03'): 'the V1 RE-BLOCKED state of F03 (U123, statistical).',
     ('SCIENTIFICALLY_UNSUPPORTED', '.F03-C4-V2.reblocked', 'F03'): 'F03-C4-V2 statistical re-block ledger.',
     ('SCIENTIFICALLY_UNSUPPORTED', '.F03-C4-V2.power', 'F03'): 'F03-C4-V2 power floor (statistical power).',
     ('SCIENTIFICALLY_UNSUPPORTED', '.F03-C4-V2.class_b', 'F03'): 'F03 registered acceptance block (scientific acceptance).',
@@ -134,28 +128,22 @@ def check_isolation(environment, writer_state):
     return c
 
 
-def held_lifts(approved_root=None):
-    """{family: problems} for every held family; [] = its V2 adoption (lift) record verifies."""
-    return {f: m.adoption(approved_root)[1] for f, m in HELD_RULES.items()}
-
-
-def check_held_family(step, lifts, store=None, family_inputs=None, approved_root=None, mode=None):
+def check_held_family(step, store=None, family_inputs=None, mode=None):
+    """The V2 rule of a family held in V1 (HELD_RULES), run directly: its own causes, never a hold or an adoption record."""
     f = step.get('family')
     m = HELD_RULES.get(f)
     if not m:
         return []
     sid = step['step_id']
-    if lifts.get(f):
-        return [_cause('AUTHORIZATION_REQUIRED', '%s.hold.%s' % (sid, f), '%s; adoption record: %s' % (m.HOLD_TEXT, '; '.join(lifts[f])))]
     fi = family_inputs or {}
     inp = fi.get(sid, fi.get(f))
     try:
-        return [_cause(c, chk, d) for c, chk, d in m.admission_causes(step, inp, store=store, approved_root=approved_root)]
+        return [_cause(c, chk, d) for c, chk, d in m.admission_causes(step, inp, store=store)]
     except Exception as e:   # noqa: BLE001 - a rule error never admits
         return [_cause('INADMISSIBLE', '%s.%s' % (sid, m.RULE_ID), '%s raised %s: %s (fail closed)' % (m.RULE_ID, type(e).__name__, e))]
 
 
-def check_family(step, environment, telemetry_ok, lifted=()):
+def check_family(step, environment, telemetry_ok):
     f = fam.FAMILIES.get(step['family'])
     if not f:
         return [_cause('CAPABILITY_MISSING', 'family', 'family %r is not registered' % step['family'])]
@@ -186,7 +174,7 @@ def check_family(step, environment, telemetry_ok, lifted=()):
     if f['v1']['state'] in ('NOT_QUALIFIED',) and not step.get('qualification_run'):
         c.append(_cause('SCIENTIFICALLY_UNSUPPORTED', step['step_id'] + '.qualification',
                         '%s has no qualified mechanism yet; only a declared qualification run may target it' % step['family']))
-    if f['v1']['state'] == 'RE-BLOCKED' and step['family'] not in lifted:
+    if f['v1']['state'] == 'RE-BLOCKED' and step['family'] not in HELD_RULES:   # a V2 rule replaces the V1 re-block
         c.append(_cause('SCIENTIFICALLY_UNSUPPORTED', step['step_id'] + '.hold', '%s: %s' % (step['family'], f['v1']['note'])))
     return c
 
@@ -241,7 +229,7 @@ def check_science(spec, contract):
 
 
 def admit(environment, profile_doc, spec, contract=None, writer_state=None, usage=None, host=None,
-          baseline=None, namespace_usage=None, approved_root=None, store=None, family_inputs=None, mode=None,
+          baseline=None, namespace_usage=None, store=None, family_inputs=None, mode=None,
           safety_policy_record=None, safety_store=None, launch=None):
     if mode is not None and mode not in MODES:
         raise ValueError('admission mode %r is not one of %s' % (mode, MODES))
@@ -259,11 +247,9 @@ def admit(environment, profile_doc, spec, contract=None, writer_state=None, usag
             causes.append(_cause('INADMISSIBLE', 'environment.sha256', 'spec binds another discovery record (re-discover and re-sign)'))
         causes += check_isolation(environment, writer_state)
         tel = telemetry_capabilities(environment)
-        lifts = held_lifts(approved_root) if any(s['family'] in HELD_RULES for s in spec['steps']) else {}
-        lifted = {f for f, p in lifts.items() if not p}
         for s in spec['steps']:
-            causes += check_family(s, environment, tel, lifted)
-            causes += check_held_family(s, lifts, store, family_inputs, approved_root, mode=mode)
+            causes += check_family(s, environment, tel)
+            causes += check_held_family(s, store, family_inputs, mode=mode)
             if s['family'] == 'F02':
                 fi = family_inputs or {}
                 causes += [_cause(c, chk, d) for c, chk, d in f02_screen.admission_causes(s, fi.get(s['step_id'], fi.get('F02')))]
@@ -393,7 +379,7 @@ def mode_decision(causes, verdict, mode, spec=None):
     return _project(causes, verdict, mode, spec, None)
 
 
-def _project(causes, verdict, mode, spec, safety, lifted=None):
+def _project(causes, verdict, mode, spec, safety):
     if mode not in MODES:
         raise ValueError('admission mode %r is not one of %s' % (mode, MODES))
     extra = []
@@ -414,11 +400,8 @@ def _project(causes, verdict, mode, spec, safety, lifted=None):
     for c in list(causes) + extra:
         cls, check = c.get('class'), c.get('check')
         basis = _research_only(cls, check, step_family) if mode == 'FACTORY' else None
-        lift_basis = (lifted or {}).get((cls, check)) if mode == 'FACTORY' else None
         if basis:
             findings.append(dict(c, category='RESEARCH_ONLY', blocking=False, basis=basis))
-        elif lift_basis:
-            findings.append(dict(c, category='GOVERNED_LIFT', blocking=False, basis=lift_basis))
         else:
             blocking.append(dict(c, category=CATEGORIES.get(cls, 'UNCLASSIFIED'), blocking=True))
     if any(b['category'] == 'UNCLASSIFIED' for b in blocking):
