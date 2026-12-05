@@ -1,9 +1,10 @@
 // Provenance chips: one vocabulary, one look, in every perspective.
 //
-//   LIVE DATA  the server states data_state LIVE for the data on screen. No
-//              server path emits it today; the chip exists so prospective
-//              live data is labelled the same way. It is never derived here
-//              and never shown for replayed data.
+//   LIVE DATA  the server states data_state LIVE for the data on screen:
+//              only the live remediation routes (approvals, live episode),
+//              read from the connector on the server's host and verified
+//              there. It is never derived here and never shown for replayed
+//              data.
 //   REPLAY     a sealed record replayed after sealing (not live).
 //   SYNTHETIC  labelled synthetic test data.
 //   TEST       the offline demo build (VITE_ODYS_DEMO_AUTHORITY=TEST) over a
@@ -14,6 +15,7 @@
 //
 // A chip states what the served data (or the build) says; it never upgrades
 // a state.
+import { STATE_LIVE } from '../api/client'
 import catalog from '../data/fault-catalog.json'
 
 export type Provenance = 'LIVE_DATA' | 'REPLAY' | 'SYNTHETIC' | 'TEST' | 'QUALIFIED' | 'NOT_QUALIFIED'
@@ -49,11 +51,9 @@ export function ProvChip({ kind, title, testId, label }: { kind: Provenance; tit
  * server says LIVE, REPLAY for REPLAY or SHADOW over replayed input,
  * SYNTHETIC for synthetic data; anything else has no provenance chip. */
 export function provenanceOf(state: string | undefined | null): Provenance | null {
-  // The one place a served LIVE state is read (the lint rule reserves the
-  // literal): v1 servers never emit it, so this chip cannot appear today; a
-  // replayed record is REPLAY whatever else it says.
-  // eslint-disable-next-line no-restricted-syntax
-  if (state === 'LIVE') return 'LIVE_DATA'
+  // LIVE only when the server says so (it does only on the live remediation
+  // routes); a replayed record is REPLAY whatever else it says.
+  if (state === STATE_LIVE) return 'LIVE_DATA'
   if (state === 'REPLAY') return 'REPLAY'
   if (state === 'SYNTHETIC') return 'SYNTHETIC'
   return null

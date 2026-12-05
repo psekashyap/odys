@@ -41,7 +41,7 @@ export const BRAIN_CAPABILITIES: CapabilitySpec[] = [
   { ...b('decisions', 'Candidate decisions', 'odys.decision.v1', 'incidents + hypotheses; frozen by decision_sha256'), servedBy: 'ODYS Replay · Investigation (sealed decisions, odys.decision.v2)' },
   { ...b('policy-evaluations', 'Policy evaluation', 'odys.policy.evaluation.v1', 'candidate decisions + policy rules'), servedBy: 'ODYS Replay · Governance (odys.governance.verdict.v1)' },
   { ...b('safety-budgets', 'Safety budgets', 'odys.safety.budget.v1', 'blast-radius limits per scope'), servedBy: 'ODYS Replay · Governance (token buckets, blast radius, cooldowns; odys.governance.verdict.v1)' },
-  b('approvals', 'Human approvals', 'odys.approval.v1', 'frozen decisions; operator-owned', 'Operator approval workflow'),
+  { ...b('approvals', 'Human approvals', 'odys.approval.v1', 'frozen decisions; operator-owned', 'Operator approval workflow'), servedBy: 'Brain · Live remediation · Pending approvals (odys.remediation-approval.v1 bound to the decision hash, LIVE)' },
   { ...b('recovery-evaluations', 'Recovery evaluation', 'odys.recovery.evaluation.v1', 'observed recovery refs after an approved action'), servedBy: 'Evaluator · Decision evaluations (recovered, brain_credited_for_recovery)' },
 ]
 

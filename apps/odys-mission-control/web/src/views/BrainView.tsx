@@ -6,6 +6,7 @@ import FutureContracts from '../components/FutureContracts'
 import { LiveObservations, LiveOperations, OdysDecisions, OdysRefusals, OdysReplays } from '../components/Odys'
 import { Loading, Panel } from '../components/DataState'
 import RecordNavigator, { type Column } from '../components/RecordNavigator'
+import { Approvals, LiveEpisode } from '../components/Remediation'
 import { BRAIN_CAPABILITIES } from '../contracts'
 import { ms, pct, tplus } from '../lib/format'
 import { stepIndex } from '../lib/health'
@@ -88,6 +89,18 @@ export default function BrainView() {
         <OdysRefusals scope={scope} />
         <LiveObservations scope={scope} />
         <LiveOperations scope={scope} />
+      </section>
+
+      <section className="odys-section" aria-label="Live remediation">
+        <div className="section-head">
+          <h2>Live remediation</h2>
+          <p>
+            The remediation connector on this host, verified by the server when the view refreshes. LOW actions run automatically within the policy&apos;s
+            caps; HIGH actions wait for an approval bound to their decision hash.
+          </p>
+        </div>
+        <Approvals scope={scope} />
+        <LiveEpisode scope={scope} />
       </section>
 
       <Capabilities />

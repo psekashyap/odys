@@ -8,6 +8,7 @@ import { IconSeal } from '../components/Icons'
 import { CasePanel, DQPanel, ExportProvenance, MetricsPanel, Q01Panel } from '../components/Science'
 import { DecisionEvaluations, ScienceRecords } from '../components/Odys'
 import { PostSealVerdicts } from '../components/PostSeal'
+import { Scorecards } from '../components/Remediation'
 import { SequenceEvalScope, sequenceEvalVersion } from '../components/SequenceEvalScope'
 import { EVALUATION_CAPABILITIES, future } from '../contracts'
 import { ServedBy } from '../components/FutureContracts'
@@ -198,6 +199,7 @@ function EvaluatorStudio({ episode, truth, truthState }: { episode: string | nul
 
       <DecisionEvaluations enabled />
       <ScienceRecords enabled />
+      <Scorecards enabled episode={episode} />
 
       <section className="cap-section" aria-label="Brain evaluation">
         <div className="section-head">

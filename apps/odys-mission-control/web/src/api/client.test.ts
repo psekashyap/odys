@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { ApiError, parseEnvelope } from './client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, decideApproval, parseEnvelope, STATE_LIVE } from './client'
 
 const src = { kind: 'SYNTHETIC_FIXTURE' }
 
@@ -22,7 +22,7 @@ describe('parseEnvelope (fail-closed)', () => {
     expect(un).toMatchObject({ state: 'UNAVAILABLE', reason: 'X' })
   })
   it.each([
-    ['reserved LIVE state', { api_version: 'odys.api.v1', state: 'LI' + 'VE', source: src, data: {} }],
+    ['LIVE outside the live remediation routes', { api_version: 'odys.api.v1', state: STATE_LIVE, source: { kind: 'LIVE_JOURNAL' }, data: {} }],
     ['unknown state', { api_version: 'odys.api.v1', state: 'MAYBE', source: src, data: {} }],
     ['wrong api version', { api_version: 'odys.api.v0', state: 'REPLAY', source: src, data: {} }],
     ['data state without data', { api_version: 'odys.api.v1', state: 'REPLAY', source: src, data: null }],
@@ -45,9 +45,8 @@ describe('the one data-bearing LIVE_NOT_VERIFIED answer (odys-live-v1)', () => {
   it('is refused on any other route or with any other reason', () => {
     expect(() => parseEnvelope('/api/v1/brain/odys/decisions', live)).toThrow(ApiError)
     expect(() => parseEnvelope('/api/v1/brain/odys/live', { ...live, reason_code: 'NO_LEGITIMATE_LIVE_CHECK' })).toThrow(ApiError)
-    // A served LIVE state must be refused: the reserved literal appears here only to prove that refusal.
-    // eslint-disable-next-line no-restricted-syntax
-    expect(() => parseEnvelope('/api/v1/brain/odys/live', { ...live, state: 'LIVE' })).toThrow(ApiError)
+    // records that state they are live are never served as LIVE
+    expect(() => parseEnvelope('/api/v1/brain/odys/live', { ...live, state: STATE_LIVE })).toThrow(ApiError)
   })
 })
 
@@ -63,8 +62,58 @@ describe('the data-bearing LIVE_NOT_VERIFIED answer of governed operations (odys
     expect(() => parseEnvelope('/api/v1/brain/odys/live', ops)).toThrow(ApiError)
     expect(() => parseEnvelope('/api/v1/brain/odys/governance', ops)).toThrow(ApiError)
     expect(() => parseEnvelope('/api/v1/brain/odys/live-operations', { ...ops, reason_code: 'LIVE_AS_STATED_BY_THE_RECORDS' })).toThrow(ApiError)
-    // A served LIVE state must be refused: the reserved literal appears here only to prove that refusal.
-    // eslint-disable-next-line no-restricted-syntax
-    expect(() => parseEnvelope('/api/v1/brain/odys/live-operations', { ...ops, state: 'LIVE' })).toThrow(ApiError)
+    expect(() => parseEnvelope('/api/v1/brain/odys/live-operations', { ...ops, state: STATE_LIVE })).toThrow(ApiError)
+  })
+})
+
+describe('the LIVE answers of the live remediation routes', () => {
+  const journal = { kind: 'LIVE_JOURNAL', schema: 'odys.remediation-approvals.v1', sha256: 'a'.repeat(64) }
+  const live = { api_version: 'odys.api.v1', state: STATE_LIVE, source: journal, data: { pending: [] } }
+  it('are accepted only on the approvals and live-episode routes, from the verified journal source', () => {
+    expect(parseEnvelope('/api/v1/brain/odys/approvals', live).state).toBe(STATE_LIVE)
+    expect(parseEnvelope('/api/v1/brain/odys/live-episode?episode=ep1', live).state).toBe(STATE_LIVE)
+  })
+  it.each([
+    ['another route', '/api/v1/brain/odys/decisions', live],
+    ['a route that only starts like one', '/api/v1/brain/odys/approvals-x', live],
+    ['another source kind', '/api/v1/brain/odys/approvals', { ...live, source: { kind: 'COMMITTED_RECORD' } }],
+    ['no source', '/api/v1/brain/odys/approvals', { ...live, source: undefined }],
+    ['no data', '/api/v1/brain/odys/live-episode', { ...live, data: null }],
+  ])('are refused on %s', (_name, route, raw) => {
+    expect(() => parseEnvelope(route, raw)).toThrow(ApiError)
+  })
+})
+
+describe('decideApproval', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const hash = 'b'.repeat(64)
+  const recorded = {
+    api_version: 'odys.api.v1',
+    state: STATE_LIVE,
+    source: { kind: 'LIVE_JOURNAL' },
+    data: { decision_hash: hash, verdict: 'APPROVED', approver_kind: 'mission_control_session' },
+  }
+  it('posts a same-origin JSON body to the route of exactly that decision hash', async () => {
+    const f = vi.fn(async () => ({ ok: true, status: 200, json: async () => recorded }))
+    vi.stubGlobal('fetch', f)
+    const d = await decideApproval(hash, 'approve', '  checked  ')
+    expect(d.verdict).toBe('APPROVED')
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe(`/api/v1/brain/odys/approvals/${hash}/approve`)
+    expect(init.method).toBe('POST')
+    expect(init.credentials).toBe('same-origin')
+    expect((init.headers as Record<string, string>)['Content-Type']).toBe('application/json')
+    expect(init.body).toBe(JSON.stringify({ reason: 'checked' }))
+  })
+  it('refuses a malformed hash without a request, and passes the server refusal on', async () => {
+    const f = vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ api_version: 'odys.api.v1', error: 'already_decided' }) }))
+    vi.stubGlobal('fetch', f)
+    await expect(decideApproval('nope', 'deny', '')).rejects.toMatchObject({ code: 'bad_decision_hash' })
+    expect(f).not.toHaveBeenCalled()
+    await expect(decideApproval(hash, 'deny', '')).rejects.toMatchObject({ status: 409, code: 'already_decided' })
+  })
+  it('refuses an answer for another decision hash', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ...recorded, data: { decision_hash: 'c'.repeat(64) } }) })))
+    await expect(decideApproval(hash, 'approve', '')).rejects.toMatchObject({ code: 'decision_not_recorded' })
   })
 })

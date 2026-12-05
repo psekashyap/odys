@@ -12,7 +12,10 @@ export default tseslint.config(
     plugins: { 'react-hooks': reactHooks },
     rules: {
       ...reactHooks.configs.recommended.rules,
-      'no-restricted-syntax': ['error', { selector: "Literal[value='LIVE']", message: 'LIVE is reserved: no verified live producer exists in v1.' }],
+      'no-restricted-syntax': [
+        'error',
+        { selector: "Literal[value='LIVE']", message: 'LIVE is served only by the verified live remediation routes: use STATE_LIVE from src/api/client.ts.' },
+      ],
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
     },
   },

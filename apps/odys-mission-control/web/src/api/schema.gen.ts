@@ -379,6 +379,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/brain/odys/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description odys.remediation-approvals.v1. The approval requests of HIGH remediation actions (ops/factory/v2/connector/approvals.py, one directory per decision hash) that are open (unexpired, undecided; oldest first), and the latest decided rounds (newest first, at most 50) whose decision binds the request it answers. LIVE, read when the request arrives. `writable` says whether this server may record a decision. UNAVAILABLE NOT_CONFIGURED without --approvals. */
+        get: operations["getODYSApprovals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/brain/odys/approvals/{hash}/{verdict}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Approves or denies the open request of one decision hash. The record is the connector's own odys.remediation-approval.v1 (approver_kind mission_control_session, approver the OS account the server runs as), bound to the request it answers and expiring at the action's TTL; it is written once. Same origin and a JSON body only; writable only on a loopback server without --external-origin, never in release mode. The connector checks the record like any other approval and uses it for at most one execution. */
+        post: operations["decideODYSApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/brain/odys/live-episode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description odys.remediation-live.v1. The remediation connector's answered requests (newest first, at most 100), optionally of one episode, from its hash-chained journal (AUDIT.jsonl), verified entry by entry when the request arrives, with the configured mode and the count of open approvals. LIVE; UNAVAILABLE LIVE_JOURNAL_DOES_NOT_VERIFY when the chain does not verify; UNAVAILABLE NOT_CONFIGURED without --connector-state or --approvals. */
+        get: operations["getODYSLiveEpisode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/session": {
         parameters: {
             query?: never;
@@ -674,10 +725,10 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        State: "REPLAY" | "SYNTHETIC" | "SHADOW" | "LIVE_NOT_VERIFIED" | "UNAVAILABLE" | "NOT_IMPLEMENTED";
+        State: "REPLAY" | "SYNTHETIC" | "SHADOW" | "LIVE" | "LIVE_NOT_VERIFIED" | "UNAVAILABLE" | "NOT_IMPLEMENTED";
         Source: {
             /** @enum {string} */
-            kind: "SEALED_ARCHIVE" | "COMMITTED_RECORD" | "SEALED_RECORD" | "SYNTHETIC_FIXTURE" | "DERIVED" | "NONE";
+            kind: "SEALED_ARCHIVE" | "COMMITTED_RECORD" | "SEALED_RECORD" | "SYNTHETIC_FIXTURE" | "DERIVED" | "LIVE_JOURNAL" | "NONE";
             schema?: string;
             sha256?: string;
             derivation?: string;
@@ -686,7 +737,7 @@ export interface components {
             /** @constant */
             api_version: "odys.api.v1";
             /** @enum {string} */
-            error: "not_found" | "bad_param" | "bad_request" | "unauthorized" | "forbidden" | "method_not_allowed";
+            error: "not_found" | "bad_param" | "bad_request" | "unauthorized" | "forbidden" | "method_not_allowed" | "not_configured" | "approvals_read_only" | "forbidden_origin" | "unsupported_media_type" | "not_pending" | "already_decided" | "request_expired" | "not_recorded";
         };
         /** @description Server metadata. The evaluator server omits bundle_id and bundle_kind until the caller is signed in; the synthetic label is always present so a synthetic deployment is labelled even on the sign-in page. */
         Meta: {
@@ -2266,6 +2317,102 @@ export interface components {
                 code: string;
             }[];
         };
+        EnvODYSApprovals: {
+            /** @constant */
+            api_version: "odys.api.v1";
+            /** @constant */
+            state: "LIVE";
+            source: components["schemas"]["Source"];
+            data: components["schemas"]["ODYSApprovalSet"];
+        } | components["schemas"]["EnvValueFree"];
+        EnvODYSApprovalDecision: {
+            /** @constant */
+            api_version: "odys.api.v1";
+            /** @constant */
+            state: "LIVE";
+            source: components["schemas"]["Source"];
+            data: components["schemas"]["ODYSApprovalDecision"];
+        };
+        ODYSApprovalSet: {
+            pending: components["schemas"]["ODYSApprovalRequest"][];
+            decided: components["schemas"]["ODYSApprovalDecision"][];
+            /** @description who a decision made here is recorded as (the OS account of the server) */
+            approver: string;
+            writable: boolean;
+        };
+        ODYSApprovalRequest: {
+            decision_hash: string;
+            round: number;
+            requested_at: string;
+            expires_at: string;
+            ttl_s: number;
+            decision_id: string;
+            episode: string;
+            incident: string;
+            action: {
+                type: string;
+                /** @description canonical JSON text */
+                params: string;
+            };
+            target: string;
+            tier: string;
+            summary: string;
+            request_sha256: string;
+        };
+        ODYSApprovalDecision: {
+            decision_hash: string;
+            round: number;
+            /** @enum {string} */
+            verdict: "APPROVED" | "DENIED";
+            approver: string;
+            /** @enum {string} */
+            approver_kind: "local_user" | "mission_control_session" | "campaign_configuration";
+            decided_at: string;
+            expires_at: string;
+            request_sha256: string;
+            reason: string;
+            sha256: string;
+            summary: string;
+        };
+        EnvODYSLiveEpisode: {
+            /** @constant */
+            api_version: "odys.api.v1";
+            /** @constant */
+            state: "LIVE";
+            source: components["schemas"]["Source"];
+            data: components["schemas"]["ODYSLiveRemediationSet"];
+        } | components["schemas"]["EnvValueFree"];
+        ODYSLiveRemediationSet: {
+            journal: {
+                configured: boolean;
+                entries: number;
+                head: string;
+            };
+            /** @description the configured mode of the latest answer (AUTO_RECOVER or OBSERVE); empty before the first one */
+            mode: string;
+            episode: string;
+            decisions: components["schemas"]["ODYSLiveRemediationDecision"][];
+            pending_approvals: number;
+        };
+        ODYSLiveRemediationDecision: {
+            decision_id: string;
+            episode: string;
+            incident: string;
+            action: string;
+            target: string;
+            requested_mode: string;
+            effective_mode: string;
+            status: string;
+            final_outcome: string;
+            tier: string;
+            decision_hash: string;
+            executed: boolean;
+            execution_ok: boolean;
+            reasons: string[];
+            received_at: string;
+            answered_at: string;
+            audit_seq: number;
+        };
         EnvODYSLiveOperations: {
             /** @constant */
             api_version: "odys.api.v1";
@@ -3169,6 +3316,123 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnvODYSLiveOperations"];
+                };
+            };
+        };
+    };
+    getODYSApprovals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description approvals */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvODYSApprovals"];
+                };
+            };
+        };
+    };
+    decideODYSApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hash: string;
+                verdict: "approve" | "deny";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description the decision recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvODYSApprovalDecision"];
+                };
+            };
+            400: components["responses"]["Error"];
+            /** @description approvals_read_only or forbidden_origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_pending or not_configured */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description already_decided or request_expired */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description unsupported_media_type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_recorded */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getODYSLiveEpisode: {
+        parameters: {
+            query?: {
+                episode?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description live remediation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvODYSLiveEpisode"];
                 };
             };
         };
