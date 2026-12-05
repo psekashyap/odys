@@ -801,24 +801,16 @@ def _v1_inputs(mi):
     return out
 
 
-def governance_problems(contract, policy, proposal=None, adopted_proposal_sha256=None, ledger=None):
-    """Why a contract may not be FROZEN (review M-6): the science policy must be the pinned one, ADOPTED, decided before freeze_at;
-    the governing proposal (V2-SC-1 r6) must be recorded and be the proposal the adoption record adopted
-    (adopted_proposal_sha256, from the GO record); the measurement seal must precede the freeze. [] = may be FROZEN."""
+def governance_problems(contract, policy, ledger=None):
+    """Why a contract may not be FROZEN: the science policy must be the one the contract pins by sha, the pooled Gate-A evidence must
+    meet the coverage rule (D-STAT-4), the measurement seal must precede the freeze, and the attempts must verify against the
+    production ledger (D-STAT-3). No policy adoption or GO record is read (Rule 4: an operator approval record). [] = may be FROZEN."""
     from . import acceptance as acc
     why = []
     pin = contract['acceptance']['tolerances']['policy_sha256']
     if (policy or {}).get('content_sha256') != pin:
         why.append('the science policy %s is not the pinned %s' % ((policy or {}).get('content_sha256'), pin))
-    ad = (policy or {}).get('adoption') or {}
     fz = acc._t(contract['freeze_at'])
-    if (policy or {}).get('status') != 'ADOPTED' or acc._t(ad.get('decided_at')) is None or acc._t(ad.get('decided_at')) >= fz:
-        why.append('the science policy is %s (adoption decided_at %s): FROZEN needs ADOPTED with decided_at < freeze_at %s' % (
-            (policy or {}).get('status'), ad.get('decided_at'), contract['freeze_at']))
-    if not proposal or not proposal.get('sha256'):
-        why.append('the governing proposal (V2-SC-1 r6) sha256 is not recorded')
-    elif proposal.get('sha256') != adopted_proposal_sha256:
-        why.append('the governing proposal sha %s is not the adopted r6 sha %s' % (proposal.get('sha256'), adopted_proposal_sha256))
     if not ((contract.get('provenance') or {}).get('gate_a_coverage') or {}).get('meets'):
         why.append('D-STAT-4: the pooled Gate-A evidence is below the FROZEN coverage rule (provenance.gate_a_coverage)')
     ms = contract.get('measurement_seal') or {}
@@ -835,8 +827,7 @@ def governance_problems(contract, policy, proposal=None, adopted_proposal_sha256
 
 
 def build_v2(environment, profile, steps, measured_inputs, safety, acceptance_rec, records, tolerances_path, contract_id,
-             policy=None, executor_ref=None, lifecycle_by=None, targets=None, proposal=None, adopted_proposal_sha256=None,
-             ledger=None):
+             policy=None, executor_ref=None, lifecycle_by=None, targets=None, proposal=None, ledger=None):
     """odys.factory.v2.experiment-contract.v2 for ONE single-family experiment from a COMPILED acceptance record.
 
     records: {world_profile, world_measurement, fault_requirements, derivation_input, science_policy} (the stamped I1/I2/I3 records).
@@ -964,7 +955,7 @@ def build_v2(environment, profile, steps, measured_inputs, safety, acceptance_re
     rec.update({
         'schema': SCHEMA_V2, 'contract_id': contract_id, 'status': 'DRAFT', 'effective': False,
         'adoption': ('governing proposal %s sha256 %s; science policy %s sha256 %s status %s, adoption %s; acceptance intent %s. FROZEN only '
-                     'with an ADOPTED policy decided before freeze_at (governance_problems); effective only through the operator authority, '
+                     'when governance_problems is empty (no adoption record is read); effective only through the operator authority, '
                      'never automatically' % ((proposal or {}).get('id', 'V2-SC-1 r6 (not supplied)'), (proposal or {}).get('sha256'),
                                               pol_rec['policy_id'], pol_rec['content_sha256'], pol_rec['status'],
                                               json.dumps(pol_rec.get('adoption'), sort_keys=True), acceptance_rec.get('intent'))),
@@ -1011,18 +1002,18 @@ def build_v2(environment, profile, steps, measured_inputs, safety, acceptance_re
     if problems:
         raise ContractError('experiment-contract.v2 does not validate: %s' % '; '.join(problems[:20]))
     if executor_ref:
-        rec = attach_executor(rec, executor_ref, pol_rec, proposal, acceptance_rec.get('intent'), adopted_proposal_sha256, ledger)
+        rec = attach_executor(rec, executor_ref, pol_rec, intent=acceptance_rec.get('intent'), ledger=ledger)
     return rec
 
 
-def attach_executor(contract, executor_ref, policy=None, proposal=None, intent=None, adopted_proposal_sha256=None, ledger=None):
+def attach_executor(contract, executor_ref, policy=None, intent=None, ledger=None):
     """Attach the I5 executor-config reference (scientific_sha256 unchanged). The contract becomes FROZEN only when the acceptance was
-    compiled with intent FROZEN and governance_problems() is empty (an ADOPTED policy decided before freeze_at, the governing
-    proposal recorded); otherwise it stays DRAFT with the executor attached."""
+    compiled with intent FROZEN and governance_problems() is empty (the pinned policy, the Gate-A coverage, the measurement seal
+    before the freeze, the production attempt ledger); otherwise it stays DRAFT with the executor attached."""
     from .iface import contract as ic
     rec = {k: v for k, v in contract.items() if k != 'content_sha256'}
     rec['executor'] = executor_ref
-    why = governance_problems(contract, policy, proposal, adopted_proposal_sha256, ledger)
+    why = governance_problems(contract, policy, ledger)
     if intent != 'FROZEN':
         why.append('the acceptance was compiled with intent %s (FROZEN needs intent FROZEN)' % intent)
     rec['status'] = 'DRAFT' if why else 'FROZEN'
