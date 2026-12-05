@@ -17,7 +17,7 @@ REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..'))
 
 from v2 import build_manifest as bm, common, lab_env  # noqa: E402
 
-V5 = common.sha256_file(os.path.join(REPO, bm.GUARD_PY))       # the shipped guard (the compiled GuardV5SHA256)
+V5 = common.sha256_file(os.path.join(REPO, bm.GUARD_PY))       # the shipped guard (measured, never pinned in source)
 RUNNER = common.sha256_file(os.path.join(REPO, bm.RUNNER_PY))
 DIGEST = 'sha256:' + 'd' * 64
 REVISION = 'f' * 40

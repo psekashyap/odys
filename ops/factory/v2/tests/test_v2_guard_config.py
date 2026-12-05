@@ -76,7 +76,7 @@ class GuardConfigTests(unittest.TestCase):
                                        'effective_configuration': 'DERIVED', 'actual_execution': 'NOT_EXECUTION_VERIFIED'})
         self.assertEqual(b['thresholds'], dict(TEMPLATE, wall_clock_s=3599))
         self.assertEqual((b['interval_s'], b['consecutive']), (15, 2))
-        self.assertEqual(b['enforced_by']['guard_pin_sha256'], bm.compiled_guard_pin())
+        self.assertEqual(b['enforced_by']['guard_pin_sha256'], bm.checkout_guard_sha())
         self.assertEqual(b['template_conflicts'], [])
         self.assertTrue(common.verify_stamp(b))
         self.assertEqual(self.derive(stage='gate_a', step='V2-F06-S000001-GATE-A')['thresholds']['wall_clock_s'], 4196)

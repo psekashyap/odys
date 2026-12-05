@@ -101,8 +101,7 @@ def elf_goarch(data):
 
 
 def parse_guardbridge(src):
-    """(GuardV5SHA256 or None, Ceilings) from guardbridge.go source text. Exactly one Ceilings block, exact key set."""
-    pins = re.findall(r'^const GuardV5SHA256 = "([0-9a-f]{64})"\s*$', src, re.M)
+    """Ceilings from guardbridge.go source text. Exactly one Ceilings block, exact key set."""
     blocks = re.findall(r'^var Ceilings = map\[string\]float64\{\n(.*?)\n\}\s*$', src, re.M | re.S)
     if len(blocks) != 1:
         raise BuildRefused('guardbridge.go: expected exactly one `var Ceilings = map[string]float64{...}` block, found %d' % len(blocks))
@@ -117,7 +116,7 @@ def parse_guardbridge(src):
         ceil[m.group(1)] = float(m.group(2))
     if set(ceil) != set(CEILING_KEYS):
         raise BuildRefused('guardbridge.go Ceilings keys %s != expected %s' % (sorted(ceil), sorted(CEILING_KEYS)))
-    return (pins[0] if len(pins) == 1 else None), ceil
+    return ceil
 
 
 def parse_guard_rules(src):
@@ -165,24 +164,22 @@ def _read(repo, rel):
     return b
 
 
-def compiled_guard_pin(repo=REPO):
-    """The guard the executables of this checkout accept: guardbridge.GuardV5SHA256 (None when the source names none)."""
-    return parse_guardbridge(_read(repo, GUARDBRIDGE_GO).decode())[0]
+def checkout_guard_sha(repo=REPO):
+    """The measured sha256 of the guard of this checkout (GUARD_PY). The guard is measured and recorded, never pinned in
+    source: guardbridge.Evaluate takes the measured sha256 of the guard that ran."""
+    return sha_bytes(_read(repo, GUARD_PY))
 
 
 def guard_identity(repo=REPO):
     """The guard identities of the checkout: compiled limits parsed from guardbridge.go, the guard/runner/barrier files and
     every stage tool with its content hash."""
     gb = _read(repo, GUARDBRIDGE_GO).decode()
-    pin, compiled = parse_guardbridge(gb)
+    compiled = parse_guardbridge(gb)
     rules = parse_guard_rules(gb)
     tools = {}
     for name, rel in sorted(parse_tools(_read(repo, TOOLCHAIN_GO).decode()).items()):
         tools[name] = {'source': rel, 'sha256': sha_bytes(_read(repo, rel))}
     guard_sha = sha_bytes(_read(repo, GUARD_PY))
-    if pin is not None and pin != guard_sha:
-        raise BuildRefused('%s hashes %s but guardbridge.GuardV5SHA256 is %s: the executables would refuse this guard'
-                           % (GUARD_PY, guard_sha[:12], pin[:12]))
     return tools, {'guard_source': GUARD_PY, 'guard_source_sha256': guard_sha, 'pin_sha256': guard_sha,
                    'runner_source': RUNNER_PY, 'runner_sha256': sha_bytes(_read(repo, RUNNER_PY)),
                    'barrier_source': BARRIER_PY, 'barrier_sha256': sha_bytes(_read(repo, BARRIER_PY)),

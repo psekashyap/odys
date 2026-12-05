@@ -153,11 +153,11 @@ class LaunchPrepTests(unittest.TestCase):
         v4 = os.path.join(bf.REPO, GUARD_V4_PY)
         self.assertEqual(common.sha256_file(v4), V4)
         self.refused(self.prep(tool_sources=dict(TOOLS, guard=v4)), 'trusted pin')
-        # defense in depth: even under a VERIFIED binding, a build manifest naming another guard than the one the executables
-        # accept (the compiled guardbridge.GuardV5SHA256) is refused before staging
-        with mock.patch.object(bm, 'compiled_guard_pin', return_value=V4):
+        # defense in depth: even under a VERIFIED binding, a build manifest naming another guard than the measured guard of
+        # this checkout is refused before staging
+        with mock.patch.object(bm, 'checkout_guard_sha', return_value=V4):
             plan = self.prep()
-        self.refused(plan, 'is not the guard the executables accept')
+        self.refused(plan, 'is not the guard of this checkout')
 
     def test_unusable_policy(self):
         self.refused(self.prep(policy=None), 'no safety policy supplied')

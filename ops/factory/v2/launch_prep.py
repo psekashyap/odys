@@ -186,12 +186,12 @@ def prepare(spec, environment, release, policy, policy_store, stage, namespace, 
     cand = common.read_json(release['manifest_path'])
     g = cand['guard']
     try:
-        compiled = build_manifest.compiled_guard_pin()
+        measured = build_manifest.checkout_guard_sha()
     except build_manifest.BuildRefused as e:
-        return _refused(['the compiled guard pin is unreadable: %s' % e], binding=binding)
-    if (g.get('pin_sha256'), g.get('guard_source')) != (compiled, build_manifest.GUARD_PY):
-        return _refused(['the build guard %s (%s) is not the guard the executables accept %s (%s)' % (
-            str(g.get('pin_sha256'))[:12], g.get('guard_source'), str(compiled)[:12], build_manifest.GUARD_PY)], binding=binding)
+        return _refused(['the guard of this checkout is unreadable: %s' % e], binding=binding)
+    if (g.get('pin_sha256'), g.get('guard_source')) != (measured, build_manifest.GUARD_PY):
+        return _refused(['the build guard %s (%s) is not the guard of this checkout %s (%s)' % (
+            str(g.get('pin_sha256'))[:12], g.get('guard_source'), str(measured)[:12], build_manifest.GUARD_PY)], binding=binding)
     exp_spec = experiment if isinstance(experiment, dict) else None
     if experiment is not None and exp_spec is None:
         return _refused(['experiment must be a dict'], binding=binding)
