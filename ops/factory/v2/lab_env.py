@@ -53,7 +53,7 @@ KIND_CONFIG_SRC = 'ops/factory/env/kind-arena-day9.yaml'
 OBSERVABILITY_DIR = 'infra/arena-observability'
 OBSERVABILITY_NS = 'arena-observability'
 OFFLINE_DOCKERFILE = 'ops/factory/scripts/Dockerfile.arena-runtime.offline'
-MODCACHE_MANIFEST = 'tools/day9/release/MODCACHE-MANIFEST.sha256'
+MODCACHE_MANIFEST = 'tools/build/MODCACHE-MANIFEST.sha256'
 RUNTIME_REPOSITORY = 'localhost/arena-runtime'
 NAME_RE = re.compile(r'^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$')
 DIGEST_RE = re.compile(r'^sha256:[0-9a-f]{64}$')
@@ -616,7 +616,7 @@ def image_build(gomod, sh=None, repo=REPO, tag=None):
     rev = rev.strip()
     if rc != 0 or not re.match(r'^[0-9a-f]{40}$', rev):
         raise LabRefused('cannot read HEAD')
-    rc, out, err = sh(['bash', os.path.join(repo, 'tools/day9/release/modcache.sh'), 'verify', gomod], timeout_s=600)
+    rc, out, err = sh(['bash', os.path.join(repo, 'tools/build/modcache.sh'), 'verify', gomod], timeout_s=600)
     if rc != 0:
         raise LabRefused('module cache not verified: %s %s' % (out.strip(), err.strip()[:200]))
     tag = tag or '%s:%s' % (RUNTIME_REPOSITORY, rev[:12])

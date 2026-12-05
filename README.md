@@ -304,7 +304,7 @@ Three levels of evidence are kept apart in this repository:
 - **Live verification**: a real container runtime, cluster or lab. The local cluster lifecycle and the release builder
   have not been run live from this repository's current state ([LOCAL.md](docs/LOCAL.md#verification-still-to-do),
   [SAFETY.md](docs/SAFETY.md#what-the-release-check-verifies-about-its-inputs)).
-- **Release adoption**: a release built by `tools/day9/release/portable-check.sh`, accepted by
+- **Release adoption**: a release built by `tools/build/portable-check.sh`, accepted by
   `release_proof.py candidate`, its installed executables matched by `release_proof.verify`, and authorized by a
   human. A passing build or check is not an adoption. The release builder has not yet produced a release from a
   reviewed commit, so nothing built by it has been adopted.

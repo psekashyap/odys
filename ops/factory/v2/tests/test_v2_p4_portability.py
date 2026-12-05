@@ -379,7 +379,7 @@ class F06ActuatorTests(unittest.TestCase):
             if name != 'LAUNCH.json':
                 shutil.copyfile(src, os.path.join(run, 'inputs', name))
         self.assertEqual(L['receipts'][0]['source_path'], os.path.join(run, 'inputs', 'F-BAD-DEPLOY.json'))
-        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'day8eng/regress/cp-prep/tools/launch_v2.py'), out['launch_path']
+        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'tools/runner/launch_v2.py'), out['launch_path']
                             if 'launch_path' in out else os.path.join(self.d, 'run1-LAUNCH.json')], capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn('LAUNCH_V2_ADMITTED', p.stdout)

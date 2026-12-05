@@ -1,7 +1,7 @@
 """Focused offline tests for ops/factory/v2/release_proof.py (P3A). No build, no Docker, no cluster.
 
 The fixture is a portable-check work dir shaped like the output of
-PC_BINS="<V2 executables>" PC_KEEP_RELEASE=1 tools/day9/release/portable-check.sh:
+PC_BINS="<V2 executables>" PC_KEEP_RELEASE=1 tools/build/portable-check.sh:
 - a temporary git repo holding the REAL guardbridge.go / toolchain.go / guard_v5_def010.py / MODCACHE-MANIFEST bytes at
   a fixed commit date;
 - SYNTHETIC binary bytes and build info.
@@ -31,13 +31,13 @@ from v2 import common, release_proof as rp, safety_policy  # noqa: E402
 
 SOURCES = (rp.GUARDBRIDGE_GO, rp.TOOLCHAIN_GO, rp.GUARD_PY, rp.RUNNER_PY, rp.BARRIER_PY, rp.MODCACHE_MANIFEST,
            rp.PORTABLE_CHECK, rp.GO_TEST_PIN, rp.GO_SELECTION_PY, rp.TEST_MANIFEST, rp.GO_SUM, 'tools/check/fast_check.py',
-           'day8eng/regress/cp-prep/tools/export_prom_v3.py', 'day8eng/regress/cp-prep/tools/qual_driver_l1a3.py',
-           'day8eng/def026/qual_driver_v5.py', 'day8eng/kafka/qual_driver_v6_kafka.py', 'day8eng/def010/qual_driver_v6_def010.py',
-           'day8eng/regress/cp-prep/tools/launch_v2.py')
+           'tools/runner/export_prom_v3.py', 'tools/runner/qual_driver_l1a3.py',
+           'tools/drivers/qual_driver_v5.py', 'tools/drivers/qual_driver_v6_kafka.py', 'tools/drivers/qual_driver_v6_def010.py',
+           'tools/runner/launch_v2.py')
 IMAGE = 'golang@sha256:3d699e4d15d0f8f13c9195c0632a16702b8cbdece2955af1c23b37ae5d55a253'
 V5 = '4e42f9c691fbc1971974cdbb119fa421f5d849885156402256fe39d9a1a30d69'   # guard v5 (literal: the release-pin tests bind it)
 V4 = 'bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102'   # superseded guard v4 (kept in the tree, refused)
-GUARD_V4_PY = 'day8eng/c4-commander/guard_v4_def010.py'
+GUARD_V4_PY = 'tools/guard/guard_v4_def010.py'
 # a v5-pinned profile for compatibility checks (candidate_policy pins the shipped guard; the r3 profile keeps v4)
 V5_POLICY = safety_policy.candidate_policy({'cluster': {'uid': 'u-fixture', 'kubernetes_version': 'v1.34.0', 'node_count': 3},
                                             'context': 'kind-fixture'}, {'mem_total_gib': 64})
@@ -253,7 +253,7 @@ class ReleaseProofTests(unittest.TestCase):
     def test_real_source_guard_identities(self):
         pin, ceil = rp.parse_guardbridge(open(os.path.join(REPO, rp.GUARDBRIDGE_GO)).read())
         self.assertEqual((pin, rp.GUARD_V5_SHA256, safety_policy.GUARD_PIN), (V5, V5, V5))
-        self.assertEqual((rp.GUARD_PY, common.sha256_file(os.path.join(REPO, rp.GUARD_PY))), ('day8eng/c4-commander/guard_v5_def010.py', V5))
+        self.assertEqual((rp.GUARD_PY, common.sha256_file(os.path.join(REPO, rp.GUARD_PY))), ('tools/guard/guard_v5_def010.py', V5))
         # v4 stays in the tree for reproducibility (the v5 derivation input) and is the r3 profile's historical pin only
         self.assertEqual((common.sha256_file(os.path.join(REPO, GUARD_V4_PY)), safety_policy.R3_GUARD_PIN), (V4, V4))
         self.assertEqual(safety_policy.current_environment_policy()['limits']['guard']['pin_sha256']['value'], V4)
@@ -273,8 +273,8 @@ class ReleaseProofTests(unittest.TestCase):
         self.assertEqual((rec['status'], rec['approval']), ('CANDIDATE', None))
         self.assertEqual(rec['source'], {'revision': self.fx.rev, 'tree': self.fx.tree})
         self.assertEqual((rec['guard']['pin_sha256'], rec['guard']['guard_source'], rec['guard']['guard_source_sha256']),
-                         (V5, 'day8eng/c4-commander/guard_v5_def010.py', V5))
-        self.assertEqual(rec['tools']['guard'], {'source': 'day8eng/c4-commander/guard_v5_def010.py', 'sha256': V5})
+                         (V5, 'tools/guard/guard_v5_def010.py', V5))
+        self.assertEqual(rec['tools']['guard'], {'source': 'tools/guard/guard_v5_def010.py', 'sha256': V5})
         self.assertEqual(rec['guard']['linked_by'], ['v2-stage-seal'])
         self.assertEqual({n: b['sha256'] for n, b in rec['binaries'].items()}, self.fx.bins)
         self.assertEqual(rec['toolchain']['go_version'], 'go1.22.12')
@@ -528,7 +528,7 @@ class ReleaseProofTests(unittest.TestCase):
                 (lambda t: t.replace(self.GO_SUM_MODE, 'MODCACHE_VERIFIED mode=manifest manifest=none go_mod_verify=not-run'), 'contradict'),
                 (lambda t: t.replace(self.GO_SUM_MODE, 'MODCACHE_VERIFIED mode=manifest manifest=%s go_mod_verify=passed' % other), 'contradict'),
                 (lambda t: t.replace(self.GO_SUM_MODE, 'MODCACHE_VERIFIED mode=manifest manifest=%s go_mod_verify=not-run' % other),
-                 'is not tools/day9/release/MODCACHE-MANIFEST.sha256 at'),
+                 'is not tools/build/MODCACHE-MANIFEST.sha256 at'),
                 (lambda t: re.sub(r'go\.sum=[0-9a-f]{64}', 'go.sum=' + other, t), 'is not arena/go.sum at'),
                 (lambda t: t.replace(' MODULE_FETCH ran=no\n', '\n'), 'exactly one MODULE_FETCH'),
                 (lambda t: t.replace('MODULE_FETCH ran=no', 'MODULE_FETCH ran=yes goproxy=https://proxy.golang.org gosumdb=sum.golang.org'),
@@ -538,12 +538,12 @@ class ReleaseProofTests(unittest.TestCase):
                 (lambda t: t.replace('MODULE_FETCH ran=no', 'MODULE_FETCH ran=no MODULE_FETCH'), 'exactly one MODULE_FETCH'),
                 (lambda t: t.replace('MODULE_FETCH ran=no', self.FETCH.replace('rc=0', 'rc=1')), 'contradict'),
                 (lambda t: t.replace('MODULE_FETCH ran=no', self.FETCH.replace('https://proxy.golang.org', 'http://proxy.example')),
-                 'are not the ones tools/day9/release/portable-check.sh at'),
+                 'are not the ones tools/build/portable-check.sh at'),
                 (lambda t: t.replace('MODULE_FETCH ran=no', self.FETCH.replace('gosumdb=sum.golang.org', 'gosumdb=off')),
-                 'are not the ones tools/day9/release/portable-check.sh at'),
+                 'are not the ones tools/build/portable-check.sh at'),
                 (lambda t: re.sub(r'.* PORTABLE_CHECK_SCRIPT .*\n', '', t), 'exactly one PORTABLE_CHECK_SCRIPT'),
                 (lambda t: re.sub(r'PORTABLE_CHECK_SCRIPT sha256=\S+', 'PORTABLE_CHECK_SCRIPT sha256=' + other, t),
-                 'is not tools/day9/release/portable-check.sh at')):
+                 'is not tools/build/portable-check.sh at')):
             self.refused_after(edit, said)
 
     def test_the_go_test_record_must_be_the_pinned_selection_and_the_run_it_names(self):
@@ -571,10 +571,10 @@ class ReleaseProofTests(unittest.TestCase):
                                    'declared': 'internal/synthetic:TestSynthetic000', 'reason': 'declared away'})
         good_sel = open(sel, 'rb').read()
         self.fx._put(work, 'go-test-selection/selection.json', json.dumps(doc).encode())
-        self.refused_after(lambda t: t, 'is not the selection tools/day9/release/GO-TEST-SELECTION pins')
+        self.refused_after(lambda t: t, 'is not the selection tools/build/GO-TEST-SELECTION pins')
         self.fx._put(work, 'go-test-selection/selection.json', good_sel)
         self.refused_after(lambda t: re.sub(r'(GO_TEST_EVIDENCE pin_sha256=)\S+', r'\g<1>' + other, t),
-                           'is not tools/day9/release/GO-TEST-SELECTION at')
+                           'is not tools/build/GO-TEST-SELECTION at')
         self.refused_after(lambda t: re.sub(r'( helper_sha256=)\S+', r'\g<1>' + other, t), 'is not the helper')
         self.refused_after(lambda t: re.sub(r'(helper_import_sha256=)\S+', r'\g<1>' + other, t), 'is not the helper')
         # a selection that lists one eligible test fewer than the kept listing holds (its events removed, every count and
@@ -624,7 +624,7 @@ class ReleaseProofTests(unittest.TestCase):
             with open(os.path.join(clone, rp.GO_TEST_PIN), 'a') as f:
                 f.write('helper %s %s\n' % (rp.GO_SELECTION_PY, 'e' * 64))
         for mutate, said in ((helper, 'is not the helper'), (helper_import, 'is not the helper'),
-                             (pin, 'is not tools/day9/release/GO-TEST-SELECTION at'), (third, None), (twice, None)):
+                             (pin, 'is not tools/build/GO-TEST-SELECTION at'), (third, None), (twice, None)):
             self.tearDown()
             self.tmp = tempfile.TemporaryDirectory()
             self.fx = Fixture(self.tmp.name, mutate_source=mutate)

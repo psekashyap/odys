@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Day 9 release: verify, export or import the offline Go module cache against the manifest committed next to this script.
 #
-# usage: tools/day9/release/modcache.sh verify <gomod-dir>
-#        tools/day9/release/modcache.sh export <gomod-dir> <out.tar>   (verifies first; deterministic tar; prints its sha256)
-#        tools/day9/release/modcache.sh import <in.tar> <new-dir>       (extracts, then verifies)
+# usage: tools/build/modcache.sh verify <gomod-dir>
+#        tools/build/modcache.sh export <gomod-dir> <out.tar>   (verifies first; deterministic tar; prints its sha256)
+#        tools/build/modcache.sh import <in.tar> <new-dir>       (extracts, then verifies)
 #
 # The cache is the only build input that is not in git (GOPROXY=off builds). MODCACHE-MANIFEST.sha256 lists every file
 # with its sha256 (LC_ALL=C sorted, "./relative/path"); a cache that differs in any byte, adds or drops a file is refused.

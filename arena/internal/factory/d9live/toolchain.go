@@ -19,18 +19,18 @@ import (
 type Tool string
 
 // The stage toolchain. Every tool is the unchanged Day 8 live tool (the
-// copies under day8eng/ are byte-identical to the sealed Day 8 packages).
+// copies under tools/ are byte-identical to the sealed Day 8 packages).
 const (
-	ToolRunner      Tool = "runner"       // day8eng/regress/cp-prep/tools/runner.py
-	ToolGuard       Tool = "guard"        // day8eng/c4-commander/guard_v5_def010.py
-	ToolExportProm  Tool = "export_prom"  // day8eng/regress/cp-prep/tools/export_prom_v3.py (C12; v2 + scrape timestamps, D9-034)
-	ToolDriverL1A3  Tool = "driver_l1a3"  // day8eng/regress/cp-prep/tools/qual_driver_l1a3.py
-	ToolDriverV5    Tool = "driver_v5"    // day8eng/def026/qual_driver_v5.py
-	ToolDriverKafka Tool = "driver_kafka" // day8eng/kafka/qual_driver_v6_kafka.py
-	ToolDriverBad   Tool = "driver_bad"   // day8eng/def010/qual_driver_v6_def010.py
+	ToolRunner      Tool = "runner"       // tools/runner/runner.py
+	ToolGuard       Tool = "guard"        // tools/guard/guard_v5_def010.py
+	ToolExportProm  Tool = "export_prom"  // tools/runner/export_prom_v3.py (C12; v2 + scrape timestamps, D9-034)
+	ToolDriverL1A3  Tool = "driver_l1a3"  // tools/runner/qual_driver_l1a3.py
+	ToolDriverV5    Tool = "driver_v5"    // tools/drivers/qual_driver_v5.py
+	ToolDriverKafka Tool = "driver_kafka" // tools/drivers/qual_driver_v6_kafka.py
+	ToolDriverBad   Tool = "driver_bad"   // tools/drivers/qual_driver_v6_def010.py
 	// ToolLaunchV2 is the Day 8 C2 episode launcher (LW-2): runner.py's
 	// experiment for every D9 episode.
-	ToolLaunchV2 Tool = "launch_v2" // day8eng/regress/cp-prep/tools/launch_v2.py
+	ToolLaunchV2 Tool = "launch_v2" // tools/runner/launch_v2.py
 )
 
 // ToolPins are the compiled sha256 pins of the stage toolchain. A run

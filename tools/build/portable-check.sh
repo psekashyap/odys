@@ -8,7 +8,7 @@
 # is a multi-platform index (linux/amd64 and linux/arm64 among others); this check always runs --platform linux/amd64 so the
 # release binaries are the linux/amd64 identity, which means Apple Silicon runs it under emulation (docs/day9/release/MAC-MIGRATION.md).
 #
-# usage: tools/day9/release/portable-check.sh <canonical-repo-or-url> <commit> <expected-tree> <gomod-dir> <work-dir(new)>
+# usage: tools/build/portable-check.sh <canonical-repo-or-url> <commit> <expected-tree> <gomod-dir> <work-dir(new)>
 #   env: PC_DOCKER (default docker), PC_CPUS (6), PC_MEM (12g), PC_MIN_FREE_BYTES (0 = no disk check)
 #        PC_BINS (default "arena-factory-production arena-gate arena-ctl"): the arena/cmd binaries of go-release-a/b
 #        PC_KEEP_RELEASE=1: keep both release builds as <work>/release-a and <work>/release-b (binaries, <b>.buildinfo =
@@ -45,7 +45,7 @@
 #                               not run, one that failed, a declared test that ran, or a skip count other than the
 #                               manifest's fails the step. SUMMARY records listed/unavailable/eligible/passed counts.
 #                               That manifest is an ordinary file, so both it and the helper are held to the frozen pin
-#                               tools/day9/release/GO-TEST-SELECTION: go_selection.py and fast_check.py (which it imports
+#                               tools/build/GO-TEST-SELECTION: go_selection.py and fast_check.py (which it imports
 #                               when it loads, so its code runs inside select and ran) must each hash to their helper line
 #                               before either runs, and the selection (command, skip count, every test left out) and the skip
 #                               pattern must be exactly the pinned ones before any test runs. GO_TEST_EVIDENCE records the
@@ -124,7 +124,7 @@ do_modcache() {
   local mode=go.sum
   [ -d "$gomod" ] || { echo "MODCACHE_MISSING $gomod"; return 2; }
   [ -f "$clone/arena/go.sum" ] || { echo "MODCACHE_NO_GO_SUM"; return 2; }
-  if bash "$clone/tools/day9/release/modcache.sh" verify "$gomod"; then mode=manifest; fi
+  if bash "$clone/tools/build/modcache.sh" verify "$gomod"; then mode=manifest; fi
   python3 -I -B - "$gomod" "$clone/arena/go.sum" <<'PY' || return 4
 import base64, hashlib, os, re, stat, sys, zipfile
 root, gosum = os.path.realpath(sys.argv[1]), sys.argv[2]
@@ -215,7 +215,7 @@ print('MODCACHE_CONTENT_OK go.sum=%s zips=%d trees=%d gomods=%d unextracted_zips
 PY
   local man=none vfy=not-run   # what was verified, for the record: the committed manifest's bytes, or go mod verify
   if [ "$mode" = manifest ]; then
-    man=$(sha_of "$clone/tools/day9/release/MODCACHE-MANIFEST.sha256") || return 5
+    man=$(sha_of "$clone/tools/build/MODCACHE-MANIFEST.sha256") || return 5
   else
     gorun 900 'go version && go mod verify' | tee "$work/go-mod-verify.out" || { echo "MODCACHE_GO_MOD_VERIFY_FAILED"; return 5; }
     [ "$(tail -n 1 "$work/go-mod-verify.out")" = 'all modules verified' ] || { echo "MODCACHE_GO_MOD_VERIFY_FAILED"; return 5; }
@@ -228,21 +228,21 @@ log "$(grep -E '^MODCACHE_(CONTENT_OK|VERIFIED) ' "$work/modcache.log" | tr '\n'
 
 step go-buildvet gorun 2400 'go version && go build ./... && go vet ./... && echo BUILD_VET_OK'
 do_gotest() { # the tests a public export cannot run are the ones tools/check/manifest.json declares for `odys check --profile export`,
-              # held to the frozen pin tools/day9/release/GO-TEST-SELECTION (the helper files' bytes and the whole selection)
-  local sel=$work/go-test-selection sc=$clone/tools/check/go_selection.py pin=$clone/tools/day9/release/GO-TEST-SELECTION pat rc hf hp hs \
+              # held to the frozen pin tools/build/GO-TEST-SELECTION (the helper files' bytes and the whole selection)
+  local sel=$work/go-test-selection sc=$clone/tools/check/go_selection.py pin=$clone/tools/build/GO-TEST-SELECTION pat rc hf hp hs \
     hsel= himp= ok='^(\^\([A-Za-z0-9_]+(\|[A-Za-z0-9_]+)*\)\$)?$'
   mkdir "$sel" || return 6
   gorun 1800 "go test -count=1 -json -list '.*' ./..." > "$sel/listing.json" || { echo "GO_TEST_REFUSED listing every test failed"; return 6; }
   # the helper and the module it imports when it loads (its code runs inside select and ran): each exactly as pinned
   [ "$(grep -c '^helper' "$pin" 2>/dev/null)" = 2 ] ||
-    { echo "GO_TEST_REFUSED tools/day9/release/GO-TEST-SELECTION is missing or does not name exactly the two helper files"; return 6; }
+    { echo "GO_TEST_REFUSED tools/build/GO-TEST-SELECTION is missing or does not name exactly the two helper files"; return 6; }
   for hf in tools/check/go_selection.py tools/check/fast_check.py; do
     hp=$(sed -n "s|^helper ${hf//./\\.} \([0-9a-f]\{64\}\)\$|\1|p" "$pin")
     [ "$(grep -c "^helper ${hf//./\\.} " "$pin")" = 1 ] && [ -n "$hp" ] ||
-      { echo "GO_TEST_REFUSED tools/day9/release/GO-TEST-SELECTION is missing or does not name exactly the two helper files"; return 6; }
+      { echo "GO_TEST_REFUSED tools/build/GO-TEST-SELECTION is missing or does not name exactly the two helper files"; return 6; }
     hs=$(sha_of "$clone/$hf" 2>/dev/null)
     [ "$hs" = "$hp" ] ||
-      { echo "GO_TEST_REFUSED $hf (sha256 ${hs:-missing}) is not the helper tools/day9/release/GO-TEST-SELECTION pins ($hp)"; return 6; }
+      { echo "GO_TEST_REFUSED $hf (sha256 ${hs:-missing}) is not the helper tools/build/GO-TEST-SELECTION pins ($hp)"; return 6; }
     if [ "$hf" = tools/check/go_selection.py ]; then hsel=$hs; else himp=$hs; fi
   done
   python3 -I -B "$sc" select --manifest "$clone/tools/check/manifest.json" --profile export --item arena-go --cwd arena \
@@ -257,14 +257,14 @@ names = sorted(u['declared'] for u in doc['unavailable'])
 got = ['item %s %s' % (doc['profile'], doc['item']), 'go_test ' + ' '.join(doc['go_test']), 'cwd ' + doc['cwd'],
        'declared_skips %d' % doc['declared_skips']] + ['unavailable ' + n for n in names]
 if got != want:
-    print('GO_TEST_REFUSED the selection differs from tools/day9/release/GO-TEST-SELECTION (- pinned, + selected; same lines: order)')
+    print('GO_TEST_REFUSED the selection differs from tools/build/GO-TEST-SELECTION (- pinned, + selected; same lines: order)')
     print(''.join('GO_TEST_PIN_DIFF -%s\n' % l for l in want if l not in got) + ''.join('GO_TEST_PIN_DIFF +%s\n' % l for l in got if l not in want), end='')
     sys.exit(6)
 pat = open(sel + '/skip-pattern', encoding='utf-8').read().rstrip('\n')
 if pat != doc['skip_pattern'] or set(pat[2:-2].split('|') if pat else ()) != {n.split(':', 1)[1] for n in names}:
     print('GO_TEST_REFUSED the skip pattern does not name exactly the pinned tests: %r' % pat)
     sys.exit(6)
-print('GO_TEST_PINNED the selection and its skip pattern are the ones tools/day9/release/GO-TEST-SELECTION pins')
+print('GO_TEST_PINNED the selection and its skip pattern are the ones tools/build/GO-TEST-SELECTION pins')
 PY
   gorun 3600 "go test -count=1 -json -timeout 30m ${pat:+-skip '$pat' }./..." > "$work/go-test.json"; rc=$?
   python3 -I -B "$sc" ran --selection "$sel" --events "$work/go-test.json" --rc "$rc" || return 1

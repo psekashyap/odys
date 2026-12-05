@@ -118,7 +118,7 @@ class P3Fixture(unittest.TestCase):
         self.expected = fi.expected_episode(EP, 7, ['F-BAD-DEPLOY'])
         self.spec = core.mk_spec(self.e, core.small_profile(), mode=False)
         self.tools = dict(tlp.TOOLS, barrier=os.path.join(REPO, 'ops/factory/v2/startup_barrier.py'),
-                          launch_v2=os.path.join(REPO, 'day8eng/regress/cp-prep/tools/launch_v2.py'))
+                          launch_v2=os.path.join(REPO, 'tools/runner/launch_v2.py'))
         self.exp = copy.deepcopy(EXP)
         self.exp['files']['LAUNCH.json'] = self.launch_file
 

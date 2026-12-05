@@ -597,14 +597,14 @@ class DefectTests(unittest.TestCase):
         self.assertNotIn('go mod verify', body)
         self.assertIn('COPY MODCACHE-MANIFEST.sha256', body)
         self.assertIn('LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum', body)
-        modcache = _rd(os.path.join(REPO, 'tools/day9/release/modcache.sh'))
+        modcache = _rd(os.path.join(REPO, 'tools/build/modcache.sh'))
         self.assertIn('LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum', modcache, 'same rule as modcache.sh verify')
         std = _rd(os.path.join(REPO, 'arena/Dockerfile'))
         self.assertEqual(std[std.index('FROM scratch'):], src[src.index('FROM scratch'):], 'identical final stage')
 
     def test_d5_portable_check_go_test_has_an_explicit_package_bound(self):
         # episodeharness takes ~576-600 s on 6 CPUs; go's implicit 10m default panicked it with every test passing.
-        sh = _rd(os.path.join(REPO, 'tools/day9/release/portable-check.sh'))
+        sh = _rd(os.path.join(REPO, 'tools/build/portable-check.sh'))
         line = [l.strip() for l in sh.splitlines() if 'go test -count=1 -json -timeout' in l and not l.lstrip().startswith('#')]
         self.assertEqual(len(line), 1)
         self.assertTrue(line[0].startswith('gorun 3600 "go test -count=1 -json -timeout 30m '), line)
@@ -616,7 +616,7 @@ class DefectTests(unittest.TestCase):
         # `go version -m /out/<a|b>/<bin>`, whose first line differs between the two builds (buildinfo "differs").
         import hashlib
         import subprocess
-        sh = _rd(os.path.join(REPO, 'tools/day9/release/portable-check.sh'))
+        sh = _rd(os.path.join(REPO, 'tools/build/portable-check.sh'))
         log_fn = [l for l in sh.splitlines() if l.startswith('log() {')]
         emit = [l.strip() for l in sh.splitlines() if l.strip().startswith('log "REPRODUCIBLE=YES"')]
         self.assertEqual((len(log_fn), len(emit)), (1, 1))

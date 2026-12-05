@@ -84,7 +84,7 @@ BOOL_KEYS = {'host_gate.auto_recover'}
 HEX_KEYS = {'guard.pin_sha256'}
 INT_KEYS = {'host_gate.nodes_ready', 'host_gate.settle_min_samples'}
 
-# The shipped guard: v5 (day8eng/c4-commander/guard_v5_def010.py = guardbridge.GuardV5SHA256 = release_proof.GUARD_V5_SHA256).
+# The shipped guard: v5 (tools/guard/guard_v5_def010.py = guardbridge.GuardV5SHA256 = release_proof.GUARD_V5_SHA256).
 GUARD_PIN = '4e42f9c691fbc1971974cdbb119fa421f5d849885156402256fe39d9a1a30d69'
 # The guard V2-SC-1 r3 adopted (v4). The historical r3 profile keeps it: r3 never adopted v5, so a v5 release is not
 # compatible with the r3 profile (release_proof.policy_compatibility) and needs a newly adopted profile.
@@ -410,7 +410,7 @@ def candidate_policy(environment, host, declared=None):
     for k in DIRECTION:   # inherited from another environment: a reference, not an adoption here
         e = _get(limits, k)
         e['provenance'], e['source'] = 'V1_REFERENCE', 'inherited from ENV-KIND-ARENA-DAY9-S1: ' + e['source']
-    _set(limits, 'guard.pin_sha256', lim(GUARD_PIN, 'DECLARED', 'shipped guard v5 (day8eng/c4-commander/guard_v5_def010.py, '
+    _set(limits, 'guard.pin_sha256', lim(GUARD_PIN, 'DECLARED', 'shipped guard v5 (tools/guard/guard_v5_def010.py, '
                                          'guardbridge.GuardV5SHA256; IC1-GUARD-ADJUDICATION.md section 6), replacing the r3 '
                                          'guard v4 pin bdaf7c99'))
     nodes, mem, disk = fp.get('node_count'), host.get('mem_total_gib'), host.get('disk_total_gib')

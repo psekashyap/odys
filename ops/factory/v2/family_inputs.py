@@ -1,7 +1,7 @@
 """Portable launch inputs for one guarded arena episode stage (P4; replaces the F06 smoke's historical template directory).
 
 episode_launch() builds the experiment spec for launch_prep.prepare(guarded=True, experiment=...): the unchanged pinned launcher
-day8eng/regress/cp-prep/tools/launch_v2.py ("runner.py's experiment for every D9 episode") with a LAUNCH.json in exactly its
+tools/runner/launch_v2.py ("runner.py's experiment for every D9 episode") with a LAUNCH.json in exactly its
 contract (day8-live02.launch-v2.v1: identities, roots, receipts, expected binding and world), derived only from:
   - the APPROVED release candidate: arena-gate / d8lv3-tool digests and the source revision;
   - a QUALIFIED actuator receipt (arena.fault.qualification.receipt.v1) produced by `arena-gate qualify` on THIS build and

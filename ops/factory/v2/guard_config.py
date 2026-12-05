@@ -2,7 +2,7 @@
 
 Enforcement at runtime:
 - The process that enforces thresholds while an experiment runs is the Python guard
-  day8eng/c4-commander/guard_v5_def010.py (pin guardbridge.GuardV5SHA256). runner.py starts it as
+  tools/guard/guard_v5_def010.py (pin guardbridge.GuardV5SHA256). runner.py starts it as
   `python -I <guard> <RUNNER.json>`, so its configuration IS the stage's RUNNER.json.
 - It reads exactly GUARD_THRESHOLD_KEYS from RUNNER.json["thresholds"], plus interval_s and consecutive (15 s x 2 when live).
 - Nothing in Go enforces at runtime. guardbridge only re-checks a FINISHED guard's GUARD_STARTED thresholds

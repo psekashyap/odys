@@ -1,4 +1,4 @@
-"""Tests of the release builder's module-cache and Python steps (tools/day9/release/portable-check.sh).
+"""Tests of the release builder's module-cache and Python steps (tools/build/portable-check.sh).
 
     python3 -I -B ops/factory/v2/tests/test_v2_release_builder.py
 
@@ -27,7 +27,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 from v2 import release_proof as rp  # noqa: E402
 
-SCRIPT = os.path.join(REPO, 'tools/day9/release/portable-check.sh')
+SCRIPT = os.path.join(REPO, 'tools/build/portable-check.sh')
 MOD, VER = 'example.test/Mixed/m', 'v1.0.0'
 ESC = 'example.test/!mixed/m'                       # the module cache writes an upper-case letter as !lower
 FILES = {'go.mod': b'module example.test/Mixed/m\n\ngo 1.22\n', 'm.go': b'package m\n\nconst A = 1\n',
@@ -281,7 +281,7 @@ def fixture_manifest(tests=DECLARED, **item):
             'profiles': {'export': {'add': [arena], 'unavailable': {'arena-go': {'tests': tests}} if tests is not None else {}}}}
 
 
-PIN = 'tools/day9/release/GO-TEST-SELECTION'
+PIN = 'tools/build/GO-TEST-SELECTION'
 
 
 def sha(b):
@@ -330,9 +330,9 @@ class Fixture(unittest.TestCase):
                           ('tools/check/go_selection.py', rd(os.path.join(REPO, 'tools/check/go_selection.py'))),
                           ('tools/check/manifest.json', json.dumps(fixture_manifest())), (PIN, pin_text())):
             self.put(rel, body)
-        os.makedirs(os.path.join(self.src, 'tools/day9/release'), exist_ok=True)
+        os.makedirs(os.path.join(self.src, 'tools/build'), exist_ok=True)
         for n in ('modcache.sh', 'MODCACHE-MANIFEST.sha256'):
-            shutil.copy(os.path.join(REPO, 'tools/day9/release', n), os.path.join(self.src, 'tools/day9/release', n))
+            shutil.copy(os.path.join(REPO, 'tools/build', n), os.path.join(self.src, 'tools/build', n))
         self.git('init', '-q')
         self.commit()
         self.docker = os.path.join(self.tmp, 'fake-docker')
@@ -425,7 +425,7 @@ class WholeScript(Fixture):
         names = sorted(('./' + os.path.relpath(os.path.join(d, n), self.gomod) for d, _, fs in os.walk(self.gomod) for n in fs),
                        key=lambda p: p.encode())
         manifest = ''.join('%s  %s\n' % (sha(rd(os.path.join(self.gomod, p[2:]), 'rb')), p) for p in names)
-        self.put('tools/day9/release/MODCACHE-MANIFEST.sha256', manifest)
+        self.put('tools/build/MODCACHE-MANIFEST.sha256', manifest)
         self.commit()
         r, summary, calls, work = self.run_check()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr + summary)
@@ -865,15 +865,15 @@ class PublicExclusions(unittest.TestCase):
 
     def test_the_frozen_pin_is_this_manifest_selection_and_this_helper(self):
         # An ordinary change to the arena-go declarations fails here (and the release builder refuses it) until the frozen
-        # tools/day9/release/GO-TEST-SELECTION says the same: what a release may leave out is a frozen change.
-        pin = [l for l in rd(os.path.join(REPO, 'tools/day9/release/GO-TEST-SELECTION')).splitlines() if l.strip() and not l.startswith('#')]
+        # tools/build/GO-TEST-SELECTION says the same: what a release may leave out is a frozen change.
+        pin = [l for l in rd(os.path.join(REPO, 'tools/build/GO-TEST-SELECTION')).splitlines() if l.strip() and not l.startswith('#')]
         doc = {'profile': 'export', 'item': 'arena-go', 'go_test': self.item['commands'][0]['go_test'], 'cwd': self.item['commands'][0]['cwd'],
                'declared_skips': self.item['declared_skips']['count'], 'unavailable': [{'declared': '%s:%s' % d} for d in self.decl]}
         self.assertEqual(pin[0], 'helper tools/check/go_selection.py ' + sha(rd(os.path.join(REPO, 'tools/check/go_selection.py'), 'rb')))
         # the module the helper imports, pinned by its bytes: an edit to fast_check.py fails here (and the release builder
         # refuses it) until the pin is re-made, a frozen change
         self.assertEqual(pin[1], 'helper tools/check/fast_check.py ' + sha(rd(os.path.join(REPO, 'tools/check/fast_check.py'), 'rb')),
-                         'tools/check/fast_check.py differs from the bytes tools/day9/release/GO-TEST-SELECTION pins')
+                         'tools/check/fast_check.py differs from the bytes tools/build/GO-TEST-SELECTION pins')
         self.assertEqual(pin[2:], rp.go_test_selection_lines(doc))
         self.assertEqual(doc['declared_skips'], 90)
         frozen = rd(os.path.join(REPO, 'tools/integration/frozen-paths.txt'))

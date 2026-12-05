@@ -19,7 +19,11 @@ ops/factory/v2/          the Factory control plane, governance and connector, ev
                          local_seeds.py its seed management, on top of the planner's seed stream
 ops/factory/             older Factory tooling the control plane and its tests still use (admission, preflight, release, ...)
 arena/                   the arena executor (Go module): worlds, traffic, faults, telemetry, guard bridge, cleanup
-day8eng/                 the resource guard and earlier lab tooling it depends on
+tools/guard/             the resource guard (guard v5, and v4 kept for older evidence)
+tools/runner/            the stage runner, its episode launcher, Prometheus export and the L1A3 traffic driver
+tools/drivers/           the traffic drivers of the provider and bad-deploy families
+tools/data-quality/      the stage-evidence data-quality, training-eligibility and corpus tools (v1 to v4c)
+tools/build/             the module-cache verifier and the portable release builder
 tools/check/             the test runner, its manifests and the public pin ledger verifier
 tools/integration/       pin and frozen-path tools
 tools/odys-hold/         the host hold protocol and the portable lock runner
@@ -27,9 +31,10 @@ tools/package/           the reproducible package builder
 docs/                    these documents; docs/PUBLIC-IDENTITIES.json lists files that differ from the private source
 ```
 
-Some directory and file names (`day8eng/`, `tools/day9/`, `seq2_2`, `d8lv2-*`, `lr-*`) come from the project's
-development history. They are kept because their paths and bytes are pinned by the release and the evaluator
-identities; renaming them is a release change. New code uses names that describe a responsibility.
+Some file names (`seq2_2`, `d8lv2-*`, `lr-*`, `guard_v5_def010.py`) come from the project's development history.
+The tool files under `tools/guard`, `tools/runner`, `tools/drivers` and `tools/data-quality` keep their bytes: the
+arena executor and the data-quality authorities check them by content hash. New code uses names that describe a
+responsibility.
 
 The Go module paths are `github.com/psekashyap/odys/arena` and
 `github.com/psekashyap/odys/apps/odys-mission-control`.
@@ -103,7 +108,7 @@ does not include them; the baseline run after it does:
 | `ops/factory/v2/tests/test_v2_local_seeds.py` | 34 | seed derivation (golden values), allocation, uniqueness across processes, the reservation contract, release and retirement, atomic consumption, explicit seeds and reproductions, a crashed holder and a killed planning run, plan records and their re-derivation |
 | `ops/factory/v2/tests/test_v2_record_integrity.py` | 27 | atomic, exclusive record publication: short writes, a full disk, failed flushes, missing permissions, a filesystem without hard links (refused); eight processes racing for one path, a reader polling during a slow write, writers killed mid-write; fractional-second timestamps; the heavy-lock path |
 | `ops/factory/v2/tests/test_v2_capacity_bootstrap.py` | 55 | the host-gate disk floor of a derived candidate profile (5 GiB refused, 6 GiB accepted, the guard's 12 GiB floor still held); the first-world capacity record: admitted only when the measured host fits with every floor kept; insufficient memory, CPU or disk refused whatever is accepted; bound to cluster and safety profile; expiry; malformed, edited or ambiguous records refused; no effect on a calibrated store; one launch per record, recorded write-once at the runner GO, concurrent uses and a used, expired or replaced record refused |
-| `ops/factory/v2/tests/test_v2_release_builder.py` | 47 | the release check: module caches verified against `go.sum` (tampered trees, zips, unknown files and links refused); the Go test selection (the tests `arena-go` declares unavailable are left out by name, every other test must run, a failing, missing or undeclared-skipped test and a stale or malformed declaration fail the step); the selection pin `tools/day9/release/GO-TEST-SELECTION` (a changed manifest, selection helper or `tools/check/fast_check.py` refused, and the committed helper files must equal the pin, so an edit to either fails this suite until the pin is re-made); and the whole script on a fixture repository with a stand-in container runtime (step order, evidence written, fail closed; no build and no Go test is performed) |
+| `ops/factory/v2/tests/test_v2_release_builder.py` | 47 | the release check: module caches verified against `go.sum` (tampered trees, zips, unknown files and links refused); the Go test selection (the tests `arena-go` declares unavailable are left out by name, every other test must run, a failing, missing or undeclared-skipped test and a stale or malformed declaration fail the step); the selection pin `tools/build/GO-TEST-SELECTION` (a changed manifest, selection helper or `tools/check/fast_check.py` refused, and the committed helper files must equal the pin, so an edit to either fails this suite until the pin is re-made); and the whole script on a fixture repository with a stand-in container runtime (step order, evidence written, fail closed; no build and no Go test is performed) |
 | `ops/factory/v2/tests/test_v2_release_proof.py` | 22 | the release candidate reader: evidence records exactly once, the builder script, `go.sum`, module manifest and selection pin of the release revision, the kept selection files against their hashes, `select` and `ran` re-run on the kept files, and the network record of each build phase |
 | `tools/check/test_odys_cli.py` | 7 added (31 in all) | the `odys local` commands, and the heavy lock on a host that has no lock file yet |
 

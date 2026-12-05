@@ -70,7 +70,7 @@ class GuardConfigTests(unittest.TestCase):
         src = GUARD_BYTES.decode()
         self.assertEqual(set(re.findall(r"T\['([a-z_]+)'\]", src)), set(gc.GUARD_THRESHOLD_KEYS))
         self.assertIn("CFG['interval_s'] == 15 and CFG['consecutive'] == 2", src)
-        runner = open(os.path.join(trp.REPO, 'day8eng/regress/cp-prep/tools/runner.py')).read()
+        runner = open(os.path.join(trp.REPO, 'tools/runner/runner.py')).read()
         self.assertIn("[sys.executable, '-I', CFG['guard'], CFG_PATH]", runner, 'the guard runs with the RUNNER.json config')
 
     # ---- a correct derivation that is still not execution-verified

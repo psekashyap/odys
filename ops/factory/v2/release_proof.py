@@ -7,7 +7,7 @@
   release_proof.py lab-authorize <CANDIDATE.json> --environment ENV.json --store STORE --operator NAME --expires-at T
                    --acknowledge "<LAB_ACK>" --i-am-the-human-operator      (FACTORY_LAB: one operator, FACTORY mode only)
 
-1. Build (reused, not reimplemented). tools/day9/release/portable-check.sh, run with
+1. Build (reused, not reimplemented). tools/build/portable-check.sh, run with
    PC_BINS="<V2_EXECUTABLES>" PC_KEEP_RELEASE=1, makes the build:
    - fresh --no-local clone at a full 40-hex commit, whose tree must equal the expected tree;
    - module cache verified against the clone's arena/go.sum (every zip, go.mod and extracted tree), then either
@@ -99,15 +99,15 @@ GO_SCHEMA = 'day9.local-research.go-record.v1'   # the existing human GO record 
 V2_EXECUTABLES = ('arena-gate', 'arena-ctl', 'd8lv3-tool', 'd8lv2-gatea', 'episode-inspect', 'v2-q01', 'v2-target', 'v2-stage-seal')
 GUARDBRIDGE_GO = 'arena/internal/factory/guardbridge/guardbridge.go'
 TOOLCHAIN_GO = 'arena/internal/factory/d9live/toolchain.go'
-GUARD_PY = 'day8eng/c4-commander/guard_v5_def010.py'
+GUARD_PY = 'tools/guard/guard_v5_def010.py'
 # The one guard identity a release may carry: guard v5 (derived from v4 bdaf7c99... by day8eng/c4-commander/
 # derive_guard_v5_def010.py). It equals safety_policy.GUARD_PIN; a test pins both to this literal.
 GUARD_V5_SHA256 = '4e42f9c691fbc1971974cdbb119fa421f5d849885156402256fe39d9a1a30d69'
-RUNNER_PY = 'day8eng/regress/cp-prep/tools/runner.py'   # starts and supervises the guard; pinned by d9live.ToolPins[ToolRunner]
+RUNNER_PY = 'tools/runner/runner.py'   # starts and supervises the guard; pinned by d9live.ToolPins[ToolRunner]
 BARRIER_PY = 'ops/factory/v2/startup_barrier.py'   # guard-first startup barrier; its bytes at the revision join the approved identity
-MODCACHE_MANIFEST = 'tools/day9/release/MODCACHE-MANIFEST.sha256'
-PORTABLE_CHECK = 'tools/day9/release/portable-check.sh'      # the builder; SUMMARY names the bytes that ran
-GO_TEST_PIN = 'tools/day9/release/GO-TEST-SELECTION'          # frozen pin of the helper files and of what may be left out
+MODCACHE_MANIFEST = 'tools/build/MODCACHE-MANIFEST.sha256'
+PORTABLE_CHECK = 'tools/build/portable-check.sh'      # the builder; SUMMARY names the bytes that ran
+GO_TEST_PIN = 'tools/build/GO-TEST-SELECTION'          # frozen pin of the helper files and of what may be left out
 GO_SELECTION_PY = 'tools/check/go_selection.py'               # the selection helper (also a frozen path)
 FAST_CHECK_PY = 'tools/check/fast_check.py'                   # imported by the helper when it loads: pinned beside it
 HELPER_FILES = (('helper', GO_SELECTION_PY), ('helper_import', FAST_CHECK_PY))   # (GO_TEST_EVIDENCE key, path)
