@@ -16,6 +16,8 @@ Stages 1-3 read only <evidence>/brain/. Only stage 4 reads <evidence>/evaluator/
 Kubernetes.
 
     python3 -I -B apps/odys-demo/pipeline.py run-seq --evidence <pack> --out <run> [--only EP ...] [--blinding NON_BLIND|BLIND_CANDIDATE]
+        [--append] [--approve-high auto]
+`odys run` calls it with --only <episode> --append after each sealed episode of a campaign (local_env.post_seal).
 
 View selection. Per episode, the Brain plane uses the pack's authenticated 5 s view when its BRAIN-INDEX entry carries
 brainview_5s with status EXPORTED, record_status ARCHIVED, leakage_precheck PASS, cadence 5s / profile BRAIN_5S and file
@@ -204,7 +206,7 @@ def view_summary(v):
             'refused': v.get('refused')}
 
 
-def seq_govern(out, rows):
+def seq_govern(out, rows, state='_governance', approve_high=None):
     from v2 import governance as gv
     items = []
     for r in rows:
@@ -214,7 +216,7 @@ def seq_govern(out, rows):
         items.append({'sequence': seq, 'decisions': decs, 'traces': trs})
     if not items:
         return {}, 0
-    res = gv.govern_sequences(os.path.join(out, '_governance'), items, write_root=out)
+    res = gv.govern_sequences(os.path.join(out, state), items, write_root=out, approve_high=approve_high)
     for ep, g in sorted(res['episodes'].items()):
         print('govern  %s %s' % (ep, json.dumps(g.get('counts'), sort_keys=True)), flush=True)
     return res['episodes'], res['executor_factory_calls']
@@ -249,38 +251,64 @@ def seq_evaluate(evidence, out, rows, blinding='NON_BLIND'):
     return {'evaluated': len(done)}, camp if os.path.isfile(camp) else None
 
 
-def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False):
+def _read_json(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=False, approve_high=None):
+    """append: add the --only episodes to an existing run (an `odys run` campaign adds each sealed episode after its end). An
+    episode the run already holds is refused; the earlier episodes' outputs are never touched; the two summaries keep their
+    earlier rows; each append has its own governance state (_governance/<episodes>); the campaign scorecard is recomputed over
+    every scorecard of the run."""
     evidence, out = os.path.abspath(os.path.expanduser(evidence)), os.path.abspath(os.path.expanduser(out))
     if out.startswith(REPO + os.sep):
         raise SystemExit('refused: --out must be outside the repository')
-    if os.path.exists(out) and os.listdir(out):
-        raise SystemExit('refused: --out exists and is not empty (runs are write-once)')
+    if append:
+        if not episodes:
+            raise SystemExit('refused: --append adds the --only episodes to a run')
+        held = sorted(ep for ep in episodes if os.path.lexists(os.path.join(out, ep)))
+        if held:
+            raise SystemExit('refused: --append: the run already holds %s' % ', '.join(held))
+    elif os.path.exists(out) and os.listdir(out):
+        raise SystemExit('refused: --out exists and is not empty (runs are write-once; --append adds episodes)')
     ds_ = read_pack_data_state(evidence)
-    os.makedirs(out)
+    os.makedirs(out, exist_ok=append)
     sha = git_sha()
     dirty = bool(subprocess.run(['git', '-C', REPO, 'status', '--porcelain'], capture_output=True, text=True).stdout.strip())
+    prev_b = _read_json(os.path.join(out, 'SUMMARY.brain.json'), {}) if append else {}
+    prev_e = _read_json(os.path.join(out, 'evaluator', 'SUMMARY.json'), {}) if append else {}
     rows = seq_brain_side(evidence, out, episodes, sha, candidate_b1b2)
     views = {r['episode_id']: view_summary(r['view']) for r in rows}
     with open(os.path.join(out, 'SUMMARY.brain.json'), 'w') as f:      # Brain plane: no truth
         json.dump({'schema': 'odys.integration.brain-summary.v2', 'data_state': ds_, 'source_git_sha': sha,
-                   'dirty_tree': dirty, 'episodes': rows, 'views': views}, f, indent=1, sort_keys=True)
-    gov, calls = seq_govern(out, rows)
+                   'dirty_tree': dirty, 'episodes': prev_b.get('episodes', []) + rows, 'views': dict(prev_b.get('views', {}), **views)},
+                  f, indent=1, sort_keys=True)
+    state = os.path.join('_governance', '+'.join(sorted(episodes))) if append else '_governance'
+    gov, calls = seq_govern(out, rows, state, approve_high)
     ev, camp = seq_evaluate(evidence, out, rows, blinding)
     os.makedirs(os.path.join(out, 'evaluator'), exist_ok=True)
     blind = 'NOT_EVALUATED'
     if camp:
         with open(camp) as fh:
             blind = json.load(fh).get('blinding')       # the evaluator's own per-episode labels are authoritative
+    evaluation = dict(ev, campaign_scorecard=camp)
+    if 'evaluated' in (prev_e.get('evaluation') or {}):               # --append: counted over the whole run
+        evaluation['evaluated'] = prev_e['evaluation']['evaluated'] + ev.get('evaluated', 0)
     with open(os.path.join(out, 'evaluator', 'SUMMARY.json'), 'w') as f:
         json.dump({'schema': 'odys.integration.evaluation-summary.v2', 'blinding': blind, 'blinding_requested': blinding,
                    'blinding_note': 'blinding is the evaluator\'s per-episode label (blind only when requested, prospective, LIVE, '
                                     'without a timing side channel and with every decision sealed before truth was read); '
                                     'blinding_requested is what this run asked for',
                    'source_git_sha': sha,
-                   'dirty_tree': dirty, 'executor_factory_calls_total': calls,
-                   'governance': {ep: g.get('counts') for ep, g in gov.items()},
-                   'governance_actions': {ep: g.get('actions') for ep, g in gov.items()},
-                   'evaluation': dict(ev, campaign_scorecard=camp), 'views': views}, f, indent=1, sort_keys=True)
+                   'dirty_tree': dirty, 'executor_factory_calls_total': prev_e.get('executor_factory_calls_total', 0) + calls,
+                   'governance': dict(prev_e.get('governance', {}), **{ep: g.get('counts') for ep, g in gov.items()}),
+                   'governance_actions': dict(prev_e.get('governance_actions', {}), **{ep: g.get('actions') for ep, g in gov.items()}),
+                   'evaluation': evaluation,
+                   'views': dict(prev_e.get('views', {}), **views)}, f, indent=1, sort_keys=True)
     valid = sum(1 for r in rows if not r['contract_problems'])
     print('SUMMARY sequences %d/%d VALID; executor_factory_calls %d; %s' % (valid, len(rows), calls, ev), flush=True)
     return 0 if valid == len(rows) and calls == 0 else 1
@@ -296,10 +324,12 @@ def main(argv=None):
     q.add_argument('--blinding', choices=('NON_BLIND', 'BLIND_CANDIDATE'), default='NON_BLIND',
                    help='requested label, recorded as blinding_requested and passed to the evaluator (--request-blind), '
                         'which grants BLIND_CANDIDATE only under its own rule')
+    q.add_argument('--append', action='store_true', help='add the --only episodes to the existing run in --out')
+    q.add_argument('--approve-high', choices=('auto',), help="the campaign's explicit flag, handed to governance")
     q.add_argument('--brain-candidate-b1b2', action='store_true',
                    help='offline replay only: run the Brain with the CANDIDATE rules B1/B2 (default OFF = frozen Brain)')
     a = ap.parse_args(argv)
-    return run_seq(a.evidence, a.out, set(a.only or ()), a.blinding, a.brain_candidate_b1b2)
+    return run_seq(a.evidence, a.out, set(a.only or ()), a.blinding, a.brain_candidate_b1b2, a.append, a.approve_high)
 
 
 if __name__ == '__main__':

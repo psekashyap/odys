@@ -293,5 +293,48 @@ class EvaluatorWiring(unittest.TestCase):
         self.assertEqual(s['evaluation']['campaign_scorecard'], os.path.join(out, 'CAMPAIGN-SCORECARD.json'))
 
 
+class Append(unittest.TestCase):
+    """run-seq --append: `odys run` adds each sealed episode to its campaign's run after the episode ends."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='pipe-append-')
+        self.real = pipeline.heavy
+        pipeline.heavy = lambda args, log: (1, 0.0)
+
+    def tearDown(self):
+        pipeline.heavy = self.real
+        shutil.rmtree(self.d)
+
+    def test_append_adds_each_episode_once_and_keeps_the_earlier_rows(self):
+        p = Pack(os.path.join(self.d, 'p'))
+        ep2 = 'ep-000000000000000000b2'
+        v = b'{"second": 1}'
+        with open(os.path.join(p.root, 'brain', ep2 + '.brainview.json'), 'wb') as f:
+            f.write(v)
+        ix_path = os.path.join(p.root, 'brain', 'BRAIN-INDEX.json')
+        with open(ix_path) as f:
+            ix = json.load(f)
+        ix['episodes'].append({'episode_id': ep2, 'file': ep2 + '.brainview.json', 'brainview_sha256': sha(v), 'bytes': len(v),
+                               'leakage_precheck': 'PASS'})
+        with open(ix_path, 'w') as f:
+            json.dump(ix, f)
+        out = os.path.join(self.d, 'run')
+        with self.assertRaisesRegex(SystemExit, '--append adds the --only episodes'):
+            pipeline.run_seq(p.root, out, set(), 'NON_BLIND', append=True)
+        pipeline.run_seq(p.root, out, {EP}, 'NON_BLIND', append=True)
+        marker = os.path.join(out, EP, 'models.log.kept')
+        open(marker, 'w').close()
+        pipeline.run_seq(p.root, out, {ep2}, 'NON_BLIND', append=True)
+        with open(os.path.join(out, 'SUMMARY.brain.json')) as f:
+            brain = json.load(f)
+        self.assertEqual([r['episode_id'] for r in brain['episodes']], [EP, ep2], 'the earlier row is kept')
+        self.assertEqual(set(brain['views']), {EP, ep2})
+        self.assertTrue(os.path.exists(marker), "the earlier episode's outputs are not touched")
+        with self.assertRaisesRegex(SystemExit, 'already holds ' + EP):
+            pipeline.run_seq(p.root, out, {EP}, 'NON_BLIND', append=True)
+        with self.assertRaisesRegex(SystemExit, 'not empty'):
+            pipeline.run_seq(p.root, out, {EP}, 'NON_BLIND')
+
+
 if __name__ == '__main__':
     unittest.main()

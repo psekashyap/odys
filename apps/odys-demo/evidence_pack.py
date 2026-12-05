@@ -34,6 +34,8 @@ but not ARCHIVED, ARCHIVED but not named, named without a status, an unknown sta
     python3 -I -B apps/odys-demo/evidence_pack.py build --store ~/factory-store --credited PRIVATE/CREDITED.json --out ~/odys-evidence/v1
     python3 -I -B apps/odys-demo/evidence_pack.py build --store ~/factory-store --campaign <run>/campaign/CAMPAIGN.json \
         [--campaign ...] --out ~/odys-evidence/<campaign-pack>
+    python3 -I -B apps/odys-demo/evidence_pack.py build --store ~/factory-store --campaign <store>/campaigns/<id>/CAMPAIGN.json \
+        --episode <ep> --append --out <post-seal root>/<id>/evidence        (what `odys run` does after each sealed episode)
     python3 -I -B apps/odys-demo/evidence_pack.py verify --out ~/odys-evidence/v1
 
 Output, kept apart on purpose (rule I):
@@ -114,7 +116,8 @@ def write_json(p, obj):
     os.replace(tmp, p)
 
 
-SCHEMA_CAMPAIGN = 'odys.factory.v2.campaign.v1'
+SCHEMA_CAMPAIGN = 'odys.factory.v2.campaign.v1'      # a recorded campaign of the removed campaign runner (replayed, requalified)
+SCHEMA_LOCAL_CAMPAIGN = 'odys.local.v1.campaign'       # `odys run` (local_env.execute): <store>/campaigns/<id>/CAMPAIGN.json
 
 MEMBER_5S = 'brain/brainview-5s.json'
 CADENCE_15S = {'cadence': '15s', 'profile': 'FACTORY_72427B7'}
@@ -211,9 +214,38 @@ def export_brain_5s(archive_root, episode, expected_5s_sha, expected_archive_sha
                        'reader': 'archive member %s (zstd tar, archive sha256 and manifest verified)' % MEMBER_5S}
 
 
-def campaign_entries(store, paths):
+def _local_campaign_entries(c, episodes, entries, excluded, seen):
+    """The episodes of an `odys run` campaign record (local_env.execute): one entry per scenario, its sealed run directory
+    <cluster store>/runs/<episode>. A record that is still RUNNING is read: each episode is final once its child ended."""
+    for e in c.get('episodes', []):
+        ep = e.get('episode_id')
+        if episodes and ep not in episodes:
+            continue
+        why = None
+        if not ep:
+            why = 'no episode_id'
+        elif e.get('result') != 'VALID_EPISODE':
+            why = 'episode_result %s' % e.get('result')
+        elif e.get('cleanup') != 'CLEAN':
+            why = 'cleanup %s' % e.get('cleanup')
+        elif ep in seen:
+            why = 'duplicate episode_id'
+        elif not isinstance(e.get('run_dir'), str):
+            why = 'no run_dir'
+        if why:
+            excluded.append({'campaign_id': c['campaign_id'], 'key': e.get('scenario'), 'attempt': 1, 'episode_id': ep, 'reason': why})
+            continue
+        seen.add(ep)
+        entries.append((e['scenario'], ep, os.path.join(e['run_dir'], 'state', 'run'),
+                        {'campaign_id': c['campaign_id'], 'key': e['scenario'], 'cluster': e.get('cluster'),
+                         'campaign_result': e.get('outcome')}))
+
+
+def campaign_entries(store, paths, episodes=None):
     """(entries, source) from campaign records: entries = [(scenario_label, episode_id, run_dir, private_extra)].
-    Outcome-blind selection: VALID_EPISODE with CLEAN cleanup. Refuses an incomplete or unverifiable campaign."""
+    Outcome-blind selection: VALID_EPISODE with CLEAN cleanup. episodes: only these episode ids (an `odys run` campaign adds
+    one episode at a time; an episode that is in no record is refused). Refuses an incomplete or unverifiable recorded
+    campaign."""
     entries, excluded, sources, seen = [], [], [], set()
     for path in paths:
         path = os.path.abspath(os.path.expanduser(path))
@@ -221,8 +253,13 @@ def campaign_entries(store, paths):
             raise SystemExit('refused: campaign record %s is outside the Factory store' % path)
         with open(path) as fh:
             c = json.load(fh)
+        if c.get('schema') == SCHEMA_LOCAL_CAMPAIGN and isinstance(c.get('campaign_id'), str):
+            sources.append({'campaign_id': c['campaign_id'], 'record': os.path.relpath(path, store), 'record_sha256': sha256_file(path),
+                            'clusters': c.get('clusters')})
+            _local_campaign_entries(c, episodes, entries, excluded, seen)
+            continue
         if c.get('schema') != SCHEMA_CAMPAIGN or c.get('status') != 'COMPLETE':
-            raise SystemExit('refused: %s is not a COMPLETE %s record' % (path, SCHEMA_CAMPAIGN))
+            raise SystemExit('refused: %s is not a COMPLETE %s record or an %s record' % (path, SCHEMA_CAMPAIGN, SCHEMA_LOCAL_CAMPAIGN))
         appr = c.get('approval') or {}
         appr_ok = bool(appr.get('path')) and os.path.isfile(appr['path']) and sha256_file(appr['path']) == appr.get('sha256')
         if not appr_ok:
@@ -234,6 +271,8 @@ def campaign_entries(store, paths):
                 ev = a.get('evidence') or {}
                 er = (ev.get('episode_result') or {}).get('result')
                 ep = a.get('episode_id')
+                if episodes and ep not in episodes:
+                    continue
                 why = None
                 if not ep:
                     why = 'no episode_id'
@@ -253,6 +292,9 @@ def campaign_entries(store, paths):
                 entries.append((label, ep, run, {'campaign_id': c['campaign_id'], 'key': e.get('key'), 'attempt': a.get('attempt'),
                                                  'families': a.get('families'), 'compound': a.get('compound'),
                                                  'campaign_result': a.get('result'), 'seed': a.get('seed')}))
+    missing = set(episodes or ()) - {ep for _, ep, _, _ in entries} - {x['episode_id'] for x in excluded}
+    if missing:
+        raise SystemExit('refused: episode(s) %s are in none of the campaign records' % ', '.join(sorted(missing)))
     return entries, {'kind': 'CAMPAIGN', 'campaigns': sources, 'excluded': excluded,
                      'selection': 'VALID_EPISODE and cleanup CLEAN (outcome-blind)'}
 
@@ -265,14 +307,41 @@ def credited_entries(store, credited=None):
     return entries, {'kind': 'CREDITED_14', 'blinding': 'NON_BLIND (scenario mapping from the evaluator-private credited file)'}
 
 
-def build(store, out, campaigns=None, credited=None):
+def _existing_pack(out):
+    """(BRAIN-INDEX, SCENARIOS) of the campaign pack an --append adds to; an empty or absent --out is a new pack ({}, {})."""
+    if not os.path.exists(out) or not os.listdir(out):
+        return {}, {}
+    try:
+        with open(os.path.join(out, 'brain', 'BRAIN-INDEX.json')) as fh:
+            idx = json.load(fh)
+        with open(os.path.join(out, 'evaluator', 'SCENARIOS.json')) as fh:
+            scen = json.load(fh)
+    except (OSError, ValueError) as e:
+        raise SystemExit('refused: --append: %s is not an evidence pack (%s)' % (out, type(e).__name__))
+    if idx.get('schema') != SCHEMA_BRAIN or scen.get('schema') != SCHEMA_EVAL or idx.get('pack_kind') != 'CAMPAIGN':
+        raise SystemExit('refused: --append: %s is not a campaign evidence pack' % out)
+    return idx, scen
+
+
+def build(store, out, campaigns=None, credited=None, episodes=None, append=False):
+    """Write the pack. With append (campaign packs only, with episodes), an existing campaign pack in --out is extended by
+    those episodes: an episode it already holds is refused, every file already in the pack stays byte-for-byte as it is
+    (new views are created exclusively), and only the two indexes are rewritten, with the new entries added."""
     store, out = os.path.abspath(os.path.expanduser(store)), os.path.abspath(os.path.expanduser(out))
     if out == store or out.startswith(store + os.sep) or out.startswith(REPO + os.sep):
         raise SystemExit('refused: --out must be outside the Factory store and the repository')
-    if os.path.exists(out) and os.listdir(out):
-        raise SystemExit('refused: --out exists and is not empty (evidence packs are written once)')
+    if append and not (campaigns and episodes):
+        raise SystemExit('refused: --append adds --episode EP of a --campaign record to a campaign pack')
+    if not append and os.path.exists(out) and os.listdir(out):
+        raise SystemExit('refused: --out exists and is not empty (evidence packs are written once; --append adds an episode)')
+    old_idx, old_scen = _existing_pack(out) if append else ({}, {})
+    held = sorted(set(episodes or ()) & {e.get('episode_id') for e in old_idx.get('episodes', [])})
+    if held:
+        raise SystemExit('refused: --append: the pack already holds %s' % ', '.join(held))
+    if old_scen and old_scen.get('store') != store:
+        raise SystemExit('refused: --append: the pack was built from the store %s, not %s' % (old_scen.get('store'), store))
     if campaigns:
-        entries, selection = campaign_entries(store, campaigns)
+        entries, selection = campaign_entries(store, campaigns, set(episodes) if episodes else None)
     else:
         entries, selection = credited_entries(store, credited) if credited else credited_entries(store)
     brain, scen, problems = [], [], []
@@ -293,7 +362,7 @@ def build(store, out, campaigns=None, credited=None):
         data = bo.canonical_view_bytes(view)
         vp = os.path.join(out, 'brain', ep + '.brainview.json')
         os.makedirs(os.path.dirname(vp), exist_ok=True)
-        with open(vp, 'wb') as fh:
+        with open(vp, 'xb') as fh:
             fh.write(data)
         entry = dict(CADENCE_15S, episode_id=ep, file=os.path.basename(vp), brainview_sha256=prov['brainview_sha256'],
                      bytes=len(data), window=view.get('window'), leakage_precheck='PASS' if not leak else 'FAIL',
@@ -317,7 +386,7 @@ def build(store, out, campaigns=None, credited=None):
                 problems.append('%s %s: 5 s view refused: %s' % (scenario, ep, e))
             else:
                 vp5 = os.path.join(out, 'brain', ep + '.brainview-5s.json')
-                with open(vp5, 'wb') as fh:
+                with open(vp5, 'xb') as fh:
                     fh.write(raw5)
                 entry['brainview_5s'] = dict(CADENCE_5S, status='EXPORTED', file=os.path.basename(vp5),
                                              brainview_5s_sha256=prov5['brainview_5s_sha256'], bytes=len(raw5),
@@ -329,6 +398,17 @@ def build(store, out, campaigns=None, credited=None):
                           'archive_sha256': prov['archive_sha256'], 'brainview_sha256': prov['brainview_sha256']},
                          **{k: v for k, v in extra.items() if k != 'located'}))
         print('%-7s %s view %s %8d B leakage %s' % (scenario, ep, prov['brainview_sha256'][:12], len(data), entry['leakage_precheck']))
+    rc = 1 if problems or any(e['leakage_precheck'] != 'PASS' for e in brain) else 0
+    if append and not brain:                          # nothing exported: the pack (or its absence) stays as it was
+        for p in problems:
+            print('PROBLEM', p)
+        return 1
+    if old_idx:                                       # --append: the pack's earlier entries first, then the new ones
+        prev = old_scen['selection']
+        new_records = {x['record_sha256'] for x in selection['campaigns']}
+        selection = dict(prev, campaigns=[x for x in prev['campaigns'] if x['record_sha256'] not in new_records] + selection['campaigns'],
+                         excluded=prev.get('excluded', []) + selection['excluded'])
+        brain, scen = old_idx['episodes'] + brain, old_scen['scenarios'] + scen
     write_json(os.path.join(out, 'brain', 'BRAIN-INDEX.json'),
                {'schema': SCHEMA_BRAIN, 'data_state': 'REPLAY', 'source': 'sealed Factory V2 episode archives',
                 'pack_kind': selection['kind'], 'episodes': sorted(brain, key=lambda e: e['episode_id'])})
@@ -337,7 +417,7 @@ def build(store, out, campaigns=None, credited=None):
                 'store': store, 'selection': selection, 'scenarios': scen})
     for p in problems:
         print('PROBLEM', p)
-    return 1 if problems or any(e['leakage_precheck'] != 'PASS' for e in brain) else 0
+    return rc
 
 
 def verify(out):
@@ -368,12 +448,15 @@ def main(argv=None):
     b = sub.add_parser('build')
     b.add_argument('--store', required=True)
     b.add_argument('--out', required=True)
-    b.add_argument('--campaign', action='append', help='CAMPAIGN.json of a completed Factory campaign (repeatable)')
+    b.add_argument('--campaign', action='append', help='CAMPAIGN.json of a Factory campaign (repeatable): a completed recorded one, '
+                                                       'or one of `odys run` (<store>/campaigns/<id>/CAMPAIGN.json)')
+    b.add_argument('--episode', action='append', help='only this episode of the campaign records (repeatable)')
+    b.add_argument('--append', action='store_true', help='add the --episode(s) to the campaign pack already in --out')
     b.add_argument('--credited', help='evaluator-private scenario -> episode JSON (credited mode, without --campaign)')
     v = sub.add_parser('verify')
     v.add_argument('--out', required=True)
     a = ap.parse_args(argv)
-    return build(a.store, a.out, a.campaign, a.credited) if a.cmd == 'build' else verify(a.out)
+    return build(a.store, a.out, a.campaign, a.credited, a.episode, a.append) if a.cmd == 'build' else verify(a.out)
 
 
 if __name__ == '__main__':
