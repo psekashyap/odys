@@ -134,7 +134,15 @@ func Handler(store *brainplane.Store, web http.Handler, lim httpx.Limits, hosts 
 	}
 
 	return httpx.HostGuard(httpx.Harden(httpx.RefuseCookies(httpx.RefuseHeaders(httpx.Bound(mux, lim), credentialHeaders...), sessionCookies...),
-		server.IsOperatorPath), hosts)
+		allowPost), hosts)
+}
+
+// allowPost admits POST only to the operator surface (501) and to the
+// approval decisions, which answer 403 unless this server enabled them for
+// its session and the request carries the session token, this server's own
+// origin and a loopback connection (brainplane.decideApproval).
+func allowPost(p string) bool {
+	return server.IsOperatorPath(p) || brainplane.IsApprovalDecisionPath(p)
 }
 
 func refuse(format string, args ...any) error { return fmt.Errorf("brainserve: "+format, args...) }

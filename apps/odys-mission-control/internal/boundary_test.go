@@ -25,7 +25,9 @@ func deps(t *testing.T, pkg string) []string {
 }
 
 // TestBrainServerImportBoundary: the Brain server binary cannot contain
-// evaluator code, session keys, synthetic generators or process execution.
+// evaluator code, session keys or synthetic generators, and only its main
+// package may start a process: the approvals CLI of approve/deny
+// (cmd/odys-brain-server/approvalwriter.go).
 func TestBrainServerImportBoundary(t *testing.T) {
 	for _, d := range deps(t, module+"/cmd/odys-brain-server") {
 		for _, banned := range []string{"/internal/evalplane", "/internal/evalserve", "/internal/authz", "/internal/synth", "/internal/families", "/internal/testkit",
@@ -35,8 +37,17 @@ func TestBrainServerImportBoundary(t *testing.T) {
 				t.Errorf("brain server depends on %s", d)
 			}
 		}
-		if d == "os/exec" {
-			t.Error("brain server can execute processes")
+	}
+	out, err := exec.Command("go", "list", "-deps", "-f", `{{.ImportPath}}{{range .Imports}} {{.}}{{end}}`, module+"/cmd/odys-brain-server").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		f := strings.Fields(line)
+		for _, imp := range f[1:] {
+			if imp == "os/exec" && f[0] != module+"/cmd/odys-brain-server" {
+				t.Errorf("%s can execute processes in the brain server", f[0])
+			}
 		}
 	}
 	// sentinel (Phase H): the FACTORY_V2_EPISODE evaluator reader exists and

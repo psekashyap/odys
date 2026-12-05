@@ -67,7 +67,9 @@ func run(args []string, stderr io.Writer) error {
 	requireIsolation := fs.Bool("require-os-isolation", false, "refuse to start unless OS isolation holds (always on for SEALED_EXPORT)")
 	liveObs := fs.String("live-observations", "", "odys-live-v1: a live observer output directory (LIVE-OBSERVER.jsonl), served as LIVE_NOT_VERIFIED on /api/v1/brain/odys/live")
 	liveOps := fs.String("live-operations", "", "odys.live-operation.v1: a governance.py operations output directory (LIVE-OPERATIONS.jsonl), served read-only as LIVE_NOT_VERIFIED on /api/v1/brain/odys/live-operations")
-	approvals := fs.String("approvals", "", "the one approvals root of HIGH remediation actions (default: $"+approvalsRootEnv+"; the root governance.py approvals-root prints: "+approvalsRootEnv+", else <local home>/connector/approvals): pending requests served LIVE on /api/v1/brain/odys/approvals, read only: a request is decided by `./odys approve|deny <decision_hash>` as the OS user who runs it; a root that does not exist yet holds no requests")
+	approvals := fs.String("approvals", "", "the one approvals root of HIGH remediation actions (default: $"+approvalsRootEnv+"; the root governance.py approvals-root prints: "+approvalsRootEnv+", else <local home>/connector/approvals): pending requests served LIVE on /api/v1/brain/odys/approvals; a request is decided by `./odys approve|deny <decision_hash>` as the OS user who runs it, or here with --approvals-writer; a root that does not exist yet holds no requests")
+	approvalsWriter := fs.String("approvals-writer", "", "absolute path of the odys entry point: with --approval-token-file, approve/deny is served on this loopback server for this session, each decision written by `<writer> approve|deny <decision_hash> [--reason TEXT]` (the one approvals writer, as the OS user running this server); refused in release mode, with --allow-non-loopback and with --external-origin")
+	approvalTokenFile := fs.String("approval-token-file", "", "absolute path: the random per-session token every approve/deny POST must carry (header "+brainplane.ApprovalTokenHeader+") is written here, mode 0600, for `./odys ui` to print the URL; never logged")
 	connectorState := fs.String("connector-state", "", "the connector Engine state directory (AUDIT.jsonl, verified per request): its answers served LIVE on /api/v1/brain/odys/live-episode")
 	var unreadable multi
 	var odys odysrec.Flags
@@ -156,6 +158,11 @@ func run(args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := enableDecisions(lr, decisionsConfig{writer: *approvalsWriter, tokenFile: *approvalTokenFile, release: p.Release,
+		allowRemote: *allowRemote, externalOrigin: *externalOrigin}, ln); err != nil {
+		_ = ln.Close()
+		return err
+	}
 	public := httpx.ListenerOrigin(ln)
 	switch {
 	case p.Release:
@@ -184,7 +191,7 @@ func run(args []string, stderr io.Writer) error {
 	return httpx.Server(p.Handler(lim, hosts)).Serve(ln)
 }
 
-// liveRemediation is the read-only live remediation state: the approvals
+// liveRemediation is the live remediation state: the approvals
 // root (--approvals, else $ODYS_APPROVALS_DIR, the root governance and the
 // connector Engine use; absolute, and it may not exist yet: a fresh host has
 // no requests) and the connector state (--connector-state). nil when
@@ -203,7 +210,7 @@ func liveRemediation(approvals, connectorState string, release bool, getenv func
 	if err != nil {
 		return nil, err
 	}
-	log.Printf("odys-brain-server: live remediation state served (LIVE, read only): approvals %q, connector state %q", approvals, connectorState)
+	log.Printf("odys-brain-server: live remediation state served (LIVE): approvals %q, connector state %q", approvals, connectorState)
 
 	return lr, nil
 }
