@@ -90,7 +90,7 @@ TOOLCHAIN = {
     'runner': ('tools/runner/runner.py', 'deb231489902b1950c42ec8ac5a1a6e9fb324407e8b3a17f565680bb7f6413ef'),
     'guard': ('tools/guard/guard_v4_def010.py', 'bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102'),
     'launch_v2': ('tools/runner/launch_v2.py', None),
-    'driver_bad': ('tools/drivers/qual_driver_v6_def010.py', '0472992b3118bc521f6e09176a0bf47629c62a769945b35b2a0cfd7d9e1755b9'),
+    'driver_bad': ('tools/drivers/qual_driver_v6_def010.py', None),
     'export_prom': ('tools/runner/export_prom_v3.py', '559425075ab1a49ad63e04cd3a44863d56f904039005facdc9d5b9ab5efea377'),
     'dq_v4': ('tools/data-quality/v4/stage_evidence_dq_v4.py', '982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b'),
     'eligibility_v4': ('tools/data-quality/v4/c4_training_eligibility_v4.py', '9003b82c372aa707df9e5decdfa06e842bdee73ec7d09af4b775fb5d7be1d61e'),

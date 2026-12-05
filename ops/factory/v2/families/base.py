@@ -79,10 +79,10 @@ QUEUE_EFFECT_SHA = '50958d7aba086e36e03ad79d4a08e0626590a7f427835305c6458aab66de
 QUEUE_ADMISSION_ENTRY = 'ops/factory/v2/evaluator/run_evaluator.py'
 QUEUE_ADMISSION_EXIT = {0: 'PASS', 1: 'FAIL', 2: 'MISSING', 3: 'REFUSED'}   # anything else: ERROR
 QUEUE_HALT = ('MISSING', 'REFUSED', 'ERROR')
-GATE_A_DRIVERS = {
-    'driver_bad': ('tools/drivers/qual_driver_v6_def010.py', '0472992b3118bc521f6e09176a0bf47629c62a769945b35b2a0cfd7d9e1755b9'),
-    'driver_v5': ('tools/drivers/qual_driver_v5.py', '5a835b82552433b8a3b23de91acdbd05842fcb2d69b7620adec5af15e142cc64'),
-    'driver_kafka': ('tools/drivers/qual_driver_v6_kafka.py', '3c142f3a1419e36dea3b12e3c3e67498bc5111bcaa640bb79404b5a43b47bcf4'),
+GATE_A_DRIVERS = {   # our own source: measured when staged, not pinned (Rule 6)
+    'driver_bad': ('tools/drivers/qual_driver_v6_def010.py', None),
+    'driver_v5': ('tools/drivers/qual_driver_v5.py', None),
+    'driver_kafka': ('tools/drivers/qual_driver_v6_kafka.py', None),
 }
 # ---------------------------------------------------------------- remediation catalogues (release review 938618dea665 r1 B-1)
 ENV_CATALOGUE = 'ARENA_FACTORY_REMEDIATION_CATALOGUE'   # remediation.EnvCatalogue (arena-gate refuses it without a mode)

@@ -303,8 +303,9 @@ class TestRegistry(unittest.TestCase):
             self.assertEqual(A.ADAPTERS[c].provider_opt_in, {'actuator': A.ADAPTERS[c].actuator, 'qualify_operator': 'p-operator'})
         self.assertEqual({c: (A.ADAPTERS[c].queue_admission or {}).get('rules') for c in RUNNABLE},
                          {'F05': None, 'F07': 'K0-K7', 'F08': 'R0-R5', 'F09': None})
-        for key, (rel, pin) in A.GATE_A_DRIVERS.items():
-            self.assertEqual(f.sha_file(os.path.join(f.REPO, rel)), pin, key)
+        for key, (rel, pin) in A.GATE_A_DRIVERS.items():   # our own source: measured when staged, never pinned (Rule 6)
+            self.assertIsNone(pin, key)
+            self.assertTrue(os.path.isfile(os.path.join(f.REPO, rel)), key)
         self.assertEqual(f.sha_file(os.path.join(f.REPO, A.QUEUE_EFFECT_TOOL)), A.QUEUE_EFFECT_SHA)
         for c in RUNNABLE:
             self.assertEqual(f.sha_file(os.path.join(FIX, 'authority', c + '.json')), A.ADAPTERS[c].authority_sha256)

@@ -41,9 +41,9 @@ var ToolPins = map[Tool]string{
 	ToolGuard:       guardbridge.GuardV5SHA256,
 	ToolExportProm:  "559425075ab1a49ad63e04cd3a44863d56f904039005facdc9d5b9ab5efea377",
 	ToolDriverL1A3:  "799e6500fe805c3b505996d5f528e74d8c46c9245043b4e09d58df2e6bb219b2",
-	ToolDriverV5:    "5a835b82552433b8a3b23de91acdbd05842fcb2d69b7620adec5af15e142cc64",
-	ToolDriverKafka: "3c142f3a1419e36dea3b12e3c3e67498bc5111bcaa640bb79404b5a43b47bcf4",
-	ToolDriverBad:   "0472992b3118bc521f6e09176a0bf47629c62a769945b35b2a0cfd7d9e1755b9",
+	ToolDriverV5:    "", // our own source (the three drivers and the launcher): measured by Verify, not pinned (Rule 6)
+	ToolDriverKafka: "",
+	ToolDriverBad:   "",
 	ToolLaunchV2:    "", // our own source: not pinned (Rule 6); Verify measures it and the runner re-hashes those bytes
 }
 
