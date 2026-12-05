@@ -9,6 +9,7 @@ view is written into a temporary directory; every cluster read is FakeClusterVie
 """
 import contextlib
 import copy
+import datetime
 import hashlib
 import importlib.util
 import io
@@ -62,8 +63,18 @@ def fit_bundle(d):
     c['contributions'] = [x for x in c['contributions'] if x['score_sha256'] in [None] + d['inputs']['score_sha256s']]
     c.update(value=d['confidence']['value'], evidence_part=d['confidence']['value'])
     act = gv.selected_action(d)
+    b['expected_effect'].update(action_id=act['action_id'] if act else None, kind=act['kind'] if act else None)
     if act and act['kind'] == 'rollback':
         b['deploy_risk']['workload'] = gv.target_service(act['target'])
+    cut = d.get('data_cutoff')
+    if cut is not None:      # the bundle's times sit at or before the cutoff; the evaluation starts at it
+        t = oc.ts_epoch(cut)
+        b['evidence_window']['to'] = cut
+        for o, k in ((b['evidence_window'], 'onset'), (b['deploy_risk'], 'rollout_at')):
+            if o[k] is not None and oc.ts_epoch(o[k]) > t:
+                o[k] = cut
+        b['evaluation_window'].update({'from': cut, 'to': datetime.datetime.fromtimestamp(
+            t + 360, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')})
     return d
 
 
@@ -258,6 +269,11 @@ class Rules(Base):
 class RolloutEvidence(Base):
     """ROLLOUT_EVIDENCE: a rollback is refused without the decision's own rollout evidence for its workload."""
 
+    def changed(self, change):
+        d = {k: v for k, v in copy.deepcopy(mk(kind='rollback')).items() if k != 'seal'}
+        change(d['explanation'])
+        return oc.seal(d)
+
     def rollback(self, change=None, target='deployment/svc-001'):
         d = mk(kind='rollback', target=target)
         if change is not None:
@@ -286,8 +302,24 @@ class RolloutEvidence(Base):
         none(d['explanation'])
         # a Brain never selects a rollback past a failed ROLLOUT gate; such a record is refused as a contract violation
         self.assertTrue(oc.problems(oc.seal(d)))
-        v = self.rollback(lambda e: e['bundle']['deploy_risk'].update(level='LOW', score=0.2))
-        self.assertIn('deploy risk LOW', self.refused(v, 'ROLLOUT_EVIDENCE')['detail'])
+        low = self.changed(lambda e: e['bundle']['deploy_risk'].update(level='LOW', score=0.2))
+        self.refused(self.gov().evaluate(low), 'CONTRACT_VALID')        # ROLLOUT PASS beside deploy risk LOW
+        ok, why, _ = gv.rollout_evidence(low, 'deployment/svc-001')
+        self.assertFalse(ok)
+        self.assertIn('deploy risk LOW', why)
+
+    def test_a_rollout_label_without_cited_rollout_evidence_is_refused(self):
+        gov = self.gov()
+        for change, why in ((lambda r, g: r.update(evidence_ids=[]), 'cites no rollout evidence'),
+                            (lambda r, g: g.update(evidence_ids=[]), 'cites no rollout evidence'),
+                            (lambda r, g: r.update(rollout_at=None), 'no rollout_at'),
+                            (lambda r, g: (r.update(evidence_ids=['ev-99']), g.update(evidence_ids=['ev-99'])),
+                             'cites evidence the decision does not carry: ev-99')):
+            d = self.changed(lambda e: change(e['bundle']['deploy_risk'], e['bundle']['gates'][2]))
+            self.refused(gov.evaluate(d), 'CONTRACT_VALID')
+            ok, detail, _ = gv.rollout_evidence(d, 'deployment/svc-001')   # and the rule itself fails closed
+            self.assertFalse(ok)
+            self.assertIn(why, detail)
 
     def test_rollout_evidence_for_another_workload_does_not_count(self):
         v = self.rollback(lambda e: e['bundle']['deploy_risk'].update(workload='svc-009'))

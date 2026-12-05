@@ -23,7 +23,7 @@ Governance is the stateful layer between a sealed decision and a brain-request.v
   APPROVAL_REQUIRED   a HIGH action (policy tier; rollback, terminate_db_connections and load_shed are always HIGH) needs an
                       unexpired, unused APPROVED record bound to its decision hash (connector/approvals.py). When every other
                       rule passes, governance opens the approval request (`pending`; Mission Control shows it); with --approve-high auto
-                      (or ODYS_APPROVE_HIGH=auto, or the policy approve_high) it records "auto-approved by campaign
+                      (the flag is the only source of that setting) it records "auto-approved by campaign
                       configuration" with the decision hash instead of waiting.
 Revision-2 decisions (expires_at / sequence / candidate_actions[].idempotency_key) add DECISION_EXPIRES_AT, SEQUENCE_VALID,
 SERVICE_BUDGET (config service_budget) and idempotency (DUPLICATE_OF_ALLOWED: one action, not N; REPEAT_OF_REFUSED).
@@ -228,6 +228,15 @@ def rollout_evidence(decision, target):
     if r.get('level') not in ('HIGH', 'MEDIUM') or g.get('result') != 'PASS':
         return False, 'a rollback needs rollout evidence: deploy risk %s, rollout gate %s (%s)' % (
             r.get('level'), g.get('result'), r.get('reason')), vals
+    rids, gids = list(r.get('evidence_ids') or []), list(g.get('evidence_ids') or [])
+    if not rids or not gids:
+        return False, 'a rollback needs rollout evidence: deploy risk %s cites no rollout evidence' % r.get('level'), vals
+    if r.get('rollout_at') is None:
+        return False, 'a rollback needs rollout evidence: deploy risk %s names no rollout_at' % r.get('level'), vals
+    have = {e.get('evidence_id') for e in decision.get('evidence') or [] if isinstance(e, dict)}
+    unknown = sorted(set(rids + gids) - have)
+    if unknown:
+        return False, 'the rollout evidence cites evidence the decision does not carry: %s' % ', '.join(unknown), vals
     if r.get('workload') != target_service(target):
         return False, 'the rollout evidence is for workload %s, the rollback targets %s' % (r.get('workload'), target), vals
     return True, '', vals
@@ -469,7 +478,7 @@ def _learning():
 # ------------------------------------------------------------------------------------------------------------ governor
 class Governor:
     def __init__(self, state_dir, config=None, clock=None, connector=None, env=None, approve_high=None):
-        """approve_high: the --approve-high option (auto | manual), else ODYS_APPROVE_HIGH, else the policy's approve_high.
+        """approve_high: the --approve-high option (auto | manual), the only source of that setting (default manual).
         The approval requests and records live under the one approvals root (approvals.default_root of `env`:
         ODYS_APPROVALS_DIR, else <local home>/connector/approvals), the root pending/approve/deny, the connector Engine and
         Mission Control's brain server use."""
@@ -711,7 +720,7 @@ class Governor:
         decision hash of the request (appr.decision_hash) and expires at the action's ttl_s. When every other rule passes and no
         usable approval exists, the request is opened (written once) so a person can answer it (`pending`, `approve <hash>`;
         Mission Control only shows it); with approve_high auto it is approved at once, recorded as campaign configuration with the source of
-        that setting (--approve-high flag, ODYS_APPROVE_HIGH env or policy file). In observe mode nothing is auto-approved: only
+        that setting (the --approve-high flag, its only source). In observe mode nothing is auto-approved: only
         the request is written."""
         h = appr.decision_hash(req)
         others_ok = not any(r['result'] == 'FAIL' for r in rules)
@@ -1533,7 +1542,7 @@ def main(argv=None):
     g.add_argument('--config')
     g.add_argument('--clock', type=float, help='injected epoch seconds (default: the decision decided_at + 1 s, replay)')
     g.add_argument('--approve-high', choices=pol.APPROVE_HIGH, help='auto: approve HIGH actions at once, recorded as '
-                                                                   '"auto-approved by campaign configuration" (env ODYS_APPROVE_HIGH)')
+                                                                   '"auto-approved by campaign configuration" (the only source of this setting)')
     g.add_argument('--connector-state', help='live only: the connector Engine state directory (absolute)')
     g.add_argument('--connector-config', help='live only: the connector config (absolute, owner 0600)')
     g.add_argument('--live-dir', help='live only: the Arena live-lane episode directory <live.lane_root>/<episode-id> holding '
