@@ -75,7 +75,7 @@ RELEASE_BINDINGS = {
             'arena/internal/worldgen': '9a8be59accc8816400edfab8d0c77298571a23b2',
             'arena/internal/factory': '6b983250745dae5b9efe97a9b95116b07c8c9b14',
             'arena/cmd/factory-plan': '178a97f0670f7f3bc85aefc6bf106f95d31b2274',
-            'arena/cmd/v2-target': '5bafcb88ba01a8000539798ff9d3b192cebbe55f',
+            'arena/cmd/factory-target': '5bafcb88ba01a8000539798ff9d3b192cebbe55f',
             # the files that implement the E3/v10 and E4/v11 tokens and the gate inside the harness and the dataset manifest
             'arena/internal/episodeharness/compound_e3_member.go': 'e37b75ffd2f677ce6ee79fe6e367ae97c3385f99',
             'arena/internal/episodeharness/compound_e4_causal.go': 'c40480077282b90f98be0c1b8057f86eb63ea758',
@@ -150,7 +150,7 @@ def _consolidated_binding():
             'arena/internal/dataset': '55da70a33ee5c828654b09dbe43b7530ef54d456',
             'arena/internal/factory/production': '62f55b8f01550eff01e0f1e5eced09c2b9f7e814',
             'arena/cmd/factory-plan': '178a97f0670f7f3bc85aefc6bf106f95d31b2274',
-            'arena/cmd/v2-target': '5bafcb88ba01a8000539798ff9d3b192cebbe55f',
+            'arena/cmd/factory-target': '5bafcb88ba01a8000539798ff9d3b192cebbe55f',
             'arena/Dockerfile.bad-deploy-v1': '56bc58e9fb6659547602280c258ad90a4136e813'},
         # every non-test, non-testdata arena file that differs f38adc38 -> 3f5b8d5f (git diff --name-only, VERIFIED)
         'source_differs': {
@@ -212,7 +212,7 @@ def _live_binding():
             'arena/internal/worldgen': '9a8be59accc8816400edfab8d0c77298571a23b2',
             'arena/internal/factory': 'a6dbb7934ad53ed048727e65aebc0afc60a79431',
             'arena/cmd/factory-plan': '178a97f0670f7f3bc85aefc6bf106f95d31b2274',
-            'arena/cmd/v2-target': '5bafcb88ba01a8000539798ff9d3b192cebbe55f',
+            'arena/cmd/factory-target': '5bafcb88ba01a8000539798ff9d3b192cebbe55f',
             'arena/Dockerfile.bad-deploy-v1': '56bc58e9fb6659547602280c258ad90a4136e813',
             # the files that implement the E3/v10 and E4/v11 tokens, DC-1 and the gate inside the harness and the dataset
             'arena/internal/episodeharness/compound_e3_member.go': 'e37b75ffd2f677ce6ee79fe6e367ae97c3385f99',

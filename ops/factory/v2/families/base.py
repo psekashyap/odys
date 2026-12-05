@@ -31,8 +31,8 @@ A FamilyAdapter names
   - the actuator and the arena family (production.PilotAuthority family name) it injects;
   - its release binding: the V1 release (C12 / C13) whose sealed slot is the configuration template and whose Q01 record binds the
     family (V2-SC-1 r3 section 1); every binary, the runtime image and the generator are the ONE V2 release (out-a/bin);
-  - target eligibility: the release v2-target with the family's V1 pilot authority (-family <name>) (no Go change); the Kafka
-    topic of the target slot comes from the release nf-diagplan judge of the same world (bundle sha cross-checked);
+  - target eligibility: the release factory-target with the family's V1 pilot authority (-family <name>) (no Go change); the Kafka
+    topic of the target slot comes from the release world-judge judge of the same world (bundle sha cross-checked);
   - the targets.json + Gate-A QUAL-DRIVER / RUNNER builders from the sealed V1 slot (each template file verified against the slot's
     sealed SHA256SUMS, pinned here); every changed field is listed;
   - the guard running-container floor DERIVED for the plan's world (GUARD_FLOOR_RULE); a plan whose RUNNER.json differs is refused;
@@ -57,7 +57,7 @@ if HERE not in sys.path:
 import f06_smoke as core  # noqa: E402
 from v2 import seeds  # noqa: E402
 
-REVIEWED_CORE_SHA = '043afe40fd352800b6aad851a2f977d09b42696c46d2eaa24935b40118bed022'  # f06_smoke.py at e6e9d8b (Run 1 / Cycle 1 F06 pin)
+REVIEWED_CORE_SHA = '9025d103f64afc3f55fd701ec4f3dfb5602648b72879afaa1b5c73f98d1684f2'  # f06_smoke.py after the arena binary renames
 H = core.H
 LR = os.path.join(H, 'day9-ops', 'nine-family-v1', 'LOCAL-RESEARCH-V1')
 APPROVED = os.path.join(LR, 'approved')
@@ -196,7 +196,7 @@ GUARD_FLOOR_RULE = (
     'world\'s count. The release generator (2244f550623d arena/internal/worldgen/kubernetes.go) renders every Deployment with '
     'replicas: 1 and runtime-named containers only in the per-service Deployment (arena-node, one per service config), arena-traffic '
     '(always) and arena-trace-sink (production.GenerationInput TraceSink: true), so the count is service_count + 2, service_count '
-    'MEASURED by the release v2-target for the plan world. Unchanged at 938618dea665 without world_overrides (release review r1 (b), '
+    'MEASURED by the release factory-target for the plan world. Unchanged at 938618dea665 without world_overrides (release review r1 (b), '
     '(e)); this driver never sets a world override.')
 
 
@@ -233,7 +233,7 @@ def world_runtime_floor(world_profile):
 
 def guard_floor(service_count, template_value, replicas=None):
     rec = {'value': runtime_floor(service_count, replicas), 'provenance': 'DERIVED', 'rule': GUARD_FLOOR_RULE,
-           'inputs': {'service_count': {'value': service_count, 'provenance': 'MEASURED', 'source': 'release v2-target service_count of the plan world'},
+           'inputs': {'service_count': {'value': service_count, 'provenance': 'MEASURED', 'source': 'release factory-target service_count of the plan world'},
                       'runtime_containers': list(RUNTIME_CONTAINERS)},
            'v1_template_value': template_value, 'evidence': GUARD_FLOOR_EVIDENCE,
            'class': 'SAFETY (guard v4 running-container floor; describes the world, never relaxed)'}
@@ -327,11 +327,11 @@ def executor_floors(arena_root=None, release=None):
     return out
 
 
-Q01_CONTRACT_MARKER = b'contract-sha256'   # cmd/v2-q01 -contract-sha256 (F, factory-v2-gen 0cab68f): a release binary without it is refused
+Q01_CONTRACT_MARKER = b'contract-sha256'   # cmd/quiescence-eval -contract-sha256 (F, factory-v2-gen 0cab68f): a release binary without it is refused
 
 
 def release_supports_q01_contract(v2q01_path):
-    """True when the release v2-q01 binary carries the -contract / -contract-sha256 flags (2244f550623d / 938618dea665 do not)."""
+    """True when the release quiescence-eval binary carries the -contract / -contract-sha256 flags (2244f550623d / 938618dea665 do not)."""
     try:
         return Q01_CONTRACT_MARKER in core.read_bytes(v2q01_path)
     except OSError:
@@ -346,9 +346,9 @@ def bind_plan_q01(mod, plan):
 
 
 def contract_q01_argv(plan, gate_a_end, queues):
-    """fo_case's Q01: cmd/v2-q01 -contract <frozen I4> -contract-sha256 <scientific sha> -tolerances <the contract's compiled record>."""
+    """fo_case's Q01: cmd/quiescence-eval -contract <frozen I4> -contract-sha256 <scientific sha> -tolerances <the contract's compiled record>."""
     e, c, q = plan['episode'], plan.get('contract') or {}, plan.get('q01_tolerances') or {}
-    argv = [plan['binaries']['v2-q01']['path'], '-stage-dir', e['stage_dir'], '-gate-a-end', gate_a_end, '-episode-id', e['episode_id'],
+    argv = [plan['binaries']['quiescence-eval']['path'], '-stage-dir', e['stage_dir'], '-gate-a-end', gate_a_end, '-episode-id', e['episode_id'],
             '-seed', str(plan['seed']), '-actuator', plan['actuator'], '-target-service', plan['target']['service'],
             '-target-slot', plan['target']['slot'], '-campaign-id', c.get('campaign_id') or '<the contract campaign>',
             '-cluster-uid', plan['cluster']['cluster_uid'], '-contract', c.get('path') or '<NO CONTRACT: plan blocker>',
@@ -379,9 +379,9 @@ def contract_q01_problems(plan):
         why.append('Q01_RECORD: %s is not the contract tolerances record %s' % (q.get('path'), tol.get('sha256')))
     if q.get('sha256') in ic.V1_RECORD_SHAS or any(q.get('sha256') == b['q01']['sha256'] for b in BINDINGS.values()):
         why.append('Q01_V1_RECORD_GOVERNING: %s is a V1 record (never governing in V2)' % q.get('sha256'))
-    if not release_supports_q01_contract(plan['binaries']['v2-q01']['path']):
-        why.append('Q01_CONTRACT_UNSUPPORTED_BY_RELEASE: release v2-q01 %s has no -contract (2244f550623d / 938618dea665): no V1 fallback'
-                   % plan['binaries']['v2-q01']['path'])
+    if not release_supports_q01_contract(plan['binaries']['quiescence-eval']['path']):
+        why.append('Q01_CONTRACT_UNSUPPORTED_BY_RELEASE: release quiescence-eval %s has no -contract (2244f550623d / 938618dea665): no V1 fallback'
+                   % plan['binaries']['quiescence-eval']['path'])
     return why
 
 
@@ -434,7 +434,7 @@ def _wrap_module(mod, ad):
     q = ad.q01()
     mod.ACTUATOR, mod.SCENARIO, mod.FAMILY, mod.AUTHORITY, mod.AUTHORITY_SHA = ad.actuator, ad.scenario, ad.family, ad.authority, ad.authority_sha256
     mod.Q01_TOLERANCES, mod.Q01_TOLERANCES_SHA, mod.SEED_GRANT, mod.CLASSIFICATION = None, None, ad.seed_grant, CLASSIFICATION  # bound per plan
-    mod.PLAN_TOOLS = core.PLAN_TOOLS + (('nf-diagplan',) if ad.needs_topic else ())
+    mod.PLAN_TOOLS = core.PLAN_TOOLS + (('world-judge',) if ad.needs_topic else ())
     mod.AUTH_SCHEMA, mod.PLAN_SCHEMA = AUTH_SCHEMA, PLAN_SCHEMA
     mod.TOOLCHAIN = {n: v for n, v in core.TOOLCHAIN.items() if n != 'driver_bad'}
     mod.TOOLCHAIN[ad.driver_key] = GATE_A_DRIVERS[ad.driver_key]
@@ -794,7 +794,7 @@ class FamilyAdapter:
                 'v2_runtime_and_generator': rev,
                 'note': 'the V1 release binds the configuration template slot only (its Q01 record is a V1_REFERENCE label); the '
                         'governing Q01 record is the frozen I4 contract\'s compiled record; every binary, the runtime image and the world '
-                        'generator are the V2 release %s, and the world is re-judged by its v2-target' % rev[:12]}
+                        'generator are the V2 release %s, and the world is re-judged by its factory-target' % rev[:12]}
 
     def case_ids(self, case, seed, generator_sha):
         def h(kind):
@@ -912,9 +912,9 @@ class FamilyAdapter:
         return out, core.sha_bytes(raw)
 
     def diagplan(self, rel, world, diag_runner=None):
-        """The release nf-diagplan judge of the same world (the slot -> queue topic map); refused unless its world bundle is v2-target's."""
+        """The release world-judge judge of the same world (the slot -> queue topic map); refused unless its world bundle is factory-target's."""
         rt = rel['runtime']
-        argv = [os.path.join(rel['bin_dir'], 'nf-diagplan'), 'judge', world['regime'], world['load_profile'], str(world['seed']), rt['generator_sha'],
+        argv = [os.path.join(rel['bin_dir'], 'world-judge'), 'judge', world['regime'], world['load_profile'], str(world['seed']), rt['generator_sha'],
                 rt['image_repository'], rt['good_digest']]
         env = {'ARENA_MINIO_IMAGE_CONTRACT': 'arena.minio-image.v2', 'PATH': '/usr/bin:/bin'}
         if diag_runner is None:
@@ -923,7 +923,7 @@ class FamilyAdapter:
         else:
             code, out, err = diag_runner(argv, env)
         if code != 0:
-            raise core.Refused('nf-diagplan refused: %s' % err.strip()[:400])
+            raise core.Refused('world-judge refused: %s' % err.strip()[:400])
         return argv, json.loads(out)
 
     @staticmethod
@@ -1030,8 +1030,8 @@ class FamilyAdapter:
         if not cref:
             blockers.append('Q01_CONTRACT_MISSING: %s needs a frozen I4 contract (--contract): the governing Q01 record is its compiled record '
                             '(no V1 record is ever used)' % self.code)
-        if not release_supports_q01_contract(os.path.join(rel['bin_dir'], 'v2-q01')):
-            blockers.append('Q01_CONTRACT_UNSUPPORTED_BY_RELEASE: release %s v2-q01 has no -contract (2244f550623d / 938618dea665): '
+        if not release_supports_q01_contract(os.path.join(rel['bin_dir'], 'quiescence-eval')):
+            blockers.append('Q01_CONTRACT_UNSUPPORTED_BY_RELEASE: release %s quiescence-eval has no -contract (2244f550623d / 938618dea665): '
                             'no V1 fallback' % rel['short'])
         if self.queue_admission and not contract:   # the contract-driven queue admission needs the frozen I4 contract
             blockers.append('QUEUE_ADMISSION_CONTRACT: %s needs a frozen I4 contract (--contract) for the contract-driven queue admission; '
@@ -1040,7 +1040,7 @@ class FamilyAdapter:
             ledger = mod.seed_ledger(domain)
         k = mod.next_partition(domain, ledger.states() if os.path.exists(ledger.path) else {})
         case = seeds.case_id(domain, k)
-        tool = os.path.join(rel['bin_dir'], 'v2-target')
+        tool = os.path.join(rel['bin_dir'], 'factory-target')
 
         def judge(cand, ep, ga):
             world = dict(tw, seed=cand, generator_sha=generator_sha, arena_image_digest=good_digest, arena_image_repository=repo)
@@ -1050,19 +1050,19 @@ class FamilyAdapter:
                                                                                   self.case_ids, self.code)
         tfault = tg['episode']['faults'][self.actuator]
         if tgt.get('actuator_id') != self.actuator or tgt.get('fault_family') != self.family:
-            raise core.Refused('v2-target judged %r / %r, not %s / %s' % (tgt.get('actuator_id'), tgt.get('fault_family'), self.actuator, self.family))
+            raise core.Refused('factory-target judged %r / %r, not %s / %s' % (tgt.get('actuator_id'), tgt.get('fault_family'), self.actuator, self.family))
         if tgt.get('rung') != tfault['params']:
-            raise core.Refused('the template parameters %r are not the authority\'s most severe rung %r (v2-target)' % (tfault['params'], tgt.get('rung')))
+            raise core.Refused('the template parameters %r are not the authority\'s most severe rung %r (factory-target)' % (tfault['params'], tgt.get('rung')))
         first = tgt['first_eligible_target']
         svc, slot = first['service'], first['slot']
         diag = topic = None
         if self.needs_topic:
             dargv, d = self.diagplan(rel, world, diag_runner)
             if d['judgment']['world_bundle_sha256'] != tgt['world_bundle_sha256']:
-                raise core.Refused('nf-diagplan world bundle %s is not the v2-target world %s' % (d['judgment']['world_bundle_sha256'], tgt['world_bundle_sha256']))
+                raise core.Refused('world-judge world bundle %s is not the factory-target world %s' % (d['judgment']['world_bundle_sha256'], tgt['world_bundle_sha256']))
             topic = ((d.get('slots') or {}).get(svc) or {}).get('queues', {}).get(slot)
             if not topic:
-                raise core.Refused('nf-diagplan names no queue topic for %s slot %s' % (svc, slot))
+                raise core.Refused('world-judge names no queue topic for %s slot %s' % (svc, slot))
             diag = {'argv': [os.path.basename(dargv[0])] + dargv[1:], 'world_bundle_sha256': d['judgment']['world_bundle_sha256'], 'topic': topic,
                     'output_sha256': core.sha_bytes(core.enc(d))}
         floor = guard_floor(tgt['service_count'], tep.get('min_running_containers'))
@@ -1096,15 +1096,15 @@ class FamilyAdapter:
         bins = binaries
         q = copy.deepcopy(tq)
         q.update(arena_ctl=bins['arena-ctl']['path'], arena_ctl_sha256=bins['arena-ctl']['sha256'], arena_gate=bins['arena-gate']['path'],
-                 arena_gate_sha256=bins['arena-gate']['sha256'], d8lv3_tool=bins['d8lv3-tool']['path'], d8lv3_tool_sha256=bins['d8lv3-tool']['sha256'],
-                 gatea_tool=bins['d8lv2-gatea']['path'], gatea_tool_sha256=bins['d8lv2-gatea']['sha256'], candidate_revision=generator_sha,
+                 arena_gate_sha256=bins['arena-gate']['sha256'], d8lv3_tool=bins['admit-tool']['path'], d8lv3_tool_sha256=bins['admit-tool']['sha256'],
+                 gatea_tool=bins['gatea-tool']['path'], gatea_tool_sha256=bins['gatea-tool']['sha256'], candidate_revision=generator_sha,
                  deploy_args=tgt['gate_a_deploy_args'], evidence_root=gdir, expected_world_bundle_sha256=tgt['world_bundle_sha256'],
                  image_digest=good_digest, image_repository=repo, namespace=gate_ns, operator_go=os.path.join(gdir, 'config', 'OPERATOR-GO.json'),
                  out_dir=os.path.join(gdir, 'qual'), receipt_dir=os.path.join(gdir, 'receipts'), seed=seed, target_deployment=svc,
                  target_ref='target/' + gate_a_id, target_slot=slot,
                  target_fact={'fault_family': self.family, 'service': svc, 'slot': slot, 'expected_rps': first['expected_rps'],
                               'min_caller_timeout_ms': first['min_caller_timeout_ms'], 'worst_call_latency_ms': first['worst_call_latency_ms']},
-                 note='deploy_args = production.EpisodeSpec(...).Args() of the case world under the Gate-A world episode id %s (cmd/v2-target)' % gate_a_id)
+                 note='deploy_args = production.EpisodeSpec(...).Args() of the case world under the Gate-A world episode id %s (cmd/factory-target)' % gate_a_id)
         if topic:
             q['target_topic'] = topic
         q['expected_build_provenance'] = dict(tq['expected_build_provenance'], generator_revision=generator_sha, runtime_revision=generator_sha,
@@ -1115,7 +1115,7 @@ class FamilyAdapter:
         # ---- Gate-A RUNNER.json (the template's thresholds unchanged; the guard floor is the world's derived count)
         gr = copy.deepcopy(tgr)
         gpins = {qual_path: core.sha_bytes(qual_bytes)}
-        for x in ('arena-ctl', 'arena-gate', 'd8lv2-gatea', 'd8lv3-tool'):
+        for x in ('arena-ctl', 'arena-gate', 'gatea-tool', 'admit-tool'):
             gpins[bins[x]['path']] = bins[x]['sha256']
         for n in ('guard', self.driver_key, 'runner'):
             gpins[toolchain[n]['path']] = toolchain[n]['sha256']
@@ -1175,7 +1175,7 @@ class FamilyAdapter:
                           'target_milli_rps': tgt['target_milli_rps'], 'async_provider': tgt.get('async_provider', ''),
                           'eligible_targets': len(tgt['eligible_targets']), 'order': tgt['order'], 'target_rule': tgt.get('target_rule'), 'rung': tgt.get('rung')},
             'nf_diagplan': diag,
-            'target': dict(first, kind=self.target_kind, topic=topic, selection='FIRST of v2-target eligible_targets (outcome-blind: fixed before any deploy)'),
+            'target': dict(first, kind=self.target_kind, topic=topic, selection='FIRST of factory-target eligible_targets (outcome-blind: fixed before any deploy)'),
             'episode': {'episode_id': episode_id, 'namespace': 'arena-' + episode_id, 'gate_a_episode_id': gate_a_id, 'gate_a_namespace': gate_ns,
                         'smoke_dir': sdir, 'stage_dir': stage, 'gate_a_dir': gdir, 'evaluator_private': os.path.join(sdir, 'evaluator-private', core.SLOT)},
             'template': {'path': template, 'sums_sha256': sums_sha, 'v1_release': self.binding,

@@ -58,7 +58,7 @@ Claims are kept apart, and this module establishes only the first two:
   actual_execution          the bytes and configuration actually exec'd: never established here (P3C).
 A VERIFIED artifact verdict is therefore never execution safety (`execution_safety` is always NOT_VERIFIED). The runtime guard
 is the Python guard_v5 process, which reads its thresholds from RUNNER.json. An executable linking guardbridge does not enforce
-anything: guardbridge only re-checks a finished guard's evidence, and v2-stage-seal links it only through d9live.SealPinPath.
+anything: guardbridge only re-checks a finished guard's evidence, and stage-seal links it only through d9live.SealPinPath.
 A policy comparison is a comparison: the policy counts only if safety_policy.live_admissible verifies its adoption for the
 environment.
 
@@ -96,7 +96,7 @@ CANDIDATE_SCHEMA = common.schema('release-candidate')
 VERIFY_SCHEMA = common.schema('release-verification')
 GO_SCHEMA = 'day9.local-research.go-record.v1'   # the existing human GO record (factory_release_manifest.py)
 # Every executable the V2 smoke path runs: smoke/f06_smoke.py V2_BINARIES + PLAN_TOOLS (a test pins the equality).
-V2_EXECUTABLES = ('arena-gate', 'arena-ctl', 'd8lv3-tool', 'd8lv2-gatea', 'episode-inspect', 'v2-q01', 'v2-target', 'v2-stage-seal')
+V2_EXECUTABLES = ('arena-gate', 'arena-ctl', 'admit-tool', 'gatea-tool', 'episode-inspect', 'quiescence-eval', 'factory-target', 'stage-seal')
 GUARDBRIDGE_GO = 'arena/internal/factory/guardbridge/guardbridge.go'
 TOOLCHAIN_GO = 'arena/internal/factory/d9live/toolchain.go'
 GUARD_PY = 'day8eng/c4-commander/guard_v5_def010.py'

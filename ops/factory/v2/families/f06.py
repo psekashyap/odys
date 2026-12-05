@@ -720,7 +720,7 @@ class F06Adapter(FamilyAdapter):
         targets = [self._target(wp, measurement, c, tl.get(c['service'], 0.0), pol) for c in cands]
         d['targets'] = targets
         d['selection'] = ('FIRST in service-name order of the targets whose pre-injection derivation is FEASIBLE (outcome-blind: fixed '
-                          'before any deploy; a real plan takes the release v2-target order)')
+                          'before any deploy; a real plan takes the release factory-target order)')
         feas = [t for t in targets if t['verdict'] == 'FEASIBLE']
         if not feas:
             reasons = []

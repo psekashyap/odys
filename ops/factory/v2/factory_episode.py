@@ -3,7 +3,7 @@
 Prepares and runs ONE receipt-free FACTORY episode by composing the existing components only:
 
   prepare()  family_inputs.factory_episode_launch (the `arena-gate factory-run` experiment: no Gate-A receipt, no launch_v2,
-             no d8lv3-tool admit) -> launch_prep.prepare(guarded=True, experiment=..., expected=...) over a runner base config
+             no admit-tool admit) -> launch_prep.prepare(guarded=True, experiment=..., expected=...) over a runner base config
              derived from the DISCOVERED environment (runner_base) instead of a historical stage template.
   run()      admission.admit(mode='FACTORY', launch=...) -> lifecycle.Run(execution_mode='FACTORY', factory_inputs=...) with
              arena_episode.GuardedArenaBackend and arena_episode.verdict_for(expected). Admission re-verifies the release, the
@@ -186,10 +186,10 @@ def runner_base(environment, targets, kubectl, min_running_containers, disk_free
                 prometheus_portforward=None, actuators=(), bad_deploy_allow=None):
     """The non-threshold runner/guard keys from the discovered environment and the targets world (thresholds come from the
     ADOPTED policy in launch_prep; namespace, step, guard, state_dir and the preflight pins are set there too).
-    min_running_containers is world-derived (policy: guard_running_container_floor_world_derived): the v2-target
+    min_running_containers is world-derived (policy: guard_running_container_floor_world_derived): the factory-target
     service_count (one arena-node each) plus arena-traffic and arena-trace-sink. It is never defaulted."""
     if not isinstance(min_running_containers, int) or isinstance(min_running_containers, bool) or min_running_containers < 3:
-        raise FactoryEpisodeRefused('min_running_containers must be the world-derived floor (v2-target service_count + 2)')
+        raise FactoryEpisodeRefused('min_running_containers must be the world-derived floor (factory-target service_count + 2)')
     if not (isinstance(kubectl, str) and os.path.isabs(kubectl) and os.access(kubectl, os.X_OK)):
         raise FactoryEpisodeRefused('kubectl must be an absolute executable path on this host (got %r)' % (kubectl,))
     ctx = environment.get('context')
@@ -599,9 +599,9 @@ def main(argv=None):
                        help='FACTORY_LAB: accept a single-operator lab authorization (release_proof.py lab-authorize) for this '
                             'disposable cluster; default INDEPENDENT_REBUILD (second-party GO)')
     p = sub.choices['prepare']
-    p.add_argument('--targets', required=True, help='live.Config targets document (v2-target output) for this world')
-    p.add_argument('--world-bundle-sha256', required=True, help='v2-target world_bundle')
-    p.add_argument('--min-running-containers', required=True, type=int, help='v2-target service_count + 2')
+    p.add_argument('--targets', required=True, help='live.Config targets document (factory-target output) for this world')
+    p.add_argument('--world-bundle-sha256', required=True, help='factory-target world_bundle')
+    p.add_argument('--min-running-containers', required=True, type=int, help='factory-target service_count + 2')
     p.add_argument('--scenario', choices=('E2', 'E5', 'E3', 'E4'),
                    help='optional: E5 instead of E2 for a one-step spec; a two-step spec is E3/E4 by its timeline')
     p.add_argument('--provider-opt-in', help='operator name opting this episode in to its F07-F09 provider actuator(s)')

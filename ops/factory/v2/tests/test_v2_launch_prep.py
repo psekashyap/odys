@@ -136,7 +136,7 @@ class LaunchPrepTests(unittest.TestCase):
         self.refused(self.prep(release=rel), 'approval')
 
     def test_wrong_binary_hash(self):
-        with open(os.path.join(self.release['bin_dir'], 'v2-q01'), 'ab') as f:
+        with open(os.path.join(self.release['bin_dir'], 'quiescence-eval'), 'ab') as f:
             f.write(b'x')
         self.refused(self.prep(), 'installed_executables')
 

@@ -221,7 +221,7 @@ func Build(ctx context.Context, inv Invocation) (*Built, error) {
 	if err := tc.Verify(cfg.Runtime.GeneratorSHA); err != nil {
 		refuse("stage_toolchain", err)
 	} else {
-		add("stage_toolchain", "PASS", "runner, guard v4, exporter, 4 drivers, launcher v2, d8lv2-gatea, d8lv3-tool")
+		add("stage_toolchain", "PASS", "runner, guard v4, exporter, 4 drivers, launcher v2, gatea-tool, admit-tool")
 	}
 
 	// External DQ: dq_v4 only, AUTHORITATIVE only through a recorded human

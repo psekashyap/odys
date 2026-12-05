@@ -26,7 +26,7 @@ const LaunchSchema = "day8-live02.launch-v2.v1"
 // runner.py (guard v4 from its first instant, E4) runs the pinned Day 8
 // launcher launch_v2.py as its experiment; the launcher builds the receipt
 // bundle from the controller-admitted credential copy, runs the real
-// offline admission (d8lv3-tool admit: receipt load, live.LoadConfig, the
+// offline admission (admit-tool admit: receipt load, live.LoadConfig, the
 // scenario build, worldgen, capacity/trace contract, AdmitPlan) and then
 // execv's the candidate `arena-gate run <scenario> <bundle> <episode>
 // <seed> [fault]` with the D7 gateRunner's environment. The stage is the

@@ -5,7 +5,7 @@
 
 What runs where (each class names its G/H item):
   runs now (808e7a8: iface, connector E, executor B, evaluator F, fo_case / smoke)
-    GH5   the independent evaluator, end to end through its CLI: Go <-> Python agreement on the committed v2-q01 verdicts and the
+    GH5   the independent evaluator, end to end through its CLI: Go <-> Python agreement on the committed quiescence-eval verdicts and the
           v4 cross-language handoff; a tampered driver verdict, a DRAFT contract and every sha mismatch come out INVALID; a few
           sealed V1 stages (read-only, skipped when the V1 roots are absent)
     GH7   the connector, end to end over HTTP with the mock Brain and a lifecycle run directory: grant scope, budgets, cooldowns,
@@ -274,7 +274,7 @@ def valid_i6(t, r):
 
 class GH5Evaluator(unittest.TestCase):
     """G/H 5: the evaluator consumes the frozen contract (never the driver's word), refuses DRAFT contracts and sha mismatches, and
-    agrees with the Go driver on the committed fixtures (the Go verdicts are release 938618dea665 v2-q01 output; fixtures README)."""
+    agrees with the Go driver on the committed fixtures (the Go verdicts are release 938618dea665 quiescence-eval output; fixtures README)."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='gh5-')
@@ -303,9 +303,9 @@ class GH5Evaluator(unittest.TestCase):
                     self.assertIn('CONTRACT:%s' % k['id'], ids)
 
     def test_go_python_v4_crosslang_handoff_is_current(self):
-        """The Go side (arena/cmd/v2-q01 zz_crosslang_test.go, not rebuilt here) compares v2-q01 -contract on every v4-* fixture
+        """The Go side (arena/cmd/quiescence-eval zz_crosslang_test.go, not rebuilt here) compares quiescence-eval -contract on every v4-* fixture
         with independent-checks.json; that file must be exactly what the independent evaluator computes now."""
-        go = os.path.join(REPO, 'arena', 'cmd', 'v2-q01', 'zz_crosslang_test.go')
+        go = os.path.join(REPO, 'arena', 'cmd', 'quiescence-eval', 'zz_crosslang_test.go')
         with open(go) as f:
             src = f.read()
         self.assertIn('"../../../ops/factory/v2/evaluator/tests/fixtures/synthetic"', src)
@@ -1208,8 +1208,8 @@ class GH1PartialNoV1Governing(unittest.TestCase):
         else:
             with open(self.v1, 'w') as f:
                 f.write('{}')
-        self.binary = os.path.join(self.tmp, 'v2-q01')
-        with open(self.binary, 'wb') as f:   # never executed: a release v2-q01 stand-in carrying the -contract marker
+        self.binary = os.path.join(self.tmp, 'quiescence-eval')
+        with open(self.binary, 'wb') as f:   # never executed: a release quiescence-eval stand-in carrying the -contract marker
             f.write(b'\x7fELF stand-in ' + (getattr(adapters, 'Q01_CONTRACT_MARKER', None) or b'contract-sha256'))
 
     def plan(self, q01, contract=True):
@@ -1223,7 +1223,7 @@ class GH1PartialNoV1Governing(unittest.TestCase):
         p = {'actuator': self.ad.actuator, 'family_code': self.FAMILY, 'seed': 1901234567,
              'target': {'service': 'svc-001', 'slot': 'q-1'}, 'cluster': {'cluster_uid': '00000000-0000-4000-8000-000000000001'},
              'episode': {'stage_dir': st, 'evaluator_private': priv, 'episode_id': 'ep-5f0c1a2b3c4d5e6f7a8b'},
-             'binaries': {'v2-q01': {'path': self.binary, 'sha256': sha_file(self.binary)}},
+             'binaries': {'quiescence-eval': {'path': self.binary, 'sha256': sha_file(self.binary)}},
              'checks_toolchain': {'queue_effect': {'path': os.path.join(REPO, 'ops', 'factory', 'admission', 'lr_queue_effect_evidence.py'),
                                                    'sha256': '0' * 64}},
              'queue_admission': {'rules': 'K0-K7'}, 'q01_tolerances': q01}
@@ -1531,7 +1531,7 @@ def criteria(contract):
 
 @unittest.skipUnless(A_READY, A_WHY)
 class GH1FullDriverConsumesTheContractRecord(unittest.TestCase):
-    """G/H 1 (full): the record the driver passes to v2-q01 (-tolerances) is the frozen contract's compiled record by path AND sha;
+    """G/H 1 (full): the record the driver passes to quiescence-eval (-tolerances) is the frozen contract's compiled record by path AND sha;
     V1 records are refused as the governing input; r3 / V1 values appear only as v1_reference labels."""
 
     @classmethod
@@ -1564,11 +1564,11 @@ class GH1FullDriverConsumesTheContractRecord(unittest.TestCase):
         from v2.families import base
         d = os.path.join(self.out, 'small')
         cref = base.contract_ref({'path': os.path.join(d, 'CONTRACT.json')})
-        binary = os.path.join(self.out, 'v2-q01')
+        binary = os.path.join(self.out, 'quiescence-eval')
         with open(binary, 'wb') as f:
             f.write(b'stand-in ' + base.Q01_CONTRACT_MARKER)
         plan = {'contract': cref, 'q01_tolerances': {'path': cref['tolerances']['path'], 'sha256': cref['tolerances']['sha256']},
-                'binaries': {'v2-q01': {'path': binary}}, 'episode': {'stage_dir': '/stage', 'episode_id': 'ep-gh'}, 'seed': 1,
+                'binaries': {'quiescence-eval': {'path': binary}}, 'episode': {'stage_dir': '/stage', 'episode_id': 'ep-gh'}, 'seed': 1,
                 'actuator': 'F-SERVICE-LATENCY', 'target': {'service': 'svc-orders', 'slot': ''}, 'cluster': {'cluster_uid': 'u'}}
         self.assertEqual(base.contract_q01_problems(plan), [])
         a = base.contract_q01_argv(plan, '2026-11-05T11:00:00Z', False)

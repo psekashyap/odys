@@ -99,7 +99,7 @@ class A_FactoryWithoutReceipts(FactoryRoute):
         exp = plan['guard_first']['original_experiment_argv']
         self.assertEqual(exp, [os.path.join(rd, 'bin/arena-gate'), 'factory-run', 'E2', EP, str(SEED), ACT])
         self.assertEqual(sorted(plan['experiment']['files']), ['targets.json'], 'no receipt, no LAUNCH.json')
-        self.assertEqual(plan['experiment']['tools'], {}, 'no launch_v2, no d8lv3-tool admit')
+        self.assertEqual(plan['experiment']['tools'], {}, 'no launch_v2, no admit-tool admit')
         self.assertEqual(plan['expected_episode'], self.expected)
         rc = common.read_json(os.path.join(rd, 'config', 'RUNNER.json'))
         env = rc['experiment_env']

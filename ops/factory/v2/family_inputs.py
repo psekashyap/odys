@@ -3,20 +3,20 @@
 episode_launch() builds the experiment spec for launch_prep.prepare(guarded=True, experiment=...): the unchanged pinned launcher
 day8eng/regress/cp-prep/tools/launch_v2.py ("runner.py's experiment for every D9 episode") with a LAUNCH.json in exactly its
 contract (day8-live02.launch-v2.v1: identities, roots, receipts, expected binding and world), derived only from:
-  - the APPROVED release candidate: arena-gate / d8lv3-tool digests and the source revision;
+  - the APPROVED release candidate: arena-gate / admit-tool digests and the source revision;
   - a QUALIFIED actuator receipt (arena.fault.qualification.receipt.v1) produced by `arena-gate qualify` on THIS build and
     cluster (Gate A: the six-step exact-ID actuator harness - prepare, inject, observe actuation, observe effect, recover, verify
     recovery). The receipt is actuator-mechanism safety admission, not research qualification; it is re-validated here against
-    the release and the cluster, and again by launch_v2 and d8lv3-tool admit. It is never fabricated or bypassed;
-  - the v2-target targets document and its world-bundle identity (the world the episode will generate from its seed).
+    the release and the cluster, and again by launch_v2 and admit-tool admit. It is never fabricated or bypassed;
+  - the factory-target targets document and its world-bundle identity (the world the episode will generate from its seed).
 Every path in LAUNCH.json is the final staged path inside the prepared run dir, so the inputs are only usable by that one plan.
 The episode environment keys are the existing F06 builder's (ops/factory/v2/smoke/f06_smoke.py episode_env), with every D9
 pilot/production key empty and application remediation OFF.
 
 Two launch routes (generalization mission):
-  QUALIFY  episode_launch() above: launch_v2 + d8lv3-tool admit + `arena-gate run`, which require a QUALIFIED Gate-A receipt.
+  QUALIFY  episode_launch() above: launch_v2 + admit-tool admit + `arena-gate run`, which require a QUALIFIED Gate-A receipt.
            Unchanged; it is research qualification and stays available.
-  FACTORY  factory_episode_launch(): `arena-gate factory-run` directly, with NO receipt, NO launch_v2 and NO d8lv3-tool admit.
+  FACTORY  factory_episode_launch(): `arena-gate factory-run` directly, with NO receipt, NO launch_v2 and NO admit-tool admit.
            The actuator is admitted by direct checks instead (the Go FACTORY_EPISODE gate, arena/cmd/arena-gate/factoryrun.go):
            an F1-F6 actuator with a registered definition, its bound parameters, its target's provider kind and world service,
            the expected world bundle, the approved executable and revision, the discovered cluster, and a maximum run taken
@@ -128,8 +128,8 @@ RELEASE_SCENARIO_TOKENS = {
     # release candidate Path A (branch release-candidate-pathA, docs/factory-v2/RELEASE-CANDIDATE-PATHA.md): dd843a6 plus the
     # run-level pre-injection gate; it keeps both versioned tokens unchanged (CANDIDATE, NOT INSTALLED)
     'af2ad14de90c1f50373dfe4e690ef00fc12aecec': ('E3/v10', 'E4/v11'),
-    # release candidate F04 v2-target (branch release-candidate-f04-v2target, docs/factory-v2/RELEASE-CANDIDATE-F04-V2TARGET.md):
-    # af2ad14 plus v2-target / production.WorldJudge judging world_overrides; the arena-gate, episodeharness, dataset and
+    # release candidate F04 factory-target (branch release-candidate-f04-v2target, docs/factory-v2/RELEASE-CANDIDATE-F04-V2TARGET.md):
+    # af2ad14 plus factory-target / production.WorldJudge judging world_overrides; the arena-gate, episodeharness, dataset and
     # worldgen sources are unchanged (arena-gate links the changed production package; no behaviour change found, review NIT)
     '72427b77eb70b2c86df32ba21b2e254eab12db0c': ('E3/v10', 'E4/v11'),
     # NOT listed (port review MAJOR-1, coordinator decision): on f38adc38 and the consolidated candidate 3f5b8d5f the compound
@@ -373,7 +373,7 @@ def episode_launch(run_dir, candidate, actuator, scenario, stage_id, episode_id,
     if not isinstance(episode_seed, int) or isinstance(episode_seed, bool) or episode_seed < 0:
         raise FamilyInputsRefused('episode_seed must be a non-negative integer')
     if not (isinstance(expected_world_bundle_sha256, str) and len(expected_world_bundle_sha256) == 64):
-        raise FamilyInputsRefused('the expected world bundle sha256 (v2-target output) is required')
+        raise FamilyInputsRefused('the expected world bundle sha256 (factory-target output) is required')
     run = os.path.abspath(run_dir)
     if os.path.lexists(run):
         raise FamilyInputsRefused('run dir %s already exists: inputs are built for a fresh plan' % run)
@@ -400,7 +400,7 @@ def episode_launch(run_dir, candidate, actuator, scenario, stage_id, episode_id,
         'schema': LAUNCH_SCHEMA, 'classification': 'FACTORY-V2 (guarded; not an H27 approval)', 'stage': stage_id,
         'episode_id': episode_id, 'episode_seed': episode_seed, 'command': ['run', scenario, actuator],
         'arena_gate': fin('bin/arena-gate'), 'arena_gate_sha256': candidate['binaries']['arena-gate']['sha256'],
-        'admit_tool': fin('bin/d8lv3-tool'), 'admit_tool_sha256': candidate['binaries']['d8lv3-tool']['sha256'],
+        'admit_tool': fin('bin/admit-tool'), 'admit_tool_sha256': candidate['binaries']['admit-tool']['sha256'],
         'targets': fin('inputs/targets.json'), 'targets_sha256': release_proof._sha_bytes(traw),
         'expected_binding': {'executable_sha256': candidate['binaries']['arena-gate']['sha256'], 'vcs_revision': candidate['source']['revision'],
                              'go_version': candidate['toolchain']['go_version'], 'kube_context': kube_context, 'cluster_uid': cluster_uid},
@@ -465,7 +465,7 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
     if not isinstance(episode_seed, int) or isinstance(episode_seed, bool) or episode_seed < 0:
         raise FamilyInputsRefused('episode_seed must be a non-negative integer')
     if not (isinstance(expected_world_bundle_sha256, str) and HEX64.match(expected_world_bundle_sha256)):
-        raise FamilyInputsRefused('the expected world bundle sha256 (v2-target output) is required')
+        raise FamilyInputsRefused('the expected world bundle sha256 (factory-target output) is required')
     if not (isinstance(cluster_uid, str) and cluster_uid and isinstance(kube_context, str) and kube_context):
         raise FamilyInputsRefused('the discovered cluster uid and kube context are required')
     exe, rev = candidate['binaries']['arena-gate']['sha256'], candidate['source']['revision']

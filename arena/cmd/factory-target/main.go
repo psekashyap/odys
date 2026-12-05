@@ -1,4 +1,4 @@
-// Command v2-target is an offline, read-only V2 smoke planning tool. For one
+// Command factory-target is an offline, read-only V2 smoke planning tool. For one
 // candidate world (regime, seed, load profile and the runtime/generator
 // identity) it runs the production judge exactly as the D9 pilot schedule
 // does (production.PilotAuthority.WorldJudge: factory.QualifyWorld, the
@@ -9,7 +9,7 @@
 // DerivePilot evaluates a pilot slot's target rule at). It adds no rule of
 // its own and writes nothing but stdout.
 //
-//	v2-target -authority PILOT-AUTHORITY.json -world TARGETS.json \
+//	factory-target -authority PILOT-AUTHORITY.json -world TARGETS.json \
 //	  [-family BAD_DEPLOY] [-seed N] [-regime R] [-load-profile P] \
 //	  [-generator-sha SHA] [-image-repository REPO] [-image-digest sha256:...] \
 //	  [-sequence N] -episode-id ep-... [-gate-a-episode-id ep-...]
@@ -270,7 +270,7 @@ func Plan(a production.PilotAuthority, authSHA string, w World, family string, s
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("v2-target", flag.ContinueOnError)
+	fs := flag.NewFlagSet("factory-target", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var (
 		authPath, worldPath, family, episodeID, gateAID string
@@ -293,32 +293,32 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() != 0 || authPath == "" || worldPath == "" || episodeID == "" || sequence < 0 {
-		fmt.Fprintln(stderr, "v2-target: -authority, -world and -episode-id are required; no positional arguments")
+		fmt.Fprintln(stderr, "factory-target: -authority, -world and -episode-id are required; no positional arguments")
 
 		return 2
 	}
 	raw, err := os.ReadFile(authPath)
 	if err != nil {
-		fmt.Fprintf(stderr, "v2-target: %v\n", err)
+		fmt.Fprintf(stderr, "factory-target: %v\n", err)
 
 		return 1
 	}
 	sum := sha256.Sum256(raw)
 	a, err := decodeAuthority(raw)
 	if err != nil {
-		fmt.Fprintf(stderr, "v2-target: authority: %v\n", err)
+		fmt.Fprintf(stderr, "factory-target: authority: %v\n", err)
 
 		return 1
 	}
 	wraw, err := os.ReadFile(worldPath)
 	if err != nil {
-		fmt.Fprintf(stderr, "v2-target: %v\n", err)
+		fmt.Fprintf(stderr, "factory-target: %v\n", err)
 
 		return 1
 	}
 	w, err := decodeWorld(wraw)
 	if err != nil {
-		fmt.Fprintf(stderr, "v2-target: world: %v\n", err)
+		fmt.Fprintf(stderr, "factory-target: world: %v\n", err)
 
 		return 1
 	}
@@ -335,7 +335,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	out, err := Plan(a, hex.EncodeToString(sum[:]), w, family, sequence, episodeID, gateAID)
 	if err != nil {
-		fmt.Fprintf(stderr, "v2-target: %v\n", err)
+		fmt.Fprintf(stderr, "factory-target: %v\n", err)
 
 		return 1
 	}

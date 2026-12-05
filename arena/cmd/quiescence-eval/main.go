@@ -1,11 +1,11 @@
-// Command v2-q01 runs the unchanged Q01 quiescence evaluation
+// Command quiescence-eval runs the unchanged Q01 quiescence evaluation
 // (internal/factory/q01.Evaluate) over one episode stage directory and
 // prints the verdict JSON. It is the V2 smoke driver for runs made outside
 // the production supervisor: it builds exactly the q01.Input the
 // controller builds (productionrun/d9_q01.go) from flags, and changes no
 // threshold or logic. It reads only; it writes nothing but stdout.
 //
-//	v2-q01 -stage-dir DIR -gate-a-end RFC3339 -episode-id ID -seed N \
+//	quiescence-eval -stage-dir DIR -gate-a-end RFC3339 -episode-id ID -seed N \
 //	  -actuator ID -target-service SVC [-target-slot SLOT] [-queues-declared] \
 //	  -campaign-id ID -cluster-uid UID (-tolerances FILE | -contract FILE -contract-sha256 HEX [-tolerances FILE])
 //
@@ -44,7 +44,7 @@ import (
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("v2-q01", flag.ContinueOnError)
+	fs := flag.NewFlagSet("quiescence-eval", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var (
 		in                q01.Input
@@ -69,31 +69,31 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintf(stderr, "v2-q01: unexpected arguments %q\n", fs.Args())
+		fmt.Fprintf(stderr, "quiescence-eval: unexpected arguments %q\n", fs.Args())
 
 		return 2
 	}
 	if tolPath == "" && contractPath == "" {
-		fmt.Fprintln(stderr, "v2-q01: -tolerances or -contract is required")
+		fmt.Fprintln(stderr, "quiescence-eval: -tolerances or -contract is required")
 
 		return 2
 	}
 	if (contractSHA != "") != (contractPath != "") {
-		fmt.Fprintln(stderr, "v2-q01: -contract and -contract-sha256 (its scientific_sha256 pin) go together: without the pin any self-consistent contract would govern")
+		fmt.Fprintln(stderr, "quiescence-eval: -contract and -contract-sha256 (its scientific_sha256 pin) go together: without the pin any self-consistent contract would govern")
 
 		return 2
 	}
 	for name, v := range map[string]string{"stage-dir": in.StageDir, "gate-a-end": gateAEnd, "episode-id": in.EpisodeID, "actuator": in.ActuatorID,
 		"target-service": in.TargetService, "campaign-id": in.CampaignID, "cluster-uid": in.ClusterUID} {
 		if v == "" {
-			fmt.Fprintf(stderr, "v2-q01: -%s is required\n", name)
+			fmt.Fprintf(stderr, "quiescence-eval: -%s is required\n", name)
 
 			return 2
 		}
 	}
 	end, err := time.Parse(time.RFC3339Nano, gateAEnd)
 	if err != nil {
-		fmt.Fprintf(stderr, "v2-q01: -gate-a-end: %v\n", err)
+		fmt.Fprintf(stderr, "quiescence-eval: -gate-a-end: %v\n", err)
 
 		return 2
 	}
@@ -101,7 +101,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var binding *contractBinding
 	if contractPath != "" {
 		if binding, err = readContract(contractPath, contractSHA); err != nil {
-			fmt.Fprintf(stderr, "v2-q01: -contract: %v\n", err)
+			fmt.Fprintf(stderr, "quiescence-eval: -contract: %v\n", err)
 
 			return 2
 		}
@@ -110,7 +110,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// verified against the contract's pinned sha256.
 		if tolPath == "" {
 			if binding.TolerancesPath() == "" {
-				fmt.Fprintln(stderr, "v2-q01: -contract: the contract names no tolerances path; pass -tolerances FILE (verified by its pinned sha256)")
+				fmt.Fprintln(stderr, "quiescence-eval: -contract: the contract names no tolerances path; pass -tolerances FILE (verified by its pinned sha256)")
 
 				return 2
 			}
@@ -119,7 +119,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	raw, err := os.ReadFile(tolPath)
 	if err != nil {
-		fmt.Fprintf(stderr, "v2-q01: %v\n", err)
+		fmt.Fprintf(stderr, "quiescence-eval: %v\n", err)
 
 		return 2
 	}
@@ -134,20 +134,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		load = q01.LoadTolerancesV4 // -contract: the governing v4 record
 	}
 	if in.Tolerances, err = load(tolPath, pin); err != nil {
-		fmt.Fprintf(stderr, "v2-q01: %v\n", err)
+		fmt.Fprintf(stderr, "quiescence-eval: %v\n", err)
 
 		return 2
 	}
 	if binding != nil {
 		if err := binding.Check(in.Tolerances); err != nil {
-			fmt.Fprintf(stderr, "v2-q01: -contract: %v\n", err)
+			fmt.Fprintf(stderr, "quiescence-eval: -contract: %v\n", err)
 
 			return 2
 		}
 	}
 	out, err := json.MarshalIndent(q01.Evaluate(in), "", "  ")
 	if err != nil {
-		fmt.Fprintf(stderr, "v2-q01: %v\n", err)
+		fmt.Fprintf(stderr, "quiescence-eval: %v\n", err)
 
 		return 2
 	}

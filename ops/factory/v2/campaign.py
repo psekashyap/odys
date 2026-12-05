@@ -722,13 +722,13 @@ class Campaign:
 # ---------------------------------------------------------------- preparation (offline; writes only under --out)
 SEED_VERSION = 'odys.factory.v2.campaign-seed.v1'
 CATALOGUE_SCHEMA = 'odys.factory.v2.campaign-catalogue.v1'
-ENTRY_INPUTS = ('spec.json', 'targets.json', 'authorization.json', 'world.json')   # world.json: v2-target world_bundle, service_count
+ENTRY_INPUTS = ('spec.json', 'targets.json', 'authorization.json', 'world.json')   # world.json: factory-target world_bundle, service_count
 CONDITIONS = {'F-BAD-DEPLOY': 'F06 needs the bad-image recipe build, IMAGE-VERIFY / NODES-VERIFY, the strict DEF-010 bad_deploy '
                               'binding in targets.json and a bad_deploy_allow.json in the entry directory'}
 
 
 def entry_seed(campaign_id, key):
-    """Deterministic, outcome-blind seed per (campaign, entry): fixed before any world exists; run v2-target with it."""
+    """Deterministic, outcome-blind seed per (campaign, entry): fixed before any world exists; run factory-target with it."""
     return int.from_bytes(hashlib.sha256(('%s|%s|%s' % (SEED_VERSION, campaign_id, key)).encode()).digest()[:8], 'big') >> 1
 
 
@@ -825,7 +825,7 @@ def prepare(base, inputs_dir, out_dir, now=None):
         problems = []
         if missing:
             e.update(status='NEEDS_INPUTS', missing_inputs=missing,
-                     how='run the release v2-target with seed %d for %s; write the signed spec, its authorization record and '
+                     how='run the release factory-target with seed %d for %s; write the signed spec, its authorization record and '
                          'world.json {world_bundle_sha256, service_count} into %s' % (e['seed'], '+'.join(e['members']),
                                                                                        d or '<inputs>/%s' % key))
             continue
@@ -840,9 +840,9 @@ def prepare(base, inputs_dir, out_dir, now=None):
         except fe.FactoryEpisodeRefused as ex:
             problems.append(str(ex))
         if not (isinstance(world.get('world_bundle_sha256'), str) and re.match(r'^[0-9a-f]{64}$', world['world_bundle_sha256'])):
-            problems.append('world.json world_bundle_sha256 must be the v2-target world_bundle (64 hex)')
+            problems.append('world.json world_bundle_sha256 must be the factory-target world_bundle (64 hex)')
         if not isinstance(world.get('service_count'), int) or isinstance(world.get('service_count'), bool) or world['service_count'] < 1:
-            problems.append('world.json service_count must be the v2-target service_count')
+            problems.append('world.json service_count must be the factory-target service_count')
         if world.get('seed') not in (None, e['seed']):
             problems.append('world.json was generated for seed %s, the entry seed is %s' % (world.get('seed'), e['seed']))
         if problems:

@@ -838,7 +838,7 @@ class PublicExclusions(unittest.TestCase):
 
     SIX = ('cmd/arena-gate:TestFactoryHandoffGeneratedInputs', 'cmd/arena-gate:TestF04EdgePolicyHandoffFactoryRunAdmitsAndRefuses',
            'cmd/arena-gate:TestDefaultV1WorldBundleAndMaterializedIdentity', 'cmd/factory-plan:TestEpisodeTrafficMatchesExecutorRecords',
-           'cmd/v2-target:TestGoldenLRD4P14P000002', 'cmd/v2-target:TestF04BoundedLockWorldJudgedWithItsOverrides')
+           'cmd/factory-target:TestGoldenLRD4P14P000002', 'cmd/factory-target:TestF04BoundedLockWorldJudgedWithItsOverrides')
 
     @classmethod
     def setUpClass(cls):
@@ -859,7 +859,7 @@ class PublicExclusions(unittest.TestCase):
         declared = self.man['profiles']['export']['unavailable']['arena-go']['tests']
         self.assertEqual({'%s:%s' % k: v for k, v in self.decl.items()}, declared)
         self.assertEqual(len(declared), 15)
-        self.assertTrue(set(self.SIX) <= set(declared), 'the six tests of cmd/arena-gate, cmd/factory-plan and cmd/v2-target')
+        self.assertTrue(set(self.SIX) <= set(declared), 'the six tests of cmd/arena-gate, cmd/factory-plan and cmd/factory-target')
         self.assertTrue(all(isinstance(r, str) and len(r) > 40 and ('private' in r.lower()) for r in declared.values()), 'each with its reason')
         self.assertEqual(self.item['commands'], [{'go_test': ['-timeout', '30m', './...'], 'cwd': 'arena'}], 'the command the builder runs')
 

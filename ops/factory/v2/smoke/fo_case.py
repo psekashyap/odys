@@ -4,7 +4,7 @@ ledger-derived seeds, conformance table). f06_smoke.py is not edited: F06 runs t
 authorization); every other family runs through a private instance of the same reviewed bytes (adapters.family_core). F01-F04
 refuse with their authority / contract reason.
 
-  fo_case.py plan      --family Fxx [--release R] [--domain D] [--dry-run]   derive seed + target (v2-target), write the plan
+  fo_case.py plan      --family Fxx [--release R] [--domain D] [--dry-run]   derive seed + target (factory-target), write the plan
   fo_case.py preflight --plan DIR                                            read-only checks
   fo_case.py run       --dry-run (--plan DIR | --family Fxx ...)              print every command, env var and file of the case
   fo_case.py run       --live --authorization FILE --plan DIR                 (gated; never invoked by its author)
@@ -111,9 +111,9 @@ def live_class(mod, ad):
             self.write(sid, os.path.join(st, 'config', 'OPERATOR-GO.json'), m.enc(go))
 
         def h_q01(self, sid):
-            """fo_case-owned Q01 (the reviewed f06_smoke h_q01 is not called: it runs v2-q01 with a V1 record): cmd/v2-q01 -contract
+            """fo_case-owned Q01 (the reviewed f06_smoke h_q01 is not called: it runs quiescence-eval with a V1 record): cmd/quiescence-eval -contract
             <frozen I4> -contract-sha256 <its scientific sha> -tolerances <the contract's compiled record>. Fail closed, never a V1
-            fallback: a release v2-q01 without -contract (2244f550623d / 938618dea665), a contract or record that is not the plan pin, or
+            fallback: a release quiescence-eval without -contract (2244f550623d / 938618dea665), a contract or record that is not the plan pin, or
             a V1 record HALTS (V2 STOP written: Q01_CONTRACT_UNSUPPORTED_BY_RELEASE / Q01_CONTRACT_* / Q01_V1_RECORD_GOVERNING)."""
             m, p = self.M, self.plan
             why = adapters.contract_q01_problems(p)
@@ -228,7 +228,7 @@ def print_family(plan, out):
     w('  executor: %s\n' % ('the reviewed f06_smoke.py module itself (build_plan, LiveRun, authorization), sha256 %s' % adapters.REVIEWED_CORE_SHA if a.code == 'F06'
                             else 'a private instance of the reviewed f06_smoke.py bytes (sha256 %s) with the family constants and wrapped builders; '
                                  'FoLiveRun_%s = its LiveRun + queue admission + h_gate_result/h_episode_config/h_q01' % (adapters.REVIEWED_CORE_SHA, a.code)))
-    w('  release binding: V1 %s (template + Q01 record); V2 runtime + generator %s (world re-judged by the release v2-target)\n' % (a.binding, plan['revision']))
+    w('  release binding: V1 %s (template + Q01 record); V2 runtime + generator %s (world re-judged by the release factory-target)\n' % (a.binding, plan['revision']))
     w('  Q01 record: %s %s (%s; contract %s scientific %s; V1 reference %s, never governing)\n' % (
         plan['q01_tolerances']['path'], plan['q01_tolerances']['sha256'], a.q01()['short'], (plan.get('contract') or {}).get('path'),
         (plan.get('contract') or {}).get('scientific_sha256'), ((plan.get('v1_reference') or {}).get('q01') or {}).get('sha256')))
@@ -239,7 +239,7 @@ def print_family(plan, out):
     w('  target: %s slot %r kind %s%s; params %s\n' % (plan['target']['service'], plan['target'].get('slot', ''), a.target_kind,
                                                    (' topic %s' % plan['target'].get('topic')) if plan['target'].get('topic') else '', json.dumps(plan['params'])))
     fl = plan.get('guard_floor') or a.guard_floor_of(plan)
-    w('  guard floor: min_running_containers %d (%s; service_count %d MEASURED by v2-target + arena-traffic + arena-trace-sink; V1 template value %r; '
+    w('  guard floor: min_running_containers %d (%s; service_count %d MEASURED by factory-target + arena-traffic + arena-trace-sink; V1 template value %r; '
       'rule: lr-plan runtimeContainers / lr_image_preflight min_running_required; evidence %s)%s\n'
       % (fl['value'], fl['provenance'], fl['inputs']['service_count']['value'], fl['v1_template_value'], fl['evidence'],
          ' (F06: checked equal to the value the reviewed builder copies; a different value is refused)' if a.code == 'F06' else ' (applied to both RUNNER.json)'))

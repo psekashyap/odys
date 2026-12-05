@@ -1,7 +1,7 @@
-// nf-diagplan: Day 9 nine-family OFFLINE diagnostic world planner. No Kubernetes call, no network.
+// world-judge: Day 9 nine-family OFFLINE diagnostic world planner. No Kubernetes call, no network.
 // DIAGNOSTIC/UNQUALIFIED: it reserves nothing and admits nothing.
 //
-//	nf-diagplan judge REGIME PROFILE SEED GENERATOR_SHA IMAGE_REPOSITORY IMAGE_DIGEST
+//	world-judge judge REGIME PROFILE SEED GENERATOR_SHA IMAGE_REPOSITORY IMAGE_DIGEST
 //
 // prints the production WorldJudge judgment of the world (verdict, world bundle, fingerprint, async provider,
 // datastore kinds, queues and every static target fact; nine_family_targets adds the NF-TARGET rules), exactly as the D9 controller would judge it under the
@@ -19,7 +19,7 @@ import (
 )
 
 func die(format string, a ...any) {
-	fmt.Fprintf(os.Stderr, "nf-diagplan: "+format+"\n", a...)
+	fmt.Fprintf(os.Stderr, "world-judge: "+format+"\n", a...)
 	os.Exit(1)
 }
 

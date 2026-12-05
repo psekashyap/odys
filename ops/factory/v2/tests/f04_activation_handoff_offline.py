@@ -16,7 +16,7 @@ bounded-lock lane and the approval env once (and only once) the F04-BOUNDED-LOCK
   python3 -I -B ops/factory/v2/tests/f04_activation_handoff_offline.py --scratch DIR --factory-plan EXE \
       --lab-store ~/factory-store --environment ENV.json [--run-go] [--v2-target EXE]
 
-  --v2-target (F04-GO-REFUSAL-2026-11-13 regression): the preflight's executor_static_admission with that v2-target build
+  --v2-target (F04-GO-REFUSAL-2026-11-13 regression): the preflight's executor_static_admission with that factory-target build
   and the FACTORY admission preview, on the genuine planned bounded-lock world; both must be VERIFIED.
 """
 import argparse
@@ -55,7 +55,7 @@ def main(argv=None):
     ap.add_argument('--environment', required=True)
     ap.add_argument('--run-go', action='store_true')
     ap.add_argument('--v2-target', metavar='EXE',
-                    help='also run the preflight executor_static_admission (preflight.check_executor_static) with this v2-target '
+                    help='also run the preflight executor_static_admission (preflight.check_executor_static) with this factory-target '
                          'build on a shadow copy of the prepared plan (the staged pinned binary is never touched), and the '
                          'FACTORY admission preview (factory_cli.admission_preview); both must be VERIFIED')
     a = ap.parse_args(argv)
@@ -133,7 +133,7 @@ def main(argv=None):
         shadow = os.path.join(scratch, 'shadow-run')
         os.makedirs(os.path.join(shadow, 'bin'))
         os.makedirs(os.path.join(shadow, 'inputs'))
-        shutil.copy2(a.v2_target, os.path.join(shadow, 'bin', 'v2-target'))
+        shutil.copy2(a.v2_target, os.path.join(shadow, 'bin', 'factory-target'))
         shutil.copy2(os.path.join(plan['run_dir'], 'inputs', 'targets.json'), os.path.join(shadow, 'inputs', 'targets.json'))
         exp = common.read_json(os.path.join(plan['run_dir'], 'PLAN.json'))['expected_episode']
         rep['executor_static_admission'] = preflight.check_executor_static(rc, shadow, exp['episode_id'], sel['world_bundle_sha256'])

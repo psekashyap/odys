@@ -148,7 +148,7 @@ func New(t testing.TB) *Fixture {
 	f.ObservedUID = p.Authority.Cohort.KubeSystemUID
 	gate, ctl := f.placeholder("arena-gate"), f.placeholder("arena-ctl")
 	self := f.placeholder("arena-factory-production")
-	gtool, d8 := f.placeholder("d8lv2-gatea"), f.placeholder("d8lv3-tool")
+	gtool, d8 := f.placeholder("gatea-tool"), f.placeholder("admit-tool")
 	py := f.placeholder("python3")
 	wbin, rbin := f.placeholder("gcloud-writer"), f.placeholder("gcloud-reader")
 	tools := map[d9live.Tool]string{

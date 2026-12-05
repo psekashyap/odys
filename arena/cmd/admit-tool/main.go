@@ -1,10 +1,10 @@
-// d8lv3-tool: DAY8-LIVE-02 campaign (CP-PREP) OFFLINE helper. No Kubernetes call, no network. Every verdict
+// admit-tool: DAY8-LIVE-02 campaign (CP-PREP) OFFLINE helper. No Kubernetes call, no network. Every verdict
 // comes from the unchanged candidate packages at aeb3767a; this file holds no contract logic of its own beyond
 // reading and printing what those packages answer. DIAGNOSTIC/UNQUALIFIED.
 //
-//	d8lv3-tool matrix WORLD_TARGETS.json                -> real registrations, real catalogue, world topology
-//	d8lv3-tool admit SPEC.json                          -> real receipt admission + scenario build + AdmitPlan
-//	d8lv3-tool pg-dsn HOST PORT                         -> worldgen.PostgresDSN(HOST) with the forwarded port
+//	admit-tool matrix WORLD_TARGETS.json                -> real registrations, real catalogue, world topology
+//	admit-tool admit SPEC.json                          -> real receipt admission + scenario build + AdmitPlan
+//	admit-tool pg-dsn HOST PORT                         -> worldgen.PostgresDSN(HOST) with the forwarded port
 //
 // admit mirrors cmd/arena-gate exactly: `run <E1..E5> ... <fault ids>` builds through buildScenario's
 // episodeharness.NewE1/NewE2/NewE3/NewE4/NewE5 from live.Config.EpisodeBinding; `scenario <S-ID>[/<VARIANT>]`
@@ -30,7 +30,7 @@ import (
 )
 
 func die(format string, a ...any) {
-	fmt.Fprintf(os.Stderr, "d8lv3-tool: "+format+"\n", a...)
+	fmt.Fprintf(os.Stderr, "admit-tool: "+format+"\n", a...)
 	os.Exit(1)
 }
 

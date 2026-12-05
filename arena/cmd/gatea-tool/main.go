@@ -1,11 +1,11 @@
-// d8lv2-gatea: DAY8-LIVE-02 L1 attempt-3 helper. It contains NO contract logic of its own: every
+// gatea-tool: DAY8-LIVE-02 L1 attempt-3 helper. It contains NO contract logic of its own: every
 // answer comes from the unchanged candidate packages (gatea.Plan.Binding, production.TargetFacts,
 // live.LoadConfig). DIAGNOSTIC/UNQUALIFIED.
 //
-//	d8lv2-gatea replay-day7 PLAN.json RUNG          -> attempt id the real code derives for a frozen Day 7 plan
-//	d8lv2-gatea attempt-id TARGET.json AUTHORITY_SHA256 FAMILY ACTUATOR PARAMS_JSON -> {attempt_id, actuator_instance, binding}
-//	d8lv2-gatea fact LIVE_TARGETS.json SERVICE FAMILY -> production.TargetFact of SERVICE in the episode world
-//	d8lv2-gatea validate CONFIG.json                -> live.LoadConfig (strict decode + Validate)
+//	gatea-tool replay-day7 PLAN.json RUNG          -> attempt id the real code derives for a frozen Day 7 plan
+//	gatea-tool attempt-id TARGET.json AUTHORITY_SHA256 FAMILY ACTUATOR PARAMS_JSON -> {attempt_id, actuator_instance, binding}
+//	gatea-tool fact LIVE_TARGETS.json SERVICE FAMILY -> production.TargetFact of SERVICE in the episode world
+//	gatea-tool validate CONFIG.json                -> live.LoadConfig (strict decode + Validate)
 package main
 
 import (
@@ -22,7 +22,7 @@ import (
 )
 
 func die(format string, a ...any) {
-	fmt.Fprintf(os.Stderr, "d8lv2-gatea: "+format+"\n", a...)
+	fmt.Fprintf(os.Stderr, "gatea-tool: "+format+"\n", a...)
 	os.Exit(1)
 }
 

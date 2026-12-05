@@ -58,7 +58,7 @@ class Identities(zf.Base):
             'E3/v10': {'base': 'E3', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1260},
             'E4/v11': {'base': 'E4', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1380}})
         # the Path A candidate af2ad14 (dd843a6 + the run-level gate) keeps both tokens (docs/factory-v2/PATHA-CONTROL-PLANE.md)
-        # and its successor 72427b7 (af2ad14 + the F04 v2-target fix; arena-gate source unchanged) keeps them too
+        # and its successor 72427b7 (af2ad14 + the F04 factory-target fix; arena-gate source unchanged) keeps them too
         self.assertEqual(fi.RELEASE_SCENARIO_TOKENS, {RC: ('E3/v10', 'E4/v11'), 'af2ad14de90c1f50373dfe4e690ef00fc12aecec':
                                                      ('E3/v10', 'E4/v11'), '72427b77eb70b2c86df32ba21b2e254eab12db0c':
                                                      ('E3/v10', 'E4/v11')}, 'the pinned release implements no token')

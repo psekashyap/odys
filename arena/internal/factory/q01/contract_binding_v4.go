@@ -1,8 +1,8 @@
 package q01
 
-// The v4 contract binding of v2-q01 -contract, exported for reuse (D: q01c
+// The v4 contract binding of quiescence-eval -contract, exported for reuse (D: q01c
 // binds its compound contract the same way instead of forking it). Moved
-// verbatim from arena/cmd/v2-q01/main.go; behaviour unchanged. Entry
+// verbatim from arena/cmd/quiescence-eval/main.go; behaviour unchanged. Entry
 // points: ReadContractV4, (*ContractBinding).Check, ContractScientificSHA256.
 
 import (

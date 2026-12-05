@@ -6,7 +6,7 @@
  "profiles": {"vm": {}},
  "items": [
   {"id": "fv2-test-r2-brain-plane-5s", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_r2_brain_plane_5s.py"}]},
-  {"id": "fv2-test-v2-acceptance", "timeout_s": 3600, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_acceptance.py"}], "declared_skips": {"count": 2, "why": "one case is slow by design and runs only with V2_SLOW_BENIGN=1 (48 compiles, about 40 minutes more); one needs the release v2-q01 binary, which is not on this host"}},
+  {"id": "fv2-test-v2-acceptance", "timeout_s": 3600, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_acceptance.py"}], "declared_skips": {"count": 2, "why": "one case is slow by design and runs only with V2_SLOW_BENIGN=1 (48 compiles, about 40 minutes more); one needs the release quiescence-eval binary, which is not on this host"}},
   {"id": "fv2-test-v2-admission-modes", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_admission_modes.py"}]},
   {"id": "fv2-test-v2-attempts", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_attempts.py"}]},
   {"id": "fv2-test-v2-brain-observe", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_brain_observe.py"}]},
@@ -23,7 +23,7 @@
   {"id": "fv2-test-v2-connector", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_connector.py"}]},
   {"id": "fv2-test-v2-connector-grant", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_connector_grant.py"}]},
   {"id": "fv2-test-v2-contract-builder", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_contract_builder.py"}], "declared_skips": {"count": 1, "why": "historical Day 9 (V1) evidence that is not on this host: the Run 1 release binaries and evidence"}},
-  {"id": "fv2-test-v2-contract-cli", "timeout_s": 3600, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_contract_cli.py"}], "declared_skips": {"count": 1, "why": "one case needs the release v2-q01 binary, which is not on this host"}},
+  {"id": "fv2-test-v2-contract-cli", "timeout_s": 3600, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_contract_cli.py"}], "declared_skips": {"count": 1, "why": "one case needs the release quiescence-eval binary, which is not on this host"}},
   {"id": "fv2-test-v2-core", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_core.py"}]},
   {"id": "fv2-test-v2-local-env", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_local_env.py"}]},
   {"id": "fv2-test-v2-local-seeds", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_local_seeds.py"}]},

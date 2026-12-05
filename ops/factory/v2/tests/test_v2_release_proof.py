@@ -62,6 +62,13 @@ def sha(b):
 _GO_TESTS = {}
 
 
+def last_synthetic_test():
+    """The last synthetic test go_test_evidence() lists: one that passes, whatever the manifest's declared skip count."""
+    man = json.load(open(os.path.join(REPO, rp.TEST_MANIFEST)))
+    arena = [i for i in man['profiles']['export']['add'] if i['id'] == 'arena-go'][0]
+    return 'TestSynthetic%03d' % (arena['declared_skips']['count'] + 2)
+
+
 def go_test_evidence():
     """The kept files and SUMMARY lines of a PASSING go-test step, made by the REAL selection helper from this repository's
     REAL manifest (so they match the real frozen pin) on a SYNTHETIC test listing: every declared test, and synthetic tests
@@ -109,7 +116,7 @@ def repo_sha(rel):
 
 
 class Fixture:
-    def __init__(self, root, mutate_source=None, linked=('v2-stage-seal',)):
+    def __init__(self, root, mutate_source=None, linked=('stage-seal',)):
         self.root = root
         self.work = os.path.join(root, 'work')
         clone = os.path.join(self.work, 'clone')
@@ -275,7 +282,7 @@ class ReleaseProofTests(unittest.TestCase):
         self.assertEqual((rec['guard']['pin_sha256'], rec['guard']['guard_source'], rec['guard']['guard_source_sha256']),
                          (V5, 'day8eng/c4-commander/guard_v5_def010.py', V5))
         self.assertEqual(rec['tools']['guard'], {'source': 'day8eng/c4-commander/guard_v5_def010.py', 'sha256': V5})
-        self.assertEqual(rec['guard']['linked_by'], ['v2-stage-seal'])
+        self.assertEqual(rec['guard']['linked_by'], ['stage-seal'])
         self.assertEqual({n: b['sha256'] for n, b in rec['binaries'].items()}, self.fx.bins)
         self.assertEqual(rec['toolchain']['go_version'], 'go1.22.12')
         self.assertTrue(common.verify_stamp(rec))
@@ -311,8 +318,8 @@ class ReleaseProofTests(unittest.TestCase):
         cp, rec, aroot, rel, _ = self.full()
         rep = rp.verify(cp, aroot, rel, self.fx.install(alter='arena-gate'))
         self.assertEqual((rep['verdict'], self.st(rep)['installed_executables']), ('FAILED', 'FAILED'))
-        os.remove(os.path.join(self.tmp.name, 'installed-bin', 'v2-q01'))
-        os.symlink(os.path.join(self.fx.work, 'release-a', 'v2-q01'), os.path.join(self.tmp.name, 'installed-bin', 'v2-q01'))
+        os.remove(os.path.join(self.tmp.name, 'installed-bin', 'quiescence-eval'))
+        os.symlink(os.path.join(self.fx.work, 'release-a', 'quiescence-eval'), os.path.join(self.tmp.name, 'installed-bin', 'quiescence-eval'))
         self.assertEqual(self.st(rp.verify(cp, aroot, rel, os.path.join(self.tmp.name, 'installed-bin')))['installed_executables'], 'FAILED')
 
     def test_altered_build_evidence(self):
@@ -320,7 +327,7 @@ class ReleaseProofTests(unittest.TestCase):
             f.write(b'x')
         self.refused('are not identical')
         self.reset()
-        with open(os.path.join(self.fx.work, 'release-b', 'v2-q01.buildinfo'), 'a') as f:
+        with open(os.path.join(self.fx.work, 'release-b', 'quiescence-eval.buildinfo'), 'a') as f:
             f.write('\tbuild\textra=1\n')
         self.refused('buildinfo differs')
         self.reset()
@@ -449,7 +456,7 @@ class ReleaseProofTests(unittest.TestCase):
 
     # ---- missing compiled-runtime evidence
     def test_missing_compiled_runtime_evidence(self):
-        os.remove(os.path.join(self.fx.work, 'release-a', 'v2-target.deps'))
+        os.remove(os.path.join(self.fx.work, 'release-a', 'factory-target.deps'))
         self.refused('compiled-runtime evidence incomplete')
         self.reset()
         self.fx.write_summary(bins={n: h for n, h in self.fx.bins.items() if n != 'episode-inspect'})
@@ -557,8 +564,9 @@ class ReleaseProofTests(unittest.TestCase):
         self.fx._put(work, 'go-test.json', good + b'{"Action":"pass"}\n')
         self.refused('go-test.json is missing or is not the file the portable check recorded')
         # ... and recording the changed file anew does not help: the pinned helper, re-run on it, must accept it as SUMMARY says
-        failed = good.replace(b'"Action": "pass", "Package": "github.com/psekashyap/odys/arena/internal/synthetic", "Test": "TestSynthetic092"',
-                              b'"Action": "fail", "Package": "github.com/psekashyap/odys/arena/internal/synthetic", "Test": "TestSynthetic092"')
+        last = last_synthetic_test().encode()
+        failed = good.replace(b'"Action": "pass", "Package": "github.com/psekashyap/odys/arena/internal/synthetic", "Test": "' + last + b'"',
+                              b'"Action": "fail", "Package": "github.com/psekashyap/odys/arena/internal/synthetic", "Test": "' + last + b'"')
         self.assertNotEqual(failed, good)
         self.fx._put(work, 'go-test.json', failed)
         self.refused_after(lambda t: t, 'the pinned selection helper does not accept the kept test evidence')
@@ -581,11 +589,12 @@ class ReleaseProofTests(unittest.TestCase):
         # hash recorded anew, so the re-run of `ran` agrees): the pinned helper, re-run on the listing, selects otherwise
         good_ev = open(events, 'rb').read()
         doc = json.load(open(sel))
-        gone = ['github.com/psekashyap/odys/arena/internal/synthetic', 'TestSynthetic092']
+        last = last_synthetic_test()
+        gone = ['github.com/psekashyap/odys/arena/internal/synthetic', last]
         self.assertIn(gone, doc['eligible'])
         doc['eligible'].remove(gone)
         self.fx._put(work, 'go-test-selection/selection.json', (json.dumps(doc, indent=1, sort_keys=True) + '\n').encode())
-        self.fx._put(work, 'go-test.json', b''.join(l for l in good_ev.splitlines(True) if b'TestSynthetic092' not in l))
+        self.fx._put(work, 'go-test.json', b''.join(l for l in good_ev.splitlines(True) if last.encode() not in l))
         shrink = lambda t: re.sub(r'passed=(\d+)', lambda m: 'passed=%d' % (int(m.group(1)) - 1),  # noqa: E731
                                   re.sub(r'eligible=(\d+)', lambda m: 'eligible=%d' % (int(m.group(1)) - 1), t))
         self.refused_after(shrink, 'the pinned selection helper, re-run on the kept listing,')
@@ -597,7 +606,7 @@ class ReleaseProofTests(unittest.TestCase):
         # otherwise, and a skip pattern the helper did not write
         good_pat = open(os.path.join(work, 'go-test-selection/skip-pattern'), 'rb').read()
         for rel, body in (('go-test-selection/selection.json', json.dumps(json.loads(good_sel)).encode()),
-                          ('go-test-selection/skip-pattern', good_pat.replace(b'^(', b'^(TestSynthetic092|'))):
+                          ('go-test-selection/skip-pattern', good_pat.replace(b'^(', b'^(' + last.encode() + b'|'))):
             self.fx._put(work, rel, body)
             self.refused_after(lambda t: t, 'the pinned selection helper, re-run on the kept listing,', rel)
             self.fx._put(work, rel, good_sel if rel.endswith('.json') else good_pat)

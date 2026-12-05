@@ -16,7 +16,7 @@ import (
 // refusal the launcher makes before the admission (identities, roots vs
 // targets, world, receipt bundle, receipt binding), the receipt bundle, the
 // admission spec, and the two evidence lines. The admission itself is
-// SYNTHETIC (the real one is d8lv3-tool admit over real worldgen, which the
+// SYNTHETIC (the real one is admit-tool admit over real worldgen, which the
 // offline judge's worlds are not; the VM-only dq4 launcher test runs the
 // real launcher and the real admission tool). It returns what the launcher
 // prints (the experiment log).
@@ -208,7 +208,7 @@ func (r *Runner) launchV2(path string) (string, error) {
 	if err := writeJSON(sp, spec); err != nil {
 		return log.String(), err
 	}
-	adm, _ := json.MarshalIndent(map[string]any{"result": "ADMITTED", "SYNTHETIC": "stand-in admission (the real one is d8lv3-tool admit)",
+	adm, _ := json.MarshalIndent(map[string]any{"result": "ADMITTED", "SYNTHETIC": "stand-in admission (the real one is admit-tool admit)",
 		"command": L.Command, "receipts_qualified": roots, "world": map[string]any{"bundle": L.ExpectedWorldSHA}}, "", "  ")
 	fmt.Fprintf(&log, "%s\n", adm)
 	planned := []any{}

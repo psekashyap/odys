@@ -16,7 +16,7 @@ import (
 
 // Review REVIEW-GEN-F-2960a99 M-6: the Go driver (this command, -contract)
 // and the independent Python evaluator (ops/factory/v2/evaluator) on the
-// same input, in-tree. For every committed Python v4 fixture, v2-q01
+// same input, in-tree. For every committed Python v4 fixture, quiescence-eval
 // -contract runs on its stage, contract and record, and each check's status
 // and values must equal the independent evaluator's committed per-check
 // results (independent-checks.json, regenerated and checked by the Python
@@ -71,7 +71,7 @@ func TestGoAgreesWithThePythonEvaluatorOnTheV4Fixtures(t *testing.T) {
 			}
 			var out, errOut bytes.Buffer
 			if code := run(args, &out, &errOut); code != 0 {
-				t.Fatalf("v2-q01 -contract exit %d: %s", code, errOut.String())
+				t.Fatalf("quiescence-eval -contract exit %d: %s", code, errOut.String())
 			}
 			var v q01.Verdict
 			if err := json.Unmarshal(out.Bytes(), &v); err != nil {

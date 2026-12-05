@@ -90,9 +90,9 @@ class GuardConfigTests(unittest.TestCase):
         self.assertEqual((ok['status'], ok['execution_status']), ('CONFIG_MATCHES_BINDING', 'NOT_EXECUTION_VERIFIED'))
 
     def test_linked_only_by_non_executing_utility(self):
-        rel = self.make_release(os.path.join(self.tmp.name, 'rel-seal-only'), linked=('v2-stage-seal',))
+        rel = self.make_release(os.path.join(self.tmp.name, 'rel-seal-only'), linked=('stage-seal',))
         cand = common.read_json(rel['candidate_path'])
-        self.assertEqual(cand['guard']['linked_by'], ['v2-stage-seal'])
+        self.assertEqual(cand['guard']['linked_by'], ['stage-seal'])
         b = self.derive(release=rel)
         self.assertEqual(b['execution_status'], 'NOT_EXECUTION_VERIFIED')
         self.assertIn('guard_v5 (Python)', b['enforced_by']['process'])

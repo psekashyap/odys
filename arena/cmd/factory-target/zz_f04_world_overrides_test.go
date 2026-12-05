@@ -9,7 +9,7 @@ import (
 )
 
 // F04 bounded-lock worlds (docs/factory-v2/F04-GO-REFUSAL-2026-11-13.md): the
-// release v2-target refused every one with `unknown field "world_overrides"`.
+// release factory-target refused every one with `unknown field "world_overrides"`.
 // testdata/f04.19.targets.json is the af2ad14 planner's own prepared
 // targets.json for world f04.19 (seed 8648443007283873584), copied from the
 // refused plan factory/20261113T110220Z/f04/inputs (sha256 recorded in the

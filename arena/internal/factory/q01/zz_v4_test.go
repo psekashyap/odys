@@ -678,7 +678,7 @@ func TestQ01V4KafkaLagIsLogEndMinusPosition(t *testing.T) {
 
 // Review REVIEW-GEN-F-DELTA-7ab50ff N-1 (probe d1_record_guard): a guard
 // flag in the record alone must not weaken the contract. The record is
-// refused (until I4 defines guard checks), so v2-q01 -contract exits 2 and the
+// refused (until I4 defines guard checks), so quiescence-eval -contract exits 2 and the
 // independent evaluator is INVALID; without the flag the same episode REJECTs.
 func TestQ01V4RecordGuardRefused(t *testing.T) {
 	tol := v4Tolerances()

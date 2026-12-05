@@ -143,7 +143,7 @@ func (r FileRef) Verify() error {
 
 // Toolchain is the resolved stage toolchain: each tool's path with its
 // compiled pin, the interpreter, and the two candidate Go helpers the
-// drivers call (d8lv2-gatea, d8lv3-tool), which must be clean builds of the
+// drivers call (gatea-tool, admit-tool), which must be clean builds of the
 // candidate revision.
 type Toolchain struct {
 	Python    string

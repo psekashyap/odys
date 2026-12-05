@@ -11,13 +11,13 @@ import (
 )
 
 // Integration 46a74ce defect regression: a sealed V1 world (D9 pilot slot
-// LR-D4 p14 P000002, the cmd/v2-target golden) generates and materializes to
+// LR-D4 p14 P000002, the cmd/factory-target golden) generates and materializes to
 // exactly its sealed bundle and materialized sha with no V2 option or
 // override (default-off byte identity), through the production world judge.
 func TestDefaultV1WorldBundleAndMaterializedIdentity(t *testing.T) {
 	const (
-		authority    = "../v2-target/testdata/lr-d4-p14.BAD_DEPLOY.LOW.json"
-		targets      = "../v2-target/testdata/lr-d4-p14.P000002.targets.json"
+		authority    = "../factory-target/testdata/bad-deploy-authority.json"
+		targets      = "../factory-target/testdata/bad-deploy-targets.json"
 		episode      = "ep-5e0000a25e5e5e5e5e5e"
 		bundle       = "07eccd0068b07834b49c6477a662087803e3a5a1fd6b2dc54bcf0665843170fd"
 		materialized = "bcea4c30b0d66e0434b16cd99a8e8e75bdfbf8b27fbd3244d19118ac4fab4966"

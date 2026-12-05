@@ -13,8 +13,8 @@ import (
 // copies of its pilot authority (sha256 8da91a61...) and plan/targets.json
 // (sha256 85dad680...).
 const (
-	goldenAuthority = "testdata/lr-d4-p14.BAD_DEPLOY.LOW.json"
-	goldenTargets   = "testdata/lr-d4-p14.P000002.targets.json"
+	goldenAuthority = "testdata/bad-deploy-authority.json"
+	goldenTargets   = "testdata/bad-deploy-targets.json"
 	goldenEpisode   = "ep-5e0000a25e5e5e5e5e5e"
 	goldenGateA     = "ep-5e0000675e5e5e5e5e5e"
 	goldenBundle    = "07eccd0068b07834b49c6477a662087803e3a5a1fd6b2dc54bcf0665843170fd"
