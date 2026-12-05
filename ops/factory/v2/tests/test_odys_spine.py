@@ -577,6 +577,14 @@ class RemovedOptions(Tmp):
             for word in ('ARENA_FACTORY_PROVIDER_OPT_IN', 'ARENA_FACTORY_F04_BOUNDED_LOCK_APPROVAL', 'LAB-SCOPE', 'release_proof', 'f04_governance'):
                 self.assertNotIn(word, src, '%s in %s' % (word, rel))
 
+    def test_the_f04_approval_variable_is_gone(self):
+        # arena-gate no longer has the F04 bounded-lock approval gate: nothing names its variable or the Go constant
+        for rel in ('rules/f04_bounded_lock.py', 'family_inputs.py', 'planner.py', 'tests/go/f04_handoff_report_test.go'):
+            with open(os.path.join(REPO, 'ops', 'factory', 'v2', rel)) as f:
+                src = f.read()
+            for word in ('F04BoundedLockApproval', 'F04_BOUNDED_LOCK_APPROVAL', 'approval variable'):
+                self.assertNotIn(word, src, '%s in %s' % (word, rel))
+
 
 class NoCampaignRunner(Tmp):
     """The one multi-episode path is `odys run --all` (local_env.execute -> one factory_cli child per scenario -> fe.run).

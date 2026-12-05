@@ -10,7 +10,7 @@ What the release executor already guarantees (arena c4328fd, unchanged):
     or without the controller, and a lost executor connection rolls the transaction back (PostgreSQL semantics);
   - the bounded-lock lane (arena-gate factoryrun.go boundedLockLane): every PostgreSQL datastore the target uses must carry
     a world lock_timeout override strictly inside (250, 1000) ms (worldgen MinLockTimeoutMs/MaxLockTimeoutMs), so every
-    contending request gives up within that bound and the drain after release is bounded by it (no approval variable);
+    contending request gives up within that bound and the drain after release is bounded by it;
   - the database is the episode world's own (materialized in arena-<episode>), destroyed with the namespace by the
     executor's RunEnvelope cleanup or the guard's fallback cleanup; no orphan transaction can outlive the namespace.
 
