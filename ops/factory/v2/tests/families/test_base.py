@@ -37,7 +37,7 @@ class TestSplit(unittest.TestCase):
 
     def test_the_shim_re_exports_the_same_objects(self):
         for n in ('FamilyAdapter', 'guard_floor', 'wall_clock', 'guard_floor_problems', 'wall_clock_problems', 'family_core', 'BINDINGS',
-                  'WALL_CLOCK_BOUNDS', 'REVIEWED_CORE_SHA', 'NO_Q01', 'QUEUE_HALT', 'CATALOGUES', 'mode_basis_problems', 'target_identity_problems', '_wrap_module', '_lr'):
+                  'WALL_CLOCK_BOUNDS', 'NO_Q01', 'QUEUE_HALT', 'CATALOGUES', 'mode_basis_problems', 'target_identity_problems', '_wrap_module', '_lr'):
             self.assertIs(getattr(A, n), getattr(base, n), n)
         for n in ('ADAPTERS', 'BY_ACTUATOR', 'get', 'for_plan'):
             self.assertIs(getattr(A, n), getattr(registry, n), n)

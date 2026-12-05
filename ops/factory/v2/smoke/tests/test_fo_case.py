@@ -639,18 +639,14 @@ class TestPlans(FamEnv):
             A.ADAPTERS['F06'].build(release_root=self.rel, domain_path=self.domain_path, template=T.TEMPLATE, target_runner=self.runner(), ledger=self.ledger)
         self.assertIn('needs an f06_smoke edit', str(cm.exception))
 
-    def test_reviewed_core_is_pinned(self):
-        self.assertEqual(f.sha_file(f.__file__), A.REVIEWED_CORE_SHA)
+    def test_each_family_gets_a_private_core_and_no_source_pin(self):
+        self.assertFalse(hasattr(A, 'REVIEWED_CORE_SHA'), 'Rule 6: no hash pin of our own source')
         mod = M('F07')
         self.assertIsNot(mod, f)
         self.assertEqual((mod.ACTUATOR, mod.Q01_TOLERANCES_SHA, mod.SEED_GRANT), ('F-KAFKA-CONSUMER-SLOWDOWN', None, 'v2-fo-f07-1'))   # bound per plan
         self.assertEqual((f.ACTUATOR, f.Q01_TOLERANCES_SHA, f.SEED_GRANT), ('F-BAD-DEPLOY', 'ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b', 'v2-smoke-f06-1'))
         self.assertIs(mod.Refused, f.Refused)
-        with patch_a('REVIEWED_CORE_SHA', '0' * 64):
-            with self.assertRaises(f.Refused):
-                M('F05')
-            with self.assertRaises(f.Refused):
-                A.ADAPTERS['F06'].module()
+        self.assertIs(A.ADAPTERS['F06'].module(), f)
 
     def test_dry_run_prints_the_family_and_writes_nothing(self):
         self.review()

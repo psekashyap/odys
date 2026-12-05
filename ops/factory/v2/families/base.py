@@ -15,9 +15,9 @@ The smoke/adapters.py description it was moved from:
 
 FACTORY-V2 fault-only family adapters: ONE driver (fo_case.py) over the reviewed f06_smoke executor for every admitted family.
 
-f06_smoke.py is never edited (it stays the reviewed bytes, sha256 REVIEWED_CORE_SHA, which the F06 authorization pins). F06 runs
+f06_smoke.py is the one executor module (no hash pin of our own source: the sha256 of the bytes that ran is recorded). F06 runs
 through that module unchanged. Every other family runs through its own instance of the SAME reviewed bytes (family_core(): the
-file is re-hashed against REVIEWED_CORE_SHA, compiled and executed as a private module), in which only
+file is read once, compiled and executed as a private module), in which only
   - the family constants are rebound (ACTUATOR, SCENARIO, FAMILY, AUTHORITY(_SHA), Q01_TOLERANCES(_SHA), SEED_GRANT, CLASSIFICATION,
     PLAN_TOOLS, AUTH_SCHEMA, PLAN_SCHEMA, TOOLCHAIN, CHECK_TOOLS, CHECK_TOOL_PINS), and
   - the stage-step builders whose F06 specifics are literals are wrapped (the reviewed function runs; the wrapper changes only the
@@ -57,7 +57,6 @@ if HERE not in sys.path:
 import f06_smoke as core  # noqa: E402
 from v2 import seeds  # noqa: E402
 
-REVIEWED_CORE_SHA = '043afe40fd352800b6aad851a2f977d09b42696c46d2eaa24935b40118bed022'  # f06_smoke.py at e6e9d8b (Run 1 / Cycle 1 F06 pin)
 H = core.H
 LR = os.path.join(H, 'day9-ops', 'nine-family-v1', 'LOCAL-RESEARCH-V1')
 APPROVED = os.path.join(LR, 'approved')
@@ -573,11 +572,9 @@ def _wrap_module(mod, ad):
 
 
 def family_core(ad):
-    """A private instance of the reviewed f06_smoke bytes for one family (refused unless the file is the reviewed sha). It shares the
-    exception classes, StopWatch and every path constant of the loaded f06_smoke (so a patched V2 root is the same in both)."""
+    """A private instance of the f06_smoke bytes for one family. It shares the exception classes, StopWatch and every path
+    constant of the loaded f06_smoke (so a patched V2 root is the same in both)."""
     raw = core.read_bytes(core.__file__)
-    if core.sha_bytes(raw) != REVIEWED_CORE_SHA:
-        raise core.Refused('%s is not the reviewed f06_smoke.py %s' % (core.__file__, REVIEWED_CORE_SHA))
     spec = importlib.util.spec_from_loader('fo_core_' + ad.code.lower(), loader=None)
     mod = importlib.util.module_from_spec(spec)
     mod.__file__ = core.__file__
@@ -1168,7 +1165,7 @@ class FamilyAdapter:
                                  'rules': self.queue_admission['rules'], 'halt_on': list(QUEUE_HALT), 'exit': dict(QUEUE_ADMISSION_EXIT),
                                  'fail': 'recorded: the case FAILED, never imported',
                                  'source': 'the frozen I4 contract (no V1 record, no V1 tool)'} if self.queue_admission else None),
-            'core': {'path': core.__file__, 'sha256': REVIEWED_CORE_SHA, 'use': 'the reviewed f06_smoke bytes, a private module instance per family'},
+            'core': {'path': core.__file__, 'sha256': core.sha_file(core.__file__), 'use': 'the f06_smoke bytes, a private module instance per family'},
             'v2_target': {'argv': argv, 'env': env_note, 'output_sha256': core.sha_bytes(files[os.path.join(sdir, 'V2-TARGET.json')]),
                           'verdict': tgt['verdict'], 'world_bundle_sha256': tgt['world_bundle_sha256'],
                           'materialized_bundle_sha256': tgt['materialized_bundle_sha256'], 'service_count': tgt['service_count'],

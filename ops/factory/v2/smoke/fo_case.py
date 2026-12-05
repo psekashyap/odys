@@ -194,8 +194,8 @@ def is_stop(reason):
     return reason.startswith('STOP:') or ': STOP: ' in reason
 
 
-F06_LIVE_REFUSAL = ('F06 runs live only through the reviewed driver f06_smoke.py run --live (e6e9d8b, sha256 %s; its authorization pins '
-                    'f06_smoke.py, not fo_case.py / adapters.py; review r1 MINOR-4)' % adapters.REVIEWED_CORE_SHA)
+F06_LIVE_REFUSAL = ('F06 runs live only through the driver f06_smoke.py run --live (not fo_case.py / adapters.py; '
+                    'review r1 MINOR-4)')
 
 
 def preflight_for(mod, mem_floor_gib=core.MEM_FLOOR_GIB):
@@ -225,9 +225,10 @@ def print_family(plan, out):
     w = out.write
     a = adapters.for_plan(plan)
     w('\n## FAMILY ADAPTER %s (%s / %s)\n' % (a.code, plan['actuator'], plan['family']))
-    w('  executor: %s\n' % ('the reviewed f06_smoke.py module itself (build_plan, LiveRun, authorization), sha256 %s' % adapters.REVIEWED_CORE_SHA if a.code == 'F06'
-                            else 'a private instance of the reviewed f06_smoke.py bytes (sha256 %s) with the family constants and wrapped builders; '
-                                 'FoLiveRun_%s = its LiveRun + queue admission + h_gate_result/h_episode_config/h_q01' % (adapters.REVIEWED_CORE_SHA, a.code)))
+    sha = core.sha_file(core.__file__)
+    w('  executor: %s\n' % ('the f06_smoke.py module itself (build_plan, LiveRun, authorization), sha256 %s' % sha if a.code == 'F06'
+                            else 'a private instance of the f06_smoke.py bytes (sha256 %s) with the family constants and wrapped builders; '
+                                 'FoLiveRun_%s = its LiveRun + queue admission + h_gate_result/h_episode_config/h_q01' % (sha, a.code)))
     w('  release binding: V1 %s (template + Q01 record); V2 runtime + generator %s (world re-judged by the release v2-target)\n' % (a.binding, plan['revision']))
     w('  Q01 record: %s %s (%s; contract %s scientific %s; V1 reference %s, never governing)\n' % (
         plan['q01_tolerances']['path'], plan['q01_tolerances']['sha256'], a.q01()['short'], (plan.get('contract') or {}).get('path'),
