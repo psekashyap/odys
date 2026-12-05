@@ -209,6 +209,11 @@ def config_problems(c):
                      'cluster_context: <the kube context the connector executes in>, namespaces: [<authorized namespace>, ...], '
                      'max_evidence_age_s: <1..3600>, kubeconfig_sha256: <sha256 of the connector executor kubeconfig>, '
                      'lane_root: <the absolute Arena live-lane root, ARENA_BRAIN_LIVE_DIR>}')
+    if 'shadow_policy' in c:
+        sp = c['shadow_policy']
+        if not (isinstance(sp, dict) and sorted(sp) == ['path', 'sha256'] and isinstance(sp['path'], str) and os.path.isabs(sp['path'])
+                and SHA_RE.fullmatch(str(sp['sha256']))):
+            p.append('shadow_policy must be exactly {path: <absolute path of the ADOPTED remediation policy>, sha256: <its content_sha256>}')
     if 'service_budget' in c and not (_pint(c['service_budget'], 'window_s', 60, 7 * 86400)
                                       and _pint(c['service_budget'], 'max_actions', 1, 1000)):
         p.append('service_budget needs window_s and max_actions (positive integers)')
@@ -1057,6 +1062,12 @@ class Governor:
         cfgp = os.path.join(d, 'connector.json')
         conf = {'schema': eng.CONFIG_SCHEMA, 'mode': mode, 'principal': self.cfg['principal'],
                 'executor': {'enabled': False, 'kind': 'kubectl'}}
+        # A product target (never an experiment world: those stay grant-only in the Engine) is assessed by the Engine's own checks
+        # of the operator-pinned adopted policy, when the config names one. Without shadow_policy nothing changes.
+        sp = self.cfg.get('shadow_policy')
+        assessed = bool(sp) and not pol.WORLD_NS_RE.fullmatch(str((req.get('target') or {}).get('namespace')))
+        if assessed:
+            conf.update(policy_path=sp['path'], policy_sha256=sp['sha256'])
         if os.path.exists(cfgp):
             os.chmod(cfgp, 0o600)
             os.unlink(cfgp)
@@ -1080,6 +1091,9 @@ class Governor:
                'would_execute': resp.get('would_execute'), 'reasons': [r['code'] for r in resp['reasons']],
                'response_sha256': common.sha256_obj(resp), 'connector_audit_head': audit_head,
                'executor_factory_calls': calls, 'executed': executed}
+        if assessed:
+            rec.update(policy=resp.get('policy'),
+                       checks=[{k: c.get(k) for k in ('check', 'ok', 'class')} for c in resp.get('checks') or []])
         self.ledger.append('CONNECTOR', self.clock(), decision_id=verdict['decision_id'], verdict_ref=verdict['ledger'], connector=rec)
         if calls or executed or (resp.get('mode') or {}).get('effective') not in SUBMIT_MODES:
             raise GovernanceRefused('SAFETY VIOLATION: the connector executed or built an executor: %s' % rec)
@@ -1419,6 +1433,44 @@ def _outcome(a):
     return 0 if path else 5
 
 
+def _policy(a):
+    """The existing connector policy lifecycle as commands: nothing is applied and no cluster is read."""
+    try:
+        if a.cmd == 'policy-draft':
+            if os.path.lexists(a.out):
+                raise pol.PolicyRefused('%s exists: a draft is written once' % a.out)
+            with open(a.decision_text) as f:
+                text = f.read()
+            rec = pol.draft(os.path.abspath(a.delegation), {'ref': a.decision_ref, 'text': text}, common.read_json(a.body))
+            common.write_once(a.out, rec)
+            print(json.dumps({'draft': a.out, 'content_sha256': rec['content_sha256'],
+                              'next': 'an independent review whose first line is VERDICT: NO BLOCKER and which names this '
+                                      'content_sha256, then policy-adopt'}, indent=1, sort_keys=True))
+            return 0
+        if a.cmd == 'policy-adopt':
+            path = pol.adopt(common.read_json(a.draft), os.path.abspath(a.review), a.out_dir)
+            print(json.dumps({'policy': path, 'content_sha256': common.read_json(path)['content_sha256']}, indent=1, sort_keys=True))
+            return 0
+        path = os.path.abspath(a.policy)
+        if a.rbac_out and os.path.lexists(a.rbac_out):
+            raise pol.PolicyRefused('%s exists: the RBAC manifest is written once' % a.rbac_out)
+        rec, problems = pol.load(path, a.sha256)
+        rbac = None if problems else pol.rbac_manifest(rec)
+        doc = {'adopted': not problems, 'problems': problems, 'policy': pol.sanitized(rec, problems),
+               'executor_rbac_sha256': None if problems else hashlib.sha256(rbac.encode()).hexdigest(),
+               'governance_config': None if problems else {'shadow_policy': {'path': path, 'sha256': rec['content_sha256']}}}
+        if a.rbac_out and rbac is not None:   # GENERATED ONLY: reviewed and applied out of band by a cluster admin, never here
+            fd = os.open(a.rbac_out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o444)
+            with os.fdopen(fd, 'w') as f:
+                f.write(rbac)
+            doc['rbac_manifest'] = a.rbac_out
+        print(json.dumps(doc, indent=1, sort_keys=True))
+        return 0 if not problems else 3
+    except (pol.PolicyRefused, OSError, ValueError) as e:
+        print('REFUSED: %s' % e, file=sys.stderr)
+        return 3
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description='ODYS governance: decision.v2 -> verdict -> connector (OBSERVE/SHADOW only)')
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -1450,7 +1502,23 @@ def main(argv=None):
                                                                'governance state for Mission Control --live-operations')
     p.add_argument('--state', required=True)
     p.add_argument('--out', required=True, help='a new (or empty) directory')
+    # the connector's remediation-policy lifecycle (connector/policy.py): draft, adopt with an independent review, check
+    pd = sub.add_parser('policy-draft', allow_abbrev=False, help='a DRAFT remediation policy from a body, written once')
+    for opt, h in (('--delegation', 'the operator delegation message (hashed into the draft)'),
+                   ('--decision-ref', 'the reference of the operator decision'),
+                   ('--decision-text', 'a file holding the operator decision, quoted verbatim'),
+                   ('--body', 'the policy body (JSON)'), ('--out', 'the draft record to write (must not exist)')):
+        pd.add_argument(opt, required=True, help=h)
+    pa = sub.add_parser('policy-adopt', allow_abbrev=False, help='ADOPT a draft: needs the independent review naming it')
+    for opt in ('--draft', '--review', '--out-dir'):
+        pa.add_argument(opt, required=True)
+    pc = sub.add_parser('policy-check', allow_abbrev=False, help='does an adopted policy bind, and how governance pins it')
+    pc.add_argument('--policy', required=True)
+    pc.add_argument('--sha256', help='the content_sha256 the operator pins')
+    pc.add_argument('--rbac-out', help='a new file: the generated least-privilege executor RBAC manifest (never applied here)')
     a = ap.parse_args(argv)
+    if a.cmd in ('policy-draft', 'policy-adopt', 'policy-check'):
+        return _policy(a)
     if a.cmd == 'outcome':
         return _outcome(a)
     if a.cmd == 'operations':

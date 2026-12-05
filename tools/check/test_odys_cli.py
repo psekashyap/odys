@@ -108,6 +108,31 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.shim_calls(), [])
         self.assertFalse(os.path.exists(self.env['ODYS_LOCAL_HOME']))
 
+    def test_local_status_keeps_caps_usage_estimate_and_missing_cost_inputs_apart(self):
+        rc, out = self.odys('local', 'status', '--json')
+        self.assertEqual(rc, 0, out)
+        cost = json.loads(out)['cost']
+        self.assertEqual((cost['configured_caps'], cost['estimated_cost']), (None, None))
+        self.assertEqual(cost['observed_usage']['cpu'], 'NOT_OBSERVED')
+        self.assertIn('operator unit rates (--cost-rates FILE, odys.cost-rates.v1)', cost['missing_inputs'])
+        rates = os.path.join(self.d, 'rates.json')
+        with open(rates, 'w') as f:
+            json.dump({'schema': 'odys.cost-rates.v1', 'currency': 'EUR', 'per_cpu_hour': 0.05, 'per_gib_hour': 0.01, 'warn_at': None}, f)
+        rc, out = self.odys('local', 'status', '--cost-rates', rates, '--json')
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(json.loads(out)['cost']['missing_inputs'], ['the configured caps of a local session (odys local up)'])
+        rc, out = self.odys('local', 'status', '--cost-rates', rates)
+        self.assertIn('cost        no estimate: missing the configured caps of a local session (odys local up)', out)
+        with open(rates, 'w') as f:
+            json.dump({'schema': 'odys.cost-rates.v1', 'currency': 'EUR', 'billing_account': 'x'}, f)
+        rc, out = self.odys('local', 'status', '--cost-rates', rates, '--json')
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(json.loads(out)['status'], 'REFUSED')
+        for args in (['local', 'status', '--cost', rates], ['local', 'down', '--cost-rates', rates]):
+            rc, out = self.odys(*args)
+            self.assertEqual(rc, 64, out)
+        self.assertEqual(self.shim_calls(), [])
+
     def test_local_up_refuses_without_a_container_runtime_and_says_what_to_do(self):
         """Here docker, kind and kubectl are stand-ins that fail: `up` must stop at its checks, exit 3 and create no cluster."""
         rc, out = self.odys('local', 'up', '--json')
@@ -693,6 +718,36 @@ class Cli(unittest.TestCase):
         self.assertEqual([w['code'] for w in json.loads(out)['security_refusals']['warnings']], ['unauthorized'])
         rc, out = self.odys('help')
         self.assertIn('odys security check', out)
+        self.assertEqual(self.shim_calls(), [])
+
+    def test_policy_draft_adopt_and_check_reach_the_connector_policy_lifecycle(self):
+        sys.path.insert(0, os.path.join(REPO, 'ops', 'factory', 'v2', 'tests'))
+        import test_v2_connector as tc
+        d = os.path.join(self.d, 'pol')
+        os.makedirs(os.path.join(d, 'approvals'))
+        deleg, text, body, draft = (os.path.join(d, x) for x in ('DELEGATION.md', 'DECISION.txt', 'BODY.json', 'DRAFT.json'))
+        tc.wt(deleg, 'operator delegation\n')
+        tc.wt(text, 'I delegate policy adoption.\n')
+        tc.wj(body, tc.body(os.path.join(d, 'approvals')))
+        rc, out = self.odys('policy', 'draft', '--delegation', deleg, '--decision-ref', 'OP-1', '--decision-text', text,
+                            '--body', body, '--out', draft)
+        self.assertEqual(rc, 0, out)
+        sha = json.loads(out)['content_sha256']
+        review = os.path.join(d, 'REVIEW.md')
+        tc.wt(review, 'VERDICT: NO BLOCKER\nreviewed draft %s\n' % sha)
+        rc, out = self.odys('policy', 'adopt', '--draft', draft, '--review', review, '--out-dir', os.path.join(d, 'adopted'))
+        self.assertEqual(rc, 0, out)
+        path = json.loads(out)['policy']
+        rc, out = self.odys('policy', 'check', '--policy', path)
+        self.assertEqual((rc, json.loads(out)['adopted']), (0, True), out)
+        for args in (['policy'], ['policy', 'apply', '--policy', path], ['policy', 'check', '--pol', path],
+                     ['policy', 'adopt', '--draft', draft, '--review', review, '--out-dir', os.path.join(REPO, 'x')],
+                     ['policy', 'draft', '--delegation', deleg, '--decision-ref', 'OP-1', '--decision-text', text, '--body', body,
+                      '--out', draft]):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'x')))
         self.assertEqual(self.shim_calls(), [])
 
     def test_ui_takes_its_five_commands_and_gives_a_post_seal_directory_its_own_replay_index(self):

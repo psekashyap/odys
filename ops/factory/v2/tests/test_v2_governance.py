@@ -5,9 +5,11 @@ and the C0 governed handoff (GovernedLive) through the operator connector Engine
   nice -n 19 python3 -I -B ops/factory/v2/tests/test_v2_governance.py
 Offline: no cluster, no kubectl; the connector Engine runs in-process with its executor disabled.
 """
+import contextlib
 import copy
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -1669,6 +1671,177 @@ class OperatorEntryPoint(LiveBase):
             rc, out = self.cli(self.files(d, t, obs(d)), state='g-%s' % ds)
             self.assertNotEqual(json.loads(out)['effective_mode'], 'AUTO_RECOVER', out)
         self.assertEqual(self.mutations(), [])
+
+class ShadowPolicy(Base):
+    """Part C: the operator-pinned adopted remediation policy assessed on the product SHADOW path (shadow_policy). The connector
+    Engine runs its own policy checks; nothing executes, experiment worlds stay grant-only, and without the key nothing changes."""
+
+    def policy(self):
+        sys.path.insert(0, HERE)
+        import test_v2_connector as tc
+        d = os.path.join(self.d, 'policy-src')
+        os.makedirs(os.path.join(d, 'approvals'))
+        deleg, review = os.path.join(d, 'DELEGATION.md'), os.path.join(d, 'REVIEW.md')
+        tc.wt(deleg, 'operator delegation: adopt a test remediation policy\n')
+        draft = pol.draft(deleg, {'ref': 'OP-1', 'text': 'I delegate policy adoption.'}, tc.body(os.path.join(d, 'approvals')))
+        tc.wt(review, 'VERDICT: NO BLOCKER\nreviewed draft %s\n' % draft['content_sha256'])
+        path = pol.adopt(draft, review, os.path.join(d, 'policy'))
+        return path, common.read_json(path)['content_sha256']
+
+    def product(self, target='deployment/checkout', **over):
+        d = mk(target=target)
+        d['incident']['episode_ref'] = 'shop'
+        d = oc.seal({k: v for k, v in d.items() if k != 'seal'})
+        g = self.gov(namespace_template='{episode_ref}', **over)
+        return g.govern(d)
+
+    def test_without_shadow_policy_the_connector_record_is_unchanged(self):
+        c = self.product()['connector']
+        self.assertEqual(sorted(c), ['connector_audit_head', 'executed', 'executor_factory_calls', 'final_outcome', 'mode',
+                                     'reasons', 'response_sha256', 'status', 'would_execute'])
+        self.assertIn('POLICY_ADOPTED', c['reasons'])
+
+    def test_the_pinned_policy_is_assessed_by_the_connector_on_a_product_target(self):
+        path, sha = self.policy()
+        out = self.product(shadow_policy={'path': path, 'sha256': sha})
+        c = out['connector']
+        self.assertEqual(out['verdict']['effective_mode'], 'SHADOW')
+        self.assertEqual(c['policy'], {'policy_id': 'test-pol', 'version': 1, 'content_sha256': sha})
+        ok = {x['check']: x['ok'] for x in c['checks']}
+        for name in ('POLICY_ADOPTED', 'PRINCIPAL_ALLOWED', 'TTL_WITHIN_POLICY', 'NAMESPACE_ALLOWED', 'ACTION_ALLOWED'):
+            self.assertTrue(ok[name], name)
+        self.assertFalse(ok['TARGET_STATE_READ'], 'SHADOW governance reads no cluster: the target state is never read')
+        self.assertEqual((c['final_outcome'], c['executed'], c['executor_factory_calls']), ('SHADOW_WOULD_NOT_EXECUTE', False, 0))
+
+    def test_a_target_the_policy_does_not_allow_is_rejected_by_the_policy(self):
+        path, sha = self.policy()
+        c = self.product(target='deployment/unlisted', shadow_policy={'path': path, 'sha256': sha})['connector']
+        self.assertEqual(c['status'], 'REJECTED')
+        self.assertIn('ACTION_ALLOWED', c['reasons'])
+        self.assertFalse(c['executed'])
+
+    def test_a_policy_that_is_not_the_pinned_one_binds_nothing(self):
+        path, sha = self.policy()
+        c = self.product(shadow_policy={'path': path, 'sha256': 'f' * 64})['connector']
+        self.assertIn('POLICY_ADOPTED', c['reasons'])
+        self.assertIsNone(c['policy'])
+
+    def test_an_experiment_world_is_never_assessed_by_the_policy(self):
+        path, sha = self.policy()
+        c = self.gov(shadow_policy={'path': path, 'sha256': sha}).govern(mk())['connector']
+        self.assertIn('NOT_AN_EXPERIMENT_NAMESPACE', c['reasons'])
+        self.assertNotIn('policy', c, 'an arena world is grant-only: the policy is not consulted and not recorded')
+        self.assertFalse(c['executed'])
+
+    def test_shadow_policy_is_exactly_an_absolute_path_and_a_sha256(self):
+        for bad in ({'path': 'rel/POLICY.json', 'sha256': 'a' * 64}, {'path': '/p/POLICY.json', 'sha256': 'xyz'},
+                    {'path': '/p/POLICY.json', 'sha256': 'a' * 64, 'mode': 'AUTO_RECOVER'}, '/p/POLICY.json'):
+            cfg = dict(copy.deepcopy(gv.DEFAULT_CONFIG), shadow_policy=bad)
+            with self.subTest(bad):
+                self.assertTrue(any('shadow_policy' in x for x in gv.config_problems(cfg)))
+        ok = dict(copy.deepcopy(gv.DEFAULT_CONFIG), shadow_policy={'path': '/p/POLICY.json', 'sha256': 'a' * 64})
+        self.assertEqual(gv.config_problems(ok), [])
+
+
+class PolicyCommands(unittest.TestCase):
+    """Part C: the connector's existing remediation-policy lifecycle (connector/policy.py draft, adopt, load) as commands."""
+
+    def setUp(self):
+        sys.path.insert(0, HERE)
+        import test_v2_connector as tc
+        self.tc = tc
+        self.d = tempfile.mkdtemp(prefix='gov-pol-')
+        os.makedirs(os.path.join(self.d, 'approvals'))
+        self.deleg, self.text, self.body = (os.path.join(self.d, x) for x in ('DELEGATION.md', 'DECISION.txt', 'BODY.json'))
+        tc.wt(self.deleg, 'operator delegation: adopt a test remediation policy\n')
+        tc.wt(self.text, 'I delegate policy adoption.\n')
+        tc.wj(self.body, tc.body(os.path.join(self.d, 'approvals')))
+
+    def tearDown(self):
+        for r, ds, fs in os.walk(self.d):
+            for x in ds:
+                os.chmod(os.path.join(r, x), 0o700)
+        shutil.rmtree(self.d)
+
+    def run_main(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = gv.main(list(argv))
+        return rc, out.getvalue() + err.getvalue()
+
+    def draft(self, out=None):
+        out = out or os.path.join(self.d, 'DRAFT.json')
+        return self.run_main('policy-draft', '--delegation', self.deleg, '--decision-ref', 'OP-1', '--decision-text', self.text,
+                             '--body', self.body, '--out', out), out
+
+    def test_draft_adopt_and_check_go_through_the_connector_policy_lifecycle(self):
+        (rc, out), draft = self.draft()
+        self.assertEqual(rc, 0, out)
+        rec = common.read_json(draft)
+        self.assertEqual((rec['status'], rec['decision']), ('DRAFT', {'ref': 'OP-1', 'text': 'I delegate policy adoption.\n'}))
+        review = os.path.join(self.d, 'REVIEW.md')
+        self.tc.wt(review, 'VERDICT: NO BLOCKER\nreviewed draft %s\n' % rec['content_sha256'])
+        rc, out = self.run_main('policy-adopt', '--draft', draft, '--review', review, '--out-dir', os.path.join(self.d, 'policy'))
+        self.assertEqual(rc, 0, out)
+        path = os.path.join(self.d, 'policy', 'POLICY-test-pol-v1.json')
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o444)
+        sha = common.read_json(path)['content_sha256']
+        rc, out = self.run_main('policy-check', '--policy', path, '--sha256', sha)
+        self.assertEqual(rc, 0, out)
+        doc = json.loads(out)
+        self.assertEqual((doc['adopted'], doc['policy']['content_sha256'], doc['problems']), (True, sha, []))
+        self.assertRegex(doc['executor_rbac_sha256'], '^[0-9a-f]{64}$')
+        self.assertIn('shadow_policy', doc['governance_config'])
+        rc, out = self.run_main('policy-check', '--policy', path, '--sha256', 'f' * 64)
+        self.assertEqual(rc, 3, out)
+        self.assertIn('not the operator-pinned', out)
+
+    def test_check_writes_the_generated_rbac_manifest_once_and_never_for_a_policy_that_does_not_bind(self):
+        (rc, _), draft = self.draft()
+        sha = common.read_json(draft)['content_sha256']
+        review = os.path.join(self.d, 'REVIEW.md')
+        self.tc.wt(review, 'VERDICT: NO BLOCKER\nreviewed draft %s\n' % sha)
+        self.run_main('policy-adopt', '--draft', draft, '--review', review, '--out-dir', os.path.join(self.d, 'policy'))
+        path = os.path.join(self.d, 'policy', 'POLICY-test-pol-v1.json')
+        rbac = os.path.join(self.d, 'RBAC.yaml')
+        rc, out = self.run_main('policy-check', '--policy', path, '--rbac-out', rbac)
+        self.assertEqual(rc, 0, out)
+        with open(rbac, 'rb') as f:
+            data = f.read()
+        self.assertEqual(hashlib.sha256(data).hexdigest(), json.loads(out)['executor_rbac_sha256'])
+        self.assertIn(b'never applies it', data)
+        self.assertEqual(json.loads(out)['rbac_manifest'], rbac)
+        rc, out = self.run_main('policy-check', '--policy', path, '--rbac-out', rbac)
+        self.assertEqual(rc, 3, 'written once')
+        other = os.path.join(self.d, 'RBAC2.yaml')
+        rc, out = self.run_main('policy-check', '--policy', path, '--sha256', 'f' * 64, '--rbac-out', other)
+        self.assertEqual(rc, 3, out)
+        self.assertFalse(os.path.exists(other))
+
+    def test_a_draft_is_written_once_and_a_body_below_the_floors_is_refused(self):
+        (rc, _), draft = self.draft()
+        self.assertEqual(rc, 0)
+        (rc, out), _ = self.draft(draft)
+        self.assertEqual(rc, 3, out)
+        self.tc.wj(self.body, self.tc.body(os.path.join(self.d, 'approvals'), approval_required=['rollback']))
+        (rc, out), other = self.draft(os.path.join(self.d, 'DRAFT2.json'))
+        self.assertEqual(rc, 3, out)
+        self.assertFalse(os.path.exists(other))
+
+    def test_adoption_needs_the_independent_review_of_this_draft(self):
+        (_, _), draft = self.draft()
+        review = os.path.join(self.d, 'REVIEW.md')
+        self.tc.wt(review, 'VERDICT: NO BLOCKER\nreviewed draft %s\n' % ('0' * 64))
+        rc, out = self.run_main('policy-adopt', '--draft', draft, '--review', review, '--out-dir', os.path.join(self.d, 'policy'))
+        self.assertEqual(rc, 3, out)
+        self.assertFalse(os.path.exists(os.path.join(self.d, 'policy', 'POLICY-test-pol-v1.json')))
+
+    def test_the_policy_commands_take_only_their_own_options(self):
+        for argv in (['policy-check', '--pol', 'x'], ['policy-adopt', '--draft', 'x', '--review', 'y', '--out-dir', 'z', '--force'],
+                     ['policy-draft', '--apply']):
+            with self.subTest(argv), self.assertRaises(SystemExit):
+                self.run_main(*argv)
+
 
 if __name__ == '__main__':
     unittest.main()

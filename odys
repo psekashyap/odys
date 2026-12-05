@@ -30,7 +30,7 @@
 #                                  evaluator at http://127.0.0.2:8741 (`odys ui token`; the defaults of ODYS_BRAIN_ADDR and
 #                                  ODYS_EVAL_ADDR); stop with `odys ui down`
 #   odys local up [--cpus N] [--memory-gib N] [--max-pods N] [--min-free-disk-gib N] [--ttl-hours N] [--no-observability] [--json]
-#   odys local status [--json]
+#   odys local status [--cost-rates FILE] [--json]
 #   odys local run <SCENARIO> [--seed N [--reuse-seed]] [--json]
 #   odys local run --all [--json]
 #   odys local down [--json]
@@ -41,7 +41,10 @@
 #                                  `run` plans a scenario: it gives it a seed by itself (or takes --seed N to repeat a
 #                                  world), records the plan, and says why it goes no further: today no scenario can be
 #                                  executed, so it starts nothing and exits 5. OBSERVE mode; remediation stays off.
-#                                  `down` deletes the cluster after verifying that odys created it (docs/LOCAL.md)
+#                                  `down` deletes the cluster after verifying that odys created it (docs/LOCAL.md).
+#                                  `status` keeps apart the configured caps, the observed run time, an ESTIMATED cost (only
+#                                  with operator unit rates, --cost-rates FILE: odys.cost-rates.v1; never a bill) and the
+#                                  cost inputs that are missing
 #   odys lab [--json] [--margin-s N]
 #                                  the guided lab walk, read-only: resources, latches, launch source, release
 #                                  authorization, lab scope, catalog authorization and the guard's answer, and for each
@@ -101,6 +104,15 @@
 #                                  decision is judged as of its own time (one second after it was decided), under the
 #                                  limits and approvers of the configuration given. OBSERVE or SHADOW only: nothing is
 #                                  executed. NEWDIR must not exist: every verdict starts its own ledger
+#   odys policy draft --delegation FILE --decision-ref REF --decision-text FILE --body FILE --out NEWFILE
+#   odys policy adopt --draft FILE --review FILE --out-dir DIR
+#   odys policy check --policy FILE [--sha256 SHA] [--rbac-out NEWFILE]
+#                                  the connector's remediation-policy lifecycle (ops/factory/v2/connector/policy.py): a DRAFT
+#                                  written once, ADOPTED only with the operator delegation and an independent review that
+#                                  names the draft, and a check of whether an adopted policy binds, with the shadow_policy
+#                                  block a governance config pins it by; --rbac-out writes the generated least-privilege
+#                                  executor RBAC manifest for an admin to review and apply out of band. Nothing is applied
+#                                  and no cluster is read
 #   odys ui up <post-seal dir> | synthetic | token | down | clean
 #                                  Mission Control on the records of a replay, loopback only
 #                                  (apps/odys-mission-control/README.md)
@@ -233,7 +245,8 @@ case "$cmd" in
     [ "$#" -gt 0 ] && shift
     case "$sub" in
       up) take "local up" --cpus:val --memory-gib:val --max-pods:val --min-free-disk-gib:val --ttl-hours:val --no-observability --json -- "$@" ;;
-      status | down) take "local $sub" --json -- "$@" ;;
+      status) take "local status" --cost-rates:in --json -- "$@" ;;
+      down) take "local down" --json -- "$@" ;;
       run)
         # one scenario name, or --all; nothing else reaches the tool
         scen=()
@@ -368,6 +381,16 @@ case "$cmd" in
     # governance.py appends to the ledger of an existing state. Here every verdict starts a new state, in a place of its own.
     take govern --state:new --decision:in --trace:in --approval:val --config:in -- "$@"
     held "$PY" -I -B "$REPO/ops/factory/v2/governance.py" govern ${ARGS[@]+"${ARGS[@]}"} ;;
+  policy)
+    sub=${1:-}
+    [ "$#" -gt 0 ] && shift
+    case "$sub" in
+      draft) take "policy draft" --delegation:in --decision-ref:val --decision-text:in --body:in --out:new -- "$@" ;;
+      adopt) take "policy adopt" --draft:in --review:in --out-dir:out -- "$@" ;;
+      check) take "policy check" --policy:in --sha256:val --rbac-out:new -- "$@" ;;
+      *) die "policy needs one of: draft, adopt, check" ;;
+    esac
+    exec "$PY" -I -B "$REPO/ops/factory/v2/governance.py" "policy-$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
   ui)
     script="$REPO/apps/odys-mission-control/scripts/demo-replay.sh"
     sub=${1:-}
