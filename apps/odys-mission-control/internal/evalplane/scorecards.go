@@ -23,12 +23,17 @@ import (
 // Evaluator-only: a scorecard names the scenario, the truth seal and the
 // evaluator's verdicts, and never reaches the Brain plane. Both records carry
 // a content stamp (common.stamp: sha256 of the canonical JSON without
-// content_sha256), verified here. An episode scorecard is served only when its
-// episode has verified ODYS records on this server, with the least trusted of
-// their data state and its own. A campaign scorecard is served only when every
-// scorecard it lists is served from the same run with the digest it names:
-// its aggregates are never shown over an episode this server cannot show.
-// Nothing is recomputed: values are served as recorded.
+// content_sha256), verified here. A stamp alone is no authority (anyone can
+// restamp), so an episode scorecard is served only where the evaluator writes
+// it (never below a Brain-writable brain/ directory) and only bound to the
+// sealed intake beside it (<episode>/eval-seq/INTAKE.json, whose stamp and file
+// digest it names; a card without an intake can only be NOT_EVALUABLE), and
+// only when its episode has verified ODYS records on this server, with the
+// least trusted of their data state and its own. A campaign scorecard is served
+// only when every scorecard it lists is <episode>/SCORECARD.json beside it and
+// served with the digest it names: its aggregates are never shown over an
+// episode this server cannot show. Nothing is recomputed: values are served as
+// recorded.
 
 // Scorecard schemas and file names.
 const (
@@ -36,6 +41,9 @@ const (
 	CampaignScorecardSchema = "odys.campaign-scorecard.v1"
 	EpisodeScorecardFile    = "SCORECARD.json"
 	CampaignScorecardFile   = "CAMPAIGN-SCORECARD.json"
+	IntakeSchema            = "odys.decision-sequence-eval.intake.v1"
+	IntakeFile              = "eval-seq/INTAKE.json"
+	brainDir                = "brain"
 )
 
 // Scorecard refusal codes.
@@ -45,6 +53,10 @@ const (
 	CardCodeUnreadable       = "SCORECARD_UNREADABLE"
 	CardCodeEpisodeMissing   = "EPISODE_NOT_LOADED"
 	CardCodeCampaignMismatch = "CAMPAIGN_SCORECARD_MISMATCH"
+	// CardCodeNotEvaluatorOwned: the card lies below a Brain-writable brain/ directory
+	CardCodeNotEvaluatorOwned = "SCORECARD_NOT_EVALUATOR_OWNED"
+	// CardCodeIntake: the card is not bound to the sealed intake beside it
+	CardCodeIntake = "SCORECARD_INTAKE_MISMATCH"
 )
 
 // MaxScorecardFiles bounds the number of scorecard files read from one
@@ -55,7 +67,8 @@ var (
 	cardEpisode  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	cardReason   = regexp.MustCompile(`^[A-Z0-9][A-Za-z0-9_:.-]{0,159}$`)
 	cardVerdicts = map[string]bool{"PASS": true, "PARTIAL": true, "FAIL": true, "NOT_EVALUABLE": true}
-	cardStates   = map[string]int{"REPLAY": 2, "SYNTHETIC": 1}
+	// the data states a scorecard may carry, by trust: the served state is the least trusted
+	cardStates = map[string]int{"LIVE": 3, "REPLAY": 2, "SYNTHETIC": 1}
 )
 
 // EpisodeScorecard is one served episode scorecard: its headline fields and
@@ -123,7 +136,13 @@ type episodeCardJSON struct {
 	SealedBeforeTruth *bool    `json:"sealed_before_truth"`
 	Decisions         int      `json:"decisions"`
 	DataState         *string  `json:"data_state"`
-	ContentSHA256     string   `json:"content_sha256"`
+	IntakeSHA256      *string  `json:"intake_sha256"`
+	Records           struct {
+		Intake *struct {
+			FileSHA256 string `json:"file_sha256"`
+		} `json:"intake"`
+	} `json:"records"`
+	ContentSHA256 string `json:"content_sha256"`
 }
 
 type campaignCardJSON struct {
@@ -211,13 +230,62 @@ func parseCampaignCard(raw []byte) (campaignCardJSON, string, error) {
 		}
 	}
 	for _, d := range c.EpisodesDetail {
-		if !hex64.MatchString(d.ScorecardSHA256) || path.Clean(d.Path) != d.Path || path.IsAbs(d.Path) || strings.HasPrefix(d.Path, "..") ||
-			path.Base(d.Path) != EpisodeScorecardFile {
-			return c, CardCodeMalformed, fmt.Errorf("an episodes_detail row does not name a scorecard below the campaign by its digest")
+		ep, file := path.Split(d.Path)
+		ep = strings.TrimSuffix(ep, "/")
+		if !hex64.MatchString(d.ScorecardSHA256) || path.Clean(d.Path) != d.Path || file != EpisodeScorecardFile ||
+			ep == "" || ep == "." || ep == ".." || strings.Contains(ep, "/") {
+			return c, CardCodeMalformed, fmt.Errorf("an episodes_detail row does not name <episode>/%s beside the campaign by its digest", EpisodeScorecardFile)
 		}
 	}
 
 	return c, "", nil
+}
+
+// intakeProblem says why an episode card is not bound to the sealed intake
+// beside it (<card dir>/eval-seq/INTAKE.json); "" when it is.
+func intakeProblem(root *os.Root, cardPath string, c episodeCardJSON) string {
+	ip := path.Join(path.Dir(cardPath), IntakeFile)
+	raw, err := readBounded(root, ip)
+	if c.IntakeSHA256 == nil {
+		switch {
+		case err == nil:
+			return "the card names no intake, but the episode has one"
+		case c.Verdict != "NOT_EVALUABLE":
+			return "a verdict without a sealed intake"
+		}
+		return ""
+	}
+	if err != nil {
+		return "the sealed intake beside the card is missing or unreadable"
+	}
+	var it struct {
+		Schema        string `json:"schema"`
+		EpisodeID     string `json:"episode_id"`
+		ContentSHA256 string `json:"content_sha256"`
+	}
+	if _, err := verifyCard(raw, IntakeSchema, func() string { return it.ContentSHA256 }, &it); err != nil || it.Schema != IntakeSchema {
+		return "the intake beside the card is not an intact " + IntakeSchema + " record"
+	}
+	switch {
+	case it.ContentSHA256 != *c.IntakeSHA256:
+		return "the card names another intake than the one beside it"
+	case it.EpisodeID != c.EpisodeID:
+		return "the intake beside the card names another episode"
+	case c.Records.Intake == nil || c.Records.Intake.FileSHA256 != hexSHA(raw):
+		return "the card does not name the intake file beside it by its digest"
+	}
+
+	return ""
+}
+
+func belowBrain(p string) bool {
+	for _, part := range strings.Split(path.Dir(p), "/") {
+		if part == brainDir {
+			return true
+		}
+	}
+
+	return false
 }
 
 // LoadScorecards reads every SCORECARD.json and CAMPAIGN-SCORECARD.json under
@@ -249,6 +317,10 @@ func LoadScorecards(dir string, episode EpisodeLookup) (*ScorecardFiles, error) 
 		refuse := func(ep, code, detail string) {
 			out.set.Refusals = append(out.set.Refusals, ScorecardRefusal{File: p, Episode: ep, Code: code, Detail: detail})
 		}
+		if belowBrain(p) {
+			refuse("", CardCodeNotEvaluatorOwned, "a scorecard below a Brain-writable brain/ directory is never the evaluator's")
+			return nil
+		}
 		raw, err := readBounded(root, p)
 		if err != nil {
 			refuse("", CardCodeUnreadable, err.Error())
@@ -257,6 +329,10 @@ func LoadScorecards(dir string, episode EpisodeLookup) (*ScorecardFiles, error) 
 		c, code, err := parseEpisodeCard(raw)
 		if err != nil {
 			refuse("", code, err.Error())
+			return nil
+		}
+		if why := intakeProblem(root, p, c); why != "" {
+			refuse(c.EpisodeID, CardCodeIntake, why)
 			return nil
 		}
 		state, ok := episode(c.EpisodeID)
@@ -299,7 +375,7 @@ func LoadScorecards(dir string, episode EpisodeLookup) (*ScorecardFiles, error) 
 			continue
 		}
 		state, why := "SYNTHETIC", "" // a campaign over no episode claims nothing
-		best := 3
+		best := len(cardStates) + 1
 		for i, d := range c.EpisodesDetail {
 			e, ok := served[path.Join(path.Dir(p), d.Path)]
 			switch {
@@ -327,7 +403,7 @@ func LoadScorecards(dir string, episode EpisodeLookup) (*ScorecardFiles, error) 
 	sort.Slice(out.set.Refusals, func(i, j int) bool { return out.set.Refusals[i].File < out.set.Refusals[j].File })
 	var parts []string
 	out.state = "SYNTHETIC" // the label when nothing is served: claims nothing
-	best := 3
+	best := len(cardStates) + 1
 	for _, e := range out.set.Episodes {
 		parts = append(parts, e.FileSHA256)
 		if cardStates[e.DataState] < best {
@@ -353,7 +429,15 @@ func (s *Store) serveScorecards(w http.ResponseWriter) {
 	}
 	st := envelope.StateSynthetic
 	src := envelope.Source{Kind: envelope.SourceSyntheticFixture, Schema: EpisodeScorecardSchema, SHA256: s.scorecards.set.SetSHA256}
-	if s.scorecards.state == "REPLAY" {
+	switch s.scorecards.state {
+	case "LIVE":
+		// the envelope has no verified LIVE state yet: a LIVE set is served as
+		// LIVE_NOT_VERIFIED, never as LIVE
+		src.Kind = envelope.SourceDerived
+		src.Derivation = "evaluator scorecards bound by episode to verified LIVE ODYS records"
+		envelope.Write(w, http.StatusOK, envelope.LiveObserved(src, s.scorecards.set))
+		return
+	case "REPLAY":
 		st = envelope.StateReplay
 		src.Kind = envelope.SourceDerived
 		src.Derivation = "evaluator scorecards bound by episode to verified REPLAY ODYS records"

@@ -2,6 +2,7 @@ package evalplane
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,19 +55,33 @@ func campaignCard(rows ...[3]string) map[string]any {
 	}
 }
 
-// writeRun lays out <dir>/run/<ep>/SCORECARD.json and <dir>/run/CAMPAIGN-SCORECARD.json
+// writeEpisode writes <epDir>/eval-seq/INTAKE.json and <epDir>/SCORECARD.json bound to it, and returns
+// the scorecard (with its content stamp).
+func writeEpisode(t *testing.T, epDir string, card map[string]any) map[string]any {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(epDir, "eval-seq"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	intake := map[string]any{"schema": IntakeSchema, "episode_id": card["episode_id"], "decisions": []any{}}
+	iraw := stampCard(t, intake)
+	if err := os.WriteFile(filepath.Join(epDir, IntakeFile), iraw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	card["intake_sha256"] = intake["content_sha256"]
+	card["records"] = map[string]any{"intake": map[string]any{"path": IntakeFile, "content_sha256": intake["content_sha256"], "file_sha256": hexSHA(iraw)}}
+	if err := os.WriteFile(filepath.Join(epDir, EpisodeScorecardFile), stampCard(t, card), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return card
+}
+
+// writeRun lays out <dir>/run/<ep>/SCORECARD.json (bound to its intake) and <dir>/run/CAMPAIGN-SCORECARD.json
 // and returns the episode scorecard's content stamp.
 func writeRun(t *testing.T, dir string) string {
 	t.Helper()
 	run := filepath.Join(dir, "run")
-	if err := os.MkdirAll(filepath.Join(run, cardEp), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	card := episodeCard(cardEp, "PASS")
-	raw := stampCard(t, card)
-	if err := os.WriteFile(filepath.Join(run, cardEp, EpisodeScorecardFile), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	card := writeEpisode(t, filepath.Join(run, cardEp), episodeCard(cardEp, "PASS"))
 	sha := card["content_sha256"].(string)
 	camp := stampCard(t, campaignCard([3]string{cardEp + "/" + EpisodeScorecardFile, cardEp, sha}))
 	if err := os.WriteFile(filepath.Join(run, CampaignScorecardFile), camp, 0o600); err != nil {
@@ -173,7 +188,7 @@ func TestAMalformedScorecardIsRefusedVisibly(t *testing.T) {
 		"an unknown verdict": func(m map[string]any) { m["verdict"] = "GOOD" },
 		"no reasons":         func(m map[string]any) { delete(m, "reasons") },
 		"a free-text reason": func(m map[string]any) { m["reasons"] = []string{"the brain was wrong"} },
-		"a live data state":  func(m map[string]any) { m["data_state"] = "LIVE" },
+		"an unknown state":   func(m map[string]any) { m["data_state"] = "LIVE_NOT_VERIFIED" },
 	}
 	for name, edit := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -196,5 +211,75 @@ func TestAMalformedScorecardIsRefusedVisibly(t *testing.T) {
 	sc, _ := LoadScorecards(dir, sciLookup(nil))
 	if s := sc.Set(); len(s.Refusals) != 1 || s.Refusals[0].Code != CardCodeMalformed {
 		t.Fatalf("%+v", s)
+	}
+}
+
+// A scorecard is the evaluator's only where the evaluator writes it, bound to
+// the sealed intake beside it: a self-stamped card planted in the Brain-writable
+// brain/ directory, or one without (or with another) intake, is refused.
+func TestAPlantedOrUnboundScorecardIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	writeRun(t, dir)
+	run := filepath.Join(dir, "run")
+	// planted below the episode's Brain directory, with an intake beside it
+	writeEpisode(t, filepath.Join(run, cardEp, "brain"), episodeCard(cardEp, "PASS"))
+	// a PASS with no intake
+	noIntake := episodeCard("ep-no-intake", "PASS")
+	noIntake["intake_sha256"] = nil
+	_ = os.MkdirAll(filepath.Join(run, "ep-no-intake"), 0o700)
+	_ = os.WriteFile(filepath.Join(run, "ep-no-intake", EpisodeScorecardFile), stampCard(t, noIntake), 0o600)
+	// a card naming another intake than the one beside it
+	other := writeEpisode(t, filepath.Join(run, "ep-other"), episodeCard("ep-other", "PASS"))
+	other["intake_sha256"] = strings.Repeat("ab", 32)
+	_ = os.WriteFile(filepath.Join(run, "ep-other", EpisodeScorecardFile), stampCard(t, other), 0o600)
+	look := sciLookup(map[string]string{cardEp: "SYNTHETIC", "ep-no-intake": "SYNTHETIC", "ep-other": "SYNTHETIC"})
+	sc, err := LoadScorecards(dir, look)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := sc.Set()
+	if len(s.Episodes) != 1 || s.Episodes[0].File != "run/"+cardEp+"/SCORECARD.json" || len(s.Campaigns) != 1 {
+		t.Fatalf("served %+v %+v", s.Episodes, s.Campaigns)
+	}
+	codes := map[string]string{}
+	for _, r := range s.Refusals {
+		codes[r.File] = r.Code
+	}
+	want := map[string]string{"run/" + cardEp + "/brain/SCORECARD.json": CardCodeNotEvaluatorOwned,
+		"run/ep-no-intake/SCORECARD.json": CardCodeIntake, "run/ep-other/SCORECARD.json": CardCodeIntake}
+	for f, c := range want {
+		if codes[f] != c {
+			t.Fatalf("%s: %q, want %q (%v)", f, codes[f], c, codes)
+		}
+	}
+	// a campaign row must name <episode>/SCORECARD.json beside it
+	if _, code, err := parseCampaignCard(stampCard(t, campaignCard([3]string{cardEp + "/brain/SCORECARD.json", cardEp, strings.Repeat("ab", 32)}))); err == nil ||
+		code != CardCodeMalformed {
+		t.Fatalf("a nested campaign row was accepted: %v", err)
+	}
+}
+
+// LIVE is accepted as an episode's data state; the served state is still the
+// least trusted of the card's and its bound records'.
+func TestALiveScorecardIsAccepted(t *testing.T) {
+	dir := t.TempDir()
+	card := episodeCard(cardEp, "PASS")
+	card["data_state"] = "LIVE"
+	writeEpisode(t, filepath.Join(dir, "run", cardEp), card)
+	sc, err := LoadScorecards(dir, sciLookup(map[string]string{cardEp: "LIVE"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := sc.Set(); len(s.Episodes) != 1 || s.Episodes[0].DataState != "LIVE" || sc.state != "LIVE" {
+		t.Fatalf("%+v %+v", s.Episodes, s.Refusals)
+	}
+	w := httptest.NewRecorder()
+	(&Store{scorecards: sc}).serveScorecards(w)
+	if !strings.Contains(w.Body.String(), `"state":"LIVE_NOT_VERIFIED"`) {
+		t.Fatalf("a LIVE set is served as %s", w.Body.String())
+	}
+	sc, _ = LoadScorecards(dir, sciLookup(map[string]string{cardEp: "REPLAY"}))
+	if s := sc.Set(); len(s.Episodes) != 1 || s.Episodes[0].DataState != "REPLAY" {
+		t.Fatalf("LIVE card over REPLAY records: %+v", s.Episodes)
 	}
 }

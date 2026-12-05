@@ -628,7 +628,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Evaluator scorecards written by ops/factory/v2/decision_eval.py: one odys.episode-scorecard.v1 per evaluated episode (<run>/<episode>/SCORECARD.json) and the odys.campaign-scorecard.v1 of a run (<run>/CAMPAIGN-SCORECARD.json), each with a verified content stamp. Evaluator-only. An episode scorecard is served only when its episode has verified ODYS records on this server, with the least trusted of their data state and its own; a campaign scorecard only when every scorecard it lists is served beside it with the digest it names. UNAVAILABLE NOT_CONFIGURED without --scorecards. */
+        /** @description Evaluator scorecards written by ops/factory/v2/decision_eval.py: one odys.episode-scorecard.v1 per evaluated episode (<run>/<episode>/SCORECARD.json) and the odys.campaign-scorecard.v1 of a run (<run>/CAMPAIGN-SCORECARD.json), each with a verified content stamp. Evaluator-only. An episode scorecard is served only when its episode has verified ODYS records on this server, with the least trusted of their data state and its own; a campaign scorecard only when every scorecard it lists is served beside it with the digest it names. An episode scorecard is the evaluator's only outside a brain/ directory and bound to the sealed intake beside it (eval-seq/INTAKE.json). A LIVE set is served LIVE_NOT_VERIFIED. UNAVAILABLE NOT_CONFIGURED without --scorecards. */
         get: operations["getODYSScorecards"];
         put?: never;
         post?: never;
@@ -2444,13 +2444,22 @@ export interface components {
             state: "REPLAY" | "SYNTHETIC";
             source: components["schemas"]["Source"];
             data: components["schemas"]["ODYSScorecardSet"];
+        } | {
+            /** @constant */
+            api_version: "odys.api.v1";
+            /** @constant */
+            state: "LIVE_NOT_VERIFIED";
+            /** @constant */
+            reason_code: "LIVE_AS_STATED_BY_THE_RECORDS";
+            source: components["schemas"]["Source"];
+            data: components["schemas"]["ODYSScorecardSet"];
         } | components["schemas"]["EnvValueFree"];
         ODYSEpisodeScorecard: {
             file: string;
             file_sha256: string;
             content_sha256: string;
             /** @enum {string} */
-            data_state: "REPLAY" | "SYNTHETIC";
+            data_state: "LIVE" | "REPLAY" | "SYNTHETIC";
             episode_id: string;
             scenario: string | null;
             /** @enum {string} */
@@ -2468,7 +2477,7 @@ export interface components {
             file_sha256: string;
             content_sha256: string;
             /** @enum {string} */
-            data_state: "REPLAY" | "SYNTHETIC";
+            data_state: "LIVE" | "REPLAY" | "SYNTHETIC";
             episodes: number;
             evaluable: number;
             verdicts: {

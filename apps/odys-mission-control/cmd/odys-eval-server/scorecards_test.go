@@ -65,13 +65,20 @@ func TestScorecardsServedToTheEvaluatorOnly(t *testing.T) {
 
 	const ep = "ep-5e0000045e5e5e5e5e5e" // the episode of the rev2-synthetic records
 	runDir := filepath.Join(t.TempDir(), "run")
-	if err := os.MkdirAll(filepath.Join(runDir, ep), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(runDir, ep, "eval-seq"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// the sealed intake the evaluator writes beside the scorecard
+	ip := filepath.Join(runDir, ep, filepath.FromSlash(evalplane.IntakeFile))
+	isha := stampedCard(t, ip, map[string]any{"schema": evalplane.IntakeSchema, "episode_id": ep, "decisions": []any{}})
+	iraw, _ := os.ReadFile(ip)
+	ifile := sha256.Sum256(iraw)
 	sha := stampedCard(t, filepath.Join(runDir, ep, evalplane.EpisodeScorecardFile), map[string]any{
 		"schema": evalplane.EpisodeScorecardSchema, "episode_id": ep, "scenario": "SYNTHETIC-F06", "verdict": "PARTIAL",
 		"reasons": []string{"DECISION_PARTIAL"}, "evaluation_mode": "RETROSPECTIVE", "blinding": "NON_BLIND",
-		"sealed_before_truth": true, "decisions": 3, "data_state": "SYNTHETIC"})
+		"sealed_before_truth": true, "decisions": 3, "data_state": "SYNTHETIC", "intake_sha256": isha,
+		"records": map[string]any{"intake": map[string]any{"path": evalplane.IntakeFile, "content_sha256": isha,
+			"file_sha256": hex.EncodeToString(ifile[:])}}})
 	stampedCard(t, filepath.Join(runDir, evalplane.CampaignScorecardFile), map[string]any{
 		"schema": evalplane.CampaignScorecardSchema, "episodes": 1, "evaluable": 1, "verdicts": map[string]int{"PARTIAL": 1},
 		"pass_rate": 0, "unreadable_scorecards": []string{},

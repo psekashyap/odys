@@ -322,7 +322,9 @@ paths:
         episode (<run>/<episode>/SCORECARD.json) and the odys.campaign-scorecard.v1 of a run (<run>/CAMPAIGN-SCORECARD.json),
         each with a verified content stamp. Evaluator-only. An episode scorecard is served only when its episode has verified
         ODYS records on this server, with the least trusted of their data state and its own; a campaign scorecard only when
-        every scorecard it lists is served beside it with the digest it names. UNAVAILABLE NOT_CONFIGURED without --scorecards.
+        every scorecard it lists is served beside it with the digest it names. An episode scorecard is the evaluator's only outside
+        a brain/ directory and bound to the sealed intake beside it (eval-seq/INTAKE.json). A LIVE set is served LIVE_NOT_VERIFIED.
+        UNAVAILABLE NOT_CONFIGURED without --scorecards.
       responses:
         '200': {description: evaluator scorecards, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSScorecards'}}}}
         '401': {$ref: '#/components/responses/Error'}
@@ -2261,6 +2263,10 @@ components:
           additionalProperties: false
           required: [api_version, state, source, data]
           properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSScorecardSet'}}
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, reason_code, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {const: LIVE_NOT_VERIFIED}, reason_code: {const: LIVE_AS_STATED_BY_THE_RECORDS}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSScorecardSet'}}
         - {$ref: '#/components/schemas/EnvValueFree'}
     ODYSEpisodeScorecard:
       type: object
@@ -2270,7 +2276,7 @@ components:
         file: {type: string}
         file_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
         content_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
-        data_state: {type: string, enum: [REPLAY, SYNTHETIC]}
+        data_state: {type: string, enum: [LIVE, REPLAY, SYNTHETIC]}
         episode_id: {type: string}
         scenario: {type: [string, 'null']}
         verdict: {type: string, enum: [PASS, PARTIAL, FAIL, NOT_EVALUABLE]}
@@ -2288,7 +2294,7 @@ components:
         file: {type: string}
         file_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
         content_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
-        data_state: {type: string, enum: [REPLAY, SYNTHETIC]}
+        data_state: {type: string, enum: [LIVE, REPLAY, SYNTHETIC]}
         episodes: {type: integer, minimum: 0}
         evaluable: {type: integer, minimum: 0}
         verdicts: {type: object, additionalProperties: {type: integer}}
