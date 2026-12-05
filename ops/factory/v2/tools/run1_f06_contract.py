@@ -53,8 +53,7 @@ ACCEPTANCE = {
             'sha256': 'ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b', 'contract': 'arena.d9.q01.v2',
             'family': 'F-BAD-DEPLOY: target_non2xx_ratio_delta >= 0.12 over [applied+15 s, cleared]; recovery delta <= 0.05',
             'command': 'release out-a/bin/quiescence-eval with -tolerances <this path> (pinned path + sha; any other file refused)'},
-    'dq_v4': {'adoption_sha256': 'a6da8a50818a803d234ccbf77188732102a20280dc0ffe7e898352de52c0a989',
-              'tools': {'stage_evidence_dq_v4.py': '982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b',
+    'dq_v4': {'tools': {'stage_evidence_dq_v4.py': '982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b',
                         'c4_training_eligibility_v4.py': '9003b82c372aa707df9e5decdfa06e842bdee73ec7d09af4b775fb5d7be1d61e'}},
     'freshness': {'policy': 'FRESHNESS-POLICY-V1', 'sha256': '3bc1eeb3e2b9c77a2871b4d4397ef313f1f55c57bb51b0cce28f2b2da8e5b6dd',
                   'tool_sha256': 'f83193fe5e15dc9967c8e04e01ae6750bf2f96e28f02d304cca5758218e076df', 'checks': 'C-1 on both stages (C-2 is vacuous on the V2 layout and covered by C-1)'},
@@ -318,7 +317,7 @@ def main(argv=None):
                  b['source'], b['plan_sha256'], b['case'], b['seed'], b['target'], b['release_rev'][:12], b['v2_target_sha256'][:12],
                  wf['v2_target_sha256_matched']),
              '- content_sha256 `%s`; scientific_sha256 `%s`' % (final['content_sha256'], final['scientific_sha256']),
-             '- Class B acceptance cited unchanged: Q01 v2 `ddf3e512`, DQ v4 `a6da8a50`, FRESHNESS-POLICY-V1 `3bc1eeb3`, trace check '
+             '- Class B acceptance cited unchanged: Q01 v2 `ddf3e512`, DQ v4 tools `982973ef`/`9003b82c`, FRESHNESS-POLICY-V1 `3bc1eeb3`, trace check '
              '`218f2d7a`, R-REM-1 checker `05030e7f` (catalogue `fe5f7fc3`), FO-1 r2 `d0ec42f0`; dispositions cited in acceptance.dispositions',
              '- Q01-EFFECT pass probability at the plan rate: %.4f (min V1 effect), %.4f (median); %d target requests in %.1f s' % (
                  info['q01_effect_pass_probability']['at_min_v1_effect'], info['q01_effect_pass_probability']['at_median_v1_effect'], n_eff, wmin),

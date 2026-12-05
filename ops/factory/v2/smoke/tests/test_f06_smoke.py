@@ -229,11 +229,12 @@ class TestPlan(Env):
         with self.assertRaises(f.Refused):
             self.build(lambda seed: fake_target(seed, eligible=0))
 
-    def test_our_own_launcher_is_measured_not_pinned(self):
-        # Rule 6: tools/runner/launch_v2.py is this repository's source; the plan records the bytes it staged.
-        self.assertIsNone(f.TOOLCHAIN['launch_v2'][1])
-        t = self.build()['plan']['toolchain']['launch_v2']
-        self.assertEqual(t['sha256'], f.sha_file(os.path.join(f.REPO, 'tools/runner/launch_v2.py')))
+    def test_our_own_tools_are_measured_not_pinned(self):
+        # Rule 6: every stage tool is this repository's source; the plan records the bytes it staged.
+        self.assertEqual({k: v[1] for k, v in f.TOOLCHAIN.items()}, {k: None for k in f.TOOLCHAIN})
+        tc = self.build()['plan']['toolchain']
+        for name, (rel, _) in f.TOOLCHAIN.items():
+            self.assertEqual(tc[name]['sha256'], f.sha_file(os.path.join(f.REPO, rel)), name)
         pinned = dict(f.TOOLCHAIN, runner=(f.TOOLCHAIN['runner'][0], '0' * 64))
         with mock.patch.object(f, 'TOOLCHAIN', pinned), self.assertRaisesRegex(f.Refused, 'not the pinned'):
             self.build()  # a pinned tool still refuses a mismatch

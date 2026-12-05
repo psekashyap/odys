@@ -84,17 +84,18 @@ PLAN_SCHEMA = 'arena.v2.smoke-f06.plan.v1'
 EXECUTOR_REMEDIATION = False
 REMEDIATION_ENV = 'ARENA_FACTORY_AUTO_REMEDIATION'
 
-# The stage toolchain: the unchanged Day 8 tools, pinned exactly as d9live.ToolPins / guardbridge / externaldq v4. A None
-# pin is this repository's own source (Rule 6: launch_v2): not pinned, the staged bytes are measured and recorded.
+# The stage toolchain: the unchanged Day 8 tools. Every one is this repository's own source (Rule 6), so none is pinned: the
+# staged bytes are measured and recorded in the plan (the Go side, d9live.ToolPins / guardbridge / externaldq, pins none either).
+# The staging loop still refuses a mismatch against any pin that is set.
 TOOLCHAIN = {
-    'runner': ('tools/runner/runner.py', 'deb231489902b1950c42ec8ac5a1a6e9fb324407e8b3a17f565680bb7f6413ef'),
-    'guard': ('tools/guard/guard_v4_def010.py', 'bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102'),
+    'runner': ('tools/runner/runner.py', None),
+    'guard': ('tools/guard/guard_v4_def010.py', None),
     'launch_v2': ('tools/runner/launch_v2.py', None),
     'driver_bad': ('tools/drivers/qual_driver_v6_def010.py', None),
-    'export_prom': ('tools/runner/export_prom_v3.py', '559425075ab1a49ad63e04cd3a44863d56f904039005facdc9d5b9ab5efea377'),
-    'dq_v4': ('tools/data-quality/v4/stage_evidence_dq_v4.py', '982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b'),
-    'eligibility_v4': ('tools/data-quality/v4/c4_training_eligibility_v4.py', '9003b82c372aa707df9e5decdfa06e842bdee73ec7d09af4b775fb5d7be1d61e'),
-    'corpus_v4': ('tools/data-quality/v4/c4_corpus_build_v4.py', '353053e424c081e45dec48f5f737c23a3451e9ae2072313c8341c7ba42bcbd6b'),
+    'export_prom': ('tools/runner/export_prom_v3.py', None),
+    'dq_v4': ('tools/data-quality/v4/stage_evidence_dq_v4.py', None),
+    'eligibility_v4': ('tools/data-quality/v4/c4_training_eligibility_v4.py', None),
+    'corpus_v4': ('tools/data-quality/v4/c4_corpus_build_v4.py', None),
 }
 # The bound post-run checks (FO-1 r2 / V2-SC-1 conformance), copied into the smoke's toolchain and pinned in the plan.
 CHECK_TOOLS = {
