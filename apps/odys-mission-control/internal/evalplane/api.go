@@ -65,6 +65,9 @@ type Store struct {
 	// science, when set, are verified episode science records (Q1/Q2,
 	// sciencerecords.go), served on /api/v1/evaluator/odys/science
 	science *ScienceFiles
+	// scorecards, when set, are verified evaluator scorecards
+	// (scorecards.go), served on /api/v1/evaluator/odys/scorecards
+	scorecards *ScorecardFiles
 	// factory is set for a FACTORY_V2_EPISODE bundle (factory.go), with
 	// its re-verified approval
 	factory         *factoryState
@@ -76,6 +79,9 @@ func (s *Store) SetEvaluationFiles(e *EvaluationFiles) { s.evalFiles = e }
 
 // SetScienceFiles attaches verified episode science records.
 func (s *Store) SetScienceFiles(e *ScienceFiles) { s.science = e }
+
+// SetScorecardFiles attaches verified evaluator scorecards.
+func (s *Store) SetScorecardFiles(e *ScorecardFiles) { s.scorecards = e }
 
 // SetFutureSources replaces the lineage source and the frozen-output
 // evaluator.
@@ -331,6 +337,9 @@ func (s *Store) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/evaluator/provenance", s.Authorize(s.provenance))
 	mux.HandleFunc("GET /api/v1/evaluator/odys/science", s.Authorize(func(w http.ResponseWriter, _ *http.Request, _ authz.Principal) {
 		s.serveScience(w)
+	}))
+	mux.HandleFunc("GET /api/v1/evaluator/odys/scorecards", s.Authorize(func(w http.ResponseWriter, _ *http.Request, _ authz.Principal) {
+		s.serveScorecards(w)
 	}))
 	mux.HandleFunc("GET /api/v1/evaluator/model-lineage", s.Authorize(func(w http.ResponseWriter, r *http.Request, _ authz.Principal) {
 		items, abs := s.lineage.Lineage(r.Context())
