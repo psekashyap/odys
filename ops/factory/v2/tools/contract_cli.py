@@ -13,8 +13,9 @@ STATISTICAL_POWER with numbers, or an input refusal). Exit 0 contract, 3 refusal
 admits or injects: a contract is DRAFT (no executor config) or FROZEN (executor config attached), effective=false.
 
 BOUNDS.json: {baseline_s: [min, max], pre_injection_s, ttl_s, recovery_s, total_s, seal_to_freeze_max_s, clock_skew_s (number with
-provenance), source, sha256, at, safety_policy: {schema, sha256, id}}. --intent FROZEN needs an ADOPTED policy decided before the
-freeze, --proposal (the governing V2-SC-1 r6 file, sha-recorded) and --adopted-proposal-sha256 (the r6 sha the adoption record adopted).
+provenance), source, sha256, at, safety_policy: {schema, sha256, id}}. --proposal names the governing V2-SC-1 r6 file (sha-recorded,
+a label only). --intent FROZEN freezes only under contract_builder.governance_problems (the pinned policy, the Gate-A coverage, the
+measurement seal before the freeze, the production attempt ledger); no policy adoption record is read (Rule 4).
 Every attempt (REFUSED included) is appended to the subject's anchored attempt ledger, whose root is fixed in attempts.py
 (~/day9-ops/factory-v2/run/attempts/; --test-ledger-root is for tests only and marks the record ledger 'test', which the driver's
 production verification refuses); the prior attempts are read from it (no caller-supplied list).
@@ -69,7 +70,7 @@ def enc(obj):
 
 def build_contract(world_profile, world_measurement, fault_requirements, policy, bounds, planning, freeze_at, derived_at,
                    signer=None, identity=None, out_dir=None, executor_config=None, intent='DRAFT', proposal=None, test_ledger_root=None,
-                   adopted_proposal_sha256=None, production_ledger=False):
+                   production_ledger=False):
     """Returns {'status': 'CONTRACT' | 'REFUSED', 'derivation_input', 'acceptance', 'contract' | 'refusal', 'files'}.
 
     The attempt ledger (D-STAT-3): the production ledger root is fixed in attempts.py and used only with production_ledger=True (the
@@ -111,7 +112,7 @@ def build_contract(world_profile, world_measurement, fault_requirements, policy,
         c = cb.build_v2(None, world_profile, planning['steps'], planning['measured_inputs'], planning['safety'], a,
                         {'world_profile': world_profile, 'world_measurement': world_measurement, 'fault_requirements': fault_requirements,
                          'derivation_input': di, 'science_policy': policy}, tol_path, cid, executor_ref=ex_ref, proposal=proposal,
-                        adopted_proposal_sha256=adopted_proposal_sha256, ledger=ledger)
+                        ledger=ledger)
     except cb.ContractError as e:
         if not str(e).startswith('INFEASIBLE'):
             raise
@@ -147,7 +148,7 @@ def main(argv=None):
     b = sub.add_parser('build')
     for k in ('world-profile', 'measurement', 'requirements', 'policy', 'bounds', 'planning', 'freeze-at', 'derived-at', 'out-dir'):
         b.add_argument('--' + k, required=True)
-    for k in ('signer', 'campaign-id', 'cluster-uid', 'executor-config', 'proposal', 'test-ledger-root', 'adopted-proposal-sha256'):
+    for k in ('signer', 'campaign-id', 'cluster-uid', 'executor-config', 'proposal', 'test-ledger-root'):
         b.add_argument('--' + k)
     b.add_argument('--intent', choices=('DRAFT', 'FROZEN'), default='DRAFT')
     a = ap.parse_args(argv)
@@ -158,8 +159,7 @@ def main(argv=None):
                            identity={'campaign_id': a.campaign_id or '', 'cluster_uid': a.cluster_uid or ''}, out_dir=a.out_dir,
                            executor_config=rd(a.executor_config) if a.executor_config else None, intent=a.intent,
                            proposal={'id': os.path.basename(a.proposal), 'sha256': common.sha256_file(a.proposal)} if a.proposal else None,
-                           test_ledger_root=a.test_ledger_root, production_ledger=not a.test_ledger_root,
-                           adopted_proposal_sha256=a.adopted_proposal_sha256)
+                           test_ledger_root=a.test_ledger_root, production_ledger=not a.test_ledger_root)
     except (cb.ContractError, KeyError, ValueError) as e:
         print('contract_cli: %s' % e, file=sys.stderr)
         return 2

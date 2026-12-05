@@ -1241,19 +1241,14 @@ def gate_a_coverage(evidence, pp):
 
 def check_inputs(measurement, requirements, policy, bounds, freeze_at, derived_at=None, intent='DRAFT', prior_attempts=None):
     """Refusals [(class, text)]: post-freeze inputs, non-pre-injection or unbound evidence, a seal at / after the freeze, an unbounded
-    freeze, an invalid or (for FROZEN) unadopted policy, V1 / outcome-derived mechanism parameters, replaced Gate-A evidence."""
+    freeze, V1 / outcome-derived mechanism parameters, replaced Gate-A evidence. No policy adoption record is read (Rule 4): the
+    contract pins its science policy by sha."""
     out = []
     fz = _t(freeze_at)
     if fz is None:
         return [('INPUT', 'freeze_at is required (RFC 3339)')]
     if intent not in INTENTS:
         return [('INPUT', 'intent %r not in %s' % (intent, INTENTS))]
-    # M-6: a PROPOSED policy compiles only DRAFT contracts; FROZEN needs an ADOPTED policy decided before the freeze
-    if intent == 'FROZEN':
-        ad = (policy or {}).get('adoption') or {}
-        if (policy or {}).get('status') != 'ADOPTED' or _t(ad.get('decided_at')) is None or _t(ad.get('decided_at')) >= fz:
-            out.append(('POLICY', 'a FROZEN contract needs an ADOPTED science policy with adoption.decided_at before freeze_at (policy '
-                                  'status %s, decided_at %s)' % ((policy or {}).get('status'), ad.get('decided_at'))))
     # M-3: the seal time governs, not caller-declared dates; the freeze follows the seal within the class-S bound
     st = (measurement or {}).get('stage') or {}
     sealed = _t(st.get('sealed_at'))

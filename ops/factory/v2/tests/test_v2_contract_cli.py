@@ -3,8 +3,10 @@ experiment-contract.v2 or a quantified refusal; the compiled tolerances are pinn
 
   nice -n 19 python3 -I -B ops/factory/v2/tests/test_v2_contract_cli.py
 """
+import contextlib
 import copy
 import datetime
+import io
 import json
 import os
 import random
@@ -291,17 +293,17 @@ class TestNineFamilies(unittest.TestCase):
                 self.assertGreaterEqual(k['power']['at_mde'], k['power']['target'])
 
     def test_scientific_sha_stable_when_executor_attached(self):
-        """M-6: with a PROPOSED policy the contract stays DRAFT even with an executor attached; the scientific_sha256 never moves."""
+        """A contract compiled with intent DRAFT stays DRAFT with an executor attached; the scientific_sha256 never moves."""
         from v2 import attempts as at_
         root = fresh_ledger()
         c = build('F06', test_ledger_root=root)[0]['contract']
         self.assertEqual(c['status'], 'DRAFT')
         led = at_.AttemptLedger(test_root=root)
-        c2 = cb.attach_executor(c, {'schema': 'odys.factory.v2.executor-config.v1', 'sha256': 'e' * 64}, POLICY,
-                                {'id': 'V2-SC-1-r6', 'sha256': 'f' * 64}, 'DRAFT', ledger=led)
+        c2 = cb.attach_executor(c, {'schema': 'odys.factory.v2.executor-config.v1', 'sha256': 'e' * 64}, POLICY, intent='DRAFT',
+                                ledger=led)
         self.assertEqual(c2['scientific_sha256'], c['scientific_sha256'])
         self.assertEqual(c2['status'], 'DRAFT')
-        self.assertTrue(cb.governance_problems(c, POLICY, None, ledger=led))
+        self.assertTrue(cb.governance_problems(c, POLICY, ledger=led))
         self.assertEqual(at_.verify_contract_attempts(c, led), [])          # D-STAT-3: the contract's attempts verify
         self.assertTrue(at_.verify_contract_attempts(c, at_.AttemptLedger(test_root=tempfile.mkdtemp(prefix='attempts-alt-'))))
         self.assertEqual(c['provenance']['attempts']['ledger'], 'test')
@@ -374,41 +376,49 @@ class TestBuildV2(unittest.TestCase):
         finally:
             shutil.rmtree(tmp)
 
-    def test_frozen_needs_adopted_policy(self):
-        """M-6: intent FROZEN with a PROPOSED policy is refused by the compiler; an ADOPTED policy decided before the freeze, the
-        recorded governing proposal and an attached executor give a FROZEN contract."""
+    def test_freezing_reads_no_policy_adoption(self):
+        """Rule 4: no operator approval record gates the freeze. Intent FROZEN under the PROPOSED policy compiles; with an executor
+        attached every remaining condition is a real check: the pinned policy sha, the measurement seal before the freeze, the
+        D-STAT-4 Gate-A coverage and the production attempt ledger."""
+        from v2 import attempts as at_
+        self.assertEqual(POLICY['status'], 'PROPOSED')
         wp, wm = i1_measurement(RICH, segments=3)               # D-STAT-4: >= 3 segments over >= 6 h, >= 1 h apart
         fr = requirements('F06', wp)
         froot = fresh_ledger()
-        r = cli.build_contract(wp, wm, fr, POLICY, BOUNDS, planning('F06'), FREEZE, DERIVED, signer='T', test_ledger_root=froot, intent='FROZEN')
-        self.assertEqual(r['status'], 'REFUSED')
-        self.assertIn('ADOPTED', json.dumps(r['refusal']))
-        body = {k: v for k, v in sp.default_policy(status='ADOPTED').items() if k != 'content_sha256'}
-        body['adoption'] = {'ref': 'GO-ADOPT-V2-SC-1-r6 (fixture)', 'decided_at': '2026-11-05T08:00:00Z', 'decided_by': 'Test Operator'}
-        adopted = common.stamp(body)
-        # D-STAT-4: one Gate-A segment never gives a FROZEN contract; a DRAFT compiles and says so
+        ex = {'schema': 'odys.factory.v2.executor-config.v1', 'content_sha256': 'e' * 64}
+        r = cli.build_contract(wp, wm, fr, POLICY, BOUNDS, planning('F06'), FREEZE, DERIVED, signer='T', test_ledger_root=froot,
+                               intent='FROZEN', executor_config=ex)
+        self.assertEqual(r['status'], 'CONTRACT', r.get('refusal'))
+        c = r['contract']
+        self.assertNotIn('ADOPTED', json.dumps(r['acceptance'].get('refusals') or []))
+        self.assertEqual(ic.validate(c), [])
+        # through a test ledger the contract stays DRAFT for that reason alone
+        led = at_.AttemptLedger(test_root=froot)
+        self.assertEqual(c['status'], 'DRAFT')
+        why = cb.governance_problems(c, POLICY, ledger=led)
+        self.assertEqual(len(why), 1, why)
+        self.assertIn('production attempt ledger', why[0])
+        # the real checks still refuse
+        other = dict(POLICY, content_sha256='1' * 64)
+        self.assertTrue(any('is not the pinned' in w for w in cb.governance_problems(c, other, ledger=led)))
+        late = json.loads(json.dumps(c))
+        late['measurement_seal']['sealed_at'] = late['freeze_at']
+        self.assertTrue(any('measurement_seal.sealed_at' in w for w in cb.governance_problems(late, POLICY, ledger=led)))
+        # D-STAT-4: one Gate-A segment never gives a FROZEN contract
         wp1, wm1 = i1_measurement(RICH)
-        r1 = cli.build_contract(wp1, wm1, requirements('F06', wp1), adopted, BOUNDS, planning('F06'), FREEZE, DERIVED, signer='T',
+        r1 = cli.build_contract(wp1, wm1, requirements('F06', wp1), POLICY, BOUNDS, planning('F06'), FREEZE, DERIVED, signer='T',
                                 test_ledger_root=tempfile.mkdtemp(prefix='attempts-cov-'), intent='FROZEN')
         self.assertEqual(r1['status'], 'REFUSED')
         self.assertIn('D-STAT-4', json.dumps(r1['refusal']))
-        d1 = build('F06')[0]
-        self.assertFalse(d1['acceptance']['gate_a_coverage']['meets'])
-        ex = {'schema': 'odys.factory.v2.executor-config.v1', 'content_sha256': 'e' * 64}
-        r2 = cli.build_contract(wp, wm, fr, adopted, BOUNDS, planning('F06'), FREEZE, DERIVED, signer='T', test_ledger_root=froot, intent='FROZEN',
-                                adopted_proposal_sha256='f' * 64,
-                                executor_config=ex, proposal={'id': 'V2-SC-1-r6-CLASS-B.r3.PROPOSED.md', 'sha256': 'f' * 64})
-        self.assertEqual(r2['status'], 'CONTRACT', r2.get('refusal'))
-        # re-review #4: FROZEN needs the PRODUCTION attempt ledger; through a test ledger every other governance condition holds and
-        # the contract stays DRAFT for that reason alone
-        from v2 import attempts as at_
-        self.assertEqual(r2['contract']['status'], 'DRAFT')
-        why = cb.governance_problems(r2['contract'], adopted, {'id': 'V2-SC-1-r6-CLASS-B.r3.PROPOSED.md', 'sha256': 'f' * 64}, 'f' * 64,
-                                     ledger=at_.AttemptLedger(test_root=froot))
-        self.assertEqual(len(why), 1, why)
-        self.assertIn('production attempt ledger', why[0])
-        self.assertIn('f' * 64, r2['contract']['adoption'])
-        self.assertEqual(ic.validate(r2['contract']), [])
+
+    def test_no_adopted_proposal_option(self):
+        import inspect
+        self.assertNotIn('adopted_proposal_sha256', inspect.signature(cli.build_contract).parameters)
+        for fn in (cb.build_v2, cb.attach_executor, cb.governance_problems):
+            self.assertNotIn('adopted_proposal_sha256', inspect.signature(fn).parameters, fn.__name__)
+        with self.assertRaises(SystemExit) as e, contextlib.redirect_stderr(io.StringIO()):
+            cli.main(['build', '--adopted-proposal-sha256', 'f' * 64])
+        self.assertEqual(e.exception.code, 2)
 
     def test_contract_identity_has_no_host_path(self):
         """M-10: the same inputs built into two directories give the same scientific_sha256 (the tolerances path is relative)."""
