@@ -627,12 +627,13 @@ function StreamSubjects({ o, route }: { o: Schemas['ODYSObservability']; route: 
             <th>Subject</th>
             <th>Status</th>
             <th>Score · threshold · verdict</th>
+            <th>Top signals / why it abstained</th>
             <th>Records</th>
           </tr>
         </thead>
         <tbody>
           {rows.map(({ s, i }) => (
-            <tr key={`${s.stream_id}/${s.subject_kind}/${s.subject_id}`} data-status={s.status}>
+            <tr key={`${s.stream_id}/${s.subject_kind}/${s.subject_id}`} data-status={s.status} data-testid="stream-subject">
               <td>
                 <b>{s.stream_id}</b>
                 {streamKind(s.stream_id) ? <div className="dim stream-kind">{streamKind(s.stream_id)}</div> : null}
@@ -642,12 +643,23 @@ function StreamSubjects({ o, route }: { o: Schemas['ODYSObservability']; route: 
                 {s.subject_id || '—'}
               </td>
               <td title={s.detail}>
-                {s.status}
+                {s.status === 'SCORED' ? 'SCORED' : 'ABSTAIN'}
                 {s.status !== 'SCORED' && s.reason ? <span className="dim"> · {s.reason}</span> : null}
               </td>
               <td className="mono">
                 {s.score !== null ? <span data-src={`${route}#/data/subjects/${i}/score`}>{num(s.score)}</span> : '—'} ·{' '}
                 {s.threshold !== null ? <span data-src={`${route}#/data/subjects/${i}/threshold`}>{num(s.threshold)}</span> : 'none'} · {s.verdict || '—'}
+              </td>
+              <td className="mono" data-testid="subject-signals">
+                {s.status === 'SCORED' ? (
+                  (s.top_signals ?? []).length ? (
+                    <span data-src={`${route}#/data/subjects/${i}/top_signals`}>{(s.top_signals ?? []).map((g) => `${g.feature} ${num(g.contribution)}`).join(' · ')}</span>
+                  ) : (
+                    <span className="dim">no contributions recorded</span>
+                  )
+                ) : (
+                  <span title={s.detail}>{s.detail || s.reason || 'reason not stated'}</span>
+                )}
               </td>
               <td className="mono">
                 {s.scored}/{s.records}

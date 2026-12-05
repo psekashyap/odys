@@ -2038,15 +2038,25 @@ export interface components {
             missing_fraction: number;
             cadence_ok: boolean;
             source_data_state: string;
-            /** @description every verified score record of this stream and subject in window order (the anomaly-score timeline); NOT_SCOREABLE records have a null score and their reason */
+            /** @description the latest record's own contributions of largest magnitude (at most 3), as recorded; empty when it abstained or its stream has no contribution method */
+            top_signals: components["schemas"]["ODYSSignal"][];
+            /** @description every verified score record of this stream and subject in window order (the anomaly-score timeline); NOT_SCOREABLE records have a null score, their reason and its detail */
             points: {
                 window_to: string;
                 /** @enum {string} */
                 status: "SCORED" | "NOT_SCOREABLE";
                 reason: string;
+                detail: string;
                 score: number | null;
                 verdict: string;
+                /** @description the record's contributions of largest magnitude (at most 3), as recorded; empty for an abstention */
+                top_signals: components["schemas"]["ODYSSignal"][];
+                contribution_method: string;
             }[];
+        };
+        ODYSSignal: {
+            feature: string;
+            contribution: number;
         };
         ODYSStreamStatus: {
             /** @enum {string} */

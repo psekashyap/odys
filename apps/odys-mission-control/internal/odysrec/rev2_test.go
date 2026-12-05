@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -260,6 +261,20 @@ func TestRevision2SetServesSequenceAdmissionAndGovernance(t *testing.T) {
 		if (p.Status == "SCORED") != (p.Score != nil) || (p.Status != "SCORED" && p.Reason == "") {
 			t.Fatalf("point %d %+v", i, p)
 		}
+		// top signals are the record's own contributions; an abstention has none
+		if p.Status == "SCORED" && (len(p.TopSignals) != 1 || p.TopSignals[0].Feature != "http_latency_mean_s" ||
+			p.TopSignals[0].Contribution != 0.42 || p.ContributionMethod != "FORMULA_TERMS") {
+			t.Fatalf("point %d top signals %+v", i, p)
+		}
+		if p.Status != "SCORED" && (len(p.TopSignals) != 0 || p.ContributionMethod != "" || p.Detail == "") {
+			t.Fatalf("abstaining point %d %+v", i, p)
+		}
+	}
+	if len(m.TopSignals) != 1 || m.TopSignals[0].Feature != "http_latency_mean_s" {
+		t.Fatalf("subject top signals %+v", m.TopSignals)
+	}
+	if a := subjects["M1|SERVICE|svc-001"]; a.Status != "NOT_SCOREABLE" || a.TopSignals == nil || len(a.TopSignals) != 0 {
+		t.Fatalf("abstaining subject %+v", a)
 	}
 	if u := subjects["M5-D01|UNBOUND|svc-001"]; u.Bound || u.Records != 1 || len(u.Points) != 1 {
 		t.Fatalf("unbound subject %+v (%v)", u, subjects)
@@ -460,5 +475,28 @@ func TestCandidateShapeAndDisplayLabels(t *testing.T) {
 	}
 	if codes[fxSyn] != "VIEW_NOT_REPLAY" || codes[fxBad] != "LEAKAGE_PRECHECK_NOT_PASS" {
 		t.Fatalf("refusals %v", codes)
+	}
+}
+
+func TestTopSignalsAreTheRecordsLargestContributions(t *testing.T) {
+	m := "SHAP"
+	sc := &Score{Status: "SCORED"}
+	sc.Contributions.Supported, sc.Contributions.Method = true, &m
+	for _, v := range []struct {
+		f string
+		c float64
+	}{{"a", 0.1}, {"b", -0.7}, {"c", 0.3}, {"d", 0.3}, {"e", math.Inf(1)}} {
+		sc.Contributions.Values = append(sc.Contributions.Values, struct {
+			Feature      string  `json:"feature"`
+			Contribution float64 `json:"contribution"`
+		}{v.f, v.c})
+	}
+	got := topSignals(sc)
+	if len(got) != 3 || got[0].Feature != "b" || got[1].Feature != "c" || got[2].Feature != "d" {
+		t.Fatalf("top signals %+v", got)
+	}
+	sc.Status = "NOT_SCOREABLE"
+	if g := topSignals(sc); g == nil || len(g) != 0 {
+		t.Fatalf("an abstention has no signals: %+v", g)
 	}
 }

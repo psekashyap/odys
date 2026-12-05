@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
 
 	"github.com/psekashyap/odys/apps/odys-mission-control/internal/providers"
@@ -313,6 +314,32 @@ func (s *Set) fillStep(st *providers.SequenceStep, r *record) {
 	}
 }
 
+// topSignals is a SCORED record's own contributions of largest magnitude
+// (ties by feature name), never computed: none for an abstention or a
+// record whose contributions are not supported.
+func topSignals(sc *Score) []providers.ModelSignal {
+	out := []providers.ModelSignal{}
+	if sc.Status != "SCORED" || !sc.Contributions.Supported {
+		return out
+	}
+	for _, v := range sc.Contributions.Values {
+		if !math.IsNaN(v.Contribution) && !math.IsInf(v.Contribution, 0) {
+			out = append(out, providers.ModelSignal{Feature: v.Feature, Contribution: v.Contribution})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		ai, aj := math.Abs(out[i].Contribution), math.Abs(out[j].Contribution)
+		if ai != aj {
+			return ai > aj
+		}
+		return out[i].Feature < out[j].Feature
+	})
+	if len(out) > providers.TopSignalsN {
+		out = out[:providers.TopSignalsN]
+	}
+	return out
+}
+
 // buildSubjects is the latest score per (stream, subject, view).
 func (s *Set) buildSubjects() {
 	type key struct{ stream, kind, id, view string }
@@ -360,9 +387,12 @@ func (s *Set) buildSubjects() {
 			a.st.NotScoreable++
 		}
 		end := ep(to)
-		pt := providers.ScorePoint{WindowTo: to, Status: sc.Status, Score: sc.Score}
+		pt := providers.ScorePoint{WindowTo: to, Status: sc.Status, Score: sc.Score, TopSignals: topSignals(sc)}
 		if sc.NotScoreable != nil {
-			pt.Reason = sc.NotScoreable.Reason
+			pt.Reason, pt.Detail = sc.NotScoreable.Reason, sc.NotScoreable.Detail
+		}
+		if len(pt.TopSignals) > 0 && sc.Contributions.Method != nil {
+			pt.ContributionMethod = *sc.Contributions.Method
 		}
 		if sc.Verdict != nil {
 			pt.Verdict = *sc.Verdict
@@ -390,6 +420,7 @@ func (s *Set) buildSubjects() {
 		if sc.Verdict != nil {
 			st.Verdict = *sc.Verdict
 		}
+		st.TopSignals = topSignals(sc)
 		sort.SliceStable(a.points, func(i, j int) bool {
 			if a.points[i].end != a.points[j].end {
 				return a.points[i].end < a.points[j].end

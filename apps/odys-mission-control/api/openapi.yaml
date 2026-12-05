@@ -1855,7 +1855,7 @@ components:
       type: object
       additionalProperties: false
       required: [stream_id, subject_kind, subject_id, bound, episode_ref, brainview_sha256, records, scored, not_scoreable, latest_score_id, latest_sha256,
-        status, reason, detail, score, threshold, verdict, window_from, window_to, observed_through, missing_fraction, cadence_ok, source_data_state, points]
+        status, reason, detail, score, threshold, verdict, window_from, window_to, observed_through, missing_fraction, cadence_ok, source_data_state, top_signals, points]
       properties:
         stream_id: {type: string}
         subject_kind: {type: string, enum: [SERVICE, VIEW, UNBOUND]}
@@ -1880,19 +1880,36 @@ components:
         missing_fraction: {type: number}
         cadence_ok: {type: boolean}
         source_data_state: {type: string}
+        top_signals:
+          description: the latest record's own contributions of largest magnitude (at most 3), as recorded; empty when it abstained or its stream has no contribution method
+          type: array
+          items: {$ref: '#/components/schemas/ODYSSignal'}
         points:
-          description: every verified score record of this stream and subject in window order (the anomaly-score timeline); NOT_SCOREABLE records have a null score and their reason
+          description: every verified score record of this stream and subject in window order (the anomaly-score timeline); NOT_SCOREABLE records have a null score, their reason and its detail
           type: array
           items:
             type: object
             additionalProperties: false
-            required: [window_to, status, reason, score, verdict]
+            required: [window_to, status, reason, detail, score, verdict, top_signals, contribution_method]
             properties:
               window_to: {type: string}
               status: {type: string, enum: [SCORED, NOT_SCOREABLE]}
               reason: {type: string}
+              detail: {type: string}
               score: {type: [number, 'null']}
               verdict: {type: string}
+              top_signals:
+                description: the record's contributions of largest magnitude (at most 3), as recorded; empty for an abstention
+                type: array
+                items: {$ref: '#/components/schemas/ODYSSignal'}
+              contribution_method: {type: string}
+    ODYSSignal:
+      type: object
+      additionalProperties: false
+      required: [feature, contribution]
+      properties:
+        feature: {type: string}
+        contribution: {type: number}
     ODYSStreamStatus:
       type: object
       additionalProperties: false
