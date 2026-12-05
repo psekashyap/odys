@@ -438,6 +438,9 @@ def _wrap_module(mod, ad):
     mod.TOOLCHAIN = {n: v for n, v in core.TOOLCHAIN.items() if n != 'driver_bad'}
     mod.TOOLCHAIN[ad.driver_key] = GATE_A_DRIVERS[ad.driver_key]
     mod.CHECK_TOOLS, mod.CHECK_TOOL_PINS = dict(core.CHECK_TOOLS), dict(core.CHECK_TOOL_PINS)
+    # The family cases still expect the in-episode executor remediation and its R-REM-1 check (F06 no longer does: the Python
+    # connector is the only executor). Their expectations were written for the removed arena-gate executor.
+    mod.EXECUTOR_REMEDIATION = True
     cat = CATALOGUES[ad.catalogue]
     mod.REMEDIATION_CATALOGUE_DIGEST = cat['digest']
     ck, ck_rel, ck_sha = cat['checker']
