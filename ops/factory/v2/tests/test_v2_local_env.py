@@ -1060,6 +1060,54 @@ class LocalEnv(unittest.TestCase):
         self.assertEqual((st['status'], st['verify']['status']), ('MANAGED', 'VERIFIED'))
         self.assertEqual(len(self.host.changes()), before)
 
+    def test_the_newest_session_wins_also_when_several_are_issued_in_the_same_second(self):
+        os.makedirs(le.home_paths(self.home)['sessions'], exist_ok=True)
+        for i in range(12):                 # SESSION-<t>.json, then -1 ... -11: ordered by issue, not by spelling
+            le.issue_session(self.home, le.DEFAULT_NAME, dict(le.DEFAULT_LIMITS, max_pods=20 + i), NOW)
+            self.assertEqual(le.latest_session(self.home, le.DEFAULT_NAME)[0]['limits']['max_pods'], 20 + i)
+        le.issue_session(self.home, le.DEFAULT_NAME, dict(le.DEFAULT_LIMITS, max_pods=99), NOW + 1)
+        self.assertEqual(le.latest_session(self.home, le.DEFAULT_NAME)[0]['limits']['max_pods'], 99)
+
+    def test_the_execution_profile_fits_the_smallest_world_after_the_cluster_overhead_and_the_default_does_not(self):
+        self.assertEqual(le.resolve_limits(dict(le.EXECUTION_LIMITS)), le.EXECUTION_LIMITS, 'inside the limit range, so `up` accepts it')
+        fit = le.world_fit(le.EXECUTION_LIMITS)
+        self.assertTrue(fit['fits'], fit)
+        rows = {r['resource']: r for r in fit['resources']}
+        self.assertEqual(set(rows), {'cpus', 'memory_gib', 'pods', 'free_disk_gib'})
+        self.assertEqual((rows['cpus']['need'], rows['memory_gib']['need'], rows['pods']['need']),
+                         (le.WORLD_NEED['cpus'], le.WORLD_NEED['memory_gib'], le.WORLD_NEED['pods']))
+        for r in fit['resources']:          # what the world may use is the cap less what the cluster itself takes
+            self.assertAlmostEqual(r['available'], r['cap'] - r['overhead'])
+            self.assertGreater(r['overhead'], 0)
+            self.assertEqual(r['short'], 0)
+        default = le.world_fit(le.DEFAULT_LIMITS)
+        self.assertFalse(default['fits'])
+        self.assertEqual({r['resource'] for r in default['resources'] if r['short'] > 0}, {'cpus', 'memory_gib', 'pods', 'free_disk_gib'})
+        # just below the need in any one resource does not fit, whatever the others give
+        for k, less in (('cpus', 8), ('memory_gib', 12), ('max_pods', 60), ('min_free_disk_gib', 19)):
+            with self.subTest(k):
+                self.assertFalse(le.world_fit(dict(le.EXECUTION_LIMITS, **{k: less}))['fits'])
+
+    def test_run_and_status_state_the_world_fit_and_world_size_stays_until_the_session_caps_fit(self):
+        self.up()
+        out = le.run(self.home, ['F03'], now=NOW + 1)
+        self.assertFalse(out['world_fit']['fits'])
+        self.assertIn('WORLD_SIZE', out['scenarios'][0]['blockers'])
+        self.assertIn('--cpus %(cpus)d --memory-gib %(memory_gib)d --max-pods %(max_pods)d --min-free-disk-gib %(min_free_disk_gib)d'
+                      % le.EXECUTION_LIMITS, out['blockers']['WORLD_SIZE']['needs'])
+        self.assertFalse(self.status()['world_fit']['fits'])
+        le.down(self.home, sh=self.host)
+        self.host.cpus, self.host.memory = 12, 16 * le.GIB
+        self.assertEqual(self.up(limits=dict(le.EXECUTION_LIMITS))['status'], 'UP')
+        out = le.run(self.home, ['F03', 'F02'], now=NOW + 2)
+        self.assertTrue(out['world_fit']['fits'])
+        self.assertTrue(self.status()['world_fit']['fits'])
+        for r in out['scenarios']:
+            self.assertNotIn('WORLD_SIZE', r['blockers'])
+            self.assertTrue({'RELEASE_BUILD', 'LOCAL_ADMISSION', 'CAPACITY_CALIBRATION'} <= set(r['blockers']), 'the others still hold')
+        self.assertNotIn('WORLD_SIZE', out['blockers'])
+        self.assertEqual((out['status'], out['executed']), ('BLOCKED', 0))
+
     def test_run_executes_nothing_and_says_why_for_each_of_the_fourteen(self):
         self.up()
         calls = len(self.host.calls)

@@ -89,6 +89,7 @@ def _human(cmd, out):
             'valid' if s['valid'] else 'NOT VALID', s['expires_at'], '' if s['valid'] else ' (%s)' % '; '.join(s['problems']))))
         if out['limits']:
             lines.append('  limits      %(cpus)s CPUs, %(memory_gib)s GiB, %(max_pods)s pods; free disk floor %(min_free_disk_gib)s GiB' % out['limits'])
+        lines.append(_fit_line(out['world_fit']))
         if out['stop_latch']:
             lines.append('  STOP        the latch exists: `up` and `run` refuse')
         for t in out['tools']:
@@ -120,6 +121,7 @@ def _human(cmd, out):
         lines.append('PLAN ONLY, NO EPISODE EXECUTED. BLOCKED: %s.' % out['reason'])
         for r in out['scenarios']:
             lines.append('  %-7s %-22s seed %-20s %s' % (r['scenario'], r['status'], r['seed_text'] or '-', ', '.join(r['blockers'])))
+        lines.append(_fit_line(out['world_fit']))
         first = out['scenarios'][0]
         lines.append('  seeds: %s' % (first['seed_status'] if not out['plan'] else
                                      'allocated and recorded in %s, then released (campaign %s)' % (out['plan']['path'], out['plan']['campaign_identity'][:16])))
@@ -129,6 +131,15 @@ def _human(cmd, out):
     else:
         lines.append('Local cluster %s: %s%s' % (out.get('cluster'), out.get('status'), ' (%s)' % out['reason'] if out.get('reason') else ''))
     return '\n'.join(lines)
+
+
+def _fit_line(f):
+    if f['fits']:
+        return '  world fit   the smallest world (%s) fits in these caps after the cluster overhead' % f['world']
+    return ('  world fit   the smallest world (%s) does not fit: short %s\n'
+            '              a profile that fits: odys local up --cpus %d --memory-gib %d --max-pods %d --min-free-disk-gib %d') % (
+        f['world'], ', '.join('%s %s' % (r['resource'], r['short']) for r in f['resources'] if r['short']),
+        *(local_env.EXECUTION_LIMITS[k] for k in ('cpus', 'memory_gib', 'max_pods', 'min_free_disk_gib')))
 
 
 def _cost_lines(c):
