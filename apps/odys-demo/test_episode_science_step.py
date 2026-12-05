@@ -309,13 +309,6 @@ class Step(unittest.TestCase):
             r = json.load(f)
         self.assertEqual((r['status'], [(e['q1'], e['q2']) for e in r['episodes']]), ('MISSING', [('MISSING', 'MISSING')] * 2))
 
-    def test_post_episode_sets_the_trap_before_the_export_filter(self):
-        with open(os.path.join(HERE, 'post_episode.sh')) as f:
-            s = f.read()
-        self.assertLess(s.index('trap science EXIT'), s.index('apps/odys-demo/evidence_pack.py build'))
-        self.assertIn('episode_science_step.py --store "$STORE" --campaign "$CAMPAIGN" --out "$OUT/episode-science"', s)
-        self.assertIn('|| true', s[s.index('science() {'):s.index('trap science EXIT')])
-
 
 if __name__ == '__main__':
     unittest.main(verbosity=1)

@@ -41,7 +41,8 @@ class Cli(unittest.TestCase):
                         ODYS_FACTORY_STORE=self.store, HOLD_FILES=os.path.join(self.d, 'no-hold'), ODYS_HEAVY_LOCK=os.path.join(self.d, 'no-heavy-lock'),
                         ODYS_REPLAY_ROOT=os.path.join(self.d, 'replay'), ODYS_REQUALIFY_ROOT=os.path.join(self.d, 'requalify'),
                         ODYS_DEMO_HOME=os.path.join(self.d, 'demo'), ODYS_STATE=os.path.join(self.d, 'mc-state'),
-                        ODYS_LOCAL_HOME=os.path.join(self.d, 'local-home'), ODYS_BUILD_HOME=os.path.join(self.d, 'build-home'))
+                        ODYS_LOCAL_HOME=os.path.join(self.d, 'local-home'), ODYS_BUILD_HOME=os.path.join(self.d, 'build-home'),
+                        ODYS_POST_SEAL_ROOT=os.path.join(self.d, 'post-seal'))
         for k in ('ODYS_FACTORY_SG', 'ODYS_FACTORY_OPS', 'ARENA_BRAIN_PLANE_5S', 'HOLD_DOCKER_ANCESTOR', 'SHELLOPTS', 'ODYS_PYTHON', 'ODYS_MODELS_PYTHON',
                   'ODYS_SAFETY_POLICY'):
             self.env.pop(k, None)
@@ -222,12 +223,21 @@ class Cli(unittest.TestCase):
                  (['run', '--all', '--profile', 'large-dense', '--mode', 'auto', '--approve-high', 'auto', '--cluster', '2', '--json'],
                   ['run', '--all', '--profile', 'large-dense', '--mode', 'auto', '--approve-high', 'auto', '--cluster', '2', '--json']),
                  (['run', 'IC-1', '--plan-only', '--kubectl', '/usr/bin/kubectl', '--modcache', self.d],
-                  ['run', 'IC-1', '--plan-only', '--kubectl', '/usr/bin/kubectl', '--modcache', self.d]))
+                  ['run', 'IC-1', '--plan-only', '--kubectl', '/usr/bin/kubectl', '--modcache', self.d]),
+                 (['run', '--all', '--profile', 'small-sparse', '--plan'], ['run', '--all', '--profile', 'small-sparse', '--plan']),
+                 (['run', '--all', '--clusters', '3'], ['run', '--all', '--clusters', '3']),
+                 (['run', '--resume', 'campaign-20270115T080005Z', '--clusters', '2'], ['run', '--resume', 'campaign-20270115T080005Z', '--clusters', '2']))
         for given, expected in cases:
             with self.subTest(' '.join(given)):
                 rc, out = self.odys(*given, env=env)
                 self.assertEqual(rc, 0, out)
-                self.assertEqual(calls()[-1]['argv'], ['-I', '-B', demo] + expected + ['--store', self.store])
+                self.assertEqual(calls()[-1]['argv'], ['-I', '-B', demo] + expected +
+                                 ['--store', self.store, '--post-seal-root', os.path.join(self.d, 'post-seal')])
+        for given in (['run', '--resume', 'campaign-20270115T080005Z', '--all'], ['run', 'F03', '--resume', 'campaign-20270115T080005Z']):
+            with self.subTest(' '.join(given)):
+                rc, out = self.odys(*given, env=env)
+                self.assertEqual(rc, 64, out)
+                self.assertIn('--resume continues a campaign', out)
         for given, expected in ((['up', '--clusters', '3', '--cpus', '4', '--no-preload'], ['up', '--clusters', '3', '--cpus', '4', '--no-preload']),
                                 (['stop', '--cluster', '1'], ['stop', '--cluster', '1']), (['down', '--json'], ['down', '--json']),
                                 (['status', '--clusters', '--cluster', '2'], ['cluster-status', '--cluster', '2'])):
@@ -954,6 +964,29 @@ class Cli(unittest.TestCase):
         self.assertIn('held env ODYS_REPLAY_INDEX="${ODYS_REPLAY_INDEX:-$dir/evidence/brain/BRAIN-INDEX.json}" bash "$script" up "$dir/run"', src)
         rc, out = self.odys('ui', 'down')                      # nothing is running: the demo script says so or stays silent
         self.assertNotIn(rc, (9, 64), out)
+
+    def test_ui_without_a_directory_opens_the_latest_local_campaign(self):
+        """Bare `odys ui` and `odys ui up` choose the latest campaign directory under ODYS_POST_SEAL_ROOT that `ui up` can
+        serve (run/ and evidence/brain/BRAIN-INDEX.json); bare `odys ui` with none shows the synthetic records. A hold file
+        stops the server start, after the choice is printed."""
+        root = self.env['ODYS_POST_SEAL_ROOT']
+        open(self.env['HOLD_FILES'], 'w').close()
+        rc, out = self.odys('ui')
+        self.assertEqual(rc, 9, out)
+        self.assertIn('no local campaign output under %s yet' % root, out)
+        rc, out = self.odys('ui', 'up')
+        self.assertEqual(rc, 64, out)
+        for cid, complete in (('campaign-20270115T080005Z', True), ('campaign-20270115T090000Z', True),
+                              ('campaign-20270115T100000Z', False)):        # the latest has no evidence yet: not servable
+            os.makedirs(os.path.join(root, cid, 'run'))
+            if complete:
+                os.makedirs(os.path.join(root, cid, 'evidence', 'brain'))
+                open(os.path.join(root, cid, 'evidence', 'brain', 'BRAIN-INDEX.json'), 'w').close()
+        for args in (['ui'], ['ui', 'up']):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 9, out)
+                self.assertIn('odys: ui: the latest local campaign: %s' % os.path.join(root, 'campaign-20270115T090000Z'), out)
 
 
 if __name__ == '__main__':

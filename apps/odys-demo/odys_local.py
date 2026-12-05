@@ -3,7 +3,9 @@
     odys up [--clusters N] [--cpus N] [--memory-gib N] [--max-pods N] [--min-free-disk-gib N] [--ttl-hours N]
             [--no-observability] [--no-preload] [--json]
     odys run <SCENARIO>|--all [--profile small-sparse|medium|large-sparse|large-dense] [--mode auto|observe]
-            [--approve-high auto] [--plan-only] [--cluster I] [--kubectl PATH] [--modcache DIR] [--json]
+            [--approve-high auto] [--plan] [--cluster I | --clusters N] [--post-seal-root DIR] [--kubectl PATH]
+            [--modcache DIR] [--json]
+    odys run --resume CAMPAIGN [--cluster I | --clusters N] [--post-seal-root DIR] [--kubectl PATH] [--modcache DIR] [--json]
     odys scenarios [--json]
     odys cluster-status [--cluster I] [--json]
     odys stop [--cluster I] [--json]
@@ -16,12 +18,18 @@ provider images (Kafka, RabbitMQ, MinIO, PostgreSQL, Redis) loaded on every node
 odys-local-<i+1>; it has its own home (kubeconfig, ledger, sessions, writer lock, STOP latch) under ODYS_LOCAL_HOME and
 its own Prometheus port, 19092 + i. It never reads or changes ~/.kube/config and never touches a cluster it did not create.
 
-`run` runs each scenario as one Factory episode through the Factory's own runner, one at a time, on cluster I (default 0):
-the Factory plans the world for --profile (default small-sparse) from the discovered cluster capacity, admits it, runs it
-under the guard and verifies its cleanup. F06 and IC-1 first get their bad-deploy image built, loaded and verified.
---mode (default observe) and --approve-high are handed to the remediation side as $ODYS_REMEDIATION_MODE and
-$ODYS_APPROVE_HIGH (ODYS_APPROVALS_DIR and ODYS_REMEDIATION_POLICY, when set, are inherited).
---plan-only stops each scenario at its verified plan. The 14 scenarios: F01-F09, DC-1v2, DC-2v2, IC-1, IC-2v2, QW-1v2.
+`run` is the campaign runner (local_env.execute): each scenario is one Factory episode through the Factory's own runner, on
+cluster I (default 0), or spread over the first N clusters (--clusters N: one episode per cluster at a time, each with its
+own writer lock, store and Prometheus port). The Factory plans the world for --profile (default small-sparse) from the
+discovered cluster capacity, admits it, runs it under the guard and verifies its cleanup. F06 and IC-1 first get their
+bad-deploy image built, loaded and verified. --mode (default auto: LOW actions execute, HIGH actions wait for an approval;
+observe decides and records only) reaches the remediation side as $ODYS_REMEDIATION_MODE. --approve-high auto, off by
+default, is the only way HIGH actions are auto-approved: it is recorded in the campaign record and handed on by argument
+(no policy field or environment variable turns it on). --plan stops each scenario at its verified plan (--plan-only is the
+same). The campaign record is <store>/campaigns/<id>/CAMPAIGN.json; `--resume <id>` continues an interrupted campaign with
+its own settings and skips the episodes that finished. After each valid episode (VALID_EPISODE, CLEAN), its post-seal
+pipeline (evidence pack, models, Brain, governance, evaluator) writes into <post-seal root>/<id>: `odys ui` opens the latest.
+The 14 scenarios: F01-F09, DC-1v2, DC-2v2, IC-1, IC-2v2, QW-1v2.
 
 `stop` sets the STOP latch of cluster I (or of every recorded cluster): every check before an episode refuses, and a
 running episode stops and cleans up. Remove the latch file to continue. `down` deletes the cluster(s) after verifying
@@ -71,10 +79,13 @@ def parser():
     r = sub.add_parser('run', allow_abbrev=False)
     r.add_argument('scenario', nargs='?')
     r.add_argument('--all', action='store_true')
-    r.add_argument('--profile', choices=sorted(planner.RUN_PROFILES), default=planner.DEFAULT_RUN_PROFILE)
-    r.add_argument('--mode', choices=('auto', 'observe'), default='observe')
+    r.add_argument('--profile', choices=sorted(planner.RUN_PROFILES))
+    r.add_argument('--mode', choices=local_env.REMEDIATION_MODES)
     r.add_argument('--approve-high', choices=('auto',))
-    r.add_argument('--plan-only', action='store_true')
+    r.add_argument('--plan', '--plan-only', dest='plan', action='store_true')
+    r.add_argument('--resume', metavar='CAMPAIGN')
+    r.add_argument('--clusters', type=int)
+    r.add_argument('--post-seal-root')
     r.add_argument('--store')
     r.add_argument('--kubectl')
     r.add_argument('--modcache')
@@ -134,14 +145,22 @@ def _human(cmd, out):
         n = len(out.get('checks') or [])
         lines.append('  checks      %d of %d as expected (granted verbs allowed, others denied)' % (n - len(bad), n))
     elif cmd == 'run':
-        lines.append('%s: %s on %s through the Factory, profile %s, mode %s%s, store %s%s' % (
-            out['status'], 'plan only' if out['execution'] == 'PLAN_ONLY' else 'bounded episodes', out['cluster'], out['profile'],
-            out['mode'], ', approve-high auto' if out['approve_high'] else '', out['store'], ' (%s)' % out['reason'] if out['reason'] else ''))
+        lines.append('%s: campaign %s%s, %s on %s through the Factory, profile %s, mode %s%s%s' % (
+            out['status'], out['campaign_id'], ' (resumed)' if out['resumed'] else '',
+            'plan only' if out['execution'] == 'PLAN_ONLY' else 'bounded episodes', ', '.join(out['clusters']), out['profile'],
+            out['mode'], ', approve-high auto' if out['approve_high'] else '', ' (%s)' % out['reason'] if out['reason'] else ''))
         for r in out['results']:
-            lines.append('  %-7s %-11s %-22s cleanup %-10s exit %s  %s' % (r['scenario'], r['outcome'], r['result'] or '-', r['cleanup'] or '-',
-                                                                         r['exit'], r['record'] or r['reason']))
+            ps = r.get('post_seal') or {}
+            lines.append('  %-7s %-11s %-22s cleanup %-10s exit %-4s %s%s' % (
+                r['scenario'], r['outcome'], r['result'] or '-', r['cleanup'] or '-', r['exit'], r['record'] or r['reason'],
+                '  post-seal %s%s' % (ps['status'], ': %s' % ps['reason'] if ps.get('reason') else '') if ps else ''))
         for s in out['not_launched']:
             lines.append('  %-7s NOT LAUNCHED' % s)
+        lines.append('Record: %s' % out['campaign'])
+        if out.get('post_seal_dir') and any(r.get('post_seal') for r in out['results']):
+            lines.append('Post-seal output: %s  (odys ui)' % out['post_seal_dir'])
+        if out['not_launched'] or out['status'] == 'INTERRUPTED':
+            lines.append('Continue: odys run --resume %s' % out['campaign_id'])
     elif cmd == 'scenarios':
         lines += ['%-8s %s' % (s, 'compound' if s in planner.OFFERED_COMPOUNDS else 'family') for s in out['scenarios']]
         lines.append('profiles: %s (default %s)' % (', '.join(sorted(planner.RUN_PROFILES)), planner.DEFAULT_RUN_PROFILE))
@@ -231,10 +250,18 @@ def main(argv=None):
                 rows.append(dict(o, slot=sl))
             out, code = {'clusters': rows}, local_env.EXIT_OK
         elif a.cmd == 'run':
-            if bool(a.scenario) == bool(a.all):
-                return refuse('run needs one scenario or --all (scenarios: %s)' % ', '.join(local_env.scenario_ids()), 64)
+            if a.resume:
+                given = [o for o, v in (('a scenario', a.scenario), ('--all', a.all), ('--profile', a.profile), ('--mode', a.mode),
+                                        ('--approve-high', a.approve_high), ('--plan', a.plan)) if v]
+                if given:
+                    return refuse('run --resume continues the campaign with its own scenarios and settings: %s is not taken with it'
+                                  % given[0], 64)
+            elif bool(a.scenario) == bool(a.all):
+                return refuse('run needs one scenario or --all (scenarios: %s), or --resume CAMPAIGN' % ', '.join(local_env.scenario_ids()), 64)
             if not a.store:
                 return refuse('run needs --store DIR (the odys entry point passes the store in use)', 64)
+            if a.clusters is not None and a.cluster is not None:
+                return refuse('run takes --cluster I (one cluster) or --clusters N (the first N), not both', 64)
             tools = None
             if a.kubectl or a.modcache:
                 from v2 import factory_cli
@@ -242,10 +269,20 @@ def main(argv=None):
                     tools = factory_cli.tool_paths(a.kubectl, a.modcache)
                 except factory_cli.FactoryRefused as e:
                     return refuse(str(e), 64)
-            sl = _slots(base, a.cluster or 0)[0]
-            out = local_env.execute(sl['home'], a.store, local_env.scenario_ids() if a.all else [a.scenario], sl['name'],
-                                    plan_only=a.plan_only, profile=a.profile, mode=a.mode, approve_high=a.approve_high,
-                                    prom_port=sl['prom_port'], tools=tools)
+            if a.clusters is not None:
+                slots = _slots(base)
+                if not 1 <= a.clusters <= len(slots):
+                    raise local_env.LocalRefused('--clusters %d: `odys up` recorded %d cluster(s) (odys up --clusters N)' % (
+                        a.clusters, len(slots)), 64)
+                slots = slots[:a.clusters]
+            else:
+                slots = _slots(base, a.cluster or 0)
+            sl = slots[0]
+            out = local_env.execute(sl['home'], a.store, None if a.resume else local_env.scenario_ids() if a.all else [a.scenario],
+                                    sl['name'], plan_only=a.plan, profile=a.profile or (None if a.resume else planner.DEFAULT_RUN_PROFILE),
+                                    mode=a.mode or local_env.REMEDIATION_MODE_AUTO, approve_high=a.approve_high,
+                                    prom_port=sl['prom_port'], tools=tools, clusters=slots if len(slots) > 1 else None,
+                                    resume=a.resume, post_seal_root=a.post_seal_root)
             code = EXECUTE_EXIT.get(out['status'], 3)
         elif a.cmd == 'rbac':
             if not re.fullmatch(r'arena-[a-z0-9]([a-z0-9-]{0,55}[a-z0-9])?', a.namespace):

@@ -33,13 +33,21 @@
 #                                  its own home under ODYS_LOCAL_HOME (kubeconfig, writer lock, STOP latch) and its own
 #                                  Prometheus port 19092+i. It never touches ~/.kube/config or a cluster it did not create
 #   odys run <SCENARIO>|--all [--profile small-sparse|medium|large-sparse|large-dense] [--mode auto|observe]
-#            [--approve-high auto] [--plan-only] [--cluster I] [--kubectl PATH] [--modcache DIR] [--json]
-#                                  each scenario as one bounded Factory episode, one at a time, on cluster I (default 0)
-#                                  and the store in use: the Factory sizes the world for --profile (default small-sparse)
-#                                  from the discovered cluster capacity, admits it, runs it under the guard and verifies
-#                                  its cleanup. F06 and IC-1 get their bad-deploy image built and loaded first. --mode
-#                                  (default observe) and --approve-high reach the remediation side. Exit 0 complete,
-#                                  2 refused, 3 an episode failed, 130 interrupted
+#            [--approve-high auto] [--plan] [--cluster I | --clusters N] [--kubectl PATH] [--modcache DIR] [--json]
+#   odys run --resume CAMPAIGN [--cluster I | --clusters N] [--kubectl PATH] [--modcache DIR] [--json]
+#                                  a campaign: each scenario as one bounded Factory episode on cluster I (default 0), or
+#                                  spread over the first N clusters of `odys up --clusters N` (one episode per cluster at
+#                                  a time), and the store in use. The Factory sizes the world for --profile (default
+#                                  small-sparse) from the discovered cluster capacity, admits it, runs it under the guard
+#                                  and verifies its cleanup. F06 and IC-1 get their bad-deploy image built and loaded first.
+#                                  --mode (default auto: LOW actions execute, HIGH actions wait for `odys approve`; observe
+#                                  decides and records only) reaches the remediation side. --approve-high auto (off by
+#                                  default) auto-approves HIGH actions for this campaign only. --plan stops at each verified
+#                                  plan. The record: <store>/campaigns/<id>/CAMPAIGN.json; --resume <id> continues an
+#                                  interrupted campaign. After each valid episode its post-seal pipeline (evidence pack,
+#                                  Brain, governance, evaluator) writes into ODYS_POST_SEAL_ROOT (default
+#                                  ~/odys-work/post-seal)/<id>. Exit 0 complete, 2 refused, 3 an episode failed,
+#                                  130 interrupted
 #   odys scenarios [--json]        the 14 scenarios: F01-F09, DC-1v2, DC-2v2, IC-1, IC-2v2, QW-1v2, and the profiles
 #   odys status [--json] [--tools] [--refusal-config FILE]
 #                                  the status sheet: build, safety policy, clusters, STOP, locks, host gate, and what `run`
@@ -64,8 +72,10 @@
 #   odys approvals-root [--approvals DIR]
 #                                  print the one approvals root (ODYS_APPROVALS_DIR, else <local home>/connector/approvals),
 #                                  e.g. for odys-brain-server --approvals
-#   odys ui [up <post-seal dir> | synthetic | token | down | clean]
-#                                  Mission Control, loopback only (bare `odys ui` is `odys ui synthetic`)
+#   odys ui [up [<post-seal dir>] | synthetic | token | down | clean]
+#                                  Mission Control, loopback only. Bare `odys ui` and `odys ui up` open the latest local
+#                                  campaign's post-seal output (ODYS_POST_SEAL_ROOT/<id>); with none yet, bare `odys ui`
+#                                  shows the labelled synthetic records (`odys ui synthetic`)
 #   odys demo                      Mission Control on the labelled synthetic records (`odys ui synthetic`)
 #   odys package --out DIR [--rev REV]
 #                                  a reproducible local package of one commit (git archive) with PACKAGE.json and SHA256SUMS
@@ -142,6 +152,16 @@ factory_on() {   # factory_on [I]: FACTORY is the Factory CLI on cluster I (defa
   if [ "$i" -eq 0 ]; then name=odys-local; home=$ODYS_LOCAL_HOME; else name="odys-local-$((i + 1))"; home="$ODYS_LOCAL_HOME/clusters/$name"; store="$STORE/clusters/$name"; fi
   export KUBECONFIG="$home/kubeconfig"
   FACTORY=("$PY" -I -B "$REPO/ops/factory/v2/cli.py" factory --store "$store" --local-home "$home" --local-name "$name" --prom-port "$((19092 + i))")
+}
+post_seal_root() {   # where `odys run` writes the post-seal output of its campaigns and `odys ui` finds the latest one
+  outside "the post-seal root (ODYS_POST_SEAL_ROOT)" "${ODYS_POST_SEAL_ROOT:-$HOME/odys-work/post-seal}"
+}
+latest_post_seal() {   # latest_post_seal ROOT: the latest campaign's post-seal directory that `ui up` can serve (ids sort by time), or ''
+  local d last=
+  for d in "$1"/campaign-*; do
+    [ -d "$d/run" ] && [ -f "$d/evidence/brain/BRAIN-INDEX.json" ] && last=$d
+  done
+  echo "$last"
 }
 heavy_lock() {   # the shared heavy lock is a file the environment names: never a store's writer lock, by path or as another name of that file
   local given=${ODYS_HEAVY_LOCK:+1}
@@ -266,9 +286,14 @@ case "$cmd" in
           scen=("$1")
           shift
         fi
-        take run --all --profile:val --mode:val --approve-high:val --plan-only --cluster:val --kubectl:val --modcache:val --json -- "$@"
-        if [ "${#scen[@]}" -eq 1 ]; then gave --all && die "run takes one scenario or --all"; else gave --all || die "run needs a scenario or --all (see: odys scenarios)"; fi
-        ARGS+=(--store "$STORE") ;;
+        take run --all --profile:val --mode:val --approve-high:val --plan --plan-only --resume:val --cluster:val --clusters:val \
+          --kubectl:val --modcache:val --json -- "$@"
+        if gave --resume; then
+          [ "${#scen[@]}" -eq 0 ] && ! gave --all || die "run --resume continues a campaign with its own scenarios: no scenario or --all"
+        elif [ "${#scen[@]}" -eq 1 ]; then gave --all && die "run takes one scenario or --all"
+        else gave --all || die "run needs a scenario or --all (see: odys scenarios), or --resume CAMPAIGN"; fi
+        post_seal_root
+        ARGS+=(--store "$STORE" --post-seal-root "$PLACE") ;;
     esac
     local_home
     # `up`, `rbac` and `run` change the host or a cluster: not under a hold. `stop` and `down` only stop or remove what odys
@@ -423,8 +448,21 @@ case "$cmd" in
     die "'policy' was removed: the remediation policy is a plain file you edit (ops/factory/v2/policy/remediation-policy.json, or ODYS_REMEDIATION_POLICY); nothing drafts or adopts it" ;;
   ui)
     script="$REPO/apps/odys-mission-control/scripts/demo-replay.sh"
-    sub=${1:-synthetic}
-    [ "$#" -gt 0 ] || set -- synthetic
+    # no directory: the latest local campaign's post-seal output (bare `odys ui` falls back to the synthetic records)
+    if [ "$#" -eq 0 ] || { [ "$1" = up ] && [ "$#" -eq 1 ]; }; then
+      post_seal_root
+      latest=$(latest_post_seal "$PLACE")
+      if [ -n "$latest" ]; then
+        echo "odys: ui: the latest local campaign: $latest" >&2
+        set -- up "$latest"
+      elif [ "$#" -eq 0 ]; then
+        echo "odys: ui: no local campaign output under $PLACE yet (odys run): the labelled synthetic records" >&2
+        set -- synthetic
+      else
+        die "ui up: no local campaign output under $PLACE yet: odys run <scenario>, or ui up <post-seal dir>"
+      fi
+    fi
+    sub=$1
     # the two places the demo script writes to are named by the environment: its staging and its runtime state
     outside "ui: the staging directory (ODYS_DEMO_HOME)" "${ODYS_DEMO_HOME:-$HOME/odys-work/c-mission-control}"
     export ODYS_DEMO_HOME=$PLACE
@@ -438,7 +476,7 @@ case "$cmd" in
       up)
         # `up` takes what `odys replay` writes (or a recorded post-seal directory): its run/ and the replay index of its
         # evidence pack. A bare run directory is served with the index that ODYS_REPLAY_INDEX names.
-        [ "$#" -eq 2 ] && [ -d "$2" ] || die "ui up needs one directory: what 'odys replay' wrote, or a recorded post-seal directory"
+        [ "$#" -eq 2 ] && [ -d "$2" ] || die "ui up needs one directory: what 'odys replay' or 'odys run' wrote, or a recorded post-seal directory"
         dir=$(cd "$2" && pwd -P)
         # the requalified Q1/Q2 records of this campaign (`odys evaluate science`), shown beside the recorded ones
         if [ -z "${ODYS_REQUALIFIED:-}" ]; then
@@ -457,7 +495,7 @@ case "$cmd" in
       token | down | clean)
         [ "$#" -eq 1 ] || die "ui $sub takes no argument"
         exec "${CLEAN[@]}" bash "$script" "$sub" ;;
-      *) die "ui needs one of: up <post-seal dir>, synthetic, token, down, clean" ;;
+      *) die "ui needs one of: up [<post-seal dir>], synthetic, token, down, clean" ;;
     esac ;;
   models)
     [ "${1:-}" = parity ] || die "models needs: parity agreement | reference | shadow-check"
