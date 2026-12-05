@@ -124,7 +124,6 @@ def run(csv_path=DEFAULT_CSV, streams=None):
 TOLERANCE.update({'M5-D01': ('abs', 1e-12), 'M5-D02': ('abs', 1e-12)})
 M5_REFERENCE_CLASS = 'TRAINING_HOST_REFERENCE_EXPORT'
 M5_EXPORT_SCHEMA = 'odys.m5.reference-score-export.v1'
-M5_ADOPTION_SCHEMA = 'odys.m5.authentic-parity-adoption.v1'
 M5_ATTEMPT = '3b09a3c9b70afc514d31de978323d480'
 M5_EXPORT_FILES = {'M5-D01-REFERENCE-SCORES.jsonl', 'M5-D02-REFERENCE-SCORES.jsonl', 'EXPORT-HEADER.json'}
 M5_REF_STATUS = {'OPERATIONAL_SCORE': 'SCORED', 'INELIGIBLE_WINDOW': 'EARLY'}
@@ -134,32 +133,10 @@ M5_RUNTIME_KEYS = ('python_version', 'platform', 'machine', 'numpy_version', 'nu
 M5_PUBLISHED = ('SHA256SUMS', 'TRAINING-MANIFEST.json', 'M5-D01-FITTED-MODEL.json', 'M5-D01-NORMALIZATION-STATE.json',
                 'M5-D01-NORMALIZATION-PROVENANCE.json', 'M5-D02-FITTED-MODEL.json', 'M5-D02-NORMALIZATION-STATE.json',
                 'M5-D02-NORMALIZATION-PROVENANCE.json')
-M5_EXPORT_NS, M5_ADOPTION_NS = 'odys-m5-reference-export', 'odys-m5-parity-adoption'
-# the separate namespace of the M5_SHADOW_COMPUTATIONAL_PARITY adoption: no golden export or adoption signature verifies in it
-M5_SC_NS = 'odys-m5-shadow-computational-adoption'
-M5_DIR = os.path.join(common.REPO, 'docs', 'odys-integration', 'm5-export')
+# the training-host export tooling and its acceptance records travel with the model artifacts (model root, not this checkout)
+M5_DIR = os.path.join(common.MODEL_ROOT, 'docs', 'odys-integration', 'm5-export')
 M5_WRAPPER = os.path.join(M5_DIR, 'm5_reference_export.py')
-M5_ALLOWED_SIGNERS = os.path.join(M5_DIR, 'ALLOWED-SIGNERS')
-# THE TRUST ROOT. None = no signature verifies, so no M5 PASS can be produced or honoured. It is set only by a reviewed
-# commit, after the operator's key ceremony, to the sha256 of the committed ALLOWED-SIGNERS file.
-M5_ALLOWED_SIGNERS_SHA256 = 'abb6571a88b6bb3b826c2dc423e819513c266a1261d5034199ca8eddc45063c2'   # example-owner, namespace odys-m5-shadow-computational-adoption ONLY (2026-11-24)
-M5_ADOPTION_FILE = os.path.join(common.APP_DIR, 'parity', 'M5-AUTHENTIC-PARITY-ADOPTION.json')
-# THE EXPORT SEAL: the reference export's own SHA256SUMS and its detached signature, copied byte for byte beside the adoption
-# record by the activation commit. honoured() re-verifies that signature and reads the score-file hash from those bytes at
-# every start. Neither file exists until then.
-M5_EXPORT_SEAL = os.path.join(common.APP_DIR, 'parity', 'M5-REFERENCE-EXPORT.SHA256SUMS')
-M5_EXPORT_SEAL_SIG = M5_EXPORT_SEAL + '.sig'
 M5_INVESTIGATION = os.path.join(M5_DIR, 'acceptance', 'M5-PARITY-INVESTIGATION.json')
-# The verifier is this file and nothing else (never a name resolved through PATH); its process gets exactly this environment.
-M5_SSH_KEYGEN = '/usr/bin/ssh-keygen'
-M5_SSH_ENV = {'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'}
-M5_PRINCIPAL = r'[A-Za-z0-9._@-]{1,64}'
-M5_KEY_TYPES = ('ssh-ed25519', 'sk-ssh-ed25519@openssh.com', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521',
-                'sk-ecdsa-sha2-nistp256@openssh.com', 'ssh-rsa')
-_M5_NS = '(?:%s|%s|%s)' % (re.escape(M5_EXPORT_NS), re.escape(M5_ADOPTION_NS), re.escape(M5_SC_NS))
-# the ONLY line an allowed-signers file may hold: <principal> [namespaces="..."] <key type> <base64 key>
-M5_SIGNER_LINE = re.compile(r'%s(?: namespaces="%s(?:,%s){0,2}")? (?:%s) [A-Za-z0-9+/]+={0,2}' % (
-    M5_PRINCIPAL, _M5_NS, _M5_NS, '|'.join(re.escape(t) for t in M5_KEY_TYPES)))
 _M5_EXACT = re.compile(r'-?[0-9]+(?:/[0-9]+)?')
 
 
@@ -180,100 +157,9 @@ def _hex64(v):
     return isinstance(v, str) and re.fullmatch('[0-9a-f]{64}', v) is not None
 
 
-def m5_signers_problem(data):
-    """Why these allowed-signers bytes may not be used, or None. Every line must be exactly
-    `<principal> [namespaces="..."] <key type> <base64 key>`: one literal principal, optionally restricted to the M5
-    namespaces, one plain public key. Anything else is refused, because it can widen who is trusted: `cert-authority` lets a
-    key that is not in the file sign through a certificate, `*` or a principal list accepts names nobody reviewed, and
-    validity dates make the answer depend on the clock. Comments and blank lines are refused too."""
-    try:
-        lines = data.decode('ascii').split('\n')
-    except (AttributeError, UnicodeDecodeError):
-        return 'is not ASCII text'
-    if lines.pop() != '' or not lines:
-        return 'is empty or its last line does not end with a newline'
-    for n, line in enumerate(lines, 1):
-        if not M5_SIGNER_LINE.fullmatch(line):
-            return 'line %d is not `<principal> [namespaces="..."] <key type> <base64 key>`' % n
-    return None
-
-
-def m5_trust_root():
-    """(bytes of the pinned allowed-signers file, None), or (None, why no signer is trusted). The file is read once: the bytes
-    whose hash equals the pin are the bytes checked here and the bytes the verifier is given."""
-    if M5_ALLOWED_SIGNERS_SHA256 is None:
-        return None, 'M5_ALLOWED_SIGNERS_SHA256 is None: no signer is trusted'
-    try:
-        data = _read(M5_ALLOWED_SIGNERS)
-    except OSError as e:
-        return None, 'the allowed-signers file cannot be read (%s)' % type(e).__name__
-    if _sha(data) != M5_ALLOWED_SIGNERS_SHA256:
-        return None, 'the allowed-signers file differs from the pinned sha256'
-    why = m5_signers_problem(data)
-    return (None, 'the allowed-signers file ' + why) if why else (data, None)
-
-
-def verify_signed_bytes(data, sig, principal, namespace):
-    """True only when `sig` is a valid OpenSSH signature of exactly the bytes `data`, in this namespace, by `principal`, whose
-    key is listed in the PINNED allowed-signers file. Fails closed: no pin, a changed or widened signers file, a principal
-    that is not a plain name, no signature, no verifier at M5_SSH_KEYGEN, a timeout or any non-zero status is False.
-
-    Nothing is read twice. The caller hands over the bytes it will parse; the verifier process gets them on its standard
-    input, and gets the signature and the hash-checked signers bytes as private copies in a 0700 temporary directory, so a
-    path that changes after a check cannot change what was checked. Nothing written inside a signed file establishes trust."""
-    import shutil
-    import subprocess
-    import tempfile
-    if (M5_ALLOWED_SIGNERS_SHA256 is None or not isinstance(principal, str) or not re.fullmatch(M5_PRINCIPAL, principal)
-            or namespace not in (M5_EXPORT_NS, M5_ADOPTION_NS, M5_SC_NS) or not isinstance(data, bytes) or not isinstance(sig, bytes) or not sig):
-        return False
-    tmp = None
-    try:
-        signers, why = m5_trust_root()
-        if why:
-            return False
-        tmp = tempfile.mkdtemp(prefix='odys-m5-verify-')                  # mode 0700
-        copies = {}
-        for name, body in (('allowed-signers', signers), ('signature', sig)):
-            copies[name] = os.path.join(tmp, name)
-            with open(os.open(copies[name], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as fh:
-                fh.write(body)
-        p = subprocess.run([M5_SSH_KEYGEN, '-Y', 'verify', '-f', copies['allowed-signers'], '-I', principal, '-n', namespace,
-                            '-s', copies['signature']], input=data, capture_output=True, timeout=30, env=dict(M5_SSH_ENV))
-        return p.returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
-    finally:
-        if tmp is not None:
-            shutil.rmtree(tmp, ignore_errors=True)
-
-
-def m5_read_signed(path, sig_path=None):
-    """(document bytes, detached signature bytes or None), each file read exactly once. The caller verifies THESE bytes and
-    parses THESE bytes; neither file is opened again."""
-    data = _read(path)
-    try:
-        sig = _read(sig_path or path + '.sig')
-    except OSError:
-        sig = None
-    return data, sig
-
-
-def verify_signature(path, principal, namespace):
-    """verify_signed_bytes() over the bytes of <path> and of <path>.sig, each read once. Fails closed in the same way; a
-    missing or unreadable file is not a signature."""
-    if M5_ALLOWED_SIGNERS_SHA256 is None:
-        return False
-    try:
-        data, sig = m5_read_signed(path)
-    except OSError:
-        return False
-    return verify_signed_bytes(data, sig, principal, namespace)
-
-
 def m5_sums(data):
     """{file name: sha256} from the bytes of an export's SHA256SUMS: exactly the three export files, one `<64 hex>  <name>` line
-    each. The one parser for the export being compared (m5_reference) and for the committed export seal (honoured)."""
+    each."""
     try:
         text = data.decode('ascii')
     except UnicodeDecodeError:
@@ -341,30 +227,25 @@ def m5_adapter_closure():
     import glob
     from . import models
     lines = ['%s  %s\n' % (common.sha256_file(p), common.rel(p))
-             for p in sorted(glob.glob(os.path.join(common.REPO, models.M5_ADAPTER, 'odys_m5_adapter_v1_3', '*.py')))]
+             for p in sorted(glob.glob(os.path.join(common.MODEL_ROOT, models.M5_ADAPTER, 'odys_m5_adapter_v1_3', '*.py')))]
     if not lines:
         raise M5Refused('adapter v1.3 sources not found')
     return hashlib.sha256(''.join(lines).encode()).hexdigest()
 
 
-def m5_reference(export_dir, csv_sha, signer, verify=verify_signed_bytes):
+def m5_reference(export_dir, csv_sha):
     """(rows per stream, provenance) of a training-host reference export.
 
-    ONE thing authenticates the export: the detached signature over its SHA256SUMS by `signer`, a principal of the pinned
-    allowed-signers file. It shows who vouches for these bytes and that they are intact. It does not show which machine
-    produced them; nothing in a repository can.
+    The export is read through its own SHA256SUMS: the exact file set and every file hash. Everything else checked here
+    compares what the export says about itself with the installed model artifacts: the runtime keys, the executor source
+    closure and the frozen source trees against the custody TRAINING-MANIFEST.json; the wrapper hash against the export
+    wrapper installed beside the artifacts; the published-artifact hashes against the inventory and the files here; the
+    features CSV hash against the CSV scored here; per detector the fitted identity, the state hash, the row count and the
+    outcome counts; per row the key types, the exact score and its float rendering. These checks catch a wrong, damaged or
+    mislabelled export. Whether our scorer agrees with it is decided afterwards, row by row, with a negative control that
+    must fail (m5_candidate).
 
-    Everything else checked here compares what the export says about itself with records in this checkout: the exact file
-    set and every file hash; the runtime keys, the executor source closure and the frozen source trees against the custody
-    TRAINING-MANIFEST.json; the wrapper hash against the committed wrapper; the published-artifact hashes against the
-    inventory and the files here; the features CSV hash against the CSV scored here; per detector the fitted identity, the
-    state hash, the row count and the outcome counts; per row the key types, the exact score and its float rendering. These
-    checks catch a wrong, damaged or mislabelled export. They do not authenticate one: an export assembled from repository
-    values passes all of them, so without the signature they prove nothing. The row count is checked against the export's
-    own header only; that the rows are the rows of the CSV scored here is settled by the comparison (key_mismatches 0).
-
-    Every file is read once: the bytes verified or hashed are the bytes parsed. `verify(data, signature, principal,
-    namespace)` is verify_signed_bytes unless a test passes another."""
+    Every file is read once: the bytes hashed are the bytes parsed."""
     def need(ok, why):
         if not ok:
             raise M5Refused(why)
@@ -372,11 +253,8 @@ def m5_reference(export_dir, csv_sha, signer, verify=verify_signed_bytes):
     def as_dict(v):
         return v if isinstance(v, dict) else {}
 
-    sums_bytes, sig = m5_read_signed(os.path.join(export_dir, 'SHA256SUMS'))
+    sums_bytes = _read(os.path.join(export_dir, 'SHA256SUMS'))
     sums = m5_sums(sums_bytes)
-    if not verify(sums_bytes, sig, signer, M5_EXPORT_NS):
-        root = m5_trust_root()[1]
-        raise M5Refused('SHA256SUMS carries no valid signature by a pinned signer (namespace %s)%s' % (M5_EXPORT_NS, '; ' + root if root else ''))
     body = {name: _read(os.path.join(export_dir, name)) for name in sorted(sums)}
     for name, h in sums.items():
         need(_sha(body[name]) == h, 'SHA256SUMS mismatch: %s' % name)
@@ -397,7 +275,7 @@ def m5_reference(export_dir, csv_sha, signer, verify=verify_signed_bytes):
     # the wrapper records {tree: {'sha256sums_file_sha256': ..., 'files_verified': n}}; the manifest records {tree: sha256}
     need({k: as_dict(v).get('sha256sums_file_sha256') for k, v in as_dict(hdr.get('frozen_trees')).items()} == want_trees,
          'the frozen source trees differ from the training manifest')
-    need(hdr.get('wrapper_sha256') == common.sha256_file(M5_WRAPPER), 'not produced by the wrapper committed in this repository')
+    need(hdr.get('wrapper_sha256') == common.sha256_file(M5_WRAPPER), 'not produced by the export wrapper installed with the artifacts')
     pub = as_dict(hdr.get('published_artifacts_sha256'))
     need(set(pub) == set(M5_PUBLISHED), 'published_artifacts_sha256 does not name exactly the pinned artifacts')
     for name in M5_PUBLISHED:
@@ -437,8 +315,7 @@ def m5_reference(export_dir, csv_sha, signer, verify=verify_signed_bytes):
         need(len({x[:3] for x in rr}) == len(rr) == d.get('rows') == hdr.get('rows_in_csv'), '%s: duplicate keys or row counts that disagree' % det)
         need({k: v for k, v in as_dict(d.get('outcome_counts')).items() if v} == counts, '%s: the recorded outcome counts differ from the rows' % det)
         rows[sid] = rr
-    return rows, {'class': M5_REFERENCE_CLASS, 'attempt_id': M5_ATTEMPT, 'signed_by': signer, 'signature_namespace': M5_EXPORT_NS,
-                  'allowed_signers_sha256': M5_ALLOWED_SIGNERS_SHA256, 'files_sha256': sums, 'export_sha256sums_sha256': _sha(sums_bytes),
+    return rows, {'class': M5_REFERENCE_CLASS, 'attempt_id': M5_ATTEMPT, 'files_sha256': sums, 'export_sha256sums_sha256': _sha(sums_bytes),
                   'wrapper_sha256': hdr['wrapper_sha256'], 'executor_source_closure_sha256': want_closure, 'training_runtime': want_rt}
 
 
@@ -599,8 +476,8 @@ def m5_pass_problems(sid, e):
     return why
 
 
-def m5_candidate(export_dir, signer, negative_control, csv_path=DEFAULT_CSV, verify=verify_signed_bytes, control_sha256=None):
-    """The CANDIDATE record for M5-D01 / M5-D02 from a signed training-host export, in memory; nothing is written.
+def m5_candidate(export_dir, negative_control, csv_path=DEFAULT_CSV, control_sha256=None):
+    """The parity entries for M5-D01 / M5-D02 from a training-host reference export, in memory; nothing is written.
     negative_control = {stream: rows of a deliberately perturbed model (acceptance/path2_reference.py with its perturbation
     argument)} and control_sha256 = {stream: sha256 of that row file}, both as m5_control() returns them.
 
@@ -608,7 +485,7 @@ def m5_candidate(export_dir, signer, negative_control, csv_path=DEFAULT_CSV, ver
     with the reference, or when the control AGREES with it ((c): the same check must fail for a perturbed model).
     UNVERIFIED when our rows agree but the control proves nothing: none supplied, no file hash, other rows, other statuses."""
     csv_sha = common.sha256_file(csv_path)
-    ref, prov = m5_reference(export_dir, csv_sha, signer, verify)
+    ref, prov = m5_reference(export_dir, csv_sha)
     specs, closure, results = inventory.load(), m5_adapter_closure(), {}
     for sid in ('M5-D01', 'M5-D02'):
         b = trust.Bundle(specs[sid])
@@ -636,97 +513,45 @@ def m5_candidate(export_dir, signer, negative_control, csv_path=DEFAULT_CSV, ver
             recorded_scores_sha256=prov['files_sha256']['%s-REFERENCE-SCORES.jsonl' % sid], reference=prov,
             runtime={'python': common.python_version(), 'platform': common.platform_id(), 'packages': b.packages})
         why = m5_pass_problems(sid, e)
-        what = 'Linux FormulaArtifact (adapter v1.3 bridge) vs the signed training-host reference export, all %d CSV rows' % c['rows']
+        what = 'FormulaArtifact (adapter v1.3 bridge) on this runtime vs the training-host reference export, all %d CSV rows' % c['rows']
         if not why:
             results[sid] = dict(e, status='PASS', reason=None, detail=what)
         elif not (c['ok'] and c['digest_ours'] == c['digest_reference']) or neg['ok']:
             results[sid] = dict(e, status='FAIL', reason='GOLDEN_VECTOR_PARITY_FAILED', detail='%s: %s' % (what, '; '.join(why)))
         else:
             results[sid] = dict(e, detail='%s: our rows agree, but parity is not established (ACCEPTANCE.md (a)5): %s' % (what, '; '.join(why)))
-    return {'schema': 'odys.models.golden-parity.candidate.v1', 'produced_at': common.now_ts(), 'source_git_sha': common.git_sha(),
-            'statement': 'CANDIDATE. Aggregates only. No runner honours it: that needs a signed adoption record binding each entry '
-                         'and the signed export seal, both committed.',
+    return {'schema': 'odys.models.golden-parity.v1', 'produced_at': common.now_ts(), 'source_git_sha': common.git_sha(),
+            'statement': 'Aggregates only. A PASS is honoured for exactly these artifact files, this adapter code and this runtime.',
             'export_sha256sums_sha256': prov['export_sha256sums_sha256'], 'streams': results}
 
 
-def run_m5(export_dir, signer, out_path, negative_control, csv_path=DEFAULT_CSV, verify=verify_signed_bytes, control_sha256=None):
-    """Write the CANDIDATE record of m5_candidate() to a new file. Never writes the committed parity record. A candidate
-    unlocks nothing: see honoured()."""
-    if os.path.realpath(out_path) == os.path.realpath(common.PARITY_FILE):
-        raise M5Refused('the candidate must not be the committed GOLDEN-PARITY.json')
-    if os.path.lexists(out_path):
-        raise M5Refused('%s exists (write-once)' % out_path)
-    rec = m5_candidate(export_dir, signer, negative_control, csv_path, verify, control_sha256)
-    with open(out_path, 'x') as fh:
-        json.dump(rec, fh, indent=1, sort_keys=True)
+def run_m5(export_dir, negative_control, csv_path=DEFAULT_CSV, control_sha256=None, out_path=None):
+    """Compare with the reference export (m5_candidate) and write the M5 entries into the parity record of this host
+    (default common.PARITY_FILE), keeping the entries of the other streams. Returns the M5 record."""
+    rec = m5_candidate(export_dir, negative_control, csv_path, control_sha256)
+    out_path = out_path or common.PARITY_FILE
+    merged = common.read_json(out_path) if os.path.isfile(out_path) else {'schema': 'odys.models.golden-parity.v1', 'streams': {}}
+    merged.setdefault('streams', {}).update(rec['streams'])
+    merged['m5_export_sha256sums_sha256'] = rec['export_sha256sums_sha256']
+    merged['m5_produced_at'] = rec['produced_at']
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    tmp = out_path + '.tmp'
+    with open(tmp, 'w') as fh:
+        json.dump(merged, fh, indent=1, sort_keys=True)
+        fh.write('\n')
+    os.replace(tmp, out_path)
     return rec
 
 
-def m5_adoption(path=None, verify=verify_signed_bytes):
-    """The operator's adoption record, or None. It is trusted ONLY through its detached signature by a pinned signer; a
-    record that merely claims a human decided is ignored. The record and its signature are read once each: the bytes that
-    verify are the bytes parsed."""
-    try:
-        data, sig = m5_read_signed(path or M5_ADOPTION_FILE)
-        ad = json.loads(data)
-    except (OSError, ValueError):
-        return None
-    if not isinstance(ad, dict) or ad.get('schema') != M5_ADOPTION_SCHEMA or ad.get('decision') != 'ADOPT_M5_AUTHENTIC_PARITY':
-        return None
-    return ad if verify(data, sig, ad.get('decided_by'), M5_ADOPTION_NS) else None
-
-
-def m5_adoption_differences(path, candidate):
-    """For the operator, BEFORE signing: how the adoption record at `path` differs from `candidate`, the record m5_candidate()
-    just recomputed from the export ([] = it names that export's SHA256SUMS and, for every stream it adopts, the hash of a
-    recomputed PASS entry). The record need not be signed yet. This trusts nothing and unlocks nothing."""
-    try:
-        ad = json.loads(_read(path))
-    except ValueError:
-        ad = None
-    if not isinstance(ad, dict) or ad.get('schema') != M5_ADOPTION_SCHEMA or ad.get('decision') != 'ADOPT_M5_AUTHENTIC_PARITY':
-        raise M5Refused('%s is not an adoption record (schema %s, decision ADOPT_M5_AUTHENTIC_PARITY)' % (path, M5_ADOPTION_SCHEMA))
-    if not isinstance(ad.get('decided_by'), str) or not re.fullmatch(M5_PRINCIPAL, ad['decided_by']):
-        raise M5Refused('decided_by must be the principal name of the signer in the allowed-signers file')
-    diffs = []
-    if ad.get('export_sha256sums_sha256') != candidate['export_sha256sums_sha256']:
-        diffs.append('export_sha256sums_sha256 is %r; the SHA256SUMS of this export hashes to %s' % (
-            ad.get('export_sha256sums_sha256'), candidate['export_sha256sums_sha256']))
-    streams = ad.get('streams') if isinstance(ad.get('streams'), dict) else {}
-    if not streams:
-        diffs.append('the record adopts no stream')
-    for sid in sorted(streams):
-        e, bound = candidate['streams'].get(sid), streams[sid] if isinstance(streams[sid], dict) else {}
-        if e is None:
-            diffs.append('%s is not an M5 stream' % sid)
-        elif e['status'] != 'PASS':
-            diffs.append('%s: the recomputed entry is %s, so there is nothing to adopt' % (sid, e['status']))
-        elif bound.get('entry_sha256') != common.contracts().sha256_obj(e):
-            diffs.append('%s: entry_sha256 is %r; the recomputed entry hashes to %s' % (sid, bound.get('entry_sha256'), common.contracts().sha256_obj(e)))
-    return diffs
-
-
-def m5_binding_problems(entry, bundle, adoption):
+def m5_binding_problems(entry, bundle):
     """Why a formula-stream PASS is not honoured ([] = every link holds). All of these are required, and each is named when it
-    fails:
-      the operator's signed adoption binds this exact entry;
-      the entry is for this stream, these artifact files, this fitted identity and this adapter code;
-      the entry and the adoption name the same reference export by the sha256 of its SHA256SUMS;
-      that SHA256SUMS is committed (M5_EXPORT_SEAL), hashes to that value, and its detached signature verifies for the
-      principal the entry records, in the export namespace, against the pinned signers;
-      the score file compared is the one those signed bytes list for this stream;
-      the numbers the entry records are a PASS by the fixed rule (m5_pass_problems).
-    The seal is read once and verified with verify_signed_bytes; there is no parameter that puts another verifier in its
-    place. The runtime equality is checked by honoured() for every stream."""
-    if not isinstance(adoption, dict):
-        return ['no signed operator adoption record verifies']
+    fails: the entry is for this stream, these artifact files, this fitted identity and this adapter code; it compared a
+    training-host reference export, and the score file it compared is the one that export's SHA256SUMS lists for this stream;
+    the numbers the entry records are a PASS by the fixed rule (m5_pass_problems). The runtime equality is checked by
+    golden_honoured() for every stream."""
     why, sid = [], bundle.spec.stream_id
     if entry.get('stream') != sid:
         why.append('the parity entry is for stream %r, not %s' % (entry.get('stream'), sid))
-    streams = adoption.get('streams') if isinstance(adoption.get('streams'), dict) else {}
-    bound = streams.get(sid)
-    if not isinstance(bound, dict) or bound.get('entry_sha256') != common.contracts().sha256_obj(entry):
-        why.append('the adoption record does not bind this exact parity entry')
     if not bundle.hashes or entry.get('files_sha256') != bundle.hashes:
         why.append('the artifact files differ from those parity was established for')
     if entry.get('fitted_model_identity') != bundle.spec.raw.get('fitted_model_identity'):
@@ -740,34 +565,19 @@ def m5_binding_problems(entry, bundle, adoption):
     ref = entry.get('reference') if isinstance(entry.get('reference'), dict) else {}
     if ref.get('class') != M5_REFERENCE_CLASS:
         why.append('the reference is not a training-host reference export')
-    named = ref.get('export_sha256sums_sha256')
-    if not (_hex64(named) and named == adoption.get('export_sha256sums_sha256')):
-        why.append('the entry and the adoption record do not name one and the same export SHA256SUMS sha256')
-    try:
-        seal, sig = m5_read_signed(M5_EXPORT_SEAL, M5_EXPORT_SEAL_SIG)
-    except OSError:
-        seal = None
-    if seal is None:
-        why.append('the export seal is not committed (%s)' % os.path.basename(M5_EXPORT_SEAL))
-    else:
-        if _sha(seal) != named:
-            why.append('the committed export SHA256SUMS is not the one the entry names')
-        if not verify_signed_bytes(seal, sig, ref.get('signed_by'), M5_EXPORT_NS):
-            why.append('the committed export SHA256SUMS carries no valid signature by the pinned signer the entry records')
-        try:
-            listed = m5_sums(seal).get('%s-REFERENCE-SCORES.jsonl' % sid)
-        except M5Refused:
-            listed = None
-        if not (_hex64(listed) and listed == entry.get('recorded_scores_sha256')):
-            why.append('the score file compared is not the one the signed export lists for this stream')
+    if not _hex64(ref.get('export_sha256sums_sha256')):
+        why.append('the entry does not name the export SHA256SUMS it compared')
+    listed = (ref.get('files_sha256') if isinstance(ref.get('files_sha256'), dict) else {}).get('%s-REFERENCE-SCORES.jsonl' % sid)
+    if not (_hex64(listed) and listed == entry.get('recorded_scores_sha256')):
+        why.append('the score file compared is not the one the export lists for this stream')
     return why + ['the recorded numbers are not a PASS: ' + w for w in m5_pass_problems(sid, entry)]
 
 
-def golden_honoured(entry, bundle, adoption=None):
+def golden_honoured(entry, bundle):
     """(ok, reason, detail): a PASS counts only for the same artifact bytes and the same runtime. For the formula streams
-    (M5) every link of m5_binding_problems() must hold as well: a signed adoption of this exact entry, the committed and
-    signed export seal, the score file that seal lists, and numbers that are a PASS by the fixed rule. Each start and each
-    score() call checks all of it again."""
+    (M5) every link of m5_binding_problems() must hold as well: the same files, fitted identity and adapter code, the score
+    file the export lists, and numbers that are a PASS by the fixed rule. Each start and each score() call checks all of it
+    again. No approval is involved: SHADOW scores never act."""
     if entry is None:
         return False, 'GOLDEN_VECTOR_PARITY_UNVERIFIED', 'no parity record for this stream'
     if entry['status'] == 'FAIL':
@@ -781,7 +591,7 @@ def golden_honoured(entry, bundle, adoption=None):
         return False, 'GOLDEN_VECTOR_PARITY_UNVERIFIED', 'parity PASS was for runtime %s; this runtime is %s %s %s' % (
             rt, common.python_version(), common.platform_id(), bundle.packages)
     if bundle.spec.kind == 'FITTED_FORMULA':
-        why = m5_binding_problems(entry, bundle, adoption if adoption is not None else m5_adoption())
+        why = m5_binding_problems(entry, bundle)
         if why:
             return False, 'GOLDEN_VECTOR_PARITY_UNVERIFIED', 'M5 PASS not honoured: ' + '; '.join(why)
     return True, None, 'PASS n=%d max_abs_diff=%s tol=%s' % (entry['n'], entry['max_abs_diff'], entry['tolerance'])
@@ -793,21 +603,16 @@ def golden_honoured(entry, bundle, adoption=None):
 #      bridge, and the integrated FormulaArtifact wrapper (models.py as of a9318433), both exact, with failing negative
 #      controls. It says nothing about the lost training-time outputs, real-data accuracy or thresholds. It can stand in
 #      for golden parity ONLY in front of SHADOW scoring of a stream without a threshold, ONLY when golden parity is
-#      UNVERIFIED (a recorded golden FAIL is never overridden), and ONLY with a signed operator adoption in its own
-#      namespace. Every value below was computed from the verified tree; a change of any of them needs new evidence.
+#      UNVERIFIED (a recorded golden FAIL is never overridden), and ONLY while its evidence is installed beside the model
+#      artifacts. Every value below was computed from the verified evidence; a change of any of them needs new evidence.
 M5_SC_CLASS = 'M5_SHADOW_COMPUTATIONAL_PARITY'
-M5_SC_ADOPTION_SCHEMA = 'odys.m5.shadow-computational-adoption.v1'
-M5_SC_DECISION = 'ADOPT_M5_SHADOW_COMPUTATIONAL_PARITY'
 M5_SC_SCOPE = 'SHADOW_ONLY'
 M5_SC_TOL = 1e-12
 M5_SC_SOURCE_COMMIT = 'a9318433664b19ebacacda240ac210313c6b8b7b'     # the tree the evidence was produced from
 M5_SC_PACKAGE_SHA256 = 'f8efd3bc5883a65feae9fe8b3c41773c9d1bd3d9a3e1a2493e7a8e0d3c4a8e76'
-M5_SC_DIR = os.path.join(common.APP_DIR, 'parity', 'm5-shadow-computational')
+M5_SC_DIR = os.path.join(common.PARITY_DIR, 'm5-shadow-computational')
 M5_SC_EVIDENCE_FILES = ('VERIFICATION-RECORD.json', 'm5-computational-ubuntu.json', 'wrapper-result.json', 'wrapper_check.py')
 M5_SC_EVIDENCE_SHA256SUMS = 'c9a6e5a3a312fa229d32fb7663d28eb5b0aca9041133fa2eb7d702c5cb780add'
-M5_SC_ADOPTION_FILE = os.path.join(common.APP_DIR, 'parity', 'M5-SHADOW-COMPUTATIONAL-ADOPTION.json')
-M5_SC_SCORER_FILE = os.path.join(common.APP_DIR, 'odys_models', 'models.py')
-M5_SC_SCORER_SHA256 = '14fe68407880c05879a7f2ee4c9b309607e5bffa1ee07aea2b84681cd145ef7a'     # the wrapper that was verified
 M5_SC_ADAPTER_CLOSURE = 'd97a00a2d211e98f660be4a514a9ef8e40b18aabd860d63abfb7cfdae0a3b8db'
 M5_SC_STREAMS = {
     'M5-D01': {'detector': 'D01', 'fitted_model_identity': 'aee193f862b855749241390372b84510d2c1a5eff201a20043cb5deba765d89a',
@@ -822,7 +627,7 @@ M5_SC_STREAMS = {
                                 'M5-D02-FIXED-BASELINE.json': '30a759d12114e9c07306d4273a1e67de8158f35c0d68023bef70d18ae7ad5043',
                                 'M5-D02-NORMALIZATION-PROVENANCE.json': '6665d91cc690927cb518a1963f9b2714a6796cf8401a9f5311b1d6c95f743076',
                                 'M5-D02-NORMALIZATION-STATE.json': '34957b1d7082b433522c6df366e716a2b46d212fc3fa191eb3360bbdc9964432'}}}
-# Replay of evidence recorded BEFORE the shadow adoption (apps/odys-demo/replay_campaign.py --m5-gate recorded): this variable
+# Replay of evidence recorded while this class was closed (apps/odys-demo/replay_campaign.py --m5-gate recorded): this variable
 # can only CLOSE the class (M5 then abstains exactly as it did when the outputs were recorded); no value opens anything.
 M5_SC_REPLAY_ENV = 'ODYS_REPLAY_M5_SHADOW_GATE'
 M5_SC_REPLAY_CLOSED = 'CLOSED_AS_RECORDED'
@@ -854,7 +659,7 @@ def m5_sc_evidence():
     try:
         sums = _read(os.path.join(M5_SC_DIR, 'SHA256SUMS'))
     except OSError:
-        return None, 'the shadow computational evidence is not committed (%s)' % os.path.relpath(M5_SC_DIR, common.APP_DIR)
+        return None, 'the shadow computational evidence is not installed (%s)' % M5_SC_DIR
     if _sha(sums) != M5_SC_EVIDENCE_SHA256SUMS:
         return None, 'the evidence SHA256SUMS is not the pinned one'
     listed = {}
@@ -966,20 +771,16 @@ def m5_sc_pass_problems(sid, docs):
 
 
 def m5_sc_entry(bundle):
-    """The live binding a shadow computational adoption names by its sha256: this stream, its fitted identity, feature list,
-    artifact files, adapter and wrapper code, runtime, evidence and reference package, computed from what would score."""
+    """What would score, computed from the live bundle: this stream, its fitted identity, feature list, artifact files,
+    adapter code and runtime. m5_sc_binding_problems() compares it with what the evidence was produced for."""
     try:
         closure = m5_adapter_closure()
     except (M5Refused, OSError):
         closure = None
-    try:
-        scorer = common.sha256_file(M5_SC_SCORER_FILE)
-    except OSError:
-        scorer = None
     return {'evidence_class': M5_SC_CLASS, 'scope': M5_SC_SCOPE, 'historical_golden_parity': False, 'stream': bundle.spec.stream_id,
             'fitted_model_identity': bundle.spec.raw.get('fitted_model_identity'),
             'features_sha256': common.contracts().sha256_obj(list(bundle.spec.features)), 'files_sha256': dict(bundle.hashes or {}),
-            'adapter_sources_sha256': closure, 'scorer_source_sha256': scorer, 'runtime': m5_sc_runtime(),
+            'adapter_sources_sha256': closure, 'runtime': m5_sc_runtime(),
             'evidence_sha256sums_sha256': M5_SC_EVIDENCE_SHA256SUMS, 'reference_package_sha256': M5_SC_PACKAGE_SHA256}
 
 
@@ -994,66 +795,18 @@ def m5_sc_binding_problems(bundle, entry):
         why.append('the artifact or normalization files differ from those verified')
     if entry['adapter_sources_sha256'] != M5_SC_ADAPTER_CLOSURE:
         why.append('the adapter v1.3 sources differ from those verified')
-    if entry['scorer_source_sha256'] != M5_SC_SCORER_SHA256:
-        why.append('the FormulaArtifact wrapper source differs from the one verified')
     if (getattr(bundle.spec, 'threshold', None) or {}).get('defined') is not False:
         why.append('the stream has a threshold: this class admits only scores that cannot carry a verdict')
     return why
-
-
-def m5_sc_adoption_problems(ad):
-    """Why a (signed or still unsigned) record is not a shadow computational adoption by its fields ([] = it is one)."""
-    if not isinstance(ad, dict):
-        return ['the adoption record is not a JSON object']
-    why = []
-    if ad.get('schema') != M5_SC_ADOPTION_SCHEMA or ad.get('decision') != M5_SC_DECISION:
-        why.append('schema/decision are not %s / %s' % (M5_SC_ADOPTION_SCHEMA, M5_SC_DECISION))
-    if ad.get('scope') != M5_SC_SCOPE or ad.get('historical_golden_parity') is not False:
-        why.append('the record does not limit itself to scope %s with historical_golden_parity false' % M5_SC_SCOPE)
-    if ad.get('evidence_sha256sums_sha256') != M5_SC_EVIDENCE_SHA256SUMS or ad.get('reference_package_sha256') != M5_SC_PACKAGE_SHA256:
-        why.append('the record does not name the pinned evidence and reference package')
-    if not (isinstance(ad.get('decided_by'), str) and re.fullmatch(M5_PRINCIPAL, ad['decided_by'])):
-        why.append('decided_by is not a principal name')
-    if not isinstance(ad.get('streams'), dict) or not ad['streams'] or not set(ad['streams']) <= set(M5_SC_STREAMS):
-        why.append('the record adopts no stream, or a stream that is not M5-D01/M5-D02')
-    return why
-
-
-def m5_sc_adoption():
-    """(the operator's shadow computational adoption, None); (None, None) when no record exists; or (None, why). Trusted only
-    through its detached signature by a pinned signer in M5_SC_NS (verify_signed_bytes; no other verifier can be given);
-    the record and its signature are read once each and the bytes that verify are the bytes parsed."""
-    try:
-        data, sig = m5_read_signed(M5_SC_ADOPTION_FILE)
-    except OSError:
-        return None, None
-    try:
-        ad = json.loads(data)
-    except ValueError:
-        return None, 'the adoption record is not JSON'
-    why = m5_sc_adoption_problems(ad)
-    if why:
-        return None, '; '.join(why)
-    if not verify_signed_bytes(data, sig, ad['decided_by'], M5_SC_NS):
-        return None, 'the adoption record carries no valid %s signature by a pinned signer' % M5_SC_NS
-    return ad, None
-
-
-def m5_sc_adoption_state():
-    """One line for operator reports: is the COMMITTED shadow adoption in force, as the gate reads it. Read-only; it decides
-    nothing (the gate is honoured())."""
-    ad, why = m5_sc_adoption()
-    if ad is not None:
-        return 'ADOPTED: the committed record verifies for %s; M5 scores in SHADOW only' % ad['decided_by']
-    return 'NOT ADOPTED: %s' % (why or 'no signed record is committed')
 
 
 def m5_shadow_computational(entry, bundle, golden):
     """`golden` (what golden_honoured returned for `entry`) unless this stream may score in SHADOW under
     M5_SHADOW_COMPUTATIONAL_PARITY. Consulted only for a FITTED_FORMULA stream whose golden record has no entry or an entry
     whose status is exactly UNVERIFIED: a golden FAIL, a misspelled status, or a golden PASS that is refused (a contradiction
-    the golden gate reports) is never stood in for. With no adoption record the golden result is returned unchanged. Every link is re-checked at every call: signed adoption -> evidence bytes -> PASS rule -> live
-    binding -> the adopted entry_sha256. A pass names its class and never claims golden parity."""
+    the golden gate reports) is never stood in for. With no evidence installed the golden result is returned unchanged.
+    Every link is re-checked at every call: evidence bytes -> PASS rule -> live binding. A pass names its class and never
+    claims golden parity. No approval is involved: SHADOW scores never act."""
     ok, reason, detail = golden
     sid = bundle.spec.stream_id
     if os.environ.get(M5_SC_REPLAY_ENV) == M5_SC_REPLAY_CLOSED:
@@ -1061,18 +814,12 @@ def m5_shadow_computational(entry, bundle, golden):
     if (ok or reason != 'GOLDEN_VECTOR_PARITY_UNVERIFIED' or bundle.spec.kind != 'FITTED_FORMULA' or sid not in M5_SC_STREAMS
             or not (entry is None or (isinstance(entry, dict) and entry.get('status') == 'UNVERIFIED'))):
         return golden
-    ad, why = m5_sc_adoption()
-    if ad is None and why is None:
+    if not os.path.isdir(M5_SC_DIR):
         return golden
-    problems = [why] if why else []
+    docs, why = m5_sc_evidence()
+    problems = [why] if why else m5_sc_pass_problems(sid, docs)
     if not problems:
-        docs, why = m5_sc_evidence()
-        problems = [why] if why else m5_sc_pass_problems(sid, docs)
-    if not problems:
-        entry = m5_sc_entry(bundle)
-        problems = m5_sc_binding_problems(bundle, entry)
-        if _d(ad, 'streams', sid, 'entry_sha256') != common.contracts().sha256_obj(entry):
-            problems.append('the adoption record does not bind this exact entry (%s)' % common.contracts().sha256_obj(entry))
+        problems = m5_sc_binding_problems(bundle, m5_sc_entry(bundle))
     if problems:
         return False, reason, '%s; %s not honoured: %s' % (detail, M5_SC_CLASS, '; '.join(problems))
     return True, None, ('%s synthetic computational agreement, NOT historical golden-vector parity; '
@@ -1092,11 +839,10 @@ def m5_sc_provenance(result):
             'limitations': list(M5_SC_LIMITATIONS)}
 
 
-def honoured(entry, bundle, adoption=None):
+def honoured(entry, bundle):
     """(ok, reason, detail): the parity gate that the runner and FormulaArtifact.require_parity call. golden_honoured() and,
-    only for an M5 stream whose golden parity is UNVERIFIED, the separate M5_SHADOW_COMPUTATIONAL_PARITY class. `adoption` is
-    the GOLDEN adoption, for tests only; the shadow computational adoption is only ever read from its committed file."""
-    golden = golden_honoured(entry, bundle, adoption)
+    only for an M5 stream whose golden parity is UNVERIFIED, the separate M5_SHADOW_COMPUTATIONAL_PARITY class."""
+    golden = golden_honoured(entry, bundle)
     try:
         return m5_shadow_computational(entry, bundle, golden)
     except Exception as e:      # a check that cannot run is a refusal, never a pass

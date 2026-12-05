@@ -25,6 +25,10 @@ Output directory (one view), every record contract revision 2 (bound) and valida
   samples/<stream>.{features,score}.json  one record pair per stream (back-compatible with the demo pipeline)
 Batch: <out-root>/scores-<n>/<episode_id>/ for each indexed view (sha256 verified first), plus BATCH.json.
 
+The artifacts are read from the model root (common.MODEL_ROOT: $ODYS_MODEL_ROOT, else ~/.odys/models; `./odys setup
+--models <path>` installs them there, each file checked against apps/odys-models/model-artifacts.json). Without them the
+command prints UNAVAILABLE and exits 3, writing nothing.
+
 A SCORED record on a historical Day 9 fixture proves inference compatibility only, never detection accuracy.
 """
 import argparse
@@ -194,14 +198,14 @@ def main(argv=None):
     ap.add_argument('--out-root', default='~/odys-work/b-models')
     ap.add_argument('--episode-ref')
     ap.add_argument('--data-state', default='REPLAY', choices=('LIVE', 'REPLAY', 'SYNTHETIC'))
-    ap.add_argument('--parity', default=None, help='golden parity record (default apps/odys-models/parity/GOLDEN-PARITY.json)')
+    ap.add_argument('--parity', default=None, help='golden parity record (default <model root>/apps/odys-models/parity/GOLDEN-PARITY.json)')
     ap.add_argument('--no-venv', action='store_true')
     a = ap.parse_args(argv)
     from odys_models import common
     if not os.path.isfile(common.INVENTORY):
-        print('UNAVAILABLE: the frozen six-stream inventory (research/manifests/SIX-STREAM-INVENTORY.json) is not in '
-              'this checkout. The model artifacts are private research custody (not in the public repository), so no '
-              'stream can be scored here and no record was written.', file=sys.stderr)
+        print('UNAVAILABLE: the model artifacts are not installed: %s is missing. They are private data, never in the '
+              'repository; install them with `./odys setup --models <path>` (model root %s, or $%s). No stream can be '
+              'scored and no record was written.' % (common.INVENTORY, common.MODEL_ROOT, common.MODEL_ROOT_ENV), file=sys.stderr)
         return 3
     if a.brainview:
         if not a.out:

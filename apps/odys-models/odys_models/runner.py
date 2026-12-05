@@ -200,14 +200,20 @@ def score_rows(ctx, sid, view, ft):
     return {k: (float(s[i]), int(st[i]), contrib[i] if contrib is not None else None) for i, k in enumerate(keys)}
 
 
+def _golden_pass(result):
+    """True when a gate result (ok, reason, detail) is a golden-vector parity PASS (not the computational class)."""
+    ok, _, detail = result
+    return bool(ok) and isinstance(detail, str) and detail.startswith('PASS ')
+
+
 def score_record(ctx, spec, fr, w, data_state, status, score, ns, contrib, started_at, duration_ms, produced_at):
     b = ctx.bundles[spec.stream_id]
     pe = parity.m5_sc_provenance(ctx.parity[spec.stream_id])
-    if status == 'SCORED' and spec.stream_id in parity.M5_SC_STREAMS and pe is None:
-        # historical golden parity is unverified for M5: a new M5 score exists only with its evidence class on the record
+    if status == 'SCORED' and spec.stream_id in parity.M5_SC_STREAMS and pe is None and not _golden_pass(ctx.parity[spec.stream_id]):
+        # an M5 score exists only under golden parity or with its computational evidence class named on the record
         status, score, contrib = 'NOT_SCOREABLE', None, None
         ns = {'reason': 'GOLDEN_VECTOR_PARITY_UNVERIFIED',
-              'detail': 'an M5 SCORED record requires parity_evidence (%s); none for this stream, so it abstains' % parity.M5_SC_CLASS}
+              'detail': 'an M5 SCORED record requires golden parity or parity_evidence (%s); neither for this stream, so it abstains' % parity.M5_SC_CLASS}
     binding = {'brainview_sha256': fr['source']['sha256'], 'episode_ref': fr['source']['episode_ref'], 'subject': dict(fr['subject']),
                'window': {'from': fr['window']['from'], 'to': fr['window']['to']}, 'observed_through': fr['source']['observed_through']}
     thr = dict(spec.threshold)

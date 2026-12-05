@@ -238,7 +238,7 @@ class TestPrefixModels(PrefixBase, unittest.TestCase):
 @unittest.skipUnless(PINS_OK, SKIP)
 class TestFactoryView(unittest.TestCase):
     """A sealed Factory 15 s view of the evidence pack (~/odys-evidence/v1/brain, the Brain's designated input) -> one honest
-    NOT_SCOREABLE VIEW record per stream. The Day 9 training-source fixtures are in test_odys_models_d9_fixtures.py."""
+    NOT_SCOREABLE VIEW record per stream. The Day 9 training-source fixtures are in test_training_source_fixtures.py."""
 
     @classmethod
     def setUpClass(cls):

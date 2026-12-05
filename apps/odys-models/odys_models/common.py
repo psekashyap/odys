@@ -13,11 +13,34 @@ sys.dont_write_bytecode = True
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(os.path.dirname(APP_DIR))
-INVENTORY = os.path.join(REPO, 'research', 'manifests', 'SIX-STREAM-INVENTORY.json')
-CUSTODY_MANIFEST = os.path.join(REPO, 'research', 'manifests', 'CUSTODY-MANIFEST.tsv')
-PIP_FREEZE = os.path.join(REPO, 'research', 'ml5', 'ML2B', 'manifests', 'pip-freeze.txt')
+MODEL_ROOT_ENV = 'ODYS_MODEL_ROOT'
+DEFAULT_MODEL_ROOT = '~/.odys/models'
+
+
+def model_root():
+    """The directory the model artifacts are read from. It is laid out like the private research checkout: the files are
+    at their repository paths (research/..., apps/odys-models/parity/..., docs/odys-integration/m5-export/...), so every
+    path an inventory, custody manifest or parity record names resolves under it unchanged.
+
+    $ODYS_MODEL_ROOT when set; else this checkout when it holds research/ (the private research tree); else
+    ~/.odys/models, where `odys setup --models <path>` installs the hash-verified artifacts (outside the repository, so
+    no model artifact can be committed)."""
+    env = os.environ.get(MODEL_ROOT_ENV)
+    if env:
+        return os.path.abspath(os.path.expanduser(env))
+    if os.path.isdir(os.path.join(REPO, 'research', 'manifests')):
+        return REPO
+    return os.path.abspath(os.path.expanduser(DEFAULT_MODEL_ROOT))
+
+
+MODEL_ROOT = model_root()
+INVENTORY = os.path.join(MODEL_ROOT, 'research', 'manifests', 'SIX-STREAM-INVENTORY.json')
+CUSTODY_MANIFEST = os.path.join(MODEL_ROOT, 'research', 'manifests', 'CUSTODY-MANIFEST.tsv')
+PIP_FREEZE = os.path.join(MODEL_ROOT, 'research', 'ml5', 'ML2B', 'manifests', 'pip-freeze.txt')
 CONTRACTS_PY = os.path.join(REPO, 'contracts', 'odys_contracts.py')
-PARITY_FILE = os.path.join(APP_DIR, 'parity', 'GOLDEN-PARITY.json')
+# regenerated on the host that scores (parity.py): a PASS counts only for the runtime it was established in
+PARITY_DIR = os.path.join(MODEL_ROOT, 'apps', 'odys-models', 'parity')
+PARITY_FILE = os.path.join(PARITY_DIR, 'GOLDEN-PARITY.json')
 DEFAULT_VENV_PYTHON = os.path.expanduser('~/odys-venvs/models/bin/python')
 
 
@@ -38,7 +61,8 @@ def sha256_file(path):
 
 
 def rel(path):
-    return os.path.relpath(os.path.abspath(path), REPO)
+    """A model-root file's repository path (the key of the custody manifest and the inventory)."""
+    return os.path.relpath(os.path.abspath(path), MODEL_ROOT)
 
 
 _CUSTODY = None

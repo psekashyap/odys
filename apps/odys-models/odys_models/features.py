@@ -42,7 +42,7 @@ from . import common
 from . import brainview
 from .brainview import CATALOGUE, SERIES
 
-RESEARCH_CODE = os.path.join(common.REPO, 'research', 'datasets', 'day9-rich-v0077', 'code')
+RESEARCH_CODE = os.path.join(common.MODEL_ROOT, 'research', 'datasets', 'day9-rich-v0077', 'code')
 PINNED_PATH = os.path.join(RESEARCH_CODE, 'pinned', 'd9_local_dataset.py')
 BUILDER_PATH = os.path.join(RESEARCH_CODE, '01_build_features.py')
 PINNED_SHA = '6c65ffcdf0522baaa6a2bc1e85fc70b5a2cec6921918014c714228aca5609e71'   # = REVISION.json pinned_exporter_sha256

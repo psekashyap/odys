@@ -48,7 +48,7 @@ class StreamSpec:
         self.needs_numpy = self.stream_id in ('M1', 'M2', 'M3', 'M4')
 
     def file_path(self, name):
-        return common.REPO + '/' + self.files[name]['repo_path']
+        return common.MODEL_ROOT + '/' + self.files[name]['repo_path']
 
     def file_entry(self, name):
         return self.files[name]

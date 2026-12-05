@@ -13,7 +13,7 @@
   missing metric                    the stream (one VIEW record)             MISSING_FEATURES (feature NOT_IN_SOURCE)
   stale timestamp                   the row / the stream                     STALE_SOURCE
   view bytes not the indexed ones   score.py --sha256 / --index              exit != 0, no record written
-  (the real-fixture cases on the Day 9 training-source fixtures are in test_odys_models_d9_fixtures.py)
+  (the real-fixture cases on the Day 9 training-source fixtures are in test_training_source_fixtures.py)
 """
 import copy
 import json

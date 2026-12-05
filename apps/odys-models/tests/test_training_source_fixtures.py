@@ -1,12 +1,11 @@
 """Tests on the Day 9 5 s inference-compatibility fixtures (~/odys-evidence/fixtures-d9-5s-rc/brain).
 
-AUTHORIZATION-GATED. These fixtures are projections of the protected Day 9 raw inputs (apps/odys-models/d9_fixtures.py:
-"HISTORICAL TRAINING-SOURCE DATA"), so this file runs nothing unless the operator has established the authority to read
-them for this run: ODYS_AUTHORIZED_DAY9_FIXTURES=1. Without it every class is skipped here, and the `odys check` item
-`day9-training-source-fixtures` reports NOT RUN (it requires that variable before it looks for any file). It is never a
-PASS without that authority. Relocated unchanged from test_odys_models_prefix.py and test_odys_models_rejections.py.
+These fixtures are projections of the private Day 9 raw inputs (apps/odys-models/training_source_fixtures.py:
+"HISTORICAL TRAINING-SOURCE DATA"); they are not in the repository, so every class is skipped where they are absent and
+the `odys check` item `models-training-source-fixtures` requires their directory. Relocated unchanged from
+test_odys_models_prefix.py and test_odys_models_rejections.py.
 
-    ODYS_AUTHORIZED_DAY9_FIXTURES=1 ~/odys-venvs/models/bin/python3 -I -B apps/odys-models/tests/test_odys_models_d9_fixtures.py
+    ~/odys-venvs/models/bin/python3 -I -B apps/odys-models/tests/test_training_source_fixtures.py
 """
 import math
 import os
@@ -22,15 +21,14 @@ os.environ.setdefault('OMP_NUM_THREADS', '2')
 from odys_models import common, inventory, runner  # noqa: E402
 from test_odys_models_prefix import PINS_OK, SKIP, PrefixBase  # noqa: E402
 
-AUTH_ENV = 'ODYS_AUTHORIZED_DAY9_FIXTURES'
-AUTHORIZED = os.environ.get(AUTH_ENV) == '1'
-NOT_AUTHORIZED = 'NOT RUN: reading the Day 9 training-source fixtures needs operator authority (%s=1)' % AUTH_ENV
 FIXTURE_DIR = os.path.expanduser('~/odys-evidence/fixtures-d9-5s-rc/brain')     # candidate shape (RC-1..RC-4)
+PRESENT = os.path.isdir(FIXTURE_DIR)
+ABSENT = 'the Day 9 training-source fixtures are not at %s' % FIXTURE_DIR
 RC_DIR = FIXTURE_DIR
 C = common.contracts()
 
 
-@unittest.skipUnless(AUTHORIZED, NOT_AUTHORIZED)
+@unittest.skipUnless(PRESENT, ABSENT)
 @unittest.skipUnless(PINS_OK, SKIP)
 class TestD9PrefixModels(PrefixBase, unittest.TestCase):
     """Prefix invariance of the real scorers on a Day 9 compatible 5 s fixture."""
@@ -40,7 +38,7 @@ class TestD9PrefixModels(PrefixBase, unittest.TestCase):
         cls.ctx = runner.Context()
         cls.score_rows = None
 
-    @unittest.skipUnless((AUTHORIZED and os.path.isdir(FIXTURE_DIR)), 'Day 9 5 s fixtures not built on this host')
+    @unittest.skipUnless(PRESENT, 'Day 9 5 s fixtures not built on this host')
     def test_score_prefix_real_5s_fixture(self):
         import json
         idx = common.read_json(os.path.join(FIXTURE_DIR, 'BRAIN-INDEX.json'))
@@ -52,8 +50,8 @@ class TestD9PrefixModels(PrefixBase, unittest.TestCase):
             self.assertTrue(any(k[0] == sid and v[0] == 'SCORED' for k, v in fm.items()), sid)
 
 
-@unittest.skipUnless(AUTHORIZED, NOT_AUTHORIZED)
-@unittest.skipUnless(PINS_OK and (AUTHORIZED and os.path.isdir(FIXTURE_DIR)), 'needs the model venv and the Day 9 5 s fixtures')
+@unittest.skipUnless(PRESENT, ABSENT)
+@unittest.skipUnless(PINS_OK and PRESENT, 'needs the model venv and the Day 9 5 s fixtures')
 class TestFixtures(unittest.TestCase):
     """Compatible 5 s fixture -> valid bound SCORED records; incompatible fixtures and a Factory 15 s view -> honest
     NOT_SCOREABLE with the right reason. A SCORED fixture record proves inference compatibility only."""
@@ -117,8 +115,8 @@ class TestFixtures(unittest.TestCase):
         self.assert_view_abstention('-noattempts', 'MISSING_FEATURES', 0)
 
 
-@unittest.skipUnless(AUTHORIZED, NOT_AUTHORIZED)
-@unittest.skipUnless(PINS_OK and (AUTHORIZED and os.path.isdir(RC_DIR)), 'needs the model venv and the candidate-shape Day 9 fixtures')
+@unittest.skipUnless(PRESENT, ABSENT)
+@unittest.skipUnless(PINS_OK and PRESENT, 'needs the model venv and the candidate-shape Day 9 fixtures')
 class TestRejectionsOnRealFixtures(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

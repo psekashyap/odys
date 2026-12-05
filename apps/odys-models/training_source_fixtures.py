@@ -6,13 +6,13 @@ detection accuracy: the episodes are the frozen models' own training-source epis
 
   R=~/odys-work/b-models/raw-d9/DAY9-ML-RICH-V1-v0077-20261107T1950Z-RAW-INPUTS-20261107T2014Z
   # 1. fit the Day 9 window origin of the first N manifest episode keys (sorted; chosen without labels)
-  python3 -I -B apps/odys-models/d9_fixtures.py align --raw-root $R --first 4 --out ~/odys-work/b-models/d9-grid.json
+  python3 -I -B apps/odys-models/training_source_fixtures.py align --raw-root $R --first 4 --out ~/odys-work/b-models/d9-grid.json
   # 2. project them (plus the incompatible variants of the first key) to Brain-safe views + index + provenance
-  python3 -I -B apps/odys-models/d9_fixtures.py project --raw-root $R --grid ~/odys-work/b-models/d9-grid.json \\
+  python3 -I -B apps/odys-models/training_source_fixtures.py project --raw-root $R --grid ~/odys-work/b-models/d9-grid.json \\
       --tarball ~/odys-research-assets/DAY9-ML-RICH-V1-v0077-20261107T1950Z-RAW-INPUTS-20261107T2014Z.tar.gz \\
       --out ~/odys-evidence/fixtures-d9-5s/brain
   # 3. layered parity (model venv): features vs the Day 9 table, scores vs recorded scores
-  ~/odys-venvs/models/bin/python -I -B apps/odys-models/d9_fixtures.py parity --raw-root $R --grid ~/odys-work/b-models/d9-grid.json \\
+  ~/odys-venvs/models/bin/python -I -B apps/odys-models/training_source_fixtures.py parity --raw-root $R --grid ~/odys-work/b-models/d9-grid.json \\
       --index ~/odys-evidence/fixtures-d9-5s/brain/BRAIN-INDEX.json --out ~/odys-work/b-models/D9-FIXTURE-PARITY.full.json \\
       --redacted-out apps/odys-models/parity/D9-FIXTURE-PARITY.json
 
@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 os.environ.setdefault('OMP_NUM_THREADS', '2')
 
-from odys_models import common, d9parity, features, parity, projector  # noqa: E402
+from odys_models import common, fixture_parity, features, parity, projector  # noqa: E402
 
 FORBIDDEN = ('DERIVED.json', 'SUMMARY.json', '/run/')
 VARIANTS = (('', {}), ('-15s', {'thin_to_window_end': True}), ('-noattempts', {'drop_families': ('downstream_attempts_total',)}))
@@ -61,21 +61,21 @@ def verified_export(root, rel_dir, sm):
 
 
 def chosen_keys(root, first):
-    dirs = d9parity.manifest_dirs(os.path.join(root, 'RAW-INPUT-MANIFEST.tsv'))
+    dirs = fixture_parity.manifest_dirs(os.path.join(root, 'RAW-INPUT-MANIFEST.tsv'))
     return dirs, sorted(dirs)[:first]
 
 
 def cmd_align(a):
     dirs, keys = chosen_keys(a.raw_root, a.first)
     sm = sums(a.raw_root)
-    rows = d9parity.read_csv_rows(a.features_csv, keys, ['http_rps', 'inflight_max'])
+    rows = fixture_parity.read_csv_rows(a.features_csv, keys, ['http_rps', 'inflight_max'])
     out = {'schema': 'odys.models.d9-grid.v1', 'selection': 'first %d episode keys of RAW-INPUT-MANIFEST.tsv in sorted order (no label read)' % a.first,
            'features_csv_sha256': common.sha256_file(a.features_csv), 'episodes': {}}
     for k in keys:
         pe = verified_export(a.raw_root, dirs[k], sm)
-        x = d9parity.load_raw_x(pe)
+        x = fixture_parity.load_raw_x(pe)
         nwin = max(w for w, _ in rows[k]) + 1
-        fit = d9parity.align(x, rows[k], nwin)
+        fit = fixture_parity.align(x, rows[k], nwin)
         fit.update({'n_windows': nwin, 'export_dir': dirs[k], 'n_table_rows': len(rows[k]),
                     'n_services': len({s for _, s in rows[k]})})
         out['episodes'][k] = fit
@@ -141,9 +141,9 @@ def cmd_parity(a):
     ctx = runner.Context()
     names = list(dict.fromkeys(ctx.names + list(features.ROUTING)))
     keys = sorted(grid['episodes'])
-    rows = d9parity.read_csv_rows(a.features_csv, keys, names)
+    rows = fixture_parity.read_csv_rows(a.features_csv, keys, names)
     base = os.path.dirname(os.path.abspath(a.index))
-    res = {'schema': 'odys.models.d9-fixture-parity.v1', 'statement': d9parity.__doc__.split('\n\n')[0] + ' Aggregate output only.',
+    res = {'schema': 'odys.models.d9-fixture-parity.v1', 'statement': fixture_parity.__doc__.split('\n\n')[0] + ' Aggregate output only.',
            'scope': 'inference compatibility only, never detection accuracy (historical training-source episodes)',
            'features_csv_sha256': common.sha256_file(a.features_csv), 'grid_sha256': common.sha256_file(a.grid),
            'index_sha256': common.sha256_file(a.index), 'n_feature_columns': len(names), 'source_git_sha': ctx.git_sha,
@@ -159,18 +159,18 @@ def cmd_parity(a):
         pe = verified_export(a.raw_root, g['export_dir'], sm)
         csv_cells = {kk: dict(zip(names, v)) for kk, v in rows[k].items()}
         out = {'grid': {kk: g[kk] for kk in ('origin_s', 'n_windows', 'match', 'runner_up_match')}, 'n_table_rows': len(csv_cells)}
-        x = d9parity.load_raw_x(pe)
+        x = fixture_parity.load_raw_x(pe)
         svcs = sorted({s for _, s in csv_cells})
-        direct = d9parity.raw_direct(x, g['origin_s'], g['n_windows'], svcs, names)
+        direct = fixture_parity.raw_direct(x, g['origin_s'], g['n_windows'], svcs, names)
         del x
-        out['L2_raw_direct_vs_csv'] = d9parity.compare(direct, csv_cells, names)
+        out['L2_raw_direct_vs_csv'] = fixture_parity.compare(direct, csv_cells, names)
         view = brainview.View(path, ep)
         ft = features.FeatureTable(view, ctx.names)
-        vc, reasons = d9parity.view_cells(ft, names)
-        out['L3_view_vs_raw_direct'] = d9parity.compare(vc, direct, names, reasons)
-        out['L3_view_vs_csv'] = d9parity.compare(vc, csv_cells, names, reasons)
+        vc, reasons = fixture_parity.view_cells(ft, names)
+        out['L3_view_vs_raw_direct'] = fixture_parity.compare(vc, direct, names, reasons)
+        out['L3_view_vs_csv'] = fixture_parity.compare(vc, csv_cells, names, reasons)
         late = {kk: v for kk, v in vc.items() if kk[0] >= 8}
-        out['L3_view_vs_csv_windows_ge_8'] = d9parity.compare(late, {kk: v for kk, v in csv_cells.items() if kk[0] >= 8}, names, reasons)
+        out['L3_view_vs_csv_windows_ge_8'] = fixture_parity.compare(late, {kk: v for kk, v in csv_cells.items() if kk[0] >= 8}, names, reasons)
         # attribution diagnostic (never a fixture): the same projection with the two known differences removed
         diag = {}
         for dname, dk in () if a.shape == 'rc' else (('routing_slots_accepted', {'accept_routing_slots': True}), ('preroll_15s', {'preroll_s': 15.0}),
@@ -179,12 +179,12 @@ def cmd_parity(a):
             dview = brainview.View(None, ep, doc=ddoc)
             dview.scan_problems = []    # diagnostic only: r<n> call slots fail the Go label pattern by construction
             dft = features.FeatureTable(dview, ctx.names)
-            dvc, dre = d9parity.view_cells(dft, names)
-            diag[dname] = {'features_vs_csv': d9parity.compare(dvc, csv_cells, names, dre)}
+            dvc, dre = fixture_parity.view_cells(dft, names)
+            diag[dname] = {'features_vs_csv': fixture_parity.compare(dvc, csv_cells, names, dre)}
             dobs = runner.run_view(ctx, None, None, ep, 'REPLAY', view=dview, write=False)
             drec = dobs.pop('_records')
-            diag[dname]['scores_vs_linux_on_csv_rows'] = {sid: d9parity.compare_scores(d9parity.view_scores(drec, sid), d9parity.csv_scores(ctx, sid, rows[k], names), d9parity.stream_tolerance(sid))
-                                                          for sid in d9parity.SCORE_STREAMS if ctx.bundles[sid].ok}
+            diag[dname]['scores_vs_linux_on_csv_rows'] = {sid: fixture_parity.compare_scores(fixture_parity.view_scores(drec, sid), fixture_parity.csv_scores(ctx, sid, rows[k], names), fixture_parity.stream_tolerance(sid))
+                                                          for sid in fixture_parity.SCORE_STREAMS if ctx.bundles[sid].ok}
             del ddoc, dview, dft, drec
         if a.shape != 'rc':
             out['L3_L4_attribution_diagnostic'] = {'note': 'NOT fixtures: in-memory projections that (a) keep call_slot r<n> series the Go BrainView pattern drops and/or (b) keep 15 s of pre-window samples, to attribute every remaining difference', 'variants': diag}
@@ -193,21 +193,21 @@ def cmd_parity(a):
         recs = obs.pop('_records')
         out['streams'] = {sid: {'status_counts': st['status_counts'], 'reasons': st['reasons']} for sid, st in obs['streams'].items()}
         out['L4_scores'] = {}
-        for sid in d9parity.SCORE_STREAMS:
+        for sid in fixture_parity.SCORE_STREAMS:
             if not ctx.bundles[sid].ok:
                 out['L4_scores'][sid] = {'status': 'UNVERIFIED', 'reason': ctx.bundles[sid].reason}
                 continue
-            tol = d9parity.stream_tolerance(sid)
-            mine = d9parity.view_scores(recs, sid)
-            via_csv = d9parity.csv_scores(ctx, sid, rows[k], names)
-            ent = {'view_vs_linux_on_csv_rows': d9parity.compare_scores(mine, via_csv, tol)}
-            recd, rsha = d9parity.recorded_scores(ctx.specs[sid], k)
+            tol = fixture_parity.stream_tolerance(sid)
+            mine = fixture_parity.view_scores(recs, sid)
+            via_csv = fixture_parity.csv_scores(ctx, sid, rows[k], names)
+            ent = {'view_vs_linux_on_csv_rows': fixture_parity.compare_scores(mine, via_csv, tol)}
+            recd, rsha = fixture_parity.recorded_scores(ctx.specs[sid], k)
             if recd:
-                ent['csv_alone_vs_recorded_L1'] = d9parity.compare_scores(via_csv, recd, tol)
-                ent['view_vs_recorded_direct'] = d9parity.compare_scores(mine, recd, tol)
+                ent['csv_alone_vs_recorded_L1'] = fixture_parity.compare_scores(via_csv, recd, tol)
+                ent['view_vs_recorded_direct'] = fixture_parity.compare_scores(mine, recd, tol)
                 ent['recorded_scores_sha256'] = rsha
             if a.shape == 'rc':
-                ent['acceptance'] = d9parity.acceptance(ctx, sid, recs, recd or via_csv, 'recorded' if recd else 'linux_on_csv_rows',
+                ent['acceptance'] = fixture_parity.acceptance(ctx, sid, recs, recd or via_csv, 'recorded' if recd else 'linux_on_csv_rows',
                                                         e['brainview_sha256'], ep, idx_state(idx, e))
             else:
                 ent['view_vs_recorded_direct'] = 'NO_RECORDED_ROWS_FOR_THIS_EPISODE (chain only: Linux==Mac by golden parity)'

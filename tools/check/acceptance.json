@@ -131,7 +131,7 @@
   {"id": "demo-test-replay-compare", "timeout_s": 300, "commands": [{"unittest": "apps/odys-demo/test_replay_compare.py"}]},
   {"id": "demo-test-replay-campaign", "timeout_s": 300, "commands": [{"unittest": "apps/odys-demo/test_replay_campaign.py"}]},
   {"id": "demo-test-campaign-report", "timeout_s": 300, "commands": [{"unittest": "apps/odys-demo/test_campaign_report.py"}]},
-  {"id": "models-test-m5-parity-gate", "timeout_s": 300, "commands": [{"unittest": "apps/odys-models/tests/test_m5_parity_gate.py"}]},
+  {"id": "models-test-formula-parity-gate", "timeout_s": 300, "commands": [{"unittest": "apps/odys-models/tests/test_formula_parity_gate.py"}]},
   {"id": "demo-test-protected-paths", "timeout_s": 300, "commands": [{"unittest": "apps/odys-demo/test_protected_paths.py"}]},
   {"id": "demo-test-odys-status", "timeout_s": 300, "commands": [{"unittest": "apps/odys-demo/test_odys_status.py"}], "mutex": "campaign-process-names"},
   {"id": "demo-test-fault-catalog-release", "timeout_s": 300, "commands": [{"unittest": "apps/odys-demo/test_fault_catalog_release.py"}], "mutex": "campaign-process-names"},
