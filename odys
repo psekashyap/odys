@@ -116,8 +116,9 @@
 #                                  (ODYS_LIVE_OPERATIONS=NEWDIR odys demo: shown LIVE_NOT_VERIFIED, never in release mode)
 #   odys govern outcome --state DIR --decision FILE --config FILE --connector-state DIR --connector-config FILE
 #                       --stage-dir DIR --eval-dir DIR
-#                                  C1 live only: measure the executed action of one governed LIVE decision from its sealed
-#                                  stage, record the outcome once and write its evaluation on the evaluator plane
+#                                  live decisions only (operator connector): measure the executed action of one
+#                                  governed LIVE decision from its sealed stage, record the outcome once and write its
+#                                  evaluation on the evaluator plane
 #   odys learn export --state DIR --decisions DIR [--evaluations DIR] --out NEWDIR
 #   odys learn recommend --episodes DIR --out NEWFILE [--min-samples N]
 #                                  offline, evaluator side: content-addressed learning episodes of a governance state (every
@@ -414,7 +415,7 @@ case "$cmd" in
         shift
         take "govern operations" --state:in --out:new -- "$@"
         held "$PY" -I -B "$REPO/ops/factory/v2/governance.py" operations ${ARGS[@]+"${ARGS[@]}"} ;;
-      outcome)       # C1 live only: measure from a sealed stage, record once in the state, evaluate on the evaluator plane
+      outcome)       # live decisions only (operator connector): measure from a sealed stage, record once in the state, evaluate on the evaluator plane
         shift
         take "govern outcome" --state:in --decision:in --config:in --connector-state:in --connector-config:in --stage-dir:in --eval-dir:out -- "$@"
         no_hold      # it appends to a ledger: not stopped half-way, so not under the watchdog

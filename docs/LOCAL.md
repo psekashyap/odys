@@ -23,6 +23,33 @@ does not work yet.
 ./odys local down           # verify ownership, then delete the cluster
 ```
 
+To prepare the remediation connector's permissions on this cluster, give an ADOPTED remediation policy (`odys policy
+adopt`) and its pinned `content_sha256`:
+
+```bash
+./odys local rbac --policy ADOPTED.json --policy-sha256 SHA256
+```
+
+`rbac` applies exactly the least-privilege RBAC that the policy renders (`odys policy check --rbac-out` shows the same
+manifest) to the service account `odys-connector/odys-remediation-connector`. It refuses a policy that does not load
+under the pinned sha256, a cluster this tool does not own, an expired session, STOP, the namespace it reserves for that
+service account and a namespace that does not exist. Running it twice changes nothing. It then asks the cluster, as
+that service account, for every verb the policy grants (each must be allowed) and for a fixed set that must be denied
+(cluster-wide wildcards, `kube-system`, secrets, `pods/exec`, deletes, pod creation, role bindings); any difference
+reports `NOT_VERIFIED`, exit 2. The executor stays off and the mode stays OBSERVE.
+
+The defaults (4 CPUs, 8 GiB, 60 pods, 10 GiB free disk) suit a laptop and hold no scenario world. `status` and `run`
+state whether the smallest generated world fits in the caps after what the cluster itself takes (control plane,
+kube-system, storage and observability pods, node memory beyond requests, image disk; partly estimated). A profile that
+fits, for a host whose container runtime has at least 9 CPUs and 15 GiB:
+
+```bash
+./odys local up --cpus 9 --memory-gib 14 --max-pods 64 --min-free-disk-gib 20
+```
+
+With such a session `run` no longer lists `WORLD_SIZE`; the release, admission and calibration blockers still hold, and
+Factory admission measures the cluster and the host again before any episode.
+
 Every command takes `--json` and then prints exactly one JSON document on standard output, also when it refuses.
 
 | Exit status | Meaning |
@@ -83,11 +110,11 @@ kind cluster in this repository's checks.
 | No other kubeconfig | kind and kubectl run with `KUBECONFIG` set to `<local home>/kubeconfig`. `~/.kube/config` is neither read nor written, and your current context does not change. |
 | Ownership before any change | A cluster is created only when absent. An existing one is used or deleted only when the ledger of this tool recorded its `kube-system` UID, the live UID matches and the API server listens on loopback. Anything else is refused and left alone. |
 | Resource limits | CPU and memory are capped on the node container and read back; pods are capped in the kubelet; free disk and runtime capacity are checked before creation. |
-| One writer | `up`, `down` and the planning of `run` take an exclusive lock (`<local home>/LOCAL.lock`). A second writer is refused, not queued. Seeds have their own lock, shared with the Factory's seed code. |
-| STOP | While `<local home>/STOP` exists, `up` refuses. `down` still works: removing what ODYS owns is always allowed. |
+| One writer | `up`, `down`, `rbac` and the planning of `run` take an exclusive lock (`<local home>/LOCAL.lock`). A second writer is refused, not queued. Seeds have their own lock, shared with the Factory's seed code. |
+| STOP | While `<local home>/STOP` exists, `up` and `rbac` refuse and `run` reserves no seed. `down` still works: removing what ODYS owns is always allowed. |
 | Bounded execution | Every external command has a timeout. |
 | Verified cleanup | `down` refuses while an experiment namespace (`arena-ep-*`) exists, deletes the cluster, and then verifies that neither the cluster nor its containers remain. |
-| Observation only | The mode is OBSERVE and automatic application remediation is off. No option of `odys local` changes either. |
+| Observation only | The mode is OBSERVE and automatic application remediation is off. No option of `odys local` changes either; `rbac` grants permissions but never enables the executor. |
 | Audit | Every change is appended to a hash-chained ledger, `<local home>/infra/LAB-odys-local.events.jsonl`. |
 
 ### The local session record

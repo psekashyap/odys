@@ -22,19 +22,7 @@ logs/
 *.swp
 *.pid
 
-# Local environments
-.venv/
-__pycache__/
-.pytest_cache/
-
-# Node
-node_modules/
-dist/
-build/
-
 # Secrets / local configs
-.env
-.env.*
 *.env
 kubeconfig
 *.kubeconfig
@@ -66,9 +54,8 @@ terraform.rc
 # Local cloud/application credentials
 /credentials.json
 
-# Local Day8 offline build products
+# Local offline build products
 .offline-cache/
-artifacts/day8-b1-h27/bin/
 
 # Day 9 factory: evidence and live state never enter git (they keep their own SHA256SUMS custody)
 *.INSTALLED
@@ -99,10 +86,7 @@ id_ed25519*
 *.p12
 *.pfx
 *.jks
-*.pem
-*.key
 .ssh/
 .netrc
 gocache*/
 day9-ops/
-day9-live-roots/

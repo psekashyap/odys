@@ -293,7 +293,8 @@ are declared `UNAVAILABLE` by exact test id, with a reason, and are never counte
 The GitHub Actions workflow (`.github/workflows/odys-check.yml`) runs on pull requests to the integration branch
 `release/v0.1-rc1` and on pushes to it. It runs the same profile with the pinned model runtime installed, and a
 second job runs the Mission Control web unit tests, typecheck, lint and production build. It only reads the
-repository: it holds no secrets and deploys nothing. It has not yet run on GitHub.
+repository: it holds no secrets and deploys nothing. It first ran on GitHub on 2026-12-03 and runs on every pull
+request to that branch.
 
 Three levels of evidence are kept apart in this repository:
 

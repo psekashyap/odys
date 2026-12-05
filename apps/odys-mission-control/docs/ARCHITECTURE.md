@@ -103,7 +103,9 @@ Each crossing and its enforcement:
 | DQ v4 `dq.json` and eligibility | Verified format; parser implemented (`internal/science`) | Shape pinned against the real committed outputs in `arena/internal/factory/externaldq/testdata`. Shown as `SYNTHETIC` on exported synthetic bundles; no real instance has been exported. |
 | Q01 verdicts, CASE-RESULT, experiment truth, dataset manifest, world, guard ledger, CP6 archives | Verified formats; reader, parsers and exporter implemented (G2) | `SYNTHETIC` on exported synthetic bundles. `UNAVAILABLE (REQUIRES_SEALED_EVIDENCE)` on the G1 synthetic bundle, and for real data until an operator-approved export exists (B-1). |
 | arena-prometheus (Day 9 cluster) | Deployed, no ODYS live check | `LIVE_NOT_VERIFIED`. No values are shown. |
-| Models, inference, incidents, decisions, remediation, Brain scoring | No producer exists | `NOT_IMPLEMENTED` with a versioned contract (`api/schemas`). |
+| ODYS Brain records: sealed decisions and sequences, investigation traces, governance verdicts, SHADOW model streams, decision evaluations | Produced by ODYS (`apps/odys-brain`, `ops/factory/v2/governance.py`, the evaluator plane) and verified on load (`internal/odysrec`) | Served by the ODYS Replay and Evaluator panels when ODYS records are given; the matching capability cards are listed as "served by" those panels. |
+| Governed live operations (`odys.live-operation.v1`) | Produced by governance on the operator's live path, which stays closed | `LIVE_NOT_VERIFIED`, and refused in release mode. |
+| Incident clustering, human approvals, model health, drift, inference telemetry and logs, score distributions, model comparison | No producer exists | `NOT_IMPLEMENTED` with a versioned contract (`api/schemas`). |
 
 ## Derivations on the Brain plane
 
