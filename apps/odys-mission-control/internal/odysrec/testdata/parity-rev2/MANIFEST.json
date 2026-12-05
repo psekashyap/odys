@@ -1346,6 +1346,6 @@
    ]
   }
  ],
- "contracts_sha256": "62620c29c4345f96de57aa04a8546377b32e3a44b48d4aa97c55da1e78824849",
+ "contracts_sha256": "d7d276dc1ca48ee7525a62a0027a27df166d1e99b1d088146c87a44d4d0ca9d9",
  "note": "Python verdicts of contracts/odys_contracts.py over SYNTHETIC test records (gen_rev2.py)"
 }

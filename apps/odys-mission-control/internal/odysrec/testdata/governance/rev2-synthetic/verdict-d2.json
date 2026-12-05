@@ -22,7 +22,7 @@
  "incident_id": "inc-test-rev2-0001",
  "ledger": {
   "seq": 3,
-  "sha256": "949a88c9a6b9278576bd4d972d1bb701da3a02ae391c1ffe86abc6946bdcb3ed"
+  "sha256": "ac62e301d1074181389a9cd6b5237b71e891f05067e223ed021b45183ec01d97"
  },
  "mission_control": {
   "odys.policy.evaluation.v1": {

@@ -275,7 +275,6 @@
    "id": "brain-evaluation",
    "title": "Brain decisions and their independent evaluation: the evaluator (sequence, 5 s plane, seal before truth, post-seal leakage, executed actions, scorecards)",
    "timeout_s": 180,
-   "declared_skips": {"count": 2, "why": "two contracts tests read the six-stream inventory, a model artifact, and skip unless it is installed in the model root"},
    "commands": [
     {"unittest": "apps/odys-brain/tests/test_brain.py"},
     {"unittest": "apps/odys-brain/tests/test_brain_p1.py"},
