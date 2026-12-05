@@ -172,6 +172,8 @@
     {"unittest": "ops/factory/v2/tests/test_v2_core.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_record_integrity.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_local_env.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_f04_activation.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_f04_governance.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_local_seeds.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_capacity_bootstrap.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_release_builder.py"}
