@@ -472,11 +472,8 @@ def make_contract(contract_id, fam, act, service, slot, specs, tol_raw, tol, fre
         family_wise=dict(base['acceptance']['family_wise'], method='holm' if holm else 'bonferroni',
                          controlled=base['acceptance']['family_wise']['controlled'] if holm else
                          'Bonferroni over the m checks of one family: each check at design_alpha = family_wise.alpha / m'))
-    # I4 1.3: the adopted policy and the pre-injection measurement seal (both strictly before the freeze)
-    c['policy_adoption'] = {'policy_sha256': policy_sha(), 'status': 'ADOPTED',
-                            'proposal': {'id': 'V2-SC-1-r6-SYNTHETIC', 'sha256': hashlib.sha256(b'synthetic proposal').hexdigest()},
-                            'adoption_record': {'schema': 'odys.factory.v2.policy-adoption.v1', 'sha256': hashlib.sha256(b'synthetic adoption').hexdigest()},
-                            'decided_at': iso(base_at - 2000), 'decided_by': 'Synthetic Fixture Author'}
+    # I4 1.3: the pre-injection measurement seal (strictly before the freeze); no policy adoption record (Rule 4)
+    c.pop('policy_adoption', None)
     c['measurement_seal'] = {'sealed_at': iso(base_at - 4000), 'stage_sums_sha256': measurement_sums or hashlib.sha256(b'synthetic measurement').hexdigest(),
                              'stage_id': '%s.gate-a' % contract_id}
     c['v1_reference'] = {'governing': False, 'source': 'synthetic fixture: no V1 reference', 'labels': {}, 'envelope_rule': None}

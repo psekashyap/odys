@@ -159,9 +159,10 @@ def contract_rows(checks, indep, driver):
 
 
 # I4 rev 1.3 (REVIEW-STATISTICAL-GEN-A M-3 / M-6 / m-4): iface contract.validate (1.3) is applied unchanged, and the evaluator
-# restates the 1.3 rules independently (policy_adoption, measurement_seal, family_wise.method holm | bonferroni, rank_rule
-# bonferroni | holm_stepdown, one rank rule per holm_family); acceptance.tolerances.path is optional and outside the scientific
-# view (contract.scientific_sha256 from iface), so the record is bound by sha only.
+# restates the 1.3 rules independently (measurement_seal, family_wise.method holm | bonferroni, rank_rule bonferroni |
+# holm_stepdown, one rank rule per holm_family); acceptance.tolerances.path is optional and outside the scientific view
+# (contract.scientific_sha256 from iface), so the record is bound by sha only. No policy adoption is read (Rule 4: an operator
+# approval record): a pre-Rule-4 contract's policy_adoption is accepted whatever it states and ignored, as the Go binding does.
 RANK_RULES = ('bonferroni', 'holm_stepdown')
 FAMILY_WISE_METHODS = ('bonferroni', 'holm')
 
@@ -206,7 +207,7 @@ def contract_problems(c):
             probs.append('holm_family %s has %d checks but states m %s' % (g, len(members), sorted({str(m) for _, m in members})))
     freeze = _ts(c.get('freeze_at'))
     deriv = _ts(((c.get('lifecycle') or {}).get('derivation') or {}).get('at'))
-    pa, ms, status = c.get('policy_adoption'), c.get('measurement_seal'), c.get('status')
+    ms, status = c.get('measurement_seal'), c.get('status')
     why = []
     if ms is not None:
         if not isinstance(ms, dict) or not {'sealed_at', 'stage_sums_sha256'} <= set(ms) or not set(ms) <= {'sealed_at', 'stage_sums_sha256', 'stage_id', 'evidence_ids'}:
@@ -219,31 +220,9 @@ def contract_problems(c):
                 why.append('measurement_seal.sealed_at must be strictly before freeze_at')
             elif deriv is None or st.after(deriv):
                 why.append('measurement_seal.sealed_at must not follow lifecycle.derivation.at')
-    if pa is not None:
-        if not isinstance(pa, dict) or not {'policy_sha256', 'status', 'proposal'} <= set(pa) or \
-                not set(pa) <= {'policy_sha256', 'status', 'proposal', 'adoption_record', 'decided_at', 'decided_by'}:
-            why.append('policy_adoption must be {policy_sha256, status, proposal[, adoption_record, decided_at, decided_by]}')
-            pa = None
-        else:
-            prop = pa['proposal']
-            if pa['status'] not in ('PROPOSED', 'ADOPTED') or not _hexsha(pa['policy_sha256']) or not isinstance(prop, dict) or \
-                    set(prop) != {'id', 'sha256'} or not isinstance(prop.get('id'), str) or not prop['id'].strip() or not _hexsha(prop.get('sha256')):
-                why.append('policy_adoption: status PROPOSED | ADOPTED, policy_sha256 and proposal {id, sha256}')
-            if pa['policy_sha256'] != (acc.get('tolerances') or {}).get('policy_sha256'):
-                why.append('policy_adoption.policy_sha256 is not acceptance.tolerances.policy_sha256')
-            ar = pa.get('adoption_record')
-            if ar is not None and (not isinstance(ar, dict) or set(ar) != {'schema', 'sha256'} or not _hexsha(ar.get('sha256'))):
-                why.append('policy_adoption.adoption_record must be {schema, sha256}')
-    if status in ('FROZEN', 'ADMITTED'):
-        if pa is None or ms is None:
-            why.append('a %s contract carries policy_adoption and measurement_seal' % status)
-        elif pa.get('status') != 'ADOPTED' or pa.get('adoption_record') is None or _ts(pa.get('decided_at')) is None:
-            why.append('a %s contract carries an ADOPTED policy with its adoption_record and decided_at' % status)
-        elif freeze is None or not _ts(pa['decided_at']).before(freeze):
-            why.append('policy_adoption.decided_at must be strictly before freeze_at')
-    elif status == 'DRAFT' and pa is not None and pa.get('status') != 'PROPOSED':
-        why.append('a DRAFT contract carries a PROPOSED policy or none')
-    return probs + ['POLICY_ADOPTION: ' + w for w in why]
+    if status in ('FROZEN', 'ADMITTED') and ms is None:
+        why.append('a %s contract carries a measurement_seal' % status)
+    return probs + ['I4_SEAL: ' + w for w in why]
 
 
 def measurement_seal_problems(contract, measurement_stage):
