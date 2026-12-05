@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
-import { REPO, SERVERS, shotDir } from './env'
+import { C13_CATALOGUE_DIR, SERVERS, shotDir } from './env'
 
 // the genuine sealed catalogue is a private record: a public export does not carry it, and the evaluator then refuses it
-const SEALED_CATALOGUE = fs.existsSync(path.join(REPO, 'docs/day9/c13-sealing/CATALOGUE-v0016.json'))
+const SEALED_CATALOGUE = fs.existsSync(path.join(C13_CATALOGUE_DIR, 'CATALOGUE-v0016.json'))
 import { checkProvenance, checkValueFreePanels, cursorText, signIn } from './helpers'
 
 test.describe('Evaluator service', () => {

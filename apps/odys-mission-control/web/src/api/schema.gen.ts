@@ -2651,7 +2651,7 @@ export interface components {
             /** @constant */
             api_version: "odys.api.v1";
             /** @enum {unknown} */
-            state: "REPLAY";
+            state: "REPLAY" | "SYNTHETIC";
             source: components["schemas"]["Source"];
             data: components["schemas"]["ODYSReplayWorld"];
         } | components["schemas"]["EnvValueFree"];
