@@ -449,6 +449,24 @@ func hostileKubernetes(t *testing.T, blobs map[string]string) []brainview.RawKub
 			},
 		},
 	}
+	// The read before: revision 3 of another image, rolled out. Revision 4
+	// (the sentinel image) is then a rollout.
+	previousAnnotations := map[string]any{}
+	for k, v := range annotations {
+		previousAnnotations[k] = v
+	}
+	previousAnnotations["deployment.kubernetes.io/revision"] = "3"
+	previous := map[string]any{
+		"kind":     "Deployment",
+		"metadata": map[string]any{"name": frontService, "namespace": sentinelNamespace, "labels": labels, "annotations": previousAnnotations},
+		"spec": map[string]any{"replicas": 1, "template": map[string]any{"spec": map[string]any{
+			"containers": []any{map[string]any{"name": "arena-node", "image": "registry.invalid/arena-node@" + otherDigest}},
+		}}},
+		"status": map[string]any{
+			"readyReplicas": 1, "availableReplicas": 1, "updatedReplicas": 1, "unavailableReplicas": 0,
+			"conditions": []any{map[string]any{"type": "Progressing", "status": "True", "reason": "NewReplicaSetAvailable", "message": sentinelEventMsg}},
+		},
+	}
 	event := map[string]any{
 		"kind": "Event", "type": "Warning", "reason": "BackOff", "count": 5,
 		"message":        sentinelEventMsg + " " + sentinelFaultID + " " + depService,
@@ -476,7 +494,7 @@ func hostileKubernetes(t *testing.T, blobs map[string]string) []brainview.RawKub
 	}
 
 	return []brainview.RawKubernetesObject{
-		obj(at, pod), obj(at, deployment), obj(at, event), obj(at, hostileEvent),
+		obj(t0.Add(time.Minute), previous), obj(at, pod), obj(at, deployment), obj(at, event), obj(at, hostileEvent),
 		obj(at, configMap), obj(at, secret), obj(at, notOwned),
 	}
 }

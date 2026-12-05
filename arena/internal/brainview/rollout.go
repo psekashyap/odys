@@ -10,9 +10,16 @@ import (
 	"time"
 )
 
-// Rollout is one revision of one arena-owned Deployment as the Brain sees
-// it: the revision number, an opaque image id and when the rollout started
-// and finished.
+// Rollout is one change of revision of one arena-owned Deployment as the
+// Brain sees it: the new revision number, an opaque id of its image and when
+// the rollout started and finished.
+//
+// A rollout exists only where the reads show the Deployment's revision (its
+// deployment.kubernetes.io/revision annotation, the revision of its newest
+// ReplicaSet) change to one whose image differs from the revision read
+// before it. Pods becoming unavailable on an unchanged revision (a crash, an
+// eviction) is no rollout, nor is a revision first read with nothing before
+// it, nor a new revision of the same image (a restart).
 //
 // The image reference and digest never reach the view. ImageID is
 // HMAC-SHA256(salt, digest) truncated to 64 bits, keyed by a per-episode
@@ -28,9 +35,9 @@ type Rollout struct {
 	ImageID string `json:"image_id,omitempty"`
 	// Start is when the rollout to this revision began: the Progressing
 	// condition's update time when the Deployment reported
-	// NewReplicaSetCreated, else the first observation of the revision
-	// still rolling out. Empty when every observation already showed it
-	// complete (it began before anything was observed).
+	// NewReplicaSetCreated, else the first read of the revision still
+	// rolling out. Empty when every read of it already showed it complete
+	// (it began and finished between two reads).
 	Start *time.Time `json:"start,omitempty"`
 	// End is when the rollout finished: the Progressing condition's update
 	// time once the Deployment reported NewReplicaSetAvailable with every
@@ -50,21 +57,32 @@ const imageIDBytes = 8
 // one, else the whole reference; several containers are sorted first so the
 // id does not depend on container order. An empty salt or no image gives "".
 func ImageID(salt []byte, images []string) string {
-	if len(salt) == 0 || len(images) == 0 {
+	key := imageKey(images)
+	if len(salt) == 0 || key == "" {
 		return ""
 	}
+	m := hmac.New(sha256.New, salt)
+	m.Write([]byte(key))
+
+	return "img-" + hex.EncodeToString(m.Sum(nil)[:imageIDBytes])
+}
+
+// imageKey is the identity of the images of one pod template: each
+// reference's digest (else the whole reference), sorted, one per line. It
+// is compared inside the package only and never reaches a view.
+func imageKey(images []string) string {
 	keys := make([]string, 0, len(images))
 	for _, ref := range images {
 		if i := strings.LastIndex(ref, "@"); i >= 0 {
 			ref = ref[i+1:]
 		}
-		keys = append(keys, ref)
+		if ref != "" {
+			keys = append(keys, ref)
+		}
 	}
 	sort.Strings(keys)
-	m := hmac.New(sha256.New, salt)
-	m.Write([]byte(strings.Join(keys, "\n")))
 
-	return "img-" + hex.EncodeToString(m.Sum(nil)[:imageIDBytes])
+	return strings.Join(keys, "\n")
 }
 
 // rolloutObservation is what one Deployment read says about its revision.
@@ -72,7 +90,10 @@ type rolloutObservation struct {
 	workload string
 	revision int
 	imageID  string
-	at       time.Time
+	// image is the unsalted imageKey, to tell whether a revision changed
+	// the image when the view carries no image id.
+	image string
+	at    time.Time
 	// started is the NewReplicaSetCreated update time, when reported.
 	started *time.Time
 	// complete is true when every desired replica is updated and
@@ -81,13 +102,38 @@ type rolloutObservation struct {
 	finished *time.Time
 }
 
-// rollouts folds the Deployment observations into one Rollout per
-// (workload, revision), in canonical order.
+// rollouts folds the Deployment reads into one Rollout per change of
+// revision, in canonical order. Per workload the reads are taken in time
+// order; a read whose revision differs from the read before it, and whose
+// image differs from that revision's, starts a rollout to its revision. Every
+// read of that revision then adds to the rollout's timing.
 func rollouts(obs []rolloutObservation) []Rollout {
 	type key struct {
 		workload string
 		revision int
 	}
+	ordered := append([]rolloutObservation(nil), obs...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		a, b := ordered[i], ordered[j]
+		if a.workload != b.workload {
+			return a.workload < b.workload
+		}
+		if !a.at.Equal(b.at) {
+			return a.at.Before(b.at)
+		}
+
+		return a.revision < b.revision
+	})
+	changed := map[key]bool{}
+	var prev *rolloutObservation
+	for i := range ordered {
+		o := &ordered[i]
+		if prev != nil && prev.workload == o.workload && prev.revision != o.revision && o.image != "" && o.image != prev.image {
+			changed[key{o.workload, o.revision}] = true
+		}
+		prev = o
+	}
+
 	byKey := map[key]*Rollout{}
 	earlier := func(cur *time.Time, t time.Time) *time.Time {
 		if cur == nil || t.Before(*cur) {
@@ -96,8 +142,11 @@ func rollouts(obs []rolloutObservation) []Rollout {
 
 		return cur
 	}
-	for _, o := range obs {
+	for _, o := range ordered {
 		k := key{o.workload, o.revision}
+		if !changed[k] {
+			continue
+		}
 		r := byKey[k]
 		if r == nil {
 			r = &Rollout{Workload: o.workload, Revision: o.revision}

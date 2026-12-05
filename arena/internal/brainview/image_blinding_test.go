@@ -51,7 +51,7 @@ const otherDigest = "sha256:0be1f0be1f0be1f0be1f0be1f0be1f0be1f0be1f0be1f0be1f0b
 
 // A bad deploy and its undo: revision 1 (good image), revision 2 (the
 // sentinel image) rolling out then complete, revision 3 putting the good
-// image back. The view has the revisions, their timing and opaque ids;
+// image back. The view has the two rollouts, their timing and opaque ids;
 // never the image.
 func TestRolloutsCarryRevisionTimingAndOpaqueImageIDs(t *testing.T) {
 	good := "registry.invalid/arena-node@" + otherDigest
@@ -65,28 +65,28 @@ func TestRolloutsCarryRevisionTimingAndOpaqueImageIDs(t *testing.T) {
 	}
 	v, out := rolloutView(t, sentinelImageSalt, objs...)
 	rs := v.Kubernetes.Rollouts
-	if len(rs) != 3 {
-		t.Fatalf("rollouts %+v, want revisions 1, 2, 3", rs)
+	if len(rs) != 2 {
+		t.Fatalf("rollouts %+v, want revisions 2 and 3", rs)
 	}
 	for i, r := range rs {
-		if r.Workload != frontService || r.Revision != i+1 || !strings.HasPrefix(r.ImageID, "img-") || len(r.ImageID) != len("img-")+16 {
+		if r.Workload != frontService || r.Revision != i+2 || !strings.HasPrefix(r.ImageID, "img-") || len(r.ImageID) != len("img-")+16 {
 			t.Fatalf("rollout %d: %+v", i, r)
 		}
 	}
-	// Revision 1 was already complete when first read: no start, its end
-	// is the controller's completion time.
-	if rs[0].Start != nil || rs[0].End == nil || !rs[0].End.Equal(at(0)) {
-		t.Fatalf("revision 1 timing %+v", rs[0])
-	}
 	// Revision 2 started at the NewReplicaSetCreated update and ended at
 	// the NewReplicaSetAvailable update.
-	if rs[1].Start == nil || !rs[1].Start.Equal(at(2)) || rs[1].End == nil || !rs[1].End.Equal(at(5)) {
-		t.Fatalf("revision 2 timing %+v", rs[1])
+	if rs[0].Start == nil || !rs[0].Start.Equal(at(2)) || rs[0].End == nil || !rs[0].End.Equal(at(5)) {
+		t.Fatalf("revision 2 timing %+v", rs[0])
 	}
-	// The Brain can see that revision 2 changed the image and revision 3
-	// put the earlier one back, without seeing either image.
-	if rs[0].ImageID != rs[2].ImageID || rs[0].ImageID == rs[1].ImageID {
-		t.Fatalf("image ids %s %s %s: want 1 == 3 != 2", rs[0].ImageID, rs[1].ImageID, rs[2].ImageID)
+	// Revision 3 finished between two reads: no start, the controller's
+	// completion time as its end.
+	if rs[1].Start != nil || rs[1].End == nil || !rs[1].End.Equal(at(7)) {
+		t.Fatalf("revision 3 timing %+v", rs[1])
+	}
+	// The Brain can see that revision 3 changed the image again, without
+	// seeing either image.
+	if rs[0].ImageID == rs[1].ImageID || rs[1].ImageID != brainview.ImageID([]byte(sentinelImageSalt), []string{good}) {
+		t.Fatalf("image ids %s %s: want two different ids", rs[0].ImageID, rs[1].ImageID)
 	}
 	for _, leak := range []string{sentinelPinnedImage, "bad-image-sentinel", "registry.invalid", sentinelDigest[len("sha256:"):], otherDigest[len("sha256:"):], sentinelImageSalt} {
 		if strings.Contains(out, leak) {
@@ -96,17 +96,11 @@ func TestRolloutsCarryRevisionTimingAndOpaqueImageIDs(t *testing.T) {
 }
 
 // The id is per episode: one image under two episode salts has two ids; the
-// same salt gives the same id every time (any window, any read order).
+// same salt gives the same id every time (TestRolloutImageIDIsPerEpisode
+// checks it through the view).
 func TestImageIDIsStableInAnEpisodeAndDiffersAcrossEpisodes(t *testing.T) {
-	dep := func(m int) brainview.RawKubernetesObject {
-		at := t0.Add(time.Duration(m) * time.Minute)
-
-		return rolloutDeployment(t, at, 1, 2, 2, sentinelPinnedImage, "NewReplicaSetAvailable", at)
-	}
-	a1, _ := rolloutView(t, "episode-a-salt", dep(1))
-	a2, _ := rolloutView(t, "episode-a-salt", dep(7), dep(2))
-	b1, _ := rolloutView(t, "episode-b-salt", dep(1))
-	idA1, idA2, idB := a1.Kubernetes.Rollouts[0].ImageID, a2.Kubernetes.Rollouts[0].ImageID, b1.Kubernetes.Rollouts[0].ImageID
+	img := []string{sentinelPinnedImage}
+	idA1, idA2, idB := brainview.ImageID([]byte("episode-a-salt"), img), brainview.ImageID([]byte("episode-a-salt"), img), brainview.ImageID([]byte("episode-b-salt"), img)
 	if idA1 == "" || idA1 != idA2 {
 		t.Fatalf("one episode gave %q and %q for one image", idA1, idA2)
 	}
@@ -134,7 +128,7 @@ func TestImageIDNeverRevealsTheImage(t *testing.T) {
 	if got := brainview.ImageID(nil, []string{sentinelPinnedImage}); got != "" {
 		t.Fatalf("unsalted id %q", got)
 	}
-	v, _ := rolloutView(t, "", rolloutDeployment(t, t0.Add(time.Minute), 1, 2, 2, sentinelPinnedImage, "NewReplicaSetAvailable", t0))
+	v, _ := rolloutView(t, "", badDeploy(t)...)
 	if r := v.Kubernetes.Rollouts; len(r) != 1 || r[0].ImageID != "" {
 		t.Fatalf("rollouts without a salt %+v", r)
 	}
@@ -142,9 +136,20 @@ func TestImageIDNeverRevealsTheImage(t *testing.T) {
 
 // A hand-built view with an image name in the id field does not serialize.
 func TestImageIDFieldRefusesAnythingButAnOpaqueID(t *testing.T) {
-	v, _ := rolloutView(t, sentinelImageSalt, rolloutDeployment(t, t0.Add(time.Minute), 1, 2, 2, sentinelPinnedImage, "NewReplicaSetAvailable", t0))
+	v, _ := rolloutView(t, sentinelImageSalt, badDeploy(t)...)
 	v.Kubernetes.Rollouts[0].ImageID = sentinelPinnedImage
 	if _, err := brainview.Marshal(v); err == nil {
 		t.Fatal("an image reference serialized as an image id")
+	}
+}
+
+// badDeploy is the reads of one rollout from the good image to the sentinel
+// image.
+func badDeploy(t *testing.T) []brainview.RawKubernetesObject {
+	t.Helper()
+
+	return []brainview.RawKubernetesObject{
+		rolloutDeployment(t, t0.Add(time.Minute), 1, 2, 2, "registry.invalid/arena-node@"+otherDigest, "NewReplicaSetAvailable", t0),
+		rolloutDeployment(t, t0.Add(3*time.Minute), 2, 2, 2, sentinelPinnedImage, "NewReplicaSetAvailable", t0.Add(2*time.Minute)),
 	}
 }

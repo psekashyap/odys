@@ -345,8 +345,9 @@ func projectDeployment(raw []byte, at time.Time, salt []byte) (DeploymentStatus,
 	return out, rolloutOf(d, out, at, progressedAt, salt), true
 }
 
-// rolloutOf is what one Deployment read says about its revision's rollout;
-// nil when the revision is unknown.
+// rolloutOf is what one Deployment read says about its revision; nil when
+// the revision is unknown. Whether the revision is a rollout at all is
+// decided across reads (rollouts).
 func rolloutOf(d k8sDeployment, s DeploymentStatus, at time.Time, progressedAt *time.Time, salt []byte) *rolloutObservation {
 	if s.Revision == nil {
 		return nil
@@ -357,7 +358,7 @@ func rolloutOf(d k8sDeployment, s DeploymentStatus, at time.Time, progressedAt *
 			images = append(images, c.Image)
 		}
 	}
-	r := &rolloutObservation{workload: s.Workload, revision: *s.Revision, imageID: ImageID(salt, images), at: at}
+	r := &rolloutObservation{workload: s.Workload, revision: *s.Revision, imageID: ImageID(salt, images), image: imageKey(images), at: at}
 	if s.ProgressingReason == "NewReplicaSetCreated" {
 		r.started = progressedAt
 	}

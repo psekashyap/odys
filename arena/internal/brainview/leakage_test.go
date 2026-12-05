@@ -42,7 +42,7 @@ func TestHostileSentinelValuesNeverReachBrainView(t *testing.T) {
 	}
 
 	// The projection still kept the legitimate symptoms.
-	if len(v.Logs) != 5 || len(v.Traces) != 6 || len(v.Kubernetes.Pods) != 1 || len(v.Kubernetes.Deployments) != 1 || len(v.Kubernetes.Events) != 2 {
+	if len(v.Logs) != 5 || len(v.Traces) != 6 || len(v.Kubernetes.Pods) != 1 || len(v.Kubernetes.Deployments) != 2 || len(v.Kubernetes.Events) != 2 {
 		t.Fatalf("unexpected projection sizes: logs=%d traces=%d pods=%d deployments=%d events=%d",
 			len(v.Logs), len(v.Traces), len(v.Kubernetes.Pods), len(v.Kubernetes.Deployments), len(v.Kubernetes.Events))
 	}
