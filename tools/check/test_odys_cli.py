@@ -162,6 +162,35 @@ class Cli(unittest.TestCase):
                     self.assertIn('odys-local', out)
         self.assertEqual([c for c in self.shim_calls() if not c.startswith('docker info')], [], 'no other cluster name reaches kind or kubectl')
 
+    def test_local_run_execute_takes_only_its_own_options(self):
+        """`odys local run S` plans; `odys local run S --execute` (or `--all --execute`) is the explicit request for the bounded
+        local execution through the Factory's own runner (local_env.execute -> cli.py factory --local-home -> run_family) on the
+        store the wrapper uses. Its options go only with --execute, an opt-in only as an operator name, never a seed; a hold
+        stops it; the Factory topology of `up` only with its runtime image."""
+        for args in (['local', 'run', 'F01', '--provider-opt-in', 'op'], ['local', 'run', 'F01', '--kubectl', '/usr/bin/true'],
+                     ['local', 'run', 'F01', '--modcache', '/tmp'], ['local', 'run', 'F01', '--execute', '--provider-opt-in', 'Not A Name'],
+                     ['local', 'run', 'F01', '--execute', '--seed', '5'], ['local', 'run', 'F01', '--execute', '--reuse-seed'],
+                     ['local', 'run', '--execute'], ['local', 'run', 'F01', '--all', '--execute'], ['local', 'run', 'F01', '--factory'],
+                     ['local', 'run', 'F01', '--execute', '--kubectl', 'kubectl'], ['local', 'up', '--topology', 'three'],
+                     ['local', 'up', '--topology', 'factory'], ['local', 'up', '--runtime-image', 'sha256:' + 'a' * 64],
+                     ['local', 'up', '--topology', 'factory', '--runtime-image', 'latest']):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+        for args in (['local', 'run', 'F01', '--execute', '--json'], ['local', 'run', '--all', '--execute', '--json']):
+            rc, out = self.odys(*args)
+            self.assertEqual(rc, 2, out)
+            self.assertIn('no local cluster session', json.loads(out)['reason'])
+        rc, out = self.odys('local', 'run', 'F02', '--execute')
+        self.assertEqual(rc, 2, out)
+        self.assertIn('not offered on the local profile: F02 (PRE_INJECTION_GATE)', out)
+        self.assertEqual(self.shim_calls(), [], 'a refused run starts nothing')
+        hold = os.path.join(self.d, 'HOLD')
+        open(hold, 'w').close()
+        rc, out = self.odys('local', 'run', 'F01', '--execute', env=dict(self.env, HOLD_FILES=hold))
+        self.assertEqual(rc, 9, out)
+        self.assertFalse(os.path.exists(self.env['ODYS_LOCAL_HOME']), 'nothing is written under a hold')
+
     def test_local_rbac_applies_only_a_pinned_adopted_policy_and_takes_only_its_own_options(self):
         """`local rbac` binds the executor's least-privilege RBAC to the owned local cluster; a policy that does not bind is
         refused before anything is called, and nothing names another cluster or context."""
@@ -243,12 +272,19 @@ class Cli(unittest.TestCase):
             self.assertIn('odys: one entry point to the existing ODYS commands.', out)
         self.assertEqual(self.shim_calls(), [])
 
-    def test_no_command_of_odys_can_pass_authorize_to_the_factory(self):
-        """The only Factory invocations in the entry point are check, catalog, the plan-only campaign and report, and what
-        reaches each of them from the caller is an exact list that holds no --authorize."""
+    def test_only_the_explicit_owned_local_execute_route_can_lead_to_a_factory_authorization(self):
+        """Narrower than the blanket rule it replaces ("no command of odys can pass --authorize to the Factory"), and still
+        behavioural: odys itself never spells --authorize, and the one route that may lead to a Factory authorization is
+        `odys local run <S>|--all --execute` -> odys_local.py run --execute -> local_env.execute, which adds --authorize to its
+        own fixed Factory argv only after its checks. Held here: (1) no default command can authorize, (2) that route is the only
+        new one, (4) no Factory option is forwarded. (3) external, replaced and unowned clusters, (5) STOP, holds, expired
+        sessions and writer conflicts, (6) missing release, policy or capacity authority and (7) the revalidation at every launch
+        boundary are held by test_local_run_execute_takes_only_its_own_options here and by test_v2_local_env (LocalFactory,
+        PublicExecute)."""
         with open(ODYS) as f:
             src = f.read()
         body = src.split('set -euo pipefail', 1)[1]
+        # the Factory invocations of the entry point itself are unchanged: check, catalog, the plan-only campaign and report
         lines = sorted(x.strip() for x in body.splitlines() if '"${FACTORY[@]}"' in x)
         self.assertEqual(lines, sorted([
             'exec "${FACTORY[@]}" check ;;',
@@ -258,14 +294,43 @@ class Cli(unittest.TestCase):
         self.assertIn('    take scenarios --verify-source -- "$@"\n    exec "${FACTORY[@]}" catalog', body)
         self.assertIn('      take "report --factory" --campaign:in -- "$@"\n      no_hold\n      exec "${FACTORY[@]}" report', body)
         self.assertEqual(body.count('opts+=('), 3, 'plan passes on --accept-balloon-risk, --provider-opt-in NAME and the pinned Brain plane, nothing else')
+        # (1) odys never spells --authorize, and no command takes it
         self.assertNotIn('--authorize "', body)
         self.assertNotIn('--authorize:', body)
         self.assertNotIn(' --authorize ', body.replace('(--au is\n    # --authorize)', ''))
+        for args in (['plan', 'F01', '--authorize'], ['local', 'run', 'F01', '--authorize'], ['local', 'run', 'F01', '--execute', '--authorize'],
+                     ['local', 'run', '--all', '--execute', '--authorize'], ['local', 'up', '--authorize'], ['report', '--factory', '--authorize'],
+                     ['local', 'run', 'F01', '--au'], ['local', 'run', 'F01', '--exec'], ['local', 'run', 'F01', '--execute=yes']):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'apps', 'odys-demo', 'odys_local.py'), 'run', 'F01', '--authorize', '--json'],
+                           capture_output=True, text=True, env=self.env)
+        self.assertEqual(p.returncode, 64, 'the tool behind it takes no --authorize either: ' + p.stdout + p.stderr)
+        # (2) --execute is taken by one command only, and that command reaches only odys_local.py run
+        self.assertEqual([x.strip() for x in body.splitlines() if '--execute' in x and x.strip().startswith('take ')],
+                         ['take "local run" --all --seed:val --reuse-seed --execute --provider-opt-in:val --kubectl:val --modcache:val --json -- "$@"'])
+        with open(os.path.join(REPO, 'ops', 'factory', 'v2', 'local_env.py')) as f:
+            le_src = f.read()
+        self.assertEqual(le_src.count("'--authorize'"), 1, 'local_env spells --authorize once, in the fixed argv of execute')
+        self.assertIn("(['--authorize'] if authorize else [])", le_src)
+        with open(os.path.join(REPO, 'apps', 'odys-demo', 'odys_local.py')) as f:
+            demo = f.read()
+        self.assertNotIn("'--authorize'", demo)
+        self.assertEqual(demo.count('authorize=True'), 1, 'odys_local asks for an authorized run in one place: --execute')
+        # (4) nothing of the Factory's own is forwarded through --execute
+        for extra in (['--max-attempts', '3'], ['--accept-balloon-risk'], ['--store', self.d], ['--local-home', self.d],
+                      ['--invocation-dir', self.d], ['--local-name', 'odys-local-2'], ['--family', 'F03'], ['--include-verified'], ['--brain-plane-5s', 'on'],
+                      ['--only', 'F03'], ['--suite', 'full-spectrum'], ['--factory'], ['--', '--authorize']):
+            with self.subTest(' '.join(extra)):
+                rc, out = self.odys('local', 'run', 'F01', '--execute', *extra)
+                self.assertEqual(rc, 64, out)
         named = [x for x in body.splitlines() if 'live_campaign.py' in x]
         self.assertTrue(named and all('die "' in x for x in named), 'the campaign driver is named for the operator in a refusal, never run')
         self.assertNotIn('live_scenario.sh', body)
         self.assertNotIn('ops/factory/v2/operator/', body, 'no human-only script is run or wrapped')
         self.assertIn('unset HOLD_DOCKER_ANCESTOR', body, 'the hold wrapper never stops Docker containers on behalf of this entry point')
+        self.assertEqual(self.shim_calls(), [])
 
     def test_status_and_offline_doctor_work_without_a_store(self):
         rc, out = self.odys('status', '--json')

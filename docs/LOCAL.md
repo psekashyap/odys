@@ -169,7 +169,7 @@ seed stream; an earlier observation that "a later process was offered a seed tha
 that contract at work, and no seed ran twice because of it.
 
 **What `run` records today.** With a local cluster, `run` reserves a seed per scenario, writes a sealed plan record
-under `<local home>/plans/`, and then, because no scenario can be executed yet, releases every seed for re-use. The
+under `<local home>/plans/`, and then, because it is a plan only, releases every seed for re-use. The
 plan record has `status: BLOCKED` and `executed: false`, and carries:
 
 - per scenario: the seed as a number and as text (seeds exceed 2^53, which some JSON readers round), its origin, key,
@@ -239,33 +239,79 @@ services), which is a change to the executor and therefore a release change. Not
 any world on a laptop, and results from a reduced local world would not be comparable to the lab's records without
 their own validation.
 
-## What does not work yet: `local run`
+## Executing scenarios: `local run --execute`
 
-Executing a scenario means generating a world, injecting a fault under the guard, capturing telemetry, sealing the
-episode and evaluating it. That is the Factory's chain, and on a public checkout it cannot start. `./odys local run`
-therefore executes nothing: it plans as far as it can ([Seeds](#seeds)), prints the blockers of each scenario and
-exits 5. It never contacts the cluster, consumes no seed, and never writes a record that could be read as an
-execution: the plan record says `BLOCKED` and `executed: false`, and the ledger gets a `RUN_REFUSED` entry.
+`./odys local run <SCENARIO>` (or `--all`) plans and starts nothing ([Seeds](#seeds)): it prints what stands in the way of
+each scenario and exits 5, and its plan record says `BLOCKED` and `executed: false`.
 
-| Blocker | What is in the way | What would resolve it |
+`./odys local run <SCENARIO> --execute` (or `--all --execute`) is your explicit request for a bounded execution. It needs
+the Factory-topology local cluster and an operator store (`ODYS_FACTORY_STORE`) that holds the owner's release
+authorization and adopted safety policy:
+
+```bash
+./odys local down
+./odys local up --topology factory --runtime-image sha256:<ID>   # the Factory's pinned three-node kind configuration
+./odys local run F01 --execute --kubectl /usr/local/bin/kubectl --modcache ~/factory-work/gomod-build
+./odys local run --all --execute                                 # every offered scenario, one after the other
+```
+
+Each scenario the local profile offers (F01, F03, F05; F07 to F09 only with `--provider-opt-in YOURNAME`) is one Factory
+episode, run by the Factory's own runner (`factory_cli.run_family`) in a child process, one at a time
+(`ops/factory/v2/local_env.py` `execute`):
+
+- Before each episode: no STOP latch (local home or store), no host hold (`HOLD_FILES`, or `~/odys-work/completion/LIVE-HOLD`
+  and `<store>/STOP`), the session in force and unchanged, the Factory topology, caps that hold the smallest world, and
+  the local writer lock held for the whole run.
+- In the child: the owned cluster named by the session is verified again (`factory_cli.local_lab_context`: the recorded
+  cluster UID, loopback, three nodes, the runtime image on each, KUBECONFIG of the local home), then the release
+  authorization and the adopted policy of the store, the capacity admission, the seed reservation, the guard, STOP and
+  the verified cleanup, exactly as on a Factory lab.
+- Each child gets an invocation directory that `execute` creates (`<store>/factory/<UTC>[-N]`, new, empty, mode 0700) and
+  that the child claims once (`INVOCATION.json`). A result is read only from the `RESULT.json` of a directory its own
+  child claimed: only `VALID_EPISODE` with `CLEAN` cleanup is a success. A child that ends without a record is a refusal
+  only if it exited 3 before the runner GO; after the runner GO its cleanup is unknown and the run reports it as unsafe.
+- The first episode that is not a success, an unclean cleanup, a STOP, a hold or a signal ends the run. Ctrl-C, SIGTERM
+  and SIGHUP reach the running episode, which finishes its guard and cleanup; it is waited for and never killed.
+- Exit 0 complete (every requested scenario ran VALID and CLEAN), 2 refused, 3 an episode failed, 4 incomplete (`--all`
+  ran what is offered and names every requested scenario it did not offer, with its gate), 130 interrupted.
+
+`--execute` runs Factory experiments only. It enables no remediation (LIVE_CLOSED is unchanged), an external or replaced
+cluster is refused, and no option of the Factory itself is passed on. It has been verified offline only: the tests run
+the Factory's own authorization, policy, capacity and lab-authority checks without doubles and replace only the episode
+runner and the cluster. It has not yet run on a real system.
+
+### What the operator prepares once
+
+None of this is done for you yet; each step is an existing public command or a decision only the owner takes.
+
+1. The runtime image: `python3 -I -B ops/factory/v2/cli.py setup image-build --gomod <module cache>`, then
+   `./odys local up --topology factory --runtime-image sha256:<ID>`.
+2. The store: `python3 -I -B ops/factory/v2/cli.py store init --operator <you> <store>`, and
+   `export ODYS_FACTORY_STORE=<store>`.
+3. The executor release: a candidate built by the release check from a committed revision (`release candidate`), its
+   binaries under `~/factory-release/<release id>/bin`, and the candidate file copied byte-identical to
+   `<store>/releases/CANDIDATE.json`. No public command stages the binaries yet.
+4. The release authorization (owner's decision): `release lab-authorize ... --i-am-the-human-operator <candidate>`
+   writes `<store>/approved/LAB-RELEASE-<id>-*.json`. The operator scripts of the private release are not part of a
+   public checkout; the public command is the one above.
+5. The safety policy (owner's decision): `store propose-policy --environment <env> --mem-total-gib <N> <store>`, then
+   `store adopt-policy --candidate <candidate> --go approved/<GO>.json <store>` with the owner's GO placed read-only.
+6. The first launch (owner's decision): `cd ops/factory && python3 -B -m v2.host_capacity bootstrap --store <store>
+   --policy <adopted policy> --operator <you> --services-max <N> --i-state "<the exact statement its --help prints>"`. The record
+   admits one launch. Later launches are admitted by the capacity calibration that a `VALID_EPISODE` with `CLEAN`
+   cleanup and a guard that did not abort records; until one has, `--all --execute` stops after the first episode.
+
+| Blocker (shown by the plan) | What is in the way | What resolves it |
 |---|---|---|
-| `RELEASE_BUILD` | The local profile builds and stages no executor release. | A release built by the release check (`tools/day9/release/portable-check.sh`) from a committed revision: it verifies the Go modules against `arena/go.sum` and runs the published Python checks. It has not yet been run in the pinned image on this tree. Then a local profile that stages that release. |
-| `LOCAL_ADMISSION` | The Factory starts an episode only under a human lab scope, a release authorization and an adopted safety policy. The local session is deliberately none of these. | A reviewed admission path for the local profile that keeps the guard, STOP, the limits and verified cleanup, and that an external cluster cannot use. |
-| `CAPACITY_CALIBRATION` | A new store has no capacity calibration, and only a completed valid episode writes one. | The Factory route accepts an explicit first-world record (`python3 -m v2.host_capacity bootstrap`, every floor still measured). The local profile writes none. |
-| `WORLD_SIZE` | The smallest world exceeds the default local limits (above). | A smaller size regime, or a larger host. |
+| `RELEASE_BUILD` | The Factory runs the executor release that the store's release authorization names. | The owner's release authorization in the store; the Factory checks it before each episode. |
+| `LOCAL_ADMISSION` | The Factory starts an episode on the local profile only on the Factory-topology cluster that odys created. | `odys local up --topology factory --runtime-image sha256:<ID>`; the plan drops this blocker for such a session. |
+| `CAPACITY_CALIBRATION` | A new store has no capacity calibration, and only a completed valid episode writes one. | The explicit first-world record (`python3 -m v2.host_capacity bootstrap`, every floor still measured), for one launch. |
+| `WORLD_SIZE` | The smallest world exceeds the default local limits (above). | The execution caps of the Factory topology, or a larger host. |
 
-The planner itself has no objection to F01, F03 and F05 on a release built from this repository: it offers them, and
-it accepts the public commit as the release source. This is tested against the planner
-(`ops/factory/v2/tests/test_v2_local_env.py`).
-
-Scenario-specific blockers (an adoption record for the latency and lock scenarios, the faulty image for
-bad-deployment scenarios, provider actuators that are implemented but not qualified, a release binding for the
-versioned compounds) are listed per scenario in [SCENARIOS.md](SCENARIOS.md) and by
-`./odys local run --all --json`.
-
-The release check and the release verification are frozen by object id (`tools/integration/frozen-paths.txt`).
-Changing them is a release change with its own review, so the local run path is not something an ordinary change can
-add.
+Scenario-specific gates (an adoption record for the latency and lock scenarios, the faulty image for bad-deployment
+scenarios, provider actuators that are implemented but not qualified, a release binding for the versioned compounds)
+are listed per scenario in [SCENARIOS.md](SCENARIOS.md), by `./odys local run --all --json`, and by `--all --execute`,
+which names every scenario it does not offer.
 
 ## Verification still to do
 

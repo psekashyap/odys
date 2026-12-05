@@ -4,6 +4,7 @@
     odys local status [--cost-rates FILE] [--json]
     odys local run <SCENARIO> [--seed N [--reuse-seed]] [--json]
     odys local run --all [--json]
+    odys local run <SCENARIO>|--all --execute --store DIR [--provider-opt-in NAME] [--kubectl PATH] [--modcache DIR] [--json]
     odys local down [--json]
     odys local rbac --policy FILE --policy-sha256 SHA256 [--json]
 
@@ -13,9 +14,15 @@ instead of asking. It never reads or changes ~/.kube/config, and it never touche
 ODYS_LOCAL_CLUSTER may name a second one: odys-local-<suffix>.
 
 `run` plans the scenarios as far as this checkout can go. With a local cluster it gives each scenario a seed (its own
-next one, or the one named with --seed), records the plan, and then stops: no scenario can be executed from this
-checkout yet, so it lists the blockers, releases the seeds and exits 5 without starting anything
-(ops/factory/v2/local_env.py, local_seeds.py; docs/LOCAL.md).
+next one, or the one named with --seed), records the plan, and then stops: it lists what stands in the way, releases the
+seeds and exits 5 without starting anything (ops/factory/v2/local_env.py, local_seeds.py; docs/LOCAL.md).
+
+`run --execute` is the explicit request for a bounded execution on the Factory-topology local cluster that odys created:
+each scenario the local profile offers runs as one Factory episode through the Factory's own runner, one at a time
+(local_env.execute: a child `cli.py factory --local-home ... run --family S --authorize`, where --authorize is added by
+local_env after its checks and is never an option of this tool). The Factory admits every episode itself (release
+authorization and adopted policy in the store, capacity, guard, STOP, verified cleanup); the result of each is read from
+its own RESULT.json. Exit 0 complete | 2 refused | 3 an episode failed | 130 interrupted.
 
 `rbac` gives the remediation connector's executor exactly the permissions of an ADOPTED remediation policy on the local
 cluster, and nothing more (ops/factory/v2/connector/policy.py rbac_manifest): it refuses a policy that does not load under
@@ -62,11 +69,18 @@ def parser():
         u.add_argument('--' + k, type=int)
     u.add_argument('--ttl-hours', type=int, default=local_env.SESSION_TTL_H)
     u.add_argument('--no-observability', action='store_true')
+    u.add_argument('--topology', choices=('local', 'factory'), default='local')
+    u.add_argument('--runtime-image')
     r = sub.add_parser('run', allow_abbrev=False)
     r.add_argument('scenario', nargs='?')
     r.add_argument('--all', action='store_true')
     r.add_argument('--seed')
     r.add_argument('--reuse-seed', action='store_true')
+    r.add_argument('--execute', action='store_true')
+    r.add_argument('--store')
+    r.add_argument('--provider-opt-in')
+    r.add_argument('--kubectl')
+    r.add_argument('--modcache')
     rb = sub.add_parser('rbac', allow_abbrev=False)
     rb.add_argument('--policy', required=True)
     rb.add_argument('--policy-sha256', required=True)
@@ -117,6 +131,18 @@ def _human(cmd, out):
         bad = [c for c in out['checks'] if c['result'] != c['expect']]
         lines += ['  FAIL        can-i %s: %s, expected %s' % (' '.join(c['argv'][2:]), c['result'], c['expect']) for c in bad]
         lines.append('  checks      %d of %d as expected (granted verbs allowed, others denied)' % (len(out['checks']) - len(bad), len(out['checks'])))
+    elif cmd == 'run' and out.get('runner'):
+        lines.append('%s: %s through the Factory (%s), store %s%s' % (
+            out['status'], 'bounded local execution' if out['authorize'] else 'plan only', out['runner'], out['store'],
+            ' (%s)' % out['reason'] if out['reason'] else ''))
+        for r in out['results']:
+            lines.append('  %-7s %-11s %-22s cleanup %-10s exit %s  %s' % (r['scenario'], r['outcome'], r['result'] or '-', r['cleanup'] or '-',
+                                                                         r['exit'], r['record'] or r['reason']))
+        for s in out['not_launched']:
+            lines.append('  %-7s NOT LAUNCHED' % s)
+        for x in out['not_offered']:
+            lines.append('  %-7s NOT OFFERED on the local profile: %s' % (x['scenario'], ', '.join(x['gates'])))
+        lines += ['  %s' % out['note'], '  remediation: %s' % out['remediation']]
     elif cmd == 'run':
         lines.append('PLAN ONLY, NO EPISODE EXECUTED. BLOCKED: %s.' % out['reason'])
         for r in out['scenarios']:
@@ -156,6 +182,12 @@ def _cost_lines(c):
     return lines
 
 
+# the exit of `run --execute`, from what the Factory children did (local_env.execute)
+EXECUTE_EXIT = {'COMPLETE': local_env.EXIT_OK, 'PLANNED': local_env.EXIT_OK, 'REFUSED': local_env.EXIT_REFUSED, 'FAILED': 3,
+                'INCOMPLETE': 4,          # every offered episode succeeded; requested scenarios stay blocked (named, with gates)
+                'INTERRUPTED': 130}
+
+
 def main(argv=None):
     as_json = '--json' in (sys.argv[1:] if argv is None else argv)
 
@@ -177,8 +209,14 @@ def main(argv=None):
     name = os.environ.get('ODYS_LOCAL_CLUSTER') or local_env.DEFAULT_NAME
     try:
         if a.cmd == 'up':
+            if (a.topology == 'factory') != bool(a.runtime_image):
+                return refuse('up: --topology factory goes with --runtime-image sha256:<ID> (the runtime image it will run), and only with it', 64)
+            if a.runtime_image and not local_env.DIGEST_RE.match(a.runtime_image):
+                return refuse('up: --runtime-image is an image ID, sha256:<64 hex> (got %r)' % a.runtime_image, 64)
             out = local_env.up(home, name, {'cpus': a.cpus, 'memory_gib': a.memory_gib, 'max_pods': a.max_pods,
-                                            'min_free_disk_gib': a.min_free_disk_gib}, a.ttl_hours, not a.no_observability)
+                                            'min_free_disk_gib': a.min_free_disk_gib}, a.ttl_hours, not a.no_observability,
+                               topology=local_env.TOPOLOGY_FACTORY if a.topology == 'factory' else local_env.TOPOLOGY_LOCAL,
+                               runtime_image_digest=a.runtime_image)
             code = local_env.EXIT_OK if out['status'] == 'UP' else local_env.EXIT_REFUSED
         elif a.cmd == 'status':
             try:
@@ -187,7 +225,22 @@ def main(argv=None):
                 return refuse(str(e), local_env.EXIT_REFUSED)
             out, code = local_env.status(home, name), local_env.EXIT_OK
             out['cost'] = cost_estimate.assess(out, rates, time.time())
+        elif a.cmd == 'run' and a.execute:
+            if bool(a.scenario) == bool(a.all) or a.seed is not None or a.reuse_seed or not a.store:
+                return refuse('run --execute needs one scenario or --all, and --store DIR; it takes no seed (the Factory\'s planner reserves one)', 64)
+            tools = None
+            if a.kubectl or a.modcache:
+                from v2 import factory_cli
+                try:
+                    tools = factory_cli.tool_paths(a.kubectl, a.modcache)
+                except factory_cli.FactoryRefused as e:
+                    return refuse(str(e), 64)
+            out = local_env.execute(home, a.store, local_env.scenario_ids() if a.all else [a.scenario], name, authorize=True,
+                                    provider_opt_in=a.provider_opt_in, tools=tools, suite=a.all)
+            code = EXECUTE_EXIT[out['status']]
         elif a.cmd == 'run':
+            if a.store or a.provider_opt_in or a.kubectl or a.modcache:
+                return refuse('run: --store, --provider-opt-in, --kubectl and --modcache go with --execute', 64)
             if bool(a.scenario) == bool(a.all):
                 return refuse('run needs one scenario or --all (scenarios: %s)' % ', '.join(local_env.scenario_ids()), 64)
             try:
