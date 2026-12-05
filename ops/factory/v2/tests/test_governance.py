@@ -52,6 +52,21 @@ def rd(path):
         return f.read()
 
 
+def fit_bundle(d):
+    """Keep the example's explanation.bundle true to a decision derived from it: the confidence, the scores it names and the
+    rollout evidence of a selected rollback (for the workload it targets)."""
+    b = d['explanation'].get('bundle')
+    if b is None:
+        return d
+    c = b['confidence']
+    c['contributions'] = [x for x in c['contributions'] if x['score_sha256'] in [None] + d['inputs']['score_sha256s']]
+    c.update(value=d['confidence']['value'], evidence_part=d['confidence']['value'])
+    act = gv.selected_action(d)
+    if act and act['kind'] == 'rollback':
+        b['deploy_risk']['workload'] = gv.target_service(act['target'])
+    return d
+
+
 def mk(kind='restart', target='deployment/svc-001', incident='inc-1', did='dec-0001', decided_at=None, services=1, pods=1,
        mode='SHADOW', outcome='RECOMMEND', params=None):
     """A contract-valid sealed decision derived from the contracts example (no trace binding is checked without a trace)."""
@@ -69,7 +84,7 @@ def mk(kind='restart', target='deployment/svc-001', incident='inc-1', did='dec-0
         d['candidate_actions'] = []
         d['outcome'] = {'kind': outcome, 'selected_action_id': None,
                         'refusal_reason': None if outcome == 'NO_ACTION_NEEDED' else 'insufficient'}
-    return oc.seal(d)
+    return oc.seal(fit_bundle(d))
 
 
 def widen_policy_limits(case):
@@ -238,6 +253,51 @@ class Rules(Base):
         mc = v['mission_control']
         self.assertEqual(set(mc['odys.policy.evaluation.v1']), {'decision_id', 'policy_id', 'rules', 'blast_radius_budget'})
         self.assertEqual([b['scope'] for b in mc['odys.safety.budget.v1']], ['blast_radius.services', 'blast_radius.pods'])
+
+
+class RolloutEvidence(Base):
+    """ROLLOUT_EVIDENCE: a rollback is refused without the decision's own rollout evidence for its workload."""
+
+    def rollback(self, change=None, target='deployment/svc-001'):
+        d = mk(kind='rollback', target=target)
+        if change is not None:
+            d = {k: v for k, v in copy.deepcopy(d).items() if k != 'seal'}
+            change(d['explanation'])
+            d = oc.seal(d)
+        return self.gov().evaluate(d)
+
+    def test_a_rollback_with_rollout_evidence_passes_the_gate(self):
+        v = self.rollback()
+        r = next(x for x in v['rules'] if x['rule'] == 'ROLLOUT_EVIDENCE')
+        self.assertEqual((r['result'], r['values']['deploy_risk'], r['values']['workload']), ('PASS', 'MEDIUM', 'svc-001'))
+        self.assertEqual([x['rule'] for x in v['refusals']], ['APPROVAL_REQUIRED'])   # the tier and approval flow are unchanged
+
+    def test_a_rollback_without_a_bundle_is_refused_and_nobody_is_asked(self):
+        v = self.rollback(lambda e: e.pop('bundle'))
+        self.assertIn('no explanation.bundle', self.refused(v, 'ROLLOUT_EVIDENCE')['detail'])
+        self.assertIsNone(v.get('approval_request'))
+
+    def test_a_rollback_without_a_preceding_rollout_is_refused(self):
+        def none(e):
+            e['bundle']['deploy_risk'].update(level='NONE', score=0.0, evidence_ids=[], reason='no rollout observed')
+            e['bundle']['gates'][2].update(result='FAIL', reason='a rollback needs rollout evidence')
+        d = mk(kind='rollback')
+        d = {k: v for k, v in copy.deepcopy(d).items() if k != 'seal'}
+        none(d['explanation'])
+        # a Brain never selects a rollback past a failed ROLLOUT gate; such a record is refused as a contract violation
+        self.assertTrue(oc.problems(oc.seal(d)))
+        v = self.rollback(lambda e: e['bundle']['deploy_risk'].update(level='LOW', score=0.2))
+        self.assertIn('deploy risk LOW', self.refused(v, 'ROLLOUT_EVIDENCE')['detail'])
+
+    def test_rollout_evidence_for_another_workload_does_not_count(self):
+        v = self.rollback(lambda e: e['bundle']['deploy_risk'].update(workload='svc-009'))
+        self.assertIn('for workload svc-009', self.refused(v, 'ROLLOUT_EVIDENCE')['detail'])
+
+    def test_other_actions_need_no_rollout_evidence(self):
+        v = self.gov().evaluate(mk(kind='restart'))
+        r = next(x for x in v['rules'] if x['rule'] == 'ROLLOUT_EVIDENCE')
+        self.assertEqual(r['result'], 'NOT_APPLICABLE')
+        self.assertEqual(v['result'], 'ALLOWED')
 
 
 class Modes(Base):

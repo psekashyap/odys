@@ -11,6 +11,8 @@ Governance is the stateful layer between a sealed decision and a brain-request.v
   DECISION_TTL        now - decided_at <= global.decision_ttl_s, decided_at not beyond global.clock_skew_s;
   ACTION_ALLOWED      the selected action is in the policy;
   TARGET_RESOLVABLE   the action maps onto a valid brain-request.v1 in the world namespace (connector schemas.validate_request);
+  ROLLOUT_EVIDENCE    a rollout-type action (rollback) needs the decision's own rollout evidence for the workload it targets:
+                      explanation.bundle deploy risk HIGH or MEDIUM and its ROLLOUT gate PASS (no bundle: refused);
   ACTION_DEDUP        no ALLOWED action with the same incident, kind and target within the action's (or global) dedup_window_s;
   TOKEN_BUCKET_ACTION one token from the action's token_bucket, refilled deterministically from the injected clock;
   TOKEN_BUCKET_GLOBAL one token from global.token_bucket;
@@ -208,6 +210,27 @@ def request_decision_id(decision):
     """The connector decision_id for an odys.decision.v2 (connector ID_RE: 8..128 chars of [A-Za-z0-9_.:-])."""
     s = re.sub(r'[^A-Za-z0-9_.:-]', '-', 'gov:' + str(decision.get('decision_id')))[:128]
     return s if len(s) >= 8 else s + '-' * (8 - len(s))
+
+
+ROLLOUT_ACTIONS = ('rollback',)   # rollout-type remediation: refused without the decision's deploy-risk evidence
+
+
+def rollout_evidence(decision, target):
+    """(ok, detail, values) of ROLLOUT_EVIDENCE for a rollout-type action on target."""
+    b = (decision.get('explanation') or {}).get('bundle')
+    if not isinstance(b, dict):
+        return False, 'a rollback needs rollout evidence: the decision carries no explanation.bundle deploy risk', \
+            {'deploy_risk': None, 'workload': None, 'rollout_gate': None}
+    r = b.get('deploy_risk') or {}
+    g = next((x for x in b.get('gates') or [] if isinstance(x, dict) and x.get('gate') == 'ROLLOUT'), {})
+    vals = {'deploy_risk': r.get('level'), 'workload': r.get('workload'), 'revision': r.get('revision'),
+            'image_id': r.get('image_id'), 'rollout_at': r.get('rollout_at'), 'rollout_gate': g.get('result')}
+    if r.get('level') not in ('HIGH', 'MEDIUM') or g.get('result') != 'PASS':
+        return False, 'a rollback needs rollout evidence: deploy risk %s, rollout gate %s (%s)' % (
+            r.get('level'), g.get('result'), r.get('reason')), vals
+    if r.get('workload') != target_service(target):
+        return False, 'the rollout evidence is for workload %s, the rollback targets %s' % (r.get('workload'), target), vals
+    return True, '', vals
 
 
 def target_service(target):
@@ -576,7 +599,7 @@ class Governor:
         if sequence_problems is not None:
             rule('SEQUENCE_VALID', not sequence_problems, 'the decision sequence does not verify (chain, seals, cutoffs): %s'
                  % '; '.join(sequence_problems[:5]), problems=list(sequence_problems)[:20])
-        later = ('ACTION_ALLOWED', 'TARGET_RESOLVABLE', 'ACTION_DEDUP', 'TOKEN_BUCKET_ACTION', 'TOKEN_BUCKET_GLOBAL', 'BLAST_RADIUS',
+        later = ('ACTION_ALLOWED', 'TARGET_RESOLVABLE', 'ROLLOUT_EVIDENCE', 'ACTION_DEDUP', 'TOKEN_BUCKET_ACTION', 'TOKEN_BUCKET_GLOBAL', 'BLAST_RADIUS',
                  'COOLDOWN', 'COOLDOWN_GLOBAL') + (('SERVICE_BUDGET',) if 'service_budget' in self.cfg else ()) + ('APPROVAL_REQUIRED',)
         act = selected_action(decision)
         if act is None:
@@ -617,6 +640,11 @@ class Governor:
             if req['target'] is None else schemas.validate_request(req)
         rule('TARGET_RESOLVABLE', not rp, 'the action does not map onto a valid brain-request.v1: %s' % '; '.join(rp[:5]),
              target=target, problems=rp[:10])
+        if kind in ROLLOUT_ACTIONS:
+            ok, detail, vals = rollout_evidence(decision, target)
+            rule('ROLLOUT_EVIDENCE', ok, detail, **vals)
+        else:
+            na('ROLLOUT_EVIDENCE', '%s is not a rollout-type action' % kind)
         dup = [a for a in self.allowed if a['incident_id'] == decision['incident']['incident_id'] and a['kind'] == kind
                and a['target'] == target and now - a['ts'] < win]
         rule('ACTION_DEDUP', not dup, 'duplicate action: %s on %s for incident %s was already allowed by decision %s %.0f s ago '

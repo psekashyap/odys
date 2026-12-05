@@ -116,7 +116,7 @@ def build_sequence(specs, episode='example-episode', incident='inc-example-0001'
                                      'reasons': [{'text': 'reassessed at the next cutoff', 'evidence_ids': ['ev-1']}] if changed else []}}
         t = _trace_for(did, i, cut, view_sha)
         d['investigation'].update(trace_id=t['trace_id'], trace_sha256=t['seal']['content_sha256'])
-        d = oc.seal(d)
+        d = oc.seal(tg.fit_bundle(d))
         decs.append(d)
         trs.append(t)
         prev = d
@@ -424,7 +424,7 @@ class Integrity(Base):
             v = g.evaluate(EXAMPLE, TRACE)
         self.assertNotIn('disposition', v)
         self.assertEqual([r['rule'] for r in v['rules']], ['CONTRACT_VALID', 'POLICY_VALID', 'MODE_ALLOWED', 'DECISION_TTL',
-                                                          'ACTION_ALLOWED', 'TARGET_RESOLVABLE', 'ACTION_DEDUP',
+                                                          'ACTION_ALLOWED', 'TARGET_RESOLVABLE', 'ROLLOUT_EVIDENCE', 'ACTION_DEDUP',
                                                           'TOKEN_BUCKET_ACTION', 'TOKEN_BUCKET_GLOBAL', 'BLAST_RADIUS', 'COOLDOWN',
                                                           'COOLDOWN_GLOBAL', 'APPROVAL_REQUIRED'])
 
