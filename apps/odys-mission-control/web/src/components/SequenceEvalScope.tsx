@@ -1,8 +1,8 @@
 // Release 1 (H1 decision 8): the exported sequence verdict is the evaluator version recorded in the export
-// (DECISION-EVAL-SEQ-5S-1, or v1 when the record names none). The release's sequence evaluator, DECISION-EVAL-SEQ-2, is
-// not part of a release-1 export, so the panel must not let the recorded verdict read as the SEQ-2 outcome.
+// (DECISION-EVAL-SEQ-5S-1, or v1 when the record names none). The release's sequence evaluator, decision_eval-1, is
+// not part of a release-1 export, so the panel must not let the recorded verdict read as the decision_eval outcome.
 // Evaluator origin only (the Brain origin never receives a sequence verdict).
-export const RELEASE_SEQUENCE_EVALUATOR = 'DECISION-EVAL-SEQ-2'
+export const RELEASE_SEQUENCE_EVALUATOR = 'decision_eval-1'
 
 export function sequenceEvalVersion(version?: string | null): string {
   return version || 'DECISION-EVAL-SEQ-v1'

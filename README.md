@@ -90,7 +90,7 @@ part.
 | Model streams | `apps/odys-models/` | six frozen anomaly models scored in SHADOW mode, or an explicit abstention |
 | Brain | `apps/odys-brain/` | detection, competing hypotheses, bounded read-only investigation, sealed decisions |
 | Governance | `ops/factory/v2/governance.py`, `ops/factory/v2/connector/` | policy verdicts on proposed actions |
-| Evaluator | `ops/factory/v2/` (`brain_scorecard.py`, `decision_eval*.py`, `tools/episode_science.py`) | judges detection, diagnosis, action and recovery against the truth |
+| Evaluator | `ops/factory/v2/` (`decision_eval*.py`, `post_seal_leakage.py`, `tools/episode_science.py`) | judges detection, diagnosis, action and recovery against the truth |
 | Mission Control | `apps/odys-mission-control/` (Go, React) | two read-only servers and a web interface; every response carries a data-state label |
 | Contracts | `contracts/` | JSON Schemas and seal rules for features, scores, decisions and traces |
 

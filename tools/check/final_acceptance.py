@@ -17,7 +17,7 @@ A step that was not started is NOT RUN. None of the three is ever counted as pas
 
   python3 -I -B tools/check/final_acceptance.py --out DIR [--prune] [--skip check,suites] LEDGER.jsonl [LEDGER.jsonl ...]
 
---prune removes the bulky parts of each replay after its comparison (evidence, run, eval-seq2, eval-seq2-2); REPLAY.json,
+--prune removes the bulky parts of each replay after its comparison (evidence, run); REPLAY.json,
 REPLAY-COMPARISON.json and the logs stay. Exit 0 only when every step that ran succeeded and none is NOT RUN.
 """
 import argparse
@@ -31,7 +31,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 SCHEMA = 'odys.check.final-acceptance.v1'
-BULKY = ('evidence', 'run', 'eval-seq2', 'eval-seq2-2')
+BULKY = ('evidence', 'run')
 
 
 def launches(ledger):
