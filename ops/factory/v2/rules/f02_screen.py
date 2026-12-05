@@ -7,16 +7,20 @@ factor, stays under the guard's internal-rate ceiling:
     B x A x stress < ceiling_rps
     B       median guard internal_http_rps of the RUNNING ticks in [t_inject - 120 s, t_inject - 15 s] of THIS episode,
             measured by the executor immediately before it injects (arena-gate factory-run, the pre-injection gate);
-    A       max(a_floor 6.43, the largest amplification measured by an earlier F02 episode of the same build on the same
-            cluster), raise-only;
+    A       max(a_floor 6.43, the largest amplification recorded for an earlier F02 episode of the same build on the same
+            cluster), raise-only. A = 6.43 floor until a measured value exists: nothing records one yet (see below);
     stress  1.25 (the registered floor; never lowered);
     ceiling the compiled guard internal ceiling (300 rps), never raised.
 
 Why this keeps the rule's intent without a record or an approval: B already comes from the episode's own baseline, so the
 only parameter that needed evidence is A. Instead of an operator-adopted bootstrap lane (5 lane episodes at the V1 floor,
-then a human lift), A starts at the V1 floor, the largest amplification ever sealed (6.43), and is raised automatically
-by what this build measures on this cluster (amplification(), cached per build and cluster under the store). A higher
-measured value only tightens the screen; nothing lowers A. A breaching guard tick is not handled here: the guard aborts the
+then a human lift), A is the V1 floor, the largest amplification ever sealed (6.43), until a measured value exists for
+this build on this cluster (amplification(), cached per build and cluster under the store; a higher value only tightens
+the screen, nothing lowers A).
+
+Not wired yet (the missing measurement): no step measures a finished F02 episode's amplification, the guard ledger's
+peak internal_http_rps while the fault is applied over the episode's pre-injection baseline B, and calls record() with
+it. record() has no production caller, so A = 6.43 for every build and cluster today. A breaching guard tick is not handled here: the guard aborts the
 episode and the cleanup runs, as for every family.
 
 The executor does the decision (it refuses the injection, the episode ends TRAFFIC_ADMISSION_REFUSED with no fault). The

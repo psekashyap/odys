@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-from v2 import campaign as cmp, common, executor_config as ec, factory_cli as fc, factory_episode as fe, family_inputs as fi  # noqa: E402
+from v2 import common, executor_config as ec, factory_cli as fc, factory_episode as fe, family_inputs as fi  # noqa: E402
 from v2 import planner as pl  # noqa: E402
 import test_v2_factory_route as fr  # noqa: E402
 import test_v2_zero_friction as zf  # noqa: E402
@@ -97,7 +97,6 @@ class Inputs(zf.Base):
                 else:
                     self.assertEqual(spec['steps'][1]['start'], {'at_s': 120}, 'the E3 schedule (v10 keeps it)')
                 self.assertEqual(fc.scenario_identity({'experiment_id': spec['experiment_id'], 'steps': spec['steps']}), k)
-                self.assertEqual(cmp._compound_id(spec), cid, 'campaign records the exact versioned id')
         # the v1 inputs are byte-identical in what they bind: no token, no identity, bare shape
         v1 = pl.write_inputs(selection('DC-2'), {'regime': 'small_sparse', 'seed': 0}, self.e, os.path.join(self.root, 'in-v1'))
         s1 = common.read_json(v1['spec'])

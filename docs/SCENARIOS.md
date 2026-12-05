@@ -41,8 +41,10 @@ offline tests, with the episode runner and the cluster replaced, each scenario r
 | QW-1v2 | Kafka consumer slowdown, then pod crash | F07 then F01 | Kafka | the provider image, pre-pulled | `IMPLEMENTED_NOT_TESTED` |
 
 - **The pre-injection gate (F02, DC-1v2).** Rule F02-MTA-1: the executor measures the episode's own healthy baseline B
-  immediately before it injects and refuses unless B x A x 1.25 < 300 rps. A starts at 6.43, the largest amplification
-  ever sealed, and only rises with what this build measured on this cluster (`ops/factory/v2/rules/f02_screen.py`).
+  immediately before it injects and refuses unless B x A x 1.25 < 300 rps. A is 6.43, the largest amplification ever
+  sealed, until a measured value exists for this build on this cluster (`ops/factory/v2/rules/f02_screen.py`). Nothing
+  measures one yet: the post-episode measurement (the guard's peak internal request rate during the fault over B) is
+  not wired, so A stays at 6.43.
 - **The faulty image (F06, IC-1).** Built offline from `arena/Dockerfile.bad-deploy-v1`, loaded on every node and
   verified against this build, its runtime image, the cluster's nodes and its kube-system UID before the episode
   (`ops/factory/v2/world_images.py`, `f06_image_verify.py`).

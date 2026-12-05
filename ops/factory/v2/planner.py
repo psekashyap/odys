@@ -1370,10 +1370,13 @@ def f02_route(store_root=None):
 
 
 def f02_gate(store_root, cluster_uid, build_id=None):
-    """The pre-injection gate document the next F02 / DC-1 v2 episode of this build on this cluster carries."""
+    """The pre-injection gate document the next F02 / DC-1 v2 episode of this build on this cluster carries. Refused without
+    a store: A is read from <store>/f02-screen, never from a directory relative to the working directory."""
+    if not store_root:
+        raise PlannerRefused('the F02 pre-injection gate needs the operator store (its f02-screen amplification cache)')
     if build_id is None:
         build_id = (installed_build() or {}).get('build_id') or 'unbuilt'
-    return f02_screen.gate(store_root or '', build_id, cluster_uid or 'unknown')
+    return f02_screen.gate(store_root, build_id, cluster_uid or 'unknown')
 
 
 def offer_problem(family, store_root=None, lab_identity=None, _member=False):

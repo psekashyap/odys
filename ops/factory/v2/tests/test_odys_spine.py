@@ -624,6 +624,24 @@ class F02Screen(Tmp):
             json.dump(dict(rec, amplification=1000.0), f)                  # an edited record does not verify its stamp
         self.assertEqual(f02_screen.amplification(store, 'b1', 'uid-1'), 6.43)
 
+    def test_the_planner_gate_needs_a_store_and_never_writes_a_cwd_relative_cache(self):
+        cwd = os.getcwd()
+        os.chdir(self.d)
+        self.addCleanup(os.chdir, cwd)
+        for empty in (None, ''):
+            with self.assertRaises(planner.PlannerRefused):
+                planner.f02_gate(empty, 'uid-1', 'b1')
+        self.assertEqual(os.listdir(self.d), [], 'nothing written in the working directory')
+        self.assertEqual(planner.f02_gate(os.path.join(self.d, 'store'), 'uid-1', 'b1')['amplification'], 6.43)
+
+    def test_the_docs_say_a_stays_at_the_floor_until_a_measurement_is_wired(self):
+        """record() has no production caller: nothing measures an F02 episode's amplification yet, so A is the 6.43 floor
+        for every build and cluster. The docstring and the docs must say so, not that A rises."""
+        for path in (f02_screen.__file__, os.path.join(REPO, 'docs', 'SCENARIOS.md'), os.path.join(REPO, 'docs', 'SAFETY.md')):
+            text = ' '.join(open(path).read().split())
+            self.assertNotIn('only rises with what this build measured', text, path)
+            self.assertIn('until a measured value exists', text, path)
+
     def test_the_gate_document_is_staged_and_admitted_without_any_record_of_a_person(self):
         store = os.path.join(self.d, 'store')
         doc = f02_screen.gate(store, 'b1', 'uid-1')
