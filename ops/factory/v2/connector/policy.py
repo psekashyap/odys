@@ -134,8 +134,8 @@ def _action_problems(name, a):
     ev = a.get('required_evidence')
     if not isinstance(ev, list) or not set(ev) <= set(EVIDENCE):
         p.append('required_evidence must be a list of %s' % list(EVIDENCE))
-    elif name != 'escalate' and 'namespace_owned' not in ev:
-        p.append('every cluster action requires namespace_owned evidence')
+    elif name != 'escalate' and not {'namespace_owned', 'effect_observed'} <= set(ev):
+        p.append('every cluster action requires effect_observed and namespace_owned evidence')
     b = a.get('bounds')
     if 'bounds' in lim:
         p += [x.split('.', 1)[1] for x in _limit_problems(name + '.bounds', b, lim['bounds'])]

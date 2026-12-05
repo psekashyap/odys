@@ -10,8 +10,11 @@ Every cluster op (ported from arena/internal/remediation, which this replaces):
   - acts only in an ODYS world namespace (arena-*, policy.WORLD_NS_RE) that exists, is not being deleted and carries both
     ownership labels, read live right before the action (policy.ownership_problems; remediation/kubectl.go KubectlExecutor.Run);
   - is preceded by a durable, write-once PRE-INTERVENTION.json in the intervention audit and followed by its
-    INTERVENTION-OUTCOME.json bound to it by sha256; an audit that cannot be written refuses the action (InterventionAudit;
-    arena-gate intervention_audit.go and remediation/audit.go).
+    INTERVENTION-OUTCOME.json bound to it by sha256 (InterventionAudit; arena-gate intervention_audit.go and
+    remediation/audit.go). A pre record that fails, or takes more than AUDIT_WRITE_TIMEOUT_S, refuses the action; STOP seen
+    after the pre record and before the action gives NO_ACTION (interrupted); the outcome record is always attempted after the
+    action, under the same bound, and its failure is recorded without failing the answer. A pre record without its outcome
+    is an intervention whose result is unknown (InterventionAudit.result).
 KubectlRemediationExecutor is the only cluster writer: explicit --context, a fixed verb allowlist, every token re-validated, a
 per-op timeout, never a retry, and only the kubectl and kubeconfig bytes pinned by sha256 in the connector config (read_pinned)
 on the request's own target (target_problem). It runs only as its own service account: the kubeconfig carries one bounded-lifetime
@@ -28,6 +31,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import threading
 import time
 
 from .. import common
@@ -38,6 +42,28 @@ KUBECTL_VERBS = {'rollout_restart': ('rollout', 'restart'), 'scale': ('scale',),
 ANN_KEY_RE = re.compile(r'[a-z0-9.-]{1,63}/[a-z0-9-]{1,63}')
 PRE_INTERVENTION, INTERVENTION_OUTCOME = 'PRE-INTERVENTION.json', 'INTERVENTION-OUTCOME.json'
 PRE_SCHEMA, OUTCOME_SCHEMA = 'odys.pre-intervention.v1', 'odys.intervention-outcome.v1'
+AUDIT_WRITE_TIMEOUT_S = 10          # = arena-gate: a record not durable within 10 s counts as unwritable
+NO_RECORD, RESULT_UNKNOWN = 'NO_RECORD', 'RESULT_UNKNOWN'
+
+
+def _bounded(fn, timeout_s):
+    """fn() on a daemon thread, waited for at most timeout_s: its value, its exception, or TimeoutError. A write that
+    overruns finishes (or fails) on its own; the caller has already refused or recorded it."""
+    box = {}
+
+    def run():
+        try:
+            box['v'] = fn()
+        except BaseException as e:  # noqa: BLE001 - handed to the caller
+            box['e'] = e
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(timeout_s)
+    if t.is_alive():
+        raise TimeoutError('not durable within %ss' % timeout_s)
+    if 'e' in box:
+        raise box['e']
+    return box['v']
 AUDIT_UNWRITABLE = 'INTERVENTION_AUDIT_UNWRITABLE'
 
 
@@ -112,17 +138,34 @@ class InterventionAudit:
             raise ExecutorRefused('decision id is not a path element')
         return os.path.join(self.root, name)
 
-    def before(self, decision_id, record):
+    def before(self, decision_id, record, timeout_s=None):
+        """The pre-intervention record, durable before the action: any error or a write slower than timeout_s refuses."""
         d = self._dir(decision_id)
-        try:
+
+        def write():
             os.mkdir(d, 0o700)  # one directory per decision, never shared or reused
             return self._write(d, PRE_INTERVENTION, dict(record, schema=PRE_SCHEMA, decision_id=decision_id))
-        except OSError as e:
+        try:
+            return _bounded(write, AUDIT_WRITE_TIMEOUT_S if timeout_s is None else timeout_s)
+        except (OSError, TimeoutError, ValueError) as e:
             raise ExecutorRefused('%s: %s' % (AUDIT_UNWRITABLE, type(e).__name__))
 
-    def after(self, decision_id, pre_sha256, record):
-        return self._write(self._dir(decision_id), INTERVENTION_OUTCOME,
-                           dict(record, schema=OUTCOME_SCHEMA, decision_id=decision_id, pre_intervention_sha256=pre_sha256))
+    def after(self, decision_id, pre_sha256, record, timeout_s=None):
+        """The outcome record (sha256), under the same bound; raises when it is not durable in time."""
+        return _bounded(lambda: self._write(self._dir(decision_id), INTERVENTION_OUTCOME, dict(
+            record, schema=OUTCOME_SCHEMA, decision_id=decision_id, pre_intervention_sha256=pre_sha256)),
+            AUDIT_WRITE_TIMEOUT_S if timeout_s is None else timeout_s)
+
+    def result(self, decision_id):
+        """NO_RECORD (no intervention began), RESULT_UNKNOWN (a pre record without its outcome: the action may or may not
+        have run), else the recorded outcome (SUCCEEDED, FAILED, INTERRUPTED or NO_ACTION)."""
+        d = self._dir(decision_id)
+        if not os.path.exists(os.path.join(d, PRE_INTERVENTION)):
+            return NO_RECORD
+        try:
+            return common.read_json(os.path.join(d, INTERVENTION_OUTCOME))['outcome']
+        except (OSError, ValueError, KeyError, TypeError):
+            return RESULT_UNKNOWN
 
     @staticmethod
     def _write(d, name, obj):
@@ -149,9 +192,10 @@ class Executor:
     def __init__(self, escalation_dir, clock=time.time):
         self.escalation_dir, self.clock = escalation_dir, clock
 
-    def execute(self, op, decision_id, timeout_s, target=None, namespace_view=None, audit=None, authority=None):
+    def execute(self, op, decision_id, timeout_s, target=None, namespace_view=None, audit=None, authority=None, stop=None):
         """Run one op. A cluster op needs `namespace_view` (ns -> {exists, labels, deleting}, read now) and `audit`
-        (InterventionAudit); without either it is refused before anything runs."""
+        (InterventionAudit); without either it is refused before anything runs. `stop()` (the operator's STOP latch, true
+        when it cannot tell) is asked once more after the pre-intervention record: set, nothing runs (NO_ACTION)."""
         check_op(op)
         t0 = time.time()
         if op['op'] == 'escalate':
@@ -167,6 +211,9 @@ class Executor:
             if why:
                 raise ExecutorRefused('; '.join(why))
             pre = audit.before(decision_id, {'op': op, 'target': target, 'authority': authority, 'recorded_at': schemas.iso(t0)})
+            if stop is not None and stop():
+                self._after(audit, decision_id, pre, op, t0, 'NO_ACTION', {}, True)
+                raise ExecutorRefused('OPERATOR_STOP after the pre-intervention record: no action ran (NO_ACTION)')
             rec, interrupted = None, True
             try:
                 rec = self._run(op, timeout_s, target)
@@ -174,11 +221,21 @@ class Executor:
             finally:
                 outcome = 'SUCCEEDED' if rec and rec.get('ok') else 'INTERRUPTED' if interrupted else 'FAILED'
                 body = dict(rec or {})
-                rec = dict(body, intervention_audit={'pre_intervention_sha256': pre, 'outcome_sha256': audit.after(
-                    decision_id, pre, {'op': op['op'], 'started_at': schemas.iso(t0), 'finished_at': schemas.iso(time.time()),
-                                       'outcome': outcome, 'record': body, 'interrupted': interrupted})})
+                rec = dict(body, intervention_audit=self._after(audit, decision_id, pre, op, t0, outcome, body, interrupted))
         rec.update(executor=self.name, op=op['op'], started_at=schemas.iso(t0), finished_at=schemas.iso(time.time()))
         return rec
+
+    @staticmethod
+    def _after(audit, decision_id, pre, op, t0, outcome, body, interrupted):
+        """Write the outcome record; a failure is recorded in the receipt and never fails the answer."""
+        ref = {'pre_intervention_sha256': pre, 'outcome_sha256': None}
+        try:
+            ref['outcome_sha256'] = audit.after(decision_id, pre, {
+                'op': op['op'], 'started_at': schemas.iso(t0), 'finished_at': schemas.iso(time.time()), 'outcome': outcome,
+                'record': body, 'interrupted': interrupted})
+        except Exception as e:  # noqa: BLE001 - the action's result stands; the missing outcome reads RESULT_UNKNOWN
+            ref['outcome_error'] = '%s: %s' % (type(e).__name__, str(e)[:160])
+        return ref
 
     def _escalate(self, op, decision_id):
         os.makedirs(self.escalation_dir, mode=0o700, exist_ok=True)

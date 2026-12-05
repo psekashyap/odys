@@ -41,6 +41,17 @@ class PolicyFile(unittest.TestCase):
             d['actions'][a]['tier'] = 'LOW'
             self.assertTrue(any('must stay HIGH' in x for x in pol.validate(d)), a)
 
+    def test_every_cluster_action_waits_for_the_effect(self):
+        # arena remediation: remediation is weighed only after the fault's effect is observed; a policy cannot drop that
+        doc = pol.load(pol.DEFAULT_PATH)
+        for name, a in doc['actions'].items():
+            if name == 'escalate':
+                continue
+            d = copy.deepcopy(doc)
+            d['actions'][name]['required_evidence'] = [x for x in a['required_evidence'] if x != 'effect_observed']
+            self.assertTrue([x for x in pol.validate(d) if x.endswith('every cluster action requires effect_observed and '
+                                                                   'namespace_owned evidence')], name)
+
     def test_limits_are_bounded_and_unknown_keys_refused(self):
         doc = pol.load(pol.DEFAULT_PATH)
         for mutate in (lambda d: d['global'].update(max_actions_per_episode=0),

@@ -12,8 +12,10 @@ observe = OBSERVE; an unreadable or invalid policy = OBSERVE. effective = min(po
                through governance (governed=True: governance owns the token buckets, cooldowns, dedup and blast-radius window).
 Assessment (one path; every failed check is listed):
   POLICY_VALID, ACTION_ALLOWED (the policy names the action), TTL_WITHIN_POLICY (ttl_s <= the action's ttl_s),
-  WORLD_NAMESPACE (arena-*), NAMESPACE_OWNED (exists, not deleting, both ownership labels; read live),
-  EFFECT_OBSERVED (effect_observed_at at least min_effect_observed_s ago; ported from remediation.Controller.Decide),
+  EFFECT_OBSERVED first for every cluster action (effect_observed_at at least min_effect_observed_s ago and not after the
+  request was issued; ported from remediation.Controller.Decide: nothing else is weighed until the effect is observed),
+  WORLD_NAMESPACE (arena-*), EPISODE_NAMESPACE (the namespace is arena-<episode>, correlation.experiment_id),
+  NAMESPACE_OWNED (exists, not deleting, both ownership labels; read live),
   ONE_ACTION_PER_EPISODE (global.max_actions_per_episode executed actions per episode; ported MaxHandoffActions),
   writer-lock and in-episode-controller conflicts, TARGET_STATE_READ, PARAMS_WITHIN_POLICY (scale bounds, load-shed level),
   BLAST_RADIUS (pods affected <= the action's blast_radius.max_pods), NO_ROLLOUT_IN_PROGRESS, CAPACITY_HEADROOM (scale up),
@@ -523,7 +525,8 @@ class Engine:
         authority = {'decision_hash': dh, 'tier': plan['tier'], 'approval': plan.get('approval'), 'policy_sha256': pol.sha256(doc2)}
         try:
             xr = executor.execute(plan['op'], did, doc2['global']['executor_timeout_s'], target=req['target'],
-                                  namespace_view=self._namespace_view, audit=self._intervention_audit(cfg2), authority=authority)
+                                  namespace_view=self._namespace_view, audit=self._intervention_audit(cfg2), authority=authority,
+                                  stop=lambda: not fs or os.path.lexists(store_mod.paths(fs)['stop']))
         except ex.ExecutorRefused as e:  # the executor's independent guard refused: recorded, never retried
             xr = {'ok': False, 'rc': None, 'timed_out': False, 'refused': str(e)[:200]}
         except Exception as e:  # noqa: BLE001 - the action may have happened: answered indeterminate, never retried
@@ -534,7 +537,7 @@ class Engine:
                                 final_outcome='EXECUTION_INDETERMINATE')
         refs['execution'] = self.audit.append('EXECUTION', self.clock(), decision_id=did, record=xr)
         base['execution_record'] = dict(xr, audit=refs['execution'])
-        if rv and xr['ok']:
+        if rv and not xr.get('refused'):  # a failed action may have partly applied: its restoration still runs
             refs['cleanup_scheduled'] = self._schedule_restoration(did, dict(rv, target=req['target']))
         if not xr['ok']:
             return self._finish(req, 'COMPLETED', reasons + [('EXECUTION_FAILED', 'timeout' if xr['timed_out'] else 'rc %s' % xr['rc'])],
@@ -633,6 +636,16 @@ class Engine:
             return checks, None
         a, t = req['action'], req['target']
         kind, prm, ns = a['type'], a.get('params', {}), t['namespace']
+        g = doc['global']
+        if kind != 'escalate':  # remediation is weighed only once the effect is observed (before the catalogue)
+            seen = req.get('effect_observed_at')
+            age = now - schemas.parse_ts(seen) if seen else None
+            late = seen is not None and schemas.parse_ts(seen) > schemas.parse_ts(req['issued_at'])
+            if not add('EFFECT_OBSERVED', age is not None and age >= g['min_effect_observed_s'] and not late,
+                       'the incident effect was not observed' if age is None else 'the effect was observed after the request '
+                       'was issued' if late else 'the effect was observed %.0f s ago (< %d s)' % (age, g['min_effect_observed_s']),
+                       'BLOCK'):
+                return checks, None
         rule = pol.action(doc, kind)
         if not add('ACTION_ALLOWED', rule is not None, 'the policy does not allow %s' % kind, 'REJECT'):
             return checks, None
@@ -646,15 +659,11 @@ class Engine:
         if not add('WORLD_NAMESPACE', pol.WORLD_NS_RE.fullmatch(ns), 'namespace %s is not an ODYS world namespace (arena-*)' % ns,
                    'REJECT'):
             return checks, None
-        evidence = set(rule['required_evidence'])
-        g = doc['global']
-        if 'effect_observed' in evidence:
-            seen = req.get('effect_observed_at')
-            age = now - schemas.parse_ts(seen) if seen else None
-            add('EFFECT_OBSERVED', age is not None and age >= g['min_effect_observed_s'],
-                'the incident effect was not observed' if age is None else 'the effect was observed %.0f s ago (< %d s)'
-                % (age, g['min_effect_observed_s']), 'BLOCK')
         episode = req['correlation']['experiment_id']
+        if not add('EPISODE_NAMESPACE', ns == 'arena-' + episode, 'namespace %s is not the episode %s namespace arena-%s'
+                   % (ns, episode, episode), 'REJECT'):
+            return checks, None
+        evidence = set(rule['required_evidence'])
         used = len(self._episode_actions(episode))
         add('ONE_ACTION_PER_EPISODE', used < g['max_actions_per_episode'], 'episode %s already used %d of %d action(s)'
             % (episode, used, g['max_actions_per_episode']), 'BLOCK')

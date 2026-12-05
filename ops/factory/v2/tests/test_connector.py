@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 
@@ -28,6 +29,22 @@ T0 = 1793664000  # 2026-11-03T00:00:00Z
 MI = 1 << 20
 NS = 'arena-ep1'
 OWNED = {'exists': True, 'deleting': False, 'labels': dict(pol.OWNER_LABELS)}
+
+
+class WorldsView(ex.FakeClusterView):
+    """Every request names its own episode, and the engine acts only in that episode's namespace arena-<episode>
+    (EPISODE_NAMESPACE): an arena-* namespace the test did not set is the fixture world NS under another name (same
+    labels, same workloads), so per-episode requests share one world definition."""
+
+    def namespace(self, ns):
+        if ns not in self.namespaces and pol.WORLD_NS_RE.fullmatch(ns):
+            return self.namespaces.get(NS, {'exists': False, 'labels': {}, 'deleting': False})
+        return super().namespace(ns)
+
+    def workload(self, ns, kind, name):
+        if ns not in self.namespaces and pol.WORLD_NS_RE.fullmatch(ns):
+            ns = NS
+        return super().workload(ns, kind, name)
 
 
 def wj(path, obj):
@@ -103,7 +120,7 @@ class Fixture:
         self.clock = [T0 + 10]
         self.locks = {}
         self.v2store = os.path.join(self.d, 'v2store')
-        self.cluster = ex.FakeClusterView({NS: copy.deepcopy(OWNED), 'shop': {'exists': True, 'labels': {}, 'deleting': False}},
+        self.cluster = WorldsView({NS: copy.deepcopy(OWNED), 'shop': {'exists': True, 'labels': {}, 'deleting': False}},
                                           {NS + '/deployment/checkout': wl(), NS + '/deployment/cart': wl(3), NS + '/deployment/big': wl(10)})
         self.fake = ex.FakeExecutor(os.path.join(self.d, 'state', 'escalations'))
         self.measurement = None
@@ -144,10 +161,14 @@ class Fixture:
 
     def req(self, n=1, action='restart', params=None, target=None, mode='AUTO_RECOVER', ttl_s=300, issued=None, episode=None,
             effect_age=60):
+        episode = episode or 'ep%d' % n
+        target = copy.deepcopy(target or {'namespace': NS, 'workload': {'kind': 'deployment', 'name': 'checkout'}})
+        if target.get('namespace') == NS:   # the fixture world, in this request's own episode namespace
+            target['namespace'] = 'arena-' + episode
         r = {'schema': schemas.REQUEST_SCHEMA, 'decision_id': 'dec-%04d' % n, 'issued_at': schemas.iso(issued or self.clock[0]),
-             'correlation': {'experiment_id': episode or 'ep%d' % n, 'incident_id': 'inc-1'}, 'requested_mode': mode,
+             'correlation': {'experiment_id': episode, 'incident_id': 'inc-1'}, 'requested_mode': mode,
              'action': {'type': action, 'params': params or {}},
-             'target': target or {'namespace': NS, 'workload': {'kind': 'deployment', 'name': 'checkout'}},
+             'target': target,
              'evidence_ref': 'odys.decision.v2:sha256:%s' % ('a' * 64), 'authorization_context': {'principal': 'odys-brain'},
              'ttl_s': ttl_s, 'idempotency_key': 'idem-%04d' % n}
         if effect_age is not None:
@@ -378,6 +399,86 @@ class TestPortedSafety(unittest.TestCase):
             os.chmod(d, 0o700)
             shutil.rmtree(d)
 
+    def test_the_effect_is_weighed_before_anything_else(self):
+        # arena remediation.Decide: MODE_DISABLED (observe) first, then EFFECT_NOT_OBSERVED, then the catalogue
+        f = Fixture()
+        shop = {'namespace': 'shop', 'workload': {'kind': 'deployment', 'name': 'checkout'}}
+        for n, kw in enumerate(({'target': shop}, {'ttl_s': 3600}, {'episode': 'ep-x', 'target': {
+                'namespace': 'arena-ep9', 'workload': {'kind': 'deployment', 'name': 'checkout'}}}), 1):
+            r = f.handle(f.req(n, effect_age=5, **kw))
+            self.assertEqual((r['status'], codes(r)), ('BLOCKED', ['EFFECT_OBSERVED']), kw)
+        r = f.handle(f.req(4, effect_age=-60))   # an effect "observed" after the request was issued
+        self.assertEqual(codes(r), ['EFFECT_OBSERVED'])
+        self.assertIn('after the request was issued', r['reasons'][0]['detail'])
+        f.set_mode('observe')
+        self.assertEqual(f.handle(f.req(5, effect_age=None, target=shop))['final_outcome'], 'RECORDED_OBSERVE_ONLY')
+        self.assertEqual(f.fake.ops, [])
+
+    def test_only_the_episode_own_namespace(self):
+        f = Fixture()
+        r = f.handle(f.req(1, episode='ep-x', target={'namespace': 'arena-ep9', 'workload': {'kind': 'deployment',
+                                                                                             'name': 'checkout'}}))
+        self.assertEqual((r['status'], codes(r)), ('REJECTED', ['EPISODE_NAMESPACE']))
+        self.assertEqual(f.handle(f.req(2, episode='ep9'))['final_outcome'], 'PENDING_MEASUREMENT')   # arena-ep9 is ep9's
+        self.assertEqual([o['namespace'] for o in f.fake.ops], ['arena-ep9'])
+
+    def test_a_slow_pre_record_refuses_the_action(self):
+        f = Fixture()
+        release, real = threading.Event(), ex.InterventionAudit._write
+
+        def slow(d, name, obj):
+            release.wait(5)
+            return real(d, name, obj)
+        try:
+            with mock.patch.object(ex, 'AUDIT_WRITE_TIMEOUT_S', 0.2), \
+                    mock.patch.object(ex.InterventionAudit, '_write', staticmethod(slow)):
+                r = f.handle(f.req())
+        finally:
+            release.set()
+        self.assertEqual(r['final_outcome'], 'EXECUTION_FAILED')
+        self.assertIn(ex.AUDIT_UNWRITABLE + ': TimeoutError', r['execution_record']['refused'])
+        self.assertEqual(f.fake.ops, [])
+
+    def test_stop_after_the_pre_record_is_no_action_interrupted(self):
+        f = Fixture()
+        stop, real = os.path.join(f.d, 'factory-store', 'STOP'), ex.InterventionAudit.before
+
+        def before(audit, decision_id, record, timeout_s=None):   # STOP arrives right after the record is durable
+            sha = real(audit, decision_id, record, timeout_s)
+            os.makedirs(os.path.dirname(stop), exist_ok=True)
+            wt(stop, 'stop\n')
+            return sha
+        with mock.patch.object(ex.InterventionAudit, 'before', before):
+            r = f.handle(f.req())
+        self.assertIn('NO_ACTION', r['execution_record']['refused'])
+        self.assertEqual(f.fake.ops, [])
+        o = common.read_json(os.path.join(f.d, 'state', 'interventions', 'dec-0001', ex.INTERVENTION_OUTCOME))
+        self.assertEqual((o['outcome'], o['interrupted']), ('NO_ACTION', True))
+        self.assertEqual(f.engine._intervention_audit(common.read_json(f.cfg_path)).result('dec-0001'), 'NO_ACTION')
+
+    def test_an_unwritable_outcome_record_is_recorded_and_never_fails_the_answer(self):
+        f = Fixture()
+        with mock.patch.object(ex.InterventionAudit, 'after', side_effect=OSError('disk full')):
+            r = f.handle(f.req())
+        self.assertEqual(r['final_outcome'], 'PENDING_MEASUREMENT')   # the action ran once; its receipt stands
+        ia = r['execution_record']['intervention_audit']
+        self.assertEqual((ia['outcome_sha256'], ia['outcome_error']), (None, 'OSError: disk full'))
+        audit = f.engine._intervention_audit(common.read_json(f.cfg_path))
+        self.assertEqual((audit.result('dec-0001'), audit.result('dec-0099')), (ex.RESULT_UNKNOWN, ex.NO_RECORD))
+        self.assertEqual(len(f.fake.ops), 1)
+
+    def test_a_failed_action_still_gets_its_restoration(self):
+        f = Fixture()
+        f.fake.fail = True
+        q = f.req(1, action='load_shed', params={'level_pct': 30})
+        f.approve(q)
+        r = f.handle(q)
+        self.assertEqual(r['final_outcome'], 'EXECUTION_FAILED')
+        self.assertIn('cleanup_scheduled', r['audit'])
+        f.fake.fail, f.clock[0] = False, f.clock[0] + 601
+        self.assertEqual(len(f.engine.run_cleanup()), 1)
+        self.assertIsNone(f.fake.ops[-1]['value'])
+
     def test_a_cluster_op_without_ownership_check_or_audit_never_runs(self):
         x = ex.FakeExecutor('/nonexistent-esc')
         op = {'op': 'rollout_restart', 'kind': 'deployment', 'name': 'checkout', 'namespace': NS}
@@ -502,13 +603,16 @@ class TestPipeline(unittest.TestCase):
                                        if e['kind'] == 'EXECUTION_STARTED' and e['decision_id'] == q['decision_id']])
 
     def test_terminate_db_connections_on_the_world_postgres_only(self):
+        for n in (2, 3):   # each episode's world record (the fixture world under its episode namespace)
+            rec = common.read_json(os.path.join(self.f.worlds, NS + '.json'))
+            wj(os.path.join(self.f.worlds, 'arena-ep%d.json' % n), dict(rec, namespace='arena-ep%d' % n))
         q = self.f.req(1, action='terminate_db_connections', target=pg_target())
         self.assertEqual(codes(self.f.handle(q)), ['APPROVAL'])
         q = self.f.req(2, action='terminate_db_connections', target=pg_target())
         self.f.approve(q)
         r = self.f.handle(q)
         self.assertEqual(r['status'], 'ACCEPTED', r['reasons'])
-        self.assertEqual(self.f.fake.ops[-1], {'op': 'pg_terminate', 'namespace': NS, 'dependency': 'postgres-001',
+        self.assertEqual(self.f.fake.ops[-1], {'op': 'pg_terminate', 'namespace': 'arena-ep2', 'dependency': 'postgres-001',
                                                'pod': 'postgres-001-6b7c9-x2x9z', 'container': 'postgres', 'user': 'arena',
                                                'database': 'arena'})
         q = self.f.req(3, action='terminate_db_connections', target={'namespace': NS, 'dependency': 'postgres-002'})
@@ -703,7 +807,7 @@ class TestServerAndMockBrain(unittest.TestCase):
         b = mock_brain.MockBrain('http://127.0.0.1:%d' % self.roport, self.rotok, 'http://127.0.0.1:%d' % self.port, self.tok, 'odys-brain')
         out = {}
         for n, mode in enumerate(('OBSERVE', 'SHADOW', 'AUTO_RECOVER')):
-            res = b.run(NS + '/deployment/checkout', mode=mode, n=n)
+            res = b.run('arena-ep-abc123/deployment/checkout', mode=mode, n=n)   # the experiment's own namespace
             self.assertEqual(len(res), 1)
             out[mode] = res[0]
             self.assertEqual(res[0]['readback'], res[0]['response'])
