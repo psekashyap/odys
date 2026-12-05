@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
@@ -81,6 +82,9 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp(prefix='deval-')
         self.clock = Clock(1_800_000_000)
+        p = mock.patch.dict(os.environ, {'ODYS_APPROVALS_DIR': os.path.join(self.d, 'approvals')})  # never the user's own root
+        p.start()
+        self.addCleanup(p.stop)
 
     def tearDown(self):
         for r, ds, fs in os.walk(self.d):

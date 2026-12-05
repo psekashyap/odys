@@ -461,10 +461,9 @@ class TestPipeline(unittest.TestCase):
         q2 = dict(self.f.req(2, action='rollback', episode='ep-a'), correlation=q['correlation'])
         q2['correlation'] = dict(q['correlation'])
         q2['decision_id'], q2['idempotency_key'] = 'dec-0002', 'idem-0002'
-        self.f.doc['global']['max_actions_per_episode'] = 5
-        self.f.set_mode('auto')
-        r = self.f.handle(q2)  # same proposal, same hash: the approval was used by the first execution
+        r = self.f.handle(q2)  # same proposal, same hash: the approval was used by the first execution (and the episode's one action)
         self.assertIn('already used', ' '.join(x['detail'] for x in r['reasons']))
+        self.assertIn('ONE_ACTION_PER_EPISODE', codes(r))
         q3 = self.f.req(3, action='rollback', episode='ep-b')
         self.f.approve(q3)
         self.f.clock[0] += 901

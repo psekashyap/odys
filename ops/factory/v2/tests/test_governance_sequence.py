@@ -21,6 +21,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
 from v2 import common, governance as gv  # noqa: E402
 from v2.connector import approvals as appr, policy as pol, schemas  # noqa: E402
+sys.path.insert(0, HERE)
+import test_governance as tg  # noqa: E402  (fixtures only; its TestCases are not collected here)
 
 oc = gv.oc
 REPO = gv.REPO
@@ -152,6 +154,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp(prefix='govseq-')
         self.calls0 = gv.NoExecutor.calls
+        tg.widen_policy_limits(self)   # sequences drive the cooldown/bucket/blast-radius mechanisms past the shipped values
 
     def tearDown(self):
         shutil.rmtree(self.d, ignore_errors=True)
@@ -214,13 +217,13 @@ class Dedup(Base):
         _, decs, trs = build_sequence(every(4, ('restart', 'deployment/svc-001')))
         st = os.path.join(self.d, 'st')
         clock = [0.0]
-        with gv.Governor(st, gv.SEQUENCE_CONFIG, clock=lambda: clock[0], env={}) as g:
+        with gv.Governor(st, gv.SEQUENCE_CONFIG, clock=lambda: clock[0], env={appr.ROOT_ENV: os.path.join(self.d, 'approvals')}) as g:
             for d, t in zip(decs[:2], trs[:2]):
                 clock[0] = oc.ts_epoch(d['decided_at']) + 1
                 g.govern(d, t)
             buckets, allowed = copy.deepcopy(g.buckets), len(g.allowed)
         self.assertEqual(allowed, 1)
-        with gv.Governor(st, gv.SEQUENCE_CONFIG, clock=lambda: clock[0], env={}) as g:   # rebuilt from the hash-chained ledger
+        with gv.Governor(st, gv.SEQUENCE_CONFIG, clock=lambda: clock[0], env={appr.ROOT_ENV: os.path.join(self.d, 'approvals')}) as g:   # rebuilt from the hash-chained ledger
             self.assertEqual((g.buckets, len(g.allowed)), (buckets, 1))
             for d, t in zip(decs[2:], trs[2:]):
                 clock[0] = oc.ts_epoch(d['decided_at']) + 1
@@ -313,7 +316,7 @@ class Expiry(Base):
         _, decs, trs = build_sequence([dict(dt=0, action=('restart', 'deployment/svc-001'))], ttl_s=30)
         d = decs[0]
         t = oc.ts_epoch(d['decided_at']) + 60          # within decision_ttl_s (600) but after expires_at (+30)
-        with gv.Governor(os.path.join(self.d, 's'), gv.SEQUENCE_CONFIG, clock=lambda: t, env={}) as g:
+        with gv.Governor(os.path.join(self.d, 's'), gv.SEQUENCE_CONFIG, clock=lambda: t, env={appr.ROOT_ENV: os.path.join(self.d, 'approvals')}) as g:
             v = g.evaluate(d, trs[0])
         self.assertEqual(v['result'], 'REFUSED')
         self.assertEqual([r['rule'] for r in v['refusals']], ['DECISION_EXPIRES_AT'])
@@ -322,7 +325,7 @@ class Expiry(Base):
     def test_decision_ttl_still_applies(self):
         _, decs, trs = build_sequence([dict(dt=0, action=('restart', 'deployment/svc-001'))], ttl_s=7200)
         t = oc.ts_epoch(decs[0]['decided_at']) + 601
-        with gv.Governor(os.path.join(self.d, 's'), gv.SEQUENCE_CONFIG, clock=lambda: t, env={}) as g:
+        with gv.Governor(os.path.join(self.d, 's'), gv.SEQUENCE_CONFIG, clock=lambda: t, env={appr.ROOT_ENV: os.path.join(self.d, 'approvals')}) as g:
             v = g.evaluate(decs[0], trs[0])
         self.assertEqual([r['rule'] for r in v['refusals']], ['DECISION_TTL'])
 
@@ -415,7 +418,7 @@ class Integrity(Base):
         self.assertFalse(r['decisions'][0]['connector']['executed'])
 
     def test_revision1_decision_unchanged(self):
-        with gv.Governor(os.path.join(self.d, 's'), None, clock=lambda: oc.ts_epoch(EXAMPLE['decided_at']) + 1, env={}) as g:
+        with gv.Governor(os.path.join(self.d, 's'), None, clock=lambda: oc.ts_epoch(EXAMPLE['decided_at']) + 1, env={appr.ROOT_ENV: os.path.join(self.d, 'approvals')}) as g:
             v = g.evaluate(EXAMPLE, TRACE)
         self.assertNotIn('disposition', v)
         self.assertEqual([r['rule'] for r in v['rules']], ['CONTRACT_VALID', 'POLICY_VALID', 'MODE_ALLOWED', 'DECISION_TTL',

@@ -72,6 +72,20 @@ def mk(kind='restart', target='deployment/svc-001', incident='inc-1', did='dec-0
     return oc.seal(d)
 
 
+def widen_policy_limits(case):
+    """Test-only: the loader's tighten-only bounds (policy.GLOBAL_LIMITS / ACTION_LIMITS: a policy may never loosen a shipped
+    safety value) widened for this test, so the governance mechanisms (cooldown arithmetic, token buckets, dedup windows, blast
+    radius) can be driven with values beyond the shipped ones. Nothing outside tests widens them; test_remediation_policy holds
+    the tighten-only rule itself."""
+    def wide(t):
+        return {k: wide(v) if isinstance(v, dict) else (0 if k not in ('max_actions_per_episode', 'ttl_s') else 1, 10 ** 6)
+                for k, v in t.items()}
+    for name, table in (('GLOBAL_LIMITS', pol.GLOBAL_LIMITS), ('ACTION_LIMITS', pol.ACTION_LIMITS)):
+        p = mock.patch.object(pol, name, wide(table))
+        p.start()
+        case.addCleanup(p.stop)
+
+
 class Clock:
     def __init__(self, t):
         self.t = t
@@ -87,6 +101,7 @@ class Base(unittest.TestCase):
         self.calls0 = gv.NoExecutor.calls
         self.govs = []
         self.policy_path = os.path.join(self.d, 'remediation-policy.json')
+        widen_policy_limits(self)
         self.edit_policy()
         # the one approvals root (approvals.default_root): governance, pending/approve/deny and the Engine all read it
         self.approvals_root = os.path.join(self.d, 'approvals')

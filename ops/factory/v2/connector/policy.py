@@ -11,7 +11,10 @@ ops/factory/v2/policy/remediation-policy.json is read on every use (ODYS_REMEDIA
   actions        per action: tier LOW | HIGH, ttl_s, cooldown_s (per target), optional dedup_window_s, token_bucket,
                  blast_radius {max_pods}, required_evidence, and bounds where the action takes parameters.
 Floors (enforced on load, an edit cannot weaken them): rollback, terminate_db_connections and load_shed are HIGH; every limit
-is bounded; only an ODYS world namespace (arena-*) that carries the ODYS ownership labels is ever acted on.
+is bounded by the ported safety values (GLOBAL_LIMITS, ACTION_LIMITS): the policy may tighten a limit, never loosen it. A cap,
+a token budget, a TTL, a timeout, a blast radius or a scale/load-shed bound may only be lowered (max_actions_per_episode stays
+exactly 1, the one-action cap); a cooldown, a dedup window, a refill interval, the effect-observed wait and the blast-radius
+window may only be raised. Only an ODYS world namespace (arena-*) that carries the ODYS ownership labels is ever acted on.
 
 It also generates the executor's least-privilege RBAC for one world (world_permissions / rbac_manifest / can_i): only the verbs
 the policy's actions need in that world's namespace, and for terminate_db_connections exactly the world's PostgreSQL pod.
@@ -43,13 +46,50 @@ class PolicyRefused(RuntimeError):
     pass
 
 
+# The ported safety values (arena/internal/remediation: MaxHandoffActions 1, its TTL, cooldown and budget defaults; the
+# committed policy): (lo, hi) per limit. The bound on the side that loosens a limit is the safety value itself, so an edit can
+# only tighten: lower a cap, budget, TTL, timeout or blast radius, raise a cooldown, window, refill interval or wait.
+WEEK = 7 * 86400
+GLOBAL_LIMITS = {'max_actions_per_episode': (1, 1), 'min_effect_observed_s': (30, 3600), 'decision_ttl_s': (1, 600),
+                 'clock_skew_s': (0, 60), 'executor_timeout_s': (1, 60), 'cooldown_s': (120, WEEK), 'dedup_window_s': (1800, WEEK),
+                 'token_bucket': {'capacity': (1, 6), 'refill_tokens': (1, 1), 'refill_interval_s': (600, 86400)},
+                 'blast_radius': {'window_s': (3600, WEEK), 'max_services': (1, 3), 'max_pods': (1, 6)}}
+
+
+def _action_limits(ttl, cooldown, capacity, interval, pods, **bounds):
+    return dict({'ttl_s': (1, ttl), 'cooldown_s': (cooldown, WEEK), 'dedup_window_s': (1800, WEEK),
+                 'token_bucket': {'capacity': (1, capacity), 'refill_tokens': (1, 1), 'refill_interval_s': (interval, 86400)},
+                 'blast_radius': {'max_pods': (0, pods)}}, **({'bounds': bounds} if bounds else {}))
+
+
+ACTION_LIMITS = {
+    'restart': _action_limits(300, 600, 2, 900, 3),
+    'scale': _action_limits(300, 600, 2, 900, 2, min_replicas=(1, 1000), max_replicas=(1, 5), max_step=(1, 2)),
+    'rollback': _action_limits(900, 1800, 1, 1800, 3),
+    'terminate_db_connections': _action_limits(600, 1800, 1, 1800, 1),
+    'load_shed': _action_limits(600, 1800, 1, 1800, 0, max_level_pct=(1, 50), max_duration_s=(1, 600)),
+    'escalate': _action_limits(300, 0, 10, 60, 0),
+}
+TIGHTEN_ONLY = 'the policy may tighten a safety limit, never loosen it'
+
+
 def _int(d, k, lo=0, hi=10 ** 9):
     v = (d or {}).get(k) if isinstance(d, dict) else None
     return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
 
 
-def _bucket_ok(b):
-    return _int(b, 'capacity', 1, 1000) and _int(b, 'refill_tokens', 1, 1000) and _int(b, 'refill_interval_s', 1, 86400)
+def _limit_problems(where, d, limits, keys=None):
+    """Every limit of `d` named in `limits` ((lo, hi), or a nested table) outside its safety range."""
+    if not isinstance(d, dict):
+        return ['%s must be an object' % where]
+    p = []
+    for k in keys or limits:
+        lim = limits[k]
+        if isinstance(lim, dict):
+            p += _limit_problems('%s.%s' % (where, k), d.get(k), lim)
+        elif not _int(d, k, *lim):
+            p.append('%s.%s must be an integer in %d..%d (%s)' % (where, k, lim[0], lim[1], TIGHTEN_ONLY))
+    return p
 
 
 def validate(doc):
@@ -66,16 +106,7 @@ def validate(doc):
     g = doc.get('global')
     if not isinstance(g, dict):
         return p + ['global must be an object']
-    for k, lo, hi in (('max_actions_per_episode', 1, 100), ('min_effect_observed_s', 0, 3600), ('decision_ttl_s', 1, 86400),
-                      ('clock_skew_s', 0, 3600), ('executor_timeout_s', 1, 300), ('cooldown_s', 0, 7 * 86400),
-                      ('dedup_window_s', 1, 7 * 86400)):
-        if not _int(g, k, lo, hi):
-            p.append('global.%s must be an integer in %d..%d' % (k, lo, hi))
-    if not _bucket_ok(g.get('token_bucket')):
-        p.append('global.token_bucket needs capacity, refill_tokens and refill_interval_s (positive integers)')
-    br = g.get('blast_radius')
-    if not (_int(br, 'window_s', 60, 7 * 86400) and _int(br, 'max_services', 1, 1000) and _int(br, 'max_pods', 1, 10000)):
-        p.append('global.blast_radius needs window_s 60..604800, max_services 1..1000 and max_pods 1..10000')
+    p += _limit_problems('global', g, GLOBAL_LIMITS)
     acts = doc.get('actions')
     if not isinstance(acts, dict) or not acts:
         return p + ['actions must be a non-empty object']
@@ -96,28 +127,23 @@ def _action_problems(name, a):
         p.append('tier must be LOW or HIGH')
     elif name in APPROVAL_FLOOR and a['tier'] != 'HIGH':
         p.append('%s is destructive and must stay HIGH (needs an approval)' % name)
-    if not _int(a, 'ttl_s', 1, schemas.MAX_TTL_S):
-        p.append('ttl_s must be an integer in 1..%d' % schemas.MAX_TTL_S)
-    if not _int(a, 'cooldown_s', 0, 7 * 86400):
-        p.append('cooldown_s must be an integer in 0..604800')
-    if 'dedup_window_s' in a and not _int(a, 'dedup_window_s', 1, 7 * 86400):
-        p.append('dedup_window_s must be an integer in 1..604800')
-    if not _bucket_ok(a.get('token_bucket')):
-        p.append('token_bucket needs capacity, refill_tokens and refill_interval_s (positive integers)')
-    if not _int(a.get('blast_radius'), 'max_pods', 0, 1000):
-        p.append('blast_radius.max_pods must be an integer in 0..1000')
+    lim = ACTION_LIMITS[name]
+    p += [x.split('.', 1)[1] for x in _limit_problems(name, a, lim, [k for k in ('ttl_s', 'cooldown_s', 'token_bucket',
+                                                                              'blast_radius') if k in lim]
+                                                         + (['dedup_window_s'] if 'dedup_window_s' in a else []))]
     ev = a.get('required_evidence')
     if not isinstance(ev, list) or not set(ev) <= set(EVIDENCE):
         p.append('required_evidence must be a list of %s' % list(EVIDENCE))
     elif name != 'escalate' and 'namespace_owned' not in ev:
         p.append('every cluster action requires namespace_owned evidence')
     b = a.get('bounds')
-    if name == 'scale' and not (_int(b, 'min_replicas', 0, 1000) and _int(b, 'max_replicas', 1, 1000) and _int(b, 'max_step', 1, 1000)
-                                and b['min_replicas'] <= b['max_replicas']):
-        p.append('bounds needs min_replicas <= max_replicas and max_step')
-    if name == 'load_shed' and not (_int(b, 'max_level_pct', 1, 100) and _int(b, 'max_duration_s', 1, 86400)
-                                    and re.fullmatch(r'[a-z0-9.-]{1,63}/[a-z0-9-]{1,63}', str((b or {}).get('annotation_key')))):
-        p.append('bounds needs max_level_pct 1..100, max_duration_s and a prefixed annotation_key')
+    if 'bounds' in lim:
+        p += [x.split('.', 1)[1] for x in _limit_problems(name + '.bounds', b, lim['bounds'])]
+    if name == 'scale' and isinstance(b, dict) and _int(b, 'min_replicas') and _int(b, 'max_replicas') \
+            and b['min_replicas'] > b['max_replicas']:
+        p.append('bounds needs min_replicas <= max_replicas')
+    if name == 'load_shed' and not re.fullmatch(r'[a-z0-9.-]{1,63}/[a-z0-9-]{1,63}', str((b or {}).get('annotation_key'))):
+        p.append('bounds needs a prefixed annotation_key')
     return p
 
 

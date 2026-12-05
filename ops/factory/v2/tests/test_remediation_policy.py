@@ -54,15 +54,52 @@ class PolicyFile(unittest.TestCase):
             mutate(d)
             self.assertTrue(pol.validate(d))
 
+    def test_a_policy_may_tighten_every_limit_never_loosen_one(self):
+        committed = pol.load(pol.DEFAULT_PATH)
+
+        def walk(doc, limits, path=()):
+            for k, lim in limits.items():
+                if isinstance(lim, dict):
+                    if isinstance(doc.get(k), dict):
+                        yield from walk(doc[k], lim, path + (k,))
+                elif k in doc:
+                    yield path + (k,), lim
+
+        def at(d, path):
+            for k in path[:-1]:
+                d = d[k]
+            return d
+        cases = list(walk(committed['global'], pol.GLOBAL_LIMITS, ('global',)))
+        for name, a in committed['actions'].items():
+            cases += list(walk(a, pol.ACTION_LIMITS[name], ('actions', name)))
+        self.assertEqual(len(cases), 54, 'every limit the loader bounds')
+        for path, (lo, hi) in cases:
+            with self.subTest('.'.join(path)):
+                v = at(committed, path)[path[-1]]
+                self.assertIn(v, (lo, hi), 'the shipped value is the safety value: the loosening side of its range')
+                loosen = hi + 1 if v == hi else lo - 1           # one step past the safety value
+                d = copy.deepcopy(committed)
+                at(d, path)[path[-1]] = loosen
+                self.assertTrue([x for x in pol.validate(d) if 'never loosen' in x], 'loosening %s to %s accepted' % (path, loosen))
+                tighter = v - 1 if v == hi else v + 1
+                if lo <= tighter <= hi and lo != hi:
+                    d = copy.deepcopy(committed)
+                    at(d, path)[path[-1]] = tighter
+                    self.assertEqual(pol.validate(d), [], 'tightening %s to %s refused' % (path, tighter))
+        d = copy.deepcopy(committed)
+        d['global']['max_actions_per_episode'] = 100
+        self.assertIn('global.max_actions_per_episode must be an integer in 1..1', ' '.join(pol.validate(d)), 'the one-action cap')
+        self.assertIn('never loosen', committed['description'])
+
     def test_an_edit_applies_at_once_and_a_broken_file_is_refused(self):
         doc = pol.load(pol.DEFAULT_PATH)
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, 'p.json')
-            doc['actions']['restart']['cooldown_s'] = 42
+            doc['actions']['restart']['cooldown_s'] = 4200          # a longer cooldown: a tightening
             with open(p, 'w') as f:
                 json.dump(doc, f)
-            self.assertEqual(pol.load(p)['actions']['restart']['cooldown_s'], 42)
-            self.assertEqual(pol.load(env={pol.POLICY_ENV: p})['actions']['restart']['cooldown_s'], 42)
+            self.assertEqual(pol.load(p)['actions']['restart']['cooldown_s'], 4200)
+            self.assertEqual(pol.load(env={pol.POLICY_ENV: p})['actions']['restart']['cooldown_s'], 4200)
             with open(p, 'w') as f:
                 f.write('{')
             with self.assertRaises(pol.PolicyRefused):

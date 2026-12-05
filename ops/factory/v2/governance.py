@@ -1145,7 +1145,8 @@ def govern_sequences(state_dir, items, config=None, write_root=None, approve_hig
 
     items      [{'sequence': seq, 'decisions': [d0, d1, ...], 'traces': [t0, t1, ...] or None}]  (load_sequence_dir order)
     config     governance config (default SEQUENCE_CONFIG); every limit comes from the remediation policy
-    approve_high  --approve-high (auto | manual); approvals are the records of the one approvals root (approvals.default_root)
+    approve_high  --approve-high (auto | manual); a replay never executes, so its approval requests stay with the replay
+               state (<state_dir>/approvals), never in the operator's approvals root
     write_root when given, <write_root>/<episode_ref>/governance-seq/dNNN/VERDICT.json (+ CONNECTOR.json) and
                <write_root>/<episode_ref>/governance-seq/SEQUENCE-GOVERNANCE.json are written once
     Returns {'episodes': {episode_ref: SEQUENCE-GOVERNANCE record}, 'executor_factory_calls': n}."""
@@ -1170,6 +1171,7 @@ def govern_sequences(state_dir, items, config=None, write_root=None, approve_hig
     clock = [0.0]
     before = NoExecutor.calls
     per = {}
+    env = dict(os.environ if env is None else env, **{appr.ROOT_ENV: os.path.join(os.path.abspath(state_dir), 'approvals')})
     with Governor(state_dir, SEQUENCE_CONFIG if config is None else config, clock=lambda: clock[0], approve_high=approve_high,
                   env=env) as g:
         for t0, ep, i, d, t, sp, seq in flat:
