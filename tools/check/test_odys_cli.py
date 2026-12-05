@@ -653,6 +653,48 @@ class Cli(unittest.TestCase):
         self.assertEqual(rc, 9, 'an empty HOLD_FILES is unset: it never disables the hold')
 
     # ------------------------------------------------------------------------------------------------ ui
+    def refusal_counts(self, server, counts):
+        os.makedirs(self.env['ODYS_STATE'], mode=0o700, exist_ok=True)
+        with open(os.path.join(self.env['ODYS_STATE'], '%s-REFUSALS.json' % server), 'w') as f:
+            json.dump({'schema': 'odys.refusal-counts.v1', 'server': server, 'window_s': 60, 'keep': 60,
+                       'codes': ['unauthorized', 'forbidden', 'forbidden_origin', 'rate_limited'],
+                       'windows': [{'start': '2026-12-04T10:00:00Z', 'counts': counts}]}, f)
+
+    def test_security_check_judges_the_mission_control_refusal_counts_and_escalates_only_when_asked(self):
+        rc, out = self.odys('security', 'check')
+        self.assertEqual(rc, 2, out)
+        self.assertIn('no refusal counts', out)
+        self.refusal_counts('brain', {'unauthorized': 30})
+        self.refusal_counts('eval', {'forbidden': 1})
+        esc = os.path.join(self.env['ODYS_STATE'], 'escalations')
+        rc, out = self.odys('security', 'check', '--json')
+        self.assertEqual(rc, 0, out)
+        doc = json.loads(out)
+        self.assertEqual([(w['server'], w['code']) for w in doc['warnings']], [('brain', 'unauthorized')])
+        self.assertFalse(os.path.exists(esc), 'without --escalate nothing is written')
+        for _ in range(2):
+            rc, out = self.odys('security', 'check', '--escalate')
+            self.assertEqual(rc, 0, out)
+        self.assertIn('already escalated', out)
+        with open(os.path.join(esc, 'NOTIFY.jsonl')) as f:
+            self.assertEqual(len(f.read().splitlines()), 1, 'one escalation per server, code and dedup window')
+        conf = os.path.join(self.d, 'thresholds.json')
+        with open(conf, 'w') as f:
+            json.dump({'schema': 'odys.refusal-thresholds.v1', 'dedup_s': 600, 'thresholds': {'forbidden': 1}}, f)
+        rc, out = self.odys('security', 'check', '--config', conf, '--json')
+        self.assertEqual((rc, [w['code'] for w in json.loads(out)['warnings']]), (0, ['forbidden']))
+        for args in (['security'], ['security', 'block'], ['security', 'check', '--esc'], ['security', 'check', '--counts', conf],
+                     ['security', 'check', '--escalation-dir', esc], ['security', 'check', '--config=' + conf]):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+        rc, out = self.odys('status', '--json')
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([w['code'] for w in json.loads(out)['security_refusals']['warnings']], ['unauthorized'])
+        rc, out = self.odys('help')
+        self.assertIn('odys security check', out)
+        self.assertEqual(self.shim_calls(), [])
+
     def test_ui_takes_its_five_commands_and_gives_a_post_seal_directory_its_own_replay_index(self):
         for args in (['ui'], ['ui', 'stage', self.d, os.path.join(self.d, 'staged')], ['ui', 'up'], ['ui', 'up', self.d, self.d],
                      ['ui', 'up', os.path.join(self.d, 'absent')], ['ui', 'synthetic', 'x'], ['ui', 'down', 'x'], ['ui', 'serve']):

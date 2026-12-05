@@ -14,7 +14,8 @@
 #      and `demo` build the web bundle into the git-ignored apps/odys-mission-control/web/dist of this checkout, and
 #      `setup` installs the git-ignored apps/odys-mission-control/web/node_modules.
 #   3. While a host hold file exists, nothing below starts except `help`, `status`, `lab`, `doctor --offline`,
-#      `scenarios`, `check --list`, `ui token | down | clean` and `local status | run | down` (`local run` starts nothing).
+#      `scenarios`, `check --list`, `ui token | down | clean`, `security check` and `local status | run | down` (`local run`
+#      starts nothing).
 # The exit status is the tool's. 64 is a usage error of odys itself, 9 a hold file, 2 a refusal to start.
 # There is no `authorize` and no `launch` here, on purpose: human approvals stay in the operator's separate lab
 # authorization procedure (human-only scripts, ops/factory/v2/operator/ where a checkout has them; not part of the public
@@ -52,10 +53,18 @@
 #                                  PACKAGE.json and SHA256SUMS. It publishes nothing
 #
 # Where am I, and what is authorized
-#   odys status [--json] [--tools] [--margin-s N]
+#   odys status [--json] [--tools] [--margin-s N] [--refusal-config FILE]
 #                                  the status sheet: pins, release, authorizations and their expiry, launch budget,
 #                                  STOP latch, locks, host gate, and whether the pre-launch guard would refuse now.
+#                                  With a Mission Control state (ODYS_STATE), also the servers' security refusal counts and
+#                                  the warnings at the thresholds of --refusal-config (default: built in).
 #                                  It reads records and takes no lock
+#   odys security check [--config FILE] [--escalate] [--json]
+#                                  the security refusal counts of the Mission Control servers (fixed reason code and minute
+#                                  only, ODYS_STATE/{brain,eval}-REFUSALS.json) against the thresholds: warnings. With
+#                                  --escalate, each warning through the connector's notification-only escalate action into
+#                                  ODYS_STATE/escalations, once per server, code and deduplication window. It never blocks
+#                                  an address, deletes anything or changes a credential
 #   odys doctor [--offline]        the status sheet with the tools, then the Factory's own lab check: store, lab scope,
 #                                  lab cluster, release authorization, policy, host capacity. It reads the lab through
 #                                  Docker, kind and kubectl and writes nothing. --offline: the sheet only
@@ -253,8 +262,31 @@ case "$cmd" in
     gave --out || die "package needs --out DIR (a new directory outside every checkout, store and evidence tree)"
     held "$PY" -I -B "$REPO/tools/package/build_package.py" "${ARGS[@]}" ;;
   status)
-    take status --json --tools --margin-s:val -- "$@"
+    take status --json --tools --margin-s:val --refusal-config:in -- "$@"
+    # the security refusal counts of a Mission Control state, when there is one (`odys ui`, scripts/dev.sh)
+    outside "status: the Mission Control state (ODYS_STATE)" "${ODYS_STATE:-$HOME/.odys-mc-demo-state}"
+    if [ -d "$PLACE" ]; then ARGS+=(--refusal-counts "$PLACE/brain-REFUSALS.json" --refusal-counts "$PLACE/eval-REFUSALS.json"); fi
     exec "$PY" -I -B "$DEMO/odys_status.py" --store "$STORE" ${ARGS[@]+"${ARGS[@]}"} ;;
+  security)
+    [ "${1:-}" = check ] || die "security needs: check [--config FILE] [--escalate] [--json]"
+    shift
+    take "security check" --config:in --escalate --json -- "$@"
+    outside "security: the Mission Control state (ODYS_STATE)" "${ODYS_STATE:-$HOME/.odys-mc-demo-state}"
+    pass=()
+    for n in brain eval; do [ ! -e "$PLACE/$n-REFUSALS.json" ] || pass+=(--counts "$PLACE/$n-REFUSALS.json"); done
+    if [ "${#pass[@]}" -eq 0 ]; then
+      echo "odys: security check: no refusal counts in $PLACE: start Mission Control (odys demo, odys ui up) to count refusals" >&2
+      exit 2
+    fi
+    i=0
+    while [ "$i" -lt "${#ARGS[@]}" ]; do
+      case "${ARGS[$i]}" in
+        --config) pass+=(--config "${ARGS[$((i + 1))]}"); i=$((i + 2)) ;;
+        --escalate) pass+=(--escalation-dir "$PLACE/escalations"); i=$((i + 1)) ;;
+        *) pass+=("${ARGS[$i]}"); i=$((i + 1)) ;;
+      esac
+    done
+    exec "$PY" -I -B "$REPO/ops/factory/v2/refusal_watch.py" check "${pass[@]}" ;;
   doctor)
     take doctor --offline -- "$@"
     "$PY" -I -B "$DEMO/odys_status.py" --store "$STORE" --tools

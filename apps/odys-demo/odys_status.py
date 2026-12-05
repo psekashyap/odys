@@ -25,7 +25,11 @@ release_proof.verify (installed binaries, cluster binding; a plan or a launch ru
 that this sheet shows as open.
 
   python3 -I -B apps/odys-demo/odys_status.py [--json] [--tools] [--margin-s 5400] [--store DIR]
+      [--refusal-counts FILE ...] [--refusal-config FILE]
   python3 -I -B apps/odys-demo/odys_status.py --require-idle [--store DIR]
+--refusal-counts adds the security refusal counts the Mission Control servers keep (odys.refusal-counts.v1: fixed reason
+code and minute only) and the warnings ops/factory/v2/refusal_watch.py raises on them at the configured thresholds. The sheet
+only reads them: it never escalates (`odys security check --escalate` does, through the notification-only escalate action).
 Exit 0 when the sheet could be written: it is a report, not a gate. --require-idle prints nothing and exits 0 when the
 Factory writer lock is free and no campaign, launch or post-seal process runs; otherwise it says why and exits 2 (`odys
 plan` asks this before it starts, because a plan takes the writer lock for an instant).
@@ -421,6 +425,54 @@ def render_control_plane(c):
             '    a live launch runs that checkout, not this one, and nothing pins its revision: confirm it before a launch']
 
 
+def refusal_section(paths, config_path=None):
+    """The refusal counts of the given files judged by refusal_watch at the configured thresholds. Read-only."""
+    if FACTORY_OPS not in sys.path:
+        sys.path.insert(0, FACTORY_OPS)
+    from v2 import refusal_watch as rw
+    out = {'files': [], 'warnings': [], 'problems': [],
+           'note': 'counts of the fixed refusal codes only; read here, never escalated (odys security check --escalate)'}
+    try:
+        cfg = rw.config(rw._read_json(config_path, 'thresholds config') if config_path else None)
+    except rw.RefusalWatchRefused as e:
+        out['problems'].append(str(e))
+        cfg = rw.config(None)
+    out['thresholds'], out['dedup_s'] = cfg['thresholds'], cfg['dedup_s']
+    snaps = []
+    for p in paths:
+        if not os.path.lexists(p):
+            out['files'].append({'path': p, 'state': 'ABSENT', 'server': None, 'windows': None})
+            continue
+        try:
+            snap = rw.load(p)
+        except rw.RefusalWatchRefused as e:
+            out['files'].append({'path': p, 'state': 'REFUSED', 'server': None, 'windows': None})
+            out['problems'].append(str(e))
+            continue
+        snaps.append(snap)
+        out['files'].append({'path': p, 'state': 'READ', 'server': snap['server'], 'windows': len(snap['windows'])})
+    try:
+        out['warnings'] = rw.assess(snaps, cfg)
+    except rw.RefusalWatchRefused as e:
+        out['problems'].append(str(e))
+    return out
+
+
+def render_refusals(r):
+    n = len(r['warnings'])
+    lines = ['security refusals    %d warning%s at %s (dedup %d s)' % (
+        n, '' if n == 1 else 's', ', '.join('%s %d' % kv for kv in sorted(r['thresholds'].items())) or 'no thresholds', r['dedup_s'])]
+    for f in r['files']:
+        lines.append('    %s' % ('%s: %d windows (%s)' % (f['server'], f['windows'], f['path']) if f['state'] == 'READ' else
+                                 '%s: not written (the server was not started with --refusal-counts, or not yet)' % f['path']
+                                 if f['state'] == 'ABSENT' else '%s: REFUSED' % f['path']))
+    lines += ['    WARNING %(server)s %(code)s: %(count)d refusals in %(window_s)d s from %(window_start)s (threshold %(threshold)d)'
+              % w for w in r['warnings']]
+    lines += ['    problem: %s' % p for p in r['problems']]
+    lines.append('    ' + r['note'])
+    return lines
+
+
 def render_tools(ts):
     return ['tools                 ' + ', '.join('%s %s' % (t['tool'], t['found'] or 'ABSENT') for t in ts)] + \
            ['    %s is absent: needed for %s' % (t['tool'], t['needed_for']) for t in ts if not t['found']]
@@ -433,6 +485,8 @@ def main(argv=None):
     ap.add_argument('--margin-s', type=int, default=5400)      # live_guard's default margin
     ap.add_argument('--store', default=os.environ.get('ODYS_FACTORY_STORE', '~/factory-store'))
     ap.add_argument('--require-idle', action='store_true', help='no sheet: exit 0 when the writer lock is free and no campaign process runs, else 2')
+    ap.add_argument('--refusal-counts', action='append', default=[], help='a Mission Control server refusal-count file (repeatable)')
+    ap.add_argument('--refusal-config', help='odys.refusal-thresholds.v1 (default: the built-in thresholds)')
     a = ap.parse_args(argv)
     store = os.path.realpath(os.path.expanduser(a.store))
     if HERE not in sys.path:
@@ -449,19 +503,27 @@ def main(argv=None):
               'with the control plane of this checkout.' % FACTORY_OPS, file=sys.stderr)
         return 2
     ts = tools() if a.tools else None
+    ref = refusal_section(a.refusal_counts, a.refusal_config) if a.refusal_counts else None
     if not os.path.isdir(store):
         pins = __import__('live_campaign').read_pins()
         if a.json:
-            print(json.dumps({'schema': 'odys.operator.status.v1', 'store': None, 'pins': dict(zip(('REV', 'IMG', 'BRAIN5S'), pins)),
-                              'launch_path': 'CLOSED', 'tools': ts}, indent=1, sort_keys=True))
+            doc = {'schema': 'odys.operator.status.v1', 'store': None, 'pins': dict(zip(('REV', 'IMG', 'BRAIN5S'), pins)),
+                   'launch_path': 'CLOSED', 'tools': ts}
+            if ref is not None:
+                doc['security_refusals'] = ref
+            print(json.dumps(doc, indent=1, sort_keys=True))
         else:
             print('\n'.join(['ODYS status: no Factory store at %s. Nothing is authorized here and nothing can be launched from this checkout.' % store,
-                             'Pins of this checkout: REV %s  IMG %s  BRAIN5S %s' % tuple(str(x)[:19] for x in pins)] + (render_tools(ts) if ts else [])))
+                             'Pins of this checkout: REV %s  IMG %s  BRAIN5S %s' % tuple(str(x)[:19] for x in pins)] + (render_tools(ts) if ts else []) +
+                            (render_refusals(ref) if ref is not None else [])))
         return 0
     s = collect(store, a.margin_s)
     if ts is not None:
         s['tools'] = ts
-    print(json.dumps(s, indent=1, sort_keys=True) if a.json else '\n'.join([render(s)] + (render_tools(ts) if ts else [])))
+    if ref is not None:
+        s['security_refusals'] = ref
+    print(json.dumps(s, indent=1, sort_keys=True) if a.json else '\n'.join([render(s)] + (render_tools(ts) if ts else []) +
+                                                                          (render_refusals(ref) if ref is not None else [])))
     return 0
 
 

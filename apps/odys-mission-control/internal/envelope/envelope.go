@@ -144,6 +144,9 @@ type Error struct {
 
 // WriteError writes a constant error body for code.
 func WriteError(w http.ResponseWriter, status int, code string) {
+	if c := refusals.Load(); c != nil {
+		c.Note(code)
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(Error{APIVersion: APIVersion, Error: code})
