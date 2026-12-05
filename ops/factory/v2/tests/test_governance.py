@@ -509,7 +509,7 @@ class LiveBase(Base):
         self.env_path = os.path.join(self.op, 'ENV.json')
         tc.wj(self.env_path, tc.env(now=int(self.clock())))
         self.kubeconfig = os.path.join(self.op, 'kubeconfig')
-        tc.wt(self.kubeconfig, 'apiVersion: v1\nkind: Config\ncurrent-context: kind-test-fixture\n')  # test fixture, no cluster
+        tc.wt(self.kubeconfig, tc.token_kubeconfig(iat=T_DEC))  # test fixture (the executor's token kubeconfig), no cluster
         os.chmod(self.kubeconfig, 0o600)
         self.kubectl_bin = os.path.join(self.op, 'kubectl')  # test fixture: pinned by sha256, never run (FakeExecutor)
         tc.wt(self.kubectl_bin, '#!/bin/sh\nexit 99\n')

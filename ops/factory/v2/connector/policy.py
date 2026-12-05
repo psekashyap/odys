@@ -274,7 +274,13 @@ def _role_rules_yaml(rules):
     return out
 
 
-def rbac_manifest(doc, namespace, postgres_pod=None, sa_namespace='odys-connector', sa_name='odys-remediation-connector'):
+# The executor identity: one ServiceAccount (local_env creates it); the executor kubeconfig carries only a bounded-lifetime token of it.
+EXECUTOR_SA_NAMESPACE, EXECUTOR_SA = local_env.RBAC_SA_NAMESPACE, local_env.RBAC_SA
+EXECUTOR_SUBJECT = local_env.EXECUTOR_SUBJECT
+NEGATIVE_POD = 'odys-negative-check-not-a-pod'
+
+
+def rbac_manifest(doc, namespace, postgres_pod=None, sa_namespace=EXECUTOR_SA_NAMESPACE, sa_name=EXECUTOR_SA):
     """The executor identity's ServiceAccount, a namespace read bound to this world's namespace only, and one Role/RoleBinding
     in the world namespace (world_permissions). GENERATED per world; applying it is the caller's step."""
     rules = world_permissions(doc, namespace, postgres_pod)
@@ -303,6 +309,22 @@ def can_i(doc, namespace, postgres_pod=None):
             out.append(('auth', 'can-i', v, '%s/%s' % (base, name) if name else base)
                        + (('--subresource=%s' % sub,) if sub else ()) + ('-n', namespace))
     return out
+
+
+def must_deny(namespace):
+    """The `kubectl auth can-i` argv the executor identity must be DENIED (asked as that identity, each must answer no): what
+    no world RBAC grants. Cluster-admin (every verb on every resource everywhere), secrets anywhere or in the world, exec into
+    any pod but the world's PostgreSQL (the world and kube-system), listing pods, deletion, pod creation, RBAC escalation and
+    system namespaces."""
+    ns = ('-n', namespace)
+    return [('auth', 'can-i', '*', '*', '--all-namespaces'), ('auth', 'can-i', 'list', 'secrets', '--all-namespaces'),
+            ('auth', 'can-i', 'get', 'secrets') + ns, ('auth', 'can-i', 'get', 'namespaces/kube-system'),
+            ('auth', 'can-i', 'patch', 'deployments', '-n', 'kube-system'), ('auth', 'can-i', 'create', 'clusterrolebindings'),
+            ('auth', 'can-i', 'create', 'pods', '--subresource=exec', '-n', 'kube-system'),
+            ('auth', 'can-i', 'create', 'pods', '--subresource=exec') + ns,
+            ('auth', 'can-i', 'create', 'pods/%s' % NEGATIVE_POD, '--subresource=exec') + ns, ('auth', 'can-i', 'list', 'pods') + ns,
+            ('auth', 'can-i', 'delete', 'deployments') + ns, ('auth', 'can-i', 'delete', 'pods') + ns,
+            ('auth', 'can-i', 'create', 'pods') + ns, ('auth', 'can-i', 'create', 'rolebindings') + ns]
 
 
 def summary(doc):

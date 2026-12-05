@@ -835,26 +835,128 @@ def _write_private(path, raw):
     os.replace(tmp, path)
 
 
-def connector_init(home, context, which=shutil.which, env=None):
+# The executor's own identity on the local cluster: the ServiceAccount below, through a dedicated kubeconfig in the connector
+# home that holds only a bounded-lifetime token of it (`kubectl create token --duration`), the API server and its CA; never
+# the admin kubeconfig of the cluster (a client certificate, cluster-admin). What it may do is the per-world RBAC (world_rbac).
+RBAC_SA_NAMESPACE, RBAC_SA = 'odys-connector', 'odys-remediation-connector'
+EXECUTOR_SUBJECT = 'system:serviceaccount:%s:%s' % (RBAC_SA_NAMESPACE, RBAC_SA)
+EXECUTOR_CONTEXT = 'odys-executor'
+EXECUTOR_KUBECONFIG = 'executor-kubeconfig.json'
+EXECUTOR_TOKEN_TTL_S = 8 * 3600      # at most; never beyond the session (connector_init's not_after)
+EXECUTOR_TOKEN_MIN_S = 600           # the API server's minimum token lifetime
+EXECUTOR_TOKEN_RENEW_S = 3600        # a token with less left than this is replaced by `odys local up` / `odys local rbac`
+
+
+def executor_kubeconfig_path(home):
+    return os.path.join(home_paths(home)['connector'], EXECUTOR_KUBECONFIG)
+
+
+def executor_kubectl(lab, kubeconfig, *args, timeout_s=60):
+    """kubectl AS the executor: its own kubeconfig and context only (an explicit --kubeconfig: the admin file is not read)."""
+    return lab.sh([lab.kubectl, '--kubeconfig', kubeconfig, '--context', EXECUTOR_CONTEXT] + list(args), timeout_s=timeout_s)
+
+
+def executor_whoami(lab, kubeconfig):
+    """The user name the API server authenticates the executor kubeconfig as (`kubectl auth whoami`), None when it does not."""
+    return (_json_or_none(*executor_kubectl(lab, kubeconfig, 'auth', 'whoami', '-o', 'json')[:2], key='status') or {}) \
+        .get('userInfo', {}).get('username')
+
+
+def _ensure_sa_namespace(lab):
+    rc, out, _ = lab._k('get', 'namespaces', '-o', 'jsonpath={.items[*].metadata.name}', timeout_s=60)
+    if rc != 0:
+        raise LocalRefused('the namespaces of the local cluster could not be listed')
+    if RBAC_SA_NAMESPACE not in out.split():
+        lab._run_checked('RBAC_NAMESPACE', [lab.kubectl, '--context', lab.context, 'create', 'namespace', RBAC_SA_NAMESPACE], 60)
+
+
+def ensure_executor_credentials(home, lab, now, not_after=None):
+    """The executor kubeconfig of the verified local cluster (the caller holds the writer lock and has classified it MANAGED):
+    {kubeconfig, identity, expires_at, issued_now}. Kept while it names this cluster's API server and CA, its token has more than
+    EXECUTOR_TOKEN_RENEW_S left and the API server authenticates it as the executor ServiceAccount; else the namespace and the
+    ServiceAccount are created when absent and a new token is minted for EXECUTOR_TOKEN_TTL_S, never past `not_after` (the
+    session's expiry). Written 0600 as JSON: one cluster (server, CA data), one user (the token only), one context. The token
+    never reaches the ledger or an argv. LocalRefused when the cluster's server or CA cannot be read, or the minted token is not
+    a bounded token of the ServiceAccount."""
+    from .connector import executor as ex, schemas
+    path = executor_kubeconfig_path(home)
+    rc, out, _ = lab._k('config', 'view', '--raw', '--minify', '--flatten', '-o', 'json', timeout_s=30)
+    clusters = _json_or_none(rc, out, 'clusters')
+    cl = (clusters[0].get('cluster') or {}) if isinstance(clusters, list) and len(clusters) == 1 and isinstance(clusters[0], dict) else {}
+    server, ca = cl.get('server'), cl.get('certificate-authority-data')
+    if not (lab._loopback(server) and isinstance(ca, str) and ca):
+        raise LocalRefused('the API server and CA of the local cluster could not be read from its kubeconfig')
+    raw = None
+    if os.path.isfile(path) and not os.path.islink(path):
+        with open(path, 'rb') as f:
+            raw = f.read(ex.KUBECONFIG_MAX_BYTES + 1)
+    cur = _json_or_none(0, raw.decode('utf-8', 'replace'), 'clusters') if raw else None
+    token = None
+    if raw and not ex.kubeconfig_identity_problems(raw, now) and not ex.kubeconfig_external_refs(raw) \
+            and cur == [{'name': 'odys-local', 'cluster': {'server': server, 'certificate-authority-data': ca}}]:
+        token = json.loads(raw)['users'][0]['user']['token']
+        if ex.token_claims(token)['exp'] - now <= EXECUTOR_TOKEN_RENEW_S or executor_whoami(lab, path) != EXECUTOR_SUBJECT:
+            token = None
+    issued = token is None
+    if issued:
+        _ensure_sa_namespace(lab)
+        if lab._k('get', 'serviceaccount', RBAC_SA, '-n', RBAC_SA_NAMESPACE, '-o', 'name', timeout_s=60)[0] != 0:
+            lab._run_checked('EXECUTOR_SERVICE_ACCOUNT', [lab.kubectl, '--context', lab.context, 'create', 'serviceaccount',
+                                                          RBAC_SA, '-n', RBAC_SA_NAMESPACE], 60)
+        ttl = EXECUTOR_TOKEN_TTL_S if not_after is None else min(EXECUTOR_TOKEN_TTL_S, int(not_after - now))
+        ttl = max(ttl, EXECUTOR_TOKEN_MIN_S)
+        token = lab._run_checked('EXECUTOR_TOKEN', [lab.kubectl, '--context', lab.context, 'create', 'token', RBAC_SA, '-n',
+                                                    RBAC_SA_NAMESPACE, '--duration', '%ds' % ttl], 60,
+                                 service_account=EXECUTOR_SUBJECT, duration_s=ttl).strip()
+        doc = {'apiVersion': 'v1', 'kind': 'Config', 'current-context': EXECUTOR_CONTEXT,
+               'clusters': [{'name': 'odys-local', 'cluster': {'server': server, 'certificate-authority-data': ca}}],
+               'users': [{'name': RBAC_SA, 'user': {'token': token}}],
+               'contexts': [{'name': EXECUTOR_CONTEXT, 'context': {'cluster': 'odys-local', 'user': RBAC_SA}}]}
+        raw = (json.dumps(doc, indent=1, sort_keys=True) + '\n').encode()
+        why = ex.kubeconfig_identity_problems(raw, now) + ex.kubeconfig_external_refs(raw)
+        if why or ex.token_claims(token).get('sub') not in (None, EXECUTOR_SUBJECT):
+            raise LocalRefused('the minted executor token is not a bounded token of %s (%s)' % (EXECUTOR_SUBJECT, '; '.join(why)))
+        _write_private(path, raw)
+        who = executor_whoami(lab, path)
+        lab.ledger.event('EXECUTOR_TOKEN_ISSUED', service_account=EXECUTOR_SUBJECT, authenticated_as=who,
+                         expires_at=schemas.iso(ex.token_claims(token)['exp']), kubeconfig_sha256=hashlib.sha256(raw).hexdigest())
+        if who != EXECUTOR_SUBJECT:
+            raise LocalRefused('the API server authenticates the executor kubeconfig as %r, not %s' % (who, EXECUTOR_SUBJECT))
+    return {'kubeconfig': path, 'identity': EXECUTOR_SUBJECT, 'expires_at': schemas.iso(ex.token_claims(token)['exp']),
+            'issued_now': issued}
+
+
+def connector_init(home, lab=None, which=shutil.which, env=None, now=None, not_after=None):
     """The connector configuration and state directory of the local cluster, for `odys doctor connector` and `odys govern`:
-    bound to the local kubeconfig and context only, with kubectl and the kubeconfig pinned by the sha256 of their bytes, and
-    the approvals and world records under <home>/connector. Written 0600 (the only configuration the connector Engine
-    accepts); rewritten only when the binding changed (a new cluster). The mode is the remediation policy's (auto | observe,
-    the one switch: connector/policy.py); what the executor may touch is the per-world RBAC (world_rbac)."""
+    the executor runs as its own ServiceAccount through the dedicated executor kubeconfig (ensure_executor_credentials, issued
+    when `lab` is the verified local cluster; never the admin kubeconfig), with kubectl and that kubeconfig pinned by the sha256
+    of their bytes, and the world records under <home>/connector. Written 0600 (the only configuration the connector Engine
+    accepts); rewritten only when the binding changed (a new cluster, a renewed token). The approvals are under the one
+    approvals root (connector/approvals.py default_root). The mode is the remediation policy's (auto | observe, the one switch:
+    connector/policy.py); what the executor may touch is the per-world RBAC (world_rbac)."""
     from .connector import engine, policy as pol
+    now = time.time() if now is None else now
     p = home_paths(home)
     state = os.path.join(p['connector'], 'state')
-    approvals, worlds = os.path.join(p['connector'], 'approvals'), os.path.join(p['connector'], 'worlds')
-    for d in (state, approvals, worlds):
+    worlds = os.path.join(p['connector'], 'worlds')
+    for d in (state, worlds):
         os.makedirs(d, mode=0o700, exist_ok=True)
     os.chmod(p['connector'], 0o700)
+    cred, cred_problems = None, []
+    if lab is None:
+        cred_problems = ['the local cluster is not verified: the executor credentials were not issued']
+    else:
+        try:
+            cred = ensure_executor_credentials(home, lab, now, not_after)
+        except (LocalRefused, lab_env.LabRefused) as e:
+            cred_problems = [str(e)]
     kubectl = which('kubectl')
     kubectl = os.path.realpath(kubectl) if kubectl else None
-    exe = {'kind': 'kubectl', 'context': context, 'kubeconfig': p['kubeconfig'], 'kubeconfig_sha256': _sha256_of(p['kubeconfig'])}
+    kc = executor_kubeconfig_path(home)
+    exe = {'kind': 'kubectl', 'context': EXECUTOR_CONTEXT, 'kubeconfig': kc, 'kubeconfig_sha256': _sha256_of(kc)}
     if kubectl:
         exe.update(kubectl=kubectl, kubectl_sha256=_sha256_of(kubectl))
-    cfg = {'schema': engine.CONFIG_SCHEMA, 'principal': CONNECTOR_PRINCIPAL, 'executor': exe, 'approvals_dir': approvals,
-           'worlds_dir': worlds}
+    cfg = {'schema': engine.CONFIG_SCHEMA, 'principal': CONNECTOR_PRINCIPAL, 'executor': exe, 'worlds_dir': worlds}
     path = os.path.join(p['connector'], 'config.json')
     _write_private(path, (json.dumps(cfg, indent=1, sort_keys=True) + '\n').encode())
     _, problems, sha = engine.load_config_bound(path)
@@ -862,26 +964,10 @@ def connector_init(home, context, which=shutil.which, env=None):
         mode, policy_problems = pol.mode(pol.load(None, env), env), []
     except pol.PolicyRefused as e:
         mode, policy_problems = None, [str(e)]
-    return {'config': path, 'state_dir': state, 'config_sha256': sha, 'config_problems': problems, 'approvals_dir': approvals,
-            'worlds_dir': worlds, 'mode': mode, 'policy_problems': policy_problems,
-            'executor_binding_problems': engine.executor_binding_problems(exe)}
-
-
-RBAC_SA_NAMESPACE, RBAC_SA = 'odys-connector', 'odys-remediation-connector'
-NEGATIVE_POD = 'odys-negative-check-not-a-pod'
-
-
-def _negative_checks(namespace):
-    """`kubectl auth can-i` argv the executor identity must be DENIED: what no world RBAC grants (secrets, exec into any pod
-    but the world's PostgreSQL, listing pods, deletion, pod creation, RBAC escalation, system namespaces, cluster-wide
-    wildcards)."""
-    ns = ('-n', namespace)
-    return [('auth', 'can-i', '*', '*', '--all-namespaces'), ('auth', 'can-i', 'get', 'namespaces/kube-system'),
-            ('auth', 'can-i', 'patch', 'deployments', '-n', 'kube-system'), ('auth', 'can-i', 'create', 'clusterrolebindings'),
-            ('auth', 'can-i', 'get', 'secrets') + ns, ('auth', 'can-i', 'create', 'pods', '--subresource=exec') + ns,
-            ('auth', 'can-i', 'create', 'pods/%s' % NEGATIVE_POD, '--subresource=exec') + ns, ('auth', 'can-i', 'list', 'pods') + ns,
-            ('auth', 'can-i', 'delete', 'deployments') + ns, ('auth', 'can-i', 'delete', 'pods') + ns,
-            ('auth', 'can-i', 'create', 'pods') + ns, ('auth', 'can-i', 'create', 'rolebindings') + ns]
+    return {'config': path, 'state_dir': state, 'config_sha256': sha, 'config_problems': problems, 'worlds_dir': worlds,
+            'mode': mode, 'policy_problems': policy_problems, 'executor_kubeconfig': kc,
+            'executor_identity': cred and cred['identity'], 'executor_token_expires_at': cred and cred['expires_at'],
+            'executor_credentials_problems': cred_problems, 'executor_binding_problems': engine.executor_binding_problems(exe)}
 
 
 def _container_env(container):
@@ -930,14 +1016,15 @@ def _json_or_none(rc, out, key):
 
 
 def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=None, sh=None, now=None, lab_cls=LocalLab,
-               env=None):
+               env=None, which=shutil.which):
     """Give the connector executor the least-privilege RBAC of ONE world on the ODYS-owned local cluster, from the remediation
     policy (connector/policy.py world_permissions: the actions the policy allows, and for terminate_db_connections `pods/exec`
     `create` on exactly the world's PostgreSQL pod). Only the ledger-verified local cluster (MANAGED: ledger UID = live
     kube-system UID, loopback API server, exact kind-odys-local context through the local kubeconfig) under a valid session,
     only an arena-* namespace that exists and carries both ownership labels; refused under STOP. The manifest is written once
-    (0444) and applied idempotently; every generated permission is checked present and a fixed set of others absent, as the
-    executor identity. When verified, the world record <home>/connector/worlds/<namespace>.json names the PostgreSQL the
+    (0444) and applied idempotently; every generated permission is checked present and a fixed set of others absent
+    (policy.must_deny: cluster-admin, secrets, exec into other pods, ...), AS the executor: through its own kubeconfig
+    (connector_init, which issues or renews it), authenticated as its ServiceAccount (`auth whoami`). When verified, the world record <home>/connector/worlds/<namespace>.json names the PostgreSQL the
     Engine may terminate connections on. A PostgreSQL pod that is replaced gets a new name: run this again for the world."""
     from .connector import engine, policy as pol
     now = time.time() if now is None else now
@@ -990,20 +1077,21 @@ def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=No
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444)
             with os.fdopen(fd, 'w') as f:
                 f.write(manifest)
-        rc, out, _ = lab._k('get', 'namespaces', '-o', 'jsonpath={.items[*].metadata.name}', timeout_s=60)
-        if rc != 0:
-            raise LocalRefused('the namespaces of the local cluster could not be listed')
-        if RBAC_SA_NAMESPACE not in out.split():
-            lab._run_checked('RBAC_NAMESPACE', [lab.kubectl, '--context', lab.context, 'create', 'namespace', RBAC_SA_NAMESPACE], 60)
+        con = connector_init(home, lab, which, env, now, lab_env._epoch(srec['expires_at']))
+        if con['executor_credentials_problems']:
+            raise LocalRefused('the executor credentials could not be issued: %s' % '; '.join(con['executor_credentials_problems']))
         psha = pol.sha256(doc)
         lab._run_checked('RBAC_APPLY', [lab.kubectl, '--context', lab.context, 'apply', '-f', path], 120,
                          namespace=namespace, policy_sha256=psha, manifest_sha256=msha)
-        who = 'system:serviceaccount:%s:%s' % (RBAC_SA_NAMESPACE, RBAC_SA)
-        checks = []
-        for expect, argvs in (('yes', pol.can_i(rdoc, namespace, pod)), ('no', _negative_checks(namespace))):
+        kc, who = con['executor_kubeconfig'], EXECUTOR_SUBJECT
+        seen = executor_whoami(lab, kc)
+        checks = [{'argv': ['auth', 'whoami'], 'expect': who, 'result': seen}]
+        for expect, argvs in (('yes', pol.can_i(rdoc, namespace, pod)), ('no', pol.must_deny(namespace))):
             for argv in argvs:
-                rc, out, _ = lab._k(*(list(argv) + ['--as', who]), timeout_s=60)
-                checks.append({'argv': list(argv), 'expect': expect, 'result': 'yes' if out.strip() == 'yes' else 'no'})
+                rc, out, _ = executor_kubectl(lab, kc, *argv)
+                checks.append({'argv': list(argv), 'expect': expect,
+                               'result': 'yes' if (rc, out.strip()) == (0, 'yes') else 'no' if (rc, out.strip()) == (1, 'no') else
+                               'unanswered'})
         bad = [c for c in checks if c['result'] != c['expect']]
         record = None
         if not bad:
@@ -1015,7 +1103,8 @@ def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=No
                          manifest_sha256=msha, checks=len(checks), failed=[' '.join(c['argv']) for c in bad])
         return {'schema': SCHEMA + '.rbac', 'cluster': name, 'status': 'NOT_VERIFIED' if bad else 'VERIFIED', 'namespace': namespace,
                 'postgres': pg, 'policy_sha256': psha, 'manifest': path, 'manifest_sha256': msha, 'service_account': who,
-                'world_record': record, 'checks': checks, 'mode': pol.mode(doc, env)}
+                'executor_kubeconfig': kc, 'world_record': record, 'checks': checks, 'mode': pol.mode(doc, env),
+                'connector': con}
 
 
 def _stopped(home):
@@ -1056,7 +1145,8 @@ def up(home, name=DEFAULT_NAME, limits=None, ttl_h=SESSION_TTL_H, observability=
         if issued:
             lab.ledger.event('SESSION_ISSUED', session=os.path.basename(path), session_sha256=rec['content_sha256'], expires_at=rec['expires_at'])
         out = lab.apply(observability=observability)
-        out['connector'] = connector_init(home, rec['cluster']['context'], which)
+        out['connector'] = connector_init(home, lab if out['verify'].get('state') == 'MANAGED' else None, which, now=now,
+                                          not_after=lab_env._epoch(rec['expires_at']))
         out.update(session={'path': path, 'expires_at': rec['expires_at'], 'issued_now': issued}, kubeconfig=p['kubeconfig'],
                    context=rec['cluster']['context'], limits=limits, mode=MODE, automatic_remediation=False, preflight=checks,
                    status='UP' if out['verify']['status'] == 'VERIFIED' else 'NOT_VERIFIED')

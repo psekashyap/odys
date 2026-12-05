@@ -14,8 +14,12 @@ Every cluster op (ported from arena/internal/remediation, which this replaces):
     arena-gate intervention_audit.go and remediation/audit.go).
 KubectlRemediationExecutor is the only cluster writer: explicit --context, a fixed verb allowlist, every token re-validated, a
 per-op timeout, never a retry, and only the kubectl and kubeconfig bytes pinned by sha256 in the connector config (read_pinned)
-on the request's own target (target_problem).
+on the request's own target (target_problem). It runs only as its own service account: the kubeconfig carries one bounded-lifetime
+bearer token and no client certificate or password (kubeconfig_identity_problems), and before every op the identity is asked
+whether it holds cluster-admin rights or can read secrets (MUST_DENY); a `yes`, or an answer that is not a plain `no`, refuses.
 """
+import base64
+import binascii
 import hashlib
 import json
 import os
@@ -282,6 +286,65 @@ def kubeconfig_external_refs(raw):
     return found + ['<%s: unverifiable>' % why for rx, why in _KUBECONFIG_UNVERIFIABLE if rx.search(text)]
 
 
+# The executor's identity is its service account's token, nothing else: a client certificate (kind's admin kubeconfig is one) or a
+# basic-auth password is a person's or the cluster admin's identity, never the executor's.
+IDENTITY_FORBIDDEN_KEYS = ('client-certificate-data', 'client-key-data', 'username', 'password')
+_IDENTITY_FORBIDDEN_RE = re.compile(r'(?<![\w-])["\']?(%s)["\']?\s*:' % '|'.join(map(re.escape, IDENTITY_FORBIDDEN_KEYS)),
+                                    re.IGNORECASE)
+TOKEN_MAX_LIFETIME_S = 24 * 3600   # a token that lives longer is not bounded (local_env mints 8 h at most)
+# What the executor identity must be DENIED, asked before every op with the pinned bytes (`kubectl auth can-i`): cluster-admin
+# (every verb on every resource everywhere) and reading secrets anywhere.
+MUST_DENY = (('auth', 'can-i', '*', '*', '--all-namespaces'), ('auth', 'can-i', 'list', 'secrets', '--all-namespaces'))
+
+
+def _no_duplicate_keys(pairs):
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError('duplicate key')
+    return dict(pairs)
+
+
+def token_claims(token):
+    """The claims of a JWT bearer token (its payload, unverified: the API server verifies the signature), None when it is not one."""
+    parts = token.split('.') if isinstance(token, str) else []
+    if len(parts) != 3:
+        return None
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(parts[1] + '=' * (-len(parts[1]) % 4)))
+    except (ValueError, binascii.Error):
+        return None
+    return claims if isinstance(claims, dict) else None
+
+
+def kubeconfig_identity_problems(raw, now=None):
+    """Why kubeconfig bytes `raw` are not the executor's own bounded identity: no client certificate, key, username or password
+    (any letter case, anywhere in the bytes); a JSON kubeconfig (local_env writes it; `kubectl config view --raw --minify
+    --flatten -o json` makes one) with exactly one user whose only field is a bearer token, a JWT with integer iat and exp whose
+    lifetime is at most TOKEN_MAX_LIFETIME_S; with `now`, also not expired. [] when it is."""
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        return ['<not UTF-8: unverifiable>']
+    p = ['%s (not the service-account token identity)' % k for k in sorted({m.lower() for m in _IDENTITY_FORBIDDEN_RE.findall(text)})]
+    try:
+        doc = json.loads(text, object_pairs_hook=_no_duplicate_keys)
+    except ValueError:
+        return p + ['not a JSON kubeconfig with unique keys (the executor identity cannot be read)']
+    users = doc.get('users') if isinstance(doc, dict) else None
+    user = users[0].get('user') if isinstance(users, list) and len(users) == 1 and isinstance(users[0], dict) else None
+    if not (isinstance(user, dict) and set(user) == {'token'} and isinstance(user['token'], str)):
+        return p + ['not exactly one user whose only credential is a bearer token']
+    c = token_claims(user['token']) or {}
+    exp, iat = c.get('exp'), c.get('iat')
+    if not all(isinstance(x, int) and not isinstance(x, bool) for x in (exp, iat)):
+        return p + ['the token is not a bounded-lifetime service-account token (no integer iat and exp)']
+    if exp - iat > TOKEN_MAX_LIFETIME_S or exp <= iat:
+        p.append('the token lifetime %ds is not within (0, %ds]' % (exp - iat, TOKEN_MAX_LIFETIME_S))
+    if now is not None and exp <= now:
+        p.append('the token expired at %s (`odys local up` issues a new one)' % schemas.iso(exp))
+    return p
+
+
 class KubectlRemediationExecutor(Executor):
     """Runs only bound: kubectl_sha256 and kubeconfig_sha256 (engine.executor_from_config requires both) pin the bytes of the
     absolute kubectl and kubeconfig. Each execution re-reads and verifies both, copies the verified bytes into a private
@@ -329,6 +392,9 @@ class KubectlRemediationExecutor(Executor):
         if refs:
             raise ExecutorRefused('the kubeconfig references external credential material outside its pinned bytes (%s)'
                                   % ', '.join(refs))
+        who = kubeconfig_identity_problems(kc, self.clock())
+        if who:
+            raise ExecutorRefused('the kubeconfig is not the executor\'s own bounded identity (%s)' % '; '.join(who))
         bound = {'kubectl_sha256': self.kubectl_sha256, 'kubeconfig_sha256': self.kubeconfig_sha256, 'context': self.context,
                  'target': target}
         shown = ['<kubeconfig>' if a == self.kubeconfig else a for a in cmd[1:]]
@@ -341,6 +407,7 @@ class KubectlRemediationExecutor(Executor):
                     f.write(data)
                 os.chmod(path, mode)
             cmd = [xp] + [kp if a == self.kubeconfig else a for a in cmd[1:]]
+            self._must_deny(xp, kp)
             try:
                 p = subprocess.run(cmd, capture_output=True, timeout=timeout_s + 5)
             except subprocess.TimeoutExpired:
@@ -352,6 +419,23 @@ class KubectlRemediationExecutor(Executor):
         return {'ok': p.returncode == 0, 'rc': p.returncode, 'timed_out': False, 'argv': shown, 'bound': bound,
                 'stdout_sha256': common.sha256_obj(p.stdout.decode(errors='replace')),
                 'stderr_tail': p.stderr.decode(errors='replace')[-300:]}
+
+
+    def _must_deny(self, xp, kp):
+        """Ask the identity, with the verified copies, each MUST_DENY question; anything but a plain `no` refuses the op."""
+        for q in MUST_DENY:
+            try:
+                p = subprocess.run([xp, '--context', self.context, '--kubeconfig', kp, '--request-timeout=10s'] + list(q),
+                                   capture_output=True, timeout=15)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                raise ExecutorRefused('the executor identity could not be checked (%s): nothing runs' % type(e).__name__)
+            answer = p.stdout.decode(errors='replace').strip()
+            if answer == 'yes':
+                raise ExecutorRefused('the executor identity may `%s`: it has cluster-admin or secret-reading rights, nothing '
+                                      'runs' % ' '.join(q[2:]))
+            if (p.returncode, answer) != (1, 'no'):
+                raise ExecutorRefused('the executor identity could not be checked (`%s` answered rc %s): nothing runs'
+                                      % (' '.join(q[2:]), p.returncode))
 
 
 class ClusterView:

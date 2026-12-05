@@ -164,7 +164,8 @@ EXECUTOR_PINS = ('kubectl', 'kubectl_sha256', 'kubeconfig', 'kubeconfig_sha256',
 
 def executor_binding_problems(exe):
     """Why the executor block does not bind the runtime inputs: an absolute kubectl and kubeconfig, each pinned by the sha256 of
-    its bytes, and an explicit context. [] when bound."""
+    its bytes, an explicit context, and a kubeconfig that is the executor's own bounded service-account identity (no client
+    certificate: executor.kubeconfig_identity_problems; its expiry is checked where it runs). [] when bound."""
     exe = exe if isinstance(exe, dict) else {}
     p = ['executor.%s' % k for k in ('kubectl', 'kubeconfig') if not (isinstance(exe.get(k), str) and os.path.isabs(exe[k]))]
     p += ['executor.%s' % k for k in ('kubectl_sha256', 'kubeconfig_sha256') if not SHA_RE.fullmatch(str(exe.get(k)))]
@@ -172,12 +173,15 @@ def executor_binding_problems(exe):
         try:
             fd = os.open(exe['kubeconfig'], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             with os.fdopen(fd, 'rb') as f:
-                refs = ex.kubeconfig_external_refs(f.read(ex.KUBECONFIG_MAX_BYTES + 1)) if stat.S_ISREG(os.fstat(fd).st_mode) \
-                    else ['<not a regular file: unverifiable>']
+                raw = f.read(ex.KUBECONFIG_MAX_BYTES + 1) if stat.S_ISREG(os.fstat(fd).st_mode) else None
+            refs = ['<not a regular file: unverifiable>'] if raw is None else ex.kubeconfig_external_refs(raw)
+            who = [] if raw is None or refs else ex.kubeconfig_identity_problems(raw)
         except OSError:
-            refs = []  # an unreadable kubeconfig is refused where its pinned bytes are read (executor.read_pinned)
+            refs, who = [], []  # an unreadable kubeconfig is refused where its pinned bytes are read (executor.read_pinned)
         if refs:
             p.append('executor.kubeconfig references external credential material (%s)' % ', '.join(refs))
+        if who:
+            p.append('executor.kubeconfig is not the executor\'s own bounded identity (%s)' % '; '.join(who))
     return p + ([] if isinstance(exe.get('context'), str) and exe['context'] else ['executor.context'])
 
 

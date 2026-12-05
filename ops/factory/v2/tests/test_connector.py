@@ -3,6 +3,7 @@
   python3 -B -m unittest ops/factory/v2/tests/test_connector.py
 Every executor here is FakeExecutor (or a fake kubectl binary); every cluster read is FakeClusterView; lock holders are faked.
 """
+import base64
 import copy
 import json
 import os
@@ -42,6 +43,22 @@ def wt(path, text):
 def rl(path):
     with open(path) as f:
         return f.readlines()
+
+
+def fake_jwt(iat, lifetime=3600, sub='system:serviceaccount:odys-connector:odys-remediation-connector'):
+    """A test double of a service-account token: an unsigned JWT with iat and exp (nothing here verifies a signature)."""
+    seg = lambda o: base64.urlsafe_b64encode(json.dumps(o).encode()).decode().rstrip('=')  # noqa: E731
+    return '%s.%s.%s' % (seg({'alg': 'none'}), seg({'sub': sub, 'iat': int(iat), 'exp': int(iat + lifetime)}), 'test-signature')
+
+
+def token_kubeconfig(iat=None, lifetime=3600, user=None, context='kind-test-fixture'):
+    """The executor kubeconfig as local_env writes it (JSON, one service-account token, no client certificate); a test fixture
+    for no cluster. `user` replaces the user's credentials."""
+    iat = int(time.time()) - 60 if iat is None else iat
+    return json.dumps({'apiVersion': 'v1', 'kind': 'Config', 'current-context': context,
+                       'clusters': [{'name': 'c', 'cluster': {'server': 'https://127.0.0.1:6443', 'certificate-authority-data': 'Q0E='}}],
+                       'users': [{'name': 'u', 'user': user if user is not None else {'token': fake_jwt(iat, lifetime)}}],
+                       'contexts': [{'name': context, 'context': {'cluster': 'c', 'user': 'u'}}]})
 
 
 def env(cpu='4', now=T0):
@@ -843,12 +860,17 @@ class TestDirectEntry(unittest.TestCase):
 
 
 FAKE_KUBECTL_BOUND = """#!%s
-# Test double for the kubectl binary (no cluster): records argv and the kubeconfig bytes it was handed, exits 0.
+# Test double for the kubectl binary (no cluster): records argv and the kubeconfig bytes it was handed, exits 0; `auth can-i`
+# answers FAKE_CAN_I (default no, exit 1, as kubectl does).
 import json, os, sys
 a = sys.argv[1:]
 kc = a[a.index('--kubeconfig') + 1] if '--kubeconfig' in a else None
 with open(os.environ['FAKE_KUBECTL_LOG'], 'a') as f:
     f.write(json.dumps({'argv': a, 'kubeconfig_bytes': open(kc).read() if kc else None}) + '\\n')
+if 'can-i' in a:
+    answer = os.environ.get('FAKE_CAN_I', 'no')
+    print(answer)
+    sys.exit(0 if answer == 'yes' else 1)
 """
 
 
@@ -862,7 +884,7 @@ class TestBoundKubectlExecution(unittest.TestCase):
         wt(self.kubectl, FAKE_KUBECTL_BOUND % sys.executable)
         os.chmod(self.kubectl, 0o755)
         self.kubeconfig = os.path.join(self.d, 'kubeconfig')
-        wt(self.kubeconfig, 'apiVersion: v1\nkind: Config\ncurrent-context: kind-test-fixture\n')  # test fixture, no cluster
+        wt(self.kubeconfig, token_kubeconfig())  # test fixture, no cluster
         os.chmod(self.kubeconfig, 0o600)
         self.log = os.path.join(self.d, 'kubectl.log')
         os.environ['FAKE_KUBECTL_LOG'] = self.log
@@ -872,6 +894,7 @@ class TestBoundKubectlExecution(unittest.TestCase):
 
     def tearDown(self):
         os.environ.pop('FAKE_KUBECTL_LOG', None)
+        os.environ.pop('FAKE_CAN_I', None)
         shutil.rmtree(self.d, ignore_errors=True)
 
     def cfg(self, **over):
@@ -886,8 +909,58 @@ class TestBoundKubectlExecution(unittest.TestCase):
         return x.execute(op or self.op, 'dec-%d' % self.n, 30, target=target or self.target, namespace_view=lambda ns: OWNED,
                          audit=ex.InterventionAudit(os.path.join(self.d, 'audit')))
 
-    def calls(self):
+    def all_calls(self):
         return [json.loads(x) for x in rl(self.log)] if os.path.exists(self.log) else []
+
+    def calls(self):
+        """The ops run (not the identity checks before each)."""
+        return [c for c in self.all_calls() if 'can-i' not in c['argv']]
+
+    def test_before_every_op_the_identity_is_checked_not_to_be_cluster_admin_or_read_secrets(self):
+        x = eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
+        self.assertTrue(self.run_op(x)['ok'])
+        asked = [c['argv'] for c in self.all_calls()]
+        self.assertEqual([a[a.index('auth'):] for a in asked[:-1]],
+                         [['auth', 'can-i', '*', '*', '--all-namespaces'], ['auth', 'can-i', 'list', 'secrets', '--all-namespaces']])
+        for a in asked:
+            self.assertEqual(a[:2], ['--context', 'kind-test-fixture'])
+        for answer in ('yes', 'maybe'):
+            with self.subTest(answer):
+                os.unlink(self.log)
+                os.environ['FAKE_CAN_I'] = answer
+                with self.assertRaises(ex.ExecutorRefused) as cm:
+                    self.run_op(x)
+                self.assertIn('cluster-admin' if answer == 'yes' else 'could not be checked', str(cm.exception))
+                self.assertEqual(self.calls(), [], 'an identity with cluster-admin (or one that cannot be checked) runs nothing')
+
+    def test_a_client_certificate_kubeconfig_never_runs(self):
+        # kind's admin kubeconfig: a client certificate identity (cluster-admin), never the executor's
+        for name, user in (('client certificate', {'client-certificate-data': 'Q0VSVA==', 'client-key-data': 'S0VZ'}),
+                           ('certificate and token', {'token': fake_jwt(time.time()), 'client-certificate-data': 'Q0VSVA=='}),
+                           ('basic auth', {'username': 'admin', 'password': 'x'}), ('no credential', {})):
+            with self.subTest(name):
+                os.chmod(self.kubeconfig, 0o600)
+                wt(self.kubeconfig, token_kubeconfig(user=user))
+                self.assertTrue([p for p in eng.executor_binding_problems(self.cfg()['executor']) if 'own bounded identity' in p])
+                with self.assertRaises(eng.EngineRefused):
+                    eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
+        self.assertEqual(self.all_calls(), [])
+
+    def test_only_a_bounded_unexpired_token_runs(self):
+        self.assertEqual(ex.kubeconfig_identity_problems(token_kubeconfig(iat=T0).encode()), [])
+        self.assertTrue(ex.kubeconfig_identity_problems(token_kubeconfig(iat=T0, lifetime=ex.TOKEN_MAX_LIFETIME_S + 1).encode()))
+        self.assertTrue(ex.kubeconfig_identity_problems(token_kubeconfig(user={'token': 'not-a-jwt'}).encode()))
+        self.assertTrue(ex.kubeconfig_identity_problems(b'apiVersion: v1\nkind: Config\nusers:\n- name: u\n  user:\n    token: x\n'),
+                        'YAML: the identity cannot be read, refused')
+        self.assertTrue(ex.kubeconfig_identity_problems(b'{"users": [], "users": [{"user": {"token": "x"}}]}'), 'duplicate keys')
+        self.assertIn('expired', ' '.join(ex.kubeconfig_identity_problems(token_kubeconfig(iat=T0).encode(), now=T0 + 3600)))
+        os.chmod(self.kubeconfig, 0o600)
+        wt(self.kubeconfig, token_kubeconfig(iat=int(time.time()) - 7200))      # expired an hour ago
+        x = eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))   # its shape binds; its expiry is checked where it runs
+        with self.assertRaises(ex.ExecutorRefused) as cm:
+            self.run_op(x)
+        self.assertIn('expired', str(cm.exception))
+        self.assertEqual(self.all_calls(), [])
 
     def test_the_pinned_bytes_run_in_the_explicit_context_on_the_request_target(self):
         x = eng.executor_from_config(self.cfg(), os.path.join(self.d, 'esc'))
