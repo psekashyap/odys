@@ -1,5 +1,5 @@
-"""FACTORY-V2 F06 smoke driver: ONE fault-only F-BAD-DEPLOY episode with FACTORY_AUTO_REMEDIATION=true, outside the V1
-production supervisor, in the Day 8/D9 stage form (runner.py + guard v4 + launch_v2.py + the qual driver v6), so the guard
+"""FACTORY-V2 F06 smoke driver: ONE fault-only F-BAD-DEPLOY episode with no executor remediation (the Python connector is the
+only executor; the episode recovers by experiment restoration), outside the V1 production supervisor, in the Day 8/D9 stage form (runner.py + guard v4 + launch_v2.py + the qual driver v6), so the guard
 ledgers, receipt bundle, launcher admission, seals, Prometheus export, DQ v4 and Q01 run exactly as in production.
 
   f06_smoke.py plan      --seed N [--dry-run] [identity overrides]   choose target (factory-target), write targets + Gate-A configs
@@ -77,6 +77,11 @@ GUARD_BOUND_S = 2 * 600 + 600 + 120
 SHORT_TEARDOWN_S = 60
 AUTH_SCHEMA = 'arena.v2.smoke-f06.authorization.v1'
 PLAN_SCHEMA = 'arena.v2.smoke-f06.plan.v1'
+# F06 expects no executor remediation: the Python connector is the only executor, and the episode recovers by experiment
+# restoration alone. REMEDIATION_ENV is then always set and empty, so an inherited value never reaches a stage.
+# The family cases (families/base.py) rebind EXECUTOR_REMEDIATION to True: they still expect the in-episode executor and its
+# R-REM-1 check.
+EXECUTOR_REMEDIATION = False
 REMEDIATION_ENV = 'ARENA_FACTORY_AUTO_REMEDIATION'
 
 # The stage toolchain: the unchanged Day 8 tools, pinned exactly as d9live.ToolPins / guardbridge / externaldq v4.
@@ -95,6 +100,7 @@ CHECK_TOOLS = {
     'freshness': 'ops/factory/admission/lr_scrape_freshness.py',
     'freshness_policy': 'ops/factory/records/FRESHNESS-POLICY-V1.json',
     'trace_check': 'ops/factory/preflight/lr_trace_check.py',
+    # run only under EXECUTOR_REMEDIATION (the family cases)
     'remediation_check': 'ops/factory/v2/remediation_check.py',
 }
 # contract re-review r2 M-r2-3: the reviewed bytes of the post-run checks (freshness/trace = installed V1 LR/tools bytes)
@@ -108,8 +114,8 @@ HOST_GATE = {'mem_available_min_gib': 50, 'balloon_kb_max': 0, 'nodes_ready': 3,
 PROTECTED_REPOS = (os.path.join(H, 'autonomous-historical-lab-vm-2'), os.path.join(H, 'autonomous-historical-lab-vm-1'))
 FRESHNESS_POLICY = 'FRESHNESS-POLICY-V1'
 FRESHNESS_POLICY_SHA = '3bc1eeb3e2b9c77a2871b4d4397ef313f1f55c57bb51b0cce28f2b2da8e5b6dd'
-# remediation.CatalogueDigest() of the release (sha256 of the compact JSON {version, entries}; the catalogue is unchanged at
-# 2244f550623d; test_f06_smoke recomputes it from remediation_check.CATALOGUE).
+# remediation.CatalogueDigest() of the release (sha256 of the compact JSON {version, entries}); used only under
+# EXECUTOR_REMEDIATION (the family cases rebind it to their catalogue).
 REMEDIATION_CATALOGUE_DIGEST = 'fe5f7fc3602a47288f9b302806550ced88cc6c000ba7a1b2eafcb85f38102aba'
 FO_LABELS = {'episode_shape': 'FAULT_ONLY', 'mode_comparable': False, 'paired_training_eligible': False, 'dataset_role': 'FAULT_ONLY_EVALUATION'}
 # V2 controller binaries (one build of the V2 branch; all must carry the same clean vcs revision).
@@ -598,6 +604,8 @@ def build_plan(release_root=None, domain_path=None, now=None, template=TEMPLATE,
         toolchain[name] = {'path': dst, 'sha256': pin, 'source': src}
     checks_toolchain = {}
     for name, rel_path in CHECK_TOOLS.items():
+        if name.startswith('remediation_check') and not EXECUTOR_REMEDIATION:
+            continue  # no R-REM-1 check without the executor
         src = os.path.join(REPO, rel_path)
         dst = os.path.join(tc_dir, os.path.basename(rel_path))
         copies[dst] = src
@@ -685,14 +693,14 @@ def build_plan(release_root=None, domain_path=None, now=None, template=TEMPLATE,
                         'domain_sha256': seeds.common.sha256_obj(domain), 'partition': k, 'case_id': case, 'c': c_sel,
                         'grant_id': SEED_GRANT, 'skipped_candidates': skipped, 'ledger': ledger.path,
                         'derivation': 'seeds.derive_seed(v2-fo1, k=%d, c=%d) (template.go seedAt revision 3)' % (k, c_sel)}, 'family': FAMILY, 'actuator': ACTUATOR, 'scenario': SCENARIO, 'params': f['params'],
-        'factory_auto_remediation': 'true', 'revision': generator_sha,
+        'factory_auto_remediation': 'true' if EXECUTOR_REMEDIATION else 'false', 'revision': generator_sha,
         'cluster': {'kube_context': KUBE_CONTEXT, 'cluster_uid': cluster_uid, 'nodes': NODES},
         'runtime': {'generator_sha': generator_sha, 'image_repository': repo, 'good_digest': good_digest, 'bad_digest': bad_digest,
                     'bad_reference': bad_digest_ref, 'recipe_sha256': recipe, 'runtime_label': rt['runtime_label'],
                     'image_verify': {'path': iv, 'sha256': q['bad_deploy']['image_verify_sha256']},
                     'nodes_verify': {'path': nv, 'sha256': q['bad_deploy']['nodes_verify_sha256']}},
         'binaries': binaries, 'plan_tools': plan_tools, 'toolchain': toolchain, 'checks_toolchain': checks_toolchain,
-        'remediation_catalogue_digest': REMEDIATION_CATALOGUE_DIGEST, 'fo_labels': FO_LABELS,
+        'remediation_catalogue_digest': REMEDIATION_CATALOGUE_DIGEST if EXECUTOR_REMEDIATION else None, 'fo_labels': FO_LABELS,
         'release': {k: rel[k] for k in ('short', 'root', 'rev', 'manifest_sha256', 'bin_sha256')},
         'judge_authority': {'path': AUTHORITY, 'sha256': AUTHORITY_SHA, 'use': 'contracts, deployment and the BAD_DEPLOY family rule for '
                             'production.WorldJudge / EligibleTargets; Gate-A attempt-id authority digest (read-only V1 file)'},
@@ -796,7 +804,7 @@ def episode_env(plan):
         'ARENA_D9_SLOT_GATE_A_RECEIPT': '', 'ARENA_D9_CLUSTER_UID': '', 'ARENA_D9_ALLOW_PROVIDER_UNVERIFIED': '',
         'ARENA_D9_PROVIDER_QUALIFY_OPERATOR': '', 'ARENA_DIAGNOSTIC_MINIO_IMAGE': '', 'ARENA_EPISODE_PG_ROUTE': '',
         'ARENA_MINIO_IMAGE_CONTRACT': 'arena.minio-image.v2',
-        REMEDIATION_ENV: 'true',
+        REMEDIATION_ENV: 'true' if EXECUTOR_REMEDIATION else '',
         'PATH': os.path.dirname(b['arena-gate']['path']) + ':/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
     })
     return env
@@ -884,6 +892,7 @@ def manifest_path(plan):
 
 
 def remediation_argv(plan):
+    """The R-REM-1 checker call (EXECUTOR_REMEDIATION only: the family cases)."""
     return check_argv(plan, 'remediation_check', manifest_path(plan), '--mode', 'true', '--episode-id', plan['episode']['episode_id'],
                       '--catalogue-digest', plan['remediation_catalogue_digest'])
 
@@ -928,10 +937,14 @@ def conformance(plan):
         plan['q01_tolerances']['sha256'])
     row('DQ v4 stage evidence', 'dq_v4 pins (dq-adoption a6da8a50)', dq, os.path.join(priv, 'external-dq', 'out', 'dq.json'), 'tool %s' % t['dq_v4']['sha256'])
     row('DQ v4 training eligibility', 'dq_v4 pins', el, os.path.join(priv, 'external-dq', 'out', 'eligibility.json'), 'tool %s' % t['eligibility_v4']['sha256'])
-    row('R-REM-1 (1a/1b/1f + mode)', 'remediation_check.py; release catalogue digest', remediation_argv(plan), manifest_path(plan),
-        'catalogue %s; tool %s' % (plan['remediation_catalogue_digest'], ct['remediation_check']['sha256']))
-    row('remediation evidence (M3 acceptance)', 'review M3: REMEDIATION_FINISHED SUCCEEDED, rollout_undo, RECOVERY_VERIFIED', 'LiveRun.episode_result_checks',
-        manifest_path(plan), '<produced>')
+    if EXECUTOR_REMEDIATION:
+        row('R-REM-1 (1a/1b/1f + mode)', 'remediation_check.py; release catalogue digest', remediation_argv(plan), manifest_path(plan),
+            'catalogue %s; tool %s' % (plan['remediation_catalogue_digest'], ct['remediation_check']['sha256']))
+        row('remediation evidence (M3 acceptance)', 'review M3: REMEDIATION_FINISHED SUCCEEDED, rollout_undo, RECOVERY_VERIFIED',
+            'LiveRun.episode_result_checks', manifest_path(plan), '<produced>')
+    else:
+        row('no executor remediation', 'the Python connector is the only executor: the manifest carries no remediation report; '
+            'recovery by experiment restoration (RECOVERY_VERIFIED)', 'LiveRun.episode_result_checks', manifest_path(plan), '<produced>')
     row('cleanup', 'no arena-* namespace, no leftover PV, guard cleanup_verified', 'kubectl get ns / get pv -o json (read-only); GUARD-RESULT',
         os.path.join(e['smoke_dir'], 'SMOKE-RESULT.json'), '<produced>')
     row('custody (seals)', 'custody.SealSlot + Reverify; local only', [plan['plan_tools']['stage-seal']['path'], g] , g + '.SEAL.sha256', '<produced>',
@@ -1000,17 +1013,18 @@ def steps(plan):
          'experiment_env': episode_env(plan), 'timeout_s': STEP_TIMEOUT_S['episode'],
          'on_stop_or_timeout': 'one SIGINT to the runner.py process group, wait %d s' % RUNNER_TEARDOWN_S})
     add('episode.guard', 'wait', 'episode guard exited (bound %d s)' % GUARD_BOUND_S, os.path.join(st, 'state', 'PIDS.json'))
-    add('episode.result', 'check', 'episode result: RESULT complete; manifest present; remediation mode true, rollout_undo SUCCEEDED rc 0, '
-        'STARTED < FINISHED < RECOVERY_REQUESTED; journal RECOVERY_VERIFIED/RECOVERED; recovery class RECOVERED; GUARD-RESULT '
-        'EXPERIMENT_EXITED + cleanup_verified; guard ledger ends GUARD_FINISHED', [os.path.join(st, 'state', 'RESULT.json'), manifest_path(plan)])
+    add('episode.result', 'check', 'episode result: RESULT complete; manifest present with no executor remediation report; journal '
+        'RECOVERY_VERIFIED/RECOVERED; recovery class RECOVERED; GUARD-RESULT EXPERIMENT_EXITED + cleanup_verified; guard ledger ends '
+        'GUARD_FINISHED', [os.path.join(st, 'state', 'RESULT.json'), manifest_path(plan)])
     add('episode.export', 'run', 'episode Prometheus export', {'argv': ex + [e['namespace'], '<RUNNER-START-TIME>', '<RUNNER-END-TIME>',
         os.path.join(st, 'prometheus-export'), KUBE_CONTEXT, plan['cluster']['cluster_uid']], 'log': os.path.join(st, 'export.log'), 'timeout_s': STEP_TIMEOUT_S['export']})
     add('episode.freshness', 'run', 'episode freshness C-1', {'argv': check_argv(plan, 'freshness', 'assess', st, FRESHNESS_POLICY),
         'stdout': os.path.join(priv, 'checks', 'episode-freshness.json'), 'timeout_s': STEP_TIMEOUT_S['inspect']})
     add('episode.trace', 'run', 'episode trace collection', {'argv': check_argv(plan, 'trace_check', st), 'stdout': os.path.join(priv, 'checks', 'episode-trace.json'),
         'timeout_s': STEP_TIMEOUT_S['inspect']})
-    add('remediation-check', 'run', 'R-REM-1 checker (CONFORMANT required)', {'argv': remediation_argv(plan), 'stdout': os.path.join(priv, 'checks', 'R-REM-1.json'),
-        'timeout_s': STEP_TIMEOUT_S['inspect']})
+    if EXECUTOR_REMEDIATION:
+        add('remediation-check', 'run', 'R-REM-1 checker (CONFORMANT required)', {'argv': remediation_argv(plan),
+            'stdout': os.path.join(priv, 'checks', 'R-REM-1.json'), 'timeout_s': STEP_TIMEOUT_S['inspect']})
     add('brain', 'run', 'Brain plane: episode-inspect --brain-safe (outside the stage)', {'argv': [b['episode-inspect']['path'], '--brain-safe',
         os.path.join(st, 'run', 'archive'), e['episode_id']], 'stdout': os.path.join(sdir, 'brain', 'BRAIN-VIEW.json'), 'timeout_s': STEP_TIMEOUT_S['inspect']})
     add('evaluator-view', 'run', 'evaluator view (private)', {'argv': [b['episode-inspect']['path'], '--evaluator', os.path.join(st, 'run', 'archive'), e['episode_id']],
@@ -1106,21 +1120,24 @@ def verify_authorization(path, plan, plan_sha):
         why.append('cluster_uid %r is not the plan cluster %s' % (a.get('cluster_uid'), plan['cluster']['cluster_uid']))
     if not str(a.get('operator', '')).strip():
         why.append('no named operator')
-    if a.get('factory_auto_remediation') != 'true':
-        why.append('the authorization does not name factory_auto_remediation "true"')
-    # review r2 m11: the authorization pins the exact driver and R-REM-1 checker bytes that will run
+    # review r2 m11: the authorization pins the exact driver bytes that will run (and the R-REM-1 checker under
+    # EXECUTOR_REMEDIATION)
     here = os.path.dirname(os.path.abspath(__file__))
-    for key, rel in (('driver_sha256', os.path.join(here, 'f06_smoke.py')),
-                     ('remediation_check_sha256', os.path.join(os.path.dirname(here), 'remediation_check.py'))):
+    pinned = [('driver_sha256', os.path.join(here, 'f06_smoke.py'))]
+    if EXECUTOR_REMEDIATION:
+        if a.get('factory_auto_remediation') != 'true':
+            why.append('the authorization does not name factory_auto_remediation "true"')
+        pinned.append(('remediation_check_sha256', os.path.join(os.path.dirname(here), 'remediation_check.py')))
+        pin = ((plan.get('checks_toolchain') or {}).get('remediation_check') or {}).get('sha256')
+        if a.get('remediation_check_sha256') != pin:  # delta review r3 m11: tie the authorization to the plan copy that runs
+            why.append('remediation_check_sha256 %r is not the plan toolchain copy %r' % (a.get('remediation_check_sha256'), pin))
+    for key, rel in pinned:
         try:
             cur = sha_bytes(read_bytes(rel))
         except OSError:
             cur = None
         if a.get(key) != cur:
             why.append('%s %r is not the running %s (%s)' % (key, a.get(key), os.path.basename(rel), cur))
-    pin = ((plan.get('checks_toolchain') or {}).get('remediation_check') or {}).get('sha256')
-    if a.get('remediation_check_sha256') != pin:  # delta review r3 m11: tie the authorization to the plan copy that runs
-        why.append('remediation_check_sha256 %r is not the plan toolchain copy %r' % (a.get('remediation_check_sha256'), pin))
     if why:
         raise Refused('authorization refused: ' + '; '.join(why))
     return a, sha_bytes(raw)
@@ -1264,26 +1281,10 @@ def episode_result_problems(plan):
             res.get('result'), res.get('guard'), res.get('namespace_present_after'), res.get('aborted')))
     m = jload(manifest_path(plan))
     if m is not None:
-        rem = m.get('remediation') or {}
-        if rem.get('factory_auto_remediation') is not True:
-            why.append('manifest remediation mode %r is not true' % rem.get('factory_auto_remediation'))
-        if rem.get('catalogue_digest') != plan['remediation_catalogue_digest']:
-            why.append('remediation catalogue digest %r is not the release %s' % (rem.get('catalogue_digest'), plan['remediation_catalogue_digest']))
-        fs = [f for f in rem.get('faults') or [] if f.get('fault_id') == ACTUATOR]
-        if len(fs) != 1:
-            why.append('manifest remediation has %d %s records' % (len(fs), ACTUATOR))
-        else:
-            f = fs[0]
-            d, r = f.get('decision') or {}, f.get('record') or {}
-            if d.get('action') != 'rollout_undo' or not d.get('execute'):
-                why.append('remediation decision %r is not an executed rollout_undo' % d)
-            if f.get('outcome') != 'SUCCEEDED' or r.get('rc') != 0:
-                why.append('remediation outcome %r rc %r (REMEDIATION_FINISHED SUCCEEDED required)' % (f.get('outcome'), r.get('rc')))
-            if r.get('namespace') != plan['episode']['namespace'] or r.get('target') != plan['target']['service']:
-                why.append('remediation acted on %s/%s, not %s/%s' % (r.get('namespace'), r.get('target'), plan['episode']['namespace'], plan['target']['service']))
-            names = [x.get('name') for x in f.get('events') or []]
-            if names != ['REMEDIATION_STARTED', 'REMEDIATION_FINISHED', 'RECOVERY_REQUESTED']:
-                why.append('remediation events %r are not STARTED, FINISHED, RECOVERY_REQUESTED' % names)
+        # The Python connector is the only executor: an episode whose manifest reports an executor remediation is not this
+        # smoke (the episode recovers by experiment restoration alone).
+        if 'remediation' in m:
+            why.append('manifest carries an executor remediation report %r; the Python connector is the only executor' % m.get('remediation'))
         if (m.get('decision') or {}).get('recovery_class') != 'RECOVERED':
             why.append('manifest recovery class %r' % (m.get('decision') or {}).get('recovery_class'))
         faults = (m.get('phases') or {}).get('faults') or []
@@ -1616,8 +1617,9 @@ class LiveRun:
                                         'image_reference': p['runtime']['bad_reference']}, 'world_bundle_sha256': p['v2_target']['world_bundle_sha256']}
         self.write(sid, os.path.join(st, 'config', 'BAD-DEPLOY-ALLOWANCE.json'), enc(allow))
         rc = episode_runner_config(p, sha_bytes(lraw), receipt_sha)
-        if rc['experiment_env'].get(REMEDIATION_ENV) != 'true' or rc['experiment_env'].get('ARENA_FACTORY_V4_CONTEXT') != '':
-            raise StepFailed('episode RUNNER.json does not carry %s=true with the production context cleared' % REMEDIATION_ENV)
+        want = 'true' if EXECUTOR_REMEDIATION else ''
+        if rc['experiment_env'].get(REMEDIATION_ENV) != want or rc['experiment_env'].get('ARENA_FACTORY_V4_CONTEXT') != '':
+            raise StepFailed('episode RUNNER.json does not carry %s=%s with the production context cleared' % (REMEDIATION_ENV, want))
         rraw = enc(rc)
         self.write(sid, os.path.join(st, 'config', 'RUNNER.json'), rraw)
         self.ctx['episode_rc_sha'] = sha_bytes(rraw)
@@ -1943,12 +1945,12 @@ def import_smoke(plan, store, dry=False, out=sys.stdout, lock_held=False):
         common.write_once(os.path.join(pd, 'EPISODE.json'), dict(FO_LABELS, **{
             'schema': common.schema('episode'), 'experiment_id': xid, 'source': 'V2_SMOKE', 'validity': 'PENDING_R2_6',
             'profile': {'profile_id': 'small-sparse', 'version': 2}, 'environment': {'context': KUBE_CONTEXT},
-            'factory_auto_remediation': 'true', 'case_id': plan['seed_record']['case_id'], 'paired_export': 'NEVER (FO-ADMIT-0)',
+            'factory_auto_remediation': 'true' if EXECUTOR_REMEDIATION else 'false', 'case_id': plan['seed_record']['case_id'], 'paired_export': 'NEVER (FO-ADMIT-0)',
             'provenance': {'root': plan['episode']['smoke_dir'], 'slot': SLOT, 'archive_sha256': man.get('archive_sha256')}}))
         win = obs['window']
         public = {'schema': common.schema('public-experiment'), 'lifecycle_state': 'FINISHED', 'window': win,
                   'world_profile': {'profile_id': 'small-sparse', 'version': 2}, 'environment': {'context': KUBE_CONTEXT},
-                  'factory_auto_remediation': True, 'brainview_sha256': man.get('brainview_sha256')}
+                  'factory_auto_remediation': EXECUTOR_REMEDIATION, 'brainview_sha256': man.get('brainview_sha256')}
         evs = [{'kind': 'WINDOW_OPEN', 'at': win['start'], 'detail': {}}]
         evs += [{'kind': 'SYMPTOM', 'at': s['first_seen'], 'detail': {'signal': s['signal']}} for s in obs['symptoms']]
         evs += [{'kind': 'RECOVERY_OBSERVED', 'at': r['returned_to_baseline_at'], 'detail': {'signal': r['signal']}}

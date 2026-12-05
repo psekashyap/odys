@@ -57,7 +57,7 @@ if HERE not in sys.path:
 import f06_smoke as core  # noqa: E402
 from v2 import seeds  # noqa: E402
 
-REVIEWED_CORE_SHA = '9025d103f64afc3f55fd701ec4f3dfb5602648b72879afaa1b5c73f98d1684f2'  # f06_smoke.py after the arena binary renames
+REVIEWED_CORE_SHA = '6f2caea6b65ca1a83abca04c39806e07ad865ead036590bb3c194a23edbefef1'  # f06_smoke.py with no executor remediation
 H = core.H
 LR = os.path.join(H, 'day9-ops', 'nine-family-v1', 'LOCAL-RESEARCH-V1')
 APPROVED = os.path.join(LR, 'approved')
@@ -439,6 +439,9 @@ def _wrap_module(mod, ad):
     mod.TOOLCHAIN = {n: v for n, v in core.TOOLCHAIN.items() if n != 'driver_bad'}
     mod.TOOLCHAIN[ad.driver_key] = GATE_A_DRIVERS[ad.driver_key]
     mod.CHECK_TOOLS, mod.CHECK_TOOL_PINS = dict(core.CHECK_TOOLS), dict(core.CHECK_TOOL_PINS)
+    # The family cases still expect the in-episode executor remediation and its R-REM-1 check (F06 no longer does: the Python
+    # connector is the only executor). Their expectations were written for the removed arena-gate executor.
+    mod.EXECUTOR_REMEDIATION = True
     cat = CATALOGUES[ad.catalogue]
     mod.REMEDIATION_CATALOGUE_DIGEST = cat['digest']
     ck, ck_rel, ck_sha = cat['checker']

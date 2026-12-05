@@ -22,7 +22,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import f06_smoke as f  # noqa: E402
-from v2 import seeds, remediation_check  # noqa: E402
+from v2 import seeds  # noqa: E402
 
 TEMPLATE = os.path.join(HERE, 'fixtures', 'template')
 REV = '1111111111111111111111111111111111111111'
@@ -183,12 +183,6 @@ class TestPureHelpers(unittest.TestCase):
         self.assertEqual(f.host_memory('MemAvailable: 100 kB\nBalloon: 5 kB\n'), (5, 100))
         self.assertEqual(f.host_memory('MemAvailable: 100 kB\n'), (0, 100))
 
-    def test_catalogue_digest_is_the_release_go_digest(self):
-        # remediation.CatalogueDigest() at 2244f550623d printed fe5f7fc3... (go run, pinned golang image); recomputed here from the checker's catalogue.
-        b = json.dumps({'version': remediation_check.CATALOGUE_VERSION,
-                        'entries': [{'actuator_id': a, 'action': x} for a, x in sorted(remediation_check.CATALOGUE.items())]}, separators=(',', ':')).encode()
-        self.assertEqual(hashlib.sha256(b).hexdigest(), f.REMEDIATION_CATALOGUE_DIGEST)
-
     def test_guard_write_path(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(f, 'V2_ROOT', d):
             f.guard_write_path(os.path.join(d, 'smoke', 'x.json'))
@@ -272,11 +266,15 @@ class TestPlan(Env):
         checks = {r['check']: r for r in p['conformance']}
         for want in ('seed', 'Gate-A (in-slot, fresh, world-bound)', 'guard v4 (Gate-A stage)', 'guard v4 (episode stage)',
                      'freshness C-1 (episode stage)', 'freshness C-2 (completed stages)', 'trace collection (episode stage)',
-                     'Q01 (C12 v2 record, F06 binding)', 'DQ v4 stage evidence', 'DQ v4 training eligibility', 'R-REM-1 (1a/1b/1f + mode)',
+                     'Q01 (C12 v2 record, F06 binding)', 'DQ v4 stage evidence', 'DQ v4 training eligibility', 'no executor remediation',
                      'cleanup', 'custody (seals)', 'independent evaluation AGREE', 'FO-ADMIT-0 export separation', 'F07/F08 queue admission'):
             self.assertIn(want, checks)
         self.assertIn('-tolerances %s' % p['q01_tolerances']['path'], checks['Q01 (C12 v2 record, F06 binding)']['command'])
-        self.assertIn('--catalogue-digest %s' % f.REMEDIATION_CATALOGUE_DIGEST, checks['R-REM-1 (1a/1b/1f + mode)']['command'])
+        # The Python connector is the only executor: the episode runs no remediation and nothing checks one.
+        self.assertNotIn('R-REM-1 (1a/1b/1f + mode)', checks)
+        self.assertEqual(p['factory_auto_remediation'], 'false')
+        self.assertIsNone(p['remediation_catalogue_digest'])
+        self.assertNotIn('remediation_check', p['checks_toolchain'])
         self.assertTrue(checks['independent evaluation AGREE']['status'].startswith('NOT RUNNABLE'))
         self.assertIn('FAULT_ONLY_EVALUATION', checks['FO-ADMIT-0 export separation']['record_sha256'])
 
@@ -284,7 +282,8 @@ class TestPlan(Env):
         p = self.build()['plan']
         ids = [s[0] for s in f.steps(p)]
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertEqual(set(ids), set(f.LiveRun.HANDLERS))
+        self.assertNotIn('remediation-check', ids)  # F06 runs no R-REM-1 check (the family cases do)
+        self.assertEqual(set(ids) | {'remediation-check'}, set(f.LiveRun.HANDLERS))
         for sid, name in f.LiveRun.HANDLERS.items():
             self.assertTrue(name is None or hasattr(f.LiveRun, name), sid)
 
@@ -295,8 +294,10 @@ class TestPlan(Env):
         f.print_steps(p, 'deadbeef', out)
         self.assertEqual(before, sorted(os.walk(self.v2)))
         text = out.getvalue()
-        for want in ('## CONFORMANCE', 'ARENA_FACTORY_AUTO_REMEDIATION=true', 'ARENA_FACTORY_V4_CONTEXT=', 'lr_scrape_freshness.py assess',
-                     'lr_trace_check.py', 'remediation_check.py', 'quiescence-eval -stage-dir', 'stage_evidence_dq_v4.py', 'SEED-LEDGER CONSUME',
+        for unwanted in ('ARENA_FACTORY_AUTO_REMEDIATION=true', 'remediation_check.py', 'rollout_undo SUCCEEDED'):
+            self.assertNotIn(unwanted, text)
+        for want in ('## CONFORMANCE', 'ARENA_FACTORY_AUTO_REMEDIATION=', 'ARENA_FACTORY_V4_CONTEXT=', 'lr_scrape_freshness.py assess',
+                     'lr_trace_check.py', 'quiescence-eval -stage-dir', 'stage_evidence_dq_v4.py', 'SEED-LEDGER CONSUME',
                      'case lr-d4-fo-p00', 'episode-inspect --brain-safe'):
             self.assertIn(want, text)
 
@@ -369,12 +370,12 @@ class TestLiveExecutor(Env):
                 'binding': {'build': {'executable_sha256': p['binaries']['arena-gate']['sha256'], 'vcs_revision': REV, 'vcs_modified': False},
                             'environment': {'kube_context': f.KUBE_CONTEXT, 'cluster_uid': p['cluster']['cluster_uid']}}})
             return
-        outcome = self.overrides.get('remediation_outcome', 'SUCCEEDED')
-        self.wjson(f.manifest_path(p), {'remediation': {'factory_auto_remediation': True, 'catalogue_digest': f.REMEDIATION_CATALOGUE_DIGEST, 'faults': [{
-            'fault_id': 'F-BAD-DEPLOY', 'decision': {'action': 'rollout_undo', 'execute': True}, 'outcome': outcome,
-            'record': {'rc': 0, 'namespace': e['namespace'], 'target': p['target']['service']},
-            'events': [{'name': 'REMEDIATION_STARTED'}, {'name': 'REMEDIATION_FINISHED'}, {'name': 'RECOVERY_REQUESTED'}]}]},
-            'decision': {'recovery_class': 'RECOVERED'}, 'phases': {'faults': [{'recovery': {'criterion': 'RECOVERED'}}]}})
+        man = {'decision': {'recovery_class': 'RECOVERED'}, 'phases': {'faults': [{'recovery': {'criterion': 'RECOVERED'}}]}}
+        if self.overrides.get('executor_remediation'):
+            man['remediation'] = {'factory_auto_remediation': True, 'faults': [{
+                'fault_id': 'F-BAD-DEPLOY', 'decision': {'action': 'rollout_undo', 'execute': True}, 'outcome': 'SUCCEEDED',
+                'record': {'rc': 0, 'namespace': e['namespace'], 'target': p['target']['service']}}]}
+        self.wjson(f.manifest_path(p), man)
         self.wjson(os.path.join(stage, 'run', 'journal', e['episode_id'], 'F-BAD-DEPLOY.json'), {'state': 'RECOVERY_VERIFIED', 'recovery': 'RECOVERED'})
         world = base64.b64encode(json.dumps({'queues': [{'name': 'q'}]}).encode()).decode()
         self.wjson(os.path.join(stage, 'run', 'world-artifacts', 'worlds', 'materialized-x.json'), {'WorldFiles': {'world.json': world}})
@@ -443,7 +444,7 @@ class TestLiveExecutor(Env):
         self.assertEqual(self.signals, [])
         self.assertTrue(os.path.isfile(os.path.join(self.plan['episode']['evaluator_private'], 'external-dq', 'STAGE-SEAL.sha256')))
         er = f.load(os.path.join(self.plan['episode']['stage_dir'], 'config', 'RUNNER.json'))
-        self.assertEqual(er['experiment_env'][f.REMEDIATION_ENV], 'true')
+        self.assertEqual(er['experiment_env'][f.REMEDIATION_ENV], '')
         self.assertEqual(f.load(os.path.join(self.plan['episode']['smoke_dir'], 'SMOKE-RESULT.json'))['outcome'], 'COMPLETE')
         self.assertFalse(os.path.exists(f.V2_STOP))
 
@@ -490,7 +491,6 @@ class TestLiveExecutor(Env):
         self.assertEqual(d(['gate-a.verdict: NOT QUALIFIED']), 'GATE_A_NOT_QUALIFIED')
         self.assertEqual(d(['q01: Q01 REJECT']), 'REJECT')
         self.assertEqual(d(['q01: REJECT', 'cleanup: namespace left']), 'INVALID')
-        self.assertEqual(d(['remediation-check: INVALID 1a']), 'INVALID')
 
     def test_v1_lock_holder_or_stop_removal_stops(self):
         sw = f.StopWatch()
@@ -540,11 +540,12 @@ class TestLiveExecutor(Env):
         self.assertGreaterEqual(tb[0]['data']['waited_s'], f.RUNNER_TEARDOWN_S)
 
     def test_failed_result_check_fails_the_smoke_keeps_evidence_no_import(self):
-        self.overrides['remediation_outcome'] = 'FAILED'
+        # An episode in which an executor remediated is not this smoke: the Python connector is the only executor.
+        self.overrides['executor_remediation'] = True
         with mock.patch.object(f, 'import_smoke', return_value='x') as imp:
             rec = self.live().execute()
         self.assertEqual(rec['outcome'], 'FAILED')
-        self.assertTrue(any('remediation outcome' in r for r in rec['reasons']))
+        self.assertTrue(any('executor remediation' in r for r in rec['reasons']))
         imp.assert_not_called()
         ev = self.events()
         ran = {x['step'] for x in ev if x['event'] == 'STEP'}
@@ -624,9 +625,7 @@ class TestGateAndCli(Env):
         p = self.build()['plan']
         sha = 'ab' * 32
         good = {'schema': f.AUTH_SCHEMA, 'plan_sha256': sha, 'seed': p['seed'], 'cluster_uid': p['cluster']['cluster_uid'],
-                'operator': 'P Operator', 'factory_auto_remediation': 'true',
-                'driver_sha256': f.sha_bytes(f.read_bytes(f.__file__)),
-                'remediation_check_sha256': f.sha_bytes(f.read_bytes(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(f.__file__))), 'remediation_check.py')))}
+                'operator': 'P Operator', 'driver_sha256': f.sha_bytes(f.read_bytes(f.__file__))}
         path = os.path.join(self.v2, 'AUTH.json')
 
         def write(d):
@@ -635,7 +634,7 @@ class TestGateAndCli(Env):
         write(good)
         self.assertEqual(f.verify_authorization(path, p, sha)[0]['operator'], 'P Operator')
         for k, v in (('plan_sha256', 'cd' * 32), ('seed', p['seed'] + 1), ('cluster_uid', 'other'), ('operator', ' '),
-                     ('schema', 'x'), ('factory_auto_remediation', 'false')):
+                     ('schema', 'x')):
             write(dict(good, **{k: v}))
             with self.assertRaises(f.Refused):
                 f.verify_authorization(path, p, sha)
