@@ -10,8 +10,6 @@
    "replace": {
     "pins": {"commands": [
      {"run": ["{python}", "-I", "-B", "tools/integration/pin_census.py", "frozen", ".", "tools/integration/frozen-paths.txt"]},
-     {"run": ["sha256sum", "--quiet", "--strict", "-c", "apps/odys-demo/seq2_2_pins.sha256"]},
-     {"run": ["{python}", "-I", "-B", "-c", "import sys; sys.path.insert(0, 'ops/factory'); import v2.decision_eval_seq2"]},
      {"run": ["{python}", "-I", "-B", "-c", "import re, sys; sys.path.insert(0, 'ops/factory'); from v2 import catalog; rev = re.search(r'^REV=([0-9a-f]{40})$', open('apps/odys-demo/release_pins.conf').read(), re.M).group(1); w = catalog.validate(rev); print('catalog of the pinned release', rev, 'problems:', w); sys.exit(1 if w else 0)"]},
      {"run": ["{python}", "-I", "-B", "tools/check/public_identities.py", "verify"]},
      {"run": ["{python}", "-I", "-B", "tools/integration/pin_census.py", "drift", ".", "--parent", "2ce39ae7516339b1d33ea425f9360f95d4f97b89", "--result", "HEAD", "--accepted", "tools/check/accepted-pin-changes.txt", "--accepted-enforcing", "tools/integration/accepted-enforcing.txt"]},
@@ -147,8 +145,6 @@
    "requires": [{"git_ref": "HEAD", "why": "frozen paths and pin drift are Git object ids: not a Git checkout (an odys package extract is verified with its SHA256SUMS instead)"}],
    "commands": [
     {"run": ["{python}", "-I", "-B", "tools/integration/pin_census.py", "frozen", ".", "tools/integration/frozen-paths.txt"]},
-    {"run": ["sha256sum", "--quiet", "--strict", "-c", "apps/odys-demo/seq2_2_pins.sha256"]},
-    {"run": ["{python}", "-I", "-B", "-c", "import sys; sys.path.insert(0, 'ops/factory'); import v2.decision_eval_seq2"]},
     {"run": ["{python}", "-I", "-B", "-c", "import re, sys; sys.path.insert(0, 'ops/factory'); from v2 import catalog; rev = re.search(r'^REV=([0-9a-f]{40})$', open('apps/odys-demo/release_pins.conf').read(), re.M).group(1); w = catalog.validate(rev); print('catalog of the pinned release', rev, 'problems:', w); sys.exit(1 if w else 0)"]},
     {"run": ["{python}", "-I", "-B", "tools/integration/pin_census.py", "drift", ".", "--parent", "2ce39ae7516339b1d33ea425f9360f95d4f97b89", "--result", "HEAD", "--accepted", "tools/check/accepted-pin-changes.txt", "--accepted-enforcing", "tools/integration/accepted-enforcing.txt"]},
     {"unittest": "apps/odys-models/tests/test_runtime_requirements.py"}
@@ -304,7 +300,7 @@
   },
   {
    "id": "brain-evaluation",
-   "title": "Brain decisions and their independent evaluation: sequence, 5 s plane, SEQ-2, SEQ-2.2, post-seal leakage",
+   "title": "Brain decisions and their independent evaluation: the evaluator (sequence, 5 s plane, seal before truth, post-seal leakage, executed actions, scorecards)",
    "timeout_s": 180,
    "commands": [
     {"unittest": "apps/odys-brain/tests/test_brain.py"},
@@ -312,14 +308,9 @@
     {"unittest": "apps/odys-brain/tests/test_b1b2.py"},
     {"unittest": "apps/odys-brain/tests/test_guard_5s.py"},
     {"unittest": "apps/odys-brain/tests/test_sequence.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_sequence.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_executed.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_seq_5s.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_seq2.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_seq2_2.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_post_seal_leakage_v2.py"},
-    {"unittest": "apps/odys-demo/test_seq2_2_step.py"},
+    {"unittest": "ops/factory/v2/tests/test_decision_eval.py"},
+    {"unittest": "ops/factory/v2/tests/test_decision_eval_executed.py"},
+    {"unittest": "ops/factory/v2/tests/test_post_seal_leakage.py"},
     {"unittest": "contracts/test_contracts.py"},
     {"unittest": "contracts/test_contracts_rev2.py"}
    ]
@@ -347,8 +338,7 @@
     {"unittest": "apps/odys-demo/test_fault_catalog_release.py"},
     {"unittest": "tools/check/test_odys_cli.py"},
     {"unittest": "apps/odys-demo/test_odys_productization.py"},
-    {"unittest": "apps/odys-demo/test_live_observer.py"},
-    {"unittest": "apps/odys-demo/test_live_eval.py"}
+    {"unittest": "apps/odys-demo/test_live_observer.py"}
    ]
   },
   {
