@@ -255,6 +255,12 @@ authorization and adopted safety policy:
 ./odys local run --all --execute                                 # every offered scenario, one after the other
 ```
 
+`--provider-opt-in YOURNAME` is your consent to run the provider actuators (implemented, not qualified) of F07 to F09 in
+this invocation. It reaches only those scenarios' children, is refused when no provider scenario is asked for, and is
+recorded as a self-declared name next to your OS account (`provider_consent` in the output, `provider_opt_in` in each
+episode's lab authority); it is not an authenticated identity. Nothing assumes it: without it the provider scenarios are
+not offered, and `factory status` shows them as `OFFERED` but not `AUTHORIZED`.
+
 Each scenario the local profile offers (F01, F03, F05; F07 to F09 only with `--provider-opt-in YOURNAME`) is one Factory
 episode, run by the Factory's own runner (`factory_cli.run_family`) in a child process, one at a time
 (`ops/factory/v2/local_env.py` `execute`):

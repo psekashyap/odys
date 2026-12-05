@@ -1351,7 +1351,13 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, authorize=False, provider
         raise LocalRefused('unknown scenario %s (one of: %s)' % (', '.join(unknown) or '(none)', ', '.join(catalog.SCENARIOS)), 64)
     if provider_opt_in is not None and not OPT_IN_NAME.match(str(provider_opt_in)):
         raise LocalRefused('--provider-opt-in needs an operator name (lowercase letters, digits, . _ -; got %r)' % provider_opt_in, 64)
-    # the provider actuators run only for an operator who names themself (--provider-opt-in); the Factory checks the name
+    # the provider actuators run only for an operator who names themself (--provider-opt-in); the Factory checks the name.
+    # The consent is a declaration for the provider scenarios of this invocation only: it reaches no other child, and a name
+    # given for no provider scenario is refused rather than recorded.
+    needs_consent = [s for s in scenarios if 'PROVIDER_ACTUATOR' in SCENARIO_BLOCKERS.get(s, ())]
+    if provider_opt_in is not None and not needs_consent:
+        raise LocalRefused('--provider-opt-in is consent for a provider scenario (F07, F08, F09, QW-1v2); no provider scenario '
+                           'was asked for', 64)
     waived = {'PROVIDER_ACTUATOR'} if provider_opt_in else set()
     if any('BAD_DEPLOY_IMAGE' in SCENARIO_BLOCKERS.get(s, ()) for s in scenarios) and not _f06_record_problems(store, home, name):
         waived.add('BAD_DEPLOY_IMAGE')                    # the records verify for this release and runtime image
@@ -1360,6 +1366,14 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, authorize=False, provider
     if blocked and not suite:
         raise LocalRefused('not offered on the local profile: %s' % '; '.join('%s (%s)' % (s, ', '.join(b)) for s, b in blocked.items()))
     offered = [s for s in scenarios if s not in blocked]
+    consent = None
+    if provider_opt_in:
+        import getpass
+        consent = {'name': provider_opt_in, 'self_declared': True, 'authenticated': False, 'os_user': getpass.getuser(),
+                   'applies_to': needs_consent, 'authorized': [s for s in needs_consent if s in offered],
+                   'note': 'the name the operator typed with --provider-opt-in, for the provider scenarios of this invocation '
+                           'only; a declaration, not an authenticated identity (the Factory records it with the OS user in '
+                           'each episode\'s lab authority)'}
     if not offered:
         raise LocalRefused('nothing that the local profile offers was asked for: %s' % '; '.join('%s (%s)' % (s, ', '.join(b)) for s, b in blocked.items()))
     p = home_paths(home)
@@ -1385,18 +1399,18 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, authorize=False, provider
             inv = _new_invocation_dir(store, t)
             argv = [sys.executable, '-I', '-B', FACTORY_CLI, 'factory', '--store', store, '--local-home', p['home'], '--local-name', name,
                     '--kubectl', k, '--modcache', m, '--invocation-dir', inv, 'run', '--family', s] + (['--authorize'] if authorize else []) + \
-                (['--provider-opt-in', provider_opt_in] if provider_opt_in else [])
+                (['--provider-opt-in', provider_opt_in] if provider_opt_in and s in needs_consent else [])
             ledger.event('RUN_FACTORY_CHILD', scenario=s, argv=argv, authorize=bool(authorize), invocation_dir=inv)
             try:
                 rc = runner(argv, env=env, cwd=os.path.join(lab_env.REPO, 'ops', 'factory'))
             except ChildInterrupted as e:
                 o = dict(_child_outcome(s, inv, e.rc, authorize), outcome='INTERRUPTED', reason=str(e))
-                results.append(dict(o, scenario=s, exit=e.rc, argv=argv))
+                results.append(dict(o, scenario=s, exit=e.rc, argv=argv, provider_consent=provider_opt_in if s in needs_consent else None))
                 ledger.event('RUN_FACTORY_INTERRUPTED', scenario=s, exit=e.rc, not_launched=offered[i + 1:])
                 status, reason, left = 'INTERRUPTED', '%s: %s; nothing more is launched' % (s, e), offered[i + 1:]
                 break
             o = _child_outcome(s, inv, rc, authorize)
-            results.append(dict(o, scenario=s, exit=rc, argv=argv))
+            results.append(dict(o, scenario=s, exit=rc, argv=argv, provider_consent=provider_opt_in if s in needs_consent else None))
             ledger.event('RUN_FACTORY_CHILD_EXIT', scenario=s, exit=rc, outcome=o['outcome'], result=o['result'], cleanup=o['cleanup'],
                          record=o['record'])
             if o['outcome'] not in ('VALID', 'PLANNED'):
@@ -1409,7 +1423,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, authorize=False, provider
             '%s (%s)' % (s, ', '.join(b)) for s, b in blocked.items())
     status = status or ('COMPLETE' if authorize else 'PLANNED')
     return {'schema': SCHEMA + '.execute', 'runner': FACTORY_RUNNER, 'store': store, 'authorize': bool(authorize),
-            'execution': 'BOUNDED_LOCAL' if authorize else 'PLAN_ONLY', 'provider_opt_in': provider_opt_in, 'results': results,
+            'execution': 'BOUNDED_LOCAL' if authorize else 'PLAN_ONLY', 'provider_opt_in': provider_opt_in, 'provider_consent': consent, 'results': results,
             'not_offered': [{'scenario': s, 'gates': b} for s, b in blocked.items()], 'not_launched': left, 'status': status,
             'reason': reason, 'records': os.path.join(store, 'factory'), 'world_fit': fit, 'mode': MODE, 'automatic_remediation': False,
             'remediation': REMEDIATION,

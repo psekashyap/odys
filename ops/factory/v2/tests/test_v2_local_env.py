@@ -1746,7 +1746,9 @@ class LocalFactory(LocalFactoryBase):
         runner, launched = self.recorder()
         out = self.execute(le.scenario_ids(), runner=runner, suite=True, provider_opt_in='op')
         self.assertEqual([a[a.index('--family') + 1] for a, _, _ in launched], ['F01', 'F03', 'F05', 'F07', 'F08', 'F09'])
-        self.assertTrue(all(a[-2:] == ['--provider-opt-in', 'op'] for a, _, _ in launched))
+        self.assertEqual([a[a.index('--family') + 1] for a, _, _ in launched if '--provider-opt-in' in a], ['F07', 'F08', 'F09'],
+                         'the consent reaches only the provider scenarios')
+        self.assertTrue(all(a[-2:] == ['--provider-opt-in', 'op'] for a, _, _ in launched if '--provider-opt-in' in a))
         self.assertIn('QW-1v2', [x['scenario'] for x in out['not_offered']], 'the opt-in waives only the provider gate')
         self.assertEqual(out['status'], 'INCOMPLETE')
         with mock.patch.dict(le.SCENARIO_BLOCKERS, {s: ('RELEASE_BUILD',) for s in le.scenario_ids()}):
@@ -1763,6 +1765,37 @@ class LocalFactory(LocalFactoryBase):
         with self.assertRaisesRegex(le.LocalRefused, 'QW-1v2 \\(RELEASE_BINDING\\)'):
             self.execute(['QW-1v2'], runner=runner, provider_opt_in='op')
         self.assertEqual(len(launched), 1, 'the opt-in waives only the provider blocker')
+
+    def test_consent_is_recorded_as_self_declared_for_the_provider_scenarios_only_and_never_assumed(self):
+        import getpass
+        runner, launched = self.recorder()
+        out = self.execute(le.scenario_ids(), runner=runner, suite=True, provider_opt_in='op')
+        c = out['provider_consent']
+        self.assertEqual((c['name'], c['self_declared'], c['authenticated'], c['os_user']), ('op', True, False, getpass.getuser()),
+                         'a name the operator typed is a declaration, not an authenticated identity')
+        self.assertEqual(c['applies_to'], ['F07', 'F08', 'F09', 'QW-1v2'], 'the requested scenarios that need provider consent')
+        self.assertEqual(c['authorized'], ['F07', 'F08', 'F09'], 'offered and run under the consent; QW-1v2 stays gated')
+        self.assertEqual({r['scenario']: r['provider_consent'] for r in out['results']},
+                         {'F01': None, 'F03': None, 'F05': None, 'F07': 'op', 'F08': 'op', 'F09': 'op'})
+        runner, launched = self.recorder()
+        out = self.execute(le.scenario_ids(), runner=runner, suite=True)
+        self.assertIsNone(out['provider_consent'], 'no consent unless the operator names themself')
+        self.assertFalse(any('--provider-opt-in' in a for a, _, _ in launched))
+        self.assertEqual([a[a.index('--family') + 1] for a, _, _ in launched], ['F01', 'F03', 'F05'])
+        with self.assertRaisesRegex(le.LocalRefused, 'no provider scenario') as e:   # consent for nothing it applies to
+            self.execute(['F01'], runner=runner, provider_opt_in='op')
+        self.assertEqual(e.exception.code, 64)
+        self.assertEqual(len(launched), 3, 'nothing more was launched')
+
+    def test_the_factory_itself_refuses_a_provider_episode_without_valid_consent(self):
+        from v2 import planner
+        for opt, why in ((None, 'name yourself as its opt-in'), ('Not A Name', 'is not an operator name'), ('', 'name yourself')):
+            for s in ('F07', 'F08', 'F09'):
+                with self.subTest(s=s, opt=opt):
+                    self.assertIn(why, planner.offer_problem(s, opt))
+        self.assertIsNone(planner.offer_problem('F07', 'op'))
+        self.assertIsNone(planner.offer_problem('F01', None), 'no consent is asked of a scenario without a provider actuator')
+
     def test_f06_and_ic1_are_offered_only_when_the_bad_image_records_verify_for_this_release_and_image(self):
         """Review finding 5: BAD_DEPLOY_IMAGE closes once IMAGE-VERIFY / NODES-VERIFY verify (planner.f06_problems, records
         only, for the installed release and the session's runtime image); the Factory child then checks them again against
@@ -1784,6 +1817,15 @@ class LocalFactory(LocalFactoryBase):
                 self.assertRaisesRegex(le.LocalRefused, 'IC-1 \\(BAD_DEPLOY_IMAGE\\)'):
             self.execute(['IC-1'], runner=runner)
 
+    def test_status_tells_offered_from_authorized_and_assumes_no_consent(self):
+        store = os.path.join(self.d, 'status-store')
+        store_mod.init(store, 'synthetic-operator')
+        st = factory_cli.family_status(store, families=('F01', 'F07', 'QW-1v2'))
+        self.assertEqual((st['F07']['OFFERED'], st['F07']['AUTHORIZED']), ('YES', 'NO'),
+                         'offered once an operator names themself; status itself names nobody')
+        self.assertIn('--provider-opt-in', st['F07']['authorization_detail'])
+        self.assertEqual((st['F01']['OFFERED'], st['F01']['AUTHORIZED']), ('YES', 'YES'), 'no consent is needed')
+        self.assertEqual(st['QW-1v2']['OFFERED'], 'NO')
 
     def test_an_interruption_lets_the_child_finish_its_cleanup_and_launches_nothing_more(self):
         class Child:
@@ -2113,6 +2155,17 @@ class RealFactoryChecks(LocalFactoryBase):
         self.assertIsNone(a['lab_scope'], 'no human lab scope stands behind a local episode')
         self.assertEqual(a['local_session'], {'path': lab['scope_path'], 'content_sha256': lab['scope']['content_sha256']})
         self.assertEqual(rec['cluster_uid'], self.host.clusters['odys-local']['uid'])
+        self.assertNotIn('provider_opt_in', a, 'no consent is recorded that nobody gave')
+
+    def test_the_real_authority_record_keeps_the_provider_consent_as_a_self_declared_name(self):
+        import getpass
+        from v2 import safety_policy
+        lab = dict(self.lab(), policy=safety_policy.current_environment_policy())
+        out = os.path.join(self.d, 'authorization-f07.json')
+        rec = factory_cli.lab_authority(lab, self.environment(), 'a' * 64, 7, 'one F07 episode', ['odys', 'factory'], out, now=NOW,
+                                        provider_opt_in='op')
+        c = rec['authority']['provider_opt_in']
+        self.assertEqual((c['operator'], c['self_declared'], c['authenticated'], c['os_user']), ('op', True, False, getpass.getuser()))
 
 
 class FactoryInvocationDir(LocalBase):
