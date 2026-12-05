@@ -1,7 +1,8 @@
 """F08 family adapter (families/f08.py, owned by family workstream C-F08): F-RABBIT-CONSUMER-SLOWDOWN.
 
-Executor path: catalogue v2 (27b09e8, now in families/base.py): the R-REM-1 expectation is restart_workload observe-only
-(execute false, OBSERVE_ONLY_EVIDENCE_PRESERVING). No hold, lift or adoption record gates F08 (Rule 4).
+Executor path: no executor remediation (the Python connector is the only executor); the declared remediation (I2) is the connector
+catalogue-v2 restart_workload, observe-only (execute false, OBSERVE_ONLY_EVIDENCE_PRESERVING). No hold, lift or adoption record
+gates F08 (Rule 4).
 
 I2: requirements(world_profile, measurement=None, overrides=None, *, policy=None) -> fault-requirements.v1 (rev 1.2) via i2_record.
   world_profile  I1 world-profile.v2 (services with queue_slots[] incl. 1.2 consumer_concurrency / consumer_rps, sync_http /
@@ -60,7 +61,7 @@ import statistics
 
 from v2 import common, derive
 
-from .base import (APPROVED, CATALOGUES, OBSERVE_ONLY_REASON, FamilyAdapter, _lr, core)
+from .base import (APPROVED, OBSERVE_ONLY_REASON, FamilyAdapter, _lr, catalogue_entry, core)
 from .base import executor_floors as _executor_floors
 
 DESIGN_SCHEMA = common.schema('families.f08-design')
@@ -795,8 +796,8 @@ class F08Adapter(FamilyAdapter):
     authority_sha256 = '3c574b8d8c95fa205d7e2aaca0ce25eb2a92c1f29778724fdca9b5289b9c8279'
     driver_key, target_kind, seed_grant = 'driver_v5', 'rabbitmq', 'v2-fo-f08-1'
     provider_opt_in = {'actuator': 'F-RABBIT-CONSUMER-SLOWDOWN', 'qualify_operator': 'p-operator'}
-    remediation = {'action': 'restart_workload', 'execute': False, 'reason': OBSERVE_ONLY_REASON}  # catalogue v2: observe-only
-    catalogue, restart_workload = 'v2', True
+    remediation = {'action': 'restart_workload', 'execute': False, 'reason': OBSERVE_ONLY_REASON}  # connector catalogue v2: observe-only
+    target_identity = True      # the catalogued restart_workload would replace the replicas-1 target: sealed identity check
     queue_admission = {'rules': 'R0-R5'}
     # ------------------------------------------------------------------ the family-local derivation record
     def design(self, world_profile, measurement=None, overrides=None, *, policy=None):
@@ -917,10 +918,8 @@ class F08Adapter(FamilyAdapter):
                 extra['contract_bounds'] = bounds
         refusal = des['refusal']   # a POLICY refusal is the I2 1.4 POLICY class
         fam = FAMILIES['F08']
-        cat = CATALOGUES[self.catalogue]
         rem = {'class': fam['remediation'], 'action': self.remediation['action'], 'execute': False, 'reason': OBSERVE_ONLY_REASON,
-               'catalogue_entry': '%s %s: %s -> restart_workload observe_only (checker %s %s)'
-                                  % (cat['version'], cat['digest'][:8], self.actuator, cat['checker'][1], cat['checker'][2][:8])}
+               'catalogue_entry': catalogue_entry(self.actuator, 'restart_workload observe_only')}
         fields = dict(
             refusal=refusal, status='REFUSED' if des['status'] == 'REFUSED' else 'REQUIREMENTS',
             requires={k: fam['requires'][k] for k in ('workload_kinds', 'rbac', 'technology', 'runtime_control') if k in fam['requires']},

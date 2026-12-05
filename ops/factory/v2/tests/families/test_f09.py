@@ -256,9 +256,10 @@ class TestSharedWorlds(unittest.TestCase):
     def test_identity_opt_in_remediation_holds(self):
         rec = AD.requirements(W.world_profile('large'), W.world_measurement('large'), policy=POL)
         self.assertEqual(rec['provider_opt_in'], {'actuator': 'F-MINIO-LATENCY', 'qualify_operator': 'p-operator'})
-        self.assertEqual(rec['holds'], [])            # provider-unverified is provider_opt_in + an AUTHORIZATION screen, not a hold
+        self.assertEqual(rec['holds'], [])            # provider-unverified is provider_opt_in + an ADMISSION screen, not a hold
         scr = {x['id']: x for x in rec['safety_screens']}
-        self.assertEqual((scr['F09-S-PROVIDER-OPT-IN']['class'], scr['F09-S-PROVIDER-OPT-IN']['enforced_at']), ('AUTHORIZATION', 'LIVE_GATE'))
+        self.assertEqual((scr['F09-S-PROVIDER-OPT-IN']['class'], scr['F09-S-PROVIDER-OPT-IN']['enforced_at']), ('ADMISSION', 'LIVE_GATE'))
+        self.assertNotIn('operator', scr['F09-S-PROVIDER-OPT-IN']['description'].replace('no named operator', ''))   # Rule 4
         self.assertEqual(rec['remediation']['class'], 'none')
         self.assertFalse(rec['remediation']['execute'])
         self.assertFalse(rec['restart_review'])

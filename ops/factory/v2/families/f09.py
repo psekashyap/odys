@@ -13,8 +13,9 @@ Pure and deterministic: no cluster, no process, no clock, no file read.
 
 Mechanism (arena source, read only):
   - arena/internal/fault/actuator/unverified.go defMinIOLatency: provider minio, operation minio.latency, latency_ms in [1, 10000],
-    recovery TARGET_NATIVE_TTL, IMPLEMENTED_UNVERIFIED. The provider opt-in is carried as I2 provider_opt_in and an AUTHORIZATION
-    safety screen enforced at the LIVE_GATE; it is never a hold and never a refusal here.
+    recovery TARGET_NATIVE_TTL, IMPLEMENTED_UNVERIFIED. The provider opt-in is carried as I2 provider_opt_in and an ADMISSION
+    safety screen enforced at the LIVE_GATE (the run configuration's allow_provider_unverified; no named operator); it is never a
+    hold and never a refusal here.
   - arena/internal/datastore/executor.go: the delay sleeps after the sampled cost "inside the operation's tracing interval and metrics
     interval", so every operation of the slot is shifted by exactly d = latency_ms / 1000 s (plus non-negative scheduler jitter): the
     slot p95 rises by d, and a request to a service Y waits N_Y x d longer, N_Y = target-slot operations per request of Y.
@@ -1111,9 +1112,10 @@ class F09Adapter(FamilyAdapter):
         if S['quiescence']['queue']:
             out.append({'id': 'F09-S-QUEUE-QUIESCENCE', 'class': 'QUIESCENCE', 'enforced_at': 'ADMISSION',
                         'description': 'the target consumes a queue: queue quiescence %s before injection' % S['quiescence']['rules']})
-        out.append({'id': 'F09-S-PROVIDER-OPT-IN', 'class': 'AUTHORIZATION', 'enforced_at': 'LIVE_GATE',
-                    'description': 'F-MINIO-LATENCY is IMPLEMENTED_UNVERIFIED: the provider opt-in (qualify_operator p-operator) is '
-                                   'required at authorization (AUTHORIZATION_REQUIRED), never a planning refusal',
+        out.append({'id': 'F09-S-PROVIDER-OPT-IN', 'class': 'ADMISSION', 'enforced_at': 'LIVE_GATE',
+                    'description': 'F-MINIO-LATENCY is IMPLEMENTED_UNVERIFIED: it runs only when the run configuration allows '
+                                   'provider-unverified actuators (gate_a_policy.allow_provider_unverified); no named operator '
+                                   '(Rule 4), never a planning refusal',
                     'ref': 'arena/internal/fault/actuator/unverified.go defMinIOLatency'})
         S['safety_screens'] = out
 

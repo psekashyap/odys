@@ -15,8 +15,8 @@ World facts are regenerated with the RELEASE binaries only (read-only, nothing w
   world-judge judge -> per-service expected rps (= lam x HTTPMultiplicity): A = sum / lam (method reproduces the signed V1 preflight
                  A for lr-d4-p14, lr-d2-p02, lr-d3-p56)
 Measured F06 inputs come from sealed V1 evidence (tools/v1_dependency_amplification.py --actuators F-BAD-DEPLOY; the V1 Q01 v2
-verdict records of the same cases). Class B acceptance (C12 Q01 v2 ddf3e512, DQ v4, FRESHNESS-POLICY-V1, trace check, R-REM-1)
-is CITED, never re-derived. The output's `scientific_sha256` excludes the plan binding and the capacity snapshot, so the DRAFT and
+verdict records of the same cases). Class B acceptance (C12 Q01 v2 ddf3e512, DQ v4, FRESHNESS-POLICY-V1, trace check) is CITED,
+never re-derived. F06 runs no executor remediation (the Python connector is the only executor), so no R-REM-1 checker is cited. The output's `scientific_sha256` excludes the plan binding and the capacity snapshot, so the DRAFT and
 the FINAL agree on it exactly when the plan's world, target, rate and schedule are the DRAFT's.
 """
 import argparse
@@ -58,9 +58,6 @@ ACCEPTANCE = {
     'freshness': {'policy': 'FRESHNESS-POLICY-V1', 'sha256': '3bc1eeb3e2b9c77a2871b4d4397ef313f1f55c57bb51b0cce28f2b2da8e5b6dd',
                   'tool_sha256': 'f83193fe5e15dc9967c8e04e01ae6750bf2f96e28f02d304cca5758218e076df', 'checks': 'C-1 on both stages (C-2 is vacuous on the V2 layout and covered by C-1)'},
     'trace': {'binding': 'GO-1B B-1', 'tool_sha256': '218f2d7a92e86ddc45bb435cd43de6243afc4281115d556a35aaf05019961554'},
-    'r_rem_1': {'checker_sha256': '05030e7f95a4598c304c0308b8efba03402627cdc6763358c6afaabe95a908a4',
-                'catalogue_digest': 'fe5f7fc3602a47288f9b302806550ced88cc6c000ba7a1b2eafcb85f38102aba', 'mode': 'true',
-                'clauses': 'V2-SC-1 r3 section 3: 1a ordering, 1b scope, 1c outcome label, 1d backstop, 1e measurement, 1f'},
     'dispositions': {
         'source': 'FO-1 r2 section 1.3 + V2-SC-1 r3 sections 2/3 (cited, not new rules)',
         'INADMISSIBLE': 'refused before any injection (admission, preflight, plan blocker); no seed consumed; does not count as a live run',
@@ -69,7 +66,7 @@ ACCEPTANCE = {
         'GATE_A_NOT_QUALIFIED': 'in-slot Gate-A did not qualify; E2 not run; seed consumed; recorded and continued',
         'REJECT': 'Q01 or DQ v4 not passing on a completed E2; recorded and continued; evidence preserved; never re-judged',
         'INCONCLUSIVE': 'a bound check returned MISSING / not runnable (other than the R2-6 item); recorded; not VALID',
-        'INVALID': 'integrity class -> HALT: R-REM-1 1a/1b/1f violation, truth/seal/custody failure, FAILED_CLEANUP',
+        'INVALID': 'integrity class -> HALT: truth/seal/custody failure, FAILED_CLEANUP',
         'PASS': 'every conformance row passes; validity PENDING_R2_6 until the first-case review records the R2-6 AGREE'},
     'episode_shape': {'record': 'FO-1 r2', 'sha256': 'd0ec42f0afa56b485bcf8e824e2524de19218cec513a34d7d3b9a36a3b90322e',
                       'binding': 'R2-1..R2-6 (R2-6 independent evaluation AGREE: first-case human review item for a V2 stage)'},
@@ -117,14 +114,12 @@ def _plan_pins(p):
     q = (p.get('q01') or {}).get('sha256') or (p.get('q01_record') or {}).get('sha256')
     if q is not None and q != ACCEPTANCE['q01']['sha256']:
         why.append('plan Q01 %s != cited %s' % (q, ACCEPTANCE['q01']['sha256']))
-    for k, want in (('freshness', ACCEPTANCE['freshness']['tool_sha256']), ('trace_check', ACCEPTANCE['trace']['tool_sha256']),
-                    ('remediation_check', ACCEPTANCE['r_rem_1']['checker_sha256'])):
+    for k, want in (('freshness', ACCEPTANCE['freshness']['tool_sha256']), ('trace_check', ACCEPTANCE['trace']['tool_sha256'])):
         got = (ct.get(k) or {}).get('sha256')
         if got != want:
             why.append('plan %s %s != cited %s' % (k, got, want))
-    dig = p.get('remediation_catalogue_digest') or (p.get('remediation') or {}).get('catalogue_digest')
-    if dig is not None and dig != ACCEPTANCE['r_rem_1']['catalogue_digest']:
-        why.append('plan catalogue digest %s != cited %s' % (dig, ACCEPTANCE['r_rem_1']['catalogue_digest']))
+    if 'remediation_check' in ct or p.get('remediation_catalogue_digest') or p.get('remediation'):
+        why.append('plan carries an executor remediation check or catalogue: F06 runs no executor remediation')
     if why:
         raise SystemExit('plan pins do not match the cited Class B records: ' + '; '.join(why))
     return 'MATCH'
@@ -262,7 +257,7 @@ def main(argv=None):
                   'guard_v4_pin': 'bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102',
                   'resource_admission': 'resources.assess floored at resource_envelope.prior (re-run at case start)',
                   'f06_images': 'release good/bad digests + IMAGE-VERIFY / NODES-VERIFY (NODES-VERIFY must exist before the plan is written)',
-                  'remediation_allowlist': 'R-REM-1 1b: catalogued rollout_undo only, namespace arena-<episode-id>',
+                  'remediation_allowlist': 'none: no executor remediation (the Python connector is the only executor)',
                   'wall_clock_s': {'gate_a_max': N(4196, V1, 'V2-SC-1 r3'), 'e2_max': N(3599, V1, 'V2-SC-1 r3'),
                                    'gate_a_to_e2_gap': [N(125, V1, 'Q01 min 120 s + 5 s'), N(1800, 'DECLARED', 'V2-SC-1 r3 section 0 (S): Gate-A->E2 gap maximum')]},
                   'cleanup_stop_writer_seed': 'mandatory namespace destroy; V2 STOP and V1 STOP polled; V1 + V2 writer locks; V2 seed ledger, '
@@ -318,7 +313,7 @@ def main(argv=None):
                  wf['v2_target_sha256_matched']),
              '- content_sha256 `%s`; scientific_sha256 `%s`' % (final['content_sha256'], final['scientific_sha256']),
              '- Class B acceptance cited unchanged: Q01 v2 `ddf3e512`, DQ v4 tools `982973ef`/`9003b82c`, FRESHNESS-POLICY-V1 `3bc1eeb3`, trace check '
-             '`218f2d7a`, R-REM-1 checker `05030e7f` (catalogue `fe5f7fc3`), FO-1 r2 `d0ec42f0`; dispositions cited in acceptance.dispositions',
+             '`218f2d7a`, FO-1 r2 `d0ec42f0` (no R-REM-1: no executor remediation); dispositions cited in acceptance.dispositions',
              '- Q01-EFFECT pass probability at the plan rate: %.4f (min V1 effect), %.4f (median); %d target requests in %.1f s' % (
                  info['q01_effect_pass_probability']['at_min_v1_effect'], info['q01_effect_pass_probability']['at_median_v1_effect'], n_eff, wmin),
              '- significance variant (informational, not the acceptance): %s' % sig['verdict'],

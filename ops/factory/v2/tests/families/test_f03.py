@@ -858,14 +858,16 @@ class TestHoldRemediationAdapter(unittest.TestCase):
 
     def test_remediation_catalogue_v2_observe_only(self):
         self.assertEqual(AD.remediation, {'action': 'restart_workload', 'execute': False, 'reason': base.OBSERVE_ONLY_REASON})
-        self.assertEqual((AD.catalogue, AD.restart_workload), ('v2', True))
+        # no executor remediation in any family case: no catalogue / mode-true attributes (the connector decides)
+        self.assertFalse(any(hasattr(AD, x) for x in ('catalogue', 'restart_workload', 'catalogue_problems', 'verify_authorization_extra')))
+        self.assertTrue(AD.target_identity)
         self.assertNotIn('restart_review', vars(f03.F03Adapter))
         self.assertEqual(rc2.CATALOGUE['F-ERROR-RATE'], 'restart_workload')
         self.assertIn('F-ERROR-RATE', rc2.OBSERVE_ONLY[rc2.CATALOGUE_VERSION_V2])
         rem = req('small', policy=POLICY)['remediation']
         self.assertEqual((rem['class'], rem['action'], rem['execute'], rem['reason']),
                          ('restart_workload', 'restart_workload', False, 'OBSERVE_ONLY_EVIDENCE_PRESERVING'))
-        self.assertTrue(rem['catalogue_entry'].startswith('arena.remediation-catalogue.v2 F-ERROR-RATE'))
+        self.assertTrue(rem['catalogue_entry'].startswith('odys.factory.v2.remediation-catalogue.v2 F-ERROR-RATE'))
 
     def test_the_hook_signature(self):
         import inspect

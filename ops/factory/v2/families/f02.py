@@ -398,8 +398,7 @@ class F02Adapter(FamilyAdapter):
                '(workstream A; no V1 Q01 record binds F02), (b) the F02-MTA-1 L2 pre-injection admission hook in the executor '
                '(admission CAPABILITY_MISSING), and (c) a pinned F02 template slot and authority')
     remediation = {'action': 'restart_workload', 'execute': False, 'reason': OBSERVE_ONLY_REASON}
-    catalogue = 'v2'
-    restart_workload = True
+    target_identity = True      # the catalogued restart_workload would replace the replicas-1 target: sealed identity check
     amplification_evidence = tuple(V1_BUNDLE['observations'])   # the F02-MTA-1 safety observations (regime-gated by the rule)
     edge_evidence = ()          # I1 1.5 amplification-evidence.v1 records in hand; an edge ref is resolved by content_sha256
     safety = None               # test seam: {'ceilings': ..., 'stress': ...} passed to f02_mta1.derive (it never raises a ceiling)
@@ -546,7 +545,7 @@ class F02Adapter(FamilyAdapter):
                                        'the frozen measured design effect. It is not a claim that every valid fault episode has an alpha '
                                        'false-rejection probability; the baseline-bound non-coverage (one per-check level) is stated '
                                        'separately'} if des else None),
-               'remediation': {'catalogue': 'arena.remediation-catalogue.v2', 'action': 'restart_workload', 'execute': False,
+               'remediation': {'catalogue': 'odys.factory.v2.remediation-catalogue.v2', 'action': 'restart_workload', 'execute': False,
                                'reason': OBSERVE_ONLY_REASON},
                'v1_reference': {'target_http_p95_delta_s': _num(0.24, 'V1_REFERENCE', 'LR/approved/C12/Q01-V2-TOLERANCES.json F02 criterion '
                                                                 '(absolute small-world constant)'),

@@ -467,11 +467,12 @@ class TestSmallWorld(unittest.TestCase):
         rem = self.r['remediation']
         self.assertEqual((rem['class'], rem['action'], rem['execute'], rem['reason']),
                          ('restart_workload', 'restart_workload', False, 'OBSERVE_ONLY_EVIDENCE_PRESERVING'))
-        self.assertTrue(rem['catalogue_entry'].startswith('arena.remediation-catalogue.v2 F-SERVICE-LATENCY'))
-        self.assertEqual((AD.catalogue, AD.restart_workload, self.r['restart_review']), ('v2', True, False))
+        self.assertTrue(rem['catalogue_entry'].startswith('%s F-SERVICE-LATENCY' % remediation.CATALOGUE_VERSION_V2))
+        self.assertFalse(self.r['restart_review'])
+        self.assertFalse(hasattr(AD, 'catalogue') or hasattr(AD, 'restart_workload'))   # no executor remediation
+        self.assertTrue(AD.target_identity)
         self.assertIn('F02', remediation.catalogue(remediation.CATALOGUE_VERSION_V2)['observe_only'])
         self.assertIn('F-SERVICE-LATENCY', remediation_check_v2.OBSERVE_ONLY[remediation_check_v2.CATALOGUE_VERSION_V2])
-        self.assertTrue(AD.catalogue_problems('/nonexistent', 'v1'))   # never mode true under v1
         self.assertEqual(self.r['quiescence'], {'queue': False, 'datastore': False, 'rules': None})
         self.assertEqual(self.r['mechanism']['moves'], {'target_http_p95_delta_s': 'increase', 'latency_exceedance_fraction': 'increase'})
 

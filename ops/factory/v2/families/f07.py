@@ -1,8 +1,8 @@
 """F07 family adapter (families/f07.py, owned by family workstream C-F07): F-KAFKA-CONSUMER-SLOWDOWN.
 
 The class body's executor fields (template lr-d4-p24, authority, driver, provider opt-in, K0-K7 queue admission) are moved from
-smoke/adapters.py; the remediation is the catalogue-v2 observe-only restart (27b09e8 via base 855f593). No hold, lift or
-adoption record gates F07 (Rule 4). This module implements the I2 hook
+smoke/adapters.py; the declared remediation is the connector catalogue-v2 observe-only restart (I2 only: no family case runs
+an executor remediation). No hold, lift or adoption record gates F07 (Rule 4). This module implements the I2 hook
 requirements(world_profile, measurement=None, overrides=None, *, policy=None) and its derivation. Pure and deterministic: no
 cluster, no process, no clock, no file read (produced_at is the profile's).
 
@@ -94,7 +94,7 @@ import os
 import re
 import statistics
 
-from .base import (ADOPTION_GO, APPROVED, BINDINGS, MODE_TRUE_REVIEW, OBSERVE_ONLY_REASON, QUEUE_EFFECT_SHA, QUEUE_EFFECT_TOOL,  # noqa: F401
+from .base import (APPROVED, BINDINGS, OBSERVE_ONLY_REASON, QUEUE_EFFECT_SHA, QUEUE_EFFECT_TOOL,  # noqa: F401
                    FamilyAdapter, _lr)
 
 
@@ -106,8 +106,8 @@ class F07Adapter(FamilyAdapter):
     authority_sha256 = 'bcda532642e150d35d9fb8f80e510d5dd77643be6f148cd18defa5f4a2d4485f'
     driver_key, target_kind, seed_grant, needs_topic = 'driver_kafka', 'kafka', 'v2-fo-f07-1', True
     provider_opt_in = {'actuator': 'F-KAFKA-CONSUMER-SLOWDOWN', 'qualify_operator': 'p-operator'}
-    remediation = {'action': 'restart_workload', 'execute': False, 'reason': OBSERVE_ONLY_REASON}  # catalogue v2: observe-only
-    catalogue, restart_workload = 'v2', True
+    remediation = {'action': 'restart_workload', 'execute': False, 'reason': OBSERVE_ONLY_REASON}  # connector catalogue v2: observe-only
+    target_identity = True      # the catalogued restart_workload would replace the replicas-1 target: sealed identity check
     queue_admission = {'rules': 'K0-K7'}
     def derivation(self, world_profile, measurement=None, overrides=None, *, policy=None):
         """The full F07 derivation for one world (per Kafka queue slot: eligibility, measured inputs, the window / drain solution)."""

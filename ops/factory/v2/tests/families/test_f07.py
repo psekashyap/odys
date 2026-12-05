@@ -178,7 +178,7 @@ class Gates(object):
         self.assertEqual(fault.validate(req), [])
         self.assertEqual(req['remediation'], {'class': 'restart_workload', 'action': 'restart_workload', 'execute': False,
                                               'reason': 'OBSERVE_ONLY_EVIDENCE_PRESERVING',
-                                              'catalogue_entry': 'arena.remediation-catalogue.v2 F-KAFKA-CONSUMER-SLOWDOWN -> restart_workload'})
+                                              'catalogue_entry': 'odys.factory.v2.remediation-catalogue.v2 F-KAFKA-CONSUMER-SLOWDOWN -> restart_workload'})
         self.assertEqual(req['holds'], [])
         self.assertEqual(req['quiescence'], {'queue': True, 'datastore': False, 'rules': 'K0-K7'})
         self.assertFalse(req['restart_review'])
@@ -218,7 +218,10 @@ class Gates(object):
 class TestAdapter(unittest.TestCase):
     def test_declared_fields(self):
         self.assertEqual(AD.remediation, {'action': 'restart_workload', 'execute': False, 'reason': base.OBSERVE_ONLY_REASON})
-        self.assertEqual((AD.catalogue, AD.restart_workload, getattr(AD, 'restart_review', False)), ('v2', True, False))
+        self.assertFalse(getattr(AD, 'restart_review', False))
+        # no executor remediation in any family case: no catalogue / mode-true attributes (the connector decides)
+        self.assertFalse(any(hasattr(AD, x) for x in ('catalogue', 'restart_workload', 'catalogue_problems', 'verify_authorization_extra')))
+        self.assertTrue(AD.target_identity)
         self.assertFalse(hasattr(AD, 'holds'), 'Rule 4: no catalogue-v2 adoption hold')
         self.assertEqual(AD.provider_opt_in, {'actuator': 'F-KAFKA-CONSUMER-SLOWDOWN', 'qualify_operator': 'p-operator'})
 

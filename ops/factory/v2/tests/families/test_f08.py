@@ -711,9 +711,12 @@ class TestI2Record(unittest.TestCase):
         rem = self.req['remediation']
         self.assertEqual((rem['class'], rem['action'], rem['execute'], rem['reason']),
                          ('restart_workload', 'restart_workload', False, 'OBSERVE_ONLY_EVIDENCE_PRESERVING'))
-        self.assertIn('arena.remediation-catalogue.v2 e263f814', rem['catalogue_entry'])
+        self.assertEqual(rem['catalogue_entry'], 'odys.factory.v2.remediation-catalogue.v2 F-RABBIT-CONSUMER-SLOWDOWN -> restart_workload observe_only')
         self.assertEqual(AD.remediation, {'action': 'restart_workload', 'execute': False, 'reason': base.OBSERVE_ONLY_REASON})
-        self.assertEqual((AD.catalogue, AD.restart_workload, getattr(AD, 'restart_review', False)), ('v2', True, False))
+        self.assertFalse(getattr(AD, 'restart_review', False))
+        # no executor remediation in any family case: no catalogue / mode-true attributes (the connector decides)
+        self.assertFalse(any(hasattr(AD, x) for x in ('catalogue', 'restart_workload', 'catalogue_problems', 'verify_authorization_extra')))
+        self.assertTrue(AD.target_identity)
         self.assertFalse(self.req['restart_review'])
         self.assertEqual(self.req['quiescence'], {'queue': True, 'datastore': False, 'rules': 'R0-R5'})
         self.assertEqual(self.req['provider_opt_in'], AD.provider_opt_in)  # provider-unverified: an opt-in, not a hold

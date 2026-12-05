@@ -3,7 +3,7 @@
 requirements(world_profile, measurement=None, overrides=None, *, policy=None, error_ppm=None) is the I2 hook (fault-requirements.v1
 through base.i2_record / i2_refusal). It states target eligibility, the injected fraction and every other mechanism parameter
 ({value, provenance, source, at[, evidence_id]}), the observable signals, the I2 rev 1.2 measures[] / safety_screens[] /
-contract_bounds{}, remediation restart_workload under catalogue v2 (observe-only), quiescence and the hold. design(...) is the
+contract_bounds{}, remediation restart_workload under the connector catalogue v2 (observe-only) and quiescence. design(...) is the
 binomial E / C / R design the record references by sha256; rules/f03_c4v2.py (F03-C4-V2 version 2) judges the governing C on it.
 Both are pure and deterministic: no cluster, no process, no clock. Inputs are the I1 world-profile.v2 and world-measurement.v1 (the
 healthy segment: segment.target for the front door, segment.services{svc} for every other service, I1 rev 1.2) and the I3
@@ -1001,8 +1001,7 @@ class F03Adapter(FamilyAdapter):
     refusal = (NO_Q01 + '; F03 has no fault-only template or Q01 binding: it runs only under a derived V2 contract from '
                'requirements() (I2)')
     remediation = dict(REMEDIATION)
-    catalogue = 'v2'            # observe-only: restart_workload is decided with execute=false, never run
-    restart_workload = True
+    target_identity = True      # the catalogued restart_workload would replace the replicas-1 target: sealed identity check
 
     def design(self, world_profile, measurement=None, overrides=None, *, policy=None, error_ppm=None):
         return design(world_profile, measurement, overrides, policy=policy, error_ppm=error_ppm)

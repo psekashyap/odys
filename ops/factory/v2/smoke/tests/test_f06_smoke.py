@@ -283,7 +283,7 @@ class TestPlan(Env):
         # The Python connector is the only executor: the episode runs no remediation and nothing checks one.
         self.assertNotIn('R-REM-1 (1a/1b/1f + mode)', checks)
         self.assertEqual(p['factory_auto_remediation'], 'false')
-        self.assertIsNone(p['remediation_catalogue_digest'])
+        self.assertNotIn('remediation_catalogue_digest', p)
         self.assertNotIn('remediation_check', p['checks_toolchain'])
         self.assertTrue(checks['independent evaluation AGREE']['status'].startswith('NOT RUNNABLE'))
         self.assertIn('FAULT_ONLY_EVALUATION', checks['FO-ADMIT-0 export separation']['record_sha256'])
@@ -292,8 +292,10 @@ class TestPlan(Env):
         p = self.build()['plan']
         ids = [s[0] for s in f.steps(p)]
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertNotIn('remediation-check', ids)  # F06 runs no R-REM-1 check (the family cases do)
-        self.assertEqual(set(ids) | {'remediation-check'}, set(f.LiveRun.HANDLERS))
+        self.assertNotIn('remediation-check', ids)  # no R-REM-1 check: no executor remediation (nor in the family cases)
+        self.assertEqual(set(ids), set(f.LiveRun.HANDLERS))
+        self.assertFalse(hasattr(f, 'remediation_argv') or hasattr(f.LiveRun, 'h_remediation') or hasattr(f, 'REMEDIATION_CATALOGUE_DIGEST'))
+        self.assertNotIn('remediation_check', f.CHECK_TOOLS)
         for sid, name in f.LiveRun.HANDLERS.items():
             self.assertTrue(name is None or hasattr(f.LiveRun, name), sid)
 
