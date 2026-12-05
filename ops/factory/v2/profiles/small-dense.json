@@ -22,14 +22,14 @@
   "recovery_timeout_s": 600
  },
  "envelope_evidence": {
-  "derived_by": "arena/internal/liveworld/scale_test.go TestEveryGeneratedWorldFitsA32VCPUHost (SCALE_ENVELOPES_OUT)",
+  "derived_by": "arena/internal/liveworld/scale_test.go TestEveryGeneratedWorldMaterializesOnA32VCPUHost (SCALE_ENVELOPES_OUT)",
   "fault_amplification": {
    "reason": "no live small_dense fault episode; the scalar 1.5 is an ESTIMATE kept from profile v1 (it exceeds the small_sparse measured pooled p95)",
    "status": "NO_EVIDENCE",
    "value": 1.5
   },
   "percentile": "max",
-  "percentile_method": "requests and pods use the max over the generated worlds; statistics use linear interpolation between order statistics",
+  "percentile_method": "requests and pods use the max over the generated worlds; the statistics use linear interpolation between order statistics",
   "requests": {
    "cpu_cores": {
     "max": 6,
@@ -71,11 +71,10 @@
    "arena/internal/liveworld/scale_test.go",
    "docs/SCALE.md"
   ],
-  "status": "PARTIAL (requests DERIVED_OFFLINE; usage MODELED; fault amplification NO_EVIDENCE)",
+  "status": "PARTIAL (requests DERIVED_OFFLINE; usage and fault amplification NO_EVIDENCE)",
   "usage": {
-   "method": "usage_cpu = 2.9618 cores (small-sparse measured p95) x modelled arena-node CPU 3.093 / 2.547 + 0.025 cores per pod beyond the 39 small-sparse pods; usage_memory = 1906311168 bytes (small-sparse measured p95) x pods / 39. The modelled arena-node CPU is the world safe-peak span rate (bounded by the trace sink at ~1,672 spans/s) times each execution's generated work plus 0.5 ms; it barely grows with services, so the per-pod term carries the idle cost of the extra datastores",
-   "reason": "no live small_dense world has been run: no kubelet resource evidence exists",
-   "status": "MODELED"
+   "reason": "no live small_dense world has been run: no kubelet resource evidence exists (X32 MEDIUM-REQUIREMENTS R3: the small-world working-set/request ratio is unvalidated here)",
+   "status": "NO_EVIDENCE"
   }
  },
  "profile_id": "small-dense",
@@ -86,19 +85,17 @@
  },
  "resource_envelope": {
   "cpu_cores": 6,
-  "envelope_source": "requests: the largest of 65 generated worlds (seeds 1-96) under the default deployment profile (arena-node 50m / 64Mi, docs/SCALE.md); usage MODELED from the measured small-sparse usage; fault_amplification 1.5 ESTIMATE (NO_EVIDENCE). See envelope_evidence.",
+  "envelope_source": "requests only: cpu/memory/pods = the largest of 65 generated worlds (seeds 1-96) under the default deployment profile (arena-node 50m / 64Mi, docs/SCALE.md); usage NO_EVIDENCE (no live small_dense world); fault_amplification 1.5 ESTIMATE (NO_EVIDENCE for small_dense). See envelope_evidence.",
   "fault_amplification": 1.5,
   "memory_bytes": 11341398016,
   "pods": 66,
   "prior": {
-   "cpu_cores": 6,
-   "fault_amplification": 1.0,
-   "memory_bytes": 11341398016,
-   "source": "the request model (arena/internal/liveworld/scale_test.go): requests do not grow with a fault, only with surge pods, which the safety margin covers; floor for tighten-only"
+   "cpu_cores": 6.4,
+   "fault_amplification": 1.5,
+   "memory_bytes": 5603590144,
+   "source": "profile v1 ESTIMATE (0.12 core and 96 MiB per service at services_max + 1 core / 1 GiB platform, amplification 1.5); floor for tighten-only"
   },
-  "safety_margin": 0.25,
-  "usage_cpu_cores": 4.2717,
-  "usage_memory_bytes": 3226065054
+  "safety_margin": 0.25
  },
  "scheduling": {
   "max_concurrent_worlds": 1,

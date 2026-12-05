@@ -16,9 +16,12 @@ import (
 )
 
 // Scale (docs/SCALE.md). Every world the four regimes generate, up to the
-// 200-service large_dense bound, materializes with the default deployment
-// profile on a 32-vCPU host, and each world profile's request envelope
-// (ops/factory/v2/profiles) covers every one of those worlds.
+// 200-service large_dense bound, passes the materializer's capacity check
+// with the default deployment profile on a 32-vCPU host, and each world
+// profile's request envelope (ops/factory/v2/profiles) covers every one of
+// those worlds. Admission (ops/factory/v2/resources.py) is a separate,
+// stricter guard: it amplifies these requests and keeps a tighten-only
+// floor, and refuses large-dense on this host.
 //
 // SCALE_ENVELOPES_OUT=<file> writes the per-regime request statistics the
 // envelopes are derived from.
@@ -106,7 +109,7 @@ type scaleRegimeReport struct {
 	Pods        scaleStat `json:"pods"`
 }
 
-func TestEveryGeneratedWorldFitsA32VCPUHost(t *testing.T) {
+func TestEveryGeneratedWorldMaterializesOnA32VCPUHost(t *testing.T) {
 	if testing.Short() {
 		t.Skip("generates and materializes up to 384 worlds")
 	}

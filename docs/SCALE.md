@@ -1,9 +1,17 @@
 # Scale: worlds up to 200 services on one 32-vCPU host
 
 ODYS generates worlds in four regimes and runs each on a kind cluster it created and owns. This page states what a world
-requests, what admission asks for, and the caps that hold the largest world (large_dense, 200 services) on a 32-vCPU host.
-Nothing here relaxes a guard: the materializer's capacity check (85% CPU and memory, 90% pods), `resources.assess`
-(fault amplification and the 25% safety margin), the local cap validation and the kubelet pod cap all stay as they were.
+requests, what admission asks for, and the caps of a 32-vCPU host.
+
+No guard is relaxed. These all keep their rules and values:
+
+- the materializer's capacity check (85% CPU and memory, 90% pods);
+- `resources.assess`: fault amplification, the 25% safety margin and the tighten-only `prior` floors;
+- the local cap validation;
+- the kubelet pod cap.
+
+What changed: arena-node requests are lower, there are limits, and the caps and maxPods are larger. On a 32-vCPU host the
+guard admits small-sparse, small-dense and medium-mixed. It refuses large-dense on CPU.
 
 ## Arena-node requests and limits
 
@@ -37,7 +45,7 @@ small_sparse and 2.7 cores for large_dense (max over seeds 1-96). The model agre
 
 ## What a world requests
 
-`arena/internal/liveworld/scale_test.go` (`TestEveryGeneratedWorldFitsA32VCPUHost`) generates seeds 1-96 of every regime,
+`arena/internal/liveworld/scale_test.go` (`TestEveryGeneratedWorldMaterializesOnA32VCPUHost`) generates seeds 1-96 of every regime,
 materializes each world with the default deployment profile and the 32-vCPU capacity below, and checks each world
 profile's request envelope covers it. `SCALE_ENVELOPES_OUT=<file>` writes the statistics the envelopes are derived from.
 The largest large_dense world has 201 services (the front door counts as one).
@@ -52,30 +60,72 @@ The largest large_dense world has 201 services (the front door counts as one).
 Requests include the traffic generator, datastores, brokers, the OTel collector and the trace sink (about 4 GiB in the
 larger worlds). The datastores and brokers keep their requests.
 
-## Admission per profile
+## Admission per profile (the resource guard)
 
 `resources.assess` asks for `need = max(requests x pods amplification, usage x fault amplification) x 1.25` when the
-profile carries usage, else `requests x fault amplification x 1.25`, and never less than the profile's `prior` floor.
+profile carries measured usage, else `requests x fault amplification x 1.25`. It never asks for less than the profile's
+tighten-only `prior` floor (`prior x its amplification x 1.25`).
 
-- **small-sparse** is unchanged. Its envelope is measured live, and its old requests still cover every world under the new
+The guard is unchanged:
+
+- **small-sparse:** unchanged. Its envelope is measured live, and its old requests still cover every world under the new
   sizing.
-- **small-dense, medium-mixed, large-dense** had no live evidence. Their requests were amplified by the 1.5 estimate as if
-  a fault grew them, and floored by a v1 estimate of 0.12 cores per service. Their envelopes are now re-based:
-  - `cpu_cores`, `memory_bytes` and `pods` are the largest generated world's requests (`DERIVED_OFFLINE`);
-  - usage is MODELED from the measured small-sparse usage. CPU is scaled by the modelled arena-node CPU ratio, plus 25m
-    for each pod beyond small-sparse's 39. Memory is scaled by pods;
-  - the fault amplification stays 1.5 (an estimate) and applies to that usage;
-  - `prior` is the request model with amplification 1.0, because requests do not grow with a fault: only a surge pod
-    adds requests, and the margin covers it.
+- **small-dense, medium-mixed, large-dense:** no live evidence.
+  - Their request envelopes (`cpu_cores`, `memory_bytes`, `pods`) are now the largest generated world's requests under
+    the new arena-node sizing (`DERIVED_OFFLINE`).
+  - Everything else is exactly as before: no usage (NO_EVIDENCE), fault amplification 1.5, safety margin 0.25, and the
+    v1 `prior` floor (0.12 cores and 96 MiB per service at services_max, plus 1 core / 1 GiB, amplification 1.5).
+  - Lower requests therefore lower a need only down to that floor.
 
-Needs (cores / GiB / pods), and the verdict on the 32-vCPU caps below:
+Needs (cores / GiB / pods) on the 32-vCPU caps below:
 
-| profile | services | need today | 32-vCPU today | need now | 32-vCPU now |
+| profile | services | need before | 32-vCPU before | need now | fits 32 vCPU now |
 |---|---|---|---|---|---|
-| small-sparse | 15-25 | 7.50 / 10.9 / 51 | OK | 7.50 / 10.9 / 51 | OK |
-| small-dense | 25-45 | 14.23 / 22.9 / 83 | OK | 8.01 / 13.2 / 83 | OK |
-| medium-mixed | 45-80 | 22.84 / 33.1 / 139 | OK | 11.50 / 17.5 / 139 | OK |
-| large-dense | 120-200 | 59.84 / 80.5 / 347 | BLOCKED (cpu, memory) | 29.38 / 40.8 / 354 | OK |
+| small-sparse | 15-25 | 7.50 / 10.9 / 51 | yes | 7.50 / 10.9 / 51 | yes |
+| small-dense | 25-45 | 14.23 / 22.9 / 83 | yes | 12.00 / 19.8 / 83 | yes |
+| medium-mixed | 45-80 | 22.84 / 33.1 / 139 | yes | 19.88 / 26.2 / 139 | yes |
+| large-dense | 120-200 | 59.84 / 80.5 / 347 | no (cpu, memory) | 46.88 / 61.2 / 354 | no (cpu) |
+
+large-dense's CPU need is its prior floor: 25 x 1.5 x 1.25 = 46.875 cores, which a 32-vCPU host cannot give.
+
+- The 32-vCPU caps leave a world 30.94 CPUs.
+- The guard admits large-dense from about 48 host CPUs: 46.88 plus the 1.05-CPU control plane. `LIMIT_RANGE` does not
+  allow that today.
+- Memory now fits: 61.2 of 61.9 GiB.
+- Every large_dense world does pass the materializer's own capacity check on the 32-vCPU caps (requests only, see above).
+  The admission guard is the stricter check, and it holds.
+
+## Proposal for the owner: modelled usage admission (not enabled)
+
+The guard amplifies requests by the 1.5 fault estimate and floors them with a v1 per-service estimate. Both stand in for
+missing evidence of how a fault grows usage. The measurements on this page suggest that a model could stand in for that
+evidence until a live world of each regime has run.
+
+**What the model would claim:**
+
+- Requests do not grow with a fault; only a surge pod adds requests, and the 25% margin covers it. So requests would be
+  amplified by 1.0, and the `prior` would become that request model.
+- Usage would be modelled from the live small-sparse evidence: 2.96 cores and 1.91 GB at 39 pods.
+  - CPU is scaled by the modelled arena-node CPU ratio (2.67 / 2.55 for large_dense). The model rests on the trace sink
+    bounding every world near 1,672 spans/s.
+  - CPU adds 25m for each pod beyond 39, for the idle datastores.
+  - Memory is scaled by pods.
+- The 1.5 fault amplification would then apply to that modelled usage.
+
+**What it would give** (cores / GiB / pods):
+
+| profile | modelled usage (cores / GB) | need | fits 32 vCPU |
+|---|---|---|---|
+| small-dense | 4.27 / 3.2 | 8.01 / 13.2 / 83 | yes |
+| medium-mixed | 4.89 / 5.4 | 11.50 / 17.5 / 139 | yes |
+| large-dense | 9.20 / 13.8 | 29.38 / 40.8 / 354 | yes (95% of the CPU) |
+
+**Why it is not enabled:** `resources.py` lets V1-derived numbers only raise a need, and a model is not a measurement.
+Adopting it would lower large-dense's CPU need from 46.9 to 29.4 cores with no live large_dense evidence behind it.
+
+**The evidence-based route:** run a large_dense world on a host the current guard admits (48+ CPUs), measure its usage
+and fault amplification, and let `tools/derive_envelopes.py` record them as MEASURED. Measured usage then drives the
+usage branch as the guard intends.
 
 ## The 32-vCPU caps
 
@@ -92,13 +142,8 @@ LIMIT_RANGE = {'cpus': (2, 32), 'memory_gib': (4, 128), 'max_pods': (20, 250), '
 - Each of the two workers gets 15.47 CPUs and 31,718 MiB, and its kubelet admits 250 pods.
 - A world gets 30.94 CPUs, 61.9 GiB and 500 pods in total.
 
-Headroom for large-dense:
-
-- CPU: its need of 29.38 is 95% of 30.94.
-- Memory: its need of 40.8 GiB is 66% of 61.9 GiB.
-- Pods: its need of 354 is 71% of 500.
-- The materializer's check of the 201-service world: 23.5 of 26.3 cores, 32.6 of 52.7 GiB and 283 of 450 pods are
-  within its safe limits.
+The materializer's check of the largest (201-service) world on these caps: 23.5 of 26.3 cores, 32.6 of 52.7 GiB and 283
+of 450 pods, all within its safe limits.
 
 maxPods stays within the 254 pod addresses of kind's default /24 node pod CIDR. The defaults of `odys local up` (4 CPUs,
 8 GiB, 60 pods) do not change.
@@ -118,4 +163,5 @@ maxPods stays within the 254 pod addresses of kind's default /24 node pod CIDR. 
   authority's deployment (12,000m, 48,128 MiB, 165 pods), and at 90% pods that refuses any world above 148 pods.
 - `host_capacity.max_services` probes 1 to 199 services.
 - Mission Control lays out graphs above 60 nodes by clustering, and pages series at 400.
-- The modelled usage of the three re-based profiles is replaced by measurement once a live world of that regime has run.
+- Admission of large-dense on 32 vCPUs waits for measured large_dense usage, or for the owner's decision on the proposal
+  above.

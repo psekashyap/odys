@@ -176,7 +176,10 @@ def host_workers(limits):
 
 
 class TestScale(unittest.TestCase):
-    """docs/SCALE.md: every built-in profile, up to the 200-service large-dense world, admits on a 32-vCPU host."""
+    """docs/SCALE.md: the 32-vCPU caps, and what the resource guard says about each built-in profile on them."""
+
+    # The tighten-only floor and the fault amplification of the profiles without live evidence (the guard, unchanged)
+    GUARD = {'small-dense': (6.4, 5603590144), 'medium-mixed': (10.6, 9126805504), 'large-dense': (25.0, 21206401024)}
 
     def test_the_32_vcpu_caps_are_the_capacity_the_go_scale_test_materializes_against(self):
         from v2 import local_env
@@ -187,26 +190,45 @@ class TestScale(unittest.TestCase):
         self.assertEqual((round(sum(n['allocatable']['cpu'] for n in w) * 1000), sum(n['allocatable']['memory'] for n in w) >> 20,
                           sum(n['allocatable']['pods'] for n in w)), (30940, 63436, 500))
 
-    def test_every_builtin_profile_admits_on_a_32_vcpu_host(self):
-        from v2 import local_env
-        for pid, p in profile.builtin_profiles().items():
+    def test_the_guard_of_the_unmeasured_profiles_is_kept(self):
+        b = profile.builtin_profiles()
+        for pid, (cpu, mem) in self.GUARD.items():
             with self.subTest(pid):
-                a = resources.assess(host_workers(local_env.LARGE_WORLD_LIMITS), p)
-                self.assertEqual(a['verdict'], 'OK', a['shortfalls'])
+                env_ = b[pid]['resource_envelope']
+                self.assertEqual((env_['prior']['cpu_cores'], env_['prior']['memory_bytes'], env_['prior']['fault_amplification']),
+                                 (cpu, mem, 1.5))
+                self.assertEqual((env_['fault_amplification'], env_['safety_margin']), (1.5, 0.25))
+                # only measured usage may drive the usage branch, and none of these has any
+                self.assertNotIn('usage_cpu_cores', env_)
+                self.assertNotIn('usage_memory_bytes', env_)
+                self.assertEqual(b[pid]['envelope_evidence']['usage']['status'], 'NO_EVIDENCE')
 
-    def test_large_dense_is_still_refused_below_its_need(self):
+    def test_the_guard_needs_on_the_32_vcpu_caps(self):
         from v2 import local_env
-        ld = profile.builtin_profiles()['large-dense']
-        for k, less in (('cpus', 30), ('memory_gib', 40), ('max_pods', 170)):
-            with self.subTest(k):
-                a = resources.assess(host_workers(dict(local_env.LARGE_WORLD_LIMITS, **{k: less})), ld)
-                self.assertEqual(a['verdict'], 'RESOURCE_BLOCKED')
-        # the requests are the 200-service world's, kept with the 25% margin; usage x 1.5 stays below them
-        need = resources.assess(host_workers(local_env.LARGE_WORLD_LIMITS), ld)['need']
+        host = host_workers(local_env.LARGE_WORLD_LIMITS)
+        b = profile.builtin_profiles()
+        for pid in ('small-sparse', 'small-dense', 'medium-mixed'):
+            with self.subTest(pid):
+                a = resources.assess(host, b[pid])
+                self.assertEqual(a['verdict'], 'OK', a['shortfalls'])
+        ld = b['large-dense']
+        a = resources.assess(host, ld)
         env_ = ld['resource_envelope']
-        self.assertAlmostEqual(need['cpu'], env_['cpu_cores'] * 1.25)
-        self.assertAlmostEqual(need['memory'], env_['memory_bytes'] * 1.25)
-        self.assertEqual(need['pods'], 354)
+        # requests x 1.5 x 1.25, never below the prior floor 25 cores x 1.5 x 1.25: more CPU than 32 vCPUs give a world
+        self.assertAlmostEqual(a['need']['cpu'], max(env_['cpu_cores'], 25.0) * 1.5 * 1.25)
+        self.assertAlmostEqual(a['need']['cpu'], 46.875)
+        self.assertAlmostEqual(a['need']['memory'], env_['memory_bytes'] * 1.5 * 1.25)
+        self.assertEqual(a['need']['pods'], 354)
+        self.assertEqual((a['verdict'], [s['dimension'] for s in a['shortfalls']]), ('RESOURCE_BLOCKED', ['cpu']))
+
+    def test_a_cap_below_the_need_is_refused(self):
+        from v2 import local_env
+        mm = profile.builtin_profiles()['medium-mixed']
+        self.assertEqual(resources.assess(host_workers(dict(local_env.LARGE_WORLD_LIMITS, cpus=22)), mm)['verdict'], 'OK')
+        for k, less in (('cpus', 20), ('memory_gib', 24), ('max_pods', 69)):
+            with self.subTest(k):
+                a = resources.assess(host_workers(dict(local_env.LARGE_WORLD_LIMITS, **{k: less})), mm)
+                self.assertEqual(a['verdict'], 'RESOURCE_BLOCKED')
 
 
 class TestSpec(unittest.TestCase):

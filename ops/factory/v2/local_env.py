@@ -94,10 +94,11 @@ DISK_NEED_GIB = 12
 # The execution-capable profile: the smallest world plus that overhead, rounded up, with margin on memory and pods. The
 # laptop defaults above stay the defaults; `up` takes these caps when they are asked for.
 EXECUTION_LIMITS = {'cpus': 9, 'memory_gib': 14, 'max_pods': 64, 'min_free_disk_gib': 20}
-# The caps of a 32-vCPU host for the largest world (profile large-dense, 200 services; docs/SCALE.md). In the Factory topology
-# node_caps gives each of the two workers 15.47 CPUs and 31,718 MiB, and each worker's kubelet admits 250 pods: a world gets
-# 30.94 CPUs, 61.9 GiB and 500 pods, which hold large-dense's admission need (29.4 CPUs, 40.8 GiB, 354 pods).
-# arena/internal/liveworld/scale_test.go materializes every generated world against exactly that capacity.
+# The caps of a 32-vCPU host (docs/SCALE.md). In the Factory topology node_caps gives each of the two workers 15.47 CPUs and
+# 31,718 MiB, and each worker's kubelet admits 250 pods: a world gets 30.94 CPUs, 61.9 GiB and 500 pods. Every generated
+# world, up to 200 services, fits the materializer's capacity check there (arena/internal/liveworld/scale_test.go). The
+# resource guard (resources.assess) admits small-sparse, small-dense and medium-mixed on these caps; it refuses large-dense
+# (CPU need 46.9 from its tighten-only floor) until large_dense usage and fault amplification are measured.
 LARGE_WORLD_LIMITS = {'cpus': 32, 'memory_gib': 64, 'max_pods': 250, 'min_free_disk_gib': 20}
 
 EXIT_OK, EXIT_REFUSED, EXIT_PREREQUISITE, EXIT_BLOCKED = 0, 2, 3, 5
