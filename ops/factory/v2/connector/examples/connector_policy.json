@@ -114,7 +114,6 @@
    "ttl_s": 600
   }
  },
- "approve_high": "manual",
  "global": {
   "blast_radius": {
    "max_pods": 6,
