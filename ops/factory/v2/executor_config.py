@@ -1,4 +1,4 @@
-"""ODYS Factory V2: the I5 executor configuration (iface/executor.py odys.factory.v2.executor-config.v1, frozen at
+"""ODYS Factory V2 B2: the I5 executor configuration (iface/executor.py odys.factory.v2.executor-config.v1, frozen at
 factory-v2-gen e5116be) from one frozen experiment contract (I4) and the executor plan (stdlib only).
 
 Inputs
@@ -15,7 +15,7 @@ Inputs
                'drain_policy': {queue_depth_floor, queue_depth_factor, rate_factor, rate_slack_rps, lookback_s},
                'pre_injection_screen': {amplification, stress, ceiling_rps}, 'recovery_anchor': {mode, tail_s},
                'scrape_interval_s'}                                        (the last nine optional)
-  fault_requirements  {step_id: I2 fault-requirements.v1} (optional; the F04 lock timeouts below).
+  fault_requirements  {step_id: I2 fault-requirements.v1} (optional; B4).
 
 Outputs (write): EXPERIMENT-OPTIONS.json (arena.episodeharness.experiment-options.v2: timing, phase_policy with version
 arena.phase-policy.v2, targeted_load), WORLD-OVERRIDES.json (arena.worldgen.world-overrides.v1, only with an override) and
@@ -32,7 +32,7 @@ arena.telemetry.latency-buckets.log.v1, min_s, max_s, relative_width, bounds_s} 
 measured histogram (latency_range_from_histogram) and the width from the resolution the derived checks need. Absent: the runtime
 keeps prometheus.DefBuckets, byte for byte.
 
-F04 lock timeouts: for every F04 member whose fault requirements declare mechanism.params.lock_timeout_ms, the world
+B4 (F04 lock_timeout): for every F04 member whose fault requirements declare mechanism.params.lock_timeout_ms, the world
 override lock_timeouts gets {datastore: plan.datastore_by_step[step], lock_timeout_ms}; a plan row for that datastore that disagrees
 is refused, and a missing datastore name is refused (the member target names a slot, not the datastore).
 """
@@ -534,7 +534,7 @@ def _param_value(v):
 
 
 def f04_lock_timeouts(contract, plan, fault_requirements):
-    """The plan's lock_timeouts merged with every F04 member's mechanism lock_timeout_ms (I2 mechanism.params). Disagreement
+    """B4: the plan's lock_timeouts merged with every F04 member's mechanism lock_timeout_ms (I2 mechanism.params). Disagreement
     or a missing datastore name is refused."""
     rows = _lock_timeouts(plan.get('lock_timeouts'))
     by_step = (contract.get('members') or {}).get('by_step') or {}
