@@ -215,7 +215,9 @@ class FakeHost:
                 objs.setdefault((kind, ns if kind == 'RoleBinding' else None, name), [])
             if kind not in ('Role', 'ClusterRole'):
                 continue
-            mine = objs.setdefault((kind, ns if kind == 'Role' else None, name), [])
+            old = objs.get((kind, ns if kind == 'Role' else None, name)) or []   # `kubectl apply` replaces a Role's rules
+            c['grants'] = [g for g in c.get('grants', []) if not any(g[1] is r for r in old)]
+            mine = objs[(kind, ns if kind == 'Role' else None, name)] = []
             rule = None
             for ln in lines:
                 if ln.startswith('- apiGroups: '):
@@ -835,6 +837,88 @@ class LocalEnv(LocalBase):
         out = le.rbac_after_world_destroyed(self.WORLD, env=env, sh=self.host)
         self.assertEqual(out['status'], 'VERIFIED')
         self.assertEqual(self.rbac_objects(self.WORLD), [])
+
+    # ---- the episode's world (WorldRbac: arena_episode's supervision loop polls it, its cleanup tears it down)
+    def watcher(self):
+        t = [0.0]
+        return le.WorldRbac(self.home, sh=self.host, clock=lambda: t[0], env={}, apply_kw={'now': NOW + 30, 'which': all_tools}), t
+
+    def exec_pods(self, ns=WORLD):
+        c = self.host.clusters['odys-local']
+        return sorted(r['names'][0] for gns, r in c.get('grants', []) if gns == ns and 'pods/exec' in r['resources'])
+
+    def test_the_episode_world_gets_its_rbac_once_it_exists_and_again_when_postgres_is_replaced(self):
+        self.up()
+        self.host.now = NOW + 30
+        w, t = self.watcher()
+        self.assertIsNone(w.poll(self.WORLD), 'no namespace yet: nothing is granted')
+        self.assertFalse(self.rbac_objects(self.WORLD))
+        self.world()
+        t[0] = 1.0
+        self.assertIsNone(w.poll(self.WORLD), 'within the poll interval nothing is read')
+        t[0] = 20.0
+        ev = w.poll(self.WORLD)
+        self.assertEqual((ev['event'], ev['postgres_pod']), ('WORLD_RBAC_APPLIED', self.PG_POD))
+        self.assertEqual(self.exec_pods(), [self.PG_POD], 'one verb on one pod: exec on exactly the running PostgreSQL pod')
+        rec = common.read_json(os.path.join(self.home, 'connector', 'worlds', self.WORLD + '.json'))
+        self.assertEqual(rec['postgres']['pod'], self.PG_POD)
+        applies = len(self.host.clusters['odys-local']['rbac_applies'])
+        t[0] = 40.0
+        self.assertIsNone(w.poll(self.WORLD), 'the same pod: nothing is applied again')
+        self.assertEqual(len(self.host.clusters['odys-local']['rbac_applies']), applies)
+        # PostgreSQL runs as a Deployment: a restart replaces the pod, under a new name
+        c = self.host.clusters['odys-local']
+        c['world_pods'][self.WORLD] = [self.pod('checkout-5d8f-abcde', 'checkout', postgres=False),
+                                       self.pod('orders-db-7c9f8d6b5-new01', 'orders-db', phase='Pending')]
+        t[0] = 60.0
+        ev = w.poll(self.WORLD)
+        self.assertEqual((ev['event'], ev['postgres_pod']), ('WORLD_RBAC_APPLIED', None))
+        self.assertEqual(self.exec_pods(), [], 'while no PostgreSQL pod runs, the Role names none: the old name is withdrawn')
+        self.assertIsNone(common.read_json(os.path.join(self.home, 'connector', 'worlds', self.WORLD + '.json'))['postgres'])
+        c['world_pods'][self.WORLD][1] = self.pod('orders-db-7c9f8d6b5-new01', 'orders-db')
+        t[0] = 80.0
+        ev = w.poll(self.WORLD)
+        self.assertEqual((ev['event'], ev['postgres_pod']), ('WORLD_RBAC_APPLIED', 'orders-db-7c9f8d6b5-new01'))
+        self.assertEqual(self.exec_pods(), ['orders-db-7c9f8d6b5-new01'], 're-applied for the replacement pod only')
+        out = w.teardown(self.WORLD)
+        self.assertEqual(out['status'], 'VERIFIED')
+        self.assertEqual(self.rbac_objects(self.WORLD), [])
+        self.assertFalse(os.path.exists(os.path.join(self.home, 'connector', 'worlds', self.WORLD + '.json')))
+
+    def test_a_world_with_several_postgres_pods_gets_no_exec_and_a_failed_grant_is_retried(self):
+        self.up()
+        self.host.now = NOW + 30
+        self.world(pods=[self.pod('a-db-1', 'a-db'), self.pod('b-db-1', 'b-db')])
+        w, t = self.watcher()
+        t[0] = 20.0
+        ev = w.poll(self.WORLD)
+        self.assertEqual((ev['event'], ev['postgres_pod']), ('WORLD_RBAC_APPLIED', None))
+        self.assertEqual(self.exec_pods(), [], 'which PostgreSQL to terminate connections on is ambiguous: no exec at all')
+        self.assertTrue(self.rbac_objects(self.WORLD), 'the policy\'s other actions are still granted')
+        # a refused grant (STOP) is an event, never an exception in the supervision loop, and is retried
+        w2, t2 = self.watcher()
+        open(le.home_paths(self.home)['stop'], 'w').close()
+        t2[0] = 20.0
+        ev = w2.poll(self.WORLD)
+        self.assertEqual(ev['event'], 'WORLD_RBAC_NOT_APPLIED')
+        self.assertIn('STOP', ev['reason'])
+        os.unlink(le.home_paths(self.home)['stop'])
+        t2[0] = 40.0
+        self.assertEqual(w2.poll(self.WORLD)['event'], 'WORLD_RBAC_APPLIED')
+
+    def test_teardown_that_cannot_verify_says_so(self):
+        self.up()
+        self.host.now = NOW + 30
+        self.world()
+        w, t = self.watcher()
+        t[0] = 20.0
+        w.poll(self.WORLD)
+        with le.Writer(self.home):              # another odys command holds the local writer lock throughout
+            out = w.teardown(self.WORLD, attempts=2, wait_s=0)
+        self.assertEqual(out['status'], 'NOT_VERIFIED')
+        self.assertIn('another', out['reason'])
+        self.assertTrue(self.rbac_objects(self.WORLD))
+        self.assertEqual(w.teardown(self.WORLD)['status'], 'VERIFIED')
 
     def test_up_twice_changes_nothing_the_second_time(self):
         self.up()
@@ -2237,8 +2321,8 @@ class LocalFactory(LocalFactoryBase):
                     'preflight': {'verdict': 'VERIFIED', 'checks': []}, 'environment': {'cluster': {'uid': 'u'}},
                     'inputs': {'spec_sha256': 's', 'spec': spec}, 'selection': {'seed': 5, 'service_count': 16}}
 
-        def run_(store, env, profile, spec, release, policy, plan_path, lifecycle_dir, accept_balloon_risk=False):
-            seen['fe_run'].append({'store': store, 'spec': spec, 'release': release})
+        def run_(store, env, profile, spec, release, policy, plan_path, lifecycle_dir, accept_balloon_risk=False, world_access=None):
+            seen['fe_run'].append({'store': store, 'spec': spec, 'release': release, 'world_access': world_access})
             open(os.path.join(os.path.dirname(plan_path), factory_cli.fe.OPERATOR_GO), 'w').close()
             return valid
 
@@ -2286,6 +2370,8 @@ class LocalFactory(LocalFactoryBase):
         self.assertEqual([r['release'] for r in seen['fe_run']], [self.build.release] * 3, 'the build of this checkout')
         self.assertEqual([r['store'] for r in seen['fe_run']], [self.store] * 3, 'fe.run is the episode runner, on the operator store')
         self.assertEqual([r['spec'] for r in seen['fe_run']], [{'family': f} for f in ('F01', 'F03', 'F05')])
+        self.assertEqual({(type(r['world_access']).__name__, r['world_access'].home, r['world_access'].name) for r in seen['fe_run']},
+                         {('WorldRbac', self.home, le.DEFAULT_NAME)}, 'every episode grants and removes its world\'s executor RBAC')
         self.assertEqual(seen['consume_seed'], [(self.store, 5, 'ep-%s' % f) for f in ('F01', 'F03', 'F05')],
                          'the seed reconciliation is the planner\'s own ledger')
         self.assertEqual([c['rec']['cleanup']['status'] for c in seen['scorecard']], ['CLEAN'] * 3)

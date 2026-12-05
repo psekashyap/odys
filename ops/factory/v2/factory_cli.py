@@ -486,6 +486,16 @@ def reconcile_seed(store_root, seed, episode_id, reason, log=say):
         return 'PROBLEM: %s' % e
 
 
+def world_access(lab):
+    """The executor's RBAC in the episode's world on the lab's local cluster (local_env.WorldRbac: granted once the world
+    namespace exists, re-granted when its PostgreSQL pod is replaced, removed and verified at cleanup); None for a context
+    without a local home."""
+    if not lab.get('local_home') or not (lab.get('scope') or {}).get('cluster'):
+        return None
+    from . import local_env
+    return local_env.WorldRbac(lab['local_home'], name=lab['scope']['cluster']['name'])
+
+
 def run_family(lab, family, max_attempts, accept_balloon_risk, root, log=say, plan_only=False, environment=None):
     """Plan and run one scenario (up to max_attempts started attempts). Returns {'family', 'attempts'}."""
     out = {'family': family, 'attempts': []}
@@ -508,10 +518,12 @@ def run_family(lab, family, max_attempts, accept_balloon_risk, root, log=say, pl
             return out
         log('running (STOP: touch %s)' % store_mod.paths(lab['store'])['stop'])
         spec = common.read_json(prepared['inputs']['spec'])
+        access = world_access(lab)
         try:
             rec = fe.run(lab['store'], prepared['environment'], _profile(lab), spec,
                          lab['release'], lab['policy'], prepared['plan_path'],
-                         os.path.join(lab['store'], 'runs', prepared['episode_id'] + '-lifecycle'), accept_balloon_risk=accept_balloon_risk)
+                         os.path.join(lab['store'], 'runs', prepared['episode_id'] + '-lifecycle'), accept_balloon_risk=accept_balloon_risk,
+                         **({'world_access': access} if access else {}))
         except fe.FactoryEpisodeRefused as e:
             a['result'] = 'REFUSED'
             a['reason'] = str(e)

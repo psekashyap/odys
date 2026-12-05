@@ -936,6 +936,22 @@ def world_postgres(pods, dependency=None):
     running, ODYS-owned pod with a container named postgres (named by its app.kubernetes.io/name label; `dependency` selects
     one), None when the world has none. LocalRefused when several match or the database identity cannot be read."""
     from .connector import policy as pol, schemas
+    found = _postgres_pods(pods, dependency)
+    if len(found) > 1:
+        raise LocalRefused('the world runs several PostgreSQL pods (%s): name one with --postgres'
+                           % ', '.join(sorted('%s/%s' % (f['dependency'], f['pod']) for f in found)))
+    if not found:
+        return None
+    pg = found[0]
+    if not (pg['dependency'] and schemas.DNS_RE.fullmatch(str(pg['pod'])) and pol.PG_IDENT_RE.fullmatch(str(pg['user']))
+            and pol.PG_IDENT_RE.fullmatch(str(pg['database']))):
+        raise LocalRefused('the world PostgreSQL %r has no usable name, user or database' % (pg,))
+    return pg
+
+
+def _postgres_pods(pods, dependency=None):
+    """Every running, ODYS-owned pod with a container named postgres in `kubectl get pods -o json` items (world_postgres)."""
+    from .connector import policy as pol
     found = []
     for item in pods:
         meta, spec = item.get('metadata') or {}, item.get('spec') or {}
@@ -951,16 +967,7 @@ def world_postgres(pods, dependency=None):
         user = e.get('POSTGRES_USER') or 'postgres'
         found.append({'dependency': dep, 'pod': meta.get('name'), 'container': 'postgres', 'user': user,
                       'database': e.get('POSTGRES_DB') or user})
-    if len(found) > 1:
-        raise LocalRefused('the world runs several PostgreSQL pods (%s): name one with --postgres'
-                           % ', '.join(sorted('%s/%s' % (f['dependency'], f['pod']) for f in found)))
-    if not found:
-        return None
-    pg = found[0]
-    if not (pg['dependency'] and schemas.DNS_RE.fullmatch(str(pg['pod'])) and pol.PG_IDENT_RE.fullmatch(str(pg['user']))
-            and pol.PG_IDENT_RE.fullmatch(str(pg['database']))):
-        raise LocalRefused('the world PostgreSQL %r has no usable name, user or database' % (pg,))
-    return pg
+    return found
 
 
 def _json_or_none(rc, out, key):
@@ -973,7 +980,7 @@ def _json_or_none(rc, out, key):
 
 
 def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=None, sh=None, now=None, lab_cls=LocalLab,
-               env=None, which=shutil.which):
+               env=None, which=shutil.which, several_postgres='refuse'):
     """Give the connector executor the least-privilege RBAC of ONE world on the ODYS-owned local cluster, from the remediation
     policy (connector/policy.py world_permissions: the actions the policy allows, and for terminate_db_connections `pods/exec`
     `create` on exactly the world's PostgreSQL pod). Only the ledger-verified local cluster (MANAGED: ledger UID = live
@@ -982,7 +989,9 @@ def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=No
     (0444) and applied idempotently; every generated permission is checked present and a fixed set of others absent
     (policy.must_deny: cluster-admin, secrets, exec into other pods, ...), AS the executor: through its own kubeconfig
     (connector_init, which issues or renews it), authenticated as its ServiceAccount (`auth whoami`). When verified, the world record <home>/connector/worlds/<namespace>.json names the PostgreSQL the
-    Engine may terminate connections on. A PostgreSQL pod that is replaced gets a new name: run this again for the world."""
+    Engine may terminate connections on. A PostgreSQL pod that is replaced gets a new name: run this again for the world
+    (the run path does, WorldRbac). Several running PostgreSQL pods and no `postgres`: refused, or with several_postgres=
+    'no_exec' (the run path) the world gets the policy's other actions and no pods/exec at all."""
     from .connector import engine, policy as pol
     now = time.time() if now is None else now
     _local_name(name)
@@ -1019,7 +1028,8 @@ def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=No
             items = _json_or_none(*lab._k('get', 'pods', '-n', namespace, '-o', 'json', timeout_s=60)[:2], key='items')
             if not isinstance(items, list):
                 raise LocalRefused('the pods of %s could not be listed' % namespace)
-            pg = world_postgres(items, postgres)
+            several = not postgres and several_postgres == 'no_exec' and len(_postgres_pods(items)) > 1
+            pg = None if several else world_postgres(items, postgres)
             if pg is None and postgres:
                 raise LocalRefused('no running ODYS-owned PostgreSQL %r in %s' % (postgres, namespace))
         pod = pg and pg['pod']
@@ -1126,17 +1136,95 @@ def world_rbac_cleanup(home, namespace, name=DEFAULT_NAME, sh=None, lab_cls=Loca
                     'still present or not verifiable: %s (run it again)' % ', '.join(out['remaining']))
 
 
-def rbac_after_world_created(namespace, env=None, **kw):
-    """The run path's call right after a world namespace is created on the local cluster: world_rbac in the default local home
-    (ODYS_LOCAL_HOME, else the per-user state directory)."""
+def rbac_after_world_created(namespace, env=None, home=None, **kw):
+    """The run path's call once a world namespace exists on the local cluster (WorldRbac.poll): world_rbac in `home`, by
+    default the default local home (ODYS_LOCAL_HOME, else the per-user state directory)."""
     env = os.environ if env is None else env
-    return world_rbac(default_home(env), namespace, env=env, **kw)
+    return world_rbac(home or default_home(env), namespace, env=env, **kw)
 
 
-def rbac_after_world_destroyed(namespace, env=None, **kw):
-    """The run path's call when a world is torn down: world_rbac_cleanup in the default local home."""
+def rbac_after_world_destroyed(namespace, env=None, home=None, **kw):
+    """The run path's call when a world is torn down (WorldRbac.teardown): world_rbac_cleanup in `home` (default as above)."""
     env = os.environ if env is None else env
-    return world_rbac_cleanup(default_home(env), namespace, **kw)
+    return world_rbac_cleanup(home or default_home(env), namespace, **kw)
+
+
+class WorldRbac:
+    """The executor RBAC of ONE episode's world on the local cluster, in the run path (factory_cli.run_family ->
+    factory_episode.run -> arena_episode.GuardedArenaBackend). The executor creates the world namespace inside the episode,
+    so the episode supervisor calls poll() on every turn of its supervision loop, before and while anything in the world
+    can be remediated:
+
+      - once the namespace exists, rbac_after_world_created grants the executor ServiceAccount exactly the policy's actions
+        there, and `pods/exec` `create` on exactly the one running PostgreSQL pod (world_rbac; several PostgreSQL pods: no
+        exec at all). Until then the executor has no Role in the world and the Engine no PostgreSQL binding for it;
+      - PostgreSQL runs as a Deployment, so a restart gives its pod a new name. poll() reads the world's pods every
+        interval_s and applies again whenever the running PostgreSQL pod is not the one last granted. In between, the Role
+        names the old pod (gone) or none: the HIGH action terminate_db_connections is refused, never widened;
+      - a grant that is refused or does not verify is an event, never an exception in the supervision loop, and is tried
+        again at the next interval.
+
+    teardown() removes the world's RBAC with rbac_after_world_destroyed and verifies every object gone; the episode's
+    cleanup is CLEAN only when it is VERIFIED."""
+
+    def __init__(self, home, name=DEFAULT_NAME, sh=None, kubectl='kubectl', env=None, interval_s=15.0, clock=time.monotonic,
+                 sleep=time.sleep, apply_kw=None):
+        self.home, self.name, self.env, self.interval_s = home, _local_name(name), env, interval_s
+        self.sh = sh or LocalSh(home_paths(home)['kubeconfig'])
+        self.kubectl, self.clock, self.sleep, self.apply_kw = kubectl, clock, sleep, dict(apply_kw or {})
+        self.granted, self.last_poll = (), None   # granted: the PostgreSQL pod (or None) the last VERIFIED grant was for
+
+    def _k(self, *args):
+        return self.sh([self.kubectl, '--context', 'kind-%s' % self.name] + list(args), timeout_s=60)
+
+    def _wanted(self, namespace):
+        """(namespace exists, the one running PostgreSQL pod that should hold exec or None), from two read-only reads."""
+        rc, _, _ = self._k('get', 'namespace', namespace, '-o', 'name')[:3]
+        if rc != 0:
+            return False, None
+        items = _json_or_none(*self._k('get', 'pods', '-n', namespace, '-o', 'json')[:2], key='items')
+        if not isinstance(items, list):
+            raise LocalRefused('the pods of %s could not be listed' % namespace)
+        found = _postgres_pods(items)
+        return True, found[0]['pod'] if len(found) == 1 else None
+
+    def poll(self, namespace):
+        """Grant or re-grant the world's RBAC when needed; returns an event dict when it acted, else None. Never raises."""
+        now = self.clock()
+        if self.last_poll is not None and now - self.last_poll < self.interval_s:
+            return None
+        self.last_poll = now
+        try:
+            exists, pod = self._wanted(namespace)
+            if not exists or self.granted == (pod,):
+                return None
+            out = rbac_after_world_created(namespace, env=self.env, home=self.home, name=self.name, sh=self.sh,
+                                           several_postgres='no_exec', **self.apply_kw)
+        except (LocalRefused, lab_env.LabRefused, OSError, ValueError) as e:
+            return {'event': 'WORLD_RBAC_NOT_APPLIED', 'namespace': namespace, 'reason': str(e)[:300]}
+        if out['status'] != 'VERIFIED':
+            return {'event': 'WORLD_RBAC_NOT_APPLIED', 'namespace': namespace, 'manifest_sha256': out['manifest_sha256'],
+                    'reason': 'not verified: %s' % [' '.join(c['argv']) for c in out['checks'] if c['result'] != c['expect']][:5]}
+        self.granted = (pod,)
+        return {'event': 'WORLD_RBAC_APPLIED', 'namespace': namespace, 'postgres_pod': (out['postgres'] or {}).get('pod'),
+                'manifest_sha256': out['manifest_sha256'], 'policy_sha256': out['policy_sha256']}
+
+    def teardown(self, namespace, attempts=3, wait_s=5):
+        """Remove the world's RBAC and verify it gone (rbac_after_world_destroyed); a refusal (e.g. another odys command
+        holds the local writer lock) is retried. {'status': VERIFIED | NOT_VERIFIED, ...}. Never raises."""
+        self.granted = ()
+        reason = None
+        for i in range(max(1, attempts)):
+            try:
+                out = rbac_after_world_destroyed(namespace, env=self.env, home=self.home, name=self.name, sh=self.sh)
+                if out['status'] == 'VERIFIED':
+                    return out
+                reason = out.get('reason')
+            except (LocalRefused, lab_env.LabRefused, OSError, ValueError) as e:
+                reason = str(e)[:300]
+            if i + 1 < attempts and wait_s:
+                self.sleep(wait_s)
+        return {'schema': SCHEMA + '.rbac-cleanup', 'namespace': namespace, 'status': 'NOT_VERIFIED', 'reason': reason}
 
 
 def _stopped(home):

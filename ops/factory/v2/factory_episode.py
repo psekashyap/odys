@@ -415,12 +415,14 @@ def record_f02_amplification(store_root, environment, release, plan, plan_path):
 
 
 def run(store_root, environment, profile_doc, spec, release, policy, plan_path, lifecycle_dir, kubectl=None,
-        contract=None, preflight_fn=None, accept_balloon_risk=False):
+        contract=None, preflight_fn=None, accept_balloon_risk=False, world_access=None):
     """Admit in FACTORY and run the prepared plan once. Returns the stamped lifecycle record (EPISODE.json). Refuses
     (FactoryEpisodeRefused, nothing started) when a Ready node lacks a required image (S10) or, after an ADMISSIBLE
     admission, when the execution preflight does not verify or the runner GO cannot be written (authorize_runner). An
     admission that is not ADMISSIBLE writes no GO and is recorded by the lifecycle as REFUSED (nothing started).
-    After an F02 episode its measured amplification is recorded (record_f02_amplification)."""
+    world_access (local_env.WorldRbac): the executor's least-privilege RBAC in the episode's world, granted by the backend
+    once the world namespace exists and removed, verified, in its cleanup. After an F02 episode its measured amplification
+    is recorded (record_f02_amplification)."""
     paths = store_mod.paths(store_root)
     plan = common.read_json(plan_path)
     expected = plan.get('expected_episode')
@@ -453,7 +455,7 @@ def run(store_root, environment, profile_doc, spec, release, policy, plan_path, 
         authorize_runner(plan_path, spec, environment, adm, policy, store_root)
     stops = list(dict.fromkeys([paths['stop']] + [x for x in plan.get('stop_paths') or [] if isinstance(x, str) and os.path.isabs(x)]))
     backend = arena_episode.GuardedArenaBackend(plan_path, release, policy, environment, store_root, paths['writer_lock'],
-                                                kubectl=kubectl, stop_paths=stops)
+                                                kubectl=kubectl, stop_paths=stops, world_access=world_access)
     r = lifecycle.Run(spec, lifecycle_dir, backend, arena_episode.verdict_for(expected), remediation.Policy(),
                       stop_paths=stops, execution_mode='FACTORY',
                       factory_inputs={'policy': policy, 'policy_store': store_root, 'launch': launch})
