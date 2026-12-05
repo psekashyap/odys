@@ -14,7 +14,9 @@
 # (replay indexes of sealed Factory BrainViews) and ODYS_EVAL_RECORDS=<dir>
 # (decision evaluations, evaluator server only), ODYS_SCIENCE_RECORDS=<dir>
 # (episode science Q1/Q2 records, evaluator server only) and ODYS_GOVERNANCE=<dir>
-# (odys.governance.verdict.v1, both servers), ODYS_LIVE_OBSERVATIONS=<dir> (a live
+# (odys.governance.verdict.v1, both servers), ODYS_APPROVALS_DIR=<dir> (the one approvals root:
+# listed by the Brain server, and approve/deny there for this session with a random token in
+# $ODYS_STATE/brain-approval.token), ODYS_LIVE_OBSERVATIONS=<dir> (a live
 # observer's output, Brain server only) and ODYS_LIVE_OPERATIONS=<dir> (governed
 # operation records, `odys govern operations`; Brain server only, LIVE_NOT_VERIFIED,
 # refused by the server in release mode) are passed to the servers,
@@ -260,6 +262,7 @@ stop() {
     esac
   done
   (( refused == 0 )) || exit 1
+  rm -f "$state/brain-approval.token" # a session token dies with its server
 }
 
 up() {
@@ -295,8 +298,12 @@ up() {
   local live=()
   [[ -z "${ODYS_LIVE_OBSERVATIONS:-}" ]] || live+=(--live-observations "$ODYS_LIVE_OBSERVATIONS")
   [[ -z "${ODYS_LIVE_OPERATIONS:-}" ]] || live+=(--live-operations "$ODYS_LIVE_OPERATIONS")
+  # approve/deny in the UI for this session, with the approvals root (ODYS_APPROVALS_DIR): the brain server mints a random
+  # token, writes it to $state/brain-approval.token (0600) and runs `odys approve|deny` as this user for each decision
+  local decide=()
+  [[ -z "${ODYS_APPROVALS_DIR:-}" ]] || decide+=(--approvals-writer "$repo/odys" --approval-token-file "$state/brain-approval.token")
   # security refusal counts (fixed reason code and minute only); judged by `odys status` and `odys security check`
-  "$state/bin/odys-brain-server" --bundle "$bundle" --web-dir "$here/web/dist" --addr "$brain_addr" --peer-origin "http://$eval_addr" "${synth[@]}" "${odys[@]}" "${live[@]}" \
+  "$state/bin/odys-brain-server" --bundle "$bundle" --web-dir "$here/web/dist" --addr "$brain_addr" --peer-origin "http://$eval_addr" "${synth[@]}" "${odys[@]}" "${live[@]}" "${decide[@]}" \
     --refusal-counts "$state/brain-REFUSALS.json" >"$state/brain.log" 2>&1 &
   echo $! >"$state/brain.pid"
   "$state/bin/odys-eval-server" serve --bundle "$bundle" --web-dir "$here/web/dist" --addr "$eval_addr" --key-file "$state/eval.key" --peer-origin "http://$brain_addr" "${synth[@]}" \
