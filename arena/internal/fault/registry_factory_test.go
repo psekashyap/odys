@@ -46,15 +46,18 @@ func TestFactoryRegistryAdmitsContractVerifiedWithoutPromotion(t *testing.T) {
 	}
 }
 
-// TestFactoryRegistryRefusesImplementedUnverified: a provider actuator whose
-// provider call never ran is refused by FACTORY too, alone or in a plan.
-func TestFactoryRegistryRefusesImplementedUnverified(t *testing.T) {
+// TestFactoryRegistryAdmitsImplementedUnverified: a provider actuator is
+// admitted by FACTORY, alone or in a plan, at its own state (never promoted).
+func TestFactoryRegistryAdmitsImplementedUnverified(t *testing.T) {
 	r := factoryTestRegistry(t)
 	for _, plan := range [][]string{{idUnverified}, {idContract, idUnverified}} {
-		_, err := r.AdmitPlan(faultedPlan(plan...))
-		re := expectRegistryError(t, err, RegistryQualificationRejected, ErrQualificationRejected)
-		if re.ID != idUnverified || re.State != ImplementedUnverified || re.Gate != GateFactoryEpisode {
-			t.Fatalf("error fields %+v", re)
+		admitted, err := r.AdmitPlan(faultedPlan(plan...))
+		if err != nil {
+			t.Fatalf("AdmitPlan %v: %v", plan, err)
+		}
+		res, ok := admitted.Actuator(idUnverified)
+		if !ok || res.Gate() != GateFactoryEpisode || res.Descriptor().Qualification != ImplementedUnverified {
+			t.Fatalf("admitted %+v gate %s ok %v", res.Descriptor(), res.Gate(), ok)
 		}
 	}
 	_, err := r.AdmitPlan(faultedPlan(unknownFaultT))
@@ -77,12 +80,13 @@ func TestOrdinaryRegistryIsUnchangedByTheFactoryGate(t *testing.T) {
 	}
 }
 
-// TestFactoryProviderOptInIsExactAndFactoryOnly: an IMPLEMENTED_UNVERIFIED
-// actuator is FACTORY-selectable only with an opt-in for its exact ID, never
-// on an ordinary registry, and never through another gate.
-func TestFactoryProviderOptInIsExactAndFactoryOnly(t *testing.T) {
-	reg := func(optIns ...OperatorOptIn) *Registry {
-		r := NewFactoryRegistry(optIns...)
+// TestFactoryAdmitsProviderActuatorsOnlyThroughTheFactoryGate: an
+// IMPLEMENTED_UNVERIFIED actuator is FACTORY-selectable without any opt-in,
+// never on an ordinary registry, never through another gate, and never
+// becomes QUALIFIED by it.
+func TestFactoryAdmitsProviderActuatorsOnlyThroughTheFactoryGate(t *testing.T) {
+	reg := func() *Registry {
+		r := NewFactoryRegistry()
 		d := Descriptor{ID: idUnverified, Provider: provider.KindRedis, RecoveryMode: ControllerReconcile, Qualification: ImplementedUnverified}
 		if err := r.Register(d, newRef(idUnverified, provider.KindRedis, ControllerReconcile, ContractEnv{}, flawNone)); err != nil {
 			t.Fatal(err)
@@ -90,28 +94,17 @@ func TestFactoryProviderOptInIsExactAndFactoryOnly(t *testing.T) {
 
 		return r
 	}
-	mine, err := NewOperatorOptIn(testOperator, idUnverified)
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, _ := NewOperatorOptIn(testOperator, idContract)
-	if _, err := reg().SelectForEpisode(idUnverified); err == nil {
-		t.Fatal("no opt-in admitted a provider actuator")
-	}
-	if _, err := reg(other).SelectForEpisode(idUnverified); err == nil {
-		t.Fatal("an opt-in for another id admitted the provider actuator")
-	}
-	res, err := reg(mine).SelectForEpisode(idUnverified)
+	res, err := reg().SelectForEpisode(idUnverified)
 	if err != nil || res.Gate() != GateFactoryEpisode || res.Descriptor().Qualification != ImplementedUnverified {
-		t.Fatalf("opted-in selection: %v gate %s state %s", err, res.Gate(), res.Descriptor().Qualification)
+		t.Fatalf("factory selection: %v gate %s state %s", err, res.Gate(), res.Descriptor().Qualification)
 	}
-	if _, err := reg(mine).ResolveForQualification(idUnverified); err == nil {
-		t.Fatal("a FACTORY opt-in opened the qualification gate")
+	if _, err := reg().ResolveForQualification(idUnverified); err == nil {
+		t.Fatal("the FACTORY registry opened the qualification gate")
 	}
 	if _, err := testRegistry(t).SelectForEpisode(idUnverified); err == nil {
 		t.Fatal("the ordinary registry admitted a provider actuator")
 	}
-	if ids := reg(mine).QualifiedIDs(); len(ids) != 0 {
-		t.Fatalf("an opt-in made %v QUALIFIED", ids)
+	if ids := reg().QualifiedIDs(); len(ids) != 0 {
+		t.Fatalf("the FACTORY registry made %v QUALIFIED", ids)
 	}
 }

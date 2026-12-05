@@ -296,20 +296,18 @@ func Qualify(ctx context.Context, id string, env QualificationEnv) (Qualificatio
 
 // QualifyProviderUnverified runs the same exact-ID sequence for one
 // IMPLEMENTED_UNVERIFIED actuator through the registry's provider-
-// qualification gate, which requires an operator opt-in bound to that exact
-// ID. It is the only legal real-provider path for those actuators. A passing
-// run carries an attestation, exactly like F1-F6: the operator's opt-in is
-// the promotion decision, and the receipt it may produce is what the episode
-// registry later promotes from. The report itself never changes a
-// registered state.
-func QualifyProviderUnverified(ctx context.Context, id string, optIn fault.OperatorOptIn, env QualificationEnv) (QualificationReport, error) {
+// qualification gate. It is the only legal real-provider path for those
+// actuators. A passing run carries an attestation, exactly like F1-F6, and
+// the receipt it may produce is what the episode registry later promotes
+// from. The report itself never changes a registered state.
+func QualifyProviderUnverified(ctx context.Context, id string, env QualificationEnv) (QualificationReport, error) {
 	def, ok := unverifiedDefinitionFor(id)
 	if !ok {
 		return QualificationReport{ID: id}, fmt.Errorf("provider qualification: no IMPLEMENTED_UNVERIFIED actuator with exact id %q", id)
 	}
 
 	return qualify(ctx, id, def, env, true, func(r *fault.Registry) (fault.Resolved, error) {
-		return r.ResolveForProviderQualification(id, optIn)
+		return r.ResolveForProviderQualification(id)
 	})
 }
 
@@ -593,14 +591,14 @@ func QualifyF6(ctx context.Context, env QualificationEnv) (QualificationReport, 
 }
 
 // Exact-ID provider-qualification harnesses. Each pins its own ID.
-func QualifyKafkaConsumerSlowdown(ctx context.Context, optIn fault.OperatorOptIn, env QualificationEnv) (QualificationReport, error) {
-	return QualifyProviderUnverified(ctx, ActuatorKafkaConsumerSlowdown, optIn, env)
+func QualifyKafkaConsumerSlowdown(ctx context.Context, env QualificationEnv) (QualificationReport, error) {
+	return QualifyProviderUnverified(ctx, ActuatorKafkaConsumerSlowdown, env)
 }
 
-func QualifyRabbitConsumerSlowdown(ctx context.Context, optIn fault.OperatorOptIn, env QualificationEnv) (QualificationReport, error) {
-	return QualifyProviderUnverified(ctx, ActuatorRabbitConsumerSlowdown, optIn, env)
+func QualifyRabbitConsumerSlowdown(ctx context.Context, env QualificationEnv) (QualificationReport, error) {
+	return QualifyProviderUnverified(ctx, ActuatorRabbitConsumerSlowdown, env)
 }
 
-func QualifyMinIOLatency(ctx context.Context, optIn fault.OperatorOptIn, env QualificationEnv) (QualificationReport, error) {
-	return QualifyProviderUnverified(ctx, ActuatorMinIOLatency, optIn, env)
+func QualifyMinIOLatency(ctx context.Context, env QualificationEnv) (QualificationReport, error) {
+	return QualifyProviderUnverified(ctx, ActuatorMinIOLatency, env)
 }

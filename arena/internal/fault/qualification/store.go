@@ -204,10 +204,9 @@ func episodeRegistry(loaded Loaded, env actuator.Env) (*fault.Registry, error) {
 // It reads no receipt and promotes nothing: a FACTORY episode makes no
 // qualification claim, and the caller (arena-gate factory-run) admits a fault
 // only after its direct capability, parameter, target, binding and duration
-// checks. Provider actuators stay unreachable from FACTORY episode plans
-// unless the operator opted in to that exact ID (optIns).
-func NewFactoryEpisodeRegistry(env actuator.Env, optIns ...fault.OperatorOptIn) (*fault.Registry, error) {
-	reg := fault.NewFactoryRegistry(optIns...)
+// checks.
+func NewFactoryEpisodeRegistry(env actuator.Env) (*fault.Registry, error) {
+	reg := fault.NewFactoryRegistry()
 	for _, rs := range [][]actuator.Registration{actuator.Registrations(), actuator.UnverifiedRegistrations()} {
 		for _, r := range rs {
 			if err := reg.Register(r.Descriptor(), r.New(env)); err != nil {

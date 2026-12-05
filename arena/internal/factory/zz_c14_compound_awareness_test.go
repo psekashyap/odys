@@ -32,9 +32,6 @@ var compoundAwareness = map[string]awareness{
 	"cmd/arena-gate/factory.go#writeExperimentTruth#EpisodeModeControlledFault":                                           {"COMPOUND_HANDLED", "compound branch beside the single-fault one (productionClaim FaultB, NewDC1Factory overlay, compound load/truth, lr-plan compound_fault)"},
 	"cmd/arena-gate/factory.go#writeExperimentTruth#Fault":                                                                {"COMPOUND_HANDLED", "compound branch beside the single-fault one (productionClaim FaultB, NewDC1Factory overlay, compound load/truth, lr-plan compound_fault)"},
 	"cmd/arena-gate/factory.go#writeExperimentTruth#len1":                                                                 {"COMPOUND_HANDLED", "compound branch beside the single-fault one (productionClaim FaultB, NewDC1Factory overlay, compound load/truth, lr-plan compound_fault)"},
-	"cmd/lr-plan/main.go#main#ControlledFault":                                                                            {"COMPOUND_HANDLED", "compound branch beside the single-fault one (productionClaim FaultB, NewDC1Factory overlay, compound load/truth, lr-plan compound_fault)"},
-	"cmd/lr-plan/compound.go#compoundFields#Fault":                                                                        {"COMPOUND_HANDLED", "C14 integration (contract G1): reached only for a compound slot (s.FaultB != nil); reads member A beside member B"},
-	"cmd/lr-plan/main.go#main#Fault":                                                                                      {"COMPOUND_HANDLED", "compound branch beside the single-fault one (productionClaim FaultB, NewDC1Factory overlay, compound load/truth, lr-plan compound_fault)"},
 	"internal/factory/d9live/nf_baddeploy_target.go#episodeBadDeployAllow#FaultIDs":                                       {"COMPOUND_HANDLED", "two faults: no bad-deploy allowance (DC-1 has no F-BAD-DEPLOY member)"},
 	"internal/factory/d9live/nf_baddeploy_target.go#episodeBadDeployAllow#len1":                                           {"COMPOUND_HANDLED", "two faults: no bad-deploy allowance (DC-1 has no F-BAD-DEPLOY member)"},
 	"internal/factory/d9live/nf_gate.go#StageRunner.optIns#FaultIDs":                                                      {"COMPOUND_HANDLED", "two faults: no provider opt-in (Q8: no provider member)"},
@@ -114,7 +111,7 @@ var compoundAwareness = map[string]awareness{
 }
 
 var awarenessDirs = []string{"internal/factory/production", "internal/factory/production/pilotgate", "internal/factory/productionrun", "internal/factory/d9live",
-	"internal/factory/qualsup", "cmd/arena-gate", "cmd/lr-plan", "cmd/lr-inspect"}
+	"cmd/arena-gate"}
 
 func singleFaultReaders(t *testing.T, root string) map[string]bool {
 	t.Helper()

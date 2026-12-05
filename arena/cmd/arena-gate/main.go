@@ -51,7 +51,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/psekashyap/odys/arena/internal/fault"
 	"github.com/psekashyap/odys/arena/internal/fault/actuator"
 	"github.com/psekashyap/odys/arena/internal/fault/live"
 	"github.com/psekashyap/odys/arena/internal/fault/qualification"
@@ -197,20 +196,10 @@ func setup(dir string, stderr io.Writer, d deps) (*live.Resolver, *qualification
 
 func qualify(id, dir string, stdout, stderr io.Writer, d deps) int {
 	// A provider actuator (Kafka, RabbitMQ, MinIO) is qualified only through
-	// the provider-qualification gate, and only with the operator's explicit
-	// opt-in for that exact ID; without it nothing is touched.
-	var optIn *fault.OperatorOptIn
+	// the provider-qualification gate.
+	providerActuator := actuator.IsProviderActuator(id)
 	switch {
-	case provisional(id):
-	case actuator.IsProviderActuator(id):
-		operator := d.getenv(EnvProviderOperator)
-		o, err := fault.NewOperatorOptIn(operator, id)
-		if operator == "" || err != nil {
-			fmt.Fprintf(stderr, "arena-gate: %s is IMPLEMENTED_UNVERIFIED; provider qualification needs the operator opt-in %s\n", id, EnvProviderOperator)
-
-			return exitUsage
-		}
-		optIn = &o
+	case provisional(id), providerActuator:
 	default:
 		fmt.Fprintf(stderr, "arena-gate: %s is not an F1-F6 or provider actuator; unknown actuators are never qualified by receipt\n", id)
 
@@ -228,9 +217,8 @@ func qualify(id, dir string, stdout, stderr io.Writer, d deps) int {
 		rep actuator.QualificationReport
 		err error
 	)
-	if optIn != nil {
-		fmt.Fprintf(stdout, "provider_qualification_opt_in: %s\n", optIn.Operator())
-		rep, err = live.RecordProviderQualification(ctx, id, *optIn, r, store, build)
+	if providerActuator {
+		rep, err = live.RecordProviderQualification(ctx, id, r, store, build)
 	} else {
 		rep, err = live.RecordQualification(ctx, id, r, store, build)
 	}

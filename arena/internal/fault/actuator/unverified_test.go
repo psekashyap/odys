@@ -103,26 +103,8 @@ func TestUnverifiedRegistryStateAndGates(t *testing.T) {
 		if _, err := reg.ResolveForQualification(id); !errors.Is(err, fault.ErrQualificationRejected) {
 			t.Errorf("%s: normal qualification gate = %v", id, err)
 		}
-		if _, err := reg.ResolveForProviderQualification(id, fault.OperatorOptIn{}); err == nil {
-			t.Errorf("%s: provider qualification without opt-in", id)
-		}
-		other := ActuatorKafkaConsumerSlowdown
-		if id == other {
-			other = ActuatorMinIOLatency
-		}
-		wrong, err := fault.NewOperatorOptIn("operator", other)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := reg.ResolveForProviderQualification(id, wrong); err == nil {
-			t.Errorf("%s: opt-in for another id accepted", id)
-		}
-		good, err := fault.NewOperatorOptIn("operator", id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := reg.ResolveForProviderQualification(id, good); err != nil {
-			t.Errorf("%s: exact opt-in rejected: %v", id, err)
+		if _, err := reg.ResolveForProviderQualification(id); err != nil {
+			t.Errorf("%s: provider qualification gate rejected: %v", id, err)
 		}
 	}
 }
@@ -152,7 +134,7 @@ func unverifiedQualEnv(t *testing.T, r Registration, register bool) Qualificatio
 // TestProviderQualificationHarnessFakeOnly proves the harness sequence against
 // fakes. It never changes any registry state.
 func TestProviderQualificationHarnessFakeOnly(t *testing.T) {
-	runs := map[string]func(context.Context, fault.OperatorOptIn, QualificationEnv) (QualificationReport, error){
+	runs := map[string]func(context.Context, QualificationEnv) (QualificationReport, error){
 		ActuatorKafkaConsumerSlowdown:  QualifyKafkaConsumerSlowdown,
 		ActuatorRabbitConsumerSlowdown: QualifyRabbitConsumerSlowdown,
 		ActuatorMinIOLatency:           QualifyMinIOLatency,
@@ -160,16 +142,11 @@ func TestProviderQualificationHarnessFakeOnly(t *testing.T) {
 	for _, r := range UnverifiedRegistrations() {
 		id := r.Definition.ID
 		run := runs[id]
-		good, _ := fault.NewOperatorOptIn("operator", id)
-
-		if _, err := run(context.Background(), fault.OperatorOptIn{}, unverifiedQualEnv(t, r, true)); err == nil {
-			t.Errorf("%s: harness ran without operator opt-in", id)
-		}
-		if _, err := run(context.Background(), good, unverifiedQualEnv(t, r, false)); err == nil {
+		if _, err := run(context.Background(), unverifiedQualEnv(t, r, false)); err == nil {
 			t.Errorf("%s: harness ran unregistered", id)
 		}
 		env := unverifiedQualEnv(t, r, true)
-		rep, err := run(context.Background(), good, env)
+		rep, err := run(context.Background(), env)
 		if err != nil || !rep.Passed || len(rep.Steps) != 6 {
 			t.Fatalf("%s: %v %+v", id, err, rep)
 		}

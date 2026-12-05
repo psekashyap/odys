@@ -40,7 +40,6 @@ import (
 	"github.com/psekashyap/odys/arena/internal/factory/canary"
 	"github.com/psekashyap/odys/arena/internal/factory/guardbridge"
 	"github.com/psekashyap/odys/arena/internal/factory/production"
-	"github.com/psekashyap/odys/arena/internal/remediation"
 )
 
 // RunConfigSchema names the Day 9 run configuration.
@@ -97,18 +96,6 @@ type RunConfig struct {
 	// local-research mode: custody is a local copy (not independent) and no
 	// canonical INCLUDE is ever recorded. Absent: canonical.
 	LocalResearch *LocalResearchConfig `json:"local_research,omitempty"`
-	// FactoryAutoRemediation (V2) is the optional FACTORY_AUTO_REMEDIATION
-	// mode, exactly "true" or "false" (remediation.ParseMode; anything
-	// else refuses the configuration). Absent: no remediation controller,
-	// today's behaviour and today's bytes. Present, it is part of the
-	// sealed configuration bytes and reaches only the episode stage
-	// (remediation.EnvMode).
-	FactoryAutoRemediation *string `json:"factory_auto_remediation,omitempty"`
-	// FactoryRemediationCatalogue (V2) explicitly selects the remediation
-	// catalogue version (remediation.CatalogueVersion or
-	// remediation.CatalogueVersionV2), sealed into each episode's scenario.
-	// It needs factory_auto_remediation. Absent: v1, today's bytes.
-	FactoryRemediationCatalogue *string `json:"factory_remediation_catalogue,omitempty"`
 }
 
 // EpisodePGRoutePortForward is the only selectable non-default episode
@@ -474,18 +461,6 @@ func (rc RunConfig) Validate() error {
 	}
 	if _, err := liveworld.MinIOImageForContract(rc.MinIOImageContract); err != nil {
 		bad("minio_image_contract: %v", err)
-	}
-	if m := rc.FactoryAutoRemediation; m != nil {
-		if _, err := remediation.ParseMode(*m); err != nil {
-			bad("%s: %v", remediation.ConfigKey, err)
-		}
-	}
-	if v := rc.FactoryRemediationCatalogue; v != nil {
-		if err := remediation.CheckCatalogueVersion(*v); err != nil {
-			bad("%s: %v", remediation.CatalogueConfigKey, err)
-		} else if rc.FactoryAutoRemediation == nil {
-			bad("%s needs %s", remediation.CatalogueConfigKey, remediation.ConfigKey)
-		}
 	}
 	c := rc.Custody
 	if !prefixRE.MatchString(c.UploadPrefix) || !prefixRE.MatchString(c.EvaluatorPrivatePrefix) ||

@@ -14,7 +14,6 @@ import (
 	"github.com/psekashyap/odys/arena/internal/factory/productionrun"
 	"github.com/psekashyap/odys/arena/internal/factory/slotgatea"
 	"github.com/psekashyap/odys/arena/internal/fault/qualification"
-	"github.com/psekashyap/odys/arena/internal/remediation"
 )
 
 // LaunchSchema is the Day 8 launcher-v2 configuration that the pinned,
@@ -338,14 +337,6 @@ func (r *StageRunner) Run(ctx context.Context, p production.SlotPlan) error {
 	}
 	if regular(envelope) {
 		env["ARENA_D9_SLOT_GATE_A_RECEIPT"], env["ARENA_D9_CLUSTER_UID"] = envelope, cfg.Environment.ClusterUID
-	}
-	// V2 FACTORY_AUTO_REMEDIATION: only when the run configuration names it
-	// (absent: the key is not set and the stage bytes are today's).
-	if m := cfg.FactoryAutoRemediation; m != nil {
-		env[remediation.EnvMode] = *m
-	}
-	if v := cfg.FactoryRemediationCatalogue; v != nil {
-		env[remediation.EnvCatalogue] = *v
 	}
 	// C14-COMPOUND: member B's admitted envelope (compound plan only).
 	if compoundPlan(p) {

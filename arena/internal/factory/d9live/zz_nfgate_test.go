@@ -74,8 +74,7 @@ func TestNFGateEpisodeStagesCarryThePinnedAuthorityAndNothingElse(t *testing.T) 
 	// experiment_env on its own environment) must be overridden in every
 	// stage: each key is always present in experiment_env.
 	const ambient = "INHERITED-FROM-OPERATOR-SHELL"
-	scoped := []string{pilotgate.EnvPilotAuthority, pilotgate.EnvPilotAuthoritySHA256, pilotgate.EnvAllowProviderUnverified,
-		pilotgate.EnvProviderQualifyOperator, pilotgate.EnvClusterUID, pilotgate.EnvSlotGateAReceipt}
+	scoped := []string{pilotgate.EnvPilotAuthority, pilotgate.EnvPilotAuthoritySHA256, pilotgate.EnvClusterUID, pilotgate.EnvSlotGateAReceipt}
 	for _, k := range scoped {
 		t.Setenv(k, ambient)
 	}
@@ -109,9 +108,6 @@ func TestNFGateEpisodeStagesCarryThePinnedAuthorityAndNothingElse(t *testing.T) 
 		episodes++
 		if env[pilotgate.EnvPilotAuthority] != ref.Path || env[pilotgate.EnvPilotAuthoritySHA256] != ref.SHA256 || pins[ref.Path] != ref.SHA256 {
 			t.Fatalf("%s: authority env %v pins %v, want %s %s", step, env, pins, ref.Path, ref.SHA256)
-		}
-		if env[pilotgate.EnvAllowProviderUnverified] != "" || env[pilotgate.EnvProviderQualifyOperator] != "" {
-			t.Fatalf("%s: provider opt-in reached a non-provider episode: %v", step, env)
 		}
 		// The fault episode carries its admitted slot Gate-A receipt and the
 		// named cluster UID; the HEALTHY episode carries neither.

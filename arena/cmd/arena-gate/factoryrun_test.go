@@ -19,7 +19,6 @@ import (
 	"github.com/psekashyap/odys/arena/internal/fault/provider"
 	"github.com/psekashyap/odys/arena/internal/fault/qualification"
 	"github.com/psekashyap/odys/arena/internal/kubectl"
-	"github.com/psekashyap/odys/arena/internal/remediation"
 	"github.com/psekashyap/odys/arena/internal/worldgen"
 )
 
@@ -109,8 +108,8 @@ func factoryRunDeps(t *testing.T, cfg live.Config, env map[string]string) (deps,
 }
 
 // TestFactoryRunRefusesBeforeTouchingAnything (D): an unsupported actuator, a
-// missing or malformed expectation, application remediation or a foreign
-// build is refused before the resolver (and so any cluster) is reached.
+// missing or malformed expectation or a foreign build is refused before the
+// resolver (and so any cluster) is reached.
 func TestFactoryRunRefusesBeforeTouchingAnything(t *testing.T) {
 	cfg := factoryWorldConfig()
 	cases := map[string]struct {
@@ -118,15 +117,12 @@ func TestFactoryRunRefusesBeforeTouchingAnything(t *testing.T) {
 		env  map[string]string
 		want string
 	}{
-		"provider actuator":   {[]string{actuator.ActuatorKafkaConsumerSlowdown}, nil, EnvFactoryProviderOptIn},
 		"unknown actuator":    {[]string{"F-UNKNOWN"}, nil, "not an F1-F6 or provider actuator"},
 		"no expected build":   {[]string{actuator.ActuatorPodCrash}, map[string]string{EnvFactoryExpectExecutable: ""}, EnvFactoryExpectExecutable},
 		"no expected world":   {[]string{actuator.ActuatorPodCrash}, map[string]string{EnvFactoryExpectWorld: "x"}, EnvFactoryExpectWorld},
 		"no cluster uid":      {[]string{actuator.ActuatorPodCrash}, map[string]string{EnvFactoryExpectClusterUID: ""}, EnvFactoryExpectClusterUID},
 		"no max run":          {[]string{actuator.ActuatorPodCrash}, map[string]string{EnvFactoryMaxRunSeconds: ""}, EnvFactoryMaxRunSeconds},
 		"unbounded max run":   {[]string{actuator.ActuatorPodCrash}, map[string]string{EnvFactoryMaxRunSeconds: "999999"}, EnvFactoryMaxRunSeconds},
-		"remediation on":      {[]string{actuator.ActuatorPodCrash}, map[string]string{remediation.EnvMode: "true"}, "application remediation"},
-		"recovery handoff on": {[]string{actuator.ActuatorPodCrash}, map[string]string{EnvBrainHandoffDir: "/tmp"}, "recovery handoff is application remediation"},
 		"another build":       {[]string{actuator.ActuatorPodCrash}, map[string]string{EnvFactoryExpectExecutable: strings.Repeat("cd", 32)}, "expected release"},
 		"another revision":    {[]string{actuator.ActuatorPodCrash}, map[string]string{EnvFactoryExpectRevision: strings.Repeat("1", 40)}, "expected release"},
 		"E2 with two faults":  {[]string{actuator.ActuatorPodCrash, actuator.ActuatorRedisLatency}, nil, "exactly 1"},
@@ -143,10 +139,6 @@ func TestFactoryRunRefusesBeforeTouchingAnything(t *testing.T) {
 				t.Fatalf("refused run reached the resolver (%v) or kubectl %v", *called, k.calls)
 			}
 		})
-	}
-	d, k, called := factoryRunDeps(t, cfg, nil)
-	if code, _, _ := invoke(t, d, "factory-run", "E2", "ep-f-1", "7", actuator.ActuatorKafkaConsumerSlowdown); code == exitOK || *called || len(k.calls) != 0 {
-		t.Fatal("a provider actuator reached the resolver")
 	}
 }
 
@@ -327,30 +319,27 @@ func TestFactoryExecuteChecksTheBindingBeforeAnyRegistryOrWorld(t *testing.T) {
 	}
 }
 
-// TestFactoryRunRefusesF04AndUnoptedProvidersButAcceptsAnOptIn (D): F04 is
-// refused with its hazard; a provider actuator needs the exact opt-in, and
-// with it passes the capability gate (and then needs its episode binding).
-func TestFactoryRunRefusesF04AndUnoptedProvidersButAcceptsAnOptIn(t *testing.T) {
+// TestFactoryRunAdmitsProvidersAndF04WithoutApproval (D): no operator opt-in
+// or approval variable exists any more. A provider actuator and F04 pass the
+// capability gate on their own and then need their episode binding (and F04
+// the bounded-lock world, TestF04RunsOnlyOnTheBoundedLockLane); a stale
+// opt-in variable changes nothing.
+func TestFactoryRunAdmitsProvidersAndF04WithoutApproval(t *testing.T) {
 	cfg := factoryWorldConfig()
-	d, k, called := factoryRunDeps(t, cfg, nil)
-	code, _, errOut := invoke(t, d, "factory-run", "E2", "ep-f-4", "7", actuator.ActuatorPostgresLock)
-	if code != exitUsage || !strings.Contains(errOut, "drain") || *called || len(k.calls) != 0 {
-		t.Fatalf("F04: exit=%d stderr=%q", code, errOut)
-	}
-	code, _, errOut = invoke(t, d, "factory-run", "E2", "ep-f-4", "7", actuator.ActuatorMinIOLatency)
-	if code != exitUsage || !strings.Contains(errOut, EnvFactoryProviderOptIn) || *called {
-		t.Fatalf("no opt-in: exit=%d stderr=%q", code, errOut)
-	}
-	d2, k2, _ := factoryRunDeps(t, cfg, map[string]string{EnvFactoryProviderOptIn: "operator.alice"})
-	code, out, errOut := invoke(t, d2, "factory-run", "E2", "ep-f-4", "7", actuator.ActuatorMinIOLatency)
-	if code == exitOK || out != "" || strings.Contains(errOut, EnvFactoryProviderOptIn) || !strings.Contains(errOut, "no episode binding") {
-		t.Fatalf("opted in: exit=%d stdout=%q stderr=%q", code, out, errOut)
-	}
-	if len(k2.calls) != 0 {
-		t.Fatalf("kubectl called: %v", k2.calls)
-	}
-	if code, _, errOut := invoke(t, d2, "factory-run", "E3", "ep-f-4", "7", actuator.ActuatorPodCrash, actuator.ActuatorPodCrash); code != exitUsage || !strings.Contains(errOut, "twice") {
-		t.Fatalf("duplicate: exit=%d stderr=%q", code, errOut)
+	for _, env := range []map[string]string{nil, {"ARENA_FACTORY_PROVIDER_OPT_IN": "x", "ARENA_FACTORY_F04_BOUNDED_LOCK_APPROVAL": "y"}} {
+		d, k, _ := factoryRunDeps(t, cfg, env)
+		for _, id := range []string{actuator.ActuatorMinIOLatency, actuator.ActuatorKafkaConsumerSlowdown, actuator.ActuatorPostgresLock} {
+			code, out, errOut := invoke(t, d, "factory-run", "E2", "ep-f-4", "7", id)
+			if code == exitOK || out != "" || strings.Contains(errOut, "opt-in") || strings.Contains(errOut, "approval") || !strings.Contains(errOut, "no episode binding") {
+				t.Fatalf("%s: exit=%d stdout=%q stderr=%q", id, code, out, errOut)
+			}
+		}
+		if len(k.calls) != 0 {
+			t.Fatalf("kubectl called: %v", k.calls)
+		}
+		if code, _, errOut := invoke(t, d, "factory-run", "E3", "ep-f-4", "7", actuator.ActuatorPodCrash, actuator.ActuatorPodCrash); code != exitUsage || !strings.Contains(errOut, "twice") {
+			t.Fatalf("duplicate: exit=%d stderr=%q", code, errOut)
+		}
 	}
 }
 
@@ -399,14 +388,9 @@ func evaluatorTarget(service string) evaluator.FaultTarget {
 	return evaluator.FaultTarget{Service: service}
 }
 
-// TestF04RunsOnlyOnTheBoundedLockLane: F04 needs the operator approval AND a
-// world lock_timeout on every PostgreSQL datastore the target uses.
+// TestF04RunsOnlyOnTheBoundedLockLane: F04 needs a world lock_timeout on
+// every PostgreSQL datastore the target uses.
 func TestF04RunsOnlyOnTheBoundedLockLane(t *testing.T) {
-	cfg := factoryWorldConfig()
-	d, k, _ := factoryRunDeps(t, cfg, map[string]string{EnvFactoryF04BoundedLockApproval: "not an operator!"})
-	if code, _, errOut := invoke(t, d, "factory-run", "E2", "ep-f-5", "7", actuator.ActuatorPostgresLock); code != exitUsage || !strings.Contains(errOut, "bounded-lock lane") || len(k.calls) != 0 {
-		t.Fatalf("bad approval: exit=%d stderr=%q", code, errOut)
-	}
 	w := worldgen.WorldSpec{Datastores: []worldgen.DatastoreResourceSpec{{Name: "ds-1", Kind: "postgres", Services: []string{"svc-001"}},
 		{Name: "ds-2", Kind: "postgres", Services: []string{"svc-001", "svc-002"}}}}
 	if why := boundedLockLane("svc-001", w); !strings.Contains(why, "no bounded lock_timeout") {

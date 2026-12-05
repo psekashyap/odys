@@ -60,14 +60,6 @@ const (
 	// cluster) this run acts on.
 	EnvPilotAuthority       = "ARENA_D9_PILOT_AUTHORITY"
 	EnvPilotAuthoritySHA256 = "ARENA_D9_PILOT_AUTHORITY_SHA256"
-	// EnvAllowProviderUnverified / EnvProviderQualifyOperator carry the run
-	// configuration's human provider opt-in (gate_a_policy.
-	// allow_provider_unverified with a named stage.provider_qualify_operator,
-	// the opt-in d9-gatea's Gate-A ran under). Only "true" plus a named
-	// operator admits an IMPLEMENTED_UNVERIFIED (Kafka, RabbitMQ, MinIO)
-	// slot receipt; both unset keeps slotgatea.DefaultPolicy (refused).
-	EnvAllowProviderUnverified = "ARENA_D9_ALLOW_PROVIDER_UNVERIFIED"
-	EnvProviderQualifyOperator = "ARENA_D9_PROVIDER_QUALIFY_OPERATOR"
 )
 
 // Authority sources (Admission.AuthoritySource).
@@ -79,7 +71,6 @@ const (
 // Refusal reasons of the NF-GATE inputs.
 const (
 	RefuseAuthorityInvalid = "AUTHORITY_INVALID"
-	RefuseProviderOptInBad = "PROVIDER_OPT_IN_INVALID"
 )
 
 // LoadAuthority returns the pilot authority a claim is verified against
@@ -140,26 +131,14 @@ func LoadAuthority(getenv func(string) string, contextSHA256, kubeContext, clust
 }
 
 // ProviderPolicy is the slot Gate-A admission policy of an episode:
-// slotgatea.DefaultPolicy, with AllowProviderUnverified only under the
-// complete human opt-in (EnvAllowProviderUnverified == "true" and a named
-// EnvProviderQualifyOperator). It returns the operator ("" without the
-// opt-in). Anything else is refused.
-func ProviderPolicy(getenv func(string) string) (slotgatea.Policy, string, error) {
+// slotgatea.DefaultPolicy, admitting the receipt of an IMPLEMENTED_UNVERIFIED
+// provider family (Kafka, RabbitMQ, MinIO) as well. The receipt itself, its
+// binding and its age are verified exactly as for every other family.
+func ProviderPolicy() slotgatea.Policy {
 	p := slotgatea.DefaultPolicy()
-	if getenv == nil {
-		return p, "", nil
-	}
-	allow, op := getenv(EnvAllowProviderUnverified), getenv(EnvProviderQualifyOperator)
-	switch {
-	case allow == "" && op == "":
-		return p, "", nil
-	case allow == "true" && strings.TrimSpace(op) != "" && strings.TrimSpace(op) == op:
-		p.AllowProviderUnverified = true
+	p.AllowProviderUnverified = true
 
-		return p, op, nil
-	}
-
-	return p, "", fmt.Errorf("provider opt-in: %s=%q needs exactly \"true\" with a named %s (got %q); a partial opt-in is refused", EnvAllowProviderUnverified, allow, EnvProviderQualifyOperator, op)
+	return p
 }
 
 var hex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -322,9 +301,6 @@ type Admission struct {
 	// the test seam Input.Sealed supplied it); AuthoritySHA256 its digest.
 	AuthoritySource string
 	AuthoritySHA256 string
-	// ProviderQualifyOperator is the named human provider opt-in the slot
-	// Gate-A admission runs under ("" without one).
-	ProviderQualifyOperator string
 	// PendingB (C14-COMPOUND) is member B's pending observed-cluster
 	// admission of a compound slot (nil otherwise).
 	PendingB *Pending
@@ -348,11 +324,7 @@ func VerifyAdmission(in Input) (Admission, string, error) {
 		}
 	}
 	adm.AuthoritySHA256 = s.SHA256
-	policy, operator, err := ProviderPolicy(in.Getenv)
-	if err != nil {
-		return Admission{}, RefuseProviderOptInBad, err
-	}
-	adm.ProviderQualifyOperator = operator
+	policy := ProviderPolicy()
 	slot, pending, pendingB, reason, err := verifyPendingMembers(in, s, policy)
 	if err != nil {
 		return Admission{}, reason, err

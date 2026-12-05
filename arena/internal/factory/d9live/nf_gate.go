@@ -112,10 +112,6 @@ func checkPilotPGRoute(scope Scope, cfg RunConfig, a production.PilotAuthority) 
 // all four; empty when unused).
 func (o episodeOptIns) nfGateEnv(env map[string]string, authPath, authSHA string) {
 	env[pilotgate.EnvPilotAuthority], env[pilotgate.EnvPilotAuthoritySHA256] = authPath, authSHA
-	env[pilotgate.EnvAllowProviderUnverified], env[pilotgate.EnvProviderQualifyOperator] = "", ""
-	if o.Provider != "" {
-		env[pilotgate.EnvAllowProviderUnverified], env[pilotgate.EnvProviderQualifyOperator] = "true", o.Operator
-	}
 }
 
 // badDeployAllowKeys are guard v4's bad_deploy_allow keys.

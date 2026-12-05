@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/psekashyap/odys/arena/internal/fault"
 	"github.com/psekashyap/odys/arena/internal/fault/actuator"
 	"github.com/psekashyap/odys/arena/internal/fault/qualification"
 )
@@ -43,13 +42,13 @@ func RecordQualification(ctx context.Context, actuatorID string, r *Resolver, st
 
 // RecordProviderQualification is the Gate A entry point for one provider
 // actuator (Kafka, RabbitMQ, MinIO). It runs RunProviderQualification, which
-// reaches the actuator only through the provider-qualification gate with the
-// operator's opt-in for that exact ID, and records a receipt under exactly
+// reaches the actuator only through the provider-qualification gate, and
+// records a receipt under exactly
 // the same rules as RecordQualification. The receipt is what promotes the
 // actuator to QUALIFIED in a later episode registry.
-func RecordProviderQualification(ctx context.Context, actuatorID string, optIn fault.OperatorOptIn, r *Resolver, store *qualification.Store, build qualification.BuildIdentity) (actuator.QualificationReport, error) {
+func RecordProviderQualification(ctx context.Context, actuatorID string, r *Resolver, store *qualification.Store, build qualification.BuildIdentity) (actuator.QualificationReport, error) {
 	return record(ctx, actuatorID, r, store, build, func() (actuator.QualificationReport, error) {
-		return RunProviderQualification(ctx, actuatorID, optIn, r)
+		return RunProviderQualification(ctx, actuatorID, r)
 	})
 }
 

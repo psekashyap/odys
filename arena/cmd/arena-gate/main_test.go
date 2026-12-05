@@ -67,16 +67,6 @@ func TestQualifyRefusesNonProvisionalIDsBeforeTouchingAnything(t *testing.T) {
 			t.Errorf("%s: exit %d stdout %q stderr %q resolver %v", id, code, out, errOut, called)
 		}
 	}
-	// A provider actuator is refused without the operator's explicit opt-in,
-	// before anything is touched.
-	for _, id := range []string{actuator.ActuatorKafkaConsumerSlowdown, actuator.ActuatorRabbitConsumerSlowdown,
-		actuator.ActuatorMinIOLatency} {
-		var called bool
-		code, out, errOut := invoke(t, testDeps(t, &called), "qualify", id, dir)
-		if code != exitUsage || out != "" || !strings.Contains(errOut, EnvProviderOperator) || called {
-			t.Errorf("%s: exit %d stdout %q stderr %q resolver %v", id, code, out, errOut, called)
-		}
-	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatal("receipt directory created for a refused actuator")
 	}

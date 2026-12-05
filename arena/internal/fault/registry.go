@@ -3,7 +3,6 @@ package fault
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"sort"
 	"sync"
 
@@ -48,9 +47,9 @@ const (
 	// a registry built by NewFactoryRegistry. It admits the contract-verified
 	// F1-F6 actuators without a Gate-A receipt (FACTORY makes no qualification
 	// claim; the caller checks capability, parameters, target, binding and
-	// duration directly). An IMPLEMENTED_UNVERIFIED provider actuator is
-	// admitted only with an explicit operator opt-in for that exact ID given
-	// to NewFactoryRegistry (never by default, never by a receipt).
+	// duration directly). It also admits the IMPLEMENTED_UNVERIFIED provider
+	// actuators: a FACTORY episode promotes nothing, and running it on a
+	// cluster ODYS created and owns is the consent.
 	GateFactoryEpisode Gate = "FACTORY_EPISODE"
 )
 
@@ -67,8 +66,9 @@ var gateAdmits = map[Gate]map[QualificationState]bool{
 		ImplementedUnverified: true,
 	},
 	GateFactoryEpisode: {
-		ContractVerified: true,
-		Qualified:        true,
+		ImplementedUnverified: true,
+		ContractVerified:      true,
+		Qualified:             true,
 	},
 }
 
@@ -114,31 +114,6 @@ func (r Resolved) Descriptor() Descriptor { return r.desc }
 func (r Resolved) Actuator() Actuator     { return r.act }
 func (r Resolved) Gate() Gate             { return r.gate }
 
-// OperatorOptIn is the explicit operator consent the provider-qualification
-// path requires. It is bound to one exact actuator ID; its zero value is not
-// consent.
-type OperatorOptIn struct {
-	operator   string
-	actuatorID string
-}
-
-var operatorPattern = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,63}$`)
-
-func NewOperatorOptIn(operator, actuatorID string) (OperatorOptIn, error) {
-	if !operatorPattern.MatchString(operator) || !episode.ValidFaultID(actuatorID) {
-		return OperatorOptIn{}, &RegistryError{
-			Kind:   RegistryOptInRequired,
-			ID:     actuatorID,
-			Gate:   GateProviderQualification,
-			Detail: "opt-in needs a named operator and an exact actuator id",
-		}
-	}
-
-	return OperatorOptIn{operator: operator, actuatorID: actuatorID}, nil
-}
-
-func (o OperatorOptIn) Operator() string { return o.operator }
-
 // Registry holds every registered actuator with its declared qualification
 // state. Its exported method set is pinned by TestRegistryMethodSetIsPinned:
 // there is no enumeration of actuators and no gate-free lookup.
@@ -149,9 +124,6 @@ type Registry struct {
 	// fixed at construction: GateEpisodePlan (NewRegistry, QUALIFY / Gate B)
 	// or GateFactoryEpisode (NewFactoryRegistry). Nothing changes it later.
 	episodeGate Gate
-	// factoryOptIn: the exact provider actuator IDs an operator opted in to
-	// for FACTORY episodes (NewFactoryRegistry only).
-	factoryOptIn map[string]string
 }
 
 func NewRegistry() *Registry {
@@ -163,15 +135,8 @@ func NewRegistry() *Registry {
 // Descriptors keep their declared state (no actuator is promoted), and every
 // Resolved it yields carries GateFactoryEpisode, so a FACTORY selection is
 // never mistaken for a qualified one.
-func NewFactoryRegistry(optIns ...OperatorOptIn) *Registry {
-	r := &Registry{entries: map[string]Resolved{}, episodeGate: GateFactoryEpisode, factoryOptIn: map[string]string{}}
-	for _, o := range optIns {
-		if o.operator != "" && o.actuatorID != "" {
-			r.factoryOptIn[o.actuatorID] = o.operator
-		}
-	}
-
-	return r
+func NewFactoryRegistry() *Registry {
+	return &Registry{entries: map[string]Resolved{}, episodeGate: GateFactoryEpisode}
 }
 
 // EpisodeGate reports which gate this registry's EpisodePlan path applies.
@@ -240,18 +205,9 @@ func (r *Registry) ResolveForQualification(id string) (Resolved, error) {
 }
 
 // ResolveForProviderQualification resolves one exact IMPLEMENTED_UNVERIFIED
-// actuator for provider qualification. It requires an operator opt-in bound
-// to that same ID. Nothing on the EpisodePlan path reaches it.
-func (r *Registry) ResolveForProviderQualification(id string, optIn OperatorOptIn) (Resolved, error) {
-	if optIn.operator == "" || optIn.actuatorID != id {
-		return Resolved{}, &RegistryError{
-			Kind:   RegistryOptInRequired,
-			ID:     id,
-			Gate:   GateProviderQualification,
-			Detail: "explicit operator opt-in for this exact id is required",
-		}
-	}
-
+// actuator for provider qualification. Nothing on the EpisodePlan path
+// reaches it.
+func (r *Registry) ResolveForProviderQualification(id string) (Resolved, error) {
 	return r.through(GateProviderQualification, id)
 }
 
@@ -263,9 +219,7 @@ func (r *Registry) through(gate Gate, id string) (Resolved, error) {
 	if !ok {
 		return Resolved{}, unknownActuator(id, gate)
 	}
-	optedIn := gate == GateFactoryEpisode && gate == r.episodeGate && e.desc.Qualification == ImplementedUnverified &&
-		r.factoryOptIn[id] != ""
-	if !gateAdmits[gate][e.desc.Qualification] && !optedIn {
+	if !gateAdmits[gate][e.desc.Qualification] {
 		return Resolved{}, &RegistryError{
 			Kind:   RegistryQualificationRejected,
 			ID:     id,
@@ -336,7 +290,6 @@ type RegistryErrorKind string
 const (
 	RegistryUnknownActuator       RegistryErrorKind = "UNKNOWN_ACTUATOR"
 	RegistryQualificationRejected RegistryErrorKind = "QUALIFICATION_REJECTED"
-	RegistryOptInRequired         RegistryErrorKind = "OPERATOR_OPT_IN_REQUIRED"
 	RegistryDuplicate             RegistryErrorKind = "DUPLICATE_ACTUATOR"
 	RegistryInvalidDescriptor     RegistryErrorKind = "INVALID_DESCRIPTOR"
 )
@@ -354,7 +307,6 @@ type RegistryError struct {
 var (
 	ErrUnknownActuator       = &RegistryError{Kind: RegistryUnknownActuator}
 	ErrQualificationRejected = &RegistryError{Kind: RegistryQualificationRejected}
-	ErrOptInRequired         = &RegistryError{Kind: RegistryOptInRequired}
 	ErrDuplicateActuator     = &RegistryError{Kind: RegistryDuplicate}
 	ErrInvalidDescriptor     = &RegistryError{Kind: RegistryInvalidDescriptor}
 )

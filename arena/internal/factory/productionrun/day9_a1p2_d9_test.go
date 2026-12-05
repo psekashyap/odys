@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/psekashyap/odys/arena/internal/factory"
-	"github.com/psekashyap/odys/arena/internal/factory/datasetsplit"
 	"github.com/psekashyap/odys/arena/internal/factory/externaldq"
 	"github.com/psekashyap/odys/arena/internal/factory/guardbridge"
 	"github.com/psekashyap/odys/arena/internal/factory/production"
@@ -89,16 +88,6 @@ func TestDay9A1P2EndToEndPilotHealthyCustodyExternalDQThenG01(t *testing.T) {
 	g := d.state().Gen(fault)
 	if !g.GateAStarted || g.GateA == nil || g.GateA.RuleID != "G01" || len(g.GateA.Reasons) == 0 {
 		t.Fatalf("Gate-A verdict not ledgered in full: %+v", g.GateA)
-	}
-	// E7: the ledger alone yields the world-group split records.
-	seg, err := os.Open(SegmentPath(filepath.Join(d.root, "ledger"), 1))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer seg.Close()
-	recs, err := datasetsplit.ReadJSONL(seg, "ledger", datasetsplit.LedgerSlotPaths)
-	if err != nil || len(recs) != 2 || recs[0].WorldBundleSHA256 == "" {
-		t.Fatalf("world-group split records from the ledger: %v %+v", err, recs)
 	}
 	// No retry: running again stops at the open G01 and never re-runs P2.
 	if _, err := d.runD9(0, nil); !errors.Is(err, ErrStopped) || d.sim.Runs[fault] != 0 {

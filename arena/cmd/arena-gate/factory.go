@@ -273,9 +273,6 @@ func verifyProductionEpisode(ctx factory.CampaignContext, scenario episodeharnes
 			return production.Slot{}, nil, nil, nil, reason, err
 		}
 		notes := []string{fmt.Sprintf("D9_PILOT_AUTHORITY\tsource=%s\tsha256=%s", a.AuthoritySource, a.AuthoritySHA256)}
-		if a.ProviderQualifyOperator != "" {
-			notes = append(notes, fmt.Sprintf("D9_PROVIDER_UNVERIFIED_OPT_IN\tprovider_qualify_operator=%q", a.ProviderQualifyOperator))
-		}
 
 		return a.Slot, a.Pending, a.PendingB, notes, "", nil
 	}
@@ -548,11 +545,6 @@ func writeExperimentTruth(run *factoryRun, ep factoryEpisode, m dataset.Manifest
 	}
 	if p := m.Phases; p != nil && p.Baseline != nil {
 		in.BaselineStart, in.BaselineEnd = p.Baseline.Start, p.Baseline.End
-	}
-	// V2: the recorded FACTORY_AUTO_REMEDIATION mode selects the
-	// restoration roles (experimenttruth.RestorationRoles); none: today's.
-	if r := m.Remediation; r != nil {
-		in.FactoryAutoRemediation = r.Mode.String()
 	}
 	if run.slot.EpisodeMode == factory.EpisodeModeControlledFault && run.slot.IsCompound() {
 		// C14-COMPOUND: member A then member B, in schedule order.

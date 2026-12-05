@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/psekashyap/odys/arena/internal/remediation"
 )
 
 // ManifestSchema identifies the per-episode dataset manifest encoding.
@@ -65,10 +64,12 @@ type Manifest struct {
 	// policy, when and why every phase ended. Label-side only; it holds
 	// timestamps and machine reasons, never telemetry.
 	Phases *Phases `json:"phases,omitempty"`
-	// Remediation is the run's FACTORY_AUTO_REMEDIATION record (mode,
-	// catalogue version/digest, per-fault decision, action, timings,
-	// outcome). Label-side only; absent when the run had no mode configured.
-	Remediation *remediation.Report `json:"remediation,omitempty"`
+	// Remediation is the in-episode remediation record an older executor
+	// wrote (mode, catalogue, per-fault decision and outcome). The executor
+	// no longer remediates (governed remediation runs in the ODYS connector
+	// executor), so it is never written; it is kept, opaque and label-side,
+	// only so that manifests sealed by those executors still decode.
+	Remediation json.RawMessage `json:"remediation,omitempty"`
 	// PreInjectionGate is the run-level pre-injection screen gate the run
 	// was admitted under and its evaluation (manifest_gate.go). Label-side
 	// only; absent for every run without a gate.

@@ -218,7 +218,6 @@ func clearDiagnostic(m map[string]string) map[string]string {
 // environment) never reaches it.
 var stageScopedKeys = []string{
 	pilotgate.EnvPilotAuthority, pilotgate.EnvPilotAuthoritySHA256,
-	pilotgate.EnvAllowProviderUnverified, pilotgate.EnvProviderQualifyOperator,
 	pilotgate.EnvClusterUID, pilotgate.EnvSlotGateAReceipt,
 }
 

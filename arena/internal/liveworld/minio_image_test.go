@@ -2,7 +2,7 @@ package liveworld
 
 import "testing"
 
-func TestD6BLK1MinIOWorldUsesProjectOwnedImmutableImage(
+func TestMinIOWorldUsesPinnedPublicImage(
 	t *testing.T,
 ) {
 	request := gate07DeployRequest()
@@ -19,14 +19,13 @@ func TestD6BLK1MinIOWorldUsesProjectOwnedImmutableImage(
 		)
 	}
 
-	const want = "registry.example.invalid/retired-project/" +
-		"arena-dependencies/minio@sha256:" +
-		"7e3c18326421c9d4c72cdc6ff566d462af0dd8f950e6fe55dee032d0e45b0c74"
+	const want = "cgr.dev/chainguard/minio@sha256:" +
+		"ad134b2dd572ae0d989d6807c3e45516cc75a34883a8021db2ff04be5d1d496a"
 
 	if got.MinIOImage != want {
 		t.Fatalf(
-			"D6-BLK-1 MinIO image=%q want project-owned "+
-				"immutable reference %q",
+			"MinIO image=%q want the pinned public "+
+				"digest reference %q",
 			got.MinIOImage,
 			want,
 		)

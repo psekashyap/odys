@@ -20,7 +20,6 @@ import (
 	"github.com/psekashyap/odys/arena/internal/factory/slotgatea"
 	"github.com/psekashyap/odys/arena/internal/fault/qualification"
 	"github.com/psekashyap/odys/arena/internal/liveworld"
-	"github.com/psekashyap/odys/arena/internal/remediation"
 )
 
 // Scope is what one invocation may do.
@@ -153,15 +152,6 @@ func Build(ctx context.Context, inv Invocation) (*Built, error) {
 		if v := getenv(k); v != "" {
 			refuse("diagnostic_switches", fmt.Errorf("%s is set (%q): a DIAGNOSTIC-only switch never reaches a scientific command", k, v))
 		}
-	}
-	// FACTORY_AUTO_REMEDIATION reaches an episode only from the sealed run
-	// configuration, never from the operator's environment (runner.py
-	// overlays experiment_env on its own environment).
-	if v := getenv(remediation.EnvMode); v != "" {
-		refuse(remediation.ConfigKey, fmt.Errorf("%s is set (%q) in the environment: the mode comes only from the run configuration", remediation.EnvMode, v))
-	}
-	if v := getenv(remediation.EnvCatalogue); v != "" {
-		refuse(remediation.CatalogueConfigKey, fmt.Errorf("%s is set (%q) in the environment: the catalogue comes only from the run configuration", remediation.EnvCatalogue, v))
 	}
 	cfg, _, err := Load(inv.ConfigPath, inv.ConfigSHA256)
 	if err != nil {
@@ -324,15 +314,6 @@ func Build(ctx context.Context, inv Invocation) (*Built, error) {
 	if l := cfg.LocalResearch; l != nil {
 		d9.Uploader, d9.Reader = LocalUploader{Root: l.CustodyRoot}, LocalReader{Root: l.CustodyRoot}
 		d9.LocalResearch = &productionrun.LocalResearch{Schema: l.Schema, Notice: l.Notice}
-	}
-	if m := cfg.FactoryAutoRemediation; m != nil {
-		d9.FactoryAutoRemediation = *m
-		catalogue := remediation.CatalogueVersion
-		if v := cfg.FactoryRemediationCatalogue; v != nil {
-			catalogue = *v
-		}
-		add(remediation.ConfigKey, "PASS", "%s=%s from the run configuration (episode stages only; catalogue %s %s)",
-			remediation.ModeKey, *m, catalogue, remediation.CatalogueDigestFor(catalogue))
 	}
 	host, _ := os.Hostname()
 	ctl := &productionrun.Controller{

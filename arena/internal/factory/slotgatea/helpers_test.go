@@ -138,11 +138,7 @@ func issueReceipt(t *testing.T, got slotgatea.Binding, episodeID string, issuedA
 	var rep actuator.QualificationReport
 	var err error
 	if fam.RegistryState == fault.ImplementedUnverified {
-		optIn, oerr := fault.NewOperatorOptIn("operator.synthetic", got.ActuatorID)
-		if oerr != nil {
-			t.Fatal(oerr)
-		}
-		rep, err = actuator.QualifyProviderUnverified(context.Background(), got.ActuatorID, optIn, qenv)
+		rep, err = actuator.QualifyProviderUnverified(context.Background(), got.ActuatorID, qenv)
 	} else {
 		rep, err = actuator.Qualify(context.Background(), got.ActuatorID, qenv)
 	}

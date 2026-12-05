@@ -303,23 +303,15 @@ func TestUnverifiedProviderFilesAddNoClientStackOrDestructiveCalls(t *testing.T)
 	}
 }
 
-// Exact-ID provider qualification through the live entry point requires the
-// operator opt-in bound to that same ID, and never changes registry state.
-func TestRunProviderQualificationRequiresExactIDOptIn(t *testing.T) {
+// Exact-ID provider qualification through the live entry point never changes
+// registry state, and the F1-F6 entry point never runs an unverified actuator.
+func TestRunProviderQualificationExactID(t *testing.T) {
 	w, r, _ := unverifiedWorld(t)
 	w.cfg.Qualify[actuator.ActuatorRabbitConsumerSlowdown] = refRabbit
 	r = w.resolver()
 	r.deps.NewProber = func(tg Target, _ RowLocker) Prober { return consumerProber{w: w, slot: tg.Slot} }
 
-	if _, err := RunProviderQualification(context.Background(), actuator.ActuatorRabbitConsumerSlowdown, fault.OperatorOptIn{}, r); err == nil {
-		t.Fatal("ran without opt-in")
-	}
-	wrong, _ := fault.NewOperatorOptIn("operator", actuator.ActuatorMinIOLatency)
-	if _, err := RunProviderQualification(context.Background(), actuator.ActuatorRabbitConsumerSlowdown, wrong, r); err == nil {
-		t.Fatal("ran with another actuator's opt-in")
-	}
-	good, _ := fault.NewOperatorOptIn("operator", actuator.ActuatorRabbitConsumerSlowdown)
-	rep, err := RunProviderQualification(context.Background(), actuator.ActuatorRabbitConsumerSlowdown, good, r)
+	rep, err := RunProviderQualification(context.Background(), actuator.ActuatorRabbitConsumerSlowdown, r)
 	if err != nil {
 		t.Fatalf("%v\n%+v", err, rep)
 	}

@@ -231,54 +231,24 @@ func TestQualificationHarnessIsNotAGeneralSelector(t *testing.T) {
 	}
 }
 
-func TestProviderQualificationRequiresOperatorOptIn(t *testing.T) {
+func TestProviderQualificationGateIsForUnverifiedOnly(t *testing.T) {
 	r := testRegistry(t)
 
-	_, err := r.ResolveForProviderQualification(idUnverified, OperatorOptIn{})
-	expectRegistryError(t, err, RegistryOptInRequired, ErrOptInRequired)
-
-	other, err := NewOperatorOptIn(testOperator, idQualified)
+	res, err := r.ResolveForProviderQualification(idUnverified)
 	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = r.ResolveForProviderQualification(idUnverified, other)
-	expectRegistryError(t, err, RegistryOptInRequired, ErrOptInRequired)
-
-	for _, bad := range [][2]string{{"", idUnverified}, {"Operator Alice", idUnverified}, {testOperator, ""}, {testOperator, "not-an-id"}} {
-		_, err := NewOperatorOptIn(bad[0], bad[1])
-		expectRegistryError(t, err, RegistryOptInRequired, ErrOptInRequired)
-	}
-
-	optIn, err := NewOperatorOptIn(testOperator, idUnverified)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := r.ResolveForProviderQualification(idUnverified, optIn)
-	if err != nil {
-		t.Fatalf("opted-in provider qualification: %v", err)
+		t.Fatalf("provider qualification: %v", err)
 	}
 	if res.Gate() != GateProviderQualification || res.Descriptor().Qualification != ImplementedUnverified {
 		t.Fatalf("resolved %+v via %s", res.Descriptor(), res.Gate())
 	}
-	if optIn.Operator() != testOperator {
-		t.Fatalf("operator %q", optIn.Operator())
-	}
 
 	// The provider path is for IMPLEMENTED_UNVERIFIED only.
 	for _, id := range []string{idContract, idQualified} {
-		o, err := NewOperatorOptIn(testOperator, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = r.ResolveForProviderQualification(id, o)
+		_, err = r.ResolveForProviderQualification(id)
 		expectRegistryError(t, err, RegistryQualificationRejected, ErrQualificationRejected)
 	}
 
-	unknown, err := NewOperatorOptIn(testOperator, unknownFaultT)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = r.ResolveForProviderQualification(unknownFaultT, unknown)
+	_, err = r.ResolveForProviderQualification(unknownFaultT)
 	expectRegistryError(t, err, RegistryUnknownActuator, ErrUnknownActuator)
 }
 
@@ -306,19 +276,7 @@ func TestImplementedUnverifiedCannotEnterEpisodePlan(t *testing.T) {
 		}
 	}
 
-	// Structurally, no ordinary path can carry an operator opt-in.
-	optInType := reflect.TypeOf(OperatorOptIn{})
-	for _, name := range []string{"SelectForEpisode", "AdmitPlan", "QualifiedIDs", "ResolveForQualification"} {
-		m, ok := reflect.TypeOf(r).MethodByName(name)
-		if !ok {
-			t.Fatalf("missing method %s", name)
-		}
-		for i := 0; i < m.Type.NumIn(); i++ {
-			if m.Type.In(i) == optInType {
-				t.Fatalf("%s accepts an operator opt-in", name)
-			}
-		}
-	}
+
 }
 
 // TestRegistryMethodSetIsPinned makes "no general unqualified selection
@@ -358,7 +316,7 @@ func TestGatePolicyMatrix(t *testing.T) {
 		GateEpisodePlan:           {Qualified: true, ContractVerified: false, ImplementedUnverified: false},
 		GateQualification:         {Qualified: true, ContractVerified: true, ImplementedUnverified: false},
 		GateProviderQualification: {Qualified: false, ContractVerified: false, ImplementedUnverified: true},
-		GateFactoryEpisode:        {Qualified: true, ContractVerified: true, ImplementedUnverified: false},
+		GateFactoryEpisode:        {Qualified: true, ContractVerified: true, ImplementedUnverified: true},
 	}
 	if len(gateAdmits) != len(want) {
 		t.Fatalf("%d gates, want %d", len(gateAdmits), len(want))
@@ -418,7 +376,7 @@ func TestRegisterValidatesDeclaration(t *testing.T) {
 }
 
 func TestRegistryErrorClassesAreDistinct(t *testing.T) {
-	sentinels := []error{ErrUnknownActuator, ErrQualificationRejected, ErrOptInRequired, ErrDuplicateActuator, ErrInvalidDescriptor}
+	sentinels := []error{ErrUnknownActuator, ErrQualificationRejected, ErrDuplicateActuator, ErrInvalidDescriptor}
 	for i, a := range sentinels {
 		for j, b := range sentinels {
 			if (i == j) != errors.Is(a, b) {

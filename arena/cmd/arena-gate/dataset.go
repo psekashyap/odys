@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/psekashyap/odys/arena/internal/remediation"
 	"io"
 	"os"
 	"strings"
@@ -27,11 +26,6 @@ import (
 // written to. It is label-side: it never shares a directory with a feature
 // artifact.
 const EnvDatasetDir = "ARENA_DATASET_DIR"
-
-// EnvProviderOperator is the operator's explicit opt-in for provider
-// qualification (Kafka, RabbitMQ, MinIO). Its value names the operator; an
-// empty value is no consent.
-const EnvProviderOperator = "ARENA_PROVIDER_QUALIFY_OPERATOR"
 
 // selectable reports whether id may be named in a Gate-B scenario: F1-F6 or
 // a provider actuator. Naming is not admission: EPISODE_PLAN still admits
@@ -242,9 +236,6 @@ func assemble(a admission) (dataset.Evidence, dataset.Manifest) {
 			AppliedAt: nanos(f.AppliedAt), RemovedAt: nanos(f.RemovedAt),
 			Expected: expectedEffect(a.scenario, f.FaultID),
 		}
-		if r := f.Remediation; r != nil && (r.Outcome == remediation.OutcomeSucceeded || r.Outcome == remediation.OutcomeFailed) {
-			ff.Intervened = true
-		}
 		for _, s := range f.Steps {
 			if s.Status == dataset.StepTargetReplaced {
 				ff.TargetReplaced = true
@@ -270,8 +261,6 @@ func assemble(a admission) (dataset.Evidence, dataset.Manifest) {
 			res.Phases, a.phases, a.attemptStart, a.attemptEnd,
 		),
 	}
-	// V2: the run's FACTORY_AUTO_REMEDIATION record (nil without a mode).
-	m.Remediation = res.Remediation
 	// Path A: the run-level pre-injection gate (nil without one).
 	m.PreInjectionGate = a.gate
 	// V2 experiment options: the onset jitter actually used (v8 only).

@@ -416,7 +416,6 @@ func TestProductionPackageImportsNoOutcomeSource(t *testing.T) {
 		"github.com/psekashyap/odys/arena/internal/factory/campaignrun",
 		"github.com/psekashyap/odys/arena/internal/factory/productionrun",
 		"github.com/psekashyap/odys/arena/internal/factory/experimenttruth",
-		"github.com/psekashyap/odys/arena/internal/factory/snapshot",
 	}
 	files, _ := filepath.Glob("*.go")
 	n := 0

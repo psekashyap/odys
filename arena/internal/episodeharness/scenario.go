@@ -30,7 +30,6 @@ import (
 	"github.com/psekashyap/odys/arena/internal/evaluator"
 	"github.com/psekashyap/odys/arena/internal/fault/actuator"
 	"github.com/psekashyap/odys/arena/internal/fault/provider"
-	"github.com/psekashyap/odys/arena/internal/remediation"
 	"github.com/psekashyap/odys/arena/internal/trafficprofile"
 	"github.com/psekashyap/odys/arena/internal/worldgen"
 )
@@ -162,12 +161,6 @@ type Scenario struct {
 	// Telemetry is the required-observation policy the collected planes must
 	// satisfy before the episode can be archived as a dataset.
 	Telemetry TelemetryPolicy
-	// RemediationCatalogue is the explicitly selected FACTORY_AUTO_REMEDIATION
-	// catalogue version (remediation.CatalogueVersion or
-	// remediation.CatalogueVersionV2). Empty -- every existing scenario -- is
-	// v1 and adds nothing to the canonical bytes; set, it is sealed in the
-	// digest and the run's controller must decide by exactly that catalogue.
-	RemediationCatalogue string
 	// Experiment are explicit V2 experiment-contract options
 	// (experiment_v2.go), only on an ExperimentVersion scenario; nil -- every
 	// other scenario -- adds nothing to the canonical bytes.
@@ -375,28 +368,6 @@ func (s Scenario) checkFactoryFault() error {
 	return nil
 }
 
-// WithRemediationCatalogue returns the scenario with an explicitly selected
-// remediation catalogue version, sealed in its digest and plan ID. The run's
-// remediation controller (if any) must decide by exactly this catalogue.
-func (s Scenario) WithRemediationCatalogue(version string) (Scenario, error) {
-	if err := remediation.CheckCatalogueVersion(version); err != nil {
-		return Scenario{}, invalid("%v", err)
-	}
-	s.RemediationCatalogue = version
-
-	return build(s)
-}
-
-// remediationCatalogue is the catalogue the scenario selects: v1 unless one
-// is named.
-func (s Scenario) remediationCatalogue() string {
-	if s.RemediationCatalogue == "" {
-		return remediation.CatalogueVersion
-	}
-
-	return s.RemediationCatalogue
-}
-
 // WithTelemetry returns the scenario under another required-observation
 // policy. The policy is part of the scenario's content, so its plan ID and
 // digest change with it. Built-in constructors always use GateBTelemetry.
@@ -542,11 +513,6 @@ func (s Scenario) Validate() error {
 	if err := s.checkShape(); err != nil {
 		return err
 	}
-	if s.RemediationCatalogue != "" {
-		if err := remediation.CheckCatalogueVersion(s.RemediationCatalogue); err != nil {
-			return invalid("%v", err)
-		}
-	}
 	want, err := s.planID()
 	if err != nil {
 		return err
@@ -669,9 +635,6 @@ type canonicalScenario struct {
 	Timing              canonicalTiming        `json:"timing"`
 	Edge                string                 `json:"edge"`
 	Telemetry           canonicalTelemetry     `json:"telemetry"`
-	// RemediationCatalogue is omitted when unset, so every existing
-	// scenario's canonical bytes, digest and plan ID are unchanged.
-	RemediationCatalogue string `json:"remediation_catalogue,omitempty"`
 	// Experiment is omitted outside an ExperimentVersion scenario.
 	Experiment *ExperimentOptions `json:"experiment,omitempty"`
 }
@@ -733,7 +696,6 @@ func (s Scenario) canonical(planID string) ([]byte, error) {
 			PollIntervalNS:        int64(s.Timing.PollInterval),
 		},
 		Edge:                 string(s.Edge),
-		RemediationCatalogue: s.RemediationCatalogue,
 		Experiment:           s.canonicalExperiment(),
 		Telemetry: canonicalTelemetry{
 			Required:         []string{},
