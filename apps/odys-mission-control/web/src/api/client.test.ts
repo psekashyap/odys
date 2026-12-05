@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { ApiError, parseEnvelope, STATE_LIVE } from './client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, APPROVAL_TOKEN_HEADER, approvalToken, captureApprovalToken, decideApproval, parseEnvelope, STATE_LIVE } from './client'
 
 const src = { kind: 'SYNTHETIC_FIXTURE' }
 
@@ -84,10 +84,65 @@ describe('the LIVE answers of the live remediation routes', () => {
   })
 })
 
-describe('approvals are read only', () => {
-  it('the client has no way to write an approval', async () => {
-    const client = await import('./client')
-    expect(Object.keys(client).filter((k) => /decide|approve|deny/i.test(k))).toEqual([])
+describe('the approve/deny session token', () => {
+  const TOKEN = 'a1'.repeat(32)
+  const hash = 'b'.repeat(64)
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    window.sessionStorage.clear()
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('is taken from the URL the ui command printed into this tab, and removed from the address bar', () => {
+    window.history.replaceState(null, '', `/?view=replay&token=${TOKEN}#x`)
+    captureApprovalToken()
+    expect(approvalToken()).toBe(TOKEN)
+    expect(window.location.search).toBe('?view=replay')
+    expect(window.location.hash).toBe('#x')
+    expect(window.location.href).not.toContain(TOKEN)
+  })
+
+  it('drops a malformed token, from the URL too', () => {
+    window.history.replaceState(null, '', '/?token=not-a-token&view=brain')
+    captureApprovalToken()
+    expect(approvalToken()).toBeNull()
+    expect(window.location.search).toBe('?view=brain')
+  })
+
+  it('is sent on a decision POST, which never goes out without it', async () => {
+    const recorded = { api_version: 'odys.api.v1', state: STATE_LIVE, source: { kind: 'LIVE_JOURNAL' }, data: { decision_hash: hash, verdict: 'DENIED' } }
+    const f = vi.fn(async () => ({ ok: true, status: 200, json: async () => recorded }))
+    vi.stubGlobal('fetch', f)
+    await expect(decideApproval(hash, 'deny', '')).rejects.toMatchObject({ code: 'no_session_token' })
+    expect(f).not.toHaveBeenCalled()
+    window.sessionStorage.setItem('odys.approval-token', TOKEN)
+    await expect(decideApproval('nope', 'deny', '')).rejects.toMatchObject({ code: 'bad_decision_hash' })
+    expect(f).not.toHaveBeenCalled()
+    expect((await decideApproval(hash, 'deny', '')).verdict).toBe('DENIED')
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe(`/api/v1/brain/odys/approvals/${hash}/deny`)
+    expect(init.method).toBe('POST')
+    expect((init.headers as Record<string, string>)[APPROVAL_TOKEN_HEADER]).toBe(TOKEN)
+    expect(init.body).toBe('{}')
+  })
+
+  it('passes the server refusal on, and refuses an answer for another decision hash', async () => {
+    window.sessionStorage.setItem('odys.approval-token', TOKEN)
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 403, json: async () => ({ api_version: 'odys.api.v1', error: 'forbidden_origin' }) })))
+    await expect(decideApproval(hash, 'approve', '')).rejects.toMatchObject({ status: 403, code: 'forbidden_origin' })
+    const other = { api_version: 'odys.api.v1', state: STATE_LIVE, source: { kind: 'LIVE_JOURNAL' }, data: { decision_hash: 'c'.repeat(64) } }
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => other })))
+    await expect(decideApproval(hash, 'approve', '')).rejects.toMatchObject({ code: 'decision_not_recorded' })
+  })
+})
+
+describe('the scorecards route', () => {
+  it('accepts a live scorecard set only as LIVE_NOT_VERIFIED with its reason', () => {
+    const set = { episodes: [], campaigns: [], refusals: [], set_sha256: 'e'.repeat(64) }
+    const route = '/api/v1/evaluator/odys/scorecards'
+    const e = parseEnvelope(route, { api_version: 'odys.api.v1', state: 'LIVE_NOT_VERIFIED', reason_code: 'LIVE_AS_STATED_BY_THE_RECORDS', source: src, data: set })
+    expect(e.state).toBe('LIVE_NOT_VERIFIED')
+    expect(() => parseEnvelope(route, { api_version: 'odys.api.v1', state: STATE_LIVE, source: { kind: 'LIVE_JOURNAL' }, data: set })).toThrow(ApiError)
   })
 })
 

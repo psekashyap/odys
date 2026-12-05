@@ -45,7 +45,13 @@ export const LIVE_OBSERVED = 'LIVE_AS_STATED_BY_THE_RECORDS'
 export const LIVE_ROUTE = '/api/v1/brain/odys/live'
 export const LIVE_OPERATED = 'LIVE_OPERATION_AS_STATED_BY_THE_RECORDS'
 export const LIVE_OPS_ROUTE = '/api/v1/brain/odys/live-operations'
-const LIVE_REASON_OF: Record<string, typeof LIVE_OBSERVED | typeof LIVE_OPERATED> = { [LIVE_ROUTE]: LIVE_OBSERVED, [LIVE_OPS_ROUTE]: LIVE_OPERATED }
+// the evaluator scorecards (odys.episode-scorecard.v1, odys.campaign-scorecard.v1): a LIVE set is served LIVE_NOT_VERIFIED
+export const SCORECARDS_ROUTE = '/api/v1/evaluator/odys/scorecards'
+const LIVE_REASON_OF: Record<string, typeof LIVE_OBSERVED | typeof LIVE_OPERATED> = {
+  [LIVE_ROUTE]: LIVE_OBSERVED,
+  [LIVE_OPS_ROUTE]: LIVE_OPERATED,
+  [SCORECARDS_ROUTE]: LIVE_OBSERVED,
+}
 
 const STATES = new Set(['REPLAY', 'SYNTHETIC', 'SHADOW', STATE_LIVE, 'LIVE_NOT_VERIFIED', 'UNAVAILABLE', 'NOT_IMPLEMENTED'])
 
@@ -94,6 +100,72 @@ export async function getEnvelope<T>(route: string, signal?: AbortSignal): Promi
     throw new ApiError(res.status, code)
   }
   return parseEnvelope<T>(route, body)
+}
+
+// Approve/deny for one Brain server session, protected like a Jupyter
+// server: `./odys ui` prints the URL with the server's random per-session
+// token (?token=…). The page keeps it in this tab's sessionStorage (in
+// memory when storage is unavailable), removes it from the address bar and
+// sends it on each decision POST; the server also checks the Origin and a
+// loopback connection, and writes the decision with `./odys approve|deny`.
+export const APPROVAL_TOKEN_HEADER = 'X-ODYS-Approval-Token'
+const APPROVAL_TOKEN_KEY = 'odys.approval-token'
+const APPROVAL_TOKEN = /^[0-9a-f]{64}$/
+const DECISION_HASH = /^[0-9a-f]{64}$/
+let tokenInMemory: string | null = null
+
+/** Moves a `token` URL parameter into this tab's session (a malformed one is
+ * dropped) and removes it from the address bar. */
+export function captureApprovalToken(): void {
+  const url = new URL(window.location.href)
+  const tok = url.searchParams.get('token')
+  if (tok === null) return
+  url.searchParams.delete('token')
+  window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+  if (!APPROVAL_TOKEN.test(tok)) return
+  try {
+    window.sessionStorage.setItem(APPROVAL_TOKEN_KEY, tok)
+  } catch {
+    tokenInMemory = tok // storage unavailable: the token lives in memory only
+  }
+}
+
+/** The approve/deny token of this tab's session, or null. */
+export function approvalToken(): string | null {
+  let tok: string | null
+  try {
+    tok = window.sessionStorage.getItem(APPROVAL_TOKEN_KEY)
+  } catch {
+    tok = tokenInMemory
+  }
+  return tok && APPROVAL_TOKEN.test(tok) ? tok : null
+}
+
+/** Approve or deny the open approval request of one decision hash with this
+ * session's token. Answers the decision as the server read it back. */
+export async function decideApproval(hash: string, verdict: 'approve' | 'deny', reason: string): Promise<Schemas['ODYSApprovalDecision']> {
+  const token = approvalToken()
+  if (!token) throw new ApiError(0, 'no_session_token')
+  if (!DECISION_HASH.test(hash)) throw new ApiError(0, 'bad_decision_hash')
+  const res = await fetch(`${APPROVALS_ROUTE}/${hash}/${verdict}`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', [APPROVAL_TOKEN_HEADER]: token },
+    body: JSON.stringify(reason.trim() ? { reason: reason.trim() } : {}),
+  })
+  let body: unknown = null
+  try {
+    body = await res.json()
+  } catch {
+    throw new ApiError(res.status, 'not_json')
+  }
+  if (!res.ok) {
+    const code = body && typeof body === 'object' && 'error' in body ? String((body as { error: unknown }).error) : 'error'
+    throw new ApiError(res.status, code)
+  }
+  const e = parseEnvelope<Schemas['ODYSApprovalDecision']>(APPROVALS_ROUTE, body)
+  if (e.state !== STATE_LIVE || e.data.decision_hash !== hash) throw new ApiError(0, 'decision_not_recorded')
+  return e.data
 }
 
 export type Meta = Schemas['Meta']

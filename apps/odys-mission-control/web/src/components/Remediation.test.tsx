@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { STATE_LIVE } from '../api/client'
-import { Approvals, LiveEpisode, Scorecards, verdictsOf } from './Remediation'
+import { APPROVAL_TOKEN_HEADER, STATE_LIVE } from '../api/client'
+import { Approvals, campaignScenarios, LiveEpisode, scorecardDimensions, Scorecards } from './Remediation'
 
 const H = 'd'.repeat(64)
+const TOKEN = '7'.repeat(64)
 const live = (data: unknown) => ({ api_version: 'odys.api.v1', state: STATE_LIVE, source: { kind: 'LIVE_JOURNAL', schema: 'x', sha256: 'e'.repeat(64) }, data })
 const pending = {
   decision_hash: H,
@@ -35,16 +36,23 @@ function withRoutes(routes: Record<string, Route | ((init?: RequestInit) => Rout
   return f
 }
 
+const onlyGets = (f: ReturnType<typeof withRoutes>) =>
+  f.mock.calls.every(([, init]) => !init || !(init as RequestInit).method || (init as RequestInit).method === 'GET')
+
 function wrap(node: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>)
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  window.sessionStorage.clear()
+})
 
 describe('pending approvals', () => {
-  it('lists the pending HIGH action under a LIVE label with the exact command that decides it, and never posts', async () => {
-    const f = withRoutes({ '/api/v1/brain/odys/approvals': { body: live({ pending: [pending], decided: [], no_requests_yet: false }) } })
+  it('lists the pending HIGH action under a LIVE label with the exact command that decides it, and never posts on a read-only server', async () => {
+    window.sessionStorage.setItem('odys.approval-token', TOKEN) // a token alone does not make a read-only server writable
+    const f = withRoutes({ '/api/v1/brain/odys/approvals': { body: live({ pending: [pending], decided: [], no_requests_yet: false, decisions_enabled: false }) } })
     wrap(<Approvals scope="brain" />)
     const panel = await screen.findByTestId('odys-approvals')
     await waitFor(() => expect(panel.querySelector(`[data-decision-hash="${H}"]`)).not.toBeNull())
@@ -58,7 +66,71 @@ describe('pending approvals', () => {
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull()
     expect(panel.querySelector('input')).toBeNull()
-    expect(f.mock.calls.every(([, init]) => !init || !(init as RequestInit).method || (init as RequestInit).method === 'GET')).toBe(true)
+    expect(onlyGets(f)).toBe(true)
+  })
+
+  it('approves with the session token: posted to that hash with the token header, then the list is read again', async () => {
+    window.sessionStorage.setItem('odys.approval-token', TOKEN)
+    let approved = false
+    const decision = {
+      decision_hash: H,
+      round: 1,
+      verdict: 'APPROVED',
+      approver: 'me',
+      approver_kind: 'local_user',
+      source: '',
+      decided_at: '2027-01-15T08:00:10Z',
+      expires_at: '2027-01-15T08:10:00Z',
+      request_sha256: 'f'.repeat(64),
+      reason: 'looks right',
+      sha256: 'a'.repeat(64),
+      summary: 'x',
+    }
+    const f = withRoutes({
+      '/api/v1/brain/odys/approvals': () => ({
+        body: live({ pending: approved ? [] : [pending], decided: approved ? [decision] : [], no_requests_yet: false, decisions_enabled: true }),
+      }),
+      [`/api/v1/brain/odys/approvals/${H}/approve`]: () => {
+        approved = true
+        return { body: live(decision) }
+      },
+    })
+    wrap(<Approvals scope="brain" />)
+    const approve = await screen.findByRole('button', { name: 'Approve' })
+    expect(screen.getByRole('button', { name: 'Deny' })).not.toBeNull()
+    expect(screen.getByTestId('approvals-mode').textContent).toContain('Approve or deny here for this session')
+    fireEvent.change(screen.getByLabelText('Reason for dec-0002'), { target: { value: '  looks right ' } })
+    fireEvent.click(approve)
+    await waitFor(() => expect(screen.getByTestId('odys-approvals').querySelector('[data-verdict="APPROVED"]')).not.toBeNull())
+    const post = f.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST')
+    expect(post?.[0]).toBe(`/api/v1/brain/odys/approvals/${H}/approve`)
+    const init = post?.[1] as RequestInit
+    expect((init.headers as Record<string, string>)[APPROVAL_TOKEN_HEADER]).toBe(TOKEN)
+    expect((init.headers as Record<string, string>)['Content-Type']).toBe('application/json')
+    expect(init.credentials).toBe('same-origin')
+    expect(init.body).toBe(JSON.stringify({ reason: 'looks right' }))
+  })
+
+  it('says why a decision was refused', async () => {
+    window.sessionStorage.setItem('odys.approval-token', TOKEN)
+    withRoutes({
+      '/api/v1/brain/odys/approvals': { body: live({ pending: [pending], decided: [], no_requests_yet: false, decisions_enabled: true }) },
+      [`/api/v1/brain/odys/approvals/${H}/deny`]: { status: 403, body: { api_version: 'odys.api.v1', error: 'forbidden_token' } },
+    })
+    wrap(<Approvals scope="brain" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Deny' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('printed for the running server')
+  })
+
+  it('without the session token offers no buttons on a server with approve/deny enabled, and says where the token is', async () => {
+    const f = withRoutes({ '/api/v1/brain/odys/approvals': { body: live({ pending: [pending], decided: [], no_requests_yet: false, decisions_enabled: true }) } })
+    wrap(<Approvals scope="brain" />)
+    const panel = await screen.findByTestId('odys-approvals')
+    await waitFor(() => expect(panel.querySelector(`[data-decision-hash="${H}"]`)).not.toBeNull())
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    expect(screen.getByTestId('approvals-mode').textContent).toContain('open the URL it printed')
+    expect(panel.querySelector(`[data-decision-hash="${H}"] [data-command="approve"]`)?.textContent).toBe(`./odys approve ${H}`)
+    expect(onlyGets(f)).toBe(true)
   })
 
   it('shows who decided, how and from which source', async () => {
@@ -76,7 +148,7 @@ describe('pending approvals', () => {
       sha256: 'a'.repeat(64),
       summary: 'rollback',
     }
-    withRoutes({ '/api/v1/brain/odys/approvals': { body: live({ pending: [], decided: [decided], no_requests_yet: false }) } })
+    withRoutes({ '/api/v1/brain/odys/approvals': { body: live({ pending: [], decided: [decided], no_requests_yet: false, decisions_enabled: false }) } })
     wrap(<Approvals scope="brain" />)
     const panel = await screen.findByTestId('odys-approvals')
     await waitFor(() => expect(panel.querySelector('[data-verdict="APPROVED"]')).not.toBeNull())
@@ -84,7 +156,7 @@ describe('pending approvals', () => {
   })
 
   it('says no requests yet on a fresh host', async () => {
-    withRoutes({ '/api/v1/brain/odys/approvals': { body: live({ pending: [], decided: [], no_requests_yet: true }) } })
+    withRoutes({ '/api/v1/brain/odys/approvals': { body: live({ pending: [], decided: [], no_requests_yet: true, decisions_enabled: false }) } })
     wrap(<Approvals scope="brain" />)
     const panel = await screen.findByTestId('odys-approvals')
     await waitFor(() => expect(screen.getByTestId('no-pending').textContent).toContain('No requests yet'))
@@ -147,19 +219,98 @@ describe('live episode', () => {
   })
 })
 
-describe('scorecard placeholders', () => {
-  it('name the file and the evaluator endpoint each expects, and say when it is not served', async () => {
-    withRoutes({})
-    wrap(<Scorecards enabled episode="ep-00000000000000000001" />)
-    const ep = await screen.findByTestId('scorecard-episode-scorecard')
-    const camp = screen.getByTestId('scorecard-campaign-scorecard')
-    expect(ep.querySelector('[data-scorecard-file="SCORECARD.json"]')?.getAttribute('data-scorecard-endpoint')).toBe('/api/v1/evaluator/episodes/{ep}/scorecard')
-    expect(camp.querySelector('[data-scorecard-file="CAMPAIGN-SCORECARD.json"]')?.getAttribute('data-scorecard-endpoint')).toBe('/api/v1/evaluator/scorecards/campaign')
-    await waitFor(() => expect(screen.getAllByTestId('scorecard-not-served').length).toBe(2))
+const episodeCard = {
+  file: 'run/ep-00000000000000000001/SCORECARD.json',
+  file_sha256: '1'.repeat(64),
+  content_sha256: '2'.repeat(64),
+  data_state: 'REPLAY',
+  episode_id: 'ep-00000000000000000001',
+  scenario: 'F01',
+  verdict: 'PASS',
+  reasons: [],
+  evaluation_mode: 'sequence',
+  blinding: 'BLIND',
+  sealed_before_truth: true,
+  decisions: 3,
+  record: {
+    detection: { verdict: 'DETECTED_IN_WINDOW' },
+    diagnosis: { final: 'CORRECT' },
+    remediation: { episode_recovery: 'RECOVERED' },
+    leakage: { status: 'CLEAN' },
+  },
+}
+const campaignCard = {
+  file: 'run/CAMPAIGN-SCORECARD.json',
+  file_sha256: '3'.repeat(64),
+  content_sha256: '4'.repeat(64),
+  data_state: 'REPLAY',
+  episodes: 2,
+  evaluable: 2,
+  verdicts: { PASS: 1, FAIL: 1 },
+  pass_rate: 0.5,
+  unreadable_scorecards: [],
+  record: { per_scenario: { F01: { episodes: 1, verdicts: { PASS: 1 } }, F02: { episodes: 1, verdicts: { FAIL: 1 } } } },
+}
+const failCard = { ...episodeCard, episode_id: 'ep-00000000000000000002', file_sha256: '6'.repeat(64), verdict: 'FAIL', reasons: ['WRONG_ROOT_CAUSE'] }
+const scorecards = (state: string, extra: Record<string, unknown> = {}) => ({
+  api_version: 'odys.api.v1',
+  state,
+  source: { kind: 'COMMITTED_RECORD', schema: 'odys.scorecards.v1', sha256: '5'.repeat(64) },
+  data: { episodes: [episodeCard, failCard], campaigns: [campaignCard], refusals: [], set_sha256: '7'.repeat(64) },
+  ...extra,
+})
+
+describe('scorecards', () => {
+  it('render the episode and campaign scorecards the evaluator server serves', async () => {
+    withRoutes({ '/api/v1/evaluator/odys/scorecards': { body: scorecards('REPLAY') } })
+    wrap(<Scorecards enabled episode="ep-00000000000000000002" />)
+    const eps = await screen.findByTestId('scorecard-episodes')
+    await waitFor(() => expect(eps.querySelectorAll('tr[data-episode]').length).toBe(2))
+    expect(eps.getAttribute('data-panel-state')).toBe('REPLAY')
+    const pass = eps.querySelector('tr[data-episode="ep-00000000000000000001"]')
+    expect(pass?.getAttribute('data-verdict')).toBe('PASS')
+    expect(pass?.textContent).toContain('DETECTED_IN_WINDOW')
+    expect(pass?.textContent).toContain('RECOVERED')
+    const fail = eps.querySelector('tr[data-episode="ep-00000000000000000002"]')
+    expect(fail?.getAttribute('aria-current')).toBe('true')
+    expect(fail?.textContent).toContain('WRONG_ROOT_CAUSE')
+    const camp = screen.getByTestId('scorecard-campaigns')
+    expect(camp.querySelector('[data-campaign-file="run/CAMPAIGN-SCORECARD.json"]')).not.toBeNull()
+    expect(screen.getByTestId('campaign-pass-rate').textContent).toBe('50%')
+    expect(camp.querySelector('tr[data-scenario="F02"]')?.textContent).toContain('FAIL 1')
+    expect(document.body.textContent).not.toContain('does not serve')
   })
 
-  it('reads only the served verdicts', () => {
-    expect(verdictsOf({ detection: { verdict: 'DETECTED', delay_s: 4 }, schema: 'x', recovery: { episode_recovery: 'RECOVERED' } })).toEqual([['detection', 'DETECTED']])
-    expect(verdictsOf(null)).toEqual([])
+  it('label a live set LIVE_NOT_VERIFIED, and show nothing when not configured', async () => {
+    withRoutes({ '/api/v1/evaluator/odys/scorecards': { body: scorecards('LIVE_NOT_VERIFIED', { reason_code: 'LIVE_AS_STATED_BY_THE_RECORDS' }) } })
+    const r = wrap(<Scorecards enabled episode={null} />)
+    const eps = await screen.findByTestId('scorecard-episodes')
+    await waitFor(() => expect(eps.getAttribute('data-panel-state')).toBe('LIVE_OBSERVED'))
+    expect(eps.querySelectorAll('tr[data-episode]').length).toBe(2)
+    r.unmount()
+    withRoutes({
+      '/api/v1/evaluator/odys/scorecards': { body: { api_version: 'odys.api.v1', state: 'UNAVAILABLE', reason_code: 'NOT_CONFIGURED', source: { kind: 'NONE' }, data: null } },
+    })
+    wrap(<Scorecards enabled episode={null} />)
+    const off = await screen.findByTestId('scorecard-campaigns')
+    await waitFor(() => expect(off.getAttribute('data-panel-state')).toBe('UNAVAILABLE'))
+    expect(off.querySelector('[data-campaign-file]')).toBeNull()
+  })
+
+  it('are not requested off the evaluator server', () => {
+    const f = withRoutes({})
+    wrap(<Scorecards enabled={false} episode={null} />)
+    expect(screen.getByText('Served only by the evaluator server to an authenticated evaluator.')).not.toBeNull()
+    expect(f).not.toHaveBeenCalled()
+  })
+
+  it('read the scorecard records as recorded', () => {
+    expect(scorecardDimensions(episodeCard.record)).toEqual({ detection: 'DETECTED_IN_WINDOW', diagnosis: 'CORRECT', recovery: 'RECOVERED', leakage: 'CLEAN' })
+    expect(scorecardDimensions(null)).toEqual({ detection: '-', diagnosis: '-', recovery: '-', leakage: '-' })
+    expect(campaignScenarios(campaignCard.record)).toEqual([
+      { scenario: 'F01', episodes: 1, verdicts: [['PASS', 1]] },
+      { scenario: 'F02', episodes: 1, verdicts: [['FAIL', 1]] },
+    ])
+    expect(campaignScenarios({ per_scenario: 'x' })).toEqual([])
   })
 })
