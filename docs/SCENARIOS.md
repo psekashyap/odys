@@ -46,7 +46,7 @@ common blockers are resolved, they are the first scenarios that can run.
 |---|---|
 | `PRE_INJECTION_GATE` | The latency scenario is held until its measurement rule is adopted, with measured observations of the release in use. |
 | `LOCK_CONTENTION_LANE` | The lock scenario is held until its bounded-lock rule is adopted, and is bound to the Factory cluster context. |
-| `BAD_DEPLOY_IMAGE` | The bad-deployment scenarios need a verified faulty image on every node; the tool that verifies it is not published. |
+| `BAD_DEPLOY_IMAGE` | The bad-deployment scenarios need a verified faulty image on every node. `ops/factory/v2/f06_image_verify.py` records the verification (`images`, then `nodes`) after the operator builds the image from `arena/Dockerfile.bad-deploy-v1` and loads it onto every node; the planner refuses F06 when the records do not match this release, its runtime image, the cluster's nodes and its kube-system UID, or when the node list or the UID cannot be read. `odys local run --execute` offers F06 and IC-1 once the records verify for the installed release and the session's runtime image; the Factory then checks them against the nodes and UID before the episode. Verified offline only. |
 | `PROVIDER_ACTUATOR` | The Kafka, RabbitMQ and MinIO actuators are implemented but not qualified; each run needs an explicit operator opt-in. |
 | `RELEASE_BINDING` | The versioned compound scenarios are offered only on releases listed for them; a release built from this repository is not listed. On the Factory's current releases they are bound through the catalog and run under a catalog authorization. |
 

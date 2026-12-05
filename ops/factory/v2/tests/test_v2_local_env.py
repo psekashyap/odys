@@ -1763,6 +1763,27 @@ class LocalFactory(LocalFactoryBase):
         with self.assertRaisesRegex(le.LocalRefused, 'QW-1v2 \\(RELEASE_BINDING\\)'):
             self.execute(['QW-1v2'], runner=runner, provider_opt_in='op')
         self.assertEqual(len(launched), 1, 'the opt-in waives only the provider blocker')
+    def test_f06_and_ic1_are_offered_only_when_the_bad_image_records_verify_for_this_release_and_image(self):
+        """Review finding 5: BAD_DEPLOY_IMAGE closes once IMAGE-VERIFY / NODES-VERIFY verify (planner.f06_problems, records
+        only, for the installed release and the session's runtime image); the Factory child then checks them again against
+        the lab's nodes and kube-system UID (fail closed)."""
+        from v2 import planner as pl
+        runner, launched = self.recorder()
+        with self.assertRaisesRegex(le.LocalRefused, 'F06 \\(BAD_DEPLOY_IMAGE\\)'):
+            self.execute(['F06'], runner=runner)                            # no records: closed
+        seen = []
+
+        def records_ok(store, runtime_image=None, revision=None, **kw):
+            seen.append((store, runtime_image, revision, kw))
+            return {'bad_image': 'x'}, []
+        with mock.patch.object(pl, 'f06_problems', records_ok):
+            self.execute(['F06', 'IC-1'], runner=runner)
+        self.assertEqual([a[a.index('--family') + 1] for a, _, _ in launched], ['F06', 'IC-1'])
+        self.assertEqual(seen[0][1:3], ('%s@%s' % (lab_env.RUNTIME_REPOSITORY, DIGEST), 'c' * 40))
+        with mock.patch.object(pl, 'f06_problems', lambda *a, **k: (None, ['NODES-VERIFY was made from another IMAGE-VERIFY'])), \
+                self.assertRaisesRegex(le.LocalRefused, 'IC-1 \\(BAD_DEPLOY_IMAGE\\)'):
+            self.execute(['IC-1'], runner=runner)
+
 
     def test_an_interruption_lets_the_child_finish_its_cleanup_and_launches_nothing_more(self):
         class Child:
@@ -2338,6 +2359,312 @@ class PublicExecute(LocalFactoryBase):
         self.assertEqual(json.loads(out)['execution'], 'NONE: plan only, no episode was executed', 'without --execute: the plan, nothing run')
         self.assertEqual(len(self.seen('local_lab_context')), 1, 'one child in all: the one that refused for the release authorization; '
                                                                   'STOP, the hold, the writer lock and the plan started none')
+
+
+# ---------------------------------------------------------------- C3: the DEF-010 bad-image verifier and the F06 node identity
+from v2 import planner as pl  # noqa: E402
+
+
+def _bad_image_verifier():
+    import importlib.util
+    p = os.path.join(lab_env.REPO, 'ops', 'factory', 'v2', 'f06_image_verify.py')
+    spec = importlib.util.spec_from_file_location('f06_image_verify', p)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+class _ImageSh:
+    """docker image inspect / history of two local images, as the Docker CLI prints them (no daemon)."""
+
+    def __init__(self, images, history):
+        self.images, self.history, self.calls = images, history, []
+
+    def __call__(self, argv, timeout_s=None, input_text=None):
+        self.calls.append(list(argv))
+        ref = argv[-1]
+        if argv[:3] == ['docker', 'image', 'inspect']:
+            return (0, json.dumps([self.images[ref]]), '') if ref in self.images else (1, '[]', 'Error: No such image: %s' % ref)
+        if argv[:3] == ['docker', 'image', 'history']:
+            if ref not in self.history:
+                return 1, '', 'Error: No such image'
+            return 0, ''.join(json.dumps(h) + '\n' for h in self.history[ref]), ''
+        return 127, '', 'unexpected %r' % argv
+
+
+class _NodeKube:
+    """A read-only kubectl double for `get nodes -o json` and the kube-system UID."""
+
+    def __init__(self, nodes, uid='ks-uid-1', fail=False):
+        self.nodes, self.uid, self.fail, self.calls = nodes, uid, fail, []
+
+    def run(self, *args):
+        self.calls.append(args)
+        if args[0] != 'get':
+            raise AssertionError('the verifier wrote to the cluster: %r' % (args,))
+        if self.fail:
+            raise common.KubectlError('get nodes: rc 1: connection refused')
+        if args[1] == 'nodes':
+            return json.dumps({'items': self.nodes})
+        return self.uid
+
+
+class BadImageVerifier(LocalBase):
+    """C3: ops/factory/v2/f06_image_verify.py (the producer of the records planner.f06_problems reads) records IMAGE-VERIFY and
+    NODES-VERIFY only from what it observed, only when every check passes, and never replaces a record; f06_problems then
+    accepts them for this release, and refuses F06 at an executable admission whose node identity is unavailable."""
+
+    REV = 'a' * 40
+    GOOD_ID = 'sha256:' + '1' * 64
+    BAD_ID = 'sha256:' + '2' * 64
+
+    def setUp(self):
+        super().setUp()
+        self.v = _bad_image_verifier()
+        self.store = os.path.join(self.d, 'store')
+        os.makedirs(os.path.join(self.store, 'releases'))
+        with open(os.path.join(self.store, 'releases', 'CANDIDATE.json'), 'w') as f:
+            json.dump({'source': {'revision': self.REV}}, f)
+        self.good_ref = 'localhost/arena-runtime@' + self.GOOD_ID
+        self.bad_ref = 'localhost/arena-runtime@' + self.BAD_ID
+
+    def images(self, **bad_over):
+        cfg = {'Env': ['PATH=/usr/bin', 'ARENA_ROLE=node'], 'Labels': {'org.opencontainers.image.revision': self.REV},
+               'Entrypoint': ['/arena-node'], 'Cmd': None, 'User': '65532', 'WorkingDir': '/', 'ExposedPorts': {'8080/tcp': {}},
+               'Volumes': None}
+        good = {'Id': self.GOOD_ID, 'RootFS': {'Layers': ['sha256:' + 'a' * 64, 'sha256:' + 'b' * 64]}, 'Config': cfg,
+                'Os': 'linux', 'Architecture': 'amd64'}
+        bcfg = dict(cfg, Env=cfg['Env'] + ['ARENA_DEPLOY_VARIANT=bad-v1'],
+                    Labels=dict(cfg['Labels'], **{'arena.aiops/deploy-variant': 'bad-v1'}))
+        bad = dict(good, Id=self.BAD_ID, Config=bcfg)
+        for k, val in bad_over.items():
+            if k.startswith('cfg_'):
+                bad['Config'] = dict(bad['Config'], **{k[4:]: val})
+            else:
+                bad[k] = val
+        hist = [{'CreatedBy': 'COPY arena-node /', 'Size': '41.2MB'}, {'CreatedBy': 'FROM scratch', 'Size': '0B'}]
+        added = [{'CreatedBy': 'ENV ARENA_DEPLOY_VARIANT=bad-v1', 'Size': '0B'},
+                 {'CreatedBy': 'LABEL arena.aiops/deploy-variant=bad-v1', 'Size': '0B'}]
+        return {self.GOOD_ID: good, 'localhost/arena-runtime:bad-v1': bad}, {self.GOOD_ID: hist, 'localhost/arena-runtime:bad-v1': added + hist}
+
+    def node(self, name, refs, ready='True'):
+        return {'metadata': {'name': name, 'uid': 'uid-' + name},
+                'status': {'conditions': [{'type': 'Ready', 'status': ready}], 'images': [{'names': [r]} for r in refs]}}
+
+    def verified(self):
+        imgs, hist = self.images()
+        iv = self.v.verify_images(self.store, self.good_ref, 'localhost/arena-runtime:bad-v1', sh=_ImageSh(imgs, hist))
+        names = ['odys-local-control-plane', 'odys-local-worker', 'odys-local-worker2']
+        nv = self.v.verify_nodes(self.store, 'kind-odys-local', kube=_NodeKube([self.node(n, [self.good_ref, self.bad_ref]) for n in names]))
+        return iv, nv, names
+
+    def test_verified_records_are_what_the_planner_accepts_for_this_release_and_these_nodes(self):
+        iv, nv, names = self.verified()
+        self.assertEqual((iv['schema'], iv['verdict'], iv['variant'], iv['source_revision']),
+                         ('day8-eng.def010.image-verify.v1', 'PASS', 'bad-v1', self.REV))
+        self.assertEqual((iv['good_image'], iv['bad_image']), (self.good_ref, self.bad_ref))
+        self.assertEqual(iv['recipe_sha256'], common.sha256_file(pl.F06_RECIPE))
+        self.assertEqual({c['id'] for c in iv['checks']},
+                         {'good_pinned', 'good_revision', 'bad_distinct', 'layers', 'env', 'labels', 'config', 'history'})
+        self.assertEqual(sorted(nv['nodes']), names)
+        self.assertEqual(nv['cluster_uid'], 'ks-uid-1')
+        self.assertTrue(all(x['good']['names'] == [self.good_ref] and x['bad']['names'] == [self.bad_ref] for x in nv['nodes'].values()))
+        for p in self.v.record_paths(self.store)[1:]:
+            self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o444, 'a written record is read-only')
+        ident = {'runtime_image': self.good_ref, 'revision': self.REV, 'nodes': names, 'cluster_uid': 'ks-uid-1'}
+        b, why = pl.f06_problems(self.store, nodes_required=True, **ident)
+        self.assertEqual(why, [])
+        self.assertEqual((b['bad_image'], b['bad_digest'], b['source_revision']), (self.bad_ref, self.BAD_ID, self.REV))
+        self.assertIsNone(pl.offer_problem('F06', store_root=self.store, lab_identity=ident))
+        # another release, another good image, another node set: refused
+        self.assertIn('source revision', ' '.join(pl.f06_problems(self.store, **dict(ident, revision='b' * 40))[1]))
+        self.assertIn('pinned runtime image', ' '.join(pl.f06_problems(self.store, **dict(ident, runtime_image='x@sha256:' + '3' * 64))[1]))
+        self.assertIn('NODES-VERIFY covers', ' '.join(pl.f06_problems(self.store, **dict(ident, nodes=names[:2]))[1]))
+        # review finding 3: the records bind the cluster they were made on (its kube-system UID), not only node names
+        self.assertIn('kube-system uid', ' '.join(pl.f06_problems(self.store, nodes_required=True, **dict(ident, cluster_uid='ks-uid-2'))[1]))
+        self.assertIn('kube-system uid', ' '.join(pl.f06_problems(self.store, nodes_required=True, **dict(ident, cluster_uid=None))[1]))
+        self.assertIn('kube-system uid', str(pl.offer_problem('F06', store_root=self.store, lab_identity=dict(ident, cluster_uid='ks-uid-2'))))
+        self.assertIn('kube-system uid', str(pl.offer_problem('F06', store_root=self.store, lab_identity=dict(ident, cluster_uid=None))))
+        self.assertIn('kube-system uid', str(pl.offer_problem('F06', store_root=self.store,
+                                                              lab_identity={k: v for k, v in ident.items() if k != 'cluster_uid'})),
+                      'an executable identity without the kube-system uid is a missing identity, never a node-names-only check')
+
+    def test_the_factory_lab_identity_always_carries_the_cluster_uid_and_none_when_unreadable(self):
+        """Review finding 3: the identity every executable admission uses (factory_cli.lab_identity) names the lab's kube-system
+        UID, so a NODES-VERIFY made on another cluster with the same node names is refused, and an unreadable UID refuses."""
+        lab = {'context': 'kind-odys-local', 'image_repository': 'localhost/arena-runtime', 'image_digest': self.GOOD_ID,
+               'candidate': {'source': {'revision': self.REV}}}
+        for script, want in (('case "$*" in *nodes*) echo "n1 n2";; *kube-system*) echo "ks-uid-9";; esac', 'ks-uid-9'),
+                             ('case "$*" in *nodes*) echo "n1 n2";; *) exit 1;; esac', None)):
+            k = os.path.join(self.d, 'kubectl-%s' % want)
+            with open(k, 'w') as f:
+                f.write('#!/bin/sh\n%s\n' % script)
+            os.chmod(k, 0o755)
+            ident = factory_cli.lab_identity(lab, kubectl=k)
+            self.assertEqual((ident['nodes'], ident['cluster_uid']), (['n1', 'n2'], want))
+        iv, nv, names = self.verified()
+        ident = dict(factory_cli.lab_identity(lab, kubectl=k), nodes=names)
+        self.assertIn('kube-system uid', str(pl.offer_problem('F06', store_root=self.store, lab_identity=ident)))
+
+    def test_every_clause_of_the_identity_predicate_refuses_and_writes_nothing(self):
+        cases = {
+            'layers': dict(RootFS={'Layers': ['sha256:' + 'a' * 64, 'sha256:' + 'b' * 64, 'sha256:' + 'c' * 64]}),
+            'env': dict(cfg_Env=['PATH=/usr/bin', 'ARENA_ROLE=node', 'ARENA_DEPLOY_VARIANT=bad-v1', 'EXTRA=1']),
+            'labels': dict(cfg_Labels={'org.opencontainers.image.revision': self.REV}),
+            'config': dict(cfg_Cmd=['--fault']),
+            'bad_distinct': dict(Id=self.GOOD_ID),
+        }
+        for cid, over in cases.items():
+            imgs, hist = self.images(**over)
+            with self.subTest(cid), self.assertRaises(self.v.Refused) as cm:
+                self.v.verify_images(self.store, self.good_ref, 'localhost/arena-runtime:bad-v1', sh=_ImageSh(imgs, hist))
+            self.assertIn(cid, [c['id'] for c in cm.exception.checks if c['status'] == 'FAIL'])
+            self.assertFalse(os.path.lexists(self.v.record_paths(self.store)[1]), cid)
+        imgs, hist = self.images()
+        hist['localhost/arena-runtime:bad-v1'][0]['Size'] = '12kB'          # an added layer in the history
+        with self.assertRaisesRegex(self.v.Refused, 'history'):
+            self.v.verify_images(self.store, self.good_ref, 'localhost/arena-runtime:bad-v1', sh=_ImageSh(imgs, hist))
+        imgs, hist = self.images()
+        with self.assertRaisesRegex(self.v.Refused, 'good_pinned'):            # the tag resolved to another good image
+            self.v.verify_images(self.store, 'localhost/arena-runtime@' + self.GOOD_ID, 'localhost/arena-runtime:bad-v1',
+                                 sh=_ImageSh(dict(imgs, **{self.GOOD_ID: dict(imgs[self.GOOD_ID], Id='sha256:' + '9' * 64)}), hist))
+        with self.assertRaisesRegex(self.v.Refused, 'pinned'):
+            self.v.verify_images(self.store, 'localhost/arena-runtime:latest', 'x', sh=_ImageSh(imgs, hist))
+        with open(os.path.join(self.store, 'releases', 'CANDIDATE.json'), 'w') as f:
+            json.dump({'source': {'revision': 'c' * 40}}, f)                  # the images were built from another revision
+        with self.assertRaisesRegex(self.v.Refused, 'good_revision'):
+            self.v.verify_images(self.store, self.good_ref, 'localhost/arena-runtime:bad-v1', sh=_ImageSh(imgs, hist))
+        os.remove(os.path.join(self.store, 'releases', 'CANDIDATE.json'))
+        with self.assertRaisesRegex(self.v.Refused, 'no readable installed release'):
+            self.v.verify_images(self.store, self.good_ref, 'localhost/arena-runtime:bad-v1', sh=_ImageSh(imgs, hist))
+        self.assertFalse(os.path.lexists(self.v.record_paths(self.store)[0]), 'nothing at all was written')
+
+    def test_nodes_refuse_unless_every_ready_node_holds_both_images(self):
+        imgs, hist = self.images()
+        self.v.verify_images(self.store, self.good_ref, 'localhost/arena-runtime:bad-v1', sh=_ImageSh(imgs, hist))
+        both = [self.good_ref, self.bad_ref]
+        cases = {
+            'does not hold': [self.node('n1', both), self.node('n2', [self.good_ref])],
+            'is not Ready': [self.node('n1', both), self.node('n2', both, ready='False')],
+            'no nodes': [],
+        }
+        for why, nodes in cases.items():
+            with self.subTest(why), self.assertRaisesRegex(self.v.Refused, why):
+                self.v.verify_nodes(self.store, 'kind-odys-local', kube=_NodeKube(nodes))
+        with self.assertRaisesRegex(self.v.Refused, 'could not be read|node image check failed'):
+            self.v.verify_nodes(self.store, 'kind-odys-local', kube=_NodeKube([], fail=True))
+        with self.assertRaisesRegex(self.v.Refused, 'kube-system UID'):
+            self.v.verify_nodes(self.store, 'kind-odys-local', kube=_NodeKube([self.node('n1', both)], uid=''))
+        self.assertFalse(os.path.lexists(self.v.record_paths(self.store)[2]))
+        class Vanishing(_NodeKube):                 # the nodes are gone after the one read
+            def run(self, *args):
+                out = super().run(*args)
+                if args[1] == 'nodes':
+                    self.nodes = []
+                return out
+        rec = self.v.verify_nodes(self.store, 'kind-odys-local', kube=Vanishing([self.node('n1', both)]))
+        self.assertEqual(sorted(rec['nodes']), ['n1'], 'the node list that was checked is the one recorded')
+        os.chmod(self.v.record_paths(self.store)[2], 0o600)
+        os.remove(self.v.record_paths(self.store)[2])
+        class Appearing(_NodeKube):                 # review finding 2: a node joins after the node list was read
+            def run(self, *args):
+                out = super().run(*args)
+                if args[1] == 'nodes':
+                    self.nodes = self.nodes + [{'metadata': {'name': 'n-new', 'uid': 'u'},
+                                                'status': {'conditions': [{'type': 'Ready', 'status': 'False'}], 'images': []}}]
+                return out
+        kube = Appearing([self.node('n1', both)])
+        rec = self.v.verify_nodes(self.store, 'kind-odys-local', kube=kube)
+        self.assertEqual(sorted(rec['nodes']), ['n1'], 'only the nodes that were checked are recorded')
+        self.assertEqual(sum(1 for c in kube.calls if c[1] == 'nodes'), 1, 'one node list is both checked and recorded')
+        os.chmod(self.v.record_paths(self.store)[2], 0o600)
+        os.remove(self.v.record_paths(self.store)[2])
+        kube = _NodeKube([self.node('n1', both)])
+        self.v.verify_nodes(self.store, 'kind-odys-local', kube=kube)
+        self.assertTrue(all(c[0] == 'get' for c in kube.calls), 'read-only')
+
+    def test_nodes_need_a_pass_image_verify_and_no_record_is_ever_replaced(self):
+        with self.assertRaisesRegex(self.v.Refused, 'run `images` first'):
+            self.v.verify_nodes(self.store, 'kind-odys-local', kube=_NodeKube([]))
+        d, iv_path, nv_path = self.v.record_paths(self.store)
+        os.makedirs(d, mode=0o700)
+        both = [self.good_ref, self.bad_ref]
+        for over in ({'verdict': 'FAIL'}, {'schema': 'other'}, {'bad_image': 'localhost/arena-runtime:bad-v1'}):
+            rec = dict({'schema': 'day8-eng.def010.image-verify.v1', 'verdict': 'PASS', 'good_image': self.good_ref,
+                        'bad_image': self.bad_ref}, **over)
+            with open(iv_path, 'w') as f:
+                json.dump(rec, f)
+            with self.subTest(over), self.assertRaisesRegex(self.v.Refused, 'is not a PASS record'):
+                self.v.verify_nodes(self.store, 'kind-odys-local', kube=_NodeKube([self.node('n1', both)]))
+            self.assertFalse(os.path.lexists(nv_path))
+        os.remove(iv_path)
+        iv, nv, _ = self.verified()
+        before = [open(p, 'rb').read() for p in self.v.record_paths(self.store)[1:]]
+        imgs, hist = self.images()
+        with self.assertRaisesRegex(self.v.Refused, 'never replaced'):
+            self.v.verify_images(self.store, self.good_ref, 'localhost/arena-runtime:bad-v1', sh=_ImageSh(imgs, hist))
+        with self.assertRaisesRegex(self.v.Refused, 'never replaced'):
+            self.v.verify_nodes(self.store, 'kind-odys-local', kube=_NodeKube([]))
+        self.assertEqual([open(p, 'rb').read() for p in self.v.record_paths(self.store)[1:]], before)
+
+    def test_the_command_line_exits_1_with_the_reason_and_writes_nothing(self):
+        r = subprocess.run([sys.executable, '-I', '-B', os.path.join(lab_env.REPO, 'ops', 'factory', 'v2', 'f06_image_verify.py'),
+                            'images', '--store', self.store, '--good-image', 'localhost/arena-runtime:latest', '--bad-tag', 'x'],
+                           capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertEqual(json.loads(r.stdout)['verdict'], 'REFUSED')
+        r = subprocess.run([sys.executable, '-I', '-B', os.path.join(lab_env.REPO, 'ops', 'factory', 'v2', 'f06_image_verify.py'),
+                            'images', '--store', self.store, '--good-im', 'x', '--bad-tag', 'x'], capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 2, 'no abbreviated options')
+        self.assertFalse(os.path.lexists(self.v.record_paths(self.store)[0]))
+
+    def test_f06_is_refused_at_an_executable_admission_without_the_lab_node_identity(self):
+        _, _, names = self.verified()
+        ident = {'runtime_image': self.good_ref, 'revision': self.REV}
+        for nodes in (None, []):
+            with self.subTest(nodes=nodes):
+                b, why = pl.f06_problems(self.store, nodes_required=True, **dict(ident, nodes=nodes))
+                self.assertIsNone(b)
+                self.assertIn('node identity is unavailable', ' '.join(why))
+                self.assertIn('node identity is unavailable', pl.offer_problem('F06', store_root=self.store, lab_identity=dict(ident, nodes=nodes)))
+        self.assertIn('node identity is unavailable', pl.offer_problem('F06', store_root=self.store, lab_identity=ident),
+                      'a live identity without node names is a missing identity')
+        # the preview stays honest and records-only: no lab identity, or the catalogue's records-only precondition
+        self.assertIsNone(pl.offer_problem('F06', store_root=self.store))
+        self.assertEqual(pl.f06_problems(self.store, runtime_image=self.good_ref, revision=self.REV)[1], [])
+        os.chmod(os.path.join(self.store, 'f06'), 0o700)
+        for p in self.v.record_paths(self.store)[1:]:
+            os.chmod(p, 0o600)
+            os.remove(p)
+        self.assertIn('no verified bad-deploy image', pl.offer_problem('F06', store_root=self.store))
+
+    def test_every_executable_f06_and_ic1_admission_refuses_without_the_node_and_cluster_identity(self):
+        """Part A (scenario eligibility): the three executable boundaries -- offer_problem with a lab identity, a non-preview
+        select, and plan_episode's bad-image binding -- refuse F06 and IC-1 when the node names or the kube-system uid are
+        missing; only the preview (no lab identity) stays records-only."""
+        _, _, names = self.verified()
+        full = {'runtime_image': self.good_ref, 'revision': self.REV, 'nodes': names, 'cluster_uid': 'ks-uid-1'}
+        no_uid = {k: v for k, v in full.items() if k != 'cluster_uid'}
+        b, why = pl.f06_problems(self.store, nodes_required=True, **no_uid)
+        self.assertIsNone(b)
+        self.assertIn('kube-system uid', ' '.join(why))
+        self.assertIn('kube-system uid', str(pl.offer_problem('IC-1', 'operator', self.store, no_uid)))
+        self.assertIsNone(pl.offer_problem('F06', store_root=self.store), 'the preview stays records-only')
+        wd = os.path.join(self.d, 'sel')
+        for fam in ('F06', 'IC-1'):
+            with self.subTest(family=fam), self.assertRaises(pl.PlannerRefused) as cm:
+                pl.select(fam, None, None, {}, self.store, 'ks-uid-1', wd, provider_opt_in='operator', lab_identity=None,
+                          planner_fn=lambda *a, **kw: self.fail('a select without the lab identity never plans F06'))
+            self.assertIn('node identity is unavailable', str(cm.exception))
+        lab = {'store': self.store, 'context': 'kind-odys-local', 'policy': {}, 'candidate': {'source': {'revision': self.REV}}}
+        for ident, rx in ((no_uid, 'kube-system uid'), (dict(full, nodes=None), 'node identity is unavailable')):
+            with self.subTest(ident=sorted(ident)), \
+                    mock.patch.object(factory_cli, 'lab_identity', lambda lab_, ident=ident: dict(ident)), \
+                    mock.patch.object(factory_cli.planner, 'offer_problem', lambda *a, **kw: None), \
+                    mock.patch.object(factory_cli.hc, 'host_gate', lambda *a, **kw: self.fail('refused before the host gate')), \
+                    self.assertRaises(factory_cli.FactoryRefused) as cm:
+                factory_cli.plan_episode(lab, 'F06', os.path.join(self.d, 'work'), 1, False, log=lambda s: None)
+            self.assertIn(rx, str(cm.exception))
 
 
 if __name__ == '__main__':
