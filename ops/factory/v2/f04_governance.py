@@ -12,7 +12,8 @@ module whose bytes the lift binds.
    be one the executor accepts, and the UTC timestamp vary. Every other field is fixed:
    - the rule sha256 and LOCK_TIMEOUT_MS of rules/f04_bounded_lock.py, and its edge policy;
    - the INSTALLED release (the short revision and the sha256 of releases/CANDIDATE.json);
-   - the cluster kind-odys-factory, ONE E2 episode, lock_rows 1, hold <= 240 s and one attempt;
+   - the cluster: kind-odys-factory, or an ODYS-owned local cluster (kind-odys-local[-<suffix>]) named with its
+     kube-system UID; ONE E2 episode, lock_rows 1, hold <= 240 s and one attempt;
    - the package sha256, which must equal the dossier sha256 the lift binds.
    Any other text refuses: a forged, contradictory or edited decision, another release or another cluster.
 2. Authority binding (authority_problems). The installed release must have an unexpired human FACTORY_LAB authorization
@@ -20,6 +21,13 @@ module whose bytes the lift binds.
    kind-odys-factory; both must be the decision operator's own records (review 2 MINOR-2). At the GO (go_problems) the
    authorization must also pass release_proof.lab_authorization_problems for
    the live environment (cluster UID), and the environment must be kind-odys-factory.
+   For a decision that names an ODYS-owned local cluster, its context and kube-system UID take the place of
+   kind-odys-factory: the human FACTORY_LAB authorization must be for that context AND that UID (what `release
+   lab-authorize` binds), no human lab scope is asked for (that cluster has none: factory_cli.local_lab_context verifies it
+   by its recorded UID), and the GO must be on the live cluster of that context and UID (go_problems). lab_problems binds
+   the lab that local_lab_context verified to the decision; today only `odys local` (local_env) asks it before it offers
+   F04: binding the Factory's own plan step to it is a change to the protected factory_cli.plan_episode, proposed and not
+   applied. The decision alone names the cluster: no scope can re-target it.
 3. Single use (record_use, consumed_problems). At the real launch boundary, factory_episode._authorize_locked, under the
    store-wide seed lock and BEFORE the seed is consumed and the runner GO file exists, one write-once 0444 use record
    <store>/lift-uses/F04-BOUNDED-LOCK.<lift sha256>.json is created with O_EXCL. Once any use record names this lift
@@ -60,10 +68,70 @@ OPERATOR_RE = re.compile(r'^[a-z][a-z0-9._-]{0,63}$')   # = family_inputs.OPERAT
 TEMPLATE = ('F04-BOUNDED-LOCK DECISION (operator: {who}, {utc})\n'
             'I adopt rule F04-BOUNDED-LOCK, module sha256 {rule}, with\n'
             'LOCK_TIMEOUT_MS = {lt} and the edge policy {edge}, on release {rel} (candidate\n'
-            '{cand}), for ONE F04 E2 episode on kind-odys-factory: lock_rows 1,\n'
+            '{cand}), for ONE F04 E2 episode on {cluster}: lock_rows 1,\n'
             'hold <= 240 s, one attempt on a fresh seed, STOP and the guard as today, cleanup verified. Package sha256\n'
             '{pkg}.\n')
 _WHO, _UTC = 'QQF04WHOQQ', 'QQF04UTCQQ'
+_CLUSTER_RE = re.compile(r'for ONE F04 E2 episode on (\S+?)(?: \(kube-system uid ([^)\s]*)\))?: lock_rows 1,')
+UID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')   # a Kubernetes object UID
+
+
+def local_context(ctx):
+    """True only for the kube context of an ODYS-owned local cluster: kind-<name>, name as local_env.NAME_RE."""
+    from . import local_env   # lazy: the one definition of a local cluster name
+    return isinstance(ctx, str) and ctx.startswith('kind-') and bool(local_env.NAME_RE.match(ctx[len('kind-'):]))
+
+
+def cluster_token(ctx, uid=None):
+    """How the decision names its cluster: kind-odys-factory as before (byte-identical), a local cluster with its UID."""
+    return ctx if uid is None else '%s (kube-system uid %s)' % (ctx, uid)
+
+
+def decision_cluster(text):
+    """(context, uid or None) that the decision text names, or (None, None)."""
+    m = _CLUSTER_RE.search(text) if isinstance(text, str) else None
+    return (m.group(1), m.group(2)) if m else (None, None)
+
+
+def bound_context(store_root):
+    """(context, uid) of the cluster the adopted lift's decision names, only while that lift itself verifies
+    (family_inputs.f04_lift_activation); else (kind-odys-factory, None): without a verifying lift only the catalog F04 route
+    can activate F04, and it binds the human-scoped lab, never the cluster of a used, expired or altered lift."""
+    from . import family_inputs as fi
+    approved = os.path.join(store_root, 'approved')
+    lp = lift.path_for(approved, F4.LIFT_ID)
+    if not os.path.lexists(lp) or fi.f04_lift_activation(approved)[1]:
+        return CLUSTER_CONTEXT, None
+    ctx, uid = decision_cluster(read_decision(common.read_json(lp)['decision']['path']))
+    return (ctx, uid) if ctx else (CLUSTER_CONTEXT, None)
+
+
+def lab_problems(store_root, lab):
+    """[] when the lab this invocation verified is the cluster the verified F04 lift's decision names: kind-odys-factory
+    under its human lab scope (factory_cli.lab_context), or the ODYS-owned local cluster that factory_cli.local_lab_context
+    verified (profile LOCAL) with the decision's kube-system UID. Else the reasons (fail closed)."""
+    from . import family_inputs as fi
+    lab = lab or {}
+    try:
+        op, why = fi.f04_activation(os.path.join(store_root, 'approved'))
+        if why:
+            return why
+        ctx, uid = bound_context(store_root)
+    except Exception as e:   # noqa: BLE001
+        return ['the F04 decision cluster could not be read: %s: %s (fail closed)' % (type(e).__name__, e)]
+    why = []
+    if lab.get('context') != ctx:
+        why.append('the F04 decision is for %s, this lab is %s' % (ctx, lab.get('context')))
+    if local_context(ctx):
+        v = lab.get('lab_verify') or {}
+        if lab.get('profile') != 'LOCAL':
+            why.append('the F04 decision for %s binds the ODYS-owned local cluster, and this lab was not admitted as it' % ctx)
+        elif v.get('status') != 'VERIFIED' or v.get('uid') != uid:
+            why.append('the F04 decision binds %s with kube-system uid %s; the verified lab is %s with uid %s' % (
+                ctx, uid, v.get('status'), v.get('uid')))
+    elif lab.get('profile') == 'LOCAL':
+        why.append('the F04 decision for %s binds a human-scoped lab, and this lab is the local cluster' % ctx)
+    return why
 
 
 def _sha_file(path):
@@ -83,10 +151,11 @@ def installed_release(store_root):
     return json.loads(raw), hashlib.sha256(raw).hexdigest()
 
 
-def decision_text(who, utc, cand, cand_sha, dossier_sha):
-    """The exact decision text for these values (what script 30 writes)."""
+def decision_text(who, utc, cand, cand_sha, dossier_sha, ctx=CLUSTER_CONTEXT, uid=None):
+    """The exact decision text for these values (what script 30 writes for kind-odys-factory, byte for byte)."""
     return TEMPLATE.format(who=who, utc=utc, rule=F4.RULE_SHA256, lt=F4.LOCK_TIMEOUT_MS, edge=F4.EDGE_POLICY_RULE,
-                           rel=str((cand.get('source') or {}).get('revision') or '')[:7], cand=cand_sha, pkg=dossier_sha)
+                           rel=str((cand.get('source') or {}).get('revision') or '')[:7], cand=cand_sha,
+                           cluster=cluster_token(ctx, uid), pkg=dossier_sha)
 
 
 def read_decision(path):
@@ -95,13 +164,22 @@ def read_decision(path):
         return f.read().decode('utf-8', errors='strict')
 
 
-def decision_problems(text, cand, cand_sha, dossier_sha):
+def decision_problems(text, cand, cand_sha, dossier_sha, ctx=CLUSTER_CONTEXT, uid=None):
     """(operator, problems): problems == [] only when text IS the script-30 decision for the installed release and the
-    lift's dossier, signed by an operator name the executor accepts, with a well-formed UTC timestamp."""
+    lift's dossier, for the cluster ctx (kind-odys-factory, or an ODYS-owned local cluster with its kube-system uid), signed
+    by an operator name the executor accepts, with a well-formed UTC timestamp."""
+    if ctx == CLUSTER_CONTEXT:
+        if uid is not None:
+            return None, ['the decision for %s names a cluster uid: the factory lab is bound by its lab scope' % ctx]
+    elif not local_context(ctx):
+        return None, ['the decision names the cluster %r: an F04 lift binds only %s or an ODYS-owned local cluster '
+                      '(kind-odys-local[-<suffix>])' % (ctx, CLUSTER_CONTEXT)]
+    elif not (isinstance(uid, str) and UID_RE.match(uid)):
+        return None, ['the decision for the local cluster %s names no kube-system uid: it binds one cluster, not a name' % ctx]
     rev = str((cand.get('source') or {}).get('revision') or '')
     if not re.match(r'^[0-9a-f]{40}$', rev) or not re.match(r'^[0-9a-f]{64}$', str(cand_sha)):
         return None, ['the installed release has no readable source revision / candidate sha256']
-    rx = re.escape(decision_text(_WHO, _UTC, cand, cand_sha, dossier_sha))
+    rx = re.escape(decision_text(_WHO, _UTC, cand, cand_sha, dossier_sha, ctx, uid))
     rx = rx.replace(_WHO, r'([a-z][a-z0-9._-]{0,63})').replace(_UTC, r'([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)')
     m = re.fullmatch(rx, text if isinstance(text, str) else '', flags=re.ASCII)
     if not m:
@@ -122,16 +200,20 @@ def _release_records(store_root, cand):
     return sorted(glob.glob(os.path.join(store_root, 'approved', 'LAB-RELEASE-%s-*.json' % rid)))
 
 
-def authority_problems(store_root, cand, cand_sha, now, environment=None, operator=None):
-    """Reasons the installed release and the lab scope do not bind this F04 lift to kind-odys-factory now. With an
-    environment (at the GO): the release authorization must also fully verify for that live cluster. With an operator
-    (the decision's): the release authorization and the lab scope must be that same human operator's."""
+def authority_problems(store_root, cand, cand_sha, now, environment=None, operator=None, context=CLUSTER_CONTEXT, uid=None):
+    """Reasons the installed release and the lab scope do not bind this F04 lift to the decision's cluster now
+    (kind-odys-factory, or an ODYS-owned local context with its kube-system uid). With an environment (at the GO): the
+    release authorization must also fully verify for that live cluster. With an operator (the decision's): the release
+    authorization and the lab scope must be that same human operator's. A local cluster has no human lab scope: the
+    authorization of its context AND uid is the human binding."""
     from . import release_proof as rp   # lazy: release_proof is heavy and only needed here
     why, ok = [], False
     for p in _release_records(store_root, cand):
         try:
             rec = common.read_json(p)
-            if (rec.get('cluster') or {}).get('context') != CLUSTER_CONTEXT or rec.get('operator_is_human') is not True:
+            if (rec.get('cluster') or {}).get('context') != context or rec.get('operator_is_human') is not True:
+                continue
+            if context != CLUSTER_CONTEXT and (uid is None or (rec.get('cluster') or {}).get('kube_system_uid') != uid):
                 continue
             if rec.get('decision') != rp.LAB_DECISION or rec.get('assurance_profile') != rp.ASSURANCE_FACTORY_LAB:
                 continue
@@ -149,8 +231,14 @@ def authority_problems(store_root, cand, cand_sha, now, environment=None, operat
             continue
     if not ok:
         why.append('no unexpired human FACTORY_LAB authorization of the installed release %s (candidate %s) for %s%s%s' % (
-            cand.get('release_id'), str(cand_sha)[:12], CLUSTER_CONTEXT, ' and this live cluster' if environment is not None else '',
+            cand.get('release_id'), str(cand_sha)[:12], cluster_token(context, uid),
+            ' and this live cluster' if environment is not None else '',
             ' by the decision operator %s' % operator if operator is not None else ''))
+    if context != CLUSTER_CONTEXT:
+        if environment is not None and (environment.get('context'), (environment.get('cluster') or {}).get('uid')) != (context, uid):
+            why.append('the live environment is %r (uid %r), not %s' % (environment.get('context'),
+                                                                     (environment.get('cluster') or {}).get('uid'), cluster_token(context, uid)))
+        return why
     scopes = sorted(glob.glob(os.path.join(store_root, 'approved', 'LAB-SCOPE*.json')), key=os.path.getmtime)
     scope = None
     for p in reversed(scopes):   # the scope factory_cli.lab_context uses
@@ -241,8 +329,10 @@ def static_problems(approved_root, rec, now=None, own_run=None):
     store_root = os.path.dirname(os.path.abspath(approved_root))
     cand, cand_sha = installed_release(store_root)
     text = read_decision(rec['decision']['path'])
-    op, why = decision_problems(text, cand, cand_sha, rec['dossier']['sha256'])
-    why = why + authority_problems(store_root, cand, cand_sha, now, operator=op)
+    ctx, uid = decision_cluster(text)
+    ctx = ctx or CLUSTER_CONTEXT                 # the ONE cluster, named by the signed decision itself (never by a scope)
+    op, why = decision_problems(text, cand, cand_sha, rec['dossier']['sha256'], ctx, uid)
+    why = why + authority_problems(store_root, cand, cand_sha, now, operator=op, context=ctx, uid=uid)
     why += consumed_problems(store_root, _sha_file(lift.path_for(approved_root, F4.LIFT_ID)), rec['decision']['sha256'], own_run=own_run)
     return (None, why) if why else (op, [])
 
@@ -350,7 +440,8 @@ def go_problems(store_root, plan_path, spec, environment, now=None):
         if why:
             return ['F04 GO refused: %s' % w for w in why]
         cand, cand_sha = installed_release(store_root)
-        why = authority_problems(store_root, cand, cand_sha, now, environment=environment, operator=op)
+        ctx, uid = bound_context(store_root)
+        why = authority_problems(store_root, cand, cand_sha, now, environment=environment, operator=op, context=ctx, uid=uid)
         why += launch_problems(plan_path, spec, op, cand)
         return ['F04 GO refused: %s' % w for w in why]
     except Exception as e:   # noqa: BLE001 - an unverifiable F04 GO is refused

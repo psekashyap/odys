@@ -52,12 +52,13 @@ FIXTURE_DOSSIER_SHA = hashlib.sha256(FIXTURE_DOSSIER.encode()).hexdigest()
 ISO = lambda t: time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(t))  # noqa: E731
 
 
-def decision_text(operator=OPERATOR, rule_sha=None, utc='2026-11-12T00:00:00Z', cand_sha=None, dossier_sha=None, rel=None):
+def decision_text(operator=OPERATOR, rule_sha=None, utc='2026-11-12T00:00:00Z', cand_sha=None, dossier_sha=None, rel=None,
+                  ctx=None, uid=None):
     """The script-30 decision text, filled in as an OFFLINE TEST FIXTURE for the fixture release (never an operator
-    decision; the file lives in a scratch store under fixture-inputs/)."""
+    decision; the file lives in a scratch store under fixture-inputs/). ctx/uid: the cluster the decision names."""
     return G.TEMPLATE.format(who=operator, utc=utc, rule=rule_sha or F4.RULE_SHA256, lt=F4.LOCK_TIMEOUT_MS,
                              edge=F4.EDGE_POLICY_RULE, rel=rel or 'a' * 7, cand=cand_sha or FIXTURE_CANDIDATE_SHA,
-                             pkg=dossier_sha or FIXTURE_DOSSIER_SHA)
+                             cluster=G.cluster_token(ctx or G.CLUSTER_CONTEXT, uid), pkg=dossier_sha or FIXTURE_DOSSIER_SHA)
 
 
 def write_ro(path, data, mode=0o444):
@@ -463,6 +464,153 @@ class TestExecutorFacts(unittest.TestCase):
         reg = common.read_text(os.path.join(arena, 'internal', 'fault', 'registry.go'))
         self.assertIn('var operatorPattern = regexp.MustCompile(`%s`)' % fi.OPERATOR_RE.pattern, reg)
         self.assertEqual(fi.F04_APPROVAL_ENV, ENV)
+
+
+LOCAL, LOCAL_UID = 'kind-odys-local', '0f1e2d3c-4b5a-4968-8776-655443322110'
+
+
+def local_fixture(store, ctx=LOCAL, uid=LOCAL_UID, auth_ctx=LOCAL, auth_uid=LOCAL_UID):
+    """OFFLINE TEST FIXTURE: the installed release, the human FACTORY_LAB authorization of it for the ODYS-owned local cluster
+    (auth_ctx, auth_uid: what `release lab-authorize` binds), no human lab scope, and a lift whose decision names ctx/uid."""
+    govern_fixture(store, release_edit=lambda r: r['cluster'].update(context=auth_ctx, kube_system_uid=auth_uid))
+    p = os.path.join(store, 'approved', 'LAB-SCOPE-FIXTURE.json')
+    os.chmod(p, 0o644)
+    os.remove(p)
+    return adopt_fixture(store, decision=decision_text(ctx=ctx, uid=uid), govern=False)
+
+
+class TestOwnedLocalBinding(unittest.TestCase):
+    """C4: the existing F04 governance binds a lift to the verified ODYS-owned local cluster. The signed decision names the
+    cluster's context and kube-system UID; the human FACTORY_LAB release authorization of that same context and UID stands
+    where a human lab scope stands for kind-odys-factory; the plan binds the lab that local_lab_context verified, and the GO
+    the live cluster. Everything else (decision, review, lift, expiry, one use) is unchanged."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = os.path.join(self.tmp.name, 'store')
+        self.approved = os.path.join(self.store, 'approved')
+        os.makedirs(self.approved)
+
+    def tearDown(self):
+        for d, _, fs in os.walk(self.tmp.name):
+            os.chmod(d, 0o755)
+            for f in fs:
+                os.chmod(os.path.join(d, f), 0o644)
+        self.tmp.cleanup()
+
+    def act(self):
+        return fi.f04_activation(self.approved)
+
+    def refused(self, rx):
+        op, why = self.act()
+        self.assertIsNone(op)
+        self.assertRegex(' '.join(why), rx)
+
+    def local_lab(self, **over):
+        return dict({'store': self.store, 'context': LOCAL, 'profile': 'LOCAL', 'lab_verify': {'status': 'VERIFIED', 'uid': LOCAL_UID}},
+                    **over)
+
+    def test_a_local_decision_activates_with_the_local_release_authorization_and_no_human_scope(self):
+        local_fixture(self.store)
+        self.assertEqual(self.act(), (OPERATOR, []))
+        self.assertEqual(G.bound_context(self.store), (LOCAL, LOCAL_UID))
+        self.assertEqual(G.lab_problems(self.store, self.local_lab()), [])
+
+    def test_a_lift_that_no_longer_verifies_never_decides_the_cluster_of_the_catalog_route(self):
+        """Review finding 1: when the local lift does not verify (used, tampered, expired) and the catalog F04 route activates
+        F04, the cluster is the catalog's own (kind-odys-factory under its human lab scope), never the stale lift's."""
+        from v2 import catalog
+        local_fixture(self.store)
+        tamper(os.path.join(self.store, 'fixture-inputs', 'REVIEW.md'))
+        self.assertTrue(fi.f04_lift_activation(self.approved)[1])
+        with mock.patch.object(catalog, 'f04_route', lambda *a, **k: ('owner', [])):
+            self.assertEqual(self.act(), ('owner', []))
+            self.assertEqual(G.bound_context(self.store), (G.CLUSTER_CONTEXT, None))
+            self.assertTrue(G.lab_problems(self.store, self.local_lab()))
+            self.assertEqual(G.lab_problems(self.store, {'context': G.CLUSTER_CONTEXT, 'profile': 'FACTORY'}), [])
+
+    def test_the_factory_decision_text_is_byte_identical_and_names_no_uid(self):
+        self.assertIn('for ONE F04 E2 episode on kind-odys-factory: lock_rows 1,\n', decision_text())
+        self.assertEqual(G.decision_cluster(decision_text()), (G.CLUSTER_CONTEXT, None))
+        self.assertIn('on kind-odys-local (kube-system uid %s): lock_rows 1,' % LOCAL_UID, decision_text(ctx=LOCAL, uid=LOCAL_UID))
+
+    def test_a_local_decision_must_name_the_uid_of_its_release_authorization(self):
+        local_fixture(self.store, uid='99999999-4b5a-4968-8776-655443322110')
+        self.refused('FACTORY_LAB authorization .* for kind-odys-local')
+        self.tearDown(); self.setUp()   # noqa: E702
+        local_fixture(self.store, uid=None)
+        self.refused('names no kube-system uid')
+        self.tearDown(); self.setUp()   # noqa: E702
+        local_fixture(self.store, auth_ctx='kind-odys-factory')
+        self.refused('FACTORY_LAB authorization .* for kind-odys-local')
+
+    def test_a_decision_naming_another_cluster_is_refused(self):
+        for ctx in ('kind-other', 'kind-odys-local-' + 'x' * 70, 'odys-local', 'kind-odys-localx'):
+            with self.subTest(ctx):
+                self.tearDown(); self.setUp()   # noqa: E702
+                local_fixture(self.store, ctx=ctx, auth_ctx=ctx)
+                self.refused('binds only kind-odys-factory or an ODYS-owned local cluster|not exactly')
+
+    def test_the_factory_binding_still_needs_its_human_scope_and_a_local_scope_never_retargets_it(self):
+        adopt_fixture(self.store)
+        self.assertEqual(self.act(), (OPERATOR, []))
+        time.sleep(0.02)
+        write_ro(os.path.join(self.approved, 'LAB-SCOPE-ZZ.json'), json.dumps(
+            {'decision': 'APPROVE_LAB_INFRA', 'operator': OPERATOR, 'operator_is_human': True, 'expires_at': ISO(time.time() + 86400),
+             'note': 'OFFLINE TEST FIXTURE', 'cluster': {'context': LOCAL}}))
+        self.refused('lab scope')
+        self.assertEqual(G.bound_context(self.store), (G.CLUSTER_CONTEXT, None), 'the decision alone names the cluster')
+
+    def test_the_plan_binds_only_the_local_cluster_that_local_lab_context_verified(self):
+        local_fixture(self.store)
+        self.assertEqual(G.lab_problems(self.store, self.local_lab()), [])
+        cases = {'a human-scoped lab of that name': self.local_lab(profile=None),
+                 'a replaced cluster of the same name': self.local_lab(lab_verify={'status': 'VERIFIED', 'uid': 'another-uid'}),
+                 'an unverified cluster': self.local_lab(lab_verify={'status': 'NOT_VERIFIED', 'uid': LOCAL_UID}),
+                 'the factory lab': {'store': self.store, 'context': G.CLUSTER_CONTEXT}}
+        for why, lab in cases.items():
+            with self.subTest(why):
+                self.assertTrue(G.lab_problems(self.store, lab))
+        os.chmod(self.approved, 0o755)
+        for p in glob.glob(os.path.join(self.approved, 'LIFT-*')):
+            os.chmod(p, 0o644)
+            os.remove(p)
+        self.assertTrue(G.lab_problems(self.store, self.local_lab()), 'no lift: nothing binds a local lab')
+
+    def test_the_go_binds_the_live_local_cluster_by_context_and_uid(self):
+        local_fixture(self.store)
+        cand, csha = G.installed_release(self.store)
+        ctx, uid = G.bound_context(self.store)
+        with mock.patch('v2.release_proof.lab_authorization_problems', lambda *a: []):
+            ok = G.authority_problems(self.store, cand, csha, time.time(), environment={'context': LOCAL, 'cluster': {'uid': LOCAL_UID}},
+                                      operator=OPERATOR, context=ctx, uid=uid)
+            self.assertEqual(ok, [])
+            for env in ({'context': LOCAL, 'cluster': {'uid': 'another-uid'}}, {'context': G.CLUSTER_CONTEXT, 'cluster': {'uid': LOCAL_UID}}):
+                with self.subTest(env=env):
+                    self.assertTrue(G.authority_problems(self.store, cand, csha, time.time(), environment=env, operator=OPERATOR,
+                                                         context=ctx, uid=uid))
+
+    def test_a_lift_that_no_longer_verifies_binds_no_local_lab(self):
+        local_fixture(self.store)
+        tamper(os.path.join(self.store, 'fixture-inputs', 'REVIEW.md'))
+        self.assertEqual(G.bound_context(self.store), (G.CLUSTER_CONTEXT, None), 'an unverified lift names no cluster')
+        self.assertTrue(G.lab_problems(self.store, self.local_lab()), 'and binds nothing')
+
+    def test_the_runner_go_of_a_local_f04_episode_binds_the_live_cluster(self):
+        local_fixture(self.store)
+        with mock.patch('v2.release_proof.lab_authorization_problems', lambda *a: []), \
+                mock.patch.object(G, 'launch_problems', lambda *a: []):
+            self.assertEqual(G.go_problems(self.store, 'PLAN.json', {}, {'context': LOCAL, 'cluster': {'uid': LOCAL_UID}}), [])
+            for env in ({'context': LOCAL, 'cluster': {'uid': '99999999-4b5a-4968-8776-655443322110'}},
+                        {'context': G.CLUSTER_CONTEXT, 'cluster': {'uid': LOCAL_UID}}):
+                with self.subTest(env=env):
+                    self.assertTrue(G.go_problems(self.store, 'PLAN.json', {}, env))
+
+    def test_expiry_and_a_consumed_lift_still_refuse_a_local_decision(self):
+        local_fixture(self.store)
+        cand, csha = G.installed_release(self.store)
+        self.assertTrue(G.authority_problems(self.store, cand, csha, time.time() + 2 * 86400, operator=OPERATOR, context=LOCAL,
+                                             uid=LOCAL_UID), 'an expired release authorization binds nothing')
 
 
 if __name__ == '__main__':

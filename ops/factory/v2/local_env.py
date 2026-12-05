@@ -139,10 +139,10 @@ BLOCKERS = {
         'where': 'ops/factory/v2/rules/f02_mta1.py, ops/factory/v2/family_inputs.py RELEASE_GATE_TOKENS',
         'needs': 'the adoption record and gate observations measured on the local release'},
     'LOCK_CONTENTION_LANE': {
-        'summary': 'the database lock scenario is held until its bounded-lock rule is adopted, and is bound to the Factory '
-                   'cluster context',
+        'summary': 'the database lock scenario is held until its bounded-lock rule is adopted for this cluster',
         'where': 'ops/factory/v2/f04_governance.py',
-        'needs': 'a local equivalent of the bounded-lock governance'},
+        'needs': "the bounded-lock lift (decision, independent review, adoption) whose decision names this owned cluster's "
+                 'context and kube-system UID, and the human FACTORY_LAB release authorization of that same cluster'},
     'BAD_DEPLOY_IMAGE': {
         'summary': 'the bad-deployment scenarios need a verified faulty image on every node; no verification record of '
                    'this release and these nodes exists',
@@ -1039,6 +1039,19 @@ def checkout_identity(repo=lab_env.REPO, sh=None):
     return {'revision': head, 'generator_tree': tree, 'modified_files': None if dirty is None else bool(dirty)}
 
 
+def _f04_lane_problems(store, home, name):
+    """[] when the adopted F04 lift verifies (f04_governance through family_inputs.f04_activation: decision, review,
+    release authorization, expiry, unused) and its decision names this owned cluster: kind-<name> and the kube-system UID
+    this tool's ledger recorded. Only whether `execute` offers F04; the child's Factory checks the lift again against the
+    cluster local_lab_context verifies, and the GO against the live cluster."""
+    from . import f04_governance
+    uid = _owned_uid(home, name)
+    if not uid:
+        return ['no local cluster recorded in the ledger']
+    return f04_governance.lab_problems(os.path.abspath(store), {'context': 'kind-%s' % name, 'profile': 'LOCAL',
+                                                                 'lab_verify': {'status': 'VERIFIED', 'uid': uid}})
+
+
 def _f06_record_problems(store, home, name):
     """[] when the bad-deploy records (IMAGE-VERIFY / NODES-VERIFY, made by f06_image_verify.py) verify for the installed
     release and the runtime image of this Factory-topology session (planner.f06_problems, records only). Only whether
@@ -1359,6 +1372,8 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, authorize=False, provider
         raise LocalRefused('--provider-opt-in is consent for a provider scenario (F07, F08, F09, QW-1v2); no provider scenario '
                            'was asked for', 64)
     waived = {'PROVIDER_ACTUATOR'} if provider_opt_in else set()
+    if 'F04' in scenarios and not _f04_lane_problems(store, home, name):
+        waived.add('LOCK_CONTENTION_LANE')                # the verified lift names this owned cluster (context and UID)
     if any('BAD_DEPLOY_IMAGE' in SCENARIO_BLOCKERS.get(s, ()) for s in scenarios) and not _f06_record_problems(store, home, name):
         waived.add('BAD_DEPLOY_IMAGE')                    # the records verify for this release and runtime image
     blocked = {s: [b for b in SCENARIO_BLOCKERS.get(s, ()) if b not in waived] for s in scenarios}

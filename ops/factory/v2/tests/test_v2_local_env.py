@@ -1796,6 +1796,25 @@ class LocalFactory(LocalFactoryBase):
         self.assertIsNone(planner.offer_problem('F07', 'op'))
         self.assertIsNone(planner.offer_problem('F01', None), 'no consent is asked of a scenario without a provider actuator')
 
+    def test_f04_is_offered_only_when_the_verified_lift_binds_this_owned_cluster(self):
+        sys.path.insert(0, HERE)
+        import test_v2_f04_activation as t4
+        runner, launched = self.recorder()
+        with self.assertRaisesRegex(le.LocalRefused, 'F04 \\(LOCK_CONTENTION_LANE\\)'):
+            self.execute(['F04'], runner=runner)                              # no lift: the lane stays closed
+        uid = le._owned_uid(self.home, 'odys-local')
+        other = t4.local_fixture(os.path.join(self.d, 'other-store'), uid='99999999-1111-4222-8333-444444444444',
+                                 auth_uid='99999999-1111-4222-8333-444444444444')
+        self.assertTrue(other)
+        with mock.patch.object(le, '_f04_lane_problems', wraps=le._f04_lane_problems) as lane:
+            with self.assertRaisesRegex(le.LocalRefused, 'F04 \\(LOCK_CONTENTION_LANE\\)'):
+                le.execute(self.home, os.path.join(self.d, 'other-store'), ['F04'], authorize=True, tools=self.tools, now=NOW + 5,
+                           runner=runner)                                 # a lift for another cluster of that name
+            self.assertTrue(lane.called)
+        t4.local_fixture(self.store, uid=uid, auth_uid=uid)
+        self.execute(['F04'], runner=runner)
+        self.assertEqual([a[a.index('--family') + 1] for a, _, _ in launched], ['F04'], 'the Factory itself then checks the lift again')
+
     def test_f06_and_ic1_are_offered_only_when_the_bad_image_records_verify_for_this_release_and_image(self):
         """Review finding 5: BAD_DEPLOY_IMAGE closes once IMAGE-VERIFY / NODES-VERIFY verify (planner.f06_problems, records
         only, for the installed release and the session's runtime image); the Factory child then checks them again against
