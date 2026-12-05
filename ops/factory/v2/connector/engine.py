@@ -619,13 +619,18 @@ class Engine:
                 if not cfg or p:
                     out.append(self.audit.append('CLEANUP_BLOCKED', now, decision_id=e['decision_id'], why='no config or no policy'))
                     continue
+                # one intervention record per attempt (never reused), so a failed restoration can be tried again
+                attempt = 1 + sum(1 for x in self.audit.entries if x['kind'] in ('CLEANUP_FAILED', 'CLEANUP_DONE')
+                                  and x['decision_id'] == e['decision_id'])
                 try:
                     xr = self.executor_factory(cfg, self.escalation_dir).execute(
-                        e['op'], e['decision_id'] + '-restore', doc['global']['executor_timeout_s'], target=e.get('target'),
+                        e['op'], '%s-restore-%d' % (e['decision_id'], attempt), doc['global']['executor_timeout_s'],
+                        target=e.get('target'),
                         namespace_view=self._namespace_view, audit=self._intervention_audit(cfg))
                 except (EngineRefused, ex.ExecutorRefused) as x:
                     xr = {'ok': False, 'refused': str(x)[:200]}
-                out.append(self.audit.append('CLEANUP_DONE' if xr['ok'] else 'CLEANUP_FAILED', self.clock(), decision_id=e['decision_id'], record=xr))
+                out.append(self.audit.append('CLEANUP_DONE' if xr['ok'] else 'CLEANUP_FAILED', self.clock(), decision_id=e['decision_id'],
+                                             attempt=attempt, record=xr))
             return out
 
     # ---------------------------------------------------------------- assessment

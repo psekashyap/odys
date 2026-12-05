@@ -479,6 +479,22 @@ class TestPortedSafety(unittest.TestCase):
         self.assertEqual(len(f.engine.run_cleanup()), 1)
         self.assertIsNone(f.fake.ops[-1]['value'])
 
+    def test_a_failed_restoration_is_retried_each_attempt_in_its_own_record(self):
+        f = Fixture()
+        q = f.req(1, action='load_shed', params={'level_pct': 30})
+        f.approve(q)
+        self.assertEqual(f.handle(q)['status'], 'ACCEPTED')
+        kinds = lambda out: [f.engine.audit.entries[o['seq'] - 1]['kind'] for o in out]  # noqa: E731
+        f.fake.fail, f.clock[0] = True, f.clock[0] + 601
+        self.assertEqual(kinds(f.engine.run_cleanup()), ['CLEANUP_FAILED'])
+        f.fake.fail = False
+        self.assertEqual(kinds(f.engine.run_cleanup()), ['CLEANUP_DONE'], 'a failed restoration is retried')
+        self.assertIsNone(f.fake.ops[-1]['value'])
+        self.assertEqual(f.engine.run_cleanup(), [], 'and done once')
+        audit = f.engine._intervention_audit(common.read_json(f.cfg_path))
+        self.assertEqual([audit.result('dec-0001-restore-%d' % n) for n in (1, 2, 3)], ['FAILED', 'SUCCEEDED', ex.NO_RECORD],
+                         'one intervention record per attempt, never reused')
+
     def test_a_cluster_op_without_ownership_check_or_audit_never_runs(self):
         x = ex.FakeExecutor('/nonexistent-esc')
         op = {'op': 'rollout_restart', 'kind': 'deployment', 'name': 'checkout', 'namespace': NS}
