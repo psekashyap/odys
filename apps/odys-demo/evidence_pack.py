@@ -125,7 +125,7 @@ BRAIN5S_TOLERATED = frozenset('key metrics_from at %s is not in the brainview al
 
 
 # The candidate's brainview.Plane5sStatus values (dataset record brainview_5s_status; Brain-plane provenance only).
-# READ_TIMEOUT (revised candidate r2 7a60ec51, R2 M1): a Brain-step read was cut by its deadline or the Brain-plane budget;
+# READ_TIMEOUT (arena candidate 7a60ec51): a Brain-step read was cut by its deadline or the Brain-plane budget;
 # like every non-ARCHIVED status, no 5 s view is named and none is exported.
 PLANE5S_STATUSES = ('ARCHIVED', 'WITHHELD', 'NOT_READ', 'READ_FAILED', 'THIN_MISMATCH', 'BUILD_REFUSED',
                     'DROPPED_ARCHIVE_CONTRACT', 'DROPPED_READER_REFUSED', 'READ_TIMEOUT')
