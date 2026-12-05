@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/psekashyap/odys/apps/odys-mission-control/internal/brainplane"
 	"github.com/psekashyap/odys/apps/odys-mission-control/internal/brainserve"
@@ -69,6 +70,8 @@ func run(args []string, stderr io.Writer) error {
 	var lim httpx.Limits
 	var policy string
 	server.PolicyFlag(fs, &policy)
+	var refusalCounts string
+	server.RefusalFlag(fs, &refusalCounts)
 	var memLimit int64
 	httpx.LimitFlags(fs, &lim)
 	server.MemoryFlag(fs, &memLimit)
@@ -158,6 +161,12 @@ func run(args []string, stderr io.Writer) error {
 		_ = ln.Close()
 		return err
 	}
+	stopCounts, err := server.StartRefusalCounts(refusalCounts, "brain", 10*time.Second)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	defer stopCounts()
 	log.Printf("odys-brain-server: bundle %s (%s) on http://%s, answering Host of %s only", p.Store.BundleID[:16], p.Store.Kind, ln.Addr(), hosts.Origins()[0])
 
 	return httpx.Server(p.Handler(lim, hosts)).Serve(ln)

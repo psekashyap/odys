@@ -188,7 +188,10 @@
     {"unittest": "ops/factory/v2/tests/test_v2_connector_grant.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_executed_recovery.py"},
     {"unittest": "ops/factory/v2/tests/test_v2_remediation_check.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_remediation_readiness.py"}
+    {"unittest": "ops/factory/v2/tests/test_v2_remediation_readiness.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_refusal_watch.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_cost_estimate.py"},
+    {"unittest": "ops/factory/v2/tests/test_v2_learning.py"}
    ]
   },
   {

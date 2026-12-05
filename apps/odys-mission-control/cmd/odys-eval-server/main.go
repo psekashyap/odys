@@ -178,6 +178,8 @@ func serve(args []string, stderr io.Writer) error {
 	var lim httpx.Limits
 	var policy string
 	server.PolicyFlag(fs, &policy)
+	var refusalCounts string
+	server.RefusalFlag(fs, &refusalCounts)
 	var memLimit int64
 	httpx.LimitFlags(fs, &lim)
 	server.MemoryFlag(fs, &memLimit)
@@ -330,6 +332,12 @@ func serve(args []string, stderr io.Writer) error {
 		_ = ln.Close()
 		return err
 	}
+	stopCounts, err := server.StartRefusalCounts(refusalCounts, "eval", 10*time.Second)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	defer stopCounts()
 	log.Printf("odys-eval-server: bundle %s (%s) on http://%s, answering Host of %s only", eval.BundleID[:16], eval.Descriptor.BundleKind, ln.Addr(), hosts.Origins()[0])
 
 	srv := httpx.Server(p.Handler(keys, lim, origin, hosts, time.Now))

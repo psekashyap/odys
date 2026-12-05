@@ -14,7 +14,8 @@
 #      and `demo` build the web bundle into the git-ignored apps/odys-mission-control/web/dist of this checkout, and
 #      `setup` installs the git-ignored apps/odys-mission-control/web/node_modules.
 #   3. While a host hold file exists, nothing below starts except `help`, `status`, `lab`, `doctor --offline`,
-#      `scenarios`, `check --list`, `ui token | down | clean` and `local status | run | down` (`local run` starts nothing).
+#      `scenarios`, `check --list`, `ui token | down | clean`, `security check` and `local status | run | down` (`local run`
+#      starts nothing).
 # The exit status is the tool's. 64 is a usage error of odys itself, 9 a hold file, 2 a refusal to start.
 # There is no `authorize` and no `launch` here, on purpose: human approvals stay in the operator's separate lab
 # authorization procedure (human-only scripts, ops/factory/v2/operator/ where a checkout has them; not part of the public
@@ -25,11 +26,12 @@
 #   odys setup [--check] [--offline] [--models] [--json]
 #                                  prepare the Mission Control dependencies (npm ci, the servers' Go modules; --models: the pinned
 #                                  model runtime) and say which modes are ready: DEMO, REPLAY, SHADOW, LAB, LIVE
+#   Start, inspect, stop:  odys demo   then   odys status  (and odys security check)   then   odys ui down
 #   odys demo                      Mission Control on the labelled synthetic records (DEMO): http://127.0.0.1:8740 and the
 #                                  evaluator at http://127.0.0.2:8741 (`odys ui token`; the defaults of ODYS_BRAIN_ADDR and
 #                                  ODYS_EVAL_ADDR); stop with `odys ui down`
 #   odys local up [--cpus N] [--memory-gib N] [--max-pods N] [--min-free-disk-gib N] [--ttl-hours N] [--no-observability] [--json]
-#   odys local status [--json]
+#   odys local status [--cost-rates FILE] [--json]
 #   odys local run <SCENARIO> [--seed N [--reuse-seed]] [--json]
 #   odys local run --all [--json]
 #   odys local down [--json]
@@ -40,7 +42,10 @@
 #                                  `run` plans a scenario: it gives it a seed by itself (or takes --seed N to repeat a
 #                                  world), records the plan, and says why it goes no further: today no scenario can be
 #                                  executed, so it starts nothing and exits 5. OBSERVE mode; remediation stays off.
-#                                  `down` deletes the cluster after verifying that odys created it (docs/LOCAL.md)
+#                                  `down` deletes the cluster after verifying that odys created it (docs/LOCAL.md).
+#                                  `status` keeps apart the configured caps, the observed run time, an ESTIMATED cost (only
+#                                  with operator unit rates, --cost-rates FILE: odys.cost-rates.v1; never a bill) and the
+#                                  cost inputs that are missing
 #   odys lab [--json] [--margin-s N]
 #                                  the guided lab walk, read-only: resources, latches, launch source, release
 #                                  authorization, lab scope, catalog authorization and the guard's answer, and for each
@@ -52,13 +57,24 @@
 #                                  PACKAGE.json and SHA256SUMS. It publishes nothing
 #
 # Where am I, and what is authorized
-#   odys status [--json] [--tools] [--margin-s N]
+#   odys status [--json] [--tools] [--margin-s N] [--refusal-config FILE]
 #                                  the status sheet: pins, release, authorizations and their expiry, launch budget,
 #                                  STOP latch, locks, host gate, and whether the pre-launch guard would refuse now.
+#                                  With a Mission Control state (ODYS_STATE), also the servers' security refusal counts and
+#                                  the warnings at the thresholds of --refusal-config (default: built in).
 #                                  It reads records and takes no lock
+#   odys security check [--config FILE] [--escalate] [--json]
+#                                  the security refusal counts of the Mission Control servers (fixed reason code and minute
+#                                  only, ODYS_STATE/{brain,eval}-REFUSALS.json) against the thresholds: warnings. With
+#                                  --escalate, each warning through the connector's notification-only escalate action into
+#                                  ODYS_STATE/escalations, once per server, code and deduplication window. It never blocks
+#                                  an address, deletes anything or changes a credential
 #   odys doctor [--offline]        the status sheet with the tools, then the Factory's own lab check: store, lab scope,
 #                                  lab cluster, release authorization, policy, host capacity. It reads the lab through
 #                                  Docker, kind and kubectl and writes nothing. --offline: the sheet only
+#   odys doctor connector --context CONTEXT --executor-config FILE [--json]
+#                                  the read-only environment diagnostic with the remediation connector's executor
+#                                  permission check (kubectl auth can-i against the adopted policy). It writes nothing
 #   odys scenarios [--verify-source]
 #                                  the scenario catalog of the pinned release: every scenario, supported or not, and why
 #   odys plan <SCENARIO> [--accept-balloon-risk] [--provider-opt-in NAME]
@@ -92,6 +108,28 @@
 #                                  decision is judged as of its own time (one second after it was decided), under the
 #                                  limits and approvers of the configuration given. OBSERVE or SHADOW only: nothing is
 #                                  executed. NEWDIR must not exist: every verdict starts its own ledger
+#   odys govern operations --state DIR --out NEWDIR
+#                                  read-only: the odys.live-operation.v1 records of a governance state, for Mission Control
+#                                  (ODYS_LIVE_OPERATIONS=NEWDIR odys demo: shown LIVE_NOT_VERIFIED, never in release mode)
+#   odys govern outcome --state DIR --decision FILE --config FILE --connector-state DIR --connector-config FILE
+#                       --stage-dir DIR --eval-dir DIR
+#                                  C1 live only: measure the executed action of one governed LIVE decision from its sealed
+#                                  stage, record the outcome once and write its evaluation on the evaluator plane
+#   odys learn export --state DIR --decisions DIR [--evaluations DIR] --out NEWDIR
+#   odys learn recommend --episodes DIR --out NEWFILE [--min-samples N]
+#                                  offline, evaluator side: content-addressed learning episodes of a governance state (every
+#                                  joined record verified against its ledger identity), and a SHADOW-only tally per
+#                                  incident class and action with sample counts and provenance. An association, never a
+#                                  causal claim; never adopted automatically, no live authority, nothing retrained
+#   odys policy draft --delegation FILE --decision-ref REF --decision-text FILE --body FILE --out NEWFILE
+#   odys policy adopt --draft FILE --review FILE --out-dir DIR
+#   odys policy check --policy FILE [--sha256 SHA] [--rbac-out NEWFILE]
+#                                  the connector's remediation-policy lifecycle (ops/factory/v2/connector/policy.py): a DRAFT
+#                                  written once, ADOPTED only with the operator delegation and an independent review that
+#                                  names the draft, and a check of whether an adopted policy binds, with the shadow_policy
+#                                  block a governance config pins it by; --rbac-out writes the generated least-privilege
+#                                  executor RBAC manifest for an admin to review and apply out of band. Nothing is applied
+#                                  and no cluster is read
 #   odys ui up <post-seal dir> | synthetic | token | down | clean
 #                                  Mission Control on the records of a replay, loopback only
 #                                  (apps/odys-mission-control/README.md)
@@ -224,7 +262,8 @@ case "$cmd" in
     [ "$#" -gt 0 ] && shift
     case "$sub" in
       up) take "local up" --cpus:val --memory-gib:val --max-pods:val --min-free-disk-gib:val --ttl-hours:val --no-observability --json -- "$@" ;;
-      status | down) take "local $sub" --json -- "$@" ;;
+      status) take "local status" --cost-rates:in --json -- "$@" ;;
+      down) take "local down" --json -- "$@" ;;
       run)
         # one scenario name, or --all; nothing else reaches the tool
         scen=()
@@ -253,9 +292,39 @@ case "$cmd" in
     gave --out || die "package needs --out DIR (a new directory outside every checkout, store and evidence tree)"
     held "$PY" -I -B "$REPO/tools/package/build_package.py" "${ARGS[@]}" ;;
   status)
-    take status --json --tools --margin-s:val -- "$@"
+    take status --json --tools --margin-s:val --refusal-config:in -- "$@"
+    # the security refusal counts of a Mission Control state, when there is one (`odys ui`, scripts/dev.sh)
+    outside "status: the Mission Control state (ODYS_STATE)" "${ODYS_STATE:-$HOME/.odys-mc-demo-state}"
+    if [ -d "$PLACE" ]; then ARGS+=(--refusal-counts "$PLACE/brain-REFUSALS.json" --refusal-counts "$PLACE/eval-REFUSALS.json"); fi
     exec "$PY" -I -B "$DEMO/odys_status.py" --store "$STORE" ${ARGS[@]+"${ARGS[@]}"} ;;
+  security)
+    [ "${1:-}" = check ] || die "security needs: check [--config FILE] [--escalate] [--json]"
+    shift
+    take "security check" --config:in --escalate --json -- "$@"
+    outside "security: the Mission Control state (ODYS_STATE)" "${ODYS_STATE:-$HOME/.odys-mc-demo-state}"
+    pass=()
+    for n in brain eval; do [ ! -e "$PLACE/$n-REFUSALS.json" ] || pass+=(--counts "$PLACE/$n-REFUSALS.json"); done
+    if [ "${#pass[@]}" -eq 0 ]; then
+      echo "odys: security check: no refusal counts in $PLACE: start Mission Control (odys demo, odys ui up) to count refusals" >&2
+      exit 2
+    fi
+    i=0
+    while [ "$i" -lt "${#ARGS[@]}" ]; do
+      case "${ARGS[$i]}" in
+        --config) pass+=(--config "${ARGS[$((i + 1))]}"); i=$((i + 2)) ;;
+        --escalate) pass+=(--escalation-dir "$PLACE/escalations"); i=$((i + 1)) ;;
+        *) pass+=("${ARGS[$i]}"); i=$((i + 1)) ;;
+      esac
+    done
+    exec "$PY" -I -B "$REPO/ops/factory/v2/refusal_watch.py" check "${pass[@]}" ;;
   doctor)
+    if [ "${1:-}" = connector ]; then
+      shift
+      take "doctor connector" --context:val --executor-config:in --json -- "$@"
+      gave --context && gave --executor-config || die "doctor connector needs --context CONTEXT and --executor-config FILE"
+      no_hold
+      exec "$PY" -I -B "$REPO/ops/factory/v2/cli.py" doctor "${ARGS[@]}"
+    fi
     take doctor --offline -- "$@"
     "$PY" -I -B "$DEMO/odys_status.py" --store "$STORE" --tools
     ! gave --offline || exit 0
@@ -333,9 +402,40 @@ case "$cmd" in
     take report --ledger:in --root:in --requalification:in --out-md:out --out-json:out -- "$@"
     held "$PY" -I -B "$DEMO/campaign_report.py" ${ARGS[@]+"${ARGS[@]}"} ;;
   govern)
+    case "${1:-}" in
+      operations)    # read-only: the odys.live-operation.v1 records of a state, for Mission Control (ODYS_LIVE_OPERATIONS)
+        shift
+        take "govern operations" --state:in --out:new -- "$@"
+        held "$PY" -I -B "$REPO/ops/factory/v2/governance.py" operations ${ARGS[@]+"${ARGS[@]}"} ;;
+      outcome)       # C1 live only: measure from a sealed stage, record once in the state, evaluate on the evaluator plane
+        shift
+        take "govern outcome" --state:in --decision:in --config:in --connector-state:in --connector-config:in --stage-dir:in --eval-dir:out -- "$@"
+        no_hold      # it appends to a ledger: not stopped half-way, so not under the watchdog
+        exec "$PY" -I -B "$REPO/ops/factory/v2/governance.py" outcome ${ARGS[@]+"${ARGS[@]}"} ;;
+    esac
     # governance.py appends to the ledger of an existing state. Here every verdict starts a new state, in a place of its own.
     take govern --state:new --decision:in --trace:in --approval:val --config:in -- "$@"
     held "$PY" -I -B "$REPO/ops/factory/v2/governance.py" govern ${ARGS[@]+"${ARGS[@]}"} ;;
+  learn)
+    sub=${1:-}
+    [ "$#" -gt 0 ] && shift
+    case "$sub" in
+      export) take "learn export" --state:in --decisions:in --evaluations:in --out:new -- "$@" ;;
+      recommend) take "learn recommend" --episodes:in --out:new --min-samples:val -- "$@" ;;
+      *) die "learn needs one of: export, recommend" ;;
+    esac
+    held "$PY" -I -B "$REPO/ops/factory/v2/learning.py" "$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
+  policy)
+    sub=${1:-}
+    [ "$#" -gt 0 ] && shift
+    case "$sub" in
+      draft) take "policy draft" --delegation:in --decision-ref:val --decision-text:in --body:in --out:new -- "$@" ;;
+      adopt) take "policy adopt" --draft:in --review:in --out-dir:out -- "$@" ;;
+      check) take "policy check" --policy:in --sha256:val --rbac-out:new -- "$@" ;;
+      *) die "policy needs one of: draft, adopt, check" ;;
+    esac
+    no_hold
+    exec "$PY" -I -B "$REPO/ops/factory/v2/governance.py" "policy-$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
   ui)
     script="$REPO/apps/odys-mission-control/scripts/demo-replay.sh"
     sub=${1:-}

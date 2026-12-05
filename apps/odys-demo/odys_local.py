@@ -1,7 +1,7 @@
 """odys local: the LOCAL development environment, one ODYS-owned disposable kind cluster (stdlib).
 
     odys local up [--cpus N] [--memory-gib N] [--max-pods N] [--min-free-disk-gib N] [--ttl-hours N] [--no-observability] [--json]
-    odys local status [--json]
+    odys local status [--cost-rates FILE] [--json]
     odys local run <SCENARIO> [--seed N [--reuse-seed]] [--json]
     odys local run --all [--json]
     odys local down [--json]
@@ -16,6 +16,10 @@ next one, or the one named with --seed), records the plan, and then stops: no sc
 checkout yet, so it lists the blockers, releases the seeds and exits 5 without starting anything
 (ops/factory/v2/local_env.py, local_seeds.py; docs/LOCAL.md).
 
+`status` also keeps four things apart (ops/factory/v2/cost_estimate.py): the configured caps of the session, the usage
+observed (run time only), an ESTIMATED cost (only with operator unit rates, --cost-rates FILE, odys.cost-rates.v1: an upper
+bound at the caps, never a bill) and the cost inputs that are missing.
+
 The mode is OBSERVE and automatic application remediation is off. No option changes that.
 
 With --json exactly one JSON document goes to stdout, also for a refusal ({"status": "REFUSED", "reason": ...}).
@@ -25,11 +29,12 @@ import argparse
 import json
 import os
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
-from v2 import lab_env, local_env, local_seeds  # noqa: E402
+from v2 import cost_estimate, lab_env, local_env, local_seeds  # noqa: E402
 
 
 class _Usage(Exception):
@@ -54,7 +59,9 @@ def parser():
     r.add_argument('--all', action='store_true')
     r.add_argument('--seed')
     r.add_argument('--reuse-seed', action='store_true')
-    for p in (u, r, sub.add_parser('status', allow_abbrev=False), sub.add_parser('down', allow_abbrev=False)):
+    st = sub.add_parser('status', allow_abbrev=False)
+    st.add_argument('--cost-rates', help='operator unit rates (odys.cost-rates.v1) for an estimated cost; never a bill')
+    for p in (u, r, st, sub.add_parser('down', allow_abbrev=False)):
         p.add_argument('--json', action='store_true')
     return ap
 
@@ -80,6 +87,7 @@ def _human(cmd, out):
                 s.get('family') or '?', s.get('regime') or s.get('status'), s.get('consumed'), len(s.get('reserved_live') or [])))
         for ch in (out.get('verify') or {}).get('checks') or []:
             lines.append('  %-4s %-14s %s' % (ch['status'], ch['id'], ch['detail']))
+        lines += _cost_lines(out['cost'])
     elif cmd == 'up':
         lines += ['Local cluster %s: %s' % (out['cluster'], out['status'])]
         lines += ['  %-4s %-14s %s' % (ch['status'], ch['id'], ch['detail']) for ch in out['verify']['checks']]
@@ -100,6 +108,20 @@ def _human(cmd, out):
     else:
         lines.append('Local cluster %s: %s%s' % (out.get('cluster'), out.get('status'), ' (%s)' % out['reason'] if out.get('reason') else ''))
     return '\n'.join(lines)
+
+
+def _cost_lines(c):
+    u, e = c['observed_usage'], c['estimated_cost']
+    lines = ['  observed    run time %s; CPU and memory use not observed' % (
+        '%.2f h' % u['run_hours'] if u['run_hours'] is not None else 'none (cluster %s)' % u['cluster_state'])]
+    if e is None:
+        lines.append('  cost        no estimate: missing %s' % '; '.join(c['missing_inputs']))
+    else:
+        lines.append('  cost        ESTIMATE %.2f %s per hour at the caps, %s so far, %.2f %s for the session (%s)' % (
+            e['per_hour_at_caps'], e['currency'], 'nothing' if e['so_far'] is None else '%.2f %s' % (e['so_far'], e['currency']),
+            e['session_at_caps'], e['currency'], e['basis']))
+    lines += ['  WARNING     %s' % w for w in c['warnings']]
+    return lines
 
 
 def main(argv=None):
@@ -127,7 +149,12 @@ def main(argv=None):
                                             'min_free_disk_gib': a.min_free_disk_gib}, a.ttl_hours, not a.no_observability)
             code = local_env.EXIT_OK if out['status'] == 'UP' else local_env.EXIT_REFUSED
         elif a.cmd == 'status':
+            try:
+                rates = cost_estimate.load_rates(a.cost_rates) if a.cost_rates else None
+            except cost_estimate.CostRefused as e:
+                return refuse(str(e), local_env.EXIT_REFUSED)
             out, code = local_env.status(home, name), local_env.EXIT_OK
+            out['cost'] = cost_estimate.assess(out, rates, time.time())
         elif a.cmd == 'run':
             if bool(a.scenario) == bool(a.all):
                 return refuse('run needs one scenario or --all (scenarios: %s)' % ', '.join(local_env.scenario_ids()), 64)

@@ -108,6 +108,31 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.shim_calls(), [])
         self.assertFalse(os.path.exists(self.env['ODYS_LOCAL_HOME']))
 
+    def test_local_status_keeps_caps_usage_estimate_and_missing_cost_inputs_apart(self):
+        rc, out = self.odys('local', 'status', '--json')
+        self.assertEqual(rc, 0, out)
+        cost = json.loads(out)['cost']
+        self.assertEqual((cost['configured_caps'], cost['estimated_cost']), (None, None))
+        self.assertEqual(cost['observed_usage']['cpu'], 'NOT_OBSERVED')
+        self.assertIn('operator unit rates (--cost-rates FILE, odys.cost-rates.v1)', cost['missing_inputs'])
+        rates = os.path.join(self.d, 'rates.json')
+        with open(rates, 'w') as f:
+            json.dump({'schema': 'odys.cost-rates.v1', 'currency': 'EUR', 'per_cpu_hour': 0.05, 'per_gib_hour': 0.01, 'warn_at': None}, f)
+        rc, out = self.odys('local', 'status', '--cost-rates', rates, '--json')
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(json.loads(out)['cost']['missing_inputs'], ['the configured caps of a local session (odys local up)'])
+        rc, out = self.odys('local', 'status', '--cost-rates', rates)
+        self.assertIn('cost        no estimate: missing the configured caps of a local session (odys local up)', out)
+        with open(rates, 'w') as f:
+            json.dump({'schema': 'odys.cost-rates.v1', 'currency': 'EUR', 'billing_account': 'x'}, f)
+        rc, out = self.odys('local', 'status', '--cost-rates', rates, '--json')
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(json.loads(out)['status'], 'REFUSED')
+        for args in (['local', 'status', '--cost', rates], ['local', 'down', '--cost-rates', rates]):
+            rc, out = self.odys(*args)
+            self.assertEqual(rc, 64, out)
+        self.assertEqual(self.shim_calls(), [])
+
     def test_local_up_refuses_without_a_container_runtime_and_says_what_to_do(self):
         """Here docker, kind and kubectl are stand-ins that fail: `up` must stop at its checks, exit 3 and create no cluster."""
         rc, out = self.odys('local', 'up', '--json')
@@ -623,7 +648,12 @@ class Cli(unittest.TestCase):
                    ['evaluate', 'models', '--ledger', a], ['evaluate', 'replay', '--recorded', a, '--replay', a], ['report', '--ledger', a],
                    ['report', '--factory'], ['govern', '--state', os.path.join(self.d, 'g'), '--decision', os.path.join(EX, 'decision.json')],
                    ['plan', 'F03'], ['doctor'], ['ui', 'up', a], ['ui', 'synthetic'], ['m5', 'agreement'], ['check'], ['check', '--only', 'imports'],
-                   ['setup'], ['demo'], ['package', '--out', os.path.join(self.d, 'pkg')])
+                   ['setup'], ['demo'], ['package', '--out', os.path.join(self.d, 'pkg')],
+                   ['govern', 'operations', '--state', a, '--out', os.path.join(self.d, 'g')], ['govern', 'outcome', '--state', a],
+                   ['learn', 'export', '--state', a, '--decisions', a, '--out', os.path.join(self.d, 'g')],
+                   ['learn', 'recommend', '--episodes', a, '--out', os.path.join(self.d, 'g')],
+                   ['policy', 'check', '--policy', os.path.join(a, 'P.json')],
+                   ['doctor', 'connector', '--context', 'kind-x', '--executor-config', os.path.join(a, 'c.json')])
         for args in stopped:
             with self.subTest(' '.join(args)):
                 rc, out = self.odys(*args)
@@ -653,6 +683,152 @@ class Cli(unittest.TestCase):
         self.assertEqual(rc, 9, 'an empty HOLD_FILES is unset: it never disables the hold')
 
     # ------------------------------------------------------------------------------------------------ ui
+    def refusal_counts(self, server, counts):
+        os.makedirs(self.env['ODYS_STATE'], mode=0o700, exist_ok=True)
+        with open(os.path.join(self.env['ODYS_STATE'], '%s-REFUSALS.json' % server), 'w') as f:
+            json.dump({'schema': 'odys.refusal-counts.v1', 'server': server, 'window_s': 60, 'keep': 60,
+                       'codes': ['unauthorized', 'forbidden', 'forbidden_origin', 'rate_limited'],
+                       'windows': [{'start': '2026-12-04T10:00:00Z', 'counts': counts}]}, f)
+
+    def test_security_check_judges_the_mission_control_refusal_counts_and_escalates_only_when_asked(self):
+        rc, out = self.odys('security', 'check')
+        self.assertEqual(rc, 2, out)
+        self.assertIn('no refusal counts', out)
+        self.refusal_counts('brain', {'unauthorized': 30})
+        self.refusal_counts('eval', {'forbidden': 1})
+        esc = os.path.join(self.env['ODYS_STATE'], 'escalations')
+        rc, out = self.odys('security', 'check', '--json')
+        self.assertEqual(rc, 0, out)
+        doc = json.loads(out)
+        self.assertEqual([(w['server'], w['code']) for w in doc['warnings']], [('brain', 'unauthorized')])
+        self.assertFalse(os.path.exists(esc), 'without --escalate nothing is written')
+        for _ in range(2):
+            rc, out = self.odys('security', 'check', '--escalate')
+            self.assertEqual(rc, 0, out)
+        self.assertIn('already escalated', out)
+        with open(os.path.join(esc, 'NOTIFY.jsonl')) as f:
+            self.assertEqual(len(f.read().splitlines()), 1, 'one escalation per server, code and dedup window')
+        conf = os.path.join(self.d, 'thresholds.json')
+        with open(conf, 'w') as f:
+            json.dump({'schema': 'odys.refusal-thresholds.v1', 'dedup_s': 600, 'thresholds': {'forbidden': 1}}, f)
+        rc, out = self.odys('security', 'check', '--config', conf, '--json')
+        self.assertEqual((rc, [w['code'] for w in json.loads(out)['warnings']]), (0, ['forbidden']))
+        for args in (['security'], ['security', 'block'], ['security', 'check', '--esc'], ['security', 'check', '--counts', conf],
+                     ['security', 'check', '--escalation-dir', esc], ['security', 'check', '--config=' + conf]):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+        rc, out = self.odys('status', '--json')
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([w['code'] for w in json.loads(out)['security_refusals']['warnings']], ['unauthorized'])
+        rc, out = self.odys('help')
+        self.assertIn('odys security check', out)
+        self.assertEqual(self.shim_calls(), [])
+
+    def test_policy_draft_adopt_and_check_reach_the_connector_policy_lifecycle(self):
+        sys.path.insert(0, os.path.join(REPO, 'ops', 'factory', 'v2', 'tests'))
+        import test_v2_connector as tc
+        d = os.path.join(self.d, 'pol')
+        os.makedirs(os.path.join(d, 'approvals'))
+        deleg, text, body, draft = (os.path.join(d, x) for x in ('DELEGATION.md', 'DECISION.txt', 'BODY.json', 'DRAFT.json'))
+        tc.wt(deleg, 'operator delegation\n')
+        tc.wt(text, 'I delegate policy adoption.\n')
+        tc.wj(body, tc.body(os.path.join(d, 'approvals')))
+        rc, out = self.odys('policy', 'draft', '--delegation', deleg, '--decision-ref', 'OP-1', '--decision-text', text,
+                            '--body', body, '--out', draft)
+        self.assertEqual(rc, 0, out)
+        sha = json.loads(out)['content_sha256']
+        review = os.path.join(d, 'REVIEW.md')
+        tc.wt(review, 'VERDICT: NO BLOCKER\nreviewed draft %s\n' % sha)
+        rc, out = self.odys('policy', 'adopt', '--draft', draft, '--review', review, '--out-dir', os.path.join(d, 'adopted'))
+        self.assertEqual(rc, 0, out)
+        path = json.loads(out)['policy']
+        rc, out = self.odys('policy', 'check', '--policy', path)
+        self.assertEqual((rc, json.loads(out)['adopted']), (0, True), out)
+        for args in (['policy'], ['policy', 'apply', '--policy', path], ['policy', 'check', '--pol', path],
+                     ['policy', 'adopt', '--draft', draft, '--review', review, '--out-dir', os.path.join(REPO, 'x')],
+                     ['policy', 'draft', '--delegation', deleg, '--decision-ref', 'OP-1', '--decision-text', text, '--body', body,
+                      '--out', draft]):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'x')))
+        self.assertEqual(self.shim_calls(), [])
+
+    def governed_state(self):
+        """A governance state of one SHADOW verdict, made through `odys govern`, and the directory of its sealed decision."""
+        sys.path.insert(0, os.path.join(REPO, 'ops', 'factory', 'v2', 'tests'))
+        import test_v2_governance as tg
+        decisions, state = os.path.join(self.d, 'decisions'), os.path.join(self.d, 'gov-state')
+        os.makedirs(decisions)
+        with open(os.path.join(decisions, 'd0.json'), 'w') as f:
+            json.dump(tg.mk(did='dec-0001', incident='inc-1'), f)
+        rc, out = self.odys('govern', '--state', state, '--decision', os.path.join(decisions, 'd0.json'))
+        self.assertEqual(rc, 0, out)
+        return state, decisions
+
+    def test_govern_operations_and_outcome_reach_governance_with_exact_options(self):
+        state, decisions = self.governed_state()
+        ops = os.path.join(self.d, 'ops')
+        rc, out = self.odys('govern', 'operations', '--state', state, '--out', ops)
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(os.path.isdir(ops))
+        rc, out = self.odys('govern', 'outcome', '--state', state)      # reaches governance.py, which names what is missing
+        self.assertEqual(rc, 2, out)
+        self.assertIn('the following arguments are required', out)
+        for args in (['govern', 'operations', '--stat', state, '--out', ops + '2'], ['govern', 'operations', '--state', state, '--out', ops],
+                     ['govern', 'operations', '--state', state, '--out', os.path.join(REPO, 'ops-out')],
+                     ['govern', 'outcome', '--state', state, '--clock', '1'], ['govern', 'outcome', '--live-dir', self.d],
+                     ['govern', 'outcome', '--state', state, '--eval-dir', os.path.join(REPO, 'eval-out')]):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'ops-out')) or os.path.exists(os.path.join(REPO, 'eval-out')))
+        self.assertEqual(self.shim_calls(), [])
+
+    def test_learn_exports_episodes_and_a_shadow_recommendation_through_exact_options(self):
+        state, decisions = self.governed_state()
+        eps, rec = os.path.join(self.d, 'episodes'), os.path.join(self.d, 'RECOMMENDATION.json')
+        rc, out = self.odys('learn', 'export', '--state', state, '--decisions', decisions, '--out', eps)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(json.loads(out)['episodes'], 1)
+        rc, out = self.odys('learn', 'recommend', '--episodes', eps, '--out', rec, '--min-samples', '5')
+        self.assertEqual(rc, 0, out)
+        with open(rec) as f:
+            r = json.load(f)
+        self.assertEqual((r['mode'], r['live_authority']), ('SHADOW', None))
+        for args in (['learn'], ['learn', 'adopt', '--episodes', eps], ['learn', 'export', '--sta', state, '--decisions', decisions, '--out', eps + '2'],
+                     ['learn', 'export', '--state', state, '--decisions', decisions, '--out', eps],
+                     ['learn', 'recommend', '--episodes', eps, '--out', os.path.join(REPO, 'REC.json')]):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'REC.json')))
+        self.assertEqual(self.shim_calls(), [])
+
+    def test_doctor_connector_checks_the_executor_permissions_read_only(self):
+        cfg = os.path.join(self.d, 'connector.json')
+        with open(cfg, 'w') as f:
+            f.write('{}')
+        rc, out = self.odys('doctor', 'connector', '--context', 'kind-x', '--executor-config', cfg, '--json')
+        self.assertNotIn(rc, (9, 64), out)
+        self.assertIn('executor permissions', out)
+        for args in (['doctor', 'connector', '--context', 'kind-x'], ['doctor', 'connector', '--executor-config', cfg],
+                     ['doctor', 'connector', '--context', 'kind-x', '--executor-config', cfg, '--kubectl', '/bin/sh'],
+                     ['doctor', '--executor-config', cfg]):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+
+    def test_ui_serves_governed_live_operations_only_through_the_brain_server_flag(self):
+        with open(os.path.join(REPO, 'apps', 'odys-mission-control', 'scripts', 'dev.sh')) as f:
+            src = f.read()
+        self.assertTrue('[[ -z "${ODYS_LIVE_OPERATIONS:-}" ]] || live+=(--live-operations "$ODYS_LIVE_OPERATIONS")' in src,
+                        'dev.sh passes ODYS_LIVE_OPERATIONS to the Brain server only')
+        self.assertNotIn('evalrec+=(--live-operations', src)
+        with open(ODYS) as f:
+            self.assertTrue('ODYS_LIVE_OPERATIONS' in f.read(), 'odys help names ODYS_LIVE_OPERATIONS')
+
     def test_ui_takes_its_five_commands_and_gives_a_post_seal_directory_its_own_replay_index(self):
         for args in (['ui'], ['ui', 'stage', self.d, os.path.join(self.d, 'staged')], ['ui', 'up'], ['ui', 'up', self.d, self.d],
                      ['ui', 'up', os.path.join(self.d, 'absent')], ['ui', 'synthetic', 'x'], ['ui', 'down', 'x'], ['ui', 'serve']):

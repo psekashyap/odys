@@ -563,5 +563,75 @@ class Cli(unittest.TestCase):
                 sys.stderr = real
 
 
+def refusal_counts(server, windows):
+    return {'schema': 'odys.refusal-counts.v1', 'server': server, 'window_s': 60, 'keep': 60,
+            'codes': ['unauthorized', 'forbidden', 'forbidden_origin', 'rate_limited'],
+            'windows': [{'start': s, 'counts': c} for s, c in windows]}
+
+
+class Refusals(Store):
+    """The security refusal counts of the Mission Control servers (--refusal-counts) on the same read-only sheet."""
+
+    def counts(self, name, doc):
+        d = os.path.join(self.d, 'state')
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, name)
+        with open(p, 'w') as f:
+            f.write(doc if isinstance(doc, str) else json.dumps(doc))
+        return p
+
+    def run_main(self, *argv):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = st.main(list(argv))
+        return rc, buf.getvalue()
+
+    def test_without_a_store_the_sheet_shows_the_refusal_warnings(self):
+        b = self.counts('brain-REFUSALS.json', refusal_counts('brain', [('2026-11-20T18:00:00Z', {'unauthorized': 30, 'forbidden': 1})]))
+        e = self.counts('eval-REFUSALS.json', refusal_counts('eval', []))
+        rc, out = self.run_main('--store', os.path.join(self.d, 'no-store'), '--refusal-counts', b, '--refusal-counts', e)
+        self.assertEqual(rc, 0)
+        self.assertIn('security refusals    1 warning', out)
+        self.assertIn('WARNING brain unauthorized: 30 refusals in 60 s from 2026-11-20T18:00:00Z (threshold 20)', out)
+        self.assertIn('eval: 0 windows', out)
+
+    def test_with_a_store_the_sheet_carries_the_refusal_section_and_writes_nothing(self):
+        self.scope(expires=NOW + 8000)
+        b = self.counts('brain-REFUSALS.json', refusal_counts('brain', [('2026-11-20T18:00:00Z', {'rate_limited': 500})]))
+        before = digest(os.path.dirname(b))
+        rc, out = self.run_main('--store', self.s, '--json', '--refusal-counts', b)
+        self.assertEqual(rc, 0)
+        r = json.loads(out)['security_refusals']
+        self.assertEqual([(w['server'], w['code'], w['count']) for w in r['warnings']], [('brain', 'rate_limited', 500)])
+        self.assertEqual(r['problems'], [])
+        self.assertEqual(digest(os.path.dirname(b)), before, 'the sheet must not write beside the count files (no escalation)')
+
+    def test_a_count_file_not_written_yet_is_said_and_is_no_failure(self):
+        rc, out = self.run_main('--store', os.path.join(self.d, 'no-store'), '--json',
+                                '--refusal-counts', os.path.join(self.d, 'state', 'brain-REFUSALS.json'))
+        self.assertEqual(rc, 0)
+        r = json.loads(out)['security_refusals']
+        self.assertEqual(([f['state'] for f in r['files']], r['warnings'], r['problems']), (['ABSENT'], [], []))
+
+    def test_a_count_file_that_is_not_the_contract_is_a_problem_not_a_crash(self):
+        bad = self.counts('brain-REFUSALS.json', dict(refusal_counts('brain', []), token='Bearer x'))
+        rc, out = self.run_main('--store', os.path.join(self.d, 'no-store'), '--refusal-counts', bad)
+        self.assertEqual(rc, 0)
+        self.assertIn('problem: refusal counts', out)
+        self.assertNotIn('Bearer', out)
+
+    def test_a_threshold_config_is_read(self):
+        b = self.counts('brain-REFUSALS.json', refusal_counts('brain', [('2026-11-20T18:00:00Z', {'forbidden': 2})]))
+        c = self.counts('thresholds.json', {'schema': 'odys.refusal-thresholds.v1', 'dedup_s': 600, 'thresholds': {'forbidden': 2}})
+        rc, out = self.run_main('--store', os.path.join(self.d, 'no-store'), '--json', '--refusal-counts', b, '--refusal-config', c)
+        r = json.loads(out)['security_refusals']
+        self.assertEqual((rc, [w['code'] for w in r['warnings']], r['thresholds']), (0, ['forbidden'], {'forbidden': 2}))
+
+    def test_without_count_files_the_sheet_has_no_refusal_section(self):
+        rc, out = self.run_main('--store', os.path.join(self.d, 'no-store'), '--json')
+        self.assertEqual(rc, 0)
+        self.assertNotIn('security_refusals', json.loads(out))
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=0)
