@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -249,7 +250,7 @@ type rawRelease struct {
 func LoadCatalogue(path, sumsPath, repoPath string) (Catalogue, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return Catalogue{}, fmt.Errorf("%w: read: %v", ErrCatalogue, err)
+		return Catalogue{}, fmt.Errorf("%w: read %s: %v", ErrCatalogue, Redact(filepath.ToSlash(repoPath)), pathFree(err))
 	}
 	sha := bundle.SHA256Hex(raw)
 	want, err := sealedDigest(sumsPath, filepath.Base(path))
@@ -267,7 +268,7 @@ func LoadCatalogue(path, sumsPath, repoPath string) (Catalogue, error) {
 func sealedDigest(sumsPath, name string) (string, error) {
 	b, err := os.ReadFile(sumsPath)
 	if err != nil {
-		return "", fmt.Errorf("%w: read seal: %v", ErrCatalogue, err)
+		return "", fmt.Errorf("%w: read seal %s of %s: %v", ErrCatalogue, filepath.Base(sumsPath), name, pathFree(err))
 	}
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for sc.Scan() {
@@ -278,6 +279,17 @@ func sealedDigest(sumsPath, name string) (string, error) {
 	}
 
 	return "", fmt.Errorf("%w: %s is not sealed by %s", ErrCatalogue, name, filepath.Base(sumsPath))
+}
+
+// pathFree is the reason of a file error without the path it names: the
+// refusal is served to the browser, which never sees a host path.
+func pathFree(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+
+	return err
 }
 
 // ProjectCatalogue maps the raw catalogue to the ODYS projection.

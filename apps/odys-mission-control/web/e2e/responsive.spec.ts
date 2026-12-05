@@ -31,9 +31,16 @@ for (const s of SIZES) {
       }
       await page.screenshot({ path: path.join(shotDir(), `g1-${s.name}-${v}.png`) })
     }
-    // selection opens the inspector on every size
+    // selection opens the inspector on every size: by search (which centres the service), then by a real tap on it, with
+    // no forced click, so a control covering the node fails the test
     await page.getByTestId('rail-world').click()
-    await page.locator('[data-node="svc-008"]').click({ force: true })
+    await page.getByLabel('Find service').fill('svc-008')
+    await page.getByLabel('Find service').press('Enter')
+    await expect(page.getByTestId('service-card')).toBeInViewport()
+    await page.getByRole('button', { name: 'Clear selection' }).click()
+    await expect(page.getByTestId('service-card')).toHaveCount(0)
+    await page.getByLabel('Find service').fill('')
+    await page.locator('[data-node="svc-008"]').click()
     await expect(page.getByTestId('service-card')).toBeInViewport()
   })
 }

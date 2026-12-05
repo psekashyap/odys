@@ -230,6 +230,39 @@ func TestCatalogueSealMismatch(t *testing.T) {
 	}
 }
 
+// TestCatalogueRefusalNamesNoHostPath: a catalogue (or its seal) that cannot
+// be read is refused with its display path and the reason only; the
+// absolute host path of the server's files never reaches the browser.
+func TestCatalogueRefusalNamesNoHostPath(t *testing.T) {
+	dir := t.TempDir()
+	present := filepath.Join(dir, "CATALOGUE-v0016.json")
+	if err := os.WriteFile(present, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, cat := range map[string]string{"catalogue absent": filepath.Join(dir, "absent", "CATALOGUE-v0016.json"),
+		"seal unreadable": present} {
+		f := setup(t, cat)
+		if name == "seal unreadable" {
+			if _, err := os.Stat(catalogueSums); err == nil {
+				continue // the sealed SHA256SUMS is in this checkout: the seal is readable
+			}
+		}
+		_, body := testkit.Get(t, f.h, "/api/v1/evaluator/provenance", f.token)
+		for _, p := range []string{dir, testkit.RepoRoot(), "/home/"} {
+			if strings.Contains(string(body), p) {
+				t.Fatalf("%s: the refusal names the host path %s: %.400s", name, p, body)
+			}
+		}
+		if !strings.Contains(string(body), "catalogue_refusal") || !strings.Contains(string(body), "CATALOGUE-v0016.json") {
+			t.Fatalf("%s: the refusal does not say which catalogue: %.400s", name, body)
+		}
+		_, cb := testkit.Get(t, f.h, "/api/v1/evaluator/catalogue", f.token)
+		if !strings.Contains(string(cb), `"CATALOGUE_REFUSED"`) {
+			t.Fatalf("%s: the catalogue was not refused: %.300s", name, cb)
+		}
+	}
+}
+
 // exported writes a labelled synthetic evidence tree and exports it with
 // the real exporter (no oracle; the kind is SYNTHETIC_TEST either way).
 func exported(t *testing.T) string {

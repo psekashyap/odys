@@ -67,7 +67,7 @@ test('edges above the SVG budget are painted on a canvas', async ({ page }) => {
     const env = await resp.json()
     const nodes: { service: string }[] = env.data.nodes
     const have = new Set(env.data.edges.map((e: { from: string; to: string }) => `${e.from}>${e.to}`))
-    for (let i = 0; env.data.edges.length < 900 && i < 100_000; i++) {
+    for (let i = 0; env.data.edges.length < 1500 && i < 100_000; i++) {
       const a = nodes[i % nodes.length]!.service
       const b = nodes[(i + 1 + Math.floor(i / nodes.length) * 17) % nodes.length]!.service
       if (a === b || have.has(`${a}>${b}`)) continue

@@ -104,5 +104,7 @@ test('evaluator palette offers the evaluator view and the declared overlay', asy
   await page.keyboard.type('evaluator view')
   await page.keyboard.press('Enter')
   await expect.poll(() => param(page, 'view')).toBe('evaluator')
+  // contrast is judged on the settled view, not halfway through its fade-in
+  await page.getByTestId('view-evaluator').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
   expect(await axe(page, 'main')).toEqual([])
 })

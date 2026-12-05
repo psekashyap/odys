@@ -41,7 +41,7 @@ const REASONS: Record<string, string> = {
   NO_LEGITIMATE_LIVE_CHECK: 'The producer is documented as deployed, but ODYS has no legitimate current live-status check.',
   EVALUATOR_SERVICE_REQUIRED: 'This perspective is served only by the evaluator service to an authenticated evaluator.',
   CATALOGUE_NOT_CONFIGURED: 'No sealed catalogue was configured for this evaluator server.',
-  CATALOGUE_REFUSED: 'The configured catalogue failed seal verification and was refused.',
+  CATALOGUE_REFUSED: 'The configured catalogue could not be read or failed seal verification, and was refused.',
   DATA_STATE_UNSUPPORTED: 'The server could not name the data state of this answer, so it serves no value.',
   DAY9_CONSTRUCT_NOT_APPLICABLE_TO_FACTORY_V2_EPISODE:
     'This record belongs to the case workflow of the earlier single-VM lab; a Factory episode has none, so nothing is mapped onto it.',

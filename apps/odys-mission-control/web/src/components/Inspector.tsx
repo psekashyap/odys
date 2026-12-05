@@ -25,7 +25,7 @@ export default function Inspector() {
           </button>
         ) : null}
       </header>
-      <div className="insp-body">
+      <div className="insp-body" tabIndex={0} role="region" aria-label="Inspector details">
         {!sel ? <EpisodeCard scope={scope} episode={episode} /> : null}
         {sel?.kind === 'service' ? <ServiceCard scope={scope} episode={episode} service={sel.id} /> : null}
         {sel?.kind === 'edge' ? <EdgeCard scope={scope} episode={episode} id={sel.id} /> : null}
