@@ -26,6 +26,7 @@
 #   odys setup [--check] [--offline] [--models] [--json]
 #                                  prepare the Mission Control dependencies (npm ci, the servers' Go modules; --models: the pinned
 #                                  model runtime) and say which modes are ready: DEMO, REPLAY, SHADOW, LAB, LIVE
+#   Start, inspect, stop:  odys demo   then   odys status  (and odys security check)   then   odys ui down
 #   odys demo                      Mission Control on the labelled synthetic records (DEMO): http://127.0.0.1:8740 and the
 #                                  evaluator at http://127.0.0.2:8741 (`odys ui token`; the defaults of ODYS_BRAIN_ADDR and
 #                                  ODYS_EVAL_ADDR); stop with `odys ui down`
@@ -71,6 +72,9 @@
 #   odys doctor [--offline]        the status sheet with the tools, then the Factory's own lab check: store, lab scope,
 #                                  lab cluster, release authorization, policy, host capacity. It reads the lab through
 #                                  Docker, kind and kubectl and writes nothing. --offline: the sheet only
+#   odys doctor connector --context CONTEXT --executor-config FILE [--json]
+#                                  the read-only environment diagnostic with the remediation connector's executor
+#                                  permission check (kubectl auth can-i against the adopted policy). It writes nothing
 #   odys scenarios [--verify-source]
 #                                  the scenario catalog of the pinned release: every scenario, supported or not, and why
 #   odys plan <SCENARIO> [--accept-balloon-risk] [--provider-opt-in NAME]
@@ -104,6 +108,13 @@
 #                                  decision is judged as of its own time (one second after it was decided), under the
 #                                  limits and approvers of the configuration given. OBSERVE or SHADOW only: nothing is
 #                                  executed. NEWDIR must not exist: every verdict starts its own ledger
+#   odys govern operations --state DIR --out NEWDIR
+#                                  read-only: the odys.live-operation.v1 records of a governance state, for Mission Control
+#                                  (ODYS_LIVE_OPERATIONS=NEWDIR odys demo: shown LIVE_NOT_VERIFIED, never in release mode)
+#   odys govern outcome --state DIR --decision FILE --config FILE --connector-state DIR --connector-config FILE
+#                       --stage-dir DIR --eval-dir DIR
+#                                  C1 live only: measure the executed action of one governed LIVE decision from its sealed
+#                                  stage, record the outcome once and write its evaluation on the evaluator plane
 #   odys learn export --state DIR --decisions DIR [--evaluations DIR] --out NEWDIR
 #   odys learn recommend --episodes DIR --out NEWFILE [--min-samples N]
 #                                  offline, evaluator side: content-addressed learning episodes of a governance state (every
@@ -307,6 +318,13 @@ case "$cmd" in
     done
     exec "$PY" -I -B "$REPO/ops/factory/v2/refusal_watch.py" check "${pass[@]}" ;;
   doctor)
+    if [ "${1:-}" = connector ]; then
+      shift
+      take "doctor connector" --context:val --executor-config:in --json -- "$@"
+      gave --context && gave --executor-config || die "doctor connector needs --context CONTEXT and --executor-config FILE"
+      no_hold
+      exec "$PY" -I -B "$REPO/ops/factory/v2/cli.py" doctor "${ARGS[@]}"
+    fi
     take doctor --offline -- "$@"
     "$PY" -I -B "$DEMO/odys_status.py" --store "$STORE" --tools
     ! gave --offline || exit 0
@@ -384,6 +402,17 @@ case "$cmd" in
     take report --ledger:in --root:in --requalification:in --out-md:out --out-json:out -- "$@"
     held "$PY" -I -B "$DEMO/campaign_report.py" ${ARGS[@]+"${ARGS[@]}"} ;;
   govern)
+    case "${1:-}" in
+      operations)    # read-only: the odys.live-operation.v1 records of a state, for Mission Control (ODYS_LIVE_OPERATIONS)
+        shift
+        take "govern operations" --state:in --out:new -- "$@"
+        held "$PY" -I -B "$REPO/ops/factory/v2/governance.py" operations ${ARGS[@]+"${ARGS[@]}"} ;;
+      outcome)       # C1 live only: measure from a sealed stage, record once in the state, evaluate on the evaluator plane
+        shift
+        take "govern outcome" --state:in --decision:in --config:in --connector-state:in --connector-config:in --stage-dir:in --eval-dir:out -- "$@"
+        no_hold      # it appends to a ledger: not stopped half-way, so not under the watchdog
+        exec "$PY" -I -B "$REPO/ops/factory/v2/governance.py" outcome ${ARGS[@]+"${ARGS[@]}"} ;;
+    esac
     # governance.py appends to the ledger of an existing state. Here every verdict starts a new state, in a place of its own.
     take govern --state:new --decision:in --trace:in --approval:val --config:in -- "$@"
     held "$PY" -I -B "$REPO/ops/factory/v2/governance.py" govern ${ARGS[@]+"${ARGS[@]}"} ;;
@@ -405,6 +434,7 @@ case "$cmd" in
       check) take "policy check" --policy:in --sha256:val --rbac-out:new -- "$@" ;;
       *) die "policy needs one of: draft, adopt, check" ;;
     esac
+    no_hold
     exec "$PY" -I -B "$REPO/ops/factory/v2/governance.py" "policy-$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
   ui)
     script="$REPO/apps/odys-mission-control/scripts/demo-replay.sh"

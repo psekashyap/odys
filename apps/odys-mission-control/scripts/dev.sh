@@ -14,8 +14,10 @@
 # (replay indexes of sealed Factory BrainViews) and ODYS_EVAL_RECORDS=<dir>
 # (decision evaluations, evaluator server only), ODYS_SCIENCE_RECORDS=<dir>
 # (episode science Q1/Q2 records, evaluator server only) and ODYS_GOVERNANCE=<dir>
-# (odys.governance.verdict.v1, both servers) and ODYS_LIVE_OBSERVATIONS=<dir> (a live
-# observer's output, Brain server only) are passed to the servers,
+# (odys.governance.verdict.v1, both servers), ODYS_LIVE_OBSERVATIONS=<dir> (a live
+# observer's output, Brain server only) and ODYS_LIVE_OPERATIONS=<dir> (governed
+# operation records, `odys govern operations`; Brain server only, LIVE_NOT_VERIFIED,
+# refused by the server in release mode) are passed to the servers,
 # which verify every record themselves (README.md, "ODYS records").
 #
 # All state (binaries, bundles, session key, logs, pids) lives in $ODYS_STATE,
@@ -292,6 +294,7 @@ up() {
   # odys-live-v1: a live observer's output (Brain server only; LIVE_NOT_VERIFIED, never LIVE)
   local live=()
   [[ -z "${ODYS_LIVE_OBSERVATIONS:-}" ]] || live+=(--live-observations "$ODYS_LIVE_OBSERVATIONS")
+  [[ -z "${ODYS_LIVE_OPERATIONS:-}" ]] || live+=(--live-operations "$ODYS_LIVE_OPERATIONS")
   # security refusal counts (fixed reason code and minute only); judged by `odys status` and `odys security check`
   "$state/bin/odys-brain-server" --bundle "$bundle" --web-dir "$here/web/dist" --addr "$brain_addr" --peer-origin "http://$eval_addr" "${synth[@]}" "${odys[@]}" "${live[@]}" \
     --refusal-counts "$state/brain-REFUSALS.json" >"$state/brain.log" 2>&1 &

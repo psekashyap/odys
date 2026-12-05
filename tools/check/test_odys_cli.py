@@ -648,7 +648,12 @@ class Cli(unittest.TestCase):
                    ['evaluate', 'models', '--ledger', a], ['evaluate', 'replay', '--recorded', a, '--replay', a], ['report', '--ledger', a],
                    ['report', '--factory'], ['govern', '--state', os.path.join(self.d, 'g'), '--decision', os.path.join(EX, 'decision.json')],
                    ['plan', 'F03'], ['doctor'], ['ui', 'up', a], ['ui', 'synthetic'], ['m5', 'agreement'], ['check'], ['check', '--only', 'imports'],
-                   ['setup'], ['demo'], ['package', '--out', os.path.join(self.d, 'pkg')])
+                   ['setup'], ['demo'], ['package', '--out', os.path.join(self.d, 'pkg')],
+                   ['govern', 'operations', '--state', a, '--out', os.path.join(self.d, 'g')], ['govern', 'outcome', '--state', a],
+                   ['learn', 'export', '--state', a, '--decisions', a, '--out', os.path.join(self.d, 'g')],
+                   ['learn', 'recommend', '--episodes', a, '--out', os.path.join(self.d, 'g')],
+                   ['policy', 'check', '--policy', os.path.join(a, 'P.json')],
+                   ['doctor', 'connector', '--context', 'kind-x', '--executor-config', os.path.join(a, 'c.json')])
         for args in stopped:
             with self.subTest(' '.join(args)):
                 rc, out = self.odys(*args)
@@ -762,6 +767,25 @@ class Cli(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         return state, decisions
 
+    def test_govern_operations_and_outcome_reach_governance_with_exact_options(self):
+        state, decisions = self.governed_state()
+        ops = os.path.join(self.d, 'ops')
+        rc, out = self.odys('govern', 'operations', '--state', state, '--out', ops)
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(os.path.isdir(ops))
+        rc, out = self.odys('govern', 'outcome', '--state', state)      # reaches governance.py, which names what is missing
+        self.assertEqual(rc, 2, out)
+        self.assertIn('the following arguments are required', out)
+        for args in (['govern', 'operations', '--stat', state, '--out', ops + '2'], ['govern', 'operations', '--state', state, '--out', ops],
+                     ['govern', 'operations', '--state', state, '--out', os.path.join(REPO, 'ops-out')],
+                     ['govern', 'outcome', '--state', state, '--clock', '1'], ['govern', 'outcome', '--live-dir', self.d],
+                     ['govern', 'outcome', '--state', state, '--eval-dir', os.path.join(REPO, 'eval-out')]):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+        self.assertFalse(os.path.exists(os.path.join(REPO, 'ops-out')) or os.path.exists(os.path.join(REPO, 'eval-out')))
+        self.assertEqual(self.shim_calls(), [])
+
     def test_learn_exports_episodes_and_a_shadow_recommendation_through_exact_options(self):
         state, decisions = self.governed_state()
         eps, rec = os.path.join(self.d, 'episodes'), os.path.join(self.d, 'RECOMMENDATION.json')
@@ -781,6 +805,29 @@ class Cli(unittest.TestCase):
                 self.assertEqual(rc, 64, out)
         self.assertFalse(os.path.exists(os.path.join(REPO, 'REC.json')))
         self.assertEqual(self.shim_calls(), [])
+
+    def test_doctor_connector_checks_the_executor_permissions_read_only(self):
+        cfg = os.path.join(self.d, 'connector.json')
+        with open(cfg, 'w') as f:
+            f.write('{}')
+        rc, out = self.odys('doctor', 'connector', '--context', 'kind-x', '--executor-config', cfg, '--json')
+        self.assertNotIn(rc, (9, 64), out)
+        self.assertIn('executor permissions', out)
+        for args in (['doctor', 'connector', '--context', 'kind-x'], ['doctor', 'connector', '--executor-config', cfg],
+                     ['doctor', 'connector', '--context', 'kind-x', '--executor-config', cfg, '--kubectl', '/bin/sh'],
+                     ['doctor', '--executor-config', cfg]):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+
+    def test_ui_serves_governed_live_operations_only_through_the_brain_server_flag(self):
+        with open(os.path.join(REPO, 'apps', 'odys-mission-control', 'scripts', 'dev.sh')) as f:
+            src = f.read()
+        self.assertTrue('[[ -z "${ODYS_LIVE_OPERATIONS:-}" ]] || live+=(--live-operations "$ODYS_LIVE_OPERATIONS")' in src,
+                        'dev.sh passes ODYS_LIVE_OPERATIONS to the Brain server only')
+        self.assertNotIn('evalrec+=(--live-operations', src)
+        with open(ODYS) as f:
+            self.assertTrue('ODYS_LIVE_OPERATIONS' in f.read(), 'odys help names ODYS_LIVE_OPERATIONS')
 
     def test_ui_takes_its_five_commands_and_gives_a_post_seal_directory_its_own_replay_index(self):
         for args in (['ui'], ['ui', 'stage', self.d, os.path.join(self.d, 'staged')], ['ui', 'up'], ['ui', 'up', self.d, self.d],
