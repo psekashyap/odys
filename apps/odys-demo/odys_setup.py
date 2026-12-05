@@ -6,14 +6,17 @@ dependencies are fetched. Setup prepares only what that needs:
 
   1. the Mission Control web dependencies: `npm ci` in apps/odys-mission-control/web (git-ignored node_modules);
   2. the Mission Control Go modules the servers build from: `go list -deps ./cmd/...` (the Go module cache);
-  3. with --models, the pinned model runtime: a Python 3.12 venv from apps/odys-models/runtime-requirements.txt.
+  3. with --models, the pinned model runtime: a Python 3.12 venv from apps/odys-models/runtime-requirements.txt; with
+     --models PATH also the model artifacts: every file apps/odys-models/model-artifacts.json lists is copied from PATH
+     into the model root (~/.odys/models or $ODYS_MODEL_ROOT, outside every checkout) only when all of them hash to the
+     committed values; any difference refuses the install and nothing is copied.
 
 It never writes into a Factory store, recorded outputs or sealed evidence, never touches Docker, kind or a cluster, and
 never creates an authorization record or a key. --check only reports. --offline installs from the local npm cache and Go
 module cache only (npm --offline, GOPROXY=off).
 
 It prints the prerequisites first (python, git, go, node, npm, curl, flock: the version found, what is needed and, when
-it falls short, what to do; then the optional ones, zstd, ssh-keygen, docker, kind and kubectl, which DEMO does not
+it falls short, what to do; then the optional ones, zstd, docker, kind and kubectl, which DEMO does not
 need), then the readiness, then the one truthful next step.
 
 Readiness, one line per mode (DEMO also needs node, npm, curl and flock on PATH, Node at least the version package.json
@@ -21,12 +24,12 @@ names, and a Go that is at least the toolchain go.mod names or finds it in the m
 PATH, and offline Go cannot fetch a toolchain):
   DEMO       Mission Control on labelled synthetic records             `odys demo`
   REPLAY     Mission Control and replays on sealed evidence you hold   `odys replay`, `odys ui up <post-seal dir>`
-  SHADOW     M1-M5 scoring in a replay: the pinned runtime and the private research custody (research/)
+  SHADOW     M1-M5 scoring, recorded and shown, never acting: the pinned runtime and the installed model artifacts
   LOCAL      a disposable local kind cluster that odys owns: Docker, kind, kubectl      `odys local up`
   LAB        a Factory lab: Docker, kind, kubectl and human authority records         `odys lab`
   LIVE       never prepared here: a live run needs the operator's fresh, bounded consent (`odys lab`)
 
-    python3 -I -B apps/odys-demo/odys_setup.py [--check] [--offline] [--models] [--json]
+    python3 -I -B apps/odys-demo/odys_setup.py [--check] [--offline] [--models [PATH]] [--json]
 Exit 0 when DEMO is ready (or, with --check, always after reporting); 1 when a step failed; 2 when DEMO is not ready.
 """
 import argparse
@@ -47,7 +50,7 @@ WEB = os.path.join(MC, 'web')
 MARK = os.path.join(WEB, 'node_modules', '.odys-setup-lock.sha256')
 PKG = os.path.join(WEB, 'package.json')
 REQS = os.path.join(REPO, 'apps', 'odys-models', 'runtime-requirements.txt')
-CUSTODY = os.path.join(REPO, 'research', 'manifests', 'CUSTODY-MANIFEST.tsv')
+MODELS_APP = os.path.join(REPO, 'apps', 'odys-models')
 
 
 def _sha(p):
@@ -160,9 +163,6 @@ def prerequisites(ts=None):
 
     optional('zstd', 'zstd (evidence packs of the 5-second telemetry plane: `odys replay`, and their tests in `odys check`)',
              'install zstd (%s)' % ('brew install zstd' if mac else 'Ubuntu: sudo apt-get install zstd'))
-    optional('ssh-keygen', 'ssh-keygen at /usr/bin/ssh-keygen (signature checks of the model parity gate, and their tests in `odys check`)',
-             'install the OpenSSH client (%s)' % ('it ships with macOS' if mac else 'Ubuntu: sudo apt-get install openssh-client'),
-             path='/usr/bin/ssh-keygen')
     for t, how in (('docker', 'Docker Desktop or Colima' if mac else 'Docker Engine (https://docs.docker.com/engine/install/)'),
                    ('kind', 'brew install kind' if mac else 'kind 0.30 or newer (https://kind.sigs.k8s.io/)'),
                    ('kubectl', 'brew install kubectl' if mac else 'kubectl (https://kubernetes.io/docs/tasks/tools/)')):
@@ -281,6 +281,42 @@ def prepare_models(log=print):
     return run([py, '-m', 'venv', venv], REPO, None, log) and run([os.path.join(venv, 'bin', 'pip'), 'install', '--no-input', '-r', REQS], REPO, None, log)
 
 
+def _models():
+    """(install, common) of the model runtime package (stdlib parts only)."""
+    if MODELS_APP not in sys.path:
+        sys.path.insert(0, MODELS_APP)
+    from odys_models import common, install
+    return install, common
+
+
+def model_artifacts_state():
+    """{'installed', 'parity', 'model_root', 'detail'}: whether the artifacts the model runtime reads are in the model root
+    (the inventory and custody manifest it verifies everything else against) and whether golden parity is recorded there."""
+    _, common = _models()
+    installed = os.path.isfile(common.INVENTORY) and os.path.isfile(common.CUSTODY_MANIFEST)
+    return {'installed': installed, 'parity': os.path.isfile(common.PARITY_FILE), 'model_root': common.MODEL_ROOT}
+
+
+def install_model_artifacts(path, log=print):
+    """`odys setup --models PATH`: copy the artifacts from PATH into the model root, each verified against the committed
+    manifest; refuse on any mismatch. Then say what golden parity still needs on this host."""
+    install, common = _models()
+    try:
+        r = install.install(path, log=log)
+    except install.Refused as e:
+        log('  model artifacts: REFUSED: %s' % e)
+        return False
+    log('  model artifacts: %d of %d files installed into %s (%d already there, all hash-verified)' % (
+        r['copied'], r['files'], r['model_root'], r['already_installed']))
+    if not os.path.isfile(common.PARITY_FILE):
+        py = os.path.expanduser(os.environ.get('ODYS_MODELS_PYTHON', '~/odys-venvs/models/bin/python'))
+        log('  golden parity: not recorded on this host, so every stream abstains with GOLDEN_VECTOR_PARITY_UNVERIFIED. Record it '
+            'in this runtime: %s -I -B apps/odys-models/parity.py --features-csv <DAY9-ML-RICH-FEATURES.csv>, then for M5: '
+            '%s -I -B apps/odys-models/formula_parity.py reference --export <dir> --negative-control M5-D01=<file> '
+            '--negative-control M5-D02=<file>' % (py, py))
+    return r['ready']
+
+
 def readiness(ts=None):
     ts = ts if ts is not None else odys_status.tools()
     have = {t['tool']: t['found'] for t in ts}
@@ -295,7 +331,7 @@ def readiness(ts=None):
         demo_missing += [x for x in [go_toolchain_problem()] if x]
     if have.get('node'):
         demo_missing += [x for x in [node_problem()] if x and x != 'node']
-    custody = os.path.isfile(CUSTODY)
+    art = model_artifacts_state()
     local_missing = [x for x in ('docker', 'kind', 'kubectl') if not shutil.which(x)]
     rows = [
         ('DEMO', not demo_missing, 'ready: `odys demo`' if not demo_missing else 'needs ' + ', '.join(demo_missing)),
@@ -303,11 +339,15 @@ def readiness(ts=None):
          'ready on the store %s: `odys replay`, `odys ui up <post-seal dir>`' % store if os.path.isdir(store) and not demo_missing
          else 'needs ' + ' and '.join(x for x, ok in (('DEMO', not demo_missing),
                                                        ('sealed evidence you hold (ODYS_FACTORY_STORE; none at %s)' % store, os.path.isdir(store))) if not ok)),
-        ('SHADOW', bool(have.get('model runtime')) and custody,
-         'M1-M5 score in replays' if have.get('model runtime') and custody else
+        ('SHADOW', bool(have.get('model runtime')) and art['installed'],
+         ('M1-M5 score in SHADOW (recorded and shown, never acting) from %s%s' % (
+             art['model_root'], '' if art['parity'] else '; golden parity is not recorded on this host yet, so every stream '
+             'abstains with GOLDEN_VECTOR_PARITY_UNVERIFIED (apps/odys-models/parity.py)'))
+         if have.get('model runtime') and art['installed'] else
          'needs ' + ', '.join(x for x, ok in (('the model runtime (odys setup --models)', have.get('model runtime')),
-                                              ('the private research custody (research/; not in a public package)', custody)) if not ok)
-         + '; without the custody model scoring refuses (UNAVAILABLE, no record), without the runtime the streams report NOT_SCOREABLE'),
+                                              ('the model artifacts (odys setup --models <path>; private, not in the repository)',
+                                               art['installed'])) if not ok)
+         + '; without the artifacts model scoring abstains (UNAVAILABLE, no record), without the runtime the streams report NOT_SCOREABLE'),
         ('LOCAL', not local_missing,
          'tools present: `odys local up` creates a bounded, disposable kind cluster (odys-local); `odys local run --all` says what can '
          'run there' if not local_missing else 'needs ' + ', '.join(local_missing) + ' (docs/LOCAL.md)'),
@@ -334,7 +374,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], allow_abbrev=False)
     ap.add_argument('--check', action='store_true', help='report only; install nothing')
     ap.add_argument('--offline', action='store_true', help='install from the local npm and Go module caches only')
-    ap.add_argument('--models', action='store_true', help='also create the pinned model runtime (Python 3.12 venv)')
+    ap.add_argument('--models', nargs='?', const='', default=None, metavar='PATH',
+                    help='also create the pinned model runtime (Python 3.12 venv); with PATH also install the model artifacts '
+                         'from PATH, each verified against apps/odys-models/model-artifacts.json')
     ap.add_argument('--json', action='store_true')
     a = ap.parse_args(argv)
     log = (lambda *_: None) if a.json else print
@@ -343,8 +385,10 @@ def main(argv=None):
         log('Preparing the default experience (nothing outside this checkout, the npm cache and the Go module cache is written):')
         ok = prepare_web(a.offline, log) and ok
         ok = prepare_go(a.offline, log) and ok
-        if a.models:
+        if a.models is not None:
             ok = prepare_models(log) and ok
+            if a.models:
+                ok = install_model_artifacts(a.models, log) and ok
     ts = odys_status.tools()
     rows, pre = readiness(ts), prerequisites(ts)
     if a.json:
