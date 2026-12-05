@@ -64,6 +64,8 @@ func run(args []string, stderr io.Writer) error {
 	requireIsolation := fs.Bool("require-os-isolation", false, "refuse to start unless OS isolation holds (always on for SEALED_EXPORT)")
 	liveObs := fs.String("live-observations", "", "odys-live-v1: a live observer output directory (LIVE-OBSERVER.jsonl), served as LIVE_NOT_VERIFIED on /api/v1/brain/odys/live")
 	liveOps := fs.String("live-operations", "", "odys.live-operation.v1: a governance.py operations output directory (LIVE-OPERATIONS.jsonl), served read-only as LIVE_NOT_VERIFIED on /api/v1/brain/odys/live-operations")
+	approvals := fs.String("approvals", "", "the approvals directory of HIGH remediation actions (connector config approvals_dir, e.g. <local home>/connector/approvals): pending requests served LIVE on /api/v1/brain/odys/approvals; on a loopback server they can be approved or denied there (recorded as approver_kind mission_control_session by the account running this server)")
+	connectorState := fs.String("connector-state", "", "the connector Engine state directory (AUDIT.jsonl, verified per request): its answers served LIVE on /api/v1/brain/odys/live-episode")
 	var unreadable multi
 	var odys odysrec.Flags
 	odys.Register(fs)
@@ -139,6 +141,20 @@ func run(args []string, stderr io.Writer) error {
 		}
 		p.Store.SetLiveOperations(&ops)
 		log.Printf("odys-brain-server: %d live operations served (LIVE_NOT_VERIFIED), %d refused", len(ops.Operations), len(ops.Refusals))
+	}
+	if *approvals != "" || *connectorState != "" {
+		if p.Release {
+			return errors.New("--approvals and --connector-state are refused in release mode")
+		}
+		// decisions only on a loopback server: behind a proxy the account
+		// running this server is not the person who clicks
+		lr, err := brainplane.NewLiveRemediation(brainplane.LiveRemediationConfig{ApprovalsDir: *approvals, ConnectorState: *connectorState,
+			Writable: !*allowRemote && *externalOrigin == ""})
+		if err != nil {
+			return err
+		}
+		p.Store.SetLiveRemediation(lr)
+		log.Printf("odys-brain-server: live remediation state served (LIVE): approvals %q, connector state %q", *approvals, *connectorState)
 	}
 	ln, err := httpx.Listen(*addr, *allowRemote && !p.Release)
 	if err != nil {

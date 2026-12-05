@@ -7,10 +7,13 @@ info:
     odys-brain-server (Brain-safe plane only; no evaluator route exists there) and
     odys-eval-server (evaluator-privileged; every /api/v1 route except /meta and /auth
     requires an evaluator session). Every data route answers with one envelope whose
-    `state` is exactly one of REPLAY, SYNTHETIC, SHADOW, LIVE_NOT_VERIFIED, UNAVAILABLE or
-    NOT_IMPLEMENTED; value-free states carry `data: null`. SHADOW labels frozen-model
+    `state` is exactly one of REPLAY, SYNTHETIC, SHADOW, LIVE, LIVE_NOT_VERIFIED, UNAVAILABLE
+    or NOT_IMPLEMENTED; value-free states carry `data: null`. SHADOW labels frozen-model
     outputs that never drive an action (their source state is named beside them). LIVE is
-    reserved and cannot be emitted by v1. All objects are closed (additionalProperties
+    served only by the live remediation routes of odys-brain-server (approvals and
+    live-episode): values read when the request arrives from the remediation connector on
+    this host, whose hash chain and approval bindings the server verifies itself (source
+    kind LIVE_JOURNAL). A record that merely states it is live is LIVE_NOT_VERIFIED. All objects are closed (additionalProperties
     false), except the `record` members of the ODYS routes, which carry a verified record
     of a shared ODYS contract (contracts/schemas) exactly as sealed.
 servers:
@@ -208,6 +211,38 @@ paths:
       description: odys.live-operation.v1. The operational records of governed LIVE decisions (ops/factory/v2/governance.py operations, projected read-only from the governance state), each bound to the producer's log by sha256 and carrying its content_sha256 stamp. One record links the sealed observation, the decision, the governance verdict and its live authorization, the connector's answer or refusal, the recorded or pending outcome with its recovery time and measurement evidence, and an attribution status computed without evaluator truth. State LIVE_NOT_VERIFIED, never LIVE; not evaluator truth; a measured recovery is not proof that the action caused it; a record that credits the Brain or is internally inconsistent is refused. Read-only. UNAVAILABLE NOT_CONFIGURED without --live-operations.
       responses:
         '200': {description: live operations, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSLiveOperations'}}}}
+  /api/v1/brain/odys/approvals:
+    get:
+      operationId: getODYSApprovals
+      description: odys.remediation-approvals.v1. The approval requests of HIGH remediation actions (ops/factory/v2/connector/approvals.py, one directory per decision hash) that are open (unexpired, undecided; oldest first), and the latest decided rounds (newest first, at most 50) whose decision binds the request it answers. LIVE, read when the request arrives. `writable` says whether this server may record a decision. UNAVAILABLE NOT_CONFIGURED without --approvals.
+      responses:
+        '200': {description: approvals, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSApprovals'}}}}
+  /api/v1/brain/odys/approvals/{hash}/{verdict}:
+    post:
+      operationId: decideODYSApproval
+      description: Approves or denies the open request of one decision hash. The record is the connector's own odys.remediation-approval.v1 (approver_kind mission_control_session, approver the OS account the server runs as), bound to the request it answers and expiring at the action's TTL; it is written once. Same origin and a JSON body only; writable only on a loopback server without --external-origin, never in release mode. The connector checks the record like any other approval and uses it for at most one execution.
+      parameters:
+        - {name: hash, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{64}$'}}
+        - {name: verdict, in: path, required: true, schema: {type: string, enum: [approve, deny]}}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, additionalProperties: false, properties: {reason: {type: string, maxLength: 500}}}}}
+      responses:
+        '200': {description: the decision recorded, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSApprovalDecision'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {description: 'approvals_read_only or forbidden_origin', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '404': {description: 'not_pending or not_configured', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '409': {description: 'already_decided or request_expired', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '415': {description: unsupported_media_type, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '500': {description: not_recorded, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/brain/odys/live-episode:
+    get:
+      operationId: getODYSLiveEpisode
+      description: odys.remediation-live.v1. The remediation connector's answered requests (newest first, at most 100), optionally of one episode, from its hash-chained journal (AUDIT.jsonl), verified entry by entry when the request arrives, with the configured mode and the count of open approvals. LIVE; UNAVAILABLE LIVE_JOURNAL_DOES_NOT_VERIFY when the chain does not verify; UNAVAILABLE NOT_CONFIGURED without --connector-state or --approvals.
+      parameters:
+        - {name: episode, in: query, schema: {type: string, pattern: '^[A-Za-z0-9._-]{1,128}$'}}
+      responses:
+        '200': {description: live remediation, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSLiveEpisode'}}}}
   /api/v1/auth/session:
     post:
       operationId: createSession
@@ -348,13 +383,13 @@ components:
   responses:
     Error: {description: constant-shape error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
   schemas:
-    State: {type: string, enum: [REPLAY, SYNTHETIC, SHADOW, LIVE_NOT_VERIFIED, UNAVAILABLE, NOT_IMPLEMENTED]}
+    State: {type: string, enum: [REPLAY, SYNTHETIC, SHADOW, LIVE, LIVE_NOT_VERIFIED, UNAVAILABLE, NOT_IMPLEMENTED]}
     Source:
       type: object
       additionalProperties: false
       required: [kind]
       properties:
-        kind: {type: string, enum: [SEALED_ARCHIVE, COMMITTED_RECORD, SEALED_RECORD, SYNTHETIC_FIXTURE, DERIVED, NONE]}
+        kind: {type: string, enum: [SEALED_ARCHIVE, COMMITTED_RECORD, SEALED_RECORD, SYNTHETIC_FIXTURE, DERIVED, LIVE_JOURNAL, NONE]}
         schema: {type: string}
         sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
         derivation: {type: string}
@@ -364,7 +399,8 @@ components:
       required: [api_version, error]
       properties:
         api_version: {const: odys.api.v1}
-        error: {type: string, enum: [not_found, bad_param, bad_request, unauthorized, forbidden, method_not_allowed]}
+        error: {type: string, enum: [not_found, bad_param, bad_request, unauthorized, forbidden, method_not_allowed, not_configured,
+          approvals_read_only, forbidden_origin, unsupported_media_type, not_pending, already_decided, request_expired, not_recorded]}
     Meta:
       description: >-
         Server metadata. The evaluator server omits bundle_id and bundle_kind until the caller is signed in; the
@@ -2095,6 +2131,100 @@ components:
         statement: {type: string}
         observations: {type: array, items: {$ref: '#/components/schemas/ODYSLiveObservation'}}
         refusals: {type: array, items: {type: object, additionalProperties: false, required: [seq, code], properties: {seq: {type: integer}, code: {type: string}}}}
+    EnvODYSApprovals:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {const: LIVE}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSApprovalSet'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvODYSApprovalDecision:
+      type: object
+      additionalProperties: false
+      required: [api_version, state, source, data]
+      properties: {api_version: {const: odys.api.v1}, state: {const: LIVE}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSApprovalDecision'}}
+    ODYSApprovalSet:
+      type: object
+      additionalProperties: false
+      required: [pending, decided, approver, writable]
+      properties:
+        pending: {type: array, items: {$ref: '#/components/schemas/ODYSApprovalRequest'}}
+        decided: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/ODYSApprovalDecision'}}
+        approver: {type: string, description: 'who a decision made here is recorded as (the OS account of the server)'}
+        writable: {type: boolean}
+    ODYSApprovalRequest:
+      type: object
+      additionalProperties: false
+      required: [decision_hash, round, requested_at, expires_at, ttl_s, decision_id, episode, incident, action, target, tier, summary, request_sha256]
+      properties:
+        decision_hash: {type: string, pattern: '^[0-9a-f]{64}$'}
+        round: {type: integer, minimum: 1}
+        requested_at: {type: string}
+        expires_at: {type: string}
+        ttl_s: {type: integer}
+        decision_id: {type: string}
+        episode: {type: string}
+        incident: {type: string}
+        action: {type: object, additionalProperties: false, required: [type, params], properties: {type: {type: string}, params: {type: string, description: 'canonical JSON text'}}}
+        target: {type: string}
+        tier: {type: string}
+        summary: {type: string}
+        request_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+    ODYSApprovalDecision:
+      type: object
+      additionalProperties: false
+      required: [decision_hash, round, verdict, approver, approver_kind, decided_at, expires_at, request_sha256, reason, sha256, summary]
+      properties:
+        decision_hash: {type: string, pattern: '^[0-9a-f]{64}$'}
+        round: {type: integer, minimum: 1}
+        verdict: {type: string, enum: [APPROVED, DENIED]}
+        approver: {type: string}
+        approver_kind: {type: string, enum: [local_user, mission_control_session, campaign_configuration]}
+        decided_at: {type: string}
+        expires_at: {type: string}
+        request_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        reason: {type: string}
+        sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        summary: {type: string}
+    EnvODYSLiveEpisode:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {const: LIVE}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSLiveRemediationSet'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    ODYSLiveRemediationSet:
+      type: object
+      additionalProperties: false
+      required: [journal, mode, episode, decisions, pending_approvals]
+      properties:
+        journal: {type: object, additionalProperties: false, required: [configured, entries, head], properties: {configured: {type: boolean}, entries: {type: integer, minimum: 0}, head: {type: string, pattern: '^[0-9a-f]{64}$'}}}
+        mode: {type: string, description: 'the configured mode of the latest answer (AUTO_RECOVER or OBSERVE); empty before the first one'}
+        episode: {type: string}
+        decisions: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/ODYSLiveRemediationDecision'}}
+        pending_approvals: {type: integer, minimum: 0}
+    ODYSLiveRemediationDecision:
+      type: object
+      additionalProperties: false
+      required: [decision_id, episode, incident, action, target, requested_mode, effective_mode, status, final_outcome, tier, decision_hash, executed, execution_ok, reasons, received_at, answered_at, audit_seq]
+      properties:
+        decision_id: {type: string}
+        episode: {type: string}
+        incident: {type: string}
+        action: {type: string}
+        target: {type: string}
+        requested_mode: {type: string}
+        effective_mode: {type: string}
+        status: {type: string}
+        final_outcome: {type: string}
+        tier: {type: string}
+        decision_hash: {type: string}
+        executed: {type: boolean}
+        execution_ok: {type: boolean}
+        reasons: {type: array, items: {type: string}}
+        received_at: {type: string}
+        answered_at: {type: string}
+        audit_seq: {type: integer, minimum: 1}
     EnvODYSLiveOperations:
       oneOf:
         - type: object
