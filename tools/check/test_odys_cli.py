@@ -728,8 +728,8 @@ class Cli(unittest.TestCase):
         self.assertNotIn(rc, (9, 64), out)
 
     def test_govern_shows_the_human_approval_rule_on_the_shipped_example_decision(self):
-        """The example decision asks for a rollback. Governance refuses it for lack of a human approval, names the rule,
-        and constructs no executor: the approval loop as an operator sees it."""
+        """The example decision asks for a rollback. Governance refuses it until the local user answers the approval,
+        names the rule and the command that answers it, and constructs no executor."""
         state = os.path.join(self.d, 'governance-state')
         argv = ['govern', '--state', state, '--decision', os.path.join(EX, 'decision.json'), '--trace', os.path.join(EX, 'investigation-trace.json')]
         rc, out = self.odys(*argv)
@@ -737,7 +737,7 @@ class Cli(unittest.TestCase):
         v = json.loads(out)
         self.assertEqual((v['result'], v['effective_mode'], v['connector']), ('REFUSED', 'SHADOW', None))
         self.assertEqual([r[0] for r in v['refusals']], ['APPROVAL_REQUIRED'])
-        self.assertIn('no human approval was supplied', v['refusals'][0][1])
+        self.assertIn('is pending (answer it: ./odys approve ', v['refusals'][0][1])
         ledger = os.path.join(state, 'GOVERNANCE-LEDGER.jsonl')
         with open(ledger) as f:
             first = f.read()
@@ -872,10 +872,7 @@ class Cli(unittest.TestCase):
     def governed_state(self):
         """A governance state of one SHADOW verdict, made through `odys govern`, and the directory of its sealed decision."""
         sys.path.insert(0, os.path.join(REPO, 'ops', 'factory', 'v2', 'tests'))
-        try:
-            import test_governance as tg                      # the governance tests (renamed from test_v2_governance)
-        except ImportError:
-            import test_v2_governance as tg
+        import test_governance as tg
         decisions, state = os.path.join(self.d, 'decisions'), os.path.join(self.d, 'gov-state')
         os.makedirs(decisions)
         with open(os.path.join(decisions, 'd0.json'), 'w') as f:

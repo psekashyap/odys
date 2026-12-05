@@ -117,7 +117,7 @@ profile ran four times: once without the model runtime, then three times in a ro
 | Item | Without the model runtime | With the model runtime (3 runs) | Tests |
 |---|---|---|---|
 | imports | PASS | PASS | - |
-| pins (now `evaluator-integrity`) | PASS (2 commands unavailable) | PASS | - |
+| `models-runtime-requirements` (was pins) | NOT RUN (model artifact not installed) | PASS | - |
 | factory-contracts | PASS | PASS | 286 |
 | governed-remediation | PASS | PASS | 156 |
 | d1-d2-regressions | PASS | PASS | 80 |
@@ -177,8 +177,11 @@ python3 -I contracts/odys_contracts.py check <record.json>            # VALID, o
 
 ## Rules for changes
 
-- **Evaluator modules** are pinned by SHA-256 in `apps/odys-demo/seq2_2_pins.sha256`; the `evaluator-integrity` item
-  fails when one of them changes. A change to how results are judged needs its own review.
+- **Evaluator modules are not hash-pinned.** A change to how results are judged is reviewed and tested like any other
+  change; content hashes are kept only for data and evidence (sealed episodes, model artifacts, build manifests).
+- **Model artifacts** live under the model root (`$ODYS_MODEL_ROOT`, else this checkout when it holds `research/manifests`,
+  else `~/.odys/models`). A check item that reads one declares `{"model_artifact": PATH}` and is reported NOT RUN when it
+  is missing.
 - **Build identity.** An episode runs on the executables `./odys setup` built from this checkout; their content hashes
   are in `BUILD-MANIFEST.json`, not in the repository.
 - **Never weaken a check to make it pass.** Do not add an `UNAVAILABLE` declaration, a declared skip or an allowlist

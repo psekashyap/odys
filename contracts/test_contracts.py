@@ -30,7 +30,12 @@ def mutate(rec, fn, reseal=True):
     return oc.seal(r) if reseal else r
 
 
+NO_INVENTORY = 'the six-stream inventory is a model artifact, not installed in %s (odys setup --models PATH)' % (
+    os.path.dirname(os.path.dirname(os.path.dirname(build_examples.INVENTORY))))
+
+
 class Examples(unittest.TestCase):
+    @unittest.skipUnless(os.path.isfile(build_examples.INVENTORY), NO_INVENTORY)
     def test_examples_valid_and_deterministic(self):
         built = build_examples.build()
         for name, rec in built.items():
@@ -60,8 +65,9 @@ class Parity(unittest.TestCase):
         modes = oc.load_schema('odys.decision.v2')['properties']['mode']['enum']
         self.assertEqual(modes, [m for m in conn.MODES if m != 'AUTO_RECOVER'])
 
+    @unittest.skipUnless(os.path.isfile(build_examples.INVENTORY), NO_INVENTORY)
     def test_stream_ids_equal_six_stream_inventory(self):
-        with open(os.path.join(REPO, 'research', 'manifests', 'SIX-STREAM-INVENTORY.json')) as fh:
+        with open(build_examples.INVENTORY) as fh:
             inv = json.load(fh)
         self.assertEqual(tuple(s['stream'] for s in inv['streams']), oc.STREAM_IDS)
         enum = oc.load_schema('odys.model.score.v1')['properties']['stream']['properties']['stream_id']['enum']

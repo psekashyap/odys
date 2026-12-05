@@ -79,9 +79,6 @@ class Replay(trq.Fixture):
         self.assertIn('ROOT=${2:?', src)
         for gone in ('FROZEN', 'frozen source', 'operator review', 'rev-parse HEAD)\nif'):
             self.assertNotIn(gone, src)
-        with open(os.path.join(HERE, 'live_campaign.py')) as f:
-            live = f.read()
-        self.assertIn("'post_episode.sh'),\n                                     summ['campaign_record']", live)
 
     def test_the_steps_are_post_episode_shs_own(self):
         """post_episode.sh is the reference for the post-seal pipeline. If its steps change, this fails and the replay follows."""

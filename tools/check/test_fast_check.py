@@ -101,6 +101,18 @@ class Runner(unittest.TestCase):
         self.assertEqual((rc, set(self.status(rep).values()), rep['counts']['NOT RUN']), (1, {'NOT RUN'}, 5), out)
         self.assertIn('sealed evidence', out)
 
+    def test_a_missing_model_artifact_is_not_run_and_an_installed_one_runs(self):
+        root = os.path.join(self.d, 'model-root')
+        need = [{'model_artifact': 'apps/odys-models/parity/GOLDEN-PARITY.json', 'why': 'the golden parity record'}]
+        rc, out, rep = self.run_check([self.item('needs-model', 'ok.py', requires=need)], env=dict(self.env, ODYS_MODEL_ROOT=root))
+        self.assertEqual((rc, self.status(rep)), (1, {'needs-model': 'NOT RUN'}), out)
+        self.assertIn('the golden parity record', out)
+        os.makedirs(os.path.join(root, 'apps', 'odys-models', 'parity'))
+        with open(os.path.join(root, 'apps', 'odys-models', 'parity', 'GOLDEN-PARITY.json'), 'w') as f:
+            f.write('{}')
+        rc, out, rep = self.run_check([self.item('needs-model', 'ok.py', requires=need)], env=dict(self.env, ODYS_MODEL_ROOT=root))
+        self.assertEqual((rc, self.status(rep)), (0, {'needs-model': 'PASS'}), out)
+
     def test_skipped_tests_are_never_counted_as_passed(self):
         rc, out, rep = self.run_check([self.item('undeclared', 'skip.py'),
                                        self.item('declared', 'skip.py', declared_skips={'count': 1, 'why': 'fixture absent off the lab host'}),

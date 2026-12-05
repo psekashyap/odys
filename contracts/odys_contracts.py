@@ -26,7 +26,7 @@ CONTRACTS = ('odys.model.features.v1', 'odys.model.score.v1', 'odys.decision.v2'
              'odys.decision.sequence.v1')
 REVISION = 2  # contract revision (x-odys-revision); every revision-2 field is optional in the schemas
 STREAM_IDS = ('M1', 'M2', 'M3', 'M4', 'M5-D01', 'M5-D02')
-CONNECTOR_ACTIONS = ('restart', 'scale', 'rollback', 'load_shed', 'escalate')  # = connector/schemas.py ACTIONS (tested)
+CONNECTOR_ACTIONS = ('restart', 'scale', 'rollback', 'load_shed', 'escalate', 'terminate_db_connections')  # = connector/schemas.py ACTIONS (tested)
 _IGNORED = {'$schema', '$id', 'title', 'description', '$defs', 'x-odys-contract', 'x-odys-plane', 'x-odys-status',
             'x-odys-revision'}
 _SUPPORTED = {'type', 'properties', 'required', 'additionalProperties', 'enum', 'const', 'pattern', 'minimum', 'maximum',

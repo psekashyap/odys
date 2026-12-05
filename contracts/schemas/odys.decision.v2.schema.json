@@ -103,7 +103,7 @@
         "required": ["action_id", "kind", "target", "params", "addresses_hypothesis_ids", "blast_radius", "reversible", "status", "rejection_reason"],
         "properties": {
           "action_id": {"$ref": "#/$defs/name"},
-          "kind": {"enum": ["restart", "scale", "rollback", "load_shed", "escalate"], "description": "= ops/factory/v2/connector/schemas.py ACTIONS (tested)"},
+          "kind": {"enum": ["restart", "scale", "rollback", "load_shed", "escalate", "terminate_db_connections"], "description": "= ops/factory/v2/connector/schemas.py ACTIONS (tested)"},
           "target": {"type": "string", "minLength": 1},
           "params": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]}},
           "addresses_hypothesis_ids": {"type": "array", "items": {"$ref": "#/$defs/name"}},

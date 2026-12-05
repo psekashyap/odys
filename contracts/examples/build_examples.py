@@ -17,7 +17,19 @@ sys.path.insert(0, os.path.dirname(HERE))
 import odys_contracts as oc  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(HERE))
-INVENTORY = os.path.join(REPO, 'research', 'manifests', 'SIX-STREAM-INVENTORY.json')
+
+
+def model_root():
+    """Where the model artifacts are read from (the rule of apps/odys-models/odys_models/common.model_root)."""
+    env = os.environ.get('ODYS_MODEL_ROOT')
+    if env:
+        return os.path.abspath(os.path.expanduser(env))
+    if os.path.isdir(os.path.join(REPO, 'research', 'manifests')):
+        return REPO
+    return os.path.abspath(os.path.expanduser('~/.odys/models'))
+
+
+INVENTORY = os.path.join(model_root(), 'research', 'manifests', 'SIX-STREAM-INVENTORY.json')
 GIT_SHA = '0' * 40                                          # synthetic producer revision
 SYN_BRAINVIEW = hashlib.sha256(b'odys.contracts.example: synthetic brainview').hexdigest()
 POLICY_SHA = hashlib.sha256(b'odys.contracts.example: synthetic policy').hexdigest()

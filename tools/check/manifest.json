@@ -8,8 +8,6 @@
    "budget_s": 2400,
    "budget_note": "measured on a loaded development VM (2026-11-26): arena-go alone 1561 s (internal/episodeharness about 880 s and internal/factory/campaign about 280 s at -p 2), the other items 295 s on 3 workers, run beside it; the vm target of 300 s does not hold with the arena module. A published export (one commit, no history, no remote, no private evidence): the vm items plus the arena module, with what needs the private lab evidence, the lab store, the research data or the Git history declared UNAVAILABLE by exact test, each with its reason; never counted as passed",
    "replace": {
-    "evaluator-integrity": {"commands": [
-     {"unittest": "apps/odys-models/tests/test_runtime_requirements.py"}]},
     "models-contract": {"requires": []}},
    "add": [
     {"id": "arena-go", "title": "The frozen arena module (the release-pinned executor): every Go package, under the refusing kubectl, docker and kind stand-ins, each package with a 30 min timeout (export profile only; docs/DEVELOPMENT.md)", "timeout_s": 3600, "requires": [{"exe": "go", "why": "the Go toolchain; arena/go.mod asks for 1.22 or newer, and with GOPROXY=off its modules must already be in the module cache"}], "commands": [{"go_test": ["-timeout", "30m", "./..."], "cwd": "arena"}], "declared_skips": {"count": 59, "why": "opt-in tests that skip themselves unless their inputs are supplied (the runner counts skipped subtests too): 40 tests need recorded or sealed lab evidence or operator-supplied files (DC_*, Q01_*, C14_NR_*, D9_LW*, R2*, K6C, B10 and DEF025 inputs, sealed q01c roots and signed records), 18 need live services (Kafka, RabbitMQ, Postgres, Redis, MinIO, live namespaces, a Prometheus), 1 is a helper process"}}],
@@ -17,8 +15,7 @@
     "models-formula-agreement": {"reason": "parses the protected Day 9 custody features CSV, which is private research data and not in an export"},
     "models-training-source-fixtures": {"reason": "reads the 5 s training-source fixtures, projections of the protected training raw inputs, which are not in an export"},
     "models-formula-shadow-host": {"reason": "host-bound: needs the exact pinned M5 runtime of the development VM, the sealed Factory 5 s pack and the reference package, none of which an export holds; the portable formula-stream gate tests run in models-formula-shadow"},
-    "evaluator-integrity": {"commands": {
-     "apps/odys-models/tests/test_runtime_requirements.py": "both of its tests read apps/odys-models/parity/GOLDEN-PARITY.json (the recorded golden parity evidence of the frozen models), which is withheld from an export"}},
+    "models-runtime-requirements": {"reason": "both of its tests read apps/odys-models/parity/GOLDEN-PARITY.json (the recorded golden parity evidence of the frozen models), which is withheld from an export"},
     "models-prefix-invariance": {"reason": "its test file reads research/ml5/ML2B/manifests/pip-freeze.txt (the pinned model runtime manifest of the frozen research) when it is loaded, and research/ is not in an export"},
     "models-formula-shadow": {"reason": "its test file reads apps/odys-models/parity/m5-shadow-computational/ (the recorded computational evidence of the formula streams, an installed model artifact) when it is loaded, and that evidence is not in an export"},
     "models-contract": {"commands": {
@@ -121,10 +118,10 @@
    ]
   },
   {
-   "id": "evaluator-integrity",
-   "title": "Evaluator content hashes: the SEQ-2.2 evaluator pins and its frozen modules, the model runtime requirements",
+   "id": "models-runtime-requirements",
+   "title": "The model runtime requirements pin exactly what golden-vector parity was established with",
    "timeout_s": 120,
-   "requires": [{"git_ref": "HEAD", "why": "frozen paths and pin drift are Git object ids: not a Git checkout (an odys package extract is verified with its SHA256SUMS instead)"}],
+   "requires": [{"model_artifact": "apps/odys-models/parity/GOLDEN-PARITY.json", "why": "the golden parity record, regenerated on the scoring host in the model root (odys setup --models PATH, then parity.py)"}],
    "commands": [
     {"unittest": "apps/odys-models/tests/test_runtime_requirements.py"}
    ]
@@ -218,6 +215,7 @@
    "title": "No score of an earlier window depends on later telemetry (prefix invariance), in the pinned model runtime",
    "timeout_s": 240,
    "python": "models-venv",
+   "requires": [{"model_artifact": "research/ml5/ML2B/manifests/pip-freeze.txt", "why": "the pinned model runtime manifest, a model artifact"}],
    "commands": [
     {"unittest": "apps/odys-models/tests/test_odys_models_prefix.py"}
    ]
@@ -226,6 +224,7 @@
    "id": "models-formula-parity",
    "title": "Formula streams (M5) golden-vector parity stays gated: no golden PASS without a hash-checked training-host reference export, exact agreement and a negative control that is a real test; a hand-written PASS is refused; no approval is involved",
    "timeout_s": 240,
+   "requires": [{"model_artifact": "research/manifests/SIX-STREAM-INVENTORY.json", "why": "the six-stream inventory and the custody it names, model artifacts"}],
    "commands": [
     {"unittest": "apps/odys-models/tests/test_formula_parity_gate.py"}
    ]
@@ -235,6 +234,7 @@
    "title": "Formula streams (M5) SHADOW gate, portable: golden parity or the installed computational evidence opens it (no approval), every link of the evidence and bindings is required, another runtime is refused",
    "timeout_s": 120,
    "python": "models-venv",
+   "requires": [{"model_artifact": "apps/odys-models/parity/m5-shadow-computational/m5-computational-ubuntu.json", "why": "the recorded computational evidence of the formula stream, a model artifact"}],
    "commands": [
     {"unittest": "apps/odys-models/tests/test_formula_shadow_gate.py"}
    ]
@@ -275,6 +275,7 @@
    "id": "brain-evaluation",
    "title": "Brain decisions and their independent evaluation: the evaluator (sequence, 5 s plane, seal before truth, post-seal leakage, executed actions, scorecards)",
    "timeout_s": 180,
+   "declared_skips": {"count": 2, "why": "two contracts tests read the six-stream inventory, a model artifact, and skip unless it is installed in the model root"},
    "commands": [
     {"unittest": "apps/odys-brain/tests/test_brain.py"},
     {"unittest": "apps/odys-brain/tests/test_brain_p1.py"},

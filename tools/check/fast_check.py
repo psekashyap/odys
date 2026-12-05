@@ -164,12 +164,26 @@ def missing(item):
             return 'requires the %s executable (%s)' % (r['exe'], r.get('why', 'not on PATH'))
         if 'env' in r and not os.environ.get(r['env']):
             return 'requires $%s (%s)' % (r['env'], r.get('why', 'not set'))
+        if 'model_artifact' in r and not os.path.exists(os.path.join(model_root(), r['model_artifact'])):
+            return 'requires the model artifact %s under the model root %s (%s)' % (
+                r['model_artifact'], model_root(), r.get('why', 'not installed: odys setup --models PATH'))
         if 'git_ref' in r and subprocess.run(['git', '-C', REPO, 'rev-parse', '-q', '--verify', r['git_ref'] + '^{commit}'],
                                              capture_output=True).returncode != 0:
             return 'requires the git ref %s (%s)' % (r['git_ref'], r.get('why', 'absent in this clone'))
     if item.get('python') and not os.path.exists(python_for(item['python'])):
         return 'requires %s' % python_for(item['python'])
     return None
+
+
+def model_root():
+    """Where the model artifacts are read from, by the rule of apps/odys-models/odys_models/common.model_root: $ODYS_MODEL_ROOT,
+    else this checkout when it holds research/, else ~/.odys/models (where `odys setup --models PATH` installs them)."""
+    env = os.environ.get('ODYS_MODEL_ROOT')
+    if env:
+        return os.path.abspath(os.path.expanduser(env))
+    if os.path.isdir(os.path.join(REPO, 'research', 'manifests')):
+        return REPO
+    return os.path.abspath(os.path.expanduser('~/.odys/models'))
 
 
 def expand_path(extra):
