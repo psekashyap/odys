@@ -22,18 +22,16 @@ provenance, content_sha256) is kept; the v1 sections whose content contract_buil
                      acceptance.tolerances.path (1.3), content_sha256 and scientific_sha256. It is the contract identity every other
                      interface pins as contract_sha256; it does not change when the admission or the injection is recorded, nor when
                      the executor config is attached, nor with the directory the tolerances were written to.
-1.3 (REVIEW-STATISTICAL-GEN-A M-3 / M-6; optional fields, required from FROZEN on):
-  policy_adoption    {policy_sha256, status PROPOSED | ADOPTED, proposal {id (e.g. V2-SC-1-r6-CLASS-B.r3), sha256};
-                     optional adoption_record {schema, sha256}, decided_at, decided_by}: the policy the contract is derived under
-                     and its adoption. policy_sha256 must equal acceptance.tolerances.policy_sha256. A DRAFT may carry a PROPOSED
-                     policy or none; a FROZEN / ADMITTED contract carries an ADOPTED policy with its adoption_record and a
-                     decided_at strictly before freeze_at.
+1.3 (REVIEW-STATISTICAL-GEN-A M-3 / M-6; optional, required from FROZEN on):
   measurement_seal   {sealed_at, stage_sums_sha256 = sha256 of the sealed stage's SHA256SUMS file; optional stage_id,
                      evidence_ids}: the seal of the pre-injection measurement. sealed_at is strictly before freeze_at in every
                      status and not after lifecycle.derivation.at; FROZEN / ADMITTED require it. The seal time, not a caller-
-                     declared date, is what proves the measurement prospective.
-  Both are pre-freeze facts and are part of the scientific view: adopting a PROPOSED policy gives a new identity (a DRAFT
-  identity is never the frozen one).
+                     declared date, is what proves the measurement prospective. It is a pre-freeze fact inside the scientific
+                     view.
+  policy_adoption    (Rule 4) an operator approval record, no longer written or read. A contract written before Rule 4 may
+                     still carry it: it is accepted whatever it states and ignored (as the Go binding decodes it), and it stays
+                     inside that record's scientific view, so the record's identity still verifies. The frozen contract pins its
+                     policy by acceptance.tolerances.policy_sha256.
 Guards and dispositions (1.7, A; REVIEW-GEN-F MINOR-6):
   checks[].on_fail   optional REJECT | INCONCLUSIVE (absent = REJECT). 1.8 FIX: INCONCLUSIVE is allowed ONLY on a guard check;
                      a non-guard check with on_fail INCONCLUSIVE is refused, so a contract can never declare an effect or
@@ -91,7 +89,6 @@ V1_RECORD_SHAS = {'ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab
                   '14e9fc63b7a14891351ab4a1120a393513da08c14e48f4491bd2986dd6de77a5': 'C13-Q01-v3'}
 FAMILY_WISE_METHODS = ('holm', 'bonferroni')           # 1.3: was Const('holm')
 RANK_RULES = ('bonferroni', 'holm_stepdown')             # 1.3: was free text
-POLICY_ADOPTION_STATUSES = ('PROPOSED', 'ADOPTED')
 FROZEN_STATUSES = ('FROZEN', 'ADMITTED')
 CONTROLLED_BONFERRONI = ('Bonferroni over the m checks of one family: each check is judged at the fixed per-check level design_alpha '
                          '= family_wise.alpha / m, so P(at least one false rejection among the checks whose H0 is true) <= '
@@ -137,11 +134,7 @@ MEMBER = _v.Obj({'family': _v.Str(_v.FAMILY_RE), 'actuator': _v.Str(_v.NAME_RE),
                  'fault_requirements': _v.Ref(common.schema('fault-requirements')),
                  'derivation_input': _v.Ref(common.schema('derivation-input'))},
                 {'planning': PLANNING})
-# 1.3 (REVIEW-STATISTICAL-GEN-A M-3 / M-6): the adopted policy and the measurement seal the contract is frozen under.
-POLICY_ADOPTION = _v.Obj({'policy_sha256': _v.Sha(), 'status': _v.Enum(*POLICY_ADOPTION_STATUSES),
-                          'proposal': _v.Obj({'id': _v.Str(), 'sha256': _v.Sha()})},
-                         {'adoption_record': _v.Obj({'schema': _v.Str(), 'sha256': _v.Sha()}), 'decided_at': _v.Ts(),
-                          'decided_by': _v.Str()})
+# 1.3 (REVIEW-STATISTICAL-GEN-A M-3 / M-6): the measurement seal the contract is frozen under.
 MEASUREMENT_SEAL = _v.Obj({'sealed_at': _v.Ts(), 'stage_sums_sha256': _v.Sha()},
                           {'stage_id': _v.Str(), 'evidence_ids': _v.List(_v.Str(), 0, 256)})
 
@@ -173,7 +166,8 @@ REQUIRED = {
     'evaluation': _v.Obj({'evaluator_id': _v.Str(_v.NAME_RE), 'version': _v.Str(_v.NAME_RE)}, {'source_sha256': _v.Sha()}),
     'members': _v.Obj({'compound_spec': _v.Nullable(_v.Ref(common.schema('compound-spec'))), 'by_step': _v.Map(MEMBER, _v.NAME_RE, 1, 16)}),
     'scientific_sha256': _v.Sha(), 'content_sha256': _v.Sha()}
-OPTIONAL = {'injection_at': _v.Ts(), 'notes': _v.List(_v.Str(), 0, 64), 'policy_adoption': POLICY_ADOPTION,
+# policy_adoption: a pre-Rule-4 record's field, accepted as any value and never read
+OPTIONAL = {'injection_at': _v.Ts(), 'notes': _v.List(_v.Str(), 0, 64), 'policy_adoption': _v.Any(),
             'measurement_seal': MEASUREMENT_SEAL}
 SPEC = _v.Obj(REQUIRED, OPTIONAL)
 
@@ -221,7 +215,7 @@ def _rules(c, out):
                    'tolerances' % V1_RECORD_SHAS[tol['sha256']])
     if 'path' in tol and (tol['path'].startswith('/') or '..' in tol['path'].split('/')):
         out.append('acceptance.tolerances.path: %r must be a relative path (no leading /, no .. segment)' % tol['path'][:80])
-    _adoption_seal_rules(c, fz, out)
+    _seal_rules(c, fz, out)
     cat = metrics.CATALOGUE
     ids = [k['id'] for k in acc['checks']]
     if len(set(ids)) != len(ids):
@@ -293,10 +287,10 @@ def _rules(c, out):
         out.append('members.by_step: the member families are not scope.families')
 
 
-def _adoption_seal_rules(c, fz, out):
-    """1.3 (M-3 / M-6): the measurement seal precedes the freeze (every status) and the derivation; from FROZEN on the contract
-    carries an ADOPTED policy, its adoption record and a decision strictly before the freeze; the policy is the tolerances policy."""
-    st, pa, ms = c['status'], c.get('policy_adoption'), c.get('measurement_seal')
+def _seal_rules(c, fz, out):
+    """1.3 (M-3 / M-6): the measurement seal precedes the freeze (every status) and the derivation; FROZEN / ADMITTED require it.
+    No policy adoption is read (Rule 4)."""
+    ms = c.get('measurement_seal')
     if ms is not None:
         ts = _v.ts_epoch(ms['sealed_at'])
         if not ts < fz:
@@ -305,25 +299,9 @@ def _adoption_seal_rules(c, fz, out):
         if ts > _v.ts_epoch(c['lifecycle']['derivation']['at']):
             out.append('measurement_seal.sealed_at: the measurement seal %s follows lifecycle.derivation.at %s'
                        % (ms['sealed_at'], c['lifecycle']['derivation']['at']))
-    if pa is not None and pa['policy_sha256'] != c['acceptance']['tolerances']['policy_sha256']:
-        out.append('policy_adoption.policy_sha256: is not acceptance.tolerances.policy_sha256')
-    if st not in FROZEN_STATUSES:
-        return
-    if pa is None:
-        out.append('policy_adoption: a FROZEN / ADMITTED contract records the policy adoption it is frozen under (status %s)' % st)
-    if ms is None:
-        out.append('measurement_seal: a FROZEN / ADMITTED contract records the seal of its pre-injection measurement (status %s)' % st)
-    if pa is None:
-        return
-    if pa['status'] != 'ADOPTED':
-        out.append('policy_adoption.status: a FROZEN / ADMITTED contract is frozen under an ADOPTED policy, not %s (status %s)'
-                   % (pa['status'], st))
-    if 'adoption_record' not in pa:
-        out.append('policy_adoption.adoption_record: a FROZEN / ADMITTED contract names the adoption record of its policy (status %s)' % st)
-    if 'decided_at' not in pa:
-        out.append('policy_adoption.decided_at: a FROZEN / ADMITTED contract records when its policy was adopted (status %s)' % st)
-    elif not _v.ts_epoch(pa['decided_at']) < fz:
-        out.append('policy_adoption.decided_at: the adoption %s must be strictly before freeze_at %s' % (pa['decided_at'], c['freeze_at']))
+    elif c['status'] in FROZEN_STATUSES:
+        out.append('measurement_seal: a FROZEN / ADMITTED contract records the seal of its pre-injection measurement (status %s)'
+                   % c['status'])
 
 
 def validate(obj):
@@ -412,14 +390,11 @@ def _policy_sha():
     return derivation.example_policy()['content_sha256']
 
 
-PROPOSAL = {'id': 'V2-SC-1-r6-CLASS-B.r3', 'sha256': '6' * 64}          # illustrative proposal sha
-SYNTHETIC_ADOPTION_RECORD_SHA = 'e' * 64                                 # SYNTHETIC: no real adoption record or approval
-SYNTHETIC_NOTE = ('SYNTHETIC EXAMPLE (iface 1.3): the ADOPTED policy, its adoption record sha, decided_at and decided_by are '
-                  'illustrative only; no real approval or adoption is implied.')
+SYNTHETIC_NOTE = ('SYNTHETIC EXAMPLE (iface 1.3): every value is illustrative only; no real approval or adoption is implied.')
 
 
 def _example_body():
-    """The science shared by the DRAFT and the FROZEN example (no status, executor, admission or policy_adoption)."""
+    """The science shared by the DRAFT and the FROZEN example (no status, executor or admission)."""
     from . import derivation, fault, world
     wp, wm, fr, di = world.example_profile(), world.example_measurement(), fault.example(), derivation.example_input()
     pol = derivation.example_policy()
@@ -473,8 +448,6 @@ def _example_body():
 
 def _draft_body():
     b = _example_body()
-    b['policy_adoption'] = {'policy_sha256': b['acceptance']['tolerances']['policy_sha256'], 'status': 'PROPOSED',
-                            'proposal': dict(PROPOSAL)}
     b['executor'] = {'schema': common.schema('executor-config'), 'sha256': EXECUTOR_PLACEHOLDER_SHA}
     return b
 
@@ -483,11 +456,6 @@ def _frozen_body():
     b = _example_body()
     b['status'] = 'FROZEN'
     b['acceptance']['tolerances'].pop('path')        # optional (1.3); outside the scientific view either way
-    b['policy_adoption'] = {'policy_sha256': b['acceptance']['tolerances']['policy_sha256'], 'status': 'ADOPTED',
-                            'proposal': dict(PROPOSAL),
-                            'adoption_record': {'schema': 'odys.factory.v2.policy-adoption.SYNTHETIC-EXAMPLE',
-                                                'sha256': SYNTHETIC_ADOPTION_RECORD_SHA},
-                            'decided_at': '2026-11-04T09:40:00Z', 'decided_by': 'SYNTHETIC EXAMPLE: no real approver'}
     b['notes'] = [SYNTHETIC_NOTE]
     return b
 
@@ -498,7 +466,7 @@ def example_scientific_sha256():
 
 
 def example():
-    """The canonical I4 example: a DRAFT under a PROPOSED policy, with the 1.1 executor placeholder (no executor config is compiled
+    """The canonical I4 example: a DRAFT with the 1.1 executor placeholder (no executor config is compiled
     before the freeze)."""
     body = _draft_body()
     body['scientific_sha256'] = scientific_sha256(body)
@@ -506,7 +474,7 @@ def example():
 
 
 def example_frozen():
-    """SYNTHETIC FROZEN example satisfying every rule (ADOPTED policy with a synthetic adoption record sha; no real approval)."""
+    """SYNTHETIC FROZEN example satisfying every rule (no approval record; no real approval)."""
     from . import executor
     body = _frozen_body()
     body['scientific_sha256'] = scientific_sha256(body)

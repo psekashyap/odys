@@ -709,7 +709,7 @@ class Revision11(unittest.TestCase):
 
     def test_old_i4_examples_fix_reasons(self):
         """Past the rank_rule refusal, an older I4 example is refused for the 1.3 scientific-view change (its recorded
-        scientific_sha256 hashed acceptance.tolerances.path) and, being ADMITTED, for the missing policy adoption and seal."""
+        scientific_sha256 hashed acceptance.tolerances.path) and, being ADMITTED, for the missing measurement seal (no policy adoption is read: Rule 4)."""
         for rev in ('1.0', '1.1', '1.2'):
             with self.subTest(rev=rev), open(os.path.join(os.path.dirname(iface.EXAMPLES_DIR), 'examples-' + rev,
                                                           'experiment-contract.v2.json')) as f:
@@ -723,7 +723,6 @@ class Revision11(unittest.TestCase):
                 k['alpha_allocated']['rank_rule'] = 'holm_stepdown'
             self.assertEqual(contract.validate(restamp(c)), [
                 'scientific_sha256: is not the sha256 of the scientific view (contract.scientific_view)',
-                'policy_adoption: a FROZEN / ADMITTED contract records the policy adoption it is frozen under (status ADMITTED)',
                 'measurement_seal: a FROZEN / ADMITTED contract records the seal of its pre-injection measurement (status ADMITTED)'])
 
     # ---- I1 world-profile.v2
@@ -1216,33 +1215,30 @@ class Revision13(unittest.TestCase):
     def test_examples(self):
         self.assertEqual(iface.REVISION, '1.11')
         d, f = self.d, self.f
-        self.assertEqual((d['status'], d['policy_adoption']['status'], d['acceptance']['family_wise']['method']),
-                         ('DRAFT', 'PROPOSED', 'bonferroni'))
-        self.assertNotIn('adoption_record', d['policy_adoption'])
+        self.assertEqual((d['status'], d['acceptance']['family_wise']['method']), ('DRAFT', 'bonferroni'))
         self.assertEqual({k['alpha_allocated']['rank_rule'] for k in d['acceptance']['checks']}, {'bonferroni'})
         self.assertFalse(d['acceptance']['tolerances']['path'].startswith('/'))
-        self.assertEqual((f['status'], f['policy_adoption']['status']), ('FROZEN', 'ADOPTED'))
+        self.assertEqual(f['status'], 'FROZEN')
+        # Rule 4: no operator approval record, not even a SYNTHETIC one
+        for rec in (d, f):
+            self.assertNotIn('policy_adoption', rec)
+            self.assertNotIn('decided_by', json.dumps(rec))
+            self.assertNotIn('approver', json.dumps(rec))
         self.assertNotIn('path', f['acceptance']['tolerances'])
         self.assertIn('SYNTHETIC', f['notes'][0])
         self.assertIn('no real approval', f['notes'][0])
-        self.assertIn('SYNTHETIC', f['policy_adoption']['adoption_record']['schema'])
-        self.assertIn('SYNTHETIC', f['policy_adoption']['decided_by'])
         self.assertEqual(contract.validate(f), [])
         self.assertEqual(contract.validate(d), [])
         self.assertEqual(contract.validate(admitted()), [])
-        self.assertEqual(f['policy_adoption']['proposal']['id'], 'V2-SC-1-r6-CLASS-B.r3')
         self.assertEqual(d['measurement_seal']['stage_sums_sha256'], world.example_measurement()['stage']['sha256sums_sha256'])
         self.assertEqual(d['measurement_seal']['sealed_at'], world.example_measurement()['stage']['sealed_at'])
-        # downstream records pin the FROZEN identity; adopting the policy changed it (both are inside the scientific view)
+        # downstream records pin the FROZEN identity
         self.assertEqual(contract.example_scientific_sha256(), f['scientific_sha256'])
-        self.assertNotEqual(d['scientific_sha256'], f['scientific_sha256'])
         for rec in (executor.example(), evaluation.example(), connector.example(), identity.example()):
             self.assertEqual(rec['contract_sha256'], f['scientific_sha256'])
-        self.assertIn('policy_adoption', contract.scientific_view(f))
         self.assertIn('measurement_seal', contract.scientific_view(f))
 
-    def test_draft_without_policy_adoption(self):
-        self.assertEqual(self.v(self.d, lambda c: c.pop('policy_adoption')), [])
+    def test_draft_without_measurement_seal(self):
         self.assertEqual(self.v(self.d, lambda c: c.pop('measurement_seal')), [])
 
     # ---- measurement seal
@@ -1267,39 +1263,45 @@ class Revision13(unittest.TestCase):
                     'measurement_seal: a FROZEN / ADMITTED contract records the seal of its pre-injection measurement (status %s)'
                     % base['status']])
 
-    # ---- policy adoption
-    def test_frozen_with_proposed_policy_refused(self):
-        why = self.v(self.f, lambda c: c['policy_adoption'].__setitem__('status', 'PROPOSED'))
-        self.assertEqual(why, ['policy_adoption.status: a FROZEN / ADMITTED contract is frozen under an ADOPTED policy, not PROPOSED '
-                               '(status FROZEN)'])
-        why = self.v(self.d, lambda c: c.__setitem__('status', 'FROZEN'))   # the DRAFT example frozen as is
-        self.assertIn('policy_adoption.status: a FROZEN / ADMITTED contract is frozen under an ADOPTED policy, not PROPOSED '
-                      '(status FROZEN)', why)
-        self.assertIn('policy_adoption.adoption_record: a FROZEN / ADMITTED contract names the adoption record of its policy '
-                      '(status FROZEN)', why)
-        self.assertIn('policy_adoption.decided_at: a FROZEN / ADMITTED contract records when its policy was adopted (status FROZEN)', why)
-        self.assertTrue(has(self.v(self.f, lambda c: c['policy_adoption'].__setitem__('status', 'DRAFT')), 'policy_adoption.status:'))
+    # ---- policy adoption (Rule 4: an operator approval record; never read)
+    OLD_ADOPTIONS = {
+        'adopted': {'policy_sha256': None, 'status': 'ADOPTED', 'proposal': {'id': 'V2-SC-1-r6-CLASS-B.r3', 'sha256': '6' * 64},
+                    'adoption_record': {'schema': 'odys.factory.v2.policy-adoption.SYNTHETIC-EXAMPLE', 'sha256': 'e' * 64},
+                    'decided_at': '2026-11-04T09:40:00Z', 'decided_by': 'SYNTHETIC EXAMPLE: no real approver'},
+        'proposed on frozen': {'policy_sha256': None, 'status': 'PROPOSED', 'proposal': {'id': 'p', 'sha256': '6' * 64}},
+        'decided after the freeze': {'policy_sha256': None, 'status': 'ADOPTED', 'proposal': {'id': 'p', 'sha256': '6' * 64},
+                                     'adoption_record': {'schema': 'go-adopt', 'sha256': 'e' * 64}, 'decided_at': '2026-11-04T10:05:00Z'},
+        'another policy': {'policy_sha256': '1' * 64, 'status': 'ADOPTED', 'proposal': {'id': 'p', 'sha256': '6' * 64}},
+        'not an object': 'ADOPTED'}
 
-    def test_frozen_decided_at_before_freeze(self):
-        for at in ('2026-11-04T10:00:00Z', '2026-11-04T10:05:00Z'):
-            with self.subTest(decided_at=at):
-                self.assertEqual(self.v(self.f, lambda c: c['policy_adoption'].__setitem__('decided_at', at)), [
-                    'policy_adoption.decided_at: the adoption %s must be strictly before freeze_at 2026-11-04T10:00:00Z' % at])
-        self.assertEqual(self.v(self.d, lambda c: c['policy_adoption'].__setitem__('decided_at', '2026-11-04T10:05:00Z')), [])
-
-    def test_frozen_requires_adoption_record_and_policy(self):
-        self.assertEqual(self.v(self.f, lambda c: c['policy_adoption'].pop('adoption_record')), [
-            'policy_adoption.adoption_record: a FROZEN / ADMITTED contract names the adoption record of its policy (status FROZEN)'])
-        self.assertEqual(self.v(self.f, lambda c: c['policy_adoption'].pop('decided_at')), [
-            'policy_adoption.decided_at: a FROZEN / ADMITTED contract records when its policy was adopted (status FROZEN)'])
-        self.assertEqual(self.v(admitted(), lambda c: c.pop('policy_adoption')), [
-            'policy_adoption: a FROZEN / ADMITTED contract records the policy adoption it is frozen under (status ADMITTED)'])
-
-    def test_policy_sha_mismatch_refused(self):
-        for base in (self.d, self.f):
+    def test_no_status_needs_a_policy_adoption(self):
+        for base in (self.d, self.f, admitted()):
             with self.subTest(status=base['status']):
-                self.assertEqual(self.v(base, lambda c: c['policy_adoption'].__setitem__('policy_sha256', '1' * 64)), [
-                    'policy_adoption.policy_sha256: is not acceptance.tolerances.policy_sha256'])
+                self.assertEqual(self.v(base, lambda c: c.pop('policy_adoption', None)), [])
+
+    def test_an_old_policy_adoption_is_accepted_and_ignored(self):
+        """A contract written before Rule 4 may carry policy_adoption: it is accepted whatever it states (the Go binding decodes
+        it leniently and ignores it) and stays inside that record's scientific view, so its recorded identity still verifies."""
+        for base in (self.d, self.f, admitted()):
+            for name, pa in self.OLD_ADOPTIONS.items():
+                def add(c, pa=pa):
+                    old = copy.deepcopy(pa)
+                    if isinstance(old, dict) and old['policy_sha256'] is None:
+                        old['policy_sha256'] = c['acceptance']['tolerances']['policy_sha256']
+                    c['policy_adoption'] = old
+                with self.subTest(status=base['status'], adoption=name):
+                    self.assertEqual(self.v(base, add), [])
+        c = copy.deepcopy(self.f)
+        c['policy_adoption'] = self.OLD_ADOPTIONS['adopted']
+        self.assertIn('policy_adoption', contract.scientific_view(c))
+        self.assertNotEqual(contract.scientific_sha256(c), self.f['scientific_sha256'])
+
+    def test_the_measurement_seal_still_binds_without_an_adoption(self):
+        why = self.v(self.f, lambda c: (c.pop('policy_adoption', None), c['measurement_seal'].__setitem__('sealed_at', c['freeze_at'])))
+        self.assertEqual(why, ['measurement_seal.sealed_at: the measurement seal 2026-11-04T10:00:00Z must be strictly before freeze_at '
+                               '2026-11-04T10:00:00Z',
+                               'measurement_seal.sealed_at: the measurement seal 2026-11-04T10:00:00Z follows lifecycle.derivation.at '
+                               '2026-11-04T09:45:00Z'])
 
     # ---- tolerances path (M-10)
     def test_tolerances_path_relative(self):

@@ -188,7 +188,7 @@
  "capacity": {},
  "causes": [],
  "conditions": [],
- "content_sha256": "371c706e68c33d7524b5caa2af10565e741cde1a1505b947a9d4090b09dccd00",
+ "content_sha256": "b6a75c915f73d6b213fa707e4d11be50e6dbbb62207a73552e320cb282c00fa7",
  "contract_id": "small-sparse-s4711.F04.c1",
  "effective": false,
  "envelope": {},
@@ -198,7 +198,7 @@
  },
  "executor": {
   "schema": "odys.factory.v2.executor-config.v1",
-  "sha256": "66c4629f3a56f8ce9d4bd7db4735b08829879d8c73f37fd0cf6fdcfa99852477"
+  "sha256": "81a1136dfcf474035d41db92825f5a3f0dd0186f452936f44b63d3ded4009b74"
  },
  "freeze_at": "2026-11-04T10:00:00Z",
  "lifecycle": {
@@ -280,22 +280,8 @@
   "compound_spec": null
  },
  "notes": [
-  "SYNTHETIC EXAMPLE (iface 1.3): the ADOPTED policy, its adoption record sha, decided_at and decided_by are illustrative only; no real approval or adoption is implied."
+  "SYNTHETIC EXAMPLE (iface 1.3): every value is illustrative only; no real approval or adoption is implied."
  ],
- "policy_adoption": {
-  "adoption_record": {
-   "schema": "odys.factory.v2.policy-adoption.SYNTHETIC-EXAMPLE",
-   "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-  },
-  "decided_at": "2026-11-04T09:40:00Z",
-  "decided_by": "SYNTHETIC EXAMPLE: no real approver",
-  "policy_sha256": "3f78f89f89b81d06b0d201a8d9f3c993801bf151cf713e298d83543b50fd85f8",
-  "proposal": {
-   "id": "V2-SC-1-r6-CLASS-B.r3",
-   "sha256": "6666666666666666666666666666666666666666666666666666666666666666"
-  },
-  "status": "ADOPTED"
- },
  "power": {
   "alpha": 0.05,
   "power": 0.8
@@ -313,7 +299,7 @@
   ]
  },
  "schema": "odys.factory.v2.experiment-contract.v2",
- "scientific_sha256": "990b3b1987a66d67f8849e11461946d0e1f0e93d6beecdc0f6da3917cbe1e337",
+ "scientific_sha256": "e413e019d22ebb6e1bcfa441cbb3c37957fb242cb4d738c208123913520010e7",
  "scope": {
   "environment_sha256": null,
   "families": [
