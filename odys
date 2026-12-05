@@ -35,6 +35,7 @@
 #   odys local run <SCENARIO> [--seed N [--reuse-seed]] [--json]
 #   odys local run --all [--json]
 #   odys local down [--json]
+#   odys local rbac --policy FILE --policy-sha256 SHA256 [--json]
 #                                  the LOCAL development environment: one disposable kind cluster that odys creates, owns
 #                                  and bounds (odys-local; CPU, memory and pod caps; its own kubeconfig under
 #                                  ODYS_LOCAL_HOME, never ~/.kube/config). `up` is your request for it: it needs Docker, kind
@@ -45,7 +46,9 @@
 #                                  `down` deletes the cluster after verifying that odys created it (docs/LOCAL.md).
 #                                  `status` keeps apart the configured caps, the observed run time, an ESTIMATED cost (only
 #                                  with operator unit rates, --cost-rates FILE: odys.cost-rates.v1; never a bill) and the
-#                                  cost inputs that are missing
+#                                  cost inputs that are missing. `rbac` gives the connector's executor exactly the
+#                                  permissions of an ADOPTED policy pinned by its sha256 on the local cluster, checks the
+#                                  granted and the denied verbs as that identity, and leaves the executor off
 #   odys lab [--json] [--margin-s N]
 #                                  the guided lab walk, read-only: resources, latches, launch source, release
 #                                  authorization, lab scope, catalog authorization and the guard's answer, and for each
@@ -264,6 +267,9 @@ case "$cmd" in
       up) take "local up" --cpus:val --memory-gib:val --max-pods:val --min-free-disk-gib:val --ttl-hours:val --no-observability --json -- "$@" ;;
       status) take "local status" --cost-rates:in --json -- "$@" ;;
       down) take "local down" --json -- "$@" ;;
+      rbac)
+        take "local rbac" --policy:in --policy-sha256:val --json -- "$@"
+        gave --policy && gave --policy-sha256 || die "local rbac needs --policy FILE and --policy-sha256 SHA256 (an ADOPTED remediation policy and its pinned content_sha256)" ;;
       run)
         # one scenario name, or --all; nothing else reaches the tool
         scen=()
@@ -273,15 +279,16 @@ case "$cmd" in
           shift
         fi
         take "local run" --all --seed:val --reuse-seed --json -- "$@" ;;
-      *) die "local needs one of: up, status, run, down" ;;
+      *) die "local needs one of: up, status, run, down, rbac" ;;
     esac
     # the local home holds the kubeconfig and the ledger of the local cluster: never inside a store, a checkout or recorded outputs
     xdg=${XDG_STATE_HOME:-$HOME/.local/state}
     outside "local: the local home (ODYS_LOCAL_HOME)" "${ODYS_LOCAL_HOME:-$xdg/odys/local}"
     export ODYS_LOCAL_HOME=$PLACE
-    # `up` changes the host (a cluster, images): not under a hold. The other three are read-only or remove what odys owns.
-    # Not under the watchdog: a cluster creation that is stopped half-way leaves what `up` would otherwise roll back.
-    [ "$sub" != up ] || no_hold
+    # `up` changes the host (a cluster, images) and `rbac` the local cluster: not under a hold. The other three are read-only
+    # or remove what odys owns. Not under the watchdog: a cluster creation that is stopped half-way leaves what `up` would
+    # otherwise roll back.
+    case "$sub" in up | rbac) no_hold ;; esac
     if [ "$sub" = run ]; then exec "$PY" -I -B "$DEMO/odys_local.py" run ${scen[@]+"${scen[@]}"} ${ARGS[@]+"${ARGS[@]}"}; fi
     exec "$PY" -I -B "$DEMO/odys_local.py" "$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
   lab)

@@ -98,9 +98,20 @@ class FakeHost:
                                                             'allocatable': {'cpu': '8', 'memory': '16Gi', 'pods': str(c['pods'])}}}]}), ''
             if rest[:2] == ['get', 'namespaces']:
                 return 0, ' '.join(c['ns']), ''
+            if rest[:2] == ['get', 'namespace']:
+                return (0, rest[2], '') if rest[2] in c['ns'] else (1, '', 'namespaces "%s" not found' % rest[2])
+            if rest[:2] == ['create', 'namespace']:
+                if rest[2] in c['ns']:
+                    return 1, '', 'namespaces "%s" already exists' % rest[2]
+                c['ns'].append(rest[2])
+                return 0, '', ''
+            if rest[:2] == ['apply', '-f']:
+                return self._apply_rbac(c, common.read_text(rest[2]))
             if rest[:1] == ['apply']:
                 c['ns'].append(lab_env.OBSERVABILITY_NS)
                 return 0, '', ''
+            if rest[:2] == ['auth', 'can-i']:
+                return self._can_i(c, rest[2:])
             if 'wait' in rest:
                 return 0, '', ''
             if rest[:2] == ['-n', lab_env.OBSERVABILITY_NS]:
@@ -108,10 +119,59 @@ class FakeHost:
                 return 0, json.dumps({'items': [{'spec': {'replicas': 1}, 'status': {'availableReplicas': 1}}] if ok else []}), ''
         return 1, '', 'unexpected command: %s' % ' '.join(a)
 
+    @staticmethod
+    def _apply_rbac(c, text):
+        """Record the RBAC rules a manifest grants to its subjects, read independently of the generator."""
+        for doc in text.split('\n---\n'):
+            lines = doc.splitlines()
+            kind = next((ln.split(': ', 1)[1] for ln in lines if ln.startswith('kind: ')), None)
+            if kind not in ('Role', 'ClusterRole'):
+                continue
+            ns = next((ln.split(': ', 1)[1] for ln in lines if ln.startswith('  namespace: ')), None)
+            rule = None
+            for ln in lines:
+                if ln.startswith('- apiGroups: '):
+                    rule = {'names': None}
+                    c.setdefault('grants', []).append((ns if kind == 'Role' else None, rule))
+                elif rule is not None and ln.startswith('  ') and ': [' in ln:
+                    k, v = ln.strip().split(': ', 1)
+                    rule[k] = json.loads(v)
+            for _, r in c.get('grants', []):
+                r['names'] = r.get('resourceNames')
+        c.setdefault('rbac_applies', []).append(text)
+        return 0, 'applied\n', ''
+
+    @staticmethod
+    def _can_i(c, args):
+        """`auth can-i VERB RESOURCE[/NAME] [--subresource=S] [-n NS | --all-namespaces] [--as SUBJECT]`: without --as the caller
+        is the cluster admin of a kind kubeconfig; with --as only the recorded grants (plus any `extra` ones) count."""
+        verb, target, ns, sub, who = args[0], args[1], None, None, None
+        i = 2
+        while i < len(args):
+            if args[i] == '-n':
+                ns, i = args[i + 1], i + 2
+            elif args[i] == '--as':
+                who, i = args[i + 1], i + 2
+            elif args[i].startswith('--subresource='):
+                sub, i = args[i].split('=', 1)[1], i + 1
+            else:
+                i += 1
+        if who is None:
+            return 0, 'yes\n', ''
+        res, _, name = target.partition('/')
+        res = res + ('/' + sub if sub else '')
+        for gns, r in c.get('grants', []) + c.get('extra', []):
+            if gns is not None and gns != ns:
+                continue
+            if (res in r['resources'] or '*' in r['resources']) and (verb in r['verbs'] or '*' in r['verbs']) and \
+                    (not r['names'] or (name and name in r['names'])):
+                return 0, 'yes\n', ''
+        return 1, 'no\n', ''
+
     def changes(self):
         """The commands that change the host."""
         return [c for c in self.calls if c[:3] in (['kind', 'create', 'cluster'], ['kind', 'delete', 'cluster']) or c[:2] == ['docker', 'update']
-                or (c[0] == 'kubectl' and 'apply' in c)]
+                or (c[0] == 'kubectl' and len(c) > 3 and c[3] in ('apply', 'create'))]   # kubectl --context CTX VERB
 
 
 def all_tools(_):
@@ -321,6 +381,137 @@ class LocalEnv(unittest.TestCase):
         self.assertEqual((con['mode'], con['executor_enabled'], con['config_problems']), ('OBSERVE', False, []))
         self.assertIn('executor.kubeconfig_sha256', con['executor_binding_problems'])
         self.assertIn('executor.kubectl_sha256', con['executor_binding_problems'])
+
+    # ------------------------------------------------------------------------------------------- rbac
+    def adopted_policy(self, namespace='shop', tag='p'):
+        """An ADOPTED remediation policy, through the real lifecycle (operator delegation, draft, independent review, adopt)."""
+        from v2.connector import policy as pol
+        d = os.path.join(self.d, 'policy-' + tag)
+        os.makedirs(os.path.join(d, 'approvals'))
+        deleg = os.path.join(d, 'DELEGATION.md')
+        with open(deleg, 'w') as f:
+            f.write('operator delegation: adopt a local remediation policy\n')
+        body = {'policy_id': 'local-pol', 'version': 1, 'principals': ['odys-brain'], 'approvers': ['alice'],
+                'namespaces_allowed': [namespace], 'approvals_dir': os.path.join(d, 'approvals'), 'approval_required': ['rollback', 'load_shed'],
+                'budgets': {'global': {'max': 5, 'window_s': 3600}, 'per_service': {'max': 2, 'window_s': 3600}},
+                'cooldowns': {'per_target_s': 300, 'global_s': 0},
+                'blast_radius': {'max_pods_affected': 4, 'max_capacity_reduction_fraction': 0.5},
+                'capacity': {'scale_up_requires_headroom': True, 'safety_margin': 0.25, 'max_environment_age_s': 900},
+                'rollout_suppression': {'refuse_while_rollout_in_progress': True, 'refuse_experiment_namespaces': True},
+                'max_ttl_s': 900, 'executor_timeout_s': 30,
+                'rules': [{'rule_id': 'checkout', 'selector': {'namespace': namespace, 'kind': 'deployment', 'name': 'checkout'},
+                           'actions': ['restart', 'scale', 'rollback'], 'scale': {'min_replicas': 1, 'max_replicas': 4, 'max_step': 2}}]}
+        draft = pol.draft(deleg, {'ref': 'OP-1', 'text': 'I delegate policy adoption.'}, body)
+        review = os.path.join(d, 'REVIEW.md')
+        with open(review, 'w') as f:
+            f.write('VERDICT: NO BLOCKER\nreviewed draft %s\n' % draft['content_sha256'])
+        path = pol.adopt(draft, review, os.path.join(d, 'adopted'))
+        return path, common.read_json(path)['content_sha256']
+
+    def rbac(self, policy, sha, **kw):
+        kw.setdefault('sh', self.host)
+        kw.setdefault('now', NOW + 30)
+        return le.rbac(self.home, policy, sha, **kw)
+
+    def test_rbac_grants_the_executor_exactly_the_adopted_policy_on_the_owned_cluster(self):
+        from v2.connector import policy as pol
+        self.up()
+        self.host.clusters['odys-local']['ns'].append('shop')
+        policy, sha = self.adopted_policy()
+        before = len(self.host.calls)
+        out = self.rbac(policy, sha)
+        self.assertEqual(out['status'], 'VERIFIED', out)
+        rec = common.read_json(policy)
+        with open(out['manifest']) as f:
+            self.assertEqual(f.read(), pol.rbac_manifest(rec, le.RBAC_SA_NAMESPACE, le.RBAC_SA), 'the existing generator, unchanged')
+        self.assertEqual(os.stat(out['manifest']).st_mode & 0o777, 0o444)
+        self.assertEqual(self.host.clusters['odys-local']['rbac_applies'], [pol.rbac_manifest(rec, le.RBAC_SA_NAMESPACE, le.RBAC_SA)])
+        self.assertIn(le.RBAC_SA_NAMESPACE, self.host.clusters['odys-local']['ns'])
+        pos = [c for c in out['checks'] if c['expect'] == 'yes']
+        neg = [c for c in out['checks'] if c['expect'] == 'no']
+        self.assertEqual(len(pos), len(pol.executor_can_i(rec)), 'every permission the policy needs is checked')
+        self.assertGreaterEqual(len(neg), 6)
+        self.assertTrue(all(c['result'] == c['expect'] for c in out['checks']), out['checks'])
+        for call in self.host.calls[before:]:
+            if call[0] == 'kubectl' and call[1:3] != ['config', 'view']:
+                self.assertEqual(call[1:3], ['--context', 'kind-odys-local'], 'only the exact local context is addressed')
+            if 'can-i' in call:
+                self.assertEqual(call[-2:], ['--as', 'system:serviceaccount:%s:%s' % (le.RBAC_SA_NAMESPACE, le.RBAC_SA)],
+                                 'checked as the executor identity, never as the admin kubeconfig')
+        self.assertEqual(self.event_kinds()[-1], 'RBAC_APPLIED')
+        self.assertEqual((out['policy_sha256'], out['executor_enabled']), (sha, False), 'the executor stays disabled: OBSERVE')
+        cfg = common.read_json(os.path.join(self.home, 'connector', 'config.json'))
+        self.assertEqual((cfg['mode'], cfg['executor']['enabled']), ('OBSERVE', False))
+
+    def test_rbac_twice_is_idempotent(self):
+        self.up()
+        self.host.clusters['odys-local']['ns'].append('shop')
+        policy, sha = self.adopted_policy()
+        first = self.rbac(policy, sha)
+        ino = os.stat(first['manifest']).st_ino
+        n = len(self.host.calls)
+        second = self.rbac(policy, sha, now=NOW + 90)
+        self.assertEqual(second['status'], 'VERIFIED')
+        self.assertEqual((second['manifest'], second['manifest_sha256']), (first['manifest'], first['manifest_sha256']))
+        self.assertEqual(os.stat(second['manifest']).st_ino, ino, 'the manifest is written once')
+        self.assertFalse([c for c in self.host.calls[n:] if c[0] == 'kubectl' and c[3:4] == ['create']], 'the namespace is not created again')
+        self.assertEqual(self.host.clusters['odys-local']['ns'].count(le.RBAC_SA_NAMESPACE), 1)
+
+    def test_an_identity_with_more_than_the_policy_fails_the_negative_checks(self):
+        self.up()
+        c = self.host.clusters['odys-local']
+        c['ns'].append('shop')
+        c['extra'] = [('shop', {'resources': ['secrets'], 'verbs': ['get'], 'names': None})]   # a binding odys did not make
+        policy, sha = self.adopted_policy()
+        out = self.rbac(policy, sha)
+        self.assertEqual(out['status'], 'NOT_VERIFIED')
+        self.assertEqual([x['argv'][2:4] for x in out['checks'] if x['result'] != x['expect']], [['get', 'secrets']])
+        self.assertEqual(self.event_kinds()[-1], 'RBAC_NOT_VERIFIED')
+
+    def test_rbac_refuses_anything_that_is_not_the_owned_local_cluster_and_an_exactly_pinned_policy(self):
+        policy, sha = self.adopted_policy()
+        with self.assertRaises(le.LocalRefused) as cm:                      # nothing created yet
+            self.rbac(policy, sha)
+        self.assertIn('no local cluster', str(cm.exception))
+        self.assertEqual(self.host.calls, [])
+        self.up()
+        self.host.clusters['odys-local']['ns'].append('shop')
+        for bad_sha, why in (('0' * 64, 'operator-pinned'), ('', 'pinned sha256')):
+            with self.assertRaises(le.LocalRefused) as cm:
+                self.rbac(policy, bad_sha)
+            self.assertIn(why, str(cm.exception))
+        n = len(self.host.calls)
+        self.host.clusters['odys-local']['uid'] = 'replaced-cluster'          # not the cluster the ledger recorded
+        with self.assertRaises(le.LocalRefused) as cm:
+            self.rbac(policy, sha)
+        self.assertIn('UNKNOWN_CLUSTER', str(cm.exception))
+        self.assertFalse([c for c in self.host.calls[n:] if 'apply' in c or 'create' in c], 'a mismatched target is never changed')
+
+    def test_rbac_refuses_reserved_and_absent_namespaces(self):
+        self.up()
+        # kube-*, default, local-path-storage and arena-* are refused by the policy itself at adoption; the connector's own
+        # service-account namespace is one a policy may name but the local cluster reserves
+        for ns, why in ((le.RBAC_SA_NAMESPACE, 'reserved namespace'),
+                        ('shop', 'does not exist in the local cluster')):
+            policy, sha = self.adopted_policy(namespace=ns, tag=ns)
+            n = len(self.host.calls)
+            with self.assertRaises(le.LocalRefused) as cm:
+                self.rbac(policy, sha)
+            self.assertIn(why, str(cm.exception))
+            self.assertFalse([c for c in self.host.calls[n:] if c[0] == 'kubectl' and c[3:4] in (['apply'], ['create'])])
+
+    def test_rbac_refuses_under_stop_and_with_an_expired_session(self):
+        self.up()
+        self.host.clusters['odys-local']['ns'].append('shop')
+        policy, sha = self.adopted_policy()
+        open(os.path.join(self.home, 'STOP'), 'w').close()
+        with self.assertRaises(le.LocalRefused) as cm:
+            self.rbac(policy, sha)
+        self.assertIn('STOP', str(cm.exception))
+        os.unlink(os.path.join(self.home, 'STOP'))
+        with self.assertRaises(le.LocalRefused) as cm:
+            self.rbac(policy, sha, now=NOW + 400 * 3600)
+        self.assertIn('expired', str(cm.exception))
 
     def test_up_twice_changes_nothing_the_second_time(self):
         self.up()

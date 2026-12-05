@@ -720,6 +720,96 @@ def connector_init(home, context, which=shutil.which):
             'executor_enabled': bool(got and got['executor']['enabled']), 'executor_binding_problems': engine.executor_binding_problems(exe)}
 
 
+RBAC_SA_NAMESPACE, RBAC_SA = 'odys-connector', 'odys-remediation-connector'
+# namespaces of the local cluster itself: a policy may name them (the policy refuses kube-*, default and arena-*), the local
+# cluster does not grant the executor anything in them
+RESERVED_NAMESPACES = ('local-path-storage', lab_env.OBSERVABILITY_NS, RBAC_SA_NAMESPACE)
+
+
+def _negative_checks(namespaces):
+    """`kubectl auth can-i` argv the executor identity must be DENIED: what no adopted policy grants (secrets, exec, deletion,
+    pod creation, RBAC escalation, system namespaces, cluster-wide wildcards)."""
+    out = [('auth', 'can-i', '*', '*', '--all-namespaces'), ('auth', 'can-i', 'get', 'namespaces/kube-system'),
+           ('auth', 'can-i', 'patch', 'deployments', '-n', 'kube-system'), ('auth', 'can-i', 'create', 'clusterrolebindings')]
+    for ns in namespaces:
+        out += [('auth', 'can-i', 'get', 'secrets', '-n', ns), ('auth', 'can-i', 'create', 'pods', '--subresource=exec', '-n', ns),
+                ('auth', 'can-i', 'delete', 'deployments', '-n', ns), ('auth', 'can-i', 'create', 'pods', '-n', ns),
+                ('auth', 'can-i', 'create', 'rolebindings', '-n', ns)]
+    return out
+
+
+def rbac(home, policy_path, policy_sha256, name=DEFAULT_NAME, sh=None, now=None, lab_cls=LocalLab):
+    """Prepare the connector executor's least-privilege RBAC on the ODYS-owned local cluster from an ADOPTED remediation policy
+    (connector.policy: the existing generator and `auth can-i` list). Only the ledger-verified local cluster (MANAGED: ledger UID
+    = live kube-system UID, loopback API server, exact kind-odys-local context through the local kubeconfig) under a valid
+    session; refused under STOP. The manifest is written once (0444) and applied idempotently; then every permission the policy
+    needs is checked present and a fixed set of others checked absent, as the executor identity. The connector stays OBSERVE
+    with its executor disabled: this grants nothing to anyone until an operator binds the executor under live authorization."""
+    from .connector import policy as pol
+    now = time.time() if now is None else now
+    _local_name(name)
+    p = home_paths(home)
+    if _stopped(home):
+        raise LocalRefused('the STOP latch %s exists: nothing is changed' % p['stop'])
+    if not policy_sha256:
+        raise LocalRefused('give the adopted policy\'s pinned sha256 (its content_sha256): an unpinned policy is never applied')
+    rec, problems = pol.load(policy_path, policy_sha256)
+    if problems:
+        raise LocalRefused('the policy does not bind: %s' % '; '.join(problems))
+    if not latest_session(home, name)[0]:
+        raise LocalRefused('no local cluster was created from %s (`odys local up` first)' % p['home'])
+    with Writer(home):
+        srec, _ = latest_session(home, name)
+        if not srec:
+            raise LocalRefused('no local cluster was created from %s (`odys local up` first)' % p['home'])
+        why = session_problems(srec, name, now)
+        if why:
+            raise LocalRefused('the local session is not valid: %s' % '; '.join(why))
+        lab = lab_cls(home, srec, sh=sh or LocalSh(p['kubeconfig']))
+        state, reason = lab.classify(lab.observe())
+        if state != 'MANAGED':
+            raise LocalRefused('RBAC refused (%s): %s' % (state, reason))
+        perms = pol.executor_permissions(rec)
+        nss = sorted(set(perms) | set(rec['body']['namespaces_allowed']))
+        reserved = [n for n in nss if n in RESERVED_NAMESPACES or n.startswith('kube-') or lab_env.EXPERIMENT_NS_RE.match(n)]
+        if reserved:
+            raise LocalRefused('the policy names a reserved namespace of the local cluster: %s' % ', '.join(reserved))
+        rc, out, _ = lab._k('get', 'namespaces', '-o', 'jsonpath={.items[*].metadata.name}', timeout_s=60)
+        present = set(out.split()) if rc == 0 else None
+        if present is None:
+            raise LocalRefused('the namespaces of the local cluster could not be listed')
+        absent = [n for n in sorted(perms) if n not in present]
+        if absent:
+            raise LocalRefused('namespace %s does not exist in the local cluster (it holds the workloads the policy names)' % ', '.join(absent))
+        manifest = pol.rbac_manifest(rec, RBAC_SA_NAMESPACE, RBAC_SA)
+        msha = hashlib.sha256(manifest.encode()).hexdigest()
+        os.makedirs(p['connector'], mode=0o700, exist_ok=True)
+        path = os.path.join(p['connector'], 'rbac-%s.yaml' % msha[:16])
+        if _sha256_of(path) != msha:
+            if os.path.lexists(path):
+                raise LocalRefused('%s exists with other content: not overwritten' % path)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444)
+            with os.fdopen(fd, 'w') as f:
+                f.write(manifest)
+        if RBAC_SA_NAMESPACE not in present:
+            lab._run_checked('RBAC_NAMESPACE', [lab.kubectl, '--context', lab.context, 'create', 'namespace', RBAC_SA_NAMESPACE], 60)
+        lab._run_checked('RBAC_APPLY', [lab.kubectl, '--context', lab.context, 'apply', '-f', path], 120,
+                         policy_sha256=rec['content_sha256'], manifest_sha256=msha)
+        who = 'system:serviceaccount:%s:%s' % (RBAC_SA_NAMESPACE, RBAC_SA)
+        checks = []
+        for expect, argvs in (('yes', pol.executor_can_i(rec)), ('no', _negative_checks(sorted(perms)))):
+            for argv in argvs:
+                rc, out, _ = lab._k(*(list(argv) + ['--as', who]), timeout_s=60)
+                checks.append({'argv': list(argv), 'expect': expect, 'result': 'yes' if out.strip() == 'yes' else 'no'})
+        bad = [c for c in checks if c['result'] != c['expect']]
+        status = 'NOT_VERIFIED' if bad else 'VERIFIED'
+        lab.ledger.event('RBAC_APPLIED' if not bad else 'RBAC_NOT_VERIFIED', policy_sha256=rec['content_sha256'],
+                         manifest_sha256=msha, checks=len(checks), failed=[' '.join(c['argv']) for c in bad])
+        return {'schema': SCHEMA + '.rbac', 'cluster': name, 'status': status, 'policy_sha256': rec['content_sha256'],
+                'manifest': path, 'manifest_sha256': msha, 'service_account': who, 'namespaces': sorted(perms), 'checks': checks,
+                'executor_enabled': False, 'mode': MODE}
+
+
 def _stopped(home):
     return os.path.lexists(home_paths(home)['stop'])
 
