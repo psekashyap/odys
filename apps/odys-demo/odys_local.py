@@ -1,43 +1,34 @@
-"""odys local: the LOCAL development environment, one ODYS-owned disposable kind cluster (stdlib).
+"""odys up / run / stop / down: the ODYS-owned kind clusters and the scenarios run on them (stdlib).
 
-    odys local up [--cpus N] [--memory-gib N] [--max-pods N] [--min-free-disk-gib N] [--ttl-hours N] [--no-observability] [--json]
-    odys local status [--cost-rates FILE] [--json]
-    odys local run <SCENARIO> [--seed N [--reuse-seed]] [--json]
-    odys local run --all [--json]
-    odys local run <SCENARIO>|--all --execute --store DIR [--provider-opt-in NAME] [--kubectl PATH] [--modcache DIR] [--json]
-    odys local down [--json]
-    odys local rbac --policy FILE --policy-sha256 SHA256 [--json]
+    odys up [--clusters N] [--cpus N] [--memory-gib N] [--max-pods N] [--min-free-disk-gib N] [--ttl-hours N]
+            [--no-observability] [--no-preload] [--json]
+    odys run <SCENARIO>|--all [--profile small-sparse|medium|large-sparse|large-dense] [--mode auto|observe]
+            [--approve-high auto] [--plan-only] [--cluster I] [--kubectl PATH] [--modcache DIR] [--json]
+    odys scenarios [--json]
+    odys cluster-status [--cluster I] [--json]
+    odys stop [--cluster I] [--json]
+    odys down [--cluster I] [--json]
+    odys rbac --policy FILE --policy-sha256 SHA256 [--cluster I] [--json]
 
-`up` is your request for one bounded cluster named odys-local, with its own kubeconfig under the local home
-(ODYS_LOCAL_HOME, default ~/.local/state/odys/local). It asks no question and needs no approval record; it refuses
-instead of asking. It never reads or changes ~/.kube/config, and it never touches a cluster it did not create.
-ODYS_LOCAL_CLUSTER may name a second one: odys-local-<suffix>.
+`up` creates (or adopts again, when this tool's ledger recorded it) N bounded, disposable kind clusters with the Factory's
+pinned three-node topology, the runtime image of the build of this checkout (`odys setup`), the execution caps and the
+provider images (Kafka, RabbitMQ, MinIO, PostgreSQL, Redis) loaded on every node. Cluster i is odys-local (i = 0) or
+odys-local-<i+1>; it has its own home (kubeconfig, ledger, sessions, writer lock, STOP latch) under ODYS_LOCAL_HOME and
+its own Prometheus port, 19092 + i. It never reads or changes ~/.kube/config and never touches a cluster it did not create.
 
-`run` plans the scenarios as far as this checkout can go. With a local cluster it gives each scenario a seed (its own
-next one, or the one named with --seed), records the plan, and then stops: it lists what stands in the way, releases the
-seeds and exits 5 without starting anything (ops/factory/v2/local_env.py, local_seeds.py; docs/LOCAL.md).
+`run` runs each scenario as one Factory episode through the Factory's own runner, one at a time, on cluster I (default 0):
+the Factory plans the world for --profile (default small-sparse) from the discovered cluster capacity, admits it, runs it
+under the guard and verifies its cleanup. F06 and IC-1 first get their bad-deploy image built, loaded and verified.
+--mode (default observe) and --approve-high are handed to the remediation side as $ODYS_MODE and $ODYS_APPROVE_HIGH.
+--plan-only stops each scenario at its verified plan. The 14 scenarios: F01-F09, DC-1v2, DC-2v2, IC-1, IC-2v2, QW-1v2.
 
-`run --execute` is the explicit request for a bounded execution on the Factory-topology local cluster that odys created:
-each scenario the local profile offers runs as one Factory episode through the Factory's own runner, one at a time
-(local_env.execute: a child `cli.py factory --local-home ... run --family S --authorize`, where --authorize is added by
-local_env after its checks and is never an option of this tool). The Factory admits every episode itself (release
-authorization and adopted policy in the store, capacity, guard, STOP, verified cleanup); the result of each is read from
-its own RESULT.json. Exit 0 complete | 2 refused | 3 an episode failed | 130 interrupted.
-
-`rbac` gives the remediation connector's executor exactly the permissions of an ADOPTED remediation policy on the local
-cluster, and nothing more (ops/factory/v2/connector/policy.py rbac_manifest): it refuses a policy that does not load under
-the sha256 you pinned, a cluster that is not the one odys created, a reserved or absent namespace, an expired session and
-STOP. After applying it checks every granted verb (`kubectl auth can-i --as` the executor's service account) and a set of
-verbs that must be denied; any surplus or missing permission gives NOT_VERIFIED. It never enables the executor.
-
-`status` also keeps four things apart (ops/factory/v2/cost_estimate.py): the configured caps of the session, the usage
-observed (run time only), an ESTIMATED cost (only with operator unit rates, --cost-rates FILE, odys.cost-rates.v1: an upper
-bound at the caps, never a bill) and the cost inputs that are missing.
-
-The mode is OBSERVE and automatic application remediation is off. No option changes that.
+`stop` sets the STOP latch of cluster I (or of every recorded cluster): every check before an episode refuses, and a
+running episode stops and cleans up. Remove the latch file to continue. `down` deletes the cluster(s) after verifying
+that odys created them. `rbac` gives the remediation connector's executor exactly the permissions of an ADOPTED
+remediation policy on cluster I (local_env.rbac) and checks them.
 
 With --json exactly one JSON document goes to stdout, also for a refusal ({"status": "REFUSED", "reason": ...}).
-Exit: 0 done | 2 refused | 3 a prerequisite is missing | 5 blocked: not available in this checkout | 64 usage.
+Exit: 0 done | 2 refused | 3 a prerequisite is missing or an episode failed | 64 usage | 130 interrupted.
 """
 import argparse
 import json
@@ -49,7 +40,10 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
-from v2 import cost_estimate, lab_env, local_env, local_seeds  # noqa: E402
+from v2 import cost_estimate, lab_env, local_env, planner  # noqa: E402
+
+REMOVED_FLAGS = ('--authorize', '--i-am-the-human-operator', '--i-state', '--provider-opt-in', '--execute', '--seed', '--reuse-seed',
+                 '--topology', '--runtime-image')
 
 
 class _Usage(Exception):
@@ -62,110 +56,98 @@ class _Parser(argparse.ArgumentParser):
 
 
 def parser():
-    ap = _Parser(prog='odys local', description=__doc__.split('\n')[0], allow_abbrev=False)
+    ap = _Parser(prog='odys', description=__doc__.split('\n')[0], allow_abbrev=False)
     sub = ap.add_subparsers(dest='cmd')
     u = sub.add_parser('up', allow_abbrev=False)
+    u.add_argument('--clusters', type=int, default=1)
     for k in ('cpus', 'memory-gib', 'max-pods', 'min-free-disk-gib'):
         u.add_argument('--' + k, type=int)
     u.add_argument('--ttl-hours', type=int, default=local_env.SESSION_TTL_H)
     u.add_argument('--no-observability', action='store_true')
-    u.add_argument('--topology', choices=('local', 'factory'), default='local')
-    u.add_argument('--runtime-image')
+    u.add_argument('--no-preload', action='store_true')
     r = sub.add_parser('run', allow_abbrev=False)
     r.add_argument('scenario', nargs='?')
     r.add_argument('--all', action='store_true')
-    r.add_argument('--seed')
-    r.add_argument('--reuse-seed', action='store_true')
-    r.add_argument('--execute', action='store_true')
+    r.add_argument('--profile', choices=sorted(planner.RUN_PROFILES), default=planner.DEFAULT_RUN_PROFILE)
+    r.add_argument('--mode', choices=('auto', 'observe'), default='observe')
+    r.add_argument('--approve-high', choices=('auto',))
+    r.add_argument('--plan-only', action='store_true')
     r.add_argument('--store')
-    r.add_argument('--provider-opt-in')
     r.add_argument('--kubectl')
     r.add_argument('--modcache')
     rb = sub.add_parser('rbac', allow_abbrev=False)
     rb.add_argument('--policy', required=True)
     rb.add_argument('--policy-sha256', required=True)
-    st = sub.add_parser('status', allow_abbrev=False)
+    st = sub.add_parser('cluster-status', allow_abbrev=False)
     st.add_argument('--cost-rates', help='operator unit rates (odys.cost-rates.v1) for an estimated cost; never a bill')
-    for p in (u, r, st, rb, sub.add_parser('down', allow_abbrev=False)):
+    sc = sub.add_parser('scenarios', allow_abbrev=False)
+    stop, down = sub.add_parser('stop', allow_abbrev=False), sub.add_parser('down', allow_abbrev=False)
+    for p in (r, rb, st, stop, down):
+        p.add_argument('--cluster', type=int)
+    for p in (u, r, st, rb, sc, stop, down):
         p.add_argument('--json', action='store_true')
     return ap
 
 
+def _slots(base, index=None):
+    slots = local_env.registered_slots(base)
+    if index is None:
+        return slots
+    if not 0 <= index < len(slots):
+        raise local_env.LocalRefused('--cluster %d: `odys up` recorded clusters 0 to %d' % (index, len(slots) - 1), 64)
+    return [slots[index]]
+
+
 def _human(cmd, out):
     lines = []
-    if cmd == 'status':
-        c = out['cluster']
-        lines += ['Local environment  %s' % out['home'], '  cluster     %s (context %s): %s' % (c['name'], c['context'], c['state']),
-                  '              %s' % c['reason'], '  kubeconfig  %s' % out['kubeconfig'],
-                  '  mode        %s; automatic application remediation off' % out['mode']]
-        s = out['session']
-        lines.append('  session     %s' % ('none: `odys local up` issues one' if not s else '%s until %s%s' % (
-            'valid' if s['valid'] else 'NOT VALID', s['expires_at'], '' if s['valid'] else ' (%s)' % '; '.join(s['problems']))))
-        if out['limits']:
-            lines.append('  limits      %(cpus)s CPUs, %(memory_gib)s GiB, %(max_pods)s pods; free disk floor %(min_free_disk_gib)s GiB' % out['limits'])
-        lines.append(_fit_line(out['world_fit']))
-        if out['stop_latch']:
-            lines.append('  STOP        the latch exists: `up` and `run` refuse')
-        for t in out['tools']:
-            lines.append('  %-11s %s' % (t['tool'], t['found'] or 'MISSING: ' + t['remedy']))
-        for s in out.get('seeds') or []:
-            lines.append('  seeds       %-8s %s: %s consumed, %s reserved by a running command' % (
-                s.get('family') or '?', s.get('regime') or s.get('status'), s.get('consumed'), len(s.get('reserved_live') or [])))
-        for ch in (out.get('verify') or {}).get('checks') or []:
-            lines.append('  %-4s %-14s %s' % (ch['status'], ch['id'], ch['detail']))
-        lines += _cost_lines(out['cost'])
+    if cmd == 'cluster-status':
+        for o in out['clusters']:
+            c = o['cluster']
+            lines += ['Cluster %s (home %s, Prometheus port %d): %s' % (c['name'], o['home'], o['slot']['prom_port'], c['state']),
+                      '  %s' % c['reason'], '  kubeconfig  %s' % o['kubeconfig']]
+            s = o['session']
+            lines.append('  session     %s' % ('none: `odys up` issues one' if not s else '%s until %s%s' % (
+                'valid' if s['valid'] else 'NOT VALID', s['expires_at'], '' if s['valid'] else ' (%s)' % '; '.join(s['problems']))))
+            if o['limits']:
+                lines.append('  limits      %(cpus)s CPUs, %(memory_gib)s GiB, %(max_pods)s pods; free disk floor %(min_free_disk_gib)s GiB' % o['limits'])
+            if o['stop_latch']:
+                lines.append('  STOP        the latch exists: `up` and `run` refuse')
+            lines += _cost_lines(o['cost'])
     elif cmd == 'up':
-        lines += ['Local cluster %s: %s' % (out['cluster'], out['status'])]
-        lines += ['  %-4s %-14s %s' % (ch['status'], ch['id'], ch['detail']) for ch in out['verify']['checks']]
-        lines += ['  kubeconfig  %s  (kubectl --kubeconfig %s --context %s get nodes)' % (out['kubeconfig'], out['kubeconfig'], out['context']),
-                  '  session     until %s' % out['session']['expires_at'],
-                  '  limits      %(cpus)s CPUs, %(memory_gib)s GiB, %(max_pods)s pods' % out['limits'],
-                  '  connector   %s (%s, executor off; check: odys doctor connector --context %s --executor-config %s)' % (
-                      out['connector']['config'], out['connector']['mode'], out['context'], out['connector']['config']),
-                  'Next: `odys local status`, `odys local run --all` (what can run here), `odys local down`.']
+        for o in out['clusters']:
+            lines += ['Cluster %s: %s  (Prometheus port %d)' % (o['cluster'], o['status'], o['slot']['prom_port'])]
+            lines += ['  %-4s %-14s %s' % (ch['status'], ch['id'], ch['detail']) for ch in o['verify']['checks']]
+            lines += ['  kubeconfig  %s  (kubectl --kubeconfig %s --context %s get nodes)' % (o['kubeconfig'], o['kubeconfig'], o['context']),
+                      '  session     until %s' % o['session']['expires_at'],
+                      '  limits      %(cpus)s CPUs, %(memory_gib)s GiB, %(max_pods)s pods' % o['limits'],
+                      '  images      %d provider images loaded' % len(o.get('provider_images') or [])]
+        lines.append('Next: `odys run <scenario>` or `odys run --all` (`odys scenarios`), `odys status`, `odys down`.')
     elif cmd == 'rbac':
-        lines.append('Executor RBAC on the local cluster: %s (executor %s, mode %s)' % (
-            out['status'], 'enabled' if out['executor_enabled'] else 'off', out['mode']))
+        lines.append('Executor RBAC on %s: %s (executor %s, mode %s)' % (out['cluster'], out['status'], 'enabled' if out['executor_enabled'] else 'off', out['mode']))
         lines += ['  policy      sha256 %s' % out['policy_sha256'], '  manifest    %s' % out['manifest'],
                   '  identity    %s' % out['service_account'], '  namespaces  %s' % ', '.join(out['namespaces'])]
         bad = [c for c in out['checks'] if c['result'] != c['expect']]
         lines += ['  FAIL        can-i %s: %s, expected %s' % (' '.join(c['argv'][2:]), c['result'], c['expect']) for c in bad]
         lines.append('  checks      %d of %d as expected (granted verbs allowed, others denied)' % (len(out['checks']) - len(bad), len(out['checks'])))
-    elif cmd == 'run' and out.get('runner'):
-        lines.append('%s: %s through the Factory (%s), store %s%s' % (
-            out['status'], 'bounded local execution' if out['authorize'] else 'plan only', out['runner'], out['store'],
-            ' (%s)' % out['reason'] if out['reason'] else ''))
+    elif cmd == 'run':
+        lines.append('%s: %s on %s through the Factory, profile %s, mode %s%s, store %s%s' % (
+            out['status'], 'plan only' if out['execution'] == 'PLAN_ONLY' else 'bounded episodes', out['cluster'], out['profile'],
+            out['mode'], ', approve-high auto' if out['approve_high'] else '', out['store'], ' (%s)' % out['reason'] if out['reason'] else ''))
         for r in out['results']:
             lines.append('  %-7s %-11s %-22s cleanup %-10s exit %s  %s' % (r['scenario'], r['outcome'], r['result'] or '-', r['cleanup'] or '-',
                                                                          r['exit'], r['record'] or r['reason']))
         for s in out['not_launched']:
             lines.append('  %-7s NOT LAUNCHED' % s)
-        for x in out['not_offered']:
-            lines.append('  %-7s NOT OFFERED on the local profile: %s' % (x['scenario'], ', '.join(x['gates'])))
-        lines += ['  %s' % out['note'], '  remediation: %s' % out['remediation']]
-    elif cmd == 'run':
-        lines.append('PLAN ONLY, NO EPISODE EXECUTED. BLOCKED: %s.' % out['reason'])
-        for r in out['scenarios']:
-            lines.append('  %-7s %-22s seed %-20s %s' % (r['scenario'], r['status'], r['seed_text'] or '-', ', '.join(r['blockers'])))
-        lines.append(_fit_line(out['world_fit']))
-        first = out['scenarios'][0]
-        lines.append('  seeds: %s' % (first['seed_status'] if not out['plan'] else
-                                     'allocated and recorded in %s, then released (campaign %s)' % (out['plan']['path'], out['plan']['campaign_identity'][:16])))
-        lines.append('')
-        for b, d in sorted(out['blockers'].items()):
-            lines += ['%s: %s' % (b, d['summary']), '    where: %s' % d['where'], '    needs: %s' % d['needs']]
+    elif cmd == 'scenarios':
+        lines += ['%-8s %s' % (s, 'compound' if s in planner.OFFERED_COMPOUNDS else 'family') for s in out['scenarios']]
+        lines.append('profiles: %s (default %s)' % (', '.join(sorted(planner.RUN_PROFILES)), planner.DEFAULT_RUN_PROFILE))
+    elif cmd == 'stop':
+        lines += ['STOP set: %s' % p for p in out['latches']]
+        lines.append('Every check before an episode now refuses; a running episode stops and cleans up. Remove the file(s) to continue.')
     else:
-        lines.append('Local cluster %s: %s%s' % (out.get('cluster'), out.get('status'), ' (%s)' % out['reason'] if out.get('reason') else ''))
+        for o in out['clusters']:
+            lines.append('Cluster %s: %s%s' % (o.get('cluster'), o.get('status'), ' (%s)' % o['reason'] if o.get('reason') else ''))
     return '\n'.join(lines)
-
-
-def _fit_line(f):
-    if f['fits']:
-        return '  world fit   the smallest world (%s) fits in these caps after the cluster overhead' % f['world']
-    return ('  world fit   the smallest world (%s) does not fit: short %s\n'
-            '              a profile that fits: odys local up --cpus %d --memory-gib %d --max-pods %d --min-free-disk-gib %d') % (
-        f['world'], ', '.join('%s %s' % (r['resource'], r['short']) for r in f['resources'] if r['short']),
-        *(local_env.EXECUTION_LIMITS[k] for k in ('cpus', 'memory_gib', 'max_pods', 'min_free_disk_gib')))
 
 
 def _cost_lines(c):
@@ -182,52 +164,73 @@ def _cost_lines(c):
     return lines
 
 
-# the exit of `run --execute`, from what the Factory children did (local_env.execute)
+# the exit of `run`, from what the Factory children did (local_env.execute)
 EXECUTE_EXIT = {'COMPLETE': local_env.EXIT_OK, 'PLANNED': local_env.EXIT_OK, 'REFUSED': local_env.EXIT_REFUSED, 'FAILED': 3,
-                'INCOMPLETE': 4,          # every offered episode succeeded; requested scenarios stay blocked (named, with gates)
-                'INTERRUPTED': 130}
+                'INVALID': 3, 'INCONCLUSIVE': 3, 'INTERRUPTED': 130}
+
+
+def set_stop(slots):
+    """Create the STOP latch of every given cluster home (an existing latch is left as it is). Returns the paths."""
+    out = []
+    for sl in slots:
+        p = local_env.home_paths(sl['home'])['stop']
+        os.makedirs(os.path.dirname(p), mode=0o700, exist_ok=True)
+        if not os.path.lexists(p):
+            with open(p, 'w') as f:
+                f.write('STOP set by `odys stop` at %s\n' % time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
+        out.append(p)
+    return out
 
 
 def main(argv=None):
-    as_json = '--json' in (sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else list(argv)
+    as_json = '--json' in argv
 
     def refuse(reason, code, **more):
         if as_json:
             print(json.dumps(dict({'schema': local_env.SCHEMA + '.refusal', 'status': 'REFUSED', 'reason': reason, 'exit': code}, **more),
                              indent=1, sort_keys=True))
         else:
-            print('odys local: %s' % reason, file=sys.stderr)
+            print('odys: %s' % reason, file=sys.stderr)
         return code
 
+    removed = [a for a in argv if a.split('=', 1)[0] in REMOVED_FLAGS]
+    if removed:
+        return refuse('usage: %s was removed: a scenario runs on `odys run` alone, with no approval, operator statement, '
+                      'opt-in or seed option (see `odys help`)' % removed[0].split('=', 1)[0], 64)
     try:
         a = parser().parse_args(argv)
     except _Usage as e:
         return refuse('usage: %s (see `odys help`)' % e, 64)
     if not a.cmd:
-        return refuse('local needs one of: up, status, run, down, rbac', 64)
-    home = local_env.default_home()
-    name = os.environ.get('ODYS_LOCAL_CLUSTER') or local_env.DEFAULT_NAME
+        return refuse('one of: up, run, scenarios, cluster-status, stop, down, rbac', 64)
+    base = local_env.default_home()
     try:
         if a.cmd == 'up':
-            if (a.topology == 'factory') != bool(a.runtime_image):
-                return refuse('up: --topology factory goes with --runtime-image sha256:<ID> (the runtime image it will run), and only with it', 64)
-            if a.runtime_image and not local_env.DIGEST_RE.match(a.runtime_image):
-                return refuse('up: --runtime-image is an image ID, sha256:<64 hex> (got %r)' % a.runtime_image, 64)
-            out = local_env.up(home, name, {'cpus': a.cpus, 'memory_gib': a.memory_gib, 'max_pods': a.max_pods,
-                                            'min_free_disk_gib': a.min_free_disk_gib}, a.ttl_hours, not a.no_observability,
-                               topology=local_env.TOPOLOGY_FACTORY if a.topology == 'factory' else local_env.TOPOLOGY_LOCAL,
-                               runtime_image_digest=a.runtime_image)
+            limits = {'cpus': a.cpus, 'memory_gib': a.memory_gib, 'max_pods': a.max_pods, 'min_free_disk_gib': a.min_free_disk_gib}
+            limits = dict(local_env.EXECUTION_LIMITS, **{k: v for k, v in limits.items() if v is not None})
+            log = (lambda m: None) if a.json else (lambda m: print(m, file=sys.stderr))
+            out = local_env.up_clusters(base, a.clusters, limits=limits, ttl_h=a.ttl_hours, observability=not a.no_observability,
+                                        preload=not a.no_preload, log=log)
             code = local_env.EXIT_OK if out['status'] == 'UP' else local_env.EXIT_REFUSED
-        elif a.cmd == 'status':
+        elif a.cmd == 'scenarios':
+            out, code = {'scenarios': local_env.scenario_ids(), 'profiles': sorted(planner.RUN_PROFILES)}, local_env.EXIT_OK
+        elif a.cmd == 'cluster-status':
             try:
                 rates = cost_estimate.load_rates(a.cost_rates) if a.cost_rates else None
             except cost_estimate.CostRefused as e:
                 return refuse(str(e), local_env.EXIT_REFUSED)
-            out, code = local_env.status(home, name), local_env.EXIT_OK
-            out['cost'] = cost_estimate.assess(out, rates, time.time())
-        elif a.cmd == 'run' and a.execute:
-            if bool(a.scenario) == bool(a.all) or a.seed is not None or a.reuse_seed or not a.store:
-                return refuse('run --execute needs one scenario or --all, and --store DIR; it takes no seed (the Factory\'s planner reserves one)', 64)
+            rows = []
+            for sl in _slots(base, a.cluster):
+                o = local_env.status(sl['home'], sl['name'])
+                o['cost'] = cost_estimate.assess(o, rates, time.time())
+                rows.append(dict(o, slot=sl))
+            out, code = {'clusters': rows}, local_env.EXIT_OK
+        elif a.cmd == 'run':
+            if bool(a.scenario) == bool(a.all):
+                return refuse('run needs one scenario or --all (scenarios: %s)' % ', '.join(local_env.scenario_ids()), 64)
+            if not a.store:
+                return refuse('run needs --store DIR (the odys entry point passes the store in use)', 64)
             tools = None
             if a.kubectl or a.modcache:
                 from v2 import factory_cli
@@ -235,29 +238,24 @@ def main(argv=None):
                     tools = factory_cli.tool_paths(a.kubectl, a.modcache)
                 except factory_cli.FactoryRefused as e:
                     return refuse(str(e), 64)
-            out = local_env.execute(home, a.store, local_env.scenario_ids() if a.all else [a.scenario], name, authorize=True,
-                                    provider_opt_in=a.provider_opt_in, tools=tools, suite=a.all)
-            code = EXECUTE_EXIT[out['status']]
-        elif a.cmd == 'run':
-            if a.store or a.provider_opt_in or a.kubectl or a.modcache:
-                return refuse('run: --store, --provider-opt-in, --kubectl and --modcache go with --execute', 64)
-            if bool(a.scenario) == bool(a.all):
-                return refuse('run needs one scenario or --all (scenarios: %s)' % ', '.join(local_env.scenario_ids()), 64)
-            try:
-                seed = None if a.seed is None else local_seeds.parse_seed(a.seed)
-            except local_seeds.SeedRefused as e:
-                return refuse(str(e), 64)
-            out = local_env.run(home, local_env.scenario_ids() if a.all else [a.scenario], name, seed=seed, reuse_seed=a.reuse_seed)
-            code = local_env.EXIT_BLOCKED          # run plans and stops: it never reports an execution (local_env.run)
+            sl = _slots(base, a.cluster or 0)[0]
+            out = local_env.execute(sl['home'], a.store, local_env.scenario_ids() if a.all else [a.scenario], sl['name'],
+                                    plan_only=a.plan_only, profile=a.profile, mode=a.mode, approve_high=a.approve_high,
+                                    prom_port=sl['prom_port'], tools=tools)
+            code = EXECUTE_EXIT.get(out['status'], 3)
         elif a.cmd == 'rbac':
             if not os.path.isfile(a.policy):
                 return refuse('rbac: --policy %s is not a file (the ADOPTED remediation policy)' % a.policy, 64)
             if not re.fullmatch(r'[0-9a-f]{64}', a.policy_sha256):
                 return refuse('rbac: --policy-sha256 must be the 64 lowercase hex digits of the policy\'s content_sha256', 64)
-            out = local_env.rbac(home, a.policy, a.policy_sha256, name)
+            sl = _slots(base, a.cluster or 0)[0]
+            out = local_env.rbac(sl['home'], a.policy, a.policy_sha256, sl['name'])
             code = local_env.EXIT_OK if out['status'] == 'VERIFIED' else local_env.EXIT_REFUSED
+        elif a.cmd == 'stop':
+            out, code = {'schema': local_env.SCHEMA + '.stop', 'latches': set_stop(_slots(base, a.cluster))}, local_env.EXIT_OK
         else:
-            out, code = local_env.down(home, name), local_env.EXIT_OK
+            rows = [dict(local_env.down(sl['home'], sl['name']), slot=sl) for sl in reversed(_slots(base, a.cluster))]
+            out, code = {'clusters': rows}, local_env.EXIT_OK
     except local_env.LocalRefused as e:
         return refuse(str(e), e.code, **({'checks': e.checks} if hasattr(e, 'checks') else {}))
     except lab_env.LabRefused as e:
