@@ -385,17 +385,33 @@ class Approvals(Base):
         self.assertEqual(self.cli('approve', 'not-a-hash')[0], 3)
         self.assertIn('nothing is pending', self.cli('approve', 'a' * 64)[2])
 
-    def test_approve_high_auto_records_campaign_configuration(self):
-        for kw, env, state in (({'approve_high': 'auto'}, {}, 'opt'), ({}, {'ODYS_APPROVE_HIGH': 'auto'}, 'env')):
+    def test_approve_high_auto_records_campaign_configuration_and_its_source(self):
+        for kw, env, state, source in (({'approve_high': 'auto'}, {}, 'opt', '--approve-high flag'),
+                                       ({}, {'ODYS_APPROVE_HIGH': 'auto'}, 'env', 'ODYS_APPROVE_HIGH env'),
+                                       ({}, {}, 'pol', 'policy file')):
+            if source == 'policy file':
+                self.edit_policy(lambda doc: doc.update(approve_high='auto'))
             g = self.gov(env=env, state=state, **kw)
             v = self.rollback(g, target='deployment/svc-%s' % state)   # one approvals root: one decision hash per case
             self.assertEqual(v['result'], 'ALLOWED', v['refusals'])
-            self.assertEqual(v['approval_request']['status'], 'AUTO_APPROVED')
+            self.assertEqual((v['approval_request']['status'], v['approval_request']['source']), ('AUTO_APPROVED', source))
             [rnd] = g.approvals.history(v['decision_hash'])
             self.assertEqual((rnd['decision']['approver'], rnd['decision']['approver_kind'], rnd['decision']['reason'],
-                              rnd['decision']['decision_hash']),
-                             ('campaign configuration', 'campaign_configuration', 'auto-approved by campaign configuration',
-                              v['decision_hash']))
+                              rnd['decision']['source'], rnd['decision']['decision_hash']),
+                             ('campaign configuration', 'campaign_configuration',
+                              'auto-approved by campaign configuration (source: %s)' % source, source, v['decision_hash']))
+            rule = next(r for r in v['rules'] if r['rule'] == 'APPROVAL_REQUIRED')
+            self.assertEqual((rule['values']['approve_high'], rule['values']['approve_high_source']), ('auto', source))
+
+    def test_observe_mode_writes_the_request_and_never_an_auto_approval(self):
+        for kw, env, state in (({'approve_high': 'auto'}, {'ODYS_REMEDIATION_MODE': 'observe'}, 'o1'),
+                               ({}, {'ODYS_APPROVE_HIGH': 'auto', 'ODYS_REMEDIATION_MODE': 'observe'}, 'o2')):
+            g = self.gov(env=env, state=state, **kw)
+            v = self.rollback(g, target='deployment/svc-%s' % state)
+            self.assertEqual(v['approval_request']['status'], 'PENDING_APPROVAL')
+            [rnd] = g.approvals.history(v['decision_hash'])
+            self.assertIsNone(rnd['decision'], 'observe: only the pending request, no auto-approval record')
+            self.assertEqual([p['decision_hash'] for p in g.approvals.pending(self.clock())].count(v['decision_hash']), 1)
         with self.assertRaises(gv.GovernanceRefused):
             self.gov(state='bad', approve_high='always')
 
@@ -700,7 +716,8 @@ class GovernedLive(LiveBase):
         out = self.live_gov(approve_high='auto').govern(d, trace=t, live_dir=obs(d))
         self.assertEqual(out['connector']['executed'], True, out['verdict']['refusals'])
         pre = common.read_json(os.path.join(self.op, 'state', 'interventions', 'gov_dec-live-0001', ex.PRE_INTERVENTION))
-        self.assertEqual(pre['authority']['approval']['approver'], appr.CAMPAIGN)
+        self.assertEqual((pre['authority']['approval']['approver'], pre['authority']['approval']['source']),
+                         (appr.CAMPAIGN, '--approve-high flag'), 'the intervention record names where the auto-approval came from')
 
     def test_stale_or_foreign_evidence_never_executes(self):
         d, t = live_pair()

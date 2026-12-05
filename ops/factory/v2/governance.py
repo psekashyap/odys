@@ -682,15 +682,19 @@ class Governor:
         """APPROVAL_REQUIRED for a HIGH action: (approval sha256 or None, approval_request or None). The approval is bound to the
         decision hash of the request (appr.decision_hash) and expires at the action's ttl_s. When every other rule passes and no
         usable approval exists, the request is opened (written once) so a person can answer it (`pending`, `approve <hash>`,
-        Mission Control); with approve_high auto it is approved at once, recorded as campaign configuration."""
+        Mission Control); with approve_high auto it is approved at once, recorded as campaign configuration with the source of
+        that setting (--approve-high flag, ODYS_APPROVE_HIGH env or policy file). In observe mode nothing is auto-approved: only
+        the request is written."""
         h = appr.decision_hash(req)
         others_ok = not any(r['result'] == 'FAIL' for r in rules)
         p, evid = self.approvals.check(h, now, self.used_approvals)
         request = None
+        doc = self.policy()[0]
         try:
-            mode = pol.approve_high(self.policy()[0] or {'approve_high': 'manual'}, self.approve_high_option, self.env)
+            mode, source = pol.approve_high_source(doc or {'approve_high': 'manual'}, self.approve_high_option, self.env)
+            observe = doc is None or pol.mode(doc, self.env) == 'observe'
         except pol.PolicyRefused as e:
-            mode, p = 'manual', p + [str(e)]
+            mode, source, observe, p = 'manual', None, True, p + [str(e)]
         if p and others_ok:
             proposal = {'decision_id': decision['decision_id'], 'episode': req['correlation']['experiment_id'],
                         'incident': req['correlation']['incident_id'], 'action': req['action'], 'target': req['target'],
@@ -701,14 +705,15 @@ class Governor:
                 request = {'decision_hash': h, 'round': r['round'], 'new': r['new'], 'expires_at': r['expires_at'],
                            'first_decision_id': r.get('decision_id'),
                            'status': 'DENIED' if r.get('denied') else 'APPROVED' if r.get('approved') else 'PENDING_APPROVAL'}
-                if mode == 'auto' and not r.get('denied') and not r.get('approved'):
-                    self.approvals.auto_approve(h, now)
-                    request['status'] = 'AUTO_APPROVED'
+                if mode == 'auto' and not observe and not r.get('denied') and not r.get('approved'):
+                    self.approvals.auto_approve(h, now, source)
+                    request.update(status='AUTO_APPROVED', source=source)
                 p, evid = self.approvals.check(h, now, self.used_approvals)
             except appr.ApprovalRefused as e:
                 p = p + [str(e)]
         why = '; '.join(p) + ('' if not p else ' (answer it: governance.py approve %s | deny %s, or Mission Control)' % (h, h))
         rule('APPROVAL_REQUIRED', not p, why, action=req['action']['type'], tier='HIGH', decision_hash=h, approve_high=mode,
+             approve_high_source=source,
              approver=(evid or {}).get('approver') if not p else None, approver_kind=(evid or {}).get('approver_kind') if not p else None)
         return ((evid or {}).get('sha256') if not p else None), request
 

@@ -306,8 +306,10 @@ class Approval(Base):
         h = r['decisions'][0]['approval_request']['decision_hash']
         self.assertEqual(r['decisions'][0]['approval_request']['status'], 'AUTO_APPROVED')
         [rnd] = self.approvals().history(h)
-        self.assertEqual((rnd['decision']['approver'], rnd['decision']['approver_kind'], rnd['decision']['reason']),
-                         (appr.CAMPAIGN, 'campaign_configuration', appr.CAMPAIGN_NOTE))
+        self.assertEqual((rnd['decision']['approver'], rnd['decision']['approver_kind'], rnd['decision']['reason'],
+                          rnd['decision']['source']),
+                         (appr.CAMPAIGN, 'campaign_configuration', appr.CAMPAIGN_NOTE + ' (source: --approve-high flag)',
+                          '--approve-high flag'))
         self.assertEqual(rnd['decision']['decision_hash'], h)
 
 

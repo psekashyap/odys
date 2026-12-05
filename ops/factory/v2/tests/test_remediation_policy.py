@@ -236,14 +236,40 @@ class Approvals(unittest.TestCase):
         self.assertIn('DENIED', self.a.check(self.h, T0 + 2)[0][0])
         self.assertTrue(self.a.request(self.h, self.prop, 300, T0 + 3).get('denied'))
 
-    def test_campaign_auto_approval_is_recorded_as_such(self):
+    def test_campaign_auto_approval_is_recorded_as_such_with_its_source(self):
         self.a.request(self.h, self.prop, 300, T0)
-        rec = self.a.auto_approve(self.h, T0 + 1)
-        self.assertEqual((rec['approver'], rec['approver_kind'], rec['reason']),
-                         ('campaign configuration', 'campaign_configuration', 'auto-approved by campaign configuration'))
+        rec = self.a.auto_approve(self.h, T0 + 1, '--approve-high flag')
+        self.assertEqual((rec['approver'], rec['approver_kind'], rec['reason'], rec['source']),
+                         ('campaign configuration', 'campaign_configuration',
+                          'auto-approved by campaign configuration (source: --approve-high flag)', '--approve-high flag'))
         self.assertEqual(rec['decision_hash'], self.h)
-        with self.assertRaises(ap.ApprovalRefused):  # no other principal may claim the campaign
-            ap.Approvals(self.tmp.name).decide(ap.decision_hash(req(incident='x')), 'APPROVED', 'alice', 'campaign_configuration', T0)
+        self.assertEqual(self.a.check(self.h, T0 + 2)[1]['source'], '--approve-high flag')
+        self.assertEqual(ap.AUTO_SOURCES, ('--approve-high flag', 'ODYS_APPROVE_HIGH env', 'policy file'))
+        other = ap.Approvals(self.tmp.name)
+        h2 = ap.decision_hash(req(incident='x'))
+        other.request(h2, self.prop, 300, T0)
+        for approver, kind, source in (('alice', 'campaign_configuration', 'policy file'),   # no other principal claims the campaign
+                                       (ap.CAMPAIGN, 'campaign_configuration', None),        # an auto-approval without provenance
+                                       (ap.CAMPAIGN, 'campaign_configuration', 'somewhere'),
+                                       ('alice', 'local_user', 'policy file')):              # a person's approval has none
+            with self.subTest(approver=approver, source=source), self.assertRaises(ap.ApprovalRefused):
+                other.decide(h2, 'APPROVED', approver, kind, T0, source=source)
+
+    def test_an_auto_approval_without_its_source_is_not_usable(self):
+        self.a.request(self.h, self.prop, 300, T0)
+        rec = self.a.auto_approve(self.h, T0 + 1, 'policy file')
+        path = os.path.join(self.tmp.name, self.h, 'DECISION-0001.json')
+        os.chmod(path, 0o600)
+        with open(path, 'w') as f:
+            json.dump({k: v for k, v in rec.items() if k != 'source'}, f)
+        self.assertIn('does not record its source', ' '.join(self.a.check(self.h, T0 + 2)[0]))
+
+    def test_approve_high_names_its_source(self):
+        doc = pol.load(pol.DEFAULT_PATH)
+        self.assertEqual(pol.approve_high_source(doc, env={}), ('manual', 'policy file'))
+        self.assertEqual(pol.approve_high_source(doc, env={local_env.APPROVE_HIGH_ENV: 'auto'}), ('auto', 'ODYS_APPROVE_HIGH env'))
+        self.assertEqual(pol.approve_high_source(doc, 'auto', {local_env.APPROVE_HIGH_ENV: 'manual'}), ('auto', '--approve-high flag'))
+        self.assertEqual(pol.approve_high_source(dict(doc, approve_high='auto'), env={}), ('auto', 'policy file'))
 
     def test_the_cli_approver_is_the_local_user(self):
         self.a.request(self.h, self.prop, 300, T0)

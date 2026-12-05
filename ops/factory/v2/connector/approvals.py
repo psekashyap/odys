@@ -9,7 +9,8 @@ decision hash, written once per round (O_EXCL, 0444; never rewritten):
                              (= requested_at + the action's ttl_s from the policy);
   <hash>/DECISION-0001.json  odys.remediation-approval.v1: APPROVED or DENIED, by whom (approver_kind local_user = the OS user
                              who ran `governance.py approve|deny`, mission_control_session = the Mission Control session that
-                             clicked, campaign_configuration = --approve-high auto), the request it answers (request_sha256)
+                             clicked, campaign_configuration = approve_high auto, with its `source`: --approve-high flag,
+                             ODYS_APPROVE_HIGH env or policy file), the request it answers (request_sha256)
                              and expires_at (decided_at + ttl_s, never later than the request's own expiry window allows).
 A round whose request expired undecided, or whose approval expired, may be followed by a new round (REQUEST-0002, ...).
 An approval authorizes at most one execution: the connector journals the approval's sha256 when it executes, and check()
@@ -24,6 +25,7 @@ import pwd
 import re
 
 from .. import common, local_env
+from . import policy as pol
 
 REQUEST_SCHEMA = 'odys.remediation-approval-request.v1'
 DECISION_SCHEMA = 'odys.remediation-approval.v1'
@@ -33,6 +35,7 @@ VERDICTS = ('APPROVED', 'DENIED')
 KINDS = ('local_user', 'mission_control_session', 'campaign_configuration')
 CAMPAIGN = 'campaign configuration'
 CAMPAIGN_NOTE = 'auto-approved by campaign configuration'
+AUTO_SOURCES = (pol.SOURCE_FLAG, pol.SOURCE_ENV, pol.SOURCE_POLICY)   # where an approve_high auto came from
 REASON_MAX = 500
 _ROUND_RE = re.compile(r'(REQUEST|DECISION)-(\d{4})\.json')
 
@@ -141,7 +144,7 @@ class Approvals:
         self._write(h, 'REQUEST-%04d.json' % (n + 1), rec)
         return dict(rec, new=True)
 
-    def decide(self, h, verdict, approver, approver_kind, now, reason=None):
+    def decide(self, h, verdict, approver, approver_kind, now, reason=None, source=None):
         """Approve or deny the open request of `h`. Refused when nothing is pending for this hash, the request expired, or the
         round is already decided."""
         if verdict not in VERDICTS:
@@ -152,6 +155,9 @@ class Approvals:
             raise ApprovalRefused('the approver must be a printable name')
         if approver_kind == 'campaign_configuration' and approver != CAMPAIGN:
             raise ApprovalRefused('a campaign_configuration approval is recorded as %r' % CAMPAIGN)
+        if (approver_kind == 'campaign_configuration') != (source is not None) or (source is not None and source not in AUTO_SOURCES):
+            raise ApprovalRefused('a campaign_configuration approval records its source (one of %s), no other does'
+                                  % list(AUTO_SOURCES))
         if reason is not None and (not isinstance(reason, str) or len(reason) > REASON_MAX or any(ord(c) < 32 for c in reason)):
             raise ApprovalRefused('the reason must be printable text of at most %d characters' % REASON_MAX)
         n, cur = self._current(h)
@@ -165,7 +171,9 @@ class Approvals:
         rec = {'schema': DECISION_SCHEMA, 'decision_hash': h, 'round': n, 'verdict': verdict, 'approver': approver,
                'approver_kind': approver_kind, 'decided_at': _iso(now), 'expires_at': _iso(now + req['ttl_s']),
                'request_sha256': cur['request_sha256'], 'reason': reason if reason is not None else
-               (CAMPAIGN_NOTE if approver_kind == 'campaign_configuration' else None)}
+               ('%s (source: %s)' % (CAMPAIGN_NOTE, source) if source else None)}
+        if source:
+            rec['source'] = source
         self._write(h, 'DECISION-%04d.json' % n, rec)
         return rec
 
@@ -175,9 +183,10 @@ class Approvals:
     def deny(self, h, now, approver=None, approver_kind='local_user', reason=None):
         return self.decide(h, 'DENIED', approver or local_user(), approver_kind, now, reason)
 
-    def auto_approve(self, h, now):
-        """--approve-high auto: recorded as 'auto-approved by campaign configuration' with the decision hash."""
-        return self.decide(h, 'APPROVED', CAMPAIGN, 'campaign_configuration', now)
+    def auto_approve(self, h, now, source):
+        """approve_high auto: recorded as 'auto-approved by campaign configuration' with the decision hash and where the setting
+        came from (`source`, one of AUTO_SOURCES). Governance never calls it in observe mode (the request alone is written)."""
+        return self.decide(h, 'APPROVED', CAMPAIGN, 'campaign_configuration', now, source=source)
 
     def check(self, h, now, used=()):
         """(problems, evidence). [] when the current round of `h` holds an unexpired, unused APPROVED decision that answers that
@@ -197,6 +206,8 @@ class Approvals:
             p.append('the approval record does not bind this decision hash and its request')
         if dec.get('verdict') != 'APPROVED':
             p.append('decision hash %s was DENIED by %s' % (h, dec.get('approver')))
+        if dec.get('approver_kind') == 'campaign_configuration' and dec.get('source') not in AUTO_SOURCES:
+            p.append('the auto-approval of %s does not record its source' % h)
         try:
             if now >= _ts(dec['expires_at']):
                 p.append('the approval of %s expired at %s' % (h, dec['expires_at']))
@@ -205,7 +216,7 @@ class Approvals:
         if cur['decision_sha256'] in set(used):
             p.append('the approval of %s was already used by an execution (one approval, one execution)' % h)
         ev = {'kind': 'approval', 'decision_hash': h, 'sha256': cur['decision_sha256'], 'approver': dec.get('approver'),
-              'approver_kind': dec.get('approver_kind'), 'expires_at': dec.get('expires_at')}
+              'approver_kind': dec.get('approver_kind'), 'expires_at': dec.get('expires_at'), 'source': dec.get('source')}
         return p, ev
 
     def pending(self, now):

@@ -740,3 +740,5 @@ class Engine:
             plan['evidence'].append({k: ev[k] for k in ('kind', 'decision_hash', 'sha256')})
             plan['approval_sha256'] = ev['sha256']
             plan['approval'] = {k: ev[k] for k in ('approver', 'approver_kind', 'sha256', 'expires_at')}
+            if ev.get('source'):
+                plan['approval']['source'] = ev['source']   # an auto-approval's provenance

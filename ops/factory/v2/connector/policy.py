@@ -180,13 +180,24 @@ def mode(doc, env=None):
     return m
 
 
+# Where an approve_high setting came from: recorded in every auto-approval (approvals.AUTO_SOURCES).
+SOURCE_FLAG, SOURCE_ENV, SOURCE_POLICY = '--approve-high flag', '%s env' % local_env.APPROVE_HIGH_ENV, 'policy file'
+
+
+def approve_high_source(doc, option=None, env=None):
+    """(auto | manual, its source): the --approve-high option ('--approve-high flag'), else ODYS_APPROVE_HIGH
+    ('ODYS_APPROVE_HIGH env'), else the policy's approve_high ('policy file')."""
+    env = os.environ if env is None else env
+    v, src = (option, SOURCE_FLAG) if option else (env[local_env.APPROVE_HIGH_ENV], SOURCE_ENV) \
+        if env.get(local_env.APPROVE_HIGH_ENV) else (doc['approve_high'], SOURCE_POLICY)
+    if v not in APPROVE_HIGH:
+        raise PolicyRefused('approve-high %r (%s) is not one of %s' % (v, src, list(APPROVE_HIGH)))
+    return v, src
+
+
 def approve_high(doc, option=None, env=None):
     """auto | manual: the --approve-high option, else ODYS_APPROVE_HIGH, else the policy's approve_high."""
-    env = os.environ if env is None else env
-    v = option or env.get(local_env.APPROVE_HIGH_ENV) or doc['approve_high']
-    if v not in APPROVE_HIGH:
-        raise PolicyRefused('approve-high %r is not one of %s' % (v, list(APPROVE_HIGH)))
-    return v
+    return approve_high_source(doc, option, env)[0]
 
 
 def action(doc, kind):
