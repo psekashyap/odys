@@ -1,8 +1,8 @@
 # Local environment
 
 ODYS runs its fault scenarios on disposable Kubernetes clusters that it creates and owns on your machine: one or more
-[kind](https://kind.sigs.k8s.io/) clusters, each with its own kubeconfig, caps, writer lock, STOP latch and Prometheus
-port. It never reads or writes `~/.kube/config` and never addresses a cluster it did not create.
+[kind](https://kind.sigs.k8s.io/) clusters, each with its own kubeconfig, caps, writer lock, STOP latch, Prometheus
+port and Factory store (its own store writer lock, F06 image records and run directories). It never reads or writes `~/.kube/config` and never addresses a cluster it did not create.
 
 > **Status.** The commands and their refusals are covered by tests on a simulated Docker, kind and kubectl
 > (`ops/factory/v2/tests/test_odys_spine.py`, `test_v2_local_env.py`, `tools/check/test_odys_cli.py`). They have not
@@ -46,12 +46,20 @@ model runtime, at PATH when given. `--check` only reports.
 
 For each of the N clusters (1 to 8, default 1):
 
-| Cluster | Name | Home | Prometheus port |
-|---|---|---|---|
-| 0 | `odys-local` | `ODYS_LOCAL_HOME` | 19092 |
-| i | `odys-local-<i+1>` | `ODYS_LOCAL_HOME/clusters/odys-local-<i+1>` | 19092 + i |
+| Cluster | Name | Home | Store | Prometheus port |
+|---|---|---|---|---|
+| 0 | `odys-local` | `ODYS_LOCAL_HOME` | `ODYS_FACTORY_STORE` | 19092 |
+| i | `odys-local-<i+1>` | `ODYS_LOCAL_HOME/clusters/odys-local-<i+1>` | `ODYS_FACTORY_STORE/clusters/odys-local-<i+1>` | 19092 + i |
+
+Clusters can run episodes at the same time, so none shares a store with another. The `STOP` file of
+`ODYS_FACTORY_STORE` itself stops every cluster; each cluster's own home and store `STOP` stops that cluster. A store
+that does not exist yet is created before anything is written under it.
 
 1. Refuses before anything is created when there is no build manifest (`./odys setup`) or it names no runtime image.
+   It also refuses when a cluster recorded by an earlier `up` beyond the N asked for still exists (it would no longer be
+   reachable by `stop`, `status` and `down`: run `./odys down --cluster I` first), and when the caps of all N clusters
+   added up (an existing cluster counted with its own caps) do not fit the container runtime's CPUs and memory less a
+   1 GiB reserve. One cluster's caps fitting alone is not enough.
 2. Checks, read-only: `docker`, `kind` and `kubectl` are on `PATH`, the runtime answers and has the CPUs and memory of
    the caps, the disk has the free space of the floor.
 3. Writes a local session record, creates the cluster with the Factory's pinned three-node kind configuration (API
@@ -78,7 +86,8 @@ Each scenario is one Factory child process (`cli.py factory ... run --family S`)
 that cluster's kubeconfig. The child re-verifies the cluster (ledger UID, live UID, topology, caps), the build and the
 policy; discovers the cluster capacity (`ops/factory/v2/cluster_capacity.py`); sizes the world for the profile; reserves
 a seed; admits the episode; runs it under the guard; and verifies its cleanup. F06 and IC-1 get their bad-deploy image
-built offline, loaded on every node and verified first.
+built offline, loaded on every node and verified first, at their own turn: if that fails, that scenario is reported
+`REFUSED` and `--all` goes on with the next one.
 
 | `--profile` | Scenario profile | World regime |
 |---|---|---|

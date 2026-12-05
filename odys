@@ -133,11 +133,12 @@ local_home() {   # the clusters' homes hold kubeconfigs and ledgers: never insid
   export ODYS_LOCAL_HOME=$PLACE
 }
 factory_on() {   # factory_on [I]: FACTORY is the Factory CLI on cluster I (default 0) of `odys up` (local_env.cluster_slots)
-  local i=${1:-0} home name
+  # each cluster has its own store (local_env.cluster_store): cluster 0 the store itself, cluster I <store>/clusters/<name>
+  local i=${1:-0} home name store=$STORE
   [[ "$i" =~ ^[0-7]$ ]] || die "--cluster is 0 to 7 (got '$i')"
-  if [ "$i" -eq 0 ]; then name=odys-local; home=$ODYS_LOCAL_HOME; else name="odys-local-$((i + 1))"; home="$ODYS_LOCAL_HOME/clusters/$name"; fi
+  if [ "$i" -eq 0 ]; then name=odys-local; home=$ODYS_LOCAL_HOME; else name="odys-local-$((i + 1))"; home="$ODYS_LOCAL_HOME/clusters/$name"; store="$STORE/clusters/$name"; fi
   export KUBECONFIG="$home/kubeconfig"
-  FACTORY=("$PY" -I -B "$REPO/ops/factory/v2/cli.py" factory --store "$STORE" --local-home "$home" --local-name "$name" --prom-port "$((19092 + i))")
+  FACTORY=("$PY" -I -B "$REPO/ops/factory/v2/cli.py" factory --store "$store" --local-home "$home" --local-name "$name" --prom-port "$((19092 + i))")
 }
 heavy_lock() {   # the shared heavy lock is a file the environment names: never a store's writer lock, by path or as another name of that file
   local given=${ODYS_HEAVY_LOCK:+1}

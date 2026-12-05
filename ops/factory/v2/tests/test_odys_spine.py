@@ -218,13 +218,64 @@ class ClusterSlots(Tmp):
             return list(refs)
         images = {'kafka': 'k@sha256:' + '1' * 64, 'minio': 'm@sha256:' + '2' * 64}
         with mock.patch.object(le, 'up', fake_up), mock.patch.object(wi, 'preload', fake_preload):
-            r = le.up_clusters(base, 2, build_home=build, images=images, log=lambda m: None)
+            r = le.up_clusters(base, 2, build_home=build, images=images, log=lambda m: None,
+                               capacity=lambda: {'ok': True, 'cpus': 64, 'memory_bytes': 256 * le.GIB, 'server_version': '27'})
         self.assertEqual(r['status'], 'UP')
         self.assertEqual([(u[0], u[1], u[2], u[3]) for u in ups], [(base, 'odys-local', le.TOPOLOGY_FACTORY, DIGEST),
                                                                    (os.path.join(base, 'clusters', 'odys-local-2'), 'odys-local-2', le.TOPOLOGY_FACTORY, DIGEST)])
         self.assertEqual(ups[0][4], le.EXECUTION_LIMITS, 'the execution caps')
         self.assertEqual(loads, [('odys-local', sorted(images.values())), ('odys-local-2', sorted(images.values()))])
         self.assertEqual(len(le.registered_slots(base)), 2)
+
+    def built(self):
+        base, build = os.path.join(self.d, 'local'), os.path.join(self.d, 'build')
+        gomod = os.path.join(self.d, 'gomod')
+        os.makedirs(gomod, exist_ok=True)
+        bm.build(build, gomod=gomod, run=fake_go()[0], image_build=fake_image_build, log=lambda m: None)
+        ups = []
+
+        def fake_up(home, name, limits, ttl_h, observability, sh=None, now=None, lab_cls=None, topology=None, runtime_image_digest=None):
+            ups.append(name)
+            return {'status': 'UP', 'cluster': name}
+        return base, build, ups, fake_up
+
+    def test_three_clusters_that_each_fit_alone_but_not_together_are_refused_before_anything_is_created(self):
+        """Rule 5: the caps of every cluster that will run (the registered ones that still exist plus the new ones) are added up
+        and checked against what the container runtime has, less the memory reserve; one cluster's caps alone are not the test."""
+        base, build, ups, fake_up = self.built()
+        lim = le.EXECUTION_LIMITS
+        one = {'ok': True, 'cpus': lim['cpus'] * 2 + 1, 'memory_bytes': (lim['memory_gib'] * 2 + le.MEMORY_HEADROOM_GIB) * le.GIB,
+               'server_version': '27'}
+        with mock.patch.object(le, 'up', fake_up), mock.patch.object(wi, 'preload', lambda *a, **k: []):
+            with self.assertRaises(le.LocalRefused) as cm:
+                le.up_clusters(base, 3, build_home=build, images={}, log=lambda m: None, capacity=lambda: one)
+            self.assertIn('3 clusters', str(cm.exception))
+            self.assertEqual(cm.exception.code, le.EXIT_REFUSED)
+            self.assertEqual(ups, [], 'nothing is created')
+            self.assertFalse(os.path.exists(os.path.join(base, le.CLUSTERS_FILE)), 'nothing is registered')
+            self.assertEqual(le.up_clusters(base, 2, build_home=build, images={}, log=lambda m: None, capacity=lambda: one)['status'], 'UP')
+            self.assertEqual(ups, ['odys-local', 'odys-local-2'])
+            # an existing cluster outside the asked set counts too: up --clusters 1 while cluster 2 runs is refused (below)
+            with self.assertRaises(le.LocalRefused):
+                le.up_clusters(base, 3, build_home=build, images={}, log=lambda m: None,
+                               capacity=lambda: {'ok': False, 'error': 'docker info failed'})
+
+    def test_a_smaller_n_never_deregisters_a_cluster_that_still_exists(self):
+        base, build, ups, fake_up = self.built()
+        big = {'ok': True, 'cpus': 256, 'memory_bytes': 1024 * le.GIB, 'server_version': '27'}
+        with mock.patch.object(le, 'up', fake_up), mock.patch.object(wi, 'preload', lambda *a, **k: []):
+            le.up_clusters(base, 3, build_home=build, images={}, log=lambda m: None, capacity=lambda: big)
+            alive = {'odys-local', 'odys-local-3'}
+            with mock.patch.object(le, 'cluster_exists', lambda sl, **k: sl['name'] in alive):
+                with self.assertRaises(le.LocalRefused) as cm:
+                    le.up_clusters(base, 1, build_home=build, images={}, log=lambda m: None, capacity=lambda: big)
+                self.assertIn('odys-local-3', str(cm.exception))
+                self.assertIn('odys down', str(cm.exception))
+                self.assertEqual(len(le.registered_slots(base)), 3, 'still registered: down, stop and status reach it')
+                alive.discard('odys-local-3')            # `odys down --cluster 2` removed it
+                le.up_clusters(base, 1, build_home=build, images={}, log=lambda m: None, capacity=lambda: big)
+                self.assertEqual(len(le.registered_slots(base)), 1)
+        self.assertFalse(le.cluster_exists(le.cluster_slots(os.path.join(self.d, 'nothing'), 1)[0]), 'no session: no cluster')
 
 
 class ProviderImages(Tmp):
@@ -420,8 +471,8 @@ class Execute(Tmp):
         super().setUp()
         self.home = os.path.join(self.d, 'clusters', 'odys-local-3')
         os.makedirs(self.home, mode=0o700)
-        self.store = os.path.join(self.d, 'store')
-        store_mod.ensure(self.store)
+        self.store = os.path.join(self.d, 'store')     # absent: execute creates it (a fresh host)
+        self.cstore = os.path.join(self.store, 'clusters', 'odys-local-3')
         self.runs = []
 
     def runner(self, argv, env=None, cwd=None):
@@ -440,13 +491,52 @@ class Execute(Tmp):
             self.assertEqual(argv[argv.index('--prom-port') + 1], '19094')
             self.assertEqual(argv[argv.index('--local-name') + 1], 'odys-local-3')
             self.assertEqual(argv[argv.index('--local-home') + 1], self.home)
-            self.assertEqual(argv[argv.index('--store') + 1], self.store)
+            self.assertEqual(argv[argv.index('--store') + 1], self.cstore, 'cluster 2 has its own store subtree')
             self.assertEqual(argv[argv.index('run'):][3:], ['--mode', 'auto', '--profile', 'large-dense', '--approve-high', 'auto'])
             self.assertEqual(env['KUBECONFIG'], os.path.join(self.home, 'kubeconfig'))
             for word in ('--authorize', '--i-state', '--i-am-the-human-operator', '--provider-opt-in', '--seed'):
                 self.assertNotIn(word, argv)
         self.assertEqual((r['profile'], r['mode'], r['approve_high'], r['prom_port'], r['prepared']), ('large-dense', 'auto', 'auto', 19094, {'f06': 'prepared'}))
         self.assertEqual(r['execution'], 'BOUNDED')
+
+    def test_each_cluster_has_its_own_store_and_cluster_1_leaves_cluster_0s_f06_records_intact(self):
+        """Clusters run at once: each gets its own store (writer lock, f06 records, run dirs). Cluster 0 keeps the base store,
+        cluster i uses <store>/clusters/<name>. Preparing F06 on another cluster sets aside only that cluster's records."""
+        self.assertEqual(le.cluster_store(self.store, 'odys-local'), os.path.abspath(self.store))
+        self.assertEqual(le.cluster_store(self.store, 'odys-local-3'), self.cstore)
+        store_mod.ensure(self.store)
+        f06 = os.path.join(self.store, planner.F06_DIR)
+        os.makedirs(f06, mode=0o700)
+        for n in ('IMAGE-VERIFY.json', 'NODES-VERIFY.json'):
+            with open(os.path.join(f06, n), 'w') as f:
+                f.write('{"cluster": 0}')
+        seen = []
+
+        def prepare(home, store, name, sc):            # what world_images.prepare_f06 does first with records that do not verify
+            seen.append(store)
+            os.makedirs(os.path.join(store, planner.F06_DIR), mode=0o700, exist_ok=True)
+            with open(os.path.join(store, planner.F06_DIR, 'IMAGE-VERIFY.json'), 'w') as f:
+                f.write('{"stale": true}')
+            wi._set_aside(store, 'stale', lambda m: None)
+            return {'f06': 'b'}
+        with mock.patch.object(le, '_launch_problem', lambda *a, **k: ('', {'content_sha256': 'x' * 64}, None)):
+            le.execute(self.home, self.store, ['F06'], name='odys-local-3', tools=('/usr/bin/kubectl', '/tmp/gomod'), runner=self.runner,
+                       now=1_800_000_000, prepare=prepare)
+        self.assertEqual(seen, [self.cstore])
+        self.assertEqual(sorted(os.listdir(f06)), ['IMAGE-VERIFY.json', 'NODES-VERIFY.json'], 'cluster 0 records untouched')
+        self.assertEqual(store_mod.problems(self.cstore), [])
+        self.assertTrue(os.path.isdir(os.path.join(self.cstore, 'factory')), 'the run dirs are under the cluster store')
+        self.assertFalse(os.path.lexists(os.path.join(self.store, 'factory')))
+
+    def test_the_base_store_stop_stops_every_cluster(self):
+        store_mod.ensure(self.store)
+        open(store_mod.paths(self.store)['stop'], 'w').close()
+        why, _, _ = le._launch_problem(self.home, self.cstore, 'odys-local-3', 1_800_000_000, global_store=self.store, busy=None)
+        self.assertIn('STOP latch %s' % store_mod.paths(self.store)['stop'], why)
+        with self.assertRaisesRegex(le.LocalRefused, 'STOP'):
+            le.execute(self.home, self.store, ['F01'], name='odys-local-3', tools=('/usr/bin/kubectl', '/tmp/gomod'), runner=self.runner,
+                       now=1_800_000_000, prepare=lambda *a: {}, busy=None)
+        self.assertEqual(self.runs, [])
 
     def test_the_defaults_and_plan_only(self):
         r = self.execute(['QW-1v2'], plan_only=True)

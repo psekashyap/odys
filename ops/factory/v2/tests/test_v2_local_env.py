@@ -1659,17 +1659,51 @@ class LocalFactory(LocalFactoryBase):
         the first child; the child then checks the records again against the lab's nodes and kube-system UID."""
         seen = []
         runner, launched = self.recorder()
-        out = self.execute(['F06', 'IC-1'], runner=runner, prepare=lambda home, store, name, sc: seen.append(list(sc)) or {'f06': 'b'})
-        self.assertEqual((seen, out['prepared']), ([['F06', 'IC-1']], {'f06': 'b'}))
-        self.assertEqual([a[a.index('--family') + 1] for a, _, _ in launched], ['F06', 'IC-1'])
+        out = self.execute(['F01', 'F06', 'IC-1'], runner=runner, prepare=lambda home, store, name, sc: seen.append(list(sc)) or {'f06': 'b'})
+        self.assertEqual((seen, out['prepared']), ([['F06']], {'f06': 'b'}), 'prepared at the first scenario that needs it, then reused')
+        self.assertEqual([a[a.index('--family') + 1] for a, _, _ in launched], ['F01', 'F06', 'IC-1'])
         self.execute(['F06'], runner=runner, plan_only=True, prepare=lambda *a: seen.append('plan'))
         self.assertEqual(len(seen), 1, 'a plan builds nothing')
 
-        def refuse(*a):
+    def test_a_bad_image_that_does_not_prepare_refuses_only_the_scenarios_that_need_it(self):
+        """`odys run --all`: an F06 image preparation failure refuses F06 (and IC-1, tried again at its own turn) and the run
+        goes on with every other scenario; it never aborts the invocation."""
+        tried = []
+        runner, launched = self.recorder()
+
+        def refuse(home, store, name, sc):
+            tried.append(list(sc))
             raise le.LocalRefused('the bad image does not verify')
-        with self.assertRaisesRegex(le.LocalRefused, 'does not verify'):
-            self.execute(['F06'], runner=runner, prepare=refuse)
-        self.assertEqual(len(launched), 3)
+        out = self.execute(['F06', 'F01', 'IC-1', 'F03'], runner=runner, prepare=refuse)
+        self.assertEqual(tried, [['F06'], ['IC-1']])
+        self.assertEqual([a[a.index('--family') + 1] for a, _, _ in launched], ['F01', 'F03'])
+        rows = {r['scenario']: r for r in out['results']}
+        self.assertEqual([r['scenario'] for r in out['results']], ['F06', 'F01', 'IC-1', 'F03'])
+        for s in ('F06', 'IC-1'):
+            self.assertEqual((rows[s]['outcome'], rows[s]['argv'], rows[s]['unsafe_cleanup']), ('REFUSED', None, False))
+            self.assertIn('does not verify', rows[s]['reason'])
+        self.assertEqual((rows['F01']['outcome'], rows['F03']['outcome']), ('VALID', 'VALID'))
+        self.assertEqual((out['status'], out['not_launched']), ('REFUSED', []))
+
+    def test_a_fresh_host_store_is_created_before_anything_is_written_under_it(self):
+        """First run on a fresh host: the store directory does not exist. execute creates it (store.ensure) before it makes
+        <store>/factory, so the child's own store.ensure finds a valid store, not a non-empty directory without STORE.json."""
+        self.store = os.path.join(self.d, 'fresh', 'store')
+        self.assertFalse(os.path.lexists(self.store))
+        at_launch = []
+        runner, launched = self.recorder(side=lambda fam: at_launch.append(store_mod.problems(self.store)))
+        out = self.execute(['F01'], runner=runner)
+        self.assertEqual((out['status'], at_launch), ('COMPLETE', [[]]))
+        self.assertEqual(store_mod.ensure(self.store)['root'], self.store, 'the child would accept it')
+
+    def test_prepare_images_creates_an_absent_store_before_the_f06_records(self):
+        from v2 import world_images
+        store = os.path.join(self.d, 'fresh2', 'store')
+        seen = []
+        with mock.patch.object(world_images, 'cluster_facts', lambda ctx, kc: (['n1'], 'uid-1')), \
+                mock.patch.object(world_images, 'prepare_f06', lambda st, *a, **k: seen.append(store_mod.problems(st)) or 'bound'):
+            out = le.prepare_images(self.home, store, 'odys-local', ['F06'], log=lambda m: None, build_home=self.build.home)
+        self.assertEqual((out, seen), ({'f06': 'bound'}, [[]]))
 
     def test_an_interruption_lets_the_child_finish_its_cleanup_and_launches_nothing_more(self):
         class Child:

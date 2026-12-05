@@ -108,6 +108,14 @@ def cluster_slots(base_home, n):
              'prom_port': PROM_PORT_BASE + i} for i in range(n)]
 
 
+def cluster_store(store, name):
+    """The store of cluster `name`: cluster 0 (DEFAULT_NAME) keeps the store itself, cluster i uses <store>/clusters/<name>, so
+    clusters that run at once never share a writer lock, F06 records or run directories. The base store's STOP still stops
+    every cluster (_launch_problem global_store)."""
+    base = os.path.abspath(store)
+    return base if name == DEFAULT_NAME else os.path.join(base, 'clusters', _local_name(name))
+
+
 def registered_slots(base_home):
     """The slots `odys up` recorded in <base>/CLUSTERS.json (one slot, the base cluster, when there is no record)."""
     try:
@@ -1064,17 +1072,17 @@ def busy_host():
     return '; '.join(why)
 
 
-def _launch_problem(home, store, name, now, session_sha=None, busy=busy_host):
+def _launch_problem(home, store, name, now, session_sha=None, busy=busy_host, global_store=None):
     """('' or why not, session record, world fit): may the next episode be launched now? Asked before the first one and again
     before every later one: the STOP latches (local and store), the host hold files, a session in force (and the same record as at the start), the
     Factory topology, caps that hold the smallest world, a host with no heavy work (busy_host). The child then re-verifies the
     cluster and the store itself, and the host gate and the guard's memory floors hold during the episode."""
     from . import store as store_mod
     p = home_paths(home)
-    for stop in (p['stop'], store_mod.paths(store)['stop']):
+    for stop in (p['stop'], store_mod.paths(store)['stop']) + ((store_mod.paths(global_store)['stop'],) if global_store else ()):
         if os.path.lexists(stop):
             return 'the STOP latch %s exists: nothing is launched' % stop, None, None
-    held = hold_files(store)
+    held = hold_files(global_store or store)
     if held:
         return 'a hold file exists (%s): nothing is launched' % ', '.join(held), None, None
     rec, _ = latest_session(home, name)
@@ -1172,6 +1180,16 @@ def _child_outcome(scenario, inv, rc, executed):
     return dict(out, outcome='REFUSED' if out['result'] == 'REFUSED' else 'FAILED', reason='not planned: %s (exit %s)' % (out['result'], rc))
 
 
+def _ensure_store(store):
+    """The store, created when absent or empty (store.ensure) before anything is written under it: a fresh host's first run
+    must not leave <store>/factory in a directory that has no STORE.json, which every later store.ensure refuses."""
+    from . import store as store_mod
+    try:
+        return store_mod.ensure(store)
+    except store_mod.StoreRefused as e:
+        raise LocalRefused(str(e))
+
+
 def prepare_images(home, store, name, scenarios, sh=None, log=None, build_home=None):
     """World images for these scenarios on this cluster: F06 / IC-1 get their verified bad-deploy image
     (world_images.prepare_f06). Returns what was done."""
@@ -1179,6 +1197,7 @@ def prepare_images(home, store, name, scenarios, sh=None, log=None, build_home=N
     log = log or (lambda m: print(m, file=sys.stderr))
     if not world_images.needs_f06(scenarios):
         return {}
+    _ensure_store(store)
     rec, _ = latest_session(home, name)
     p = home_paths(home)
     try:
@@ -1210,7 +1229,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
     cluster under an episode). A child succeeded only with its own record (_child_outcome). A scenario that is refused or
     not valid is reported and the next one is launched; an unclean or unknown cleanup, a STOP, a hold or an interruption ends
     the invocation."""
-    from . import factory_cli, planner
+    from . import factory_cli, planner, world_images
     clock = clock or ((lambda: now) if now is not None else time.time)
     now = clock() if now is None else now
     _local_name(name)
@@ -1222,10 +1241,13 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
     if mode not in ('auto', 'observe') or approve_high not in (None, 'auto'):
         raise LocalRefused('--mode is auto or observe and --approve-high is auto (got %r, %r)' % (mode, approve_high), 64)
     p = home_paths(home)
-    store = os.path.abspath(store)
-    why, rec, fit = _launch_problem(home, store, name, now, busy=busy)
+    base_store = os.path.abspath(store)
+    store = cluster_store(base_store, name)
+    why, rec, fit = _launch_problem(home, store, name, now, busy=busy, global_store=base_store)
     if why:
         raise LocalRefused(why)
+    _ensure_store(base_store)
+    _ensure_store(store)
     try:
         k, m = tools or factory_cli.tool_paths()
     except factory_cli.FactoryRefused as e:
@@ -1235,13 +1257,22 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
     results, status, reason, left = [], None, '', []
     with Writer(home):
         ledger = lab_env.Ledger(p['home'], name)
-        prepared = prepare(home, store, name, scenarios) if not plan_only else {}
+        prepared = {}
         for i, s in enumerate(scenarios):
             t = clock() if i else now                        # the first launch is the one just admitted
-            why = _launch_problem(home, store, name, t, session_sha, busy=busy)[0] if i else ''
+            why = _launch_problem(home, store, name, t, session_sha, busy=busy, global_store=base_store)[0] if i else ''
             if why:                                          # the boundary of this launch: admitted again, or nothing more
                 status, reason, left = 'REFUSED', why, scenarios[i:]
                 break
+            if not plan_only and not prepared and world_images.needs_f06([s]):
+                try:                                         # this scenario's world images, once they prepare; else this one is refused
+                    prepared = prepare(home, store, name, [s]) or {}
+                except LocalRefused as e:
+                    results.append({'scenario': s, 'outcome': 'REFUSED', 'reason': 'world image preparation: %s' % e, 'exit': None,
+                                    'argv': None, 'record': None, 'result': None, 'cleanup': None, 'episode_id': None,
+                                    'scorecard': None, 'unsafe_cleanup': False})
+                    ledger.event('RUN_FACTORY_PREPARE_REFUSED', scenario=s, reason=str(e)[:500])
+                    continue
             inv = _new_invocation_dir(store, t)
             argv = [sys.executable, '-I', '-B', FACTORY_CLI, 'factory', '--store', store, '--local-home', p['home'], '--local-name', name,
                     '--prom-port', str(int(prom_port)), '--kubectl', k, '--modcache', m, '--invocation-dir', inv,
@@ -1275,14 +1306,55 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
             'reason': reason, 'records': os.path.join(store, 'factory'), 'world_fit': fit, 'remediation': REMEDIATION}
 
 
+def cluster_exists(slot, sh=None, lab_cls=None):
+    """Whether the cluster of this slot was created and not torn down (its session and its ledger say so). Read-only."""
+    rec, _ = latest_session(slot['home'], slot['name'])
+    if not rec:
+        return False
+    try:
+        state = (lab_cls or LocalLab)(slot['home'], rec, sh=sh).ledger.state() or {}
+    except (OSError, ValueError, KeyError, TypeError, lab_env.LabRefused):
+        return True                                      # unreadable: never assumed gone
+    return bool(state.get('uid')) and not state.get('torn_down')
+
+
+def _clusters_fit(slots, limits, capacity, sh_for=None, lab_cls=None):
+    """Rule 5 for N clusters: the caps of every cluster that will run (these slots, each with its existing session's caps
+    or the new ones) added up must fit what the container runtime has, less the memory reserve. A runtime that does not
+    answer refuses here too."""
+    cap = capacity()
+    if not cap.get('ok'):
+        raise LocalRefused('the container runtime does not answer (%s): the caps of %d clusters cannot be checked' % (
+            cap.get('error'), len(slots)), EXIT_PREREQUISITE)
+    cpus = mem = 0
+    for sl in slots:
+        rec, _ = latest_session(sl['home'], sl['name'])
+        lim = (rec or {}).get('limits') if rec and cluster_exists(sl, sh=sh_for(sl) if sh_for else None, lab_cls=lab_cls) else None
+        lim = lim or limits
+        cpus += lim['cpus']
+        mem += lim['memory_gib']
+    need = (mem + MEMORY_HEADROOM_GIB) * GIB
+    if cpus > cap['cpus'] or cap['memory_bytes'] < need:
+        raise LocalRefused('%d clusters need %d CPUs and %d GiB (plus %d GiB reserve) together; the container runtime has %d CPUs '
+                           'and %.1f GiB: run fewer clusters (--clusters), lower --cpus / --memory-gib, or give the runtime more' % (
+                               len(slots), cpus, mem, MEMORY_HEADROOM_GIB, cap['cpus'], cap['memory_bytes'] / GIB), EXIT_REFUSED)
+    return {'clusters': len(slots), 'cpus': cpus, 'memory_gib': mem, 'runtime': cap}
+
+
 def up_clusters(base_home, n, build_home=None, ttl_h=SESSION_TTL_H, limits=None, observability=True, preload=True, sh_for=None,
-                lab_cls=None, now=None, images=None, log=None):
+                lab_cls=None, now=None, images=None, log=None, capacity=None):
     """`odys up --clusters n`: every slot (cluster_slots) up with the Factory topology, the build's runtime image and the
     execution caps, then the provider images loaded on its nodes. Refused before anything is created when the build of
-    this checkout is missing (`odys setup`)."""
+    this checkout is missing (`odys setup`), when a registered cluster beyond n still exists (never deregistered: `odys
+    down` first), or when the caps of all n clusters together do not fit the container runtime (_clusters_fit)."""
     from . import build_manifest, world_images
     log = log or (lambda m: print(m, file=sys.stderr))
     slots = cluster_slots(base_home, n)
+    lim = resolve_limits(dict(limits or EXECUTION_LIMITS))
+    extra = [sl for sl in registered_slots(base_home)[n:] if cluster_exists(sl, sh=sh_for(sl) if sh_for else None, lab_cls=lab_cls)]
+    if extra:
+        raise LocalRefused('cluster(s) %s still exist beyond --clusters %d: `odys down --cluster I` (or `odys down`) first, or ask '
+                           'for --clusters %d' % (', '.join(sl['name'] for sl in extra), n, extra[-1]['index'] + 1), EXIT_REFUSED)
     try:
         man = build_manifest.load(build_manifest.paths(build_home)['manifest'])
     except build_manifest.BuildRefused as e:
@@ -1291,11 +1363,13 @@ def up_clusters(base_home, n, build_home=None, ttl_h=SESSION_TTL_H, limits=None,
     if not DIGEST_RE.match(str(digest or '')):
         raise LocalRefused('the build manifest names no runtime image ID (`odys setup` builds it)', EXIT_PREREQUISITE)
     refs = sorted((images if images is not None else world_images.provider_images()).values())
+    sh0 = sh_for(slots[0]) if sh_for else LocalSh(home_paths(slots[0]['home'])['kubeconfig'])
+    fit = _clusters_fit(slots, lim, capacity or (lambda: runtime_capacity(sh0)), sh_for, lab_cls)
     _register(base_home, n)
     out = []
     for sl in slots:
         log('cluster %s (home %s, Prometheus port %d)' % (sl['name'], sl['home'], sl['prom_port']))
-        r = up(sl['home'], sl['name'], dict(limits or EXECUTION_LIMITS), ttl_h, observability, sh=sh_for(sl) if sh_for else None,
+        r = up(sl['home'], sl['name'], dict(lim), ttl_h, observability, sh=sh_for(sl) if sh_for else None,
                now=now, lab_cls=lab_cls or LocalLab, topology=TOPOLOGY_FACTORY, runtime_image_digest=digest)
         if preload and r.get('status') == 'UP':
             try:
@@ -1303,7 +1377,8 @@ def up_clusters(base_home, n, build_home=None, ttl_h=SESSION_TTL_H, limits=None,
             except world_images.ImagesRefused as e:
                 raise LocalRefused('provider images on %s: %s' % (sl['name'], e), EXIT_PREREQUISITE)
         out.append(dict(r, slot=sl))
-    return {'schema': SCHEMA + '.up', 'clusters': out, 'status': 'UP' if all(r.get('status') == 'UP' for r in out) else 'NOT_VERIFIED'}
+    return {'schema': SCHEMA + '.up', 'clusters': out, 'capacity': fit,
+            'status': 'UP' if all(r.get('status') == 'UP' for r in out) else 'NOT_VERIFIED'}
 
 
 def down(home, name=DEFAULT_NAME, sh=None, lab_cls=LocalLab):
