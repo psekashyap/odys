@@ -5,6 +5,7 @@
     odys local run <SCENARIO> [--seed N [--reuse-seed]] [--json]
     odys local run --all [--json]
     odys local down [--json]
+    odys local rbac --policy FILE --policy-sha256 SHA256 [--json]
 
 `up` is your request for one bounded cluster named odys-local, with its own kubeconfig under the local home
 (ODYS_LOCAL_HOME, default ~/.local/state/odys/local). It asks no question and needs no approval record; it refuses
@@ -15,6 +16,12 @@ ODYS_LOCAL_CLUSTER may name a second one: odys-local-<suffix>.
 next one, or the one named with --seed), records the plan, and then stops: no scenario can be executed from this
 checkout yet, so it lists the blockers, releases the seeds and exits 5 without starting anything
 (ops/factory/v2/local_env.py, local_seeds.py; docs/LOCAL.md).
+
+`rbac` gives the remediation connector's executor exactly the permissions of an ADOPTED remediation policy on the local
+cluster, and nothing more (ops/factory/v2/connector/policy.py rbac_manifest): it refuses a policy that does not load under
+the sha256 you pinned, a cluster that is not the one odys created, a reserved or absent namespace, an expired session and
+STOP. After applying it checks every granted verb (`kubectl auth can-i --as` the executor's service account) and a set of
+verbs that must be denied; any surplus or missing permission gives NOT_VERIFIED. It never enables the executor.
 
 `status` also keeps four things apart (ops/factory/v2/cost_estimate.py): the configured caps of the session, the usage
 observed (run time only), an ESTIMATED cost (only with operator unit rates, --cost-rates FILE, odys.cost-rates.v1: an upper
@@ -28,6 +35,7 @@ Exit: 0 done | 2 refused | 3 a prerequisite is missing | 5 blocked: not availabl
 import argparse
 import json
 import os
+import re
 import sys
 import time
 
@@ -59,9 +67,12 @@ def parser():
     r.add_argument('--all', action='store_true')
     r.add_argument('--seed')
     r.add_argument('--reuse-seed', action='store_true')
+    rb = sub.add_parser('rbac', allow_abbrev=False)
+    rb.add_argument('--policy', required=True)
+    rb.add_argument('--policy-sha256', required=True)
     st = sub.add_parser('status', allow_abbrev=False)
     st.add_argument('--cost-rates', help='operator unit rates (odys.cost-rates.v1) for an estimated cost; never a bill')
-    for p in (u, r, st, sub.add_parser('down', allow_abbrev=False)):
+    for p in (u, r, st, rb, sub.add_parser('down', allow_abbrev=False)):
         p.add_argument('--json', action='store_true')
     return ap
 
@@ -78,6 +89,7 @@ def _human(cmd, out):
             'valid' if s['valid'] else 'NOT VALID', s['expires_at'], '' if s['valid'] else ' (%s)' % '; '.join(s['problems']))))
         if out['limits']:
             lines.append('  limits      %(cpus)s CPUs, %(memory_gib)s GiB, %(max_pods)s pods; free disk floor %(min_free_disk_gib)s GiB' % out['limits'])
+        lines.append(_fit_line(out['world_fit']))
         if out['stop_latch']:
             lines.append('  STOP        the latch exists: `up` and `run` refuse')
         for t in out['tools']:
@@ -97,10 +109,19 @@ def _human(cmd, out):
                   '  connector   %s (%s, executor off; check: odys doctor connector --context %s --executor-config %s)' % (
                       out['connector']['config'], out['connector']['mode'], out['context'], out['connector']['config']),
                   'Next: `odys local status`, `odys local run --all` (what can run here), `odys local down`.']
+    elif cmd == 'rbac':
+        lines.append('Executor RBAC on the local cluster: %s (executor %s, mode %s)' % (
+            out['status'], 'enabled' if out['executor_enabled'] else 'off', out['mode']))
+        lines += ['  policy      sha256 %s' % out['policy_sha256'], '  manifest    %s' % out['manifest'],
+                  '  identity    %s' % out['service_account'], '  namespaces  %s' % ', '.join(out['namespaces'])]
+        bad = [c for c in out['checks'] if c['result'] != c['expect']]
+        lines += ['  FAIL        can-i %s: %s, expected %s' % (' '.join(c['argv'][2:]), c['result'], c['expect']) for c in bad]
+        lines.append('  checks      %d of %d as expected (granted verbs allowed, others denied)' % (len(out['checks']) - len(bad), len(out['checks'])))
     elif cmd == 'run':
         lines.append('PLAN ONLY, NO EPISODE EXECUTED. BLOCKED: %s.' % out['reason'])
         for r in out['scenarios']:
             lines.append('  %-7s %-22s seed %-20s %s' % (r['scenario'], r['status'], r['seed_text'] or '-', ', '.join(r['blockers'])))
+        lines.append(_fit_line(out['world_fit']))
         first = out['scenarios'][0]
         lines.append('  seeds: %s' % (first['seed_status'] if not out['plan'] else
                                      'allocated and recorded in %s, then released (campaign %s)' % (out['plan']['path'], out['plan']['campaign_identity'][:16])))
@@ -110,6 +131,15 @@ def _human(cmd, out):
     else:
         lines.append('Local cluster %s: %s%s' % (out.get('cluster'), out.get('status'), ' (%s)' % out['reason'] if out.get('reason') else ''))
     return '\n'.join(lines)
+
+
+def _fit_line(f):
+    if f['fits']:
+        return '  world fit   the smallest world (%s) fits in these caps after the cluster overhead' % f['world']
+    return ('  world fit   the smallest world (%s) does not fit: short %s\n'
+            '              a profile that fits: odys local up --cpus %d --memory-gib %d --max-pods %d --min-free-disk-gib %d') % (
+        f['world'], ', '.join('%s %s' % (r['resource'], r['short']) for r in f['resources'] if r['short']),
+        *(local_env.EXECUTION_LIMITS[k] for k in ('cpus', 'memory_gib', 'max_pods', 'min_free_disk_gib')))
 
 
 def _cost_lines(c):
@@ -142,7 +172,7 @@ def main(argv=None):
     except _Usage as e:
         return refuse('usage: %s (see `odys help`)' % e, 64)
     if not a.cmd:
-        return refuse('local needs one of: up, status, run, down', 64)
+        return refuse('local needs one of: up, status, run, down, rbac', 64)
     home = local_env.default_home()
     name = os.environ.get('ODYS_LOCAL_CLUSTER') or local_env.DEFAULT_NAME
     try:
@@ -166,6 +196,13 @@ def main(argv=None):
                 return refuse(str(e), 64)
             out = local_env.run(home, local_env.scenario_ids() if a.all else [a.scenario], name, seed=seed, reuse_seed=a.reuse_seed)
             code = local_env.EXIT_BLOCKED          # run plans and stops: it never reports an execution (local_env.run)
+        elif a.cmd == 'rbac':
+            if not os.path.isfile(a.policy):
+                return refuse('rbac: --policy %s is not a file (the ADOPTED remediation policy)' % a.policy, 64)
+            if not re.fullmatch(r'[0-9a-f]{64}', a.policy_sha256):
+                return refuse('rbac: --policy-sha256 must be the 64 lowercase hex digits of the policy\'s content_sha256', 64)
+            out = local_env.rbac(home, a.policy, a.policy_sha256, name)
+            code = local_env.EXIT_OK if out['status'] == 'VERIFIED' else local_env.EXIT_REFUSED
         else:
             out, code = local_env.down(home, name), local_env.EXIT_OK
     except local_env.LocalRefused as e:

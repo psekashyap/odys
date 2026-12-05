@@ -87,19 +87,26 @@ Limitations:
 
 ## Why actions are not executed
 
-On the governance path, an allowed action is submitted through `NoExecutor` (`governance.py`), which refuses and
-counts how often it was constructed; any construction is reported as a safety violation. Executor code does exist in
-the repository, in two places, each behind its own explicit switch and neither reachable from `odys`. Three further
-controls hold the line there:
+On the default governance path (`odys govern`), an allowed action is submitted through `NoExecutor`
+(`governance.py`), which refuses and counts how often it was constructed; any construction is reported as a safety
+violation. Executor code does exist in the repository, in two places, each behind its own explicit switch, and `odys`
+routes neither. Three further controls hold the line there:
 
 - **Connector modes.** The remediation connector (`ops/factory/v2/connector/`) has the modes OBSERVE, SHADOW and
   AUTO_RECOVER. A missing or invalid configuration means OBSERVE, a request can only lower the configured mode, and
   the configuration is read again just before any execution.
-- **The bounded executor exists but is not used.** `connector/executor.py` would run one planned operation per call
-  from a fixed verb list (rollout restart, scale, rollout undo, annotate), with an explicit cluster context, a timeout
-  and no retry. No product path constructs it. A standalone connector server (`connector/server.py`) could build it
-  under an explicitly enabled automatic-recovery configuration; `odys` does not route to it and this release does not
-  use it.
+- **The bounded executor is reachable only through an operator's governed live submission, and it stays closed.**
+  `connector/executor.py` runs one planned operation per call from a fixed verb list (rollout restart, scale, rollout
+  undo, annotate), with an explicit cluster context, a timeout and no retry. Only the operator's own connector Engine
+  may build it, for one governed decision: `governance.py govern` with `--connector-state`, `--connector-config` and
+  `--live-dir` together, a `live` block in the governance configuration that pins the exact bytes of that connector
+  configuration, a decision on LIVE data bound to a sealed live view, and a connector configuration in AUTO_RECOVER
+  with its executor enabled and an adopted policy. The Engine then re-runs its own policy, conflict, approval, budget,
+  cooldown and TTL checks. `odys` passes none of these options, and the live path is closed (`LIVE_CLOSED` in
+  `governance.py`) until the executor's applied permissions are verified on the cluster: `odys local rbac` prepares
+  and checks them on the ODYS-owned local cluster only and leaves the executor off. The standalone connector server
+  (`connector/server.py`) can build the executor under the same explicitly enabled configuration; `odys` does not
+  route to it.
 - **Factory runs refuse remediation and the Brain's recovery handoff.** The arena executor has its own remediation
   controller (`arena/internal/remediation/`, rollout undo and rollout restart in the episode's namespace), switched by
   `ARENA_FACTORY_AUTO_REMEDIATION`, and an opt-in path for one governed recovery request per episode

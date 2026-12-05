@@ -153,8 +153,11 @@ change. Until both read one record, the per-layer defaults above are the control
 
 ### What remains open
 
-The project calls live application remediation "C0". It is unresolved: it stays blocked until an action is
-implemented end to end, proven in a supervised test on a disposable world and separately authorized by the operator
-([SAFETY.md](SAFETY.md#why-actions-are-not-executed)). A local-only remediation mode for proven actions on the
-ODYS-owned cluster would be a reasonable first step, and it does not exist: it would first need a scenario that runs
-locally.
+Live application remediation has a governed path in code: one governed decision on LIVE data goes once to the
+operator's own connector Engine, which re-checks everything before its bounded executor may act, and the executed
+action is measured and evaluated afterwards (`odys govern outcome`). It is proven offline against stand-ins only and is
+closed: it stays off until the executor's applied permissions are verified on a cluster, an action is proven in a
+supervised test on a disposable world, and the operator separately authorizes it
+([SAFETY.md](SAFETY.md#why-actions-are-not-executed)). `odys local rbac` prepares and verifies the executor's
+least-privilege permissions on the ODYS-owned local cluster and leaves the executor off. Running an action there would
+first need a scenario that runs locally.

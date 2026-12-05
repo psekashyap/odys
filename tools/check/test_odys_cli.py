@@ -162,6 +162,27 @@ class Cli(unittest.TestCase):
                     self.assertIn('odys-local', out)
         self.assertEqual([c for c in self.shim_calls() if not c.startswith('docker info')], [], 'no other cluster name reaches kind or kubectl')
 
+    def test_local_rbac_applies_only_a_pinned_adopted_policy_and_takes_only_its_own_options(self):
+        """`local rbac` binds the executor's least-privilege RBAC to the owned local cluster; a policy that does not bind is
+        refused before anything is called, and nothing names another cluster or context."""
+        junk = os.path.join(self.d, 'policy.json')
+        with open(junk, 'w') as f:
+            f.write('{}')
+        rc, out = self.odys('local', 'rbac', '--policy', junk, '--policy-sha256', '0' * 64, '--json')
+        self.assertEqual(rc, 2, out)
+        r = json.loads(out)
+        self.assertEqual(r['status'], 'REFUSED')
+        self.assertIn('the policy does not bind', r['reason'])
+        self.assertEqual(self.shim_calls(), [], 'nothing reaches kind or kubectl')
+        self.assertFalse(os.path.exists(self.env['ODYS_LOCAL_HOME']), 'and nothing is written')
+        for args in (['local', 'rbac'], ['local', 'rbac', '--policy', junk], ['local', 'rbac', '--policy-sha256', '0' * 64],
+                     ['local', 'rbac', '--policy', junk, '--policy-sha256', '0' * 64, '--context', 'prod'],
+                     ['local', 'rbac', '--policy', junk, '--policy-sha256', '0' * 64, '--kubeconfig', junk],
+                     ['local', 'rbac', '--policy', os.path.join(self.d, 'absent.json'), '--policy-sha256', '0' * 64]):
+            with self.subTest(' '.join(args)):
+                rc, out = self.odys(*args)
+                self.assertEqual(rc, 64, out)
+
     def test_the_local_home_is_never_inside_a_store_or_this_repository(self):
         self.init_store()
         for place in (os.path.join(self.store, 'local'), os.path.join(REPO, 'local-home')):

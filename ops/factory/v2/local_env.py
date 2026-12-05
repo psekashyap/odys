@@ -74,6 +74,16 @@ SESSION_TTL_H, SESSION_TTL_MAX_H = 12, 24
 # What admission needs for the smallest world the generator makes (profile small-sparse, 15 to 25 services):
 # resources.assess on ops/factory/v2/profiles/small-sparse.json. Stated so that `status` and `run` can say it plainly.
 WORLD_NEED = {'profile': 'small-sparse', 'services': '15-25', 'cpus': 7.5, 'memory_gib': 10.9, 'pods': 51}
+# What the local cluster takes for itself before a world gets anything: the kind control plane and kube-system pods
+# (kubeadm default requests, about 0.95 CPU, 0.29 GiB, 8 pods), the local-path provisioner and the observability pod
+# (infra/arena-observability/deployment.yaml: 100m, 256Mi), plus memory the node uses beyond requests (kubelet,
+# containerd, etcd, apiserver: about 1.5 GiB, an estimate) and disk for images (the kind node, runtime and world
+# images: about 8 GiB, an estimate). Disk need is the guard's floor (disk_floor_gib, day8eng/c4-commander/make_stages_c4.py).
+CLUSTER_OVERHEAD = {'cpus': 1.05, 'memory_gib': 0.55 + 1.5, 'pods': 10, 'free_disk_gib': 8}
+DISK_NEED_GIB = 12
+# The execution-capable profile: the smallest world plus that overhead, rounded up, with margin on memory and pods. The
+# laptop defaults above stay the defaults; `up` takes these caps when they are asked for.
+EXECUTION_LIMITS = {'cpus': 9, 'memory_gib': 14, 'max_pods': 64, 'min_free_disk_gib': 20}
 
 EXIT_OK, EXIT_REFUSED, EXIT_PREREQUISITE, EXIT_BLOCKED = 0, 2, 3, 5
 
@@ -104,7 +114,10 @@ BLOCKERS = {
         'summary': 'the smallest generated world (%(services)s services) needs about %(cpus)s CPUs, %(memory_gib)s GiB and '
                    '%(pods)s pods at admission, more than the default limits of the local profile' % WORLD_NEED,
         'where': 'arena/internal/worldgen/regimes.go (frozen), ops/factory/v2/profiles/small-sparse.json',
-        'needs': 'a smaller world regime (a release change), or a host that can give the local cluster that much'},
+        'needs': 'a local cluster whose caps hold that world after what the cluster itself takes: `odys local down`, then '
+                 '`odys local up --cpus %(cpus)d --memory-gib %(memory_gib)d --max-pods %(max_pods)d --min-free-disk-gib '
+                 '%(min_free_disk_gib)d` (the container runtime needs one more GiB than the memory cap); or a smaller world '
+                 'regime, which is a release change' % EXECUTION_LIMITS},
     'RELEASE_BINDING': {
         'summary': 'the versioned compound scenarios are offered only on releases listed for them; a release built from '
                    'this repository is not listed',
@@ -159,6 +172,22 @@ def scenario_capability(scenario):
             'faults': [families.FAMILIES[m]['name'] for m in members], 'actuators': [families.FAMILIES[m]['actuator'] for m in members],
             'requires': sorted({t for m in members for t in (families.FAMILIES[m].get('requires') or {}).get('technology') or ()}),
             'status': BLOCKED_BY_DEPENDENCY, 'executed': False, 'blockers': blockers}
+
+
+def world_fit(limits):
+    """Whether the smallest world fits inside these caps after what the local cluster itself takes (CLUSTER_OVERHEAD).
+    Arithmetic on the caps only: Factory admission still measures the cluster and the host when an episode is planned."""
+    caps = {'cpus': limits['cpus'], 'memory_gib': limits['memory_gib'], 'pods': limits['max_pods'],
+            'free_disk_gib': limits['min_free_disk_gib']}
+    need = {'cpus': WORLD_NEED['cpus'], 'memory_gib': WORLD_NEED['memory_gib'], 'pods': WORLD_NEED['pods'], 'free_disk_gib': DISK_NEED_GIB}
+    rows = []
+    for k in ('cpus', 'memory_gib', 'pods', 'free_disk_gib'):
+        avail = round(caps[k] - CLUSTER_OVERHEAD[k], 2)
+        rows.append({'resource': k, 'cap': caps[k], 'overhead': CLUSTER_OVERHEAD[k], 'available': avail, 'need': need[k],
+                     'short': round(max(0, need[k] - avail), 2)})
+    return {'fits': all(r['short'] == 0 for r in rows), 'world': WORLD_NEED['profile'], 'resources': rows,
+            'basis': 'the caps less the cluster overhead against the admission need of the smallest world; the overhead is '
+                     'partly estimated, and admission measures again before any episode'}
 
 
 class LocalRefused(RuntimeError):
@@ -366,9 +395,9 @@ def session_problems(rec, name, now):
 def latest_session(home, name):
     """(record, path) of the newest session issued for this cluster, or (None, None). Unreadable files are skipped."""
     d = home_paths(home)['sessions']
-    for fn in sorted(os.listdir(d), reverse=True) if os.path.isdir(d) else []:
-        if not re.fullmatch(r'SESSION-\d{8}T\d{6}Z(-\d+)?\.json', fn):
-            continue
+    names = [(m.group(1), int(m.group(2) or 0), fn) for fn in (os.listdir(d) if os.path.isdir(d) else [])
+             for m in [re.fullmatch(r'SESSION-(\d{8}T\d{6}Z)(?:-(\d+))?\.json', fn)] if m]
+    for _, _, fn in sorted(names, reverse=True):     # by issue time, then by the same-second counter (issue_session)
         try:
             rec = common.read_json(os.path.join(d, fn))
         except (OSError, ValueError):
@@ -720,6 +749,96 @@ def connector_init(home, context, which=shutil.which):
             'executor_enabled': bool(got and got['executor']['enabled']), 'executor_binding_problems': engine.executor_binding_problems(exe)}
 
 
+RBAC_SA_NAMESPACE, RBAC_SA = 'odys-connector', 'odys-remediation-connector'
+# namespaces of the local cluster itself: a policy may name them (the policy refuses kube-*, default and arena-*), the local
+# cluster does not grant the executor anything in them
+RESERVED_NAMESPACES = ('local-path-storage', lab_env.OBSERVABILITY_NS, RBAC_SA_NAMESPACE)
+
+
+def _negative_checks(namespaces):
+    """`kubectl auth can-i` argv the executor identity must be DENIED: what no adopted policy grants (secrets, exec, deletion,
+    pod creation, RBAC escalation, system namespaces, cluster-wide wildcards)."""
+    out = [('auth', 'can-i', '*', '*', '--all-namespaces'), ('auth', 'can-i', 'get', 'namespaces/kube-system'),
+           ('auth', 'can-i', 'patch', 'deployments', '-n', 'kube-system'), ('auth', 'can-i', 'create', 'clusterrolebindings')]
+    for ns in namespaces:
+        out += [('auth', 'can-i', 'get', 'secrets', '-n', ns), ('auth', 'can-i', 'create', 'pods', '--subresource=exec', '-n', ns),
+                ('auth', 'can-i', 'delete', 'deployments', '-n', ns), ('auth', 'can-i', 'create', 'pods', '-n', ns),
+                ('auth', 'can-i', 'create', 'rolebindings', '-n', ns)]
+    return out
+
+
+def rbac(home, policy_path, policy_sha256, name=DEFAULT_NAME, sh=None, now=None, lab_cls=LocalLab):
+    """Prepare the connector executor's least-privilege RBAC on the ODYS-owned local cluster from an ADOPTED remediation policy
+    (connector.policy: the existing generator and `auth can-i` list). Only the ledger-verified local cluster (MANAGED: ledger UID
+    = live kube-system UID, loopback API server, exact kind-odys-local context through the local kubeconfig) under a valid
+    session; refused under STOP. The manifest is written once (0444) and applied idempotently; then every permission the policy
+    needs is checked present and a fixed set of others checked absent, as the executor identity. The connector stays OBSERVE
+    with its executor disabled: this grants nothing to anyone until an operator binds the executor under live authorization."""
+    from .connector import policy as pol
+    now = time.time() if now is None else now
+    _local_name(name)
+    p = home_paths(home)
+    if _stopped(home):
+        raise LocalRefused('the STOP latch %s exists: nothing is changed' % p['stop'])
+    if not policy_sha256:
+        raise LocalRefused('give the adopted policy\'s pinned sha256 (its content_sha256): an unpinned policy is never applied')
+    rec, problems = pol.load(policy_path, policy_sha256)
+    if problems:
+        raise LocalRefused('the policy does not bind: %s' % '; '.join(problems))
+    if not latest_session(home, name)[0]:
+        raise LocalRefused('no local cluster was created from %s (`odys local up` first)' % p['home'])
+    with Writer(home):
+        srec, _ = latest_session(home, name)
+        if not srec:
+            raise LocalRefused('no local cluster was created from %s (`odys local up` first)' % p['home'])
+        why = session_problems(srec, name, now)
+        if why:
+            raise LocalRefused('the local session is not valid: %s' % '; '.join(why))
+        lab = lab_cls(home, srec, sh=sh or LocalSh(p['kubeconfig']))
+        state, reason = lab.classify(lab.observe())
+        if state != 'MANAGED':
+            raise LocalRefused('RBAC refused (%s): %s' % (state, reason))
+        perms = pol.executor_permissions(rec)
+        nss = sorted(set(perms) | set(rec['body']['namespaces_allowed']))
+        reserved = [n for n in nss if n in RESERVED_NAMESPACES or n.startswith('kube-') or lab_env.EXPERIMENT_NS_RE.match(n)]
+        if reserved:
+            raise LocalRefused('the policy names a reserved namespace of the local cluster: %s' % ', '.join(reserved))
+        rc, out, _ = lab._k('get', 'namespaces', '-o', 'jsonpath={.items[*].metadata.name}', timeout_s=60)
+        present = set(out.split()) if rc == 0 else None
+        if present is None:
+            raise LocalRefused('the namespaces of the local cluster could not be listed')
+        absent = [n for n in sorted(perms) if n not in present]
+        if absent:
+            raise LocalRefused('namespace %s does not exist in the local cluster (it holds the workloads the policy names)' % ', '.join(absent))
+        manifest = pol.rbac_manifest(rec, RBAC_SA_NAMESPACE, RBAC_SA)
+        msha = hashlib.sha256(manifest.encode()).hexdigest()
+        os.makedirs(p['connector'], mode=0o700, exist_ok=True)
+        path = os.path.join(p['connector'], 'rbac-%s.yaml' % msha[:16])
+        if _sha256_of(path) != msha:
+            if os.path.lexists(path):
+                raise LocalRefused('%s exists with other content: not overwritten' % path)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444)
+            with os.fdopen(fd, 'w') as f:
+                f.write(manifest)
+        if RBAC_SA_NAMESPACE not in present:
+            lab._run_checked('RBAC_NAMESPACE', [lab.kubectl, '--context', lab.context, 'create', 'namespace', RBAC_SA_NAMESPACE], 60)
+        lab._run_checked('RBAC_APPLY', [lab.kubectl, '--context', lab.context, 'apply', '-f', path], 120,
+                         policy_sha256=rec['content_sha256'], manifest_sha256=msha)
+        who = 'system:serviceaccount:%s:%s' % (RBAC_SA_NAMESPACE, RBAC_SA)
+        checks = []
+        for expect, argvs in (('yes', pol.executor_can_i(rec)), ('no', _negative_checks(sorted(perms)))):
+            for argv in argvs:
+                rc, out, _ = lab._k(*(list(argv) + ['--as', who]), timeout_s=60)
+                checks.append({'argv': list(argv), 'expect': expect, 'result': 'yes' if out.strip() == 'yes' else 'no'})
+        bad = [c for c in checks if c['result'] != c['expect']]
+        status = 'NOT_VERIFIED' if bad else 'VERIFIED'
+        lab.ledger.event('RBAC_APPLIED' if not bad else 'RBAC_NOT_VERIFIED', policy_sha256=rec['content_sha256'],
+                         manifest_sha256=msha, checks=len(checks), failed=[' '.join(c['argv']) for c in bad])
+        return {'schema': SCHEMA + '.rbac', 'cluster': name, 'status': status, 'policy_sha256': rec['content_sha256'],
+                'manifest': path, 'manifest_sha256': msha, 'service_account': who, 'namespaces': sorted(perms), 'checks': checks,
+                'executor_enabled': False, 'mode': MODE}
+
+
 def _stopped(home):
     return os.path.lexists(home_paths(home)['stop'])
 
@@ -770,12 +889,14 @@ def status(home, name=DEFAULT_NAME, sh=None, now=None, lab_cls=LocalLab, system=
     out = {'schema': SCHEMA + '.status', 'home': p['home'], 'kubeconfig': p['kubeconfig'], 'mode': MODE, 'automatic_remediation': False,
            'stop_latch': _stopped(home), 'tools': tool_rows(system, which), 'world_need': WORLD_NEED,
            'cluster': {'name': name, 'context': 'kind-%s' % name, 'state': 'ABSENT', 'reason': 'no local cluster was created here'},
-           'session': None, 'limits': None}
+           'session': None, 'limits': None, 'world_fit': world_fit(DEFAULT_LIMITS)}
     rec, path = latest_session(home, name)
     if rec:
         why = session_problems(rec, name, now)
         out['session'] = {'path': path, 'issued_at': rec.get('issued_at'), 'expires_at': rec.get('expires_at'), 'valid': not why, 'problems': why}
         out['limits'] = rec.get('limits')
+        if isinstance(rec.get('limits'), dict):
+            out['world_fit'] = world_fit(rec['limits'])
         if all(t['ok'] for t in out['tools']) and isinstance(rec.get('limits'), dict) and NAME_RE.match(str((rec.get('cluster') or {}).get('name'))):
             lab = lab_cls(home, rec, sh=sh or LocalSh(p['kubeconfig']))
             o = lab.observe()
@@ -840,7 +961,12 @@ def run(home, scenarios, name=DEFAULT_NAME, now=None, seed=None, reuse_seed=Fals
         raise LocalRefused('--reuse-seed repeats a seed you name: give it with --seed', 64)
     p = home_paths(home)
     rec, _ = latest_session(home, name)
-    out = {'schema': SCHEMA + '.run', 'requested': list(scenarios), 'executed': 0, 'execution': 'NONE: plan only, no episode was executed',
+    caps = rec['limits'] if rec and isinstance(rec.get('limits'), dict) else DEFAULT_LIMITS
+    fit = dict(world_fit(caps), limits_of='the local session' if caps is not DEFAULT_LIMITS else 'the defaults of `odys local up`')
+    if fit['fits']:                    # the caps hold the smallest world: WORLD_SIZE no longer stands in the way
+        for r in rows:
+            r['blockers'] = [b for b in r['blockers'] if b != 'WORLD_SIZE']
+    out = {'schema': SCHEMA + '.run', 'world_fit': fit, 'requested': list(scenarios), 'executed': 0, 'execution': 'NONE: plan only, no episode was executed',
            'scenarios': rows,
            'blockers': {b: BLOCKERS[b] for b in sorted({b for r in rows for b in r['blockers']})},
            'mode': MODE, 'automatic_remediation': False, 'world_need': WORLD_NEED, 'plan': None,
