@@ -667,7 +667,7 @@ class Engine:
         if not add('EPISODE_NAMESPACE', ns == 'arena-' + episode, 'namespace %s is not the episode %s namespace arena-%s'
                    % (ns, episode, episode), 'REJECT'):
             return checks, None
-        evidence = set(rule['required_evidence'])
+        evidence = set(rule['required_evidence']) | pol.EVIDENCE_FLOOR[kind]   # the floors hold even if a loader is bypassed
         used = len(self._episode_actions(episode))
         add('ONE_ACTION_PER_EPISODE', used < g['max_actions_per_episode'], 'episode %s already used %d of %d action(s)'
             % (episode, used, g['max_actions_per_episode']), 'BLOCK')

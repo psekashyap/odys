@@ -35,6 +35,14 @@ TIERS = ('LOW', 'HIGH')
 APPROVAL_FLOOR = ('rollback', 'terminate_db_connections', 'load_shed')   # destructive: never automatic without an approval
 APPROVE_HIGH = ('manual', 'auto')
 EVIDENCE = ('effect_observed', 'namespace_owned', 'no_rollout_in_progress', 'capacity_headroom')
+# The evidence each action needs at the least (the committed policy): the fault's effect observed, the world namespace owned, no
+# rollout in progress for an action on a workload, and the capacity headroom (the resource guard) before scaling up. A policy may
+# ask for more evidence, never less.
+_CLUSTER = ('effect_observed', 'namespace_owned')
+EVIDENCE_FLOOR = {'restart': frozenset(_CLUSTER + ('no_rollout_in_progress',)),
+                  'scale': frozenset(_CLUSTER + ('no_rollout_in_progress', 'capacity_headroom')),
+                  'rollback': frozenset(_CLUSTER + ('no_rollout_in_progress',)),
+                  'terminate_db_connections': frozenset(_CLUSTER), 'load_shed': frozenset(_CLUSTER), 'escalate': frozenset()}
 ENGINE_MODE = {local_env.REMEDIATION_MODE_AUTO: 'AUTO_RECOVER', local_env.REMEDIATION_MODE_OBSERVE: 'OBSERVE'}
 # An ODYS world namespace (= arena/internal/remediation worldNamespaceRe) and the ownership labels every generated world carries
 WORLD_NS_RE = re.compile(r'arena-[a-z0-9]([a-z0-9-]{0,55}[a-z0-9])?')
@@ -134,8 +142,8 @@ def _action_problems(name, a):
     ev = a.get('required_evidence')
     if not isinstance(ev, list) or not set(ev) <= set(EVIDENCE):
         p.append('required_evidence must be a list of %s' % list(EVIDENCE))
-    elif name != 'escalate' and not {'namespace_owned', 'effect_observed'} <= set(ev):
-        p.append('every cluster action requires effect_observed and namespace_owned evidence')
+    else:
+        p += ['%s requires %s evidence (a floor: %s)' % (name, x, TIGHTEN_ONLY) for x in sorted(EVIDENCE_FLOOR[name] - set(ev))]
     b = a.get('bounds')
     if 'bounds' in lim:
         p += [x.split('.', 1)[1] for x in _limit_problems(name + '.bounds', b, lim['bounds'])]

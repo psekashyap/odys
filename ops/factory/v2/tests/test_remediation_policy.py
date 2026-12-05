@@ -49,8 +49,36 @@ class PolicyFile(unittest.TestCase):
                 continue
             d = copy.deepcopy(doc)
             d['actions'][name]['required_evidence'] = [x for x in a['required_evidence'] if x != 'effect_observed']
-            self.assertTrue([x for x in pol.validate(d) if x.endswith('every cluster action requires effect_observed and '
-                                                                   'namespace_owned evidence')], name)
+            self.assertTrue([x for x in pol.validate(d) if 'effect_observed' in x and x.startswith('actions.%s:' % name)], name)
+
+    def test_every_evidence_check_is_a_floor_an_edit_cannot_remove(self):
+        # the effect observed, the namespace owned, no rollout in progress and the capacity headroom (the resource guard of
+        # scale) are floors: dropping any one of an action is refused; asking for more evidence is a tightening and allowed
+        doc = pol.load(pol.DEFAULT_PATH)
+        self.assertEqual({k: sorted(v) for k, v in pol.EVIDENCE_FLOOR.items()},
+                         {k: sorted(a['required_evidence']) for k, a in doc['actions'].items()})
+        self.assertIn('capacity_headroom', pol.EVIDENCE_FLOOR['scale'])
+        self.assertIn('no_rollout_in_progress', pol.EVIDENCE_FLOOR['restart'])
+        for name, floor in pol.EVIDENCE_FLOOR.items():
+            for ev in sorted(floor):
+                with self.subTest(action=name, dropped=ev):
+                    d = copy.deepcopy(doc)
+                    d['actions'][name]['required_evidence'] = [x for x in floor if x != ev]
+                    with self.assertRaises(pol.PolicyRefused) as cm:
+                        self._load(d)
+                    self.assertIn('%s requires %s evidence' % (name, ev), str(cm.exception))
+        d = copy.deepcopy(doc)
+        d['actions']['restart']['required_evidence'].append('capacity_headroom')
+        d['actions']['terminate_db_connections']['required_evidence'].append('no_rollout_in_progress')
+        self.assertEqual(pol.validate(d), [])
+
+    def _load(self, d):
+        with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
+            json.dump(d, f)
+        try:
+            return pol.load(f.name)
+        finally:
+            os.unlink(f.name)
 
     def test_limits_are_bounded_and_unknown_keys_refused(self):
         doc = pol.load(pol.DEFAULT_PATH)
