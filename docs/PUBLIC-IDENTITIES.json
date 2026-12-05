@@ -162,7 +162,7 @@
    "classes": [
     "substitution"
    ],
-   "sha256": "11aa9f68f7cc59c02909018ab0e0137ac01b9982207b45b1606090bb4ac78e27"
+   "sha256": "a4b07958567031275175f9a29a630f9b3a04821a9f0e7bc0219ca896eab98361"
   },
   "apps/odys-mission-control/cmd/odys-eval-server/odys_test.go": {
    "classes": [
@@ -607,7 +607,7 @@
    "classes": [
     "substitution"
    ],
-   "sha256": "2f4e19919748995915730ff574484742b48da65881496c671918244edb93389f"
+   "sha256": "e838ea8d46bada079faa1e5e923167abe4fd56cad56cba0fdb4174c31ff457ee"
   },
   "apps/odys-mission-control/internal/evalplane/evalrecords.go": {
    "classes": [

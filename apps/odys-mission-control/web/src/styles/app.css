@@ -577,6 +577,8 @@ a { color: var(--accent); }
   .world-canvas { min-height: 380px; }
   .topo-toolbar .chips { display: none; }
   .legend-note { display: none; }
+  .topo-zoom { max-width: calc(100% - 24px); }
+  .zoom-mode { display: none; }
   .fault-banner { left: 12px; right: auto; top: auto; bottom: 36px; }
   .plane-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .inspector { top: auto; bottom: 0; left: 0; right: 0; width: 100%; height: 62vh; border-radius: 16px 16px 0 0; transform: translateY(105%); }
