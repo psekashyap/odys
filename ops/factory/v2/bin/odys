@@ -1,5 +1,0 @@
-#!/bin/sh
-# ODYS Factory launcher: `odys factory run --family F01`, `odys factory campaign --suite safe`, `odys factory check`.
-# Install: ln -s "$PWD/ops/factory/v2/bin/odys" ~/.local/bin/odys   (from the repository root)
-here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
-exec python3 -I -B "$here/../cli.py" "$@"
