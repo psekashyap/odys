@@ -268,5 +268,56 @@ class DecisionSequence(unittest.TestCase):
         self.assertTrue(any('both used and rejected' in x for x in oc.problems(oc.seal(d))))
 
 
+class TestExplanationBundle(unittest.TestCase):
+    """explanation.bundle: optional in the schema, checked across fields when present."""
+
+    def mutate(self, f):
+        d = copy.deepcopy(load('decision.json'))
+        d.pop('seal')
+        f(d)
+        return oc.problems(oc.seal(d))
+
+    def test_example_is_valid_and_a_decision_without_bundle_still_is(self):
+        self.assertEqual(oc.problems(load('decision.json')), [])
+        self.assertEqual(self.mutate(lambda d: d['explanation'].pop('bundle')), [])
+
+    def test_unknown_evidence(self):
+        p = self.mutate(lambda d: d['explanation']['bundle']['deploy_risk'].update(evidence_ids=['ev-9', 'ev-10']))
+        self.assertIn('explanation.bundle cites unknown evidence: ev-10, ev-9', p)
+
+    def test_confidence_arithmetic(self):
+        self.assertIn('explanation.bundle.confidence.value is not confidence.value',
+                      self.mutate(lambda d: d['confidence'].update(value=0.5)))
+
+        def no_reason(d):
+            d['explanation']['bundle']['confidence']['evidence_only_reason'] = None
+        self.assertTrue(any(x.startswith('explanation.bundle.confidence: EVIDENCE_ONLY') for x in self.mutate(no_reason)))
+
+        def fused(d, value):
+            c = d['explanation']['bundle']['confidence']
+            c.update(basis='EVIDENCE_AND_MODELS', model_part=1.0, model_weight=0.3, evidence_only_reason=None, value=value)
+            d['confidence']['value'] = value
+        self.assertEqual(self.mutate(lambda d: fused(d, 0.895)), [])
+        self.assertTrue(any(x.startswith('explanation.bundle.confidence: EVIDENCE_AND_MODELS')
+                            for x in self.mutate(lambda d: fused(d, 0.9))))
+
+    def test_contribution_of_an_unused_score(self):
+        p = self.mutate(lambda d: d['explanation']['bundle']['confidence']['contributions'][1].update(score_sha256='b' * 64))
+        self.assertIn('explanation.bundle.confidence: a contribution names a score the decision did not use', p)
+
+    def test_gates(self):
+        def dup(d):
+            d['explanation']['bundle']['gates'].append(copy.deepcopy(d['explanation']['bundle']['gates'][0]))
+        self.assertIn('explanation.bundle.gates: duplicate gate MODEL_HEALTH', self.mutate(dup))
+
+        def telemetry_fails(d):
+            d['explanation']['bundle']['gates'][1].update(result='FAIL', reason='STALE: no sample')
+        self.assertIn('SELECTED action a-rollback past failed gate(s): TELEMETRY_HEALTH', self.mutate(telemetry_fails))
+
+        def no_rollout(d):
+            d['explanation']['bundle']['gates'][2].update(result='NOT_APPLICABLE')
+        self.assertEqual(self.mutate(no_rollout), ['SELECTED rollback a-rollback needs the ROLLOUT gate PASS'])
+
+
 if __name__ == '__main__':
     unittest.main()

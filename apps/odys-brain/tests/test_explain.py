@@ -1,0 +1,306 @@
+"""Fused confidence, the model-health, telemetry-health and rollout gates, deploy risk and the explanation bundle.
+
+    python3 -I -B apps/odys-brain/tests/test_explain.py
+"""
+import copy
+import json
+import os
+import re
+import sys
+import unittest
+
+TESTS = os.path.dirname(os.path.abspath(__file__))
+APP = os.path.dirname(TESTS)
+REPO = os.path.dirname(os.path.dirname(APP))
+for p in (APP, TESTS):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+import synth  # noqa: E402
+from odys_brain import explain  # noqa: E402
+from odys_brain.common import contracts, sha256_bytes, ts  # noqa: E402
+from odys_brain.decide import decide, precheck  # noqa: E402
+from odys_brain.view import View  # noqa: E402
+
+EXAMPLES = os.path.join(REPO, 'contracts', 'examples')
+IMG_A, IMG_B = 'img-00000000000000aa', 'img-00000000000000bb'
+
+
+def _json(name):
+    with open(os.path.join(EXAMPLES, name)) as fh:
+        return json.load(fh)
+
+
+def view_of(raw):
+    b = synth.dumps(raw)
+    return View(json.loads(b), sha256_bytes(b))
+
+
+def rollout_event_at(raw):
+    return next(e['at'] for e in raw['kubernetes']['events'] if e['reason'] == 'ScalingReplicaSet')
+
+
+def score(view, stream, verdict, service='svc-002', status='SCORED'):
+    """A bound SYNTHETIC score record of `stream` for `service` with a fitted threshold (or NOT_SCOREABLE)."""
+    r = {k: v for k, v in copy.deepcopy(_json('score.scored-synthetic.json')).items() if k not in ('seal', 'parity_evidence')}
+    r['score_id'] = 'sc-test-%s-%s' % (stream.lower(), service)
+    r['stream'] = dict(r['stream'], stream_id=stream, kind='RULES', frozen_candidate_id='SYNTHETIC-TEST')
+    r['threshold'] = {'defined': True, 'source': 'synthetic test threshold', 'value': 0.3}
+    if status == 'SCORED':
+        r['score'] = 0.42 if verdict == 'ANOMALOUS' else 0.1
+        r['verdict'] = verdict
+    else:
+        r.update(status='NOT_SCOREABLE', score=None, verdict=None,
+                 contributions={'supported': False, 'method': None, 'values': []},
+                 not_scoreable=_json('score.not-scoreable.json')['not_scoreable'])
+    r['binding'] = {'brainview_sha256': view.sha, 'episode_ref': 'brainview-%s' % view.sha[:16],
+                    'subject': {'kind': 'SERVICE', 'id': service},
+                    'window': {'from': synth.iso(view.t0 + 420), 'to': synth.iso(view.t0 + 435)},
+                    'observed_through': synth.iso(view.t0 + 435)}
+    rec = contracts.seal(r)
+    assert contracts.problems(rec) == [], contracts.problems(rec)
+    return rec
+
+
+def run(view, scores=(), at='+450'):
+    d, t, _ = decide(view, {}, at=at, data_state='SYNTHETIC', scores=scores)
+    assert contracts.problems(d) == [] and contracts.decision_trace_problems(d, t) == [], contracts.problems(d)
+    return d
+
+
+def gate(d, name):
+    return next(g for g in d['explanation']['bundle']['gates'] if g['gate'] == name)
+
+
+def leader_posterior(d):
+    return next(h['posterior'] for h in d['hypotheses'] if h['status'] == 'LEADING')
+
+
+def selected(d):
+    return [a for a in d['candidate_actions'] if a['status'] == 'SELECTED']
+
+
+class TestFusedConfidence(unittest.TestCase):
+    def setUp(self):
+        self.view = view_of(synth.build('deploy'))
+        self.base = run(self.view)
+
+    def test_without_scores_the_confidence_is_the_evidence_and_says_why(self):
+        c = self.base['explanation']['bundle']['confidence']
+        self.assertEqual((c['basis'], c['model_part'], c['model_weight']), ('EVIDENCE_ONLY', None, 0.0))
+        self.assertEqual(c['value'], self.base['confidence']['value'])
+        self.assertEqual(c['value'], leader_posterior(self.base))
+        self.assertIn('no M1/M3/M4 score record', c['evidence_only_reason'])
+        self.assertEqual(c['contributions'][0]['source'], 'EVIDENCE')
+        self.assertEqual(c['rule'], explain.CONFIDENCE_RULE)
+
+    def test_every_model_abstaining_leaves_evidence_only(self):
+        d = run(self.view, [score(self.view, s, None, status='NOT_SCOREABLE') for s in ('M1', 'M3')])
+        b = d['explanation']['bundle']
+        self.assertEqual(b['confidence']['basis'], 'EVIDENCE_ONLY')
+        self.assertIn('every model abstained', b['confidence']['evidence_only_reason'])
+        self.assertEqual((b['model_health']['status'], b['model_health']['abstaining']), ('NO_MODEL_EVIDENCE', 2))
+        self.assertEqual(gate(d, 'MODEL_HEALTH')['result'], 'NOT_APPLICABLE')
+        self.assertEqual(d['confidence']['value'], self.base['confidence']['value'])
+
+    def test_two_agreeing_healthy_models_are_fused(self):
+        d = run(self.view, [score(self.view, 'M1', 'ANOMALOUS'), score(self.view, 'M3', 'ANOMALOUS')])
+        c = d['explanation']['bundle']['confidence']
+        p = leader_posterior(d)
+        self.assertEqual(p, leader_posterior(self.base))          # scores never move a posterior
+        self.assertEqual(c['basis'], 'EVIDENCE_AND_MODELS')
+        self.assertEqual(c['model_part'], 1.0)
+        self.assertAlmostEqual(d['confidence']['value'], 0.7 * p + 0.3, places=6)
+        counted = [x for x in c['contributions'] if x['source'] != 'EVIDENCE']
+        self.assertEqual(sorted((x['source'], x['counted'], x['weight']) for x in counted),
+                         [('M1', True, 0.15), ('M3', True, 0.15)])
+        self.assertTrue(all(x['score_sha256'] in d['inputs']['score_sha256s'] for x in counted))
+        self.assertEqual(gate(d, 'MODEL_HEALTH')['result'], 'PASS')
+        self.assertEqual(d['confidence']['evidence_grade'], self.base['confidence']['evidence_grade'])
+        self.assertEqual(d['outcome']['kind'], 'RECOMMEND')
+
+    def test_one_healthy_model_is_advisory(self):
+        d = run(self.view, [score(self.view, 'M4', 'ANOMALOUS')])
+        b = d['explanation']['bundle']
+        self.assertEqual((b['model_health']['status'], b['confidence']['basis']), ('ADVISORY', 'EVIDENCE_ONLY'))
+        self.assertIn('advisory', b['confidence']['evidence_only_reason'])
+        self.assertEqual(gate(d, 'MODEL_HEALTH')['result'], 'ADVISORY')
+        self.assertEqual(d['confidence']['value'], self.base['confidence']['value'])
+        self.assertFalse(next(x for x in b['confidence']['contributions'] if x['source'] == 'M4')['counted'])
+
+    def test_only_m1_m3_m4_contribute_and_other_subjects_do_not_count(self):
+        d = run(self.view, [score(self.view, 'M2', 'ANOMALOUS'), score(self.view, 'M1', 'ANOMALOUS', service='svc-001'),
+                            score(self.view, 'M3', 'ANOMALOUS', service='svc-001')])
+        c = d['explanation']['bundle']['confidence']
+        self.assertEqual(sorted(x['source'] for x in c['contributions']), ['EVIDENCE', 'M1', 'M3'])
+        self.assertEqual(c['basis'], 'EVIDENCE_ONLY')
+        self.assertTrue(all('not the leading service' in x['reason'] for x in c['contributions'][1:]))
+
+    def test_two_models_contradicting_the_leader_make_a_remediation_not_actionable(self):
+        d = run(self.view, [score(self.view, 'M1', 'NOT_ANOMALOUS'), score(self.view, 'M4', 'NOT_ANOMALOUS')])
+        self.assertEqual(gate(d, 'MODEL_HEALTH')['result'], 'FAIL')
+        self.assertEqual(d['outcome']['kind'], 'REFUSE')
+        self.assertIn('model-health gate failed', d['outcome']['refusal_reason'])
+        self.assertLess(d['confidence']['value'], self.base['confidence']['value'])
+        self.assertEqual(selected(d), [])
+
+
+class TestTelemetryGate(unittest.TestCase):
+    def freshness_view(self, stale_last):
+        raw = synth.build('deploy')
+        cut = ts(raw['window']['start']) + 450
+        inst = sorted({s['at'] for m in raw['metrics'] if m.get('service') == 'svc-002' for s in m['samples']})
+        for svc in ('svc-000', 'svc-001', 'svc-002'):
+            smp, prev = [], None
+            for a in inst:
+                v = ts(a)
+                if svc == 'svc-002' and stale_last and v <= cut and v > cut - 15:
+                    v = prev         # the scrape time stops advancing: STALE
+                smp.append({'at': a, 'value': v})
+                prev = v
+            raw['metrics'].append({'name': 'scrape_timestamp_seconds', 'service': svc, 'samples': smp})
+        return view_of(raw)
+
+    def test_fresh_telemetry_passes(self):
+        d = run(self.freshness_view(False))
+        self.assertEqual(gate(d, 'TELEMETRY_HEALTH')['result'], 'PASS')
+        self.assertEqual(d['outcome']['kind'], 'RECOMMEND')
+
+    def test_degraded_telemetry_is_not_actionable_and_says_why(self):
+        d = run(self.freshness_view(True))
+        g = gate(d, 'TELEMETRY_HEALTH')
+        self.assertEqual(g['result'], 'FAIL')
+        self.assertTrue(g['reason'].startswith('DEGRADED'), g['reason'])
+        self.assertTrue(g['evidence_ids'])
+        self.assertEqual(d['outcome']['kind'], 'REFUSE')
+        self.assertIn('telemetry-health gate failed', d['outcome']['refusal_reason'])
+        self.assertEqual(d['policy']['result'], 'REFUSED')
+
+    def test_stale_and_missing_telemetry(self):
+        view = view_of(synth.build('deploy'))
+        g = explain.telemetry_gate(view, view.t_end + 120, 'svc-002', (), _Ev(view.sha))
+        self.assertEqual(g['result'], 'FAIL')
+        self.assertTrue(g['reason'].startswith('STALE'))
+        g = explain.telemetry_gate(view, view.t_end, 'svc-404', (), _Ev(view.sha))
+        self.assertTrue(g['reason'].startswith('MISSING'))
+        self.assertEqual(explain.telemetry_gate(view, view.t_end, None, (), _Ev(view.sha))['result'], 'NOT_APPLICABLE')
+
+    def test_escalation_is_never_blocked_by_a_gate(self):
+        fail = [{'gate': 'TELEMETRY_HEALTH', 'result': 'FAIL', 'reason': 'STALE: x', 'evidence_ids': []}]
+        esc = {'kind': 'escalate', 'target': 'workload/x', 'blast_radius': {'services': 0, 'pods': 0}, 'reversible': True}
+        self.assertEqual(precheck(esc, 'OBSERVE', 'MODERATE', True, fail)[0], 'ALLOWED')
+        rst = {'kind': 'restart', 'target': 'deployment/svc-001', 'blast_radius': {'services': 1, 'pods': 1}, 'reversible': True}
+        res, why = precheck(rst, 'OBSERVE', 'STRONG', True, fail)
+        self.assertEqual(res, 'REFUSED')
+        self.assertIn('the telemetry-health gate failed: STALE: x', why)
+
+
+class _Ev:
+    def __init__(self, sha):
+        self.view_sha, self.items = sha, []
+
+    def add(self, kind, ptr, summary, source=None):
+        self.items.append({'evidence_id': 'ev-%03d' % (len(self.items) + 1), 'kind': kind, 'json_pointer': ptr,
+                           'summary': summary, 'source_sha256': source or self.view_sha})
+        return self.items[-1]['evidence_id']
+
+
+class TestDeployRisk(unittest.TestCase):
+    def with_rollouts(self, rollouts):
+        raw = synth.build('deploy')
+        raw['kubernetes']['rollouts'] = rollouts
+        return raw
+
+    def test_a_new_image_right_before_onset_is_high_risk_and_passes_the_rollout_gate(self):
+        raw = synth.build('deploy')
+        at = rollout_event_at(raw)
+        raw['kubernetes']['rollouts'] = [{'workload': 'svc-002', 'revision': 2, 'image_id': IMG_A, 'start': at,
+                                          'end': synth.iso(ts(at) + 10)}]
+        d = run(view_of(raw))
+        r = d['explanation']['bundle']['deploy_risk']
+        self.assertEqual((r['level'], r['basis'], r['image_change'], r['image_id'], r['revision']),
+                         ('HIGH', 'ROLLOUTS', 'NEW_IMAGE', IMG_A, 2))
+        self.assertGreaterEqual(r['seconds_before_onset'], -explain.BUCKET_S)   # within one bucket of the detected onset
+        ev = {e['evidence_id']: e for e in d['evidence']}
+        self.assertEqual(ev[r['evidence_ids'][0]]['json_pointer'], '/kubernetes/rollouts/0')
+        self.assertEqual(gate(d, 'ROLLOUT')['result'], 'PASS')
+        self.assertEqual([a['kind'] for a in selected(d)], ['rollback'])
+
+    def test_events_without_a_rollout_list_are_medium_risk(self):
+        d = run(view_of(synth.build('deploy')))
+        r = d['explanation']['bundle']['deploy_risk']
+        self.assertEqual((r['level'], r['basis'], r['image_change'], r['image_id']), ('MEDIUM', 'EVENTS', 'UNIDENTIFIED', None))
+
+    def test_a_rollback_without_rollout_evidence_is_downgraded_to_an_escalation(self):
+        d = run(view_of(self.with_rollouts([])))       # the view lists rollouts and holds none for svc-002
+        r = d['explanation']['bundle']['deploy_risk']
+        self.assertEqual((r['level'], r['basis']), ('NONE', 'ROLLOUTS'))
+        g = gate(d, 'ROLLOUT')
+        self.assertEqual(g['result'], 'FAIL')
+        self.assertIn('needs rollout evidence', g['reason'])
+        self.assertEqual([a['kind'] for a in selected(d)], ['escalate'])
+        rb = next(a for a in d['candidate_actions'] if a['kind'] == 'rollback')
+        self.assertEqual(rb['status'], 'REJECTED')
+        self.assertTrue(rb['rejection_reason'].startswith('rollout gate:'))
+        self.assertEqual(d['explanation']['bundle']['expected_effect']['kind'], 'escalate')
+
+    def test_restoring_an_earlier_image_is_low_risk(self):
+        raw = synth.build('deploy')
+        at = ts(rollout_event_at(raw))
+        raw['kubernetes']['rollouts'] = [
+            {'workload': 'svc-002', 'revision': 2, 'image_id': IMG_A, 'start': synth.iso(ts(raw['window']['start']) + 1)},
+            {'workload': 'svc-002', 'revision': 3, 'image_id': IMG_B, 'start': synth.iso(ts(raw['window']['start']) + 2)},
+            {'workload': 'svc-002', 'revision': 4, 'image_id': IMG_A, 'start': synth.iso(at)}]
+        d = run(view_of(raw))
+        r = d['explanation']['bundle']['deploy_risk']
+        self.assertEqual((r['image_change'], r['revision']), ('EARLIER_IMAGE', 4))
+        self.assertEqual(r['level'], 'LOW')
+        self.assertEqual(gate(d, 'ROLLOUT')['result'], 'FAIL')
+
+    def test_a_rollout_after_the_cutoff_is_invisible(self):
+        raw = synth.build('deploy')
+        start = ts(raw['window']['start'])
+        raw['kubernetes']['rollouts'] = [{'workload': 'svc-002', 'revision': 2, 'image_id': IMG_A,
+                                          'start': synth.iso(start + 100), 'end': synth.iso(start + 500)},
+                                         {'workload': 'svc-002', 'revision': 3, 'image_id': IMG_B,
+                                          'start': synth.iso(start + 460)}]
+        view = view_of(raw)
+        cut = view.prefix(start + 450).raw['kubernetes']['rollouts']
+        self.assertNotIn('end', cut[0])                  # still rolling out at the cutoff
+        self.assertIsNone(cut[1])
+        self.assertEqual([r['revision'] for _, _, r in view.prefix(start + 450).rollouts_until(start + 450)], [2])
+
+    def test_only_opaque_image_ids_reach_the_decision(self):
+        raw = synth.build('deploy')
+        raw['kubernetes']['rollouts'] = [{'workload': 'svc-002', 'revision': 2, 'image_id': IMG_A,
+                                          'start': rollout_event_at(raw)}]
+        text = json.dumps(run(view_of(raw)))
+        self.assertEqual(set(re.findall(r'img-[0-9a-f]+', text)), {IMG_A})
+        self.assertNotRegex(text, r'sha256:|@sha|"image"')
+
+
+class TestBundle(unittest.TestCase):
+    def test_every_decision_carries_a_complete_bundle(self):
+        for sc, at in (('deploy', '+450'), ('db', '+450'), ('crash', '+450'), ('healthy', None)):
+            d = run(view_of(synth.build(sc)), at=at)
+            b = d['explanation']['bundle']
+            self.assertEqual([g['gate'] for g in b['gates']], ['MODEL_HEALTH', 'TELEMETRY_HEALTH', 'ROLLOUT'], sc)
+            self.assertEqual(b['evidence_window']['to'], d['data_cutoff'], sc)
+            self.assertEqual(b['evaluation_window']['from'], d['data_cutoff'], sc)
+            sel = selected(d)
+            self.assertEqual(b['expected_effect']['action_id'], sel[0]['action_id'] if sel else None, sc)
+        d = run(view_of(synth.build('deploy')))
+        top = d['explanation']['bundle']['top_signals']
+        self.assertTrue(top and all(s['source'] == 'TELEMETRY' and s['weight'] > 1 for s in top))
+        self.assertIn('HTTP 5xx ratio svc-002', d['explanation']['bundle']['expected_effect']['signals'])
+
+    def test_counted_models_appear_in_the_top_signals_with_their_features(self):
+        view = view_of(synth.build('deploy'))
+        d = run(view, [score(view, 'M1', 'ANOMALOUS'), score(view, 'M3', 'ANOMALOUS')])
+        models = [s for s in d['explanation']['bundle']['top_signals'] if s['source'] == 'MODEL']
+        self.assertEqual(sorted(s['stream_id'] for s in models), ['M1', 'M3'])
+        self.assertEqual(models[0]['features'], [{'feature': 'http_latency_mean_s', 'contribution': 0.42}])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -327,7 +327,57 @@ def decision_rules(d):
     if ts_epoch(d['decided_at']) < ts_epoch(d['incident']['opened_at']):
         p.append('decided_at is before incident.opened_at')
     p += _decision_rev2_rules(d, selected)
+    p += _bundle_rules(d, selected)
     return p + _seal_problems(d)
+
+
+def _bundle_rules(d, selected):
+    """Cross-field rules of explanation.bundle (revision 2, optional): evidence links, the confidence arithmetic, the
+    scores it names, one record per gate, and no SELECTED remediation past a failed gate."""
+    b = d['explanation'].get('bundle')
+    if b is None:
+        return []
+    p = []
+    evs = set(_ids(d['evidence'], 'evidence_id'))
+    cited = [e for x in b['top_signals'] for e in x['evidence_ids']] + [e for g in b['gates'] for e in g['evidence_ids']]
+    missing = sorted(set(cited + list(b['deploy_risk']['evidence_ids'])) - evs)
+    if missing:
+        p.append('explanation.bundle cites unknown evidence: %s' % ', '.join(missing))
+    c = b['confidence']
+    if abs(c['value'] - d['confidence']['value']) > 1e-9:
+        p.append('explanation.bundle.confidence.value is not confidence.value')
+    if c['basis'] == 'EVIDENCE_ONLY':
+        if c['model_part'] is not None or not c['evidence_only_reason'] or abs(c['value'] - c['evidence_part']) > 1e-6:
+            p.append('explanation.bundle.confidence: EVIDENCE_ONLY needs model_part null, an evidence_only_reason and '
+                     'value = evidence_part')
+    elif c['model_part'] is None or c['evidence_only_reason'] is not None or abs(
+            c['value'] - ((1 - c['model_weight']) * c['evidence_part'] + c['model_weight'] * c['model_part'])) > 1e-6:
+        p.append('explanation.bundle.confidence: EVIDENCE_AND_MODELS needs model_part, no evidence_only_reason and '
+                 'value = (1 - model_weight) x evidence_part + model_weight x model_part')
+    used = set(d['inputs']['score_sha256s'])
+    if any(x['score_sha256'] is not None and x['score_sha256'] not in used for x in c['contributions']):
+        p.append('explanation.bundle.confidence: a contribution names a score the decision did not use')
+    gates = [g['gate'] for g in b['gates']]
+    if _dupes(gates):
+        p.append('explanation.bundle.gates: duplicate gate %s' % ', '.join(_dupes(gates)))
+    failed = sorted(g['gate'] for g in b['gates'] if g['result'] == 'FAIL')
+    for a in selected:
+        if a['kind'] != 'escalate' and failed:
+            p.append('SELECTED action %s past failed gate(s): %s' % (a['action_id'], ', '.join(failed)))
+        if a['kind'] == 'rollback' and not any(g['gate'] == 'ROLLOUT' and g['result'] == 'PASS' for g in b['gates']):
+            p.append('SELECTED rollback %s needs the ROLLOUT gate PASS' % a['action_id'])
+    return p
+
+
+def top_contributions(rec, n=3):
+    """The n largest-magnitude feature contributions of a SCORED record ([] when it supports none)."""
+    c = rec.get('contributions') or {}
+    if rec.get('status') != 'SCORED' or not c.get('supported'):
+        return []
+    vals = [v for v in c.get('values') or [] if isinstance(v.get('contribution'), (int, float))
+            and math.isfinite(v['contribution']) and isinstance(v.get('feature'), str)]
+    vals.sort(key=lambda v: (-abs(v['contribution']), v['feature']))
+    return [{'feature': v['feature'], 'contribution': v['contribution']} for v in vals[:n]]
 
 
 def action_key(incident_id, kind, target):

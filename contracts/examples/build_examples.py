@@ -157,6 +157,47 @@ def trace():
     return oc.seal(t)
 
 
+def explanation_bundle(sc):
+    """The SYNTHETIC explanation bundle of the example decision (its one score, M1, abstains: evidence-only confidence)."""
+    abstained = 'abstained: NOT_SCOREABLE (%s)' % sc['not_scoreable']['reason']
+    rollout = ('a rollout shortly before the onset; its image is not identified: rollout of svc-001 to revision 7 to an '
+               'unidentified image at 2026-11-14T10:10:44.000Z, 16 s before the onset')
+    return {
+        'evidence_window': {'from': '2026-11-14T10:00:00Z', 'onset': '2026-11-14T10:11:00Z', 'to': '2026-11-14T10:11:45Z'},
+        'top_signals': [
+            {'label': 'a rollout of svc-001 started within 180s before onset or after it', 'source': 'TELEMETRY', 'weight': 6.0,
+             'evidence_ids': ['ev-2'], 'stream_id': None, 'features': []},
+            {'label': 'own regression (errors x22 relative to baseline), as a bad rollout would cause', 'source': 'TELEMETRY',
+             'weight': 4.0, 'evidence_ids': ['ev-1'], 'stream_id': None, 'features': []}],
+        'confidence': {
+            'rule': ('confidence = evidence posterior when fewer than two healthy M1/M3/M4 models agree on the leading service; '
+                     'else 0.7 x evidence posterior + 0.3 x the share of healthy models scoring it ANOMALOUS'),
+            'value': 0.85, 'basis': 'EVIDENCE_ONLY', 'evidence_part': 0.85, 'model_part': None, 'model_weight': 0.0,
+            'evidence_only_reason': 'every model abstained (1 M1/M3/M4 records)',
+            'contributions': [
+                {'source': 'EVIDENCE', 'score_sha256': None, 'verdict': None, 'counted': True, 'weight': 1.0,
+                 'reason': 'posterior of the leading hypothesis from Brain-safe telemetry'},
+                {'source': 'M1', 'score_sha256': sc['seal']['content_sha256'], 'verdict': None, 'counted': False, 'weight': 0.0,
+                 'reason': abstained}]},
+        'model_health': {'status': 'NO_MODEL_EVIDENCE', 'healthy': 0, 'abstaining': 1, 'agreeing': 0,
+                         'reason': 'every model abstained (1 M1/M3/M4 records)'},
+        'gates': [
+            {'gate': 'MODEL_HEALTH', 'result': 'NOT_APPLICABLE', 'reason': 'every model abstained (1 M1/M3/M4 records)',
+             'evidence_ids': []},
+            {'gate': 'TELEMETRY_HEALTH', 'result': 'PASS', 'reason': 'the newest metric sample of svc-001 is 15 s before the cutoff',
+             'evidence_ids': ['ev-1']},
+            {'gate': 'ROLLOUT', 'result': 'PASS', 'reason': 'deploy risk MEDIUM: ' + rollout, 'evidence_ids': ['ev-2']}],
+        'deploy_risk': {'level': 'MEDIUM', 'score': 0.6, 'basis': 'EVENTS', 'workload': 'svc-001', 'revision': 7, 'image_id': None,
+                        'image_change': 'UNIDENTIFIED', 'rollout_at': '2026-11-14T10:10:44Z', 'seconds_before_onset': 16.0,
+                        'reason': rollout, 'evidence_ids': ['ev-2']},
+        'expected_effect': {'action_id': 'a-rollback', 'kind': 'rollback', 'signals': ['HTTP 5xx ratio svc-001'],
+                            'effect': 'rollback deployment/svc-001 addresses BAD_DEPLOY at svc-001; expected: HTTP 5xx ratio '
+                                      'svc-001 back inside the baseline band'},
+        'evaluation_window': {'from': '2026-11-14T10:11:45Z', 'to': '2026-11-14T10:17:45Z',
+                              'rule': 'the expected effect holds when no monitored signal is outside its baseline band at two '
+                                      'consecutive reassessment cutoffs (every 30 s) within 360 s of the cutoff'}}
+
+
 def decision(fr, sc, tr):
     d = {'schema': 'odys.decision.v2', 'decision_id': 'dec-example-0001', 'data_state': 'SYNTHETIC', 'mode': 'SHADOW',
          'brain': {'name': 'example-brain', 'version': '0', 'source_git_sha': GIT_SHA},
@@ -186,7 +227,8 @@ def decision(fr, sc, tr):
          'policy': {'policy_id': 'example-policy', 'policy_sha256': POLICY_SHA, 'result': 'ALLOWED', 'reasons': []},
          'explanation': {'summary': 'svc-001 errors began with its rollout and stay local to it; recommend rollback (SHADOW, not executed)',
                          'claims': [{'claim': 'errors began when the new ReplicaSet started', 'evidence_ids': ['ev-1', 'ev-2']},
-                                    {'claim': 'the datastore is not involved', 'evidence_ids': ['ev-4']}]},
+                                    {'claim': 'the datastore is not involved', 'evidence_ids': ['ev-4']}],
+                         'bundle': explanation_bundle(sc)},
          'decided_at': '2026-11-14T10:11:55Z'}
     return oc.seal(d)
 
