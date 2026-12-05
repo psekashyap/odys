@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 
 from v2 import baseline_observer as bo, common, decision_eval as de, governance as gv  # noqa: E402
+from v2.connector import engine as eng  # noqa: E402
 import test_v2_governance_sequence as tgs  # noqa: E402
 
 oc = gv.oc
@@ -583,6 +584,21 @@ class Sequence(Base):
         self.assertEqual(self.chain(tt=copy.deepcopy(tt), mode='prospective', data_state='LIVE', name='nr')['blinding_reasons'],
                          ['NOT_REQUESTED'])
 
+    def test_blinding_needs_every_decision_sealed_before_truth(self):
+        tt = truth()
+        tt['journal'] = [{'fault_id': 'F-BAD-DEPLOY', 'applied_at': APPLIED, 'deadline': '2026-11-14T10:14:00.5Z'}]
+        real = de.ledger_gate
+
+        def early(work, it, now):
+            access = real(work, it, now)
+            return dict(access, at_ts=it['sealed_at_ts'] - 1)       # an access the seal does not precede
+        de.ledger_gate = early
+        try:
+            rec = self.chain(tt=tt, blind=True, mode='prospective', data_state='LIVE')
+        finally:
+            de.ledger_gate = real
+        self.assertEqual((rec['blinding'], rec['blinding_reasons']), ('NON_BLIND', ['TRUTH_READ_BEFORE_SEAL']))
+
     def test_side_channel_label(self):
         j = [{'deadline': '2026-11-14T10:14:00.123456789Z'}]
         v = {'window': {'start': '2026-11-14T10:02:00.123456789Z', 'end': '2026-11-14T10:14:00.123456789Z'}}
@@ -995,7 +1011,7 @@ class Scorecards(Base):
     """evaluate_episode on a run directory laid out as the pipeline writes it:
     <root>/run/<ep>/{brain,governance-seq}, <root>/run/_governance/GOVERNANCE-LEDGER.jsonl, <root>/evidence/brain/<ep>.brainview.json."""
 
-    def layout(self, specs=(GOOD,), name='c', tt=None, govern=True, plant_view=None):
+    def layout(self, specs=(GOOD,), name='c', tt=None, govern=True, plant_view=None, ep='example-episode'):
         root = os.path.join(self.d, name)
         run = os.path.join(root, 'run')
         view = timed_view()
@@ -1003,16 +1019,53 @@ class Scorecards(Base):
             plant_view(view)
         vsha = view_sha(view)
         os.makedirs(os.path.join(root, 'evidence', 'brain'))
-        with open(os.path.join(root, 'evidence', 'brain', 'example-episode.brainview.json'), 'wb') as f:
+        with open(os.path.join(root, 'evidence', 'brain', ep + '.brainview.json'), 'wb') as f:
             f.write(bo.canonical_view_bytes(view))
-        seq = tgs.build_sequence(list(specs), view_sha=vsha)
-        epd = os.path.join(run, 'example-episode')
+        seq = tgs.build_sequence(list(specs), view_sha=vsha, episode=ep)
+        epd = os.path.join(run, ep)
         tgs.write_sequence_dir(os.path.join(epd, 'brain'), *seq)
         if govern:
             gv.govern_sequences(os.path.join(run, '_governance'), [{'sequence': seq[0], 'decisions': seq[1], 'traces': seq[2]}],
                                 write_root=run)
-        tr = sealed(tt or truth(), vsha)
-        return root, epd, (lambda ep: tr)
+        tr = sealed(tt or truth(episode=ep), vsha)
+        return root, epd, (lambda e: tr)
+
+    def planted_card(self, epd, where, **kw):
+        """A self-stamped PASS scorecard written by someone other than the evaluator."""
+        card = common.stamp(dict({'schema': de.SCORECARD_SCHEMA, 'episode_id': os.path.basename(epd), 'verdict': 'PASS', 'reasons': [],
+                                  'intake_sha256': None, 'detection': {'verdict': 'DETECTED_DURING_FAULT', 'detected': True},
+                                  'timings': {}, 'leakage': {'status': 'PASS'}}, **kw))
+        p = os.path.join(epd, where, de.SCORECARD) if where else os.path.join(epd, de.SCORECARD)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'w') as f:
+            json.dump(card, f)
+        return p
+
+    def executed_record(self, epd, decision_id, decision_sha, ledger_ref, status='MEASURED', where=None, name='EXECUTED-EVAL-0.json'):
+        rec = common.stamp({'schema': de.EXECUTED_SCHEMA, 'decision_id': decision_id, 'action': 'rollout_restart',
+                            'bindings': {'decision_sha256': decision_sha, 'verdict_ledger': ledger_ref, 'measurement_sha256': 'e' * 64},
+                            'compliance': {'verdict': 'EXECUTED_UNDER_GOVERNED_AUTHORITY'}, 'appropriateness': {'verdict': 'APPROPRIATE'},
+                            'outcome': {'status': status, 'outcome': 'RECOVERED' if status == 'MEASURED' else None,
+                                        'time_to_recovery_s': 42.0 if status == 'MEASURED' else None},
+                            'attribution': {'verdict': 'NOT_ESTABLISHED_NO_COUNTERFACTUAL'}})
+        d = os.path.join(epd, where or de.EXECUTED_DIR)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, name), 'w') as f:
+            json.dump(rec, f)
+        return rec
+
+    def governed_execution(self, epd, measured=True):
+        """Append the CONNECTOR (and OUTCOME) ledger entries of decision 0's verdict, as a governed execution would.
+        Returns (decision_id, decision_sha256, verdict ledger ref)."""
+        state = os.path.join(os.path.dirname(epd), '_governance')
+        v = [e for e in gv.verified_ledger(state) if e['kind'] == 'VERDICT'][0]
+        ref = {'seq': v['seq'], 'sha256': v['sha256']}
+        led = eng.AuditLog(os.path.join(state, gv.LEDGER))
+        led.append('CONNECTOR', T0 + 100, decision_id=v['decision_id'], verdict_ref=ref, connector={'final_outcome': 'EXECUTED'})
+        if measured:
+            led.append('OUTCOME', T0 + 200, decision_id=v['decision_id'], verdict_ref=ref,
+                       outcome={'measurement': {'sha256': 'e' * 64, 'outcome': 'RECOVERED'}})
+        return v['decision_id'], v['verdict']['decision_sha256'], ref
 
     def test_episode_scorecard(self):
         root, epd, loader = self.layout()
@@ -1038,19 +1091,75 @@ class Scorecards(Base):
         # a second call returns the written card and re-reads no truth
         self.assertEqual(de.evaluate_episode(epd, truth_loader=lambda ep: self.fail('truth read twice')), card)
 
-    def test_executed_actions_below_the_episode_are_listed(self):
+    def test_an_executed_action_bound_to_the_intake_and_the_ledger_is_listed(self):
         root, epd, loader = self.layout()
-        ex = common.stamp({'schema': de.EXECUTED_SCHEMA, 'decision_id': 'dec-seq-000', 'action': {'kind': 'rollback'},
-                           'compliance': {'verdict': 'COMPLIANT'}, 'appropriateness': {'verdict': 'APPROPRIATE'},
-                           'outcome': {'outcome': 'RECOVERED', 'time_to_recovery_s': 42.0}, 'attribution': {'verdict': 'ATTRIBUTED'}})
-        os.makedirs(os.path.join(epd, 'executed'))
-        with open(os.path.join(epd, 'executed', 'EXECUTED-EVAL-0.json'), 'w') as f:
-            json.dump(ex, f)
-        with open(os.path.join(epd, 'executed', 'EXECUTED-EVAL-1.json'), 'w') as f:
-            json.dump(dict(ex, outcome={'outcome': 'EDITED'}), f)               # stamp no longer verifies: ignored
+        dec, dsha, ref = self.governed_execution(epd)
+        self.executed_record(epd, dec, dsha, ref)
         card = de.evaluate_episode(epd, truth_loader=loader, clock=Clock(1_800_000_000))
         self.assertEqual([(e['path'], e['outcome'], e['time_to_recovery_s']) for e in card['remediation']['executed']],
-                         [('executed/EXECUTED-EVAL-0.json', 'RECOVERED', 42.0)])
+                         [('eval-seq/executed/EXECUTED-EVAL-0.json', 'RECOVERED', 42.0)])
+        self.assertEqual(card['remediation']['executed_refused'], [])
+
+    def test_a_planted_or_unbound_executed_record_is_never_credited(self):
+        root, epd, loader = self.layout()
+        dec, dsha, ref = self.governed_execution(epd, measured=False)
+        self.executed_record(epd, dec, dsha, ref, where='brain')                             # Brain-writable: never read
+        self.executed_record(epd, dec, dsha, ref, where='brain/d000')
+        self.executed_record(epd, dec, dsha, ref, name='EXECUTED-EVAL-1.json')               # MEASURED, no OUTCOME entry
+        self.executed_record(epd, 'dec-not-in-the-intake', dsha, ref, status='PENDING', name='EXECUTED-EVAL-2.json')
+        self.executed_record(epd, dec, 'f' * 64, ref, status='PENDING', name='EXECUTED-EVAL-3.json')
+        self.executed_record(epd, dec, dsha, {'seq': 999, 'sha256': 'a' * 64}, status='PENDING', name='EXECUTED-EVAL-4.json')
+        forged = self.executed_record(epd, dec, dsha, ref, status='PENDING', name='EXECUTED-EVAL-5.json')
+        with open(os.path.join(epd, de.EXECUTED_DIR, 'EXECUTED-EVAL-5.json'), 'w') as f:
+            json.dump(dict(forged, outcome={'status': 'MEASURED', 'outcome': 'RECOVERED'}), f)       # stamp no longer verifies
+        card = de.evaluate_episode(epd, truth_loader=loader, clock=Clock(1_800_000_000))
+        self.assertEqual(card['remediation']['executed'], [])
+        refused = {r['path']: r['reason'] for r in card['remediation']['executed_refused']}
+        self.assertEqual(sorted(refused), ['eval-seq/executed/EXECUTED-EVAL-%d.json' % i for i in (1, 2, 3, 4, 5)])
+        self.assertIn('OUTCOME', refused['eval-seq/executed/EXECUTED-EVAL-1.json'])
+        self.assertIn('intake', refused['eval-seq/executed/EXECUTED-EVAL-2.json'])
+        self.assertIn('decision', refused['eval-seq/executed/EXECUTED-EVAL-3.json'])
+        self.assertIn('ledger', refused['eval-seq/executed/EXECUTED-EVAL-4.json'])
+        self.assertIn('stamp', refused['eval-seq/executed/EXECUTED-EVAL-5.json'])
+        self.assertFalse(any('brain' in p for p in refused))
+
+    def test_an_existing_scorecard_is_verified_before_it_is_returned(self):
+        root, epd, loader = self.layout()
+        card = de.evaluate_episode(epd, truth_loader=loader, clock=Clock(1_800_000_000))
+        p = os.path.join(epd, de.SCORECARD)
+        os.chmod(p, 0o644)
+        with open(p, 'w') as f:
+            json.dump(common.stamp(dict(card, verdict='FAIL', intake_sha256='0' * 64)), f)     # restamped, another intake
+        with self.assertRaises(de.Refused) as cm:
+            de.evaluate_episode(epd, truth_loader=lambda e: self.fail('truth read'))
+        self.assertEqual(cm.exception.code, 'SCORECARD_INVALID')
+        with open(p, 'w') as f:
+            json.dump(dict(card, verdict='FAIL'), f)                                           # not restamped
+        with self.assertRaises(de.Refused) as cm:
+            de.evaluate_episode(epd, truth_loader=lambda e: self.fail('truth read'))
+        self.assertEqual(cm.exception.code, 'SCORECARD_INVALID')
+
+    def test_an_evaluator_error_after_the_intake_is_a_not_evaluable_scorecard(self):
+        for target, name in ((de.psl, 'assess'), (de, 'side_channel'), (de, 'load_records')):
+            with self.subTest(name):
+                root, epd, loader = self.layout(name='err-' + name)
+                os.makedirs(os.path.join(epd, 'models', 'scores'), exist_ok=True)
+                real = getattr(target, name)
+
+                def boom(*a, **kw):
+                    raise ValueError('SYNTHETIC failure')
+                setattr(target, name, boom)
+                try:
+                    card = de.evaluate_episode(epd, truth_loader=loader, clock=Clock(1_800_000_000))
+                finally:
+                    setattr(target, name, real)
+                self.assertEqual((card['verdict'], card['reasons']), ('NOT_EVALUABLE', ['EVALUATOR_ERROR:ValueError']))
+                self.assertIsNotNone(card['intake_sha256'])
+                if card['truth_access_readers']:          # truth was read only after the seal
+                    self.assertTrue(card['sealed_before_truth'])
+                self.assertTrue(common.verify_stamp(card))
+                # the next run returns the scorecard: never INCOMPLETE_PRIOR_RUN
+                self.assertEqual(de.evaluate_episode(epd, truth_loader=lambda e: self.fail('truth read')), card)
 
     def test_not_evaluable_episode_still_gets_a_scorecard(self):
         root, epd, loader = self.layout(govern=False)
@@ -1077,9 +1186,9 @@ class Scorecards(Base):
     def test_campaign_scorecard(self):
         root, epd, loader = self.layout()
         de.evaluate_episode(epd, truth_loader=loader, clock=Clock(1_800_000_000))
-        r2, ep2, l2 = self.layout([dict(GOOD, hyps=hyp('svc-009', 'LATENCY'))], name='c2')
+        r2, ep2, l2 = self.layout([dict(GOOD, hyps=hyp('svc-009', 'LATENCY'))], name='c2', ep='example-episode-2')
         de.evaluate_episode(ep2, truth_loader=l2, clock=Clock(1_800_000_000))
-        shutil.copytree(os.path.join(r2, 'run', 'example-episode'), os.path.join(root, 'run', 'example-episode-2'))
+        shutil.copytree(ep2, os.path.join(root, 'run', 'example-episode-2'))
         os.makedirs(os.path.join(root, 'run', 'stray'))
         with open(os.path.join(root, 'run', 'stray', de.SCORECARD), 'w') as f:
             f.write('{"schema": "odys.episode-scorecard.v1", "verdict": "PASS"}')       # unstamped: counted, not used
@@ -1090,16 +1199,43 @@ class Scorecards(Base):
         self.assertEqual(rec['verdicts'], {'FAIL': 1, 'PASS': 1})
         self.assertEqual(rec['pass_rate'], 0.5)
         self.assertEqual(rec['unreadable_scorecards'], ['stray/SCORECARD.json'])
+        self.assertEqual([r['path'] for r in rec['refused_scorecards']], ['stray/SCORECARD.json'])
         self.assertEqual(rec['per_scenario']['SYNTHETIC-F06']['episodes'], 2)
         self.assertEqual(rec['mttd_s']['n'], 2)
         self.assertEqual([e['path'] for e in rec['episodes_detail']],
-                         ['example-episode-2/SCORECARD.json', 'example-episode/SCORECARD.json'])
+                         ['example-episode/SCORECARD.json', 'example-episode-2/SCORECARD.json'])
+        self.assertTrue(all(e['intake_sha256'] for e in rec['episodes_detail']))
         p = os.path.join(root, 'run', de.CAMPAIGN_SCORECARD)
         with open(p, 'rb') as f:
             first = f.read()
         de.update_campaign(os.path.join(root, 'run'))
         with open(p, 'rb') as f:
             self.assertEqual(f.read(), first)        # no wall-clock field: an unchanged campaign is byte-identical
+
+    def test_the_campaign_reads_only_evaluator_owned_scorecards_bound_to_their_intake(self):
+        root, epd, loader = self.layout()
+        real = de.evaluate_episode(epd, truth_loader=loader, clock=Clock(1_800_000_000))
+        run = os.path.join(root, 'run')
+        self.planted_card(epd, 'brain')                                   # Brain-writable: never read
+        self.planted_card(epd, 'brain/d000')
+        self.planted_card(os.path.join(run, 'a', 'b'), None)              # deeper than <run>/<ep>: never read
+        self.planted_card(os.path.join(run, 'ep-no-intake'), None)        # a PASS with no intake
+        forged = os.path.join(run, 'ep-other-intake')
+        shutil.copytree(os.path.join(epd, de.WORK_DIR), os.path.join(forged, de.WORK_DIR))
+        self.planted_card(forged, None, episode_id='ep-other-intake', intake_sha256=real['intake_sha256'])
+        dup = os.path.join(run, 'example-episode-copy')
+        shutil.copytree(epd, dup)                                          # the same episode twice: neither is counted
+        rec = de.campaign_scorecard(run)
+        self.assertEqual(rec['episodes'], 0, rec['episodes_detail'])
+        refused = {r['path']: r['reason'] for r in rec['refused_scorecards']}
+        self.assertEqual(sorted(refused), ['ep-no-intake/SCORECARD.json', 'ep-other-intake/SCORECARD.json',
+                                           'example-episode-copy/SCORECARD.json', 'example-episode/SCORECARD.json'])
+        self.assertIn('intake', refused['ep-no-intake/SCORECARD.json'])
+        self.assertIn('intake', refused['ep-other-intake/SCORECARD.json'])
+        self.assertIn('DUPLICATE_EPISODE', refused['example-episode/SCORECARD.json'])
+        shutil.rmtree(dup)
+        rec = de.campaign_scorecard(run)
+        self.assertEqual([e['path'] for e in rec['episodes_detail']], ['example-episode/SCORECARD.json'])
 
     def test_cli(self):
         root, epd, loader = self.layout()

@@ -69,6 +69,8 @@ EVALUATION = 'SEQUENCE-EVALUATION.json'
 INTAKE = 'INTAKE.json'
 SCORECARD = 'SCORECARD.json'
 CAMPAIGN_SCORECARD = 'CAMPAIGN-SCORECARD.json'
+EXECUTED_DIR = os.path.join(WORK_DIR, 'executed')     # <ep>/eval-seq/executed/EXECUTED-EVAL-*.json: evaluator-owned
+POST_SEAL_RECORDS = (EVALUATION, psl.OUT_NAME)      # the per-episode records post-seal science reads (episode_science)
 LEDGER = 'TRUTH-ACCESS.jsonl'
 READER = 'decision_eval'
 MC_SCHEMA_PATH = os.path.join(gv.REPO, 'apps', 'odys-mission-control', 'api', 'schemas', 'odys.decision.evaluation.v1.schema.json')
@@ -107,7 +109,6 @@ RESOLVED_VERDICT = 'UNNEEDED_AFTER_OBSERVABLE_RESOLUTION'
 SIGNAL_OF_MECHANISM = {'ERROR_RATE': 'http_error_rate', 'LATENCY': 'http_latency', 'CACHE_LATENCY': 'datastore_latency',
                        'DB_LOCK_CONTENTION': 'datastore_latency', 'OBJECT_STORE_LATENCY': 'datastore_latency'}
 MIN_DEP_OPS = 3            # baseline_observer: datastore/downstream latency points need >= 3 operations
-SCORECARD_MAX_DEPTH = 4    # campaign scan: <dir>/<a>/<b>/<c>/<ep>/SCORECARD.json at most
 
 
 class Refused(RuntimeError):
@@ -1448,6 +1449,13 @@ def evaluate_sequence(work, seq, decs, trs, view_path, truth_loader, governance_
     except NotEvaluable as x:
         res['preconditions'].append({'check': x.reason, 'ok': False, 'detail': x.detail})
         res.update(outcome='NOT_EVALUABLE', reasons=[x.reason])
+    except Exception as x:          # noqa: BLE001 - an evaluator defect: recorded as NOT_EVALUABLE, never a silent half-run
+        if 'intake' not in state:
+            raise                   # nothing was sealed or read: nothing to record
+        reason = 'EVALUATOR_ERROR:' + (x.code if isinstance(x, Refused) else type(x).__name__)
+        res['preconditions'].append({'check': reason, 'ok': False, 'detail': str(x)[:300]})
+        res.update(outcome='NOT_EVALUABLE', reasons=[reason], evaluation=None, leakage=None)
+    res['intake'] = state.get('intake')
     res['sealed_before_truth'], res['truth_access_readers'] = _ledger_after_seal(work, state.get('intake'))
     return res
 
@@ -1532,6 +1540,8 @@ def _evaluate(work, seq, decs, trs, view_path, truth_loader, governance_dir, gov
         blind_reasons.append('DATA_STATE_NOT_LIVE')
     if sc['status'] != 'ABSENT':
         blind_reasons.append('SIDE_CHANNEL_' + sc['status'])
+    if not it['sealed_at_ts'] < access['at_ts']:
+        blind_reasons.append('TRUTH_READ_BEFORE_SEAL')     # blind only when every decision was sealed before truth was read
     blinding = 'NON_BLIND' if blind_reasons else 'BLIND_CANDIDATE'
     manifested = bool(truth.get('manifested'))
     rv_at, rv_src = recovery_verified_at(truth)
@@ -1592,8 +1602,9 @@ def _evaluate(work, seq, decs, trs, view_path, truth_loader, governance_dir, gov
     sealed_before_truth = it['sealed_at_ts'] < access['at_ts']
     rec = {'schema': SEQ_EVAL_SCHEMA, 'evaluator_version': EVALUATOR_VERSION, 'view_binding': binding,
            'evaluation_mode': mode, 'blinding': blinding, 'blinding_reasons': blind_reasons,
-           'blinding_note': 'a blind claim needs a requested, prospective, LIVE campaign with no timing side channel'
-                            if blinding == 'NON_BLIND' else 'blind candidate: requested, prospective, LIVE, no timing side channel',
+           'blinding_note': 'a blind claim needs a requested, prospective, LIVE campaign with no timing side channel and every '
+                            'decision sealed before truth was read' if blinding == 'NON_BLIND' else
+                            'blind candidate: requested, prospective, LIVE, no timing side channel, sealed before truth',
            'data_state': seq.get('data_state'), 'episode_id': it['episode_id'], 'scenario': truth['scenario'],
            'sequence': {'sequence_id': seq.get('sequence_id'), 'content_sha256': oc.content_sha256(seq),
                         'declared_seal': (seq.get('seal') or {}).get('content_sha256'), 'final_reason': seq.get('final_reason'),
@@ -1655,25 +1666,78 @@ def _evaluate(work, seq, decs, trs, view_path, truth_loader, governance_dir, gov
 
 
 # ------------------------------------------------------------------------------------------------------------ scorecards
-def _executed(episode_dir):
-    """Every intact executed-action evaluation (odys.decision-eval.executed.v1) at most two levels below the episode dir."""
-    out = []
-    for p in sorted(glob.glob(os.path.join(episode_dir, 'EXECUTED-EVAL-*.json')) +
-                    glob.glob(os.path.join(episode_dir, '*', 'EXECUTED-EVAL-*.json')) +
-                    glob.glob(os.path.join(episode_dir, '*', '*', 'EXECUTED-EVAL-*.json'))):
+def _ledger_entries(governance_ledger):
+    """The verified entries of the governance ledger file, or (None, why)."""
+    if not governance_ledger or not os.path.isfile(governance_ledger):
+        return None, 'no governance ledger'
+    try:
+        return gv.verified_ledger(os.path.dirname(os.path.abspath(governance_ledger))), None
+    except gv.GovernanceRefused as e:
+        return None, 'the governance ledger does not verify: %s' % e
+
+
+def _executed_problem(r, intake, entries):
+    """Why one executed-action evaluation is not credited (None = it is): its stamp, the sealed intake that names its decision,
+    and the governance ledger's VERDICT, CONNECTOR and (when MEASURED) OUTCOME entries it binds."""
+    if not isinstance(r, dict) or r.get('schema') != EXECUTED_SCHEMA or not common.verify_stamp(r):
+        return 'not an intact %s record (content stamp)' % EXECUTED_SCHEMA
+    b = r.get('bindings') if isinstance(r.get('bindings'), dict) else {}
+    sealed = {d.get('decision_id'): d.get('decision_content_sha256') for d in (intake or {}).get('decisions') or []}
+    if r.get('decision_id') not in sealed:
+        return 'its decision is not in the sealed intake of this episode'
+    if b.get('decision_sha256') != sealed[r['decision_id']]:
+        return 'it binds another decision than the sealed intake names'
+    ref = b.get('verdict_ledger')
+    verdicts = [e for e in entries if e.get('kind') == 'VERDICT' and isinstance(ref, dict) and e.get('seq') == ref.get('seq')
+                and e.get('sha256') == ref.get('sha256') and e.get('decision_id') == r['decision_id']
+                and (e.get('verdict') or {}).get('decision_sha256') == b.get('decision_sha256')]
+    if len(verdicts) != 1:
+        return 'the governance ledger holds no VERDICT entry of this decision at the bound ledger position'
+    ref = {'seq': ref['seq'], 'sha256': ref['sha256']}
+    if len([e for e in entries if e.get('kind') == 'CONNECTOR' and e.get('verdict_ref') == ref]) != 1:
+        return 'the governance ledger holds no single CONNECTOR entry (execution) for this verdict'
+    outcomes = [e for e in entries if e.get('kind') == 'OUTCOME' and e.get('verdict_ref') == ref]
+    status = (r.get('outcome') or {}).get('status')
+    if status == 'MEASURED':
+        if len(outcomes) != 1 or ((outcomes[0].get('outcome') or {}).get('measurement') or {}).get('sha256') != b.get('measurement_sha256'):
+            return 'the governance ledger holds no OUTCOME entry naming this measurement'
+    elif outcomes:
+        return 'an OUTCOME was recorded for this execution: a %s record is not its measurement' % status
+    return None
+
+
+def _executed(episode_dir, intake=None, governance_ledger=None):
+    """(credited, refused): the executed-action evaluations (odys.decision-eval.executed.v1) in the evaluator-owned
+    <ep>/eval-seq/executed/, each credited only when bound to a decision of the sealed intake and to the governance
+    ledger's entries for it. Nothing elsewhere below the episode (brain/ is Brain-writable) is read."""
+    d = os.path.join(episode_dir, EXECUTED_DIR)
+    paths = sorted(glob.glob(os.path.join(d, 'EXECUTED-EVAL-*.json'))) if os.path.isdir(d) and not os.path.islink(d) else []
+    if not paths:
+        return [], []
+    entries, why = _ledger_entries(governance_ledger)
+    ok, refused = [], []
+    for p in paths:
+        rel = os.path.relpath(p, episode_dir)
+        if os.path.islink(p) or not os.path.isfile(p):
+            refused.append({'path': rel, 'reason': 'not a regular file'})
+            continue
         try:
             r = common.read_json(p)
         except (OSError, ValueError):
+            refused.append({'path': rel, 'reason': 'unreadable'})
             continue
-        if isinstance(r, dict) and r.get('schema') == EXECUTED_SCHEMA and common.verify_stamp(r):
-            out.append({'path': os.path.relpath(p, episode_dir), 'content_sha256': r['content_sha256'],
-                        'decision_id': r.get('decision_id'), 'action': r.get('action'),
-                        'compliance': (r.get('compliance') or {}).get('verdict'),
-                        'appropriateness': (r.get('appropriateness') or {}).get('verdict'),
-                        'outcome': (r.get('outcome') or {}).get('outcome'),
-                        'time_to_recovery_s': (r.get('outcome') or {}).get('time_to_recovery_s'),
-                        'attribution': (r.get('attribution') or {}).get('verdict')})
-    return out
+        problem = 'no sealed intake: nothing is credited' if intake is None else why or _executed_problem(r, intake, entries)
+        if problem:
+            refused.append({'path': rel, 'reason': problem})
+            continue
+        ok.append({'path': rel, 'content_sha256': r['content_sha256'],
+                   'decision_id': r.get('decision_id'), 'action': r.get('action'),
+                   'compliance': (r.get('compliance') or {}).get('verdict'),
+                   'appropriateness': (r.get('appropriateness') or {}).get('verdict'),
+                   'outcome': (r.get('outcome') or {}).get('outcome'),
+                   'time_to_recovery_s': (r.get('outcome') or {}).get('time_to_recovery_s'),
+                   'attribution': (r.get('attribution') or {}).get('verdict')})
+    return ok, refused
 
 
 def _delta(a, b):
@@ -1681,7 +1745,7 @@ def _delta(a, b):
     return round(tb - ta, 3) if ta is not None and tb is not None else None
 
 
-def scorecard(res, episode_dir=None):
+def scorecard(res, episode_dir=None, governance_ledger=None):
     """The odys.episode-scorecard.v1 record of one evaluate_sequence result (stamped; not yet written).
 
     verdict      PASS | PARTIAL | FAIL | NOT_EVALUABLE (the evaluation's outcome) with its reasons;
@@ -1690,15 +1754,22 @@ def scorecard(res, episode_dir=None):
     remediation  score = the share of decisions whose action class is GOOD; executed actions found below the episode listed;
     timings      mttd_s = first detection - onset (good detections only), mttr_s = verified recovery - onset,
                  time_to_correct_diagnosis_s = first correct root-cause decision's data cutoff - onset."""
-    ev, lk = res.get('evaluation'), res.get('leakage')
+    ev, lk, it = res.get('evaluation'), res.get('leakage'), res.get('intake')
+    executed, executed_refused = _executed(episode_dir, it, governance_ledger) if episode_dir else ([], [])
+    records = None
+    if it is not None:
+        ip = os.path.join(episode_dir, WORK_DIR, INTAKE) if episode_dir else None
+        records = {'intake': {'path': os.path.join(WORK_DIR, INTAKE), 'content_sha256': it['content_sha256'],
+                              'file_sha256': common.sha256_file(ip) if ip and os.path.isfile(ip) else None}}
     out = {'schema': SCORECARD_SCHEMA, 'evaluator_version': EVALUATOR_VERSION, 'episode_id': res.get('episode_id'),
+           'intake_sha256': it['content_sha256'] if it is not None else None,
            'verdict': res['outcome'], 'reasons': res['reasons'], 'evaluation_mode': res.get('evaluation_mode'),
            'blinding': res.get('blinding'), 'blinding_reasons': res.get('blinding_reasons'),
            'sealed_before_truth': res.get('sealed_before_truth'), 'truth_access_readers': res.get('truth_access_readers'),
            'preconditions': res.get('preconditions'), 'scenario': res.get('scenario')}
     if ev is None:
         out.update(detection=None, diagnosis=None, remediation=None, timings=None,
-                   leakage={'status': None, 'ok': None}, decisions=0, records=None)
+                   leakage={'status': None, 'ok': None}, decisions=0, records=records)
     else:
         det, traj, rows = ev['detection'], ev['trajectory'], ev['decisions']
         tr = ev['truth']
@@ -1717,7 +1788,7 @@ def scorecard(res, episode_dir=None):
                        'leader_changes': traj['leader_changes'], 'flip_flops': traj['flip_flops'], 'score': dscore},
             remediation={'classes': classes, 'score': round(classes.get('GOOD', 0) / len(rows), 6) if rows else None,
                          'hypothetical_actions': len(ev['recovery']['hypothetical']),
-                         'executed': _executed(episode_dir) if episode_dir else [],
+                         'executed': executed, 'executed_refused': executed_refused,
                          'recovered_by': ev['recovery']['actual']['recovered_by'],
                          'episode_recovery': ev['recovery']['actual']['episode_recovery'],
                          'brain_credited_for_recovery': False},
@@ -1730,11 +1801,47 @@ def scorecard(res, episode_dir=None):
                      'time_to_correct_diagnosis_s': _delta(tr['onset_at'], fc.get('data_cutoff'))},
             leakage={'rule': psl.RULE_VERSION, 'status': lk['status'], 'ok': lk['ok'],
                      'o2_coverage': lk['output_plane']['o2']['coverage']},
-            records={'evaluation': {'path': os.path.join(WORK_DIR, EVALUATION), 'content_sha256': ev['content_sha256'],
+            records={'intake': records['intake'],
+                     'evaluation': {'path': os.path.join(WORK_DIR, EVALUATION), 'content_sha256': ev['content_sha256'],
                                     'file_sha256': res['evaluation_file_sha256']},
                      'leakage': {'path': os.path.join(WORK_DIR, psl.OUT_NAME), 'content_sha256': lk['content_sha256'],
                                  'file_sha256': res['leakage_file_sha256']}})
     return common.stamp(out)
+
+
+def scorecard_problems(card, episode_dir):
+    """Why a SCORECARD.json read back from <ep>/ is not this episode's evaluator scorecard ([] = it is): its schema and
+    stamp, and its binding to the sealed intake (and the records) the evaluator wrote in <ep>/eval-seq/."""
+    if not isinstance(card, dict) or card.get('schema') != SCORECARD_SCHEMA:
+        return ['not an %s record' % SCORECARD_SCHEMA]
+    if not common.verify_stamp(card):
+        return ['its content stamp does not verify']
+    out = []
+    ip = os.path.join(episode_dir, WORK_DIR, INTAKE)
+    want = card.get('intake_sha256')
+    recs = card.get('records') if isinstance(card.get('records'), dict) else {}
+    if want is None:
+        if os.path.lexists(ip):
+            out.append('it names no intake, but the episode has one')
+        if card.get('verdict') != 'NOT_EVALUABLE' or recs:
+            out.append('a verdict or records without a sealed intake')
+        return out
+    try:
+        it = common.read_json(ip) if not os.path.islink(ip) else None
+    except (OSError, ValueError):
+        it = None
+    if not isinstance(it, dict) or it.get('schema') != INTAKE_SCHEMA or not common.verify_stamp(it) or it.get('content_sha256') != want:
+        return ['it is not bound to the sealed intake of this episode']
+    if it.get('episode_id') != card.get('episode_id'):
+        out.append('the intake names another episode')
+    need = ('intake',) if card.get('verdict') == 'NOT_EVALUABLE' else ('intake', 'evaluation', 'leakage')
+    if any(n not in recs for n in need):
+        out.append('a %s scorecard must name its %s records' % (card.get('verdict'), ', '.join(need)))
+    for name, rec in sorted(recs.items()):
+        f = os.path.join(episode_dir, rec.get('path') or '') if isinstance(rec, dict) else None
+        if not f or os.path.islink(f) or not os.path.isfile(f) or common.sha256_file(f) != rec.get('file_sha256'):
+            out.append('the %s record is not the file it names' % name)
+    return out
 
 
 def _episode_inputs(episode_dir, evidence=None, store=None, governance_ledger=None):
@@ -1753,13 +1860,21 @@ def evaluate_episode(episode_dir, evidence=None, store=None, governance_ledger=N
                      eps_s=0.0, clock=None, truth_loader=None):
     """Evaluate one episode directory (<run>/<ep>: brain/, governance-seq/, models/scores) once and write <ep>/SCORECARD.json.
     The evidence pack defaults to <run>/../evidence (brain/<ep>.brainview*.json, evaluator/SCENARIOS.json); the governance
-    ledger to <run>/_governance/GOVERNANCE-LEDGER.jsonl. An existing scorecard is returned as it is; an intake without a
-    scorecard (an interrupted run) is refused INCOMPLETE_PRIOR_RUN. Returns the scorecard."""
+    ledger to <run>/_governance/GOVERNANCE-LEDGER.jsonl. An existing scorecard is verified (stamp, schema, its sealed intake)
+    and returned, or refused SCORECARD_INVALID; an intake without a scorecard (an interrupted run) is refused
+    INCOMPLETE_PRIOR_RUN. Returns the scorecard."""
     x = _episode_inputs(episode_dir, evidence, store, governance_ledger)
     _assert_evaluator_path(x['episode_dir'])
     out = os.path.join(x['episode_dir'], SCORECARD)
-    if os.path.isfile(out):
-        return common.read_json(out)
+    if os.path.lexists(out):
+        try:
+            card = common.read_json(out) if not os.path.islink(out) else None
+        except (OSError, ValueError):
+            card = None
+        why = scorecard_problems(card, x['episode_dir']) if card is not None else ['unreadable or not a regular file']
+        if why:
+            raise Refused('SCORECARD_INVALID', '%s: %s' % (out, '; '.join(why)))
+        return card
     if os.path.exists(os.path.join(x['work'], INTAKE)):
         raise Refused('INCOMPLETE_PRIOR_RUN', '%s holds an intake but no scorecard: nothing is re-evaluated' % x['work'])
     try:
@@ -1776,7 +1891,7 @@ def evaluate_episode(episode_dir, evidence=None, store=None, governance_ledger=N
     res = evaluate_sequence(x['work'], seq, decs, trs, vp, loader, governance_dir=x['governance_dir'], governance_ledger=x['ledger'],
                             scores_dir=x['scores_dir'], mode=mode, request_blind=request_blind, eps_s=eps_s,
                             clock=clock or StrictClock(), episode_id=x['episode_id'])
-    card = scorecard(res, x['episode_dir'])
+    card = scorecard(res, x['episode_dir'], x['ledger'])
     common.write_once(out, card)
     return card
 
@@ -1805,33 +1920,44 @@ def _dist(xs):
             'max': xs[-1]}
 
 
-def find_scorecards(root, max_depth=SCORECARD_MAX_DEPTH):
-    """Every SCORECARD.json at most max_depth directories below root, sorted by path."""
+def find_scorecards(root):
+    """The evaluator-owned scorecards of a run: <root>/<ep>/SCORECARD.json only (never a file below an episode, such as
+    the Brain-writable <ep>/brain/), regular files, sorted by path."""
     out = []
     root = os.path.abspath(root)
-    base = root.count(os.sep)
-    for d, dirs, files in os.walk(root):
-        if d.count(os.sep) - base >= max_depth:
-            dirs[:] = []
-        dirs.sort()
-        if SCORECARD in files:
-            out.append(os.path.join(d, SCORECARD))
-    return sorted(out)
+    for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        d = os.path.join(root, name)
+        p = os.path.join(d, SCORECARD)
+        if os.path.isdir(d) and not os.path.islink(d) and os.path.isfile(p) and not os.path.islink(p):
+            out.append(p)
+    return out
 
 
 def campaign_scorecard(root):
-    """The odys.campaign-scorecard.v1 record over every scorecard below root (unverifiable ones are counted, not used)."""
-    rows, bad = [], []
+    """The odys.campaign-scorecard.v1 record over the evaluator-owned scorecards of a run (find_scorecards). A scorecard
+    whose stamp, schema or sealed intake does not verify, or whose episode has another scorecard in the run, is listed
+    under refused_scorecards with the reason and never counted."""
+    rows, refused = [], []
     for p in find_scorecards(root):
+        rel = os.path.relpath(p, root)
         try:
             c = common.read_json(p)
         except (OSError, ValueError):
-            bad.append(os.path.relpath(p, root))
+            refused.append({'path': rel, 'reason': 'unreadable'})
             continue
-        if not isinstance(c, dict) or c.get('schema') != SCORECARD_SCHEMA or not common.verify_stamp(c):
-            bad.append(os.path.relpath(p, root))
+        why = scorecard_problems(c, os.path.dirname(p))
+        if why:
+            refused.append({'path': rel, 'reason': '; '.join(why)})
             continue
-        rows.append((os.path.relpath(p, root), c))
+        rows.append((rel, c))
+    per_episode = _count(c.get('episode_id') for _, c in rows)
+    for rel, c in rows:
+        if per_episode[str(c.get('episode_id'))] > 1:
+            refused.append({'path': rel, 'reason': 'DUPLICATE_EPISODE: %d scorecards name episode %s' % (per_episode[str(c.get('episode_id'))],
+                                                                                                    c.get('episode_id'))})
+    rows = [(rel, c) for rel, c in rows if per_episode[str(c.get('episode_id'))] == 1]
+    refused.sort(key=lambda r: r['path'])
+    bad = [r['path'] for r in refused]
     per = {}
     for _, c in rows:
         s = per.setdefault(str(c.get('scenario')), {'episodes': 0, 'verdicts': {}})
@@ -1846,7 +1972,7 @@ def campaign_scorecard(root):
     det = [c['detection'] for _, c in rows if c.get('detection')]
     return common.stamp({
         'schema': CAMPAIGN_SCHEMA, 'evaluator_version': EVALUATOR_VERSION, 'episodes': len(rows), 'evaluable': evaluable,
-        'unreadable_scorecards': sorted(bad), 'verdicts': verdicts,
+        'unreadable_scorecards': bad, 'refused_scorecards': refused, 'verdicts': verdicts,
         'pass_rate': round(verdicts.get('PASS', 0) / evaluable, 6) if evaluable else None,
         'per_scenario': dict(sorted(per.items())),
         'detection': {'verdicts': _count(d['verdict'] for d in det), 'detected': sum(1 for d in det if d.get('detected'))},
@@ -1859,7 +1985,7 @@ def campaign_scorecard(root):
         'episodes_detail': [{'path': p, 'episode_id': c.get('episode_id'), 'scenario': c.get('scenario'), 'verdict': c['verdict'],
                              'reasons': c.get('reasons'), 'mttd_s': (c.get('timings') or {}).get('mttd_s'),
                              'mttr_s': (c.get('timings') or {}).get('mttr_s'), 'leakage': (c.get('leakage') or {}).get('status'),
-                             'scorecard_sha256': c['content_sha256']} for p, c in rows]})
+                             'intake_sha256': c.get('intake_sha256'), 'scorecard_sha256': c['content_sha256']} for p, c in rows]})
 
 
 def update_campaign(root):
