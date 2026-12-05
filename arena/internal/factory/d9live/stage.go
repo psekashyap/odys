@@ -54,8 +54,8 @@ func arenaBinary(name string) bool {
 	return name == "arena-gate" || name == "arena-ctl" || name == productionrun.ControllerBinary
 }
 
-// readOnlySubcommands are arena-factory-production subcommands that never
-// start a world or a stage (they may run beside a stage).
+// readOnlySubcommands are production controller (productionrun.ControllerBinary)
+// subcommands that never start a world or a stage (they may run beside a stage).
 var readOnlySubcommands = map[string]bool{"watch": true, "status": true, "d9-status": true, "d9-check": true, "qual-check": true, "qual-status": true}
 
 // SupervisorSubcommand is the qualification supervisor (qualsup). It starts
@@ -66,7 +66,7 @@ const SupervisorSubcommand = "qual-run"
 
 // otherArenaProcesses is runner.py's no_other_arena_processes check, done
 // by the controller (R3-F1): runner.py's own pgrep would match this
-// controller. Any arena-gate, arena-ctl or other arena-factory-production
+// controller. Any arena-gate, arena-ctl or other production controller
 // process (but a read-only subcommand) refuses the stage.
 func (l *Launcher) otherArenaProcesses() ([]string, error) {
 	scan := l.Procs

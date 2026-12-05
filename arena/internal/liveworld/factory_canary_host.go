@@ -15,9 +15,9 @@ import (
 	"github.com/psekashyap/odys/arena/internal/kubectl"
 )
 
-// The Factory-v4 canary safety controller (cmd/arena-factory-canary) runs no
-// process of its own: what it observes in the cluster and on the host, and
-// the arena-gate episodes it starts, go through this package's execution
+// The Factory-v4 canary safety checks run no process of their own: what
+// they observe in the cluster and on the host, and the arena-gate episodes
+// started beside them, go through this package's execution
 // stack -- the shared kubectl adapter and the docker CLI image inspector --
 // like every other live-world control-plane process.
 

@@ -1,7 +1,7 @@
 """The V2 independent evaluation: preconditions, independent Q01 checks, driver agreement, disposition.
 
 Input  I4 odys.factory.v2.experiment-contract.v2 (iface/contract.py; validated by contract.validate) with its compiled tolerance
-       record, the sealed stage, the v2-q01 subject, the I9 evidence identity (iface/identity.py) and the driver's v2-q01 verdict.
+       record, the sealed stage, the quiescence-eval subject, the I9 evidence identity (iface/identity.py) and the driver's quiescence-eval verdict.
 Output I6 odys.factory.v2.evaluation-result.v1 (iface/evaluation.py; every record validated by evaluation.validate and stamped
        with common.stamp). contract_sha256 is always the contract's scientific_sha256 (contract.scientific_sha256, recomputed).
 
@@ -47,7 +47,7 @@ RESULT_SCHEMA = i6.SCHEMA
 TRAINABLE, REJECT, INVALID, INCONCLUSIVE = 'TRAINABLE', 'REJECT', 'INVALID', 'INCONCLUSIVE'
 REL_TOL = 1e-9
 ZERO_SHA = '0' * 64
-DRIVER_TOOL = 'arena/cmd/v2-q01'
+DRIVER_TOOL = 'arena/cmd/quiescence-eval'
 
 
 def source_sha256():
@@ -226,7 +226,7 @@ def contract_problems(c):
 
 
 def measurement_seal_problems(contract, measurement_stage):
-    """The contract's measurement_seal.stage_sums_sha256 is the sha256 of the measurement stage's SHA256SUMS (v2-q01 does not read
+    """The contract's measurement_seal.stage_sums_sha256 is the sha256 of the measurement stage's SHA256SUMS (quiescence-eval does not read
     the seal; this is the evaluator's check)."""
     ms = contract.get('measurement_seal')
     if ms is None:
@@ -613,7 +613,7 @@ def evaluate_contract(contract_path, stage_dir, subject, identity=None, driver_v
                       driver_version='unspecified', evaluated_at=None, tolerances_path=None, measurement_stage=None):
     """Evaluate one sealed V2 stage against its frozen experiment contract (I4).
 
-    subject: the v2-q01 inputs {episode_id, seed, actuator_id, target_service, target_slot, queues_declared, campaign_id,
+    subject: the quiescence-eval inputs {episode_id, seed, actuator_id, target_service, target_slot, queues_declared, campaign_id,
     cluster_uid, gate_a_end (RFC 3339)}; identity: the I9 evidence identity (required: IDENTITY_ABSENT otherwise); seal_pin:
     the stage seal (else the identity's stage_seals.episode; never the sibling <stage>.SEAL.sha256: SEAL_PIN_UNTRUSTED)."""
     subject = dict(subject)

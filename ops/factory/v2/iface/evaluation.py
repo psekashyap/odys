@@ -3,7 +3,7 @@
 Built on the Q01 verdict (arena/internal/factory/q01 Verdict {outcome PASS | REJECT | INCONCLUSIVE, checks [{id, status PASS | FAIL |
 MISSING, values}], tolerances_sha256}) and the registry RESULT. It pins contract_sha256 (= the contract's scientific_sha256),
 tolerances_sha256 and every stage seal (stage -> sha256 of its SHA256SUMS), and records per check the driver's value and verdict
-(v2-q01) beside the independent evaluator's, their agreement, and one disposition:
+(arena/cmd/quiescence-eval) beside the independent evaluator's, their agreement, and one disposition:
   TRAINABLE     every check PASS, driver and independent evaluator agree on every check
   REJECT        at least one check FAIL (agreed)
   INCONCLUSIVE  no FAIL, at least one MISSING (insufficient or missing evidence after the run)
@@ -78,7 +78,7 @@ def example():
            'evaluator': {'evaluator_id': c['evaluation']['evaluator_id'], 'version': c['evaluation']['version'], 'source_sha256': 'b' * 64},
            'contract_id': c['contract_id'], 'contract_sha256': c['scientific_sha256'], 'tolerances_sha256': c['acceptance']['tolerances']['sha256'],
            'episode_id': 'ep-0123456789abcdef0123', 'stage_seals': {'gate-a': 'c' * 64, 'episode': 'd' * 64},
-           'driver': {'tool': 'arena/cmd/v2-q01', 'version': '938618d', 'verdict_sha256': 'e' * 64, 'outcome': 'PASS'},
+           'driver': {'tool': 'arena/cmd/quiescence-eval', 'version': '938618d', 'verdict_sha256': 'e' * 64, 'outcome': 'PASS'},
            'checks': [{'id': 'F04-SLOT-OP-RATE', 'metric': 'slot_op_rate_ratio', 'driver_value': 0.41, 'independent_value': 0.41,
                        'agreement_tolerance': 1e-9, 'driver_verdict': 'PASS', 'verdict': 'PASS', 'agree': True},
                       {'id': 'F04-LOCK-TIMEOUT', 'metric': 'slot_lock_timeout_rate', 'driver_value': 0.37, 'independent_value': 0.37,

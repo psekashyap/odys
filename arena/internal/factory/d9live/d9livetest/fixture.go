@@ -146,7 +146,7 @@ func New(t testing.TB) *Fixture {
 	f.Pilot = p
 	f.ObservedUID = p.Authority.Cohort.KubeSystemUID
 	gate, ctl := f.placeholder("arena-gate"), f.placeholder("arena-ctl")
-	self := f.placeholder("arena-factory-production")
+	self := f.placeholder(selfName)
 	gtool, d8 := f.placeholder("gatea-tool"), f.placeholder("admit-tool")
 	py := f.placeholder("python3")
 	wbin, rbin := f.placeholder("gcloud-writer"), f.placeholder("gcloud-reader")
@@ -202,8 +202,11 @@ func New(t testing.TB) *Fixture {
 	return f
 }
 
+// selfName names the placeholder for the executable running the launcher.
+const selfName = "stage-controller"
+
 // SelfPath is the placeholder for this executable.
-func (f *Fixture) SelfPath() string { return filepath.Join(f.Dir, "bin", "arena-factory-production") }
+func (f *Fixture) SelfPath() string { return filepath.Join(f.Dir, "bin", selfName) }
 
 func (f *Fixture) write(rel string, raw []byte) string {
 	f.T.Helper()

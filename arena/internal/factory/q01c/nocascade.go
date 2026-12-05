@@ -45,8 +45,8 @@ type NoCascadeResult struct {
 
 // NoCascadeIndex evaluates the rule on a world's runtime configurations
 // (every service), traffic entries and async provider -- the exact inputs
-// of worldgen.EvaluateRequestAmplification, the frozen model the C14
-// lr-plan reports -- for A = latencyMs on X. For every executable call and
+// of worldgen.EvaluateRequestAmplification, the frozen amplification
+// model -- for A = latencyMs on X. For every executable call and
 // front-door route of the model into X or an ancestor of X (a service that
 // reaches X through executable calls or routes), the call's frozen worst
 // healthy duration plus A's latency added along the target's worst branch

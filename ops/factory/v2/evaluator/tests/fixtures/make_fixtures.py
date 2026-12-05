@@ -3,8 +3,8 @@
   python3 -I -B make_fixtures.py <out-dir>      # writes <out-dir>/{pass,reject,inconclusive}/ (byte-identical on every run)
 
 Each case directory holds a sealed E2 stage (stage/ with SHA256SUMS and stage.SEAL.sha256), a Q01 v2 tolerance record, a frozen
-experiment-contract.v2 binding it, the v2-q01 subject (subject.json, the driver's flags) and an evidence identity (identity.json).
-The driver verdicts (driver-verdict.json) are produced separately by the release v2-q01 binary (see README.md) and committed.
+experiment-contract.v2 binding it, the quiescence-eval subject (subject.json, the driver's flags) and an evidence identity (identity.json).
+The driver verdicts (driver-verdict.json) are produced separately by the release quiescence-eval binary (then named v2-q01; see README.md) and committed.
 
 World: front door svc-000 and target svc-001, 2 rps each, 5 s export steps; F-SERVICE-LATENCY applied at T0+400, cleared T0+520.
   pass          the target's latency rises into (0.25, 0.5] s during the effect and returns to <= 0.05 s after the removal;
@@ -542,7 +542,7 @@ CASES = ('pass', 'reject', 'inconclusive', 'v4-latency', 'v4-errors', 'v4-binomi
 
 def independent_checks(case_dir):
     """The independent evaluator's per-check results in the Go verdict shape ({id, status, values}, check order): the M-6 handoff
-    the Go cmd/v2-q01 test compares v2-q01 -contract with (status exactly, values 1e-9 relative, key by key)."""
+    the Go cmd/quiescence-eval test compares quiescence-eval -contract with (status exactly, values 1e-9 relative, key by key)."""
     from v2.evaluator import gojson, q01, tolerances as T
     with open(os.path.join(case_dir, 'subject.json')) as f:
         sub = json.load(f)

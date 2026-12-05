@@ -3,7 +3,7 @@ check may name.
 
 Seeded with the closed Q01 metric set (arena/internal/factory/q01/tolerances.go `Metrics`, the seven names a v1-v3 tolerance
 record may carry; `q01_v3_supported: true`) plus the mechanism metrics the generalized families and compounds need beyond them
-(`q01_v3_supported: false`: the evaluator workstream F must extend v2-q01 / the V2 evaluator, or a generalized
+(`q01_v3_supported: false`: the evaluator workstream F must extend quiescence-eval / the V2 evaluator, or a generalized
 arena.d9.q01-tolerances.v4, before a contract check on such a metric can be judged).
 
 Each entry: unit, statistic, series (whose observations), source {series: Prometheus metric names exported by the arena runtime

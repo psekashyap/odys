@@ -98,7 +98,7 @@ func validPrefix(p string) error {
 // overwrite (a mismatch is evidence; a human decides). Every attempted
 // object has a Receipt. This mirrors the Day 6 gcs_put.sh read-back
 // (upload, then re-read the remote object and compare sha256), with three
-// deliberate differences documented in docs/day9/a5/INTERFACE.md:
+// deliberate differences:
 // write-once instead of overwrite-on-retry, no automatic retries, and a
 // reader principal distinct from the writer.
 func UploadSealed(ctx context.Context, up Uploader, rd Reader, dir, manifestSHA256, prefix string) UploadVerdict {

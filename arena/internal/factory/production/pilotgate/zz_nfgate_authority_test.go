@@ -19,8 +19,8 @@ import (
 // NF-GATE Track B items 1 and 2 (SYNTHETIC: fake judge, synthetic receipt
 // envelopes; nothing here is live evidence).
 
-// embeddedPilotSHA256 is the embedded revision-2 anchor (docs/day9/nf/
-// B-AUTH-1-REV3.md): LoadPilot is unchanged.
+// embeddedPilotSHA256 is the content hash of the embedded revision-2 pilot
+// authority: LoadPilot is unchanged.
 const embeddedPilotSHA256 = "64f2bb52b0dfb92e24ad442d152aa87fec7551886daa4cbd3b28db610c102582"
 
 func shaHex(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }

@@ -224,8 +224,7 @@ func ParseCompoundQuiescence(raw []byte, pin string) (CompoundQuiescence, error)
 }
 
 // compoundQ01Input is everything the compound Q01 call site reads from
-// sealed records for q01c.Evaluate (compound-lane-contract
-// docs/day9/compound/q01c/INTERFACE.md section 2). It is converted to
+// sealed records for q01c.Evaluate (q01c.Inputs). It is converted to
 // q01c.Inputs field for field by the link file (d9_q01c_link.go).
 type compoundQ01Input struct {
 	StageDir, EpisodeID    string

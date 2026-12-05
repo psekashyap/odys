@@ -31,13 +31,13 @@
    "verdict": "PASS"
   }
  ],
- "content_sha256": "93d1c3ac10e4345bbd484a02ffd7df7725bf4b39d13fc945b0e723f0f97a4f92",
+ "content_sha256": "ccc82c73b1adf76cb71bc5f9cbef003ac8208dd1f0bde87e6027dc11be851c6e",
  "contract_id": "small-sparse-s4711.F04.c1",
  "contract_sha256": "e413e019d22ebb6e1bcfa441cbb3c37957fb242cb4d738c208123913520010e7",
  "disposition": "TRAINABLE",
  "driver": {
   "outcome": "PASS",
-  "tool": "arena/cmd/v2-q01",
+  "tool": "arena/cmd/quiescence-eval",
   "verdict_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
   "version": "938618d"
  },
