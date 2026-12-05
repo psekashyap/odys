@@ -122,8 +122,47 @@ class Install(Base):
         self.assertNotIn('research/stray.txt', self.installed())
 
     def test_the_model_root_is_never_inside_the_checkout(self):
-        with self.assertRaisesRegex(install.Refused, 'inside this checkout'):
+        with self.assertRaisesRegex(install.Refused, 'inside this repository'):
             self.install(dest=os.path.join(common.REPO, 'research'))
+
+    def test_a_protected_destination_is_refused(self):
+        for mark in ('STORE.json', 'SHA256SUMS', 'RUN-LEDGER.jsonl'):        # a Factory store, sealed evidence, recorded outputs
+            with self.subTest(mark=mark):
+                tree = os.path.join(self.d, 'protected-' + mark)
+                os.makedirs(tree)
+                open(os.path.join(tree, mark), 'w').close()
+                with self.assertRaisesRegex(install.Refused, 'protected'):
+                    self.install(dest=os.path.join(tree, 'models'))
+                self.assertFalse(os.path.exists(os.path.join(tree, 'models')))
+
+    def test_a_symlinked_directory_inside_the_model_root_is_refused(self):
+        elsewhere = os.path.join(self.d, 'elsewhere')
+        os.makedirs(elsewhere)
+        os.makedirs(os.path.join(self.dest, 'research'))
+        os.symlink(elsewhere, os.path.join(self.dest, 'research', 'ml5'))
+        with self.assertRaisesRegex(install.Refused, 'symbolic link'):
+            self.install()
+        self.assertEqual(os.listdir(elsewhere), [])
+        self.assertEqual(self.installed(), [])
+
+    def test_a_failed_copy_changes_nothing_and_leaves_no_staging(self):
+        real, calls = install.shutil.copyfile, []
+
+        def flaky(src, dst):
+            calls.append(src)
+            if len(calls) == 3:
+                raise OSError('disk full')
+            return real(src, dst)
+
+        install.shutil.copyfile = flaky
+        try:
+            with self.assertRaises(OSError):
+                self.install()
+        finally:
+            install.shutil.copyfile = real
+        self.assertEqual(self.installed(), [])
+        self.assertEqual(self.install()['ready'], True)
+        self.assertFalse([n for n in os.listdir(self.dest) if n.startswith('.install')])
 
     def test_an_empty_manifest_refuses_and_says_how_to_produce_it(self):
         self.write_manifest({})

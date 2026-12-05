@@ -71,6 +71,17 @@ class Models(unittest.TestCase):
         self.assertIn('golden parity is not recorded', row['detail'])
         self.assertFalse(self.shadow(runtime=False)['ready'])
 
+    def test_files_that_merely_exist_are_installed_not_verified_and_not_ready(self):
+        self.assertTrue(odys_setup.install_model_artifacts(self.src, lambda *_: None))
+        p = os.path.join(self.root, 'research/manifests/CUSTODY-MANIFEST.tsv')
+        os.chmod(p, 0o600)
+        with open(p, 'ab') as fh:                       # present, but no longer the committed bytes
+            fh.write(b'x\ty\n')
+        row = self.shadow()
+        self.assertFalse(row['ready'])
+        self.assertIn('installed, not verified', row['detail'])
+        self.assertIn('CUSTODY-MANIFEST.tsv', row['detail'])
+
     def test_a_mismatch_is_refused_and_reported(self):
         with open(os.path.join(self.src, 'research/manifests/CUSTODY-MANIFEST.tsv'), 'ab') as fh:
             fh.write(b'x\ty\n')

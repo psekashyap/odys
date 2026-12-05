@@ -6,7 +6,10 @@ repository. What the repository holds is apps/odys-models/model-artifacts.json, 
 runtime reads, keyed by its repository path. Installing copies each listed file from a source tree laid out like the
 private research checkout into the model root (common.MODEL_ROOT, default ~/.odys/models, outside every checkout), and
 only when every listed file is present in the source and hashes to the committed value. Any mismatch refuses the whole
-install: nothing is copied. A file that is already installed with the right hash is left as it is.
+install: nothing is copied. A file that is already installed with the right hash is left as it is. The files are staged
+and re-hashed under the model root before any is moved into place, so a failed copy changes nothing. The model root is
+never a protected tree (this checkout, a Factory store, sealed evidence, recorded outputs: apps/odys-demo/protected_paths.py)
+and no symbolic link inside it is followed.
 
   python3 -I -B apps/odys-models/odys_models/install.py install --from <tree> [--to <model root>]
   python3 -I -B apps/odys-models/odys_models/install.py status [--to <model root>]
@@ -33,6 +36,7 @@ else:
 
 SCHEMA = 'odys.models.artifact-manifest.v1'
 MANIFEST = os.path.join(common.APP_DIR, 'model-artifacts.json')
+PROTECTED_PATHS = os.path.join(common.REPO, 'apps', 'odys-demo')     # protected_paths.py: where no ODYS tool writes
 INVENTORY_REL = 'research/manifests/SIX-STREAM-INVENTORY.json'
 CUSTODY_REL = 'research/manifests/CUSTODY-MANIFEST.tsv'
 # custody-tracked research files the runtime reads: the frozen artifacts and runtime pins (ml5), the research source the
@@ -71,11 +75,6 @@ def _safe_rel(rel):
     return all(part not in ('', '.', '..') for part in rel.split('/'))
 
 
-def _inside(path, root):
-    path, root = os.path.realpath(path), os.path.realpath(root)
-    return path == root or path.startswith(root + os.sep)
-
-
 def check_tree(source, files):
     """[(repository path, problem)] of a source tree against the manifest ([] = every listed file is present and right)."""
     problems = []
@@ -102,8 +101,38 @@ def status(dest=None, manifest=None):
             'ready': bool(files) and not problems, 'refused': None if files else 'the committed manifest lists no artifact yet'}
 
 
+def _protected(dest):
+    """Why `dest` may not be the model root (None = it may): this checkout, a Factory store, sealed evidence, recorded
+    outputs, a post-seal directory or another Git checkout (apps/odys-demo/protected_paths.py, the guard every output
+    option of `odys` uses)."""
+    if PROTECTED_PATHS not in sys.path:
+        sys.path.insert(0, PROTECTED_PATHS)
+    import protected_paths
+    return protected_paths.problem(dest)
+
+
+def _links_inside(dest, rels):
+    """Repository paths whose way below the model root passes a symbolic link (a directory or the file itself)."""
+    bad = []
+    for rel in sorted(rels):
+        p = dest
+        for part in rel.split('/'):
+            p = os.path.join(p, part)
+            if os.path.islink(p):
+                bad.append(os.path.relpath(p, dest))
+                break
+            if not os.path.isdir(p):
+                break
+    return sorted(set(bad))
+
+
 def install(source, dest=None, manifest=None, log=print):
-    """Copy every manifest file from `source` to `dest`, all or nothing. Returns the report; raises Refused."""
+    """Copy every manifest file from `source` into the model root `dest`, all or nothing. Returns the report; raises
+    Refused (nothing written) or the OSError of a failed copy (nothing changed: the staging directory is removed).
+
+    Every file to replace is first copied into a staging directory under the model root and re-hashed there; only when
+    all of them are staged are they moved into place, one rename each on the same filesystem. A refusal or a failed copy
+    therefore changes nothing that is installed."""
     dest = os.path.abspath(os.path.expanduser(dest or common.MODEL_ROOT))
     source = os.path.abspath(os.path.expanduser(source))
     files = load_manifest(manifest)
@@ -112,35 +141,39 @@ def install(source, dest=None, manifest=None, log=print):
                       '(`install.py manifest --from <tree>`) and commit it' % os.path.relpath(manifest or MANIFEST, common.REPO))
     if not os.path.isdir(source):
         raise Refused('%s is not a directory (extract the artifact export first)' % source)
-    if _inside(dest, common.REPO):
-        raise Refused('the model root %s is inside this checkout: artifacts are never placed where they could be committed' % dest)
+    why = _protected(dest)
+    if why:
+        raise Refused('the model root is protected, nothing is written there: %s' % why)
+    links = _links_inside(dest, files)
+    if links:
+        raise Refused('the model root holds a symbolic link on the way to its files (%s): artifacts are written only into '
+                      'real directories of the model root' % ', '.join(links[:5]))
     problems = check_tree(source, files)
     if problems:
         for rel, why in problems[:20]:
             log('  %-13s %s' % (why, rel))
         raise Refused('%d of %d artifact files are missing or differ from the committed manifest: nothing was installed' % (
             len(problems), len(files)))
-    copied = kept = 0
-    for rel in sorted(files):
-        target = os.path.join(dest, rel)
-        if os.path.isfile(target) and not os.path.islink(target) and common.sha256_file(target) == files[rel]:
-            kept += 1
-            continue
-        os.makedirs(os.path.dirname(target), mode=0o755, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target), prefix='.install-')
-        os.close(fd)
-        try:
+    todo = [rel for rel in sorted(files) if not (os.path.isfile(os.path.join(dest, rel)) and
+                                                 common.sha256_file(os.path.join(dest, rel)) == files[rel])]
+    os.makedirs(dest, mode=0o755, exist_ok=True)
+    stage = tempfile.mkdtemp(dir=dest, prefix='.install-staging-')
+    try:
+        for i, rel in enumerate(todo):                     # 1. stage and re-check every file
+            tmp = os.path.join(stage, '%06d' % i)
             shutil.copyfile(os.path.join(source, rel), tmp)
-            if common.sha256_file(tmp) != files[rel]:        # the bytes written are the bytes checked
-                raise Refused('%s changed while it was copied' % rel)
+            if common.sha256_file(tmp) != files[rel]:      # the bytes staged are the bytes checked
+                raise Refused('%s changed while it was copied: nothing was installed' % rel)
             os.chmod(tmp, 0o444)
-            os.replace(tmp, target)
-        finally:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
-        copied += 1
+        for i, rel in enumerate(todo):                     # 2. move them into place
+            target = os.path.join(dest, rel)
+            os.makedirs(os.path.dirname(target), mode=0o755, exist_ok=True)
+            os.replace(os.path.join(stage, '%06d' % i), target)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
     after = status(dest, manifest)
-    return {'model_root': dest, 'files': len(files), 'copied': copied, 'already_installed': kept, 'ready': after['ready']}
+    return {'model_root': dest, 'files': len(files), 'copied': len(todo), 'already_installed': len(files) - len(todo),
+            'ready': after['ready']}
 
 
 def _custody(source):

@@ -290,11 +290,19 @@ def _models():
 
 
 def model_artifacts_state():
-    """{'installed', 'parity', 'model_root', 'detail'}: whether the artifacts the model runtime reads are in the model root
-    (the inventory and custody manifest it verifies everything else against) and whether golden parity is recorded there."""
-    _, common = _models()
+    """{'installed', 'verified', 'parity', 'model_root', 'problem'}: whether the artifacts the model runtime reads are in
+    the model root (its inventory and custody manifest), whether every file the committed manifest lists is there with
+    its committed hash (install.status, hash-verified), and whether golden parity is recorded there."""
+    install, common = _models()
     installed = os.path.isfile(common.INVENTORY) and os.path.isfile(common.CUSTODY_MANIFEST)
-    return {'installed': installed, 'parity': os.path.isfile(common.PARITY_FILE), 'model_root': common.MODEL_ROOT}
+    st = install.status()
+    problem = None
+    if not st['ready']:
+        bad = st['mismatched'] + st['missing']
+        problem = st.get('refused') or '%d of %d files missing or differing from the committed manifest (%s)' % (
+            len(bad), st['files'], ', '.join(bad[:3]))
+    return {'installed': installed, 'verified': st['ready'], 'parity': os.path.isfile(common.PARITY_FILE),
+            'model_root': common.MODEL_ROOT, 'problem': problem}
 
 
 def install_model_artifacts(path, log=print):
@@ -339,14 +347,17 @@ def readiness(ts=None):
          'ready on the store %s: `odys replay`, `odys ui up <post-seal dir>`' % store if os.path.isdir(store) and not demo_missing
          else 'needs ' + ' and '.join(x for x, ok in (('DEMO', not demo_missing),
                                                        ('sealed evidence you hold (ODYS_FACTORY_STORE; none at %s)' % store, os.path.isdir(store))) if not ok)),
-        ('SHADOW', bool(have.get('model runtime')) and art['installed'],
-         ('M1-M5 score in SHADOW (recorded and shown, never acting) from %s%s' % (
+        ('SHADOW', bool(have.get('model runtime')) and art['verified'],
+         ('M1-M5 score in SHADOW (recorded and shown, never acting) from %s, every artifact hash-verified%s' % (
              art['model_root'], '' if art['parity'] else '; golden parity is not recorded on this host yet, so every stream '
              'abstains with GOLDEN_VECTOR_PARITY_UNVERIFIED (apps/odys-models/parity.py)'))
-         if have.get('model runtime') and art['installed'] else
+         if have.get('model runtime') and art['verified'] else
          'needs ' + ', '.join(x for x, ok in (('the model runtime (odys setup --models)', have.get('model runtime')),
-                                              ('the model artifacts (odys setup --models <path>; private, not in the repository)',
-                                               art['installed'])) if not ok)
+                                              ('the model artifacts (odys setup --models <path>; private, not in the repository)'
+                                               if not art['installed'] else
+                                               'the model artifacts verified: installed, not verified (%s; reinstall with odys '
+                                               'setup --models <path>)' % art['problem'],
+                                               art['verified'])) if not ok)
          + '; without the artifacts model scoring abstains (UNAVAILABLE, no record), without the runtime the streams report NOT_SCOREABLE'),
         ('LOCAL', not local_missing,
          'tools present: `odys local up` creates a bounded, disposable kind cluster (odys-local); `odys local run --all` says what can '
