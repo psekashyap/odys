@@ -5,7 +5,7 @@ A replay made by another commit, or at another time, cannot carry the same seals
 produced it and when, and every seal, derived id and file digest follows from that. So this does not compare seals. It
 compares CONTENT, and requires every difference to be one that provenance explains.
 
-What is read. Every regular file below evidence/, run/, eval-seq2/ and eval-seq2-2/ of BOTH directories:
+What is read. Every regular file below evidence/ and run/ of BOTH directories:
   evidence/      byte for byte (by sha256), whatever the file is called;
   *.json         leaf by leaf;
   *.jsonl        line by line (blank lines apart), each line as JSON, leaf by leaf;
@@ -13,7 +13,7 @@ What is read. Every regular file below evidence/, run/, eval-seq2/ and eval-seq2
   anything else  byte for byte (a lock file, a file of a kind this tool does not know).
 A file present on one side only is listed under `missing`, wherever it is and whatever its kind, a log included (a
 directory one side lacks is named once, with the number of files below it). A symbolic link or a special file is never
-read: it is listed as unexplained and counts as absent on its side. No file outside the four directories is opened; the
+read: it is listed as unexplained and counts as absent on its side. No file outside the two directories is opened; the
 top-level entries that are not one of them are named under `not_compared`.
 
 How two documents are compared. Objects pair by key, lists by position. A leaf is a number, a text, true, false, null,
@@ -64,7 +64,7 @@ Limits. This is a comparison, not a verification:
   - no seal, content digest, id or hash chain is recomputed. What a record states of itself is taken as stated, and so
     is a digest of something that is not a file here (rule `score lookup digest`). Replay records that exchanged their
     identities AND every reference to them consistently would not be told apart from the recorded ones;
-  - a log is not compared, and no file outside the four directories is opened (REPLAY.json, logs/, episode-science/);
+  - a log is not compared, and no file outside the two directories is opened (REPLAY.json, logs/, episode-science/);
   - the large files of the evidence pack are compared by digest only: the identities inside them (the trace ids of a
     Brain view) are not collected, and nothing is said about which part of the evidence a record used;
   - an identity quoted inside a longer text is followed only in the leaves rule `quoted identities` names; in any
@@ -91,7 +91,7 @@ import re
 import sys
 
 SCHEMA = 'odys.evaluator.replay-comparison.v2'
-TOPS = ('evidence', 'run', 'eval-seq2', 'eval-seq2-2')
+TOPS = ('evidence', 'run')
 SIDES = ('recorded', 'replay')
 ABSENT = object()                                            # a ledger line one side does not have
 KEPT = 60                                                    # how many unexplained differences are listed (all are counted)
@@ -124,7 +124,7 @@ RULES = {
     'production epoch': 'sealed_at_ts; at_ts under truth_access or at the top of a TRUTH-ACCESS.jsonl line. Two finite numbers',
     'duration or size': 'wall_s, investigation_wall_s, brain_wall_s, models_wall_s, max_rss_mib; duration_ms under runtime; any leaf directly under '
                         'runtime_ms. Two finite numbers, neither negative',
-    'path under the output root': 'inputs_opened; path under provenance; sequence_summary_5s under evaluation. Two texts, each a path below its own '
+    'path under the output root': 'inputs_opened; path under provenance; campaign_scorecard under evaluation. Two texts, each a path below its own '
                                   'directory, and the same path relative to it',
     'score lookup digest': 'result_sha256 of a trace query whose kind is MODEL_SCORE_LOOKUP on both sides (the digest of an answer made of score '
                            'records, which is not a file here). Two sha256 digests',
@@ -450,7 +450,7 @@ class Comparison:
             rule, ok = 'production epoch', number(a) and number(b)
         elif name in DURATIONS or (name == 'duration_ms' and parent == 'runtime') or parent == 'runtime_ms':
             rule, ok = 'duration or size', number(a) and number(b) and a >= 0 and b >= 0
-        elif name == 'inputs_opened' or (name == 'path' and parent == 'provenance') or (name == 'sequence_summary_5s' and parent == 'evaluation'):
+        elif name == 'inputs_opened' or (name == 'path' and parent == 'provenance') or (name == 'campaign_scorecard' and parent == 'evaluation'):
             ra, rb = (r.rstrip('/') + '/' for r in self.roots)
             rule, ok = 'path under the output root', text and a.startswith(ra) and b.startswith(rb) and a[len(ra):] == b[len(rb):]
         elif name == 'result_sha256':
@@ -522,8 +522,8 @@ class Comparison:
             except OSError:
                 outside[side] = []
         if outside['recorded'] or outside['replay']:
-            out['not_compared'].append(dict(outside, kind='top-level entries other than evidence/, run/, eval-seq2/, eval-seq2-2/',
-                                            reason='not an output of the four replayed steps: nothing outside the four directories is read'))
+            out['not_compared'].append(dict(outside, kind='top-level entries other than evidence/ and run/',
+                                            reason='not an output of the replayed steps: nothing outside the two directories is read'))
         derived = [(rel, how) for rel, how in derived if how not in NOT_COMPARED]
         for rel, how in derived:                                      # pass 1: which identity of one side is which of the other
             digests[rel] = self.declare(rel, how)

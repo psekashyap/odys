@@ -189,7 +189,7 @@
  "capacity": {},
  "causes": [],
  "conditions": [],
- "content_sha256": "cdda887bfeaad446e6c0aca47ef67ec4e6d6f6369e2dac03d3b62c2127f549c8",
+ "content_sha256": "06b32054405c6180725842869b65e43d5f7d12bddb17aae0f1248ec2990bf570",
  "contract_id": "small-sparse-s4711.F04.c1",
  "effective": false,
  "envelope": {},
@@ -280,14 +280,6 @@
   },
   "compound_spec": null
  },
- "policy_adoption": {
-  "policy_sha256": "3f78f89f89b81d06b0d201a8d9f3c993801bf151cf713e298d83543b50fd85f8",
-  "proposal": {
-   "id": "V2-SC-1-r6-CLASS-B.r3",
-   "sha256": "6666666666666666666666666666666666666666666666666666666666666666"
-  },
-  "status": "PROPOSED"
- },
  "power": {
   "alpha": 0.05,
   "power": 0.8
@@ -305,7 +297,7 @@
   ]
  },
  "schema": "odys.factory.v2.experiment-contract.v2",
- "scientific_sha256": "b504315af5adc6a5d35cc98fa476450134f79d832ae38c3b37e5213952ab2585",
+ "scientific_sha256": "565022e867582ba1de605c000947d54918db37460073b38db4c6c8d54b42333f",
  "scope": {
   "environment_sha256": null,
   "families": [

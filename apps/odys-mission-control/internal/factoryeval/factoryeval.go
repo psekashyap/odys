@@ -42,8 +42,8 @@ const (
 	LifecycleSchema    = "odys.factory.v2.episode.v1"
 	ScenariosSchema    = "odys.evidence-pack.scenarios.v1"
 	SequenceEvalSchema = "odys.decision-sequence-eval.v1"
-	// SequenceEval5sSchema is the separately versioned 5 s evaluator (SI3
-	// rule 1: frozen v1 rules plus binding to either sealed Brain view and
+	// SequenceEval5sSchema is the 5 s evaluation the evaluator writes
+	// (ops/factory/v2/decision_eval.py: the sequence rules plus binding to either sealed Brain view and
 	// the grid step of the bound view); its view_binding names the bound
 	// view, which must be one of this episode's sealed views.
 	SequenceEval5sSchema = "odys.decision-sequence-eval.5s.v1"
@@ -130,7 +130,7 @@ type Plane5s struct {
 }
 
 // Plane 5 s statuses (arena brainview.Plane5sStatuses). READ_TIMEOUT is the
-// revised candidate's (r2 7a60ec51, R2 M1: a Brain-step read cut by its
+// arena candidate 7a60ec51's (a Brain-step read cut by its
 // deadline or the Brain-plane budget); like every non-ARCHIVED status it
 // names no 5 s view and is never exported.
 const (

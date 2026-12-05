@@ -9,7 +9,7 @@ derived, and names it in `source`:
                                             admission_gate; EVENTS.jsonl RUN_START instant)
   - the dataset provider snapshot record   (tools/dataset_provider.py: verification, quality.telemetry_quality, features.windows,
                                             admission.structural, qualify.verdict + criteria, training_eligibility, partition)
-  - the post-seal Brain-evaluation record  (DECISION-EVAL-SEQ-2 / SEQUENCE-EVALUATION: blinding, evaluation_mode, data_state,
+  - the post-seal Brain-evaluation record  (decision_eval's SEQUENCE-EVALUATION: blinding, evaluation_mode, data_state,
                                             side_channel; LEAK-VERDICT-V2 POST-SEAL-LEAKAGE.v2 status)
   - an optional prospective registration   (schema below; checked, never written by this tool)
 
@@ -42,13 +42,13 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
-from v2 import common  # noqa: E402
+from v2 import common, decision_eval  # noqa: E402
 
 SCHEMA = common.schema('episode-science')
 REG_SCHEMA = common.schema('prospective-registration')
 P, F, M = 'PASS', 'FAIL', 'MISSING'
 HEX64 = re.compile(r'^[0-9a-f]{64}$')
-POST_SEAL_NAMES = ('DECISION-EVAL-SEQ-2.json', 'SEQUENCE-EVALUATION.json', 'POST-SEAL-LEAKAGE.v2.json')
+POST_SEAL_NAMES = decision_eval.POST_SEAL_RECORDS     # SEQUENCE-EVALUATION.json, POST-SEAL-LEAKAGE.v2.json
 
 
 def _c(cid, status, reason, source, value):
@@ -186,11 +186,11 @@ def post_seal_index(roots):
 
 
 def post_seal_view(entry):
-    """Reduce the records of one episode to the fields Q2 consumes. SEQ-2 is preferred (highest rule_set, then path); the
+    """Reduce the records of one episode to the fields Q2 consumes. The last evaluation by path is used; the
     leakage verdicts of every record must agree, else the leakage field is CONFLICTING (never resolved toward PASS)."""
     if not entry:
         return None
-    seqs = sorted(entry['seq'], key=lambda x: (x[1].get('evaluator_version') == 'DECISION-EVAL-SEQ-2', str(x[1].get('rule_set')), x[0]))
+    seqs = sorted(entry['seq'], key=lambda x: x[0])
     p, s = seqs[-1] if seqs else (None, {})
     sc = s.get('side_channel')
     leaks = {(d.get('leakage') or {}).get('status') for _, d in entry['seq'] if d.get('leakage')} | \

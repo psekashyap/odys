@@ -375,23 +375,24 @@ class ContractRules(unittest.TestCase):
         self.assertEqual(r['disposition'], E.INVALID)
         self.assertTrue(any(text in x for x in r['reasons']), r['reasons'])
 
-    def test_frozen_needs_policy_adoption_and_measurement_seal(self):
-        self.invalid(lambda k: k.pop('policy_adoption'), 'carries policy_adoption and measurement_seal')
-
     def test_frozen_needs_measurement_seal(self):
-        self.invalid(lambda k: k.pop('measurement_seal'), 'carries policy_adoption and measurement_seal')
+        self.invalid(lambda k: k.pop('measurement_seal'), 'carries a measurement_seal')
 
-    def test_frozen_needs_adopted_policy(self):
-        self.invalid(lambda k: k['policy_adoption'].__setitem__('status', 'PROPOSED'), 'ADOPTED policy')
-
-    def test_frozen_needs_adoption_record(self):
-        self.invalid(lambda k: k['policy_adoption'].pop('adoption_record'), 'adoption_record')
-
-    def test_decision_before_freeze(self):
-        self.invalid(lambda k: k['policy_adoption'].__setitem__('decided_at', '2027-01-15T08:05:00Z'), 'decided_at must be strictly before freeze_at')
-
-    def test_policy_is_the_tolerances_policy(self):
-        self.invalid(lambda k: k['policy_adoption'].__setitem__('policy_sha256', 'c' * 64), 'policy_sha256 is not acceptance.tolerances.policy_sha256')
+    def test_no_policy_adoption_is_read(self):
+        """Rule 4: the fixtures carry no policy_adoption (an operator approval record) and are judged; an old contract that still
+        carries one is accepted whatever it states, as the Go binding decodes it leniently and ignores it."""
+        self.assertNotIn('policy_adoption', TE.load(self.c.contract))
+        self.assertEqual(self.c.run()['disposition'], E.TRAINABLE)
+        for old in ({'policy_sha256': 'c' * 64, 'status': 'PROPOSED', 'proposal': {'id': 'p', 'sha256': 'd' * 64}},
+                    {'policy_sha256': 'c' * 64, 'status': 'ADOPTED', 'proposal': {'id': 'p', 'sha256': 'd' * 64},
+                     'adoption_record': {'schema': 'go-adopt', 'sha256': 'e' * 64}, 'decided_at': '2027-01-15T08:05:00Z',
+                     'decided_by': 'someone'},
+                    'ADOPTED'):
+            with self.subTest(old=old):
+                c = TE.Case('pass', tempfile.mkdtemp(dir=self.tmp))
+                c.rewrite_contract(lambda k, old=old: k.__setitem__('policy_adoption', old))
+                r = c.run()
+                self.assertEqual(r['disposition'], E.TRAINABLE, r['reasons'])
 
     def test_seal_before_freeze_and_not_after_derivation(self):
         self.invalid(lambda k: k['measurement_seal'].__setitem__('sealed_at', '2027-01-15T08:06:00Z'), 'strictly before freeze_at')
@@ -1413,15 +1414,15 @@ class FrozenGolden(unittest.TestCase):
         self.assertEqual(g['status'], 'FROZEN')
         self.assertEqual(E.contract_problems(g), [])
 
-    def test_decided_at_equal_to_freeze_refused(self):
-        p = self.broken(lambda c: c['policy_adoption'].__setitem__('decided_at', c['freeze_at']))
-        self.assertTrue(any('decided_at' in x for x in p), p)
+    def test_golden_carries_no_approval_record(self):
+        g = TE.load(self.GOLDEN)
+        self.assertNotIn('policy_adoption', g)
+        self.assertNotIn('decided_by', json.dumps(g))
+        self.assertEqual(self.broken(lambda c: c.__setitem__('policy_adoption', {'status': 'PROPOSED'})), [])
 
     def test_each_rule_refused(self):
         for name, fn in (('sealed_at = freeze_at', lambda c: c['measurement_seal'].__setitem__('sealed_at', c['freeze_at'])),
                          ('no measurement_seal', lambda c: c.pop('measurement_seal')),
-                         ('PROPOSED on FROZEN', lambda c: c['policy_adoption'].__setitem__('status', 'PROPOSED')),
-                         ('other policy', lambda c: c['policy_adoption'].__setitem__('policy_sha256', 'e' * 64)),
                          ('free-text rank rule', lambda c: c['acceptance']['checks'][0]['alpha_allocated'].__setitem__('rank_rule', 'Holm step-down'))):
             with self.subTest(rule=name):
                 self.assertTrue(self.broken(fn), name)

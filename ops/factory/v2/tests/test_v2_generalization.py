@@ -358,8 +358,6 @@ class GH5Evaluator(unittest.TestCase):
 
         def draft(x):
             x['status'] = 'DRAFT'
-            x['policy_adoption'] = {k: v for k, v in x['policy_adoption'].items() if k in ('policy_sha256', 'proposal')}
-            x['policy_adoption']['status'] = 'PROPOSED'
         c.rewrite_contract(draft)
         rc, r = c.cli()
         valid_i6(self, r)

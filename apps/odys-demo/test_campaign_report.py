@@ -25,7 +25,7 @@ class Report(unittest.TestCase):
         self.d = tempfile.mkdtemp(prefix='campreport-')
         self.root = os.path.join(self.d, 'live-shadow')
         run = os.path.join(self.d, 'store', 'factory', 'R')
-        # F03: sealed VALID episode with a journalled fault, score records, Brain summary and both evaluations
+        # F03: sealed VALID episode with a journalled fault, score records, Brain summary and its scorecard
         put(os.path.join(run, 'campaign', 'episodes', 'f03', 'a1', 'run', 'state', 'run', 'journal', 'ep-1', 'F-ERROR-RATE.json'),
             {'fixture': 'SYNTHETIC', 'fault_id': 'F-ERROR-RATE', 'provider_ref': 'deployments/svc-a', 'applied_at': '2026-11-20T16:00:20Z', 'removed_at': '2026-11-20T16:00:44Z'})
         c1 = os.path.join(self.root, 'c-1')
@@ -35,13 +35,12 @@ class Report(unittest.TestCase):
         put(os.path.join(c1, 'run', 'SUMMARY.brain.json'), {'source_git_sha': 'a' * 40, 'episodes': [
             {'episode_id': 'ep-1', 'n_decisions': 11, 'final_reason': 'SYMPTOMS_RESOLVED', 'view': {'used': '5s'},
              'models_summary': {'streams': {'M4': {'status_counts': {'SCORED': 1}}}}}]})
-        put(os.path.join(c1, 'run', 'evaluator', 'SEQUENCE-SUMMARY.5s.json'), {'episodes_detail': [
-            {'episode_id': 'ep-1', 'overall': 'PARTIAL', 'recovered_by': 'EXPERIMENT_SAFETY_RESTORATION', 'brain_credited_for_recovery': False,
-             'first_decision': {'detection': 'DETECTED_DURING_FAULT', 'delay_s': 10.3, 'diagnosis': 'MATCH', 'action': 'APPROPRIATE'},
-             'trajectory': {'final_diagnosis': 'MATCH'}, 'leakage_ok': True, 'sealed_before_truth': True}]})
-        put(os.path.join(c1, 'eval-seq2-2', 'ep-1', 'eval-seq', 'DECISION-EVAL-SEQ-2.2.json'),
-            {'outcome': 'PARTIAL', 'reasons': ['DECISION_PARTIAL'], 'detection': {'verdict': 'DETECTED_DURING_FAULT'}, 'blinding': 'NON_BLIND',
-             'evaluation_mode': 'RETROSPECTIVE', 'counts': {'action': {'GOOD': 10, 'LAGGED': 1}, 'reasons': {'ACTION_LAGGED': 1}}})
+        put(os.path.join(c1, 'run', 'ep-1', 'SCORECARD.json'),
+            {'schema': 'odys.episode-scorecard.v1', 'episode_id': 'ep-1', 'verdict': 'PARTIAL', 'reasons': ['DECISION_PARTIAL'], 'blinding': 'NON_BLIND',
+             'evaluation_mode': 'RETROSPECTIVE', 'sealed_before_truth': True, 'leakage': {'status': 'PASS', 'ok': True},
+             'detection': {'verdict': 'DETECTED_DURING_FAULT', 'delay_s': 10.3}, 'diagnosis': {'initial': 'CORRECT', 'final': 'CORRECT'},
+             'remediation': {'classes': {'GOOD': 10, 'LAGGED': 1}, 'score': 0.909091, 'recovered_by': 'EXPERIMENT_SAFETY_RESTORATION',
+                             'brain_credited_for_recovery': False}})
         put(os.path.join(c1, 'run', 'ep-1', 'governance-seq', 'SEQUENCE-GOVERNANCE.json'),
             {'counts': {'dispositions': {'ACTION_ALLOWED': 1, 'NO_ACTION': 2}}, 'executor_factory_calls_run': 0, 'execution': 'NEVER: C0 is not implemented'})
         put(os.path.join(c1, 'episode-science', 'EPISODE-SCIENCE-STEP.json'),
@@ -91,12 +90,13 @@ class Report(unittest.TestCase):
         f03, f08 = doc['episodes']
         self.assertEqual((f03['guard_breaching_ticks'], f03['factory']['episode_result'], f03['faults'][0]['cells']), (1, 'VALID_EPISODE', {'M4': '1/1 @25.0s'}))
         b = f03['brain']
-        self.assertEqual((b['decisions'], b['first_decision']['delay_s'], b['seq2_2']['outcome'], b['seq2_2']['decision_reasons'], b['governance']['executor_calls']),
-                         (11, 10.3, 'PARTIAL', {'ACTION_LAGGED': 1}, 0))
+        self.assertEqual((b['decisions'], b['scorecard']['delay_s'], b['scorecard']['verdict'], b['scorecard']['action_classes'], b['governance']['executor_calls']),
+                         (11, 10.3, 'PARTIAL', {'GOOD': 10, 'LAGGED': 1}, 0))
         self.assertIsNone(f08['brain'])
         self.assertEqual(f08['faults'][0]['status'], 'NOT_SCORED')
         text = cr.render(doc)
-        self.assertIn('| F03 | 11 | DETECTED_DURING_FAULT at 10.3 s; diagnosis MATCH; action APPROPRIATE | MATCH | PARTIAL | PARTIAL | {"ACTION_LAGGED": 1} |', text)
+        self.assertIn('| F03 | 11 | DETECTED_DURING_FAULT at 10.3 s | CORRECT -> CORRECT | PARTIAL | ["DECISION_PARTIAL"] | {"GOOD": 10, "LAGGED": 1} | '
+                      'EXPERIMENT_SAFETY_RESTORATION (Brain credited: False) | SYMPTOMS_RESOLVED |', text)
         self.assertIn('| F08 | no Brain run (INVALID_EPISODE) |', text)
         self.assertIn('| F08 | `ep-2` | INVALID_EPISODE | UNKNOWN | UNKNOWN | CLEAN | 0 | INVALID | REFUSE |', text)
         self.assertIn('Not a detection rate, not a qualification', text)

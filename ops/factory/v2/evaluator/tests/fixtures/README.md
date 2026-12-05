@@ -14,8 +14,8 @@
   independent verdict to exercise the agreement path only (no Go agreement is claimed for v4).
 - v4 records state their rank rule per check (`holm ...` for the single binomial_upper family, `bonferroni ...` otherwise), and the
   v4 contracts state the same class; `n_effective_inflation` 1.4 = the contract's `n_effective_rule.inflation`.
-- I4 rev 1.3: every FROZEN `contract.json` carries an ADOPTED `policy_adoption` (decided_at before freeze_at) and a
-  `measurement_seal` whose `stage_sums_sha256` is the sha256 of `<case>/measurement/SHA256SUMS` (the sealed pre-injection
+- I4 rev 1.3: every FROZEN `contract.json` carries a `measurement_seal` (and no `policy_adoption`: Rule 4, no operator approval
+  record is written or read) whose `stage_sums_sha256` is the sha256 of `<case>/measurement/SHA256SUMS` (the sealed pre-injection
   measurement stage); contracts carry no `acceptance.tolerances.path` (the record is bound by sha and passed explicitly);
   rank rules are the enum `bonferroni` | `holm_stepdown`; `family_wise.method` is `holm` only for v4-errors.
 - every `contract.json` is a valid I4 experiment-contract.v2 and every `identity.json` a valid I9 record (iface validators).

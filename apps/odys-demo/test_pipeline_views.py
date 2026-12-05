@@ -1,4 +1,4 @@
-"""SI3 S2: run-seq view selection (stdlib only; synthetic packs, no Brain or model run).
+"""pipeline.py run-seq: view selection and the evaluator wiring (stdlib only; synthetic packs, no Brain or model run).
 
     python3 -I -B -m unittest discover -s apps/odys-demo -p 'test_*.py'
 """
@@ -180,7 +180,7 @@ class CommandLines(unittest.TestCase):
             real = pipeline.heavy
             pipeline.heavy = lambda args, log: calls.append(args) or (1, 0.0)
             try:
-                for entry in (lambda o: pipeline.run_seq(p.root, o, set(), 'NON_BLIND'), lambda o: pipeline.run(p.root, o, set())):
+                for entry in (lambda o: pipeline.run_seq(p.root, o, set(), 'NON_BLIND'),):
                     out = os.path.join(self.d, 'run-bad-' + name)
                     with self.assertRaises(SystemExit, msg=name):
                         entry(out)
@@ -202,29 +202,6 @@ class CommandLines(unittest.TestCase):
         finally:
             pipeline.heavy = real
 
-    def test_legacy_run_refuses_a_non_replay_pack_and_keeps_replay_unchanged(self):
-        calls = []
-        real = pipeline.heavy
-        pipeline.heavy = lambda args, log: calls.append(args) or (1, 0.0)
-        try:
-            for ds in ('SYNTHETIC', 'LIVE'):
-                p = Pack(os.path.join(self.d, 'legacy-' + ds), data_state=ds)
-                out = os.path.join(self.d, 'run-legacy-' + ds)
-                with self.assertRaises(SystemExit) as cm:
-                    pipeline.run(p.root, out, set())
-                self.assertIn(ds, str(cm.exception))
-                self.assertFalse(os.path.exists(out))
-            self.assertEqual(calls, [])
-            p = Pack(os.path.join(self.d, 'legacy-REPLAY'))
-            out = os.path.join(self.d, 'run-legacy-REPLAY')
-            pipeline.run(p.root, out, set())
-        finally:
-            pipeline.heavy = real
-        self.assertEqual([c[3] for c in calls], ['apps/odys-models/score.py', 'apps/odys-brain/brain.py', 'apps/odys-brain/brain.py'])
-        self.assertFalse([c for c in calls if '--data-state' in c])     # the run-2 command lines are unchanged
-        with open(os.path.join(out, 'SUMMARY.brain.json')) as f:
-            self.assertEqual(json.load(f)['data_state'], 'REPLAY')
-
     def test_refused_5s_runs_nothing(self):
         p = Pack(os.path.join(self.d, 'px'), five={'brainview_5s_sha256': '0' * 64})
         calls, rows, out = self.run_side(p)
@@ -232,62 +209,88 @@ class CommandLines(unittest.TestCase):
         self.assertTrue(rows[0]['contract_problems'])
 
 
-class LeakV2Wiring(unittest.TestCase):
-    """LEAK-VERDICT-V2: after each written sequence evaluation, run-seq runs the V2 verdict on the same view, scenarios and
-    governance directory; the evaluator command line is unchanged; a failed evaluation gets no V2 run."""
+class EvaluatorWiring(unittest.TestCase):
+    """Stage 4: decision_eval.py episode on every governed episode with a sequence, then decision_eval.py campaign over the
+    run; nothing is evaluated without evaluator truth in the pack."""
 
     def setUp(self):
-        self.d = tempfile.mkdtemp(prefix='pipe-leakv2-')
+        self.d = tempfile.mkdtemp(prefix='pipe-eval-')
 
     def tearDown(self):
         shutil.rmtree(self.d)
 
-    def run_eval(self, five, eval_rc=0):
-        p = Pack(os.path.join(self.d, 'p'), five={} if five else None)
-        os.makedirs(os.path.join(p.root, 'evaluator'))
-        scen = os.path.join(p.root, 'evaluator', 'SCENARIOS.json')
-        with open(scen, 'w') as f:
-            f.write('{}')
+    def run_eval(self, eval_rc=0, scenarios=True, rows=None, blinding='NON_BLIND'):
+        p = Pack(os.path.join(self.d, 'p'), five={})
+        if scenarios:
+            os.makedirs(os.path.join(p.root, 'evaluator'))
+            with open(os.path.join(p.root, 'evaluator', 'SCENARIOS.json'), 'w') as f:
+                f.write('{}')
         out = os.path.join(self.d, 'run')
-        os.makedirs(os.path.join(out, EP, 'eval-seq'))
+        os.makedirs(os.path.join(out, EP))
         view = pipeline.select_view(p.root, p.entry)[1]
-        rows = [{'episode_id': EP, 'contract_problems': [], 'n_decisions': 1, 'view': view}]
+        rows = rows or [{'episode_id': EP, 'contract_problems': [], 'n_decisions': 1, 'view': view},
+                        {'episode_id': 'ep-refused', 'contract_problems': ['x'], 'view': view}]
         calls, real = [], pipeline.heavy
 
         def fake(args, log):
             calls.append(args)
-            if 'evaluate-sequence' in args and eval_rc == 0:
-                open(os.path.join(out, EP, 'eval-seq', 'SEQUENCE-EVALUATION.json'), 'w').close()
-            if 'verdict' in args:
-                open(os.path.join(out, EP, 'eval-seq', 'POST-SEAL-LEAKAGE.v2.json'), 'w').close()
-            return (eval_rc if 'evaluate-sequence' in args else 0), 0.0
+            if args[4] == 'episode' and eval_rc == 0:
+                open(os.path.join(args[5], 'SCORECARD.json'), 'w').close()
+            if args[4] == 'campaign':
+                with open(os.path.join(args[5], 'CAMPAIGN-SCORECARD.json'), 'w') as f:
+                    json.dump({'blinding': {'NON_BLIND': 1}}, f)
+            return (eval_rc if args[4] == 'episode' else 0), 0.0
         pipeline.heavy = fake
         try:
-            pipeline.seq_evaluate(p.root, out, rows)
+            ev = pipeline.seq_evaluate(p.root, out, rows, blinding)
         finally:
             pipeline.heavy = real
-        return calls, p, out, scen
+        return calls, p, out, ev
 
-    def test_v2_runs_on_the_view_the_evaluation_used(self):
-        for five in (False, True):
-            calls, p, out, scen = self.run_eval(five)
-            view = os.path.join(p.root, 'brain', EP + ('.brainview-5s.json' if five else '.brainview.json'))
-            tool = 'ops/factory/v2/decision_eval_seq_5s.py' if five else 'ops/factory/v2/decision_eval_seq.py'
-            w, gov = os.path.join(out, EP, 'eval-seq'), os.path.join(out, EP, 'governance-seq')
-            self.assertEqual(calls[0], [pipeline.PY, '-I', '-B', tool, 'evaluate-sequence', '--work', w, '--sequence-dir',
-                                        os.path.join(out, EP, 'brain'), '--brainview', view, '--scenarios', scen, '--governance-dir', gov])
-            self.assertEqual(calls[1], [pipeline.PY, '-I', '-B', 'ops/factory/v2/post_seal_leakage_v2.py', 'verdict', '--work', w,
-                                        '--brainview', view, '--scenarios', scen, '--governance-dir', gov,
-                                        '--governance-ledger', os.path.join(out, '_governance', 'GOVERNANCE-LEDGER.jsonl')])
-            self.assertEqual(calls[-1][3:7], ['ops/factory/v2/post_seal_leakage_v2.py', 'summarize', '--out',
-                                              os.path.join(out, 'evaluator', 'POST-SEAL-LEAKAGE-SUMMARY.v2.json')])
-            self.assertEqual(calls[-1][7:], [os.path.join(w, 'POST-SEAL-LEAKAGE.v2.json')])
-            shutil.rmtree(p.root)
-            shutil.rmtree(out)
+    def test_episode_then_campaign(self):
+        calls, p, out, (ev, camp) = self.run_eval()
+        self.assertEqual(calls, [[pipeline.PY, '-I', '-B', 'ops/factory/v2/decision_eval.py', 'episode', os.path.join(out, EP),
+                                  '--evidence', p.root],
+                                 [pipeline.PY, '-I', '-B', 'ops/factory/v2/decision_eval.py', 'campaign', out]])
+        self.assertEqual((ev, camp), ({'evaluated': 1}, os.path.join(out, 'CAMPAIGN-SCORECARD.json')))
 
-    def test_no_v2_without_a_written_evaluation(self):
-        calls, p, out, scen = self.run_eval(True, eval_rc=3)
-        self.assertFalse([c for c in calls if 'post_seal_leakage_v2.py' in ' '.join(c)])
+    def test_a_blind_request_is_the_evaluator_s_to_grant(self):
+        calls, p, out, (ev, camp) = self.run_eval(blinding='BLIND_CANDIDATE')
+        self.assertEqual(calls[0][-1], '--request-blind')
+        self.assertNotIn('--request-blind', calls[-1])
+
+    def test_a_failed_episode_is_not_counted(self):
+        calls, p, out, (ev, camp) = self.run_eval(eval_rc=3)
+        self.assertEqual(ev, {'evaluated': 0})
+        self.assertEqual(calls[-1][4], 'campaign')
+
+    def test_no_evaluator_truth_evaluates_nothing(self):
+        calls, p, out, ev = self.run_eval(scenarios=False)
+        self.assertEqual((calls, ev), ([], ({}, None)))
+
+    def test_run_seq_summary_carries_the_evaluator_blinding(self):
+        p = Pack(os.path.join(self.d, 'q'))
+        os.makedirs(os.path.join(p.root, 'evaluator'))
+        with open(os.path.join(p.root, 'evaluator', 'SCENARIOS.json'), 'w') as f:
+            f.write('{}')
+        out = os.path.join(self.d, 'run-q')
+        real = pipeline.heavy
+
+        def fake(args, log):
+            if args[4] == 'campaign':
+                with open(os.path.join(args[5], 'CAMPAIGN-SCORECARD.json'), 'w') as f:
+                    json.dump({'blinding': {'NON_BLIND': 2}}, f)
+            return 1, 0.0
+        pipeline.heavy = fake
+        try:
+            pipeline.run_seq(p.root, out, set(), 'BLIND_CANDIDATE')
+        finally:
+            pipeline.heavy = real
+        with open(os.path.join(out, 'evaluator', 'SUMMARY.json')) as f:
+            s = json.load(f)
+        self.assertEqual((s['blinding'], s['blinding_requested']), ({'NON_BLIND': 2}, 'BLIND_CANDIDATE'))
+        self.assertNotIn('operator', s['blinding_note'])
+        self.assertEqual(s['evaluation']['campaign_scorecard'], os.path.join(out, 'CAMPAIGN-SCORECARD.json'))
 
 
 if __name__ == '__main__':

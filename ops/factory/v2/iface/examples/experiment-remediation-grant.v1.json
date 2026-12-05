@@ -8,8 +8,8 @@
   "per_workload_max": 1,
   "scope": "episode"
  },
- "content_sha256": "a1dd11fe74ff14ccb6a6408821299117c6a210ea64be6e33088fcbe53f47f182",
- "contract_sha256": "990b3b1987a66d67f8849e11461946d0e1f0e93d6beecdc0f6da3917cbe1e337",
+ "content_sha256": "39adc04938ca270302025b9f6bd2de15aaf091f0252adfa1c1395c9296acc98f",
+ "contract_sha256": "e413e019d22ebb6e1bcfa441cbb3c37957fb242cb4d738c208123913520010e7",
  "cooldown_s": 120,
  "experiment_id": "small-sparse-s4711.f04.c1",
  "expires_at": "2026-11-04T11:12:00Z",

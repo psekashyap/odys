@@ -2,8 +2,8 @@
 directory, and (with --recorded) compare the result with the outputs recorded when the episode was first processed (stdlib).
 
 The steps are the middle of post_episode.sh, unchanged and in its order:
-  evidence pack -> pipeline.py run-seq (model scores, Brain sequence, governance, sequence evaluation)
-                -> DECISION-EVAL-SEQ-2 -> DECISION-EVAL-SEQ-2.2 (seq2_2_step.sh, pins checked fail-closed)
+  evidence pack -> pipeline.py run-seq (model scores, Brain sequence, governance, and the evaluator: one SCORECARD.json
+                   per episode and the run's CAMPAIGN-SCORECARD.json)
 post_episode.sh is the tool of a live campaign and stays as it is. This tool differs from it in four ways:
   - any CLEAN checkout may run it (no tracked change, no untracked file). The records it writes name THIS commit as their
     source; the recorded ones keep theirs;
@@ -23,7 +23,7 @@ change voids the replay (status INPUTS_NOT_STABLE, exit 1).
   python3 -I -B apps/odys-demo/replay_campaign.py --campaign <store>/factory/<UTC>/campaign/CAMPAIGN.json \\
       --out-root ~/odys-work/replay [--recorded ~/odys-work/live-shadow/<campaign_id>] [--store DIR] [--timeout-s N]
 
-Writes <out-root>/<campaign_id>/<sha12>/{evidence,run,eval-seq2,eval-seq2-2}, logs/<step>.log (0600), REPLAY.json and, with
+Writes <out-root>/<campaign_id>/<sha12>/{evidence,run}, logs/<step>.log (0600), REPLAY.json and, with
 --recorded, REPLAY-COMPARISON.json (replay_compare.py).
 
 M5 gate state (since the SHADOW-only adoption of M5_SHADOW_COMPUTATIONAL_PARITY on 2026-11-24). The recorded outputs say
@@ -91,14 +91,11 @@ def m5_gate_state(run_dir):
 
 
 def steps(store, campaign, out, py=None):
-    """[(name, argv)]: post_episode.sh's four processing steps (test_replay_campaign.py holds the two together)."""
+    """[(name, argv)]: post_episode.sh's processing steps (test_replay_campaign.py holds the two together)."""
     py = [py or sys.executable, '-I', '-B']
-    ev, run, s2, s22 = (os.path.join(out, x) for x in ('evidence', 'run', 'eval-seq2', 'eval-seq2-2'))
+    ev, run = (os.path.join(out, x) for x in ('evidence', 'run'))
     return [('evidence-pack', py + ['apps/odys-demo/evidence_pack.py', 'build', '--store', store, '--campaign', campaign, '--out', ev]),
-            ('run-seq', py + ['apps/odys-demo/pipeline.py', 'run-seq', '--evidence', ev, '--out', run, '--blinding', BLINDING]),
-            ('seq2', py + ['ops/factory/v2/decision_eval_seq2.py', 'run', '--brain-run', run, '--pack', ev, '--governance-root', run,
-                           '--scores-root', run, '--out', s2, '--mode', 'retrospective']),
-            ('seq2-2', ['bash', 'apps/odys-demo/seq2_2_step.sh', run, ev, s2, s22])]
+            ('run-seq', py + ['apps/odys-demo/pipeline.py', 'run-seq', '--evidence', ev, '--out', run, '--blinding', BLINDING])]
 
 
 def run_step(name, argv, log, timeout_s):

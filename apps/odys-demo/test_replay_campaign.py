@@ -35,7 +35,7 @@ class Replay(trq.Fixture):
                 f.write('SYNTHETIC %s\n' % name)
             if name == fail:
                 return 3, 'refused: SYNTHETIC failure of %s' % name
-            if name == 'seq2-2':
+            if name == 'run-seq':
                 trc.tree(self.out, SHA, '2026-11-21T06:25:00Z', digest)
                 if between:
                     between()
@@ -59,28 +59,36 @@ class Replay(trq.Fixture):
         trc.tree(self.recorded, 'a' * 40, '2026-11-20T16:30:00Z', 'a1' * 32)
         self.settle()
 
-    def test_the_four_steps_run_in_order_into_a_new_directory(self):
+    def test_the_steps_run_in_order_into_a_new_directory(self):
         self.assertEqual(self.tool(), 0, self.said)
-        self.assertEqual([n for n, _ in self.calls], ['evidence-pack', 'run-seq', 'seq2', 'seq2-2'])
+        self.assertEqual([n for n, _ in self.calls], ['evidence-pack', 'run-seq'])
         r = self.record()
         self.assertEqual((r['status'], r['source_git_sha'], r['campaign_id'], r['inputs_stable'], r['blinding_requested'], r['blind']),
                          ('OK', SHA, 'c-synthetic', True, 'NON_BLIND', False))
-        self.assertEqual([(s['step'], s['rc']) for s in r['steps']], [('evidence-pack', 0), ('run-seq', 0), ('seq2', 0), ('seq2-2', 0)])
+        self.assertEqual([(s['step'], s['rc']) for s in r['steps']], [('evidence-pack', 0), ('run-seq', 0)])
         self.assertNotIn('comparison', r)
         self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.out, 'REPLAY.json')).st_mode), 0o444)
         self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.out, 'logs')).st_mode), 0o700)
         self.assertEqual(self.tool(), 2, 'a second replay by the same commit into the same root is refused (write-once)')
         self.assertIn('exists (write-once)', self.said[0])
 
+    def test_post_episode_takes_no_source_pin_and_no_operator_review(self):
+        with open(os.path.join(HERE, 'post_episode.sh')) as f:
+            src = f.read()
+        self.assertIn('CAMPAIGN=${1:?', src)
+        self.assertIn('ROOT=${2:?', src)
+        for gone in ('FROZEN', 'frozen source', 'operator review', 'rev-parse HEAD)\nif'):
+            self.assertNotIn(gone, src)
+        with open(os.path.join(HERE, 'live_campaign.py')) as f:
+            live = f.read()
+        self.assertIn("'post_episode.sh'),\n                                     summ['campaign_record']", live)
+
     def test_the_steps_are_post_episode_shs_own(self):
         """post_episode.sh is the reference for the post-seal pipeline. If its steps change, this fails and the replay follows."""
         with open(os.path.join(HERE, 'post_episode.sh')) as f:
             src = f.read()
         want = {'evidence-pack': r'python3 -I -B (apps/odys-demo/evidence_pack\.py build --store "\$STORE" --campaign "\$CAMPAIGN" --out "\$OUT/evidence")',
-                'run-seq': r'python3 -I -B (apps/odys-demo/pipeline\.py run-seq --evidence "\$OUT/evidence" --out "\$OUT/run" --blinding )BLIND_CANDIDATE',
-                'seq2': r'python3 -I -B (ops/factory/v2/decision_eval_seq2\.py run --brain-run "\$OUT/run" --pack "\$OUT/evidence" --governance-root "\$OUT/run" \\\n'
-                        r'  --scores-root "\$OUT/run" --out "\$OUT/eval-seq2" --mode retrospective)',
-                'seq2-2': r'(bash apps/odys-demo/seq2_2_step\.sh "\$OUT/run" "\$OUT/evidence" "\$OUT/eval-seq2" "\$OUT/eval-seq2-2")'}
+                'run-seq': r'python3 -I -B (apps/odys-demo/pipeline\.py run-seq --evidence "\$OUT/evidence" --out "\$OUT/run" --blinding )BLIND_CANDIDATE'}
         mine = dict(rc.steps('STORE', 'CAMPAIGN', 'OUT', py='python3'))
         for name, pattern in want.items():
             m = re.search(pattern, src)
@@ -246,7 +254,7 @@ class Replay(trq.Fixture):
         os.environ[rc.M5_GATE_ENV] = rc.M5_GATE_CLOSED
         self.addCleanup(os.environ.pop, rc.M5_GATE_ENV, None)
         self.assertEqual(self.tool(recorded=self.recorded, step=self.env_seen()), 0, self.said)
-        self.assertEqual(self.env, [None] * 4)
+        self.assertEqual(self.env, [None] * 2)
         self.assertEqual(os.environ.get(rc.M5_GATE_ENV), rc.M5_GATE_CLOSED, 'the caller\'s environment is restored')
         r = self.record()
         self.assertEqual((r['m5_gate']['mode'], r['m5_gate']['recorded_state'], r['m5_gate']['replay_state'], r['historical_reproduction']),
@@ -264,7 +272,7 @@ class Replay(trq.Fixture):
     def test_the_recorded_mode_closes_the_class_only_for_its_steps_and_records_why(self):
         self.recorded_tree()
         self.assertEqual(self.tool(recorded=self.recorded, m5_gate='recorded', step=self.env_seen()), 0, self.said)
-        self.assertEqual(self.env, [rc.M5_GATE_CLOSED] * 4)
+        self.assertEqual(self.env, [rc.M5_GATE_CLOSED] * 2)
         self.assertIsNone(os.environ.get(rc.M5_GATE_ENV))
         g = self.record()['m5_gate']
         self.assertEqual((g['mode'], g['closed_by_replay'], g['recorded_state'], g['replay_state']), ('RECORDED', True, 'CLOSED_PRE_ADOPTION', 'CLOSED_PRE_ADOPTION'))
@@ -295,7 +303,7 @@ class Replay(trq.Fixture):
 
     def test_a_replay_that_lacks_a_recorded_file_is_incomplete(self):
         self.recorded_tree()
-        gone = lambda: os.remove(os.path.join(self.out, 'eval-seq2', 'evaluator', 'SEQUENCE-SUMMARY.seq2.json'))   # noqa: E731
+        gone = lambda: os.remove(os.path.join(self.out, 'run', 'CAMPAIGN-SCORECARD.json'))   # noqa: E731
         self.assertEqual(self.tool(recorded=self.recorded, step=self.stub(between=gone)), 3)
         self.assertEqual(self.record()['comparison']['verdict'], 'INCOMPLETE')
 

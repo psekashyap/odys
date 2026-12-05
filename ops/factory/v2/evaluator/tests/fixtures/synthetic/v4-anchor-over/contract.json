@@ -149,7 +149,7 @@
  "capacity": {},
  "causes": [],
  "conditions": [],
- "content_sha256": "2b21ca692dc9fa16865418042157dd4091b7ac0138f0af498732e86243e8e840",
+ "content_sha256": "998874cd1d64a0139c98965192dec5f19398444ad541c4500ac5a533ebc800ab",
  "contract_id": "synthetic-v4-anchor-over",
  "effective": false,
  "envelope": {},
@@ -159,7 +159,7 @@
  },
  "executor": {
   "schema": "odys.factory.v2.executor-config.v1",
-  "sha256": "5ffd619bbc3317f08f6351b268582699c91a5f040cd00fba9a3756ac1624f223"
+  "sha256": "ef973d431c3e7ce03c378d93e0848bb259703067caf49712412a8d9ee2ccd567"
  },
  "freeze_at": "2027-01-15T08:05:00Z",
  "lifecycle": {
@@ -237,20 +237,6 @@
   },
   "compound_spec": null
  },
- "policy_adoption": {
-  "adoption_record": {
-   "schema": "odys.factory.v2.policy-adoption.v1",
-   "sha256": "bc882ce7d58104e7c9963179ad0e1185b728980d2d5b640b6479497133cb0743"
-  },
-  "decided_at": "2027-01-15T07:26:40Z",
-  "decided_by": "Synthetic Fixture Author",
-  "policy_sha256": "3f78f89f89b81d06b0d201a8d9f3c993801bf151cf713e298d83543b50fd85f8",
-  "proposal": {
-   "id": "V2-SC-1-r6-SYNTHETIC",
-   "sha256": "c2c687cf7a637a2c72e4536084955b771ff75d41b71b08c55e09984b01af2f14"
-  },
-  "status": "ADOPTED"
- },
  "power": {
   "alpha": 0.05,
   "power": 0.8
@@ -268,7 +254,7 @@
   ]
  },
  "schema": "odys.factory.v2.experiment-contract.v2",
- "scientific_sha256": "f2c3bc71c739543fdd4c83d94806e4cca3fc5bb521f4af1fd85083b1410fc9a9",
+ "scientific_sha256": "cefff81ae9785214cc0b8ec0e299fe96ddb028dd9f337768de02b32c25527997",
  "scope": {
   "environment_sha256": null,
   "families": [

@@ -895,7 +895,7 @@ func RunFactoryEpisode(o FactoryOptions) (Result, error) {
 		"view-quoted rule: %d raw occurrence(s) of %d whole-second instant(s) the view holds, quoted by Brain decision/trace records, exempted (raw hits before that rule: %d); "+
 		"connector-key rule: %d governance connector_request.correlation.experiment_id key(s) equal to this episode id exempted; %d 5 s lattice spelling(s) scoped to metric sample times; "+
 		"model-lattice rule: %d exact window.from/window.to/observed_through value(s) in %d ODYS model record(s), each proven to be the bound view's own FIXED_GRID window instant (view window.start + index x 15 s) or one of its metric sample times, exempted; "+
-		"TIMING SIDE CHANNEL DISCLOSED: %d distinct exempted value(s) coincide with evaluator-private fault-schedule instants (the Factory schedules fault actions on the view's lattice; DECISION-EVAL-SEQ-2 side_channel), so this episode is NON_BLIND and no blind claim may rest on it",
+		"TIMING SIDE CHANNEL DISCLOSED: %d distinct exempted value(s) coincide with evaluator-private fault-schedule instants (the Factory schedules fault actions on the view's lattice; the evaluator's side_channel), so this episode is NON_BLIND and no blind claim may rest on it",
 		len(tokens.Long), len(tokens.Short), len(tokens.Grid), brainFiles, quoted, quotedTokens, quoted, keyExempted, len(tokens.GridSample), latOcc, latMembers, latTruth))
 
 	// 11. the evaluator partition: the verified sources verbatim

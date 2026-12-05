@@ -51,7 +51,9 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'ops', 'factory'))
 import protected_paths  # noqa: E402
+from v2 import decision_eval  # noqa: E402
 
 SCHEMA = 'odys.post-seal.requalification.v1'
 INDEX_SCHEMA = 'odys.post-seal.requalification-index.v1'
@@ -59,8 +61,8 @@ REASON_RE = re.compile(r'^[A-Z0-9][A-Z0-9._-]{2,63}$')
 CAMPAIGN_ID_RE = re.compile(r'^[a-z0-9][a-z0-9._-]{0,94}$')     # ops/factory/v2/common.ID_RE
 SHA_RE = re.compile(r'^[0-9a-f]{64}$')
 BUSY = ('live_campaign.py', 'live_scenario.sh', 'post_episode.sh', 'cli.py factory')
-POST_SEAL_NAMES = ('DECISION-EVAL-SEQ-2.json', 'SEQUENCE-EVALUATION.json', 'POST-SEAL-LEAKAGE.v2.json')   # tools/episode_science.py
-POST_SEAL_PARTS = ('evidence', 'run', 'eval-seq2', 'eval-seq2-2', 'episode-science')       # what post_episode.sh writes for one campaign
+POST_SEAL_NAMES = decision_eval.POST_SEAL_RECORDS     # the evaluator's records that tools/episode_science.py reads
+POST_SEAL_PARTS = ('evidence', 'run', 'episode-science')       # what post_episode.sh writes for one campaign
 TERMINAL = ('CAMPAIGN_END', 'CAMPAIGN_STOP')
 
 
@@ -295,10 +297,9 @@ def input_identity(c, campaign, recorded, store=None):
                         ('lifecycle/EPISODE.json', os.path.join(os.path.dirname(os.path.realpath(rd)), 'lifecycle', 'EPISODE.json'))):
             if os.path.isfile(p):
                 out['%s:%s' % (a.get('episode_id'), name)] = _sha(p)
-    for root in ('eval-seq2', 'run'):
-        for name in POST_SEAL_NAMES:
-            for p in sorted(glob.glob(os.path.join(recorded, root, '**', name), recursive=True)):
-                out[os.path.relpath(p, recorded)] = _sha(p)
+    for name in POST_SEAL_NAMES:
+        for p in sorted(glob.glob(os.path.join(recorded, 'run', '**', name), recursive=True)):
+            out[os.path.relpath(p, recorded)] = _sha(p)
     return out
 
 
@@ -348,7 +349,7 @@ def requalify(source_sha, reason, store, campaign, recorded, root, held, busy, s
         sys.path.insert(0, HERE)
         import episode_science_step
         step = episode_science_step.main
-    roots = [r for r in (os.path.join(recorded, 'eval-seq2'), os.path.join(recorded, 'run')) if os.path.isdir(r)]
+    roots = [r for r in (os.path.join(recorded, 'run'),) if os.path.isdir(r)]
     args = ['--store', store, '--campaign', campaign, '--out', os.path.join(out, 'episode-science')]
     for r in roots:
         args += ['--post-seal-root', r]

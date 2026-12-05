@@ -188,6 +188,7 @@ class TestNineFamilies(unittest.TestCase):
                 self.assertEqual(ic.validate(r['contract']), [], fam)
                 self.assertFalse(r['contract']['v1_reference']['governing'])
                 self.assertNotIn(r['contract']['acceptance']['tolerances']['sha256'], ic.V1_RECORD_SHAS)
+                self.assertNotIn('policy_adoption', r['contract'])   # Rule 4: no operator approval record is written
             else:
                 ref = r['refusal']
                 self.assertTrue(ref['refusals'], fam)

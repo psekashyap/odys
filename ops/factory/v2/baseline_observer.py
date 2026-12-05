@@ -10,7 +10,7 @@ Pipeline (offline; no cluster, no kubectl, no executor):
                 record's brainview_sha256 (the harness reads ONLY that field of the record; the observer never sees the record).
   2. leakage  - pre-decision structural check over the view: schema, a key allowlist (the json tags of the pinned
                 arena/internal/brainview structs), and a forbidden vocabulary (actuator ids, fault parameters, evaluator verdicts,
-                journal field names). It needs no episode truth. The truth-specific scan runs only after the seal (brain_scorecard).
+                journal field names). It needs no episode truth. The truth-specific scan runs only after the seal (decision_eval).
   3. observe  - causal symptom detection over the view alone: per-signal anomalies vs the view's own first BASELINE_S seconds,
                 localization over the trace call graph, a symptom-based hypothesis and a recommended action or justified inaction.
   4. seal     - the decision is written once (0444) with its sha256 and a wall-clock sealed_at, BEFORE any truth is read.

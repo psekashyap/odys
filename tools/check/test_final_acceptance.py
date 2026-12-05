@@ -34,6 +34,10 @@ class Launches(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.d)
 
+    def test_prune_removes_only_the_evidence_pack_and_the_run(self):
+        # the merged evaluator writes inside run/; there are no separate eval-seq2 trees to prune
+        self.assertEqual(fa.BULKY, ('evidence', 'run'))
+
     def test_only_a_launch_with_a_sealed_valid_episode_is_replayed_and_the_others_say_why(self):
         got = fa.launches(self.ledger)
         self.assertEqual([(s, cid, ok) for s, cid, _, _, ok, _ in got], [('F03', 'c-1', True), ('F08', 'c-2', False), ('F01', 'c-3', False)])

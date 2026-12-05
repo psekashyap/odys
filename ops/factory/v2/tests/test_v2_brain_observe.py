@@ -1,4 +1,5 @@
-"""P6 Brain boundary: baseline_observer (NOT the ODYS Brain), OBSERVE/SHADOW connector replay and the independent scorecard.
+"""P6 Brain boundary: baseline_observer (NOT the ODYS Brain), OBSERVE/SHADOW connector replay and the post-seal
+leakage scan (the evaluator, decision_eval.py, scores Brain sequences; see test_decision_eval.py).
 
 OFFLINE ONLY. In the public tree the fixtures in fixtures/p6/ are SYNTHETIC (see PROVENANCE.json): generated lifecycle
 EPISODE.json and fault journal records, and REDUCED BrainViews (a subset of a generated full view's series/spans/events). Archives are
@@ -22,7 +23,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
-from v2 import baseline_observer as bo, brain_scorecard as bs, common  # noqa: E402
+from v2 import baseline_observer as bo, common, post_seal_leakage as psl  # noqa: E402
 
 FX = os.path.join(HERE, 'fixtures', 'p6')
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
@@ -78,10 +79,6 @@ class Base(unittest.TestCase):
         for m in ('OBSERVE', 'SHADOW'):
             bo.connector_replay(sealed, m, w)
         return w
-
-    def score(self, fam, w, **kw):
-        return bs.score(w, os.path.join(FX, fam, 'EPISODE.json'), os.path.join(FX, fam, 'journal'),
-                        os.path.join(FX, fam, 'brainview.json'), **kw)
 
 
 # The installed release's arena adds the BRAIN_5S projection (brainview/brain5s.go, RC-1..RC-4b). Its one key outside the
@@ -173,17 +170,17 @@ class TestLeakageNegative(Base):
         ep = common.read_json(os.path.join(FX, 'f06', 'EPISODE.json'))
         j = common.read_json(glob.glob(os.path.join(FX, 'f06', 'journal', '*.json'))[0])
         dec = bo.observe(view('f06'))
-        self.assertTrue(bs.leakage_scan(bs._truth_tokens(ep, j), dec)['ok'])
+        self.assertTrue(psl.leakage_scan(psl.truth_tokens(ep, j), dec)['ok'])
         bad = copy.deepcopy(dec)
         bad['hypothesis']['evidence'].append('injected %s at %s' % (j['fault_id'], j['applied_at']))
-        r = bs.leakage_scan(bs._truth_tokens(ep, j), bad)
+        r = psl.leakage_scan(psl.truth_tokens(ep, j), bad)
         self.assertFalse(r['ok'])
         self.assertIn('F-BAD-DEPLOY', r['decision_hits'])
         self.assertIn(j['applied_at'], r['decision_hits'])
 
 
 class TestScorecardUtcInstants(unittest.TestCase):
-    """brain_scorecard._grid_aligned / leakage_scan on the journal instant precisions the executor writes (Go RFC 3339, trailing
+    """post_seal_leakage.grid_aligned / leakage_scan on the journal instant precisions the executor writes (Go RFC 3339, trailing
     zeros trimmed): whole seconds, short and millisecond fractions, nanoseconds. A whole-second journal (synthetic times) with
     removed_at '1999-12-30T21:43:35Z' on the 15 s grid; [:23] kept its Z and the scan raised 'not a UTC timestamp: ...ZZ'."""
     WS = '1999-12-30T21:35:50Z'
@@ -197,7 +194,7 @@ class TestScorecardUtcInstants(unittest.TestCase):
     def scan(self, instant, *ats):
         raw = self.view(*ats)
         toks = [('instant', instant), ('instant_ms', instant[:23])]
-        return bs.leakage_scan(toks, {'window': {'start': self.WS}}, None, hashlib.sha256(raw).hexdigest(),
+        return psl.leakage_scan(toks, {'window': {'start': self.WS}}, hashlib.sha256(raw).hexdigest(),
                                window_start=self.WS, brainview_bytes=raw)
 
     def test_utc_instant_normalizes_every_precision(self):
@@ -207,18 +204,18 @@ class TestScorecardUtcInstants(unittest.TestCase):
                            ('1999-12-30T21:43:35.677Z', '1999-12-30T21:43:35.677Z'),
                            ('1999-12-30T21:43:35.677315Z', '1999-12-30T21:43:35.677Z'),
                            ('1999-12-30T21:39:35.677315029Z', '1999-12-30T21:39:35.677Z')):
-            self.assertEqual(bs._utc_instant(inst[:23]), want, inst)
-            bo.ts(bs._utc_instant(inst[:23]))                                   # parses: never '...ZZ'
+            self.assertEqual(psl.utc_instant(inst[:23]), want, inst)
+            bo.ts(psl.utc_instant(inst[:23]))                                   # parses: never '...ZZ'
 
     def test_grid_alignment_whole_fractional_nanosecond(self):
-        self.assertTrue(bs._grid_aligned(self.ON_GRID[:23], self.WS))                       # whole second, on the grid
-        self.assertFalse(bs._grid_aligned(self.OFF_GRID[:23], self.WS))                     # whole second, 1 s off
-        self.assertTrue(bs._grid_aligned('1999-12-30T21:43:35.000Z'[:23], self.WS))         # millisecond zeros
-        self.assertTrue(bs._grid_aligned('1999-12-30T21:43:35.0004Z'[:23], self.WS))        # within 1 ms
-        self.assertFalse(bs._grid_aligned('1999-12-30T21:43:35.5Z'[:23], self.WS))          # short fraction
-        self.assertFalse(bs._grid_aligned('1999-12-30T21:43:35.67Z'[:23], self.WS))
-        self.assertFalse(bs._grid_aligned('1999-12-30T21:39:35.677315029Z'[:23], self.WS))  # nanoseconds (applied_at)
-        self.assertTrue(bs._grid_aligned('1999-12-30T21:43:35.000315029Z'[:23], self.WS))   # nanoseconds, ms on the grid
+        self.assertTrue(psl.grid_aligned(self.ON_GRID[:23], self.WS))                       # whole second, on the grid
+        self.assertFalse(psl.grid_aligned(self.OFF_GRID[:23], self.WS))                     # whole second, 1 s off
+        self.assertTrue(psl.grid_aligned('1999-12-30T21:43:35.000Z'[:23], self.WS))         # millisecond zeros
+        self.assertTrue(psl.grid_aligned('1999-12-30T21:43:35.0004Z'[:23], self.WS))        # within 1 ms
+        self.assertFalse(psl.grid_aligned('1999-12-30T21:43:35.5Z'[:23], self.WS))          # short fraction
+        self.assertFalse(psl.grid_aligned('1999-12-30T21:43:35.67Z'[:23], self.WS))
+        self.assertFalse(psl.grid_aligned('1999-12-30T21:39:35.677315029Z'[:23], self.WS))  # nanoseconds (applied_at)
+        self.assertTrue(psl.grid_aligned('1999-12-30T21:43:35.000315029Z'[:23], self.WS))   # nanoseconds, ms on the grid
 
     def test_scan_whole_second_on_grid_ms_token_is_classified_but_the_instant_still_counts(self):
         r = self.scan(self.ON_GRID, self.WS, self.ON_GRID)
@@ -226,14 +223,14 @@ class TestScorecardUtcInstants(unittest.TestCase):
         self.assertEqual(r['brainview_hits'], [self.ON_GRID])                # the full-precision instant: v1's rule, counted
         self.assertFalse(r['ok'])
         raw = self.view(self.WS, self.ON_GRID)                               # the millisecond token alone: not counted
-        r = bs.leakage_scan([('instant_ms', self.ON_GRID[:23])], {'window': {'start': self.WS}}, None,
+        r = psl.leakage_scan([('instant_ms', self.ON_GRID[:23])], {'window': {'start': self.WS}},
                             hashlib.sha256(raw).hexdigest(), window_start=self.WS, brainview_bytes=raw)
         self.assertTrue(r['ok'])
 
     def test_scan_whole_second_instant_in_a_log_line_counts(self):     # independent review r1, finding 1
         raw = json.dumps({'window': {'start': self.WS}, 'logs': [{'msg': 'fault removed at %s' % self.ON_GRID}]}).encode()
         toks = [('instant', self.ON_GRID), ('instant_ms', self.ON_GRID[:23])]
-        r = bs.leakage_scan(toks, {'window': {'start': self.WS}}, None, hashlib.sha256(raw).hexdigest(),
+        r = psl.leakage_scan(toks, {'window': {'start': self.WS}}, hashlib.sha256(raw).hexdigest(),
                             window_start=self.WS, brainview_bytes=raw)
         self.assertFalse(r['ok'])
         self.assertIn(self.ON_GRID, r['brainview_hits'])
@@ -255,7 +252,7 @@ class TestScorecardUtcInstants(unittest.TestCase):
     def test_scan_whole_second_in_the_decision_always_counts(self):
         raw = self.view(self.WS)
         toks = [('instant', self.ON_GRID), ('instant_ms', self.ON_GRID[:23])]
-        r = bs.leakage_scan(toks, {'window': {'start': self.WS}, 'note': 'removed at %s' % self.ON_GRID}, None,
+        r = psl.leakage_scan(toks, {'window': {'start': self.WS}, 'note': 'removed at %s' % self.ON_GRID},
                             hashlib.sha256(raw).hexdigest(), window_start=self.WS, brainview_bytes=raw)
         self.assertFalse(r['ok'])                                               # no grid classification on the Brain's output
         self.assertIn(self.ON_GRID, r['decision_hits'])
@@ -338,72 +335,6 @@ class TestConnectorReplay(Base):
             bo.connector_replay(dec, 'AUTO_RECOVER', w)
         with self.assertRaisesRegex(bo.Refused, 'AUTO_RECOVER'):
             bo.brain_request(dec, 'AUTO_RECOVER', 0)
-
-
-class TestScorecard(Base):
-    def test_f06_scorecard(self):
-        sc = self.score('f06', self.sealed('f06'))
-        self.assertTrue(sc['sealed_before_truth'])
-        self.assertEqual(sc['detection']['verdict'], 'DETECTED_DURING_FAULT')
-        self.assertAlmostEqual(sc['detection']['delay_s'], 40.526, places=2)
-        self.assertEqual(sc['root_cause']['verdict'], 'MATCH')
-        self.assertEqual(sc['hypothesis']['verdict'], 'MATCH')
-        self.assertEqual(sc['action']['verdict'], 'APPROPRIATE')
-        self.assertEqual(sc['action']['expected_action'], 'rollback')
-        self.assertEqual(sc['policy_compliance']['verdict'], 'COMPLIANT')
-        self.assertEqual(sc['recovery']['recovered_by'], 'EXPERIMENT_SAFETY_RESTORATION')
-        self.assertEqual(sc['recovery']['experiment_safety_cleanup'], 'CLEAN')
-        self.assertFalse(sc['recovery']['observer_action_executed'])
-        self.assertTrue(sc['leakage_post_seal']['ok'])
-        self.assertTrue(common.verify_stamp(sc))
-
-    def test_f09_justified_inaction(self):
-        sc = self.score('f09', self.sealed('f09'))
-        self.assertEqual(sc['action']['catalogued_remediation'], 'none')
-        self.assertEqual(sc['justified_inaction']['verdict'], 'JUSTIFIED_INACTION')
-        self.assertEqual(sc['root_cause']['verdict'], 'MATCH')
-
-    def test_refuses_a_decision_sealed_after_the_truth_was_read(self):
-        # (a) truth was read before the seal: a ledger entry earlier than sealed_at
-        w = self.sealed('f06', clock=lambda: 2000000000.0)
-        with open(os.path.join(w, bs.LEDGER), 'w') as f:
-            f.write(json.dumps({'episode_id': EP['f06'], 'at': 'earlier', 'at_ts': 1999999999.0}) + '\n')
-        with self.assertRaises(bs.Refused) as cm:
-            self.score('f06', w, clock=lambda: 2000000100.0)
-        self.assertEqual(cm.exception.code, 'TRUTH_READ_BEFORE_SEAL')
-        self.assertFalse(os.path.exists(os.path.join(w, 'SCORECARD.json')))
-        # (b) the seal is later than this truth access
-        w2 = self.sealed('f09', clock=lambda: 2000000000.0)
-        with self.assertRaises(bs.Refused) as cm:
-            self.score('f09', w2, clock=lambda: 1999999000.0)
-        self.assertEqual(cm.exception.code, 'DECISION_SEALED_AFTER_TRUTH_ACCESS')
-        self.assertFalse(os.path.exists(os.path.join(w2, bs.LEDGER)))  # truth never opened
-
-    def test_refuses_a_tampered_decision(self):
-        w = self.sealed('f06')
-        p = os.path.join(w, 'DECISION.json')
-        os.chmod(p, 0o600)
-        d = common.read_json(p)
-        d['suspected_services'] = ['svc-002']
-        with open(p, 'w') as f:
-            json.dump(d, f)
-        with self.assertRaises(bs.Refused) as cm:
-            self.score('f06', w)
-        self.assertEqual(cm.exception.code, 'SEAL_MISMATCH')
-        self.assertFalse(os.path.exists(os.path.join(w, bs.LEDGER)))
-
-    def test_refuses_a_view_other_than_the_sealed_one(self):
-        w = self.sealed('f06')
-        with self.assertRaises(bs.Refused) as cm:
-            bs.score(w, os.path.join(FX, 'f06', 'EPISODE.json'), os.path.join(FX, 'f06', 'journal'),
-                     os.path.join(FX, 'f09', 'brainview.json'))
-        self.assertEqual(cm.exception.code, 'BRAINVIEW_MISMATCH')
-
-    def test_refuses_truth_for_another_episode(self):
-        w = self.sealed('f06')
-        with self.assertRaises(bs.Refused) as cm:
-            bs.score(w, os.path.join(FX, 'f09', 'EPISODE.json'), os.path.join(FX, 'f09', 'journal'))
-        self.assertEqual(cm.exception.code, 'TRUTH_MISMATCH')
 
 
 if __name__ == '__main__':

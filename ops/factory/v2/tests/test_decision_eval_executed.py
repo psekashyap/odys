@@ -2,8 +2,8 @@
 
 It binds the sealed decision, its governed LIVE authorization, the verified execution receipt and the measured outcome. It never
 credits the Brain for a recovery merely because recovery followed the action, nor for experiment cleanup or a recovery that
-preceded the action. The historical evaluator (decision_eval, odys.decision-eval.v1) and its non-execution contract are unchanged.
-  python3 -I -B ops/factory/v2/tests/test_v2_decision_eval_executed.py
+preceded the action. The sequence evaluator (decision_eval) and its non-execution contract are unchanged.
+  python3 -I -B ops/factory/v2/tests/test_decision_eval_executed.py
 """
 import contextlib
 import copy
@@ -172,11 +172,11 @@ class ExecutedEvaluation(tr.tg.LiveBase):
         with self.assertRaises(dx.Refused):  # the recorded measurement on disk no longer is the record presented
             self.ev(d, v, final)
 
-    def test_the_historical_evaluator_keeps_its_non_execution_contract(self):
+    def test_the_sequence_evaluator_keeps_its_non_execution_contract(self):
         g, d, v, c = self.executed()
         hist = de.score_compliance(d, v, dict(c, executor_factory_calls=1))
-        self.assertEqual(hist['verdict'], 'NON_COMPLIANT')  # odys.decision-eval.v1 still scores any execution as non-compliant
-        self.assertEqual(de.EVAL_SCHEMA, 'odys.decision-eval.v1')
+        self.assertEqual(hist['verdict'], 'NON_COMPLIANT')  # the sequence evaluator still scores any execution as non-compliant
+        self.assertEqual(de.EVAL_SCHEMA, 'odys.decision-sequence-eval.5s.v1')
 
     def test_the_record_is_written_only_on_the_evaluator_plane(self):
         d, v, r = self.run_case(tr.incident_until(O + 105))

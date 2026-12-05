@@ -207,7 +207,7 @@
  "capacity": {},
  "causes": [],
  "conditions": [],
- "content_sha256": "d1ff78b23fb15b7be09cecf51ae6957ff2308db09cacc07b2651470bde9bbd7f",
+ "content_sha256": "69c62faac11ee8fb8eea2a4fef2b5105f08f508507bab2cb972f49cef9b48318",
  "contract_id": "synthetic-v4-gate-departure-recovery",
  "effective": false,
  "envelope": {},
@@ -217,7 +217,7 @@
  },
  "executor": {
   "schema": "odys.factory.v2.executor-config.v1",
-  "sha256": "4870101f1f9d5833448c70ae998da23b17690f00df1c2665f41b984d2d21c708"
+  "sha256": "1f79f10fa2336ae003dd92fd93a54d99fe72173d1f6d54dd2d6d094d402248ff"
  },
  "freeze_at": "2027-01-15T08:05:00Z",
  "lifecycle": {
@@ -295,20 +295,6 @@
   },
   "compound_spec": null
  },
- "policy_adoption": {
-  "adoption_record": {
-   "schema": "odys.factory.v2.policy-adoption.v1",
-   "sha256": "bc882ce7d58104e7c9963179ad0e1185b728980d2d5b640b6479497133cb0743"
-  },
-  "decided_at": "2027-01-15T07:26:40Z",
-  "decided_by": "Synthetic Fixture Author",
-  "policy_sha256": "3f78f89f89b81d06b0d201a8d9f3c993801bf151cf713e298d83543b50fd85f8",
-  "proposal": {
-   "id": "V2-SC-1-r6-SYNTHETIC",
-   "sha256": "c2c687cf7a637a2c72e4536084955b771ff75d41b71b08c55e09984b01af2f14"
-  },
-  "status": "ADOPTED"
- },
  "power": {
   "alpha": 0.05,
   "power": 0.8
@@ -326,7 +312,7 @@
   ]
  },
  "schema": "odys.factory.v2.experiment-contract.v2",
- "scientific_sha256": "12957ae386f9c3eb2761157795743d90ede2cd6566192ce6ba8a7b4628608d9f",
+ "scientific_sha256": "36bc877067081a553944e2b62b50186f29eafb84ebc1362db9533bddc6057396",
  "scope": {
   "environment_sha256": null,
   "families": [

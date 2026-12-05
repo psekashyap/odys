@@ -314,6 +314,20 @@ paths:
       responses:
         '200': {description: episode science records, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSScience'}}}}
         '401': {$ref: '#/components/responses/Error'}
+  /api/v1/evaluator/odys/scorecards:
+    get:
+      operationId: getODYSScorecards
+      description: >-
+        Evaluator scorecards written by ops/factory/v2/decision_eval.py: one odys.episode-scorecard.v1 per evaluated
+        episode (<run>/<episode>/SCORECARD.json) and the odys.campaign-scorecard.v1 of a run (<run>/CAMPAIGN-SCORECARD.json),
+        each with a verified content stamp. Evaluator-only. An episode scorecard is served only when its episode has verified
+        ODYS records on this server, with the least trusted of their data state and its own; a campaign scorecard only when
+        every scorecard it lists is served beside it with the digest it names. An episode scorecard is the evaluator's only outside
+        a brain/ directory and bound to the sealed intake beside it (eval-seq/INTAKE.json). A LIVE set is served LIVE_NOT_VERIFIED.
+        UNAVAILABLE NOT_CONFIGURED without --scorecards.
+      responses:
+        '200': {description: evaluator scorecards, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSScorecards'}}}}
+        '401': {$ref: '#/components/responses/Error'}
   /api/v1/evaluator/{capability}:
     get:
       operationId: getEvaluatorCapability
@@ -2235,6 +2249,65 @@ components:
       required: [steps, refusals, set_sha256]
       properties:
         steps: {type: array, items: {$ref: '#/components/schemas/ODYSScienceStep'}}
+        refusals:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [file, code, detail]
+            properties: {file: {type: string}, episode: {type: string}, code: {type: string}, detail: {type: string}}
+        set_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+    EnvODYSScorecards:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSScorecardSet'}}
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, reason_code, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {const: LIVE_NOT_VERIFIED}, reason_code: {const: LIVE_AS_STATED_BY_THE_RECORDS}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSScorecardSet'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    ODYSEpisodeScorecard:
+      type: object
+      additionalProperties: false
+      required: [file, file_sha256, content_sha256, data_state, episode_id, scenario, verdict, reasons, evaluation_mode, blinding, sealed_before_truth, decisions, record]
+      properties:
+        file: {type: string}
+        file_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        content_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        data_state: {type: string, enum: [LIVE, REPLAY, SYNTHETIC]}
+        episode_id: {type: string}
+        scenario: {type: [string, 'null']}
+        verdict: {type: string, enum: [PASS, PARTIAL, FAIL, NOT_EVALUABLE]}
+        reasons: {type: array, items: {type: string}}
+        evaluation_mode: {type: [string, 'null']}
+        blinding: {type: [string, 'null']}
+        sealed_before_truth: {type: [boolean, 'null']}
+        decisions: {type: integer, minimum: 0}
+        record: {type: object, description: 'the verified odys.episode-scorecard.v1 record as recorded'}
+    ODYSCampaignScorecard:
+      type: object
+      additionalProperties: false
+      required: [file, file_sha256, content_sha256, data_state, episodes, evaluable, verdicts, pass_rate, unreadable_scorecards, record]
+      properties:
+        file: {type: string}
+        file_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        content_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        data_state: {type: string, enum: [LIVE, REPLAY, SYNTHETIC]}
+        episodes: {type: integer, minimum: 0}
+        evaluable: {type: integer, minimum: 0}
+        verdicts: {type: object, additionalProperties: {type: integer}}
+        pass_rate: {type: [number, 'null']}
+        unreadable_scorecards: {type: array, items: {type: string}}
+        record: {type: object, description: 'the verified odys.campaign-scorecard.v1 record as recorded'}
+    ODYSScorecardSet:
+      type: object
+      additionalProperties: false
+      required: [episodes, campaigns, refusals, set_sha256]
+      properties:
+        episodes: {type: array, items: {$ref: '#/components/schemas/ODYSEpisodeScorecard'}}
+        campaigns: {type: array, items: {$ref: '#/components/schemas/ODYSCampaignScorecard'}}
         refusals:
           type: array
           items:

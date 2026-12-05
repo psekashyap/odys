@@ -980,12 +980,7 @@ def build_v2(environment, profile, steps, measured_inputs, safety, acceptance_re
                                                        '(V2-SC-1 r6: never a floor, ceiling, fallback or veto)',
                          'labels': labels, 'envelope_rule': v1rec.get('v1_reference')},
         'executor': executor_ref or {'schema': common.schema('executor-config'), 'sha256': '0' * 64},
-        'policy_adoption': dict({'policy_sha256': pol_rec['content_sha256'], 'status': pol_rec['status'],
-                                 'proposal': {'id': (proposal or {}).get('id', 'V2-SC-1-r6 (not supplied)'),
-                                              'sha256': (proposal or {}).get('sha256') or '0' * 64}},
-                                **({'adoption_record': {'schema': 'odys.factory.v2.go-record', 'sha256': common.sha256_obj(pol_rec['adoption'])},
-                                    'decided_at': pol_rec['adoption']['decided_at'], 'decided_by': pol_rec['adoption']['decided_by']}
-                                   if pol_rec.get('adoption') else {})),
+        # no policy_adoption (Rule 4: an operator approval record): the policy is pinned by acceptance.tolerances.policy_sha256
         'measurement_seal': {'sealed_at': wm['stage']['sealed_at'], 'stage_sums_sha256': wm['stage']['sha256sums_sha256'],
                              'evidence_ids': [s_['evidence_id'] for s_ in wm['segments']]},
         'evaluation': dict(EVALUATOR),

@@ -9,8 +9,6 @@
    "budget_note": "measured on a loaded development VM (2026-11-26): arena-go alone 1561 s (internal/episodeharness about 880 s and internal/factory/campaign about 280 s at -p 2), the other items 295 s on 3 workers, run beside it; the vm target of 300 s does not hold with the arena module. A published export (one commit, no history, no remote, no private evidence): the vm items plus the arena module, with what needs the private lab evidence, the lab store, the research data or the Git history declared UNAVAILABLE by exact test, each with its reason; never counted as passed",
    "replace": {
     "evaluator-integrity": {"commands": [
-     {"run": ["sha256sum", "--quiet", "--strict", "-c", "apps/odys-demo/seq2_2_pins.sha256"]},
-     {"run": ["{python}", "-I", "-B", "-c", "import sys; sys.path.insert(0, 'ops/factory'); import v2.decision_eval_seq2"]},
      {"unittest": "apps/odys-models/tests/test_runtime_requirements.py"}]},
     "models-contract": {"requires": []}},
    "add": [
@@ -137,8 +135,6 @@
    "timeout_s": 120,
    "requires": [{"git_ref": "HEAD", "why": "frozen paths and pin drift are Git object ids: not a Git checkout (an odys package extract is verified with its SHA256SUMS instead)"}],
    "commands": [
-    {"run": ["sha256sum", "--quiet", "--strict", "-c", "apps/odys-demo/seq2_2_pins.sha256"]},
-    {"run": ["{python}", "-I", "-B", "-c", "import sys; sys.path.insert(0, 'ops/factory'); import v2.decision_eval_seq2"]},
     {"unittest": "apps/odys-models/tests/test_runtime_requirements.py"}
    ]
   },
@@ -286,7 +282,7 @@
   },
   {
    "id": "brain-evaluation",
-   "title": "Brain decisions and their independent evaluation: sequence, 5 s plane, SEQ-2, SEQ-2.2, post-seal leakage",
+   "title": "Brain decisions and their independent evaluation: the evaluator (sequence, 5 s plane, seal before truth, post-seal leakage, executed actions, scorecards)",
    "timeout_s": 180,
    "commands": [
     {"unittest": "apps/odys-brain/tests/test_brain.py"},
@@ -294,14 +290,9 @@
     {"unittest": "apps/odys-brain/tests/test_b1b2.py"},
     {"unittest": "apps/odys-brain/tests/test_guard_5s.py"},
     {"unittest": "apps/odys-brain/tests/test_sequence.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_sequence.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_executed.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_seq_5s.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_seq2.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_decision_eval_seq2_2.py"},
-    {"unittest": "ops/factory/v2/tests/test_v2_post_seal_leakage_v2.py"},
-    {"unittest": "apps/odys-demo/test_seq2_2_step.py"},
+    {"unittest": "ops/factory/v2/tests/test_decision_eval.py"},
+    {"unittest": "ops/factory/v2/tests/test_decision_eval_executed.py"},
+    {"unittest": "ops/factory/v2/tests/test_post_seal_leakage.py"},
     {"unittest": "contracts/test_contracts.py"},
     {"unittest": "contracts/test_contracts_rev2.py"}
    ]
@@ -329,8 +320,7 @@
     {"unittest": "apps/odys-demo/test_fault_catalog_release.py"},
     {"unittest": "tools/check/test_odys_cli.py"},
     {"unittest": "apps/odys-demo/test_odys_productization.py"},
-    {"unittest": "apps/odys-demo/test_live_observer.py"},
-    {"unittest": "apps/odys-demo/test_live_eval.py"}
+    {"unittest": "apps/odys-demo/test_live_observer.py"}
    ]
   },
   {

@@ -46,7 +46,8 @@ const (
 )
 
 // statedLiveUsers are the only files that may compare with DataStatedLive.
-var statedLiveUsers = map[string]bool{"internal/brainplane/liveobs.go": true, "internal/odysrec/liveops.go": true}
+var statedLiveUsers = map[string]bool{"internal/brainplane/liveobs.go": true, "internal/odysrec/liveops.go": true,
+	"internal/evalplane/scorecards.go": true}
 
 func liveStateViolations(root string) ([]string, error) {
 	live := regexp.MustCompile(`"LIVE"`)

@@ -7,7 +7,7 @@ pins exactly which are refused, each for its documented FIX reason:
 - 1.2 FIX: the non-cumulative latency maps of world-measurement (1.0, 1.1) and the I7 chain order of compound-spec (1.0, 1.1);
 - 1.3 FIX: experiment-contract.v2 (1.0, 1.1, 1.2), for its free-text `rank_rule`. Past that refusal its recorded
   `scientific_sha256` no longer matches, because the 1.3 scientific view excludes `acceptance.tolerances.path`; being ADMITTED it
-  also lacks `policy_adoption` and `measurement_seal` (`Revision11.test_old_i4_examples_fix_reasons`);
+  also lacks `measurement_seal` (`Revision11.test_old_i4_examples_fix_reasons`);
 - 1.3 FIX: executor-config.v1 (1.2), for a drain_policy looser than the arena DefaultPolicy with no `derivation`.
 - 1.4 refuses no older example: its FIX changes a catalogue definition, not a validation rule.
 - 1.5 refuses no older example: its FIX changes catalogue text and families, and its new rules apply to new optional fields only.
@@ -20,6 +20,14 @@ pins exactly which are refused, each for its documented FIX reason:
 - 1.9 refuses no older example: it changes the guard precedence semantics and text only.
 - 1.10 refuses no older example: the X-1 change loosens a 1.7 rule, and its other changes are additive or documentation.
 - 1.11 refuses no older example: no frozen I2 example carries a suffixed or comma-listed evidence_id.
+
+## Rule 4: no policy adoption record (I4 loosened; revision unchanged)
+I4 experiment-contract.v2 no longer writes or reads `policy_adoption`, which is an operator approval record. The 1.3 rules on it
+are withdrawn: ADOPTED status, `adoption_record`, `decided_at` before `freeze_at`, and `policy_sha256` equal to the tolerances
+policy. A frozen contract pins its policy by `acceptance.tolerances.policy_sha256`. A record written earlier may still carry the
+field. It is accepted whatever it states and ignored, as the Go binding (q01 sealRule) decodes it. It stays inside that record's
+scientific view, so the recorded identity still verifies. The measurement seal rules are unchanged. The current examples carry no
+`policy_adoption`; the frozen `examples-1.x/` keep theirs and still validate.
 
 ## 1.0 (gen-iface 1548546, frozen as factory-v2-gen e5116be)
 This is the first freeze of I1-I10.

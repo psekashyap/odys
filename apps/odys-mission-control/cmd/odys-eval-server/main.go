@@ -192,8 +192,12 @@ func serve(args []string, stderr io.Writer) error {
 	odys.Register(fs)
 	evalRecords := fs.String("eval-records", "", "directory of odys.decision.evaluation.v1 records (evaluator-only); each is served only when its subject is a verified decision from --odys-records")
 	scienceRecords := fs.String("science-records", "", "directory of episode science records (EPISODE-SCIENCE-STEP.json, Q1/Q2; evaluator-only); each episode row is served only when its episode has verified records from --odys-records")
+	scorecards := fs.String("scorecards", "", "directory of evaluator scorecards (<run>/<episode>/SCORECARD.json and <run>/CAMPAIGN-SCORECARD.json from ops/factory/v2/decision_eval.py; evaluator-only); each episode scorecard is served only when its episode has verified records from --odys-records")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *scorecards != "" && !odys.Configured() {
+		return errors.New("--scorecards needs --odys-records: a scorecard is served only beside the verified records of its episode")
 	}
 	if *scienceRecords != "" && !odys.Configured() {
 		return errors.New("--science-records needs --odys-records: a Q1/Q2 verdict is served only beside the verified records of its episode")
@@ -270,8 +274,8 @@ func serve(args []string, stderr io.Writer) error {
 	}
 	keys, eval := p.Keys, p.Eval
 	if p.ODYS != nil {
-		if odys.Configured() || *evalRecords != "" || *scienceRecords != "" {
-			return errors.New("the bundle binds its own ODYS records (FACTORY_V2_EPISODE): --odys-records, --replay-index, --governance, --eval-records and --science-records are refused")
+		if odys.Configured() || *evalRecords != "" || *scienceRecords != "" || *scorecards != "" {
+			return errors.New("the bundle binds its own ODYS records (FACTORY_V2_EPISODE): --odys-records, --replay-index, --governance, --eval-records, --science-records and --scorecards are refused")
 		}
 		log.Printf("odys-eval-server: bundle-bound ODYS records: %s", p.ODYS.Summary())
 	}
@@ -302,6 +306,15 @@ func serve(args []string, stderr io.Writer) error {
 			}
 			eval.SetScienceFiles(sc)
 			log.Printf("odys-eval-server: %d episode science step(s) served, %d refusal(s)", len(sc.Set().Steps), len(sc.Set().Refusals))
+		}
+		if *scorecards != "" {
+			sc, err := evalplane.LoadScorecards(*scorecards, set.EpisodeState)
+			if err != nil {
+				return err
+			}
+			eval.SetScorecardFiles(sc)
+			log.Printf("odys-eval-server: %d episode scorecard(s) and %d campaign scorecard(s) served, %d refusal(s)",
+				len(sc.Set().Episodes), len(sc.Set().Campaigns), len(sc.Set().Refusals))
 		}
 	}
 	// In release mode p.Handler applies the verified deployment's https

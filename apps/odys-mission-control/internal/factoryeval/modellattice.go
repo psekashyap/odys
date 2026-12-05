@@ -26,7 +26,7 @@ import (
 //     instant, not merely some sample before the end).
 //
 // When the Factory schedules a fault action on that same lattice (the timing
-// side channel DECISION-EVAL-SEQ-2 measures and labels side_channel PRESENT),
+// side channel the evaluator measures and labels side_channel PRESENT),
 // such a Brain-derived value is byte-identical to an evaluator-private
 // instant. This rule exempts an occurrence only after proving its provenance:
 // the record is bound (by sha256) to a view of this bundle, names this

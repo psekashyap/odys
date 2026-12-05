@@ -10,7 +10,7 @@ import (
 	"github.com/psekashyap/odys/apps/odys-mission-control/internal/leakscan"
 )
 
-// Scoped exemptions (review MINOR-3, SI3 decision 3). The second-precision
+// Scoped exemptions (review MINOR-3). The second-precision
 // rule and the truth-named key rule exempt a value only at a JSON path of
 // the member kind that produces it, never by bare key name in any member at
 // any depth (the BrainTimeKeys rule of docs/PHASE-H-FIX.md, which stays for
