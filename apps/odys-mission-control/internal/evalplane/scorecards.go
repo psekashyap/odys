@@ -13,6 +13,7 @@ import (
 
 	"github.com/psekashyap/odys/apps/odys-mission-control/internal/envelope"
 	"github.com/psekashyap/odys/apps/odys-mission-control/internal/odysrec"
+	"github.com/psekashyap/odys/apps/odys-mission-control/internal/providers"
 )
 
 // Evaluator scorecards, written by ops/factory/v2/decision_eval.py:
@@ -67,9 +68,26 @@ var (
 	cardEpisode  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	cardReason   = regexp.MustCompile(`^[A-Z0-9][A-Za-z0-9_:.-]{0,159}$`)
 	cardVerdicts = map[string]bool{"PASS": true, "PARTIAL": true, "FAIL": true, "NOT_EVALUABLE": true}
-	// the data states a scorecard may carry, by trust: the served state is the least trusted
-	cardStates = map[string]int{"LIVE": 3, "REPLAY": 2, "SYNTHETIC": 1}
 )
+
+// maxCardRank is the rank of the most trusted data state a scorecard may carry.
+const maxCardRank = 3
+
+// cardRank orders the data states a scorecard may carry by trust (0: not one
+// of them); the served state is the least trusted. A stated LIVE (the input-only
+// providers.DataStatedLive) is accepted here and never served as LIVE.
+func cardRank(s string) int {
+	switch {
+	case s == providers.DataStatedLive:
+		return maxCardRank
+	case s == "REPLAY":
+		return 2
+	case s == "SYNTHETIC":
+		return 1
+	}
+
+	return 0
+}
 
 // EpisodeScorecard is one served episode scorecard: its headline fields and
 // the verified record as recorded.
@@ -203,7 +221,7 @@ func parseEpisodeCard(raw []byte) (episodeCardJSON, string, error) {
 		}
 	}
 	if c.DataState != nil {
-		if _, ok := cardStates[*c.DataState]; !ok {
+		if cardRank(*c.DataState) == 0 {
 			return c, CardCodeMalformed, fmt.Errorf("unsupported data_state %q", *c.DataState)
 		}
 	}
@@ -340,10 +358,10 @@ func LoadScorecards(dir string, episode EpisodeLookup) (*ScorecardFiles, error) 
 			refuse(c.EpisodeID, CardCodeEpisodeMissing, "the episode has no verified ODYS record on this server")
 			return nil
 		}
-		if _, known := cardStates[state]; !known {
+		if cardRank(state) == 0 {
 			return fmt.Errorf("episode %s has unsupported data state %q", c.EpisodeID, state)
 		}
-		if c.DataState != nil && cardStates[*c.DataState] < cardStates[state] {
+		if c.DataState != nil && cardRank(*c.DataState) < cardRank(state) {
 			state = *c.DataState
 		}
 		out.set.Episodes = append(out.set.Episodes, EpisodeScorecard{File: p, FileSHA256: hexSHA(raw), ContentSHA256: c.ContentSHA256,
@@ -375,7 +393,7 @@ func LoadScorecards(dir string, episode EpisodeLookup) (*ScorecardFiles, error) 
 			continue
 		}
 		state, why := "SYNTHETIC", "" // a campaign over no episode claims nothing
-		best := len(cardStates) + 1
+		best := maxCardRank + 1
 		for i, d := range c.EpisodesDetail {
 			e, ok := served[path.Join(path.Dir(p), d.Path)]
 			switch {
@@ -383,8 +401,8 @@ func LoadScorecards(dir string, episode EpisodeLookup) (*ScorecardFiles, error) 
 				why = fmt.Sprintf("episodes_detail[%d] (%s) is not a served scorecard of this run", i, d.Path)
 			case e.ContentSHA256 != d.ScorecardSHA256 || e.EpisodeID != d.EpisodeID:
 				why = fmt.Sprintf("episodes_detail[%d] (%s) names another scorecard than the one beside it", i, d.Path)
-			case cardStates[e.DataState] < best:
-				best, state = cardStates[e.DataState], e.DataState
+			case cardRank(e.DataState) < best:
+				best, state = cardRank(e.DataState), e.DataState
 			}
 			if why != "" {
 				break
@@ -403,11 +421,11 @@ func LoadScorecards(dir string, episode EpisodeLookup) (*ScorecardFiles, error) 
 	sort.Slice(out.set.Refusals, func(i, j int) bool { return out.set.Refusals[i].File < out.set.Refusals[j].File })
 	var parts []string
 	out.state = "SYNTHETIC" // the label when nothing is served: claims nothing
-	best := len(cardStates) + 1
+	best := maxCardRank + 1
 	for _, e := range out.set.Episodes {
 		parts = append(parts, e.FileSHA256)
-		if cardStates[e.DataState] < best {
-			best, out.state = cardStates[e.DataState], e.DataState
+		if cardRank(e.DataState) < best {
+			best, out.state = cardRank(e.DataState), e.DataState
 		}
 	}
 	for _, c := range out.set.Campaigns {
@@ -429,14 +447,15 @@ func (s *Store) serveScorecards(w http.ResponseWriter) {
 	}
 	st := envelope.StateSynthetic
 	src := envelope.Source{Kind: envelope.SourceSyntheticFixture, Schema: EpisodeScorecardSchema, SHA256: s.scorecards.set.SetSHA256}
-	switch s.scorecards.state {
-	case "LIVE":
-		// the envelope has no verified LIVE state yet: a LIVE set is served as
-		// LIVE_NOT_VERIFIED, never as LIVE
+	if s.scorecards.state == providers.DataStatedLive {
+		// the envelope has no verified LIVE state: a stated-LIVE set is served
+		// as LIVE_NOT_VERIFIED, never as LIVE
 		src.Kind = envelope.SourceDerived
-		src.Derivation = "evaluator scorecards bound by episode to verified LIVE ODYS records"
+		src.Derivation = "evaluator scorecards bound by episode to verified ODYS records that state LIVE"
 		envelope.Write(w, http.StatusOK, envelope.LiveObserved(src, s.scorecards.set))
 		return
+	}
+	switch s.scorecards.state {
 	case "REPLAY":
 		st = envelope.StateReplay
 		src.Kind = envelope.SourceDerived
