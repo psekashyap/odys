@@ -244,6 +244,8 @@ type DecisionView struct {
 	Inputs   InputBindings   `json:"inputs"`
 	// Revision2 is the decision's cutoff and sequence position.
 	Revision2 DecisionRevision2 `json:"revision2"`
+	// Explanation is the decision's explanation summary and bundle.
+	Explanation DecisionExplanation `json:"explanation"`
 	// Admission is the contract score admission gate re-run by Mission
 	// Control for this decision.
 	Admission ScoreAdmissionView `json:"admission"`
@@ -438,6 +440,113 @@ type DecisionRevision2 struct {
 	Changes     *DecisionChanges `json:"changes"`
 	// SequenceID names the verified sequence that indexes this decision.
 	SequenceID string `json:"sequence_id"`
+}
+
+// DecisionExplanation is a decision's explanation as Mission Control shows
+// it: the summary and, when the decision carries one (revision 2,
+// explanation.bundle), the explanation bundle. Present is false without a
+// bundle.
+type DecisionExplanation struct {
+	Present bool               `json:"present"`
+	Summary string             `json:"summary"`
+	Bundle  *ExplanationBundle `json:"bundle"`
+}
+
+// ExplanationBundle is odys.decision.v2 explanation.bundle, field for field.
+type ExplanationBundle struct {
+	EvidenceWindow struct {
+		From  string  `json:"from"`
+		Onset *string `json:"onset"`
+		To    string  `json:"to"`
+	} `json:"evidence_window"`
+	TopSignals       []ExplanationSignal    `json:"top_signals"`
+	Confidence       ExplanationConfidence  `json:"confidence"`
+	ModelHealth      ExplanationModelHealth `json:"model_health"`
+	Gates            []ExplanationGate      `json:"gates"`
+	DeployRisk       ExplanationDeployRisk  `json:"deploy_risk"`
+	ExpectedEffect   ExplanationEffect      `json:"expected_effect"`
+	EvaluationWindow struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+		Rule string `json:"rule"`
+	} `json:"evaluation_window"`
+}
+
+// ExplanationSignal is one top signal: a telemetry likelihood factor or a
+// healthy model with its own largest feature contributions.
+type ExplanationSignal struct {
+	Label       string   `json:"label"`
+	Source      string   `json:"source"`
+	Weight      float64  `json:"weight"`
+	EvidenceIDs []string `json:"evidence_ids"`
+	StreamID    *string  `json:"stream_id"`
+	Features    []struct {
+		Feature      string  `json:"feature"`
+		Contribution float64 `json:"contribution"`
+	} `json:"features"`
+}
+
+// ExplanationConfidence is the fused confidence and its parts.
+type ExplanationConfidence struct {
+	Rule               string                    `json:"rule"`
+	Value              float64                   `json:"value"`
+	Basis              string                    `json:"basis"`
+	EvidencePart       float64                   `json:"evidence_part"`
+	ModelPart          *float64                  `json:"model_part"`
+	ModelWeight        float64                   `json:"model_weight"`
+	EvidenceOnlyReason *string                   `json:"evidence_only_reason"`
+	Contributions      []ExplanationContribution `json:"contributions"`
+}
+
+// ExplanationContribution is one source of the fused confidence.
+type ExplanationContribution struct {
+	Source      string  `json:"source"`
+	ScoreSHA256 *string `json:"score_sha256"`
+	Verdict     *string `json:"verdict"`
+	Counted     bool    `json:"counted"`
+	Weight      float64 `json:"weight"`
+	Reason      string  `json:"reason"`
+}
+
+// ExplanationModelHealth counts the healthy, abstaining and agreeing models.
+type ExplanationModelHealth struct {
+	Status     string `json:"status"`
+	Healthy    int    `json:"healthy"`
+	Abstaining int    `json:"abstaining"`
+	Agreeing   int    `json:"agreeing"`
+	Reason     string `json:"reason"`
+}
+
+// ExplanationGate is one gate (MODEL_HEALTH, TELEMETRY_HEALTH, ROLLOUT).
+type ExplanationGate struct {
+	Gate        string   `json:"gate"`
+	Result      string   `json:"result"`
+	Reason      string   `json:"reason"`
+	EvidenceIDs []string `json:"evidence_ids"`
+}
+
+// ExplanationDeployRisk is the deploy risk of the leading workload, from
+// Brain-visible rollout fields only (revision, opaque image id, timing).
+type ExplanationDeployRisk struct {
+	Level              string   `json:"level"`
+	Score              float64  `json:"score"`
+	Basis              string   `json:"basis"`
+	Workload           *string  `json:"workload"`
+	Revision           *int     `json:"revision"`
+	ImageID            *string  `json:"image_id"`
+	ImageChange        *string  `json:"image_change"`
+	RolloutAt          *string  `json:"rollout_at"`
+	SecondsBeforeOnset *float64 `json:"seconds_before_onset"`
+	Reason             string   `json:"reason"`
+	EvidenceIDs        []string `json:"evidence_ids"`
+}
+
+// ExplanationEffect is the expected effect of the selected action.
+type ExplanationEffect struct {
+	ActionID *string  `json:"action_id"`
+	Kind     *string  `json:"kind"`
+	Effect   string   `json:"effect"`
+	Signals  []string `json:"signals"`
 }
 
 // HypothesisBrief is one hypothesis in a sequence step.

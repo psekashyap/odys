@@ -171,6 +171,135 @@
               "evidence_ids": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/name"}}
             }
           }
+        },
+        "bundle": {
+          "description": "revision 2: the explanation bundle. Evidence window, top signals (telemetry factors and counted or advisory models with their own top features), the fused confidence and its parts, the gates (model health, telemetry health, rollout), deploy risk from Brain-visible rollout fields, the expected effect of the selected action and the window in which it is evaluated.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["evidence_window", "top_signals", "confidence", "model_health", "gates", "deploy_risk", "expected_effect", "evaluation_window"],
+          "properties": {
+            "evidence_window": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["from", "onset", "to"],
+              "properties": {
+                "from": {"$ref": "#/$defs/ts"},
+                "onset": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/ts"}]},
+                "to": {"$ref": "#/$defs/ts"}
+              }
+            },
+            "top_signals": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["label", "source", "weight", "evidence_ids", "stream_id", "features"],
+                "properties": {
+                  "label": {"type": "string", "minLength": 1},
+                  "source": {"enum": ["TELEMETRY", "MODEL"]},
+                  "weight": {"type": "number", "minimum": 0},
+                  "evidence_ids": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/name"}},
+                  "stream_id": {"enum": [null, "M1", "M3", "M4"]},
+                  "features": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["feature", "contribution"], "properties": {"feature": {"$ref": "#/$defs/name"}, "contribution": {"type": "number"}}}}
+                }
+              }
+            },
+            "confidence": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["rule", "value", "basis", "evidence_part", "model_part", "model_weight", "evidence_only_reason", "contributions"],
+              "properties": {
+                "rule": {"type": "string", "minLength": 1},
+                "value": {"type": "number", "minimum": 0, "maximum": 1},
+                "basis": {"enum": ["EVIDENCE_ONLY", "EVIDENCE_AND_MODELS"]},
+                "evidence_part": {"type": "number", "minimum": 0, "maximum": 1},
+                "model_part": {"oneOf": [{"type": "null"}, {"type": "number", "minimum": 0, "maximum": 1}]},
+                "model_weight": {"type": "number", "minimum": 0, "maximum": 1},
+                "evidence_only_reason": {"type": ["string", "null"]},
+                "contributions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["source", "score_sha256", "verdict", "counted", "weight", "reason"],
+                    "properties": {
+                      "source": {"enum": ["EVIDENCE", "M1", "M3", "M4"]},
+                      "score_sha256": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},
+                      "verdict": {"enum": [null, "ANOMALOUS", "NOT_ANOMALOUS", "NO_THRESHOLD"]},
+                      "counted": {"type": "boolean"},
+                      "weight": {"type": "number", "minimum": 0, "maximum": 1},
+                      "reason": {"type": "string", "minLength": 1}
+                    }
+                  }
+                }
+              }
+            },
+            "model_health": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["status", "healthy", "abstaining", "agreeing", "reason"],
+              "properties": {
+                "status": {"enum": ["NO_MODEL_EVIDENCE", "ADVISORY", "CORROBORATES", "CONTRADICTS"]},
+                "healthy": {"type": "integer", "minimum": 0},
+                "abstaining": {"type": "integer", "minimum": 0},
+                "agreeing": {"type": "integer", "minimum": 0},
+                "reason": {"type": "string", "minLength": 1}
+              }
+            },
+            "gates": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["gate", "result", "reason", "evidence_ids"],
+                "properties": {
+                  "gate": {"enum": ["MODEL_HEALTH", "TELEMETRY_HEALTH", "ROLLOUT"]},
+                  "result": {"enum": ["PASS", "FAIL", "ADVISORY", "NOT_APPLICABLE"]},
+                  "reason": {"type": "string", "minLength": 1},
+                  "evidence_ids": {"type": "array", "items": {"$ref": "#/$defs/name"}}
+                }
+              }
+            },
+            "deploy_risk": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["level", "score", "basis", "workload", "revision", "image_id", "image_change", "rollout_at", "seconds_before_onset", "reason", "evidence_ids"],
+              "properties": {
+                "level": {"enum": ["HIGH", "MEDIUM", "LOW", "NONE", "UNOBSERVED"]},
+                "score": {"type": "number", "minimum": 0, "maximum": 1},
+                "basis": {"enum": ["ROLLOUTS", "EVENTS", "NONE"]},
+                "workload": {"type": ["string", "null"]},
+                "revision": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 1}]},
+                "image_id": {"oneOf": [{"type": "null"}, {"type": "string", "pattern": "^img-[0-9a-f]{16}$"}]},
+                "image_change": {"enum": [null, "NEW_IMAGE", "EARLIER_IMAGE", "UNIDENTIFIED"]},
+                "rollout_at": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/ts"}]},
+                "seconds_before_onset": {"type": ["number", "null"]},
+                "reason": {"type": "string", "minLength": 1},
+                "evidence_ids": {"type": "array", "items": {"$ref": "#/$defs/name"}}
+              }
+            },
+            "expected_effect": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["action_id", "kind", "effect", "signals"],
+              "properties": {
+                "action_id": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/name"}]},
+                "kind": {"enum": [null, "restart", "scale", "rollback", "load_shed", "escalate", "terminate_db_connections"]},
+                "effect": {"type": "string", "minLength": 1},
+                "signals": {"type": "array", "items": {"type": "string", "minLength": 1}}
+              }
+            },
+            "evaluation_window": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["from", "to", "rule"],
+              "properties": {
+                "from": {"$ref": "#/$defs/ts"},
+                "to": {"$ref": "#/$defs/ts"},
+                "rule": {"type": "string", "minLength": 1}
+              }
+            }
+          }
         }
       }
     },

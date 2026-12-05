@@ -327,7 +327,109 @@ def decision_rules(d):
     if ts_epoch(d['decided_at']) < ts_epoch(d['incident']['opened_at']):
         p.append('decided_at is before incident.opened_at')
     p += _decision_rev2_rules(d, selected)
+    p += _bundle_rules(d, selected)
     return p + _seal_problems(d)
+
+
+FUSED_MODEL_WEIGHT = 0.3       # the model share of a fused confidence (odys_brain.explain.MODEL_WEIGHT)
+FUSED_STREAMS = ('M1', 'M3', 'M4')
+
+
+def _bundle_rules(d, selected):
+    """Cross-field rules of explanation.bundle (revision 2, optional): evidence links, the confidence rule (weight,
+    basis tied to model health, model part from the counted models), the scores it names, one record per gate, ROLLOUT
+    PASS tied to cited rollout evidence, the expected effect of the SELECTED action, bundle times within the cutoff, and
+    no SELECTED remediation past a failed gate."""
+    b = d['explanation'].get('bundle')
+    if b is None:
+        return []
+    p = []
+    evs = set(_ids(d['evidence'], 'evidence_id'))
+    cited = [e for x in b['top_signals'] for e in x['evidence_ids']] + [e for g in b['gates'] for e in g['evidence_ids']]
+    missing = sorted(set(cited + list(b['deploy_risk']['evidence_ids'])) - evs)
+    if missing:
+        p.append('explanation.bundle cites unknown evidence: %s' % ', '.join(missing))
+    c = b['confidence']
+    if abs(c['value'] - d['confidence']['value']) > 1e-9:
+        p.append('explanation.bundle.confidence.value is not confidence.value')
+    if c['basis'] == 'EVIDENCE_ONLY':
+        if c['model_part'] is not None or not c['evidence_only_reason'] or abs(c['value'] - c['evidence_part']) > 1e-6:
+            p.append('explanation.bundle.confidence: EVIDENCE_ONLY needs model_part null, an evidence_only_reason and '
+                     'value = evidence_part')
+    elif c['model_part'] is None or c['evidence_only_reason'] is not None or abs(
+            c['value'] - ((1 - c['model_weight']) * c['evidence_part'] + c['model_weight'] * c['model_part'])) > 1e-6:
+        p.append('explanation.bundle.confidence: EVIDENCE_AND_MODELS needs model_part, no evidence_only_reason and '
+                 'value = (1 - model_weight) x evidence_part + model_weight x model_part')
+    fused = c['basis'] == 'EVIDENCE_AND_MODELS'
+    if abs(c['model_weight'] - (FUSED_MODEL_WEIGHT if fused else 0.0)) > 1e-9:
+        p.append('explanation.bundle.confidence: model_weight must be 0 for EVIDENCE_ONLY and 0.3 for EVIDENCE_AND_MODELS')
+    mh = b['model_health']
+    if fused != (mh['status'] in ('CORROBORATES', 'CONTRADICTS') and mh['agreeing'] >= 2
+                 and 2 * mh['agreeing'] > mh['healthy']):
+        p.append('explanation.bundle.confidence: EVIDENCE_AND_MODELS exactly when model_health is CORROBORATES or '
+                 'CONTRADICTS with at least 2 agreeing healthy models in a strict majority')
+    rows = [x for x in c['contributions'] if x['source'] in FUSED_STREAMS and x['counted']]
+    if fused and c['model_part'] is not None and (not rows or len(rows) != mh['healthy'] or abs(
+            c['model_part'] - sum(1 for x in rows if x['verdict'] == 'ANOMALOUS') / float(len(rows))) > 1e-6):
+        p.append('explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 '
+                 'contributions, one per healthy model')
+    if not fused and rows:
+        p.append('explanation.bundle.confidence: EVIDENCE_ONLY counts no M1/M3/M4 contribution')
+    used = set(d['inputs']['score_sha256s'])
+    if any(x['score_sha256'] is not None and x['score_sha256'] not in used for x in c['contributions']):
+        p.append('explanation.bundle.confidence: a contribution names a score the decision did not use')
+    gates = [g['gate'] for g in b['gates']]
+    if _dupes(gates):
+        p.append('explanation.bundle.gates: duplicate gate %s' % ', '.join(_dupes(gates)))
+    r = b['deploy_risk']
+    risky = r['level'] in ('HIGH', 'MEDIUM')
+    if risky and (not r['evidence_ids'] or r['rollout_at'] is None or r['seconds_before_onset'] is None):
+        p.append('explanation.bundle.deploy_risk: HIGH or MEDIUM needs evidence_ids, rollout_at and seconds_before_onset')
+    if any(g['gate'] == 'ROLLOUT' and g['result'] == 'PASS' and (
+            not risky or not g['evidence_ids'] or not set(g['evidence_ids']) <= set(r['evidence_ids'])) for g in b['gates']):
+        p.append('explanation.bundle.gates: ROLLOUT PASS needs deploy_risk HIGH or MEDIUM and evidence_ids cited by '
+                 'deploy_risk')
+    ee = b['expected_effect']
+    if (ee['action_id'], ee['kind']) != ((selected[0]['action_id'], selected[0]['kind']) if selected else (None, None)):
+        p.append('explanation.bundle.expected_effect does not name the SELECTED action')
+    p += _bundle_time_rules(b, d.get('data_cutoff'))
+    failed = sorted(g['gate'] for g in b['gates'] if g['result'] == 'FAIL')
+    for a in selected:
+        if a['kind'] != 'escalate' and failed:
+            p.append('SELECTED action %s past failed gate(s): %s' % (a['action_id'], ', '.join(failed)))
+        if a['kind'] == 'rollback' and not any(g['gate'] == 'ROLLOUT' and g['result'] == 'PASS' for g in b['gates']):
+            p.append('SELECTED rollback %s needs the ROLLOUT gate PASS' % a['action_id'])
+    return p
+
+
+def _bundle_time_rules(b, cut):
+    """Bundle times: nothing the bundle rests on is after data_cutoff, the evaluation starts at it, windows are ordered."""
+    p = []
+    ew, vw = b['evidence_window'], b['evaluation_window']
+    if cut is not None:
+        c = ts_epoch(cut)
+        for name, v in (('evidence_window.to', ew['to']), ('evidence_window.onset', ew['onset']),
+                        ('deploy_risk.rollout_at', b['deploy_risk']['rollout_at'])):
+            if v is not None and ts_epoch(v) > c + 1e-6:
+                p.append('explanation.bundle: %s is after data_cutoff' % name)
+        if abs(ts_epoch(vw['from']) - c) > 1e-6:
+            p.append('explanation.bundle: evaluation_window.from is not data_cutoff')
+    if ts_epoch(ew['from']) > ts_epoch(ew['to']) + 1e-6:
+        p.append('explanation.bundle: evidence_window.from is after evidence_window.to')
+    if ts_epoch(vw['to']) <= ts_epoch(vw['from']):
+        p.append('explanation.bundle: evaluation_window.to is not after evaluation_window.from')
+    return p
+
+
+def top_contributions(rec, n=3):
+    """The n largest-magnitude feature contributions of a SCORED record ([] when it supports none)."""
+    c = rec.get('contributions') or {}
+    if rec.get('status') != 'SCORED' or not c.get('supported'):
+        return []
+    vals = [v for v in c.get('values') or [] if isinstance(v.get('contribution'), (int, float))
+            and math.isfinite(v['contribution']) and isinstance(v.get('feature'), str)]
+    vals.sort(key=lambda v: (-abs(v['contribution']), v['feature']))
+    return [{'feature': v['feature'], 'contribution': v['contribution']} for v in vals[:n]]
 
 
 def action_key(incident_id, kind, target):

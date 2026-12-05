@@ -1848,6 +1848,7 @@ export interface components {
                 scores: components["schemas"]["ODYSBinding"][];
             };
             revision2: components["schemas"]["ODYSDecisionRevision2"];
+            explanation: components["schemas"]["ODYSDecisionExplanation"];
             admission: components["schemas"]["ODYSScoreAdmission"];
             governance: components["schemas"]["ODYSGovernanceVerdict"] | null;
         };
@@ -1914,6 +1915,99 @@ export interface components {
             final_reason: string;
             changes: components["schemas"]["ODYSDecisionChanges"] | null;
             sequence_id: string;
+        };
+        /** @description The decision's explanation summary and, when the decision carries one (explanation.bundle), its explanation bundle. */
+        ODYSDecisionExplanation: {
+            present: boolean;
+            summary: string;
+            bundle: components["schemas"]["ODYSExplanationBundle"] | null;
+        };
+        /** @description odys.decision.v2 explanation.bundle as sealed by the Brain. */
+        ODYSExplanationBundle: {
+            evidence_window: {
+                from: string;
+                onset: string | null;
+                to: string;
+            };
+            top_signals: components["schemas"]["ODYSExplanationSignal"][];
+            confidence: components["schemas"]["ODYSExplanationConfidence"];
+            model_health: {
+                /** @enum {string} */
+                status: "NO_MODEL_EVIDENCE" | "ADVISORY" | "CORROBORATES" | "CONTRADICTS";
+                healthy: number;
+                abstaining: number;
+                agreeing: number;
+                reason: string;
+            };
+            gates: components["schemas"]["ODYSExplanationGate"][];
+            deploy_risk: components["schemas"]["ODYSExplanationDeployRisk"];
+            expected_effect: {
+                action_id: string | null;
+                kind: string | null;
+                effect: string;
+                signals: string[];
+            };
+            evaluation_window: {
+                from: string;
+                to: string;
+                rule: string;
+            };
+        };
+        ODYSExplanationSignal: {
+            label: string;
+            /** @enum {string} */
+            source: "TELEMETRY" | "MODEL";
+            weight: number;
+            evidence_ids: string[];
+            stream_id: string | null;
+            features: {
+                feature: string;
+                contribution: number;
+            }[];
+        };
+        ODYSExplanationConfidence: {
+            rule: string;
+            value: number;
+            /** @enum {string} */
+            basis: "EVIDENCE_ONLY" | "EVIDENCE_AND_MODELS";
+            evidence_part: number;
+            model_part: number | null;
+            model_weight: number;
+            evidence_only_reason: string | null;
+            contributions: {
+                /** @enum {string} */
+                source: "EVIDENCE" | "M1" | "M3" | "M4";
+                score_sha256: string | null;
+                verdict: string | null;
+                counted: boolean;
+                weight: number;
+                reason: string;
+            }[];
+        };
+        ODYSExplanationGate: {
+            /** @enum {string} */
+            gate: "MODEL_HEALTH" | "TELEMETRY_HEALTH" | "ROLLOUT";
+            /** @enum {string} */
+            result: "PASS" | "FAIL" | "ADVISORY" | "NOT_APPLICABLE";
+            reason: string;
+            evidence_ids: string[];
+        };
+        ODYSExplanationDeployRisk: {
+            /** @enum {string} */
+            level: "HIGH" | "MEDIUM" | "LOW" | "NONE" | "UNOBSERVED";
+            score: number;
+            /** @enum {string} */
+            basis: "ROLLOUTS" | "EVENTS" | "NONE";
+            workload: string | null;
+            revision: number | null;
+            /** @description opaque per-episode image id (img- + 16 hex); never an image name or digest */
+            image_id: string | null;
+            /** @enum {string|null} */
+            image_change: "NEW_IMAGE" | "EARLIER_IMAGE" | "UNIDENTIFIED" | null;
+            rollout_at: string | null;
+            seconds_before_onset: number | null;
+            reason: string;
+            evidence_ids: string[];
         };
         ODYSHypothesisBrief: {
             hypothesis_id: string;
