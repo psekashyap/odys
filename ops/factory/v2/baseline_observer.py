@@ -77,10 +77,14 @@ FORBIDDEN_VALUE_RE = re.compile(r'\bF-[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b|\bF0[1-9]\
 # kubernetes.rollouts[].image_id (arena brainview Rollout): the only image identity a view carries, an opaque per-episode id
 # (HMAC of the digest under a salt the Brain never sees). Anything else shaped like an image reference or digest is a leak.
 IMAGE_ID_RE = re.compile(r'img-[0-9a-f]{16}')
+# A full image reference is refused in any string of the view: a digest, registry host/repository, repository/name:tag.
 IMAGE_LIKE_RE = re.compile(r'sha256:[0-9a-f]{12,}'                                    # a digest
                            r'|\b[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?/[a-z0-9._-]+'     # registry host/repository
-                           r'|\b[a-z0-9._-]+/[a-z0-9._-]+:[A-Za-z0-9_][A-Za-z0-9_.-]*'  # repository:tag
-                           r'|\b[a-z][a-z0-9._-]*:(?:latest|v?\d+(?:\.\d+)+)\b')       # name:latest, name:1.25
+                           r'|\b[a-z0-9._-]+/[a-z0-9._-]+:[A-Za-z0-9_][A-Za-z0-9_.-]*')  # repository:tag
+# A bare name:tag (name:latest, name:1.25) is image identity only where a workload, rollout or container is described
+# (IMAGE_FIELDS_RE paths); in log and event text it is ordinary prose ("name:1.25 ratio") and passes.
+IMAGE_TAG_RE = re.compile(r'\b[a-z][a-z0-9._-]*:(?:latest|v?\d+(?:\.\d+)+)\b')
+IMAGE_FIELDS_RE = re.compile(r'\$\.kubernetes\.(?:pods|deployments|rollouts)\b')
 
 LATENCY = ('http_latency', 'datastore_latency', 'downstream_latency', 'queue_consume_latency', 'queue_delay')
 RATES = ('http_error_rate', 'datastore_error_rate', 'downstream_error_rate')
@@ -169,8 +173,9 @@ def _brainview_member(archive):
 
 # ------------------------------------------------------------------------------------------------------------ 2. leakage
 def leakage_precheck(view):
-    """Problems ([] = clean). Structural, truth-free: schema, key allowlist, forbidden keys and vocabulary, no image-like
-    string anywhere, and an image_id only in its opaque shape."""
+    """Problems ([] = clean). Structural, truth-free: schema, key allowlist, forbidden keys and vocabulary, no full image
+    reference anywhere and no bare name:tag in a workload, rollout or container field, and an image_id only in its opaque
+    shape."""
     p, stats = [], {'keys': 0, 'strings': 0}
     if not isinstance(view, dict) or view.get('schema_version') != BRAINVIEW_SCHEMA:
         return ['schema_version is not %s' % BRAINVIEW_SCHEMA], stats
@@ -196,7 +201,7 @@ def leakage_precheck(view):
             m = FORBIDDEN_VALUE_RE.search(x)
             if m:
                 p.append('forbidden token %r at %s' % (m.group(0), path))
-            m = IMAGE_LIKE_RE.search(x)
+            m = IMAGE_LIKE_RE.search(x) or (IMAGE_FIELDS_RE.match(path) and IMAGE_TAG_RE.search(x))
             if m:
                 p.append('image-like string %r at %s' % (m.group(0), path))
     walk(view, '$')

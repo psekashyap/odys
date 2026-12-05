@@ -36,6 +36,29 @@ def view(fam):
         return json.load(f)
 
 
+# the bad-image sentinel of the arena brainview fixtures (arena/internal/brainview/fixture_test.go)
+SENTINEL_IMAGE = 'registry.invalid/bad-image-sentinel:v666'
+
+
+def with_text(v, where, text):
+    """v with `text` in one string field: an event reason, a log event, a container state reason, a deployment's
+    progressing reason or a rollout's workload."""
+    k, at = v['kubernetes'], v['window']['start']
+    if where == 'event':
+        k['events'][0]['reason'] = text
+    elif where == 'log':
+        v['logs'] = [{'at': at, 'event': text, 'service': 'svc-001'}]
+    elif where == 'container':
+        k['pods'] = [{'observed_at': at, 'workload': 'svc-001', 'pod': 'svc-001-abc', 'phase': 'Pending',
+                      'containers': [{'name': 'app', 'ready': False, 'restart_count': 0, 'state': 'waiting', 'state_reason': text}]}]
+    elif where == 'deployment':
+        k['deployments'] = [{'observed_at': at, 'workload': 'svc-001', 'revision': 2, 'ready_replicas': 0, 'available_replicas': 0,
+                             'updated_replicas': 1, 'unavailable_replicas': 1, 'progressing_reason': text}]
+    else:
+        k['rollouts'] = [{'workload': text, 'revision': 2}]
+    return v
+
+
 def vsha(v):
     return hashlib.sha256(bo.canonical_view_bytes(v)).hexdigest()
 
@@ -130,14 +153,25 @@ class TestBrainSafeExport(Base):
                 v = view('f06')
                 v['kubernetes']['rollouts'] = [{'workload': 'svc-001', 'revision': 2, 'image_id': image_id}]
                 self.assertTrue([p for p in bo.leakage_precheck(v)[0] if 'image' in p], image_id)
-        for leaked in ('ghcr.io/acme/checkout:v1.4.2', 'checkout:latest', digest, 'docker.io/library/postgres:16'):
-            with self.subTest(leaked=leaked):
-                v = view('f06')
-                v['kubernetes']['events'][0]['reason'] = leaked   # an image reference anywhere in the view
-                self.assertTrue([p for p in bo.leakage_precheck(v)[0] if 'image-like' in p], leaked)
+        for leaked in ('ghcr.io/acme/checkout:v1.4.2', digest, 'docker.io/library/postgres:16', SENTINEL_IMAGE):
+            for where in ('event', 'log', 'container'):
+                with self.subTest(leaked=leaked, where=where):
+                    v = with_text(view('f06'), where, 'pulled %s ok' % leaked)   # a full image reference anywhere in the view
+                    self.assertTrue([p for p in bo.leakage_precheck(v)[0] if 'image-like' in p], leaked)
+        for leaked in ('checkout:latest', 'nginx:1.25'):
+            for where in ('container', 'deployment', 'rollout'):
+                with self.subTest(leaked=leaked, where=where):
+                    v = with_text(view('f06'), where, leaked)              # a bare name:tag where image identity can sit
+                    self.assertTrue([p for p in bo.leakage_precheck(v)[0] if 'image-like' in p], leaked)
         v = view('f06')
         v['kubernetes']['rollouts'] = [{'workload': 'svc-001', 'revision': 2, 'image': 'nginx:1.25'}]
         self.assertIn('key image at $.kubernetes.rollouts[] is not in the brainview allowlist', bo.leakage_precheck(v)[0])
+
+    def test_ordinary_log_and_event_text_shaped_like_name_and_version_passes(self):
+        for text in ('name:1.25 ratio', 'retry:2.5 backoff', 'cache:latest hit', 'svc-001 ratio name:1.25'):
+            for where in ('event', 'log'):
+                with self.subTest(text=text, where=where):
+                    self.assertEqual(bo.leakage_precheck(with_text(view('f06'), where, text))[0], [])
 
     def test_frozen_precheck_refuses_a_brain5s_view(self):
         v = view('f06')
