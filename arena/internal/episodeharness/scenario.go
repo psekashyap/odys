@@ -695,8 +695,8 @@ func (s Scenario) canonical(planID string) ([]byte, error) {
 			RecoveryGraceNS:       int64(s.Timing.RecoveryGrace),
 			PollIntervalNS:        int64(s.Timing.PollInterval),
 		},
-		Edge:                 string(s.Edge),
-		Experiment:           s.canonicalExperiment(),
+		Edge:       string(s.Edge),
+		Experiment: s.canonicalExperiment(),
 		Telemetry: canonicalTelemetry{
 			Required:         []string{},
 			EdgeToleranceNS:  int64(s.Telemetry.EdgeTolerance),

@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
 )
 
 // ManifestSchema identifies the per-episode dataset manifest encoding.

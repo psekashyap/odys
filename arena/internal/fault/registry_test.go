@@ -276,7 +276,6 @@ func TestImplementedUnverifiedCannotEnterEpisodePlan(t *testing.T) {
 		}
 	}
 
-
 }
 
 // TestRegistryMethodSetIsPinned makes "no general unqualified selection
