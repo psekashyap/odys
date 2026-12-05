@@ -79,6 +79,9 @@ var (
 	ErrApprovalDecided    = errors.New("this decision hash was already decided")
 	ErrApprovalExpired    = errors.New("the approval request expired")
 	ErrApprovalInvalid    = errors.New("invalid approval")
+	// ErrApprovalsUnreadable: the approvals root cannot be listed; nothing is
+	// served as LIVE then (an empty list would claim nothing is pending).
+	ErrApprovalsUnreadable = errors.New("the approvals directory cannot be read")
 )
 
 // LiveRemediation reads (and, when writable, answers) the live remediation
@@ -272,11 +275,36 @@ func current(rs map[int]*approvalRound) (int, *approvalRound) {
 
 // bound reports whether a round's decision answers that round's request
 // (the connector's own binding check, approvals.py check()).
-func bound(h string, n int, r *approvalRound) bool {
+// bound: the decision answers this round's request (approvals.py check):
+// decided inside the request window [requested_at, expires_at), not after
+// now, and expiring no later than min(decided_at + ttl_s, the request's
+// expires_at).
+func bound(h string, n int, r *approvalRound, now time.Time) bool {
 	d := r.decision
+	if d == nil || str(d, "schema") != ApprovalSchema || str(d, "decision_hash") != h || num(d, "round") != int64(n) ||
+		str(d, "request_sha256") != r.requestSHA || (str(d, "verdict") != "APPROVED" && str(d, "verdict") != "DENIED") {
+		return false
+	}
+	decided, ok1 := parseISO(str(d, "decided_at"))
+	exp, ok2 := parseISO(str(d, "expires_at"))
+	opened, ok3 := parseISO(str(r.request, "requested_at"))
+	closes, ok4 := parseISO(str(r.request, "expires_at"))
+	ttl := num(r.request, "ttl_s")
+	if !(ok1 && ok2 && ok3 && ok4) || ttl <= 0 || decided.After(now) || decided.Before(opened) || !decided.Before(closes) {
+		return false
+	}
 
-	return d != nil && str(d, "schema") == ApprovalSchema && str(d, "decision_hash") == h && num(d, "round") == int64(n) &&
-		str(d, "request_sha256") == r.requestSHA && (str(d, "verdict") == "APPROVED" || str(d, "verdict") == "DENIED")
+	return !exp.After(approvalCap(decided, ttl, closes))
+}
+
+// approvalCap is when an approval decided at `decided` expires at the latest:
+// decided + ttl_s, never after the request it answers expires.
+func approvalCap(decided time.Time, ttl int64, closes time.Time) time.Time {
+	if c := decided.Add(time.Duration(ttl) * time.Second); c.Before(closes) {
+		return c
+	}
+
+	return closes
 }
 
 func str(m map[string]any, k string) string {
@@ -349,12 +377,13 @@ func requestOf(h string, r *approvalRound) ApprovalRequest {
 // Approvals lists the open requests (unexpired, undecided; oldest first)
 // and the latest decided rounds (newest first). The listing digest is the
 // sha256 over every record read, by name and content hash.
-func (l *LiveRemediation) Approvals() (ApprovalSet, string) {
+// ErrApprovalsUnreadable when the approvals root cannot be listed.
+func (l *LiveRemediation) Approvals() (ApprovalSet, string, error) {
 	out := ApprovalSet{Pending: []ApprovalRequest{}, Decided: []ApprovalDecision{}, Approver: l.approver, Writable: l.writable}
 	digest := sha256.New()
 	ents, err := os.ReadDir(l.approvals)
 	if err != nil {
-		return out, hex.EncodeToString(digest.Sum(nil))
+		return ApprovalSet{}, "", ErrApprovalsUnreadable
 	}
 	now := l.now()
 	for _, e := range ents {
@@ -372,7 +401,7 @@ func (l *LiveRemediation) Approvals() (ApprovalSet, string) {
 			if exp, ok := parseISO(str(r.request, "expires_at")); ok && now.Before(exp) {
 				out.Pending = append(out.Pending, requestOf(h, r))
 			}
-		case bound(h, n, r):
+		case bound(h, n, r, now):
 			d := r.decision
 			out.Decided = append(out.Decided, ApprovalDecision{DecisionHash: h, Round: n, Verdict: str(d, "verdict"), Approver: str(d, "approver"),
 				ApproverKind: str(d, "approver_kind"), DecidedAt: str(d, "decided_at"), ExpiresAt: str(d, "expires_at"),
@@ -391,14 +420,15 @@ func (l *LiveRemediation) Approvals() (ApprovalSet, string) {
 		out.Decided = out.Decided[:approvalsDecided]
 	}
 
-	return out, hex.EncodeToString(digest.Sum(nil))
+	return out, hex.EncodeToString(digest.Sum(nil)), nil
 }
 
 // Decide answers the open request of decision hash h: verdict APPROVED or
 // DENIED, recorded as approver_kind mission_control_session by the OS
 // account this server runs as. The record is the connector's own
-// (approvals.py decide): bound to the request it answers, expiring at
-// decided_at + the action's ttl_s, written once.
+// (approvals.py decide): bound to the request it answers, decided inside its
+// window [requested_at, expires_at), expiring at min(decided_at + the
+// action's ttl_s, the request's expires_at), written once.
 func (l *LiveRemediation) Decide(h, verdict, reason string) (ApprovalDecision, error) {
 	if !l.writable {
 		return ApprovalDecision{}, ErrApprovalInvalid
@@ -420,15 +450,19 @@ func (l *LiveRemediation) Decide(h, verdict, reason string) (ApprovalDecision, e
 	}
 	now := l.now().UTC().Truncate(time.Second)
 	exp, ok := parseISO(str(r.request, "expires_at"))
+	opened, ok2 := parseISO(str(r.request, "requested_at"))
 	ttl := num(r.request, "ttl_s")
-	if !ok || ttl <= 0 {
+	if !ok || !ok2 || ttl <= 0 {
 		return ApprovalDecision{}, ErrApprovalInvalid
 	}
 	if !now.Before(exp) {
 		return ApprovalDecision{}, ErrApprovalExpired
 	}
+	if now.Before(opened) { // never decided before the request it answers
+		return ApprovalDecision{}, ErrApprovalInvalid
+	}
 	rec := map[string]any{"schema": ApprovalSchema, "decision_hash": h, "round": n, "verdict": verdict, "approver": l.approver,
-		"approver_kind": ApproverKindSession, "decided_at": iso(now), "expires_at": iso(now.Add(time.Duration(ttl) * time.Second)),
+		"approver_kind": ApproverKindSession, "decided_at": iso(now), "expires_at": iso(approvalCap(now, ttl, exp)),
 		"request_sha256": r.requestSHA, "reason": nil}
 	if reason != "" {
 		rec["reason"] = reason
@@ -558,7 +592,10 @@ var ErrJournal = errors.New("the connector journal does not verify")
 func (l *LiveRemediation) Live(episode string) (LiveRemediationSet, error) {
 	out := LiveRemediationSet{Decisions: []LiveDecision{}, Episode: episode}
 	if l.approvals != "" {
-		set, _ := l.Approvals()
+		set, _, err := l.Approvals()
+		if err != nil {
+			return out, err
+		}
 		for _, p := range set.Pending {
 			if episode == "" || p.Episode == episode {
 				out.PendingApprovals++
@@ -801,7 +838,11 @@ func (s *Store) serveApprovals(w http.ResponseWriter, _ *http.Request) {
 		envelope.Write(w, http.StatusOK, envelope.Unavailable("NOT_CONFIGURED"))
 		return
 	}
-	set, digest := s.liveRem.Approvals()
+	set, digest, err := s.liveRem.Approvals()
+	if err != nil {
+		envelope.Write(w, http.StatusOK, envelope.Unavailable("APPROVALS_UNREADABLE"))
+		return
+	}
 	envelope.Write(w, http.StatusOK, envelope.Live(envelope.Source{Kind: envelope.SourceLiveJournal, Schema: ApprovalSetSchema, SHA256: digest}, set))
 }
 
@@ -859,6 +900,10 @@ func (s *Store) serveLiveRemediation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	set, err := s.liveRem.Live(ep)
+	if errors.Is(err, ErrApprovalsUnreadable) {
+		envelope.Write(w, http.StatusOK, envelope.Unavailable("APPROVALS_UNREADABLE"))
+		return
+	}
 	if err != nil {
 		envelope.Write(w, http.StatusOK, envelope.Unavailable("LIVE_JOURNAL_DOES_NOT_VERIFY"))
 		return

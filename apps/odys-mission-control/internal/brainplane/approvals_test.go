@@ -60,7 +60,7 @@ func TestApprovalIsBoundToTheDecisionHashAndExpiresAtTheActionTTL(t *testing.T) 
 	h, other := hashOf("one"), hashOf("two")
 	writeRequest(t, root, h, 1, approvalsT0, 600)
 	writeRequest(t, root, other, 1, approvalsT0, 600)
-	set, _ := l.Approvals()
+	set, _, _ := l.Approvals()
 	if len(set.Pending) != 2 || set.Pending[0].Action.Type != "terminate_db_connections" || set.Pending[0].Target != "arena-ep1/dependency/postgres-001" {
 		t.Fatalf("pending: %+v", set.Pending)
 	}
@@ -71,8 +71,8 @@ func TestApprovalIsBoundToTheDecisionHashAndExpiresAtTheActionTTL(t *testing.T) 
 	if d.ApproverKind != ApproverKindSession || d.Approver == "" || d.Approver == "campaign configuration" {
 		t.Fatalf("approver: %+v", d)
 	}
-	if d.DecidedAt != "2027-01-15T08:00:10Z" || d.ExpiresAt != "2027-01-15T08:10:10Z" {
-		t.Fatalf("an approval expires at decided_at + the action's ttl_s: %+v", d)
+	if d.DecidedAt != "2027-01-15T08:00:10Z" || d.ExpiresAt != "2027-01-15T08:10:00Z" {
+		t.Fatalf("an approval expires at min(decided_at + ttl_s, the request expiry): %+v", d)
 	}
 	p := filepath.Join(root, h, "DECISION-0001.json")
 	st, err := os.Stat(p)
@@ -94,7 +94,7 @@ func TestApprovalIsBoundToTheDecisionHashAndExpiresAtTheActionTTL(t *testing.T) 
 	if _, err := l.Decide(h, "DENIED", ""); err != ErrApprovalDecided {
 		t.Fatalf("a decided round is final: %v", err)
 	}
-	set, _ = l.Approvals()
+	set, _, _ = l.Approvals()
 	if len(set.Pending) != 1 || set.Pending[0].DecisionHash != other || len(set.Decided) != 1 || set.Decided[0].SHA256 != hashOf(string(raw)) {
 		t.Fatalf("listing after the decision: %+v", set)
 	}
@@ -103,7 +103,7 @@ func TestApprovalIsBoundToTheDecisionHashAndExpiresAtTheActionTTL(t *testing.T) 
 	if _, err := l.Decide(other, "APPROVED", ""); err != ErrApprovalExpired {
 		t.Fatalf("expired: %v", err)
 	}
-	if set, _ = l.Approvals(); len(set.Pending) != 0 {
+	if set, _, _ = l.Approvals(); len(set.Pending) != 0 {
 		t.Fatalf("an expired request is not pending: %+v", set.Pending)
 	}
 	if _, err := l.Decide(hashOf("absent"), "APPROVED", ""); err != ErrApprovalNotPending {
@@ -124,7 +124,7 @@ func TestATamperedOrForeignDecisionIsNotListedAsDecided(t *testing.T) {
 	b, _ := json.Marshal(map[string]any{"schema": ApprovalSchema, "decision_hash": h, "round": 1, "verdict": "APPROVED", "approver": "x",
 		"approver_kind": "local_user", "decided_at": iso(clock), "expires_at": iso(clock.Add(time.Hour)), "request_sha256": strings.Repeat("0", 64)})
 	_ = os.WriteFile(filepath.Join(root, h, "DECISION-0001.json"), b, 0o444)
-	set, _ := l.Approvals()
+	set, _, _ := l.Approvals()
 	if len(set.Decided) != 0 || len(set.Pending) != 0 {
 		t.Fatalf("a decision that does not bind its request is neither listed decided nor pending: %+v", set)
 	}
@@ -138,7 +138,7 @@ func TestAReadOnlyServerNeverDecides(t *testing.T) {
 	if _, err := l.Decide(h, "APPROVED", ""); err != ErrApprovalInvalid {
 		t.Fatalf("read-only: %v", err)
 	}
-	if set, _ := l.Approvals(); set.Writable || len(set.Pending) != 1 {
+	if set, _, _ := l.Approvals(); set.Writable || len(set.Pending) != 1 {
 		t.Fatalf("read-only listing: %+v", set)
 	}
 }
@@ -313,5 +313,85 @@ print('OK' if not p and ev['approver_kind'] == 'mission_control_session' else 'R
 	out, err := exec.Command(py, "-I", "-B", "-c", script, filepath.Join(repo, "ops", "factory"), root, h).CombinedOutput()
 	if err != nil || strings.TrimSpace(string(out)) != "OK" {
 		t.Fatalf("the connector refused the decision: %v %s", err, out)
+	}
+}
+
+func TestAnApprovalNeverOutlivesItsRequestAndIsDecidedInsideItsWindow(t *testing.T) {
+	clock := approvalsT0.Add(250 * time.Second)
+	l, root := newLive(t, true, &clock)
+	h, early := hashOf("one"), hashOf("early")
+	writeRequest(t, root, h, 1, approvalsT0, 300) // the request closes at T0+300
+	d, err := l.Decide(h, "APPROVED", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.ExpiresAt != iso(approvalsT0.Add(300*time.Second)) {
+		t.Fatalf("decided at T0+250 the approval expires with its request at T0+300, not at T0+550: %+v", d)
+	}
+	writeRequest(t, root, early, 1, approvalsT0.Add(time.Hour), 300) // requested after now
+	if _, err := l.Decide(early, "APPROVED", ""); err != ErrApprovalInvalid {
+		t.Fatalf("a decision before its request: %v", err)
+	}
+}
+
+func TestAForgedDecisionOutsideItsWindowOrPastItsCapIsNotListedAsDecided(t *testing.T) {
+	clock := approvalsT0.Add(100 * time.Second)
+	forge := func(decided, expires time.Time) (*LiveRemediation, error, int) {
+		l, root := newLive(t, true, &clock)
+		h := hashOf("forged")
+		writeRequest(t, root, h, 1, approvalsT0, 600) // window [T0, T0+600)
+		req, _ := os.ReadFile(filepath.Join(root, h, "REQUEST-0001.json"))
+		b, _ := json.Marshal(map[string]any{"schema": ApprovalSchema, "decision_hash": h, "round": 1, "verdict": "APPROVED", "approver": "x",
+			"approver_kind": "local_user", "decided_at": iso(decided), "expires_at": iso(expires), "request_sha256": hashOf(string(req))})
+		if err := os.WriteFile(filepath.Join(root, h, "DECISION-0001.json"), b, 0o444); err != nil {
+			t.Fatal(err)
+		}
+		set, _, err := l.Approvals()
+		return l, err, len(set.Decided)
+	}
+	for _, c := range []struct {
+		name             string
+		decided, expires time.Time
+	}{
+		{"decided in the future", clock.Add(10 * time.Second), clock.Add(20 * time.Second)},
+		{"decided before the request", approvalsT0.Add(-time.Second), approvalsT0.Add(time.Minute)},
+		{"decided once the request closed", approvalsT0.Add(600 * time.Second), approvalsT0.Add(601 * time.Second)},
+		{"expiring after the request", approvalsT0.Add(10 * time.Second), approvalsT0.Add(601 * time.Second)},
+	} {
+		if _, err, n := forge(c.decided, c.expires); err != nil || n != 0 {
+			t.Fatalf("%s: listed as decided (%v, %d)", c.name, err, n)
+		}
+	}
+	if _, err, n := forge(approvalsT0.Add(10*time.Second), approvalsT0.Add(600*time.Second)); err != nil || n != 1 {
+		t.Fatalf("a decision inside its window and cap is listed: %v %d", err, n)
+	}
+}
+
+func TestAnUnreadableApprovalsDirectoryIsUnavailableNotAnEmptyList(t *testing.T) {
+	clock := approvalsT0.Add(10 * time.Second)
+	l, root := newLive(t, true, &clock)
+	writeRequest(t, root, hashOf("one"), 1, approvalsT0, 600)
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root, []byte("not a directory"), 0o600); err != nil { // ReadDir fails even for root
+		t.Fatal(err)
+	}
+	if _, _, err := l.Approvals(); err != ErrApprovalsUnreadable {
+		t.Fatalf("Approvals: %v", err)
+	}
+	if _, err := l.Live("ep1"); err != ErrApprovalsUnreadable {
+		t.Fatalf("Live: %v", err)
+	}
+	s := &Store{}
+	mux := http.NewServeMux()
+	s.Register(mux)
+	s.SetLiveRemediation(l)
+	r := httptest.NewRequest("GET", "/api/v1/brain/odys/approvals", nil)
+	r.Host = "127.0.0.1:8740"
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, r)
+	if st, _ := envOf(t, rec.Body.Bytes()); st != "UNAVAILABLE" || !strings.Contains(rec.Body.String(), "APPROVALS_UNREADABLE") {
+		t.Fatalf("an unreadable approvals directory is UNAVAILABLE APPROVALS_UNREADABLE, never LIVE with an empty list: %s", rec.Body)
 	}
 }

@@ -11,7 +11,8 @@ decision hash, written once per round (O_EXCL, 0444; never rewritten):
                              who ran `governance.py approve|deny`, mission_control_session = the Mission Control session that
                              clicked, campaign_configuration = approve_high auto, with its `source`: --approve-high flag,
                              ODYS_APPROVE_HIGH env or policy file), the request it answers (request_sha256)
-                             and expires_at (decided_at + ttl_s, never later than the request's own expiry window allows).
+                             and expires_at = min(decided_at + ttl_s, the request's expires_at): an approval never outlives
+                             the request it answers. decided_at lies inside the request window [requested_at, expires_at).
 A round whose request expired undecided, or whose approval expired, may be followed by a new round (REQUEST-0002, ...).
 An approval authorizes at most one execution: the connector journals the approval's sha256 when it executes, and check()
 refuses an approval whose sha256 is in `used`. Mission Control's brain server writes the same DECISION records
@@ -145,8 +146,9 @@ class Approvals:
         return dict(rec, new=True)
 
     def decide(self, h, verdict, approver, approver_kind, now, reason=None, source=None):
-        """Approve or deny the open request of `h`. Refused when nothing is pending for this hash, the request expired, or the
-        round is already decided."""
+        """Approve or deny the open request of `h` at `now`. Refused when nothing is pending for this hash, the round is already
+        decided, or `now` is outside the request window [requested_at, expires_at) (before the request or after it expired).
+        The decision expires at min(now + ttl_s, the request's expires_at)."""
         if verdict not in VERDICTS:
             raise ApprovalRefused('verdict must be APPROVED or DENIED')
         if approver_kind not in KINDS:
@@ -168,8 +170,11 @@ class Approvals:
         req = cur['request']
         if now >= _ts(req['expires_at']):
             raise ApprovalRefused('the approval request for %s expired at %s' % (h, req['expires_at']))
+        if int(now) < _ts(req['requested_at']):
+            raise ApprovalRefused('a decision at %s precedes the request for %s (requested at %s)' % (_iso(now), h, req['requested_at']))
         rec = {'schema': DECISION_SCHEMA, 'decision_hash': h, 'round': n, 'verdict': verdict, 'approver': approver,
-               'approver_kind': approver_kind, 'decided_at': _iso(now), 'expires_at': _iso(now + req['ttl_s']),
+               'approver_kind': approver_kind, 'decided_at': _iso(now),
+               'expires_at': _iso(min(now + req['ttl_s'], _ts(req['expires_at']))),
                'request_sha256': cur['request_sha256'], 'reason': reason if reason is not None else
                ('%s (source: %s)' % (CAMPAIGN_NOTE, source) if source else None)}
         if source:
@@ -208,11 +213,22 @@ class Approvals:
             p.append('decision hash %s was DENIED by %s' % (h, dec.get('approver')))
         if dec.get('approver_kind') == 'campaign_configuration' and dec.get('source') not in AUTO_SOURCES:
             p.append('the auto-approval of %s does not record its source' % h)
+        req = cur['request']
         try:
-            if now >= _ts(dec['expires_at']):
+            decided, exp = _ts(dec['decided_at']), _ts(dec['expires_at'])
+            opened, closes = _ts(req['requested_at']), _ts(req['expires_at'])
+            if decided > now:
+                p.append('the approval of %s is decided in the future (%s)' % (h, dec['decided_at']))
+            if not opened <= decided < closes:
+                p.append('the approval of %s was decided at %s, outside its request window [%s, %s)'
+                         % (h, dec['decided_at'], req['requested_at'], req['expires_at']))
+            if exp > min(decided + req['ttl_s'], closes):
+                p.append('the approval of %s expires at %s, after its cap min(decided_at + ttl_s, the request expiry)'
+                         % (h, dec['expires_at']))
+            if now >= exp:
                 p.append('the approval of %s expired at %s' % (h, dec['expires_at']))
         except (KeyError, TypeError, ValueError):
-            p.append('the approval has no valid expires_at')
+            p.append('the approval has no valid decided_at, expires_at or request window')
         if cur['decision_sha256'] in set(used):
             p.append('the approval of %s was already used by an execution (one approval, one execution)' % h)
         ev = {'kind': 'approval', 'decision_hash': h, 'sha256': cur['decision_sha256'], 'approver': dec.get('approver'),

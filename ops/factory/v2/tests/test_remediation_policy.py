@@ -216,9 +216,32 @@ class Approvals(unittest.TestCase):
 
     def test_an_expired_approval_cannot_be_used(self):
         self.a.request(self.h, self.prop, 300, T0)
-        self.a.approve(self.h, T0 + 100, approver='alice')
-        self.assertEqual(self.a.check(self.h, T0 + 399)[0], [])
-        self.assertIn('expired', self.a.check(self.h, T0 + 400)[0][0])
+        rec = self.a.approve(self.h, T0 + 100, approver='alice')
+        self.assertEqual(rec['expires_at'], ap._iso(T0 + 300), 'capped to the request expiry, not decided_at + ttl_s')
+        self.assertEqual(self.a.check(self.h, T0 + 299)[0], [])
+        self.assertIn('expired', self.a.check(self.h, T0 + 300)[0][0])
+
+    def test_an_approval_never_outlives_its_request_and_is_decided_inside_its_window(self):
+        self.a.request(self.h, self.prop, 300, T0)
+        with self.assertRaises(ap.ApprovalRefused) as cm:
+            self.a.approve(self.h, T0 - 1, approver='alice')                 # before the request
+        self.assertIn('precedes the request', str(cm.exception))
+        rec = self.a.approve(self.h, T0, approver='alice')                   # at the very start: decided_at + ttl_s = expiry
+        self.assertEqual(rec['expires_at'], ap._iso(T0 + 300))
+        self.assertIn('decided in the future', ' '.join(self.a.check(self.h, T0 - 1)[0]))
+
+    def test_a_forged_decision_outside_the_window_or_past_its_cap_is_refused(self):
+        self.a.request(self.h, self.prop, 300, T0)
+        rec = self.a.approve(self.h, T0 + 10, approver='alice')
+        path = os.path.join(self.tmp.name, self.h, 'DECISION-0001.json')
+        for name, change, why in (('outlives the request', {'expires_at': ap._iso(T0 + 310)}, 'after its cap'),
+                                  ('decided before the request', {'decided_at': ap._iso(T0 - 5)}, 'outside its request window'),
+                                  ('decided after the request expired', {'decided_at': ap._iso(T0 + 300)}, 'outside its request window')):
+            with self.subTest(name):
+                os.chmod(path, 0o600)
+                with open(path, 'w') as f:
+                    json.dump(dict(rec, **change), f)
+                self.assertIn(why, ' '.join(self.a.check(self.h, T0 + 20)[0]))
 
     def test_an_expired_request_cannot_be_approved_and_reopens(self):
         self.a.request(self.h, self.prop, 300, T0)

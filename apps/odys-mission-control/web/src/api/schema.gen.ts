@@ -386,7 +386,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description odys.remediation-approvals.v1. The approval requests of HIGH remediation actions (ops/factory/v2/connector/approvals.py, one directory per decision hash) that are open (unexpired, undecided; oldest first), and the latest decided rounds (newest first, at most 50) whose decision binds the request it answers. LIVE, read when the request arrives. `writable` says whether this server may record a decision. UNAVAILABLE NOT_CONFIGURED without --approvals. */
+        /** @description odys.remediation-approvals.v1. The approval requests of HIGH remediation actions (ops/factory/v2/connector/approvals.py, one directory per decision hash) that are open (unexpired, undecided; oldest first), and the latest decided rounds (newest first, at most 50) whose decision binds the request it answers. LIVE, read when the request arrives. `writable` says whether this server may record a decision. UNAVAILABLE APPROVALS_UNREADABLE when the approvals directory cannot be read; UNAVAILABLE NOT_CONFIGURED without --approvals. */
         get: operations["getODYSApprovals"];
         put?: never;
         post?: never;
@@ -420,7 +420,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description odys.remediation-live.v1. The remediation connector's answered requests (newest first, at most 100), optionally of one episode, from its hash-chained journal (AUDIT.jsonl), verified entry by entry when the request arrives, with the configured mode and the count of open approvals. LIVE; UNAVAILABLE LIVE_JOURNAL_DOES_NOT_VERIFY when the chain does not verify; UNAVAILABLE NOT_CONFIGURED without --connector-state or --approvals. */
+        /** @description odys.remediation-live.v1. The remediation connector's answered requests (newest first, at most 100), optionally of one episode, from its hash-chained journal (AUDIT.jsonl), verified entry by entry when the request arrives, with the configured mode and the count of open approvals. LIVE; UNAVAILABLE LIVE_JOURNAL_DOES_NOT_VERIFY when the chain does not verify; UNAVAILABLE APPROVALS_UNREADABLE when the approvals directory cannot be read; UNAVAILABLE NOT_CONFIGURED without --connector-state or --approvals. */
         get: operations["getODYSLiveEpisode"];
         put?: never;
         post?: never;
