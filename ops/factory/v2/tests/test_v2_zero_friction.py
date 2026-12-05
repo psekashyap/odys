@@ -696,13 +696,18 @@ class FullSpectrumRules(Base):
         with open(os.path.join(d, 'IMAGE-VERIFY.json'), 'wb') as f:
             f.write(raw)
         with open(os.path.join(d, 'NODES-VERIFY.json'), 'w') as f:
-            json.dump({'verdict': 'PASS', 'image_verify_sha256': hashlib.sha256(raw).hexdigest(), 'nodes': {'n1': {}, 'n2': {}}}, f)
-        return {'runtime_image': good, 'revision': 'r' * 40, 'nodes': ['n1', 'n2']}
+            json.dump({'verdict': 'PASS', 'image_verify_sha256': hashlib.sha256(raw).hexdigest(), 'nodes': {'n1': {}, 'n2': {}},
+                       'cluster_uid': 'ks-uid-1'}, f)
+        return {'runtime_image': good, 'revision': 'r' * 40, 'nodes': ['n1', 'n2'], 'cluster_uid': 'ks-uid-1'}
 
     def test_f06_needs_verified_records_matching_the_release(self):
         self.assertIn('no verified bad-deploy image', pl.offer_problem('F06', store_root=self.store))
         ident = self.f06_records()
         self.assertIsNone(pl.offer_problem('F06', store_root=self.store, lab_identity=ident))
+        for gone in ('cluster_uid', 'nodes'):
+            # an executable admission never falls back to fewer identity checks than the records bind
+            self.assertIn('F06 bad deploy', str(pl.offer_problem('F06', store_root=self.store,
+                                                                 lab_identity={k: v for k, v in ident.items() if k != gone})))
         b, p = pl.f06_problems(self.store, **ident)
         self.assertEqual((b['bad_digest'], p), ('sha256:' + 'b' * 64, []))
         for over, rx in (({'variant': 'bad-v2'}, 'variant'), ({'recipe_sha256': '0' * 64}, 'recipe sha256'),

@@ -358,7 +358,12 @@ def plan_episode(lab, family, work, attempt, accept_balloon_risk, log=say, provi
         raise FactoryRefused(why)
     members = planner.COMPOUNDS[family]['members'] if family in planner.COMPOUNDS else (family,)
     opt = provider_opt_in if any(planner.FAMILIES[m].get('provider') for m in members) else None
-    bad_image = planner.f06_problems(lab['store'], **ident)[0] if 'F06' in members else None
+    bad_image = None
+    if 'F06' in members:
+        # the binding written into the inputs is the one judged against this lab's nodes and kube-system UID
+        bad_image, fp = planner.f06_problems(lab['store'], nodes_required=True, **ident)
+        if fp:
+            raise FactoryRefused('F06 bad deploy (DEF-010): %s' % '; '.join(fp))
     log('host gate: waiting for a settled host (balloon empty, memory and disk above the policy floors)...')
     g = hc.host_gate(pol, on_wait=lambda why: log('  waiting: %s' % '; '.join(why)))
     if g['status'] != hc.VERIFIED:
@@ -841,7 +846,8 @@ def lab_env_uid(lab, kubectl=None):
 
 
 def lab_identity(lab, kubectl=None):
-    """The values the F06 records must match: the pinned runtime image, the release revision and the lab's node names."""
+    """The values the F06 records must match: the pinned runtime image, the release revision, the lab's node names and its
+    kube-system UID (None when unreadable: planner.f06_problems then refuses F06)."""
     kubectl = kubectl or _kubectl(lab)
     nodes = None
     try:
@@ -850,8 +856,12 @@ def lab_identity(lab, kubectl=None):
         nodes = p.stdout.split() if p.returncode == 0 and p.stdout.strip() else None
     except (OSError, subprocess.SubprocessError):
         nodes = None
+    try:
+        cluster_uid = lab_env_uid(lab, kubectl)
+    except (FactoryRefused, OSError, subprocess.SubprocessError):
+        cluster_uid = None
     return {'runtime_image': '%s@%s' % (lab['image_repository'], lab['image_digest']),
-            'revision': lab['candidate']['source']['revision'], 'nodes': nodes}
+            'revision': lab['candidate']['source']['revision'], 'nodes': nodes, 'cluster_uid': cluster_uid}
 
 
 def readiness_report(lab, root, accept_balloon_risk, provider_opt_in=None, log=say):

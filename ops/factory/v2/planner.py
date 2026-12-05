@@ -86,9 +86,11 @@ FAMILIES = {
 LIVE_VERIFIED_FAMILIES = ('F01', 'F03')   # sealed VALID/OBSERVED/CLEAN episodes on this lab (odys factory status)
 UNVERIFIED_TRAFFIC_SHARE = 0.5             # tighter projected-load budget for every family never live-verified here
 NOT_OFFERED = {}   # every registered family is now judged by offer_problem from its governing evidence (holds, records, opt-ins)
-F06_DIR = 'f06'    # <store>/f06/IMAGE-VERIFY.json and NODES-VERIFY.json (day8eng/def010/verify_bad_image_v1.py outputs)
+F06_DIR = 'f06'    # <store>/f06/IMAGE-VERIFY.json and NODES-VERIFY.json (ops/factory/v2/f06_image_verify.py outputs)
 F06_RECIPE = os.path.join(REPO, 'arena', 'Dockerfile.bad-deploy-v1')
 F06_VARIANT = 'bad-v1'
+F06_NO_NODE_IDENTITY = ('the lab node identity is unavailable (`kubectl get nodes` failed or listed no node): NODES-VERIFY '
+                        'cannot be checked against the lab, so F06 is refused (never offered on unverified nodes)')
 # Compounds: explicit, versioned scenario identities (families.COMPOUND_QUALIFIED_IDS names the V2 registry ones; the Go
 # catalogue's own IC-1 is F02+F05, see families.GO_CATALOGUE_COMPOUNDS). IC-2 is new: both members live-verified here.
 # (regime, first candidate key index): every regime's candidate list is fixed in advance under the compound's own campaign
@@ -1307,10 +1309,12 @@ def judge_candidate(family, rec, policy, store_root, host, accept_balloon_risk=F
         if family == 'F02' else None}
 
 
-def f06_problems(store_root, runtime_image=None, revision=None, nodes=None):
-    """(binding or None, problems): the DEF-010 bad-image records the operator produced with verify_bad_image_v1.py after an
+def f06_problems(store_root, runtime_image=None, revision=None, nodes=None, nodes_required=False, cluster_uid=None):
+    """(binding or None, problems): the DEF-010 bad-image records the operator produced with f06_image_verify.py after an
     approved build and load. Every value is re-checked: PASS verdicts, the recipe file's current sha256, the variant, the
-    source revision and good image of this release, and every lab node holding both images."""
+    source revision and good image of this release, and every lab node holding both images. An executable admission
+    passes nodes_required=True: without the lab's node names and kube-system UID there is nothing to check NODES-VERIFY
+    against, so F06 is refused; the records-only precondition (catalogue, preview) keeps the default."""
     p = []
     d = os.path.join(store_root or '', F06_DIR)
     try:
@@ -1333,8 +1337,16 @@ def f06_problems(store_root, runtime_image=None, revision=None, nodes=None):
         p.append('source revision %s is not the release revision %s' % (iv.get('source_revision'), revision))
     if runtime_image and iv.get('good_image') != runtime_image:
         p.append('good image %s is not the pinned runtime image %s' % (iv.get('good_image'), runtime_image))
-    if nodes and sorted(nv.get('nodes') or {}) != sorted(nodes):
+    if nodes_required and not nodes:
+        p.append(F06_NO_NODE_IDENTITY)
+    elif nodes and sorted(nv.get('nodes') or {}) != sorted(nodes):
         p.append('NODES-VERIFY covers %s, the lab nodes are %s' % (sorted(nv.get('nodes') or {}), sorted(nodes)))
+    # node names repeat across clusters (kind names them after the cluster): the record binds the cluster it was made on, and
+    # an executable admission without the lab's kube-system UID (absent or unreadable) is refused, never a names-only check
+    if nodes_required and not cluster_uid:
+        p.append('the lab kube-system uid is unavailable, so NODES-VERIFY cannot be bound to this cluster (refused)')
+    elif cluster_uid and nv.get('cluster_uid') != cluster_uid:
+        p.append('NODES-VERIFY was made on the cluster with kube-system uid %s, this lab is %s' % (nv.get('cluster_uid'), cluster_uid))
     if p:
         return None, p
     bad = iv['bad_image']
@@ -1457,7 +1469,10 @@ def offer_problem(family, provider_opt_in=None, store_root=None, lab_identity=No
         if hp:
             return '%s (%s) is held: %s' % (family, spec['actuator'], '; '.join(hp))
     if spec.get('needs_bad_image'):
-        _, fp = f06_problems(store_root, **(lab_identity or {}))
+        ident = dict(lab_identity or {})
+        if lab_identity is not None:
+            ident['nodes'] = ident.get('nodes')     # a live identity without node names is a missing identity, never a skip
+        _, fp = f06_problems(store_root, nodes_required=lab_identity is not None, **ident)
         if fp:
             return 'F06 bad deploy (DEF-010): %s' % '; '.join(fp)
     if spec.get('provider'):
@@ -1480,6 +1495,11 @@ def select(family, exe, block, policy, store_root, cluster_uid, workdir, host=No
     why = offer_problem(family, provider_opt_in, store_root, lab_identity)
     if why and not preview:
         raise PlannerRefused(why)
+    if not preview and lab_identity is None and any(FAMILIES.get(m, {}).get('needs_bad_image') for m in
+                                                    (COMPOUNDS[family]['members'] if family in COMPOUNDS else (family,))):
+        # an executable selection of F06 (or a compound with it) is judged against the lab's nodes and kube-system UID;
+        # without a lab identity offer_problem judged the records only (the preview rule), so it is refused here
+        raise PlannerRefused('%s: %s' % (family, F06_NO_NODE_IDENTITY))
     persist = bool(reserve) and not preview
     mb = 1 if preview else (max_batches or MAX_BATCHES)
     if family in COMPOUNDS:
