@@ -75,6 +75,9 @@ def select_view(evidence, e):
                                                                          'brainview_5s_sha256', 'leakage_precheck', 'reason')}}}
     if v5 is None:
         rec['views']['5s'] = {'status': 'NO_5S_ENTRY'}
+    if 'leakage_precheck' in e and e['leakage_precheck'] != 'PASS':   # an older pack records none; one that failed is never used
+        bad = 'leakage_precheck %r is not PASS' % (e['leakage_precheck'],)
+        return None, dict(rec, used=None, refused=[bad]), ['15 s view refused: %s' % bad]
     if not v5 or v5.get('status') != 'EXPORTED':
         return os.path.join(evidence, 'brain', e['file']), dict(rec, used='15s', cadence=rec['views']['15s']['cadence'],
                                                                  profile=rec['views']['15s']['profile'],

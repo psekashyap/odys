@@ -85,6 +85,19 @@ class SelectView(unittest.TestCase):
         s = pipeline.view_summary(rec)
         self.assertEqual((s['brainview_sha256_15s'], s['brainview_5s_sha256']), (p.entry['brainview_sha256'], rec['used_sha256']))
 
+    def test_a_15s_view_whose_leakage_precheck_failed_is_refused(self):
+        # defence in depth: run-seq never feeds a leaked 15 s view to the Brain, whatever ran before it
+        for leak in ('FAIL', None, 'UNKNOWN'):
+            p = self.pack('leak15-%s' % leak)
+            p.entry['leakage_precheck'] = leak
+            path, rec, probs = pipeline.select_view(p.root, p.entry)
+            self.assertIsNone(path, leak)
+            self.assertIsNone(rec['used'])
+            self.assertEqual(probs, ['15 s view refused: leakage_precheck %r is not PASS' % (leak,)])
+        p = self.pack('leak15-pass')
+        p.entry['leakage_precheck'] = 'PASS'
+        self.assertIsNotNone(pipeline.select_view(p.root, p.entry)[0])
+
     def test_exported_but_unverifiable_5s_view_refuses_the_episode(self):
         cases = {'sha': {'brainview_5s_sha256': '0' * 64}, 'record': {'record_status': 'WITHHELD'},
                  'leak': {'leakage_precheck': 'FAIL'}, 'cadence': {'cadence': '15s'}, 'profile': {'profile': 'FACTORY_72427B7'},
