@@ -41,13 +41,13 @@
    "p95": 2.0
   }
  },
- "content_sha256": "b484ce0a921c1a45c9f28652db41e6f2ea2f791f2816d6a615f340ca0497050b",
+ "content_sha256": "0b49bfc81a2b22116e0ae6c8dc347e5e9826399b9846589bcdd027704b0a75f5",
  "data_state": "SYNTHETIC",
  "episodes": 1,
  "governance": {
   "actions": [],
   "approvals": {
-   "min_expires_in_s": 570.0,
+   "min_expires_in_s": null,
    "outcomes": [],
    "pending": 1,
    "wait_s": null

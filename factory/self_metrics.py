@@ -73,8 +73,9 @@ FAMILIES = {
                                                   'verdict counts once per failed rule).', ('verdict', 'reason'), None),
     'odys_approvals_pending': ('gauge', 'Approval requests open (undecided, unexpired) when the records were read.', (), None),
     'odys_approval_wait_seconds': ('histogram', 'Time from an approval request to its decision.', (), SECONDS_BUCKETS + (1800, 3600)),
-    'odys_approval_expires_in_seconds': ('gauge', 'Seconds until the open approval request closest to expiry expires (no sample '
-                                                  'when none is open).', (), None),
+    'odys_approval_expires_in_seconds': ('gauge', 'LIVE records only: seconds from the wall clock until the open approval request '
+                                                  'closest to expiry expires (no sample when none is open, or for REPLAY and '
+                                                  'SYNTHETIC records).', (), None),
     'odys_approvals_total': ('counter', 'Approval rounds, by outcome.', ('outcome',), None),
     'odys_token_bucket_tokens': ('gauge', 'Tokens left in a governance token bucket after the last verdict that read it.',
                                  ('action',), None),
@@ -91,8 +92,9 @@ FAMILIES = {
     'odys_model_authority_level': ('gauge', 'Earned authority of a stream: 0 SHADOW, 1 ADVISE, 2 ACT_LOW (v1 caps at ADVISE).',
                                    ('stream',), None),
     'odys_model_score': ('summary', 'Distribution of the SHADOW scores of a stream.', ('stream',), None),
-    'odys_model_score_drift': ('gauge', 'Report-only drift of a stream: |mean(later windows) - mean(early-episode baseline)| / '
-                                        'sd(baseline). Never an input of a decision.', ('stream',), None),
+    'odys_model_score_drift': ('gauge', 'Report-only drift of a stream: |mean(later windows) - mean(early-episode baseline: the '
+                                        'first 8 distinct windows of each episode)| / sd(baseline). Never an input of a '
+                                        'decision.', ('stream',), None),
     # reports
     'odys_reports_total': ('counter', 'Incident reports, by the outcome of their LLM pass (llm.status).', ('result',), None),
     'odys_llm_request_seconds': ('histogram', 'Latency of one LLM request of the incident-report narrator.', (), SECONDS_BUCKETS),

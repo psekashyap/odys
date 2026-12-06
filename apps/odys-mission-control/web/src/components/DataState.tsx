@@ -40,6 +40,7 @@ export function SourceLine({ source, route }: { source: Source; route: string })
 const REASONS: Record<string, string> = {
   REQUIRES_SEALED_EVIDENCE: 'Requires an operator-approved sealed evidence export. No such bundle is loaded.',
   NOT_CONFIGURED: 'No source is configured for this adapter.',
+  NO_EPISODES: 'The record covers no episode, so there is nothing to show.',
   NO_LEGITIMATE_LIVE_CHECK: 'The producer is documented as deployed, but ODYS has no legitimate current live-status check.',
   EVALUATOR_SERVICE_REQUIRED: 'This perspective is served only by the evaluator service to an authenticated evaluator.',
   CATALOGUE_NOT_CONFIGURED: 'No sealed catalogue was configured for this evaluator server.',

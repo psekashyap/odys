@@ -285,17 +285,17 @@ class Derived(unittest.TestCase):
         self.assertIn('odys_conformance_status{status="NONE"} 1', reg.text())
 
     def test_conformance_violations_are_summed_over_the_files(self):
-        self.conformance('CONFORMANCE.json', 'PASS', 0)
-        self.conformance('conformance/ep-a/CONFORMANCE.json', 'VIOLATION', 2)
+        self.conformance('run/ep-0/CONFORMANCE.json', 'PASS', 0)
+        self.conformance('run/ep-a/CONFORMANCE.json', 'VIOLATION', 2)
         self.conformance('run/ep-b/CONFORMANCE.json', 'VIOLATION', 1)
-        self.write('other/CONFORMANCE.json', {'schema': 'something.else', 'violations': [1, 2, 3]})
+        self.write('run/ep-c/CONFORMANCE.json', {'schema': 'something.else', 'violations': [1, 2, 3]})
         reg, rec, _ = so.collect([self.run])
         self.assertEqual(rec['safety']['conformance'], {'status': 'VIOLATION', 'violations': 3, 'files': 3})
         self.assertIn('odys_conformance_violations_total 3', reg.text())
         self.assertIn('odys_conformance_status{status="VIOLATION"} 1', reg.text())
 
     def test_conformance_pass_and_unavailable(self):
-        self.conformance('CONFORMANCE.json', 'PASS', 0)
+        self.conformance('run/ep-0/CONFORMANCE.json', 'PASS', 0)
         self.assertEqual(so.collect([self.run])[1]['safety']['conformance']['status'], 'PASS')
         self.conformance('run/ep-c/CONFORMANCE.json', 'UNAVAILABLE', 0)
         self.assertEqual(so.collect([self.run])[1]['safety']['conformance']['status'], 'UNAVAILABLE')
@@ -331,6 +331,209 @@ class Derived(unittest.TestCase):
             json.dump({'data_state': 'REPLAY', 'episodes': [{'episode_id': 'ep-a'}]}, fh)
         os.makedirs(os.path.join(self.run, 'ep-a'))
         self.assertTrue(so.collect([self.run], deadline=0)[1]['partial'])
+
+
+EP = 'ep-000000000000000000c1'
+GO_LOADER = os.path.join(REPO, 'apps', 'odys-mission-control', 'internal', 'odysrec', 'selftelemetry.go')
+
+
+class Collector(unittest.TestCase):
+    """Governance spans, data states, approvals, the inference log, drift windows, the collect budget and the
+    conformance location, on small synthetic run trees (no pipeline run)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='odys-self-obs-')
+        self.ps = os.path.join(self.tmp, 'post')
+        self.run = os.path.join(self.ps, 'run')
+        os.makedirs(os.path.join(self.ps, 'evidence'))
+        os.makedirs(self.run)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def put(self, rel, obj, root=None):
+        p = os.path.join(root or self.run, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'w') as fh:
+            json.dump(obj, fh)
+
+    def episode(self, data_state='REPLAY', run=None, ep=EP):
+        """One episode with an incident and one decision, so its trace has stage spans."""
+        run = run or self.run
+        self.put('SUMMARY.brain.json', {'data_state': data_state, 'episodes': [
+            {'episode_id': ep, 'models_rc': 0, 'models_wall_s': 1.0, 'brain_wall_s': 1.0, 'incident_id': 'inc-' + ep}]}, run)
+        self.put(ep + '/brain/run.json', {'wall_s': 0.5}, run)
+        self.put(ep + '/brain/sequence.json', {'incident_id': 'inc-' + ep, 'data_state': data_state}, run)
+        self.put(ep + '/brain/d000/decision.json', {'decision_id': 'dec-0', 'mode': 'OBSERVE', 'candidate_actions': [],
+                                                     'investigation': {'rounds': 1, 'queries': 2, 'termination': 'CONFIDENT'}}, run)
+        self.put(ep + '/brain/d000/run.json', {'wall_s': 0.2, 'investigation_wall_s': 0.1}, run)
+
+    def verdict(self, i, **v):
+        self.put('%s/governance-seq/d%03d/VERDICT.json' % (EP, i), dict({'result': 'REFUSED', 'refusals': [], 'rules': []}, **v))
+
+    def spans(self, name='odys.stage.governance'):
+        _, _, traces = so.collect([self.run])
+        self.assertEqual(len(traces), 1)
+        return traces[0], [{a['key']: list(a['value'].values())[0] for a in s['attributes']} for s in traces[0].spans
+                           if s['name'] == name], [s for s in traces[0].spans if s['name'] == name]
+
+    # 2. approval attributes only with an approval request
+    def test_approval_attributes_only_when_the_verdict_carries_an_approval_request(self):
+        self.episode()
+        self.verdict(0, decision_id='dec-0', approval_request={'decision_hash': 'a' * 64}, approval_sha256='b' * 64)
+        self.verdict(1, decision_id='dec-1', decision_hash='c' * 64, approval_sha256='d' * 64)
+        _, attrs, _ = self.spans()
+        by = {a['decision_id']: a for a in attrs}
+        self.assertEqual((by['dec-0'].get('approval_id'), by['dec-0'].get('approval_sha256')), ('a' * 64, 'b' * 64))
+        self.assertNotIn('approval_id', by['dec-1'])
+        self.assertNotIn('approval_sha256', by['dec-1'])
+
+    # 3. one governance span per verdict; the first non-empty policy hash
+    def test_each_verdict_gets_its_own_governance_span_without_a_decision_id(self):
+        self.episode()
+        for i in range(3):
+            self.verdict(i)
+        _, attrs, raw = self.spans()
+        self.assertEqual(len(raw), 3)
+        self.assertEqual(len({s['spanId'] for s in raw}), 3)
+
+    def test_the_trace_policy_hash_is_the_first_non_empty_one(self):
+        self.episode()
+        self.verdict(0, policy={})
+        self.verdict(1, policy={'policy_sha256': 'e' * 64})
+        self.verdict(2, policy={'policy_sha256': 'f' * 64})
+        tr, _, _ = self.spans()
+        self.assertEqual(tr.attrs['policy_sha256'], 'e' * 64)
+
+    # 4. the inference log subject fits what the Mission Control loader accepts
+    def score(self, w, subject, score=0.5, stream='M1', ep=EP, window=None):
+        self.put('%s/models/scores/sc-%s-%s-w%03d.json' % (ep, stream, hashlib.sha256(subject.encode()).hexdigest()[:8], w), {
+            'schema': 'odys.model.score.v1', 'status': 'SCORED', 'score': score, 'stream': {'stream_id': stream},
+            'runtime': {'duration_ms': 1.0}, 'binding': {'subject': {'kind': 'SERVICE', 'id': subject},
+                                                         'window': {'to': window or '2026-01-01T00:%02d:00Z' % w}}})
+
+    def test_the_go_loader_cites_the_same_subject_limit(self):
+        import re
+        with open(GO_LOADER) as fh:
+            src = fh.read()
+        m = re.search(r'maxSelfInferenceSubject\s*=\s*(\d+)', src)
+        self.assertTrue(m, 'selftelemetry.go names no maxSelfInferenceSubject')
+        self.assertEqual(int(m.group(1)), so.INFERENCE_SUBJECT_MAX)
+        self.assertIn('len(e.Subject) > maxSelfInferenceSubject', src)
+
+    def test_a_long_subject_is_folded_to_the_loader_limit(self):
+        self.episode()
+        long_a, long_b = 'svc-' + 'a' * 296, 'svc-' + 'a' * 295 + 'b'
+        self.score(0, long_a)
+        self.score(1, long_b)
+        self.score(2, 'svc-001')
+        self.score(3, 'é' * 100)            # 200 UTF-8 bytes
+        log = so.collect([self.run])[1]['inference_log']
+        subjects = [e['subject'] for e in log]
+        self.assertEqual(len(subjects), 4)
+        for s in subjects:
+            self.assertLessEqual(len(s.encode()), so.INFERENCE_SUBJECT_MAX, s)
+        self.assertIn('svc-001', subjects)
+        self.assertEqual(len(set(subjects)), 4)     # two long ids with one prefix stay apart
+        folded = [s for s in subjects if s.startswith('svc-aaa')]
+        self.assertTrue(all(so.SUBJECT_FOLD_MARK in s for s in folded))
+
+    # 5. approval expiry only for LIVE, against the wall clock
+    def approval(self, requested, expires, h='a' * 64):
+        self.put('_governance/approvals/%s/REQUEST-0001.json' % h, {'requested_at': requested, 'expires_at': expires})
+
+    def test_a_replay_approval_has_no_expiry_sample(self):
+        for ds in ('REPLAY', 'SYNTHETIC'):
+            self.episode(ds)
+            self.verdict(0, evaluated_at_ts=1767225600)                  # 2026-01-01T00:00:00Z
+            self.approval('2026-01-01T00:00:00Z', '2026-01-01T00:10:00Z')
+            reg, rec, _ = so.collect([self.run])
+            self.assertEqual(rec['governance']['approvals']['pending'], 1, ds)
+            self.assertIsNone(rec['governance']['approvals']['min_expires_in_s'], ds)
+            self.assertFalse([x for x in sm.parse_exposition(reg.text()) if x[0] == 'odys_approval_expires_in_seconds'], ds)
+
+    def test_a_live_approval_expiry_is_judged_against_the_wall_clock(self):
+        self.episode('LIVE')
+        self.verdict(0, evaluated_at_ts=1767225600)
+        self.approval('2026-01-01T00:00:00Z', '2026-01-01T00:10:00Z')
+        self.approval('2026-01-01T00:00:00Z', '2026-01-01T00:02:00Z', h='b' * 64)
+        with mock.patch.object(so, '_wall', lambda: 1767225600.0 + 300):     # 5 min after the verdict
+            reg, rec, _ = so.collect([self.run])
+        a = rec['governance']['approvals']
+        self.assertEqual((a['pending'], a['min_expires_in_s']), (1, 300.0))
+        self.assertEqual(a['outcomes'], [{'outcome': 'EXPIRED', 'count': 1}])
+        self.assertIn('odys_approval_expires_in_seconds 300', reg.text())
+
+    # 6. data states
+    def test_no_episode_is_an_explicit_empty_record_not_replay(self):
+        self.put('SUMMARY.brain.json', {'data_state': 'REPLAY', 'episodes': []})
+        rec = so.collect([self.run])[1]
+        self.assertEqual((rec['data_state'], rec['episodes']), ('NONE', 0))
+        self.assertEqual(so.collect([os.path.join(self.tmp, 'missing')])[1]['data_state'], 'NONE')
+
+    def test_a_mix_of_data_states_is_labelled_by_the_weakest(self):
+        self.assertEqual(so.DATA_STATE_ORDER, ('SYNTHETIC', 'REPLAY', 'LIVE'))
+        runs = {}
+        for ds in ('LIVE', 'REPLAY', 'SYNTHETIC'):
+            runs[ds] = os.path.join(self.tmp, ds.lower(), 'run')
+            os.makedirs(runs[ds])
+            self.episode(ds, run=runs[ds])
+        for mix, want in ((('LIVE',), 'LIVE'), (('LIVE', 'REPLAY'), 'REPLAY'), (('REPLAY', 'SYNTHETIC'), 'SYNTHETIC'),
+                          (('LIVE', 'REPLAY', 'SYNTHETIC'), 'SYNTHETIC'), (('LIVE', 'SYNTHETIC'), 'SYNTHETIC')):
+            self.assertEqual(so.collect([runs[d] for d in mix])[1]['data_state'], want, mix)
+        self.put('SUMMARY.brain.json', {'data_state': 'SOMETHING', 'episodes': [{'episode_id': EP}]})
+        os.makedirs(os.path.join(self.run, EP), exist_ok=True)
+        self.assertEqual(so.collect([self.run])[1]['data_state'], 'SYNTHETIC')    # unknown or unstated: the weakest
+
+    # 7. drift baseline: the first eight distinct windows
+    def test_the_drift_baseline_is_the_first_eight_windows_whatever_the_subjects(self):
+        self.episode()
+        for w in range(10):
+            for subj in ('svc-001', 'svc-002', 'svc-003'):
+                self.score(w, subj, score=0.9 if w >= 8 else 0.1 + 0.01 * (w % 2))
+        m = [x for x in so.collect([self.run])[1]['models'] if x['stream'] == 'M1'][0]
+        self.assertEqual((m['drift']['baseline_windows'], m['drift']['current_windows']), (8, 2))
+        self.assertGreater(m['drift']['value'], 10)
+
+    # 8. the collect budget covers every reader
+    def test_the_budget_bounds_approvals_reports_conformance_and_scores(self):
+        self.episode()
+        for w in range(40):
+            self.score(w, 'svc-001')
+        for i in range(5):
+            self.approval('2026-01-01T00:00:00Z', '2026-01-01T00:10:00Z', h='%064x' % i)
+            self.put('reports/%s/d%03d/INCIDENT-REPORT.json' % (EP, i), {'llm': {'status': 'ACCEPTED'}}, self.ps)
+            self.put('run/ep-%d/CONFORMANCE.json' % i, {'schema': so.CONFORMANCE_SCHEMA, 'result': 'PASS', 'violations': []}, self.ps)
+        ticks = iter(range(10 ** 6))
+        with mock.patch.object(so, '_clock', lambda: next(ticks)):
+            _, rec, _ = so.collect([self.run], deadline=10)
+        self.assertTrue(rec['partial'])
+        self.assertLess(len(rec['inference_log']), 40)
+        self.assertEqual(rec['safety']['conformance']['files'], 0)
+        self.assertEqual(rec['reports']['results'], [])
+        self.assertEqual(rec['governance']['approvals']['pending'], 0)
+        ticks = iter(range(10 ** 6))
+        with mock.patch.object(so, '_clock', lambda: next(ticks)):
+            _, rec, _ = so.collect([self.run], deadline=10 ** 5)
+        self.assertFalse(rec['partial'])
+        self.assertEqual((rec['safety']['conformance']['files'], len(rec['reports']['results'])), (5, 1))
+
+    # 9. where the conformance checker writes
+    def test_conformance_is_read_where_the_checker_writes_it(self):
+        doc = {'schema': so.CONFORMANCE_SCHEMA, 'episode_id': EP, 'result': 'VIOLATION', 'steps_checked': 4,
+               'violations': [{'step': 2, 'action': 'execute', 'invariant_or_rule': 'NoActionWithoutAllowedVerdict',
+                               'detail': 'synthetic'}], 'spec': 'formal/OdysSafety.tla', 'checked_at': '2026-12-06T00:00:00Z'}
+        self.put('run/%s/CONFORMANCE.json' % EP, doc, self.ps)
+        for elsewhere in ('CONFORMANCE.json', 'conformance/%s/CONFORMANCE.json' % EP, 'run/%s/x/CONFORMANCE.json' % EP,
+                          'run/%s/%s/CONFORMANCE.json' % (so.TELEMETRY_DIR, EP), 'run/self-telemetry/CONFORMANCE.json'):
+            self.put(elsewhere, doc, self.ps)
+        rec = so.collect([self.run])[1]
+        self.assertEqual(rec['safety']['conformance'], {'status': 'VIOLATION', 'violations': 1, 'files': 1})
+
+    def test_the_fixture_generator_writes_conformance_where_the_checker_does(self):
+        gen = os.path.join(REPO, 'apps', 'odys-mission-control', 'internal', 'odysrec', 'testdata', 'gen_self_telemetry.py')
+        with open(gen) as fh:
+            self.assertIn("put(run, EP + '/CONFORMANCE.json'", fh.read())
 
 
 class Enumerations(unittest.TestCase):

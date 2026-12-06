@@ -20,13 +20,20 @@ policy, governance or the executor to produce it.
   - `models/scores/*.json`;
   - `governance-seq/dNNN/{VERDICT.json, CONNECTOR.json}`;
   - `_governance/approvals/`;
-  - the post-seal `reports/` and any `CONFORMANCE.json`.
+  - the post-seal `reports/` and the conformance checker's `run/<episode>/CONFORMANCE.json`.
 - The output goes to `<run>/self-telemetry/`:
   - `odys-self.prom`: Prometheus text exposition;
   - `SELF-TELEMETRY.json`: the `odys.self-telemetry.v1` record that Mission Control serves, stamped with `content_sha256`;
   - `STAGE-TIMINGS.jsonl`;
   - `traces/<trace_id>.json`: OTLP JSON.
-- The collect step has a 10 s budget. When it runs out, the record says `partial: true`.
+- The collect step has a 10 s budget. It covers every reader: episodes, score records, approvals, reports and
+  conformance files. When it runs out, the record says `partial: true`.
+- **Data state of the record:** the weakest state its runs state, in the order SYNTHETIC < REPLAY < LIVE. A run that
+  states none, or an unknown state, counts as SYNTHETIC. A collect that read no episode writes an explicit empty
+  record with data state `NONE`, and Mission Control shows it as an empty state.
+- **Inference log:** a subject id longer than 128 UTF-8 bytes is folded to its first bytes, `~` and 16 hex digits of
+  its sha256. The producer (`INFERENCE_SUBJECT_MAX`) and the Mission Control loader (`maxSelfInferenceSubject`) cite
+  the same limit.
 
 To collect again later (for example after the post-seal reports and conformance check have run), or to serve the
 metrics to Prometheus:
@@ -84,8 +91,12 @@ In a replay, the connector projection carries no timestamps, so `execution` and 
 Mission Control shows them as "not recorded in this run".
 
 Severity is the policy tier of the strongest action the Brain selected: `high`, `low` or `none`. Drift is report-only:
-the shift of the mean score after the first eight windows, measured in baseline standard deviations. It never changes
-a model's authority.
+the shift of the mean score after the first eight distinct windows a stream scored in each episode (every subject of
+those windows), measured in baseline standard deviations. It never changes a model's authority.
+
+`odys_approval_expires_in_seconds` is a LIVE fact only: for a LIVE record it is the time from the wall clock to the
+closest expiry of an open request. A REPLAY or SYNTHETIC record has no sample, and the panel says "not applicable".
+Whether a recorded request had expired is judged against the run's last governance verdict.
 
 ## Traces
 
@@ -105,8 +116,9 @@ needed.
   - every span: `stage`;
   - decision spans: `decision_id`, `mode`, `action`, `tier`;
   - investigation spans: `rounds`, `queries`, `termination`;
-  - governance spans: `verdict`, `refusals`, `approval_id` (the decision hash an approval is bound to) and
-    `approval_sha256`.
+  - governance spans (one per verdict): `verdict`, `refusals`, and, only when the verdict opened an approval request,
+    `approval_id` (the decision hash an approval is bound to) and `approval_sha256`.
+- `policy_sha256` on the root span is the first non-empty policy hash of the incident's verdicts.
 
 ## Kept apart from the world's telemetry
 
@@ -154,6 +166,7 @@ needed.
 - **AI Observability view:** six capabilities that were cards without a producer now have panels: model health,
   inference latency, inference log, score distributions, drift and model comparison.
 - **Without a record:** every panel is UNAVAILABLE NOT_CONFIGURED and says how to load one.
+- **An empty record** (no episode): every panel is UNAVAILABLE NO_EPISODES and says the run read none.
 
 ## SLOs for the Brain itself
 
@@ -163,7 +176,7 @@ These are targets. None has been measured on a real run.
 |---|---|---|
 | Decision latency | p95 of `odys_stage_duration_seconds{stage="decision"}` ≤ 5 s | `OdysBrainDecisionSlow` (15 m) |
 | Model coverage | at least one stream scores whenever the streams run | `OdysEveryModelAbstaining` (30 m) |
-| Approvals | no HIGH-action approval expires unseen | `OdysApprovalCloseToExpiry` (less than 120 s left) |
+| Approvals | no HIGH-action approval expires unseen | `OdysApprovalCloseToExpiry` (less than 120 s left; LIVE records only) |
 | Governance capacity | no token bucket stays empty | `OdysTokenBucketExhausted` (5 m) |
 | Incident reports | at most half fall back to the template over an hour | `OdysIncidentReportFallbackHigh` (info) |
 | Safety | zero conformance violations; every guard refusal visible | `OdysConformanceViolation` (critical), `OdysGuardEvents` |

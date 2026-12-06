@@ -45,8 +45,18 @@ TRACES_DIR = 'traces'
 CONFORMANCE_FILE = 'CONFORMANCE.json'
 CONFORMANCE_SCHEMA = 'odys.conformance.v1'
 BUDGET_S = 10.0                 # the collector stops reading after this (the record then says partial)
-BASELINE_WINDOWS = 8            # drift: the first scored windows of each episode are its baseline
+BASELINE_WINDOWS = 8            # drift: the first 8 distinct windows a stream scored in each episode are its baseline
 INFERENCE_LOG_MAX = 50
+# The longest inference-log subject in UTF-8 bytes. The Mission Control loader checks the same limit
+# (maxSelfInferenceSubject, apps/odys-mission-control/internal/odysrec/selftelemetry.go); a longer subject id is folded to
+# its first bytes, SUBJECT_FOLD_MARK and 16 hex digits of its sha256, so it stays loadable and distinct.
+INFERENCE_SUBJECT_MAX = 128
+SUBJECT_FOLD_MARK = '~'
+# Data states from weakest to strongest. A record over several runs is labelled by the weakest state any of them states;
+# a run that states none, or a state outside this set, counts as the weakest. A collect that read no episode is
+# labelled EMPTY_DATA_STATE (an explicit empty record; Mission Control shows its empty state).
+DATA_STATE_ORDER = ('SYNTHETIC', 'REPLAY', 'LIVE')
+EMPTY_DATA_STATE = 'NONE'
 POLICY = os.path.join(REPO, 'factory', 'policy', 'remediation-policy.json')
 DEFAULT_AUTHORITY = os.path.join(REPO, 'apps', 'odys-models', 'MODEL-AUTHORITY.json')
 AUTHORITY_LEVELS = {'SHADOW': 0, 'ADVISE': 1, 'ACT_LOW': 2}
@@ -84,6 +94,34 @@ def _now():
     return time.time()
 
 
+def _clock():
+    """The clock the collect budget is measured on (monotonic)."""
+    return time.monotonic()
+
+
+def _wall():
+    """The wall clock a LIVE approval's expiry is judged against."""
+    return time.time()
+
+
+def _late(acc, deadline):
+    """True (and the record marked partial) once the collect budget is spent."""
+    if deadline is not None and _clock() > deadline:
+        acc.partial = True
+        return True
+    return False
+
+
+def fold_subject(subject):
+    """The subject id as the inference log keeps it: at most INFERENCE_SUBJECT_MAX UTF-8 bytes."""
+    s = str(subject or '')
+    raw = s.encode('utf-8')
+    if len(raw) <= INFERENCE_SUBJECT_MAX:
+        return s
+    tail = SUBJECT_FOLD_MARK + hashlib.sha256(raw).hexdigest()[:16]
+    return raw[:INFERENCE_SUBJECT_MAX - len(tail)].decode('utf-8', 'ignore') + tail
+
+
 def _stage(stage, since, rows=None):
     """One stage sample: it lasted from `since` (a now() value) until now; rows: the pipeline rows it covered."""
     if since is None:
@@ -102,7 +140,7 @@ def _flush_run(run, deadline_s=BUDGET_S):
         with open(os.path.join(d, TIMINGS_FILE), 'a') as fh:
             for s in pending:
                 fh.write(json.dumps(s, sort_keys=True) + '\n')
-    write_outputs(d, *collect([run], deadline=time.monotonic() + deadline_s))
+    write_outputs(d, *collect([run], deadline=_clock() + deadline_s))
 
 
 now = _passive('_now')
@@ -161,17 +199,21 @@ def post_seal_of(run):
     return None
 
 
-def conformance_files(root, max_depth=4):
-    """Every CONFORMANCE.json (odys.conformance.v1) at most max_depth directories below root."""
-    out, base = [], os.path.abspath(root).rstrip(os.sep).count(os.sep)
-    for d, subdirs, files in os.walk(root):
-        if d.count(os.sep) - base >= max_depth:
-            subdirs[:] = []
-        subdirs[:] = sorted(x for x in subdirs if x != TELEMETRY_DIR)
-        if CONFORMANCE_FILE in files:
-            doc = _load(os.path.join(d, CONFORMANCE_FILE))
-            if isinstance(doc, dict) and doc.get('schema') == CONFORMANCE_SCHEMA:
-                out.append(doc)
+def conformance_paths(post_seal):
+    """Where the conformance checker writes (local_env.conformance_step): <post-seal>/run/<episode>/CONFORMANCE.json."""
+    return sorted(p for p in glob.glob(os.path.join(post_seal, 'run', '*', CONFORMANCE_FILE))
+                  if os.path.basename(os.path.dirname(p)) != TELEMETRY_DIR)
+
+
+def conformance_files(post_seal, acc=None, deadline=None):
+    """The odys.conformance.v1 documents of a post-seal directory, one per checked episode."""
+    out = []
+    for p in conformance_paths(post_seal):
+        if acc is not None and _late(acc, deadline):
+            break
+        doc = _load(p)
+        if isinstance(doc, dict) and doc.get('schema') == CONFORMANCE_SCHEMA:
+            out.append(doc)
     return out
 
 
@@ -192,6 +234,7 @@ class _Acc:
         self.reg = sm.Registry()
         self.stage = {s: [] for s in sm.STAGES}
         self.data_states = set()
+        self.data_state = EMPTY_DATA_STATE
         self.episodes = 0
         self.partial = False
         self.inc_sev, self.decisions, self.ends = {}, {}, {}
@@ -201,7 +244,7 @@ class _Acc:
         self.approvals = {'pending': 0, 'outcomes': {}, 'waits': [], 'expires_in': []}
         self.recovery = []
         self.models = {s: {'scored': 0, 'abstained': {}, 'durations': [], 'completeness': [], 'scores': [], 'base': [],
-                           'cur': [], 'version': None} for s in sm.STREAMS}
+                           'cur': [], 'base_windows': 0, 'cur_windows': 0, 'version': None} for s in sm.STREAMS}
         self.inference_log = []
         self.reports = {'results': {}, 'latency': [], 'tokens': {'input': 0, 'output': 0}, 'cost': 0.0, 'cost_known': False}
         self.conformance = {'files': 0, 'violations': 0, 'statuses': []}
@@ -216,9 +259,11 @@ def _authority(acc, path):
             acc.authority[s['stream']] = (s.get('level'), s.get('model_version'))
 
 
-def _scores(acc, ep_dir, row):
+def _scores(acc, ep_dir, row, deadline=None):
     recs = []
     for p in sorted(glob.glob(os.path.join(ep_dir, 'models', 'scores', '*.json'))):
+        if _late(acc, deadline):
+            break
         r = _load(p)
         if isinstance(r, dict) and r.get('schema') == 'odys.model.score.v1':
             recs.append(r)
@@ -245,7 +290,7 @@ def _scores(acc, ep_dir, row):
             m['version'] = (r.get('stream') or {}).get('frozen_candidate_id')
         w = (r.get('binding') or {}).get('window') or {}
         subj = (r.get('binding') or {}).get('subject') or {}
-        entry = {'stream': sid, 'subject': subj.get('id') or '', 'window_to': w.get('to'), 'status': r.get('status'),
+        entry = {'stream': sid, 'subject': fold_subject(subj.get('id')), 'window_to': w.get('to'), 'status': r.get('status'),
                  'score': _r(_num(r.get('score'))), 'reason': (r.get('not_scoreable') or {}).get('reason'),
                  'duration_ms': _r(dur, 3)}
         acc.inference_log.append(entry)
@@ -257,9 +302,12 @@ def _scores(acc, ep_dir, row):
             reason = (r.get('not_scoreable') or {}).get('reason') or 'NOT_SCOREABLE'
             m['abstained'][reason] = m['abstained'].get(reason, 0) + 1
     for sid, xs in per_stream.items():
-        xs.sort()
-        acc.models[sid]['base'] += [v for _, v in xs[:BASELINE_WINDOWS]]
-        acc.models[sid]['cur'] += [v for _, v in xs[BASELINE_WINDOWS:]]
+        base = set(sorted({w for w, _ in xs})[:BASELINE_WINDOWS])     # the first distinct windows, whatever the subjects
+        m = acc.models[sid]
+        m['base'] += [v for w, v in sorted(xs) if w in base]
+        m['cur'] += [v for w, v in sorted(xs) if w not in base]
+        m['base_windows'] += len(base)
+        m['cur_windows'] += len({w for w, _ in xs} - base)
     wall = _num(row.get('models_wall_s'))
     if recs and wall is not None:
         acc.stage['scoring'].append(total_ms / 1000.0)
@@ -379,22 +427,36 @@ def _governance(acc, ep_dir, trace):
                 if ev_at is not None:
                     acc.stage['verification'].append(max(0.0, ev_at - t1))
         if trace is not None:
-            pol = v.get('policy') or {}
-            appr = v.get('approval_request') or {}
-            trace.attrs.setdefault('policy_sha256', pol.get('policy_sha256'))
-            acc.gov_spans.append((trace, v.get('decision_id'), result, ','.join(refusals) or None, pol.get('policy_sha256'),
-                                  appr.get('decision_hash') or v.get('decision_hash'), v.get('approval_sha256')))
+            pol = (v.get('policy') or {}).get('policy_sha256') or None
+            if pol and not trace.attrs.get('policy_sha256'):
+                trace.attrs['policy_sha256'] = pol        # the first non-empty policy hash of the incident
+            appr = v.get('approval_request')
+            # approval attributes only when this verdict opened an approval request
+            appr_id, appr_sha = ((appr.get('decision_hash') or v.get('decision_hash'), v.get('approval_sha256'))
+                                 if isinstance(appr, dict) and appr else (None, None))
+            key = 'governance:%s:%s:%s' % (os.path.basename(ep_dir), os.path.basename(d), v.get('decision_id'))
+            acc.gov_spans.append((trace, key, v.get('decision_id'), result, ','.join(refusals) or None, pol, appr_id, appr_sha))
 
 
-def _approvals(acc, run):
-    gov_now = 0.0
-    for p in glob.glob(os.path.join(run, '*', 'governance-seq', 'd[0-9][0-9][0-9]', 'VERDICT.json')):
-        gov_now = max(gov_now, _num((_load(p) or {}).get('evaluated_at_ts')) or 0.0)
+def _approvals(acc, run, live=False, deadline=None):
+    """Approval rounds. A LIVE run's open requests are judged against the wall clock and give the time left until the
+    closest expiry; a REPLAY or SYNTHETIC run's against its last governance verdict, and give no time left (an expiry
+    of a recorded run is not a time anyone can still act in)."""
+    if live:
+        now = _wall()
+    else:
+        now = 0.0
+        for p in glob.glob(os.path.join(run, '*', 'governance-seq', 'd[0-9][0-9][0-9]', 'VERDICT.json')):
+            if _late(acc, deadline):
+                return
+            now = max(now, _num((_load(p) or {}).get('evaluated_at_ts')) or 0.0)
     roots = [p for p in glob.glob(os.path.join(run, '_governance', 'approvals')) + glob.glob(os.path.join(run, '_governance', '*', 'approvals'))
              if os.path.isdir(p)]
     for root in sorted(roots):
         for h in _dirs(root, '*'):
             for req_p in sorted(glob.glob(os.path.join(h, 'REQUEST-[0-9][0-9][0-9][0-9].json'))):
+                if _late(acc, deadline):
+                    return
                 req = _load(req_p) or {}
                 dec = _load(req_p.replace('REQUEST-', 'DECISION-')) or {}
                 t_req, t_exp = _epoch(req.get('requested_at')), _epoch(req.get('expires_at'))
@@ -403,18 +465,20 @@ def _approvals(acc, run):
                     t_dec = _epoch(dec.get('decided_at'))
                     if t_req is not None and t_dec is not None:
                         acc.approvals['waits'].append(max(0.0, t_dec - t_req))
-                elif t_exp is not None and gov_now >= t_exp:
+                elif t_exp is not None and now >= t_exp:
                     o = 'EXPIRED'
                 else:
                     acc.approvals['pending'] += 1
-                    if t_exp is not None:
-                        acc.approvals['expires_in'].append(max(0.0, t_exp - gov_now))
+                    if live and t_exp is not None:
+                        acc.approvals['expires_in'].append(max(0.0, t_exp - now))
                     continue
                 acc.approvals['outcomes'][o] = acc.approvals['outcomes'].get(o, 0) + 1
 
 
-def _reports(acc, post_seal, traces_by_episode):
+def _reports(acc, post_seal, traces_by_episode, deadline=None):
     for step_p in sorted(glob.glob(os.path.join(post_seal, 'reports', '*', 'REPORT-STEP.json'))):
+        if _late(acc, deadline):
+            return
         step = _load(step_p) or {}
         ep = os.path.basename(os.path.dirname(step_p))
         t0, t1 = _epoch(step.get('started_at')), _epoch(step.get('finished_at'))
@@ -424,6 +488,8 @@ def _reports(acc, post_seal, traces_by_episode):
             if tr is not None:
                 tr.add('report:%s' % ep, 'odys.stage.report', t0, t1, {'stage': 'report', 'status': step.get('status')})
     for p in sorted(glob.glob(os.path.join(post_seal, 'reports', '*', 'd[0-9][0-9][0-9]', 'INCIDENT-REPORT.json'))):
+        if _late(acc, deadline):
+            return
         rec = _load(p) or {}
         llm = rec.get('llm') or {}
         status = llm.get('status')
@@ -438,8 +504,8 @@ def _reports(acc, post_seal, traces_by_episode):
             acc.reports['cost_known'] = True
 
 
-def _conformance(acc, post_seal):
-    for doc in conformance_files(post_seal):
+def _conformance(acc, post_seal, deadline=None):
+    for doc in conformance_files(post_seal, acc, deadline):
         acc.conformance['files'] += 1
         v = doc.get('violations') if isinstance(doc.get('violations'), list) else []
         acc.conformance['violations'] += len(v)
@@ -475,23 +541,22 @@ def collect(runs, deadline=None):
     tiers = _policy_tiers()
     for run in runs:
         summ = _load(os.path.join(run, 'SUMMARY.brain.json')) or {}
-        if summ.get('data_state'):
-            acc.data_states.add(summ['data_state'])
+        run_state = summ.get('data_state') if summ.get('data_state') in DATA_STATE_ORDER else DATA_STATE_ORDER[0]
         traces_by_episode = {}
         for row in summ.get('episodes') or []:
-            if deadline is not None and time.monotonic() > deadline:
-                acc.partial = True
+            if _late(acc, deadline):
                 break
             ep = row.get('episode_id')
             if not isinstance(ep, str) or not os.path.isdir(os.path.join(run, ep)):
                 continue
             acc.episodes += 1
+            acc.data_states.add(run_state)
             ep_dir = os.path.join(run, ep)
             _authority(acc, row.get('authority'))
             inc = row.get('incident_id')
             trace = st.Trace(inc) if inc else None
             seq, decs = _brain(acc, ep_dir, row, tiers, trace)
-            _scores(acc, ep_dir, row)
+            _scores(acc, ep_dir, row, deadline)
             _governance(acc, ep_dir, trace)
             if trace is not None:
                 trace.attrs.update(episode_ref=ep, brain_policy_sha256=(seq.get('schedule') or {}).get('policy_sha256'),
@@ -501,22 +566,33 @@ def collect(runs, deadline=None):
                 acc.traces.append(trace)
         _govern_spans(acc)
         _timings(acc, run, traces_by_episode)
-        _approvals(acc, run)
+        _approvals(acc, run, live=run_state == 'LIVE', deadline=deadline)
         ps = post_seal_of(run)
         if ps:
-            _reports(acc, ps, traces_by_episode)
-            _conformance(acc, ps)
+            _reports(acc, ps, traces_by_episode, deadline)
+            _conformance(acc, ps, deadline)
+    acc.data_state = data_state_of(acc.data_states) if acc.episodes else EMPTY_DATA_STATE
+    if acc.data_state != 'LIVE':
+        acc.approvals['expires_in'] = []         # time left to an expiry is a LIVE fact only
     return _metrics(acc), _record(acc), acc.traces
+
+
+def data_state_of(states):
+    """The weakest of the stated data states (DATA_STATE_ORDER); EMPTY_DATA_STATE when there is none."""
+    for s in DATA_STATE_ORDER:
+        if s in states:
+            return s
+    return EMPTY_DATA_STATE
 
 
 def _govern_spans(acc):
     """Governance spans: placed right after the last Brain span of the trace (governance runs after every decision)."""
-    for tr, did, result, rules, pol, dh, appr in acc.gov_spans:
+    for tr, key, did, result, rules, pol, dh, appr in acc.gov_spans:
         ends = [int(s['endTimeUnixNano']) for s in tr.spans]
         if not ends:
             continue
         t = max(ends) / 1e9
-        tr.add('governance:%s' % did, 'odys.stage.governance', t, t, {'stage': 'governance', 'decision_id': did, 'verdict': result,
+        tr.add(key, 'odys.stage.governance', t, t, {'stage': 'governance', 'decision_id': did, 'verdict': result,
                                                                       'refusals': rules, 'policy_sha256': pol,
                                                                       'approval_id': dh, 'approval_sha256': appr})
     acc.gov_spans = []
@@ -616,7 +692,7 @@ def _dist(xs):
 
 
 def _record(acc):
-    ds = 'SYNTHETIC' if 'SYNTHETIC' in acc.data_states else 'REPLAY' if 'REPLAY' in acc.data_states or not acc.data_states else 'LIVE'
+    ds = acc.data_state
     attempted = sum(n for r, n in acc.reports['results'].items() if r in LLM_ATTEMPTED)
     accepted = acc.reports['results'].get('ACCEPTED', 0)
     models = []
@@ -637,8 +713,8 @@ def _record(acc):
             'scores': None if not sc else {'count': len(sc), 'min': _r(sc[0]), 'p50': _r(sm.quantile(sc, 0.5)),
                                            'p90': _r(sm.quantile(sc, 0.9)), 'p99': _r(sm.quantile(sc, 0.99)), 'max': _r(sc[-1]),
                                            'mean': _r(statistics.fmean(sc))},
-            'drift': {'statistic': 'mean_shift_in_baseline_sd', 'value': _r(_drift(m)), 'baseline_windows': len(m['base']),
-                      'current_windows': len(m['cur'])}})
+            'drift': {'statistic': 'mean_shift_in_baseline_sd', 'value': _r(_drift(m)), 'baseline_windows': m['base_windows'],
+                      'current_windows': m['cur_windows']}})
     log = sorted(acc.inference_log, key=lambda e: (e['window_to'] or '', e['stream'], e['subject']))[-INFERENCE_LOG_MAX:]
     rec = {
         'schema': SCHEMA, 'data_state': ds, 'statement': STATEMENT, 'partial': acc.partial, 'episodes': acc.episodes,
@@ -707,7 +783,7 @@ def serve(runs, port, cache_s=15.0):
             with lock:
                 if time.monotonic() - state['at'] > cache_s:
                     try:
-                        state['text'] = collect(runs, deadline=time.monotonic() + BUDGET_S)[0].text()
+                        state['text'] = collect(runs, deadline=_clock() + BUDGET_S)[0].text()
                     except Exception:  # noqa: BLE001 - a scrape never fails the collector
                         _count_error()
                     state['at'] = time.monotonic()
@@ -736,7 +812,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     runs = [os.path.abspath(r) for r in a.run]
     if a.cmd == 'collect':
-        reg, rec, traces = collect(runs)
+        reg, rec, traces = collect(runs, deadline=_clock() + BUDGET_S)
         dest = os.path.abspath(a.out) if a.out else os.path.join(runs[0], TELEMETRY_DIR)
         write_outputs(dest, reg, rec, traces)
         print(json.dumps({'out': dest, 'episodes': rec['episodes'], 'traces': rec['traces'], 'partial': rec['partial']}))

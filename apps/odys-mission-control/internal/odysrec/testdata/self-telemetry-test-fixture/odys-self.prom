@@ -204,7 +204,6 @@ odys_approvals_pending 1
 # TYPE odys_approval_wait_seconds histogram
 # HELP odys_approval_expires_in_seconds Seconds until the open approval request closest to expiry expires (no sample when none is open).
 # TYPE odys_approval_expires_in_seconds gauge
-odys_approval_expires_in_seconds 570
 # HELP odys_approvals_total Approval rounds, by outcome.
 # TYPE odys_approvals_total counter
 # HELP odys_token_bucket_tokens Tokens left in a governance token bucket after the last verdict that read it.

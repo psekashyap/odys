@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { SELF_TELEMETRY_ROUTE } from '../api/client'
 import { AIOBS_CAPABILITIES, future } from '../contracts'
-import { BrainHealth, ModelTelemetry, NOT_LOADED_NOTE } from './SelfTelemetry'
+import { BrainHealth, ModelTelemetry, NO_EPISODES_NOTE, NOT_LOADED_NOTE } from './SelfTelemetry'
 
 // the record the Go fixture generator made with the real producer (a TEST FIXTURE over a synthetic run tree), as the server serves it
 let data: Record<string, unknown>
@@ -134,6 +134,37 @@ describe('ODYS self-telemetry panels', () => {
       expect(p.querySelector('table'), id).toBeNull()
       expect(within(p).getByText(NOT_LOADED_NOTE)).toBeTruthy()
     }
+  })
+
+  it('shows the empty state, with no numbers, when the record covers no episode', async () => {
+    withRecord({ api_version: 'odys.api.v1', state: 'UNAVAILABLE', reason_code: 'NO_EPISODES', source: { kind: 'NONE' }, data: null })
+    both()
+    await waitFor(() => expect(screen.getAllByTestId('self-telemetry-empty')).toHaveLength(ALL_PANELS.length))
+    for (const id of ALL_PANELS) {
+      const p = screen.getByTestId(id)
+      expect(p.getAttribute('data-panel-state'), id).toBe('UNAVAILABLE')
+      expect(p.querySelector('table'), id).toBeNull()
+      expect(within(p).getByText(NO_EPISODES_NOTE)).toBeTruthy()
+      expect(within(p).queryByText(NOT_LOADED_NOTE)).toBeNull()
+    }
+  })
+
+  it('gives the time to the closest approval expiry only for a LIVE record', async () => {
+    for (const state of ['REPLAY', 'SYNTHETIC']) {
+      withRecord(served(state, data))
+      const r = wrap(<BrainHealth scope="brain" />)
+      const a = await screen.findByTestId('self-approvals')
+      expect(a.textContent, state).toContain('not applicable to a REPLAY or SYNTHETIC record')
+      r.unmount()
+      vi.unstubAllGlobals()
+    }
+    const d = structuredClone(data) as { governance: { approvals: { min_expires_in_s: number | null } } }
+    d.governance.approvals.min_expires_in_s = 300
+    withRecord(served('LIVE_NOT_VERIFIED', d))
+    wrap(<BrainHealth scope="brain" />)
+    const a = await screen.findByTestId('self-approvals')
+    expect(a.textContent).toContain('300')
+    expect(a.textContent).not.toContain('not applicable')
   })
 
   it('states an empty run plainly instead of showing empty tables', async () => {

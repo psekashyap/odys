@@ -6,7 +6,8 @@ package odysrec
 // file of bounded size, decoded strictly (no unknown field), its
 // content_sha256 stamp re-derived, its data state from the closed set and
 // every label from the enumeration its producer exposes. The record states
-// its data state; a LIVE one is served LIVE_NOT_VERIFIED, never LIVE. It is
+// its data state; a LIVE one is served LIVE_NOT_VERIFIED, never LIVE, and an
+// empty one (NONE: no episode was read) as an empty state. It is
 // displayed only: it never reaches the Brain, the policy or governance.
 
 import (
@@ -24,9 +25,17 @@ import (
 
 const (
 	SelfTelemetrySchema = "odys.self-telemetry.v1"
+	// SelfTelemetryEmpty is the data state of an explicit empty record: the
+	// collect read no episode (factory/self_observability.py
+	// EMPTY_DATA_STATE). It is shown as an empty state, never as REPLAY.
+	SelfTelemetryEmpty  = "NONE"
 	selfTelemetryFile   = "SELF-TELEMETRY.json"
 	maxSelfTelemetry    = 1 << 20
 	maxSelfInferenceLog = 50
+	// maxSelfInferenceSubject is the longest inference-log subject in bytes.
+	// The producer folds a longer subject id to this limit
+	// (INFERENCE_SUBJECT_MAX, factory/self_observability.py).
+	maxSelfInferenceSubject = 128
 )
 
 // enumerations of factory/self_metrics.py LABEL_VALUES (folded values are "other")
@@ -76,8 +85,11 @@ func LoadSelfTelemetry(dir string) (providers.SelfTelemetry, string, error) {
 	if err != nil || sha256Hex(c) != r.ContentSHA256 {
 		return providers.SelfTelemetry{}, "", errors.New("self telemetry: stamp mismatch")
 	}
-	if r.DataState != "REPLAY" && r.DataState != "SYNTHETIC" && r.DataState != providers.DataStatedLive {
+	if r.DataState != "REPLAY" && r.DataState != "SYNTHETIC" && r.DataState != providers.DataStatedLive && r.DataState != SelfTelemetryEmpty {
 		return providers.SelfTelemetry{}, "", errors.New("self telemetry: data state outside the closed set")
+	}
+	if (r.DataState == SelfTelemetryEmpty) != (r.Episodes == 0) {
+		return providers.SelfTelemetry{}, "", errors.New("self telemetry: an empty record (NONE) is exactly one with no episode")
 	}
 	if err := selfBounded(&r.SelfTelemetry); err != nil {
 		return providers.SelfTelemetry{}, "", fmt.Errorf("self telemetry: %w", err)
@@ -182,7 +194,7 @@ func selfBounded(t *providers.SelfTelemetry) error {
 		return errors.New("inference log")
 	}
 	for _, e := range t.InferenceLog {
-		if !selfStreams[e.Stream] || len(e.Subject) > 128 {
+		if !selfStreams[e.Stream] || len(e.Subject) > maxSelfInferenceSubject {
 			return errors.New("inference log entry")
 		}
 	}

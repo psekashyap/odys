@@ -99,6 +99,11 @@ func TestSelfTelemetryRefusesForgedOrUnboundedRecords(t *testing.T) {
 		{"a second label on a count", func(m map[string]any) {
 			first(m["brain"].(map[string]any), "incidents")["reason"] = "x"
 		}, true, "carries"},
+		{"an empty data state on a record with episodes", func(m map[string]any) { m["data_state"] = "NONE" }, true, "empty"},
+		{"a data state on a record with no episode", func(m map[string]any) { m["episodes"] = json.Number("0") }, true, "empty"},
+		{"an inference-log subject over the limit", func(m map[string]any) {
+			first(m, "inference_log")["subject"] = strings.Repeat("s", maxSelfInferenceSubject+1)
+		}, true, "inference log"},
 		{"an unknown conformance status", func(m map[string]any) {
 			m["safety"].(map[string]any)["conformance"].(map[string]any)["status"] = "PROVEN"
 		}, true, "conformance"},
@@ -110,6 +115,25 @@ func TestSelfTelemetryRefusesForgedOrUnboundedRecords(t *testing.T) {
 				t.Fatalf("want %q, got %v", c.want, err)
 			}
 		})
+	}
+}
+
+// A collect that read no episode writes an explicit empty record: data
+// state NONE, served as an empty state, never as REPLAY.
+func TestSelfTelemetryEmptyRecordLoadsAsNone(t *testing.T) {
+	dir := rewrite(t, func(m map[string]any) { m["data_state"] = "NONE"; m["episodes"] = json.Number("0") }, true)
+	rec, state, err := LoadSelfTelemetry(dir)
+	if err != nil || state != SelfTelemetryEmpty || rec.Episodes != 0 {
+		t.Fatalf("state %q episodes %d: %v", state, rec.Episodes, err)
+	}
+}
+
+func TestSelfTelemetrySubjectAtTheLimitLoads(t *testing.T) {
+	dir := rewrite(t, func(m map[string]any) {
+		m["inference_log"].([]any)[0].(map[string]any)["subject"] = strings.Repeat("s", maxSelfInferenceSubject)
+	}, true)
+	if _, _, err := LoadSelfTelemetry(dir); err != nil {
+		t.Fatal(err)
 	}
 }
 

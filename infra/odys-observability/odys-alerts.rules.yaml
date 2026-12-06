@@ -20,7 +20,7 @@ groups:
         for: 1m
         labels: {severity: warning}
         annotations:
-          summary: "An approval request of a HIGH action expires in less than 2 minutes"
+          summary: "An approval request of a HIGH action expires in less than 2 minutes (LIVE records only; a replay has no expiry sample)"
       - alert: OdysTokenBucketExhausted
         expr: min by (action) (odys_token_bucket_tokens) < 1
         for: 5m

@@ -5,8 +5,8 @@
 Writes self-telemetry-test-fixture/ next to this file (or OUT): SELF-TELEMETRY.json (odys.self-telemetry.v1) and
 odys-self.prom. The input is a small SYNTHETIC run tree built here with fixed values (no pipeline run, no wall clock):
 one episode with two sealed-decision stand-ins, their governance verdicts, M1/M3 score records, two incident reports
-and one CONFORMANCE.json, so every panel of Mission Control has something to show. It is a TEST FIXTURE, never a
-record of a real run. The output is deterministic: running this twice gives the same bytes.
+and one CONFORMANCE.json where the conformance checker writes it (<post-seal>/run/<episode>/), so every panel of
+Mission Control has something to show. It is a TEST FIXTURE, never a record of a real run. The output is deterministic: running this twice gives the same bytes.
 """
 import json
 import os
@@ -72,8 +72,8 @@ def build(ps):
             'status': status, 'input_tokens': tin, 'output_tokens': tout, 'latency_ms': 2100 + 100 * i, 'cost_estimate_usd': cost}})
     put(ps, 'reports/%s/REPORT-STEP.json' % EP, {'status': 'DONE', 'started_at': '2026-01-01T00:20:00Z',
                                                   'finished_at': '2026-01-01T00:20:09Z'})
-    put(ps, 'CONFORMANCE.json', {'schema': 'odys.conformance.v1', 'episode_id': EP, 'result': 'PASS', 'steps_checked': 7,
-                                 'violations': [], 'spec': 'formal/OdysSafety.tla', 'checked_at': '2026-01-01T00:21:00Z'})
+    put(run, EP + '/CONFORMANCE.json', {'schema': 'odys.conformance.v1', 'episode_id': EP, 'result': 'PASS', 'steps_checked': 7,
+                                         'violations': [], 'spec': 'formal/OdysSafety.tla', 'checked_at': '2026-01-01T00:21:00Z'})
     os.makedirs(os.path.join(run, so.TELEMETRY_DIR))
     with open(os.path.join(run, so.TELEMETRY_DIR, so.TIMINGS_FILE), 'w') as fh:
         for stage, sec in (('governance', 0.42), ('evaluation', 1.7)):

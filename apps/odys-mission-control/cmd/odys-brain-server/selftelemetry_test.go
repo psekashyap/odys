@@ -47,4 +47,10 @@ func TestSelfTelemetryRouteConforms(t *testing.T) {
 			t.Fatal("self telemetry served LIVE")
 		}
 	}
+	// an explicit empty record (a collect that read no episode) is an empty state, never REPLAY
+	store.SetSelfTelemetry(rec, odysrec.SelfTelemetryEmpty)
+	e = getODYS(t, h, selfTelemetryRoute, "EnvODYSSelfTelemetry")
+	if e.State != "UNAVAILABLE" || e.ReasonCode != "NO_EPISODES" || string(e.Data) != "null" {
+		t.Fatalf("empty record: %s %s %s", e.State, e.ReasonCode, e.Data)
+	}
 }

@@ -26,10 +26,13 @@ const s = (v: number | null | undefined) => (v === null || v === undefined ? '�
 export const NOT_LOADED_NOTE =
   'No ODYS self-telemetry record is loaded on this server. It is written at the end of each run (<run>/self-telemetry/SELF-TELEMETRY.json) and served when odys-brain-server is started with --self-telemetry.'
 
+export const NO_EPISODES_NOTE =
+  'The loaded ODYS self-telemetry record covers no episode: the collect read none, so there is nothing to show. It is an empty record, not a REPLAY.'
+
 function NotLoaded({ env }: { env: Envelope<Self> | undefined }) {
   return env && !('data' in env) ? (
     <p className="note dim" data-testid="self-telemetry-empty">
-      {NOT_LOADED_NOTE}
+      {env.state === 'UNAVAILABLE' && env.reason === 'NO_EPISODES' ? NO_EPISODES_NOTE : NOT_LOADED_NOTE}
     </p>
   ) : null
 }
@@ -155,7 +158,13 @@ export function BrainHealth({ scope }: { scope: string }) {
               </div>
               <div className="kv">
                 <span>Closest expiry</span>
-                <b>{g.approvals.min_expires_in_s === null ? '—' : s(g.approvals.min_expires_in_s)}</b>
+                <b>
+                  {q.data?.state !== 'LIVE_NOT_VERIFIED'
+                    ? 'not applicable to a REPLAY or SYNTHETIC record'
+                    : g.approvals.min_expires_in_s === null
+                      ? '—'
+                      : s(g.approvals.min_expires_in_s)}
+                </b>
               </div>
               <Counts xs={g.approvals.outcomes} empty="No approval was decided or expired." />
             </div>

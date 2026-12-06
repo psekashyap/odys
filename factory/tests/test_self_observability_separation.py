@@ -171,8 +171,8 @@ class Stores(unittest.TestCase):
 
     def test_conformance_reading_skips_odys_own_output(self):
         with tempfile.TemporaryDirectory() as d:
-            os.makedirs(os.path.join(d, so.TELEMETRY_DIR))
-            with open(os.path.join(d, so.TELEMETRY_DIR, 'CONFORMANCE.json'), 'w') as fh:
+            os.makedirs(os.path.join(d, 'run', so.TELEMETRY_DIR))
+            with open(os.path.join(d, 'run', so.TELEMETRY_DIR, 'CONFORMANCE.json'), 'w') as fh:
                 json.dump({'schema': 'odys.conformance.v1', 'violations': [{}]}, fh)
             self.assertEqual(so.conformance_files(d), [])
 
