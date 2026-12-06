@@ -48,7 +48,7 @@ func TestB1PhasePolicyRunsAndIsRecorded(t *testing.T) {
 	if !declared {
 		t.Fatal("v2 options declare no phase policy")
 	}
-	r := newRigAtScale(t, adaptiveScale, f2)
+	r := newSteppedRig(t, f2)
 	r.phases = want
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -76,7 +76,7 @@ func TestB1RunnerRefusesAnotherPhasePolicy(t *testing.T) {
 		"zero (default)": {},
 		"default":        episodeharness.DefaultPhasePolicy,
 	} {
-		r := newRigAtScale(t, adaptiveScale, f2)
+		r := newSteppedRig(t, f2)
 		r.phases = p
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		_, err := r.runner().Run(ctx, sc, episodeharness.RunInput{EpisodeID: "ep-b1-mismatch", EpisodeSeed: episodeSeed})
@@ -118,7 +118,7 @@ func TestB5RealizedFrontDoorPlusStreamsWithinTheCeiling(t *testing.T) {
 		"no measured front door":     {0, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newRigAtScale(t, adaptiveScale, f2)
+			r := newSteppedRig(t, f2)
 			r.env.Targeted = load
 			rn := r.runner()
 			if tc.report {
@@ -172,7 +172,7 @@ func TestB1PreInjectionScreenRefusesBeforeInjection(t *testing.T) {
 	x := &episodeharness.ExperimentScreen{Metric: episodeharness.ScreenMetric, Amplification: 10, Stress: 2, CeilingRPS: 200}
 	sc := screenScenario(t, x, nil)
 	p, _ := sc.ExperimentPhasePolicy()
-	r := newRigAtScale(t, adaptiveScale, f2)
+	r := newSteppedRig(t, f2)
 	r.phases = p
 	rn := r.runner()
 	rn.Screen = func(context.Context, time.Time, time.Time) (float64, bool, error) { return 10, true, nil } // 10 x 10 x 2 = 200 >= 200
@@ -186,7 +186,7 @@ func TestB1PreInjectionScreenRefusesBeforeInjection(t *testing.T) {
 		t.Fatalf("%d fault journal records after a screen refusal", n)
 	}
 
-	r2 := newRigAtScale(t, adaptiveScale, f2)
+	r2 := newSteppedRig(t, f2)
 	r2.phases = p
 	rn2 := r2.runner()
 	rn2.Screen = func(context.Context, time.Time, time.Time) (float64, bool, error) { return 9.9, true, nil }
@@ -204,7 +204,7 @@ func TestB1RecoveryAnchorAfterRestoreTail(t *testing.T) {
 	defer episodeharness.EnableRecoveryAnchorForTest()()
 	sc := screenScenario(t, nil, &episodeharness.ExperimentRecoveryAnchor{Mode: episodeharness.RecoveryAnchorModeAfterRestoreTail, TailS: 20, MaxInflightS: 20, MaxInflightProvenance: "DECLARED"})
 	p, _ := sc.ExperimentPhasePolicy()
-	r := newRigAtScale(t, adaptiveScale, f2)
+	r := newSteppedRig(t, f2)
 	r.phases = p
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()

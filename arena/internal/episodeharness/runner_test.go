@@ -23,13 +23,6 @@ import (
 	"github.com/psekashyap/odys/arena/internal/fault/provider"
 )
 
-// scale runs virtual time 250x faster: a 12-minute window takes 2.88s. The
-// adaptive recovery criterion (3 consecutive checks 10s apart between 20s
-// and the 60s hard timeout) is authoritative (F1-03), so a scheduler slip
-// of a few real milliseconds must not cost it a check: at 250x a 10ms slip
-// is 2.5 virtual seconds of its 20s slack.
-const scale = 250
-
 const episodeSeed = 820000002
 
 var (
@@ -62,17 +55,32 @@ type rig struct {
 // newRig registers F1-F6 (CONTRACT_VERIFIED) and the three unverified
 // actuators exactly as production does, except that the listed IDs are
 // registered QUALIFIED: test-only qualification, as the frozen registry
-// tests do. Nothing in the harness can do this.
+// tests do. Nothing in the harness can do this. The rig runs on the stepped
+// clock (steppedClock), so its runs take the real time their work takes.
 func newRig(t *testing.T, qualified ...string) *rig {
 	t.Helper()
 
-	return newRigAtScale(t, scale, qualified...)
+	return newSteppedRig(t, qualified...)
 }
 
-// newRigAtScale is newRig on a clock running factor× virtual time.
-func newRigAtScale(t *testing.T, factor int, qualified ...string) *rig {
+// newSteppedRig is newRig on the discrete-event stepped clock (steppedClock).
+func newSteppedRig(t *testing.T, qualified ...string) *rig {
 	t.Helper()
-	clock := harnesstest.NewScaledClock(factor)
+
+	return newRigOn(t, steppedClock(t), qualified...)
+}
+
+// steppedClock is harnesstest.SteppedClockFor: virtual time moves only once
+// every harness goroutine is blocked (an 18 s run at x50 takes well under a
+// second).
+func steppedClock(t *testing.T) *harnesstest.ScaledClock {
+	t.Helper()
+
+	return harnesstest.SteppedClockFor(t)
+}
+
+func newRigOn(t *testing.T, clock *harnesstest.ScaledClock, qualified ...string) *rig {
+	t.Helper()
 	env := harnesstest.NewEnvironment(clock)
 	reg := fault.NewRegistry()
 	aenv := actuator.Env{Resolver: env.Resolver(), Now: clock.Now}
@@ -121,6 +129,19 @@ func (r *rig) run(sc episodeharness.Scenario, episodeID string) (episodeharness.
 	defer cancel()
 
 	return r.runner().Run(ctx, sc, episodeharness.RunInput{EpisodeID: episodeID, EpisodeSeed: episodeSeed})
+}
+
+// cancelAt is a context that the rig's clock cancels once virtual time
+// reaches d after the clock's start (a run cancelled at a virtual instant,
+// whatever real time the harness takes to get there).
+func (r *rig) cancelAt(d time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		_ = r.clock.SleepUntil(ctx, harnesstest.Base.Add(d))
+		cancel()
+	}()
+
+	return ctx, cancel
 }
 
 func (r *rig) journalRecords() []controlstate.Record {

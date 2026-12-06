@@ -870,6 +870,9 @@ func TestAcceptanceLevels(t *testing.T) {
 // --- outcome independence and the production selector ---
 
 func TestSelectionIsIndependentOfEpisodeOutcomes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: selects campaign generations under two outcome histories, generating every candidate world")
+	}
 	s, freezes := fixture(t)
 	runWith := func(outcomes map[int64]SimOutcome) map[int64]string {
 		h := newHarness(t)

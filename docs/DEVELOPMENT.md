@@ -77,6 +77,40 @@ Rules the runner enforces:
 - **Exit status.** 0 green within the time budget; 1 not green; 2 the runner refused to start; 3 every item passed but
   the run exceeded the budget.
 
+### Speed, slow tests and the quick local loop
+
+The runner is built to finish the export profile in well under ten minutes on 4 CPUs:
+
+- **Scheduling.** Items run on `--jobs` workers (default 4). The item with the longest limit (`arena-go`) starts
+  first, and a worker never waits on a held `mutex`: it takes the next item whose mutex is free. Items that share a
+  mutex still never overlap, and the busy-host guard is unchanged.
+- **Go.** `go test` runs with `-count=1` (every test runs, no cached results) and `-p` set to the number of CPUs.
+  The ten longest arena packages are named first in the manifest, so they start first instead of running alone at
+  the end. The build cache is Go's own (`GOCACHE`, by default `~/.cache/go-build`), so only the first run compiles the two
+  Go modules (about 80 s of CPU for the arena module); later runs reuse the compiled packages. Keep that directory
+  between runs (never inside the checkout); a fresh home directory on every run means a cold compile every time.
+- **Episode-harness tests** run on the stepped clock (virtual time moves only when the harness is idle), not on a
+  scaled wall clock, so a simulated 15-minute episode takes the real time its work takes.
+- **Per-test parallelism.** The Python suites are plain `unittest` files run one after another inside an item; the
+  items themselves run in parallel. pytest-xdist is not used: several suites start real `cli.py factory` children or
+  check that the host is idle, so running their tests concurrently would break the mutex and busy-host isolation, and
+  the runner judges an item by the exact `unittest` counts. Go packages run in parallel (`-p`), and the Mission Control
+  web unit tests run their files in parallel on vitest's forks pool (`npm test`).
+- **Timings.** `./odys check --profile export --durations 30` also lists the 30 slowest tests of the run (unittest
+  `--durations`, Python 3.12 or later; `go test -json`) and records them in `ODYS-CHECK.json`.
+
+A test that is slow for a reason that cannot be removed is marked `slow`. It always runs in `./odys check`, which
+removes `ODYS_SKIP_SLOW` from every item's environment, and in a plain run of its file. Only a quick local loop skips
+it:
+
+```bash
+ODYS_SKIP_SLOW=1 python3 -I -B tools/check/test_odys_cli.py   # Python: @slow('reason') from tools/check/slow.py
+(cd arena && go test -short ./internal/factory/...)            # Go: if testing.Short() { t.Skip("slow: ...") }
+```
+
+Nothing new is needed to run the suite: the runner, the `slow` marker and the timings use the standard library;
+`--durations` needs Python 3.12 or later.
+
 ### The public profile and its UNAVAILABLE declarations
 
 The `export` profile is the one to use in this repository. It runs the product items plus every Go package of the
@@ -150,9 +184,9 @@ were not run in this baseline run.
 compares the schedules of two simulated runs. It used to run them on a scaled wall clock with a 2-second tolerance and
 failed intermittently. It now runs both on a stepped clock that advances only when the harness is idle, and it requires
 the schedules to be exactly equal. It passed 75 consecutive runs at 1, 2 and 8 CPUs, 15 under the race detector and 40
-with eight CPU-bound processes competing. Other episode-harness tests still use the scaled clock. Under the race
-detector one of them (`TestE4V11CauseSuppressedCallerKeepsAnHonestEffect/partial`) failed once in a full-package run
-and passed when rerun alone. The public profile and CI do not use the race detector.
+with eight CPU-bound processes competing. Since 2026-12-06 every episode-harness rig runs on the stepped clock, and a
+test fails if the clock ever had to advance while the harness was still busy; the package went from about 470 s to
+about 55 s of a check run, and passed three consecutive full-package runs on a loaded 4-CPU host.
 
 ## Working on one component
 

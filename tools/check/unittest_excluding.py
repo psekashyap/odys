@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run one unittest file without the tests a check profile declares UNAVAILABLE (stdlib).
 
-  python3 -I -B tools/check/unittest_excluding.py --exclude MODULE.Class.test [--exclude ...] FILE
+  python3 -I -B tools/check/unittest_excluding.py --exclude MODULE.Class.test [--exclude ...] [--durations N] FILE
 
 fast_check.py uses it for an item's `unittest` command when the chosen profile declares some of that file's tests
 UNAVAILABLE (they need private lab evidence, the lab store or a Git history that an export does not hold). The file runs
@@ -44,6 +44,7 @@ def flatten(suite):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], allow_abbrev=False)
     ap.add_argument('--exclude', action='append', default=[], metavar='ID')
+    ap.add_argument('--durations', type=int, metavar='N', help='list the N slowest tests, as unittest --durations (Python 3.12+)')
     ap.add_argument('file')
     a = ap.parse_args(argv)
     name = os.path.splitext(os.path.basename(a.file))[0]
@@ -78,7 +79,8 @@ def main(argv=None):
         sys.stdout.flush()
         if warnings is None and not sys.warnoptions:
             warnings = 'default'                # as unittest.main
-        runner = unittest.TextTestRunner(verbosity=verbosity, failfast=failfast, buffer=buffer, warnings=warnings)
+        extra = {'durations': a.durations} if a.durations is not None else {}
+        runner = unittest.TextTestRunner(verbosity=verbosity, failfast=failfast, buffer=buffer, warnings=warnings, **extra)
         result = runner.run(unittest.TestSuite(t for t in tests if public[t] not in gone))
         called.append(result)
         if not exit:

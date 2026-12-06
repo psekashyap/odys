@@ -575,7 +575,7 @@ func (s *scriptedActuator) VerifyRecovery(ctx context.Context, h fault.FaultHand
 
 func scriptedRig(t *testing.T, id string, configure func(*scriptedActuator)) *rig {
 	t.Helper()
-	clock := harnesstest.NewScaledClock(scale)
+	clock := steppedClock(t)
 	env := harnesstest.NewEnvironment(clock)
 	reg := fault.NewRegistry()
 	aenv := actuator.Env{Resolver: env.Resolver(), Now: clock.Now}

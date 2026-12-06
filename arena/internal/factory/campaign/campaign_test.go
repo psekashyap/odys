@@ -183,6 +183,9 @@ func TestSelectorConfigRefusesUnsoundPolicy(t *testing.T) {
 }
 
 func TestSameSealedInputsGiveTheSameSelection(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: selects a whole campaign generation again, generating every candidate world")
+	}
 	f, raw, sha := frozen(t)
 	sealed, _ := LoadSealedConfig(testCampaign)
 	again, err := Select(sealed, 0, testRuntime)
@@ -254,6 +257,9 @@ func TestNoFreezeIsRefused(t *testing.T) {
 }
 
 func TestTamperedFreezeIsRefused(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: selects a campaign generation, generating every candidate world, before tampering")
+	}
 	_, raw, sha := frozen(t)
 	// Edited bytes under the original pin.
 	edited := bytes.Replace(raw, []byte(`"eligible_count": `), []byte(`"eligible_count":  `), 1)

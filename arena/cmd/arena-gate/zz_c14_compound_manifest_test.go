@@ -28,7 +28,7 @@ import (
 // fault reads, drain checks) reads back valid; the F01 member carries its
 // C13 anchored confirmation.
 func TestC14DC1ManifestCarriesTheSealedCompoundEvidence(t *testing.T) {
-	clock := harnesstest.NewScaledClock(250)
+	clock := harnesstest.SteppedClockFor(t)
 	env := harnesstest.NewEnvironment(clock)
 	world := harnesstest.DependentWorld()
 	env.World = &world

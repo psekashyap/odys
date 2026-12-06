@@ -177,7 +177,7 @@ func (a *v7EarlyClearingActuator) VerifyRecovery(ctx context.Context, h fault.Fa
 }
 
 func TestV7FastF1BoundsEpisodeEffectAndRecoveryWindows(t *testing.T) {
-	clk := harnesstest.NewScaledClock(scale)
+	clk := steppedClock(t)
 	env := harnesstest.NewEnvironment(clk)
 	reg := fault.NewRegistry()
 	wrapped := &v7EarlyClearingActuator{now: clk.Now}
@@ -234,7 +234,7 @@ func (a *v7BlockingActuator) Recover(ctx context.Context, h fault.FaultHandle) e
 func TestV7RunnerCancellationInsideEffectAndRecovery(t *testing.T) {
 	for _, phase := range []string{"effect", "recovery"} {
 		t.Run(phase, func(t *testing.T) {
-			clk := harnesstest.NewScaledClock(scale)
+			clk := steppedClock(t)
 			env := harnesstest.NewEnvironment(clk)
 			reg := fault.NewRegistry()
 			block := &v7BlockingActuator{phase: phase, entered: make(chan struct{})}
@@ -253,8 +253,8 @@ func TestV7RunnerCancellationInsideEffectAndRecovery(t *testing.T) {
 			cancel, done := v7StartRun(t, r, e2(t, actuator.ActuatorBadDeploy), "ep-v7-cancel-inside-"+phase)
 			select {
 			case <-block.entered:
-			// Real-time bound; at the rig's scale the phase is reached in
-			// about 1.5s.
+			// Real-time bound; on the rig's stepped clock the phase is reached
+			// well within a second.
 			case <-time.After(15 * time.Second):
 				cancel()
 				t.Fatal("fault never reached " + phase)

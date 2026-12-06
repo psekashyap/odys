@@ -107,7 +107,7 @@ func (a *inflightTail) VerifyRecovery(ctx context.Context, h fault.FaultHandle, 
 
 func tailRig(t *testing.T, tail time.Duration) (*rig, *inflightTail) {
 	t.Helper()
-	clock := harnesstest.NewScaledClock(adaptiveScale)
+	clock := steppedClock(t)
 	env := harnesstest.NewEnvironment(clock)
 	reg := fault.NewRegistry()
 	aenv := actuator.Env{Resolver: env.Resolver(), Now: clock.Now}

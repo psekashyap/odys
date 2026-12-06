@@ -54,7 +54,7 @@ func newFixture(t *testing.T) fixture {
 		fx.results[id] = runHarness(t, store, build, id)
 	}
 
-	env := harnesstest.NewEnvironment(harnesstest.NewScaledClock(250))
+	env := harnesstest.NewEnvironment(harnesstest.SteppedClockFor(t))
 	if _, err := episodeharness.Cleanup(context.Background(), store, fx.results[idHealthy].Sealed, env.Destroy); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func newFixture(t *testing.T) fixture {
 
 func runHarness(t *testing.T, store *episodestore.LocalStore, build func() (episodeharness.Scenario, error), id string) episodeharness.Result {
 	t.Helper()
-	clock := harnesstest.NewScaledClock(250)
+	clock := harnesstest.SteppedClockFor(t)
 	env := harnesstest.NewEnvironment(clock)
 	reg := fault.NewRegistry()
 	aenv := actuator.Env{Resolver: env.Resolver(), Now: clock.Now}

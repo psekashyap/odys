@@ -5,6 +5,7 @@
 #
 # - Refuses to start (exit 9) while any hold file exists.
 # - Runs the command in its own session/process group and polls the hold files every HOLD_POLL_S seconds (default 2).
+#   It looks every 0.1 s whether the command has ended, so it returns as soon as the command does.
 #   If a hold appears, it sends TERM to the whole process group, then KILL after HOLD_GRACE_S (default 10), stops any
 #   docker container whose image matches HOLD_DOCKER_ANCESTOR (optional, for containerised jobs such as the portable
 #   check), and exits 8 (ABORTED_BY_HOLD).
@@ -30,8 +31,10 @@ else "${ODYS_PYTHON:-python3}" -c 'import os, sys; os.setsid(); os.execvp(sys.ar
 fi
 pid=$!
 pgid=$pid
+ticks=$(awk -v p="$POLL" 'BEGIN { t = int(p * 10 + 0.5); print (t < 1 ? 1 : t) }')    # the poll interval in 0.1 s steps
+tick=0
 while kill -0 "$pid" 2>/dev/null; do
-  if h=$(held); then
+  if [ $((tick % ticks)) -eq 0 ] && h=$(held); then
     echo "HOLD_ABORT $(ts) hold appeared: $h; stopping process group $pgid" >&2
     kill -TERM -- "-$pgid" 2>/dev/null
     for _ in $(seq 1 "$GRACE"); do kill -0 -- "-$pgid" 2>/dev/null || break; sleep 1; done
@@ -43,7 +46,8 @@ while kill -0 "$pid" 2>/dev/null; do
     echo "ABORTED_BY_HOLD $(ts)" >&2
     exit 8
   fi
-  sleep "$POLL"
+  tick=$((tick + 1))
+  sleep 0.1
 done
 wait "$pid"
 exit $?

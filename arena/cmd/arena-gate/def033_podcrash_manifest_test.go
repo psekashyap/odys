@@ -26,7 +26,7 @@ import (
 // manifest. Live, the same episode's admission failed with "invalid
 // manifest: F-POD-CRASH effect overlaps recovery".
 func TestDEF033ReplayedSealedE3YieldsAValidManifest(t *testing.T) {
-	clock := harnesstest.NewScaledClock(250)
+	clock := harnesstest.SteppedClockFor(t)
 	env := harnesstest.NewEnvironment(clock)
 	reg := fault.NewRegistry()
 	aenv := actuator.Env{Resolver: env.Resolver(), Now: clock.Now}

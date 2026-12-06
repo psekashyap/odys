@@ -49,9 +49,9 @@ by name from tools/check/, and adds the hold watchdog and the shared heavy lock 
 --repo DIR of this file itself are for its own tests.
 """
 import argparse
-import concurrent.futures
 import json
 import os
+import queue
 import re
 import shutil
 import signal
@@ -81,8 +81,8 @@ class Stop(Exception):
 
 
 class Run:
-    def __init__(self, out, jobs):
-        self.out, self.jobs = out, jobs
+    def __init__(self, out, jobs, durations=0):
+        self.out, self.jobs, self.durations = out, jobs, durations
         self.stopping = threading.Event()
         self.procs, self.lock = set(), threading.Lock()
         self.mutexes = {}
@@ -94,8 +94,12 @@ class Run:
                 f.write('#!/bin/sh\necho "BLOCKED: %s is not available inside odys check (offline)" >&2\nexit 97\n' % name)
             os.chmod(p, 0o755)
         self.env = dict(os.environ, PATH=self.shims + os.pathsep + os.environ.get('PATH', ''), PYTHONDONTWRITEBYTECODE='1',
-                        KUBECONFIG=os.path.join(out, 'no-kubeconfig'), GOFLAGS=os.environ.get('GOFLAGS', '-p=3'), GOPROXY='off',
+                        KUBECONFIG=os.path.join(out, 'no-kubeconfig'), GOPROXY='off',
                         ODYS_CHECK='1')         # GOPROXY=off: offline; the Go toolchain and modules must already be cached
+        # Go keeps its build cache where it always does (GOCACHE, by default ~/.cache/go-build), so a second run compiles
+        # nothing it compiled before; -count=1 still runs every test. -p builds and tests as many packages as there are CPUs.
+        self.go_p = os.cpu_count() or 1
+        self.env.pop('ODYS_SKIP_SLOW', None)    # a check run never skips a test marked slow (tools/check/slow.py)
 
     def stop(self, *_):
         self.stopping.set()
@@ -189,6 +193,34 @@ def model_root():
 def expand_path(extra):
     base = os.environ.get('PATH', '')
     return (os.path.expanduser(extra) + os.pathsep + base) if extra else base
+
+
+DURATION = re.compile(r'^(\d+\.\d+)s\s+\S+ \(([^)]+)\)$', re.M)      # a line of unittest's --durations listing
+
+
+def unittest_durations(text, module):
+    """[(seconds, test id)] from the 'Slowest test durations' listing of unittest --durations (Python 3.12 and later);
+    the id is module.Class.test, as a profile declares it."""
+    out = []
+    for block in text.split('Slowest test durations')[1:]:
+        for secs, tid in DURATION.findall(block.split('\nRan ')[0]):
+            out.append((float(secs), (module + tid[len('__main__'):]) if module and tid.startswith('__main__.') else tid))
+    return out
+
+
+def go_durations(text):
+    """[(seconds, <package directory>:<TestName>)] of the top-level tests in `go test -json` output."""
+    out = []
+    for line in text.splitlines():
+        if line.startswith('{'):
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            t, pkg = e.get('Test'), e.get('Package') or ''
+            if t and '/' not in t and e.get('Action') in ('pass', 'fail') and 'Elapsed' in e:
+                out.append((float(e['Elapsed']), '%s:%s' % (pkg, t)))
+    return out
 
 
 def go_summary(text):
@@ -323,6 +355,8 @@ def go_listed(run, env, wrap, c, names, cwd, log, deadline):
 def run_item(run, item, decl=None):
     res = {'id': item['id'], 'title': item.get('title', item['id']), 'status': 'PASS', 'wall_s': 0.0, 'tests': 0, 'skipped': 0,
            'reason': None, 'log': os.path.join(run.out, item['id'] + '.log'), 'commands': len(item['commands'])}
+    if run.durations:
+        res['slowest'] = []
     if decl:
         res['unavailable'] = {'commands': len(decl.get('commands') or {}), 'tests': len(decl.get('tests') or {})}
     why = missing(item)
@@ -374,12 +408,13 @@ def run_commands(run, item, res, decl=None):
             continue
         excl = sorted(t for t in py_tests if module_of(c) == t.split('.')[0])
         skip_go = []
+        dur = ['--durations=%d' % run.durations] if run.durations else []     # unittest of Python 3.12 and later
         if 'unittest' in c and excl:              # the declared tests are removed from the suite: they do not run at all
-            argv, kind = [py, '-I', '-B', os.path.join(HERE, 'unittest_excluding.py')] + [x for t in excl for x in ('--exclude', t)] + [c['unittest']], 'unittest'
+            argv, kind = [py, '-I', '-B', os.path.join(HERE, 'unittest_excluding.py')] + [x for t in excl for x in ('--exclude', t)] + dur + [c['unittest']], 'unittest'
         elif 'unittest' in c:
-            argv, kind = [py, '-I', '-B', c['unittest']], 'unittest'
+            argv, kind = [py, '-I', '-B', c['unittest']] + dur, 'unittest'
         elif 'discover' in c:
-            argv, kind = [py, '-I', '-B', '-m', 'unittest', 'discover', '-s', c['discover'], '-p', c.get('pattern', 'test_*.py')], 'unittest'
+            argv, kind = [py, '-I', '-B', '-m', 'unittest', 'discover'] + dur + ['-s', c['discover'], '-p', c.get('pattern', 'test_*.py')], 'unittest'
         elif 'go_test' in c:
             if go_tests:                          # which declared tests this command holds, and that the pattern takes no other
                 names = {t for _, t in go_tests}
@@ -393,7 +428,7 @@ def run_commands(run, item, res, decl=None):
                     res.update(status='FAIL', reason='the skip pattern of the UNAVAILABLE Go tests would also remove the undeclared %s' % ', '.join(collateral))
                     break
                 go_found |= mine
-            argv, kind = (['go', 'test', '-count=1', '-json'] + (['-run', c['run']] if c.get('run') else []) +
+            argv, kind = (['go', 'test', '-count=1', '-json', '-p=%d' % run.go_p] + (['-run', c['run']] if c.get('run') else []) +
                           (['-skip', '^(%s)$' % '|'.join(skip_go)] if skip_go else []) + c['go_test']), 'go'
         else:
             argv, kind = [py if x == '{python}' else x for x in c['run']], 'run'     # {python}: the interpreter of this item
@@ -412,8 +447,12 @@ def run_commands(run, item, res, decl=None):
             m = RAN.findall(text)
             ran = sum(int(x) for x in m) if m else 0
             skipped = sum(int(x) for x in SKIPPED.findall(text))
+            if run.durations:
+                res['slowest'] += unittest_durations(text, module_of(c) or label)
         elif kind == 'go':
             ran, skipped = go_summary(text)
+            if run.durations:
+                res['slowest'] += go_durations(text)
         if rc != c.get('expect_exit', 0):
             res.update(status='FAIL', reason='%s exited %s' % (label, rc))
             break
@@ -472,6 +511,46 @@ def tail(path, n=25):
         return ''
 
 
+def schedule(run, todo, partial):
+    """Run the items on run.jobs workers and yield each result as it ends. The longest items (by their limit, timeout_s)
+    start first, so that the longest one does not start last, and a worker never waits on a held mutex: it takes the next
+    item whose mutex is free (run_item still takes the mutex, so items that share one never overlap)."""
+    pending = sorted(todo, key=lambda i: -i['timeout_s'])            # stable: manifest order among equal limits
+    held, cond, done = set(), threading.Condition(), queue.Queue()
+
+    def worker():
+        while True:
+            with cond:
+                while True:
+                    item = next((i for i in pending if i.get('mutex') not in held), None)
+                    if item is not None or not pending:
+                        break
+                    cond.wait()
+                if item is None:
+                    return
+                pending.remove(item)
+                if item.get('mutex'):
+                    held.add(item['mutex'])
+            try:
+                r = run_item(run, item, partial.get(item['id']))
+            except BaseException as e:            # a runner error is the item's FAIL, never a lost item
+                r = {'id': item['id'], 'title': item.get('title', item['id']), 'status': 'FAIL', 'wall_s': 0.0, 'tests': 0,
+                     'skipped': 0, 'reason': 'the runner failed: %r' % e, 'log': None, 'commands': len(item['commands'])}
+            finally:
+                with cond:
+                    held.discard(item.get('mutex'))
+                    cond.notify_all()
+            done.put(r)
+
+    workers = [threading.Thread(target=worker, daemon=True) for _ in range(max(1, run.jobs))]
+    for w in workers:
+        w.start()
+    for _ in todo:
+        yield done.get()
+    for w in workers:
+        w.join()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], allow_abbrev=False)
     ap.add_argument('--manifest', default=os.path.join(HERE, 'manifest.json'))
@@ -480,6 +559,8 @@ def main(argv=None):
     ap.add_argument('--jobs', type=int)
     ap.add_argument('--out')
     ap.add_argument('--list', action='store_true')
+    ap.add_argument('--durations', type=int, default=0, metavar='N',
+                    help='also list the N slowest tests of the run (unittest --durations, Python 3.12+; go test -json)')
     ap.add_argument('--repo', help='check another checkout with this manifest (default: the checkout this file is in)')
     a = ap.parse_args(argv)
     # One umask for every item, whatever the caller's is: under a group-writable umask (002) temporary directories are
@@ -567,19 +648,16 @@ def main(argv=None):
     if os.listdir(out):
         print('refused: the output directory %s is not empty' % out)
         return 2
-    run = Run(out, a.jobs or man.get('jobs', 4))
+    run = Run(out, a.jobs or man.get('jobs', 4), max(0, a.durations))
     signal.signal(signal.SIGTERM, run.stop)
     signal.signal(signal.SIGINT, run.stop)
     todo = [i for i in items if i['id'] not in excluded and i['id'] not in whole]
     started, t0 = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), time.monotonic()
     print('odys check: %d item(s), %d worker(s), budget %d s, profile %s, logs in %s' % (len(todo), run.jobs, budget, a.profile, out), flush=True)
     results = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=run.jobs) as pool:
-        futs = {pool.submit(run_item, run, i, partial.get(i['id'])): i['id'] for i in todo}
-        for fut in concurrent.futures.as_completed(futs):
-            r = fut.result()
-            results[r['id']] = r
-            print('  %-8s %6.1f s  %s%s' % (r['status'], r['wall_s'], r['id'], ('  - ' + r['reason']) if r['reason'] else ''), flush=True)
+    for r in schedule(run, todo, partial):
+        results[r['id']] = r
+        print('  %-8s %6.1f s  %s%s' % (r['status'], r['wall_s'], r['id'], ('  - ' + r['reason']) if r['reason'] else ''), flush=True)
     total = round(time.monotonic() - t0, 1)
     rows = [results[i['id']] for i in todo]
     store = None                              # the lab store is not an item: it is a condition of the whole run
@@ -627,6 +705,14 @@ def main(argv=None):
              (', and %d declared that no item runs' % len(not_run) if not_run else ''),
              '' if store is None else '; lab store not written to' if not touched else '; LAB STORE CHANGED',
              sum(r['tests'] for r in rows), total, budget, sum(r['wall_s'] for r in rows)))
+    slowest = None
+    if run.durations:
+        slowest = sorted(([secs, r['id'], tid] for r in rows for secs, tid in r.get('slowest') or []), key=lambda x: -x[0])[:run.durations]
+        for r in rows:
+            r.pop('slowest', None)
+        print('\nthe %d slowest tests of the run:' % len(slowest))
+        for secs, item_id, tid in slowest:
+            print('  %8.2f s  %-22s %s' % (secs, item_id, tid))
     for r in rows:
         if r['status'] in ('FAIL', 'TIMEOUT') and r['log']:
             print('\n---- %s (%s): last lines of %s\n%s' % (r['id'], r['status'], r['log'], tail(r['log'])))
@@ -640,6 +726,8 @@ def main(argv=None):
            'stopped': run.stopping.is_set()}
     if unav is not None:
         rep['unavailable'] = unav
+    if slowest is not None:
+        rep['slowest_tests'] = [{'seconds': x[0], 'item': x[1], 'test': x[2]} for x in slowest]
     with open(os.path.join(out, 'ODYS-CHECK.json'), 'w') as f:
         json.dump(rep, f, indent=1, sort_keys=True)
         f.write('\n')

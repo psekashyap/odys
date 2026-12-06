@@ -93,6 +93,9 @@ func (v def032SequenceVerifier) Verify(context.Context, PreparedDeployment) erro
 }
 
 func TestDEF032TrafficStartsOnlyAfterCompletePreTrafficReadiness(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: generates and deploys a world for each deploy-sequence case")
+	}
 	healthy := []string{
 		"prepare",
 		"ready:baseline", "semantic",

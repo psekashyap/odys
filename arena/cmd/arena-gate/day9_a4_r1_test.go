@@ -28,7 +28,7 @@ import (
 func r1Archived(t *testing.T, store *episodestore.LocalStore, datasetDir, id string,
 	required []episodeharness.Plane, env func(*harnesstest.Environment)) dataset.Manifest {
 	t.Helper()
-	clock := harnesstest.NewScaledClock(250)
+	clock := harnesstest.SteppedClockFor(t)
 	journal, err := controlstate.NewFSStore(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)

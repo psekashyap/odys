@@ -74,6 +74,47 @@ class Runner(unittest.TestCase):
         self.assertEqual(len(spans), 3)
         self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), spans)
 
+    def spans(self, items, *args):
+        log = os.path.join(self.d, 'named-spans.txt')
+        body = 'import sys, time\nt = time.time(); time.sleep(0.4)\nopen(sys.argv[1], "a").write("%s %f %f\\n" % (sys.argv[2], t, time.time()))\n'
+        with open(os.path.join(self.repo, 'named.py'), 'w') as f:
+            f.write(body)
+        rc, out, rep = self.run_check([dict(self.item(n, {'run': [sys.executable, 'named.py', log, n]}), **kw) for n, kw in items], *args)
+        self.assertEqual(rc, 0, out)
+        with open(log) as f:
+            return {line.split()[0]: tuple(float(x) for x in line.split()[1:]) for line in f}
+
+    def test_a_held_mutex_never_idles_a_worker(self):
+        # two workers: the second mutex item waits, and the free worker takes the item without a mutex meanwhile
+        s = self.spans([('m1', {'mutex': 'shared'}), ('m2', {'mutex': 'shared'}), ('free', {})])
+        self.assertLessEqual(s['m1'][1], s['m2'][0], s)
+        self.assertLess(s['free'][0], s['m1'][1], 'the item without a mutex ran beside the first mutex item: %s' % s)
+
+    def test_the_item_with_the_longest_limit_starts_first(self):
+        s = self.spans([('short', {'timeout_s': 30}), ('long', {'timeout_s': 60})], '--jobs', '1')
+        self.assertLessEqual(s['long'][1], s['short'][0], s)
+
+    def test_a_check_run_never_skips_a_test_marked_slow(self):
+        with open(os.path.join(self.repo, 'marked.py'), 'w') as f:
+            f.write('import sys, unittest\nsys.path.insert(0, %r)\nfrom slow import slow\nclass T(unittest.TestCase):\n'
+                    '    @slow("waits on a real lock")\n    def test_slow(self):\n        pass\nunittest.main()\n' % HERE)
+        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(self.repo, 'marked.py')], capture_output=True, text=True,
+                           env=dict(self.env, ODYS_SKIP_SLOW='1'))
+        self.assertIn('OK (skipped=1)', p.stderr, 'a quick local loop skips it')
+        rc, out, rep = self.run_check([self.item('a', 'marked.py')], env=dict(self.env, ODYS_SKIP_SLOW='1'))
+        self.assertEqual((rc, rep['items'][0]['tests'], rep['items'][0]['skipped']), (0, 1, 0), out)
+
+    def test_durations_lists_the_slowest_tests_by_their_declared_id(self):
+        with open(os.path.join(self.repo, 'timed.py'), 'w') as f:
+            f.write('import time, unittest\nclass T(unittest.TestCase):\n    def test_slow(self):\n        time.sleep(0.3)\n'
+                    '    def test_quick(self):\n        pass\nunittest.main()\n')
+        rc, out, rep = self.run_check([self.item('a', 'timed.py')], '--durations', '5')
+        self.assertEqual((rc, rep['items'][0]['tests']), (0, 2), out)
+        if sys.version_info >= (3, 12):           # unittest --durations is Python 3.12 and later
+            self.assertEqual(rep['slowest_tests'][0]['test'], 'timed.T.test_slow', out)
+            self.assertGreaterEqual(rep['slowest_tests'][0]['seconds'], 0.3)
+            self.assertIn('timed.T.test_slow', out)
+
     def test_an_item_pins_the_environment_its_result_depends_on(self):
         with open(os.path.join(self.repo, 'env.py'), 'w') as f:
             f.write('import os, sys\nsys.exit(0 if (os.environ.get("ODYS_T_SET"), os.environ.get("ODYS_T_UNSET")) == ("yes", None) else 1)\n')
@@ -494,7 +535,7 @@ class Unavailable(unittest.TestCase):
     def test_declared_go_tests_are_skipped_by_an_exact_pattern_and_never_more(self):
         rc, out, rep, argvs = self.go_item({'a:TestLab': 'needs the sealed lab pack', 'b:TestLab': 'needs the sealed lab pack'})
         self.assertEqual((rc, self.status(rep), rep['items'][0]['tests'], rep['items'][0]['skipped']), (0, {'mc': 'PASS'}, 2, 0), out)
-        self.assertEqual(argvs[-1], ['test', '-count=1', '-json', '-skip', '^(TestLab)$', './a', './b'])
+        self.assertEqual(argvs[-1], ['test', '-count=1', '-json', '-p=%d' % (os.cpu_count() or 1), '-skip', '^(TestLab)$', './a', './b'])
         self.assertIn('-list', argvs[0])
         rc, out, rep, argvs = self.go_item({'a:TestLab': 'needs the sealed lab pack'})
         self.assertEqual((rc, self.status(rep)), (1, {'mc': 'FAIL'}), 'the same name in package b would be removed too')

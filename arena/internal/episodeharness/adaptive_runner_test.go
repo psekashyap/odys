@@ -108,17 +108,12 @@ func TestAdaptiveBaselineTimeoutFailsClosed(t *testing.T) {
 // its effect criterion held for the consecutive checks after minimum
 // evidence (before the planned TTL), and its recovery closes after the
 // consecutive clean checks, before the recovery hard timeout; all instants
-// and reasons are recorded.
-// adaptiveScale slows the virtual clock for the one adaptive test that
-// asserts phase durations. awaitCriterion closes a phase at the instant it
-// wakes; a real scheduler overshoot at the final deadline wake is multiplied
-// by the scale (61 ms real = 15 s virtual at x250), so recovery read as
-// 1m15s outside [20s, 1m0s] under full-suite load (D9-004). x50 keeps the same
-// virtual schedule with 5x the real-time tolerance.
-const adaptiveScale = 50
+// and reasons are recorded. The rig's stepped clock wakes awaitCriterion at
+// exactly its planned instants, so no scheduler overshoot can stretch a
+// phase duration (D9-004, seen on the scaled clock under full-suite load).
 
 func TestAdaptiveFaultEffectAndRecoveryCloseOnTheirCriteria(t *testing.T) {
-	r := newRigAtScale(t, adaptiveScale, f2)
+	r := newSteppedRig(t, f2)
 	sc := e2(t, f2)
 	res, err := r.run(sc, "ep-adaptive-e2")
 	archived(t, r, sc, res, err)

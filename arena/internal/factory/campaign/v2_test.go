@@ -306,6 +306,9 @@ func pilotPreview(t *testing.T) []*FreezeV2 {
 }
 
 func TestV2SelectionReproducesByteForByte(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: selects three campaign generations twice each, generating every candidate world")
+	}
 	s := loadBounded(t)
 	pilot := pilotPreview(t)
 	for _, g := range []int64{1, 5, 8} {
