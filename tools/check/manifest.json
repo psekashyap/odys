@@ -195,7 +195,7 @@
   },
   {
    "id": "models-contract",
-   "title": "M1-M4 scoring contract in the pinned model runtime: features, catalogue, binding, parity gate, refusals; the hash-verified artifact install (odys setup --models PATH)",
+   "title": "M1-M4 scoring contract in the pinned model runtime: features, catalogue, binding, parity gate, refusals; the hash-verified artifact install (odys setup --models PATH) and the release-asset download (data-v1: models into the model root, the dataset into its own root), refused on any size, sha256 or SHA256SUMS difference and while the release is not downloadable (no network: a local server and a fake gh); evaluator truth kept away from the Brain and the scorers",
    "timeout_s": 200,
    "python": "models-venv",
    "requires": [{"git_ref": "origin/odys/release-candidate-5s", "why": "two catalogue tests compare with the Go source of that branch and skip without it"}],
@@ -206,6 +206,8 @@
     {"unittest": "apps/odys-models/tests/test_odys_models_projector.py"},
     {"unittest": "apps/odys-models/tests/test_odys_models_rejections.py"},
     {"unittest": "apps/odys-models/tests/test_model_install.py"},
+    {"unittest": "apps/odys-models/tests/test_release_download.py"},
+    {"unittest": "apps/odys-models/tests/test_truth_isolation.py"},
     {"unittest": "apps/odys-models/tests/test_model_windows.py"},
     {"unittest": "apps/odys-models/tests/test_formula_isolation.py"},
     {"unittest": "apps/odys-demo/test_odys_setup_models.py"}
@@ -257,7 +259,7 @@
    "title": "The wired formula-stream (M5) scorer over the custody CSV reproduces the digest of the reviewed code path (not parity)",
    "timeout_s": 180,
    "python": "models-venv",
-   "requires": [{"path": "~/odys-research-assets/extracted/DAY9-ML-RICH-V1-v0077-20261107T1950Z/dataset/DAY9-ML-RICH-FEATURES.csv", "why": "the custody features CSV, which is outside the repository"}],
+   "requires": [{"model_artifact": "apps/odys-models/parity/inputs/DAY9-ML-RICH-FEATURES.csv", "why": "the custody features CSV, which the models release asset installs into the model root (odys setup --models)"}, {"model_artifact": "docs/odys-integration/m5-export/acceptance/M5-PARITY-INVESTIGATION.json", "why": "the recorded digest of the two agreeing code paths, which the models release asset does not carry"}],
    "commands": [
     {"run": ["{python}", "-I", "-B", "apps/odys-models/formula_parity.py", "agreement"]}
    ]

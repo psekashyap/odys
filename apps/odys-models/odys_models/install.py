@@ -35,6 +35,7 @@ else:
     from . import common
 
 SCHEMA = 'odys.models.artifact-manifest.v1'
+DATASET_SCHEMA = 'odys.dataset.artifact-manifest.v1'      # apps/odys-models/dataset-artifacts.json: the same shape
 MANIFEST = os.path.join(common.APP_DIR, 'model-artifacts.json')
 PROTECTED_PATHS = os.path.join(common.REPO, 'apps', 'odys-demo')     # protected_paths.py: where no ODYS tool writes
 INVENTORY_REL = 'research/manifests/SIX-STREAM-INVENTORY.json'
@@ -60,8 +61,8 @@ def load_manifest(path=None):
     except (OSError, ValueError) as e:
         raise Refused('the artifact manifest %s cannot be read (%s)' % (path, type(e).__name__)) from None
     files = m.get('files') if isinstance(m, dict) else None
-    if not isinstance(files, dict) or m.get('schema') != SCHEMA:
-        raise Refused('%s is not an %s manifest' % (path, SCHEMA))
+    if not isinstance(files, dict) or m.get('schema') not in (SCHEMA, DATASET_SCHEMA):
+        raise Refused('%s is not an %s or %s manifest' % (path, SCHEMA, DATASET_SCHEMA))
     for rel, sha in files.items():
         if not _safe_rel(rel) or not (isinstance(sha, str) and len(sha) == 64 and all(c in '0123456789abcdef' for c in sha)):
             raise Refused('manifest entry %r: not a relative path with a sha256' % (rel,))
@@ -87,11 +88,12 @@ def check_tree(source, files):
     return problems
 
 
-def status(dest=None, manifest=None):
-    """The installed state: {'model_root', 'files', 'ok', 'missing', 'mismatched', 'ready'}."""
+def status(dest=None, manifest=None, files=None):
+    """The installed state: {'model_root', 'files', 'ok', 'missing', 'mismatched', 'ready'}. `files` ({path: sha256})
+    stands in for the manifest when given."""
     dest = dest or common.MODEL_ROOT
     try:
-        files = load_manifest(manifest)
+        files = load_manifest(manifest) if files is None else files
     except Refused as e:
         return {'model_root': dest, 'files': 0, 'ok': 0, 'missing': [], 'mismatched': [], 'ready': False, 'refused': str(e)}
     problems = check_tree(dest, files)
@@ -126,16 +128,21 @@ def _links_inside(dest, rels):
     return sorted(set(bad))
 
 
-def install(source, dest=None, manifest=None, log=print):
+def install(source, dest=None, manifest=None, log=print, extra=None, files=None):
     """Copy every manifest file from `source` into the model root `dest`, all or nothing. Returns the report; raises
     Refused (nothing written) or the OSError of a failed copy (nothing changed: the staging directory is removed).
 
     Every file to replace is first copied into a staging directory under the model root and re-hashed there; only when
     all of them are staged are they moved into place, one rename each on the same filesystem. A refusal or a failed copy
-    therefore changes nothing that is installed."""
+    therefore changes nothing that is installed.
+
+    `extra` ({path: sha256}) adds files the manifest does not list (release.py: the archive extras, each checked there);
+    `files` replaces the manifest (release.py: the dataset, whose hashes are its archive's SHA256SUMS)."""
     dest = os.path.abspath(os.path.expanduser(dest or common.MODEL_ROOT))
     source = os.path.abspath(os.path.expanduser(source))
-    files = load_manifest(manifest)
+    files = load_manifest(manifest) if files is None else dict(files)
+    listed = dict(files)
+    files.update(extra or {})
     if not files:
         raise Refused('the committed manifest %s lists no artifact yet: produce it on the host that holds the artifacts '
                       '(`install.py manifest --from <tree>`) and commit it' % os.path.relpath(manifest or MANIFEST, common.REPO))
@@ -171,7 +178,7 @@ def install(source, dest=None, manifest=None, log=print):
             os.replace(os.path.join(stage, '%06d' % i), target)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
-    after = status(dest, manifest)
+    after = status(dest, manifest, listed)
     return {'model_root': dest, 'files': len(files), 'copied': len(todo), 'already_installed': len(files) - len(todo),
             'ready': after['ready']}
 
@@ -217,12 +224,20 @@ def build_manifest(source):
 
 
 def write_manifest(source, out=None):
+    """Rewrite the file hashes; the release entry of an existing manifest (release.py: the asset and its hashes, which
+    the owner's packaging run fills) is kept as it is."""
     files = build_manifest(source)
+    try:
+        release = common.read_json(out or MANIFEST).get('release')
+    except (OSError, ValueError, AttributeError):
+        release = None
     doc = {'schema': SCHEMA,
            'statement': ('Content hashes of the model artifacts the model runtime reads, by repository path. Data hashes only: '
                          'no artifact is in the repository. `odys setup --models <path>` installs exactly these files into '
                          'the model root and refuses any that differ.'),
            'files': dict(sorted(files.items()))}
+    if isinstance(release, dict):
+        doc['release'] = release
     text = json.dumps(doc, indent=1, sort_keys=True) + '\n'
     with open(out or MANIFEST, 'w') as fh:
         fh.write(text)

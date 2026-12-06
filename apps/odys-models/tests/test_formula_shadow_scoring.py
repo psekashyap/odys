@@ -280,7 +280,7 @@ class Scoring(S.ChainBase):
         print('\nSEALED-5S %s' % json.dumps(report, sort_keys=True))
 
 
-    @unittest.skipUnless(os.path.isfile(S.PACKAGE), 'the approved reference archive is not at %s' % S.PACKAGE)
+    @unittest.skipUnless(os.path.isfile(S.PACKAGE), 'the pinned reference archive is not at %s' % S.PACKAGE)
     def test_the_shadow_check_re_hashes_the_package_and_checks_the_evidence(self):
         import contextlib
         import io

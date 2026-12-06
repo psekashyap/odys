@@ -5,9 +5,10 @@
       against the digest the two independent Linux paths of 2026-11-17 agreed on. Not golden parity; changes nothing.
       Exit 0 agreement, 1 disagreement, 2 could not run.
 
-  <models venv python> -I -B apps/odys-models/formula_parity.py reference --export DIR \
+  <models venv python> -I -B apps/odys-models/formula_parity.py reference [--export DIR] \
           --negative-control M5-D01=FILE --negative-control M5-D02=FILE [--csv FILE] [--out FILE]
-      Compare our scorer with a training-host reference export (its SHA256SUMS and every recorded fact checked against the
+      Compare our scorer with a training-host reference export (default: the one the models release asset installs,
+      <model root>/docs/odys-integration/m5-export/M5-REFERENCE-EXPORT; its SHA256SUMS and every recorded fact checked against the
       installed artifacts) and write the M5 entries into this host's parity record (default: GOLDEN-PARITY.json under the
       model root), beside the M1-M4 entries parity.py writes. A negative control is the row file of a deliberately perturbed
       model (acceptance/path2_reference.py with its perturbation argument); it must cover the same rows with the same
@@ -62,9 +63,9 @@ def shadow_check(package=None):
     problems = []
     if package:
         got = common.sha256_file(package)
-        print('reference package sha256 %s: %s' % (got, 'the approved package' if got == parity.M5_SC_PACKAGE_SHA256 else 'NOT the approved package'))
+        print('reference package sha256 %s: %s' % (got, 'the pinned package' if got == parity.M5_SC_PACKAGE_SHA256 else 'NOT the pinned package'))
         if got != parity.M5_SC_PACKAGE_SHA256:
-            problems.append('the reference package is not the approved one')
+            problems.append('the reference package is not the pinned one')
     docs, why = parity.m5_sc_evidence()
     if why:
         problems.append(why)
@@ -90,7 +91,7 @@ def main(argv=None):
     a1.add_argument('--csv', default=parity.DEFAULT_CSV)
     a1.add_argument('--out')
     a2 = sub.add_parser('reference', allow_abbrev=False)
-    a2.add_argument('--export', required=True)
+    a2.add_argument('--export', default=parity.M5_REFERENCE_EXPORT)
     a2.add_argument('--negative-control', action='append', default=[])
     a2.add_argument('--csv', default=parity.DEFAULT_CSV)
     a2.add_argument('--out', help='the parity record to write the M5 entries into (default %s)' % common.PARITY_FILE)

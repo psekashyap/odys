@@ -9,7 +9,16 @@ dependencies are fetched. Setup prepares only what that needs:
   3. with --models, the pinned model runtime: a Python 3.12 venv from apps/odys-models/runtime-requirements.txt; with
      --models PATH also the model artifacts: every file apps/odys-models/model-artifacts.json lists is copied from PATH
      into the model root (~/.odys/models or $ODYS_MODEL_ROOT, outside every checkout) only when all of them hash to the
-     committed values; any difference refuses the install and nothing is copied.
+     committed values; any difference refuses the install and nothing is copied. PATH is a directory laid out like the
+     research tree, or a local copy of the models release asset (checked like a download, below);
+  4. with --models and no PATH, the release assets of the draft-or-public release data-v1 ($ODYS_RELEASE_URL, default
+     https://github.com/psekashyap/odys/releases/download/data-v1; tag, status and values in
+     apps/odys-models/release-assets.json and dataset-artifacts.json). With a gh that holds a login, each asset is fetched
+     by id through the GitHub API (which also reaches a draft); otherwise, or when that fails, by plain HTTPS. Each is
+     checked against its committed size and sha256 and against the release's SHA256SUMS before it is extracted
+     (apps/odys-models/odys_models/release.py). The model bundle goes into the model root; the dataset, which holds
+     evaluator truth, into its own root (~/.odys/datasets/day9-v1 or $ODYS_DATASET_ROOT), never inside the model root.
+     A release whose status is not downloadable is reported as not downloaded, not as a failure. docs/DATASET.md.
 
 It never writes into a Factory store, recorded outputs or sealed evidence, never touches kind or a cluster, and never creates a record or a key; only --build touches Docker (the offline runtime image build). --check only reports. --offline installs from the local npm cache and Go
 module cache only (npm --offline, GOPROXY=off).
@@ -330,23 +339,90 @@ def model_artifacts_state():
             'model_root': common.MODEL_ROOT, 'problem': problem}
 
 
+def _release():
+    """The release-asset module of the model runtime package (stdlib only)."""
+    _models()
+    from odys_models import release
+    return release
+
+
 def install_model_artifacts(path, log=print):
-    """`odys setup --models PATH`: copy the artifacts from PATH into the model root, each verified against the committed
-    manifest; refuse on any mismatch. Then say what golden parity still needs on this host."""
+    """`odys setup --models PATH`: install the artifacts from PATH into the model root and refuse on any mismatch. PATH is a
+    directory laid out like the research tree (each file checked against model-artifacts.json) or a local copy of the
+    models release asset (checked against the committed size and sha256 in release-assets.json, then extracted). Then say
+    what golden parity still needs on this host."""
     install, common = _models()
+    p = os.path.expanduser(path)
     try:
-        r = install.install(path, log=log)
+        if os.path.isfile(p):
+            r = _release().install_models_archive(p, common.MODEL_ROOT, log=log)
+        else:
+            release = _release()
+            release.check_roots(common.MODEL_ROOT, release.configured_dataset_root())
+            r = install.install(path, log=log)
     except install.Refused as e:
         log('  model artifacts: REFUSED: %s' % e)
         return False
+    except OSError as e:                                # a failed copy: reported, never a traceback
+        log('  model artifacts: REFUSED: the install failed (%s: %s): nothing was installed' % (type(e).__name__, e))
+        return False
+    return _installed_models(r, log)
+
+
+def download_release(log=print):
+    """`odys setup --models`: the model bundle into the model root and the dataset into its own root
+    (~/.odys/datasets/day9-v1 or $ODYS_DATASET_ROOT), each verified against its committed size and sha256 and the
+    release's SHA256SUMS before use. False when an asset fails its download or a check; one asset failing does not skip
+    the other. A release whose status is not downloadable is reported as not downloaded and is not a failure."""
+    install, common = _models()
+    release = _release()
+    try:
+        url = release.release_url()
+        log('  release assets from %s' % url)
+        rel = release.Release(log=log)
+    except release.Unpublished as e:                    # expected until the owner publishes: not a failure
+        for what in ('model bundle', 'dataset'):
+            log('  %s: not downloaded (%s)' % (what, e))
+        return True
+    except install.Refused as e:
+        for what in ('model bundle', 'dataset'):
+            log('  %s: REFUSED: %s' % (what, e))
+        return False
+    ok = True
+    try:
+        if os.path.realpath(common.MODEL_ROOT) == os.path.realpath(REPO):
+            log('  model bundle: not downloaded (the model root is this checkout, which holds the research tree; nothing '
+                'is written into a checkout)')
+        else:
+            ok = _installed_models(rel.models(common.MODEL_ROOT), log)
+    except release.Unpublished as e:
+        log('  model bundle: not downloaded (%s)' % e)
+    except install.Refused as e:
+        log('  model bundle: REFUSED: %s' % e)
+        ok = False
+    try:
+        r = rel.dataset(release.dataset_root(), common.MODEL_ROOT)
+        log('  dataset: %d of %d files installed into %s (%d already there, all hash-verified; evaluator truth, never read '
+            'by the Brain or the scorers)' % (r['copied'], r['files'], r['model_root'], r['already_installed']))
+        ok = r['ready'] and ok
+    except release.Unpublished as e:
+        log('  dataset: not downloaded (%s)' % e)
+    except install.Refused as e:
+        log('  dataset: REFUSED: %s' % e)
+        ok = False
+    return ok
+
+
+def _installed_models(r, log):
+    _, common = _models()
     log('  model artifacts: %d of %d files installed into %s (%d already there, all hash-verified)' % (
         r['copied'], r['files'], r['model_root'], r['already_installed']))
     if not os.path.isfile(common.PARITY_FILE):
         py = os.path.expanduser(os.environ.get('ODYS_MODELS_PYTHON', '~/odys-venvs/models/bin/python'))
         log('  golden parity: not recorded on this host, so every stream abstains with GOLDEN_VECTOR_PARITY_UNVERIFIED. Record it '
-            'in this runtime: %s -I -B apps/odys-models/parity.py --features-csv <DAY9-ML-RICH-FEATURES.csv>, then for M5: '
-            '%s -I -B apps/odys-models/formula_parity.py reference --export <dir> --negative-control M5-D01=<file> '
-            '--negative-control M5-D02=<file>' % (py, py))
+            'in this runtime (the features CSV and the M5 reference export come from the model root): '
+            '%s -I -B apps/odys-models/parity.py, then for M5: %s -I -B apps/odys-models/formula_parity.py reference '
+            '--negative-control M5-D01=<file> --negative-control M5-D02=<file>' % (py, py))
     return r['ready']
 
 
@@ -409,8 +485,9 @@ def main(argv=None):
     ap.add_argument('--check', action='store_true', help='report only; install nothing')
     ap.add_argument('--offline', action='store_true', help='install from the local npm and Go module caches only')
     ap.add_argument('--models', nargs='?', const='', default=None, metavar='PATH',
-                    help='also create the pinned model runtime (Python 3.12 venv); with PATH also install the model artifacts '
-                         'from PATH, each verified against apps/odys-models/model-artifacts.json')
+                    help='also create the pinned model runtime (Python 3.12 venv) and download the model bundle and the dataset '
+                         'from the release ($ODYS_RELEASE_URL); with PATH install the model artifacts from PATH (a directory or '
+                         'the release asset) instead; everything is verified against the committed manifests')
     ap.add_argument('--build', action='store_true', help='also build the arena executables and the runtime image of this checkout')
     ap.add_argument('--json', action='store_true')
     a = ap.parse_args(argv)
@@ -424,6 +501,8 @@ def main(argv=None):
             ok = prepare_models(log) and ok
             if a.models:
                 ok = install_model_artifacts(a.models, log) and ok
+            else:
+                ok = download_release(log) and ok
         if a.build:
             ok = prepare_build(log) and ok
     ts = odys_status.tools()

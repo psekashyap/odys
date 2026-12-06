@@ -107,8 +107,14 @@ def catalogue_series():
 
 
 SERIES = catalogue_series()
-TRUTH_KEY = re.compile(r'fault|inject|truth|label|scenario|family|ground|verdict|phase|^arm$|anomal|target', re.I)
-SCAN_METHOD = 'odys-models.metric-plane-scan.v3'
+# truth-like keys and column names: fault and arm assignments, labels, phases, families, splits and partitions (the Day 9
+# dataset's label, episode-index and split files carry them; docs/DATASET.md)
+TRUTH_KEY = re.compile(r'fault|inject|truth|label|scenario|family|ground|verdict|phase|^arm$|anomal|target|split|partition', re.I)
+SCAN_METHOD = 'odys-models.metric-plane-scan.v4'
+NESTED_PLANES = ('completeness', 'logs', 'traces', 'kubernetes')
+# the one truth-like key name the BrainView schema itself emits in those planes (arena/internal/brainview PodStatus.phase:
+# the Kubernetes pod phase, Running or Pending), by its position (key path, list indices dropped)
+NESTED_ALLOWED = frozenset({('kubernetes', 'pods', 'phase')})
 WINDOW_NS = 15_000_000_000
 
 
@@ -123,12 +129,19 @@ class View:
             with open(path, 'rb') as fh:
                 raw = fh.read()
             self.sha256 = hashlib.sha256(raw).hexdigest()
-            doc = json.loads(raw)
+            try:
+                doc = json.loads(raw)
+            except ValueError:
+                doc = raw.decode('utf-8', 'replace')       # not JSON: scan() names what it carries, then it is refused
             del raw
         else:
             self.sha256 = hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
         self.path = path
         self.scan_problems = scan(doc)
+        if not (isinstance(doc, dict) and isinstance(doc.get('window'), dict) and 'start' in doc['window'] and 'end' in doc['window']):
+            # not a metric plane at all (a table, a labels or splits file): refused before anything reads it
+            raise common.TrustError('LEAKAGE_CHECK_FAILED', 'input %s is not an %s view: %s' % (
+                path, SCHEMA, '; '.join(self.scan_problems[:5])))
         self.episode_ref = episode_ref
         self.start_ns = common.parse_ts_ns(doc['window']['start'])
         self.end_ns = common.parse_ts_ns(doc['window']['end'])
@@ -339,10 +352,31 @@ def _median(cnt, n):
     return None
 
 
+def _nested_truth_keys(node, where, keys):
+    """Truth-like keys at any depth of a non-metric plane, except the schema's own (NESTED_ALLOWED)."""
+    out = []
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if TRUTH_KEY.search(str(k)) and keys + (k,) not in NESTED_ALLOWED:
+                out.append('%s: truth-like key %r' % (where, k))
+            out += _nested_truth_keys(v, '%s/%s' % (where, k), keys + (k,))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            out += _nested_truth_keys(v, '%s/%d' % (where, i), keys)
+    return out
+
+
 def scan(doc):
     """Problems that make a view unsafe or not a BrainView metric plane: unknown top-level keys, a non-catalogue
-    label key or label value (patterns and closed sets of LABEL_RULES), or a truth-like key anywhere in the metric plane."""
+    label key or label value (patterns and closed sets of LABEL_RULES), or a truth-like key anywhere in the metric plane or
+    at any depth of the completeness, logs, traces and kubernetes planes (but the pod phase the schema emits).
+    An input that is text, not JSON (a CSV table), is never a view; its header's truth-like column names are named."""
     p = []
+    if isinstance(doc, str):
+        head = doc.split('\n', 1)[0]
+        cols = [c.strip().strip('"') for c in re.split('[,\t;]', head)]
+        bad = [c for c in cols if TRUTH_KEY.search(c)]
+        return ['input is text, not a JSON view' + ('; truth-like columns %s' % bad[:8] if bad else '')]
     if not isinstance(doc, dict):
         return ['view is not a JSON object']
     if doc.get('schema_version') != SCHEMA:
@@ -367,6 +401,9 @@ def scan(doc):
             lo_ns = mf
     except (KeyError, TypeError, ValueError):
         p.append('window start/end missing or unparsable')
+    for plane in NESTED_PLANES:
+        if plane in doc:
+            p += _nested_truth_keys(doc[plane], '/' + plane, (plane,))
     for i, m in enumerate(doc.get('metrics') or []):
         name = m.get('name')
         keys = set(m) - {'name', 'samples'}
