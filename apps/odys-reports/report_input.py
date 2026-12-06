@@ -263,6 +263,8 @@ def build_bundle(item):
         b = json.loads(json.dumps(b))
         for x in (b.get('confidence') or {}).get('contributions') or []:
             x.pop('score_sha256', None)
+        if isinstance(b.get('authority'), dict):   # the levels and versions stay; the pinned file's hash is a pointer
+            b['authority'].pop('file_sha256', None)
     ew = (b or {}).get('evidence_window') or {}
     s = d.get('sequence') or {}
     evidence = [{'id': e['evidence_id'], 'kind': e['kind'], 'summary': e['summary']} for e in d.get('evidence') or []]

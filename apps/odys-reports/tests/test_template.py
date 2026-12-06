@@ -32,6 +32,13 @@ class Template(unittest.TestCase):
         for b in self.bundles:
             self.assertEqual(grounding.check(template.narrative(b), b), [], b['decision']['decision_id'])
 
+    def test_the_actions_section_states_the_action_basis_and_each_streams_earned_authority(self):
+        b = self.bundles[1]
+        tail = template.tail(b)
+        self.assertIn('- Action basis: RULE_EVIDENCE', tail)
+        self.assertIn('- Model authority: M1 (M1-RULES-V2-SC-CORE-N2R) at ADVISE', tail)
+        self.assertIn('- Models counted in the confidence: 0', tail)
+
     def test_the_report_is_the_narrative_then_the_sections_only_the_template_writes(self):
         for b in self.bundles:
             text = template.render(b)

@@ -139,6 +139,16 @@ def _actions(b):
         lines.append('- The decision named no candidate action.')
     for g in (b.get('explanation_bundle') or {}).get('gates') or []:
         lines.append('- Gate %s: %s; %s%s.' % (text(g.get('gate')), text(g.get('result')), text(g.get('reason'), True), cite(g.get('evidence_ids'))))
+    eb = b.get('explanation_bundle') or {}
+    ab = eb.get('action_basis') or {}
+    if ab.get('basis'):
+        lines.append('- Action basis: %s%s.' % (text(ab['basis']), ('; ' + text(ab['reason'], True)) if ab.get('reason') else ''))
+    for st in (eb.get('authority') or {}).get('streams') or []:
+        lines.append('- Model authority: %s (%s) at %s; models never trigger a HIGH action.' % (
+            text(st.get('stream')), text(st.get('model_version')), text(st.get('level'))))
+    mh = eb.get('model_health') or {}
+    if 'counted' in mh:
+        lines.append('- Models counted in the confidence: %s.' % num(mh.get('counted')))
     pol = b['decision'].get('policy') or {}
     if pol.get('result'):
         lines.append('- The Brain\'s policy check: %s%s.' % (text(pol['result']), ('; ' + text('; '.join(pol.get('reasons') or []), True)) if pol.get('reasons') else ''))

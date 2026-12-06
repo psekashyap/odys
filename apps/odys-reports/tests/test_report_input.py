@@ -272,6 +272,11 @@ class Bundle(unittest.TestCase):
         for word in ('sha256', 'json_pointer', 'source_git_sha', '/metrics/', self.d, 'idempotency_key', 'ledger', 'brainview'):
             self.assertNotIn(word, text)
 
+    def test_the_earned_authority_levels_stay_without_the_pinned_file_hash(self):
+        auth = self.b['explanation_bundle']['authority']
+        self.assertEqual(auth['streams'], [{'level': 'ADVISE', 'model_version': 'M1-RULES-V2-SC-CORE-N2R', 'stream': 'M1'}])
+        self.assertNotIn('file_sha256', auth)
+
     def test_numbers_are_rounded_once_by_odys_to_three_decimals(self):
         self.assertEqual(ri.rounded({'a': 0.7333333333, 'b': [1.0005, 2], 'c': True}), {'a': 0.733, 'b': [1.0, 2], 'c': True})
 
