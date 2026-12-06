@@ -1472,7 +1472,7 @@ export interface components {
             };
             v2: null | components["schemas"]["FactoryPostSealV2"];
         };
-        /** @description the accepted LEAK-VERDICT-V2 verdict (docs/odys-integration/LEAK-VERDICT-V2-PREREGISTRATION.md) */
+        /** @description the accepted LEAK-VERDICT-V2 verdict (docs/EVALUATION.md) */
         FactoryPostSealV2: {
             /** @constant */
             schema: "odys.post-seal-leakage.v2";

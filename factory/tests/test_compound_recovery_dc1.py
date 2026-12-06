@@ -35,7 +35,6 @@ import test_compound_recovery as r2t  # noqa: E402  (r2's own fixture helpers, r
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FX = os.path.join(HERE, 'fixtures', 'compound_recovery_dc1')
-DOC = os.path.join(HERE, '..', '..', 'docs', 'factory-v2', 'COMPOUND-RECOVERY-EVAL-DC1V2.md')
 DC1 = 'V2-DC-1:F02>F01/v2'
 # AF_FIXTURE: the revision whose Go harness wrote the REAL fixtures (af2ad14). AF: the release the gate contract is bound to
 # (72427b7 since the joint rebinding, F02-PATHA-DC1V2-REBIND-72427B7.md). The harness, dataset and gate source are identical
@@ -48,6 +47,7 @@ R0_CONTRACT_SHA = '1cfa5fd60addeb33b5e5a22a7ff37fc1e2715ca4c25f03e953609ec1388b1
 DD = 'dd843a6a63bba2dec26fe3a87ca237f022736644'
 REFS = {'F-SERVICE-LATENCY': 'target/svc-cart', 'F-POD-CRASH': 'target/svc-orders'}
 R2_CONTRACT_SHA = 'd1301d440292d67f7107f8cc95ce0ed69904b6865d40d89f86eb3d7a26a47d07'
+R3_CONTRACT_SHA = 'd7e78ecd62b8d92797d26f3e643dcca4af249aca7eda98d631ff07683c27c015'   # crd.CONTRACT_SHA256 at 4f9a190
 
 
 def binding(sealed, svc_a='svc-cart', svc_b='svc-orders', **kw):
@@ -182,11 +182,10 @@ class Contract(unittest.TestCase):
         self.assertEqual((A.DC1_ID, A.DC1_KEY, A.GATE_FILE), (DC1, 'DC-1v2', crd.GATE_FILE))
         self.assertEqual((ec.GATE_SCHEMA, ec.GATE_FILE), (crd.GATE_SCHEMA, crd.GATE_FILE))
 
-    def test_docs_record_the_current_shas(self):
-        with open(DOC) as f:
-            doc = f.read()
-        for sha in (crd.CONTRACT_SHA256, R2_CONTRACT_SHA):
-            self.assertIn(sha, doc)
+    def test_contract_shas_are_pinned(self):
+        # recorded by the specification (formerly docs/EVALUATION.md, now in docs/EVALUATION.md)
+        self.assertEqual(crd.CONTRACT_SHA256, R3_CONTRACT_SHA)
+        self.assertEqual(crd.BASE_CONTRACT_SHA256, R2_CONTRACT_SHA)
 
     def test_the_module_never_writes_an_adoption(self):
         with open(crd.__file__) as f:

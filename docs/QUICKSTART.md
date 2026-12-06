@@ -3,13 +3,13 @@
 This page installs ODYS on a Linux workstation and starts Mission Control on the synthetic demonstration records. It
 needs no Kubernetes cluster, no cloud account, no keys and no private data. The commands of the demonstration were
 run as written in a fresh clone with an empty home directory. The local Kubernetes cluster has its own page,
-[LOCAL.md](LOCAL.md).
+[QUICKSTART.md](QUICKSTART.md).
 
 ## Requirements
 
 | Tool | Version | Used for |
 |---|---|---|
-| Linux, x86_64 | tested on Ubuntu 24.04 | everything. macOS is not verified ([LOCAL.md](LOCAL.md#installing-the-prerequisites)); Windows is not supported |
+| Linux, x86_64 | tested on Ubuntu 24.04 | everything. macOS is not verified ([QUICKSTART.md](QUICKSTART.md#installing-the-prerequisites)); Windows is not supported |
 | `python3` | 3.12 | the `odys` tools (standard library only) |
 | `git` | 2.38 or newer | the checkout and its integrity checks |
 | `bash`, `flock` (util-linux), `curl`, GNU coreutils | any current | the entry point and the demo launcher |
@@ -17,7 +17,7 @@ run as written in a fresh clone with an empty home directory. The local Kubernet
 | `node` and `npm` | Node 22.12.0 or newer | the Mission Control web build |
 
 `go`, `node` and `npm` must be on `PATH`. Docker, kind and kubectl are needed only for the local cluster
-([LOCAL.md](LOCAL.md)) or a Factory lab. `zstd` is needed only by replays of 5-second telemetry and by the test
+([QUICKSTART.md](QUICKSTART.md)) or a Factory lab. `zstd` is needed only by replays of 5-second telemetry and by the test
 suite. `./odys setup --check` lists all of them, marks the optional ones and says how to install what is
 missing. The first `./odys setup` downloads packages from the npm registry and Go modules from the Go module proxy.
 
@@ -73,7 +73,7 @@ Every response carries one data-state label, and the interface never upgrades it
 ./odys doctor --offline           # the status sheet: pins of this checkout, tools found, no lab here
 ./odys scenarios                  # the 14 fault scenarios
 ./odys check --profile export     # the public test profile (see docs/DEVELOPMENT.md); 20 to 40 minutes
-./odys status                     # build, policy, clusters and what `odys run` would refuse on; read-only (docs/LOCAL.md)
+./odys status                     # build, policy, clusters and what `odys run` would refuse on; read-only (docs/QUICKSTART.md)
 ./odys run --all --plan-only      # after `./odys up`: plan the 14 scenarios on the local cluster, start nothing
 ```
 
@@ -120,7 +120,7 @@ can be executed yet; [SCENARIOS.md](SCENARIOS.md) has the status and the remedia
 
 ## Next
 
-- [Local environment](LOCAL.md): a disposable kind cluster on your workstation.
+- [Local environment](QUICKSTART.md): a disposable kind cluster on your workstation.
 - [Scenarios](SCENARIOS.md): the 14 fault scenarios and what can be done with each.
 - [Architecture](ARCHITECTURE.md): how the parts fit together.
 - [Safety and governance](SAFETY.md): what ODYS may and may not do.

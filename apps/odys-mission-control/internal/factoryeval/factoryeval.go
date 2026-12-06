@@ -55,8 +55,8 @@ const (
 )
 
 // PostSealV2Schema is the separately versioned post-seal leakage verdict
-// (rule LEAK-VERDICT-V2, docs/odys-integration/
-// LEAK-VERDICT-V2-PREREGISTRATION.md), written by lane D beside the
+// (rule LEAK-VERDICT-V2, factory/post_seal_leakage.py; docs/EVALUATION.md),
+// written by lane D beside the
 // sequence evaluation it is bound to (PostSealV2Member). It is accepted by
 // this exact schema and rule only.
 const (

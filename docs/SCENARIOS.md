@@ -19,7 +19,7 @@ matters. The ids are stable identifiers; `./odys scenarios` lists them.
 
 **0 of 14 are `RUNNABLE_AND_VERIFIED`: none has been run on a real cluster from this repository.** `./odys run
 <SCENARIO>|--all` hands every one of the 14 to the Factory's own runner on a cluster that `./odys up` created
-([LOCAL.md](LOCAL.md#odys-run)); there is no approval record, release binding, lift or opt-in to write first. In the
+([QUICKSTART.md](QUICKSTART.md#odys-run)); there is no approval record, release binding, lift or opt-in to write first. In the
 offline tests, with the episode runner and the cluster replaced, each scenario reaches the runner
 (`factory/tests/test_odys_spine.py`, `test_local_env.py`).
 
@@ -56,7 +56,7 @@ What exists for every scenario in the source, without having been run here: the 
 (`arena/internal/fault/actuator/`), world generation from a seed (`arena/internal/worldgen`), fault removal and
 cleanup by the executor, telemetry capture, evidence sealing and the evaluators. The seed of an episode is derived
 from the cluster identity and the scenario, so a new cluster generates different worlds than the lab did
-([LOCAL.md](LOCAL.md#seeds)). IC-1 and IC-2v2 draw their candidates from the larger `small-dense` regime, which needs
+([QUICKSTART.md](QUICKSTART.md#seeds)). IC-1 and IC-2v2 draw their candidates from the larger `small-dense` regime, which needs
 about 14 CPUs and 23 GiB.
 
 The one recorded 14-scenario campaign, on an earlier private release, launched 9 and completed 8 as valid experiments

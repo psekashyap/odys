@@ -122,7 +122,7 @@ restoration is different and always on: the executor removes the fault it inject
 
 `./odys run <SCENARIO>|--all` starts bounded Factory episodes on a cluster that `./odys up` created. There is no
 release authorization, lab scope, scenario budget, policy adoption, capacity record or per-scenario lift to write:
-running ODYS on a cluster it created is the consent ([LOCAL.md](LOCAL.md)). What protects the cluster and the host is
+running ODYS on a cluster it created is the consent ([QUICKSTART.md](QUICKSTART.md)). What protects the cluster and the host is
 checked by the Factory before every episode, and none of it can be satisfied by a record or a flag:
 
 - **The cluster.** Only `odys-local` and `odys-local-<2..8>`, with their own kubeconfig. Before any change the Factory

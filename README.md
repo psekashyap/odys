@@ -135,7 +135,7 @@ How far each command has been verified:
 | `./odys up`, `status`, `stop`, `down` | **no** | against a simulated Docker, kind and kubectl: creation, caps, ownership, several clusters, provider images, refusals, teardown |
 | `./odys run <S>\|--all` | **no** | through the real entry point, odys_local.py and the adapter to a real Factory child and its `run_family`, with the episode runner and cluster replaced (`factory/tests/test_odys_spine.py`, `test_local_env.py`) |
 
-[docs/LOCAL.md](docs/LOCAL.md) has the installation notes for Linux and macOS, the safety rules and the open
+[docs/QUICKSTART.md](docs/QUICKSTART.md) has the installation notes for Linux and macOS, the safety rules and the open
 verification steps.
 
 ### Seeds, and reproducing a world
@@ -148,7 +148,7 @@ A seed is derived from the cluster identity, the scenario and an index, before a
 on an outcome. Reservation and consumption are atomic under one lock; a consumed seed is never allocated again; a
 deliberate repeat is recorded as a reproduction, never as a new sample. This is the Factory's seed stream, reused
 unchanged. A plan that stops before anything was created releases its seed again.
-[docs/LOCAL.md](docs/LOCAL.md#seeds) describes the lifecycle.
+[docs/QUICKSTART.md](docs/QUICKSTART.md#seeds) describes the lifecycle.
 
 ## What works and what does not
 
@@ -162,13 +162,13 @@ unchanged. A plan that stops before anything was created releases its seed again
 | Governance: decision TTL, deduplication, token buckets, blast radius, cooldown, human approval | Verified | governance and connector tests |
 | Independent evaluation reads the truth only after decisions are sealed | Verified | evaluator tests on synthetic fixtures |
 | Mission Control: two origins, closed label set, the label `LIVE` never emitted | Verified | Mission Control Go tests |
-| Local cluster lifecycle: `./odys up`, `status`, `stop`, `down`, one to eight clusters | Implemented, not verified on a real runtime | tests on a simulated runtime, including interrupted and failed starts; [open steps](docs/LOCAL.md#verification-still-to-do) |
+| Local cluster lifecycle: `./odys up`, `status`, `stop`, `down`, one to eight clusters | Implemented, not verified on a real runtime | tests on a simulated runtime, including interrupted and failed starts; [open steps](docs/QUICKSTART.md#verification-still-to-do) |
 | Automatic seed allocation, explicit seeds, reservation, consumption, plan records | Implemented and tested; never exercised by a real run | 34 tests, including concurrent allocation across processes, killed processes and re-derivation of recorded seeds |
 | Running a fault scenario from this repository (`./odys run`) | Implemented, not verified on a real runtime | the 14 scenarios reach the Factory runner in tests with the runner and cluster replaced; [docs/SCENARIOS.md](docs/SCENARIOS.md) |
 | Live observation of a running episode | Experimental | implemented and offline-tested; no evaluated live run is reported |
 | Model scoring | Private | needs the frozen model artifacts, which are not published; the public code abstains with `UNAVAILABLE` |
 | Automatic application remediation | **Off; 0 of 14 scenarios verified** | [remediation capability](docs/SCENARIOS.md#remediation-capability) |
-| macOS | **Not verified.** The `odys` entry point and the local cluster commands avoid Linux-only tools; the demonstration has not been tried there | [docs/LOCAL.md](docs/LOCAL.md#installing-the-prerequisites) |
+| macOS | **Not verified.** The `odys` entry point and the local cluster commands avoid Linux-only tools; the demonstration has not been tried there | [docs/QUICKSTART.md](docs/QUICKSTART.md#installing-the-prerequisites) |
 | Windows, hosted Mission Control, lab worlds larger than about 25 services | Unsupported | |
 
 ## What is automated
@@ -298,7 +298,7 @@ Three levels of evidence are kept apart in this repository:
 - **Offline verification**: the tests above, with refusing stand-ins for the container runtime and the cluster. This
   is what `./odys check` and CI establish, and all that is claimed for the local cluster commands today.
 - **Live verification**: a real container runtime, cluster or lab. The local cluster lifecycle has not been run live
-  from this repository's current state ([LOCAL.md](docs/LOCAL.md#verification-still-to-do)).
+  from this repository's current state ([LOCAL.md](docs/QUICKSTART.md#verification-still-to-do)).
 - **Build identity**: `./odys setup` builds the executables of this checkout and records their content hashes in
   `BUILD-MANIFEST.json`; every episode verifies the installed executables against it.
 
@@ -320,7 +320,7 @@ World specifications are reproducible from their seed. Runtime telemetry is not 
 | Document | For |
 |---|---|
 | [docs/QUICKSTART.md](docs/QUICKSTART.md) | installation and the first demonstration |
-| [docs/LOCAL.md](docs/LOCAL.md) | the local Kubernetes environment: install, commands, safety rules, limits |
+| [docs/QUICKSTART.md](docs/QUICKSTART.md) | the local Kubernetes environment: install, commands, safety rules, limits |
 | [docs/SCENARIOS.md](docs/SCENARIOS.md) | the 14 scenarios: what can be executed, and the remediation capability of each |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | components, telemetry, models and the Brain |
 | [docs/SAFETY.md](docs/SAFETY.md) | governance, permissions and automation boundaries |
@@ -334,7 +334,7 @@ World specifications are reproducible from their seed. Runtime telemetry is not 
 - **Scenarios.** The 14 reach the Factory runner from this repository in tests; no configuration has completed all 14
   on a real cluster.
 - **Local environment.** Not verified on a real container runtime. The worlds are not a laptop workload: the
-  smallest needs about 7.5 CPUs and 11 GiB ([installing](docs/LOCAL.md#installing-the-prerequisites)).
+  smallest needs about 7.5 CPUs and 11 GiB ([installing](docs/QUICKSTART.md#installing-the-prerequisites)).
 - **Lab.** Linux only, one world at a time, small worlds of about 15 to 25 services. The generator can describe
   worlds of up to 200 services; running them in the lab is roadmap work.
 - **Models.** The model artifacts are private, so the public code abstains. No detection rate or accuracy is claimed

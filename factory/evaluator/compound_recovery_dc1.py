@@ -1,6 +1,6 @@
 """Compound recovery evaluator, DC-1 v2 extension (odys.factory.v2.compound-recovery.dc1v2.v1 r1): FACTORY diagnostic recovery
 of V2-DC-1:F02>F01/v2 (executor token E4/v11 behind the 72427b7 run-level pre-injection gate, rebound from af2ad14 with the gate source unchanged; cause F-SERVICE-LATENCY, effect
-F-POD-CRASH). Specification: docs/factory-v2/COMPOUND-RECOVERY-EVAL-DC1V2.md.
+F-POD-CRASH). Specification: docs/EVALUATION.md.
 
 Why a separate module. The evaluator evaluator/compound_recovery.py (odys.factory.v2.compound-recovery.v1 r2) credits IC-2v2,
 DC-2v2 and QW-1v2; its scenario table does not list DC-1 v2. This module never edits or mutates r2: it executes r2's source as a

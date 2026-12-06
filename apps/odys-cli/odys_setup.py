@@ -461,7 +461,7 @@ def readiness(ts=None):
          + '; without the artifacts model scoring abstains (UNAVAILABLE, no record), without the runtime the streams report NOT_SCOREABLE'),
         ('LOCAL', not local_missing,
          'tools present: `odys up` creates bounded, disposable kind clusters; `odys run --all` runs every scenario there'
-         if not local_missing else 'needs ' + ', '.join(local_missing) + ' (docs/LOCAL.md)'),
+         if not local_missing else 'needs ' + ', '.join(local_missing) + ' (docs/QUICKSTART.md)'),
         ('BUILD', build_ready(), 'the build of this checkout is verified' if build_ready() else 'needs `odys setup` (it builds this checkout)'),
     ]
     return [{'mode': m, 'ready': bool(r), 'detail': d} for m, r, d in rows]
