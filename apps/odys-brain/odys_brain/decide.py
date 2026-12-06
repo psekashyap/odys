@@ -7,8 +7,8 @@ Every timestamp is derived from the view and the cutoff (deterministic); wall ti
 import re
 import time
 
-from . import NAME, VERSION, candidate
-from .common import Refused, contracts, iso, r6, sha256_obj
+from . import NAME, VERSION, candidate, explain
+from .common import Refused, contracts, iso, sha256_obj
 from .hypotheses import call_edges, generate
 from .investigate import DEFAULT_BUDGET, Evidence, investigate
 from .queries import anomaly_context
@@ -22,7 +22,8 @@ POLICY = {'policy_id': 'odys-brain.local-precheck.v1',
                      'a non-escalate action targets one world application workload (deployment/svc-NNN)',
                      'blast radius <= 1 service and <= 5 pods', 'a non-escalate action is reversible',
                      'evidence grade is STRONG or MODERATE for a non-escalate action, at least WEAK for escalate',
-                     'symptoms are still active at the cutoff'],
+                     'symptoms are still active at the cutoff',
+                     'a non-escalate action needs the telemetry-health and model-health gates not FAILED'],
           'max_services': 1, 'max_pods': 5}
 POLICY_SHA = sha256_obj(POLICY)
 ACTIONS = tuple(contracts.CONNECTOR_ACTIONS)
@@ -138,8 +139,8 @@ def candidate_actions(view, t, leader):
     return out, assumed
 
 
-def precheck(action, mode, grade, active):
-    """(result, reasons) of the local pre-check for one action."""
+def precheck(action, mode, grade, active, gates=()):
+    """(result, reasons) of the local pre-check for one action; gates: the decision's gate records (explain)."""
     bad = []
     esc = action['kind'] == 'escalate'
     if mode not in MODES:
@@ -156,6 +157,9 @@ def precheck(action, mode, grade, active):
             bad.append('the action is not reversible')
         if grade not in ('STRONG', 'MODERATE'):
             bad.append('evidence grade %s is too weak for a remediation' % grade)
+        for g in gates:
+            if g['gate'] in ('TELEMETRY_HEALTH', 'MODEL_HEALTH') and g['result'] == 'FAIL':
+                bad.append('the %s gate failed: %s' % (g['gate'].lower().replace('_', '-'), g['reason']))
     elif grade == 'INSUFFICIENT':
         bad.append('evidence grade INSUFFICIENT')
     if not active:
@@ -200,6 +204,27 @@ def remediation_hold(view, det, t, leader, sel):
         if v is None or x.is_anomalous(v):
             return None
         out.append((x, v, info))
+    return out
+
+
+def _downgrade_rollback(plan, gate, lead):
+    """The plan with a SELECTED rollback rejected by the ROLLOUT gate and an escalation selected in its place."""
+    out, esc = [], False
+    for a, intent, why in plan:
+        if a['kind'] == 'rollback' and intent == 'SELECT':
+            out.append((a, 'REJECT', 'rollout gate: ' + gate['reason']))
+        elif a['kind'] == 'escalate' and not esc:
+            out.append((a, 'SELECT', 'the rollback has no rollout evidence: hand over to a human'))
+            esc = True
+        else:
+            out.append((a, intent, why))
+    if not esc:
+        a = next(a for a, _, _ in plan if a['kind'] == 'rollback')
+        out.insert(0, (dict(a, action_id=a['action_id'].replace('a-rollback-', 'a-escalate-'), kind='escalate',
+                            params={'severity': 'ticket', 'summary': ('suspected bad rollout of %s without rollout '
+                                                                      'evidence' % lead['suspected_component'])[:500]},
+                            blast_radius={'services': 0, 'pods': 0}, reversible=True),
+                       'SELECT', 'the rollback has no rollout evidence: hand over to a human'))
     return out
 
 
@@ -285,6 +310,7 @@ def decide(view, prov, at=None, scores=(), mode='OBSERVE', data_state='REPLAY', 
                          reassess=bool(seq) and seq['index'] > 0 and not seq.get('final'))   # B2: never first or final
     else:
         body = _no_incident(view, det, t, ev, mode)
+        body['explanation']['bundle'] = explain.no_incident_bundle(view, t, body['confidence']['value'], admitted, ev)
     for a in body['actions']:
         a['idempotency_key'] = contracts.action_key(ids['incident_id'], a['kind'], a['target'])
     trace = contracts.seal({'schema': 'odys.investigation.trace.v1', 'trace_id': ids['trace_id'],
@@ -460,9 +486,19 @@ def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, resolutio
         note = 'symptoms are no longer active at the cutoff (no confirmed signal anomalous in the last two buckets, no ' \
                'crash/kill event in the last 60 s); the sequence stop rule has not fired'
     plan, pods_assumed = candidate_actions(view, t, lead)
+    svc, wl = explain.owner_service(lead), explain.owner_workload(lead)
+    ma = explain.model_assessment(scores, ev, svc)
+    conf = explain.fused_confidence(p, ma)
+    unobserved = [x for x in ('kubernetes', 'logs', 'traces') if not view.stream_covered(x, t)] if candidate.ON else []
+    risk = explain.deploy_risk(view, t, det['onset'], wl, ev, unobserved='kubernetes' in unobserved)
+    rgate = explain.rollout_gate(next((a for a, intent, _ in plan if intent == 'SELECT'), None), risk)
+    if rgate['result'] == 'FAIL':
+        plan = _downgrade_rollback(plan, rgate, lead)
+        rgate = dict(rgate, reason=rgate['reason'] + '; the rollback is rejected and the decision escalates instead')
+    gates = [explain.model_gate(ma), explain.telemetry_gate(view, t, svc, list(trigger) + list(sup.get(lid, [])), ev),
+             rgate]
     sel_plan = next((a for a, intent, _ in plan if intent == 'SELECT'), None)
     hold = remediation_hold(view, det, t, lead, sel_plan) if candidate.ON and reassess and active else None   # B2
-    unobserved = [x for x in ('kubernetes', 'logs', 'traces') if not view.stream_covered(x, t)] if candidate.ON else []
     actions = []
     outcome = {'kind': None, 'selected_action_id': None, 'refusal_reason': None}
     policy = {'policy_id': POLICY['policy_id'], 'policy_sha256': POLICY_SHA, 'result': 'NOT_EVALUATED',
@@ -494,7 +530,7 @@ def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, resolutio
                                 'in band (would have been: %s)' % why))
     else:
         sel = next(a for a, intent, _ in plan if intent == 'SELECT')
-        result, reasons = precheck(sel, mode, grade, active)
+        result, reasons = precheck(sel, mode, grade, active, gates)
         policy.update(result=result, reasons=reasons)
         for a, intent, why in plan:
             if a is sel:
@@ -514,17 +550,24 @@ def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, resolutio
     actions = [{k: a[k] for k in ('action_id', 'kind', 'target', 'params', 'addresses_hypothesis_ids', 'blast_radius',
                                   'reversible', 'status', 'rejection_reason')} for a in actions]
     expl, out_ev = _explain(view, det, lead, state, hyps, inv, trigger, ev, outcome, actions, grade, scores, rejected,
-                            mode, pods_assumed, res_eid, unobserved)
+                            mode, pods_assumed, res_eid, unobserved, conf)
     if redate_claim is not None:
         expl['claims'].insert(1, redate_claim)
+    sel_act = next((a for a in actions if a['status'] == 'SELECTED'), None)
+    kinds = HOLD_KINDS.get(lead['mechanism'])
+    addressed = sorted((x for x in det['signals'].values() if x.confirmed and x.service == svc
+                        and (kinds is None or x.kind in kinds)), key=lambda y: y.key)
+    expl['bundle'] = explain.bundle(view, t, det['onset'], conf, ma, gates, risk,
+                                    explain.top_signals(inv['why'].get(lid, []), ma),
+                                    explain.expected_effect(sel_act, lead, addressed))
     return {'outcome_evidence': out_ev, 'outcome_note': note, 'rounds': inv['rounds'], 'termination': inv['termination'], 'ended_at': inv['ended_at'],
             'opened_at': det['opened_at'], 'trigger': trigger, 'hypotheses': hyp_out, 'actions': actions,
-            'outcome': outcome, 'confidence': {'value': r6(p), 'evidence_grade': grade}, 'policy': policy,
+            'outcome': outcome, 'confidence': {'value': conf['value'], 'evidence_grade': grade}, 'policy': policy,
             'explanation': expl, 'wall_s': inv['wall_s'], 'wall_exceeded': inv['wall_exceeded']}
 
 
 def _explain(view, det, lead, state, hyps, inv, trigger, ev, outcome, actions, grade, scores, rejected, mode,
-             pods_assumed, res_eid=None, unobserved=()):
+             pods_assumed, res_eid=None, unobserved=(), conf=None):
     lid = lead['hypothesis_id']
     sup, con, why = inv['support'], inv['contra'], inv['why']
     claims = [{'claim': 'incident opened at %s from Brain-safe signals that left their own baseline band (%d confirmed '
@@ -570,9 +613,12 @@ def _explain(view, det, lead, state, hyps, inv, trigger, ev, outcome, actions, g
         claims.append({'claim': '%d model-score records admitted by the score gate at the cutoff (%d refusals listed '
                                 'in inputs.rejected_scores; records not yet due are only counted); %d NOT_SCOREABLE (abstentions, not signal); no score moved a '
                                 'posterior (model streams read the same telemetry, so a score is cited, never '
-                                'multiplied)%s' % (len(scores), len(rejected), ns,
-                                                   ('; cited for own-subject hypotheses %s' % ', '.join(sorted(set(cited))))
-                                                   if cited else ''), 'evidence_ids': mev})
+                                'multiplied)%s%s' % (len(scores), len(rejected), ns,
+                                                     ('; cited for own-subject hypotheses %s' % ', '.join(sorted(set(cited))))
+                                                     if cited else '',
+                                                     ('; confidence %s: %s' % (conf['basis'], conf['evidence_only_reason']
+                                                                               or 'agreeing healthy models counted'))
+                                                     if conf else ''), 'evidence_ids': mev})
     summary = '%s at %s leads (posterior %.3f, grade %s) after %d rounds / %d queries (%s); outcome %s%s. Mode %s: the ' \
               'Brain records a decision and executes nothing.' % (
                   lead['mechanism'], lead['suspected_component'], state[lid], grade, len(inv['rounds']), inv['queries'],

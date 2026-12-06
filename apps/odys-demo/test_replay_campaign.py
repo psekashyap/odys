@@ -72,30 +72,23 @@ class Replay(trq.Fixture):
         self.assertEqual(self.tool(), 2, 'a second replay by the same commit into the same root is refused (write-once)')
         self.assertIn('exists (write-once)', self.said[0])
 
-    def test_post_episode_takes_no_source_pin_and_no_operator_review(self):
-        with open(os.path.join(HERE, 'post_episode.sh')) as f:
-            src = f.read()
-        self.assertIn('CAMPAIGN=${1:?', src)
-        self.assertIn('ROOT=${2:?', src)
-        for gone in ('FROZEN', 'frozen source', 'operator review', 'rev-parse HEAD)\nif'):
-            self.assertNotIn(gone, src)
-
-    def test_the_steps_are_post_episode_shs_own(self):
-        """post_episode.sh is the reference for the post-seal pipeline. If its steps change, this fails and the replay follows."""
-        with open(os.path.join(HERE, 'post_episode.sh')) as f:
-            src = f.read()
-        want = {'evidence-pack': r'python3 -I -B (apps/odys-demo/evidence_pack\.py build --store "\$STORE" --campaign "\$CAMPAIGN" --out "\$OUT/evidence")',
-                'run-seq': r'python3 -I -B (apps/odys-demo/pipeline\.py run-seq --evidence "\$OUT/evidence" --out "\$OUT/run" --blinding )BLIND_CANDIDATE'}
+    def test_the_steps_are_the_post_seal_steps_of_odys_run(self):
+        """local_env.post_seal_steps (what `odys run` runs after each sealed episode) is the reference for the post-seal
+        pipeline: the same two tools, in the same order, on the same store, campaign record and output layout. It adds one
+        episode at a time (--episode / --only, --append) and asks to be a blind candidate; a replay of a whole recorded
+        campaign by a later commit asks NON_BLIND. If the steps of odys run change, this fails and the replay follows."""
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'ops', 'factory'))
+        from v2 import local_env
+        theirs = dict(local_env.post_seal_steps('STORE', 'CAMPAIGN', 'EP', 'OUT', py='python3'))
         mine = dict(rc.steps('STORE', 'CAMPAIGN', 'OUT', py='python3'))
-        for name, pattern in want.items():
-            m = re.search(pattern, src)
-            self.assertIsNotNone(m, 'post_episode.sh no longer runs %s this way' % name)
-            theirs = m.group(1).replace('\\\n', ' ').replace('"', '').replace('$OUT/', 'OUT/').replace('$STORE', 'STORE').replace('$CAMPAIGN', 'CAMPAIGN').split()
-            ours = [x for x in mine[name] if x not in ('python3', '-I', '-B')]
-            if name == 'run-seq':
-                self.assertEqual(ours[-1], 'NON_BLIND', 'a replay by a later commit never asks to be a blind candidate')
-                ours = ours[:-1]
-            self.assertEqual(ours, theirs, name)
+        self.assertEqual(list(mine), ['evidence-pack', 'run-seq'])
+        self.assertEqual(list(theirs), ['evidence', 'run'])
+        for (_, ours), (_, odys_run) in zip(rc.steps('STORE', 'CAMPAIGN', 'OUT', py='python3'), theirs.items()):
+            self.assertEqual(os.path.basename(ours[3]), os.path.basename(odys_run[3]))
+            per_episode = {'--episode', '--only', '--append', 'EP', '--approve-high', 'auto', 'BLIND_CANDIDATE', 'NON_BLIND'}
+            self.assertEqual([x for x in ours[4:] if x not in per_episode], [x for x in odys_run[4:] if x not in per_episode])
+        self.assertEqual((mine['run-seq'][-1], theirs['run'][-1]), ('NON_BLIND', 'BLIND_CANDIDATE'),
+                         'a replay by a later commit never asks to be a blind candidate')
 
     def test_refusals_write_nothing(self):
         other = os.path.join(self.d, 'OTHER.json')

@@ -11,10 +11,10 @@
  },
  "approval_sha256": null,
  "connector_request": null,
- "content_sha256": "f8d279739e172f891b007882fad2b685026e7dd2e1ecbdb73999726381f6a7fd",
+ "content_sha256": "eed1d562fb81fe7b83d5e8a9c938d66af33c349570e5a743cfb1de7d3340edee",
  "data_state": "SYNTHETIC",
  "decision_id": "dec-test-rev2-d2",
- "decision_sha256": "7e204319e8cb02afb7635451fb84ab19ac4ef36ad06f4877e1a66f4c6896ad20",
+ "decision_sha256": "5040193690185d0c84a7f3efc6459002ecd608643e445f14b15c6ec30c3d38c5",
  "effective_mode": "SHADOW",
  "evaluated_at": "2026-01-01T00:06:26Z",
  "evaluated_at_ts": 1767225987.5,
@@ -22,7 +22,7 @@
  "incident_id": "inc-test-rev2-0001",
  "ledger": {
   "seq": 3,
-  "sha256": "ac62e301d1074181389a9cd6b5237b71e891f05067e223ed021b45183ec01d97"
+  "sha256": "59a2d90df9202e3ec4257914ad7b543dd5e55e7e116da6d2047f61d3b61dbd9d"
  },
  "mission_control": {
   "odys.policy.evaluation.v1": {

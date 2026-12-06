@@ -214,9 +214,36 @@ paths:
   /api/v1/brain/odys/approvals:
     get:
       operationId: getODYSApprovals
-      description: odys.remediation-approvals.v1. The approval requests of HIGH remediation actions (ops/factory/v2/connector/approvals.py, one directory per decision hash) that are open (unexpired, undecided; oldest first), and the latest decided rounds (newest first, at most 50) whose decision binds the request it answers. LIVE, read when the request arrives, and read only; a request is decided by `./odys approve|deny <decision_hash>` (governance.py), as the OS user who runs it. Decided rounds are listed only when decided by the OS user this server runs as (approver_kind local_user) or by the campaign configuration with its source. `no_requests_yet` when the approvals root does not exist yet (a fresh host). UNAVAILABLE APPROVALS_UNREADABLE when the approvals root cannot be read, or it, a decision-hash directory or a record in it is not this user's own or is writable by its group or the world; UNAVAILABLE NOT_CONFIGURED without --approvals or ODYS_APPROVALS_DIR.
+      description: odys.remediation-approvals.v1. The approval requests of HIGH remediation actions (ops/factory/v2/connector/approvals.py, one directory per decision hash) that are open (unexpired, undecided; oldest first), and the latest decided rounds (newest first, at most 50) whose decision binds the request it answers. LIVE, read when the request arrives. A request is decided by `./odys approve|deny <decision_hash>` (governance.py), as the OS user who runs it, or, when `decisions_enabled`, by the POST below for this server session. Decided rounds are listed only when decided by the OS user this server runs as (approver_kind local_user) or by the campaign configuration with its source. `no_requests_yet` when the approvals root does not exist yet (a fresh host). UNAVAILABLE APPROVALS_UNREADABLE when the approvals root cannot be read, or it, a decision-hash directory or a record in it is not this user's own or is writable by its group or the world; UNAVAILABLE NOT_CONFIGURED without --approvals or ODYS_APPROVALS_DIR.
       responses:
         '200': {description: approvals, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSApprovals'}}}}
+  /api/v1/brain/odys/approvals/{hash}/{verdict}:
+    post:
+      operationId: decideODYSApproval
+      description: >-
+        Approves or denies the open request of one decision hash, for this server session only. Served only when the brain
+        server was started with --approvals-writer and --approval-token-file (`./odys ui`), on a loopback listener, never
+        in release mode. Every POST must carry the random per-session token (header X-ODYS-Approval-Token; `./odys ui`
+        prints the URL that carries it), an Origin equal to this server's own origin and a loopback connection, each
+        compared in constant time; otherwise 403. The decision is written by the one approvals writer through the CLI,
+        `./odys approve|deny <decision_hash> [--reason TEXT]` (governance.py, connector/approvals.py), as the OS user
+        running the server: a write-once odys.remediation-approval.v1 record (approver_kind local_user), re-checked by the
+        connector before it executes and used at most once. The answer is the decision as this server reads and verifies it.
+      parameters:
+        - {name: hash, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{64}$'}}
+        - {name: verdict, in: path, required: true, schema: {type: string, enum: [approve, deny]}}
+        - {name: X-ODYS-Approval-Token, in: header, required: true, schema: {type: string, pattern: '^[0-9a-f]{64}$'}}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, additionalProperties: false, properties: {reason: {type: string, maxLength: 500, description: 'printable text, not starting with -'}}}}}
+      responses:
+        '200': {description: the decision recorded, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSApprovalDecision'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {description: 'approvals_read_only, forbidden_listener, forbidden_origin or forbidden_token', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '404': {description: not_pending, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '409': {description: 'refused: the approvals writer refused the decision (already decided, expired)', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '415': {description: unsupported_media_type, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '500': {description: not_recorded, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
   /api/v1/brain/odys/live-episode:
     get:
       operationId: getODYSLiveEpisode
@@ -395,7 +422,8 @@ components:
       required: [api_version, error]
       properties:
         api_version: {const: odys.api.v1}
-        error: {type: string, enum: [not_found, bad_param, bad_request, unauthorized, forbidden, method_not_allowed]}
+        error: {type: string, enum: [not_found, bad_param, bad_request, unauthorized, forbidden, method_not_allowed,
+          approvals_read_only, forbidden_listener, forbidden_origin, forbidden_token, unsupported_media_type, not_pending, refused, not_recorded]}
     Meta:
       description: >-
         Server metadata. The evaluator server omits bundle_id and bundle_kind until the caller is signed in; the
@@ -1598,7 +1626,7 @@ components:
     ODYSDecisionView:
       type: object
       additionalProperties: false
-      required: [summary, record, trace, evidence, inputs, revision2, admission, governance]
+      required: [summary, record, trace, evidence, inputs, revision2, explanation, admission, governance]
       properties:
         summary: {$ref: '#/components/schemas/ODYSDecisionSummary'}
         record: {$ref: '#/components/schemas/ODYSContractRecord'}
@@ -1613,6 +1641,7 @@ components:
             features: {type: array, items: {$ref: '#/components/schemas/ODYSBinding'}}
             scores: {type: array, items: {$ref: '#/components/schemas/ODYSBinding'}}
         revision2: {$ref: '#/components/schemas/ODYSDecisionRevision2'}
+        explanation: {$ref: '#/components/schemas/ODYSDecisionExplanation'}
         admission: {$ref: '#/components/schemas/ODYSScoreAdmission'}
         governance: {oneOf: [{$ref: '#/components/schemas/ODYSGovernanceVerdict'}, {type: 'null'}]}
     ODYSSubject:
@@ -1686,6 +1715,117 @@ components:
         final_reason: {type: string}
         changes: {oneOf: [{$ref: '#/components/schemas/ODYSDecisionChanges'}, {type: 'null'}]}
         sequence_id: {type: string}
+    ODYSDecisionExplanation:
+      type: object
+      additionalProperties: false
+      description: The decision's explanation summary and, when the decision carries one (explanation.bundle), its explanation bundle.
+      required: [present, summary, bundle]
+      properties:
+        present: {type: boolean}
+        summary: {type: string}
+        bundle: {oneOf: [{$ref: '#/components/schemas/ODYSExplanationBundle'}, {type: 'null'}]}
+    ODYSExplanationBundle:
+      type: object
+      additionalProperties: false
+      description: odys.decision.v2 explanation.bundle as sealed by the Brain.
+      required: [evidence_window, top_signals, confidence, model_health, gates, deploy_risk, expected_effect, evaluation_window]
+      properties:
+        evidence_window:
+          type: object
+          additionalProperties: false
+          required: [from, onset, to]
+          properties: {from: {type: string}, onset: {type: [string, 'null']}, to: {type: string}}
+        top_signals: {type: array, items: {$ref: '#/components/schemas/ODYSExplanationSignal'}}
+        confidence: {$ref: '#/components/schemas/ODYSExplanationConfidence'}
+        model_health:
+          type: object
+          additionalProperties: false
+          required: [status, healthy, abstaining, agreeing, reason]
+          properties:
+            status: {type: string, enum: [NO_MODEL_EVIDENCE, ADVISORY, CORROBORATES, CONTRADICTS]}
+            healthy: {type: integer, minimum: 0}
+            abstaining: {type: integer, minimum: 0}
+            agreeing: {type: integer, minimum: 0}
+            reason: {type: string}
+        gates: {type: array, items: {$ref: '#/components/schemas/ODYSExplanationGate'}}
+        deploy_risk: {$ref: '#/components/schemas/ODYSExplanationDeployRisk'}
+        expected_effect:
+          type: object
+          additionalProperties: false
+          required: [action_id, kind, effect, signals]
+          properties:
+            action_id: {type: [string, 'null']}
+            kind: {type: [string, 'null']}
+            effect: {type: string}
+            signals: {type: array, items: {type: string}}
+        evaluation_window:
+          type: object
+          additionalProperties: false
+          required: [from, to, rule]
+          properties: {from: {type: string}, to: {type: string}, rule: {type: string}}
+    ODYSExplanationSignal:
+      type: object
+      additionalProperties: false
+      required: [label, source, weight, evidence_ids, stream_id, features]
+      properties:
+        label: {type: string}
+        source: {type: string, enum: [TELEMETRY, MODEL]}
+        weight: {type: number}
+        evidence_ids: {type: array, items: {type: string}}
+        stream_id: {type: [string, 'null']}
+        features:
+          type: array
+          items: {type: object, additionalProperties: false, required: [feature, contribution], properties: {feature: {type: string}, contribution: {type: number}}}
+    ODYSExplanationConfidence:
+      type: object
+      additionalProperties: false
+      required: [rule, value, basis, evidence_part, model_part, model_weight, evidence_only_reason, contributions]
+      properties:
+        rule: {type: string}
+        value: {type: number}
+        basis: {type: string, enum: [EVIDENCE_ONLY, EVIDENCE_AND_MODELS]}
+        evidence_part: {type: number}
+        model_part: {type: [number, 'null']}
+        model_weight: {type: number}
+        evidence_only_reason: {type: [string, 'null']}
+        contributions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [source, score_sha256, verdict, counted, weight, reason]
+            properties:
+              source: {type: string, enum: [EVIDENCE, M1, M3, M4]}
+              score_sha256: {type: [string, 'null']}
+              verdict: {type: [string, 'null']}
+              counted: {type: boolean}
+              weight: {type: number}
+              reason: {type: string}
+    ODYSExplanationGate:
+      type: object
+      additionalProperties: false
+      required: [gate, result, reason, evidence_ids]
+      properties:
+        gate: {type: string, enum: [MODEL_HEALTH, TELEMETRY_HEALTH, ROLLOUT]}
+        result: {type: string, enum: [PASS, FAIL, ADVISORY, NOT_APPLICABLE]}
+        reason: {type: string}
+        evidence_ids: {type: array, items: {type: string}}
+    ODYSExplanationDeployRisk:
+      type: object
+      additionalProperties: false
+      required: [level, score, basis, workload, revision, image_id, image_change, rollout_at, seconds_before_onset, reason, evidence_ids]
+      properties:
+        level: {type: string, enum: [HIGH, MEDIUM, LOW, NONE, UNOBSERVED]}
+        score: {type: number}
+        basis: {type: string, enum: [ROLLOUTS, EVENTS, NONE]}
+        workload: {type: [string, 'null']}
+        revision: {type: [integer, 'null']}
+        image_id: {type: [string, 'null'], description: 'opaque per-episode image id (img- + 16 hex); never an image name or digest'}
+        image_change: {type: [string, 'null'], enum: [NEW_IMAGE, EARLIER_IMAGE, UNIDENTIFIED, null]}
+        rollout_at: {type: [string, 'null']}
+        seconds_before_onset: {type: [number, 'null']}
+        reason: {type: string}
+        evidence_ids: {type: array, items: {type: string}}
     ODYSHypothesisBrief:
       type: object
       additionalProperties: false
@@ -2162,14 +2302,20 @@ components:
           required: [api_version, state, source, data]
           properties: {api_version: {const: odys.api.v1}, state: {const: LIVE}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSApprovalSet'}}
         - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvODYSApprovalDecision:
+      type: object
+      additionalProperties: false
+      required: [api_version, state, source, data]
+      properties: {api_version: {const: odys.api.v1}, state: {const: LIVE}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSApprovalDecision'}}
     ODYSApprovalSet:
       type: object
       additionalProperties: false
-      required: [pending, decided, no_requests_yet]
+      required: [pending, decided, no_requests_yet, decisions_enabled]
       properties:
         pending: {type: array, items: {$ref: '#/components/schemas/ODYSApprovalRequest'}}
         decided: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/ODYSApprovalDecision'}}
         no_requests_yet: {type: boolean, description: 'the approvals root does not exist yet: nothing was ever requested on this host'}
+        decisions_enabled: {type: boolean, description: 'this server session records approve/deny for a POST that carries its session token (decideODYSApproval); else approvals are decided only on the host'}
     ODYSApprovalRequest:
       type: object
       additionalProperties: false

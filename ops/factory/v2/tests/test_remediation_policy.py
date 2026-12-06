@@ -23,8 +23,8 @@ def req(action='rollback', params=None, ns='arena-ep1', target=None, incident='i
 class PolicyFile(unittest.TestCase):
     def test_the_committed_policy_loads_and_is_tiered(self):
         doc = pol.load(pol.DEFAULT_PATH)
-        self.assertEqual(doc['mode'], 'auto')
-        self.assertEqual(doc['approve_high'], 'manual')
+        self.assertEqual(doc['mode'], 'auto', 'owner decision 4: LOW actions execute, HIGH actions wait for an approval')
+        self.assertNotIn('approve_high', doc, 'owner decision 3: never set in the policy file')
         self.assertEqual(pol.tier(doc, 'restart'), 'LOW')
         self.assertEqual(pol.tier(doc, 'scale'), 'LOW')
         for a in ('rollback', 'terminate_db_connections', 'load_shed'):
@@ -152,10 +152,25 @@ class PolicyFile(unittest.TestCase):
             pol.mode(doc, env={local_env.REMEDIATION_MODE_ENV: 'AUTO_RECOVER'})
         self.assertEqual(pol.ENGINE_MODE[pol.mode(dict(doc, mode='observe'), env={})], 'OBSERVE')
         self.assertEqual(pol.approve_high(doc, env={}), 'manual')
-        self.assertEqual(pol.approve_high(doc, env={local_env.APPROVE_HIGH_ENV: 'auto'}), 'auto')
+        self.assertEqual(pol.approve_high(doc, env={'ODYS_APPROVE_HIGH': 'auto'}), 'manual', 'the shell environment is not a source')
         self.assertEqual(pol.approve_high(doc, option='auto', env={}), 'auto')
         with self.assertRaises(pol.PolicyRefused):
             pol.approve_high(doc, option='yes', env={})
+
+    def test_a_policy_that_carries_approve_high_is_refused(self):
+        doc = pol.load(pol.DEFAULT_PATH)
+        for value in ('auto', 'manual'):
+            with self.subTest(value):
+                why = pol.validate(dict(doc, approve_high=value))
+                self.assertEqual(len(why), 1, why)
+                self.assertIn('approve_high is not a policy setting', why[0])
+                self.assertIn('odys run --approve-high auto', why[0])
+                with tempfile.TemporaryDirectory() as d:
+                    p = os.path.join(d, 'policy.json')
+                    with open(p, 'w') as f:
+                        json.dump(dict(doc, approve_high=value), f)
+                    with self.assertRaisesRegex(pol.PolicyRefused, 'approve_high is not a policy setting'):
+                        pol.load(p)
 
     def test_namespace_ownership(self):
         owned = {'exists': True, 'deleting': False, 'labels': dict(pol.OWNER_LABELS)}
@@ -306,12 +321,14 @@ class Approvals(unittest.TestCase):
                           'auto-approved by campaign configuration (source: --approve-high flag)', '--approve-high flag'))
         self.assertEqual(rec['decision_hash'], self.h)
         self.assertEqual(self.a.check(self.h, T0 + 2)[1]['source'], '--approve-high flag')
-        self.assertEqual(ap.AUTO_SOURCES, ('--approve-high flag', 'ODYS_APPROVE_HIGH env', 'policy file'))
+        self.assertEqual(ap.AUTO_SOURCES, ('--approve-high flag',), 'the explicit campaign flag is the one source')
         other = ap.Approvals(self.tmp.name)
         h2 = ap.decision_hash(req(incident='x'))
         other.request(h2, self.prop, 300, T0)
         for kind, source in (('campaign_configuration', None),             # an auto-approval without provenance
                              ('campaign_configuration', 'somewhere'),
+                             ('campaign_configuration', 'ODYS_APPROVE_HIGH env'),   # the removed sources
+                             ('campaign_configuration', 'policy file'),
                              ('local_user', 'policy file'),                # a person's approval has none
                              ('mission_control_session', None),            # Mission Control never decides
                              ('brain', None)):
@@ -320,7 +337,7 @@ class Approvals(unittest.TestCase):
 
     def test_an_auto_approval_without_its_source_is_not_usable(self):
         self.a.request(self.h, self.prop, 300, T0)
-        rec = self.a.auto_approve(self.h, T0 + 1, 'policy file')
+        rec = self.a.auto_approve(self.h, T0 + 1, '--approve-high flag')
         path = os.path.join(self.tmp.name, self.h, 'DECISION-0001.json')
         os.chmod(path, 0o600)
         with open(path, 'w') as f:
@@ -329,10 +346,13 @@ class Approvals(unittest.TestCase):
 
     def test_approve_high_names_its_source(self):
         doc = pol.load(pol.DEFAULT_PATH)
-        self.assertEqual(pol.approve_high_source(doc, env={}), ('manual', 'policy file'))
-        self.assertEqual(pol.approve_high_source(doc, env={local_env.APPROVE_HIGH_ENV: 'auto'}), ('auto', 'ODYS_APPROVE_HIGH env'))
-        self.assertEqual(pol.approve_high_source(doc, 'auto', {local_env.APPROVE_HIGH_ENV: 'manual'}), ('auto', '--approve-high flag'))
-        self.assertEqual(pol.approve_high_source(dict(doc, approve_high='auto'), env={}), ('auto', 'policy file'))
+        self.assertEqual(pol.approve_high_source(doc, env={}), ('manual', 'default'))
+        self.assertEqual(pol.approve_high_source(doc, env={'ODYS_APPROVE_HIGH': 'auto'}), ('manual', 'default'),
+                         'an ODYS_APPROVE_HIGH in the shell is not honoured')
+        self.assertEqual(pol.approve_high_source(doc, 'auto', {'ODYS_APPROVE_HIGH': 'manual'}), ('auto', '--approve-high flag'))
+        self.assertEqual(pol.approve_high_source(dict(doc, approve_high='auto'), env={}), ('manual', 'default'),
+                         'a policy field is not a source (and such a policy does not load)')
+        self.assertEqual(pol.approve_high_source(None, 'manual'), ('manual', '--approve-high flag'))
 
     def test_the_cli_approver_is_the_local_user(self):
         self.a.request(self.h, self.prop, 300, T0)
@@ -380,6 +400,8 @@ class Approvals(unittest.TestCase):
                 self.forge(self.h, **dict({'approver': ap.local_user(), 'approver_kind': 'local_user', 'source': None}, **change))
                 self.assertIn(why, ' '.join(self.a.check(self.h, T0 + 2)[0]))
         self.forge(self.h, approver=ap.CAMPAIGN, approver_kind='campaign_configuration', source='ODYS_APPROVE_HIGH env')
+        self.assertIn('does not record its source', ' '.join(self.a.check(self.h, T0 + 2)[0]), 'a removed source is refused')
+        self.forge(self.h, approver=ap.CAMPAIGN, approver_kind='campaign_configuration', source='--approve-high flag')
         self.assertEqual(self.a.check(self.h, T0 + 2)[0], [])
 
     def test_the_root_is_created_private_and_a_missing_root_holds_no_requests(self):

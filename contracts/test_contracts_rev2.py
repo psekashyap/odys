@@ -3,6 +3,7 @@
     python3 -I -m unittest discover -s contracts -p 'test_*.py'
 """
 import copy
+import datetime
 import json
 import os
 import sys
@@ -158,6 +159,19 @@ class FeatureRev2(unittest.TestCase):
         self.assertNotEqual(oc.problems(oc.seal(r)), [])
 
 
+def fit_times(b, cutoff):
+    """The example bundle's times moved to sit at or before cutoff (the evaluation starts at it)."""
+    c = oc.ts_epoch(cutoff)
+
+    def at(v):
+        return datetime.datetime.fromtimestamp(v, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    b['evidence_window']['to'] = cutoff
+    for o, k in ((b['evidence_window'], 'onset'), (b['deploy_risk'], 'rollout_at')):
+        if o[k] is not None and oc.ts_epoch(o[k]) > c:
+            o[k] = cutoff
+    b['evaluation_window'].update({'from': cutoff, 'to': at(c + 360)})
+
+
 def seq_decision(base, index, prev, cutoff, final=False, final_reason=None, leading_before=None,
                  outcome_before=None, action_before=None, reasons=None):
     d = copy.deepcopy(base)
@@ -169,6 +183,7 @@ def seq_decision(base, index, prev, cutoff, final=False, final_reason=None, lead
             sel = a['idempotency_key']
     lead = [h['hypothesis_id'] for h in d['hypotheses'] if h['status'] == 'LEADING']
     d['data_cutoff'] = cutoff
+    fit_times(d['explanation']['bundle'], cutoff)
     d['expires_at'] = '2098-12-30T20:56:53Z' if d['outcome']['kind'] == 'RECOMMEND' else None
     d['sequence'] = {'index': index, 'previous_decision_sha256': prev, 'trigger': 'DETECTION' if index == 0 else 'SCHEDULED_REASSESSMENT',
                      'final': final, 'final_reason': final_reason,
@@ -266,6 +281,135 @@ class DecisionSequence(unittest.TestCase):
         d['inputs']['score_sha256s'] = ['d' * 64]
         d['inputs']['rejected_scores'] = [{'score_sha256': 'd' * 64, 'reason': 'UNBOUND', 'detail': 'x'}]
         self.assertTrue(any('both used and rejected' in x for x in oc.problems(oc.seal(d))))
+
+
+class TestExplanationBundle(unittest.TestCase):
+    """explanation.bundle: optional in the schema, checked across fields when present."""
+
+    def mutate(self, f):
+        d = copy.deepcopy(load('decision.json'))
+        d.pop('seal')
+        f(d)
+        return oc.problems(oc.seal(d))
+
+    def test_example_is_valid_and_a_decision_without_bundle_still_is(self):
+        self.assertEqual(oc.problems(load('decision.json')), [])
+        self.assertEqual(self.mutate(lambda d: d['explanation'].pop('bundle')), [])
+
+    def test_unknown_evidence(self):
+        p = self.mutate(lambda d: d['explanation']['bundle']['deploy_risk'].update(evidence_ids=['ev-9', 'ev-10']))
+        self.assertIn('explanation.bundle cites unknown evidence: ev-10, ev-9', p)
+
+    def test_confidence_arithmetic(self):
+        self.assertIn('explanation.bundle.confidence.value is not confidence.value',
+                      self.mutate(lambda d: d['confidence'].update(value=0.5)))
+
+        def no_reason(d):
+            d['explanation']['bundle']['confidence']['evidence_only_reason'] = None
+        self.assertTrue(any(x.startswith('explanation.bundle.confidence: EVIDENCE_ONLY') for x in self.mutate(no_reason)))
+
+        def fused(d, value):
+            fuse(d)
+            d['explanation']['bundle']['confidence']['value'] = d['confidence']['value'] = value
+        self.assertEqual(self.mutate(lambda d: fused(d, 0.895)), [])
+        self.assertTrue(any(x.startswith('explanation.bundle.confidence: EVIDENCE_AND_MODELS')
+                            for x in self.mutate(lambda d: fused(d, 0.9))))
+
+    def test_contribution_of_an_unused_score(self):
+        p = self.mutate(lambda d: d['explanation']['bundle']['confidence']['contributions'][1].update(score_sha256='b' * 64))
+        self.assertIn('explanation.bundle.confidence: a contribution names a score the decision did not use', p)
+
+    def test_gates(self):
+        def dup(d):
+            d['explanation']['bundle']['gates'].append(copy.deepcopy(d['explanation']['bundle']['gates'][0]))
+        self.assertIn('explanation.bundle.gates: duplicate gate MODEL_HEALTH', self.mutate(dup))
+
+        def telemetry_fails(d):
+            d['explanation']['bundle']['gates'][1].update(result='FAIL', reason='STALE: no sample')
+        self.assertIn('SELECTED action a-rollback past failed gate(s): TELEMETRY_HEALTH', self.mutate(telemetry_fails))
+
+        def no_rollout(d):
+            d['explanation']['bundle']['gates'][2].update(result='NOT_APPLICABLE')
+        self.assertEqual(self.mutate(no_rollout), ['SELECTED rollback a-rollback needs the ROLLOUT gate PASS'])
+
+    def test_fused_confidence_is_pinned_to_the_rule_and_the_model_health(self):
+        weight = 'explanation.bundle.confidence: model_weight must be 0 for EVIDENCE_ONLY and 0.3 for EVIDENCE_AND_MODELS'
+        basis = ('explanation.bundle.confidence: EVIDENCE_AND_MODELS exactly when model_health is CORROBORATES or '
+                 'CONTRADICTS with at least 2 agreeing healthy models in a strict majority')
+        part = ('explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 '
+                'contributions, one per healthy model')
+        eonly = 'explanation.bundle.confidence: EVIDENCE_ONLY counts no M1/M3/M4 contribution'
+
+        def fused(d, *more):
+            fuse(d)
+            for f in more:
+                f(d['explanation']['bundle'])
+        self.assertEqual(self.mutate(fused), [])
+        self.assertIn(weight, self.mutate(lambda d: fused(d, lambda b: b['confidence'].update(model_weight=1.0))))
+        self.assertIn(basis, self.mutate(lambda d: fused(d, lambda b: b['model_health'].update(
+            status='NO_MODEL_EVIDENCE', healthy=0, agreeing=0))))
+        self.assertIn(basis, self.mutate(lambda d: fused(d, lambda b: b['model_health'].update(healthy=4))))
+        self.assertIn(part, self.mutate(lambda d: fused(d, lambda b: b['confidence']['contributions'][2].update(
+            verdict='NOT_ANOMALOUS'))))
+        self.assertIn(part, self.mutate(lambda d: fused(d, lambda b: b['model_health'].update(healthy=3))))
+        self.assertIn(weight, self.mutate(lambda d: d['explanation']['bundle']['confidence'].update(model_weight=0.3)))
+        self.assertIn(eonly, self.mutate(lambda d: d['explanation']['bundle']['confidence']['contributions'][1].update(
+            counted=True)))
+
+    def test_rollout_pass_is_tied_to_cited_rollout_evidence(self):
+        risk = 'explanation.bundle.deploy_risk: HIGH or MEDIUM needs evidence_ids, rollout_at and seconds_before_onset'
+        rpass = ('explanation.bundle.gates: ROLLOUT PASS needs deploy_risk HIGH or MEDIUM and evidence_ids cited by '
+                 'deploy_risk')
+
+        def bundle(f):
+            return self.mutate(lambda d: f(d['explanation']['bundle']))
+        self.assertIn(risk, bundle(lambda b: b['deploy_risk'].update(evidence_ids=[])))
+        self.assertIn(risk, bundle(lambda b: b['deploy_risk'].update(rollout_at=None)))
+        self.assertIn(risk, bundle(lambda b: b['deploy_risk'].update(seconds_before_onset=None)))
+        self.assertIn(rpass, bundle(lambda b: b['gates'][2].update(evidence_ids=[])))
+        self.assertIn(rpass, bundle(lambda b: b['gates'][2].update(evidence_ids=['ev-1'])))
+        self.assertEqual(bundle(lambda b: b['deploy_risk'].update(level='NONE', evidence_ids=[], rollout_at=None)), [rpass])
+
+    def test_expected_effect_names_the_selected_action(self):
+        msg = 'explanation.bundle.expected_effect does not name the SELECTED action'
+        for ee in ({'action_id': 'a-restart', 'kind': 'restart'}, {'action_id': 'a-nope', 'kind': 'scale'},
+                   {'action_id': None, 'kind': None}, {'action_id': 'a-rollback', 'kind': 'restart'}):
+            self.assertIn(msg, self.mutate(lambda d: d['explanation']['bundle']['expected_effect'].update(ee)))
+
+    def test_bundle_times_respect_the_cutoff(self):
+        def cut(d, f=None):
+            d['data_cutoff'] = '2026-11-14T10:11:45Z'
+            if f:
+                f(d['explanation']['bundle'])
+        self.assertEqual(self.mutate(cut), [])
+        late = '2026-11-14T10:12:00Z'
+        self.assertEqual(self.mutate(lambda d: cut(d, lambda b: b['deploy_risk'].update(rollout_at=late))),
+                         ['explanation.bundle: deploy_risk.rollout_at is after data_cutoff'])
+        self.assertEqual(self.mutate(lambda d: cut(d, lambda b: b['evidence_window'].update(onset=late))),
+                         ['explanation.bundle: evidence_window.onset is after data_cutoff'])
+        self.assertIn('explanation.bundle: evidence_window.to is after data_cutoff',
+                      self.mutate(lambda d: cut(d, lambda b: b['evidence_window'].update(to=late))))
+        self.assertEqual(self.mutate(lambda d: cut(d, lambda b: b['evaluation_window'].update(
+            {'from': '2026-11-14T10:11:40Z'}))), ['explanation.bundle: evaluation_window.from is not data_cutoff'])
+        self.assertEqual(self.mutate(lambda d: d['explanation']['bundle']['evidence_window'].update(
+            {'from': '2026-11-14T10:20:00Z'})), ['explanation.bundle: evidence_window.from is after evidence_window.to'])
+        self.assertEqual(self.mutate(lambda d: d['explanation']['bundle']['evaluation_window'].update(
+            to='2026-11-14T10:11:45Z')), ['explanation.bundle: evaluation_window.to is not after evaluation_window.from'])
+
+
+def fuse(d):
+    """The example decision fused: two healthy models (M1, M3) agree the subject is ANOMALOUS."""
+    b = d['explanation']['bundle']
+    c = b['confidence']
+    sha = d['inputs']['score_sha256s'][0]
+    c.update(basis='EVIDENCE_AND_MODELS', model_part=1.0, model_weight=0.3, evidence_only_reason=None, value=0.895,
+             contributions=[dict(c['contributions'][0], weight=0.7),
+                            {'source': 'M1', 'score_sha256': sha, 'verdict': 'ANOMALOUS', 'counted': True, 'weight': 0.15,
+                             'reason': 'healthy'},
+                            {'source': 'M3', 'score_sha256': None, 'verdict': 'ANOMALOUS', 'counted': True,
+                             'weight': 0.15, 'reason': 'healthy'}])
+    b['model_health'].update(status='CORROBORATES', healthy=2, abstaining=0, agreeing=2)
+    d['confidence']['value'] = 0.895
 
 
 if __name__ == '__main__':

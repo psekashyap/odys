@@ -104,10 +104,11 @@ func TestApprovalsAreListedBoundToTheDecisionHash(t *testing.T) {
 	}
 }
 
-// Mission Control only reads approvals: there is no route, method or flag
-// that writes one. A decision is made by `./odys approve|deny <hash>`
-// (governance.py), as the OS user who runs it.
-func TestMissionControlNeverWritesAnApproval(t *testing.T) {
+// Without approve/deny enabled for the session (EnableDecisions), Mission
+// Control only reads approvals: a decision POST is refused and nothing is
+// written. A decision is made by `./odys approve|deny <hash>` (governance.py),
+// as the OS user who runs it.
+func TestWithoutDecisionsMissionControlNeverWritesAnApproval(t *testing.T) {
 	clock := approvalsT0.Add(10 * time.Second)
 	s := &Store{}
 	mux := http.NewServeMux()

@@ -30,6 +30,7 @@ image built, loaded on every node and verified (world_images.prepare_f06).
 
 Exit: 0 done | 2 refused (a safety rule or a precondition) | 3 a prerequisite is missing or an episode failed | 64 usage.
 """
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -65,9 +66,9 @@ MODE = 'OBSERVE'
 REMEDIATION_MODE_AUTO, REMEDIATION_MODE_OBSERVE = 'auto', 'observe'
 REMEDIATION_MODES = (REMEDIATION_MODE_AUTO, REMEDIATION_MODE_OBSERVE)
 REMEDIATION_MODE_ENV = 'ODYS_REMEDIATION_MODE'
-# --approve-high auto (or ODYS_APPROVE_HIGH=auto): HIGH actions of a campaign are auto-approved, each approval recorded as
-# "auto-approved by campaign configuration" with its decision hash. Unset: the policy's approve_high (manual by default).
-APPROVE_HIGH_ENV = 'ODYS_APPROVE_HIGH'
+# HIGH actions wait for an approval bound to their decision hash. Only the explicit campaign flag `odys run --approve-high
+# auto` auto-approves them (recorded in CAMPAIGN.json, each approval recorded as "auto-approved by campaign configuration"
+# with its decision hash and the source '--approve-high flag'). No policy file field or environment variable turns it on.
 GIB = 2 ** 30
 # The laptop profile. A 16 GiB workstation runs the container runtime in a VM of 8 to 12 GiB; the defaults leave room for
 # it. These are safety bounds of the local cluster, not a claim about what a scenario world needs (WORLD_NEED below).
@@ -1363,55 +1364,131 @@ def status(home, name=DEFAULT_NAME, sh=None, now=None, lab_cls=LocalLab, system=
 
 FACTORY_RUNNER = 'factory_cli.run_family (child process)'
 FACTORY_CLI = os.path.join(lab_env.REPO, 'ops', 'factory', 'v2', 'cli.py')
-REMEDIATION = ('the remediation mode (--mode, --approve-high) is passed to the Factory child as $ODYS_REMEDIATION_MODE / $ODYS_APPROVE_HIGH '
-               'for the remediation side; nothing here acts on it')
+REMEDIATION = ('the remediation mode is passed to the Factory child as --mode (it sets $ODYS_REMEDIATION_MODE for the remediation '
+               'side); --approve-high auto is passed only as the explicit argument, recorded in CAMPAIGN.json and handed to the '
+               'post-seal governance by argument: no policy file or environment variable turns it on')
 
 
 class ChildInterrupted(Exception):
-    """The Factory child was interrupted (Ctrl-C reached it): it has exited, after its own cleanup. Nothing more is launched."""
+    """The Factory child was interrupted (Ctrl-C reached it): it has exited, after its own cleanup. Nothing more is launched.
+    rcs: the exit status of every child of the wave that was launched (one per child, in launch order)."""
 
-    def __init__(self, rc):
+    def __init__(self, rc, rcs=None):
         super().__init__('the Factory child was interrupted (exit %s)' % rc)
         self.rc = rc
+        self.rcs = list(rcs) if rcs is not None else [rc]
 
 
-def _launch(argv, env, cwd):
-    """The child that runs the Factory: its own process, its own exit status. A Ctrl-C reaches it as it reaches this tool (one
-    process group), and the Factory then stops the episode and verifies its cleanup (lifecycle F5, S12: further signals are
-    deferred until the record is written). SIGTERM and SIGHUP sent to this tool alone (a service manager, a closed terminal)
-    are passed on to the child, which stops the same way. This tool waits for that, however long it takes, and holds the
-    local writer lock meanwhile: it never kills the child (subprocess.run would, a quarter of a second after a Ctrl-C, and
-    so cut off the cleanup), and after an interruption it launches nothing more. The child's own progress goes to this tool's stderr: the operator sees it, and with --json stdout
-    stays exactly one JSON document."""
-    got, child = [], []
+class WaveFailed(Exception):
+    """A child of the wave could not be started (or the runner failed): the children that did start were waited for. rcs:
+    their exit status, in launch order; error: what failed."""
+
+    def __init__(self, rcs, error):
+        super().__init__('%s: %s' % (type(error).__name__, error))
+        self.rcs, self.error = list(rcs), error
+
+
+class Terminated(KeyboardInterrupt):
+    """SIGTERM or SIGHUP reached this tool outside a wave (preparing images, admitting, post-seal): handled like a Ctrl-C, so
+    the campaign record says INTERRUPTED and nothing more is launched."""
+
+    def __init__(self, signum):
+        super().__init__('signal %d' % signum)
+        self.signum = signum
+
+
+@contextlib.contextmanager
+def _terminate_as_interrupt():
+    """While a campaign runs, SIGTERM and SIGHUP raise Terminated (a signal the caller ignores stays ignored). A wave and a
+    post-seal step swap in _launch_many's own handlers, which pass the signal on to their children, then put these back."""
+    prev = {}
+    if threading.current_thread() is threading.main_thread():
+        def on_signal(signum, frame):
+            raise Terminated(signum)
+        for s in (signal.SIGTERM, signal.SIGHUP):
+            prev[s] = signal.getsignal(s)
+            if prev[s] is not signal.SIG_IGN:
+                signal.signal(s, on_signal)
+    try:
+        yield
+    finally:
+        for s, h in prev.items():
+            signal.signal(s, h)
+
+
+def _launch_many(jobs, stdout=None):
+    """The children that run the Factory, one per cluster of a wave [(argv, env, cwd)]: each its own process, its own exit
+    status, all started before any is waited for. A Ctrl-C reaches them as it reaches this tool (one process group), and the
+    Factory then stops each episode and verifies its cleanup (lifecycle F5, S12: further signals are deferred until the
+    record is written). SIGTERM and SIGHUP sent to this tool alone (a service manager, a closed terminal) are passed on to every
+    child, which stops the same way. This tool waits for all of them, however long it takes, and holds the writer lock of
+    every cluster meanwhile: it never kills a child (subprocess.run would, a quarter of a second after a Ctrl-C, and so cut
+    off the cleanup), and after an interruption it launches nothing more (ChildInterrupted, with every exit status). A child
+    that cannot be started ends the wave once the started ones have exited (WaveFailed, with their exit status). The
+    children's output goes to `stdout` (default this tool's stderr: the operator sees it, and with --json stdout stays
+    exactly one JSON document). The post-seal steps run through here too, one child at a time, with their log as stdout."""
+    got, children = [], []
 
     def on_signal(signum, frame):
         got.append(signum)
-        if child and signum != signal.SIGINT:            # SIGINT reaches the child through the process group already
-            child[0].send_signal(signum)
+        if signum != signal.SIGINT:                      # SIGINT reaches the children through the process group already
+            for c in children:
+                c.send_signal(signum)
     prev = {}
     if threading.current_thread() is threading.main_thread():
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             prev[s] = signal.getsignal(s)
             if prev[s] is not signal.SIG_IGN:            # a signal the caller ignores (nohup) stays ignored
                 signal.signal(s, on_signal)
+    rcs, failed = [], None
     try:
         early = len(got)
-        child.append(subprocess.Popen(argv, env=env, cwd=cwd, stdout=sys.stderr))
-        for s in got[early:]:                            # arrived while the child was being started: it gets them now
-            child[0].send_signal(s)
-        while True:
-            try:
-                rc = child[0].wait()
-                break
-            except KeyboardInterrupt:                    # only when no handler could be set (not the main thread)
-                got.append(signal.SIGINT)
+        try:
+            for argv, env, cwd in jobs:
+                children.append(subprocess.Popen(argv, env=env, cwd=cwd, stdout=stdout or sys.stderr))
+        except Exception as x:                           # noqa: BLE001 -- the started children are still waited for
+            failed = x
+        finally:
+            for s in got[early:]:                        # arrived while the children were being started: they get them now
+                for c in children:
+                    c.send_signal(s)
+            for c in children:                           # a child that could not start: the ones that did are waited for
+                while True:
+                    try:
+                        rcs.append(c.wait())
+                        break
+                    except KeyboardInterrupt:            # only when no handler could be set (not the main thread)
+                        got.append(signal.SIGINT)
     finally:
         for s, h in prev.items():
             signal.signal(s, h)
     if got:
-        raise ChildInterrupted(rc)
-    return rc
+        raise ChildInterrupted(rcs[0] if len(rcs) == 1 else rcs, rcs)
+    if failed is not None:
+        raise WaveFailed(rcs, failed)
+    return rcs
+
+
+def _launch(argv, env, cwd):
+    """The one child of a single-cluster wave (_launch_many)."""
+    return _launch_many([(argv, env, cwd)])[0]
+
+
+def _run_wave(runner, jobs):
+    """The exit status of every job of a wave. The production runner starts them together (_launch_many); another runner
+    (a test double) runs them one after the other. An interruption stops the wave: ChildInterrupted carries the exit status
+    of every child that was launched, and the rest of the wave is not launched; a runner failure is WaveFailed, likewise."""
+    if runner is _launch:
+        return _launch_many(jobs)
+    rcs = []
+    for argv, env, cwd in jobs:
+        try:
+            rcs.append(runner(argv, env=env, cwd=cwd))
+        except ChildInterrupted as e:
+            raise ChildInterrupted(e.rc, rcs + [e.rc])
+        except Exception as e:                           # noqa: BLE001 -- the launched ones are examined by the caller
+            raise WaveFailed(rcs, e)
+    return rcs
 
 
 def hold_files(store):
@@ -1612,97 +1689,443 @@ def prepare_images(home, store, name, scenarios, sh=None, log=None, build_home=N
     return {'f06': b}
 
 
-def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=None, mode='observe', approve_high=None,
-            prom_port=PROM_PORT_BASE, tools=None, runner=_launch, now=None, clock=None, prepare=prepare_images, busy=busy_host):
-    """`odys run S|--all` on one ODYS-owned Factory-topology cluster: each scenario through the Factory's own runner.
+# ---------------------------------------------------------------- the campaign record of `odys run`
+CAMPAIGN_SCHEMA = SCHEMA + '.campaign'
+CAMPAIGN_ID_RE = re.compile(r'^campaign-[0-9]{8}T[0-9]{6}Z(-[1-9][0-9]?)?$')
+# an episode with one of these outcomes ended (or was refused before anything ran): `odys run --resume` does not launch it again
+FINISHED = ('VALID', 'PLANNED', 'REFUSED', 'FAILED')
+DEMO = os.path.join(lab_env.REPO, 'apps', 'odys-demo')
+POST_SEAL_BLINDING = 'BLIND_CANDIDATE'     # requested; the evaluator's own per-episode label is authoritative
 
-    Nothing here plans, admits or runs an episode, and no seed is taken here: each scenario is one child process,
-    `cli.py factory --store STORE --local-home HOME --local-name NAME --prom-port P --invocation-dir DIR run --family S
-    --profile P --mode M [--approve-high auto] [--plan-only]` (the entry point of `odys factory`), with KUBECONFIG set to
-    this home's kubeconfig. The child is factory_cli: local_lab_context re-verifies this cluster, the build and the policy,
-    then run_family plans (host gate, capacity, seed reservation, preflight) and runs the episode (fe.run with its guard,
-    STOP and verified cleanup, the seed reconciliation, the scorecard, the capacity calibration).
 
-    Checked here before the first launch and again before every later one (_launch_problem): the STOP latches, a session in
-    force and unchanged, the topology, the caps, no heavy work on the host. The cluster's writer lock is held throughout (`odys down` cannot remove the
-    cluster under an episode). A child succeeded only with its own record (_child_outcome). A scenario that is refused or
-    not valid is reported and the next one is launched; an unclean or unknown cleanup, a STOP, a hold or an interruption ends
-    the invocation."""
+def campaign_paths(store, campaign_id):
+    """<store>/campaigns/<campaign id>/: CAMPAIGN.json (the record) and CAMPAIGN.lock (one `odys run` at a time per campaign)."""
+    d = os.path.join(os.path.abspath(store), 'campaigns', campaign_id)
+    return {'dir': d, 'record': os.path.join(d, 'CAMPAIGN.json'), 'lock': os.path.join(d, 'CAMPAIGN.lock')}
+
+
+def _new_campaign_id(store, now):
+    """The next free campaign-<UTC>[-N] of this second; its directory is created here exclusively (0700)."""
+    parent = os.path.join(os.path.abspath(store), 'campaigns')
+    os.makedirs(parent, mode=0o700, exist_ok=True)
+    base = 'campaign-' + time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(now))
+    for n in range(100):
+        cid = base + ('-%d' % n if n else '')
+        try:
+            os.mkdir(os.path.join(parent, cid), 0o700)
+            return cid
+        except FileExistsError:
+            continue
+    raise LocalRefused('a hundred campaigns began in the second of %s: refused' % base)
+
+
+def load_campaign(store, campaign_id):
+    """The campaign record of <store>/campaigns/<campaign id>, or LocalRefused."""
+    if not CAMPAIGN_ID_RE.match(str(campaign_id)):
+        raise LocalRefused('--resume %r is not a campaign id (campaign-<UTC>[-N], as `odys run` printed it)' % campaign_id, 64)
+    path = campaign_paths(store, campaign_id)['record']
+    try:
+        rec = common.read_json(path)
+    except (OSError, ValueError) as e:
+        raise LocalRefused('campaign %s: no readable record %s (%s)' % (campaign_id, path, type(e).__name__))
+    if not isinstance(rec, dict) or rec.get('schema') != CAMPAIGN_SCHEMA or rec.get('campaign_id') != campaign_id or \
+            not isinstance(rec.get('episodes'), list):
+        raise LocalRefused('campaign %s: %s is not its campaign record (%s)' % (campaign_id, path, CAMPAIGN_SCHEMA))
+    return rec
+
+
+def _save_campaign(rec, path):
+    """CAMPAIGN.json, rewritten atomically after every transition: an interrupted run leaves a whole record."""
+    rec['updated_at'] = _iso(time.time())
+    _write_private(path, (json.dumps(rec, indent=1, sort_keys=True) + '\n').encode())
+
+
+class _CampaignLock(Writer):
+    """CAMPAIGN.lock: two `odys run` invocations never write one campaign record."""
+
+    def __init__(self, path):
+        self.path, self.fd = path, None
+
+
+def _store_writer_held(store):
+    """Whether a process holds the store's writer lock (an episode is running on it). A missing lock file is not held."""
+    from . import store as store_mod
+    try:
+        fd = os.open(store_mod.paths(store)['writer_lock'], os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def post_seal_dir(out_root, campaign_id):
+    """Where the post-seal output of a campaign goes: <out root>/<campaign id>/{evidence,run,logs}."""
+    return os.path.join(os.path.abspath(out_root), campaign_id)
+
+
+def post_seal_steps(base_store, campaign_path, episode_id, out, approve_high=None, mode=None, py=None):
+    """[(step, argv)] of the post-seal pipeline of one episode into `out` (post_seal; replay_campaign.steps runs the same two
+    tools over a whole recorded campaign). mode: the campaign's remediation mode, handed to governance by argument."""
+    py = [py or sys.executable, '-I', '-B']
+    ev, run = os.path.join(out, 'evidence'), os.path.join(out, 'run')
+    return [('evidence', py + [os.path.join(DEMO, 'evidence_pack.py'), 'build', '--store', base_store, '--campaign', campaign_path,
+                               '--episode', episode_id, '--append', '--out', ev]),
+            ('run', py + [os.path.join(DEMO, 'pipeline.py'), 'run-seq', '--evidence', ev, '--out', run, '--only', episode_id,
+                          '--append', '--blinding', POST_SEAL_BLINDING] + (['--approve-high', approve_high] if approve_high else [])
+             + (['--mode', mode] if mode else []))]
+
+
+def _launch_step(argv, stdout, cwd):
+    """One post-seal step: a child under _launch_many (a signal reaches it and it is waited for; never an orphan)."""
+    return _launch_many([(argv, None, cwd)], stdout=stdout)[0]
+
+
+def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id, out_root, approve_high=None, mode=None, launch=None):
+    """The post-seal pipeline of ONE sealed episode of a campaign, into post_seal_dir(out_root, campaign id):
+      1. evidence_pack.py build --campaign CAMPAIGN.json --episode EP --append: the episode's sealed Brain-safe view joins the
+         campaign's evidence pack (evidence/), verified against its archive and dataset record;
+      2. pipeline.py run-seq --only EP --append --mode M: model scores, the Brain sequence (sealed decisions), governance
+         (NoExecutor, the campaign's mode and --approve-high by argument) and the evaluator: run/EP/SCORECARD.json, and
+         run/CAMPAIGN-SCORECARD.json recomputed over every episode of the campaign so far.
+    It is called only for an episode whose child ended with VALID_EPISODE and CLEAN cleanup, after the child exited: the
+    episode's decisions were sealed in the episode, and the evaluator seals the sequence again before it reads truth. It
+    refuses while the episode's store writer lock is held. Nothing here touches Kubernetes or writes to the store. Both
+    steps may run again for the same episode (a resumed campaign): a finished step is verified and left as it is, a half
+    one is replaced. Each step is a child of launch (default _launch_step): a signal reaches it, it is waited for, and the
+    interruption is raised (ChildInterrupted) once it has exited.
+    Returns {'status': DONE | FAILED, 'out', 'step', 'reason', 'logs', 'mode'}: DONE only when the run step exited 0 and both
+    the episode's scorecard and the campaign scorecard exist; a failure never changes the episode's result."""
+    launch = launch or _launch_step
+    out = post_seal_dir(out_root, campaign_id)
+    logs = os.path.join(out, 'logs')
+    res = {'status': 'FAILED', 'out': out, 'step': None, 'reason': '', 'logs': {}, 'mode': mode}
+    if _store_writer_held(cluster_store_):
+        return dict(res, step='seal', reason='the writer lock of %s is held: an episode is running on that store' % cluster_store_)
+    for d in (os.path.dirname(out), out, logs):
+        os.makedirs(d, mode=0o700, exist_ok=True)
+    for step, argv in post_seal_steps(base_store, campaign_path, episode_id, out, approve_high, mode):
+        log = os.path.join(logs, '%s.%s.log' % (episode_id, step))
+        res['logs'][step] = log
+        fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'w') as fh:
+            rc = launch(argv, stdout=fh, cwd=lab_env.REPO)
+        if rc != 0:
+            return dict(res, step=step, reason='%s exited %s (log %s)' % (os.path.basename(argv[3]), rc, log))
+    run = os.path.join(out, 'run')
+    card, camp = os.path.join(run, episode_id, 'SCORECARD.json'), os.path.join(run, 'CAMPAIGN-SCORECARD.json')
+    missing = [p for p in (card, camp) if not os.path.isfile(p)]
+    if missing:
+        return dict(res, step='run', reason='no scorecard: %s (log %s)' % (', '.join(missing), res['logs'].get('run')))
+    return dict(res, status='DONE', run=run, scorecard=card, campaign_scorecard=camp)
+
+
+def _episode_entry(scenario):
+    return {'scenario': scenario, 'outcome': 'PENDING', 'cluster': None, 'exit': None, 'reason': '', 'record': None, 'result': None,
+            'cleanup': None, 'episode_id': None, 'run_dir': None, 'scorecard': None, 'unsafe_cleanup': False, 'argv': None,
+            'post_seal': None}
+
+
+def _campaign_status(episodes, plan_only, post_seal_root=None):
+    """The status of a campaign whose every launch happened: the worst outcome, else PLANNED / COMPLETE. With a post-seal
+    root, a campaign whose episodes all ended VALID but whose post-seal of one of them did not finish is POST_SEAL_FAILED
+    (`odys run --resume ID` runs it again); the episodes' own results stand."""
+    bad = [e for e in episodes if e['outcome'] not in ('VALID', 'PLANNED')]
+    if bad:
+        return ('FAILED' if any(e['outcome'] == 'FAILED' for e in bad) else 'REFUSED'), \
+            '; '.join('%s: %s' % (e['scenario'], e['reason'] or e['outcome']) for e in bad)[:2000]
+    unsealed = [e for e in episodes if post_seal_root and not plan_only and e['outcome'] == 'VALID' and
+                (e.get('post_seal') or {}).get('status') != 'DONE']
+    if unsealed:
+        return 'POST_SEAL_FAILED', '; '.join('%s: post-seal %s: %s' % (e['scenario'], (e.get('post_seal') or {}).get('status'),
+                                                                        (e.get('post_seal') or {}).get('reason', '')) for e in unsealed)[:2000]
+    return ('PLANNED' if plan_only else 'COMPLETE'), ''
+
+
+def _keep_earlier(e):
+    """An episode launched again on --resume (or refused at preparation then) keeps its earlier try under 'earlier'. A
+    scenario that never launched has no try to keep."""
+    if e['outcome'] not in ('PENDING', 'NOT_LAUNCHED'):
+        e.setdefault('earlier', []).append({k: v for k, v in e.items() if k != 'earlier'})
+
+
+def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=None, mode=REMEDIATION_MODE_AUTO, approve_high=None,
+            prom_port=PROM_PORT_BASE, tools=None, runner=_launch, now=None, clock=None, prepare=prepare_images, busy=busy_host,
+            clusters=None, resume=None, post_seal_root=None, post_seal_fn=post_seal):
+    """`odys run S|--all` on the ODYS-owned Factory-topology cluster(s): the campaign runner. Each scenario is one episode
+    through the Factory's own runner, recorded in the campaign record <store>/campaigns/<id>/CAMPAIGN.json.
+
+    Nothing here plans, admits or runs an episode, and no seed is taken here (the planner reserves each seed from the
+    cluster's own seed stream): each scenario is one child process, `cli.py factory --store STORE --local-home HOME
+    --local-name NAME --prom-port P --invocation-dir DIR run --family S --mode M [--profile P] [--approve-high auto]
+    [--plan-only]` (the entry point of `odys factory`), with KUBECONFIG set to that cluster's kubeconfig. The child is
+    factory_cli: local_lab_context re-verifies the cluster, the build and the policy, then run_family plans (host gate,
+    capacity, seed reservation, preflight) and runs the episode (fe.run with its guard, STOP and verified cleanup, the seed
+    reconciliation, the scorecard, the capacity calibration).
+
+    clusters: the slots [{'home', 'name', 'prom_port'}] of `odys up --clusters N` to spread the episodes over (default: this
+    one cluster). Episodes run in waves: one episode per cluster at a time, each cluster with its own writer lock (held
+    throughout), its own store (cluster_store) and its own Prometheus port; the next wave starts when every episode of
+    the wave has ended. Never two episodes on one cluster.
+
+    Checked before the campaign and again right before every wave launches (after its world images were prepared and after
+    any post-seal), for every cluster (_launch_problem): the STOP latches, the hold files, a session in force and unchanged,
+    the topology, the caps, no heavy work on the host; a refusal launches nothing of the wave. A child succeeded only with
+    its own record (_child_outcome). A scenario that is refused or not valid is recorded and the next one is launched; an
+    unclean or unknown cleanup, a STOP, a hold, an interruption (Ctrl-C, or SIGTERM/SIGHUP, passed on to the children) or a
+    child that cannot be started ends the invocation, and the record says what was not launched. A child of an interrupted
+    wave that had already ended with its own record keeps its outcome. Any other error still finishes the record (FAILED).
+
+    Post-seal (post_seal_root given, not for a plan): after each wave, once the wave's outcomes (and an unclean cleanup's
+    FAILED) are recorded, every episode of it that ended VALID_EPISODE with CLEAN cleanup goes through post_seal_fn
+    (evidence pack, models, Brain, governance with the campaign's mode, evaluator) into <post_seal_root>/<campaign id>;
+    its outcome is recorded with the episode and never changes the episode's result. A campaign whose post-seal did not
+    finish is POST_SEAL_FAILED.
+
+    resume: the id of an earlier campaign. Its scenarios, profile, mode, approve_high and plan setting are the record's; the
+    episodes that finished (FINISHED) are not launched again, and a valid episode whose post-seal never ran, was cut off
+    or failed gets it now."""
     from . import factory_cli, planner, world_images
     clock = clock or ((lambda: now) if now is not None else time.time)
     now = clock() if now is None else now
-    _local_name(name)
-    unknown = [x for x in scenarios if x not in planner.OFFERED]
+    slots = [dict(sl) for sl in clusters] if clusters else [{'home': home, 'name': name, 'prom_port': prom_port}]
+    for sl in slots:
+        _local_name(sl['name'])
+    if len({sl['name'] for sl in slots}) != len(slots):
+        raise LocalRefused('a cluster is named twice: %s' % ', '.join(sl['name'] for sl in slots), 64)
+    base_store = os.path.abspath(store)
+    camp = load_campaign(base_store, resume) if resume else None
+    if camp:
+        scenarios, profile, mode, approve_high, plan_only = (camp['scenarios'], camp['profile'], camp['mode'], camp['approve_high'],
+                                                             bool(camp['plan_only']))
+    unknown = [x for x in (scenarios or []) if x not in planner.OFFERED]
     if unknown or not scenarios:
         raise LocalRefused('unknown scenario %s (one of: %s)' % (', '.join(unknown) or '(none)', ', '.join(planner.OFFERED)), 64)
     if profile is not None and profile not in planner.RUN_PROFILES:
         raise LocalRefused('unknown profile %r (one of: %s)' % (profile, ', '.join(planner.RUN_PROFILES)), 64)
-    if mode not in ('auto', 'observe') or approve_high not in (None, 'auto'):
+    if mode not in REMEDIATION_MODES or approve_high not in (None, 'auto'):
         raise LocalRefused('--mode is auto or observe and --approve-high is auto (got %r, %r)' % (mode, approve_high), 64)
-    p = home_paths(home)
-    base_store = os.path.abspath(store)
-    store = cluster_store(base_store, name)
-    why, rec, fit = _launch_problem(home, store, name, now, busy=busy, global_store=base_store)
-    if why:
-        raise LocalRefused(why)
+    if post_seal_root is not None:
+        psr = os.path.realpath(post_seal_root)                # a symlink never reaches inside a store or the checkout
+        for tree in (os.path.realpath(base_store), os.path.realpath(lab_env.REPO)):
+            if psr == tree or psr.startswith(tree + os.sep):
+                raise LocalRefused('the post-seal root %s lies inside %s: give one outside every store and checkout' % (psr, tree), 64)
+        post_seal_root = psr
+    for sl in slots:
+        sl['store'] = cluster_store(base_store, sl['name'])
+        why, rec, fit = _launch_problem(sl['home'], sl['store'], sl['name'], now, busy=busy, global_store=base_store)
+        if why:
+            raise LocalRefused(why if len(slots) == 1 else 'cluster %s: %s' % (sl['name'], why))
+        sl.update(session_sha=rec['content_sha256'], fit=fit, env=dict(os.environ, KUBECONFIG=home_paths(sl['home'])['kubeconfig']),
+                  prepared={})
     _ensure_store(base_store)
-    _ensure_store(store)
+    for sl in slots:
+        _ensure_store(sl['store'])
     try:
         k, m = tools or factory_cli.tool_paths()
     except factory_cli.FactoryRefused as e:
         raise LocalRefused(str(e), EXIT_PREREQUISITE)
-    env = dict(os.environ, KUBECONFIG=p['kubeconfig'])
-    session_sha = rec['content_sha256']
-    results, status, reason, left = [], None, '', []
-    with Writer(home):
-        ledger = lab_env.Ledger(p['home'], name)
-        prepared = {}
-        for i, s in enumerate(scenarios):
-            t = clock() if i else now                        # the first launch is the one just admitted
-            why = _launch_problem(home, store, name, t, session_sha, busy=busy, global_store=base_store)[0] if i else ''
-            if why:                                          # the boundary of this launch: admitted again, or nothing more
-                status, reason, left = 'REFUSED', why, scenarios[i:]
-                break
-            if not plan_only and not prepared and world_images.needs_f06([s]):
-                try:                                         # this scenario's world images, once they prepare; else this one is refused
-                    prepared = prepare(home, store, name, [s]) or {}
-                except LocalRefused as e:
-                    results.append({'scenario': s, 'outcome': 'REFUSED', 'reason': 'world image preparation: %s' % e, 'exit': None,
-                                    'argv': None, 'record': None, 'result': None, 'cleanup': None, 'episode_id': None,
-                                    'scorecard': None, 'unsafe_cleanup': False})
-                    ledger.event('RUN_FACTORY_PREPARE_REFUSED', scenario=s, reason=str(e)[:500])
+    cwd = os.path.join(lab_env.REPO, 'ops', 'factory')
+    status, reason, left = None, '', []
+    with contextlib.ExitStack() as locks:
+        for sl in slots:
+            locks.enter_context(Writer(sl['home']))
+            sl['ledger'] = lab_env.Ledger(home_paths(sl['home'])['home'], sl['name'])
+        cid = camp['campaign_id'] if camp else _new_campaign_id(base_store, now)
+        cp = campaign_paths(base_store, cid)
+        locks.enter_context(_CampaignLock(cp['lock']))
+        if camp:
+            camp = load_campaign(base_store, cid)           # read again under its lock
+            camp.setdefault('resumed_at', []).append(_iso(now))
+        else:
+            camp = {'schema': CAMPAIGN_SCHEMA, 'campaign_id': cid, 'created_at': _iso(now), 'scenarios': list(scenarios),
+                    'profile': profile or planner.DEFAULT_RUN_PROFILE, 'mode': mode, 'approve_high': approve_high,
+                    'plan_only': bool(plan_only), 'runner': FACTORY_RUNNER, 'store': base_store,
+                    'episodes': [_episode_entry(s) for s in scenarios], 'post_seal_root': post_seal_root,
+                    'post_seal_dir': post_seal_dir(post_seal_root, cid) if post_seal_root else None}
+        if post_seal_root and not camp.get('post_seal_root'):
+            camp.update(post_seal_root=post_seal_root, post_seal_dir=post_seal_dir(post_seal_root, cid))
+        camp.update(status='RUNNING', reason='', clusters=[{'name': sl['name'], 'store': sl['store'], 'prom_port': int(sl['prom_port'])}
+                                                         for sl in slots], not_launched=[])
+        _save_campaign(camp, cp['record'])
+        by_scenario = {e['scenario']: e for e in camp['episodes']}
+        results = []
+        resume_hint = 'interrupted: `odys run --resume %s` runs it' % cid
+
+        def seal(entries):
+            """Post-seal every entry that ended VALID (VALID_EPISODE, CLEAN) and has none yet, in launch order. An interruption
+            (Ctrl-C, SIGTERM/SIGHUP, passed on to the post-seal child) records NOT_RUN and ends the invocation."""
+            for e in entries:
+                if plan_only or e['outcome'] != 'VALID' or e.get('post_seal'):
                     continue
-            inv = _new_invocation_dir(store, t)
-            argv = [sys.executable, '-I', '-B', FACTORY_CLI, 'factory', '--store', store, '--local-home', p['home'], '--local-name', name,
-                    '--prom-port', str(int(prom_port)), '--kubectl', k, '--modcache', m, '--invocation-dir', inv,
-                    'run', '--family', s, '--mode', mode] + (['--profile', profile] if profile else []) + \
-                (['--approve-high', approve_high] if approve_high else []) + (['--plan-only'] if plan_only else [])
-            ledger.event('RUN_FACTORY_CHILD', scenario=s, argv=argv, plan_only=bool(plan_only), invocation_dir=inv)
+                if not camp.get('post_seal_root'):
+                    e['post_seal'] = {'status': 'NOT_RUN', 'reason': 'no post-seal root was given'}
+                    continue
+                sl = next((s for s in slots if s['name'] == e['cluster']), None)
+                cstore = sl['store'] if sl else cluster_store(base_store, e['cluster'])
+                e['post_seal'] = {'status': 'RUNNING'}
+                _save_campaign(camp, cp['record'])
+                try:
+                    e['post_seal'] = post_seal_fn(base_store, cstore, cp['record'], cid, e['episode_id'], camp['post_seal_root'],
+                                                  approve_high=approve_high, mode=mode)
+                except (KeyboardInterrupt, ChildInterrupted) as x:
+                    e['post_seal'] = {'status': 'NOT_RUN', 'reason': resume_hint}
+                    _save_campaign(camp, cp['record'])
+                    if isinstance(x, ChildInterrupted):
+                        raise KeyboardInterrupt(str(x))
+                    raise
+                except Exception as x:    # noqa: BLE001 -- a post-seal failure is recorded; it never hides the episode result
+                    e['post_seal'] = {'status': 'FAILED', 'reason': '%s: %s' % (type(x).__name__, x)}
+                _save_campaign(camp, cp['record'])
+
+        def unlaunch(e, prior, why):
+            """An entry made ready for a launch that never happened: back to what it was before (a scenario that had never
+            launched: NOT_LAUNCHED, with why)."""
+            e.clear()
+            e.update(prior)
+            if e['outcome'] in ('PENDING', 'NOT_LAUNCHED'):
+                e.update(outcome='NOT_LAUNCHED', reason=why)
+
+        wave, started = [], False
+        with _terminate_as_interrupt():
             try:
-                rc = runner(argv, env=env, cwd=os.path.join(lab_env.REPO, 'ops', 'factory'))
-            except ChildInterrupted as e:
-                o = dict(_child_outcome(s, inv, e.rc, not plan_only), outcome='INTERRUPTED', reason=str(e))
-                results.append(dict(o, scenario=s, exit=e.rc, argv=argv))
-                ledger.event('RUN_FACTORY_INTERRUPTED', scenario=s, exit=e.rc, not_launched=scenarios[i + 1:])
-                status, reason, left = 'INTERRUPTED', '%s: %s; nothing more is launched' % (s, e), scenarios[i + 1:]
-                break
-            o = _child_outcome(s, inv, rc, not plan_only)
-            results.append(dict(o, scenario=s, exit=rc, argv=argv))
-            ledger.event('RUN_FACTORY_CHILD_EXIT', scenario=s, exit=rc, outcome=o['outcome'], result=o['result'], cleanup=o['cleanup'],
-                         record=o['record'])
-            if o['unsafe_cleanup']:                          # an episode whose cleanup is not known CLEAN ends the invocation
-                status, reason, left = 'FAILED', '%s: %s' % (s, o['reason']), scenarios[i + 1:]
-                break
+                # on --resume: a valid episode whose post-seal never ran, was cut off or failed gets it now
+                again = [e for e in camp['episodes'] if e['outcome'] == 'VALID' and
+                         (e.get('post_seal') or {}).get('status') in ('NOT_RUN', 'RUNNING', 'FAILED')]
+                for e in again:
+                    e['post_seal'] = None
+                seal(again)
+                queue = [s for s in scenarios if by_scenario[s]['outcome'] not in FINISHED]
+                while queue and not status:
+                    picks = []
+                    for sl in slots:
+                        while queue and not any(p[0] is sl for p in picks):
+                            s = queue.pop(0)
+                            e = by_scenario[s]
+                            if not plan_only and not sl['prepared'] and world_images.needs_f06([s]):
+                                try:                         # this cluster's world images, once they prepare; else this one is refused
+                                    sl['prepared'] = prepare(sl['home'], sl['store'], sl['name'], [s]) or {}
+                                except LocalRefused as x:
+                                    _keep_earlier(e)
+                                    e.update(_episode_entry(s), outcome='REFUSED', cluster=sl['name'],
+                                             reason='world image preparation: %s' % x,
+                                             unsafe_cleanup=any(y.get('unsafe_cleanup') for y in e.get('earlier', [])))
+                                    results.append(e)
+                                    sl['ledger'].event('RUN_FACTORY_PREPARE_REFUSED', scenario=s, reason=str(x)[:500])
+                                    continue
+                            picks.append((sl, s))
+                    if not picks:
+                        continue
+                    t = clock()
+                    for sl in slots:                         # right before the launch: admitted again, or nothing of the wave
+                        why = _launch_problem(sl['home'], sl['store'], sl['name'], t, sl['session_sha'], busy=busy,
+                                              global_store=base_store)[0]
+                        if why:
+                            status, reason = 'REFUSED', why if len(slots) == 1 else 'cluster %s: %s' % (sl['name'], why)
+                            break
+                    if status:
+                        queue[:0] = [s for _, s in picks]
+                        break
+                    for sl, s in picks:
+                        e = by_scenario[s]
+                        prior = json.loads(json.dumps(e))
+                        inv = _new_invocation_dir(sl['store'], t)
+                        argv = [sys.executable, '-I', '-B', FACTORY_CLI, 'factory', '--store', sl['store'], '--local-home',
+                                home_paths(sl['home'])['home'], '--local-name', sl['name'], '--prom-port', str(int(sl['prom_port'])),
+                                '--kubectl', k, '--modcache', m, '--invocation-dir', inv, 'run', '--family', s, '--mode', mode] + \
+                            (['--profile', profile] if profile else []) + (['--approve-high', approve_high] if approve_high else []) + \
+                            (['--plan-only'] if plan_only else [])
+                        _keep_earlier(e)
+                        e.update(outcome='RUNNING', cluster=sl['name'], argv=argv, invocation_dir=inv, reason='', post_seal=None)
+                        wave.append((sl, s, inv, argv, prior))
+                    _save_campaign(camp, cp['record'])
+                    for sl, s, inv, argv, _ in wave:
+                        sl['ledger'].event('RUN_FACTORY_CHILD', scenario=s, argv=argv, plan_only=bool(plan_only), invocation_dir=inv,
+                                           campaign=cid)
+                    interrupted = failed = None
+                    started = True
+                    try:
+                        rcs = _run_wave(runner, [(argv, sl['env'], cwd) for sl, _, _, argv, _ in wave])
+                    except ChildInterrupted as x:
+                        interrupted, rcs = x, x.rcs
+                    except WaveFailed as x:
+                        failed, rcs = x, x.rcs
+                    done = []
+                    for (sl, s, inv, argv, _), rc in zip(wave, rcs):
+                        o = _child_outcome(s, inv, rc, not plan_only)
+                        e = by_scenario[s]
+                        if interrupted and o['record'] is None:     # stopped by the interruption: it never wrote its own record
+                            o = dict(o, outcome='INTERRUPTED', reason=str(ChildInterrupted(rc)))
+                            sl['ledger'].event('RUN_FACTORY_INTERRUPTED', scenario=s, exit=rc, not_launched=queue)
+                        else:                                       # it ended with its own record: that outcome stands
+                            sl['ledger'].event('RUN_FACTORY_CHILD_EXIT', scenario=s, exit=rc, outcome=o['outcome'], result=o['result'],
+                                               cleanup=o['cleanup'], record=o['record'])
+                        e.update(o, exit=rc, run_dir=os.path.join(sl['store'], 'runs', o['episode_id']) if o['episode_id'] else None)
+                        if (interrupted or failed) and e['outcome'] == 'VALID' and not plan_only:
+                            e['post_seal'] = {'status': 'NOT_RUN', 'reason': resume_hint}
+                        results.append(e)
+                        done.append(e)
+                    why = 'interrupted before its launch' if interrupted else 'not launched: %s' % failed if failed else ''
+                    for sl, s, _, _, prior in wave[len(rcs):]:        # the wave stopped before these
+                        unlaunch(by_scenario[s], prior, why)
+                    queue[:0] = [s for _, s, _, _, _ in wave[len(rcs):]]
+                    wave, started = [], False
+                    # an episode whose cleanup is not known CLEAN ends the invocation: FAILED, recorded before any post-seal
+                    unsafe = [e for e in done if e['unsafe_cleanup'] and e['outcome'] != 'INTERRUPTED']
+                    if unsafe:
+                        status, reason = 'FAILED', '; '.join('%s: %s' % (e['scenario'], e['reason']) for e in unsafe)
+                    elif failed:
+                        status, reason = 'FAILED', 'a child could not be started (%s); nothing more is launched' % failed
+                    elif interrupted:
+                        status, reason = 'INTERRUPTED', '%s: %s; nothing more is launched' % (', '.join(e['scenario'] for e in done),
+                                                                                              interrupted)
+                    if status:
+                        camp.update(status=status, reason=reason)
+                    _save_campaign(camp, cp['record'])
+                    if interrupted or failed:
+                        break
+                    seal(done)
+                left = list(queue)
+            except KeyboardInterrupt as x:
+                for sl, s, _, _, prior in (wave if not started else []):
+                    unlaunch(by_scenario[s], prior, 'interrupted before its launch')
+                if status != 'FAILED':
+                    status, reason = 'INTERRUPTED', 'interrupted (%s) between episodes; nothing more is launched' % (
+                        'signal %d' % x.signum if isinstance(x, Terminated) else 'Ctrl-C')
+                left = [s for s in scenarios if by_scenario[s]['outcome'] not in FINISHED]
+            except Exception as x:        # noqa: BLE001 -- the record is finished (FAILED), whatever went wrong
+                for sl, s, _, _, prior in (wave if not started else []):
+                    unlaunch(by_scenario[s], prior, 'not launched: %s: %s' % (type(x).__name__, x))
+                for e in camp['episodes']:
+                    if e['outcome'] == 'RUNNING':                     # launched, and never examined: its cleanup is unknown
+                        e.update(outcome='FAILED', unsafe_cleanup=True, reason='cleanup unknown: the runner failed after its launch')
+                status, reason = 'FAILED', '%s: %s' % (type(x).__name__, x)
+                left = [s for s in scenarios if by_scenario[s]['outcome'] not in FINISHED]
+        for s in left:
+            if by_scenario[s]['outcome'] == 'PENDING':
+                by_scenario[s]['outcome'] = 'NOT_LAUNCHED'
         if status and left:
-            ledger.event('RUN_FACTORY_STOPPED', status=status, reason=reason, not_launched=left)
-    if not status:                                           # every scenario was launched: the worst outcome is the status
-        bad = [r for r in results if r['outcome'] not in ('VALID', 'PLANNED')]
-        status = ('FAILED' if any(r['outcome'] == 'FAILED' for r in bad) else 'REFUSED') if bad else ('PLANNED' if plan_only else 'COMPLETE')
-        reason = '; '.join('%s: %s' % (r['scenario'], r['reason']) for r in bad)[:2000]
-    return {'schema': SCHEMA + '.execute', 'runner': FACTORY_RUNNER, 'store': store, 'cluster': name, 'prom_port': int(prom_port),
+            for sl in slots:
+                sl['ledger'].event('RUN_FACTORY_STOPPED', status=status, reason=reason, not_launched=left, campaign=cid)
+        if not status:                                           # every scenario was launched: the worst outcome is the status
+            status, reason = _campaign_status(camp['episodes'], plan_only, camp.get('post_seal_root'))
+        ps = [e['post_seal'] for e in camp['episodes'] if e.get('post_seal')]
+        camp.update(status=status, reason=reason, not_launched=left,
+                    post_seal={st: sum(1 for p in ps if p.get('status') == st) for st in sorted({p.get('status') for p in ps})})
+        _save_campaign(camp, cp['record'])
+    first = slots[0]
+    return {'schema': SCHEMA + '.execute', 'runner': FACTORY_RUNNER, 'store': first['store'], 'cluster': first['name'],
+            'clusters': [sl['name'] for sl in slots], 'prom_port': int(first['prom_port']),
             'execution': 'PLAN_ONLY' if plan_only else 'BOUNDED', 'profile': profile or planner.DEFAULT_RUN_PROFILE, 'mode': mode,
-            'approve_high': approve_high, 'prepared': prepared, 'results': results, 'not_launched': left, 'status': status,
-            'reason': reason, 'records': os.path.join(store, 'factory'), 'world_fit': fit, 'remediation': REMEDIATION}
+            'approve_high': approve_high, 'prepared': first['prepared'] if len(slots) == 1 else {sl['name']: sl['prepared'] for sl in slots},
+            'results': results, 'not_launched': left, 'status': status, 'reason': reason, 'records': os.path.join(first['store'], 'factory'),
+            'world_fit': first['fit'], 'remediation': REMEDIATION, 'campaign_id': cid, 'campaign': cp['record'],
+            'post_seal_dir': camp.get('post_seal_dir'), 'post_seal': camp['post_seal'], 'resumed': bool(resume)}
 
 
 def cluster_exists(slot, sh=None, lab_cls=None):

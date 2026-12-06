@@ -2,7 +2,6 @@
  "schema": "odys.remediation-policy.v1",
  "description": "The one remediation policy of ODYS: edit it to change what ODYS may do on a world it created. In mode auto, LOW actions run automatically and HIGH actions wait for an approval bound to the decision hash (odys approve <hash>), unless the campaign runs with --approve-high auto. In mode observe ODYS decides and records and never executes. The loader enforces floors: rollback, terminate_db_connections and load_shed are always HIGH; every limit is bounded by the shipped safety values, which an edit may tighten and never loosen (max_actions_per_episode stays 1; caps, token budgets, TTLs, timeouts, blast radii and scale/load-shed bounds may only go down; cooldowns, dedup windows, refill intervals, the effect-observed wait and the blast-radius window may only go up); and ODYS only acts on world namespaces it owns (arena-*, labelled arena.aiops/owned=true and app.kubernetes.io/managed-by=arena-ctl).",
  "mode": "auto",
- "approve_high": "manual",
  "global": {
   "max_actions_per_episode": 1,
   "min_effect_observed_s": 30,

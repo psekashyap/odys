@@ -6,9 +6,11 @@ package brainplane
 //   - the approvals of HIGH remediation actions: the write-once records
 //     ops/factory/v2/connector/approvals.py keeps per decision hash
 //     (<root>/<hash>/REQUEST-NNNN.json, odys.remediation-approval-request.v1,
-//     and DECISION-NNNN.json, odys.remediation-approval.v1). Read only: a
-//     decision is made by `./odys approve|deny <decision_hash>`
-//     (governance.py), as the OS user who runs it, never here. The root and
+//     and DECISION-NNNN.json, odys.remediation-approval.v1). A decision is
+//     made by `./odys approve|deny <decision_hash>` (governance.py), as the
+//     OS user who runs it; the approve/deny of this server for a session
+//     token runs that same command (approvaldecisions.go), and nothing in
+//     this package writes a record. The root and
 //     every record in it must belong to the user this server runs as and be
 //     writable by nobody else (approvals.py applies the same rule), else the
 //     root is UNAVAILABLE; a root that does not exist yet holds no requests;
@@ -89,6 +91,7 @@ type LiveRemediation struct {
 	journal   string // the connector state directory ("" when not configured)
 	user      string // the OS user this server runs as: the only local_user approver
 	now       func() time.Time
+	decisions *approvalDecisions // approve/deny for this session (approvaldecisions.go); nil: read only
 }
 
 // LiveRemediationConfig configures NewLiveRemediation.
@@ -196,6 +199,9 @@ type ApprovalSet struct {
 	// NoRequestsYet: the approvals root does not exist yet (a fresh host);
 	// nothing was ever requested.
 	NoRequestsYet bool `json:"no_requests_yet"`
+	// DecisionsEnabled: this server records approve/deny for a request that
+	// carries its per-session token (EnableDecisions); else it only shows them.
+	DecisionsEnabled bool `json:"decisions_enabled"`
 }
 
 type approvalRound struct {
@@ -772,6 +778,7 @@ func (s *Store) serveApprovals(w http.ResponseWriter, _ *http.Request) {
 		envelope.Write(w, http.StatusOK, envelope.Unavailable("APPROVALS_UNREADABLE"))
 		return
 	}
+	set.DecisionsEnabled = s.liveRem.decisions != nil
 	envelope.Write(w, http.StatusOK, envelope.Live(envelope.Source{Kind: envelope.SourceLiveJournal, Schema: ApprovalSetSchema, SHA256: digest}, set))
 }
 

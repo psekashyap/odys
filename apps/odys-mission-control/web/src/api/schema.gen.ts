@@ -386,10 +386,27 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description odys.remediation-approvals.v1. The approval requests of HIGH remediation actions (ops/factory/v2/connector/approvals.py, one directory per decision hash) that are open (unexpired, undecided; oldest first), and the latest decided rounds (newest first, at most 50) whose decision binds the request it answers. LIVE, read when the request arrives, and read only; a request is decided by `./odys approve|deny <decision_hash>` (governance.py), as the OS user who runs it. Decided rounds are listed only when decided by the OS user this server runs as (approver_kind local_user) or by the campaign configuration with its source. `no_requests_yet` when the approvals root does not exist yet (a fresh host). UNAVAILABLE APPROVALS_UNREADABLE when the approvals root cannot be read, or it, a decision-hash directory or a record in it is not this user's own or is writable by its group or the world; UNAVAILABLE NOT_CONFIGURED without --approvals or ODYS_APPROVALS_DIR. */
+        /** @description odys.remediation-approvals.v1. The approval requests of HIGH remediation actions (ops/factory/v2/connector/approvals.py, one directory per decision hash) that are open (unexpired, undecided; oldest first), and the latest decided rounds (newest first, at most 50) whose decision binds the request it answers. LIVE, read when the request arrives. A request is decided by `./odys approve|deny <decision_hash>` (governance.py), as the OS user who runs it, or, when `decisions_enabled`, by the POST below for this server session. Decided rounds are listed only when decided by the OS user this server runs as (approver_kind local_user) or by the campaign configuration with its source. `no_requests_yet` when the approvals root does not exist yet (a fresh host). UNAVAILABLE APPROVALS_UNREADABLE when the approvals root cannot be read, or it, a decision-hash directory or a record in it is not this user's own or is writable by its group or the world; UNAVAILABLE NOT_CONFIGURED without --approvals or ODYS_APPROVALS_DIR. */
         get: operations["getODYSApprovals"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/brain/odys/approvals/{hash}/{verdict}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Approves or denies the open request of one decision hash, for this server session only. Served only when the brain server was started with --approvals-writer and --approval-token-file (`./odys ui`), on a loopback listener, never in release mode. Every POST must carry the random per-session token (header X-ODYS-Approval-Token; `./odys ui` prints the URL that carries it), an Origin equal to this server's own origin and a loopback connection, each compared in constant time; otherwise 403. The decision is written by the one approvals writer through the CLI, `./odys approve|deny <decision_hash> [--reason TEXT]` (governance.py, connector/approvals.py), as the OS user running the server: a write-once odys.remediation-approval.v1 record (approver_kind local_user), re-checked by the connector before it executes and used at most once. The answer is the decision as this server reads and verifies it. */
+        post: operations["decideODYSApproval"];
         delete?: never;
         options?: never;
         head?: never;
@@ -737,7 +754,7 @@ export interface components {
             /** @constant */
             api_version: "odys.api.v1";
             /** @enum {string} */
-            error: "not_found" | "bad_param" | "bad_request" | "unauthorized" | "forbidden" | "method_not_allowed";
+            error: "not_found" | "bad_param" | "bad_request" | "unauthorized" | "forbidden" | "method_not_allowed" | "approvals_read_only" | "forbidden_listener" | "forbidden_origin" | "forbidden_token" | "unsupported_media_type" | "not_pending" | "refused" | "not_recorded";
         };
         /** @description Server metadata. The evaluator server omits bundle_id and bundle_kind until the caller is signed in; the synthetic label is always present so a synthetic deployment is labelled even on the sign-in page. */
         Meta: {
@@ -1831,6 +1848,7 @@ export interface components {
                 scores: components["schemas"]["ODYSBinding"][];
             };
             revision2: components["schemas"]["ODYSDecisionRevision2"];
+            explanation: components["schemas"]["ODYSDecisionExplanation"];
             admission: components["schemas"]["ODYSScoreAdmission"];
             governance: components["schemas"]["ODYSGovernanceVerdict"] | null;
         };
@@ -1897,6 +1915,99 @@ export interface components {
             final_reason: string;
             changes: components["schemas"]["ODYSDecisionChanges"] | null;
             sequence_id: string;
+        };
+        /** @description The decision's explanation summary and, when the decision carries one (explanation.bundle), its explanation bundle. */
+        ODYSDecisionExplanation: {
+            present: boolean;
+            summary: string;
+            bundle: components["schemas"]["ODYSExplanationBundle"] | null;
+        };
+        /** @description odys.decision.v2 explanation.bundle as sealed by the Brain. */
+        ODYSExplanationBundle: {
+            evidence_window: {
+                from: string;
+                onset: string | null;
+                to: string;
+            };
+            top_signals: components["schemas"]["ODYSExplanationSignal"][];
+            confidence: components["schemas"]["ODYSExplanationConfidence"];
+            model_health: {
+                /** @enum {string} */
+                status: "NO_MODEL_EVIDENCE" | "ADVISORY" | "CORROBORATES" | "CONTRADICTS";
+                healthy: number;
+                abstaining: number;
+                agreeing: number;
+                reason: string;
+            };
+            gates: components["schemas"]["ODYSExplanationGate"][];
+            deploy_risk: components["schemas"]["ODYSExplanationDeployRisk"];
+            expected_effect: {
+                action_id: string | null;
+                kind: string | null;
+                effect: string;
+                signals: string[];
+            };
+            evaluation_window: {
+                from: string;
+                to: string;
+                rule: string;
+            };
+        };
+        ODYSExplanationSignal: {
+            label: string;
+            /** @enum {string} */
+            source: "TELEMETRY" | "MODEL";
+            weight: number;
+            evidence_ids: string[];
+            stream_id: string | null;
+            features: {
+                feature: string;
+                contribution: number;
+            }[];
+        };
+        ODYSExplanationConfidence: {
+            rule: string;
+            value: number;
+            /** @enum {string} */
+            basis: "EVIDENCE_ONLY" | "EVIDENCE_AND_MODELS";
+            evidence_part: number;
+            model_part: number | null;
+            model_weight: number;
+            evidence_only_reason: string | null;
+            contributions: {
+                /** @enum {string} */
+                source: "EVIDENCE" | "M1" | "M3" | "M4";
+                score_sha256: string | null;
+                verdict: string | null;
+                counted: boolean;
+                weight: number;
+                reason: string;
+            }[];
+        };
+        ODYSExplanationGate: {
+            /** @enum {string} */
+            gate: "MODEL_HEALTH" | "TELEMETRY_HEALTH" | "ROLLOUT";
+            /** @enum {string} */
+            result: "PASS" | "FAIL" | "ADVISORY" | "NOT_APPLICABLE";
+            reason: string;
+            evidence_ids: string[];
+        };
+        ODYSExplanationDeployRisk: {
+            /** @enum {string} */
+            level: "HIGH" | "MEDIUM" | "LOW" | "NONE" | "UNOBSERVED";
+            score: number;
+            /** @enum {string} */
+            basis: "ROLLOUTS" | "EVENTS" | "NONE";
+            workload: string | null;
+            revision: number | null;
+            /** @description opaque per-episode image id (img- + 16 hex); never an image name or digest */
+            image_id: string | null;
+            /** @enum {string|null} */
+            image_change: "NEW_IMAGE" | "EARLIER_IMAGE" | "UNIDENTIFIED" | null;
+            rollout_at: string | null;
+            seconds_before_onset: number | null;
+            reason: string;
+            evidence_ids: string[];
         };
         ODYSHypothesisBrief: {
             hypothesis_id: string;
@@ -2344,11 +2455,21 @@ export interface components {
             source: components["schemas"]["Source"];
             data: components["schemas"]["ODYSApprovalSet"];
         } | components["schemas"]["EnvValueFree"];
+        EnvODYSApprovalDecision: {
+            /** @constant */
+            api_version: "odys.api.v1";
+            /** @constant */
+            state: "LIVE";
+            source: components["schemas"]["Source"];
+            data: components["schemas"]["ODYSApprovalDecision"];
+        };
         ODYSApprovalSet: {
             pending: components["schemas"]["ODYSApprovalRequest"][];
             decided: components["schemas"]["ODYSApprovalDecision"][];
             /** @description the approvals root does not exist yet: nothing was ever requested on this host */
             no_requests_yet: boolean;
+            /** @description this server session records approve/deny for a POST that carries its session token (decideODYSApproval); else approvals are decided only on the host */
+            decisions_enabled: boolean;
         };
         ODYSApprovalRequest: {
             decision_hash: string;
@@ -3416,6 +3537,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnvODYSApprovals"];
+                };
+            };
+        };
+    };
+    decideODYSApproval: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-ODYS-Approval-Token": string;
+            };
+            path: {
+                hash: string;
+                verdict: "approve" | "deny";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description printable text, not starting with - */
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description the decision recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvODYSApprovalDecision"];
+                };
+            };
+            400: components["responses"]["Error"];
+            /** @description approvals_read_only, forbidden_listener, forbidden_origin or forbidden_token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_pending */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description refused: the approvals writer refused the decision (already decided, expired) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description unsupported_media_type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_recorded */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };

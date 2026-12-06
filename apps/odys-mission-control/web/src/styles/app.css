@@ -283,6 +283,10 @@ a { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .state-live .state-dot { animation: none; } }
 .approval-commands { display: flex; flex-direction: column; gap: 4px; }
 .approval-commands code { overflow-wrap: anywhere; user-select: all; font-size: var(--fs-12); }
+.approval-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.approval-actions input { min-width: 0; flex: 1 1 160px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--hairline-strong); background: var(--surface-2); font-size: var(--fs-12); }
+.approval-error { color: var(--critical); font-size: var(--fs-12); }
+.campaign-scorecard + .campaign-scorecard { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--hairline); }
 .tier-high { color: var(--critical); font-weight: 600; }
 .remediation-table-wrap { overflow-x: auto; }
 .scorecard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }

@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -219,7 +220,7 @@ class EvaluatorWiring(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.d)
 
-    def run_eval(self, eval_rc=0, scenarios=True, rows=None, blinding='NON_BLIND'):
+    def run_eval(self, eval_rc=0, scenarios=True, rows=None, blinding='NON_BLIND', campaign_rc=0):
         p = Pack(os.path.join(self.d, 'p'), five={})
         if scenarios:
             os.makedirs(os.path.join(p.root, 'evaluator'))
@@ -239,7 +240,7 @@ class EvaluatorWiring(unittest.TestCase):
             if args[4] == 'campaign':
                 with open(os.path.join(args[5], 'CAMPAIGN-SCORECARD.json'), 'w') as f:
                     json.dump({'blinding': {'NON_BLIND': 1}}, f)
-            return (eval_rc if args[4] == 'episode' else 0), 0.0
+            return (eval_rc if args[4] == 'episode' else campaign_rc), 0.0
         pipeline.heavy = fake
         try:
             ev = pipeline.seq_evaluate(p.root, out, rows, blinding)
@@ -261,8 +262,29 @@ class EvaluatorWiring(unittest.TestCase):
 
     def test_a_failed_episode_is_not_counted(self):
         calls, p, out, (ev, camp) = self.run_eval(eval_rc=3)
-        self.assertEqual(ev, {'evaluated': 0})
+        self.assertEqual(ev, {'evaluated': 0, 'failed': [EP]}, 'named as failed, not counted')
         self.assertEqual(calls[-1][4], 'campaign')
+
+    def test_a_failed_campaign_recompute_gives_no_campaign_scorecard(self):
+        calls, p, out, (ev, camp) = self.run_eval(campaign_rc=3)
+        self.assertEqual((ev, camp), ({'evaluated': 1, 'campaign_failed': 3}, None), 'the file left by an earlier recompute is not current')
+
+    def test_an_append_run_names_its_governance_ledger_to_the_evaluator(self):
+        p = Pack(os.path.join(self.d, 'l'), five={})
+        os.makedirs(os.path.join(p.root, 'evaluator'))
+        with open(os.path.join(p.root, 'evaluator', 'SCENARIOS.json'), 'w') as f:
+            f.write('{}')
+        out = os.path.join(self.d, 'run-l')
+        os.makedirs(os.path.join(out, EP))
+        calls, real = [], pipeline.heavy
+        pipeline.heavy = lambda args, log: calls.append(args) or (0, 0.0)
+        try:
+            rows = [{'episode_id': EP, 'contract_problems': [], 'n_decisions': 1}]
+            ev, camp = pipeline.seq_evaluate(p.root, out, rows, 'BLIND_CANDIDATE', ledger='/x/_governance/EP/GOVERNANCE-LEDGER.jsonl')
+        finally:
+            pipeline.heavy = real
+        self.assertEqual(calls[0][-3:], ['--governance-ledger', '/x/_governance/EP/GOVERNANCE-LEDGER.jsonl', '--request-blind'])
+        self.assertEqual((ev, camp), ({'evaluated': 0, 'failed': [EP]}, None), 'no scorecard written: failed; no campaign card')
 
     def test_no_evaluator_truth_evaluates_nothing(self):
         calls, p, out, ev = self.run_eval(scenarios=False)
@@ -280,6 +302,7 @@ class EvaluatorWiring(unittest.TestCase):
             if args[4] == 'campaign':
                 with open(os.path.join(args[5], 'CAMPAIGN-SCORECARD.json'), 'w') as f:
                     json.dump({'blinding': {'NON_BLIND': 2}}, f)
+                return 0, 0.0
             return 1, 0.0
         pipeline.heavy = fake
         try:
@@ -291,6 +314,150 @@ class EvaluatorWiring(unittest.TestCase):
         self.assertEqual((s['blinding'], s['blinding_requested']), ({'NON_BLIND': 2}, 'BLIND_CANDIDATE'))
         self.assertNotIn('operator', s['blinding_note'])
         self.assertEqual(s['evaluation']['campaign_scorecard'], os.path.join(out, 'CAMPAIGN-SCORECARD.json'))
+
+
+class Append(unittest.TestCase):
+    """run-seq --append: `odys run` adds each sealed episode to its campaign's run after the episode ends; a retried post-seal
+    finds the episode finished (a no-op) or half done (set aside, then run again), never a duplicate."""
+    EP2 = 'ep-000000000000000000b2'
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='pipe-append-')
+        self.real, self.calls = pipeline.heavy, []
+        pipeline.heavy = lambda args, log: self.calls.append(args) or (1, 0.0)
+        self.p = Pack(os.path.join(self.d, 'p'))
+        v = b'{"second": 1}'
+        with open(os.path.join(self.p.root, 'brain', self.EP2 + '.brainview.json'), 'wb') as f:
+            f.write(v)
+        ix_path = os.path.join(self.p.root, 'brain', 'BRAIN-INDEX.json')
+        with open(ix_path) as f:
+            ix = json.load(f)
+        ix['episodes'].append({'episode_id': self.EP2, 'file': self.EP2 + '.brainview.json', 'brainview_sha256': sha(v), 'bytes': len(v),
+                               'leakage_precheck': 'PASS'})
+        with open(ix_path, 'w') as f:
+            json.dump(ix, f)
+        self.out = os.path.join(self.d, 'run')
+
+    def tearDown(self):
+        pipeline.heavy = self.real
+        shutil.rmtree(self.d)
+
+    def append(self, *eps):
+        return pipeline.run_seq(self.p.root, self.out, set(eps), 'NON_BLIND', append=True)
+
+    def summary(self):
+        with open(os.path.join(self.out, 'SUMMARY.brain.json')) as f:
+            return json.load(f)
+
+    def finish(self, ep):
+        """What the evaluator leaves for an episode it scored."""
+        with open(os.path.join(self.out, ep, 'SCORECARD.json'), 'w') as f:
+            json.dump({'episode_id': ep}, f)
+
+    def test_append_adds_each_episode_once_and_keeps_the_earlier_rows(self):
+        with self.assertRaisesRegex(SystemExit, '--append adds the --only episodes'):
+            pipeline.run_seq(self.p.root, self.out, set(), 'NON_BLIND', append=True)
+        self.append(EP)
+        marker = os.path.join(self.out, EP, 'models.log.kept')
+        open(marker, 'w').close()
+        self.finish(EP)
+        self.append(self.EP2)
+        brain = self.summary()
+        self.assertEqual([r['episode_id'] for r in brain['episodes']], [EP, self.EP2], 'the earlier row is kept')
+        self.assertEqual(set(brain['views']), {EP, self.EP2})
+        self.assertTrue(os.path.exists(marker), "the earlier episode's outputs are not touched")
+        with self.assertRaisesRegex(SystemExit, 'not empty'):
+            pipeline.run_seq(self.p.root, self.out, {EP}, 'NON_BLIND')
+
+    def test_a_retried_append_of_a_finished_episode_is_a_no_op(self):
+        self.append(EP)
+        self.finish(EP)
+        with open(os.path.join(self.out, 'SUMMARY.brain.json'), 'rb') as f:
+            before = f.read()
+        self.calls.clear()
+        self.assertEqual(self.append(EP), 0)
+        self.assertEqual(self.calls, [], 'nothing runs again')
+        with open(os.path.join(self.out, 'SUMMARY.brain.json'), 'rb') as f:
+            self.assertEqual(f.read(), before)
+        self.assertFalse(os.path.exists(self.out + '.partial'))
+
+    def test_a_half_done_episode_is_set_aside_and_run_again_without_a_duplicate_row(self):
+        self.append(EP)
+        self.finish(EP)
+        self.append(self.EP2)                              # cut off: no scorecard
+        self.calls.clear()
+        self.append(self.EP2)
+        self.assertTrue(self.calls, 'run again')
+        self.assertEqual([r['episode_id'] for r in self.summary()['episodes']], [EP, self.EP2])
+        self.assertEqual(os.listdir(self.out + '.partial'), [self.EP2 + '-1'], 'the half-done output is kept beside the run, not in it')
+
+    def test_an_unreadable_summary_is_refused_not_reset(self):
+        self.append(EP)
+        self.finish(EP)
+        with open(os.path.join(self.out, 'SUMMARY.brain.json'), 'w') as f:
+            f.write('{"episodes": [')
+        with self.assertRaisesRegex(SystemExit, 'unreadable'):
+            self.append(self.EP2)
+        with open(os.path.join(self.out, 'evaluator', 'SUMMARY.json'), 'w') as f:
+            f.write('[]')
+        os.remove(os.path.join(self.out, 'SUMMARY.brain.json'))
+        with self.assertRaisesRegex(SystemExit, 'unreadable'):
+            self.append(self.EP2)
+
+    def test_the_summaries_are_replaced_atomically(self):
+        written = []
+        real = os.replace
+
+        def spy(a, b):
+            written.append((os.path.basename(a), os.path.basename(b)))
+            return real(a, b)
+        with mock.patch.object(pipeline.os, 'replace', spy):
+            self.append(EP)
+        self.assertEqual({b for _, b in written}, {'SUMMARY.brain.json', 'SUMMARY.json'})
+        self.assertTrue(all(a.startswith(b + '.tmp') for a, b in written))
+
+
+class RunExit(unittest.TestCase):
+    """run-seq fails when an episode's evaluation or the campaign scorecard fails, and pins governance to the campaign mode."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='pipe-exit-')
+        self.p = Pack(os.path.join(self.d, 'p'))
+
+    def tearDown(self):
+        shutil.rmtree(self.d)
+
+    def run_with(self, ev, mode=None):
+        row = {'episode_id': EP, 'contract_problems': [], 'n_decisions': 1, 'view': pipeline.select_view(self.p.root, self.p.entry)[1]}
+        got = {}
+
+        def govern(out, rows, state='_governance', approve_high=None, mode=None):
+            got['mode'] = mode
+            return {}, 0
+        with mock.patch.object(pipeline, 'seq_brain_side', lambda *a: [row]), mock.patch.object(pipeline, 'seq_govern', govern), \
+                mock.patch.object(pipeline, 'seq_evaluate', lambda *a, **k: (ev, None)):
+            rc = pipeline.run_seq(self.p.root, os.path.join(self.d, 'run-%d' % len(os.listdir(self.d))), {EP}, 'NON_BLIND', mode=mode)
+        return rc, got
+
+    def test_a_failed_evaluation_or_campaign_scorecard_fails_the_run(self):
+        self.assertEqual(self.run_with({'evaluated': 1})[0], 0)
+        self.assertEqual(self.run_with({'evaluated': 0, 'failed': [EP]})[0], 1)
+        self.assertEqual(self.run_with({'evaluated': 1, 'campaign_failed': 3})[0], 1)
+
+    def test_the_campaign_mode_reaches_governance_by_argument(self):
+        self.assertEqual(self.run_with({'evaluated': 1}, mode='observe')[1], {'mode': 'observe'})
+        from v2 import governance as gv
+        seen = {}
+
+        def govern_sequences(state, items, approve_high=None, env=None, **k):
+            seen.update(env=env)
+            return {'episodes': {}, 'executor_factory_calls': 0}
+        out = os.path.join(self.d, 'g')
+        os.makedirs(os.path.join(out, EP))
+        with mock.patch.dict(os.environ, {'ODYS_REMEDIATION_MODE': 'auto'}), \
+                mock.patch.object(gv, 'load_sequence_dir', lambda d: ({}, [], [])), mock.patch.object(gv, 'govern_sequences', govern_sequences):
+            pipeline.seq_govern(out, [{'episode_id': EP, 'contract_problems': [], 'n_decisions': 1}], mode='observe')
+        self.assertEqual(seen['env']['ODYS_REMEDIATION_MODE'], 'observe', 'the campaign mode, not the shell')
 
 
 if __name__ == '__main__':

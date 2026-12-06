@@ -55,6 +55,19 @@ def workload_of(kind, name):
     return None
 
 
+def _rollout_until(r, t):
+    """A rollout as observable at cutoff t: None when it began (or, without a start, finished) after t; its end
+    withheld while it was still rolling out at t."""
+    if r is None:
+        return None
+    at = r.get('start') or r.get('end')
+    if not at or ts(at) > t:
+        return None
+    if r.get('end') and ts(r['end']) > t:
+        return {k: v for k, v in r.items() if k != 'end'}
+    return r
+
+
 def leakage_problems(raw):
     """Structural pre-decision check (truth-free): schema, top-level keys and forbidden keys anywhere."""
     if not isinstance(raw, dict) or raw.get('schema_version') != SCHEMA:
@@ -200,6 +213,11 @@ class View:
         self.pods = [(i, ts(p['observed_at']), p) for i, p in enumerate(k8s.get('pods', [])) if p is not None]
         self.deployments = [(i, ts(d['observed_at']), d) for i, d in enumerate(k8s.get('deployments', []))
                             if d is not None]
+        # kubernetes.rollouts: one change of revision to a different image (workload, revision, opaque image_id, start,
+        # end). None when the view carries no rollout list (older views): rollouts are then read from events only.
+        self.has_rollouts = isinstance(k8s.get('rollouts'), list)
+        self.rollouts = [(i, ts(r.get('start') or r['end']), r) for i, r in enumerate(k8s.get('rollouts') or [])
+                         if r is not None and (r.get('start') or r.get('end'))]
         self.cutoff = None   # set on a prefix view: nothing after it is present
         self._sig_cache = {}
         self._freshness()
@@ -225,10 +243,12 @@ class View:
         out['traces'] = [s if e <= t else None for s, e in zip(raw.get('traces', []), self.span_end)]
         out['logs'] = [x if a <= t else None for x, a in zip(raw.get('logs', []), self.log_at)]
         k8s = raw.get('kubernetes', {}) or {}
-        kout = {k: v for k, v in k8s.items() if k not in ('events', 'pods', 'deployments')}
+        kout = {k: v for k, v in k8s.items() if k not in ('events', 'pods', 'deployments', 'rollouts')}
         for name, field in (('events', 'at'), ('pods', 'observed_at'), ('deployments', 'observed_at')):
             if name in k8s:
                 kout[name] = [x if x is not None and ts(x[field]) <= t else None for x in k8s[name]]
+        if 'rollouts' in k8s:
+            kout['rollouts'] = [_rollout_until(x, t) for x in k8s['rollouts'] or []]
         out['kubernetes'] = kout
         v = View(out, self.sha)
         v.cutoff = t
@@ -300,21 +320,40 @@ class View:
         lb = self.bucket(t)
         return frozenset(b for b in self._stale_buckets.get(service, ()) if b <= lb)
 
-    def pointer_quality(self, pointer):
-        """Evidence-quality note for a cited metric sample (empty unless the view records freshness and the cited
-        instant of its service is STALE or UNKNOWN)."""
+    def pointer_freshness(self, pointer):
+        """(service, sample time, FRESH | STALE | UNKNOWN) of a cited metric sample; None unless the view records
+        freshness and the pointer names one sample of a service's series."""
         if self.fresh is None or not pointer.startswith('/metrics/'):
-            return ''
+            return None
         p = pointer.split('/')
         if len(p) != 5 or p[3] != 'samples':
-            return ''
+            return None
         m = self.raw['metrics'][int(p[2])]
         x = m['samples'][int(p[4])]
         svc = m.get('service')
         if x is None or not svc:
+            return None
+        return svc, x['at'], self.freshness(svc, ts(x['at']))
+
+    def pointer_quality(self, pointer):
+        """Evidence-quality note for a cited metric sample (empty unless the view records freshness and the cited
+        instant of its service is STALE or UNKNOWN)."""
+        f = self.pointer_freshness(pointer)
+        if f is None or f[2] == 'FRESH':
             return ''
-        state = self.freshness(svc, ts(x['at']))
-        return '' if state == 'FRESH' else ' [evidence quality: %s scrape freshness at %s is %s]' % (svc, x['at'], state)
+        return ' [evidence quality: %s scrape freshness at %s is %s]' % f
+
+    def latest_freshness(self, service, t):
+        """(instant, FRESH | STALE) of the service's newest scrape-freshness point at or before t; None when the view
+        records no freshness or none for the service by t."""
+        if self.fresh is None:
+            return None
+        pts = [(y, v) for (sv, y), v in self.fresh.items() if sv == service and y <= t + 1e-9]
+        return max(pts) if pts else None
+
+    def rollouts_until(self, t):
+        """[(index, instant, rollout)] of kubernetes.rollouts whose instant (start, else end) is at or before t."""
+        return [(i, at, r) for i, at, r in self.rollouts if at <= t + 1e-9]
 
     # ------------------------------------------------------------------ causal accessors
     def spans(self, service, lo, hi):

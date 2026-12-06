@@ -10,6 +10,7 @@ import { useODYS } from '../api/hooks'
 import { Loading, Panel, StateChip } from './DataState'
 import { shortSha, streamKind } from '../lib/format'
 import { ProvChip } from './Provenance'
+import { DecisionExplanation } from './DecisionExplanation'
 
 type View = Schemas['ODYSDecisionView']
 
@@ -159,6 +160,9 @@ export function OdysDecision({ scope, id, compact = false }: { scope: string; id
 
           {compact ? null : (
             <>
+          <h4>Explanation</h4>
+          <DecisionExplanation explanation={v.explanation} route={route} />
+
           <h4>Hypotheses</h4>
           <table className="odys-table" data-testid="odys-hypotheses">
             <thead>

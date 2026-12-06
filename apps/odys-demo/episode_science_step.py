@@ -1,7 +1,9 @@
 """Post-seal Q1/Q2 step: an episode-science record for EVERY episode of one completed campaign, VALID or INVALID (stdlib).
 
-Called by post_episode.sh from an EXIT trap set before the VALID+CLEAN evidence-pack filter, so it runs whatever the
-pack, the pipeline or the evaluators do, and it covers every lifecycle record of the campaign, not only the exported ones.
+Called by requalify_campaign.py for a recorded campaign (<store>/factory/<UTC>/campaign/CAMPAIGN.json of the removed
+campaign runner), whatever the pack, the pipeline or the evaluators did; it covers every lifecycle record of the campaign, not
+only the exported ones. An `odys run` campaign (local_env.execute) keeps its lifecycle records under <store>/runs/ and is not
+read here.
 
   1. a scoped read-only STORE VIEW in a temporary directory OUTSIDE <out> (removed when the tools finish): symlinks to the campaign's run dir <store>/factory/<UTC> and
      to the store-level inputs the tools read (releases, approved, dispositions, STORE.json). Nothing is written into the

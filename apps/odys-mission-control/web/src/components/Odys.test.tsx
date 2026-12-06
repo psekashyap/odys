@@ -131,6 +131,7 @@ describe('ODYS decision Brain view', () => {
     const dir = '../internal/odysrec/testdata/records/bound-synthetic/'
     const record = JSON.parse(readFileSync(dir + 'decision.json', 'utf8'))
     const trace = JSON.parse(readFileSync(dir + 'trace.json', 'utf8'))
+    const example = JSON.parse(readFileSync('../../../contracts/examples/decision.json', 'utf8'))
     const link = (e: { evidence_id: string; kind: string; source_sha256: string; json_pointer: string; summary: string }, status: string, value: unknown) => ({
       ...e,
       source_kind: 'arena.brainview.v1',
@@ -167,6 +168,7 @@ describe('ODYS decision Brain view', () => {
         trace: { status: 'BOUND', sha256: trace.seal.content_sha256, data_state: 'SYNTHETIC', problems: [], record: trace },
         evidence,
         inputs: { brainview: binding, features: [], scores: [] },
+        explanation: { present: true, summary: record.explanation.summary, bundle: example.explanation.bundle },
       }),
     })
     const { OdysDecisions } = await import('./Odys')
@@ -183,6 +185,11 @@ describe('ODYS decision Brain view', () => {
     const actions = container.querySelector('[data-testid="odys-actions"]')?.textContent ?? ''
     expect(actions).toContain('SELECTED')
     expect(actions).toContain('a restart keeps the faulty revision')
+    // the explanation bundle: fused confidence, gates and deploy risk as served
+    const gates = [...container.querySelectorAll('[data-testid="decision-explanation-gates"] li')].map((g) => g.getAttribute('data-result'))
+    expect(gates).toEqual(['NOT_APPLICABLE', 'PASS', 'PASS'])
+    expect(container.querySelector('[data-testid="decision-explanation-deploy-risk"]')?.getAttribute('data-level')).toBe('MEDIUM')
+    expect(container.querySelector('[data-testid="decision-explanation-confidence"]')?.textContent).toContain('every model abstained')
   })
 })
 

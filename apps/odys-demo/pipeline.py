@@ -16,6 +16,8 @@ Stages 1-3 read only <evidence>/brain/. Only stage 4 reads <evidence>/evaluator/
 Kubernetes.
 
     python3 -I -B apps/odys-demo/pipeline.py run-seq --evidence <pack> --out <run> [--only EP ...] [--blinding NON_BLIND|BLIND_CANDIDATE]
+        [--append] [--approve-high auto] [--mode auto|observe]
+`odys run` calls it with --only <episode> --append --mode <the campaign's mode> after each sealed episode of a campaign (local_env.post_seal).
 
 View selection. Per episode, the Brain plane uses the pack's authenticated 5 s view when its BRAIN-INDEX entry carries
 brainview_5s with status EXPORTED, record_status ARCHIVED, leakage_precheck PASS, cadence 5s / profile BRAIN_5S and file
@@ -204,7 +206,9 @@ def view_summary(v):
             'refused': v.get('refused')}
 
 
-def seq_govern(out, rows):
+def seq_govern(out, rows, state='_governance', approve_high=None, mode=None):
+    """Stage 3. mode (auto | observe): the campaign's own mode, handed to governance by argument (it is the remediation mode
+    governance reads), so neither the caller's shell nor the policy file decides it; None leaves governance its default."""
     from v2 import governance as gv
     items = []
     for r in rows:
@@ -214,7 +218,8 @@ def seq_govern(out, rows):
         items.append({'sequence': seq, 'decisions': decs, 'traces': trs})
     if not items:
         return {}, 0
-    res = gv.govern_sequences(os.path.join(out, '_governance'), items, write_root=out)
+    env = dict(os.environ, ODYS_REMEDIATION_MODE=mode) if mode else None
+    res = gv.govern_sequences(os.path.join(out, state), items, write_root=out, approve_high=approve_high, env=env)
     for ep, g in sorted(res['episodes'].items()):
         print('govern  %s %s' % (ep, json.dumps(g.get('counts'), sort_keys=True)), flush=True)
     return res['episodes'], res['executor_factory_calls']
@@ -223,67 +228,165 @@ def seq_govern(out, rows):
 EVALUATOR = 'ops/factory/v2/decision_eval.py'
 
 
-def seq_evaluate(evidence, out, rows, blinding='NON_BLIND'):
+def seq_evaluate(evidence, out, rows, blinding='NON_BLIND', ledger=None):
     """Stage 4 (evaluator plane): one scorecard per governed episode, then the campaign scorecard over the run. A
     BLIND_CANDIDATE request is passed to the evaluator (--request-blind), which grants it only under its own rule (requested,
-    prospective, LIVE, no timing side channel, every decision sealed before truth was read).
-    Returns ({'evaluated': n}, campaign scorecard path or None)."""
+    prospective, LIVE, no timing side channel, every decision sealed before truth was read). ledger: the governance ledger
+    of this run's episodes when it is not <run>/_governance (an --append run).
+    Returns ({'evaluated': n[, 'failed': [episodes without a scorecard]][, 'campaign_failed': rc]}, campaign scorecard path or
+    None when its recompute failed)."""
     scen = os.path.join(evidence, 'evaluator', 'SCENARIOS.json')
     if not os.path.isfile(scen):
         print('eval    NOT_EVALUATED: no evaluator truth in this evidence pack', flush=True)
         return {}, None
     os.makedirs(os.path.join(out, 'evaluator'), exist_ok=True)
-    done = []
+    done, failed = [], []
     for r in rows:
         ep = r['episode_id']
         if r['contract_problems'] or not r.get('n_decisions'):
             continue
         rc, t = heavy([PY, '-I', '-B', EVALUATOR, 'episode', os.path.join(out, ep), '--evidence', evidence]
+                      + (['--governance-ledger', ledger] if ledger else [])
                       + (['--request-blind'] if blinding == 'BLIND_CANDIDATE' else []), os.path.join(out, ep, 'eval.log'))
         card = os.path.join(out, ep, 'SCORECARD.json')
         print('eval    %s rc=%d %5.1fs' % (ep, rc, t), flush=True)
         if rc == 0 and os.path.isfile(card):
             done.append(card)
+        else:
+            failed.append(ep)
     camp = os.path.join(out, 'CAMPAIGN-SCORECARD.json')
-    heavy([PY, '-I', '-B', EVALUATOR, 'campaign', out], os.path.join(out, 'evaluator', 'campaign.log'))
-    return {'evaluated': len(done)}, camp if os.path.isfile(camp) else None
+    rc_c, _ = heavy([PY, '-I', '-B', EVALUATOR, 'campaign', out], os.path.join(out, 'evaluator', 'campaign.log'))
+    ev = {'evaluated': len(done)}
+    if failed:
+        ev['failed'] = failed
+    if rc_c != 0:
+        ev['campaign_failed'] = rc_c
+    return ev, camp if rc_c == 0 and os.path.isfile(camp) else None
 
 
-def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False):
+def _write_summary(path, doc):
+    """A run summary, replaced atomically (temp file, fsync, rename): an interrupted write leaves the earlier summary whole."""
+    tmp = '%s.tmp-%d' % (path, os.getpid())
+    with open(tmp, 'w') as f:
+        json.dump(doc, f, indent=1, sort_keys=True)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def _read_summary(path):
+    """The earlier summary of an --append run: {} only when the run has none yet. An unreadable one is refused, never read
+    as empty (that would drop the earlier episodes and reset the executor-call total)."""
+    try:
+        with open(path) as f:
+            doc = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        raise SystemExit('refused: --append: %s is unreadable (%s): the run summary is damaged' % (path, type(e).__name__))
+    if not isinstance(doc, dict):
+        raise SystemExit('refused: --append: %s is unreadable (not an object): the run summary is damaged' % path)
+    return doc
+
+
+def _appended(evidence, out, ep, prev_b, prev_e):
+    """Whether the run already holds a finished `ep` from the same sealed view: its scorecard names it, and both summaries
+    hold its row, bound to the view the pack's index names. A finished episode from another view is refused."""
+    try:
+        with open(os.path.join(out, ep, 'SCORECARD.json')) as f:
+            card = json.load(f)
+    except (OSError, ValueError):
+        return False
+    row = next((r for r in prev_b.get('episodes', []) if r.get('episode_id') == ep), None)
+    if not isinstance(card, dict) or card.get('episode_id') != ep or row is None or ep not in prev_e.get('views', {}):
+        return False
+    with open(os.path.join(evidence, 'brain', 'BRAIN-INDEX.json')) as f:
+        entry = next((e for e in json.load(f).get('episodes', []) if e.get('episode_id') == ep), {})
+    if row.get('brainview_sha256') != entry.get('brainview_sha256'):
+        raise SystemExit('refused: --append: the run already holds %s from another sealed view' % ep)
+    return True
+
+
+def _set_aside(path, partial, name):
+    """Move the output an interrupted append left to <run>.partial/<name>-N (beside the run, so the campaign scorecard,
+    which reads every scorecard below the run, never counts it)."""
+    os.makedirs(partial, mode=0o700, exist_ok=True)
+    n = 1
+    while os.path.lexists(os.path.join(partial, '%s-%d' % (name, n))):
+        n += 1
+    os.rename(path, os.path.join(partial, '%s-%d' % (name, n)))
+
+
+def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=False, approve_high=None, mode=None):
+    """append: add the --only episodes to an existing run (an `odys run` campaign adds each sealed episode after its end). An
+    episode the run already holds finished, from the same sealed view, is left as it is (a retried post-seal: nothing
+    runs); what an interrupted append of it left is set aside to <run>.partial and the episode runs again, its earlier
+    summary rows replaced, never duplicated. The earlier episodes' outputs are never touched; the two summaries keep their
+    earlier rows (an unreadable summary is refused); each append has its own governance state (_governance/<episodes>);
+    the campaign scorecard is recomputed over every scorecard of the run.
+    mode: the campaign's remediation mode, handed to governance by argument (seq_govern) and recorded.
+    Exit 0 only when every sequence is valid, nothing called an executor, every governed episode was evaluated and the
+    campaign scorecard was recomputed."""
     evidence, out = os.path.abspath(os.path.expanduser(evidence)), os.path.abspath(os.path.expanduser(out))
     if out.startswith(REPO + os.sep):
         raise SystemExit('refused: --out must be outside the repository')
-    if os.path.exists(out) and os.listdir(out):
-        raise SystemExit('refused: --out exists and is not empty (runs are write-once)')
+    prev_b = prev_e = {}
+    if append:
+        if not episodes:
+            raise SystemExit('refused: --append adds the --only episodes to a run')
+        prev_b = _read_summary(os.path.join(out, 'SUMMARY.brain.json'))
+        prev_e = _read_summary(os.path.join(out, 'evaluator', 'SUMMARY.json'))
+        finished = {ep for ep in episodes if _appended(evidence, out, ep, prev_b, prev_e)}
+        if finished == set(episodes):
+            print('the run already holds %s from the same sealed view: nothing to do' % ', '.join(sorted(finished)), flush=True)
+            return 0
+        episodes = set(episodes) - finished
+        state_name = '+'.join(sorted(episodes))
+        for path, name in [(os.path.join(out, ep), ep) for ep in sorted(episodes)] + \
+                [(os.path.join(out, '_governance', state_name), '_governance-' + state_name)]:
+            if os.path.lexists(path):
+                _set_aside(path, out + '.partial', name)
+        prev_b = dict(prev_b, episodes=[r for r in prev_b.get('episodes', []) if r.get('episode_id') not in episodes],
+                      views={k: v for k, v in prev_b.get('views', {}).items() if k not in episodes})
+        prev_e = dict(prev_e, **{k: {x: v for x, v in prev_e.get(k, {}).items() if x not in episodes}
+                                 for k in ('views', 'governance', 'governance_actions')})
+    elif os.path.exists(out) and os.listdir(out):
+        raise SystemExit('refused: --out exists and is not empty (runs are write-once; --append adds episodes)')
     ds_ = read_pack_data_state(evidence)
-    os.makedirs(out)
+    os.makedirs(out, exist_ok=append)
     sha = git_sha()
     dirty = bool(subprocess.run(['git', '-C', REPO, 'status', '--porcelain'], capture_output=True, text=True).stdout.strip())
     rows = seq_brain_side(evidence, out, episodes, sha, candidate_b1b2)
     views = {r['episode_id']: view_summary(r['view']) for r in rows}
-    with open(os.path.join(out, 'SUMMARY.brain.json'), 'w') as f:      # Brain plane: no truth
-        json.dump({'schema': 'odys.integration.brain-summary.v2', 'data_state': ds_, 'source_git_sha': sha,
-                   'dirty_tree': dirty, 'episodes': rows, 'views': views}, f, indent=1, sort_keys=True)
-    gov, calls = seq_govern(out, rows)
-    ev, camp = seq_evaluate(evidence, out, rows, blinding)
+    _write_summary(os.path.join(out, 'SUMMARY.brain.json'),           # Brain plane: no truth
+                   {'schema': 'odys.integration.brain-summary.v2', 'data_state': ds_, 'source_git_sha': sha, 'dirty_tree': dirty,
+                    'episodes': prev_b.get('episodes', []) + rows, 'views': dict(prev_b.get('views', {}), **views)})
+    state = os.path.join('_governance', '+'.join(sorted(episodes))) if append else '_governance'
+    gov, calls = seq_govern(out, rows, state, approve_high, mode)
+    ledger = os.path.join(out, state, 'GOVERNANCE-LEDGER.jsonl')
+    ev, camp = seq_evaluate(evidence, out, rows, blinding, ledger=ledger if append and os.path.isfile(ledger) else None)
     os.makedirs(os.path.join(out, 'evaluator'), exist_ok=True)
     blind = 'NOT_EVALUATED'
     if camp:
         with open(camp) as fh:
             blind = json.load(fh).get('blinding')       # the evaluator's own per-episode labels are authoritative
-    with open(os.path.join(out, 'evaluator', 'SUMMARY.json'), 'w') as f:
-        json.dump({'schema': 'odys.integration.evaluation-summary.v2', 'blinding': blind, 'blinding_requested': blinding,
-                   'blinding_note': 'blinding is the evaluator\'s per-episode label (blind only when requested, prospective, LIVE, '
-                                    'without a timing side channel and with every decision sealed before truth was read); '
-                                    'blinding_requested is what this run asked for',
-                   'source_git_sha': sha,
-                   'dirty_tree': dirty, 'executor_factory_calls_total': calls,
-                   'governance': {ep: g.get('counts') for ep, g in gov.items()},
-                   'governance_actions': {ep: g.get('actions') for ep, g in gov.items()},
-                   'evaluation': dict(ev, campaign_scorecard=camp), 'views': views}, f, indent=1, sort_keys=True)
+    evaluation = dict(ev, campaign_scorecard=camp)
+    if 'evaluated' in (prev_e.get('evaluation') or {}):               # --append: counted over the whole run
+        evaluation['evaluated'] = prev_e['evaluation']['evaluated'] + ev.get('evaluated', 0)
+    _write_summary(os.path.join(out, 'evaluator', 'SUMMARY.json'),
+                   {'schema': 'odys.integration.evaluation-summary.v2', 'blinding': blind, 'blinding_requested': blinding,
+                    'blinding_note': 'blinding is the evaluator\'s per-episode label (blind only when requested, prospective, LIVE, '
+                                     'without a timing side channel and with every decision sealed before truth was read); '
+                                     'blinding_requested is what this run asked for',
+                    'mode': mode, 'source_git_sha': sha,
+                    'dirty_tree': dirty, 'executor_factory_calls_total': prev_e.get('executor_factory_calls_total', 0) + calls,
+                    'governance': dict(prev_e.get('governance', {}), **{ep: g.get('counts') for ep, g in gov.items()}),
+                    'governance_actions': dict(prev_e.get('governance_actions', {}), **{ep: g.get('actions') for ep, g in gov.items()}),
+                    'evaluation': evaluation,
+                    'views': dict(prev_e.get('views', {}), **views)})
     valid = sum(1 for r in rows if not r['contract_problems'])
     print('SUMMARY sequences %d/%d VALID; executor_factory_calls %d; %s' % (valid, len(rows), calls, ev), flush=True)
-    return 0 if valid == len(rows) and calls == 0 else 1
+    return 0 if valid == len(rows) and calls == 0 and not ev.get('failed') and not ev.get('campaign_failed') else 1
 
 
 def main(argv=None):
@@ -296,10 +399,13 @@ def main(argv=None):
     q.add_argument('--blinding', choices=('NON_BLIND', 'BLIND_CANDIDATE'), default='NON_BLIND',
                    help='requested label, recorded as blinding_requested and passed to the evaluator (--request-blind), '
                         'which grants BLIND_CANDIDATE only under its own rule')
+    q.add_argument('--append', action='store_true', help='add the --only episodes to the existing run in --out')
+    q.add_argument('--approve-high', choices=('auto',), help="the campaign's explicit flag, handed to governance")
+    q.add_argument('--mode', choices=('auto', 'observe'), help="the campaign's remediation mode, handed to governance by argument")
     q.add_argument('--brain-candidate-b1b2', action='store_true',
                    help='offline replay only: run the Brain with the CANDIDATE rules B1/B2 (default OFF = frozen Brain)')
     a = ap.parse_args(argv)
-    return run_seq(a.evidence, a.out, set(a.only or ()), a.blinding, a.brain_candidate_b1b2)
+    return run_seq(a.evidence, a.out, set(a.only or ()), a.blinding, a.brain_candidate_b1b2, a.append, a.approve_high, a.mode)
 
 
 if __name__ == '__main__':

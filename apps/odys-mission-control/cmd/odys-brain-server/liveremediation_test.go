@@ -19,7 +19,7 @@ import (
 
 // TestLiveRemediationRoutesConform: the approvals and live-episode routes,
 // through the hardened brain-server handler, answer LIVE in the shape
-// openapi.yaml declares, refuse every POST (approvals are read only here),
+// openapi.yaml declares, refuse every POST without approve/deny enabled,
 // and answer UNAVAILABLE NOT_CONFIGURED without --approvals/--connector-state.
 func TestLiveRemediationRoutesConform(t *testing.T) {
 	store, err := brainplane.Open(testkit.Bundle(t, synth.Default), true)
@@ -78,10 +78,10 @@ func TestLiveRemediationRoutesConform(t *testing.T) {
 		t.Fatalf("live episode %s %+v %v", l.State, live, err)
 	}
 
-	// no decision is written here: every POST is refused
+	// without approve/deny enabled for the session no decision is written: every POST is refused
 	for _, v := range []string{"approve", "deny"} {
 		path := fmt.Sprintf("/api/v1/brain/odys/approvals/%s/%s", hash, v)
-		if code, body := testkit.Do(t, h, "POST", path, "", []byte(`{"reason":"checked"}`)); code != 405 {
+		if code, body := testkit.Do(t, h, "POST", path, "", []byte(`{"reason":"checked"}`)); code != 403 {
 			t.Fatalf("POST %s: %d %s", v, code, body)
 		}
 	}
