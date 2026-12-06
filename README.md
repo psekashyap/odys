@@ -170,7 +170,7 @@ unchanged. A plan that stops before anything was created releases its seed again
 | Independent evaluation reads the truth only after decisions are sealed | Verified | evaluator tests on synthetic fixtures |
 | Mission Control: two origins, closed label set, the label `LIVE` never emitted | Verified | Mission Control Go tests |
 | Local cluster lifecycle: `./odys up`, `status`, `stop`, `down`, one to eight clusters | Implemented, not verified on a real runtime | tests on a simulated runtime, including interrupted and failed starts; [open steps](docs/QUICKSTART.md#verification-still-to-do) |
-| Automatic seed allocation, explicit seeds, reservation, consumption, plan records | Implemented and tested; never exercised by a real run | 34 tests, including concurrent allocation across processes, killed processes and re-derivation of recorded seeds |
+| Automatic seed allocation, reservation, consumption, plan records | Implemented and tested; never exercised by a real run | 22 tests in `factory/tests/test_local_seeds.py`, including concurrent allocation across processes, killed processes and re-derivation of recorded seeds |
 | Running a fault scenario from this repository (`./odys run`) | Implemented, not verified on a real runtime | the 14 scenarios reach the Factory runner in tests with the runner and cluster replaced; [docs/SCENARIOS.md](docs/SCENARIOS.md) |
 | Live observation of a running episode | Experimental | implemented and offline-tested; no evaluated live run is reported |
 | Model scoring | Private | needs the frozen model artifacts, which are not published; the public code abstains with `UNAVAILABLE` |
