@@ -2344,7 +2344,7 @@ components:
         verdict: {type: string, enum: [APPROVED, DENIED]}
         approver: {type: string}
         approver_kind: {type: string, enum: [local_user, campaign_configuration], description: 'local_user: `./odys approve|deny` by the OS user who ran it; campaign_configuration: approve_high auto'}
-        source: {type: string, enum: ['', '--approve-high flag', 'ODYS_APPROVE_HIGH env', 'policy file'], description: 'where an approve_high auto came from; empty for a local_user decision'}
+        source: {type: string, enum: ['', '--approve-high flag'], description: 'where an approve_high auto came from; empty for a local_user decision'}
         decided_at: {type: string}
         expires_at: {type: string}
         request_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}

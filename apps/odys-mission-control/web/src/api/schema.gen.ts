@@ -2505,7 +2505,7 @@ export interface components {
              * @description where an approve_high auto came from; empty for a local_user decision
              * @enum {string}
              */
-            source: "" | "--approve-high flag" | "ODYS_APPROVE_HIGH env" | "policy file";
+            source: "" | "--approve-high flag";
             decided_at: string;
             expires_at: string;
             request_sha256: string;

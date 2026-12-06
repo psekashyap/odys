@@ -45,7 +45,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 DEFAULT_STORE = '~/factory-store'
-RECORDED = '~/odys-work/live-shadow'            # live_campaign.py gives this root to post_episode.sh
+RECORDED = '~/odys-work/live-shadow'            # recorded live-shadow campaigns (historical layout)
 STORE_MARKS = ('WRITER.lock', 'STORE.json')
 SEALED_MARKS = ('SHA256SUMS', 'ODYS-EVIDENCE-ROOT.json')
 LEDGER_SUFFIX = '-LEDGER.jsonl'

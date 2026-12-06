@@ -495,22 +495,35 @@ class Approvals(Base):
         self.assertIn('nothing is pending', self.cli('approve', 'a' * 64)[2])
 
     def test_approve_high_auto_records_campaign_configuration_and_its_source(self):
-        for kw, env, state, source in (({'approve_high': 'auto'}, {}, 'opt', '--approve-high flag'),
-                                       ({}, {'ODYS_APPROVE_HIGH': 'auto'}, 'env', 'ODYS_APPROVE_HIGH env'),
-                                       ({}, {}, 'pol', 'policy file')):
-            if source == 'policy file':
-                self.edit_policy(lambda doc: doc.update(approve_high='auto'))
-            g = self.gov(env=env, state=state, **kw)
-            v = self.rollback(g, target='deployment/svc-%s' % state)   # one approvals root: one decision hash per case
-            self.assertEqual(v['result'], 'ALLOWED', v['refusals'])
-            self.assertEqual((v['approval_request']['status'], v['approval_request']['source']), ('AUTO_APPROVED', source))
-            [rnd] = g.approvals.history(v['decision_hash'])
-            self.assertEqual((rnd['decision']['approver'], rnd['decision']['approver_kind'], rnd['decision']['reason'],
-                              rnd['decision']['source'], rnd['decision']['decision_hash']),
-                             ('campaign configuration', 'campaign_configuration',
-                              'auto-approved by campaign configuration (source: %s)' % source, source, v['decision_hash']))
-            rule = next(r for r in v['rules'] if r['rule'] == 'APPROVAL_REQUIRED')
-            self.assertEqual((rule['values']['approve_high'], rule['values']['approve_high_source']), ('auto', source))
+        # the explicit run flag is the only source of approve_high auto
+        source = '--approve-high flag'
+        g = self.gov(state='opt', approve_high='auto')
+        v = self.rollback(g, target='deployment/svc-opt')
+        self.assertEqual(v['result'], 'ALLOWED', v['refusals'])
+        self.assertEqual((v['approval_request']['status'], v['approval_request']['source']), ('AUTO_APPROVED', source))
+        [rnd] = g.approvals.history(v['decision_hash'])
+        self.assertEqual((rnd['decision']['approver'], rnd['decision']['approver_kind'], rnd['decision']['reason'],
+                          rnd['decision']['source'], rnd['decision']['decision_hash']),
+                         ('campaign configuration', 'campaign_configuration',
+                          'auto-approved by campaign configuration (source: %s)' % source, source, v['decision_hash']))
+        rule = next(r for r in v['rules'] if r['rule'] == 'APPROVAL_REQUIRED')
+        self.assertEqual((rule['values']['approve_high'], rule['values']['approve_high_source']), ('auto', source))
+
+    def test_approve_high_auto_in_the_environment_changes_nothing(self):
+        g = self.gov(env={'ODYS_APPROVE_HIGH': 'auto'}, state='env')
+        v = self.rollback(g, target='deployment/svc-env')
+        self.assertEqual(v['approval_request']['status'], 'PENDING_APPROVAL')
+        [rnd] = g.approvals.history(v['decision_hash'])
+        self.assertIsNone(rnd['decision'], 'no auto-approval record from the environment')
+        rule = next(r for r in v['rules'] if r['rule'] == 'APPROVAL_REQUIRED')
+        self.assertEqual(rule['values']['approve_high'], 'manual')
+
+    def test_a_policy_carrying_approve_high_is_refused(self):
+        self.edit_policy(lambda doc: doc.update(approve_high='auto'))
+        v = self.rollback(self.gov(state='pol'), target='deployment/svc-pol')
+        self.assertEqual(v['result'], 'REFUSED')
+        self.assertIn('approve_high is not a policy setting', json.dumps(v['refusals']))
+        self.assertNotEqual((v.get('approval_request') or {}).get('status'), 'AUTO_APPROVED')
 
     def test_observe_mode_writes_the_request_and_never_an_auto_approval(self):
         for kw, env, state in (({'approve_high': 'auto'}, {'ODYS_REMEDIATION_MODE': 'observe'}, 'o1'),

@@ -164,7 +164,7 @@ class Runner(unittest.TestCase):
         self.assertEqual((rc, rep), (2, None), out)
         self.assertIn('hold file', out)
         # a harmless sleeper whose command line carries a name the runner looks for
-        p = subprocess.Popen([sys.executable, '-I', '-c', 'import time; time.sleep(60)', 'fixture-not-a-campaign/post_episode.sh'])
+        p = subprocess.Popen([sys.executable, '-I', '-c', 'import time; time.sleep(60)', 'fixture-not-a-campaign/odys_local.py run'])
         try:
             rc, out, rep = self.run_check([self.item('a', 'ok.py')])
         finally:

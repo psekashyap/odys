@@ -54,7 +54,7 @@ esac
 for t in git python3 sha256sum pgrep df du awk comm sort tar head tail tr realpath; do command -v "$t" >/dev/null || refuse "required tool missing: $t"; done
 [ "${ODYS_CAMPAIGN_ENDED:-}" = "I-CONFIRM-THE-LIVE-CAMPAIGN-HAS-ENDED" ] ||
   refuse "export ODYS_CAMPAIGN_ENDED=I-CONFIRM-THE-LIVE-CAMPAIGN-HAS-ENDED (the operator's own statement)"
-pgrep -f 'live_campaign\.py|live_scenario\.sh|post_episode\.sh|cli\.py factory' >/dev/null && prc=0 || prc=$?
+pgrep -f 'odys_local\.py run|cli\.py factory' >/dev/null && prc=0 || prc=$?
 case "$prc" in
   1) ;;   # pgrep: no process matched
   0) refuse "a campaign, launch or post-seal process is running" ;;

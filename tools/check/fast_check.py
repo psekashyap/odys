@@ -65,7 +65,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 SCHEMA = 'odys.check.report.v1'
-BUSY = re.compile(r'live_campaign\.py|live_scenario\.sh|post_episode\.sh|cli\.py factory')
+BUSY = re.compile(r'odys_local\.py run|cli\.py factory')
 BLOCKED = ('kubectl', 'docker', 'kind', 'helm', 'sg', 'sudo', 'crictl', 'ctr')
 RAN = re.compile(r'^Ran (\d+) tests? in ', re.M)
 STALE = re.compile(r'^UNAVAILABLE DECLARATION MATCHES NO TEST: (.+)$', re.M)     # printed by unittest_excluding.py

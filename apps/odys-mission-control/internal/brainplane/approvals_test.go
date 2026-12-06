@@ -152,12 +152,12 @@ func TestOnlyALocalUserOrACampaignConfigurationWithItsSourceDecides(t *testing.T
 		{"a Mission Control session", osUser(), "mission_control_session", "", false},
 		{"an unknown kind", osUser(), "human", "", false},
 		{"auto from the flag", "campaign configuration", "campaign_configuration", "--approve-high flag", true},
-		{"auto from the env", "campaign configuration", "campaign_configuration", "ODYS_APPROVE_HIGH env", true},
-		{"auto from the policy", "campaign configuration", "campaign_configuration", "policy file", true},
+		{"auto from the env (no longer a source)", "campaign configuration", "campaign_configuration", "ODYS_APPROVE_HIGH env", false},
+		{"auto from the policy (never a source)", "campaign configuration", "campaign_configuration", "policy file", false},
 		{"auto without its source", "campaign configuration", "campaign_configuration", "", false},
 		{"auto from elsewhere", "campaign configuration", "campaign_configuration", "a web page", false},
-		{"auto under another name", osUser(), "campaign_configuration", "policy file", false},
-		{"a user with a source", osUser(), "local_user", "policy file", false},
+		{"auto under another name", osUser(), "campaign_configuration", "--approve-high flag", false},
+		{"a user with a source", osUser(), "local_user", "--approve-high flag", false},
 	} {
 		l, root := newLive(t, &clock)
 		h := hashOf(c.name)

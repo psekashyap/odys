@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "ODYS Mission Control web application (read-only; served by odys-brain-server / odys-eval-server)",
+  "description": "ODYS Mission Control web application (served by odys-brain-server / odys-eval-server; approve/deny needs the per-session token)",
   "engines": { "node": ">=22.12.0" },
   "scripts": {
     "dev": "vite --port 5180 --strictPort --host 127.0.0.1",

@@ -59,9 +59,9 @@ const (
 	campaignApprover      = "campaign configuration"
 )
 
-// campaignSources are where an approve_high auto may come from
-// (connector/policy.py SOURCE_FLAG, SOURCE_ENV, SOURCE_POLICY).
-var campaignSources = map[string]bool{"--approve-high flag": true, "ODYS_APPROVE_HIGH env": true, "policy file": true}
+// campaignSources are where an approve_high auto may come from: only the explicit run flag
+// (connector/policy.py SOURCE_FLAG, connector/approvals.py AUTO_SOURCES).
+var campaignSources = map[string]bool{"--approve-high flag": true}
 
 const (
 	approvalRecordMax  = 64 << 10

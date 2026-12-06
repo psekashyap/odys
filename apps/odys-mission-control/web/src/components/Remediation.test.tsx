@@ -140,11 +140,11 @@ describe('pending approvals', () => {
       verdict: 'APPROVED',
       approver: 'campaign configuration',
       approver_kind: 'campaign_configuration',
-      source: 'policy file',
+      source: '--approve-high flag',
       decided_at: '2027-01-15T08:00:10Z',
       expires_at: '2027-01-15T08:10:00Z',
       request_sha256: 'f'.repeat(64),
-      reason: 'auto-approved by campaign configuration (source: policy file)',
+      reason: 'auto-approved by campaign configuration (source: --approve-high flag)',
       sha256: 'a'.repeat(64),
       summary: 'rollback',
     }
@@ -152,7 +152,7 @@ describe('pending approvals', () => {
     wrap(<Approvals scope="brain" />)
     const panel = await screen.findByTestId('odys-approvals')
     await waitFor(() => expect(panel.querySelector('[data-verdict="APPROVED"]')).not.toBeNull())
-    expect(panel.querySelector('[data-verdict="APPROVED"] [data-source]')?.textContent).toContain('policy file')
+    expect(panel.querySelector('[data-verdict="APPROVED"] [data-source]')?.textContent).toContain('--approve-high flag')
   })
 
   it('says no requests yet on a fresh host', async () => {
