@@ -291,7 +291,7 @@ type QueueDrain struct {
 // histogram statistics (non-2xx, p95, op rates) are judged over it; gauges
 // (queue depth, up) stay judged over the whole harness recovery window.
 // Q01-RECOVERY-WINDOW proves, from the episode's own duration histograms and
-// the export's real scrape instants (export_prom_v3.py), that no request in
+// the export's real scrape instants (export_prometheus.py), that no request in
 // flight at the removal is counted in it; otherwise the recovery checks are
 // not judged (INCONCLUSIVE), never PASS.
 type RecoveryObservation struct {

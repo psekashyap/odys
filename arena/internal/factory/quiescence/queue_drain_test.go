@@ -90,7 +90,7 @@ func writeWorld(t *testing.T, dir, episode string, configs map[string]string) {
 }
 
 // listExport rewrites the export's SUMMARY.json "metrics" from the metric
-// files present (name -> series and samples), as export_prom_v3.py
+// files present (name -> series and samples), as export_prometheus.py
 // enumerates the metrics that have series.
 func listExport(t *testing.T, dir string) {
 	t.Helper()

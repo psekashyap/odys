@@ -34,7 +34,7 @@ func fileSHA(t *testing.T, p string) (string, []byte) {
 // the guard actually compares, and that the ceilings' numeric values are
 // those of the Day 8 live runner config generator and the guard's own test.
 func TestGuardSourceThresholds(t *testing.T) {
-	_, src := fileSHA(t, filepath.Join(repoRoot, "tools/guard/guard_v5_def010.py"))
+	_, src := fileSHA(t, filepath.Join(repoRoot, "tools/guard/guard.py"))
 	s := string(src)
 	for k := range Ceilings {
 		if !strings.Contains(s, "T['"+k+"']") {
@@ -78,8 +78,7 @@ func TestGuardSourceThresholds(t *testing.T) {
 	// The numeric ceilings live in the runner config generator and the
 	// guard's test (our own source: read, not pinned by hash; Rule 6).
 	for _, p := range []struct{ path string }{
-		{"tools/data-quality/v1/make_stages_c4.py"},
-		{"tools/guard/test_guard_v4.py"},
+		{"factory/tests/test_guard_config.py"},
 	} {
 		_, raw := fileSHA(t, filepath.Join(repoRoot, p.path))
 		for k, v := range Ceilings {

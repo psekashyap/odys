@@ -9,7 +9,7 @@ import (
 	"github.com/psekashyap/odys/arena/internal/fault/provider"
 )
 
-// DEF-010 cycle 2: the qualify config qual_driver_v6_def010.py EMITS for the
+// DEF-010 cycle 2: the qualify config qualification_driver.py EMITS for the
 // synthetic G8 F-BAD-DEPLOY stage (day8eng/def010/tests/test_def010_v6.py
 // scenario b writes and compares testdata/bad-deploy/qualify-targets.json;
 // only the attempt id and the probe port are normalized) is accepted by the

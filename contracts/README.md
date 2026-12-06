@@ -79,7 +79,7 @@ version is kept.
 ```bash
 python3 -I contracts/odys_contracts.py check <record.json> [<trace.json>]   # VALID, or the list of problems
 python3 -I contracts/odys_contracts.py seal <record.json>
-python3 -I -B contracts/test_contracts_rev2.py
+python3 -I -B contracts/test_contract_admission.py
 ```
 
 `examples/` holds example records. Every value is synthetic except the stream identity, artifact hash, threshold and

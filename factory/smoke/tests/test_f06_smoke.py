@@ -282,7 +282,7 @@ class TestPlan(Env):
         self.assertEqual(rc['experiment_env'][f.REMEDIATION_ENV], '')
         self.assertEqual(p['q01_tolerances']['sha256'], f.Q01_TOLERANCES_SHA)
         checks = {r['check']: r for r in p['conformance']}
-        for want in ('seed', 'Gate-A (in-slot, fresh, world-bound)', 'guard v4 (Gate-A stage)', 'guard v4 (episode stage)',
+        for want in ('seed', 'Gate-A (in-slot, fresh, world-bound)', 'guard (Gate-A stage)', 'guard (episode stage)',
                      'freshness C-1 (episode stage)', 'freshness C-2 (completed stages)', 'trace collection (episode stage)',
                      'Q01 (C12 v2 record, F06 binding)', 'DQ v4 stage evidence', 'DQ v4 training eligibility', 'no executor remediation',
                      'cleanup', 'custody (seals)', 'independent evaluation AGREE', 'FO-ADMIT-0 export separation', 'F07/F08 queue admission'):
@@ -317,7 +317,7 @@ class TestPlan(Env):
         for unwanted in ('ARENA_FACTORY_AUTO_REMEDIATION=true', 'remediation_check.py', 'rollout_undo SUCCEEDED'):
             self.assertNotIn(unwanted, text)
         for want in ('## CONFORMANCE', 'ARENA_FACTORY_AUTO_REMEDIATION=', 'ARENA_FACTORY_V4_CONTEXT=', 'scrape_freshness.py assess',
-                     'trace_check.py', 'quiescence-eval -stage-dir', 'stage_evidence_dq_v4.py', 'SEED-LEDGER CONSUME',
+                     'trace_check.py', 'quiescence-eval -stage-dir', 'stage_evidence_quality.py', 'SEED-LEDGER CONSUME',
                      'case lr-d4-fo-p00', 'episode-inspect --brain-safe'):
             self.assertIn(want, text)
 

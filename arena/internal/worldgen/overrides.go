@@ -122,7 +122,7 @@ type LockTimeoutOverride struct {
 // arena-traffic generator sends to http://<service>:8080/work, in exact
 // thousandths of a request per second (traffic.Config targeted_streams).
 //
-// Guard accounting (guard v4, tools/guard/guard_v4_def010.py): its
+// Guard accounting (tools/guard/guard.py): its
 // ingress_rps query is http_requests_total{service=<front_door_service>}
 // only, so a targeted stream is NOT counted by the ingress ceiling. It IS
 // counted by internal_http_rps, cumulative_http_requests (every

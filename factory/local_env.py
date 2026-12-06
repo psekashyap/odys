@@ -85,7 +85,7 @@ WORLD_NEED = {'profile': 'small-sparse', 'services': '15-25', 'cpus': 7.5, 'memo
 # (kubeadm default requests, about 0.95 CPU, 0.29 GiB, 8 pods), the local-path provisioner and the observability pod
 # (infra/arena-observability/deployment.yaml: 100m, 256Mi), plus memory the node uses beyond requests (kubelet,
 # containerd, etcd, apiserver: about 1.5 GiB, an estimate) and disk for images (the kind node, runtime and world
-# images: about 8 GiB, an estimate). Disk need is the guard's floor (disk_floor_gib, tools/data-quality/v1/make_stages_c4.py).
+# images: about 8 GiB, an estimate). Disk need is the guard's floor (disk_floor_gib, tools/guard/guard.py).
 CLUSTER_OVERHEAD = {'cpus': 1.05, 'memory_gib': 0.55 + 1.5, 'pods': 10, 'free_disk_gib': 8}
 DISK_NEED_GIB = 12
 # The execution-capable profile: the smallest world plus that overhead, rounded up, with margin on memory and pods. The

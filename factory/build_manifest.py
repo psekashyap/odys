@@ -37,15 +37,13 @@ GUARDBRIDGE_GO = 'arena/internal/factory/guardbridge/guardbridge.go'
 # stage tool the executor stages, by name, with its repository path. Their bytes are measured, never pinned (Rule 6).
 STAGE_TOOLS = {
     'runner': 'tools/runner/runner.py',
-    'guard': 'tools/guard/guard_v5_def010.py',
-    'export_prom': 'tools/runner/export_prom_v3.py',
-    'driver_l1a3': 'tools/runner/qual_driver_l1a3.py',
-    'driver_v5': 'tools/drivers/qual_driver_v5.py',
-    'driver_kafka': 'tools/drivers/qual_driver_v6_kafka.py',
-    'driver_bad': 'tools/drivers/qual_driver_v6_def010.py',
-    'launch_v2': 'tools/runner/launch_v2.py',
+    'guard': 'tools/guard/guard.py',
+    'export_prom': 'tools/runner/export_prometheus.py',
+    'driver_kafka': 'tools/drivers/kafka_qualification_driver.py',
+    'driver_bad': 'tools/drivers/qualification_driver.py',
+    'launch_episode': 'tools/runner/launch_episode.py',
 }
-GUARD_PY = 'tools/guard/guard_v5_def010.py'
+GUARD_PY = 'tools/guard/guard.py'
 RUNNER_PY = 'tools/runner/runner.py'
 BARRIER_PY = 'factory/startup_barrier.py'
 CEILING_KEYS = ('internal_http_rps_max', 'downstream_retry_rps_max', 'queue_depth_max', 'trace_max_spans',

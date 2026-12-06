@@ -7,7 +7,7 @@ public repository): the same two record schemas, checked by the same consumers.
   python3 -I -B factory/f06_image_verify.py images --store STORE --good-image REPO@sha256:<ID> --bad-tag TAG
   python3 -I -B factory/f06_image_verify.py nodes  --store STORE --context CTX [--kubectl K] [--kubeconfig F]
 
-The producer of the two records that planner.f06_problems, the qualification driver (qual_driver_v6_def010.py) and the
+The producer of the two records that planner.f06_problems, the qualification driver (qualification_driver.py) and the
 F06 admission read: <store>/f06/IMAGE-VERIFY.json and <store>/f06/NODES-VERIFY.json. It builds nothing, loads nothing
 and writes nothing to a cluster or to Docker; world_images.prepare_f06 builds the image from arena/Dockerfile.bad-deploy
 and loads it onto the nodes first, then calls it. A record is written only when every check passes, exactly once (common.write_once:

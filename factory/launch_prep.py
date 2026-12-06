@@ -7,7 +7,7 @@ prepare() refuses unless guard_config.derive() returns VERIFIED. That in turn re
 It then:
   1. reads every source as a regular, non-symlink file, through a path with no symlink component, with O_NOFOLLOW:
      - the 8 built executables from the build bin dir;
-     - the guard (staged as tools/guard_v5_def010.py), the runner and the startup barrier;
+     - the guard (staged as tools/guard.py), the runner and the startup barrier;
      each must hash to what the build manifest recorded.
   2. stages exact copies into a NEW private run directory. It is built under a temporary name and renamed into place only
      when complete:
@@ -58,7 +58,7 @@ import tempfile
 from . import build_manifest, common, family_inputs, guard_config, safety_policy, spec as specmod
 
 SCHEMA = common.schema('launch-plan')
-GUARD_REL = 'tools/' + os.path.basename(build_manifest.GUARD_PY)   # tools/guard_v5_def010.py
+GUARD_REL = 'tools/' + os.path.basename(build_manifest.GUARD_PY)   # tools/guard.py
 EXE_MODE, PY_MODE, CFG_MODE, DIR_MODE, RO_DIR_MODE = 0o500, 0o400, 0o400, 0o700, 0o500
 NOT_EXECUTION_VERIFIED = guard_config.NOT_EXECUTION_VERIFIED
 GUARD_FIRST_FINDING = (

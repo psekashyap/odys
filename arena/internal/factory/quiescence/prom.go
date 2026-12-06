@@ -422,7 +422,7 @@ func drainBound(ss []series, w window) (float64, string) {
 }
 
 // ScrapeTimestampsFile is the export file of the real scrape instants
-// (export_prom_v3.py, C12): timestamp(up) per scrape target at the export's
+// (export_prometheus.py, C12): timestamp(up) per scrape target at the export's
 // steps. It is not a metric family (SUMMARY.json does not list it).
 const ScrapeTimestampsFile = "SCRAPE-TIMESTAMPS.json"
 

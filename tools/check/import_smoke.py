@@ -14,8 +14,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-COMPILE = ('factory', 'apps/odys-cli', 'apps/odys-brain', 'apps/odys-models', 'apps/odys-reports', 'contracts', 'tools/check',
-           'tools/integration')
+COMPILE = ('factory', 'apps/odys-cli', 'apps/odys-brain', 'apps/odys-models', 'apps/odys-reports', 'contracts', 'tools/check')
 
 
 def modules(directory, package=None):

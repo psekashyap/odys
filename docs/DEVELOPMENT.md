@@ -19,19 +19,18 @@ factory/                 the Factory control plane, governance and connector, ev
                          build_manifest.py the build of this checkout (`odys setup`); policy/safety-policy.json the
                          default safety policy; local_seeds.py the seed management, on top of the planner's seed stream
 arena/                   the arena executor (Go module): worlds, traffic, faults, telemetry, guard bridge, cleanup
-tools/guard/             the resource guard (guard v5, and v4 kept for older evidence)
-tools/runner/            the stage runner, its episode launcher, Prometheus export and the L1A3 traffic driver
+tools/guard/             the resource guard
+tools/runner/            the stage runner, its episode launcher and Prometheus export
 tools/drivers/           the traffic drivers of the provider and bad-deploy families
-tools/data-quality/      the stage-evidence data-quality, training-eligibility and corpus tools (v1 to v4c)
+tools/data-quality/      the stage-evidence data-quality, training-eligibility and corpus tools
 tools/build/             the module-cache verifier
 tools/check/             the test runner and its manifests
-tools/integration/       the evaluator pin census and the integration tools
 tools/odys-hold/         the host hold protocol and the portable lock runner
 tools/package/           the reproducible package builder
 docs/                    these documents
 ```
 
-Some file names (`seq2_2`, `d8lv2-*`, `lr-*`, `guard_v5_def010.py`) come from the project's development history.
+Some file names (`seq2_2`, `d8lv2-*`, `lr-*`, `guard.py`) come from the project's development history.
 The tool files under `tools/guard`, `tools/runner`, `tools/drivers` and `tools/data-quality` keep their bytes: the
 arena executor and the data-quality authorities check them by content hash. New code uses names that describe a
 responsibility.
@@ -195,7 +194,7 @@ python3 -I -B factory/tests/test_governance.py
 python3 -I -B factory/tests/test_local_env.py              # the local environment; no Docker needed
 python3 -I -B factory/tests/test_odys_spine.py                # setup, up --clusters, run --profile, policy, F02
 python3 -I -B factory/tests/test_local_seeds.py            # seed allocation, reservation, consumption
-python3 -I -B contracts/test_contracts_rev2.py                       # two tests in test_contracts.py need the private model inventory
+python3 -I -B contracts/test_contract_admission.py                       # two tests in test_contracts.py need the private model inventory
 python3 -I contracts/odys_contracts.py check <record.json>            # VALID, or the list of problems
 (cd arena && GOPROXY=off go test -p 2 ./internal/brainview/...)
 (cd apps/odys-mission-control && umask 022 && go test ./internal/odysrec/...)

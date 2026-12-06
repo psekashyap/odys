@@ -14,7 +14,7 @@ One record associates:
   - the post-action observation window [action finished, + post_window_s];
   - measured recovery (recovery_time inside the baseline band) or non-recovery;
   - the evidence identity (stage SHA256SUMS sha256, export file sha256) and the evaluation instant.
-The stage is the target's: its SUMMARY.json names the target namespace (the collector exports one namespace, export_prom_v3) and
+The stage is the target's: its SUMMARY.json names the target namespace (the collector exports one namespace, export_prometheus) and
 only series labelled with that namespace and the target workload's service are measured.
 Outcomes: PENDING_MEASUREMENT (the window has not elapsed or the collector has not exported it yet: nothing is recorded);
 INCONCLUSIVE (missing baseline, no workload service to measure, missing target series, scrape gaps, stale series,

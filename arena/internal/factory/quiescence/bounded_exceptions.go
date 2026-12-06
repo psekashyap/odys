@@ -608,7 +608,7 @@ const (
 
 // summaryMetrics is the export's own enumeration of the metric names that
 // had series in the namespace over the export range (SUMMARY.json "metrics":
-// name -> series count; export_prom_v3.py enumerates __name__ values with
+// name -> series count; export_prometheus.py enumerates __name__ values with
 // series). An export without the enumeration cannot show that a metric is
 // absent: error.
 func summaryMetrics(dir string) (map[string]int, error) {

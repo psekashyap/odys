@@ -1,14 +1,14 @@
 """The Gate-A qualification drivers (tools/drivers): no provider opt-in step, no GO record read, no named person read or
 passed on. A provider family is qualified like any other.
 
-    cd tools/check && python3 -B -m unittest test_qual_drivers
+    python3 -B tools/drivers/test_qualification_driver.py
 """
 import ast
 import os
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DRIVERS = [os.path.join(REPO, 'tools', 'drivers', n) for n in ('qual_driver_v5.py', 'qual_driver_v6_kafka.py', 'qual_driver_v6_def010.py')]
+DRIVERS = [os.path.join(REPO, 'tools', 'drivers', n) for n in ('kafka_qualification_driver.py', 'qualification_driver.py')]
 
 
 class Drivers(unittest.TestCase):

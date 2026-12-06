@@ -99,7 +99,7 @@ class A_FactoryWithoutReceipts(FactoryRoute):
         exp = plan['guard_first']['original_experiment_argv']
         self.assertEqual(exp, [os.path.join(rd, 'bin/arena-gate'), 'factory-run', 'E2', EP, str(SEED), ACT])
         self.assertEqual(sorted(plan['experiment']['files']), ['targets.json'], 'no receipt, no LAUNCH.json')
-        self.assertEqual(plan['experiment']['tools'], {}, 'no launch_v2, no admit-tool admit')
+        self.assertEqual(plan['experiment']['tools'], {}, 'no launch_episode, no admit-tool admit')
         self.assertEqual(plan['expected_episode'], self.expected)
         rc = common.read_json(os.path.join(rd, 'config', 'RUNNER.json'))
         env = rc['experiment_env']
@@ -170,7 +170,7 @@ class C_MissingAuthorityRefuses(FactoryRoute):
         finally:
             fe.tool_sources = orig
         self.assertEqual(plan['status'], 'REFUSED')
-        self.assertIn('guard_v5_def010.py', ' '.join(plan['reasons']))
+        self.assertIn('guard.py', ' '.join(plan['reasons']))
 
 
 class D_UnsupportedRefuses(FactoryRoute):
@@ -258,7 +258,7 @@ class F_StopWriterAndDescendants(FactoryRoute):
 
         def children():
             alive['n'] += 1
-            return [] if sig and sig[-1] == signal.SIGKILL else [(31337, '/x/guard_v5_def010.py RUNNER.json', False)]
+            return [] if sig and sig[-1] == signal.SIGKILL else [(31337, '/x/guard.py RUNNER.json', False)]
         be = self.backend(plan, children=children)
         be._killpg = lambda pid, s: sig.append(s)
         rec = self.factory_run(plan, be)

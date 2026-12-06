@@ -304,7 +304,7 @@
     {"unittest": "factory/tests/test_decision_eval_executed.py"},
     {"unittest": "factory/tests/test_post_seal_leakage.py"},
     {"unittest": "contracts/test_contracts.py"},
-    {"unittest": "contracts/test_contracts_rev2.py"}
+    {"unittest": "contracts/test_contract_admission.py"}
    ]
   },
   {
@@ -340,8 +340,6 @@
    "mutex": "campaign-process-names",
    "commands": [
     {"unittest": "tools/check/test_fast_check.py"},
-    {"unittest": "tools/check/test_final_acceptance.py"},
-    {"unittest": "tools/integration/test_integration_tools.py"},
     {"run": ["bash", "tools/odys-hold/test_hold.sh"]}
    ]
   }

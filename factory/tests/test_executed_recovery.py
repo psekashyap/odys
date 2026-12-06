@@ -38,7 +38,7 @@ def healthy(t):
 
 def stage(root, err, service='checkout', start=O - 400, end=O + 700, skip=(), name='stage', extra_series=None, traffic=lambda t: 100,
           namespace='arena-shop', series_namespace=None):
-    """A sealed stage (test fixture) in the collector's shape (export_prom_v3: SUMMARY.json names the exported namespace, every
+    """A sealed stage (test fixture) in the collector's shape (export_prometheus: SUMMARY.json names the exported namespace, every
     series carries its namespace label): request counters of `service` at 5 s, traffic(t) requests per step (100) with error
     ratio err(t). namespace None records none; series_namespace labels the series of another namespace than the stage's."""
     sns = namespace if series_namespace is None else series_namespace

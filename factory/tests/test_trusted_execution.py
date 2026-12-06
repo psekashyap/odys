@@ -32,8 +32,8 @@ import test_admission_modes as am  # noqa: E402
 import test_launch_prep as tlp  # noqa: E402
 
 REPO = tlp.REPO
-EXP = {'tools': ['launch_v2'], 'files': {'LAUNCH.json': None},
-       'argv': ['{interpreter}', '-I', '-B', '{tool:launch_v2}', '{file:LAUNCH.json}'],
+EXP = {'tools': ['launch_episode'], 'files': {'LAUNCH.json': None},
+       'argv': ['{interpreter}', '-I', '-B', '{tool:launch_episode}', '{file:LAUNCH.json}'],
        'env': {'PATH': '{bin_dir}:/usr/bin:/bin', 'ARENA_EPISODE_JOURNAL_DIR': '{state}/journal'}}
 EP = 'ep-0000000000000000aaaa'   # SYNTHETIC episode the FakeRunner records
 FACTS = {'baseline': 'MEASURED', 'injection': 'INJECTED', 'effect': 'OBSERVED', 'recovery': 'RECOVERED'}   # SYNTHETIC
@@ -118,7 +118,7 @@ class P3Fixture(unittest.TestCase):
         self.expected = fi.expected_episode(EP, 7, ['F-BAD-DEPLOY'])
         self.spec = core.mk_spec(self.e, core.small_profile(), mode=False)
         self.tools = dict(tlp.TOOLS, barrier=os.path.join(REPO, 'factory/startup_barrier.py'),
-                          launch_v2=os.path.join(REPO, 'tools/runner/launch_v2.py'))
+                          launch_episode=os.path.join(REPO, 'tools/runner/launch_episode.py'))
         self.exp = copy.deepcopy(EXP)
         self.exp['files']['LAUNCH.json'] = self.launch_file
 
@@ -160,27 +160,27 @@ class ExplicitExperimentTests(P3Fixture):
         rc = common.read_json(os.path.join(rd, 'config', 'RUNNER.json'))
         bc = common.read_json(os.path.join(rd, 'config', 'BARRIER.json'))
         interp = plan['launch']['interpreter']['realpath']
-        self.assertEqual(bc['experiment_argv'], [interp, '-I', '-B', os.path.join(rd, 'tools/launch_v2.py'), os.path.join(rd, 'inputs/LAUNCH.json')])
+        self.assertEqual(bc['experiment_argv'], [interp, '-I', '-B', os.path.join(rd, 'tools/launch_episode.py'), os.path.join(rd, 'inputs/LAUNCH.json')])
         self.assertEqual(plan['launch']['experiment_argv_unstaged'], [])
         cand = common.read_json(self.release['manifest_path'])
-        self.assertEqual(plan['experiment']['tools']['launch_v2']['sha256'], cand['tools']['launch_v2']['sha256'])
+        self.assertEqual(plan['experiment']['tools']['launch_episode']['sha256'], cand['tools']['launch_episode']['sha256'])
         self.assertEqual(plan['experiment']['files']['LAUNCH.json']['sha256'], common.sha256_file(self.launch_file))
         self.assertEqual(rc['experiment_env']['PATH'], os.path.join(rd, 'bin') + ':/usr/bin:/bin')
         self.assertIn(self.global_stop, bc['stop_paths'])
         self.assertIn(os.path.join(rd, 'STOP'), bc['stop_paths'])
-        self.assertEqual(rc['preflight']['file_sha256'][os.path.join(rd, 'tools/launch_v2.py')], cand['tools']['launch_v2']['sha256'])
+        self.assertEqual(rc['preflight']['file_sha256'][os.path.join(rd, 'tools/launch_episode.py')], cand['tools']['launch_episode']['sha256'])
         self.assertEqual(lp.verify_staged(plan), [])
 
     def test_explicit_experiment_refusals(self):
         bad = os.path.join(self.root, 'launch_v2-mod.py')
-        with open(self.tools['launch_v2'], 'rb') as f, open(bad, 'wb') as g:
+        with open(self.tools['launch_episode'], 'rb') as f, open(bad, 'wb') as g:
             g.write(f.read() + b'# modified\n')
         cases = [
-            (dict(tool_sources=dict(self.tools, launch_v2=bad)), 'trusted pin'),
+            (dict(tool_sources=dict(self.tools, launch_episode=bad)), 'trusted pin'),
             (dict(experiment=dict(self.exp, tools=['curl'])), 'not a stage tool of the build'),
             (dict(experiment=dict(self.exp, tools=['runner'])), 'not a stage tool of the build'),
             (dict(experiment=dict(self.exp, argv=['{interpreter}', '/usr/bin/curl'])), 'name only staged files'),
-            (dict(experiment=dict(self.exp, argv=['/usr/bin/env', '{tool:launch_v2}'])), 'staged executable'),
+            (dict(experiment=dict(self.exp, argv=['/usr/bin/env', '{tool:launch_episode}'])), 'staged executable'),
             (dict(experiment=dict(self.exp, argv=['{interpreter}', '{tool:nope}'])), 'unknown or unstaged token'),
             (dict(experiment=dict(self.exp, env={'X': '{secret}'})), 'unknown or unstaged token'),
             (dict(stop_paths=['relative/STOP']), 'absolute'),

@@ -12,7 +12,7 @@
 //	                                  result/ledger/ABORT triple, or the guard
 //	                                  itself failed (GUARD_ERROR_ABORT)
 //
-// The guard (tools/guard/guard_v5_def010.py, measured by its caller;
+// The guard (tools/guard/guard.py, measured by its caller;
 // versioned from guard v4 by derive_guard_v5_def010.py, IC-1 list-order fix)
 // is not modified and stays the episode's safety owner: it decides and
 // executes the abort. This package only reads its evidence afterwards (or

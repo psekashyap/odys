@@ -3,7 +3,7 @@
 Everything here is a deterministic local fixture:
 - stores are temporary directories; the policy is the committed default;
 - hosts are simulated; executables, receipts, targets and executor records are SYNTHETIC;
-- the real launch_v2.py runs once against fake arena-gate / admit-tool scripts.
+- the real launch_episode.py runs once against fake arena-gate / admit-tool scripts.
 No cluster, Docker engine or fault is involved. Nothing here is host, release or live evidence.
 
   python3 -I -B factory/tests/test_portability.py
@@ -227,7 +227,7 @@ class EpisodeResultTests(p3.AdmissionAndLifecycleTests):
 
 
 class F06ActuatorTests(unittest.TestCase):
-    """The receipt dependency is kept and checked; the builder output satisfies the REAL launch_v2.py contract."""
+    """The receipt dependency is kept and checked; the builder output satisfies the REAL launch_episode.py contract."""
 
     def setUp(self):
         self.d = tempfile.mkdtemp()
@@ -292,7 +292,7 @@ class F06ActuatorTests(unittest.TestCase):
             if name != 'LAUNCH.json':
                 shutil.copyfile(src, os.path.join(run, 'inputs', name))
         self.assertEqual(L['receipts'][0]['source_path'], os.path.join(run, 'inputs', 'F-BAD-DEPLOY.json'))
-        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'tools/runner/launch_v2.py'), out['launch_path']
+        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'tools/runner/launch_episode.py'), out['launch_path']
                             if 'launch_path' in out else os.path.join(self.d, 'run1-LAUNCH.json')], capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn('LAUNCH_V2_ADMITTED', p.stdout)

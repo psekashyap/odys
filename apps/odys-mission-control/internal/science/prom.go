@@ -7,7 +7,7 @@ import (
 	"strconv"
 )
 
-// The Prometheus stage export (day8eng/regress/cp-prep/tools/export_prom_v3.py)
+// The Prometheus stage export (day8eng/regress/cp-prep/tools/export_prometheus.py)
 // carries no schema strings: SUMMARY.json is written last as the completion
 // marker, DERIVED.json holds the evaluator's derived query_range results at
 // the 5 s step. Both are evaluator-class (raw scrapes may carry fault

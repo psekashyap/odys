@@ -1,22 +1,22 @@
 """Portable launch inputs for one guarded arena episode stage (P4; replaces the F06 smoke's historical template directory).
 
 episode_launch() builds the experiment spec for launch_prep.prepare(guarded=True, experiment=...): the unchanged pinned launcher
-tools/runner/launch_v2.py ("runner.py's experiment for every D9 episode") with a LAUNCH.json in exactly its
+tools/runner/launch_episode.py ("runner.py's experiment for every D9 episode") with a LAUNCH.json in exactly its
 contract (day8-live02.launch-v2.v1: identities, roots, receipts, expected binding and world), derived only from:
   - the release candidate: arena-gate / admit-tool digests and the source revision;
   - a QUALIFIED actuator receipt (arena.fault.qualification.receipt.v1) produced by `arena-gate qualify` on THIS build and
     cluster (Gate A: the six-step exact-ID actuator harness - prepare, inject, observe actuation, observe effect, recover, verify
     recovery). The receipt is actuator-mechanism safety admission, not research qualification; it is re-validated here against
-    the release and the cluster, and again by launch_v2 and admit-tool admit. It is never fabricated or bypassed;
+    the release and the cluster, and again by launch_episode and admit-tool admit. It is never fabricated or bypassed;
   - the factory-target targets document and its world-bundle identity (the world the episode will generate from its seed).
 Every path in LAUNCH.json is the final staged path inside the prepared run dir, so the inputs are only usable by that one plan.
 The episode environment keys are the existing F06 builder's (factory/smoke/f06_smoke.py episode_env), with every D9
 pilot/production key empty and application remediation OFF.
 
 Two launch routes (generalization mission):
-  QUALIFY  episode_launch() above: launch_v2 + admit-tool admit + `arena-gate run`, which require a QUALIFIED Gate-A receipt.
+  QUALIFY  episode_launch() above: launch_episode + admit-tool admit + `arena-gate run`, which require a QUALIFIED Gate-A receipt.
            Unchanged; it is research qualification and stays available.
-  FACTORY  factory_episode_launch(): `arena-gate factory-run` directly, with NO receipt, NO launch_v2 and NO admit-tool admit.
+  FACTORY  factory_episode_launch(): `arena-gate factory-run` directly, with NO receipt, NO launch_episode and NO admit-tool admit.
            The actuator is admitted by direct checks instead (the Go FACTORY_EPISODE gate, arena/cmd/arena-gate/factoryrun.go):
            an F1-F6 actuator with a registered definition, its bound parameters, its target's provider kind and world service,
            the expected world bundle, the built executable and revision, the discovered cluster, and a maximum run taken
@@ -30,7 +30,7 @@ records against it.
 
 What this does NOT build: the Gate-A qualification stage inputs. A family's Gate-A driver needs family-specific safety inputs
 (for F-BAD-DEPLOY: the bad-image recipe build, IMAGE-VERIFY and NODES-VERIFY records, live UID binding of the owned Deployment;
-qual_driver_v6_def010.py). Those come from the operator's environment and are reported as a blocker, not synthesised.
+qualification_driver.py). Those come from the operator's environment and are reported as a blocker, not synthesised.
 """
 import json
 import os
@@ -156,7 +156,7 @@ def expected_binding_problems(expected, namespace, argv, launch=None):
             why.append('LAUNCH.json binds episode %r seed %r command %r, expected %s %s %s' % (
                 launch.get('episode_id'), launch.get('episode_seed'), cmd, ep, seed, faults))
     else:
-        why.append('the experiment is neither `arena-gate factory-run` nor a launch_v2 LAUNCH.json: its episode is unbound')
+        why.append('the experiment is neither `arena-gate factory-run` nor a launch_episode LAUNCH.json: its episode is unbound')
     return why
 
 
@@ -240,9 +240,9 @@ def episode_launch(run_dir, candidate, actuator, scenario, stage_id, episode_id,
                 'ARENA_KUBECTL_CONTEXT': kube_context, 'ARENA_PROMETHEUS_URL': prometheus_url,
                 'ARENA_MINIO_IMAGE_CONTRACT': 'arena.minio-image.v2', REMEDIATION_ENV: 'false',
                 'PATH': '{bin_dir}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'})
-    return {'experiment': {'tools': ['launch_v2'],
+    return {'experiment': {'tools': ['launch_episode'],
                            'files': {'LAUNCH.json': launch_out, 'targets.json': targets_path, actuator + '.json': receipt_path},
-                           'argv': ['{interpreter}', '-I', '-B', '{tool:launch_v2}', '{file:LAUNCH.json}'], 'env': env},
+                           'argv': ['{interpreter}', '-I', '-B', '{tool:launch_episode}', '{file:LAUNCH.json}'], 'env': env},
             'launch': launch, 'run_dir': run, 'route': 'QUALIFY', 'namespace': episode_namespace(episode_id),
             'expected_evidence': expected_episode(episode_id, episode_seed, [actuator])}
 

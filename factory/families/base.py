@@ -79,9 +79,9 @@ QUEUE_ADMISSION_ENTRY = 'factory/evaluator/run_evaluator.py'
 QUEUE_ADMISSION_EXIT = {0: 'PASS', 1: 'FAIL', 2: 'MISSING', 3: 'REFUSED'}   # anything else: ERROR
 QUEUE_HALT = ('MISSING', 'REFUSED', 'ERROR')
 GATE_A_DRIVERS = {   # our own source: measured when staged, not pinned (Rule 6)
-    'driver_bad': ('tools/drivers/qual_driver_v6_def010.py', None),
-    'driver_v5': ('tools/drivers/qual_driver_v5.py', None),
-    'driver_kafka': ('tools/drivers/qual_driver_v6_kafka.py', None),
+    'driver_bad': ('tools/drivers/qualification_driver.py', None),
+    'driver_v5': ('tools/drivers/qualification_driver.py', None),
+    'driver_kafka': ('tools/drivers/kafka_qualification_driver.py', None),
 }
 # The family's declared remediation reason when the connector's catalogue (remediation.py, catalogue v2) only observes the
 # catalogued action (restart_workload would replace the replicas-1 target). No family case runs an executor remediation.
@@ -380,7 +380,7 @@ def _wrap_module(mod, ad):
         out = []
         for sid, kind, title, payload in o['steps'](plan):
             if sid == 'gate-a.runner':
-                title = title.replace('qual_driver_v6_def010.py', os.path.basename(plan['toolchain'][ad.driver_key]['path']))
+                title = title.replace('qualification_driver.py', os.path.basename(plan['toolchain'][ad.driver_key]['path']))
             elif sid == 'credentials':
                 title = title.replace('F-BAD-DEPLOY', ad.actuator)
             elif sid == 'episode.config':

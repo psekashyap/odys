@@ -2,7 +2,7 @@
 (launch_prep.prepare(guarded=True)).
 
 Every guard and runner event below is SYNTHETIC. The ledgers use the exact record() serialisation of runner.py and
-guard_v5_def010.py; /proc, liveness and the clock come from a fake host. execve, Popen and fork are mocked: no experiment,
+guard.py; /proc, liveness and the clock come from a fake host. execve, Popen and fork are mocked: no experiment,
 guard, runner, cluster or Docker process is ever started. A READY here is a logic result, not runtime verification.
 
   python3 -I -B factory/tests/test_startup_barrier.py
@@ -86,7 +86,7 @@ class World:
     def __init__(self, root='/run'):
         self.st = root + '/state'
         self.paths = {'rc': root + '/config/RUNNER.json', 'bc': root + '/config/BARRIER.json',
-                      'guard': root + '/tools/guard_v5_def010.py', 'runner': root + '/tools/runner.py',
+                      'guard': root + '/tools/guard.py', 'runner': root + '/tools/runner.py',
                       'barrier': root + '/tools/startup_barrier.py', 'stop': root + '/STOP'}
         self.thresholds = dict(tlp.BASE['thresholds'])
         self.step, self.ns = 'V2-F06-S000001-EPISODE', 'arena-ep-0001'
@@ -95,7 +95,7 @@ class World:
                     'runner_sha256': hashlib.sha256(RUNNER).hexdigest(), 'guard_path': self.paths['guard'],
                     'guard_sha256': hashlib.sha256(GUARD).hexdigest(), 'barrier_path': self.paths['barrier'],
                     'thresholds': self.thresholds, 'interval_s': 15, 'consecutive': 2, 'heartbeat_stale_s': 45,
-                    'timeout_s': 45, 'stop_paths': [self.paths['stop']], 'experiment_argv': [PY, '-I', '-B', '/run/tools/launch_v2.py', 'LAUNCH.json']}
+                    'timeout_s': 45, 'stop_paths': [self.paths['stop']], 'experiment_argv': [PY, '-I', '-B', '/run/tools/launch_episode.py', 'LAUNCH.json']}
         self.events = {'guard': None}
         self.build()
 
@@ -341,7 +341,7 @@ class GuardedPreparationTests(tlp.LaunchPrepTests):
         rd = plan['run_dir']
         w = World()
         w.paths = {'rc': os.path.join(rd, 'config/RUNNER.json'), 'bc': os.path.join(rd, 'config/BARRIER.json'),
-                   'guard': os.path.join(rd, 'tools/guard_v5_def010.py'), 'runner': os.path.join(rd, 'tools/runner.py'),
+                   'guard': os.path.join(rd, 'tools/guard.py'), 'runner': os.path.join(rd, 'tools/runner.py'),
                    'barrier': os.path.join(rd, 'tools/startup_barrier.py'), 'stop': os.path.join(rd, 'STOP')}
         w.st, w.step, w.ns = os.path.join(rd, 'state'), 'V2-F06-S000001-EPISODE', 'arena-ep-0001'
         with open(w.paths['bc'], 'rb') as f:

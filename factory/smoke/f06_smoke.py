@@ -1,5 +1,5 @@
 """FACTORY-V2 F06 smoke driver: ONE fault-only F-BAD-DEPLOY episode with no executor remediation (the Python connector is the
-only executor; the episode recovers by experiment restoration), outside the V1 production supervisor, in the Day 8/D9 stage form (runner.py + guard v4 + launch_v2.py + the qual driver v6), so the guard
+only executor; the episode recovers by experiment restoration), outside the V1 production supervisor, in the Day 8/D9 stage form (runner.py + guard v4 + launch_episode.py + the qual driver v6), so the guard
 ledgers, receipt bundle, launcher admission, seals, Prometheus export, DQ v4 and Q01 run exactly as in production.
 
   f06_smoke.py plan      --seed N [--dry-run] [identity overrides]   choose target (factory-target), write targets + Gate-A configs
@@ -85,13 +85,13 @@ REMEDIATION_ENV = 'ARENA_FACTORY_AUTO_REMEDIATION'
 # The staging loop still refuses a mismatch against any pin that is set.
 TOOLCHAIN = {
     'runner': ('tools/runner/runner.py', None),
-    'guard': ('tools/guard/guard_v4_def010.py', None),
-    'launch_v2': ('tools/runner/launch_v2.py', None),
-    'driver_bad': ('tools/drivers/qual_driver_v6_def010.py', None),
-    'export_prom': ('tools/runner/export_prom_v3.py', None),
-    'dq_v4': ('tools/data-quality/v4/stage_evidence_dq_v4.py', None),
-    'eligibility_v4': ('tools/data-quality/v4/c4_training_eligibility_v4.py', None),
-    'corpus_v4': ('tools/data-quality/v4/c4_corpus_build_v4.py', None),
+    'guard': ('tools/guard/guard.py', None),
+    'launch_episode': ('tools/runner/launch_episode.py', None),
+    'driver_bad': ('tools/drivers/qualification_driver.py', None),
+    'export_prom': ('tools/runner/export_prometheus.py', None),
+    'dq_v4': ('tools/data-quality/stage_evidence_quality.py', None),
+    'eligibility_v4': ('tools/data-quality/training_eligibility.py', None),
+    'corpus_v4': ('tools/data-quality/corpus_build.py', None),
 }
 # The bound post-run checks (FO-1 r2 / V2-SC-1 conformance), copied into the smoke's toolchain; the plan records the sha256 of
 # the bytes it staged (our own source: measured, never pinned, Rule 6). The FRESHNESS-POLICY-V1 record is data: its hash stays.
@@ -834,12 +834,12 @@ def episode_runner_config(plan, launch_sha, receipt_sha):
             os.path.join(st, 'plan', 'targets.json'): plan['files'][os.path.join(st, 'plan', 'targets.json')]}
     for n in ('arena-ctl', 'arena-gate', 'admit-tool'):
         pins[b[n]['path']] = b[n]['sha256']
-    for n in ('guard', 'launch_v2', 'runner'):
+    for n in ('guard', 'launch_episode', 'runner'):
         pins[t[n]['path']] = t[n]['sha256']
     rt = plan['runtime']
     rc.update(bad_deploy_allow={'container': 'arena-node', 'deployment': plan['target']['service'], 'image_digest': rt['bad_digest'],
                                 'image_reference': rt['bad_reference']},
-              classification=CLASSIFICATION, experiment_argv=[PYTHON, '-I', '-B', t['launch_v2']['path'], launch],
+              classification=CLASSIFICATION, experiment_argv=[PYTHON, '-I', '-B', t['launch_episode']['path'], launch],
               experiment_env=episode_env(plan), guard=t['guard']['path'], image_digest=rt['good_digest'],
               image_reference=rt['image_repository'] + '@' + rt['good_digest'], namespace=plan['episode']['namespace'],
               operator_go=os.path.join(st, 'config', 'OPERATOR-GO.json'), state_dir=os.path.join(st, 'state'), step='V2-F06-%s-EPISODE' % SLOT)
@@ -905,11 +905,11 @@ def conformance(plan):
     sr = plan['seed_record']
     row('seed', 'C-A3-4 / C-A4-3: derived candidate, claimed at plan, consumed at E2 start', 'seeds.Ledger.claim / consume (%s)' % sr['derivation'],
         sr['ledger'], 'domain %s' % sr['domain_sha256'], 'RUN' if sr['domain_status'] == 'ADOPTED' else 'BLOCKED: domain not ADOPTED')
-    row('Gate-A (in-slot, fresh, world-bound)', 'FO-1 r2 episode shape; qual_driver_v6_def010 + arena-gate qualify',
+    row('Gate-A (in-slot, fresh, world-bound)', 'FO-1 r2 episode shape; qualification_driver + arena-gate qualify',
         [PYTHON, '-I', '-B', t['runner']['path'], os.path.join(g, 'config', 'RUNNER.json'), plan['files'][os.path.join(g, 'config', 'RUNNER.json')]],
         os.path.join(g, 'receipts', ACTUATOR + '.json'), '<produced; QUALIFIED + V2 binding required>')
     for stage, name in ((g, 'Gate-A'), (st, 'episode')):
-        row('guard v4 (%s stage)' % name, 'guardbridge pin %s' % t['guard']['sha256'], 'runner.py starts %s %s/config/RUNNER.json' % (t['guard']['path'], stage),
+        row('guard (%s stage)' % name, 'guardbridge pin %s' % t['guard']['sha256'], 'runner.py starts %s %s/config/RUNNER.json' % (t['guard']['path'], stage),
             os.path.join(stage, 'state', 'GUARD-RESULT.json'), '<produced; EXPERIMENT_EXITED + cleanup_verified>')
         row('freshness C-1 (%s stage)' % name, '%s %s (exporter v3)' % (FRESHNESS_POLICY, FRESHNESS_POLICY_SHA),
             check_argv(plan, 'freshness', 'assess', stage, FRESHNESS_POLICY), os.path.join(stage, 'prometheus-export', 'SCRAPE-TIMESTAMPS.json'),
@@ -960,7 +960,7 @@ def steps(plan):
     add('preflight-1', 'check', 'preflight (read-only; any FAIL fails the smoke)', 'preflight_checks')
     add('gate-a.go', 'write', 'Gate-A stage GO (step and RUNNER.json sha256)', (os.path.join(g, 'config', 'OPERATOR-GO.json'),
         gate_a_go(plan, rc_sha)))
-    add('gate-a.runner', 'run', 'Gate-A stage: runner.py -> qual_driver_v6_def010.py (arena-ctl deploy, arena-gate qualify, destroy) + guard v4',
+    add('gate-a.runner', 'run', 'Gate-A stage: runner.py -> qualification_driver.py (arena-ctl deploy, arena-gate qualify, destroy) + guard v4',
         {'argv': [PYTHON, '-I', '-B', t['runner']['path'], rc_path, rc_sha], 'cwd': g, 'log': os.path.join(g, 'runner-stdout.log'),
          'env': base_env(), 'timeout_s': STEP_TIMEOUT_S['gate_a'], 'on_stop_or_timeout': 'one SIGINT to the runner.py process group, wait %d s' % RUNNER_TEARDOWN_S,
          'writes': [os.path.join(g, 'RUNNER-START-TIME'), os.path.join(g, 'RUNNER-END-TIME')]})
@@ -985,7 +985,7 @@ def steps(plan):
          'run tree (0700, must not exist)': [os.path.join(st, 'run')] + [os.path.join(st, 'run', d) for d in RUN_DIRS]}))
     add('seed.consume', 'ledger', 'SEED-LEDGER CONSUME of seed %d (%s) at E2 start; refused unless CLAIMED' % (plan['seed'], plan['seed_record']['case_id']),
         plan['seed_record']['ledger'])
-    add('episode.runner', 'run', 'EPISODE: runner.py -> launch_v2.py (receipt bundle, admit-tool admission) -> execv arena-gate run %s' % SCENARIO,
+    add('episode.runner', 'run', 'EPISODE: runner.py -> launch_episode.py (receipt bundle, admit-tool admission) -> execv arena-gate run %s' % SCENARIO,
         {'argv': [PYTHON, '-I', '-B', t['runner']['path'], os.path.join(st, 'config', 'RUNNER.json'), '<sha256 of episode RUNNER.json>'], 'cwd': st,
          'log': os.path.join(st, 'runner-stdout.log'), 'env': base_env(),
          'arena_gate_argv': [b['arena-gate']['path'], 'run', SCENARIO, os.path.join(st, 'receipts'), e['episode_id'], str(plan['seed']), ACTUATOR],

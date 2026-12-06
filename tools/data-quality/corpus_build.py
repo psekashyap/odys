@@ -1,4 +1,12 @@
-"""Day 9 release closure (v3): build the ML training-corpus inventory from external eligibility (DIAGNOSTIC/UNQUALIFIED;
+"""Day 9 LW-2 (v4) corpus builder. CHANGES vs v3 (tools/day9/dq3/c4_corpus_build_v3.py sha256
+c2eba5d8589123681647fcdb73ce0f632337d275c147bb14663c31310de8091e), and nothing else:
+  C4-1 (LW-2) reads record schemas v1..v4 and re-derives with training_eligibility.py + stage_evidence_quality.py
+              (their sha256 recorded); a v4 record's arm kind is checked as v3's. The contract scenario of a v4 record
+              (expected_identity.scenario, else validator argv --expect-scenario; both must agree) is REQUIRED for the
+              arm kinds healthy|fault and is passed to the re-derivation (never defaulted); a healthy|fault record of any
+              other schema carries none and is REJECTED. Inventory schema ...ml-corpus-inventory.v4.
+v3 header (unchanged):
+Day 9 release closure (v3): build the ML training-corpus inventory from external eligibility (DIAGNOSTIC/UNQUALIFIED;
 read-only on evidence). PROPOSED until a human adopts the v3 pins (externaldq.AuthorityV3Proposed).
 CHANGES vs v2 (tools/day9/a4/dq/c4_corpus_build_v2.py sha256 f72270c1ddd4f49dbbff7f1f28afb4f580a309614c836b1601aab55fa76669a5),
 and nothing else (Day 9 defect A4-P1-2):
@@ -36,9 +44,9 @@ embedded arena-gate corpus admitted but the external verdict rejected is a CONFL
 Exit 0 built without conflict; 3 built with conflicts or mismatches; 1 tool/input error."""
 import glob, hashlib, json, os, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
-ELIG_FILE = os.path.join(HERE, 'c4_training_eligibility_v3.py')
-DQ_FILE = os.path.join(HERE, 'stage_evidence_dq_v3.py')
-RECORD_SCHEMAS = ('day8-c4.training-eligibility.v1', 'day8-c4.training-eligibility.v2', 'day8-c4.training-eligibility.v3')
+ELIG_FILE = os.path.join(HERE, 'training_eligibility.py')
+DQ_FILE = os.path.join(HERE, 'stage_evidence_quality.py')
+RECORD_SCHEMAS = ('day8-c4.training-eligibility.v1', 'day8-c4.training-eligibility.v2', 'day8-c4.training-eligibility.v3', 'day8-c4.training-eligibility.v4')
 sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest()
 
 
@@ -68,10 +76,14 @@ def recorded_expectations(r):
         raise ValueError('recorded actuator %r disagrees with the validator argv actuator %r' % (a_rec, a_argv))
     out['actuator'] = a_rec or a_argv
     out['seal_file'] = _after(argv, '--seal-file')
+    s_rec, s_argv = x.get('scenario'), _after(argv, '--expect-scenario')    # C4-1
+    if s_rec and s_argv and s_rec != s_argv:
+        raise ValueError('recorded scenario %r disagrees with the validator argv scenario %r' % (s_rec, s_argv))
+    out['scenario'] = s_rec or s_argv
     typed = [k for k, v in out.items() if v is not None and not isinstance(v, str)]
     if typed:      # C3-7 (N1): a ValueError rejects this record alone (an AttributeError aborted the whole build)
         raise ValueError('recorded expectation(s) %s are not strings' % ','.join(sorted(typed)))
-    if r.get('schema') == 'day8-c4.training-eligibility.v3':
+    if r.get('schema') in ('day8-c4.training-eligibility.v3', 'day8-c4.training-eligibility.v4'):
         if 'arm_kind' not in r:
             raise ValueError('v3 record has no arm_kind field')
         ak = r['arm_kind']
@@ -83,6 +95,8 @@ def recorded_expectations(r):
         out['kind'] = ak or 'episode'
     else:
         out['kind'] = 'episode'
+    if out['kind'] in ('healthy', 'fault') and not (out.get('scenario') or '').strip():      # C4-1
+        raise ValueError('%s record names no contract scenario (the arm would be judged without its scenario binding)' % out['kind'])
     if out['kind'] == 'fault' and not out['actuator']:
         raise ValueError('fault record names no actuator (the arm would be judged without its fault identity)')
     missing = [k for k in ('source', 'gate', 'image', 'bundle', 'episode_id', 'cluster_uid', 'seal_file') if not (out.get(k) or '').strip()]
@@ -128,6 +142,8 @@ def judge(rp, r, allowed, armless):
                '--expect-episode-id', x['episode_id'], '--expect-cluster-uid', x['cluster_uid']]
         if x['actuator']:
             cmd += ['--expect-actuator', x['actuator']]
+        if x.get('scenario'):
+            cmd += ['--expect-scenario', x['scenario']]
         entry['rederived_argv'] = cmd[2:6] + cmd[7:]      # everything but the interpreter and the temp output path
         p = subprocess.run(cmd, capture_output=True, text=True)
         now = json.load(open(out)) if os.path.isfile(out) else None
@@ -172,7 +188,7 @@ def main(args):
         ok = {e['episode_id'] for e in admitted}
         conflicts = sorted(set(agc.get('episodes', [])) - ok)
     os.makedirs(OUT)
-    man = {'schema': 'day8-c4.ml-corpus-inventory.v3', 'classification': 'DIAGNOSTIC/UNQUALIFIED', 'h27_formal_acceptance': 'NOT_GRANTED',
+    man = {'schema': 'day8-c4.ml-corpus-inventory.v4', 'classification': 'DIAGNOSTIC/UNQUALIFIED', 'h27_formal_acceptance': 'NOT_GRANTED',
            'rule': 'ADMITTED only on an external ELIGIBLE verdict re-derived at build time under the recorded expectations (incl. cluster); external '
                    'rejection overrides any embedded TRAINABLE; rejected episodes are preserved as evidence with reasons',
            'eligibility_tool_sha256': sha(ELIG_FILE), 'dq_tool_sha256': sha(DQ_FILE), 'admissible_clusters': allowed, 'armless_records_admissible': armless, 'admitted': admitted, 'rejected': rejected, 'verdict_mismatches': mismatches,

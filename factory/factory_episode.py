@@ -2,7 +2,7 @@
 
 Prepares and runs ONE receipt-free FACTORY episode by composing the existing components only:
 
-  prepare()  family_inputs.factory_episode_launch (the `arena-gate factory-run` experiment: no Gate-A receipt, no launch_v2,
+  prepare()  family_inputs.factory_episode_launch (the `arena-gate factory-run` experiment: no Gate-A receipt, no launch_episode,
              no admit-tool admit) -> launch_prep.prepare(guarded=True, experiment=..., expected=...) over a runner base config
              derived from the DISCOVERED environment (runner_base) instead of a historical stage template.
   run()      admission.admit(mode='FACTORY', launch=...) -> lifecycle.Run(execution_mode='FACTORY', factory_inputs=...) with

@@ -33,8 +33,6 @@ import build_fixture as bf  # noqa: E402
 
 BASE = common.read_json(os.path.join(bf.REPO, 'factory/smoke/tests/fixtures/templates/F05/config/RUNNER.json'))
 TOOLS = {'guard': os.path.join(bf.REPO, bm.GUARD_PY), 'runner': os.path.join(bf.REPO, bm.RUNNER_PY)}
-GUARD_V4_PY = 'tools/guard/guard_v4_def010.py'
-V4 = common.sha256_file(os.path.join(bf.REPO, GUARD_V4_PY))
 REPO = bf.REPO
 with open(TOOLS['guard'], 'rb') as _f:
     GUARD_BYTES = _f.read()
@@ -91,11 +89,11 @@ class LaunchPrepTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(os.lstat(p).st_mode), 0o500)
             self.assertTrue(os.access(p, os.X_OK), '0500 is executable for the owner; 0400 would not be')
             self.assertEqual(common.sha256_file(p), self.fx.bins[n])
-        for rel in ('tools/guard_v5_def010.py', 'tools/runner.py', 'config/RUNNER.json'):
+        for rel in ('tools/guard.py', 'tools/runner.py', 'config/RUNNER.json'):
             self.assertEqual(stat.S_IMODE(os.lstat(os.path.join(rd, rel)).st_mode), 0o400)
-        self.assertEqual(common.sha256_file(os.path.join(rd, 'tools/guard_v5_def010.py')), bf.V5)
-        self.assertEqual(plan['staged']['tools/guard_v5_def010.py']['sha256'], bf.V5)
-        self.assertFalse(os.path.lexists(os.path.join(rd, 'tools/guard_v4_def010.py')), 'only guard v5 is staged')
+        self.assertEqual(common.sha256_file(os.path.join(rd, 'tools/guard.py')), bf.V5)
+        self.assertEqual(plan['staged']['tools/guard.py']['sha256'], bf.V5)
+        self.assertEqual([n for n in os.listdir(os.path.join(rd, 'tools')) if 'guard' in n], ['guard.py'], 'only the measured guard is staged')
         self.assertEqual(common.sha256_file(os.path.join(rd, 'tools/runner.py')), self.fx.manifest['guard']['runner_sha256'])
         self.assertEqual(stat.S_IMODE(os.lstat(os.path.join(rd, 'bin')).st_mode), 0o500)
         self.assertEqual(stat.S_IMODE(os.lstat(os.path.join(rd, 'state')).st_mode), 0o700)
@@ -104,7 +102,7 @@ class LaunchPrepTests(unittest.TestCase):
         self.assertEqual(plan['runner_config_sha256'], common.sha256_file(os.path.join(rd, 'config', 'RUNNER.json')))
         self.assertEqual((rc['namespace'], rc['step'], rc['interval_s'], rc['consecutive']),
                          ('arena-ep-0001', 'V2-F06-S000001-EPISODE', 15, 2))
-        self.assertEqual(rc['guard'], os.path.join(rd, 'tools/guard_v5_def010.py'))
+        self.assertEqual(rc['guard'], os.path.join(rd, 'tools/guard.py'))
         self.assertEqual(rc['preflight']['cluster_uid'], 'uid-1')
         self.assertEqual(rc['preflight']['file_sha256'][os.path.join(rd, 'bin', 'arena-gate')], self.fx.bins['arena-gate'])
         self.assertEqual(plan['launch']['runner_argv'][3:], [os.path.join(rd, 'tools/runner.py'), os.path.join(rd, 'config/RUNNER.json'),
@@ -149,13 +147,17 @@ class LaunchPrepTests(unittest.TestCase):
             self.refused(self.prep(tool_sources=dict(TOOLS, **{name: bad})), 'trusted pin')
         self.refused(self.prep(tool_sources={'guard': TOOLS['guard']}), 'no source')
 
-    def test_only_guard_v5_is_staged(self):
-        v4 = os.path.join(bf.REPO, GUARD_V4_PY)
-        self.assertEqual(common.sha256_file(v4), V4)
-        self.refused(self.prep(tool_sources=dict(TOOLS, guard=v4)), 'trusted pin')
+    def test_only_the_measured_guard_is_staged(self):
+        other = os.path.join(self.root, 'another-guard.py')   # any guard other than the measured one of this checkout
+        shutil.copyfile(TOOLS['guard'], other)
+        with open(other, 'a') as f:
+            f.write('# another guard\n')
+        other_sha = common.sha256_file(other)
+        self.assertNotEqual(other_sha, bf.V5)
+        self.refused(self.prep(tool_sources=dict(TOOLS, guard=other)), 'trusted pin')
         # defense in depth: even under a VERIFIED binding, a build manifest naming another guard than the measured guard of
         # this checkout is refused before staging
-        with mock.patch.object(bm, 'checkout_guard_sha', return_value=V4):
+        with mock.patch.object(bm, 'checkout_guard_sha', return_value=other_sha):
             plan = self.prep()
         self.refused(plan, 'is not the guard of this checkout')
 

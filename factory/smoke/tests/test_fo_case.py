@@ -278,7 +278,7 @@ class TestPlans(FamEnv):
         q = files['episodes/S000001/gate-a/config/QUAL-DRIVER.json']
         self.assertEqual((q['target_slot'], q['candidate_revision'], q['provider_opt_in']), ('d0', T.REV, False))
         rc = files['episodes/S000001/gate-a/config/RUNNER.json']
-        self.assertTrue(rc['experiment_argv'][2].endswith('/qual_driver_v5.py'))
+        self.assertTrue(rc['experiment_argv'][2].endswith('/qualification_driver.py'))
         self.assertNotIn('bad_deploy_allow', rc)
         self.assertEqual(rc['experiment_env'][f.REMEDIATION_ENV], '')
         self.assertIn('-target-slot d0', ' '.join(M('F05').q01_argv(p)))
@@ -544,7 +544,7 @@ class TestPlans(FamEnv):
         FC.print_family(p, out)
         self.assertEqual(before, sorted(os.walk(self.v2)))
         t = out.getvalue()
-        for want in ('F07 FAULT-ONLY CASE DRY RUN', 'guard floor: min_running_containers 21 (DERIVED', 'qual_driver_v6_kafka.py', '-target-slot q0', 'queue-admission RUN',
+        for want in ('F07 FAULT-ONLY CASE DRY RUN', 'guard floor: min_running_containers 21 (DERIVED', 'kafka_qualification_driver.py', '-target-slot q0', 'queue-admission RUN',
                      'provider actuator: F-KAFKA-CONSUMER-SLOWDOWN', 'remediation: none in the episode', 'target-identity CHECK',
                      'contract-compiled', '-contract-sha256', 'topic queue-009', 'credentials/F-KAFKA-CONSUMER-SLOWDOWN.json'):
             self.assertIn(want, t)

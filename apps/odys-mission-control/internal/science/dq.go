@@ -6,7 +6,7 @@ import (
 )
 
 // External DQ v4 and training eligibility v4 schemas
-// (tools/day9/dq4/stage_evidence_dq_v4.py, c4_training_eligibility_v4.py).
+// (tools/day9/dq4/stage_evidence_quality.py, training_eligibility.py).
 const (
 	DQV4Schema          = "day8-eng.c3.stage-evidence-dq.v4"
 	EligibilityV4Schema = "day8-c4.training-eligibility.v4"
