@@ -491,7 +491,10 @@ class TestBlinding(unittest.TestCase):
             self.assertNotIn('EPISODE.json', p)
             self.assertNotIn(os.sep + 'journal' + os.sep, p)
             self.assertNotIn(os.sep + 'evaluator' + os.sep, p)
-        self.assertLessEqual({k for _, k in guard.OPENED}, {'brainview', 'index', 'score'})
+        self.assertLessEqual({k for _, k in guard.OPENED}, {'brainview', 'index', 'score', 'authority'})
+        # the one authority read is the projected levels file (committed default here), never evaluator output
+        from odys_brain import authority
+        self.assertLessEqual({p for p, k in guard.OPENED if k == 'authority'}, {os.path.realpath(authority.DEFAULT_PATH)})
 
 
 if __name__ == '__main__':

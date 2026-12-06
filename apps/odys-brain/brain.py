@@ -7,6 +7,12 @@
   python3 -I -B apps/odys-brain/brain.py replay --index <BRAIN-INDEX.json> --out <dir> [--scores <dir>] [--only <id>...]
   python3 -I -B apps/odys-brain/brain.py investigate --brainview <f> (--index <BRAIN-INDEX.json> | --sha256 <hex>)
         --episode-ref <id> [--scores <dir>] [--mode OBSERVE|SHADOW] [--data-state REPLAY|LIVE|SYNTHETIC] --out <dir>
+  python3 -I -B apps/odys-brain/brain.py authority-pin --work-root <dir> --out <campaign dir>/MODEL-AUTHORITY.campaign.json
+
+decide, replay and investigate take [--authority <MODEL-AUTHORITY json>]: the campaign's earned model authority, read once
+per process (default: the committed apps/odys-models/MODEL-AUTHORITY.json). authority-pin fixes a campaign's authority at
+its start: it copies <work root>/MODEL-AUTHORITY.json (written only by the evaluator), else the committed default, once and
+read-only; every decision of the campaign then passes that pinned copy as --authority (odys_brain/authority.py).
 
 investigate: causal detection at every metric sample instant, then reassessments on the fixed schedule of
 odys_brain/sequence.py. Writes <out>/d000/, <out>/d001/, ... (trace.json, decision.json, run.json each) and finally
@@ -30,7 +36,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from odys_brain import candidate, guard  # noqa: E402
+from odys_brain import authority as authority_mod, candidate, guard  # noqa: E402
 from odys_brain.common import REPO_ROOT, Refused, contracts  # noqa: E402
 from odys_brain import sequence as seqmod  # noqa: E402
 from odys_brain.decide import decide  # noqa: E402
@@ -129,7 +135,8 @@ def cmd_decide(a):
     view, prov = load_view(a.brainview, expected_sha256=a.sha256, index_path=a.index)
     scores, notes = load_scores(a.scores) if a.scores else ([], [])
     d, t, side = decide(view, prov, at=a.at, scores=scores, mode=a.mode, data_state=a.data_state,
-                        episode_ref=a.episode_ref, source_git_sha=a.source_sha or source_git_sha())
+                        episode_ref=a.episode_ref, source_git_sha=a.source_sha or source_git_sha(),
+                        authority=load_authority(a))
     side['score_notes'] = notes
     emit(a.out, d, t, side)
     probs = check_written(a.out)
@@ -142,11 +149,18 @@ def cmd_decide(a):
     return 0 if not probs else 1
 
 
+def load_authority(a):
+    """The authority of this process: --authority when given, else the committed default (each read once)."""
+    return authority_mod.load(a.authority) if a.authority else authority_mod.default()
+
+
 def investigate(view, prov, out, scores=(), mode='OBSERVE', data_state='REPLAY', episode_ref=None,
-                source_git_sha='0' * 40, notes=(), clock=time.monotonic):
-    """Run the bounded re-investigation lifecycle on one view and write it. Returns (sequence, decisions, traces)."""
+                source_git_sha='0' * 40, notes=(), clock=time.monotonic, authority=None):
+    """Run the bounded re-investigation lifecycle on one view and write it. Returns (sequence, decisions, traces).
+    authority: the campaign's pinned authority.Authority (None = the committed default), the same for every decision."""
     if mode not in ('OBSERVE', 'SHADOW'):
         raise Refused('mode %s is not allowed (OBSERVE or SHADOW only; rule H)' % mode)
+    authority = authority if authority is not None else authority_mod.default()
     episode_ref = episode_ref or prov.get('episode_id') or 'brainview-%s' % view.sha[:16]
     if os.path.exists(os.path.join(out, 'sequence.json')):
         raise Refused('%s/sequence.json exists: sealed records are written once' % out)
@@ -158,7 +172,8 @@ def investigate(view, prov, out, scores=(), mode='OBSERVE', data_state='REPLAY',
     run = {'schema': 'odys-brain.investigate-sidecar', 'sealed': False,
            'note': 'not a contract record; wall-clock values here are not part of any sealed record',
            'provenance': prov, 'policy_sha256': seqmod.POLICY_SHA256, 'schedule_constants': seqmod.SCHEDULE,
-           'sample_instants': len(instants), 'score_notes': list(notes)}
+           'sample_instants': len(instants), 'score_notes': list(notes),
+           'model_authority': {'file_sha256': authority.file_sha256, 'source': authority.source}}
     if i0 is None:
         run.update(detection_cutoffs_evaluated=len(instants), detection_cutoff=None)
         seq = seqmod.sequence_record(view.sha, episode_ref, mode, data_state, source_git_sha, None, [], 'NO_INCIDENT')
@@ -191,6 +206,7 @@ def investigate(view, prov, out, scores=(), mode='OBSERVE', data_state='REPLAY',
                 final = False
             d, tr, side = decide(cut, prov, at=at, scores=scores, mode=mode, data_state=data_state,
                                  episode_ref=episode_ref, source_git_sha=source_git_sha, clock=clock,
+                                 authority=authority,
                                  seq={'incident_id': inc, 'opened_at': det['opened_at'], 'index': n, 'previous': prev,
                                       'previous_selected': prev_sel, 'final': final, 'final_reason': final_reason,
                                       'resolution': resolution, 'anchor': anchor})
@@ -245,7 +261,7 @@ def cmd_investigate(a):
     view, prov = load_view(a.brainview, expected_sha256=a.sha256, index_path=a.index)
     scores, notes = load_scores(a.scores) if a.scores else ([], [])
     investigate(view, prov, a.out, scores=scores, mode=a.mode, data_state=a.data_state, episode_ref=a.episode_ref,
-                source_git_sha=a.source_sha or source_git_sha(), notes=notes)
+                source_git_sha=a.source_sha or source_git_sha(), notes=notes, authority=load_authority(a))
     seq, ds, probs = check_sequence(a.out)
     print(json.dumps({'out': a.out, 'sequence_id': seq['sequence_id'], 'incident_id': seq['incident_id'],
                       'final_reason': seq['final_reason'], 'policy_sha256': seq['schedule']['policy_sha256'],
@@ -260,6 +276,7 @@ def cmd_replay(a):
     base = os.path.dirname(os.path.realpath(a.index))
     scores, notes = load_scores(a.scores) if a.scores else ([], [])
     sha = a.source_sha or source_git_sha()
+    auth = load_authority(a)
     os.makedirs(a.out, exist_ok=True)
     rows = []
     base_opened = list(guard.OPENED)   # index + score files; each episode adds only its own view
@@ -273,7 +290,7 @@ def cmd_replay(a):
             view, prov = load_view(os.path.join(base, e['file']), expected_sha256=e['brainview_sha256'])
             prov['episode_id'] = e['episode_id']
             d, t, side = decide(view, prov, scores=scores, mode=a.mode, data_state='REPLAY', episode_ref=e['episode_id'],
-                                source_git_sha=sha)
+                                source_git_sha=sha, authority=auth)
             side['score_notes'] = notes
             out = os.path.join(a.out, e['episode_id'])
             emit(out, d, t, side)
@@ -307,6 +324,13 @@ def cmd_replay(a):
         fh.write('\n')
     print(json.dumps({k: summary[k] for k in ('decided', 'valid', 'failed')}))
     return 0 if summary['failed'] == 0 and summary['valid'] == len(rows) else 1
+
+
+def cmd_authority_pin(a):
+    auth = authority_mod.pin(a.work_root, a.out)
+    print(json.dumps({'out': a.out, 'file_sha256': auth.file_sha256,
+                      'streams': {k: list(v) for k, v in sorted(auth.levels.items())}}, indent=1))
+    return 0
 
 
 def main(argv=None):
@@ -343,11 +367,16 @@ def main(argv=None):
     for p in (d, r, v):
         p.add_argument('--candidate-b1b2', action='store_true',
                        help='CANDIDATE rules B1/B2 (odys_brain.candidate; not frozen; default OFF = Brain 0.3.0)')
+        p.add_argument('--authority', help='the campaign\'s pinned MODEL-AUTHORITY json (default: the committed default)')
+    pin = sub.add_parser('authority-pin')
+    pin.add_argument('--work-root', required=True)
+    pin.add_argument('--out', required=True)
     a = ap.parse_args(argv)
-    if a.candidate_b1b2:
+    if getattr(a, 'candidate_b1b2', False):
         candidate.enable()
     try:
-        return {'decide': cmd_decide, 'replay': cmd_replay, 'investigate': cmd_investigate}[a.cmd](a)
+        return {'decide': cmd_decide, 'replay': cmd_replay, 'investigate': cmd_investigate,
+                'authority-pin': cmd_authority_pin}[a.cmd](a)
     except Refused as e:
         print('REFUSED: %s' % e, file=sys.stderr)
         return 3

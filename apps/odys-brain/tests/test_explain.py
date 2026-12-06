@@ -17,7 +17,7 @@ for p in (APP, TESTS):
         sys.path.insert(0, p)
 
 import synth  # noqa: E402
-from odys_brain import explain  # noqa: E402
+from odys_brain import authority, explain  # noqa: E402
 from odys_brain.common import contracts, sha256_bytes, ts  # noqa: E402
 from odys_brain.decide import decide, precheck  # noqa: E402
 from odys_brain.view import View  # noqa: E402
@@ -62,8 +62,13 @@ def score(view, stream, verdict, service='svc-002', status='SCORED'):
     return rec
 
 
-def run(view, scores=(), at='+450'):
-    d, t, _ = decide(view, {}, at=at, data_state='SYNTHETIC', scores=scores)
+def levels(**by_stream):
+    """An in-memory authority: {stream: level} for the test score records' model version SYNTHETIC-TEST."""
+    return authority.Authority({k: ('SYNTHETIC-TEST', v) for k, v in by_stream.items()}, 'f' * 64, '<test>')
+
+
+def run(view, scores=(), at='+450', auth=None):
+    d, t, _ = decide(view, {}, at=at, data_state='SYNTHETIC', scores=scores, authority=auth or levels())
     assert contracts.problems(d) == [] and contracts.decision_trace_problems(d, t) == [], contracts.problems(d)
     return d
 
@@ -103,8 +108,9 @@ class TestFusedConfidence(unittest.TestCase):
         self.assertEqual(gate(d, 'MODEL_HEALTH')['result'], 'NOT_APPLICABLE')
         self.assertEqual(d['confidence']['value'], self.base['confidence']['value'])
 
-    def test_two_agreeing_healthy_models_are_fused(self):
-        d = run(self.view, [score(self.view, 'M1', 'ANOMALOUS'), score(self.view, 'M3', 'ANOMALOUS')])
+    def test_advise_models_are_fused(self):
+        d = run(self.view, [score(self.view, 'M1', 'ANOMALOUS'), score(self.view, 'M3', 'ANOMALOUS')],
+                auth=levels(M1='ADVISE', M3='ADVISE'))
         c = d['explanation']['bundle']['confidence']
         p = leader_posterior(d)
         self.assertEqual(p, leader_posterior(self.base))          # scores never move a posterior
@@ -112,37 +118,109 @@ class TestFusedConfidence(unittest.TestCase):
         self.assertEqual(c['model_part'], 1.0)
         self.assertAlmostEqual(d['confidence']['value'], 0.7 * p + 0.3, places=6)
         counted = [x for x in c['contributions'] if x['source'] != 'EVIDENCE']
-        self.assertEqual(sorted((x['source'], x['counted'], x['weight']) for x in counted),
-                         [('M1', True, 0.15), ('M3', True, 0.15)])
+        self.assertEqual(sorted((x['source'], x['counted'], x['weight'], x['level']) for x in counted),
+                         [('M1', True, 0.15, 'ADVISE'), ('M3', True, 0.15, 'ADVISE')])
         self.assertTrue(all(x['score_sha256'] in d['inputs']['score_sha256s'] for x in counted))
         self.assertEqual(gate(d, 'MODEL_HEALTH')['result'], 'PASS')
         self.assertEqual(d['confidence']['evidence_grade'], self.base['confidence']['evidence_grade'])
         self.assertEqual(d['outcome']['kind'], 'RECOMMEND')
 
-    def test_one_healthy_model_is_advisory(self):
-        d = run(self.view, [score(self.view, 'M4', 'ANOMALOUS')])
+    def test_one_advise_model_counts_alone(self):
+        """No two-model rule: one healthy ADVISE model raises the confidence on its own."""
+        d = run(self.view, [score(self.view, 'M4', 'ANOMALOUS')], auth=levels(M4='ADVISE'))
         b = d['explanation']['bundle']
-        self.assertEqual((b['model_health']['status'], b['confidence']['basis']), ('ADVISORY', 'EVIDENCE_ONLY'))
-        self.assertIn('advisory', b['confidence']['evidence_only_reason'])
+        self.assertEqual((b['model_health']['status'], b['model_health']['counted'], b['confidence']['basis']),
+                         ('CORROBORATES', 1, 'EVIDENCE_AND_MODELS'))
+        self.assertAlmostEqual(d['confidence']['value'], 0.7 * leader_posterior(d) + 0.3, places=6)
+        self.assertEqual(gate(d, 'MODEL_HEALTH')['result'], 'PASS')
+
+    def test_a_shadow_model_is_recorded_only(self):
+        """A model version the authority file does not name is SHADOW: shown, never counted."""
+        d = run(self.view, [score(self.view, 'M4', 'ANOMALOUS'), score(self.view, 'M1', 'NOT_ANOMALOUS')])
+        b = d['explanation']['bundle']
+        self.assertEqual((b['model_health']['status'], b['model_health']['counted'], b['confidence']['basis']),
+                         ('ADVISORY', 0, 'EVIDENCE_ONLY'))
+        self.assertIn('shadow', b['confidence']['evidence_only_reason'])
         self.assertEqual(gate(d, 'MODEL_HEALTH')['result'], 'ADVISORY')
         self.assertEqual(d['confidence']['value'], self.base['confidence']['value'])
-        self.assertFalse(next(x for x in b['confidence']['contributions'] if x['source'] == 'M4')['counted'])
+        rows = [x for x in b['confidence']['contributions'] if x['source'] != 'EVIDENCE']
+        self.assertEqual(sorted((x['source'], x['level'], x['counted']) for x in rows),
+                         [('M1', 'SHADOW', False), ('M4', 'SHADOW', False)])
+        self.assertEqual(d['outcome']['kind'], self.base['outcome']['kind'])
+        self.assertEqual(b['authority']['streams'], [{'stream': 'M1', 'model_version': 'SYNTHETIC-TEST', 'level': 'SHADOW'},
+                                                     {'stream': 'M4', 'model_version': 'SYNTHETIC-TEST', 'level': 'SHADOW'}])
+
+    def test_a_new_model_version_is_shadow(self):
+        """The file names another version of M4: this record's version is new, hence SHADOW."""
+        other = authority.Authority({'M4': ('M4-OLDER', 'ACT_LOW')}, 'e' * 64, '<test>')
+        d = run(self.view, [score(self.view, 'M4', 'ANOMALOUS')], auth=other)
+        b = d['explanation']['bundle']
+        self.assertEqual(b['authority'], {'file_sha256': 'e' * 64, 'streams': [
+            {'stream': 'M4', 'model_version': 'SYNTHETIC-TEST', 'level': 'SHADOW'}]})
+        self.assertEqual(b['confidence']['basis'], 'EVIDENCE_ONLY')
 
     def test_only_m1_m3_m4_contribute_and_other_subjects_do_not_count(self):
         d = run(self.view, [score(self.view, 'M2', 'ANOMALOUS'), score(self.view, 'M1', 'ANOMALOUS', service='svc-001'),
-                            score(self.view, 'M3', 'ANOMALOUS', service='svc-001')])
+                            score(self.view, 'M3', 'ANOMALOUS', service='svc-001')], auth=levels(M1='ADVISE', M3='ADVISE'))
         c = d['explanation']['bundle']['confidence']
         self.assertEqual(sorted(x['source'] for x in c['contributions']), ['EVIDENCE', 'M1', 'M3'])
         self.assertEqual(c['basis'], 'EVIDENCE_ONLY')
         self.assertTrue(all('not the leading service' in x['reason'] for x in c['contributions'][1:]))
 
-    def test_two_models_contradicting_the_leader_make_a_remediation_not_actionable(self):
-        d = run(self.view, [score(self.view, 'M1', 'NOT_ANOMALOUS'), score(self.view, 'M4', 'NOT_ANOMALOUS')])
+    def test_advise_models_contradicting_the_leader_make_a_remediation_not_actionable(self):
+        d = run(self.view, [score(self.view, 'M1', 'NOT_ANOMALOUS'), score(self.view, 'M4', 'NOT_ANOMALOUS')],
+                auth=levels(M1='ADVISE', M4='ADVISE'))
         self.assertEqual(gate(d, 'MODEL_HEALTH')['result'], 'FAIL')
         self.assertEqual(d['outcome']['kind'], 'REFUSE')
         self.assertIn('model-health gate failed', d['outcome']['refusal_reason'])
         self.assertLess(d['confidence']['value'], self.base['confidence']['value'])
         self.assertEqual(selected(d), [])
+
+    def test_every_decision_records_the_authority_file_and_the_level_per_stream(self):
+        d = run(self.view, [score(self.view, 'M3', 'ANOMALOUS')], auth=levels(M3='ACT_LOW'))
+        self.assertEqual(d['explanation']['bundle']['authority'], {'file_sha256': 'f' * 64, 'streams': [
+            {'stream': 'M3', 'model_version': 'SYNTHETIC-TEST', 'level': 'ACT_LOW'}]})
+        healthy = run(view_of(synth.build('healthy')), at=None, auth=levels(M3='ACT_LOW'))
+        self.assertEqual(healthy['explanation']['bundle']['authority']['file_sha256'], 'f' * 64)
+
+
+class TestActionBasis(unittest.TestCase):
+    """An automatic LOW action needs rule evidence or a healthy ACT_LOW stream; a model never triggers HIGH."""
+
+    def setUp(self):
+        self.view = view_of(synth.build('deploy'))
+
+    def test_rule_evidence_is_the_basis_of_a_moderate_or_strong_decision(self):
+        d = run(self.view)
+        self.assertIn(d['confidence']['evidence_grade'], ('STRONG', 'MODERATE'))
+        self.assertEqual(d['explanation']['bundle']['action_basis']['basis'], 'RULE_EVIDENCE')
+
+    def test_basis_for_weak_evidence(self):
+        ma = {'status': 'CORROBORATES', 'healthy': [({'source': 'M1', 'level': 'ACT_LOW', 'verdict': 'ANOMALOUS',
+                                                       'counted': True}, None, None)]}
+        restart = {'kind': 'restart', 'target': 'deployment/svc-002'}
+        rollback = {'kind': 'rollback', 'target': 'deployment/svc-002'}
+        self.assertEqual(explain.action_basis('WEAK', restart, ma)['basis'], 'MODEL_AUTHORITY')
+        self.assertEqual(explain.action_basis('WEAK', restart, ma)['stream_ids'], ['M1'])
+        # models never trigger or justify a HIGH action
+        self.assertIsNone(explain.action_basis('WEAK', rollback, ma))
+        self.assertEqual(explain.action_basis('MODERATE', rollback, ma)['basis'], 'RULE_EVIDENCE')
+        # ADVISE never acts alone; a contradiction or no ACT_LOW stream leaves no basis
+        advise = {'status': 'CORROBORATES', 'healthy': [({'source': 'M1', 'level': 'ADVISE', 'verdict': 'ANOMALOUS',
+                                                           'counted': True}, None, None)]}
+        self.assertIsNone(explain.action_basis('WEAK', restart, advise))
+        self.assertIsNone(explain.action_basis('WEAK', restart, dict(ma, status='ADVISORY')))
+        self.assertIsNone(explain.action_basis('INSUFFICIENT', restart, ma))
+        self.assertEqual(explain.action_basis('WEAK', None, ma), explain.NO_BASIS)
+        self.assertEqual(explain.action_basis('WEAK', {'kind': 'escalate', 'target': 'oncall'}, ma), explain.NO_BASIS)
+
+    def test_precheck_admits_a_weak_low_action_only_on_model_authority(self):
+        a = {'kind': 'restart', 'target': 'deployment/svc-002', 'blast_radius': {'services': 1, 'pods': 1},
+             'reversible': True}
+        self.assertEqual(precheck(a, 'SHADOW', 'WEAK', True)[0], 'REFUSED')
+        self.assertEqual(precheck(a, 'SHADOW', 'WEAK', True, basis='MODEL_AUTHORITY')[0], 'ALLOWED')
+        rb = dict(a, kind='rollback')
+        self.assertEqual(precheck(rb, 'SHADOW', 'WEAK', True, basis='MODEL_AUTHORITY')[0], 'REFUSED')
 
 
 class TestTelemetryGate(unittest.TestCase):
@@ -303,6 +381,8 @@ class TestBundle(unittest.TestCase):
             self.assertEqual(b['evaluation_window']['from'], d['data_cutoff'], sc)
             sel = selected(d)
             self.assertEqual(b['expected_effect']['action_id'], sel[0]['action_id'] if sel else None, sc)
+            acting = [a for a in sel if a['kind'] != 'escalate']
+            self.assertEqual(b['action_basis']['basis'], 'RULE_EVIDENCE' if acting else 'NONE', sc)
         d = run(view_of(synth.build('deploy')))
         top = d['explanation']['bundle']['top_signals']
         self.assertTrue(top and all(s['source'] == 'TELEMETRY' and s['weight'] > 1 for s in top))
@@ -310,7 +390,7 @@ class TestBundle(unittest.TestCase):
 
     def test_counted_models_appear_in_the_top_signals_with_their_features(self):
         view = view_of(synth.build('deploy'))
-        d = run(view, [score(view, 'M1', 'ANOMALOUS'), score(view, 'M3', 'ANOMALOUS')])
+        d = run(view, [score(view, 'M1', 'ANOMALOUS'), score(view, 'M3', 'ANOMALOUS')], auth=levels(M1='ADVISE', M3='ADVISE'))
         models = [s for s in d['explanation']['bundle']['top_signals'] if s['source'] == 'MODEL']
         self.assertEqual(sorted(s['stream_id'] for s in models), ['M1', 'M3'])
         self.assertEqual(models[0]['features'], [{'feature': 'http_latency_mean_s', 'contribution': 0.42}])

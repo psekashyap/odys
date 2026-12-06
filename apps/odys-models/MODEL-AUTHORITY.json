@@ -1,0 +1,5 @@
+{
+ "schema": "odys.model-authority.v1",
+ "statement": "Earned model authority, the committed default: every stream of the current model bundle at ADVISE (raises confidence, appears in explanations, reports and root-cause ranking; never acts alone). A stream version this file does not name is SHADOW (recorded only). The model versions are the bundle's frozen candidate ids, which are private to the host that holds the artifacts: until that host writes them here (python3 -I -B ops/factory/v2/model_authority.py default --inventory <model root>/research/manifests/SIX-STREAM-INVENTORY.json), the list is empty and every model is SHADOW. Only the evaluator changes levels, in <work root>/MODEL-AUTHORITY.json; no human approval is involved.",
+ "streams": []
+}
