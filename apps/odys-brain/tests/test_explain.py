@@ -177,11 +177,46 @@ class TestFusedConfidence(unittest.TestCase):
         self.assertEqual(selected(d), [])
 
     def test_every_decision_records_the_authority_file_and_the_level_per_stream(self):
-        d = run(self.view, [score(self.view, 'M3', 'ANOMALOUS')], auth=levels(M3='ACT_LOW'))
+        d = run(self.view, [score(self.view, 'M3', 'ANOMALOUS')], auth=levels(M3='ADVISE'))
         self.assertEqual(d['explanation']['bundle']['authority'], {'file_sha256': 'f' * 64, 'streams': [
-            {'stream': 'M3', 'model_version': 'SYNTHETIC-TEST', 'level': 'ACT_LOW'}]})
-        healthy = run(view_of(synth.build('healthy')), at=None, auth=levels(M3='ACT_LOW'))
+            {'stream': 'M3', 'model_version': 'SYNTHETIC-TEST', 'level': 'ADVISE'}]})
+        healthy = run(view_of(synth.build('healthy')), at=None, auth=levels(M3='ADVISE'))
         self.assertEqual(healthy['explanation']['bundle']['authority']['file_sha256'], 'f' * 64)
+
+
+class TestAuthorityCap(unittest.TestCase):
+    """v1 caps every stream at ADVISE (contracts AUTHORITY_CAP): a file that records ACT_LOW is used as ADVISE, the bundle
+    names the effective level, the contribution's reason names the recorded one, and no model is ever the action basis."""
+
+    def setUp(self):
+        self.view = view_of(synth.build('deploy'))
+
+    def test_a_recorded_act_low_stream_is_used_at_advise(self):
+        d = run(self.view, [score(self.view, 'M3', 'ANOMALOUS')], auth=levels(M3='ACT_LOW'))
+        b = d['explanation']['bundle']
+        self.assertEqual(b['authority']['streams'], [{'stream': 'M3', 'model_version': 'SYNTHETIC-TEST', 'level': 'ADVISE'}])
+        m3 = next(x for x in b['confidence']['contributions'] if x['source'] == 'M3')
+        self.assertEqual((m3['level'], m3['counted']), ('ADVISE', True))
+        self.assertIn('recorded ACT_LOW, capped at ADVISE in v1', m3['reason'])
+        self.assertNotEqual(b['action_basis']['basis'], 'MODEL_AUTHORITY')
+
+    def test_a_weak_lead_never_acts_on_a_recorded_act_low_stream(self):
+        """Corroborating ACT_LOW streams by the file's record: capped, they leave a WEAK low action without a basis."""
+        auth = levels(M1='ACT_LOW', M3='ACT_LOW')
+        scores = [score(self.view, 'M1', 'ANOMALOUS'), score(self.view, 'M3', 'ANOMALOUS')]
+        ma = explain.model_assessment(scores, explain_evidence(scores), 'svc-002', auth)
+        self.assertEqual(ma['status'], 'CORROBORATES')
+        self.assertEqual({r['level'] for r in ma['rows']}, {'ADVISE'})
+        self.assertIsNone(explain.action_basis('WEAK', {'kind': 'restart', 'target': 'deployment/svc-002'}, ma))
+        self.assertEqual((auth.level('M1', 'SYNTHETIC-TEST'), auth.recorded_level('M1', 'SYNTHETIC-TEST')), ('ADVISE', 'ACT_LOW'))
+
+
+def explain_evidence(scores):
+    """The MODEL_SCORE evidence items model_assessment maps score records to (one per record)."""
+    class _Ev:
+        items = [{'kind': 'MODEL_SCORE', 'source_sha256': s['seal']['content_sha256'], 'evidence_id': 'ev-%d' % i}
+                 for i, s in enumerate(scores)]
+    return _Ev()
 
 
 class TestActionBasis(unittest.TestCase):

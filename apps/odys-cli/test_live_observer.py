@@ -276,11 +276,13 @@ class CampaignAuthorityTest(unittest.TestCase):
             self.assertEqual(len(seen), 1)
             self.assertEqual((seen[0]['result'], seen[0]['values']['basis']), ('FAIL', 'MODEL_AUTHORITY'), seen[0])
             self.assertIn('no campaign record', seen[0]['detail'])
-            # the same record, handed by argument with its own pin, does count: the shell's copy was the only difference
+            # the same record, handed by argument with its own pin, passes provenance: only the v1 cap (ADVISE) refuses it
             cfg = dict(gv.DEFAULT_CONFIG)
             with gv.Governor(os.path.join(d, 'gov'), cfg, clock=lambda: gv.ts(dec['decided_at']) + 5,
                              campaign_record=rec, authority_file=pin) as g:
-                self.assertEqual(next(r for r in g.evaluate(dec)['rules'] if r['rule'] == 'ACTION_BASIS')['result'], 'PASS')
+                r = next(r for r in g.evaluate(dec)['rules'] if r['rule'] == 'ACTION_BASIS')
+                self.assertEqual(r['result'], 'FAIL')
+                self.assertIn(tg.CAPPED, r['detail'])
 
 
 class ModelWindowsTest(unittest.TestCase):

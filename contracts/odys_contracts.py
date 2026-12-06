@@ -447,6 +447,16 @@ def _authority_rules(d, b, selected):
 AUTHORITY_SCHEMA = 'odys.model-authority.v1'
 AUTHORITY_LEVELS = ('SHADOW', 'ADVISE', 'ACT_LOW')     # in order: one step up or down per evaluation
 AUTHORITY_COUNTED = ('ADVISE', 'ACT_LOW')              # levels whose healthy models move the confidence
+# v1: the highest level any consumer honours. A file may record ACT_LOW, but the Brain and governance treat every stream as
+# at most this level (capped_level), so no model stream is ever the basis of an action on its own.
+AUTHORITY_CAP = 'ADVISE'
+
+
+def capped_level(level):
+    """The level a consumer honours for a recorded level: the recorded one, at most AUTHORITY_CAP."""
+    return AUTHORITY_CAP if AUTHORITY_LEVELS.index(level) > AUTHORITY_LEVELS.index(AUTHORITY_CAP) else level
+
+
 # The actions a model never triggers or justifies (= connector/policy.py APPROVAL_FLOOR, tested): they need rule evidence.
 HIGH_FLOOR_ACTIONS = ('rollback', 'terminate_db_connections', 'load_shed')
 NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._:/#+-]{0,127}$')   # = the schemas' $defs/name

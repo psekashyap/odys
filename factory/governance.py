@@ -13,9 +13,11 @@ Governance is the stateful layer between a sealed decision and a brain-request.v
   TARGET_RESOLVABLE   the action maps onto a valid brain-request.v1 in the world namespace (connector schemas.validate_request);
   ROLLOUT_EVIDENCE    a rollout-type action (rollback) needs the decision's own rollout evidence for the workload it targets:
                       explanation.bundle deploy risk HIGH or MEDIUM and its ROLLOUT gate PASS (no bundle: refused);
-  ACTION_BASIS        earned model authority: a non-escalate action needs the decision's explanation.bundle action basis
-                      RULE_EVIDENCE (evidence grade STRONG or MODERATE), or MODEL_AUTHORITY for an action the policy tiers LOW
-                      (healthy ACT_LOW model streams); a model never triggers a HIGH action (no bundle: refused);
+  ACTION_BASIS        a non-escalate action needs the decision's explanation.bundle action basis RULE_EVIDENCE (evidence grade
+                      STRONG or MODERATE). Model authority is capped at ADVISE in v1 (MODEL_LEVEL_CAP): a MODEL_AUTHORITY
+                      basis (ACT_LOW streams) is refused whatever the pinned file records, after its provenance checks, so a
+                      model stream is never the basis of an action on its own; a model never triggers a HIGH action (no
+                      bundle: refused);
   ACTION_DEDUP        no ALLOWED action with the same incident, kind and target within the action's (or global) dedup_window_s;
   TOKEN_BUCKET_ACTION one token from the action's token_bucket, refilled deterministically from the injected clock;
   TOKEN_BUCKET_GLOBAL one token from global.token_bucket;
@@ -223,6 +225,7 @@ ROLLOUT_ACTIONS = ('rollback',)   # rollout-type remediation: refused without th
 # record and the authority file the Brain read reach governance only as explicit arguments (pipeline run-seq
 # --campaign-record, handed by local_env): never from the caller's environment.
 DEFAULT_AUTHORITY_PATH = os.path.join(REPO, 'apps', 'odys-models', 'MODEL-AUTHORITY.json')
+MODEL_LEVEL_CAP = oc.AUTHORITY_CAP     # v1: the highest model level governance honours (ADVISE); contracts holds the one value
 CAMPAIGN_RECORD_SCHEMA = 'odys.local.v1.campaign'          # local_env.CAMPAIGN_SCHEMA
 CAMPAIGN_RECORD_NAME = 'CAMPAIGN.json'
 CAMPAIGN_PIN_NAME = 'MODEL-AUTHORITY.campaign.json'        # local_env.AUTHORITY_PIN, <post-seal root>/<campaign id>/
@@ -332,7 +335,9 @@ def campaign_authority(record=None, authority_file=None):
 
 def action_basis(decision, kind, tier, campaign=(None, 'no campaign record')):
     """(ok, detail, values) of ACTION_BASIS for a selected non-escalate action of policy tier `tier`. campaign: what
-    campaign_authority() returned; a MODEL_AUTHORITY basis counts only on the campaign's own pinned authority file."""
+    campaign_authority() returned. A MODEL_AUTHORITY basis is checked (never HIGH, the campaign's own pinned authority file)
+    and then refused while MODEL_LEVEL_CAP is below ACT_LOW (v1): its values carry each named stream's recorded and
+    effective level."""
     b = (decision.get('explanation') or {}).get('bundle')
     if not isinstance(b, dict) or not isinstance(b.get('action_basis'), dict):
         return False, 'no explanation.bundle action basis: an automatic action needs rule evidence or earned model authority', \
@@ -344,6 +349,10 @@ def action_basis(decision, kind, tier, campaign=(None, 'no campaign record')):
         ok = grade in ('STRONG', 'MODERATE')
         return ok, '' if ok else 'rule evidence needs evidence grade STRONG or MODERATE, not %s' % grade, vals
     if ab.get('basis') == 'MODEL_AUTHORITY':
+        rec = {s.get('stream'): s.get('level') for s in (b.get('authority') or {}).get('streams') or [] if isinstance(s, dict)}
+        vals.update(level_cap=MODEL_LEVEL_CAP, stream_levels=[
+            {'stream': sid, 'recorded_level': rec.get(sid), 'effective_level': oc.capped_level(rec[sid])
+             if rec.get(sid) in oc.AUTHORITY_LEVELS else 'SHADOW'} for sid in ab.get('stream_ids') or []])
         if tier != 'LOW' or kind in pol.APPROVAL_FLOOR:
             return False, 'a model never triggers a HIGH action: %s is tier %s and rests on model authority (%s), not rule ' \
                 'evidence' % (kind, tier, ', '.join(ab.get('stream_ids') or [])), vals
@@ -353,6 +362,12 @@ def action_basis(decision, kind, tier, campaign=(None, 'no campaign record')):
             return False, 'model authority refused: the decision used authority file %s, not the campaign\'s pinned %s (only ' \
                 'the evaluator\'s file, pinned at campaign start, can let a model act)' % (vals['authority_file_sha256'],
                                                                                         campaign[0]), vals
+        if oc.capped_level('ACT_LOW') != 'ACT_LOW':
+            return False, 'model authority capped at %s in v1: %s recorded %s, effective %s; a model stream is never the basis ' \
+                'of an action on its own (rule evidence STRONG or MODERATE is needed)' % (
+                    MODEL_LEVEL_CAP, ', '.join(ab.get('stream_ids') or []) or 'no stream',
+                    ', '.join(sorted({str(x['recorded_level']) for x in vals['stream_levels']})) or 'nothing',
+                    MODEL_LEVEL_CAP), vals
         return True, '', vals
     return False, 'action basis %s selects no action' % ab.get('basis'), vals
 

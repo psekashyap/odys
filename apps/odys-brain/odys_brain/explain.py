@@ -5,14 +5,16 @@ Fused confidence (CONFIDENCE_RULE). The evidence part is the leading hypothesis'
 A model is healthy when its score record passed the score gate, its stream is M1, M3 or M4 (FUSED_STREAMS), it is SCORED
 with a fitted threshold (verdict ANOMALOUS or NOT_ANOMALOUS) and it scores the leading hypothesis' own service. What a
 healthy model may do is its earned authority (authority.py, MODEL-AUTHORITY.json, read once per campaign): SHADOW records
-it only; ADVISE and ACT_LOW count it. With at least one counted model, confidence = 0.7 x evidence + 0.3 x (counted
-models calling the subject ANOMALOUS / counted models); otherwise the confidence is the evidence part alone and the bundle
-says why (no record, every model abstained, shadow models only). Scores never move a posterior and never change the grade.
+it only; ADVISE and ACT_LOW count it. v1 caps every stream at ADVISE (contracts AUTHORITY_CAP): the bundle names the level
+used, and a contribution whose file records more says so in its reason. With at least one counted model, confidence =
+0.7 x evidence + 0.3 x (counted models calling the subject ANOMALOUS / counted models); otherwise the confidence is the
+evidence part alone and the bundle says why (no record, every model abstained, shadow models only). Scores never move a posterior and never change the grade.
 
 Action basis (ACTION_BASIS_RULE): an automatic action rests on rule evidence (evidence grade STRONG or MODERATE), or, for a
 LOW action only, on a healthy ACT_LOW stream that scores the subject ANOMALOUS while the counted models corroborate it
-(evidence grade WEAK at least). A model never triggers or justifies a HIGH action (contracts.HIGH_FLOOR_ACTIONS): those
-need rule evidence and still wait for approval.
+(evidence grade WEAK at least). With the v1 cap no stream is used at ACT_LOW, so only rule evidence is a basis. A model
+never triggers or justifies a HIGH action (contracts.HIGH_FLOOR_ACTIONS): those need rule evidence and still wait for
+approval.
 
 Gates (recorded for every decision; a FAIL makes a remediation not actionable, an escalation stays possible):
   MODEL_HEALTH      PASS when the counted models (ADVISE, ACT_LOW) mostly call the subject ANOMALOUS, FAIL when they mostly
@@ -40,8 +42,8 @@ CONFIDENCE_RULE = ('confidence = evidence posterior when no healthy M1/M3/M4 mod
                    'service; else 0.7 x evidence posterior + 0.3 x the share of those counted models scoring it ANOMALOUS '
                    '(SHADOW models are recorded only)')
 ACTION_BASIS_RULE = ('an automatic action needs rule evidence (grade STRONG or MODERATE), or, for a LOW action only, a healthy '
-                     'ACT_LOW stream scoring the subject ANOMALOUS with the counted models corroborating; a model never '
-                     'triggers or justifies a HIGH action')
+                     'ACT_LOW stream scoring the subject ANOMALOUS with the counted models corroborating (none in v1: every '
+                     'stream is capped at ADVISE); a model never triggers or justifies a HIGH action')
 NO_BASIS = {'basis': 'NONE', 'stream_ids': [], 'reason': 'no non-escalate action is selected'}
 DEPLOY_RISK_RULE = {'HIGH': 0.9, 'MEDIUM': 0.6, 'LOW': 0.2, 'NONE': 0.0, 'UNOBSERVED': 0.0}
 EVALUATION_RULE = ('the expected effect holds when no monitored signal is outside its baseline band at two consecutive '
@@ -76,6 +78,8 @@ def model_assessment(scores, ev, service, auth):
         version = s['stream']['frozen_candidate_id']
         row = {'source': sid, 'score_sha256': sha, 'verdict': s.get('verdict'), 'counted': False, 'weight': 0.0,
                'level': auth.level(sid, version), 'model_version': version}
+        recorded = auth.recorded_level(sid, version)
+        capped = '; recorded %s, capped at %s in v1' % (recorded, row['level']) if recorded != row['level'] else ''
         if s['status'] == 'NOT_SCOREABLE':
             abstaining.append(row)
             row['reason'] = 'abstained: NOT_SCOREABLE (%s)' % s['not_scoreable']['reason']
@@ -86,8 +90,8 @@ def model_assessment(scores, ev, service, auth):
             row['reason'] = 'scores %s %s, not the leading service %s' % (subj.get('kind'), subj.get('id'), service)
         else:
             healthy.append((row, s, mev.get(sha)))
-            row['reason'] = 'healthy: %s for %s (%s)' % (s['verdict'], service, 'shadow: recorded only' if row['level'] ==
-                                                          'SHADOW' else '%s: counted' % row['level'])
+            row['reason'] = 'healthy: %s for %s (%s%s)' % (s['verdict'], service, 'shadow: recorded only' if row['level'] ==
+                                                            'SHADOW' else '%s: counted' % row['level'], capped)
         rows.append(row)
     counted = [r for r, _, _ in healthy if r['level'] in contracts.AUTHORITY_COUNTED]
     anom = sum(1 for r in counted if r['verdict'] == 'ANOMALOUS')
