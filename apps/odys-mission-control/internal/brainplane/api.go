@@ -185,6 +185,7 @@ func (s *Store) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/brain/odys/approvals", s.serveApprovals)
 	mux.HandleFunc("POST /api/v1/brain/odys/approvals/{hash}/{verdict}", s.decideApproval)
 	mux.HandleFunc("GET /api/v1/brain/odys/live-episode", s.serveLiveRemediation)
+	mux.HandleFunc("GET /api/v1/brain/odys/incident-reports/{id}", s.serveIncidentReport)
 	mux.HandleFunc("/api/v1/brain/", func(w http.ResponseWriter, _ *http.Request) {
 		envelope.WriteError(w, http.StatusNotFound, "not_found")
 	})
