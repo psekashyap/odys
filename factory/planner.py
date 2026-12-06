@@ -327,7 +327,7 @@ def _ledger_lines(store_root):
             rec = None
         if not isinstance(rec, dict) or not _is_seed(rec.get('seed')):
             raise PlannerRefused('SEED_LEDGER_CORRUPT: %s line %d is torn or not a seed record: refusing to select or to write a '
-                                 'runner GO until it is repaired (docs/QUICKSTART.md#seeds)' % (p, i))
+                                 'runner GO until it is repaired (see docs/QUICKSTART.md#seeds)' % (p, i))
         out.append(rec)
     if data and not data.endswith(b'\n'):
         raise PlannerRefused('SEED_LEDGER_CORRUPT: %s ends in a torn line: refusing until an operator repairs it' % p)
@@ -484,8 +484,8 @@ def _check_event(e, prev, seq):
 def _parse_chain(path, data, prev, seq, first_line=1):
     """Events of a byte range that must continue the chain (prev, seq); a torn end or a broken link raises."""
     if data and not data.endswith(b'\n'):
-        raise PlannerRefused('STREAM_LOG_CORRUPT: %s ends in a torn line (an interrupted append): refusing to select until an '
-                             'it is repaired (docs/QUICKSTART.md#seeds)' % path)
+        raise PlannerRefused('STREAM_LOG_CORRUPT: %s ends in a torn line (an interrupted append): refusing to select until '
+                             'it is repaired (see docs/QUICKSTART.md#seeds)' % path)
     out = []
     for i, ln in enumerate(data.decode('utf-8', 'replace').splitlines(), first_line):
         try:
@@ -494,7 +494,7 @@ def _parse_chain(path, data, prev, seq, first_line=1):
             e = None
         if not _check_event(e, prev, seq):
             raise PlannerRefused('STREAM_LOG_CORRUPT: %s line %d breaks the hash chain: refusing to select '
-                                 '(docs/QUICKSTART.md#seeds)' % (path, i))
+                                 '(see docs/QUICKSTART.md#seeds)' % (path, i))
         prev, seq = e['sha256'], e['seq']
         out.append(e)
     return out

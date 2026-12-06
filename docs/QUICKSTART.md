@@ -264,7 +264,7 @@ root cause, Evidence, Actions taken and rejected, Recovery and Open questions.
 | Command | Exit status |
 |---|---|
 | any `odys` command | 64 usage error of `odys` itself, also for a removed option or command; 9 a hold file exists, so a command that changes a cluster or the host (`up`, `run`, `rbac`, `setup`) does not start; 2 a refusal |
-| commands run under the hold watchdog (`setup`, `check`, `report`, `replay`, `evaluate`, `govern`, `learn`, `package`, `models parity`, `ui up` and `ui synthetic`) | 8 ABORTED_BY_HOLD: a hold file appeared while the command ran (`tools/odys-hold/hold-run.sh`) |
+| commands run under the hold watchdog (`setup` except `setup --check`, `check` except `check --list`, `report` except `report --factory`, `replay`, `evaluate`, `govern` except `govern outcome`, `learn`, `package`, `models parity`, `ui up` and `ui synthetic`) | 8 ABORTED_BY_HOLD: a hold file appeared while the command ran (`tools/odys-hold/hold-run.sh`) |
 | `odys run` | 0 complete (or planned with `--plan`); 2 refused; 3 an episode failed, was invalid or inconclusive, or a prerequisite is missing; 4 every episode valid but a post-seal pipeline did not finish (status `POST_SEAL_FAILED`; `--resume` runs it again); 130 interrupted (Ctrl-C, SIGTERM or SIGHUP) |
 | `odys up`, `stop`, `down` | 0 done; 2 refused; 3 a prerequisite is missing |
 | `odys report <EPISODE>` | 0 every decision has a report; 2 no post-seal output or no Brain sequence for the episode; 3 a decision did not verify, or the step failed or was stopped |
@@ -298,7 +298,8 @@ recorded as a reproduction, never as a new sample. A plan that stops before anyt
 
 The seed records are append-only and hash-chained (`<store>/seeds/`). A torn or unreadable record makes the planner
 refuse every selection in that store (`SEED_LEDGER_CORRUPT`, `STREAM_LOG_CORRUPT`, with the file and line). ODYS never
-edits a seed record itself.
+edits a seed record itself and has no repair command: the refusal names the file and line, and the person who owns the
+store decides what to do with it. Selection in that store stays refused until the record reads cleanly again.
 
 ## Installing the prerequisites
 
