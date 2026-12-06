@@ -20,7 +20,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, 'factory', 'tests'))
 sys.path.insert(0, REPO)
 import episode_science_step as m  # noqa: E402
-import test_v2_episode_science as tes  # noqa: E402
+import test_episode_science as tes  # noqa: E402
 
 
 def digest(root):

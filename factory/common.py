@@ -120,7 +120,7 @@ def write_bytes_once(path, data, mode=0o444):
       3. the final name appears by a hard link of the complete temporary file. link(2) is atomic and exclusive;
       4. the directory is flushed again, and the temporary name is removed.
 
-    What follows from the steps, and is tested (tests/test_v2_record_integrity.py):
+    What follows from the steps, and is tested (tests/test_record_integrity.py):
     - a reader of the final path sees no file or the complete record, never a part of one, also while other processes
       write, and also when the writer is killed at any point;
     - an existing record, file or symbolic link is never replaced: FileExistsError. Of several concurrent writers of

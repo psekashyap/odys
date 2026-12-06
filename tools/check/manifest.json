@@ -74,7 +74,7 @@
      "test_formula_parity_gate.Reference.test_every_export_file_is_read_once_so_the_bytes_checked_are_the_bytes_used": "needs the installed model artifacts (research/ custody manifests, runtime pins, research source code, weights; apps/odys-models/parity/ computational evidence and golden parity record; docs/odys-integration/m5-export/), which odys setup --models PATH installs into the model root; all PRIVATE-ONLY, not in an export",
      "test_formula_parity_gate.Reference.test_no_mismatch_is_excused": "needs the installed model artifacts (research/ custody manifests, runtime pins, research source code, weights; apps/odys-models/parity/ computational evidence and golden parity record; docs/odys-integration/m5-export/), which odys setup --models PATH installs into the model root; all PRIVATE-ONLY, not in an export"}},
     "scientific-replay": {"tests": {
-     "test_v2_episode_science.TestRealSealedEpisodeReadOnly.test_real_f01_not_observed_is_invalid_and_refused": "skips unless a real sealed episode of the lab store (~/factory-store) and a provider snapshot are present; never on a public host"}},
+     "test_episode_science.TestRealSealedEpisodeReadOnly.test_real_f01_not_observed_is_invalid_and_refused": "skips unless a real sealed episode of the lab store (~/factory-store) and a provider snapshot are present; never on a public host"}},
     "arena-go": {"tests": {
      "cmd/factory-target:TestF04BoundedLockWorldJudgedWithItsOverrides": "the fixture pins the world generated from the F04 seed f04eSeed, a campaign seed the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces that seed, because a seed and its key would reveal the identity prefix, so the recorded world digests, sync edge and lock-lane edges no longer match",
      "internal/worldgen:TestF04EdgePolicyAbsentKeepsBundlesByteIdentical": "the fixture pins the world generated from the F04 seed f04eSeed, a campaign seed the code derives from the private cluster identity (campaign.entry_seed(planner.campaign_id(uid, F), key)); the public transform replaces that seed, because a seed and its key would reveal the identity prefix, so the recorded world digests, sync edge and lock-lane edges no longer match",
@@ -105,9 +105,9 @@
     "apps/odys-models/tests/test_odys_models_freshness.py::TestFreshnessRule.test_stale_scrape": "needs the installed model artifacts (research/ custody manifests, runtime pins, research source code, weights; apps/odys-models/parity/ computational evidence and golden parity record; docs/odys-integration/m5-export/), which odys setup --models PATH installs into the model root; all PRIVATE-ONLY, not in an export",
     "apps/odys-models/tests/test_odys_models_freshness.py::TestFreshnessRule.test_unknown_instant": "needs the installed model artifacts (research/ custody manifests, runtime pins, research source code, weights; apps/odys-models/parity/ computational evidence and golden parity record; docs/odys-integration/m5-export/), which odys setup --models PATH installs into the model root; all PRIVATE-ONLY, not in an export",
     "apps/odys-models/tests/test_odys_models_freshness.py::TestPrefixWithFreshnessAndPreroll.test_prefix_preroll_stale_lag": "needs the installed model artifacts (research/ custody manifests, runtime pins, research source code, weights; apps/odys-models/parity/ computational evidence and golden parity record; docs/odys-integration/m5-export/), which odys setup --models PATH installs into the model root; all PRIVATE-ONLY, not in an export",
-    "factory/tests/test_v2_acceptance.py::TestR4Replay.test_no_loosening_without_both_controls": "reads factory/derive_out/records/v1-replay-lr-*.json: measured blocks derived from sealed V1 lab cases (real episode ids, home paths, a fault instant each): PRIVATE-ONLY",
-    "factory/tests/test_v2_compound_recovery_eval.py::Contract.test_docs_record_the_current_shas": "read docs/factory-v2/COMPOUND-RECOVERY-EVAL-V1.md (a project-plan digest line and a real episode id) or docs/factory-v2/FACTORY-INTEL-MAC-RUNBOOK.md (\"written in the cloud development environment\", a project-plan file check, the operator handle in a clone URL); not product text, kept private",
-    "factory/tests/test_v2_deployment_autonomy.py::DefectTests.test_d3_runbook_build_passes_the_revision": "read docs/factory-v2/COMPOUND-RECOVERY-EVAL-V1.md (a project-plan digest line and a real episode id) or docs/factory-v2/FACTORY-INTEL-MAC-RUNBOOK.md (\"written in the cloud development environment\", a project-plan file check, the operator handle in a clone URL); not product text, kept private"}}},
+    "factory/tests/test_acceptance.py::TestR4Replay.test_no_loosening_without_both_controls": "reads factory/derive_out/records/v1-replay-lr-*.json: measured blocks derived from sealed V1 lab cases (real episode ids, home paths, a fault instant each): PRIVATE-ONLY",
+    "factory/tests/test_compound_recovery.py::Contract.test_docs_record_the_current_shas": "read docs/factory-v2/COMPOUND-RECOVERY-EVAL-V1.md (a project-plan digest line and a real episode id) or docs/factory-v2/FACTORY-INTEL-MAC-RUNBOOK.md (\"written in the cloud development environment\", a project-plan file check, the operator handle in a clone URL); not product text, kept private",
+    "factory/tests/test_deployment_autonomy.py::DefectTests.test_d3_runbook_build_passes_the_revision": "read docs/factory-v2/COMPOUND-RECOVERY-EVAL-V1.md (a project-plan digest line and a real episode id) or docs/factory-v2/FACTORY-INTEL-MAC-RUNBOOK.md (\"written in the cloud development environment\", a project-plan file check, the operator handle in a clone URL); not product text, kept private"}}},
  "items": [
   {
    "id": "imports",
@@ -132,19 +132,19 @@
    "timeout_s": 150,
    "mutex": "campaign-process-names",
    "commands": [
-    {"unittest": "factory/tests/test_v2_safety_policy.py"},
+    {"unittest": "factory/tests/test_safety_policy.py"},
     {"unittest": "factory/tests/test_odys_spine.py"},
-    {"unittest": "factory/tests/test_v2_admission_modes.py"},
-    {"unittest": "factory/tests/test_v2_lifecycle_modes.py"},
-    {"unittest": "factory/tests/test_v2_factory_route.py"},
-    {"unittest": "factory/tests/test_v2_guard_config.py"},
-    {"unittest": "factory/tests/test_v2_preflight.py"},
-    {"unittest": "factory/tests/test_v2_doctor.py"},
-    {"unittest": "factory/tests/test_v2_zero_friction.py"},
-    {"unittest": "factory/tests/test_v2_core.py"},
-    {"unittest": "factory/tests/test_v2_record_integrity.py"},
-    {"unittest": "factory/tests/test_v2_local_env.py"},
-    {"unittest": "factory/tests/test_v2_local_seeds.py"}
+    {"unittest": "factory/tests/test_admission_modes.py"},
+    {"unittest": "factory/tests/test_lifecycle_modes.py"},
+    {"unittest": "factory/tests/test_factory_route.py"},
+    {"unittest": "factory/tests/test_guard_config.py"},
+    {"unittest": "factory/tests/test_preflight.py"},
+    {"unittest": "factory/tests/test_doctor.py"},
+    {"unittest": "factory/tests/test_zero_friction.py"},
+    {"unittest": "factory/tests/test_core.py"},
+    {"unittest": "factory/tests/test_record_integrity.py"},
+    {"unittest": "factory/tests/test_local_env.py"},
+    {"unittest": "factory/tests/test_local_seeds.py"}
    ]
   },
   {
@@ -156,12 +156,12 @@
     {"unittest": "factory/tests/test_governance.py"},
     {"unittest": "factory/tests/test_governance_sequence.py"},
     {"unittest": "factory/tests/test_connector.py"},
-    {"unittest": "factory/tests/test_v2_executed_recovery.py"},
-    {"unittest": "factory/tests/test_v2_remediation_check.py"},
+    {"unittest": "factory/tests/test_executed_recovery.py"},
+    {"unittest": "factory/tests/test_remediation_catalogue.py"},
     {"unittest": "factory/tests/test_remediation_readiness.py"},
-    {"unittest": "factory/tests/test_v2_refusal_watch.py"},
-    {"unittest": "factory/tests/test_v2_cost_estimate.py"},
-    {"unittest": "factory/tests/test_v2_learning.py"}
+    {"unittest": "factory/tests/test_refusal_watch.py"},
+    {"unittest": "factory/tests/test_cost_estimate.py"},
+    {"unittest": "factory/tests/test_learning.py"}
    ]
   },
   {
@@ -184,7 +184,7 @@
    "timeout_s": 120,
    "mutex": "campaign-process-names",
    "commands": [
-    {"unittest": "factory/tests/test_v2_release_assurance.py"},
+    {"unittest": "factory/tests/test_release_assurance.py"},
     {"unittest": "apps/odys-demo/test_episode_science_step.py"}
    ]
   },
@@ -193,7 +193,7 @@
    "title": "Episode science Q1/Q2, requalification of sealed episodes, evidence packs, on small sealed fixtures",
    "timeout_s": 120,
    "commands": [
-    {"unittest": "factory/tests/test_v2_episode_science.py"},
+    {"unittest": "factory/tests/test_episode_science.py"},
     {"unittest": "apps/odys-demo/test_requalify_campaign.py"},
     {"unittest": "apps/odys-demo/test_model_detection.py"},
     {"unittest": "apps/odys-demo/test_replay_compare.py"},
@@ -202,7 +202,7 @@
     {"unittest": "apps/odys-demo/test_evidence_pack.py"},
     {"unittest": "apps/odys-demo/test_evidence_pack_5s.py"},
     {"unittest": "apps/odys-demo/test_pipeline_views.py"},
-    {"unittest": "factory/tests/test_v2_gate_a_offline.py"}
+    {"unittest": "factory/tests/test_gate_a_offline.py"}
    ]
   },
   {

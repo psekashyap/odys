@@ -20,7 +20,7 @@ import (
 
 var (
 	odysTestdata = filepath.Join(testkit.ModuleRoot(), "internal", "odysrec", "testdata", "records")
-	p6Index      = filepath.Join(testkit.RepoRoot(), "factory", "tests", "fixtures", "p6", "PROVENANCE.json")
+	p6Index      = filepath.Join(testkit.RepoRoot(), "factory", "tests", "fixtures", "brainview_episodes", "PROVENANCE.json")
 )
 
 func writeJSON(t *testing.T, path string, v any) {

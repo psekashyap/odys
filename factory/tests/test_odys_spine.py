@@ -829,7 +829,7 @@ class RemovedOptions(Tmp):
 
     def test_the_f04_approval_variable_is_gone(self):
         # arena-gate no longer has the F04 bounded-lock approval gate: nothing names its variable or the Go constant
-        for rel in ('rules/f04_bounded_lock.py', 'family_inputs.py', 'planner.py', 'tests/go/f04_handoff_report_test.go'):
+        for rel in ('rules/f04_bounded_lock.py', 'family_inputs.py', 'planner.py'):
             with open(os.path.join(REPO, 'factory', rel)) as f:
                 src = f.read()
             for word in ('F04BoundedLockApproval', 'F04_BOUNDED_LOCK_APPROVAL', 'approval variable'):

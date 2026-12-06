@@ -1,6 +1,6 @@
 """Deterministic synthetic healthy-telemetry worlds for the QUALIFY transfer tests (no cluster, no docker, stdlib only).
 
-World SHAPES come from the generator's real regime statistics recorded in docs/factory-v2/analysis/data/seed-capacity-summary.json
+World SHAPES come from the generator's real regime statistics recorded in factory/tests/fixtures/seed_capacity/summary.json
 (services min / mean / max, sync / async edges, datastore kinds, async providers per regime, 16-201 services); telemetry is a seeded
 model: per-window request counts Poisson(lambda x step x exp(x_t + d_seg)), x_t an AR(1) log-rate modulation, d_seg an hour-scale
 segment offset (what only a multi-segment Gate-A sees), error counts with over-dispersion, latency histograms (cumulative Prometheus
@@ -15,7 +15,7 @@ import random
 import statistics
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, '..', '..', 'docs', 'factory-v2', 'analysis', 'data', 'seed-capacity-summary.json')
+DATA = os.path.join(HERE, 'fixtures', 'seed_capacity', 'summary.json')
 STEP = 15.0
 LE = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0]
 REL = {'generator_sha': 'c4328fd56fb87f304e30cab39689504cfb269969',

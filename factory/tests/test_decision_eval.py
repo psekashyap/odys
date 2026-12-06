@@ -32,7 +32,7 @@ import test_governance_sequence as tgs  # noqa: E402
 oc = gv.oc
 REPO = gv.REPO
 EX = os.path.join(REPO, 'contracts', 'examples')
-FX = os.path.join(HERE, 'fixtures', 'p6')
+FX = os.path.join(HERE, 'fixtures', 'brainview_episodes')
 EP = {'f06': 'ep-5e0000045e5e5e5e5e5e', 'f09': 'ep-5e0000055e5e5e5e5e5e'}
 START = oc.ts_epoch('2026-11-14T10:00:00Z')
 T0 = tgs.T0                                    # 10:11:15, the detection cutoff of decision 0

@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.join(REPO, 'contracts'))
 import odys_contracts as oc  # noqa: E402
 
 EX = os.path.join(REPO, 'contracts', 'examples')
-F06 = os.path.join(REPO, 'factory', 'tests', 'fixtures', 'p6', 'f06', 'brainview.json')
+F06 = os.path.join(REPO, 'factory', 'tests', 'fixtures', 'brainview_episodes', 'f06', 'brainview.json')
 EP = 'ep-5e0000045e5e5e5e5e5e'
 STATE = 'SYNTHETIC'
 TAG = 'rev2-synthetic'

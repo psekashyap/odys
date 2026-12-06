@@ -2,7 +2,7 @@
 
 Every schema name and version is unchanged. Revisions 1.1 to 1.11 add optional fields only (1.5 also adds the record amplification-evidence.v1). The exceptions are the changes listed under "Tightening" (1.1 I8) and
 "FIX / tightening" (1.2 to 1.11). Every older record still validates unless a later FIX rule refuses it. The frozen examples are
-kept in `examples-1.0/` to `examples-1.10/`. tests/test_v2_iface.py `Revision11.test_v10_examples_still_validate`
+kept in `examples-1.0/` to `examples-1.10/`. tests/test_iface.py `Revision11.test_v10_examples_still_validate`
 pins exactly which are refused, each for its documented FIX reason:
 - 1.2 FIX: the non-cumulative latency maps of world-measurement (1.0, 1.1) and the I7 chain order of compound-spec (1.0, 1.1);
 - 1.3 FIX: experiment-contract.v2 (1.0, 1.1, 1.2), for its free-text `rank_rule`. Past that refusal its recorded
@@ -175,7 +175,7 @@ step-down. Aligning I3 with the I4 naming would be a later bump.
 | I10 metric-catalogue.v1 | note: no I10 query filters endpoints. `NON_BUSINESS_ENDPOINTS` filtering (health / readiness / metrics paths) is NOT part of any I10 query unless an entry says so, and no entry does in 1.6. An evaluator that filters must request an I10 change. Stated in the module docstring and in the catalogue record's `notes` (`metrics.ENDPOINT_FILTER_NOTE`) | REVIEW-GEN-F-2960a99 MINOR-5 |
 
 Consumer impact: factory/executor_config.py (owner B) builds recovery_anchor as {mode, tail_s} and validates through
-iface.executor. On this revision 5 of the 27 tests in test_v2_executor_config.py are refused with "recovery_anchor.max_inflight_s:
+iface.executor. On this revision 5 of the 27 tests in test_executor_config.py are refused with "recovery_anchor.max_inflight_s:
 is required" until B computes and emits max_inflight_s / max_inflight_provenance. The Go ExperimentOptions decoder needs the
 same two keys. F's evaluators (q01_contract.py, generalized.go) already implement the binomial_upper ruling; their provisional
 NonBusinessEndpoints filter is not part of I10.
@@ -196,7 +196,7 @@ NonBusinessEndpoints filter is not part of I10.
 | I4 experiment-contract.v2 | `checks[].disposition_rules.inconclusive {n_below: 'n_required_x_inflation', max_gap_s > 0, resolution: 'bucket_width'}`, every key optional, beside the INFEASIBLE / INCONCLUSIVE prose. Each condition gives INCONCLUSIVE: the observed n is below n_required x n_effective_rule.inflation; a scrape gap in the judged window exceeds max_gap_s; the criterion lies within the full bucket widths of the histogram around the estimate | F (REVIEW-GEN-F MINOR-6) |
 | I10 metric-catalogue.v1 | `gate_a_departure`: unit `dimensionless` (new unit), statistic `two_sample_departure` (new), series `judged` (new: the series of the guarded check), families all of F01-F09 (the ALL convention), `q01_v3_supported: false`. Query: the judged check's per-window statistic over the episode's own pre-injection baseline windows, against the same statistic over the Gate-A windows. Aggregation: a two-sided two-sample test at the check's alpha; the variance includes the between-segment term and the degrees of freedom are the effective blocks. Its I4 use is enforced as above | A |
 
-Consumer impact: B's measure_export synthetic stage (tests/test_v2_measure_export.py: test_healthy_stage, test_deterministic;
+Consumer impact: B's measure_export synthetic stage (tests/test_measure_export.py: test_healthy_stage, test_deterministic;
 13 tests, 2 errors; OK on 21f9d14) is refused by the new +Inf == requests rule. Its namespace and target latency_windows sum to
 the segment maps, but in many windows their +Inf differs from the http_requests_total increase of the same window. The arena
 runtime increments both in ObserveHTTP, so the cause is in the exporter or its fixture (for example a counter series that
@@ -220,7 +220,7 @@ first appears mid-segment, whose first sample measure_export counts as no increa
 | I10 metric-catalogue.v1 | every division is `floor(x / infl + 1e-9)` / `ceil(x / infl - 1e-9)` in IEEE double (`metrics.eff_floor` / `eff_ceil`), so exact multiples are not off by one (33 / 1.1 is 30, where IEEE floor gives 29). A test checks that these equal the exact rational floor / ceil for x in 0..2000 at infl 1.0, 1.1, 1.2, 1.3, 1.4, 2.4 and 3.0 | D-2 |
 
 Consumer impact (F, evaluator/tests; both OK on 0cab68f):
-- `test_v4_metrics.GuardCheck.test_non_guard_on_fail_inconclusive_is_honoured` asserts the 1.7 behaviour (a non-guard on_fail
+- `test_q01_contract.GuardCheck.test_non_guard_on_fail_inconclusive_is_honoured` asserts the 1.7 behaviour (a non-guard on_fail
   INCONCLUSIVE is honoured). Under 1.8 the contract is INVALID, which is the intended FIX.
 - `test_evaluator.FixtureDeterminism.test_regenerated_bytes_identical`: the fixture contract bytes embed iface example shas, and
   these change with the 1.8 I10 text (pass/contract.json). F regenerates its fixtures.

@@ -42,7 +42,7 @@ var scaleRegimeProfiles = map[string]string{
 // 64 GiB, maxPods 250): node_caps leaves the control plane the cluster
 // overhead (no world pod runs there) and gives each of the two workers
 // 15.47 CPUs and 31,718 MiB, and each worker's kubelet admits 250 pods.
-// factory/tests/test_v2_core.py TestScale checks node_caps gives
+// factory/tests/test_core.py TestScale checks node_caps gives
 // these numbers.
 var host32Capacity = materialize.ClusterCapacitySpec{CPUMilli: 30940, MemoryMiB: 63436, Pods: 500}
 

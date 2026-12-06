@@ -6,7 +6,7 @@ hold at authorization. Offline, deterministic, stdlib only.
 
   nice -n 19 python3 -I -B -m unittest discover -s factory/tests -p 'test_f02.py'
 
-Fixtures (tests/fixtures/families/f02/): v1_amplification_evidence.json, a copy of the 5 sealed V1 F02 E2 observations
+Fixtures (tests/fixtures/families/f02/): amplification_evidence.json, a copy of the 5 sealed V1 F02 E2 observations
 (rules/f02_mta1.v1_evidence(), read-only) against which the adapter's pinned table is checked; timeout_overlay.json, a SYNTHETIC overlay
 (the unseen world's deliberately undeclared catalog -> pricing timeout); science-policy.json, the F02-owned I3 test policy (lead
 ruling: no test asserts on the content of science_policy.default_policy(); one test runs the hook against it and asserts i2_problems
@@ -30,7 +30,7 @@ from factory.iface import derivation as i3, fault, metrics, world as iw  # noqa:
 from factory.rules import f02_mta1  # noqa: E402
 
 FX = os.path.join(os.path.dirname(HERE), 'fixtures', 'families', 'f02')
-with open(os.path.join(FX, 'v1_amplification_evidence.json')) as fh:
+with open(os.path.join(FX, 'amplification_evidence.json')) as fh:
     EVIDENCE = json.load(fh)['observations']
 with open(os.path.join(FX, 'timeout_overlay.json')) as fh:
     OVERLAY = json.load(fh)

@@ -57,7 +57,7 @@ WORLD_OVERRIDES = 'arena.worldgen.world-overrides.v1'
 ENV_OPTIONS, ENV_OPTIONS_SHA = 'ARENA_V2_EXPERIMENT_OPTIONS', 'ARENA_V2_EXPERIMENT_OPTIONS_SHA256'
 ENV_OVERRIDES_SHA = 'ARENA_V2_WORLD_OVERRIDES_SHA256'
 
-# Mirrors of the Go bounds (episodeharness experiment_options.go, worldgen overrides.go). Pinned by test_v2_executor_config against
+# Mirrors of the Go bounds (episodeharness experiment_options.go, worldgen overrides.go). Pinned by test_executor_config against
 # the Go source text, so a Go change that is not mirrored fails the test.
 MAX_WALL_CLOCK_S = 3599          # class-S episode_max_s (MaxExperimentWallClock)
 DEPLOY_S, WARM_S, TEARDOWN_S, FINALIZE_S = 300, 120, 300, 60

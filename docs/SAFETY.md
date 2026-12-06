@@ -204,7 +204,7 @@ A sealed record is useful only if the bytes on disk are the bytes that were seal
   a hard link, which is atomic and exclusive. The live observer uses the same function; the Brain has its own copy of
   the same steps, because it imports nothing of the Factory.
 - What that gives, each point covered by a test with other processes writing, reading or being killed
-  (`factory/tests/test_v2_record_integrity.py`): a reader sees no file or the whole record; of several writers
+  (`factory/tests/test_record_integrity.py`): a reader sees no file or the whole record; of several writers
   of one path exactly one succeeds and nothing is ever replaced; a short write, a full disk, an I/O error or a killed
   writer leaves nothing at the final path; and the hash the writer returns, which callers record, is the hash of the
   stored file.

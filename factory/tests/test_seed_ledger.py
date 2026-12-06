@@ -1,0 +1,418 @@
+"""Tests for the V2 seed ledger and the Qualification Registry (stdlib unittest; temp stores only).
+
+  python3 -I -B factory/tests/test_seed_ledger.py
+"""
+import copy
+import datetime
+import hashlib
+import json
+import os
+import stat
+import sys
+import tempfile
+import threading
+import unittest
+import unittest.mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+sys.path.insert(0, HERE)
+
+from factory import admission, common, seeds, spec as specmod  # noqa: E402
+import test_core as core  # noqa: E402
+
+GEN = '0123456789abcdef0123456789abcdef01234567'
+H = lambda s: hashlib.sha256(s.encode()).hexdigest()  # noqa: E731
+
+
+def rj(p):
+    with open(p) as f:
+        return json.load(f)
+
+
+def wj(p, obj):
+    with open(p, 'w') as f:
+        json.dump(obj, f)
+
+
+def wt(p, text, mode='w'):
+    with open(p, mode) as f:
+        f.write(text)
+
+
+def adopted_domain():
+    d = seeds.candidate_domain(generator_sha256=GEN)
+    d['status'] = 'ADOPTED'
+    return d
+
+
+def v1_like_forbidden():
+    return {'ranges': [{'start': 1200000000, 'end': 1800000000, 'basis': 'D1'},
+                       {'start': 1901000000, 'end': 1919000000, 'basis': 'X32 FO1 reservation'},
+                       {'start': 1920000000, 'end': 1984000000, 'basis': 'C15'}],
+            'seeds': {}, 'sources': []}
+
+
+class Tmp(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.dir = self.td.name
+        self.store = os.path.join(self.dir, 'store')
+        self.d = adopted_domain()
+
+    def tearDown(self):
+        for root, dirs, files in os.walk(self.dir):
+            for n in dirs + files:
+                os.chmod(os.path.join(root, n), 0o755)
+        self.td.cleanup()
+
+    def ledger(self, forbidden=None):
+        return seeds.Ledger(self.store, self.d, forbidden or v1_like_forbidden())
+
+    def write(self, name, text):
+        p = os.path.join(self.dir, name)
+        with open(p, 'w') as f:
+            f.write(text)
+        return p
+
+
+class TestDerivation(Tmp):
+    def test_v1_golden_hash_core(self):
+        # arena/internal/factory/production/pilot_revision_test.go rev2GoldenSeeds128 (embedded pilot authority, 6 slots x c 0..127)
+        h = hashlib.sha256()
+        for slot in range(6):
+            for c in range(128):
+                h.update(b'%d,' % seeds.v1_seed_at('arena.factory.production-selector.d9.v1', 'D9_MULTISEED_PILOT_V1', GEN, 1,
+                                                   slot, c, 1200000000, 600000000))
+        self.assertEqual(h.hexdigest(), '251db1392fed22558371bf06805e64d70c365b2a8e1892b21203d4736c73aa49')
+
+    def test_partition_seeds_in_subdomain_and_deterministic(self):
+        self.assertEqual(seeds.n_partitions(self.d), 18)
+        for k in range(18):
+            s = seeds.derive_seed(self.d, k)
+            self.assertEqual(seeds.partition_of(self.d, s), k)
+            self.assertEqual(s, seeds.derive_seed(copy.deepcopy(self.d), k))
+        self.assertEqual(seeds.case_id(self.d, 7), 'lr-d4-fo-p07')
+        self.assertNotEqual(seeds.derive_seed(self.d, 0, 0), seeds.derive_seed(self.d, 0, 1))
+
+    def test_domain_validation(self):
+        self.assertEqual(seeds.validate_domain(self.d), [])
+        bad = dict(self.d, case_id_format='lr-d4-p%02d')
+        self.assertTrue(any('-fo-' in p for p in seeds.validate_domain(bad)))
+        self.assertTrue(seeds.validate_domain(dict(self.d, per_partition_limit=2)))
+        self.assertTrue(seeds.validate_domain(dict(self.d, end=1919000001)))
+        with self.assertRaises(seeds.SeedRefused):
+            seeds.derive_seed(seeds.candidate_domain(), 0)
+
+
+class TestLedger(Tmp):
+    def test_claim_consume_and_chain(self):
+        L = self.ledger()
+        s = seeds.derive_seed(self.d, 0)
+        L.claim(s, 'lr-d4-fo-p00', 'G1')
+        L.consume(s, 'ep-1', wallclock_s=600)
+        self.assertEqual(L.states()[s]['state'], 'CONSUMED')
+        self.assertTrue(L.verify()['ok'])
+        self.assertEqual(L.usage('G1')['consumed'], [s])
+        self.assertEqual(L.usage('G1')['wallclock_s'], 600)
+
+    def test_refusals(self):
+        L = self.ledger()
+        s0, s1 = seeds.derive_seed(self.d, 0), seeds.derive_seed(self.d, 1)
+        cases = [
+            (1900000000, 'lr-d4-fo-p00', 'outside'),                          # outside the domain
+            (s0, 'lr-d4-fo-p01', 'not partition'),                            # wrong case id
+            (s0 + 1 if s0 + 1 < 1902000000 else s0 - 1, 'lr-d4-fo-p00', 'derived'),   # not the derived candidate
+            (True, 'lr-d4-fo-p00', 'integer'),
+        ]
+        for seed, cid, msg in cases:
+            with self.assertRaisesRegex(seeds.SeedRefused, msg):
+                L.claim(seed, cid, 'G1')
+        L.claim(s0, 'lr-d4-fo-p00', 'G1')
+        with self.assertRaisesRegex(seeds.SeedRefused, 'already CLAIMED'):
+            L.claim(s0, 'lr-d4-fo-p00', 'G1')
+        with self.assertRaisesRegex(seeds.SeedRefused, 'limit 1'):    # a second claim in the partition
+            L.claim(seeds.derive_seed(self.d, 0, 1), 'lr-d4-fo-p00', 'G1', c=1)
+        L.consume(s0, 'ep-1')
+        for fn in (lambda: L.consume(s0, 'ep-2'), lambda: L.retire(s0, 'x'), lambda: L.claim(s0, 'lr-d4-fo-p00', 'G2')):
+            with self.assertRaises(seeds.SeedRefused):
+                fn()
+        L.claim(s1, 'lr-d4-fo-p01', 'G1')
+        L.retire(s1, 'aborted')
+        with self.assertRaisesRegex(seeds.SeedRefused, 'RETIRED'):
+            L.consume(s1, 'ep-3')
+        with self.assertRaisesRegex(seeds.SeedRefused, 'never claimed'):
+            L.consume(seeds.derive_seed(self.d, 2), 'ep')
+
+    def test_forbidden_range_and_seed(self):
+        s = seeds.derive_seed(self.d, 3)
+        fb = v1_like_forbidden()
+        fb['ranges'].append({'start': 1904000000, 'end': 1905000000, 'basis': 'test range'})
+        with self.assertRaisesRegex(seeds.SeedRefused, 'test range'):
+            self.ledger(fb).claim(s, 'lr-d4-fo-p03', 'G1')
+        fb = v1_like_forbidden()
+        fb['seeds'][s] = 'V1 claim X'
+        with self.assertRaisesRegex(seeds.SeedRefused, 'V1 claim X'):
+            self.ledger(fb).claim(s, 'lr-d4-fo-p03', 'G1')
+
+    def test_reservation_waiver_needs_the_domain_record(self):
+        s = seeds.derive_seed(self.d, 0)
+        self.d['supersedes_reservations'] = []
+        with self.assertRaisesRegex(seeds.SeedRefused, 'X32 FO1'):
+            self.ledger().claim(s, 'lr-d4-fo-p00', 'G1')
+
+    def test_candidate_domain_admits_no_claim(self):
+        self.d['status'] = 'CANDIDATE'
+        with self.assertRaisesRegex(seeds.SeedRefused, 'not ADOPTED'):
+            self.ledger().claim(seeds.derive_seed(self.d, 0), 'lr-d4-fo-p00', 'G1')
+
+    def test_grant_max_seeds_under_lock(self):
+        L = self.ledger()
+        L.claim(seeds.derive_seed(self.d, 0), 'lr-d4-fo-p00', 'G1', max_for_grant=1)
+        with self.assertRaisesRegex(seeds.SeedRefused, 'max_seeds 1'):
+            L.claim(seeds.derive_seed(self.d, 1), 'lr-d4-fo-p01', 'G1', max_for_grant=1)
+
+    def test_tamper_detected(self):
+        L = self.ledger()
+        L.claim(seeds.derive_seed(self.d, 0), 'lr-d4-fo-p00', 'G1')
+        with open(L.path) as f:
+            txt = f.read().replace('"G1"', '"G9"')
+        wt(L.path, txt)
+        with self.assertRaisesRegex(seeds.SeedRefused, 'chain broken'):
+            L.states()
+
+    def test_concurrent_claims_one_winner(self):
+        L = self.ledger()
+        s = seeds.derive_seed(self.d, 4)
+        ok, errs = [], []
+
+        def go():
+            try:
+                ok.append(seeds.Ledger(self.store, self.d, v1_like_forbidden()).claim(s, 'lr-d4-fo-p04', 'G1'))
+            except seeds.SeedRefused as e:
+                errs.append(e)
+        ts = [threading.Thread(target=go) for _ in range(8)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual((len(ok), len(errs)), (1, 7))
+        self.assertTrue(L.verify()['ok'])
+
+    def test_verify_domain_report(self):
+        rep = seeds.verify_domain(self.d, v1_like_forbidden())
+        self.assertEqual(rep['verdict'], 'DISJOINT')
+        self.assertEqual(rep['forbidden_ranges_overlapping'], 1)
+        self.assertEqual(len(rep['overlapping_ranges_waived_self_reservation']), 1)
+        fb = v1_like_forbidden()
+        fb['seeds'][1905000123] = 'V1 claim'
+        rep = seeds.verify_domain(self.d, fb)
+        self.assertEqual((rep['verdict'], rep['v1_seeds_in_domain']), ('NOT_DISJOINT', [1905000123]))
+        rep = seeds.verify_domain(dict(self.d, start=1915000000, end=1925000000, supersedes_reservations=[]), v1_like_forbidden())
+        self.assertEqual(rep['verdict'], 'NOT_DISJOINT')
+
+    def test_load_v1_forbidden_shape(self):
+        lr = os.path.join(self.dir, 'lr')
+        os.makedirs(lr + '/approved/factory')
+        os.makedirs(lr + '/factory')
+        wj(lr + '/' + seeds.V1_ALLOCATION, {'status': 'ADOPTED', 'forbidden_seed_ranges_added': [{'start': 1, 'end': 5, 'basis': 'b'}]})
+        wt(lr + '/' + seeds.V1_CLAIMS, json.dumps({'campaign': 'C', 'seeds': [10, 11]}) + '\n')
+        wt(lr + '/' + seeds.V1_RETIRED, json.dumps({'campaign': 'C', 'seed': 11, 'case_id': 'x'}) + '\n')
+        fb = seeds.load_v1_forbidden(lr)
+        self.assertEqual((len(fb['ranges']), sorted(fb['seeds']), fb['claimed'], fb['retired']), (1, [10, 11], 2, 1))
+        self.assertEqual(len(fb['sources']), 3)
+        rep = seeds.verify_domain(self.d, seeds.merge_forbidden(fb))
+        self.assertEqual((rep['v1_claimed_seed_entries'], rep['v1_claimed_seeds_distinct'], rep['v1_retired_seeds_distinct'],
+                          rep['v1_seeds_checked']), (2, 2, 1, 2))
+        lst = self.write('fb.json', json.dumps([{'start': 7, 'end': 9, 'basis': 'x'}]))
+        self.assertEqual(seeds.load_forbidden(lst)['ranges'][0]['end'], 9)
+
+
+class TestOrdinals(Tmp):
+    def test_store_bound_to_one_domain_record(self):   # delta review D-s2
+        self.d = self.od(2)
+        L = self.ledger()
+        L.claim(seeds.derive_seed(self.d, 0, 0, 0), 'lr-d4-fo-p00', 'G1')
+        self.d = adopted_domain()                        # an L = 1 variant of the same domain on the same store
+        L1 = self.ledger()
+        with self.assertRaisesRegex(seeds.SeedRefused, 'another domain record'):
+            L1.claim(seeds.derive_seed(self.d, 9), 'lr-d4-fo-p09', 'G1')
+
+    """WP3: per_partition_limit 1..3 with distinct ordinal case ids; L = 1 stays the reviewed record bit for bit."""
+    def od(self, L=3, **kw):
+        return dict(self.d, **dict({'per_partition_limit': L, 'ordinal_case_id_format': 'lr-d4-fo-p%02d-r%d',
+                                    'claim_order': seeds.CLAIM_ORDER}, **kw))
+
+    def small(self, L=3):
+        """K = 2 partitions [1901000000, 1903000000) (claim order (0,0) (1,0) (0,1) (1,1) ...); its ledger has no forbidden set."""
+        self.d = self.od(L, end=1903000000, supersedes_reservations=[])
+        return self.ledger({'ranges': [], 'seeds': {}, 'sources': []})
+
+    def test_l1_unchanged(self):
+        self.assertEqual(seeds.validate_domain(self.d), [])
+        self.assertEqual(seeds.case_id(self.d, 3), 'lr-d4-fo-p03')
+        with self.assertRaises(seeds.SeedRefused):
+            seeds.case_id(self.d, 3, 1)
+        d3 = self.od()
+        for k in range(18):   # ordinal 0 derives exactly the L = 1 seed
+            self.assertEqual(seeds.derive_seed(d3, k, 0, 0), seeds.derive_seed(self.d, k, 0))
+
+    def test_validation(self):
+        self.assertEqual(seeds.validate_domain(self.od()), [])
+        self.assertTrue(seeds.validate_domain(dict(self.d, per_partition_limit=2)))      # no ordinal format
+        self.assertTrue(seeds.validate_domain(dict(self.od(), per_partition_limit=4)))   # above the cap
+        self.assertTrue(seeds.validate_domain(dict(self.od(), ordinal_case_id_format='lr-d4-p%02d-r%d')))
+        self.assertTrue(seeds.validate_domain(dict(self.od(), ordinal_case_id_format='lr-d4-fo-p%02d')))
+        self.assertTrue(seeds.validate_domain(dict(self.d, ordinal_case_id_format='lr-d4-fo-p%02d-r%d')))
+        self.assertTrue(seeds.validate_domain(dict(self.od(), per_partition_limit=True)))
+        for bad in ({k: v for k, v in self.od().items() if k != 'claim_order'}, dict(self.od(), claim_order='k-major')):
+            self.assertTrue(any('claim_order' in x for x in seeds.validate_domain(bad)))
+        self.assertTrue(any('claim_order' in x for x in seeds.validate_domain(dict(self.d, claim_order=seeds.CLAIM_ORDER))))
+
+    def test_case_ids_global_distinct_length_pattern(self):
+        why = seeds.validate_domain(self.od(2, ordinal_case_id_format='lr-d4-fo-p%d%d'))   # (0,1) == (1,0) == lr-d4-fo-p01
+        self.assertTrue(any("'lr-d4-fo-p01' is both (k=1, r=0) and (k=0, r=1)" in x for x in why), why)
+        base = 'x' * 52 + '-fo-p%d' + 'y' * 5      # 63 chars at k < 10, 64 at k >= 10
+        self.assertEqual(len(base % 0), 63)
+        why = seeds.validate_domain(dict(self.d, case_id_format=base))
+        self.assertTrue(why and all('k=1' in x and 'caseIDPattern' in x for x in why[:8]), why)
+        why = seeds.validate_domain(self.od(2, ordinal_case_id_format='x' * 49 + '-fo-p%02d-r%d' + 'y' * 5))   # 64 at r = 1 only
+        self.assertTrue(why and all('r=1' in x for x in why[:8]), why)
+        for bad in ('LR-d4-fo-p%02d', 'lr-d4-fo-p%02d-', 'lr_d4-fo-p%02d', '-lr-d4-fo-p%02d'):
+            self.assertTrue(any('caseIDPattern' in x for x in seeds.validate_domain(dict(self.d, case_id_format=bad))), bad)
+        good = self.od()
+        ids = [seeds.case_id(good, k, r) for k in range(18) for r in range(3)]
+        self.assertEqual(len(set(ids)), 54)
+        self.assertTrue(all(seeds.CASE_ID_RE.match(i) and '-fo-' in i and len(i) <= 15 for i in ids))
+
+    def test_ordinal_seeds_distinct_in_partition(self):
+        d3 = self.od()
+        allseeds = set()
+        for k in range(18):
+            for r in range(3):
+                s = seeds.derive_seed(d3, k, 0, r)
+                self.assertEqual(seeds.partition_of(d3, s), k)
+                allseeds.add(s)
+        self.assertEqual(len(allseeds), 54)
+        self.assertEqual(seeds.case_id(d3, 5, 2), 'lr-d4-fo-p05-r2')
+        self.assertEqual(seeds.ordinal_of(d3, 5, 'lr-d4-fo-p05-r2'), 2)
+        self.assertIsNone(seeds.ordinal_of(d3, 5, 'lr-d4-fo-p05-r3'))
+
+    def test_ledger_limits(self):
+        L = self.small(3)
+        D = lambda k, r, c=0: seeds.derive_seed(self.d, k, c, r)  # noqa: E731
+        with self.assertRaisesRegex(seeds.SeedRefused, 'derived'):
+            L.claim(D(0, 1), 'lr-d4-fo-p00', 'G1')                 # the r = 1 seed under the r = 0 case id
+        L.claim(D(0, 0), 'lr-d4-fo-p00', 'G1')
+        L.claim(D(1, 0), 'lr-d4-fo-p01', 'G1')
+        e = L.claim(D(0, 1), 'lr-d4-fo-p00-r1', 'G1')
+        self.assertEqual(e['ordinal'], 1)
+        L.retire(D(0, 1), 'preflight refused')
+        with self.assertRaisesRegex(seeds.SeedRefused, 'already holds a claim'):
+            L.claim(D(0, 1, 1), 'lr-d4-fo-p00-r1', 'G1', c=1, skipped=[{'c': 0, 'reason': 'GUARD_CEILING', 'evidence_sha256': 'a' * 64}])   # same (k, r), other c
+        L.claim(D(1, 1), 'lr-d4-fo-p01-r1', 'G1')
+        L.claim(D(0, 2), 'lr-d4-fo-p00-r2', 'G1')
+        with self.assertRaisesRegex(seeds.SeedRefused, 'limit 3'):            # retired claims count
+            L.claim(D(0, 2, 1), 'lr-d4-fo-p00-r2', 'G1', c=1, skipped=[{'c': 0, 'reason': 'GUARD_CEILING', 'evidence_sha256': 'a' * 64}])
+        self.assertTrue(L.verify()['ok'])
+        self.store = os.path.join(self.dir, 'store2')
+        L2 = self.small(2)
+        with self.assertRaisesRegex(seeds.SeedRefused, 'not partition'):
+            L2.claim(seeds.derive_seed(self.od(3), 0, 0, 2), 'lr-d4-fo-p00-r2', 'G1')   # ordinal beyond L = 2
+
+    def test_claim_order(self):
+        L = self.small(2)
+        D = lambda k, r, c=0: seeds.derive_seed(self.d, k, c, r)  # noqa: E731
+        self.assertEqual(L.next_case(), (0, 0, 'lr-d4-fo-p00'))
+        for k, r in ((1, 0), (0, 1)):
+            with self.assertRaisesRegex(seeds.SeedRefused, r'claim order .* next claim is \(k=0, r=0\)'):
+                L.claim(D(k, r), seeds.case_id(self.d, k, r), 'G1')
+        L.claim(D(0, 0), 'lr-d4-fo-p00', 'G1')
+        with self.assertRaisesRegex(seeds.SeedRefused, r'next claim is \(k=1, r=0\) lr-d4-fo-p01'):
+            L.claim(D(0, 1), 'lr-d4-fo-p00-r1', 'G1')
+        L.claim(D(1, 0), 'lr-d4-fo-p01', 'G1')
+        L.retire(D(1, 0), 'preflight refused')                          # retired = claimed: the order moves on
+        self.assertEqual(L.next_case(), (0, 1, 'lr-d4-fo-p00-r1'))
+        L.claim(D(0, 1), 'lr-d4-fo-p00-r1', 'G1')
+        L.claim(D(1, 1), 'lr-d4-fo-p01-r1', 'G1')
+        with self.assertRaisesRegex(seeds.SeedRefused, 'every'):
+            L.next_case()
+
+    def test_skipped_candidates_recorded(self):
+        L = self.small(2)
+        D = lambda c: seeds.derive_seed(self.d, 0, c, 0)  # noqa: E731
+        s2 = D(2)
+        G0 = {'c': 0, 'reason': 'NOT_ELIGIBLE', 'evidence_sha256': 'a' * 64}
+        bad = [(None, 'must carry the 2 skipped'), ([G0], 'must carry the 2 skipped'),
+               ([{'c': 1, 'reason': 'NOT_ELIGIBLE'}, G0], 'skipped candidate 0 must be'),
+               ([G0, {'c': 1, 'reason': ' '}], 'not one of'),
+               ([G0, {'c': 1, 'reason': 'I prefer c=2'}], 'not one of'),            # D-s1: free text refused
+               ([G0, {'c': 1, 'reason': 'GUARD_CEILING'}], 'needs evidence_sha256'),
+               ([{'c': 0, 'reason': 'FORBIDDEN'}, dict(G0, c=1)], 'not forbidden'),  # D-s1: FORBIDDEN re-verified
+               ([G0, dict(G0, c=1, seed=D(0))], 'not the derived'),
+               ([dict(G0, why=1), dict(G0, c=1)], 'skipped candidate 0 must be')]
+        for sk, msg in bad:
+            with self.assertRaisesRegex(seeds.SeedRefused, msg):
+                L.claim(s2, 'lr-d4-fo-p00', 'G1', c=2, skipped=sk)
+        e = L.claim(s2, 'lr-d4-fo-p00', 'G1', c=2, skipped=[dict(G0, seed=D(0)), {'c': 1, 'reason': 'GUARD_CEILING', 'evidence_sha256': 'a' * 64}])
+        self.assertEqual(e['skipped'], [{'c': 0, 'seed': D(0), 'reason': 'NOT_ELIGIBLE', 'evidence_sha256': 'a' * 64},
+                                        {'c': 1, 'seed': D(1), 'reason': 'GUARD_CEILING', 'evidence_sha256': 'a' * 64}])
+        e = L.claim(seeds.derive_seed(self.d, 1, 0, 0), 'lr-d4-fo-p01', 'G1')
+        self.assertNotIn('skipped', e)
+        self.assertEqual(L.states()[s2]['skipped'][1]['c'], 1)
+
+    def test_l1_claim_fields_and_no_skips(self):
+        L = self.ledger()
+        e = L.claim(seeds.derive_seed(self.d, 0, 1), 'lr-d4-fo-p00', 'G1', c=1)    # L = 1: c > 0 without skips, as at e6e9d8b
+        self.assertEqual(sorted(e), ['at', 'c', 'case_id', 'domain_sha256', 'grant_id', 'op', 'partition', 'prev', 'schema', 'seed',
+                                     'seq', 'sha256'])
+        with self.assertRaisesRegex(seeds.SeedRefused, 'only under an L > 1'):
+            L.claim(seeds.derive_seed(self.d, 1), 'lr-d4-fo-p01', 'G1', skipped=[])
+        L.claim(seeds.derive_seed(self.d, 5), 'lr-d4-fo-p05', 'G1')                 # L = 1: any partition order, as at e6e9d8b
+
+    def test_case_id_claimed_in_any_partition_refused(self):
+        L = self.ledger()
+        L.domain = self.od(2)
+        for k in range(18):
+            L.claim(seeds.derive_seed(L.domain, k), seeds.case_id(L.domain, k), 'G1')
+        # defence in depth: an unvalidated format whose (0, 1) id equals (1, 0)'s
+        L.domain = dict(L.domain, ordinal_case_id_format='lr-d4-fo-p%d%d')
+        with self.assertRaisesRegex(seeds.SeedRefused, 'lr-d4-fo-p01 .partition 0, ordinal 1. already holds a claim'):
+            L.claim(seeds.derive_seed(L.domain, 0, 0, 1), 'lr-d4-fo-p01', 'G1')
+
+    def test_load_domain_l2_needs_ordinal_caller(self):
+        p = os.path.join(self.dir, 'D2.json')
+        wj(p, self.od(2))
+        with self.assertRaisesRegex(seeds.SeedRefused, 'ordinal-aware caller'):
+            seeds.load_domain(p)
+        self.assertEqual(seeds.load_domain(p, ordinals=True)['per_partition_limit'], 2)
+        from factory.smoke import f06_smoke   # the smoke driver's partition selection (next_partition) is L = 1 only
+        with self.assertRaisesRegex(seeds.SeedRefused, 'ordinal-aware caller'):
+            f06_smoke.load_seed_domain(p, GEN)
+        p1 = os.path.join(self.dir, 'D1.json')
+        wj(p1, self.d)
+        self.assertEqual(f06_smoke.load_seed_domain(p1, GEN), self.d)
+
+    def test_verify_reports_capacity(self):
+        rep = seeds.verify_domain(self.od(), v1_like_forbidden())
+        self.assertEqual((rep['case_capacity'], rep['claim_order']), (54, seeds.CLAIM_ORDER))
+        self.assertIn('no V1 allocation may ever cover [1901000000, 1919000000)', rep['note'])
+        rep1 = seeds.verify_domain(self.d, v1_like_forbidden())
+        for k in ('per_partition_limit', 'case_capacity', 'ordinal_case_id_format', 'claim_order', 'tool'):
+            self.assertNotIn(k, rep1)    # the L = 1 report is e6e9d8b's key for key
+        self.assertIn('lr-alloc-fo1-v1', rep1['note'])
+        self.assertEqual(len(seeds.verify_domain(self.d, v1_like_forbidden(), provenance=True)['tool']['sha256']), 64)
+
+
+def evidence(review, **over):
+    ev = {'episode_record_sha256': H('ep'), 'review': {'path': review, 'sha256': common.sha256_file(review)},
+          'contract': {'id': 'C-FO-1', 'sha256': H('contract')}, 'executor': {'release': 'r5', 'binary_sha256': H('exe')},
+          'environment_sha256': H('env'), 'world_profile': {'id': 'small-sparse', 'version': 1},
+          'runtime_image': 'sha256:' + H('img'), 'family_actuator': {'F06': H('act-F06'), 'F01': H('act-F01')},
+          'remediation_mode': True, 'remediation_catalogue_digest': H('cat')}
+    ev.update(over)
+    return ev
+
+
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=1)

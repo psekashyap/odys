@@ -133,7 +133,7 @@ How far each command has been verified:
 |---|---|---|
 | `./odys setup`, `./odys demo`, `./odys check` | yes: fresh clone on Linux | |
 | `./odys up`, `status`, `stop`, `down` | **no** | against a simulated Docker, kind and kubectl: creation, caps, ownership, several clusters, provider images, refusals, teardown |
-| `./odys run <S>\|--all` | **no** | through the real entry point, odys_local.py and the adapter to a real Factory child and its `run_family`, with the episode runner and cluster replaced (`factory/tests/test_odys_spine.py`, `test_v2_local_env.py`) |
+| `./odys run <S>\|--all` | **no** | through the real entry point, odys_local.py and the adapter to a real Factory child and its `run_family`, with the episode runner and cluster replaced (`factory/tests/test_odys_spine.py`, `test_local_env.py`) |
 
 [docs/LOCAL.md](docs/LOCAL.md) has the installation notes for Linux and macOS, the safety rules and the open
 verification steps.

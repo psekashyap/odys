@@ -229,7 +229,7 @@ case "${1:-}" in
   synthetic)
     td="$here/internal/odysrec/testdata"
     up_with "$td/records/rev2-synthetic" "$td/governance/rev2-synthetic" "" "$td/science/rev2-synthetic" \
-      "${ODYS_INCIDENT_REPORTS:-$td/incident-reports-test-fixture}" "${ODYS_REPLAY_INDEX:-$here/../../factory/tests/fixtures/p6/PROVENANCE.json}" ;;
+      "${ODYS_INCIDENT_REPORTS:-$td/incident-reports-test-fixture}" "${ODYS_REPLAY_INDEX:-$here/../../factory/tests/fixtures/brainview_episodes/PROVENANCE.json}" ;;
   token) "$here/scripts/dev.sh" token ;;
   down) "$here/scripts/dev.sh" down ;;
   clean)

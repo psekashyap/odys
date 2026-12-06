@@ -24,7 +24,7 @@ from factory.connector import engine as eng, schemas  # noqa: E402
 
 
 def _recovery_tests():
-    spec = importlib.util.spec_from_file_location('odys_test_v2_executed_recovery_fixtures', os.path.join(HERE, 'test_v2_executed_recovery.py'))
+    spec = importlib.util.spec_from_file_location('odys_test_v2_executed_recovery_fixtures', os.path.join(HERE, 'test_executed_recovery.py'))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

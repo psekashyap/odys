@@ -2,7 +2,7 @@
 
   python3 -I -B factory/tests/test_remediation_readiness.py
 Offline: no cluster, no kubectl, no executor. Every test ends with NoExecutor.calls unchanged (Base.tearDown).
-Covered here (the rest is in test_governance*.py / test_connector.py / test_v2_core.py):
+Covered here (the rest is in test_governance*.py / test_connector.py / test_core.py):
   - scale: no approval, its own token bucket, blast-radius budget after refill;
   - escalation: no blast radius required, exempt from COOLDOWN and SERVICE_BUDGET, never resets a target's cooldown;
   - the governance SHADOW replay of a world action without a cluster view is BLOCKED by the connector: would_execute False;

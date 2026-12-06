@@ -351,7 +351,7 @@ func TestSequenceIncompleteAndInvalid(t *testing.T) {
 // verified index kind, never from a path); P6 views keep their own origin
 // (the same bytes listed twice are served once, under the first index).
 func TestDay9FixtureIndexIsLabelledNotFactory(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join(repoRoot(), "factory", "tests", "fixtures", "p6", "f09", "brainview.json"))
+	src, err := os.ReadFile(filepath.Join(repoRoot(), "factory", "tests", "fixtures", "brainview_episodes", "f09", "brainview.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

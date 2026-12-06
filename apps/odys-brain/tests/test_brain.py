@@ -27,7 +27,7 @@ from odys_brain.common import Refused, contracts, sha256_bytes, ts  # noqa: E402
 from odys_brain.decide import decide, precheck  # noqa: E402
 from odys_brain.view import View, load_scores, load_view  # noqa: E402
 
-FIX = os.path.join(REPO, 'factory', 'tests', 'fixtures', 'p6')
+FIX = os.path.join(REPO, 'factory', 'tests', 'fixtures', 'brainview_episodes')
 FIXTURES = [os.path.join(FIX, f, 'brainview.json') for f in ('f06', 'f09')]
 EXAMPLES = os.path.join(REPO, 'contracts', 'examples')
 INDEX = os.path.expanduser('~/odys-evidence/v1/brain/BRAIN-INDEX.json')

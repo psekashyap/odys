@@ -21,7 +21,7 @@ matters. The ids are stable identifiers; `./odys scenarios` lists them.
 <SCENARIO>|--all` hands every one of the 14 to the Factory's own runner on a cluster that `./odys up` created
 ([LOCAL.md](LOCAL.md#odys-run)); there is no approval record, release binding, lift or opt-in to write first. In the
 offline tests, with the episode runner and the cluster replaced, each scenario reaches the runner
-(`factory/tests/test_odys_spine.py`, `test_v2_local_env.py`).
+(`factory/tests/test_odys_spine.py`, `test_local_env.py`).
 
 | Id | Fault | Actuator | World needs | Before the episode | Status |
 |---|---|---|---|---|---|
