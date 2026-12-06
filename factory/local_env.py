@@ -1648,6 +1648,10 @@ def _child_outcome(scenario, inv, rc, executed):
         return dict(out, outcome='FAILED', reason='the record %s names %s, not %s' % (path, (res or {}).get('family') if isinstance(res, dict) else '?', scenario))
     last = (res.get('attempts') or [{}])[-1]
     out.update(result=last.get('result'), cleanup=last.get('cleanup'), episode_id=last.get('episode_id'), scorecard=last.get('scorecard'))
+    if last.get('balloon'):                       # the child's own admission measurement replaces the one taken at launch
+        out['balloon'] = last['balloon']
+    if last.get('would_build'):                   # a plan: the image the executed run builds first (F06, IC-1)
+        out['would_build'] = last['would_build']
     if executed:
         if 'cleanup' in last and last.get('cleanup') != 'CLEAN':
             out['unsafe_cleanup'] = True
@@ -2119,9 +2123,22 @@ def _keep_earlier(e):
         e.setdefault('earlier', []).append({k: v for k, v in e.items() if k != 'earlier'})
 
 
+def balloon_at_launch():
+    """The memory balloon as admission measures it (host_capacity.balloon_state on a fresh probe, with the safety policy in
+    force), recorded with each episode of CAMPAIGN.json at its launch; the child's own admission record replaces it when the
+    child writes one. Either way the campaign holds the state, whether the episode was admitted or refused."""
+    from . import host_capacity as hc, safety_policy
+    try:
+        b = hc.balloon_state(hc.probe(), safety_policy.effective_limits(safety_policy.load())['limits'])
+    except Exception as e:   # noqa: BLE001 - recorded as not measured; the child's admission still measures and decides
+        b = {'decision': hc.NOT_VERIFIED, 'reason': 'not measured: %s: %s' % (type(e).__name__, e)}
+    return dict(b, measured_at='campaign launch')
+
+
 def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=None, mode=REMEDIATION_MODE_AUTO, approve_high=None,
             prom_port=PROM_PORT_BASE, tools=None, runner=_launch, now=None, clock=None, prepare=prepare_images, busy=busy_host,
-            clusters=None, resume=None, post_seal_root=None, post_seal_fn=post_seal, authority_run=_authority_tool):
+            clusters=None, resume=None, post_seal_root=None, post_seal_fn=post_seal, authority_run=_authority_tool,
+            balloon=balloon_at_launch):
     """`odys run S|--all` on the ODYS-owned Factory-topology cluster(s): the campaign runner. Each scenario is one episode
     through the Factory's own runner, recorded in the campaign record <store>/campaigns/<id>/CAMPAIGN.json.
 
@@ -2323,7 +2340,8 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                             (['--profile', profile] if profile else []) + (['--approve-high', approve_high] if approve_high else []) + \
                             (['--plan-only'] if plan_only else [])
                         _keep_earlier(e)
-                        e.update(outcome='RUNNING', cluster=sl['name'], argv=argv, invocation_dir=inv, reason='', post_seal=None)
+                        e.update(outcome='RUNNING', cluster=sl['name'], argv=argv, invocation_dir=inv, reason='', post_seal=None,
+                                 balloon=balloon())
                         wave.append((sl, s, inv, argv, prior))
                     _save_campaign(camp, cp['record'])
                     for sl, s, inv, argv, _ in wave:

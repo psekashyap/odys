@@ -397,10 +397,9 @@ def _authorize_locked(planner, plan_path, spec, environment, adm, policy, store_
     return path
 
 
-def _default_preflight(plan_path, release, policy, environment, store_root, kubectl, accept_balloon_risk=False):
+def _default_preflight(plan_path, release, policy, environment, store_root, kubectl):
     from . import preflight
-    return preflight.run_preflight(plan_path, release, policy, environment, store_root, kubectl=kubectl,
-                                   accept_balloon_risk=accept_balloon_risk)
+    return preflight.run_preflight(plan_path, release, policy, environment, store_root, kubectl=kubectl)
 
 
 def _record_preflight(plan_path, pf):
@@ -436,7 +435,7 @@ def record_f02_amplification(store_root, environment, release, plan, plan_path):
 
 
 def run(store_root, environment, profile_doc, spec, release, policy, plan_path, lifecycle_dir, kubectl=None,
-        contract=None, preflight_fn=None, accept_balloon_risk=False, world_access=None):
+        contract=None, preflight_fn=None, world_access=None):
     """Admit in FACTORY and run the prepared plan once. Returns the stamped lifecycle record (EPISODE.json). Refuses
     (FactoryEpisodeRefused, nothing started) when a Ready node lacks a required image (S10) or, after an ADMISSIBLE
     admission, when the execution preflight does not verify or the runner GO cannot be written (authorize_runner). An
@@ -462,7 +461,7 @@ def run(store_root, environment, profile_doc, spec, release, policy, plan_path, 
     if md.get('execution_admission') == 'ADMISSIBLE':
         # read-only execution preflight in this process's identity, before any runner GO: every check must be VERIFIED
         pf = (preflight_fn(plan_path, release, policy, environment, store_root, kubectl) if preflight_fn else
-              _default_preflight(plan_path, release, policy, environment, store_root, kubectl, accept_balloon_risk))
+              _default_preflight(plan_path, release, policy, environment, store_root, kubectl))
         _record_preflight(plan_path, pf)
         if pf.get('verdict') != 'VERIFIED':
             bad = ['%s %s: %s' % (c['id'], c['status'], c['detail'][:160]) for c in pf.get('checks', []) if c['status'] != 'VERIFIED']

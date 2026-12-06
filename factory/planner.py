@@ -91,6 +91,15 @@ F06_RECIPE = os.path.join(REPO, 'arena', 'Dockerfile.bad-deploy')
 F06_VARIANT = 'bad-v1'
 F06_NO_NODE_IDENTITY = ('the lab node identity is unavailable (`kubectl get nodes` failed or listed no node): NODES-VERIFY '
                         'cannot be checked against the lab, so F06 is refused (never offered on unverified nodes)')
+F06_NO_CLUSTER_UID = 'the lab kube-system uid is unavailable, so NODES-VERIFY cannot be bound to this cluster (refused)'
+F06_WOULD_BUILD = ('the executed run builds the bad-deploy image from %s, loads it on every node and verifies it '
+                   '(IMAGE-VERIFY, NODES-VERIFY) before the episode' % 'arena/Dockerfile.bad-deploy')
+
+
+def f06_image_pending(problems):
+    """Whether F06's problems are all ones an executed run removes by building, loading and verifying the bad image
+    (world_images.prepare_f06): every problem but a missing lab node or cluster identity."""
+    return bool(problems) and not any(p in (F06_NO_NODE_IDENTITY, F06_NO_CLUSTER_UID) for p in problems)
 # Compounds: explicit, versioned scenario identities (families.COMPOUND_QUALIFIED_IDS names the V2 registry ones; the Go
 # catalogue's own IC-1 is F02+F05, see families.GO_CATALOGUE_COMPOUNDS). IC-2 is new: both members live-verified here.
 # (regime, first candidate key index): every regime's candidate list is fixed in advance under the compound's own campaign
@@ -1256,7 +1265,7 @@ def traffic_share(family):
     return TRAFFIC_SHARE if family in LIVE_VERIFIED_FAMILIES else UNVERIFIED_TRAFFIC_SHARE
 
 
-def judge_candidate(family, rec, policy, store_root, host, accept_balloon_risk=False, f02_route=None):
+def judge_candidate(family, rec, policy, store_root, host, f02_route=None):
     """(ok, reason, choice): one candidate world under the published rule; reasons are for a human. F02 runs as the
     ordinary E2 behind the executor's pre-injection gate (rules/f02_screen.py; f02_route is accepted and ignored)."""
     spec = FAMILIES[family]
@@ -1303,8 +1312,8 @@ def judge_candidate(family, rec, policy, store_root, host, accept_balloon_risk=F
     # select with a margin so the chosen world still fits when the preflight re-probes the host minutes later
     margin_host = dict(host, mem_available_gib=host['mem_available_gib'] - SELECTION_MARGIN_GIB)
     sa = rec.get('static_admission') or {}
-    cap = hc.admit(services, policy, store_root, host=margin_host, accept_balloon_risk=accept_balloon_risk,
-                   requested_memory_mib=sa.get('requested_memory_mib'), requested_cpu_milli=sa.get('requested_cpu_milli'))
+    cap = hc.admit(services, policy, store_root, host=margin_host, requested_memory_mib=sa.get('requested_memory_mib'),
+                   requested_cpu_milli=sa.get('requested_cpu_milli'))
     if cap['status'] != hc.VERIFIED:
         return False, 'it does not fit this host (%d services): %s' % (services, cap['reason']), None
     topic = None
@@ -1331,9 +1340,12 @@ def f06_problems(store_root, runtime_image=None, revision=None, nodes=None, node
         iv_raw = open(os.path.join(d, 'IMAGE-VERIFY.json'), 'rb').read()
         iv, nv = json.loads(iv_raw), common.read_json(os.path.join(d, 'NODES-VERIFY.json'))
     except (OSError, ValueError) as e:
-        return None, ['no verified bad-deploy image on this cluster (%s): `odys run F06` builds it from '
-                      'arena/Dockerfile.bad-deploy, loads it on every node and records IMAGE-VERIFY/NODES-VERIFY under %s'
-                      % (e.__class__.__name__, d)]
+        p = ['no verified bad-deploy image on this cluster (%s): `odys run F06` builds it from '
+             'arena/Dockerfile.bad-deploy, loads it on every node and records IMAGE-VERIFY/NODES-VERIFY under %s'
+             % (e.__class__.__name__, d)]
+        # the lab identity is judged even without records: a build cannot replace it (f06_image_pending)
+        return None, p + ([F06_NO_NODE_IDENTITY] if nodes_required and not nodes else []) + \
+            ([F06_NO_CLUSTER_UID] if nodes_required and not cluster_uid else [])
     import hashlib
     if iv.get('verdict') != 'PASS' or nv.get('verdict') != 'PASS':
         p.append('IMAGE-VERIFY %s / NODES-VERIFY %s (both must PASS)' % (iv.get('verdict'), nv.get('verdict')))
@@ -1354,7 +1366,7 @@ def f06_problems(store_root, runtime_image=None, revision=None, nodes=None, node
     # node names repeat across clusters (kind names them after the cluster): the record binds the cluster it was made on, and
     # an executable admission without the lab's kube-system UID (absent or unreadable) is refused, never a names-only check
     if nodes_required and not cluster_uid:
-        p.append('the lab kube-system uid is unavailable, so NODES-VERIFY cannot be bound to this cluster (refused)')
+        p.append(F06_NO_CLUSTER_UID)
     elif cluster_uid and nv.get('cluster_uid') != cluster_uid:
         p.append('NODES-VERIFY was made on the cluster with kube-system uid %s, this lab is %s' % (nv.get('cluster_uid'), cluster_uid))
     if p:
@@ -1379,10 +1391,11 @@ def f02_gate(store_root, cluster_uid, build_id=None):
     return f02_screen.gate(store_root, build_id, cluster_uid or 'unknown')
 
 
-def offer_problem(family, store_root=None, lab_identity=None, _member=False):
+def offer_problem(family, store_root=None, lab_identity=None, _member=False, bad_image_pending=False):
     """None when the scenario is offered, else the precise refusal. Only a scenario's own safety or contract rule refuses
     it: a compound contract hold, F06 without its verified bad image on every node. Members of a compound are judged by
-    their own rules (_member)."""
+    their own rules (_member). bad_image_pending (a plan, `odys run --plan`): F06 problems that the executed run's image
+    build removes (f06_image_pending) are not a refusal; a missing node or cluster identity still is."""
     if not _member and family not in OFFERED:
         if family in COMPOUNDS or family in FAMILIES:
             return '%s is not offered (superseded; offered: %s)' % (family, ', '.join(OFFERED))
@@ -1390,7 +1403,8 @@ def offer_problem(family, store_root=None, lab_identity=None, _member=False):
     if family in COMPOUNDS:
         if COMPOUNDS[family].get('contract_hold'):
             return '%s %s is held: %s' % (family, COMPOUNDS[family]['id'], COMPOUNDS[family]['contract_hold'])
-        why = [m + ': ' + w for m in COMPOUNDS[family]['members'] for w in [offer_problem(m, store_root, lab_identity, _member=True)] if w]
+        why = [m + ': ' + w for m in COMPOUNDS[family]['members']
+               for w in [offer_problem(m, store_root, lab_identity, _member=True, bad_image_pending=bad_image_pending)] if w]
         return ('%s %s needs every member offered: %s' % (family, COMPOUNDS[family]['id'], '; '.join(why))) if why else None
     if family not in FAMILIES:
         return 'unknown family %r (offered: %s)' % (family, ', '.join(OFFERED))
@@ -1400,19 +1414,19 @@ def offer_problem(family, store_root=None, lab_identity=None, _member=False):
         if lab_identity is not None:
             ident['nodes'] = ident.get('nodes')     # a live identity without node names is a missing identity, never a skip
         _, fp = f06_problems(store_root, nodes_required=lab_identity is not None, **ident)
-        if fp:
+        if fp and not (bad_image_pending and f06_image_pending(fp)):
             return 'F06 bad deploy (DEF-010): %s' % '; '.join(fp)
     return None
 
 
-def select(family, exe, block, policy, store_root, cluster_uid, workdir, host=None, accept_balloon_risk=False, n=CANDIDATES,
-           planner_fn=run_planner, preview=False, lab_identity=None, reserve=None, max_batches=None):
+def select(family, exe, block, policy, store_root, cluster_uid, workdir, host=None, n=CANDIDATES,
+           planner_fn=run_planner, preview=False, lab_identity=None, reserve=None, max_batches=None, bad_image_pending=False):
     """The published rule for one family or compound, over the family's seed stream. preview=True evaluates a refused family
     read-only (readiness): the selection is marked preview_only with the refusal it is held by, write_inputs never accepts it,
     and only one batch is judged. reserve=<holder> (the one-command path) persists the stream: every judgment is recorded,
     the cursor advances, and the selected key is RESERVED for the holder before any input is written. Without it the stream
-    is read, never written (offline tools on a read-only store)."""
-    why = offer_problem(family, store_root, lab_identity)
+    is read, never written (offline tools on a read-only store). bad_image_pending: a plan (offer_problem)."""
+    why = offer_problem(family, store_root, lab_identity, bad_image_pending=bad_image_pending)
     if why and not preview:
         raise PlannerRefused(why)
     if not preview and lab_identity is None and any(FAMILIES.get(m, {}).get('needs_bad_image') for m in
@@ -1423,7 +1437,7 @@ def select(family, exe, block, policy, store_root, cluster_uid, workdir, host=No
     persist = bool(reserve) and not preview
     mb = 1 if preview else (max_batches or MAX_BATCHES)
     if family in COMPOUNDS:
-        sel = select_compound(family, exe, block, policy, store_root, cluster_uid, workdir, host, accept_balloon_risk, n, planner_fn,
+        sel = select_compound(family, exe, block, policy, store_root, cluster_uid, workdir, host, n, planner_fn,
                               reserve=reserve if persist else None, max_batches=mb)
         return dict(sel, preview_only=bool(why), held_by=why)
     host = host or hc.probe()
@@ -1431,12 +1445,12 @@ def select(family, exe, block, policy, store_root, cluster_uid, workdir, host=No
     cid = campaign_id(cluster_uid, key_family(family, route))
 
     def judge(rec, seed, r):
-        ok, why2, choice = judge_candidate(family, rec, policy, store_root, host, accept_balloon_risk, f02_route=route)
+        ok, why2, choice = judge_candidate(family, rec, policy, store_root, host, f02_route=route)
         if ok and choice.get('world_overrides'):
             # F04: the world lock_timeout is a generation input; regenerate with it and re-judge the overridden world
             ob = dict(block, world_overrides=choice['world_overrides'])
             r2 = planner_fn(exe, ob, [seed], workdir).get(seed, {'error': 'no planner output'})
-            ok2, why3, ch2 = judge_candidate(family, r2, policy, store_root, host, accept_balloon_risk)
+            ok2, why3, ch2 = judge_candidate(family, r2, policy, store_root, host)
             # the regenerated world must realize the emitted edge policy, and re-derive the same overrides (idempotent)
             unreal = f04_bounded_lock.realized(r2, choice['world_overrides']) if ok2 else []
             if ok2 and not unreal and ch2.get('world_overrides') != choice['world_overrides']:
@@ -1453,8 +1467,7 @@ def select(family, exe, block, policy, store_root, cluster_uid, workdir, host=No
         r, idx, key, seed, rec, why2, choice = _stream_pick(family, cid, regimes, judge, planner_fn, exe, store_root, n, persist,
                                                             reserve, basis, mb, rejected)
         if r is None:
-            biggest = hc.max_services(policy, store_root, host=dict(host, mem_available_gib=host['mem_available_gib'] - SELECTION_MARGIN_GIB),
-                                      accept_balloon_risk=accept_balloon_risk)
+            biggest = hc.max_services(policy, store_root, host=dict(host, mem_available_gib=host['mem_available_gib'] - SELECTION_MARGIN_GIB))
             _stream_refusal(family, regimes, store_root, persist, basis, rejected,
                             extra=' on this host (it admits at most %d services now)' % biggest)
     return {'schema': SCHEMA, 'rule': SELECTION_RULE, 'family': family, 'campaign_id': cid, 'key': key, 'seed': seed,
@@ -1764,14 +1777,13 @@ def _independent_pairs_exist(rec):
     return any(not (cl[a] & cl[b]) for i, a in enumerate(svcs) for b in svcs[i + 1:])
 
 
-def judge_compound(compound, rec, policy, store_root, host, accept_balloon_risk=False, screen=None):
+def judge_compound(compound, rec, policy, store_root, host, screen=None):
     """(ok, reason, choice) for one world: every member passes its own rule on the same world and a member pair satisfies the
     relationship (first pair in service order); the tighter member traffic budget applies to the world."""
     c = COMPOUNDS[compound]
     choices = []
     for m in c['members']:
-        ok, why, ch = judge_candidate(m, rec, policy, store_root, host, accept_balloon_risk,
-                                      f02_route='A' if c.get('gate') else None)
+        ok, why, ch = judge_candidate(m, rec, policy, store_root, host, f02_route='A' if c.get('gate') else None)
         if not ok:
             return False, '%s member: %s' % (m, why), None
         choices.append(ch)
@@ -1816,7 +1828,7 @@ def judge_compound(compound, rec, policy, store_root, host, accept_balloon_risk=
         '; '.join(list(seen.values())[:2]) or 'no eligible targets'), None
 
 
-def select_compound(compound, exe, block, policy, store_root, cluster_uid, workdir, host=None, accept_balloon_risk=False,
+def select_compound(compound, exe, block, policy, store_root, cluster_uid, workdir, host=None,
                     n=CANDIDATES, planner_fn=run_planner, reserve=None, max_batches=MAX_BATCHES):
     """A compound over its stream(s): one stream per regime (independent compounds: small_sparse keys 1..100000 and
     small_dense keys from 100001, judged round-robin), the same reserve / forward-only / explicit-refusal rule as select."""
@@ -1834,7 +1846,7 @@ def select_compound(compound, exe, block, policy, store_root, cluster_uid, workd
     screen = f02_gate(store_root, cluster_uid) if COMPOUNDS[compound].get('gate') else None
 
     def judge(rec, seed, r):
-        return judge_compound(compound, rec, policy, store_root, host, accept_balloon_risk, screen) + (rec,)
+        return judge_compound(compound, rec, policy, store_root, host, screen) + (rec,)
     rejected, basis = [], stream_basis(block, policy)
     with _select_lock(store_root, cid, bool(reserve)):
         r, idx, key, seed, rec, why, choice = _stream_pick(compound, cid, regimes, judge, planner_fn, exe, store_root, n, bool(reserve),
@@ -1853,7 +1865,7 @@ REGIME_LADDER = ('small_sparse', 'small_dense', 'medium_mixed', 'large_sparse', 
 LADDER_SEEDS = 16
 
 
-def world_dimensions(rec, policy, store_root, host, accept_balloon_risk=False):
+def world_dimensions(rec, policy, store_root, host):
     """Every family-independent dimension of one world against this lab, in rule order. Returns (dims, binding): dims maps
     dimension -> {'ok', 'value', 'limit'}; binding is the first failing dimension (None when the world fits)."""
     lim = safety_policy.effective_limits(policy)['limits']
@@ -1880,15 +1892,15 @@ def world_dimensions(rec, policy, store_root, host, accept_balloon_risk=False):
     sa = rec.get('static_admission') or {}
     services = (rec.get('composition') or {}).get('services') or 0
     cap = hc.admit(services, policy, store_root, host=dict(host, mem_available_gib=host['mem_available_gib'] - SELECTION_MARGIN_GIB),
-                   accept_balloon_risk=accept_balloon_risk, requested_memory_mib=sa.get('requested_memory_mib'),
+                   requested_memory_mib=sa.get('requested_memory_mib'),
                    requested_cpu_milli=sa.get('requested_cpu_milli'))
     put('host_capacity', cap['status'] == hc.VERIFIED, {'projected_gib': cap.get('world_projected_gib'), 'risk': cap.get('risk'),
-        'reason': cap.get('reason')}, 'OOM budget, guard floor (+balloon reserve unless accepted), physical CPU')
+        'reason': cap.get('reason'), 'balloon': cap.get('balloon')}, 'OOM budget, guard floor (+balloon reserve), balloon not inflated, physical CPU')
     binding = next((k for k in order if not d[k]['ok']), None)
     return d, binding
 
 
-def scale_ladder(exe, block, policy, store_root, cluster_uid, workdir, host=None, accept_balloon_risk=False, n=LADDER_SEEDS,
+def scale_ladder(exe, block, policy, store_root, cluster_uid, workdir, host=None, n=LADDER_SEEDS,
                  planner_fn=run_planner):
     """The deterministic scale ladder: for each regime (in size order) LADDER_SEEDS outcome-blind seeds under the campaign id
     odys-factory/<uid8>/scale-<regime>, each world judged on world_dimensions. Read-only: generates worlds in memory only."""
@@ -1901,7 +1913,7 @@ def scale_ladder(exe, block, policy, store_root, cluster_uid, workdir, host=None
         worlds = []
         for key, seed in cands:
             r = recs.get(seed, {'error': 'no planner output'})
-            dims, binding = world_dimensions(r, policy, store_root, host, accept_balloon_risk)
+            dims, binding = world_dimensions(r, policy, store_root, host)
             sa = r.get('static_admission') or {}
             worlds.append({'key': key, 'seed': seed, 'services': (r.get('composition') or {}).get('services'), 'binding': binding,
                            'fits': binding is None, 'requested_cpu_milli': sa.get('requested_cpu_milli'),
@@ -1913,7 +1925,7 @@ def scale_ladder(exe, block, policy, store_root, cluster_uid, workdir, host=None
             counts[w['binding'] or 'FITS'] = counts.get(w['binding'] or 'FITS', 0) + 1
         rungs.append({'regime': regime, 'campaign_id': cid, 'worlds': worlds, 'fits': len(fit),
                       'largest_fitting_services': max([w['services'] for w in fit] or [0]), 'binding_counts': counts})
-    return {'schema': SCHEMA + '.scale-ladder', 'host': host, 'accept_balloon_risk': accept_balloon_risk, 'rungs': rungs,
+    return {'schema': SCHEMA + '.scale-ladder', 'host': host, 'rungs': rungs,
             'largest_fitting_services': max([r['largest_fitting_services'] for r in rungs] or [0]),
             'model': {'traffic_share': TRAFFIC_SHARE, 'episode_http_seconds': EPISODE_HTTP_SECONDS, 'spans_per_http': SPANS_PER_HTTP,
                       'internal_peak_factor': INTERNAL_PEAK_FACTOR, 'calibration_evidence': list(CALIBRATION_EVIDENCE),

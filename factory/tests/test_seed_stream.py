@@ -71,7 +71,7 @@ class StreamBase(zf.Base):
 
     def select(self, fake, host=None, n=4, mb=None, reserve='holder-A', store=None, block=BLOCK, uid=UID, family='F01'):
         return pl.select(family, 'exe', dict(block), self.policy, store or self.store, uid, self.wd, host=host or zf.host(60.0),
-                         accept_balloon_risk=True, planner_fn=fake, n=n, **_kw(pl.select, reserve=reserve, max_batches=mb))
+                         planner_fn=fake, n=n, **_kw(pl.select, reserve=reserve, max_batches=mb))
 
     def go(self, sel, ep, run_dir=None, write_go=True, store=None):
         """The seed section of factory_episode.authorize_runner, exactly: under the seed lock, refuse a consumed seed, record
@@ -215,7 +215,7 @@ class SeedStream(StreamBase):
             for _ in range(2):
                 with self.assertRaises(pl.StreamRefused) as cm3:
                     pl.select('F03', 'exe', dict(BLOCK), self.policy, self.store, UID, self.wd, host=zf.host(60.0),
-                              accept_balloon_risk=True, planner_fn=f3, n=10, **_kw(pl.select, reserve='h'))
+                              planner_fn=f3, n=10, **_kw(pl.select, reserve='h'))
             self.assertEqual(cm3.exception.code, 'STREAM_STRUCTURALLY_EMPTY')
             self.assertEqual(len(f3.judged()), 20, 'after 0 of 20 release-deterministic judgments nothing more is generated')
 
@@ -429,7 +429,7 @@ class R1Reconciliation(zf.Base):
         valid = {'outcome': 'COMPLETE', 'cleanup': {'status': 'CLEAN'}, 'episode_result': {'result': 'VALID_EPISODE'}}
         rd = os.path.join(self.root, 'runs', 'ep-1')
 
-        def plan(lab, family, work, attempt, accept, log=None, environment=None):
+        def plan(lab, family, work, attempt, log=None, environment=None, plan_only=False):
             os.makedirs(rd, exist_ok=True)
             return {'episode_id': 'ep-1', 'plan_sha256': 'p' * 64, 'plan_path': os.path.join(rd, 'PLAN.json'),
                     'preflight': {'verdict': 'VERIFIED', 'checks': []}, 'environment': {}, 'inputs': {'spec_sha256': 's', 'spec': 'x'},
@@ -445,7 +445,7 @@ class R1Reconciliation(zf.Base):
                 mock.patch.object(fc.common, 'read_json', lambda p: {}), mock.patch.object(fc.fe, 'run', run), \
                 mock.patch.object(fc, 'scorecard', lambda p, r, w, **kw: card), \
                 mock.patch.object(fc, 'record_run_calibration', lambda *a, **k: None):
-            out = fc.run_family(lab, 'F01', 1, True, self.root, log=logs.append)
+            out = fc.run_family(lab, 'F01', 1, self.root, log=logs.append)
         at = out['attempts'][0]
         self.assertEqual(at['result'], 'VALID_EPISODE', 'the completed run is kept')
         self.assertTrue(at['seed_reconciliation'].startswith('PROBLEM: SEED_LEDGER_CORRUPT'), at.get('seed_reconciliation'))

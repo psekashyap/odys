@@ -79,24 +79,24 @@ class HostCapacity(Base):
         self.assertEqual(hc.admit(22, self.policy, self.store, host=h)['status'], hc.REFUSED, 'the live world size, today')
         self.assertEqual(hc.admit(22, self.policy, self.store, host=h)['risk'], 'BALLOON_ABORT_RISK')
         self.assertEqual(hc.admit(15, self.policy, self.store, host=h)['status'], hc.VERIFIED)
-        a = hc.admit(22, self.policy, self.store, host=h, accept_balloon_risk=True)
-        self.assertEqual((a['status'], a['risk']), (hc.VERIFIED, 'BALLOON_ABORT_RISK_ACCEPTED'))
-        big = hc.admit(400, self.policy, self.store, host=h, accept_balloon_risk=True, requested_memory_mib=100 * 1024)
+        a = hc.admit(22, self.policy, self.store, host=host(29.0, balloon=False))
+        self.assertEqual((a['status'], a.get('risk')), (hc.VERIFIED, None), 'no balloon device: no excursion reserve')
+        big = hc.admit(400, self.policy, self.store, host=host(29.0, balloon=False), requested_memory_mib=100 * 1024)
         self.assertEqual(big['status'], hc.REFUSED, 'OOM never accepted')
         self.assertIn('OOM', big['reason'])
 
     def test_extrapolated_worlds_use_requested_memory_and_physical_cpu(self):
         self.calibrate()   # largest calibrated world: 22 services
-        h = host(29.0)
-        self.assertIn('beyond the calibrated range', hc.admit(40, self.policy, self.store, host=h, accept_balloon_risk=True)['reason'],
+        h, nb = host(29.0), host(29.0, balloon=False)
+        self.assertIn('beyond the calibrated range', hc.admit(40, self.policy, self.store, host=nb)['reason'],
                       'no requested memory -> no extrapolation (fails closed)')
-        a = hc.admit(40, self.policy, self.store, host=h, accept_balloon_risk=True, requested_memory_mib=11840, requested_cpu_milli=6250)
+        a = hc.admit(40, self.policy, self.store, host=nb, requested_memory_mib=11840, requested_cpu_milli=6250)
         self.assertEqual(a['status'], hc.VERIFIED, a['reason'])
         self.assertEqual(a['world_projected_gib'], 11.56, 'requested memory (11.56 GiB) exceeds 40 x 0.232 = 9.27 GiB')
         self.assertEqual(a['extrapolated']['largest_calibrated_services'], 22)
-        self.assertEqual(hc.admit(27, self.policy, self.store, host=h, accept_balloon_risk=True)['status'], hc.VERIFIED,
+        self.assertEqual(hc.admit(27, self.policy, self.store, host=nb)['status'], hc.VERIFIED,
                          'inside 1.25 x the calibrated range the per-service model applies')
-        c = hc.admit(20, self.policy, self.store, host=h, accept_balloon_risk=True, requested_cpu_milli=7600)
+        c = hc.admit(20, self.policy, self.store, host=nb, requested_cpu_milli=7600)
         self.assertEqual(c['status'], hc.REFUSED)
         self.assertIn('8 physical CPUs less the measured 500 m idle overhead (7500 m)', c['reason'])
         n = hc.max_services(self.policy, self.store, host=h)
@@ -121,8 +121,10 @@ class HostCapacity(Base):
         self.assertEqual(hc.admit(5, self.policy, self.store, host=host())['status'], hc.NOT_VERIFIED, 'no calibration')
         rec = hc.derive_from_guard_ledger(ledger(os.path.join(self.root, 'flat.jsonl'), [29, 28, 28, 28, 28, 29]), 10, 2000, 'ep-flat')
         hc.record_calibration(self.store, rec)
-        self.assertEqual(hc.admit(5, self.policy, self.store, host=host(balloon=True))['status'], hc.NOT_VERIFIED,
-                         'a balloon with no recorded excursion has an unknown size')
+        self.assertEqual(hc.admit(5, self.policy, self.store, host=host(balloon=True))['status'], hc.VERIFIED,
+                         'a balloon that is not inflated takes nothing now')
+        self.assertEqual(hc.admit(5, self.policy, self.store, host=dict(host(), balloon_present=None))['status'], hc.NOT_VERIFIED,
+                         'a host that does not say whether it has a balloon is not measured')
         self.assertEqual(hc.admit(5, self.policy, self.store, host=host(balloon=False))['status'], hc.VERIFIED)
 
     def test_host_gate_waits_for_the_balloon_and_is_bounded(self):
@@ -137,13 +139,67 @@ class HostCapacity(Base):
         self.assertEqual(g['status'], hc.REFUSED)
         self.assertLessEqual(g['waited_s'], 1800 + 30)
 
+    def unreported_policy(self, setting):
+        p = json.loads(json.dumps(self.policy))
+        p['limits']['host_gate']['balloon_unreported'] = {'value': setting, 'provenance': 'DECLARED', 'source': 'test'}
+        return p
+
+    def test_the_balloon_is_measured_at_admission_and_recorded_either_way(self):
+        """No acknowledgement: a balloon that is not inflated now takes nothing and is admitted on the normal budget; an
+        inflated one is refused with its measured size; a size the host cannot report is the policy file's decision
+        (default refuse). Every admission record carries the balloon state."""
+        for calibrated in (False, True):
+            with self.subTest(calibrated=calibrated):
+                if calibrated:
+                    self.calibrate(LIVE[:6] + [26.9] * 14)   # no excursion on record
+                kw = {'requested_memory_mib': 4096, 'requested_cpu_milli': 2000}
+                ok = hc.admit(15, self.policy, self.store, host=host(60.0, now=0.0), **kw)
+                self.assertEqual(ok['status'], hc.VERIFIED, ok['reason'])
+                self.assertEqual({k: ok['balloon'][k] for k in ('present', 'reported', 'size_gib', 'inflated', 'decision', 'unreported_setting')},
+                                 {'present': True, 'reported': True, 'size_gib': 0.0, 'inflated': False, 'decision': 'ADMIT',
+                                  'unreported_setting': None})
+                bad = hc.admit(15, self.policy, self.store, host=host(60.0, now=2.5), **kw)
+                self.assertEqual(bad['status'], hc.REFUSED)
+                self.assertIn('2.50 GiB', bad['reason'])
+                self.assertEqual((bad['balloon']['inflated'], bad['balloon']['decision']), (True, 'REFUSE'))
+                silent = dict(host(60.0), balloon_now_gib=None)
+                no = hc.admit(15, self.policy, self.store, host=silent, **kw)
+                self.assertEqual(no['status'], hc.REFUSED, 'default: an unreported balloon is refused')
+                self.assertEqual((no['balloon']['reported'], no['balloon']['unreported_setting'], no['balloon']['decision']),
+                                 (False, 'refuse', 'REFUSE'))
+                self.assertIn('balloon_unreported', no['reason'])
+                yes = hc.admit(15, self.unreported_policy('admit'), self.store, host=silent, **kw)
+                self.assertEqual(yes['status'], hc.VERIFIED, yes['reason'])
+                self.assertEqual((yes['balloon']['unreported_setting'], yes['balloon']['decision']), ('admit', 'ADMIT'))
+                self.assertEqual(hc.admit(15, self.unreported_policy('refuse'), self.store, host=silent, **kw)['status'], hc.REFUSED)
+                none = hc.admit(15, self.policy, self.store, host=host(60.0, balloon=False), **kw)
+                self.assertEqual((none['status'], none['balloon']['present'], none['balloon']['decision']), (hc.VERIFIED, False, 'ADMIT'))
+        self.assertNotIn('accept_balloon_risk', hc.admit.__code__.co_varnames)
+
+    def test_the_probe_reports_an_unreported_balloon_size_as_unknown(self):
+        mem = lambda: {'MemTotal': 32 * hc.GIB, 'MemAvailable': 30 * hc.GIB}   # noqa: E731
+        h = hc.probe(meminfo=mem, vmstat=lambda: {'nr_free_pages': 1}, device=lambda: (True, True))
+        self.assertIsNone(h['balloon_now_gib'])
+        self.assertEqual(hc.probe(meminfo=mem, vmstat=lambda: {'nr_balloon_pages': 0}, device=lambda: (True, True))['balloon_now_gib'], 0.0)
+        t = [0.0]
+        g = hc.host_gate(self.policy, probe_fn=lambda: dict(host(), balloon_now_gib=None), sleep=lambda s: t.__setitem__(0, t[0] + s),
+                         clock=lambda: t[0])
+        self.assertEqual(g['status'], hc.REFUSED, 'the host gate applies the same policy setting, without waiting for it')
+        self.assertEqual(g['waited_s'], 0.0)
+        g = hc.host_gate(self.unreported_policy('admit'), probe_fn=lambda: dict(host(), balloon_now_gib=None),
+                         sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
+        self.assertEqual(g['status'], hc.VERIFIED, g['reason'])
+
     def test_preflight_capacity_check_uses_the_world_service_count(self):
         self.calibrate()
         rc = {'min_running_containers': 24}
         self.assertEqual(pf.check_host_capacity(rc, self.policy, self.store, host=host(29.0))['status'], pf.REFUSED)
         self.assertEqual(pf.check_host_capacity({'min_running_containers': 17}, self.policy, self.store, host=host(60.0))['status'], pf.VERIFIED)
         self.assertEqual(pf.check_host_capacity({'min_running_containers': 17}, self.policy, self.store, host=host(60.0, now=0.5))['status'],
-                         pf.REFUSED, 'an inflated balloon fails the host gate')
+                         pf.REFUSED, 'an inflated balloon is refused at admission')
+        chk = pf.check_host_capacity({'min_running_containers': 17}, self.policy, self.store, host=host(60.0, now=0.5))
+        self.assertEqual((chk['evidence']['balloon']['inflated'], chk['evidence']['balloon']['decision']), (True, 'REFUSE'))
+        self.assertIn('0.50 GiB', chk['detail'])
 
 
 def fact(svc, fam='POD_CRASH_RESTART', slot='', expected_rps=0.4, timeout=1000, worst=20.0):
@@ -211,18 +267,18 @@ class Planner(Base):
         the world's 4 rps safe peak; the guard aborted at 4.08 rps (ceiling 3.0) before the fault. Such a world is refused."""
         self.calibrate()
         f011 = world(8112980168676394069, services=20, rps=1026, facts=[fact('svc-001')], episode_milli=4000)
-        ok, why, _ = pl.judge_candidate('F01', f011, self.policy, self.store, host(60.0), accept_balloon_risk=True)
+        ok, why, _ = pl.judge_candidate('F01', f011, self.policy, self.store, host(60.0))
         self.assertFalse(ok)
         self.assertIn('front door would carry 4.00 rps', why)
         self.assertIn('plan 10 rps clamped to 4.00 rps', why)
         ep5 = world(4842510065820908390, services=20, rps=368, facts=[fact('svc-001')], episode_milli=1000)
-        ok, why, choice = pl.judge_candidate('F01', ep5, self.policy, self.store, host(60.0), accept_balloon_risk=True)
+        ok, why, choice = pl.judge_candidate('F01', ep5, self.policy, self.store, host(60.0))
         self.assertTrue(ok, why)
         self.assertEqual(choice['front_door_rps'], 1.0)
         for et in ({}, {'error': 'the executor refuses episode traffic below 1 rps (raw safe peak 0 rps)'}):
             with self.subTest(et):
                 r = dict(ep5, episode_traffic=et)
-                ok, why, _ = pl.judge_candidate('F01', r, self.policy, self.store, host(60.0), accept_balloon_risk=True)
+                ok, why, _ = pl.judge_candidate('F01', r, self.policy, self.store, host(60.0))
                 self.assertFalse(ok, 'without the executed rate the world is refused (fails closed)')
                 self.assertIn('executed front-door rate is unknown', why)
 
@@ -312,7 +368,7 @@ class SevenFamilyRules(Base):
         self.calibrate()
 
     def judge(self, family, rec):
-        return pl.judge_candidate(family, rec, self.policy, self.store, host(60.0), accept_balloon_risk=True)
+        return pl.judge_candidate(family, rec, self.policy, self.store, host(60.0))
 
     def test_every_family_is_offered_without_an_opt_in_and_f06_needs_its_image(self):
         for f in ('F01', 'F02', 'F03', 'F04', 'F05', 'F07', 'F08', 'F09'):
@@ -439,7 +495,7 @@ class ScaleLadder(Base):
                 out[sd] = r
             return out
         lad = pl.scale_ladder('exe', {'regime': 'x'}, self.policy, self.store, 'uid-1', self.root, host=host(60.0),
-                              accept_balloon_risk=True, n=4, planner_fn=fake)
+                              n=4, planner_fn=fake)
         self.assertEqual([r['regime'] for r in lad['rungs']], list(pl.REGIME_LADDER))
         b = [w['binding'] for w in lad['rungs'][0]['worlds']]
         self.assertEqual(b, [None, 'trace_spans', 'host_capacity', 'front_door_rps'])
@@ -518,7 +574,7 @@ class FullSpectrumRules(Base):
         self.calibrate()
 
     def judge(self, family, rec):
-        return pl.judge_candidate(family, rec, self.policy, self.store, host(60.0), accept_balloon_risk=True)
+        return pl.judge_candidate(family, rec, self.policy, self.store, host(60.0))
 
     def test_f02_conservative_rung_and_l2_floor(self):
         self.assertEqual(pl.FAMILIES['F02']['params'], {'latency_ms': 100}, 'the lowest V1 ladder rung')
@@ -583,7 +639,7 @@ class FullSpectrumRules(Base):
                 r['world_bundle_sha256'] = ('%064x' % sd) if not block.get('world_overrides') else 'f' * 64
                 out[sd] = r
             return out
-        sel = pl.select('F04', 'exe', {}, self.policy, self.store, 'uid-1', self.root, host=host(60.0), accept_balloon_risk=True,
+        sel = pl.select('F04', 'exe', {}, self.policy, self.store, 'uid-1', self.root, host=host(60.0),
                         n=2, planner_fn=fake)
         self.assertFalse(sel.get('preview_only'), 'F04 is offered: no hold, no lift')
         self.assertEqual(seen[1], {'schema': 'arena.worldgen.world-overrides.v1', 'lock_timeouts': [{'datastore': 'pg-1', 'lock_timeout_ms': 400}]})
@@ -661,12 +717,12 @@ class FullSpectrumRules(Base):
         def fake(exe, block, seeds, wd, honour=True):
             seen.append(block.get('world_overrides'))
             return {sd: self.f04e_world(sd, applied=bool(block.get('world_overrides')) and honour) for sd in seeds}
-        sel = pl.select('F04', 'exe', {}, self.policy, self.store, 'uid-1', self.root, host=host(60.0), accept_balloon_risk=True,
+        sel = pl.select('F04', 'exe', {}, self.policy, self.store, 'uid-1', self.root, host=host(60.0),
                         n=2, planner_fn=fake, preview=True)
         self.assertEqual(seen[1]['edge_policies']['edges'][0], {'from': 'svc-001', 'to': 'svc-003', 'retry_count': 0, 'timeout_ms': 2010})
         self.assertEqual(sel['choice']['world_overrides'], seen[1], 'the bound world is the one generated with the policy')
         with self.assertRaisesRegex(pl.PlannerRefused, 'does not carry the edge policy'):
-            pl.select('F04', 'exe', {}, self.policy, self.store, 'uid-1', self.root, host=host(60.0), accept_balloon_risk=True,
+            pl.select('F04', 'exe', {}, self.policy, self.store, 'uid-1', self.root, host=host(60.0),
                       n=2, planner_fn=lambda *a: fake(*a, honour=False), preview=True)
 
     def f06_records(self, **over):
@@ -968,28 +1024,47 @@ class CLI(Base):
         self.assertTrue(os.path.exists(os.path.join(self.store, 'capacity', 'QUARANTINE.1.json')))
         self.assertFalse(os.path.exists(os.path.join(self.store, 'capacity', 'QUARANTINE.2.json')))
 
+    def test_no_balloon_acknowledgement_flag_is_accepted(self):
+        """The balloon is measured at admission; no flag accepts its risk (`odys run ... --accept-balloon-risk` exits 64 in
+        tools/check/test_odys_cli.py; the Factory CLI rejects it as an unknown argument before anything runs)."""
+        import contextlib
+        import io
+        for args in (['run', '--family', 'F01', '--accept-balloon-risk'], ['readiness', '--accept-balloon-risk'],
+                     ['scale', '--accept-balloon-risk']):
+            with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as cm, \
+                    mock.patch.object(fc, 'local_lab_context', lambda *a, **k: self.fail('nothing runs')):
+                fc.main(['--store', self.store, '--local-home', self.root] + args)
+            self.assertEqual(cm.exception.code, 2)
+            self.assertIn('unrecognized arguments: --accept-balloon-risk', err.getvalue())
+        for fn in (fc.run_family, fc.run_all, fc.plan_episode, fc.scale_report, fc.readiness_report, pl.select, pl.judge_candidate,
+                   pf.check_host_capacity, pf.run_preflight, fc.fe.run, hc.max_services):
+            self.assertNotIn('accept_balloon_risk', fn.__code__.co_varnames, fn.__name__)
+
     def test_run_family_stops_after_a_guard_abort_despite_remaining_attempts(self):
         abort = {'outcome': 'COMPLETE', 'cleanup': {'status': 'CLEAN'},
                  'episode_result': {'result': 'INVALID_EPISODE', 'fault_manifestation': 'UNKNOWN', 'reasons': ['x']},
                  'verdict': {'guard_outcome': 'ABORTED', 'failures': ['guard ABORTED']}}
         planned = []
 
-        def plan(lab, family, work, attempt, accept, log=None, environment=None):
+        def plan(lab, family, work, attempt, log=None, environment=None, plan_only=False):
             planned.append(attempt)
             os.makedirs(work, exist_ok=True)
             rd = os.path.join(self.root, 'runs', 'ep-%d' % attempt)
             os.makedirs(rd, exist_ok=True)
             return {'episode_id': 'ep-%d' % attempt, 'plan_sha256': 'p' * 64, 'plan_path': os.path.join(rd, 'PLAN.json'),
-                    'preflight': {'verdict': 'VERIFIED', 'checks': []}, 'environment': {}, 'inputs': {'spec_sha256': 's', 'spec': 'x'},
-                    'selection': {'seed': attempt, 'service_count': 16}}
+                    'preflight': {'verdict': 'VERIFIED', 'checks': [{'id': 'host_capacity', 'status': 'VERIFIED', 'detail': 'fits',
+                                                                      'evidence': {'balloon': {'decision': 'ADMIT', 'size_gib': 0.0}}}]},
+                    'environment': {}, 'inputs': {'spec_sha256': 's', 'spec': 'x'}, 'selection': {'seed': attempt, 'service_count': 16}}
         lab = {'store': self.store, 'release': {}, 'policy': {}}
         with mock.patch.object(fc, 'plan_episode', plan), \
                 mock.patch.object(fc.common, 'read_json', lambda p: {}), mock.patch.object(fc.fe, 'run', lambda *a, **k: abort), \
                 mock.patch.object(fc, 'scorecard', lambda p, r, w, **kw: {'result': 'INVALID_EPISODE', 'fault_manifestation': 'UNKNOWN', 'cleanup': 'CLEAN'}), \
                 mock.patch.object(fc, 'record_run_calibration', lambda *a, **k: None):
-            out = fc.run_family(lab, 'F01', 3, True, self.root, log=lambda m: None)
+            out = fc.run_family(lab, 'F01', 3, self.root, log=lambda m: None)
         self.assertEqual(planned, [1], 'no second attempt is planned or run')
         self.assertFalse(out['attempts'][0]['retry']['allowed'])
+        self.assertEqual(out['attempts'][0]['balloon'], {'decision': 'ADMIT', 'size_gib': 0.0, 'measured_at': 'admission'},
+                         'the attempt keeps the admission balloon measurement (odys run copies it into CAMPAIGN.json)')
 
     def test_a_later_invocation_never_reuses_a_plan_only_run_dir(self):
         from factory import campaign as cm

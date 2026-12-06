@@ -5,8 +5,8 @@
  "jobs": 4,
  "profiles": {"vm": {"exclude": {"models-formula-agreement": "parses the protected Day 9 custody features CSV, private research data outside the repository: run it with --only on a host that holds that file", "models-training-source-fixtures": "reads the Day 9 training-source fixtures (projections of the protected Day 9 raw inputs, outside the repository): run it with --only on a host that holds them"}}, "ci": {"budget_s": 1200, "budget_note": "a hosted runner, not the development VM: unmeasured until the workflow has run once; the 300 s target is the VM's", "exclude": {"models-formula-agreement": "needs the custody features CSV, which is not in the repository", "models-training-source-fixtures": "needs the 5 s training-source fixtures, which are not in the repository", "models-formula-shadow-host": "needs the exact pinned M5 runtime of the development VM, the sealed Factory 5 s pack and the reference package, none of which a hosted runner has; the portable formula-stream gate tests run in models-formula-shadow"}},
   "export": {
-   "budget_s": 2400,
-   "budget_note": "measured on a loaded development VM (2026-11-26): arena-go alone 1561 s (internal/episodeharness about 880 s and internal/factory/campaign about 280 s at -p 2), the other items 295 s on 3 workers, run beside it; the vm target of 300 s does not hold with the arena module. A published export (one commit, no history, no remote, no private evidence): the vm items plus the arena module, with what needs the private lab evidence, the lab store, the research data or the Git history declared UNAVAILABLE by exact test, each with its reason; never counted as passed",
+   "budget_s": 900,
+   "budget_note": "measured on 2026-12-06 (4 CPUs, uid 1000, warm GOCACHE): 407.6 s wall clock, arena-go 407.6 s (it runs beside the other items and sets the wall clock), sum of every item 800.3 s; the 900 s budget keeps about twice that wall clock as headroom for a slower or busier host",
    "replace": {
     "models-contract": {"requires": []},
     "models-formula-parity": {"requires": []}},

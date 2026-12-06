@@ -132,9 +132,10 @@ expires after 12 hours by default (`--ttl-hours`, at most 24).
 ## Scrape cadence
 
 Every profile scrapes at 5 s (`scrape_interval_s` in each profile), and the 5 s Brain plane is on by default
-(`factory/family_inputs.py` `brain_plane_5s_for`). Its measured cost: no change to the scrape itself, extra reads of
-about 12, 22, 40 and 100 MB per episode for small-sparse, small-dense, medium-mixed and large-dense, and admission
-unchanged at 7.50, 8.01, 11.50 and 29.38 cores and 10.9, 13.2, 17.5 and 40.8 GiB.
+(`factory/family_inputs.py` `brain_plane_5s_for`). Its estimated cost (estimates until a live run measures them): no
+change to the scrape itself, extra reads of about 12, 22, 40 and 100 MB per episode for small-sparse, small-dense,
+medium-mixed and large-dense, and admission unchanged at 7.50, 8.01, 11.50 and 29.38 cores and 10.9, 13.2, 17.5 and
+40.8 GiB.
 
 ## Telemetry bounds at 200 services
 
