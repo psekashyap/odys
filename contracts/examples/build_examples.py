@@ -33,6 +33,10 @@ INVENTORY = os.path.join(model_root(), 'research', 'manifests', 'SIX-STREAM-INVE
 GIT_SHA = '0' * 40                                          # synthetic producer revision
 SYN_BRAINVIEW = hashlib.sha256(b'odys.contracts.example: synthetic brainview').hexdigest()
 POLICY_SHA = hashlib.sha256(b'odys.contracts.example: synthetic policy').hexdigest()
+AUTHORITY_SHA = hashlib.sha256(b'odys.contracts.example: synthetic model authority').hexdigest()
+CONFIDENCE_RULE = ('confidence = evidence posterior when no healthy M1/M3/M4 model at ADVISE or ACT_LOW scores the leading '
+                   'service; else 0.7 x evidence posterior + 0.3 x the share of those counted models scoring it ANOMALOUS '
+                   '(SHADOW models are recorded only)')     # = odys_brain.explain.CONFIDENCE_RULE
 
 
 def _file_sha(p):
@@ -170,17 +174,21 @@ def explanation_bundle(sc):
             {'label': 'own regression (errors x22 relative to baseline), as a bad rollout would cause', 'source': 'TELEMETRY',
              'weight': 4.0, 'evidence_ids': ['ev-1'], 'stream_id': None, 'features': []}],
         'confidence': {
-            'rule': ('confidence = evidence posterior when fewer than two healthy M1/M3/M4 models agree on the leading service; '
-                     'else 0.7 x evidence posterior + 0.3 x the share of healthy models scoring it ANOMALOUS'),
+            'rule': CONFIDENCE_RULE,
             'value': 0.85, 'basis': 'EVIDENCE_ONLY', 'evidence_part': 0.85, 'model_part': None, 'model_weight': 0.0,
             'evidence_only_reason': 'every model abstained (1 M1/M3/M4 records)',
             'contributions': [
                 {'source': 'EVIDENCE', 'score_sha256': None, 'verdict': None, 'counted': True, 'weight': 1.0,
-                 'reason': 'posterior of the leading hypothesis from Brain-safe telemetry'},
+                 'reason': 'posterior of the leading hypothesis from Brain-safe telemetry', 'level': None,
+                 'model_version': None},
                 {'source': 'M1', 'score_sha256': sc['seal']['content_sha256'], 'verdict': None, 'counted': False, 'weight': 0.0,
-                 'reason': abstained}]},
-        'model_health': {'status': 'NO_MODEL_EVIDENCE', 'healthy': 0, 'abstaining': 1, 'agreeing': 0,
+                 'reason': abstained, 'level': 'ADVISE', 'model_version': sc['stream']['frozen_candidate_id']}]},
+        'model_health': {'status': 'NO_MODEL_EVIDENCE', 'healthy': 0, 'abstaining': 1, 'counted': 0,
                          'reason': 'every model abstained (1 M1/M3/M4 records)'},
+        'authority': {'file_sha256': AUTHORITY_SHA,
+                      'streams': [{'stream': 'M1', 'model_version': sc['stream']['frozen_candidate_id'], 'level': 'ADVISE'}]},
+        'action_basis': {'basis': 'RULE_EVIDENCE', 'stream_ids': [],
+                         'reason': 'evidence grade MODERATE from Brain-safe telemetry (rule evidence)'},
         'gates': [
             {'gate': 'MODEL_HEALTH', 'result': 'NOT_APPLICABLE', 'reason': 'every model abstained (1 M1/M3/M4 records)',
              'evidence_ids': []},

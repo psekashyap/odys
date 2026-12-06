@@ -462,6 +462,8 @@ type ExplanationBundle struct {
 	TopSignals       []ExplanationSignal    `json:"top_signals"`
 	Confidence       ExplanationConfidence  `json:"confidence"`
 	ModelHealth      ExplanationModelHealth `json:"model_health"`
+	Authority        ExplanationAuthority   `json:"authority"`
+	ActionBasis      ExplanationBasis       `json:"action_basis"`
 	Gates            []ExplanationGate      `json:"gates"`
 	DeployRisk       ExplanationDeployRisk  `json:"deploy_risk"`
 	ExpectedEffect   ExplanationEffect      `json:"expected_effect"`
@@ -506,15 +508,45 @@ type ExplanationContribution struct {
 	Counted     bool    `json:"counted"`
 	Weight      float64 `json:"weight"`
 	Reason      string  `json:"reason"`
+	// Level is the earned authority (SHADOW, ADVISE, ACT_LOW) of the
+	// stream's model version; null for EVIDENCE.
+	Level *string `json:"level"`
+	// ModelVersion is the score record's stream.frozen_candidate_id.
+	ModelVersion *string `json:"model_version"`
 }
 
-// ExplanationModelHealth counts the healthy, abstaining and agreeing models.
+// ExplanationModelHealth counts the healthy, abstaining and counted models
+// (healthy models at ADVISE or ACT_LOW).
 type ExplanationModelHealth struct {
 	Status     string `json:"status"`
 	Healthy    int    `json:"healthy"`
 	Abstaining int    `json:"abstaining"`
-	Agreeing   int    `json:"agreeing"`
+	Counted    int    `json:"counted"`
 	Reason     string `json:"reason"`
+}
+
+// ExplanationAuthority is the earned model authority a decision used: the
+// sha256 of the MODEL-AUTHORITY.json it read at campaign start and the level
+// of each M1/M3/M4 stream version it saw.
+type ExplanationAuthority struct {
+	FileSHA256 string                       `json:"file_sha256"`
+	Streams    []ExplanationAuthorityStream `json:"streams"`
+}
+
+// ExplanationAuthorityStream is one stream version and its level.
+type ExplanationAuthorityStream struct {
+	Stream       string `json:"stream"`
+	ModelVersion string `json:"model_version"`
+	Level        string `json:"level"`
+}
+
+// ExplanationBasis is why the selected action may be automatic:
+// RULE_EVIDENCE, MODEL_AUTHORITY (a LOW action on ACT_LOW streams alone) or
+// NONE (no non-escalate action selected).
+type ExplanationBasis struct {
+	Basis     string   `json:"basis"`
+	StreamIDs []string `json:"stream_ids"`
+	Reason    string   `json:"reason"`
 }
 
 // ExplanationGate is one gate (MODEL_HEALTH, TELEMETRY_HEALTH, ROLLOUT).

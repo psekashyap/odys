@@ -332,13 +332,14 @@ class TestExplanationBundle(unittest.TestCase):
             d['explanation']['bundle']['gates'][2].update(result='NOT_APPLICABLE')
         self.assertEqual(self.mutate(no_rollout), ['SELECTED rollback a-rollback needs the ROLLOUT gate PASS'])
 
-    def test_fused_confidence_is_pinned_to_the_rule_and_the_model_health(self):
+    def test_fused_confidence_is_pinned_to_the_rule_and_the_counted_models(self):
         weight = 'explanation.bundle.confidence: model_weight must be 0 for EVIDENCE_ONLY and 0.3 for EVIDENCE_AND_MODELS'
-        basis = ('explanation.bundle.confidence: EVIDENCE_AND_MODELS exactly when model_health is CORROBORATES or '
-                 'CONTRADICTS with at least 2 agreeing healthy models in a strict majority')
+        needs = 'explanation.bundle.confidence: EVIDENCE_AND_MODELS needs at least one counted M1/M3/M4 contribution'
         part = ('explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 '
-                'contributions, one per healthy model')
+                'contributions, one per counted model')
         eonly = 'explanation.bundle.confidence: EVIDENCE_ONLY counts no M1/M3/M4 contribution'
+        status = ('explanation.bundle.model_health: status must follow the counted models (CORROBORATES above half '
+                  'ANOMALOUS, CONTRADICTS below half, ADVISORY at half or with none counted)')
 
         def fused(d, *more):
             fuse(d)
@@ -346,15 +347,88 @@ class TestExplanationBundle(unittest.TestCase):
                 f(d['explanation']['bundle'])
         self.assertEqual(self.mutate(fused), [])
         self.assertIn(weight, self.mutate(lambda d: fused(d, lambda b: b['confidence'].update(model_weight=1.0))))
-        self.assertIn(basis, self.mutate(lambda d: fused(d, lambda b: b['model_health'].update(
-            status='NO_MODEL_EVIDENCE', healthy=0, agreeing=0))))
-        self.assertIn(basis, self.mutate(lambda d: fused(d, lambda b: b['model_health'].update(healthy=4))))
+        self.assertIn(needs, self.mutate(lambda d: fused(d, lambda b: [x.update(counted=False, weight=0.0)
+                                                                        for x in b['confidence']['contributions'][1:]])))
         self.assertIn(part, self.mutate(lambda d: fused(d, lambda b: b['confidence']['contributions'][2].update(
             verdict='NOT_ANOMALOUS'))))
-        self.assertIn(part, self.mutate(lambda d: fused(d, lambda b: b['model_health'].update(healthy=3))))
+        self.assertIn(part, self.mutate(lambda d: fused(d, lambda b: b['model_health'].update(counted=3, healthy=3))))
+        self.assertIn(status, self.mutate(lambda d: fused(d, lambda b: b['model_health'].update(status='CONTRADICTS'))))
+        self.assertIn(status, self.mutate(lambda d: fused(d, lambda b: b['model_health'].update(
+            status='NO_MODEL_EVIDENCE'))))
         self.assertIn(weight, self.mutate(lambda d: d['explanation']['bundle']['confidence'].update(model_weight=0.3)))
         self.assertIn(eonly, self.mutate(lambda d: d['explanation']['bundle']['confidence']['contributions'][1].update(
             counted=True)))
+
+    def test_one_advise_model_is_counted(self):
+        """No two-model rule: one healthy ADVISE model counts on its own."""
+        def one(d):
+            fuse(d)
+            b = d['explanation']['bundle']
+            b['confidence']['contributions'] = b['confidence']['contributions'][:2]
+            b['confidence']['contributions'][1]['weight'] = 0.3
+            b['authority']['streams'] = b['authority']['streams'][:1]
+            b['model_health'].update(healthy=1, counted=1)
+        self.assertEqual(self.mutate(one), [])
+
+    def test_shadow_contributions_are_recorded_only(self):
+        msg = ('explanation.bundle.confidence: a counted M1/M3/M4 contribution needs authority ADVISE or ACT_LOW '
+               '(SHADOW is recorded only)')
+
+        def shadow_counted(d):
+            fuse(d)
+            b = d['explanation']['bundle']
+            b['confidence']['contributions'][2]['level'] = 'SHADOW'
+            b['authority']['streams'][1]['level'] = 'SHADOW'
+        self.assertIn(msg, self.mutate(shadow_counted))
+
+    def test_authority_names_every_model_contribution(self):
+        msg = ('explanation.bundle.authority: every M1/M3/M4 contribution needs its stream, model_version and level in '
+               'authority.streams')
+        self.assertIn(msg, self.mutate(lambda d: d['explanation']['bundle']['authority'].update(streams=[])))
+        self.assertIn(msg, self.mutate(lambda d: d['explanation']['bundle']['authority']['streams'][0].update(
+            level='ACT_LOW')))
+        self.assertIn('explanation.bundle.authority: duplicate stream M1',
+                      self.mutate(lambda d: d['explanation']['bundle']['authority']['streams'].append(
+                          dict(d['explanation']['bundle']['authority']['streams'][0]))))
+
+    def test_action_basis(self):
+        none_iff = 'explanation.bundle.action_basis: NONE exactly when no non-escalate action is SELECTED'
+        rules = 'explanation.bundle.action_basis: RULE_EVIDENCE needs evidence_grade STRONG or MODERATE'
+        high = ('explanation.bundle.action_basis: a model never triggers or justifies a HIGH action '
+                '(rollback, terminate_db_connections, load_shed): RULE_EVIDENCE only')
+        act = ('explanation.bundle.action_basis: MODEL_AUTHORITY needs every named stream counted at ACT_LOW scoring the '
+               'subject ANOMALOUS, and model_health CORROBORATES')
+        streams = 'explanation.bundle.action_basis: stream_ids name the ACT_LOW streams of MODEL_AUTHORITY only'
+
+        def basis(b, **kw):
+            b['action_basis'].update(kw)
+        self.assertIn(none_iff, self.mutate(lambda d: basis(d['explanation']['bundle'], basis='NONE')))
+        self.assertIn(rules, self.mutate(lambda d: d['confidence'].update(evidence_grade='WEAK')))
+        self.assertIn(high, self.mutate(lambda d: basis(d['explanation']['bundle'], basis='MODEL_AUTHORITY',
+                                                        stream_ids=['M1'])))
+        self.assertIn(streams, self.mutate(lambda d: basis(d['explanation']['bundle'], stream_ids=['M1'])))
+        # a restart justified by one ACT_LOW model alone (WEAK telemetry evidence): valid
+        self.assertEqual(self.mutate(act_low_restart), [])
+
+        def advise_only(d):
+            act_low_restart(d)
+            b = d['explanation']['bundle']
+            b['authority']['streams'][0]['level'] = 'ADVISE'
+            b['confidence']['contributions'][1]['level'] = 'ADVISE'
+        self.assertIn(act, self.mutate(advise_only))
+
+        def contradicting(d):
+            act_low_restart(d)
+            b = d['explanation']['bundle']
+            b['confidence']['contributions'][1]['verdict'] = 'NOT_ANOMALOUS'
+            b['model_health']['status'] = 'CONTRADICTS'
+            b['confidence'].update(model_part=0.0, value=0.294)
+            d['confidence']['value'] = 0.294
+        self.assertIn(act, self.mutate(contradicting))
+        # an escalation needs no basis
+        self.assertEqual(self.mutate(escalate_only), [])
+        self.assertIn(none_iff, self.mutate(lambda d: (escalate_only(d), basis(d['explanation']['bundle'],
+                                                                                basis='RULE_EVIDENCE'))))
 
     def test_rollout_pass_is_tied_to_cited_rollout_evidence(self):
         risk = 'explanation.bundle.deploy_risk: HIGH or MEDIUM needs evidence_ids, rollout_at and seconds_before_onset'
@@ -397,19 +471,89 @@ class TestExplanationBundle(unittest.TestCase):
             to='2026-11-14T10:11:45Z')), ['explanation.bundle: evaluation_window.to is not after evaluation_window.from'])
 
 
+class AuthorityFile(unittest.TestCase):
+    """MODEL-AUTHORITY.json (odys.model-authority.v1): one level per stream and model version, nothing else."""
+
+    def doc(self, *streams):
+        return {'schema': oc.AUTHORITY_SCHEMA, 'statement': 'test', 'streams': list(streams)}
+
+    def test_valid_and_projected(self):
+        d = self.doc({'stream': 'M1', 'model_version': 'v1', 'level': 'ADVISE'},
+                     {'stream': 'M3', 'model_version': 'v3', 'level': 'ACT_LOW'})
+        self.assertEqual(oc.authority_problems(d), [])
+        self.assertEqual(oc.authority_levels(d), {'M1': ('v1', 'ADVISE'), 'M3': ('v3', 'ACT_LOW')})
+
+    def test_refusals(self):
+        self.assertEqual(oc.authority_problems({'schema': 'x'}), ['MODEL-AUTHORITY: schema must be odys.model-authority.v1'])
+        self.assertIn('MODEL-AUTHORITY: streams[0].level must be one of SHADOW, ADVISE, ACT_LOW',
+                      oc.authority_problems(self.doc({'stream': 'M1', 'model_version': 'v1', 'level': 'HIGH'})))
+        self.assertIn('MODEL-AUTHORITY: streams[0].stream must be one of M1, M2, M3, M4, M5-D01, M5-D02',
+                      oc.authority_problems(self.doc({'stream': 'M9', 'model_version': 'v1', 'level': 'ADVISE'})))
+        self.assertIn('MODEL-AUTHORITY: duplicate stream M1', oc.authority_problems(self.doc(
+            {'stream': 'M1', 'model_version': 'v1', 'level': 'ADVISE'}, {'stream': 'M1', 'model_version': 'v2', 'level': 'SHADOW'})))
+        self.assertIn('MODEL-AUTHORITY: streams[0] has unknown keys: precision',
+                      oc.authority_problems(self.doc({'stream': 'M1', 'model_version': 'v1', 'level': 'ADVISE', 'precision': 0.99})))
+        with self.assertRaises(ValueError):
+            oc.authority_levels({'schema': 'x'})
+
+    def test_level_of_a_new_version_is_shadow(self):
+        levels = {'M1': ('v1', 'ACT_LOW')}
+        self.assertEqual(oc.authority_level(levels, 'M1', 'v1'), 'ACT_LOW')
+        self.assertEqual(oc.authority_level(levels, 'M1', 'v2'), 'SHADOW')
+        self.assertEqual(oc.authority_level(levels, 'M3', 'v1'), 'SHADOW')
+
+
 def fuse(d):
-    """The example decision fused: two healthy models (M1, M3) agree the subject is ANOMALOUS."""
+    """The example decision fused: two healthy ADVISE models (M1, M3) score the subject ANOMALOUS."""
     b = d['explanation']['bundle']
     c = b['confidence']
     sha = d['inputs']['score_sha256s'][0]
     c.update(basis='EVIDENCE_AND_MODELS', model_part=1.0, model_weight=0.3, evidence_only_reason=None, value=0.895,
              contributions=[dict(c['contributions'][0], weight=0.7),
                             {'source': 'M1', 'score_sha256': sha, 'verdict': 'ANOMALOUS', 'counted': True, 'weight': 0.15,
-                             'reason': 'healthy'},
+                             'reason': 'healthy', 'level': 'ADVISE', 'model_version': 'M1-EXAMPLE'},
                             {'source': 'M3', 'score_sha256': None, 'verdict': 'ANOMALOUS', 'counted': True,
-                             'weight': 0.15, 'reason': 'healthy'}])
-    b['model_health'].update(status='CORROBORATES', healthy=2, abstaining=0, agreeing=2)
+                             'weight': 0.15, 'reason': 'healthy', 'level': 'ADVISE', 'model_version': 'M3-EXAMPLE'}])
+    b['model_health'].update(status='CORROBORATES', healthy=2, abstaining=0, counted=2)
+    b['authority']['streams'] = [{'stream': 'M1', 'model_version': 'M1-EXAMPLE', 'level': 'ADVISE'},
+                                 {'stream': 'M3', 'model_version': 'M3-EXAMPLE', 'level': 'ADVISE'}]
     d['confidence']['value'] = 0.895
+
+
+def act_low_restart(d):
+    """The example decision with WEAK telemetry evidence, its restart SELECTED on one healthy ACT_LOW model (M1)."""
+    fuse(d)
+    b = d['explanation']['bundle']
+    c = b['confidence']
+    c['contributions'] = c['contributions'][:2]
+    c['contributions'][1].update(level='ACT_LOW', weight=0.3)
+    c.update(evidence_part=0.42, value=0.594)
+    d['confidence'].update(value=0.594, evidence_grade='WEAK')
+    b['authority']['streams'] = [{'stream': 'M1', 'model_version': 'M1-EXAMPLE', 'level': 'ACT_LOW'}]
+    b['model_health'].update(healthy=1, counted=1)
+    b['action_basis'] = {'basis': 'MODEL_AUTHORITY', 'stream_ids': ['M1'], 'reason': 'M1 at ACT_LOW scores svc-001 ANOMALOUS'}
+    for a in d['candidate_actions']:
+        if a['kind'] == 'restart':
+            a.update(status='SELECTED', rejection_reason=None)
+        else:
+            a.update(status='REJECTED', rejection_reason='a rollback needs rule evidence')
+    d['outcome']['selected_action_id'] = 'a-restart'
+    b['expected_effect'].update(action_id='a-restart', kind='restart')
+    b['gates'][2].update(result='NOT_APPLICABLE', evidence_ids=[], reason='no rollback proposed: no rollout evidence needed')
+
+
+def escalate_only(d):
+    """The example decision with nothing but an escalation selected."""
+    b = d['explanation']['bundle']
+    d['candidate_actions'].append({'action_id': 'a-escalate', 'kind': 'escalate', 'target': 'oncall', 'params': {},
+                                   'addresses_hypothesis_ids': [], 'blast_radius': {'services': 0, 'pods': 0},
+                                   'reversible': True, 'status': 'SELECTED', 'rejection_reason': None})
+    for a in d['candidate_actions'][:-1]:
+        a.update(status='REJECTED', rejection_reason='escalated instead')
+    d['outcome']['selected_action_id'] = 'a-escalate'
+    b['expected_effect'].update(action_id='a-escalate', kind='escalate')
+    b['gates'][2].update(result='NOT_APPLICABLE', evidence_ids=[], reason='no rollback proposed: no rollout evidence needed')
+    b['action_basis'] = {'basis': 'NONE', 'stream_ids': [], 'reason': 'an escalation needs no action basis'}
 
 
 if __name__ == '__main__':

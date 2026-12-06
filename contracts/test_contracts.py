@@ -60,6 +60,11 @@ class Parity(unittest.TestCase):
         kinds = oc.load_schema('odys.decision.v2')['properties']['candidate_actions']['items']['properties']['kind']['enum']
         self.assertEqual(tuple(kinds), oc.CONNECTOR_ACTIONS)
 
+    def test_high_floor_equals_the_connector_approval_floor(self):
+        """The actions a model never justifies are exactly the policy's always-HIGH actions."""
+        from v2.connector import policy as pol
+        self.assertEqual(tuple(pol.APPROVAL_FLOOR), oc.HIGH_FLOOR_ACTIONS)
+
     def test_decision_modes_never_include_auto_recover(self):
         from v2.connector import schemas as conn
         modes = oc.load_schema('odys.decision.v2')['properties']['mode']['enum']

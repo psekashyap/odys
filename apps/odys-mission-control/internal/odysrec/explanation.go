@@ -15,7 +15,7 @@ const fusedModelWeight = 0.3
 
 // bundleRules is contracts/odys_contracts.py _bundle_rules: the cross-field
 // rules of explanation.bundle (optional): evidence links, the confidence rule
-// (weight, basis tied to model health, model part from the counted models),
+// and the action basis under earned model authority (authorityRules),
 // the scores it names, one record per gate, ROLLOUT PASS tied to cited
 // rollout evidence, the expected effect of the SELECTED action, bundle times
 // within the cutoff, and no SELECTED remediation past a failed gate. Messages
@@ -54,7 +54,7 @@ func bundleRules(d *Decision) []string {
 		p = append(p, "explanation.bundle.confidence: EVIDENCE_AND_MODELS needs model_part, no evidence_only_reason and "+
 			"value = (1 - model_weight) x evidence_part + model_weight x model_part")
 	}
-	p = append(p, fusedRules(b)...)
+	p = append(p, authorityRules(d, b)...)
 	used := set(d.Inputs.ScoreSHA256s)
 	for _, x := range c.Contributions {
 		if x.ScoreSHA256 != nil && !used[*x.ScoreSHA256] {
@@ -93,9 +93,18 @@ func bundleRules(d *Decision) []string {
 	return p
 }
 
-// fusedRules pin the confidence rule: the model weight by basis, the basis to
-// the model health, and the model part to the counted M1/M3/M4 models.
-func fusedRules(b *providers.ExplanationBundle) []string {
+// highFloorActions is odys_contracts.HIGH_FLOOR_ACTIONS: the actions a model
+// never triggers or justifies (the policy's always-HIGH actions).
+var highFloorActions = []string{"rollback", "terminate_db_connections", "load_shed"}
+
+// authorityRules is odys_contracts._authority_rules: the fused confidence and
+// the action basis under earned model authority. A model counts only at
+// ADVISE or ACT_LOW (SHADOW is recorded only), the model part is the
+// ANOMALOUS share of the counted models, the model-health status follows
+// them, every model contribution names its level in bundle.authority, and an
+// automatic action rests on rule evidence or, for a LOW action only, on
+// counted ACT_LOW streams scoring the subject ANOMALOUS.
+func authorityRules(d *Decision, b *providers.ExplanationBundle) []string {
 	var p []string
 	c, mh := b.Confidence, b.ModelHealth
 	fused := c.Basis == "EVIDENCE_AND_MODELS"
@@ -106,30 +115,122 @@ func fusedRules(b *providers.ExplanationBundle) []string {
 	if math.Abs(c.ModelWeight-want) > 1e-9 {
 		p = append(p, "explanation.bundle.confidence: model_weight must be 0 for EVIDENCE_ONLY and 0.3 for EVIDENCE_AND_MODELS")
 	}
-	drive := (mh.Status == "CORROBORATES" || mh.Status == "CONTRADICTS") && mh.Agreeing >= 2 && 2*mh.Agreeing > mh.Healthy
-	if fused != drive {
-		p = append(p, "explanation.bundle.confidence: EVIDENCE_AND_MODELS exactly when model_health is CORROBORATES or "+
-			"CONTRADICTS with at least 2 agreeing healthy models in a strict majority")
-	}
-	rows, anomalous := 0, 0
+	var models, rows []providers.ExplanationContribution
 	for _, x := range c.Contributions {
-		if (x.Source == "M1" || x.Source == "M3" || x.Source == "M4") && x.Counted {
-			rows++
-			if x.Verdict != nil && *x.Verdict == "ANOMALOUS" {
-				anomalous++
+		if x.Source == "M1" || x.Source == "M3" || x.Source == "M4" {
+			models = append(models, x)
+			if x.Counted {
+				rows = append(rows, x)
 			}
 		}
 	}
-	if fused && c.ModelPart != nil && (rows == 0 || rows != mh.Healthy ||
-		math.Abs(*c.ModelPart-float64(anomalous)/float64(rows)) > 1e-6) {
-		p = append(p, "explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 "+
-			"contributions, one per healthy model")
+	anomalous, actLow, shadowCounted := 0, map[string]bool{}, false
+	for _, x := range rows {
+		lv := str(x.Level)
+		if lv != "ADVISE" && lv != "ACT_LOW" {
+			shadowCounted = true
+		}
+		if x.Verdict != nil && *x.Verdict == "ANOMALOUS" {
+			anomalous++
+			if lv == "ACT_LOW" {
+				actLow[x.Source] = true
+			}
+		}
 	}
-	if !fused && rows > 0 {
+	if shadowCounted {
+		p = append(p, "explanation.bundle.confidence: a counted M1/M3/M4 contribution needs authority ADVISE or ACT_LOW "+
+			"(SHADOW is recorded only)")
+	}
+	if fused && len(rows) == 0 {
+		p = append(p, "explanation.bundle.confidence: EVIDENCE_AND_MODELS needs at least one counted M1/M3/M4 contribution")
+	}
+	share := 0.0
+	if len(rows) > 0 {
+		share = float64(anomalous) / float64(len(rows))
+	}
+	if fused && len(rows) > 0 && c.ModelPart != nil && (len(rows) != mh.Counted || math.Abs(*c.ModelPart-share) > 1e-6) {
+		p = append(p, "explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 "+
+			"contributions, one per counted model")
+	}
+	if !fused && len(rows) > 0 {
 		p = append(p, "explanation.bundle.confidence: EVIDENCE_ONLY counts no M1/M3/M4 contribution")
+	}
+	var statusOK bool
+	switch {
+	case len(rows) == 0:
+		statusOK = mh.Status == "ADVISORY" || mh.Status == "NO_MODEL_EVIDENCE"
+	case 2*anomalous > len(rows):
+		statusOK = mh.Status == "CORROBORATES"
+	case 2*anomalous < len(rows):
+		statusOK = mh.Status == "CONTRADICTS"
+	default:
+		statusOK = mh.Status == "ADVISORY"
+	}
+	if !statusOK || mh.Counted > mh.Healthy {
+		p = append(p, "explanation.bundle.model_health: status must follow the counted models (CORROBORATES above half "+
+			"ANOMALOUS, CONTRADICTS below half, ADVISORY at half or with none counted)")
+	}
+	named := map[string]bool{}
+	var streams []string
+	for _, s := range b.Authority.Streams {
+		named[s.Stream+"\x00"+s.ModelVersion+"\x00"+s.Level] = true
+		streams = append(streams, s.Stream)
+	}
+	for _, x := range models {
+		if !named[x.Source+"\x00"+str(x.ModelVersion)+"\x00"+str(x.Level)] {
+			p = append(p, "explanation.bundle.authority: every M1/M3/M4 contribution needs its stream, model_version and "+
+				"level in authority.streams")
+			break
+		}
+	}
+	for _, s := range dupes(streams) {
+		p = append(p, "explanation.bundle.authority: duplicate stream "+s)
+	}
+	ab := b.ActionBasis
+	acting, high := false, false
+	for _, a := range d.CandidateActions {
+		if a.Status == "SELECTED" && a.Kind != "escalate" {
+			acting = true
+			for _, h := range highFloorActions {
+				if a.Kind == h {
+					high = true
+				}
+			}
+		}
+	}
+	if (ab.Basis == "NONE") != !acting {
+		p = append(p, "explanation.bundle.action_basis: NONE exactly when no non-escalate action is SELECTED")
+	}
+	if ab.Basis == "RULE_EVIDENCE" && d.Confidence.EvidenceGrade != "STRONG" && d.Confidence.EvidenceGrade != "MODERATE" {
+		p = append(p, "explanation.bundle.action_basis: RULE_EVIDENCE needs evidence_grade STRONG or MODERATE")
+	}
+	if ab.Basis != "RULE_EVIDENCE" && high {
+		p = append(p, "explanation.bundle.action_basis: a model never triggers or justifies a HIGH action ("+
+			strings.Join(highFloorActions, ", ")+"): RULE_EVIDENCE only")
+	}
+	if (len(ab.StreamIDs) > 0) != (ab.Basis == "MODEL_AUTHORITY") {
+		p = append(p, "explanation.bundle.action_basis: stream_ids name the ACT_LOW streams of MODEL_AUTHORITY only")
+	}
+	if ab.Basis == "MODEL_AUTHORITY" {
+		ok := len(ab.StreamIDs) > 0 && mh.Status == "CORROBORATES"
+		for _, s := range ab.StreamIDs {
+			ok = ok && actLow[s]
+		}
+		if !ok {
+			p = append(p, "explanation.bundle.action_basis: MODEL_AUTHORITY needs every named stream counted at ACT_LOW "+
+				"scoring the subject ANOMALOUS, and model_health CORROBORATES")
+		}
 	}
 
 	return p
+}
+
+func str(s *string) string {
+	if s == nil {
+		return ""
+	}
+
+	return *s
 }
 
 // rolloutRules tie deploy risk HIGH/MEDIUM and ROLLOUT PASS to cited rollout

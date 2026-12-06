@@ -236,7 +236,7 @@
  },
  "schema": "odys.decision.v2",
  "seal": {
-  "content_sha256": "2d80d7198f3ce44f8c3bdba4241515bb35251b60d092204a7908dd59e5962368",
+  "content_sha256": "741cf3a130f59fd28d65d5df270993d8d84e5584111b82d1af3a04c8e71e59f7",
   "method": "sha256-canonical-json-without-seal"
  },
  "sequence": {
@@ -266,7 +266,7 @@
   "final": false,
   "final_reason": null,
   "index": 1,
-  "previous_decision_sha256": "d9ed213b931d85daff5caa86d538d4e1c2a737515bd256cd3754d005667c9400",
+  "previous_decision_sha256": "8cf5eed7a81cad6700139ea07519ffbdd253d73719bd07c9040b8ae9c614b82a",
   "trigger": "SCHEDULED_REASSESSMENT"
  }
 }

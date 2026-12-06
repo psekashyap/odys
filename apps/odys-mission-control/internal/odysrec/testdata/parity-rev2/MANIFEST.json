@@ -432,18 +432,18 @@
    "kind": "problems",
    "name": "d1-bundle-fused-no-models",
    "problems": [
-    "explanation.bundle.confidence: EVIDENCE_AND_MODELS exactly when model_health is CORROBORATES or CONTRADICTS with at least 2 agreeing healthy models in a strict majority",
-    "explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 contributions, one per healthy model"
+    "explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 contributions, one per counted model",
+    "explanation.bundle.model_health: status must follow the counted models (CORROBORATES above half ANOMALOUS, CONTRADICTS below half, ADVISORY at half or with none counted)"
    ],
    "schema_valid": true
   },
   {
-   "file": "d1-bundle-fused-split.json",
+   "file": "d1-bundle-fused-none-counted.json",
    "kind": "problems",
-   "name": "d1-bundle-fused-split",
+   "name": "d1-bundle-fused-none-counted",
    "problems": [
-    "explanation.bundle.confidence: EVIDENCE_AND_MODELS exactly when model_health is CORROBORATES or CONTRADICTS with at least 2 agreeing healthy models in a strict majority",
-    "explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 contributions, one per healthy model"
+    "explanation.bundle.confidence: EVIDENCE_AND_MODELS needs at least one counted M1/M3/M4 contribution",
+    "explanation.bundle.model_health: status must follow the counted models (CORROBORATES above half ANOMALOUS, CONTRADICTS below half, ADVISORY at half or with none counted)"
    ],
    "schema_valid": true
   },
@@ -452,7 +452,51 @@
    "kind": "problems",
    "name": "d1-bundle-fused-model-part",
    "problems": [
-    "explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 contributions, one per healthy model"
+    "explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 contributions, one per counted model",
+    "explanation.bundle.model_health: status must follow the counted models (CORROBORATES above half ANOMALOUS, CONTRADICTS below half, ADVISORY at half or with none counted)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-fused-status-contradicts.json",
+   "kind": "problems",
+   "name": "d1-bundle-fused-status-contradicts",
+   "problems": [
+    "explanation.bundle.model_health: status must follow the counted models (CORROBORATES above half ANOMALOUS, CONTRADICTS below half, ADVISORY at half or with none counted)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-fused-one-advise-model.json",
+   "kind": "problems",
+   "name": "d1-bundle-fused-one-advise-model",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-shadow-counted.json",
+   "kind": "problems",
+   "name": "d1-bundle-shadow-counted",
+   "problems": [
+    "explanation.bundle.confidence: a counted M1/M3/M4 contribution needs authority ADVISE or ACT_LOW (SHADOW is recorded only)"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-authority-missing-stream.json",
+   "kind": "problems",
+   "name": "d1-bundle-authority-missing-stream",
+   "problems": [
+    "explanation.bundle.authority: every M1/M3/M4 contribution needs its stream, model_version and level in authority.streams"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-bundle-authority-duplicate.json",
+   "kind": "problems",
+   "name": "d1-bundle-authority-duplicate",
+   "problems": [
+    "explanation.bundle.authority: duplicate stream M1"
    ],
    "schema_valid": true
   },
@@ -470,7 +514,62 @@
    "kind": "problems",
    "name": "d1-bundle-evidence-only-counted",
    "problems": [
-    "explanation.bundle.confidence: EVIDENCE_ONLY counts no M1/M3/M4 contribution"
+    "explanation.bundle.confidence: EVIDENCE_ONLY counts no M1/M3/M4 contribution",
+    "explanation.bundle.model_health: status must follow the counted models (CORROBORATES above half ANOMALOUS, CONTRADICTS below half, ADVISORY at half or with none counted)",
+    "explanation.bundle.authority: every M1/M3/M4 contribution needs its stream, model_version and level in authority.streams"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-basis-none-with-action.json",
+   "kind": "problems",
+   "name": "d1-basis-none-with-action",
+   "problems": [
+    "explanation.bundle.action_basis: NONE exactly when no non-escalate action is SELECTED",
+    "explanation.bundle.action_basis: a model never triggers or justifies a HIGH action (rollback, terminate_db_connections, load_shed): RULE_EVIDENCE only"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-basis-rules-weak-grade.json",
+   "kind": "problems",
+   "name": "d1-basis-rules-weak-grade",
+   "problems": [
+    "explanation.bundle.action_basis: RULE_EVIDENCE needs evidence_grade STRONG or MODERATE"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-basis-model-for-rollback.json",
+   "kind": "problems",
+   "name": "d1-basis-model-for-rollback",
+   "problems": [
+    "explanation.bundle.action_basis: a model never triggers or justifies a HIGH action (rollback, terminate_db_connections, load_shed): RULE_EVIDENCE only"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-basis-streams-without-model.json",
+   "kind": "problems",
+   "name": "d1-basis-streams-without-model",
+   "problems": [
+    "explanation.bundle.action_basis: stream_ids name the ACT_LOW streams of MODEL_AUTHORITY only"
+   ],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-basis-act-low-restart.json",
+   "kind": "problems",
+   "name": "d1-basis-act-low-restart",
+   "problems": [],
+   "schema_valid": true
+  },
+  {
+   "file": "d1-basis-advise-restart.json",
+   "kind": "problems",
+   "name": "d1-basis-advise-restart",
+   "problems": [
+    "explanation.bundle.action_basis: MODEL_AUTHORITY needs every named stream counted at ACT_LOW scoring the subject ANOMALOUS, and model_health CORROBORATES"
    ],
    "schema_valid": true
   },
@@ -572,9 +671,10 @@
    "kind": "problems",
    "name": "d1-bundle-unused-score",
    "problems": [
-    "explanation.bundle.confidence: a contribution names a score the decision did not use"
+    "/explanation/bundle/confidence/contributions/1: missing required 'level'",
+    "/explanation/bundle/confidence/contributions/1: missing required 'model_version'"
    ],
-   "schema_valid": true
+   "schema_valid": false
   },
   {
    "file": "d1-bundle-duplicate-gate.json",
