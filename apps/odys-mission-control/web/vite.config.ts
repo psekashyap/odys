@@ -51,5 +51,6 @@ export default defineConfig({
   },
   // assetsInlineLimit 0: never inline assets as data: URIs (the CSP allows font-src 'self' only)
   build: { outDir: 'dist', sourcemap: false, target: 'es2022', chunkSizeWarningLimit: 600, assetsInlineLimit: 0 },
-  test: { environment: 'jsdom', include: ['src/**/*.test.{ts,tsx}'], setupFiles: ['src/test/setup.ts'], css: false },
+  // the test files run in parallel, one forked worker per CPU less one (vitest's forks pool), each file isolated
+  test: { environment: 'jsdom', include: ['src/**/*.test.{ts,tsx}'], setupFiles: ['src/test/setup.ts'], css: false, pool: 'forks', fileParallelism: true },
 })
