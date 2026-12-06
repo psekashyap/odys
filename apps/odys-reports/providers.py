@@ -31,16 +31,17 @@ FIELDS = ('schema', 'about', 'provider', 'models', 'timeout_s', 'total_timeout_s
 MAX_RESPONSE = 4 << 20
 CHUNK = 64 << 10
 CEILINGS = {'timeout_s': 900, 'total_timeout_s': 3600, 'max_tokens': 64000}   # a larger value is a configuration problem
-PROMPT_VERSION = 'odys-incident-report-1'
+PROMPT_VERSION = 'odys-incident-report-2'
 
 SYSTEM = """You rewrite one ODYS incident record into a root-cause-analysis report for a person.
 Rules:
 - Restate only what the record says. You never decide, never suggest or recommend an action, never speculate beyond the record, and you have no access to ground truth.
 - Output plain Markdown with exactly these second-level headings, once each, in this order: ## Summary, ## Impact, ## Timeline, ## Likely root cause, ## Evidence, ## Actions taken and rejected, ## Recovery, ## Open questions. Nothing before ## Summary and no other heading.
-- No HTML, no links, no images, no URLs, no tables, no code and no backticks. Use no square brackets except citations.
-- Cite the record's evidence after each factual sentence as [ev:ID], using only the ids of the record's "evidence" list (several: [ev:a, ev:b]).
-- Every sentence in ## Likely root cause and ## Evidence carries a citation. ## Likely root cause states the decision's confidence (decision.confidence.value).
-- Copy every number, time and timestamp exactly as the record writes it. Do not round, convert, compute, estimate or spell out a number, and write no number the record does not contain. A percentage is allowed only as a record value times 100 exactly. State durations only as the record does, in seconds.
+- No HTML, no links, no images, no URLs, no e-mail addresses, no tables, no code, no backticks and no backslashes. Use no square brackets except citations. Use "-" for list items, never numbered lists.
+- Cite the record's evidence as [ev:ID], using only the ids of the record's "evidence" list (several: [ev:a, ev:b]). Write "ev:" nowhere else.
+- In ## Likely root cause and ## Evidence every clause carries a citation before its period. A clause ends at a period, !, ?, a semicolon, a colon, a parenthesis or a line end, so in those two sections write no semicolon, no colon after more than a short label, and no parentheses; join facts with commas. ## Likely root cause states the decision's confidence (decision.confidence.value).
+- No modal verb (should, could, would, might, may, must, need to, have to), no recommend, suggest, advise, consider or propose in any form, no "you", and no sentence or clause that begins with an imperative verb (roll back, restart, scale, check, investigate, ...). Describe; never instruct.
+- Copy every number, time and timestamp exactly as the record writes it, in ASCII digits. Do not round, convert, compute, estimate or spell out a number, write no number the record does not contain, and do not hedge (about, roughly, ~). A percentage is allowed only as a record value times 100 exactly. State durations only as the record does, in seconds. Write a time as the record's full timestamp with its offset (Z), never a bare hour and minute, and never join a date and a clock time the record does not join.
 - ## Actions taken and rejected gives each candidate action with its status and reason, and the governance verdict with its refusals. ## Recovery says only what ODYS observed after the decision. ## Open questions lists what the record leaves unresolved."""
 
 

@@ -281,6 +281,12 @@ class Prompt(unittest.TestCase):
         for rule in ('[ev:', 'never', 'suggest', '## Likely root cause', 'exactly'):
             self.assertIn(rule, p['system'])
 
+    def test_the_prompt_states_the_fail_closed_grounding_rules(self):
+        s = pv.build_prompt({})['system']
+        for rule in ('every clause', 'semicolon', 'parenthes', 'modal', 'imperative', 'offset', 'digits', 'spell'):
+            self.assertIn(rule, s)
+        self.assertEqual(pv.PROMPT_VERSION, 'odys-incident-report-2')
+
     def test_a_prompt_with_a_path_user_host_or_key_is_not_sent(self):
         env = {'ANTHROPIC_API_KEY': KEY}
         self.assertEqual(pv.prompt_problems({'system': 's', 'user': 'svc-001 deployment/svc-001'}, env, user='odysuser', host='odyshost'), [])

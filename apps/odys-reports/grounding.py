@@ -1,42 +1,58 @@
 """The grounding check of an LLM-written incident report (stdlib). The LLM text is untrusted: it is shown only when check()
-returns no problem; otherwise the deterministic template report is shown and the problems are recorded.
+returns no problem; otherwise the deterministic template report is shown and the problems are recorded. The check fails
+closed: whatever it cannot prove is in the bundle is refused, and the template is the safe default.
 
 `bundle` is the report input (report_input.build_bundle): the only facts the text may state.
 
 Rules
+  characters  ASCII, the typographic marks TYPOGRAPHY and the non-ASCII characters the bundle's strings use; no control
+              or invisible character; no numeral other than the ASCII digits (no superscript, fraction, roman, circled,
+              fullwidth or other-script digit).
   structure   the text starts with `## Summary`; it holds exactly the sections SECTIONS, once each, in that order, each
               non-empty; no other heading; at most MAX_CHARS characters.
-  markup      no HTML (a tag or an entity), no Markdown link or image, no URL or scheme, no backtick: the UI renders text.
+  markup      no HTML or entity (no '<', no '&' before a letter, digit or '#'), no backslash, no backtick, no Markdown
+              link, image or reference definition (`](`, `![`, `]:`), no URL, scheme (`word:` followed by text),
+              `//`, `www.` or e-mail address: the UI renders text and the .md file opens in Markdown viewers.
   citations   a citation is `[ev:<id>]` (several may share brackets: `[ev:a, ev:b]`); every cited id is an id of
-              bundle['evidence']; any other bracketed text is refused.
-  sentences   every sentence of `Likely root cause` and `Evidence` carries at least one citation (a sentence ends at
-              . ! or ? followed by white space, or at a line end; a list item is a line).
+              bundle['evidence']; any other bracket, and any `ev:` outside a valid citation, is refused.
+  clauses     in `Likely root cause` and `Evidence` every clause carries a citation. A clause ends at a line end and at
+              . ! ? ... ; : ( ) (a '.' or ':' between two digits, and a '.' inside a word the bundle writes, do not end
+              one; a leading label of one to three capitalised words or bundle words before ':' belongs to its clause).
   confidence  `Likely root cause` states the decision's confidence (decision.confidence.value), as the number or as
               that number times 100 with %.
-  suggestions no suggested action (should, ought to, suggest, advise, consider, next step, we/I recommend): the text
-              restates what ODYS knows; it never decides or suggests.
-  numbers     every number in the text appears in the bundle, compared after the normalisation below, exactly (no
-              tolerance, no rounding):
-                - citations and their ids are removed first; a digit run glued to a preceding letter, digit, '_', '.'
-                  or '<letter|digit|_>-' is part of a name (svc-001, M1, p99, d001, ev-2) and is not a number;
-                - timestamps (YYYY-MM-DDTHH:MM:SS[.f]Z) compare as instants with the bundle's timestamps (".000" and no
-                  fraction are the same instant); clock times (HH:MM:SS[.f][Z]) with the clock part of a bundle
-                  timestamp or a clock time written in a bundle string; dates (YYYY-MM-DD) with their dates;
-                - a number is an int or a decimal, optionally negative (a '-' after white space or at the start);
-                  values compare as decimals (0.80 = 0.8; 0.73 != 0.733);
-                - a percentage (N% or N percent) is allowed when N or N/100 is in the bundle;
-                - a duration (N ms|s|sec|secs|second(s)|min|mins|minute(s)|h|hr|hrs|hour(s)) is converted to seconds and
-                  allowed when that number of seconds (or N itself, for seconds) is in the bundle;
-                - the spelled-out numbers two..twenty, hundred, thousand and million count as numbers;
-                - a hedge before a number (approximately, roughly, about, around, nearly, almost, circa, ~, ≈) is refused.
+  suggestions no modal verb (should, shall, could, would, might, may, must, ought, need(s) to, have/has to, had better,
+              want(s) to), no recommend/suggest/advise/consider/propose/urge/encourage in any inflection, no 'next step',
+              'to prevent', 'going forward', 'you', 'please', 'let us', and no clause that begins with an imperative verb
+              (IMPERATIVES). ODYS's own wording, a clause of two words and twelve characters or more copied from a bundle
+              string, is not looked at for these.
+  times       a timestamp (date, clock and offset: Z, UTC, GMT or +HH:MM) is compared as one instant with the bundle's;
+              one without an offset is refused. A bare clock time HH:MM:SS[.f][Z] is allowed when it is the clock of a
+              bundle instant or a clock the bundle writes; with any other offset, or without seconds (HH:MM, unless the
+              bundle writes it), it is refused; a date and a clock on one line must make a bundle instant. Dates
+              (YYYY-MM-DD) compare with the bundle's dates. 'am', 'pm', 'noon', 'midnight', "o'clock" and a month name
+              beside a number are refused.
+  numbers     every numeric token appears in the bundle, compared exactly (no tolerance, no rounding):
+                - a plain number (an int or a decimal, optionally negative; a Unicode minus or dash counts as '-')
+                  compares as a decimal (0.80 = 0.8; 0.73 != 0.733); with % or 'percent' when N or N/100 is in the bundle;
+                - a duration (ms, s, min, h, d, day, week, month = 30 days, year = 365 days, in words or glued) is
+                  converted to seconds and that value must be in the bundle; a magnitude (k, M, G, B, thousand, million,
+                  billion, dozen, ...) multiplies the number;
+                - any other token with a digit (svc-001, p99, top-500, x4000, 15k, 3e5, .97, 1st, v1.2, 7,000) must be a
+                  token the bundle writes, character for character;
+                - a spelled-out number (zero..nineteen, twenty..ninety and their compounds, hundred, thousand,
+                  million, billion, trillion, dozen, half, quarter, once, twice, thrice, double(d), triple(d), the
+                  ordinals) is read as its value and must be in the bundle; 'hundreds', 'thousands', 'dozens', ...
+                  and a hedge (approximately, roughly, about, around, nearly, almost, circa, some, ~, ...) before a
+                  number are refused; a roman numeral is a token the bundle must write.
               The allowed set is every numeric value of the bundle (booleans excluded) plus every number, percentage
-              (N and N/100), duration (N and its seconds), timestamp and clock time written inside the bundle's strings,
-              found with the same rules.
+              (N and N/100), duration (N and its seconds), spelled-out number, timestamp, clock time and date written
+              inside the bundle's strings, found with the same rules.
 """
 import collections
 import datetime
 import decimal
 import re
+import unicodedata
 
 SECTIONS = ('Summary', 'Impact', 'Timeline', 'Likely root cause', 'Evidence', 'Actions taken and rejected', 'Recovery',
             'Open questions')
@@ -46,64 +62,360 @@ MAX_CHARS = 20000
 ID = r'[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}'
 CITATION = re.compile(r'\[ev:%s(?:\s*,\s*ev:%s)*\]' % (ID, ID))
 CITED_ID = re.compile(r'ev:(%s)' % ID)
-TIMESTAMP = re.compile(r'(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?Z')
-CLOCK = re.compile(r'(?<![0-9:])(\d{2}):(\d{2}):(\d{2})(\.\d+)?Z?(?![0-9:])')
-DATE = re.compile(r'(?<![0-9-])(\d{4})-(\d{2})-(\d{2})(?![0-9])')
-UNITS = {'%': 'pct', 'percent': 'pct', 'ms': 0.001, 'millisecond': 0.001, 'milliseconds': 0.001, 's': 1, 'sec': 1, 'secs': 1,
-         'second': 1, 'seconds': 1, 'min': 60, 'mins': 60, 'minute': 60, 'minutes': 60, 'h': 3600, 'hr': 3600, 'hrs': 3600,
-         'hour': 3600, 'hours': 3600}
-NUMBER = re.compile(r'(?<![A-Za-z0-9_.])(?<![A-Za-z0-9_]-)(-?\d+(?:\.\d+)?)(?:\s?(%|percent\b|milliseconds?\b|ms\b|seconds?\b|'
-                    r'secs?\b|s\b|minutes?\b|mins?\b|min\b|hours?\b|hrs?\b|hr\b|h\b))?')
-WORDS = {'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8, 'nine': 9, 'ten': 10, 'eleven': 11,
-         'twelve': 12, 'thirteen': 13, 'fourteen': 14, 'fifteen': 15, 'sixteen': 16, 'seventeen': 17, 'eighteen': 18,
-         'nineteen': 19, 'twenty': 20, 'hundred': 100, 'thousand': 1000, 'million': 1000000}
-WORD = re.compile(r'\b(%s)\b' % '|'.join(WORDS), re.I)
-HEDGE = re.compile(r'(\b(approximately|roughly|about|around|nearly|almost|circa)\s+-?\d|[~≈]\s*-?\d)', re.I)
-SUGGESTION = re.compile(r'\b(should|ought to|suggest\w*|advis\w*|consider\w*|next steps?|we recommend|i recommend)\b', re.I)
-HTML = re.compile(r'<\s*/?\s*[A-Za-z!?]|&[A-Za-z]+;|&#\d+;')
-LINK = re.compile(r'\]\s*\(|!\[')
-URL = re.compile(r'(https?://|www\.|\b(javascript|data|file|ftp|mailto|vbscript):)', re.I)
-HEADING = re.compile(r'^\s{0,3}#{1,6}\s*(.*?)\s*#*\s*$')
-SENTENCE_END = re.compile(r'(?<=[.!?])\s+')
+CITE = '\ue000'      # a checked citation, in the text the clause and number rules read
+KEEP = '\ue001'      # a '.' or ':' inside a word the bundle writes, which ends no clause
+QUOTE = ' Q\ue002 '  # ODYS's own wording, in the text the suggestion rules read
 
-Allowed = collections.namedtuple('Allowed', 'numbers instants clocks dates ids')
+DASH_CHARS = '\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d'
+TYPOGRAPHY = set('\u2018\u2019\u201c\u201d\u2026\u00b7\u2022\u00d7\u2039\u203a\u00a0' + DASH_CHARS)
+DASHES = dict.fromkeys(map(ord, DASH_CHARS), '-')
+DASHES[0xa0] = ' '
+
+TIMESTAMP = re.compile(r'(?<![\w.])(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?'
+                       r'(?:\s?(Z|UTC|GMT)\b|([+-])(\d{2}):?(\d{2})\b|(Z))?')
+CLOCK = re.compile(r'(?<![\w.:])(\d{1,2}):(\d{2})(?::(\d{2})(\.\d+)?)?(?:\s?(Z|UTC|GMT)\b|([+-])(\d{2}):?(\d{2})\b|(Z))?(?![\d:])')
+DATE = re.compile(r'(?<![\w.-])(\d{4})-(\d{2})-(\d{2})(?![\w-])')
+
+UNITS = {'ms': '0.001', 'msec': '0.001', 'millisecond': '0.001', 'milliseconds': '0.001', 's': '1', 'sec': '1', 'secs': '1',
+         'second': '1', 'seconds': '1', 'm': '60', 'min': '60', 'mins': '60', 'minute': '60', 'minutes': '60', 'h': '3600',
+         'hr': '3600', 'hrs': '3600', 'hour': '3600', 'hours': '3600', 'd': '86400', 'day': '86400', 'days': '86400',
+         'w': '604800', 'wk': '604800', 'wks': '604800', 'week': '604800', 'weeks': '604800', 'month': '2592000',
+         'months': '2592000', 'mo': '2592000', 'y': '31536000', 'yr': '31536000', 'yrs': '31536000', 'year': '31536000',
+         'years': '31536000'}
+GLUED_UNITS = ('ms', 's', 'sec', 'secs', 'min', 'mins', 'h', 'hr', 'hrs', 'd', 'w', 'wk', 'y', 'yr')
+MAGNITUDES = {'k': '1000', 'K': '1000', 'thousand': '1000', 'M': '1000000', 'mn': '1000000', 'million': '1000000',
+              'G': '1000000000', 'B': '1000000000', 'bn': '1000000000', 'billion': '1000000000', 'trillion': '1000000000000',
+              'hundred': '100', 'dozen': '12'}
+PERCENT = ('%', 'percent', 'per cent', 'pct')
+
+CARDINALS = dict(zip('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen '
+                     'seventeen eighteen nineteen'.split(), range(20)))
+CARDINALS.update(zip('twenty thirty forty fourty fifty sixty seventy eighty ninety'.split(), (20, 30, 40, 40, 50, 60, 70, 80, 90)))
+SCALES = {'hundred': 100, 'thousand': 1000, 'million': 10 ** 6, 'billion': 10 ** 9, 'trillion': 10 ** 12}
+ORDINALS = dict(zip('first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth '
+                    'fifteenth sixteenth seventeenth eighteenth nineteenth twentieth thirtieth fortieth fiftieth sixtieth '
+                    'seventieth eightieth ninetieth hundredth thousandth millionth'.split(),
+                    list(range(1, 21)) + [30, 40, 50, 60, 70, 80, 90, 100, 1000, 10 ** 6]))
+OTHER_WORDS = {'dozen': 12, 'half': decimal.Decimal('0.5'), 'quarter': decimal.Decimal('0.25'), 'once': 1, 'twice': 2,
+               'thrice': 3, 'double': 2, 'doubled': 2, 'doubles': 2, 'doubling': 2, 'triple': 3, 'tripled': 3, 'triples': 3,
+               'tripling': 3, 'quadruple': 4, 'quadrupled': 4, 'tenfold': 10, 'twofold': 2, 'threefold': 3, 'couple': 2}
+VAGUE = re.compile(r'\b(hundreds|thousands|millions|billions|trillions|dozens|tens)\b|\b(few|several|many|multiple|'
+                   r'numerous|some)\s+(ms|milliseconds?|seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b', re.I)
+NUMWORDS = sorted(set(CARDINALS) | set(SCALES) | set(ORDINALS) | set(OTHER_WORDS), key=len, reverse=True)
+HEDGE = re.compile(r'(?:\b(?:approximately|approx|roughly|about|around|nearly|almost|circa|some|close\s+to|upwards\s+of|'
+                   r'or\s+so)\s+(?:-?\.?\d|(?:%s)\b))|[~\u2248\u00b1\u223c]' % '|'.join(NUMWORDS), re.I)
+TIME_WORDS = re.compile(r"(?:\d\s*(?:am|pm|a\.m\.|p\.m\.)(?![A-Za-z]))|\b(?:noon|midnight|o'clock|o\u2019clock)\b", re.I)
+MONTHS = r'(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|' \
+         r'nov(?:ember)?|dec(?:ember)?)'
+MONTH_DATE = re.compile(r'\b%s\.?\s+\d|\d(?:st|nd|rd|th)?\s+(?:of\s+)?%s\b' % (MONTHS, MONTHS), re.I)
+ROMAN = re.compile(r'(?<![\w-])(?=[IVXLCDM]{2,}\b)M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})(?![\w-])')
+
+MODAL = re.compile(r"\b(should|shall|could|would|might|may|must|ought|need(?:s|ed)?\s+to|needs|have\s+to|has\s+to|had\s+better|"
+                   r"want(?:s|ed)?\s+to|it\s+is\s+(?:wise|advisable|best|important|essential|necessary|critical)\s+to)\b", re.I)
+SUGGESTION = re.compile(r"\b(recommend(?:s|ed|ing|ation|ations)?|suggest(?:s|ed|ing|ion|ions)?|advis(?:e|es|ed|ing|able)|"
+                        r"consider(?:s|ed|ing)?|propos(?:e|es|ed|ing|al|als)|urg(?:e|es|ed|ing)|encourag(?:e|es|ed|ing)|"
+                        r"next\s+steps?|action\s+items?|to\s+prevent|going\s+forward|in\s+(?:the\s+)?future|you|your|yours|"
+                        r"let'?s|let\s+us|please|wise|best\s+practices?)\b", re.I)
+IMPERATIVES = frozenset((
+    'roll', 'rollback', 'revert', 'undo', 'restart', 'reboot', 'redeploy', 'deploy', 'scale', 'increase', 'decrease', 'reduce',
+    'raise', 'lower', 'add', 'remove', 'delete', 'drop', 'kill', 'terminate', 'stop', 'start', 'pause', 'resume', 'drain', 'cordon',
+    'uncordon', 'evict', 'page', 'notify', 'escalate', 'contact', 'email', 'create', 'check', 'inspect', 'investigate', 'examine',
+    'review', 'audit', 'monitor', 'watch', 'verify', 'validate', 'confirm', 'ensure', 'make', 'keep', 'set', 'change', 'update',
+    'upgrade', 'downgrade', 'patch', 'fix', 'repair', 'restore', 'recover', 'replace', 'rotate', 'configure', 'reconfigure', 'tune',
+    'adjust', 'enable', 'disable', 'run', 'rerun', 'execute', 'apply', 'try', 'retry', 'avoid', 'prevent', 'limit', 'throttle',
+    'shed', 'block', 'isolate', 'quarantine', 'migrate', 'failover', 'flush', 'clear', 'purge', 'reset', 'do', "don't", 'dont',
+    'never', 'always', 'wait', 'schedule', 'prioritize', 'prioritise', 'implement', 'introduce', 'establish', 'analyse', 'analyze',
+    'determine', 'identify', 'compare', 'collect', 'gather', 'look', 'go', 'get', 'bump', 'provision', 'allocate', 'expand',
+    'shrink', 'resize', 'reroute', 'redirect', 'route', 'switch', 'move', 'use'))
+LEAD_INS = frozenset(('and', 'then', 'also', 'so', 'first', 'next', 'finally', 'immediately', 'just', 'simply', 'now', 'or',
+                      'quickly', 'afterwards', 'subsequently', 'additionally', 'lastly', 'second', 'third'))
+
+HTML = re.compile(r'<|&[#A-Za-z0-9]')
+LINK = re.compile(r'\]\s*[(:]|!\[|\[\s*\]')
+URL = re.compile(r'(?i)(?<![\w.-])[a-z][a-z0-9+.\-]{0,30}:(?=[^\s\d])|//|\bwww\.|[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
+STRAY_EV = re.compile(r'(?i)\bev\s*:')
+HEADING = re.compile(r'^\s{0,3}#{1,6}\s*(.*?)\s*#*\s*$')
+BULLET = re.compile(r'^\s*[-*+\u2022]\s+')
+BOUNDARY = re.compile(r'(?<!\d)[.:]|[.:](?!\d)|[!?;\u2026\u3002\uff01\uff1f\uff1b()\uff08\uff09]')
+LSTRIP, RSTRIP = '("\'\u201c\u2018*_', '.,;:!?)"\'\u201d\u2019*_'
+PURE = re.compile(r'(-?\d+(?:\.\d+)?)(%%|%s)?' % '|'.join(GLUED_UNITS))
+
+Allowed = collections.namedtuple('Allowed', 'numbers instants clocks dates ids corpus fragments')
 
 
 def dec(s):
     return decimal.Decimal(str(s))
 
 
-def _instant(m):
-    t = datetime.datetime(int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5)), int(m.group(6)),
-                          tzinfo=datetime.timezone.utc)
-    return dec(int(t.timestamp())) + (dec('0' + m.group(7)) if m.group(7) else 0)
+def plain(s, clause=False):
+    """Bundle text as report text (used by the template): one line; no bracket, backtick, angle bracket, backslash, entity,
+    scheme, '//', e-mail address or 'ev:'; no trailing sentence end. clause=True: also no clause boundary (. ! ? ... ; :
+    ( ) become commas), so a quoted string stays inside its cited clause."""
+    s = re.sub(r'\s+', ' ', str(s if s is not None else '')).strip()
+    s = s.replace('[', '(').replace(']', ')').replace('`', "'").replace('<', '\u2039').replace('>', '\u203a').replace('\\', '/')
+    s = re.sub(r'&(?=[#A-Za-z0-9])', 'and ', s)
+    s = re.sub(r'[~\u2248\u223c]\s*', 'approximately ', s)
+    s = re.sub(r'(?i)\bev\s*:', 'ev ', s)
+    s = re.sub(r'(?i)(?<![\w.-])([a-z][a-z0-9+.\-]{0,30}):(?=[^\s\d])', r'\1: ', s)
+    s = re.sub(r'/{2,}', '/', s).replace('@', ' at ')
+    if clause:
+        s = re.sub(r'(?<=[a-z])\.(?=[A-Z])|\.(?=\s|$)|(?<=\s)\.|(?<!\d):|:(?!\d)|[!?;\u2026()]', ', ', s)
+        s = re.sub(r'\s*,(\s*,)*\s*', ', ', s).strip(' ,')
+    return s.rstrip('.!? ')
 
 
-def _clock_of(h, m, s, frac):
-    frac = (frac or '').rstrip('0').rstrip('.')
-    return '%s:%s:%s%s' % (h, m, s, frac)
+def _strip(w):
+    w = w.lstrip(LSTRIP).rstrip(RSTRIP)
+    return w[:-2] if w[-2:] in ("'s", '\u2019s') else w
 
 
-def _tokens(text):
-    """Facts written in one string: (instants, clocks, dates, [(value, unit)], [spelled numbers]). Clocks and dates hold
-    those of the timestamps first (n_ts of each), then the free-standing ones."""
-    instants, clocks, dates = [], [], []
-    for m in TIMESTAMP.finditer(text):
-        instants.append(_instant(m))
-        clocks.append(_clock_of(m.group(4), m.group(5), m.group(6), m.group(7)))
-        dates.append('%s-%s-%s' % (m.group(1), m.group(2), m.group(3)))
-    text = TIMESTAMP.sub(' ', text)
-    clocks += [_clock_of(*m.groups()) for m in CLOCK.finditer(text)]
-    text = CLOCK.sub(' ', text)
-    dates += [m.group(0) for m in DATE.finditer(text)]
-    text = DATE.sub(' ', text)
-    numbers = [(dec(m.group(1)), (m.group(2) or '').lower()) for m in NUMBER.finditer(text)]
-    words = [WORDS[m.group(1).lower()] for m in WORD.finditer(text)]
-    return instants, clocks, dates, numbers, words
+def _when(y, mo, d, h, mi, sec, frac, zone, sign, oh, om, z2):
+    """(UTC instant as a Decimal, has an offset) of a parsed timestamp; ValueError when it is not a real date and time."""
+    t = datetime.datetime(int(y), int(mo), int(d), int(h), int(mi), int(sec or 0), tzinfo=datetime.timezone.utc)
+    v = dec(int(t.timestamp())) + (dec('0' + frac) if frac else 0)
+    if sign:
+        off = (int(oh) * 60 + int(om)) * 60
+        if int(oh) > 23 or int(om) > 59:
+            raise ValueError('offset')
+        v -= off if sign == '+' else -off
+    return v, bool(zone or sign or z2)
+
+
+def _clock(h, mi, sec, frac):
+    return '%02d:%s:%s%s' % (int(h), mi, sec, (frac or '').rstrip('0').rstrip('.'))
+
+
+def _instant_of(date, clock):
+    """The UTC instant of a date and a clock time (HH:MM:SS[.f]) written apart, as a Decimal."""
+    y, mo, d = date.split('-')
+    hms, _, frac = clock.partition('.')
+    return _when(y, mo, d, *hms.split(':'), ('.' + frac) if frac else None, 'Z', None, None, None, None)[0]
+
+
+def _fmt_clock(instant):
+    t = datetime.datetime.fromtimestamp(int(instant), tz=datetime.timezone.utc)
+    frac = str(instant - int(instant))[1:] if instant != int(instant) else ''
+    return t.strftime('%H:%M:%S') + frac.rstrip('0').rstrip('.'), t.strftime('%Y-%m-%d')
+
+
+def _numwords(tokens):
+    """[(value, raw, index after it)] of the spelled-out numbers in a list of lowercase word tokens (a cardinal compound is one value)."""
+    out, i = [], 0
+    while i < len(tokens):
+        w = tokens[i]
+        if w in CARDINALS or w in SCALES or (w in ('a', 'an') and i + 1 < len(tokens) and tokens[i + 1] in SCALES):
+            total, cur, raw, j = 0, 0, [], i
+            while j < len(tokens):
+                t = tokens[j]
+                if t in CARDINALS:
+                    cur += CARDINALS[t]
+                elif t in ('a', 'an') and j + 1 < len(tokens) and tokens[j + 1] in SCALES and not raw:
+                    cur = 1
+                elif t in SCALES:
+                    cur = (cur or 1) * SCALES[t]
+                    if SCALES[t] >= 1000:
+                        total, cur = total + cur, 0
+                elif t == 'and' and raw and j + 1 < len(tokens) and tokens[j + 1] in CARDINALS:
+                    pass
+                elif t in ORDINALS and raw and ORDINALS[t] < 100:
+                    cur += ORDINALS[t]
+                    raw.append(t)
+                    j += 1
+                    break
+                else:
+                    break
+                raw.append(t)
+                j += 1
+            out.append((dec(total + cur), ' '.join(raw), j))
+            i = j
+            continue
+        if w in ORDINALS and not (w == 'second' and i > 0 and tokens[i - 1] in ('a', 'one', 'per', 'each', 'every', '#')):
+            out.append((dec(ORDINALS[w]), w, i + 1))
+        elif w in OTHER_WORDS:
+            out.append((dec(OTHER_WORDS[w]), w, i + 1))
+        i += 1
+    return out
+
+
+def _scan(text):
+    """The facts one text states, as (kind, value, raw):
+    instant (Decimal) / bare_ts (no offset) / bad_ts / clock ('HH:MM:SS[.f]') / offset_clock / hhmm / date / pair
+    ((date, clock)) / num ((Decimal, unit multiplier, 'pct' or None)) / word (Decimal) / token (a word with a digit that is
+    not a plain number) / leading_dot / roman / vague / time_word / month_date."""
+    facts = []
+    for line in text.split('\n'):
+        line = BULLET.sub('', line).translate(DASHES)
+
+        def ts(m):
+            try:
+                v, has_offset = _when(*m.groups())
+            except ValueError:
+                facts.append(('bad_ts', None, m.group(0)))
+                return ' '
+            facts.append(('instant' if has_offset else 'bare_ts', v, m.group(0)))
+            return ' '
+        line = TIMESTAMP.sub(ts, line)
+        dates, clocks = [], []
+
+        def clock(m):
+            h, mi, sec, frac, zone, sign, oh, om, z2 = m.groups()
+            if sec is None:
+                facts.append(('hhmm', None, m.group(0)))
+            elif int(h) > 23 or int(mi) > 59 or int(sec) > 60:
+                facts.append(('bad_ts', None, m.group(0)))
+            elif sign and (oh, om) != ('00', '00'):
+                facts.append(('offset_clock', None, m.group(0)))
+            else:
+                c = _clock(h, mi, sec, frac)
+                clocks.append(c)
+                facts.append(('clock', c, m.group(0)))
+            return ' '
+        line = CLOCK.sub(clock, line)
+
+        def date(m):
+            try:
+                datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            except ValueError:
+                facts.append(('bad_ts', None, m.group(0)))
+                return ' '
+            dates.append(m.group(0))
+            facts.append(('date', m.group(0), m.group(0)))
+            return ' '
+        line = DATE.sub(date, line)
+        if dates and clocks:
+            for c in clocks:
+                facts.append(('pair', (tuple(dates), c), c))
+        for m in TIME_WORDS.finditer(line):
+            facts.append(('time_word', None, m.group(0)))
+        for m in MONTH_DATE.finditer(line):
+            facts.append(('month_date', None, m.group(0)))
+        for m in VAGUE.finditer(line):
+            facts.append(('vague', None, m.group(0)))
+        for m in ROMAN.finditer(line):
+            facts.append(('roman', None, m.group(0)))
+        words = [_strip(w) for w in line.split()]
+        letters = []
+        i = 0
+        while i < len(words):
+            w = words[i]
+            if not w:
+                i += 1
+                continue
+            if not any(c.isdigit() for c in w):
+                letters += [x for x in re.split(r'[-/]', w.lower()) if x]
+                i += 1
+                continue
+            letters.append('#')
+            if re.match(r'-?\.\d', w):
+                facts.append(('leading_dot', None, w))
+                i += 1
+                continue
+            m = PURE.fullmatch(w)
+            if not m:
+                facts.append(('token', None, w))
+                i += 1
+                continue
+            v, unit, raw = dec(m.group(1)), m.group(2), w
+            nxt = words[i + 1] if i + 1 < len(words) else ''
+            if unit is None and nxt:
+                low = nxt.lower()
+                if nxt == '%' or low in ('percent', 'pct') or (low == 'per' and i + 2 < len(words) and words[i + 2].lower() == 'cent'):
+                    unit, raw = '%', w + ' ' + nxt
+                    i += 2 if low == 'per' else 1
+                elif low in UNITS and low != 'm':
+                    unit, raw = low, w + ' ' + nxt
+                    i += 1
+                elif nxt in MAGNITUDES or low in MAGNITUDES:
+                    facts.append(('num', (v, dec(MAGNITUDES.get(nxt) or MAGNITUDES[low]), None), w + ' ' + nxt))
+                    i += 2
+                    continue
+            if unit == '%':
+                facts.append(('num', (v, None, 'pct'), raw))
+            else:
+                facts.append(('num', (v, dec(UNITS[unit]) if unit else None, None), raw))
+            i += 1
+        facts += _word_numbers(letters)
+    return facts
+
+
+SPELLED_UNITS = frozenset(u for u in UNITS if len(u) > 2)
+
+
+def _word_numbers(letters):
+    """The spelled-out numbers of one line's word tokens ('#' stands for a written number): a number followed by a duration
+    unit ('seven days', 'an hour') is a duration, converted like a written one."""
+    out = []
+    for v, raw, end in _numwords(letters):
+        unit = letters[end] if end < len(letters) else ''
+        if unit in SPELLED_UNITS:
+            out.append(('num', (v, dec(UNITS[unit]), None), '%s %s' % (raw, unit)))
+        else:
+            out.append(('word', v, raw))
+    for j, w in enumerate(letters[:-1]):
+        if w in ('a', 'an') and letters[j + 1] in SPELLED_UNITS and letters[j + 1] not in ('second',):
+            out.append(('num', (dec(1), dec(UNITS[letters[j + 1]]), None), '%s %s' % (w, letters[j + 1])))
+    return out
+
+
+def _clauses(line, corpus):
+    """The clauses of one line (citations already CITE): a '.' or ':' inside a bundle word ends none; a leading label of one
+    to three capitalised or bundle words before ':' joins the clause after it."""
+    words = line.split(' ')
+    for k, w in enumerate(words):
+        sw = _strip(w)
+        if sw in corpus and ('.' in sw or ':' in sw):
+            words[k] = w.replace(sw, sw.replace('.', KEEP).replace(':', KEEP))
+    line = ' '.join(words)
+    parts, last, seps = [], 0, []
+    for m in BOUNDARY.finditer(line):
+        parts.append(line[last:m.start()])
+        seps.append(m.group(0))
+        last = m.end()
+    parts.append(line[last:])
+    if len(parts) > 1 and seps[0] == ':':
+        label = parts[0].split()
+        if 1 <= len(label) <= 3 and all(x[:1].isupper() or x[:1].isdigit() or _strip(x) in corpus for x in label):
+            parts = [parts[0] + ' ' + parts[1]] + parts[2:]
+    return [p.strip() for p in parts if re.search(r'[A-Za-z0-9%s]' % CITE, p)]
+
+
+def _walk_strings(v, out, keys):
+    if isinstance(v, str):
+        out.append(v)
+    elif isinstance(v, dict):
+        for k, x in v.items():
+            keys.append(str(k))
+            _walk_strings(x, out, keys)
+    elif isinstance(v, (list, tuple)):
+        for x in v:
+            _walk_strings(x, out, keys)
+
+
+def _add(facts, nums, instants, clocks, dates):
+    for kind, v, raw in facts:
+        if kind == 'instant':
+            instants.add(v)
+            c, d = _fmt_clock(v)
+            clocks.add(c)
+            dates.add(d)
+        elif kind == 'clock':
+            clocks.add(v)
+        elif kind == 'date':
+            dates.add(v)
+        elif kind == 'word':
+            nums.add(v)
+        elif kind == 'num':
+            value, mult, pct = v
+            nums.add(value)
+            if pct:
+                nums.add(value / 100)
+            elif mult is not None:
+                nums.add(value * mult)
 
 
 def allowed(bundle):
-    """The facts a report may state: numbers (decimals), instants, clock times, dates and the citable evidence ids."""
+    """The facts a report may state: numbers (decimals), instants, clock times, dates, the citable evidence ids, the bundle's
+    word tokens (corpus) and its clauses (fragments: ODYS's own wording)."""
     nums, instants, clocks, dates = set(), set(), set(), set()
 
     def walk(v):
@@ -111,19 +423,6 @@ def allowed(bundle):
             return
         if isinstance(v, (int, float)):
             nums.add(dec(repr(v)) if isinstance(v, float) else dec(v))
-        elif isinstance(v, str):
-            i, c, d, n, w = _tokens(v)
-            instants.update(i)
-            clocks.update(c)
-            dates.update(d)
-            nums.update(dec(x) for x in w)
-            for value, unit in n:
-                nums.add(value)
-                u = UNITS.get(unit)
-                if u == 'pct':
-                    nums.add(value / 100)
-                elif u:
-                    nums.add(value * dec(u))
         elif isinstance(v, dict):
             for x in v.values():
                 walk(x)
@@ -131,8 +430,24 @@ def allowed(bundle):
             for x in v:
                 walk(x)
     walk(bundle)
+    strings, keys = [], []
+    _walk_strings(bundle, strings, keys)
+    corpus = set(keys)
+    for s in strings:
+        _add(_scan(s), nums, instants, clocks, dates)
+        corpus.update(_strip(w) for w in s.translate(DASHES).split())
+        corpus.update(_strip(w) for w in plain(s, True).split())
+    corpus.discard('')
+    fragments = set()
+    for s in strings:
+        for form in (s, plain(s), plain(s, True)):
+            for line in form.split('\n'):
+                for frag in [form.strip()] + _clauses(line, corpus) + [x.strip() for x in form.split(',')]:
+                    frag = frag.strip(' ,.')
+                    if len(frag) >= 12 and len(frag.split()) >= 2:
+                        fragments.add(frag)
     ids = {e.get('id') for e in bundle.get('evidence') or [] if isinstance(e, dict)}
-    return Allowed(nums, instants, clocks, dates, ids)
+    return Allowed(nums, instants, clocks, dates, ids, corpus, sorted(fragments, key=len, reverse=True))
 
 
 def _sections(text, problems):
@@ -161,12 +476,88 @@ def _sections(text, problems):
     return {name: '\n'.join(lines) for name, lines in found}
 
 
-def _sentences(body):
-    for line in body.split('\n'):
-        line = re.sub(r'^\s*([-*+]|\d+\.)\s+', '', line).strip()
-        for s in SENTENCE_END.split(line):
-            if s.strip():
-                yield s.strip()
+def _characters(text, bundle_chars):
+    p = []
+    for ch in sorted(set(text)):
+        cat = unicodedata.category(ch)
+        if ch in '\n\t' or (ch.isascii() and ch.isprintable()):
+            continue
+        if cat in ('Nd', 'Nl', 'No') or unicodedata.numeric(ch, None) is not None:
+            p.append('a numeral other than the ASCII digits (U+%04X): numbers are written with 0-9' % ord(ch))
+        elif cat[0] in 'CZ' and ch not in TYPOGRAPHY or (ch not in TYPOGRAPHY and ch not in bundle_chars):
+            p.append('a character the evidence does not use (U+%04X)' % ord(ch))
+    return p
+
+
+def _mask(text, fragments):
+    for f in fragments:
+        if f in text:
+            text = text.replace(f, QUOTE)
+    return text
+
+
+def _suggestions(masked, corpus):
+    masked = re.sub(r'\b[A-Z][A-Z0-9_]+\b', lambda m: QUOTE if m.group(0) in corpus else m.group(0), masked)  # bundle enums
+    p = []
+    for rx in (MODAL, SUGGESTION):
+        m = rx.search(masked)
+        if m:
+            p.append('a suggested action (%r): the report restates what ODYS knows and never suggests' % m.group(0))
+    for line in masked.split('\n'):
+        if HEADING.match(line):
+            continue
+        for c in _clauses(BULLET.sub('', line), corpus):
+            words = [_strip(w) for w in c.replace(CITE, ' ').split()]
+            words = [w for w in words if w]
+            while words and words[0].lower() in LEAD_INS:
+                words = words[1:]
+            if words and words[0].lower() in IMPERATIVES and not (words[0].isupper() and words[0] in corpus):
+                p.append('a suggested action: a clause begins with the imperative %r' % words[0])
+    return p
+
+
+def _number_problems(facts, ok):
+    p = []
+    for kind, v, raw in facts:
+        if kind == 'instant' and v not in ok.instants:
+            p.append('timestamp %s is not an instant in the evidence' % raw)
+        elif kind == 'bare_ts':
+            p.append('timestamp %s has no offset (Z, UTC or +HH:MM): it is not an instant' % raw)
+        elif kind == 'bad_ts':
+            p.append('%s is not a real date or time' % raw)
+        elif kind == 'clock' and v not in ok.clocks:
+            p.append('clock time %s is not in the evidence' % raw)
+        elif kind == 'offset_clock':
+            p.append('clock time %s has an offset: write the instant as the evidence does' % raw)
+        elif kind == 'hhmm' and raw not in ok.corpus:
+            p.append('clock time %s has no seconds: write the instant as the evidence does' % raw)
+        elif kind == 'date' and v not in ok.dates:
+            p.append('date %s is not in the evidence' % raw)
+        elif kind == 'pair':
+            ds, c = v
+            if not any(_instant_of(d, c) in ok.instants for d in ds):
+                p.append('the date and the clock time %s on one line are not an instant in the evidence' % c)
+        elif kind in ('time_word', 'month_date'):
+            p.append('%r: write the instant as the evidence does' % raw)
+        elif kind == 'vague':
+            p.append('an approximate number (%r): numbers are copied exactly' % raw)
+        elif kind == 'leading_dot':
+            p.append('number %s is not written as the evidence writes it' % raw)
+        elif kind in ('token', 'roman') and raw not in ok.corpus:
+            p.append('%s is not written in the evidence (a number or a name the evidence does not hold)' % raw)
+        elif kind == 'word' and v not in ok.numbers:
+            p.append('number %r (%s) is not in the evidence' % (raw, v))
+        elif kind == 'num':
+            value, mult, pct = v
+            if pct:
+                good = value in ok.numbers or value / 100 in ok.numbers
+            elif mult is not None:
+                good = value * mult in ok.numbers
+            else:
+                good = value in ok.numbers
+            if not good:
+                p.append('number %s is not in the evidence' % raw)
+    return p
 
 
 def check(text, bundle):
@@ -175,61 +566,46 @@ def check(text, bundle):
         return ['the text is empty']
     if len(text) > MAX_CHARS:
         return ['the text is too long (%d characters, at most %d)' % (len(text), MAX_CHARS)]
-    p = []
     ok = allowed(bundle)
+    strings, keys = [], []
+    _walk_strings(bundle, strings, keys)
+    p = _characters(text, set(''.join(strings)))
     if HTML.search(text):
-        p.append('HTML markup is not allowed')
-    if LINK.search(text):
-        p.append('a Markdown link or image is not allowed')
-    if URL.search(text):
-        p.append('a URL or scheme is not allowed')
+        p.append('HTML markup or an entity is not allowed')
+    if '\\' in text:
+        p.append('a backslash is not allowed')
     if '`' in text:
         p.append('code (a backtick) is not allowed')
-    m = SUGGESTION.search(text)
-    if m:
-        p.append('a suggested action (%r): the report restates what ODYS knows and never suggests' % m.group(0))
     sections = _sections(text, p)
     for c in CITATION.finditer(text):
         for i in CITED_ID.findall(c.group(0)):
             if i not in ok.ids:
                 p.append('cites %s, which is not evidence of this decision' % i)
-    bare = CITATION.sub(' ', text)
-    for b in re.findall(r'\[[^\]]*\]?', bare):
+    if LINK.search(text):
+        p.append('a Markdown link, image or reference definition is not allowed')
+    bare = CITATION.sub(' %s ' % CITE, text)
+    if URL.search(bare.replace(CITE, ' ')):
+        p.append('a URL, scheme or e-mail address is not allowed')
+    for b in re.findall(r'\[[^\]]*\]?|\]', bare):
         p.append('a bracket that is not a citation [ev:<id>]: %r' % b[:40])
+    if STRAY_EV.search(bare):
+        p.append('an evidence id outside a citation [ev:<id>]: %r' % STRAY_EV.search(bare).group(0))
+    body = {name: CITATION.sub(' %s ' % CITE, sections.get(name, '')) for name in SECTIONS}
     for name in CITED_SECTIONS:
-        for s in _sentences(sections.get(name, '')):
-            if not CITATION.search(s):
-                p.append('a sentence in %s without a citation: %r' % (name, s[:80]))
+        for line in body[name].split('\n'):
+            for c in _clauses(BULLET.sub('', line), ok.corpus):
+                if CITE not in c:
+                    p.append('a clause in %s without a citation: %r' % (name, c[:80]))
     conf = ((bundle.get('decision') or {}).get('confidence') or {}).get('value')
     if conf is not None and 'Likely root cause' in sections:
-        _, _, _, nums, _ = _tokens(CITATION.sub(' ', sections['Likely root cause']))
         c = dec(repr(conf)) if isinstance(conf, float) else dec(conf)
-        if not any(v == c or (UNITS.get(u) == 'pct' and v / 100 == c) for v, u in nums):
+        nums = [v for kind, v, _ in _scan(body['Likely root cause'].replace(CITE, ' ')) if kind == 'num']
+        if not any(v == c and m is None or (pct and v / 100 == c) for v, m, pct in nums):
             p.append('Likely root cause does not state the confidence (%s)' % conf)
-    for m in HEDGE.finditer(bare):
+    headless = '\n'.join(line for line in bare.split('\n') if not HEADING.match(line)).replace(CITE, ' ')
+    masked = _mask(headless, ok.fragments)
+    p += _suggestions(_mask('\n'.join(line for line in bare.split('\n') if not HEADING.match(line)), ok.fragments), ok.corpus)
+    for m in HEDGE.finditer(masked):
         p.append('an approximate number (%r): numbers are copied exactly' % m.group(0).strip())
-    headless = '\n'.join(line for line in bare.split('\n') if not HEADING.match(line))
-    instants, clocks, dates, nums, words = _tokens(headless)
-    for m in TIMESTAMP.finditer(headless):
-        if _instant(m) not in ok.instants:
-            p.append('timestamp %s is not in the evidence' % m.group(0))
-    for c in clocks[len([1 for _ in TIMESTAMP.finditer(headless)]):]:
-        if c not in ok.clocks:
-            p.append('clock time %s is not in the evidence' % c)
-    for d in dates[len([1 for _ in TIMESTAMP.finditer(headless)]):]:
-        if d not in ok.dates:
-            p.append('date %s is not in the evidence' % d)
-    for w in WORD.finditer(headless):
-        if dec(WORDS[w.group(1).lower()]) not in ok.numbers:
-            p.append('number %r (twelve, hundred, ...) is not in the evidence' % w.group(1).lower())
-    for value, unit in nums:
-        u = UNITS.get(unit)
-        if u == 'pct':
-            good = value in ok.numbers or value / 100 in ok.numbers
-        elif u:
-            good = value * dec(u) in ok.numbers
-        else:
-            good = value in ok.numbers
-        if not good:
-            p.append('number %s%s is not in the evidence' % (value, (' ' + unit) if unit else ''))
-    return p
+    p += _number_problems(_scan(headless), ok)
+    return list(dict.fromkeys(p))

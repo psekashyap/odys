@@ -1,20 +1,16 @@
 """The deterministic incident report (stdlib, no LLM): always produced, shown when no LLM is configured or when the LLM
 text fails the grounding check. It states only what the report input (report_input.build_bundle) holds, in the
-sections grounding.SECTIONS, and cites the input's evidence ids as [ev:<id>]. Brain text is quoted as plain text: brackets,
-backticks and angle brackets in it are replaced, so nothing in it reads as a citation or as markup."""
-import re
-
+sections grounding.SECTIONS, and cites the input's evidence ids as [ev:<id>]. Brain text is quoted as plain text
+(grounding.plain): nothing in it reads as a citation or as markup, and in the cited sections (Likely root cause, Evidence)
+it holds no clause boundary, so every clause there carries its citation. No line begins with an action verb and none
+uses a modal verb: the template passes the grounding check an LLM text must pass."""
 import grounding
 import report_input as ri
 
 
 def text(s, one_sentence=False):
-    s = re.sub(r'\s+', ' ', str(s if s is not None else '')).strip()
-    s = s.replace('[', '(').replace(']', ')').replace('`', "'").replace('<', '‹').replace('>', '›')
-    s = re.sub(r'&(?=[A-Za-z#])', 'and ', s)
-    if one_sentence:              # a cited sentence stays one sentence: inner sentence ends become semicolons
-        s = re.sub(r'([.!?])\s+', '; ', s).rstrip('.!?')
-    return s
+    """Bundle text for the report; one_sentence=True: for a cited clause (no clause boundary inside)."""
+    return grounding.plain(s, clause=one_sentence)
 
 
 def num(v):
@@ -60,7 +56,7 @@ def _impact(b, lead):
         lines.append('- Signal: %s (weight %s)%s.' % (text(s.get('label'), True), num(s.get('weight')), cite(s.get('evidence_ids'))))
     sel = next((a for a in b.get('actions') or [] if a.get('status') == 'SELECTED'), None)
     if sel and sel.get('blast_radius'):
-        lines.append('- The selected action would reach %s service(s) and %s pod(s).' % (
+        lines.append('- The selected action has a blast radius of %s service(s) and %s pod(s).' % (
             num(sel['blast_radius'].get('services')), num(sel['blast_radius'].get('pods'))))
     return '\n'.join(lines)
 
@@ -75,13 +71,14 @@ def _timeline(b):
             rows.append((ri.oc.ts_epoch(at), len(rows), '- %s %s' % (text(at), what)))
     add(ew.get('from'), 'the evidence window starts.')
     if dr.get('rollout_at'):
-        add(dr['rollout_at'], 'rollout of %s (deploy risk %s)%s.' % (text(dr.get('workload')), text(dr.get('level')), cite(dr.get('evidence_ids'))))
+        add(dr['rollout_at'], 'rollout of %s, with the deploy risk %s%s.' % (text(dr.get('workload')), text(dr.get('level')),
+                                                                              cite(dr.get('evidence_ids'))))
     add(ew.get('onset'), 'onset of the symptoms.')
     add(inc.get('opened_at'), 'the incident is opened%s.' % cite(inc.get('trigger_evidence_ids')))
     add(d.get('data_cutoff'), 'data cutoff of decision %s.' % num(d.get('index')))
-    add(d.get('decided_at'), 'decision %s: %s.' % (num(d.get('index')), text((d.get('outcome') or {}).get('kind'))))
+    add(d.get('decided_at'), 'decision %s, with the outcome %s.' % (num(d.get('index')), text((d.get('outcome') or {}).get('kind'))))
     for x in ((b.get('recovery') or {}).get('sequence') or {}).get('later_decisions') or []:
-        add(x.get('data_cutoff'), 'data cutoff of the later decision %s (%s): %s%s.' % (
+        add(x.get('data_cutoff'), 'data cutoff of the later decision %s, trigger %s, with the outcome %s%s.' % (
             num(x.get('index')), text(x.get('trigger')), text(x.get('outcome')), cite([ri.RECOVERY_ID])))
     return '\n'.join(r for _, _, r in sorted(rows))
 
@@ -92,28 +89,30 @@ def _root_cause(b, lead, fallback):
     eb = b.get('explanation_bundle') or {}
     basis = (eb.get('confidence') or {}).get('basis')
     if not lead:
-        return 'No hypothesis was leading at this cutoff; the confidence is %s (%s)%s.' % (
-            num(c['value']), text(c.get('evidence_grade')), cite(fallback))
+        return 'No hypothesis was leading at this cutoff, and the confidence is %s, evidence grade %s%s.' % (
+            num(c['value']), text(c.get('evidence_grade'), True), cite(fallback))
     sup = lead.get('supporting') or fallback
-    out = ['The leading hypothesis is that %s (mechanism %s at %s), with posterior %s%s.' % (
-        text(lead['statement'], True), text(lead.get('mechanism')), text(lead.get('component')), num(lead.get('posterior')), cite(sup)),
-        'The decision\'s confidence is %s (%s%s)%s.' % (num(c['value']), text(c.get('evidence_grade')),
-                                                       (', ' + text(basis)) if basis else '', cite(sup))]
+    out = ['The leading hypothesis is that %s, mechanism %s at %s, with posterior %s%s.' % (
+        text(lead['statement'], True), text(lead.get('mechanism'), True), text(lead.get('component'), True), num(lead.get('posterior')),
+        cite(sup)),
+        'The decision\'s confidence is %s, evidence grade %s%s%s.' % (num(c['value']), text(c.get('evidence_grade'), True),
+                                                                   (', basis ' + text(basis, True)) if basis else '', cite(sup))]
     if lead.get('contradicting'):
         out.append('Contradicting evidence is recorded%s.' % cite(lead['contradicting']))
     lines = [' '.join(out)]
     for h in b.get('hypotheses') or []:
         if h is lead or not (h.get('supporting') or h.get('contradicting')):
             continue
-        lines.append('- %s: %s; %s, posterior %s%s.' % (text(h.get('id')), text(h.get('statement'), True), text(h.get('status')),
-                                                        num(h.get('posterior')), cite((h.get('supporting') or []) + (h.get('contradicting') or []))))
+        lines.append('- Hypothesis %s, %s, is %s with posterior %s%s.' % (
+            text(h.get('id'), True), text(h.get('statement'), True), text(h.get('status'), True), num(h.get('posterior')),
+            cite((h.get('supporting') or []) + (h.get('contradicting') or []))))
     return '\n'.join(lines)
 
 
 def _evidence(b):
     lines = []
     for e in b.get('evidence') or []:
-        lines.append('- %s: %s%s.' % (text(e.get('kind')), text(e.get('summary'), True), cite([e.get('id')])))
+        lines.append('- %s: %s%s.' % (text(e.get('kind'), True), text(e.get('summary'), True), cite([e.get('id')])))
     for cl in (b['decision'].get('claims') or []):
         if cl.get('evidence_ids'):
             lines.append('- Claim: %s%s.' % (text(cl.get('claim'), True), cite(cl.get('evidence_ids'))))
@@ -124,7 +123,7 @@ def _actions(b):
     lines = []
     for a in b.get('actions') or []:
         why = ' (%s)' % text(a.get('rejection_reason'), True) if a.get('rejection_reason') else ''
-        lines.append('- %s %s: %s%s.' % (text(a.get('kind')), text(a.get('target')), text(a.get('status')), why))
+        lines.append('- Candidate action %s on %s, status %s%s.' % (text(a.get('kind')), text(a.get('target')), text(a.get('status')), why))
     if not b.get('actions'):
         lines.append('- The decision named no candidate action.')
     for g in (b.get('explanation_bundle') or {}).get('gates') or []:
@@ -189,7 +188,7 @@ def _open_questions(b, lead):
     if mh.get('status') in ('NO_MODEL_EVIDENCE', 'ADVISORY', 'CONTRADICTS'):
         out.append('- Model health is %s: %s.' % (text(mh['status']), text(mh.get('reason'), True)))
     if (eb.get('deploy_risk') or {}).get('level') == 'UNOBSERVED':
-        out.append('- Deploy risk is UNOBSERVED: %s.' % text(eb['deploy_risk'].get('reason'), True))
+        out.append('- The deploy risk is UNOBSERVED: %s.' % text(eb['deploy_risk'].get('reason'), True))
     if b.get('rejected_scores'):
         out.append('- %s model score record(s) were not admitted at this cutoff.' % num(b['rejected_scores']))
     if not b.get('governance'):

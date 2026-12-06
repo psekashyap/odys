@@ -266,13 +266,13 @@ def build_bundle(item):
                'refusals': [{'rule': r.get('rule'), 'detail': r.get('detail')} for r in v.get('refusals') or []],
                'approval_requested': bool(v.get('approval_request')), 'execution': v.get('execution')}
         evidence.append({'id': GOVERNANCE_ID, 'kind': 'GOVERNANCE_VERDICT',
-                         'summary': 'governance verdict %s (%s)' % (v.get('result'), v.get('disposition') or 'no disposition')})
+                         'summary': 'governance verdict %s, disposition %s' % (v.get('result'), v.get('disposition') or 'none')})
     later = [_pick(x, 'index', 'data_cutoff', 'outcome', 'trigger') for x in seq.get('decisions') or []
              if isinstance(x, dict) and x.get('index', -1) > item['index']]
     recovery = {'connector': _pick(c, 'mode', 'status', 'final_outcome', 'executed', 'reasons') if isinstance(c, dict) else None,
                 'sequence': {'final_reason': seq.get('final_reason'), 'later_decisions': later}}
     evidence.append({'id': RECOVERY_ID, 'kind': 'RECOVERY_OUTCOME',
-                     'summary': 'what ODYS observed after this decision: connector %s; sequence final reason %s' % (
+                     'summary': 'connector %s, sequence final reason %s, as ODYS observed after this decision' % (
                          (recovery['connector'] or {}).get('status') or 'not submitted', seq.get('final_reason'))})
     inc = d.get('incident') or {}
     bundle = {
