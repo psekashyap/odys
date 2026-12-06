@@ -91,7 +91,8 @@ class TestLoader(unittest.TestCase):
                 if f.endswith('.py'):
                     with open(os.path.join(root, f)) as fh:
                         src += fh.read()
-        for forbidden in ('SCORECARD', 'decision_eval', 'model_authority', 'ops/factory'):
+        for forbidden in ('SCORECARD', 'decision_eval', 'model_authority', 'ops/factory',
+                          'factory/', 'from factory', 'import factory'):
             self.assertNotIn(forbidden, src, forbidden)
         # the change log is read by pin() alone (every line verified, one field used: authority_after_sha256), never by a decision
         for root, _, files in os.walk(os.path.join(APP, 'odys_brain')):
