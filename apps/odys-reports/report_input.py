@@ -141,7 +141,9 @@ def _verdict_problems(v, decision_sha):
 def _connector_problems(c, v):
     """Why a CONNECTOR record is not the connector's answer to the verified verdict v's own request, or None. Governance
     submits only an ALLOWED verdict's connector_request (Governor.submit); the answer names that request by the connector's
-    decision hash (approvals.decision_hash) and, for a LIVE submission, by its decision id, idempotency key and request hash."""
+    decision hash (approvals.decision_hash) and, for a LIVE submission, by its decision id, idempotency key and request hash.
+    A LIVE answer the connector refused before it computed the decision hash (decision_hash None, an early REJECTED) is tied
+    to the request by those three alone."""
     req = v.get('connector_request')
     if v.get('result') != 'ALLOWED' or not isinstance(req, dict):
         return 'the verified verdict made no connector request'
@@ -163,10 +165,13 @@ def _connector_problems(c, v):
         dh = connector_decision_hash(req)
     except (KeyError, TypeError, AttributeError):
         return 'the verdict connector request has no identity'
+    names = live and c.get('connector_decision_id') == req.get('decision_id') and \
+        c.get('idempotency_key') == req.get('idempotency_key') and c.get('request_sha256') == oc.sha256_obj(req)
+    if c.get('decision_hash') is None and names:
+        return None                       # an early refusal of this very LIVE request: named by its ids, before any hash
     if c.get('decision_hash') != dh:
         return 'the connector record answers another request'
-    if live and (c.get('connector_decision_id') != req.get('decision_id') or c.get('idempotency_key') != req.get('idempotency_key')
-                 or c.get('request_sha256') != oc.sha256_obj(req)):
+    if live and not names:
         return 'the connector record does not name the verdict request'
     return None
 
@@ -208,11 +213,13 @@ def load_episode(root, ep):
                     continue
                 it['verdict'] = obj
             elif it['verdict'] is None:
+                it['connector_untied'] = True         # a record with no verified verdict to tie it to
                 continue
             else:
                 why = _connector_problems(obj, it['verdict'])
                 if why:
                     it['notes'].append('%s: the connector record is not used' % why)
+                    it['connector_untied'] = True     # there is a record: the report must not say nothing was submitted
                     continue
                 it['connector'] = obj
             it['inputs'].append({'file': rel, 'schema': obj.get('schema', 'governance CONNECTOR record') if isinstance(obj, dict) else None,
@@ -275,11 +282,14 @@ def build_bundle(item):
                          'summary': 'governance verdict %s, disposition %s' % (v.get('result'), v.get('disposition') or 'none')})
     later = [_pick(x, 'index', 'data_cutoff', 'outcome', 'trigger') for x in seq.get('decisions') or []
              if isinstance(x, dict) and x.get('index', -1) > item['index']]
+    untied = not isinstance(c, dict) and bool(item.get('connector_untied'))
     recovery = {'connector': _pick(c, 'mode', 'status', 'final_outcome', 'executed', 'reasons') if isinstance(c, dict) else None,
+                'connector_record_untied': untied,
                 'sequence': {'final_reason': seq.get('final_reason'), 'later_decisions': later}}
     evidence.append({'id': RECOVERY_ID, 'kind': 'RECOVERY_OUTCOME',
                      'summary': 'connector %s, sequence final reason %s, as ODYS observed after this decision' % (
-                         (recovery['connector'] or {}).get('status') or 'not submitted', seq.get('final_reason'))})
+                         (recovery['connector'] or {}).get('status') or
+                         ('record could not be tied to this request' if untied else 'not submitted'), seq.get('final_reason'))})
     inc = d.get('incident') or {}
     bundle = {
         'schema': SCHEMA,

@@ -169,6 +169,8 @@ def _recovery(b):
     if c:
         lines.append('- Connector answer: %s, final outcome %s, executed %s%s.' % (
             text(c.get('status')), text(c.get('final_outcome')), 'yes' if c.get('executed') else 'no', cite([ri.RECOVERY_ID])))
+    elif rec.get('connector_record_untied'):
+        lines.append('- A connector record exists but could not be tied to this request, so it is not used%s.' % cite([ri.RECOVERY_ID]))
     else:
         lines.append('- No connector answer was recorded: nothing was executed for this decision%s.' % cite([ri.RECOVERY_ID]))
     s = rec.get('sequence') or {}

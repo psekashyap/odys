@@ -208,6 +208,32 @@ class Inputs(unittest.TestCase):
         self._connector(**dict(good, connector_decision_id='cdec-2'))
         self.assertIsNone(ri.load_episode(self.out, fixture.EP)[0]['connector'])
 
+    def test_an_early_rejected_live_answer_without_a_decision_hash_is_tied_by_the_request_ids(self):
+        import template
+        req = dict(self.REQ, requested_mode='AUTO_RECOVER')
+        self._verdict_with_request(req)
+        early = {'mode': 'AUTO_RECOVER', 'status': 'REJECTED', 'final_outcome': 'NOT_EXECUTED', 'reasons': ['SCHEMA_INVALID'],
+                 'connector_decision_id': 'cdec-1', 'idempotency_key': 'idem-1', 'request_sha256': ri.oc.sha256_obj(req),
+                 'decision_hash': None, 'executed_now': False}
+        self._connector(**early)
+        item = ri.load_episode(self.out, fixture.EP)[0]
+        self.assertEqual((item['connector'] or {}).get('status'), 'REJECTED', item['notes'])
+        for wrong in ({'idempotency_key': 'idem-2'}, {'request_sha256': 'd' * 64}, {'connector_decision_id': None}):
+            self._connector(**dict(early, **wrong))
+            item = ri.load_episode(self.out, fixture.EP)[0]
+            self.assertIsNone(item['connector'], wrong)
+            b = ri.build_bundle(dict(item, episode=fixture.EP))
+            rec = next(e for e in b['evidence'] if e['id'] == ri.RECOVERY_ID)
+            self.assertIn('could not be tied to this request', rec['summary'], wrong)
+            self.assertNotIn('not submitted', rec['summary'], wrong)
+            text = template.render(b)
+            self.assertIn('could not be tied to this request', text)
+            self.assertNotIn('No connector answer was recorded', text)
+
+    def test_a_decision_without_a_connector_record_says_it_was_not_submitted(self):
+        b = ri.build_bundle(dict(ri.load_episode(self.out, fixture.EP)[0], episode=fixture.EP))
+        self.assertIn('not submitted', next(e for e in b['evidence'] if e['id'] == ri.RECOVERY_ID)['summary'])
+
     def test_an_episode_without_a_sequence_has_no_reports(self):
         with self.assertRaises(ri.NoDecisions):
             ri.load_episode(self.out, 'ep-00000000000000000000')
