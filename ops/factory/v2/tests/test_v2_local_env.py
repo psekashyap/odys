@@ -2720,6 +2720,82 @@ class LocalFactory(LocalFactoryBase):
         self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps)
         self.assertEqual([c['ep'] for c in calls], ['ep-F03'], 'the finished post-seal (and its evaluator) is not run again')
 
+    def test_a_sigterm_while_the_report_step_starts_is_recorded_as_that_signal(self):
+        def term(argv, stdout, cwd):
+            raise le.Terminated(signal.SIGTERM)
+        with self.assertRaises(le.PostSealInterrupted) as e:
+            self._post_seal_with_report(term)
+        self.assertEqual(e.exception.signum, signal.SIGTERM)
+        self.assertEqual(e.exception.result['status'], 'DONE')
+        runner, _ = self.recorder()
+        root = os.path.join(self.d, 'post-seal')
+
+        def done_then_term(base, cstore, record, cid, ep, root, approve_high=None, mode=None):
+            raise le.PostSealInterrupted({'status': 'DONE', 'out': le.post_seal_dir(root, cid)}, signal.SIGTERM)
+        out = self.execute(['F01', 'F03'], runner=runner, post_seal_root=root, post_seal_fn=done_then_term)
+        self.assertEqual(out['status'], 'INTERRUPTED')
+        self.assertIn('signal 15', out['reason'])
+        self.assertNotIn('Ctrl-C', out['reason'])
+
+    def test_resume_post_seals_a_valid_episode_whose_post_seal_never_started(self):
+        """An interruption during the post-seal of the first episode of a multi-cluster wave leaves the wave's other VALID
+        entries with post_seal None (seal() stopped before them). --resume post-seals them too: the campaign completes."""
+        runner, _ = self.recorder()
+        root = os.path.join(self.d, 'post-seal')
+        ps, calls = self.post_sealer()
+        out = self.execute(['F01', 'F03'], runner=runner, post_seal_root=root, post_seal_fn=ps)
+        rec = common.read_json(out['campaign'])
+        rec['episodes'][0]['post_seal'] = {'status': 'NOT_RUN', 'reason': 'interrupted'}
+        rec['episodes'][1]['post_seal'] = None                    # the wave's next entry: seal() never reached it
+        rec['status'] = 'INTERRUPTED'
+        os.chmod(out['campaign'], 0o600)
+        with open(out['campaign'], 'w') as f:
+            json.dump(rec, f)
+        ps, calls = self.post_sealer()
+        again = self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps)
+        self.assertEqual(sorted(c['ep'] for c in calls), ['ep-F01', 'ep-F03'])
+        self.assertEqual(again['status'], 'COMPLETE', again['reason'])
+
+    def test_the_report_child_is_told_the_hold_files_of_the_campaign(self):
+        res, seen, started = self._post_seal_with_report(lambda argv, stdout, cwd: 4242)
+        argv, _ = started[0]
+        self.assertEqual(argv[-4:], ['--post-seal', res['out'], '--episode', 'ep-1'])
+        held = argv[argv.index('--hold-files') + 1]
+        self.assertEqual(held, le.hold_list(self.store))
+        with mock.patch.dict(os.environ, {'HOLD_FILES': '/x/LIVE-HOLD:/x/STOP'}):
+            self.assertEqual(le.hold_list(self.store), '/x/LIVE-HOLD:/x/STOP')
+        with mock.patch.dict(os.environ, {'HOLD_FILES': ''}):
+            self.assertEqual(le.hold_list(self.store).split(':'),
+                             [os.path.expanduser('~/odys-work/completion/LIVE-HOLD'), os.path.join(self.store, 'STOP')])
+
+    def test_the_detached_report_child_honours_a_hold_and_exits_at_once(self):
+        """The real incident report child, launched detached as post_seal launches it (its own session, outside any
+        hold-run.sh group): with a hold file present it makes no LLM request and records ABORTED_BY_HOLD."""
+        sys.path.insert(0, os.path.join(lab_env.REPO, 'apps', 'odys-reports', 'tests'))
+        import fixture
+        out = fixture.build(tempfile.mkdtemp(prefix='ps-', dir=self.d))
+        os.makedirs(os.path.join(out, 'logs'))
+        hold = os.path.join(self.d, 'LIVE-HOLD')
+        with open(hold, 'w'):
+            pass
+        home = tempfile.mkdtemp(prefix='home-', dir=self.d)
+        env = {k: v for k, v in os.environ.items() if not k.endswith('_API_KEY')}
+        env.update(HOME=home, HOLD_FILES=hold + ':' + os.path.join(self.d, 'no-STOP'))
+        with mock.patch.dict(os.environ, env, clear=True):
+            rep = le.report_step(out, fixture.EP, le.launch_detached, hold=le.hold_list(self.store))
+        try:
+            self.assertEqual(rep['status'], 'STARTED')
+            child = next(p for p in le._DETACHED if p.pid == rep['pid'])
+            self.assertEqual(child.wait(timeout=60), 8)
+        finally:
+            for p in le._DETACHED:
+                if p.poll() is None:
+                    os.killpg(p.pid, signal.SIGKILL)
+                    p.wait(timeout=10)
+        st = common.read_json(os.path.join(out, 'reports', fixture.EP, 'REPORT-STEP.json'))
+        self.assertEqual(st['status'], 'ABORTED_BY_HOLD')
+        self.assertIn(hold, st['reason'])
+
     def test_the_detached_launcher_returns_at_once_and_the_child_has_its_own_session(self):
         slow = os.path.join(self.d, 'slow-report')
         with open(slow, 'w') as f:

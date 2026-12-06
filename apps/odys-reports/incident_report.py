@@ -4,11 +4,20 @@ after the decisions were sealed, governed and evaluated (local_env.post_seal run
 outcome. The Brain, the policy, governance, the executor and the evaluator never read what it writes
 (tests/test_boundary.py).
 
-    python3 -I -B apps/odys-reports/incident_report.py --post-seal <post-seal dir> --episode <ep> [--template] [--json]
+    python3 -I -B apps/odys-reports/incident_report.py [--hold-files F1:F2] --post-seal <post-seal dir> --episode <ep>
+        [--template] [--json]
 
 reports/<ep>/REPORT-STEP.json (odys.incident-report.step.v1) holds the step's state: RUNNING (with its pid, started_at
-and deadline_at) from its start, then DONE, PARTIAL, NOT_RUN or FAILED (with the reason). local_env.post_seal launches
-this program detached and never waits for it, so this file is the only record of how the step went.
+and deadline_at) from its start, then DONE, PARTIAL, NOT_RUN, FAILED, ABORTED_BY_HOLD or STOPPED (with the reason).
+local_env.post_seal launches this program detached and never waits for it, so this file is the only record of how the
+step went.
+
+The host hold (tools/odys-hold): launched in a session of its own, the step is outside the process group that
+hold-run.sh stops, so it watches the same hold files itself: --hold-files (local_env passes the campaign's), else
+HOLD_FILES, else hold-run.sh's default ~/odys-work/completion/LIVE-HOLD:~/factory-store/STOP (hold_files_of). A hold
+present at the start, before any LLM request, between decisions, or appearing while a request is in flight (a watcher
+polls every HOLD_POLL_S seconds, default 2, and interrupts the step) ends it at once: ABORTED_BY_HOLD, exit 8, as
+hold-run.sh's own. SIGTERM, SIGHUP or Ctrl-C end it as STOPPED (exit 4). The template reports already written stay.
 
 Per decision dNNN of run/<ep>/brain (report_input.load_episode reads the Brain-safe inputs and verifies them):
   1. the template report (template.render) of every verified decision is written first (INCIDENT-REPORT.json with
@@ -25,7 +34,7 @@ Per decision dNNN of run/<ep>/brain (report_input.load_episode reads the Brain-s
 
 The record never holds a key, and it keeps no rejected text (only its sha256; the text stays in the private cache).
 Exit: 0 every decision has a report | 1 a decision did not verify and has none (PARTIAL) | 2 no Brain sequence | 3 error
-(FAILED: a crash or the backstop, with the reason in REPORT-STEP.json).
+(FAILED: a crash or the backstop, with the reason in REPORT-STEP.json) | 4 STOPPED by a signal | 8 ABORTED_BY_HOLD.
 """
 import argparse
 import hashlib
@@ -53,6 +62,36 @@ BACKSTOP_GRACE_S = 60
 
 class Backstop(BaseException):
     """The step ran past its deadline (SIGALRM). A BaseException, so no `except Exception` on the provider path swallows it."""
+
+
+class HoldAbort(BaseException):
+    """A host hold file exists (tools/odys-hold): the step ends at once. A BaseException, like Backstop."""
+
+
+class Stopped(BaseException):
+    """SIGTERM, SIGHUP or Ctrl-C reached the step."""
+
+
+HOLD_POLL_S = 2.0
+
+
+def hold_files_of(env, home):
+    """The hold files the step watches when none are named: HOLD_FILES (':'-separated; an empty value is unset), else the
+    default of tools/odys-hold/hold-run.sh."""
+    listed = env.get('HOLD_FILES') or '%s:%s' % (os.path.join(home, 'odys-work', 'completion', 'LIVE-HOLD'),
+                                                os.path.join(home, 'factory-store', 'STOP'))
+    return [f for f in listed.split(':') if f]
+
+
+def held(files):
+    """The first hold file that exists, or None."""
+    return next((f for f in files or () if os.path.lexists(f)), None)
+
+
+def check_hold(files):
+    h = held(files)
+    if h:
+        raise HoldAbort('the hold file %s exists: stopped before any further LLM request' % h)
 
 
 def sha(b):
@@ -171,8 +210,8 @@ def template_record(item, cfg, key, key_why, template_only):
     return _record(item, bundle, bundle_sha, tpl, llm)
 
 
-def report_one(item, cfg, key, key_why, env, home, transport, deadline, template_only):
-    """The record of one verified decision."""
+def report_one(item, cfg, key, key_why, env, home, transport, deadline, template_only, hold=()):
+    """The record of one verified decision. A hold file raises HoldAbort before the LLM request."""
     bundle, bundle_sha, tpl, llm = _prepared(item, cfg)
     provider, model = cfg.get('provider'), cfg.get('model')
     shown, text, ground = 'template', tpl, {'passed': None, 'problems': []}
@@ -182,6 +221,7 @@ def report_one(item, cfg, key, key_why, env, home, transport, deadline, template
     elif time.monotonic() >= deadline:
         llm.update(status='DEADLINE', reason='the step deadline (total_timeout_s) passed before this decision')
     else:
+        check_hold(hold)                                                      # before each LLM request
         now = time.monotonic()
         answer, fields = _llm_text(bundle, bundle_sha, cfg, key, env, home, transport, max(1, min(cfg['timeout_s'], int(deadline - now))))
         llm.update(fields)
@@ -229,9 +269,10 @@ def _iso_in(seconds):
     return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + seconds))
 
 
-def generate(post_seal, episode, env=None, home=None, transport=pv.https_post, template_only=False):
+def generate(post_seal, episode, env=None, home=None, transport=pv.https_post, template_only=False, hold=()):
     """Write the reports of one episode; returns the step summary (also written to reports/<ep>/REPORT-STEP.json).
-    Raises report_input.NoDecisions when the episode has no Brain sequence."""
+    Raises report_input.NoDecisions when the episode has no Brain sequence, HoldAbort when a hold file exists (checked
+    before every decision and every LLM request)."""
     env = os.environ if env is None else env
     home = home or env.get('HOME') or os.path.expanduser('~')
     start = time.monotonic()
@@ -246,6 +287,7 @@ def generate(post_seal, episode, env=None, home=None, transport=pv.https_post, t
     base = os.path.join(post_seal, 'reports', episode)
     shown, refused, statuses, verified = {'template': 0, 'llm': 0}, [], [], []
     for it in items:
+        check_hold(hold)                                                      # between decisions
         if it['problems']:
             refused.append({'index': it['index'], 'problems': it['problems'][:20]})
             continue
@@ -256,7 +298,8 @@ def generate(post_seal, episode, env=None, home=None, transport=pv.https_post, t
         _write(os.path.join(d, 'INCIDENT-REPORT.md'), rec['markdown'])
         _write_json(os.path.join(d, 'INCIDENT-REPORT.json'), rec)
     for it in verified:                                                       # 2. then the LLM pass
-        rec = report_one(it, cfg, key, key_why, env, home, transport, deadline, template_only)
+        check_hold(hold)
+        rec = report_one(it, cfg, key, key_why, env, home, transport, deadline, template_only, hold)
         d = os.path.join(base, 'd%03d' % it['index'])
         _write(os.path.join(d, 'INCIDENT-REPORT.md'), rec['markdown'])
         _write_json(os.path.join(d, 'INCIDENT-REPORT.json'), rec)
@@ -267,33 +310,98 @@ def generate(post_seal, episode, env=None, home=None, transport=pv.https_post, t
                        model=cfg.get('model'), generated_at=ri.now_iso())
 
 
-def run_step(post_seal, episode, template_only=False, env=None, home=None, transport=None):
+class _HoldWatch:
+    """While the step runs in the main thread: SIGTERM, SIGHUP and SIGINT raise Stopped, and a thread polls the hold files
+    every HOLD_POLL_S seconds and, when one appears, interrupts the main thread (SIGUSR1, which raises HoldAbort), so an LLM
+    request in flight is cut short too. Elsewhere only the checks between decisions and before each request apply."""
+
+    def __init__(self, files, poll):
+        self.files, self.poll, self.prev, self.lock = files, poll, {}, threading.Lock()
+        self.stop, self.armed, self.found = threading.Event(), False, None
+        self.on = threading.current_thread() is threading.main_thread() and hasattr(signal, 'SIGUSR1')
+
+    def _usr1(self, signum, frame):
+        if self.armed:
+            raise HoldAbort('the hold file %s appeared: stopped during the step' % self.found)
+
+    def _stop(self, signum, frame):
+        if self.armed:
+            raise Stopped('stopped by signal %d' % signum)
+
+    def _watch(self):
+        while not self.stop.wait(self.poll):
+            h = held(self.files)
+            if h:
+                with self.lock:
+                    if not self.stop.is_set():
+                        self.found = h
+                        signal.pthread_kill(threading.main_thread().ident, signal.SIGUSR1)
+                return
+
+    def __enter__(self):
+        if self.on:
+            self.prev[signal.SIGUSR1] = signal.signal(signal.SIGUSR1, self._usr1)
+            for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+                self.prev[s] = signal.signal(s, self._stop)
+            self.armed = True
+            self.thread = threading.Thread(target=self._watch, daemon=True)
+            self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        if self.on:
+            self.armed = False                # a signal that still arrives is ignored from here
+            with self.lock:
+                self.stop.set()
+            self.thread.join()
+            for s, h in self.prev.items():
+                signal.signal(s, h)
+        return False
+
+
+def run_step(post_seal, episode, template_only=False, env=None, home=None, transport=None, hold_files=None):
     """generate() under a backstop deadline (SIGALRM at the total deadline + 60 s; each request has its own timeout within
-    the deadline). Never raises: returns (exit, step or None, reason), and records a failure in REPORT-STEP.json. exit:
-    0 DONE | 1 PARTIAL (a decision did not verify) | 2 not an episode id, or no Brain sequence (NOT_RUN) | 3 FAILED (a crash
-    anywhere in the step, configuration included, or the backstop)."""
+    the deadline) and the host hold (hold_files, default hold_files_of: _HoldWatch). Never raises: returns (exit, step or
+    None, reason), and records a failure in REPORT-STEP.json. exit: 0 DONE | 1 PARTIAL (a decision did not verify) | 2 not
+    an episode id, or no Brain sequence (NOT_RUN) | 3 FAILED (a crash anywhere in the step, configuration included, or the
+    backstop) | 4 STOPPED (a signal) | 8 ABORTED_BY_HOLD."""
     if not re.fullmatch(ri.EP, episode or ''):
         return 2, None, '%r is not an episode id' % episode
     post_seal = os.path.abspath(post_seal)
     env = os.environ if env is None else env
+    hold = list(hold_files) if hold_files is not None else hold_files_of(env, home or env.get('HOME') or os.path.expanduser('~'))
+    try:
+        poll = max(0.05, float(env.get('HOLD_POLL_S') or HOLD_POLL_S))
+    except ValueError:
+        poll = HOLD_POLL_S
 
     def on_alarm(signum, frame):
         raise Backstop('the report step ran past its deadline')
     armed = hasattr(signal, 'SIGALRM') and threading.current_thread() is threading.main_thread()
     prev = None
     try:
-        try:
-            cfg = pv.load_config(env=env, home=home or env.get('HOME'))
-            total = cfg['total_timeout_s'] if not cfg['problems'] else 600
-            if armed:
-                prev = signal.signal(signal.SIGALRM, on_alarm)
-                signal.alarm(total + BACKSTOP_GRACE_S)
-            step = generate(post_seal, episode, env=env, home=home, transport=transport or pv.https_post, template_only=template_only)
-        finally:
-            if armed:
-                signal.alarm(0)
-                if prev is not None:
-                    signal.signal(signal.SIGALRM, prev)
+        with _HoldWatch(hold, poll):
+            try:
+                check_hold(hold)                                              # at the start: nothing is written but the state
+                cfg = pv.load_config(env=env, home=home or env.get('HOME'))
+                total = cfg['total_timeout_s'] if not cfg['problems'] else 600
+                if armed:
+                    prev = signal.signal(signal.SIGALRM, on_alarm)
+                    signal.alarm(total + BACKSTOP_GRACE_S)
+                step = generate(post_seal, episode, env=env, home=home, transport=transport or pv.https_post,
+                                template_only=template_only, hold=hold)
+            finally:
+                if armed:
+                    signal.alarm(0)
+                    if prev is not None:
+                        signal.signal(signal.SIGALRM, prev)
+    except HoldAbort as e:
+        _safe_step(post_seal, episode, 'ABORTED_BY_HOLD', str(e))
+        return 8, None, str(e)
+    except (Stopped, KeyboardInterrupt) as e:
+        reason = str(e) if isinstance(e, Stopped) else 'stopped by Ctrl-C'
+        _safe_step(post_seal, episode, 'STOPPED', reason)
+        return 4, None, reason
     except ri.NoDecisions as e:
         _safe_step(post_seal, episode, 'NOT_RUN', str(e))
         return 2, None, str(e)
@@ -323,8 +431,10 @@ def main(argv=None):
     ap.add_argument('--episode', required=True)
     ap.add_argument('--template', action='store_true', help='the template report only: no LLM request')
     ap.add_argument('--json', action='store_true')
+    ap.add_argument('--hold-files', help="the host hold files to watch, ':'-separated (default: HOLD_FILES, else hold-run.sh's)")
     a = ap.parse_args(argv)
-    rc, step, reason = run_step(a.post_seal, a.episode, a.template)
+    rc, step, reason = run_step(a.post_seal, a.episode, a.template,
+                                hold_files=[f for f in a.hold_files.split(':') if f] if a.hold_files is not None else None)
     if step is None:
         print('incident_report: %s' % reason, file=sys.stderr)
         return rc

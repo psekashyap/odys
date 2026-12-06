@@ -1493,12 +1493,16 @@ def _run_wave(runner, jobs):
     return rcs
 
 
+def hold_list(store):
+    """The host hold files, ':'-separated, whether they exist or not: HOLD_FILES (an empty value is unset and never disables
+    the hold), else ~/odys-work/completion/LIVE-HOLD and the store's STOP: the rule of tools/odys-hold/hold-check.sh and
+    hold-run.sh, which the odys wrapper applies before it starts anything (requalify_campaign.hold_files is the same rule)."""
+    return os.environ.get('HOLD_FILES') or (os.path.expanduser('~/odys-work/completion/LIVE-HOLD') + ':' + os.path.join(store, 'STOP'))
+
+
 def hold_files(store):
-    """The host hold files that exist: HOLD_FILES (':'-separated; an empty value is unset and never disables the hold), else
-    ~/odys-work/completion/LIVE-HOLD and the store's STOP: the rule of tools/odys-hold/hold-check.sh, which the odys
-    wrapper applies before it starts anything (requalify_campaign.hold_files is the same rule)."""
-    listed = os.environ.get('HOLD_FILES') or (os.path.expanduser('~/odys-work/completion/LIVE-HOLD') + ':' + os.path.join(store, 'STOP'))
-    return [f for f in listed.split(':') if f and os.path.lexists(f)]
+    """The host hold files that exist (hold_list)."""
+    return [f for f in hold_list(store).split(':') if f and os.path.lexists(f)]
 
 
 # Heavy work that must not share the host with an episode: the guard's memory floors and the host gate assume a quiet host
@@ -1898,21 +1902,22 @@ def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id
     else:
         res = dict(res, status='DONE', run=run, scorecard=card, campaign_scorecard=camp)
     try:
-        res['report'] = report_step(out, episode_id, report_launch or launch_detached)
-    except (KeyboardInterrupt, ChildInterrupted):
+        res['report'] = report_step(out, episode_id, report_launch or launch_detached, hold=hold_list(base_store))
+    except (KeyboardInterrupt, ChildInterrupted) as x:
         res['report'] = {'status': 'NOT_RUN', 'reason': 'interrupted before the report step started', 'log': None,
                          'dir': os.path.join(out, 'reports', episode_id)}
-        raise PostSealInterrupted(res)
+        raise PostSealInterrupted(res, getattr(x, 'signum', None))
     return res
 
 
 class PostSealInterrupted(KeyboardInterrupt):
     """An interruption that arrived once post_seal had finished its own steps (while the detached report step was being
-    started). It carries post_seal's finished result: the campaign records it as it is and still stops."""
+    started). It carries post_seal's finished result: the campaign records it as it is and still stops. signum: the signal
+    (SIGTERM, SIGHUP) when it was one (Terminated), None for a Ctrl-C."""
 
-    def __init__(self, result):
+    def __init__(self, result, signum=None):
         super().__init__('interrupted after the post-seal finished')
-        self.result = result
+        self.result, self.signum = result, signum
 
 
 REPORTS = os.path.join(lab_env.REPO, 'apps', 'odys-reports', 'incident_report.py')     # launched as a child, never imported
@@ -1931,18 +1936,22 @@ def launch_detached(argv, stdout, cwd):
     return child.pid
 
 
-def report_step(out, episode_id, launch, py=None):
+def report_step(out, episode_id, launch, py=None, hold=None):
     """Start the incident reports of one episode, after the evaluator: a child that reads only the sealed Brain records and
     governance verdicts under out/run/EP and writes out/reports/EP, its state included (RUNNING, then DONE, PARTIAL,
-    NOT_RUN or FAILED, with its own deadline and backstop). It starts only when the Brain sequence exists. `launch` starts
-    it and returns its pid without waiting (launch_detached). Only that it started is recorded here, apart: it never
-    changes post_seal's status, its resume or the episode's outcome, and this module reads nothing the reports write.
-    A start that fails is FAILED here, nothing more."""
+    NOT_RUN, FAILED, ABORTED_BY_HOLD or STOPPED, with its own deadline and backstop). It starts only when the Brain sequence
+    exists. `launch` starts it and returns its pid without waiting (launch_detached). Only that it started is recorded
+    here, apart: it never changes post_seal's status, its resume or the episode's outcome, and this module reads nothing
+    the reports write. A start that fails is FAILED here, nothing more.
+    The child runs in a session of its own, outside the process group a hold stops (tools/odys-hold/hold-run.sh), so it is
+    told the host hold files (hold: hold_list of the campaign's store; default hold_list of ~/factory-store, hold-run.sh's
+    own default) and watches them itself: a hold ends it before its next LLM request, or during one (ABORTED_BY_HOLD)."""
     rep = {'status': 'NOT_RUN', 'reason': '', 'log': None, 'dir': os.path.join(out, 'reports', episode_id)}
     if not os.path.isfile(os.path.join(out, 'run', episode_id, 'brain', 'sequence.json')):
         return dict(rep, reason='no Brain sequence for %s' % episode_id)
     log = rep['log'] = os.path.join(out, 'logs', '%s.report.log' % episode_id)
-    argv = [py or sys.executable, '-I', '-B', REPORTS, '--post-seal', out, '--episode', episode_id]
+    hold = hold if hold is not None else hold_list(os.path.expanduser('~/factory-store'))
+    argv = [py or sys.executable, '-I', '-B', REPORTS, '--hold-files', hold, '--post-seal', out, '--episode', episode_id]
     try:
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, 'w') as fh:
@@ -2132,9 +2141,10 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
         wave, started = [], False
         with _terminate_as_interrupt():
             try:
-                # on --resume: a valid episode whose post-seal never ran, was cut off or failed gets it now
-                again = [e for e in camp['episodes'] if e['outcome'] == 'VALID' and
-                         (e.get('post_seal') or {}).get('status') in ('NOT_RUN', 'RUNNING', 'FAILED')]
+                # on --resume: a valid episode whose post-seal never ran, was cut off or failed gets it now; so does one
+                # whose post-seal never started (None): the rest of a wave whose seal() an interruption stopped
+                again = [e for e in camp['episodes'] if e['outcome'] == 'VALID' and (e.get('post_seal') is None or
+                         (e.get('post_seal') or {}).get('status') in ('NOT_RUN', 'RUNNING', 'FAILED'))]
                 for e in again:
                     e['post_seal'] = None
                 seal(again)
@@ -2239,7 +2249,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                     unlaunch(by_scenario[s], prior, 'interrupted before its launch')
                 if status != 'FAILED':
                     status, reason = 'INTERRUPTED', 'interrupted (%s) between episodes; nothing more is launched' % (
-                        'signal %d' % x.signum if isinstance(x, Terminated) else 'Ctrl-C')
+                        'signal %d' % x.signum if getattr(x, 'signum', None) else 'Ctrl-C')
                 left = [s for s in scenarios if by_scenario[s]['outcome'] not in FINISHED]
             except Exception as x:        # noqa: BLE001 -- the record is finished (FAILED), whatever went wrong
                 for sl, s, _, _, prior in (wave if not started else []):

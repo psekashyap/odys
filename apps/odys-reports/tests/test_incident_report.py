@@ -337,6 +337,77 @@ class Reports(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertEqual(self.step_file()['status'], 'NOT_RUN')
 
+    # -- the host hold (tools/odys-hold): the detached step escapes hold-run.sh's process group, so it watches the same files
+    def hold(self):
+        return os.path.join(self.d, 'LIVE-HOLD'), os.path.join(self.d, 'factory-store', 'STOP')
+
+    def test_a_hold_present_at_the_start_stops_the_step_before_any_request(self):
+        live, stop = self.hold()
+        with open(live, 'w'):
+            pass
+        t = Fake(template.narrative)
+        rc, step, reason = ir.run_step(self.out, fixture.EP, env=self.env(ANTHROPIC_API_KEY=KEY), home=self.home, transport=t,
+                                       hold_files=[live, stop])
+        self.assertEqual((rc, t.calls), (8, []))
+        st = self.step_file()
+        self.assertEqual(st['status'], 'ABORTED_BY_HOLD')
+        self.assertIn(live, st['reason'])
+
+    def test_a_hold_between_decisions_stops_the_step_and_the_templates_stay(self):
+        live, stop = self.hold()
+        os.makedirs(os.path.dirname(stop))
+
+        def first_then_hold(b):
+            with open(stop, 'w'):
+                pass
+            return template.narrative(b)
+        t = Fake(first_then_hold)
+        rc, step, reason = ir.run_step(self.out, fixture.EP, env=self.env(ANTHROPIC_API_KEY=KEY), home=self.home, transport=t,
+                                       hold_files=[live, stop])
+        self.assertEqual((rc, len(t.calls)), (8, 1), 'no LLM request after the hold appeared')
+        self.assertEqual(self.step_file()['status'], 'ABORTED_BY_HOLD')
+        self.assertEqual([self.record(i)['shown'] for i in range(3)], ['llm', 'template', 'template'])
+
+    def test_a_hold_during_a_request_ends_the_step_promptly(self):
+        import threading
+        import time
+        live, stop = self.hold()
+        started = threading.Event()
+
+        def slow(url, headers, body, timeout):
+            started.set()
+            time.sleep(60)
+            raise AssertionError('the request was not cut short')
+
+        def hold_soon():
+            started.wait(10)
+            with open(live, 'w'):
+                pass
+        threading.Thread(target=hold_soon, daemon=True).start()
+        t0 = time.monotonic()
+        rc, step, reason = ir.run_step(self.out, fixture.EP, env=self.env(ANTHROPIC_API_KEY=KEY, HOLD_POLL_S='0.1'), home=self.home,
+                                       transport=slow, hold_files=[live, stop])
+        self.assertLess(time.monotonic() - t0, 10)
+        self.assertEqual(rc, 8)
+        self.assertEqual(self.step_file()['status'], 'ABORTED_BY_HOLD')
+
+    def test_without_named_hold_files_the_step_watches_those_of_hold_run(self):
+        self.assertEqual(ir.hold_files_of({'HOLD_FILES': '/a:/b'}, self.home), ['/a', '/b'])
+        self.assertEqual(ir.hold_files_of({'HOLD_FILES': ''}, self.home), [os.path.join(self.home, 'odys-work', 'completion', 'LIVE-HOLD'),
+                                                                          os.path.join(self.home, 'factory-store', 'STOP')])
+
+    def test_a_terminating_signal_records_the_step_as_stopped(self):
+        import signal
+
+        def term(*a, **k):
+            os.kill(os.getpid(), signal.SIGTERM)
+            raise AssertionError('SIGTERM did not stop the step')
+        rc, step, reason = self.run_step(transport=term, ANTHROPIC_API_KEY=KEY)
+        self.assertEqual(rc, 4)
+        st = self.step_file()
+        self.assertEqual(st['status'], 'STOPPED')
+        self.assertIn('signal 15', st['reason'])
+
     def test_reports_are_private_files(self):
         self.gen()
         base = os.path.join(self.out, 'reports')
