@@ -1,31 +1,44 @@
 """Release assets: fetch the model bundle and the dataset from the GitHub release, verify, install (stdlib).
 
-Each asset is one .tar.gz named, with its sha256 and size, in the `release` entry of a manifest committed in the
-repository: apps/odys-models/model-artifacts.json (the model bundle) and apps/odys-models/dataset-artifacts.json (the
-dataset). The same manifest lists, under `files`, the content hash of every file inside the asset. Nothing is used
-before both checks pass:
+What is committed (apps/odys-models/):
+  release-assets.json     the release (repository, tag, status) and its assets: the models archive (size, sha256, top
+                          directory, the per-file manifest model-artifacts.json and the extras it may carry), the
+                          release's SHA256SUMS (size, sha256), and a pointer to the dataset manifest
+  dataset-artifacts.json  the dataset archive (size, sha256, top directory)
+  model-artifacts.json    the sha256 of every model file, by path (the owner's manifest, never edited here)
 
-  1. the asset file: its size and sha256 equal the `release` entry. A download that grows past the committed size is
-     stopped; a file that differs is deleted and refused;
-  2. the files inside: the archive holds regular files and directories only, each below the archive root; they are
-     extracted into a staging directory and installed by install.install, which copies them only when every listed file
-     hashes to its committed value (all or nothing).
+Nothing is used before it passes, in this order:
+  1. SHA256SUMS: its size and sha256 equal the committed values; it must list each archive with its committed sha256;
+  2. the archive: its size and sha256 equal the committed values (a download that grows past the committed size is
+     stopped; a file that differs is deleted and refused);
+  3. the content: regular files and directories only, all below the archive's single top directory (stripped on
+     extraction; './' prefixes accepted; '..', absolute paths, links and devices refused);
+       models   every file model-artifacts.json lists, checked against it, plus exactly the committed extras: the
+                parity features CSV (its documented sha256), the M5 reference export (its own SHA256SUMS) and the M5
+                acceptance note (the archive hash); any other file refuses the install;
+       dataset  every file is listed in the archive's own SHA256SUMS and matches it.
+  Installation is all or nothing (install.install). The models go into the model root (common.MODEL_ROOT); the dataset
+  goes into its own root ($ODYS_DATASET_ROOT, default ~/.odys/datasets/day9-v1). The dataset holds evaluator truth
+  (labels and splits): it is never put inside the model root, nor the model root inside it (real paths compared).
 
-A manifest whose `release.status` is not `published` names no asset hash: the download is refused before anything is
-fetched, and the owner fills `sha256` and `size` when publishing the release. No hash is ever guessed.
+Where the assets come from. The release URL is one setting, $ODYS_RELEASE_URL, by default
+https://github.com/<repository>/releases/download/<tag>. For a github.com release URL and a gh that holds a login
+(GH_TOKEN or GITHUB_TOKEN, or a github.com entry in gh's hosts.yml; decided without the network), the release is found
+by tag through the API, drafts included (`gh api repos/<repo>/releases`), and each asset is fetched by id with
+`gh api -H 'Accept: application/octet-stream' -- repos/<repo>/releases/assets/<id>`: that is how an owner installs from
+the draft. Otherwise, or when the tag or an asset is not found that way, plain HTTPS to <release URL>/<asset> through
+urllib (the system CA bundle, the proxy of the environment): that is how anyone installs once the release is public.
+gh runs in its own process group and is killed as soon as it writes past the committed size. An owner, repository or
+tag that starts with '-' is refused, and positional arguments follow '--'.
 
-Where the asset comes from: the release URL, one config value ($ODYS_RELEASE_URL, default DEFAULT_RELEASE_URL), with
-the asset name appended. For a github.com release URL, `gh release download` is used when gh holds a login (GH_TOKEN or
-GITHUB_TOKEN, or a github.com entry in gh's hosts.yml; nothing is asked of the network to decide); otherwise, or when gh
-fails, plain HTTPS through urllib (the system CA bundle, the proxy of the environment). A local copy of an asset
-(`odys setup --models <file>`) goes through the same two checks. The destination must be a place ODYS may write
-(install._protected: not a checkout, a Factory store or sealed evidence; no symbolic link on the way); that is checked
-before anything is fetched or staged. Staging lives beside the destination, never beside a caller's file.
+Before anything is fetched or staged, the destination must be a place ODYS may write (install._protected: not a
+checkout, a Factory store or sealed evidence; no symbolic link on the way). Staging lives beside the destination, never
+beside a caller's file. A local copy of an asset (`odys setup --models <file>`) goes through steps 2 and 3.
 
-An asset is packed from a tree laid out as its `files` map names them, for example
-  tar -C <tree> -czf odys-models-v1.0.0.tar.gz .
-(the `./` root entry and `./`-prefixed names are accepted; `..`, absolute paths, links and devices are refused).
+The archives are packed with one top directory, from its parent:
+  tar -C <parent> -czf odys-models-v1.tar.gz odys-models-v1
 """
+import json
 import os
 import re
 import shutil
@@ -40,13 +53,18 @@ import urllib.request
 
 from . import common, install
 
-RELEASE_URL_ENV = 'ODYS_RELEASE_URL'
-DEFAULT_RELEASE_URL = 'https://github.com/psekashyap/odys/releases/download/v1.0.0'
+SCHEMA = 'odys.release-assets.v1'
+RELEASE_ASSETS = os.path.join(common.APP_DIR, 'release-assets.json')
 DATASET_MANIFEST = os.path.join(common.APP_DIR, 'dataset-artifacts.json')
+RELEASE_URL_ENV = 'ODYS_RELEASE_URL'
 DATASET_ROOT_ENV = 'ODYS_DATASET_ROOT'
-DEFAULT_DATASET_ROOT = '~/.odys/dataset'
+DEFAULT_DATASET_ROOT = '~/.odys/datasets/day9-v1'
+DOWNLOADABLE = ('published', 'published-pending')
+EXTRA_RULES = ('export', 'archive')                     # or a sha256
+M5_EXPORT_DIR = 'docs/odys-integration/m5-export/M5-REFERENCE-EXPORT/'
 _GITHUB = re.compile(r'https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases/download/([^/]+)')
-_ASSET = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+-]*')
+_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+-]*')
+_HEX = re.compile('[0-9a-f]{64}')
 CHUNK = 1 << 20
 
 
@@ -55,12 +73,70 @@ class Refused(install.Refused):
 
 
 class Unpublished(Refused):
-    """The manifest's release entry names no asset hash yet: nothing was fetched."""
+    """The release is not in a downloadable state: nothing was fetched."""
 
 
-def release_url():
+# ---------------------------------------------------------------------------------------------------------- manifests
+def _asset(entry, where):
+    name, sha, size = entry.get('name'), entry.get('sha256'), entry.get('size')
+    if not (isinstance(name, str) and _NAME.fullmatch(name)):
+        raise Refused('%s: asset name %r is not a plain file name' % (where, name))
+    if not (isinstance(sha, str) and _HEX.fullmatch(sha)):
+        raise Refused('%s: the sha256 of %s is not a sha256' % (where, name))
+    if not (type(size) is int and size > 0):
+        raise Refused('%s: the size of %s is not a positive integer' % (where, name))
+    out = {'name': name, 'sha256': sha, 'size': size}
+    if 'top_dir' in entry:
+        top = entry['top_dir']
+        if not (isinstance(top, str) and _NAME.fullmatch(top)):
+            raise Refused('%s: top_dir %r is not a plain directory name' % (where, top))
+        out['top_dir'] = top
+    return out
+
+
+def load_release(path=None):
+    """The committed release: {'repository', 'tag', 'status', 'models', 'dataset', 'sums'}; each asset {'name', 'size',
+    'sha256'} (+ 'top_dir', 'manifest'; models + 'extras'). Refused when it is not well formed."""
+    path = path or RELEASE_ASSETS
+    here = os.path.dirname(os.path.abspath(path))
+    try:
+        doc = common.read_json(path)
+        assets = doc['assets']
+        ds_manifest = os.path.join(here, assets['dataset']['manifest'])
+        ds = common.read_json(ds_manifest)
+        m = assets['models']
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise Refused('the release manifest %s cannot be read (%s)' % (path, type(e).__name__)) from None
+    if doc.get('schema') != SCHEMA:
+        raise Refused('%s is not an %s manifest' % (path, SCHEMA))
+    repo, tag = doc.get('repository'), doc.get('tag')
+    if not (isinstance(repo, str) and re.fullmatch(r'[A-Za-z0-9_.][A-Za-z0-9_.-]*/[A-Za-z0-9_.][A-Za-z0-9_.-]*', repo)
+            and isinstance(tag, str) and _NAME.fullmatch(tag)):
+        raise Refused('%s: repository or tag is malformed' % path)
+    models = _asset(m, path)
+    models['manifest'] = os.path.join(here, m.get('files') or '')
+    extras = m.get('extras')
+    if not (isinstance(extras, dict) and all(install._safe_rel(k) and (v in EXTRA_RULES or (isinstance(v, str) and _HEX.fullmatch(v)))
+                                             for k, v in extras.items())):
+        raise Refused('%s: the models extras are malformed' % path)
+    models['extras'] = dict(extras)
+    if 'top_dir' not in models:
+        raise Refused('%s: the models asset names no top_dir' % path)
+    rel = dict(ds.get('release') or {})
+    dataset = _asset({'name': rel.get('asset'), 'sha256': rel.get('sha256'), 'size': rel.get('size'), 'top_dir': rel.get('top_dir')},
+                     ds_manifest)
+    dataset['manifest'] = ds_manifest
+    return {'repository': repo, 'tag': tag, 'status': doc.get('status'), 'models': models, 'dataset': dataset,
+            'sums': _asset(assets['sums'], path)}
+
+
+def release_url(spec=None):
     """The base URL the asset names are appended to."""
-    return (os.environ.get(RELEASE_URL_ENV) or DEFAULT_RELEASE_URL).rstrip('/')
+    env = os.environ.get(RELEASE_URL_ENV)
+    if env:
+        return env.rstrip('/')
+    spec = spec or load_release()
+    return 'https://github.com/%s/releases/download/%s' % (spec['repository'], spec['tag'])
 
 
 def dataset_root():
@@ -79,27 +155,15 @@ def github_release(url):
     return repo, tag
 
 
-def release_asset(manifest):
-    """{'asset', 'sha256', 'size'} of a manifest's published release entry, or Refused (nothing fetched)."""
-    install.load_manifest(manifest)                 # the manifest is one, whatever its release entry says
-    doc = common.read_json(manifest)
-    rel = doc.get('release') if isinstance(doc.get('release'), dict) else {}
-    name = os.path.relpath(manifest, common.REPO)
-    if rel.get('status') != 'published':
-        raise Unpublished('the release entry of %s is %s: no asset hash is committed yet, so nothing is downloaded. The hashes '
-                      'come from the owner\'s packaging run: the owner fills release.sha256 and release.size (and the hash '
-                      'of every file under `files`) when publishing the release; until then install a local copy (odys '
-                      'setup --models <path>)' % (name, rel.get('status') or 'missing'))
-    asset, sha, size = rel.get('asset'), rel.get('sha256'), rel.get('size')
-    if not (isinstance(asset, str) and _ASSET.fullmatch(asset)):
-        raise Refused('%s: release.asset %r is not a plain file name' % (name, asset))
-    if not (isinstance(sha, str) and re.fullmatch('[0-9a-f]{64}', sha)):
-        raise Refused('%s: release.sha256 is not a sha256' % name)
-    if not (type(size) is int and size > 0):
-        raise Refused('%s: release.size is not a positive integer' % name)
-    return {'asset': asset, 'sha256': sha, 'size': size}
+def check_roots(model_root, dataset_root_):
+    """Refused when the dataset root and the model root are the same directory or one is inside the other (real paths)."""
+    a, b = os.path.realpath(model_root), os.path.realpath(dataset_root_)
+    if a == b or b.startswith(a.rstrip(os.sep) + os.sep) or a.startswith(b.rstrip(os.sep) + os.sep):
+        raise Refused('the dataset root %s and the model root %s overlap: the dataset (evaluator truth) is never installed in '
+                      'the model root, nor the models in the dataset root' % (dataset_root_, model_root))
 
 
+# ------------------------------------------------------------------------------------------------------------- fetch
 def gh_usable():
     """True when gh is on PATH and holds a login, judged without asking the network: a token in the environment or a
     github.com entry in gh's hosts.yml."""
@@ -115,33 +179,39 @@ def gh_usable():
         return False
 
 
-def _bytes_in(d):
-    total = 0
-    for root, _, files in os.walk(d):
-        for f in files:
-            try:
-                total += os.lstat(os.path.join(root, f)).st_size
-            except OSError:
-                pass
-    return total
-
-
-def gh_fetch(repo, tag, asset, into, size, log, timeout=3600, poll=0.1):
-    """True when gh wrote the asset into `into`. gh runs in its own process group; the whole group is killed as soon as
-    `into` holds more than `size` bytes (Refused) or the timeout passes. gh's own output goes to a file outside `into`."""
-    argv = ['gh', 'release', 'download', '--repo', repo, '--pattern', asset, '--dir', into, '--', tag]
+def gh_release_assets(repo, tag, log):
+    """{asset name: asset id} of the release whose tag_name is `tag`, drafts included, or {} when gh cannot say."""
+    argv = ['gh', 'api', '-X', 'GET', '--', 'repos/%s/releases?per_page=100' % repo]
     log('  $ ' + ' '.join(argv))
-    out = into + '.gh-output'
     try:
-        with open(out, 'wb') as fh:
-            p = subprocess.Popen(argv, stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
+        p = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+        releases = json.loads(p.stdout) if p.returncode == 0 else []
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        log('  gh: %s' % type(e).__name__)
+        return {}
+    for r in releases if isinstance(releases, list) else []:
+        if isinstance(r, dict) and r.get('tag_name') == tag:
+            return {a['name']: a['id'] for a in r.get('assets') or []
+                    if isinstance(a, dict) and isinstance(a.get('name'), str) and type(a.get('id')) is int and a['id'] > 0}
+    log('  gh: no release with tag %s in %s' % (tag, repo))
+    return {}
+
+
+def gh_download(repo, asset_id, path, size, log, timeout=3600, poll=0.1):
+    """True when gh wrote the asset to `path`. gh runs in its own process group; the whole group is killed as soon as the
+    file passes `size` bytes (Refused) or the timeout passes."""
+    argv = ['gh', 'api', '-H', 'Accept: application/octet-stream', '--', 'repos/%s/releases/assets/%d' % (repo, asset_id)]
+    log('  $ ' + ' '.join(argv))
+    try:
+        with open(path, 'wb') as out:
+            p = subprocess.Popen(argv, stdout=out, stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError as e:
         log('  gh: %s' % type(e).__name__)
         return False
     over, deadline = False, time.monotonic() + timeout
     try:
         while p.poll() is None:
-            if _bytes_in(into) > size:
+            if os.path.getsize(path) > size:
                 over = True
                 break
             if time.monotonic() > deadline:
@@ -154,16 +224,9 @@ def gh_fetch(repo, tag, asset, into, size, log, timeout=3600, poll=0.1):
             except OSError:
                 pass
             p.wait()
-        try:
-            with open(out, errors='replace') as fh:
-                for line in fh.read().splitlines()[-5:]:
-                    log('    ' + line)
-            os.remove(out)
-        except OSError:
-            pass
-    if over or _bytes_in(into) > size:
-        raise Refused('gh wrote more than the committed size %d of %s: stopped and refused' % (size, asset))
-    return p.returncode == 0 and os.path.isfile(os.path.join(into, asset))
+    if over or os.path.getsize(path) > size:
+        raise Refused('gh wrote more than the committed size %d of asset %d: stopped and refused' % (size, asset_id))
+    return p.returncode == 0
 
 
 def https_fetch(url, path, size, log):
@@ -179,22 +242,20 @@ def https_fetch(url, path, size, log):
             out.write(block)
 
 
-def fetch(base, asset, into, size, log):
+def fetch(base, want, into, log, gh_ids=None, repo=None):
     """The path of the fetched asset file in `into` (not yet verified)."""
-    path = os.path.join(into, asset)
-    gh = github_release(base)
-    if gh and gh_usable():
-        if gh_fetch(gh[0], gh[1], asset, into, size, log):
+    path = os.path.join(into, want['name'])
+    if gh_ids and want['name'] in gh_ids:
+        if gh_download(repo, gh_ids[want['name']], path, want['size'], log):
             return path
-        log('  gh could not download %s; trying plain HTTPS' % asset)
-        shutil.rmtree(into)
-        os.mkdir(into)
+        log('  gh could not download %s; trying plain HTTPS' % want['name'])
+        os.remove(path)
     try:
-        https_fetch(base + '/' + urllib.parse.quote(asset), path, size, log)
+        https_fetch(base + '/' + urllib.parse.quote(want['name']), path, want['size'], log)
     except Refused:
         raise
     except (OSError, ValueError) as e:            # urllib.error.URLError is an OSError
-        raise Refused('%s could not be downloaded from %s (%s: %s)' % (asset, base, type(e).__name__, e)) from None
+        raise Refused('%s could not be downloaded from %s (%s: %s)' % (want['name'], base, type(e).__name__, e)) from None
     return path
 
 
@@ -203,44 +264,58 @@ def verify_asset(path, want, delete=True):
     size = os.path.getsize(path)
     why = None
     if size != want['size']:
-        why = 'size %d, the manifest says %d' % (size, want['size'])
+        why = 'size %d, the committed size is %d' % (size, want['size'])
     elif common.sha256_file(path) != want['sha256']:
-        why = 'sha256 differs from the manifest'
+        why = 'sha256 differs from the committed value'
     if why:
         if delete:
             os.remove(path)
-        raise Refused('%s: %s: refused%s' % (want['asset'], why, ', the file was deleted' if delete else ''))
+        raise Refused('%s: %s: refused%s' % (want['name'], why, ', the file was deleted' if delete else ''))
 
 
-def extract(archive, into):
-    """Extract regular files and directories, each below `into`; anything else (a link, a device, a path outside) is
-    refused before a byte is written."""
-    try:
-        _extract(archive, into)
-    except (tarfile.TarError, EOFError, OSError) as e:
-        raise Refused('the archive cannot be read (%s: %s)' % (type(e).__name__, e)) from None
+def parse_sums(path, what):
+    """{relative path: sha256} from a `<sha256>  <path>` file. Refused when a line is malformed or repeated."""
+    out = {}
+    with open(path, encoding='utf-8') as fh:
+        for line in fh.read().splitlines():
+            h, sep, name = line.partition('  ')
+            name = name[2:] if name.startswith('./') else name
+            if not (sep and _HEX.fullmatch(h) and install._safe_rel(name) and name not in out):
+                raise Refused('%s: malformed line %r' % (what, line[:120]))
+            out[name] = h
+    return out
 
 
+# ----------------------------------------------------------------------------------------------------------- extract
 def member_name(name):
-    """The archive member's path below the archive root: a leading './' (as `tar -C <tree> -czf <asset> .` writes it)
-    and a trailing '/' are dropped; '' is the root entry itself."""
+    """The archive member's path: a leading './' and a trailing '/' are dropped; '' is the root entry itself."""
     while name.startswith('./'):
         name = name[2:]
     return '' if name in ('.', '') else name.rstrip('/')
 
 
-def _extract(archive, into):
+def extract(archive, into, top):
+    """Extract regular files and directories below the single top directory `top`, with `top/` stripped. Anything else
+    (a file outside `top`, a link, a device, '..') is refused before a byte is written."""
+    try:
+        _extract(archive, into, top)
+    except (tarfile.TarError, EOFError, OSError) as e:
+        raise Refused('the archive cannot be read (%s: %s)' % (type(e).__name__, e)) from None
+
+
+def _extract(archive, into, top):
     with tarfile.open(archive, 'r:gz') as t:
         members = []
         for m in t.getmembers():
             name = member_name(m.name)
-            if name == '' and m.isdir():
-                continue                                   # the root entry './'
-            if not (m.isreg() or m.isdir()) or not install._safe_rel(name):
-                raise Refused('the archive holds %r, which is not a regular file or directory below its root' % m.name)
-            members.append((name, m))
-        for name, m in members:
-            target = os.path.join(into, name)
+            if name in ('', top) and m.isdir():
+                continue                                   # './' and the top directory itself
+            inner = name[len(top) + 1:] if name.startswith(top + '/') else None
+            if not (m.isreg() or m.isdir()) or not inner or not install._safe_rel(inner):
+                raise Refused('the archive holds %r, which is not a regular file or directory below %s/' % (m.name, top))
+            members.append((inner, m))
+        for inner, m in members:
+            target = os.path.join(into, inner)
             if m.isdir():
                 os.makedirs(target, exist_ok=True)
                 continue
@@ -249,10 +324,66 @@ def _extract(archive, into):
                 shutil.copyfileobj(src, out, CHUNK)
 
 
-def check_destination(dest, manifest):
-    """Refused unless ODYS may write the manifest's files into `dest` (install._protected, no symbolic link on the way).
-    Run before anything is fetched or staged."""
-    files = install.load_manifest(manifest)
+def _tree(root):
+    out = []
+    for r, _, files in os.walk(root):
+        out += [os.path.relpath(os.path.join(r, f), root).replace(os.sep, '/') for f in files]
+    return set(out)
+
+
+def models_extras(work, spec):
+    """{path: sha256} of the extras in an extracted models tree, each checked by its rule; Refused when a file is neither
+    listed in model-artifacts.json nor a committed extra, or a committed extra is missing or wrong."""
+    listed = install.load_manifest(spec['manifest'])
+    extras = spec['extras']
+    have = _tree(work)
+    stray = sorted(have - set(listed) - set(extras))
+    if stray:
+        raise Refused('the models archive holds files model-artifacts.json does not list and that are not committed extras: %s'
+                      % ', '.join(stray[:5]))
+    missing = sorted(set(extras) - have)
+    if missing:
+        raise Refused('the models archive lacks the committed extras %s' % ', '.join(missing))
+    export = {k for k, v in extras.items() if v == 'export'}
+    sums = {}
+    if export:
+        sums_rel = M5_EXPORT_DIR + 'SHA256SUMS'
+        if sums_rel not in export:
+            raise Refused('the M5 reference export extras name no SHA256SUMS')
+        sums = parse_sums(os.path.join(work, sums_rel), sums_rel)
+        if {M5_EXPORT_DIR + n for n in sums} != export - {sums_rel}:
+            raise Refused('%s does not list exactly the export files %s' % (sums_rel, sorted(export - {sums_rel})))
+    out = {}
+    for rel, rule in sorted(extras.items()):
+        got = common.sha256_file(os.path.join(work, rel))
+        if _HEX.fullmatch(rule) and got != rule:
+            raise Refused('%s is not the documented file (sha256 %s, documented %s)' % (rel, got[:12], rule[:12]))
+        if rule == 'export' and rel != M5_EXPORT_DIR + 'SHA256SUMS' and sums.get(rel[len(M5_EXPORT_DIR):]) != got:
+            raise Refused('%s differs from the M5 reference export SHA256SUMS' % rel)
+        out[rel] = got
+    return out
+
+
+def dataset_files(work):
+    """{path: sha256} of an extracted dataset tree, every file checked against the archive's own SHA256SUMS, which must
+    list every file but itself."""
+    if not os.path.isfile(os.path.join(work, 'SHA256SUMS')):
+        raise Refused('the dataset archive has no SHA256SUMS')
+    sums = parse_sums(os.path.join(work, 'SHA256SUMS'), 'the dataset SHA256SUMS')
+    have = _tree(work) - {'SHA256SUMS'}
+    if have != set(sums):
+        raise Refused('the dataset SHA256SUMS and the archive differ: unlisted %s, missing %s' % (
+            sorted(have - set(sums))[:5], sorted(set(sums) - have)[:5]))
+    bad = sorted(rel for rel, h in sums.items() if common.sha256_file(os.path.join(work, rel)) != h)
+    if bad:
+        raise Refused('dataset files differ from the archive SHA256SUMS: %s' % ', '.join(bad[:5]))
+    return dict(sums, SHA256SUMS=common.sha256_file(os.path.join(work, 'SHA256SUMS')))
+
+
+# ----------------------------------------------------------------------------------------------------------- install
+def check_destination(dest, files):
+    """Refused unless ODYS may write `files` into `dest` (install._protected, no symbolic link on the way). Run before
+    anything is fetched or staged."""
     why = install._protected(dest)
     if why:
         raise Refused('the destination %s is protected, nothing is fetched or written: %s' % (dest, why))
@@ -262,6 +393,26 @@ def check_destination(dest, manifest):
                       % (dest, ', '.join(links[:5])))
 
 
+def check_dataset_destination(dest, files=None):
+    """check_destination for the dataset root. Its own SHA256SUMS marks an installed dataset root as sealed evidence, so a
+    root that holds exactly a complete dataset install (that SHA256SUMS lists every other file and each one matches) and
+    is not itself inside protected ground passes: the identical archive then reports it already installed, and the
+    installer refuses any other one (nothing is written into it)."""
+    try:
+        check_destination(dest, files or {})
+    except Refused:
+        if install._protected(os.path.dirname(dest)) or os.path.islink(dest) or not _is_dataset_install(dest):
+            raise
+
+
+def _is_dataset_install(dest):
+    try:
+        dataset_files(dest)
+        return True
+    except (Refused, OSError):
+        return False
+
+
 def _staging(dest, prefix):
     """A fresh directory beside `dest` (in its parent), never beside a caller's file."""
     parent = os.path.dirname(dest)
@@ -269,11 +420,29 @@ def _staging(dest, prefix):
     return tempfile.mkdtemp(prefix=prefix, dir=parent)
 
 
-def _install_verified(path, manifest, dest, log):
+def _install_models(archive, spec, dest, log):
     work = _staging(dest, '.odys-release-')
     try:
-        extract(path, work)
-        return install.install(work, dest, manifest, log=log)
+        extract(archive, work, spec['top_dir'])
+        extra = models_extras(work, spec)
+        return install.install(work, dest, spec['manifest'], log=log, extra=extra)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _install_dataset(archive, spec, dest, log):
+    work = _staging(dest, '.odys-release-')
+    try:
+        extract(archive, work, spec['top_dir'])
+        files = dataset_files(work)
+        st = install.status(dest, files=files)
+        if st['ready']:                                     # already installed exactly (its SHA256SUMS protects the root)
+            return {'model_root': dest, 'files': len(files), 'copied': 0, 'already_installed': len(files), 'ready': True}
+        why = install._protected(dest)
+        if why:                                             # an earlier, different dataset install: never written into
+            raise Refused('the dataset root %s is protected and holds a different dataset (%s): nothing was written; '
+                          'move it aside to install this release' % (dest, why))
+        return install.install(work, dest, None, log=log, files=files)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -285,38 +454,91 @@ def _refusing_os_errors(what, fn):
         raise Refused('%s failed (%s: %s): nothing was installed' % (what, type(e).__name__, e)) from None
 
 
-def install_archive(path, manifest, dest, log=print):
-    """A local copy of a release asset: the same checks as a download; the caller's file is never deleted, and nothing
+def _downloadable(spec):
+    if spec['status'] not in DOWNLOADABLE:
+        raise Unpublished('the release %s is %s: nothing is downloaded' % (spec['tag'], spec['status'] or 'missing'))
+
+
+class Release:
+    """One setup run against the release: the gh asset listing and the verified SHA256SUMS are read once."""
+
+    def __init__(self, url=None, log=print, release_path=None):
+        self.spec = load_release(release_path)
+        self.base = (url or release_url(self.spec)).rstrip('/')
+        self.log = log
+        self.gh = github_release(self.base)           # an option-like owner, repository or tag is refused here
+        self._ids = None
+        self._sums = None
+
+    def _gh_ids(self):
+        if self._ids is None:
+            self._ids = gh_release_assets(self.gh[0], self.gh[1], self.log) if self.gh and gh_usable() else {}
+        return self._ids
+
+    def _fetch_verified(self, want, stage):
+        path = fetch(self.base, want, stage, self.log, self._gh_ids(), self.gh and self.gh[0])
+        verify_asset(path, want)
+        return path
+
+    def sums(self, stage):
+        """The release's SHA256SUMS, verified against its committed size and sha256."""
+        if self._sums is None:
+            path = self._fetch_verified(self.spec['sums'], stage)
+            self._sums = parse_sums(path, 'the release SHA256SUMS')
+            os.remove(path)
+        return self._sums
+
+    def _download(self, want, dest, install_fn, files, check=check_destination):
+        _downloadable(self.spec)
+        dest = os.path.abspath(os.path.expanduser(dest))
+
+        def run():
+            check(dest, files)
+            stage = _staging(dest, '.odys-download-')
+            try:
+                listed = self.sums(stage).get(want['name'])
+                if listed != want['sha256']:
+                    raise Refused('the release SHA256SUMS lists %s as %s, not the committed %s: refused' % (
+                        want['name'], (listed or 'nothing')[:12], want['sha256'][:12]))
+                path = self._fetch_verified(want, stage)
+                self.log('  %s: size and sha256 match the committed values and the release SHA256SUMS' % want['name'])
+                return install_fn(path, want, dest, self.log)
+            finally:
+                shutil.rmtree(stage, ignore_errors=True)
+        return _refusing_os_errors('downloading %s' % want['name'], run)
+
+    def models(self, dest):
+        spec = self.spec['models']
+        return self._download(spec, dest, _install_models, install.load_manifest(spec['manifest']))
+
+    def dataset(self, dest, model_root):
+        check_roots(model_root, dest)
+        return self._download(self.spec['dataset'], dest, _install_dataset, {}, check_dataset_destination)
+
+
+def install_models_archive(archive, dest, log=print, release_path=None):
+    """A local copy of the models archive: the same checks as a download; the caller's file is never deleted and nothing
     is written beside it."""
-    want = release_asset(manifest)
+    spec = load_release(release_path)['models']
     dest = os.path.abspath(os.path.expanduser(dest))
-    path = os.path.abspath(os.path.expanduser(path))
+    archive = os.path.abspath(os.path.expanduser(archive))
 
     def run():
-        check_destination(dest, manifest)
-        verify_asset(path, want, delete=False)
-        return _install_verified(path, manifest, dest, log)
-    return _refusing_os_errors('installing %s' % want['asset'], run)
+        check_destination(dest, install.load_manifest(spec['manifest']))
+        verify_asset(archive, spec, delete=False)
+        return _install_models(archive, spec, dest, log)
+    return _refusing_os_errors('installing %s' % spec['name'], run)
 
 
-def download_and_install(manifest, dest, url=None, log=print):
-    """Fetch the manifest's release asset, verify it, install its files into `dest`. Refused (or install.Refused) on any
-    difference or OSError; nothing downloaded is left behind."""
-    want = release_asset(manifest)
-    base = (url or release_url()).rstrip('/')
+def install_dataset_archive(archive, dest, model_root, log=print, release_path=None):
+    """A local copy of the dataset archive, into the dataset root (never inside the model root)."""
+    spec = load_release(release_path)['dataset']
     dest = os.path.abspath(os.path.expanduser(dest))
+    archive = os.path.abspath(os.path.expanduser(archive))
+    check_roots(model_root, dest)
 
     def run():
-        github_release(base)                        # a URL that would pass a gh option is refused before any write
-        check_destination(dest, manifest)
-        stage = _staging(dest, '.odys-download-')
-        try:
-            path = fetch(base, want['asset'], stage, want['size'], log)
-            verify_asset(path, want)
-            log('  %s: size and sha256 match %s' % (want['asset'], os.path.relpath(manifest, common.REPO)))
-            return _install_verified(path, manifest, dest, log)
-        finally:
-            shutil.rmtree(stage, ignore_errors=True)
-            if os.path.exists(stage + '.gh-output'):
-                os.remove(stage + '.gh-output')
-    return _refusing_os_errors('downloading %s' % want['asset'], run)
+        check_dataset_destination(dest)
+        verify_asset(archive, spec, delete=False)
+        return _install_dataset(archive, spec, dest, log)
+    return _refusing_os_errors('installing %s' % spec['name'], run)

@@ -1,11 +1,11 @@
 {
  "files": {},
  "release": {
-  "asset": "odys-dataset-v1.0.0.tar.gz",
-  "sha256": null,
-  "size": null,
-  "status": "unpublished"
+  "asset": "odys-dataset-day9-v1.tar.gz",
+  "sha256": "b9a875e6cff8c404f4d38e47d2b97cc325f733bf5953bd94673da8271b7a71f5",
+  "size": 9532409,
+  "top_dir": "DAY9-ML-RICH-V1-v0077-20261107T1950Z"
  },
  "schema": "odys.dataset.artifact-manifest.v1",
- "statement": "Content hashes of the dataset files, by path below the dataset root (~/.odys/dataset or $ODYS_DATASET_ROOT), and the release asset that carries them (docs/DATASET.md). Data hashes only: the dataset is not in the repository. Unpublished: no hash is committed until the owner's packaging run reports the real ones; until then `odys setup` refuses the dataset download."
+ "statement": "The Day 9 dataset release asset (tag and status in release-assets.json; docs/DATASET.md). The archive is verified by this size and sha256 before it is extracted; every file inside is then checked against the archive's own SHA256SUMS, which must list every file. It holds evaluator truth (labels and splits): it is installed under ~/.odys/datasets/day9-v1 or $ODYS_DATASET_ROOT, never inside the model root, and neither the Brain nor the scorers read it. `files` stays empty: the per-file hashes are the archive's SHA256SUMS."
 }

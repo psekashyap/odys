@@ -88,11 +88,12 @@ def check_tree(source, files):
     return problems
 
 
-def status(dest=None, manifest=None):
-    """The installed state: {'model_root', 'files', 'ok', 'missing', 'mismatched', 'ready'}."""
+def status(dest=None, manifest=None, files=None):
+    """The installed state: {'model_root', 'files', 'ok', 'missing', 'mismatched', 'ready'}. `files` ({path: sha256})
+    stands in for the manifest when given."""
     dest = dest or common.MODEL_ROOT
     try:
-        files = load_manifest(manifest)
+        files = load_manifest(manifest) if files is None else files
     except Refused as e:
         return {'model_root': dest, 'files': 0, 'ok': 0, 'missing': [], 'mismatched': [], 'ready': False, 'refused': str(e)}
     problems = check_tree(dest, files)
@@ -127,16 +128,21 @@ def _links_inside(dest, rels):
     return sorted(set(bad))
 
 
-def install(source, dest=None, manifest=None, log=print):
+def install(source, dest=None, manifest=None, log=print, extra=None, files=None):
     """Copy every manifest file from `source` into the model root `dest`, all or nothing. Returns the report; raises
     Refused (nothing written) or the OSError of a failed copy (nothing changed: the staging directory is removed).
 
     Every file to replace is first copied into a staging directory under the model root and re-hashed there; only when
     all of them are staged are they moved into place, one rename each on the same filesystem. A refusal or a failed copy
-    therefore changes nothing that is installed."""
+    therefore changes nothing that is installed.
+
+    `extra` ({path: sha256}) adds files the manifest does not list (release.py: the archive extras, each checked there);
+    `files` replaces the manifest (release.py: the dataset, whose hashes are its archive's SHA256SUMS)."""
     dest = os.path.abspath(os.path.expanduser(dest or common.MODEL_ROOT))
     source = os.path.abspath(os.path.expanduser(source))
-    files = load_manifest(manifest)
+    files = load_manifest(manifest) if files is None else dict(files)
+    listed = dict(files)
+    files.update(extra or {})
     if not files:
         raise Refused('the committed manifest %s lists no artifact yet: produce it on the host that holds the artifacts '
                       '(`install.py manifest --from <tree>`) and commit it' % os.path.relpath(manifest or MANIFEST, common.REPO))
@@ -172,7 +178,7 @@ def install(source, dest=None, manifest=None, log=print):
             os.replace(os.path.join(stage, '%06d' % i), target)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
-    after = status(dest, manifest)
+    after = status(dest, manifest, listed)
     return {'model_root': dest, 'files': len(files), 'copied': len(todo), 'already_installed': len(files) - len(todo),
             'ready': after['ready']}
 
