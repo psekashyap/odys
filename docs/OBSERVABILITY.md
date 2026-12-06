@@ -35,8 +35,11 @@ policy, governance or the executor to produce it.
   its sha256. The producer (`INFERENCE_SUBJECT_MAX`) and the Mission Control loader (`maxSelfInferenceSubject`) cite
   the same limit.
 
-To collect again later (for example after the post-seal reports and conformance check have run), or to serve the
-metrics to Prometheus:
+After each episode's post-seal conformance step, `factory/local_env.py` (`self_telemetry_refresh`) collects the run
+again, so the record and `odys-self.prom` carry that episode's conformance result. The incident report step runs
+detached after that, so its result appears at the next collect; `serve` collects again every 15 s.
+
+To collect again by hand, or to serve the metrics to Prometheus:
 
     python3 -m factory.self_observability collect --run <run-seq output> [--out DIR]
     python3 -m factory.self_observability serve --run <run-seq output> --port 9469    # loopback /metrics

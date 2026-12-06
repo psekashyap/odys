@@ -95,8 +95,8 @@ calling the file directly. The options are `--list`, `--only ID,ID`, `--profile 
 `imports`, `models-runtime-requirements`, `factory-contracts`, `governed-remediation`, `incident-reports`,
 `d1-d2-regressions`, `scientific-replay`, `models-contract`, `models-prefix-invariance`, `models-formula-parity`,
 `models-formula-shadow`, `models-formula-shadow-host`, `models-formula-agreement`, `models-training-source-fixtures`,
-`brain-evaluation`, `mission-control-api`, `operator-commands`, `integration-tools`, `formal` and
-`formal-conformance`.
+`brain-evaluation`, `mission-control-api`, `operator-commands`, `integration-tools`, `formal`,
+`formal-conformance` and `self-observability`.
 
 | Profile | Budget | What it runs |
 |---|---|---|

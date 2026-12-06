@@ -37,7 +37,13 @@ import time
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, 'contracts'))
-from factory import self_observability as self_obs  # noqa: E402  (passive: docs/OBSERVABILITY.md)
+try:  # passive (docs/OBSERVABILITY.md): a telemetry module that cannot load never stops or changes the pipeline
+    from factory import self_observability as self_obs  # noqa: E402
+except Exception:  # noqa: BLE001
+    class self_obs:  # noqa: N801 - the same three hooks, doing nothing
+        now = staticmethod(lambda: None)
+        stage = staticmethod(lambda *a, **k: None)
+        flush_run = staticmethod(lambda *a, **k: None)
 # the shared heavy lock: the file ODYS_HEAVY_LOCK names (as `odys`, the status sheet and the demo launcher read it)
 LOCK = os.environ.get('ODYS_HEAVY_LOCK') or os.path.expanduser('~/odys-work/.heavy.lock')
 PY = sys.executable

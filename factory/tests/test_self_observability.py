@@ -134,6 +134,19 @@ class Runs(unittest.TestCase):
 
 
 class Passivity(Runs):
+    def test_a_telemetry_module_that_cannot_load_never_stops_the_pipeline(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('pipeline_no_telemetry', pipeline.__file__)
+        mod = importlib.util.module_from_spec(spec)
+        factory_pkg = sys.modules['factory']
+        saved = factory_pkg.__dict__.pop('self_observability')     # `from factory import ...` reads the attribute first
+        self.addCleanup(setattr, factory_pkg, 'self_observability', saved)
+        with mock.patch.dict(sys.modules, {'factory.self_observability': None}):   # its import now raises ImportError
+            spec.loader.exec_module(mod)
+        self.assertIsNot(mod.self_obs, so)
+        self.assertEqual((mod.self_obs.now(), mod.self_obs.stage('governance', None, []), mod.self_obs.flush_run('/x')),
+                         (None, None, None))
+
     def test_a_raising_telemetry_changes_no_decision_record_or_return_value(self):
         """Every hook raises on every call: the run returns the same, and every record and journal it writes is
         byte-identical to the run without telemetry and to the run with it."""

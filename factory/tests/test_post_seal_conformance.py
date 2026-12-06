@@ -93,6 +93,37 @@ class PostSealConformance(unittest.TestCase):
         self.assertIn('conformance VIOLATION: 1 step(s)', res['reason'])
         self.assertEqual(res['report']['status'], 'STARTED', 'the report step still starts')
 
+    def test_odys_self_telemetry_carries_this_episodes_conformance_after_the_step(self):
+        """docs/OBSERVABILITY.md: run-seq flushes ODYS's own telemetry before conformance runs, so post_seal collects it
+        again after the step; odys_conformance_violations_total then counts this episode's violation."""
+        steps = self.steps
+
+        def with_evidence(argv, stdout, cwd):
+            if argv[3].endswith('evidence_pack.py'):
+                os.makedirs(argv[argv.index('--out') + 1], exist_ok=True)
+            return steps(argv, stdout, cwd)
+        self.steps = with_evidence
+        launch, _ = conformance_writer('VIOLATION', 1, [VIOLATION])
+        res = self.post_seal(launch)
+        self.assertEqual((res['status'], res['conformance']['result']), ('DONE', 'VIOLATION'))
+        prom = os.path.join(le.post_seal_dir(self.root, CID), 'run', 'self-telemetry', 'odys-self.prom')
+        with open(prom) as f:
+            lines = [ln for ln in f.read().splitlines() if ln.startswith('odys_conformance_violations_total')]
+        self.assertEqual(lines, ['odys_conformance_violations_total 1'])
+
+    def test_a_failing_self_telemetry_refresh_changes_no_post_seal_result(self):
+        from factory import self_observability as so
+        real = so._flush_run
+
+        def boom(*a, **k):
+            raise RuntimeError('telemetry down')
+        so._flush_run = boom
+        self.addCleanup(setattr, so, '_flush_run', real)
+        launch, _ = conformance_writer('PASS', 0)
+        res = self.post_seal(launch)
+        self.assertEqual((res['status'], res['reason'], res['conformance']['result'], res['report']['status']),
+                         ('DONE', '', 'PASS', 'STARTED'))
+
     def test_a_checker_that_cannot_run_never_changes_the_post_seal_status(self):
         def broken(argv, stdout, cwd):
             raise OSError('no exec')

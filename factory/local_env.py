@@ -1921,6 +1921,17 @@ def post_seal_steps(base_store, campaign_path, episode_id, out, approve_high=Non
 CONFORM_PY = os.path.join(lab_env.REPO, 'tools', 'formal', 'conform.py')     # launched as a child, never imported
 
 
+def self_telemetry_refresh(run):
+    """Collect ODYS's own telemetry of `run` again after the conformance step (docs/OBSERVABILITY.md): run-seq writes it
+    before conformance has run, so its record and odys-self.prom would miss this episode's result. Passive: evaluation-side
+    only, and any failure is swallowed and changes nothing."""
+    try:
+        from . import self_observability
+        self_observability.flush_run(run)
+    except Exception:  # noqa: BLE001 - instrumentation never changes a post-seal result
+        pass
+
+
 def conformance_step(out, episode_id, stops, launch, py=None):
     """The `conformance` post-seal step, after `run`: tools/formal/conform.py replays the episode's journals under `out`
     (governance ledger, approvals, connector audit, intervention records) as a behaviour of formal/OdysSafety.tla and writes
@@ -2088,6 +2099,8 @@ def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id
         if res['conformance']['result'] == 'VIOLATION':    # loud, and never a change of status or of the episode's result
             res['reason'] = '; '.join(x for x in (res['reason'], 'conformance VIOLATION: %d step(s) formal/OdysSafety.tla does '
                                                   'not allow (%s)' % (res['conformance']['violations'], res['conformance']['path'])) if x)
+        if res['status'] == 'DONE':
+            self_telemetry_refresh(res['run'])
         res['report'] = report_step(out, episode_id, report_launch or launch_detached, hold=hold_list(base_store))
     except (KeyboardInterrupt, ChildInterrupted) as x:
         res.setdefault('conformance', {'status': 'NOT_RUN', 'reason': 'interrupted before the conformance step ended'})
