@@ -21,7 +21,7 @@ import (
 // QUALIFIED here, test-only.
 func harnessEpisode(t *testing.T, build func() (episodeharness.Scenario, error), episodeID string, qualified ...string) (string, episodeharness.Result) {
 	t.Helper()
-	clock := harnesstest.NewScaledClock(250)
+	clock := harnesstest.SteppedClockFor(t)
 	env := harnesstest.NewEnvironment(clock)
 	reg := fault.NewRegistry()
 	aenv := actuator.Env{Resolver: env.Resolver(), Now: clock.Now}

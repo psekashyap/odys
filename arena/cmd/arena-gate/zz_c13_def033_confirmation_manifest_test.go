@@ -22,7 +22,7 @@ import (
 // record into the dataset manifest (recovery_confirmation), where Q01 v3
 // reads it, and the manifest reads back valid.
 func TestC13ReplayedSealedE3ManifestCarriesTheConfirmation(t *testing.T) {
-	clock := harnesstest.NewScaledClock(250)
+	clock := harnesstest.SteppedClockFor(t)
 	env := harnesstest.NewEnvironment(clock)
 	reg := fault.NewRegistry()
 	aenv := actuator.Env{Resolver: env.Resolver(), Now: clock.Now}

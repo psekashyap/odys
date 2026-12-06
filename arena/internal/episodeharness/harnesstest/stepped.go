@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"runtime"
+	"strings"
 	"sync"
+	"testing"
 	"time"
 )
 
@@ -47,6 +49,25 @@ func NewSteppedClock() *ScaledClock {
 	<-ready
 
 	return &ScaledClock{base: Base, realStart: time.Now(), factor: 1, step: s}
+}
+
+// SteppedClockFor is a NewSteppedClock for one test: a run on it takes the
+// real time its work takes instead of window/scale, and no real-time stall
+// can move a phase instant. It stops when the test ends, and the test fails
+// if the clock ever had to advance without quiescence (the run would then
+// not be deterministic).
+func SteppedClockFor(t testing.TB) *ScaledClock {
+	t.Helper()
+	clock := NewSteppedClock()
+	t.Cleanup(func() {
+		forced, steps, detail := clock.ForcedSteps(), clock.Steps(), clock.ForcedDetail()
+		clock.Stop()
+		if forced != 0 {
+			t.Errorf("STEPPED_CLOCK_FORCED: %d of %d steps advanced without quiescence; busy:\n%s", forced, steps, strings.Join(detail, "\n---\n"))
+		}
+	})
+
+	return clock
 }
 
 // Stop ends a stepped clock's goroutine. It is a no-op on a scaled clock.

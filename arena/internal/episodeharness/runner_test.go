@@ -70,24 +70,13 @@ func newSteppedRig(t *testing.T, qualified ...string) *rig {
 	return newRigOn(t, steppedClock(t), qualified...)
 }
 
-// steppedClock is a harnesstest.NewSteppedClock for one test: virtual time
-// moves only once every harness goroutine is blocked, so a run takes the real
-// time its work takes instead of window/scale (an 18 s run at x50 takes well
-// under a second), and no real-time stall can move a phase instant. The test
-// fails if the clock ever had to advance without quiescence (the run would
-// then not be deterministic).
+// steppedClock is harnesstest.SteppedClockFor: virtual time moves only once
+// every harness goroutine is blocked (an 18 s run at x50 takes well under a
+// second).
 func steppedClock(t *testing.T) *harnesstest.ScaledClock {
 	t.Helper()
-	clock := harnesstest.NewSteppedClock()
-	t.Cleanup(func() {
-		forced, steps, detail := clock.ForcedSteps(), clock.Steps(), clock.ForcedDetail()
-		clock.Stop()
-		if forced != 0 {
-			t.Errorf("STEPPED_CLOCK_FORCED: %d of %d steps advanced without quiescence; busy:\n%s", forced, steps, strings.Join(detail, "\n---\n"))
-		}
-	})
 
-	return clock
+	return harnesstest.SteppedClockFor(t)
 }
 
 func newRigOn(t *testing.T, clock *harnesstest.ScaledClock, qualified ...string) *rig {

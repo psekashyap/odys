@@ -24,7 +24,7 @@ import (
 // path (assemble -> Decide -> Write).
 func archivedHealthy(t *testing.T, store *episodestore.LocalStore, datasetDir, id string) dataset.Manifest {
 	t.Helper()
-	clock := harnesstest.NewScaledClock(250)
+	clock := harnesstest.SteppedClockFor(t)
 	journal, err := controlstate.NewFSStore(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
