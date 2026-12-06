@@ -2015,6 +2015,30 @@ class LocalFactory(LocalFactoryBase):
         self.assertEqual([c[4] for c in calls], ['authority-pin', 'evaluate', 'evaluate'])
         self.assertEqual((rec['authority']['status'], rec['authority']['reused'], common.sha256_file(pin)), ('PINNED', True, before))
 
+    def test_the_record_and_pin_post_seal_hands_governance_are_accepted_by_it(self):
+        """The real pin and the real campaign record: post_seal_steps hands run-seq --campaign-record <store>/campaigns/<id>/
+        CAMPAIGN.json and --authority <post-seal dir>/MODEL-AUTHORITY.campaign.json, and governance.campaign_authority accepts
+        exactly that pair (and refuses the record with another --authority)."""
+        from v2 import governance as gv
+        runner, _ = self.recorder()
+        root = os.path.join(self.d, 'ps')
+        checked = []
+
+        def run(argv, timeout):                         # the real brain.py authority-pin; evaluate is not under test here
+            return le._authority_tool(argv, timeout) if argv[4] == 'authority-pin' else (3, 'not run')
+
+        def ps(base, cstore, record, cid, ep, ps_root, approve_high=None, mode=None):
+            out = le.post_seal_dir(ps_root, cid)
+            _, auth, with_record = le.post_seal_authority(out, record)
+            argv = dict(le.post_seal_steps(base, record, ep, out, authority=auth, campaign_record=with_record))['run']
+            rec, pin = argv[argv.index('--campaign-record') + 1], argv[argv.index('--authority') + 1]
+            checked.append((gv.campaign_authority(rec, pin), gv.campaign_authority(rec, None)[0], common.sha256_file(pin)))
+            return {'status': 'DONE', 'out': out}
+        self.execute(['F01'], runner=runner, post_seal_root=root, post_seal_fn=ps, authority_run=run)
+        self.assertEqual(len(checked), 1)
+        (sha, why), without, pinned = checked[0]
+        self.assertEqual((sha, why, without), (pinned, '', None))
+
     def test_an_authority_failure_is_recorded_and_never_fails_an_episode(self):
         runner, _ = self.recorder()
         root = os.path.join(self.d, 'ps')

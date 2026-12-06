@@ -214,11 +214,13 @@ def view_summary(v):
             'refused': v.get('refused')}
 
 
-def seq_govern(out, rows, state='_governance', approve_high=None, mode=None, campaign_record=None):
+def seq_govern(out, rows, state='_governance', approve_high=None, mode=None, campaign_record=None, authority=None):
     """Stage 3. mode (auto | observe): the campaign's own mode, handed to governance by argument (it is the remediation mode
     governance reads), so neither the caller's shell nor the policy file decides it; None leaves governance its default.
-    campaign_record: the campaign's CAMPAIGN.json, handed to governance (ODYS_CAMPAIGN_RECORD) only from here, never from the
-    shell: a MODEL_AUTHORITY action basis counts only on the authority that record pinned."""
+    campaign_record, authority: the campaign's CAMPAIGN.json and the --authority file the Brain read (AUTHORITY_SHADOW and
+    None: no file), handed to governance by argument only from here, never from the shell: a MODEL_AUTHORITY action basis
+    counts only when the record is a local_env campaign's own and the Brain read that campaign's pin
+    (governance.campaign_authority)."""
     from v2 import governance as gv
     items = []
     for r in rows:
@@ -229,10 +231,9 @@ def seq_govern(out, rows, state='_governance', approve_high=None, mode=None, cam
     if not items:
         return {}, 0
     env = dict(os.environ, ODYS_REMEDIATION_MODE=mode) if mode else dict(os.environ)
-    env.pop(gv.CAMPAIGN_RECORD_ENV, None)
-    if campaign_record:
-        env[gv.CAMPAIGN_RECORD_ENV] = campaign_record
-    res = gv.govern_sequences(os.path.join(out, state), items, write_root=out, approve_high=approve_high, env=env)
+    res = gv.govern_sequences(os.path.join(out, state), items, write_root=out, approve_high=approve_high, env=env,
+                              campaign_record=campaign_record or None,
+                              authority_file=None if authority in (None, AUTHORITY_SHADOW) else authority)
     for ep, g in sorted(res['episodes'].items()):
         print('govern  %s %s' % (ep, json.dumps(g.get('counts'), sort_keys=True)), flush=True)
     return res['episodes'], res['executor_factory_calls']
@@ -398,7 +399,8 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=Fals
                    {'schema': 'odys.integration.brain-summary.v2', 'data_state': ds_, 'source_git_sha': sha, 'dirty_tree': dirty,
                     'episodes': prev_b.get('episodes', []) + rows, 'views': dict(prev_b.get('views', {}), **views)})
     state = os.path.join('_governance', '+'.join(sorted(episodes))) if append else '_governance'
-    gov, calls = seq_govern(out, rows, state, approve_high, mode, **({'campaign_record': campaign_record} if campaign_record else {}))
+    gov, calls = seq_govern(out, rows, state, approve_high, mode, **({'campaign_record': campaign_record} if campaign_record else {}),
+                            **({'authority': authority} if authority else {}))
     ledger = os.path.join(out, state, 'GOVERNANCE-LEDGER.jsonl')
     ev, camp = seq_evaluate(evidence, out, rows, blinding, ledger=ledger if append and os.path.isfile(ledger) else None)
     total = prev_e.get('executor_factory_calls_total', 0) + calls      # any executor call in the run fails it, always
@@ -454,8 +456,9 @@ def main(argv=None):
                                        "the Brain; omitted, the Brain reads the committed default")
     g.add_argument('--authority-shadow', action='store_true',
                    help="every model stream SHADOW: the campaign's evaluator authority could not be pinned")
-    q.add_argument('--campaign-record', help="the campaign's CAMPAIGN.json, handed to governance: a MODEL_AUTHORITY action "
-                                             "basis counts only on the authority it pinned (omitted: refused)")
+    q.add_argument('--campaign-record', help="the campaign's CAMPAIGN.json (<store>/campaigns/<id>/), handed to governance with "
+                                             "--authority: a MODEL_AUTHORITY action basis counts only when the record pinned "
+                                             "that campaign's own pin and --authority is that pin (otherwise refused)")
     a = ap.parse_args(argv)
     return run_seq(a.evidence, a.out, set(a.only or ()), a.blinding, a.brain_candidate_b1b2, a.append, a.approve_high, a.mode,
                    AUTHORITY_SHADOW if a.authority_shadow else a.authority, a.campaign_record)
