@@ -57,7 +57,7 @@
      "internal/contracts:TestRealRecordsParse": "pin and parse the genuine sealed C13 catalogue v0016, its SHA256SUMS and the FACTORY-C13-V1 selection record (PRIVATE-ONLY evaluator records; a synthetic catalogue would be served as REPLAY)"}},
     "brain-evaluation": {"tests": {
      "test_candidate.TestPolicyFlag.test_off_every_record_is_byte_identical_to_the_frozen_brain": "compares against the frozen installed Brain source revision, which the export's fresh one-commit history cannot contain; it skips (an undeclared skip in the brain-evaluation item)",
-     "test_brain.TestBlinding.test_no_episode_ids_in_source": "skips unless ~/odys-evidence/.../BRAIN-INDEX.json (the private sealed evidence pack index) exists",
+     "test_model_authority.Records.test_the_committed_default_versions_are_the_installed_inventory_candidates": "reads the installed bundle inventory (research/manifests/SIX-STREAM-INVENTORY.json under the model root ~/.odys/models), which an export does not hold; it skips without it (an undeclared skip in the brain-evaluation item)", "test_brain.TestBlinding.test_no_episode_ids_in_source": "skips unless ~/odys-evidence/.../BRAIN-INDEX.json (the private sealed evidence pack index) exists",
      "test_contracts.Examples.test_examples_valid_and_deterministic": "reads research/manifests/SIX-STREAM-INVENTORY.json (PRIVATE-ONLY research custody)",
      "test_contracts.Parity.test_stream_ids_equal_six_stream_inventory": "reads research/manifests/SIX-STREAM-INVENTORY.json (PRIVATE-ONLY research custody)"}},
     "models-formula-parity": {"tests": {
