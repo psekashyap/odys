@@ -307,14 +307,27 @@ def credited_entries(store, credited=None):
     return entries, {'kind': 'CREDITED_14', 'blinding': 'NON_BLIND (scenario mapping from the evaluator-private credited file)'}
 
 
-def _existing_pack(out):
-    """(BRAIN-INDEX, SCENARIOS) of the campaign pack an --append adds to; an empty or absent --out is a new pack ({}, {})."""
+VIEW_SUFFIXES = ('.brainview.json', '.brainview-5s.json')
+
+
+def _existing_pack(out, episodes=()):
+    """(BRAIN-INDEX, SCENARIOS) of the campaign pack an --append adds to; an empty or absent --out is a new pack ({}, {}). An
+    --out that holds only what an interrupted first append of these episodes left (their views, an index's temp file) is a
+    new pack too: those leftovers are removed."""
     if not os.path.exists(out) or not os.listdir(out):
         return {}, {}
+    ip, sp = os.path.join(out, 'brain', 'BRAIN-INDEX.json'), os.path.join(out, 'evaluator', 'SCENARIOS.json')
+    if not os.path.lexists(ip) and not os.path.lexists(sp):
+        found = [os.path.join(d, f) for d, _, fs in os.walk(out) for f in fs]
+        leftovers = {os.path.join(out, 'brain', ep + suf) for ep in episodes for suf in VIEW_SUFFIXES} | {ip + '.tmp', sp + '.tmp'}
+        if set(found) <= leftovers:
+            for f in found:
+                os.remove(f)
+            return {}, {}
     try:
-        with open(os.path.join(out, 'brain', 'BRAIN-INDEX.json')) as fh:
+        with open(ip) as fh:
             idx = json.load(fh)
-        with open(os.path.join(out, 'evaluator', 'SCENARIOS.json')) as fh:
+        with open(sp) as fh:
             scen = json.load(fh)
     except (OSError, ValueError) as e:
         raise SystemExit('refused: --append: %s is not an evidence pack (%s)' % (out, type(e).__name__))
@@ -323,10 +336,31 @@ def _existing_pack(out):
     return idx, scen
 
 
+def _held_verified(store, out, campaigns, held, in_idx, in_scen):
+    """An episode the pack already holds is appended again only from the same sealed input (a retried post-seal): its views
+    verify against the index, and the index and selection name the archive and view of its dataset record. Else refused."""
+    entries, _ = campaign_entries(store, campaigns, set(held))
+    for scenario, ep, run, extra in entries:
+        e, sc = in_idx[ep], in_scen[ep]
+        ds = os.path.join(run or '', 'dataset', ep + '.json')
+        exp = bo.expected_from_dataset(ds) if os.path.isfile(ds) else {}
+        views = [(e.get('file'), e.get('brainview_sha256'))]
+        if (e.get('brainview_5s') or {}).get('status') == 'EXPORTED':
+            views.append((e['brainview_5s']['file'], e['brainview_5s']['brainview_5s_sha256']))
+        same = exp.get('brainview_sha256') == e.get('brainview_sha256') == sc.get('brainview_sha256') and \
+            exp.get('archive_sha256') == sc.get('archive_sha256') and sc.get('scenario') == scenario and \
+            all(f and os.path.isfile(os.path.join(out, 'brain', f)) and sha256_file(os.path.join(out, 'brain', f)) == h for f, h in views)
+        if not same:
+            raise SystemExit('refused: --append: the pack already holds %s from another sealed input (or its view does not '
+                             'verify)' % ep)
+
+
 def build(store, out, campaigns=None, credited=None, episodes=None, append=False):
     """Write the pack. With append (campaign packs only, with episodes), an existing campaign pack in --out is extended by
-    those episodes: an episode it already holds is refused, every file already in the pack stays byte-for-byte as it is
-    (new views are created exclusively), and only the two indexes are rewritten, with the new entries added."""
+    those episodes: an episode it already holds is verified against its sealed input and left as it is (a retried
+    post-seal; another input is refused), what an interrupted append of it left is replaced, every other file already in
+    the pack stays byte-for-byte as it is (new views are created exclusively), and only the two indexes are rewritten, with
+    the new entries added."""
     store, out = os.path.abspath(os.path.expanduser(store)), os.path.abspath(os.path.expanduser(out))
     if out == store or out.startswith(store + os.sep) or out.startswith(REPO + os.sep):
         raise SystemExit('refused: --out must be outside the Factory store and the repository')
@@ -334,12 +368,26 @@ def build(store, out, campaigns=None, credited=None, episodes=None, append=False
         raise SystemExit('refused: --append adds --episode EP of a --campaign record to a campaign pack')
     if not append and os.path.exists(out) and os.listdir(out):
         raise SystemExit('refused: --out exists and is not empty (evidence packs are written once; --append adds an episode)')
-    old_idx, old_scen = _existing_pack(out) if append else ({}, {})
-    held = sorted(set(episodes or ()) & {e.get('episode_id') for e in old_idx.get('episodes', [])})
-    if held:
-        raise SystemExit('refused: --append: the pack already holds %s' % ', '.join(held))
+    old_idx, old_scen = _existing_pack(out, episodes or ()) if append else ({}, {})
     if old_scen and old_scen.get('store') != store:
         raise SystemExit('refused: --append: the pack was built from the store %s, not %s' % (old_scen.get('store'), store))
+    if append:
+        in_idx = {e.get('episode_id'): e for e in old_idx.get('episodes', [])}
+        in_scen = {x.get('episode_id'): x for x in old_scen.get('scenarios', [])}
+        held = sorted(x for x in set(episodes) if x in in_idx and x in in_scen)
+        if held:                                      # a retried post-seal: verified, then nothing to do for these
+            _held_verified(store, out, campaigns, held, in_idx, in_scen)
+        episodes = sorted(set(episodes) - set(held))
+        if not episodes:
+            print('the pack already holds %s from the same sealed input: nothing to do' % ', '.join(held))
+            return 0
+        if old_idx:                                   # an interrupted append: its half entry and views go, the episode is exported again
+            old_idx = dict(old_idx, episodes=[e for e in old_idx['episodes'] if e.get('episode_id') not in episodes])
+            old_scen = dict(old_scen, scenarios=[x for x in old_scen['scenarios'] if x.get('episode_id') not in episodes])
+        for x in episodes:
+            for suf in VIEW_SUFFIXES:
+                if os.path.lexists(os.path.join(out, 'brain', x + suf)):
+                    os.remove(os.path.join(out, 'brain', x + suf))
     if campaigns:
         entries, selection = campaign_entries(store, campaigns, set(episodes) if episodes else None)
     else:
