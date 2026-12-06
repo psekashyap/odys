@@ -92,7 +92,7 @@ func AuthorityV1() Authority {
 		Status: StatusAuthoritative,
 		Tools: map[Tool]string{
 			ToolDQ:          "72768df2c972cf1fc55cfea435115d6ab5a6362d3386d08e6529632a7c2b0f99",
-			ToolEligibility: "880f43ba9b1e4888dec5f2b7917940e8bcb943d87de2d4cc2f30e5d3a7ea51fa",
+			ToolEligibility: "8f884a48c538e5b5fdb903c84f263bd3ed570f7b506f6e6cf4e2e2d480120abd",
 			ToolCorpusBuild: "8ac09978800a7cc188a87b5e67c6927f7b84666c9520b5fa11256eef295feb5c",
 		},
 		FileNames: map[Tool]string{
@@ -115,7 +115,7 @@ func AuthorityV2Proposed() Authority {
 		Status: StatusProposed,
 		Tools: map[Tool]string{
 			ToolDQ:          "67443e83d3eda029035b680469afce3fbee478c3adedb5d04b5831e97bf8ea84",
-			ToolEligibility: "cb6cb09af76bfc7698536449b7719fff04d80131b87e5e0eeda6d61be3e26ca5",
+			ToolEligibility: "9c0d9e913122acee9fbf854552e40d731190e3b6de6dd8a317e169a66801f0f9",
 			ToolCorpusBuild: "f72270c1ddd4f49dbbff7f1f28afb4f580a309614c836b1601aab55fa76669a5",
 		},
 		FileNames: map[Tool]string{
@@ -143,8 +143,8 @@ func AuthorityV3Proposed() Authority {
 		Status: StatusProposed,
 		Tools: map[Tool]string{
 			ToolDQ:          "da87d93b63f4df5ad0b0ab0fb0551f94ab8029922a3fa4c93d6e9fd564329319",
-			ToolEligibility: "0cdbf1588951b118ab93e3c397113cbfc2917d8fcba1c2eafc326a16ee994b9e",
-			ToolCorpusBuild: "c2eba5d8589123681647fcdb73ce0f632337d275c147bb14663c31310de8091e",
+			ToolEligibility: "b3d8edbe6620fc5f0ba13b3bb83113886ff906e7dcd3dab6ae3a0145f6510039",
+			ToolCorpusBuild: "b604b2add3049b435b955c0a3db0cea786ea55ba76ef16cf08bd803543e5beb9",
 		},
 		FileNames: map[Tool]string{
 			ToolDQ:          "stage_evidence_dq_v3.py",
@@ -169,8 +169,8 @@ func AuthorityV4Proposed() Authority {
 		Status: StatusProposed,
 		Tools: map[Tool]string{
 			ToolDQ:          "982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b",
-			ToolEligibility: "9003b82c372aa707df9e5decdfa06e842bdee73ec7d09af4b775fb5d7be1d61e",
-			ToolCorpusBuild: "353053e424c081e45dec48f5f737c23a3451e9ae2072313c8341c7ba42bcbd6b",
+			ToolEligibility: "7cd692df8c7c10d588d854d0ce7c436daf05ad0644693698b93702c0f50aebb5",
+			ToolCorpusBuild: "067775fbff3fd3b10a4669567507ae463d689807562c737e02a789e2b8ab4f57",
 		},
 		FileNames: map[Tool]string{
 			ToolDQ:          "stage_evidence_dq_v4.py",
@@ -197,8 +197,8 @@ func AuthorityV4CProposed() Authority {
 		Status: StatusProposed,
 		Tools: map[Tool]string{
 			ToolDQ:          "31252f088c18e6fa098356012f647bca094428d46ee0ec0cb7e3534b3ca54bb2",
-			ToolEligibility: "05875acf18441cc2aedd4aa953031ac08f16b87bcfec88fac701368388474b80",
-			ToolCorpusBuild: "dd99edd8aa6238d95c558380eff3109027a24483b5c3a54b8db289b821fada52",
+			ToolEligibility: "ddc7a8ab3505d3f074d66d73bcee753f4861c7b7ed650a296c00c71c72fae9ca",
+			ToolCorpusBuild: "eacde1918aed041d4b5ed89645ec3a1c768af124673871500c929579bcc60aa9",
 		},
 		FileNames: map[Tool]string{
 			ToolDQ:          "stage_evidence_dq_v4c.py",

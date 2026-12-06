@@ -6,12 +6,12 @@
   "stage_evidence_dq_v4.py": "982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b",
   "c4_training_eligibility_v4.py": "9003b82c372aa707df9e5decdfa06e842bdee73ec7d09af4b775fb5d7be1d61e",
   "c4_corpus_build_v4.py": "353053e424c081e45dec48f5f737c23a3451e9ae2072313c8341c7ba42bcbd6b",
-  "note": "v4 = tools/day9/dq4 (unmodified)."
+  "note": "v4 = tools/day9/dq4 (unmodified at the time). Since then the sibling sha256 pins were removed from the v4 and v4c eligibility and corpus tools (Rule 6: their sha256 is recorded, not pinned); files below are the current bytes."
  },
  "files": {
   "stage_evidence_dq_v4c.py": "31252f088c18e6fa098356012f647bca094428d46ee0ec0cb7e3534b3ca54bb2",
-  "c4_training_eligibility_v4c.py": "05875acf18441cc2aedd4aa953031ac08f16b87bcfec88fac701368388474b80",
-  "c4_corpus_build_v4c.py": "dd99edd8aa6238d95c558380eff3109027a24483b5c3a54b8db289b821fada52"
+  "c4_training_eligibility_v4c.py": "ddc7a8ab3505d3f074d66d73bcee753f4861c7b7ed650a296c00c71c72fae9ca",
+  "c4_corpus_build_v4c.py": "eacde1918aed041d4b5ed89645ec3a1c768af124673871500c929579bcc60aa9"
  },
  "fixes": {
   "V4C-1 (design Q5 DQ-2)": "--expect-actuator is repeatable; an episode's launched faults must equal the expected list in order (both actuators of the DC-1 compound E3 bound); a Gate-A stage names exactly one, its receipt's",

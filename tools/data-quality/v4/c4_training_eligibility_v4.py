@@ -5,7 +5,7 @@ and nothing else:
   E4-1 (LW-2) --expect-scenario S is REQUIRED for KIND healthy|fault, passed to the validator (V4-2) and recorded in
               expected_identity.scenario; decide() also requires the validator identity expected_scenario == S and
               requirement ID_SCENARIO explicitly PASS for those kinds (absent is never a pass).
-  E4-2        DQ_SHA pins stage_evidence_dq_v4.py; report schema day8-eng.c3.stage-evidence-dq.v4; record schema
+  E4-2        the validator is stage_evidence_dq_v4.py (sha256 recorded); report schema day8-eng.c3.stage-evidence-dq.v4; record schema
               day8-c4.training-eligibility.v4.
 v3 header (unchanged):
 Day 9 release closure (v3): AUTHORITATIVE-CANDIDATE external training-eligibility verdict for ONE sealed stage
@@ -17,7 +17,7 @@ and nothing else (Day 9 defects A4-P1-2/A4-P1-3, M18/M19):
   E3-2 (M19)  the validator report must carry tool_sha256 equal to the pin (absent was accepted).
   E3-3        an ELIGIBLE episode verdict also needs SEAL, SEAL_PIN and ID_CLUSTER explicitly PASS in the validator report
               (an absent requirement is never a pass).
-  E3-4        DQ_SHA pins stage_evidence_dq_v3.py; report schema must be day8-eng.c3.stage-evidence-dq.v3; the verdict
+  E3-4        the validator is stage_evidence_dq_v3.py (sha256 recorded); report schema must be day8-eng.c3.stage-evidence-dq.v3; the verdict
               record schema is day8-c4.training-eligibility.v3; --expect-actuator is recorded when given.
   E3-5        the decision is the pure function decide() (testable without a stage); it applies E3-1..E3-3, so it is
               stricter than v2, never more permissive. A blank (whitespace) expectation never matches (R1-F10).
@@ -34,7 +34,6 @@ Usage: c4_training_eligibility_v3.py STAGE STAGE_DIR KIND(gate|episode|healthy|f
 Runs the pinned evidence/DQ validator itself (never trusts a cached DQ result). Exit: 0 ELIGIBLE, 3 INELIGIBLE or NOT_APPLICABLE
 (gate), 5 the validator itself demands a HALT (telemetry/evidence/identity/safety), 1 tool/input error."""
 import argparse, hashlib, json, os, subprocess, sys, tempfile
-DQ_SHA = '982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b'
 DQ_SCHEMA = 'day8-eng.c3.stage-evidence-dq.v4'
 RECORD_SCHEMA = 'day8-c4.training-eligibility.v4'
 REQUIRED_PASS = ('SEAL', 'SEAL_PIN', 'ID_CLUSTER')
@@ -100,8 +99,7 @@ def main():
         print('TOOL_ERROR: %s exists (no cached verdict is ever reused)' % g.out); sys.exit(1)
     if os.path.realpath(g.out).startswith(os.path.realpath(g.stage_dir) + os.sep):
         print('TOOL_ERROR: the verdict is never written into the stage evidence'); sys.exit(1)
-    if sha(g.dq_tool) != DQ_SHA:
-        print('TOOL_ERROR: evidence/DQ validator is not the pinned tool'); sys.exit(1)
+    vsha = sha(g.dq_tool)   # the validator that runs: recorded and bound to its report, never pinned (Rule 6)
     with tempfile.TemporaryDirectory() as td:
         dqo = os.path.join(td, 'dq.json')
         argv = [sys.executable, '-I', g.dq_tool, g.stage_dir, g.kind, '--seal-file', g.seal_file, '--expect-source', g.expect_source,
@@ -114,7 +112,7 @@ def main():
         if p.returncode not in (0, 3, 5) or not os.path.isfile(dqo):
             print('TOOL_ERROR: validator exit %d: %s' % (p.returncode, (p.stderr or p.stdout).strip()[-300:])); sys.exit(1)
         dq = json.load(open(dqo)); dq_raw_sha = sha(dqo)
-    if dq.get('exit_code') != p.returncode or dq.get('tool_sha256') != DQ_SHA or dq.get('schema') != DQ_SCHEMA:
+    if dq.get('exit_code') != p.returncode or dq.get('tool_sha256') != vsha or dq.get('schema') != DQ_SCHEMA:
         print('TOOL_ERROR: validator output inconsistent with its exit code / tool identity / schema'); sys.exit(1)
     expect = {'source': g.expect_source, 'gate': g.expect_gate_sha, 'image': g.expect_image, 'bundle': g.expect_bundle,
               'episode_id': g.expect_episode_id, 'cluster_uid': g.expect_cluster_uid, 'scenario': g.expect_scenario}
@@ -124,7 +122,7 @@ def main():
            'stage_dir': os.path.realpath(g.stage_dir), 'stage_seal_sha256': sha(os.path.join(g.stage_dir, 'SHA256SUMS')) if os.path.isfile(os.path.join(g.stage_dir, 'SHA256SUMS')) else None,
            'outcomes': {'technical_outcome': dq.get('technical_outcome'), 'telemetry_integrity': dq.get('telemetry_integrity'), 'evidence_complete': dq.get('evidence_complete'),
                         'embedded_arena_gate_disposition': dq.get('arena_gate_disposition'), 'validator_trainability': dq.get('trainability')},
-           'training_eligibility': verdict, 'reasons': reasons, 'halt': dq.get('halt') or [], 'validator': {'sha256': DQ_SHA, 'exit': p.returncode, 'output_sha256': dq_raw_sha, 'argv': argv[2:]},
+           'training_eligibility': verdict, 'reasons': reasons, 'halt': dq.get('halt') or [], 'validator': {'sha256': vsha, 'exit': p.returncode, 'output_sha256': dq_raw_sha, 'argv': argv[2:]},
            'expected_identity': dict(expect, actuator=g.expect_actuator),
            'identities': dq.get('identities') or {}}
     json.dump(rec, open(g.out, 'x'), indent=1, sort_keys=True)
