@@ -685,6 +685,7 @@ class MultiCluster(Tmp):
         out = self.execute(['F01', 'F03', 'F05'], runner=self.children({'F03': 'interrupt'}), post_seal_root=root, post_seal_fn=ps)
         rec = common.read_json(out['campaign'])
         self.assertEqual(out['status'], 'INTERRUPTED')
+        self.assertTrue(out['reason'].startswith('F03 ') and 'F01' not in out['reason'], out['reason'])
         self.assertEqual([e['outcome'] for e in rec['episodes']], ['VALID', 'INTERRUPTED', 'NOT_LAUNCHED'])
         self.assertEqual(rec['episodes'][0]['post_seal']['status'], 'NOT_RUN', 'no post-seal inside an interruption')
         self.assertEqual(calls, [])
@@ -692,6 +693,21 @@ class MultiCluster(Tmp):
         again = self.execute(None, runner=self.children({}), resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps)
         self.assertEqual([a[a.index('--family') + 1] for a, _ in self.runs], ['F03', 'F05'], 'the finished F01 is not launched again')
         self.assertEqual(([c[0] for c in calls], again['status']), (['ep-F01', 'ep-F03', 'ep-F05'], 'COMPLETE'))
+
+    def test_a_stop_set_during_a_wave_is_seen_before_the_next_wave_prepares_its_images(self):
+        self.stop, prepared = False, []
+
+        def admit(home, store, name, now, session_sha=None, **k):
+            return ('the STOP latch is set' if self.stop else ''), {'content_sha256': 'x' * 64}, None
+
+        def runner(argv, env=None, cwd=None):
+            self.stop = True                             # touched while wave 1 runs
+            return self.children({})(argv, env, cwd)
+        with mock.patch.object(le, '_launch_problem', admit):
+            out = le.execute(self.slots[0]['home'], self.store, ['F01', 'F03', 'F06'], tools=('/usr/bin/kubectl', '/tmp/gomod'),
+                             runner=runner, now=1_800_000_000, prepare=lambda *a: prepared.append(a) or {}, clusters=self.slots)
+        self.assertEqual((out['status'], prepared, out['not_launched']), ('REFUSED', [], ['F06']), 'no image build after the STOP')
+        self.assertIn('STOP', out['reason'])
 
     def test_every_wave_is_admitted_again_right_before_its_launch(self):
         self.stop = False

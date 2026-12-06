@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -2511,15 +2512,68 @@ class LocalFactory(LocalFactoryBase):
         runner, _ = self.recorder()
         got = {}
 
-        def many(jobs, stdout=None):
+        def step(argv, stdout, cwd):
             got['ino'] = os.fstat(stdout.fileno()).st_ino
             raise le.ChildInterrupted(143)
-        with mock.patch.object(le, '_launch_many', many):
+        with mock.patch.object(le, '_launch_step', step):
             out = self.execute(['F01', 'F03'], runner=runner, post_seal_root=os.path.join(self.d, 'ps'))
         rec = common.read_json(out['campaign'])
         self.assertEqual((out['status'], rec['episodes'][0]['post_seal']['status']), ('INTERRUPTED', 'NOT_RUN'))
         log = os.path.join(out['post_seal_dir'], 'logs', 'ep-F01.evidence.log')
-        self.assertEqual(got['ino'], os.stat(log).st_ino, 'the post-seal child runs under the forwarding launcher, into its log')
+        self.assertEqual(got['ino'], os.stat(log).st_ino, 'the post-seal child runs under the step launcher, into its log')
+
+    def test_a_post_seal_step_writes_its_stderr_to_its_log(self):
+        log = os.path.join(self.d, 'step.log')
+        with open(log, 'w') as fh:
+            rc = le._launch_step([sys.executable, '-c', 'import sys; print("out"); sys.stderr.write("refused: damaged\\n"); sys.exit(1)'],
+                                 stdout=fh, cwd=self.d)
+        with open(log) as fh:
+            text = fh.read()
+        self.assertEqual(rc, 1)
+        self.assertIn('out', text)
+        self.assertIn('refused: damaged', text, 'a refusal printed on stderr is in the log')
+
+    def test_a_signal_reaches_the_whole_post_seal_step_and_nothing_outlives_it(self):
+        """The step runs in its own process group: SIGINT, SIGTERM and SIGHUP go to the whole group (pipeline.py's heavy
+        children too); a member that ignores them is killed after the grace period. Nothing outlives the step."""
+        grand = ("import signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); signal.signal(signal.SIGINT, signal.SIG_IGN); "
+                 "signal.signal(signal.SIGHUP, signal.SIG_IGN); open(sys.argv[1], 'w').write('ready'); time.sleep(60)")
+
+        def alive(pid):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return False
+            try:
+                with open('/proc/%d/stat' % pid) as f:
+                    return f.read().rsplit(')', 1)[1].split()[0] != 'Z'
+            except OSError:
+                return True
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            with self.subTest(sig):
+                ready, pidf = os.path.join(self.d, 'ready-%d' % sig), os.path.join(self.d, 'pid-%d' % sig)
+                child = ("import subprocess, sys, time; p = subprocess.Popen([sys.executable, '-c', %r, %r]); "
+                         "open(%r, 'w').write(str(p.pid)); time.sleep(60)" % (grand, ready, pidf))
+
+                def send():
+                    for _ in range(200):
+                        if os.path.exists(ready):            # the step's handlers are in place once its child runs
+                            os.kill(os.getpid(), sig)
+                            return
+                        time.sleep(0.05)
+                threading.Thread(target=send, daemon=True).start()
+                t0 = time.monotonic()
+                with open(os.path.join(self.d, 'step-%d.log' % sig), 'w') as fh:
+                    with self.assertRaises(le.ChildInterrupted):
+                        le._launch_step([sys.executable, '-c', child], stdout=fh, cwd=self.d, grace=1)
+                with open(pidf) as f:
+                    gpid = int(f.read())
+                for _ in range(50):
+                    if not alive(gpid):
+                        break
+                    time.sleep(0.1)
+                self.assertFalse(alive(gpid), 'the heavy grandchild is gone too')
+                self.assertLess(time.monotonic() - t0, 30)
 
     def test_sigterm_outside_a_wave_is_recorded_interrupted(self):
         runner, launched = self.recorder()

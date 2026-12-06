@@ -1271,7 +1271,7 @@ def _terminate_as_interrupt():
             signal.signal(s, h)
 
 
-def _launch_many(jobs, stdout=None):
+def _launch_many(jobs):
     """The children that run the Factory, one per cluster of a wave [(argv, env, cwd)]: each its own process, its own exit
     status, all started before any is waited for. A Ctrl-C reaches them as it reaches this tool (one process group), and the
     Factory then stops each episode and verifies its cleanup (lifecycle F5, S12: further signals are deferred until the
@@ -1280,8 +1280,8 @@ def _launch_many(jobs, stdout=None):
     every cluster meanwhile: it never kills a child (subprocess.run would, a quarter of a second after a Ctrl-C, and so cut
     off the cleanup), and after an interruption it launches nothing more (ChildInterrupted, with every exit status). A child
     that cannot be started ends the wave once the started ones have exited (WaveFailed, with their exit status). The
-    children's output goes to `stdout` (default this tool's stderr: the operator sees it, and with --json stdout stays
-    exactly one JSON document). The post-seal steps run through here too, one child at a time, with their log as stdout."""
+    children's own progress goes to this tool's stderr: the operator sees it, and with --json stdout stays exactly one JSON
+    document."""
     got, children = [], []
 
     def on_signal(signum, frame):
@@ -1300,7 +1300,7 @@ def _launch_many(jobs, stdout=None):
         early = len(got)
         try:
             for argv, env, cwd in jobs:
-                children.append(subprocess.Popen(argv, env=env, cwd=cwd, stdout=stdout or sys.stderr))
+                children.append(subprocess.Popen(argv, env=env, cwd=cwd, stdout=sys.stderr))
         except Exception as x:                           # noqa: BLE001 -- the started children are still waited for
             failed = x
         finally:
@@ -1636,9 +1636,74 @@ def post_seal_steps(base_store, campaign_path, episode_id, out, approve_high=Non
              + (['--mode', mode] if mode else []))]
 
 
-def _launch_step(argv, stdout, cwd):
-    """One post-seal step: a child under _launch_many (a signal reaches it and it is waited for; never an orphan)."""
-    return _launch_many([(argv, None, cwd)], stdout=stdout)[0]
+STEP_GRACE_S = 30          # how long a signalled post-seal step (and what it started) has to end before SIGKILL
+
+
+def _signal_group(pgid, signum):
+    try:
+        os.killpg(pgid, signum)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _group_gone(pgid):
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    return False
+
+
+def _launch_step(argv, stdout, cwd, grace=STEP_GRACE_S):
+    """One post-seal step (an offline tool: evidence_pack.py, pipeline.py and the heavy children it starts), its output and
+    errors into `stdout` (its log). It runs in its own process group: SIGINT, SIGTERM and SIGHUP that reach this tool go to
+    the whole group (a Ctrl-C no longer reaches it through the terminal, so it is passed on too). After a signal, the step
+    has `grace` seconds to end, then its group is killed (SIGKILL); once its leader has exited, what remains of the group
+    gets SIGTERM, the same bounded wait and SIGKILL. Nothing it started outlives it. A signal is raised afterwards as
+    ChildInterrupted; otherwise the exit status is returned."""
+    got, box = [], []
+
+    def on_signal(signum, frame):
+        got.append(signum)
+        if box:
+            _signal_group(box[0].pid, signum)
+    prev = {}
+    if threading.current_thread() is threading.main_thread():
+        for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            prev[s] = signal.getsignal(s)
+            if prev[s] is not signal.SIG_IGN:
+                signal.signal(s, on_signal)
+    try:
+        child = subprocess.Popen(argv, cwd=cwd, stdout=stdout, stderr=subprocess.STDOUT, start_new_session=True)
+        box.append(child)
+        for s in list(got):                              # arrived while it was being started
+            _signal_group(child.pid, s)
+        deadline, killed = None, False
+        while True:
+            if got and deadline is None:
+                deadline = time.monotonic() + grace
+            try:
+                rc = child.wait(timeout=0.2)
+                break
+            except subprocess.TimeoutExpired:
+                if deadline is not None and not killed and time.monotonic() >= deadline:
+                    _signal_group(child.pid, signal.SIGKILL)
+                    killed = True
+        if got:                                          # the leader ended: the rest of its group goes too
+            _signal_group(child.pid, signal.SIGTERM)
+            end = time.monotonic() + grace
+            while not _group_gone(child.pid) and time.monotonic() < end:
+                time.sleep(0.1)
+            if not _group_gone(child.pid):
+                _signal_group(child.pid, signal.SIGKILL)
+    finally:
+        for s, h in prev.items():
+            signal.signal(s, h)
+    if got:
+        raise ChildInterrupted(rc)
+    return rc
 
 
 def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id, out_root, approve_high=None, mode=None, launch=None):
@@ -1652,8 +1717,9 @@ def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id
     episode's decisions were sealed in the episode, and the evaluator seals the sequence again before it reads truth. It
     refuses while the episode's store writer lock is held. Nothing here touches Kubernetes or writes to the store. Both
     steps may run again for the same episode (a resumed campaign): a finished step is verified and left as it is, a half
-    one is replaced. Each step is a child of launch (default _launch_step): a signal reaches it, it is waited for, and the
-    interruption is raised (ChildInterrupted) once it has exited.
+    one is replaced. Each step is a child of launch (default _launch_step: its own process group, its stderr in its log;
+    a signal reaches the whole group, which is waited for, then killed after a grace period) and the interruption is
+    raised (ChildInterrupted) once it has ended.
     Returns {'status': DONE | FAILED, 'out', 'step', 'reason', 'logs', 'mode'}: DONE only when the run step exited 0 and both
     the episode's scorecard and the campaign scorecard exist; a failure never changes the episode's result."""
     launch = launch or _launch_step
@@ -1728,8 +1794,8 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
     throughout), its own store (cluster_store) and its own Prometheus port; the next wave starts when every episode of
     the wave has ended. Never two episodes on one cluster.
 
-    Checked before the campaign and again right before every wave launches (after its world images were prepared and after
-    any post-seal), for every cluster (_launch_problem): the STOP latches, the hold files, a session in force and unchanged,
+    Checked before the campaign, before any world image is prepared, and again right before every wave launches (after its
+    world images were prepared and after any post-seal), for every cluster (_launch_problem): the STOP latches, the hold files, a session in force and unchanged,
     the topology, the caps, no heavy work on the host; a refusal launches nothing of the wave. A child succeeded only with
     its own record (_child_outcome). A scenario that is refused or not valid is recorded and the next one is launched; an
     unclean or unknown cleanup, a STOP, a hold, an interruption (Ctrl-C, or SIGTERM/SIGHUP, passed on to the children) or a
@@ -1846,6 +1912,14 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
             if e['outcome'] in ('PENDING', 'NOT_LAUNCHED'):
                 e.update(outcome='NOT_LAUNCHED', reason=why)
 
+        def refusal(t):
+            """('REFUSED', why) when a cluster is not admitted now (_launch_problem: STOP, holds, session, caps, busy host)."""
+            for sl in slots:
+                why = _launch_problem(sl['home'], sl['store'], sl['name'], t, sl['session_sha'], busy=busy, global_store=base_store)[0]
+                if why:
+                    return 'REFUSED', why if len(slots) == 1 else 'cluster %s: %s' % (sl['name'], why)
+            return None, ''
+
         wave, started = [], False
         with _terminate_as_interrupt():
             try:
@@ -1859,10 +1933,14 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                 while queue and not status:
                     picks = []
                     for sl in slots:
-                        while queue and not any(p[0] is sl for p in picks):
+                        while queue and not status and not any(p[0] is sl for p in picks):
                             s = queue.pop(0)
                             e = by_scenario[s]
                             if not plan_only and not sl['prepared'] and world_images.needs_f06([s]):
+                                status, reason = refusal(clock())   # no image build or kind load after a STOP, a hold, heavy work
+                                if status:
+                                    queue[:0] = [p[1] for p in picks] + [s]
+                                    break
                                 try:                         # this cluster's world images, once they prepare; else this one is refused
                                     sl['prepared'] = prepare(sl['home'], sl['store'], sl['name'], [s]) or {}
                                 except LocalRefused as x:
@@ -1874,15 +1952,14 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                                     sl['ledger'].event('RUN_FACTORY_PREPARE_REFUSED', scenario=s, reason=str(x)[:500])
                                     continue
                             picks.append((sl, s))
+                        if status:
+                            break
+                    if status:
+                        break
                     if not picks:
                         continue
                     t = clock()
-                    for sl in slots:                         # right before the launch: admitted again, or nothing of the wave
-                        why = _launch_problem(sl['home'], sl['store'], sl['name'], t, sl['session_sha'], busy=busy,
-                                              global_store=base_store)[0]
-                        if why:
-                            status, reason = 'REFUSED', why if len(slots) == 1 else 'cluster %s: %s' % (sl['name'], why)
-                            break
+                    status, reason = refusal(t)              # right before the launch: admitted again, or nothing of the wave
                     if status:
                         queue[:0] = [s for _, s in picks]
                         break
@@ -1936,9 +2013,11 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                         status, reason = 'FAILED', '; '.join('%s: %s' % (e['scenario'], e['reason']) for e in unsafe)
                     elif failed:
                         status, reason = 'FAILED', 'a child could not be started (%s); nothing more is launched' % failed
-                    elif interrupted:
-                        status, reason = 'INTERRUPTED', '%s: %s; nothing more is launched' % (', '.join(e['scenario'] for e in done),
-                                                                                              interrupted)
+                    elif interrupted:                               # only the entries the interruption stopped
+                        cut = [e for e in done if e['outcome'] == 'INTERRUPTED']
+                        status, reason = 'INTERRUPTED', ('%s interrupted (exit %s); nothing more is launched' % (
+                            ', '.join(e['scenario'] for e in cut), ', '.join(str(e['exit']) for e in cut)) if cut else
+                            'interrupted after %s ended; nothing more is launched' % ', '.join(e['scenario'] for e in done))
                     if status:
                         camp.update(status=status, reason=reason)
                     _save_campaign(camp, cp['record'])
