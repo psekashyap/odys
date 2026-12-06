@@ -17,7 +17,10 @@ decision: the connector's answer and the Brain's own later decisions of the same
 outcomes, and the sequence's final reason). Never the evaluator's recovery verdict.
 
 Every decision is verified with the contracts' own rules (odys_contracts.problems: schema, cross-field rules, seal) and
-against its sequence (sequence_problems); a verdict is used only when its stamp verifies and it names this decision's seal.
+against its sequence (sequence_problems); a verdict is used only when its stamp verifies and it names this decision's seal,
+and a connector record only when it is the connector's answer to that verdict's own request, with the known shape
+(_connector_problems). Every file is opened one path component at a time (openat, O_NOFOLLOW, O_DIRECTORY): a symlink or
+a non-regular file anywhere below the post-seal root is refused, so a linked directory cannot lead into evaluator output.
 
 build_bundle() projects one decision into the report input (odys.incident-report.input.v1): the facts the template and
 the LLM may state, with no path, hash, JSON pointer, source identity, host or user name. Floats are rounded once, here,
@@ -30,6 +33,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +42,8 @@ sys.path.insert(0, os.path.join(REPO, 'contracts'))
 sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
 import odys_contracts as oc  # noqa: E402
 from v2.governance import sequence_problems_by_decision  # noqa: E402  (governance's own rule: a problem naming no decision applies to all)
+from v2.connector import schemas as connector_schemas  # noqa: E402
+from v2.connector.approvals import decision_hash as connector_decision_hash  # noqa: E402  (the connector's identity of a request)
 
 SCHEMA = 'odys.incident-report.input.v1'
 EP = r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}'
@@ -47,6 +53,10 @@ VERDICT_SCHEMA = 'odys.governance.verdict.v1'
 VERDICT_UNSTAMPED = ('content_sha256', 'ledger', 'idempotent_replay')   # added after common.stamp
 MAX_BYTES = 32 << 20
 GOVERNANCE_ID, RECOVERY_ID = 'governance:verdict', 'recovery:outcome'
+LIVE_MODE = 'AUTO_RECOVER'
+CODE = re.compile(r'^[A-Z][A-Z0-9_]{0,63}$')
+_CLOEXEC = getattr(os, 'O_CLOEXEC', 0)
+_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | _CLOEXEC
 
 
 class NotBrainSafe(Exception):
@@ -61,14 +71,44 @@ def brain_safe(rel):
     return isinstance(rel, str) and bool(BRAIN_SAFE.match(rel)) and '..' not in rel.split('/')
 
 
+def _open_beneath(root, parts, rel):
+    """A read-only fd of root/<parts>, opened one component at a time relative to its parent (openat) with O_NOFOLLOW, every
+    directory with O_DIRECTORY: a symlink or a non-directory anywhere under root refuses (NotBrainSafe), so the path read
+    is the path checked, never a link into evaluator output. None when a component does not exist."""
+    try:
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | _CLOEXEC)
+    except FileNotFoundError:
+        return None
+    try:
+        for name in parts[:-1]:
+            try:
+                nfd = os.open(name, _DIR, dir_fd=fd)
+            except FileNotFoundError:
+                return None
+            except OSError as e:   # ELOOP / ENOTDIR: a symlink or not a directory
+                raise NotBrainSafe('%s: %s is not a real directory (%s)' % (rel, name, e.strerror))
+            os.close(fd)
+            fd = nfd
+        try:
+            ffd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | _CLOEXEC, dir_fd=fd)
+        except FileNotFoundError:
+            return None
+        except OSError as e:
+            raise NotBrainSafe('%s is not a regular file (%s)' % (rel, e.strerror))
+    finally:
+        os.close(fd)
+    if not stat.S_ISREG(os.fstat(ffd).st_mode):
+        os.close(ffd)
+        raise NotBrainSafe('%s is not a regular file' % rel)
+    return ffd
+
+
 def read_brain_safe(root, rel):
     """(object, sha256 of the bytes) of one Brain-safe file, or (None, None) when it does not exist. The only reader here."""
     if not brain_safe(rel):
         raise NotBrainSafe('%s is not a Brain-safe input of an incident report' % rel)
-    path = os.path.join(root, *rel.split('/'))
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-    except FileNotFoundError:
+    fd = _open_beneath(root, rel.split('/'), rel)
+    if fd is None:
         return None, None
     with os.fdopen(fd, 'rb') as f:
         raw = f.read(MAX_BYTES + 1)
@@ -94,6 +134,39 @@ def _verdict_problems(v, decision_sha):
         return 'the governance verdict stamp does not verify'
     if v.get('decision_sha256') != decision_sha:
         return 'the governance verdict names another decision'
+    return None
+
+
+def _connector_problems(c, v):
+    """Why a CONNECTOR record is not the connector's answer to the verified verdict v's own request, or None. Governance
+    submits only an ALLOWED verdict's connector_request (Governor.submit); the answer names that request by the connector's
+    decision hash (approvals.decision_hash) and, for a LIVE submission, by its decision id, idempotency key and request hash."""
+    req = v.get('connector_request')
+    if v.get('result') != 'ALLOWED' or not isinstance(req, dict):
+        return 'the verified verdict made no connector request'
+    if not isinstance(c, dict):
+        return 'the connector record is not an object'
+    if c.get('mode') not in connector_schemas.MODES or c.get('status') not in connector_schemas.STATUSES:
+        return 'the connector record has no known mode and status'
+    if c.get('final_outcome') is not None and c.get('final_outcome') not in connector_schemas.OUTCOMES:
+        return 'the connector record has an unknown final outcome'
+    if not isinstance(c.get('executed'), bool) or c.get('would_execute') not in (None, True, False):
+        return 'the connector record has no boolean executed'
+    rs = c.get('reasons')
+    if not isinstance(rs, list) or len(rs) > 32 or not all(isinstance(r, str) and CODE.match(r) for r in rs):
+        return 'the connector record reasons are not a list of codes'
+    live = v.get('effective_mode') == LIVE_MODE or req.get('requested_mode') == LIVE_MODE
+    if c['mode'] != (LIVE_MODE if live else req.get('requested_mode')):
+        return 'the connector record answers another mode than the verdict requested'
+    try:
+        dh = connector_decision_hash(req)
+    except (KeyError, TypeError, AttributeError):
+        return 'the verdict connector request has no identity'
+    if c.get('decision_hash') != dh:
+        return 'the connector record answers another request'
+    if live and (c.get('connector_decision_id') != req.get('decision_id') or c.get('idempotency_key') != req.get('idempotency_key')
+                 or c.get('request_sha256') != oc.sha256_obj(req)):
+        return 'the connector record does not name the verdict request'
     return None
 
 
@@ -136,6 +209,10 @@ def load_episode(root, ep):
             elif it['verdict'] is None:
                 continue
             else:
+                why = _connector_problems(obj, it['verdict'])
+                if why:
+                    it['notes'].append('%s: the connector record is not used' % why)
+                    continue
                 it['connector'] = obj
             it['inputs'].append({'file': rel, 'schema': obj.get('schema', 'governance CONNECTOR record') if isinstance(obj, dict) else None,
                                  'sha256': sha})

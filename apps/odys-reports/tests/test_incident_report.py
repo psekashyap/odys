@@ -184,17 +184,26 @@ class Reports(unittest.TestCase):
             opened.append(str(f))
             return real_open(f, *a, **k)
 
+        paths = {}   # fd -> path, so an open relative to a directory fd (openat) is recorded by its full path
+
         def spy_os_open(f, *a, **k):
-            opened.append(str(f))
-            return real_os_open(f, *a, **k)
+            full = os.path.join(paths[k['dir_fd']], f) if k.get('dir_fd') is not None else str(f)
+            opened.append(full)
+            fd = real_os_open(f, *a, **k)
+            paths[fd] = full
+            return fd
         t = Fake(template.render)
         with mock.patch.object(builtins, 'open', spy_open), mock.patch.object(os, 'open', spy_os_open):
             self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
         under = [os.path.relpath(p, self.out) for p in opened if p.startswith(self.out + os.sep)]
         reads = [p for p in under if not p.startswith('reports' + os.sep)]
         self.assertTrue(reads)
-        for p in reads:
+        files = [p for p in reads if not os.path.isdir(os.path.join(self.out, p))]
+        self.assertTrue(files)
+        for p in files:
             self.assertTrue(ri.brain_safe(p.replace(os.sep, '/')), p)
+        for p in set(reads) - set(files):   # the directories walked to reach them, one component at a time
+            self.assertTrue(any(f.startswith(p + os.sep) for f in files), p)
         for c in t.calls:
             self.assertNotIn(fixture.CANARY, json.dumps(c['body']))
             self.assertNotIn(self.d, json.dumps(c['body']))

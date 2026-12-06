@@ -63,6 +63,151 @@ class Inputs(unittest.TestCase):
         self.assertTrue(any('verdict' in n for n in item['notes']), item['notes'])
         self.assertEqual(item['problems'], [])
 
+    # -- symlinked directories: the walk opens every component with O_NOFOLLOW, so none can lead into evaluator output --
+    def _canary_tree(self, root):
+        truth = {'schema': 'odys.decision.sequence.v1', 'decisions': [], 'note': fixture.CANARY, 'verdict': fixture.CANARY}
+        for rel in ('brain/sequence.json', 'brain/d000/decision.json', 'governance-seq/d000/VERDICT.json'):
+            path = os.path.join(root, *rel.split('/'))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w') as f:
+                json.dump(truth, f)
+
+    def _assert_no_canary(self):
+        try:
+            items = ri.load_episode(self.out, fixture.EP)
+        except (ri.NotBrainSafe, ri.NoDecisions):
+            return
+        self.assertNotIn(fixture.CANARY, json.dumps([i['decision'] for i in items] + [i['verdict'] for i in items]))
+
+    def _link_into_eval(self, rel):
+        """Replace run/<ep>/<rel> (a directory) by a symlink to a canary tree under run/<ep>/eval/."""
+        ep = os.path.join(self.out, 'run', fixture.EP)
+        decoy = os.path.join(ep, 'eval', 'decoy')
+        self._canary_tree(decoy)
+        shutil.rmtree(os.path.join(ep, *rel.split('/')))
+        os.symlink(os.path.join(decoy, *rel.split('/')), os.path.join(ep, *rel.split('/')))
+
+    def test_a_symlinked_episode_directory_is_refused(self):
+        run = os.path.join(self.out, 'run')
+        decoy = os.path.join(self.d, 'decoy-ep')
+        self._canary_tree(decoy)
+        shutil.rmtree(os.path.join(run, fixture.EP))
+        os.symlink(decoy, os.path.join(run, fixture.EP))
+        with self.assertRaises(ri.NotBrainSafe):
+            ri.read_brain_safe(self.out, 'run/%s/brain/sequence.json' % fixture.EP)
+        self._assert_no_canary()
+
+    def test_a_symlinked_brain_directory_is_refused(self):
+        self._link_into_eval('brain')
+        with self.assertRaises(ri.NotBrainSafe):
+            ri.read_brain_safe(self.out, 'run/%s/brain/sequence.json' % fixture.EP)
+        self._assert_no_canary()
+
+    def test_a_symlinked_decision_directory_is_refused(self):
+        self._link_into_eval('brain/d000')
+        with self.assertRaises(ri.NotBrainSafe):
+            ri.read_brain_safe(self.out, 'run/%s/brain/d000/decision.json' % fixture.EP)
+        self._assert_no_canary()
+
+    def test_a_symlinked_governance_directory_is_refused(self):
+        self._link_into_eval('governance-seq/d000')
+        with self.assertRaises(ri.NotBrainSafe):
+            ri.read_brain_safe(self.out, 'run/%s/governance-seq/d000/VERDICT.json' % fixture.EP)
+        self._assert_no_canary()
+        self._link_into_eval('governance-seq')
+        with self.assertRaises(ri.NotBrainSafe):
+            ri.read_brain_safe(self.out, 'run/%s/governance-seq/d001/VERDICT.json' % fixture.EP)
+
+    def test_a_symlinked_run_directory_is_refused(self):
+        decoy = os.path.join(self.d, 'decoy-run')
+        self._canary_tree(os.path.join(decoy, fixture.EP))
+        shutil.rmtree(os.path.join(self.out, 'run'))
+        os.symlink(decoy, os.path.join(self.out, 'run'))
+        with self.assertRaises(ri.NotBrainSafe):
+            ri.read_brain_safe(self.out, 'run/%s/brain/sequence.json' % fixture.EP)
+
+    def test_a_symlinked_file_and_a_fifo_are_refused(self):
+        p = os.path.join(self.out, 'run', fixture.EP, 'governance-seq', 'd000', 'VERDICT.json')
+        os.unlink(p)
+        os.symlink(os.path.join(self.out, 'run', fixture.EP, 'SCORECARD.json'), p)
+        with self.assertRaises(ri.NotBrainSafe):
+            ri.read_brain_safe(self.out, 'run/%s/governance-seq/d000/VERDICT.json' % fixture.EP)
+        os.unlink(p)
+        os.mkfifo(p)
+        with self.assertRaises(ri.NotBrainSafe):
+            ri.read_brain_safe(self.out, 'run/%s/governance-seq/d000/VERDICT.json' % fixture.EP)
+
+    # -- CONNECTOR.json: used only when it answers the verified verdict's own connector request, with the expected shape --
+    REQ = {'decision_id': 'cdec-1', 'idempotency_key': 'idem-1', 'requested_mode': 'SHADOW',
+           'correlation': {'experiment_id': fixture.EP, 'incident_id': 'inc-1'},
+           'action': {'type': 'rollback', 'params': {}}, 'target': {'kind': 'deployment', 'name': 'svc-001'}}
+
+    @staticmethod
+    def _decision_hash(req):
+        sys.path.insert(0, os.path.join(fixture.REPO, 'ops', 'factory'))
+        from v2.connector import approvals
+        return approvals.decision_hash(req)
+
+    def _verdict_with_request(self, req):
+        p = os.path.join(self.out, 'run', fixture.EP, 'governance-seq', 'd000', 'VERDICT.json')
+        with open(p) as f:
+            v = json.load(f)
+        v['connector_request'] = req
+        v['content_sha256'] = ri.oc.sha256_obj({k: x for k, x in v.items() if k not in ri.VERDICT_UNSTAMPED})
+        with open(p, 'w') as f:
+            json.dump(v, f)
+        return v
+
+    def _connector(self, **over):
+        c = {'mode': 'SHADOW', 'status': 'ACCEPTED', 'final_outcome': 'SHADOW_WOULD_NOT_EXECUTE', 'would_execute': False, 'reasons': ['SHADOW_MODE'],
+             'decision_hash': self._decision_hash(self.REQ), 'policy': None, 'checks': [], 'response_sha256': 'a' * 64,
+             'connector_audit_head': 'b' * 64, 'executor_factory_calls': 0, 'executed': False}
+        c.update(over)
+        with open(os.path.join(self.out, 'run', fixture.EP, 'governance-seq', 'd000', 'CONNECTOR.json'), 'w') as f:
+            json.dump(c, f)
+        return c
+
+    def test_a_connector_answer_to_the_verified_request_is_used(self):
+        self._verdict_with_request(self.REQ)
+        self._connector()
+        item = ri.load_episode(self.out, fixture.EP)[0]
+        self.assertEqual(item['connector']['status'], 'ACCEPTED')
+
+    def test_a_connector_answer_without_a_request_in_the_verdict_is_not_used(self):
+        self._connector()
+        item = ri.load_episode(self.out, fixture.EP)[0]
+        self.assertIsNone(item['connector'])
+        self.assertTrue(any('connector' in n for n in item['notes']), item['notes'])
+
+    def test_a_connector_answer_to_another_request_is_not_used(self):
+        self._verdict_with_request(self.REQ)
+        self._connector(decision_hash='c' * 64)
+        self.assertIsNone(ri.load_episode(self.out, fixture.EP)[0]['connector'])
+        self._connector(mode='OBSERVE')
+        self.assertIsNone(ri.load_episode(self.out, fixture.EP)[0]['connector'])
+
+    def test_a_connector_answer_of_the_wrong_shape_is_not_used(self):
+        self._verdict_with_request(self.REQ)
+        for over in ({'status': 7}, {'executed': 'no'}, {'reasons': 'SHADOW_MODE'}, {'reasons': [1]},
+                     {'final_outcome': ['x']}, {'mode': 'ROOT'}, {'status': 'X' * 200}):
+            self._connector(**over)
+            self.assertIsNone(ri.load_episode(self.out, fixture.EP)[0]['connector'], over)
+        with open(os.path.join(self.out, 'run', fixture.EP, 'governance-seq', 'd000', 'CONNECTOR.json'), 'w') as f:
+            json.dump(['not', 'a', 'record'], f)
+        self.assertIsNone(ri.load_episode(self.out, fixture.EP)[0]['connector'])
+
+    def test_a_live_connector_answer_must_name_the_request(self):
+        req = dict(self.REQ, requested_mode='AUTO_RECOVER')
+        self._verdict_with_request(req)
+        good = {'mode': 'AUTO_RECOVER', 'connector_decision_id': 'cdec-1', 'idempotency_key': 'idem-1',
+                'request_sha256': ri.oc.sha256_obj(req), 'decision_hash': self._decision_hash(req), 'executed_now': False}
+        self._connector(**good)
+        self.assertIsNotNone(ri.load_episode(self.out, fixture.EP)[0]['connector'])
+        self._connector(**dict(good, request_sha256='d' * 64))
+        self.assertIsNone(ri.load_episode(self.out, fixture.EP)[0]['connector'])
+        self._connector(**dict(good, connector_decision_id='cdec-2'))
+        self.assertIsNone(ri.load_episode(self.out, fixture.EP)[0]['connector'])
+
     def test_an_episode_without_a_sequence_has_no_reports(self):
         with self.assertRaises(ri.NoDecisions):
             ri.load_episode(self.out, 'ep-00000000000000000000')
