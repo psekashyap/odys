@@ -254,6 +254,7 @@ def pin(work_root, out, expect_sha256=None):
     tmp = '%s.tmp-%d' % (out, os.getpid())
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444)
     try:
+        os.fchmod(fd, 0o444)    # exactly 0444, whatever the umask
         os.write(fd, raw)
         os.fsync(fd)
     finally:

@@ -316,6 +316,15 @@ class TestExistingPin(unittest.TestCase):
         self.assertEqual(authority.pin(self.root, self.out, expect_sha256=self.sha).file_sha256, self.sha)
         self.assertEqual(brain.main(['authority-pin', '--work-root', self.root, '--out', self.out, '--expect-sha256', self.sha]), 0)
 
+    def test_a_restrictive_umask_still_pins_read_only_0444(self):
+        out = os.path.join(self.tmp.name, 'c2', authority.PINNED_NAME)
+        old = os.umask(0o077)
+        try:
+            a = authority.pin(self.root, out)
+        finally:
+            os.umask(old)
+        self.assertEqual((a.file_sha256, stat.S_IMODE(os.stat(out).st_mode)), (self.sha, 0o444))
+
     def test_an_existing_pin_without_an_expected_sha256_is_refused(self):
         with self.assertRaises(Refused):
             authority.pin(self.root, self.out)
