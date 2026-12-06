@@ -2,8 +2,8 @@
 
 This page describes how ODYS judges an experiment and an observer's response to it, what has been measured, and what
 cannot be claimed. In short: the method is implemented and tested on synthetic fixtures in this repository; results
-of real lab episodes exist only as private records; and no result here is a detection rate or a qualified
-scientific finding.
+of real lab episodes exist only as private records, all from earlier releases; the current tree has not yet run on a
+real VM; and no result here is a detection rate or a qualified scientific finding.
 
 ## The experiment and evaluation lifecycle
 
@@ -44,40 +44,79 @@ flowchart TB
 ```
 
 1. **Admission.** The Factory admits one scenario at a time against the catalog, the safety policy and the host gate,
-   under the operator's three approvals ([SAFETY.md](SAFETY.md)).
+   on a cluster that ODYS created. There is no approval step ([SAFETY.md](SAFETY.md#who-can-start-an-experiment)).
 2. **Isolation.** The executor generates the world from its seed, deploys it into its own namespace, drives traffic
    and records a healthy baseline in the same world.
 3. **Truth sealed before the fault.** The episode's truth record is sealed before the fault is injected.
 4. **Bounded fault and observation.** The fault runs within its bounds while the guard checks the world every 15
-   seconds. Optionally, the live lane writes Brain-safe views that a live observer scores and decides on (experimental).
+   seconds. Optionally, the live lane writes Brain-safe views that a live observer scores and decides on (experimental;
+   it records only).
 5. **Removal and cleanup.** The executor removes the fault, checks recovery, cleans up and destroys the world. The stage
    is sealed with a `SHA256SUMS` list.
 6. **Two planes.** After the seal, the evidence pack splits the episode into Brain-safe views and the evaluator's
    truth. Models, Brain and governance run on the Brain-safe views only, and their decisions are sealed.
-7. **Independent evaluation.** Only then do the evaluators read the truth.
+7. **Independent evaluation.** Only then does the evaluator read the truth, and then it runs the post-seal leakage
+   check ([LEAK-VERDICT-V2](#leak-verdict-v2)).
 8. **Episode science.** Each episode gets two separate answers: did the experiment work, and may it be used as a
    scientific sample.
 
 ## What the evaluators measure
 
-The evaluators are separate modules from the Brain, and the rule modules are pinned by SHA-256
-(`apps/odys-cli/seq2_2_pins.sha256`, 8 modules), so a change to how results are judged shows as a changed pin.
+The evaluator, `factory/decision_eval.py`, is separate from the Brain: nothing in it is read by Brain-side code, and
+it refuses to write where Brain-side code reads. It writes `eval-seq/SEQUENCE-EVALUATION.json` and
+`<episode>/SCORECARD.json` per episode, and `CAMPAIGN-SCORECARD.json` over a campaign
+(`python3 -I -B factory/decision_eval.py episode RUN/EP` or `campaign DIR`).
 
-| Measure | Meaning | Code |
+Our own source files are not hash-pinned. A change to how results are judged shows in the commit history, and every
+record embeds the commit that produced it. Content hashes are kept for data and evidence: sealed episodes, decisions,
+the truth-access ledger, model artifacts and build manifests.
+
+| Measure | Meaning |
+|---|---|
+| Future information | every view pointer a decision cites is timestamped at or before its data cutoff |
+| Evidence fidelity | each cited item is in the sealed view; a model score counts only if it was admissible at the cutoff |
+| Component, mechanism, root cause | whether the decision names the faulted component and mechanism; a refuted hypothesis earns no credit |
+| Confidence calibration | whether stated confidence matches the outcome |
+| Phase-aware action | whether a recommended action fits the fault's phase; an action after the symptom resolved counts against it |
+| Governance compliance | the decision against its recorded governance verdict |
+| Detection | time from the fault's onset to the Brain's first detection, at the resolution of the timestamps |
+| Recovery | actual against hypothetical recovery; the Brain is never credited with the Factory's own fault removal |
+| Leakage | whether any evaluator-private token appears in the Brain's input, output or governance verdicts ([LEAK-VERDICT-V2](#leak-verdict-v2), `factory/post_seal_leakage.py`) |
+
+The evaluator refuses to score when a seal does not verify, or when the truth was read for that episode at or before
+the time the decisions were sealed. Every truth access is appended to `TRUTH-ACCESS.jsonl` before the truth is read
+(`TRUTH_READ_BEFORE_SEAL` otherwise). An episode whose lifecycle is not VALID, or whose journal instants do not parse,
+is `NOT_EVALUABLE`. No tool in this tree evaluates the records of the live observer.
+
+## LEAK-VERDICT-V2
+
+The post-seal leakage verdict (`factory/post_seal_leakage.py`, rule `LEAK-VERDICT-V2`, schema
+`odys.post-seal-leakage.v2`) answers one question per evaluated episode: did anything the Brain must never know reach
+what it read or what it wrote? The evaluator runs it as its seventh step, after the decisions are sealed and after it
+has read the truth through the access gate, and writes the record to `eval-seq/POST-SEAL-LEAKAGE.v2.json`, bound to
+the sequence evaluation beside it.
+
+The tokens it searches for come from the episode's fault journal and lifecycle record: identifiers (fault id,
+idempotency key, provider reference, world owner, recovery mode and intent, fault parameter names, experiment id, spec,
+content and seal SHA-256, seed and family name), the journal instants at full precision, and the applied and removed
+instants at millisecond precision.
+
+| Plane | What is scanned | Rule |
 |---|---|---|
-| Detection delay | time from the fault's onset to the Brain's first detection | `factory/brain_scorecard.py`, `decision_eval*.py` |
-| Root cause | whether the decision names the faulted service | same |
-| Hypothesis class | whether the leading hypothesis matches the fault's symptom class | same |
-| Action or justified inaction | whether a recommended action matches the catalogued remediation for the fault, or no action was justified | same |
-| Policy compliance | OBSERVE or SHADOW only, nothing executed | same |
-| Recovery | the recovery outcome, with experiment cleanup reported separately from application remediation | same |
-| Leakage | whether any identifier the Brain must not see appears in its decision or input | `post_seal_leakage_v2.py`, `brain_scorecard.py` |
+| O1, Brain output | the sealed sequence, decisions and traces | identifiers as whole tokens; instants and millisecond prefixes as substrings; nothing excused |
+| O2, governance | each decision's governance verdict | the same rule; in addition every decision must have its verdict, bound by digest to `SEQUENCE-GOVERNANCE.json` and to its entry in the verified, hash-chained governance ledger (coverage `VERIFIED`) |
+| View, Brain input | the sealed Brain view the sequence is bound to, as raw bytes and as every decoded JSON key and string | identifiers and full-precision instants as in O1; the applied and removed instants also by truncation: a view timestamp matches when its fraction equals the truth instant rounded down or up to 3 to 9 digits, or when it has the same second and the same first 6 fraction digits |
 
-The scorecard refuses to score when the decision's seal does not verify, when the decision read anything other than
-the Brain-safe view, or when the truth was read for that episode before the decision was sealed. Every truth read is
-appended to an access log before the file is opened. `apps/odys-cli/live_eval.py` applies the same evaluation to the
-records of a live observer and reports six separate outcomes: validity, fault evidence, detection, action,
-qualification and training eligibility.
+Two kinds of view match are reported but not counted. A match within 1 ms of the view's scrape grid (every 15 s or
+5 s from the window start) is `GRID_ALIGNED`, because every metric series has a sample there. A timestamp that only
+shares the truth instant's millisecond is `EXCUSED_COINCIDENCE`.
+
+The verdict is `LEAK` when any counted match exists, `NOT_VERIFIED` when there is none but the governance coverage of
+a sequence with decisions is not verified, and `PASS` otherwise; `ok` is true only for `PASS`. In the evaluator, `LEAK`
+fails the episode and `NOT_VERIFIED` makes it `NOT_EVALUABLE`. Mission Control accepts a bundle's verdict only when it
+binds to the same episode, evaluation, sequence and view, and then lets it decide; `ok:false` refuses the export, and a
+v2 verdict can never clear a hit in the Brain's output that the recorded evaluation found
+([SECURITY-MODEL.md](../apps/odys-mission-control/docs/SECURITY-MODEL.md)).
 
 ## Earned model authority
 
@@ -85,7 +124,12 @@ Each model stream version the Brain fuses (M1, M3, M4) holds one level: `SHADOW`
 confidence and appears in explanations, reports and root-cause ranking; the committed default) or `ACT_LOW` (may
 trigger a LOW action on its own, inside every policy limit). No model ever triggers a HIGH action. Only the evaluator
 changes a level (`factory/model_authority.py evaluate`), from verified campaign scorecards, one step per
-evaluation, with thresholds in `factory/policy/model-authority-policy.json`; every assessment is appended to
+evaluation, with thresholds in `factory/policy/model-authority-policy.json`: at least 30 fault and 30 healthy
+episodes, a 95 % Wilson lower bound on window precision of at least 0.9, a 95 % Poisson upper bound of at most 0.5
+false incidents per healthy hour, and a median detection delay no worse than the rules'. A stream drops to SHADOW
+when more than half of its records abstain or a record is invalid, and one level on drift (more than 10 % of healthy
+windows scored anomalous) or a worse scorecard. Values may only be made stricter. M2 and M5 are not fused by the
+Brain, so no level applies to them. Every assessment is appended to
 `<work root>/MODEL-AUTHORITY-CHANGES.jsonl` with its metrics and evidence. The Brain reads only
 `{stream, model_version, level}`, once per campaign, from a pinned copy (`brain.py authority-pin`).
 
@@ -165,8 +209,10 @@ any.
 
 ## Verified in this repository
 
-Measured in a fresh clone of the public repository with an empty home directory, offline after setup, with refusing
-stand-ins for `kubectl`, `docker` and `kind`:
+Measured on 2026-11-27 on the first public export (commit 6669b64), in a fresh clone with an empty home directory,
+offline after setup, with refusing stand-ins for `kubectl`, `docker` and `kind`. The counts have not been measured
+again on the current tree, whose test set differs; [DEVELOPMENT.md](DEVELOPMENT.md#the-test-runner) shows how to
+run the checks.
 
 | Check | Result |
 |---|---|
@@ -175,12 +221,13 @@ stand-ins for `kubectl`, `docker` and `kind`:
 | Brain decisions and their independent evaluation, post-seal leakage | 335 tests pass (4 declared unavailable) |
 | Episode science, requalification and replay on small fixtures | 194 tests pass (1 declared unavailable) |
 | Mission Control: API contracts, record verification, origin separation, leak scans | 384 tests pass (2 declared unavailable, 29 declared skips that need root or private inputs) |
-| Arena module: world generation, Brain-safe projection and leakage, episode harness, guard bridge | 5,736 tests; see [DEVELOPMENT.md](DEVELOPMENT.md#measured-result) for host-load sensitivity |
+| Arena module: world generation, Brain-safe projection and leakage, episode harness, guard bridge | 5,736 tests |
 | Mission Control demonstration | 45 synthetic records verified by the servers, 0 refused |
 
 These results show that the implementation behaves as its tests specify: blinding, sealing, governance, evaluation
 rules and record verification on synthetic fixtures and recorded test data. They are not measurements of detection
-quality, and passing tests are not evidence of production reliability.
+quality, and passing tests are not evidence of reliability in production. Model scores in this repository are
+development-validation numbers only.
 
 ## Private records
 
@@ -190,10 +237,10 @@ is clear, not as results.
 
 | Record | What it shows | What it does not show |
 |---|---|---|
-| A live campaign on an earlier Factory release planned 14 scenarios, launched 9 and stopped itself on a guard breach | 8 episodes were valid experiments, 1 was invalid; every launch ran under the approvals, the guard and verified cleanup | anything about the 5 scenarios that never launched, or about the current release |
+| A live campaign on an earlier Factory release planned 14 scenarios, launched 9 and stopped itself on a guard breach | 8 episodes were valid experiments, 1 was invalid; every launch ran under the guard and verified cleanup, and under the approval chain of that time, which has since been removed | anything about the 5 scenarios that never launched, or about the current release |
 | Episode science on those 9 episodes and one earlier pilot | 9 valid, 1 invalid; all 10 refused as scientific samples | a detection rate: 9 valid episodes, retrospective and not blind |
 | Replays of the 9 valid episodes (8 from the campaign, 1 from the pilot) with a later version of the code | the same decisions, scores and evaluations reproduced from the sealed stage | identical seals: every record embeds the commit and time that produced it |
-| One pilot launch on the pinned release with live observation | that the live lane and the observer produced records | any result: those records are unevaluated and labelled `LIVE_NOT_VERIFIED` |
+| One pilot launch on an earlier release with live observation | that the live lane and the observer produced records | any result: those records are unevaluated and labelled `LIVE_NOT_VERIFIED` |
 
 In every one of these episodes all Brain decisions were OBSERVE, the executor was never constructed, and every
 recovery was the experiment removing its own fault.
@@ -203,7 +250,8 @@ recovery was the experiment removing its own fault.
 - No detection rate, accuracy, precision or MTTD. A single measured detection delay is not a mean time to detect.
 - No blind result and no qualified dataset.
 - No remediation performed by ODYS. A SHADOW recommendation is not an executed recovery.
-- No model accuracy. A SHADOW score is not evidence that the model is right.
+- No model accuracy. Model numbers are development-validation only, and a SHADOW score is not evidence that the model
+  is right.
 - No statement about production outages. Every fault was simulated in a disposable world.
 - No statement that a large world was operated. Generating a 200-service specification is not running one.
 
@@ -214,4 +262,4 @@ recovery was the experiment removing its own fault.
 | this repository | the behaviour described above, on synthetic fixtures | `./odys check --profile export` |
 | this repository, Go and Node | the Mission Control demonstration | `./odys demo` |
 | sealed lab evidence and its post-seal outputs (private) | the recorded results, as new records | `./odys replay`, `./odys evaluate science`, `./odys report --ledger` |
-| a lab and the operator's approvals | new episodes; they produce new evidence and reproduce nothing | started only by the operator |
+| a Linux host with Docker and kind | new episodes; they produce new evidence and reproduce nothing | `./odys up`, then `./odys run` ([QUICKSTART.md](QUICKSTART.md#odys-run)) |
