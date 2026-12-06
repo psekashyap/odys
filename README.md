@@ -298,7 +298,7 @@ Three levels of evidence are kept apart in this repository:
 - **Offline verification**: the tests above, with refusing stand-ins for the container runtime and the cluster. This
   is what `./odys check` and CI establish, and all that is claimed for the local cluster commands today.
 - **Live verification**: a real container runtime, cluster or lab. The local cluster lifecycle has not been run live
-  from this repository's current state ([LOCAL.md](docs/QUICKSTART.md#verification-still-to-do)).
+  from this repository's current state ([QUICKSTART.md](docs/QUICKSTART.md#verification-still-to-do)).
 - **Build identity**: `./odys setup` builds the executables of this checkout and records their content hashes in
   `BUILD-MANIFEST.json`; every episode verifies the installed executables against it.
 

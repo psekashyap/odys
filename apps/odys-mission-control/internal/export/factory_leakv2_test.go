@@ -17,7 +17,7 @@ import (
 	"github.com/psekashyap/odys/apps/odys-mission-control/internal/testkit"
 )
 
-// P5 (LEAK-VERDICT-V2, docs/EVALUATION.md §6): the separately versioned
+// P5 (LEAK-VERDICT-V2, docs/EVALUATION.md): the separately versioned
 // post-seal verdict odys.post-seal-leakage.v2 decides when present and bound; ok:false refuses whatever the
 // recorded verdict says; absent, today's behaviour exactly; present but not accepted, refused; it never clears
 // a recorded output-plane hit and never stands in for a missing sequence evaluation.
