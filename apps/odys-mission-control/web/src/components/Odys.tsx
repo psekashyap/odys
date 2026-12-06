@@ -11,6 +11,7 @@ import { Loading, Panel, StateChip } from './DataState'
 import { shortSha, streamKind } from '../lib/format'
 import { ProvChip } from './Provenance'
 import { DecisionExplanation } from './DecisionExplanation'
+import { OdysIncidentReport } from './IncidentReport'
 
 type View = Schemas['ODYSDecisionView']
 
@@ -157,6 +158,9 @@ export function OdysDecision({ scope, id, compact = false }: { scope: string; id
             </span>
           </div>
           <p className="note">{rec.explanation.summary}</p>
+
+          <h4>Incident report</h4>
+          <OdysIncidentReport scope={scope} id={id} />
 
           {compact ? null : (
             <>
