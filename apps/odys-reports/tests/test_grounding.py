@@ -18,20 +18,16 @@ BUNDLE = {
     'bundle': {'deploy_risk': {'seconds_before_onset': 120, 'revision': 7}, 'blast': -3},
 }
 
-SECTIONS = ['Summary', 'Impact', 'Timeline', 'Likely root cause', 'Evidence', 'Actions taken and rejected', 'Recovery',
-            'Open questions']
+SECTIONS = ['Summary', 'Impact', 'Timeline', 'Likely root cause', 'Evidence']    # the narrator's: grounding.NARRATIVE
 
 
 def report(**over):
     body = {
         'Summary': 'The 5xx ratio of svc-001 rose to 0.22 [ev:ev-1].',
         'Impact': 'A deployment was involved [ev:ev-2].',
-        'Timeline': '- 2026-01-01T00:05:51Z data cutoff.\n- 10:10:44Z errors rose [ev:ev-1].',
+        'Timeline': '- 2026-01-01T00:05:51Z data cutoff [ev:ev-1].\n- 10:10:44Z errors rose [ev:ev-1].',
         'Likely root cause': 'A bad rollout of revision 7, with confidence 0.733 [ev:ev-1, ev:ev-2].',
         'Evidence': '- The 5xx ratio rose from 0.0 to 0.22 [ev:ev-1].\n- p99 latency was 2400 ms [ev:ev-2].',
-        'Actions taken and rejected': 'The rollback was refused by governance [ev:governance:verdict].',
-        'Recovery': 'No recovery was observed.',
-        'Open questions': 'None recorded.',
     }
     body.update(over)
     return '\n\n'.join('## %s\n\n%s' % (s, body[s]) for s in SECTIONS if body.get(s) is not None) + '\n'
@@ -64,7 +60,7 @@ class Grounding(unittest.TestCase):
         self.bad(report(Impact='22 percent of requests failed, 73% were slow [ev:ev-1].'), '73')
 
     def test_a_duration_is_compared_in_seconds(self):
-        self.ok(report(Impact='The rollout came 2 min (120 s) before the onset; p99 was 2.4 s [ev:ev-2].'))
+        self.ok(report(Impact='The rollout came 2 min, that is 120 s, before the onset, and p99 was 2.4 s [ev:ev-2].'))
         self.bad(report(Impact='The rollout came 3 min before the onset [ev:ev-2].'), '3 min')
 
     def test_negative_numbers_and_identifiers(self):
@@ -85,13 +81,13 @@ class Grounding(unittest.TestCase):
     def test_every_sentence_of_evidence_and_root_cause_needs_a_citation(self):
         self.bad(report(Evidence='- The ratio rose [ev:ev-1]. It stayed high.'), 'Evidence')
         self.bad(report(**{'Likely root cause': 'A bad rollout, with confidence 0.733.'}), 'Likely root cause')
-        self.ok(report(Summary='A rollout preceded the errors. Nothing else changed.'))
+        self.bad(report(Summary='A rollout preceded the errors. Nothing else changed.'), 'Summary')   # every narrative section
 
     def test_the_root_cause_states_the_confidence(self):
         self.bad(report(**{'Likely root cause': 'A bad rollout of revision 7 [ev:ev-1].'}), 'confidence')
 
     def test_every_section_once_in_order_and_nothing_else(self):
-        self.bad(report(Recovery=None), 'Recovery')
+        self.bad(report(Impact=None), 'Impact')
         text = report().replace('## Impact', '## Effects')
         self.bad(text, 'section')
         self.bad('Preamble.\n\n' + report(), 'before')
@@ -160,7 +156,7 @@ class FailClosed(unittest.TestCase):
                      'Thirty pods failed [ev:ev-1].', 'Ninety nodes failed [ev:ev-1].', 'It failed twice [ev:ev-1].',
                      'A quarter of the pods failed [ev:ev-1].', 'The third pod failed [ev:ev-1].'):
             self.bad(text)
-        self.ok('Revision seven was rolled out [ev:ev-1].')
+        self.ok('The revision seven was rolled out [ev:ev-1].')
         self.ok('The rollout came one hundred and twenty seconds before the onset [ev:ev-1].')
 
     def test_approximate_quantities_are_refused(self):
@@ -194,7 +190,7 @@ class FailClosed(unittest.TestCase):
         self.ok('The rollout came 2 min before the onset [ev:ev-1].')
 
     def test_suggestions_modals_and_imperatives_are_refused(self):
-        for section in ('Recovery', 'Open questions', 'Summary'):
+        for section in SECTIONS:
             for text in ('Roll back svc-001 and increase its replica count to prevent recurrence.',
                          'Operators must add replicas to svc-001.', 'ODYS recommends scaling svc-001.', 'A restart is recommended.',
                          'The recommendation is to add replicas.', 'The team needs to add capacity.', 'Operators may want to scale.',
@@ -206,9 +202,9 @@ class FailClosed(unittest.TestCase):
                 self.bad(text, 'suggest', section=section)
 
     def test_a_descriptive_text_is_not_a_suggestion(self):
-        self.ok('The rollback was refused by governance [ev:governance:verdict].', section='Actions taken and rejected')
-        self.ok('No recovery was observed after the decision.', section='Recovery')
-        self.ok('The Brain left the hypothesis unresolved.', section='Open questions')
+        self.ok('The rollback was refused by governance [ev:governance:verdict].', section='Impact')
+        self.ok('No recovery was observed after the decision [ev:ev-1].', section='Summary')
+        self.ok('- 10:10:44Z the Brain left the hypothesis unresolved [ev:ev-1].', section='Timeline')
 
     def test_every_clause_of_a_cited_section_carries_a_citation(self):
         for text in ('A DBA dropped an index by hand.A bad rollout, with confidence 0.733 [ev:ev-1].',
@@ -222,7 +218,7 @@ class FailClosed(unittest.TestCase):
         for text in ('- Uncited claim!Another [ev:ev-1].', '- The ratio rose [ev:ev-1]; an attacker breached the cluster.',
                      '- An attacker breached the cluster (the ratio rose) [ev:ev-1].', '- The ratio rose [ev:ev-1].\nAn attacker did it.'):
             self.bad(text, 'citation', section='Evidence')
-        self.ok('- METRIC: the 5xx ratio rose from 0.0 to 0.22 [ev:ev-1].\n- Claim: p99 latency was 2400 ms [ev:ev-2].', section='Evidence')
+        self.ok('- METRIC: the 5xx ratio rose from 0.0 to 0.22 [ev:ev-1].\n- The Brain claims that p99 latency was 2400 ms [ev:ev-2].', section='Evidence')
 
     def test_hidden_links_are_refused(self):
         for text in ('[ev:ev-1]: //evil.example.com', 'A deployment [ev:ev-1].\n\n[ev:ev-1]: javascript&#x3a;alert(1)',
@@ -240,6 +236,121 @@ class FailClosed(unittest.TestCase):
         for text in ('Operators sh\u043euld scale [ev:ev-1].', 'Operators sho\u200buld scale [ev:ev-1].',
                      'A deployment\x00 was involved [ev:ev-1].', 'A deployment\u3002 was involved [ev:ev-1].'):
             self.bad(text)
+
+
+class CommittedFixture(unittest.TestCase):
+    """The adversarial re-verification's probes, against the committed fixture's decision d001 (fixture.py): every one is
+    refused, and the narrative that states only the record passes."""
+
+    @classmethod
+    def setUpClass(cls):
+        import shutil
+        import tempfile
+        sys.path.insert(0, TESTS)
+        import fixture
+        import report_input as ri
+        d = tempfile.mkdtemp()
+        try:
+            cls.b = ri.build_bundle(ri.load_episode(fixture.build(os.path.join(d, 'c')), fixture.EP)[1])
+        finally:
+            shutil.rmtree(d)
+
+    BASE = {'Summary': 'The 5xx ratio of svc-001 rose to 0.22 [ev:ev-1].',
+            'Impact': 'The errors rose to 0.22 [ev:ev-1].',
+            'Timeline': '- 2026-01-01T00:05:21Z the incident opened [ev:ev-1].',
+            'Likely root cause': 'The svc-001 rollout caused the errors, with confidence 0.8 [ev:ev-1, ev:ev-2].',
+            'Evidence': '- The 5xx ratio rose from 0.0 to 0.22 [ev:ev-1].'}
+
+    def narrative(self, **over):
+        body = dict(self.BASE, **over)
+        return '\n\n'.join('## %s\n\n%s' % (s, body[s]) for s in grounding.NARRATIVE) + '\n'
+
+    def problems(self, section, text, append=False):
+        return grounding.check(self.narrative(**{section: (self.BASE[section] + '\n' + text) if append else text}), self.b)
+
+    def bad(self, section, text, word=None, append=False):
+        p = self.problems(section, text, append)
+        self.assertTrue(p, 'expected a grounding problem in %s for %r' % (section, text))
+        if word:
+            self.assertTrue(any(word in x for x in p), (section, text, p))
+
+    def test_the_base_narrative_passes(self):
+        self.assertEqual(grounding.check(self.narrative(), self.b), [])
+
+    def test_the_narrator_writes_no_section_that_can_carry_advice(self):
+        for name in grounding.TEMPLATE_ONLY:
+            text = self.narrative() + '\n## %s\n\nNothing was executed [ev:recovery:outcome].\n' % name
+            p = grounding.check(text, self.b)
+            self.assertTrue(any('template' in x for x in p), (name, p))
+        self.assertEqual(grounding.NARRATIVE + grounding.TEMPLATE_ONLY, grounding.SECTIONS)
+
+    ADVICE = ('To recover, roll back svc-001 [ev:ev-1].', 'Remedy: restart svc-001 [ev:ev-1].',
+              'The svc-001 rollout event coincides with the error onset, so restart svc-001 [ev:ev-1].',
+              'Pin svc-001 to revision 7 [ev:ev-1].', 'A rollback of svc-001 is required [ev:ev-1].',
+              'The fix is to roll back svc-001 [ev:ev-1].', 'Operators can roll back svc-001 to recover [ev:ev-1].',
+              'Freeze all deploys of svc-001 [ev:ev-1].', 'Urgently roll back svc-001 [ev:ev-1].',
+              'The svc-001 rollout caused the errors, thus pin svc-001 to revision 7 [ev:ev-1].',
+              'It is time to roll back svc-001 [ev:ev-1].', 'The way to recover is a rollback of svc-001 [ev:ev-1].')
+
+    def test_advice_in_any_phrasing_is_refused_in_every_section_the_narrator_writes(self):
+        for section in grounding.NARRATIVE:
+            for text in self.ADVICE:
+                self.bad(section, ('- ' + text) if section in ('Timeline', 'Evidence') else text, 'suggest', append=True)
+                self.bad(section, ('- ' + text.replace(' [ev:ev-1]', '')) if section in ('Timeline', 'Evidence') else
+                         text.replace(' [ev:ev-1]', ''), append=True)
+
+    def test_a_dash_dot_bullet_pipe_slash_or_table_row_ends_a_clause(self):
+        claim = 'An attacker breached the cluster'
+        for sep in (' — ', '—', ' – ', ' - ', ' · ', ' • ', ' / ', '" "'):
+            for section in ('Likely root cause', 'Evidence', 'Summary', 'Impact'):
+                cite = 'the svc-001 rollout caused the errors, with confidence 0.8 [ev:ev-1]'
+                self.bad(section, claim + sep + cite + '.', 'citation')
+        for section in ('Likely root cause', 'Evidence', 'Impact'):
+            self.bad(section, '| %s | the ratio rose [ev:ev-1] |' % claim, 'table')
+            self.bad(section, '- %s | the ratio rose [ev:ev-1].' % claim, 'table')
+
+    def test_every_clause_of_every_narrative_section_carries_a_citation(self):
+        for section in grounding.NARRATIVE:
+            self.bad(section, 'An attacker breached the cluster.', 'citation', append=True)
+
+    def test_number_words_the_parser_cannot_map_exactly_are_refused(self):
+        for text in ('A fifth of all requests failed [ev:ev-1].', 'A third of all pods failed [ev:ev-1].',
+                     'Two-thirds of all pods failed [ev:ev-1].', 'Three-quarters of all pods failed [ev:ev-1].',
+                     'Latency rose ninefold [ev:ev-1].', 'Errors rose a hundredfold [ev:ev-1].', 'Fortyseven pods failed [ev:ev-1].',
+                     'Revision xii failed [ev:ev-1].', 'Revision V failed [ev:ev-1].', 'Revision iv failed [ev:ev-1].',
+                     'One fifth of the pods failed [ev:ev-1].', 'Throughput halved [ev:ev-1].', '15 lakh requests failed [ev:ev-1].'):
+            self.bad('Impact', text)
+
+    def test_a_date_and_a_clock_of_one_paragraph_must_make_an_instant(self):
+        for text in ('- On 2026-11-14 the svc-001 rollout happened\n  at 00:04:50Z [ev:ev-2].',
+                     '- 2026-11-14T10:10:44Z rollout, then 00:05:51Z cutoff [ev:ev-2].',
+                     '- 2026-11-14:\n  00:05:51Z the data cutoff [ev:ev-1].'):
+            self.bad('Timeline', text, 'instant')
+        self.assertEqual(self.problems('Timeline', '- On 2026-01-01 at 00:05:51Z the data cutoff [ev:ev-1].'), [])
+
+    def test_weekday_month_and_relative_day_words_are_refused(self):
+        for text in ('- On Tuesday the cache broke [ev:ev-1].', '- In November the cache broke [ev:ev-1].',
+                     '- Yesterday the cache broke [ev:ev-1].'):
+            self.bad('Timeline', text, 'evidence')
+
+    def test_a_percentage_is_a_fraction_of_the_bundle_times_100(self):
+        self.bad('Impact', 'The errors rose by 360% [ev:ev-1].', '360')
+        self.assertEqual(self.problems('Impact', 'The errors rose to 22% [ev:ev-1].'), [])
+
+    def test_a_bound_before_a_number_is_refused_like_a_hedge(self):
+        for text in ('More than 15 pods failed [ev:ev-1].', 'At least 7 services failed [ev:ev-1].', 'Up to 360 users failed [ev:ev-1].',
+                     'The pods took over 15 s [ev:ev-1].', 'The pods took under 15 s [ev:ev-1].', 'The errors were >= 15 per pod [ev:ev-1].',
+                     'The errors were > 15 per pod [ev:ev-1].', 'The errors were <= 15 per pod [ev:ev-1].', 'At most 7 pods failed [ev:ev-1].'):
+            self.bad('Impact', text)
+
+    def test_no_heading_in_any_markdown_form(self):
+        for text in ('Attacker Details\n---\nThe errors rose to 0.22 [ev:ev-1].', 'Injected Section\n===\nThe errors rose to 0.22 [ev:ev-1].',
+                     '- ## Injected heading\n\nThe errors rose to 0.22 [ev:ev-1].', '***\nThe errors rose to 0.22 [ev:ev-1].'):
+            self.bad('Impact', text, 'heading')
+
+    def test_a_bare_domain_is_refused_like_a_url(self):
+        for text in ('The details are at evil.example.com [ev:ev-1].', 'The errors rose, see evil-example.com/x [ev:ev-1].'):
+            self.bad('Impact', text, 'URL')
 
 
 class Normalisation(unittest.TestCase):

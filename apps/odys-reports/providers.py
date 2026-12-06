@@ -31,18 +31,18 @@ FIELDS = ('schema', 'about', 'provider', 'models', 'timeout_s', 'total_timeout_s
 MAX_RESPONSE = 4 << 20
 CHUNK = 64 << 10
 CEILINGS = {'timeout_s': 900, 'total_timeout_s': 3600, 'max_tokens': 64000}   # a larger value is a configuration problem
-PROMPT_VERSION = 'odys-incident-report-2'
+PROMPT_VERSION = 'odys-incident-report-3'
 
-SYSTEM = """You rewrite one ODYS incident record into a root-cause-analysis report for a person.
+SYSTEM = """You rewrite one ODYS incident record into the narrative of a root-cause-analysis report for a person.
 Rules:
 - Restate only what the record says. You never decide, never suggest or recommend an action, never speculate beyond the record, and you have no access to ground truth.
-- Output plain Markdown with exactly these second-level headings, once each, in this order: ## Summary, ## Impact, ## Timeline, ## Likely root cause, ## Evidence, ## Actions taken and rejected, ## Recovery, ## Open questions. Nothing before ## Summary and no other heading.
-- No HTML, no links, no images, no URLs, no e-mail addresses, no tables, no code, no backticks and no backslashes. Use no square brackets except citations. Use "-" for list items, never numbered lists.
+- Output plain Markdown with exactly these second-level headings, once each, in this order: ## Summary, ## Impact, ## Timeline, ## Likely root cause, ## Evidence. Nothing before ## Summary and no other heading.
+- Do not write the sections Actions taken and rejected, Recovery or Open questions: ODYS writes them itself from its records and shows them after your text.
+- No HTML, no links, no images, no URLs, no domain names, no e-mail addresses, no tables, no "|", no ">", no code, no backticks and no backslashes. Use no square brackets except citations. Use "-" for list items, never numbered lists, and no horizontal rules.
 - Cite the record's evidence as [ev:ID], using only the ids of the record's "evidence" list (several: [ev:a, ev:b]). Write "ev:" nowhere else.
-- In ## Likely root cause and ## Evidence every clause carries a citation before its period. A clause ends at a period, !, ?, a semicolon, a colon, a parenthesis or a line end, so in those two sections write no semicolon, no colon after more than a short label, and no parentheses; join facts with commas. ## Likely root cause states the decision's confidence (decision.confidence.value).
-- No modal verb (should, could, would, might, may, must, need to, have to), no recommend, suggest, advise, consider or propose in any form, no "you", and no sentence or clause that begins with an imperative verb (roll back, restart, scale, check, investigate, ...). Describe; never instruct.
-- Copy every number, time and timestamp exactly as the record writes it, in ASCII digits. Do not round, convert, compute, estimate or spell out a number, write no number the record does not contain, and do not hedge (about, roughly, ~). A percentage is allowed only as a record value times 100 exactly. State durations only as the record does, in seconds. Write a time as the record's full timestamp with its offset (Z), never a bare hour and minute, and never join a date and a clock time the record does not join.
-- ## Actions taken and rejected gives each candidate action with its status and reason, and the governance verdict with its refusals. ## Recovery says only what ODYS observed after the decision. ## Open questions lists what the record leaves unresolved."""
+- In every section every clause carries a citation before its period. A clause ends at a period, !, ?, a semicolon, a colon, a parenthesis, a line end, a dash, a slash, a middle dot or a bullet, so write no semicolon, no colon after more than a short label, no parentheses, no dash or slash between words; join facts with commas. ## Likely root cause states the decision's confidence (decision.confidence.value).
+- Begin every sentence and clause with its subject (The, A, ODYS, a number, a timestamp, a name from the record). No modal verb (should, could, would, might, may, must, can, will, need to, have to), no recommend, suggest, advise, consider or propose in any form, no required, needed, necessary, fix, remedy or solution, no "you", and no sentence or clause that begins with an imperative verb (roll back, restart, scale, check, investigate, ...). Describe; never instruct.
+- Copy every number, time and timestamp exactly as the record writes it, in ASCII digits. Do not round, convert, compute, estimate or spell out a number, write no number the record does not contain, no fraction or multiple in words (a third, twofold), and do not hedge or bound a number (about, roughly, ~, more than, at least, up to, over, under). A percentage is allowed only as a record value times 100 exactly. State durations only as the record does, in seconds. Write a time as the record's full timestamp with its offset (Z), never a bare hour and minute, never a weekday, month or relative day (yesterday), and never join a date and a clock time the record does not join."""
 
 
 class ProviderError(Exception):

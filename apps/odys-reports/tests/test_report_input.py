@@ -235,7 +235,11 @@ class Bundle(unittest.TestCase):
         self.assertEqual(b['recovery']['sequence']['final_reason'], 'REASSESSMENT_BUDGET_EXHAUSTED')
         self.assertEqual([x['index'] for x in b['recovery']['sequence']['later_decisions']], [2])
         ids = [e['id'] for e in b['evidence']]
-        self.assertEqual(ids, ['ev-1', 'ev-2', 'ev-3', 'ev-4', 'governance:verdict', 'recovery:outcome'])
+        self.assertEqual(ids, ['ev-1', 'ev-2', 'ev-3', 'ev-4', 'decision:record', 'governance:verdict', 'recovery:outcome'])
+        rec = next(e for e in b['evidence'] if e['id'] == 'decision:record')
+        self.assertEqual(rec['kind'], 'DECISION_RECORD')
+        for fact in ('RECOMMEND', '2026-01-01T00:05:51Z', 'SCHEDULED_REASSESSMENT', '0.8'):
+            self.assertIn(fact, rec['summary'])
 
     def test_the_bundle_names_no_path_hash_pointer_or_source_identity(self):
         text = json.dumps(self.b)

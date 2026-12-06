@@ -4,46 +4,72 @@ closed: whatever it cannot prove is in the bundle is refused, and the template i
 
 `bundle` is the report input (report_input.build_bundle): the only facts the text may state.
 
+The narrator writes only the NARRATIVE sections (what happened and why). The sections that can carry advice, TEMPLATE_ONLY
+(Actions taken and rejected, Recovery, Open questions), are always the template's, rendered from ODYS's records (what
+ODYS proposed and did, the governance verdict, the connector's answer, what ODYS left unresolved): an answer that holds
+one of them is refused, and an accepted narrative is shown followed by the template's own TEMPLATE_ONLY sections
+(template.compose). Phase 2 (remediation suggestions) is not built, so no text the narrator writes may suggest an action.
+
 Rules
   characters  ASCII, the typographic marks TYPOGRAPHY and the non-ASCII characters the bundle's strings use; no control
               or invisible character; no numeral other than the ASCII digits (no superscript, fraction, roman, circled,
               fullwidth or other-script digit).
-  structure   the text starts with `## Summary`; it holds exactly the sections SECTIONS, once each, in that order, each
-              non-empty; no other heading; at most MAX_CHARS characters.
-  markup      no HTML or entity (no '<', no '&' before a letter, digit or '#'), no backslash, no backtick, no Markdown
-              link, image or reference definition (`](`, `![`, `]:`), no URL, scheme (`word:` followed by text),
-              `//`, `www.` or e-mail address: the UI renders text and the .md file opens in Markdown viewers.
+  structure   the text starts with `## Summary`; it holds exactly the sections NARRATIVE, once each, in that order, each
+              non-empty; no other heading in any Markdown form (ATX, setext underline, a heading inside a list item, a
+              horizontal rule); at most MAX_CHARS characters.
+  markup      no HTML or entity (no '<', no '&' before a letter, digit or '#'), no '>' (a quote block or a comparison), no
+              '|' (a table), no backslash, no backtick, no Markdown link, image or reference definition (`](`, `![`, `]:`),
+              no URL, scheme (`word:` followed by text), `//`, `www.`, domain name (host.tld, unless the bundle writes it)
+              or e-mail address: the UI renders text and the .md file opens in Markdown viewers.
   citations   a citation is `[ev:<id>]` (several may share brackets: `[ev:a, ev:b]`); every cited id is an id of
               bundle['evidence']; any other bracket, and any `ev:` outside a valid citation, is refused.
-  clauses     in `Likely root cause` and `Evidence` every clause carries a citation. A clause ends at a line end and at
-              . ! ? ... ; : ( ) (a '.' or ':' between two digits, and a '.' inside a word the bundle writes, do not end
-              one; a leading label of one to three capitalised words or bundle words before ':' belongs to its clause).
+  clauses     in every NARRATIVE section every clause carries a citation: each claims something of the incident (its
+              cause above all), so each names its evidence. A clause ends at a line end and at . ! ? ... ; : ( ) and at a
+              joining mark: an em or en dash (an en dash between two digits is a range), a spaced hyphen, a middle dot, a
+              bullet, a slash, a pipe or a quote that closes before one opens (a '.' or ':' between two digits, and a '.',
+              ':', '/' or dash inside a word the bundle writes, do not end one; a leading label of one to three
+              capitalised words or bundle words before ':' belongs to its clause). A clause joined to another by 'and'
+              or a comma cannot be told apart at this level: an uncited claim joined so rides with the cited one; the
+              advice rules below still read every comma segment.
   confidence  `Likely root cause` states the decision's confidence (decision.confidence.value), as the number or as
               that number times 100 with %.
-  suggestions no modal verb (should, shall, could, would, might, may, must, ought, need(s) to, have/has to, had better,
-              want(s) to), no recommend/suggest/advise/consider/propose/urge/encourage in any inflection, no 'next step',
-              'to prevent', 'going forward', 'you', 'please', 'let us', and no clause that begins with an imperative verb
-              (IMPERATIVES). ODYS's own wording, a clause of two words and twelve characters or more copied from a bundle
-              string, is not looked at for these.
+  suggestions no modal verb (should, shall, could, would, might, may, must, can, will, ought, need(s) to, have/has to, had
+              better, want(s) to), no recommend/suggest/advise/consider/propose/urge/encourage in any inflection, no
+              deontic word (required, needed, necessary, warranted, the fix, remedy, solution, mitigation, ...), no '<be>
+              to <verb>' ('the fix is to roll back'), no 'next step', 'to prevent', 'going forward', 'you', 'please', 'let
+              us', no 'to' before an imperative verb ('time to roll back'). Every clause, every segment after a label's
+              ':' and every comma segment that opens with a joining word (so, then, thus, and, ...) begins with its
+              subject: a determiner, pronoun, preposition or conjunction (STARTERS), a number, a citation, a capitalised
+              word the bundle writes, or a word that cannot be a bare imperative (a past form in -ed, a plural or third
+              person in -s); a clause that begins otherwise may be an imperative of any verb ('Pin svc-001 ...'), so it
+              is refused without a list of verbs. No comma segment begins with an imperative verb (IMPERATIVES). ODYS's
+              own wording, a clause of two words and twelve characters or more copied from a bundle string, is not
+              looked at for these.
   times       a timestamp (date, clock and offset: Z, UTC, GMT or +HH:MM) is compared as one instant with the bundle's;
               one without an offset is refused. A bare clock time HH:MM:SS[.f][Z] is allowed when it is the clock of a
               bundle instant or a clock the bundle writes; with any other offset, or without seconds (HH:MM, unless the
-              bundle writes it), it is refused; a date and a clock on one line must make a bundle instant. Dates
-              (YYYY-MM-DD) compare with the bundle's dates. 'am', 'pm', 'noon', 'midnight', "o'clock" and a month name
-              beside a number are refused.
+              bundle writes it), it is refused. A date (bare, or the date of a timestamp) and a bare clock in one
+              paragraph or list item (its soft-wrapped lines joined, as Markdown joins them) must make a bundle instant.
+              Dates (YYYY-MM-DD) compare with the bundle's dates. 'am', 'pm', 'noon', 'midnight', "o'clock", a month
+              name beside a number, and a weekday, month or relative day ('Tuesday', 'November', 'yesterday', 'last
+              night') the bundle does not write are refused.
   numbers     every numeric token appears in the bundle, compared exactly (no tolerance, no rounding):
                 - a plain number (an int or a decimal, optionally negative; a Unicode minus or dash counts as '-')
-                  compares as a decimal (0.80 = 0.8; 0.73 != 0.733); with % or 'percent' when N or N/100 is in the bundle;
+                  compares as a decimal (0.80 = 0.8; 0.73 != 0.733); N% or N percent when N/100 is in the bundle, or N
+                  is itself a percentage there (written N% in a bundle string, or the value of a *pct* / *percent* key);
                 - a duration (ms, s, min, h, d, day, week, month = 30 days, year = 365 days, in words or glued) is
                   converted to seconds and that value must be in the bundle; a magnitude (k, M, G, B, thousand, million,
                   billion, dozen, ...) multiplies the number;
                 - any other token with a digit (svc-001, p99, top-500, x4000, 15k, 3e5, .97, 1st, v1.2, 7,000) must be a
                   token the bundle writes, character for character;
                 - a spelled-out number (zero..nineteen, twenty..ninety and their compounds, hundred, thousand,
-                  million, billion, trillion, dozen, half, quarter, once, twice, thrice, double(d), triple(d), the
-                  ordinals) is read as its value and must be in the bundle; 'hundreds', 'thousands', 'dozens', ...
-                  and a hedge (approximately, roughly, about, around, nearly, almost, circa, some, ~, ...) before a
-                  number are refused; a roman numeral is a token the bundle must write.
+                  million, billion, trillion, dozen, half, quarter, once, twice, thrice, single, double(d), triple(d),
+                  N-fold with a number word for N, the ordinals) is read as its value and must be in the bundle. It fails
+                  closed: any other word made of number parts (Fortyseven, thirds, halved, lakh, ...) and a fraction in
+                  words ('a fifth', 'one third', 'two-thirds') are refused; 'hundreds', 'thousands', 'dozens', ... and a
+                  hedge or bound (approximately, roughly, about, around, nearly, almost, circa, some, more/less/fewer
+                  than, at least, at most, up to, over, under, above, below, ~, >=, ...) before a number are refused; a
+                  roman numeral of any case and length (V, iv, XII) is a token the bundle must write.
               The allowed set is every numeric value of the bundle (booleans excluded) plus every number, percentage
               (N and N/100), duration (N and its seconds), spelled-out number, timestamp, clock time and date written
               inside the bundle's strings, found with the same rules.
@@ -56,7 +82,9 @@ import unicodedata
 
 SECTIONS = ('Summary', 'Impact', 'Timeline', 'Likely root cause', 'Evidence', 'Actions taken and rejected', 'Recovery',
             'Open questions')
-CITED_SECTIONS = ('Likely root cause', 'Evidence')
+NARRATIVE = SECTIONS[:5]          # written by the narrator (and by the template, when it is shown)
+TEMPLATE_ONLY = SECTIONS[5:]      # always the template's: the sections that can carry advice
+CITED_SECTIONS = NARRATIVE
 MAX_CHARS = 20000
 
 ID = r'[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}'
@@ -97,20 +125,32 @@ ORDINALS = dict(zip('first second third fourth fifth sixth seventh eighth ninth 
                     'seventieth eightieth ninetieth hundredth thousandth millionth'.split(),
                     list(range(1, 21)) + [30, 40, 50, 60, 70, 80, 90, 100, 1000, 10 ** 6]))
 OTHER_WORDS = {'dozen': 12, 'half': decimal.Decimal('0.5'), 'quarter': decimal.Decimal('0.25'), 'once': 1, 'twice': 2,
-               'thrice': 3, 'double': 2, 'doubled': 2, 'doubles': 2, 'doubling': 2, 'triple': 3, 'tripled': 3, 'triples': 3,
-               'tripling': 3, 'quadruple': 4, 'quadrupled': 4, 'tenfold': 10, 'twofold': 2, 'threefold': 3, 'couple': 2}
+               'thrice': 3, 'single': 1, 'double': 2, 'doubled': 2, 'doubles': 2, 'doubling': 2, 'triple': 3, 'tripled': 3,
+               'triples': 3, 'tripling': 3, 'quadruple': 4, 'quadrupled': 4, 'couple': 2}
+# a word made only of number parts: read by _numwords when it can, else refused (fail closed: Fortyseven, thirds, halved)
+NUMBERISH = re.compile(r'(?:zero|one|two|three|thir|four|fourty|forty|fif|five|six|seven|eigh|eight|nine|nin|ten|eleven|twelve|'
+                       r'twelf|twen|teen|ty|hundred|thousand|million|billion|trillion|half|halv|quarter|third|dozen|lakh|lac|'
+                       r'crore|single|double|triple|quadruple|twice|thrice|once|fold)+(?:th|ths|s|es|ieth|ieths|ed|ing|ish|ly)?')
 VAGUE = re.compile(r'\b(hundreds|thousands|millions|billions|trillions|dozens|tens)\b|\b(few|several|many|multiple|'
                    r'numerous|some)\s+(ms|milliseconds?|seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b', re.I)
 NUMWORDS = sorted(set(CARDINALS) | set(SCALES) | set(ORDINALS) | set(OTHER_WORDS), key=len, reverse=True)
 HEDGE = re.compile(r'(?:\b(?:approximately|approx|roughly|about|around|nearly|almost|circa|some|close\s+to|upwards\s+of|'
-                   r'or\s+so)\s+(?:-?\.?\d|(?:%s)\b))|[~\u2248\u00b1\u223c]' % '|'.join(NUMWORDS), re.I)
+                   r'or\s+so|(?:more|less|fewer|greater|higher|lower|larger|smaller)\s+than|at\s+(?:least|most)|up\s+to|over|'
+                   r'under|above|below|exceeding|in\s+excess\s+of)\s+(?:-?\.?\d|(?:%s)\b))|[~\u2248\u00b1\u223c\u2264\u2265]|'
+                   r'[<>]=?\s*-?\.?\d' % '|'.join(NUMWORDS), re.I)
 TIME_WORDS = re.compile(r"(?:\d\s*(?:am|pm|a\.m\.|p\.m\.)(?![A-Za-z]))|\b(?:noon|midnight|o'clock|o\u2019clock)\b", re.I)
 MONTHS = r'(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|' \
          r'nov(?:ember)?|dec(?:ember)?)'
 MONTH_DATE = re.compile(r'\b%s\.?\s+\d|\d(?:st|nd|rd|th)?\s+(?:of\s+)?%s\b' % (MONTHS, MONTHS), re.I)
-ROMAN = re.compile(r'(?<![\w-])(?=[IVXLCDM]{2,}\b)M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})(?![\w-])')
+ROMAN = re.compile(r'M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})')   # fullmatch, any case, any length
+ROMAN_WORDS = frozenset(('mix',))   # an English word that is also a lowercase roman numeral
+CALENDAR = re.compile(r'\b(?:(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tues|weds|thurs|january|february|april|'
+                      r'june|july|september|october|november|december|weekend|weekday)s?|yesterday|today|tonight|tomorrow|'
+                      r'overnight|(?:last|this|next)\s+(?:night|morning|afternoon|evening|week|month|year))\b', re.I)
+CALENDAR_CASED = re.compile(r'\b(?:March|August)\b')
 
-MODAL = re.compile(r"\b(should|shall|could|would|might|may|must|ought|need(?:s|ed)?\s+to|needs|have\s+to|has\s+to|had\s+better|"
+MODAL = re.compile(r"\b(should|shall|could|would|might|may|must|can|cannot|can't|will|won't|ought|need(?:s|ed)?\s+to|needs|"
+                   r"have\s+to|has\s+to|had\s+better|"
                    r"want(?:s|ed)?\s+to|it\s+is\s+(?:wise|advisable|best|important|essential|necessary|critical)\s+to)\b", re.I)
 SUGGESTION = re.compile(r"\b(recommend(?:s|ed|ing|ation|ations)?|suggest(?:s|ed|ing|ion|ions)?|advis(?:e|es|ed|ing|able)|"
                         r"consider(?:s|ed|ing)?|propos(?:e|es|ed|ing|al|als)|urg(?:e|es|ed|ing)|encourag(?:e|es|ed|ing)|"
@@ -128,19 +168,39 @@ IMPERATIVES = frozenset((
     'determine', 'identify', 'compare', 'collect', 'gather', 'look', 'go', 'get', 'bump', 'provision', 'allocate', 'expand',
     'shrink', 'resize', 'reroute', 'redirect', 'route', 'switch', 'move', 'use'))
 LEAD_INS = frozenset(('and', 'then', 'also', 'so', 'first', 'next', 'finally', 'immediately', 'just', 'simply', 'now', 'or',
-                      'quickly', 'afterwards', 'subsequently', 'additionally', 'lastly', 'second', 'third'))
+                      'quickly', 'afterwards', 'subsequently', 'additionally', 'lastly', 'second', 'third', 'thus', 'hence',
+                      'therefore', 'consequently', 'accordingly', 'instead', 'otherwise', 'please'))
+DEONTIC = re.compile(r"\b(required|requires?|requiring|needed|need|necessary|necessitat\w*|advisable|essential|warrant(?:s|ed)?|"
+                     r"prudent|imperative|urgent(?:ly)?|ideal(?:ly)?|preferabl[ey]|calls?\s+for|called\s+for|remed(?:y|ies|iate|"
+                     r"iated|iation|ial)|fix|fixes|solution|solve[sd]?|cure|workaround|mitigat\w*|way\s+forward|best\s+course|"
+                     r"course\s+of\s+action|todo)\b", re.I)
+BE_TO = re.compile(r"\b(?:is|are|was|were|be|been|being)\s+to\s+[A-Za-z]", re.I)   # 'the fix is to roll back'
+TO_ACTION = re.compile(r"\bto\s+([A-Za-z']+)", re.I)     # an infinitive of an action verb ('time to roll back', 'to recover')
+# the words a clause may begin with (its subject or what introduces it); a clause that begins otherwise may be an imperative
+STARTERS = frozenset('''the a an this that these those its it their they them there here he she his her each every all both either
+    neither no not none nothing nobody only another other others such some any most many much more less few several when
+    while whereas although though because since as after before during until till between within without with by from at on
+    in into onto of over under across among along around against toward towards per via upon than once if unless whether but
+    and or nor yet so then also however meanwhile later earlier shortly soon throughout following despite given which who
+    whose what where why how odys brain governance'''.split())
 
 HTML = re.compile(r'<|&[#A-Za-z0-9]')
+UNDERLINE = re.compile(r'^[ \t]{0,3}(?:=+|-+|(?:[-*_][ \t]*){3,})[ \t]*$', re.M)          # setext heading underline, rule
+LIST_HEADING = re.compile(r'^[ \t]*(?:(?:[-*+\u2022]|\d+[.)])[ \t]+)+#{1,6}(?:[ \t]|$)', re.M)
+DOMAIN = re.compile(r'(?i)(?<![\w@.\-/])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z](?![\w-])')
 LINK = re.compile(r'\]\s*[(:]|!\[|\[\s*\]')
 URL = re.compile(r'(?i)(?<![\w.-])[a-z][a-z0-9+.\-]{0,30}:(?=[^\s\d])|//|\bwww\.|[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
 STRAY_EV = re.compile(r'(?i)\bev\s*:')
 HEADING = re.compile(r'^\s{0,3}#{1,6}\s*(.*?)\s*#*\s*$')
 BULLET = re.compile(r'^\s*[-*+\u2022]\s+')
-BOUNDARY = re.compile(r'(?<!\d)[.:]|[.:](?!\d)|[!?;\u2026\u3002\uff01\uff1f\uff1b()\uff08\uff09]')
+BOUNDARY = re.compile(r'(?<!\d)[.:]|[.:](?!\d)|[!?;\u2026\u3002\uff01\uff1f\uff1b()\uff08\uff09\u00b7\u2022|/\u2014\u2015\ufe58]|'
+                      r'(?<!\d)\u2013|\u2013(?!\d)|\s-{1,2}\s|["\u201d]\s*["\u201c]')
+JOINS = '\u00b7\u2022|/\u2014\u2015\ufe58\u2013'    # joining marks that end a clause (a '/' or dash inside a bundle word does not)
+SEGMENT = re.compile(r'\s*(,|(?<!\d):|:(?!\d))\s*')    # a comma, or the ':' after a label
 LSTRIP, RSTRIP = '("\'\u201c\u2018*_', '.,;:!?)"\'\u201d\u2019*_'
 PURE = re.compile(r'(-?\d+(?:\.\d+)?)(%%|%s)?' % '|'.join(GLUED_UNITS))
 
-Allowed = collections.namedtuple('Allowed', 'numbers instants clocks dates ids corpus fragments')
+Allowed = collections.namedtuple('Allowed', 'numbers instants clocks dates ids corpus fragments percents lower')
 
 
 def dec(s):
@@ -148,18 +208,21 @@ def dec(s):
 
 
 def plain(s, clause=False):
-    """Bundle text as report text (used by the template): one line; no bracket, backtick, angle bracket, backslash, entity,
-    scheme, '//', e-mail address or 'ev:'; no trailing sentence end. clause=True: also no clause boundary (. ! ? ... ; :
-    ( ) become commas), so a quoted string stays inside its cited clause."""
+    """Bundle text as report text (used by the template): one line; no bracket, backtick, angle bracket, pipe, backslash,
+    entity, scheme, '//', e-mail address or 'ev:'; no trailing sentence end. clause=True: also no clause boundary (. ! ? ...
+    ; : ( ), a spaced hyphen or slash, a dash, a middle dot or a bullet become commas), so a quoted string stays inside its
+    cited clause."""
     s = re.sub(r'\s+', ' ', str(s if s is not None else '')).strip()
     s = s.replace('[', '(').replace(']', ')').replace('`', "'").replace('<', '\u2039').replace('>', '\u203a').replace('\\', '/')
+    s = s.replace('|', '/')
     s = re.sub(r'&(?=[#A-Za-z0-9])', 'and ', s)
     s = re.sub(r'[~\u2248\u223c]\s*', 'approximately ', s)
     s = re.sub(r'(?i)\bev\s*:', 'ev ', s)
     s = re.sub(r'(?i)(?<![\w.-])([a-z][a-z0-9+.\-]{0,30}):(?=[^\s\d])', r'\1: ', s)
     s = re.sub(r'/{2,}', '/', s).replace('@', ' at ')
     if clause:
-        s = re.sub(r'(?<=[a-z])\.(?=[A-Z])|\.(?=\s|$)|(?<=\s)\.|(?<!\d):|:(?!\d)|[!?;\u2026()]', ', ', s)
+        s = re.sub(r'(?<=[a-z])\.(?=[A-Z])|\.(?=\s|$)|(?<=\s)\.|(?<!\d):|:(?!\d)|[!?;\u2026()\u00b7\u2022\u2014\u2015\ufe58]|'
+                   r'(?<!\d)\u2013|\u2013(?!\d)|\s-{1,2}\s|\s/|/\s', ', ', s)
         s = re.sub(r'\s*,(\s*,)*\s*', ', ', s).strip(' ,')
     return s.rstrip('.!? ')
 
@@ -198,8 +261,16 @@ def _fmt_clock(instant):
     return t.strftime('%H:%M:%S') + frac.rstrip('0').rstrip('.'), t.strftime('%Y-%m-%d')
 
 
+def _fold(w):
+    """The value of an N-fold word whose N is one number word (ninefold, hundredfold), else None."""
+    n = w[:-4] if w.endswith('fold') else None
+    return CARDINALS.get(n) if n in CARDINALS else SCALES.get(n)
+
+
 def _numwords(tokens):
-    """[(value, raw, index after it)] of the spelled-out numbers in a list of lowercase word tokens (a cardinal compound is one value)."""
+    """[(kind, value, raw, start, end)] of the spelled-out numbers in a list of lowercase word tokens (a cardinal compound
+    is one value). kind is 'word', or 'fraction' for an ordinal after a/an/one or a cardinal ('a fifth', 'one third'),
+    which no exact value stands for."""
     out, i = [], 0
     while i < len(tokens):
         w = tokens[i]
@@ -217,8 +288,8 @@ def _numwords(tokens):
                         total, cur = total + cur, 0
                 elif t == 'and' and raw and j + 1 < len(tokens) and tokens[j + 1] in CARDINALS:
                     pass
-                elif t in ORDINALS and raw and ORDINALS[t] < 100:
-                    cur += ORDINALS[t]
+                elif t in ORDINALS and raw and ORDINALS[t] < 10 and cur >= 20 and cur % 10 == 0:
+                    cur += ORDINALS[t]          # twenty-first
                     raw.append(t)
                     j += 1
                     break
@@ -226,25 +297,53 @@ def _numwords(tokens):
                     break
                 raw.append(t)
                 j += 1
-            out.append((dec(total + cur), ' '.join(raw), j))
+            if j < len(tokens) and tokens[j] in ORDINALS and ORDINALS[tokens[j]] >= 3:     # one fifth, two hundredths
+                out.append(('fraction', None, ' '.join(raw + [tokens[j]]), i, j + 1))
+                i = j + 1
+                continue
+            out.append(('word', dec(total + cur), ' '.join(raw), i, j))
             i = j
             continue
-        if w in ORDINALS and not (w == 'second' and i > 0 and tokens[i - 1] in ('a', 'one', 'per', 'each', 'every', '#')):
-            out.append((dec(ORDINALS[w]), w, i + 1))
+        prev = tokens[i - 1] if i else ''
+        if w in ORDINALS and not (w == 'second' and prev in ('a', 'one', 'per', 'each', 'every', '#')):
+            if prev in ('a', 'an') and ORDINALS[w] >= 3:
+                out.append(('fraction', None, '%s %s' % (prev, w), i - 1, i + 1))
+            else:
+                out.append(('word', dec(ORDINALS[w]), w, i, i + 1))
         elif w in OTHER_WORDS:
-            out.append((dec(OTHER_WORDS[w]), w, i + 1))
+            out.append(('word', dec(OTHER_WORDS[w]), w, i, i + 1))
+        elif _fold(w) is not None:
+            out.append(('word', dec(_fold(w)), w, i, i + 1))
         i += 1
     return out
+
+
+def _paragraphs(text):
+    """The paragraphs and list items of a text, each one line: a soft-wrapped continuation line joins the line before it,
+    as Markdown joins it; a blank line, a list marker or a heading starts a new one."""
+    out, cur = [], None
+    for line in text.split('\n'):
+        if not line.strip():
+            cur = None
+            continue
+        if cur is None or BULLET.match(line) or HEADING.match(line):
+            cur = [BULLET.sub('', line)]
+            out.append(cur)
+        else:
+            cur.append(line.strip())
+    return [' '.join(p) for p in out]
 
 
 def _scan(text):
     """The facts one text states, as (kind, value, raw):
     instant (Decimal) / bare_ts (no offset) / bad_ts / clock ('HH:MM:SS[.f]') / offset_clock / hhmm / date / pair
-    ((date, clock)) / num ((Decimal, unit multiplier, 'pct' or None)) / word (Decimal) / token (a word with a digit that is
-    not a plain number) / leading_dot / roman / vague / time_word / month_date."""
+    ((dates, clock)) / num ((Decimal, unit multiplier, 'pct' or None)) / word (Decimal) / token (a word with a digit that is
+    not a plain number) / leading_dot / roman / vague / time_word / month_date / calendar / numberish (a word of number
+    parts that is not read) / fraction. A paragraph (or list item) is read as one line."""
     facts = []
-    for line in text.split('\n'):
-        line = BULLET.sub('', line).translate(DASHES)
+    for line in _paragraphs(text):
+        line = line.translate(DASHES)
+        dates, clocks = [], []
 
         def ts(m):
             try:
@@ -253,9 +352,9 @@ def _scan(text):
                 facts.append(('bad_ts', None, m.group(0)))
                 return ' '
             facts.append(('instant' if has_offset else 'bare_ts', v, m.group(0)))
+            dates.append('%s-%s-%s' % m.groups()[:3])       # a bare clock beside it pairs with its date
             return ' '
         line = TIMESTAMP.sub(ts, line)
-        dates, clocks = [], []
 
         def clock(m):
             h, mi, sec, frac, zone, sign, oh, om, z2 = m.groups()
@@ -291,9 +390,13 @@ def _scan(text):
             facts.append(('month_date', None, m.group(0)))
         for m in VAGUE.finditer(line):
             facts.append(('vague', None, m.group(0)))
-        for m in ROMAN.finditer(line):
-            facts.append(('roman', None, m.group(0)))
+        for rx in (CALENDAR, CALENDAR_CASED):
+            for m in rx.finditer(line):
+                facts.append(('calendar', None, m.group(0)))
         words = [_strip(w) for w in line.split()]
+        for w in words:
+            if w.isalpha() and w.isascii() and (w.isupper() or w.islower()) and ROMAN.fullmatch(w.upper()) and w not in ROMAN_WORDS:
+                facts.append(('roman', None, w))
         letters = []
         i = 0
         while i < len(words):
@@ -343,28 +446,35 @@ SPELLED_UNITS = frozenset(u for u in UNITS if len(u) > 2)
 
 def _word_numbers(letters):
     """The spelled-out numbers of one line's word tokens ('#' stands for a written number): a number followed by a duration
-    unit ('seven days', 'an hour') is a duration, converted like a written one."""
-    out = []
-    for v, raw, end in _numwords(letters):
+    unit ('seven days', 'an hour') is a duration, converted like a written one. A word of number parts that is not read as
+    a number is 'numberish', and refused (fail closed)."""
+    out, used = [], set()
+    for kind, v, raw, start, end in _numwords(letters):
+        used.update(range(start, end))
         unit = letters[end] if end < len(letters) else ''
-        if unit in SPELLED_UNITS:
+        if kind == 'fraction':
+            out.append(('fraction', None, raw))
+        elif unit in SPELLED_UNITS:
             out.append(('num', (v, dec(UNITS[unit]), None), '%s %s' % (raw, unit)))
         else:
             out.append(('word', v, raw))
     for j, w in enumerate(letters[:-1]):
         if w in ('a', 'an') and letters[j + 1] in SPELLED_UNITS and letters[j + 1] not in ('second',):
             out.append(('num', (dec(1), dec(UNITS[letters[j + 1]]), None), '%s %s' % (w, letters[j + 1])))
+    for j, w in enumerate(letters):
+        if j not in used and NUMBERISH.fullmatch(w) and not VAGUE.fullmatch(w):
+            out.append(('numberish', None, w))
     return out
 
 
 def _clauses(line, corpus):
-    """The clauses of one line (citations already CITE): a '.' or ':' inside a bundle word ends none; a leading label of one
-    to three capitalised or bundle words before ':' joins the clause after it."""
+    """The clauses of one line (citations already CITE): a '.', ':', '/' or dash inside a bundle word ends none; a leading
+    label of one to three capitalised or bundle words before ':' joins the clause after it (the ':' kept)."""
     words = line.split(' ')
     for k, w in enumerate(words):
         sw = _strip(w)
-        if sw in corpus and ('.' in sw or ':' in sw):
-            words[k] = w.replace(sw, sw.replace('.', KEEP).replace(':', KEEP))
+        if sw in corpus and any(c in sw for c in '.:' + JOINS):
+            words[k] = w.replace(sw, re.sub('[.:%s]' % JOINS, KEEP, sw))
     line = ' '.join(words)
     parts, last, seps = [], 0, []
     for m in BOUNDARY.finditer(line):
@@ -375,7 +485,7 @@ def _clauses(line, corpus):
     if len(parts) > 1 and seps[0] == ':':
         label = parts[0].split()
         if 1 <= len(label) <= 3 and all(x[:1].isupper() or x[:1].isdigit() or _strip(x) in corpus for x in label):
-            parts = [parts[0] + ' ' + parts[1]] + parts[2:]
+            parts = [parts[0] + ': ' + parts[1]] + parts[2:]
     return [p.strip() for p in parts if re.search(r'[A-Za-z0-9%s]' % CITE, p)]
 
 
@@ -391,7 +501,7 @@ def _walk_strings(v, out, keys):
             _walk_strings(x, out, keys)
 
 
-def _add(facts, nums, instants, clocks, dates):
+def _add(facts, nums, instants, clocks, dates, percents):
     for kind, v, raw in facts:
         if kind == 'instant':
             instants.add(v)
@@ -409,32 +519,36 @@ def _add(facts, nums, instants, clocks, dates):
             nums.add(value)
             if pct:
                 nums.add(value / 100)
+                percents.add(value)
             elif mult is not None:
                 nums.add(value * mult)
 
 
 def allowed(bundle):
     """The facts a report may state: numbers (decimals), instants, clock times, dates, the citable evidence ids, the bundle's
-    word tokens (corpus) and its clauses (fragments: ODYS's own wording)."""
-    nums, instants, clocks, dates = set(), set(), set(), set()
+    word tokens (corpus) and their lowercase (lower), its clauses (fragments: ODYS's own wording) and the numbers that are
+    percentages there (percents: N written N%, or the value of a key that names a percentage)."""
+    nums, instants, clocks, dates, percents = set(), set(), set(), set(), set()
 
-    def walk(v):
+    def walk(v, key=''):
         if isinstance(v, bool) or v is None:
             return
         if isinstance(v, (int, float)):
             nums.add(dec(repr(v)) if isinstance(v, float) else dec(v))
+            if re.search(r'(?i)pct|percent', key):
+                percents.add(dec(repr(v)) if isinstance(v, float) else dec(v))
         elif isinstance(v, dict):
-            for x in v.values():
-                walk(x)
+            for k, x in v.items():
+                walk(x, str(k))
         elif isinstance(v, (list, tuple)):
             for x in v:
-                walk(x)
+                walk(x, key)
     walk(bundle)
     strings, keys = [], []
     _walk_strings(bundle, strings, keys)
     corpus = set(keys)
     for s in strings:
-        _add(_scan(s), nums, instants, clocks, dates)
+        _add(_scan(s), nums, instants, clocks, dates, percents)
         corpus.update(_strip(w) for w in s.translate(DASHES).split())
         corpus.update(_strip(w) for w in plain(s, True).split())
     corpus.discard('')
@@ -447,15 +561,21 @@ def allowed(bundle):
                     if len(frag) >= 12 and len(frag.split()) >= 2:
                         fragments.add(frag)
     ids = {e.get('id') for e in bundle.get('evidence') or [] if isinstance(e, dict)}
-    return Allowed(nums, instants, clocks, dates, ids, corpus, sorted(fragments, key=len, reverse=True))
+    return Allowed(nums, instants, clocks, dates, ids, corpus, sorted(fragments, key=len, reverse=True), percents,
+                   {w.lower() for w in corpus})
 
 
 def _sections(text, problems):
+    """{section: its text} of the narrative; the problems of its structure (exactly NARRATIVE, once each, in order)."""
     found, cur, pre = [], None, []
     for line in text.split('\n'):
         m = HEADING.match(line)
         if m:
-            if not line.startswith('## ') or m.group(1) not in SECTIONS:
+            if line.startswith('## ') and m.group(1) in TEMPLATE_ONLY:
+                problems.append('section %s is written by the template from ODYS\'s records, never by the narrator' % m.group(1))
+                cur = [m.group(1), []]                   # its text is not the narrative's: refused with it
+                continue
+            if not line.startswith('## ') or m.group(1) not in NARRATIVE:
                 problems.append('heading %r is not one of the report sections' % line.strip()[:60])
                 continue
             cur = [m.group(1), []]
@@ -468,8 +588,8 @@ def _sections(text, problems):
     if pre:
         problems.append('text before the first section (## Summary)')
     names = [s for s, _ in found]
-    if names != list(SECTIONS):
-        problems.append('the sections must be exactly %s in order (found %s)' % (', '.join(SECTIONS), ', '.join(names) or 'none'))
+    if names != list(NARRATIVE):
+        problems.append('the sections must be exactly %s in order (found %s)' % (', '.join(NARRATIVE), ', '.join(names) or 'none'))
     for name, lines in found:
         if not '\n'.join(lines).strip():
             problems.append('section %s is empty' % name)
@@ -496,23 +616,47 @@ def _mask(text, fragments):
     return text
 
 
+def _imperative(w, corpus):
+    return w.lower() in IMPERATIVES and not (w.isupper() and w in corpus)
+
+
+def _starter(w, corpus):
+    """True when a clause may begin with the word w: its subject or what introduces it, never a bare imperative."""
+    lw = w.lower()
+    return not _imperative(w, corpus) and (
+        lw in STARTERS or lw in NUMWORDS or any(c.isdigit() for c in w) or CITE in w or w == QUOTE.strip() or
+        (w[:1].isupper() and w in corpus) or                        # a name the bundle writes, capitalised
+        (lw.endswith('ed') and not lw.endswith('eed')) or (lw.endswith('s') and not lw.endswith(('ss', 'us'))))
+
+
 def _suggestions(masked, corpus):
+    """The suggested actions of the narrative (ODYS's own wording already masked)."""
     masked = re.sub(r'\b[A-Z][A-Z0-9_]+\b', lambda m: QUOTE if m.group(0) in corpus else m.group(0), masked)  # bundle enums
     p = []
-    for rx in (MODAL, SUGGESTION):
+    for rx in (MODAL, SUGGESTION, DEONTIC, BE_TO):
         m = rx.search(masked)
         if m:
+            p.append('a suggested action (%r): the report restates what ODYS knows and never suggests' % m.group(0).strip())
+    for m in TO_ACTION.finditer(masked):
+        if _imperative(m.group(1), corpus):
             p.append('a suggested action (%r): the report restates what ODYS knows and never suggests' % m.group(0))
+            break
     for line in masked.split('\n'):
         if HEADING.match(line):
             continue
         for c in _clauses(BULLET.sub('', line), corpus):
-            words = [_strip(w) for w in c.replace(CITE, ' ').split()]
-            words = [w for w in words if w]
-            while words and words[0].lower() in LEAD_INS:
-                words = words[1:]
-            if words and words[0].lower() in IMPERATIVES and not (words[0].isupper() and words[0] in corpus):
-                p.append('a suggested action: a clause begins with the imperative %r' % words[0])
+            parts = SEGMENT.split(c)                     # [segment, separator, segment, ...]
+            for k in range(0, len(parts), 2):
+                words = [w for w in (_strip(x) for x in parts[k].replace(CITE, ' ').split()) if w]
+                led = False
+                while words and words[0].lower() in LEAD_INS:
+                    words, led = words[1:], True
+                if not words:
+                    continue
+                if _imperative(words[0], corpus):
+                    p.append('a suggested action: a clause begins with the imperative %r' % words[0])
+                elif (k == 0 or led or parts[k - 1] == ':') and not _starter(words[0], corpus):
+                    p.append('a suggested action: a clause begins with %r, not with its subject (an imperative?)' % words[0])
     return p
 
 
@@ -536,9 +680,15 @@ def _number_problems(facts, ok):
         elif kind == 'pair':
             ds, c = v
             if not any(_instant_of(d, c) in ok.instants for d in ds):
-                p.append('the date and the clock time %s on one line are not an instant in the evidence' % c)
+                p.append('the date and the clock time %s of one paragraph are not an instant in the evidence' % c)
         elif kind in ('time_word', 'month_date'):
             p.append('%r: write the instant as the evidence does' % raw)
+        elif kind == 'calendar' and raw.lower() not in ok.lower:
+            p.append('%r is not in the evidence: write the instant as the evidence does' % raw)
+        elif kind == 'numberish':
+            p.append('%r is a number word that is not read as an exact number: numbers are written as the evidence writes them' % raw)
+        elif kind == 'fraction':
+            p.append('%r is a fraction in words: numbers are written as the evidence writes them' % raw)
         elif kind == 'vague':
             p.append('an approximate number (%r): numbers are copied exactly' % raw)
         elif kind == 'leading_dot':
@@ -550,7 +700,7 @@ def _number_problems(facts, ok):
         elif kind == 'num':
             value, mult, pct = v
             if pct:
-                good = value in ok.numbers or value / 100 in ok.numbers
+                good = value / 100 in ok.numbers or value in ok.percents
             elif mult is not None:
                 good = value * mult in ok.numbers
             else:
@@ -561,7 +711,8 @@ def _number_problems(facts, ok):
 
 
 def check(text, bundle):
-    """[problem] of an LLM-written report against its bundle; [] when it may be shown."""
+    """[problem] of an LLM-written narrative (the NARRATIVE sections) against its bundle; [] when it may be shown (followed
+    by the template's TEMPLATE_ONLY sections: template.compose)."""
     if not isinstance(text, str) or not text.strip():
         return ['the text is empty']
     if len(text) > MAX_CHARS:
@@ -576,6 +727,14 @@ def check(text, bundle):
         p.append('a backslash is not allowed')
     if '`' in text:
         p.append('code (a backtick) is not allowed')
+    if '|' in text:
+        p.append('a table or a pipe (|) is not allowed')
+    if '>' in text:
+        p.append("'>' is not allowed (a quote block or a comparison)")
+    if UNDERLINE.search(text):
+        p.append('a heading underline or a horizontal rule is not allowed (no other heading)')
+    if LIST_HEADING.search(text):
+        p.append('a heading inside a list item is not allowed (no other heading)')
     sections = _sections(text, p)
     for c in CITATION.finditer(text):
         for i in CITED_ID.findall(c.group(0)):
@@ -586,11 +745,14 @@ def check(text, bundle):
     bare = CITATION.sub(' %s ' % CITE, text)
     if URL.search(bare.replace(CITE, ' ')):
         p.append('a URL, scheme or e-mail address is not allowed')
+    for m in DOMAIN.finditer(bare.replace(CITE, ' ')):
+        if m.group(0) not in ok.corpus and not any(m.group(0) in w for w in ok.corpus if '.' in w):
+            p.append('a URL, scheme or e-mail address is not allowed (the domain name %r)' % m.group(0)[:60])
     for b in re.findall(r'\[[^\]]*\]?|\]', bare):
         p.append('a bracket that is not a citation [ev:<id>]: %r' % b[:40])
     if STRAY_EV.search(bare):
         p.append('an evidence id outside a citation [ev:<id>]: %r' % STRAY_EV.search(bare).group(0))
-    body = {name: CITATION.sub(' %s ' % CITE, sections.get(name, '')) for name in SECTIONS}
+    body = {name: CITATION.sub(' %s ' % CITE, sections.get(name, '')) for name in NARRATIVE}
     for name in CITED_SECTIONS:
         for line in body[name].split('\n'):
             for c in _clauses(BULLET.sub('', line), ok.corpus):
@@ -602,9 +764,10 @@ def check(text, bundle):
         nums = [v for kind, v, _ in _scan(body['Likely root cause'].replace(CITE, ' ')) if kind == 'num']
         if not any(v == c and m is None or (pct and v / 100 == c) for v, m, pct in nums):
             p.append('Likely root cause does not state the confidence (%s)' % conf)
-    headless = '\n'.join(line for line in bare.split('\n') if not HEADING.match(line)).replace(CITE, ' ')
+    narrative = '\n\n'.join(body[name] for name in NARRATIVE)         # what the narrator wrote under its own headings
+    headless = narrative.replace(CITE, ' ')
     masked = _mask(headless, ok.fragments)
-    p += _suggestions(_mask('\n'.join(line for line in bare.split('\n') if not HEADING.match(line)), ok.fragments), ok.corpus)
+    p += _suggestions(_mask(narrative, ok.fragments), ok.corpus)
     for m in HEDGE.finditer(masked):
         p.append('an approximate number (%r): numbers are copied exactly' % m.group(0).strip())
     p += _number_problems(_scan(headless), ok)

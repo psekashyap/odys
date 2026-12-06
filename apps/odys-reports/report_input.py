@@ -24,8 +24,9 @@ a non-regular file anywhere below the post-seal root is refused, so a linked dir
 
 build_bundle() projects one decision into the report input (odys.incident-report.input.v1): the facts the template and
 the LLM may state, with no path, hash, JSON pointer, source identity, host or user name. Floats are rounded once, here,
-to 3 decimals (ROUND_HALF_EVEN), so the text can copy them exactly. Two citable pseudo-evidence ids are added:
-governance:verdict and recovery:outcome.
+to 3 decimals (ROUND_HALF_EVEN), so the text can copy them exactly. Three citable pseudo-evidence ids are added:
+decision:record (the sealed decision itself: its trigger, outcome, confidence, cutoff and decision time), governance:verdict
+and recovery:outcome.
 """
 import datetime
 import decimal
@@ -52,7 +53,7 @@ BRAIN_SAFE = re.compile(r'^run/%s/(brain/sequence\.json|brain/d[0-9]{3}/decision
 VERDICT_SCHEMA = 'odys.governance.verdict.v1'
 VERDICT_UNSTAMPED = ('content_sha256', 'ledger', 'idempotent_replay')   # added after common.stamp
 MAX_BYTES = 32 << 20
-GOVERNANCE_ID, RECOVERY_ID = 'governance:verdict', 'recovery:outcome'
+DECISION_ID, GOVERNANCE_ID, RECOVERY_ID = 'decision:record', 'governance:verdict', 'recovery:outcome'
 LIVE_MODE = 'AUTO_RECOVER'
 CODE = re.compile(r'^[A-Z][A-Z0-9_]{0,63}$')
 _CLOEXEC = getattr(os, 'O_CLOEXEC', 0)
@@ -258,6 +259,11 @@ def build_bundle(item):
     ew = (b or {}).get('evidence_window') or {}
     s = d.get('sequence') or {}
     evidence = [{'id': e['evidence_id'], 'kind': e['kind'], 'summary': e['summary']} for e in d.get('evidence') or []]
+    conf, inc = d.get('confidence') or {}, d.get('incident') or {}
+    evidence.append({'id': DECISION_ID, 'kind': 'DECISION_RECORD',
+                     'summary': 'decision %s of episode %s, trigger %s, outcome %s, confidence %s (%s), data cutoff %s, decided at %s' % (
+                         s.get('index', item['index']), inc.get('episode_ref'), s.get('trigger'), (d.get('outcome') or {}).get('kind'),
+                         rounded(conf.get('value')), conf.get('evidence_grade'), d.get('data_cutoff'), d.get('decided_at'))})
     gov = None
     if v:
         act = v.get('action') or {}

@@ -1,9 +1,13 @@
 """The deterministic incident report (stdlib, no LLM): always produced, shown when no LLM is configured or when the LLM
 text fails the grounding check. It states only what the report input (report_input.build_bundle) holds, in the
-sections grounding.SECTIONS, and cites the input's evidence ids as [ev:<id>]. Brain text is quoted as plain text
-(grounding.plain): nothing in it reads as a citation or as markup, and in the cited sections (Likely root cause, Evidence)
-it holds no clause boundary, so every clause there carries its citation. No line begins with an action verb and none
-uses a modal verb: the template passes the grounding check an LLM text must pass."""
+sections grounding.SECTIONS, and cites the input's evidence ids as [ev:<id>] (decision:record for the decision's own facts).
+
+narrative() writes the sections the narrator may also write (grounding.NARRATIVE). There Brain text is quoted as plain text
+in one clause (grounding.plain with clause=True): nothing in it reads as a citation or as markup and it holds no clause
+boundary, so every clause carries its citation; every clause begins with its subject and none uses a modal verb: the
+narrative passes the grounding check an LLM text must pass. tail() writes the sections that can carry advice
+(grounding.TEMPLATE_ONLY), from ODYS's records only: what ODYS proposed and did, the governance verdict, the connector's
+answer and what ODYS left unresolved. They are always the template's: compose() puts them after an accepted LLM narrative."""
 import grounding
 import report_input as ri
 
@@ -31,33 +35,37 @@ def _summary(b, lead):
     d, inc = b['decision'], b.get('incident') or {}
     o = d.get('outcome') or {}
     sel = next((a for a in b.get('actions') or [] if a.get('status') == 'SELECTED'), None)
-    out = ['Incident %s of episode %s: decision %s (%s) at data cutoff %s reached the outcome %s%s.' % (
-        text(inc.get('incident_id')), text(b.get('episode_ref')), num(d.get('index')), text(d.get('trigger')),
-        text(d.get('data_cutoff')), text(o.get('kind')), (' with the action %s %s' % (text(sel['kind']), text(sel['target']))) if sel else '')]
+    out = ['The incident %s of episode %s reached the outcome %s%s at decision %s, trigger %s, data cutoff %s%s.' % (
+        text(inc.get('incident_id'), True), text(b.get('episode_ref'), True), text(o.get('kind'), True),
+        (' with the action %s %s' % (text(sel['kind'], True), text(sel['target'], True))) if sel else '', num(d.get('index')),
+        text(d.get('trigger'), True), text(d.get('data_cutoff'), True), cite([ri.DECISION_ID]))]
     if lead:
-        out.append('The leading hypothesis is that %s, with confidence %s (%s)%s.' % (
-            text(lead['statement'], True), num(d['confidence']['value']), text(d['confidence'].get('evidence_grade')),
-            cite(lead.get('supporting'))))
+        out.append('The leading hypothesis is that %s, with confidence %s, evidence grade %s%s.' % (
+            text(lead['statement'], True), num(d['confidence']['value']), text(d['confidence'].get('evidence_grade'), True),
+            cite(lead.get('supporting') or [ri.DECISION_ID])))
     else:
-        out.append('No hypothesis was leading at this cutoff; the confidence is %s (%s).' % (
-            num(d['confidence']['value']), text(d['confidence'].get('evidence_grade'))))
+        out.append('No hypothesis was leading at this cutoff, and the confidence is %s, evidence grade %s%s.' % (
+            num(d['confidence']['value']), text(d['confidence'].get('evidence_grade'), True), cite([ri.DECISION_ID])))
     if d.get('summary'):
-        out.append('The Brain summarised it as: %s.' % text(d['summary'], True))
+        out.append('The Brain summarised it as %s%s.' % (text(d['summary'], True), cite([ri.DECISION_ID])))
     return ' '.join(out)
 
 
 def _impact(b, lead):
     inc, eb = b.get('incident') or {}, b.get('explanation_bundle') or {}
-    lines = ['- The incident was opened at %s%s.' % (text(inc.get('opened_at')), cite(inc.get('trigger_evidence_ids')))]
+    lines = ['- The incident was opened at %s%s.' % (text(inc.get('opened_at'), True),
+                                                    cite(inc.get('trigger_evidence_ids') or [ri.DECISION_ID]))]
     if lead:
-        lines.append('- Suspected component: %s (%s)%s.' % (text(lead.get('component')), text(lead.get('mechanism')),
-                                                            cite(lead.get('supporting'))))
+        lines.append('- The suspected component is %s, mechanism %s%s.' % (text(lead.get('component'), True),
+                                                                          text(lead.get('mechanism'), True),
+                                                                          cite(lead.get('supporting') or [ri.DECISION_ID])))
     for s in eb.get('top_signals') or []:
-        lines.append('- Signal: %s (weight %s)%s.' % (text(s.get('label'), True), num(s.get('weight')), cite(s.get('evidence_ids'))))
+        lines.append('- The signal of weight %s is %s%s.' % (num(s.get('weight')), text(s.get('label'), True),
+                                                            cite(s.get('evidence_ids') or [ri.DECISION_ID])))
     sel = next((a for a in b.get('actions') or [] if a.get('status') == 'SELECTED'), None)
     if sel and sel.get('blast_radius'):
-        lines.append('- The selected action has a blast radius of %s service(s) and %s pod(s).' % (
-            num(sel['blast_radius'].get('services')), num(sel['blast_radius'].get('pods'))))
+        lines.append('- The blast radius of the selected action is %s services and %s pods%s.' % (
+            num(sel['blast_radius'].get('services')), num(sel['blast_radius'].get('pods')), cite([ri.DECISION_ID])))
     return '\n'.join(lines)
 
 
@@ -66,24 +74,27 @@ def _timeline(b):
     ew, dr = eb.get('evidence_window') or {}, eb.get('deploy_risk') or {}
     rows = []
 
+    dec = cite([ri.DECISION_ID])
+
     def add(at, what):
         if at:
-            rows.append((ri.oc.ts_epoch(at), len(rows), '- %s %s' % (text(at), what)))
-    add(ew.get('from'), 'the evidence window starts.')
+            rows.append((ri.oc.ts_epoch(at), len(rows), '- %s %s' % (text(at, True), what)))
+    add(ew.get('from'), 'the evidence window starts%s.' % dec)
     if dr.get('rollout_at'):
-        add(dr['rollout_at'], 'rollout of %s, with the deploy risk %s%s.' % (text(dr.get('workload')), text(dr.get('level')),
-                                                                              cite(dr.get('evidence_ids'))))
-    add(ew.get('onset'), 'onset of the symptoms.')
-    add(inc.get('opened_at'), 'the incident is opened%s.' % cite(inc.get('trigger_evidence_ids')))
-    add(d.get('data_cutoff'), 'data cutoff of decision %s.' % num(d.get('index')))
-    add(d.get('decided_at'), 'decision %s, with the outcome %s.' % (num(d.get('index')), text((d.get('outcome') or {}).get('kind'))))
+        add(dr['rollout_at'], 'rollout of %s, with the deploy risk %s%s.' % (text(dr.get('workload'), True), text(dr.get('level'), True),
+                                                                              cite(dr.get('evidence_ids') or [ri.DECISION_ID])))
+    add(ew.get('onset'), 'onset of the symptoms%s.' % dec)
+    add(inc.get('opened_at'), 'the incident is opened%s.' % cite(inc.get('trigger_evidence_ids') or [ri.DECISION_ID]))
+    add(d.get('data_cutoff'), 'data cutoff of decision %s%s.' % (num(d.get('index')), dec))
+    add(d.get('decided_at'), 'decision %s, with the outcome %s%s.' % (num(d.get('index')), text((d.get('outcome') or {}).get('kind'), True), dec))
     for x in ((b.get('recovery') or {}).get('sequence') or {}).get('later_decisions') or []:
         add(x.get('data_cutoff'), 'data cutoff of the later decision %s, trigger %s, with the outcome %s%s.' % (
-            num(x.get('index')), text(x.get('trigger')), text(x.get('outcome')), cite([ri.RECOVERY_ID])))
+            num(x.get('index')), text(x.get('trigger'), True), text(x.get('outcome'), True), cite([ri.RECOVERY_ID])))
     return '\n'.join(r for _, _, r in sorted(rows))
 
 
 def _root_cause(b, lead, fallback):
+    fallback = fallback or [ri.DECISION_ID]
     d = b['decision']
     c = d['confidence']
     eb = b.get('explanation_bundle') or {}
@@ -103,7 +114,7 @@ def _root_cause(b, lead, fallback):
     for h in b.get('hypotheses') or []:
         if h is lead or not (h.get('supporting') or h.get('contradicting')):
             continue
-        lines.append('- Hypothesis %s, %s, is %s with posterior %s%s.' % (
+        lines.append('- The hypothesis %s, %s, is %s with posterior %s%s.' % (
             text(h.get('id'), True), text(h.get('statement'), True), text(h.get('status'), True), num(h.get('posterior')),
             cite((h.get('supporting') or []) + (h.get('contradicting') or []))))
     return '\n'.join(lines)
@@ -115,7 +126,7 @@ def _evidence(b):
         lines.append('- %s: %s%s.' % (text(e.get('kind'), True), text(e.get('summary'), True), cite([e.get('id')])))
     for cl in (b['decision'].get('claims') or []):
         if cl.get('evidence_ids'):
-            lines.append('- Claim: %s%s.' % (text(cl.get('claim'), True), cite(cl.get('evidence_ids'))))
+            lines.append('- The Brain claims that %s%s.' % (text(cl.get('claim'), True), cite(cl.get('evidence_ids'))))
     return '\n'.join(lines)
 
 
@@ -196,11 +207,29 @@ def _open_questions(b, lead):
     return '\n'.join(out) or '- None recorded by ODYS for this decision.'
 
 
-def render(b):
-    """The template report (Markdown) of one report input."""
+def _md(body, sections):
+    return '\n\n'.join('## %s\n\n%s' % (s, body[s]) for s in sections) + '\n'
+
+
+def narrative(b):
+    """The template's narrative (Markdown): the sections grounding.NARRATIVE, which an accepted LLM text replaces."""
     lead = _leading(b)
     fallback = (b.get('incident') or {}).get('trigger_evidence_ids') or [e['id'] for e in b.get('evidence') or []][:1]
-    body = {'Summary': _summary(b, lead), 'Impact': _impact(b, lead), 'Timeline': _timeline(b),
-            'Likely root cause': _root_cause(b, lead, fallback), 'Evidence': _evidence(b), 'Actions taken and rejected': _actions(b),
-            'Recovery': _recovery(b), 'Open questions': _open_questions(b, lead)}
-    return '\n\n'.join('## %s\n\n%s' % (s, body[s]) for s in grounding.SECTIONS) + '\n'
+    return _md({'Summary': _summary(b, lead), 'Impact': _impact(b, lead), 'Timeline': _timeline(b),
+                'Likely root cause': _root_cause(b, lead, fallback), 'Evidence': _evidence(b)}, grounding.NARRATIVE)
+
+
+def tail(b):
+    """The sections grounding.TEMPLATE_ONLY (Markdown), from ODYS's records only: never written by the narrator."""
+    return _md({'Actions taken and rejected': _actions(b), 'Recovery': _recovery(b), 'Open questions': _open_questions(b, _leading(b))},
+               grounding.TEMPLATE_ONLY)
+
+
+def compose(text, b):
+    """The report shown: a narrative (the template's, or an LLM text that passed grounding.check) then the template's tail."""
+    return text.rstrip('\n') + '\n\n' + tail(b)
+
+
+def render(b):
+    """The template report (Markdown) of one report input."""
+    return compose(narrative(b), b)

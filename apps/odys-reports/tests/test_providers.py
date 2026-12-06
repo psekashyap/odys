@@ -293,7 +293,17 @@ class Prompt(unittest.TestCase):
         s = pv.build_prompt({})['system']
         for rule in ('every clause', 'semicolon', 'parenthes', 'modal', 'imperative', 'offset', 'digits', 'spell'):
             self.assertIn(rule, s)
-        self.assertEqual(pv.PROMPT_VERSION, 'odys-incident-report-2')
+        self.assertEqual(pv.PROMPT_VERSION, 'odys-incident-report-3')
+
+    def test_the_narrator_is_asked_for_the_narrative_sections_only(self):
+        s = pv.SYSTEM
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        import grounding
+        self.assertIn(', '.join('## %s' % x for x in grounding.NARRATIVE), s)
+        for name in grounding.TEMPLATE_ONLY:
+            self.assertIn(name, s.split('Do not write')[1].split('\n')[0], name)
+        for rule in ('dash', 'slash', 'table', 'more than', 'weekday', 'subject'):
+            self.assertIn(rule, s)
 
     def test_a_prompt_with_a_path_user_host_or_key_is_not_sent(self):
         env = {'ANTHROPIC_API_KEY': KEY}

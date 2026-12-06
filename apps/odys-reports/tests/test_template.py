@@ -28,9 +28,21 @@ class Template(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.d)
 
-    def test_every_template_report_passes_the_grounding_check_an_llm_text_must_pass(self):
+    def test_every_template_narrative_passes_the_grounding_check_an_llm_text_must_pass(self):
         for b in self.bundles:
-            self.assertEqual(grounding.check(template.render(b), b), [], b['decision']['decision_id'])
+            self.assertEqual(grounding.check(template.narrative(b), b), [], b['decision']['decision_id'])
+
+    def test_the_report_is_the_narrative_then_the_sections_only_the_template_writes(self):
+        for b in self.bundles:
+            text = template.render(b)
+            self.assertEqual(text, template.compose(template.narrative(b), b))
+            heads = [line[3:] for line in text.split('\n') if line.startswith('## ')]
+            self.assertEqual(tuple(heads), grounding.SECTIONS)
+            self.assertEqual([line[3:] for line in template.narrative(b).split('\n') if line.startswith('## ')], list(grounding.NARRATIVE))
+        llm = '## Summary\n\nWritten by the narrator [ev:ev-1].\n'
+        shown = template.compose(llm, self.bundles[1])
+        self.assertTrue(shown.startswith(llm.rstrip('\n') + '\n\n## Actions taken and rejected\n'))
+        self.assertEqual(shown.split('## Actions taken and rejected')[1], template.render(self.bundles[1]).split('## Actions taken and rejected')[1])
 
     def test_the_template_is_deterministic(self):
         self.assertEqual(template.render(self.bundles[1]), template.render(self.bundles[1]))
@@ -55,7 +67,7 @@ class Template(unittest.TestCase):
         b = dict(self.bundles[0], governance=None, evidence=[e for e in self.bundles[0]['evidence'] if e['id'] != 'governance:verdict'])
         text = template.render(b)
         self.assertIn('No governance verdict was recorded', text)
-        self.assertEqual(grounding.check(text, b), [])
+        self.assertEqual(grounding.check(template.narrative(b), b), [])
 
 
 if __name__ == '__main__':

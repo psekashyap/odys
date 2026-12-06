@@ -16,8 +16,10 @@ Per decision dNNN of run/<ep>/brain (report_input.load_episode reads the Brain-s
      the backstop included;
   2. with a provider configured (providers.load_config) and its key set (providers.load_key), unless --template, the LLM
      rewrites the report input. Its answer is cached by the report input's sha256 (with the provider, the model and the
-     prompt's sha256), so a replay shows the same text without a request. The answer is shown only when it passes the
-     grounding check (grounding.check); otherwise the template is shown and the reasons are recorded;
+     prompt's sha256), so a replay shows the same text without a request. The LLM writes only the narrative sections
+     (grounding.NARRATIVE); its answer is shown only when it passes the grounding check (grounding.check), followed by the
+     template's own sections that can carry advice (grounding.TEMPLATE_ONLY: template.compose); otherwise the template is
+     shown and the reasons are recorded;
   3. reports/<ep>/dNNN/INCIDENT-REPORT.json (odys.incident-report.v1, stamped content_sha256) and INCIDENT-REPORT.md
      (the text shown) are replaced with the outcome, then REPORT-STEP.json with the step's summary.
 
@@ -192,8 +194,8 @@ def report_one(item, cfg, key, key_why, env, home, transport, deadline, template
             if problems:
                 llm.update(status='REJECTED', reason='the text failed the grounding check (%d problem(s))' % len(problems))
             else:
-                llm['status'] = 'ACCEPTED'
-                shown, text = 'llm', answer['response_text']
+                llm['status'] = 'ACCEPTED'      # the narrative, then the sections only the template writes (from ODYS's records)
+                shown, text = 'llm', template.compose(answer['response_text'], bundle)
     return _record(item, bundle, bundle_sha, tpl, llm, shown, text, ground)
 
 
