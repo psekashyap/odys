@@ -32,9 +32,23 @@ GROUNDED = {
 }
 
 
-def narrative(**over):
-    body = dict(GROUNDED, **over)
+# A narrative of the fixture's decision d001 (outcome RECOMMEND, governance verdict REFUSED).
+GROUNDED_D001 = {
+    'Summary': 'The decision 1 ended with the outcome RECOMMEND, with confidence 0.8 [ev:decision:record].',
+    'Impact': 'The svc-001 5xx ratio rose from 0.0 to 0.22 [ev:ev-1].',
+    'Timeline': 'The decision 1 was decided at 2026-01-01T00:05:56Z [ev:decision:record].',
+    'Likely root cause': 'The leading hypothesis has confidence 0.8 [ev:decision:record].',
+    'Evidence': 'The governance verdict was REFUSED, with disposition none [ev:governance:verdict].',
+}
+
+
+def narrative(base=None, **over):
+    body = dict(base or GROUNDED, **over)
     return '\n\n'.join('## %s\n\n%s' % (s, body[s]) for s in grounding.NARRATIVE if body.get(s) is not None) + '\n'
+
+
+def narrative_d001(**over):
+    return narrative(GROUNDED_D001, **over)
 
 
 class Strict(unittest.TestCase):
@@ -44,6 +58,7 @@ class Strict(unittest.TestCase):
         try:
             items = ri.load_episode(fixture.build(os.path.join(d, 'c')), fixture.EP)
             cls.bundle = ri.build_bundle(dict(items[0], episode=fixture.EP))
+            cls.bundle_d001 = ri.build_bundle(dict(items[1], episode=fixture.EP))
         finally:
             shutil.rmtree(d)
 
@@ -77,10 +92,24 @@ class Strict(unittest.TestCase):
         self.assertEqual(grounding.describe(f[0]), "Impact, sentence 3: a word that is neither a neutral narrative word nor in "
                                                    "the evidence ('payments')")
 
-    def test_an_odys_code_as_the_bundle_writes_it_is_a_value_not_advice(self):
-        self.ok(narrative(Summary=GROUNDED['Summary'] + ' The outcome RECOMMEND was recorded [ev:decision:record].'))
-        self.append('Summary', 'The outcome recommend was recorded [ev:decision:record].', 'advice')
-        self.append('Summary', 'The outcome Recommend was recorded [ev:decision:record].', 'advice')
+    def test_an_odys_code_is_a_value_only_where_its_cited_evidence_writes_it(self):
+        # d001: decision:record writes the outcome RECOMMEND and governance:verdict writes REFUSED.
+        self.assertEqual(grounding.check(narrative_d001(), self.bundle_d001), [])
+        self.assertEqual(grounding.check(narrative_d001(
+            Summary=GROUNDED_D001['Summary'] + ' The outcome RECOMMEND was recorded [ev:decision:record].'), self.bundle_d001), [])
+        for sentence, rule, token in (
+                ('The outcome recommend was recorded [ev:decision:record].', 'advice', 'recommend'),
+                ('The outcome Recommend was recorded [ev:decision:record].', 'advice', 'Recommend'),
+                ('The outcome RECOMMEND was recorded [ev:ev-1].', 'advice', 'RECOMMEND'),
+                ('The governance verdict was ALLOWED, with disposition none [ev:governance:verdict].', 'word', 'ALLOWED')):
+            f = grounding.check(narrative_d001(Summary=GROUNDED_D001['Summary'] + ' ' + sentence), self.bundle_d001)
+            self.assertIn({'section': 'Summary', 'sentence': 2, 'rule': rule, 'token': token}, f, sentence)
+        # d000: the bundle holds RECOMMEND and ADVISE as codes elsewhere, but the cited evidence does not write them.
+        for code in ('RECOMMEND', 'ADVISE'):
+            f = self.append('Evidence', 'ODYS %s the rollback of the Deployment svc-001 [ev:ev-2].' % code, 'advice')
+            self.assertIn(code, [x['token'] for x in f], f)
+        f = self.append('Summary', 'The trigger was DETECTION [ev:ev-1].', 'word')
+        self.assertIn('DETECTION', [x['token'] for x in f], f)
 
     def test_imperatives_after_a_comma_or_a_condition_are_refused(self):          # review 11.3
         for s in ('The 5xx ratio of svc-001 rose from 0.0 to 0.22, roll back svc-001 [ev:ev-1].',

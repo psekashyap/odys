@@ -24,8 +24,9 @@ Every sentence must (rules, as recorded):
             writes; no time-of-day, calendar or time-zone word (noon, morning, Tuesday, PST, local, UTC, ...).
   word      have every other word in VOCABULARY (neutral narrative words) or in the bundle's text, compared case-folded
             with a simple plural, -ed and -ing fold; a hyphenated word passes whole or when each part passes.
-  advice    contain no advice: no modal, no word of obligation, recommendation or judgement of what to do (ADVICE; an
-            upper-case code written exactly as the bundle writes it, such as the outcome RECOMMEND, is a value), no
+  code      (recorded as advice when the code is an ADVICE word, else as word) have every upper-case code (RECOMMEND,
+            INSUFFICIENT_EVIDENCE) written, as is, in the text of the evidence items it cites: a code is a value.
+  advice    contain no advice: no modal, no word of obligation, recommendation or judgement of what to do (ADVICE), no
             '<be> to' ('the fix is to ...'), no action verb in its base form unless a determiner reads it as a noun
             (IMPERATIVES: 'the rollback' passes, 'rollback svc-001' and 'to restart' fail); the sentence begins with its
             subject (STARTERS or a word with a digit), and every comma segment and every word after and/or/but/nor with
@@ -187,15 +188,18 @@ def _pairs(tokens):
 
 
 def vocabulary(bundle):
-    """(the words of the bundle's text, case-folded and folded, for the word rule; its upper-case codes, as written)."""
-    words, codes = set(), set()
+    """The words of the bundle's text, case-folded and folded, for the word rule."""
+    words = set()
     for s in _strings(bundle, []):
         for t in TOKEN.findall(s):
             if not _has_digit(t):
                 words.update((t.lower(), fold(t)))
-                if len(t) > 1 and t.isupper():
-                    codes.add(t)
-    return words, codes
+    return words
+
+
+def _is_code(t):
+    """An upper-case word such as RECOMMEND or INSUFFICIENT_EVIDENCE: a value, checked like a number."""
+    return len(t) > 1 and t.isupper() and not _has_digit(t)
 
 
 def _word_ok(t, words):
@@ -215,7 +219,7 @@ def _may_begin(t, after):
                       (lw.endswith('s') and not lw.endswith(('ss', 'us', 'is'))))
 
 
-def _sentence(body, cited, words, codes=frozenset()):
+def _sentence(body, cited, words):
     """[(rule, token)] of one sentence body (its citations removed) against the text of the evidence it cites."""
     out = []
     bad = sorted(set(body) - PROSE_CHARS)
@@ -228,6 +232,7 @@ def _sentence(body, cited, words, codes=frozenset()):
     if not tokens:
         return out + [('word', None)]
     cited_tokens = set(TOKEN.findall(cited))
+    cited_codes = {t for t in cited_tokens | set(TOKEN.findall(re.sub(r'[.:]', ' ', cited))) if _is_code(t)}
     pairs = _pairs(TOKEN.findall(cited))
     starts = {0}
     for m in re.finditer(r',\s*', body):
@@ -262,12 +267,15 @@ def _sentence(body, cited, words, codes=frozenset()):
             continue
         if '.' in t or ':' in t:
             out.append(('markup', t))                      # a domain name, a scheme, an abbreviation
-        elif lw in ADVICE and t not in codes:            # an ODYS code as the bundle writes it (RECOMMEND) is a value
-            out.append(('advice', t))
         elif lw in TIME_WORDS:
             out.append(('time', t))
         elif lw in NUMBER_WORDS or lw in HEDGES or NUMBERISH.fullmatch(lw):
             out.append(('number', t))
+        elif _is_code(t):                                  # a code is a value: its cited evidence must write it
+            if t not in cited_codes:
+                out.append(('advice' if lw in ADVICE else 'word', t))
+        elif lw in ADVICE:
+            out.append(('advice', t))
         elif not _word_ok(t, words):
             out.append(('word', t))
     return out
@@ -291,7 +299,7 @@ def check(text, bundle):
         return failures
     evidence = {e.get('id'): '%s %s' % (e.get('kind') or '', e.get('summary') or '')
                 for e in bundle.get('evidence') or [] if isinstance(e, dict) and isinstance(e.get('id'), str)}
-    words, codes = vocabulary(bundle)
+    words = vocabulary(bundle)
     sections, current, order = {}, None, []
     for line in text.split('\n'):
         if line.startswith('#'):
@@ -341,7 +349,7 @@ def check(text, bundle):
                 if not ids or unknown:
                     continue
                 cited = ' '.join(evidence[i] for i in dict.fromkeys(ids))
-                for rule, token in _sentence(body, cited, words, codes):
+                for rule, token in _sentence(body, cited, words):
                     _fail(failures, name, n, rule, token)
                 if conf is not None and str(conf) in TOKEN.findall(body) and str(conf) in TOKEN.findall(cited):
                     stated = True
