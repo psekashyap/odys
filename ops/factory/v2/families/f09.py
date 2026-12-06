@@ -1,7 +1,7 @@
 """F09 family adapter (families/f09.py, owned by family workstream C-F09): F-MINIO-LATENCY, the arena-node DATASTORE_LATENCY client-path
 delay on one MinIO (objectstore.s3) datastore slot.
 
-The class attributes (V1 C12 template lr-d4-p10, authority, provider opt-in, remediation) are today's behaviour moved verbatim from
+The class attributes (V1 C12 template lr-d4-p10, authority, provider actuator, remediation) are today's behaviour moved verbatim from
 smoke/adapters.py by the C0 split and are unchanged: they drive the fault-only driver's plans. This module adds
   requirements(world_profile, measurement=None, overrides=None, *, policy=None, target=None)  the I2 hook (the base signature plus
       one optional keyword-only `target` '<service>/<slot>'): an odys.factory.v2.fault-requirements.v1 rev 1.2 record (measures[],
@@ -13,9 +13,8 @@ Pure and deterministic: no cluster, no process, no clock, no file read.
 
 Mechanism (arena source, read only):
   - arena/internal/fault/actuator/unverified.go defMinIOLatency: provider minio, operation minio.latency, latency_ms in [1, 10000],
-    recovery TARGET_NATIVE_TTL, IMPLEMENTED_UNVERIFIED. The provider opt-in is carried as I2 provider_opt_in and an ADMISSION
-    safety screen enforced at the LIVE_GATE (the run configuration's allow_provider_unverified; no named operator); it is never a
-    hold and never a refusal here.
+    recovery TARGET_NATIVE_TTL, IMPLEMENTED_UNVERIFIED. I2 provider_opt_in names the actuator only; nothing gates it (no hold,
+    no screen, no refusal here).
   - arena/internal/datastore/executor.go: the delay sleeps after the sampled cost "inside the operation's tracing interval and metrics
     interval", so every operation of the slot is shifted by exactly d = latency_ms / 1000 s (plus non-negative scheduler jitter): the
     slot p95 rises by d, and a request to a service Y waits N_Y x d longer, N_Y = target-slot operations per request of Y.
@@ -622,7 +621,7 @@ class F09Adapter(FamilyAdapter):
     authority = os.path.join(APPROVED, 'factory', 'FACTORY-PV1-PROD-S05-C12', 'authority', 'lr-d4-p10.MINIO_LATENCY.LOW.json')
     authority_sha256 = 'e03ab6011f45b0f7d7abfe0857c32fb8be4855e62cd4c5df5302660428274378'
     driver_key, target_kind, seed_grant = 'driver_v5', 'minio', 'v2-fo-f09-1'
-    provider_opt_in = {'actuator': 'F-MINIO-LATENCY', 'qualify_operator': 'p-operator'}
+    provider_opt_in = {'actuator': 'F-MINIO-LATENCY'}
     remediation = {'action': 'none', 'execute': False, 'reason': 'NOT_SUPPORTED'}
 
     # ------------------------------------------------------------ inputs
@@ -1112,11 +1111,6 @@ class F09Adapter(FamilyAdapter):
         if S['quiescence']['queue']:
             out.append({'id': 'F09-S-QUEUE-QUIESCENCE', 'class': 'QUIESCENCE', 'enforced_at': 'ADMISSION',
                         'description': 'the target consumes a queue: queue quiescence %s before injection' % S['quiescence']['rules']})
-        out.append({'id': 'F09-S-PROVIDER-OPT-IN', 'class': 'ADMISSION', 'enforced_at': 'LIVE_GATE',
-                    'description': 'F-MINIO-LATENCY is IMPLEMENTED_UNVERIFIED: it runs only when the run configuration allows '
-                                   'provider-unverified actuators (gate_a_policy.allow_provider_unverified); no named operator '
-                                   '(Rule 4), never a planning refusal',
-                    'ref': 'arena/internal/fault/actuator/unverified.go defMinIOLatency'})
         S['safety_screens'] = out
 
     @staticmethod

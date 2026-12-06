@@ -1,7 +1,7 @@
 """I2 odys.factory.v2.fault-requirements.v1: what one fault family needs from, and observes in, one world (I1).
 
 Built on families.FAMILIES (name, actuator, requires, telemetry, remediation class) and smoke/adapters.FamilyAdapter (target_kind,
-remediation {action, execute, reason}, queue_admission {rules}, provider_opt_in {actuator, qualify_operator}, restart_review,
+remediation {action, execute, reason}, queue_admission {rules}, provider_opt_in {actuator}, restart_review,
 authority / authority_sha256) and derive.MECHANISMS (moves {metric: direction}, added_latency_param / delay_param).
 
 produced_at is required (RFC 3339 Z) and may equal the world profile's produced_at (1.1 clarification). 1.1 adds the optional
@@ -92,7 +92,7 @@ REQUIRED = {
     'remediation': _v.Obj({'class': _v.Enum(*REMEDIATION_CLASSES), 'action': _v.Str(_v.NAME_RE), 'execute': _v.Bool(),
                            'catalogue_entry': _v.Nullable(_v.Str())}, {'reason': _v.Str(_v.NAME_RE)}),
     'quiescence': _v.Obj({'queue': _v.Bool(), 'datastore': _v.Bool(), 'rules': _v.Nullable(_v.Enum('K0-K7', 'R0-R5'))}),
-    'provider_opt_in': _v.Nullable(_v.Obj({'actuator': _v.Str(_v.NAME_RE), 'qualify_operator': _v.Str(_v.NAME_RE)})),
+    'provider_opt_in': _v.Nullable(_v.Obj({'actuator': _v.Str(_v.NAME_RE)})),
     'restart_review': _v.Bool(),
     'holds': _v.List(HOLD, 0, 32),
     'authority_refs': _v.List(_v.Obj({'path': _v.Str(), 'sha256': _v.Sha()}), 0, 16),
