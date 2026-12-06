@@ -16,13 +16,25 @@ bound to its sealed intake and evaluation record, which carries the per-stream w
 
 Rules (thresholds: policy/model-authority-policy.json, tighten-only):
   * a model version the levels file does not name starts at SHADOW (NEW_VERSION); scorecards of another version never count;
-  * at most one step per evaluation, and each promotion needs a campaign the version's previous change did not cite;
+  * at most one step per evaluation, and every verdict rests on FRESH evidence: scorecards that no earlier verdict of the
+    version (PROMOTED, MODEL_HEALTH, DRIFT, WORSE_SCORECARD; evidence.cited) rested on. "Earned", the integrator's reading:
+    each promotion step meets EVERY threshold (>= 30 fault and >= 30 healthy episodes, the Wilson and Poisson bounds, the
+    detection delay) on episodes no earlier promotion of that version counted, so SHADOW -> ADVISE -> ACT_LOW needs two
+    disjoint sets of evidence; a health failure, a drift or a worse scorecard is judged on the newest evidence, so one bad
+    campaign demotes once (never again on the same evidence) and a version recovers through fresh evidence and promotion;
   * promotion counts only episodes whose world (scorecard world_bundle_sha256) is outside the version's declared training
     worlds (SIX-STREAM-INVENTORY.json `training_worlds`, odys_models/inventory.py); an episode of unknown world never counts;
     a version with no valid declaration is never promoted (TRAINING_WORLDS_UNDECLARED);
-  * demotion counts every episode of the version except those proven to be training worlds, and needs no declaration:
-    MODEL_HEALTH -> SHADOW, DRIFT -> one step down, WORSE_SCORECARD -> one step down. Promotion needs the interval bounds to
-    pass, demotion needs the point estimates to fail, so a version between the two holds.
+  * demotion counts every fresh episode of the version except those proven to be training worlds, and needs no declaration:
+    MODEL_HEALTH -> SHADOW, DRIFT -> one step down, WORSE_SCORECARD (precision, false incidents or a detection delay worse
+    than the rules') -> one step down. Promotion needs the interval bounds to pass, demotion needs the point estimates to
+    fail, so a version between the two holds.
+Provenance: an evaluation appends its change entries (each with authority_after_sha256, the sha256 of the levels file it is
+about to write) durably FIRST, then replaces the levels file atomically. A levels file is valid only while its sha256 equals
+the last entry's authority_after_sha256 (or neither file exists: the committed default); anything else, and a torn or
+unstamped change-log line, is refused and never guessed (verified_state). The Brain's pin checks the same before a campaign
+uses the file (odys_brain/authority.pin), and governance accepts a MODEL_AUTHORITY basis only for the campaign's pinned file.
+The evaluator writes only where the Brain's input guard can read (odys_brain/guard.py).
 No human approval exists, and no command adopts, approves or overrides a level.
 
   python3 -I -B ops/factory/v2/model_authority.py evaluate --work-root <dir> --inventory <model root>/research/manifests/SIX-STREAM-INVENTORY.json
@@ -40,6 +52,7 @@ import hashlib  # noqa: E402
 import json  # noqa: E402
 import math  # noqa: E402
 import os  # noqa: E402
+import re  # noqa: E402
 import statistics  # noqa: E402
 import sys  # noqa: E402
 import time  # noqa: E402
@@ -53,6 +66,9 @@ LEVELS = ('SHADOW', 'ADVISE', 'ACT_LOW')
 RUNTIME_NAME = 'MODEL-AUTHORITY.json'
 CHANGES_NAME = 'MODEL-AUTHORITY-CHANGES.jsonl'
 CHANGE_SCHEMA = 'odys.model-authority-change.v1'
+SHA_RE = re.compile(r'^[0-9a-f]{64}$')
+# the verdicts that rest on evidence: their cited scorecards are spent for every later verdict of the same version
+CONSUMING = ('PROMOTED', 'MODEL_HEALTH', 'DRIFT', 'WORSE_SCORECARD')
 POLICY_SCHEMA = 'odys.model-authority-policy.v1'
 POLICY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'policy', 'model-authority-policy.json')
 DEFAULT_PATH = os.path.join(REPO, 'apps', 'odys-models', 'MODEL-AUTHORITY.json')
@@ -83,11 +99,13 @@ def wilson_lower(k, n, z=Z95):
 
 
 def _poisson_cdf(k, lam):
-    term = total = math.exp(-lam)
-    for i in range(1, k + 1):
-        term *= lam / i
-        total += term
-    return total
+    """P(X <= k) for X ~ Poisson(lam), summed in log space (exp(-lam) alone underflows near lam 745)."""
+    if lam <= 0:
+        return 1.0
+    ll = math.log(lam)
+    logs = [-lam + i * ll - math.lgamma(i + 1) for i in range(k + 1)]
+    top = max(logs)
+    return min(1.0, math.exp(top) * sum(math.exp(x - top) for x in logs))
 
 
 def poisson_upper(k, alpha=ALPHA):
@@ -276,6 +294,9 @@ def promotion_failures(m, policy):
 
 def worse_failures(m, policy):
     out = []
+    if m['fault_episodes'] and not m['detection_no_worse_than_rules']:
+        out.append('detection_delay median %s s is worse than the rules\' %s s' % (m['median_detection_delay_s'],
+                                                                                   m['rules_median_detection_delay_s']))
     if m['precision'] is not None and m['precision'] < policy['precision_wilson_lower_min']:
         out.append('precision %s < %s' % (m['precision'], policy['precision_wilson_lower_min']))
     r = m['false_incidents_per_healthy_hour']
@@ -292,53 +313,64 @@ def _up(level):
     return LEVELS[min(len(LEVELS) - 1, LEVELS.index(level) + 1)]
 
 
-def assess(sid, spec, level, rows, policy, cited):
-    """(new level, reason, detail, metrics, evidence scorecards) for one stream version at `level`. `cited`: the campaigns the
-    version's previous change cited (a promotion needs another one)."""
+def spent(hist, sid, version):
+    """The scorecards (work-root relative paths) an earlier verdict of this stream version rested on (CONSUMING reasons)."""
+    return {p for h in hist if h.get('stream') == sid and h.get('model_version') == version and h.get('reason') in CONSUMING
+            for p in ((h.get('evidence') or {}).get('cited') or [])}
+
+
+def assess(sid, spec, level, rows, policy, used):
+    """(new level, reason, detail, metrics, evidence scorecards, cited paths) for one stream version at `level`. `used`: the
+    scorecards earlier verdicts of the version rested on (spent()); only the others (fresh) are judged."""
     version = spec.candidate_name
     mine = [e for e in rows if sid in e['streams'] and (e['streams'][sid].get('model_versions') or []) == [version]]
-    promo, demo, excluded, refs = [], [], {}, []
+    fresh, promo, demo, excluded, refs = [], [], [], {}, []
     for e in mine:
         unseen = spec.unseen_world(e['world_bundle_sha256'])
-        why = None if unseen else 'TRAINING_WORLD' if unseen is False else \
+        new = e['path'] not in used
+        why = 'CITED_BEFORE' if not new else None if unseen else 'TRAINING_WORLD' if unseen is False else \
             'UNKNOWN_WORLD' if spec.training_worlds_status == 'DECLARED' else 'TRAINING_WORLDS_UNDECLARED'
-        if unseen:
-            promo.append(e)
-        else:
+        if new:
+            fresh.append(e)
+            if unseen:
+                promo.append(e)
+            if unseen is not False:
+                demo.append(e)
+        if why:
             excluded[why] = excluded.get(why, 0) + 1
-        if unseen is not False:
-            demo.append(e)
         refs.append({k: e[k] for k in ('campaign', 'path', 'sha256', 'episode_id', 'world_bundle_sha256', 'evaluation_path',
-                                       'evaluation_sha256')} | {'counted': bool(unseen), 'excluded_reason': why})
-    h = health(mine, sid, policy)
+                                       'evaluation_sha256')} | {'fresh': new, 'counted': bool(new and unseen),
+                                                                'excluded_reason': why})
+    h = health(fresh, sid, policy)
     pm, dm = metrics(promo, sid, policy), metrics(demo, sid, policy)
     pm['excluded'] = excluded
     out = {'promotion': pm, 'demotion': dm, 'health': h}
 
-    def r(new, reason, detail):
-        return new, reason, detail, out, refs
+    def r(new, reason, detail, cited=()):
+        return new, reason, detail, out, refs, sorted(e['path'] for e in cited)
+    if mine and not fresh:
+        return r(level, 'HOLD_NO_NEW_EVIDENCE', 'every scorecard of this version was cited by an earlier verdict')
     if h['failed']:
-        return r('SHADOW', 'MODEL_HEALTH', h['detail'])
+        return r('SHADOW', 'MODEL_HEALTH', h['detail'], fresh)
     if h['drift']:
         return r(_down(level), 'DRIFT', 'healthy-window anomaly rate %s > %s' % (h['healthy_anomaly_rate'],
-                                                                               policy['max_healthy_anomaly_rate']))
+                                                                               policy['max_healthy_anomaly_rate']), fresh)
     worse = worse_failures(dm, policy) if dm['sufficient'] else []
     if worse and level != 'SHADOW':
-        return r(_down(level), 'WORSE_SCORECARD', '; '.join(worse))
+        return r(_down(level), 'WORSE_SCORECARD', '; '.join(worse), demo)
     if level == 'ACT_LOW':
         return r(level, 'HOLD_AT_TOP', 'ACT_LOW is the highest level a model can hold')
     if spec.training_worlds_status != 'DECLARED':
         return r(level, 'TRAINING_WORLDS_UNDECLARED', 'no promotion: %s (status %s); the bundle must declare training_worlds'
                  % (spec.training_worlds_reason, spec.training_worlds_status))
     if not pm['sufficient']:
-        return r(level, 'HOLD_INSUFFICIENT_EPISODES', '%d fault and %d healthy episode(s) on unseen worlds; %d and %d needed' % (
-            pm['fault_episodes'], pm['healthy_episodes'], policy['min_fault_episodes'], policy['min_healthy_episodes']))
+        return r(level, 'HOLD_INSUFFICIENT_EPISODES', '%d fault and %d healthy fresh episode(s) on unseen worlds; %d and %d '
+                 'needed (scorecards an earlier verdict rested on never count again)' % (
+                     pm['fault_episodes'], pm['healthy_episodes'], policy['min_fault_episodes'], policy['min_healthy_episodes']))
     fail = promotion_failures(pm, policy)
     if fail:
         return r(level, 'HOLD_THRESHOLDS_NOT_MET', '; '.join(fail))
-    if not {e['campaign'] for e in promo} - set(cited):
-        return r(level, 'HOLD_NO_NEW_EVIDENCE', 'every counted campaign was already cited by this version\'s previous change')
-    return r(_up(level), 'PROMOTED', 'every threshold met on %d unseen-world episode(s)' % pm['episodes'])
+    return r(_up(level), 'PROMOTED', 'every threshold met on %d fresh unseen-world episode(s)' % pm['episodes'], promo)
 
 
 # ------------------------------------------------------------------------------------------------------------ files
@@ -347,52 +379,117 @@ def _levels_doc(levels):
             'streams': [{'stream': s, 'model_version': v, 'level': lv} for s, (v, lv) in sorted(levels.items())]}
 
 
-def _atomic_write(path, doc):
+def _serialize(doc):
+    """(bytes, sha256) of a levels document; Refused unless it is exactly odys.model-authority.v1."""
     raw = (json.dumps(doc, indent=1, sort_keys=True) + '\n').encode()
     p = oc.authority_problems(doc) if doc.get('schema') == oc.AUTHORITY_SCHEMA else []
     if p:
         raise de.Refused('AUTHORITY_INVALID', '; '.join(p))
+    return raw, hashlib.sha256(raw).hexdigest()
+
+
+def _replace(path, raw):
     tmp = '%s.tmp-%d' % (path, os.getpid())
     with open(tmp, 'wb') as f:
         f.write(raw)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
-    return hashlib.sha256(raw).hexdigest()
+
+
+def _atomic_write(path, doc):
+    raw, sha = _serialize(doc)
+    _replace(path, raw)
+    return sha
 
 
 def _read_levels(path):
     try:
+        if os.path.islink(path) or not os.path.isfile(path):
+            raise OSError('not a regular file')
         doc = common.read_json(path)
         return oc.authority_levels(doc), common.sha256_file(path)
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, KeyError, TypeError) as e:
         raise de.Refused('AUTHORITY_UNREADABLE', 'model authority %s: %s' % (path, e))
 
 
 def _history(path):
+    """Every change entry, in order. Refused (never guessed) when the last line is torn (an interrupted append) or any line is
+    not a stamped odys.model-authority-change.v1 entry naming the authority_after_sha256 it was written for."""
+    if not os.path.lexists(path):
+        return []
+    try:
+        if os.path.islink(path):
+            raise OSError('a symlink')
+        with open(path, 'rb') as fh:
+            raw = fh.read()
+    except OSError as e:
+        raise de.Refused('CHANGE_LOG_INVALID', 'model authority change log %s: %s' % (path, e))
+    if raw and not raw.endswith(b'\n'):
+        raise de.Refused('CHANGE_LOG_TORN', 'the last line of %s is incomplete (an interrupted append); it is never guessed or '
+                         'skipped, and the levels it would have recorded are not used' % path)
     out = []
-    if os.path.isfile(path):
-        with open(path) as fh:
-            for line in fh:
-                if line.strip():
-                    rec = json.loads(line)
-                    if rec.get('schema') == CHANGE_SCHEMA and common.verify_stamp(rec):
-                        out.append(rec)
+    for n, line in enumerate(raw.split(b'\n')[:-1], 1):
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            rec = None
+        if not isinstance(rec, dict) or rec.get('schema') != CHANGE_SCHEMA or not common.verify_stamp(rec) or \
+                not SHA_RE.fullmatch(str(rec.get('authority_after_sha256'))):
+            raise de.Refused('CHANGE_LOG_INVALID', '%s line %d is not a stamped %s entry with authority_after_sha256'
+                             % (path, n, CHANGE_SCHEMA))
+        out.append(rec)
     return out
+
+
+def verified_state(root):
+    """(levels, sha256 of the levels file, change history) of a work root, with its provenance checked: neither file (the
+    committed default), or a levels file whose sha256 is the last change entry's authority_after_sha256. Refused otherwise:
+    a hand-written or edited levels file, a levels file without its entry or an entry without its levels file (an
+    interrupted evaluation), a torn or invalid change log."""
+    rt, log = os.path.join(root, RUNTIME_NAME), os.path.join(root, CHANGES_NAME)
+    hist = _history(log)
+    if not os.path.lexists(rt) and not hist:
+        if os.path.lexists(log):
+            raise de.Refused('AUTHORITY_PROVENANCE', 'the change log %s is empty but exists' % log)
+        levels, sha = _read_levels(DEFAULT_PATH)
+        return levels, sha, hist
+    if not os.path.lexists(rt) or not hist:
+        raise de.Refused('AUTHORITY_PROVENANCE', 'model authority %s and its change log %s must both exist or both be absent '
+                         '(an interrupted evaluation or a hand-placed file); refused, never guessed' % (rt, log))
+    levels, sha = _read_levels(rt)
+    want = hist[-1]['authority_after_sha256']
+    if sha != want:
+        raise de.Refused('AUTHORITY_PROVENANCE', 'model authority %s has sha256 %s, but the last change entry was written for '
+                         '%s: not the evaluator\'s file (edited, hand-written or an interrupted evaluation)' % (rt, sha, want))
+    return levels, sha, hist
+
+
+def brain_readable(path):
+    """Refused unless the Brain's input guard would read `path` as authority (odys_brain/guard.py, the same rule)."""
+    sys.path.insert(0, os.path.join(REPO, 'apps', 'odys-brain'))
+    try:
+        from odys_brain import guard
+    finally:
+        sys.path.pop(0)
+    try:
+        guard.check(path, 'authority')
+    except Exception as e:  # noqa: BLE001 - odys_brain's own Refused
+        raise de.Refused('AUTHORITY_PATH_NOT_BRAIN_READABLE', 'the evaluator never writes model authority where the Brain '
+                         'cannot read it: %s' % e)
 
 
 def evaluate(work_root, inventory_path, policy_path=POLICY_PATH, now=None):
     """Assess every fused stream once, write the levels file and append one change-log entry per stream. Returns the entries."""
     de._assert_evaluator_path(work_root)
     root = os.path.abspath(work_root)
+    rt, log = os.path.join(root, RUNTIME_NAME), os.path.join(root, CHANGES_NAME)
+    brain_readable(rt)
     policy = load_policy(policy_path)
     specs = load_inventory(inventory_path)
     inv_sha = common.sha256_file(inventory_path)
-    rt = os.path.join(root, RUNTIME_NAME)
-    levels, before = _read_levels(rt if os.path.isfile(rt) else DEFAULT_PATH)
+    levels, before, hist = verified_state(root)
     rows, refused = episodes(root)
-    log = os.path.join(root, CHANGES_NAME)
-    hist = _history(log)
     at = now or time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     new, entries = dict(levels), []
     for sid in STREAMS:
@@ -407,24 +504,25 @@ def evaluate(work_root, inventory_path, policy_path=POLICY_PATH, now=None):
             new[sid] = (version, 'SHADOW')
             entries.append(dict(base, old_level='SHADOW', new_level='SHADOW', changed=True, reason='NEW_VERSION',
                                 detail='a new model version starts at SHADOW', previous={'model_version': prev_v, 'level': prev_l}
-                                if prev_v else None, metrics=None, evidence={'campaigns': [], 'scorecards': [],
+                                if prev_v else None, metrics=None, evidence={'campaigns': [], 'cited': [], 'scorecards': [],
                                                                              'refused_scorecards': refused}))
             continue
-        last = [h for h in hist if h['stream'] == sid and h['model_version'] == version and h['changed']]
-        cited = (last[-1]['evidence']['campaigns'] if last else [])
-        lvl, reason, detail, m, refs = assess(sid, spec, prev_l, rows, policy, cited)
+        lvl, reason, detail, m, refs, cited = assess(sid, spec, prev_l, rows, policy, spent(hist, sid, version))
         new[sid] = (version, lvl)
+        camps = {x['path']: x['campaign'] for x in refs}
         entries.append(dict(base, old_level=prev_l, new_level=lvl, changed=lvl != prev_l, reason=reason, detail=detail,
                             previous=None, metrics=m,
-                            evidence={'campaigns': sorted({x['campaign'] for x in refs if x['counted']}), 'scorecards': refs,
+                            evidence={'campaigns': sorted({camps[p] for p in cited}), 'cited': cited, 'scorecards': refs,
                                       'refused_scorecards': refused}))
-    after = _atomic_write(rt, _levels_doc(new))
-    with open(log, 'a') as fh:
-        for e in entries:
-            fh.write(json.dumps(common.stamp(dict(e, authority_after_sha256=after)), sort_keys=True) + '\n')
+    raw, after = _serialize(_levels_doc(new))
+    stamped = [common.stamp(dict(e, authority_after_sha256=after)) for e in entries]
+    with open(log, 'a') as fh:          # the record first, durably: a crash before the replace is refused, never lost
+        for e in stamped:
+            fh.write(json.dumps(e, sort_keys=True) + '\n')
         fh.flush()
         os.fsync(fh.fileno())
-    return _history(log)[-len(entries):]
+    _replace(rt, raw)
+    return stamped
 
 
 def write_default(inventory_path, out=DEFAULT_PATH):

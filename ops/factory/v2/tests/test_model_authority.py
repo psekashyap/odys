@@ -6,6 +6,7 @@ version never trained on, one step per evaluation, every change with its evidenc
 All ids here are FAKE. The Day 9-style training groups are repeated hex digits shaped like the group key of the Day 9
 world-group split (world_bundle_sha256); the real ones are not in this repository.
 """
+import hashlib
 import json
 import math
 import os
@@ -78,11 +79,19 @@ def campaign(root, cid, n=30, world=NEW_WORLD, **stream_kw):
     return run
 
 
-def authority_file(root, **levels):
+def authority_file(root, log=True, **levels):
+    """The state an earlier evaluation left: the levels file and (log=True) a stamped change entry naming its sha256."""
     doc = {'schema': 'odys.model-authority.v1', 'statement': 'test',
            'streams': [{'stream': s, 'model_version': v[0], 'level': v[1]} for s, v in sorted(levels.items())]}
-    with open(os.path.join(root, ma.RUNTIME_NAME), 'w') as fh:
-        json.dump(doc, fh)
+    raw = json.dumps(doc).encode()
+    with open(os.path.join(root, ma.RUNTIME_NAME), 'wb') as fh:
+        fh.write(raw)
+    if log:
+        seed = common.stamp({'schema': ma.CHANGE_SCHEMA, 'stream': 'M1', 'model_version': V['M1'], 'changed': True,
+                             'reason': 'TEST_SEED', 'evidence': {'campaigns': [], 'cited': []},
+                             'authority_after_sha256': hashlib.sha256(raw).hexdigest()})
+        with open(os.path.join(root, ma.CHANGES_NAME), 'a') as fh:
+            fh.write(json.dumps(seed) + '\n')
 
 
 def runtime(root):
@@ -123,6 +132,14 @@ class Statistics(unittest.TestCase):
         self.assertAlmostEqual(ma.poisson_upper(1), 5.5716, places=3)
         self.assertAlmostEqual(ma.poisson_upper(10), 18.390, places=2)
 
+    def test_the_poisson_bound_does_not_underflow_for_many_incidents(self):
+        """exp(-lam) underflows near 745: the bound is computed in log space (normal approximation as the cross-check)."""
+        for k in (700, 1000, 2000):
+            approx = k + 1.96 * math.sqrt(k) + 1.0
+            self.assertGreater(ma.poisson_upper(k), k)
+            self.assertAlmostEqual(ma.poisson_upper(k), approx, delta=0.01 * k, msg=k)
+        self.assertGreater(ma.poisson_upper(1000) / 2100.0, 0.5, '1000 incidents in 2100 healthy hours fails 0.5 per hour')
+
 
 class Promotion(Base):
     def test_promotion_refuses_when_training_worlds_are_unknown(self):
@@ -157,24 +174,37 @@ class Promotion(Base):
         self.assertEqual(c['metrics']['promotion']['fault_episodes'], 40)
         self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ACT_LOW'))
 
-    def test_one_step_per_evaluation_and_each_step_needs_new_evidence(self):
+    def test_one_step_per_evaluation_and_each_step_needs_fresh_evidence_that_meets_every_threshold(self):
+        """"Earned", the integrator's reading: each promotion step meets every threshold (>= 30 fault, >= 30 healthy, Wilson,
+        Poisson, delay) on episodes that no earlier promotion of the version counted. c1 (n=40) earns ADVISE; c2 (n=5) adds
+        too little for ACT_LOW, because c1's 40 are spent; c3 (n=30) with c2 meets every threshold again."""
         inv = inventory(self.d, M1=DAY9_STYLE)
         authority_file(self.root, M1=(V['M1'], 'SHADOW'))
         campaign(self.root, 'c1', n=40)
         self.evaluate(inv)
         self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ADVISE'))         # not straight to ACT_LOW
+        self.assertEqual(self.last('M1')['evidence']['campaigns'], ['c1'])
         self.evaluate(inv)
         self.assertEqual(self.last('M1')['reason'], 'HOLD_NO_NEW_EVIDENCE')
         self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ADVISE'))
         campaign(self.root, 'c2', n=5)
         self.evaluate(inv)
-        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ACT_LOW'))
+        c = self.last('M1')
+        self.assertEqual((c['reason'], c['metrics']['promotion']['fault_episodes']), ('HOLD_INSUFFICIENT_EPISODES', 5))
+        self.assertEqual(c['metrics']['promotion']['excluded'].get('CITED_BEFORE'), 40)
+        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ADVISE'))
+        campaign(self.root, 'c3', n=30)
         self.evaluate(inv)
-        self.assertEqual(self.last('M1')['reason'], 'HOLD_AT_TOP')
+        c = self.last('M1')
+        self.assertEqual((c['reason'], runtime(self.root)['M1']), ('PROMOTED', (V['M1'], 'ACT_LOW')))
+        self.assertEqual(c['evidence']['campaigns'], ['c2', 'c3'])
+        self.evaluate(inv)
+        self.assertEqual(self.last('M1')['reason'], 'HOLD_NO_NEW_EVIDENCE')
 
     def test_thresholds_block_promotion(self):
         inv = inventory(self.d, M1=DAY9_STYLE, M3=DAY9_STYLE, M4=DAY9_STYLE)
-        authority_file(self.root, M1=(V['M1'], 'ADVISE'), M3=(V['M3'], 'ADVISE'), M4=(V['M4'], 'ADVISE'))
+        # M4 at SHADOW: at ADVISE a model slower than the rules is demoted (WORSE_SCORECARD), at SHADOW it is not promoted
+        authority_file(self.root, M1=(V['M1'], 'ADVISE'), M3=(V['M3'], 'ADVISE'), M4=(V['M4'], 'SHADOW'))
         campaign(self.root, 'c1', n=40, M1={'tp': 9, 'fp': 1},              # precision 0.9 -> Wilson lower bound < 0.90
                  M3={'span': 400.0},                                        # no incident, but only 4.4 healthy hours
                  M4={'delay': 45.0})                                        # slower than the rules (30 s)
@@ -209,6 +239,60 @@ class Demotion(Base):
         self.evaluate(inv)
         c = self.last('M1')
         self.assertEqual((c['old_level'], c['new_level'], c['reason']), ('ADVISE', 'SHADOW', 'WORSE_SCORECARD'))
+
+    def test_model_health_is_judged_on_fresh_evidence_so_a_version_can_recover(self):
+        inv = inventory(self.d, M1=DAY9_STYLE)
+        authority_file(self.root, M1=(V['M1'], 'ADVISE'))
+        campaign(self.root, 'c1', n=1, M1={'invalid': 1})
+        self.evaluate(inv)
+        self.assertEqual((self.last('M1')['reason'], runtime(self.root)['M1']), ('MODEL_HEALTH', (V['M1'], 'SHADOW')))
+        self.assertEqual(self.last('M1')['evidence']['campaigns'], ['c1'])
+        campaign(self.root, 'c2', n=40)
+        self.evaluate(inv)
+        c = self.last('M1')
+        self.assertEqual((c['reason'], c['new_level']), ('PROMOTED', 'ADVISE'), 'c1 is spent: c2 alone is judged')
+        self.assertEqual(c['evidence']['campaigns'], ['c2'])
+
+    def test_a_health_failure_at_shadow_spends_its_evidence_too(self):
+        inv = inventory(self.d, M1=DAY9_STYLE)
+        authority_file(self.root, M1=(V['M1'], 'SHADOW'))
+        campaign(self.root, 'c1', n=1, M1={'invalid': 1})
+        self.evaluate(inv)
+        self.assertEqual((self.last('M1')['reason'], self.last('M1')['changed']), ('MODEL_HEALTH', False))
+        campaign(self.root, 'c2', n=40)
+        self.evaluate(inv)
+        self.assertEqual(self.last('M1')['reason'], 'PROMOTED')
+
+    def test_a_demotion_never_repeats_on_the_same_evidence(self):
+        inv = inventory(self.d)
+        authority_file(self.root, M1=(V['M1'], 'ACT_LOW'))
+        campaign(self.root, 'c1', n=3, M1={'fp': 5, 'tn': 5})                # one drifted campaign
+        self.evaluate(inv)
+        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ADVISE'))
+        self.evaluate(inv)                                                  # nothing new: no second step down
+        self.assertEqual((self.last('M1')['reason'], runtime(self.root)['M1']), ('HOLD_NO_NEW_EVIDENCE', (V['M1'], 'ADVISE')))
+        campaign(self.root, 'c2', n=3, M1={'fp': 5, 'tn': 5})                # a second drifted campaign: one more step
+        self.evaluate(inv)
+        self.assertEqual((self.last('M1')['reason'], runtime(self.root)['M1']), ('DRIFT', (V['M1'], 'SHADOW')))
+        self.assertEqual(self.last('M1')['evidence']['campaigns'], ['c2'])
+
+    def test_a_demotion_on_undeclared_world_episodes_cites_its_campaigns(self):
+        inv = inventory(self.d)                                             # no training_worlds: nothing is counted
+        authority_file(self.root, M1=(V['M1'], 'ADVISE'))
+        campaign(self.root, 'c1', n=3, M1={'fp': 5, 'tn': 15})
+        self.evaluate(inv)
+        c = self.last('M1')
+        self.assertEqual((c['reason'], c['evidence']['campaigns']), ('DRIFT', ['c1']))
+        self.assertEqual(len(c['evidence']['cited']), 3)
+
+    def test_a_model_slower_than_the_rules_is_demoted(self):
+        inv = inventory(self.d)
+        authority_file(self.root, M1=(V['M1'], 'ACT_LOW'))
+        campaign(self.root, 'c1', n=40, M1={'delay': 300.0})                 # the rules detect in 30 s
+        self.evaluate(inv)
+        c = self.last('M1')
+        self.assertEqual((c['old_level'], c['new_level'], c['reason']), ('ACT_LOW', 'ADVISE', 'WORSE_SCORECARD'))
+        self.assertIn('detection_delay', c['detail'])
 
     def test_a_new_model_version_starts_at_shadow(self):
         inv = inventory(self.d, versions={'M1': 'FAKE-M1-V2'}, M1=DAY9_STYLE)
@@ -279,6 +363,65 @@ class Records(Base):
         doc = common.read_json(os.path.join(self.root, ma.RUNTIME_NAME))
         self.assertEqual(oc.authority_problems(doc), [])
         self.assertEqual(set(doc), {'schema', 'statement', 'streams'})
+
+    def test_the_change_entry_is_written_before_the_levels_file(self):
+        """A crash between the two leaves an entry whose authority_after_sha256 the levels file does not match: refused."""
+        inv = inventory(self.d, M1=DAY9_STYLE)
+        authority_file(self.root, M1=(V['M1'], 'SHADOW'))
+        campaign(self.root, 'c1', n=40)
+        real = ma._replace
+        ma._replace = lambda path, raw: (_ for _ in ()).throw(OSError('crash before the levels file is replaced'))
+        try:
+            with self.assertRaises(OSError):
+                self.evaluate(inv)
+        finally:
+            ma._replace = real
+        self.assertEqual(self.last('M1')['reason'], 'PROMOTED', 'the entry is durable first')
+        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'SHADOW'))
+        with self.assertRaises(de.Refused) as x:
+            self.evaluate(inv)
+        self.assertEqual(x.exception.code, 'AUTHORITY_PROVENANCE')
+        with self.assertRaises(de.Refused):
+            ma.verified_state(self.root)
+
+    def test_a_torn_or_invalid_change_log_is_refused_never_guessed(self):
+        inv = inventory(self.d, M1=DAY9_STYLE)
+        authority_file(self.root, M1=(V['M1'], 'ADVISE'))
+        log = os.path.join(self.root, ma.CHANGES_NAME)
+        with open(log, 'a') as fh:
+            fh.write('{"schema": "odys.model-authority-change.v1", "stre')         # an interrupted append
+        with self.assertRaises(de.Refused) as x:
+            self.evaluate(inv)
+        self.assertEqual(x.exception.code, 'CHANGE_LOG_TORN')
+        self.assertEqual(ma.main(['evaluate', '--work-root', self.root, '--inventory', inv]), 3)
+        with open(log, 'w') as fh:
+            fh.write('{"schema": "odys.model-authority-change.v1"}\n')            # complete but not stamped
+        with self.assertRaises(de.Refused) as x:
+            self.evaluate(inv)
+        self.assertEqual(x.exception.code, 'CHANGE_LOG_INVALID')
+
+    def test_a_levels_file_without_its_change_entry_is_refused(self):
+        inv = inventory(self.d, M1=DAY9_STYLE)
+        authority_file(self.root, log=False, M1=(V['M1'], 'ACT_LOW'))       # hand-written: no evaluator entry names it
+        with self.assertRaises(de.Refused) as x:
+            self.evaluate(inv)
+        self.assertEqual(x.exception.code, 'AUTHORITY_PROVENANCE')
+        os.remove(os.path.join(self.root, ma.RUNTIME_NAME))
+        authority_file(self.root, M1=(V['M1'], 'ADVISE'))
+        with open(os.path.join(self.root, ma.RUNTIME_NAME), 'a') as fh:
+            fh.write(' ')                                                   # edited after the evaluator wrote it
+        with self.assertRaises(de.Refused) as x:
+            self.evaluate(inv)
+        self.assertEqual(x.exception.code, 'AUTHORITY_PROVENANCE')
+
+    def test_the_evaluator_refuses_to_write_where_the_brain_cannot_read(self):
+        for part in ('datasets', 'truth', 'manifests'):
+            root = os.path.join(self.d, part, 'ps')
+            os.makedirs(root)
+            with self.assertRaises(de.Refused) as x:
+                ma.evaluate(root, inventory(self.d), now='2026-12-06T00:00:00Z')
+            self.assertEqual(x.exception.code, 'AUTHORITY_PATH_NOT_BRAIN_READABLE', part)
+            self.assertEqual(os.listdir(root), [], part)
 
     def test_the_evaluator_never_writes_into_the_brain(self):
         brain = os.path.join(de.gv.REPO, 'apps', 'odys-brain')
