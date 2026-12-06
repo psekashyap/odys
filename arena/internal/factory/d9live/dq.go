@@ -35,7 +35,8 @@ const DQAuthorityV3 = "day9-dq-v3"
 var ErrDQAuthority = errors.New("d9live: external DQ authority refused")
 
 // ResolveDQAuthority returns the AUTHORITATIVE authority of the selected
-// generation (v4 or v4c) whose tool files in toolDir are its pinned bytes,
+// generation (v4 or v4c) with the sha256 of its tool files in toolDir
+// measured now (recorded, never compared with a hash in source: Rule 6),
 // or an error. The run configuration selecting the generation is the
 // decision: no adoption record is read (Rule 4). It never falls back to v1
 // (every Day 9 slot X01, D9-025), v2 (missing evidence passes, A4-P1-3) or
@@ -53,28 +54,39 @@ func ResolveDQAuthority(name, toolDir string) (externaldq.Authority, error) {
 	default:
 		return externaldq.AuthorityV4Proposed(), fmt.Errorf("%w: %q is not selectable; only %s or %s", ErrDQAuthority, name, DQAuthorityV4, DQAuthorityV4C)
 	}
-	if err := verifyDQTools(a, toolDir); err != nil {
-		return a, err
+	if !absClean(toolDir) {
+		return a, fmt.Errorf("%w: tool dir %q", ErrDQAuthority, toolDir)
 	}
-	a.Name, a.Status = name, externaldq.StatusAuthoritative
+	m, err := externaldq.MeasureTools(a, toolDir)
+	if err != nil {
+		return a, fmt.Errorf("%w: (X02): %v", ErrDQAuthority, err)
+	}
+	m.Name, m.Status = name, externaldq.StatusAuthoritative
 
-	return a, a.Validate()
+	return m, m.Validate()
 }
 
+// verifyDQTools re-measures the tool files and refuses any that changed
+// since ResolveDQAuthority measured them (the measured identities, never a
+// hash kept in source).
 func verifyDQTools(a externaldq.Authority, toolDir string) error {
 	if !absClean(toolDir) {
 		return fmt.Errorf("%w: tool dir %q", ErrDQAuthority, toolDir)
 	}
+	m, err := externaldq.MeasureTools(a, toolDir)
+	if err != nil {
+		return fmt.Errorf("%w: (X02): %v", ErrDQAuthority, err)
+	}
 	for _, t := range []externaldq.Tool{externaldq.ToolDQ, externaldq.ToolEligibility, externaldq.ToolCorpusBuild} {
-		if err := (FileRef{Path: filepath.Join(toolDir, a.FileNames[t]), SHA256: a.Tools[t]}).Verify(); err != nil {
-			return fmt.Errorf("%w: %s (X02): %v", ErrDQAuthority, t, err)
+		if m.Tools[t] != a.Tools[t] {
+			return fmt.Errorf("%w: %s (X02): %s changed since it was measured (%s, now %s)", ErrDQAuthority, t, a.FileNames[t], a.Tools[t], m.Tools[t])
 		}
 	}
 
 	return nil
 }
 
-// GateValidation is runbook step 8 / R1-F12: the pinned validator's verdict
+// GateValidation is runbook step 8 / R1-F12: the measured validator's verdict
 // on the first real Day 9 Gate-A stage, gate layout.
 type GateValidation struct {
 	Argv     []string `json:"argv"`
@@ -90,7 +102,7 @@ func GateValidationArgv(python string, a externaldq.Authority, toolDir, stageDir
 		"--expect-image", x.ImageDigest, "--expect-cluster-uid", x.ClusterUID, "--expect-actuator", actuator, "--out", out}
 }
 
-// ValidateGateStage runs the pinned validator once on a sealed Gate-A stage
+// ValidateGateStage runs the measured validator once on a sealed Gate-A stage
 // and writes nothing but out (which must not exist and lies outside the
 // stage). Exit 0 is QUALIFIED with every requirement evaluated; 3/5 are
 // verdicts; anything else is a tool error.

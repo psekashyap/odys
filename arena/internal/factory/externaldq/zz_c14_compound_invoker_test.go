@@ -9,7 +9,7 @@ import (
 // a MultiActuator (v4c) authority; under every existing generation the argv
 // is byte-for-byte the single-actuator one (DQ-1).
 func TestC14MemberBActuatorOnlyUnderAMultiActuatorAuthority(t *testing.T) {
-	inv := Invocation{Python: "/usr/bin/python3", ToolDir: "/tools", Authority: AuthorityV4Proposed(), Stage: "P000002", StageDir: "/stage/P000002",
+	inv := Invocation{Python: "/usr/bin/python3", ToolDir: "/tools", Authority: measured(AuthorityV4Proposed()), Stage: "P000002", StageDir: "/stage/P000002",
 		Kind: "fault", SealFile: "/dq/STAGE-SEAL.sha256", ExpectActuator: "F-SERVICE-LATENCY", OutDir: "/dq/out",
 		Expect: Expectation{EpisodeID: "ep-x", WorldBundleSHA256: strings.Repeat("a", 64), SourceRevision: strings.Repeat("b", 40), GateSHA256: strings.Repeat("c", 64),
 			ImageDigest: "sha256:" + strings.Repeat("d", 64), ClusterUID: "u", StageSealSHA256: strings.Repeat("e", 64), Scenario: "E4"}}

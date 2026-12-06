@@ -10,7 +10,7 @@ import (
 	"sync"
 )
 
-// DQ is a SYNTHETIC stand-in for the pinned dq_v4 validator and
+// DQ is a SYNTHETIC stand-in for the dq_v4 validator and
 // eligibility tool behind externaldq.CommandInvoker. It re-binds the real
 // v4 outputs on Day 8 content in the Day 9 layout (externaldq testdata:
 // the healthy E1 or the fault E2 stage, by kind) to the slot's identities,

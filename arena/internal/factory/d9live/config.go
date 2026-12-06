@@ -10,7 +10,7 @@
 //     and guard, so every episode has an independent guard (E4);
 //   - the GuardSource (Guards) reads the guard v4 evidence of each step
 //     (guardbridge) and its heartbeat;
-//   - externaldq.CommandInvoker runs the pinned external DQ tools under the
+//   - externaldq.CommandInvoker runs the measured external DQ tools under the
 //     dq_v4 (or v4c) authority, AUTHORITATIVE over its pinned tool files with
 //     no adoption record (ResolveDQAuthority; v1, v2 and v3 are refused);
 //   - the custody Uploader and Reader are pinned commands with distinct
@@ -106,9 +106,8 @@ const EpisodePGRoutePortForward = "portforward"
 type BinariesConfig struct {
 	ArenaGate FileRef `json:"arena_gate"`
 	ArenaCtl  FileRef `json:"arena_ctl"`
-	// ArenaFactoryProduction is this executable; it is measured, and must
-	// equal the pin.
-	ArenaFactoryProductionSHA256 string `json:"arena_factory_production_sha256"`
+	// This executable is measured and recorded (Report.Binaries), never
+	// pinned in the configuration (Rule 6).
 }
 
 // Environment is the named live environment.
@@ -350,9 +349,6 @@ func (rc RunConfig) Validate() error {
 		if !absClean(f.ref.Path) || !hex64.MatchString(f.ref.SHA256) {
 			bad("%s must name an absolute path and a sha256", f.name)
 		}
-	}
-	if !hex64.MatchString(rc.Binaries.ArenaFactoryProductionSHA256) {
-		bad("binaries.arena_factory_production_sha256 is not a sha256")
 	}
 	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(rc.Runtime.GeneratorSHA) || rc.Runtime.ArenaImageRepository == "" ||
 		!regexp.MustCompile(`^sha256:[0-9a-f]{64}$`).MatchString(rc.Runtime.ArenaImageDigest) {

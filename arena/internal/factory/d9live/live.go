@@ -60,8 +60,8 @@ func lastGateAStarted(root string) (int64, productionrun.GateAStartedRecord, err
 	return seq, last, nil
 }
 
-// ValidateFirstGateStage is first-live runbook step 8 (R1-F12): the pinned
-// dq_v4 validator on the sealed Gate-A stage, its report written outside
+// ValidateFirstGateStage is first-live runbook step 8 (R1-F12): the dq_v4
+// validator (re-measured: unchanged since Build) on the sealed Gate-A stage, its report written outside
 // the stage under root/validation. The report's path and sha256 are what a
 // later pilot run configuration names as dq.first_stage_validation.
 // The expected actuator is the ledgered binding's (R3-F7), never a file the

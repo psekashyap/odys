@@ -56,7 +56,7 @@ type Outputs struct {
 	EligibilityArgv       []string
 }
 
-// Invoker runs the pinned external tools. Evaluate, not the Invoker,
+// Invoker runs the external tools. Evaluate, not the Invoker,
 // decides what the outputs mean; an Invoker error is not a verdict (the
 // caller passes the expected output paths to Evaluate, which then refuses
 // with X01 because they are absent).

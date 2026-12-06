@@ -170,7 +170,7 @@ func New(t testing.TB) *Fixture {
 		Schema: d9live.RunConfigSchema, Root: root, PilotAuthority: d9live.FileRef{Path: pilotPath, SHA256: hx(pilotRaw)},
 		Runtime:            production.Runtime{GeneratorSHA: Revision, ArenaImageRepository: ImageRepo, ArenaImageDigest: ImageDigest},
 		RuntimeImageSource: "https://github.com/psekashyap/odys",
-		Binaries:           d9live.BinariesConfig{ArenaGate: gate, ArenaCtl: ctl, ArenaFactoryProductionSHA256: self.SHA256},
+		Binaries:           d9live.BinariesConfig{ArenaGate: gate, ArenaCtl: ctl},
 		Canary: canary.Authority{SourceManifestSHA256: strings.Repeat("4", 64), ArenaGateSHA256: gate.SHA256, ArenaCtlSHA256: ctl.SHA256,
 			RuntimeImageID: "sha256:" + strings.Repeat("5", 64), FrozenDatasets: map[string]map[string]string{"dataset-v1": {"SHA256SUMS": "a"}}},
 		Host: campaignrun.HostProbeConfig{KubeContext: coh.KubeContext, WorldNamespaceRE: coh.WorldNamespacePattern, Nodes: coh.Nodes,
@@ -345,11 +345,14 @@ func (Judge) Judge(regime string, seed int64, profile, _ string) (production.Jud
 }
 
 // WriteFirstStageValidation writes a SYNTHETIC runbook step 8 report (the
-// shape the pinned dq_v4 validator writes for a QUALIFIED Gate-A stage)
-// bound to the fixture's arena-gate, and returns its pin.
+// shape the dq_v4 validator writes for a QUALIFIED Gate-A stage) bound to
+// the fixture's arena-gate and the measured v4 validator, and returns its pin.
 func (f *Fixture) WriteFirstStageValidation() d9live.FileRef {
 	f.T.Helper()
-	v4 := externaldq.AuthorityV4Proposed()
+	v4, err := externaldq.MeasureTools(externaldq.AuthorityV4Proposed(), filepath.Join(f.Repo, "tools", "data-quality", "v4"))
+	if err != nil {
+		f.T.Fatal(err)
+	}
 	reqs := map[string]any{}
 	for _, id := range []string{"SEAL", "SEAL_PIN", "ID_CLUSTER", "ID_GATE_SHA", "ID_IMAGE", "ID_SOURCE", "ID_ACTUATOR", "GATE_QUAL_STEPS"} {
 		reqs[id] = map[string]any{"status": "PASS"}

@@ -663,7 +663,7 @@ func TestLW1CommandCustodyRoundTrip(t *testing.T) {
 // Runbook step 8 / R1-F12: the gate-layout argv, the tool-error rule and
 // the recorded first-stage validation check.
 func TestLW1FirstStageValidation(t *testing.T) {
-	v4 := externaldq.AuthorityV4Proposed()
+	v4 := measuredV4(t, d9livetest.RepoRoot(t))
 	x := externaldq.Expectation{SourceRevision: d9livetest.Revision, GateSHA256: strings.Repeat("1", 64), ImageDigest: d9livetest.ImageDigest,
 		ClusterUID: "5e5e0006-0000-4000-8000-5e5e00000006"}
 	argv := d9live.GateValidationArgv("/usr/bin/python3", v4, "/t/dq4", "/r/gate-a", "/r/gate-a.SEAL.sha256", "F-SERVICE-LATENCY", "/r/v.json", x)

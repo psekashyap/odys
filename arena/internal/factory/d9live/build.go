@@ -202,9 +202,9 @@ func Build(ctx context.Context, inv Invocation) (*Built, error) {
 	switch {
 	case err != nil:
 		refuse("arena_factory_production", err)
-	case sb.ExecutableSHA256 != cfg.Binaries.ArenaFactoryProductionSHA256 || sb.VCSModified || sb.VCSRevision != cfg.Runtime.GeneratorSHA:
-		refuse("arena_factory_production", fmt.Errorf("this executable is %s revision %q vcs_modified=%t, pinned %s revision %s", sb.ExecutableSHA256,
-			sb.VCSRevision, sb.VCSModified, cfg.Binaries.ArenaFactoryProductionSHA256, cfg.Runtime.GeneratorSHA))
+	case sb.VCSModified || sb.VCSRevision != cfg.Runtime.GeneratorSHA:
+		refuse("arena_factory_production", fmt.Errorf("this executable is %s revision %q vcs_modified=%t, not a clean build of revision %s", sb.ExecutableSHA256,
+			sb.VCSRevision, sb.VCSModified, cfg.Runtime.GeneratorSHA))
 	default:
 		add("arena_factory_production", "PASS", "%s", sb.ExecutableSHA256)
 	}
