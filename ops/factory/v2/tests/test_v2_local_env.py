@@ -2647,11 +2647,12 @@ class LocalFactory(LocalFactoryBase):
         self.assertEqual(res['status'], 'DONE')
         self.assertEqual(seen[-1][-2:], ['--mode', 'auto'])
         self.assertEqual(res['report']['status'], 'NOT_RUN', 'no Brain sequence: no incident report step')
+        self.assertNotIn('pid', res['report'])
 
     def _post_seal_with_report(self, report, scorecards=True):
         """post_seal into a fresh root with a fake launcher: the run step writes the Brain sequence (and the scorecards);
-        the report step is `report(argv, out)` -> exit status."""
-        seen = []
+        the report step goes to `report(argv, stdout, cwd)` (the detached launcher: it returns a pid, it never waits)."""
+        seen, started = [], []
 
         def run(argv, stdout, cwd):
             seen.append(argv)
@@ -2661,38 +2662,85 @@ class LocalFactory(LocalFactoryBase):
                 for f in ('ep-1/brain/sequence.json',) + (('ep-1/SCORECARD.json', 'CAMPAIGN-SCORECARD.json') if scorecards else ()):
                     with open(os.path.join(out, f), 'w') as fh:
                         fh.write('{}')
-            elif argv[3].endswith('incident_report.py'):
-                return report(argv, argv[argv.index('--post-seal') + 1])
             return 0
-        res = le.post_seal(self.store, self.store, '/r/CAMPAIGN.json', 'campaign-20270101T000000Z', 'ep-1',
-                           tempfile.mkdtemp(prefix='ps-', dir=self.d), launch=run, mode='auto')
-        return res, seen
 
-    def test_the_incident_report_step_runs_after_the_evaluator_and_is_recorded_apart(self):
-        res, seen = self._post_seal_with_report(lambda argv, out: 0)
-        self.assertEqual([os.path.basename(a[3]) for a in seen], ['evidence_pack.py', 'pipeline.py', 'incident_report.py'])
-        self.assertEqual(seen[-1][-4:], ['--post-seal', res['out'], '--episode', 'ep-1'])
-        self.assertEqual(seen[-1][:3], [sys.executable, '-I', '-B'])
+        def detached(argv, stdout, cwd):
+            started.append((argv, list(seen)))
+            return report(argv, stdout, cwd)
+        res = le.post_seal(self.store, self.store, '/r/CAMPAIGN.json', 'campaign-20270101T000000Z', 'ep-1',
+                           tempfile.mkdtemp(prefix='ps-', dir=self.d), launch=run, mode='auto', report_launch=detached)
+        return res, seen, started
+
+    def test_the_incident_report_step_is_started_detached_after_the_evaluator_and_recorded_apart(self):
+        res, seen, started = self._post_seal_with_report(lambda argv, stdout, cwd: 4242)
+        self.assertEqual([os.path.basename(a[3]) for a in seen], ['evidence_pack.py', 'pipeline.py'], 'post_seal never waits for it')
+        argv, before = started[0]
+        self.assertEqual([os.path.basename(a[3]) for a in before], ['evidence_pack.py', 'pipeline.py'])
+        self.assertEqual(argv[-4:], ['--post-seal', res['out'], '--episode', 'ep-1'])
+        self.assertEqual(argv[:3], [sys.executable, '-I', '-B'])
+        self.assertTrue(argv[3].endswith('incident_report.py'))
         self.assertEqual(res['status'], 'DONE')
-        self.assertEqual((res['report']['status'], res['report']['reason']), ('DONE', ''))
+        self.assertEqual((res['report']['status'], res['report']['pid'], res['report']['reason']), ('STARTED', 4242, ''))
         self.assertEqual(res['report']['log'], os.path.join(res['out'], 'logs', 'ep-1.report.log'))
         self.assertEqual(res['report']['dir'], os.path.join(res['out'], 'reports', 'ep-1'))
         self.assertNotIn('report', res['logs'], 'the report log is not one of the pipeline steps')
 
-    def test_a_failed_incident_report_never_changes_the_post_seal_status(self):
-        for name, report in (('exit', lambda argv, out: 3), ('raise', lambda argv, out: (_ for _ in ()).throw(OSError('no exec')))):
-            with self.subTest(name):
-                res, _ = self._post_seal_with_report(report)
-                self.assertEqual((res['status'], res['step'], res['reason']), ('DONE', None, ''))
-                self.assertEqual(res['report']['status'], 'FAILED')
-                self.assertTrue(res['report']['reason'])
-        res, _ = self._post_seal_with_report(lambda argv, out: 3, scorecards=False)
+    def test_a_report_step_that_cannot_start_never_changes_the_post_seal_status(self):
+        def refuse(argv, stdout, cwd):
+            raise OSError('no exec')
+        res, _, _ = self._post_seal_with_report(refuse)
+        self.assertEqual((res['status'], res['step'], res['reason']), ('DONE', None, ''))
+        self.assertEqual(res['report']['status'], 'FAILED')
+        self.assertIn('no exec', res['report']['reason'])
+        res, _, _ = self._post_seal_with_report(refuse, scorecards=False)
         self.assertEqual((res['status'], res['step'], res['report']['status']), ('FAILED', 'run', 'FAILED'))
 
-    def test_an_incident_report_with_refused_decisions_is_partial(self):
-        res, _ = self._post_seal_with_report(lambda argv, out: 1)
-        self.assertEqual((res['status'], res['report']['status']), ('DONE', 'PARTIAL'))
-        self.assertIn('did not verify', res['report']['reason'])
+    def test_an_interrupt_while_the_report_step_starts_keeps_the_finished_post_seal(self):
+        def ctrl_c(argv, stdout, cwd):
+            raise KeyboardInterrupt
+        with self.assertRaises(le.PostSealInterrupted) as e:
+            self._post_seal_with_report(ctrl_c)
+        self.assertIsInstance(e.exception, KeyboardInterrupt, 'the campaign still stops')
+        self.assertEqual(e.exception.result['status'], 'DONE')
+        self.assertEqual(e.exception.result['report']['status'], 'NOT_RUN')
+        self.assertIn('interrupted', e.exception.result['report']['reason'])
+
+    def test_an_interrupt_after_a_finished_post_seal_never_turns_it_into_not_run(self):
+        runner, launched = self.recorder()
+        root = os.path.join(self.d, 'post-seal')
+
+        def done_then_cut(base, cstore, record, cid, ep, root, approve_high=None, mode=None):
+            raise le.PostSealInterrupted({'status': 'DONE', 'out': le.post_seal_dir(root, cid),
+                                          'report': {'status': 'NOT_RUN', 'reason': 'interrupted before the report step started'}})
+        out = self.execute(['F01', 'F03'], runner=runner, post_seal_root=root, post_seal_fn=done_then_cut)
+        rec = common.read_json(out['campaign'])
+        self.assertEqual((out['status'], len(launched)), ('INTERRUPTED', 1))
+        self.assertEqual((rec['episodes'][0]['outcome'], rec['episodes'][0]['post_seal']['status']), ('VALID', 'DONE'))
+        ps, calls = self.post_sealer()
+        self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps)
+        self.assertEqual([c['ep'] for c in calls], ['ep-F03'], 'the finished post-seal (and its evaluator) is not run again')
+
+    def test_the_detached_launcher_returns_at_once_and_the_child_has_its_own_session(self):
+        slow = os.path.join(self.d, 'slow-report')
+        with open(slow, 'w') as f:
+            f.write('#!/bin/sh\nsleep 30\n')
+        os.chmod(slow, 0o700)
+        out = tempfile.mkdtemp(prefix='ps-', dir=self.d)
+        os.makedirs(os.path.join(out, 'run', 'ep-1', 'brain'))
+        os.makedirs(os.path.join(out, 'logs'))
+        with open(os.path.join(out, 'run', 'ep-1', 'brain', 'sequence.json'), 'w') as f:
+            f.write('{}')
+        t0 = time.monotonic()
+        rep = le.report_step(out, 'ep-1', le.launch_detached, py=slow)
+        try:
+            self.assertLess(time.monotonic() - t0, 5, 'the report step is never waited for')
+            self.assertEqual(rep['status'], 'STARTED')
+            self.assertEqual(os.getsid(rep['pid']), rep['pid'], 'its own session: no terminal signal of the campaign reaches it')
+            self.assertEqual(os.stat(rep['log']).st_mode & 0o077, 0)
+        finally:
+            os.killpg(rep['pid'], signal.SIGKILL)
+            for p in le._DETACHED:
+                p.wait(timeout=10)
 
     def test_a_signal_during_post_seal_reaches_its_child_and_the_record_says_interrupted(self):
         runner, _ = self.recorder()

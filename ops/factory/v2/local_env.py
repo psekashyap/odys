@@ -1853,7 +1853,8 @@ def _launch_step(argv, stdout, cwd, grace=STEP_GRACE_S):
     return rc
 
 
-def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id, out_root, approve_high=None, mode=None, launch=None):
+def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id, out_root, approve_high=None, mode=None, launch=None,
+              report_launch=None):
     """The post-seal pipeline of ONE sealed episode of a campaign, into post_seal_dir(out_root, campaign id):
       1. evidence_pack.py build --campaign CAMPAIGN.json --episode EP --append: the episode's sealed Brain-safe view joins the
          campaign's evidence pack (evidence/), verified against its archive and dataset record;
@@ -1869,8 +1870,10 @@ def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id
     raised (ChildInterrupted) once it has ended.
     Returns {'status': DONE | FAILED, 'out', 'step', 'reason', 'logs', 'mode', 'report'}: DONE only when the run step exited 0
     and both the episode's scorecard and the campaign scorecard exist; a failure never changes the episode's result. Once
-    the run step exited 0, the incident reports follow (report_step); 'report' records them apart and never
-    changes 'status'."""
+    the run step exited 0 and the status is settled, the incident report step is started detached (report_step with
+    report_launch, default launch_detached) and never waited for: 'report' records only that it started (its pid) and
+    never changes 'status'; the step records its own state. An interruption while it is being started is raised as
+    PostSealInterrupted, which carries this finished result, so the campaign keeps it."""
     launch = launch or _launch_step
     out = post_seal_dir(out_root, campaign_id)
     logs = os.path.join(out, 'logs')
@@ -1888,24 +1891,53 @@ def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id
         if rc != 0:
             return dict(res, step=step, reason='%s exited %s (log %s)' % (os.path.basename(argv[3]), rc, log))
     run = os.path.join(out, 'run')
-    res['report'] = report_step(out, episode_id, launch)
     card, camp = os.path.join(run, episode_id, 'SCORECARD.json'), os.path.join(run, 'CAMPAIGN-SCORECARD.json')
     missing = [p for p in (card, camp) if not os.path.isfile(p)]
     if missing:
-        return dict(res, step='run', reason='no scorecard: %s (log %s)' % (', '.join(missing), res['logs'].get('run')))
-    return dict(res, status='DONE', run=run, scorecard=card, campaign_scorecard=camp)
+        res = dict(res, step='run', reason='no scorecard: %s (log %s)' % (', '.join(missing), res['logs'].get('run')))
+    else:
+        res = dict(res, status='DONE', run=run, scorecard=card, campaign_scorecard=camp)
+    try:
+        res['report'] = report_step(out, episode_id, report_launch or launch_detached)
+    except (KeyboardInterrupt, ChildInterrupted):
+        res['report'] = {'status': 'NOT_RUN', 'reason': 'interrupted before the report step started', 'log': None,
+                         'dir': os.path.join(out, 'reports', episode_id)}
+        raise PostSealInterrupted(res)
+    return res
+
+
+class PostSealInterrupted(KeyboardInterrupt):
+    """An interruption that arrived once post_seal had finished its own steps (while the detached report step was being
+    started). It carries post_seal's finished result: the campaign records it as it is and still stops."""
+
+    def __init__(self, result):
+        super().__init__('interrupted after the post-seal finished')
+        self.result = result
 
 
 REPORTS = os.path.join(lab_env.REPO, 'apps', 'odys-reports', 'incident_report.py')     # launched as a child, never imported
-REPORT_STATUS = {0: 'DONE', 1: 'PARTIAL', 2: 'NOT_RUN'}
+_DETACHED = []      # report steps started by this process: polled (reaped) on every later start, never waited for
+
+
+def launch_detached(argv, stdout, cwd):
+    """Start argv in a session of its own (start_new_session: neither a Ctrl-C of the campaign's terminal nor a signal to
+    its process group reaches it), stdin closed, its output and errors into `stdout`; return its pid at once. Nothing
+    waits for it: the child bounds its own run (its deadline and its SIGALRM backstop). Children started earlier that have
+    ended are reaped here."""
+    _DETACHED[:] = [p for p in _DETACHED if p.poll() is None]
+    child = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=stdout, stderr=subprocess.STDOUT,
+                             start_new_session=True, close_fds=True)
+    _DETACHED.append(child)
+    return child.pid
 
 
 def report_step(out, episode_id, launch, py=None):
-    """The incident reports of one episode, after the evaluator: a child that reads only the sealed Brain records and
-    governance verdicts under out/run/EP and writes out/reports/EP (its own summary there too). It runs only when the Brain
-    sequence exists. Its exit status alone is recorded here, apart: it never changes post_seal's status or the episode's
-    outcome, and this module reads nothing the reports write. A failure is FAILED here, nothing more (an interruption is
-    still raised, like any step's). The child bounds its own run (per-request timeout, total deadline)."""
+    """Start the incident reports of one episode, after the evaluator: a child that reads only the sealed Brain records and
+    governance verdicts under out/run/EP and writes out/reports/EP, its state included (RUNNING, then DONE, PARTIAL,
+    NOT_RUN or FAILED, with its own deadline and backstop). It starts only when the Brain sequence exists. `launch` starts
+    it and returns its pid without waiting (launch_detached). Only that it started is recorded here, apart: it never
+    changes post_seal's status, its resume or the episode's outcome, and this module reads nothing the reports write.
+    A start that fails is FAILED here, nothing more."""
     rep = {'status': 'NOT_RUN', 'reason': '', 'log': None, 'dir': os.path.join(out, 'reports', episode_id)}
     if not os.path.isfile(os.path.join(out, 'run', episode_id, 'brain', 'sequence.json')):
         return dict(rep, reason='no Brain sequence for %s' % episode_id)
@@ -1914,15 +1946,10 @@ def report_step(out, episode_id, launch, py=None):
     try:
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, 'w') as fh:
-            rc = launch(argv, stdout=fh, cwd=lab_env.REPO)
-    except ChildInterrupted:
-        raise
+            pid = launch(argv, stdout=fh, cwd=lab_env.REPO)
     except Exception as e:  # noqa: BLE001 - a report failure is recorded, never raised into the post-seal pipeline
-        return dict(rep, status='FAILED', reason='%s: %s' % (type(e).__name__, str(e)[:300]))
-    rep['status'] = REPORT_STATUS.get(rc, 'FAILED')
-    reason = {'PARTIAL': 'a decision did not verify: it has no report', 'NOT_RUN': 'no Brain decision to report on',
-              'FAILED': 'the report child exited %s' % rc}.get(rep['status'], '')
-    return dict(rep, reason=reason + (' (log %s)' % log if reason else ''))
+        return dict(rep, status='FAILED', reason='the report step did not start: %s: %s (log %s)' % (type(e).__name__, str(e)[:300], log))
+    return dict(rep, status='STARTED', pid=pid)
 
 
 def _episode_entry(scenario):
@@ -2076,7 +2103,8 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                     e['post_seal'] = post_seal_fn(base_store, cstore, cp['record'], cid, e['episode_id'], camp['post_seal_root'],
                                                   approve_high=approve_high, mode=mode)
                 except (KeyboardInterrupt, ChildInterrupted) as x:
-                    e['post_seal'] = {'status': 'NOT_RUN', 'reason': resume_hint}
+                    # a post-seal that had finished (PostSealInterrupted) keeps its result: it is not run again on resume
+                    e['post_seal'] = getattr(x, 'result', None) or {'status': 'NOT_RUN', 'reason': resume_hint}
                     _save_campaign(camp, cp['record'])
                     if isinstance(x, ChildInterrupted):
                         raise KeyboardInterrupt(str(x))
