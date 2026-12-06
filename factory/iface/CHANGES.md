@@ -1,8 +1,8 @@
 # factory/iface: interface changes
 
 Every schema name and version is unchanged. Revisions 1.1 to 1.11 add optional fields only (1.5 also adds the record amplification-evidence.v1). The exceptions are the changes listed under "Tightening" (1.1 I8) and
-"FIX / tightening" (1.2 to 1.11). Every older record still validates unless a later FIX rule refuses it. The frozen examples are
-kept in `examples-1.0/` to `examples-1.10/`. tests/test_iface.py `Revision11.test_v10_examples_still_validate`
+"FIX / tightening" (1.2 to 1.11). Every older record still validates unless a later FIX rule refuses it. The frozen examples a test reads are
+kept in `examples-1.0/` to `examples-1.5/`; the later sets (1.6 to 1.10) were removed because no test read them. tests/test_iface.py `Revision11.test_v10_examples_still_validate`
 pins exactly which are refused, each for its documented FIX reason:
 - 1.2 FIX: the non-cumulative latency maps of world-measurement (1.0, 1.1) and the I7 chain order of compound-spec (1.0, 1.1);
 - 1.3 FIX: experiment-contract.v2 (1.0, 1.1, 1.2), for its free-text `rank_rule`. Past that refusal its recorded
@@ -181,7 +181,7 @@ same two keys. F's evaluators (q01_contract.py, generalized.go) already implemen
 NonBusinessEndpoints filter is not part of I10.
 
 ## 1.7
-`iface.REVISION` is `'1.7'`. `examples-1.6/` is frozen (14 files).
+`iface.REVISION` is `'1.7'`. `examples-1.6/` was frozen (14 files; removed, no test read it).
 
 ### FIX / tightening
 | Interface | Change | Source |
@@ -209,7 +209,7 @@ first appears mid-segment, whose first sample measure_export counts as no increa
 | I10 metric-catalogue.v1 | every binomial statistic (the tests binomial_upper, binomial_band, binomial_two_sided, and the exact_binomial entries `target_non2xx_exact_binomial` and `binomial_fraction_consistency`) is evaluated on dispersion-deflated effective counts `k_eff = floor(k / infl)`, `n_eff = floor(n / infl)` [rounding superseded by the 1.8 directional rule]. Here infl is the check's I4 `n_effective_rule.inflation` (>= 1, the upper-CI phi x tau), applied to the baseline and window counts alike. The shared text is `metrics.BINOMIAL_EFFECTIVE_COUNTS`, appended to both entries' aggregation and stated in the module docstring. The union-bound Clopper-Pearson rule stays the r3 test; Chan's exact unconditional test is deferred | D-STAT-1 (NEW-2) |
 
 ## 1.8
-`iface.REVISION` is `'1.8'`. `examples-1.7/` is frozen (14 files). Source: REVIEW-GEN-F-DELTA2-037054e (L-1, MINOR, D-1, D-2).
+`iface.REVISION` is `'1.8'`. `examples-1.7/` was frozen (14 files; removed, no test read it). Source: REVIEW-GEN-F-DELTA2-037054e (L-1, MINOR, D-1, D-2).
 
 ### FIX / tightening
 | Interface | Change | Source |
@@ -226,7 +226,7 @@ Consumer impact (F, evaluator/tests; both OK on 0cab68f):
   these change with the 1.8 I10 text (pass/contract.json). F regenerates its fixtures.
 
 ## 1.9
-`iface.REVISION` is `'1.9'`. `examples-1.8/` is frozen (14 files). Source: REVIEW-STATISTICAL-GEN-A-3b04036-r6r5 (7fb7d307),
+`iface.REVISION` is `'1.9'`. `examples-1.8/` was frozen (14 files; removed, no test read it). Source: REVIEW-STATISTICAL-GEN-A-3b04036-r6r5 (7fb7d307),
 D-STAT-5. This revision REVERSES the 1.8 L-1 guard-precedence ruling. Everything else in 1.8 is kept: on_fail INCONCLUSIVE is
 guard-only, guards are baseline-only, and the effective counts use directional, exact-at-multiples rounding.
 
@@ -239,7 +239,7 @@ Consumer impact: F's evaluators implement the 1.8 / L-1 behaviour (only `Q01-EFF
 downgrading every FAIL, with detail GUARD_DEPARTURE, on a measured guard departure.
 
 ## 1.10
-`iface.REVISION` is `'1.10'`. `examples-1.9/` is frozen (14 files).
+`iface.REVISION` is `'1.10'`. `examples-1.9/` was frozen (14 files; removed, no test read it).
 
 ### FIX / tightening
 | Interface | Change | Source |
@@ -257,7 +257,7 @@ downgrading every FAIL, with detail GUARD_DEPARTURE, on a measured guard departu
 | I2 / I10 | `iface.fault.MAX_EFFECT_WINDOW_S` (3599) is pinned by a test against `arena/internal/episodeharness/experiment_options.go` MaxExperimentWindow, and equals `executor.MAX_WINDOW_S` | LEAD |
 
 ## 1.11
-`iface.REVISION` is `'1.11'`. `examples-1.10/` is frozen (14 files). Source: REVIEW-GEN-C-ea36232 MAJOR-2.
+`iface.REVISION` is `'1.11'`. `examples-1.10/` was frozen (14 files; removed, no test read it). Source: REVIEW-GEN-C-ea36232 MAJOR-2.
 
 ### Additive and FIX
 | Interface | Change | Source |
