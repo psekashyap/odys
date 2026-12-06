@@ -1,0 +1,92 @@
+{
+ "badge": "Template report",
+ "bundle_sha256": "d5c7cd834c0d8447016840418d1a063d4087a33451789c2a4e9734d772a17101",
+ "citations": [
+  {
+   "id": "ev-1",
+   "kind": "METRIC",
+   "summary": "svc-001 5xx ratio rose from 0.0 to 0.22 after 10:10:44Z"
+  },
+  {
+   "id": "ev-2",
+   "kind": "K8S_STATUS",
+   "summary": "Deployment svc-001 scaled a new ReplicaSet at 10:10:44Z"
+  },
+  {
+   "id": "ev-3",
+   "kind": "TRACE",
+   "summary": "errors originate in svc-001 server spans, not in its downstream calls"
+  },
+  {
+   "id": "ev-4",
+   "kind": "METRIC",
+   "summary": "datastore d0 latency unchanged across the incident"
+  },
+  {
+   "id": "governance:verdict",
+   "kind": "GOVERNANCE_VERDICT",
+   "summary": "governance verdict REFUSED, disposition none"
+  },
+  {
+   "id": "recovery:outcome",
+   "kind": "RECOVERY_OUTCOME",
+   "summary": "connector not submitted, sequence final reason REASSESSMENT_BUDGET_EXHAUSTED, as ODYS observed after this decision"
+  }
+ ],
+ "content_sha256": "0b0b4a7380697c4ff4119c272817a7f3a47b014abef1ac9f176ed8b41e54dec6",
+ "data_state": "SYNTHETIC",
+ "decision_id": "dec-test-rev2-d1",
+ "decision_index": 1,
+ "decision_sha256": "3c78663c38512c00fbe6295cd18771e23a03972978ad6bfb257caa21cb6f7e0f",
+ "episode_ref": "ep-5e0000045e5e5e5e5e5e",
+ "explanation_bundle_sha256": "effb8f79150371e8e3948480140644b1b5aaedec34403e7b24188a2254088e4d",
+ "generated_at": "2026-12-06T03:15:09Z",
+ "grounding": {
+  "passed": false,
+  "problems": [
+   "the sections must be exactly Summary, Impact, Timeline, Likely root cause, Evidence, Actions taken and rejected, Recovery, Open questions in order (found Summary)",
+   "cites ev-9, which is not evidence of this decision",
+   "a suggested action ('should'): the report restates what ODYS knows and never suggests",
+   "number 0.93 is not in the evidence"
+  ]
+ },
+ "inputs": [
+  {
+   "file": "run/ep-5e0000045e5e5e5e5e5e/brain/sequence.json",
+   "schema": "odys.decision.sequence.v1",
+   "sha256": "2c075e96d92dfaf0849202c24281066dd43cca142d54001647d106b24349f3f1"
+  },
+  {
+   "file": "run/ep-5e0000045e5e5e5e5e5e/brain/d001/decision.json",
+   "schema": "odys.decision.v2",
+   "sha256": "1c9361ed133d4b30691130af28b001cf37686ef63ad05061ebba955ca80236c2"
+  },
+  {
+   "file": "run/ep-5e0000045e5e5e5e5e5e/governance-seq/d001/VERDICT.json",
+   "schema": "odys.governance.verdict.v1",
+   "sha256": "b70ad3073de8f67491a5588d424fb7896a474be771719b65a6ab5db5aeb9075c"
+  }
+ ],
+ "llm": {
+  "cache_hit": false,
+  "cost_estimate_usd": 0.02204,
+  "cost_note": "estimate only, not a bill: list prices in USD per million tokens (input, output) as published for each model; cost is null for a model not listed here",
+  "input_tokens": 6120,
+  "latency_ms": 0,
+  "model": "claude-sonnet-5-5",
+  "output_tokens": 980,
+  "prompt_sha256": "266ee8389f6261852663f4c9eae69b8a97d7d842f4345bf28c88302a49c47583",
+  "prompt_version": "odys-incident-report-2",
+  "provider": "anthropic",
+  "reason": "the text failed the grounding check (4 problem(s))",
+  "response_sha256": "7552079ec8bde15f9b6f82a84a0a2aebec7fc77fcda2d56fc36c3cfb44e369a5",
+  "status": "REJECTED",
+  "stop_reason": "end_turn"
+ },
+ "markdown": "## Summary\n\nIncident inc-test-rev2-0001 of episode ep-5e0000045e5e5e5e5e5e: decision 1 (SCHEDULED_REASSESSMENT) at data cutoff 2026-01-01T00:05:51Z reached the outcome RECOMMEND with the action rollback deployment/svc-001. The leading hypothesis is that the new svc-001 rollout introduced the errors, with confidence 0.8 (MODERATE) [ev:ev-1, ev:ev-2, ev:ev-3]. The Brain summarised it as: SYNTHETIC TEST FIXTURE, errors began with the svc-001 rollout and stay local to it, recommend rollback, SHADOW, never executed.\n\n## Impact\n\n- The incident was opened at 2026-01-01T00:05:21Z [ev:ev-1].\n- Suspected component: svc-001 (BAD_DEPLOY) [ev:ev-1, ev:ev-2, ev:ev-3].\n- Signal: a rollout of svc-001 started within 180s before onset or after it (weight 6.0) [ev:ev-2].\n- Signal: own regression, errors x22 relative to baseline, as a bad rollout would cause (weight 4.0) [ev:ev-1].\n- The selected action has a blast radius of 1 service(s) and 1 pod(s).\n\n## Timeline\n\n- 2026-01-01T00:00:00.987654321Z the evidence window starts.\n- 2026-01-01T00:04:50Z rollout of svc-001, with the deploy risk MEDIUM [ev:ev-2].\n- 2026-01-01T00:05:21Z onset of the symptoms.\n- 2026-01-01T00:05:21Z the incident is opened [ev:ev-1].\n- 2026-01-01T00:05:51Z data cutoff of decision 1.\n- 2026-01-01T00:05:56Z decision 1, with the outcome RECOMMEND.\n- 2026-01-01T00:06:21Z data cutoff of the later decision 2, trigger SCHEDULED_REASSESSMENT, with the outcome RECOMMEND [ev:recovery:outcome].\n\n## Likely root cause\n\nThe leading hypothesis is that the new svc-001 rollout introduced the errors, mechanism BAD_DEPLOY at svc-001, with posterior 0.8 [ev:ev-1, ev:ev-2, ev:ev-3]. The decision's confidence is 0.8, evidence grade MODERATE, basis EVIDENCE_ONLY [ev:ev-1, ev:ev-2, ev:ev-3].\n- Hypothesis h-errors, svc-001 returns server errors on its own endpoints, is SUPPORTED with posterior 0.15 [ev:ev-1, ev:ev-2].\n- Hypothesis h-db, datastore d0 slowness causes the errors, is REFUTED with posterior 0.05 [ev:ev-4].\n\n## Evidence\n\n- METRIC: svc-001 5xx ratio rose from 0.0 to 0.22 after 10:10:44Z [ev:ev-1].\n- K8S_STATUS: Deployment svc-001 scaled a new ReplicaSet at 10:10:44Z [ev:ev-2].\n- TRACE: errors originate in svc-001 server spans, not in its downstream calls [ev:ev-3].\n- METRIC: datastore d0 latency unchanged across the incident [ev:ev-4].\n- GOVERNANCE_VERDICT: governance verdict REFUSED, disposition none [ev:governance:verdict].\n- RECOVERY_OUTCOME: connector not submitted, sequence final reason REASSESSMENT_BUDGET_EXHAUSTED, as ODYS observed after this decision [ev:recovery:outcome].\n- Claim: errors began when the new ReplicaSet started [ev:ev-1, ev:ev-2].\n- Claim: the datastore is not involved [ev:ev-4].\n\n## Actions taken and rejected\n\n- Candidate action rollback on deployment/svc-001, status SELECTED.\n- Candidate action restart on deployment/svc-001, status REJECTED (a restart keeps the faulty revision).\n- Gate MODEL_HEALTH: NOT_APPLICABLE; no M1/M3/M4 score record was admitted at the cutoff.\n- Gate TELEMETRY_HEALTH: PASS; the newest metric sample of svc-001 is 15 s before the cutoff [ev:ev-1].\n- Gate ROLLOUT: PASS; deploy risk MEDIUM, a rollout shortly before the onset, its image is not identified, rollout of svc-001 to revision 7 to an unidentified image at 2026-11-14T10:10:44.000Z, 16 s before the onset [ev:ev-2].\n- The Brain's policy check: ALLOWED; SYNTHETIC test pre-check.\n- Governance verdict: REFUSED (no disposition, mode SHADOW) on rollback deployment/svc-001 [ev:governance:verdict].\n- Refused by APPROVAL_REQUIRED: rollback is approval-required, connector APPROVAL_FLOOR, 'rollback', 'load_shed', no human approval was supplied [ev:governance:verdict].\n- Execution: NEVER, C0 is not implemented, OBSERVE/SHADOW only [ev:governance:verdict].\n\n## Recovery\n\n- Expected effect: rollback deployment/svc-001 addresses BAD_DEPLOY at svc-001, expected, HTTP 5xx ratio svc-001 back inside the baseline band.\n- Evaluation window 2026-01-01T00:05:51Z to 2026-01-01T00:11:51Z: the expected effect holds when no monitored signal is outside its baseline band at two consecutive reassessment cutoffs, every 30 s, within 360 s of the cutoff.\n- No connector answer was recorded: nothing was executed for this decision [ev:recovery:outcome].\n- The Brain reassessed at later cutoffs: decision 2 RECOMMEND [ev:recovery:outcome].\n- The sequence ended with REASSESSMENT_BUDGET_EXHAUSTED [ev:recovery:outcome].\n- A measured recovery is not proof that an action caused it; ODYS credits no action with it.\n\n## Open questions\n\n- Gate MODEL_HEALTH is NOT_APPLICABLE: no M1/M3/M4 score record was admitted at the cutoff.\n- Model health is NO_MODEL_EVIDENCE: no M1/M3/M4 score record was admitted at the cutoff.\n- 10 model score record(s) were not admitted at this cutoff.\n",
+ "notes": [],
+ "schema": "odys.incident-report.v1",
+ "sequence_sha256": "05ba286d36f44fe88e9bc305969955246f6ddc21755323b55c0777f9dabadab0",
+ "shown": "template",
+ "template_markdown": "## Summary\n\nIncident inc-test-rev2-0001 of episode ep-5e0000045e5e5e5e5e5e: decision 1 (SCHEDULED_REASSESSMENT) at data cutoff 2026-01-01T00:05:51Z reached the outcome RECOMMEND with the action rollback deployment/svc-001. The leading hypothesis is that the new svc-001 rollout introduced the errors, with confidence 0.8 (MODERATE) [ev:ev-1, ev:ev-2, ev:ev-3]. The Brain summarised it as: SYNTHETIC TEST FIXTURE, errors began with the svc-001 rollout and stay local to it, recommend rollback, SHADOW, never executed.\n\n## Impact\n\n- The incident was opened at 2026-01-01T00:05:21Z [ev:ev-1].\n- Suspected component: svc-001 (BAD_DEPLOY) [ev:ev-1, ev:ev-2, ev:ev-3].\n- Signal: a rollout of svc-001 started within 180s before onset or after it (weight 6.0) [ev:ev-2].\n- Signal: own regression, errors x22 relative to baseline, as a bad rollout would cause (weight 4.0) [ev:ev-1].\n- The selected action has a blast radius of 1 service(s) and 1 pod(s).\n\n## Timeline\n\n- 2026-01-01T00:00:00.987654321Z the evidence window starts.\n- 2026-01-01T00:04:50Z rollout of svc-001, with the deploy risk MEDIUM [ev:ev-2].\n- 2026-01-01T00:05:21Z onset of the symptoms.\n- 2026-01-01T00:05:21Z the incident is opened [ev:ev-1].\n- 2026-01-01T00:05:51Z data cutoff of decision 1.\n- 2026-01-01T00:05:56Z decision 1, with the outcome RECOMMEND.\n- 2026-01-01T00:06:21Z data cutoff of the later decision 2, trigger SCHEDULED_REASSESSMENT, with the outcome RECOMMEND [ev:recovery:outcome].\n\n## Likely root cause\n\nThe leading hypothesis is that the new svc-001 rollout introduced the errors, mechanism BAD_DEPLOY at svc-001, with posterior 0.8 [ev:ev-1, ev:ev-2, ev:ev-3]. The decision's confidence is 0.8, evidence grade MODERATE, basis EVIDENCE_ONLY [ev:ev-1, ev:ev-2, ev:ev-3].\n- Hypothesis h-errors, svc-001 returns server errors on its own endpoints, is SUPPORTED with posterior 0.15 [ev:ev-1, ev:ev-2].\n- Hypothesis h-db, datastore d0 slowness causes the errors, is REFUTED with posterior 0.05 [ev:ev-4].\n\n## Evidence\n\n- METRIC: svc-001 5xx ratio rose from 0.0 to 0.22 after 10:10:44Z [ev:ev-1].\n- K8S_STATUS: Deployment svc-001 scaled a new ReplicaSet at 10:10:44Z [ev:ev-2].\n- TRACE: errors originate in svc-001 server spans, not in its downstream calls [ev:ev-3].\n- METRIC: datastore d0 latency unchanged across the incident [ev:ev-4].\n- GOVERNANCE_VERDICT: governance verdict REFUSED, disposition none [ev:governance:verdict].\n- RECOVERY_OUTCOME: connector not submitted, sequence final reason REASSESSMENT_BUDGET_EXHAUSTED, as ODYS observed after this decision [ev:recovery:outcome].\n- Claim: errors began when the new ReplicaSet started [ev:ev-1, ev:ev-2].\n- Claim: the datastore is not involved [ev:ev-4].\n\n## Actions taken and rejected\n\n- Candidate action rollback on deployment/svc-001, status SELECTED.\n- Candidate action restart on deployment/svc-001, status REJECTED (a restart keeps the faulty revision).\n- Gate MODEL_HEALTH: NOT_APPLICABLE; no M1/M3/M4 score record was admitted at the cutoff.\n- Gate TELEMETRY_HEALTH: PASS; the newest metric sample of svc-001 is 15 s before the cutoff [ev:ev-1].\n- Gate ROLLOUT: PASS; deploy risk MEDIUM, a rollout shortly before the onset, its image is not identified, rollout of svc-001 to revision 7 to an unidentified image at 2026-11-14T10:10:44.000Z, 16 s before the onset [ev:ev-2].\n- The Brain's policy check: ALLOWED; SYNTHETIC test pre-check.\n- Governance verdict: REFUSED (no disposition, mode SHADOW) on rollback deployment/svc-001 [ev:governance:verdict].\n- Refused by APPROVAL_REQUIRED: rollback is approval-required, connector APPROVAL_FLOOR, 'rollback', 'load_shed', no human approval was supplied [ev:governance:verdict].\n- Execution: NEVER, C0 is not implemented, OBSERVE/SHADOW only [ev:governance:verdict].\n\n## Recovery\n\n- Expected effect: rollback deployment/svc-001 addresses BAD_DEPLOY at svc-001, expected, HTTP 5xx ratio svc-001 back inside the baseline band.\n- Evaluation window 2026-01-01T00:05:51Z to 2026-01-01T00:11:51Z: the expected effect holds when no monitored signal is outside its baseline band at two consecutive reassessment cutoffs, every 30 s, within 360 s of the cutoff.\n- No connector answer was recorded: nothing was executed for this decision [ev:recovery:outcome].\n- The Brain reassessed at later cutoffs: decision 2 RECOMMEND [ev:recovery:outcome].\n- The sequence ended with REASSESSMENT_BUDGET_EXHAUSTED [ev:recovery:outcome].\n- A measured recovery is not proof that an action caused it; ODYS credits no action with it.\n\n## Open questions\n\n- Gate MODEL_HEALTH is NOT_APPLICABLE: no M1/M3/M4 score record was admitted at the cutoff.\n- Model health is NO_MODEL_EVIDENCE: no M1/M3/M4 score record was admitted at the cutoff.\n- 10 model score record(s) were not admitted at this cutoff.\n"
+}

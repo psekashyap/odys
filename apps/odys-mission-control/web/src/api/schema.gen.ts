@@ -430,6 +430,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/brain/odys/incident-reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description odys.incident-report.v1. The incident report of one verified decision (apps/odys-reports, written after the evaluator into <post-seal dir>/reports): Summary, Impact, Timeline, Likely root cause, Evidence, Actions taken and rejected, Recovery and Open questions, rendered from Brain-safe inputs only (the sealed decision, its sequence, the governance verdict and the connector outcome; never evaluator truth). `markdown` is what is shown: the deterministic template, or an LLM's rewrite of it whose every citation, number and Evidence or root-cause sentence passed the grounding check; `badge` says which. The LLM restates what ODYS recorded; it decides and suggests nothing. Served in the decision's own data state, only when the report's decision_sha256 is the served decision's seal (UNAVAILABLE REPORT_NOT_BOUND_TO_DECISION otherwise); UNAVAILABLE NO_INCIDENT_REPORT for a decision without one; UNAVAILABLE NOT_CONFIGURED without --incident-reports or ODYS_INCIDENT_REPORTS. Brain server only. Display text: a client renders it as text, never as HTML, and links only to in-app evidence anchors. */
+        get: operations["getODYSIncidentReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/session": {
         parameters: {
             query?: never;
@@ -2574,6 +2591,71 @@ export interface components {
             answered_at: string;
             audit_seq: number;
         };
+        EnvODYSIncidentReport: {
+            /** @constant */
+            api_version: "odys.api.v1";
+            /** @enum {unknown} */
+            state: "REPLAY" | "SYNTHETIC" | "SHADOW";
+            source: components["schemas"]["Source"];
+            data: components["schemas"]["ODYSIncidentReport"];
+        } | components["schemas"]["EnvValueFree"];
+        /** @description One decision's incident report. Display text, not evaluator truth: the shown markdown is the template or a grounded LLM restatement of it; [ev:ID] cites an entry of citations. */
+        ODYSIncidentReport: {
+            /** @constant */
+            schema: "odys.incident-report.v1";
+            episode_ref: string;
+            decision_id: string;
+            decision_index: number;
+            decision_sha256: string;
+            sequence_sha256: string | null;
+            explanation_bundle_sha256: string | null;
+            bundle_sha256: string;
+            data_state: string | null;
+            /** @description the Brain-safe files the report was made from, relative to the post-seal directory, with their sha256 */
+            inputs: {
+                file: string;
+                schema: string;
+                sha256: string;
+            }[];
+            notes: string[];
+            /** @enum {string} */
+            shown: "template" | "llm";
+            /** @description "Template report", or "Written by <provider> <model> from ODYS evidence" */
+            badge: string;
+            /** @description the text shown (a restricted markdown subset; render as text */
+            markdown: string;
+            /** @description the deterministic template report */
+            template_markdown: string;
+            citations: {
+                id: string;
+                kind: string;
+                summary: string;
+            }[];
+            /** @description the narrator request (no key and no prompt text are recorded). cost_estimate_usd is an estimate from list prices, not a bill; null for a model without a price. PENDING is the template record written before the LLM pass; it stays PENDING when the step ended (its deadline or a crash) before that pass did. */
+            llm: {
+                provider: string;
+                model: string | null;
+                /** @enum {string} */
+                status: "TEMPLATE_REQUESTED" | "CONFIG_INVALID" | "NOT_CONFIGURED" | "KEY_REFUSED" | "NO_KEY" | "DEADLINE" | "PROMPT_REFUSED" | "PENDING" | "FAILED" | "REJECTED" | "ACCEPTED";
+                reason: string | null;
+                prompt_sha256: string | null;
+                response_sha256: string | null;
+                input_tokens: number | null;
+                output_tokens: number | null;
+                latency_ms: number | null;
+                cost_estimate_usd: number | null;
+                cost_note: string | null;
+                cache_hit: boolean;
+                stop_reason: string | null;
+                prompt_version: string;
+            };
+            grounding: {
+                passed: boolean | null;
+                problems: string[];
+            };
+            generated_at: string;
+            content_sha256: string;
+        };
         EnvODYSLiveOperations: {
             /** @constant */
             api_version: "odys.api.v1";
@@ -3661,6 +3743,30 @@ export interface operations {
                     "application/json": components["schemas"]["EnvODYSLiveEpisode"];
                 };
             };
+        };
+    };
+    getODYSIncidentReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description one incident report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvODYSIncidentReport"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     createSession: {

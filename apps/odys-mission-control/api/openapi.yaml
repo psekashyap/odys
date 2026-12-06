@@ -252,6 +252,25 @@ paths:
         - {name: episode, in: query, schema: {type: string, pattern: '^[A-Za-z0-9._-]{1,128}$'}}
       responses:
         '200': {description: live remediation, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSLiveEpisode'}}}}
+  /api/v1/brain/odys/incident-reports/{id}:
+    get:
+      operationId: getODYSIncidentReport
+      description: >-
+        odys.incident-report.v1. The incident report of one verified decision (apps/odys-reports, written after the
+        evaluator into <post-seal dir>/reports): Summary, Impact, Timeline, Likely root cause, Evidence, Actions taken and
+        rejected, Recovery and Open questions, rendered from Brain-safe inputs only (the sealed decision, its sequence, the
+        governance verdict and the connector outcome; never evaluator truth). `markdown` is what is shown: the deterministic
+        template, or an LLM's rewrite of it whose every citation, number and Evidence or root-cause sentence passed the
+        grounding check; `badge` says which. The LLM restates what ODYS recorded; it decides and suggests nothing.
+        Served in the decision's own data state, only when the report's decision_sha256 is the served decision's seal
+        (UNAVAILABLE REPORT_NOT_BOUND_TO_DECISION otherwise); UNAVAILABLE NO_INCIDENT_REPORT for a decision without one;
+        UNAVAILABLE NOT_CONFIGURED without --incident-reports or ODYS_INCIDENT_REPORTS. Brain server only. Display text:
+        a client renders it as text, never as HTML, and links only to in-app evidence anchors.
+      parameters: [{name: id, in: path, required: true, schema: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$'}}]
+      responses:
+        '200': {description: one incident report, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSIncidentReport'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
   /api/v1/auth/session:
     post:
       operationId: createSession
@@ -2419,6 +2438,68 @@ components:
         received_at: {type: string}
         answered_at: {type: string}
         audit_seq: {type: integer, minimum: 1}
+    EnvODYSIncidentReport:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC, SHADOW]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSIncidentReport'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    ODYSIncidentReport:
+      type: object
+      additionalProperties: false
+      description: "One decision's incident report. Display text, not evaluator truth: the shown markdown is the template or a grounded LLM restatement of it; [ev:ID] cites an entry of citations."
+      required: [schema, episode_ref, decision_id, decision_index, decision_sha256, sequence_sha256, explanation_bundle_sha256, bundle_sha256,
+                 data_state, inputs, notes, shown, badge, markdown, template_markdown, citations, llm, grounding, generated_at, content_sha256]
+      properties:
+        schema: {const: odys.incident-report.v1}
+        episode_ref: {type: string}
+        decision_id: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$'}
+        decision_index: {type: integer, minimum: 0}
+        decision_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        sequence_sha256: {type: [string, 'null'], pattern: '^[0-9a-f]{64}$'}
+        explanation_bundle_sha256: {type: [string, 'null'], pattern: '^[0-9a-f]{64}$'}
+        bundle_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        data_state: {type: [string, 'null']}
+        inputs:
+          type: array
+          description: the Brain-safe files the report was made from, relative to the post-seal directory, with their sha256
+          items: {type: object, additionalProperties: false, required: [file, schema, sha256], properties: {file: {type: string}, schema: {type: string}, sha256: {type: string, pattern: '^[0-9a-f]{64}$'}}}
+        notes: {type: array, items: {type: string}}
+        shown: {type: string, enum: [template, llm]}
+        badge: {type: string, description: '"Template report", or "Written by <provider> <model> from ODYS evidence"'}
+        markdown: {type: string, description: the text shown (a restricted markdown subset; render as text, never as HTML)}
+        template_markdown: {type: string, description: the deterministic template report, always produced}
+        citations:
+          type: array
+          items: {type: object, additionalProperties: false, required: [id, kind, summary], properties: {id: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$'}, kind: {type: string}, summary: {type: string}}}
+        llm:
+          type: object
+          additionalProperties: false
+          description: the narrator request (no key and no prompt text are recorded). cost_estimate_usd is an estimate from list prices, not a bill; null for a model without a price. PENDING is the template record written before the LLM pass; it stays PENDING when the step ended (its deadline or a crash) before that pass did.
+          required: [provider, model, status, reason, prompt_sha256, response_sha256, input_tokens, output_tokens, latency_ms, cost_estimate_usd, cost_note, cache_hit, stop_reason, prompt_version]
+          properties:
+            provider: {type: string}
+            model: {type: [string, 'null']}
+            status: {type: string, enum: [TEMPLATE_REQUESTED, CONFIG_INVALID, NOT_CONFIGURED, KEY_REFUSED, NO_KEY, DEADLINE, PROMPT_REFUSED, PENDING, FAILED, REJECTED, ACCEPTED]}
+            reason: {type: [string, 'null']}
+            prompt_sha256: {type: [string, 'null'], pattern: '^[0-9a-f]{64}$'}
+            response_sha256: {type: [string, 'null'], pattern: '^[0-9a-f]{64}$'}
+            input_tokens: {type: [integer, 'null'], minimum: 0}
+            output_tokens: {type: [integer, 'null'], minimum: 0}
+            latency_ms: {type: [integer, 'null'], minimum: 0}
+            cost_estimate_usd: {type: [number, 'null'], minimum: 0}
+            cost_note: {type: [string, 'null']}
+            cache_hit: {type: boolean}
+            stop_reason: {type: [string, 'null']}
+            prompt_version: {type: string}
+        grounding:
+          type: object
+          additionalProperties: false
+          required: [passed, problems]
+          properties: {passed: {type: [boolean, 'null']}, problems: {type: array, items: {type: string}}}
+        generated_at: {type: string}
+        content_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
     EnvODYSLiveOperations:
       oneOf:
         - type: object

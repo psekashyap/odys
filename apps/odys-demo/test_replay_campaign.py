@@ -10,6 +10,7 @@ import re
 import stat
 import sys
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -47,8 +48,26 @@ class Replay(trq.Fixture):
         argv += ['--recorded', kw['recorded']] if kw.get('recorded') else []
         argv += ['--m5-gate', kw['m5_gate']] if kw.get('m5_gate') else []
         self.said = []
+        self.reports = []
         return rc.main(argv, git=kw.get('git', lambda repo: (SHA, [])), held=kw.get('held', lambda p: False), busy=kw.get('busy', lambda: []),
-                       step=kw.get('step', self.stub()), log=self.said.append)
+                       step=kw.get('step', self.stub()), log=self.said.append, report=kw.get('report', self.report_stub))
+
+    def report_stub(self, out, episode):
+        """The detached report step (local_env.report_step with launch_detached): recorded here, never started."""
+        self.reports.append((out, episode))
+        return {'status': 'STARTED', 'pid': 4242, 'log': os.path.join(out, 'logs', episode + '.report.log'),
+                'dir': os.path.join(out, 'reports', episode)}
+
+    def with_sequence(self, step):
+        """The stub step, and the run step also leaves a Brain sequence for the episode (what the real run-seq writes)."""
+        def run(name, argv, log, timeout_s):
+            r = step(name, argv, log, timeout_s)
+            if name == 'run-seq' and r[0] == 0:
+                os.makedirs(os.path.join(self.out, 'run', trc.EP, 'brain'), exist_ok=True)
+                with open(os.path.join(self.out, 'run', trc.EP, 'brain', 'sequence.json'), 'w') as f:
+                    f.write('{}')
+            return r
+        return run
 
     def record(self):
         with open(os.path.join(self.out, 'REPLAY.json')) as f:
@@ -71,6 +90,38 @@ class Replay(trq.Fixture):
         self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.out, 'logs')).st_mode), 0o700)
         self.assertEqual(self.tool(), 2, 'a second replay by the same commit into the same root is refused (write-once)')
         self.assertIn('exists (write-once)', self.said[0])
+
+    def test_the_incident_report_step_is_started_detached_for_every_replayed_episode(self):
+        self.assertEqual(self.tool(step=self.with_sequence(self.stub())), 0, self.said)
+        self.assertEqual(self.reports, [(self.out, trc.EP)])
+        r = self.record()
+        self.assertEqual(r['status'], 'OK', 'the report step never changes the replay status')
+        self.assertEqual([(x['episode'], x['status'], x['pid']) for x in r['reports']], [(trc.EP, 'STARTED', 4242)])
+
+    def test_a_report_step_that_cannot_start_never_changes_the_replay(self):
+        def refuse(out, episode):
+            raise OSError('no exec')
+        self.assertEqual(self.tool(step=self.with_sequence(self.stub()), report=refuse), 0, self.said)
+        r = self.record()
+        self.assertEqual((r['status'], r['reports'][0]['status']), ('OK', 'FAILED'))
+        self.assertIn('no exec', r['reports'][0]['reason'])
+
+    def test_no_report_step_for_a_failed_or_unstable_replay(self):
+        self.assertEqual(self.tool(step=self.with_sequence(self.stub(fail='run-seq'))), 3)
+        self.assertEqual((self.reports, self.record()['reports']), ([], []))
+
+    def test_the_default_report_step_is_the_detached_step_of_odys_run(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'ops', 'factory'))
+        from v2 import local_env
+        seen = []
+        with unittest.mock.patch.object(local_env, 'launch_detached', lambda argv, stdout, cwd: seen.append(argv) or 4343):
+            os.makedirs(os.path.join(self.d, 'o', 'run', 'ep-1', 'brain'))
+            os.makedirs(os.path.join(self.d, 'o', 'logs'))
+            with open(os.path.join(self.d, 'o', 'run', 'ep-1', 'brain', 'sequence.json'), 'w') as f:
+                f.write('{}')
+            got = rc.start_reports(os.path.join(self.d, 'o'))
+        self.assertEqual([(x['episode'], x['status'], x['pid']) for x in got], [('ep-1', 'STARTED', 4343)])
+        self.assertTrue(seen[0][3].endswith('incident_report.py'))
 
     def test_the_steps_are_the_post_seal_steps_of_odys_run(self):
         """local_env.post_seal_steps (what `odys run` runs after each sealed episode) is the reference for the post-seal

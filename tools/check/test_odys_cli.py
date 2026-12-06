@@ -496,6 +496,25 @@ class Cli(unittest.TestCase):
         self.assertEqual(rc, 64)
         self.assertIn('evaluate needs one of: science, models, replay', out)
 
+    def test_report_of_an_episode_reaches_the_local_tool_with_the_post_seal_root(self):
+        env, calls = self.recorder()
+        demo = os.path.join(REPO, 'apps', 'odys-demo', 'odys_local.py')
+        root, ps = os.path.join(self.d, 'post-seal'), os.path.join(self.d, 'ps', 'campaign-x')
+        for given, expected in ((['report', 'ep-0123456789abcdef0123'], ['report', 'ep-0123456789abcdef0123']),
+                                (['report', 'ep-1', '--template', '--json', '--post-seal', ps],
+                                 ['report', 'ep-1', '--template', '--json', '--post-seal', ps])):
+            with self.subTest(' '.join(given)):
+                rc, out = self.odys(*given, env=env)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(calls()[-1]['argv'], ['-I', '-B', demo] + expected + ['--post-seal-root', root])
+        n = len(calls())
+        for bad in (['report', '../ep-1'], ['report', 'ep-1', '--post-seal-root', root], ['report', 'ep-1', '--post-seal', self.store],
+                    ['report', 'ep-1', '--templat'], ['report', 'ep-1', 'ep-2']):
+            with self.subTest(' '.join(bad)):
+                rc, out = self.odys(*bad, env=env)
+                self.assertEqual(rc, 64, out)
+        self.assertEqual(len(calls()), n, 'nothing reached the tool')
+
     def test_models_parity_reaches_the_formula_parity_harness_with_exact_options(self):
         """`odys models parity` is the formula parity harness of the models (apps/odys-models/formula_parity.py). It has no
         signer, no adoption and no candidate: those were approval steps."""
@@ -958,6 +977,54 @@ class Cli(unittest.TestCase):
         with open(ODYS) as f:
             self.assertTrue('ODYS_LIVE_OPERATIONS' in f.read(), 'odys help names ODYS_LIVE_OPERATIONS')
 
+    def test_ui_gives_the_brain_server_alone_the_incident_reports(self):
+        """dev.sh passes ODYS_INCIDENT_REPORTS to the Brain server only (--incident-reports, when the directory exists; a
+        directory not written yet is read by the server from the environment as no reports); `odys ui up` names the reports
+        of the post-seal directory it serves."""
+        with open(os.path.join(REPO, 'apps', 'odys-mission-control', 'scripts', 'dev.sh')) as f:
+            src = f.read()
+        self.assertIn('[[ -z "${ODYS_INCIDENT_REPORTS:-}" || ! -d "$ODYS_INCIDENT_REPORTS" ]] || reports+=(--incident-reports "$ODYS_INCIDENT_REPORTS")', src)
+        brain = src.split('"$state/bin/odys-brain-server" --bundle')[1].split('>"$state/brain.log"')[0]
+        evals = src.split('"$state/bin/odys-eval-server" serve')[1].split('>"$state/eval.log"')[0]
+        self.assertIn('"${reports[@]}"', brain)
+        self.assertNotIn('reports', evals, 'the evaluator server never gets the reports')
+        self.assertIn('ODYS_INCIDENT_REPORTS=<dir>', src, 'dev.sh documents it')
+        with open(ODYS) as f:
+            self.assertIn('ODYS_INCIDENT_REPORTS="${ODYS_INCIDENT_REPORTS:-$dir/reports}" bash "$script" up "$dir/run"', f.read())
+
+    def demo_replay(self, *args, env=None):
+        """scripts/demo-replay.sh copied beside a dev.sh stub that records the environment it is started with (no build, no
+        server): what `up` and `synthetic` give dev.sh."""
+        mc = os.path.join(self.d, 'mc')
+        os.makedirs(os.path.join(mc, 'scripts'), exist_ok=True)
+        shutil.copy(os.path.join(REPO, 'apps', 'odys-mission-control', 'scripts', 'demo-replay.sh'), os.path.join(mc, 'scripts'))
+        seen = os.path.join(self.d, 'dev-env.json')
+        with open(os.path.join(mc, 'scripts', 'dev.sh'), 'w') as f:
+            f.write('#!/bin/sh\nexec %s -I -c "import json, os, sys; json.dump(dict(os.environ, ARGS=sys.argv[1:]), open(%r, \'w\'))" "$@"\n'
+                    % (sys.executable, seen))
+        os.chmod(os.path.join(mc, 'scripts', 'dev.sh'), 0o700)
+        e = {k: v for k, v in self.env.items() if k != 'ODYS_INCIDENT_REPORTS'}
+        e.update(HOME=os.path.join(self.d, 'home'), ODYS_APPROVALS_DIR=os.path.join(self.d, 'approvals'), **(env or {}))
+        os.makedirs(e['HOME'], exist_ok=True)
+        p = subprocess.run(['bash', os.path.join(mc, 'scripts', 'demo-replay.sh')] + list(args), capture_output=True, text=True, env=e, timeout=120)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        with open(seen) as f:
+            return mc, json.load(f)
+
+    def test_demo_replay_serves_the_incident_reports_of_the_run_it_stages(self):
+        ps = os.path.join(self.d, 'post-seal', 'campaign-20270115T090000Z')
+        os.makedirs(os.path.join(ps, 'run', 'ep-1'))
+        os.makedirs(os.path.join(ps, 'reports', 'ep-1'))
+        for run in (os.path.join(ps, 'run'), ps):
+            with self.subTest(run):
+                _, got = self.demo_replay('up', run)
+                self.assertEqual((got['ARGS'], got['ODYS_INCIDENT_REPORTS']), (['up'], os.path.join(ps, 'reports')))
+        mc, got = self.demo_replay('synthetic')
+        self.assertEqual(got['ODYS_INCIDENT_REPORTS'], os.path.join(mc, 'internal', 'odysrec', 'testdata', 'incident-reports-test-fixture'))
+        other = os.path.join(self.d, 'other-reports')
+        _, got = self.demo_replay('up', ps, env={'ODYS_INCIDENT_REPORTS': other})
+        self.assertEqual(got['ODYS_INCIDENT_REPORTS'], other, 'the environment names another directory')
+
     def test_ui_takes_its_five_commands_and_gives_a_post_seal_directory_its_own_replay_index(self):
         for args in (['ui', 'stage', self.d, os.path.join(self.d, 'staged')], ['ui', 'up'], ['ui', 'up', self.d, self.d],
                      ['ui', 'up', os.path.join(self.d, 'absent')], ['ui', 'synthetic', 'x'], ['ui', 'down', 'x'], ['ui', 'serve']):
@@ -966,7 +1033,7 @@ class Cli(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.d, 'staged')))
         with open(ODYS) as f:
             src = f.read()
-        self.assertIn('held env ODYS_REPLAY_INDEX="${ODYS_REPLAY_INDEX:-$dir/evidence/brain/BRAIN-INDEX.json}" bash "$script" up "$dir/run"', src)
+        self.assertIn('held env ODYS_REPLAY_INDEX="${ODYS_REPLAY_INDEX:-$dir/evidence/brain/BRAIN-INDEX.json}" \\\n', src)
         rc, out = self.odys('ui', 'down')                      # nothing is running: the demo script says so or stays silent
         self.assertNotIn(rc, (9, 64), out)
 

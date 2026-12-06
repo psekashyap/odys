@@ -11,6 +11,7 @@
     odys stop [--cluster I] [--json]
     odys down [--cluster I] [--json]
     odys rbac --namespace arena-<world> [--postgres DEPLOYMENT] [--policy FILE] [--cluster I] [--json]
+    odys report <EPISODE> --post-seal-root DIR [--post-seal DIR] [--template] [--json]
 
 `up` creates (or adopts again, when this tool's ledger recorded it) N bounded, disposable kind clusters with the Factory's
 pinned three-node topology, the runtime image of the build of this checkout (`odys setup`), the execution caps and the
@@ -37,6 +38,12 @@ that odys created them. `rbac` gives the remediation executor's service account 
 world namespace of cluster I (local_env.world_rbac: the remediation policy file, default
 ops/factory/v2/policy/remediation-policy.json, and the world's postgres deployment) and checks them. Rerun it after a
 restart: the postgres pod name changes.
+
+`report` regenerates the incident reports of one episode next to its post-seal output (<post-seal dir>/reports/<episode>):
+the latest campaign under the post-seal root that holds the episode's Brain sequence, or --post-seal DIR. It reads only the
+sealed Brain records and governance verdicts (apps/odys-reports), never evaluator output: the template report always, the
+LLM text when a provider and its key are configured (apps/odys-reports/reports-config.json) and the text passes the
+grounding check; --template makes no LLM request. It touches no cluster and no store.
 
 With --json exactly one JSON document goes to stdout, also for a refusal ({"status": "REFUSED", "reason": ...}).
 Exit: 0 done | 2 refused | 3 a prerequisite is missing or an episode failed | 64 usage | 130 interrupted.
@@ -96,10 +103,15 @@ def parser():
     st = sub.add_parser('cluster-status', allow_abbrev=False)
     st.add_argument('--cost-rates', help='operator unit rates (odys.cost-rates.v1) for an estimated cost; never a bill')
     sc = sub.add_parser('scenarios', allow_abbrev=False)
+    rp = sub.add_parser('report', allow_abbrev=False)
+    rp.add_argument('episode')
+    rp.add_argument('--post-seal-root', required=True)
+    rp.add_argument('--post-seal')
+    rp.add_argument('--template', action='store_true')
     stop, down = sub.add_parser('stop', allow_abbrev=False), sub.add_parser('down', allow_abbrev=False)
     for p in (r, rb, st, stop, down):
         p.add_argument('--cluster', type=int)
-    for p in (u, r, st, rb, sc, stop, down):
+    for p in (u, r, st, rb, sc, stop, down, rp):
         p.add_argument('--json', action='store_true')
     return ap
 
@@ -205,6 +217,38 @@ def set_stop(slots):
     return out
 
 
+REPORTS = os.path.join(REPO, 'apps', 'odys-reports')
+EPISODE_ID = r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}'
+
+
+def episode_post_seal(root, episode):
+    """The latest campaign's post-seal directory under root that holds the episode's Brain sequence (ids sort by time), or None."""
+    try:
+        names = sorted(n for n in os.listdir(root) if n.startswith('campaign-'))
+    except OSError:
+        return None
+    found = [os.path.join(root, n) for n in names if os.path.isfile(os.path.join(root, n, 'run', episode, 'brain', 'sequence.json'))]
+    return found[-1] if found else None
+
+
+def report(a, refuse):
+    """odys report <EPISODE>: the incident reports of one episode (apps/odys-reports/incident_report.run_step)."""
+    if not re.fullmatch(EPISODE_ID, a.episode) or a.episode in ('.', '..'):
+        return refuse('report: %r is not an episode id' % a.episode, 64)
+    ps = os.path.abspath(a.post_seal) if a.post_seal else episode_post_seal(os.path.abspath(a.post_seal_root), a.episode)
+    if ps is None or not os.path.isfile(os.path.join(ps, 'run', a.episode, 'brain', 'sequence.json')):
+        return refuse('report: no post-seal output of %s under %s (odys run writes it; or --post-seal DIR)' % (
+            a.episode, a.post_seal or a.post_seal_root), local_env.EXIT_REFUSED)
+    sys.path.insert(0, REPORTS)
+    import incident_report
+    rc, step, reason = incident_report.run_step(ps, a.episode, template_only=a.template)
+    if step is None:
+        return refuse('report: %s' % reason, local_env.EXIT_REFUSED if rc == 2 else 3)
+    step = dict(step, post_seal=ps)
+    print(json.dumps(step, indent=1, sort_keys=True) if a.json else incident_report.summary(step, ps))
+    return local_env.EXIT_OK if rc == 0 else 3
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     as_json = '--json' in argv
@@ -226,7 +270,9 @@ def main(argv=None):
     except _Usage as e:
         return refuse('usage: %s (see `odys help`)' % e, 64)
     if not a.cmd:
-        return refuse('one of: up, run, scenarios, cluster-status, stop, down, rbac', 64)
+        return refuse('one of: up, run, scenarios, cluster-status, stop, down, rbac, report', 64)
+    if a.cmd == 'report':
+        return report(a, refuse)
     base = local_env.default_home()
     try:
         if a.cmd == 'up':

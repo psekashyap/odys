@@ -1,0 +1,348 @@
+"""LLM providers of the incident report narrator: Anthropic (Messages API) and OpenAI (Chat Completions), over HTTPS with
+the standard library only (urllib, ssl). The HTTPS proxy of the environment is honoured (urllib's ProxyHandler) and the
+system CA bundle verifies the server (ssl.create_default_context; SSL_CERT_FILE is honoured).
+
+Configuration (load_config): reports-config.json beside this file, then the fields of ODYS_REPORTS_CONFIG=<file> or else
+~/.odys/reports.json. Keys (load_key): ANTHROPIC_API_KEY / OPENAI_API_KEY, else that line of ~/.odys/llm.env, a regular
+file of this user with mode 0600 or stricter (a looser mode, another owner or a symlink is refused). A key is held in
+memory for the request only: it is never logged, recorded, cached or put in an error message.
+
+The model receives only the report input (report_input.build_bundle) and the rules (SYSTEM); prompt_problems() refuses to
+send a prompt that holds an absolute path, this user's or this host's name, or a key.
+"""
+import http.client
+import json
+import os
+import re
+import socket
+import ssl
+import stat
+import threading
+import time
+import urllib.error
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_CONFIG = os.path.join(HERE, 'reports-config.json')
+PROVIDERS = ('none', 'anthropic', 'openai')
+KEY_ENV = {'anthropic': 'ANTHROPIC_API_KEY', 'openai': 'OPENAI_API_KEY'}
+ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages'
+ANTHROPIC_VERSION = '2026-10-21'
+OPENAI_URL = 'https://api.openai.com/v1/chat/completions'
+FIELDS = ('schema', 'about', 'provider', 'models', 'timeout_s', 'total_timeout_s', 'max_tokens', 'anthropic_effort', 'prices_note',
+          'prices_usd_per_mtok')
+MAX_RESPONSE = 4 << 20
+CHUNK = 64 << 10
+CEILINGS = {'timeout_s': 900, 'total_timeout_s': 3600, 'max_tokens': 64000}   # a larger value is a configuration problem
+PROMPT_VERSION = 'odys-incident-report-3'
+
+SYSTEM = """You rewrite one ODYS incident record into the narrative of a root-cause-analysis report for a person.
+Rules:
+- Restate only what the record says. You never decide, never suggest or recommend an action, never speculate beyond the record, and you have no access to ground truth.
+- Output plain Markdown with exactly these second-level headings, once each, in this order: ## Summary, ## Impact, ## Timeline, ## Likely root cause, ## Evidence. Nothing before ## Summary and no other heading.
+- Do not write the sections Actions taken and rejected, Recovery or Open questions: ODYS writes them itself from its records and shows them after your text.
+- No HTML, no links, no images, no URLs, no domain names, no e-mail addresses, no tables, no "|", no ">", no code, no backticks and no backslashes. Use no square brackets except citations. Use "-" for list items, never numbered lists, and no horizontal rules.
+- Cite the record's evidence as [ev:ID], using only the ids of the record's "evidence" list (several: [ev:a, ev:b]). Write "ev:" nowhere else.
+- In every section every clause carries a citation before its period. A clause ends at a period, !, ?, a semicolon, a colon, a parenthesis, a line end, a dash, a slash, a middle dot or a bullet, so write no semicolon, no colon after more than a short label, no parentheses, no dash or slash between words; join facts with commas. ## Likely root cause states the decision's confidence (decision.confidence.value).
+- Begin every sentence and clause with its subject (The, A, ODYS, a number, a timestamp, a name from the record). No modal verb (should, could, would, might, may, must, can, will, need to, have to), no recommend, suggest, advise, consider or propose in any form, no required, needed, necessary, fix, remedy or solution, no "you", and no sentence or clause that begins with an imperative verb (roll back, restart, scale, check, investigate, ...). Describe; never instruct.
+- Copy every number, time and timestamp exactly as the record writes it, in ASCII digits. Do not round, convert, compute, estimate or spell out a number, write no number the record does not contain, no fraction or multiple in words (a third, twofold), and do not hedge or bound a number (about, roughly, ~, more than, at least, up to, over, under). A percentage is allowed only as a record value times 100 exactly. State durations only as the record does, in seconds. Write a time as the record's full timestamp with its offset (Z), never a bare hour and minute, never a weekday, month or relative day (yesterday), and never join a date and a clock time the record does not join."""
+
+
+class ProviderError(Exception):
+    pass
+
+
+def _read_json(path):
+    with open(path) as f:
+        return json.load(f)
+
+
+def load_config(env=None, home=None):
+    """The narrator configuration with 'model' (the provider's model) and 'problems' ([] when usable)."""
+    env = os.environ if env is None else env
+    home = home or os.path.expanduser('~')
+    c = _read_json(DEFAULT_CONFIG)
+    problems = []
+    user = env.get('ODYS_REPORTS_CONFIG') or (os.path.join(home, '.odys', 'reports.json')
+                                              if os.path.isfile(os.path.join(home, '.odys', 'reports.json')) else None)
+    if user:
+        try:
+            u = _read_json(user)
+        except (OSError, ValueError) as e:
+            u = {}
+            problems.append('the reports config %s does not load (%s)' % (os.path.basename(user), type(e).__name__))
+        if not isinstance(u, dict):
+            u, problems = {}, problems + ['the reports config is not an object']
+        for k, v in u.items():
+            if k not in FIELDS:
+                problems.append('the reports config has an unknown field %r' % k)
+            elif k in ('models', 'prices_usd_per_mtok') and not isinstance(v, dict):
+                problems.append('%s must be an object' % k)
+            elif k == 'models':
+                c['models'] = dict(c['models'], **v)
+            elif k == 'prices_usd_per_mtok':
+                if not all(isinstance(m, dict) or m is None for m in v.values()):
+                    problems.append('prices_usd_per_mtok must map a provider to an object')
+                else:
+                    c[k] = dict(c[k], **{p: dict(c[k].get(p) or {}, **(m or {})) for p, m in v.items()})
+            else:
+                c[k] = v
+    if c.get('provider') not in PROVIDERS:
+        problems.append('provider must be one of %s' % ', '.join(PROVIDERS))
+    for k in ('timeout_s', 'total_timeout_s', 'max_tokens'):
+        if isinstance(c.get(k), bool) or not isinstance(c.get(k), int) or c[k] <= 0:
+            problems.append('%s must be a positive integer' % k)
+        elif c[k] > CEILINGS[k]:
+            problems.append('%s must be at most %d' % (k, CEILINGS[k]))
+    if not problems and c['timeout_s'] > c['total_timeout_s']:
+        problems.append('timeout_s must not exceed total_timeout_s')
+    c['model'] = (c.get('models') or {}).get(c.get('provider')) if c.get('provider') in KEY_ENV else None
+    if c.get('provider') in KEY_ENV and not (isinstance(c['model'], str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}', c['model'])):
+        problems.append('provider %s needs a model in models.%s (an OpenAI model has no default)' % (c.get('provider'), c.get('provider')))
+        c['model'] = None
+    c['problems'] = problems
+    return c
+
+
+def load_key(provider, env=None, home=None):
+    """(key, None), (None, None) when no key is set, or (None, why) when the key file is refused. `why` holds no key."""
+    env = os.environ if env is None else env
+    name = KEY_ENV.get(provider)
+    if not name:
+        return None, None
+    if env.get(name):
+        return env[name], None
+    path = os.path.join(home or os.path.expanduser('~'), '.odys', 'llm.env')
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None, None
+    except OSError:
+        return None, '~/.odys/llm.env is refused: not a regular file of this user (a symlink is refused)'
+    with os.fdopen(fd) as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+            return None, '~/.odys/llm.env is refused: not a regular file of this user'
+        if st.st_mode & 0o077:
+            return None, '~/.odys/llm.env is refused: its mode %04o is looser than 0600 (chmod 600 ~/.odys/llm.env)' % stat.S_IMODE(st.st_mode)
+        for line in f.read(1 << 16).splitlines():
+            k, sep, v = line.strip().partition('=')
+            if sep and k.strip() == name:
+                v = v.strip()
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in '"\'':
+                    v = v[1:-1]
+                return (v or None), None
+    return None, None
+
+
+def build_prompt(bundle):
+    return {'system': SYSTEM, 'user': 'ODYS incident record (JSON):\n' + json.dumps(bundle, indent=1, sort_keys=True, ensure_ascii=False)}
+
+
+GENERIC_ACCOUNTS = ('root', 'user', 'admin', 'ubuntu', 'runner', 'node', 'odys')   # name no person: not looked for
+ABSOLUTE_PATH = re.compile(r'(?<![\w.-])/(home|root|tmp|Users|var|etc|opt|private|mnt|srv|run)/')
+
+
+def prompt_problems(prompt, env=None, user=None, host=None):
+    """Why a prompt may not be sent: it holds an absolute path, the user's or the host's name (a generic account name such
+    as root names no person and is not looked for), or a key."""
+    env = os.environ if env is None else env
+    if user is None:
+        import getpass
+        try:
+            user = getpass.getuser()
+        except Exception:     # noqa: BLE001 - no user name: nothing to look for
+            user = ''
+    if host is None:
+        import socket
+        host = socket.gethostname()
+    text = prompt['system'] + '\n' + prompt['user']
+    p = []
+    if ABSOLUTE_PATH.search(text):
+        p.append('the prompt holds an absolute path')
+    for what, word in (('user', user), ('host', host)):
+        if word and len(word) >= 3 and word.lower() not in GENERIC_ACCOUNTS and re.search(r'(?<![A-Za-z0-9])%s(?![A-Za-z0-9])' % re.escape(word), text):
+            p.append('the prompt holds this %s name' % what)
+    for name in KEY_ENV.values():
+        if env.get(name) and env[name] in text:
+            p.append('the prompt holds a key')
+    return p
+
+
+def request_body(provider, model, prompt, cfg):
+    if provider == 'anthropic':
+        body = {'model': model, 'max_tokens': cfg['max_tokens'], 'system': prompt['system'],
+                'messages': [{'role': 'user', 'content': prompt['user']}]}
+        if cfg.get('anthropic_effort'):
+            body['output_config'] = {'effort': cfg['anthropic_effort']}
+        return body
+    return {'model': model, 'max_completion_tokens': cfg['max_tokens'],
+            'messages': [{'role': 'system', 'content': prompt['system']}, {'role': 'user', 'content': prompt['user']}]}
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Every redirect is refused: a 30x is never followed, so the key in the request headers is never re-sent to another
+    scheme, host or path. The error names neither the location nor the key."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ProviderError('the endpoint answered HTTP %s, a redirect: redirects are refused' % code)
+
+
+class Watchdog:
+    """Ends one request at its wall-clock deadline, whatever phase it is in (connect, TLS, status line, headers, body): at
+    the deadline every connection the request opened is shut down (both directions), so a blocked read returns at once.
+    A socket read is otherwise bounded only by the socket timeout, which a server that drips one byte at a time resets."""
+
+    def __init__(self):
+        self.conns, self.expired, self.done, self.lock = [], False, False, threading.Lock()
+
+    def track(self, conn):
+        with self.lock:
+            self.conns.append(conn)
+            late = self.expired
+        if late:
+            self._shut(conn)
+
+    @staticmethod
+    def _shut(conn):
+        sock = getattr(conn, 'sock', None)
+        if sock is not None:
+            try:
+                socket.socket.shutdown(sock, socket.SHUT_RDWR)   # the plain socket's: an SSL socket keeps its state for the reader
+            except OSError:
+                pass
+
+    def expire(self):
+        with self.lock:
+            if self.done:
+                return
+            self.expired = True
+            conns = list(self.conns)
+        for c in conns:
+            self._shut(c)
+
+    def finish(self):
+        with self.lock:
+            self.done = True
+
+
+class WatchedHTTPS(urllib.request.HTTPSHandler):
+    """The real HTTPS handler, whose connections its watchdog (set by https_post) can shut down at the deadline."""
+    watchdog = None
+
+    def https_open(self, req):
+        dog = self.watchdog
+
+        class Conn(http.client.HTTPSConnection):
+            def connect(self):
+                if dog is not None:
+                    dog.track(self)
+                super().connect()
+                if dog is not None and dog.expired:
+                    Watchdog._shut(self)
+        return self.do_open(Conn, req, context=self._context)
+
+
+def opener(*extra):
+    """The urllib opener of https_post: the system CA bundle, the environment's proxy and NoRedirect (extra: handlers a test
+    adds in front of the real HTTPS handler)."""
+    return urllib.request.build_opener(WatchedHTTPS(context=ssl.create_default_context()), NoRedirect(), *extra)
+
+
+def _read(r, deadline, timeout):
+    """At most MAX_RESPONSE + 1 bytes of r, read in chunks, refused once the wall clock passes the deadline: a slow drip
+    cannot hold the request past timeout (each socket read is itself bounded by timeout)."""
+    out, read = bytearray(), getattr(r, 'read1', None) or r.read    # read1: one socket read, whatever has arrived
+    while len(out) <= MAX_RESPONSE:
+        if time.monotonic() > deadline:
+            raise ProviderError('the answer took longer than %ss' % timeout)
+        chunk = read(min(CHUNK, MAX_RESPONSE + 1 - len(out)))
+        if not chunk:
+            break
+        out += chunk
+    return bytes(out)
+
+
+def https_post(url, headers, body, timeout):
+    """(status, response bytes) of one HTTPS POST: the system CA bundle, the environment's proxy, every redirect refused,
+    the whole request within `timeout` seconds of wall clock: _read checks the deadline between reads, and a Watchdog
+    shuts the connection down at the deadline, so neither a slow connect nor a dripped status line, header or body holds
+    it longer."""
+    if not url.startswith('https://'):
+        raise ProviderError('only https endpoints are used')
+    req = urllib.request.Request(url, data=body, headers=headers, method='POST')
+    deadline = time.monotonic() + timeout
+    dog, op = Watchdog(), opener()
+    for h in op.handlers:
+        if isinstance(h, WatchedHTTPS):
+            h.watchdog = dog
+    timer = threading.Timer(timeout, dog.expire)
+    timer.daemon = True
+    timer.start()
+    try:
+        try:
+            with op.open(req, timeout=timeout) as r:
+                status, data = r.status, _read(r, deadline, timeout)
+        except urllib.error.HTTPError as e:
+            status, data = e.code, _read(e, deadline, timeout)
+        except (urllib.error.URLError, OSError, ssl.SSLError, http.client.HTTPException) as e:
+            if dog.expired or time.monotonic() > deadline:
+                raise ProviderError('the answer took longer than %ss' % timeout) from None
+            raise ProviderError('the request failed: %s' % type(getattr(e, 'reason', e)).__name__) from None
+        if dog.expired:                 # the watchdog cut the answer short: what was read is not the answer
+            raise ProviderError('the answer took longer than %ss' % timeout)
+        return status, data
+    finally:
+        dog.finish()
+        timer.cancel()
+
+
+def call(provider, model, key, prompt, cfg, transport=https_post):
+    """{'text', 'input_tokens', 'output_tokens', 'stop_reason', 'model', 'latency_ms', 'raw'} of one request; ProviderError
+    for a failed, truncated or refused answer (its message never holds the key)."""
+    body = json.dumps(request_body(provider, model, prompt, cfg)).encode()
+    if provider == 'anthropic':
+        headers = {'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': ANTHROPIC_VERSION}
+        url = ANTHROPIC_URL
+    elif provider == 'openai':
+        headers = {'content-type': 'application/json', 'authorization': 'Bearer ' + key}
+        url = OPENAI_URL
+    else:
+        raise ProviderError('no provider')
+    t0 = time.monotonic()
+    status, raw = transport(url, headers, body, cfg['timeout_s'])
+    latency = int((time.monotonic() - t0) * 1000)
+    if len(raw) > MAX_RESPONSE:
+        raise ProviderError('the answer is larger than %d bytes' % MAX_RESPONSE)
+    try:
+        doc = json.loads(raw.decode())
+    except (UnicodeDecodeError, ValueError):
+        raise ProviderError('HTTP %s: the answer is not JSON' % status) from None
+    if status != 200:
+        err = doc.get('error') if isinstance(doc, dict) else None
+        kind = err.get('type') if isinstance(err, dict) else None
+        raise ProviderError('HTTP %s%s' % (status, (' (%s)' % kind) if isinstance(kind, str) and re.fullmatch(r'[a-z_]{1,64}', kind) else ''))
+    usage = doc.get('usage') or {}
+    if provider == 'anthropic':
+        stop = doc.get('stop_reason')
+        text = ''.join(b.get('text', '') for b in doc.get('content') or [] if isinstance(b, dict) and b.get('type') == 'text')
+        tin, tout, ok = usage.get('input_tokens'), usage.get('output_tokens'), stop == 'end_turn'
+    else:
+        ch = (doc.get('choices') or [{}])[0]
+        stop = ch.get('finish_reason')
+        text = (ch.get('message') or {}).get('content') or ''
+        tin, tout, ok = usage.get('prompt_tokens'), usage.get('completion_tokens'), stop == 'stop'
+    if not ok:
+        raise ProviderError('the answer stopped with %s' % (stop if isinstance(stop, str) and len(stop) < 40 else 'an unknown reason'))
+    return {'text': text, 'input_tokens': tin if isinstance(tin, int) else None, 'output_tokens': tout if isinstance(tout, int) else None,
+            'stop_reason': stop, 'model': doc.get('model') if isinstance(doc.get('model'), str) else model, 'latency_ms': latency}
+
+
+def estimate_cost(cfg, provider, model, tokens_in, tokens_out):
+    """An estimate in USD from the configured list prices, or None when the model is not listed or a count is missing."""
+    price = ((cfg.get('prices_usd_per_mtok') or {}).get(provider) or {}).get(model)
+    if not isinstance(price, dict) or not isinstance(tokens_in, int) or not isinstance(tokens_out, int):
+        return None
+    try:
+        return round((tokens_in * float(price['input']) + tokens_out * float(price['output'])) / 1e6, 6)
+    except (KeyError, TypeError, ValueError):
+        return None

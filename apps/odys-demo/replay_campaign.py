@@ -27,6 +27,12 @@ change voids the replay (status INPUTS_NOT_STABLE, exit 1).
 Writes <out-root>/<campaign_id>/<sha12>/{evidence,run}, logs/<step>.log (0600), REPLAY.json and, with
 --recorded, REPLAY-COMPARISON.json (replay_compare.py).
 
+Once a replay is OK (its steps ran and its inputs stayed stable), the incident report step of every replayed episode with a
+Brain sequence is started the way `odys run` starts it after each post-seal: local_env.report_step with launch_detached,
+its own session, never waited for, writing <out>/reports/<ep> (its state in REPORT-STEP.json). REPLAY.json lists what was
+started ('reports'); the replay's status and exit never depend on it. The narrator's cache, keyed by the report input,
+makes a replay of the same evidence show the text recorded the first time, without a request.
+
 M5 gate state (since the SHADOW-only adoption of M5_SHADOW_COMPUTATIONAL_PARITY on 2026-11-24). The recorded outputs say
 which state the M5 gate had: every episode's run/<ep>/models/observability.json names the M5 parity. CLOSED_PRE_ADOPTION
 means GOLDEN_VECTOR_PARITY_UNVERIFIED and no M5 score; SHADOW_ADOPTED means the class. REPLAY.json records both states.
@@ -114,6 +120,31 @@ def run_step(name, argv, log, timeout_s):
     return rc, (tail[-1][:300] if tail else '')
 
 
+def _detached_report(out, episode):
+    sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
+    from v2 import local_env          # noqa: E402  (the post-seal of `odys run`: the same detached report step)
+    return local_env.report_step(out, episode, local_env.launch_detached)
+
+
+def start_reports(out, report=None):
+    """[{episode, status, ...}]: the incident report step started for every episode under out/run with a Brain sequence
+    (report(out, episode), default local_env.report_step with launch_detached). A step that does not start is FAILED here,
+    nothing more."""
+    report = report or _detached_report
+    run = os.path.join(out, 'run')
+    try:
+        names = sorted(os.listdir(run))
+    except OSError:
+        return []
+    started = []
+    for ep in (n for n in names if os.path.isfile(os.path.join(run, n, 'brain', 'sequence.json'))):
+        try:
+            started.append(dict(report(out, ep), episode=ep))
+        except Exception as e:  # noqa: BLE001 - a report never changes the replay
+            started.append({'episode': ep, 'status': 'FAILED', 'reason': '%s: %s' % (type(e).__name__, str(e)[:300])})
+    return started
+
+
 def clean_checkout(repo):
     """(HEAD sha, [first lines of `git status --porcelain`]): untracked files count, because run-seq records them as a dirty tree."""
     quiet = dict(os.environ, GIT_OPTIONAL_LOCKS='0')          # read the checkout without refreshing its index
@@ -121,7 +152,7 @@ def clean_checkout(repo):
     return run('rev-parse', 'HEAD').strip(), [x for x in run('status', '--porcelain').splitlines() if x.strip()][:5]
 
 
-def main(argv=None, git=clean_checkout, held=rq.lock_held, busy=rq.busy_processes, step=run_step, log=print):
+def main(argv=None, git=clean_checkout, held=rq.lock_held, busy=rq.busy_processes, step=run_step, log=print, report=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], allow_abbrev=False)
     ap.add_argument('--campaign', required=True)
     ap.add_argument('--out-root', required=True)
@@ -240,6 +271,10 @@ def main(argv=None, git=clean_checkout, held=rq.lock_held, busy=rq.busy_processe
                                                        'produced_by', 'input_differences')}
         rec['comparison']['provenance_only_differences'] = sum(cmp_['provenance_differences'].values())
         rec['comparison']['missing'] = len(cmp_['missing'])
+    # the incident reports: started detached once the replay is a result, never waited for, never part of its status
+    rec['reports'] = start_reports(out, report) if rec['status'] == 'OK' else []
+    for x in rec['reports']:
+        log('incident report %s: %s%s' % (x['episode'], x['status'], (' (%s)' % x['reason']) if x.get('reason') else ''))
     # a historical reproduction needs the same content AND the recorded M5 gate state; anything else is cross-version
     rec['historical_reproduction'] = bool(cmp_ and cmp_['verdict'] == 'CONTENT_REPRODUCED' and rec_state is not None
                                           and rec['m5_gate']['replay_state'] == rec_state)

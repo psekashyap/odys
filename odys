@@ -76,7 +76,8 @@
 #   odys ui [up [<post-seal dir>] | synthetic | token | down | clean]
 #                                  Mission Control, loopback only. Bare `odys ui` and `odys ui up` open the latest local
 #                                  campaign's post-seal output (ODYS_POST_SEAL_ROOT/<id>); with none yet, bare `odys ui`
-#                                  shows the labelled synthetic records (`odys ui synthetic`)
+#                                  shows the labelled synthetic records (`odys ui synthetic`). The Brain view serves the
+#                                  incident reports of that directory (its reports/, or ODYS_INCIDENT_REPORTS)
 #   odys demo                      Mission Control on the labelled synthetic records (`odys ui synthetic`)
 #   odys package --out DIR [--rev REV]
 #                                  a reproducible local package of one commit (git archive) with PACKAGE.json and SHA256SUMS
@@ -99,6 +100,10 @@
 #   odys evaluate models --scores DIR --target SERVICE --applied-at TIME --removed-at TIME [--out FILE]
 #   odys evaluate replay --recorded DIR --replay DIR [--out FILE]
 #   odys report --ledger LEDGER [--root DIR] [--requalification INDEX] [--out-md FILE] [--out-json FILE]
+#   odys report <EPISODE> [--post-seal DIR] [--template] [--json]
+#                                  the incident reports of an episode, regenerated next to its post-seal output (the
+#                                  latest campaign under ODYS_POST_SEAL_ROOT, or DIR) from the Brain's sealed records and
+#                                  the governance verdicts only: the template, or the LLM text when configured and grounded
 #   odys govern --state NEWDIR --decision DECISION.json [--trace TRACE.json] [--approve-high manual|auto]
 #               [--approvals DIR] [--config FILE]
 #   odys govern operations --state DIR --out NEWDIR
@@ -386,6 +391,15 @@ case "$cmd" in
       gave --campaign && rest=(--campaign "$(arg --campaign)")
       exec "${FACTORY[@]}" report ${rest[@]+"${rest[@]}"}
     fi
+    if [ "$#" -gt 0 ] && [ "${1#-}" = "$1" ]; then
+      # report <EPISODE>: the incident reports of one episode, regenerated next to its post-seal output (apps/odys-reports)
+      [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] && [ "$1" != . ] && [ "$1" != .. ] || die "report: '$1' is not an episode id"
+      ep=$1
+      shift
+      take "report <EPISODE>" --post-seal:out --template --json -- "$@"
+      post_seal_root
+      held "$PY" -I -B "$DEMO/odys_local.py" report "$ep" ${ARGS[@]+"${ARGS[@]}"} --post-seal-root "$PLACE"
+    fi
     take report --ledger:in --root:in --requalification:in --out-md:out --out-json:out -- "$@"
     held "$PY" -I -B "$DEMO/campaign_report.py" ${ARGS[@]+"${ARGS[@]}"} ;;
   replay)
@@ -487,7 +501,9 @@ case "$cmd" in
           done
         fi
         if [ -d "$dir/run" ] && [ -f "$dir/evidence/brain/BRAIN-INDEX.json" ]; then
-          held env ODYS_REPLAY_INDEX="${ODYS_REPLAY_INDEX:-$dir/evidence/brain/BRAIN-INDEX.json}" bash "$script" up "$dir/run"
+          # with its incident reports (the detached report step of `odys run` / `odys replay`), for the Brain server only
+          held env ODYS_REPLAY_INDEX="${ODYS_REPLAY_INDEX:-$dir/evidence/brain/BRAIN-INDEX.json}" \
+            ODYS_INCIDENT_REPORTS="${ODYS_INCIDENT_REPORTS:-$dir/reports}" bash "$script" up "$dir/run"
         fi
         held bash "$script" up "$dir" ;;
       synthetic)

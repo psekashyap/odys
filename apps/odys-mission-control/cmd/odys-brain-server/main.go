@@ -53,6 +53,10 @@ func Handler(store *brainplane.Store, web http.Handler, lim httpx.Limits, hosts 
 // approvalsRootEnv names the one approvals root (ops/factory/v2/connector/approvals.py ROOT_ENV).
 const approvalsRootEnv = "ODYS_APPROVALS_DIR"
 
+// incidentReportsEnv names the reports directory of the post-seal output
+// being served (<post-seal dir>/reports, apps/odys-reports).
+const incidentReportsEnv = "ODYS_INCIDENT_REPORTS"
+
 func run(args []string, stderr io.Writer) error {
 	fs := flag.NewFlagSet("odys-brain-server", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -67,6 +71,7 @@ func run(args []string, stderr io.Writer) error {
 	requireIsolation := fs.Bool("require-os-isolation", false, "refuse to start unless OS isolation holds (always on for SEALED_EXPORT)")
 	liveObs := fs.String("live-observations", "", "odys-live-v1: a live observer output directory (LIVE-OBSERVER.jsonl), served as LIVE_NOT_VERIFIED on /api/v1/brain/odys/live")
 	liveOps := fs.String("live-operations", "", "odys.live-operation.v1: a governance.py operations output directory (LIVE-OPERATIONS.jsonl), served read-only as LIVE_NOT_VERIFIED on /api/v1/brain/odys/live-operations")
+	incident := fs.String("incident-reports", "", "odys.incident-report.v1: a post-seal reports directory (<post-seal dir>/reports, default: $"+incidentReportsEnv+"), each report served on /api/v1/brain/odys/incident-reports/{decision id} in its decision's data state, only bound to that decision; refused in release mode")
 	approvals := fs.String("approvals", "", "the one approvals root of HIGH remediation actions (default: $"+approvalsRootEnv+"; the root governance.py approvals-root prints: "+approvalsRootEnv+", else <local home>/connector/approvals): pending requests served LIVE on /api/v1/brain/odys/approvals; a request is decided by `./odys approve|deny <decision_hash>` as the OS user who runs it, or here with --approvals-writer; a root that does not exist yet holds no requests")
 	approvalsWriter := fs.String("approvals-writer", "", "absolute path of the odys entry point: with --approval-token-file, approve/deny is served on this loopback server for this session, each decision written by `<writer> approve|deny <decision_hash> [--reason TEXT]` (the one approvals writer, as the OS user running this server); refused in release mode, with --allow-non-loopback and with --external-origin")
 	approvalTokenFile := fs.String("approval-token-file", "", "absolute path: the random per-session token every approve/deny POST must carry (header "+brainplane.ApprovalTokenHeader+") is written here, mode 0600, for `./odys ui` to print the URL; never logged")
@@ -147,6 +152,13 @@ func run(args []string, stderr io.Writer) error {
 		p.Store.SetLiveOperations(&ops)
 		log.Printf("odys-brain-server: %d live operations served (LIVE_NOT_VERIFIED), %d refused", len(ops.Operations), len(ops.Refusals))
 	}
+	ir, err := incidentReports(*incident, p.Release, os.Getenv)
+	if err != nil {
+		return err
+	}
+	if ir != nil {
+		p.Store.SetIncidentReports(ir)
+	}
 	lr, err := liveRemediation(*approvals, *connectorState, p.Release, os.Getenv)
 	if err != nil {
 		return err
@@ -189,6 +201,35 @@ func run(args []string, stderr io.Writer) error {
 	log.Printf("odys-brain-server: bundle %s (%s) on http://%s, answering Host of %s only", p.Store.BundleID[:16], p.Store.Kind, ln.Addr(), hosts.Origins()[0])
 
 	return httpx.Server(p.Handler(lim, hosts)).Serve(ln)
+}
+
+// incidentReports loads the incident reports (--incident-reports, else
+// $ODYS_INCIDENT_REPORTS). A directory the environment names that does not
+// exist yet holds no reports (a post-seal output without reports); a named
+// one must exist. nil when neither is set; refused in release mode, where the
+// environment is not read.
+func incidentReports(dir string, release bool, getenv func(string) string) (*providers.IncidentReports, error) {
+	fromEnv := false
+	if dir == "" && !release {
+		dir, fromEnv = getenv(incidentReportsEnv), true
+	}
+	if dir == "" {
+		return nil, nil
+	}
+	if release {
+		return nil, errors.New("--incident-reports is refused in release mode")
+	}
+	if _, err := os.Lstat(dir); fromEnv && errors.Is(err, os.ErrNotExist) {
+		log.Printf("odys-brain-server: no incident reports yet in %q", dir)
+		return &providers.IncidentReports{Reports: map[string]providers.IncidentReport{}, Refusals: []providers.IncidentReportRefusal{}}, nil
+	}
+	set, err := odysrec.LoadIncidentReports(dir)
+	if err != nil {
+		return nil, err
+	}
+	log.Printf("odys-brain-server: %d incident reports served, %d refused", len(set.Reports), len(set.Refusals))
+
+	return &set, nil
 }
 
 // liveRemediation is the live remediation state: the approvals
