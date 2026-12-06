@@ -112,17 +112,33 @@ class PostSealConformance(unittest.TestCase):
         self.assertEqual(lines, ['odys_conformance_violations_total 1'])
 
     def test_a_failing_self_telemetry_refresh_changes_no_post_seal_result(self):
-        from factory import self_observability as so
-        real = so._flush_run
+        """The collector runs as a child: one that fails, cannot start or hangs changes nothing."""
+        bad = os.path.join(self.d, 'collector.py')
+        hang = os.path.join(self.d, 'hang.py')
+        for path, body in ((bad, 'import sys\nsys.exit(3)\n'), (hang, 'import time\ntime.sleep(60)\n')):
+            with open(path, 'w') as f:
+                f.write(body)
+        for collector, timeout in ((bad, 30), (os.path.join(self.d, 'missing.py'), 30), (hang, 0.5)):
+            with self.subTest(collector=collector):
+                self.order = []
+                self.addCleanup(setattr, le, 'SELF_OBS', le.SELF_OBS)
+                self.addCleanup(setattr, le, 'SELF_OBS_TIMEOUT_S', le.SELF_OBS_TIMEOUT_S)
+                le.SELF_OBS, le.SELF_OBS_TIMEOUT_S = collector, timeout
+                launch, _ = conformance_writer('PASS', 0)
+                res = self.post_seal(launch)
+                self.assertEqual((res['status'], res['reason'], res['conformance']['result'], res['report']['status']),
+                                 ('DONE', '', 'PASS', 'STARTED'))
 
-        def boom(*a, **k):
-            raise RuntimeError('telemetry down')
-        so._flush_run = boom
-        self.addCleanup(setattr, so, '_flush_run', real)
-        launch, _ = conformance_writer('PASS', 0)
-        res = self.post_seal(launch)
-        self.assertEqual((res['status'], res['reason'], res['conformance']['result'], res['report']['status']),
-                         ('DONE', '', 'PASS', 'STARTED'))
+    def test_the_decision_path_never_imports_the_collector(self):
+        """docs/OBSERVABILITY.md: local_env (which the decision path reaches) launches the collector as a child, never
+        imports it, so no module of the decision path reads what the incident reports write (apps/odys-reports/tests/
+        test_boundary.py)."""
+        import ast
+        with open(le.__file__) as f:
+            tree = ast.parse(f.read())
+        names = {a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+        self.assertFalse({'self_observability', 'self_metrics', 'self_traces'} & names)
+        self.assertEqual(le.SELF_OBS, os.path.join(os.path.dirname(le.__file__), 'self_observability.py'))
 
     def test_a_checker_that_cannot_run_never_changes_the_post_seal_status(self):
         def broken(argv, stdout, cwd):

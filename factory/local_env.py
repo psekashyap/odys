@@ -1921,14 +1921,20 @@ def post_seal_steps(base_store, campaign_path, episode_id, out, approve_high=Non
 CONFORM_PY = os.path.join(lab_env.REPO, 'tools', 'formal', 'conform.py')     # launched as a child, never imported
 
 
-def self_telemetry_refresh(run):
+SELF_OBS = os.path.join(lab_env.REPO, 'factory', 'self_observability.py')     # launched as a child, never imported
+SELF_OBS_TIMEOUT_S = 30    # the collector stops reading after its own 10 s budget; this bounds the child as a whole
+
+
+def self_telemetry_refresh(run, py=None):
     """Collect ODYS's own telemetry of `run` again after the conformance step (docs/OBSERVABILITY.md): run-seq writes it
-    before conformance has run, so its record and odys-self.prom would miss this episode's result. Passive: evaluation-side
-    only, and any failure is swallowed and changes nothing."""
+    before conformance has run, so its record and odys-self.prom would miss this episode's result. The collector runs as
+    a bounded child and is never imported here: the decision path reaches this module, and the collector reads what the
+    incident reports write (the report boundary test). Passive: evaluation-side only; a child that fails,
+    cannot start or overruns changes nothing."""
     try:
-        from . import self_observability
-        self_observability.flush_run(run)
-    except Exception:  # noqa: BLE001 - instrumentation never changes a post-seal result
+        subprocess.run([py or sys.executable, '-I', '-B', SELF_OBS, 'collect', '--run', run], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=SELF_OBS_TIMEOUT_S, check=False)
+    except (OSError, subprocess.SubprocessError, ValueError):
         pass
 
 
