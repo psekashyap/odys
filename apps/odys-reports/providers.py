@@ -10,11 +10,14 @@ memory for the request only: it is never logged, recorded, cached or put in an e
 The model receives only the report input (report_input.build_bundle) and the rules (SYSTEM); prompt_problems() refuses to
 send a prompt that holds an absolute path, this user's or this host's name, or a key.
 """
+import http.client
 import json
 import os
 import re
+import socket
 import ssl
 import stat
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -184,10 +187,65 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ProviderError('the endpoint answered HTTP %s, a redirect: redirects are refused' % code)
 
 
+class Watchdog:
+    """Ends one request at its wall-clock deadline, whatever phase it is in (connect, TLS, status line, headers, body): at
+    the deadline every connection the request opened is shut down (both directions), so a blocked read returns at once.
+    A socket read is otherwise bounded only by the socket timeout, which a server that drips one byte at a time resets."""
+
+    def __init__(self):
+        self.conns, self.expired, self.done, self.lock = [], False, False, threading.Lock()
+
+    def track(self, conn):
+        with self.lock:
+            self.conns.append(conn)
+            late = self.expired
+        if late:
+            self._shut(conn)
+
+    @staticmethod
+    def _shut(conn):
+        sock = getattr(conn, 'sock', None)
+        if sock is not None:
+            try:
+                socket.socket.shutdown(sock, socket.SHUT_RDWR)   # the plain socket's: an SSL socket keeps its state for the reader
+            except OSError:
+                pass
+
+    def expire(self):
+        with self.lock:
+            if self.done:
+                return
+            self.expired = True
+            conns = list(self.conns)
+        for c in conns:
+            self._shut(c)
+
+    def finish(self):
+        with self.lock:
+            self.done = True
+
+
+class WatchedHTTPS(urllib.request.HTTPSHandler):
+    """The real HTTPS handler, whose connections its watchdog (set by https_post) can shut down at the deadline."""
+    watchdog = None
+
+    def https_open(self, req):
+        dog = self.watchdog
+
+        class Conn(http.client.HTTPSConnection):
+            def connect(self):
+                if dog is not None:
+                    dog.track(self)
+                super().connect()
+                if dog is not None and dog.expired:
+                    Watchdog._shut(self)
+        return self.do_open(Conn, req, context=self._context)
+
+
 def opener(*extra):
     """The urllib opener of https_post: the system CA bundle, the environment's proxy and NoRedirect (extra: handlers a test
     adds in front of the real HTTPS handler)."""
-    return urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context()), NoRedirect(), *extra)
+    return urllib.request.build_opener(WatchedHTTPS(context=ssl.create_default_context()), NoRedirect(), *extra)
 
 
 def _read(r, deadline, timeout):
@@ -206,18 +264,36 @@ def _read(r, deadline, timeout):
 
 def https_post(url, headers, body, timeout):
     """(status, response bytes) of one HTTPS POST: the system CA bundle, the environment's proxy, every redirect refused,
-    the whole answer within `timeout` seconds of wall clock."""
+    the whole request within `timeout` seconds of wall clock: _read checks the deadline between reads, and a Watchdog
+    shuts the connection down at the deadline, so neither a slow connect nor a dripped status line, header or body holds
+    it longer."""
     if not url.startswith('https://'):
         raise ProviderError('only https endpoints are used')
     req = urllib.request.Request(url, data=body, headers=headers, method='POST')
     deadline = time.monotonic() + timeout
+    dog, op = Watchdog(), opener()
+    for h in op.handlers:
+        if isinstance(h, WatchedHTTPS):
+            h.watchdog = dog
+    timer = threading.Timer(timeout, dog.expire)
+    timer.daemon = True
+    timer.start()
     try:
-        with opener().open(req, timeout=timeout) as r:
-            return r.status, _read(r, deadline, timeout)
-    except urllib.error.HTTPError as e:
-        return e.code, _read(e, deadline, timeout)
-    except (urllib.error.URLError, OSError, ssl.SSLError) as e:
-        raise ProviderError('the request failed: %s' % type(getattr(e, 'reason', e)).__name__) from None
+        try:
+            with op.open(req, timeout=timeout) as r:
+                status, data = r.status, _read(r, deadline, timeout)
+        except urllib.error.HTTPError as e:
+            status, data = e.code, _read(e, deadline, timeout)
+        except (urllib.error.URLError, OSError, ssl.SSLError, http.client.HTTPException) as e:
+            if dog.expired or time.monotonic() > deadline:
+                raise ProviderError('the answer took longer than %ss' % timeout) from None
+            raise ProviderError('the request failed: %s' % type(getattr(e, 'reason', e)).__name__) from None
+        if dog.expired:                 # the watchdog cut the answer short: what was read is not the answer
+            raise ProviderError('the answer took longer than %ss' % timeout)
+        return status, data
+    finally:
+        dog.finish()
+        timer.cancel()
 
 
 def call(provider, model, key, prompt, cfg, transport=https_post):

@@ -11,6 +11,7 @@ import shutil
 import socket
 import sys
 import tempfile
+import time
 import unittest
 import urllib.request
 import urllib.response
@@ -272,6 +273,65 @@ class Https(unittest.TestCase):
             pv.https_post(pv.ANTHROPIC_URL, {'x-api-key': KEY}, b'{}', 25)
         self.assertIn('longer than', str(e.exception))
         self.assertLess(clock[0], 100)
+
+
+class DrippingServer(unittest.TestCase):
+    """https_post against a local TLS server on 127.0.0.1 (no external network) that drips its status line and headers: the
+    whole request, its header phase included, ends at the wall-clock deadline."""
+
+    def setUp(self):
+        import shutil as sh
+        import ssl
+        import subprocess
+        import threading
+        if not sh.which('openssl'):
+            self.skipTest('openssl is not installed: no test certificate')
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d)
+        cert, key = os.path.join(self.d, 'c.pem'), os.path.join(self.d, 'k.pem')
+        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1',
+                        '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost'], check=True, capture_output=True, timeout=60)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(cert, key)
+        self.ls = socket.socket()
+        self.ls.bind(('127.0.0.1', 0))
+        self.ls.listen(1)
+        self.addCleanup(self.ls.close)
+        self.stop = threading.Event()
+
+        def serve():
+            try:
+                c, _ = self.ls.accept()
+                with ctx.wrap_socket(c, server_side=True) as t:
+                    buf = b''
+                    while b'\r\n\r\n' not in buf:
+                        buf += t.recv(65536)
+                    t.sendall(b'HTTP/1.1 200 OK\r\n')
+                    for ch in b'X-Drip: ' + b'a' * 40 + b'\r\n':        # one byte every 0.25 s: about 12 s of headers
+                        if self.stop.wait(0.25):
+                            return
+                        t.sendall(bytes([ch]))
+                    t.sendall(b'Content-Length: 2\r\n\r\n{}')
+            except OSError:
+                pass
+        self.server = threading.Thread(target=serve, daemon=True)
+        self.server.start()
+        self.addCleanup(self.server.join, 15)
+        self.addCleanup(self.stop.set)
+        env = {k: v for k, v in os.environ.items() if k.lower() not in ('https_proxy', 'http_proxy', 'all_proxy')}
+        env.update(SSL_CERT_FILE=cert, NO_PROXY='*', no_proxy='*')
+        p = mock.patch.dict(os.environ, env, clear=True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_server_dripping_its_headers_is_cut_at_the_deadline(self):
+        t0 = time.monotonic()
+        with self.assertRaises(pv.ProviderError) as e:
+            pv.https_post('https://localhost:%d/v1/messages' % self.ls.getsockname()[1], {'x-api-key': KEY}, b'{}', 2)
+        took = time.monotonic() - t0
+        self.assertLess(took, 5, 'the header phase is bounded by the deadline (timeout 2 s), took %.1f s' % took)
+        self.assertIn('longer than', str(e.exception))
+        self.assertNotIn(KEY, str(e.exception))
 
 
 class Cost(unittest.TestCase):
