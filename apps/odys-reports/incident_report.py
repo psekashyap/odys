@@ -145,7 +145,8 @@ def report_one(item, cfg, key, key_why, env, home, transport, deadline, template
                 llm['status'] = 'ACCEPTED'
                 shown, text = 'llm', answer['response_text']
     d = item['decision']
-    rec = {'schema': SCHEMA, 'episode_ref': (d.get('incident') or {}).get('episode_ref'), 'decision_id': d.get('decision_id'),
+    rec = {'schema': SCHEMA, 'episode_ref': item.get('episode') or (d.get('incident') or {}).get('episode_ref'),
+           'decision_id': d.get('decision_id'),
            'decision_index': item['index'], 'decision_sha256': (d.get('seal') or {}).get('content_sha256'),
            'sequence_sha256': (item['sequence'].get('seal') or {}).get('content_sha256'),
            'explanation_bundle_sha256': ri.explanation_bundle_sha256(item), 'bundle_sha256': bundle_sha, 'data_state': d.get('data_state'),
@@ -177,7 +178,7 @@ def generate(post_seal, episode, env=None, home=None, transport=pv.https_post, t
             refused.append({'index': it['index'], 'problems': it['problems'][:20]})
             continue
         d = os.path.join(base, 'd%03d' % it['index'])
-        rec = report_one(it, cfg, key, key_why, env, home, transport, deadline, template_only)
+        rec = report_one(dict(it, episode=episode), cfg, key, key_why, env, home, transport, deadline, template_only)
         _write(os.path.join(d, 'INCIDENT-REPORT.md'), rec['markdown'])
         _write_json(os.path.join(d, 'INCIDENT-REPORT.json'), rec)
         shown[rec['shown']] += 1
