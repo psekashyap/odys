@@ -138,7 +138,7 @@ It records `WOULD_PROMOTE` in `<work root>/MODEL-AUTHORITY-CHANGES.jsonl` with t
 counted and the metrics that justify it. **Demotions apply**, because they only lower authority: a stream drops to
 SHADOW when more than half of its records abstain or a record is invalid, and one level on drift (more than 10 % of
 healthy windows scored anomalous) or a worse scorecard (precision, false incidents, or a detection delay worse than the
-rules'). A new model version starts at SHADOW. Every assessment is appended to the change log with its metrics and
+rules'). A new model version starts at SHADOW, and with report-only promotions it stays there in an evaluator work root until the committed default (`apps/odys-models/MODEL-AUTHORITY.json`) is regenerated. Every assessment is appended to the change log with its metrics and
 evidence. The Brain reads only `{stream, model_version, level}`, once per campaign, from a pinned copy (`brain.py
 authority-pin`).
 

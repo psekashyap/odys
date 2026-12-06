@@ -340,7 +340,7 @@ def action_basis(decision, kind, tier, campaign=(None, 'no campaign record')):
     effective level."""
     b = (decision.get('explanation') or {}).get('bundle')
     if not isinstance(b, dict) or not isinstance(b.get('action_basis'), dict):
-        return False, 'no explanation.bundle action basis: an automatic action needs rule evidence or earned model authority', \
+        return False, 'no explanation.bundle action basis: an automatic action needs rule evidence (model authority is capped at ADVISE in v1)', \
             {'basis': None, 'tier': tier}
     ab, grade = b['action_basis'], decision['confidence'].get('evidence_grade')
     vals = {'basis': ab.get('basis'), 'stream_ids': ab.get('stream_ids'), 'evidence_grade': grade, 'tier': tier,

@@ -43,8 +43,9 @@ restart: the postgres pod name changes.
 `report` regenerates the incident reports of one episode next to its post-seal output (<post-seal dir>/reports/<episode>):
 the latest campaign under the post-seal root that holds the episode's Brain sequence, or --post-seal DIR. It reads only the
 sealed Brain records and governance verdicts (apps/odys-reports), never evaluator output: the template report always, the
-LLM text when a provider and its key are configured (apps/odys-reports/reports-config.json) and the text passes the
-grounding check; --template makes no LLM request. It touches no cluster and no store.
+LLM text only when the provider (apps/odys-reports/reports-config.json; default auto: Claude when ANTHROPIC_API_KEY is
+set, otherwise the template) answers and every sentence passes the strict grounding check (one failing sentence means the
+template is shown, with the reason recorded); --template makes no LLM request. It touches no cluster and no store.
 
 With --json exactly one JSON document goes to stdout, also for a refusal ({"status": "REFUSED", "reason": ...}).
 Exit: 0 done | 2 refused | 3 a prerequisite is missing or an episode failed | 64 usage | 130 interrupted.

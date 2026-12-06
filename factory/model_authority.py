@@ -421,7 +421,7 @@ def assess(sid, spec, level, rows, policy, used):
     def r(new, reason, detail, cited=()):
         return new, reason, detail, out, refs, sorted(e['path'] for e in cited)
     if mine and not fresh:
-        return r(level, 'HOLD_NO_NEW_EVIDENCE', 'every scorecard of this version was cited by an earlier verdict')
+        return r(level, 'HOLD_NO_NEW_EVIDENCE', 'no scorecard of this version is new: each was cited by an earlier verdict, is a duplicate episode or has no episode id')
     if h['failed']:
         return r('SHADOW', 'MODEL_HEALTH', h['detail'], fresh)
     if h['drift']:

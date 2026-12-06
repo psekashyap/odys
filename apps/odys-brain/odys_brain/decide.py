@@ -21,8 +21,8 @@ POLICY = {'policy_id': 'odys-brain.local-precheck.v1',
           'checks': ['mode is OBSERVE or SHADOW', 'action kind is in the connector vocabulary',
                      'a non-escalate action targets one world application workload (deployment/svc-NNN)',
                      'blast radius <= 1 service and <= 5 pods', 'a non-escalate action is reversible',
-                     'evidence grade is STRONG or MODERATE for a non-escalate action (rule evidence), or WEAK for a '
-                     'LOW action on earned model authority (healthy ACT_LOW streams); at least WEAK for escalate',
+                     'evidence grade is STRONG or MODERATE for a non-escalate action (rule evidence); at least WEAK for '
+                     'escalate (a WEAK action on model authority needs ACT_LOW streams, which v1 caps at ADVISE)',
                      'symptoms are still active at the cutoff',
                      'a non-escalate action needs the telemetry-health and model-health gates not FAILED'],
           'max_services': 1, 'max_pods': 5}
@@ -507,7 +507,8 @@ def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, auth, res
     gates = [explain.model_gate(ma), explain.telemetry_gate(view, t, svc, list(trigger) + list(sup.get(lid, [])), ev),
              rgate]
     sel_plan = next((a for a, intent, _ in plan if intent == 'SELECT'), None)
-    # earned model authority: a WEAK lead may still act on a LOW action when healthy ACT_LOW streams corroborate it
+    # earned model authority: a WEAK lead may act on a LOW action only with healthy ACT_LOW streams; v1 caps every stream
+    # at ADVISE (odys_contracts.AUTHORITY_CAP), so this basis is never produced in v1
     weak_basis = explain.action_basis(grade, sel_plan, ma) if grade == 'WEAK' and lead['mechanism'] != 'UNKNOWN' \
         and inv['termination'] != 'INSUFFICIENT_EVIDENCE' else None
     on_models = (weak_basis or {}).get('basis') == 'MODEL_AUTHORITY'
