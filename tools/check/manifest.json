@@ -285,6 +285,8 @@
     {"unittest": "apps/odys-brain/tests/test_explain.py"},
     {"unittest": "apps/odys-brain/tests/test_authority.py"},
     {"unittest": "ops/factory/v2/tests/test_decision_eval.py"},
+    {"unittest": "ops/factory/v2/tests/test_model_authority.py"},
+    {"unittest": "apps/odys-models/tests/test_training_worlds.py"},
     {"unittest": "ops/factory/v2/tests/test_decision_eval_executed.py"},
     {"unittest": "ops/factory/v2/tests/test_post_seal_leakage.py"},
     {"unittest": "contracts/test_contracts.py"},
