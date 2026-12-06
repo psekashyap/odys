@@ -64,6 +64,8 @@ def fit_bundle(d):
     c.update(value=d['confidence']['value'], evidence_part=d['confidence']['value'])
     act = gv.selected_action(d)
     b['expected_effect'].update(action_id=act['action_id'] if act else None, kind=act['kind'] if act else None)
+    if not act or act['kind'] == 'escalate':     # earned model authority: no basis without a selected non-escalate action
+        b['action_basis'] = {'basis': 'NONE', 'stream_ids': [], 'reason': 'no non-escalate action is selected'}
     if act and act['kind'] == 'rollback':
         b['deploy_risk']['workload'] = gv.target_service(act['target'])
     cut = d.get('data_cutoff')

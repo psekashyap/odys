@@ -59,7 +59,10 @@ class LiveObserverTest(unittest.TestCase):
         self.assertNotEqual(r['governance'].get('effective_mode'), 'AUTO_RECOVER')
         with open(os.path.join(out, '0001', 'brain', 'run.json')) as f:
             opened = [x[0] if isinstance(x, list) else x for x in json.load(f).get('inputs_opened', [])]
-        self.assertTrue(all(os.path.realpath(o).startswith(os.path.realpath(self.live)) or 'contracts' in o for o in opened
+        authority = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'odys-models',
+                                                  'MODEL-AUTHORITY.json'))     # the earned model authority levels (Brain input)
+        self.assertTrue(all(os.path.realpath(o).startswith(os.path.realpath(self.live)) or 'contracts' in o
+                            or os.path.realpath(o) == authority for o in opened
                             if isinstance(o, str) and o.startswith('/')), opened)
 
         for seq, why in ((2, 'VIEW_SHA256_MISMATCH'), (3, 'WINDOW_NOT_WHOLE_SECONDS')):
