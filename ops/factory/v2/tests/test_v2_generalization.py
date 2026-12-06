@@ -543,7 +543,7 @@ class GH5Evaluator(unittest.TestCase):
 CLASS_S = {
     'host_gate.mem_available_min_gib': 50, 'host_gate.balloon_kb_max': 0, 'host_gate.nodes_ready': 3, 'host_gate.disk_free_min_gib': 50,
     'host_gate.max_hold_s': 1800, 'host_gate.poll_s': 30, 'host_gate.auto_recover': False, 'host_gate.settle_s': 120,
-    'host_gate.settle_min_samples': 3, 'guard.pin_sha256': 'bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102',
+    'host_gate.settle_min_samples': 3,
     'guard.ceilings.ingress': 3.0, 'guard.ceilings.internal': 300.0, 'guard.ceilings.retry': 30.0, 'guard.ceilings.cumulative': 120000.0,
     'guard.ceilings.trace': 320000.0, 'guard.ceilings.queue': 500.0, 'guard.floors.mem_available_min_gib': 4,
     'guard.floors.disk_free_min_gib': 12, 'guard.startup_timeout_s': 900, 'guard.teardown_timeout_s': 600,
@@ -556,8 +556,6 @@ def weaker(k, v):
     d = sp.DIRECTION[k]
     if isinstance(v, bool):
         return not v
-    if isinstance(v, str):
-        return '0' * 64
     if d == 'min':
         return type(v)(v - 1) if v >= 1 else -1
     if d == 'max':
@@ -648,7 +646,7 @@ class GH8Safety(unittest.TestCase):
         pol = sp.load()
         self.assertEqual(sp.problems(pol), [])
         got = sp.effective_limits(pol)['limits']
-        want = {k: v for k, v in CLASS_S.items() if k != 'guard.pin_sha256'}
+        want = dict(CLASS_S)
         want.update({'host_gate.mem_available_min_gib': 8, 'host_gate.disk_free_min_gib': 6})
         self.assertEqual(got, want)
         self.assertEqual({k: type(v) for k, v in got.items()}, {k: type(v) for k, v in want.items()})
