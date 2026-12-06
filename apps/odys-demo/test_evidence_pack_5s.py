@@ -182,5 +182,122 @@ class Pack5s(unittest.TestCase):
         self.assertEqual(bo.leakage_precheck(view15())[0], [])
 
 
+
+def sealed_episode(run, ep_id):
+    """A sealed 15 s episode archive and its dataset record under the run directory <run>/archive, <run>/dataset."""
+    adir = os.path.join(run, 'archive', 'episodes', ep_id)
+    os.makedirs(adir)
+    os.makedirs(os.path.join(run, 'dataset'), exist_ok=True)
+    body = canon(view15())
+    manifest = {'schema_version': 'x', 'episode_id': ep_id, 'truth_seal': 's', 'entries': [
+        {'path': 'brain/brainview.json', 'class': 'BRAIN', 'size': len(body), 'sha256': hashlib.sha256(body).hexdigest()}]}
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode='w') as t:
+        for k, b in (('manifest.json', json.dumps(manifest).encode()), ('brain/brainview.json', body)):
+            ti = tarfile.TarInfo(k)
+            ti.size = len(b)
+            t.addfile(ti, io.BytesIO(b))
+    z = subprocess.run(['zstd', '-q', '-c'], input=buf.getvalue(), capture_output=True, check=True).stdout
+    with open(os.path.join(adir, 'archive.tar.zst'), 'wb') as fh:
+        fh.write(z)
+    asha = hashlib.sha256(z).hexdigest()
+    with open(os.path.join(adir, 'archive.sha256'), 'w') as fh:
+        fh.write(asha + '  archive.tar.zst\n')
+    with open(os.path.join(run, 'dataset', ep_id + '.json'), 'w') as fh:
+        json.dump({'episode_id': ep_id, 'brainview_sha256': hashlib.sha256(body).hexdigest(), 'archive_sha256': asha}, fh)
+    return body
+
+
+class LocalCampaignAppend(unittest.TestCase):
+    """`odys run` adds each sealed episode of its campaign record (odys.local.v1.campaign) to one campaign pack (--append)."""
+
+    def test_each_episode_is_added_once_and_earlier_views_stay_as_they_are(self):
+        store = tempfile.mkdtemp()
+        eps = ['ep-000000000000000000b1', 'ep-000000000000000000b2', 'ep-000000000000000000b3']
+        bodies = {}
+        for ep_id, cluster in zip(eps, ('', 'clusters/odys-local-2', '')):
+            run_dir = os.path.join(store, cluster, 'runs', ep_id)
+            bodies[ep_id] = sealed_episode(os.path.join(run_dir, 'state', 'run'), ep_id)
+        rec = os.path.join(store, 'campaigns', 'campaign-20270115T080005Z', 'CAMPAIGN.json')
+        os.makedirs(os.path.dirname(rec))
+        episodes = [{'scenario': s, 'episode_id': e, 'outcome': 'VALID', 'result': 'VALID_EPISODE', 'cleanup': 'CLEAN',
+                     'cluster': c, 'run_dir': os.path.join(store, d, 'runs', e)}
+                    for s, e, c, d in (('F01', eps[0], 'odys-local', ''), ('F03', eps[1], 'odys-local-2', 'clusters/odys-local-2'))]
+        episodes.append({'scenario': 'F05', 'episode_id': eps[2], 'outcome': 'FAILED', 'result': 'INVALID_EPISODE', 'cleanup': 'CLEAN',
+                         'cluster': 'odys-local', 'run_dir': os.path.join(store, 'runs', eps[2])})
+        with open(rec, 'w') as fh:
+            json.dump({'schema': ep.SCHEMA_LOCAL_CAMPAIGN, 'campaign_id': 'campaign-20270115T080005Z', 'status': 'RUNNING',
+                       'episodes': episodes}, fh)
+        out = os.path.join(tempfile.mkdtemp(), 'campaign', 'evidence')
+        self.assertEqual(ep.build(store, out, [rec], episodes=[eps[0]], append=True), 0)
+        first = os.path.join(out, 'brain', eps[0] + '.brainview.json')
+        before = os.stat(first)
+        self.assertEqual(ep.build(store, out, [rec], episodes=[eps[1]], append=True), 0)
+        with open(os.path.join(out, 'brain', 'BRAIN-INDEX.json')) as fh:
+            idx = json.load(fh)
+        with open(os.path.join(out, 'evaluator', 'SCENARIOS.json')) as fh:
+            scen = json.load(fh)
+        self.assertEqual([e['episode_id'] for e in idx['episodes']], eps[:2])
+        self.assertEqual([(s['scenario'], s['episode_id']) for s in scen['scenarios']], [('F01', eps[0]), ('F03', eps[1])])
+        self.assertEqual((os.stat(first).st_mtime_ns, os.stat(first).st_ino), (before.st_mtime_ns, before.st_ino), 'never rewritten')
+        for e in eps[:2]:
+            with open(os.path.join(out, 'brain', e + '.brainview.json'), 'rb') as fh:
+                self.assertEqual(fh.read(), bodies[e])
+        self.assertEqual(ep.verify(out), 0)
+        with self.assertRaisesRegex(SystemExit, 'in none of the campaign records'):
+            ep.build(store, out, [rec], episodes=['ep-00000000000000000099'], append=True)
+        self.assertEqual(ep.build(store, out, [rec], episodes=[eps[2]], append=True), 1, 'an invalid episode is not exported')
+        with open(os.path.join(out, 'brain', 'BRAIN-INDEX.json')) as fh:
+            self.assertEqual(len(json.load(fh)['episodes']), 2, 'and the pack stays as it was')
+        with self.assertRaisesRegex(SystemExit, 'not empty'):
+            ep.build(store, out, [rec], episodes=[eps[1]])
+        with self.assertRaisesRegex(SystemExit, '--append adds'):
+            ep.build(store, os.path.join(tempfile.mkdtemp(), 'x'), [rec], append=True)
+
+    def campaign(self, n=2):
+        """A store with n sealed VALID episodes of one `odys run` campaign record."""
+        store = tempfile.mkdtemp()
+        eps = ['ep-0000000000000000000%d' % (i + 1) for i in range(n)]
+        for e in eps:
+            sealed_episode(os.path.join(store, 'runs', e, 'state', 'run'), e)
+        rec = os.path.join(store, 'campaigns', 'campaign-20270115T080005Z', 'CAMPAIGN.json')
+        os.makedirs(os.path.dirname(rec))
+        with open(rec, 'w') as fh:
+            json.dump({'schema': ep.SCHEMA_LOCAL_CAMPAIGN, 'campaign_id': 'campaign-20270115T080005Z', 'status': 'RUNNING',
+                       'episodes': [{'scenario': 'F0%d' % (i + 1), 'episode_id': e, 'outcome': 'VALID', 'result': 'VALID_EPISODE',
+                                     'cleanup': 'CLEAN', 'cluster': 'odys-local', 'run_dir': os.path.join(store, 'runs', e)}
+                                    for i, e in enumerate(eps)]}, fh)
+        return store, rec, eps, os.path.join(tempfile.mkdtemp(), 'campaign', 'evidence')
+
+    def test_appending_an_episode_again_from_the_same_sealed_input_changes_nothing(self):
+        store, rec, eps, out = self.campaign()
+        self.assertEqual(ep.build(store, out, [rec], episodes=[eps[0]], append=True), 0)
+        idx = os.path.join(out, 'brain', 'BRAIN-INDEX.json')
+        with open(idx, 'rb') as fh:
+            before = fh.read()
+        self.assertEqual(ep.build(store, out, [rec], episodes=[eps[0]], append=True), 0, 'a retried post-seal: verified, a no-op')
+        with open(idx, 'rb') as fh:
+            self.assertEqual(fh.read(), before)
+        with open(os.path.join(out, 'brain', eps[0] + '.brainview.json'), 'ab') as fh:
+            fh.write(b' ')
+        with self.assertRaisesRegex(SystemExit, 'already holds %s from another sealed input' % eps[0]):
+            ep.build(store, out, [rec], episodes=[eps[0]], append=True)
+
+    def test_a_view_left_by_an_interrupted_append_is_replaced(self):
+        store, rec, eps, out = self.campaign()
+        os.makedirs(os.path.join(out, 'brain'))
+        for e in eps:                                     # cut off after the view, before the index: first and later episode
+            with open(os.path.join(out, 'brain', e + '.brainview.json'), 'wb') as fh:
+                fh.write(b'partial')
+            self.assertEqual(ep.build(store, out, [rec], episodes=[e], append=True), 0, e)
+        with open(os.path.join(out, 'brain', 'BRAIN-INDEX.json')) as fh:
+            self.assertEqual([x['episode_id'] for x in json.load(fh)['episodes']], eps)
+        self.assertEqual(ep.verify(out), 0)
+        with open(os.path.join(out, 'brain', 'stray.json'), 'w') as fh:
+            fh.write('{}')
+        os.remove(os.path.join(out, 'brain', 'BRAIN-INDEX.json'))
+        with self.assertRaisesRegex(SystemExit, 'not an evidence pack'):
+            ep.build(store, out, [rec], episodes=[eps[0]], append=True)
+
 if __name__ == '__main__':
     unittest.main()

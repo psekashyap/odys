@@ -1,15 +1,16 @@
 """The one remediation policy (odys.remediation-policy.v1): a committed, user-editable, tiered JSON file.
 
 ops/factory/v2/policy/remediation-policy.json is read on every use (ODYS_REMEDIATION_POLICY names another file). It holds
-  mode           auto | observe: the one mode switch (ODYS_REMEDIATION_MODE overrides it for one run). observe decides and
-                 records and never executes;
-  approve_high   manual | auto: whether HIGH actions wait for an approval bound to their decision hash (approvals.py), or are
-                 auto-approved and recorded as "auto-approved by campaign configuration" (--approve-high auto / ODYS_APPROVE_HIGH);
+  mode           auto | observe: the one mode switch, auto by default (ODYS_REMEDIATION_MODE, which `odys run --mode` sets for
+                 one run, overrides it). auto: LOW actions execute and HIGH actions wait for an approval bound to their decision
+                 hash (approvals.py); observe decides and records and never executes;
   global         max_actions_per_episode (the one-action cap), min_effect_observed_s, decision_ttl_s, clock_skew_s,
                  executor_timeout_s, cooldown_s (any target), dedup_window_s, token_bucket, blast_radius {window_s,
                  max_services, max_pods};
   actions        per action: tier LOW | HIGH, ttl_s, cooldown_s (per target), optional dedup_window_s, token_bucket,
                  blast_radius {max_pods}, required_evidence, and bounds where the action takes parameters.
+HIGH actions are auto-approved only by the explicit campaign flag `odys run --approve-high auto` (approve_high_source): the
+policy file has no approve_high field (a policy that carries one is refused) and no environment variable turns it on.
 Floors (enforced on load, an edit cannot weaken them): rollback, terminate_db_connections and load_shed are HIGH; every limit
 is bounded by the ported safety values (GLOBAL_LIMITS, ACTION_LIMITS): the policy may tighten a limit, never loosen it. A cap,
 a token budget, a TTL, a timeout, a blast radius or a scale/load-shed bound may only be lowered (max_actions_per_episode stays
@@ -105,12 +106,13 @@ def validate(doc):
     if not isinstance(doc, dict) or doc.get('schema') != SCHEMA:
         return ['the policy schema must be %s' % SCHEMA]
     p = []
-    allowed = {'schema', 'description', 'mode', 'approve_high', 'global', 'actions'}
-    p += ['unknown key %r' % k for k in sorted(set(doc) - allowed)]
+    allowed = {'schema', 'description', 'mode', 'global', 'actions'}
+    if 'approve_high' in doc:
+        p.append('approve_high is not a policy setting: HIGH actions wait for an approval (odys approve <hash>), and only the '
+                 'explicit campaign flag `odys run --approve-high auto` auto-approves them; remove the field')
+    p += ['unknown key %r' % k for k in sorted(set(doc) - allowed - {'approve_high'})]
     if doc.get('mode') not in local_env.REMEDIATION_MODES:
         p.append('mode must be one of %s' % list(local_env.REMEDIATION_MODES))
-    if doc.get('approve_high') not in APPROVE_HIGH:
-        p.append('approve_high must be one of %s' % list(APPROVE_HIGH))
     g = doc.get('global')
     if not isinstance(g, dict):
         return p + ['global must be an object']
@@ -188,23 +190,24 @@ def mode(doc, env=None):
     return m
 
 
-# Where an approve_high setting came from: recorded in every auto-approval (approvals.AUTO_SOURCES).
-SOURCE_FLAG, SOURCE_ENV, SOURCE_POLICY = '--approve-high flag', '%s env' % local_env.APPROVE_HIGH_ENV, 'policy file'
+# Where an approve_high setting came from: recorded in every auto-approval (approvals.AUTO_SOURCES). The explicit flag is the
+# only source of auto; without it HIGH actions wait for an approval (SOURCE_DEFAULT).
+SOURCE_FLAG, SOURCE_DEFAULT = '--approve-high flag', 'default'
 
 
-def approve_high_source(doc, option=None, env=None):
-    """(auto | manual, its source): the --approve-high option ('--approve-high flag'), else ODYS_APPROVE_HIGH
-    ('ODYS_APPROVE_HIGH env'), else the policy's approve_high ('policy file')."""
-    env = os.environ if env is None else env
-    v, src = (option, SOURCE_FLAG) if option else (env[local_env.APPROVE_HIGH_ENV], SOURCE_ENV) \
-        if env.get(local_env.APPROVE_HIGH_ENV) else (doc['approve_high'], SOURCE_POLICY)
-    if v not in APPROVE_HIGH:
-        raise PolicyRefused('approve-high %r (%s) is not one of %s' % (v, src, list(APPROVE_HIGH)))
-    return v, src
+def approve_high_source(doc=None, option=None, env=None):
+    """(auto | manual, its source): the explicit --approve-high option ('--approve-high flag'), else manual ('default'). The
+    policy file and the environment are not sources: `doc` and `env` are accepted and never read, so an
+    ODYS_APPROVE_HIGH in the caller's shell or an approve_high in a policy file changes nothing."""
+    if option is None:
+        return 'manual', SOURCE_DEFAULT
+    if option not in APPROVE_HIGH:
+        raise PolicyRefused('approve-high %r (%s) is not one of %s' % (option, SOURCE_FLAG, list(APPROVE_HIGH)))
+    return option, SOURCE_FLAG
 
 
-def approve_high(doc, option=None, env=None):
-    """auto | manual: the --approve-high option, else ODYS_APPROVE_HIGH, else the policy's approve_high."""
+def approve_high(doc=None, option=None, env=None):
+    """auto | manual: the explicit --approve-high option, else manual."""
     return approve_high_source(doc, option, env)[0]
 
 

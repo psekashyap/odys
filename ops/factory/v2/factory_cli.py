@@ -52,8 +52,9 @@ ALL = planner.OFFERED
 COMPOUND_PREFERENCE = planner.OFFERED_COMPOUNDS
 # Prometheus of the cluster with index i (`odys up --clusters N`) is port-forwarded to PROM_PORT_BASE + i
 PROM_PORT_BASE = 19092
-# --mode / --approve-high are passed to the remediation side (W4) through these variables; nothing here reads them
-MODE_ENV, APPROVE_HIGH_ENV = 'ODYS_REMEDIATION_MODE', 'ODYS_APPROVE_HIGH'
+# --mode is passed to the remediation side through this variable; nothing here reads it. --approve-high is never put in the
+# environment (only the explicit argument counts): it is recorded in RESULT.json
+MODE_ENV = 'ODYS_REMEDIATION_MODE'
 # C2: the kubectl and the Go module cache of the Factory host, configurable (--kubectl, --modcache) and verified (tool_paths)
 KUBECTL_DEFAULT = '/usr/local/bin/kubectl'
 MODCACHE_DEFAULT = '~/factory-work/gomod-build'
@@ -1023,9 +1024,11 @@ def main(argv=None):
     r.add_argument('--plan-only', action='store_true', help='stop at the verified plan (nothing is started)')
     r.add_argument('--accept-balloon-risk', action='store_true',
                    help='accept that a hypervisor balloon excursion may make the guard abort the episode (safe stop)')
-    r.add_argument('--mode', choices=('auto', 'observe'), default='observe',
-                   help='remediation mode, passed to the remediation side as $%s (default observe)' % MODE_ENV)
-    r.add_argument('--approve-high', choices=('auto',), help='passed to the remediation side as $%s' % APPROVE_HIGH_ENV)
+    r.add_argument('--mode', choices=('auto', 'observe'), default='auto',
+                   help='remediation mode, passed to the remediation side as $%s (default auto: LOW actions execute, HIGH '
+                        'actions wait for an approval)' % MODE_ENV)
+    r.add_argument('--approve-high', choices=('auto',), help='auto-approve HIGH actions: recorded in RESULT.json; the campaign '
+                                                              'hands it on by argument, never through the environment')
     for p_ in [r]:
         p_.add_argument('--profile', choices=sorted(planner.RUN_PROFILES), default=planner.DEFAULT_RUN_PROFILE,
                         help='world size and density (default %s)' % planner.DEFAULT_RUN_PROFILE)
@@ -1054,10 +1057,6 @@ def main(argv=None):
             say('REFUSED: %s' % why)
             return 3
         os.environ[MODE_ENV] = a.mode
-        if a.approve_high:
-            os.environ[APPROVE_HIGH_ENV] = a.approve_high
-        else:
-            os.environ.pop(APPROVE_HIGH_ENV, None)
     try:
         ensure_docker(['factory'] + argv)
         paths = {k: v for k, v in (('kubectl', a.kubectl), ('modcache', a.modcache)) if v}   # verified by the context (tool_paths)
@@ -1113,6 +1112,7 @@ def main(argv=None):
                 raise FactoryRefused('--max-attempts must be 1..3')
             fam = planner.compound_key(a.family) or a.family.upper()
             res = run_family(lab, fam, a.max_attempts, a.accept_balloon_risk, root, plan_only=a.plan_only)
+        res = dict(res, mode=a.mode, approve_high=a.approve_high)
         common.write_once(os.path.join(root, 'RESULT.json'), res, mode=0o444)
         say('record: %s' % os.path.join(root, 'RESULT.json'))
         last = (res.get('attempts') or [{}])[-1]

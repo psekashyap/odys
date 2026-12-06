@@ -10,7 +10,7 @@ one directory per decision hash, written once per round (O_EXCL, 0444; never rew
   <hash>/DECISION-0001.json  odys.remediation-approval.v1: APPROVED or DENIED, by whom (approver_kind local_user = the OS user
                              who ran `governance.py approve|deny` (`./odys approve|deny`), recorded under that user's name;
                              campaign_configuration = approve_high auto, approver 'campaign configuration', with its `source`:
-                             --approve-high flag, ODYS_APPROVE_HIGH env or policy file), the request it answers (request_sha256)
+                             --approve-high flag, the one source), the request it answers (request_sha256)
                              and expires_at = min(decided_at + ttl_s, the request's expires_at): an approval never outlives
                              the request it answers. decided_at lies inside the request window [requested_at, expires_at).
   <hash>/USED-0001.json      written once (O_EXCL) by the Engine, under its lock, right before the approved action begins: the
@@ -43,7 +43,7 @@ VERDICTS = ('APPROVED', 'DENIED')
 KINDS = ('local_user', 'campaign_configuration')   # a person at this host (as themself), or approve_high auto
 CAMPAIGN = 'campaign configuration'
 CAMPAIGN_NOTE = 'auto-approved by campaign configuration'
-AUTO_SOURCES = (pol.SOURCE_FLAG, pol.SOURCE_ENV, pol.SOURCE_POLICY)   # where an approve_high auto came from
+AUTO_SOURCES = (pol.SOURCE_FLAG,)   # where an approve_high auto came from: only the explicit `odys run --approve-high auto`
 REASON_MAX = 500
 _ROUND_RE = re.compile(r'(REQUEST|DECISION|USED)-(\d{4})\.json')
 UNAVAILABLE = 'APPROVALS_UNAVAILABLE'

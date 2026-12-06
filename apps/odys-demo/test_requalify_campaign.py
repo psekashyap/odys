@@ -121,7 +121,7 @@ class Requalify(Fixture):
         held_file = os.path.join(self.d, 'HOLD')
         cases = {'wrong commit': dict(git=lambda r: ('e' * 40, False)), 'dirty tree': dict(git=lambda r: (SHA, True)),
                  'lock held': dict(held=lambda p: True), 'lock state unknown': dict(held=lambda p: None),
-                 'a running post-seal process': dict(busy=lambda: ['bash apps/odys-demo/post_episode.sh']),
+                 'a running post-seal process': dict(busy=lambda: ['python3 -I -B apps/odys-demo/odys_local.py run --all']),
                  'an unreadable process table': dict(busy=lambda: None),
                  'not a campaign record of this store': dict(campaign=other), 'bad reason': dict(reason='d2 fix'), 'bad sha': dict(sha='HEAD'),
                  'inside the store': dict(root=os.path.join(self.store, 'x')), 'inside recorded': dict(root=os.path.join(self.recorded, 'x')),

@@ -60,9 +60,9 @@ INDEX_SCHEMA = 'odys.post-seal.requalification-index.v1'
 REASON_RE = re.compile(r'^[A-Z0-9][A-Z0-9._-]{2,63}$')
 CAMPAIGN_ID_RE = re.compile(r'^[a-z0-9][a-z0-9._-]{0,94}$')     # ops/factory/v2/common.ID_RE
 SHA_RE = re.compile(r'^[0-9a-f]{64}$')
-BUSY = ('live_campaign.py', 'live_scenario.sh', 'post_episode.sh', 'cli.py factory')
+BUSY = ('live_campaign.py', 'live_scenario.sh', 'odys_local.py run', 'cli.py factory')   # odys_local.py run: a campaign and its post-seal steps
 POST_SEAL_NAMES = decision_eval.POST_SEAL_RECORDS     # the evaluator's records that tools/episode_science.py reads
-POST_SEAL_PARTS = ('evidence', 'run', 'episode-science')       # what post_episode.sh writes for one campaign
+POST_SEAL_PARTS = ('evidence', 'run', 'episode-science')       # what the post-seal of one recorded campaign wrote
 TERMINAL = ('CAMPAIGN_END', 'CAMPAIGN_STOP')
 
 

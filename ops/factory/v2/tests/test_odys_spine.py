@@ -415,16 +415,20 @@ class RunProfiles(Tmp):
         self.assertEqual((block['generator_sha'], block['arena_image_digest']), ('a' * 40, DIGEST))
 
     def test_the_factory_child_takes_the_profile_mode_and_approve_high(self):
-        argv = ['--local-home', self.d, 'run', '--family', 'F03', '--profile', 'large-sparse', '--mode', 'auto', '--approve-high', 'auto']
-        seen = {}
+        argv = ['--local-home', self.d, 'run', '--family', 'F03', '--profile', 'large-sparse', '--mode', 'observe', '--approve-high', 'auto']
+        seen = []
 
         def stop(*a, **kw):
-            seen.update(mode=os.environ.get(factory_cli.MODE_ENV), high=os.environ.get(factory_cli.APPROVE_HIGH_ENV))
+            seen.append((os.environ.get(factory_cli.MODE_ENV), os.environ.get('ODYS_APPROVE_HIGH')))
             raise factory_cli.FactoryRefused('stop here')
         with mock.patch.object(factory_cli, 'launch_children_problem', lambda: ''), mock.patch.object(factory_cli, 'ensure_docker', stop), \
-                mock.patch.dict(os.environ, {}, clear=False):
+                mock.patch.dict(os.environ, {'ODYS_APPROVE_HIGH': 'manual'}, clear=False):
             factory_cli.main(argv)
-        self.assertEqual(seen, {'mode': 'auto', 'high': 'auto'})
+            factory_cli.main(['--local-home', self.d, 'run', '--family', 'F03'])
+        self.assertEqual(seen, [('observe', 'manual'), ('auto', 'manual')],
+                         'the mode reaches the remediation side; --approve-high never goes into the environment, and the '
+                         "caller's ODYS_APPROVE_HIGH is neither changed nor read; the default mode is auto")
+        self.assertFalse(hasattr(factory_cli, 'APPROVE_HIGH_ENV'))
         for bad in (['--profile', 'huge'], ['--mode', 'remediate'], ['--approve-high', 'yes'], ['--authorize'], ['--i-state', 'x']):
             with self.subTest(bad), self.assertRaises(SystemExit) as cm, mock.patch('sys.stderr'):
                 factory_cli.main(['--local-home', self.d, 'run', '--family', 'F03'] + bad)
@@ -541,8 +545,8 @@ class Execute(Tmp):
     def test_the_defaults_and_plan_only(self):
         r = self.execute(['QW-1v2'], plan_only=True)
         argv = self.runs[0][0]
-        self.assertEqual(argv[argv.index('run'):], ['run', '--family', 'QW-1v2', '--mode', 'observe', '--plan-only'])
-        self.assertEqual((r['profile'], r['mode'], r['execution'], r['prepared']), ('small-sparse', 'observe', 'PLAN_ONLY', {}))
+        self.assertEqual(argv[argv.index('run'):], ['run', '--family', 'QW-1v2', '--mode', 'auto', '--plan-only'])
+        self.assertEqual((r['profile'], r['mode'], r['execution'], r['prepared']), ('small-sparse', 'auto', 'PLAN_ONLY', {}))
 
     def test_a_refused_scenario_does_not_stop_the_next_one(self):
         r = self.execute(list(SCENARIOS))
@@ -556,6 +560,236 @@ class Execute(Tmp):
                 self.execute(**kw)
             self.assertEqual(cm.exception.code, 64)
         self.assertEqual(self.runs, [])
+
+
+class MultiCluster(Tmp):
+    """`odys run --clusters N`: the episodes are spread over the clusters in waves, one episode per cluster at a time, each
+    cluster with its own writer lock, store and Prometheus port; every cluster is admitted again before every wave."""
+
+    def setUp(self):
+        super().setUp()
+        self.base = os.path.join(self.d, 'local')
+        self.slots = le.cluster_slots(self.base, 2)
+        for sl in self.slots:
+            os.makedirs(sl['home'], mode=0o700, exist_ok=True)
+        self.store = os.path.join(self.d, 'store')
+        self.runs, self.admitted = [], []
+
+    def runner(self, argv, env=None, cwd=None):
+        self.runs.append((argv, env))
+        return 0
+
+    def execute(self, scenarios, runner=None, **kw):
+        def admit(home, store, name, now, session_sha=None, **k):
+            self.admitted.append(name)
+            return '', {'content_sha256': 'x' * 64}, None
+        with mock.patch.object(le, '_launch_problem', admit):
+            return le.execute(self.slots[0]['home'], self.store, scenarios, tools=('/usr/bin/kubectl', '/tmp/gomod'),
+                              runner=runner or self.runner, now=1_800_000_000, prepare=lambda *a: {}, clusters=self.slots, **kw)
+
+    def test_episodes_are_spread_in_waves_and_never_two_on_one_cluster(self):
+        out = self.execute(['F01', 'F03', 'F05', 'F07', 'F09'])
+        got = [(a[a.index('--family') + 1], a[a.index('--local-name') + 1], a[a.index('--store') + 1], a[a.index('--prom-port') + 1],
+                e['KUBECONFIG']) for a, e in self.runs]
+        names = [sl['name'] for sl in self.slots]
+        stores = [le.cluster_store(self.store, n) for n in names]
+        kube = [os.path.join(sl['home'], 'kubeconfig') for sl in self.slots]
+        self.assertEqual(got, [('F01', names[0], stores[0], '19092', kube[0]), ('F03', names[1], stores[1], '19093', kube[1]),
+                               ('F05', names[0], stores[0], '19092', kube[0]), ('F07', names[1], stores[1], '19093', kube[1]),
+                               ('F09', names[0], stores[0], '19092', kube[0])])
+        self.assertEqual(self.admitted, names * 4, 'both clusters admitted before the campaign and again right before each wave')
+        self.assertEqual((out['clusters'], out['status']), (names, 'FAILED'), 'the doubles write no records: not a success')
+        rec = common.read_json(out['campaign'])
+        self.assertEqual([c['name'] for c in rec['clusters']], names)
+        self.assertEqual([e['cluster'] for e in rec['episodes']], [names[0], names[1], names[0], names[1], names[0]])
+
+    def test_the_writer_lock_of_every_cluster_is_held_throughout(self):
+        held = []
+
+        def runner(argv, env=None, cwd=None):
+            for sl in self.slots:
+                try:
+                    with le.Writer(sl['home']):
+                        held.append(False)
+                except le.LocalRefused:
+                    held.append(True)
+            return 0
+        self.execute(['F01', 'F03'], runner=runner)
+        self.assertEqual(held, [True] * 4)
+
+    def test_an_interruption_stops_the_wave_and_the_rest_is_recorded_not_launched(self):
+        def runner(argv, env=None, cwd=None):
+            raise le.ChildInterrupted(130)
+        out = self.execute(['F01', 'F03', 'F05'], runner=runner)
+        self.assertEqual((out['status'], out['not_launched']), ('INTERRUPTED', ['F03', 'F05']))
+        rec = common.read_json(out['campaign'])
+        self.assertEqual([e['outcome'] for e in rec['episodes']], ['INTERRUPTED', 'NOT_LAUNCHED', 'NOT_LAUNCHED'])
+
+    def test_the_production_launcher_starts_the_whole_wave_before_waiting(self):
+        events = []
+
+        class Child:
+            def __init__(self, argv):
+                self.argv = argv
+                events.append(('start', argv[0]))
+
+            def wait(self):
+                events.append(('wait', self.argv[0]))
+                return 0
+        with mock.patch.object(le.subprocess, 'Popen', lambda argv, env, cwd, stdout: Child(argv)):
+            self.assertEqual(le._launch_many([(['a'], {}, '/'), (['b'], {}, '/')]), [0, 0])
+        self.assertEqual(events, [('start', 'a'), ('start', 'b'), ('wait', 'a'), ('wait', 'b')])
+
+    def test_a_cluster_named_twice_is_refused(self):
+        with self.assertRaisesRegex(le.LocalRefused, 'named twice'):
+            le.execute(self.slots[0]['home'], self.store, ['F01'], clusters=[self.slots[0], self.slots[0]], runner=self.runner)
+        self.assertEqual(self.runs, [])
+
+    # ---- children with their own records
+    @staticmethod
+    def record(argv, result='VALID_EPISODE', cleanup='CLEAN'):
+        """The RESULT.json a Factory child leaves in the invocation directory it claimed."""
+        d = factory_cli.invocation_dir(argv[argv.index('--store') + 1], argv[argv.index('--invocation-dir') + 1])
+        fam = argv[argv.index('--family') + 1]
+        common.write_once(os.path.join(d, 'RESULT.json'), {'family': fam, 'attempts': [
+            {'attempt': 1, 'episode_id': 'ep-' + fam, 'result': result, 'cleanup': cleanup}]}, mode=0o444)
+
+    def children(self, plan):
+        """A runner whose child for scenario S does plan[S]: 'valid', 'residue' (VALID_EPISODE, cleanup FAILED_RESIDUE),
+        'interrupt' (ChildInterrupted), 'oserror' (could not start); default valid."""
+        def runner(argv, env=None, cwd=None):
+            fam = argv[argv.index('--family') + 1]
+            what = plan.get(fam, 'valid')
+            if what == 'interrupt':
+                raise le.ChildInterrupted(130)
+            if what == 'oserror':
+                raise OSError(24, 'Too many open files')
+            self.runs.append((argv, env))
+            self.record(argv, cleanup='FAILED_RESIDUE' if what == 'residue' else 'CLEAN')
+            return 0
+        return runner
+
+    def post_sealer(self, side=None):
+        calls = []
+
+        def ps(base, cstore, record, cid, ep, root, approve_high=None, mode=None):
+            calls.append((ep, mode, common.read_json(record)['status']))
+            if side:
+                side(ep)
+            return {'status': 'DONE'}
+        return ps, calls
+
+    def test_an_interrupted_wave_keeps_the_outcome_of_a_child_that_finished_with_its_own_record(self):
+        root = os.path.join(self.d, 'post-seal')
+        ps, calls = self.post_sealer()
+        out = self.execute(['F01', 'F03', 'F05'], runner=self.children({'F03': 'interrupt'}), post_seal_root=root, post_seal_fn=ps)
+        rec = common.read_json(out['campaign'])
+        self.assertEqual(out['status'], 'INTERRUPTED')
+        self.assertEqual([e['outcome'] for e in rec['episodes']], ['VALID', 'INTERRUPTED', 'NOT_LAUNCHED'])
+        self.assertEqual(rec['episodes'][0]['post_seal']['status'], 'NOT_RUN', 'no post-seal inside an interruption')
+        self.assertEqual(calls, [])
+        self.runs.clear()
+        again = self.execute(None, runner=self.children({}), resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps)
+        self.assertEqual([a[a.index('--family') + 1] for a, _ in self.runs], ['F03', 'F05'], 'the finished F01 is not launched again')
+        self.assertEqual(([c[0] for c in calls], again['status']), (['ep-F01', 'ep-F03', 'ep-F05'], 'COMPLETE'))
+
+    def test_every_wave_is_admitted_again_right_before_its_launch(self):
+        self.stop = False
+
+        def admit(home, store, name, now, session_sha=None, **k):
+            self.admitted.append(name)
+            return ('the STOP latch is set' if self.stop else ''), {'content_sha256': 'x' * 64}, None
+
+        def prepare(*a):
+            self.stop = True                             # set while the world images were being prepared
+            return {}
+        with mock.patch.object(le, '_launch_problem', admit):
+            out = le.execute(self.slots[0]['home'], self.store, ['F06', 'F01'], tools=('/usr/bin/kubectl', '/tmp/gomod'),
+                             runner=self.children({}), now=1_800_000_000, prepare=prepare, clusters=self.slots)
+        rec = common.read_json(out['campaign'])
+        self.assertEqual((out['status'], self.runs), ('REFUSED', []), 'nothing launches after the STOP')
+        self.assertIn('STOP', out['reason'])
+        self.assertEqual([e['outcome'] for e in rec['episodes']], ['NOT_LAUNCHED', 'NOT_LAUNCHED'])
+        self.assertEqual(out['not_launched'], ['F06', 'F01'])
+
+    def test_a_resumed_post_seal_is_followed_by_admission_before_the_first_wave(self):
+        root = os.path.join(self.d, 'post-seal')
+        ps, _ = self.post_sealer()
+        out = self.execute(['F01', 'F03', 'F05'], runner=self.children({'F03': 'interrupt'}), post_seal_root=root, post_seal_fn=ps)
+        self.stop = False
+
+        def admit(home, store, name, now, session_sha=None, **k):
+            return ('the STOP latch is set' if self.stop else ''), {'content_sha256': 'x' * 64}, None
+        ps2, calls = self.post_sealer(side=lambda ep: setattr(self, 'stop', True))
+        self.runs.clear()
+        with mock.patch.object(le, '_launch_problem', admit):
+            again = le.execute(self.slots[0]['home'], self.store, None, tools=('/usr/bin/kubectl', '/tmp/gomod'), runner=self.children({}),
+                               now=1_800_000_000, prepare=lambda *a: {}, clusters=self.slots, resume=out['campaign_id'],
+                               post_seal_root=root, post_seal_fn=ps2)
+        self.assertEqual(([c[0] for c in calls], self.runs, again['status']), (['ep-F01'], [], 'REFUSED'))
+
+    def test_an_unclean_cleanup_is_recorded_failed_before_the_post_seal_and_a_ctrl_c_there_keeps_it(self):
+        root = os.path.join(self.d, 'post-seal')
+        seen = []
+
+        def cut(base, cstore, record, cid, ep, root_, approve_high=None, mode=None):
+            seen.append(common.read_json(record)['status'])
+            raise KeyboardInterrupt
+        out = self.execute(['F01', 'F03', 'F05'], runner=self.children({'F03': 'residue'}), post_seal_root=root, post_seal_fn=cut)
+        rec = common.read_json(out['campaign'])
+        self.assertEqual(seen, ['FAILED'], 'the campaign was FAILED before any post-seal ran')
+        self.assertEqual((out['status'], rec['status']), ('FAILED', 'FAILED'), 'exit 3, not 130')
+        self.assertIn('F03', out['reason'])
+        self.assertEqual([e['outcome'] for e in rec['episodes']], ['VALID', 'FAILED', 'NOT_LAUNCHED'])
+        self.assertEqual(rec['episodes'][0]['post_seal']['status'], 'NOT_RUN')
+
+    def test_a_child_that_cannot_start_ends_the_campaign_failed_with_the_launched_ones_examined(self):
+        out = self.execute(['F01', 'F03', 'F05'], runner=self.children({'F03': 'oserror'}))
+        rec = common.read_json(out['campaign'])
+        self.assertEqual((out['status'], rec['status']), ('FAILED', 'FAILED'))
+        self.assertIn('OSError', rec['reason'])
+        self.assertEqual([e['outcome'] for e in rec['episodes']], ['VALID', 'NOT_LAUNCHED', 'NOT_LAUNCHED'])
+
+    def test_the_production_launcher_waits_for_the_started_children_when_one_cannot_start(self):
+        started = []
+
+        class Child:
+            def __init__(self, argv):
+                started.append(argv[0])
+
+            def wait(self):
+                return 0
+
+        def popen(argv, env, cwd, stdout):
+            if argv[0] == 'b':
+                raise OSError(24, 'Too many open files')
+            return Child(argv)
+        with mock.patch.object(le.subprocess, 'Popen', popen):
+            with self.assertRaises(le.WaveFailed) as e:
+                le._launch_many([(['a'], {}, '/'), (['b'], {}, '/'), (['c'], {}, '/')])
+        self.assertEqual((started, e.exception.rcs), (['a'], [0]))
+        self.assertIn('Too many open files', str(e.exception))
+
+    def test_a_ctrl_c_while_a_wave_is_built_leaves_nothing_running(self):
+        def prepare(*a):
+            raise KeyboardInterrupt
+        with mock.patch.object(le, '_launch_problem', lambda *a, **k: ('', {'content_sha256': 'x' * 64}, None)):
+            out = le.execute(self.slots[0]['home'], self.store, ['F01', 'F06'], tools=('/usr/bin/kubectl', '/tmp/gomod'),
+                             runner=self.children({}), now=1_800_000_000, prepare=prepare, clusters=self.slots)
+        rec = common.read_json(out['campaign'])
+        self.assertEqual((out['status'], self.runs), ('INTERRUPTED', []))
+        self.assertEqual([(e['outcome'], 'earlier' in e) for e in rec['episodes']], [('NOT_LAUNCHED', False)] * 2)
+
+    def test_any_other_error_still_finishes_the_record(self):
+        def prepare(*a):
+            raise RuntimeError('disk on fire')
+        with mock.patch.object(le, '_launch_problem', lambda *a, **k: ('', {'content_sha256': 'x' * 64}, None)):
+            out = le.execute(self.slots[0]['home'], self.store, ['F06', 'F01'], tools=('/usr/bin/kubectl', '/tmp/gomod'),
+                             runner=self.children({}), now=1_800_000_000, prepare=prepare, clusters=self.slots)
+        rec = common.read_json(out['campaign'])
+        self.assertEqual((out['status'], rec['status']), ('FAILED', 'FAILED'))
+        self.assertIn('RuntimeError: disk on fire', rec['reason'])
+        self.assertNotIn('RUNNING', [e['outcome'] for e in rec['episodes']])
 
 
 class RemovedOptions(Tmp):

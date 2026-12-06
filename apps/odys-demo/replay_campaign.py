@@ -1,10 +1,11 @@
 """Re-run the post-seal pipeline of ONE finished, sealed Factory campaign record with THIS checkout, into a NEW write-once
 directory, and (with --recorded) compare the result with the outputs recorded when the episode was first processed (stdlib).
 
-The steps are the middle of post_episode.sh, unchanged and in its order:
+The steps are the post-seal pipeline of `odys run` (local_env.post_seal_steps), the same two tools in the same order, over
+the whole recorded campaign at once:
   evidence pack -> pipeline.py run-seq (model scores, Brain sequence, governance, and the evaluator: one SCORECARD.json
                    per episode and the run's CAMPAIGN-SCORECARD.json)
-post_episode.sh is the tool of a live campaign and stays as it is. This tool differs from it in four ways:
+`odys run` adds each sealed episode to its campaign's outputs as it ends. This tool differs from it in four ways:
   - any CLEAN checkout may run it (no tracked change, no untracked file). The records it writes name THIS commit as their
     source; the recorded ones keep theirs;
   - the Factory writer lock is only read (/proc/locks), never taken;
@@ -91,7 +92,8 @@ def m5_gate_state(run_dir):
 
 
 def steps(store, campaign, out, py=None):
-    """[(name, argv)]: post_episode.sh's processing steps (test_replay_campaign.py holds the two together)."""
+    """[(name, argv)]: the post-seal steps of local_env.post_seal_steps over a whole campaign (test_replay_campaign.py holds the
+    two together)."""
     py = [py or sys.executable, '-I', '-B']
     ev, run = (os.path.join(out, x) for x in ('evidence', 'run'))
     return [('evidence-pack', py + ['apps/odys-demo/evidence_pack.py', 'build', '--store', store, '--campaign', campaign, '--out', ev]),
