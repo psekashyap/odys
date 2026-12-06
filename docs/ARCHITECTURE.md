@@ -19,11 +19,12 @@ dashed grey is blocked or planned.
 | Local environment | `factory/local_env.py`, `apps/odys-cli/odys_local.py` | Python | one to eight disposable, bounded kind clusters that ODYS owns (`odys up`), and the Factory episodes `odys run` starts on them; it reuses the lab's cluster-ownership code ([QUICKSTART.md](QUICKSTART.md)) |
 | Arena executor | `arena/` (`cmd/arena-gate`, `internal/worldgen`, `internal/episodeharness`, `internal/liveenv`, `internal/brainview`) | Go | world generation, deployment, traffic, fault actuators, telemetry capture, the Brain-safe projection, cleanup |
 | Launch path and live observer | `apps/odys-cli/odys_local.py`, `factory/local_env.py` (`execute`), `apps/odys-cli/live_observer.py` | Python | `odys run`: one Factory child per scenario, each launch checked first (STOP, hold files, session, caps, no heavy work on the host); optional live observation |
-| Post-seal pipeline | `apps/odys-cli/` (`evidence_pack.py`, `pipeline.py`, `post_episode.sh`, `episode_science_step.py`) | Python, bash | splits a sealed episode into the two planes, replays models, Brain and governance, runs the evaluators |
+| Post-seal pipeline | `apps/odys-cli/` (`evidence_pack.py`, `pipeline.py`, `episode_science_step.py`) | Python | splits a sealed episode into the two planes, runs models, Brain and governance on the Brain-safe plane, then the evaluator |
 | Model streams | `apps/odys-models/` | Python | features, bundle trust, runtime pins, parity gates and SHADOW scoring |
 | Brain | `apps/odys-brain/` | Python | detection, hypotheses, bounded investigation, sealed decisions and decision sequences |
-| Governance | `factory/governance.py`, `factory/connector/` | Python | verdicts on proposed actions; the connector's modes, budgets and audit chain |
-| Evaluator | `factory/brain_scorecard.py`, `decision_eval*.py`, `post_seal_leakage_v2.py`, `tools/episode_science.py`, `tools/dataset_provider.py`; `apps/odys-cli/live_eval.py` | Python | detection, diagnosis, action and recovery judged against the truth; leakage checks; episode science |
+| Governance | `factory/governance.py`, `factory/connector/` | Python | verdicts on proposed actions; the remediation policy, approvals, and the connector Engine, the only executor ([SAFETY.md](SAFETY.md#the-executor)) |
+| Evaluator | `factory/decision_eval.py`, `decision_eval_executed.py`, `post_seal_leakage.py`, `model_authority.py`, `tools/episode_science.py`, `tools/dataset_provider.py` | Python | detection, diagnosis, action and recovery judged against the truth; the post-seal leakage verdict; earned model authority; episode science |
+| Incident reports | `apps/odys-reports/` | Python | `odys report <EPISODE>`: a report per incident from the sealed Brain records and governance verdicts, as a template or with a grounded narrator ([QUICKSTART.md](QUICKSTART.md#odys-report)) |
 | Contracts | `contracts/` | Python, JSON Schema | record formats and seal rules shared by every producer and consumer |
 | Mission Control | `apps/odys-mission-control/` | Go, TypeScript | the Brain-safe and evaluator servers, record verification, the web interface |
 | Check | `tools/check/` | Python | the test runner and its profiles |
@@ -33,14 +34,16 @@ dashed grey is blocked or planned.
 The arena generates a world from a seed (`arena/internal/worldgen/generator.go`): services with synchronous calls and
 asynchronous queues, and their dependencies (PostgreSQL, Redis, Kafka, RabbitMQ, MinIO). The same seed gives the same
 world specification and the same bundle hash. Five size regimes are defined, from 15 to 25 services up to 120 to 200
-services (`regimes.go`). The Factory planner launches only the smallest regime, plus the next one for compounds of two
-independent faults (`factory/planner.py`); larger worlds are generated in tests but are not run in the lab.
+services (`regimes.go`). The planner generates worlds in the regime of `odys run --profile` (small_sparse by default;
+independent compounds also search small_dense), as [SCALE.md](SCALE.md) describes. No world larger than the small regimes
+has run on a real cluster, and those ran on earlier releases.
 
-The scenario catalog of the pinned release has 9 single faults and 5 compounds: pod crash, service latency,
-application error-rate regression, database lock contention, Redis latency, a bad deployment that passes readiness
-but returns errors, Kafka and RabbitMQ consumer slowdowns and object-storage latency, and compounds that chain one of
-these into a pod crash or run two of them on unrelated services. Twelve are supported on the pinned release. The
-[quick start](QUICKSTART.md#other-commands-that-work-without-a-lab) lists the catalog ids.
+The scenario catalog has 9 single faults and 5 compounds: pod crash, service latency, application error-rate
+regression, database lock contention, Redis latency, a bad deployment that passes readiness but returns errors, Kafka
+and RabbitMQ consumer slowdowns and object-storage latency, and compounds that chain one of these into a pod crash or
+run two of them on unrelated services. All 14 reach the Factory runner in tests; DC-1v2 is currently never eligible
+([known limitations](QUICKSTART.md#known-limitations)). The
+[quick start](QUICKSTART.md#commands-that-work-without-a-cluster) lists the catalog ids.
 
 ## Telemetry and the Brain-safe projection
 
@@ -54,7 +57,7 @@ flowchart TB
   subgraph CAP["Telemetry capture: four planes"]
     direction LR
     PR["Metrics<br/>Prometheus, 15 s step"]:::core
-    P5["Metrics, 5 s step<br/>opt-in Brain plane"]:::exp
+    P5["Metrics, 5 s step<br/>Brain plane, on<br/>by default"]:::core
     LG["Logs"]:::core
     TR["Traces<br/>OTLP trace sink"]:::core
     KS["Kubernetes status<br/>pods, deployments, events"]:::core
@@ -83,8 +86,8 @@ flowchart TB
 - **Capture.** The executor collects four planes from the world (`arena/internal/liveenv/collect.go`): Prometheus
   metrics on a 15-second step, runtime logs, traces received by an OTLP trace sink (`arena/internal/tracesink`), and a
   Kubernetes snapshot of pods, deployments and events. The services carry their own instrumentation
-  (`arena/internal/telemetry`). An opt-in second metrics plane samples every 5 seconds for the Brain
-  (`liveenv/dual_cadence.go`).
+  (`arena/internal/telemetry`). A second metrics plane samples every 5 seconds for the Brain
+  (`liveenv/dual_cadence.go`); every profile scrapes at 5 s and turns it on by default ([SCALE.md](SCALE.md#scrape-cadence)).
 - **Projection.** `arena/internal/brainview` builds the Brain-safe view as a constructive allowlist: only named,
   closed-vocabulary fields are copied, so a field that is not on the list cannot reach the view. Leakage tests plant
   hostile values in privileged fields and check that none appears (`brainview/leakage_test.go`,
@@ -179,7 +182,8 @@ flowchart LR
   Kubernetes status, topology, model-score lookups) within a budget of 5 rounds, 15 queries and 30 seconds, and stops
   early when one hypothesis is clearly ahead.
 - **Decision and explanation.** The outcome is `RECOMMEND`, `REFUSE`, `NO_ACTION_NEEDED` or `INSUFFICIENT_EVIDENCE`,
-  with at most one selected action from `restart`, `scale`, `rollback`, `load_shed` and `escalate`. Every trigger,
+  with at most one selected action from `restart`, `scale`, `rollback`, `load_shed`, `terminate_db_connections` and
+  `escalate`. Every trigger,
   hypothesis and explanation claim cites evidence items, and each item names its source by hash and a JSON pointer.
   Contract rules reject a decision whose citations do not resolve (`contracts/odys_contracts.py`, `decision_rules`).
 - **Seal and sequence.** The trace and the decision are sealed with a SHA-256 content hash, and the decision binds the
@@ -196,7 +200,11 @@ flowchart LR
 | Decision | `odys.decision.v2` | `apps/odys-brain` |
 | Decision sequence | `odys.decision.sequence.v1` | `apps/odys-brain` |
 | Governance verdict | `odys.governance.verdict.v1` | `factory/governance.py` |
-| Decision evaluation | `odys.decision.evaluation.v1` | the evaluators |
+| Decision evaluation | `odys.decision.evaluation.v1` | `factory/decision_eval.py` |
+| Sequence evaluation | `odys.decision-sequence-eval.5s.v1` | `factory/decision_eval.py` |
+| Episode and campaign scorecard | `odys.episode-scorecard.v1`, `odys.campaign-scorecard.v1` | `factory/decision_eval.py` |
+| Post-seal leakage verdict | `odys.post-seal-leakage.v2` | `factory/post_seal_leakage.py` ([EVALUATION.md](EVALUATION.md#leak-verdict-v2)) |
+| Incident report | `odys.incident-report.v1` | `apps/odys-reports/incident_report.py` |
 
 Seals are content hashes, not signatures: they detect accidental change and bind records to each other, but someone
 who can write the output directory can rewrite a record and its seal. Integrity against that rests on write-once
@@ -210,13 +218,16 @@ evaluator's session cookie is never sent to the Brain-safe server. The Brain-saf
 refuses evaluator credentials; the evaluator server requires a session token. Both verify every record against its
 schema, cross-field rules and seal before serving it, and list refused records with a reason. Every response carries
 one label from a closed set (`SYNTHETIC`, `REPLAY`, `SHADOW`, `LIVE_NOT_VERIFIED`, `UNAVAILABLE`, `NOT_IMPLEMENTED`);
-`LIVE` is not in the set. There are no write routes, and operator actions answer HTTP 501. See
+`LIVE` is not in the set. The only writes are approve and deny of a waiting HIGH action, which need the per-session
+token that `./odys ui up` prints, the server's own origin and a loopback connection ([SAFETY.md](SAFETY.md#governance-of-proposed-actions)). See
 [apps/odys-mission-control/README.md](../apps/odys-mission-control/README.md).
 
 ## What does not exist
 
-- Remediation by ODYS. The connector's bounded executor exists in code and is tested with a fake; it is never
-  constructed. The executor-side recovery handoff is refused in every Factory run.
-- An evaluated live result. The live lane and the live observer exist; no live observation is evaluated here.
+- A remediation executed by ODYS on a cluster. The connector Engine and its bounded executor exist and are tested with
+  fakes, but `odys run` governs after the seal with an executor that refuses, and the live path is reachable only by a
+  direct `governance.py govern` call that has never run against a real cluster ([SAFETY.md](SAFETY.md#the-executor)).
+- An evaluated live result. The live lane and the live observer exist; no tool evaluates live observation.
 - A learning loop. Episodes are graded for training eligibility; none is eligible, and no model is updated.
-- Lab worlds beyond the small regime, concurrent worlds, or a lab on any operating system other than Linux.
+- A run of the current tree on a real VM, a world larger than the small regimes on a real cluster, or a lab on any operating
+  system other than Linux.

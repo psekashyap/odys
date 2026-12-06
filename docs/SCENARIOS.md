@@ -34,7 +34,7 @@ offline tests, with the episode runner and the cluster replaced, each scenario r
 | F07 | Kafka consumer slowdown | `F-KAFKA-CONSUMER-SLOWDOWN` | Kafka | the provider image, pre-pulled | `IMPLEMENTED_NOT_TESTED` |
 | F08 | RabbitMQ consumer slowdown | `F-RABBIT-CONSUMER-SLOWDOWN` | RabbitMQ | the provider image, pre-pulled | `IMPLEMENTED_NOT_TESTED` |
 | F09 | object-storage latency | `F-MINIO-LATENCY` | MinIO | the provider image, pre-pulled | `IMPLEMENTED_NOT_TESTED` |
-| DC-1v2 | latency, then pod crash | F02 then F01 | - | the pre-injection gate | `IMPLEMENTED_NOT_TESTED` |
+| DC-1v2 | latency, then pod crash | F02 then F01 | - | the pre-injection gate | `BLOCKED_BY_DEPENDENCY` (below) |
 | DC-2v2 | error rate, then pod crash | F03 then F01 | - | - | `IMPLEMENTED_NOT_TESTED` |
 | IC-1 | error rate and bad deployment, unrelated services | F03 and F06 | the faulty image | built, loaded and verified automatically | `IMPLEMENTED_NOT_TESTED` |
 | IC-2v2 | error rate and pod crash, unrelated services | F03 and F01 | - | - | `IMPLEMENTED_NOT_TESTED` |
@@ -45,9 +45,13 @@ offline tests, with the episode runner and the cluster replaced, each scenario r
   sealed, until a measured value exists for this build on this cluster (`factory/rules/f02_screen.py`).
   `factory_episode.run` records each F02 episode's measured amplification (`f02_screen.record_episode`: the guard's peak
   internal request rate during the fault over B), so A = max(6.43, measured); a lower measurement never lowers A.
+- **DC-1v2 is currently never eligible.** No generated member pair passes the selection floors of its pre-injection
+  gate, so the planner finds no world and `odys run DC-1v2` refuses. This comes from offline planning (2,176 small-sparse
+  candidates judged, none eligible), not from a run.
 - **The faulty image (F06, IC-1).** Built offline from `arena/Dockerfile.bad-deploy`, loaded on every node and
   verified against this build, its runtime image, the cluster's nodes and its kube-system UID before the episode
-  (`factory/world_images.py`, `f06_image_verify.py`).
+  (`factory/world_images.py`, `f06_image_verify.py`). `odys run --plan` skips that preparation, so it refuses F06 and
+  IC-1 until an executed run has built the image ([known limitations](QUICKSTART.md#known-limitations)).
 - **The provider images (Kafka, RabbitMQ, MinIO, PostgreSQL, Redis)** are pulled and loaded on the nodes by `./odys up`.
 - **No opt-in.** The arena executor (`arena/cmd/arena-gate/factoryrun.go`) reads no provider opt-in and no F04 approval
   variable: the PostgreSQL lock and provider actuators run under the same caps, STOP and cleanup as every other.
@@ -56,8 +60,8 @@ What exists for every scenario in the source, without having been run here: the 
 (`arena/internal/fault/actuator/`), world generation from a seed (`arena/internal/worldgen`), fault removal and
 cleanup by the executor, telemetry capture, evidence sealing and the evaluators. The seed of an episode is derived
 from the cluster identity and the scenario, so a new cluster generates different worlds than the lab did
-([QUICKSTART.md](QUICKSTART.md#seeds)). IC-1 and IC-2v2 draw their candidates from the larger `small-dense` regime, which needs
-about 14 CPUs and 23 GiB.
+([QUICKSTART.md](QUICKSTART.md#seeds)). IC-1 and IC-2v2 also draw candidates from the larger `small-dense` regime, which needs
+about 8 CPUs and 13.2 GiB ([SCALE.md](SCALE.md)).
 
 The one recorded 14-scenario campaign, on an earlier private release, launched 9 and completed 8 as valid experiments
 ([EVALUATION.md](EVALUATION.md#private-records)). So 14 of 14 has not been completed on any configuration.
@@ -75,8 +79,11 @@ Seven things are kept apart here, because they are often counted together:
 6. **Execution** of the action against the cluster.
 7. **Verified recovery** attributed to that action.
 
-Steps 1 to 5 are implemented. Step 6 is off on every product path, and no execution or recovery evidence exists for
-any scenario: the tests of the executors use stand-ins. So the result is:
+Steps 1 to 5 are implemented. Step 6 does not happen from `odys run` today: it governs each episode after the seal
+and hands allowed actions to an executor that refuses. The connector Engine can execute only through a direct
+`governance.py govern` call on live data, which has never run against a real cluster
+([SAFETY.md](SAFETY.md#the-executor)). No execution or recovery evidence exists for any scenario; the tests of the
+executor use stand-ins. So the result is:
 
 | Class | Count | Scenarios |
 |---|---|---|
@@ -88,12 +95,12 @@ any scenario: the tests of the executors use stand-ins. So the result is:
 | Id | Brain's selected action | Executor catalogue | Governance | Execution | Evidence | Blockers |
 |---|---|---|---|---|---|---|
 | F01 | escalate (page): the workload controller already replaces crashed pods | observe platform self-healing | no approval needed; nothing to execute | none defined | none | none: no application action is intended |
-| F02 | restart the workload | restart workload | rules only; no human approval | implemented in the executor, off; observe-only in the current action catalogue | stand-ins only | execution not authorized; restarting replaces the faulted pod, which removes the fault rather than repairing it |
+| F02 | restart the workload | restart workload | LOW: rules only, no approval | the Engine's `rollout restart`; not executed by `odys run` today | stand-ins only | no execution path from `odys run`; restarting replaces the faulted pod, which removes the fault rather than repairing it |
 | F03 | restart the workload | restart workload | rules only | as F02 | stand-ins only | as F02 |
 | F04 | escalate: no application action restores a datastore | none | - | not implemented | none | no action defined |
 | F05 | escalate | none | - | not implemented | none | no action defined |
-| F06 | roll back to the previous revision | rollout undo | **human approval required**; the default configuration has no approver, so the verdict is `REFUSED` | implemented in both executors, off; never executed through the Brain handoff | stand-ins only | execution not authorized; approval is a file, not a signature |
-| F07 | scale consumers by one | restart workload | rules and capacity headroom | scale exists only in the connector; not in the executor's catalogue | stand-ins only | the Brain's action and the executor's catalogue disagree; execution not authorized |
+| F06 | roll back to the previous revision | rollout undo | HIGH: needs rollout evidence and an approval (`odys approve`, Mission Control, or `--approve-high auto`) | the Engine's `rollout undo`; not executed by `odys run` today | stand-ins only | no execution path from `odys run`; an approval is a file, not a signature |
+| F07 | scale consumers by one | restart workload | LOW: rules and the scale bounds (1 to 5 replicas, at most 2 per step) | the Engine's `scale`; not executed by `odys run` today | stand-ins only | the Brain's action and the family catalogue disagree; no execution path from `odys run` |
 | F08 | scale consumers by one | restart workload | as F07 | as F07 | stand-ins only | as F07 |
 | F09 | escalate | none | - | not implemented | none | no action defined |
 | DC-1v2 | one action, for the fault its leading hypothesis names (restart or escalate) | restart, then self-healing | per action | per action | none | one action per decision and one per episode; which fault leads is not determined |
@@ -103,46 +110,36 @@ any scenario: the tests of the executors use stand-ins. So the result is:
 | QW-1v2 | scale or escalate | restart, then self-healing | per action | per action | none | as DC-1v2, and F07's |
 
 Sources: the Brain's action table (`apps/odys-brain/odys_brain/decide.py`), the family table
-(`factory/families.py`), governance (`factory/governance.py`, `connector/policy.py`) and the executors
-(`factory/connector/executor.py`).
+(`factory/families.py`), governance (`factory/governance.py`, `connector/policy.py`,
+`factory/policy/remediation-policy.json`) and the executor (`factory/connector/executor.py`).
 
 ### Permissions an execution would need
 
 Restart and rollback patch a Deployment (`get`, `patch` on `deployments`; rollback also lists ReplicaSets); scale
-updates `deployments/scale`. The connector can generate namespaced RBAC for exactly these, but no such role is
-applied anywhere, and an executor would run with whatever the operator's context allows.
+updates `deployments/scale`; `terminate_db_connections` needs `pods/exec` on the PostgreSQL pod. `odys run` grants the
+executor's service account exactly the policy's actions in each world namespace, and `pods/exec` on exactly the one
+running PostgreSQL pod, while the episode runs, and removes and verifies the grant at teardown
+([SAFETY.md](SAFETY.md#the-executor)).
 
-### Where "off" is enforced
+### What stands between a decision and execution
 
-There is no single switch. Automatic remediation is off because each of these defaults holds, and each is tested:
+Each of these holds today, and each is tested:
 
-| Layer | Default | Code |
+| Layer | Behaviour | Code |
 |---|---|---|
-| Brain | decides in OBSERVE or SHADOW only | `apps/odys-brain/odys_brain/decide.py` |
-| Governance | submits only in OBSERVE or SHADOW, through `NoExecutor`, which refuses and counts; an automatic-recovery configuration is refused | `factory/governance.py` |
-| Connector | a missing or invalid configuration means OBSERVE; the executor is built only under an operator-owned configuration that enables it | `factory/connector/engine.py` |
-| Factory | a Factory episode is prepared with remediation `false` | `factory/family_inputs.py`, `arena_episode.py` |
-| Executor | the arena executor has no remediation controller and no Brain handoff path | `arena/cmd/arena-gate/factoryrun.go` |
-| Local profile | OBSERVE, remediation off, no option to change it | `factory/local_env.py` |
+| Brain | decides in OBSERVE or SHADOW only; it never asks for execution | `apps/odys-brain/odys_brain/decide.py` |
+| Governance | every rule must pass; HIGH actions need an approval; without a connector binding, allowed actions go to `NoExecutor`, which refuses and counts | `factory/governance.py` |
+| `odys run` | governs after the seal, with no connector binding | `apps/odys-cli/pipeline.py` |
+| Connector Engine | executes only for a live decision whose `LIVE_AUTHORITY` passes, after its own re-checks, once, with no retry | `factory/connector/engine.py` |
+| Factory | every episode is prepared with `ARENA_FACTORY_AUTO_REMEDIATION` set to `false` | `factory/family_inputs.py`, `arena_episode.py` |
+| Arena executor | has no remediation controller and no Brain handoff path | `arena/cmd/arena-gate/factoryrun.go` |
 
-The one executing path is the connector executor, behind governance and the remediation mode of `odys run`
-(`--mode`, `--approve-high`; `factory/governance.py`).
-
-### A single control
-
-Today "off" is a conjunction of defaults in five layers and two languages. One fail-closed control for every
-scenario, bad deployments included, would be a single record that every executor reads before acting and treats as
-"off" when it is absent, unreadable, expired or not bound to the cluster at hand. The Python connector could read
-such a record with an ordinary change; the arena executor no longer has a controller of its own. Until then, the
-per-layer defaults above are the control.
+`odys run --mode` (default `auto`) and `--approve-high` set the remediation policy mode and the campaign's approval
+setting; they decide what governance allows, not whether the run executes.
 
 ### What remains open
 
-Live application remediation has a governed path in code: one governed decision on LIVE data goes once to the
-operator's own connector Engine, which re-checks everything before its bounded executor may act, and the executed
-action is measured and evaluated afterwards (`odys govern outcome`). It is proven offline against stand-ins only and is
-closed: it stays off until the executor's applied permissions are verified on a cluster, an action is proven in a
-supervised test on a disposable world, and the operator separately authorizes it
-([SAFETY.md](SAFETY.md#why-actions-are-not-executed)). `odys rbac` prepares and verifies the executor's
-least-privilege permissions on the ODYS-owned local cluster and leaves the executor off. Running an action there would
-first need a scenario that has run locally.
+The live path is implemented: one governed decision on live data goes once to the connector Engine, which re-checks
+everything before its bounded executor may act, and the executed action can be measured and evaluated afterwards
+(`odys govern outcome`). It has been tested offline against stand-ins only. No `odys` command submits a live decision,
+and the path has not run against a real cluster. Running an action there would first need a scenario that has run locally.
