@@ -298,6 +298,27 @@ class Records(Base):
             with self.assertRaises(de.Refused):
                 ma.load_policy(p)
 
+    def test_the_committed_default_names_every_brain_consumed_stream_at_advise(self):
+        """apps/odys-models/MODEL-AUTHORITY.json: one version per stream the Brain consumes (M1, M3, M4), all ADVISE, and each
+        version is a model of the pinned bundle. With the bundle's inventory at hand (ODYS_TEST_INVENTORY, or the model root),
+        bound by its sha256 to model-artifacts.json, the versions are exactly its candidate names."""
+        doc = common.read_json(ma.DEFAULT_PATH)
+        self.assertEqual(sorted(e['stream'] for e in doc['streams']), sorted(de.oc.FUSED_STREAMS))
+        self.assertEqual({e['level'] for e in doc['streams']}, {'ADVISE'})
+        pins = common.read_json(os.path.join(de.gv.REPO, 'apps', 'odys-models', 'model-artifacts.json'))['files']
+        for e in doc['streams']:
+            self.assertTrue(e['model_version'].startswith(e['stream'] + '-'), e)
+            self.assertTrue(any('/%s/' % e['model_version'] in p or '/%s.' % e['model_version'] in p or
+                                e['model_version'] in os.path.basename(os.path.dirname(p)) for p in pins), e)
+        inv = os.environ.get('ODYS_TEST_INVENTORY') or os.path.join(os.path.expanduser('~/.odys/models'), 'research',
+                                                                     'manifests', 'SIX-STREAM-INVENTORY.json')
+        if not os.path.isfile(inv):
+            self.skipTest('the bundle inventory is not installed here: versions checked against model-artifacts.json only')
+        self.assertEqual(common.sha256_file(inv), pins['research/manifests/SIX-STREAM-INVENTORY.json'])
+        specs = ma.load_inventory(inv)
+        self.assertEqual({e['stream']: e['model_version'] for e in doc['streams']},
+                         {s: specs[s].candidate_name for s in de.oc.FUSED_STREAMS})
+
     def test_default_writes_every_current_stream_at_advise(self):
         out = os.path.join(self.d, 'MODEL-AUTHORITY.json')
         ma.write_default(inventory(self.d), out)
