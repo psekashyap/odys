@@ -6,13 +6,17 @@ version never trained on, one step per evaluation, every change with its evidenc
 All ids here are FAKE. The Day 9-style training groups are repeated hex digits shaped like the group key of the Day 9
 world-group split (world_bundle_sha256); the real ones are not in this repository.
 """
+import fcntl
 import hashlib
 import json
 import math
 import os
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
@@ -488,6 +492,146 @@ class Records(Base):
         doc = common.read_json(out)
         self.assertEqual([(e['stream'], e['model_version'], e['level']) for e in doc['streams']],
                          [('M1', V['M1'], 'ADVISE'), ('M3', V['M3'], 'ADVISE'), ('M4', V['M4'], 'ADVISE')])
+
+
+
+
+class EvaluatorLock(Base):
+    """One evaluation at a time: the whole evaluation runs under an exclusive flock on <work root>/MODEL-AUTHORITY.lock (the
+    Brain's pin reads under it shared), so concurrent evaluations serialize and never interleave their appends."""
+
+    def prepare(self):
+        inv = inventory(self.d, M1=DAY9_STYLE)
+        authority_file(self.root, M1=(V['M1'], 'ADVISE'))
+        campaign(self.root, 'c1', n=35)
+        return inv
+
+    def start(self, inv):
+        return subprocess.Popen([sys.executable, '-I', '-B', os.path.join(HERE, '..', 'model_authority.py'), 'evaluate',
+                                 '--work-root', self.root, '--inventory', inv], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True)
+
+    def hold(self):
+        fh = open(os.path.join(self.root, ma.LOCK_NAME), 'a')
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        return fh
+
+    def test_an_evaluation_waits_while_the_lock_is_held(self):
+        inv = self.prepare()
+        snap = lambda: [common.sha256_file(os.path.join(self.root, n)) for n in (ma.RUNTIME_NAME, ma.CHANGES_NAME)]  # noqa: E731
+        before = snap()
+        fh = self.hold()
+        p = self.start(inv)
+        try:
+            time.sleep(1.5)
+            self.assertIsNone(p.poll(), 'the evaluation waits for the lock')
+            self.assertEqual(snap(), before, 'nothing is written while another holds the lock')
+        finally:
+            fh.close()
+        out, err = p.communicate(timeout=120)
+        self.assertEqual(p.returncode, 0, out + err)
+        self.assertNotEqual(snap(), before)
+        ma.verified_state(self.root)
+
+    def test_two_concurrent_evaluations_leave_a_consistent_chained_state(self):
+        inv = self.prepare()
+        seed = common.sha256_file(os.path.join(self.root, ma.RUNTIME_NAME))
+        procs = [self.start(inv), self.start(inv)]
+        for p in procs:
+            out, err = p.communicate(timeout=120)
+            self.assertEqual(p.returncode, 0, out + err)
+        levels, sha, hist = ma.verified_state(self.root)
+        new = hist[1:]
+        self.assertEqual(len(new), 6, 'three streams per evaluation, two evaluations')
+        first, second = new[:3], new[3:]
+        self.assertEqual({e['authority_before_sha256'] for e in first}, {seed})
+        self.assertEqual(len({e['authority_after_sha256'] for e in first}), 1)
+        self.assertEqual({e['authority_before_sha256'] for e in second}, {first[0]['authority_after_sha256']},
+                         'the second evaluation read the first one\'s result')
+        self.assertEqual(second[0]['authority_after_sha256'], sha)
+        self.assertEqual([e['reason'] for e in new if e['stream'] == 'M1'], ['PROMOTED', 'HOLD_NO_NEW_EVIDENCE'],
+                         'the second evaluation never promotes again on the same evidence')
+
+    def test_a_lock_held_past_the_bounded_wait_is_refused_and_nothing_is_written(self):
+        inv = self.prepare()
+        before = common.sha256_file(os.path.join(self.root, ma.CHANGES_NAME))
+        fh = self.hold()
+        try:
+            with mock.patch.object(ma, 'LOCK_WAIT_S', 0.3), self.assertRaises(de.Refused) as x:
+                self.evaluate(inv)
+        finally:
+            fh.close()
+        self.assertEqual(x.exception.code, 'AUTHORITY_LOCKED')
+        self.assertEqual(common.sha256_file(os.path.join(self.root, ma.CHANGES_NAME)), before)
+
+
+def _brain_authority():
+    sys.path.insert(0, os.path.join(de.gv.REPO, 'apps', 'odys-brain'))
+    try:
+        from odys_brain import authority, common as brain_common
+    finally:
+        sys.path.pop(0)
+    return authority, brain_common.Refused
+
+
+class PinParity(unittest.TestCase):
+    """The Brain's pin (odys_brain/authority.pin_source) and the evaluator's verified_state accept and refuse exactly the
+    same work roots: every change-log line parsed, stamped and naming a hex authority_after_sha256, the last line complete,
+    the levels file the last entry's."""
+
+    LEVELS = b'{"schema": "odys.model-authority.v1", "statement": "parity", "streams": []}\n'
+
+    @staticmethod
+    def entry(after, **kw):
+        return json.dumps(common.stamp(dict({'schema': ma.CHANGE_SCHEMA, 'stream': 'M1', 'authority_after_sha256': after}, **kw)),
+                          sort_keys=True) + '\n'
+
+    def roots(self, d):
+        """{name: (log text or None, levels bytes or None)}"""
+        good = hashlib.sha256(self.LEVELS).hexdigest()
+        e0, e1 = self.entry('1' * 64), self.entry(good)
+        unstamped = json.dumps({'schema': ma.CHANGE_SCHEMA, 'authority_after_sha256': good}) + '\n'
+        bad_hex = self.entry('NOT-HEX')
+        other = self.entry(good, schema='odys.other.v1')
+        return {'neither': (None, None), 'good': (e0 + e1, self.LEVELS), 'good-one-line': (e1, self.LEVELS),
+                'corrupt-middle': (e0 + '{"schema": "odys.model-auth\n' + e1, self.LEVELS),
+                'blank-middle': (e0 + '\n' + e1, self.LEVELS),
+                'unstamped-middle': (unstamped + e1, self.LEVELS), 'unstamped-last': (e0 + unstamped, self.LEVELS),
+                'bad-hex-middle': (bad_hex + e1, self.LEVELS), 'other-schema-middle': (other + e1, self.LEVELS),
+                'array-middle': ('[]\n' + e1, self.LEVELS),
+                'torn-last': (e0 + e1 + '{"schema": "odys.model-authority-change.v1", "auth', self.LEVELS),
+                'levels-mismatch': (e0 + e1, self.LEVELS + b' '), 'interrupted': (e1 + e0, self.LEVELS),
+                'empty-log': ('', self.LEVELS), 'empty-log-alone': ('', None), 'log-alone': (e1, None),
+                'levels-alone': (None, self.LEVELS)}
+
+    def test_the_brain_pin_and_verified_state_agree_on_every_log(self):
+        authority, Refused = _brain_authority()
+        with tempfile.TemporaryDirectory() as d:
+            seen = {}
+            for name, (log, levels) in self.roots(d).items():
+                root = os.path.join(d, name)
+                os.makedirs(root)
+                if log is not None:
+                    with open(os.path.join(root, ma.CHANGES_NAME), 'w') as fh:
+                        fh.write(log)
+                if levels is not None:
+                    with open(os.path.join(root, ma.RUNTIME_NAME), 'wb') as fh:
+                        fh.write(levels)
+                try:
+                    ev = ('ACCEPT', ma.verified_state(root)[1])
+                except de.Refused:
+                    ev = ('REFUSE', None)
+                try:
+                    br = ('ACCEPT', hashlib.sha256(authority.pin_source(root)[1]).hexdigest())
+                except Refused:
+                    br = ('REFUSE', None)
+                self.assertEqual(br, ev, name)
+                seen[name] = ev[0]
+            self.assertEqual({k for k, v in seen.items() if v == 'ACCEPT'}, {'neither', 'good', 'good-one-line'})
+
+    def test_the_pin_and_the_evaluator_lock_the_same_file(self):
+        authority, _ = _brain_authority()
+        self.assertEqual(authority.LOCK_NAME, ma.LOCK_NAME)
 
 
 if __name__ == '__main__':

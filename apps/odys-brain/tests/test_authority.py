@@ -6,10 +6,14 @@ import hashlib
 import json
 import os
 import re
+import fcntl
 import stat
 import sys
 import tempfile
+import threading
+import time
 import unittest
+from unittest import mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(TESTS)
@@ -89,7 +93,7 @@ class TestLoader(unittest.TestCase):
                         src += fh.read()
         for forbidden in ('SCORECARD', 'decision_eval', 'model_authority', 'ops/factory'):
             self.assertNotIn(forbidden, src, forbidden)
-        # the change log is read by pin() alone, for one field (authority_after_sha256), never by a decision
+        # the change log is read by pin() alone (every line verified, one field used: authority_after_sha256), never by a decision
         for root, _, files in os.walk(os.path.join(APP, 'odys_brain')):
             for f in files:
                 if f.endswith('.py') and f not in ('authority.py', 'guard.py'):
@@ -142,7 +146,7 @@ class TestLoader(unittest.TestCase):
         self.assertEqual(a.file_sha256, first)
         self.assertEqual(stat.S_IMODE(os.stat(pinned).st_mode), 0o444)
         evaluator_writes(root, doc(M1=('v1', 'ACT_LOW')))   # the evaluator promotes M1 mid-campaign
-        again = authority.pin(root, pinned)
+        again = authority.pin(root, pinned, expect_sha256=first)
         self.assertEqual((again.file_sha256, again.level('M1', 'v1')), (first, 'ADVISE'))
         self.assertEqual(authority.load(pinned).file_sha256, first)
         # the next campaign takes the promotion
@@ -255,6 +259,143 @@ class TestPinProvenance(unittest.TestCase):
         self.assertEqual(brain.load_authority(args).file_sha256, authority.shadow().file_sha256)
         args = brain.main.__globals__['argparse'].Namespace(authority=None, authority_shadow=False)
         self.assertEqual(brain.load_authority(args).file_sha256, authority.default().file_sha256)
+
+
+
+class TestEveryChangeLine(unittest.TestCase):
+    """pin_source verifies every line of the change log exactly as the evaluator's verified_state does (schema, stamp,
+    authority_after_sha256 hex), not only the last one (the parity test: ops/factory/v2/tests/test_model_authority.py)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.join(self.tmp.name, 'work')
+        os.makedirs(self.root)
+        self.out = os.path.join(self.tmp.name, 'c', authority.PINNED_NAME)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_a_bad_middle_line_is_refused(self):
+        stamped = {'schema': 'odys.model-authority-change.v1', 'stream': 'M1', 'authority_after_sha256': '1' * 64}
+        stamped['content_sha256'] = contracts.sha256_obj(stamped)
+        bad_hex = dict(stamped, authority_after_sha256='XYZ')
+        bad_hex['content_sha256'] = contracts.sha256_obj({k: v for k, v in bad_hex.items() if k != 'content_sha256'})
+        other = dict(stamped, schema='odys.other.v1')
+        other['content_sha256'] = contracts.sha256_obj({k: v for k, v in other.items() if k != 'content_sha256'})
+        cases = {'corrupt': '{"schema": "odys.model-authority-change.v1", "auth', 'unstamped': json.dumps(dict(stamped, stream='M3')),
+                 'bad-hex': json.dumps(bad_hex), 'other-schema': json.dumps(other), 'array': '[]', 'blank': ''}
+        for name, middle in cases.items():
+            for n in (authority.CHANGES_NAME, authority.RUNTIME_NAME):
+                if os.path.lexists(os.path.join(self.root, n)):
+                    os.remove(os.path.join(self.root, n))
+            log_entry(self.root, '2' * 64)
+            with open(os.path.join(self.root, authority.CHANGES_NAME), 'a') as fh:
+                fh.write(middle + '\n')
+            evaluator_writes(self.root, doc(M1=('v1', 'ACT_LOW')))         # the last line is good and names the levels file
+            with self.assertRaises(Refused, msg=name):
+                authority.pin_source(self.root)
+            self.assertFalse(os.path.lexists(self.out))
+
+
+class TestExistingPin(unittest.TestCase):
+    """pin() never returns an existing out file unchecked: it must be a regular read-only (0444) file whose sha256 is the one
+    the caller expects (the campaign record's); otherwise Refused."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.join(self.tmp.name, 'work')
+        os.makedirs(self.root)
+        self.out = os.path.join(self.tmp.name, 'c', authority.PINNED_NAME)
+        self.sha = evaluator_writes(self.root, doc(M1=('v1', 'ADVISE')))
+        self.assertEqual(authority.pin(self.root, self.out).file_sha256, self.sha)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_the_existing_pin_with_its_expected_sha256_is_returned(self):
+        self.assertEqual(authority.pin(self.root, self.out, expect_sha256=self.sha).file_sha256, self.sha)
+        self.assertEqual(brain.main(['authority-pin', '--work-root', self.root, '--out', self.out, '--expect-sha256', self.sha]), 0)
+
+    def test_an_existing_pin_without_an_expected_sha256_is_refused(self):
+        with self.assertRaises(Refused):
+            authority.pin(self.root, self.out)
+        self.assertEqual(brain.main(['authority-pin', '--work-root', self.root, '--out', self.out]), 3)
+
+    def test_a_replaced_writable_or_linked_pin_is_refused(self):
+        with self.assertRaises(Refused):
+            authority.pin(self.root, self.out, expect_sha256='f' * 64)
+        os.chmod(self.out, 0o644)
+        with self.assertRaises(Refused):
+            authority.pin(self.root, self.out, expect_sha256=self.sha)
+        os.chmod(self.out, 0o444)
+        real = self.out + '.real'
+        os.rename(self.out, real)
+        os.symlink(real, self.out)
+        with self.assertRaises(Refused):
+            authority.pin(self.root, self.out, expect_sha256=self.sha)
+        os.remove(self.out)
+        with open(self.out, 'wb') as fh:                                 # same bytes, written by someone else, writable
+            with open(real, 'rb') as src:
+                fh.write(src.read())
+        with self.assertRaises(Refused):
+            authority.pin(self.root, self.out, expect_sha256=self.sha)
+
+
+class TestEvaluatorLock(unittest.TestCase):
+    """pin_source reads the change log and the levels file under a shared lock on <work root>/MODEL-AUTHORITY.lock, which the
+    evaluator holds exclusively across its append and replace: a pin never sees the state between the two. A lock held past
+    the bounded wait is refused (the run path then runs the campaign SHADOW)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.join(self.tmp.name, 'work')
+        os.makedirs(self.root)
+        self.first = evaluator_writes(self.root, doc(M1=('v1', 'ADVISE')))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def hold(self):
+        fh = open(os.path.join(self.root, authority.LOCK_NAME), 'a')
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        return fh
+
+    def test_a_pin_during_an_evaluation_waits_and_then_reads_its_result(self):
+        fh = self.hold()
+        log_entry(self.root, 'f' * 64)                    # mid-evaluation: the entry is appended, the levels file not yet
+        got = []
+        t = threading.Thread(target=lambda: got.append(authority.pin_source(self.root)))
+        t.start()
+        time.sleep(0.4)
+        self.assertEqual(got, [], 'the pin waits while the evaluator holds the lock')
+        with open(os.path.join(self.root, authority.CHANGES_NAME), 'rb') as f:
+            lines = f.read().splitlines(True)
+        with open(os.path.join(self.root, authority.CHANGES_NAME), 'wb') as f:
+            f.writelines(lines[:-1])
+        second = evaluator_writes(self.root, doc(M1=('v1', 'ACT_LOW')))   # the evaluation completes consistently
+        fcntl.flock(fh, fcntl.LOCK_UN)
+        fh.close()
+        t.join(10)
+        self.assertEqual(len(got), 1)
+        self.assertEqual(hashlib.sha256(got[0][1]).hexdigest(), second)
+        self.assertNotEqual(second, self.first)
+
+    def test_a_lock_held_past_the_bounded_wait_is_refused(self):
+        fh = self.hold()
+        try:
+            with mock.patch.object(authority, 'LOCK_WAIT_S', 0.3):
+                t0 = time.monotonic()
+                with self.assertRaises(Refused):
+                    authority.pin_source(self.root)
+                self.assertLess(time.monotonic() - t0, 5)
+        finally:
+            fh.close()
+        self.assertEqual(hashlib.sha256(authority.pin_source(self.root)[1]).hexdigest(), self.first)
+
+    def test_no_evaluator_state_needs_no_lock(self):
+        empty = os.path.join(self.tmp.name, 'nothing')
+        self.assertEqual(authority.pin_source(empty)[0], authority.DEFAULT_PATH)
+        self.assertFalse(os.path.lexists(empty))
 
 
 if __name__ == '__main__':

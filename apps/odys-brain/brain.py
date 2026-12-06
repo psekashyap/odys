@@ -7,7 +7,7 @@
   python3 -I -B apps/odys-brain/brain.py replay --index <BRAIN-INDEX.json> --out <dir> [--scores <dir>] [--only <id>...]
   python3 -I -B apps/odys-brain/brain.py investigate --brainview <f> (--index <BRAIN-INDEX.json> | --sha256 <hex>)
         --episode-ref <id> [--scores <dir>] [--mode OBSERVE|SHADOW] [--data-state REPLAY|LIVE|SYNTHETIC] --out <dir>
-  python3 -I -B apps/odys-brain/brain.py authority-pin --work-root <dir> --out <campaign dir>/MODEL-AUTHORITY.campaign.json
+  python3 -I -B apps/odys-brain/brain.py authority-pin --work-root <dir> --out <campaign dir>/MODEL-AUTHORITY.campaign.json [--expect-sha256 H]
 
 decide, replay and investigate take [--authority <MODEL-AUTHORITY json> | --authority-shadow]: the campaign's earned model
 authority, read once per process (default: the committed apps/odys-models/MODEL-AUTHORITY.json; --authority-shadow: every
@@ -332,7 +332,7 @@ def cmd_replay(a):
 
 
 def cmd_authority_pin(a):
-    auth = authority_mod.pin(a.work_root, a.out)
+    auth = authority_mod.pin(a.work_root, a.out, expect_sha256=a.expect_sha256)
     print(json.dumps({'out': a.out, 'file_sha256': auth.file_sha256,
                       'streams': {k: list(v) for k, v in sorted(auth.levels.items())}}, indent=1))
     return 0
@@ -379,6 +379,8 @@ def main(argv=None):
     pin = sub.add_parser('authority-pin')
     pin.add_argument('--work-root', required=True)
     pin.add_argument('--out', required=True)
+    pin.add_argument('--expect-sha256', help='when --out already exists: the sha256 the campaign record names for it (an '
+                                            'existing pin is returned only as a regular 0444 file with that sha256)')
     a = ap.parse_args(argv)
     if getattr(a, 'candidate_b1b2', False):
         candidate.enable()

@@ -48,7 +48,10 @@ if __name__ == '__main__' and not __package__:      # script mode: run the packa
     _sys.exit(_ma.main())
 
 import argparse  # noqa: E402
+import contextlib  # noqa: E402
+import fcntl  # noqa: E402
 import hashlib  # noqa: E402
+import stat  # noqa: E402
 import json  # noqa: E402
 import math  # noqa: E402
 import os  # noqa: E402
@@ -66,6 +69,8 @@ LEVELS = ('SHADOW', 'ADVISE', 'ACT_LOW')
 RUNTIME_NAME = 'MODEL-AUTHORITY.json'
 CHANGES_NAME = 'MODEL-AUTHORITY-CHANGES.jsonl'
 CHANGE_SCHEMA = 'odys.model-authority-change.v1'
+LOCK_NAME = 'MODEL-AUTHORITY.lock'     # held exclusively across an evaluation; the Brain's pin reads under it shared
+LOCK_WAIT_S = 30.0                     # an evaluation waits at most this long for another one (or a pin), then refuses
 SHA_RE = re.compile(r'^[0-9a-f]{64}$')
 # the verdicts that rest on evidence: their cited scorecards are spent for every later verdict of the same version
 CONSUMING = ('PROMOTED', 'MODEL_HEALTH', 'DRIFT', 'WORSE_SCORECARD')
@@ -479,8 +484,37 @@ def brain_readable(path):
                          'cannot read it: %s' % e)
 
 
+@contextlib.contextmanager
+def evaluator_lock(root, wait_s=None):
+    """The exclusive flock on <root>/MODEL-AUTHORITY.lock for one whole evaluation (read state, append, replace): concurrent
+    evaluations serialize, and the Brain's pin (a shared lock) never reads between the append and the replace. Waits at
+    most LOCK_WAIT_S, then Refused (AUTHORITY_LOCKED)."""
+    path = os.path.join(root, LOCK_NAME)
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+    except OSError as e:
+        raise de.Refused('AUTHORITY_LOCKED', 'the model authority lock %s cannot be opened: %s' % (path, e))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise de.Refused('AUTHORITY_LOCKED', 'the model authority lock %s is not a regular file' % path)
+        deadline = time.monotonic() + (LOCK_WAIT_S if wait_s is None else wait_s)
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise de.Refused('AUTHORITY_LOCKED', 'another evaluation (or a campaign pin) held %s for more than %s s'
+                                     % (path, LOCK_WAIT_S if wait_s is None else wait_s))
+                time.sleep(0.05)
+        yield
+    finally:
+        os.close(fd)
+
+
 def evaluate(work_root, inventory_path, policy_path=POLICY_PATH, now=None):
-    """Assess every fused stream once, write the levels file and append one change-log entry per stream. Returns the entries."""
+    """Assess every fused stream once, write the levels file and append one change-log entry per stream. Returns the entries.
+    The whole evaluation (state read, append, replace) runs under evaluator_lock."""
     de._assert_evaluator_path(work_root)
     root = os.path.abspath(work_root)
     rt, log = os.path.join(root, RUNTIME_NAME), os.path.join(root, CHANGES_NAME)
@@ -488,6 +522,11 @@ def evaluate(work_root, inventory_path, policy_path=POLICY_PATH, now=None):
     policy = load_policy(policy_path)
     specs = load_inventory(inventory_path)
     inv_sha = common.sha256_file(inventory_path)
+    with evaluator_lock(root):
+        return _evaluate_locked(root, rt, log, policy, specs, inv_sha, now)
+
+
+def _evaluate_locked(root, rt, log, policy, specs, inv_sha, now):
     levels, before, hist = verified_state(root)
     rows, refused = episodes(root)
     at = now or time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
