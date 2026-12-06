@@ -1869,7 +1869,7 @@ def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id
     raised (ChildInterrupted) once it has ended.
     Returns {'status': DONE | FAILED, 'out', 'step', 'reason', 'logs', 'mode', 'report'}: DONE only when the run step exited 0
     and both the episode's scorecard and the campaign scorecard exist; a failure never changes the episode's result. Once
-    the run step exited 0, the incident reports follow (incident_report_step); 'report' records them apart and never
+    the run step exited 0, the incident reports follow (report_step); 'report' records them apart and never
     changes 'status'."""
     launch = launch or _launch_step
     out = post_seal_dir(out_root, campaign_id)
@@ -1888,7 +1888,7 @@ def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id
         if rc != 0:
             return dict(res, step=step, reason='%s exited %s (log %s)' % (os.path.basename(argv[3]), rc, log))
     run = os.path.join(out, 'run')
-    res['report'] = incident_report_step(out, episode_id, launch)
+    res['report'] = report_step(out, episode_id, launch)
     card, camp = os.path.join(run, episode_id, 'SCORECARD.json'), os.path.join(run, 'CAMPAIGN-SCORECARD.json')
     missing = [p for p in (card, camp) if not os.path.isfile(p)]
     if missing:
@@ -1896,15 +1896,16 @@ def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id
     return dict(res, status='DONE', run=run, scorecard=card, campaign_scorecard=camp)
 
 
-REPORTS = os.path.join(lab_env.REPO, 'apps', 'odys-reports', 'incident_report.py')
+REPORTS = os.path.join(lab_env.REPO, 'apps', 'odys-reports', 'incident_report.py')     # launched as a child, never imported
 REPORT_STATUS = {0: 'DONE', 1: 'PARTIAL', 2: 'NOT_RUN'}
 
 
-def incident_report_step(out, episode_id, launch, py=None):
-    """The incident reports of one episode (apps/odys-reports), after the evaluator: it reads only the sealed Brain records
-    and governance verdicts under out/run/EP and writes out/reports/EP. It runs only when the Brain sequence exists. It is
-    recorded apart and never changes post_seal's status or the episode's outcome: its failure is FAILED here, nothing more
-    (an interruption is still raised, like any step's). The tool bounds its own run (per-request timeout, total deadline)."""
+def report_step(out, episode_id, launch, py=None):
+    """The incident reports of one episode, after the evaluator: a child that reads only the sealed Brain records and
+    governance verdicts under out/run/EP and writes out/reports/EP (its own summary there too). It runs only when the Brain
+    sequence exists. Its exit status alone is recorded here, apart: it never changes post_seal's status or the episode's
+    outcome, and this module reads nothing the reports write. A failure is FAILED here, nothing more (an interruption is
+    still raised, like any step's). The child bounds its own run (per-request timeout, total deadline)."""
     rep = {'status': 'NOT_RUN', 'reason': '', 'log': None, 'dir': os.path.join(out, 'reports', episode_id)}
     if not os.path.isfile(os.path.join(out, 'run', episode_id, 'brain', 'sequence.json')):
         return dict(rep, reason='no Brain sequence for %s' % episode_id)
@@ -1919,15 +1920,9 @@ def incident_report_step(out, episode_id, launch, py=None):
     except Exception as e:  # noqa: BLE001 - a report failure is recorded, never raised into the post-seal pipeline
         return dict(rep, status='FAILED', reason='%s: %s' % (type(e).__name__, str(e)[:300]))
     rep['status'] = REPORT_STATUS.get(rc, 'FAILED')
-    if rep['status'] == 'FAILED':
-        return dict(rep, reason='incident_report.py exited %s (log %s)' % (rc, log))
-    try:
-        with open(os.path.join(rep['dir'], 'REPORT-STEP.json')) as f:
-            step = json.load(f)
-        rep.update({k: step.get(k) for k in ('decisions', 'shown', 'llm_statuses', 'provider', 'model') if k in step})
-    except (OSError, ValueError):
-        pass
-    return rep
+    reason = {'PARTIAL': 'a decision did not verify: it has no report', 'NOT_RUN': 'no Brain decision to report on',
+              'FAILED': 'the report child exited %s' % rc}.get(rep['status'], '')
+    return dict(rep, reason=reason + (' (log %s)' % log if reason else ''))
 
 
 def _episode_entry(scenario):

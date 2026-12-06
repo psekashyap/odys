@@ -5,8 +5,11 @@
 
 The import graph is followed from every module of apps/odys-brain, ops/factory/v2/connector, ops/factory/v2/governance.py
 and ops/factory/v2/decision_eval.py through every repository module they import (absolute, `v2.`, and relative imports;
-contracts/; the Brain package). No module reached is under apps/odys-reports, and none names the report modules, their
-files or their directory (a dynamic load would have to name them).
+contracts/; the Brain package). No module reached is under apps/odys-reports. None names what the reports write (their
+files and schemas) or the report modules (a dynamic load or a read would have to name them). One exception, pinned to one
+line: ops/factory/v2/local_env.py (reached through connector/approvals.py, which takes its home paths) names the report
+tool as the path of a child that post_seal launches after the evaluator; it never imports the tool and reads nothing the
+reports write.
 """
 import ast
 import glob
@@ -21,8 +24,10 @@ ROOTS = (sorted(glob.glob(os.path.join(REPO, 'apps', 'odys-brain', '**', '*.py')
          + sorted(glob.glob(os.path.join(V2, 'connector', '*.py')))
          + [os.path.join(V2, 'governance.py'), os.path.join(V2, 'decision_eval.py')])
 SEARCH = [os.path.join(REPO, 'ops', 'factory'), os.path.join(REPO, 'contracts'), os.path.join(REPO, 'apps', 'odys-brain'), APP]
-NAMES = ('odys-reports', 'incident_report', 'incident-report', 'INCIDENT-REPORT', 'REPORT-STEP', 'report_input', 'grounding.check',
-         'odys.incident-report')
+OUTPUT_NAMES = ('INCIDENT-REPORT', 'REPORT-STEP', 'odys.incident-report', 'report_input', 'grounding.check', 'incident-report')
+TOOL_NAMES = ('odys-reports', 'incident_report')
+LAUNCHER = ('ops/factory/v2/local_env.py',
+            "REPORTS = os.path.join(lab_env.REPO, 'apps', 'odys-reports', 'incident_report.py')     # launched as a child, never imported")
 
 
 def _resolve(name, here, level):
@@ -83,12 +88,25 @@ class Boundary(unittest.TestCase):
         app = os.path.realpath(APP) + os.sep
         self.assertEqual(sorted(os.path.relpath(p, REPO) for p in self.reached if p.startswith(app)), [])
 
-    def test_no_decision_path_module_names_the_reports_or_their_files(self):
+    def test_no_decision_path_module_names_what_the_reports_write(self):
         for p in sorted(self.reached):
             with open(p) as f:
                 text = f.read()
-            for name in NAMES:
+            for name in OUTPUT_NAMES:
                 self.assertNotIn(name, text, os.path.relpath(p, REPO))
+
+    def test_only_the_post_seal_launcher_line_names_the_report_tool(self):
+        hits = []
+        for p in sorted(self.reached):
+            with open(p) as f:
+                for line in f:
+                    if any(n in line for n in TOOL_NAMES):
+                        hits.append((os.path.relpath(p, REPO), line.strip()))
+        self.assertIn(hits, ([], [LAUNCHER]))
+        with open(os.path.join(REPO, LAUNCHER[0])) as f:
+            tree = ast.parse(f.read())
+        uses = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == 'REPORTS' and isinstance(n.ctx, ast.Load)]
+        self.assertEqual(len(uses), 1, 'REPORTS is used once: the argv of the report child')
 
 
 if __name__ == '__main__':

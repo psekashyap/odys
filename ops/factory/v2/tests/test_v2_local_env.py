@@ -2669,18 +2669,12 @@ class LocalFactory(LocalFactoryBase):
         return res, seen
 
     def test_the_incident_report_step_runs_after_the_evaluator_and_is_recorded_apart(self):
-        def report(argv, out):
-            os.makedirs(os.path.join(out, 'reports', 'ep-1'))
-            with open(os.path.join(out, 'reports', 'ep-1', 'REPORT-STEP.json'), 'w') as fh:
-                json.dump({'status': 'DONE', 'decisions': 2, 'shown': {'template': 2, 'llm': 0}}, fh)
-            return 0
-        res, seen = self._post_seal_with_report(report)
+        res, seen = self._post_seal_with_report(lambda argv, out: 0)
         self.assertEqual([os.path.basename(a[3]) for a in seen], ['evidence_pack.py', 'pipeline.py', 'incident_report.py'])
         self.assertEqual(seen[-1][-4:], ['--post-seal', res['out'], '--episode', 'ep-1'])
         self.assertEqual(seen[-1][:3], [sys.executable, '-I', '-B'])
         self.assertEqual(res['status'], 'DONE')
-        self.assertEqual((res['report']['status'], res['report']['decisions'], res['report']['shown']),
-                         ('DONE', 2, {'template': 2, 'llm': 0}))
+        self.assertEqual((res['report']['status'], res['report']['reason']), ('DONE', ''))
         self.assertEqual(res['report']['log'], os.path.join(res['out'], 'logs', 'ep-1.report.log'))
         self.assertEqual(res['report']['dir'], os.path.join(res['out'], 'reports', 'ep-1'))
         self.assertNotIn('report', res['logs'], 'the report log is not one of the pipeline steps')
@@ -2698,6 +2692,7 @@ class LocalFactory(LocalFactoryBase):
     def test_an_incident_report_with_refused_decisions_is_partial(self):
         res, _ = self._post_seal_with_report(lambda argv, out: 1)
         self.assertEqual((res['status'], res['report']['status']), ('DONE', 'PARTIAL'))
+        self.assertIn('did not verify', res['report']['reason'])
 
     def test_a_signal_during_post_seal_reaches_its_child_and_the_record_says_interrupted(self):
         runner, _ = self.recorder()
