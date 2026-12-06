@@ -21,13 +21,14 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$/
 const anchor = (id: string) => `report-evidence-${id}`
 
 // One line of text, with each [ev:ID, ev:ID] citation of a known evidence id
+// (any spaces around the comma, as the grounding check accepts)
 // as an in-view link; anything else (an unknown id, a malformed citation, any
 // markup) stays text.
 function inline(line: string, known: Set<string>, key: string): ReactNode[] {
   const out: ReactNode[] = []
   let at = 0
   for (const m of line.matchAll(CITATION)) {
-    const ids = m[0].slice(1, -1).split(', ').map((p) => (p.startsWith('ev:') ? p.slice(3) : ''))
+    const ids = m[0].slice(1, -1).split(/\s*,\s*/).map((p) => (p.startsWith('ev:') ? p.slice(3) : ''))
     if (!ids.length || !ids.every((id) => ID.test(id) && known.has(id))) continue
     out.push(line.slice(at, m.index))
     out.push(

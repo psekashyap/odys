@@ -140,6 +140,22 @@ describe('IncidentReportView', () => {
     expect(text.textContent).toContain('[ev:ev-404]')
   })
 
+  it('links every id of a citation the grounding check accepts, with or without a space after the comma', () => {
+    const text = `## Evidence
+
+- One [ev:ev-1,ev:ev-2] two [ev:ev-2 , ev:governance:verdict] three [ev:ev-1,  ev:ev-404].
+`
+    const { container } = render(<IncidentReportView report={report({ markdown: text, template_markdown: text })} route={ROUTE} />)
+    const hrefs = [...container.querySelectorAll('[data-testid="incident-report-text"] a')].map((a) => a.getAttribute('href'))
+    expect(hrefs).toEqual([
+      '#report-evidence-ev-1',
+      '#report-evidence-ev-2',
+      '#report-evidence-ev-2',
+      '#report-evidence-governance:verdict',
+    ])
+    expect(screen.getByTestId('incident-report-text').textContent).toContain('[ev:ev-1,  ev:ev-404]')
+  })
+
   it('never sets HTML', () => {
     expect(source).not.toMatch(/dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML|document\.write/)
   })
