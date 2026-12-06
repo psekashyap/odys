@@ -151,7 +151,7 @@ var PinnedSources = map[string]string{
 	"DESIGN":                "ad9fb93e41672b7301e2c9ae874c86c465d1e98d9b29efe7e80bad06625f19d1", // proposals/COMPOUND/design/REPORT.md
 	"OPERATOR_DECISION":     "a92d4c40bdda308b22d6ba85b52e6b714ab944232705f286ca2c1d6cb2045db1", // go-inputs/OPERATOR-DECISION-COMPOUND-1.verbatim.json
 	"OPERATOR_DELEGATION":   "75814c72d41f97032a91c0eefc8bb20d313b157739ed7c43274546481f866106", // go-inputs/OPERATOR-MESSAGE-C14-DELEGATED-LIVE.verbatim.md
-	"SEALED_NOISE_EVIDENCE": "e0d62ea9a76970d849c48b8837faf2f4f724ae28e42d7088b60197e79a24f0b2", // ops/factory/compound/q01c/NOISE-SEALED-E2.json
+	"SEALED_NOISE_EVIDENCE": "e0d62ea9a76970d849c48b8837faf2f4f724ae28e42d7088b60197e79a24f0b2", // arena/internal/factory/compound/testdata/NOISE-SEALED-E2.json (private; read by readTemplate)
 }
 
 // SignedV3 are the values of the signed C13 Q01 v3 record (sha256

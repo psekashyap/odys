@@ -14,11 +14,10 @@ apps/
   odys-demo/             launch path, live observer, post-seal pipeline, replay, reports, setup and status tools (Python)
   odys-mission-control/  the two servers (Go) and the web interface (React, TypeScript)
 contracts/               JSON Schemas, seal rules and examples for the shared records
-ops/factory/v2/          the Factory control plane, governance and connector, evaluators, episode science;
+factory/                 the Factory control plane, governance and connector, evaluators, episode science;
                          local_env.py is the local environment (`odys up`, `odys run`), on top of lab_env.py;
                          build_manifest.py the build of this checkout (`odys setup`); policy/safety-policy.json the
                          default safety policy; local_seeds.py the seed management, on top of the planner's seed stream
-ops/factory/             older Factory tooling the control plane and its tests still use (admission, preflight, ...)
 arena/                   the arena executor (Go module): worlds, traffic, faults, telemetry, guard bridge, cleanup
 tools/guard/             the resource guard (guard v5, and v4 kept for older evidence)
 tools/runner/            the stage runner, its episode launcher, Prometheus export and the L1A3 traffic driver
@@ -138,10 +137,10 @@ does not include them; the baseline run after it does:
 
 | Suite | Tests | Covers |
 |---|---|---|
-| `ops/factory/v2/tests/test_v2_local_env.py` | 44 | the local environment on a simulated container runtime, including a start interrupted or failing during or after `kind create`, the held first signal, rollback only of what this start created, and the explanation of a leftover cluster |
-| `ops/factory/v2/tests/test_v2_local_seeds.py` | 34 | seed derivation (golden values), allocation, uniqueness across processes, the reservation contract, release and retirement, atomic consumption, explicit seeds and reproductions, a crashed holder and a killed planning run, plan records and their re-derivation |
-| `ops/factory/v2/tests/test_v2_record_integrity.py` | 27 | atomic, exclusive record publication: short writes, a full disk, failed flushes, missing permissions, a filesystem without hard links (refused); eight processes racing for one path, a reader polling during a slow write, writers killed mid-write; fractional-second timestamps; the heavy-lock path |
-| `ops/factory/v2/tests/test_odys_spine.py` | 32 | the build manifest of `odys setup`, the default safety policy, the cluster slots of `odys up --clusters`, provider images, the F06 image verification, the run profiles, cluster capacity, the Factory child of `odys run`, the removed options, the F02 screen and the store created on first use |
+| `factory/tests/test_v2_local_env.py` | 44 | the local environment on a simulated container runtime, including a start interrupted or failing during or after `kind create`, the held first signal, rollback only of what this start created, and the explanation of a leftover cluster |
+| `factory/tests/test_v2_local_seeds.py` | 34 | seed derivation (golden values), allocation, uniqueness across processes, the reservation contract, release and retirement, atomic consumption, explicit seeds and reproductions, a crashed holder and a killed planning run, plan records and their re-derivation |
+| `factory/tests/test_v2_record_integrity.py` | 27 | atomic, exclusive record publication: short writes, a full disk, failed flushes, missing permissions, a filesystem without hard links (refused); eight processes racing for one path, a reader polling during a slow write, writers killed mid-write; fractional-second timestamps; the heavy-lock path |
+| `factory/tests/test_odys_spine.py` | 32 | the build manifest of `odys setup`, the default safety policy, the cluster slots of `odys up --clusters`, provider images, the F06 image verification, the run profiles, cluster capacity, the Factory child of `odys run`, the removed options, the F02 screen and the store created on first use |
 | `tools/check/test_odys_cli.py` | 39 | `odys setup`, `up`, `run`, `status`, `stop`, `down`, `rbac`, `approve`, `deny`, `pending`, `models parity`; the removed options and commands; the heavy lock on a host that has no lock file yet |
 
 Measured on 2026-11-27 in a fresh clone of this repository with an empty home directory, after `./odys setup` and the
@@ -192,10 +191,10 @@ about 55 s of a check run, and passed three consecutive full-package runs on a l
 
 ```bash
 python3 -I -B apps/odys-brain/tests/test_brain.py                     # any Python suite runs by itself
-python3 -I -B ops/factory/v2/tests/test_governance.py
-python3 -I -B ops/factory/v2/tests/test_v2_local_env.py              # the local environment; no Docker needed
-python3 -I -B ops/factory/v2/tests/test_odys_spine.py                # setup, up --clusters, run --profile, policy, F02
-python3 -I -B ops/factory/v2/tests/test_v2_local_seeds.py            # seed allocation, reservation, consumption
+python3 -I -B factory/tests/test_governance.py
+python3 -I -B factory/tests/test_v2_local_env.py              # the local environment; no Docker needed
+python3 -I -B factory/tests/test_odys_spine.py                # setup, up --clusters, run --profile, policy, F02
+python3 -I -B factory/tests/test_v2_local_seeds.py            # seed allocation, reservation, consumption
 python3 -I -B contracts/test_contracts_rev2.py                       # two tests in test_contracts.py need the private model inventory
 python3 -I contracts/odys_contracts.py check <record.json>            # VALID, or the list of problems
 (cd arena && GOPROXY=off go test -p 2 ./internal/brainview/...)

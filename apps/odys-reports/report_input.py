@@ -9,7 +9,7 @@ Exactly these files of a post-seal output directory are read, per episode <ep> a
   run/<ep>/governance-seq/dNNN/VERDICT.json     odys.governance.verdict.v1 written by governance.govern_sequences, stamped
   run/<ep>/governance-seq/dNNN/CONNECTOR.json   the connector's answer to that verdict (governance), when there is one
 
-None of them is evaluator output: the evaluator (ops/factory/v2/decision_eval.py) writes run/<ep>/SCORECARD.json,
+None of them is evaluator output: the evaluator (factory/decision_eval.py) writes run/<ep>/SCORECARD.json,
 run/CAMPAIGN-SCORECARD.json and run/evaluator/; the pipeline writes run/<ep>/APPENDED.json (which names the scorecard);
 the evaluator's truth is evidence/evaluator/. read_brain_safe() opens nothing whose post-seal-relative path does not
 match BRAIN_SAFE, so those files cannot be read here. The measured outcome is what ODYS itself observed after the
@@ -40,11 +40,11 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, 'contracts'))
-sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
+sys.path.insert(0, REPO)
 import odys_contracts as oc  # noqa: E402
-from v2.governance import sequence_problems_by_decision  # noqa: E402  (governance's own rule: a problem naming no decision applies to all)
-from v2.connector import schemas as connector_schemas  # noqa: E402
-from v2.connector.approvals import decision_hash as connector_decision_hash  # noqa: E402  (the connector's identity of a request)
+from factory.governance import sequence_problems_by_decision  # noqa: E402  (governance's own rule: a problem naming no decision applies to all)
+from factory.connector import schemas as connector_schemas  # noqa: E402
+from factory.connector.approvals import decision_hash as connector_decision_hash  # noqa: E402  (the connector's identity of a request)
 
 SCHEMA = 'odys.incident-report.input.v1'
 EP = r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}'

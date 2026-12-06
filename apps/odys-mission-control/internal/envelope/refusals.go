@@ -6,7 +6,7 @@ package envelope
 // counter. Only the code and the window are kept: never a token, a path, an
 // address, a header or a body. The counter holds a bounded number of windows.
 // What a count means (thresholds, warnings, escalation) is judged outside the
-// server (ops/factory/v2/refusal_watch.py); nothing here blocks or changes
+// server (factory/refusal_watch.py); nothing here blocks or changes
 // anything.
 
 import (

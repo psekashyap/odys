@@ -18,7 +18,7 @@ import (
 // its "seal" key, where canonical JSON is Python's
 // json.dumps(obj, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
 // over the record as Python's json.loads parses it (contracts/odys_contracts.py,
-// ops/factory/v2/common.canonical). This file reproduces that byte for byte:
+// factory/common.canonical). This file reproduces that byte for byte:
 // integers keep their literal digits, floats are printed in Python repr form
 // (shortest round-trip digits; exponent form when the decimal exponent is
 // below -4 or at least 16), strings are escaped as ensure_ascii does, and

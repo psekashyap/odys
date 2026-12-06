@@ -22,7 +22,7 @@ For every new view, in order, this observer:
      MODELS_OFF); there is never a score without a sealed record behind it;
   3. lets the ODYS Brain decide on it at the view's end (apps/odys-brain/brain.py decide --mode OBSERVE
      --data-state LIVE): hypotheses, investigation, a sealed decision.v2 and its trace;
-  4. gives the decision to governance (ops/factory/v2/governance.py Governor: TTL, deduplication, token buckets,
+  4. gives the decision to governance (factory/governance.py Governor: TTL, deduplication, token buckets,
      budgets, cooldowns, explained refusals; the connector in OBSERVE/SHADOW with its executor never built).
 
 It never executes an action: AUTO_RECOVER is refused by governance (C0_REFUSAL) and no executor exists here. In-episode
@@ -59,7 +59,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
+sys.path.insert(0, REPO)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, 'apps', 'odys-models'))
 import protected_paths  # noqa: E402
@@ -92,7 +92,7 @@ def sha256_file(p):
 
 def write_bytes_once(path, data, mode=0o444):
     """Persist data at path exactly once, complete or not at all: the Factory's record writer (v2.common.write_bytes_once)."""
-    from v2 import common
+    from factory import common
     return common.write_bytes_once(path, data, mode)
 
 
@@ -416,7 +416,7 @@ def main(argv=None):
         return 2
     os.makedirs(out, mode=0o750)
     srv = serve_metrics(out, a.metrics_port) if a.metrics_port else None
-    from v2 import governance as gv
+    from factory import governance as gv
     done, bad, skipped, late, fallback, idle_since = 0, 0, 0, 0, 0, time.monotonic()
     with gv.Governor(os.path.join(out, '_governance'), None, clock=time.time) as gov:
         while True:

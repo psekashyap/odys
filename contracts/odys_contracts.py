@@ -8,7 +8,7 @@ records. Mission Control (Go) validates the same schema files with its own JSON 
     python3 -I contracts/odys_contracts.py seal  <record.json>                  # print the record with its seal set
 
 Seal: content_sha256 = sha256 of the canonical JSON of the record without its "seal" key. Canonical JSON is
-ops/factory/v2/common.canonical (sorted keys, no whitespace, ASCII). A verifier in another language must reproduce
+factory/common.canonical (sorted keys, no whitespace, ASCII). A verifier in another language must reproduce
 Python's float formatting, so seal producers and verifiers are Python.
 """
 import datetime

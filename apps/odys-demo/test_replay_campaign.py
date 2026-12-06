@@ -111,8 +111,8 @@ class Replay(trq.Fixture):
         self.assertEqual((self.reports, self.record()['reports']), ([], []))
 
     def test_the_default_report_step_is_the_detached_step_of_odys_run(self):
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'ops', 'factory'))
-        from v2 import local_env
+        sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+        from factory import local_env
         seen = []
         with unittest.mock.patch.object(local_env, 'launch_detached', lambda argv, stdout, cwd: seen.append(argv) or 4343):
             os.makedirs(os.path.join(self.d, 'o', 'run', 'ep-1', 'brain'))
@@ -128,8 +128,8 @@ class Replay(trq.Fixture):
         pipeline: the same two tools, in the same order, on the same store, campaign record and output layout. It adds one
         episode at a time (--episode / --only, --append) and asks to be a blind candidate; a replay of a whole recorded
         campaign by a later commit asks NON_BLIND. If the steps of odys run change, this fails and the replay follows."""
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'ops', 'factory'))
-        from v2 import local_env
+        sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+        from factory import local_env
         theirs = dict(local_env.post_seal_steps('STORE', 'CAMPAIGN', 'EP', 'OUT', py='python3'))
         mine = dict(rc.steps('STORE', 'CAMPAIGN', 'OUT', py='python3'))
         self.assertEqual(list(mine), ['evidence-pack', 'run-seq'])

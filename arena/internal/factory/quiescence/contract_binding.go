@@ -15,7 +15,7 @@ import (
 )
 
 // ContractSchemaV2 is the frozen experiment contract's schema (I4,
-// ops/factory/v2/iface/contract.py SCHEMA).
+// factory/iface/contract.py SCHEMA).
 const ContractSchemaV2 = "odys.factory.v2.experiment-contract.v2"
 
 // scientificDrop are the keys contract.scientific_view leaves out (besides

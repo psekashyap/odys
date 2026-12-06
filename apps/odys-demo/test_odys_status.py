@@ -24,11 +24,11 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
-sys.path.insert(0, os.path.join(REPO, 'ops', 'factory', 'v2', 'tests'))
+sys.path.insert(0, REPO)
+sys.path.insert(0, os.path.join(REPO, 'factory', 'tests'))
 import build_fixture as bf  # noqa: E402
 import odys_status as st  # noqa: E402
-from v2 import local_env as le, safety_policy as sp  # noqa: E402
+from factory import local_env as le, safety_policy as sp  # noqa: E402
 
 NOW = 1795200000                                                      # 2026-11-20T18:40:00Z
 REV = 'c' * 40
@@ -221,7 +221,7 @@ class Idle(Store):
             self.assertIn('NOT STARTED', text)
         finally:
             os.close(fd)
-        p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', 'ops/factory/v2/cli.py factory', '--synthetic-name-only'])
+        p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', 'factory/cli.py factory', '--synthetic-name-only'])
         try:
             why = []
             for _ in range(50):

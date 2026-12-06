@@ -37,7 +37,7 @@ PATH, and offline Go cannot fetch a toolchain):
   BUILD      the arena executables and runtime image of this checkout (build manifest)    `odys setup`
 
 With --build (what `odys setup` passes), setup also builds the arena executables and the runtime image of THIS checkout
-and writes the build manifest (ops/factory/v2/build_manifest.py): what `odys up` and `odys run` use.
+and writes the build manifest (factory/build_manifest.py): what `odys up` and `odys run` use.
 
     python3 -I -B apps/odys-demo/odys_setup.py [--check] [--offline] [--models [PATH]] [--build] [--json]
 Exit 0 when DEMO is ready (or, with --check, always after reporting); 1 when a step failed; 2 when DEMO is not ready.
@@ -293,8 +293,8 @@ def prepare_models(log=print):
 
 def prepare_build(log=print):
     """The arena executables and the runtime image of this checkout, and the build manifest (build_manifest.build)."""
-    sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
-    from v2 import build_manifest
+    sys.path.insert(0, REPO)
+    from factory import build_manifest
     log('  building the arena executables and the runtime image of this checkout (build manifest)')
     try:
         rec = build_manifest.build(log=lambda m: log('    ' + m))
@@ -307,8 +307,8 @@ def prepare_build(log=print):
 
 def build_ready():
     try:
-        sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
-        from v2 import build_manifest
+        sys.path.insert(0, REPO)
+        from factory import build_manifest
         p = build_manifest.paths()
         return build_manifest.verify(p['manifest'], p['bin'])['verdict'] == 'VERIFIED'
     except Exception:   # noqa: BLE001 -- readiness reports, it never fails

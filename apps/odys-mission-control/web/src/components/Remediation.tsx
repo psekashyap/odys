@@ -10,7 +10,7 @@
 // one execution.
 //
 // Scorecards: the evaluator's episode and campaign scorecards
-// (ops/factory/v2/decision_eval.py), as the evaluator server verified and
+// (factory/decision_eval.py), as the evaluator server verified and
 // serves them on /api/v1/evaluator/odys/scorecards.
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'

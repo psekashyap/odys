@@ -128,7 +128,7 @@ func iso(s float64) string { return fxTime(s).Format(time.RFC3339Nano) }
 // signer, never a signature).
 func testRecord(t *testing.T) []byte {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "ops", "factory", "compound", "q01c", "Q01C-TOLERANCES.TEMPLATE.UNSIGNED.json"))
+	raw, err := os.ReadFile(filepath.Join("testdata", "tolerances-template.unsigned.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

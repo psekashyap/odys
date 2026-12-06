@@ -65,7 +65,7 @@ The evaluators are separate modules from the Brain, and the rule modules are pin
 
 | Measure | Meaning | Code |
 |---|---|---|
-| Detection delay | time from the fault's onset to the Brain's first detection | `ops/factory/v2/brain_scorecard.py`, `decision_eval*.py` |
+| Detection delay | time from the fault's onset to the Brain's first detection | `factory/brain_scorecard.py`, `decision_eval*.py` |
 | Root cause | whether the decision names the faulted service | same |
 | Hypothesis class | whether the leading hypothesis matches the fault's symptom class | same |
 | Action or justified inaction | whether a recommended action matches the catalogued remediation for the fault, or no action was justified | same |
@@ -84,8 +84,8 @@ qualification and training eligibility.
 Each model stream version the Brain fuses (M1, M3, M4) holds one level: `SHADOW` (recorded only), `ADVISE` (raises
 confidence and appears in explanations, reports and root-cause ranking; the committed default) or `ACT_LOW` (may
 trigger a LOW action on its own, inside every policy limit). No model ever triggers a HIGH action. Only the evaluator
-changes a level (`ops/factory/v2/model_authority.py evaluate`), from verified campaign scorecards, one step per
-evaluation, with thresholds in `ops/factory/v2/policy/model-authority-policy.json`; every assessment is appended to
+changes a level (`factory/model_authority.py evaluate`), from verified campaign scorecards, one step per
+evaluation, with thresholds in `factory/policy/model-authority-policy.json`; every assessment is appended to
 `<work root>/MODEL-AUTHORITY-CHANGES.jsonl` with its metrics and evidence. The Brain reads only
 `{stream, model_version, level}`, once per campaign, from a pinned copy (`brain.py authority-pin`).
 
@@ -147,7 +147,7 @@ pin never interleave.
 
 ## Episode science
 
-`ops/factory/v2/tools/episode_science.py` keeps two questions apart. It recomputes nothing: each criterion reads a
+`factory/tools/episode_science.py` keeps two questions apart. It recomputes nothing: each criterion reads a
 field an earlier tool sealed, is PASS only on positive recorded evidence, and is MISSING when evidence is absent or
 conflicting, which can never become PASS.
 
@@ -157,10 +157,10 @@ conflicting, which can never become PASS.
 | Scientific admissibility ("Q2") | `ADMIT`, `REFUSE`, with reasons | may the episode be used as a scientific sample |
 
 `ADMIT` requires a valid episode, a prospective registration, blind evaluation and an adopted qualification
-protocol. The protocol (`ops/factory/v2/science_policy.py`) is proposed, not adopted, and no frozen qualification
-contract exists (`ops/factory/v2/tools/qualify_readiness.py`), so every episode today is `REFUSE`. Refusal reasons include an
+protocol. The protocol (`factory/science_policy.py`) is proposed, not adopted, and no frozen qualification
+contract exists (`factory/tools/qualify_readiness.py`), so every episode today is `REFUSE`. Refusal reasons include an
 unregistered randomization, non-blind evaluation, a missing healthy control and timing side channels. Training
-eligibility is recorded separately (`ops/factory/v2/tools/dataset_provider.py`); no episode is eligible, and no model is trained on
+eligibility is recorded separately (`factory/tools/dataset_provider.py`); no episode is eligible, and no model is trained on
 any.
 
 ## Verified in this repository

@@ -2,7 +2,7 @@ package providers
 
 import "encoding/json"
 
-// odys.live-operation.v1 (written by ops/factory/v2/governance.py
+// odys.live-operation.v1 (written by factory/governance.py
 // operations): the operational record of one governed LIVE decision,
 // projected read-only from the governance state. It links the observation,
 // the decision, the governance verdict and its live authority, the

@@ -16,7 +16,7 @@ import (
 	"github.com/psekashyap/odys/arena/internal/worldgen"
 )
 
-// B2/B4: the fixtures ops/factory/v2/executor_config.py writes (the Python
+// B2/B4: the fixtures factory/executor_config.py writes (the Python
 // test requires the committed bytes to equal its output) are what
 // arena-gate strictly decodes and applies, and the world overrides are what
 // worldgen strictly decodes, validates and renders (F04 lock_timeout_ms).

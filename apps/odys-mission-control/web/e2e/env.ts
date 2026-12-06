@@ -45,7 +45,7 @@ export const SERVERS = {
 
 // The ODYS test records the replay servers load (internal/odysrec/testdata).
 export const ODYS_TESTDATA = path.join(MODULE, 'internal', 'odysrec', 'testdata')
-export const P6_INDEX = path.join(REPO, 'ops', 'factory', 'v2', 'tests', 'fixtures', 'p6', 'PROVENANCE.json')
+export const P6_INDEX = path.join(REPO, 'factory', 'tests', 'fixtures', 'p6', 'PROVENANCE.json')
 
 // A fresh evaluator session per sign-in: signing out revokes a session
 // server-side, so a token is never reused across sign-ins.

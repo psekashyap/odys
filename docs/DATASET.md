@@ -235,7 +235,7 @@ ID.
 
 ### Snapshot and split
 
-`ops/factory/v2/tools/dataset_provider.py` reads a Factory store without writing to it. It checks every episode's
+`factory/tools/dataset_provider.py` reads a Factory store without writing to it. It checks every episode's
 evidence and admits or rejects it with reasons. Failed episodes stay in the record. It then splits the
 admitted episodes by world: the group key is `world_bundle_sha256`, so every episode of one world lands in the same
 split. The default shares are calibration 20%, train 40%, validation 20% and test 20%. The calibration part is taken

@@ -2,7 +2,7 @@
 
     python3 -I internal/brainplane/testdata/rc-shape/gen_rc_shape.py "$(<oracle builder>)"
 
-The base is the reduced Factory P6 f06 view (ops/factory/v2/tests/fixtures/p6/f06/brainview.json, SYNTHETIC in the public
+The base is the reduced Factory P6 f06 view (factory/tests/fixtures/p6/f06/brainview.json, SYNTHETIC in the public
 tree), made canonical by the oracle's own marshal. Every variant adds or breaks exactly one candidate feature; the values
 are SYNTHETIC test data, never a real capture, and every instant is derived from the base view (its window start and its
 first Deployment rollout event). MANIFEST.json records each file's sha256 and the oracle's verdict through rc-view-check,
@@ -23,7 +23,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..', '..', '..'))
-F06 = os.path.join(REPO, 'ops', 'factory', 'v2', 'tests', 'fixtures', 'p6', 'f06', 'brainview.json')
+F06 = os.path.join(REPO, 'factory', 'tests', 'fixtures', 'p6', 'f06', 'brainview.json')
 
 
 def canon(oracle, view):

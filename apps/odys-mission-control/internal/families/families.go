@@ -1,6 +1,6 @@
 // Package families is the fault-family table ODYS displays. It is
 // evaluator-class presentation data and is pinned by test to the code
-// mapping in ops/factory/supervisor/arena_factory.py (ACTUATOR), never to
+// mapping in factory/families.py (FAMILIES), never to
 // prose documentation: the Day 9 README and ARCHITECTURE call F03 "Postgres
 // lock", but the code maps F03 to F-ERROR-RATE and F04 to
 // F-PG-LOCK-CONTENTION.

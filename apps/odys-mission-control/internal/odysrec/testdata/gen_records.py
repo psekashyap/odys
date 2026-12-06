@@ -4,7 +4,7 @@
 
 Writes, next to this file:
   records/bound-synthetic/   SYNTHETIC features, scores, trace and decision whose source is the reduced Factory P6 f06
-                             BrainView (ops/factory/v2/tests/fixtures/p6/f06/brainview.json, itself SYNTHETIC in the public
+                             BrainView (factory/tests/fixtures/p6/f06/brainview.json, itself SYNTHETIC in the public
                              tree), with evidence pointers into it. Every value other than the cited BrainView is synthetic
                              test data; the feature window is the 15 s from the view's first Deployment rollout event.
   records/bound-replay/      the same records claiming REPLAY (to test REPLAY derivation from the hash binding). They are
@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(REPO, 'contracts'))
 import odys_contracts as oc  # noqa: E402
 
 EX = os.path.join(REPO, 'contracts', 'examples')
-F06 = os.path.join(REPO, 'ops', 'factory', 'v2', 'tests', 'fixtures', 'p6', 'f06', 'brainview.json')
+F06 = os.path.join(REPO, 'factory', 'tests', 'fixtures', 'p6', 'f06', 'brainview.json')
 CANARY = 'ODYS-CANARY-EVAL-7f3a91c2'
 
 

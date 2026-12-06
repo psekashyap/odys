@@ -22,7 +22,7 @@ from odys_models import brainview, common, features, inventory, models, parity, 
 import synthetic  # noqa: E402
 
 REPO = common.REPO
-FIXTURES = sorted(glob.glob(os.path.join(REPO, 'ops', 'factory', 'v2', 'tests', 'fixtures', 'p6', '*', 'brainview.json')))
+FIXTURES = sorted(glob.glob(os.path.join(REPO, 'factory', 'tests', 'fixtures', 'p6', '*', 'brainview.json')))
 BRAIN_INDEX = os.path.expanduser('~/odys-evidence/v1/brain/BRAIN-INDEX.json')
 
 

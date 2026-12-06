@@ -147,7 +147,7 @@ type CompoundSpecMember struct {
 }
 
 // CompoundSpec is a compound authority's block as a generic N-member spec
-// (ops/factory/v2/compound_spec.py compound-spec.v1): the relationship, the
+// (factory/compound_spec.py compound-spec.v1): the relationship, the
 // members in schedule order with their schedule, and the observation window.
 type CompoundSpec struct {
 	Code               string               `json:"code"`

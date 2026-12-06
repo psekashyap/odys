@@ -67,7 +67,7 @@ class Cli(unittest.TestCase):
 
     def init_store(self):
         """A valid, empty Factory store, made by the Factory's own `store init`."""
-        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'ops', 'factory', 'v2', 'cli.py'), 'store', 'init', self.store],
+        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'factory', 'cli.py'), 'store', 'init', self.store],
                            capture_output=True, text=True, env=self.env)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
 
@@ -251,7 +251,7 @@ class Cli(unittest.TestCase):
 
     def test_approve_deny_and_pending_reach_governance_with_one_decision_hash(self):
         env, calls = self.recorder()
-        gov = os.path.join(REPO, 'ops', 'factory', 'v2', 'governance.py')
+        gov = os.path.join(REPO, 'factory', 'governance.py')
         box = os.path.join(self.d, 'approvals')
         for given, argv, approvals in ((['approve', 'a' * 64], ['approve', 'a' * 64], None),
                                        (['deny', 'inc-1:dec.2', '--reason', 'not now'], ['deny', 'inc-1:dec.2', '--reason', 'not now'], None),
@@ -278,7 +278,7 @@ class Cli(unittest.TestCase):
 
     def test_govern_passes_approve_high_and_the_approvals_directory(self):
         env, calls = self.recorder()
-        gov = os.path.join(REPO, 'ops', 'factory', 'v2', 'governance.py')
+        gov = os.path.join(REPO, 'factory', 'governance.py')
         box, dec = os.path.join(self.d, 'approvals'), os.path.join(EX, 'decision.json')
         rc, out = self.odys('govern', '--state', os.path.join(self.d, 'g1'), '--decision', dec, '--approve-high', 'auto',
                             '--approvals', box, env=env)
@@ -321,10 +321,10 @@ class Cli(unittest.TestCase):
         for word in ('--authorize', '--i-am-the-human-operator', '--i-state', '--provider-opt-in'):
             self.assertEqual(body.count(word), 1, '%s appears once: in the refusal of removed options' % word)
         for word in ('ARENA_FACTORY_PROVIDER_OPT_IN', 'ARENA_FACTORY_F04_BOUNDED_LOCK_APPROVAL', 'LAB-SCOPE', 'release_pins', 'live_campaign',
-                     'live_scenario', 'ops/factory/v2/operator/', 'GO-'):
+                     'live_scenario', 'factory/operator/', 'GO-'):
             self.assertNotIn(word, body)
-        for rel in (('ops', 'factory', 'v2', 'local_env.py'), ('ops', 'factory', 'v2', 'factory_cli.py'), ('ops', 'factory', 'v2', 'factory_episode.py'),
-                    ('ops', 'factory', 'v2', 'admission.py'), ('ops', 'factory', 'v2', 'preflight.py'), ('ops', 'factory', 'v2', 'planner.py')):
+        for rel in (('factory', 'local_env.py'), ('factory', 'factory_cli.py'), ('factory', 'factory_episode.py'),
+                    ('factory', 'admission.py'), ('factory', 'preflight.py'), ('factory', 'planner.py')):
             with open(os.path.join(REPO, *rel)) as f:
                 src = f.read()
             for word in ("'--authorize'", 'ARENA_FACTORY_PROVIDER_OPT_IN', 'ARENA_FACTORY_F04_BOUNDED_LOCK_APPROVAL', 'i-am-the-human-operator',
@@ -792,7 +792,7 @@ class Cli(unittest.TestCase):
     def test_every_spelling_of_the_govern_state_option_is_judged(self):
         """governance.py parses with argparse: --s, --st, --sta and --stat are --state there. None of them gets through."""
         os.makedirs(self.store)
-        with open(os.path.join(REPO, 'ops', 'factory', 'v2', 'governance.py')) as f:
+        with open(os.path.join(REPO, 'factory', 'governance.py')) as f:
             self.assertIn("g.add_argument('--state', required=True)", f.read())
         dec = os.path.join(EX, 'decision.json')
         for opt in ('--s', '--st', '--sta', '--stat', '--state='):
@@ -905,7 +905,7 @@ class Cli(unittest.TestCase):
 
     def governed_state(self):
         """A governance state of one SHADOW verdict, made through `odys govern`, and the directory of its sealed decision."""
-        sys.path.insert(0, os.path.join(REPO, 'ops', 'factory', 'v2', 'tests'))
+        sys.path.insert(0, os.path.join(REPO, 'factory', 'tests'))
         import test_governance as tg
         decisions, state = os.path.join(self.d, 'decisions'), os.path.join(self.d, 'gov-state')
         os.makedirs(decisions)

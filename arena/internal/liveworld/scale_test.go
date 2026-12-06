@@ -18,8 +18,8 @@ import (
 // Scale (docs/SCALE.md). Every world the four regimes generate, up to the
 // 200-service large_dense bound, passes the materializer's capacity check
 // with the default deployment profile on a 32-vCPU host, and each world
-// profile's request envelope (ops/factory/v2/profiles) covers every one of
-// those worlds. Admission (ops/factory/v2/resources.py) is a separate,
+// profile's request envelope (factory/profiles) covers every one of
+// those worlds. Admission (factory/resources.py) is a separate,
 // stricter check: it adds the 25% margin to these requests, and to the
 // modelled usage times the fault amplification, and admits every profile,
 // large-dense included, on this host.
@@ -38,11 +38,11 @@ var scaleRegimeProfiles = map[string]string{
 }
 
 // host32Capacity is what a 32-vCPU host gives a world in the Factory
-// topology at ops/factory/v2/local_env.py LARGE_WORLD_LIMITS (32 CPUs,
+// topology at factory/local_env.py LARGE_WORLD_LIMITS (32 CPUs,
 // 64 GiB, maxPods 250): node_caps leaves the control plane the cluster
 // overhead (no world pod runs there) and gives each of the two workers
 // 15.47 CPUs and 31,718 MiB, and each worker's kubelet admits 250 pods.
-// ops/factory/v2/tests/test_v2_core.py TestScale checks node_caps gives
+// factory/tests/test_v2_core.py TestScale checks node_caps gives
 // these numbers.
 var host32Capacity = materialize.ClusterCapacitySpec{CPUMilli: 30940, MemoryMiB: 63436, Pods: 500}
 
@@ -67,7 +67,7 @@ type scaleEnvelope struct {
 
 func readScaleEnvelope(t *testing.T, id string) scaleEnvelope {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "ops", "factory", "v2", "profiles", id+".json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "factory", "profiles", id+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}

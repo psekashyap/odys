@@ -27,7 +27,7 @@ from odys_brain.common import Refused, contracts, sha256_bytes, ts  # noqa: E402
 from odys_brain.decide import decide, precheck  # noqa: E402
 from odys_brain.view import View, load_scores, load_view  # noqa: E402
 
-FIX = os.path.join(REPO, 'ops', 'factory', 'v2', 'tests', 'fixtures', 'p6')
+FIX = os.path.join(REPO, 'factory', 'tests', 'fixtures', 'p6')
 FIXTURES = [os.path.join(FIX, f, 'brainview.json') for f in ('f06', 'f09')]
 EXAMPLES = os.path.join(REPO, 'contracts', 'examples')
 INDEX = os.path.expanduser('~/odys-evidence/v1/brain/BRAIN-INDEX.json')
@@ -126,11 +126,11 @@ class TestFixtures(unittest.TestCase):
 
 class TestConnectorCompatibility(unittest.TestCase):
     def test_every_candidate_action_passes_connector_params(self):
-        sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
+        sys.path.insert(0, REPO)
         try:
-            from v2.connector import schemas as conn   # read-only import of the connector contract
+            from factory.connector import schemas as conn   # read-only import of the connector contract
         finally:
-            sys.path.remove(os.path.join(REPO, 'ops', 'factory'))
+            sys.path.remove(REPO)
         seen = set()
         runs = [(synth_view(sc), '+450') for sc in ('db', 'deploy', 'crash')] + \
                [(load_view(f)[0], None) for f in FIXTURES]

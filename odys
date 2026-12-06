@@ -64,12 +64,12 @@
 #                                  the remediation executor's least-privilege RBAC for one world namespace on cluster I
 #                                  (local_env.world_rbac; `odys run` applies it itself to each world it creates). Rerun it
 #                                  after a restart: the postgres pod name changes. --policy: the remediation policy file
-#                                  (default ops/factory/v2/policy/remediation-policy.json)
+#                                  (default factory/policy/remediation-policy.json)
 #   odys pending [--approvals DIR]
 #   odys approve <DECISION_HASH> [--reason TEXT] [--approvals DIR]
 #   odys deny <DECISION_HASH> [--reason TEXT] [--approvals DIR]
 #                                  a high-risk remediation decision waiting for a person (`odys run --approve-high auto`
-#                                  decides them itself): ops/factory/v2/governance.py
+#                                  decides them itself): factory/governance.py
 #   odys approvals-root [--approvals DIR]
 #                                  print the one approvals root (ODYS_APPROVALS_DIR, else <local home>/connector/approvals),
 #                                  e.g. for odys-brain-server --approvals
@@ -121,7 +121,7 @@
 #   odys help
 #
 # Environment (odys.env.example): ODYS_FACTORY_STORE (default ~/factory-store), ODYS_LOCAL_HOME (~/.local/state/odys/local),
-# ODYS_BUILD_HOME (~/.local/state/odys/build), ODYS_SAFETY_POLICY (ops/factory/v2/policy/safety-policy.json),
+# ODYS_BUILD_HOME (~/.local/state/odys/build), ODYS_SAFETY_POLICY (factory/policy/safety-policy.json),
 # ODYS_REPLAY_ROOT (~/odys-work/replay), ODYS_REQUALIFY_ROOT (~/odys-work/requalify), ODYS_PYTHON (python3),
 # ODYS_MODELS_PYTHON, ODYS_HEAVY_LOCK (~/odys-work/.heavy.lock), HOLD_FILES (default ~/odys-work/completion/LIVE-HOLD and
 # the STOP latch of the store in use).
@@ -157,7 +157,7 @@ factory_on() {   # factory_on [I]: FACTORY is the Factory CLI on cluster I (defa
   [[ "$i" =~ ^[0-7]$ ]] || die "--cluster is 0 to 7 (got '$i')"
   if [ "$i" -eq 0 ]; then name=odys-local; home=$ODYS_LOCAL_HOME; else name="odys-local-$((i + 1))"; home="$ODYS_LOCAL_HOME/clusters/$name"; store="$STORE/clusters/$name"; fi
   export KUBECONFIG="$home/kubeconfig"
-  FACTORY=("$PY" -I -B "$REPO/ops/factory/v2/cli.py" factory --store "$store" --local-home "$home" --local-name "$name" --prom-port "$((19092 + i))")
+  FACTORY=("$PY" -I -B "$REPO/factory/cli.py" factory --store "$store" --local-home "$home" --local-name "$name" --prom-port "$((19092 + i))")
 }
 post_seal_root() {   # where `odys run` writes the post-seal output of its campaigns and `odys ui` finds the latest one
   outside "the post-seal root (ODYS_POST_SEAL_ROOT)" "${ODYS_POST_SEAL_ROOT:-$HOME/odys-work/post-seal}"
@@ -323,7 +323,7 @@ case "$cmd" in
     fi
     approvals_env
     export ODYS_FACTORY_STORE="$STORE"
-    exec "$PY" -I -B "$REPO/ops/factory/v2/governance.py" "$cmd" ${hash[@]+"${hash[@]}"} ${ARGS[@]+"${ARGS[@]}"} ;;
+    exec "$PY" -I -B "$REPO/factory/governance.py" "$cmd" ${hash[@]+"${hash[@]}"} ${ARGS[@]+"${ARGS[@]}"} ;;
   local | lab | plan)
     die "'$cmd' was removed: odys up, odys run <SCENARIO>|--all, odys status, odys stop, odys down (see: odys help)" ;;
   package)
@@ -362,14 +362,14 @@ case "$cmd" in
         *) pass+=("${ARGS[$i]}"); i=$((i + 1)) ;;
       esac
     done
-    exec "$PY" -I -B "$REPO/ops/factory/v2/refusal_watch.py" check "${pass[@]}" ;;
+    exec "$PY" -I -B "$REPO/factory/refusal_watch.py" check "${pass[@]}" ;;
   doctor)
     if [ "${1:-}" = connector ]; then
       shift
       take "doctor connector" --context:val --executor-config:in --json -- "$@"
       gave --context && gave --executor-config || die "doctor connector needs --context CONTEXT and --executor-config FILE"
       no_hold
-      exec "$PY" -I -B "$REPO/ops/factory/v2/cli.py" doctor "${ARGS[@]}"
+      exec "$PY" -I -B "$REPO/factory/cli.py" doctor "${ARGS[@]}"
     fi
     take doctor --offline --cluster:val -- "$@"
     local_home
@@ -438,18 +438,18 @@ case "$cmd" in
       operations)    # read-only: the odys.live-operation.v1 records of a state, for Mission Control (ODYS_LIVE_OPERATIONS)
         shift
         take "govern operations" --state:in --out:new -- "$@"
-        held "$PY" -I -B "$REPO/ops/factory/v2/governance.py" operations ${ARGS[@]+"${ARGS[@]}"} ;;
+        held "$PY" -I -B "$REPO/factory/governance.py" operations ${ARGS[@]+"${ARGS[@]}"} ;;
       outcome)       # live decisions only (operator connector): measure from a sealed stage, record once in the state, evaluate on the evaluator plane
         shift
         take "govern outcome" --state:in --decision:in --config:in --connector-state:in --connector-config:in --stage-dir:in --eval-dir:out -- "$@"
         no_hold      # it appends to a ledger: not stopped half-way, so not under the watchdog
-        exec "$PY" -I -B "$REPO/ops/factory/v2/governance.py" outcome ${ARGS[@]+"${ARGS[@]}"} ;;
+        exec "$PY" -I -B "$REPO/factory/governance.py" outcome ${ARGS[@]+"${ARGS[@]}"} ;;
     esac
     # governance.py appends to the ledger of an existing state. Here every verdict starts a new state, in a place of its own.
     take govern --state:new --decision:in --trace:in --approve-high:val --approvals:out --config:in -- "$@"
     case "$(arg --approve-high)" in '' | manual | auto) ;; *) die "govern: --approve-high is manual or auto" ;; esac
     approvals_env
-    held "$PY" -I -B "$REPO/ops/factory/v2/governance.py" govern ${ARGS[@]+"${ARGS[@]}"} ;;
+    held "$PY" -I -B "$REPO/factory/governance.py" govern ${ARGS[@]+"${ARGS[@]}"} ;;
   learn)
     sub=${1:-}
     [ "$#" -gt 0 ] && shift
@@ -458,9 +458,9 @@ case "$cmd" in
       recommend) take "learn recommend" --episodes:in --out:new --min-samples:val -- "$@" ;;
       *) die "learn needs one of: export, recommend" ;;
     esac
-    held "$PY" -I -B "$REPO/ops/factory/v2/learning.py" "$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
+    held "$PY" -I -B "$REPO/factory/learning.py" "$sub" ${ARGS[@]+"${ARGS[@]}"} ;;
   policy)
-    die "'policy' was removed: the remediation policy is a plain file you edit (ops/factory/v2/policy/remediation-policy.json, or ODYS_REMEDIATION_POLICY); nothing drafts or adopts it" ;;
+    die "'policy' was removed: the remediation policy is a plain file you edit (factory/policy/remediation-policy.json, or ODYS_REMEDIATION_POLICY); nothing drafts or adopts it" ;;
   ui)
     script="$REPO/apps/odys-mission-control/scripts/demo-replay.sh"
     # no directory: the latest local campaign's post-seal output (bare `odys ui` falls back to the synthetic records)

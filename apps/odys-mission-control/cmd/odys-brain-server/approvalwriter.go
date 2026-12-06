@@ -1,7 +1,7 @@
 package main
 
 // Approve/deny in Mission Control for one server session. The decision is
-// written by the one approvals writer (ops/factory/v2/connector/approvals.py)
+// written by the one approvals writer (factory/connector/approvals.py)
 // through the CLI a person runs, `./odys approve|deny <decision_hash>
 // [--reason TEXT]`, with a fixed argv (no shell) and the approvals root this
 // server reads: as the OS user this server runs as, exactly as the CLI does.

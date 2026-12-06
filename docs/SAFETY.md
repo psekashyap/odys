@@ -60,7 +60,7 @@ flowchart TB
   style SAFE fill:#fafbfc,stroke:#cbd5e0,color:#2d3748
 ```
 
-`ops/factory/v2/governance.py` evaluates every rule for each decision that selects an action and records one verdict.
+`factory/governance.py` evaluates every rule for each decision that selects an action and records one verdict.
 A refusal lists each failed rule with its values.
 
 | Rule | What it enforces | Default |
@@ -91,7 +91,7 @@ On the default governance path (`odys govern`), an allowed action is submitted t
 violation. Executor code does exist in the repository, in two places, each behind its own explicit switch, and `odys`
 routes neither. Three further controls hold the line there:
 
-- **Connector modes.** The remediation connector (`ops/factory/v2/connector/`) has the modes OBSERVE, SHADOW and
+- **Connector modes.** The remediation connector (`factory/connector/`) has the modes OBSERVE, SHADOW and
   AUTO_RECOVER. A missing or invalid configuration means OBSERVE, a request can only lower the configured mode, and
   the configuration is read again just before any execution.
 - **The bounded executor is reachable only through an operator's governed live submission, and it stays closed.**
@@ -103,9 +103,8 @@ routes neither. Three further controls hold the line there:
   with its executor enabled and an adopted policy. The Engine then re-runs its own policy, conflict, approval, budget,
   cooldown and TTL checks. `odys` passes none of these options, and the live path is closed (`LIVE_CLOSED` in
   `governance.py`) until the executor's applied permissions are verified on the cluster: `odys rbac` prepares
-  and checks them on the ODYS-owned local cluster only and leaves the executor off. The standalone connector server
-  (`connector/server.py`) can build the executor under the same explicitly enabled configuration; `odys` does not
-  route to it.
+  and checks them on the ODYS-owned local cluster only and leaves the executor off. Nothing else builds it:
+  the standalone connector server, the mock Brain and the HTTP API were removed because nothing launched them.
 - **The arena executor carries no remediation of its own.** Its former in-executor remediation controller and the
   Brain's recovery-handoff path were removed from `arena`; the Factory still prepares every episode with
   `ARENA_FACTORY_AUTO_REMEDIATION` set to `false`. Remediation goes only through governance and the connector executor,
@@ -132,19 +131,19 @@ checked by the Factory before every episode, and none of it can be satisfied by 
   recorded ones. An external or replaced cluster is refused. The local session record states `operator_is_human:
   false`: it proves ownership, not approval.
 - **The build.** `./odys setup` builds the executables of this checkout and writes `BUILD-MANIFEST.json`
-  (`ops/factory/v2/build_manifest.py`): the source revision, the toolchain, the SHA-256 of every executable, the guard,
+  (`factory/build_manifest.py`): the source revision, the toolchain, the SHA-256 of every executable, the guard,
   runner and barrier hashes and the runtime image ID. Every episode verifies the installed executables against it, and
   the guard is staged only when it is the guard the executables accept (`guardbridge.GuardV5SHA256`).
-- **The policy.** One committed, editable default policy, `ops/factory/v2/policy/safety-policy.json` (`ODYS-DEFAULT`;
+- **The policy.** One committed, editable default policy, `factory/policy/safety-policy.json` (`ODYS-DEFAULT`;
   `ODYS_SAFETY_POLICY` names another file). A policy that drops an invariant or has an invalid or incoherent limit is
   refused (`safety_policy.problems`). The guard ceilings are compiled into the executor, so a policy ceiling below a
   compiled one is refused too (`build_manifest.policy_compatibility`): the executor could not enforce it. The guard
   floors are the larger of the compiled and the policy value; a plan can tighten a limit but never lower it.
-- **The capacity.** The cluster's capacity is discovered by one function (`ops/factory/v2/cluster_capacity.py`), and
+- **The capacity.** The cluster's capacity is discovered by one function (`factory/cluster_capacity.py`), and
   the world is sized for the run profile within it; the host gate is checked before every launch.
 - **F02 (rule F02-MTA-1).** The executor's pre-injection gate measures the episode's own healthy baseline B and
   refuses to inject unless B x A x 1.25 < 300 rps. A is 6.43, the largest amplification ever sealed, until a measured
-  value exists for this build on this cluster (`ops/factory/v2/rules/f02_screen.py`). `factory_episode.run` records each
+  value exists for this build on this cluster (`factory/rules/f02_screen.py`). `factory_episode.run` records each
   F02 episode's measured amplification (`f02_screen.record_episode`: the guard's peak internal request rate during the
   fault over B), so A = max(6.43, measured); a lower measurement never lowers A.
 - **A quiet host.** `odys run` launches nothing while a build, a Go test, npm, vitest or playwright runs, or while another
@@ -158,7 +157,7 @@ checked by the Factory before every episode, and none of it can be satisfied by 
 
 The options `--authorize`, `--i-am-the-human-operator`, `--i-state` and `--provider-opt-in` are gone and are usage
 errors. A remediation decision that needs a human is answered with `./odys approve`, `./odys deny` and
-`./odys pending` (`ops/factory/v2/governance.py`).
+`./odys pending` (`factory/governance.py`).
 
 Limitations, stated plainly:
 
@@ -173,12 +172,12 @@ Limitations, stated plainly:
 
 | Control | Code | Behaviour |
 |---|---|---|
-| Single Kubernetes writer | `ops/factory/v2/arena_episode.py`, `admission.py` | an exclusive lock on the store's `WRITER.lock`; a second writer is refused |
-| STOP latch | `ops/factory/v2/local_env.py`, `factory_cli.py`, `factory_episode.py`, `lifecycle.py` | checked before every launch, at admission, at the runner GO and before every phase |
+| Single Kubernetes writer | `factory/arena_episode.py`, `admission.py` | an exclusive lock on the store's `WRITER.lock`; a second writer is refused |
+| STOP latch | `factory/local_env.py`, `factory_cli.py`, `factory_episode.py`, `lifecycle.py` | checked before every launch, at admission, at the runner GO and before every phase |
 | Isolation | `arena/internal/worldgen`, `episodeharness` | one generated world in its own namespace, destroyed afterwards |
-| Bounded faults | `ops/factory/v2/safety_policy.py`, `arena/internal/fault/actuator/` | a closed set of invariants that a plan can only tighten; wall-clock bounds; actuator parameter ranges |
+| Bounded faults | `factory/safety_policy.py`, `arena/internal/fault/actuator/` | a closed set of invariants that a plan can only tighten; wall-clock bounds; actuator parameter ranges |
 | Resource guard | `tools/guard/guard_v5_def010.py`, `arena/internal/factory/guardbridge` | an independent process checks request rates, queue depth, span volume, memory and disk every 15 s; two consecutive breaches stop the episode and delete its namespace; a check that cannot be evaluated counts as a breach |
-| Host gate | `ops/factory/v2/host_capacity.py`, `preflight.py` | memory, memory balloon and disk checked before a launch; a model of the host, not a guarantee |
+| Host gate | `factory/host_capacity.py`, `preflight.py` | memory, memory balloon and disk checked before a launch; a model of the host, not a guarantee |
 | Cleanup | `lifecycle.py`, `arena/internal/episodeharness/cleanup.go` | always runs, also after STOP or an error; a failed cleanup fails the run (the episode is invalid or inconclusive) and stops a campaign |
 
 ### The two disk floors
@@ -188,7 +187,7 @@ both must hold.
 
 | Floor | Value | Set by | Enforced by |
 |---|---|---|---|
-| Host gate, `host_gate.disk_free_min_gib` | 6 GiB in the default policy | `ops/factory/v2/policy/safety-policy.json` | `host_capacity.host_gate` before every launch, `preflight.check_resources` |
+| Host gate, `host_gate.disk_free_min_gib` | 6 GiB in the default policy | `factory/policy/safety-policy.json` | `host_capacity.host_gate` before every launch, `preflight.check_resources` |
 | Guard, `guard.floors.disk_free_min_gib` | 12 GiB | compiled into the executor release (`guardbridge.MinFloors`) and the guard thresholds; a plan may only raise it | `preflight.check_resources` before a launch; the guard every 15 s during an episode, where two consecutive breaches stop it |
 
 The host-gate floor was lowered from a share of the disk (`min(50, 25 %)`, 36 GiB on the reference host) to 6 GiB
@@ -200,12 +199,12 @@ still refused by the preflight, and an episode during which free disk falls belo
 
 A sealed record is useful only if the bytes on disk are the bytes that were sealed.
 
-- The Factory's record writer (`ops/factory/v2/common.py`, `write_bytes_once`) writes the complete bytes to a
+- The Factory's record writer (`factory/common.py`, `write_bytes_once`) writes the complete bytes to a
   temporary file, flushes it, reads it back, flushes the directory, and only then gives the record its final name with
   a hard link, which is atomic and exclusive. The live observer uses the same function; the Brain has its own copy of
   the same steps, because it imports nothing of the Factory.
 - What that gives, each point covered by a test with other processes writing, reading or being killed
-  (`ops/factory/v2/tests/test_v2_record_integrity.py`): a reader sees no file or the whole record; of several writers
+  (`factory/tests/test_v2_record_integrity.py`): a reader sees no file or the whole record; of several writers
   of one path exactly one succeeds and nothing is ever replaced; a short write, a full disk, an I/O error or a killed
   writer leaves nothing at the final path; and the hash the writer returns, which callers record, is the hash of the
   stored file.
@@ -225,7 +224,7 @@ A sealed record is useful only if the bytes on disk are the bytes that were seal
 - The Brain-safe view is built from an allowlist (`arena/internal/brainview`); the Brain's input guard refuses
   evaluator paths and truth fields (`apps/odys-brain/odys_brain/guard.py`).
 - The evaluators re-hash each sealed decision and log their access to the truth before reading it; reading the truth
-  before the seal is refused (`ops/factory/v2/brain_scorecard.py`).
+  before the seal is refused (`factory/brain_scorecard.py`).
 - Mission Control serves the two planes from different origins. Exported evidence bundles are scanned for planted
   truth tokens in raw, base64, hex and URL-encoded forms before they can be served (`internal/leakscan`).
 

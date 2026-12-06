@@ -4,7 +4,7 @@ can promote it only on worlds it never saw. Stdlib only; fake inventories, no mo
   python3 -I -B apps/odys-models/tests/test_training_worlds.py
 
 The ids below are FAKE (repeated hex digits). The real Day 9 training groups are world_bundle_sha256 values (the group key of the
-Day 9 world-group split, arena.day9.world-group-split.v1, ops/factory/v2/tools/dataset_provider.py GROUP_KEY); they exist only in
+Day 9 world-group split, arena.day9.world-group-split.v1, factory/tools/dataset_provider.py GROUP_KEY); they exist only in
 the private packaging run's inputs, not in this repository.
 """
 import json

@@ -72,8 +72,8 @@ class LiveObserverTest(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(out, '%04d' % seq, 'brain')))
 
         # the governance ledger verifies (hash chain) and nothing was executed
-        sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
-        from v2.connector import engine
+        sys.path.insert(0, REPO)
+        from factory.connector import engine
         self.assertTrue(engine.verify_audit(os.path.join(out, '_governance', 'GOVERNANCE-LEDGER.jsonl'))['ok']
                         if os.path.exists(os.path.join(out, '_governance', 'GOVERNANCE-LEDGER.jsonl')) else True)
 
@@ -233,7 +233,7 @@ class NoHandoffTest(unittest.TestCase):
     the Arena gate is gone, with its grant files."""
 
     def test_the_observer_has_no_handoff_path(self):
-        sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
+        sys.path.insert(0, REPO)
         sys.path.insert(0, HERE)
         import live_observer
         self.assertFalse([n for n in dir(live_observer) if 'handoff' in n.lower() or 'grant' in n.lower()])
@@ -252,12 +252,12 @@ class CampaignAuthorityTest(unittest.TestCase):
 
     def test_the_shell_campaign_record_never_lets_a_model_act(self):
         from unittest import mock
-        for p in (os.path.join(REPO, 'ops', 'factory'), os.path.join(REPO, 'ops', 'factory', 'v2', 'tests'), HERE):
+        for p in (REPO, os.path.join(REPO, 'factory', 'tests'), HERE):
             if p not in sys.path:
                 sys.path.insert(0, p)
         import live_observer
         import test_governance as tg
-        from v2 import governance as gv
+        from factory import governance as gv
         with tempfile.TemporaryDirectory(prefix='odys-live-campaign-') as d:
             rec, pin, sha = tg.make_campaign(os.path.join(d, 'camp'))
             dec = tg.on_model_authority(tg.mk(kind='restart'), sha)

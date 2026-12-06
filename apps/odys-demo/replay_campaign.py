@@ -121,8 +121,8 @@ def run_step(name, argv, log, timeout_s):
 
 
 def _detached_report(out, episode):
-    sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
-    from v2 import local_env          # noqa: E402  (the post-seal of `odys run`: the same detached report step)
+    sys.path.insert(0, REPO)
+    from factory import local_env          # noqa: E402  (the post-seal of `odys run`: the same detached report step)
     return local_env.report_step(out, episode, local_env.launch_detached)
 
 

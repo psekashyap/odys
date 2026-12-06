@@ -321,7 +321,7 @@ func applyServiceConfigOverrides(cfg *config.Config, o *WorldOverrides) {
 // the same property check: min_s, max_s, relative_width and every bound
 // rounded to 6 digits, bounds_s[0] == min_s, every consecutive ratio within
 // 1e-5 of 1 + relative_width, the last bound the first >= max_s). The range is chosen from a measured
-// or estimated latency range (ops/factory/v2/executor_config.py
+// or estimated latency range (factory/executor_config.py
 // latency_range_from_histogram) and the width from the resolution the
 // derived checks need. The override is a world input like the others:
 // recorded in world.json (overrides + latency_resolution, so the bundle

@@ -1,6 +1,6 @@
 package odysrec
 
-// odys.live-operation.v1 (ops/factory/v2/governance.py operations): the
+// odys.live-operation.v1 (factory/governance.py operations): the
 // operational records of governed LIVE decisions. They are read like the
 // live observer's records (brainplane/liveobs.go): each one is bound to its
 // producer's log by sha256, decoded strictly (no unknown field), and must

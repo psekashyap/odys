@@ -102,7 +102,7 @@ func runCases(t *testing.T, cases []tcase) {
 }
 
 func templatePath() string {
-	return filepath.Join("..", "..", "..", "..", "ops", "factory", "compound", "q01c", "Q01C-TOLERANCES.TEMPLATE.UNSIGNED.json")
+	return filepath.Join("testdata", "tolerances-template.unsigned.json")
 }
 
 func TestQ01CValidityChecks(t *testing.T) {

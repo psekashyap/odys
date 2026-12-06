@@ -29,7 +29,7 @@ func repoRoot() string {
 const Canary = "ODYS-CANARY-EVAL-7f3a91c2"
 
 func p6Index() string {
-	return filepath.Join(repoRoot(), "ops", "factory", "v2", "tests", "fixtures", "p6", "PROVENANCE.json")
+	return filepath.Join(repoRoot(), "factory", "tests", "fixtures", "p6", "PROVENANCE.json")
 }
 
 // copyDir copies the files of src (one level) into a fresh temp dir.
@@ -241,7 +241,7 @@ func TestBoundRecordsResolveEvidence(t *testing.T) {
 			Events []json.RawMessage `json:"events"`
 		} `json:"kubernetes"`
 	}
-	raw, _ := os.ReadFile(filepath.Join(repoRoot(), "ops", "factory", "v2", "tests", "fixtures", "p6", "f06", "brainview.json"))
+	raw, _ := os.ReadFile(filepath.Join(repoRoot(), "factory", "tests", "fixtures", "p6", "f06", "brainview.json"))
 	if err := json.Unmarshal(raw, &bv); err != nil {
 		t.Fatal(err)
 	}

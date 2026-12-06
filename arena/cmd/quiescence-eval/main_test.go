@@ -21,7 +21,7 @@ import (
 // empty stage with the repository's checked-in v2 tolerances fixture and
 // proves the printed verdict is byte-for-byte quiescence.Evaluate's for the same
 // input; flag validation is tested separately.
-const fixtureTolerances = "../../../ops/factory/tests/fixtures/queue_c13/Q01-V2-TOLERANCES.json"
+const fixtureTolerances = "../../../factory/smoke/tests/fixtures/q01/C12.json"
 
 func args(stage string) []string {
 	return []string{"-stage-dir", stage, "-gate-a-end", "2026-11-03T10:00:00Z", "-episode-id", "ep-0123456789abcdef0123", "-seed", "7",
@@ -233,9 +233,9 @@ func withContract(stage, contract string, extra ...string) []string {
 }
 
 // The Go canonical hash reproduces the Python stamps and scientific_sha256
-// of the frozen I4 example (ops/factory/v2/iface/examples).
+// of the frozen I4 example (factory/iface/examples).
 func TestContractHashesMatchThePythonInterface(t *testing.T) {
-	raw, err := os.ReadFile("../../../ops/factory/v2/iface/examples/experiment-contract.v2.json")
+	raw, err := os.ReadFile("../../../factory/iface/examples/experiment-contract.v2.json")
 	if err != nil {
 		t.Skipf("I4 example not readable: %v", err)
 	}
@@ -249,7 +249,7 @@ func TestContractHashesMatchThePythonInterface(t *testing.T) {
 	if got, err := scientificSHA256(raw); err != nil || got != c.Sci {
 		t.Fatalf("scientific_sha256 %s (%v), the example states %s", got, err, c.Sci)
 	}
-	cat, err := os.ReadFile("../../../ops/factory/v2/iface/examples/metric-catalogue.v1.json")
+	cat, err := os.ReadFile("../../../factory/iface/examples/metric-catalogue.v1.json")
 	if err != nil {
 		t.Skipf("I10 example not readable: %v", err)
 	}
@@ -425,7 +425,7 @@ func TestRunContractModeRefusals(t *testing.T) {
 // The FROZEN golden (I4 rev 1.3 iface/examples, SYNTHETIC): every rule
 // holds, and the scientific_sha256 pin is its own.
 func TestFrozenContractGolden(t *testing.T) {
-	path := "../../../ops/factory/v2/iface/examples/experiment-contract.v2.FROZEN-SYNTHETIC.json"
+	path := "../../../factory/iface/examples/experiment-contract.v2.FROZEN-SYNTHETIC.json"
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("the I4 FROZEN golden is missing: %v", err)

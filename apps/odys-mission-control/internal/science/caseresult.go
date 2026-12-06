@@ -6,7 +6,7 @@ import (
 )
 
 // CaseResultSchema is the supervisor's CASE-RESULT.json schema
-// (ops/factory/supervisor/arena_factory.py).
+// (the V1 supervisor, arena_factory.py; not in this repository).
 const CaseResultSchema = "day9.factory.case-result.v1"
 
 // Slot categories (arena_factory.py classify / classify_compound).

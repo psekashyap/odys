@@ -22,7 +22,7 @@ def source_catalog():
     checked against the content sha256 the copy recorded."""
     with open(MC) as f:
         ref = json.load(f)['web_copy']['release_refresh']
-    assert re.match(r'^ops/factory/v2/catalog/CATALOG-[0-9a-f]{8}\.json$', ref['from']), ref['from']
+    assert re.match(r'^factory/catalog/CATALOG-[0-9a-f]{8}\.json$', ref['from']), ref['from']
     with open(os.path.join(REPO, ref['from']), 'rb') as f:
         raw = f.read()
     assert hashlib.sha256(raw).hexdigest() == ref['catalog_sha256'], 'the Factory catalog the refresh was made from'
@@ -46,7 +46,7 @@ class FaultCatalogRelease(unittest.TestCase):
     def test_scope_names_the_source_catalog_revision(self):
         rev = self.factory['release']['revision']
         self.assertRegex(rev, r'^[0-9a-f]{40}$')
-        self.assertEqual(self.source, 'ops/factory/v2/catalog/CATALOG-%s.json' % rev[:8])
+        self.assertEqual(self.source, 'factory/catalog/CATALOG-%s.json' % rev[:8])
         self.assertIn('Factory release revision %s ' % rev[:8], self.mc['release_scope'])
 
     def test_every_scenario_of_the_factory_catalog_is_a_row_with_its_release_status(self):

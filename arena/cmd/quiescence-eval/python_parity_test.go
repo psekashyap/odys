@@ -15,14 +15,14 @@ import (
 )
 
 // Review REVIEW-GEN-F-2960a99 M-6: the Go driver (this command, -contract)
-// and the independent Python evaluator (ops/factory/v2/evaluator) on the
+// and the independent Python evaluator (factory/evaluator) on the
 // same input, in-tree. For every committed Python v4 fixture, quiescence-eval
 // -contract runs on its stage, contract and record, and each check's status
 // and values must equal the independent evaluator's committed per-check
 // results (independent-checks.json, regenerated and checked by the Python
 // suite so it cannot go stale): same ids in the same order, the same status,
 // the same value keys, values within 1e-9 relative.
-const pyFixtures = "../../../ops/factory/v2/evaluator/tests/fixtures/synthetic"
+const pyFixtures = "../../../factory/evaluator/tests/fixtures/synthetic"
 
 func TestGoAgreesWithThePythonEvaluatorOnTheV4Fixtures(t *testing.T) {
 	dirs, _ := filepath.Glob(filepath.Join(pyFixtures, "v4-*"))

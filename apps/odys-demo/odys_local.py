@@ -36,7 +36,7 @@ The 14 scenarios: F01-F09, DC-1v2, DC-2v2, IC-1, IC-2v2, QW-1v2.
 running episode stops and cleans up. Remove the latch file to continue. `down` deletes the cluster(s) after verifying
 that odys created them. `rbac` gives the remediation executor's service account its least-privilege permissions in one
 world namespace of cluster I (local_env.world_rbac: the remediation policy file, default
-ops/factory/v2/policy/remediation-policy.json, and the world's postgres deployment) and checks them. Rerun it after a
+factory/policy/remediation-policy.json, and the world's postgres deployment) and checks them. Rerun it after a
 restart: the postgres pod name changes.
 
 `report` regenerates the incident reports of one episode next to its post-seal output (<post-seal dir>/reports/<episode>):
@@ -57,8 +57,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
-from v2 import cost_estimate, lab_env, local_env, planner  # noqa: E402
+sys.path.insert(0, REPO)
+from factory import cost_estimate, lab_env, local_env, planner  # noqa: E402
 
 REMOVED_FLAGS = ('--authorize', '--i-am-the-human-operator', '--i-state', '--provider-opt-in', '--execute', '--seed', '--reuse-seed',
                  '--topology', '--runtime-image')
@@ -310,7 +310,7 @@ def main(argv=None):
                 return refuse('run takes --cluster I (one cluster) or --clusters N (the first N), not both', 64)
             tools = None
             if a.kubectl or a.modcache:
-                from v2 import factory_cli
+                from factory import factory_cli
                 try:
                     tools = factory_cli.tool_paths(a.kubectl, a.modcache)
                 except factory_cli.FactoryRefused as e:

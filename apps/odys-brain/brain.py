@@ -63,7 +63,7 @@ class NotDurable(OSError):
 def write_once(path, obj):
     """Persist one sealed record exactly once, complete or not at all.
 
-    The same steps as the Factory's record writer (ops/factory/v2/common.py, write_bytes_once), kept here on purpose: the
+    The same steps as the Factory's record writer (factory/common.py, write_bytes_once), kept here on purpose: the
     Brain imports nothing of the Factory. The bytes are written completely to a temporary file beside the destination and
     flushed; the directory is flushed; only then does the final name appear, by a hard link, which is atomic and exclusive.
     A reader sees no file or the whole record. An existing record is never replaced, also not by a second writer racing

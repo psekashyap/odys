@@ -6,7 +6,7 @@ package quiescence
 // instead: the episode shape (E2, one fault), the closed metric set
 // (Metrics) and an implicit statistical meaning (a point estimate against a
 // human threshold). A v4 record states all three, in the terms of the frozen
-// interfaces (ops/factory/v2/iface: I4 experiment-contract.v2 checks, I10
+// interfaces (factory/iface: I4 experiment-contract.v2 checks, I10
 // metric-catalogue.v1):
 //
 //   - shape: the scenario shape the manifest must record, and the fault
@@ -17,7 +17,7 @@ package quiescence
 //     and policy_sha256) and its freeze instant (the contract's freeze_at).
 //     Q01-FREEZE requires the freeze strictly before the fault's journaled
 //     application: no threshold may be chosen from post-injection data.
-//   - content_sha256: the record's stamp (ops/factory/v2/common.stamp),
+//   - content_sha256: the record's stamp (factory/common.stamp),
 //     verified by ParseTolerances over the record's canonical bytes.
 //   - metrics: the I10 catalogue (MechanismMetrics): the seven Q01 v1-v3
 //     metrics, computed exactly as in v1-v3, and the thirteen single-fault

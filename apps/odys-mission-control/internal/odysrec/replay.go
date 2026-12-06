@@ -26,7 +26,7 @@ import (
 //     apps/odys-demo/evidence_pack.py beside the sealed Factory views it
 //     verified, each with leakage_precheck PASS);
 //   - the Factory V2 P6 test-fixture PROVENANCE.json
-//     (ops/factory/v2/tests/fixtures/p6), whose reduced views are subsets of
+//     (factory/tests/fixtures/p6), whose reduced views are subsets of
 //     sealed views: served as REPLAY with reduced=true and the full view's
 //     sha256.
 //

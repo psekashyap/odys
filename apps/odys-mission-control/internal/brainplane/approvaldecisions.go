@@ -4,7 +4,7 @@ package brainplane
 // brain server mints a random token when it starts (`./odys ui` prints the
 // URL that carries it), and every POST must carry that token, come from the
 // server's own origin and arrive on a loopback connection. A decision is
-// written by the one approvals writer, ops/factory/v2/connector/approvals.py,
+// written by the one approvals writer, factory/connector/approvals.py,
 // through the same CLI a person runs (`./odys approve|deny <decision_hash>`),
 // as the OS user this server runs as; this package never writes a record.
 // The connector Engine still re-checks the approval before it executes and

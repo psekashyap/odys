@@ -36,7 +36,7 @@ import (
 // PreInjectionGateSchema versions the sealed gate file.
 const PreInjectionGateSchema = "arena.factory.pre-injection-screen.v1"
 
-// The F02-MTA-1 raise-only floors (ops/factory/v2/rules/f02_mta1.py RULE
+// The F02-MTA-1 raise-only floors (factory/rules/f02_mta1.py RULE
 // a_floor 6.43 and stress_floor 1.25, V1_REFERENCE). The gate refuses any
 // amplification or stress below them, so a gate file can only tighten the
 // rule's screen, never loosen it (REVIEWED DECISION POINT D-1). The

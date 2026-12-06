@@ -144,8 +144,8 @@ class Inputs(unittest.TestCase):
 
     @staticmethod
     def _decision_hash(req):
-        sys.path.insert(0, os.path.join(fixture.REPO, 'ops', 'factory'))
-        from v2.connector import approvals
+        sys.path.insert(0, fixture.REPO)
+        from factory.connector import approvals
         return approvals.decision_hash(req)
 
     def _verdict_with_request(self, req):

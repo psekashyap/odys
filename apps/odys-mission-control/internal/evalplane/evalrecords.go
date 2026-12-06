@@ -19,7 +19,7 @@ import (
 )
 
 // File-based decision evaluations (odys.decision.evaluation.v1, produced by
-// the independent evaluator, lane D's ops/factory/v2/decision_eval.py
+// the independent evaluator, lane D's factory/decision_eval.py
 // projection). Evaluator-only: this file lives in the evaluator plane and
 // nothing here flows to the Brain plane.
 //

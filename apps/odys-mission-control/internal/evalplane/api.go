@@ -460,7 +460,7 @@ type Provenance struct {
 func (s *Store) provenance(w http.ResponseWriter, _ *http.Request, _ authz.Principal) {
 	p := Provenance{BundleID: s.BundleID, BundleKind: s.Descriptor.BundleKind, Synthetic: s.Synthetic, CreatedBy: s.Descriptor.CreatedBy,
 		BrainSeal: s.Descriptor.Partitions.Brain, EvaluatorSeal: s.Descriptor.Partitions.Evaluator, CatalogueRefusal: s.catErr,
-		FamilyTableSource: "ops/factory/supervisor/arena_factory.py ACTUATOR (pinned by test; some older documents give family F03, error rate, a different name)",
+		FamilyTableSource: "factory/families.py FAMILIES (pinned by test; some older documents give family F03, error rate, a different name)",
 		Disclosures: []string{
 			"LOCAL RESEARCH: CANONICAL_ADMITTED = 0; custody is a second copy on the same VM, not off-VM custody.",
 			"Approval records from 2026-10-25T01:22Z onward are DELEGATED (written under operator delegation, not individually confirmed).",

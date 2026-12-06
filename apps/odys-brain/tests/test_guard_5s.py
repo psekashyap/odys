@@ -28,7 +28,7 @@ from odys_brain import guard  # noqa: E402
 from odys_brain.common import Refused  # noqa: E402
 from odys_brain.view import load_view  # noqa: E402
 
-FIX = os.path.join(REPO, 'ops', 'factory', 'v2', 'tests', 'fixtures', 'p6', 'f06', 'brainview.json')
+FIX = os.path.join(REPO, 'factory', 'tests', 'fixtures', 'p6', 'f06', 'brainview.json')
 # the frozen pattern before S1 (freeze-2 047296f3, guard.py:15)
 OLD = re.compile(r'^(?:[A-Za-z0-9][A-Za-z0-9._-]*\.)?brainview\.json$')
 NEW_5S = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]*\.brainview-5s\.json$')

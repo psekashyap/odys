@@ -16,7 +16,7 @@ import (
 	"github.com/psekashyap/odys/apps/odys-mission-control/internal/providers"
 )
 
-// Evaluator scorecards, written by ops/factory/v2/decision_eval.py:
+// Evaluator scorecards, written by factory/decision_eval.py:
 //
 //	<run>/<episode>/SCORECARD.json     odys.episode-scorecard.v1, one per evaluated episode
 //	<run>/CAMPAIGN-SCORECARD.json      odys.campaign-scorecard.v1, recomputed over every scorecard below <run>

@@ -968,7 +968,7 @@ func checkWorldTargetedLoad(sc Scenario, env Environment) error {
 // request header the node counts under its own label), (b) liveenv to read
 // it into TrafficRealization next to ObservedBaselineRPS, and then (c) this
 // check to use the measured stream rates instead of the planned ones, and
-// the evidence path (ops/factory/v2/measure_export.py) to export them as a
+// the evidence path (factory/measure_export.py) to export them as a
 // segment block. Neither file is this workstream's (interface request).
 
 // checkRealizedExternalLoad is the realized-front-door check of a scenario

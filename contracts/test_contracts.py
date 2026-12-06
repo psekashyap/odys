@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, 'examples'))
-sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
+sys.path.insert(0, REPO)
 import odys_contracts as oc  # noqa: E402
 import build_examples  # noqa: E402
 
@@ -55,18 +55,18 @@ class Examples(unittest.TestCase):
 
 class Parity(unittest.TestCase):
     def test_action_kinds_equal_connector_actions(self):
-        from v2.connector import schemas as conn
+        from factory.connector import schemas as conn
         self.assertEqual(tuple(conn.ACTIONS), oc.CONNECTOR_ACTIONS)
         kinds = oc.load_schema('odys.decision.v2')['properties']['candidate_actions']['items']['properties']['kind']['enum']
         self.assertEqual(tuple(kinds), oc.CONNECTOR_ACTIONS)
 
     def test_high_floor_equals_the_connector_approval_floor(self):
         """The actions a model never justifies are exactly the policy's always-HIGH actions."""
-        from v2.connector import policy as pol
+        from factory.connector import policy as pol
         self.assertEqual(tuple(pol.APPROVAL_FLOOR), oc.HIGH_FLOOR_ACTIONS)
 
     def test_decision_modes_never_include_auto_recover(self):
-        from v2.connector import schemas as conn
+        from factory.connector import schemas as conn
         modes = oc.load_schema('odys.decision.v2')['properties']['mode']['enum']
         self.assertEqual(modes, [m for m in conn.MODES if m != 'AUTO_RECOVER'])
 

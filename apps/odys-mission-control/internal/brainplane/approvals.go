@@ -4,7 +4,7 @@ package brainplane
 // server (envelope.Live):
 //
 //   - the approvals of HIGH remediation actions: the write-once records
-//     ops/factory/v2/connector/approvals.py keeps per decision hash
+//     factory/connector/approvals.py keeps per decision hash
 //     (<root>/<hash>/REQUEST-NNNN.json, odys.remediation-approval-request.v1,
 //     and DECISION-NNNN.json, odys.remediation-approval.v1). A decision is
 //     made by `./odys approve|deny <decision_hash>` (governance.py), as the

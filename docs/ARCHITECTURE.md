@@ -15,15 +15,15 @@ dashed grey is blocked or planned.
 | Component | Path | Language | Responsibility |
 |---|---|---|---|
 | Entry point | `odys` | bash | routes to the tools with an exact option allowlist; refuses outputs inside protected trees |
-| Factory control plane | `ops/factory/v2/` (`factory_cli.py`, `build_manifest.py`, `planner.py`, `admission.py`, `safety_policy.py`, `cluster_capacity.py`, `lifecycle.py`, `campaign.py`) | Python | the build of this checkout, planning, admission, safety policy, lifecycle records, and the per-episode seed and id helpers (`campaign.py`; there is no campaign runner) |
-| Local environment | `ops/factory/v2/local_env.py`, `apps/odys-demo/odys_local.py` | Python | one to eight disposable, bounded kind clusters that ODYS owns (`odys up`), and the Factory episodes `odys run` starts on them; it reuses the lab's cluster-ownership code ([LOCAL.md](LOCAL.md)) |
+| Factory control plane | `factory/` (`factory_cli.py`, `build_manifest.py`, `planner.py`, `admission.py`, `safety_policy.py`, `cluster_capacity.py`, `lifecycle.py`, `campaign.py`) | Python | the build of this checkout, planning, admission, safety policy, lifecycle records, and the per-episode seed and id helpers (`campaign.py`; there is no campaign runner) |
+| Local environment | `factory/local_env.py`, `apps/odys-demo/odys_local.py` | Python | one to eight disposable, bounded kind clusters that ODYS owns (`odys up`), and the Factory episodes `odys run` starts on them; it reuses the lab's cluster-ownership code ([LOCAL.md](LOCAL.md)) |
 | Arena executor | `arena/` (`cmd/arena-gate`, `internal/worldgen`, `internal/episodeharness`, `internal/liveenv`, `internal/brainview`) | Go | world generation, deployment, traffic, fault actuators, telemetry capture, the Brain-safe projection, cleanup |
-| Launch path and live observer | `apps/odys-demo/odys_local.py`, `ops/factory/v2/local_env.py` (`execute`), `apps/odys-demo/live_observer.py` | Python | `odys run`: one Factory child per scenario, each launch checked first (STOP, hold files, session, caps, no heavy work on the host); optional live observation |
+| Launch path and live observer | `apps/odys-demo/odys_local.py`, `factory/local_env.py` (`execute`), `apps/odys-demo/live_observer.py` | Python | `odys run`: one Factory child per scenario, each launch checked first (STOP, hold files, session, caps, no heavy work on the host); optional live observation |
 | Post-seal pipeline | `apps/odys-demo/` (`evidence_pack.py`, `pipeline.py`, `post_episode.sh`, `episode_science_step.py`) | Python, bash | splits a sealed episode into the two planes, replays models, Brain and governance, runs the evaluators |
 | Model streams | `apps/odys-models/` | Python | features, bundle trust, runtime pins, parity gates and SHADOW scoring |
 | Brain | `apps/odys-brain/` | Python | detection, hypotheses, bounded investigation, sealed decisions and decision sequences |
-| Governance | `ops/factory/v2/governance.py`, `ops/factory/v2/connector/` | Python | verdicts on proposed actions; the connector's modes, budgets and audit chain |
-| Evaluator | `ops/factory/v2/brain_scorecard.py`, `decision_eval*.py`, `post_seal_leakage_v2.py`, `tools/episode_science.py`, `tools/dataset_provider.py`; `apps/odys-demo/live_eval.py` | Python | detection, diagnosis, action and recovery judged against the truth; leakage checks; episode science |
+| Governance | `factory/governance.py`, `factory/connector/` | Python | verdicts on proposed actions; the connector's modes, budgets and audit chain |
+| Evaluator | `factory/brain_scorecard.py`, `decision_eval*.py`, `post_seal_leakage_v2.py`, `tools/episode_science.py`, `tools/dataset_provider.py`; `apps/odys-demo/live_eval.py` | Python | detection, diagnosis, action and recovery judged against the truth; leakage checks; episode science |
 | Contracts | `contracts/` | Python, JSON Schema | record formats and seal rules shared by every producer and consumer |
 | Mission Control | `apps/odys-mission-control/` | Go, TypeScript | the Brain-safe and evaluator servers, record verification, the web interface |
 | Check | `tools/check/` | Python | the test runner and its profiles |
@@ -34,7 +34,7 @@ The arena generates a world from a seed (`arena/internal/worldgen/generator.go`)
 asynchronous queues, and their dependencies (PostgreSQL, Redis, Kafka, RabbitMQ, MinIO). The same seed gives the same
 world specification and the same bundle hash. Five size regimes are defined, from 15 to 25 services up to 120 to 200
 services (`regimes.go`). The Factory planner launches only the smallest regime, plus the next one for compounds of two
-independent faults (`ops/factory/v2/planner.py`); larger worlds are generated in tests but are not run in the lab.
+independent faults (`factory/planner.py`); larger worlds are generated in tests but are not run in the lab.
 
 The scenario catalog of the pinned release has 9 single faults and 5 compounds: pod crash, service latency,
 application error-rate regression, database lock contention, Redis latency, a bad deployment that passes readiness
@@ -93,10 +93,10 @@ flowchart TB
   seconds by default (`episodeharness/live_lane.go`, `cmd/arena-gate/brain_live.go`). Live views carry metrics and
   Kubernetes status; logs and traces are marked unavailable until the final capture. The observation window opens on
   a whole second, so window boundaries do not reveal the fault instant at sub-second resolution.
-- **Seal.** After the run, the stage is sealed with a write-once `SHA256SUMS` list (`ops/factory/v2/arena_episode.py`).
+- **Seal.** After the run, the stage is sealed with a write-once `SHA256SUMS` list (`factory/arena_episode.py`).
 - **Evidence pack.** `apps/odys-demo/evidence_pack.py` splits a sealed episode into Brain-safe views and an evaluator
   part that holds the scenario, the fault, its target and its timing. It checks the archive against its recorded hash
-  and runs a structural leakage check first (`ops/factory/v2/baseline_observer.py`).
+  and runs a structural leakage check first (`factory/baseline_observer.py`).
 
 ## Model scoring (SHADOW)
 
@@ -195,7 +195,7 @@ flowchart LR
 | Investigation trace | `odys.investigation.trace.v1` | `apps/odys-brain` |
 | Decision | `odys.decision.v2` | `apps/odys-brain` |
 | Decision sequence | `odys.decision.sequence.v1` | `apps/odys-brain` |
-| Governance verdict | `odys.governance.verdict.v1` | `ops/factory/v2/governance.py` |
+| Governance verdict | `odys.governance.verdict.v1` | `factory/governance.py` |
 | Decision evaluation | `odys.decision.evaluation.v1` | the evaluators |
 
 Seals are content hashes, not signatures: they detect accidental change and bind records to each other, but someone

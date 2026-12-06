@@ -148,7 +148,7 @@ func TestApproveInTheUIWritesThroughTheOneApprovalsWriter(t *testing.T) {
 	_, file, _, _ := runtime.Caller(0)
 	repo, _ := filepath.Abs(filepath.Join(filepath.Dir(file), "..", "..", "..", ".."))
 	odys := filepath.Join(repo, "odys")
-	if _, err := os.Stat(filepath.Join(repo, "ops", "factory", "v2", "connector", "approvals.py")); err != nil {
+	if _, err := os.Stat(filepath.Join(repo, "factory", "connector", "approvals.py")); err != nil {
 		t.Skip("the connector is not in this checkout")
 	}
 	t.Setenv("HOME", t.TempDir()) // the CLI's defaults stay out of the real home
@@ -156,11 +156,11 @@ func TestApproveInTheUIWritesThroughTheOneApprovalsWriter(t *testing.T) {
 	hash := strings.Repeat("c3", 32)
 	script := `import sys, time
 sys.path.insert(0, sys.argv[1])
-from v2.connector import approvals as ap
+from factory.connector import approvals as ap
 ap.Approvals(sys.argv[2]).request(sys.argv[3], {'decision_id': 'dec-0001', 'episode': 'ep1', 'incident': 'inc-1',
     'action': {'type': 'rollback', 'params': {}}, 'target': {'namespace': 'arena-ep1', 'workload': {'kind': 'deployment', 'name': 'checkout'}},
     'tier': 'HIGH', 'evidence_ref': None, 'summary': 'rollback'}, 600, time.time() - 5)`
-	if out, err := exec.Command(py, "-I", "-B", "-c", script, filepath.Join(repo, "ops", "factory"), root, hash).CombinedOutput(); err != nil {
+	if out, err := exec.Command(py, "-I", "-B", "-c", script, repo, root, hash).CombinedOutput(); err != nil {
 		t.Fatalf("the connector did not open the request: %v %s", err, out)
 	}
 

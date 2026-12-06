@@ -193,7 +193,7 @@ up_with() {
   # the one approvals root (governance.py approvals-root): the Brain server lists it and, for this session, approves or
   # denies through `odys approve|deny`, exactly where the CLI writes
   if [[ -z "${ODYS_APPROVALS_DIR:-}" ]]; then
-    ODYS_APPROVALS_DIR="$("${ODYS_PYTHON:-python3}" -I -B "$here/../../ops/factory/v2/governance.py" approvals-root)" ||
+    ODYS_APPROVALS_DIR="$("${ODYS_PYTHON:-python3}" -I -B "$here/../../factory/governance.py" approvals-root)" ||
       { echo "demo-replay.sh: the approvals root could not be resolved (governance.py approvals-root)" >&2; exit 2; }
   fi
   export ODYS_APPROVALS_DIR
@@ -229,7 +229,7 @@ case "${1:-}" in
   synthetic)
     td="$here/internal/odysrec/testdata"
     up_with "$td/records/rev2-synthetic" "$td/governance/rev2-synthetic" "" "$td/science/rev2-synthetic" \
-      "${ODYS_INCIDENT_REPORTS:-$td/incident-reports-test-fixture}" "${ODYS_REPLAY_INDEX:-$here/../../ops/factory/v2/tests/fixtures/p6/PROVENANCE.json}" ;;
+      "${ODYS_INCIDENT_REPORTS:-$td/incident-reports-test-fixture}" "${ODYS_REPLAY_INDEX:-$here/../../factory/tests/fixtures/p6/PROVENANCE.json}" ;;
   token) "$here/scripts/dev.sh" token ;;
   down) "$here/scripts/dev.sh" down ;;
   clean)

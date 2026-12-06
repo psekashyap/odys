@@ -183,7 +183,7 @@ func execute(
 	brain5s, err := brainPlane5sRequested(d.getenv)
 	if err != nil {
 		// factory-run uses the executor-refusal prefix the campaign
-		// treats as terminal (ops/factory/v2 campaign.py
+		// treats as terminal (factory campaign.py
 		// EXECUTOR_REFUSAL_PREFIX): a bad value stops the campaign rather
 		// than costing one seed per episode.
 		refused := "refused"

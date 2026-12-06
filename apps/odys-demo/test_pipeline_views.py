@@ -192,7 +192,7 @@ class CommandLines(unittest.TestCase):
     def test_governance_reads_only_the_campaign_record_and_authority_it_is_handed(self):
         """run-seq hands governance the campaign record and the very --authority file the Brain read, by argument; the shell's
         ODYS_CAMPAIGN_RECORD never reaches it (governance ignores it anyway, test_governance TheShellNeverNamesTheCampaign)."""
-        from v2 import governance as gv
+        from factory import governance as gv
         seen = []
 
         def govern_sequences(state, items, approve_high=None, env=None, campaign_record=None, authority_file=None, **k):
@@ -322,9 +322,9 @@ class EvaluatorWiring(unittest.TestCase):
 
     def test_episode_then_campaign(self):
         calls, p, out, (ev, camp) = self.run_eval()
-        self.assertEqual(calls, [[pipeline.PY, '-I', '-B', 'ops/factory/v2/decision_eval.py', 'episode', os.path.join(out, EP),
+        self.assertEqual(calls, [[pipeline.PY, '-I', '-B', 'factory/decision_eval.py', 'episode', os.path.join(out, EP),
                                   '--evidence', p.root],
-                                 [pipeline.PY, '-I', '-B', 'ops/factory/v2/decision_eval.py', 'campaign', out]])
+                                 [pipeline.PY, '-I', '-B', 'factory/decision_eval.py', 'campaign', out]])
         self.assertEqual((ev, camp), ({'evaluated': 1}, os.path.join(out, 'CAMPAIGN-SCORECARD.json')))
 
     def test_a_blind_request_is_the_evaluator_s_to_grant(self):
@@ -592,7 +592,7 @@ class RunExit(unittest.TestCase):
 
     def test_the_campaign_mode_reaches_governance_by_argument(self):
         self.assertEqual(self.run_with({'evaluated': 1}, mode='observe')[1], {'mode': 'observe'})
-        from v2 import governance as gv
+        from factory import governance as gv
         seen = {}
 
         def govern_sequences(state, items, approve_high=None, env=None, **k):

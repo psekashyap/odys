@@ -13,7 +13,7 @@ import (
 )
 
 // CanonicalJSON re-encodes raw JSON exactly as the Factory V2 Python side
-// hashes records (ops/factory/v2/common.canonical: json.dumps(sort_keys=True,
+// hashes records (factory/common.canonical: json.dumps(sort_keys=True,
 // separators=(',', ':'), ensure_ascii=True)), with the top-level keys in drop
 // removed. Numbers are rendered as Python renders the value it parses: an
 // integer literal as an integer, any other number as Python's float repr.

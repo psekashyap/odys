@@ -5,7 +5,7 @@ It reads; it never writes, launches or changes anything, and it never takes a lo
   build          the build manifest of `odys setup` (build_manifest.verify: the manifest and the installed executables), its
                  source revision against this checkout's HEAD, and the runtime image it built
   safety policy  the committed, editable policy file in force (safety_policy.load: $ODYS_SAFETY_POLICY or
-                 ops/factory/v2/policy/safety-policy.json), its id and sha256, or why it does not load
+                 factory/policy/safety-policy.json), its id and sha256, or why it does not load
   clusters       every cluster `odys up` recorded (local_env.registered_slots): its home, session, Prometheus port, writer
                  lock and STOP latch, from the records (no cluster is contacted)
   latches        the store's STOP latch and writer lock, the heavy lock, the host hold files, heavy processes
@@ -17,7 +17,7 @@ again before every episode, and more.
       [--refusal-counts FILE ...] [--refusal-config FILE]
   python3 -I -B apps/odys-demo/odys_status.py --require-idle [--store DIR]
 --refusal-counts adds the security refusal counts the Mission Control servers keep (odys.refusal-counts.v1: fixed reason
-code and minute only) and the warnings ops/factory/v2/refusal_watch.py raises on them at the configured thresholds. The sheet
+code and minute only) and the warnings factory/refusal_watch.py raises on them at the configured thresholds. The sheet
 only reads them: it never escalates (`odys security check --escalate` does, through the notification-only escalate action).
 Exit 0 when the sheet could be written: it is a report, not a gate. --require-idle prints nothing and exits 0 when the
 Factory writer lock is free and no campaign, launch or post-seal process runs; otherwise it says why and exits 2.
@@ -32,7 +32,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-FACTORY_OPS = os.path.join(REPO, 'ops', 'factory')
+FACTORY_OPS = REPO
 HEAVY = ('go test', 'go build', 'go vet', 'npm ', 'vitest', 'playwright')
 
 
@@ -111,7 +111,7 @@ def host_gate_now(policy, probe=None):
     out = {'sample': None, 'meets_host_gate_now': None, 'reasons': [],
            'note': 'one sample; before an episode the Factory waits for several settled samples'}
     try:
-        from v2 import host_capacity as hc
+        from factory import host_capacity as hc
         h = (probe or hc.probe)()
         out['sample'] = {k: round(h[k], 2) if isinstance(h.get(k), float) else h.get(k)
                          for k in ('mem_available_gib', 'mem_total_gib', 'balloon_present', 'balloon_now_gib', 'disk_free_gib', 'cpus')}
@@ -137,7 +137,7 @@ def _head():
 
 def build_block(build_home=None, head=None):
     """The build of `odys setup`: build_manifest.verify, and its source revision against this checkout's HEAD."""
-    from v2 import build_manifest as bm
+    from factory import build_manifest as bm
     p = bm.paths(build_home)
     v = bm.verify(p['manifest'], p['bin'])
     try:
@@ -154,7 +154,7 @@ def build_block(build_home=None, head=None):
 
 def policy_block():
     """(policy or None, block): the committed safety policy in force (safety_policy.load)."""
-    from v2 import safety_policy as sp
+    from factory import safety_policy as sp
     path = sp.path()
     try:
         pol = sp.load(path)
@@ -167,7 +167,7 @@ def clusters_block(local_home=None, now=None, store=None):
     """Every cluster `odys up` recorded, from its records only (no cluster is contacted), with the store it runs on
     (local_env.cluster_store: the base store for cluster 0, <store>/clusters/<name> for the others) and that store's STOP
     latch and writer lock."""
-    from v2 import local_env as le
+    from factory import local_env as le
     now = time.time() if now is None else now
     base = local_home or le.default_home()
     rows = []
@@ -269,7 +269,7 @@ def refusal_section(paths, config_path=None):
     """The refusal counts of the given files judged by refusal_watch at the configured thresholds. Read-only."""
     if FACTORY_OPS not in sys.path:
         sys.path.insert(0, FACTORY_OPS)
-    from v2 import refusal_watch as rw
+    from factory import refusal_watch as rw
     out = {'files': [], 'warnings': [], 'problems': [],
            'note': 'counts of the fixed refusal codes only; read here, never escalated (odys security check --escalate)'}
     try:

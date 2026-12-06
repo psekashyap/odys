@@ -17,7 +17,7 @@ import (
 )
 
 // Generic compound (arena.d9.q01c.v2) tests. The I7 specs and the per-member attribution planning come from
-// compound_spec (ops/factory/v2/tests/compound/generic/build_fixtures.py); this file builds, around them, a
+// compound_spec (factory/tests/compound/generic/build_fixtures.py); this file builds, around them, a
 // synthetic sealed N-member stage, a v4 record and a binding-sufficient frozen I4 contract. The actuator table
 // below is test data (families.FAMILIES); generic.go names no family.
 
@@ -79,7 +79,7 @@ type gCase struct {
 
 func loadCase(t *testing.T, name string) *gCase {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "ops", "factory", "v2", "tests", "compound", "generic", name+".json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "factory", "tests", "compound", "generic", name+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1019,7 +1019,7 @@ func TestQ01CGenericNamespaceScopeIsNotAttributable(t *testing.T) {
 
 // memberScoped is exactly the I10 catalogue's target / slot / queue / pod series.
 func TestQ01CGenericMemberScopedIsI10(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "ops", "factory", "v2", "iface", "examples", "metric-catalogue.v1.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "factory", "iface", "examples", "metric-catalogue.v1.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

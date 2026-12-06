@@ -2,7 +2,7 @@ package main
 
 // TestFactoryHandoffGeneratedInputs is the suite-to-executor handoff check of the ODYS Factory V2 control plane: REAL
 // control-plane-generated episode inputs (targets.json and the prepared plan's exact experiment argv and env, exported
-// by ops/factory/v2/handoff_check.py) run through this executable's own code:
+// by factory/handoff_check.py) run through this executable's own code:
 //
 //   - live.LoadConfigFromEnv: the strict decode and full Config.Validate (target and episode-binding validation:
 //     service, slot, provider kind, Kafka topic, episode scope) exactly as the live resolver loads it;

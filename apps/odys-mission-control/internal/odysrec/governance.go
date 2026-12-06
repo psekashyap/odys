@@ -14,7 +14,7 @@ import (
 )
 
 // Governance verdicts (odys.governance.verdict.v1, written by lane D's
-// ops/factory/v2/governance.py): the stateful policy layer between a
+// factory/governance.py): the stateful policy layer between a
 // decision and the connector. A verdict is computed from the decision, its
 // trace, the governance config, an injected clock and an approval record
 // only; it carries no evaluator truth. It is not a shared contract

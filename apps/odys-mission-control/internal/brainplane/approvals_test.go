@@ -340,7 +340,7 @@ func TestADecisionTheConnectorWroteIsListedHere(t *testing.T) {
 	}
 	_, file, _, _ := runtime.Caller(0)
 	repo := filepath.Join(filepath.Dir(file), "..", "..", "..", "..")
-	if _, err := os.Stat(filepath.Join(repo, "ops", "factory", "v2", "connector", "approvals.py")); err != nil {
+	if _, err := os.Stat(filepath.Join(repo, "factory", "connector", "approvals.py")); err != nil {
 		t.Skip("the connector is not in this checkout")
 	}
 	clock := time.Now().UTC().Truncate(time.Second)
@@ -348,7 +348,7 @@ func TestADecisionTheConnectorWroteIsListedHere(t *testing.T) {
 	h := hashOf("interop")
 	script := `import sys, time
 sys.path.insert(0, sys.argv[1])
-from v2.connector import approvals as ap
+from factory.connector import approvals as ap
 a, h, now = ap.Approvals(sys.argv[2]), sys.argv[3], time.time()
 a.request(h, {'decision_id': 'dec-0001', 'episode': 'ep1', 'incident': 'inc-1', 'action': {'type': 'rollback', 'params': {}},
               'target': {'namespace': 'arena-ep1', 'workload': {'kind': 'deployment', 'name': 'checkout'}}, 'tier': 'HIGH',
@@ -356,7 +356,7 @@ a.request(h, {'decision_id': 'dec-0001', 'episode': 'ep1', 'incident': 'inc-1', 
 a.approve(h, now, reason='interop')
 p, ev = a.check(h, now)
 print(ev['sha256'] if not p else 'REFUSED %s' % p)`
-	out, err := exec.Command(py, "-I", "-B", "-c", script, filepath.Join(repo, "ops", "factory"), root, h).CombinedOutput()
+	out, err := exec.Command(py, "-I", "-B", "-c", script, repo, root, h).CombinedOutput()
 	sha := strings.TrimSpace(string(out))
 	if err != nil || len(sha) != 64 {
 		t.Fatalf("the connector did not record the decision: %v %s", err, out)

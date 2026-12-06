@@ -43,7 +43,7 @@ const (
 	ScenariosSchema    = "odys.evidence-pack.scenarios.v1"
 	SequenceEvalSchema = "odys.decision-sequence-eval.v1"
 	// SequenceEval5sSchema is the 5 s evaluation the evaluator writes
-	// (ops/factory/v2/decision_eval.py: the sequence rules plus binding to either sealed Brain view and
+	// (factory/decision_eval.py: the sequence rules plus binding to either sealed Brain view and
 	// the grid step of the bound view); its view_binding names the bound
 	// view, which must be one of this episode's sealed views.
 	SequenceEval5sSchema = "odys.decision-sequence-eval.5s.v1"

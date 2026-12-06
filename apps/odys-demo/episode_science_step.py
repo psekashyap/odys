@@ -8,9 +8,9 @@ read here.
   1. a scoped read-only STORE VIEW in a temporary directory OUTSIDE <out> (removed when the tools finish): symlinks to the campaign's run dir <store>/factory/<UTC> and
      to the store-level inputs the tools read (releases, approved, dispositions, STORE.json). Nothing is written into the
      store; the tools refuse an --out inside their --store, and <out> must not lie inside the real store;
-  2. ops/factory/v2/tools/dataset_provider.py --store <view> --out <out>/provider   (~10 s for one campaign, not the
+  2. factory/tools/dataset_provider.py --store <view> --out <out>/provider   (~10 s for one campaign, not the
      whole store);
-  3. ops/factory/v2/tools/episode_science.py --store <view> --snapshot <snapshot> --post-seal-root <roots> --out <out>/science;
+  3. factory/tools/episode_science.py --store <view> --snapshot <snapshot> --post-seal-root <roots> --out <out>/science;
   4. <out>/EPISODE-SCIENCE-STEP.json: status OK or MISSING, scope CAMPAIGN, per lifecycle record its Q1 / Q2 verdict, the
      records sha256 and the snapshot content sha256;
   5. <out>/provider.log and <out>/science.log: what each tool printed, private (0600), bounded and redacted. Evaluator
@@ -161,7 +161,7 @@ def main(argv=None, tools=None):
     ap.add_argument('--post-seal-root', action='append', default=[])
     ap.add_argument('--timeout-s', type=float, default=900.0)
     a = ap.parse_args(argv)
-    tools = tools or os.path.join(REPO, 'ops', 'factory', 'v2', 'tools')
+    tools = tools or os.path.join(REPO, 'factory', 'tools')
     store, out = os.path.realpath(os.path.expanduser(a.store)), os.path.abspath(os.path.expanduser(a.out))
     if os.path.realpath(out) == store or os.path.realpath(out).startswith(store + os.sep):
         print('refused: --out lies inside the store (read-only input)')

@@ -19,9 +19,9 @@ OPERATING_FPR = '0.01'      # the inventory's 1 % train-OOF operating point; no 
 REQUIRED_INTERVAL_S = 5     # every stream was fitted on 15 s windows built from 5 s Prometheus scrapes
 NAME_RE = re.compile(r'[^A-Za-z0-9._:/#+-]')
 # training_worlds: the worlds a stream version was fitted on, as the group key of the Day 9 world-group split
-# (arena.day9.world-group-split.v1, group key world_bundle_sha256; ops/factory/v2/tools/dataset_provider.py). Written per stream
+# (arena.day9.world-group-split.v1, group key world_bundle_sha256; factory/tools/dataset_provider.py). Written per stream
 # by the packaging run that builds SIX-STREAM-INVENTORY.json. The runtime scores without it; the evaluator promotes a version's
-# earned authority (ops/factory/v2/model_authority.py) only on worlds outside this list, and never promotes a version whose
+# earned authority (factory/model_authority.py) only on worlds outside this list, and never promotes a version whose
 # list is missing, empty or malformed.
 WORLD_ID_RE = re.compile(r'^[0-9a-f]{64}$')
 

@@ -323,7 +323,7 @@ func TestQ01CSignedValuesEqualTheSignedRecords(t *testing.T) {
 
 func readTemplate(t *testing.T, name string) []byte {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "ops", "factory", "compound", "q01c", name))
+	raw, err := os.ReadFile(filepath.Join("testdata", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func readTemplate(t *testing.T, name string) []byte {
 }
 
 func TestQ01CTemplatesUnsignedAndComplete(t *testing.T) {
-	raw := readTemplate(t, "Q01C-TOLERANCES.TEMPLATE.UNSIGNED.json")
+	raw := readTemplate(t, "tolerances-template.unsigned.json")
 	if _, err := ParseTolerances(raw); err == nil {
 		t.Fatal("the UNSIGNED template validates as it stands")
 	} else {
@@ -363,7 +363,7 @@ func TestQ01CTemplatesUnsignedAndComplete(t *testing.T) {
 			Review bool   `json:"flag_for_review"`
 		} `json:"clauses"`
 	}
-	if err := json.Unmarshal(readTemplate(t, "Q01C-CONTRACT.TEMPLATE.UNSIGNED.json"), &c); err != nil {
+	if err := json.Unmarshal(readTemplate(t, "contract-template.unsigned.json"), &c); err != nil {
 		t.Fatal(err)
 	}
 	if c.Status != "UNSIGNED" || c.Contract != Contract || c.TolerancesTemplate.SHA256 != shaHex(raw) {

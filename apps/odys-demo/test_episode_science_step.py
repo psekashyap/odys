@@ -17,8 +17,8 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(REPO, 'ops', 'factory', 'v2', 'tests'))
-sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
+sys.path.insert(0, os.path.join(REPO, 'factory', 'tests'))
+sys.path.insert(0, REPO)
 import episode_science_step as m  # noqa: E402
 import test_v2_episode_science as tes  # noqa: E402
 
@@ -146,7 +146,7 @@ class Step(unittest.TestCase):
     def bind_release(self, fam='f05', rev='c' * 40):
         """Give one fixture episode a plan-bound release (evidence_regression.episode_release), so that the provider reaches the
         approved/GO-*.json scan with a revision, as it does for every real campaign episode."""
-        from v2 import common
+        from factory import common
         cand = os.path.join(self.store, 'releases', 'CANDIDATE.json')
         with open(cand, 'w') as f:
             json.dump({'fixture': 'SYNTHETIC', 'release_id': 'SYNTHETIC-REL', 'source': {'revision': rev}}, f)

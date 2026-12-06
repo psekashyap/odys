@@ -8,7 +8,7 @@ run-seq runs the lanes in data-flow order on each sealed Brain-safe view, then g
                contracts.select_scores at each cutoff)
   3. govern    governance.govern_sequences -> ONE ledger over all episodes in global decided_at order; dedup by
                idempotency_key; NoExecutor (executor_factory_calls must be 0)
-  4. evaluate  ops/factory/v2/decision_eval.py episode <run>/<ep> -> <ep>/SCORECARD.json (the evaluator seals the sequence
+  4. evaluate  factory/decision_eval.py episode <run>/<ep> -> <ep>/SCORECARD.json (the evaluator seals the sequence
                before it reads truth), then decision_eval.py campaign <run> -> <run>/CAMPAIGN-SCORECARD.json. Only when
                <evidence>/evaluator/SCENARIOS.json exists.
 
@@ -35,7 +35,7 @@ import sys
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
+sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, 'contracts'))
 # the shared heavy lock: the file ODYS_HEAVY_LOCK names (as `odys`, the status sheet and the demo launcher read it)
 LOCK = os.environ.get('ODYS_HEAVY_LOCK') or os.path.expanduser('~/odys-work/.heavy.lock')
@@ -221,7 +221,7 @@ def seq_govern(out, rows, state='_governance', approve_high=None, mode=None, cam
     None: no file), handed to governance by argument only from here, never from the shell: a MODEL_AUTHORITY action basis
     counts only when the record is a local_env campaign's own and the Brain read that campaign's pin
     (governance.campaign_authority)."""
-    from v2 import governance as gv
+    from factory import governance as gv
     items = []
     for r in rows:
         if r['contract_problems'] or not r.get('n_decisions'):
@@ -239,7 +239,7 @@ def seq_govern(out, rows, state='_governance', approve_high=None, mode=None, cam
     return res['episodes'], res['executor_factory_calls']
 
 
-EVALUATOR = 'ops/factory/v2/decision_eval.py'
+EVALUATOR = 'factory/decision_eval.py'
 
 
 def seq_evaluate(evidence, out, rows, blinding='NON_BLIND', ledger=None):

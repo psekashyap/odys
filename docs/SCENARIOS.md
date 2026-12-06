@@ -21,7 +21,7 @@ matters. The ids are stable identifiers; `./odys scenarios` lists them.
 <SCENARIO>|--all` hands every one of the 14 to the Factory's own runner on a cluster that `./odys up` created
 ([LOCAL.md](LOCAL.md#odys-run)); there is no approval record, release binding, lift or opt-in to write first. In the
 offline tests, with the episode runner and the cluster replaced, each scenario reaches the runner
-(`ops/factory/v2/tests/test_odys_spine.py`, `test_v2_local_env.py`).
+(`factory/tests/test_odys_spine.py`, `test_v2_local_env.py`).
 
 | Id | Fault | Actuator | World needs | Before the episode | Status |
 |---|---|---|---|---|---|
@@ -42,12 +42,12 @@ offline tests, with the episode runner and the cluster replaced, each scenario r
 
 - **The pre-injection gate (F02, DC-1v2).** Rule F02-MTA-1: the executor measures the episode's own healthy baseline B
   immediately before it injects and refuses unless B x A x 1.25 < 300 rps. A is 6.43, the largest amplification ever
-  sealed, until a measured value exists for this build on this cluster (`ops/factory/v2/rules/f02_screen.py`).
+  sealed, until a measured value exists for this build on this cluster (`factory/rules/f02_screen.py`).
   `factory_episode.run` records each F02 episode's measured amplification (`f02_screen.record_episode`: the guard's peak
   internal request rate during the fault over B), so A = max(6.43, measured); a lower measurement never lowers A.
 - **The faulty image (F06, IC-1).** Built offline from `arena/Dockerfile.bad-deploy`, loaded on every node and
   verified against this build, its runtime image, the cluster's nodes and its kube-system UID before the episode
-  (`ops/factory/v2/world_images.py`, `f06_image_verify.py`).
+  (`factory/world_images.py`, `f06_image_verify.py`).
 - **The provider images (Kafka, RabbitMQ, MinIO, PostgreSQL, Redis)** are pulled and loaded on the nodes by `./odys up`.
 - **No opt-in.** The arena executor (`arena/cmd/arena-gate/factoryrun.go`) reads no provider opt-in and no F04 approval
   variable: the PostgreSQL lock and provider actuators run under the same caps, STOP and cleanup as every other.
@@ -103,8 +103,8 @@ any scenario: the tests of the executors use stand-ins. So the result is:
 | QW-1v2 | scale or escalate | restart, then self-healing | per action | per action | none | as DC-1v2, and F07's |
 
 Sources: the Brain's action table (`apps/odys-brain/odys_brain/decide.py`), the family table
-(`ops/factory/v2/families.py`), governance (`ops/factory/v2/governance.py`, `connector/policy.py`) and the executors
-(`ops/factory/v2/connector/executor.py`).
+(`factory/families.py`), governance (`factory/governance.py`, `connector/policy.py`) and the executors
+(`factory/connector/executor.py`).
 
 ### Permissions an execution would need
 
@@ -119,14 +119,14 @@ There is no single switch. Automatic remediation is off because each of these de
 | Layer | Default | Code |
 |---|---|---|
 | Brain | decides in OBSERVE or SHADOW only | `apps/odys-brain/odys_brain/decide.py` |
-| Governance | submits only in OBSERVE or SHADOW, through `NoExecutor`, which refuses and counts; an automatic-recovery configuration is refused | `ops/factory/v2/governance.py` |
-| Connector | a missing or invalid configuration means OBSERVE; the executor is built only under an operator-owned configuration that enables it | `ops/factory/v2/connector/engine.py` |
-| Factory | a Factory episode is prepared with remediation `false` | `ops/factory/v2/family_inputs.py`, `arena_episode.py` |
+| Governance | submits only in OBSERVE or SHADOW, through `NoExecutor`, which refuses and counts; an automatic-recovery configuration is refused | `factory/governance.py` |
+| Connector | a missing or invalid configuration means OBSERVE; the executor is built only under an operator-owned configuration that enables it | `factory/connector/engine.py` |
+| Factory | a Factory episode is prepared with remediation `false` | `factory/family_inputs.py`, `arena_episode.py` |
 | Executor | the arena executor has no remediation controller and no Brain handoff path | `arena/cmd/arena-gate/factoryrun.go` |
-| Local profile | OBSERVE, remediation off, no option to change it | `ops/factory/v2/local_env.py` |
+| Local profile | OBSERVE, remediation off, no option to change it | `factory/local_env.py` |
 
 The one executing path is the connector executor, behind governance and the remediation mode of `odys run`
-(`--mode`, `--approve-high`; `ops/factory/v2/governance.py`).
+(`--mode`, `--approve-high`; `factory/governance.py`).
 
 ### A single control
 

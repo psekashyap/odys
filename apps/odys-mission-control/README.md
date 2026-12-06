@@ -67,7 +67,7 @@ the scores the Brain recorded as used and rejected. Refused records are listed w
 
 ```bash
 ODYS_RECORDS="$PWD/../../contracts/examples" \
-ODYS_REPLAY_INDEX="$PWD/../../ops/factory/v2/tests/fixtures/p6/PROVENANCE.json" scripts/dev.sh up
+ODYS_REPLAY_INDEX="$PWD/../../factory/tests/fixtures/p6/PROVENANCE.json" scripts/dev.sh up
 ```
 
 ## Tests

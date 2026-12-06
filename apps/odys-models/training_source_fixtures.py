@@ -290,7 +290,7 @@ def cmd_project_rc(a):
                                                  'as timestamp(inflight_requests)); pod label dropped'),
                     'sample_timestamps': 'Prometheus range-query step instants (5 s step); no point dropped, duplicated, interpolated or relabelled',
                     'projection': stats, 'leakage_precheck': verdict, 'leakage_problems': leak, 'leakage_scan_stats': lstats,
-                    'leakage_precheck_method': ('ops/factory/v2/baseline_observer.leakage_precheck (pinned, read-only). PASS_RC4: its only problem is the '
+                    'leakage_precheck_method': ('factory/baseline_observer.leakage_precheck (pinned, read-only). PASS_RC4: its only problem is the '
                                                 'RC-4 key window.metrics_from, which its allowlist predates; re-run without that key: clean')}
             with open(os.path.join(a.out, ep + '.provenance.json'), 'w') as fh:
                 json.dump(prov, fh, indent=1, sort_keys=True)

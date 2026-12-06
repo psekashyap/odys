@@ -81,7 +81,7 @@ Every built-in profile now carries usage:
   - Requests do not grow with a fault; only a surge pod adds requests, and the 25% margin covers it. Requests are
     amplified by 1.0, and the `prior` floor is that request model.
 
-Needs (cores / GiB / pods) on the 32-vCPU caps below (`ops/factory/v2/tests/test_v2_core.py` TestScale):
+Needs (cores / GiB / pods) on the 32-vCPU caps below (`factory/tests/test_v2_core.py` TestScale):
 
 | profile | services | usage (cores / GB) | need | share of the world's 30.94 CPUs | fits 32 vCPU |
 |---|---|---|---|---|---|
@@ -103,7 +103,7 @@ fault amplification as MEASURED; measured usage then replaces the modelled numbe
 
 ## The 32-vCPU caps
 
-`ops/factory/v2/local_env.py`:
+`factory/local_env.py`:
 
 ```
 LARGE_WORLD_LIMITS = {'cpus': 32, 'memory_gib': 64, 'max_pods': 250, 'min_free_disk_gib': 20}

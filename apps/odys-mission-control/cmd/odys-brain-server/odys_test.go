@@ -23,7 +23,7 @@ const odysCanary = "ODYS-CANARY-EVAL-7f3a91c2"
 
 var (
 	odysTestdata = filepath.Join(testkit.ModuleRoot(), "internal", "odysrec", "testdata", "records")
-	p6Index      = filepath.Join(testkit.RepoRoot(), "ops", "factory", "v2", "tests", "fixtures", "p6", "PROVENANCE.json")
+	p6Index      = filepath.Join(testkit.RepoRoot(), "factory", "tests", "fixtures", "p6", "PROVENANCE.json")
 	examplesDir  = filepath.Join(testkit.RepoRoot(), "contracts", "examples")
 )
 

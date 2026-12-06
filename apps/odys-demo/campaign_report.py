@@ -71,7 +71,7 @@ def brain_row(out_dir, eid):
         return None
     row = {'decisions': ep.get('n_decisions'), 'final_reason': ep.get('final_reason'), 'produced_by': summ.get('source_git_sha'),
            'view': (ep.get('view') or {}).get('used'), 'models': {s: v.get('status_counts') for s, v in sorted((((ep.get('models_summary') or {}).get('streams')) or {}).items())}}
-    card = load(os.path.join(run, eid, 'SCORECARD.json'))       # ops/factory/v2/decision_eval.py: odys.episode-scorecard.v1
+    card = load(os.path.join(run, eid, 'SCORECARD.json'))       # factory/decision_eval.py: odys.episode-scorecard.v1
     if card:
         det, dia, rem = card.get('detection') or {}, card.get('diagnosis') or {}, card.get('remediation') or {}
         row['scorecard'] = {'verdict': card.get('verdict'), 'reasons': card.get('reasons'), 'blinding': card.get('blinding'),

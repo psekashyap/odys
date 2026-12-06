@@ -13,7 +13,7 @@ this file:
                               after the view's first Deployment rollout event, and the windows, cutoffs and probes are
                               fixed offsets from A.
   governance/rev2-synthetic/  SYNTHETIC odys.governance.verdict.v1 records for those decisions, stamped as
-                              ops/factory/v2/common.stamp does (the rollback is REFUSED: APPROVAL_REQUIRED).
+                              factory/common.stamp does (the rollback is REFUSED: APPROVAL_REQUIRED).
   evaluations/rev2-synthetic/ SYNTHETIC evaluator-only evaluations of those decisions carrying canary tokens (the browser
                               no-truth checks look for them on both servers).
   parity-rev2/                accept and refuse cases with the Python verdicts (MANIFEST.json): problems(),
@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.join(REPO, 'contracts'))
 import odys_contracts as oc  # noqa: E402
 
 EX = os.path.join(REPO, 'contracts', 'examples')
-F06 = os.path.join(REPO, 'ops', 'factory', 'v2', 'tests', 'fixtures', 'p6', 'f06', 'brainview.json')
+F06 = os.path.join(REPO, 'factory', 'tests', 'fixtures', 'p6', 'f06', 'brainview.json')
 EP = 'ep-5e0000045e5e5e5e5e5e'
 STATE = 'SYNTHETIC'
 TAG = 'rev2-synthetic'
@@ -278,7 +278,7 @@ def sequence(ds):
 
 
 def stamp(r):
-    """ops/factory/v2/common.stamp: content_sha256 over the record without it."""
+    """factory/common.stamp: content_sha256 over the record without it."""
     r = {k: v for k, v in r.items() if k != 'content_sha256'}
     r['content_sha256'] = oc.sha256_obj(r)
     return r

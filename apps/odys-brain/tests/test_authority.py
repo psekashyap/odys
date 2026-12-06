@@ -264,7 +264,7 @@ class TestPinProvenance(unittest.TestCase):
 
 class TestEveryChangeLine(unittest.TestCase):
     """pin_source verifies every line of the change log exactly as the evaluator's verified_state does (schema, stamp,
-    authority_after_sha256 hex), not only the last one (the parity test: ops/factory/v2/tests/test_model_authority.py)."""
+    authority_after_sha256 hex), not only the last one (the parity test: factory/tests/test_model_authority.py)."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

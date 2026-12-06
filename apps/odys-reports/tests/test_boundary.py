@@ -3,14 +3,14 @@
 
     python3 -I -B apps/odys-reports/tests/test_boundary.py
 
-The import graph is followed from every module of apps/odys-brain, ops/factory/v2/connector, ops/factory/v2/governance.py
-and ops/factory/v2/decision_eval.py through every repository module they import (absolute, `v2.`, and relative imports;
+The import graph is followed from every module of apps/odys-brain, factory/connector, factory/governance.py
+and factory/decision_eval.py through every repository module they import (absolute, `v2.`, and relative imports;
 contracts/; the Brain package) or load dynamically (importlib.util.spec_from_file_location, SourceFileLoader and the
 other loaders, importlib.import_module, __import__, runpy): a dynamic load is followed to the file its string arguments
 name (through module-level names and parameter defaults), and one whose target cannot be named that way fails the
 test, except the pinned F01 screening load of the gate file its caller names (DYNAMIC). No module reached is under apps/odys-reports. None names what the reports write (their
 files and schemas) or the report modules (a dynamic load or a read would have to name them). One exception, pinned to one
-line: ops/factory/v2/local_env.py (reached through connector/approvals.py, which takes its home paths) names the report
+line: factory/local_env.py (reached through connector/approvals.py, which takes its home paths) names the report
 tool as the path of a child that post_seal launches after the evaluator; it never imports the tool and reads nothing the
 reports write.
 
@@ -28,18 +28,18 @@ import unittest
 TESTS = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(TESTS)
 REPO = os.path.dirname(os.path.dirname(APP))
-V2 = os.path.join(REPO, 'ops', 'factory', 'v2')
+V2 = os.path.join(REPO, 'factory')
 ROOTS = (sorted(glob.glob(os.path.join(REPO, 'apps', 'odys-brain', '**', '*.py'), recursive=True))
          + sorted(glob.glob(os.path.join(V2, 'connector', '*.py')))
          + [os.path.join(V2, 'governance.py'), os.path.join(V2, 'decision_eval.py')])
-SEARCH = [os.path.join(REPO, 'ops', 'factory'), os.path.join(REPO, 'contracts'), os.path.join(REPO, 'apps', 'odys-brain'), APP]
+SEARCH = [REPO, os.path.join(REPO, 'contracts'), os.path.join(REPO, 'apps', 'odys-brain'), APP]
 OUTPUT_NAMES = ('INCIDENT-REPORT', 'REPORT-STEP', 'odys.incident-report', 'report_input', 'grounding.check', 'incident-report')
 TOOL_NAMES = ('odys-reports', 'incident_report')
 # the one dynamic load reached whose target is a run-time argument: the F01 screening tool loads the C12 gate file its
 # caller names on the command line (its sha pinned in the screening record); the decision path never names a report there
-DYNAMIC = [('ops/factory/records/lr_f01_visibility.py',
+DYNAMIC = [('factory/rules/reference/f01_visibility_screen.py',
             "s = importlib.util.spec_from_file_location('f01v_gate_%s' % sha(gate_path)[:12], gate_path)")]
-LAUNCHER = ('ops/factory/v2/local_env.py',
+LAUNCHER = ('factory/local_env.py',
             "REPORTS = os.path.join(lab_env.REPO, 'apps', 'odys-reports', 'incident_report.py')     # launched as a child, never imported")
 
 
@@ -163,8 +163,8 @@ class Boundary(unittest.TestCase):
 
     def test_the_graph_is_followed(self):
         rel = {os.path.relpath(p, REPO) for p in self.reached}
-        for must in ('ops/factory/v2/governance.py', 'ops/factory/v2/connector/engine.py', 'contracts/odys_contracts.py',
-                     'ops/factory/v2/decision_eval.py', 'ops/factory/v2/common.py'):
+        for must in ('factory/governance.py', 'factory/connector/engine.py', 'contracts/odys_contracts.py',
+                     'factory/decision_eval.py', 'factory/common.py'):
             self.assertIn(must, rel)
         self.assertTrue(any(r.startswith('apps/odys-brain/odys_brain/') for r in rel))
 
@@ -192,8 +192,8 @@ __import__('providers')
         found = [(os.path.relpath(p, REPO), line) for p in sorted(self.reached) for line in unresolved(p)]
         self.assertIn(found, ([], DYNAMIC), 'only the pinned run-time gate load cannot be named statically')
         rel = {os.path.relpath(p, REPO) for p in self.reached}
-        if 'ops/factory/v2/world_images.py' in rel:
-            self.assertIn('ops/factory/v2/f06_image_verify.py', rel, 'world_images.py loads it from a file path')
+        if 'factory/world_images.py' in rel:
+            self.assertIn('factory/f06_image_verify.py', rel, 'world_images.py loads it from a file path')
 
     def test_no_decision_path_module_imports_a_report_module(self):
         app = os.path.realpath(APP) + os.sep

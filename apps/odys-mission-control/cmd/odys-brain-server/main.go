@@ -50,7 +50,7 @@ func Handler(store *brainplane.Store, web http.Handler, lim httpx.Limits, hosts 
 	return brainserve.Handler(store, web, lim, hosts)
 }
 
-// approvalsRootEnv names the one approvals root (ops/factory/v2/connector/approvals.py ROOT_ENV).
+// approvalsRootEnv names the one approvals root (factory/connector/approvals.py ROOT_ENV).
 const approvalsRootEnv = "ODYS_APPROVALS_DIR"
 
 // incidentReportsEnv names the reports directory of the post-seal output

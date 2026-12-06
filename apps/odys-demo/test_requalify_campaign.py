@@ -386,7 +386,7 @@ class Requalify(Fixture):
 
 class PostSealNames(unittest.TestCase):
     def test_the_identity_hashes_the_records_episode_science_reads(self):
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'ops', 'factory', 'v2', 'tools'))
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'factory', 'tools'))
         import episode_science
         self.assertEqual(rq.POST_SEAL_NAMES, episode_science.POST_SEAL_NAMES)
 

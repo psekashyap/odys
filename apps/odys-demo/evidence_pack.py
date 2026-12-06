@@ -4,7 +4,7 @@ Episodes come either from the 14 credited Factory scenarios (closure report 2026
 development set), read from an evaluator-private --credited file that is not part of the repository, or, with --campaign, from one or more Factory campaign records (odys.factory.v2.campaign.v1
 CAMPAIGN.json). Campaign selection is fixed and outcome-blind: every attempt whose execution evidence is VALID_EPISODE
 with CLEAN cleanup is exported, whatever its evaluator verdict; every other attempt is listed as excluded with its
-reason. For each episode it reads the sealed episode archive in place and exports brain/brainview.json with ops/factory/v2/baseline_observer.export_brain_safe. That
+reason. For each episode it reads the sealed episode archive in place and exports brain/brainview.json with factory/baseline_observer.export_brain_safe. That
 function verifies the archive against archive.sha256 and the sealed dataset record, and the view's canonical bytes
 against the record's brainview_sha256. Only those fields of the record are read. It then runs the structural leakage
 precheck. Nothing in ~/factory-store is written.
@@ -55,8 +55,8 @@ import sys
 import tarfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
-from v2 import baseline_observer as bo  # noqa: E402
+sys.path.insert(0, REPO)
+from factory import baseline_observer as bo  # noqa: E402
 
 SCHEMA_BRAIN = 'odys.evidence-pack.brain-index.v1'
 SCHEMA_EVAL = 'odys.evidence-pack.scenarios.v1'

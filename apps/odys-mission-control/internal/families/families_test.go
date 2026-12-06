@@ -7,19 +7,18 @@ import (
 	"testing"
 )
 
-// TestActuatorParityWithFactoryCode reads the supervisor's ACTUATOR map
-// (read-only) and requires the ODYS table to equal it exactly.
+// TestActuatorParityWithFactoryCode reads the factory's FAMILIES table
+// (factory/families.py, read-only) and requires the ODYS table to equal it exactly.
 func TestActuatorParityWithFactoryCode(t *testing.T) {
-	src := filepath.Join("..", "..", "..", "..", "ops", "factory", "supervisor", "arena_factory.py")
+	src := filepath.Join("..", "..", "..", "..", "factory", "families.py")
 	b, err := os.ReadFile(src)
 	if err != nil {
 		t.Fatalf("read %s: %v", src, err)
 	}
-	line := regexp.MustCompile(`(?m)^ACTUATOR = \{([^}]*)\}`).FindSubmatch(b)
-	if line == nil {
-		t.Fatal("ACTUATOR map not found in arena_factory.py")
+	pairs := regexp.MustCompile(`(?m)^    '(F0[0-9])': \{'name': '[A-Z_]+', 'actuator': '([A-Z-]+)'`).FindAllSubmatch(b, -1)
+	if len(pairs) == 0 {
+		t.Fatal("FAMILIES table not found in families.py")
 	}
-	pairs := regexp.MustCompile(`'(F0[0-9])': '([A-Z-]+)'`).FindAllSubmatch(line[1], -1)
 	got := map[string]string{}
 	for _, p := range pairs {
 		got[string(p[1])] = string(p[2])

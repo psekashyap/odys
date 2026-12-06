@@ -21,7 +21,7 @@ const (
 // RefusalFlag registers --refusal-counts.
 func RefusalFlag(fs *flag.FlagSet, s *string) {
 	fs.StringVar(s, "refusal-counts", "", "absolute file to keep this server's security refusal counts in "+
-		"(odys.refusal-counts.v1: reason code and minute only, the last hour; 0600); judged by ops/factory/v2/refusal_watch.py")
+		"(odys.refusal-counts.v1: reason code and minute only, the last hour; 0600); judged by factory/refusal_watch.py")
 }
 
 // StartRefusalCounts makes envelope.WriteError count this server's refusals

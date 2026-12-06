@@ -192,7 +192,7 @@ func serve(args []string, stderr io.Writer) error {
 	odys.Register(fs)
 	evalRecords := fs.String("eval-records", "", "directory of odys.decision.evaluation.v1 records (evaluator-only); each is served only when its subject is a verified decision from --odys-records")
 	scienceRecords := fs.String("science-records", "", "directory of episode science records (EPISODE-SCIENCE-STEP.json, Q1/Q2; evaluator-only); each episode row is served only when its episode has verified records from --odys-records")
-	scorecards := fs.String("scorecards", "", "directory of evaluator scorecards (<run>/<episode>/SCORECARD.json and <run>/CAMPAIGN-SCORECARD.json from ops/factory/v2/decision_eval.py; evaluator-only); each episode scorecard is served only when its episode has verified records from --odys-records")
+	scorecards := fs.String("scorecards", "", "directory of evaluator scorecards (<run>/<episode>/SCORECARD.json and <run>/CAMPAIGN-SCORECARD.json from factory/decision_eval.py; evaluator-only); each episode scorecard is served only when its episode has verified records from --odys-records")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

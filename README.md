@@ -84,13 +84,13 @@ part.
 
 | Part | Path | Role |
 |---|---|---|
-| Factory control plane | `ops/factory/v2/` | scenario catalog, planning, admission, safety policy, lifecycle, campaign records |
+| Factory control plane | `factory/` | scenario catalog, planning, admission, safety policy, lifecycle, campaign records |
 | Arena executor | `arena/` (Go) | world generation, traffic, fault actuators, telemetry capture, cleanup; the only Kubernetes writer |
-| Local environment | `ops/factory/v2/local_env.py` | one disposable, bounded kind cluster that ODYS owns |
+| Local environment | `factory/local_env.py` | one disposable, bounded kind cluster that ODYS owns |
 | Model streams | `apps/odys-models/` | six frozen anomaly models scored in SHADOW mode, or an explicit abstention |
 | Brain | `apps/odys-brain/` | detection, competing hypotheses, bounded read-only investigation, sealed decisions |
-| Governance | `ops/factory/v2/governance.py`, `ops/factory/v2/connector/` | policy verdicts on proposed actions |
-| Evaluator | `ops/factory/v2/` (`decision_eval*.py`, `post_seal_leakage.py`, `tools/episode_science.py`) | judges detection, diagnosis, action and recovery against the truth |
+| Governance | `factory/governance.py`, `factory/connector/` | policy verdicts on proposed actions |
+| Evaluator | `factory/` (`decision_eval*.py`, `post_seal_leakage.py`, `tools/episode_science.py`) | judges detection, diagnosis, action and recovery against the truth |
 | Mission Control | `apps/odys-mission-control/` (Go, React) | two read-only servers and a web interface; every response carries a data-state label |
 | Contracts | `contracts/` | JSON Schemas and seal rules for features, scores, decisions and traces |
 
@@ -133,7 +133,7 @@ How far each command has been verified:
 |---|---|---|
 | `./odys setup`, `./odys demo`, `./odys check` | yes: fresh clone on Linux | |
 | `./odys up`, `status`, `stop`, `down` | **no** | against a simulated Docker, kind and kubectl: creation, caps, ownership, several clusters, provider images, refusals, teardown |
-| `./odys run <S>\|--all` | **no** | through the real entry point, odys_local.py and the adapter to a real Factory child and its `run_family`, with the episode runner and cluster replaced (`ops/factory/v2/tests/test_odys_spine.py`, `test_v2_local_env.py`) |
+| `./odys run <S>\|--all` | **no** | through the real entry point, odys_local.py and the adapter to a real Factory child and its `run_family`, with the episode runner and cluster replaced (`factory/tests/test_odys_spine.py`, `test_v2_local_env.py`) |
 
 [docs/LOCAL.md](docs/LOCAL.md) has the installation notes for Linux and macOS, the safety rules and the open
 verification steps.
@@ -236,7 +236,7 @@ All screenshots below show the public demonstration, which runs on **synthetic**
   no release authorization, lab scope, scenario budget or policy adoption to record.
 - **Who can start an experiment.** `./odys run`, on such a cluster, with the build of this checkout
   (`BUILD-MANIFEST.json`, written by `./odys setup`) and the committed default safety policy
-  (`ops/factory/v2/policy/safety-policy.json`, whose guard ceilings cannot be set below the ones the executor enforces)
+  (`factory/policy/safety-policy.json`, whose guard ceilings cannot be set below the ones the executor enforces)
   ([details](docs/SAFETY.md#who-can-start-an-experiment)).
 - **Bounded experiments.** The arena executor is the only Kubernetes writer, under a single-writer lock, a STOP latch,
   an independent resource guard that checks every 15 seconds, and a host capacity gate. Cleanup and world destruction

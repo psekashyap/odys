@@ -168,12 +168,12 @@ def leakage_precheck_rc(doc):
 
 
 def leakage_precheck(doc):
-    """ops/factory/v2/baseline_observer.leakage_precheck, imported read-only: (problems, stats)."""
+    """factory/baseline_observer.leakage_precheck, imported read-only: (problems, stats)."""
     import sys
-    p = os.path.join(common.REPO, 'ops', 'factory')
+    p = common.REPO
     if p not in sys.path:
         sys.path.insert(0, p)
-    from v2 import baseline_observer as bo
+    from factory import baseline_observer as bo
     return bo.leakage_precheck(doc)
 
 

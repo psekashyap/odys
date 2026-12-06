@@ -14,7 +14,7 @@ here.
 | Decision sequence | `odys.decision.sequence.v1` | `apps/odys-brain` | evaluators, Mission Control |
 
 Other formats stay where they are defined: the Brain-safe view `arena.brainview.v1` (`arena/internal/brainview`), the
-connector API (`ops/factory/v2/connector/`), the Factory interface records (`ops/factory/v2/iface/`) and Mission
+connector API (`factory/connector/`), the Factory interface records (`factory/iface/`) and Mission
 Control's API schemas (`apps/odys-mission-control/api/`).
 
 ## Rules the contracts enforce
