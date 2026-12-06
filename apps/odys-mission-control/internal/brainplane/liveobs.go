@@ -1,6 +1,6 @@
 package brainplane
 
-// odys-live-v1: the live observer's records (apps/odys-demo/live_observer.py)
+// odys-live-v1: the live observer's records (apps/odys-cli/live_observer.py)
 // on the Brain-safe origin. They are the ODYS Brain's decisions, the SHADOW
 // model counts and the governance verdicts made on the live lane's
 // Brain-safe views while an episode ran. Nothing in them is evaluator truth.

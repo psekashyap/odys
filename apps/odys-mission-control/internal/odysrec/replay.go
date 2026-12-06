@@ -23,7 +23,7 @@ import (
 // index formats exist:
 //
 //   - odys.evidence-pack.brain-index.v1 (BRAIN-INDEX.json, written by
-//     apps/odys-demo/evidence_pack.py beside the sealed Factory views it
+//     apps/odys-cli/evidence_pack.py beside the sealed Factory views it
 //     verified, each with leakage_precheck PASS);
 //   - the Factory V2 P6 test-fixture PROVENANCE.json
 //     (factory/tests/fixtures/brainview_episodes), whose reduced views are subsets of
@@ -350,7 +350,7 @@ func readIndex(path string, allowSynthetic bool) ([]indexEntry, []providers.Refu
 
 // packIndexItem is one entry of an evidence-pack or bundle index: the
 // episode's view and, in the dual-cadence shape
-// (apps/odys-demo/evidence_pack.py), a nested brainview_5s block.
+// (apps/odys-cli/evidence_pack.py), a nested brainview_5s block.
 type packIndexItem struct {
 	SHA256          string   `json:"brainview_sha256"`
 	EpisodeID       string   `json:"episode_id"`

@@ -1,6 +1,6 @@
 """Focused tests: DUAL-CADENCE item 5, the BRAIN_5S view in the evidence pack (synthetic archives; zstd CLI required).
 
-    python3 -I -B -m unittest discover -s apps/odys-demo -p 'test_*.py'
+    python3 -I -B -m unittest discover -s apps/odys-cli -p 'test_*.py'
 """
 import hashlib
 import io

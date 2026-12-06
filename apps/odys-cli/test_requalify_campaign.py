@@ -1,6 +1,6 @@
-"""Tests of apps/odys-demo/requalify_campaign.py on the SYNTHETIC fixture store of test_episode_science_step. No lab store is read.
+"""Tests of apps/odys-cli/requalify_campaign.py on the SYNTHETIC fixture store of test_episode_science_step. No lab store is read.
 
-    python3 -I -B apps/odys-demo/test_requalify_campaign.py
+    python3 -I -B apps/odys-cli/test_requalify_campaign.py
 
 The fixture campaign record holds an INVALID episode (f01) and a VALID-shaped one (f05), each with a small sealed stage.
 """
@@ -121,7 +121,7 @@ class Requalify(Fixture):
         held_file = os.path.join(self.d, 'HOLD')
         cases = {'wrong commit': dict(git=lambda r: ('e' * 40, False)), 'dirty tree': dict(git=lambda r: (SHA, True)),
                  'lock held': dict(held=lambda p: True), 'lock state unknown': dict(held=lambda p: None),
-                 'a running post-seal process': dict(busy=lambda: ['python3 -I -B apps/odys-demo/odys_local.py run --all']),
+                 'a running post-seal process': dict(busy=lambda: ['python3 -I -B apps/odys-cli/odys_local.py run --all']),
                  'an unreadable process table': dict(busy=lambda: None),
                  'not a campaign record of this store': dict(campaign=other), 'bad reason': dict(reason='d2 fix'), 'bad sha': dict(sha='HEAD'),
                  'inside the store': dict(root=os.path.join(self.store, 'x')), 'inside recorded': dict(root=os.path.join(self.recorded, 'x')),
@@ -327,7 +327,7 @@ class Requalify(Fixture):
         self.assertIn('writer lock', r['instability'][0])
 
     def test_a_process_starting_during_the_run_voids_the_derivation(self):
-        seen = iter([[], ['python3 apps/odys-demo/live_campaign.py']])
+        seen = iter([[], ['python3 apps/odys-cli/live_campaign.py']])
         self.assertEqual(self.tool(busy=lambda: next(seen)), 1)
         self.assertEqual(self.record()['status'], 'INPUTS_NOT_STABLE')
 

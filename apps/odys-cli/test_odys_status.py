@@ -1,6 +1,6 @@
 """`odys status`: one read-only sheet of the build, the safety policy, the clusters, the latches and the locks.
 
-    python3 -I -B apps/odys-demo/test_odys_status.py
+    python3 -I -B apps/odys-cli/test_odys_status.py
 
 Held here: the sheet is the Factory's own answers (build_manifest.verify, safety_policy.load, local_env sessions, the host
 gate on one sample) and never a guess; `ready` is false with every reason `odys run` would refuse on; nothing is written and

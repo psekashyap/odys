@@ -16,14 +16,14 @@ dashed grey is blocked or planned.
 |---|---|---|---|
 | Entry point | `odys` | bash | routes to the tools with an exact option allowlist; refuses outputs inside protected trees |
 | Factory control plane | `factory/` (`factory_cli.py`, `build_manifest.py`, `planner.py`, `admission.py`, `safety_policy.py`, `cluster_capacity.py`, `lifecycle.py`, `campaign.py`) | Python | the build of this checkout, planning, admission, safety policy, lifecycle records, and the per-episode seed and id helpers (`campaign.py`; there is no campaign runner) |
-| Local environment | `factory/local_env.py`, `apps/odys-demo/odys_local.py` | Python | one to eight disposable, bounded kind clusters that ODYS owns (`odys up`), and the Factory episodes `odys run` starts on them; it reuses the lab's cluster-ownership code ([LOCAL.md](LOCAL.md)) |
+| Local environment | `factory/local_env.py`, `apps/odys-cli/odys_local.py` | Python | one to eight disposable, bounded kind clusters that ODYS owns (`odys up`), and the Factory episodes `odys run` starts on them; it reuses the lab's cluster-ownership code ([LOCAL.md](LOCAL.md)) |
 | Arena executor | `arena/` (`cmd/arena-gate`, `internal/worldgen`, `internal/episodeharness`, `internal/liveenv`, `internal/brainview`) | Go | world generation, deployment, traffic, fault actuators, telemetry capture, the Brain-safe projection, cleanup |
-| Launch path and live observer | `apps/odys-demo/odys_local.py`, `factory/local_env.py` (`execute`), `apps/odys-demo/live_observer.py` | Python | `odys run`: one Factory child per scenario, each launch checked first (STOP, hold files, session, caps, no heavy work on the host); optional live observation |
-| Post-seal pipeline | `apps/odys-demo/` (`evidence_pack.py`, `pipeline.py`, `post_episode.sh`, `episode_science_step.py`) | Python, bash | splits a sealed episode into the two planes, replays models, Brain and governance, runs the evaluators |
+| Launch path and live observer | `apps/odys-cli/odys_local.py`, `factory/local_env.py` (`execute`), `apps/odys-cli/live_observer.py` | Python | `odys run`: one Factory child per scenario, each launch checked first (STOP, hold files, session, caps, no heavy work on the host); optional live observation |
+| Post-seal pipeline | `apps/odys-cli/` (`evidence_pack.py`, `pipeline.py`, `post_episode.sh`, `episode_science_step.py`) | Python, bash | splits a sealed episode into the two planes, replays models, Brain and governance, runs the evaluators |
 | Model streams | `apps/odys-models/` | Python | features, bundle trust, runtime pins, parity gates and SHADOW scoring |
 | Brain | `apps/odys-brain/` | Python | detection, hypotheses, bounded investigation, sealed decisions and decision sequences |
 | Governance | `factory/governance.py`, `factory/connector/` | Python | verdicts on proposed actions; the connector's modes, budgets and audit chain |
-| Evaluator | `factory/brain_scorecard.py`, `decision_eval*.py`, `post_seal_leakage_v2.py`, `tools/episode_science.py`, `tools/dataset_provider.py`; `apps/odys-demo/live_eval.py` | Python | detection, diagnosis, action and recovery judged against the truth; leakage checks; episode science |
+| Evaluator | `factory/brain_scorecard.py`, `decision_eval*.py`, `post_seal_leakage_v2.py`, `tools/episode_science.py`, `tools/dataset_provider.py`; `apps/odys-cli/live_eval.py` | Python | detection, diagnosis, action and recovery judged against the truth; leakage checks; episode science |
 | Contracts | `contracts/` | Python, JSON Schema | record formats and seal rules shared by every producer and consumer |
 | Mission Control | `apps/odys-mission-control/` | Go, TypeScript | the Brain-safe and evaluator servers, record verification, the web interface |
 | Check | `tools/check/` | Python | the test runner and its profiles |
@@ -94,7 +94,7 @@ flowchart TB
   Kubernetes status; logs and traces are marked unavailable until the final capture. The observation window opens on
   a whole second, so window boundaries do not reveal the fault instant at sub-second resolution.
 - **Seal.** After the run, the stage is sealed with a write-once `SHA256SUMS` list (`factory/arena_episode.py`).
-- **Evidence pack.** `apps/odys-demo/evidence_pack.py` splits a sealed episode into Brain-safe views and an evaluator
+- **Evidence pack.** `apps/odys-cli/evidence_pack.py` splits a sealed episode into Brain-safe views and an evaluator
   part that holds the scenario, the fault, its target and its timing. It checks the archive against its recorded hash
   and runs a structural leakage check first (`factory/baseline_observer.py`).
 

@@ -114,7 +114,7 @@ class Package(unittest.TestCase):
             self.assertTrue(all(n == ma['name'] or n.startswith(root) for n in names))
             self.assertFalse([n for n in names if n.startswith(root + 'research/') or n == root + 'research'])
             for must in ('odys', 'docs/QUICKSTART.md', 'apps/odys-mission-control/internal/odysrec/testdata/science/rev2-synthetic/synthetic-fixture/EPISODE-SCIENCE-STEP.json',
-                         'apps/odys-demo/odys_setup.py'):
+                         'apps/odys-cli/odys_setup.py'):
                 self.assertIn(root + must, names)
             self.assertEqual(set(ma['modes']), {'DEMO', 'REPLAY', 'SHADOW', 'LIVE', 'QUALIFIED', 'NOT QUALIFIED'})
             self.assertFalse(os.path.isdir(os.path.join(a, 'node_modules')))

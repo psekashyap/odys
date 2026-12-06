@@ -1,6 +1,6 @@
-"""Tests of apps/odys-demo/episode_science_step.py (post-seal Q1/Q2 for every campaign episode) on a SYNTHETIC fixture store.
+"""Tests of apps/odys-cli/episode_science_step.py (post-seal Q1/Q2 for every campaign episode) on a SYNTHETIC fixture store.
 
-    python3 -I -B apps/odys-demo/test_episode_science_step.py
+    python3 -I -B apps/odys-cli/test_episode_science_step.py
 
 The fixture campaign holds an INVALID episode (fault not observed) and a VALID-shaped one. The real dataset_provider and
 episode_science run over a scoped view of the fixture store; failures are simulated with stub tools. No lab store is read.

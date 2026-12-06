@@ -11,8 +11,8 @@ the ground truth (which fault, where, when), so its output is EVALUATOR PLANE an
 that did not score (for example M5, which abstains) is counted as not scoreable, never as a miss. A fault shorter than
 any scoring window (a pod crash lasts about 3 s) has no overlapping window: that is reported as such, not as a miss.
 
-  python3 -I -B apps/odys-demo/model_detection.py --ledger <LEDGER.jsonl> [--root <post-seal root>] [--out FILE]
-  python3 -I -B apps/odys-demo/model_detection.py --scores <dir of score records> --target <service> \\
+  python3 -I -B apps/odys-cli/model_detection.py --ledger <LEDGER.jsonl> [--root <post-seal root>] [--out FILE]
+  python3 -I -B apps/odys-cli/model_detection.py --scores <dir of score records> --target <service> \\
       --applied-at <UTC> --removed-at <UTC>
 
 --root defaults to the ledger's own directory (<root>/<campaign_id>/run/<episode>/models/scores). The method is the one

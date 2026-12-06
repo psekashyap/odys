@@ -8,7 +8,7 @@ private research checkout into the model root (common.MODEL_ROOT, default ~/.ody
 only when every listed file is present in the source and hashes to the committed value. Any mismatch refuses the whole
 install: nothing is copied. A file that is already installed with the right hash is left as it is. The files are staged
 and re-hashed under the model root before any is moved into place, so a failed copy changes nothing. The model root is
-never a protected tree (this checkout, a Factory store, sealed evidence, recorded outputs: apps/odys-demo/protected_paths.py)
+never a protected tree (this checkout, a Factory store, sealed evidence, recorded outputs: apps/odys-cli/protected_paths.py)
 and no symbolic link inside it is followed.
 
   python3 -I -B apps/odys-models/odys_models/install.py install --from <tree> [--to <model root>]
@@ -37,7 +37,7 @@ else:
 SCHEMA = 'odys.models.artifact-manifest.v1'
 DATASET_SCHEMA = 'odys.dataset.artifact-manifest.v1'      # apps/odys-models/dataset-artifacts.json: the same shape
 MANIFEST = os.path.join(common.APP_DIR, 'model-artifacts.json')
-PROTECTED_PATHS = os.path.join(common.REPO, 'apps', 'odys-demo')     # protected_paths.py: where no ODYS tool writes
+PROTECTED_PATHS = os.path.join(common.REPO, 'apps', 'odys-cli')     # protected_paths.py: where no ODYS tool writes
 INVENTORY_REL = 'research/manifests/SIX-STREAM-INVENTORY.json'
 CUSTODY_REL = 'research/manifests/CUSTODY-MANIFEST.tsv'
 # custody-tracked research files the runtime reads: the frozen artifacts and runtime pins (ml5), the research source the
@@ -105,7 +105,7 @@ def status(dest=None, manifest=None, files=None):
 
 def _protected(dest):
     """Why `dest` may not be the model root (None = it may): this checkout, a Factory store, sealed evidence, recorded
-    outputs, a post-seal directory or another Git checkout (apps/odys-demo/protected_paths.py, the guard every output
+    outputs, a post-seal directory or another Git checkout (apps/odys-cli/protected_paths.py, the guard every output
     option of `odys` uses)."""
     if PROTECTED_PATHS not in sys.path:
         sys.path.insert(0, PROTECTED_PATHS)

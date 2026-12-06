@@ -98,7 +98,7 @@ def main(argv=None):
     a3 = sub.add_parser('shadow-check', allow_abbrev=False)
     a3.add_argument('--package')
     a = ap.parse_args(argv)
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'apps', 'odys-demo'))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'apps', 'odys-cli'))
     import protected_paths
     why = protected_paths.first_problem([('--out', getattr(a, 'out', None))])
     if why:

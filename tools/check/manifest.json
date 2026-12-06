@@ -56,7 +56,7 @@
      "internal/contracts:TestRealFixturesArePinnedAndSealed": "pin and parse the genuine sealed C13 catalogue v0016, its SHA256SUMS and the FACTORY-C13-V1 selection record (PRIVATE-ONLY evaluator records; a synthetic catalogue would be served as REPLAY)",
      "internal/contracts:TestRealRecordsParse": "pin and parse the genuine sealed C13 catalogue v0016, its SHA256SUMS and the FACTORY-C13-V1 selection record (PRIVATE-ONLY evaluator records; a synthetic catalogue would be served as REPLAY)"}},
     "brain-evaluation": {"tests": {
-     "test_b1b2.TestPolicyFlag.test_off_every_record_is_byte_identical_to_the_frozen_brain": "compares against the frozen installed Brain source revision, which the export's fresh one-commit history cannot contain; it skips (an undeclared skip in the brain-evaluation item)",
+     "test_candidate.TestPolicyFlag.test_off_every_record_is_byte_identical_to_the_frozen_brain": "compares against the frozen installed Brain source revision, which the export's fresh one-commit history cannot contain; it skips (an undeclared skip in the brain-evaluation item)",
      "test_brain.TestBlinding.test_no_episode_ids_in_source": "skips unless ~/odys-evidence/.../BRAIN-INDEX.json (the private sealed evidence pack index) exists",
      "test_contracts.Examples.test_examples_valid_and_deterministic": "reads research/manifests/SIX-STREAM-INVENTORY.json (PRIVATE-ONLY research custody)",
      "test_contracts.Parity.test_stream_ids_equal_six_stream_inventory": "reads research/manifests/SIX-STREAM-INVENTORY.json (PRIVATE-ONLY research custody)"}},
@@ -185,7 +185,7 @@
    "mutex": "campaign-process-names",
    "commands": [
     {"unittest": "factory/tests/test_release_assurance.py"},
-    {"unittest": "apps/odys-demo/test_episode_science_step.py"}
+    {"unittest": "apps/odys-cli/test_episode_science_step.py"}
    ]
   },
   {
@@ -194,14 +194,14 @@
    "timeout_s": 120,
    "commands": [
     {"unittest": "factory/tests/test_episode_science.py"},
-    {"unittest": "apps/odys-demo/test_requalify_campaign.py"},
-    {"unittest": "apps/odys-demo/test_model_detection.py"},
-    {"unittest": "apps/odys-demo/test_replay_compare.py"},
-    {"unittest": "apps/odys-demo/test_replay_campaign.py"},
-    {"unittest": "apps/odys-demo/test_campaign_report.py"},
-    {"unittest": "apps/odys-demo/test_evidence_pack.py"},
-    {"unittest": "apps/odys-demo/test_evidence_pack_5s.py"},
-    {"unittest": "apps/odys-demo/test_pipeline_views.py"},
+    {"unittest": "apps/odys-cli/test_requalify_campaign.py"},
+    {"unittest": "apps/odys-cli/test_model_detection.py"},
+    {"unittest": "apps/odys-cli/test_replay_compare.py"},
+    {"unittest": "apps/odys-cli/test_replay_campaign.py"},
+    {"unittest": "apps/odys-cli/test_campaign_report.py"},
+    {"unittest": "apps/odys-cli/test_evidence_pack.py"},
+    {"unittest": "apps/odys-cli/test_evidence_pack_views.py"},
+    {"unittest": "apps/odys-cli/test_pipeline_views.py"},
     {"unittest": "factory/tests/test_gate_a_offline.py"}
    ]
   },
@@ -222,7 +222,7 @@
     {"unittest": "apps/odys-models/tests/test_truth_isolation.py"},
     {"unittest": "apps/odys-models/tests/test_model_windows.py"},
     {"unittest": "apps/odys-models/tests/test_formula_isolation.py"},
-    {"unittest": "apps/odys-demo/test_odys_setup_models.py"}
+    {"unittest": "apps/odys-cli/test_odys_setup_models.py"}
    ]
   },
   {
@@ -292,9 +292,9 @@
    "timeout_s": 180,
    "commands": [
     {"unittest": "apps/odys-brain/tests/test_brain.py"},
-    {"unittest": "apps/odys-brain/tests/test_brain_p1.py"},
-    {"unittest": "apps/odys-brain/tests/test_b1b2.py"},
-    {"unittest": "apps/odys-brain/tests/test_guard_5s.py"},
+    {"unittest": "apps/odys-brain/tests/test_hypothesis_rules.py"},
+    {"unittest": "apps/odys-brain/tests/test_candidate.py"},
+    {"unittest": "apps/odys-brain/tests/test_guard.py"},
     {"unittest": "apps/odys-brain/tests/test_sequence.py"},
     {"unittest": "apps/odys-brain/tests/test_explain.py"},
     {"unittest": "apps/odys-brain/tests/test_authority.py"},
@@ -325,12 +325,12 @@
    "timeout_s": 240,
    "mutex": "campaign-process-names",
    "commands": [
-    {"unittest": "apps/odys-demo/test_protected_paths.py"},
-    {"unittest": "apps/odys-demo/test_odys_status.py"},
-    {"unittest": "apps/odys-demo/test_fault_catalog_release.py"},
+    {"unittest": "apps/odys-cli/test_protected_paths.py"},
+    {"unittest": "apps/odys-cli/test_odys_status.py"},
+    {"unittest": "apps/odys-cli/test_fault_catalog_release.py"},
     {"unittest": "tools/check/test_odys_cli.py"},
-    {"unittest": "apps/odys-demo/test_odys_productization.py"},
-    {"unittest": "apps/odys-demo/test_live_observer.py"}
+    {"unittest": "apps/odys-cli/test_odys_productization.py"},
+    {"unittest": "apps/odys-cli/test_live_observer.py"}
    ]
   },
   {

@@ -105,7 +105,7 @@ BINDING_SCHEMA = 'odys.governance.connector-binding.v1'
 BRAINVIEW_SCHEMA = 'arena.brainview.v1'  # the sealed observation a decision binds (inputs.brainview_sha256)
 # The one LIVE observation producer: the Arena live lane (arena/cmd/arena-gate/brain_live.go, ARENA_BRAIN_LIVE_DIR). Per episode
 # <lane_root>/<episode-id>/ it writes each view once (O_EXCL, 0444) and appends one LIVE-INDEX.jsonl line {seq, window, file,
-# sha256[, brain_5s {file, sha256}]}; apps/odys-demo/live_observer.py runs the Brain on exactly those views.
+# sha256[, brain_5s {file, sha256}]}; apps/odys-cli/live_observer.py runs the Brain on exactly those views.
 LANE_INDEX = 'LIVE-INDEX.jsonl'
 LANE_VIEW_RE = re.compile(r'live-(\d{4})\.brainview(-5s)?\.json')
 LANE_EPISODE_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}')

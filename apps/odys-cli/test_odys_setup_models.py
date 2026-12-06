@@ -1,6 +1,6 @@
 """`odys setup --models [PATH]`: the model runtime, the hash-verified artifact install and the SHADOW readiness (stdlib).
 
-  python3 -I -B apps/odys-demo/test_odys_setup_models.py
+  python3 -I -B apps/odys-cli/test_odys_setup_models.py
 """
 import contextlib
 import hashlib

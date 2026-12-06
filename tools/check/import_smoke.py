@@ -14,7 +14,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-COMPILE = ('factory', 'apps/odys-demo', 'apps/odys-brain', 'apps/odys-models', 'apps/odys-reports', 'contracts', 'tools/check',
+COMPILE = ('factory', 'apps/odys-cli', 'apps/odys-brain', 'apps/odys-models', 'apps/odys-reports', 'contracts', 'tools/check',
            'tools/integration')
 
 
@@ -42,10 +42,10 @@ def main(argv):
                             compiled += 1
                         except SyntaxError as e:
                             bad.append('%s does not compile: %s' % (os.path.relpath(p, REPO), e))
-    for p in ('.', 'contracts', 'apps/odys-demo', 'apps/odys-brain', 'apps/odys-models', 'apps/odys-reports'):
+    for p in ('.', 'contracts', 'apps/odys-cli', 'apps/odys-brain', 'apps/odys-models', 'apps/odys-reports'):
         sys.path.insert(0, os.path.join(REPO, p))
     want = modules('factory', 'factory') + modules('factory/tools', 'factory.tools') + modules('factory/evaluator', 'factory.evaluator') \
-        + modules('contracts') + modules('apps/odys-demo') + modules('apps/odys-brain') + modules('apps/odys-brain/odys_brain', 'odys_brain') \
+        + modules('contracts') + modules('apps/odys-cli') + modules('apps/odys-brain') + modules('apps/odys-brain/odys_brain', 'odys_brain') \
         + modules('apps/odys-models/odys_models', 'odys_models') + modules('apps/odys-reports')
     if group == 'models':
         want = modules('apps/odys-models/odys_models', 'odys_models')

@@ -1,8 +1,8 @@
-"""Tests of apps/odys-demo/replay_campaign.py on the SYNTHETIC sealed fixture of test_requalify_campaign. No lab store is read
+"""Tests of apps/odys-cli/replay_campaign.py on the SYNTHETIC sealed fixture of test_requalify_campaign. No lab store is read
 and no pipeline step is run: the steps are stubs here (the real ones are exercised by the final acceptance on sealed
 evidence).
 
-    python3 -I -B apps/odys-demo/test_replay_campaign.py
+    python3 -I -B apps/odys-cli/test_replay_campaign.py
 """
 import json
 import os
@@ -145,10 +145,10 @@ class Replay(trq.Fixture):
         other = os.path.join(self.d, 'OTHER.json')
         with open(other, 'w') as f:
             json.dump({'campaign_id': 'c-running', 'status': 'RUNNING'}, f)
-        cases = {'tracked change': dict(git=lambda r: (SHA, [' M apps/odys-demo/pipeline.py'])),
-                 'untracked file': dict(git=lambda r: (SHA, ['?? apps/odys-demo/new.py'])),
+        cases = {'tracked change': dict(git=lambda r: (SHA, [' M apps/odys-cli/pipeline.py'])),
+                 'untracked file': dict(git=lambda r: (SHA, ['?? apps/odys-cli/new.py'])),
                  'lock held': dict(held=lambda p: True), 'lock state unknown': dict(held=lambda p: None),
-                 'a campaign process': dict(busy=lambda: ['python3 apps/odys-demo/live_campaign.py --mode follow-on']),
+                 'a campaign process': dict(busy=lambda: ['python3 apps/odys-cli/live_campaign.py --mode follow-on']),
                  'process table unreadable': dict(busy=lambda: None),
                  'not a campaign record of this store': dict(campaign=other),
                  'inside the store': dict(root=os.path.join(self.store, 'x')),

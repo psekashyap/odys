@@ -1,6 +1,6 @@
 """Focused tests: campaign-manifest selection of the evidence pack (outcome-blind, refusing).
 
-    python3 -I -B -m unittest discover -s apps/odys-demo -p 'test_*.py'
+    python3 -I -B -m unittest discover -s apps/odys-cli -p 'test_*.py'
 """
 import hashlib
 import json

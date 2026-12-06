@@ -1,6 +1,6 @@
 """The Mission Control fault catalog must describe a committed Factory catalog and agree with it.
 
-    python3 -I -B apps/odys-demo/test_fault_catalog_release.py
+    python3 -I -B apps/odys-cli/test_fault_catalog_release.py
 
 The catalog file is static product data that the same web build serves on the Brain-safe origin. So this test also holds
 what may never enter it: an evaluator-only key, a remark that singles out one family, or any episode id, the cited

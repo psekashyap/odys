@@ -9,4 +9,4 @@ import sys
 sys.dont_write_bytecode = True   # never write __pycache__ into research/ (frozen, rule N) or this tree
 
 PRODUCER = 'odys-models'
-PRODUCER_VERSION = '0.1.0'
+PRODUCER_VERSION = '1.0.0'

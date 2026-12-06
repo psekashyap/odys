@@ -25,9 +25,9 @@ After the run every seal is verified again, every other input (the campaign's re
 and releases/, the recorded post-seal records) is hashed again, and the lock and the process table are read again: any
 change voids the derivation (status INPUTS_NOT_STABLE, exit 1).
 
-  python3 -I -B apps/odys-demo/requalify_campaign.py --source-sha <40 hex> --reason D2-GO-PARSER --out-root ~/odys-work/requalify \\
+  python3 -I -B apps/odys-cli/requalify_campaign.py --source-sha <40 hex> --reason D2-GO-PARSER --out-root ~/odys-work/requalify \\
       --campaign <store>/factory/<UTC>/campaign/CAMPAIGN.json --recorded ~/odys-work/live-shadow/<campaign_id>
-  python3 -I -B apps/odys-demo/requalify_campaign.py --source-sha <40 hex> --reason D2-GO-PARSER --out-root ~/odys-work/requalify \\
+  python3 -I -B apps/odys-cli/requalify_campaign.py --source-sha <40 hex> --reason D2-GO-PARSER --out-root ~/odys-work/requalify \\
       --ledger ~/odys-work/live-shadow/<LEDGER>.jsonl
 
 Writes <out-root>/<campaign_id>/<reason>-<sha12>/episode-science/ (episode_science_step.py, unchanged) and REQUALIFICATION.json;

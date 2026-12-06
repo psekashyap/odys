@@ -20,7 +20,7 @@ import (
 
 // Episode science records (Q1 "did the experiment work?", Q2 "can the
 // episode be used scientifically?"), produced by the post-seal step
-// apps/odys-demo/episode_science_step.py and by `odys evaluate science`
+// apps/odys-cli/episode_science_step.py and by `odys evaluate science`
 // (requalification). Evaluator-only: they name evaluator criteria (fault
 // application, causal timing, healthy controls) and never reach the Brain
 // plane.

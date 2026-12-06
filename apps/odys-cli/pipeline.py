@@ -15,7 +15,7 @@ run-seq runs the lanes in data-flow order on each sealed Brain-safe view, then g
 Stages 1-3 read only <evidence>/brain/. Only stage 4 reads <evidence>/evaluator/. Nothing is executed and nothing touches
 Kubernetes.
 
-    python3 -I -B apps/odys-demo/pipeline.py run-seq --evidence <pack> --out <run> [--only EP ...] [--blinding NON_BLIND|BLIND_CANDIDATE]
+    python3 -I -B apps/odys-cli/pipeline.py run-seq --evidence <pack> --out <run> [--only EP ...] [--blinding NON_BLIND|BLIND_CANDIDATE]
         [--append] [--approve-high auto] [--mode auto|observe]
 `odys run` calls it with --only <episode> --append --mode <the campaign's mode> after each sealed episode of a campaign (local_env.post_seal).
 

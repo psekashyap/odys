@@ -22,7 +22,7 @@ const FactoryCanaryRaw5s = "CANARY-RAW5S-BRAIN-METRICS-V8N3"
 
 // Pack shapes of the dual-cadence fixture.
 const (
-	// DualPackNested is apps/odys-demo/evidence_pack.py's dual-cadence
+	// DualPackNested is apps/odys-cli/evidence_pack.py's dual-cadence
 	// shape: the 15 s entry with a nested brainview_5s block (EXPORTED).
 	DualPackNested = "nested"
 	// DualPack15s indexes the 15 s view only.
@@ -45,7 +45,7 @@ type DualPlant struct {
 	ForceArchive bool
 	// Block is the pack's nested brainview_5s block when it is not the
 	// default (EXPORTED for an ARCHIVED record in the nested shape,
-	// NOT_NAMED_BY_RECORD otherwise), in apps/odys-demo/evidence_pack.py's
+	// NOT_NAMED_BY_RECORD otherwise), in apps/odys-cli/evidence_pack.py's
 	// shapes: REFUSED (a record problem), REFUSED_NAMED (a failed export
 	// or precheck: brainview_5s_sha256_named), NOT_NAMED_BY_RECORD, NONE
 	// (no block), and hostile ones: FAIL_PRECHECK (EXPORTED with a FAIL

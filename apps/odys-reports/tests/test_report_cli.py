@@ -1,4 +1,4 @@
-"""`odys report <EPISODE>` (apps/odys-demo/odys_local.py report): regenerates the incident reports of an episode next to
+"""`odys report <EPISODE>` (apps/odys-cli/odys_local.py report): regenerates the incident reports of an episode next to
 its post-seal output, the template by default and the LLM text when a provider is configured (no key here: the template).
 
     python3 -I -B apps/odys-reports/tests/test_report_cli.py
@@ -17,7 +17,7 @@ from unittest import mock
 TESTS = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(TESTS)))
 sys.path.insert(0, TESTS)
-sys.path.insert(0, os.path.join(REPO, 'apps', 'odys-demo'))
+sys.path.insert(0, os.path.join(REPO, 'apps', 'odys-cli'))
 import fixture  # noqa: E402
 import odys_local  # noqa: E402
 

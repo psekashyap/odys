@@ -11,7 +11,7 @@ Per launched scenario it joins, exactly as recorded:
 A record that does not exist is shown as "not recorded". Nothing is re-evaluated, re-thresholded or summarised into a
 rate: every row is one episode. The ledger's terminal event is quoted as it is; a stopped campaign is reported as stopped.
 
-  python3 -I -B apps/odys-demo/campaign_report.py --ledger <LEDGER.jsonl> [--root <post-seal root>]
+  python3 -I -B apps/odys-cli/campaign_report.py --ledger <LEDGER.jsonl> [--root <post-seal root>]
       [--requalification <REQUALIFICATION-INDEX.json>] [--out-md FILE] [--out-json FILE]
 """
 import argparse

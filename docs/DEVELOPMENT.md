@@ -11,7 +11,7 @@ odys.env.example         every setting and its default
 apps/
   odys-brain/            the Brain: detection, hypotheses, investigation, sealed decisions (Python)
   odys-models/           the six model streams: features, trust, parity gates, SHADOW scoring (Python; no artifacts)
-  odys-demo/             launch path, live observer, post-seal pipeline, replay, reports, setup and status tools (Python)
+  odys-cli/              launch path, live observer, post-seal pipeline, replay, reports, setup and status tools (Python)
   odys-mission-control/  the two servers (Go) and the web interface (React, TypeScript)
 contracts/               JSON Schemas, seal rules and examples for the shared records
 factory/                 the Factory control plane, governance and connector, evaluators, episode science;

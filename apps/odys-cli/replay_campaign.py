@@ -21,7 +21,7 @@ outputs. The checks are requalify_campaign.py's own: the set that is verified is
 every seal is verified again, every other input is hashed again, and the lock and the process table are read again: any
 change voids the replay (status INPUTS_NOT_STABLE, exit 1).
 
-  python3 -I -B apps/odys-demo/replay_campaign.py --campaign <store>/factory/<UTC>/campaign/CAMPAIGN.json \\
+  python3 -I -B apps/odys-cli/replay_campaign.py --campaign <store>/factory/<UTC>/campaign/CAMPAIGN.json \\
       --out-root ~/odys-work/replay [--recorded ~/odys-work/live-shadow/<campaign_id>] [--store DIR] [--timeout-s N]
 
 Writes <out-root>/<campaign_id>/<sha12>/{evidence,run}, logs/<step>.log (0600), REPLAY.json and, with
@@ -102,8 +102,8 @@ def steps(store, campaign, out, py=None):
     two together)."""
     py = [py or sys.executable, '-I', '-B']
     ev, run = (os.path.join(out, x) for x in ('evidence', 'run'))
-    return [('evidence-pack', py + ['apps/odys-demo/evidence_pack.py', 'build', '--store', store, '--campaign', campaign, '--out', ev]),
-            ('run-seq', py + ['apps/odys-demo/pipeline.py', 'run-seq', '--evidence', ev, '--out', run, '--blinding', BLINDING])]
+    return [('evidence-pack', py + ['apps/odys-cli/evidence_pack.py', 'build', '--store', store, '--campaign', campaign, '--out', ev]),
+            ('run-seq', py + ['apps/odys-cli/pipeline.py', 'run-seq', '--evidence', ev, '--out', run, '--blinding', BLINDING])]
 
 
 def run_step(name, argv, log, timeout_s):

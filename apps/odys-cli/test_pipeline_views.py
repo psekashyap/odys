@@ -1,6 +1,6 @@
 """pipeline.py run-seq: view selection and the evaluator wiring (stdlib only; synthetic packs, no Brain or model run).
 
-    python3 -I -B -m unittest discover -s apps/odys-demo -p 'test_*.py'
+    python3 -I -B -m unittest discover -s apps/odys-cli -p 'test_*.py'
 """
 import hashlib
 import json

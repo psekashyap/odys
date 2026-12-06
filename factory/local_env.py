@@ -1700,7 +1700,7 @@ CAMPAIGN_SCHEMA = SCHEMA + '.campaign'
 CAMPAIGN_ID_RE = re.compile(r'^campaign-[0-9]{8}T[0-9]{6}Z(-[1-9][0-9]?)?$')
 # an episode with one of these outcomes ended (or was refused before anything ran): `odys run --resume` does not launch it again
 FINISHED = ('VALID', 'PLANNED', 'REFUSED', 'FAILED')
-DEMO = os.path.join(lab_env.REPO, 'apps', 'odys-demo')
+DEMO = os.path.join(lab_env.REPO, 'apps', 'odys-cli')
 POST_SEAL_BLINDING = 'BLIND_CANDIDATE'     # requested; the evaluator's own per-episode label is authoritative
 
 

@@ -1147,7 +1147,7 @@ class TheShellNeverNamesTheCampaign(LiveBase):
     """ODYS_CAMPAIGN_RECORD in the caller's shell (or in an env handed to governance) never makes a MODEL_AUTHORITY basis
     count: only pipeline run-seq hands governance a campaign record, by argument. Proven through every entry that governs
     without one: Governor(env=None), `governance.py govern` (replay and the live lane) and `govern-sequences` (the latter in
-    test_governance_sequence.py; live_observer in apps/odys-demo/test_live_observer.py)."""
+    test_governance_sequence.py; live_observer in apps/odys-cli/test_live_observer.py)."""
 
     def setUp(self):
         super().setUp()

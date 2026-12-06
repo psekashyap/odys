@@ -1,6 +1,6 @@
-"""Tests of apps/odys-demo/replay_compare.py on SYNTHETIC post-seal directories. No lab store or recorded output is read.
+"""Tests of apps/odys-cli/replay_compare.py on SYNTHETIC post-seal directories. No lab store or recorded output is read.
 
-    python3 -I -B apps/odys-demo/test_replay_compare.py
+    python3 -I -B apps/odys-cli/test_replay_compare.py
 
 The comparison must accept differences that only provenance explains (another commit, another time, another directory)
 and must not accept anything else: a score, a verdict, a decision or an evaluation that changed, a reference that points

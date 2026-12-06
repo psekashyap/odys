@@ -31,12 +31,12 @@ DROPPED_READER_REFUSED; UNRECORDED for a record without the field). A record who
 but not ARCHIVED, ARCHIVED but not named, named without a status, an unknown status) is REFUSED, fail-closed. A 15 s view is never presented as a 5 s one: each index entry carries cadence/profile per view
 (15s/FACTORY_72427B7 for <episode>.brainview.json, 5s/BRAIN_5S for <episode>.brainview-5s.json).
 
-    python3 -I -B apps/odys-demo/evidence_pack.py build --store ~/factory-store --credited PRIVATE/CREDITED.json --out ~/odys-evidence/v1
-    python3 -I -B apps/odys-demo/evidence_pack.py build --store ~/factory-store --campaign <run>/campaign/CAMPAIGN.json \
+    python3 -I -B apps/odys-cli/evidence_pack.py build --store ~/factory-store --credited PRIVATE/CREDITED.json --out ~/odys-evidence/v1
+    python3 -I -B apps/odys-cli/evidence_pack.py build --store ~/factory-store --campaign <run>/campaign/CAMPAIGN.json \
         [--campaign ...] --out ~/odys-evidence/<campaign-pack>
-    python3 -I -B apps/odys-demo/evidence_pack.py build --store ~/factory-store --campaign <store>/campaigns/<id>/CAMPAIGN.json \
+    python3 -I -B apps/odys-cli/evidence_pack.py build --store ~/factory-store --campaign <store>/campaigns/<id>/CAMPAIGN.json \
         --episode <ep> --append --out <post-seal root>/<id>/evidence        (what `odys run` does after each sealed episode)
-    python3 -I -B apps/odys-demo/evidence_pack.py verify --out ~/odys-evidence/v1
+    python3 -I -B apps/odys-cli/evidence_pack.py verify --out ~/odys-evidence/v1
 
 Output, kept apart on purpose (rule I):
     <out>/brain/<episode>.brainview.json   Brain-safe views, byte-identical to the sealed canonical bytes

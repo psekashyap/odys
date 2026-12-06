@@ -1,6 +1,6 @@
-"""Tests of apps/odys-demo/campaign_report.py on a SYNTHETIC ledger and synthetic recorded outputs. No lab store is read.
+"""Tests of apps/odys-cli/campaign_report.py on a SYNTHETIC ledger and synthetic recorded outputs. No lab store is read.
 
-    python3 -I -B apps/odys-demo/test_campaign_report.py
+    python3 -I -B apps/odys-cli/test_campaign_report.py
 """
 import json
 import os

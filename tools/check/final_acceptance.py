@@ -89,7 +89,7 @@ def main(argv=None):
     ap.add_argument('--skip', default='', help='comma-separated: check, suites, replay, science (recorded as NOT RUN)')
     ap.add_argument('ledgers', nargs='+')
     a = ap.parse_args(argv)
-    sys.path.insert(0, os.path.join(REPO, 'apps', 'odys-demo'))
+    sys.path.insert(0, os.path.join(REPO, 'apps', 'odys-cli'))
     import protected_paths
     out = os.path.realpath(os.path.expanduser(a.out))     # the path is expanded here, and the expanded path is what is judged
     why = protected_paths.problem(out, new=True)          # one acceptance run, one new directory, in a place of its own

@@ -1,6 +1,6 @@
-"""Tests of apps/odys-demo/protected_paths.py on temporary trees. HOME is a temporary directory: no real store is read.
+"""Tests of apps/odys-cli/protected_paths.py on temporary trees. HOME is a temporary directory: no real store is read.
 
-    python3 -I -B apps/odys-demo/test_protected_paths.py
+    python3 -I -B apps/odys-cli/test_protected_paths.py
 """
 import contextlib
 import io

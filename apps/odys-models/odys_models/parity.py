@@ -628,7 +628,7 @@ M5_SC_STREAMS = {
                                 'M5-D02-FIXED-BASELINE.json': '30a759d12114e9c07306d4273a1e67de8158f35c0d68023bef70d18ae7ad5043',
                                 'M5-D02-NORMALIZATION-PROVENANCE.json': '6665d91cc690927cb518a1963f9b2714a6796cf8401a9f5311b1d6c95f743076',
                                 'M5-D02-NORMALIZATION-STATE.json': '34957b1d7082b433522c6df366e716a2b46d212fc3fa191eb3360bbdc9964432'}}}
-# Replay of evidence recorded while this class was closed (apps/odys-demo/replay_campaign.py --m5-gate recorded): this variable
+# Replay of evidence recorded while this class was closed (apps/odys-cli/replay_campaign.py --m5-gate recorded): this variable
 # can only CLOSE the class (M5 then abstains exactly as it did when the outputs were recorded); no value opens anything.
 M5_SC_REPLAY_ENV = 'ODYS_REPLAY_M5_SHADOW_GATE'
 M5_SC_REPLAY_CLOSED = 'CLOSED_AS_RECORDED'

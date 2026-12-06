@@ -1,7 +1,7 @@
 """Candidate rules B1 (absence on a stream the view does not cover is UNOBSERVED) and B2 (hold a remediation when the
 freshest fully observed 15 s window is back in band), behind the policy flag odys_brain.candidate (default OFF).
 
-    python3 -I -B apps/odys-brain/tests/test_b1b2.py
+    python3 -I -B apps/odys-brain/tests/test_candidate.py
 
 SYNTHETIC views only. The in-process tests enable the candidate (setUpModule); OFF is tested in fresh processes: the
 policy hash, and byte-identity of every sealed record with the frozen Brain 0.3.0 source (git dbc3adc7).

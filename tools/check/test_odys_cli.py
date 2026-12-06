@@ -220,7 +220,7 @@ class Cli(unittest.TestCase):
 
     def test_run_reaches_the_local_runner_with_the_store_in_use_and_nothing_else(self):
         env, calls = self.recorder()
-        demo = os.path.join(REPO, 'apps', 'odys-demo', 'odys_local.py')
+        demo = os.path.join(REPO, 'apps', 'odys-cli', 'odys_local.py')
         cases = ((['run', 'F03'], ['run', 'F03']),
                  (['run', '--all', '--profile', 'large-dense', '--mode', 'auto', '--approve-high', 'auto', '--cluster', '2', '--json'],
                   ['run', '--all', '--profile', 'large-dense', '--mode', 'auto', '--approve-high', 'auto', '--cluster', '2', '--json']),
@@ -307,7 +307,7 @@ class Cli(unittest.TestCase):
                 self.assertEqual(rc, 64, out)
                 self.assertRegex(out, 'was removed|was renamed')
         for flag in ('--authorize', '--i-am-the-human-operator', '--provider-opt-in', '--execute'):
-            p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'apps', 'odys-demo', 'odys_local.py'), 'run', 'F01', flag, '--json'],
+            p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'apps', 'odys-cli', 'odys_local.py'), 'run', 'F01', flag, '--json'],
                                capture_output=True, text=True, env=self.env)
             self.assertEqual(p.returncode, 64, 'the tool behind it takes none of them either: ' + p.stdout + p.stderr)
         self.assertEqual(self.shim_calls(), [])
@@ -336,7 +336,7 @@ class Cli(unittest.TestCase):
         """`rbac` gives the executor's least-privilege RBAC for one world namespace (local_env.world_rbac): no adopted policy,
         no pinned sha256; nothing names another cluster, context or kubeconfig."""
         env, calls = self.recorder()
-        demo = os.path.join(REPO, 'apps', 'odys-demo', 'odys_local.py')
+        demo = os.path.join(REPO, 'apps', 'odys-cli', 'odys_local.py')
         pol = os.path.join(self.d, 'remediation-policy.json')
         with open(pol, 'w') as f:
             f.write('{}')
@@ -498,7 +498,7 @@ class Cli(unittest.TestCase):
 
     def test_report_of_an_episode_reaches_the_local_tool_with_the_post_seal_root(self):
         env, calls = self.recorder()
-        demo = os.path.join(REPO, 'apps', 'odys-demo', 'odys_local.py')
+        demo = os.path.join(REPO, 'apps', 'odys-cli', 'odys_local.py')
         root, ps = os.path.join(self.d, 'post-seal'), os.path.join(self.d, 'ps', 'campaign-x')
         for given, expected in ((['report', 'ep-0123456789abcdef0123'], ['report', 'ep-0123456789abcdef0123']),
                                 (['report', 'ep-1', '--template', '--json', '--post-seal', ps],
@@ -547,7 +547,7 @@ class Cli(unittest.TestCase):
 
     def test_setup_takes_models_with_or_without_a_path(self):
         env, calls = self.recorder()
-        tool = os.path.join(REPO, 'apps', 'odys-demo', 'odys_setup.py')
+        tool = os.path.join(REPO, 'apps', 'odys-cli', 'odys_setup.py')
         models = os.path.join(self.d, 'models-venv')
         for given, expected in ((['setup'], ['--build']), (['setup', '--models'], ['--models', '--build']),
                                 (['setup', '--models', models], ['--models', models, '--build']),

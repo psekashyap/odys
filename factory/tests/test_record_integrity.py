@@ -205,7 +205,7 @@ class Records(unittest.TestCase):
 
     def writers(self):
         brain = load('odys_brain_cli_writers', 'apps', 'odys-brain', 'brain.py')
-        obs = load('odys_live_observer_writers', 'apps', 'odys-demo', 'live_observer.py')
+        obs = load('odys_live_observer_writers', 'apps', 'odys-cli', 'live_observer.py')
         return (('common', common.write_once, FileExistsError), ('brain', brain.write_once, brain.Refused), ('observer', obs.write_once, FileExistsError))
 
     def test_a_filesystem_without_hard_links_is_refused_with_nothing_published(self):
@@ -456,7 +456,7 @@ class Records(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.d)), ['RECORD.json', 'decision.json'], 'a failed write leaves neither a record nor a temporary file')
 
     def test_the_live_observer_leaves_no_truncated_read_only_record(self):
-        obs = load('odys_live_observer_under_test', 'apps', 'odys-demo', 'live_observer.py')
+        obs = load('odys_live_observer_under_test', 'apps', 'odys-cli', 'live_observer.py')
         with mock.patch('os.write', full_after(6)), self.assertRaises(OSError):
             obs.write_once(self.path, self.obj)                                # the defect: a 0444 file of 6 bytes that could not be rewritten
         self.assert_nothing_left()
@@ -469,7 +469,7 @@ class Records(unittest.TestCase):
 
     # ------------------------------------------------------------------------------- time and the heavy lock
     def test_the_model_evaluator_reads_any_number_of_fractional_digits(self):
-        md = load('odys_model_detection_under_test', 'apps', 'odys-demo', 'model_detection.py')
+        md = load('odys_model_detection_under_test', 'apps', 'odys-cli', 'model_detection.py')
         base = md.ts('2026-01-02T03:04:05Z')                                   # a made-up instant
         for text, micro in (('.5', 500000), ('.12', 120000), ('.123', 123000), ('.1234', 123400), ('.12345', 123450), ('.123456', 123456),
                             ('.123456789', 123456), ('.999999999', 999999), ('', 0)):
@@ -486,7 +486,7 @@ class Records(unittest.TestCase):
     def test_the_pipeline_takes_the_heavy_lock_the_environment_names(self):
         code = ('import importlib.util, sys; sys.path.insert(0, %r); '
                 's = importlib.util.spec_from_file_location("p", %r); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); print(m.LOCK)'
-                % (os.path.join(REPO, 'apps', 'odys-demo'), os.path.join(REPO, 'apps', 'odys-demo', 'pipeline.py')))
+                % (os.path.join(REPO, 'apps', 'odys-cli'), os.path.join(REPO, 'apps', 'odys-cli', 'pipeline.py')))
 
         def lock(env):
             base = {k: v for k, v in os.environ.items() if k != 'ODYS_HEAVY_LOCK'}

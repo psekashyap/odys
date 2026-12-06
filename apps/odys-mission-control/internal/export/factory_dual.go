@@ -13,7 +13,7 @@ import (
 )
 
 // Dual-cadence evidence packs (SI3 decision 3). An evidence pack index entry
-// names the episode's 15 s view and, in apps/odys-demo/evidence_pack.py's
+// names the episode's 15 s view and, in apps/odys-cli/evidence_pack.py's
 // dual-cadence shape, a nested brainview_5s block for the BRAIN_5S view
 // (status EXPORTED, file <ep>.brainview-5s.json). A 5 s-only pack (the
 // diagnostic replay shape) names the BRAIN_5S view in the entry itself. In
@@ -46,7 +46,7 @@ type packEntry struct {
 }
 
 // Statuses of the pack's nested brainview_5s block
-// (apps/odys-demo/evidence_pack.py build): EXPORTED names a view that passed
+// (apps/odys-cli/evidence_pack.py build): EXPORTED names a view that passed
 // the pack's BRAIN_5S leakage precheck; REFUSED (a record problem, a failed
 // export or a failed precheck) and NOT_NAMED_BY_RECORD name none. The keys
 // each status may carry are closed: any other status or key refuses the

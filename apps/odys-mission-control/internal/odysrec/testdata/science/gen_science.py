@@ -1,7 +1,7 @@
 """SYNTHETIC episode science records for the labelled Mission Control demo (stdlib; deterministic).
 
 Writes rev2-synthetic/synthetic-fixture/EPISODE-SCIENCE-STEP.json and its science/EPISODE-SCIENCE-RECORDS.jsonl in the
-shapes of apps/odys-demo/episode_science_step.py and factory/tools/episode_science.py, for the synthetic episode
+shapes of apps/odys-cli/episode_science_step.py and factory/tools/episode_science.py, for the synthetic episode
 of records/rev2-synthetic. The verdicts are what the real tools give a retrospective episode with no registration and
 no healthy control: Q1 VALID, Q2 REFUSE. They describe no real episode. The tool hashes are all-zero on purpose: no
 real tool produced these files.

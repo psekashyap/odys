@@ -1,6 +1,6 @@
-"""Tests of apps/odys-demo/model_detection.py on SYNTHETIC score records and a synthetic sealed stage. No lab store is read.
+"""Tests of apps/odys-cli/model_detection.py on SYNTHETIC score records and a synthetic sealed stage. No lab store is read.
 
-    python3 -I -B apps/odys-demo/test_model_detection.py
+    python3 -I -B apps/odys-cli/test_model_detection.py
 """
 import datetime as dt
 import json

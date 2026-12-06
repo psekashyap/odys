@@ -214,7 +214,7 @@ A sealed record is useful only if the bytes on disk are the bytes that were seal
 - Not claimed: that the storage device honours a flush, or that the read-back came from the device and not from the
   page cache. A killed writer leaves a hidden temporary file beside the destination; it is never read as a record.
 - Not yet converted, and reported as open: the executor-configuration writer (`executor_config.py`, whose bytes an
-  operator script pins), the evidence-pack view writer (`apps/odys-demo/evidence_pack.py`), the campaign ledger
+  operator script pins), the evidence-pack view writer (`apps/odys-cli/evidence_pack.py`), the campaign ledger
   append (`live_campaign.py`), one dry-run receipt in the frozen arena module, and the Mission Control bundle writer.
   These write without flushing to storage or record hashes of the intended bytes.
 - Historical records are never rewritten by any of this.
@@ -238,7 +238,7 @@ Not verified: timing side channels in live views beyond whole-second window alig
   operator actions answer HTTP 501. The launcher keeps its binaries and the evaluator session key in a private state
   directory and refuses one below a directory that other users can write.
 - **The `odys` entry point.** Options must be written in full. Output paths inside a Factory store, a Git checkout or
-  recorded outputs are refused (`apps/odys-demo/protected_paths.py`); this guards against mistakes and is not a
+  recorded outputs are refused (`apps/odys-cli/protected_paths.py`); this guards against mistakes and is not a
   sandbox. While a hold file exists, nothing that computes is started.
 - **Credentials.** None belong in the repository. Generated worlds use fixed, disposable in-cluster credentials for
   their own datastores (`arena/internal/worldgen/kubernetes.go`); they exist only inside an episode namespace.

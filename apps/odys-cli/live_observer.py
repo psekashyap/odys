@@ -39,7 +39,7 @@ Records, under --out (a new directory outside every protected tree), each writte
   odys-models.prom           the model metrics of the latest view (replaced after each view; not a record)
   _governance/               the governance ledger (hash-chained) and the connector audit
 
-    python3 -I -B apps/odys-demo/live_observer.py (--live-dir DIR/<episode-id> | --lane-root DIR) --out NEWDIR [--follow]
+    python3 -I -B apps/odys-cli/live_observer.py (--live-dir DIR/<episode-id> | --lane-root DIR) --out NEWDIR [--follow]
         [--until-file F] [--idle-exit-s 900] [--poll-s 5] [--no-models] [--metrics-port N]
 
 Metrics: odys-models.prom (Prometheus text format; with --metrics-port also served on http://127.0.0.1:N/metrics):

@@ -37,7 +37,7 @@ from factory import local_env as le, planner, safety_policy as sp, store as stor
 from factory.rules import f02_screen  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, '..', '..'))
-ODYS_LOCAL = os.path.join(REPO, 'apps', 'odys-demo', 'odys_local.py')
+ODYS_LOCAL = os.path.join(REPO, 'apps', 'odys-cli', 'odys_local.py')
 DIGEST = 'sha256:' + 'd' * 64
 SCENARIOS = ['F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07', 'F08', 'F09', 'DC-1v2', 'DC-2v2', 'IC-1', 'IC-2v2', 'QW-1v2']
 

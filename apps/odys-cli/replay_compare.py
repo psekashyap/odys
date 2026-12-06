@@ -78,7 +78,7 @@ Limits. This is a comparison, not a verification:
     accepted. The rules were written from the records of the recorded campaigns; a record kind they do not know is
     compared strictly, so it can only add unexplained differences.
 
-  python3 -I -B apps/odys-demo/replay_compare.py --recorded <post-seal dir> --replay <replay dir> [--out FILE]
+  python3 -I -B apps/odys-cli/replay_compare.py --recorded <post-seal dir> --replay <replay dir> [--out FILE]
 Exit 0 CONTENT_REPRODUCED, 1 CONTENT_DIFFERS, 3 INCOMPLETE; 2 refused (--out exists, or lies where no tool writes).
 """
 import argparse

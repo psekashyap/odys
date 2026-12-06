@@ -2,7 +2,7 @@
 logs vs latency mechanisms, R2 inherited queue-consumer slowdown, U explicit uncertainty; plus negative controls.
 SYNTHETIC data only (no real episode data).
 
-    python3 -I -B apps/odys-brain/tests/test_brain_p1.py
+    python3 -I -B apps/odys-brain/tests/test_hypothesis_rules.py
 """
 import copy
 import json

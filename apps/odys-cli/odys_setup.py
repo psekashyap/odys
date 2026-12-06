@@ -39,7 +39,7 @@ PATH, and offline Go cannot fetch a toolchain):
 With --build (what `odys setup` passes), setup also builds the arena executables and the runtime image of THIS checkout
 and writes the build manifest (factory/build_manifest.py): what `odys up` and `odys run` use.
 
-    python3 -I -B apps/odys-demo/odys_setup.py [--check] [--offline] [--models [PATH]] [--build] [--json]
+    python3 -I -B apps/odys-cli/odys_setup.py [--check] [--offline] [--models [PATH]] [--build] [--json]
 Exit 0 when DEMO is ready (or, with --check, always after reporting); 1 when a step failed; 2 when DEMO is not ready.
 """
 import argparse

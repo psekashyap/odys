@@ -6,7 +6,7 @@
 #      full. The tools parse with argparse, which accepts any unambiguous prefix of an option, so an abbreviation, an
 #      option that is not listed below and the --option=value form are refused here and never passed on.
 #   2. A place the caller names for an output must lie outside every Factory store, every Git checkout and recorded
-#      outputs (apps/odys-demo/protected_paths.py). The path is made absolute here, judged, and handed to the tool as it
+#      outputs (apps/odys-cli/protected_paths.py). The path is made absolute here, judged, and handed to the tool as it
 #      was judged; a path that begins with '~' is refused. The same holds for the places the environment names
 #      (ODYS_REPLAY_ROOT, ODYS_REQUALIFY_ROOT, ODYS_DEMO_HOME, ODYS_STATE, ODYS_LOCAL_HOME) and for the file ODYS_HEAVY_LOCK
 #      names. Exceptions, by design: `ui up`, `ui synthetic` and `demo` build the web bundle into the git-ignored
@@ -131,7 +131,7 @@ unset HOLD_DOCKER_ANCESTOR         # with it, the hold wrapper stops Docker cont
 REPO=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
 PY=${ODYS_PYTHON:-python3}
 STORE=${ODYS_FACTORY_STORE:-$HOME/factory-store}
-DEMO="$REPO/apps/odys-demo"
+DEMO="$REPO/apps/odys-cli"
 FACTORY=()
 # The hold files: an empty HOLD_FILES is unset. The latch that counts is the one of the store in use, as on the status sheet.
 export HOLD_FILES=${HOLD_FILES:-$HOME/odys-work/completion/LIVE-HOLD:$STORE/STOP}

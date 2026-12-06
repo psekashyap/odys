@@ -61,7 +61,7 @@ flowchart TB
 ## What the evaluators measure
 
 The evaluators are separate modules from the Brain, and the rule modules are pinned by SHA-256
-(`apps/odys-demo/seq2_2_pins.sha256`, 8 modules), so a change to how results are judged shows as a changed pin.
+(`apps/odys-cli/seq2_2_pins.sha256`, 8 modules), so a change to how results are judged shows as a changed pin.
 
 | Measure | Meaning | Code |
 |---|---|---|
@@ -75,7 +75,7 @@ The evaluators are separate modules from the Brain, and the rule modules are pin
 
 The scorecard refuses to score when the decision's seal does not verify, when the decision read anything other than
 the Brain-safe view, or when the truth was read for that episode before the decision was sealed. Every truth read is
-appended to an access log before the file is opened. `apps/odys-demo/live_eval.py` applies the same evaluation to the
+appended to an access log before the file is opened. `apps/odys-cli/live_eval.py` applies the same evaluation to the
 records of a live observer and reports six separate outcomes: validity, fault evidence, detection, action,
 qualification and training eligibility.
 

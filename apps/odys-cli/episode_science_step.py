@@ -21,7 +21,7 @@ is recorded with Q1 MISSING and Q2 MISSING (never VALID / ADMIT). The step alway
 result or the post-seal run. Scope note: dataset-provider split and healthy-control criteria are computed over the
 campaign only, so Q2 may carry refusal reasons a whole-store snapshot would not; scoping can only add Q2 refusals.
 
-  python3 -I -B apps/odys-demo/episode_science_step.py --store ~/factory-store --campaign <store>/factory/<UTC>/campaign/CAMPAIGN.json \
+  python3 -I -B apps/odys-cli/episode_science_step.py --store ~/factory-store --campaign <store>/factory/<UTC>/campaign/CAMPAIGN.json \
       --out <post-seal out>/episode-science [--post-seal-root DIR ...] [--timeout-s 900]
 """
 import argparse

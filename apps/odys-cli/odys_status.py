@@ -13,9 +13,9 @@ It reads; it never writes, launches or changes anything, and it never takes a lo
 `ready` and `would_refuse` say what `odys run` would refuse on before it reaches a cluster; the Factory checks all of it
 again before every episode, and more.
 
-  python3 -I -B apps/odys-demo/odys_status.py [--json] [--tools] [--store DIR]
+  python3 -I -B apps/odys-cli/odys_status.py [--json] [--tools] [--store DIR]
       [--refusal-counts FILE ...] [--refusal-config FILE]
-  python3 -I -B apps/odys-demo/odys_status.py --require-idle [--store DIR]
+  python3 -I -B apps/odys-cli/odys_status.py --require-idle [--store DIR]
 --refusal-counts adds the security refusal counts the Mission Control servers keep (odys.refusal-counts.v1: fixed reason
 code and minute only) and the warnings factory/refusal_watch.py raises on them at the configured thresholds. The sheet
 only reads them: it never escalates (`odys security check --escalate` does, through the notification-only escalate action).

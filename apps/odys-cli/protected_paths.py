@@ -34,7 +34,7 @@ after the check, and a tree that carries none of these marks is not recognised. 
 A lock file is judged by more than its name (--lock): a lock is its file, so a path that is another name of a store's
 writer lock (a hard link), or any file with more than one name, is refused as well.
 
-  python3 -I -B apps/odys-demo/protected_paths.py [--store DIR] [--new | --lock] [--print] [--what TEXT] PATH [PATH ...]
+  python3 -I -B apps/odys-cli/protected_paths.py [--store DIR] [--new | --lock] [--print] [--what TEXT] PATH [PATH ...]
 Exit 0: every path may be written. Exit 64: one may not; the reason is printed. --new also refuses a path that exists.
 """
 import argparse

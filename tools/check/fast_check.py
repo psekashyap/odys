@@ -635,7 +635,7 @@ def main(argv=None):
     if running:
         print('refused: a campaign, launch or post-seal process is running: %s' % running)
         return 2
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'apps', 'odys-demo'))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'apps', 'odys-cli'))
     import protected_paths
     out = a.out or os.path.join(tempfile.gettempdir(), 'odys-check-%s-%d' % (time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()), os.getpid()))
     for repo in dict.fromkeys((REPO, protected_paths.REPO)):
