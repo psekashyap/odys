@@ -4,39 +4,49 @@
 Each model stream version (M1, M3, M4: the streams the Brain fuses) holds one level:
   SHADOW   recorded only;
   ADVISE   raises confidence and appears in explanations, reports and root-cause ranking; never acts alone (the default);
-  ACT_LOW  may trigger a LOW action on its own, inside every policy limit. No model ever triggers a HIGH action.
+  ACT_LOW  defined by the contract, but in v1 no consumer honours it: the Brain and governance cap every stream at ADVISE
+           (contracts AUTHORITY_CAP), so no model stream is ever the basis of an action. No model ever triggers a HIGH action.
 
-evaluate() computes the levels from verified campaign scorecards (decision_eval: <work root>/<campaign>/run/<ep>/SCORECARD.json
-bound to its sealed intake and evaluation record, which carries the per-stream window scoring) and writes:
+v1 is REPORT-ONLY for promotions. evaluate() computes every transition from verified campaign scorecards (decision_eval:
+<work root>/<campaign>/run/<ep>/SCORECARD.json bound to its sealed intake and evaluation record, which carries the per-stream
+window scoring), but a promotion is never written into the levels file: it is recorded as WOULD_PROMOTE (from, to, the
+counted episodes and the metrics that justify it) in the change log. Demotions (MODEL_HEALTH -> SHADOW, DRIFT, WORSE_SCORECARD)
+and a new model version starting at SHADOW still apply: they only lower authority. It writes:
   <work root>/MODEL-AUTHORITY.json           odys.model-authority.v1: {stream, model_version, level} only (the Brain reads
                                              it once per campaign through a pinned copy; odys_brain/authority.py);
   <work root>/MODEL-AUTHORITY-CHANGES.jsonl  one stamped odys.model-authority-change.v1 entry per stream per evaluation:
-                                             old/new level, model version, reason, thresholds, metrics, training-world
-                                             declaration and the evidence (campaign ids, scorecard paths and sha256).
+                                             old/new level, model version, reason (WOULD_PROMOTE with its from/to), thresholds,
+                                             metrics, training-world declaration and the evidence (campaign ids, scorecard
+                                             paths and sha256, the episodes counted).
 
 Rules (thresholds: policy/model-authority-policy.json, tighten-only):
   * a model version the levels file does not name starts at SHADOW (NEW_VERSION); scorecards of another version never count;
-  * at most one step per evaluation, and every verdict rests on FRESH evidence: episodes that no earlier verdict of the
-    version (PROMOTED, MODEL_HEALTH, DRIFT, WORSE_SCORECARD; evidence.cited) rested on. An episode is its identity, never its
-    path: its episode_id with its world bundle, and its scorecard's content sha256. Either one seen before (spent, or earlier
-    in the same evaluation: a copied campaign directory) makes the row CITED_BEFORE or DUPLICATE_EPISODE, never counted. "Earned", the integrator's reading:
-    each promotion step meets EVERY threshold (>= 30 fault and >= 30 healthy episodes, the Wilson and Poisson bounds, the
-    detection delay) on episodes no earlier promotion of that version counted, so SHADOW -> ADVISE -> ACT_LOW needs two
-    disjoint sets of evidence; a health failure, a drift or a worse scorecard is judged on the newest evidence, so one bad
-    campaign demotes once (never again on the same evidence) and a version recovers through fresh evidence and promotion;
-  * promotion counts only episodes whose world (scorecard world_bundle_sha256) is outside the version's declared training
-    worlds (SIX-STREAM-INVENTORY.json `training_worlds`, odys_models/inventory.py); an episode of unknown world never counts;
-    a version with no valid declaration is never promoted (TRAINING_WORLDS_UNDECLARED);
-  * demotion counts every fresh episode of the version except those proven to be training worlds, and needs no declaration:
-    MODEL_HEALTH -> SHADOW, DRIFT -> one step down, WORSE_SCORECARD (precision, false incidents or a detection delay worse
-    than the rules') -> one step down. Promotion needs the interval bounds to pass, demotion needs the point estimates to
-    fail, so a version between the two holds.
+  * at most one step per evaluation, and every verdict rests on evidence no earlier verdict of the version (WOULD_PROMOTE,
+    PROMOTED from older logs, MODEL_HEALTH, DRIFT, WORSE_SCORECARD; evidence.cited) rested on: each episode counts ONCE.
+    An episode is its episode_id (assigned when the episode ran; the scorecard's path, its bytes and its world record are
+    not part of it, so a re-evaluated scorecard, a copied campaign directory or a changed world digest is the same
+    episode): seen before, it is CITED_BEFORE; seen twice in one evaluation, DUPLICATE_EPISODE; without an id,
+    EPISODE_UNIDENTIFIED; never counted again;
+  * FRESH evidence for a (would-be) promotion: an episode counts toward a version only when (a) its world was generated after
+    the version was frozen (scorecard world_generated_at later than the inventory stream's frozen_at), (b) its world (scorecard
+    world_bundle_sha256) is outside the version's declared training worlds (SIX-STREAM-INVENTORY.json `training_worlds`,
+    odys_models/inventory.py) and (c) it was never counted before. Neither time is invented: when either is missing or
+    malformed the episode is FRESHNESS_UNKNOWN, a world generated at or before the freeze is WORLD_BEFORE_FREEZE, and neither
+    counts. Today the bundle records no freeze time for M1/M3/M4 and no scorecard records its world's generation time
+    (writing both, with training_worlds, at packaging is phase 2), so no episode counts toward a promotion yet. A version
+    with no valid training-world declaration is never (would never be) promoted (TRAINING_WORLDS_UNDECLARED). Each
+    promotion step meets EVERY threshold (>= 30 fault and >= 30 healthy episodes, the Wilson and Poisson bounds, the
+    detection delay) on its own episodes;
+  * demotion counts every fresh (never counted) episode of the version except those proven to be training worlds, and needs
+    no declaration and no times: MODEL_HEALTH -> SHADOW, DRIFT -> one step down, WORSE_SCORECARD (precision, false
+    incidents or a detection delay worse than the rules') -> one step down. Promotion needs the interval bounds to pass,
+    demotion needs the point estimates to fail, so a version between the two holds. One bad campaign demotes once (never
+    again on the same evidence).
 Provenance: an evaluation appends its change entries (each with authority_after_sha256, the sha256 of the levels file it is
 about to write) durably FIRST, then replaces the levels file atomically. A levels file is valid only while its sha256 equals
 the last entry's authority_after_sha256 (or neither file exists: the committed default); anything else, and a torn or
 unstamped change-log line, is refused and never guessed (verified_state). The Brain's pin checks the same before a campaign
-uses the file (odys_brain/authority.pin, every line verified the same way), and governance accepts a MODEL_AUTHORITY basis
-only for the campaign's pinned file.
+uses the file (odys_brain/authority.pin, every line verified the same way).
 The evaluator writes only where the Brain's input guard can read (odys_brain/guard.py). A whole evaluation runs under an
 exclusive flock on <work root>/MODEL-AUTHORITY.lock (the pin reads under it shared; each waits at most LOCK_WAIT_S, then
 refuses), so concurrent evaluations serialize and a pin never reads between the append and the replace.
@@ -44,10 +54,8 @@ No human approval exists, and no command adopts, approves or overrides a level.
 
 Threat model: the change-log stamp is an unkeyed content hash. It detects torn, edited and hand-written records, not a
 deliberate forger: a process with the same uid and write access to the work root can write a matching levels file and log
-entry. That is equivalent to editing ODYS code and is out of scope (no keys, no signatures). In scope: no value from the
-user's shell environment or an arbitrary command-line file can make governance accept a MODEL_AUTHORITY basis (the campaign
-record and pin reach it only by argument from pipeline run-seq, checked against the campaign's own directory), every
-inconsistency, race or error ends in SHADOW, and the evaluator and the pin never interleave.
+entry. That is equivalent to editing ODYS code and is out of scope (no keys, no signatures); stronger pin provenance checks
+are a phase-2 item. Whatever a file says, v1 caps every stream at ADVISE, so no file lets a model act.
 
   python3 -I -B factory/model_authority.py evaluate --work-root <dir> --inventory <model root>/research/manifests/SIX-STREAM-INVENTORY.json
   python3 -I -B factory/model_authority.py default --inventory <...>/SIX-STREAM-INVENTORY.json [--out apps/odys-models/MODEL-AUTHORITY.json]
@@ -60,6 +68,7 @@ if __name__ == '__main__' and not __package__:      # script mode: run the packa
     _sys.exit(_ma.main())
 
 import argparse  # noqa: E402
+import calendar  # noqa: E402
 import contextlib  # noqa: E402
 import fcntl  # noqa: E402
 import hashlib  # noqa: E402
@@ -84,8 +93,10 @@ CHANGE_SCHEMA = 'odys.model-authority-change.v1'
 LOCK_NAME = 'MODEL-AUTHORITY.lock'     # held exclusively across an evaluation; the Brain's pin reads under it shared
 LOCK_WAIT_S = 30.0                     # an evaluation waits at most this long for another one (or a pin), then refuses
 SHA_RE = re.compile(r'^[0-9a-f]{64}$')
-# the verdicts that rest on evidence: their cited scorecards are spent for every later verdict of the same version
-CONSUMING = ('PROMOTED', 'MODEL_HEALTH', 'DRIFT', 'WORSE_SCORECARD')
+# the verdicts that rest on evidence: their cited episodes are spent for every later verdict of the same version (PROMOTED:
+# change logs written before promotions became report-only)
+CONSUMING = ('WOULD_PROMOTE', 'PROMOTED', 'MODEL_HEALTH', 'DRIFT', 'WORSE_SCORECARD')
+TIME_RE = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')     # a UTC time as the records write it (common.utcnow)
 POLICY_SCHEMA = 'odys.model-authority-policy.v1'
 POLICY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'policy', 'model-authority-policy.json')
 DEFAULT_PATH = os.path.join(REPO, 'apps', 'odys-models', 'MODEL-AUTHORITY.json')
@@ -96,13 +107,14 @@ POLICY_LIMITS = (('min_fault_episodes', int, 30, 100000), ('min_healthy_episodes
                  ('precision_wilson_lower_min', float, 0.9, 0.999),
                  ('false_incidents_per_healthy_hour_upper_max', float, 0.5, 0.0),
                  ('max_abstention_share', float, 0.5, 0.0),
-                 # DRIFT: demote one step when more than this share of healthy (PRE_FAULT) windows is scored ANOMALOUS. 0.10 is
-                 # the integrator's default, awaiting the owner's confirmation (the owner named drift, not its threshold).
+                 # DRIFT: demote one step when more than this share of healthy (PRE_FAULT) windows is scored ANOMALOUS (0.10,
+                 # accepted by the owner).
                  ('max_healthy_anomaly_rate', float, 0.1, 0.0))
 STATEMENT = ('Earned model authority, written only by the evaluator (factory/model_authority.py) from verified campaign '
-             'scorecards: one level per stream and model version (SHADOW recorded only, ADVISE raises confidence, ACT_LOW may '
-             'trigger a LOW action alone; no model triggers a HIGH action). A version not named here is SHADOW. Metrics and '
-             'evidence are in MODEL-AUTHORITY-CHANGES.jsonl beside this file, never here.')
+             'scorecards: one level per stream and model version (SHADOW recorded only, ADVISE raises confidence; v1 caps every '
+             'stream at ADVISE, so no model acts alone and no model triggers a HIGH action). Promotions are report-only '
+             '(WOULD_PROMOTE in the change log); only demotions change a level here. A version not named here is SHADOW. Metrics '
+             'and evidence are in MODEL-AUTHORITY-CHANGES.jsonl beside this file, never here.')
 
 
 # ------------------------------------------------------------------------------------------------------------ statistics
@@ -232,6 +244,7 @@ def episodes(root):
             rows.append({'campaign': cid, 'path': rel, 'sha256': common.sha256_file(p), 'episode_id': card.get('episode_id'),
                          'evaluation_path': ref['path'], 'evaluation_sha256': ref['file_sha256'],
                          'world_bundle_sha256': card.get('world_bundle_sha256'),
+                         'world_generated_at': card.get('world_generated_at'),
                          'manifested': (ev.get('truth') or {}).get('fault_manifestation') == 'OBSERVED',
                          'rules_delay_s': (card.get('timings') or {}).get('mttd_s'),
                          'streams': ((ev.get('model_streams') or {}).get('streams') or {})})
@@ -331,14 +344,16 @@ def _up(level):
 
 
 def identity(e):
-    """The identity keys of one episode row (or evidence reference): the episode (episode_id with its world bundle) and the
-    scorecard's content (sha256). Evidence is never keyed on its path: a copied campaign directory is the same evidence."""
-    return {('EPISODE', e.get('episode_id'), e.get('world_bundle_sha256')), ('SCORECARD', e.get('sha256'))}
+    """The identity keys of one episode row (or evidence reference): the episode itself, its episode_id (assigned when the
+    episode ran). Never its path, its scorecard bytes or its world digest: a copied campaign directory, a re-evaluated
+    scorecard or a changed world record is the same episode. Empty for a row without an id (EPISODE_UNIDENTIFIED)."""
+    ep = e.get('episode_id')
+    return {('EPISODE', ep)} if isinstance(ep, str) and ep else set()
 
 
 def spent(hist, sid, version):
     """The identity keys (identity()) of the episodes an earlier verdict of this stream version rested on (CONSUMING reasons).
-    A cited path whose reference is missing from its entry is spent by path too (never guessed fresh)."""
+    A cited path whose reference is missing from its entry, or names no episode, is spent by path (never guessed fresh)."""
     out = set()
     for h in hist:
         if h.get('stream') != sid or h.get('model_version') != version or h.get('reason') not in CONSUMING:
@@ -346,37 +361,58 @@ def spent(hist, sid, version):
         ev = h.get('evidence') or {}
         refs = {r.get('path'): r for r in ev.get('scorecards') or [] if isinstance(r, dict)}
         for p in ev.get('cited') or []:
-            out |= identity(refs[p]) if p in refs else {('PATH', p)}
+            out |= (identity(refs[p]) if p in refs else set()) or {('PATH', p)}
     return out
+
+
+def _epoch(t):
+    """Seconds of a UTC time written as common.utcnow() writes it, else None (missing or malformed: never guessed)."""
+    if not (isinstance(t, str) and TIME_RE.match(t)):
+        return None
+    try:
+        return calendar.timegm(time.strptime(t, '%Y-%m-%dT%H:%M:%SZ'))
+    except ValueError:
+        return None
+
+
+def freshness(spec, row):
+    """None when the episode's world was generated after the version was frozen (scorecard world_generated_at later than the
+    inventory stream's frozen_at), else why not: FRESHNESS_UNKNOWN (either time missing or malformed) or WORLD_BEFORE_FREEZE."""
+    frozen, made = _epoch(spec.raw.get('frozen_at')), _epoch(row.get('world_generated_at'))
+    if frozen is None or made is None:
+        return 'FRESHNESS_UNKNOWN'
+    return None if made > frozen else 'WORLD_BEFORE_FREEZE'
 
 
 def assess(sid, spec, level, rows, policy, used):
     """(new level, reason, detail, metrics, evidence scorecards, cited paths) for one stream version at `level`. `used`: the
-    identity keys of the episodes earlier verdicts of the version rested on (spent()); only the others (fresh) are judged,
-    each episode once: a row whose episode or scorecard content an earlier row of this evaluation already has (a copied
-    campaign directory) is a DUPLICATE_EPISODE, never counted."""
+    identity keys of the episodes earlier verdicts of the version rested on (spent()); only the others are judged, each
+    episode once: a row whose episode an earlier row of this evaluation already has is a DUPLICATE_EPISODE, never counted.
+    A promotion is computed but never applied: it returns `level` with reason WOULD_PROMOTE (metrics['would_promote'])."""
     version = spec.candidate_name
     mine = [e for e in rows if sid in e['streams'] and (e['streams'][sid].get('model_versions') or []) == [version]]
     fresh, promo, demo, excluded, refs, seen = [], [], [], {}, [], set()
     for e in mine:
         unseen = spec.unseen_world(e['world_bundle_sha256'])
-        keys = identity(e) | {('PATH', e['path'])}
-        cited, dup = bool(keys & used), bool(keys & seen)
+        keys = identity(e)
+        cited, dup = bool(keys & used or ('PATH', e['path']) in used), bool(keys & seen)
         seen |= keys
-        new = not cited and not dup
-        why = 'CITED_BEFORE' if cited else 'DUPLICATE_EPISODE' if dup else None if unseen else 'TRAINING_WORLD' \
-            if unseen is False else 'UNKNOWN_WORLD' if spec.training_worlds_status == 'DECLARED' else 'TRAINING_WORLDS_UNDECLARED'
+        new = bool(keys) and not cited and not dup
+        why = 'CITED_BEFORE' if cited else 'DUPLICATE_EPISODE' if dup else 'EPISODE_UNIDENTIFIED' if not keys else \
+            ('TRAINING_WORLD' if unseen is False else 'UNKNOWN_WORLD' if spec.training_worlds_status == 'DECLARED'
+             else 'TRAINING_WORLDS_UNDECLARED') if not unseen else freshness(spec, e)
+        counted = new and why is None
         if new:
             fresh.append(e)
-            if unseen:
+            if counted:
                 promo.append(e)
             if unseen is not False:
                 demo.append(e)
         if why:
             excluded[why] = excluded.get(why, 0) + 1
-        refs.append({k: e[k] for k in ('campaign', 'path', 'sha256', 'episode_id', 'world_bundle_sha256', 'evaluation_path',
-                                       'evaluation_sha256')} | {'fresh': new, 'counted': bool(new and unseen),
-                                                                'excluded_reason': why})
+        refs.append({k: e[k] for k in ('campaign', 'path', 'sha256', 'episode_id', 'world_bundle_sha256', 'world_generated_at',
+                                       'evaluation_path', 'evaluation_sha256')} | {'fresh': new, 'counted': counted,
+                                                                                   'excluded_reason': why})
     h = health(fresh, sid, policy)
     pm, dm = metrics(promo, sid, policy), metrics(demo, sid, policy)
     pm['excluded'] = excluded
@@ -400,13 +436,15 @@ def assess(sid, spec, level, rows, policy, used):
         return r(level, 'TRAINING_WORLDS_UNDECLARED', 'no promotion: %s (status %s); the bundle must declare training_worlds'
                  % (spec.training_worlds_reason, spec.training_worlds_status))
     if not pm['sufficient']:
-        return r(level, 'HOLD_INSUFFICIENT_EPISODES', '%d fault and %d healthy fresh episode(s) on unseen worlds; %d and %d '
-                 'needed (scorecards an earlier verdict rested on never count again)' % (
+        return r(level, 'HOLD_INSUFFICIENT_EPISODES', '%d fault and %d healthy fresh episode(s) of worlds generated after the '
+                 'version was frozen and outside its training worlds; %d and %d needed (an episode counts once)' % (
                      pm['fault_episodes'], pm['healthy_episodes'], policy['min_fault_episodes'], policy['min_healthy_episodes']))
     fail = promotion_failures(pm, policy)
     if fail:
         return r(level, 'HOLD_THRESHOLDS_NOT_MET', '; '.join(fail))
-    return r(_up(level), 'PROMOTED', 'every threshold met on %d fresh unseen-world episode(s)' % pm['episodes'], promo)
+    out['would_promote'] = {'from': level, 'to': _up(level), 'episode_ids': sorted(e['episode_id'] for e in promo)}
+    return r(level, 'WOULD_PROMOTE', 'every threshold met on %d fresh episode(s): would promote %s -> %s; v1 promotions are '
+             'report-only, the level is unchanged' % (pm['episodes'], level, _up(level)), promo)
 
 
 # ------------------------------------------------------------------------------------------------------------ files
@@ -569,7 +607,8 @@ def _evaluate_locked(root, rt, log, policy, specs, inv_sha, now):
         base = {'schema': CHANGE_SCHEMA, 'evaluated_at': at, 'stream': sid, 'model_version': version,
                 'thresholds': policy, 'inventory_sha256': inv_sha, 'authority_before_sha256': before,
                 'training_worlds': {'status': spec.training_worlds_status, 'count': len(spec.training_worlds),
-                                    'reason': spec.training_worlds_reason}}
+                                    'reason': spec.training_worlds_reason},
+                'frozen_at': spec.raw.get('frozen_at')}
         if prev_v != version:
             new[sid] = (version, 'SHADOW')
             entries.append(dict(base, old_level='SHADOW', new_level='SHADOW', changed=True, reason='NEW_VERSION',
@@ -580,8 +619,9 @@ def _evaluate_locked(root, rt, log, policy, specs, inv_sha, now):
         lvl, reason, detail, m, refs, cited = assess(sid, spec, prev_l, rows, policy, spent(hist, sid, version))
         new[sid] = (version, lvl)
         camps = {x['path']: x['campaign'] for x in refs}
+        extra = {'would_promote': m.pop('would_promote')} if 'would_promote' in m else {}
         entries.append(dict(base, old_level=prev_l, new_level=lvl, changed=lvl != prev_l, reason=reason, detail=detail,
-                            previous=None, metrics=m,
+                            previous=None, metrics=m, **extra,
                             evidence={'campaigns': sorted({camps[p] for p in cited}), 'cited': cited, 'scorecards': refs,
                                       'refused_scorecards': refused}))
     raw, after = _serialize(_levels_doc(new))
@@ -603,8 +643,10 @@ def write_default(inventory_path, out=DEFAULT_PATH):
                         'consumes (M1, M3, M4) at ADVISE (raises confidence, appears in explanations, reports and root-cause '
                         'ranking; never acts alone). M2 and the M5 formulas are scored and recorded, but the Brain never fuses '
                         'them (contracts FUSED_STREAMS), so no level applies to them. A version this file does not name is '
-                        'SHADOW. Only the evaluator changes levels, in <work root>/MODEL-AUTHORITY.json '
-                        '(factory/model_authority.py); no human approval is involved. Generated by '
+                        'SHADOW. v1 honours no level above ADVISE (the Brain and governance cap every stream at '
+                        'ADVISE). Only the evaluator changes levels, in <work root>/MODEL-AUTHORITY.json '
+                        '(factory/model_authority.py): promotions are report-only, demotions apply; no human approval is '
+                        'involved. Generated by '
                         '`model_authority.py default` from the bundle inventory (sha256 %s).' % common.sha256_file(inventory_path))
     return _atomic_write(out, doc)
 
