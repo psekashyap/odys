@@ -65,11 +65,11 @@ TLC 1.8.0 on Java 21, 4 CPUs.
 | fast (`OdysSafetyFast.cfg`) | 2 episodes, 1 workload, restart/rollback/escalate, 1 crash, 1 approval round, 2 decisions, time 0..3 | 4,865,777 / 1,013,273 | 24 | 20 to 41 s | no violation |
 | liveness (`OdysLiveness.cfg`) | 1 episode, 1 workload, rollback, 2 approval rounds, time 0..4 | 19,961 / 6,396 | 20 | 2 to 3 s | property holds |
 | budget (`OdysBudget.cfg`) | 2 episodes, 2 workloads, restart with a one-token bucket | 276,494 / 65,162 | 23 | 5 s | no violation |
-| main (`OdysSafety.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 2 approval rounds, 3 decisions, time 0..4 | see below | | | see below |
+| main (`OdysSafety.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 2 approval rounds, 3 decisions, time 0..4 | 122,421,907 / 27,044,373 explored | not finished | 20 min, 3 workers | no violation found; partial |
 
-The main model is too large to finish within the time limit. TLC stopped after its time limit. Up to that point it
-found no violation. This is a partial, bounded search, not a proof for those bounds. The CP3.3 report records the
-state counts it reached.
+The main model did not finish. After 20 minutes TLC had 21.6 million states still queued, and the queue was still
+growing, so the run was stopped. It found no violation in the states it explored. This is a partial search, not a
+proof for those bounds. The fast model is the one that is checked exhaustively.
 
 ### Mutants
 
