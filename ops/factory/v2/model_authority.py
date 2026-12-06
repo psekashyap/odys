@@ -16,8 +16,10 @@ bound to its sealed intake and evaluation record, which carries the per-stream w
 
 Rules (thresholds: policy/model-authority-policy.json, tighten-only):
   * a model version the levels file does not name starts at SHADOW (NEW_VERSION); scorecards of another version never count;
-  * at most one step per evaluation, and every verdict rests on FRESH evidence: scorecards that no earlier verdict of the
-    version (PROMOTED, MODEL_HEALTH, DRIFT, WORSE_SCORECARD; evidence.cited) rested on. "Earned", the integrator's reading:
+  * at most one step per evaluation, and every verdict rests on FRESH evidence: episodes that no earlier verdict of the
+    version (PROMOTED, MODEL_HEALTH, DRIFT, WORSE_SCORECARD; evidence.cited) rested on. An episode is its identity, never its
+    path: its episode_id with its world bundle, and its scorecard's content sha256. Either one seen before (spent, or earlier
+    in the same evaluation: a copied campaign directory) makes the row CITED_BEFORE or DUPLICATE_EPISODE, never counted. "Earned", the integrator's reading:
     each promotion step meets EVERY threshold (>= 30 fault and >= 30 healthy episodes, the Wilson and Poisson bounds, the
     detection delay) on episodes no earlier promotion of that version counted, so SHADOW -> ADVISE -> ACT_LOW needs two
     disjoint sets of evidence; a health failure, a drift or a worse scorecard is judged on the newest evidence, so one bad
@@ -318,23 +320,42 @@ def _up(level):
     return LEVELS[min(len(LEVELS) - 1, LEVELS.index(level) + 1)]
 
 
+def identity(e):
+    """The identity keys of one episode row (or evidence reference): the episode (episode_id with its world bundle) and the
+    scorecard's content (sha256). Evidence is never keyed on its path: a copied campaign directory is the same evidence."""
+    return {('EPISODE', e.get('episode_id'), e.get('world_bundle_sha256')), ('SCORECARD', e.get('sha256'))}
+
+
 def spent(hist, sid, version):
-    """The scorecards (work-root relative paths) an earlier verdict of this stream version rested on (CONSUMING reasons)."""
-    return {p for h in hist if h.get('stream') == sid and h.get('model_version') == version and h.get('reason') in CONSUMING
-            for p in ((h.get('evidence') or {}).get('cited') or [])}
+    """The identity keys (identity()) of the episodes an earlier verdict of this stream version rested on (CONSUMING reasons).
+    A cited path whose reference is missing from its entry is spent by path too (never guessed fresh)."""
+    out = set()
+    for h in hist:
+        if h.get('stream') != sid or h.get('model_version') != version or h.get('reason') not in CONSUMING:
+            continue
+        ev = h.get('evidence') or {}
+        refs = {r.get('path'): r for r in ev.get('scorecards') or [] if isinstance(r, dict)}
+        for p in ev.get('cited') or []:
+            out |= identity(refs[p]) if p in refs else {('PATH', p)}
+    return out
 
 
 def assess(sid, spec, level, rows, policy, used):
     """(new level, reason, detail, metrics, evidence scorecards, cited paths) for one stream version at `level`. `used`: the
-    scorecards earlier verdicts of the version rested on (spent()); only the others (fresh) are judged."""
+    identity keys of the episodes earlier verdicts of the version rested on (spent()); only the others (fresh) are judged,
+    each episode once: a row whose episode or scorecard content an earlier row of this evaluation already has (a copied
+    campaign directory) is a DUPLICATE_EPISODE, never counted."""
     version = spec.candidate_name
     mine = [e for e in rows if sid in e['streams'] and (e['streams'][sid].get('model_versions') or []) == [version]]
-    fresh, promo, demo, excluded, refs = [], [], [], {}, []
+    fresh, promo, demo, excluded, refs, seen = [], [], [], {}, [], set()
     for e in mine:
         unseen = spec.unseen_world(e['world_bundle_sha256'])
-        new = e['path'] not in used
-        why = 'CITED_BEFORE' if not new else None if unseen else 'TRAINING_WORLD' if unseen is False else \
-            'UNKNOWN_WORLD' if spec.training_worlds_status == 'DECLARED' else 'TRAINING_WORLDS_UNDECLARED'
+        keys = identity(e) | {('PATH', e['path'])}
+        cited, dup = bool(keys & used), bool(keys & seen)
+        seen |= keys
+        new = not cited and not dup
+        why = 'CITED_BEFORE' if cited else 'DUPLICATE_EPISODE' if dup else None if unseen else 'TRAINING_WORLD' \
+            if unseen is False else 'UNKNOWN_WORLD' if spec.training_worlds_status == 'DECLARED' else 'TRAINING_WORLDS_UNDECLARED'
         if new:
             fresh.append(e)
             if unseen:

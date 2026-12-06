@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -494,6 +495,51 @@ class Records(Base):
                          [('M1', V['M1'], 'ADVISE'), ('M3', V['M3'], 'ADVISE'), ('M4', V['M4'], 'ADVISE')])
 
 
+
+
+
+class EpisodeIdentity(Base):
+    """Evidence is keyed on the episode (episode_id with its world) and on the scorecard's content, never on its path: a copied
+    campaign directory adds no fresh episode, within one evaluation or after its originals were spent."""
+
+    def test_a_copied_campaign_counts_once_in_one_evaluation(self):
+        inv = inventory(self.d, M1=DAY9_STYLE)
+        authority_file(self.root, M1=(V['M1'], 'SHADOW'))
+        campaign(self.root, 'c1', n=20)
+        shutil.copytree(os.path.join(self.root, 'c1'), os.path.join(self.root, 'c1-copy'))
+        self.evaluate(inv)
+        c = self.last('M1')
+        self.assertEqual((c['reason'], c['metrics']['promotion']['fault_episodes']), ('HOLD_INSUFFICIENT_EPISODES', 20))
+        self.assertEqual(c['metrics']['promotion']['excluded'].get('DUPLICATE_EPISODE'), 20)
+        copies = [x for x in c['evidence']['scorecards'] if x['campaign'] == 'c1-copy']
+        self.assertEqual(len(copies), 20)
+        self.assertTrue(all(not x['fresh'] and not x['counted'] and x['excluded_reason'] == 'DUPLICATE_EPISODE' for x in copies))
+        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'SHADOW'))
+
+    def test_a_copied_campaign_adds_zero_fresh_episodes_after_its_originals_were_spent(self):
+        inv = inventory(self.d, M1=DAY9_STYLE)
+        authority_file(self.root, M1=(V['M1'], 'SHADOW'))
+        campaign(self.root, 'c1', n=35)
+        self.evaluate(inv)
+        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ADVISE'))
+        shutil.copytree(os.path.join(self.root, 'c1'), os.path.join(self.root, 'c2'))
+        self.evaluate(inv)
+        c = self.last('M1')
+        self.assertEqual(c['reason'], 'HOLD_NO_NEW_EVIDENCE')
+        self.assertEqual(sum(1 for x in c['evidence']['scorecards'] if x['fresh']), 0)
+        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ADVISE'), 'never ACT_LOW on the same episodes twice')
+
+    def test_a_rewritten_scorecard_of_a_spent_episode_is_not_fresh(self):
+        """The same episode (episode_id and world) with other scorecard bytes, e.g. re-evaluated into another directory."""
+        inv = inventory(self.d, M1=DAY9_STYLE)
+        authority_file(self.root, M1=(V['M1'], 'SHADOW'))
+        campaign(self.root, 'c1', n=35)
+        self.evaluate(inv)
+        run = os.path.join(self.root, 'c2', 'run')
+        for i in range(35):
+            episode(run, 'ep-c1-%03d' % i, NEW_WORLD, {sid: stream(V[sid]) for sid in ('M1', 'M3', 'M4')}, rules_delay=31.0)
+        self.evaluate(inv)
+        self.assertEqual(self.last('M1')['reason'], 'HOLD_NO_NEW_EVIDENCE')
 
 
 class EvaluatorLock(Base):
