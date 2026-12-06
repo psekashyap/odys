@@ -36,6 +36,14 @@ A file, directory, package or test is named for what it does: `quiescence`, `slo
 `test_deployment_autonomy.py`. Names do not carry the day, phase, revision, defect or review round they were written
 in (`d9_`, `day5_`, `zz_`, `v2_`, `rev3`, `c13_`, `def033_`, `seq2_`).
 
+- Python modules: snake_case, named by responsibility (`episode_import.py`).
+- Go packages: short lowercase nouns (`quiescence`). Go files: named by their content.
+- Tests: `test_<module>.py` and `<file>_test.go`, named after what they test.
+- Test data folders: named by the case they cover.
+- Binaries: kebab-case (`odys-brain-server`).
+- Docs: one topic per doc.
+- Never: dates, day, phase, finding or version codes, review ids, or `zz_` prefixes.
+
 A version stays in a name only where it is data that something else reads:
 
 - schema and record ids (`arena.d9.q01.v4`, `day8-eng.c3.stage-evidence-dq.v4`) and the fixtures a test selects by
