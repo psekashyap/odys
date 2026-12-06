@@ -1,23 +1,104 @@
 {
- "deadline_at": "2026-12-06T08:17:28Z",
+ "deadline_at": "2027-01-01T00:11:00Z",
  "decisions": 3,
  "episode_ref": "ep-5e0000045e5e5e5e5e5e",
- "finished_at": "2026-12-06T08:06:28Z",
- "generated_at": "2026-12-06T08:06:28Z",
+ "finished_at": "2027-01-01T00:00:00Z",
+ "generated_at": "2027-01-01T00:00:00Z",
  "llm_statuses": {
   "ACCEPTED": 1,
   "FAILED": 1,
   "REJECTED": 1
  },
  "model": "claude-sonnet-5-5",
- "pid": 15737,
+ "pid": 0,
  "provider": "anthropic",
+ "provider_choice": "provider auto chose anthropic: ANTHROPIC_API_KEY is set",
+ "provider_setting": "auto",
  "refused": [],
+ "rejected": [
+  {
+   "failures": [
+    {
+     "rule": "number",
+     "section": "Summary",
+     "sentence": 2,
+     "token": "most"
+    },
+    {
+     "rule": "advice",
+     "section": "Summary",
+     "sentence": 2,
+     "token": "so"
+    },
+    {
+     "rule": "advice",
+     "section": "Summary",
+     "sentence": 2,
+     "token": "safest"
+    },
+    {
+     "rule": "advice",
+     "section": "Summary",
+     "sentence": 2,
+     "token": "path"
+    },
+    {
+     "rule": "advice",
+     "section": "Impact",
+     "sentence": 2,
+     "token": "About"
+    },
+    {
+     "rule": "number",
+     "section": "Impact",
+     "sentence": 2,
+     "token": "About"
+    },
+    {
+     "rule": "number",
+     "section": "Impact",
+     "sentence": 2,
+     "token": "22%"
+    },
+    {
+     "rule": "word",
+     "section": "Impact",
+     "sentence": 2,
+     "token": "failed"
+    },
+    {
+     "rule": "advice",
+     "section": "Timeline",
+     "sentence": 1,
+     "token": "At"
+    },
+    {
+     "rule": "time",
+     "section": "Timeline",
+     "sentence": 1,
+     "token": "10:10:44"
+    },
+    {
+     "rule": "time",
+     "section": "Timeline",
+     "sentence": 1,
+     "token": "PST"
+    },
+    {
+     "rule": "word",
+     "section": "Evidence",
+     "sentence": 2,
+     "token": "payments"
+    }
+   ],
+   "index": 1
+  }
+ ],
  "schema": "odys.incident-report.step.v1",
  "shown": {
   "llm": 1,
   "template": 2
  },
- "started_at": "2026-12-06T08:06:28Z",
+ "started_at": "2027-01-01T00:00:00Z",
  "status": "DONE"
 }

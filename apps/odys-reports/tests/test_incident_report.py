@@ -80,7 +80,7 @@ class Reports(unittest.TestCase):
         return dict({'HOME': self.home, 'XDG_CACHE_HOME': os.path.join(self.home, '.cache')}, **more)
 
     def gen(self, env=None, transport=None, **kw):
-        return ir.generate(self.out, fixture.EP, env=self.env() if env is None else env, home=self.home, transport=transport or Fake(template.narrative), **kw)
+        return ir.generate(self.out, fixture.EP, env=self.env() if env is None else env, home=self.home, transport=transport or Fake(fixture.grounded), **kw)
 
     def record(self, i):
         with open(os.path.join(self.out, 'reports', fixture.EP, 'd%03d' % i, 'INCIDENT-REPORT.json')) as f:
@@ -94,13 +94,15 @@ class Reports(unittest.TestCase):
                         yield os.path.join(d, f), fh.read().decode()
 
     def test_without_a_key_every_decision_gets_the_template_report(self):
-        t = Fake(template.narrative)
+        t = Fake(fixture.grounded)
         step = self.gen(transport=t)
         self.assertEqual(t.calls, [])
         self.assertEqual((step['status'], step['decisions'], step['shown']), ('DONE', 3, {'template': 3, 'llm': 0}))
         r = self.record(1)
         self.assertEqual((r['schema'], r['shown'], r['badge']), ('odys.incident-report.v1', 'template', 'Template report'))
-        self.assertEqual((r['llm']['status'], r['llm']['provider'], r['llm']['model']), ('NO_KEY', 'anthropic', 'claude-sonnet-5-5'))
+        self.assertEqual((r['llm']['status'], r['llm']['provider'], r['llm']['model']), ('NO_KEY', 'none', None))
+        self.assertIn('provider auto chose the template report', r['llm']['reason'])
+        self.assertEqual((step['provider_setting'], step['provider']), ('auto', 'none'), 'auto records what it chose')
         self.assertEqual(r['markdown'], r['template_markdown'])
         self.assertEqual(r['decision_id'], 'dec-test-1')
         self.assertEqual(r['decision_sha256'], fixture.decisions()[1]['seal']['content_sha256'])
@@ -110,12 +112,14 @@ class Reports(unittest.TestCase):
         self.assertEqual([c['id'] for c in r['citations']][:2], ['ev-1', 'ev-2'])
 
     def test_a_grounded_llm_text_is_shown_with_its_record(self):
-        t = Fake(lambda b: template.narrative(b).replace('The Brain summarised it as', 'In the Brain\'s words'))
+        t = Fake(fixture.grounded)
         step = self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
         self.assertEqual(step['shown'], {'template': 0, 'llm': 3})
+        self.assertEqual((step['provider_setting'], step['provider'], step['rejected']), ('auto', 'anthropic', []))
+        self.assertIn('ANTHROPIC_API_KEY is set', step['provider_choice'])
         r = self.record(1)
         self.assertEqual((r['shown'], r['badge']), ('llm', 'Written by anthropic claude-sonnet-5-5 from ODYS evidence'))
-        self.assertIn("In the Brain's words", r['markdown'])
+        self.assertIn('ended with the outcome RECOMMEND, with confidence 0.8 [ev:decision:record].', r['markdown'])
         narrative = t.texts(json.loads(t.calls[1]['body']['messages'][0]['content'].split('\n', 1)[1]))
         self.assertEqual(r['markdown'], template.compose(narrative, None or ri.build_bundle(dict(
             ri.load_episode(self.out, fixture.EP)[1], episode=fixture.EP))), 'the narrative, then the template-only sections')
@@ -127,11 +131,11 @@ class Reports(unittest.TestCase):
         for k in ('prompt_sha256', 'response_sha256'):
             self.assertRegex(llm[k], r'^[0-9a-f]{64}$')
         self.assertIsInstance(llm['latency_ms'], int)
-        self.assertEqual(r['grounding'], {'passed': True, 'problems': []})
+        self.assertEqual(r['grounding'], {'passed': True, 'problems': [], 'failures': []})
         self.assertEqual(t.calls[0]['url'], 'https://api.anthropic.com/v1/messages')
 
     def test_a_replay_shows_the_cached_text_without_a_request(self):
-        self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=Fake(template.narrative))
+        self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=Fake(fixture.grounded))
         first = self.record(2)
         t = Fake(lambda b: 'something else entirely')
         shutil.rmtree(os.path.join(self.out, 'reports'))
@@ -143,26 +147,33 @@ class Reports(unittest.TestCase):
         self.assertEqual(again['llm']['response_sha256'], first['llm']['response_sha256'])
 
     def test_an_ungrounded_text_is_rejected_and_the_template_shown_with_the_reasons(self):
-        t = Fake(lambda b: template.narrative(b).replace('with confidence 0.8', 'with confidence 0.85').replace('[ev:ev-1]', '[ev:ev-99]'))
-        self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
+        def text(b):        # one grounded narrative, but one sentence states a number its evidence does not write
+            return fixture.grounded(b).replace('## Impact\n\n', '## Impact\n\nThe decision ended with confidence 0.85 [ev:decision:record]. ')
+        step = self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=Fake(text))
         r = self.record(1)
         self.assertEqual((r['shown'], r['badge'], r['llm']['status']), ('template', 'Template report', 'REJECTED'))
         self.assertFalse(r['grounding']['passed'])
-        self.assertTrue(any('ev-99' in p for p in r['grounding']['problems']))
-        self.assertTrue(any('0.85' in p for p in r['grounding']['problems']))
+        failure = {'section': 'Impact', 'sentence': 1, 'rule': 'number', 'token': '0.85'}
+        self.assertEqual(r['grounding']['failures'], [failure], 'one failing sentence rejects the whole text')
+        self.assertEqual(r['grounding']['problems'], ["Impact, sentence 1: a number, unit, spelled-out number or hedge that its "
+                                                      "cited evidence does not write ('0.85')"])
+        self.assertIn('the template is shown', r['llm']['reason'])
         self.assertEqual(r['markdown'], r['template_markdown'])
-        self.assertNotIn('with confidence 0.85', json.dumps(r), 'the rejected text is not kept in the record')
+        self.assertNotIn('confidence 0.85', json.dumps(r), 'the rejected text is not kept in the record')
+        self.assertEqual(step['rejected'], [{'index': i, 'failures': [failure]} for i in range(3)])
+        with open(os.path.join(self.out, 'reports', fixture.EP, 'REPORT-STEP.json')) as f:
+            self.assertEqual(json.load(f)['rejected'], step['rejected'])
 
     def test_an_answer_that_writes_a_template_only_section_is_rejected(self):
         t = Fake(lambda b: template.render(b).replace('The Brain summarised it as', 'In the Brain\'s words'))
         self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
         r = self.record(1)
         self.assertEqual((r['shown'], r['llm']['status']), ('template', 'REJECTED'))
-        self.assertTrue(any('Recovery' in p and 'template' in p for p in r['grounding']['problems']), r['grounding']['problems'])
+        self.assertIn({'section': None, 'sentence': None, 'rule': 'structure', 'token': '## Recovery'}, r['grounding']['failures'])
         self.assertEqual(r['markdown'], r['template_markdown'])
 
     def test_a_provider_failure_never_fails_the_step(self):
-        step = self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=Fake(template.narrative, status=529))
+        step = self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=Fake(fixture.grounded, status=529))
         self.assertEqual(step['status'], 'DONE')
         r = self.record(0)
         self.assertEqual((r['shown'], r['llm']['status']), ('template', 'FAILED'))
@@ -186,12 +197,12 @@ class Reports(unittest.TestCase):
             json.dump({'provider': 'none'}, f)
         self.gen(env=self.env(ANTHROPIC_API_KEY=KEY, ODYS_REPORTS_CONFIG=cfg))
         self.assertEqual((self.record(0)['llm']['status'], self.record(0)['llm']['provider']), ('NOT_CONFIGURED', 'none'))
-        t = Fake(template.narrative)
+        t = Fake(fixture.grounded)
         self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t, template_only=True)
         self.assertEqual((self.record(0)['llm']['status'], t.calls), ('TEMPLATE_REQUESTED', []))
 
     def test_the_key_is_never_written_and_the_request_carries_it_only_in_its_header(self):
-        t = Fake(template.narrative)
+        t = Fake(fixture.grounded)
         buf = io.StringIO()
         with redirect_stdout(buf):
             self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
@@ -220,7 +231,7 @@ class Reports(unittest.TestCase):
             fd = real_os_open(f, *a, **k)
             paths[fd] = full
             return fd
-        t = Fake(template.narrative)
+        t = Fake(fixture.grounded)
         with mock.patch.object(builtins, 'open', spy_open), mock.patch.object(os, 'open', spy_os_open):
             self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
         under = [os.path.relpath(p, self.out) for p in opened if p.startswith(self.out + os.sep)]
@@ -269,7 +280,7 @@ class Reports(unittest.TestCase):
             for i in range(3):
                 r = self.record(i)
                 seen.append((i, r['shown'], r['llm']['status'], r['markdown'] == r['template_markdown']))
-            return template.narrative(bundle)
+            return fixture.grounded(bundle)
         self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=Fake(text))
         self.assertEqual(seen[:3], [(0, 'template', 'PENDING', True), (1, 'template', 'PENDING', True), (2, 'template', 'PENDING', True)])
         self.assertEqual([self.record(i)['llm']['status'] for i in range(3)], ['ACCEPTED'] * 3)
@@ -293,7 +304,7 @@ class Reports(unittest.TestCase):
 
     def test_the_step_records_its_state_while_it_runs_and_when_it_ends(self):
         seen = []
-        t = Fake(lambda b: seen.append(self.step_file()) or template.narrative(b))
+        t = Fake(lambda b: seen.append(self.step_file()) or fixture.grounded(b))
         self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
         run = seen[0]
         self.assertEqual((run['schema'], run['status'], run['pid'], run['episode_ref']),
@@ -345,7 +356,7 @@ class Reports(unittest.TestCase):
         live, stop = self.hold()
         with open(live, 'w'):
             pass
-        t = Fake(template.narrative)
+        t = Fake(fixture.grounded)
         rc, step, reason = ir.run_step(self.out, fixture.EP, env=self.env(ANTHROPIC_API_KEY=KEY), home=self.home, transport=t,
                                        hold_files=[live, stop])
         self.assertEqual((rc, t.calls), (8, []))
@@ -360,7 +371,7 @@ class Reports(unittest.TestCase):
         def first_then_hold(b):
             with open(stop, 'w'):
                 pass
-            return template.narrative(b)
+            return fixture.grounded(b)
         t = Fake(first_then_hold)
         rc, step, reason = ir.run_step(self.out, fixture.EP, env=self.env(ANTHROPIC_API_KEY=KEY), home=self.home, transport=t,
                                        hold_files=[live, stop])

@@ -50,3 +50,14 @@ def build(out, verdicts=True, evaluator=True):
                   os.path.join(out, 'evidence', 'evaluator', 'SCENARIOS.json')):
             _dump(p, truth)
     return out
+
+
+def grounded(b):
+    """A narrative of one report input that passes the strict grounding check: every sentence restates the decision
+    record (evidence decision:record) in its own words and cites it."""
+    d = b['decision']
+    facts = (d['index'], b['episode_ref'], d['outcome']['kind'], d['confidence']['value'])
+    said = 'The decision %s of episode %s ended with the outcome %s, with confidence %s [ev:decision:record].' % facts
+    when = 'The decision %s was decided at %s [ev:decision:record].' % (d['index'], d['decided_at'])
+    body = {'Summary': said, 'Impact': said, 'Timeline': when, 'Likely root cause': said, 'Evidence': said + ' ' + when}
+    return '\n\n'.join('## %s\n\n%s' % (s, body[s]) for s in ('Summary', 'Impact', 'Timeline', 'Likely root cause', 'Evidence')) + '\n'

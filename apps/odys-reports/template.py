@@ -3,9 +3,9 @@ text fails the grounding check. It states only what the report input (report_inp
 sections grounding.SECTIONS, and cites the input's evidence ids as [ev:<id>] (decision:record for the decision's own facts).
 
 narrative() writes the sections the narrator may also write (grounding.NARRATIVE). There Brain text is quoted as plain text
-in one clause (grounding.plain with clause=True): nothing in it reads as a citation or as markup and it holds no clause
-boundary, so every clause carries its citation; every clause begins with its subject and none uses a modal verb: the
-narrative passes the grounding check an LLM text must pass. tail() writes the sections that can carry advice
+in one clause (grounding.plain with clause=True): nothing in it reads as a citation or as markup and every clause carries
+its citation. The template is ODYS's own rendering of its records and is not held to the strict grounding check that an
+LLM text must pass (it quotes the records' wording, lists included). tail() writes the sections that can carry advice
 (grounding.TEMPLATE_ONLY), from ODYS's records only: what ODYS proposed and did, the governance verdict, the connector's
 answer and what ODYS left unresolved. They are always the template's: compose() puts them after an accepted LLM narrative."""
 import grounding

@@ -2649,9 +2649,17 @@ export interface components {
                 stop_reason: string | null;
                 prompt_version: string;
             };
+            /** @description the strict grounding check of the LLM text. One failing sentence rejects the whole text and the template is shown. failures are the failing sentences (section null for the whole text, sentence the 1-based index within the section or null for a structural failure, the rule and the offending word); problems are the same in words. */
             grounding: {
                 passed: boolean | null;
                 problems: string[];
+                failures: {
+                    section: string | null;
+                    sentence: number | null;
+                    /** @enum {string} */
+                    rule: "structure" | "characters" | "markup" | "citation" | "number" | "time" | "word" | "advice" | "confidence";
+                    token: string | null;
+                }[];
             };
             generated_at: string;
             content_sha256: string;

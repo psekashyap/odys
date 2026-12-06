@@ -124,6 +124,9 @@ func loadIncidentReport(p, episode string, index int) (providers.IncidentReport,
 	if r.Grounding.Problems == nil {
 		r.Grounding.Problems = []string{}
 	}
+	if r.Grounding.Failures == nil {
+		r.Grounding.Failures = []providers.IncidentGroundingFailure{}
+	}
 
 	return r, ""
 }

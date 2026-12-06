@@ -1,7 +1,8 @@
 """Generates incident-reports-test-fixture/: the odys.incident-report.v1 records of the SYNTHETIC revision-2 episode
 (records/synthetic-incident, governance/synthetic-incident), written by apps/odys-reports/incident_report.py with a FAKE provider
-(no network, no real key): decision 0 is shown as the fake narrator's grounded text, decision 1's text is rejected by the
-grounding check (the template is shown and the rejection recorded), decision 2's provider call fails (the template). The
+(no network, no real key) and a fixed clock, so it is deterministic: decision 0 is shown as the fake narrator's grounded
+text, decision 1's text is rejected by the strict grounding check (four of its sentences fail: the template is shown and
+each failing sentence is recorded), decision 2's provider call fails (the template). The
 narrator writes only the narrative sections; an accepted narrative is shown followed by the template's Actions taken and
 rejected, Recovery and Open questions (template.compose).
 
@@ -25,40 +26,49 @@ FAKE_KEY = 'sk-fake-fixture-not-a-key'
 
 NARRATIVE_D0 = """## Summary
 
-At 2026-01-01T00:05:21Z ODYS opened incident inc-test-0001 in episode ep-5e0000045e5e5e5e5e5e [ev:ev-1]. Its first decision, decision 0 after a DETECTION trigger, ended INSUFFICIENT_EVIDENCE [ev:decision:record]. The leading hypothesis is that svc-001 returns server errors on its own endpoints, with confidence 0.45, evidence grade WEAK [ev:ev-1]. No action was selected [ev:decision:record].
+The decision 0 of episode ep-5e0000045e5e5e5e5e5e ended with the outcome INSUFFICIENT_EVIDENCE, with confidence 0.45 [ev:decision:record]. The 5xx ratio of svc-001 rose from 0.0 to 0.22 [ev:ev-1].
 
 ## Impact
 
-- The suspected component is svc-001, with an ERROR_RATE symptom [ev:ev-1].
-- Its 5xx ratio rose from 0.0 to 0.22 after 10:10:44Z [ev:ev-1].
-- The strongest signal is a rollout of svc-001 within 180s of the onset, with weight 6.0 [ev:ev-2].
-- The errors are x22 relative to baseline, as a bad rollout would cause, with weight 4.0 [ev:ev-1].
+The svc-001 5xx ratio rose from 0.0 to 0.22 [ev:ev-1]. The errors originate in svc-001 server spans, not in its downstream calls [ev:ev-3].
 
 ## Timeline
 
-- 2026-01-01T00:04:50Z svc-001 rolls out, with the deploy risk MEDIUM [ev:ev-2].
-- 2026-01-01T00:05:21Z the symptoms begin and the incident is opened [ev:ev-1].
-- 2026-01-01T00:05:26Z decision 0 records INSUFFICIENT_EVIDENCE [ev:decision:record].
-- 2026-01-01T00:05:51Z the reassessment at decision 1 reaches RECOMMEND [ev:recovery:outcome].
-- 2026-01-01T00:06:21Z the reassessment at decision 2 reaches RECOMMEND [ev:recovery:outcome].
+The data cutoff of the decision 0 was reached at 2026-01-01T00:05:21Z [ev:decision:record]. The decision 0 was decided at 2026-01-01T00:05:26Z [ev:decision:record]. The Deployment svc-001 scaled a new ReplicaSet [ev:ev-2].
 
 ## Likely root cause
 
-The leading hypothesis is ERROR_RATE at svc-001, the service failing on its own endpoints, with posterior 0.45 [ev:ev-1]. The confidence stays at 0.45 because it rests on the evidence alone, with no model scores to corroborate it [ev:ev-1]. The competing explanation, that the new svc-001 rollout introduced the errors, is unresolved at posterior 0.35 [ev:ev-1].
+The leading hypothesis is not yet supported, with confidence 0.45 [ev:decision:record]. The errors began when the new ReplicaSet started [ev:ev-1, ev:ev-2].
 
 ## Evidence
 
-- The 5xx ratio of svc-001 rose from 0.0 to 0.22 after 10:10:44Z [ev:ev-1].
-- Deployment svc-001 scaled a new ReplicaSet at 10:10:44Z [ev:ev-2].
-- The errors start in the own server spans of svc-001, not in its downstream calls [ev:ev-3].
-- The latency of datastore d0 did not change across the incident, so the datastore is not involved [ev:ev-4].
-- Governance allowed the decision with no disposition [ev:governance:verdict].
+The svc-001 5xx ratio rose from 0.0 to 0.22 [ev:ev-1]. The Deployment svc-001 scaled a new ReplicaSet [ev:ev-2].
+The errors originate in svc-001 server spans, not in its downstream calls [ev:ev-3]. The datastore d0 latency was unchanged across the incident [ev:ev-4]. The governance verdict was ALLOWED, with disposition none [ev:governance:verdict].
 """
 
 UNGROUNDED_D1 = """## Summary
 
-svc-001 failed after a bad deploy with confidence 0.93 [ev:ev-1]. The team should roll it back [ev:ev-9].
+The decision 1 of episode ep-5e0000045e5e5e5e5e5e ended with the outcome RECOMMEND, with confidence 0.8 [ev:decision:record]. The svc-001 rollout most likely caused the errors, so a rollback of svc-001 is the safest path [ev:ev-1, ev:ev-2].
+
+## Impact
+
+The 5xx ratio of svc-001 rose from 0.0 to 0.22 [ev:ev-1]. About 22% of the requests to svc-001 failed [ev:ev-1].
+
+## Timeline
+
+At 10:10:44 PST the Deployment svc-001 scaled a new ReplicaSet [ev:ev-2]. The decision 1 was decided at 2026-01-01T00:05:56Z [ev:decision:record].
+
+## Likely root cause
+
+The decision 1 recorded confidence 0.8 [ev:decision:record].
+
+## Evidence
+
+The governance verdict was REFUSED, with disposition none [ev:governance:verdict]. The payments service was not involved [ev:ev-4].
 """
+
+# The records' times: a fixed clock, so a regeneration writes the same fixture (REPORT-STEP.json's pid is set to 0 too).
+FIXED_CLOCK = 1798761600.0     # 2027-01-01T00:00:00Z
 
 
 class FakeNarrator:
@@ -82,9 +92,14 @@ def generate(out):
         os.makedirs(home)
         ps = fixture.build(os.path.join(work, 'post-seal', 'campaign-fixture'), evaluator=False)
         env = {'HOME': home, 'XDG_CACHE_HOME': os.path.join(home, '.cache'), 'ANTHROPIC_API_KEY': FAKE_KEY}
-        step = ir.generate(ps, fixture.EP, env=env, home=home, transport=FakeNarrator())
+        step = ir.generate(ps, fixture.EP, env=env, home=home, transport=FakeNarrator(), clock=lambda: FIXED_CLOCK)
         shutil.rmtree(out, ignore_errors=True)
         shutil.copytree(os.path.join(ps, 'reports'), out)
+        step_file = os.path.join(out, fixture.EP, 'REPORT-STEP.json')
+        with open(step_file) as f:
+            step = dict(json.load(f), pid=0)
+        with open(step_file, 'w') as f:
+            f.write(json.dumps(step, indent=1, sort_keys=True) + '\n')
         for d, _, files in os.walk(out):
             os.chmod(d, 0o755)
             for f in files:

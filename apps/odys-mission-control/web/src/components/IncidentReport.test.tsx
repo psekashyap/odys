@@ -54,9 +54,9 @@ const report = (over: Partial<Report> = {}): Report => ({
     cost_note: 'estimate only, not a bill',
     cache_hit: false,
     stop_reason: null,
-    prompt_version: 'odys-incident-report-1',
+    prompt_version: 'odys-incident-report-4',
   },
-  grounding: { passed: null, problems: [] },
+  grounding: { passed: null, problems: [], failures: [] },
   generated_at: '2026-12-06T00:00:00Z',
   content_sha256: 'e'.repeat(64),
   ...over,
@@ -97,7 +97,7 @@ describe('IncidentReportView', () => {
           markdown: md,
           llm: { ...report().llm, status: 'ACCEPTED', reason: null, prompt_sha256: 'f'.repeat(64), response_sha256: '1'.repeat(64),
             input_tokens: 6120, output_tokens: 980, latency_ms: 2140, cost_estimate_usd: 0.02204 },
-          grounding: { passed: true, problems: [] },
+          grounding: { passed: true, problems: [], failures: [] },
         })}
         route={ROUTE}
       />,
@@ -115,14 +115,23 @@ describe('IncidentReportView', () => {
     render(
       <IncidentReportView
         report={report({
-          llm: { ...report().llm, status: 'REJECTED', reason: 'the text failed the grounding check (1 problem(s))' },
-          grounding: { passed: false, problems: ['number 0.93 is not in the evidence'] },
+          llm: {
+            ...report().llm,
+            status: 'REJECTED',
+            reason: '1 failure(s) of the strict grounding check: the whole text is rejected and the template is shown',
+          },
+          grounding: {
+            passed: false,
+            problems: ["Impact, sentence 2: a number, unit, spelled-out number or hedge that its cited evidence does not write ('0.93')"],
+            failures: [{ section: 'Impact', sentence: 2, rule: 'number', token: '0.93' }],
+          },
         })}
         route={ROUTE}
       />,
     )
     expect(screen.getByTestId('incident-report-badge').textContent).toBe('Template report')
-    expect(screen.getByTestId('incident-report-record').textContent).toContain('number 0.93 is not in the evidence')
+    expect(screen.getByTestId('incident-report-record').textContent).toContain("Impact, sentence 2: a number")
+    expect(screen.getByTestId('incident-report-record').textContent).toContain('the whole text is rejected and the template is shown')
   })
 
   it('renders untrusted text as text: no HTML, no outside link, no citation that is not evidence', () => {
