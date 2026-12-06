@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 
-// Phase H security validation, task 2 (docs/PHASE-H-SECURITY-VALIDATION.md):
+// Manual browser security validation (npm run e2e:genuine), not part of `odys check`:
 // a real browser against the GENUINE TEST-authority FACTORY_V2_EPISODE
 // bundle, served by cmd/odys-eval-server's TestGenuineFactoryBundleServeForBrowser
 // (the servers' handlers on 127.0.0.1 / 127.0.0.2; the binaries serve a

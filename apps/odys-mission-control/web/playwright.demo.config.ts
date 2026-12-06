@@ -3,8 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-// Browser verification against servers that are already running (scripts/demo-replay.sh up <run-dir>), for example
-// the integrated run's verified records. No global setup: nothing is built or started here. See e2e/demo/.
+// Manual browser verification (npm run e2e:demo), not part of `odys check`, against servers that are already
+// running (scripts/demo-replay.sh up <run-dir>), for example the integrated run's verified records. No global setup: nothing is built or started here. See e2e/demo/.
 if (!process.env.ODYS_E2E_OUT) process.env.ODYS_E2E_OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'odys-demo-out-'))
 const out = process.env.ODYS_E2E_OUT
 

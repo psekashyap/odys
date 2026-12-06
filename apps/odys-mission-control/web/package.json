@@ -13,7 +13,9 @@
     "test": "vitest run",
     "gen:api": "openapi-typescript ../api/openapi.yaml -o src/api/schema.gen.ts",
     "check:api": "openapi-typescript ../api/openapi.yaml -o node_modules/.tmp/schema.gen.ts && diff -q node_modules/.tmp/schema.gen.ts src/api/schema.gen.ts",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "e2e:demo": "playwright test -c playwright.demo.config.ts",
+    "e2e:genuine": "playwright test -c playwright.genuine.config.ts"
   },
   "dependencies": {
     "@dagrejs/dagre": "1.1.8",
