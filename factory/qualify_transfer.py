@@ -1,6 +1,6 @@
 """QUALIFY calibration registry and cross-world transfer test (odys.factory.v2.qualify-transfer.v1), offline, stdlib only. PROPOSED.
 
-Why this exists (docs/factory-v2/QUALIFY-GENERALIZATION-V1.md section 1). A FROZEN QUALIFY contract (acceptance.py, science_policy
+Why this exists. A FROZEN QUALIFY contract (acceptance.py, science_policy
 D-STAT-4) takes the long-scale variance of every judged window statistic from >= 3 healthy Gate-A segments OF THE SAME WORLD
 SUBJECT spanning >= 6 h, >= 1 h apart. That is a multi-hour recalibration for every fresh world. This module keeps that standard
 for the worlds that BUILD a calibration and adds one prospective, measured route that lets a fresh world reuse it:
@@ -1479,7 +1479,7 @@ def proposed_policy_revision():
            'supersedes': 'science-policy-v1-r2-transfer-t2 (review 2: M1 late segment, M2 composite bound, M3 prediction-form hour '
                          'bound, M4 contrast validation, M5 verified records and attempt ledger); t1 (review 1)',
            'composite_bound': COMPOSITE_BOUND,
-           'justification': 'docs/factory-v2/QUALIFY-GENERALIZATION-V1.md section 5',
+           'justification': 'the transfer rule and composite bound stated in the factory/qualify_transfer.py docstring',
            'adoption': 'human only: revision_adoption_template(); this record is never effective by itself'}
     return common.stamp(rec)
 

@@ -1,4 +1,4 @@
-"""DC-1 v2 D-2 pre-sign cache-miss bound (planner.cache_bounded_http_per_request, docs/factory-v2/DC1V2-PRESIGN-CACHE-BOUND.md).
+"""DC-1 v2 D-2 pre-sign cache-miss bound (planner.cache_bounded_http_per_request).
 
 Offline, stdlib unittest. Fixtures (tests/fixtures/dc1_presign_bound/records.json) are REAL: planner records regenerated with the
 installed 72427b7 factory-plan from each sealed episode's own world block, and the measured baseline is the release gate's own

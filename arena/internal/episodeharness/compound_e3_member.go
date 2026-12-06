@@ -5,7 +5,7 @@ import (
 )
 
 // E3 v10: the independent compound with an F01 member (PROPOSED release
-// candidate v10, docs/factory-v2/RELEASE-CANDIDATE-V10.md).
+// candidate v10).
 //
 // In a version-4 E3 the F-POD-CRASH member overlaps the other member, so it
 // keeps its planned interval (runner.go: adaptive needs !overlapsAnother or

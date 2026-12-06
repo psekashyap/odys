@@ -1,10 +1,10 @@
 """Compound recovery evaluator v1, revision r1 (odys.factory.v2.compound-recovery.v1 r1): FACTORY diagnostic recovery of the v2
 compounds.
 
-Scope: exactly the three versioned compound successors of release candidate dd843a6 (docs/factory-v2/RELEASE-CANDIDATE-V10.md):
+Scope: exactly the three versioned compound successors of release candidate dd843a6:
 IC-2v2 V2-IC-2:F03+F01/v2 (E3/v10), DC-2v2 V2-DC-2:F03>F01/v2 (E4/v11), QW-1v2 V2-QW-1:F07>F01/v2 (E4/v11). The Go Q01
 evaluators fail closed on the new recovery anchors (MINOR-7), so without this contract nothing could credit or properly refuse a
-recovery of these compounds. Specification and the candidate code each check mirrors: docs/factory-v2/COMPOUND-RECOVERY-EVAL-V1.md.
+recovery of these compounds. The checks below are the specification.
 Revision r1 supersedes r0 (CONTRACT_SHA256 8566e165..., never adopted) after independent review 1.
 
 Input: a SEALED stage ({'status': 'OK', 'stage_dir', 'sha256'}, as factory_episode records it) and the expected binding:

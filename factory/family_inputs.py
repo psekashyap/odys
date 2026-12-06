@@ -64,8 +64,8 @@ FACTORY_ACTUATORS = ('F-POD-CRASH', 'F-SERVICE-LATENCY', 'F-ERROR-RATE', 'F-PG-L
 # IMPLEMENTED_UNVERIFIED provider actuators: FACTORY-selectable like F1-F6, with no opt-in (V1 results do not transfer).
 PROVIDER_ACTUATORS = ('F-KAFKA-CONSUMER-SLOWDOWN', 'F-RABBIT-CONSUMER-SLOWDOWN', 'F-MINIO-LATENCY')
 FACTORY_SCENARIOS = {1: ('E2', 'E5'), 2: ('E3', 'E4', 'E3/v10', 'E4/v11')}   # E3 independent, E4 causal chain (cause first)
-# Exact versioned executor scenario tokens (arena-gate factory-run factoryScenarioToken, release candidate v10,
-# docs/factory-v2/RELEASE-CANDIDATE-V10.md): base shape, the second member the executor requires (E3/v10: the F01
+# Exact versioned executor scenario tokens (arena-gate factory-run factoryScenarioToken, release candidate v10):
+# base shape, the second member the executor requires (E3/v10: the F01
 # CONTROLLER_RECONCILE member; E4/v11: the F01 effect), and the smallest declared maximum run the executor admits
 # (factoryTimeline + cleanupTimeout: E3/v10 16 m + 5 m, E4/v11 18 m + 5 m). Nothing else is a versioned token.
 VERSIONED_SCENARIOS = {'E3/v10': {'base': 'E3', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1260},

@@ -72,7 +72,7 @@ def main(argv=None):
                 'archive': os.path.basename(arc), 'archive_sha256': digest, 'files': len(members),
                 'excluded': EXCLUDE, 'modes': MODES,
                 'install': ['tar -xzf %s.tar.gz' % name, 'cd %s' % name, './odys setup', './odys demo'],
-                'publication': 'local package only: publishing it is the operator\'s decision (docs/odys-integration/PUBLICATION-CANDIDATE.md)'}
+                'publication': 'local package only: publishing it is the operator\'s decision'}
     mp = os.path.join(out, 'PACKAGE.json')
     with open(mp, 'w') as f:
         json.dump(manifest, f, indent=1, sort_keys=True)

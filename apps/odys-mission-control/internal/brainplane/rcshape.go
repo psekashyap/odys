@@ -7,7 +7,7 @@ import (
 
 // The release-candidate BrainView shape (5 s capture), mirrored exactly from
 // arena/internal/brainview at release-candidate-5s-72427b7 (commit
-// eb3f29d7; docs/odys-integration/CANDIDATE-VIEW-SHAPE-AND-FRESHNESS-RULE.md):
+// eb3f29d7; the Python mirror is apps/odys-models/odys_models/brainview.py):
 //
 //	RC-1 downstream_attempts_total{service, call_slot, attempt}, attempt in
 //	     the closed set {first, retry} (anything else projects to "other");

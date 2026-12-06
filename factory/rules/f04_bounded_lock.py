@@ -32,7 +32,7 @@ after 503-525 ms, except one per run at 1003-1007 ms (3 of 3 runs, postgres:16 a
 ops/factory/v2/f04_realpg/f04_realpg_supplement_test.go). P3 and P5 therefore use 2 x LOCK_TIMEOUT_MS.
 
 Edge policies (release candidate release-candidate-f04-edges, PROPOSED; needs a release with worldgen EdgePolicyRule
-arena.worldgen.edge-policy.bounded-lock.v1, docs/factory-v2/F04-EDGE-POLICY-RELEASE-CANDIDATE.md). With the generated edges
+arena.worldgen.edge-policy.bounded-lock.v1). With the generated edges
 (timeout 1000 ms, 1 retry, 10 ms backoff) a caller retry re-enters the wait and every service upstream times out first, so no
 generated world meets P3 (0 of 256). The rule therefore also emits, in the same world_overrides, an edge policy for every sync
 world edge whose callee is a user of a locked datastore or transitively calls one: retry_count 0 and timeout_ms = the

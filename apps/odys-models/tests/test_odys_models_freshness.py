@@ -1,4 +1,4 @@
-"""Candidate shape and the fixed freshness rule (docs/odys-integration/CANDIDATE-VIEW-SHAPE-AND-FRESHNESS-RULE.md):
+"""Candidate shape and the fixed freshness rule (apps/odys-models/odys_models/brainview.py):
 one explicit detection per data defect, each with its reason code (SYNTHETIC views, stdlib only).
 
   python3 -I -B -m unittest discover -s apps/odys-models/tests -p 'test_odys_models_freshness.py'

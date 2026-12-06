@@ -1,4 +1,4 @@
-"""Seed stream (offline, SYNTHETIC; no cluster, no fault, no real process; docs/factory-v2/SEED-STREAM-V1.md).
+"""Seed stream (offline, SYNTHETIC; no cluster, no fault, no real process; docs/QUICKSTART.md#seeds).
 
 The planner's candidate keys, seeds and campaign ids are unchanged; what is new is the durable, hash-chained, flock-protected
 stream per (campaign id, regime, first index): forward-only bounded batches from a cursor, host-dependent rejections in a

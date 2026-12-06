@@ -803,7 +803,7 @@ def write_options(path, options):
     return hashlib.sha256(data).hexdigest()
 
 
-# Release candidate Path A (af2ad14, docs/factory-v2/RELEASE-CANDIDATE-PATHA.md): the run-level pre-injection screen gate file.
+# Release candidate Path A (af2ad14; rule F02-MTA-1, docs/SAFETY.md#who-can-start-an-experiment): the run-level pre-injection screen gate file.
 # Mirrors arena/cmd/arena-gate/pre_injection_gate.go:43-55 (env names, file fields) and
 # arena/internal/episodeharness/pre_injection_gate.go:30-47 (schema, the F02-MTA-1 raise-only floors, decision point D-1) at af2ad14.
 GATE_SCHEMA = 'arena.factory.pre-injection-screen.v1'

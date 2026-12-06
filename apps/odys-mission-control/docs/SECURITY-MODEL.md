@@ -473,7 +473,7 @@ What changed for a dual-cadence Factory episode, and nothing else:
     step 5, bound and scanned digest equal to the verified archive member) with `leakage_post_seal.ok` exactly true.
     A v1 evaluation or one bound to the 15 s view withholds it (POST_SEAL_NOT_VERIFIED); a binding to any other digest
     refuses. The evaluator server's open check applies the same rule. The 15 s path is unchanged.
-  - P5 (LEAK-VERDICT-V2, `docs/EVALUATION.md`): lane D may write a separately
+  - P5 (LEAK-VERDICT-V2, `docs/EVALUATION.md#leak-verdict-v2`): lane D may write a separately
     versioned post-seal verdict `odys:eval-seq/POST-SEAL-LEAKAGE.v2.json` beside the sequence evaluation. Its only rule
     change is the matching of truth instants inside the Brain's input view; the output rule is v1's. The recorded
     `leakage_post_seal` is never rewritten.

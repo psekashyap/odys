@@ -1,4 +1,4 @@
-"""BRAIN-P1 focused tests (docs/odys-integration/BRAIN-P1-RULE-NOTE.md): W1 rate in an open cutoff bucket, R1 outcome-only
+"""BRAIN-P1 focused tests: W1 rate in an open cutoff bucket, R1 outcome-only
 logs vs latency mechanisms, R2 inherited queue-consumer slowdown, U explicit uncertainty; plus negative controls.
 SYNTHETIC data only (no real episode data).
 

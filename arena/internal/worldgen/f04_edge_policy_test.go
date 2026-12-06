@@ -14,8 +14,8 @@ import (
 // the lab's F04 candidate list (odys-factory/5e5e0005/F04), generated from
 // the lab's world block (release generator_sha c4328fd, HEALTHY_LOW,
 // small_sparse, trace plane on: live.EpisodeWorld.GenerationInput), which the
-// F04 rule judges eligible WITH the policy below (docs/factory-v2/
-// F04-EDGE-POLICY-RELEASE-CANDIDATE.md).
+// F04 rule judges eligible WITH the policy below (rule F04-BOUNDED-LOCK,
+// docs/SAFETY.md#who-can-start-an-experiment).
 const (
 	f04eSeed = int64(8648443007283873584)
 	// Bundle shas recorded with factory-plan built from 38ae10f (before this

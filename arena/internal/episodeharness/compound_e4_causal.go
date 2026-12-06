@@ -12,8 +12,8 @@ import (
 )
 
 // E4 v11: the deferred-recovery causal chain (PROPOSED release candidate
-// v10, docs/factory-v2/RELEASE-CANDIDATE-V10.md). It succeeds the unreleased
-// E4 v9 candidate (docs/factory-v2/E4V2-RELEASE-CANDIDATE.md): the run-time
+// v10). It succeeds the unreleased
+// E4 v9 candidate: the run-time
 // rules are v9's, the record contract changed (the recorded deferral reason,
 // the version-bound manifest anchor, the asserted effect-member recovery
 // mode). Version 9 is retired: no constructor builds it, and Validate, the

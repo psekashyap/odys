@@ -183,7 +183,7 @@ class Contract(unittest.TestCase):
         self.assertEqual((ec.GATE_SCHEMA, ec.GATE_FILE), (crd.GATE_SCHEMA, crd.GATE_FILE))
 
     def test_contract_shas_are_pinned(self):
-        # recorded by the specification (docs/EVALUATION.md)
+        # recorded by the specification (the module docstrings)
         self.assertEqual(crd.CONTRACT_SHA256, R3_CONTRACT_SHA)
         self.assertEqual(crd.BASE_CONTRACT_SHA256, R2_CONTRACT_SHA)
 

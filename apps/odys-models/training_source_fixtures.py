@@ -252,7 +252,7 @@ def cmd_project_rc(a):
     src_sha = {os.path.basename(p): common.sha256_file(p) for p in (projector.__file__, os.path.abspath(__file__),
                                                                     os.path.join(HERE, 'odys_models', 'brainview.py'))}
     index = {'schema': 'odys.models.fixture-index.v2', 'data_state': 'REPLAY', 'origin': projector.RC_ORIGIN, 'note': projector.RC_NOTE,
-             'shape': 'candidate RC-1..RC-4 (docs/odys-integration/CANDIDATE-VIEW-SHAPE-AND-FRESHNESS-RULE.md)',
+             'shape': 'candidate RC-1..RC-4 (apps/odys-models/odys_models/brainview.py)',
              'bytes': 'arena/internal/brainview.Marshal mirror (struct field order, compact, Go number and time formats)',
              'custody_tarball': {'file': os.path.basename(a.tarball), 'sha256': tar_sha}, 'grid_sha256': common.sha256_file(a.grid),
              'projector_source_sha256': src_sha, 'source_git_sha': common.git_sha(), 'episodes': []}

@@ -1,7 +1,7 @@
 """arena.brainview.v1 loader for the metric plane only (logs, traces and Kubernetes are dropped unread), with the
 input leakage scan, causal cadence and freshness facts, and the grid checks.
 
-Candidate shape (docs/odys-integration/CANDIDATE-VIEW-SHAPE-AND-FRESHNESS-RULE.md, RC-1..RC-4, fixed):
+Candidate shape (RC-1..RC-4, fixed):
   GO_CATALOGUE = metricFamilies of the release candidate (odys/release-candidate-5s): the frozen arena-node catalogue
   plus downstream_attempts_total{service, call_slot, attempt} (RC-1) and the derived
   scrape_timestamp_seconds{service} (RC-2, value = unix seconds of the scrape a step point was evaluated from; one
