@@ -18,6 +18,30 @@ SUPPORT_FILES = {'M1': ('pipeline.json', 'thresholds.json'), 'M2': ('pipeline.js
 OPERATING_FPR = '0.01'      # the inventory's 1 % train-OOF operating point; no threshold is re-fitted here
 REQUIRED_INTERVAL_S = 5     # every stream was fitted on 15 s windows built from 5 s Prometheus scrapes
 NAME_RE = re.compile(r'[^A-Za-z0-9._:/#+-]')
+# training_worlds: the worlds a stream version was fitted on, as the group key of the Day 9 world-group split
+# (arena.day9.world-group-split.v1, group key world_bundle_sha256; ops/factory/v2/tools/dataset_provider.py). Written per stream
+# by the packaging run that builds SIX-STREAM-INVENTORY.json. The runtime scores without it; the evaluator promotes a version's
+# earned authority (ops/factory/v2/model_authority.py) only on worlds outside this list, and never promotes a version whose
+# list is missing, empty or malformed.
+WORLD_ID_RE = re.compile(r'^[0-9a-f]{64}$')
+
+
+def training_worlds(raw):
+    """(status, frozenset of world ids, reason) of one inventory stream's `training_worlds`: DECLARED, MISSING, EMPTY or
+    MALFORMED (not a list of distinct lowercase 64-hex world_bundle_sha256 values)."""
+    if 'training_worlds' not in raw:
+        return 'MISSING', frozenset(), 'the inventory entry declares no training_worlds'
+    tw = raw['training_worlds']
+    if not isinstance(tw, list):
+        return 'MALFORMED', frozenset(), 'training_worlds is not a list'
+    if not tw:
+        return 'EMPTY', frozenset(), 'training_worlds is an empty list'
+    bad = [w for w in tw if not (isinstance(w, str) and WORLD_ID_RE.match(w))]
+    if bad:
+        return 'MALFORMED', frozenset(), 'training_worlds holds %d value(s) that are not a world_bundle_sha256' % len(bad)
+    if len(set(tw)) != len(tw):
+        return 'MALFORMED', frozenset(), 'training_worlds repeats a world'
+    return 'DECLARED', frozenset(tw), '%d training world(s) declared' % len(tw)
 
 
 class StreamSpec:
@@ -46,6 +70,14 @@ class StreamSpec:
             self.threshold = {'defined': False, 'value': None, 'source': 'none fitted (M5 streams have no threshold): %s' % thr}
         self.contract_id = '%s.features' % (self.candidate_name if self.stream_id[:2] != 'M5' else '%s-%s' % (self.stream_id, raw.get('frozen_candidate_id', '').split('|')[1]))
         self.needs_numpy = self.stream_id in ('M1', 'M2', 'M3', 'M4')
+        self.training_worlds_status, self.training_worlds, self.training_worlds_reason = training_worlds(raw)
+
+    def unseen_world(self, world_id):
+        """True when `world_id` is outside this version's declared training worlds, False when it is one of them, None when
+        that cannot be known (no valid declaration, or a world of unknown identity): None never counts as unseen."""
+        if self.training_worlds_status != 'DECLARED' or not (isinstance(world_id, str) and WORLD_ID_RE.match(world_id)):
+            return None
+        return world_id not in self.training_worlds
 
     def file_path(self, name):
         return common.MODEL_ROOT + '/' + self.files[name]['repo_path']

@@ -360,21 +360,7 @@ def _bundle_rules(d, selected):
             c['value'] - ((1 - c['model_weight']) * c['evidence_part'] + c['model_weight'] * c['model_part'])) > 1e-6:
         p.append('explanation.bundle.confidence: EVIDENCE_AND_MODELS needs model_part, no evidence_only_reason and '
                  'value = (1 - model_weight) x evidence_part + model_weight x model_part')
-    fused = c['basis'] == 'EVIDENCE_AND_MODELS'
-    if abs(c['model_weight'] - (FUSED_MODEL_WEIGHT if fused else 0.0)) > 1e-9:
-        p.append('explanation.bundle.confidence: model_weight must be 0 for EVIDENCE_ONLY and 0.3 for EVIDENCE_AND_MODELS')
-    mh = b['model_health']
-    if fused != (mh['status'] in ('CORROBORATES', 'CONTRADICTS') and mh['agreeing'] >= 2
-                 and 2 * mh['agreeing'] > mh['healthy']):
-        p.append('explanation.bundle.confidence: EVIDENCE_AND_MODELS exactly when model_health is CORROBORATES or '
-                 'CONTRADICTS with at least 2 agreeing healthy models in a strict majority')
-    rows = [x for x in c['contributions'] if x['source'] in FUSED_STREAMS and x['counted']]
-    if fused and c['model_part'] is not None and (not rows or len(rows) != mh['healthy'] or abs(
-            c['model_part'] - sum(1 for x in rows if x['verdict'] == 'ANOMALOUS') / float(len(rows))) > 1e-6):
-        p.append('explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 '
-                 'contributions, one per healthy model')
-    if not fused and rows:
-        p.append('explanation.bundle.confidence: EVIDENCE_ONLY counts no M1/M3/M4 contribution')
+    p += _authority_rules(d, b, selected)
     used = set(d['inputs']['score_sha256s'])
     if any(x['score_sha256'] is not None and x['score_sha256'] not in used for x in c['contributions']):
         p.append('explanation.bundle.confidence: a contribution names a score the decision did not use')
@@ -400,6 +386,112 @@ def _bundle_rules(d, selected):
         if a['kind'] == 'rollback' and not any(g['gate'] == 'ROLLOUT' and g['result'] == 'PASS' for g in b['gates']):
             p.append('SELECTED rollback %s needs the ROLLOUT gate PASS' % a['action_id'])
     return p
+
+
+def _authority_rules(d, b, selected):
+    """The fused confidence and the action basis under earned model authority (MODEL-AUTHORITY.json): a model counts only at
+    ADVISE or ACT_LOW (SHADOW is recorded only), the model part is the ANOMALOUS share of the counted models, the model-health
+    status follows them, every model contribution names its level in bundle.authority, and an automatic action rests on rule
+    evidence or, for a LOW action only, on counted ACT_LOW streams scoring the subject ANOMALOUS. Models never justify a HIGH
+    action."""
+    p = []
+    c, mh = b['confidence'], b['model_health']
+    fused = c['basis'] == 'EVIDENCE_AND_MODELS'
+    if abs(c['model_weight'] - (FUSED_MODEL_WEIGHT if fused else 0.0)) > 1e-9:
+        p.append('explanation.bundle.confidence: model_weight must be 0 for EVIDENCE_ONLY and 0.3 for EVIDENCE_AND_MODELS')
+    models = [x for x in c['contributions'] if x['source'] in FUSED_STREAMS]
+    rows = [x for x in models if x['counted']]
+    if any(x['level'] not in AUTHORITY_COUNTED for x in rows):
+        p.append('explanation.bundle.confidence: a counted M1/M3/M4 contribution needs authority ADVISE or ACT_LOW '
+                 '(SHADOW is recorded only)')
+    if fused and not rows:
+        p.append('explanation.bundle.confidence: EVIDENCE_AND_MODELS needs at least one counted M1/M3/M4 contribution')
+    share = sum(1 for x in rows if x['verdict'] == 'ANOMALOUS') / float(len(rows)) if rows else None
+    if fused and rows and c['model_part'] is not None and (len(rows) != mh['counted'] or abs(c['model_part'] - share) > 1e-6):
+        p.append('explanation.bundle.confidence: model_part must be the ANOMALOUS share of the counted M1/M3/M4 '
+                 'contributions, one per counted model')
+    if not fused and rows:
+        p.append('explanation.bundle.confidence: EVIDENCE_ONLY counts no M1/M3/M4 contribution')
+    want = ('ADVISORY', 'NO_MODEL_EVIDENCE') if not rows else \
+        ('CORROBORATES',) if share > 0.5 else ('CONTRADICTS',) if share < 0.5 else ('ADVISORY',)
+    if mh['status'] not in want or mh['counted'] > mh['healthy']:
+        p.append('explanation.bundle.model_health: status must follow the counted models (CORROBORATES above half '
+                 'ANOMALOUS, CONTRADICTS below half, ADVISORY at half or with none counted)')
+    au = b['authority']
+    named = {(s['stream'], s['model_version'], s['level']) for s in au['streams']}
+    if any((x['source'], x['model_version'], x['level']) not in named for x in models):
+        p.append('explanation.bundle.authority: every M1/M3/M4 contribution needs its stream, model_version and level in '
+                 'authority.streams')
+    for s in _dupes([s['stream'] for s in au['streams']]):
+        p.append('explanation.bundle.authority: duplicate stream %s' % s)
+    ab = b['action_basis']
+    acting = [a for a in selected if a['kind'] != 'escalate']
+    if (ab['basis'] == 'NONE') != (not acting):
+        p.append('explanation.bundle.action_basis: NONE exactly when no non-escalate action is SELECTED')
+    if ab['basis'] == 'RULE_EVIDENCE' and d['confidence']['evidence_grade'] not in ('STRONG', 'MODERATE'):
+        p.append('explanation.bundle.action_basis: RULE_EVIDENCE needs evidence_grade STRONG or MODERATE')
+    if ab['basis'] != 'RULE_EVIDENCE' and any(a['kind'] in HIGH_FLOOR_ACTIONS for a in acting):
+        p.append('explanation.bundle.action_basis: a model never triggers or justifies a HIGH action (%s): RULE_EVIDENCE '
+                 'only' % ', '.join(HIGH_FLOOR_ACTIONS))
+    if bool(ab['stream_ids']) != (ab['basis'] == 'MODEL_AUTHORITY'):
+        p.append('explanation.bundle.action_basis: stream_ids name the ACT_LOW streams of MODEL_AUTHORITY only')
+    if ab['basis'] == 'MODEL_AUTHORITY':
+        act_low = {x['source'] for x in rows if x['level'] == 'ACT_LOW' and x['verdict'] == 'ANOMALOUS'}
+        if not ab['stream_ids'] or not set(ab['stream_ids']) <= act_low or mh['status'] != 'CORROBORATES':
+            p.append('explanation.bundle.action_basis: MODEL_AUTHORITY needs every named stream counted at ACT_LOW scoring '
+                     'the subject ANOMALOUS, and model_health CORROBORATES')
+    return p
+
+
+# ---------------------------------------------------------------------------------------------- earned model authority
+AUTHORITY_SCHEMA = 'odys.model-authority.v1'
+AUTHORITY_LEVELS = ('SHADOW', 'ADVISE', 'ACT_LOW')     # in order: one step up or down per evaluation
+AUTHORITY_COUNTED = ('ADVISE', 'ACT_LOW')              # levels whose healthy models move the confidence
+# The actions a model never triggers or justifies (= connector/policy.py APPROVAL_FLOOR, tested): they need rule evidence.
+HIGH_FLOOR_ACTIONS = ('rollback', 'terminate_db_connections', 'load_shed')
+NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._:/#+-]{0,127}$')   # = the schemas' $defs/name
+
+
+def authority_problems(doc):
+    """Why a MODEL-AUTHORITY.json document is not odys.model-authority.v1 ([] = it is): its schema, an optional statement and
+    streams, one entry per stream, each exactly {stream, model_version, level}. It holds levels only, never metrics."""
+    if not isinstance(doc, dict) or doc.get('schema') != AUTHORITY_SCHEMA:
+        return ['MODEL-AUTHORITY: schema must be %s' % AUTHORITY_SCHEMA]
+    p = ['MODEL-AUTHORITY: unknown key %r' % k for k in sorted(set(doc) - {'schema', 'statement', 'streams'})]
+    streams = doc.get('streams')
+    if not isinstance(streams, list):
+        return p + ['MODEL-AUTHORITY: streams must be a list']
+    for i, s in enumerate(streams):
+        w = 'MODEL-AUTHORITY: streams[%d]' % i
+        if not isinstance(s, dict):
+            p.append('%s must be an object' % w)
+            continue
+        extra = sorted(set(s) - {'stream', 'model_version', 'level'})
+        if extra:
+            p.append('%s has unknown keys: %s' % (w, ', '.join(extra)))
+        if s.get('stream') not in STREAM_IDS:
+            p.append('%s.stream must be one of %s' % (w, ', '.join(STREAM_IDS)))
+        if not isinstance(s.get('model_version'), str) or not NAME.match(s['model_version']):
+            p.append('%s.model_version must be a name (the score records\' stream.frozen_candidate_id)' % w)
+        if s.get('level') not in AUTHORITY_LEVELS:
+            p.append('%s.level must be one of %s' % (w, ', '.join(AUTHORITY_LEVELS)))
+    for x in _dupes([s.get('stream') for s in streams if isinstance(s, dict)]):
+        p.append('MODEL-AUTHORITY: duplicate stream %s' % x)
+    return p
+
+
+def authority_levels(doc):
+    """{stream: (model_version, level)}: the projection of a valid MODEL-AUTHORITY.json (ValueError when it is not)."""
+    p = authority_problems(doc)
+    if p:
+        raise ValueError('; '.join(p))
+    return {s['stream']: (s['model_version'], s['level']) for s in doc['streams']}
+
+
+def authority_level(levels, stream, model_version):
+    """The level of one stream's model version: the file's level for exactly that version, else SHADOW (a new version)."""
+    v = levels.get(stream)
+    return v[1] if v is not None and v[0] == model_version else 'SHADOW'
 
 
 def _bundle_time_rules(b, cut):

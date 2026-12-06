@@ -59,7 +59,10 @@ class LiveObserverTest(unittest.TestCase):
         self.assertNotEqual(r['governance'].get('effective_mode'), 'AUTO_RECOVER')
         with open(os.path.join(out, '0001', 'brain', 'run.json')) as f:
             opened = [x[0] if isinstance(x, list) else x for x in json.load(f).get('inputs_opened', [])]
-        self.assertTrue(all(os.path.realpath(o).startswith(os.path.realpath(self.live)) or 'contracts' in o for o in opened
+        authority = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'odys-models',
+                                                  'MODEL-AUTHORITY.json'))     # the earned model authority levels (Brain input)
+        self.assertTrue(all(os.path.realpath(o).startswith(os.path.realpath(self.live)) or 'contracts' in o
+                            or os.path.realpath(o) == authority for o in opened
                             if isinstance(o, str) and o.startswith('/')), opened)
 
         for seq, why in ((2, 'VIEW_SHA256_MISMATCH'), (3, 'WINDOW_NOT_WHOLE_SECONDS')):
@@ -239,6 +242,45 @@ class NoHandoffTest(unittest.TestCase):
                                 '--handoff-dir', d], capture_output=True, text=True, cwd=REPO)
         self.assertEqual(p.returncode, 2)
         self.assertIn('unrecognized arguments: --handoff-dir', p.stderr)
+
+
+
+class CampaignAuthorityTest(unittest.TestCase):
+    """The observer's governor never takes a campaign record from the shell: with ODYS_CAMPAIGN_RECORD naming a valid-looking
+    PINNED campaign record whose pin is a hand-written ACT_LOW file, a decision resting on that file's MODEL_AUTHORITY is
+    still refused (only pipeline run-seq hands governance a campaign record, by argument)."""
+
+    def test_the_shell_campaign_record_never_lets_a_model_act(self):
+        from unittest import mock
+        for p in (os.path.join(REPO, 'ops', 'factory'), os.path.join(REPO, 'ops', 'factory', 'v2', 'tests'), HERE):
+            if p not in sys.path:
+                sys.path.insert(0, p)
+        import live_observer
+        import test_governance as tg
+        from v2 import governance as gv
+        with tempfile.TemporaryDirectory(prefix='odys-live-campaign-') as d:
+            rec, pin, sha = tg.make_campaign(os.path.join(d, 'camp'))
+            dec = tg.on_model_authority(tg.mk(kind='restart'), sha)
+            live = os.path.join(d, 'lane', 'ep-live-test-0003')
+            os.makedirs(live)
+            put_view(live, 1, synth.dumps(synth.build('deploy')))
+            seen, real = [], live_observer.observe_one
+
+            def observe_one(live_dir, line, out, ep, gov, **kw):
+                v = gov.evaluate(dec)
+                seen.append(next(r for r in v['rules'] if r['rule'] == 'ACTION_BASIS'))
+                return real(live_dir, line, out, ep, gov, **kw)
+            with mock.patch.dict(os.environ, {'ODYS_CAMPAIGN_RECORD': rec}), \
+                    mock.patch.object(live_observer, 'observe_one', observe_one):
+                live_observer.main(['--live-dir', live, '--out', os.path.join(d, 'obs'), '--no-models'])
+            self.assertEqual(len(seen), 1)
+            self.assertEqual((seen[0]['result'], seen[0]['values']['basis']), ('FAIL', 'MODEL_AUTHORITY'), seen[0])
+            self.assertIn('no campaign record', seen[0]['detail'])
+            # the same record, handed by argument with its own pin, does count: the shell's copy was the only difference
+            cfg = dict(gv.DEFAULT_CONFIG)
+            with gv.Governor(os.path.join(d, 'gov'), cfg, clock=lambda: gv.ts(dec['decided_at']) + 5,
+                             campaign_record=rec, authority_file=pin) as g:
+                self.assertEqual(next(r for r in g.evaluate(dec)['rules'] if r['rule'] == 'ACTION_BASIS')['result'], 'PASS')
 
 
 class ModelWindowsTest(unittest.TestCase):

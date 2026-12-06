@@ -214,6 +214,8 @@ def decision(i, prev, prev_changes, used, rejected, score_ev):
                                      'effect': 'no action is recommended: no change to the world is expected from this decision'}
     else:
         bundle['expected_effect'].update(action_id=picked['action_id'], kind=picked['kind'])
+    if picked is None or picked['kind'] == 'escalate':
+        bundle['action_basis'] = {'basis': 'NONE', 'stream_ids': [], 'reason': 'no non-escalate action is selected'}
     d['outcome'] = st['outcome']
     d['confidence'] = {'evidence_grade': st['grade'], 'value': st['conf']}
     d['policy'] = {'policy_id': 'synthetic-test-precheck', 'policy_sha256': 'c' * 64, 'result': 'ALLOWED' if st['outcome']['kind'] == 'RECOMMEND' else 'NOT_EVALUATED',
@@ -406,25 +408,68 @@ def parity(feats, offered, ds, trs, seq):
     def fused(r, value, *more):
         b = r['explanation']['bundle']
         c = b['confidence']
-        row = {'score_sha256': None, 'verdict': 'ANOMALOUS', 'counted': True, 'weight': 0.15, 'reason': 'healthy'}
+        row = {'score_sha256': None, 'verdict': 'ANOMALOUS', 'counted': True, 'weight': 0.15, 'reason': 'healthy',
+               'level': 'ADVISE'}
         c.update(basis='EVIDENCE_AND_MODELS', model_part=1.0, model_weight=0.3, evidence_only_reason=None, value=value,
-                 contributions=[dict(c['contributions'][0], weight=0.7), dict(row, source='M1'), dict(row, source='M3')])
-        b['model_health'].update(status='CORROBORATES', healthy=2, abstaining=0, agreeing=2)
+                 contributions=[dict(c['contributions'][0], weight=0.7), dict(row, source='M1', model_version='M1-TEST'),
+                                dict(row, source='M3', model_version='M3-TEST')])
+        b['model_health'].update(status='CORROBORATES', healthy=2, abstaining=0, counted=2)
+        b['authority']['streams'] = [{'stream': 'M1', 'model_version': 'M1-TEST', 'level': 'ADVISE'},
+                                     {'stream': 'M3', 'model_version': 'M3-TEST', 'level': 'ADVISE'}]
         r['confidence']['value'] = value
         for f in more:
             f(b)
     prob('d1-bundle-fused-ok', mut(d1, lambda r: fused(r, 0.86)))
     prob('d1-bundle-fused-arithmetic', mut(d1, lambda r: fused(r, 0.9)))
-    # the confidence rule: weight pinned by basis, basis tied to model health, model part from the counted models
+    # the confidence rule: weight pinned by basis, basis tied to the counted models (earned authority), model part from them
     prob('d1-bundle-fused-weight', mut(d1, lambda r: fused(r, 0.86, lambda b: b['confidence'].update(model_weight=1.0))))
     prob('d1-bundle-fused-no-models', mut(d1, lambda r: fused(r, 0.86, lambda b: b['model_health'].update(
-        status='NO_MODEL_EVIDENCE', healthy=0, agreeing=0))))
-    prob('d1-bundle-fused-split', mut(d1, lambda r: fused(r, 0.86, lambda b: b['model_health'].update(healthy=4))))
+        status='NO_MODEL_EVIDENCE', healthy=0, counted=0))))
+    prob('d1-bundle-fused-none-counted', mut(d1, lambda r: fused(r, 0.86, lambda b: [
+        x.update(counted=False, weight=0.0) for x in b['confidence']['contributions'][1:]])))
     prob('d1-bundle-fused-model-part', mut(d1, lambda r: fused(r, 0.86, lambda b: b['confidence']['contributions'][2].update(
         verdict='NOT_ANOMALOUS'))))
+    prob('d1-bundle-fused-status-contradicts', mut(d1, lambda r: fused(r, 0.86, lambda b: b['model_health'].update(
+        status='CONTRADICTS'))))
+    prob('d1-bundle-fused-one-advise-model', mut(d1, lambda r: fused(r, 0.86, lambda b: (
+        b['confidence'].update(contributions=b['confidence']['contributions'][:2]),
+        b['confidence']['contributions'][1].update(weight=0.3), b['model_health'].update(healthy=1, counted=1)))))
+    prob('d1-bundle-shadow-counted', mut(d1, lambda r: fused(r, 0.86, lambda b: (
+        b['confidence']['contributions'][2].update(level='SHADOW'), b['authority']['streams'][1].update(level='SHADOW')))))
+    prob('d1-bundle-authority-missing-stream', mut(d1, lambda r: fused(r, 0.86, lambda b: b['authority'].update(
+        streams=b['authority']['streams'][:1]))))
+    prob('d1-bundle-authority-duplicate', mut(d1, lambda r: r['explanation']['bundle']['authority']['streams'].append(
+        dict(r['explanation']['bundle']['authority']['streams'][0]))))
     prob('d1-bundle-evidence-only-weight', mut(d1, lambda r: r['explanation']['bundle']['confidence'].update(model_weight=0.3)))
     prob('d1-bundle-evidence-only-counted', mut(d1, lambda r: r['explanation']['bundle']['confidence']['contributions'].append(
-        {'source': 'M4', 'score_sha256': None, 'verdict': 'ANOMALOUS', 'counted': True, 'weight': 0.0, 'reason': 'test'})))
+        {'source': 'M4', 'score_sha256': None, 'verdict': 'ANOMALOUS', 'counted': True, 'weight': 0.0, 'reason': 'test',
+         'level': 'ADVISE', 'model_version': 'M4-TEST'})))
+    # the action basis: rule evidence, or ACT_LOW models for a LOW action only; models never justify a HIGH action
+    prob('d1-basis-none-with-action', mut(d1, lambda r: r['explanation']['bundle']['action_basis'].update(basis='NONE')))
+    prob('d1-basis-rules-weak-grade', mut(d1, lambda r: r['confidence'].update(evidence_grade='WEAK')))
+    prob('d1-basis-model-for-rollback', mut(d1, lambda r: fused(r, 0.86, lambda b: (
+        b['confidence']['contributions'][1].update(level='ACT_LOW'), b['authority']['streams'][0].update(level='ACT_LOW'),
+        b['action_basis'].update(basis='MODEL_AUTHORITY', stream_ids=['M1'])))))
+    prob('d1-basis-streams-without-model', mut(d1, lambda r: r['explanation']['bundle']['action_basis'].update(
+        stream_ids=['M1'])))
+
+    def act_low_restart(r, level='ACT_LOW'):
+        fused(r, 0.86)
+        b = r['explanation']['bundle']
+        b['confidence']['contributions'][1].update(level=level)
+        b['authority']['streams'][0].update(level=level)
+        b['action_basis'] = {'basis': 'MODEL_AUTHORITY', 'stream_ids': ['M1'], 'reason': 'M1 at ACT_LOW scores svc-001 ANOMALOUS'}
+        for a in r['candidate_actions']:
+            a.update(status='SELECTED' if a['kind'] == 'restart' else 'REJECTED',
+                     rejection_reason=None if a['kind'] == 'restart' else 'a rollback needs rule evidence')
+        r['outcome']['selected_action_id'] = 'a-restart'
+        b['expected_effect'].update(action_id='a-restart', kind='restart')
+        b['gates'][2].update(result='NOT_APPLICABLE', evidence_ids=[], reason='no rollback proposed: no rollout evidence needed')
+        r['confidence']['evidence_grade'] = 'WEAK'
+        r['sequence']['changes']['action_after'] = next(a['idempotency_key'] for a in r['candidate_actions']
+                                                        if a['kind'] == 'restart')
+    prob('d1-basis-act-low-restart', mut(d1, act_low_restart))
+    prob('d1-basis-advise-restart', mut(d1, lambda r: act_low_restart(r, 'ADVISE')))
     # ROLLOUT PASS tied to cited rollout evidence
     prob('d1-bundle-risk-no-evidence', mut(d1, lambda r: r['explanation']['bundle']['deploy_risk'].update(evidence_ids=[], rollout_at=None)))
     prob('d1-bundle-rollout-pass-level-none', mut(d1, lambda r: r['explanation']['bundle']['deploy_risk'].update(

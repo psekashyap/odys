@@ -81,11 +81,28 @@
  "expires_at": "2026-01-01T00:15:51Z",
  "explanation": {
   "bundle": {
+   "action_basis": {
+    "basis": "RULE_EVIDENCE",
+    "reason": "evidence grade MODERATE from Brain-safe telemetry (rule evidence)",
+    "stream_ids": []
+   },
+   "authority": {
+    "file_sha256": "fb6c34de526d6982d793379f3c12e79da09cccc330a6765f0c88bfe05d81e7c1",
+    "streams": [
+     {
+      "level": "ADVISE",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "stream": "M1"
+     }
+    ]
+   },
    "confidence": {
     "basis": "EVIDENCE_ONLY",
     "contributions": [
      {
       "counted": true,
+      "level": null,
+      "model_version": null,
       "reason": "posterior of the leading hypothesis from Brain-safe telemetry",
       "score_sha256": null,
       "source": "EVIDENCE",
@@ -97,7 +114,7 @@
     "evidence_part": 0.8,
     "model_part": null,
     "model_weight": 0.0,
-    "rule": "confidence = evidence posterior when fewer than two healthy M1/M3/M4 models agree on the leading service; else 0.7 x evidence posterior + 0.3 x the share of healthy models scoring it ANOMALOUS",
+    "rule": "confidence = evidence posterior when no healthy M1/M3/M4 model at ADVISE or ACT_LOW scores the leading service; else 0.7 x evidence posterior + 0.3 x the share of those counted models scoring it ANOMALOUS (SHADOW models are recorded only)",
     "value": 0.8
    },
    "deploy_risk": {
@@ -159,7 +176,7 @@
    ],
    "model_health": {
     "abstaining": 0,
-    "agreeing": 0,
+    "counted": 0,
     "healthy": 0,
     "reason": "no M1/M3/M4 score record was admitted at the cutoff",
     "status": "NO_MODEL_EVIDENCE"
@@ -343,7 +360,7 @@
  },
  "schema": "odys.decision.v2",
  "seal": {
-  "content_sha256": "92d9534889c58a555050a6289f7e7e656222e502f89d372676ff1aa27be89842",
+  "content_sha256": "475a4d183b9f30b22f33c822852881efa3c4ff774078807a14671369bd2a06d3",
   "method": "sha256-canonical-json-without-seal"
  },
  "sequence": {
@@ -373,7 +390,7 @@
   "final": false,
   "final_reason": null,
   "index": 1,
-  "previous_decision_sha256": "d9ed213b931d85daff5caa86d538d4e1c2a737515bd256cd3754d005667c9400",
+  "previous_decision_sha256": "8cf5eed7a81cad6700139ea07519ffbdd253d73719bd07c9040b8ae9c614b82a",
   "trigger": "SCHEDULED_REASSESSMENT"
  }
 }

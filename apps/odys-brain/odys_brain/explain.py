@@ -2,16 +2,21 @@
 explanation bundle (odys.decision.v2 explanation.bundle).
 
 Fused confidence (CONFIDENCE_RULE). The evidence part is the leading hypothesis' posterior, built from telemetry only.
-A model counts when it is healthy: its score record passed the score gate, its stream is M1, M3 or M4 (FUSED_STREAMS),
-it is SCORED with a fitted threshold (verdict ANOMALOUS or NOT_ANOMALOUS) and it scores the leading hypothesis' own
-service. The models count toward the confidence only when at least two healthy models agree (a strict majority of at
-least MIN_AGREEING share one verdict); then confidence = 0.7 x evidence + 0.3 x (healthy models calling the subject
-ANOMALOUS / healthy models). Otherwise the confidence is the evidence part alone and the bundle says why (no record,
-every model abstained, one model only, models split). Scores never move a posterior and never change the grade.
+A model is healthy when its score record passed the score gate, its stream is M1, M3 or M4 (FUSED_STREAMS), it is SCORED
+with a fitted threshold (verdict ANOMALOUS or NOT_ANOMALOUS) and it scores the leading hypothesis' own service. What a
+healthy model may do is its earned authority (authority.py, MODEL-AUTHORITY.json, read once per campaign): SHADOW records
+it only; ADVISE and ACT_LOW count it. With at least one counted model, confidence = 0.7 x evidence + 0.3 x (counted
+models calling the subject ANOMALOUS / counted models); otherwise the confidence is the evidence part alone and the bundle
+says why (no record, every model abstained, shadow models only). Scores never move a posterior and never change the grade.
+
+Action basis (ACTION_BASIS_RULE): an automatic action rests on rule evidence (evidence grade STRONG or MODERATE), or, for a
+LOW action only, on a healthy ACT_LOW stream that scores the subject ANOMALOUS while the counted models corroborate it
+(evidence grade WEAK at least). A model never triggers or justifies a HIGH action (contracts.HIGH_FLOOR_ACTIONS): those
+need rule evidence and still wait for approval.
 
 Gates (recorded for every decision; a FAIL makes a remediation not actionable, an escalation stays possible):
-  MODEL_HEALTH      PASS when agreeing healthy models call the subject ANOMALOUS, FAIL when they call it NOT_ANOMALOUS,
-                    ADVISORY when model evidence exists but fewer than two healthy models agree, NOT_APPLICABLE without
+  MODEL_HEALTH      PASS when the counted models (ADVISE, ACT_LOW) mostly call the subject ANOMALOUS, FAIL when they mostly
+                    call it NOT_ANOMALOUS, ADVISORY when they split or only shadow models score it, NOT_APPLICABLE without
                     model evidence;
   TELEMETRY_HEALTH  the leading service's telemetry at the cutoff: MISSING (no sample, or the metrics plane is missing),
                     STALE (newest sample older than STALE_AFTER_S) or DEGRADED (the view's own scrape-freshness record is
@@ -28,12 +33,16 @@ from .view import BUCKET_S, CHANGE_LOOKBACK_S, ROLLOUT_REASON
 FUSED_STREAMS = contracts.FUSED_STREAMS
 MODEL_WEIGHT = contracts.FUSED_MODEL_WEIGHT       # pinned by the contract
 EVIDENCE_WEIGHT = 1 - MODEL_WEIGHT
-MIN_AGREEING = 2
 STALE_AFTER_S = 2 * BUCKET_S          # two missed scrapes
 TOP_SIGNALS = 5
 TOP_FEATURES = 3
-CONFIDENCE_RULE = ('confidence = evidence posterior when fewer than two healthy M1/M3/M4 models agree on the leading '
-                   'service; else 0.7 x evidence posterior + 0.3 x the share of healthy models scoring it ANOMALOUS')
+CONFIDENCE_RULE = ('confidence = evidence posterior when no healthy M1/M3/M4 model at ADVISE or ACT_LOW scores the leading '
+                   'service; else 0.7 x evidence posterior + 0.3 x the share of those counted models scoring it ANOMALOUS '
+                   '(SHADOW models are recorded only)')
+ACTION_BASIS_RULE = ('an automatic action needs rule evidence (grade STRONG or MODERATE), or, for a LOW action only, a healthy '
+                     'ACT_LOW stream scoring the subject ANOMALOUS with the counted models corroborating; a model never '
+                     'triggers or justifies a HIGH action')
+NO_BASIS = {'basis': 'NONE', 'stream_ids': [], 'reason': 'no non-escalate action is selected'}
 DEPLOY_RISK_RULE = {'HIGH': 0.9, 'MEDIUM': 0.6, 'LOW': 0.2, 'NONE': 0.0, 'UNOBSERVED': 0.0}
 EVALUATION_RULE = ('the expected effect holds when no monitored signal is outside its baseline band at two consecutive '
                    'reassessment cutoffs (every %d s) within %d s of the cutoff' % (REASSESS_EVERY_S, HORIZON_S))
@@ -53,8 +62,9 @@ def owner_workload(leader):
 
 
 # ---------------------------------------------------------------------------------------------- models
-def model_assessment(scores, ev, service):
-    """Healthy, abstaining and counted models among the admitted score records for the leading service."""
+def model_assessment(scores, ev, service, auth):
+    """Healthy, abstaining and counted models among the admitted score records for the leading service. auth: the
+    campaign's authority.Authority; a healthy model counts only at ADVISE or ACT_LOW (SHADOW is recorded only)."""
     mev = {e['source_sha256']: e['evidence_id'] for e in ev.items if e['kind'] == 'MODEL_SCORE'}
     rows, healthy, abstaining = [], [], []
     for s in scores:
@@ -63,7 +73,9 @@ def model_assessment(scores, ev, service):
             continue
         sha = s['seal']['content_sha256']
         subj = (s.get('binding') or {}).get('subject') or {}
-        row = {'source': sid, 'score_sha256': sha, 'verdict': s.get('verdict'), 'counted': False, 'weight': 0.0}
+        version = s['stream']['frozen_candidate_id']
+        row = {'source': sid, 'score_sha256': sha, 'verdict': s.get('verdict'), 'counted': False, 'weight': 0.0,
+               'level': auth.level(sid, version), 'model_version': version}
         if s['status'] == 'NOT_SCOREABLE':
             abstaining.append(row)
             row['reason'] = 'abstained: NOT_SCOREABLE (%s)' % s['not_scoreable']['reason']
@@ -74,24 +86,26 @@ def model_assessment(scores, ev, service):
             row['reason'] = 'scores %s %s, not the leading service %s' % (subj.get('kind'), subj.get('id'), service)
         else:
             healthy.append((row, s, mev.get(sha)))
-            row['reason'] = 'healthy: %s for %s' % (s['verdict'], service)
+            row['reason'] = 'healthy: %s for %s (%s)' % (s['verdict'], service, 'shadow: recorded only' if row['level'] ==
+                                                          'SHADOW' else '%s: counted' % row['level'])
         rows.append(row)
-    anom = sum(1 for r, _, _ in healthy if r['verdict'] == 'ANOMALOUS')
-    normal = len(healthy) - anom
-    agree = max(anom, normal)
-    corroborated = agree >= MIN_AGREEING and agree > len(healthy) - agree
-    if corroborated:
+    counted = [r for r, _, _ in healthy if r['level'] in contracts.AUTHORITY_COUNTED]
+    anom = sum(1 for r in counted if r['verdict'] == 'ANOMALOUS')
+    normal = len(counted) - anom
+    for r in counted:
+        r.update(counted=True, weight=r6(MODEL_WEIGHT / len(counted)))
+    names = ', '.join('%s (%s)' % (r['source'], r['level']) for r in sorted(counted, key=lambda r: r['source']))
+    if counted and anom != normal:
         status = 'CORROBORATES' if anom > normal else 'CONTRADICTS'
-        reason = '%d of %d healthy models (%s) score %s %s' % (
-            agree, len(healthy), ', '.join(sorted(r['source'] for r, _, _ in healthy)), service,
-            'ANOMALOUS' if anom > normal else 'NOT_ANOMALOUS')
-        for r, _, _ in healthy:
-            r.update(counted=True, weight=r6(MODEL_WEIGHT / len(healthy)))
+        reason = '%d of %d counted models (%s) score %s %s' % (max(anom, normal), len(counted), names, service,
+                                                             'ANOMALOUS' if anom > normal else 'NOT_ANOMALOUS')
+    elif counted:
+        status = 'ADVISORY'
+        reason = 'counted models split on %s (%d ANOMALOUS, %d NOT_ANOMALOUS: %s)' % (service, anom, normal, names)
     elif healthy:
         status = 'ADVISORY'
-        reason = ('only one healthy model (%s) scores %s: advisory, not counted' % (healthy[0][0]['source'], service)
-                  if len(healthy) == 1 else 'healthy models split on %s (%d ANOMALOUS, %d NOT_ANOMALOUS): advisory, '
-                  'not counted' % (service, anom, normal))
+        reason = '%d healthy model(s) (%s) score %s: shadow, recorded only, not counted' % (
+            len(healthy), ', '.join(sorted(r['source'] for r, _, _ in healthy)), service)
     elif abstaining:
         status = 'NO_MODEL_EVIDENCE'
         reason = 'every model abstained (%d M1/M3/M4 records)' % len(abstaining)
@@ -104,14 +118,18 @@ def model_assessment(scores, ev, service):
     if service is None and status == 'NO_MODEL_EVIDENCE':
         reason += '; the leading hypothesis names no world service'
     return {'status': status, 'reason': reason, 'rows': rows, 'healthy': healthy, 'abstaining': len(abstaining),
-            'agreeing': agree if healthy else 0, 'anomalous_share': (anom / float(len(healthy))) if healthy else None}
+            'counted': len(counted), 'anomalous_share': (anom / float(len(counted))) if counted else None,
+            'authority': {'file_sha256': auth.file_sha256,
+                          'streams': [{'stream': a, 'model_version': v, 'level': lv} for a, v, lv in
+                                      sorted({(r['source'], r['model_version'], r['level']) for r in rows})]}}
 
 
 def fused_confidence(p, ma):
     """The fused confidence of a decision with leading posterior p (CONFIDENCE_RULE)."""
     evidence = {'source': 'EVIDENCE', 'score_sha256': None, 'verdict': None, 'counted': True,
-                'reason': 'posterior of the leading hypothesis from Brain-safe telemetry'}
-    if ma['status'] in ('CORROBORATES', 'CONTRADICTS'):
+                'reason': 'posterior of the leading hypothesis from Brain-safe telemetry', 'level': None,
+                'model_version': None}
+    if ma['counted']:
         m = ma['anomalous_share']
         value = EVIDENCE_WEIGHT * p + MODEL_WEIGHT * m
         return {'rule': CONFIDENCE_RULE, 'value': r6(value), 'basis': 'EVIDENCE_AND_MODELS', 'evidence_part': r6(p),
@@ -124,8 +142,28 @@ def fused_confidence(p, ma):
 
 def model_gate(ma):
     result = {'CORROBORATES': 'PASS', 'CONTRADICTS': 'FAIL', 'ADVISORY': 'ADVISORY'}.get(ma['status'], 'NOT_APPLICABLE')
-    ids = sorted({e for _, _, e in ma['healthy'] if e})
+    ids = sorted({e for r, _, e in ma['healthy'] if e and r['counted']} or {e for _, _, e in ma['healthy'] if e})
     return {'gate': 'MODEL_HEALTH', 'result': result, 'reason': ma['reason'], 'evidence_ids': ids}
+
+
+def action_basis(grade, action, ma):
+    """The basis of an automatic action (ACTION_BASIS_RULE): NO_BASIS for no action or an escalation, RULE_EVIDENCE for
+    grade STRONG or MODERATE, MODEL_AUTHORITY for a LOW action at grade WEAK on counted ACT_LOW streams scoring the subject
+    ANOMALOUS while the counted models corroborate; None when the action has no basis (a model never justifies HIGH)."""
+    if action is None or action['kind'] == 'escalate':
+        return dict(NO_BASIS)
+    if grade in ('STRONG', 'MODERATE'):
+        return {'basis': 'RULE_EVIDENCE', 'stream_ids': [],
+                'reason': 'evidence grade %s from Brain-safe telemetry (rule evidence)' % grade}
+    if action['kind'] in contracts.HIGH_FLOOR_ACTIONS or grade != 'WEAK' or ma['status'] != 'CORROBORATES':
+        return None
+    act = sorted({r['source'] for r, _, _ in ma['healthy'] if r['counted'] and r['level'] == 'ACT_LOW'
+                  and r['verdict'] == 'ANOMALOUS'})
+    if not act:
+        return None
+    return {'basis': 'MODEL_AUTHORITY', 'stream_ids': act,
+            'reason': '%s at ACT_LOW score%s %s ANOMALOUS (evidence grade WEAK): a LOW action on earned model authority, '
+                      'within every policy limit' % (', '.join(act), '' if len(act) > 1 else 's', action['target'])}
 
 
 # ---------------------------------------------------------------------------------------------- telemetry health
@@ -262,7 +300,7 @@ def top_signals(lead_why, ma, n=TOP_SIGNALS):
         if eid is None:
             continue
         out.append({'label': '%s scores %s %s (%s)' % (row['source'], s['binding']['subject']['id'], row['verdict'],
-                                                       'counted' if row['counted'] else 'advisory'),
+                                                       '%s, counted' % row['level'] if row['counted'] else 'shadow'),
                     'source': 'MODEL', 'weight': row['weight'], 'evidence_ids': [eid], 'stream_id': row['source'],
                     'features': contracts.top_contributions(s, TOP_FEATURES)})
     return out
@@ -282,19 +320,21 @@ def expected_effect(action, leader, signals):
                 ', '.join(sig) if sig else 'the incident symptoms')}
 
 
-def bundle(view, t, onset, conf, ma, gates, risk, top, effect):
+def bundle(view, t, onset, conf, ma, gates, risk, top, effect, basis):
     return {'evidence_window': {'from': iso(view.t0), 'onset': iso(onset) if onset is not None else None, 'to': iso(t)},
             'top_signals': top, 'confidence': conf,
             'model_health': {'status': ma['status'], 'healthy': len(ma['healthy']), 'abstaining': ma['abstaining'],
-                             'agreeing': ma['agreeing'], 'reason': ma['reason']},
+                             'counted': ma['counted'], 'reason': ma['reason']},
+            'authority': ma['authority'], 'action_basis': basis,
             'gates': gates, 'deploy_risk': risk, 'expected_effect': effect,
             'evaluation_window': {'from': iso(t), 'to': iso(t + HORIZON_S), 'rule': EVALUATION_RULE}}
 
 
-def no_incident_bundle(view, t, value, scores, ev):
+def no_incident_bundle(view, t, value, scores, ev, auth):
     """The bundle of a decision with no incident: evidence-only confidence, no gate applies, no deploy risk."""
-    ma = model_assessment(scores, ev, None)
+    ma = model_assessment(scores, ev, None, auth)
     ma['reason'] = 'no incident: no leading service for a model to corroborate'
     risk = deploy_risk(view, t, None, None, ev)
     gates = [model_gate(ma), telemetry_gate(view, t, None, (), ev), rollout_gate(None, risk)]
-    return bundle(view, t, None, fused_confidence(value, ma), ma, gates, risk, [], expected_effect(None, None, ()))
+    return bundle(view, t, None, fused_confidence(value, ma), ma, gates, risk, [], expected_effect(None, None, ()),
+                  dict(NO_BASIS))

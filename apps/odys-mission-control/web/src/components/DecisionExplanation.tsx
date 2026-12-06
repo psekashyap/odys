@@ -1,5 +1,8 @@
 // The explanation bundle of one sealed odys.decision.v2 (explanation.bundle),
 // exactly as Mission Control serves it: the fused confidence and its parts,
+// the earned authority level of every model stream (SHADOW, ADVISE,
+// ACT_LOW) and the authority file the decision read, the action basis (rule
+// evidence or earned model authority; never a model for a HIGH action),
 // the gates (model health, telemetry health, rollout), deploy risk from
 // Brain-visible rollout fields only, the top signals with model
 // contributions, the expected effect and the evaluation window. Nothing
@@ -8,9 +11,17 @@
 import type { Schemas } from '../api/client'
 
 type Explanation = Schemas['ODYSDecisionExplanation']
+type Basis = Schemas['ODYSExplanationBundle']['action_basis']
 
 const num = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(3))
 const RESULT_CLASS: Record<string, string> = { PASS: 'ok', FAIL: 'bad', ADVISORY: 'warn', NOT_APPLICABLE: 'dim' }
+const LEVEL_CLASS: Record<string, string> = { ACT_LOW: 'ok', ADVISE: '', SHADOW: 'dim' }
+const basisText = (a: Basis) =>
+  a.basis === 'RULE_EVIDENCE'
+    ? 'rule evidence'
+    : a.basis === 'MODEL_AUTHORITY'
+      ? `earned model authority (${a.stream_ids.join(', ')})`
+      : 'no action'
 
 export function DecisionExplanation({ explanation, route }: { explanation: Explanation | undefined; route: string }) {
   const b = explanation?.bundle
@@ -43,7 +54,7 @@ export function DecisionExplanation({ explanation, route }: { explanation: Expla
         <span className="dim">{c.rule}</span>
         <span>Models</span>
         <span data-src={src('model_health')}>
-          {b.model_health.status} · {b.model_health.healthy} healthy, {b.model_health.abstaining} abstaining, {b.model_health.agreeing} agreeing
+          {b.model_health.status} · {b.model_health.healthy} healthy, {b.model_health.abstaining} abstaining, {b.model_health.counted} counted
         </span>
         <span>Evidence window</span>
         <span className="mono">
@@ -56,6 +67,7 @@ export function DecisionExplanation({ explanation, route }: { explanation: Expla
         <thead>
           <tr>
             <th>Source</th>
+            <th>Authority</th>
             <th>Verdict</th>
             <th>Counted · weight</th>
             <th>Reason</th>
@@ -63,8 +75,11 @@ export function DecisionExplanation({ explanation, route }: { explanation: Expla
         </thead>
         <tbody>
           {c.contributions.map((x, i) => (
-            <tr key={`${x.source}-${i}`} data-counted={String(x.counted)}>
+            <tr key={`${x.source}-${i}`} data-counted={String(x.counted)} data-level={x.level ?? ''}>
               <td>{x.source}</td>
+              <td className={LEVEL_CLASS[x.level ?? ''] ?? ''} data-src={src(`confidence/contributions/${i}/level`)}>
+                {x.level ? `${x.level} · ${x.model_version}` : '—'}
+              </td>
               <td>{x.verdict ?? '—'}</td>
               <td className="mono" data-src={src(`confidence/contributions/${i}/weight`)}>
                 {x.counted ? 'counted' : 'not counted'} · {num(x.weight)}
@@ -74,6 +89,27 @@ export function DecisionExplanation({ explanation, route }: { explanation: Expla
           ))}
         </tbody>
       </table>
+
+      <h5>Model authority</h5>
+      <div data-testid="decision-explanation-authority">
+        <ul className="decision-authority">
+          {b.authority.streams.map((a, i) => (
+            <li key={a.stream} data-stream={a.stream} data-level={a.level}>
+              <b className={LEVEL_CLASS[a.level] ?? ''} data-src={src(`authority/streams/${i}/level`)}>
+                {a.stream}
+              </b>{' '}
+              <span className="mono">{a.model_version}</span> {a.level}
+            </li>
+          ))}
+        </ul>
+        <p className="note dim">
+          Authority file <code data-src={src('authority/file_sha256')}>{b.authority.file_sha256}</code>, read once at campaign
+          start; a stream version it does not name is SHADOW.
+        </p>
+      </div>
+      <p className="note" data-testid="decision-explanation-basis" data-basis={b.action_basis.basis}>
+        <b data-src={src('action_basis/basis')}>Action basis: {basisText(b.action_basis)}</b> · {b.action_basis.reason}
+      </p>
 
       <h5>Gates</h5>
       <ul className="decision-gates" data-testid="decision-explanation-gates">

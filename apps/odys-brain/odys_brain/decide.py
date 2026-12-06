@@ -7,7 +7,7 @@ Every timestamp is derived from the view and the cutoff (deterministic); wall ti
 import re
 import time
 
-from . import NAME, VERSION, candidate, explain
+from . import NAME, VERSION, authority as authority_mod, candidate, explain
 from .common import Refused, contracts, iso, sha256_obj
 from .hypotheses import call_edges, generate
 from .investigate import DEFAULT_BUDGET, Evidence, investigate
@@ -21,7 +21,8 @@ POLICY = {'policy_id': 'odys-brain.local-precheck.v1',
           'checks': ['mode is OBSERVE or SHADOW', 'action kind is in the connector vocabulary',
                      'a non-escalate action targets one world application workload (deployment/svc-NNN)',
                      'blast radius <= 1 service and <= 5 pods', 'a non-escalate action is reversible',
-                     'evidence grade is STRONG or MODERATE for a non-escalate action, at least WEAK for escalate',
+                     'evidence grade is STRONG or MODERATE for a non-escalate action (rule evidence), or WEAK for a '
+                     'LOW action on earned model authority (healthy ACT_LOW streams); at least WEAK for escalate',
                      'symptoms are still active at the cutoff',
                      'a non-escalate action needs the telemetry-health and model-health gates not FAILED'],
           'max_services': 1, 'max_pods': 5}
@@ -139,8 +140,9 @@ def candidate_actions(view, t, leader):
     return out, assumed
 
 
-def precheck(action, mode, grade, active, gates=()):
-    """(result, reasons) of the local pre-check for one action; gates: the decision's gate records (explain)."""
+def precheck(action, mode, grade, active, gates=(), basis=None):
+    """(result, reasons) of the local pre-check for one action; gates: the decision's gate records (explain); basis: the
+    action's basis (explain.action_basis): MODEL_AUTHORITY admits a WEAK grade for a LOW action, never for a HIGH one."""
     bad = []
     esc = action['kind'] == 'escalate'
     if mode not in MODES:
@@ -155,8 +157,10 @@ def precheck(action, mode, grade, active, gates=()):
             bad.append('blast radius %d services / %d pods exceeds 1 / %d' % (br['services'], br['pods'], POLICY['max_pods']))
         if not action['reversible']:
             bad.append('the action is not reversible')
-        if grade not in ('STRONG', 'MODERATE'):
-            bad.append('evidence grade %s is too weak for a remediation' % grade)
+        on_models = basis == 'MODEL_AUTHORITY' and grade == 'WEAK' and action['kind'] not in contracts.HIGH_FLOOR_ACTIONS
+        if grade not in ('STRONG', 'MODERATE') and not on_models:
+            bad.append('evidence grade %s is too weak for a remediation%s' % (
+                grade, ' (a model never justifies a HIGH action)' if basis == 'MODEL_AUTHORITY' else ''))
         for g in gates:
             if g['gate'] in ('TELEMETRY_HEALTH', 'MODEL_HEALTH') and g['result'] == 'FAIL':
                 bad.append('the %s gate failed: %s' % (g['gate'].lower().replace('_', '-'), g['reason']))
@@ -260,8 +264,11 @@ def admit_scores(records, view, episode_ref, data_state, t):
 
 
 def decide(view, prov, at=None, scores=(), mode='OBSERVE', data_state='REPLAY', episode_ref=None, budget=None,
-           source_git_sha='0' * 40, clock=time.monotonic, seq=None):
+           source_git_sha='0' * 40, clock=time.monotonic, seq=None, authority=None):
     """(decision, trace, sidecar) for one view at cutoff `at` (default: the end of the view). Both records validate.
+
+    authority: the campaign's earned model authority (authority.Authority, read once per campaign); None = the committed
+    default. The decision records its file sha256 and the level used per stream.
 
     scores: every score record offered (any validity); they enter only through contracts.select_scores at the cutoff.
     seq: None for a stand-alone decision, else the sequence position {incident_id, opened_at, index, previous
@@ -271,6 +278,7 @@ def decide(view, prov, at=None, scores=(), mode='OBSERVE', data_state='REPLAY', 
     if data_state not in DATA_STATES:
         raise Refused('data_state must be one of %s' % (DATA_STATES,))
     wall0 = time.time()
+    auth = authority if authority is not None else authority_mod.default()
     t = parse_cutoff(view, at)
     budget = dict(DEFAULT_BUDGET, **(budget or {}))
     episode_ref = episode_ref or prov.get('episode_id') or 'brainview-%s' % view.sha[:16]
@@ -303,14 +311,15 @@ def decide(view, prov, at=None, scores=(), mode='OBSERVE', data_state='REPLAY', 
             det = dict(det, opened_at=pinned)
         ids['incident_id'] = seq['incident_id']
     if det['detected']:
-        body = _incident(view, det, t, ev, admitted, rejected, mode, budget, clock,
+        body = _incident(view, det, t, ev, admitted, rejected, mode, budget, clock, auth,
                          gate={'offered': len(offered), 'refusal_counts': refusal_counts},
                          resolution=seq and seq.get('resolution'), redate=redate,
                          anchor=seq and seq.get('anchor'),
                          reassess=bool(seq) and seq['index'] > 0 and not seq.get('final'))   # B2: never first or final
     else:
         body = _no_incident(view, det, t, ev, mode)
-        body['explanation']['bundle'] = explain.no_incident_bundle(view, t, body['confidence']['value'], admitted, ev)
+        body['explanation']['bundle'] = explain.no_incident_bundle(view, t, body['confidence']['value'], admitted, ev,
+                                                                   auth)
     for a in body['actions']:
         a['idempotency_key'] = contracts.action_key(ids['incident_id'], a['kind'], a['target'])
     trace = contracts.seal({'schema': 'odys.investigation.trace.v1', 'trace_id': ids['trace_id'],
@@ -431,7 +440,7 @@ def _redate_evidence(view, det, t, ev, redate, anchor):
     return ev.add('METRIC' if ptr.startswith('/metrics') else 'K8S_STATUS', ptr, text), text
 
 
-def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, resolution=None, gate=None, redate=None,
+def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, auth, resolution=None, gate=None, redate=None,
               anchor=None, reassess=False):
     trigger = _trigger_evidence(view, det, ev)
     redate_claim = None
@@ -487,7 +496,7 @@ def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, resolutio
                'crash/kill event in the last 60 s); the sequence stop rule has not fired'
     plan, pods_assumed = candidate_actions(view, t, lead)
     svc, wl = explain.owner_service(lead), explain.owner_workload(lead)
-    ma = explain.model_assessment(scores, ev, svc)
+    ma = explain.model_assessment(scores, ev, svc, auth)
     conf = explain.fused_confidence(p, ma)
     unobserved = [x for x in ('kubernetes', 'logs', 'traces') if not view.stream_covered(x, t)] if candidate.ON else []
     risk = explain.deploy_risk(view, t, det['onset'], wl, ev, unobserved='kubernetes' in unobserved)
@@ -498,6 +507,10 @@ def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, resolutio
     gates = [explain.model_gate(ma), explain.telemetry_gate(view, t, svc, list(trigger) + list(sup.get(lid, [])), ev),
              rgate]
     sel_plan = next((a for a, intent, _ in plan if intent == 'SELECT'), None)
+    # earned model authority: a WEAK lead may still act on a LOW action when healthy ACT_LOW streams corroborate it
+    weak_basis = explain.action_basis(grade, sel_plan, ma) if grade == 'WEAK' and lead['mechanism'] != 'UNKNOWN' \
+        and inv['termination'] != 'INSUFFICIENT_EVIDENCE' else None
+    on_models = (weak_basis or {}).get('basis') == 'MODEL_AUTHORITY'
     hold = remediation_hold(view, det, t, lead, sel_plan) if candidate.ON and reassess and active else None   # B2
     actions = []
     outcome = {'kind': None, 'selected_action_id': None, 'refusal_reason': None}
@@ -508,7 +521,8 @@ def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, resolutio
         for a, _, why in plan:
             actions.append(dict(a, status='REJECTED', rejection_reason='symptoms resolved by the cutoff; no action '
                                 'needed (would have been: %s)' % why))
-    elif lead['mechanism'] == 'UNKNOWN' or grade in ('WEAK', 'INSUFFICIENT') or inv['termination'] == 'INSUFFICIENT_EVIDENCE':
+    elif not on_models and (lead['mechanism'] == 'UNKNOWN' or grade in ('WEAK', 'INSUFFICIENT')
+                            or inv['termination'] == 'INSUFFICIENT_EVIDENCE'):
         reason = 'evidence grade %s (leading %s at %.3f, termination %s) is too weak to act; human review is ' \
                  'recommended' % (grade, lid, p, inv['termination'])
         if inv['wall_exceeded']:
@@ -530,7 +544,7 @@ def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, resolutio
                                 'in band (would have been: %s)' % why))
     else:
         sel = next(a for a, intent, _ in plan if intent == 'SELECT')
-        result, reasons = precheck(sel, mode, grade, active, gates)
+        result, reasons = precheck(sel, mode, grade, active, gates, basis='MODEL_AUTHORITY' if on_models else None)
         policy.update(result=result, reasons=reasons)
         for a, intent, why in plan:
             if a is sel:
@@ -557,9 +571,12 @@ def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, resolutio
     kinds = HOLD_KINDS.get(lead['mechanism'])
     addressed = sorted((x for x in det['signals'].values() if x.confirmed and x.service == svc
                         and (kinds is None or x.kind in kinds)), key=lambda y: y.key)
+    basis = explain.action_basis(grade, sel_act, ma)
+    if basis is None:
+        raise RuntimeError('internal error: SELECTED %s has no action basis' % sel_act['kind'])
     expl['bundle'] = explain.bundle(view, t, det['onset'], conf, ma, gates, risk,
                                     explain.top_signals(inv['why'].get(lid, []), ma),
-                                    explain.expected_effect(sel_act, lead, addressed))
+                                    explain.expected_effect(sel_act, lead, addressed), basis)
     return {'outcome_evidence': out_ev, 'outcome_note': note, 'rounds': inv['rounds'], 'termination': inv['termination'], 'ended_at': inv['ended_at'],
             'opened_at': det['opened_at'], 'trigger': trigger, 'hypotheses': hyp_out, 'actions': actions,
             'outcome': outcome, 'confidence': {'value': conf['value'], 'evidence_grade': grade}, 'policy': policy,
@@ -617,7 +634,7 @@ def _explain(view, det, lead, state, hyps, inv, trigger, ev, outcome, actions, g
                                                      ('; cited for own-subject hypotheses %s' % ', '.join(sorted(set(cited))))
                                                      if cited else '',
                                                      ('; confidence %s: %s' % (conf['basis'], conf['evidence_only_reason']
-                                                                               or 'agreeing healthy models counted'))
+                                                                               or 'models at ADVISE or ACT_LOW counted'))
                                                      if conf else ''), 'evidence_ids': mev})
     summary = '%s at %s leads (posterior %.3f, grade %s) after %d rounds / %d queries (%s); outcome %s%s. Mode %s: the ' \
               'Brain records a decision and executes nothing.' % (

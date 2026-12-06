@@ -1936,7 +1936,26 @@ export interface components {
                 status: "NO_MODEL_EVIDENCE" | "ADVISORY" | "CORROBORATES" | "CONTRADICTS";
                 healthy: number;
                 abstaining: number;
-                agreeing: number;
+                /** @description healthy models at ADVISE or ACT_LOW that count toward confidence */
+                counted: number;
+                reason: string;
+            };
+            /** @description The earned model authority the decision used, read once at campaign start (MODEL-AUTHORITY.json). */
+            authority: {
+                file_sha256: string;
+                streams: {
+                    /** @enum {string} */
+                    stream: "M1" | "M3" | "M4";
+                    model_version: string;
+                    /** @enum {string} */
+                    level: "SHADOW" | "ADVISE" | "ACT_LOW";
+                }[];
+            };
+            /** @description What the selected action rests on. A model never triggers a HIGH action. */
+            action_basis: {
+                /** @enum {string} */
+                basis: "RULE_EVIDENCE" | "MODEL_AUTHORITY" | "NONE";
+                stream_ids: string[];
                 reason: string;
             };
             gates: components["schemas"]["ODYSExplanationGate"][];
@@ -1982,6 +2001,9 @@ export interface components {
                 counted: boolean;
                 weight: number;
                 reason: string;
+                /** @enum {string|null} */
+                level: "SHADOW" | "ADVISE" | "ACT_LOW" | null;
+                model_version: string | null;
             }[];
         };
         ODYSExplanationGate: {

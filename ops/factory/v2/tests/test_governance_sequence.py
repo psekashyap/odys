@@ -424,7 +424,7 @@ class Integrity(Base):
             v = g.evaluate(EXAMPLE, TRACE)
         self.assertNotIn('disposition', v)
         self.assertEqual([r['rule'] for r in v['rules']], ['CONTRACT_VALID', 'POLICY_VALID', 'MODE_ALLOWED', 'DECISION_TTL',
-                                                          'ACTION_ALLOWED', 'TARGET_RESOLVABLE', 'ROLLOUT_EVIDENCE', 'ACTION_DEDUP',
+                                                          'ACTION_ALLOWED', 'TARGET_RESOLVABLE', 'ROLLOUT_EVIDENCE', 'ACTION_BASIS', 'ACTION_DEDUP',
                                                           'TOKEN_BUCKET_ACTION', 'TOKEN_BUCKET_GLOBAL', 'BLAST_RADIUS', 'COOLDOWN',
                                                           'COOLDOWN_GLOBAL', 'APPROVAL_REQUIRED'])
 
@@ -444,6 +444,59 @@ class Integrity(Base):
         for i in range(3):
             self.assertTrue(os.path.isfile(os.path.join(wr, 'example-episode', 'governance-seq', 'd%03d' % i, 'VERDICT.json')))
         self.assertTrue(os.path.isfile(os.path.join(wr, 'example-episode', 'governance-seq', 'd000', 'CONNECTOR.json')))
+
+
+
+class CampaignAuthority(Base):
+    """A MODEL_AUTHORITY basis over sequences counts only on the campaign record and pin handed by argument (pipeline run-seq),
+    never on ODYS_CAMPAIGN_RECORD in the shell, and never on a record/authority pair outside a local_env campaign."""
+
+    def setUp(self):
+        super().setUp()
+        self.rec, self.pin, self.sha = tg.make_campaign(os.path.join(self.d, 'camp'))
+        base = {k: v for k, v in tg.on_model_authority(tg.mk(kind='restart'), self.sha).items() if k != 'seal'}
+        # build_sequence (fit_bundle) sets evidence_part to the decision's value: keep 0.7 x part + 0.3 x 1.0 equal to it
+        base['confidence']['value'] = 1.0
+        base['explanation']['bundle']['confidence'].update(value=1.0, evidence_part=1.0)
+        self.seq = build_sequence([dict(dt=0, action=('restart', 'deployment/svc-001'), scores=base['inputs']['score_sha256s'])],
+                                  base=base)
+
+    def verdict(self, wr):
+        v = common.read_json(os.path.join(wr, 'example-episode', 'governance-seq', 'd000', 'VERDICT.json'))
+        return [r for r in v['rules'] if r['rule'] == 'ACTION_BASIS'][0]
+
+    def run_with(self, state, **kw):
+        wr = os.path.join(self.d, state + '-out')
+        items = [{'sequence': self.seq[0], 'decisions': self.seq[1], 'traces': self.seq[2]}]
+        gv.govern_sequences(os.path.join(self.d, state), items, None, wr, env={}, **kw)
+        return self.verdict(wr)
+
+    def test_the_campaigns_own_record_and_pin_count(self):
+        r = self.run_with('ok', campaign_record=self.rec, authority_file=self.pin)
+        self.assertEqual((r['result'], r['values']['basis']), ('PASS', 'MODEL_AUTHORITY'), r)
+
+    def test_a_record_and_authority_outside_a_campaign_never_count(self):
+        loose_rec, loose_pin = os.path.join(self.d, 'CAMPAIGN.json'), os.path.join(self.d, 'MODEL-AUTHORITY.campaign.json')
+        shutil.copy(self.rec, loose_rec)
+        shutil.copy(self.pin, loose_pin)
+        for i, kw in enumerate(({'campaign_record': loose_rec, 'authority_file': loose_pin},
+                                {'campaign_record': loose_rec, 'authority_file': self.pin},
+                                {'campaign_record': self.rec, 'authority_file': loose_pin},
+                                {'campaign_record': self.rec}, {})):
+            r = self.run_with('out-%d' % i, **kw)
+            self.assertEqual(r['result'], 'FAIL', kw)
+
+    def test_govern_sequences_cli_never_reads_the_shell(self):
+        sd = write_sequence_dir(os.path.join(self.d, 'run', 'example-episode', 'brain'), *self.seq)
+        wr = os.path.join(self.d, 'run')
+        env = dict({k: v for k, v in os.environ.items() if not k.startswith('ODYS_')}, ODYS_CAMPAIGN_RECORD=self.rec)
+        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(REPO, 'ops', 'factory', 'v2', 'governance.py'),
+                            'govern-sequences', '--state', os.path.join(self.d, 'cli-state'), '--sequence-dir', sd,
+                            '--write-root', wr], capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        r = self.verdict(wr)
+        self.assertEqual(r['result'], 'FAIL')
+        self.assertIn('no campaign record', r['detail'])
 
 
 if __name__ == '__main__':

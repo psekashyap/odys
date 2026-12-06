@@ -287,8 +287,28 @@ class FactoryTruth:
         if ds.get('brainview_sha256') != ent['brainview_sha256']:
             raise Refused('TRUTH_MISMATCH', 'dataset record brainview_sha256 differs from SCENARIOS.json')
         files = [{'path': p, 'sha256': hashlib.sha256(b).hexdigest()} for p, b in [(lc[0], lc_raw), (dpath, ds_raw)] + list(zip(jpaths, jraw))]
+        world, wfile = world_identity(run)
+        files += [wfile] if wfile else []
         t = truth_from_records(ep, journal, ds.get('truth_seal'), ent['scenario'], files, ds['brainview_sha256'])
-        return dict(t, **sealed_views(t['brainview_sha256'], ds, dpath, files[1]['sha256']))
+        return dict(t, world_bundle_sha256=world, **sealed_views(t['brainview_sha256'], ds, dpath, files[1]['sha256']))
+
+
+def world_identity(run):
+    """(world_bundle_sha256, file entry) of the episode's world from its one world artifact <run>/world-artifacts/worlds/*.json
+    (the group key of the Day 9 world-group split); (None, None) when there is none, several, or no valid digest: a world is
+    never guessed. Earned model authority (model_authority.py) counts an episode as unseen only by this identity."""
+    paths = sorted(glob.glob(os.path.join(run, 'world-artifacts', 'worlds', '*.json')))
+    if len(paths) != 1:
+        return None, None
+    with open(paths[0], 'rb') as f:
+        raw = f.read()
+    try:
+        w = json.loads(raw).get('WorldBundleSHA256')
+    except (ValueError, AttributeError):
+        return None, None
+    if not (isinstance(w, str) and _is_sha(w)):
+        return None, None
+    return w, {'path': paths[0], 'sha256': hashlib.sha256(raw).hexdigest()}
 
 
 def sealed_views(brainview_sha256, ds, path, sha256):
@@ -1250,7 +1270,12 @@ def score_recovery(truth):
 
 def score_streams(scores, features, truth):
     """Per-stream window scoring of odys.model.score.v1 records against the fault windows. NOT_SCOREABLE = abstention; NO_THRESHOLD
-    scores are reported, never put in the confusion counts; a score whose feature record (by content sha256) is absent is UNJOINED."""
+    scores are reported, never put in the confusion counts; a score whose feature record (by content sha256) is absent is UNJOINED.
+
+    For earned model authority (model_authority.py) each stream also reports: model_versions (the frozen_candidate_id values of
+    its valid records), fault_detection_delay_s (end of the first FAULT_ACTIVE window scored ANOMALOUS - onset; None when no
+    such window), and pre_fault: the distinct PRE_FAULT window ends (instants; one is ANOMALOUS when any subject is),
+    false_incidents (maximal runs of consecutive ANOMALOUS instants) and span_s (first window start to last window end)."""
     on = bo.ts(truth['onset_at'])
     rm = bo.ts(truth['removed_at']) if truth['removed_at'] else float('inf')
     fby = {f['seal']['content_sha256']: f for f in features if not oc.problems(f)}
@@ -1259,11 +1284,12 @@ def score_streams(scores, features, truth):
         sid = s.get('stream', {}).get('stream_id', 'INVALID')
         st = out.setdefault(sid, {'records': 0, 'invalid': 0, 'abstentions': {}, 'unjoined': 0, 'no_threshold': 0,
                                   'confusion': {'TP': 0, 'FP': 0, 'TN': 0, 'FN': 0}, 'post_fault': {'ANOMALOUS': 0, 'NOT_ANOMALOUS': 0},
-                                  'scores_by_window_label': {}})
+                                  'scores_by_window_label': {}, 'model_versions': set(), '_pre': {}, '_first_tp': None})
         st['records'] += 1
         if oc.problems(s):
             st['invalid'] += 1
             continue
+        st['model_versions'].add(s['stream'].get('frozen_candidate_id'))
         if s['status'] == 'NOT_SCOREABLE':
             r = s['not_scoreable']['reason']
             st['abstentions'][r] = st['abstentions'].get(r, 0) + 1
@@ -1282,7 +1308,20 @@ def score_streams(scores, features, truth):
         else:
             pos, anom = label == 'FAULT_ACTIVE', s['verdict'] == 'ANOMALOUS'
             st['confusion'][('T' if pos == anom else 'F') + ('P' if anom else 'N')] += 1
+            if pos and anom:
+                st['_first_tp'] = b if st['_first_tp'] is None else min(st['_first_tp'], b)
+            elif not pos:
+                pa, pb, pany = st['_pre'].get(b, (a, b, False))
+                st['_pre'][b] = (min(pa, a), b, pany or anom)
     for st in out.values():
+        by_end = st.pop('_pre')
+        pre = [by_end[k] for k in sorted(by_end)]
+        runs = sum(1 for i, x in enumerate(pre) if x[2] and (i == 0 or not pre[i - 1][2]))
+        st['pre_fault'] = {'instants': len(pre), 'anomalous_instants': sum(1 for x in pre if x[2]), 'false_incidents': runs,
+                           'span_s': round(max(x[1] for x in pre) - min(x[0] for x in pre), 3) if pre else 0.0}
+        tp = st.pop('_first_tp')
+        st['fault_detection_delay_s'] = round(max(0.0, tp - on), 3) if tp is not None else None
+        st['model_versions'] = sorted(v for v in st['model_versions'] if isinstance(v, str))
         c = st['confusion']
         st['abstained'] = sum(st['abstentions'].values())
         st['precision'] = round(c['TP'] / (c['TP'] + c['FP']), 6) if c['TP'] + c['FP'] else None
@@ -1613,6 +1652,7 @@ def _evaluate(work, seq, decs, trs, view_path, truth_loader, governance_dir, gov
            'intake': {'content_sha256': it['content_sha256'], 'sealed_at': it['sealed_at']},
            'truth_access': access, 'sealed_before_truth': sealed_before_truth,
            'truth': {'truth_seal': truth['truth_seal'], 'episode_json_sha256': truth['episode_json_sha256'], 'files': truth['files'],
+                     'world_bundle_sha256': truth.get('world_bundle_sha256'),
                      'execution_validity': truth['execution_validity'], 'fault_manifestation': truth['fault_manifestation'],
                      'onset_at': truth['onset_at'], 'removed_at': truth['removed_at'], 'recovery_verified_at': rv_at,
                      'recovery_verified_source': rv_src,
@@ -1780,6 +1820,7 @@ def scorecard(res, episode_dir=None, governance_ledger=None):
         fc = traj['first_correct'] or {}
         out.update(
             families=sorted({s['family'] for s in tr['steps']}), data_state=ev.get('data_state'),
+            world_bundle_sha256=tr.get('world_bundle_sha256'),
             truth_seal=tr['truth_seal'], decisions=len(rows),
             decision_verdicts=ev['counts']['decision_verdicts'],
             detection={'verdict': det['verdict'], 'detected': det.get('detected'), 'delay_s': det.get('delay_s'),

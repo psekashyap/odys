@@ -64,6 +64,8 @@ def fit_bundle(d):
     c.update(value=d['confidence']['value'], evidence_part=d['confidence']['value'])
     act = gv.selected_action(d)
     b['expected_effect'].update(action_id=act['action_id'] if act else None, kind=act['kind'] if act else None)
+    if not act or act['kind'] == 'escalate':     # earned model authority: no basis without a selected non-escalate action
+        b['action_basis'] = {'basis': 'NONE', 'stream_ids': [], 'reason': 'no non-escalate action is selected'}
     if act and act['kind'] == 'rollback':
         b['deploy_risk']['workload'] = gv.target_service(act['target'])
     cut = d.get('data_cutoff')
@@ -330,6 +332,196 @@ class RolloutEvidence(Base):
         r = next(x for x in v['rules'] if x['rule'] == 'ROLLOUT_EVIDENCE')
         self.assertEqual(r['result'], 'NOT_APPLICABLE')
         self.assertEqual(v['result'], 'ALLOWED')
+
+
+CAMPAIGN_ID = 'campaign-20270101T000000Z'
+# a hand-written ACT_LOW levels file: what a campaign pin holds in these tests (governance reads only its bytes' sha256)
+ACT_LOW_DOC = {'schema': oc.AUTHORITY_SCHEMA, 'statement': 'hand-written test authority',
+               'streams': [{'stream': 'M1', 'model_version': 'M1-EXAMPLE', 'level': 'ACT_LOW'}]}
+
+
+def make_campaign(root, status='PINNED', cid=CAMPAIGN_ID, pin_doc=ACT_LOW_DOC, record=None, **authority):
+    """A local_env campaign as `odys run` leaves it: <root>/store/campaigns/<cid>/CAMPAIGN.json (schema odys.local.v1.campaign)
+    whose authority names the campaign's own pin <root>/ps/<cid>/MODEL-AUTHORITY.campaign.json (0444). Returns
+    (record path, pin path, pin sha256). record: fields that replace the record's own."""
+    psr = os.path.join(root, 'ps')
+    pin = os.path.join(psr, cid, 'MODEL-AUTHORITY.campaign.json')
+    os.makedirs(os.path.dirname(pin), exist_ok=True)
+    raw = (json.dumps(pin_doc, indent=1, sort_keys=True) + '\n').encode()
+    with open(pin, 'wb') as fh:
+        fh.write(raw)
+    os.chmod(pin, 0o444)
+    sha = hashlib.sha256(raw).hexdigest()
+    au = {'status': 'PINNED', 'pin': pin, 'file_sha256': sha, 'reused': False, 'source': 'EVALUATOR'} if status == 'PINNED' \
+        else None if status is None else {'status': status, 'pin': None, 'reason': 'test'}
+    if au is not None:
+        au.update(authority)
+    rec = os.path.join(root, 'store', 'campaigns', cid, 'CAMPAIGN.json')
+    os.makedirs(os.path.dirname(rec), exist_ok=True)
+    tc.wj(rec, dict({'schema': 'odys.local.v1.campaign', 'campaign_id': cid, 'post_seal_root': psr,
+                     'post_seal_dir': os.path.join(psr, cid), 'authority': au}, **(record or {})))
+    return rec, pin, sha
+
+
+def on_model_authority(d, authority_sha256=None):
+    """mk()'s restart, re-sealed as resting on earned model authority: WEAK rule evidence, one healthy ACT_LOW model (M1).
+    authority_sha256: the authority file the decision names (default: the example's)."""
+    d = {k: v for k, v in copy.deepcopy(d).items() if k != 'seal'}
+    b = d['explanation']['bundle']
+    c = b['confidence']
+    c.update(basis='EVIDENCE_AND_MODELS', model_part=1.0, model_weight=0.3, evidence_only_reason=None, evidence_part=0.42,
+             value=0.594, contributions=[dict(c['contributions'][0], weight=0.7),
+                                         {'source': 'M1', 'score_sha256': d['inputs']['score_sha256s'][0], 'verdict': 'ANOMALOUS',
+                                          'counted': True, 'weight': 0.3, 'reason': 'healthy', 'level': 'ACT_LOW',
+                                          'model_version': 'M1-EXAMPLE'}])
+    d['confidence'].update(value=0.594, evidence_grade='WEAK')
+    b['model_health'].update(status='CORROBORATES', healthy=1, abstaining=0, counted=1)
+    b['authority']['streams'] = [{'stream': 'M1', 'model_version': 'M1-EXAMPLE', 'level': 'ACT_LOW'}]
+    if authority_sha256:
+        b['authority']['file_sha256'] = authority_sha256
+    b['action_basis'] = {'basis': 'MODEL_AUTHORITY', 'stream_ids': ['M1'], 'reason': 'M1 at ACT_LOW scores svc-001 ANOMALOUS'}
+    return oc.seal(d)
+
+
+class ActionBasis(Base):
+    """ACTION_BASIS: an automatic action rests on rule evidence, or, for a LOW action only, on earned model authority."""
+
+    def basis_rule(self, v):
+        return next(x for x in v['rules'] if x['rule'] == 'ACTION_BASIS')
+
+    def test_rule_evidence_passes(self):
+        v = self.gov().evaluate(mk(kind='restart'))
+        r = self.basis_rule(v)
+        self.assertEqual((r['result'], r['values']['basis']), ('PASS', 'RULE_EVIDENCE'))
+        self.assertEqual(v['result'], 'ALLOWED')
+
+    def campaign(self, status='PINNED', **kw):
+        return make_campaign(tempfile.mkdtemp(dir=self.d), status, **kw)
+
+    def basis(self, d, **kw):
+        return self.basis_rule(self.gov(state='s-%d' % len(self.govs), **kw).evaluate(d))
+
+    def test_an_act_low_model_may_trigger_a_low_action_alone(self):
+        rec, pin, sha = self.campaign()
+        d = on_model_authority(mk(kind='restart'), sha)
+        self.assertEqual(oc.problems(d), [])
+        v = self.gov(campaign_record=rec, authority_file=pin).evaluate(d)
+        r = self.basis_rule(v)
+        self.assertEqual((r['result'], r['values']['basis'], r['values']['tier']), ('PASS', 'MODEL_AUTHORITY', 'LOW'))
+        self.assertEqual(r['values']['campaign_authority_sha256'], sha)
+        self.assertEqual(v['result'], 'ALLOWED')
+
+    def test_model_authority_needs_the_campaigns_pinned_file(self):
+        """No override flag: a MODEL_AUTHORITY basis counts only when the decision's authority file is the campaign's pin
+        (CAMPAIGN.json authority.file_sha256). A Brain run on any other --authority file still decides, governance refuses it."""
+        d = on_model_authority(mk(kind='restart'))
+        rec, pin, _ = self.campaign()
+        shadow, _, _ = self.campaign('SHADOW')
+        default, _, _ = self.campaign('COMMITTED_DEFAULT')
+        none, _, _ = self.campaign(None)
+        cases = (({}, 'no campaign record'),
+                 ({'campaign_record': rec, 'authority_file': pin}, 'not the campaign'),
+                 ({'campaign_record': shadow}, 'SHADOW'),
+                 ({'campaign_record': default}, 'not the campaign'),
+                 ({'campaign_record': none}, 'no authority record'))
+        for kw, why in cases:
+            r = self.basis(d, **kw)
+            self.assertEqual(r['result'], 'FAIL', why)
+            self.assertIn(why, r['detail'], why)
+        with open(rec, 'w') as fh:
+            fh.write('{')
+        self.assertIn('unreadable', self.basis(d, campaign_record=rec, authority_file=pin)['detail'])
+
+    def test_the_record_must_be_a_campaigns_own_record_naming_its_own_read_only_pin(self):
+        """run-seq --campaign-record counts only as the CAMPAIGN.json of a local_env campaign directory whose PINNED authority is
+        the bytes of that campaign's own pin <post-seal root>/<campaign>/MODEL-AUTHORITY.campaign.json (regular, read-only, no
+        symlink), and only when the Brain's --authority was that very file. Anything else: MODEL_AUTHORITY refused."""
+        root = tempfile.mkdtemp(dir=self.d)
+        rec, pin, sha = make_campaign(root)
+        d = on_model_authority(mk(kind='restart'), sha)
+        self.assertEqual(self.basis(d, campaign_record=rec, authority_file=pin)['result'], 'PASS')
+
+        def refused(why, **kw):
+            r = self.basis(d, **kw)
+            self.assertEqual(r['result'], 'FAIL', (why, r))
+            self.assertIn(why, r['detail'], why)
+        loose = os.path.join(self.d, 'CAMPAIGN.json')                 # the same bytes outside a campaign directory
+        shutil.copy(rec, loose)
+        refused('campaign directory', campaign_record=loose, authority_file=pin)
+        other = os.path.join(os.path.dirname(os.path.dirname(rec)), 'campaign-20270202T000000Z', 'CAMPAIGN.json')
+        os.makedirs(os.path.dirname(other))
+        shutil.copy(rec, other)                                       # another campaign's directory
+        refused('campaign directory', campaign_record=other, authority_file=pin)
+        linked = os.path.join(os.path.dirname(os.path.dirname(rec)), 'campaign-20270303T000000Z')
+        os.makedirs(linked)
+        os.symlink(rec, os.path.join(linked, 'CAMPAIGN.json'))
+        refused('unreadable', campaign_record=os.path.join(linked, 'CAMPAIGN.json'), authority_file=pin)
+        refused('--authority', campaign_record=rec)                   # the Brain read the default or ran SHADOW
+        copied = os.path.join(self.d, 'pin-copy.json')                # the same bytes, another file
+        shutil.copy(pin, copied)
+        refused('--authority', campaign_record=rec, authority_file=copied)
+        alias = os.path.join(self.d, 'pin-alias.json')
+        os.symlink(pin, alias)
+        refused('--authority', campaign_record=rec, authority_file=alias)
+        os.chmod(pin, 0o644)
+        refused('read-only', campaign_record=rec, authority_file=pin)
+        os.chmod(pin, 0o444)
+        # the record names other bytes, another pin path, or is not a local_env campaign record
+        for kw, why in (({'file_sha256': 'e' * 64}, 'sha256'), ({'pin': copied}, 'pin')):
+            r2, p2, _ = make_campaign(tempfile.mkdtemp(dir=self.d), **kw)
+            d2 = on_model_authority(mk(kind='restart'), kw.get('file_sha256', sha))
+            r = self.basis(d2, campaign_record=r2, authority_file=p2)
+            self.assertEqual(r['result'], 'FAIL', why)
+            self.assertIn(why, r['detail'], why)
+        for over, why in (({'schema': 'odys.something-else'}, 'schema'), ({'post_seal_root': 'relative/ps'}, 'post_seal_root'),
+                          ({'post_seal_dir': '/elsewhere'}, 'post_seal_dir')):
+            r2, p2, s2 = make_campaign(tempfile.mkdtemp(dir=self.d), record=over)
+            r = self.basis(on_model_authority(mk(kind='restart'), s2), campaign_record=r2, authority_file=p2)
+            self.assertEqual(r['result'], 'FAIL', why)
+            self.assertIn(why, r['detail'], why)
+        os.remove(pin)                                                # the pin replaced by a symlink to the same bytes
+        os.symlink(copied, pin)
+        refused('regular file', campaign_record=rec, authority_file=pin)
+        # rule evidence is unaffected by any of it
+        v = self.gov(state='rule', campaign_record=loose, authority_file=copied).evaluate(mk(kind='restart'))
+        self.assertEqual((self.basis_rule(v)['result'], v['result']), ('PASS', 'ALLOWED'))
+
+    def test_a_committed_default_campaign_accepts_the_default_file_only(self):
+        with open(gv.DEFAULT_AUTHORITY_PATH, 'rb') as fh:
+            default_sha = hashlib.sha256(fh.read()).hexdigest()
+        d = on_model_authority(mk(kind='restart'), default_sha)
+        root = tempfile.mkdtemp(dir=self.d)
+        rec, pin, _ = make_campaign(root, 'COMMITTED_DEFAULT')
+        self.assertEqual(self.basis(d, campaign_record=rec)['result'], 'PASS')
+        self.assertEqual(self.basis(d, campaign_record=rec, authority_file=pin)['result'], 'FAIL',
+                         'a COMMITTED_DEFAULT campaign\'s Brain reads the committed default, never a pin')
+        with open(os.path.join(root, 'ps', 'MODEL-AUTHORITY-CHANGES.jsonl'), 'w') as fh:
+            fh.write('')
+        r = self.basis(d, campaign_record=rec)
+        self.assertEqual(r['result'], 'FAIL', 'evaluator state exists: the committed default cannot be the campaign\'s')
+        self.assertIn('evaluator', r['detail'])
+
+    def test_rule_evidence_needs_no_campaign_record(self):
+        v = self.gov().evaluate(mk(kind='restart'))
+        self.assertEqual(self.basis_rule(v)['result'], 'PASS')
+
+    def test_models_never_trigger_a_high_action(self):
+        """A policy that makes restart HIGH: model authority no longer suffices (and the approval flow is not reached)."""
+        self.edit_policy(lambda doc: doc['actions']['restart'].update(tier='HIGH'))
+        rec, pin, sha = self.campaign()
+        d = on_model_authority(mk(kind='restart'), sha)
+        v = self.gov(campaign_record=rec, authority_file=pin).evaluate(d)
+        self.assertIn('never', self.refused(v, 'ACTION_BASIS')['detail'])
+        self.assertIsNone(v.get('approval_request'))
+
+    def test_no_bundle_means_no_basis(self):
+        d = {k: v for k, v in copy.deepcopy(mk(kind='restart')).items() if k != 'seal'}
+        d['explanation'].pop('bundle')
+        self.assertIn('no explanation.bundle', self.refused(self.gov().evaluate(oc.seal(d)), 'ACTION_BASIS')['detail'])
+
+    def test_an_escalation_needs_no_basis(self):
+        self.assertEqual(self.basis_rule(self.gov().evaluate(mk(kind='escalate', target='oncall', services=0, pods=0)))['result'],
+                         'NOT_APPLICABLE')
 
 
 class Modes(Base):
@@ -948,6 +1140,76 @@ class GovernedLive(LiveBase):
         finally:
             e.close()
         self.no_ops()
+
+
+
+class TheShellNeverNamesTheCampaign(LiveBase):
+    """ODYS_CAMPAIGN_RECORD in the caller's shell (or in an env handed to governance) never makes a MODEL_AUTHORITY basis
+    count: only pipeline run-seq hands governance a campaign record, by argument. Proven through every entry that governs
+    without one: Governor(env=None), `governance.py govern` (replay and the live lane) and `govern-sequences` (the latter in
+    test_governance_sequence.py; live_observer in apps/odys-demo/test_live_observer.py)."""
+
+    def setUp(self):
+        super().setUp()
+        self.rec, self.pin, self.sha = make_campaign(os.path.join(self.d, 'camp'))
+        self.shell = mock.patch.dict(os.environ, {'ODYS_CAMPAIGN_RECORD': self.rec})
+
+    def basis(self, v):
+        return next(x for x in v['rules'] if x['rule'] == 'ACTION_BASIS')
+
+    def test_the_record_itself_is_valid_when_handed_by_argument(self):
+        d = on_model_authority(mk(kind='restart'), self.sha)
+        v = self.gov(campaign_record=self.rec, authority_file=self.pin).evaluate(d)
+        self.assertEqual(self.basis(v)['result'], 'PASS')
+
+    def test_the_governor_never_reads_it_from_the_shell_or_an_env(self):
+        d = on_model_authority(mk(kind='restart'), self.sha)
+        cfg = dict(copy.deepcopy(gv.DEFAULT_CONFIG), policy_path=self.policy_path)
+        with self.shell:
+            g = gv.Governor(os.path.join(self.d, 'shell'), cfg, clock=self.clock)
+            self.govs.append(g)
+            v = g.evaluate(d)
+        self.assertIn('no campaign record', self.refused(v, 'ACTION_BASIS')['detail'])
+        v = self.gov(env={'ODYS_CAMPAIGN_RECORD': self.rec}, state='env').evaluate(d)
+        self.assertIn('no campaign record', self.refused(v, 'ACTION_BASIS')['detail'])
+
+    def cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with self.shell, contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch.object(eng, 'now', self.clock), mock.patch.object(gv, 'operator_binding', lambda s, c: self.binding()):
+            rc = gv.main(list(args))
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_govern_cli_refuses_model_authority(self):
+        d = on_model_authority(mk(kind='restart'), self.sha)
+        dp, cp = os.path.join(self.d, 'decision.json'), os.path.join(self.d, 'cfg.json')
+        tc.wj(dp, d)
+        tc.wj(cp, dict(copy.deepcopy(gv.DEFAULT_CONFIG), policy_path=self.policy_path))
+        rc, out, err = self.cli('govern', '--state', os.path.join(self.d, 'cli'), '--decision', dp, '--config', cp)
+        self.assertEqual(rc, 4, err)
+        refusals = dict((r, why) for r, why in json.loads(out)['refusals'])
+        self.assertIn('no campaign record', refusals.get('ACTION_BASIS', ''), out)
+
+    def test_govern_cli_live_lane_refuses_model_authority(self):
+        d0, t = live_pair()
+        d = on_model_authority(d0, self.sha)
+        OBS[d['seal']['content_sha256']] = OBS[d0['seal']['content_sha256']]
+        dp, tp, cp = (os.path.join(self.d, n) for n in ('live-decision.json', 'live-trace.json', 'live-cfg.json'))
+        tc.wj(dp, d)
+        tc.wj(tp, t)
+        tc.wj(cp, dict(copy.deepcopy(gv.DEFAULT_CONFIG), policy_path=self.policy_path,
+                       live={'lane_root': self.lane, 'max_evidence_age_s': 300}))
+        rc, out, err = self.cli('govern', '--state', os.path.join(self.d, 'state'), '--decision', dp, '--trace', tp,
+                                '--config', cp, '--connector-state', os.path.join(self.op, 'state'),
+                                '--connector-config', self.cfg_path, '--live-dir', obs(d))
+        self.assertEqual(rc, 4, err + out)
+        refusals = dict((r, why) for r, why in json.loads(out)['refusals'])
+        self.assertIn('no campaign record', refusals.get('ACTION_BASIS', ''), out)
+        self.no_ops()
+
+    def test_governance_holds_no_campaign_record_environment_name(self):
+        with open(GOV_PY) as fh:
+            self.assertNotIn('ODYS_CAMPAIGN_RECORD', fh.read())
 
 
 if __name__ == '__main__':

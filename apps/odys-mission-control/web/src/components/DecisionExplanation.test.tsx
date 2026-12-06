@@ -19,7 +19,7 @@ const bundle = (over: Partial<Bundle> = {}): Bundle => ({
     },
   ],
   confidence: {
-    rule: 'confidence = evidence posterior when fewer than two healthy M1/M3/M4 models agree',
+    rule: 'confidence = evidence posterior when no healthy M1/M3/M4 model at ADVISE or ACT_LOW scores the leading service',
     value: 0.895,
     basis: 'EVIDENCE_AND_MODELS',
     evidence_part: 0.85,
@@ -27,12 +27,58 @@ const bundle = (over: Partial<Bundle> = {}): Bundle => ({
     model_weight: 0.3,
     evidence_only_reason: null,
     contributions: [
-      { source: 'EVIDENCE', score_sha256: null, verdict: null, counted: true, weight: 0.7, reason: 'posterior of the leading hypothesis' },
-      { source: 'M1', score_sha256: 'a'.repeat(64), verdict: 'ANOMALOUS', counted: true, weight: 0.15, reason: 'healthy: ANOMALOUS for svc-001' },
-      { source: 'M3', score_sha256: 'b'.repeat(64), verdict: 'ANOMALOUS', counted: true, weight: 0.15, reason: 'healthy: ANOMALOUS for svc-001' },
+      {
+        source: 'EVIDENCE',
+        score_sha256: null,
+        verdict: null,
+        counted: true,
+        weight: 0.7,
+        reason: 'posterior of the leading hypothesis',
+        level: null,
+        model_version: null,
+      },
+      {
+        source: 'M1',
+        score_sha256: 'a'.repeat(64),
+        verdict: 'ANOMALOUS',
+        counted: true,
+        weight: 0.15,
+        reason: 'healthy: ANOMALOUS for svc-001',
+        level: 'ADVISE',
+        model_version: 'M1-V1',
+      },
+      {
+        source: 'M3',
+        score_sha256: 'b'.repeat(64),
+        verdict: 'ANOMALOUS',
+        counted: true,
+        weight: 0.15,
+        reason: 'healthy: ANOMALOUS for svc-001',
+        level: 'ACT_LOW',
+        model_version: 'M3-V2',
+      },
+      {
+        source: 'M4',
+        score_sha256: 'c'.repeat(64),
+        verdict: 'ANOMALOUS',
+        counted: false,
+        weight: 0,
+        reason: 'SHADOW: recorded only',
+        level: 'SHADOW',
+        model_version: 'M4-V9',
+      },
     ],
   },
-  model_health: { status: 'CORROBORATES', healthy: 2, abstaining: 0, agreeing: 2, reason: '2 of 2 healthy models score svc-001 ANOMALOUS' },
+  model_health: { status: 'CORROBORATES', healthy: 3, abstaining: 0, counted: 2, reason: '2 of 2 counted models score svc-001 ANOMALOUS' },
+  authority: {
+    file_sha256: 'f'.repeat(64),
+    streams: [
+      { stream: 'M1', model_version: 'M1-V1', level: 'ADVISE' },
+      { stream: 'M3', model_version: 'M3-V2', level: 'ACT_LOW' },
+      { stream: 'M4', model_version: 'M4-V9', level: 'SHADOW' },
+    ],
+  },
+  action_basis: { basis: 'RULE_EVIDENCE', stream_ids: [], reason: 'evidence grade STRONG (rule evidence)' },
   gates: [
     { gate: 'MODEL_HEALTH', result: 'PASS', reason: '2 of 2 healthy models agree', evidence_ids: ['ev-5'] },
     { gate: 'TELEMETRY_HEALTH', result: 'PASS', reason: 'the newest metric sample of svc-001 is 15 s before the cutoff', evidence_ids: ['ev-1'] },
@@ -69,12 +115,34 @@ describe('DecisionExplanation', () => {
     const conf = screen.getByTestId('decision-explanation-confidence')
     expect(conf.textContent).toContain('0.895 evidence and models')
     expect(conf.textContent).toContain('evidence 0.850 · models 1 (weight 0.300)')
-    expect(conf.textContent).toContain('CORROBORATES · 2 healthy, 0 abstaining, 2 agreeing')
+    expect(conf.textContent).toContain('CORROBORATES · 3 healthy, 0 abstaining, 2 counted')
     expect(conf.querySelector('[data-src]')?.getAttribute('data-src')).toBe(`${ROUTE}#/data/explanation/bundle/confidence/value`)
     const rows = screen.getByTestId('decision-explanation-contributions').querySelectorAll('tbody tr')
-    expect([...rows].map((r) => r.textContent?.slice(0, 8))).toEqual(['EVIDENCE', 'M1ANOMAL', 'M3ANOMAL'])
+    expect([...rows].map((r) => r.textContent?.slice(0, 8))).toEqual(['EVIDENCE', 'M1ADVISE', 'M3ACT_LO', 'M4SHADOW'])
+    expect([...rows].map((r) => r.getAttribute('data-level'))).toEqual(['', 'ADVISE', 'ACT_LOW', 'SHADOW'])
     const signals = screen.getByTestId('decision-explanation-signals')
     expect(signals.querySelector('[data-source="MODEL"]')?.textContent).toContain('http_latency_mean_s 0.420')
+  })
+
+  it('shows the earned authority level of every stream, the authority file and the action basis', () => {
+    render(<DecisionExplanation explanation={{ present: true, summary: 's', bundle: bundle() }} route={ROUTE} />)
+    const auth = screen.getByTestId('decision-explanation-authority')
+    const levels = [...auth.querySelectorAll('li')].map((li) => `${li.getAttribute('data-stream')}:${li.getAttribute('data-level')}`)
+    expect(levels).toEqual(['M1:ADVISE', 'M3:ACT_LOW', 'M4:SHADOW'])
+    expect(auth.textContent).toContain('M3 M3-V2 ACT_LOW')
+    expect(auth.textContent).toContain('f'.repeat(64))
+    expect(auth.querySelector('code[data-src]')?.getAttribute('data-src')).toBe(`${ROUTE}#/data/explanation/bundle/authority/file_sha256`)
+    const basis = screen.getByTestId('decision-explanation-basis')
+    expect(basis.getAttribute('data-basis')).toBe('RULE_EVIDENCE')
+    expect(basis.textContent).toContain('evidence grade STRONG (rule evidence)')
+  })
+
+  it('names the ACT_LOW streams an action rests on', () => {
+    const b = bundle({ action_basis: { basis: 'MODEL_AUTHORITY', stream_ids: ['M3'], reason: 'M3 at ACT_LOW scores svc-001 ANOMALOUS' } })
+    render(<DecisionExplanation explanation={{ present: true, summary: 's', bundle: b }} route={ROUTE} />)
+    const basis = screen.getByTestId('decision-explanation-basis')
+    expect(basis.getAttribute('data-basis')).toBe('MODEL_AUTHORITY')
+    expect(basis.textContent).toContain('earned model authority (M3)')
   })
 
   it('shows every gate with its result, deploy risk with the opaque image id, the effect and its window', () => {

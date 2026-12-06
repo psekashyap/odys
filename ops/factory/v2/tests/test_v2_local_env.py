@@ -1976,7 +1976,260 @@ class LocalFactory(LocalFactoryBase):
         kw.setdefault('prepare', lambda *a: {})
         kw.setdefault('now', NOW + 5)
         kw.setdefault('busy', lambda: '')                    # the host scan is a double here (BusyHost tests the real one)
+        kw.setdefault('authority_run', lambda argv, timeout: (1, 'the authority tools are doubles here'))
         return le.execute(self.home, self.store, scenarios, **kw)
+
+    # ---- earned model authority on the run path
+    def authority_double(self, pin_rc=0, eval_rc=0):
+        """brain.py authority-pin / model_authority.py evaluate doubles: records each call; a pin call writes its --out."""
+        calls = []
+
+        def run(argv, timeout):
+            calls.append(argv)
+            if argv[4] == 'authority-pin' and pin_rc == 0:
+                out = argv[argv.index('--out') + 1]
+                with open(out, 'w') as fh:
+                    fh.write('{"schema": "odys.model-authority.v1", "statement": "pinned", "streams": []}\n')
+            return (pin_rc if argv[4] == 'authority-pin' else eval_rc), 'double'
+        return run, calls
+
+    def test_a_campaign_pins_its_authority_once_and_evaluates_after_its_scorecards(self):
+        runner, _ = self.recorder()
+        root = os.path.join(self.d, 'ps')
+        ps, ps_calls = self.post_sealer()
+        run, calls = self.authority_double()
+        out = self.execute(['F01', 'F03'], runner=runner, post_seal_root=root, post_seal_fn=ps, authority_run=run)
+        pin = os.path.join(le.post_seal_dir(root, out['campaign_id']), le.AUTHORITY_PIN)
+        self.assertEqual([c[4] for c in calls], ['authority-pin', 'evaluate'])       # pinned at the start, evaluated at the end
+        self.assertEqual(calls[0][calls[0].index('--work-root') + 1:], [os.path.realpath(root), '--out', pin])
+        self.assertEqual(calls[1][-2:], ['--work-root', os.path.realpath(root)])
+        self.assertEqual((calls[0][3], calls[1][3]), (le.BRAIN_PY, le.MODEL_AUTHORITY_PY))
+        rec = common.read_json(out['campaign'])
+        self.assertEqual((rec['authority']['status'], rec['authority']['pin'], rec['authority']['reused']), ('PINNED', pin, False))
+        self.assertEqual(rec['authority']['file_sha256'], common.sha256_file(pin))
+        self.assertEqual(rec['authority_evaluation']['status'], 'DONE')
+        # a resume reuses the pin, never rewrites it, and evaluates again
+        before = common.sha256_file(pin)
+        again = self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps, authority_run=run)
+        rec = common.read_json(again['campaign'])
+        self.assertEqual([c[4] for c in calls], ['authority-pin', 'evaluate', 'evaluate'])
+        self.assertEqual((rec['authority']['status'], rec['authority']['reused'], common.sha256_file(pin)), ('PINNED', True, before))
+
+    def test_the_record_and_pin_post_seal_hands_governance_are_accepted_by_it(self):
+        """The real pin and the real campaign record: post_seal_steps hands run-seq --campaign-record <store>/campaigns/<id>/
+        CAMPAIGN.json and --authority <post-seal dir>/MODEL-AUTHORITY.campaign.json, and governance.campaign_authority accepts
+        exactly that pair (and refuses the record with another --authority)."""
+        from v2 import governance as gv
+        runner, _ = self.recorder()
+        root = os.path.join(self.d, 'ps')
+        checked = []
+
+        def run(argv, timeout):                         # the real brain.py authority-pin; evaluate is not under test here
+            return le._authority_tool(argv, timeout) if argv[4] == 'authority-pin' else (3, 'not run')
+
+        def ps(base, cstore, record, cid, ep, ps_root, approve_high=None, mode=None):
+            out = le.post_seal_dir(ps_root, cid)
+            _, auth, with_record = le.post_seal_authority(out, record)
+            argv = dict(le.post_seal_steps(base, record, ep, out, authority=auth, campaign_record=with_record))['run']
+            rec, pin = argv[argv.index('--campaign-record') + 1], argv[argv.index('--authority') + 1]
+            checked.append((gv.campaign_authority(rec, pin), gv.campaign_authority(rec, None)[0], common.sha256_file(pin)))
+            return {'status': 'DONE', 'out': out}
+        self.execute(['F01'], runner=runner, post_seal_root=root, post_seal_fn=ps, authority_run=run)
+        self.assertEqual(len(checked), 1)
+        (sha, why), without, pinned = checked[0]
+        self.assertEqual((sha, why, without), (pinned, '', None))
+
+    def test_an_authority_failure_is_recorded_and_never_fails_an_episode(self):
+        runner, _ = self.recorder()
+        root = os.path.join(self.d, 'ps')
+        ps, _ = self.post_sealer()
+        run, calls = self.authority_double(pin_rc=3, eval_rc=3)
+        out = self.execute(['F01'], runner=runner, post_seal_root=root, post_seal_fn=ps, authority_run=run)
+        rec = common.read_json(out['campaign'])
+        self.assertEqual((out['status'], rec['episodes'][0]['outcome'], rec['episodes'][0]['post_seal']['status']),
+                         ('COMPLETE', 'VALID', 'DONE'))
+        self.assertEqual((rec['authority']['status'], rec['authority']['pin']), ('COMMITTED_DEFAULT', None))
+        self.assertIn('authority-pin', rec['authority']['reason'])
+        self.assertEqual(rec['authority_evaluation']['status'], 'FAILED')
+        # a campaign that started on the committed default stays on it: a resume never pins mid-campaign
+        run2, calls2 = self.authority_double()
+        again = self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps, authority_run=run2)
+        self.assertEqual([c[4] for c in calls2], ['evaluate'])
+        self.assertEqual(common.read_json(again['campaign'])['authority']['status'], 'COMMITTED_DEFAULT')
+
+    def test_no_authority_tool_runs_for_a_plan_or_without_a_post_seal_root(self):
+        runner, _ = self.recorder()
+        run, calls = self.authority_double()
+        self.execute(['F01'], runner=runner, authority_run=run)
+        self.execute(['F01'], runner=runner, plan_only=True, post_seal_root=os.path.join(self.d, 'ps'), authority_run=run)
+        self.assertEqual(calls, [])
+
+    def test_the_real_pin_is_the_committed_default_and_the_post_seal_brain_reads_it(self):
+        """brain.py authority-pin for real (no evaluator file yet: the committed default), then post_seal hands the pin to the
+        Brain step; without a pin it hands none and records the committed default."""
+        root = os.path.join(self.d, 'ps')
+        cid = 'campaign-20270101T000000Z'
+        a = le.campaign_authority_pin(root, cid)
+        self.assertEqual((a['status'], a['reused']), ('PINNED', False), a)
+        with open(os.path.join(lab_env.REPO, 'apps', 'odys-models', 'MODEL-AUTHORITY.json'), 'rb') as fh:
+            self.assertEqual(a['file_sha256'], hashlib.sha256(fh.read()).hexdigest())
+        self.assertEqual(stat.S_IMODE(os.stat(a['pin']).st_mode), 0o444)
+        seen = []
+
+        def launch(argv, stdout, cwd):          # the evidence step succeeds, the Brain step fails: no scorecard needed
+            seen.append(argv)
+            return 0 if 'evidence_pack.py' in ' '.join(argv) else 1
+        record = self.campaign_record(a)
+        res = le.post_seal(self.store, self.store, record, cid, 'ep-1', root, launch=launch)
+        self.assertEqual(res['authority'], {'source': 'CAMPAIGN_PIN', 'pin': a['pin']})
+        self.assertIn('pipeline.py', ' '.join(seen[-1]))
+        self.assertEqual(seen[-1][seen[-1].index('--authority') + 1], a['pin'])
+        self.assertEqual(seen[-1][seen[-1].index('--campaign-record') + 1], record, 'governance reads the campaign record')
+        steps = dict(le.post_seal_steps(self.store, '/r/CAMPAIGN.json', 'ep-1', '/o'))
+        self.assertNotIn('--authority', steps['run'])
+        self.assertNotIn('--campaign-record', steps['run'])
+        res = le.post_seal(self.store, self.store, '/r/CAMPAIGN.json', 'campaign-20270102T000000Z', 'ep-1', root, launch=launch)
+        self.assertEqual(res['authority'], {'source': 'COMMITTED_DEFAULT', 'pin': None})
+        self.assertNotIn('--authority', seen[-1])
+
+    def campaign_record(self, authority):
+        p = os.path.join(self.d, 'CAMPAIGN-%d.json' % len(os.listdir(self.d)))
+        with open(p, 'w') as fh:
+            json.dump({'schema': le.CAMPAIGN_SCHEMA, 'authority': authority}, fh)
+        return p
+
+    def evaluator_state(self, root, levels=b'{"schema": "odys.model-authority.v1", "statement": "x", "streams": []}\n',
+                        log=True):
+        """What the evaluator leaves under the post-seal root: its levels file and the stamped change entry naming it."""
+        os.makedirs(root, exist_ok=True)
+        with open(os.path.join(root, 'MODEL-AUTHORITY.json'), 'wb') as fh:
+            fh.write(levels)
+        if log:
+            sys.path.insert(0, os.path.join(lab_env.REPO, 'contracts'))
+            import odys_contracts as oc
+            rec = {'schema': 'odys.model-authority-change.v1', 'authority_after_sha256': hashlib.sha256(levels).hexdigest()}
+            rec['content_sha256'] = oc.sha256_obj(rec)
+            with open(os.path.join(root, 'MODEL-AUTHORITY-CHANGES.jsonl'), 'a') as fh:
+                fh.write(json.dumps(rec) + '\n')
+
+    def test_an_evaluator_file_that_cannot_be_pinned_runs_every_stream_shadow_never_the_default(self):
+        """The real brain.py authority-pin. The evaluator's file exists but is hand-written, truncated, under a directory the
+        Brain's guard refuses, or a symlink: SHADOW with the reason. The committed default only when no evaluator state exists."""
+        cases = {'hand-written': lambda r: self.evaluator_state(r, log=False),
+                 'truncated': lambda r: self.evaluator_state(r, levels=b'{"schema": "odys.model-auth'),
+                 'edited': lambda r: (self.evaluator_state(r), open(os.path.join(r, 'MODEL-AUTHORITY.json'), 'a').write(' ')),
+                 'guard-refused': lambda r: self.evaluator_state(r)}
+        for name, make in cases.items():
+            root = os.path.join(self.d, 'datasets' if name == 'guard-refused' else 'r-' + name, 'ps')
+            make(root)
+            a = le.campaign_authority_pin(root, 'campaign-20270101T000000Z')
+            self.assertEqual((a['status'], a['pin']), ('SHADOW', None), name)
+            self.assertIn('SHADOW', a['reason'], name)
+        good = os.path.join(self.d, 'good', 'ps')
+        self.evaluator_state(good)
+        a = le.campaign_authority_pin(good, 'campaign-20270101T000000Z')
+        self.assertEqual((a['status'], a['source']), ('PINNED', 'EVALUATOR'), a)
+        fresh = le.campaign_authority_pin(os.path.join(self.d, 'fresh', 'ps'), 'campaign-20270101T000000Z')
+        self.assertEqual((fresh['status'], fresh['source']), ('PINNED', 'COMMITTED_DEFAULT'))
+
+    def test_a_pin_the_campaign_record_does_not_name_is_never_used(self):
+        root = os.path.join(self.d, 'ps')
+        cid = 'campaign-20270101T000000Z'
+        a = le.campaign_authority_pin(root, cid)
+        pin = a['pin']
+        os.chmod(pin, 0o644)
+        with open(pin, 'w') as fh:                                       # replaced mid-campaign
+            fh.write('{"schema": "odys.model-authority.v1", "statement": "mine", "streams": []}\n')
+        again = le.campaign_authority_pin(root, cid, prior=a)            # a resume compares, never re-pins
+        self.assertEqual(again['status'], 'SHADOW')
+        self.assertIn('never re-pinned', again['reason'])
+        self.assertEqual(le.campaign_authority_pin(root, cid, prior=again), again, 'a SHADOW campaign stays SHADOW')
+        self.assertEqual(le.campaign_authority_pin(root, cid)['status'], 'SHADOW', 'a pin no record names is not trusted')
+        seen = []
+
+        def launch(argv, stdout, cwd):
+            seen.append(argv)
+            return 0 if 'evidence_pack.py' in ' '.join(argv) else 1
+        for rec, why in ((a, 'is not the file'), ({'status': 'SHADOW', 'pin': None, 'reason': 'refused'}, 'refused'),
+                         (None, 'does not name')):
+            record = self.campaign_record(rec) if rec is not None else '/r/CAMPAIGN.json'
+            res = le.post_seal(self.store, self.store, record, cid, 'ep-1', root, launch=launch)
+            self.assertEqual((res['authority']['source'], res['authority']['pin']), ('SHADOW', None), why)
+            self.assertIn(why, res['authority']['reason'])
+            self.assertIn('--authority-shadow', seen[-1], why)
+            self.assertNotIn('--authority', seen[-1], why)
+        os.remove(pin)                                                   # a PINNED campaign whose pin is gone
+        res = le.post_seal(self.store, self.store, self.campaign_record(a), cid, 'ep-1', root, launch=launch)
+        self.assertEqual(res['authority']['source'], 'SHADOW')
+        res = le.post_seal(self.store, self.store, self.campaign_record({'status': 'COMMITTED_DEFAULT', 'pin': None}), cid,
+                           'ep-1', root, launch=launch)
+        self.assertEqual(res['authority'], {'source': 'COMMITTED_DEFAULT', 'pin': None})
+        self.assertNotIn('--authority-shadow', seen[-1])
+        self.assertIn('--campaign-record', seen[-1])
+
+    def test_with_evaluator_state_a_record_that_proves_no_pin_runs_shadow_never_the_default(self):
+        """post_seal: the committed default only when no evaluator state exists under the post-seal root at all. With evaluator
+        state, a record that is unreadable, names no authority, or says COMMITTED_DEFAULT runs every stream SHADOW."""
+        cid = 'campaign-20270101T000000Z'
+        seen = []
+
+        def launch(argv, stdout, cwd):
+            seen.append(argv)
+            return 0 if 'evidence_pack.py' in ' '.join(argv) else 1
+        unreadable = os.path.join(self.d, 'unreadable.json')
+        with open(unreadable, 'w') as fh:
+            fh.write('{')
+        no_key = os.path.join(self.d, 'no-key.json')
+        with open(no_key, 'w') as fh:
+            json.dump({'schema': le.CAMPAIGN_SCHEMA}, fh)
+        records = {'unreadable': unreadable, 'no-authority': no_key, 'missing': os.path.join(self.d, 'nowhere.json'),
+                   'committed-default': self.campaign_record({'status': 'COMMITTED_DEFAULT', 'pin': None, 'reason': 'x'})}
+        for name, record in records.items():
+            for state in (False, True):
+                root = os.path.join(self.d, '%s-%s' % (name, state), 'ps')
+                os.makedirs(root)
+                if state:
+                    self.evaluator_state(root)
+                res = le.post_seal(self.store, self.store, record, cid, 'ep-1', root, launch=launch)
+                if state:
+                    self.assertEqual((res['authority']['source'], res['authority']['pin']), ('SHADOW', None), name)
+                    self.assertIn('evaluator', res['authority']['reason'], name)
+                    self.assertIn('--authority-shadow', seen[-1], name)
+                else:
+                    self.assertEqual(res['authority']['source'], 'COMMITTED_DEFAULT', name)
+                    self.assertNotIn('--authority-shadow', seen[-1], name)
+                self.assertNotIn('--authority', seen[-1], name)
+
+    def test_a_resumed_committed_default_campaign_runs_shadow_once_evaluator_state_exists(self):
+        """A campaign recorded COMMITTED_DEFAULT (the default could not be pinned, or a record of older code that wrote it on
+        any failure) stays so only while no evaluator state exists; on a resume with evaluator state it becomes SHADOW, with
+        its reason, and is never re-pinned upward."""
+        root = os.path.join(self.d, 'ps')
+        cid = 'campaign-20270101T000000Z'
+        prior = {'status': 'COMMITTED_DEFAULT', 'pin': None, 'reason': 'authority-pin exited 3'}
+        self.assertEqual(le.campaign_authority_pin(root, cid, prior=prior), prior)
+        self.evaluator_state(root)
+        calls = []
+        a = le.campaign_authority_pin(root, cid, prior=prior, run=lambda argv, t: calls.append(argv) or (0, ''))
+        self.assertEqual((a['status'], a['pin']), ('SHADOW', None))
+        self.assertIn('COMMITTED_DEFAULT', a['reason'])
+        self.assertEqual(calls, [], 'never re-pinned upward')
+        self.assertEqual(le.campaign_authority_pin(root, cid, prior=a), a, 'and it stays SHADOW')
+        # through execute: the first run cannot pin (no evaluator state: COMMITTED_DEFAULT), the resume finds evaluator state
+        runner, _ = self.recorder()
+        root2 = os.path.join(self.d, 'ps2')
+        ps, _ = self.post_sealer()
+        run, _ = self.authority_double(pin_rc=3, eval_rc=3)
+        out = self.execute(['F01'], runner=runner, post_seal_root=root2, post_seal_fn=ps, authority_run=run)
+        self.assertEqual(common.read_json(out['campaign'])['authority']['status'], 'COMMITTED_DEFAULT')
+        self.evaluator_state(root2)
+        run2, calls2 = self.authority_double()
+        again = self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root2, post_seal_fn=ps,
+                             authority_run=run2)
+        rec = common.read_json(again['campaign'])['authority']
+        self.assertEqual(rec['status'], 'SHADOW')
+        self.assertIn('COMMITTED_DEFAULT', rec['reason'])
+        self.assertEqual([c[4] for c in calls2], ['evaluate'])
 
     # ---- the launch
     def test_each_episode_is_one_factory_child_with_its_own_new_invocation_directory_and_the_verified_tools(self):

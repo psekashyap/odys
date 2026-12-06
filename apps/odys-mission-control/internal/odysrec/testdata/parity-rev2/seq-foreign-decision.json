@@ -10,7 +10,7 @@
   {
    "data_cutoff": "2026-01-01T00:05:21Z",
    "decision_id": "dec-test-rev2-d0",
-   "decision_sha256": "d9ed213b931d85daff5caa86d538d4e1c2a737515bd256cd3754d005667c9400",
+   "decision_sha256": "8cf5eed7a81cad6700139ea07519ffbdd253d73719bd07c9040b8ae9c614b82a",
    "index": 0,
    "leading_hypothesis_id": "h-errors",
    "outcome": "INSUFFICIENT_EVIDENCE",
@@ -21,7 +21,7 @@
   {
    "data_cutoff": "2026-01-01T00:05:51Z",
    "decision_id": "dec-test-rev2-d1",
-   "decision_sha256": "3c78663c38512c00fbe6295cd18771e23a03972978ad6bfb257caa21cb6f7e0f",
+   "decision_sha256": "a5bebb55aae7cb456c9f13396e5ef7f09fb84cae04dcb1c32ac15be5c280477f",
    "index": 1,
    "leading_hypothesis_id": "h-deploy",
    "outcome": "RECOMMEND",
@@ -32,7 +32,7 @@
   {
    "data_cutoff": "2026-01-01T00:06:21Z",
    "decision_id": "dec-test-rev2-d2",
-   "decision_sha256": "5040193690185d0c84a7f3efc6459002ecd608643e445f14b15c6ec30c3d38c5",
+   "decision_sha256": "62aaa46e0dc9e7ed845358d5fbe0c87df58a0955df62b8ee187012f9dd6f5e20",
    "index": 2,
    "leading_hypothesis_id": "h-deploy",
    "outcome": "RECOMMEND",
@@ -55,7 +55,7 @@
  },
  "schema": "odys.decision.sequence.v1",
  "seal": {
-  "content_sha256": "05ba286d36f44fe88e9bc305969955246f6ddc21755323b55c0777f9dabadab0",
+  "content_sha256": "e1ccc413619d8301db5682ae18705df7357db95eec87f36a061101a3b793e7c5",
   "method": "sha256-canonical-json-without-seal"
  },
  "sequence_id": "seq-test-rev2-0001"

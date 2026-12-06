@@ -173,10 +173,10 @@
           }
         },
         "bundle": {
-          "description": "revision 2: the explanation bundle. Evidence window, top signals (telemetry factors and counted or advisory models with their own top features), the fused confidence and its parts, the gates (model health, telemetry health, rollout), deploy risk from Brain-visible rollout fields, the expected effect of the selected action and the window in which it is evaluated.",
+          "description": "revision 2: the explanation bundle. Evidence window, top signals (telemetry factors and counted or recorded models with their own top features), the fused confidence and its parts, the model authority used per stream (earned, MODEL-AUTHORITY.json) and the basis of the selected action, the gates (model health, telemetry health, rollout), deploy risk from Brain-visible rollout fields, the expected effect of the selected action and the window in which it is evaluated.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["evidence_window", "top_signals", "confidence", "model_health", "gates", "deploy_risk", "expected_effect", "evaluation_window"],
+          "required": ["evidence_window", "top_signals", "confidence", "model_health", "authority", "action_basis", "gates", "deploy_risk", "expected_effect", "evaluation_window"],
           "properties": {
             "evidence_window": {
               "type": "object",
@@ -221,14 +221,16 @@
                   "items": {
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["source", "score_sha256", "verdict", "counted", "weight", "reason"],
+                    "required": ["source", "score_sha256", "verdict", "counted", "weight", "reason", "level", "model_version"],
                     "properties": {
                       "source": {"enum": ["EVIDENCE", "M1", "M3", "M4"]},
                       "score_sha256": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},
                       "verdict": {"enum": [null, "ANOMALOUS", "NOT_ANOMALOUS", "NO_THRESHOLD"]},
                       "counted": {"type": "boolean"},
                       "weight": {"type": "number", "minimum": 0, "maximum": 1},
-                      "reason": {"type": "string", "minLength": 1}
+                      "reason": {"type": "string", "minLength": 1},
+                      "level": {"enum": [null, "SHADOW", "ADVISE", "ACT_LOW"], "description": "the earned authority of the stream's model version (null for EVIDENCE); a SHADOW contribution is never counted"},
+                      "model_version": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/name"}], "description": "the score record's stream.frozen_candidate_id (null for EVIDENCE)"}
                     }
                   }
                 }
@@ -237,12 +239,45 @@
             "model_health": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["status", "healthy", "abstaining", "agreeing", "reason"],
+              "required": ["status", "healthy", "abstaining", "counted", "reason"],
               "properties": {
                 "status": {"enum": ["NO_MODEL_EVIDENCE", "ADVISORY", "CORROBORATES", "CONTRADICTS"]},
                 "healthy": {"type": "integer", "minimum": 0},
                 "abstaining": {"type": "integer", "minimum": 0},
-                "agreeing": {"type": "integer", "minimum": 0},
+                "counted": {"type": "integer", "minimum": 0, "description": "healthy models at ADVISE or ACT_LOW: they move the confidence"},
+                "reason": {"type": "string", "minLength": 1}
+              }
+            },
+            "authority": {
+              "description": "the earned model authority this decision used: the sha256 of the MODEL-AUTHORITY.json bytes read once at campaign start, and the level of each M1/M3/M4 stream version the decision saw (a version the file does not name is SHADOW)",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file_sha256", "streams"],
+              "properties": {
+                "file_sha256": {"$ref": "#/$defs/sha256"},
+                "streams": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["stream", "model_version", "level"],
+                    "properties": {
+                      "stream": {"enum": ["M1", "M3", "M4"]},
+                      "model_version": {"$ref": "#/$defs/name"},
+                      "level": {"enum": ["SHADOW", "ADVISE", "ACT_LOW"]}
+                    }
+                  }
+                }
+              }
+            },
+            "action_basis": {
+              "description": "why the selected action may be automatic: RULE_EVIDENCE (evidence grade STRONG or MODERATE), MODEL_AUTHORITY (a LOW action on healthy ACT_LOW streams alone; never a HIGH action), NONE (no non-escalate action selected)",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["basis", "stream_ids", "reason"],
+              "properties": {
+                "basis": {"enum": ["RULE_EVIDENCE", "MODEL_AUTHORITY", "NONE"]},
+                "stream_ids": {"type": "array", "items": {"enum": ["M1", "M3", "M4"]}},
                 "reason": {"type": "string", "minLength": 1}
               }
             },

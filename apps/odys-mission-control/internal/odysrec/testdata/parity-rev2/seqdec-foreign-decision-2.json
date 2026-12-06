@@ -88,11 +88,28 @@
  "expires_at": "2026-01-01T00:16:21Z",
  "explanation": {
   "bundle": {
+   "action_basis": {
+    "basis": "RULE_EVIDENCE",
+    "reason": "evidence grade MODERATE from Brain-safe telemetry (rule evidence)",
+    "stream_ids": []
+   },
+   "authority": {
+    "file_sha256": "fb6c34de526d6982d793379f3c12e79da09cccc330a6765f0c88bfe05d81e7c1",
+    "streams": [
+     {
+      "level": "ADVISE",
+      "model_version": "M1-RULES-V2-SC-CORE-N2R",
+      "stream": "M1"
+     }
+    ]
+   },
    "confidence": {
     "basis": "EVIDENCE_ONLY",
     "contributions": [
      {
       "counted": true,
+      "level": null,
+      "model_version": null,
       "reason": "posterior of the leading hypothesis from Brain-safe telemetry",
       "score_sha256": null,
       "source": "EVIDENCE",
@@ -104,7 +121,7 @@
     "evidence_part": 0.88,
     "model_part": null,
     "model_weight": 0.0,
-    "rule": "confidence = evidence posterior when fewer than two healthy M1/M3/M4 models agree on the leading service; else 0.7 x evidence posterior + 0.3 x the share of healthy models scoring it ANOMALOUS",
+    "rule": "confidence = evidence posterior when no healthy M1/M3/M4 model at ADVISE or ACT_LOW scores the leading service; else 0.7 x evidence posterior + 0.3 x the share of those counted models scoring it ANOMALOUS (SHADOW models are recorded only)",
     "value": 0.88
    },
    "deploy_risk": {
@@ -166,7 +183,7 @@
    ],
    "model_health": {
     "abstaining": 0,
-    "agreeing": 0,
+    "counted": 0,
     "healthy": 0,
     "reason": "no M1/M3/M4 score record was admitted at the cutoff",
     "status": "NO_MODEL_EVIDENCE"
@@ -311,7 +328,7 @@
  },
  "schema": "odys.decision.v2",
  "seal": {
-  "content_sha256": "c8690626e87024cc588bebb046d4e242a041d916536f9e94888eee2e596c5b0a",
+  "content_sha256": "713c822a6d94ce08811d9e1f74c70bed7546b535f2b9221826212f7b146fb2ce",
   "method": "sha256-canonical-json-without-seal"
  },
  "sequence": {
@@ -328,7 +345,7 @@
   "final": true,
   "final_reason": "REASSESSMENT_BUDGET_EXHAUSTED",
   "index": 2,
-  "previous_decision_sha256": "3c78663c38512c00fbe6295cd18771e23a03972978ad6bfb257caa21cb6f7e0f",
+  "previous_decision_sha256": "a5bebb55aae7cb456c9f13396e5ef7f09fb84cae04dcb1c32ac15be5c280477f",
   "trigger": "SCHEDULED_REASSESSMENT"
  }
 }

@@ -65,7 +65,9 @@ func TestBundleRulesRefuseWhatPythonRefuses(t *testing.T) {
 		"d1-bundle-effect-not-selected.json":      "explanation.bundle.expected_effect does not name the SELECTED action",
 		"d1-bundle-rollout-after-cutoff.json":     "explanation.bundle: deploy_risk.rollout_at is after data_cutoff",
 		"d1-bundle-rollout-pass-level-none.json":  "explanation.bundle.gates: ROLLOUT PASS needs deploy_risk HIGH or MEDIUM and evidence_ids cited by deploy_risk",
-		"d1-bundle-evidence-only-counted.json":    "explanation.bundle.confidence: EVIDENCE_ONLY counts no M1/M3/M4 contribution",
+		"d1-bundle-shadow-counted.json":           "explanation.bundle.confidence: a counted M1/M3/M4 contribution needs authority ADVISE or ACT_LOW (SHADOW is recorded only)",
+		"d1-basis-model-for-rollback.json":        "explanation.bundle.action_basis: a model never triggers or justifies a HIGH action (rollback, terminate_db_connections, load_shed): RULE_EVIDENCE only",
+		"d1-basis-advise-restart.json":            "explanation.bundle.action_basis: MODEL_AUTHORITY needs every named stream counted at ACT_LOW scoring the subject ANOMALOUS, and model_health CORROBORATES",
 		"d1-bundle-evaluation-not-at-cutoff.json": "explanation.bundle: evaluation_window.from is not data_cutoff",
 	} {
 		if p := Problems(readCase(t, name)); len(p) != 1 || p[0] != msg {
@@ -74,5 +76,11 @@ func TestBundleRulesRefuseWhatPythonRefuses(t *testing.T) {
 	}
 	if p := Problems(readCase(t, "d1-no-bundle.json")); len(p) != 0 {
 		t.Fatalf("a decision without a bundle: %q", p)
+	}
+	// earned authority: one ADVISE model counts alone, and one ACT_LOW model alone justifies a LOW restart
+	for _, name := range []string{"d1-bundle-fused-one-advise-model.json", "d1-basis-act-low-restart.json"} {
+		if p := Problems(readCase(t, name)); len(p) != 0 {
+			t.Errorf("%s: problems %q", name, p)
+		}
 	}
 }

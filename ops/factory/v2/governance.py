@@ -13,6 +13,9 @@ Governance is the stateful layer between a sealed decision and a brain-request.v
   TARGET_RESOLVABLE   the action maps onto a valid brain-request.v1 in the world namespace (connector schemas.validate_request);
   ROLLOUT_EVIDENCE    a rollout-type action (rollback) needs the decision's own rollout evidence for the workload it targets:
                       explanation.bundle deploy risk HIGH or MEDIUM and its ROLLOUT gate PASS (no bundle: refused);
+  ACTION_BASIS        earned model authority: a non-escalate action needs the decision's explanation.bundle action basis
+                      RULE_EVIDENCE (evidence grade STRONG or MODERATE), or MODEL_AUTHORITY for an action the policy tiers LOW
+                      (healthy ACT_LOW model streams); a model never triggers a HIGH action (no bundle: refused);
   ACTION_DEDUP        no ALLOWED action with the same incident, kind and target within the action's (or global) dedup_window_s;
   TOKEN_BUCKET_ACTION one token from the action's token_bucket, refilled deterministically from the injected clock;
   TOKEN_BUCKET_GLOBAL one token from global.token_bucket;
@@ -213,6 +216,145 @@ def request_decision_id(decision):
 
 
 ROLLOUT_ACTIONS = ('rollback',)   # rollout-type remediation: refused without the decision's deploy-risk evidence
+
+
+# earned model authority is bound to the campaign: its record (local_env <store>/campaigns/<id>/CAMPAIGN.json) carries the
+# authority the campaign pinned at its start (authority {status PINNED, pin, file_sha256} | COMMITTED_DEFAULT | SHADOW). The
+# record and the authority file the Brain read reach governance only as explicit arguments (pipeline run-seq
+# --campaign-record, handed by local_env): never from the caller's environment.
+DEFAULT_AUTHORITY_PATH = os.path.join(REPO, 'apps', 'odys-models', 'MODEL-AUTHORITY.json')
+CAMPAIGN_RECORD_SCHEMA = 'odys.local.v1.campaign'          # local_env.CAMPAIGN_SCHEMA
+CAMPAIGN_RECORD_NAME = 'CAMPAIGN.json'
+CAMPAIGN_PIN_NAME = 'MODEL-AUTHORITY.campaign.json'        # local_env.AUTHORITY_PIN, <post-seal root>/<campaign id>/
+EVALUATOR_STATE = ('MODEL-AUTHORITY.json', 'MODEL-AUTHORITY-CHANGES.jsonl')    # <post-seal root>/: the evaluator's files
+CAMPAIGN_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$')
+MAX_CAMPAIGN_RECORD_BYTES = 1 << 24
+
+
+def _regular_bytes(path, what):
+    """The bytes of `path`, a regular file that is not a symlink (opened O_NOFOLLOW, checked on the open descriptor)."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError('%s %s is not a regular file' % (what, path))
+        chunks, n = [], 0
+        while True:
+            b = os.read(fd, 1 << 20)
+            if not b:
+                break
+            n += len(b)
+            if n > MAX_CAMPAIGN_RECORD_BYTES:
+                raise OSError('%s %s is larger than %d bytes' % (what, path, MAX_CAMPAIGN_RECORD_BYTES))
+            chunks.append(b)
+        return st, b''.join(chunks)
+    finally:
+        os.close(fd)
+
+
+def campaign_authority(record=None, authority_file=None):
+    """(sha256 the campaign's MODEL_AUTHORITY basis must rest on, or None, why). record: the campaign record path pipeline
+    run-seq was handed (--campaign-record); authority_file: the --authority file the Brain read (None: the committed default
+    or SHADOW). Counted only when the record is the CAMPAIGN.json of a local_env campaign directory <store>/campaigns/<id>/
+    (a regular file, schema odys.local.v1.campaign, its campaign_id that directory's name) and
+      PINNED: its authority.pin is that campaign's own pin <post_seal_root>/<id>/MODEL-AUTHORITY.campaign.json, a read-only
+              regular file (no symlink) whose bytes have the recorded file_sha256, and authority_file is that very file (same
+              real path, regular, same sha256);
+      COMMITTED_DEFAULT: no authority_file (the Brain read the committed default) and no evaluator state under the post-seal
+              root (with evaluator state, a campaign never runs the more permissive default).
+    None (refused) for everything else: no record, SHADOW, an unreadable or inconsistent record, a record or pin outside its
+    campaign, a replay or development run on an arbitrary --authority file."""
+    if not record:
+        return None, 'no campaign record: earned model authority counts only inside a local_env campaign that pinned it ' \
+            '(pipeline run-seq --campaign-record)'
+    path = os.path.abspath(record)
+    try:
+        _, raw = _regular_bytes(path, 'the campaign record')
+        rec = json.loads(raw)
+        if not isinstance(rec, dict):
+            raise ValueError('not a JSON object')
+    except (OSError, ValueError) as e:
+        return None, 'the campaign record %s is unreadable: %s' % (path, e)
+    cid, camp_dir = rec.get('campaign_id'), os.path.dirname(path)
+    if os.path.basename(path) != CAMPAIGN_RECORD_NAME or os.path.basename(os.path.dirname(camp_dir)) != 'campaigns' or \
+            not isinstance(cid, str) or not CAMPAIGN_ID_RE.match(cid) or os.path.basename(camp_dir) != cid:
+        return None, 'the campaign record %s is not the %s of its own campaign directory <store>/campaigns/<campaign_id>/ ' \
+            '(campaign_id %r)' % (path, CAMPAIGN_RECORD_NAME, cid)
+    if rec.get('schema') != CAMPAIGN_RECORD_SCHEMA:
+        return None, 'the campaign record %s has schema %r, not %s' % (path, rec.get('schema'), CAMPAIGN_RECORD_SCHEMA)
+    au = rec.get('authority')
+    if not isinstance(au, dict):
+        return None, 'the campaign record %s has no authority record' % path
+    psr = rec.get('post_seal_root')
+    if not isinstance(psr, str) or not os.path.isabs(psr):
+        return None, 'the campaign record %s names no absolute post_seal_root' % path
+    if rec.get('post_seal_dir') != os.path.join(psr, cid):
+        return None, 'the campaign record %s has post_seal_dir %r, not its post_seal_root/<campaign_id>' % (path, rec.get('post_seal_dir'))
+    pin = os.path.join(psr, cid, CAMPAIGN_PIN_NAME)
+    if au.get('status') == 'PINNED':
+        want = au.get('file_sha256')
+        if not isinstance(want, str) or not re.fullmatch(r'[0-9a-f]{64}', want):
+            return None, 'the campaign record %s names no pinned file_sha256' % path
+        if au.get('pin') != pin:
+            return None, 'the campaign record names the pin %r, not its own campaign pin %s' % (au.get('pin'), pin)
+        try:
+            st, raw = _regular_bytes(pin, 'the campaign pin')
+        except OSError as e:
+            return None, 'the campaign pin %s is not a readable regular file: %s' % (pin, e)
+        if st.st_mode & 0o222:
+            return None, 'the campaign pin %s is not read-only (mode %o)' % (pin, stat.S_IMODE(st.st_mode))
+        got = hashlib.sha256(raw).hexdigest()
+        if got != want:
+            return None, 'the campaign pin %s has sha256 %s, not the recorded %s' % (pin, got, want)
+        if not authority_file:
+            return None, 'the Brain did not read the campaign pin (no --authority): a model never acts on another authority'
+        try:
+            _, araw = _regular_bytes(authority_file, 'the --authority file')
+            same = os.path.realpath(authority_file) == os.path.realpath(pin) and hashlib.sha256(araw).hexdigest() == want
+        except OSError as e:
+            return None, 'the --authority file %s is not the campaign pin: %s' % (authority_file, e)
+        if not same:
+            return None, 'the --authority file %s is not the campaign pin %s' % (authority_file, pin)
+        return want, ''
+    if au.get('status') == 'COMMITTED_DEFAULT':
+        if authority_file:
+            return None, 'a COMMITTED_DEFAULT campaign reads the committed default, not --authority %s' % authority_file
+        state = [n for n in EVALUATOR_STATE if os.path.lexists(os.path.join(psr, n))]
+        if state:
+            return None, 'evaluator state exists under %s (%s): the committed default is never the authority of a campaign ' \
+                'that could not pin it' % (psr, ', '.join(state))
+        try:
+            return common.sha256_file(DEFAULT_AUTHORITY_PATH), ''
+        except OSError as e:
+            return None, 'the committed default authority is unreadable: %s' % e
+    return None, 'the campaign runs every model stream SHADOW (authority %s: %s)' % (au.get('status'), au.get('reason'))
+
+
+def action_basis(decision, kind, tier, campaign=(None, 'no campaign record')):
+    """(ok, detail, values) of ACTION_BASIS for a selected non-escalate action of policy tier `tier`. campaign: what
+    campaign_authority() returned; a MODEL_AUTHORITY basis counts only on the campaign's own pinned authority file."""
+    b = (decision.get('explanation') or {}).get('bundle')
+    if not isinstance(b, dict) or not isinstance(b.get('action_basis'), dict):
+        return False, 'no explanation.bundle action basis: an automatic action needs rule evidence or earned model authority', \
+            {'basis': None, 'tier': tier}
+    ab, grade = b['action_basis'], decision['confidence'].get('evidence_grade')
+    vals = {'basis': ab.get('basis'), 'stream_ids': ab.get('stream_ids'), 'evidence_grade': grade, 'tier': tier,
+            'authority_file_sha256': (b.get('authority') or {}).get('file_sha256'), 'campaign_authority_sha256': campaign[0]}
+    if ab.get('basis') == 'RULE_EVIDENCE':
+        ok = grade in ('STRONG', 'MODERATE')
+        return ok, '' if ok else 'rule evidence needs evidence grade STRONG or MODERATE, not %s' % grade, vals
+    if ab.get('basis') == 'MODEL_AUTHORITY':
+        if tier != 'LOW' or kind in pol.APPROVAL_FLOOR:
+            return False, 'a model never triggers a HIGH action: %s is tier %s and rests on model authority (%s), not rule ' \
+                'evidence' % (kind, tier, ', '.join(ab.get('stream_ids') or [])), vals
+        if campaign[0] is None:
+            return False, 'model authority refused: %s' % campaign[1], vals
+        if vals['authority_file_sha256'] != campaign[0]:
+            return False, 'model authority refused: the decision used authority file %s, not the campaign\'s pinned %s (only ' \
+                'the evaluator\'s file, pinned at campaign start, can let a model act)' % (vals['authority_file_sha256'],
+                                                                                        campaign[0]), vals
+        return True, '', vals
+    return False, 'action basis %s selects no action' % ab.get('basis'), vals
 
 
 def rollout_evidence(decision, target):
@@ -477,8 +619,11 @@ def _learning():
 
 # ------------------------------------------------------------------------------------------------------------ governor
 class Governor:
-    def __init__(self, state_dir, config=None, clock=None, connector=None, env=None, approve_high=None):
+    def __init__(self, state_dir, config=None, clock=None, connector=None, env=None, approve_high=None, campaign_record=None,
+                 authority_file=None):
         """approve_high: the --approve-high option (auto | manual), the only source of that setting (default manual).
+        campaign_record, authority_file: the local_env campaign record and the --authority file the Brain read, handed only by
+        pipeline run-seq; a MODEL_AUTHORITY basis counts only on them (campaign_authority), never on anything in `env`.
         The approval requests and records live under the one approvals root (approvals.default_root of `env`:
         ODYS_APPROVALS_DIR, else <local home>/connector/approvals), the root pending/approve/deny, the connector Engine and
         Mission Control's brain server use."""
@@ -489,6 +634,7 @@ class Governor:
             raise GovernanceRefused('a live lane (config live) and a ConnectorBinding are given together; with neither, '
                                     'governance stays OBSERVE/SHADOW')
         self.connector, self.env = connector, (os.environ if env is None else env)
+        self.campaign_record, self.authority_file = campaign_record, authority_file
         self.approve_high_option = approve_high
         if approve_high is not None and approve_high not in pol.APPROVE_HIGH:
             raise GovernanceRefused('--approve-high must be one of %s' % list(pol.APPROVE_HIGH))
@@ -608,7 +754,7 @@ class Governor:
         if sequence_problems is not None:
             rule('SEQUENCE_VALID', not sequence_problems, 'the decision sequence does not verify (chain, seals, cutoffs): %s'
                  % '; '.join(sequence_problems[:5]), problems=list(sequence_problems)[:20])
-        later = ('ACTION_ALLOWED', 'TARGET_RESOLVABLE', 'ROLLOUT_EVIDENCE', 'ACTION_DEDUP', 'TOKEN_BUCKET_ACTION', 'TOKEN_BUCKET_GLOBAL', 'BLAST_RADIUS',
+        later = ('ACTION_ALLOWED', 'TARGET_RESOLVABLE', 'ROLLOUT_EVIDENCE', 'ACTION_BASIS', 'ACTION_DEDUP', 'TOKEN_BUCKET_ACTION', 'TOKEN_BUCKET_GLOBAL', 'BLAST_RADIUS',
                  'COOLDOWN', 'COOLDOWN_GLOBAL') + (('SERVICE_BUDGET',) if 'service_budget' in self.cfg else ()) + ('APPROVAL_REQUIRED',)
         act = selected_action(decision)
         if act is None:
@@ -654,6 +800,11 @@ class Governor:
             rule('ROLLOUT_EVIDENCE', ok, detail, **vals)
         else:
             na('ROLLOUT_EVIDENCE', '%s is not a rollout-type action' % kind)
+        if kind == 'escalate':
+            na('ACTION_BASIS', 'escalate is not remediating: it needs no action basis')
+        else:
+            ok, detail, vals = action_basis(decision, kind, (pa or {}).get('tier', 'HIGH'), campaign_authority(self.campaign_record, self.authority_file))
+            rule('ACTION_BASIS', ok, detail, **vals)
         dup = [a for a in self.allowed if a['incident_id'] == decision['incident']['incident_id'] and a['kind'] == kind
                and a['target'] == target and now - a['ts'] < win]
         rule('ACTION_DEDUP', not dup, 'duplicate action: %s on %s for incident %s was already allowed by decision %s %.0f s ago '
@@ -1181,7 +1332,8 @@ def sequence_problems_by_decision(seq, decisions):
     return out
 
 
-def govern_sequences(state_dir, items, config=None, write_root=None, approve_high=None, env=None):
+def govern_sequences(state_dir, items, config=None, write_root=None, approve_high=None, env=None, campaign_record=None,
+                     authority_file=None):
     """Govern every decision of every sequence with ONE Governor ledger, in global decided_at order (one ledger, one clock that
     never runs backwards across episodes), the injected replay clock = each decision's decided_at + 1 s.
 
@@ -1191,6 +1343,8 @@ def govern_sequences(state_dir, items, config=None, write_root=None, approve_hig
                state (<state_dir>/approvals), never in the operator's approvals root
     write_root when given, <write_root>/<episode_ref>/governance-seq/dNNN/VERDICT.json (+ CONNECTOR.json) and
                <write_root>/<episode_ref>/governance-seq/SEQUENCE-GOVERNANCE.json are written once
+    campaign_record, authority_file  the campaign record and the Brain's --authority file (pipeline run-seq only): a
+               MODEL_AUTHORITY basis counts only on them (campaign_authority)
     Returns {'episodes': {episode_ref: SEQUENCE-GOVERNANCE record}, 'executor_factory_calls': n}."""
     flat = []
     for it in items:
@@ -1215,7 +1369,7 @@ def govern_sequences(state_dir, items, config=None, write_root=None, approve_hig
     per = {}
     env = dict(os.environ if env is None else env, **{appr.ROOT_ENV: os.path.join(os.path.abspath(state_dir), 'approvals')})
     with Governor(state_dir, SEQUENCE_CONFIG if config is None else config, clock=lambda: clock[0], approve_high=approve_high,
-                  env=env) as g:
+                  env=env, campaign_record=campaign_record, authority_file=authority_file) as g:
         for t0, ep, i, d, t, sp, seq in flat:
             clock[0] = max(clock[0], t0 + 1)
             v = g.evaluate(d, t, sequence_problems=sp)

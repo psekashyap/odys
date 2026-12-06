@@ -995,6 +995,33 @@ class Streams(Base):
         self.assertEqual((m1['precision'], m1['recall']), (1.0, 0.5))
         m5 = out['streams']['M5-D01']
         self.assertEqual((m5['no_threshold'], sum(m5['confusion'].values())), (1, 0))
+        # what earned model authority reads (model_authority.py): the version, the detection delay, the healthy time
+        self.assertEqual(m1['model_versions'], ['M1-RULES-V2-SC-CORE-N2R', 'SYNTHETIC-EXAMPLE'])   # the abstention is another version
+        self.assertEqual(m1['fault_detection_delay_s'], 31.0)          # 10:11:15 window end - 10:10:44 onset
+        self.assertEqual(m1['pre_fault'], {'instants': 1, 'anomalous_instants': 0, 'false_incidents': 0, 'span_s': 15.0})
+
+    def test_false_incidents_are_runs_of_anomalous_healthy_instants(self):
+        feat = rj(os.path.join(EX, 'features.json'))
+        sc = rj(os.path.join(EX, 'score.scored-synthetic.json'))
+        feats, scores = [], []
+        # pre-fault instants 10:00:15 .. 10:01:30 every 15 s: A A N A N N -> two false incidents over 90 s
+        for i, anom in enumerate((1, 1, 0, 1, 0, 0)):
+            frm, to = '2026-11-14T10:%02d:%02dZ' % divmod(i * 15, 60), '2026-11-14T10:%02d:%02dZ' % divmod((i + 1) * 15, 60)
+            f = copy.deepcopy(feat)
+            f['feature_record_id'] = 'fr-%d' % i
+            f['window'] = dict(f['window'], index=i, **{'from': frm, 'to': to})
+            f = oc.seal(f)
+            feats.append(f)
+            s = copy.deepcopy(sc)
+            s.update(score_id='sc-%d' % i, score=0.9 if anom else 0.1, verdict='ANOMALOUS' if anom else 'NOT_ANOMALOUS')
+            s['stream'] = dict(s['stream'], stream_id='M3', frozen_candidate_id='SYNTHETIC-M3-V7')
+            s['threshold'] = {'defined': True, 'value': 0.5, 'source': 'synthetic'}
+            s['feature_record'] = {'feature_record_id': f['feature_record_id'], 'content_sha256': f['seal']['content_sha256'],
+                                   'contract_id': f['feature_contract']['contract_id']}
+            scores.append(oc.seal(s))
+        m3 = de.score_streams(scores, feats, synthetic_truth())['streams']['M3']
+        self.assertEqual(m3['pre_fault'], {'instants': 6, 'anomalous_instants': 3, 'false_incidents': 2, 'span_s': 90.0})
+        self.assertEqual((m3['model_versions'], m3['fault_detection_delay_s']), (['SYNTHETIC-M3-V7'], None))
 
 
 # ==================================================================================================================== Factory truth
@@ -1028,6 +1055,20 @@ class FactoryTruthReader(Base):
         self.assertEqual(t['dataset_record']['brainview_5s_status'], 'UNRECORDED')
         self.assertEqual(len(t['files']), 2 + len(os.listdir(os.path.join(FX, 'f06', 'journal'))))
         de.check_instants(t)
+
+    def test_the_world_identity_comes_from_the_sealed_world_artifact(self):
+        sp = make_store(self.d, 'f06')
+        self.assertIsNone(de.FactoryTruth(sp)(EP['f06'])['world_bundle_sha256'])       # no world artifact: unknown
+        worlds = os.path.join(self.d, 'store', 'runs', EP['f06'], 'state', 'run', 'world-artifacts', 'worlds')
+        os.makedirs(worlds)
+        with open(os.path.join(worlds, 'w.json'), 'w') as f:
+            json.dump({'WorldBundleSHA256': '4' * 64, 'WorldFiles': {}}, f)
+        t = de.FactoryTruth(sp)(EP['f06'])
+        self.assertEqual(t['world_bundle_sha256'], '4' * 64)
+        self.assertIn(os.path.join(worlds, 'w.json'), [x['path'] for x in t['files']])
+        with open(os.path.join(worlds, 'other.json'), 'w') as f:
+            json.dump({'WorldBundleSHA256': '5' * 64}, f)
+        self.assertIsNone(de.FactoryTruth(sp)(EP['f06'])['world_bundle_sha256'])       # ambiguous: never guessed
 
     def test_unknown_episode_is_refused(self):
         with self.assertRaises(de.Refused) as cm:
@@ -1105,8 +1146,10 @@ class Scorecards(Base):
 
     def test_episode_scorecard(self):
         root, epd, loader = self.layout()
-        card = de.evaluate_episode(epd, truth_loader=loader, clock=Clock(1_800_000_000))
+        card = de.evaluate_episode(epd, truth_loader=lambda e: dict(loader(e), world_bundle_sha256='6' * 64),
+                                   clock=Clock(1_800_000_000))
         self.assertTrue(common.verify_stamp(card))
+        self.assertEqual(card['world_bundle_sha256'], '6' * 64)       # the episode's world (earned model authority)
         self.assertEqual(card['schema'], de.SCORECARD_SCHEMA)
         self.assertEqual((card['verdict'], card['episode_id'], card['scenario']), ('PASS', 'example-episode', 'SYNTHETIC-F06'))
         self.assertEqual(card['families'], ['F06'])
