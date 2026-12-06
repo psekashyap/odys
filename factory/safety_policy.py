@@ -68,6 +68,10 @@ DIRECTION = {
     'wallclock.gate_a_max_s': 'max', 'wallclock.episode_max_s': 'max', 'wallclock.gate_a_gap_min_s': 'min',
     'wallclock.gate_a_gap_max_s': 'max',
 }
+# Settings with named choices, strictest first; a policy without one gets its strictest choice.
+#   host_gate.balloon_unreported: what admission does on a host whose memory balloon device is present but which does not
+#   report the balloon's current size (/proc/vmstat nr_balloon_pages): refuse (default) or admit on the normal budget.
+CHOICES = {'host_gate.balloon_unreported': ('refuse', 'admit')}
 BOOL_KEYS = {'host_gate.auto_recover'}
 INT_KEYS = {'host_gate.nodes_ready', 'host_gate.settle_min_samples'}
 CEILINGS = ('ingress', 'internal', 'retry', 'cumulative', 'trace', 'queue')
@@ -165,8 +169,21 @@ def problems(p):
             why.append('%s: provenance/source missing' % k)
         if not _value_ok(k, e['value']):
             why.append('%s: %r is not a valid value' % (k, e['value']))
+    for k, opts in CHOICES.items():
+        e = _get(L, k)
+        if e is None:
+            continue
+        if not isinstance(e, dict) or e.get('provenance') not in PROVENANCE or not e.get('source'):
+            why.append('%s: provenance/source missing' % k)
+        elif e.get('value') not in opts:
+            why.append('%s: %r is not one of %s' % (k, e.get('value'), '|'.join(opts)))
     why += _coherence({k: (_get(L, k) or {}).get('value') for k in DIRECTION})
     return why
+
+
+def _choice(L, k):
+    e = _get(L, k)
+    return e.get('value', CHOICES[k][0]) if isinstance(e, dict) else CHOICES[k][0]
 
 
 def effective_limits(policy, request=None):
@@ -175,8 +192,17 @@ def effective_limits(policy, request=None):
     if why:
         raise PolicyRefused('policy %s invalid: %s' % ((policy or {}).get('policy_id'), '; '.join(why)))
     eff = {k: _get(policy['limits'], k)['value'] for k in DIRECTION}
+    eff.update({k: _choice(policy['limits'], k) for k in CHOICES})
     bad, applied = [], {}
     for k, v in (request or {}).items():
+        if k in CHOICES:
+            opts = CHOICES[k]
+            if v not in opts or opts.index(v) > opts.index(eff[k]):
+                bad.append('%s: %r would weaken or invalidate the policy %r' % (k, v, eff[k]))
+            elif v != eff[k]:
+                applied[k] = {'from': eff[k], 'to': v}
+                eff[k] = v
+            continue
         if k not in DIRECTION:
             bad.append('%s: not a layer-B limit' % k)
             continue
@@ -216,6 +242,10 @@ def compare(policy, reference):
             out[k] = 'DIFFERENT'
         else:
             out[k] = 'STRICTER' if (a < b if d == 'max' else a > b) else 'WEAKER'
+    for k, opts in CHOICES.items():
+        a, b = _choice((policy or {}).get('limits') or {}, k), _choice((reference or {}).get('limits') or {}, k)
+        out[k] = 'SAME' if a == b else 'DIFFERENT' if a not in opts or b not in opts else \
+            'STRICTER' if opts.index(a) < opts.index(b) else 'WEAKER'
     return out
 
 

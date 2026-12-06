@@ -86,6 +86,11 @@
     "source": "host gate, checked before every episode starts: no memory balloon",
     "value": 0
    },
+   "balloon_unreported": {
+    "provenance": "DECLARED",
+    "source": "host gate and admission: a host with a memory balloon device that does not report the balloon size (refuse or admit)",
+    "value": "refuse"
+   },
    "disk_free_min_gib": {
     "provenance": "DECLARED",
     "source": "host gate, checked before every episode starts: free disk",

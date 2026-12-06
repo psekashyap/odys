@@ -91,7 +91,7 @@ Limitations:
 | Isolation | `arena/internal/worldgen`, `episodeharness` | one generated world in its own namespace, destroyed afterwards |
 | Bounded faults | `factory/safety_policy.py`, `arena/internal/fault/actuator/` | a closed set of invariants that a plan can only tighten; wall-clock bounds; actuator parameter ranges |
 | Resource guard | `tools/guard/guard.py`, `arena/internal/factory/guardbridge` | an independent process checks request rates, queue depth, span volume, memory and disk every 15 s; two consecutive breaches stop the episode and delete its namespace; a check that cannot be evaluated counts as a breach |
-| Host gate | `factory/host_capacity.py`, `preflight.py` | memory, memory balloon and disk checked before a launch; a model of the host, not a guarantee |
+| Host gate | `factory/host_capacity.py`, `preflight.py` | memory, memory balloon and disk checked before a launch; a model of the host, not a guarantee. The balloon is measured at admission: inflated (above `host_gate.balloon_kb_max`) refuses, not inflated is admitted on the normal budget, a size the host does not report is refused unless the policy sets `host_gate.balloon_unreported` to `admit`; no flag overrides it, and the campaign record keeps the state |
 | Seed integrity | `factory/campaign.py`, `factory/local_seeds.py`, `factory/planner.py` | seeds are derived before any world exists, reserved under their own lock, consumed once, and kept in append-only, hash-chained records; a corrupt record makes the planner refuse ([QUICKSTART.md](QUICKSTART.md#seeds)) |
 | Cleanup | `lifecycle.py`, `arena/internal/episodeharness/cleanup.go` | always runs, also after STOP or an error; a failed cleanup fails the run (the episode is invalid or inconclusive) and stops a campaign |
 

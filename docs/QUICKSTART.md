@@ -337,16 +337,19 @@ The live run on a real host has not happened yet. Until it has, everything below
 
 These describe how the current code behaves:
 
-- On a host with a memory balloon device (common on cloud VMs), the resource guard refuses to plan the first episode of
-  a store until a measured memory excursion is on record (`factory/host_capacity.py`). The Factory has an option to
-  accept that risk, but `odys run` does not pass it, so on such a host `odys run` refuses.
-- `odys run --plan` refuses F06 and IC-1 on a cluster where no executed run has built their bad-deploy image yet: plan
-  mode skips the image preparation they need.
+- On a host with a memory balloon device (common on cloud VMs), admission measures the balloon before each episode
+  (`factory/host_capacity.py`). An inflated balloon (larger than the safety policy's `host_gate.balloon_kb_max`) refuses
+  the episode, and the reason names the measured size. A balloon that is not inflated takes nothing, and the episode is
+  admitted on the normal memory budget. If the host does not report the balloon size, the policy file decides:
+  `host_gate.balloon_unreported` is `refuse` by default and can be set to `admit`. There is no command-line option for
+  this. `CAMPAIGN.json` records the balloon state of every episode, admitted or refused.
+- `odys run --plan` builds no image. On a cluster where no executed run has built the bad-deploy image yet, F06 and
+  IC-1 are planned up to the world selection and the image is reported as `WOULD_BUILD`: the executed run builds it
+  from `arena/Dockerfile.bad-deploy`, loads it on every node and verifies it before the episode. Their plan has no
+  inputs and no preflight, because those need the verified image.
 - DC-1v2 worlds are rare: most generated candidates fail the front-door ceiling, the traffic projection or the
-  causal-chain pairing. In offline planning on a host with a memory balloon, `odys run --all --plan` judged 1,024
-  small-sparse candidates and found none; with the balloon risk accepted (a Factory option, see above) the planner
-  found one eligible world (dc-1v2.549) among about 1,092. So `odys run DC-1v2` usually refuses on its first
-  invocation and continues the seed stream on the next.
+  causal-chain pairing. In offline planning the planner found one eligible small-sparse world (dc-1v2.549) among about
+  1,092 judged (counted under the earlier balloon rule; the first live run re-measures it). So `odys run DC-1v2` usually refuses on its first invocation and continues the seed stream on the next.
 
 ## Options and troubleshooting
 

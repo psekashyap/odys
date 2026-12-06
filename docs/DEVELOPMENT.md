@@ -101,7 +101,7 @@ calling the file directly. The options are `--list`, `--only ID,ID`, `--profile 
 |---|---|---|
 | `vm` (the default) | 300 s | every item except `models-formula-agreement` and `models-training-source-fixtures`; the development VM, which holds the private research data |
 | `ci` | 1,200 s | as `vm`, also without `models-formula-shadow-host` |
-| `export` | 2,400 s | the `vm` items plus `arena-go` (every Go package of the arena module), with what needs private data declared unavailable; the profile for this repository and for CI |
+| `export` | 900 s | the `vm` items plus `arena-go` (every Go package of the arena module), with what needs private data declared unavailable; the profile for this repository and for CI |
 
 Do not run a whole profile to test one change. Run the focused test files of what you changed
 ([Working on one component](#working-on-one-component)), or one item with `--only`.
@@ -160,7 +160,8 @@ Nothing new is needed to run the suite: the runner, the `slow` marker and the ti
 ### The public profile and its UNAVAILABLE declarations
 
 The `export` profile is the one to use in this repository. It runs the product items plus every Go package of the
-arena module (item `arena-go`), within a 2,400-second budget. Tests that cannot run here are declared in
+arena module (item `arena-go`), within a 900-second budget (measured on 2026-12-06 on 4 CPUs with a warm Go build cache:
+408 s wall clock, set by `arena-go`). Tests that cannot run here are declared in
 `tools/check/manifest.json` under `profiles.export.unavailable`, each by exact id and with its reason. They are
 removed before the run and reported separately; they are never counted as passed, and a declaration that no longer
 matches a test fails the run.

@@ -1831,7 +1831,7 @@ class LocalFactory(LocalFactoryBase):
                 mock.patch.object(factory_cli, 'verify_build_and_policy', lambda *a: None), \
                 mock.patch.object(factory_cli.planner, 'ensure_planner', ensure):
             with self.assertRaises(Stop):
-                factory_cli.plan_episode(lab, 'F01', os.path.join(self.d, 'work'), 1, False, log=lambda s: None)
+                factory_cli.plan_episode(lab, 'F01', os.path.join(self.d, 'work'), 1, log=lambda s: None)
         self.assertEqual(seen, {'ident': k, 'discovery': k, 'modcache': m})
         calls = []
         with mock.patch.object(factory_cli.subprocess, 'run', lambda argv, **kw: calls.append(argv) or
@@ -1859,7 +1859,7 @@ class LocalFactory(LocalFactoryBase):
                 mock.patch.object(factory_cli.planner, 'bad_deploy_allow', lambda *a: None), \
                 mock.patch.object(factory_cli.cm, 'gate_kwargs', lambda i: {}), mock.patch.object(factory_cli.fe, 'prepare', prepare):
             with self.assertRaises(Stop):
-                factory_cli._prepare_selected(lab, sel, {}, {}, os.path.join(self.d, 'w'), 1, False, None, None)
+                factory_cli._prepare_selected(lab, sel, {}, {}, os.path.join(self.d, 'w'), 1, None, None)
         self.assertEqual(got['kubectl'], k)
 
     # ---- C1
@@ -1976,6 +1976,7 @@ class LocalFactory(LocalFactoryBase):
         kw.setdefault('prepare', lambda *a: {})
         kw.setdefault('now', NOW + 5)
         kw.setdefault('busy', lambda: '')                    # the host scan is a double here (BusyHost tests the real one)
+        kw.setdefault('balloon', lambda: {'decision': 'ADMIT', 'reason': 'a double', 'measured_at': 'campaign launch'})
         kw.setdefault('authority_run', lambda argv, timeout: (1, 'the authority tools are doubles here'))
         kw.setdefault('science_fn', lambda *a, **k: {'status': 'OK', 'reason': 'the episode science step is a double here'})
         return le.execute(self.home, self.store, scenarios, **kw)
@@ -2613,7 +2614,7 @@ class LocalFactory(LocalFactoryBase):
         real_consume, real_ctx = factory_cli.planner.consume_seed, factory_cli.local_lab_context
         valid = {'outcome': 'COMPLETE', 'cleanup': {'status': 'CLEAN'}, 'episode_result': {'result': 'VALID_EPISODE'}}
 
-        def plan_(lab, family, work, attempt, accept, log=None, environment=None):
+        def plan_(lab, family, work, attempt, log=None, environment=None, plan_only=False):
             seen['lab'] = lab
             seen['plan'].append(family)
             if gate:
@@ -2627,7 +2628,7 @@ class LocalFactory(LocalFactoryBase):
                     'preflight': {'verdict': 'VERIFIED', 'checks': []}, 'environment': {'cluster': {'uid': 'u'}},
                     'inputs': {'spec_sha256': 's', 'spec': spec}, 'selection': {'seed': 5, 'service_count': 16}}
 
-        def run_(store, env, profile, spec, release, policy, plan_path, lifecycle_dir, accept_balloon_risk=False, world_access=None):
+        def run_(store, env, profile, spec, release, policy, plan_path, lifecycle_dir, world_access=None):
             seen['fe_run'].append({'store': store, 'spec': spec, 'release': release, 'world_access': world_access})
             open(os.path.join(os.path.dirname(plan_path), factory_cli.fe.OPERATOR_GO), 'w').close()
             return valid
@@ -2774,6 +2775,32 @@ class LocalFactory(LocalFactoryBase):
         self.assertEqual(e.exception.code, 64)
         nothing = self.execute(['F01'], runner=runner)
         self.assertEqual(common.read_json(nothing['campaign'])['episodes'][0]['post_seal']['status'], 'NOT_RUN')
+
+    def test_the_campaign_records_the_memory_balloon_of_every_episode_admitted_or_refused(self):
+        """Measured at admission, recorded in CAMPAIGN.json either way: the child's own admission record when it wrote one,
+        else the measurement taken at the launch (a child refused before its record, e.g. by an inflated balloon)."""
+        admitted = {'present': True, 'reported': True, 'size_gib': 0.0, 'inflated': False, 'decision': 'ADMIT',
+                    'reason': 'the memory balloon is not inflated', 'measured_at': 'admission'}
+        inflated = {'present': True, 'reported': True, 'size_gib': 3.0, 'inflated': True, 'decision': 'REFUSE',
+                    'reason': 'the memory balloon is inflated: 3.00 GiB now', 'measured_at': 'campaign launch'}
+
+        def runner(argv, env, cwd):
+            fam = argv[argv.index('--family') + 1]
+            if fam == 'F03':
+                return 3                                          # refused before its record: nothing ran
+            d = factory_cli.invocation_dir(argv[argv.index('--store') + 1], argv[argv.index('--invocation-dir') + 1])
+            common.write_once(os.path.join(d, 'RESULT.json'), {'family': fam, 'attempts': [
+                {'attempt': 1, 'episode_id': 'ep-' + fam, 'result': 'VALID_EPISODE', 'cleanup': 'CLEAN', 'balloon': admitted}]}, mode=0o444)
+            return 0
+        out = self.execute(['F01', 'F03'], runner=runner, balloon=lambda: dict(inflated))
+        eps = {e['scenario']: e for e in common.read_json(out['campaign'])['episodes']}
+        self.assertEqual((eps['F01']['outcome'], eps['F01']['balloon']), ('VALID', admitted))
+        self.assertEqual((eps['F03']['outcome'], eps['F03']['balloon']), ('REFUSED', inflated))
+        with mock.patch('factory.host_capacity.probe', lambda: {'balloon_present': True, 'balloon_now_gib': None}):
+            b = le.balloon_at_launch()
+        self.assertEqual((b['decision'], b['unreported_setting'], b['measured_at']), ('REFUSE', 'refuse', 'campaign launch'))
+        with mock.patch('factory.host_capacity.probe', mock.Mock(side_effect=OSError('no /proc'))):
+            self.assertEqual(le.balloon_at_launch()['decision'], 'NOT_VERIFIED')
 
     def test_resume_continues_an_interrupted_campaign_and_skips_the_finished_episodes(self):
         runner, launched = self.recorder()
@@ -3388,7 +3415,7 @@ def public_doubles(state_dir, script):
         log(fn='local_lab_context', home=home, kubeconfig=os.environ.get('KUBECONFIG'))
         return real_ctx(store, home, **kw)
 
-    def plan_(lab, family, work, attempt, accept, log_=None, **kw):
+    def plan_(lab, family, work, attempt, log_=None, **kw):
         log(fn='plan_episode', family=family, profile=lab.get('profile'), kubectl=lab.get('kubectl'))
         rd = os.path.join(lab['store'], 'runs', 'ep-%s' % family)
         os.makedirs(rd, exist_ok=True)
@@ -3399,7 +3426,7 @@ def public_doubles(state_dir, script):
                 'preflight': {'verdict': 'VERIFIED', 'checks': []}, 'environment': {'cluster': {'uid': 'u'}},
                 'inputs': {'spec_sha256': 's', 'spec': spec}, 'selection': {'seed': 5, 'service_count': 16}}
 
-    def run_(store, env, profile, spec, release, policy, plan_path, lifecycle_dir, accept_balloon_risk=False, **kw):
+    def run_(store, env, profile, spec, release, policy, plan_path, lifecycle_dir, **kw):
         log(fn='fe.run', family=spec['family'], store=store, manifest=release['manifest_path'])
         open(os.path.join(os.path.dirname(plan_path), factory_cli.fe.OPERATOR_GO), 'w').close()
         return valid
@@ -3879,8 +3906,62 @@ class BadImageVerifier(LocalBase):
                     mock.patch.object(factory_cli.planner, 'offer_problem', lambda *a, **kw: None), \
                     mock.patch.object(factory_cli.hc, 'host_gate', lambda *a, **kw: self.fail('refused before the host gate')), \
                     self.assertRaises(factory_cli.FactoryRefused) as cm:
-                factory_cli.plan_episode(lab, 'F06', os.path.join(self.d, 'work'), 1, False, log=lambda s: None)
+                factory_cli.plan_episode(lab, 'F06', os.path.join(self.d, 'work'), 1, log=lambda s: None)
             self.assertIn(rx, str(cm.exception))
+
+    def test_a_plan_reports_a_missing_bad_image_as_would_build_and_an_executed_run_still_refuses(self):
+        """`odys run --plan` builds nothing: F06 (and IC-1's F06 member) without its verified bad image is PLANNED with the
+        image reported as WOULD_BUILD (the executed run builds, loads and verifies it from arena/Dockerfile.bad-deploy).
+        The node and cluster identity is still required, and an executed run still refuses without verified records."""
+        _, _, names = self.verified()
+        full = {'runtime_image': self.good_ref, 'revision': self.REV, 'nodes': names, 'cluster_uid': 'ks-uid-1'}
+        empty = os.path.join(self.d, 'empty-store')
+        os.makedirs(empty)
+        for fam in ('F06', 'IC-1'):
+            with self.subTest(family=fam):
+                self.assertIn('no verified bad-deploy image', str(pl.offer_problem(fam, empty, full)))
+                self.assertIsNone(pl.offer_problem(fam, empty, full, bad_image_pending=True))
+                self.assertIn('kube-system uid', str(pl.offer_problem(fam, empty, dict(full, cluster_uid=None), bad_image_pending=True)))
+
+                class Stop(Exception):
+                    pass
+
+                def planner_fn(*a, **kw):
+                    raise Stop()
+                with self.assertRaisesRegex(pl.PlannerRefused, 'no verified bad-deploy image'):
+                    pl.select(fam, 'exe', {}, {}, empty, 'ks-uid-1', os.path.join(self.d, 'sel'), host={'mem_available_gib': 60.0},
+                              lab_identity=full, planner_fn=planner_fn)
+                with self.assertRaises(Stop, msg='a plan goes on to judge worlds'):
+                    pl.select(fam, 'exe', {}, safety_policy.load(), empty, 'ks-uid-1', os.path.join(self.d, 'sel'),
+                              host={'mem_available_gib': 60.0}, lab_identity=full, planner_fn=planner_fn, bad_image_pending=True)
+        lab = {'store': empty, 'context': 'kind-odys-local', 'policy': {}, 'candidate': {'source': {'revision': self.REV}},
+               'image_repository': 'localhost/arena-runtime', 'image_digest': self.GOOD_ID}
+        seen = {}
+        sel = {'key': 'f06.7', 'seed': 7, 'explanation': 'eligible', 'rejected': []}
+        with mock.patch.object(factory_cli, 'lab_identity', lambda lab_: dict(full)), \
+                mock.patch.object(factory_cli.hc, 'host_gate', lambda *a, **kw: {'status': factory_cli.hc.VERIFIED, 'reason': 'ok'}), \
+                mock.patch.object(factory_cli, 'fresh_environment', lambda *a, **kw: {'cluster': {'uid': 'ks-uid-1'}}), \
+                mock.patch.object(factory_cli, 'verify_build_and_policy', lambda *a: None), \
+                mock.patch.object(factory_cli.planner, 'ensure_planner', lambda *a: ('exe', 'tree')), \
+                mock.patch.object(factory_cli, 'judge_authority', lambda *a: ({'cluster_cpu_milli': 1, 'cluster_memory_mib': 1,
+                                                                              'cluster_pods': 1, 'nodes': []}, {})), \
+                mock.patch.object(factory_cli.planner, 'world_block', lambda *a, **kw: {}), \
+                mock.patch.object(factory_cli.planner, 'select', lambda *a, **kw: seen.setdefault('select', kw) and dict(sel)), \
+                mock.patch.object(factory_cli.planner, 'release_seed', lambda store, s, why: seen.setdefault('released', why)), \
+                mock.patch.object(factory_cli, '_prepare_selected', lambda *a, **kw: self.fail('a WOULD_BUILD plan writes no inputs')):
+            out = factory_cli.run_family(lab, 'F06', 1, os.path.join(self.d, 'run'), log=lambda s: None, plan_only=True)
+            a = out['attempts'][-1]
+            self.assertEqual(a['result'], 'PLANNED (--plan-only: not executed)')
+            self.assertEqual((a['would_build']['status'], a['would_build']['recipe']), ('WOULD_BUILD', 'arena/Dockerfile.bad-deploy'))
+            self.assertIn('no verified bad-deploy image', ' '.join(a['would_build']['reasons']))
+            self.assertEqual((a['world'], seen['select']['bad_image_pending'], seen['released']), ({'key': 'f06.7', 'seed': 7}, True, 'plan only'))
+            with self.assertRaisesRegex(factory_cli.FactoryRefused, 'no verified bad-deploy image'):
+                factory_cli.plan_episode(lab, 'F06', os.path.join(self.d, 'work-x'), 1, log=lambda s: None)
+        inv = le._new_invocation_dir(empty, NOW)
+        factory_cli.invocation_dir(empty, inv)
+        common.write_once(os.path.join(inv, 'RESULT.json'), out, mode=0o444)
+        planned = le._child_outcome('F06', inv, 0, False)
+        self.assertEqual((planned['outcome'], planned['would_build']['status']), ('PLANNED', 'WOULD_BUILD'))
 
 
 if __name__ == '__main__':

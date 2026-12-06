@@ -526,7 +526,8 @@ CLASS_S = {
     'guard.ceilings.ingress': 3.0, 'guard.ceilings.internal': 300.0, 'guard.ceilings.retry': 30.0, 'guard.ceilings.cumulative': 120000.0,
     'guard.ceilings.trace': 320000.0, 'guard.ceilings.queue': 500.0, 'guard.floors.mem_available_min_gib': 4,
     'guard.floors.disk_free_min_gib': 12, 'guard.startup_timeout_s': 900, 'guard.teardown_timeout_s': 600,
-    'wallclock.gate_a_max_s': 4196, 'wallclock.episode_max_s': 3599, 'wallclock.gate_a_gap_min_s': 125, 'wallclock.gate_a_gap_max_s': 1800}
+    'wallclock.gate_a_max_s': 4196, 'wallclock.episode_max_s': 3599, 'wallclock.gate_a_gap_min_s': 125, 'wallclock.gate_a_gap_max_s': 1800,
+    'host_gate.balloon_unreported': 'refuse'}
 R3_ENV = {'cluster': {'uid': '5e5e0004-0000-4000-8000-5e5e00000004', 'kubernetes_version': 'v1.34.0', 'node_count': 3},
           'context': 'kind-arena-day9'}
 
@@ -629,7 +630,7 @@ class GH8Safety(unittest.TestCase):
         want.update({'host_gate.mem_available_min_gib': 8, 'host_gate.disk_free_min_gib': 6})
         self.assertEqual(got, want)
         self.assertEqual({k: type(v) for k, v in got.items()}, {k: type(v) for k, v in want.items()})
-        self.assertEqual(set(sp.DIRECTION), set(want))
+        self.assertEqual(set(sp.DIRECTION) | set(sp.CHOICES), set(want))
         for inv in ('stop_honoured', 'single_kubernetes_writer', 'mandatory_cleanup_namespace_destroy', 'planner_tighten_only',
                     'host_gate_at_every_case_start', 'guard_ceilings_enforced', 'seed_protection_one_seed_per_episode'):
             self.assertIn(inv, sp.INVARIANTS)

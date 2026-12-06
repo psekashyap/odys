@@ -17,8 +17,12 @@ Admission (fail closed; NOT_VERIFIED when evidence is missing):
   OOM budget    world + HARD_RESERVE <= MemAvailable                         else REFUSED (modelled OOM risk; never overridable)
                 (a check of a MODEL, not a guarantee: residual OOM risk remains if the world exceeds the model, or memory
                  is taken faster than the guard's 2 x 15 s floor detection plus teardown, e.g. a fast balloon inflation)
-  completion    world + guard floor + balloon reserve <= MemAvailable       else REFUSED as BALLOON_ABORT_RISK, unless the
-                operator explicitly accepts that a balloon excursion like the recorded one may make the guard abort (safe stop)
+  balloon       measured at admission (balloon_state): a balloon device whose current size (/proc/vmstat nr_balloon_pages)
+                is above the policy's host_gate.balloon_kb_max is inflated -> REFUSED; not inflated -> it takes nothing now and
+                the normal budget applies; a device that does not report its size -> the policy's host_gate.balloon_unreported
+                decides (default refuse). The state is recorded in every admission record, admitted or refused.
+  completion    world + guard floor + balloon reserve <= MemAvailable       else REFUSED as BALLOON_ABORT_RISK (a balloon
+                excursion like the recorded one would make the guard abort the episode)
   host gate     balloon now <= policy balloon_kb_max, MemAvailable / disk >= policy host-gate floors, settled over
                 settle_min_samples samples spanning settle_s, waiting at most max_hold_s (the V1 host gate, now in V2).
 Episodes stay sequential: the single-writer lock and the namespace check refuse concurrency; nothing here relaxes them.
@@ -94,7 +98,8 @@ def probe(meminfo=_meminfo, vmstat=_vmstat, device=balloon_device, disk_path='/'
     return {'at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'mem_total_gib': m['MemTotal'] / GIB,
             'mem_available_gib': m['MemAvailable'] / GIB, 'swap_total_gib': m.get('SwapTotal', 0) / GIB,
             'balloon_present': present, 'balloon_deflate_on_oom': deflate,
-            'balloon_now_gib': v.get('nr_balloon_pages', 0) * PAGE / GIB,
+            # None when the kernel does not report the balloon size (balloon_state: the policy decides)
+            'balloon_now_gib': v['nr_balloon_pages'] * PAGE / GIB if 'nr_balloon_pages' in v else None,
             'balloon_inflate_pages_total': v.get('balloon_inflate'), 'cpus': os.cpu_count(),
             'disk_free_gib': st.f_bavail * st.f_frsize / GIB}
 
@@ -116,7 +121,7 @@ def derive_from_guard_ledger(ledger_path, services, requested_memory_mib, episod
     baseline = ticks[0][2]
     def _sec(at):
         return time.mktime(time.strptime(at[:19], '%Y-%m-%dT%H:%M:%S'))
-    hs = sorted((_sec(s['at']), s.get('balloon_now_gib', 0.0)) for s in host_samples or [] if s.get('at'))
+    hs = sorted((_sec(s['at']), s.get('balloon_now_gib') or 0.0) for s in host_samples or [] if s.get('at'))
 
     def balloon_at(at):   # the nearest host sample within 15 s (the sampling period); none -> 0
         if not hs:
@@ -265,8 +270,7 @@ def has_history(store_root):
     return any(x.startswith('CALIBRATION.') for x in _names(store_root, 'capacity'))
 
 
-def _admit_first_world(rec, services, policy, store_root, host, lim, floor, accept_balloon_risk, requested_memory_mib,
-                       requested_cpu_milli, now):
+def _admit_first_world(rec, services, policy, store_root, host, lim, floor, requested_memory_mib, requested_cpu_milli, now):
     """The verdict for a store with no capacity history: the world's requested memory x UNCERTAINTY stands in for the
     missing per-service model; every other quantity is measured (host), and no acceptance overrides a deficit."""
     rec = dict(rec, basis=FIRST_WORLD_BASIS, uncertainty=UNCERTAINTY)
@@ -280,9 +284,6 @@ def _admit_first_world(rec, services, policy, store_root, host, lim, floor, acce
     if not (ok(requested_memory_mib) and requested_memory_mib > 0 and ok(requested_cpu_milli) and requested_cpu_milli > 0):
         return dict(rec, status=NOT_VERIFIED, reason='first-world admission needs the world\'s requested memory and CPU: '
                     'without a calibration they are the only bound on its footprint')
-    if host['balloon_present'] and not accept_balloon_risk:
-        return dict(rec, status=NOT_VERIFIED, reason='this host has a memory balloon but no recorded excursion: its size is '
-                    'unknown, so the completion budget cannot be verified (record evidence or explicitly accept the risk)')
     cpu_cap = int(host['cpus']) * 1000 - HOST_IDLE_CPU_MILLI
     rec['cpu'] = {'requested_milli': requested_cpu_milli, 'physical_cap_milli': cpu_cap}
     if requested_cpu_milli > cpu_cap:
@@ -298,19 +299,45 @@ def _admit_first_world(rec, services, policy, store_root, host, lim, floor, acce
     if rec['oom_budget_gib'] < 0:
         return dict(rec, status=REFUSED, reason='modelled OOM risk: the requested world x %.1f (%.1f GiB) plus %.0f GiB reserve '
                     'exceeds MemAvailable %.1f GiB' % (UNCERTAINTY, world, HARD_RESERVE_GIB, avail))
-    if rec['completion_budget_gib'] < 0:   # no balloon is involved in this deficit, so there is nothing an operator could accept
+    if rec['completion_budget_gib'] < 0:
         return dict(rec, status=REFUSED, reason='the requested world (%.1f GiB) would take MemAvailable %.1f GiB below the '
                     '%.0f GiB guard floor: the guard would abort it' % (world, avail, floor))
-    if host['balloon_present']:
-        rec['risk'] = 'BALLOON_ABORT_RISK_ACCEPTED'
     return dict(rec, status=VERIFIED, reason='first world, admitted by its requested memory x %.1f = %.1f GiB (no calibration '
                 'yet): OOM budget %.1f GiB, completion budget %.1f GiB with the %.0f GiB guard floor kept'
                 % (UNCERTAINTY, world, rec['oom_budget_gib'], rec['completion_budget_gib'], floor))
 
 
 # ---------------------------------------------------------------- admission
-def admit(services, policy, store_root, host=None, accept_balloon_risk=False, requested_memory_mib=None, requested_cpu_milli=None,
-          now=None):
+def balloon_state(host, lim):
+    """The memory balloon as admission measures it, recorded in every admission record: present (a virtio balloon device),
+    reported (the host reports its current size), size_gib, inflated (size above host_gate.balloon_kb_max), the
+    host_gate.balloon_unreported setting when it decided, and the decision: ADMIT, REFUSE or NOT_VERIFIED (no measurement).
+    A reported inflated size is refused whether or not a device was detected."""
+    present, size = host.get('balloon_present'), host.get('balloon_now_gib')
+    reported = type(size) in (int, float) and size == size and size >= 0
+    kb_max = lim.get('host_gate.balloon_kb_max', 0)
+    st = {'present': present, 'reported': reported, 'size_gib': round(size, 3) if reported else None, 'threshold_kb': kb_max,
+          'inflated': (size * GIB / 1024 > kb_max) if reported else None, 'unreported_setting': None}
+    if st['inflated']:   # a reported size decides first: a non-virtio or unbound balloon driver has no detected device
+        return dict(st, decision='REFUSE', reason='the memory balloon is inflated: %.2f GiB now, above the policy\'s '
+                    'host_gate.balloon_kb_max %s KiB%s' % (size, kb_max, '' if present else ' (no balloon device detected)'))
+    if not isinstance(present, bool):
+        return dict(st, decision=NOT_VERIFIED, reason='the host did not report whether it has a memory balloon device')
+    if not present:
+        return dict(st, decision='ADMIT', reason='no memory balloon device' + (' and none inflated (%.2f GiB now)' % size
+                                                                              if reported else ''))
+    if reported:
+        return dict(st, decision='ADMIT', reason='the memory balloon is not inflated (%.2f GiB now): it takes nothing' % size)
+    setting = lim.get('host_gate.balloon_unreported', 'refuse')
+    st['unreported_setting'] = setting
+    if setting == 'admit':
+        return dict(st, decision='ADMIT', reason='the host does not report the memory balloon size; the policy\'s '
+                    'host_gate.balloon_unreported is admit')
+    return dict(st, decision='REFUSE', reason='the host does not report the memory balloon size, and the policy\'s '
+                'host_gate.balloon_unreported is %s' % setting)
+
+
+def admit(services, policy, store_root, host=None, requested_memory_mib=None, requested_cpu_milli=None, now=None):
     """Capacity verdict for a world of `services` services on this host now. Never raises.
     Beyond EXTRAPOLATION_FACTOR x the largest calibrated world the projection is at least the world's requested memory (the
     per-service model is not trusted outside its evidence). Requested CPU must fit the physical CPUs (counted once) less the
@@ -319,19 +346,21 @@ def admit(services, policy, store_root, host=None, accept_balloon_risk=False, re
     lim = safety_policy.effective_limits(policy)['limits']
     floor = float(lim.get('guard.floors.mem_available_min_gib', 4))
     per, reserve, ev = model(effective_calibration(store_root))
-    rec = {'schema': SCHEMA, 'services': services, 'host': host, 'guard_floor_gib': floor, 'model': ev}
+    balloon = balloon_state(host, lim)
+    rec = {'schema': SCHEMA, 'services': services, 'host': host, 'guard_floor_gib': floor, 'model': ev, 'balloon': balloon}
+    if balloon['decision'] == 'REFUSE':
+        return dict(rec, status=REFUSED, reason=balloon['reason'])
+    if balloon['decision'] != 'ADMIT':
+        return dict(rec, status=NOT_VERIFIED, reason='admission needs a measured host: %s' % balloon['reason'])
     if per is None and not has_history(store_root):
         try:
-            return _admit_first_world(rec, services, policy, store_root, host, lim, floor, accept_balloon_risk,
-                                      requested_memory_mib, requested_cpu_milli, now)
+            return _admit_first_world(rec, services, policy, store_root, host, lim, floor, requested_memory_mib,
+                                      requested_cpu_milli, now)
         except Exception as e:   # noqa: BLE001 - admit never raises, and a first-world check that cannot run admits nothing
             return dict(rec, status=NOT_VERIFIED, reason='first-world admission could not be evaluated: %s: %s' % (type(e).__name__, e))
     if per is None:
         return dict(rec, status=NOT_VERIFIED, reason='no calibration evidence for this host: capacity cannot be admitted '
                     '(record one with host_capacity.derive_from_guard_ledger from a completed episode)')
-    if host['balloon_present'] and reserve == 0.0 and not accept_balloon_risk:
-        return dict(rec, status=NOT_VERIFIED, reason='this host has a memory balloon but no recorded excursion: its size is '
-                    'unknown, so the completion budget cannot be verified (record evidence or explicitly accept the risk)')
     world = round(services * per, 2)
     largest = max([int(r.get('services') or 0) for r in (effective_calibration(store_root) or {}).get('records') or []] or [0])
     if services > largest * EXTRAPOLATION_FACTOR:
@@ -356,15 +385,10 @@ def admit(services, policy, store_root, host=None, accept_balloon_risk=False, re
         return dict(rec, status=REFUSED, reason='modelled OOM risk: the projected world (%.1f GiB) plus %.0f GiB reserve exceeds '
                     'MemAvailable %.1f GiB' % (world, HARD_RESERVE_GIB, avail))
     if rec['completion_budget_gib'] < 0:
-        if accept_balloon_risk:
-            return dict(rec, status=VERIFIED, risk='BALLOON_ABORT_RISK_ACCEPTED',
-                        reason='projected within the modelled OOM budget (an estimate, not a guarantee); a balloon excursion like the recorded %.1f GiB could take MemAvailable '
-                               'below the %.0f GiB guard floor, which aborts the episode safely (operator accepted)' % (reserve, floor))
         return dict(rec, status=REFUSED, risk='BALLOON_ABORT_RISK',
                     reason='a balloon excursion like the recorded %.1f GiB would take MemAvailable below the %.0f GiB guard '
                            'floor with this world (projected %.1f GiB): the guard would abort it. Choose a smaller world, '
-                           'free host memory, use a VM without memory ballooning, or explicitly accept the abort risk'
-                           % (reserve, floor, world))
+                           'free host memory or use a VM without memory ballooning' % (reserve, floor, world))
     return dict(rec, status=VERIFIED, reason='projected world %.1f GiB fits: OOM budget %.1f GiB, completion budget %.1f GiB '
                 '(guard floor %.0f GiB and balloon reserve %.1f GiB kept)' % (world, rec['oom_budget_gib'],
                                                                         rec['completion_budget_gib'], floor, reserve))
@@ -375,13 +399,13 @@ def admit(services, policy, store_root, host=None, accept_balloon_risk=False, re
 MAX_SERVICES_SEARCH = 512
 
 
-def max_services(policy, store_root, host=None, accept_balloon_risk=False):
+def max_services(policy, store_root, host=None):
     """The largest service count admit() would accept now (0 when none, MAX_SERVICES_SEARCH at most), for the planner's
     explanations."""
     host = host or probe()
     best = 0
     for n in range(1, MAX_SERVICES_SEARCH + 1):
-        if admit(n, policy, store_root, host=host, accept_balloon_risk=accept_balloon_risk)['status'] != VERIFIED:
+        if admit(n, policy, store_root, host=host)['status'] != VERIFIED:
             break
         best = n
     return best
@@ -390,7 +414,8 @@ def max_services(policy, store_root, host=None, accept_balloon_risk=False):
 def host_gate(policy, probe_fn=probe, sleep=time.sleep, clock=time.monotonic, on_wait=None):
     """The V1 host gate on the physical host, using the adopted policy's host_gate values: balloon <= balloon_kb_max,
     MemAvailable and disk above their floors, settled for settle_min_samples samples spanning settle_s, polled every
-    poll_s, waiting at most max_hold_s. Returns VERIFIED with the samples, or REFUSED with the last reason."""
+    poll_s, waiting at most max_hold_s. Returns VERIFIED with the samples, or REFUSED with the last reason. A balloon whose
+    size the host does not report never settles by waiting: host_gate.balloon_unreported decides at once (balloon_state)."""
     lim = safety_policy.effective_limits(policy)['limits']
     g = lambda k, d: lim.get('host_gate.' + k, d)   # noqa: E731
     bmax, mem_min, disk_min = g('balloon_kb_max', 0), g('mem_available_min_gib', 25), g('disk_free_min_gib', 36)
@@ -398,8 +423,12 @@ def host_gate(policy, probe_fn=probe, sleep=time.sleep, clock=time.monotonic, on
     t0, clean, samples = clock(), [], []
     while True:
         h = probe_fn()
-        why = []
-        if h['balloon_now_gib'] * GIB / 1024 > bmax:
+        why, b = [], balloon_state(h, lim)
+        if b['present'] and not b['reported']:
+            if b['decision'] != 'ADMIT':
+                return {'status': REFUSED, 'samples': samples + [dict(h, clean=False, reasons=[b['reason']])],
+                        'waited_s': round(clock() - t0, 1), 'balloon': b, 'reason': 'host gate: %s' % b['reason']}
+        elif (h['balloon_now_gib'] or 0.0) * GIB / 1024 > bmax:
             why.append('memory balloon inflated (%.2f GiB > %s KiB allowed)' % (h['balloon_now_gib'], bmax))
         if h['mem_available_gib'] < mem_min:
             why.append('MemAvailable %.1f GiB < host-gate floor %s GiB' % (h['mem_available_gib'], mem_min))

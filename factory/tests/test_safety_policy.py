@@ -114,6 +114,22 @@ class Values(unittest.TestCase):
             with self.subTest(req=req), self.assertRaisesRegex(sp.PolicyRefused, 'PLANNER_MAY_NOT_WEAKEN'):
                 sp.effective_limits(p, req)
 
+    def test_the_unreported_balloon_setting_defaults_to_refuse_and_only_tightens(self):
+        p = sp.load()
+        self.assertEqual(sp.effective_limits(p)['limits']['host_gate.balloon_unreported'], 'refuse', 'the committed default')
+        del p['limits']['host_gate']['balloon_unreported']
+        self.assertEqual(sp.problems(p), [])
+        self.assertEqual(sp.effective_limits(p)['limits']['host_gate.balloon_unreported'], 'refuse', 'absent -> refuse')
+        self.assertTrue(sp.problems(setv(sp.load(), 'host_gate.balloon_unreported', 'yes')))
+        self.assertTrue(sp.problems(setv(sp.load(), 'host_gate.balloon_unreported', True)))
+        admit = setv(sp.load(), 'host_gate.balloon_unreported', 'admit')
+        self.assertEqual(sp.problems(admit), [])
+        e = sp.effective_limits(admit, {'host_gate.balloon_unreported': 'refuse'})
+        self.assertEqual(e['tightened'], {'host_gate.balloon_unreported': {'from': 'admit', 'to': 'refuse'}})
+        with self.assertRaisesRegex(sp.PolicyRefused, 'PLANNER_MAY_NOT_WEAKEN'):
+            sp.effective_limits(sp.load(), {'host_gate.balloon_unreported': 'admit'})
+        self.assertEqual(sp.compare(admit, sp.load())['host_gate.balloon_unreported'], 'WEAKER')
+
     def test_compare(self):
         p, q = sp.load(), sp.load()
         setv(q, 'guard.ceilings.internal', 900.0)

@@ -1,7 +1,7 @@
 """The one-command Factory (odys.factory.v2.factory-cli.v1).
 
-  odys factory run --family F01 --local-home DIR [--profile P] [--max-attempts N] [--plan-only] [--accept-balloon-risk]
-  odys factory run --all --local-home DIR [--profile P] [--accept-balloon-risk]
+  odys factory run --family F01 --local-home DIR [--profile P] [--max-attempts N] [--plan-only]
+  odys factory run --all --local-home DIR [--profile P]
   odys factory check | status | readiness | scale | streams | report | reconcile
 
 THE OPERATOR SAYS WHAT TO TEST; THE FACTORY DECIDES HOW, SAFELY. Every step is the existing shared path:
@@ -272,20 +272,27 @@ def fresh_episode_id(store_root, cid, key, attempt):
     return cm.episode_id(cid, key, n)
 
 
-def plan_episode(lab, family, work, attempt, accept_balloon_risk, log=say, environment=None):
-    """Host gate -> discovery -> capacity -> selection -> inputs -> prepare -> preflight. Returns the prepared episode."""
+def plan_episode(lab, family, work, attempt, log=say, environment=None, plan_only=False):
+    """Host gate -> discovery -> capacity -> selection -> inputs -> prepare -> preflight. Returns the prepared episode.
+    plan_only (`odys run --plan`, which builds no image): F06 (or a compound with it) whose bad-deploy image an executed run
+    would build (planner.f06_image_pending) is planned up to the world selection and returned with would_build (WOULD_BUILD);
+    its inputs need the verified image, so none are written. An executed run refuses it here, as before."""
     pol = lab['policy']
     ident = lab_identity(lab)
-    why = planner.offer_problem(family, lab['store'], ident)
+    why = planner.offer_problem(family, lab['store'], ident, bad_image_pending=plan_only)
     if why:
         raise FactoryRefused(why)
     members = planner.COMPOUNDS[family]['members'] if family in planner.COMPOUNDS else (family,)
-    bad_image = None
+    bad_image = would_build = None
     if 'F06' in members:
         # the binding written into the inputs is the one judged against this lab's nodes and kube-system UID
         bad_image, fp = planner.f06_problems(lab['store'], nodes_required=True, **ident)
-        if fp:
+        if fp and not (plan_only and planner.f06_image_pending(fp)):
             raise FactoryRefused('F06 bad deploy (DEF-010): %s' % '; '.join(fp))
+        if fp:
+            would_build = {'status': 'WOULD_BUILD', 'image': 'bad-deploy (F06)', 'recipe': 'arena/Dockerfile.bad-deploy',
+                           'detail': planner.F06_WOULD_BUILD, 'reasons': fp}
+            log('F06 bad-deploy image: WOULD_BUILD (%s)' % planner.F06_WOULD_BUILD)
     log('host gate: waiting for a settled host (balloon empty, memory and disk above the policy floors)...')
     g = hc.host_gate(pol, on_wait=lambda why: log('  waiting: %s' % '; '.join(why)))
     if g['status'] != hc.VERIFIED:
@@ -309,12 +316,14 @@ def plan_episode(lab, family, work, attempt, accept_balloon_risk, log=say, envir
     # the seed stream (SEED-STREAM-V1): the selected key is RESERVED for this plan before any input is written; the runner GO
     # consumes it (factory_episode.authorize_runner); a plan refused before its GO releases it
     sel = planner.select(family, exe, block, pol, lab['store'], env['cluster']['uid'], work,
-                         accept_balloon_risk=accept_balloon_risk, lab_identity=ident, reserve=os.path.abspath(work))
+                         lab_identity=ident, reserve=os.path.abspath(work), bad_image_pending=plan_only)
     log('world: %s seed %d -> %s' % (sel['key'], sel['seed'], sel['explanation']))
     for r in sel['rejected'][:5]:
         log('  skipped %s: %s' % (r['key'], r['why']))
+    if would_build:
+        return {'would_build': would_build, 'selection': sel, 'work': work, 'planner_tree': tree}
     try:
-        prepared = _prepare_selected(lab, sel, block, env, work, attempt, accept_balloon_risk, bad_image, authority)
+        prepared = _prepare_selected(lab, sel, block, env, work, attempt, bad_image, authority)
     except Exception as e:
         planner.release_seed(lab['store'], sel, 'plan refused before the runner GO: %s' % e)
         raise
@@ -323,7 +332,7 @@ def plan_episode(lab, family, work, attempt, accept_balloon_risk, log=say, envir
     return dict(prepared, planner_tree=tree)
 
 
-def _prepare_selected(lab, sel, block, env, work, attempt, accept_balloon_risk, bad_image, authority=None):
+def _prepare_selected(lab, sel, block, env, work, attempt, bad_image, authority=None):
     """Inputs -> prepare -> preflight for one selection (plan_episode releases its seed if this refuses)."""
     from . import local_env
     pol = lab['policy']
@@ -341,7 +350,7 @@ def _prepare_selected(lab, sel, block, env, work, attempt, accept_balloon_risk, 
     if plan.get('status') != 'PREPARED':
         raise FactoryRefused('plan refused: %s' % plan.get('reasons'))
     pp = os.path.join(plan['run_dir'], 'PLAN.json')
-    pfr = preflight.run_preflight(pp, lab['release'], pol, env, lab['store'], authority=authority, accept_balloon_risk=accept_balloon_risk)
+    pfr = preflight.run_preflight(pp, lab['release'], pol, env, lab['store'], authority=authority)
     pfr['checks'].append(admission_preview(lab, env, spec, pp))
     if pfr['checks'][-1]['status'] != preflight.VERIFIED:
         pfr['verdict'] = preflight.REFUSED
@@ -502,16 +511,27 @@ def world_access(lab):
     return local_env.WorldRbac(lab['local_home'], name=lab['scope']['cluster']['name'], writer=writer)
 
 
-def run_family(lab, family, max_attempts, accept_balloon_risk, root, log=say, plan_only=False, environment=None):
+def run_family(lab, family, max_attempts, root, log=say, plan_only=False, environment=None):
     """Plan and run one scenario (up to max_attempts started attempts). Returns {'family', 'attempts'}."""
     out = {'family': family, 'attempts': []}
     access = None if plan_only else world_access(lab)   # before any seed is reserved: a refusal here starts nothing
     for attempt in range(1, max_attempts + 1):
         work = os.path.join(root, '%s-a%d' % (family.lower(), attempt))
-        prepared = plan_episode(lab, family, work, attempt, accept_balloon_risk, log=log, environment=environment)
+        prepared = plan_episode(lab, family, work, attempt, log=log, environment=environment, plan_only=plan_only)
+        if prepared.get('would_build'):            # a plan only: the executed run builds the image first
+            sel = prepared['selection']
+            out['attempts'].append({'attempt': attempt, 'episode_id': None, 'work': work,
+                                    'world': {'key': sel['key'], 'seed': sel['seed']}, 'would_build': prepared['would_build'],
+                                    'result': 'PLANNED (--plan-only: not executed)'})
+            planner.release_seed(lab['store'], sel, 'plan only')
+            log('planned %s on world %s (the bad-deploy image WOULD_BUILD in an executed run)' % (family, sel['key']))
+            return out
         bad = [c for c in prepared['preflight']['checks'] if c['status'] != preflight.VERIFIED]
+        cap = next((c for c in prepared['preflight']['checks'] if c.get('id') == 'host_capacity'), {})
+        balloon = (cap.get('evidence') or {}).get('balloon')     # the admission's balloon measurement (CAMPAIGN.json keeps it)
         a = {'attempt': attempt, 'episode_id': prepared['episode_id'], 'plan_sha256': prepared['plan_sha256'],
-             'preflight': prepared['preflight']['verdict'], 'work': work}
+             'preflight': prepared['preflight']['verdict'], 'work': work,
+             'balloon': dict(balloon, measured_at='admission') if balloon else None}
         out['attempts'].append(a)
         log('plan %s  episode %s  preflight %s' % (prepared['plan_sha256'][:16], prepared['episode_id'], prepared['preflight']['verdict']))
         for c in bad:
@@ -528,7 +548,7 @@ def run_family(lab, family, max_attempts, accept_balloon_risk, root, log=say, pl
         try:
             rec = fe.run(lab['store'], prepared['environment'], _profile(lab), spec,
                          lab['release'], lab['policy'], prepared['plan_path'],
-                         os.path.join(lab['store'], 'runs', prepared['episode_id'] + '-lifecycle'), accept_balloon_risk=accept_balloon_risk,
+                         os.path.join(lab['store'], 'runs', prepared['episode_id'] + '-lifecycle'),
                          **({'world_access': access} if access else {}))
         except fe.FactoryEpisodeRefused as e:
             a['result'] = 'REFUSED'
@@ -559,7 +579,7 @@ def _profile(lab=None):
     return prof.builtin_profiles()[planner.run_profile((lab or {}).get('run_profile'))[0]]
 
 
-def run_all(lab, accept_balloon_risk, root, log=say, plan_only=False, scenarios=None):
+def run_all(lab, root, log=say, plan_only=False, scenarios=None):
     """Every offered scenario (ALL), once each, in order, one episode at a time, against one discovery record. Stops at the
     first started episode whose cleanup is not CLEAN, at STOP and at a guard safety abort; a scenario refused before it
     started is recorded and the next one is planned."""
@@ -575,7 +595,7 @@ def run_all(lab, accept_balloon_risk, root, log=say, plan_only=False, scenarios=
                 os.makedirs(root, mode=0o700, exist_ok=True)
                 env = fresh_environment(lab['context'], os.path.join(root, 'environment.json'), kubectl=_kubectl(lab),
                                         port=int(lab.get('prom_port') or PROM_PORT_BASE))
-            r = run_family(lab, f, 1, accept_balloon_risk, root, log=log, plan_only=plan_only, environment=env)
+            r = run_family(lab, f, 1, root, log=log, plan_only=plan_only, environment=env)
         except (FactoryRefused, planner.PlannerRefused) as e:
             log('  refused: %s' % e)
             out['scenarios'].append({'family': f, 'result': 'REFUSED', 'reason': str(e)})
@@ -591,7 +611,7 @@ def run_all(lab, accept_balloon_risk, root, log=say, plan_only=False, scenarios=
     return out
 
 
-def scale_report(lab, root, accept_balloon_risk, log=say):
+def scale_report(lab, root, log=say):
     """Read-only scale ladder (planner.scale_ladder): SCALE-LADDER.json and .md under the run root. Deploys nothing."""
     exe, _ = planner.ensure_planner(lab['store'], lab['candidate']['source']['revision'], _modcache(lab))
     _, authority = judge_authority(lab, root)
@@ -602,11 +622,10 @@ def scale_report(lab, root, accept_balloon_risk, log=say):
     g = hc.host_gate(lab['policy'], on_wait=lambda why: log('  waiting: %s' % '; '.join(why)))
     if g['status'] != hc.VERIFIED:
         raise FactoryRefused('host gate: %s' % g['reason'])
-    lad = planner.scale_ladder(exe, block, lab['policy'], lab['store'], uid, os.path.join(root, 'ladder'), host=hc.probe(),
-                               accept_balloon_risk=accept_balloon_risk)
+    lad = planner.scale_ladder(exe, block, lab['policy'], lab['store'], uid, os.path.join(root, 'ladder'), host=hc.probe())
     lad['host_gate'] = {'status': g['status'], 'reason': g['reason']}
     common.write_once(os.path.join(root, 'SCALE-LADDER.json'), lad, mode=0o444)
-    lines = ['# Scale ladder (%s, balloon risk %s)' % (time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime()), 'accepted' if accept_balloon_risk else 'not accepted'),
+    lines = ['# Scale ladder (%s)' % time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime()),
              '', '| Regime | Worlds | Fit | Largest fitting | Binding limits |', '|---|---|---|---|---|']
     for r in lad['rungs']:
         lines.append('| %s | %d | %d | %s | %s |' % (r['regime'], len(r['worlds']), r['fits'], r['largest_fitting_services'] or '-',
@@ -648,7 +667,7 @@ def lab_identity(lab, kubectl=None):
             'revision': lab['candidate']['source']['revision'], 'nodes': nodes, 'cluster_uid': cluster_uid}
 
 
-def readiness_report(lab, root, accept_balloon_risk, log=say):
+def readiness_report(lab, root, log=say):
     """Read-only: every offered scenario through the published rule in preview mode (refused ones included), with what
     governs it. Nothing executable is written: preview selections are refused by write_inputs."""
     exe, _ = planner.ensure_planner(lab['store'], lab['candidate']['source']['revision'], _modcache(lab))
@@ -660,14 +679,13 @@ def readiness_report(lab, root, accept_balloon_risk, log=say):
     if g['status'] != hc.VERIFIED:
         raise FactoryRefused('host gate: %s' % g['reason'])
     host = hc.probe()
-    out = {'schema': SCHEMA + '.readiness', 'host': host, 'accept_balloon_risk': accept_balloon_risk, 'scenarios': {}}
+    out = {'schema': SCHEMA + '.readiness', 'host': host, 'scenarios': {}}
     for f in ALL:
         wd = os.path.join(root, 'readiness', f.lower())
         os.makedirs(wd, mode=0o700, exist_ok=True)
         gov = planner.offer_problem(f, lab['store'], ident)
         try:
-            sel = planner.select(f, exe, block, lab['policy'], lab['store'], uid, wd, host=host, accept_balloon_risk=accept_balloon_risk,
-                                 preview=True, lab_identity=ident)
+            sel = planner.select(f, exe, block, lab['policy'], lab['store'], uid, wd, host=host, preview=True, lab_identity=ident)
             c = sel['choice']
             tgt = [(m, x['fact']['service'], x['fact'].get('slot')) for m, x in zip(c['compound']['members'], c['members'])] \
                 if 'compound' in c else [(f, c['fact']['service'], c['fact'].get('slot'))]
@@ -1039,8 +1057,6 @@ def main(argv=None):
     g.add_argument('--all', action='store_true', help='every offered scenario, once each, in order')
     r.add_argument('--max-attempts', type=int, default=1)
     r.add_argument('--plan-only', action='store_true', help='stop at the verified plan (nothing is started)')
-    r.add_argument('--accept-balloon-risk', action='store_true',
-                   help='accept that a hypervisor balloon excursion may make the guard abort the episode (safe stop)')
     r.add_argument('--mode', choices=('auto', 'observe'), default='auto',
                    help='remediation mode, passed to the remediation side as $%s (default auto: LOW actions execute, HIGH '
                         'actions wait for an approval)' % MODE_ENV)
@@ -1053,10 +1069,8 @@ def main(argv=None):
     sub.add_parser('status', help='read-only: ENGINEERING_READY / LIVE_VERIFIED / QUALIFIED per family, from store evidence')
     rc_ = sub.add_parser('reconcile', help='read-only: independently re-verify a cleanup ESCALATION into a separate record')
     rc_.add_argument('--escalation', required=True)
-    rd = sub.add_parser('readiness', help='read-only: every family and compound through the rule (held ones previewed), with what governs it')
-    rd.add_argument('--accept-balloon-risk', action='store_true')
-    sc = sub.add_parser('scale', help='read-only: the deterministic world-size ladder and the binding limit of each world')
-    sc.add_argument('--accept-balloon-risk', action='store_true', help='evaluate as a run with --accept-balloon-risk would')
+    sub.add_parser('readiness', help='read-only: every family and compound through the rule (held ones previewed), with what governs it')
+    sub.add_parser('scale', help='read-only: the deterministic world-size ladder and the binding limit of each world')
     sub.add_parser('streams', help='read-only: every seed stream (cursor, eligibility, reservations, consumption, duplicates, '
                                    'world diversity); needs no cluster')
     rp = sub.add_parser('report', help='read-only: the latest (or a named) invocation\'s results and scorecards')
@@ -1113,22 +1127,23 @@ def main(argv=None):
             return 0
         if a.cmd == 'check':
             h = hc.probe()
-            say('host: %.1f GiB available of %.1f, balloon %s (now %.2f GiB), %d CPUs; admits up to %d services now' % (
-                h['mem_available_gib'], h['mem_total_gib'], 'present' if h['balloon_present'] else 'absent', h['balloon_now_gib'],
-                h['cpus'], hc.max_services(lab['policy'], lab['store'], host=h)))
+            b = hc.balloon_state(h, safety_policy.effective_limits(lab['policy'])['limits'])
+            say('host: %.1f GiB available of %.1f, balloon: %s (%s), %d CPUs; admits up to %d services now' % (
+                h['mem_available_gib'], h['mem_total_gib'], b['reason'], b['decision'], h['cpus'],
+                hc.max_services(lab['policy'], lab['store'], host=h)))
             return 0
         root = invocation_dir(lab['store'], a.invocation_dir)
         if a.cmd == 'scale':
-            return scale_report(lab, root, a.accept_balloon_risk)
+            return scale_report(lab, root)
         if a.cmd == 'readiness':
-            return readiness_report(lab, root, a.accept_balloon_risk)
+            return readiness_report(lab, root)
         if a.all:
-            res = run_all(lab, a.accept_balloon_risk, root, plan_only=a.plan_only)
+            res = run_all(lab, root, plan_only=a.plan_only)
         else:
             if a.max_attempts < 1 or a.max_attempts > 3:
                 raise FactoryRefused('--max-attempts must be 1..3')
             fam = planner.compound_key(a.family) or a.family.upper()
-            res = run_family(lab, fam, a.max_attempts, a.accept_balloon_risk, root, plan_only=a.plan_only)
+            res = run_family(lab, fam, a.max_attempts, root, plan_only=a.plan_only)
         res = dict(res, mode=a.mode, approve_high=a.approve_high)
         common.write_once(os.path.join(root, 'RESULT.json'), res, mode=0o444)
         say('record: %s' % os.path.join(root, 'RESULT.json'))

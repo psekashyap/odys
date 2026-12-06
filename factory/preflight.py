@@ -301,27 +301,26 @@ def world_requests(run_dir, store_root, planner_mod=None):
         return None, None
 
 
-def check_host_capacity(rc, policy, store_root, accept_balloon_risk=False, host=None, requests=(None, None)):
-    """Physical-host capacity for this world (host_capacity.admit) and the host gate's instantaneous conditions."""
+def check_host_capacity(rc, policy, store_root, host=None, requests=(None, None)):
+    """Physical-host capacity for this world (host_capacity.admit, which measures and records the memory balloon) and the
+    host gate's instantaneous memory condition."""
     from . import host_capacity as hc
     services = int(rc.get('min_running_containers', 2)) - 2   # world-derived: service_count + traffic + trace sink
     try:
         host = host or hc.probe()
-        a = hc.admit(services, policy, store_root, host=host, accept_balloon_risk=accept_balloon_risk,
-                     requested_memory_mib=requests[0], requested_cpu_milli=requests[1])
+        a = hc.admit(services, policy, store_root, host=host, requested_memory_mib=requests[0], requested_cpu_milli=requests[1])
     except Exception as e:   # noqa: BLE001 - a capacity check that cannot run never passes
         return _check('host_capacity', NOT_VERIFIED, 'capacity probe failed: %s' % e)
     lim = safety_policy.effective_limits(policy)['limits']
     gate = []
-    if host['balloon_now_gib'] * 2 ** 20 > lim.get('host_gate.balloon_kb_max', 0):
-        gate.append('memory balloon inflated now (%.2f GiB)' % host['balloon_now_gib'])
     if host['mem_available_gib'] < lim.get('host_gate.mem_available_min_gib', 25):
         gate.append('MemAvailable %.1f GiB below the host-gate floor %s GiB' % (host['mem_available_gib'], lim.get('host_gate.mem_available_min_gib')))
     status = REFUSED if gate else a['status']
     detail = '; '.join(gate) if gate else a['reason']
     return _check('host_capacity', status, detail, services=services, world_projected_gib=a.get('world_projected_gib'),
                   mem_available_gib=round(host['mem_available_gib'], 2), balloon_now_gib=host['balloon_now_gib'],
-                  oom_budget_gib=a.get('oom_budget_gib'), completion_budget_gib=a.get('completion_budget_gib'), risk=a.get('risk'))
+                  oom_budget_gib=a.get('oom_budget_gib'), completion_budget_gib=a.get('completion_budget_gib'), risk=a.get('risk'),
+                  balloon=a.get('balloon'))
 
 
 def check_resources(rc, policy, environment):
@@ -376,7 +375,7 @@ def check_namespace_absent(rc, sh=_sh):
 
 # ---------------------------------------------------------------- driver
 def run_preflight(plan_path, release, policy, environment, store_root, authority=None, sh=_sh, kubectl=None,
-                  accept_balloon_risk=False, host=None):
+                  host=None):
     """The preflight record. Never raises for a failed check; every check reports VERIFIED / REFUSED / NOT_VERIFIED."""
     from . import factory_episode as fe, family_inputs as fi   # lazy: factory_episode calls this module
     checks = []
@@ -411,8 +410,7 @@ def run_preflight(plan_path, release, policy, environment, store_root, authority
     checks.append(check_nodes(rc, sh=sh))
     checks.append(check_namespace_absent(rc, sh=sh))
     checks.append(check_resources(rc, policy, environment))
-    checks.append(check_host_capacity(rc, policy, store_root, accept_balloon_risk=accept_balloon_risk, host=host,
-                                      requests=world_requests(run_dir, store_root)))
+    checks.append(check_host_capacity(rc, policy, store_root, host=host, requests=world_requests(run_dir, store_root)))
     checks.append(check_evidence_roots(rc, run_dir, fe.evidence_root_dirs(run_dir)))
     checks.append(check_process_scan(run_dir, sh=sh))
     st = [c['status'] for c in checks]

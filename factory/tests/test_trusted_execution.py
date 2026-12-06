@@ -336,6 +336,61 @@ class AdmissionAndLifecycleTests(P3Fixture):
         summary = common.read_json(os.path.join(plan['run_dir'], 'state', 'STAGE-SUMMARY.json'))
         self.assertIn('WORLD_RBAC_APPLIED', [e['kind'] for e in summary['backend_events']], 'the grant is sealed evidence')
 
+    def test_a_postgres_restart_during_the_episode_is_regranted_on_the_run_path(self):
+        """The run path with the real local_env.WorldRbac on the FactoryHost fake (a Factory-topology local cluster):
+        PostgreSQL is a Deployment, so a restart gives its pod a new name. The supervision loop re-grants exec for the new
+        pod; between the restart and the re-grant the executor cannot exec into the new pod and the Engine's world record
+        still names the old (gone) one, so terminate_db_connections is refused, never widened; the cleanup removes the
+        world RBAC, VERIFIED."""
+        import test_local_env as tle
+        from factory import local_env as le
+        from factory.connector import engine
+        fx = tle.FactoryBase('setUp')
+        fx.setUp()
+        self.addCleanup(fx.tearDown)
+        fx.up_factory()
+        fx.host.now = tle.NOW + 30
+        plan = self.prep()
+        ns = fi.episode_namespace(EP)
+        c = fx.host.clusters['odys-local']
+        worlds = os.path.join(fx.home, 'connector', 'worlds')
+        old, new, pod = 'orders-db-7c9f8d6b5-x2k4q', 'orders-db-7c9f8d6b5-new01', tle.LocalEnv.pod
+
+        def can_exec(pod):
+            return fx.host._can_i(c, ['create', 'pods/' + pod, '--subresource=exec', '-n', ns, '--as', le.EXECUTOR_SUBJECT])[1].strip()
+
+        def bound():
+            return ((engine.world_binding(worlds, ns) or {}).get('postgres') or {}).get('pod')
+        seen, turn = [], [0]
+
+        def world_step():                 # the world as the runner's executor shapes it, one supervision turn at a time
+            turn[0] += 1
+            if turn[0] == 1:
+                tle.LocalEnv.world(fx, ns=ns, pods=[pod('checkout-5d8f-abcde', 'checkout', postgres=False), pod(old, 'orders-db')])
+            elif turn[0] == 3:            # the PostgreSQL pod is restarted by its Deployment: a new name
+                c['world_pods'][ns] = [pod('checkout-5d8f-abcde', 'checkout', postgres=False), pod(new, 'orders-db')]
+                seen.append(('restarted', can_exec(new), can_exec(old), bound()))
+            elif turn[0] == 4:
+                seen.append(('regranted', can_exec(new), can_exec(old), bound()))
+        wa = le.WorldRbac(fx.home, sh=fx.host, interval_s=0, env={}, apply_kw={'now': tle.NOW + 30, 'which': tle.all_tools})
+        be = self.backend(plan, world_access=wa)
+        made = be._popen
+
+        def popen(argv, **k):
+            r = made(argv, **k)
+            r.left, inner = 5, r.poll
+            r.poll = lambda: (world_step(), inner())[1]
+            return r
+        be._popen = popen
+        rec = self.run_(plan, be)
+        self.assertEqual(seen, [('restarted', 'no', 'yes', old), ('regranted', 'yes', 'no', new)],
+                         'between the restart and the re-grant: no exec on the new pod, the Engine bound to the gone one')
+        applied = [e['data']['postgres_pod'] for e in be.events if e['kind'] == 'WORLD_RBAC_APPLIED']
+        self.assertEqual(applied, [old, new], 'granted once the world exists, re-granted for the replacement pod only')
+        self.assertEqual((rec['cleanup']['status'], rec['cleanup']['world_rbac']['status']), ('CLEAN', 'VERIFIED'))
+        self.assertEqual([r for gns, r in c.get('grants', []) if gns == ns], [], 'the cleanup removed every grant in the world')
+        self.assertIsNone(engine.world_binding(worlds, ns), 'and the world record the Engine reads')
+
     def test_an_unverified_world_rbac_removal_is_not_a_clean_cleanup(self):
         plan = self.prep()
         rec = self.run_(plan, self.backend(plan, world_access=self.WorldAccess('NOT_VERIFIED', poll_raises=True)))
