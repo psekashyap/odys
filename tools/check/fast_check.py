@@ -7,6 +7,9 @@ Runs every item of a manifest in parallel, each under its own timeout, and repor
   FAIL       a command failed, ran no test at all, or skipped a test the manifest does not declare
   TIMEOUT    the item exceeded its own limit and was killed
   NOT RUN    a requirement of the item is absent on this host, or the run was stopped before the item finished
+  UNAVAILABLE  a third-party tool the item declares optional is absent on this host (its requirement says
+             "when_absent": "UNAVAILABLE" and gives the one-line "fix"): never counted as passed, and no reason the run
+             is not green, on every profile; a run in which nothing else executed is still NOT GREEN
 
 An item excluded by the chosen profile is listed as EXCLUDED with its reason and is never counted as passed. Nothing that
 did not execute is ever reported as PASS, and a run in which no item executed is NOT GREEN.
@@ -159,23 +162,35 @@ def python_for(name):
     raise Stop('unknown python %r in the manifest' % name)
 
 
-def missing(item):
-    """Why the item cannot run on this host (None = it can)."""
+def absent(item):
+    """(status, reason) of an item that cannot run on this host, None when it can: NOT RUN, or UNAVAILABLE when every absent
+    requirement declares "when_absent": "UNAVAILABLE" (a third-party tool this host may lack; the reason names its fix)."""
+    soft = None
     for r in item.get('requires', []):
-        if 'path' in r and not os.path.exists(os.path.expanduser(os.path.expandvars(r['path']))):
-            return 'requires %s (%s)' % (r['path'], r.get('why', 'absent on this host'))
-        if 'exe' in r and shutil.which(r['exe'], path=expand_path(r.get('path_add'))) is None:
-            return 'requires the %s executable (%s)' % (r['exe'], r.get('why', 'not on PATH'))
-        if 'env' in r and not os.environ.get(r['env']):
-            return 'requires $%s (%s)' % (r['env'], r.get('why', 'not set'))
-        if 'model_artifact' in r and not os.path.exists(os.path.join(model_root(), r['model_artifact'])):
-            return 'requires the model artifact %s under the model root %s (%s)' % (
-                r['model_artifact'], model_root(), r.get('why', 'not installed: odys setup --models PATH'))
-        if 'git_ref' in r and subprocess.run(['git', '-C', REPO, 'rev-parse', '-q', '--verify', r['git_ref'] + '^{commit}'],
-                                             capture_output=True).returncode != 0:
-            return 'requires the git ref %s (%s)' % (r['git_ref'], r.get('why', 'absent in this clone'))
+        why = _requirement_absent(r)
+        if why and r.get('when_absent') == 'UNAVAILABLE':
+            soft = soft or ('UNAVAILABLE', '%s; fix: %s' % (why, r['fix']))
+        elif why:
+            return 'NOT RUN', why
     if item.get('python') and not os.path.exists(python_for(item['python'])):
-        return 'requires %s' % python_for(item['python'])
+        return 'NOT RUN', 'requires %s' % python_for(item['python'])
+    return soft
+
+
+def _requirement_absent(r):
+    """Why the requirement `r` is not met on this host (None = it is)."""
+    if 'path' in r and not os.path.exists(os.path.expanduser(os.path.expandvars(r['path']))):
+        return 'requires %s (%s)' % (r['path'], r.get('why', 'absent on this host'))
+    if 'exe' in r and shutil.which(r['exe'], path=expand_path(r.get('path_add'))) is None:
+        return 'requires the %s executable (%s)' % (r['exe'], r.get('why', 'not on PATH'))
+    if 'env' in r and not os.environ.get(r['env']):
+        return 'requires $%s (%s)' % (r['env'], r.get('why', 'not set'))
+    if 'model_artifact' in r and not os.path.exists(os.path.join(model_root(), r['model_artifact'])):
+        return 'requires the model artifact %s under the model root %s (%s)' % (
+            r['model_artifact'], model_root(), r.get('why', 'not installed: odys setup --models PATH'))
+    if 'git_ref' in r and subprocess.run(['git', '-C', REPO, 'rev-parse', '-q', '--verify', r['git_ref'] + '^{commit}'],
+                                         capture_output=True).returncode != 0:
+        return 'requires the git ref %s (%s)' % (r['git_ref'], r.get('why', 'absent in this clone'))
     return None
 
 
@@ -359,9 +374,9 @@ def run_item(run, item, decl=None):
         res['slowest'] = []
     if decl:
         res['unavailable'] = {'commands': len(decl.get('commands') or {}), 'tests': len(decl.get('tests') or {})}
-    why = missing(item)
-    if why:
-        return dict(res, status='NOT RUN', reason=why)
+    got = absent(item)
+    if got:
+        return dict(res, status=got[0], reason=got[1])
     if item.get('mutex'):                     # items that share a mutex never overlap (see the manifest for why)
         with run.lock:
             mutex = run.mutexes.setdefault(item['mutex'], threading.Lock())
@@ -606,6 +621,10 @@ def main(argv=None):
         if not i.get('commands'):
             print('refused: item %s has no command: an item that runs nothing cannot pass' % i['id'])
             return 2
+        for r in i.get('requires', []):
+            if ('when_absent' in r or 'fix' in r) and not (r.get('when_absent') == 'UNAVAILABLE' and r.get('fix')):
+                print('refused: item %s: a requirement may declare "when_absent": "UNAVAILABLE" only with its one-line "fix"' % i['id'])
+                return 2
         if 'PATH' in (i.get('env') or {}):
             print('refused: item %s sets PATH: use path_add, which is placed after the refusing stand-ins' % i['id'])
             return 2
@@ -679,8 +698,12 @@ def main(argv=None):
         if not_run:
             unav['not_run'] = dict(not_run)
             unav['counts']['not_run'] = len(not_run)
+    lacking = [r for r in rows if r['status'] == 'UNAVAILABLE']     # a third-party tool absent on this host: never passed
+    if lacking:
+        counts['UNAVAILABLE'] = counts.get('UNAVAILABLE', 0) + len(lacking)
+    ran = [r for r in rows if r['status'] != 'UNAVAILABLE']
     touched = bool(store and not store['untouched'])
-    bad = counts['FAIL'] + counts['TIMEOUT'] + counts['NOT RUN'] + (1 if touched else 0) + (0 if rows else 1)     # nothing ran: not green
+    bad = counts['FAIL'] + counts['TIMEOUT'] + counts['NOT RUN'] + (1 if touched else 0) + (0 if ran else 1)     # nothing ran: not green
     over = total > budget
     verdict = 'NOT GREEN' if bad else 'OVER BUDGET' if over else 'GREEN'
     print('\n%-28s %-8s %8s %6s  %s' % ('item', 'status', 'wall s', 'tests', 'note'))
@@ -697,8 +720,11 @@ def main(argv=None):
                                     'CHANGED DURING THE RUN: %s' % ', '.join(changed[:5])))
     if not rows:
         print('\nno item was run: every selected item is excluded by profile %s. Nothing was executed, so nothing passed.' % a.profile)
-    print('\n%s: %d PASS, %d FAIL, %d TIMEOUT, %d NOT RUN%s%s%s; %d test(s) executed; wall time %.1f s of a %d s budget (sum of items %.1f s)'
+    elif not ran:
+        print('\nno item was run: every selected item is UNAVAILABLE on this host. Nothing was executed, so nothing passed.')
+    print('\n%s: %d PASS, %d FAIL, %d TIMEOUT, %d NOT RUN%s%s%s%s; %d test(s) executed; wall time %.1f s of a %d s budget (sum of items %.1f s)'
           % (verdict, counts['PASS'], counts['FAIL'], counts['TIMEOUT'], counts['NOT RUN'],
+             ', %d UNAVAILABLE on this host (a tool is absent: not run and not passed; the fix is in its note)' % len(lacking) if lacking else '',
              ', %d EXCLUDED by profile %s' % (sum(1 for i in items if i['id'] in excluded), a.profile) if excluded else '',
              '' if unav is None else '; UNAVAILABLE by profile %s, not run and not passed: %d item(s), %d command(s), %d test(s)'
              % (a.profile, unav['counts']['items'], unav['counts']['commands'], unav['counts']['tests']) +

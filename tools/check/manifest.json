@@ -168,7 +168,7 @@
    "id": "formal",
    "title": "The formal safety kernel (formal/OdysSafety.tla) under TLC: the fast bounded model has no violation, every pending approval is resolved (liveness), and TLC refutes every mutant of formal/mutants.json with the invariant it names; TLC output parsing and the pinned-jar refusal",
    "timeout_s": 240,
-   "requires": [{"exe": "java", "why": "TLC needs a Java runtime, 11 or newer"}, {"path": "~/.cache/odys/tla2tools.jar", "why": "the TLC jar v1.8.0, used only when its sha256 is the pinned one (python3 -I -B tools/formal/tlc.py fetch)"}],
+   "requires": [{"exe": "java", "why": "TLC needs a Java runtime, 11 or newer", "when_absent": "UNAVAILABLE", "fix": "install a Java runtime (11 or newer), then python3 -I -B tools/formal/tlc.py fetch"}, {"path": "~/.cache/odys/tla2tools.jar", "why": "the TLC jar v1.8.0, used only when its sha256 is the pinned one", "when_absent": "UNAVAILABLE", "fix": "python3 -I -B tools/formal/tlc.py fetch"}],
    "commands": [
     {"unittest": "tools/formal/test_tlc.py"}
    ]
