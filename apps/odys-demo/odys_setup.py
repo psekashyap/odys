@@ -10,13 +10,15 @@ dependencies are fetched. Setup prepares only what that needs:
      --models PATH also the model artifacts: every file apps/odys-models/model-artifacts.json lists is copied from PATH
      into the model root (~/.odys/models or $ODYS_MODEL_ROOT, outside every checkout) only when all of them hash to the
      committed values; any difference refuses the install and nothing is copied. PATH is a directory laid out like the
-     research tree, or a local copy of the release asset (checked like a download, below);
-  4. with --models and no PATH, the release assets: the model bundle and the dataset are downloaded from the release
-     ($ODYS_RELEASE_URL, default the psekashyap/odys release v1.0.0; `gh release download` when gh holds a login, plain
-     HTTPS otherwise), each checked against the size and sha256 its committed manifest names (model-artifacts.json,
-     dataset-artifacts.json) and then installed file by file (apps/odys-models/odys_models/release.py). An asset whose
-     manifest is still unpublished is not downloaded (its hashes come from the owner's packaging run); that is reported,
-     not a failure. A local copy given as PATH is refused while its manifest is unpublished.
+     research tree, or a local copy of the models release asset (checked like a download, below);
+  4. with --models and no PATH, the release assets of the draft-or-public release data-v1 ($ODYS_RELEASE_URL, default
+     https://github.com/psekashyap/odys/releases/download/data-v1; tag, status and values in
+     apps/odys-models/release-assets.json and dataset-artifacts.json). With a gh that holds a login, each asset is fetched
+     by id through the GitHub API (which also reaches a draft); otherwise, or when that fails, by plain HTTPS. Each is
+     checked against its committed size and sha256 and against the release's SHA256SUMS before it is extracted
+     (apps/odys-models/odys_models/release.py). The model bundle goes into the model root; the dataset, which holds
+     evaluator truth, into its own root (~/.odys/datasets/day9-v1 or $ODYS_DATASET_ROOT), never inside the model root.
+     A release whose status is not downloadable is reported as not downloaded, not as a failure. docs/DATASET.md.
 
 It never writes into a Factory store, recorded outputs or sealed evidence, never touches kind or a cluster, and never creates a record or a key; only --build touches Docker (the offline runtime image build). --check only reports. --offline installs from the local npm cache and Go
 module cache only (npm --offline, GOPROXY=off).
@@ -345,13 +347,15 @@ def _release():
 
 
 def install_model_artifacts(path, log=print):
-    """`odys setup --models PATH`: copy the artifacts from PATH (a directory, or a local copy of the release asset) into
-    the model root, each verified against the committed manifest; refuse on any mismatch. Then say what golden parity
-    still needs on this host."""
+    """`odys setup --models PATH`: install the artifacts from PATH into the model root and refuse on any mismatch. PATH is a
+    directory laid out like the research tree (each file checked against model-artifacts.json) or a local copy of the
+    models release asset (checked against the committed size and sha256 in release-assets.json, then extracted). Then say
+    what golden parity still needs on this host."""
     install, common = _models()
+    p = os.path.expanduser(path)
     try:
-        if os.path.isfile(os.path.expanduser(path)):
-            r = _release().install_archive(os.path.expanduser(path), install.MANIFEST, common.MODEL_ROOT, log=log)
+        if os.path.isfile(p):
+            r = _release().install_models_archive(p, common.MODEL_ROOT, log=log)
         else:
             r = install.install(path, log=log)
     except install.Refused as e:
@@ -364,32 +368,43 @@ def install_model_artifacts(path, log=print):
 
 
 def download_release(log=print):
-    """`odys setup --models`: the model bundle and the dataset from the release, each verified against its committed
-    manifest before use. False when a published asset fails its download or a check; an asset whose manifest is still
-    unpublished is reported as not downloaded and is not a failure."""
+    """`odys setup --models`: the model bundle into the model root and the dataset into its own root
+    (~/.odys/datasets/day9-v1 or $ODYS_DATASET_ROOT), each verified against its committed size and sha256 and the
+    release's SHA256SUMS before use. False when an asset fails its download or a check; one asset failing does not skip
+    the other. A release whose status is not downloadable is reported as not downloaded and is not a failure."""
     install, common = _models()
     release = _release()
-    log('  release assets from %s' % release.release_url())
+    try:
+        url = release.release_url()
+        log('  release assets from %s' % url)
+        rel = release.Release(log=log)
+    except release.Unpublished as e:                    # expected until the owner publishes: not a failure
+        for what in ('model bundle', 'dataset'):
+            log('  %s: not downloaded (%s)' % (what, e))
+        return True
+    except install.Refused as e:
+        for what in ('model bundle', 'dataset'):
+            log('  %s: REFUSED: %s' % (what, e))
+        return False
     ok = True
-    unpublished = '%s: not downloaded (release manifest unpublished; hashes come from the owner\'s packaging run)'
     try:
         if os.path.realpath(common.MODEL_ROOT) == os.path.realpath(REPO):
             log('  model bundle: not downloaded (the model root is this checkout, which holds the research tree; nothing '
                 'is written into a checkout)')
         else:
-            ok = _installed_models(release.download_and_install(install.MANIFEST, common.MODEL_ROOT, log=log), log)
-    except release.Unpublished:
-        log('  ' + unpublished % 'model bundle')      # expected until the release is published: not a failure
+            ok = _installed_models(rel.models(common.MODEL_ROOT), log)
+    except release.Unpublished as e:
+        log('  model bundle: not downloaded (%s)' % e)
     except install.Refused as e:
         log('  model bundle: REFUSED: %s' % e)
         ok = False
     try:
-        r = release.download_and_install(release.DATASET_MANIFEST, release.dataset_root(), log=log)
-        log('  dataset: %d of %d files installed into %s (%d already there, all hash-verified)' % (
-            r['copied'], r['files'], r['model_root'], r['already_installed']))
+        r = rel.dataset(release.dataset_root(), common.MODEL_ROOT)
+        log('  dataset: %d of %d files installed into %s (%d already there, all hash-verified; evaluator truth, never read '
+            'by the Brain or the scorers)' % (r['copied'], r['files'], r['model_root'], r['already_installed']))
         ok = r['ready'] and ok
-    except release.Unpublished:
-        log('  ' + unpublished % 'dataset')
+    except release.Unpublished as e:
+        log('  dataset: not downloaded (%s)' % e)
     except install.Refused as e:
         log('  dataset: REFUSED: %s' % e)
         ok = False
@@ -403,9 +418,9 @@ def _installed_models(r, log):
     if not os.path.isfile(common.PARITY_FILE):
         py = os.path.expanduser(os.environ.get('ODYS_MODELS_PYTHON', '~/odys-venvs/models/bin/python'))
         log('  golden parity: not recorded on this host, so every stream abstains with GOLDEN_VECTOR_PARITY_UNVERIFIED. Record it '
-            'in this runtime: %s -I -B apps/odys-models/parity.py --features-csv <DAY9-ML-RICH-FEATURES.csv>, then for M5: '
-            '%s -I -B apps/odys-models/formula_parity.py reference --export <dir> --negative-control M5-D01=<file> '
-            '--negative-control M5-D02=<file>' % (py, py))
+            'in this runtime (the features CSV and the M5 reference export come from the model root): '
+            '%s -I -B apps/odys-models/parity.py, then for M5: %s -I -B apps/odys-models/formula_parity.py reference '
+            '--negative-control M5-D01=<file> --negative-control M5-D02=<file>' % (py, py))
     return r['ready']
 
 
