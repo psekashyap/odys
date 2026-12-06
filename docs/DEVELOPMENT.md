@@ -13,11 +13,14 @@ apps/
   odys-models/           the six model streams: features, trust, parity gates, SHADOW scoring (Python; no artifacts)
   odys-cli/              launch path, live observer, post-seal pipeline, replay, reports, setup and status tools (Python)
   odys-mission-control/  the two servers (Go) and the web interface (React, TypeScript)
+  odys-reports/          incident reports (`odys report <EPISODE>`): report input, template, grounded narrator, providers
 contracts/               JSON Schemas, seal rules and examples for the shared records
-factory/                 the Factory control plane, governance and connector, evaluators, episode science;
+factory/                 the Factory control plane, governance and the connector Engine, the evaluator
+                         (decision_eval.py, post_seal_leakage.py), model authority, episode science;
                          local_env.py is the local environment (`odys up`, `odys run`), on top of lab_env.py;
-                         build_manifest.py the build of this checkout (`odys setup`); policy/safety-policy.json the
-                         default safety policy; local_seeds.py the seed management, on top of the planner's seed stream
+                         build_manifest.py the build of this checkout (`odys setup`); policy/ the default safety,
+                         remediation and model-authority policies; profiles/ the run profiles; local_seeds.py the seed
+                         management, on top of the planner's seed stream
 arena/                   the arena executor (Go module): worlds, traffic, faults, telemetry, guard bridge, cleanup
 tools/guard/             the resource guard
 tools/runner/            the stage runner, its episode launcher and Prometheus export
@@ -78,8 +81,30 @@ for m in arena apps/odys-mission-control; do (cd "$m" && go mod download && go l
 ./odys check --list                          # the items and what each establishes
 ./odys check --profile export                # the public profile: every item that can run from this repository
 ./odys check --profile export --only brain-evaluation,governed-remediation
+./odys check --profile export --only incident-reports
 ./odys check --profile export --out DIR      # keep the logs and ODYS-CHECK.json; DIR must lie outside the checkout
+./odys check --profile export --jobs 2 --durations 30
 ```
+
+`./odys check` runs `tools/check/fast_check.py` inside the hold watchdog and the shared heavy lock; use it rather than
+calling the file directly. The options are `--list`, `--only ID,ID`, `--profile vm|ci|export`, `--jobs N` (default 4),
+`--durations N`, `--out DIR` and `--manifest NAME.json` (a manifest in `tools/check/`, chosen by name). The items are
+`imports`, `models-runtime-requirements`, `factory-contracts`, `governed-remediation`, `incident-reports`,
+`d1-d2-regressions`, `scientific-replay`, `models-contract`, `models-prefix-invariance`, `models-formula-parity`,
+`models-formula-shadow`, `models-formula-shadow-host`, `models-formula-agreement`, `models-training-source-fixtures`,
+`brain-evaluation`, `mission-control-api`, `operator-commands` and `integration-tools`.
+
+| Profile | Budget | What it runs |
+|---|---|---|
+| `vm` (the default) | 300 s | every item except `models-formula-agreement` and `models-training-source-fixtures`; the development VM, which holds the private research data |
+| `ci` | 1,200 s | as `vm`, also without `models-formula-shadow-host` |
+| `export` | 2,400 s | the `vm` items plus `arena-go` (every Go package of the arena module), with what needs private data declared unavailable; the profile for this repository and for CI |
+
+Do not run a whole profile to test one change. Run the focused test files of what you changed
+([Working on one component](#working-on-one-component)), or one item with `--only`.
+
+CI (`.github/workflows/odys-check.yml`) runs `./odys check --profile export` on pull requests to `main`, on pushes to
+`main` and by hand. The `main` branch does not exist yet: it, and the v1.0.0 tag, follow the live VM validation.
 
 Rules the runner enforces:
 
@@ -103,7 +128,7 @@ The runner is built to finish the export profile in well under ten minutes on 4 
   first, and a worker never waits on a held `mutex`: it takes the next item whose mutex is free. Items that share a
   mutex still never overlap, and the busy-host guard is unchanged.
 - **Go.** `go test` runs with `-count=1` (every test runs, no cached results) and `-p` set to the number of CPUs.
-  The ten longest arena packages are named first in the manifest, so they start first instead of running alone at
+  The eight longest arena packages are named first in the manifest, so they start first instead of running alone at
   the end. The build cache is Go's own (`GOCACHE`, by default `~/.cache/go-build`), so only the first run compiles the two
   Go modules (about 80 s of CPU for the arena module); later runs reuse the compiled packages. Keep that directory
   between runs (never inside the checkout); a fresh home directory on every run means a cold compile every time.
@@ -139,18 +164,26 @@ matches a test fails the run.
 
 | Declared unavailable | Count | Why |
 |---|---|---|
-| whole items | 5 | `models-prefix-invariance`, `models-formula-shadow`, `models-formula-shadow-host`, `models-formula-agreement`, `models-training-source-fixtures`: they read the model research records, private training data or the exact model runtime of the development host |
-| commands inside items | 4 | the pin-drift comparison needs Git history (this repository has one commit); two model tests read the golden parity record, which is withheld |
-| tests inside items | 73 | `models-contract` 29, `models-formula-parity` 21, `arena-go` 15, `brain-evaluation` 4, `mission-control-api` 2, `operator-commands` 1, `scientific-replay` 1: each reads private lab evidence, recorded fixtures bound to private seeds, or withheld research records |
-| ids declared for items that do not run here | 61 | tests of the whole items above |
+| whole items | 6 | `models-runtime-requirements`, `models-prefix-invariance`, `models-formula-shadow`, `models-formula-shadow-host`, `models-formula-agreement`, `models-training-source-fixtures`: they read the golden parity record, the model research records, private training data or the exact model runtime of the development host |
+| commands inside items | 2 | two `models-contract` test files read the pinned model runtime manifest under `research/`, which is withheld |
+| tests inside items | 61 | `models-contract` 29, `models-formula-parity` 12, `arena-go` 13, `brain-evaluation` 4, `mission-control-api` 2, `scientific-replay` 1: each reads private lab evidence, recorded fixtures bound to private seeds, or withheld research records |
+| tests no item runs here | 17 | `unavailable_not_run`: tests of the whole items above and one Mission Control test that reads the real catalogue |
+
+Declared skips are separate: tests that skip themselves unless their inputs are supplied. `arena-go` declares 47
+(recorded lab evidence, live services, one helper process) and `mission-control-api` 32 (26 need root, the others a
+pinned binary, a sealed evidence pack or genuine views).
 
 `models-contract` is `NOT RUN` unless a Python 3.12.3 environment with exactly the packages of
 `apps/odys-models/runtime-requirements.txt` exists (`./odys setup --models`, or `ODYS_MODELS_PYTHON`). Even then the
 model streams abstain, because the artifacts are not published.
 
-### Measured result
+### Earlier measured results
 
-The figures below were measured at the v0.1 export commit. The suites in this table were added or extended after it.
+These figures are history. They were measured on the first public export (2026-11-27, commit 6669b64) and on the 2026-12-03 baseline, before the repository
+was restructured and before the items, declarations and tests above took their current form. The profile has not been
+measured again on the current tree.
+
+The figures below were measured at that export commit. The suites in this table were added or extended after it.
 Their counts were measured on 2026-12-03 by running each file on its own. The 2026-11-27 profile table further down
 does not include them; the baseline run after it does:
 
@@ -214,6 +247,7 @@ python3 -I -B factory/tests/test_governance.py
 python3 -I -B factory/tests/test_local_env.py              # the local environment; no Docker needed
 python3 -I -B factory/tests/test_odys_spine.py                # setup, up --clusters, run --profile, policy, F02
 python3 -I -B factory/tests/test_local_seeds.py            # seed allocation, reservation, consumption
+python3 -I -B apps/odys-reports/tests/test_grounding.py     # incident reports: the narrator's grounding checks
 python3 -I -B contracts/test_contract_admission.py                       # two tests in test_contracts.py need the private model inventory
 python3 -I contracts/odys_contracts.py check <record.json>            # VALID, or the list of problems
 (cd arena && GOPROXY=off go test -p 2 ./internal/brainview/...)
@@ -225,7 +259,8 @@ python3 -I contracts/odys_contracts.py check <record.json>            # VALID, o
   the group-writable temporary directory.
 - One Mission Control test creates a Unix socket in `TMPDIR`; a very long `TMPDIR` path exceeds the socket path limit.
 - Browser tests need Chromium for Playwright (`npx playwright install chromium` in `apps/odys-mission-control/web`).
-- 26 Mission Control tests need root (root-owned trust directories) and are declared skips outside a root-run gate.
+- 26 Mission Control tests need root (root-owned trust directories) and are among the 32 declared skips of
+  `mission-control-api`.
 
 ## Rules for changes
 
@@ -241,8 +276,9 @@ python3 -I contracts/odys_contracts.py check <record.json>            # VALID, o
   other failure is a defect.
 - **Records are sealed.** Producers seal with `contracts/odys_contracts.py`; consumers verify before reading. A new
   record field is optional first, with its rule in `odys_contracts.py`, so existing records stay valid.
-- **No new path to execution.** The Brain stays in OBSERVE or SHADOW mode, governance submits through `NoExecutor`,
-  and Factory runs refuse the recovery handoff ([SAFETY.md](SAFETY.md)).
+- **One executor.** The connector Engine is the only code that executes a remediation
+  ([SAFETY.md](SAFETY.md#the-executor)). Do not add another path to a cluster: the Brain stays in OBSERVE or SHADOW
+  mode, every action goes through governance, and the arena executor carries no remediation of its own.
 - **Records are written through the shared writer.** New code that persists a record uses `common.write_once` or
   `common.write_bytes_once` (complete, flushed, exclusive, hash of the stored file), not `open(...).write`.
 - **One heavy job at a time.** Anything that builds or runs a test suite goes through `./odys`, which takes the
