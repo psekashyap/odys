@@ -104,6 +104,27 @@ without it. A version whose list is missing, empty or malformed is never promote
 keeps its level, and can still be demoted on model health, drift or a worse scorecard. An episode of unknown world
 never counts toward promotion.
 
+Every verdict rests on fresh evidence: scorecards that no earlier verdict of the same version cited. In the integrator's
+reading of "earned", each promotion step must meet every threshold (at least 30 fault and 30 healthy episodes, the
+Wilson and Poisson bounds, the detection delay) on episodes that no earlier promotion of that version counted. Going from
+SHADOW to ADVISE to ACT_LOW therefore takes two disjoint sets of evidence. Model health, drift and a worse scorecard
+(precision, false incidents, or a detection delay worse than the rules') are judged on the newest evidence. One bad
+campaign demotes a version once, never again on the same evidence, and a demoted version can recover through fresh
+evidence.
+
+Provenance binds every level to the evaluator:
+- **Write order.** The evaluator appends its stamped change entries, each carrying `authority_after_sha256`, durably
+  first, and only then replaces the levels file.
+- **Pinning.** `brain.py authority-pin` pins the runtime file only while its sha256 equals the last entry's
+  `authority_after_sha256`. With no evaluator file at all, it pins the committed default.
+- **SHADOW, never the default.** If an evaluator file exists but cannot be pinned (hand-written, edited, truncated, a
+  symlink, refused by the Brain's guard, or a torn log), the campaign runs every stream SHADOW. It never falls back to
+  the more permissive default.
+- **Governance.** Governance accepts a `MODEL_AUTHORITY` action basis only when the decision's authority file is the
+  one the campaign record (`CAMPAIGN.json` `authority`) pinned. A Brain run on any other `--authority` file still
+  decides, for replay and development, but cannot act on model authority.
+- **Write location.** The evaluator refuses to write where the Brain's input guard cannot read.
+
 ## Episode science
 
 `ops/factory/v2/tools/episode_science.py` keeps two questions apart. It recomputes nothing: each criterion reads a

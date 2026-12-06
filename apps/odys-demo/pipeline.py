@@ -122,9 +122,12 @@ def read_pack_data_state(evidence):
         return pack_data_state(json.load(f))
 
 
+AUTHORITY_SHADOW = 'SHADOW'      # authority: every model stream SHADOW (brain.py --authority-shadow)
+
+
 def seq_brain_side(evidence, out, episodes, sha, candidate_b1b2=False, authority=None):
     """Stages 1-2 of run-seq. Reads <evidence>/brain only. authority: the campaign's pinned model authority file, handed to
-    the Brain (None: the Brain reads the committed default)."""
+    the Brain (None: the Brain reads the committed default; AUTHORITY_SHADOW: every stream SHADOW)."""
     import odys_contracts as oc
     idx_path = os.path.join(evidence, 'brain', 'BRAIN-INDEX.json')
     with open(idx_path) as f:
@@ -157,7 +160,7 @@ def seq_brain_side(evidence, out, episodes, sha, candidate_b1b2=False, authority
             ['--episode-ref', ep, '--out', os.path.join(w, 'brain')] + (['--candidate-b1b2'] if candidate_b1b2 else [])
         if rc_m == 0 and os.path.isdir(scores):
             a += ['--scores', scores]
-        a += ['--authority', authority] if authority else []
+        a += ['--authority-shadow'] if authority == AUTHORITY_SHADOW else ['--authority', authority] if authority else []
         rc_b, t_b = heavy(a, os.path.join(w, 'brain.log'))
         row = {'episode_id': ep, 'brainview_sha256': e['brainview_sha256'], 'models_rc': rc_m, 'models_wall_s': t_m,
                'brain_rc': rc_b, 'brain_wall_s': t_b, 'view': vrec, 'authority': authority}
@@ -211,9 +214,11 @@ def view_summary(v):
             'refused': v.get('refused')}
 
 
-def seq_govern(out, rows, state='_governance', approve_high=None, mode=None):
+def seq_govern(out, rows, state='_governance', approve_high=None, mode=None, campaign_record=None):
     """Stage 3. mode (auto | observe): the campaign's own mode, handed to governance by argument (it is the remediation mode
-    governance reads), so neither the caller's shell nor the policy file decides it; None leaves governance its default."""
+    governance reads), so neither the caller's shell nor the policy file decides it; None leaves governance its default.
+    campaign_record: the campaign's CAMPAIGN.json, handed to governance (ODYS_CAMPAIGN_RECORD) only from here, never from the
+    shell: a MODEL_AUTHORITY action basis counts only on the authority that record pinned."""
     from v2 import governance as gv
     items = []
     for r in rows:
@@ -223,7 +228,10 @@ def seq_govern(out, rows, state='_governance', approve_high=None, mode=None):
         items.append({'sequence': seq, 'decisions': decs, 'traces': trs})
     if not items:
         return {}, 0
-    env = dict(os.environ, ODYS_REMEDIATION_MODE=mode) if mode else None
+    env = dict(os.environ, ODYS_REMEDIATION_MODE=mode) if mode else dict(os.environ)
+    env.pop(gv.CAMPAIGN_RECORD_ENV, None)
+    if campaign_record:
+        env[gv.CAMPAIGN_RECORD_ENV] = campaign_record
     res = gv.govern_sequences(os.path.join(out, state), items, write_root=out, approve_high=approve_high, env=env)
     for ep, g in sorted(res['episodes'].items()):
         print('govern  %s %s' % (ep, json.dumps(g.get('counts'), sort_keys=True)), flush=True)
@@ -344,7 +352,8 @@ def _set_aside(path, partial, name):
     os.rename(path, os.path.join(partial, '%s-%d' % (name, n)))
 
 
-def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=False, approve_high=None, mode=None, authority=None):
+def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=False, approve_high=None, mode=None, authority=None,
+            campaign_record=None):
     """append: add the --only episodes to an existing run (an `odys run` campaign adds each sealed episode after its end). An
     episode the run already holds finished (its success marker <ep>/APPENDED.json, written last), from the same sealed
     view, is left as it is (a retried post-seal: only the campaign scorecard is recomputed and the executor-call check
@@ -389,7 +398,7 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=Fals
                    {'schema': 'odys.integration.brain-summary.v2', 'data_state': ds_, 'source_git_sha': sha, 'dirty_tree': dirty,
                     'episodes': prev_b.get('episodes', []) + rows, 'views': dict(prev_b.get('views', {}), **views)})
     state = os.path.join('_governance', '+'.join(sorted(episodes))) if append else '_governance'
-    gov, calls = seq_govern(out, rows, state, approve_high, mode)
+    gov, calls = seq_govern(out, rows, state, approve_high, mode, **({'campaign_record': campaign_record} if campaign_record else {}))
     ledger = os.path.join(out, state, 'GOVERNANCE-LEDGER.jsonl')
     ev, camp = seq_evaluate(evidence, out, rows, blinding, ledger=ledger if append and os.path.isfile(ledger) else None)
     total = prev_e.get('executor_factory_calls_total', 0) + calls      # any executor call in the run fails it, always
@@ -440,11 +449,16 @@ def main(argv=None):
     q.add_argument('--mode', choices=('auto', 'observe'), help="the campaign's remediation mode, handed to governance by argument")
     q.add_argument('--brain-candidate-b1b2', action='store_true',
                    help='offline replay only: run the Brain with the CANDIDATE rules B1/B2 (default OFF = frozen Brain)')
-    q.add_argument('--authority', help="the campaign's pinned model authority file (MODEL-AUTHORITY.campaign.json), handed to "
+    g = q.add_mutually_exclusive_group()
+    g.add_argument('--authority', help="the campaign's pinned model authority file (MODEL-AUTHORITY.campaign.json), handed to "
                                        "the Brain; omitted, the Brain reads the committed default")
+    g.add_argument('--authority-shadow', action='store_true',
+                   help="every model stream SHADOW: the campaign's evaluator authority could not be pinned")
+    q.add_argument('--campaign-record', help="the campaign's CAMPAIGN.json, handed to governance: a MODEL_AUTHORITY action "
+                                             "basis counts only on the authority it pinned (omitted: refused)")
     a = ap.parse_args(argv)
     return run_seq(a.evidence, a.out, set(a.only or ()), a.blinding, a.brain_candidate_b1b2, a.append, a.approve_high, a.mode,
-                   a.authority)
+                   AUTHORITY_SHADOW if a.authority_shadow else a.authority, a.campaign_record)
 
 
 if __name__ == '__main__':

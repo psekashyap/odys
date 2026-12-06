@@ -2055,15 +2055,93 @@ class LocalFactory(LocalFactoryBase):
         def launch(argv, stdout, cwd):          # the evidence step succeeds, the Brain step fails: no scorecard needed
             seen.append(argv)
             return 0 if 'evidence_pack.py' in ' '.join(argv) else 1
-        res = le.post_seal(self.store, self.store, '/r/CAMPAIGN.json', cid, 'ep-1', root, launch=launch)
+        record = self.campaign_record(a)
+        res = le.post_seal(self.store, self.store, record, cid, 'ep-1', root, launch=launch)
         self.assertEqual(res['authority'], {'source': 'CAMPAIGN_PIN', 'pin': a['pin']})
         self.assertIn('pipeline.py', ' '.join(seen[-1]))
         self.assertEqual(seen[-1][seen[-1].index('--authority') + 1], a['pin'])
+        self.assertEqual(seen[-1][seen[-1].index('--campaign-record') + 1], record, 'governance reads the campaign record')
         steps = dict(le.post_seal_steps(self.store, '/r/CAMPAIGN.json', 'ep-1', '/o'))
         self.assertNotIn('--authority', steps['run'])
+        self.assertNotIn('--campaign-record', steps['run'])
         res = le.post_seal(self.store, self.store, '/r/CAMPAIGN.json', 'campaign-20270102T000000Z', 'ep-1', root, launch=launch)
         self.assertEqual(res['authority'], {'source': 'COMMITTED_DEFAULT', 'pin': None})
         self.assertNotIn('--authority', seen[-1])
+
+    def campaign_record(self, authority):
+        p = os.path.join(self.d, 'CAMPAIGN-%d.json' % len(os.listdir(self.d)))
+        with open(p, 'w') as fh:
+            json.dump({'schema': le.CAMPAIGN_SCHEMA, 'authority': authority}, fh)
+        return p
+
+    def evaluator_state(self, root, levels=b'{"schema": "odys.model-authority.v1", "statement": "x", "streams": []}\n',
+                        log=True):
+        """What the evaluator leaves under the post-seal root: its levels file and the stamped change entry naming it."""
+        os.makedirs(root, exist_ok=True)
+        with open(os.path.join(root, 'MODEL-AUTHORITY.json'), 'wb') as fh:
+            fh.write(levels)
+        if log:
+            sys.path.insert(0, os.path.join(lab_env.REPO, 'contracts'))
+            import odys_contracts as oc
+            rec = {'schema': 'odys.model-authority-change.v1', 'authority_after_sha256': hashlib.sha256(levels).hexdigest()}
+            rec['content_sha256'] = oc.sha256_obj(rec)
+            with open(os.path.join(root, 'MODEL-AUTHORITY-CHANGES.jsonl'), 'a') as fh:
+                fh.write(json.dumps(rec) + '\n')
+
+    def test_an_evaluator_file_that_cannot_be_pinned_runs_every_stream_shadow_never_the_default(self):
+        """The real brain.py authority-pin. The evaluator's file exists but is hand-written, truncated, under a directory the
+        Brain's guard refuses, or a symlink: SHADOW with the reason. The committed default only when no evaluator state exists."""
+        cases = {'hand-written': lambda r: self.evaluator_state(r, log=False),
+                 'truncated': lambda r: self.evaluator_state(r, levels=b'{"schema": "odys.model-auth'),
+                 'edited': lambda r: (self.evaluator_state(r), open(os.path.join(r, 'MODEL-AUTHORITY.json'), 'a').write(' ')),
+                 'guard-refused': lambda r: self.evaluator_state(r)}
+        for name, make in cases.items():
+            root = os.path.join(self.d, 'datasets' if name == 'guard-refused' else 'r-' + name, 'ps')
+            make(root)
+            a = le.campaign_authority_pin(root, 'campaign-20270101T000000Z')
+            self.assertEqual((a['status'], a['pin']), ('SHADOW', None), name)
+            self.assertIn('SHADOW', a['reason'], name)
+        good = os.path.join(self.d, 'good', 'ps')
+        self.evaluator_state(good)
+        a = le.campaign_authority_pin(good, 'campaign-20270101T000000Z')
+        self.assertEqual((a['status'], a['source']), ('PINNED', 'EVALUATOR'), a)
+        fresh = le.campaign_authority_pin(os.path.join(self.d, 'fresh', 'ps'), 'campaign-20270101T000000Z')
+        self.assertEqual((fresh['status'], fresh['source']), ('PINNED', 'COMMITTED_DEFAULT'))
+
+    def test_a_pin_the_campaign_record_does_not_name_is_never_used(self):
+        root = os.path.join(self.d, 'ps')
+        cid = 'campaign-20270101T000000Z'
+        a = le.campaign_authority_pin(root, cid)
+        pin = a['pin']
+        os.chmod(pin, 0o644)
+        with open(pin, 'w') as fh:                                       # replaced mid-campaign
+            fh.write('{"schema": "odys.model-authority.v1", "statement": "mine", "streams": []}\n')
+        again = le.campaign_authority_pin(root, cid, prior=a)            # a resume compares, never re-pins
+        self.assertEqual(again['status'], 'SHADOW')
+        self.assertIn('never re-pinned', again['reason'])
+        self.assertEqual(le.campaign_authority_pin(root, cid, prior=again), again, 'a SHADOW campaign stays SHADOW')
+        self.assertEqual(le.campaign_authority_pin(root, cid)['status'], 'SHADOW', 'a pin no record names is not trusted')
+        seen = []
+
+        def launch(argv, stdout, cwd):
+            seen.append(argv)
+            return 0 if 'evidence_pack.py' in ' '.join(argv) else 1
+        for rec, why in ((a, 'is not the file'), ({'status': 'SHADOW', 'pin': None, 'reason': 'refused'}, 'refused'),
+                         (None, 'does not name')):
+            record = self.campaign_record(rec) if rec is not None else '/r/CAMPAIGN.json'
+            res = le.post_seal(self.store, self.store, record, cid, 'ep-1', root, launch=launch)
+            self.assertEqual((res['authority']['source'], res['authority']['pin']), ('SHADOW', None), why)
+            self.assertIn(why, res['authority']['reason'])
+            self.assertIn('--authority-shadow', seen[-1], why)
+            self.assertNotIn('--authority', seen[-1], why)
+        os.remove(pin)                                                   # a PINNED campaign whose pin is gone
+        res = le.post_seal(self.store, self.store, self.campaign_record(a), cid, 'ep-1', root, launch=launch)
+        self.assertEqual(res['authority']['source'], 'SHADOW')
+        res = le.post_seal(self.store, self.store, self.campaign_record({'status': 'COMMITTED_DEFAULT', 'pin': None}), cid,
+                           'ep-1', root, launch=launch)
+        self.assertEqual(res['authority'], {'source': 'COMMITTED_DEFAULT', 'pin': None})
+        self.assertNotIn('--authority-shadow', seen[-1])
+        self.assertIn('--campaign-record', seen[-1])
 
     # ---- the launch
     def test_each_episode_is_one_factory_child_with_its_own_new_invocation_directory_and_the_verified_tools(self):

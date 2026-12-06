@@ -1776,6 +1776,8 @@ AUTHORITY_PIN = 'MODEL-AUTHORITY.campaign.json'      # <post-seal dir>/: the cam
 BRAIN_PY = os.path.join(lab_env.REPO, 'apps', 'odys-brain', 'brain.py')
 MODEL_AUTHORITY_PY = os.path.join(lab_env.REPO, 'ops', 'factory', 'v2', 'model_authority.py')
 AUTHORITY_TIMEOUT_S = 300
+AUTHORITY_SHADOW = 'SHADOW'      # post_seal_steps authority: every model stream SHADOW (brain.py --authority-shadow)
+EVALUATOR_STATE = ('MODEL-AUTHORITY.json', 'MODEL-AUTHORITY-CHANGES.jsonl')    # <post-seal root>/, the evaluator's files
 
 
 def _authority_tool(argv, timeout):
@@ -1787,29 +1789,83 @@ def _authority_tool(argv, timeout):
         return None, '%s: %s' % (type(x).__name__, x)
 
 
+def _shadow(reason):
+    return {'status': 'SHADOW', 'pin': None, 'reason': reason + '; every model stream runs SHADOW for this campaign'}
+
+
+def _regular_sha256(path):
+    """sha256 of a regular file that is not a symlink, else None."""
+    return common.sha256_file(path) if os.path.isfile(path) and not os.path.islink(path) else None
+
+
 def campaign_authority_pin(out_root, campaign_id, prior=None, run=_authority_tool):
-    """Fix the campaign's earned model authority at its start: `brain.py authority-pin` copies <post-seal root>/MODEL-AUTHORITY.json
-    (the evaluator's), else the committed default, to <post-seal dir>/MODEL-AUTHORITY.campaign.json once, read-only. An existing
-    pin is reused, never rewritten; a campaign recorded on the committed default (`prior`) stays on it. Never raises: a failure
-    is recorded and every Brain run of the campaign then reads the committed default."""
+    """Fix the campaign's earned model authority at its start: `brain.py authority-pin` copies <post-seal root>/MODEL-AUTHORITY.json,
+    only while it is the evaluator's (its sha256 is the last change entry's authority_after_sha256), else (no evaluator state at
+    all) the committed default, to <post-seal dir>/MODEL-AUTHORITY.campaign.json once, read-only. Returns the campaign record's
+    authority: PINNED {pin, file_sha256, source EVALUATOR | COMMITTED_DEFAULT, reused} | COMMITTED_DEFAULT (no evaluator state
+    and the default could not be pinned) | SHADOW {reason}: the evaluator's file exists but cannot be pinned (unreadable,
+    truncated, a symlink, refused by the Brain's guard, a provenance mismatch, a timeout), never the more permissive default.
+    A resume (`prior`) reuses the pin only while its sha256 is the recorded one; a pin is never rewritten mid-campaign, a
+    COMMITTED_DEFAULT or SHADOW campaign stays so, and a pin the record does not name is never trusted. Never raises."""
     pin = os.path.join(post_seal_dir(out_root, campaign_id), AUTHORITY_PIN)
-    if (prior or {}).get('status') == 'COMMITTED_DEFAULT':
+    root = os.path.abspath(out_root)
+    st = (prior or {}).get('status')
+    if st in ('COMMITTED_DEFAULT', 'SHADOW'):
         return prior
+    state = any(os.path.lexists(os.path.join(root, n)) for n in EVALUATOR_STATE)
     try:
-        if os.path.isfile(pin):
-            return {'status': 'PINNED', 'pin': pin, 'file_sha256': common.sha256_file(pin), 'reused': True}
-        if (prior or {}).get('status') == 'PINNED':
-            return {'status': 'COMMITTED_DEFAULT', 'pin': None, 'reason': 'the campaign pin %s is gone; a campaign is never '
-                    're-pinned mid-campaign' % pin}
+        if st == 'PINNED':
+            sha = _regular_sha256(pin)
+            if sha is not None and sha == prior.get('file_sha256'):
+                return dict(prior, reused=True)
+            return _shadow('the campaign pin %s is missing or is not the file the campaign record names (sha256 %s, recorded %s);'
+                           ' a campaign is never re-pinned mid-campaign' % (pin, sha, prior.get('file_sha256')))
+        if os.path.lexists(pin):
+            return _shadow('a campaign pin %s exists that the campaign record does not name: it is never trusted' % pin)
         os.makedirs(os.path.dirname(pin), mode=0o700, exist_ok=True)
-        rc, out = run([sys.executable, '-I', '-B', BRAIN_PY, 'authority-pin', '--work-root', os.path.abspath(out_root),
-                       '--out', pin], AUTHORITY_TIMEOUT_S)
-        if rc == 0 and os.path.isfile(pin):
-            return {'status': 'PINNED', 'pin': pin, 'file_sha256': common.sha256_file(pin), 'reused': False}
+        rc, out = run([sys.executable, '-I', '-B', BRAIN_PY, 'authority-pin', '--work-root', root, '--out', pin],
+                      AUTHORITY_TIMEOUT_S)
+        sha = _regular_sha256(pin)
+        if rc == 0 and sha is not None:
+            return {'status': 'PINNED', 'pin': pin, 'file_sha256': sha, 'reused': False,
+                    'source': 'EVALUATOR' if state else 'COMMITTED_DEFAULT'}
         reason = 'authority-pin exited %s: %s' % (rc, out[-500:])
-    except Exception as x:  # noqa: BLE001 -- recorded; the campaign runs on the committed default
+    except Exception as x:  # noqa: BLE001 -- recorded
         reason = 'authority-pin failed: %s: %s' % (type(x).__name__, x)
+    if state:
+        return _shadow('the evaluator authority under %s exists but could not be pinned (%s)' % (root, reason))
     return {'status': 'COMMITTED_DEFAULT', 'pin': None, 'reason': reason}
+
+
+def _campaign_authority(campaign_path):
+    """The campaign record's authority record, or None (no record, unreadable, or none recorded)."""
+    try:
+        au = common.read_json(campaign_path).get('authority')
+    except (OSError, ValueError, AttributeError):
+        return None
+    return au if isinstance(au, dict) else None
+
+
+def post_seal_authority(out, campaign_path):
+    """(the post_seal result's authority record, post_seal_steps authority, whether governance gets the campaign record): the
+    campaign pin only while its sha256 is the one the campaign record names; the committed default when the record says so or
+    when neither a record nor a pin exists; SHADOW in every other case (a missing, replaced or unnamed pin, a SHADOW campaign)."""
+    rec = _campaign_authority(campaign_path)
+    pin = os.path.join(out, AUTHORITY_PIN)
+    st = (rec or {}).get('status')
+    if st == 'PINNED':
+        sha = _regular_sha256(pin)
+        if sha is not None and sha == rec.get('file_sha256'):
+            return {'source': 'CAMPAIGN_PIN', 'pin': pin}, pin, True
+        return {'source': 'SHADOW', 'pin': None, 'reason': 'the campaign pin %s is missing or is not the file the campaign record '
+                'names' % pin}, AUTHORITY_SHADOW, True
+    if st == 'COMMITTED_DEFAULT' or (rec is None and not os.path.lexists(pin)):
+        return {'source': 'COMMITTED_DEFAULT', 'pin': None}, None, rec is not None
+    if rec is None:
+        return {'source': 'SHADOW', 'pin': None, 'reason': 'the campaign record does not name the pin %s' % pin}, AUTHORITY_SHADOW, \
+            False
+    return {'source': 'SHADOW', 'pin': None, 'reason': 'the campaign authority is %s: %s' % (st, rec.get('reason'))}, \
+        AUTHORITY_SHADOW, True
 
 
 def campaign_authority_evaluate(out_root, run=_authority_tool):
@@ -1823,17 +1879,22 @@ def campaign_authority_evaluate(out_root, run=_authority_tool):
     return {'status': 'DONE' if rc == 0 else 'FAILED', 'rc': rc, 'output': out[-2000:]}
 
 
-def post_seal_steps(base_store, campaign_path, episode_id, out, approve_high=None, mode=None, py=None, authority=None):
+def post_seal_steps(base_store, campaign_path, episode_id, out, approve_high=None, mode=None, py=None, authority=None,
+                    campaign_record=False):
     """[(step, argv)] of the post-seal pipeline of one episode into `out` (post_seal; replay_campaign.steps runs the same two
     tools over a whole recorded campaign). mode: the campaign's remediation mode, handed to governance by argument.
-    authority: the campaign's pinned authority file, handed to the Brain (None: the Brain reads the committed default)."""
+    authority: the campaign's pinned authority file, handed to the Brain (None: the Brain reads the committed default;
+    AUTHORITY_SHADOW: every stream SHADOW). campaign_record: hand campaign_path to governance, which accepts a MODEL_AUTHORITY
+    basis only on the authority that record names."""
     py = [py or sys.executable, '-I', '-B']
     ev, run = os.path.join(out, 'evidence'), os.path.join(out, 'run')
     return [('evidence', py + [os.path.join(DEMO, 'evidence_pack.py'), 'build', '--store', base_store, '--campaign', campaign_path,
                                '--episode', episode_id, '--append', '--out', ev]),
             ('run', py + [os.path.join(DEMO, 'pipeline.py'), 'run-seq', '--evidence', ev, '--out', run, '--only', episode_id,
                           '--append', '--blinding', POST_SEAL_BLINDING] + (['--approve-high', approve_high] if approve_high else [])
-             + (['--mode', mode] if mode else []) + (['--authority', authority] if authority else []))]
+             + (['--mode', mode] if mode else [])
+             + (['--authority-shadow'] if authority == AUTHORITY_SHADOW else ['--authority', authority] if authority else [])
+             + (['--campaign-record', campaign_path] if campaign_record else []))]
 
 
 STEP_GRACE_S = 30          # how long a signalled post-seal step (and what it started) has to end before SIGKILL
@@ -1930,10 +1991,9 @@ def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id
         return dict(res, step='seal', reason='the writer lock of %s is held: an episode is running on that store' % cluster_store_)
     for d in (os.path.dirname(out), out, logs):
         os.makedirs(d, mode=0o700, exist_ok=True)
-    pin = os.path.join(out, AUTHORITY_PIN)
-    pin = pin if os.path.isfile(pin) else None
-    res['authority'] = {'source': 'CAMPAIGN_PIN' if pin else 'COMMITTED_DEFAULT', 'pin': pin}
-    for step, argv in post_seal_steps(base_store, campaign_path, episode_id, out, approve_high, mode, authority=pin):
+    res['authority'], auth, with_record = post_seal_authority(out, campaign_path)
+    for step, argv in post_seal_steps(base_store, campaign_path, episode_id, out, approve_high, mode, authority=auth,
+                                      campaign_record=with_record):
         log = os.path.join(logs, '%s.%s.log' % (episode_id, step))
         res['logs'][step] = log
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
