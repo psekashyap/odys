@@ -247,7 +247,7 @@ python3 -I -B factory/tests/test_governance.py
 python3 -I -B factory/tests/test_local_env.py              # the local environment; no Docker needed
 python3 -I -B factory/tests/test_odys_spine.py                # setup, up --clusters, run --profile, policy, F02
 python3 -I -B factory/tests/test_local_seeds.py            # seed allocation, reservation, consumption
-python3 -I -B apps/odys-reports/tests/test_grounding.py     # incident reports: the narrator's grounding checks
+python3 -I -B apps/odys-reports/tests/test_grounding.py     # incident reports: the narrator's strict grounding check
 python3 -I -B contracts/test_contract_admission.py                       # two tests in test_contracts.py need the private model inventory
 python3 -I contracts/odys_contracts.py check <record.json>            # VALID, or the list of problems
 (cd arena && GOPROXY=off go test -p 2 ./internal/brainview/...)

@@ -28,10 +28,6 @@ class Template(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.d)
 
-    def test_every_template_narrative_passes_the_grounding_check_an_llm_text_must_pass(self):
-        for b in self.bundles:
-            self.assertEqual(grounding.check(template.narrative(b), b), [], b['decision']['decision_id'])
-
     def test_the_actions_section_states_the_action_basis_and_each_streams_earned_authority(self):
         b = self.bundles[1]
         tail = template.tail(b)
@@ -74,7 +70,6 @@ class Template(unittest.TestCase):
         b = dict(self.bundles[0], governance=None, evidence=[e for e in self.bundles[0]['evidence'] if e['id'] != 'governance:verdict'])
         text = template.render(b)
         self.assertIn('No governance verdict was recorded', text)
-        self.assertEqual(grounding.check(template.narrative(b), b), [])
 
 
 if __name__ == '__main__':

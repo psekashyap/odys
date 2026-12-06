@@ -63,11 +63,23 @@ type IncidentLLM struct {
 	PromptVersion   string   `json:"prompt_version"`
 }
 
-// IncidentGrounding is the grounding check of the LLM text (nil Passed: no
-// text was checked).
+// IncidentGrounding is the strict grounding check of the LLM text (nil
+// Passed: no text was checked). Failures are the failing sentences, one
+// entry per rule and offending word; Problems are the same in words.
 type IncidentGrounding struct {
-	Passed   *bool    `json:"passed"`
-	Problems []string `json:"problems"`
+	Passed   *bool                      `json:"passed"`
+	Problems []string                   `json:"problems"`
+	Failures []IncidentGroundingFailure `json:"failures"`
+}
+
+// IncidentGroundingFailure is one failure of the strict grounding check: the
+// section (nil for the whole text), the sentence index within it (1-based;
+// nil for a structural failure), the rule and the offending word.
+type IncidentGroundingFailure struct {
+	Section  *string `json:"section"`
+	Sentence *int    `json:"sentence"`
+	Rule     string  `json:"rule"`
+	Token    *string `json:"token"`
 }
 
 // IncidentReportRefusal names a record that did not verify (its path relative

@@ -36,6 +36,7 @@ import os
 import re
 import stat
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -331,5 +332,6 @@ def explanation_bundle_sha256(item):
     return oc.sha256_obj(b) if isinstance(b, dict) else None
 
 
-def now_iso():
-    return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+def now_iso(clock=time.time):
+    """The UTC time of clock() (seconds since the epoch) as YYYY-MM-DDTHH:MM:SSZ."""
+    return datetime.datetime.fromtimestamp(clock(), datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')

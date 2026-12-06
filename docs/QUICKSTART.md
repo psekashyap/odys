@@ -246,16 +246,22 @@ state of the step in `reports/<episode>/REPORT-STEP.json`. A report has the sect
 root cause, Evidence, Actions taken and rejected, Recovery and Open questions.
 
 - The template report is always written first. It needs no key and no network.
-- With a provider configured and its key set, and unless `--template` is given, an LLM narrator rewrites only Summary,
-  Impact, Timeline, Likely root cause and Evidence, and every clause it writes must cite the record's evidence. The
-  template always writes the other three sections. The narrator's text is shown only when it passes the grounding
-  check; otherwise the template is shown and the reasons are recorded.
-- The grounding checks are heuristic. A review found phrasings they miss: advice worded as a judgement, a clock time
-  with a named time zone, invented names without digits, numbers that happen to appear elsewhere in the record. A shown
-  narrative can therefore still hold a claim the evidence does not support.
+- The default provider is `auto`: Claude (Anthropic, with the model in `models.anthropic`) when `ANTHROPIC_API_KEY`
+  is set, otherwise the template report with status `NO_KEY` and no network request. `REPORT-STEP.json` records what
+  `auto` chose. `none`, `anthropic` and `openai` can be set explicitly; an OpenAI model has no default and must be
+  named in `models.openai`.
+- With a key, and unless `--template` is given, the narrator rewrites only Summary, Impact, Timeline, Likely root cause
+  and Evidence, as plain prose. The template always writes the other three sections.
+- Every sentence the narrator writes must pass a strict check: it ends with a citation of the record's evidence; every
+  number, percentage and time in it is written, in the same unit, by the evidence it cites (times only as UTC
+  instants); every other word is a plain narrative word or a word of the record; and it holds no advice, no judgement
+  of what to do, no list and no markup. One failing sentence rejects the whole text: the template is shown, the status
+  is `REJECTED`, and each failing sentence is recorded (section, sentence number, rule, offending word) in
+  `INCIDENT-REPORT.json` and `REPORT-STEP.json`.
+- The check is strict and rejects often, including some correct sentences. The template report is always available
+  and states only what the records hold.
 - Configuration: `apps/odys-reports/reports-config.json`, overridden field by field by `ODYS_REPORTS_CONFIG=<file>` or
-  `~/.odys/reports.json`. The default provider is `anthropic`; set `"provider": "none"` to write template reports
-  only. An OpenAI model has no default and must be named in `models.openai`.
+  `~/.odys/reports.json`. Set `"provider": "none"` to write template reports only.
 - Keys: only `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, or that line of `~/.odys/llm.env`, which must be a regular file
   of your user with mode 0600 or stricter. A key is never logged, recorded, cached or committed.
 

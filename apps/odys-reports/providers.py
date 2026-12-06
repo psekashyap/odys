@@ -3,7 +3,8 @@ the standard library only (urllib, ssl). The HTTPS proxy of the environment is h
 system CA bundle verifies the server (ssl.create_default_context; SSL_CERT_FILE is honoured).
 
 Configuration (load_config): reports-config.json beside this file, then the fields of ODYS_REPORTS_CONFIG=<file> or else
-~/.odys/reports.json. Keys (load_key): ANTHROPIC_API_KEY / OPENAI_API_KEY, else that line of ~/.odys/llm.env, a regular
+~/.odys/reports.json. Provider auto (the default) is Anthropic when ANTHROPIC_API_KEY is set, else the template report with
+no request; none, anthropic and openai are explicit settings. Keys (load_key): ANTHROPIC_API_KEY / OPENAI_API_KEY, else that line of ~/.odys/llm.env, a regular
 file of this user with mode 0600 or stricter (a looser mode, another owner or a symlink is refused). A key is held in
 memory for the request only: it is never logged, recorded, cached or put in an error message.
 
@@ -24,7 +25,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG = os.path.join(HERE, 'reports-config.json')
-PROVIDERS = ('none', 'anthropic', 'openai')
+PROVIDERS = ('auto', 'none', 'anthropic', 'openai')
 KEY_ENV = {'anthropic': 'ANTHROPIC_API_KEY', 'openai': 'OPENAI_API_KEY'}
 ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages'
 ANTHROPIC_VERSION = '2026-10-21'
@@ -34,18 +35,21 @@ FIELDS = ('schema', 'about', 'provider', 'models', 'timeout_s', 'total_timeout_s
 MAX_RESPONSE = 4 << 20
 CHUNK = 64 << 10
 CEILINGS = {'timeout_s': 900, 'total_timeout_s': 3600, 'max_tokens': 64000}   # a larger value is a configuration problem
-PROMPT_VERSION = 'odys-incident-report-3'
+PROMPT_VERSION = 'odys-incident-report-4'
 
 SYSTEM = """You rewrite one ODYS incident record into the narrative of a root-cause-analysis report for a person.
 Rules:
-- Restate only what the record says. You never decide, never suggest or recommend an action, never speculate beyond the record, and you have no access to ground truth.
-- Output plain Markdown with exactly these second-level headings, once each, in this order: ## Summary, ## Impact, ## Timeline, ## Likely root cause, ## Evidence. Nothing before ## Summary and no other heading.
+- Restate only what the record says. You never decide, never suggest or recommend an action, never judge what to do, never speculate beyond the record, and you have no access to ground truth.
+- Output exactly these second-level headings, once each, in this order: ## Summary, ## Impact, ## Timeline, ## Likely root cause, ## Evidence. Nothing before ## Summary and no other heading.
 - Do not write the sections Actions taken and rejected, Recovery or Open questions: ODYS writes them itself from its records and shows them after your text.
-- No HTML, no links, no images, no URLs, no domain names, no e-mail addresses, no tables, no "|", no ">", no code, no backticks and no backslashes. Use no square brackets except citations. Use "-" for list items, never numbered lists, and no horizontal rules.
-- Cite the record's evidence as [ev:ID], using only the ids of the record's "evidence" list (several: [ev:a, ev:b]). Write "ev:" nowhere else.
-- In every section every clause carries a citation before its period. A clause ends at a period, !, ?, a semicolon, a colon, a parenthesis, a line end, a dash, a slash, a middle dot or a bullet, so write no semicolon, no colon after more than a short label, no parentheses, no dash or slash between words; join facts with commas. ## Likely root cause states the decision's confidence (decision.confidence.value).
-- Begin every sentence and clause with its subject (The, A, ODYS, a number, a timestamp, a name from the record). No modal verb (should, could, would, might, may, must, can, will, need to, have to), no recommend, suggest, advise, consider or propose in any form, no required, needed, necessary, fix, remedy or solution, no "you", and no sentence or clause that begins with an imperative verb (roll back, restart, scale, check, investigate, ...). Describe; never instruct.
-- Copy every number, time and timestamp exactly as the record writes it, in ASCII digits. Do not round, convert, compute, estimate or spell out a number, write no number the record does not contain, no fraction or multiple in words (a third, twofold), and do not hedge or bound a number (about, roughly, ~, more than, at least, up to, over, under). A percentage is allowed only as a record value times 100 exactly. State durations only as the record does, in seconds. Write a time as the record's full timestamp with its offset (Z), never a bare hour and minute, never a weekday, month or relative day (yesterday), and never join a date and a clock time the record does not join."""
+- Under each heading write plain prose: paragraphs of sentences. No list, no numbered item, no table, no quote, no code, no HTML, no link, no URL, no domain name, no emphasis. Every line starts with a letter or a digit. Use only ASCII letters, digits, spaces, commas and periods; a colon only inside a timestamp; a hyphen or an underscore only inside a name the record writes (svc-001, INSUFFICIENT_EVIDENCE); a percent sign only where a cited summary writes it. No semicolon, no parentheses, no quote or apostrophe, no slash, no dash between words, no question or exclamation mark.
+- Every sentence ends with its citation and then a period: "... [ev:ID]." Cite only ids of the record's "evidence" list (several: [ev:a, ev:b]). Put no citation anywhere else in the sentence and write "ev:" nowhere else.
+- Every number in a sentence is copied character for character from the summary of an evidence item that this sentence cites, with the same unit word after it as there (or none). Write no number those cited summaries do not write: do not round, convert, compute, estimate or spell out a number, and do not hedge or bound one (about, roughly, more than, at least, over, under, up to).
+- Write a time only as a full timestamp ending in Z (2026-01-01T00:05:21Z) that a cited summary writes. Never a bare clock time, a date alone, a time zone, a time of day, a weekday, a month or a relative day.
+- Use the record's own words and plain narrative words (the, of, was, rose, began). Name no service, system, place, team or cause the record does not name.
+- Begin every sentence with its subject: The, A, An, This, ODYS or Governance, never with a preposition or a time (write "The decision 0 was decided at 2026-01-01T00:05:26Z"). After a comma, "and", "or" or "but", continue with the, a, with, at, not, a verb in the past tense or a number, never with an imperative. Use an action word (rollback, restart, scale) only as a noun after the, a or an. No modal verb (should, could, would, may, might, must, can, will, need), no word that recommends or judges what to do (recommend, suggest, consider, propose, appropriate, expected, best, safe, fix, remedy, solution, next step), no "if", "so", "then", "you" or "we". Describe; never instruct.
+- ## Likely root cause states the decision's confidence (decision.confidence.value) as the decision:record evidence writes it, citing ev:decision:record.
+- One sentence that breaks a rule rejects the whole text, and ODYS then shows its own template report."""
 
 
 class ProviderError(Exception):
@@ -58,7 +62,9 @@ def _read_json(path):
 
 
 def load_config(env=None, home=None):
-    """The narrator configuration with 'model' (the provider's model) and 'problems' ([] when usable)."""
+    """The narrator configuration with 'model' (the provider's model) and 'problems' ([] when usable). Provider 'auto' (the
+    default) becomes 'anthropic' when ANTHROPIC_API_KEY is set (or ~/.odys/llm.env exists: load_key) and 'none' otherwise;
+    'provider_setting' keeps the configured value and 'provider_choice' says what auto chose and why."""
     env = os.environ if env is None else env
     home = home or os.path.expanduser('~')
     c = _read_json(DEFAULT_CONFIG)
@@ -89,6 +95,13 @@ def load_config(env=None, home=None):
                 c[k] = v
     if c.get('provider') not in PROVIDERS:
         problems.append('provider must be one of %s' % ', '.join(PROVIDERS))
+    c['provider_setting'], c['provider_choice'] = c.get('provider'), None
+    if c.get('provider') == 'auto':                   # Claude when its key is set, else the template report (no request)
+        key, why = load_key('anthropic', env, home)
+        c['provider'] = 'anthropic' if key or why else 'none'
+        c['provider_choice'] = ('provider auto chose anthropic: ANTHROPIC_API_KEY is set' if key else
+                                'provider auto chose anthropic: ~/.odys/llm.env exists but is refused' if why else
+                                'provider auto chose the template report: ANTHROPIC_API_KEY is not set (nor in ~/.odys/llm.env)')
     for k in ('timeout_s', 'total_timeout_s', 'max_tokens'):
         if isinstance(c.get(k), bool) or not isinstance(c.get(k), int) or c[k] <= 0:
             problems.append('%s must be a positive integer' % k)
@@ -96,10 +109,12 @@ def load_config(env=None, home=None):
             problems.append('%s must be at most %d' % (k, CEILINGS[k]))
     if not problems and c['timeout_s'] > c['total_timeout_s']:
         problems.append('timeout_s must not exceed total_timeout_s')
-    c['model'] = (c.get('models') or {}).get(c.get('provider')) if c.get('provider') in KEY_ENV else None
-    if c.get('provider') in KEY_ENV and not (isinstance(c['model'], str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}', c['model'])):
-        problems.append('provider %s needs a model in models.%s (an OpenAI model has no default)' % (c.get('provider'), c.get('provider')))
-        c['model'] = None
+    named = 'anthropic' if c['provider_setting'] == 'auto' else c.get('provider')    # auto's model is checked whatever it chose
+    model = (c.get('models') or {}).get(named) if named in KEY_ENV else None
+    if named in KEY_ENV and not (isinstance(model, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}', model)):
+        problems.append('provider %s needs a model in models.%s (an OpenAI model has no default)' % (named, named))
+        model = None
+    c['model'] = model if c.get('provider') in KEY_ENV else None
     c['problems'] = problems
     return c
 

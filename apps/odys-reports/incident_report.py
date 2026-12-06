@@ -26,13 +26,16 @@ Per decision dNNN of run/<ep>/brain (report_input.load_episode reads the Brain-s
   2. with a provider configured (providers.load_config) and its key set (providers.load_key), unless --template, the LLM
      rewrites the report input. Its answer is cached by the report input's sha256 (with the provider, the model and the
      prompt's sha256), so a replay shows the same text without a request. The LLM writes only the narrative sections
-     (grounding.NARRATIVE); its answer is shown only when it passes the grounding check (grounding.check), followed by the
-     template's own sections that can carry advice (grounding.TEMPLATE_ONLY: template.compose); otherwise the template is
-     shown and the reasons are recorded;
+     (grounding.NARRATIVE); its answer is shown only when every sentence passes the strict grounding check
+     (grounding.check), followed by the template's own sections that can carry advice (grounding.TEMPLATE_ONLY:
+     template.compose). One failing sentence rejects the whole answer: the template is shown (status REJECTED) and the
+     failures, each {section, sentence, rule, token}, are recorded in grounding.failures and in REPORT-STEP.json;
   3. reports/<ep>/dNNN/INCIDENT-REPORT.json (odys.incident-report.v1, stamped content_sha256) and INCIDENT-REPORT.md
      (the text shown) are replaced with the outcome, then REPORT-STEP.json with the step's summary.
 
-The record never holds a key, and it keeps no rejected text (only its sha256; the text stays in the private cache).
+The record never holds a key, and it keeps no rejected text (only its sha256 and the offending words; the text stays in
+the private cache). Provider auto (providers.load_config) records what it chose in REPORT-STEP.json (provider_setting,
+provider_choice) and, when it chose the template, in each record's llm.reason (status NO_KEY).
 Exit: 0 every decision has a report | 1 a decision did not verify and has none (PARTIAL) | 2 no Brain sequence | 3 error
 (FAILED: a crash or the backstop, with the reason in REPORT-STEP.json) | 4 STOPPED by a signal | 8 ABORTED_BY_HOLD.
 """
@@ -131,7 +134,7 @@ def _cached(path, prompt_sha):
     return c if isinstance(c, dict) and c.get('schema') == CACHE_SCHEMA and c.get('prompt_sha256') == prompt_sha else None
 
 
-def _llm_text(bundle, bundle_sha, cfg, key, env, home, transport, timeout):
+def _llm_text(bundle, bundle_sha, cfg, key, env, home, transport, timeout, clock=time.time):
     """(answer dict or None, llm record fields). The answer holds 'text'."""
     provider, model = cfg['provider'], cfg['model']
     prompt = pv.build_prompt(bundle)
@@ -152,7 +155,7 @@ def _llm_text(bundle, bundle_sha, cfg, key, env, home, transport, timeout):
     entry = {'schema': CACHE_SCHEMA, 'bundle_sha256': bundle_sha, 'provider': provider, 'model': model, 'prompt_sha256': prompt_sha,
              'response_text': r['text'], 'response_sha256': sha(r['text']), 'input_tokens': r['input_tokens'],
              'output_tokens': r['output_tokens'], 'latency_ms': r['latency_ms'], 'stop_reason': r['stop_reason'],
-             'served_model': r['model'], 'created_at': ri.now_iso()}
+             'served_model': r['model'], 'created_at': ri.now_iso(clock)}
     try:
         _write_json(path, entry)
     except OSError:
@@ -168,7 +171,7 @@ def _no_llm(cfg, key, key_why, template_only):
     if cfg.get('problems'):
         return 'CONFIG_INVALID', '; '.join(cfg['problems'])
     if provider == 'none':
-        return 'NOT_CONFIGURED', None
+        return ('NO_KEY', cfg['provider_choice']) if cfg.get('provider_setting') == 'auto' else ('NOT_CONFIGURED', None)
     if key_why:
         return 'KEY_REFUSED', key_why
     if not key:
@@ -185,7 +188,7 @@ def _prepared(item, cfg):
     return bundle, ri.digest(bundle), template.render(bundle), llm
 
 
-def _record(item, bundle, bundle_sha, tpl, llm, shown='template', text=None, ground=None):
+def _record(item, bundle, bundle_sha, tpl, llm, shown='template', text=None, ground=None, clock=time.time):
     d = item['decision']
     provider, model = llm['provider'], llm['model']
     rec = {'schema': SCHEMA, 'episode_ref': item.get('episode') or (d.get('incident') or {}).get('episode_ref'),
@@ -196,25 +199,25 @@ def _record(item, bundle, bundle_sha, tpl, llm, shown='template', text=None, gro
            'inputs': item['inputs'], 'notes': item['notes'], 'shown': shown,
            'badge': 'Written by %s %s from ODYS evidence' % (provider, model) if shown == 'llm' else TEMPLATE_BADGE,
            'markdown': tpl if text is None else text, 'template_markdown': tpl, 'citations': bundle['evidence'], 'llm': llm,
-           'grounding': ground or {'passed': None, 'problems': []}, 'generated_at': ri.now_iso()}
+           'grounding': ground or {'passed': None, 'problems': [], 'failures': []}, 'generated_at': ri.now_iso(clock)}
     rec['content_sha256'] = ri.oc.sha256_obj(rec)
     return rec
 
 
-def template_record(item, cfg, key, key_why, template_only):
+def template_record(item, cfg, key, key_why, template_only, clock=time.time):
     """The template record of one verified decision, written before any LLM request: its llm.status is the final one when no
     request will be made, else PENDING."""
     bundle, bundle_sha, tpl, llm = _prepared(item, cfg)
     status, reason = _no_llm(cfg, key, key_why, template_only) or ('PENDING', 'the LLM pass has not finished')
     llm.update(status=status, reason=reason)
-    return _record(item, bundle, bundle_sha, tpl, llm)
+    return _record(item, bundle, bundle_sha, tpl, llm, clock=clock)
 
 
-def report_one(item, cfg, key, key_why, env, home, transport, deadline, template_only, hold=()):
+def report_one(item, cfg, key, key_why, env, home, transport, deadline, template_only, hold=(), clock=time.time):
     """The record of one verified decision. A hold file raises HoldAbort before the LLM request."""
     bundle, bundle_sha, tpl, llm = _prepared(item, cfg)
     provider, model = cfg.get('provider'), cfg.get('model')
-    shown, text, ground = 'template', tpl, {'passed': None, 'problems': []}
+    shown, text, ground = 'template', tpl, {'passed': None, 'problems': [], 'failures': []}
     skip = _no_llm(cfg, key, key_why, template_only)
     if skip:
         llm.update(status=skip[0], reason=skip[1])
@@ -223,27 +226,29 @@ def report_one(item, cfg, key, key_why, env, home, transport, deadline, template
     else:
         check_hold(hold)                                                      # before each LLM request
         now = time.monotonic()
-        answer, fields = _llm_text(bundle, bundle_sha, cfg, key, env, home, transport, max(1, min(cfg['timeout_s'], int(deadline - now))))
+        answer, fields = _llm_text(bundle, bundle_sha, cfg, key, env, home, transport, max(1, min(cfg['timeout_s'], int(deadline - now))),
+                                   clock)
         llm.update(fields)
         if answer:
             llm.update(response_sha256=answer['response_sha256'], input_tokens=answer['input_tokens'], output_tokens=answer['output_tokens'],
                        latency_ms=answer['latency_ms'], stop_reason=answer['stop_reason'],
                        cost_estimate_usd=pv.estimate_cost(cfg, provider, model, answer['input_tokens'], answer['output_tokens']))
-            problems = grounding.check(answer['response_text'], bundle)
-            ground = {'passed': not problems, 'problems': problems[:50]}
-            if problems:
-                llm.update(status='REJECTED', reason='the text failed the grounding check (%d problem(s))' % len(problems))
+            failures = grounding.check(answer['response_text'], bundle)
+            ground = {'passed': not failures, 'problems': [grounding.describe(f) for f in failures], 'failures': failures}
+            if failures:
+                llm.update(status='REJECTED', reason='%d failure(s) of the strict grounding check: the whole text is rejected and '
+                                                     'the template is shown' % len(failures))
             else:
                 llm['status'] = 'ACCEPTED'      # the narrative, then the sections only the template writes (from ODYS's records)
                 shown, text = 'llm', template.compose(answer['response_text'], bundle)
-    return _record(item, bundle, bundle_sha, tpl, llm, shown, text, ground)
+    return _record(item, bundle, bundle_sha, tpl, llm, shown, text, ground, clock)
 
 
 def _step_path(post_seal, episode):
     return os.path.join(post_seal, 'reports', episode, 'REPORT-STEP.json')
 
 
-def _write_step(post_seal, episode, state, **fields):
+def _write_step(post_seal, episode, state, clock=time.time, **fields):
     """Write REPORT-STEP.json: the state of this step, keeping its pid, started_at and deadline_at. Raises NoDecisions when
     post_seal is not a post-seal directory (no run/): nothing is created there."""
     if not os.path.isdir(os.path.join(post_seal, 'run')):
@@ -259,33 +264,34 @@ def _write_step(post_seal, episode, state, **fields):
         step.update({k: prev[k] for k in ('started_at', 'deadline_at') if k in prev})
     step.update(fields)
     if state != 'RUNNING':
-        step.setdefault('finished_at', ri.now_iso())
+        step.setdefault('finished_at', ri.now_iso(clock))
     os.makedirs(os.path.join(post_seal, 'reports'), mode=0o700, exist_ok=True)
     _write_json(_step_path(post_seal, episode), step)
     return step
 
 
-def _iso_in(seconds):
-    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + seconds))
+def _iso_in(seconds, clock=time.time):
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(clock() + seconds))
 
 
-def generate(post_seal, episode, env=None, home=None, transport=pv.https_post, template_only=False, hold=()):
+def generate(post_seal, episode, env=None, home=None, transport=pv.https_post, template_only=False, hold=(), clock=time.time):
     """Write the reports of one episode; returns the step summary (also written to reports/<ep>/REPORT-STEP.json).
     Raises report_input.NoDecisions when the episode has no Brain sequence, HoldAbort when a hold file exists (checked
-    before every decision and every LLM request)."""
+    before every decision and every LLM request). clock: the wall clock the records' times are read from (seconds since
+    the epoch; a test fixture passes a fixed one)."""
     env = os.environ if env is None else env
     home = home or env.get('HOME') or os.path.expanduser('~')
     start = time.monotonic()
     cfg = pv.load_config(env=env, home=home)
     total = cfg['total_timeout_s'] if isinstance(cfg.get('total_timeout_s'), int) and not cfg['problems'] else 600
-    _write_step(post_seal, episode, 'RUNNING', started_at=ri.now_iso(), deadline_at=_iso_in(total + BACKSTOP_GRACE_S))
+    _write_step(post_seal, episode, 'RUNNING', clock, started_at=ri.now_iso(clock), deadline_at=_iso_in(total + BACKSTOP_GRACE_S, clock))
     items = ri.load_episode(post_seal, episode)
     key, key_why = (None, None)
     if not template_only and not cfg['problems'] and cfg['provider'] in pv.KEY_ENV:
         key, key_why = pv.load_key(cfg['provider'], env, home)
     deadline = start + total
     base = os.path.join(post_seal, 'reports', episode)
-    shown, refused, statuses, verified = {'template': 0, 'llm': 0}, [], [], []
+    shown, refused, statuses, verified, rejected = {'template': 0, 'llm': 0}, [], [], [], []
     for it in items:
         check_hold(hold)                                                      # between decisions
         if it['problems']:
@@ -293,21 +299,24 @@ def generate(post_seal, episode, env=None, home=None, transport=pv.https_post, t
             continue
         it = dict(it, episode=episode)
         verified.append(it)
-        rec = template_record(it, cfg, key, key_why, template_only)           # 1. the template first, for every decision
+        rec = template_record(it, cfg, key, key_why, template_only, clock)    # 1. the template first, for every decision
         d = os.path.join(base, 'd%03d' % it['index'])
         _write(os.path.join(d, 'INCIDENT-REPORT.md'), rec['markdown'])
         _write_json(os.path.join(d, 'INCIDENT-REPORT.json'), rec)
     for it in verified:                                                       # 2. then the LLM pass
         check_hold(hold)
-        rec = report_one(it, cfg, key, key_why, env, home, transport, deadline, template_only, hold)
+        rec = report_one(it, cfg, key, key_why, env, home, transport, deadline, template_only, hold, clock)
         d = os.path.join(base, 'd%03d' % it['index'])
         _write(os.path.join(d, 'INCIDENT-REPORT.md'), rec['markdown'])
         _write_json(os.path.join(d, 'INCIDENT-REPORT.json'), rec)
         shown[rec['shown']] += 1
         statuses.append(rec['llm']['status'])
-    return _write_step(post_seal, episode, 'PARTIAL' if refused else 'DONE', decisions=len(items), shown=shown, refused=refused,
-                       llm_statuses={s: statuses.count(s) for s in sorted(set(statuses))}, provider=cfg.get('provider'),
-                       model=cfg.get('model'), generated_at=ri.now_iso())
+        if rec['llm']['status'] == 'REJECTED':
+            rejected.append({'index': it['index'], 'failures': rec['grounding']['failures']})
+    return _write_step(post_seal, episode, 'PARTIAL' if refused else 'DONE', clock, decisions=len(items), shown=shown, refused=refused,
+                       llm_statuses={s: statuses.count(s) for s in sorted(set(statuses))}, rejected=rejected,
+                       provider=cfg.get('provider'), provider_setting=cfg.get('provider_setting'),
+                       provider_choice=cfg.get('provider_choice'), model=cfg.get('model'), generated_at=ri.now_iso(clock))
 
 
 class _HoldWatch:

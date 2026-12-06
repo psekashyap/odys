@@ -166,7 +166,7 @@ unchanged. A plan that stops before anything was created releases its seed again
 | Brain decisions: OBSERVE or SHADOW only, sealed, every claim linked to evidence | Verified | Brain and contract tests on synthetic fixtures |
 | Governance: decision TTL, action basis, deduplication, token buckets, blast radius, cooldowns, approval of HIGH actions | Verified | governance and connector tests |
 | Earned model authority (SHADOW, ADVISE, ACT_LOW per stream) | Implemented and tested; no level has been earned on real evidence | model-authority and governance tests |
-| Incident reports (`./odys report`) | Implemented and tested; the narrator's grounding checks are heuristic | report tests on synthetic records |
+| Incident reports (`./odys report`) | Implemented and tested; a strict per-sentence check rejects any narrator text it cannot ground, and the template is shown | report tests on synthetic records |
 | Independent evaluation reads the truth only after decisions are sealed | Verified | evaluator tests on synthetic fixtures |
 | Mission Control: two origins, closed label set, the label `LIVE` never emitted | Verified | Mission Control Go tests |
 | Local cluster lifecycle: `./odys up`, `status`, `stop`, `down`, one to eight clusters | Implemented, not verified on a real runtime | tests on a simulated runtime, including interrupted and failed starts; [open steps](docs/QUICKSTART.md#verification-still-to-do) |
@@ -357,7 +357,8 @@ World specifications are reproducible from their seed. Runtime telemetry is not 
 - **Evaluation.** No episode is a qualified scientific sample: the qualification protocol is proposed, not adopted.
 - **Remediation.** `odys run` executes nothing today. The live path through the connector Engine exists in code and
   has been tested against stand-ins only.
-- **Incident reports.** The narrator's grounding checks are heuristic and can miss some unsupported claims; the
+- **Incident reports.** The narrator (Claude when `ANTHROPIC_API_KEY` is set) is held to a strict per-sentence check
+  that rejects often; one failing sentence means the template report is shown, with the reason recorded. The
   template-only report needs no key.
 - **Known limitations** of the current code (memory balloon hosts, `--plan` with F06 and IC-1, DC-1v2) are listed in
   [QUICKSTART.md](docs/QUICKSTART.md#known-limitations).

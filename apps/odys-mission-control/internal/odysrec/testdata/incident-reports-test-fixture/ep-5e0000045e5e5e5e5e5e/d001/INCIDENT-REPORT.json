@@ -38,21 +38,103 @@
    "summary": "connector not submitted, sequence final reason REASSESSMENT_BUDGET_EXHAUSTED, as ODYS observed after this decision"
   }
  ],
- "content_sha256": "0f95fd6d91f3255f9b86bf846e0800564991fe185acb9e5c4e2ef286040311bd",
+ "content_sha256": "b916b49d89265b8b2365d52d30bcfd741a31a74789cf64968248f7f51ce23e30",
  "data_state": "SYNTHETIC",
  "decision_id": "dec-test-1",
  "decision_index": 1,
  "decision_sha256": "1719ad93526d261f42775fe1f60e0a2e93e54de42d4626ec120bdab1bd261011",
  "episode_ref": "ep-5e0000045e5e5e5e5e5e",
  "explanation_bundle_sha256": "9fb3b3944faafce72be33bec1203fa2c11214ccb7ecbe18c78c79182460f50f1",
- "generated_at": "2026-12-06T08:06:28Z",
+ "generated_at": "2027-01-01T00:00:00Z",
  "grounding": {
+  "failures": [
+   {
+    "rule": "number",
+    "section": "Summary",
+    "sentence": 2,
+    "token": "most"
+   },
+   {
+    "rule": "advice",
+    "section": "Summary",
+    "sentence": 2,
+    "token": "so"
+   },
+   {
+    "rule": "advice",
+    "section": "Summary",
+    "sentence": 2,
+    "token": "safest"
+   },
+   {
+    "rule": "advice",
+    "section": "Summary",
+    "sentence": 2,
+    "token": "path"
+   },
+   {
+    "rule": "advice",
+    "section": "Impact",
+    "sentence": 2,
+    "token": "About"
+   },
+   {
+    "rule": "number",
+    "section": "Impact",
+    "sentence": 2,
+    "token": "About"
+   },
+   {
+    "rule": "number",
+    "section": "Impact",
+    "sentence": 2,
+    "token": "22%"
+   },
+   {
+    "rule": "word",
+    "section": "Impact",
+    "sentence": 2,
+    "token": "failed"
+   },
+   {
+    "rule": "advice",
+    "section": "Timeline",
+    "sentence": 1,
+    "token": "At"
+   },
+   {
+    "rule": "time",
+    "section": "Timeline",
+    "sentence": 1,
+    "token": "10:10:44"
+   },
+   {
+    "rule": "time",
+    "section": "Timeline",
+    "sentence": 1,
+    "token": "PST"
+   },
+   {
+    "rule": "word",
+    "section": "Evidence",
+    "sentence": 2,
+    "token": "payments"
+   }
+  ],
   "passed": false,
   "problems": [
-   "the sections must be exactly Summary, Impact, Timeline, Likely root cause, Evidence in order (found Summary)",
-   "cites ev-9, which is not evidence of this decision",
-   "a suggested action ('should'): the report restates what ODYS knows and never suggests",
-   "number 0.93 is not in the evidence"
+   "Summary, sentence 2: a number, unit, spelled-out number or hedge that its cited evidence does not write ('most')",
+   "Summary, sentence 2: advice, a judgement of what to do, or a sentence that may begin with an imperative ('so')",
+   "Summary, sentence 2: advice, a judgement of what to do, or a sentence that may begin with an imperative ('safest')",
+   "Summary, sentence 2: advice, a judgement of what to do, or a sentence that may begin with an imperative ('path')",
+   "Impact, sentence 2: advice, a judgement of what to do, or a sentence that may begin with an imperative ('About')",
+   "Impact, sentence 2: a number, unit, spelled-out number or hedge that its cited evidence does not write ('About')",
+   "Impact, sentence 2: a number, unit, spelled-out number or hedge that its cited evidence does not write ('22%')",
+   "Impact, sentence 2: a word that is neither a neutral narrative word nor in the evidence ('failed')",
+   "Timeline, sentence 1: advice, a judgement of what to do, or a sentence that may begin with an imperative ('At')",
+   "Timeline, sentence 1: a time that is not a UTC instant its cited evidence writes ('10:10:44')",
+   "Timeline, sentence 1: a time that is not a UTC instant its cited evidence writes ('PST')",
+   "Evidence, sentence 2: a word that is neither a neutral narrative word nor in the evidence ('payments')"
   ]
  },
  "inputs": [
@@ -80,11 +162,11 @@
   "latency_ms": 0,
   "model": "claude-sonnet-5-5",
   "output_tokens": 980,
-  "prompt_sha256": "349945cec9e7faecb1329e2891a69ae0ffacd397b1899995a46e663d7d3ee1f3",
-  "prompt_version": "odys-incident-report-3",
+  "prompt_sha256": "acb00f953672e60b3117b291bbd890fb62df7eb695d7364c7e8c31ddcb02ed20",
+  "prompt_version": "odys-incident-report-4",
   "provider": "anthropic",
-  "reason": "the text failed the grounding check (4 problem(s))",
-  "response_sha256": "7552079ec8bde15f9b6f82a84a0a2aebec7fc77fcda2d56fc36c3cfb44e369a5",
+  "reason": "12 failure(s) of the strict grounding check: the whole text is rejected and the template is shown",
+  "response_sha256": "3f5066c42629a7930ca3f6d6c8bfcae0d95d86a59c19299f6ac2878fca28da52",
   "status": "REJECTED",
   "stop_reason": "end_turn"
  },

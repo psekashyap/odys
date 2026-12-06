@@ -43,15 +43,16 @@
    "summary": "connector not submitted, sequence final reason REASSESSMENT_BUDGET_EXHAUSTED, as ODYS observed after this decision"
   }
  ],
- "content_sha256": "113eadbc5fa70f7df0bbcb7bd86166cf9141b16b8067c25513bca88c294bfd29",
+ "content_sha256": "2c9135ea56edf8388b1d7db0f177a7d688292080cccb45895c67b51f32075e4d",
  "data_state": "SYNTHETIC",
  "decision_id": "dec-test-2",
  "decision_index": 2,
  "decision_sha256": "b3fcc3ec2a5a936eb863bb4ebe214d8c5e59d67322635117a32381e4ddfd481b",
  "episode_ref": "ep-5e0000045e5e5e5e5e5e",
  "explanation_bundle_sha256": "bd08aa16dbeaa9707b73da08ac8545a1dc266e0a2026111f34a5ec52367566a4",
- "generated_at": "2026-12-06T08:06:28Z",
+ "generated_at": "2027-01-01T00:00:00Z",
  "grounding": {
+  "failures": [],
   "passed": null,
   "problems": []
  },
@@ -80,8 +81,8 @@
   "latency_ms": null,
   "model": "claude-sonnet-5-5",
   "output_tokens": null,
-  "prompt_sha256": "95773a60120fddfcb320771da51da8f005a53d8dd4beb3f24401bfa9af08d6bf",
-  "prompt_version": "odys-incident-report-3",
+  "prompt_sha256": "fa0e687e54b2e48f54238edea894d4bd5072cc6001be0d8b8c69ab479bbd1615",
+  "prompt_version": "odys-incident-report-4",
   "provider": "anthropic",
   "reason": "HTTP 529 (overloaded_error)",
   "response_sha256": null,

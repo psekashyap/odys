@@ -37,7 +37,7 @@ class Config(unittest.TestCase):
 
     def test_the_committed_defaults(self):
         c = pv.load_config(env={}, home=self.d)
-        self.assertEqual((c['provider'], c['model']), ('anthropic', 'claude-sonnet-5-5'))
+        self.assertEqual((c['provider_setting'], c['provider'], c['model']), ('auto', 'none', None))
         self.assertEqual(c['problems'], [])
         self.assertTrue(c['timeout_s'] > 0 and c['max_tokens'] > 0)
         self.assertIn('estimate', c['prices_note'])
@@ -53,6 +53,30 @@ class Config(unittest.TestCase):
             json.dump({'provider': 'openai', 'models': {'openai': 'my-openai-model'}}, f)
         c = pv.load_config(env={'ODYS_REPORTS_CONFIG': p}, home=self.d)
         self.assertEqual((c['model'], c['problems']), ('my-openai-model', []))
+
+    def test_provider_auto_is_claude_when_its_key_is_set_else_the_template(self):
+        c = pv.load_config(env={'ANTHROPIC_API_KEY': 'sk-test-auto'}, home=self.d)
+        self.assertEqual((c['provider_setting'], c['provider'], c['model'], c['problems']), ('auto', 'anthropic', 'claude-sonnet-5-5', []))
+        self.assertEqual(c['provider_choice'], 'provider auto chose anthropic: ANTHROPIC_API_KEY is set')
+        c = pv.load_config(env={'OPENAI_API_KEY': 'sk-test-auto'}, home=self.d)
+        self.assertEqual((c['provider'], c['model']), ('none', None), 'auto never chooses OpenAI')
+        self.assertIn('the template report', c['provider_choice'])
+        os.makedirs(os.path.join(self.d, '.odys'))
+        key_file = os.path.join(self.d, '.odys', 'llm.env')
+        with open(key_file, 'w') as f:
+            f.write('ANTHROPIC_API_KEY=sk-test-auto\n')
+        os.chmod(key_file, 0o600)
+        self.assertEqual(pv.load_config(env={}, home=self.d)['provider'], 'anthropic', 'the key file counts as set')
+        os.chmod(key_file, 0o644)
+        c = pv.load_config(env={}, home=self.d)
+        self.assertEqual(c['provider'], 'anthropic', 'a refused key file is reported (KEY_REFUSED), not silently skipped')
+        self.assertNotIn('sk-test-auto', json.dumps(c))
+        for explicit in ('none', 'anthropic', 'openai'):
+            p = os.path.join(self.d, 'reports.json')
+            with open(p, 'w') as f:
+                json.dump({'provider': explicit, 'models': {'openai': 'my-openai-model'}}, f)
+            c = pv.load_config(env={'ODYS_REPORTS_CONFIG': p}, home=self.d)
+            self.assertEqual((c['provider_setting'], c['provider'], c['provider_choice'], c['problems']), (explicit, explicit, None, []))
 
     def test_the_user_file_in_the_odys_home_is_read(self):
         os.makedirs(os.path.join(self.d, '.odys'))
@@ -351,9 +375,10 @@ class Prompt(unittest.TestCase):
 
     def test_the_prompt_states_the_fail_closed_grounding_rules(self):
         s = pv.build_prompt({})['system']
-        for rule in ('every clause', 'semicolon', 'parenthes', 'modal', 'imperative', 'offset', 'digits', 'spell'):
+        for rule in ('Every sentence ends with its citation', 'semicolon', 'parentheses', 'modal', 'imperative', 'ending in Z',
+                     'character for character', 'this sentence cites', 'spell', 'plain prose', 'rejects the whole text'):
             self.assertIn(rule, s)
-        self.assertEqual(pv.PROMPT_VERSION, 'odys-incident-report-3')
+        self.assertEqual(pv.PROMPT_VERSION, 'odys-incident-report-4')
 
     def test_the_narrator_is_asked_for_the_narrative_sections_only(self):
         s = pv.SYSTEM

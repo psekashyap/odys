@@ -79,8 +79,14 @@ func TestIncidentReportsLoadTheWritersRecords(t *testing.T) {
 		t.Fatalf("d0 %+v %+v", r0.LLM, r0.Grounding)
 	}
 	if r1.Shown != "template" || r1.Badge != "Template report" || r1.LLM.Status != "REJECTED" || r1.Markdown != r1.TemplateMarkdown ||
-		len(r1.Grounding.Problems) == 0 {
+		len(r1.Grounding.Problems) == 0 || len(r1.Grounding.Failures) != len(r1.Grounding.Problems) {
 		t.Fatalf("d1 %+v %+v", r1.LLM, r1.Grounding)
+	}
+	if f := r1.Grounding.Failures[0]; f.Section == nil || f.Sentence == nil || f.Rule == "" || f.Token == nil {
+		t.Fatalf("d1 failure %+v: the section, sentence, rule and offending word are recorded", f)
+	}
+	if len(r0.Grounding.Failures) != 0 || r0.Grounding.Failures == nil {
+		t.Fatalf("d0 failures %+v", r0.Grounding.Failures)
 	}
 	if r2.Shown != "template" || r2.LLM.Status != "FAILED" || r2.LLM.CostEstimateUSD != nil {
 		t.Fatalf("d2 %+v", r2.LLM)
