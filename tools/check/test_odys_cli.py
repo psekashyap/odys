@@ -493,6 +493,25 @@ class Cli(unittest.TestCase):
         self.assertEqual(rc, 64)
         self.assertIn('evaluate needs one of: science, models, replay', out)
 
+    def test_report_of_an_episode_reaches_the_local_tool_with_the_post_seal_root(self):
+        env, calls = self.recorder()
+        demo = os.path.join(REPO, 'apps', 'odys-demo', 'odys_local.py')
+        root, ps = os.path.join(self.d, 'post-seal'), os.path.join(self.d, 'ps', 'campaign-x')
+        for given, expected in ((['report', 'ep-0123456789abcdef0123'], ['report', 'ep-0123456789abcdef0123']),
+                                (['report', 'ep-1', '--template', '--json', '--post-seal', ps],
+                                 ['report', 'ep-1', '--template', '--json', '--post-seal', ps])):
+            with self.subTest(' '.join(given)):
+                rc, out = self.odys(*given, env=env)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(calls()[-1]['argv'], ['-I', '-B', demo] + expected + ['--post-seal-root', root])
+        n = len(calls())
+        for bad in (['report', '../ep-1'], ['report', 'ep-1', '--post-seal-root', root], ['report', 'ep-1', '--post-seal', self.store],
+                    ['report', 'ep-1', '--templat'], ['report', 'ep-1', 'ep-2']):
+            with self.subTest(' '.join(bad)):
+                rc, out = self.odys(*bad, env=env)
+                self.assertEqual(rc, 64, out)
+        self.assertEqual(len(calls()), n, 'nothing reached the tool')
+
     def test_models_parity_reaches_the_formula_parity_harness_with_exact_options(self):
         """`odys models parity` is the formula parity harness of the models (apps/odys-models/formula_parity.py). It has no
         signer, no adoption and no candidate: those were approval steps."""

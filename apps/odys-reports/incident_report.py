@@ -25,6 +25,7 @@ import os
 import re
 import signal
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -188,6 +189,40 @@ def generate(post_seal, episode, env=None, home=None, transport=pv.https_post, t
     return step
 
 
+def run_step(post_seal, episode, template_only=False):
+    """generate() under a backstop deadline (SIGALRM at the total deadline + 60 s; each request has its own timeout within
+    the deadline). Never raises: returns (exit, step or None, reason). exit: 0 DONE | 1 PARTIAL (a decision did not verify)
+    | 2 not an episode id, or no Brain sequence | 3 failed."""
+    if not re.fullmatch(ri.EP, episode or ''):
+        return 2, None, '%r is not an episode id' % episode
+
+    def on_alarm(signum, frame):
+        raise TimeoutError('the report step ran past its deadline')
+    cfg = pv.load_config()
+    armed = hasattr(signal, 'SIGALRM') and threading.current_thread() is threading.main_thread()
+    prev = None
+    if armed:
+        prev = signal.signal(signal.SIGALRM, on_alarm)
+        signal.alarm((cfg['total_timeout_s'] if not cfg['problems'] else 600) + 60)
+    try:
+        step = generate(os.path.abspath(post_seal), episode, template_only=template_only)
+    except ri.NoDecisions as e:
+        return 2, None, str(e)
+    except Exception as e:  # noqa: BLE001 - reported, never raised into the caller
+        return 3, None, 'failed: %s: %s' % (type(e).__name__, str(e)[:300])
+    finally:
+        if armed:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, prev)
+    return (0 if step['status'] == 'DONE' else 1), step, ''
+
+
+def summary(step, post_seal):
+    return 'incident reports of %s: %d decision(s), %d by the LLM, %d template, %d refused (%s)' % (
+        step['episode_ref'], step['decisions'], step['shown']['llm'], step['shown']['template'], len(step['refused']),
+        os.path.join(post_seal, 'reports', step['episode_ref']))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], allow_abbrev=False)
     ap.add_argument('--post-seal', required=True, help='a post-seal output directory (<root>/<campaign id>)')
@@ -195,34 +230,12 @@ def main(argv=None):
     ap.add_argument('--template', action='store_true', help='the template report only: no LLM request')
     ap.add_argument('--json', action='store_true')
     a = ap.parse_args(argv)
-    if not re.fullmatch(ri.EP, a.episode):
-        print('incident_report: %r is not an episode id' % a.episode, file=sys.stderr)
-        return 2
-
-    def on_alarm(signum, frame):
-        raise TimeoutError('the report step ran past its deadline')
-    cfg = pv.load_config()
-    if hasattr(signal, 'SIGALRM') and not cfg['problems']:
-        signal.signal(signal.SIGALRM, on_alarm)
-        signal.alarm(cfg['total_timeout_s'] + 60)       # a backstop: each request has its own timeout within the deadline
-    try:
-        step = generate(os.path.abspath(a.post_seal), a.episode, template_only=a.template)
-    except ri.NoDecisions as e:
-        print('incident_report: %s' % e, file=sys.stderr)
-        return 2
-    except Exception as e:  # noqa: BLE001 - reported, never raised into the caller
-        print('incident_report: failed: %s: %s' % (type(e).__name__, str(e)[:300]), file=sys.stderr)
-        return 3
-    finally:
-        if hasattr(signal, 'SIGALRM'):
-            signal.alarm(0)
-    if a.json:
-        print(json.dumps(step, indent=1, sort_keys=True))
-    else:
-        print('incident reports of %s: %d decision(s), %d by the LLM, %d template, %d refused (%s)' % (
-            a.episode, step['decisions'], step['shown']['llm'], step['shown']['template'], len(step['refused']),
-            os.path.join(a.post_seal, 'reports', a.episode)))
-    return 0 if step['status'] == 'DONE' else 1
+    rc, step, reason = run_step(a.post_seal, a.episode, a.template)
+    if step is None:
+        print('incident_report: %s' % reason, file=sys.stderr)
+        return rc
+    print(json.dumps(step, indent=1, sort_keys=True) if a.json else summary(step, a.post_seal))
+    return rc
 
 
 if __name__ == '__main__':

@@ -165,6 +165,20 @@
    ]
   },
   {
+   "id": "incident-reports",
+   "title": "Incident reports: Brain-safe inputs only, the template always, the LLM text only when grounded (fake provider, no socket, no key), the record and the cache, odys report, and no decision-path module reaching the reports",
+   "timeout_s": 60,
+   "commands": [
+    {"unittest": "apps/odys-reports/tests/test_grounding.py"},
+    {"unittest": "apps/odys-reports/tests/test_report_input.py"},
+    {"unittest": "apps/odys-reports/tests/test_template.py"},
+    {"unittest": "apps/odys-reports/tests/test_providers.py"},
+    {"unittest": "apps/odys-reports/tests/test_incident_report.py"},
+    {"unittest": "apps/odys-reports/tests/test_report_cli.py"},
+    {"unittest": "apps/odys-reports/tests/test_boundary.py"}
+   ]
+  },
+  {
    "id": "d1-d2-regressions",
    "title": "D1 (a launch refused before its world must not stop the campaign) and D2 (a malformed GO record must not cost Q1/Q2)",
    "timeout_s": 120,
