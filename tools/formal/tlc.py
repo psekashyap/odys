@@ -2,8 +2,10 @@
 """TLC for the ODYS safety kernel spec (formal/OdysSafety.tla), stdlib only.
 
   python3 -I -B tools/formal/tlc.py fetch                 download tla2tools.jar v1.8.0 and verify its pinned sha256
-  python3 -I -B tools/formal/tlc.py check [--config CFG] [--workers N] [--json]
-                                                          model-check one configuration (default formal/OdysSafetyFast.cfg)
+  python3 -I -B tools/formal/tlc.py check [--config NAME|CFG] [--workers N] [--json]
+                                                          model-check one configuration: fast (the default),
+                                                          medium (exhaustive, about 30 min on 3 workers), main (does
+                                                          not finish), liveness, budget, or a .cfg path
   python3 -I -B tools/formal/tlc.py mutants [--only NAME] [--json]
                                                           every mutant of formal/mutants.json must be refuted by TLC
   python3 -I -B tools/formal/tlc.py fast [--json]         the fast model, the liveness model, every other model a mutant
@@ -36,6 +38,8 @@ SPEC = os.path.join(FORMAL, 'OdysSafety.tla')
 FAST_CONFIG = os.path.join(FORMAL, 'OdysSafetyFast.cfg')
 LIVENESS_CONFIG = os.path.join(FORMAL, 'OdysLiveness.cfg')
 MUTANTS = os.path.join(FORMAL, 'mutants.json')
+CONFIGS = {'fast': FAST_CONFIG, 'medium': os.path.join(FORMAL, 'OdysSafetyMedium.cfg'), 'main': os.path.join(FORMAL, 'OdysSafety.cfg'),
+           'liveness': LIVENESS_CONFIG, 'budget': os.path.join(FORMAL, 'OdysBudget.cfg')}
 JAR_ENV = 'ODYS_TLA2TOOLS'
 JAR_URL = 'https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar'
 JAR_SHA256 = '28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b'
@@ -150,6 +154,11 @@ def run(config, spec_text=None, workers='auto', timeout=3600, env=None):
     return dict(res, seconds=round(time.monotonic() - t0, 1), config=os.path.relpath(config, REPO))
 
 
+def config_path(name):
+    """A model by its name in CONFIGS, else a .cfg path."""
+    return CONFIGS.get(name) or os.path.abspath(name)
+
+
 def load_mutants(path=MUTANTS):
     with open(path) as f:
         doc = json.load(f)
@@ -206,7 +215,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('fetch')
     c = sub.add_parser('check')
-    c.add_argument('--config', default=FAST_CONFIG)
+    c.add_argument('--config', default='fast', help='%s, or a .cfg path' % ', '.join(CONFIGS))
     m = sub.add_parser('mutants')
     m.add_argument('--only', action='append')
     f = sub.add_parser('fast')
@@ -219,7 +228,7 @@ def main(argv=None):
             print('ok %s (sha256 %s)' % (fetch(), JAR_SHA256))
             return 0
         if a.cmd == 'check':
-            results = [run(os.path.abspath(a.config), workers=a.workers)]
+            results = [run(config_path(a.config), workers=a.workers)]
         elif a.cmd == 'mutants':
             results = run_mutants(a.only, a.workers)
         else:

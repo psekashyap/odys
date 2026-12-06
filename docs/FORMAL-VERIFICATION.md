@@ -7,7 +7,8 @@ with the model. This page covers what is proven, within which bounds, and what i
 | File | What it is |
 |---|---|
 | [formal/OdysSafety.tla](../formal/OdysSafety.tla) | the spec; every action cites the source lines it models |
-| [formal/OdysSafety.cfg](../formal/OdysSafety.cfg) | the main bounded model (the report run) |
+| [formal/OdysSafety.cfg](../formal/OdysSafety.cfg) | the main bounded model (too large to finish; partial) |
+| [formal/OdysSafetyMedium.cfg](../formal/OdysSafetyMedium.cfg) | the medium model: every action kind, checked exhaustively |
 | [formal/OdysSafetyFast.cfg](../formal/OdysSafetyFast.cfg) | the fast model of the `formal` check item |
 | [formal/OdysLiveness.cfg](../formal/OdysLiveness.cfg) | the liveness model (no symmetry reduction) |
 | [formal/OdysBudget.cfg](../formal/OdysBudget.cfg) | the model of the token-bucket mutant |
@@ -58,18 +59,34 @@ eventually approved, denied or expired.
 
 ## Results
 
-TLC 1.8.0 on Java 21, 4 CPUs.
+TLC 1.8.0 on Java 21, 4 CPUs, measured on 2026-12-06. Other test runs shared the host, so times vary: the fast model
+took 21.5 s on a quiet host and up to 41 s on a busy one.
 
 | Model | Bounds | States (total / distinct) | Depth | Time | Result |
 |---|---|---|---|---|---|
-| fast (`OdysSafetyFast.cfg`) | 2 episodes, 1 workload, restart/rollback/escalate, 1 crash, 1 approval round, 2 decisions, time 0..3 | 4,865,777 / 1,013,273 | 24 | 20 to 41 s | no violation |
-| liveness (`OdysLiveness.cfg`) | 1 episode, 1 workload, rollback, 2 approval rounds, time 0..4 | 19,961 / 6,396 | 20 | 2 to 3 s | property holds |
-| budget (`OdysBudget.cfg`) | 2 episodes, 2 workloads, restart with a one-token bucket | 276,494 / 65,162 | 23 | 5 s | no violation |
-| main (`OdysSafety.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 2 approval rounds, 3 decisions, time 0..4 | 122,421,907 / 27,044,373 explored | not finished | 20 min, 3 workers | no violation found; partial |
+| fast (`OdysSafetyFast.cfg`) | 2 episodes, 1 workload, restart/rollback/escalate, 1 crash, 1 approval round, 2 decisions, time 0..3 | 4,865,777 / 1,013,273 | 24 | 21.5 to 41 s, 4 workers | no violation |
+| liveness (`OdysLiveness.cfg`) | 1 episode, 1 workload, rollback, 2 approval rounds, time 0..4 | 19,961 / 6,396 | 20 | 1.9 to 3 s | property holds |
+| budget (`OdysBudget.cfg`) | 2 episodes, 2 workloads, restart with a one-token bucket | 276,494 / 65,162 | 23 | 2.7 to 5 s | no violation |
+| medium (`OdysSafetyMedium.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 1 approval round, 2 decisions, time 0..2 (approval and request TTL 2, per-target cooldown 2, global cooldown 1, refill every 2) | 135,208,086 / 25,937,130 | 24 | 25 min 9 s, 3 workers | no violation |
+| main (`OdysSafety.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 2 approval rounds, 3 decisions, time 0..4 | 122,421,907 / 27,044,373 explored | 10 reached; not finished | 20 min 3 s, 3 workers | no violation found; partial |
 
-The main model did not finish. After 20 minutes TLC had 21.6 million states still queued, and the queue was still
-growing, so the run was stopped. It found no violation in the states it explored. This is a partial search, not a
-proof for those bounds. The fast model is the one that is checked exhaustively.
+The main model did not finish. After 20 minutes 3 seconds (18:43:00 to 19:03:03 UTC) TLC had 21.6 million states
+still queued, and the queue was still growing, so the run was stopped. It found no violation in the states it
+explored. This is a partial search, not a proof for those bounds. The fast and medium models are the ones checked
+exhaustively.
+
+The medium model is the exhaustive check that has every action kind. Its bounds keep each guard reachable on its
+own: a second action on the same workload one tick later meets the per-target cooldown alone, an action on the other
+workload in the same tick meets the global cooldown alone, the approval round can expire, and a bucket can refill.
+`tlc.py check --config medium --workers 3` took 25 min 9 s (1,508.7 s, 19:49:18 to 20:14:27 UTC); an earlier run of
+the same model that shared the CPUs with another TLC run for 10 minutes took 29 min 40 s. The same bounds with time
+0..3 and an approval TTL of 3 did not finish: after 16 minutes, much of it on a shared host, TLC had 15.3 million
+distinct states and a growing queue of 6 million, so that run was stopped.
+
+The tests: the `formal` item runs 14 tests (`tools/formal/test_tlc.py`: the fast, liveness and budget models, every
+mutant, the output parser and the jar checks) and the `formal-conformance` item runs 39 (`tools/formal/test_conform.py`
+29, `factory/tests/test_post_seal_conformance.py` 10). Measured with `fast_check.py --only formal,formal-conformance`:
+both PASS in 49 s.
 
 ### Mutants
 
@@ -127,7 +144,15 @@ judged at the moment of the cluster change. No other violation of the implementa
 
 It replays them step by step using the spec's action names. A step the spec does not allow is a violation.
 A journal it cannot read is UNAVAILABLE, never PASS. This covers a broken hash chain, an unknown record kind, a
-different policy, or no journal at all.
+verdict made under another policy (its `policy_sha256` is not the loaded policy's), no policy at all, or no journal
+at all. Approval reuse needs only the journals: the same approval consumed twice is a violation even when no approvals
+store is given. Whether an approval was APPROVED, for this decision and before it expired needs the store, and is
+UNAVAILABLE without it.
+
+A campaign's post-seal run can write one governance ledger for several episodes (`run/_governance`, or a
+`_governance/<a>+<b>` state). There the checker replays every entry, so the shared token buckets, cooldowns and used
+approvals are the real ones, but it counts and flags only the steps of the episode it checks. A step that names no
+episode in such a shared journal, and that the spec does not allow, makes the result UNAVAILABLE.
 
 ```
 python3 -I -B tools/formal/conform.py check --episode EP --post-seal OUT --write OUT/run/EP/CONFORMANCE.json
@@ -151,10 +176,14 @@ violation into real journals written by the Engine and the Governor, and the che
 ```
 python3 -I -B tools/formal/tlc.py fetch       # once: the TLC jar v1.8.0 into ~/.cache/odys, sha256-checked
 python3 -I -B tools/formal/tlc.py fast        # the fast, liveness and budget models, and every mutant
-python3 -I -B tools/formal/tlc.py check --config formal/OdysSafety.cfg --workers 4   # the main model (long)
+python3 -I -B tools/formal/tlc.py check --config medium --workers 3    # the medium model (exhaustive, see Results)
+python3 -I -B tools/formal/tlc.py check --config main --workers 3      # the main model (does not finish)
 python3 -I -B tools/check/fast_check.py --only formal,formal-conformance
 ```
 
 `ODYS_TLA2TOOLS` names another jar path. A jar with a different sha256 is refused. TLC runs in a temporary directory
-and never writes `states/` into the checkout. Without java or the jar, the `formal` check item is NOT RUN. It is
-excluded from the `ci` profile and declared UNAVAILABLE in `export`. The `formal-conformance` item needs neither.
+and never writes `states/` into the checkout. `check --config` also takes `fast` (the default), `liveness`, `budget`
+or a `.cfg` path. Without java or the jar, the `formal` check item is UNAVAILABLE in every profile that runs it: it
+prints its fix, `python3 -I -B tools/formal/tlc.py fetch`, is never counted as passed, and does not make the run fail.
+It is excluded from the `ci` profile and declared UNAVAILABLE in `export`. The `formal-conformance` item needs
+neither.

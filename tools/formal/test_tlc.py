@@ -84,6 +84,18 @@ class Mutants(unittest.TestCase):
             tlc.mutate('A == 1\n', {'name': 'x', 'edits': [{'old': 'B == 2', 'new': 'B == 3'}]})
 
 
+class Configs(unittest.TestCase):
+    def test_check_takes_a_model_by_name_and_the_fast_model_stays_the_default(self):
+        self.assertEqual(tlc.config_path('fast'), tlc.FAST_CONFIG)
+        self.assertEqual(tlc.config_path('medium'), os.path.join(tlc.FORMAL, 'OdysSafetyMedium.cfg'))
+        self.assertEqual(tlc.config_path('main'), os.path.join(tlc.FORMAL, 'OdysSafety.cfg'))
+        self.assertEqual(tlc.config_path('formal/OdysBudget.cfg'), os.path.abspath('formal/OdysBudget.cfg'))
+        for name, path in tlc.CONFIGS.items():
+            self.assertTrue(os.path.isfile(path), name)
+        self.assertNotIn(tlc.CONFIGS['medium'], tlc.model_configs(), 'the medium model is not part of the fast check')
+        self.assertNotIn(tlc.CONFIGS['main'], tlc.model_configs())
+
+
 class Jar(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()
