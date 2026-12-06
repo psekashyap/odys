@@ -117,7 +117,7 @@ func TestQualificationPathsStaySeparate(t *testing.T) {
 }
 
 func TestHealthyEpisodeNeedsNoActuatorAtAll(t *testing.T) {
-	clock := harnesstest.NewScaledClock(scale)
+	clock := steppedClock(t)
 	env := harnesstest.NewEnvironment(clock)
 	r := newRigWith(t, clock, env, fault.NewRegistry()) // empty registry
 	sc := e1(t)

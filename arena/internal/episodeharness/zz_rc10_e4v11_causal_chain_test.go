@@ -212,7 +212,7 @@ func (u unappliedCause) ObserveActuation(ctx context.Context, h fault.FaultHandl
 func causalRig(t *testing.T, wrapCause func(harnesstest.Inner) fault.Actuator,
 	wrapEffect func(harnesstest.Inner, *rig) fault.Actuator) *rig {
 	t.Helper()
-	clock := harnesstest.NewScaledClock(scale)
+	clock := steppedClock(t)
 	env := harnesstest.NewEnvironment(clock)
 	reg := fault.NewRegistry()
 	aenv := actuator.Env{Resolver: env.Resolver(), Now: clock.Now}
@@ -511,9 +511,9 @@ func TestE4V11ScheduleIsDeterministicAndBounded(t *testing.T) {
 func TestE4V11DeferralHonoursCancellation(t *testing.T) {
 	r := causalRig(t, func(in harnesstest.Inner) fault.Actuator { return stuckCause{in} },
 		func(in harnesstest.Inner, _ *rig) fault.Actuator { return in })
-	// 8.5 virtual minutes at 250x: the effect is deferred (its recovery
-	// waits for a cause that is never removed, up to its 9 min bound).
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute/scale+30*time.Second/scale)
+	// 8.5 virtual minutes: the effect is deferred (its recovery waits for a
+	// cause that is never removed, up to its 9 min bound).
+	ctx, cancel := r.cancelAt(8*time.Minute + 30*time.Second)
 	defer cancel()
 	start := time.Now()
 	_, err := r.runner().Run(ctx, e4v11(t, f3, f1), episodeharness.RunInput{EpisodeID: "ep-e4v11-stop-0001", EpisodeSeed: episodeSeed})

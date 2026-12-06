@@ -1,7 +1,6 @@
 package episodeharness_test
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -163,7 +162,7 @@ func TestE3V10RefusesNonF01MemberAndOverrides(t *testing.T) {
 // everything else as production registers it.
 func e3ReplayRig(t *testing.T, tl harnesstest.PodCrashTimeline) (*rig, *harnesstest.PodCrashReplay) {
 	t.Helper()
-	clock := harnesstest.NewScaledClock(scale)
+	clock := steppedClock(t)
 	env := harnesstest.NewEnvironment(clock)
 	reg := fault.NewRegistry()
 	aenv := actuator.Env{Resolver: env.Resolver(), Now: clock.Now}
@@ -330,7 +329,7 @@ func TestE3V10IncompleteOrPrematureRecoveryIsNotRecovered(t *testing.T) {
 // STOP: a cancelled v10 run ends promptly with an error; nothing hangs.
 func TestE3V10CancellationIsBounded(t *testing.T) {
 	r, _ := e3ReplayRig(t, harnesstest.E3PodCrashTimeline())
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute/scale)
+	ctx, cancel := r.cancelAt(5 * time.Minute)
 	defer cancel()
 	start := time.Now()
 	if _, err := r.runner().Run(ctx, e3v10(t, f5, f1), episodeharness.RunInput{EpisodeID: "ep-e3v10-stop-0001", EpisodeSeed: episodeSeed}); err == nil {

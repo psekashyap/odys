@@ -40,7 +40,7 @@ func v2RunnerScenario(t *testing.T, load []worldgen.TargetedStream) episodeharne
 // targeted load the world drives equal to the scenario's.
 func TestV2ExperimentRunsUnderItsTiming(t *testing.T) {
 	load := []worldgen.TargetedStream{{Service: harnesstest.Choice(f2).Target.Service, MilliRPS: 900}}
-	r := newRigAtScale(t, adaptiveScale, f2)
+	r := newSteppedRig(t, f2)
 	r.env.Targeted = load
 	sc := v2RunnerScenario(t, load)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -67,7 +67,7 @@ func TestV2ExperimentTargetedLoadMustMatchTheWorld(t *testing.T) {
 		"world drives none":            {nil, []worldgen.TargetedStream{{Service: svc, MilliRPS: 900}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newRigAtScale(t, adaptiveScale, f2)
+			r := newSteppedRig(t, f2)
 			r.env.Targeted = tc.world
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()

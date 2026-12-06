@@ -24,7 +24,7 @@ import (
 // production registers it.
 func replayRig(t *testing.T, tl harnesstest.PodCrashTimeline) (*rig, *harnesstest.PodCrashReplay) {
 	t.Helper()
-	clock := harnesstest.NewScaledClock(scale)
+	clock := steppedClock(t)
 	env := harnesstest.NewEnvironment(clock)
 	reg := fault.NewRegistry()
 	aenv := actuator.Env{Resolver: env.Resolver(), Now: clock.Now}

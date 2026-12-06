@@ -31,17 +31,14 @@ func (d *drainAfter) check(_ context.Context, start, end, _ time.Time) (bool, er
 	return d.calls > d.n, nil
 }
 
-// drainScale slows the virtual clock for the drain tests. awaitCriterion
-// schedules each poll from the previous check, so real stalls accumulate;
-// with n=2 undrained checks the third drained check lands on E2's 60 s
-// RecoveryObservation deadline by design, leaving 10 s of virtual slack
-// (40 ms real at ×250; 1/20 failures under CPU load, D9-004). ×50 keeps the
-// same virtual schedule with 200 ms of real slack.
-const drainScale = 50
+// With n=2 undrained checks the third drained check lands on E2's 60 s
+// RecoveryObservation deadline by design, leaving 10 s of virtual slack. The
+// rig's stepped clock keeps that slack whatever the real-time stalls (on the
+// scaled clock they accumulated: 1/20 failures under CPU load, D9-004).
 
 func runWithDrain(t *testing.T, d *drainAfter, id string, expectRecovered bool) episodeharness.Result {
 	t.Helper()
-	r := newRigAtScale(t, drainScale, f2)
+	r := newSteppedRig(t, f2)
 	sc := e2(t, f2)
 	runner := r.runner()
 	runner.Drain = d.check

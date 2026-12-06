@@ -58,7 +58,7 @@ func (c countingActuator) InjectAtBoundary(ctx context.Context, h fault.FaultHan
 // actuator call that could mutate the world is counted.
 func countingRig(t *testing.T) (*rig, *atomic.Int64) {
 	t.Helper()
-	clock := harnesstest.NewScaledClock(scale)
+	clock := steppedClock(t)
 	env := harnesstest.NewEnvironment(clock)
 	reg := fault.NewRegistry()
 	aenv := actuator.Env{Resolver: env.Resolver(), Now: clock.Now}

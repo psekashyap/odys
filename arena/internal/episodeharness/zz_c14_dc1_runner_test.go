@@ -328,7 +328,7 @@ func TestC14DC1NothingCompoundOutsideVersion6(t *testing.T) {
 // the C13 anchored confirmation makes the scientific outcome RECOVERED.
 func TestC14DC1F01MemberGetsTheC13AnchoredPath(t *testing.T) {
 	tl := harnesstest.E3PodCrashTimeline()
-	clock := harnesstest.NewScaledClock(scale)
+	clock := steppedClock(t)
 	env := harnesstest.NewEnvironment(clock)
 	world := harnesstest.DependentWorld()
 	env.World = &world

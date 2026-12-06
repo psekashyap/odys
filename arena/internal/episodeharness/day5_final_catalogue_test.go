@@ -243,7 +243,7 @@ func (a unverifiableInject) ObserveActuation(ctx context.Context, h fault.FaultH
 // ambiguous (UNVERIFIABLE actuation), the later member is never injected;
 // the earlier one is still recovered by its own controller lifecycle.
 func TestCompoundLaterMutationWaitsForEarlierOwnership(t *testing.T) {
-	clk := harnesstest.NewScaledClock(scale)
+	clk := steppedClock(t)
 	env := harnesstest.NewEnvironment(clk)
 	reg := fault.NewRegistry()
 	for _, registration := range actuator.Registrations() {
