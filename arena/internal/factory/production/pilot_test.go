@@ -108,7 +108,7 @@ func TestPilotAuthorityLoads(t *testing.T) {
 
 func TestPilotAuthorityTamperingIsRefused(t *testing.T) {
 	s := mustLoadPilot(t)
-	read := func(name string) ([]byte, error) { return sealedFS.ReadFile("novelty/" + name) }
+	read := EmbeddedNovelty
 	ranges := func(m map[string]any) []any { return m["forbidden_seed_ranges"].([]any) }
 	slots := func(m map[string]any) []any { return m["epoch"].(map[string]any)["slots"].([]any) }
 	for name, mut := range map[string]func(m map[string]any){

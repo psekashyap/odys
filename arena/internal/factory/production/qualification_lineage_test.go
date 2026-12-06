@@ -49,7 +49,7 @@ func TestSupersededSealedParametersAreRefused(t *testing.T) {
 
 func TestQualificationLineageTamperingIsRefused(t *testing.T) {
 	s := mustLoad(t)
-	read := func(name string) ([]byte, error) { return sealedFS.ReadFile("novelty/" + name) }
+	read := EmbeddedNovelty
 	lin := func(m map[string]any) map[string]any { return m["qualification_lineage"].(map[string]any) }
 	for name, mut := range map[string]func(m map[string]any){
 		"missing":       func(m map[string]any) { delete(m, "qualification_lineage") },

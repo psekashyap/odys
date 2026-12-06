@@ -55,6 +55,14 @@ var ErrInvalidSelectorConfig = errors.New("campaign: invalid selector config")
 //go:embed configs/*.json
 var sealedConfigs embed.FS
 
+// campaignConfigFiles names the embedded configuration of each sealed
+// campaign. The campaign ID is the identifier freezes, seed domains and
+// evidence record, so it keeps its recorded spelling; the file has a plain
+// name.
+var campaignConfigFiles = map[string]string{
+	"D7F4_QUALIFICATION_CAMPAIGN_V1": "qualification-campaign.json",
+}
+
 // Deployment is the cohort's declared deployment profile and cluster
 // capacity: exactly the episode world's deploy inputs.
 type Deployment struct {
@@ -219,7 +227,11 @@ func LoadSealedConfig(campaignID string) (SealedConfig, error) {
 	if !identifierPattern.MatchString(campaignID) {
 		return SealedConfig{}, fmt.Errorf("%w: campaign id %q", ErrInvalidSelectorConfig, campaignID)
 	}
-	raw, err := sealedConfigs.ReadFile("configs/" + campaignID + ".json")
+	file, ok := campaignConfigFiles[campaignID]
+	if !ok {
+		return SealedConfig{}, fmt.Errorf("%w: no sealed selector config for campaign %q", ErrInvalidSelectorConfig, campaignID)
+	}
+	raw, err := sealedConfigs.ReadFile("configs/" + file)
 	if err != nil {
 		return SealedConfig{}, fmt.Errorf("%w: no sealed selector config for campaign %q", ErrInvalidSelectorConfig, campaignID)
 	}
@@ -228,13 +240,12 @@ func LoadSealedConfig(campaignID string) (SealedConfig, error) {
 }
 
 // SealedCampaigns lists the embedded campaign IDs.
-func SealedCampaigns() []string {
-	entries, _ := sealedConfigs.ReadDir("configs")
-	out := []string{}
-	for _, e := range entries {
-		if name := e.Name(); len(name) > 5 && name[len(name)-5:] == ".json" {
-			out = append(out, name[:len(name)-5])
-		}
+func SealedCampaigns() []string { return sortedKeys(campaignConfigFiles) }
+
+func sortedKeys(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
 	}
 	sort.Strings(out)
 

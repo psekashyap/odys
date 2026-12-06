@@ -28,11 +28,11 @@ func TestD7AServiceErrorTraceSelectionContract(t *testing.T) {
 }
 
 func TestD7AServiceErrorContractIsRequired(t *testing.T) {
-	raw, err := sealedFS.ReadFile("configs/" + CampaignID + ".json")
+	raw, err := sealedFS.ReadFile(ConfigFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	read := func(name string) ([]byte, error) { return sealedFS.ReadFile("novelty/" + name) }
+	read := EmbeddedNovelty
 	{ // control: the unmodified authority re-encoded the same way still decodes
 		var doc map[string]any
 		_ = json.Unmarshal(raw, &doc)

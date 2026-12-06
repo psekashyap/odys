@@ -18,7 +18,7 @@ import (
 // Selector v2 identity. v2 adds a sealed per-generation cell schedule,
 // cross-generation seed uniqueness and a selection-time novelty gate, so it
 // selects differently from v1: it is a new selector version. v1 (and its
-// embedded D7F4_QUALIFICATION_CAMPAIGN_V1 config) is untouched and remains
+// embedded qualification-campaign.json config) is untouched and remains
 // the authority of the historical G000000 freeze only.
 const (
 	SelectorVersionV2      = "arena.factory.campaign-selector.v2"
@@ -38,6 +38,32 @@ const (
 
 //go:embed configs-bounded/*.json novelty/*.json
 var sealedV2 embed.FS
+
+// boundedConfigFiles names the embedded v2 authority of each sealed campaign
+// (the campaign ID keeps its recorded spelling; see campaignConfigFiles).
+var boundedConfigFiles = map[string]string{
+	"D7F4_BOUNDED_16VCPU_CAMPAIGN_V1": "bounded-campaign.json",
+}
+
+// noveltyFiles maps each novelty file name a sealed authority records to its
+// embedded file. The recorded names are part of the authority bytes, whose
+// SHA-256 issued freezes and receipts carry, so they stay as recorded; the
+// embedded files have plain names and unchanged bytes (each is pinned by its
+// own SHA-256 in the authority).
+var noveltyFiles = map[string]string{
+	"topology-reference-set-pre-v4.json": "topology-reference-set.json",
+	"factory-v4-historical-worlds.json":  "historical-worlds.json",
+}
+
+// readNovelty reads the embedded novelty file a sealed authority names.
+func readNovelty(name string) ([]byte, error) {
+	file, ok := noveltyFiles[name]
+	if !ok {
+		return nil, fmt.Errorf("campaign: no embedded novelty file %q", name)
+	}
+
+	return sealedV2.ReadFile("novelty/" + file)
+}
 
 // BoundsV2 are the campaign's episode bounds and execution invariants.
 type BoundsV2 struct {
@@ -588,18 +614,7 @@ func (p ControllerPolicyV2) validate(c SelectorConfigV2) error {
 }
 
 // SealedCampaignsV2 lists the embedded v2 campaign IDs.
-func SealedCampaignsV2() []string {
-	entries, _ := sealedV2.ReadDir("configs-bounded")
-	out := []string{}
-	for _, e := range entries {
-		if name := e.Name(); len(name) > 5 && name[len(name)-5:] == ".json" {
-			out = append(out, name[:len(name)-5])
-		}
-	}
-	sort.Strings(out)
-
-	return out
-}
+func SealedCampaignsV2() []string { return sortedKeys(boundedConfigFiles) }
 
 // LoadSealedConfigV2 returns the embedded v2 authority of campaignID with
 // its verified novelty corpus. Only embedded configurations exist.
@@ -607,12 +622,16 @@ func LoadSealedConfigV2(campaignID string) (SealedConfigV2, error) {
 	if !identifierPattern.MatchString(campaignID) {
 		return SealedConfigV2{}, fmt.Errorf("%w: campaign id %q", ErrInvalidSelectorConfigV2, campaignID)
 	}
-	raw, err := sealedV2.ReadFile("configs-bounded/" + campaignID + ".json")
+	file, ok := boundedConfigFiles[campaignID]
+	if !ok {
+		return SealedConfigV2{}, fmt.Errorf("%w: no sealed v2 config for campaign %q", ErrInvalidSelectorConfigV2, campaignID)
+	}
+	raw, err := sealedV2.ReadFile("configs-bounded/" + file)
 	if err != nil {
 		return SealedConfigV2{}, fmt.Errorf("%w: no sealed v2 config for campaign %q", ErrInvalidSelectorConfigV2, campaignID)
 	}
 
-	return DecodeSealedConfigV2(raw, campaignID, func(name string) ([]byte, error) { return sealedV2.ReadFile("novelty/" + name) })
+	return DecodeSealedConfigV2(raw, campaignID, readNovelty)
 }
 
 // DecodeSealedConfigV2 strictly decodes and validates a v2 authority and
@@ -735,7 +754,3 @@ func (c SelectorConfigV2) IsRequiredProfile(p string) bool {
 
 	return false
 }
-
-// SealedNoveltyFile returns an embedded novelty-corpus file read-only (for
-// building test authorities from the sealed corpus).
-func SealedNoveltyFile(name string) ([]byte, error) { return sealedV2.ReadFile("novelty/" + name) }

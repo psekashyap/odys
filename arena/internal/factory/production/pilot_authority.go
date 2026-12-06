@@ -289,7 +289,7 @@ type PilotSealed struct {
 }
 
 // PilotConfigFile is the embedded pilot authority file name.
-const PilotConfigFile = "configs/" + PilotCampaignID + ".json"
+const PilotConfigFile = "configs/multiseed-pilot.json"
 
 // LoadPilot returns the embedded sealed pilot authority.
 func LoadPilot() (PilotSealed, error) {
@@ -298,7 +298,7 @@ func LoadPilot() (PilotSealed, error) {
 		return PilotSealed{}, fmt.Errorf("%w: %v", ErrInvalidAuthority, err)
 	}
 
-	return DecodePilot(raw, func(name string) ([]byte, error) { return sealedFS.ReadFile("novelty/" + name) })
+	return DecodePilot(raw, EmbeddedNovelty)
 }
 
 // DecodePilot strictly decodes and validates a pilot authority and loads its
@@ -729,6 +729,14 @@ const (
 	SourceDay8    = "DAY8_PACKAGE_WORLDS"
 )
 
-// EmbeddedNovelty reads one embedded novelty corpus file (for decoding a
-// pilot authority file from a path with DecodePilot).
-func EmbeddedNovelty(name string) ([]byte, error) { return sealedFS.ReadFile("novelty/" + name) }
+// EmbeddedNovelty reads the embedded novelty corpus file a sealed authority
+// names (see noveltyFiles; also for decoding a pilot authority file from a
+// path with DecodePilot).
+func EmbeddedNovelty(name string) ([]byte, error) {
+	file, ok := noveltyFiles[name]
+	if !ok {
+		return nil, fmt.Errorf("production: no embedded novelty file %q", name)
+	}
+
+	return sealedFS.ReadFile("novelty/" + file)
+}

@@ -37,7 +37,7 @@ func loadBounded(t *testing.T) SealedConfigV2 {
 
 func embeddedNovelty(name string) ([]byte, error) { return sealedV2FS(name) }
 
-func sealedV2FS(name string) ([]byte, error) { return sealedV2.ReadFile("novelty/" + name) }
+func sealedV2FS(name string) ([]byte, error) { return readNovelty(name) }
 
 func sha256Hex(b []byte) string {
 	s := sha256.Sum256(b)

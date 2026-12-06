@@ -50,6 +50,10 @@ in (`d9_`, `day5_`, `zz_`, `v2_`, `rev3`, `c13_`, `def033_`, `seq2_`).
 A version stays in a name only where it is data that something else reads:
 
 - schema and record ids (`arena.d9.q01.v4`, `day8-eng.c3.stage-evidence-dq.v4`);
+- campaign ids (`D7F4_CONTINUOUS_PRODUCTION_V1`) and the file names a sealed authority records inside its bytes; the
+  embedded files themselves have plain names (`production/configs/continuous-production.json`,
+  `production/novelty/historical-worlds.json`), and one table per package maps each recorded name to its file;
+- the interface revision of the older example sets a test still reads (`factory/iface/examples-1.0` to `examples-1.5`);
 - sealed or hash-pinned evidence and the model-root keys of a trained model;
 - the fast-check ids in `tools/check/manifest.json`, which reports and CI refer to.
 

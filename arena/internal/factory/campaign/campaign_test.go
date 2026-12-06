@@ -452,3 +452,45 @@ func TestSelectorCannotMutateHistoricalEvidence(t *testing.T) {
 		t.Fatal("freeze unreadable after a refused overwrite")
 	}
 }
+
+// TestEmbeddedFilesAreExactlyTheNamedOnes: every embedded configuration and
+// novelty file is named by its lookup table and every name resolves, so a
+// renamed or added file cannot be silently unreachable.
+func TestEmbeddedFilesAreExactlyTheNamedOnes(t *testing.T) {
+	for _, c := range []struct {
+		fs interface {
+			ReadDir(string) ([]fs.DirEntry, error)
+		}
+		dir   string
+		named map[string]string
+	}{{sealedConfigs, "configs", campaignConfigFiles}, {sealedV2, "configs-bounded", boundedConfigFiles}, {sealedV2, "novelty", noveltyFiles}} {
+		entries, err := c.fs.ReadDir(c.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files := map[string]bool{}
+		for _, e := range entries {
+			files[e.Name()] = true
+		}
+		named := map[string]bool{}
+		for _, f := range c.named {
+			if !files[f] {
+				t.Errorf("%s/%s is named but not embedded", c.dir, f)
+			}
+			named[f] = true
+		}
+		for f := range files {
+			if !named[f] {
+				t.Errorf("%s/%s is embedded but no table names it", c.dir, f)
+			}
+		}
+	}
+	for recorded := range noveltyFiles {
+		if _, err := readNovelty(recorded); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := readNovelty("historical-worlds.json"); err == nil {
+		t.Error("an embedded file name is not a recorded name: it must not resolve")
+	}
+}
