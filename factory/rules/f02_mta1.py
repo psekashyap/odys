@@ -59,7 +59,6 @@ RULE_ID = 'F02-MTA-1'
 FAMILY = 'F02'
 ACTUATOR = 'F-SERVICE-LATENCY'
 HERE = os.path.dirname(os.path.abspath(__file__))
-FACTORY = os.path.dirname(os.path.dirname(HERE))
 RHO_PATH = os.path.join(HERE, 'reference', 'f02_rho_floor.json')
 RHO_SHA256 = 'f2e7ee2136a0103b2613bb135ef21a67d0016452de215602f7e0f23e1ecdcd30'
 DOSSIER = os.path.join(V2_ROOT, 'proposals', 'F02-V2-RESOLUTION.PROPOSED.md')

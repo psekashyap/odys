@@ -48,9 +48,10 @@ export function Rail() {
   )
 }
 
-// DEMO_AUTHORITY is set only by the offline demo launcher's build
-// (apps/odys-demo/mc_test_demo.sh: VITE_ODYS_DEMO_AUTHORITY=TEST), whose
-// harness serves nothing but a TEST-authority sealed export. A server cannot
+// DEMO_AUTHORITY is set only by a build made with VITE_ODYS_DEMO_AUTHORITY=TEST
+// for a harness that serves nothing but a TEST-authority sealed export; no
+// launcher in this repository sets it (the offline demo launcher that did was
+// removed), so the chip only ever labels such a hand-made build. A server cannot
 // state the approval authority on the Brain origin (the Brain partition does
 // not carry it), so the committed default build never shows this chip.
 const DEMO_AUTHORITY = import.meta.env.VITE_ODYS_DEMO_AUTHORITY === 'TEST'

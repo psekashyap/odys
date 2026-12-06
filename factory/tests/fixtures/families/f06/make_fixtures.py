@@ -26,9 +26,9 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OPS_FACTORY = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..', '..'))
-FAMILIES_TESTS = os.path.join(OPS_FACTORY, 'factory', 'tests', 'families')
-for p in (OPS_FACTORY, FAMILIES_TESTS):
+REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..', '..'))
+FAMILIES_TESTS = os.path.join(REPO, 'factory', 'tests', 'families')
+for p in (REPO, FAMILIES_TESTS):
     if p not in sys.path:
         sys.path.insert(0, p)
 import worlds as W  # noqa: E402

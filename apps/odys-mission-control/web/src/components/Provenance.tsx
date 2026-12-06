@@ -7,7 +7,7 @@
 //              data.
 //   REPLAY     a sealed record replayed after sealing (not live).
 //   SYNTHETIC  labelled synthetic test data.
-//   TEST       the offline demo build (VITE_ODYS_DEMO_AUTHORITY=TEST) over a
+//   TEST       a build made with VITE_ODYS_DEMO_AUTHORITY=TEST over a
 //              TEST-authority sealed export: build-time only, never server data.
 //   QUALIFIED  scientific qualification under the adopted QUALIFY protocol.
 //              Its only source is the static product catalogue, whose count

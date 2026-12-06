@@ -52,7 +52,6 @@ RULE_ID = 'F03-C4-V2'
 FAMILY = 'F03'
 ACTUATOR = 'F-ERROR-RATE'
 HERE = os.path.dirname(os.path.abspath(__file__))
-FACTORY = os.path.dirname(os.path.dirname(HERE))
 RELEASE_PY = os.path.join(HERE, 'reference', 'f03_release_acceptance.py')
 ACCEPTANCE_SHA256 = '4c19f3427840f0514f8908fd0526bcc262bdbcc5e66f3d6a3c0f142ea0ab1b28'
 DOSSIER = os.path.join(V2_ROOT, 'proposals', 'F03-V2-RESOLUTION.PROPOSED.md')

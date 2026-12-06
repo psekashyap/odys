@@ -33,7 +33,6 @@ from . import PROTECTED, V2_ROOT, under
 RULE_ID = 'PV-F01V-1'
 FAMILY = 'F01'
 HERE = os.path.dirname(os.path.abspath(__file__))
-FACTORY = os.path.dirname(os.path.dirname(HERE))
 TOOL = os.path.join(HERE, 'reference', 'f01_visibility_screen.py')
 DRAFT = os.path.join(HERE, 'reference', 'f01_visibility_rule.json')
 FROZEN = {'record_sha256': 'd898d75f2b2f9cadb65447417f7da5e7fd437223f21534e184ee83a6786c8807',

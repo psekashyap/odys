@@ -1066,7 +1066,7 @@ class Store(Tmp):
 
 class RepoRootAfterTheMove(unittest.TestCase):
     """Every moved module that derives the repository root from its own path finds this checkout's root (the move
-    factory -> factory/ made each such computation two levels shallower)."""
+    ops/factory/v2 -> factory/ made each such computation two levels shallower)."""
 
     MODULES = ('factory.build_manifest', 'factory.connector.policy', 'factory.f06_image_verify', 'factory.factory_episode',
                'factory.governance', 'factory.lab_env', 'factory.planner', 'factory.topology', 'factory.tools.dataset_provider')
