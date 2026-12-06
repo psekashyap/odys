@@ -2157,8 +2157,8 @@ def episode_science(base_store, campaign_path, out_dir, watch, launch=None, py=N
 
 def _campaign_science(camp, record, launched, final, watch, science_fn):
     """camp['episode_science'] at the end of an invocation. It runs once the campaign's every scenario has been launched
-    (`final`) and its post-seal has been tried, when this invocation launched an episode or no earlier run ended
-    (EPISODE_SCIENCE_DONE); before that it is NOT_RUN and `odys run --resume ID` runs it. A failure or an interruption is
+    (`final`) and its post-seal has been tried, when this invocation launched an episode or ran a post-seal again (`launched`)
+    or no earlier run ended (EPISODE_SCIENCE_DONE); before that it is NOT_RUN and `odys run --resume ID` runs it. A failure or an interruption is
     recorded, never raised: the campaign's status stands."""
     prev = camp.get('episode_science') or {}
     if camp.get('plan_only'):
@@ -2365,7 +2365,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                     return 'REFUSED', why if len(slots) == 1 else 'cluster %s: %s' % (sl['name'], why)
             return None, ''
 
-        wave, started = [], False
+        wave, started, resealed = [], False, False
         with _terminate_as_interrupt():
             try:
                 # on --resume: a valid episode whose post-seal never ran, was cut off or failed gets it now; so does one
@@ -2374,6 +2374,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                          (e.get('post_seal') or {}).get('status') in ('NOT_RUN', 'RUNNING', 'FAILED'))]
                 for e in again:
                     e['post_seal'] = None
+                resealed = bool(again)          # a post-seal run again: the episode science runs again over its output
                 seal(again)
                 queue = [s for s in scenarios if by_scenario[s]['outcome'] not in FINISHED]
                 while queue and not status:
@@ -2501,7 +2502,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
             camp['authority_evaluation'] = campaign_authority_evaluate(camp['post_seal_root'], run=authority_run)
         watch = [f for f in hold_list(base_store).split(':') if f] + \
             [p for sl in slots for p in (home_paths(sl['home'])['stop'], store_mod.paths(sl['store'])['stop'])]
-        _campaign_science(camp, cp['record'], bool(results), not left and status != 'INTERRUPTED', watch, science_fn)
+        _campaign_science(camp, cp['record'], bool(results) or resealed, not left and status != 'INTERRUPTED', watch, science_fn)
         _save_campaign(camp, cp['record'])
     first = slots[0]
     return {'schema': SCHEMA + '.execute', 'runner': FACTORY_RUNNER, 'store': first['store'], 'cluster': first['name'],

@@ -214,8 +214,11 @@ group with a time limit, stops when a hold file or STOP latch appears, and never
 part fails, the affected episodes are recorded as `MISSING`, never `VALID` or `ADMIT`. It writes
 `<post-seal root>/<campaign id>/episode-science/`: `EPISODE-SCIENCE-STEP.json` (each episode's Q1 and Q2),
 `science/EPISODE-SCIENCE-RECORDS.jsonl` (the full records) and private, redacted tool logs. Mission Control shows it in
-the evaluator view for the episodes whose post-seal records it verified. The campaign record keeps the step's status, path and Q1/Q2 counts under `episode_science`;
-`odys run --resume <id>` runs a step that was interrupted, stopped or timed out, or that predates newly launched episodes.
+the evaluator view for the episodes whose post-seal records it verified. The step runs while the run still holds the
+clusters' writer locks, so other locked commands wait for it (up to about 20 minutes). The campaign record keeps the step's
+status, path and Q1/Q2 counts under `episode_science`. `odys run --resume <id>` runs the step again when it was
+interrupted, stopped or timed out, or when that resume launched an episode or ran an episode's post-seal again. A step
+that ended `MISSING` (for example, a tool timed out) is final and is not retried by a resume that changes nothing.
 
 ## Verified in this repository
 

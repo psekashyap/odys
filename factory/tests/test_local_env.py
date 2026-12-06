@@ -3054,6 +3054,26 @@ class LocalFactory(LocalFactoryBase):
         self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps, science_fn=sci)
         self.assertEqual(len(calls), 2)
 
+    def test_a_resume_that_reruns_a_post_seal_runs_the_episode_science_again(self):
+        runner, launched = self.recorder()
+        root = os.path.join(self.d, 'post-seal')
+        failing, _ = self.post_sealer(fail=('ep-F05',))
+        sci, calls = self.scientist()
+        out = self.execute(['F01', 'F05'], runner=runner, post_seal_root=root, post_seal_fn=failing, science_fn=sci)
+        self.assertEqual((out['status'], len(calls)), ('POST_SEAL_FAILED', 1))
+        self.assertEqual(calls[0]['post_seal'], [('F01', 'DONE'), ('F05', 'FAILED')])
+        # the resume launches no episode; it re-runs F05's post-seal, so Q1/Q2 are computed again over its output
+        ps, ps_calls = self.post_sealer()
+        n = len(launched)
+        again = self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps, science_fn=sci)
+        self.assertEqual((again['status'], len(launched), [c['ep'] for c in ps_calls]), ('COMPLETE', n, ['ep-F05']))
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1]['post_seal'], [('F01', 'DONE'), ('F05', 'DONE')])
+        self.assertEqual(common.read_json(out['campaign'])['episode_science']['status'], 'OK')
+        # nothing left to re-run: the next resume leaves it as it is
+        self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps, science_fn=sci)
+        self.assertEqual(len(calls), 2)
+
     def test_an_episode_science_failure_never_changes_the_campaign(self):
         runner, _ = self.recorder()
         root = os.path.join(self.d, 'post-seal')
@@ -3066,6 +3086,22 @@ class LocalFactory(LocalFactoryBase):
                 rec = common.read_json(out['campaign'])
                 self.assertEqual((out['status'], rec['status'], len(calls)), ('COMPLETE', 'COMPLETE', 1))
                 self.assertEqual(rec['episode_science']['status'], status)
+
+    def test_the_run_summary_shows_the_episode_science(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('odys_local_summary', os.path.join(lab_env.REPO, 'apps', 'odys-cli', 'odys_local.py'))
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        out = {'status': 'COMPLETE', 'campaign_id': 'c1', 'resumed': False, 'execution': 'BOUNDED', 'clusters': ['odys-local'],
+               'profile': 'small-sparse', 'mode': 'shadow', 'approve_high': None, 'reason': '', 'results': [], 'not_launched': [],
+               'campaign': '/s/CAMPAIGN.json', 'post_seal_dir': None}
+        counts = dict(out, episode_science={'status': 'OK', 'episodes': 2, 'q1': {'INVALID': 1, 'VALID': 1}, 'q2': {},
+                                            'path': '/p/episode-science'})
+        self.assertIn('Episode science (Q1/Q2): OK, 2 episodes, Q1 INVALID 1, VALID 1, Q2 -  /p/episode-science',
+                      cli._human('run', counts))
+        reason = dict(out, episode_science={'status': 'STOPPED', 'reason': 'a hold or STOP exists'})
+        self.assertIn('Episode science (Q1/Q2): STOPPED  (a hold or STOP exists)', cli._human('run', reason))
+        self.assertNotIn('Episode science', cli._human('run', out))
 
     def science_stub(self, body):
         stub = os.path.join(self.d, 'stub-science.py')
