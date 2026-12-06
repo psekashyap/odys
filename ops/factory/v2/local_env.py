@@ -1806,13 +1806,19 @@ def campaign_authority_pin(out_root, campaign_id, prior=None, run=_authority_too
     and the default could not be pinned) | SHADOW {reason}: the evaluator's file exists but cannot be pinned (unreadable,
     truncated, a symlink, refused by the Brain's guard, a provenance mismatch, a timeout), never the more permissive default.
     A resume (`prior`) reuses the pin only while its sha256 is the recorded one; a pin is never rewritten mid-campaign, a
-    COMMITTED_DEFAULT or SHADOW campaign stays so, and a pin the record does not name is never trusted. Never raises."""
+    SHADOW campaign stays so, a COMMITTED_DEFAULT campaign stays so only while no evaluator state exists (once it does, also
+    for a record of older code that wrote COMMITTED_DEFAULT on any failure, the campaign becomes SHADOW with its reason,
+    never re-pinned upward), and a pin the record does not name is never trusted. Never raises."""
     pin = os.path.join(post_seal_dir(out_root, campaign_id), AUTHORITY_PIN)
     root = os.path.abspath(out_root)
     st = (prior or {}).get('status')
+    state = any(os.path.lexists(os.path.join(root, n)) for n in EVALUATOR_STATE)
+    if st == 'COMMITTED_DEFAULT' and state:
+        return _shadow('the campaign was recorded COMMITTED_DEFAULT (%s) and evaluator state now exists under %s: the committed '
+                       'default is never the authority of a campaign while evaluator state exists, and a campaign is never '
+                       're-pinned mid-campaign' % (prior.get('reason'), root))
     if st in ('COMMITTED_DEFAULT', 'SHADOW'):
         return prior
-    state = any(os.path.lexists(os.path.join(root, n)) for n in EVALUATOR_STATE)
     try:
         if st == 'PINNED':
             sha = _regular_sha256(pin)
@@ -1848,11 +1854,14 @@ def _campaign_authority(campaign_path):
 
 def post_seal_authority(out, campaign_path):
     """(the post_seal result's authority record, post_seal_steps authority, whether governance gets the campaign record): the
-    campaign pin only while its sha256 is the one the campaign record names; the committed default when the record says so or
-    when neither a record nor a pin exists; SHADOW in every other case (a missing, replaced or unnamed pin, a SHADOW campaign)."""
+    campaign pin only while its sha256 is the one the campaign record names; the committed default only when no evaluator
+    state exists under the post-seal root at all and the record says COMMITTED_DEFAULT or neither a record (with an authority
+    record) nor a pin exists; SHADOW in every other case (evaluator state with a record that proves no valid pin: unreadable,
+    without an authority record, COMMITTED_DEFAULT; a missing, replaced or unnamed pin; a SHADOW campaign)."""
     rec = _campaign_authority(campaign_path)
     pin = os.path.join(out, AUTHORITY_PIN)
     st = (rec or {}).get('status')
+    state = [n for n in EVALUATOR_STATE if os.path.lexists(os.path.join(os.path.dirname(os.path.abspath(out)), n))]
     if st == 'PINNED':
         sha = _regular_sha256(pin)
         if sha is not None and sha == rec.get('file_sha256'):
@@ -1860,6 +1869,10 @@ def post_seal_authority(out, campaign_path):
         return {'source': 'SHADOW', 'pin': None, 'reason': 'the campaign pin %s is missing or is not the file the campaign record '
                 'names' % pin}, AUTHORITY_SHADOW, True
     if st == 'COMMITTED_DEFAULT' or (rec is None and not os.path.lexists(pin)):
+        if state:
+            return {'source': 'SHADOW', 'pin': None, 'reason': 'evaluator state exists (%s) and the campaign record proves no valid '
+                    'pin (authority %s): the committed default is never used while evaluator state exists'
+                    % (', '.join(state), st or 'unreadable or not recorded')}, AUTHORITY_SHADOW, rec is not None
         return {'source': 'COMMITTED_DEFAULT', 'pin': None}, None, rec is not None
     if rec is None:
         return {'source': 'SHADOW', 'pin': None, 'reason': 'the campaign record does not name the pin %s' % pin}, AUTHORITY_SHADOW, \

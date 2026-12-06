@@ -2167,6 +2167,70 @@ class LocalFactory(LocalFactoryBase):
         self.assertNotIn('--authority-shadow', seen[-1])
         self.assertIn('--campaign-record', seen[-1])
 
+    def test_with_evaluator_state_a_record_that_proves_no_pin_runs_shadow_never_the_default(self):
+        """post_seal: the committed default only when no evaluator state exists under the post-seal root at all. With evaluator
+        state, a record that is unreadable, names no authority, or says COMMITTED_DEFAULT runs every stream SHADOW."""
+        cid = 'campaign-20270101T000000Z'
+        seen = []
+
+        def launch(argv, stdout, cwd):
+            seen.append(argv)
+            return 0 if 'evidence_pack.py' in ' '.join(argv) else 1
+        unreadable = os.path.join(self.d, 'unreadable.json')
+        with open(unreadable, 'w') as fh:
+            fh.write('{')
+        no_key = os.path.join(self.d, 'no-key.json')
+        with open(no_key, 'w') as fh:
+            json.dump({'schema': le.CAMPAIGN_SCHEMA}, fh)
+        records = {'unreadable': unreadable, 'no-authority': no_key, 'missing': os.path.join(self.d, 'nowhere.json'),
+                   'committed-default': self.campaign_record({'status': 'COMMITTED_DEFAULT', 'pin': None, 'reason': 'x'})}
+        for name, record in records.items():
+            for state in (False, True):
+                root = os.path.join(self.d, '%s-%s' % (name, state), 'ps')
+                os.makedirs(root)
+                if state:
+                    self.evaluator_state(root)
+                res = le.post_seal(self.store, self.store, record, cid, 'ep-1', root, launch=launch)
+                if state:
+                    self.assertEqual((res['authority']['source'], res['authority']['pin']), ('SHADOW', None), name)
+                    self.assertIn('evaluator', res['authority']['reason'], name)
+                    self.assertIn('--authority-shadow', seen[-1], name)
+                else:
+                    self.assertEqual(res['authority']['source'], 'COMMITTED_DEFAULT', name)
+                    self.assertNotIn('--authority-shadow', seen[-1], name)
+                self.assertNotIn('--authority', seen[-1], name)
+
+    def test_a_resumed_committed_default_campaign_runs_shadow_once_evaluator_state_exists(self):
+        """A campaign recorded COMMITTED_DEFAULT (the default could not be pinned, or a record of older code that wrote it on
+        any failure) stays so only while no evaluator state exists; on a resume with evaluator state it becomes SHADOW, with
+        its reason, and is never re-pinned upward."""
+        root = os.path.join(self.d, 'ps')
+        cid = 'campaign-20270101T000000Z'
+        prior = {'status': 'COMMITTED_DEFAULT', 'pin': None, 'reason': 'authority-pin exited 3'}
+        self.assertEqual(le.campaign_authority_pin(root, cid, prior=prior), prior)
+        self.evaluator_state(root)
+        calls = []
+        a = le.campaign_authority_pin(root, cid, prior=prior, run=lambda argv, t: calls.append(argv) or (0, ''))
+        self.assertEqual((a['status'], a['pin']), ('SHADOW', None))
+        self.assertIn('COMMITTED_DEFAULT', a['reason'])
+        self.assertEqual(calls, [], 'never re-pinned upward')
+        self.assertEqual(le.campaign_authority_pin(root, cid, prior=a), a, 'and it stays SHADOW')
+        # through execute: the first run cannot pin (no evaluator state: COMMITTED_DEFAULT), the resume finds evaluator state
+        runner, _ = self.recorder()
+        root2 = os.path.join(self.d, 'ps2')
+        ps, _ = self.post_sealer()
+        run, _ = self.authority_double(pin_rc=3, eval_rc=3)
+        out = self.execute(['F01'], runner=runner, post_seal_root=root2, post_seal_fn=ps, authority_run=run)
+        self.assertEqual(common.read_json(out['campaign'])['authority']['status'], 'COMMITTED_DEFAULT')
+        self.evaluator_state(root2)
+        run2, calls2 = self.authority_double()
+        again = self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root2, post_seal_fn=ps,
+                             authority_run=run2)
+        rec = common.read_json(again['campaign'])['authority']
+        self.assertEqual(rec['status'], 'SHADOW')
+        self.assertIn('COMMITTED_DEFAULT', rec['reason'])
+        self.assertEqual([c[4] for c in calls2], ['evaluate'])
+
     # ---- the launch
     def test_each_episode_is_one_factory_child_with_its_own_new_invocation_directory_and_the_verified_tools(self):
         runner, launched = self.recorder()
