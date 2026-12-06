@@ -291,7 +291,7 @@ class F05Adapter(FamilyAdapter):
     template_sums_sha256 = '43a6b841dfa4d5cbacc0131f68e00d657c4869c53664cdd664e6b4cb4801c2f9'
     authority = os.path.join(APPROVED, 'authority', 'lr-case-p25.REDIS_SLOW.json')
     authority_sha256 = '06af9501c6d64bd0e357af919928a9050dfbaeffe7d48c3d84fab69c6ff9a5ef'
-    driver_key, target_kind, seed_grant = 'driver_v5', 'redis', 'v2-fo-f05-1'
+    driver_key, target_kind, seed_grant = 'driver_qualification', 'redis', 'v2-fo-f05-1'
     remediation = {'action': 'none', 'execute': False, 'reason': 'NOT_SUPPORTED'}
 
     # ------------------------------------------------------------ shared, policy-free facts of one world

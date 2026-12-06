@@ -794,7 +794,7 @@ class F08Adapter(FamilyAdapter):
     template_sums_sha256 = 'cb4b45b3e983b626d366cc5c78b8b8e07e3006e071e1e92237b077530a97fd3a'
     authority = os.path.join(APPROVED, 'factory', 'FACTORY-PV1-PROD-S03-C13', 'authority', 'lr-d4-p04.RABBIT_CONSUMER_SLOWDOWN.LOW.json')
     authority_sha256 = '3c574b8d8c95fa205d7e2aaca0ce25eb2a92c1f29778724fdca9b5289b9c8279'
-    driver_key, target_kind, seed_grant = 'driver_v5', 'rabbitmq', 'v2-fo-f08-1'
+    driver_key, target_kind, seed_grant = 'driver_qualification', 'rabbitmq', 'v2-fo-f08-1'
     provider_opt_in = {'actuator': 'F-RABBIT-CONSUMER-SLOWDOWN'}
     remediation = {'action': 'restart_workload', 'execute': False, 'reason': OBSERVE_ONLY_REASON}  # connector catalogue v2: observe-only
     target_identity = True      # the catalogued restart_workload would replace the replicas-1 target: sealed identity check

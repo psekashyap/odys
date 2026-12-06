@@ -620,7 +620,7 @@ class F09Adapter(FamilyAdapter):
     template_sums_sha256 = '6fe4d57a83f8ff38c055d108cd79833f23dd53f189040fb3c38a588560c16cfc'
     authority = os.path.join(APPROVED, 'factory', 'FACTORY-PV1-PROD-S05-C12', 'authority', 'lr-d4-p10.MINIO_LATENCY.LOW.json')
     authority_sha256 = 'e03ab6011f45b0f7d7abfe0857c32fb8be4855e62cd4c5df5302660428274378'
-    driver_key, target_kind, seed_grant = 'driver_v5', 'minio', 'v2-fo-f09-1'
+    driver_key, target_kind, seed_grant = 'driver_qualification', 'minio', 'v2-fo-f09-1'
     provider_opt_in = {'actuator': 'F-MINIO-LATENCY'}
     remediation = {'action': 'none', 'execute': False, 'reason': 'NOT_SUPPORTED'}
 

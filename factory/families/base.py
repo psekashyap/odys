@@ -80,7 +80,7 @@ QUEUE_ADMISSION_EXIT = {0: 'PASS', 1: 'FAIL', 2: 'MISSING', 3: 'REFUSED'}   # an
 QUEUE_HALT = ('MISSING', 'REFUSED', 'ERROR')
 GATE_A_DRIVERS = {   # our own source: measured when staged, not pinned (Rule 6)
     'driver_bad': ('tools/drivers/qualification_driver.py', None),
-    'driver_v5': ('tools/drivers/qualification_driver.py', None),
+    'driver_qualification': ('tools/drivers/qualification_driver.py', None),
     'driver_kafka': ('tools/drivers/kafka_qualification_driver.py', None),
 }
 # The family's declared remediation reason when the connector's catalogue (remediation.py, catalogue v2) only observes the
