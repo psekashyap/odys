@@ -114,10 +114,11 @@ as() { local u="$1"; shift; tracked setpriv --reuid "$u" --regid "$u" --init-gro
 as_bg() { local u="$1"; shift; tracked_bg setpriv --reuid "$u" --regid "$u" --init-groups --no-new-privs --reset-env -- env "${venv[@]}" "$@"; }
 
 # the previous dev.sh runs from a copy of the tree at the same commit, so its
-# go build, generator, web build and catalogue resolve as they did
+# go build, generator and web build resolve as they did (the private C13
+# catalogue it names is not in the repository: its evaluator starts without it)
 old="$work/old"
 mkdir -p "$old"
-git -C "$repo" archive HEAD apps/odys-mission-control docs/day9/c13-sealing | tar -x -C "$old" || exit 1
+git -C "$repo" archive HEAD apps/odys-mission-control | tar -x -C "$old" || exit 1
 git -C "$repo" show f18d0ecf089bbd366db442f91e9e6668ab804500:apps/odys-mission-control/scripts/dev.sh >"$old/apps/odys-mission-control/scripts/dev.sh"
 cp -a "$here/web/dist" "$old/apps/odys-mission-control/web/dist"
 chmod -R a+rX "$old"
