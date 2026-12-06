@@ -172,8 +172,8 @@ def record(**kw):
     return r
 
 
-def gov(adopted=False, contracts=None, cal=1):
-    return {'science_policy': {'policy_id': 'p', 'status': 'ADOPTED' if adopted else 'PROPOSED', 'adopted': adopted},
+def gov(contracts=None, cal=1):
+    return {'science_policy': {'policy_id': 'p', 'status': 'PROPOSED'},
             'frozen_qualify_contracts': contracts or {}, 'calibration_registry': {'calibrations': cal}}
 
 
@@ -195,14 +195,18 @@ class TestAdmissionAndQualify(unittest.TestCase):
     def split_for(self, r, part='test'):
         return {'ok': True, 'partition_of': {r['identity']['world_bundle_sha256']: part}, 'leaks': []}
 
-    def test_no_adopted_policy_never_qualified(self):
+    def test_qualify_needs_evidence_not_an_adoption_record(self):
+        # Rule 4: no approval chain. The science policy's status is recorded, never required; QUALIFIED still needs the data
+        # and evidence (a frozen QUALIFY contract, calibrations, release assurance, an authoritative Gate-A guard).
         r = record()
-        q = dp.qualify(r, gov(adopted=False, contracts={'F99': 'x'}), self.split_for(r), {})
-        self.assertEqual(q['verdict'], 'INSUFFICIENT_EVIDENCE')
-        self.assertTrue(any('PROPOSED' in m for m in q['missing_requirements']))
-        q = dp.qualify(r, gov(adopted=True), self.split_for(r), {})
+        q = dp.qualify(r, gov(contracts={'F99': 'x'}), self.split_for(r), {})
+        self.assertFalse([m for m in q['missing_requirements'] if 'adopt' in m or 'PROPOSED' in m], q['missing_requirements'])
+        self.assertNotEqual(q['verdict'], 'QUALIFIED')
+        q = dp.qualify(r, gov(), self.split_for(r), {})
         self.assertNotEqual(q['verdict'], 'QUALIFIED')
         self.assertTrue(any('no frozen' in m for m in q['missing_requirements']))
+        from v2 import science_policy as sp
+        self.assertNotIn('adopted', dp.governance(sp.default_policy())['science_policy'])
 
     def test_rejections_and_criteria_ids(self):
         r = record(factory={'recovery': 'NOT_RECOVERED'})

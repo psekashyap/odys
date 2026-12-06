@@ -79,7 +79,7 @@ func TestLW1BuildCheckScopeConstructsEveryRealSeam(t *testing.T) {
 		t.Fatalf("runner %T", c.Runner)
 	}
 	if d.DQAuthority.Status != externaldq.StatusAuthoritative || d.DQAuthority.Name != d9live.DQAuthorityV4 || !d.DQAuthority.ScenarioBound ||
-		d.DQAuthority.Tools[externaldq.ToolDQ] != externaldq.AuthorityV4Proposed().Tools[externaldq.ToolDQ] {
+		d.DQAuthority.Tools[externaldq.ToolDQ] != measuredV4(t, f.Repo).Tools[externaldq.ToolDQ] {
 		t.Fatalf("DQ authority %+v", d.DQAuthority)
 	}
 	if d.StopAfterGateA || d.QuiescenceTolerances != nil || d.Uploader.Principal() == d.Reader.Principal() {
@@ -110,7 +110,7 @@ func TestLW1BuildRefusesUnsafeInputs(t *testing.T) {
 	}{
 		{"v1 tools (reject every D9 slot) are not selectable", d9live.ScopeCheck, func(f *d9livetest.Fixture) { f.Cfg.DQ.Authority = "day8-session-v5-v1" }, "run_config"},
 		{"v2 tools (accept missing evidence) are not selectable", d9live.ScopeCheck, func(f *d9livetest.Fixture) { f.Cfg.DQ.Authority = "c7-agent-b-dq-v2-PROPOSED" }, "run_config"},
-		{"dq tool dir is not the pinned v4 bytes", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
+		{"dq tool dir holds no v4 tools", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
 			f.Cfg.DQ.ToolDir = filepath.Join(f.Repo, "tools", "data-quality", "v3")
 		}, "dq_authority"},
 		{"v3 tools (refuse every D9 healthy slot, LW-2) are not selectable", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
@@ -147,9 +147,6 @@ func TestLW1BuildRefusesUnsafeInputs(t *testing.T) {
 			b.VCSRevision = strings.Repeat("a", 40)
 			f.Builds[f.Cfg.Binaries.ArenaGate.Path] = b
 		}, "arena_gate"},
-		{"this executable is not the pinned one", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
-			f.Cfg.Binaries.ArenaFactoryProductionSHA256 = strings.Repeat("9", 64)
-		}, "arena_factory_production"},
 		{"custody reader binary drifted", d9live.ScopeCheck, func(f *d9livetest.Fixture) {
 			if err := os.WriteFile(f.Cfg.Custody.Reader.Binary.Path, []byte("drift"), 0o755); err != nil {
 				t.Fatal(err)
@@ -310,6 +307,18 @@ func TestLW1RootBindingProtectsRestart(t *testing.T) {
 }
 
 func sha(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
+
+// measuredV4 is the v4 authority with the repository's tool files measured
+// (our own tool source is measured, never pinned: Rule 6).
+func measuredV4(t testing.TB, repo string) externaldq.Authority {
+	t.Helper()
+	a, err := externaldq.MeasureTools(externaldq.AuthorityV4Proposed(), filepath.Join(repo, "tools", "data-quality", "v4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return a
+}
 
 // Running on the cluster ODYS created is the consent: a live scope builds on
 // the observed owned cluster with no named operator or authorization, and a

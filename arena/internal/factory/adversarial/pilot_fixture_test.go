@@ -431,6 +431,18 @@ func tightBudget() slotbudget.Budget {
 
 // newD9Fx: an offline D9 pilot root. Authorization: HEALTHY plus families
 // (SKIP_RECORDED for the fault slots it does not admit).
+// measuredDQ is a with its tool files in dir measured (our own tool source is
+// measured, never pinned in source: Rule 6).
+func measuredDQ(t testing.TB, a externaldq.Authority, dir string) externaldq.Authority {
+	t.Helper()
+	m, err := externaldq.MeasureTools(a, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return m
+}
+
 func newD9Fx(t *testing.T, families []string) *d9fx {
 	t.Helper()
 	pilot, _ := testOnlyPilot(t)
@@ -473,7 +485,7 @@ func newD9FxWith(t *testing.T, families []string, pilot production.PilotSealed) 
 	d := &d9fx{fx: f, pilot: pilot, guard: &a7Guard{verdicts: map[string]guardbridge.Verdict{}}, store: newStore(), inv: &a7Invoker{},
 		ref: factory.ReferenceSetSelection{Mode: factory.ReferenceSetFile, Path: refPath, SHA256: sha(refRaw)}}
 	d.q = newQualifier(f.sim.Clock)
-	d.d9 = &productionrun.D9{Pilot: pilot, KubeContext: a7KubeContext, GateA: d.q, ExternalDQ: d.inv, DQAuthority: externaldq.AuthorityV1(),
+	d.d9 = &productionrun.D9{Pilot: pilot, KubeContext: a7KubeContext, GateA: d.q, ExternalDQ: d.inv, DQAuthority: measuredDQ(t, externaldq.AuthorityV1(), tools),
 		Python: "/usr/bin/python3", DQToolDir: tools, Budget: tightBudget(), Guard: d.guard, Uploader: a7Writer{d.store}, Reader: a7Reader{d.store},
 		UploadPrefix: "a7-synthetic-offvm"}
 	return d

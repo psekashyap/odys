@@ -3,28 +3,23 @@ package externaldq
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// C14 integration (item 3): the v4c authority pins exactly the tools-lane
-// files tools/data-quality/v4c (and their PROVENANCE.json), with the v4c schemas;
-// v4 is unchanged.
-func TestC14AuthorityV4CPinsTheDQ4CTools(t *testing.T) {
-	dir := filepath.Join("..", "..", "..", "..", "tools", "data-quality", "v4c")
-	a := AuthorityV4CProposed()
+// C14 integration (item 3): the v4c authority measures the tools-lane files
+// tools/data-quality/v4c (never pinned in source: Rule 6), with the v4c
+// schemas; v4 is unchanged.
+func TestC14AuthorityV4CMeasuresTheDQ4CTools(t *testing.T) {
+	dir := v4cTools
+	if a := AuthorityV4CProposed(); a.Tools != nil {
+		t.Fatalf("the constructor pins tool hashes: %+v", a.Tools)
+	}
+	a := measured(AuthorityV4CProposed())
 	if err := a.Validate(); err != nil {
 		t.Fatal(err)
-	}
-	var prov struct {
-		Files map[string]string `json:"files"`
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, "PROVENANCE.json"))
-	if err != nil || json.Unmarshal(raw, &prov) != nil {
-		t.Fatalf("PROVENANCE.json: %v", err)
 	}
 	for _, tl := range []Tool{ToolDQ, ToolEligibility, ToolCorpusBuild} {
 		b, err := os.ReadFile(filepath.Join(dir, a.FileNames[tl]))
@@ -32,16 +27,16 @@ func TestC14AuthorityV4CPinsTheDQ4CTools(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := sha256.Sum256(b)
-		if got := hex.EncodeToString(s[:]); got != a.Tools[tl] || prov.Files[a.FileNames[tl]] != got {
-			t.Errorf("%s: file %s, pin %s, provenance %s", tl, got, a.Tools[tl], prov.Files[a.FileNames[tl]])
+		if got := hex.EncodeToString(s[:]); got != a.Tools[tl] {
+			t.Errorf("%s: file %s, measured %s", tl, got, a.Tools[tl])
 		}
 	}
 	if a.Status != StatusProposed || !a.ScenarioBound || !a.MultiActuator || !a.CompoundBound || a.DQSchema != "day8-eng.c3.stage-evidence-dq.v4c" ||
 		a.EligibilitySchema != "day8-c4.training-eligibility.v4c" {
 		t.Fatalf("v4c authority %+v", a)
 	}
-	v4 := AuthorityV4Proposed()
-	if v4.MultiActuator || v4.CompoundBound || v4.Tools[ToolDQ] != "982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b" {
+	v4 := measured(AuthorityV4Proposed())
+	if v4.MultiActuator || v4.CompoundBound || v4.FileNames[ToolDQ] != "stage_evidence_dq_v4.py" {
 		t.Fatalf("v4 changed: %+v", v4)
 	}
 }
@@ -59,7 +54,7 @@ func compoundInvocation(a Authority) Invocation {
 // compound fields change nothing; an incomplete compound expectation is
 // refused before any tool runs.
 func TestC14V4CCompoundArgv(t *testing.T) {
-	inv := compoundInvocation(AuthorityV4CProposed())
+	inv := compoundInvocation(measured(AuthorityV4CProposed()))
 	o, err := Plan(inv)
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +70,7 @@ func TestC14V4CCompoundArgv(t *testing.T) {
 	if !strings.HasSuffix(el, "--expect-actuator F-SERVICE-LATENCY --expect-actuator F-POD-CRASH --expect-compound DC-1 --expect-pair svc-011 svc-017 --expect-scenario E4") {
 		t.Fatalf("v4c eligibility argv %s", el)
 	}
-	v4 := compoundInvocation(AuthorityV4Proposed())
+	v4 := compoundInvocation(measured(AuthorityV4Proposed()))
 	a, _ := Plan(v4)
 	v4.ExpectActuatorB, v4.ExpectCompound, v4.ExpectPair = "", "", [2]string{}
 	b, _ := Plan(v4)
@@ -89,7 +84,7 @@ func TestC14V4CCompoundArgv(t *testing.T) {
 		"healthy kind": func(i *Invocation) { i.Kind = "healthy" },
 		"no scenario":  func(i *Invocation) { i.Expect.Scenario = "" },
 	} {
-		i := compoundInvocation(AuthorityV4CProposed())
+		i := compoundInvocation(measured(AuthorityV4CProposed()))
 		mut(&i)
 		if _, err := Plan(i); err == nil {
 			t.Errorf("%s: compound invocation accepted", name)
@@ -110,7 +105,7 @@ func TestC14V4CExpectedIdentityBinding(t *testing.T) {
 	if s, ok := idStr(el.ExpectedIdentity, "episode_id"); !ok || s != "ep-x" {
 		t.Fatalf("episode_id %q %t", s, ok)
 	}
-	in := InputFrom(compoundInvocation(AuthorityV4CProposed()), Outputs{}, "")
+	in := InputFrom(compoundInvocation(measured(AuthorityV4CProposed())), Outputs{}, "")
 	c := &collector{reasons: map[string]bool{}, rules: map[string]bool{}}
 	checkCompoundIdentity(c, in, el)
 	if len(c.reasons) != 0 {
@@ -133,7 +128,7 @@ func TestC14V4CExpectedIdentityBinding(t *testing.T) {
 		}
 	}
 	// A v4 (single-actuator) authority never carries the compound identity.
-	if in4 := InputFrom(compoundInvocation(AuthorityV4Proposed()), Outputs{}, ""); in4.ExpectCompound != "" || in4.ExpectActuators != nil {
+	if in4 := InputFrom(compoundInvocation(measured(AuthorityV4Proposed())), Outputs{}, ""); in4.ExpectCompound != "" || in4.ExpectActuators != nil {
 		t.Fatalf("v4 input carries compound identities: %+v", in4)
 	}
 }

@@ -22,11 +22,11 @@ const (
 	sealD9Fault   = "2585152eee0111c6e7f77fc134f0f21f5016558962e0b15df9e36bc2475f1584"
 )
 
-// adoptedV4ForTest is the v4 pin set with its status flipped, so the tests
+// adoptedV4ForTest is the measured v4 generation with its status flipped, so the tests
 // can show what Evaluate would decide once a human adopts it. It is never
 // returned by the package.
 func adoptedV4ForTest() Authority {
-	a := AuthorityV4Proposed()
+	a := measured(AuthorityV4Proposed())
 	a.Status = StatusAuthoritative
 
 	return a
@@ -44,8 +44,11 @@ func expectD9Fault() Expectation {
 		ImageDigest: image, ClusterUID: cluster, StageSealSHA256: sealD9Fault, Scenario: "E2"}
 }
 
-func TestV4PinsMatchTheTrackedTools(t *testing.T) {
-	a := AuthorityV4Proposed()
+func TestV4ToolsAreMeasuredNotPinned(t *testing.T) {
+	if a := AuthorityV4Proposed(); a.Tools != nil || a.Validate() == nil {
+		t.Fatalf("the constructor pins tool hashes: %+v", a.Tools)
+	}
+	a := measured(AuthorityV4Proposed())
 	if err := a.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -59,11 +62,11 @@ func TestV4PinsMatchTheTrackedTools(t *testing.T) {
 		}
 		s := sha256.Sum256(b)
 		if got := hex.EncodeToString(s[:]); got != a.Tools[tool] {
-			t.Errorf("%s: file sha256 %s, pin %s", name, got, a.Tools[tool])
+			t.Errorf("%s: file sha256 %s, measured %s", name, got, a.Tools[tool])
 		}
 	}
-	// The v3 pins are unchanged by LW-2.
-	if v3 := AuthorityV3Proposed(); v3.ScenarioBound || v3.Tools[ToolDQ] != "da87d93b63f4df5ad0b0ab0fb0551f94ab8029922a3fa4c93d6e9fd564329319" {
+	// v3 is unchanged by LW-2.
+	if v3 := measured(AuthorityV3Proposed()); v3.ScenarioBound {
 		t.Fatalf("v3 authority changed: %+v", v3)
 	}
 }
@@ -78,7 +81,7 @@ func TestV4D9HealthyAndFaultAreEpisodeVerdicts(t *testing.T) {
 	}{"healthy E1": {"v4-D9-S1-H0-healthy-E1", expectD9Healthy()}, "fault E2": {"v4-D9-S1-E1-fault-E2", expectD9Fault()}} {
 		t.Run(name, func(t *testing.T) {
 			dq, el := stage(t, c.dir)
-			v := Evaluate(input(AuthorityV4Proposed(), v4Tools, dq, el, c.x, InternalTrainable))
+			v := Evaluate(input(measured(AuthorityV4Proposed()), v4Tools, dq, el, c.x, InternalTrainable))
 			want(t, v, false, RuleX02, "AUTHORITY_NOT_ADOPTED")
 			if v.ExternalVerdict != ExternalEligible || len(v.Reasons) != 1 {
 				t.Fatalf("v4 comparison verdict %+v", v)
@@ -153,7 +156,7 @@ func TestV4FaultVerdictIsForThisSlot(t *testing.T) {
 // kind without a scenario is refused before anything runs.
 func TestPlanV4BindsTheScenario(t *testing.T) {
 	inv := invocation(t)
-	inv.Authority, inv.Kind, inv.ExpectActuator = AuthorityV4Proposed(), "fault", "F-SERVICE-LATENCY"
+	inv.Authority, inv.Kind, inv.ExpectActuator = measured(AuthorityV4Proposed()), "fault", "F-SERVICE-LATENCY"
 	inv.Expect.Scenario = "E2"
 	o, err := Plan(inv)
 	if err != nil {
@@ -175,7 +178,7 @@ func TestPlanV4BindsTheScenario(t *testing.T) {
 		}
 	}
 	// The v3 argv is unchanged (no scenario flag).
-	inv.Authority, inv.Expect.Scenario = AuthorityV3Proposed(), "E2"
+	inv.Authority, inv.Expect.Scenario = measured(AuthorityV3Proposed()), "E2"
 	o, _ = Plan(inv)
 	if _, ok := argAfter(o.DQArgv, "--expect-scenario"); ok {
 		t.Fatalf("v3 argv gained a scenario: %v", o.DQArgv)

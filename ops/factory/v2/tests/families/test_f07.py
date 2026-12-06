@@ -223,7 +223,7 @@ class TestAdapter(unittest.TestCase):
         self.assertFalse(any(hasattr(AD, x) for x in ('catalogue', 'restart_workload', 'catalogue_problems', 'verify_authorization_extra')))
         self.assertTrue(AD.target_identity)
         self.assertFalse(hasattr(AD, 'holds'), 'Rule 4: no catalogue-v2 adoption hold')
-        self.assertEqual(AD.provider_opt_in, {'actuator': 'F-KAFKA-CONSUMER-SLOWDOWN', 'qualify_operator': 'p-operator'})
+        self.assertEqual(AD.provider_opt_in, {'actuator': 'F-KAFKA-CONSUMER-SLOWDOWN'})   # the actuator only: no named operator (Rule 4)
 
     def test_hook_signature_has_keyword_only_policy(self):
         for fn in (AD.requirements, AD.derivation):

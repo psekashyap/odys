@@ -64,6 +64,25 @@ func stage(t *testing.T, name string) (dq, el string) {
 	return filepath.Join(d, "dq.json"), filepath.Join(d, "eligibility.json")
 }
 
+// v4cTools is the C14 compound generation's tool directory.
+var v4cTools = "../../../../tools/data-quality/v4c"
+
+// measured is a with the repository's tool files of its generation measured
+// (our own tool source is measured, never pinned in source: Rule 6).
+func measured(a Authority) Authority {
+	dir, ok := map[string]string{"day8-session-v5-v1": v1Tools, "c7-agent-b-dq-v2-PROPOSED": v2Tools, "day9-dq-v3-PROPOSED": v3Tools,
+		"day9-dq-v4-PROPOSED": v4Tools, "day9-dq-v4c-PROPOSED": v4cTools}[a.Name]
+	if !ok {
+		panic("no tool directory for " + a.Name)
+	}
+	m, err := MeasureTools(a, dir)
+	if err != nil {
+		panic(err)
+	}
+
+	return m
+}
+
 func input(a Authority, tools string, dq, el string, x Expectation, internal string) Input {
 	return Input{Authority: a, ToolPaths: toolPaths(tools, a), DQOutputPath: dq, EligibilityOutputPath: el, Expect: x, InternalDisposition: internal}
 }
@@ -125,14 +144,14 @@ func want(t *testing.T, v Verdict, eligible bool, rule string, reasons ...string
 // Positive control: the sealed K-H0 record and its bound v1 report.
 func TestPositiveControlV1KH0Eligible(t *testing.T) {
 	dq, el := stage(t, "v1-K-H0")
-	v := Evaluate(input(AuthorityV1(), v1Tools, dq, el, expectKH0(), InternalTrainable))
+	v := Evaluate(input(measured(AuthorityV1()), v1Tools, dq, el, expectKH0(), InternalTrainable))
 	want(t, v, true, RuleNone)
 	if len(v.Reasons) != 0 || v.ExternalVerdict != ExternalEligible || v.DQSHA256 != "372acc11c8b6fda9b8885740d8cae35109c2cfd77d732e7ca773cea66def89de" ||
-		v.ToolSHA256s[string(ToolDQ)] != AuthorityV1().Tools[ToolDQ] || v.ToolSHA256s[string(ToolEligibility)] != AuthorityV1().Tools[ToolEligibility] {
+		v.ToolSHA256s[string(ToolDQ)] != measured(AuthorityV1()).Tools[ToolDQ] || v.ToolSHA256s[string(ToolEligibility)] != measured(AuthorityV1()).Tools[ToolEligibility] {
 		t.Fatalf("control verdict %+v", v)
 	}
 	// Deterministic: the same inputs give the same ledger digest.
-	if again := Evaluate(input(AuthorityV1(), v1Tools, dq, el, expectKH0(), InternalTrainable)); again.SHA256() != v.SHA256() {
+	if again := Evaluate(input(measured(AuthorityV1()), v1Tools, dq, el, expectKH0(), InternalTrainable)); again.SHA256() != v.SHA256() {
 		t.Fatal("verdict digest is not deterministic")
 	}
 }
@@ -154,7 +173,7 @@ func TestMissingOrUnreadableOutputIsX01NeverPass(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dq, el := stage(t, "v1-K-H0")
 			dq, el = f(dq, el)
-			v := Evaluate(input(AuthorityV1(), v1Tools, dq, el, expectKH0(), InternalTrainable))
+			v := Evaluate(input(measured(AuthorityV1()), v1Tools, dq, el, expectKH0(), InternalTrainable))
 			want(t, v, false, RuleX01)
 		})
 	}
@@ -162,7 +181,7 @@ func TestMissingOrUnreadableOutputIsX01NeverPass(t *testing.T) {
 
 func TestToolIdentityMismatchIsX02(t *testing.T) {
 	dq, el := stage(t, "v1-K-H0")
-	a := AuthorityV1()
+	a := measured(AuthorityV1())
 	// A tool whose bytes differ from the pin (e.g. the v2 validator under the v1 name).
 	d := t.TempDir()
 	for tool, p := range toolPaths(v1Tools, a) {
@@ -191,11 +210,11 @@ func TestToolIdentityMismatchIsX02(t *testing.T) {
 	in.ToolPaths[ToolDQ] = filepath.Join(d, "absent.py")
 	want(t, Evaluate(in), false, RuleX02, "TOOL_UNREADABLE")
 
-	bad := AuthorityV1()
+	bad := measured(AuthorityV1())
 	bad.Tools[ToolDQ] = ""
 	want(t, Evaluate(input(bad, v1Tools, dq, el, expectKH0(), InternalTrainable)), false, RuleX02, "AUTHORITY_INVALID")
 
-	// The report and the record must themselves name the pinned validator.
+	// The report and the record must themselves name the measured validator.
 	dq2, el2 := stage(t, "v1-K-H0")
 	mutateJSON(t, dq2, func(m map[string]any) { m["tool_sha256"] = strings.Repeat("a", 64) })
 	rebind(t, dq2, el2)
@@ -209,17 +228,17 @@ func TestToolIdentityMismatchIsX02(t *testing.T) {
 // dq_v2 is PROPOSED: its verdict is computed and reported, never Eligible.
 func TestProposedV2NeverEligibleAndGenerationsDoNotMix(t *testing.T) {
 	dq, el := stage(t, "v2-K-H0")
-	v := Evaluate(input(AuthorityV2Proposed(), v2Tools, dq, el, expectKH0(), InternalTrainable))
+	v := Evaluate(input(measured(AuthorityV2Proposed()), v2Tools, dq, el, expectKH0(), InternalTrainable))
 	want(t, v, false, RuleX02, "AUTHORITY_NOT_ADOPTED")
 	if v.ExternalVerdict != ExternalEligible || len(v.Reasons) != 1 {
 		t.Fatalf("v2 comparison verdict %+v", v)
 	}
 	// v2 outputs judged under the v1 pins: another generation (X02).
-	want(t, Evaluate(input(AuthorityV1(), v1Tools, dq, el, expectKH0(), InternalTrainable)), false, RuleX02, "DQ_SCHEMA", "ELIGIBILITY_SCHEMA")
+	want(t, Evaluate(input(measured(AuthorityV1()), v1Tools, dq, el, expectKH0(), InternalTrainable)), false, RuleX02, "DQ_SCHEMA", "ELIGIBILITY_SCHEMA")
 }
 
 func TestUnboundOrForgedOutputsAreX01(t *testing.T) {
-	a := AuthorityV1()
+	a := measured(AuthorityV1())
 	// One byte of the DQ report changed, record not rebound.
 	dq, el := stage(t, "v1-K-H0")
 	b, _ := os.ReadFile(dq)
@@ -270,7 +289,7 @@ func TestUnboundOrForgedOutputsAreX01(t *testing.T) {
 }
 
 func TestVerdictForAnotherSlotIsX01(t *testing.T) {
-	a := AuthorityV1()
+	a := measured(AuthorityV1())
 	for name, mut := range map[string]func(*Expectation){
 		"other world (S1 767aa913)": func(x *Expectation) { x.WorldBundleSHA256 = worldS1 },
 		"other episode":             func(x *Expectation) { x.EpisodeID = "d8c2-e9968cbcb5b0" },
@@ -296,7 +315,7 @@ func TestVerdictForAnotherSlotIsX01(t *testing.T) {
 }
 
 func TestInternalExternalDisagreementIsX03ExternalWins(t *testing.T) {
-	a := AuthorityV1()
+	a := measured(AuthorityV1())
 	// Real negative: external INELIGIBLE, internal TRAINABLE.
 	dq, el := stage(t, "v1-N2A")
 	x := expectS1H0("3a8483ad6367a2c4df54db363de86cfb21c035450444a2a0257e226688d2312e")
@@ -320,7 +339,7 @@ func TestInternalExternalDisagreementIsX03ExternalWins(t *testing.T) {
 
 func TestPrecedenceX02OverX01OverX03(t *testing.T) {
 	dq, el := stage(t, "v1-N2A")
-	bad := AuthorityV1()
+	bad := measured(AuthorityV1())
 	bad.Tools[ToolEligibility] = strings.Repeat("b", 64)
 	x := expectS1H0("3a8483ad6367a2c4df54db363de86cfb21c035450444a2a0257e226688d2312e")
 	x.WorldBundleSHA256 = worldK
@@ -334,13 +353,13 @@ func TestPrecedenceX02OverX01OverX03(t *testing.T) {
 // PROPOSED). This test pins that known behaviour so a change is visible.
 func TestR10DefectIsTheToolsVerdictNotHidden(t *testing.T) {
 	dq, el := stage(t, "v1-R10A")
-	v := Evaluate(input(AuthorityV1(), v1Tools, dq, el, expectS1H0("48be983b1b18d326081da8aebdcaa6e99dfdca9fe5e5f7742106036e4413d61e"), InternalTrainable))
+	v := Evaluate(input(measured(AuthorityV1()), v1Tools, dq, el, expectS1H0("48be983b1b18d326081da8aebdcaa6e99dfdca9fe5e5f7742106036e4413d61e"), InternalTrainable))
 	want(t, v, true, RuleNone)
 }
 
 func invocation(t *testing.T) Invocation {
 	d := t.TempDir()
-	return Invocation{Python: "/usr/bin/python3", ToolDir: "/tools", Authority: AuthorityV1(), Stage: "S1-H0",
+	return Invocation{Python: "/usr/bin/python3", ToolDir: "/tools", Authority: measured(AuthorityV1()), Stage: "S1-H0",
 		StageDir: filepath.Join(d, "stage"), Kind: "episode", SealFile: filepath.Join(d, "SEAL.sha256"),
 		Expect: expectKH0(), OutDir: filepath.Join(d, "out")}
 }
@@ -362,7 +381,7 @@ func TestPlanArgvMatchesTheEligibilityToolsOwnValidatorArgv(t *testing.T) {
 		t.Fatal("the cluster expectation must always be explicit (the tools default to the Day 8 cluster)")
 	}
 	if v, _ := argAfter(o.EligibilityArgv, "--dq-tool"); v != "/tools/stage_evidence_dq_v1.py" {
-		t.Fatal("eligibility must run the pinned validator")
+		t.Fatal("eligibility must run the measured validator")
 	}
 	inv.ExpectActuator = "F-ERROR-RATE"
 	o, _ = Plan(inv)

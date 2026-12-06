@@ -286,7 +286,7 @@ func Evaluate(in Input) Verdict {
 		c.add(RuleX02, "AUTHORITY_INVALID: %v", err)
 		authOK = false
 	} else if in.Authority.Status != StatusAuthoritative {
-		c.add(RuleX02, "AUTHORITY_NOT_ADOPTED: %s is %s (not resolved AUTHORITATIVE over its pinned tool files)", in.Authority.Name, in.Authority.Status)
+		c.add(RuleX02, "AUTHORITY_NOT_ADOPTED: %s is %s (not resolved AUTHORITATIVE over its measured tool files)", in.Authority.Name, in.Authority.Status)
 	}
 	for _, t := range []Tool{ToolDQ, ToolEligibility, ToolCorpusBuild} {
 		p, given := in.ToolPaths[t]
@@ -307,7 +307,7 @@ func Evaluate(in Input) Verdict {
 		got := sumHex(b)
 		v.ToolSHA256s[string(t)] = got
 		if authOK && got != in.Authority.Tools[t] {
-			c.add(RuleX02, "TOOL_SHA256_MISMATCH: %s %s != pinned %s", t, got, in.Authority.Tools[t])
+			c.add(RuleX02, "TOOL_SHA256_MISMATCH: %s %s != measured %s", t, got, in.Authority.Tools[t])
 		}
 	}
 
@@ -365,7 +365,7 @@ func Evaluate(in Input) Verdict {
 			c.add(RuleX02, "ELIGIBILITY_SCHEMA: %q is not %q", el.Schema, in.Authority.EligibilitySchema)
 		}
 		if dq.ToolSHA256 == nil || *dq.ToolSHA256 != in.Authority.Tools[ToolDQ] {
-			c.add(RuleX02, "DQ_REPORT_TOOL_SHA256: %v is not the pinned validator", deref(dq.ToolSHA256))
+			c.add(RuleX02, "DQ_REPORT_TOOL_SHA256: %v is not the measured validator", deref(dq.ToolSHA256))
 		}
 		if el.Validator == nil || el.Validator.SHA256 != in.Authority.Tools[ToolDQ] {
 			c.add(RuleX02, "ELIGIBILITY_VALIDATOR_SHA256: the record names another validator")

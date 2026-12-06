@@ -226,7 +226,7 @@ class TestRegistry(unittest.TestCase):
     def test_provider_queue_and_driver_data(self):
         self.assertIsNone(A.ADAPTERS['F05'].provider_opt_in)
         for c in ('F07', 'F08', 'F09'):
-            self.assertEqual(A.ADAPTERS[c].provider_opt_in, {'actuator': A.ADAPTERS[c].actuator, 'qualify_operator': 'p-operator'})
+            self.assertEqual(A.ADAPTERS[c].provider_opt_in, {'actuator': A.ADAPTERS[c].actuator})   # no named operator (Rule 4)
         self.assertEqual({c: (A.ADAPTERS[c].queue_admission or {}).get('rules') for c in RUNNABLE},
                          {'F05': None, 'F07': 'K0-K7', 'F08': 'R0-R5', 'F09': None})
         for key, (rel, pin) in A.GATE_A_DRIVERS.items():   # our own source: measured when staged, never pinned (Rule 6)
@@ -303,7 +303,7 @@ class TestPlans(FamEnv):
         p = self.fbuild('F09')['plan']
         self.assertEqual(p['blockers'], [])
         go = M('F09').gate_a_go(p, 'r')
-        self.assertEqual(go['provider_actuator'], 'F-MINIO-LATENCY')
+        self.assertNotIn('provider_actuator', go)   # runner.py reads the step and config sha256 only
         self.assertNotIn('provider_qualify_operator', go)   # no named operator (Rule 4)
         self.assertEqual(p['provider_opt_in'], {'actuator': 'F-MINIO-LATENCY'})
         rc = M('F09').episode_runner_config(p, 'l', 'r')
@@ -314,7 +314,7 @@ class TestPlans(FamEnv):
         self.assertEqual(M('F09').launch_config(p)['roots'][0], {'actuator': 'F-MINIO-LATENCY', 'kind': 'minio', 'service': 'svc-007', 'slot': 'd0',
                                                          'params': {'latency_ms': 300}})
         checks = {r['check'] for r in p['conformance']}
-        self.assertIn('provider opt-in (IMPLEMENTED_UNVERIFIED actuator)', checks)
+        self.assertNotIn('provider opt-in (IMPLEMENTED_UNVERIFIED actuator)', checks)   # no driver step checks it
         changed = {(c['file'], c['field']) for c in p['changed_fields']}
         self.assertIn(('config/RUNNER.json (episode; written at E2 start)', 'experiment_env.ARENA_D9_ALLOW_PROVIDER_UNVERIFIED'), changed)
         self.assertIn(('gate-a/config/OPERATOR-GO.json (written at Gate-A start)', 'step'), changed)
@@ -530,6 +530,7 @@ class TestPlans(FamEnv):
     def test_each_family_gets_a_private_core_and_no_source_pin(self):
         self.assertFalse(hasattr(A, 'REVIEWED_CORE_SHA'), 'Rule 6: no hash pin of our own source')
         mod = M('F07')
+        self.assertFalse(hasattr(mod, 'CHECK_TOOL_PINS'), 'Rule 6: the check tools are measured, never pinned')
         self.assertIsNot(mod, f)
         self.assertEqual((mod.ACTUATOR, mod.Q01_TOLERANCES_SHA, mod.SEED_GRANT), ('F-KAFKA-CONSUMER-SLOWDOWN', None, 'v2-fo-f07-1'))   # bound per plan
         self.assertEqual((f.ACTUATOR, f.Q01_TOLERANCES_SHA, f.SEED_GRANT), ('F-BAD-DEPLOY', 'ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b', 'v2-smoke-f06-1'))
@@ -546,11 +547,11 @@ class TestPlans(FamEnv):
         self.assertEqual(before, sorted(os.walk(self.v2)))
         t = out.getvalue()
         for want in ('F07 FAULT-ONLY CASE DRY RUN', 'guard floor: min_running_containers 21 (DERIVED', 'qual_driver_v6_kafka.py', '-target-slot q0', 'queue-admission RUN',
-                     'provider_actuator=F-KAFKA-CONSUMER-SLOWDOWN', 'remediation: none in the episode', 'target-identity CHECK',
+                     'provider actuator: F-KAFKA-CONSUMER-SLOWDOWN', 'remediation: none in the episode', 'target-identity CHECK',
                      'contract-compiled', '-contract-sha256', 'topic queue-009', 'credentials/F-KAFKA-CONSUMER-SLOWDOWN.json'):
             self.assertIn(want, t)
         self.assertIn('provider_qualify_operator\n      v1 "p-operator"\n      v2 "<absent>"', t)   # the V1 template's operator is dropped
-        for unwanted in ('BAD-DEPLOY-ALLOWANCE', 'provider_qualify_operator=', 'remediation_check', 'remediation-catalogue', 'mode true', 'adoption GO'):
+        for unwanted in ('BAD-DEPLOY-ALLOWANCE', 'provider_qualify_operator=', 'provider_actuator=', 'provider_opt_in=true', 'remediation_check', 'remediation-catalogue', 'mode true', 'adoption GO'):
             self.assertNotIn(unwanted, t)
 
 
@@ -717,7 +718,7 @@ class TestLive(FamEnv):
         self.assertEqual(len(pin), 64)
         self.assertNotIn(A.BINDINGS['C13']['q01']['path'], self.q01_argv)
         go = f.load(os.path.join(self.plan['episode']['gate_a_dir'], 'config', 'OPERATOR-GO.json'))
-        self.assertEqual(go['provider_actuator'], 'F-KAFKA-CONSUMER-SLOWDOWN')
+        self.assertNotIn('provider_actuator', go)
         self.assertNotIn('provider_qualify_operator', go)
         steps = [x['step'] for x in ev if x['event'] == 'STEP']
         self.assertEqual(steps[steps.index('q01') + 1], 'queue-admission')

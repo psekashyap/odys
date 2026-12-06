@@ -20,11 +20,12 @@ func dqTools(t *testing.T, generation string) string {
 	return p
 }
 
-// The run configuration that selects a generation over its pinned tool files
-// is the decision: v4 and the C14-COMPOUND v4c resolve AUTHORITATIVE from the
-// tool bytes alone, with no adoption record (Rule 4). Every other name, the
-// other generation's files and tampered files refuse.
-func TestResolveDQAuthorityFromThePinnedTools(t *testing.T) {
+// The run configuration that selects a generation is the decision: v4 and
+// the C14-COMPOUND v4c resolve AUTHORITATIVE with no adoption record (Rule 4)
+// and record the measured sha256 of the tool files they found (never a hash
+// kept in source: Rule 6). Every other name, the other generation's files
+// and a missing file refuse.
+func TestResolveDQAuthorityMeasuresTheTools(t *testing.T) {
 	v4, err := d9live.ResolveDQAuthority(d9live.DQAuthorityV4, dqTools(t, "v4"))
 	if err != nil || v4.Status != externaldq.StatusAuthoritative || v4.Name != d9live.DQAuthorityV4 || v4.CompoundBound {
 		t.Fatalf("v4 %+v %v", v4, err)
@@ -42,7 +43,7 @@ func TestResolveDQAuthorityFromThePinnedTools(t *testing.T) {
 			t.Errorf("%q over %s: %+v %v", c.name, c.dir, a, err)
 		}
 	}
-	// Tampered tools refuse (X02).
+	// Edited tools are measured and recorded as they are; a missing tool refuses (X02).
 	bad := t.TempDir()
 	for _, f := range []string{"stage_evidence_dq_v4c.py", "c4_training_eligibility_v4c.py", "c4_corpus_build_v4c.py"} {
 		b, err := os.ReadFile(filepath.Join(dqTools(t, "v4c"), f))
@@ -56,7 +57,15 @@ func TestResolveDQAuthorityFromThePinnedTools(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	edited, err := d9live.ResolveDQAuthority(d9live.DQAuthorityV4C, bad)
+	if err != nil || edited.Tools[externaldq.ToolCorpusBuild] == v4c.Tools[externaldq.ToolCorpusBuild] ||
+		edited.Tools[externaldq.ToolDQ] != v4c.Tools[externaldq.ToolDQ] {
+		t.Errorf("edited v4c tools are not measured: %+v %v", edited.Tools, err)
+	}
+	if err := os.Remove(filepath.Join(bad, "c4_corpus_build_v4c.py")); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := d9live.ResolveDQAuthority(d9live.DQAuthorityV4C, bad); !errors.Is(err, d9live.ErrDQAuthority) {
-		t.Errorf("tampered v4c tools: %v", err)
+		t.Errorf("a missing v4c tool: %v", err)
 	}
 }

@@ -309,6 +309,18 @@ func preregisteredPilot(t *testing.T, gateA, slot, inter, epoch int64) productio
 
 // newD9Harness: authorization HEALTHY + the given pilot families (sorted),
 // SKIP_RECORDED for the fault slots it does not admit.
+// measuredDQ is a with its tool files in dir measured (our own tool source is
+// measured, never pinned in source: Rule 6).
+func measuredDQ(t testing.TB, a externaldq.Authority, dir string) externaldq.Authority {
+	t.Helper()
+	m, err := externaldq.MeasureTools(a, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return m
+}
+
 func newD9Harness(t *testing.T, families []string) *d9Harness {
 	t.Helper()
 	// Pre-registered (SYNTHETIC) budget: worst case of HEALTHY + one fault
@@ -334,7 +346,7 @@ func newD9Harness(t *testing.T, families []string) *d9Harness {
 	tools, _ := filepath.Abs(filepath.Join("..", "..", "..", "..", "tools", "data-quality", "v1"))
 	d := &d9Harness{harness: h, pilot: pilot, guard: &fakeGuard{verdicts: map[string]guardbridge.Verdict{}}, store: &memStore{objects: map[string][]byte{}},
 		invoker: &templateInvoker{}}
-	d.d9 = &D9{Pilot: pilot, KubeContext: d9KubeContext, ExternalDQ: d.invoker, DQAuthority: externaldq.AuthorityV1(), Python: "/usr/bin/python3",
+	d.d9 = &D9{Pilot: pilot, KubeContext: d9KubeContext, ExternalDQ: d.invoker, DQAuthority: measuredDQ(t, externaldq.AuthorityV1(), tools), Python: "/usr/bin/python3",
 		DQToolDir: tools, Guard: d.guard, Uploader: memWriter{d.store}, Reader: memReader{d.store}, UploadPrefix: "train-a1-synthetic",
 		EvaluatorPrivatePrefix: "evaluator-private-a1-synthetic"}
 

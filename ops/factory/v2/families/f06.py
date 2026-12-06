@@ -624,7 +624,7 @@ def _p(value, provenance, source, at, evidence_id=None, evidence_key=None, evide
 # ---------------------------------------------------------------- the adapter
 
 class F06Adapter(FamilyAdapter):
-    """F06 F-BAD-DEPLOY. Plans: the reviewed f06_smoke module itself (build_plan, executor, authorization), unchanged; the derived
+    """F06 F-BAD-DEPLOY. Plans: the reviewed f06_smoke module itself (build_plan, executor), unchanged; the derived
     guard floor is CHECKED (the reviewed builder copies the template's value into both RUNNER.json files; a plan whose value is not
     the world's derived floor is refused). requirements(): the generic I2 derivation of the module docstring. No hold."""
     code, family, actuator, binding = 'F06', 'BAD_DEPLOY', 'F-BAD-DEPLOY', 'C12'

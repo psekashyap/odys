@@ -14,16 +14,17 @@ Pipeline per recorded episode (tools/evidence_regression.episodes: both store la
   4 dataset admission       structural ADMITTED / REJECTED / INSUFFICIENT_EVIDENCE with reasons; failed episodes are recorded, never
                             dropped; training eligibility is separate and follows the existing rule (tools/qualify_readiness.assess:
                             FACTORY_NOT_QUALIFIED stays NOT_TRAINABLE)
-  5 QUALIFY verdict         QUALIFIED / REJECTED / INSUFFICIENT_EVIDENCE over explicit criteria. QUALIFIED needs an ADOPTED science
-                            policy AND a frozen QUALIFY contract for the scenario (qualify_readiness.FROZEN_QUALIFY_CONTRACTS); today the
-                            policy is PROPOSED and no contract is frozen, so QUALIFIED is unreachable (asserted)
+  5 QUALIFY verdict         QUALIFIED / REJECTED / INSUFFICIENT_EVIDENCE over explicit criteria. QUALIFIED needs every criterion's data
+                            and evidence AND a frozen QUALIFY contract for the scenario (qualify_readiness.FROZEN_QUALIFY_CONTRACTS); the
+                            science policy's status is recorded, never required (no approval chain); today no contract is frozen, so
+                            QUALIFIED is unreachable (asserted)
   6 world-group split       a port of arena/internal/factory/datasetsplit Build / CheckManifest (group key world_bundle_sha256, order
                             sha256(seed NUL world), largest episode deficit, every split non-empty) over structurally ADMITTED
                             episodes, with a calibration partition disjoint from train / validation / test
   7 snapshot                write-once directory snapshot-<sha12>/ (0444 files, 0555 dir): MANIFEST.json (schema, code revision, input
                             identities + seals, per-record admission, content_sha256), records/, admission/, SPLIT.json, AUDIT.tsv,
                             SHA256SUMS
-Nothing here writes into the store, talks to a cluster or adopts anything.
+Nothing here writes into the store or talks to a cluster.
 """
 import argparse
 import collections
@@ -51,7 +52,7 @@ ADMISSION_SCHEMA = common.schema('dataset-admission')
 SPLIT_SCHEMA = 'arena.day9.world-group-split.v1'     # the Go datasetsplit manifest schema (ported semantics)
 GROUP_KEY = 'world_bundle_sha256'
 # Split policy: d9_split_snapshot's 60/20/20 train / validation / test shares, with a calibration partition carved from the train
-# share (qualify_transfer: derivation / calibration worlds must be disjoint from held-out validation worlds). DEFAULT, UNADOPTED.
+# share (qualify_transfer: derivation / calibration worlds must be disjoint from held-out validation worlds). DEFAULT.
 DEFAULT_SPLITS = (('calibration', 200), ('train', 400), ('validation', 200), ('test', 200))
 SPLIT_SEED = 'odys.factory.v2.dataset-provider.split.v1'
 MAX_MEMBER = 256 << 20
@@ -424,14 +425,13 @@ def admit(r):
 def governance(policy):
     reg = qt.load_registry(qt.REGISTRY_PATH)
     return {'science_policy': {'policy_id': policy.get('policy_id'), 'status': policy.get('status'),
-                               'content_sha256': policy.get('content_sha256'),
-                               'adopted': policy.get('status') == 'ADOPTED' and bool((policy.get('adoption') or {}).get('decided_at'))},
+                               'content_sha256': policy.get('content_sha256')},
             'frozen_qualify_contracts': dict(qr.FROZEN_QUALIFY_CONTRACTS),
             'calibration_registry': {'calibrations': len(reg.get('calibrations') or []), 'path': os.path.relpath(qt.REGISTRY_PATH, REPO)},
             'transfer_revision': qt.REVISION_ID,
-            'unadopted_constants': {k: {'value': v, 'source': 'science_policy.DESIGN', 'status': policy.get('status')}
+            'design_constants': {k: {'value': v, 'source': 'science_policy.DESIGN', 'status': policy.get('status')}
                                     for k, v in sorted(sp.DESIGN.items())},
-            'unadopted_policy_numbers': {'alpha': policy.get('alpha'), 'power': policy.get('power'),
+            'policy_numbers': {'alpha': policy.get('alpha'), 'power': policy.get('power'),
                                          'status': policy.get('status'), 'source': 'science_policy.default_policy'}}
 
 
@@ -619,21 +619,21 @@ def qualify(r, gov, split, by_world, controls=None, control_records=None, contra
     c.append(_c('fault_application', fa[0], fa[1], ['state/run/journal', 'archive evaluator/outcome.json']))
     c.append(_c('observable_manifestation', F if exec_failed else I,
                 'FACTORY phase observation %s is descriptive only; QUALIFY manifestation = %s (needs a measured, powered effect test '
-                'under a frozen adopted contract); statistical_acceptance %s' % (
+                'under a frozen contract); statistical_acceptance %s' % (
                     lb['effect'], axes.get('fault_manifestation'), axes.get('statistical_acceptance')),
                 ['lifecycle episode_result.fault_manifestation', 'telemetry_quality._axes']))
     multi = len(r['labels']['actuators']) > 1
     lc_ = (f or {}).get('label_conditioned') or {}
     c.append(_c('causal_attribution', F if exec_failed else I,
-                ('compound episode: no adopted compound evaluator qualifies the combination (admission.py); ' if multi else '') +
-                'attribution needs the contract\'s collateral / namespace-stationarity checks (unadopted); descriptive '
+                ('compound episode: no compound evaluator qualifies the combination (admission.py); ' if multi else '') +
+                'attribution needs the contract\'s collateral / namespace-stationarity checks (no frozen contract); descriptive '
                 'distance-ordered impact recorded (label-conditioned): %s' % {k: (v_.get('fault') or {}).get('mean_latency_rel_healthy')
                                                                             for k, v_ in (lc_.get('by_distance') or {}).items()},
                 ['features.label_conditioned.by_distance']))
     if lb['recovery'] in ('NOT_RECOVERED', 'FAILED') or (lb['cleanup'] not in (None, 'CLEAN') and 'UNKNOWN' not in str(lb['cleanup'])):
         rc = (F, 'recovery %s, cleanup %s: measured non-recovery / failed cleanup' % (lb['recovery'], lb['cleanup']))
     else:
-        rc = (I, 'FACTORY recovery %s, cleanup %s; QUALIFY recovery needs the contract\'s recovery / post-recovery checks (unadopted); '
+        rc = (I, 'FACTORY recovery %s, cleanup %s; QUALIFY recovery needs the contract\'s recovery / post-recovery checks (no frozen contract); '
                  'recovered share of affected services %s' % (lb['recovery'], lb['cleanup'],
                                                                ((f or {}).get('recovery_structure') or {}).get('recovered_affected_share')))
     c.append(_c('recovery', rc[0], rc[1], ['lifecycle verdict.recovery', 'lifecycle cleanup', 'features.recovery_structure']))
@@ -648,7 +648,7 @@ def qualify(r, gov, split, by_world, controls=None, control_records=None, contra
     gc['guard'] = {k: graw.get(k) for k in ('status', 'shadow_status', 'shadow', 'coverage', 'evaluator_gate_enabled', 'notes')}
     c.append(gc)
     c.append(_c('statistical_uncertainty', I,
-                'no frozen adopted contract: no MDE / power is evaluated; healthy noise measured on %s windows (%s s) vs K_REP %s '
+                'no frozen contract: no MDE / power is evaluated; healthy noise measured on %s windows (%s s) vs K_REP %s '
                 '(PROPOSED)' % (n.get('windows'), n.get('seconds'), sp.DESIGN['K_REP']),
                 ['qualify_transfer.noise', 'science_policy.DESIGN']))
     part = (split.get('partition_of') or {}).get(idn['world_bundle_sha256']) if split.get('ok') else None
@@ -676,28 +676,25 @@ def qualify(r, gov, split, by_world, controls=None, control_records=None, contra
                                                                     (idn['generator_sha'] or '')[:12], len(same), ra),
                 ['run/state/run/world-artifacts', 'release_proof', 'store approved/LAB-RELEASE-*']))
     missing = []
-    if not gov['science_policy']['adopted']:
-        missing.append('science policy %s is %s (adoption V2-SC-1 r6 not recorded)' % (gov['science_policy']['policy_id'],
-                                                                                    gov['science_policy']['status']))
     if r['labels']['scenario'] not in gov['frozen_qualify_contracts']:
-        missing.append('no frozen, adopted QUALIFY contract for scenario %s' % r['labels']['scenario'])
+        missing.append('no frozen QUALIFY contract for scenario %s' % r['labels']['scenario'])
     if not gov['calibration_registry']['calibrations']:
         missing.append('calibration registry empty (D-STAT-4T)')
     if ra != 'INDEPENDENT_REBUILD':
         missing.append('release assurance %s, QUALIFY needs INDEPENDENT_REBUILD' % ra)
     if gc['status'] != P:
         missing.append('gate_a_departure guard not authoritative (%s; G1 E1 healthy controls, G3 review / enablement)' % gc['guard']['status'])
-    c.append(_c('governance', P if not missing else I, '; '.join(missing) or 'adopted', ['science_policy.py', 'qualify_readiness.py']))
+    c.append(_c('governance', P if not missing else I, '; '.join(missing) or 'met', ['science_policy.py', 'qualify_readiness.py']))
     fails = [x['id'] for x in c if x['status'] == F]
     ins = [x['id'] for x in c if x['status'] == I]
     if fails:
         verdict = 'REJECTED'
-    elif not ins and gov['science_policy']['adopted'] and r['labels']['scenario'] in gov['frozen_qualify_contracts']:
+    elif not ins and r['labels']['scenario'] in gov['frozen_qualify_contracts']:
         verdict = 'QUALIFIED'
     else:
         verdict = 'INSUFFICIENT_EVIDENCE'
-    # hard rule: no adopted science policy + frozen contract -> never QUALIFIED
-    assert verdict != 'QUALIFIED' or (gov['science_policy']['adopted'] and r['labels']['scenario'] in gov['frozen_qualify_contracts'])
+    # hard rule: no frozen contract for the scenario -> never QUALIFIED
+    assert verdict != 'QUALIFIED' or r['labels']['scenario'] in gov['frozen_qualify_contracts']
     return {'verdict': verdict, 'failed': fails, 'insufficient': ins, 'missing_requirements': missing, 'criteria': c}
 
 
@@ -749,7 +746,7 @@ def build_split(recs, splits=DEFAULT_SPLITS, seed=SPLIT_SEED):
          'episode_counts': ec, 'group_counts': gc, 'frozen_before_fit': True,
          'assignment': 'per-world seeded hash bucket (stable across snapshots; review 1 MAJOR-1)',
          'empty_splits': sorted(n for n, _ in splits if gc[n] == 0),
-         'policy_status': 'DEFAULT_UNADOPTED (d9_split_snapshot 60/20/20 shares; calibration carved from train)',
+         'policy_status': 'DEFAULT (d9_split_snapshot 60/20/20 shares; calibration carved from train)',
          'training_use': 'NONE: no episode is training-eligible (FACTORY_NOT_QUALIFIED); the split is the leakage-safe placement '
                          'that a future eligible set must respect'}
     m['leaks'] = check_split(m)
@@ -919,7 +916,7 @@ def run(store, out, splits=DEFAULT_SPLITS, contract_dir=None):
             if split.get('ok') and r['admission']['structural'] == 'ADMITTED' else None
         r['qualify'] = qualify(r, gov, split, by_world, controls, by_key, contract_dir)
         r['training_eligibility'], r['training_reasons'] = training_decision(r)
-    assert not any(r['qualify']['verdict'] == 'QUALIFIED' for r in records) or gov['science_policy']['adopted']
+    assert all(r['qualify']['verdict'] != 'QUALIFIED' or r['labels']['scenario'] in gov['frozen_qualify_contracts'] for r in records)
     path, sha = write_snapshot(out, records, split, gov, store)
     return records, split, path, sha
 

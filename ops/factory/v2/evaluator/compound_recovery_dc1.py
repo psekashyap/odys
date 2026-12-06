@@ -13,11 +13,11 @@ record (schema arena.factory.pre-injection-screen.v1, sha256 equal to the plan's
 projected below a ceiling <= 300 rps, screened with the staged gate's A / stress / ceiling; r1: internally consistent
 (metric internal_http_rps, B finite > 0, projected == B x A x K x stress, baseline window inside the episode and before the first
 injection), K equal to the D-2 pre-signed K when bound, and the manifest produced by exactly the source revision the plan ran
-(a full 40-hex revision) from an unmodified tree), cross-checked by rules/f02_lane.gate_evidence. That the executor implements
+(a full 40-hex revision) from an unmodified tree), cross-checked by rules/f02_gate_evidence.gate_evidence. That the executor implements
 the gate is shown by the manifest's own admitted gate record, never by a table of release revisions. Revision r1 supersedes r0 (CONTRACT_SHA256 1cfa5fd6...,
 never adopted) after independent review 1. Missing evidence is INCONCLUSIVE; an explicit contradiction is FAIL (the r2 conventions).
 
-Credit: a DC-1 v2 recovery CLAIM (credit()) is this evaluator's PASS; no adoption record is read. rules/f02_lane.gate_evidence
+Credit: a DC-1 v2 recovery CLAIM (credit()) is this evaluator's PASS; no adoption record is read. rules/f02_gate_evidence.gate_evidence
 is a downgrade-only cross-check (it can only turn PASS into INCONCLUSIVE).
 
 This is FACTORY diagnostic recovery crediting. It is not QUALIFY qualification and never sets training eligibility.
@@ -76,7 +76,7 @@ CONTRACT = {
              'retry_bound': 'K integer >= 1, record.retry_bound == K', 'verdict': 'SCREEN_ADMITTED, no unavailable_cause',
              'bounds': 'projected_rps < ceiling_rps <= %g' % GATE_CEILING_MAX,
              'screen': 'record (ceiling_rps, amplification, stress) == the staged gate file (executor_config.verify_gate_file)',
-             'cross_check': 'rules/f02_lane.gate_evidence(compound=True): any problem it reports keeps CR-GATE from PASS',
+             'cross_check': 'rules/f02_gate_evidence.gate_evidence(compound=True): any problem it reports keeps CR-GATE from PASS',
              # r1 (review 1 MINOR-3): the record is internally consistent and bound to the D-2 pre-sign
              'consistency': {'metric': GATE_METRIC, 'baseline_median_rps': 'finite and > 0',
                              'projection': 'projected_rps == B x A x K x stress (relative tolerance %g)' % PROJECTION_RTOL,
@@ -226,7 +226,7 @@ def _gate_problems(base, sealed, binding, entries):
         p.append((FAIL, 'the gate record projected %r rps against ceiling %r: not projected < ceiling <= %g' % (
             proj, ceil, GATE_CEILING_MAX)))
     p += _consistency_problems(r, k, man, b.get('presign_retry_bound'))
-    # the record screened with the STAGED gate (its ceiling, A and stress), as rules/f02_lane.gate_evidence (review r1 NIT-3)
+    # the record screened with the STAGED gate (its ceiling, A and stress), as rules/f02_gate_evidence.gate_evidence (review r1 NIT-3)
     if pin is not None:
         doc, gw = ec.verify_gate_file(gpath, pin)
         if gw:
@@ -238,11 +238,11 @@ def _gate_problems(base, sealed, binding, entries):
                 doc['stress'])))
     # downgrade-only cross-check: the control plane's own verified helper must agree
     if not p:
-        from ..rules import f02_lane
-        _, lw = f02_lane.gate_evidence(os.path.dirname(os.path.abspath(stage)), man.get('episode_id'), compound=True,
+        from ..rules import f02_gate_evidence
+        _, lw = f02_gate_evidence.gate_evidence(os.path.dirname(os.path.abspath(stage)), man.get('episode_id'), compound=True,
                                        gate_sha256=pin)
         if lw:
-            p.append((INCONCLUSIVE, 'rules/f02_lane.gate_evidence does not verify the gate: %s' % '; '.join(lw)))
+            p.append((INCONCLUSIVE, 'rules/f02_gate_evidence.gate_evidence does not verify the gate: %s' % '; '.join(lw)))
     return p, {'gate_sha256': g.get('sha256'), 'retry_bound': k, 'verdict': v, 'projected_rps': proj, 'ceiling_rps': ceil}
 
 
@@ -332,7 +332,7 @@ def binding_from_record(key, rec, plan_path=None):
             return {'scenario_identity': None}
         out = base.binding_from_record(key, rec, plan_path)
         out.update(gate_sha256=None, gate_path=None, release_revision=None, presign_retry_bound=None)
-        # the D-2 pre-sign the planner bound into the spec's F02 (cause) step (f02_lane.dc1_presign / planner.dc1_presign)
+        # the D-2 pre-sign the planner bound into the spec's F02 (cause) step (planner.dc1_presign)
         f02 = [st for st in (_r2._d(rec).get('steps') or []) if isinstance(st, dict) and st.get('family') == 'F02']
         if len(f02) == 1:
             out['presign_retry_bound'] = _r2._d(_r2._d(f02[0].get('target')).get('dc1_presign')).get('retry_bound')

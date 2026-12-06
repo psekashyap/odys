@@ -3,7 +3,7 @@
 requirements(world_profile, measurement=None, overrides=None, *, policy=None) is the interface. It returns an I2
 fault-requirements.v1 record (rev 1.2: measures[], safety_screens[], contract_bounds{}, dated mechanism parameters) built with
 the base i2_record / i2_refusal helpers, or a REFUSED record with the class and the numbers. No hold or adoption record gates
-an F04 authorization (Rule 4).
+an F04 run (Rule 4).
 
 Mechanism (Go source, read only):
   - actuator/f4_pglock.go: BEGIN; SELECT .. FOR UPDATE on the leading lock_rows rows of arena_events (row 1 is the contention row
@@ -984,11 +984,9 @@ class F04Adapter(FamilyAdapter):
     remediation = {'action': 'none', 'execute': False, 'reason': 'NOT_SUPPORTED'}
 
     # The fo_case V1-template path has nothing to bind for F04: no V1 slot template and no Q01 record. That is an executor gap,
-    # not an F04 refusal. The V2 path is requirements() -> A's derived contract -> B's executor config (lock_timeouts) ->
-    # authorization (the hold).
+    # not an F04 refusal. The V2 path is requirements() -> A's derived contract -> B's executor config (lock_timeouts).
     EXECUTOR_GAP = (NO_Q01 + '; F04 has no V1 slot template and no Q01 record to bind. Its V2 plan is requirements(world_profile, '
-                    'measurement, overrides, policy=) (I2) -> the derived contract (A) -> executor-config lock_timeouts (B) -> '
-                    'authorization')
+                    'measurement, overrides, policy=) (I2) -> the derived contract (A) -> executor-config lock_timeouts (B)')
 
     def module(self):
         raise core.Refused('%s (%s): EXECUTOR: %s' % (self.code, self.actuator, self.EXECUTOR_GAP))

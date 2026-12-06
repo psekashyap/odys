@@ -59,6 +59,18 @@ func lw2HealthyExpect() externaldq.Expectation {
 		StageSealSHA256: "d65379452ff27efc1a11dd3e8ef4ae4975a1989876a4497b01494251d0311160", Scenario: "E1"}
 }
 
+// lw2Measured is a with its tool files in dir measured (our own tool source
+// is measured, never pinned in source: Rule 6).
+func lw2Measured(t *testing.T, a externaldq.Authority, dir string) externaldq.Authority {
+	t.Helper()
+	m, err := externaldq.MeasureTools(a, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return m
+}
+
 func lw2Authoritative(a externaldq.Authority) externaldq.Authority {
 	a.Status = externaldq.StatusAuthoritative
 
@@ -90,7 +102,7 @@ func TestLiveAuthorityRefusals(t *testing.T) {
 }
 
 func TestLiveScenarioBinding(t *testing.T) {
-	v4 := externaldq.AuthorityV4Proposed()
+	v4 := lw2Measured(t, externaldq.AuthorityV4Proposed(), lw2V4Tools)
 	d := t.TempDir()
 	inv := externaldq.Invocation{Python: "/usr/bin/python3", ToolDir: "/tools", Authority: v4, Stage: "P000001", StageDir: filepath.Join(d, "stage"),
 		Kind: "healthy", SealFile: filepath.Join(d, "SEAL"), Expect: lw2HealthyExpect(), OutDir: filepath.Join(d, "out")}
@@ -117,8 +129,8 @@ func TestLiveScenarioBinding(t *testing.T) {
 	dq3, el3 := lw2Outputs(t, "v3-D9-S1-H0-healthy-E1")
 	x = lw2HealthyExpect()
 	x.Scenario = ""
-	v3 := externaldq.Evaluate(lw2Input(lw2Authoritative(externaldq.AuthorityV3Proposed()), lw2V3Tools, dq3, el3, x))
+	v3 := externaldq.Evaluate(lw2Input(lw2Authoritative(lw2Measured(t, externaldq.AuthorityV3Proposed(), lw2V3Tools)), lw2V3Tools, dq3, el3, x))
 	mix := externaldq.Evaluate(lw2Input(lw2Authoritative(v4), lw2V4Tools, dq3, el3, lw2HealthyExpect()))
-	mustPass(t, "LW2-07", "the LW-2 defect stays visible: the real v3 verdict on the Day 9 healthy stage is INELIGIBLE, and v3 outputs never pass under v4 pins (X02)",
+	mustPass(t, "LW2-07", "the LW-2 defect stays visible: the real v3 verdict on the Day 9 healthy stage is INELIGIBLE, and v3 outputs never pass under the measured v4 tools (X02)",
 		"v3="+v3.ExternalVerdict+" mix="+mix.RuleID, !v3.Eligible && v3.ExternalVerdict == externaldq.ExternalIneligible && !mix.Eligible && mix.RuleID == externaldq.RuleX02)
 }

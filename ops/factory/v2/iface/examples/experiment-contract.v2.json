@@ -182,14 +182,14 @@
    "sha256": "8888888888888888888888888888888888888888888888888888888888888888"
   }
  },
- "adoption": "requires independent review and the operator authority named by the V2 delegation; never automatic",
+ "adoption": "none: a DRAFT record (effective=false) binds nothing; only build_v2 + attach_executor freeze a contract, and no review or approval record is read (Rule 4)",
  "amplification": {},
  "at_rate": null,
  "binding": null,
  "capacity": {},
  "causes": [],
  "conditions": [],
- "content_sha256": "06b32054405c6180725842869b65e43d5f7d12bddb17aae0f1248ec2990bf570",
+ "content_sha256": "cf505146035b4d8a640db105a18c4c874fee89138a72dae686ac387dada2b0cf",
  "contract_id": "small-sparse-s4711.F04.c1",
  "effective": false,
  "envelope": {},
@@ -297,7 +297,7 @@
   ]
  },
  "schema": "odys.factory.v2.experiment-contract.v2",
- "scientific_sha256": "565022e867582ba1de605c000947d54918db37460073b38db4c6c8d54b42333f",
+ "scientific_sha256": "1919e54ea8cedc19523be6b5811e242b5c18782e78a6c085abf29593ec38003d",
  "scope": {
   "environment_sha256": null,
   "families": [

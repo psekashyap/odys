@@ -93,16 +93,12 @@ TOOLCHAIN = {
     'eligibility_v4': ('tools/data-quality/v4/c4_training_eligibility_v4.py', None),
     'corpus_v4': ('tools/data-quality/v4/c4_corpus_build_v4.py', None),
 }
-# The bound post-run checks (FO-1 r2 / V2-SC-1 conformance), copied into the smoke's toolchain and pinned in the plan.
+# The bound post-run checks (FO-1 r2 / V2-SC-1 conformance), copied into the smoke's toolchain; the plan records the sha256 of
+# the bytes it staged (our own source: measured, never pinned, Rule 6). The FRESHNESS-POLICY-V1 record is data: its hash stays.
 CHECK_TOOLS = {
     'freshness': 'ops/factory/admission/lr_scrape_freshness.py',
     'freshness_policy': 'ops/factory/records/FRESHNESS-POLICY-V1.json',
     'trace_check': 'ops/factory/preflight/lr_trace_check.py',
-}
-# contract re-review r2 M-r2-3: the reviewed bytes of the post-run checks (freshness/trace = installed V1 LR/tools bytes)
-CHECK_TOOL_PINS = {
-    'freshness': 'f83193fe5e15dc9967c8e04e01ae6750bf2f96e28f02d304cca5758218e076df',
-    'trace_check': '218f2d7a92e86ddc45bb435cd43de6243afc4281115d556a35aaf05019961554',
 }
 # V1 HOST_GATE_DEFAULTS (installed arena_factory.py): the V2 host gate is at least this, tighten-only
 HOST_GATE = {'mem_available_min_gib': 50, 'balloon_kb_max': 0, 'nodes_ready': 3, 'disk_free_min_gib': 50}
@@ -600,10 +596,7 @@ def build_plan(release_root=None, domain_path=None, now=None, template=TEMPLATE,
         src = os.path.join(REPO, rel_path)
         dst = os.path.join(tc_dir, os.path.basename(rel_path))
         copies[dst] = src
-        got = sha_file(src)
-        if name in CHECK_TOOL_PINS and got != CHECK_TOOL_PINS[name]:
-            raise Refused('check tool %s at %s is %s, not the reviewed %s' % (name, src, got, CHECK_TOOL_PINS[name]))
-        checks_toolchain[name] = {'path': dst, 'sha256': got, 'source': src}
+        checks_toolchain[name] = {'path': dst, 'sha256': sha_file(src), 'source': src}
     if checks_toolchain['freshness_policy']['sha256'] != FRESHNESS_POLICY_SHA:
         raise Refused('FRESHNESS-POLICY-V1 record is not %s' % FRESHNESS_POLICY_SHA)
     plan_tools = {t: binary_ref(os.path.join(tools_bin, t)) for t in PLAN_TOOLS}

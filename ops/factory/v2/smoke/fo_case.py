@@ -13,8 +13,8 @@ refuse with their authority / contract reason.
 
 Family-specific steps on top of the reviewed F06 step list: the queue-admission step after Q01 (F07 K0-K7, F08 R0-R5): F's
 contract-driven entry point (run_evaluator.py queue-admission, thresholds / windows from the frozen I4 contract; the V1
-lr_queue_effect_evidence.py never runs): MISSING / REFUSED / error HALT = V2 STOP written; FAIL is recorded and the case is FAILED; the provider opt-in in
-the Gate-A OPERATOR-GO (F07, F08, F09: the provider actuator, no named operator); no executor remediation in any family case (the
+lr_queue_effect_evidence.py never runs): MISSING / REFUSED / error HALT = V2 STOP written; FAIL is recorded and the case is FAILED; the provider
+actuator recorded in the plan (F07, F08, F09; nothing gates it); no executor remediation in any family case (the
 Python connector is the only executor; the episode recovers by restoration alone, as for F06); the sealed target-identity check
 of the families whose catalogued action would replace the target; the guard floor derived for the world (refused when different;
 F06 included). A dry run's preflight never execs into the kind nodes (docker).
@@ -243,8 +243,8 @@ def print_family(plan, out):
       % (fl['value'], fl['provenance'], fl['inputs']['service_count']['value'], fl['v1_template_value'], fl['evidence'],
          ' (F06: checked equal to the value the reviewed builder copies; a different value is refused)' if a.code == 'F06' else ' (applied to both RUNNER.json)'))
     po = plan.get('provider_opt_in')
-    w('  provider opt-in: %s\n' % (('IMPLEMENTED_UNVERIFIED %s; Gate-A OPERATOR-GO provider_actuator=%s; QUAL-DRIVER provider_opt_in=true '
-                                   '(no named operator)' % (po['actuator'], po['actuator'])) if po else 'none (not a provider actuator)'))
+    w('  provider actuator: %s\n' % (('%s (IMPLEMENTED_UNVERIFIED; recorded only, nothing gates it)' % po['actuator'])
+                                     if po else 'none (not a provider actuator)'))
     w('  remediation: none in the episode (%s=; the Python connector is the only executor; recovery by restoration alone)%s\n' % (
         core.REMEDIATION_ENV, '; target identity checked on the sealed stage' if a.target_identity else ''))
     qa = plan.get('queue_admission')

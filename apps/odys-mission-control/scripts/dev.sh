@@ -19,7 +19,8 @@
 # $ODYS_STATE/brain-approval.token), ODYS_LIVE_OBSERVATIONS=<dir> (a live
 # observer's output, Brain server only) and ODYS_LIVE_OPERATIONS=<dir> (governed
 # operation records, `odys govern operations`; Brain server only, LIVE_NOT_VERIFIED,
-# refused by the server in release mode) are passed to the servers,
+# refused by the server in release mode) and ODYS_C13_CATALOGUE_DIR=<dir> (the private sealed
+# C13 catalogue v0016 and its SHA256SUMS, evaluator server only; optional) are passed to the servers,
 # which verify every record themselves (README.md, "ODYS records").
 #
 # All state (binaries, bundles, session key, logs, pids) lives in $ODYS_STATE,
@@ -294,6 +295,11 @@ up() {
   for ix in ${ODYS_REPLAY_INDEX:-}; do odys+=(--replay-index "$ix"); done
   [[ -z "${ODYS_EVAL_RECORDS:-}" ]] || evalrec+=(--eval-records "$ODYS_EVAL_RECORDS")
   [[ -z "${ODYS_SCIENCE_RECORDS:-}" ]] || evalrec+=(--science-records "$ODYS_SCIENCE_RECORDS")
+  # the sealed C13 catalogue v0016 and its SHA256SUMS are private evaluator records, not in this repository: optional,
+  # from the directory ODYS_C13_CATALOGUE_DIR names (as the evaluator tests); without it the catalogue route is refused
+  local catalogue=()
+  [[ -z "${ODYS_C13_CATALOGUE_DIR:-}" ]] || catalogue+=(--catalogue "$ODYS_C13_CATALOGUE_DIR/CATALOGUE-v0016.json"
+    --catalogue-sums "$ODYS_C13_CATALOGUE_DIR/SHA256SUMS" --catalogue-repo-path c13-sealing/CATALOGUE-v0016.json)
   # odys-live-v1: a live observer's output (Brain server only; LIVE_NOT_VERIFIED, never LIVE)
   local live=()
   [[ -z "${ODYS_LIVE_OBSERVATIONS:-}" ]] || live+=(--live-observations "$ODYS_LIVE_OBSERVATIONS")
@@ -307,8 +313,7 @@ up() {
     --refusal-counts "$state/brain-REFUSALS.json" >"$state/brain.log" 2>&1 &
   echo $! >"$state/brain.pid"
   "$state/bin/odys-eval-server" serve --bundle "$bundle" --web-dir "$here/web/dist" --addr "$eval_addr" --key-file "$state/eval.key" --peer-origin "http://$brain_addr" "${synth[@]}" \
-    --catalogue "$repo/docs/day9/c13-sealing/CATALOGUE-v0016.json" --catalogue-sums "$repo/docs/day9/c13-sealing/SHA256SUMS" \
-    --catalogue-repo-path docs/day9/c13-sealing/CATALOGUE-v0016.json "${odys[@]}" "${evalrec[@]}" \
+    "${catalogue[@]}" "${odys[@]}" "${evalrec[@]}" \
     --refusal-counts "$state/eval-REFUSALS.json" >"$state/eval.log" 2>&1 &
   echo $! >"$state/eval.pid"
   # ODYS_START_WAIT_S: how long to wait for both servers (verifying large

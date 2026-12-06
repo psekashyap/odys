@@ -16,7 +16,7 @@ f06_smoke.py is the one executor module (no hash pin of our own source: the sha2
 through that module unchanged. Every other family runs through its own instance of the SAME reviewed bytes (family_core(): the
 file is read once, compiled and executed as a private module), in which only
   - the family constants are rebound (ACTUATOR, SCENARIO, FAMILY, AUTHORITY(_SHA), Q01_TOLERANCES(_SHA), SEED_GRANT, CLASSIFICATION,
-    PLAN_TOOLS, PLAN_SCHEMA, TOOLCHAIN, CHECK_TOOLS, CHECK_TOOL_PINS), and
+    PLAN_TOOLS, PLAN_SCHEMA, TOOLCHAIN, CHECK_TOOLS), and
   - the stage-step builders whose F06 specifics are literals are wrapped (the reviewed function runs; the wrapper changes only the
     family literal): gate_a_go, launch_config, episode_runner_config, q01_argv, steps, conformance, preflight_checks, print_steps,
     experiment_id, smoke_ids. live_gate and episode_result_problems are the reviewed ones (the result check expects no executor
@@ -34,7 +34,7 @@ A FamilyAdapter names
   - the targets.json + Gate-A QUAL-DRIVER / RUNNER builders from the sealed V1 slot (each template file verified against the slot's
     sealed SHA256SUMS, pinned here); every changed field is listed;
   - the guard running-container floor DERIVED for the plan's world (GUARD_FLOOR_RULE); a plan whose RUNNER.json differs is refused;
-  - the provider opt-in (Kafka, RabbitMQ, MinIO: IMPLEMENTED_UNVERIFIED); the queue-admission evidence step (F07 K0-K7, F08 R0-R5);
+  - the provider actuator (Kafka, RabbitMQ, MinIO: IMPLEMENTED_UNVERIFIED); the queue-admission evidence step (F07 K0-K7, F08 R0-R5);
   - the family's declared remediation (I2 only: no family case runs an executor remediation; the Python connector is the only
     executor and decides from its own catalogue, remediation.py), the target-identity check of the families whose catalogued
     action would replace the target, and the family's added conformance rows.
@@ -349,7 +349,7 @@ def _wrap_module(mod, ad):
     mod.PLAN_SCHEMA = PLAN_SCHEMA
     mod.TOOLCHAIN = {n: v for n, v in core.TOOLCHAIN.items() if n != 'driver_bad'}
     mod.TOOLCHAIN[ad.driver_key] = GATE_A_DRIVERS[ad.driver_key]
-    mod.CHECK_TOOLS, mod.CHECK_TOOL_PINS = dict(core.CHECK_TOOLS), dict(core.CHECK_TOOL_PINS)
+    mod.CHECK_TOOLS = dict(core.CHECK_TOOLS)
     # As for F06: no executor remediation (the Python connector is the only executor; the episode recovers by restoration alone).
     pre = 'V2-FO-%s' % ad.code
 
@@ -357,8 +357,6 @@ def _wrap_module(mod, ad):
         go = o['gate_a_go'](plan, rc_sha)
         go['step'] = go['step'].replace('V2-F06', pre)
         go['scope'] = go['scope'].replace('V2-F06', pre)
-        if ad.provider_opt_in:  # the provider actuator only: no named operator (Rule 4)
-            go['provider_actuator'] = ad.provider_opt_in['actuator']
         return go
 
     def launch_config(plan, *a, **kw):
@@ -579,7 +577,7 @@ class FamilyAdapter:
     authority = authority_sha256 = None
     driver_key = None
     target_kind = None
-    provider_opt_in = None      # {'actuator', ...} for an IMPLEMENTED_UNVERIFIED provider actuator (the plan and GO name the actuator only)
+    provider_opt_in = None      # {'actuator'} for an IMPLEMENTED_UNVERIFIED provider actuator (recorded in the plan and I2 only)
     remediation = None          # the declared remediation (I2 only): {action, execute, reason}; no family case runs it
     target_identity = False     # the sealed target-identity check (the catalogued action would replace the replicas-1 target)
     queue_admission = None      # {'rules': 'K0-K7' | 'R0-R5'}
@@ -626,7 +624,7 @@ class FamilyAdapter:
             return []
         why = []
         if self.provider_plan() != plan.get('provider_opt_in'):
-            why.append('%s provider opt-in %r is not the adapter\'s %r' % (self.code, plan.get('provider_opt_in'), self.provider_plan()))
+            why.append('%s provider actuator %r is not the adapter\'s %r' % (self.code, plan.get('provider_opt_in'), self.provider_plan()))
         if bool(self.queue_admission) != bool(plan.get('queue_admission')) or (self.queue_admission and plan['queue_admission'].get('rules') != self.queue_admission['rules']):
             why.append('%s queue admission %r is not the adapter\'s %r' % (self.code, plan.get('queue_admission'), self.queue_admission))
         for k in ('remediation_expectation', 'remediation_catalogue', 'remediation_catalogue_digest'):
@@ -635,7 +633,7 @@ class FamilyAdapter:
         return why
 
     def provider_plan(self):
-        """The plan's provider opt-in: the actuator only (no named operator, Rule 4)."""
+        """The plan's provider_opt_in: the actuator only (no named operator, Rule 4)."""
         return {'actuator': self.provider_opt_in['actuator']} if self.provider_opt_in else None
 
     def conformance_rows(self, plan):
@@ -643,13 +641,6 @@ class FamilyAdapter:
                  'command': 'fo_case plan / live gate: every RUNNER.json min_running_containers == service_count + 2 (refused otherwise)',
                  'record': 'plan.guard_floor', 'record_sha256': 'value %d DERIVED (V1 template %r)' % (plan['guard_floor']['value'], plan['guard_floor']['v1_template_value']),
                  'status': 'RUN'}]
-        po = plan.get('provider_opt_in')
-        if po:
-            rows.append({'check': 'provider opt-in (IMPLEMENTED_UNVERIFIED actuator)', 'binding': 'the Gate-A OPERATOR-GO provider_actuator '
-                         '(qual driver PROVIDER_OPT_IN step: the GO binds the actuator; no named operator)',
-                         'command': 'gate-a.go writes provider_actuator=%s' % po['actuator'],
-                         'record': os.path.join(plan['episode']['gate_a_dir'], 'config', 'OPERATOR-GO.json'),
-                         'record_sha256': '<produced>', 'status': 'RUN'})
         if self.target_identity:
             rows.append({'check': 'target identity across the effect window (no TARGET_REPLACED)', 'binding': 'release review 938618dea665 r1 B-1 '
                          'first-case acceptance', 'command': 'fo_case FoLiveRun.h_target_identity (adapters.target_identity_problems)',
@@ -736,10 +727,7 @@ class FamilyAdapter:
             src = os.path.join(mod.REPO, rel_path)
             dst = os.path.join(tc_dir, os.path.basename(rel_path))
             copies[dst] = src
-            got = mod.sha_file(src)
-            if name in mod.CHECK_TOOL_PINS and got != mod.CHECK_TOOL_PINS[name]:
-                raise core.Refused('check tool %s at %s is %s, not the reviewed %s' % (name, src, got, mod.CHECK_TOOL_PINS[name]))
-            checks_toolchain[name] = {'path': dst, 'sha256': got, 'source': src}
+            checks_toolchain[name] = {'path': dst, 'sha256': mod.sha_file(src), 'source': src}
         if checks_toolchain['freshness_policy']['sha256'] != mod.FRESHNESS_POLICY_SHA:
             raise core.Refused('FRESHNESS-POLICY-V1 record is not %s' % mod.FRESHNESS_POLICY_SHA)
         return toolchain, checks_toolchain, copies
@@ -764,8 +752,6 @@ class FamilyAdapter:
             why.append('the judge authority %s is not the pinned %s (template gatea_authority_sha256 %s)' % (self.authority, self.authority_sha256, tq.get('gatea_authority_sha256')))
         if bool(tq.get('provider_opt_in')) != bool(self.provider_opt_in) or tq.get('target_kind') != self.target_kind:
             why.append('the template provider opt-in %r / kind %r is not the adapter\'s %r / %r' % (tq.get('provider_opt_in'), tq.get('target_kind'), bool(self.provider_opt_in), self.target_kind))
-        if self.provider_opt_in and tgo.get('provider_actuator') != self.actuator:
-            why.append('the template Gate-A OPERATOR-GO provider actuator %r is not %s' % (tgo.get('provider_actuator'), self.actuator))
         if tuple(tep.get('runtime_containers') or ()) != RUNTIME_CONTAINERS or tuple(tgr.get('runtime_containers') or ()) != RUNTIME_CONTAINERS:
             why.append('the template runtime_containers are not %s (the guard floor rule counts exactly these)' % (RUNTIME_CONTAINERS,))
         if why:
@@ -1004,7 +990,7 @@ class FamilyAdapter:
     def i2_identity(self):
         """The adapter-declared I2 (fault-requirements.v1) fields of this family: family / name / actuator (families.FAMILIES),
         remediation (class from the legacy table; action / execute / reason the adapter's declaration; the connector catalogue entry), the provider
-        opt-in, queue quiescence (the queue-admission rules), holds (always empty: Rule 4) and the authority reference."""
+        actuator, queue quiescence (the queue-admission rules), holds (always empty: Rule 4) and the authority reference."""
         from v2 import families as table
         fam = table.FAMILIES[self.code]
         rem = dict(self.remediation or {'action': 'none', 'execute': False, 'reason': 'NOT_SUPPORTED'})

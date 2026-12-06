@@ -1,6 +1,6 @@
 """F07 family adapter (families/f07.py, owned by family workstream C-F07): F-KAFKA-CONSUMER-SLOWDOWN.
 
-The class body's executor fields (template lr-d4-p24, authority, driver, provider opt-in, K0-K7 queue admission) are moved from
+The class body's executor fields (template lr-d4-p24, authority, driver, provider actuator, K0-K7 queue admission) are moved from
 smoke/adapters.py; the declared remediation is the connector catalogue-v2 observe-only restart (I2 only: no family case runs
 an executor remediation). No hold, lift or adoption record gates F07 (Rule 4). This module implements the I2 hook
 requirements(world_profile, measurement=None, overrides=None, *, policy=None) and its derivation. Pure and deterministic: no
@@ -81,7 +81,7 @@ Checks (I2 rev 1.2 measures[]; alpha / power from the policy; the acceptance com
              missing / damaged / foreign / inconsistent measurement or an unknown concurrency (TELEMETRY); healthy utilisation >= 1 or
              a backlog that cannot drain within the profile recovery bound (CAPACITY); a backlog not observable with power within the
              class-S E2 window (STATISTICAL_POWER); no / an invalid policy or a missing entry (POLICY); baseline + fault + recovery longer than the
-             class-S window (SAFETY_CEILING). A hold never refuses (it is enforced at authorization).
+             class-S window (SAFETY_CEILING). There are no holds.
   INCONCLUSIVE (after the run): fewer than 2 depth samples in X, broker offsets missing (K1 MISSING), or any K0-K7 MISSING / ERROR:
              never admitted, never rejected.
 Provenance: every parameter is {value, provenance, source, at}; MEASURED ones carry the segment evidence_id and the segment end as
@@ -105,7 +105,7 @@ class F07Adapter(FamilyAdapter):
     authority = os.path.join(APPROVED, 'factory', 'FACTORY-PV1-PROD-S03-C13', 'authority', 'lr-d4-p24.KAFKA_CONSUMER_SLOWDOWN.LOW.json')
     authority_sha256 = 'bcda532642e150d35d9fb8f80e510d5dd77643be6f148cd18defa5f4a2d4485f'
     driver_key, target_kind, seed_grant, needs_topic = 'driver_kafka', 'kafka', 'v2-fo-f07-1', True
-    provider_opt_in = {'actuator': 'F-KAFKA-CONSUMER-SLOWDOWN', 'qualify_operator': 'p-operator'}
+    provider_opt_in = {'actuator': 'F-KAFKA-CONSUMER-SLOWDOWN'}
     remediation = {'action': 'restart_workload', 'execute': False, 'reason': OBSERVE_ONLY_REASON}  # connector catalogue v2: observe-only
     target_identity = True      # the catalogued restart_workload would replace the replicas-1 target: sealed identity check
     queue_admission = {'rules': 'K0-K7'}

@@ -1,27 +1,7 @@
 {
   "schema": "odys.realfixtures.v1",
-  "note": "Genuine committed Day 9 / Day 8-lineage records used as contract fixtures. They are referenced in place (repository-relative path + sha256) and never copied into apps/. Each is also pinned by the sealing record named in sealed_by.",
+  "note": "Genuine committed Day 9 / Day 8-lineage records used as contract fixtures. They are referenced in place (repository-relative path + sha256) and never copied into apps/. Each is also pinned by the sealing record named in sealed_by, when that record is in this repository (self-pinned otherwise).",
   "fixtures": [
-    {
-      "id": "catalogue-v0016",
-      "path": "docs/day9/c13-sealing/CATALOGUE-v0016.json",
-      "sha256": "96a13f60712154486ffdae16a8da6b3c2e60d006617e9ddccf812a14f4de1fe8",
-      "schema": "day9.factory.catalogue.v1",
-      "sealed_by": "docs/day9/c13-sealing/SHA256SUMS",
-      "class": "EVAL",
-      "provenance": "Factory catalogue v0016 built 2026-10-25T09:57:28Z, committed with the C13 sealing records.",
-      "seal_format": "sha256sums"
-    },
-    {
-      "id": "selection-factory-c13-v1",
-      "path": "docs/day9/c13-sealing/FACTORY-C13-V1-SELECTION.json",
-      "sha256": "5ac4abeba0e2eabddc574e26f7e4bb6f02664a2b7a5f083277571092ddada6cd",
-      "schema": "day9.factory.selection-disclosure.v1",
-      "sealed_by": "docs/day9/c13-sealing/SHA256SUMS",
-      "class": "EVAL",
-      "provenance": "FACTORY-C13-V1 selection-bias disclosure record.",
-      "seal_format": "sha256sums"
-    },
     {
       "id": "dq-v4-healthy-e1",
       "path": "arena/internal/factory/externaldq/testdata/v4-D9-S1-H0-healthy-E1/dq.json",
@@ -47,90 +27,90 @@
       "path": "arena/internal/dataset/testdata/def033/sealed/BSD-H0-attempt-1--d8lv3-3d54cbe6b47d.json",
       "sha256": "45f2751fe97e6d648287a5d9bdc37037a467cb80eb9321431165aa6a5c298471",
       "schema": "arena.dataset.manifest.v1",
-      "sealed_by": "day8eng/def033/PROVENANCE.json",
-      "seal_format": "json-outputs",
+      "sealed_by": "",
+      "seal_format": "self-pinned",
       "class": "EVAL",
-      "provenance": "Day 8 DEF-033 sealed dataset manifest BSD-H0 (byte copy of run/dataset/<episode>.json), pinned in outputs_sha256."
+      "provenance": "Day 8 DEF-033 sealed dataset manifest BSD-H0 (byte copy of run/dataset/<episode>.json). Its sealing record (day8eng/def033/PROVENANCE.json) is private and not in this repository, so here it is NOT pinned by any sealing record."
     },
     {
       "id": "dataset-def033-bsd35-h0",
       "path": "arena/internal/dataset/testdata/def033/sealed/BSD35-H0-attempt-1--d8lv3-1d5283e7592d.json",
       "sha256": "b0e5c42039e280962bc12d0c8fff5f2b8e72fa584f3bbcf1e84de14c6aee51e8",
       "schema": "arena.dataset.manifest.v1",
-      "sealed_by": "day8eng/def033/PROVENANCE.json",
-      "seal_format": "json-outputs",
+      "sealed_by": "",
+      "seal_format": "self-pinned",
       "class": "EVAL",
-      "provenance": "Day 8 DEF-033 sealed dataset manifest BSD35-H0 (byte copy of run/dataset/<episode>.json), pinned in outputs_sha256."
+      "provenance": "Day 8 DEF-033 sealed dataset manifest BSD35-H0 (byte copy of run/dataset/<episode>.json). Its sealing record (day8eng/def033/PROVENANCE.json) is private and not in this repository, so here it is NOT pinned by any sealing record."
     },
     {
       "id": "dataset-def033-e1",
       "path": "arena/internal/dataset/testdata/def033/sealed/E1-attempt-1--d8lv3-fc4d13a495d7.json",
       "sha256": "39f0c71cdc589f4bd2182e0c5c121bfe19a7e00ca08eba6daa3acb6d8a324d63",
       "schema": "arena.dataset.manifest.v1",
-      "sealed_by": "day8eng/def033/PROVENANCE.json",
-      "seal_format": "json-outputs",
+      "sealed_by": "",
+      "seal_format": "self-pinned",
       "class": "EVAL",
-      "provenance": "Day 8 DEF-033 sealed dataset manifest E1 (byte copy of run/dataset/<episode>.json), pinned in outputs_sha256."
+      "provenance": "Day 8 DEF-033 sealed dataset manifest E1 (byte copy of run/dataset/<episode>.json). Its sealing record (day8eng/def033/PROVENANCE.json) is private and not in this repository, so here it is NOT pinned by any sealing record."
     },
     {
       "id": "dataset-def033-e2",
       "path": "arena/internal/dataset/testdata/def033/sealed/E2-attempt-1--d8lv3-6acbea092a85.json",
       "sha256": "fe140e1dc46b391c2250eed6725f53bc242a3846e83fab01060ae6990c5584a4",
       "schema": "arena.dataset.manifest.v1",
-      "sealed_by": "day8eng/def033/PROVENANCE.json",
-      "seal_format": "json-outputs",
+      "sealed_by": "",
+      "seal_format": "self-pinned",
       "class": "EVAL",
-      "provenance": "Day 8 DEF-033 sealed dataset manifest E2 (byte copy of run/dataset/<episode>.json), pinned in outputs_sha256."
+      "provenance": "Day 8 DEF-033 sealed dataset manifest E2 (byte copy of run/dataset/<episode>.json). Its sealing record (day8eng/def033/PROVENANCE.json) is private and not in this repository, so here it is NOT pinned by any sealing record."
     },
     {
       "id": "dataset-def033-e4",
       "path": "arena/internal/dataset/testdata/def033/sealed/E4-attempt-1--d8lv3-5a7823da31f7.json",
       "sha256": "61c0e484ccb4d5262eb5cc1f3cd6ab4a3a853416dd186dc75121a011751f3e39",
       "schema": "arena.dataset.manifest.v1",
-      "sealed_by": "day8eng/def033/PROVENANCE.json",
-      "seal_format": "json-outputs",
+      "sealed_by": "",
+      "seal_format": "self-pinned",
       "class": "EVAL",
-      "provenance": "Day 8 DEF-033 sealed dataset manifest E4 (byte copy of run/dataset/<episode>.json), pinned in outputs_sha256."
+      "provenance": "Day 8 DEF-033 sealed dataset manifest E4 (byte copy of run/dataset/<episode>.json). Its sealing record (day8eng/def033/PROVENANCE.json) is private and not in this repository, so here it is NOT pinned by any sealing record."
     },
     {
       "id": "dataset-def033-e5",
       "path": "arena/internal/dataset/testdata/def033/sealed/E5-attempt-1--d8lv3-b9c9ecac97fb.json",
       "sha256": "7df9b485739b01228f65a01c5717e9697811b3a0f021353c7e3301978814ab91",
       "schema": "arena.dataset.manifest.v1",
-      "sealed_by": "day8eng/def033/PROVENANCE.json",
-      "seal_format": "json-outputs",
+      "sealed_by": "",
+      "seal_format": "self-pinned",
       "class": "EVAL",
-      "provenance": "Day 8 DEF-033 sealed dataset manifest E5 (byte copy of run/dataset/<episode>.json), pinned in outputs_sha256."
+      "provenance": "Day 8 DEF-033 sealed dataset manifest E5 (byte copy of run/dataset/<episode>.json). Its sealing record (day8eng/def033/PROVENANCE.json) is private and not in this repository, so here it is NOT pinned by any sealing record."
     },
     {
       "id": "dataset-def033-e6",
       "path": "arena/internal/dataset/testdata/def033/sealed/E6-attempt-1--d8lv3-1a556bd6e9b5.json",
       "sha256": "f2ddb7b52270444987f2a635120322c5422500d9d936caca747c55c6e2b42e30",
       "schema": "arena.dataset.manifest.v1",
-      "sealed_by": "day8eng/def033/PROVENANCE.json",
-      "seal_format": "json-outputs",
+      "sealed_by": "",
+      "seal_format": "self-pinned",
       "class": "EVAL",
-      "provenance": "Day 8 DEF-033 sealed dataset manifest E6 (byte copy of run/dataset/<episode>.json), pinned in outputs_sha256."
+      "provenance": "Day 8 DEF-033 sealed dataset manifest E6 (byte copy of run/dataset/<episode>.json). Its sealing record (day8eng/def033/PROVENANCE.json) is private and not in this repository, so here it is NOT pinned by any sealing record."
     },
     {
       "id": "dataset-def033-e7",
       "path": "arena/internal/dataset/testdata/def033/sealed/E7-attempt-1--d8lv3-2c81d955f1ca.json",
       "sha256": "64f535e8789a78cbd7bb563e4e6f5d4a1c84effdb1ef209cbc158ecbc616dd6d",
       "schema": "arena.dataset.manifest.v1",
-      "sealed_by": "day8eng/def033/PROVENANCE.json",
-      "seal_format": "json-outputs",
+      "sealed_by": "",
+      "seal_format": "self-pinned",
       "class": "EVAL",
-      "provenance": "Day 8 DEF-033 sealed dataset manifest E7 (byte copy of run/dataset/<episode>.json), pinned in outputs_sha256."
+      "provenance": "Day 8 DEF-033 sealed dataset manifest E7 (byte copy of run/dataset/<episode>.json). Its sealing record (day8eng/def033/PROVENANCE.json) is private and not in this repository, so here it is NOT pinned by any sealing record."
     },
     {
       "id": "dataset-def033-h0",
       "path": "arena/internal/dataset/testdata/def033/sealed/H0-attempt-1--d8lv3-77a8dc26b5a3.json",
       "sha256": "fa8a79daa38244df85161e4ae28f03534756855db1b65d31fe582b62d17402af",
       "schema": "arena.dataset.manifest.v1",
-      "sealed_by": "day8eng/def033/PROVENANCE.json",
-      "seal_format": "json-outputs",
+      "sealed_by": "",
+      "seal_format": "self-pinned",
       "class": "EVAL",
-      "provenance": "Day 8 DEF-033 sealed dataset manifest H0 (byte copy of run/dataset/<episode>.json), pinned in outputs_sha256."
+      "provenance": "Day 8 DEF-033 sealed dataset manifest H0 (byte copy of run/dataset/<episode>.json). Its sealing record (day8eng/def033/PROVENANCE.json) is private and not in this repository, so here it is NOT pinned by any sealing record."
     },
     {
       "id": "guard-bsd-h0-v2-trace-abort-abort",

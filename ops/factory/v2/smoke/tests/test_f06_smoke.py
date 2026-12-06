@@ -238,6 +238,14 @@ class TestPlan(Env):
         pinned = dict(f.TOOLCHAIN, runner=(f.TOOLCHAIN['runner'][0], '0' * 64))
         with mock.patch.object(f, 'TOOLCHAIN', pinned), self.assertRaisesRegex(f.Refused, 'not the pinned'):
             self.build()  # a pinned tool still refuses a mismatch
+        # the post-run check tools too: measured and recorded, never compared with a sha in source; the freshness POLICY
+        # record is data and keeps its hash
+        self.assertFalse(hasattr(f, 'CHECK_TOOL_PINS'))
+        ct = self.build()['plan']['checks_toolchain']
+        for name, rel in f.CHECK_TOOLS.items():
+            self.assertEqual(ct[name]['sha256'], f.sha_file(os.path.join(f.REPO, rel)), name)
+        with mock.patch.object(f, 'FRESHNESS_POLICY_SHA', '0' * 64), self.assertRaisesRegex(f.Refused, 'FRESHNESS-POLICY-V1'):
+            self.build()
 
     def test_candidate_domain_is_a_blocker_and_never_claims(self):
         b = self.build(domain_path=None)

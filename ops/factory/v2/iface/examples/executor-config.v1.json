@@ -1,11 +1,11 @@
 {
  "config_id": "small-sparse-s4711.F04.c1.executor",
- "content_sha256": "81a1136dfcf474035d41db92825f5a3f0dd0186f452936f44b63d3ded4009b74",
+ "content_sha256": "cb82de373df66534a4db64da30483cba550d642c599052e7810a2d03293a929c",
  "contract": {
   "contract_id": "small-sparse-s4711.F04.c1",
   "schema": "odys.factory.v2.experiment-contract.v2"
  },
- "contract_sha256": "e413e019d22ebb6e1bcfa441cbb3c37957fb242cb4d738c208123913520010e7",
+ "contract_sha256": "3f28b9f27367d7632163541d8f67c24555174ca7ce19b954e66281310f2da901",
  "experiment_options": {
   "drain_policy": {
    "derivation": {

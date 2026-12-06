@@ -88,8 +88,7 @@ before the measurement seal):
   INCONCLUSIVE (after the run; never FAIL) when the planned effect measure did not reject and any of: realized D < the measure's
   minimum effect duration; a judged-window scrape gap > planned g_max (g_ks); realized RJ calls < n_R; churn exposure > alpha_i.
 
-The PV-F01V-1 adoption (V2-APPROVAL-DECISION-1 :28) is a hold enforced at AUTHORIZATION (AUTHORIZATION_REQUIRED at the LIVE_GATE),
-never at planning. Live planning still refuses (LIVE_PATH_PENDING) until the A2-compiled contract path is integrated.
+Live planning still refuses (LIVE_PATH_PENDING) until the A2-compiled contract path is integrated.
 """
 import math
 import re
@@ -120,8 +119,7 @@ SOURCE_SERIES = {
 }
 LIVE_PATH_PENDING = ('LIVE_PATH_PENDING: F01 has no V1 template or Q01 binding to inherit (by design); a live plan needs the A2-compiled '
                      'Q01 v4 tolerances supporting the F01 metrics, the I4 experiment-contract.v2 and the I5 executor config. '
-                     'requirements(world_profile, measurement, overrides, policy=) is available; the PV-F01V-1 hold is enforced at '
-                     'authorization')
+                     'requirements(world_profile, measurement, overrides, policy=) is available')
 TARGET_SEG = ' services['   # I1 rev 1.2 per-service series segment.services{svc}
 GATE_A = ('crash_to_ready_s', 'kube_state_scrape_gaps_s', 'pod_churn_per_min', 'harness_check_latency_s')
 GATE_A_SERVICE = ('crash_to_ready_s', 'harness_check_latency_s')   # I1 1.4 / 1.5 gate_a.per_service keys F01 reads
@@ -775,7 +773,7 @@ class F01Adapter(FamilyAdapter):
             'INCONCLUSIVE (never FAIL) when %s did not reject and: realized D < D_lo %.3f s; a judged-window scrape gap > g_max %.1f s; '
             'F01-M-SERVING calls in RJ < n_R; or churn exposure at the realized D > alpha_i' % (MEASURE_ID[eff], sel['d']['lo'], ctx['g_max']),
             'PV-F01V-1 is evaluated world-derived (F01-M-READINESS-GAP visibility_d_min_s from the measured kube-state cadence and the '
-            'policy power); its V1 theta / shift / void values are v1_reference only; its V2 adoption is an AUTHORIZATION hold',
+            'policy power); its V1 theta / shift / void values are v1_reference only',
             'E-LATENCY descriptive only (no mechanism-implied minimum latency effect)',
             'derivation(world_profile, measurement, overrides, policy=) carries the full derivation (every channel, power and window)'] + m['gate_a_notes']
         rec = dict(target_eligibility={'rule': te['rule'], 'excluded': excluded,
