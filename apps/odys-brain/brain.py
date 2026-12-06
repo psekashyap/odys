@@ -9,10 +9,12 @@
         --episode-ref <id> [--scores <dir>] [--mode OBSERVE|SHADOW] [--data-state REPLAY|LIVE|SYNTHETIC] --out <dir>
   python3 -I -B apps/odys-brain/brain.py authority-pin --work-root <dir> --out <campaign dir>/MODEL-AUTHORITY.campaign.json
 
-decide, replay and investigate take [--authority <MODEL-AUTHORITY json>]: the campaign's earned model authority, read once
-per process (default: the committed apps/odys-models/MODEL-AUTHORITY.json). authority-pin fixes a campaign's authority at
-its start: it copies <work root>/MODEL-AUTHORITY.json (written only by the evaluator), else the committed default, once and
-read-only; every decision of the campaign then passes that pinned copy as --authority (odys_brain/authority.py).
+decide, replay and investigate take [--authority <MODEL-AUTHORITY json> | --authority-shadow]: the campaign's earned model
+authority, read once per process (default: the committed apps/odys-models/MODEL-AUTHORITY.json; --authority-shadow: every
+stream SHADOW). authority-pin fixes a campaign's authority at its start: it copies <work root>/MODEL-AUTHORITY.json, only
+while its sha256 is the last evaluator change entry's authority_after_sha256, else (no evaluator state at all) the committed
+default, once and read-only; every decision of the campaign then passes that pinned copy as --authority
+(odys_brain/authority.py). Governance accepts a MODEL_AUTHORITY action basis only for the campaign's pinned file.
 
 investigate: causal detection at every metric sample instant, then reassessments on the fixed schedule of
 odys_brain/sequence.py. Writes <out>/d000/, <out>/d001/, ... (trace.json, decision.json, run.json each) and finally
@@ -150,7 +152,10 @@ def cmd_decide(a):
 
 
 def load_authority(a):
-    """The authority of this process: --authority when given, else the committed default (each read once)."""
+    """The authority of this process: --authority-shadow (every stream SHADOW), --authority when given, else the committed
+    default (each read once)."""
+    if getattr(a, 'authority_shadow', False):
+        return authority_mod.shadow()
     return authority_mod.load(a.authority) if a.authority else authority_mod.default()
 
 
@@ -367,7 +372,10 @@ def main(argv=None):
     for p in (d, r, v):
         p.add_argument('--candidate-b1b2', action='store_true',
                        help='CANDIDATE rules B1/B2 (odys_brain.candidate; not frozen; default OFF = Brain 0.3.0)')
-        p.add_argument('--authority', help='the campaign\'s pinned MODEL-AUTHORITY json (default: the committed default)')
+        g = p.add_mutually_exclusive_group()
+        g.add_argument('--authority', help='the campaign\'s pinned MODEL-AUTHORITY json (default: the committed default)')
+        g.add_argument('--authority-shadow', action='store_true',
+                       help='every model stream SHADOW: the campaign\'s evaluator authority could not be pinned')
     pin = sub.add_parser('authority-pin')
     pin.add_argument('--work-root', required=True)
     pin.add_argument('--out', required=True)
