@@ -1728,7 +1728,8 @@ components:
       type: object
       additionalProperties: false
       description: odys.decision.v2 explanation.bundle as sealed by the Brain.
-      required: [evidence_window, top_signals, confidence, model_health, gates, deploy_risk, expected_effect, evaluation_window]
+      required: [evidence_window, top_signals, confidence, model_health, authority, action_basis, gates, deploy_risk, expected_effect,
+                 evaluation_window]
       properties:
         evidence_window:
           type: object
@@ -1740,12 +1741,38 @@ components:
         model_health:
           type: object
           additionalProperties: false
-          required: [status, healthy, abstaining, agreeing, reason]
+          required: [status, healthy, abstaining, counted, reason]
           properties:
             status: {type: string, enum: [NO_MODEL_EVIDENCE, ADVISORY, CORROBORATES, CONTRADICTS]}
             healthy: {type: integer, minimum: 0}
             abstaining: {type: integer, minimum: 0}
-            agreeing: {type: integer, minimum: 0}
+            counted: {type: integer, minimum: 0, description: 'healthy models at ADVISE or ACT_LOW that count toward confidence'}
+            reason: {type: string}
+        authority:
+          type: object
+          additionalProperties: false
+          description: The earned model authority the decision used, read once at campaign start (MODEL-AUTHORITY.json).
+          required: [file_sha256, streams]
+          properties:
+            file_sha256: {type: string}
+            streams:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [stream, model_version, level]
+                properties:
+                  stream: {type: string, enum: [M1, M3, M4]}
+                  model_version: {type: string}
+                  level: {type: string, enum: [SHADOW, ADVISE, ACT_LOW]}
+        action_basis:
+          type: object
+          additionalProperties: false
+          description: What the selected action rests on. A model never triggers a HIGH action.
+          required: [basis, stream_ids, reason]
+          properties:
+            basis: {type: string, enum: [RULE_EVIDENCE, MODEL_AUTHORITY, NONE]}
+            stream_ids: {type: array, items: {type: string}}
             reason: {type: string}
         gates: {type: array, items: {$ref: '#/components/schemas/ODYSExplanationGate'}}
         deploy_risk: {$ref: '#/components/schemas/ODYSExplanationDeployRisk'}
@@ -1793,7 +1820,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [source, score_sha256, verdict, counted, weight, reason]
+            required: [source, score_sha256, verdict, counted, weight, reason, level, model_version]
             properties:
               source: {type: string, enum: [EVIDENCE, M1, M3, M4]}
               score_sha256: {type: [string, 'null']}
@@ -1801,6 +1828,8 @@ components:
               counted: {type: boolean}
               weight: {type: number}
               reason: {type: string}
+              level: {type: [string, 'null'], enum: [SHADOW, ADVISE, ACT_LOW, null]}
+              model_version: {type: [string, 'null']}
     ODYSExplanationGate:
       type: object
       additionalProperties: false
