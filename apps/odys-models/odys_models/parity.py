@@ -1,7 +1,7 @@
 """Golden-vector parity: this runtime's scores vs the recorded Mac scores on the same inputs (evaluator-private).
 
-Inputs, read-only and outside the repository:
-  features: DAY9-ML-RICH-FEATURES.csv from the custody release asset (join keys + feature columns only)
+Inputs, read-only and outside the repository, under the model root (installed from the models release asset):
+  features: apps/odys-models/parity/inputs/DAY9-ML-RICH-FEATURES.csv (join keys + feature columns only)
   recorded: each candidate's validation-scores.npz, of which ONLY score, status, episode, window_index and service are
             read (np.load(allow_pickle=False); the label member is never accessed)
 The block is exactly the recorded rows, in recorded order (the N2 warm-up statistics depend on the block's row set).
@@ -15,7 +15,7 @@ import re
 
 from . import common, inventory, trust
 
-DEFAULT_CSV = os.path.expanduser('~/odys-research-assets/extracted/DAY9-ML-RICH-V1-v0077-20261107T1950Z/dataset/DAY9-ML-RICH-FEATURES.csv')
+DEFAULT_CSV = os.path.join(common.MODEL_ROOT, 'apps', 'odys-models', 'parity', 'inputs', 'DAY9-ML-RICH-FEATURES.csv')
 RECORDED_KEYS = ('score', 'status', 'episode', 'window_index', 'service')
 # fixed before the first run, never widened after a result: float64 numpy paths vs float32 XGBoost output
 TOLERANCE = {'M1': ('abs', 1e-9), 'M2': ('abs', 1e-9), 'M3': ('abs_or_rel', 1e-9), 'M4': ('abs', 1e-6)}
@@ -137,6 +137,7 @@ M5_PUBLISHED = ('SHA256SUMS', 'TRAINING-MANIFEST.json', 'M5-D01-FITTED-MODEL.jso
 M5_DIR = os.path.join(common.MODEL_ROOT, 'docs', 'odys-integration', 'm5-export')
 M5_WRAPPER = os.path.join(M5_DIR, 'm5_reference_export.py')
 M5_INVESTIGATION = os.path.join(M5_DIR, 'acceptance', 'M5-PARITY-INVESTIGATION.json')
+M5_REFERENCE_EXPORT = os.path.join(M5_DIR, 'M5-REFERENCE-EXPORT')     # the training-host export the models asset carries
 _M5_EXACT = re.compile(r'-?[0-9]+(?:/[0-9]+)?')
 
 
