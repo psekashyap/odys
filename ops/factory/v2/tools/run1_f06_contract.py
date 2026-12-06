@@ -53,11 +53,12 @@ ACCEPTANCE = {
             'sha256': 'ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b', 'contract': 'arena.d9.q01.v2',
             'family': 'F-BAD-DEPLOY: target_non2xx_ratio_delta >= 0.12 over [applied+15 s, cleared]; recovery delta <= 0.05',
             'command': 'release out-a/bin/quiescence-eval with -tolerances <this path> (pinned path + sha; any other file refused)'},
-    'dq_v4': {'tools': {'stage_evidence_dq_v4.py': '982973ef58ae813399bf53afba72e8d4787685dcdd3806856e5faa7812bdee4b',
-                        'c4_training_eligibility_v4.py': '9003b82c372aa707df9e5decdfa06e842bdee73ec7d09af4b775fb5d7be1d61e'}},
+    'dq_v4': {'tools': ['tools/data-quality/v4/stage_evidence_dq_v4.py', 'tools/data-quality/v4/c4_training_eligibility_v4.py'],
+              'identity': 'our own source: measured when run and recorded with the verdict, never pinned (Rule 6)'},
     'freshness': {'policy': 'FRESHNESS-POLICY-V1', 'sha256': '3bc1eeb3e2b9c77a2871b4d4397ef313f1f55c57bb51b0cce28f2b2da8e5b6dd',
-                  'tool_sha256': 'f83193fe5e15dc9967c8e04e01ae6750bf2f96e28f02d304cca5758218e076df', 'checks': 'C-1 on both stages (C-2 is vacuous on the V2 layout and covered by C-1)'},
-    'trace': {'binding': 'GO-1B B-1', 'tool_sha256': '218f2d7a92e86ddc45bb435cd43de6243afc4281115d556a35aaf05019961554'},
+                  'tool': 'the plan checks_toolchain freshness entry (measured when staged; never pinned, Rule 6)',
+                  'checks': 'C-1 on both stages (C-2 is vacuous on the V2 layout and covered by C-1)'},
+    'trace': {'binding': 'GO-1B B-1', 'tool': 'the plan checks_toolchain trace_check entry (measured when staged; never pinned, Rule 6)'},
     'dispositions': {
         'source': 'FO-1 r2 section 1.3 + V2-SC-1 r3 sections 2/3 (cited, not new rules)',
         'INADMISSIBLE': 'refused before any injection (admission, preflight, plan blocker); no seed consumed; does not count as a live run',
@@ -108,16 +109,13 @@ def parse_plan(path):
 
 
 def _plan_pins(p):
-    """The plan's own pins that must equal the cited Class B records (contract review B-1 follow-up)."""
+    """The plan's data-record pins that must equal the cited Class B records (contract review B-1 follow-up). The check tools'
+    sha256 in the plan is recorded as measured, never compared with a sha in source (Rule 6)."""
     ct = p.get('checks_toolchain') or {}
     why = []
     q = (p.get('q01') or {}).get('sha256') or (p.get('q01_record') or {}).get('sha256')
     if q is not None and q != ACCEPTANCE['q01']['sha256']:
         why.append('plan Q01 %s != cited %s' % (q, ACCEPTANCE['q01']['sha256']))
-    for k, want in (('freshness', ACCEPTANCE['freshness']['tool_sha256']), ('trace_check', ACCEPTANCE['trace']['tool_sha256'])):
-        got = (ct.get(k) or {}).get('sha256')
-        if got != want:
-            why.append('plan %s %s != cited %s' % (k, got, want))
     if 'remediation_check' in ct or p.get('remediation_catalogue_digest') or p.get('remediation'):
         why.append('plan carries an executor remediation check or catalogue: F06 runs no executor remediation')
     if why:
@@ -311,8 +309,9 @@ def main(argv=None):
                  b['source'], b['plan_sha256'], b['case'], b['seed'], b['target'], b['release_rev'][:12], b['v2_target_sha256'][:12],
                  wf['v2_target_sha256_matched']),
              '- content_sha256 `%s`; scientific_sha256 `%s`' % (final['content_sha256'], final['scientific_sha256']),
-             '- Class B acceptance cited unchanged: Q01 v2 `ddf3e512`, DQ v4 tools `982973ef`/`9003b82c`, FRESHNESS-POLICY-V1 `3bc1eeb3`, trace check '
-             '`218f2d7a`, FO-1 r2 `d0ec42f0` (no R-REM-1: no executor remediation); dispositions cited in acceptance.dispositions',
+             '- Class B acceptance cited unchanged: Q01 v2 `ddf3e512`, FRESHNESS-POLICY-V1 `3bc1eeb3`, FO-1 r2 `d0ec42f0`; the DQ v4, freshness '
+             'and trace check tools are measured and recorded, never pinned (Rule 6) (no R-REM-1: no executor remediation); dispositions cited '
+             'in acceptance.dispositions',
              '- Q01-EFFECT pass probability at the plan rate: %.4f (min V1 effect), %.4f (median); %d target requests in %.1f s' % (
                  info['q01_effect_pass_probability']['at_min_v1_effect'], info['q01_effect_pass_probability']['at_median_v1_effect'], n_eff, wmin),
              '- significance variant (informational, not the acceptance): %s' % sig['verdict'],

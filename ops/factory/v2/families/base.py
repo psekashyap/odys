@@ -16,7 +16,7 @@ f06_smoke.py is the one executor module (no hash pin of our own source: the sha2
 through that module unchanged. Every other family runs through its own instance of the SAME reviewed bytes (family_core(): the
 file is read once, compiled and executed as a private module), in which only
   - the family constants are rebound (ACTUATOR, SCENARIO, FAMILY, AUTHORITY(_SHA), Q01_TOLERANCES(_SHA), SEED_GRANT, CLASSIFICATION,
-    PLAN_TOOLS, PLAN_SCHEMA, TOOLCHAIN, CHECK_TOOLS, CHECK_TOOL_PINS), and
+    PLAN_TOOLS, PLAN_SCHEMA, TOOLCHAIN, CHECK_TOOLS), and
   - the stage-step builders whose F06 specifics are literals are wrapped (the reviewed function runs; the wrapper changes only the
     family literal): gate_a_go, launch_config, episode_runner_config, q01_argv, steps, conformance, preflight_checks, print_steps,
     experiment_id, smoke_ids. live_gate and episode_result_problems are the reviewed ones (the result check expects no executor
@@ -349,7 +349,7 @@ def _wrap_module(mod, ad):
     mod.PLAN_SCHEMA = PLAN_SCHEMA
     mod.TOOLCHAIN = {n: v for n, v in core.TOOLCHAIN.items() if n != 'driver_bad'}
     mod.TOOLCHAIN[ad.driver_key] = GATE_A_DRIVERS[ad.driver_key]
-    mod.CHECK_TOOLS, mod.CHECK_TOOL_PINS = dict(core.CHECK_TOOLS), dict(core.CHECK_TOOL_PINS)
+    mod.CHECK_TOOLS = dict(core.CHECK_TOOLS)
     # As for F06: no executor remediation (the Python connector is the only executor; the episode recovers by restoration alone).
     pre = 'V2-FO-%s' % ad.code
 
@@ -727,10 +727,7 @@ class FamilyAdapter:
             src = os.path.join(mod.REPO, rel_path)
             dst = os.path.join(tc_dir, os.path.basename(rel_path))
             copies[dst] = src
-            got = mod.sha_file(src)
-            if name in mod.CHECK_TOOL_PINS and got != mod.CHECK_TOOL_PINS[name]:
-                raise core.Refused('check tool %s at %s is %s, not the reviewed %s' % (name, src, got, mod.CHECK_TOOL_PINS[name]))
-            checks_toolchain[name] = {'path': dst, 'sha256': got, 'source': src}
+            checks_toolchain[name] = {'path': dst, 'sha256': mod.sha_file(src), 'source': src}
         if checks_toolchain['freshness_policy']['sha256'] != mod.FRESHNESS_POLICY_SHA:
             raise core.Refused('FRESHNESS-POLICY-V1 record is not %s' % mod.FRESHNESS_POLICY_SHA)
         return toolchain, checks_toolchain, copies

@@ -290,6 +290,24 @@ class TestV1Reproducible(unittest.TestCase):
         self.assertEqual(build(inputs(), steps=STEPS[:1])['content_sha256'],
                          'c780979836193e2039e9ea1e07cfe0c46d8000172fed6af0a1f554afb8195f30')
 
+    def test_run1_pins_no_tool_source(self):
+        # Rule 6: the Run 1 tool cites the data records (Q01, FRESHNESS-POLICY-V1) by sha256, never the check / DQ tools' own
+        # source; the plan's measured check-tool sha256 is recorded, not compared.
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'tools'))
+        try:
+            import run1_f06_contract as r1
+        finally:
+            sys.path.pop(0)
+        acc = json.dumps(r1.ACCEPTANCE)
+        for tool_sha in ('f83193fe', '218f2d7a', '982973ef', '9003b82c', 'tool_sha256'):
+            self.assertNotIn(tool_sha, acc)
+        self.assertEqual(r1.ACCEPTANCE['q01']['sha256'], 'ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b')
+        self.assertEqual(r1.ACCEPTANCE['freshness']['sha256'], '3bc1eeb3e2b9c77a2871b4d4397ef313f1f55c57bb51b0cce28f2b2da8e5b6dd')
+        plan = {'checks_toolchain': {'freshness': {'sha256': '1' * 64}, 'trace_check': {'sha256': '2' * 64}}}
+        self.assertEqual(r1._plan_pins(plan), 'MATCH')
+        with self.assertRaises(SystemExit):
+            r1._plan_pins(dict(plan, q01={'sha256': '3' * 64}))
+
     def test_new_options_absent_change_nothing(self):
         st = [dict(s) for s in STEPS]
         self.assertEqual(build(inputs(), steps=st)['content_sha256'], build(inputs())['content_sha256'])
