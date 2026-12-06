@@ -195,7 +195,7 @@
   },
   {
    "id": "models-contract",
-   "title": "M1-M4 scoring contract in the pinned model runtime: features, catalogue, binding, parity gate, refusals; the hash-verified artifact install (odys setup --models PATH)",
+   "title": "M1-M4 scoring contract in the pinned model runtime: features, catalogue, binding, parity gate, refusals; the hash-verified artifact install (odys setup --models PATH) and the release-asset download, refused on any size or sha256 difference and while a manifest is unpublished (no network: a local server and a fake gh)",
    "timeout_s": 200,
    "python": "models-venv",
    "requires": [{"git_ref": "origin/odys/release-candidate-5s", "why": "two catalogue tests compare with the Go source of that branch and skip without it"}],
@@ -206,6 +206,7 @@
     {"unittest": "apps/odys-models/tests/test_odys_models_projector.py"},
     {"unittest": "apps/odys-models/tests/test_odys_models_rejections.py"},
     {"unittest": "apps/odys-models/tests/test_model_install.py"},
+    {"unittest": "apps/odys-models/tests/test_release_download.py"},
     {"unittest": "apps/odys-models/tests/test_model_windows.py"},
     {"unittest": "apps/odys-models/tests/test_formula_isolation.py"},
     {"unittest": "apps/odys-demo/test_odys_setup_models.py"}

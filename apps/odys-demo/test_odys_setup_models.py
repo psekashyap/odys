@@ -91,19 +91,54 @@ class Models(unittest.TestCase):
         self.assertFalse(os.path.exists(self.root))
         self.assertFalse(self.shadow()['ready'])
 
-    def test_the_flag_alone_prepares_the_runtime_and_a_path_also_installs(self):
+    def test_the_flag_alone_downloads_the_release_and_a_path_installs_a_local_copy(self):
         calls = []
         with mock.patch.object(odys_setup, 'prepare_web', return_value=True), \
                 mock.patch.object(odys_setup, 'prepare_go', return_value=True), \
                 mock.patch.object(odys_setup, 'prepare_models', side_effect=lambda log: calls.append('runtime') or True), \
+                mock.patch.object(odys_setup, 'download_release', side_effect=lambda log: calls.append('release') or True), \
                 mock.patch.object(odys_setup, 'install_model_artifacts', side_effect=lambda p, log: calls.append(p) or True), \
                 contextlib.redirect_stdout(io.StringIO()):
             odys_setup.main(['--models', '--json'])
-            self.assertEqual(calls, ['runtime'])
+            self.assertEqual(calls, ['runtime', 'release'])
             odys_setup.main(['--models', self.src, '--json'])
-            self.assertEqual(calls, ['runtime', 'runtime', self.src])
+            self.assertEqual(calls, ['runtime', 'release', 'runtime', self.src])
             odys_setup.main(['--json'])
-            self.assertEqual(len(calls), 3)
+            self.assertEqual(len(calls), 4)
+
+    def test_the_unpublished_release_is_refused_without_a_download(self):
+        release = odys_setup._release()
+        log = []
+        with mock.patch.object(release, 'fetch', side_effect=AssertionError('fetched')), \
+                mock.patch.object(install, 'MANIFEST', os.path.join(common.APP_DIR, 'model-artifacts.json')):   # the committed ones
+            self.assertFalse(odys_setup.download_release(log.append))
+        refused = [x for x in log if 'REFUSED' in x]
+        self.assertEqual(len(refused), 2, log)                     # the model bundle and the dataset
+        self.assertTrue(all("owner's packaging run" in x for x in refused), refused)
+        self.assertTrue(any('model bundle' in x for x in refused) and any('dataset' in x for x in refused), refused)
+        self.assertFalse(os.path.exists(self.root))
+
+    def test_a_local_copy_of_the_release_asset_is_verified_and_installed(self):
+        import tarfile
+        archive = os.path.join(self.d, 'odys-models-v1.0.0.tar.gz')
+        with tarfile.open(archive, 'w:gz') as t:
+            for rel in self.files:
+                t.add(os.path.join(self.src, rel), arcname=rel)
+        with open(archive, 'rb') as fh:
+            b = fh.read()
+        with open(self.manifest) as fh:
+            doc = json.load(fh)
+        doc['release'] = {'status': 'published', 'asset': os.path.basename(archive), 'sha256': hashlib.sha256(b).hexdigest(), 'size': len(b)}
+        with open(self.manifest, 'w') as fh:
+            json.dump(doc, fh)                                     # a test manifest over test files, never the committed one
+        log = []
+        self.assertTrue(odys_setup.install_model_artifacts(archive, log.append), log)
+        self.assertTrue(self.shadow()['ready'])
+        with open(archive, 'ab') as fh:
+            fh.write(b'x')
+        log = []
+        self.assertFalse(odys_setup.install_model_artifacts(archive, log.append))
+        self.assertTrue(any('REFUSED' in x and 'size' in x for x in log), log)
 
     def test_no_signature_tool_is_a_prerequisite(self):
         self.assertNotIn('ssh-keygen', [r['tool'] for r in odys_setup.prerequisites([])])

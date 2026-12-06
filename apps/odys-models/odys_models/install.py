@@ -35,6 +35,7 @@ else:
     from . import common
 
 SCHEMA = 'odys.models.artifact-manifest.v1'
+DATASET_SCHEMA = 'odys.dataset.artifact-manifest.v1'      # apps/odys-models/dataset-artifacts.json: the same shape
 MANIFEST = os.path.join(common.APP_DIR, 'model-artifacts.json')
 PROTECTED_PATHS = os.path.join(common.REPO, 'apps', 'odys-demo')     # protected_paths.py: where no ODYS tool writes
 INVENTORY_REL = 'research/manifests/SIX-STREAM-INVENTORY.json'
@@ -60,8 +61,8 @@ def load_manifest(path=None):
     except (OSError, ValueError) as e:
         raise Refused('the artifact manifest %s cannot be read (%s)' % (path, type(e).__name__)) from None
     files = m.get('files') if isinstance(m, dict) else None
-    if not isinstance(files, dict) or m.get('schema') != SCHEMA:
-        raise Refused('%s is not an %s manifest' % (path, SCHEMA))
+    if not isinstance(files, dict) or m.get('schema') not in (SCHEMA, DATASET_SCHEMA):
+        raise Refused('%s is not an %s or %s manifest' % (path, SCHEMA, DATASET_SCHEMA))
     for rel, sha in files.items():
         if not _safe_rel(rel) or not (isinstance(sha, str) and len(sha) == 64 and all(c in '0123456789abcdef' for c in sha)):
             raise Refused('manifest entry %r: not a relative path with a sha256' % (rel,))
@@ -217,12 +218,20 @@ def build_manifest(source):
 
 
 def write_manifest(source, out=None):
+    """Rewrite the file hashes; the release entry of an existing manifest (release.py: the asset and its hashes, which
+    the owner's packaging run fills) is kept as it is."""
     files = build_manifest(source)
+    try:
+        release = common.read_json(out or MANIFEST).get('release')
+    except (OSError, ValueError, AttributeError):
+        release = None
     doc = {'schema': SCHEMA,
            'statement': ('Content hashes of the model artifacts the model runtime reads, by repository path. Data hashes only: '
                          'no artifact is in the repository. `odys setup --models <path>` installs exactly these files into '
                          'the model root and refuses any that differ.'),
            'files': dict(sorted(files.items()))}
+    if isinstance(release, dict):
+        doc['release'] = release
     text = json.dumps(doc, indent=1, sort_keys=True) + '\n'
     with open(out or MANIFEST, 'w') as fh:
         fh.write(text)

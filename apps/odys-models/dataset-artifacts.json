@@ -1,0 +1,11 @@
+{
+ "files": {},
+ "release": {
+  "asset": "odys-dataset-v1.0.0.tar.gz",
+  "sha256": null,
+  "size": null,
+  "status": "unpublished"
+ },
+ "schema": "odys.dataset.artifact-manifest.v1",
+ "statement": "Content hashes of the dataset files, by path below the dataset root (~/.odys/dataset or $ODYS_DATASET_ROOT), and the release asset that carries them (docs/DATASET.md). Data hashes only: the dataset is not in the repository. Unpublished: no hash is committed until the owner's packaging run reports the real ones; until then `odys setup` refuses the dataset download."
+}
