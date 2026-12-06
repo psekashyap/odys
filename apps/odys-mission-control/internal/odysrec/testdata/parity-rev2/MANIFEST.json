@@ -1594,6 +1594,5 @@
    ]
   }
  ],
- "contracts_sha256": "ab4d88eb4cb71868f251c6ca183093c9602d9829d18531808b86bf9c586044fe",
  "note": "Python verdicts of contracts/odys_contracts.py over SYNTHETIC test records (gen_rev2.py)"
 }
