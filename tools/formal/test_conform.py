@@ -123,6 +123,19 @@ class LiveEngine(unittest.TestCase):
         self.assertEqual(rec['result'], 'VIOLATION')
         self.assertIn('NoApprovalReuse', rules(rec))
 
+    def test_a_reused_approval_is_flagged_without_an_approvals_root(self):
+        """Reuse needs only the journal: the same approval consumed twice is flagged even when no approvals root is given;
+        what needs the root (is it APPROVED, for this hash, unexpired) stays UNAVAILABLE."""
+        self.run_rollback(episode='ep2')
+        st = [e for e in self.started() if e['action'] == 'rollback'][0]
+        self.forge('REQUEST', decision_id='dec-0010', request_sha256='0' * 64, valid=True, decision_hash=st['decision_hash'],
+                   request={'target': {'namespace': 'arena-ep4'}})
+        self.forge('EXECUTION_STARTED', decision_id='dec-0010', op=st['op'], target=st['target'], action='rollback',
+                   episode='ep4', decision_hash=st['decision_hash'], approval_sha256=st['approval_sha256'], config_sha256=None)
+        rec = self.check(approvals=[])
+        self.assertEqual((rec['result'], rules(rec)), ('VIOLATION', ['NoApprovalReuse']))
+        self.assertIn('no approvals root', rec['reason'])
+
     def test_an_action_after_stop_is_flagged(self):
         self.run_restart()
         os.makedirs(os.path.dirname(self.stop), exist_ok=True)
@@ -182,6 +195,16 @@ class LiveEngine(unittest.TestCase):
         rec = self.check()
         self.assertEqual(rec['result'], 'UNAVAILABLE')
         self.assertIn('does not verify', rec['reason'])
+
+    def test_a_record_that_is_not_an_object_is_unavailable(self):
+        self.run_restart()
+        d = os.path.join(self.state, 'interventions', 'dec-0098')
+        os.makedirs(d)
+        with open(os.path.join(d, 'PRE-INTERVENTION.json'), 'w') as fh:
+            json.dump(['not', 'an', 'object'], fh)
+        rec = self.check()
+        self.assertEqual(rec['result'], 'UNAVAILABLE')
+        self.assertIn('does not have the shape', rec['reason'])
 
     def test_an_unknown_record_kind_is_unavailable(self):
         self.run_restart()
@@ -277,11 +300,85 @@ class Governance(unittest.TestCase):
         self.forge_verdict(model, dt=100000)
         self.assertEqual(rules(self.check()), ['ModelAloneNeverActs'])
 
-    def test_a_verdict_under_another_policy_is_unavailable(self):
+    def test_an_allowed_verdict_with_no_loadable_policy_is_unavailable(self):
         self.govern(tg.mk())
         src = conform.post_seal_sources(self.out, 'example-episode')
         rec = conform.check('example-episode', src['governance'], policy_path=tg.pol.DEFAULT_PATH + '.missing')
         self.assertEqual(rec['result'], 'UNAVAILABLE')
+        self.assertIn('needs the remediation policy', rec['reason'])
+
+    def test_a_verdict_under_another_policy_is_unavailable(self):
+        self.govern(tg.mk())
+        self.forge_verdict(lambda v: dict(v, decision_id='dec-0004', policy=dict(v['policy'], policy_sha256='f' * 64)), dt=100000)
+        rec = self.check()
+        self.assertEqual((rec['result'], rec['violations']), ('UNAVAILABLE', []))
+        self.assertIn('was made under policy ffffffffffffffff', rec['reason'])
+
+    def test_a_shadow_submission_that_executed_is_flagged(self):
+        self.govern(tg.mk())
+        v = [e for e in self.ledger() if e['kind'] == 'VERDICT'][0]
+        eng.AuditLog(os.path.join(self.state, 'GOVERNANCE-LEDGER.jsonl')).append(
+            'CONNECTOR', tg.T_DEC + 10, decision_id='dec-0001', verdict_ref={'seq': v['seq'], 'sha256': v['sha256']},
+            connector={'mode': 'SHADOW', 'executed': True})
+        rec = self.check()
+        self.assertEqual((rec['result'], rules(rec)), ('VIOLATION', ['NoExecutionOutsideLiveMode']))
+        self.assertEqual(rec['violations'][0]['action'], 'EngineStart')
+
+
+class SharedGovernance(Governance):
+    """A governance ledger shared by two episodes (the top-level run/_governance of a campaign's post-seal run): each
+    episode's record holds only its own steps; the shared state (buckets, cooldowns, used approvals) is replayed in full."""
+
+    def setUp(self):
+        super().setUp()
+        self.state = os.path.join(self.out, 'run', '_governance')
+
+    def other(self, did='dec-0002'):
+        d = tg.mk(did=did, incident='inc-2', target='deployment/svc-002')
+        d['incident']['episode_ref'] = 'other-episode'
+        return tg.oc.seal(d)
+
+    def forge_other(self, change, dt):
+        v = copy.deepcopy([e for e in self.ledger() if e['kind'] == 'VERDICT' and e['verdict']['result'] == 'ALLOWED'
+                           and e['verdict']['connector_request']['correlation']['experiment_id'] == 'other-episode'][-1])
+        eng.AuditLog(os.path.join(self.state, 'GOVERNANCE-LEDGER.jsonl')).append(
+            'VERDICT', v['ts'] + dt, decision_id='dec-0003', verdict=change(dict(v['verdict'], decision_id='dec-0003')))
+
+    def check_episode(self, episode):
+        src = conform.post_seal_sources(self.out, episode)
+        self.assertEqual(src['governance'], [self.state])
+        self.assertIn(self.state, src['shared'])
+        return conform.check(episode, src['governance'], src['connectors'], src['approvals'], policy_path=self.policy,
+                             shared=src['shared'])
+
+    def check(self):
+        return self.check_episode('example-episode')
+
+    def test_only_the_violating_episode_is_flagged(self):
+        r = self.govern(tg.mk(), self.other(), clock_step=200)      # past the global cooldown, within the decision TTL
+        self.assertEqual([x['verdict']['result'] for x in r], ['ALLOWED', 'ALLOWED'])
+
+        def model(v):
+            for x in v['rules']:
+                if x['rule'] == 'ACTION_BASIS':
+                    x['values'] = dict(x['values'], basis='MODEL_AUTHORITY')
+            return v
+        self.forge_other(model, dt=1000)
+        mine = self.check_episode('example-episode')
+        self.assertEqual((mine['result'], mine['violations']), ('PASS', []), mine)
+        theirs = self.check_episode('other-episode')
+        self.assertEqual((theirs['result'], rules(theirs)), ('VIOLATION', ['ModelAloneNeverActs']))
+        with open(os.path.join(self.state, 'connector', 'shadow', 'state', 'AUDIT.jsonl')) as fh:
+            journal = len(fh.readlines())
+        self.assertEqual(mine['steps_checked'] + theirs['steps_checked'], len(self.ledger()) + journal, 'every step has one owner')
+
+    def test_the_shared_cooldown_still_counts_the_other_episodes_actions(self):
+        self.govern(self.other(), tg.mk(), clock_step=200)
+        # the other episode scales another workload 1 s after this episode's restart: inside the global cooldown, which only
+        # this episode's step (replayed, never flagged here) can show
+        self.forge_other(lambda v: dict(v, action=dict(v['action'], kind='scale', target='deployment/svc-003')), dt=201)
+        self.assertEqual(self.check_episode('example-episode')['result'], 'PASS')
+        self.assertEqual(rules(self.check_episode('other-episode')), ['CooldownRespected'])
 
 
 class RecordedFixtures(unittest.TestCase):

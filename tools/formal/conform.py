@@ -107,8 +107,22 @@ class Replay:
         self.allowed_by_connector_id = {}
         self.approvals_known = False   # an approvals root was given: an approval missing from it is a violation
         self.governance_known = False  # a governance ledger was given: a start must have an ALLOWED verdict
+        self.scope = None              # the episode (lower case) of a journal several episodes share; None: every step is ours
+        self.owner = None              # the episode the current step belongs to (read only while scope is set)
+
+    def step(self, owner=None):
+        """The next replayed step. In a shared journal (scope set) every step is replayed, so the shared state (buckets,
+        cooldowns, used approvals) is the real one, but only this episode's steps are counted and flagged."""
+        self.owner = None if owner is None else str(owner).lower()
+        if self.scope is None or self.owner == self.scope:
+            self.steps += 1
 
     def flag(self, action, rule, detail):
+        if self.scope is not None and self.owner != self.scope:
+            if self.owner is None:     # a step of a shared journal that names no episode: it cannot be judged as ours or not
+                self.unavailable.append('a step of a journal shared by several episodes names no episode and is not allowed '
+                                        'by the spec (%s: %s)' % (rule, detail[:200]))
+            return                     # another episode's step: its own record flags it
         self.violations.append({'step': self.steps, 'action': action, 'invariant_or_rule': rule, 'detail': detail[:500]})
 
     def tier(self, kind, plan_tier=None):
@@ -134,8 +148,8 @@ class Replay:
                 rec, raw = read_json(os.path.join(d, name))
                 rounds.setdefault(int(m.group(2)), {})[m.group(1)] = (rec, _sha(raw))
             for n, r in sorted(rounds.items()):
-                self.steps += 1
                 req, dec, used = r.get('REQUEST'), r.get('DECISION'), r.get('USED')
+                self.step(req[0].get('episode') if req else None)
                 if req is None:
                     self.flag('Decide', 'Decide', 'decision hash %s round %d has records but no request' % (h[:16], n))
                     continue
@@ -158,7 +172,7 @@ class Replay:
                     self.approvals[dec[1]] = {'hash': h, 'round': n, 'decision': dr, 'request': q}
                 if used is not None:
                     u = used[0]
-                    self.steps += 1
+                    self.step(self.owner)
                     # EngineStart consumes an APPROVED, unexpired approval of this round, once (USED-NNNN is O_EXCL)
                     if dec is None or dec[0].get('verdict') != 'APPROVED':
                         self.flag('EngineStart', 'NoHighWithoutValidApproval',
@@ -177,10 +191,13 @@ class Replay:
                     self.uses[(h, n)] = u
 
     def approval_problems(self, sha, h, at, used, step_action):
-        """The approval `sha` used at `at` for decision hash `h` (OdysSafety.tla ApprovalValid)."""
+        """The approval `sha` used at `at` for decision hash `h` (OdysSafety.tla ApprovalValid). Reuse needs only the journal;
+        the rest needs the approvals root and is UNAVAILABLE without it."""
         if not sha:
             self.flag(step_action, 'NoHighWithoutValidApproval', 'a HIGH action without an approval (decision hash %s)' % str(h)[:16])
             return
+        if sha in used:
+            self.flag(step_action, 'NoApprovalReuse', 'approval %s was used before' % sha[:16])
         a = self.approvals.get(sha)
         if a is None:
             if self.approvals_known:
@@ -197,15 +214,20 @@ class Replay:
             self.flag(step_action, 'NoExpiredApprovalUse', 'approval %s used at %s, outside [%s, %s)'
                       % (sha[:16], datetime.datetime.fromtimestamp(int(at), datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
                          d['decided_at'], d['expires_at']))
-        if sha in used:
-            self.flag(step_action, 'NoApprovalReuse', 'approval %s was used before' % sha[:16])
 
     # ------------------------------------------------------------ governance ledger (GovernAllow)
     def governance(self, entries):
         buckets, last_target, last_global, used = {}, {}, None, set()
+        owners = {}                # ledger ref (seq, sha256) of a verdict -> its episode
         for e in entries:
-            self.steps += 1
             kind = e['kind']
+            if kind == 'VERDICT':
+                owner = (((e['verdict'].get('connector_request') or {}).get('correlation') or {}).get('experiment_id'))
+                owners[(e.get('seq'), e.get('sha256'))] = owner
+            else:
+                ref = e.get('verdict_ref') or {}
+                owner = owners.get((ref.get('seq'), ref.get('sha256')))
+            self.step(owner)
             if kind == 'CONNECTOR':
                 c = e.get('connector') or {}
                 if c.get('mode') in NON_LIVE_MODES and (c.get('executed') or c.get('executor_factory_calls')):
@@ -265,9 +287,14 @@ class Replay:
         requests, tiers, started, executed, scheduled = {}, {}, {}, {}, set()
         per_episode, used = {}, set()
         cap = ((self.doc or {}).get('global') or {}).get('max_actions_per_episode', 1)
+        owners = {}                # decision id -> its episode (the request's correlation, then the start's episode)
         for e in entries:
-            self.steps += 1
             kind, did = e['kind'], e.get('decision_id')
+            if kind == 'REQUEST':
+                owners.setdefault(did, ((e.get('request') or {}).get('correlation') or {}).get('experiment_id'))
+            elif kind == 'EXECUTION_STARTED' and e.get('episode') is not None:
+                owners[did] = e['episode']
+            self.step(owners.get(did))
             if kind == 'REQUEST' and e.get('valid'):
                 requests[did] = e['request']
             elif kind == 'CHECKS':
@@ -314,7 +341,7 @@ class Replay:
                 elif interventions is not None:
                     self.intervention_matches(interventions, did, ia)
         if interventions is not None:
-            self.intervention_dirs(interventions, started, scheduled)
+            self.intervention_dirs(interventions, started, scheduled, owners)
 
     def intervention_matches(self, root, did, ia):
         d = os.path.join(root, re.sub(r'[^A-Za-z0-9._-]', '_', str(did)))
@@ -329,22 +356,23 @@ class Replay:
         if ia.get('outcome_sha256') and (not os.path.isfile(o) or _sha(read_json(o)[1]) != ia['outcome_sha256']):
             self.flag('ExecFinish', 'EveryExecutionAudited', 'decision %s: the outcome record is not the one journaled' % did)
 
-    def intervention_dirs(self, root, started, scheduled):
+    def intervention_dirs(self, root, started, scheduled, owners=None):
         """Every pre record belongs to a started execution (or a journaled restoration); every outcome to its pre record."""
+        owners = owners or {}
         for name in sorted(os.listdir(root)):
             d = os.path.join(root, name)
             if not os.path.isdir(d):
                 continue
-            self.steps += 1
             pre, out = os.path.join(d, 'PRE-INTERVENTION.json'), os.path.join(d, 'INTERVENTION-OUTCOME.json')
+            prec, praw = read_json(pre) if os.path.isfile(pre) else ({}, None)
+            did = prec.get('decision_id')
+            m = RESTORE_RE.fullmatch(str(did))
+            self.step(owners.get(did, owners.get(m.group(1)) if m else None))
             if os.path.isfile(out) and not os.path.isfile(pre):
                 self.flag('ExecFinish', 'EveryExecutionAudited', 'intervention %s has an outcome and no pre record' % name)
                 continue
             if not os.path.isfile(pre):
                 continue
-            prec, praw = read_json(pre)
-            did = prec.get('decision_id')
-            m = RESTORE_RE.fullmatch(str(did))
             if did not in started and not (m and m.group(1) in scheduled):
                 self.flag('ExecGuard', 'EveryExecutionAudited', 'intervention %s was not journaled as started by the Engine' % name)
             if os.path.isfile(out) and read_json(out)[0].get('pre_intervention_sha256') != _sha(praw):
@@ -370,28 +398,39 @@ def _refill(state, cfg, now):
 
 
 def post_seal_sources(out, episode):
-    """The journals a post-seal run of `episode` wrote under <out>/run: governance states, their approvals and connectors."""
+    """The journals a post-seal run of `episode` wrote under <out>/run: governance states, their approvals and connectors.
+    'shared' lists those several episodes write (the campaign's top-level run/_governance, a _governance/<a>+<b> state and
+    the approvals and connector states under them): check() counts and flags only this episode's steps there."""
     gov = os.path.join(out, 'run', '_governance')
-    states = []
+    states, shared = [], set()
     if os.path.isfile(os.path.join(gov, LEDGER)):
         states.append(gov)
+        shared.add(gov)
     if os.path.isdir(gov):
         for name in sorted(os.listdir(gov)):
             if episode in name.split('+') and os.path.isfile(os.path.join(gov, name, LEDGER)):
                 states.append(os.path.join(gov, name))
+                if name != episode:
+                    shared.add(os.path.join(gov, name))
     src = {'governance': states, 'connectors': [], 'approvals': [], 'interventions': []}
     for s in states:
         if os.path.isdir(os.path.join(s, 'approvals')):
             src['approvals'].append(os.path.join(s, 'approvals'))
+            if s in shared:
+                shared.add(os.path.join(s, 'approvals'))
         for mode in ('observe', 'shadow'):
             st = os.path.join(s, 'connector', mode, 'state')
             if os.path.isfile(os.path.join(st, AUDIT)):
                 src['connectors'].append(st)
+                if s in shared:
+                    shared.add(st)
+    src['shared'] = sorted(shared)
     return src
 
 
-def check(episode, governance=(), connectors=(), approvals=(), interventions=(), stops=(), policy_path=None):
-    """The odys.conformance.v1 record of one episode's journals."""
+def check(episode, governance=(), connectors=(), approvals=(), interventions=(), stops=(), policy_path=None, shared=()):
+    """The odys.conformance.v1 record of one episode's journals. `shared`: the journals among them that several episodes
+    write; there every step is replayed and only this episode's are counted and flagged."""
     rec = {'schema': SCHEMA, 'episode_id': episode, 'result': 'UNAVAILABLE', 'steps_checked': 0, 'violations': [],
            'spec': SPEC, 'checked_at': utcnow()}
     since = None
@@ -406,19 +445,26 @@ def check(episode, governance=(), connectors=(), approvals=(), interventions=(),
     r = Replay(doc, since)
     r.approvals_known = bool(approvals)
     r.governance_known = bool(governance)
+    shared = set(shared)
+
+    def scope(path):
+        r.scope = str(episode).lower() if path in shared else None
     try:
         for root in approvals:
+            scope(root)
             r.load_approvals(root)
         for s in governance:
+            scope(s)
             r.governance(read_journal(os.path.join(s, LEDGER), LEDGER_KINDS))
         for i, s in enumerate(connectors):
             inter = (list(interventions)[i] if i < len(interventions) else None)
             if inter is None and os.path.isdir(os.path.join(s, 'interventions')):
                 inter = os.path.join(s, 'interventions')
+            scope(s)
             r.engine(read_journal(os.path.join(s, AUDIT), AUDIT_KINDS), inter)
     except Unreadable as e:
         r.unavailable.append(str(e))
-    except (KeyError, TypeError, ValueError) as e:
+    except (AttributeError, KeyError, TypeError, ValueError) as e:
         r.unavailable.append('a record does not have the shape the spec mapping reads (%s: %s)' % (type(e).__name__, e))
     rec['steps_checked'], rec['violations'] = r.steps, r.violations
     if r.violations:
@@ -430,7 +476,7 @@ def check(episode, governance=(), connectors=(), approvals=(), interventions=(),
     if r.unavailable and r.violations:
         rec['reason'] = '; '.join(r.unavailable)
     rec['sources'] = {'governance': list(governance), 'connectors': list(connectors), 'approvals': list(approvals),
-                      'stop_since': _iso(since) if since is not None else None}
+                      'shared': sorted(shared), 'stop_since': _iso(since) if since is not None else None}
     return rec
 
 
@@ -454,11 +500,11 @@ def main(argv=None):
     c.add_argument('--policy')
     c.add_argument('--write')
     a = ap.parse_args(argv)
-    gov, con, apr = list(a.governance_state), list(a.connector_state), list(a.approvals)
+    gov, con, apr, shared = list(a.governance_state), list(a.connector_state), list(a.approvals), []
     if a.post_seal:
         src = post_seal_sources(a.post_seal, a.episode)
-        gov, con, apr = gov + src['governance'], con + src['connectors'], apr + src['approvals']
-    rec = check(a.episode, gov, con, apr, a.interventions, a.stop, a.policy)
+        gov, con, apr, shared = gov + src['governance'], con + src['connectors'], apr + src['approvals'], src['shared']
+    rec = check(a.episode, gov, con, apr, a.interventions, a.stop, a.policy, shared)
     if a.write:
         write(a.write, rec)
     print('%s %s: %d steps checked, %d violation(s)%s' % (rec['result'], a.episode, rec['steps_checked'], len(rec['violations']),
