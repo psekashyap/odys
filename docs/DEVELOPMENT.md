@@ -30,10 +30,22 @@ tools/package/           the reproducible package builder
 docs/                    these documents
 ```
 
-Some file names (`seq2_2`, `d8lv2-*`, `lr-*`, `guard.py`) come from the project's development history.
-The tool files under `tools/guard`, `tools/runner`, `tools/drivers` and `tools/data-quality` keep their bytes: the
-arena executor and the data-quality authorities check them by content hash. New code uses names that describe a
-responsibility.
+## Naming
+
+A file, directory, package or test is named for what it does: `quiescence`, `slotadmission`, `episode_import.py`,
+`test_deployment_autonomy.py`. Names do not carry the day, phase, revision, defect or review round they were written
+in (`d9_`, `day5_`, `zz_`, `v2_`, `rev3`, `c13_`, `def033_`, `seq2_`).
+
+A version stays in a name only where it is data that something else reads:
+
+- schema and record ids (`arena.d9.q01.v4`, `day8-eng.c3.stage-evidence-dq.v4`) and the fixtures a test selects by
+  them (`evaluator/tests/fixtures/synthetic/v4-*`);
+- sealed or hash-pinned evidence and the model-root keys of a trained model;
+- the fast-check ids in `tools/check/manifest.json`, which reports and CI refer to.
+
+The tool files under `tools/guard`, `tools/runner`, `tools/drivers` and `tools/data-quality` are staged into an episode
+by content hash: the arena executor and the data-quality authorities check their bytes. Change them only on purpose,
+and record the new hash where it is pinned. Their usage lines and docstrings keep the names they were sealed with.
 
 The Go module paths are `github.com/psekashyap/odys/arena` and
 `github.com/psekashyap/odys/apps/odys-mission-control`.
