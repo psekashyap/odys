@@ -1,7 +1,12 @@
 # Scale: worlds up to 200 services on one 32-vCPU host
 
 ODYS generates worlds in four regimes and runs each on a kind cluster it created and owns. This page states what a world
-requests, what admission asks for, and the caps of a 32-vCPU host.
+requests, what admission asks for, and the caps of a 32-vCPU host. None of these profiles has run on the current tree
+yet: the live run on a real VM is still to do ([QUICKSTART.md](QUICKSTART.md#verification-still-to-do)).
+
+`./odys run --profile` takes `small-sparse` (the default), `medium` (the medium-mixed envelope), `large-sparse` (judged
+on the large-dense envelope; it has none of its own) and `large-dense` (`factory/planner.py` `RUN_PROFILES`). The
+profiles are in `factory/profiles/`: `small-sparse`, `small-dense`, `medium-mixed` and `large-dense`.
 
 These keep their rules and values:
 
@@ -70,7 +75,7 @@ tighten-only `prior` floor (`prior x its amplification x 1.25`).
 Every built-in profile now carries usage:
 
 - **small-sparse:** measured live (2.96 cores and 1.91 GB p95 at 39 pods), with its measured fault amplification. It
-  keeps its v1 `prior` floor (4 cores, amplification 1.5).
+  keeps its `prior` floor (4 cores, amplification 1.5).
 - **small-dense, medium-mixed, large-dense:** no live world has run, so usage is **modelled** from the small-sparse
   measurement (`envelope_evidence.usage.status` MODELED, the method is in each profile):
   - CPU: 2.9618 cores x the regime's modelled arena-node CPU over small-sparse's (3.093, 2.655 and 2.666 over 2.547),
@@ -90,7 +95,7 @@ Needs (cores / GiB / pods) on the 32-vCPU caps below (`factory/tests/test_core.p
 | medium-mixed | 45-80 | 4.89 / 5.4 modelled | 11.50 / 17.5 / 139 | 37% | yes |
 | large-dense | 120-200 | 9.20 / 13.8 modelled | 29.38 / 40.8 / 354 | 95% | yes |
 
-Before this change the three unmeasured profiles amplified their requests by 1.5 and kept the v1 per-service floor:
+Before this change the three unmeasured profiles amplified their requests by 1.5 and kept the old per-service floor:
 large-dense then needed 46.88 cores (25 x 1.5 x 1.25) and was refused on 32 vCPUs.
 
 **The safety net:** a model is not a measurement, so nothing else moves. The caps, the host capacity gate
@@ -98,7 +103,7 @@ large-dense then needed 46.88 cores (25 x 1.5 x 1.25) and was refused on 32 vCPU
 every episode are unchanged; a world that uses more than modelled is stopped by the guard and cleaned up, and its
 measurement is kept.
 
-**Replacing the model with evidence:** run a world of the regime, let `tools/derive_envelopes.py` record its usage and
+**Replacing the model with evidence:** run a world of the regime, let `factory/tools/derive_envelopes.py` record its usage and
 fault amplification as MEASURED; measured usage then replaces the modelled numbers in the usage branch.
 
 ## The 32-vCPU caps
@@ -110,7 +115,7 @@ LARGE_WORLD_LIMITS = {'cpus': 32, 'memory_gib': 64, 'max_pods': 250, 'min_free_d
 LIMIT_RANGE = {'cpus': (2, 32), 'memory_gib': (4, 128), 'max_pods': (20, 250), 'min_free_disk_gib': (5, 200)}
 ```
 
-`odys local up --topology factory --cpus 32 --memory-gib 64 --max-pods 250 ...` gives the following caps:
+`./odys up --cpus 32 --memory-gib 64 --max-pods 250` gives the following caps:
 
 - `node_caps` leaves the control plane the cluster overhead (1.05 CPUs, 2.05 GiB). No world pod runs there.
 - Each of the two workers gets 15.47 CPUs and 31,718 MiB, and its kubelet admits 250 pods.
@@ -119,22 +124,31 @@ LIMIT_RANGE = {'cpus': (2, 32), 'memory_gib': (4, 128), 'max_pods': (20, 250), '
 The materializer's check of the largest (201-service) world on these caps: 23.5 of 26.3 cores, 32.6 of 52.7 GiB and 283
 of 450 pods, all within its safe limits.
 
-maxPods stays within the 254 pod addresses of kind's default /24 node pod CIDR. The defaults of `odys local up` (4 CPUs,
-8 GiB, 60 pods) do not change.
+maxPods stays within the 254 pod addresses of kind's default /24 node pod CIDR. Without options, `./odys up` uses
+`EXECUTION_LIMITS`: 9 CPUs, 14 GiB, 64 pods and a 20 GiB free-disk floor, enough for small-sparse. One host takes up to
+8 clusters (`odys up --clusters N`); cluster i has its own home and the Prometheus port 19092 + i. A cluster session
+expires after 12 hours by default (`--ttl-hours`, at most 24).
+
+## Scrape cadence
+
+Every profile scrapes at 5 s (`scrape_interval_s` in each profile), and the 5 s Brain plane is on by default
+(`factory/family_inputs.py` `brain_plane_5s_for`). Its measured cost: no change to the scrape itself, extra reads of
+about 12, 22, 40 and 100 MB per episode for small-sparse, small-dense, medium-mixed and large-dense, and admission
+unchanged at 7.50, 8.01, 11.50 and 29.38 cores and 10.9, 13.2, 17.5 and 40.8 GiB.
 
 ## Telemetry bounds at 200 services
 
 - The episode archive contract (`arena/internal/episodestore/archive.go`) was already sized for 200 services.
 - The Prometheus range reader (`arena/internal/liveworld/prometheus_range_chunked.go`) splits a window into chunks of
   8 MiB or less. It holds at most 4,000,000 samples, about 9 times a 200-service window.
-- The Brain 5 s reads (`episode_dual_cadence.go`) were bounded for a 150-service world. They now allow 60 s per read and
+- The Brain 5 s reads (`arena/internal/liveworld/episode_dual_cadence.go`) were bounded for a 150-service world. They now allow 60 s per read and
   75 s for the whole plane. That is about twice the estimated 200-service read: 1.33 M samples, about 100 MB on the wire.
 - BrainView has no fixed count bound.
 
 ## Not covered here
 
-- The Factory planner's world block still names regime small_sparse. It takes its cluster capacity from the judge
-  authority's deployment (12,000m, 48,128 MiB, 165 pods), and at 90% pods that refuses any world above 148 pods.
-- `host_capacity.max_services` probes 1 to 199 services.
-- Mission Control lays out graphs above 60 nodes by clustering, and pages series at 400.
+- The world judge (`arena/cmd/world-judge`) keeps its pilot deployment contract (12,000m, 48,128 MiB, 165 pods).
+  Whether that limits planning of the larger profiles has not been checked on a run.
+- `host_capacity.max_services` probes 1 to 512 services (`MAX_SERVICES_SEARCH`).
+- Mission Control lays out graphs above 60 nodes by clustering, and its record navigator pages at 400.
 - The modelled usage of small-dense, medium-mixed and large-dense waits for live evidence of those regimes.
