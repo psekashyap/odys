@@ -31,9 +31,9 @@
    "verdict": "PASS"
   }
  ],
- "content_sha256": "ccc82c73b1adf76cb71bc5f9cbef003ac8208dd1f0bde87e6027dc11be851c6e",
+ "content_sha256": "dc19c019a68c543ed87c738273a5248aeaed631cd260505120776c22a1e05586",
  "contract_id": "small-sparse-s4711.F04.c1",
- "contract_sha256": "e413e019d22ebb6e1bcfa441cbb3c37957fb242cb4d738c208123913520010e7",
+ "contract_sha256": "3f28b9f27367d7632163541d8f67c24555174ca7ce19b954e66281310f2da901",
  "disposition": "TRAINABLE",
  "driver": {
   "outcome": "PASS",

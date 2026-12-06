@@ -3,8 +3,8 @@
 build(environment, profile, steps, measured_inputs, safety, policy=None) derives ONE experiment's (or capability class's) contract
 from the environment's measured capacity, the world's workload model, the members' measured fault effects and dependency
 amplification, the required statistical power and the executor's window bounds, while applying the unchanged cluster safety
-protections. Nothing here injects, selects, relaxes or adopts anything: the record is status DRAFT, effective=false, and becomes
-binding only through the formal adoption route (independent review + operator authority).
+protections. Nothing here injects, selects or relaxes anything: the record is status DRAFT, effective=false; only build_v2 +
+attach_executor freeze a contract, and no review or approval record is read (Rule 4).
 
 Every number carries its provenance: {'value', 'provenance', 'source'} with provenance in
   MEASURED      derived here from sealed evidence (V1 guard ledgers, preflights, exports) or from discovery,
@@ -511,7 +511,7 @@ def build(environment, profile, steps, measured_inputs, safety, policy=None, con
         binding = sorted(causes, key=lambda c: order.index(c['class']))[0] if causes else None
     v1 = _v1_reference(mi.get('v1_reference'), A, members, ceil)
     rec = {'schema': SCHEMA, 'contract_id': contract_id or 'draft', 'status': 'DRAFT', 'effective': False,
-           'adoption': 'requires independent review and the operator authority named by the V2 delegation; never automatic',
+           'adoption': 'none: a DRAFT record (effective=false) binds nothing; only build_v2 + attach_executor freeze a contract, and no review or approval record is read (Rule 4)',
            'scope': {'relationship': relationship, 'families': [s['family'] for s in steps], 'regime': regime,
                      'profile_id': (profile or {}).get('profile_id'), 'environment_sha256': (environment or {}).get('content_sha256')},
            'capacity': capacity,

@@ -407,7 +407,7 @@ def _example_body():
     checks.append(_guard_check())
     return {
         'schema': SCHEMA, 'contract_id': 'small-sparse-s4711.F04.c1', 'status': 'DRAFT', 'effective': False,
-        'adoption': 'requires independent review and the operator authority named by the V2 delegation; never automatic',
+        'adoption': 'none: a DRAFT record (effective=false) binds nothing; only build_v2 + attach_executor freeze a contract, and no review or approval record is read (Rule 4)',
         'scope': {'relationship': 'single', 'families': ['F04'], 'regime': 'small_sparse', 'profile_id': 'small-sparse',
                   'environment_sha256': None, 'world_profile': _v.ref(wp)},
         'capacity': {}, 'schedule': {'steps': [{'step_id': 'm1', 'family': 'F04', 'offset_s': 420, 'ttl_s': 180}]}, 'workload': {},
