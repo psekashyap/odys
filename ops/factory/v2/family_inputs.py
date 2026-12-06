@@ -36,7 +36,7 @@ import json
 import os
 import re
 
-from . import build_manifest, common, safety_policy
+from . import build_manifest, common, executor_config, safety_policy
 
 RECEIPT_SCHEMA = 'arena.fault.qualification.receipt.v1'
 LAUNCH_SCHEMA = 'day8-live02.launch-v2.v1'
@@ -76,6 +76,13 @@ VERSIONED_SCENARIOS = {'E3/v10': {'base': 'E3', 'second_actuator': 'F-POD-CRASH'
 # (ordinary F02, V2-F02:E2/v1) and `E4/v11 F-SERVICE-LATENCY F-POD-CRASH` (DC-1, V2-DC-1:F02>F01/v2). The arena-gate built
 # from this checkout implements it; every other token or member order is refused, before anything is staged.
 GATE_SHAPES = {'E2': ('F-SERVICE-LATENCY',), 'E4/v11': ('F-SERVICE-LATENCY', 'F-POD-CRASH')}
+
+
+def brain_plane_5s_for(profile_doc):
+    """The default BRAIN_5S choice for a world of this profile: on when the profile scrapes at least as often as the plane's
+    step (arena liveenv BrainMetricStep = the deployed scrape interval, executor_config.RUNTIME_SCRAPE_INTERVAL_S), so each
+    point is one scrape. The models' within-window features need it; a coarser view is CADENCE_MISMATCH for them."""
+    return profile_doc['telemetry']['scrape_interval_s'] <= executor_config.RUNTIME_SCRAPE_INTERVAL_S
 
 
 def brain_plane_5s_problem(value, revision=None):

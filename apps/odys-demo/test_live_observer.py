@@ -95,16 +95,26 @@ class LiveObserverTest(unittest.TestCase):
         out = os.path.join(self.tmp.name, 'obs5')
         p = self.observe(out)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        got = []
+        got, cad = [], []
         for seq in range(1, 5):
             with open(os.path.join(out, '%04d' % seq, 'OBSERVATION.json')) as f:
                 r = json.load(f)
             with open(os.path.join(out, '%04d' % seq, 'brain', 'decision.json')) as f:
                 d = json.load(f)
             got.append((r['view_used'], r['view_5s']['status'], r['view_5s'].get('reason'), d['inputs']['brainview_sha256']))
+            c = r['models']['cadence']   # under models: Mission Control decodes the record's top level strictly
+            cad.append((c['status'], c['required_interval_s'], c['view_used'], c.get('reason')))
         h15 = hashlib.sha256(v15).hexdigest()
         self.assertEqual(got, [('5s', 'USED', None, s5), ('15s', 'ABSENT', 'THIN_MISMATCH', h15),
                                ('15s', 'REFUSED', 'BRAIN_5S_SHA256_MISMATCH', h15), ('15s', 'OFF', None, h15)])
+        # the 15 s fallback is never silent: the window is recorded CADENCE_MISMATCH with why the 5 s view is not used
+        self.assertEqual(cad, [('NOT_ASSESSED', 5, '5s', 'the models did not run: the observer runs with --no-models'),
+                               ('CADENCE_MISMATCH', 5, '15s', 'BRAIN_5S ABSENT: THIN_MISMATCH'),
+                               ('CADENCE_MISMATCH', 5, '15s', 'BRAIN_5S REFUSED: BRAIN_5S_SHA256_MISMATCH'),
+                               ('CADENCE_MISMATCH', 5, '15s', 'BRAIN_5S OFF: the lane wrote no 5 s view')])
+        with open(os.path.join(out, 'LIVE-OBSERVER.jsonl')) as f:
+            self.assertEqual([json.loads(x)['cadence'] for x in f], ['NOT_ASSESSED', 'CADENCE_MISMATCH', 'CADENCE_MISMATCH', 'CADENCE_MISMATCH'])
+        self.assertIn('3 on the 15 s fallback (CADENCE_MISMATCH)', p.stdout)
 
     def test_refuses_an_output_inside_the_lane_or_existing(self):
         put_view(self.live, 1, synth.dumps(synth.build('healthy')))
@@ -160,6 +170,58 @@ class LiveObserverTest(unittest.TestCase):
         out2 = os.path.join(self.tmp.name, 'obs-post')
         p = self.observe(out2)
         self.assertIn('3 views, 0 not OK, 0 skipped as stale, 3 processed LATE', p.stdout)
+
+
+class CadenceVerdictTest(unittest.TestCase):
+    """models.cadence is the models' own verdict on the view they read, never only whether the 5 s view verified."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, HERE)
+        import live_observer
+        cls.lo = live_observer
+
+    USED = {'status': 'USED', 'file': 'live-0001.brainview-5s.json', 'sha256': 'a' * 64, 'cadence': '5s', 'profile': 'BRAIN_5S'}
+
+    @staticmethod
+    def summary(*gates, cadence_ok=True, records=()):
+        return {'streams': {'M1': {'view_gates': [{'reason': r, 'detail': d} for r, d in gates], 'view_records': list(records),
+                                   'cadence': {'required_interval_s': 5, 'source_interval_s': 5.0 if cadence_ok else 15.0,
+                                               'cadence_ok': cadence_ok}},
+                            'M2': {'view_gates': [], 'view_records': [],
+                                   'cadence': {'required_interval_s': 5, 'source_interval_s': 5.0, 'cadence_ok': True}}}}
+
+    def test_ok_only_when_the_models_accept_the_5s_view(self):
+        c = self.lo.cadence(self.USED, self.summary())
+        self.assertEqual((c['status'], c['view_used'], c.get('reason')), ('OK', '5s', None))
+
+    def test_the_models_cadence_mismatch_on_the_5s_view_is_reported_with_their_reason(self):
+        d = '3 of 40 features are within-window statistics of 5 s scrapes; source interval 10.0s at window 2: inflight_max'
+        c = self.lo.cadence(self.USED, self.summary(('FEATURE_CADENCE_MISMATCH', d)))
+        self.assertEqual((c['status'], c['view_used']), ('CADENCE_MISMATCH', '5s'))
+        self.assertEqual(c['reason'], 'models M1 FEATURE_CADENCE_MISMATCH: ' + d)
+        self.assertEqual(c['models'], [{'stream': 'M1', 'reason': 'FEATURE_CADENCE_MISMATCH', 'detail': d}])
+        c = self.lo.cadence(self.USED, self.summary(cadence_ok=False))
+        self.assertEqual(c['status'], 'CADENCE_MISMATCH')
+        self.assertEqual(c['reason'], 'models M1 SOURCE_INTERVAL_ABOVE_REQUIRED: source interval 15.0 s above the required 5 s')
+
+    def test_a_models_freshness_refusal_on_the_5s_view_is_reported(self):
+        d = 'a 5.0 s view without scrape_timestamp_seconds by window 3: the freshness of every sample is unverifiable'
+        c = self.lo.cadence(self.USED, self.summary(records=[{'window': 3, 'reason': 'STALE_SOURCE', 'score_id': 'x'}],
+                                                    *[('STALE_SOURCE', d)]))
+        self.assertEqual((c['status'], c['reason']), ('STALE_SOURCE', 'models M1 STALE_SOURCE: ' + d))
+
+    def test_without_a_models_verdict_the_5s_view_is_not_assessed(self):
+        c = self.lo.cadence(self.USED, None, 'the observer runs with --no-models')
+        self.assertEqual((c['status'], c['reason']), ('NOT_ASSESSED', 'the models did not run: the observer runs with --no-models'))
+
+    def test_a_view_the_models_refused_as_a_whole_is_not_ok(self):
+        c = self.lo.cadence(self.USED, {'refused': 'INPUT_SCAN_FAILED: off-catalogue series', 'streams': {}})
+        self.assertEqual((c['status'], c['reason']), ('NOT_ASSESSED', 'the models refused the view: INPUT_SCAN_FAILED: off-catalogue series'))
+
+    def test_the_15s_fallback_stays_a_cadence_mismatch(self):
+        c = self.lo.cadence({'status': 'ABSENT', 'reason': 'READ_TIMEOUT'}, self.summary())
+        self.assertEqual((c['status'], c['view_used'], c['reason']), ('CADENCE_MISMATCH', '15s', 'BRAIN_5S ABSENT: READ_TIMEOUT'))
 
 
 class NoHandoffTest(unittest.TestCase):
