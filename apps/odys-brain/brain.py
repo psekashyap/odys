@@ -12,9 +12,10 @@
 decide, replay and investigate take [--authority <MODEL-AUTHORITY json> | --authority-shadow]: the campaign's earned model
 authority, read once per process (default: the committed apps/odys-models/MODEL-AUTHORITY.json; --authority-shadow: every
 stream SHADOW). authority-pin fixes a campaign's authority at its start: it copies <work root>/MODEL-AUTHORITY.json, only
-while its sha256 is the last evaluator change entry's authority_after_sha256, else (no evaluator state at all) the committed
-default, once and read-only; every decision of the campaign then passes that pinned copy as --authority
-(odys_brain/authority.py). Governance accepts a MODEL_AUTHORITY action basis only for the campaign's pinned file.
+while every evaluator change entry verifies and the last one's authority_after_sha256 is its sha256 (read under the
+evaluator's lock), else (no evaluator state at all) the committed default, once and read-only; an existing --out is reused
+only with --expect-sha256 (the campaign record's). Every decision of the campaign then passes that pinned copy as
+--authority (odys_brain/authority.py). Governance accepts a MODEL_AUTHORITY action basis only for the campaign's pinned file.
 
 investigate: causal detection at every metric sample instant, then reassessments on the fixed schedule of
 odys_brain/sequence.py. Writes <out>/d000/, <out>/d001/, ... (trace.json, decision.json, run.json each) and finally

@@ -35,9 +35,19 @@ Provenance: an evaluation appends its change entries (each with authority_after_
 about to write) durably FIRST, then replaces the levels file atomically. A levels file is valid only while its sha256 equals
 the last entry's authority_after_sha256 (or neither file exists: the committed default); anything else, and a torn or
 unstamped change-log line, is refused and never guessed (verified_state). The Brain's pin checks the same before a campaign
-uses the file (odys_brain/authority.pin), and governance accepts a MODEL_AUTHORITY basis only for the campaign's pinned file.
-The evaluator writes only where the Brain's input guard can read (odys_brain/guard.py).
+uses the file (odys_brain/authority.pin, every line verified the same way), and governance accepts a MODEL_AUTHORITY basis
+only for the campaign's pinned file.
+The evaluator writes only where the Brain's input guard can read (odys_brain/guard.py). A whole evaluation runs under an
+exclusive flock on <work root>/MODEL-AUTHORITY.lock (the pin reads under it shared; each waits at most LOCK_WAIT_S, then
+refuses), so concurrent evaluations serialize and a pin never reads between the append and the replace.
 No human approval exists, and no command adopts, approves or overrides a level.
+
+Threat model: the change-log stamp is an unkeyed content hash. It detects torn, edited and hand-written records, not a
+deliberate forger: a process with the same uid and write access to the work root can write a matching levels file and log
+entry. That is equivalent to editing ODYS code and is out of scope (no keys, no signatures). In scope: no value from the
+user's shell environment or an arbitrary command-line file can make governance accept a MODEL_AUTHORITY basis (the campaign
+record and pin reach it only by argument from pipeline run-seq, checked against the campaign's own directory), every
+inconsistency, race or error ends in SHADOW, and the evaluator and the pin never interleave.
 
   python3 -I -B ops/factory/v2/model_authority.py evaluate --work-root <dir> --inventory <model root>/research/manifests/SIX-STREAM-INVENTORY.json
   python3 -I -B ops/factory/v2/model_authority.py default --inventory <...>/SIX-STREAM-INVENTORY.json [--out apps/odys-models/MODEL-AUTHORITY.json]

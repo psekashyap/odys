@@ -104,26 +104,46 @@ without it. A version whose list is missing, empty or malformed is never promote
 keeps its level, and can still be demoted on model health, drift or a worse scorecard. An episode of unknown world
 never counts toward promotion.
 
-Every verdict rests on fresh evidence: scorecards that no earlier verdict of the same version cited. In the integrator's
-reading of "earned", each promotion step must meet every threshold (at least 30 fault and 30 healthy episodes, the
-Wilson and Poisson bounds, the detection delay) on episodes that no earlier promotion of that version counted. Going from
-SHADOW to ADVISE to ACT_LOW therefore takes two disjoint sets of evidence. Model health, drift and a worse scorecard
-(precision, false incidents, or a detection delay worse than the rules') are judged on the newest evidence. One bad
-campaign demotes a version once, never again on the same evidence, and a demoted version can recover through fresh
-evidence.
+Every verdict rests on fresh evidence: episodes that no earlier verdict of the same version cited. An episode is its
+identity, never its path: its `episode_id` with its world bundle, and its scorecard's content sha256. A copied campaign
+directory therefore adds no fresh episode, in the same evaluation (`DUPLICATE_EPISODE`) or later (`CITED_BEFORE`). In the
+integrator's reading of "earned", each promotion step must meet every threshold (at least 30 fault and 30 healthy
+episodes, the Wilson and Poisson bounds, the detection delay) on episodes that no earlier promotion of that version
+counted. Going from SHADOW to ADVISE to ACT_LOW therefore takes two disjoint sets of evidence. Model health, drift and a
+worse scorecard (precision, false incidents, or a detection delay worse than the rules') are judged on the newest
+evidence. One bad campaign demotes a version once, never again on the same evidence, and a demoted version can recover
+through fresh evidence.
 
 Provenance binds every level to the evaluator:
 - **Write order.** The evaluator appends its stamped change entries, each carrying `authority_after_sha256`, durably
   first, and only then replaces the levels file.
-- **Pinning.** `brain.py authority-pin` pins the runtime file only while its sha256 equals the last entry's
-  `authority_after_sha256`. With no evaluator file at all, it pins the committed default.
-- **SHADOW, never the default.** If an evaluator file exists but cannot be pinned (hand-written, edited, truncated, a
-  symlink, refused by the Brain's guard, or a torn log), the campaign runs every stream SHADOW. It never falls back to
-  the more permissive default.
-- **Governance.** Governance accepts a `MODEL_AUTHORITY` action basis only when the decision's authority file is the
-  one the campaign record (`CAMPAIGN.json` `authority`) pinned. A Brain run on any other `--authority` file still
-  decides, for replay and development, but cannot act on model authority.
+- **One lock.** The evaluator holds `<work root>/MODEL-AUTHORITY.lock` exclusively for a whole evaluation; the pin reads
+  the log and the levels file under it, shared. Concurrent evaluations serialize, and a pin never sees the state between
+  an append and its replace. Either side waits at most 30 s, then refuses (the campaign runs SHADOW).
+- **Pinning.** `brain.py authority-pin` pins the runtime file only when every line of the change log is a stamped entry
+  naming a hex `authority_after_sha256`, the last line is complete, and the file's sha256 equals the last entry's
+  `authority_after_sha256`: the same check as the evaluator's own, held equal by a parity test. With no evaluator file
+  at all, it pins the committed default. An existing pin is reused only as a regular read-only file with the sha256 the
+  campaign record names.
+- **SHADOW, never the default.** If evaluator state exists and the campaign cannot prove a valid pin (the file is
+  hand-written, edited, truncated, a symlink, refused by the Brain's guard, the log is torn or malformed, the campaign
+  record is unreadable or names no pin, or a resumed campaign was recorded COMMITTED_DEFAULT), the campaign runs every
+  stream SHADOW. It never falls back to the more permissive default, which a campaign uses only when no evaluator state
+  exists at all.
+- **Governance.** Governance accepts a `MODEL_AUTHORITY` action basis only for a LOW action, and only when pipeline
+  `run-seq` hands it, by argument, the `CAMPAIGN.json` of a local_env campaign directory whose PINNED authority is the
+  bytes of that campaign's own read-only pin `<post-seal root>/<campaign>/MODEL-AUTHORITY.campaign.json`, and the
+  decision's authority file is that pin, the very file the Brain read. Nothing in the caller's environment names a
+  campaign record. A Brain run on any other `--authority` file still decides, for replay and development, but cannot act
+  on model authority.
 - **Write location.** The evaluator refuses to write where the Brain's input guard cannot read.
+
+Threat model. The change-log stamp is an unkeyed content hash: it detects torn, edited and hand-written records, not a
+deliberate forger. A process running as the same user with write access to the work root could write a matching levels
+file and log entry. That is the same power as editing ODYS's own code, and it is out of scope; there are no keys or
+signatures. What is in scope: no value from the user's shell environment and no arbitrary command-line file can make
+governance accept a `MODEL_AUTHORITY` basis, every inconsistency, race or error ends in SHADOW, and the evaluator and the
+pin never interleave.
 
 ## Episode science
 
