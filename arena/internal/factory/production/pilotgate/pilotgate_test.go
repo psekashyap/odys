@@ -13,7 +13,7 @@ import (
 	"github.com/psekashyap/odys/arena/internal/factory"
 	"github.com/psekashyap/odys/arena/internal/factory/production"
 	"github.com/psekashyap/odys/arena/internal/factory/production/pilotgate/pilotgatetest"
-	"github.com/psekashyap/odys/arena/internal/factory/slotgatea"
+	"github.com/psekashyap/odys/arena/internal/factory/slotadmission"
 	"github.com/psekashyap/odys/arena/internal/fault/qualification"
 )
 
@@ -231,9 +231,9 @@ func pendingFor(t *testing.T, f fixture, fi int, uid string) (*Pending, []byte) 
 	t.Helper()
 	sl := f.sched.Slots[fi]
 	fam, _ := f.s.Authority.Family(sl.Fault.Family)
-	b := slotgatea.Binding{BuildSHA256: testBuild.ExecutableSHA256, GoVersion: testBuild.GoVersion, Revision: testBuild.VCSRevision,
+	b := slotadmission.Binding{BuildSHA256: testBuild.ExecutableSHA256, GoVersion: testBuild.GoVersion, Revision: testBuild.VCSRevision,
 		KubeContext: "kind-arena-day6", ClusterUID: uid, WorldBundleSHA256: sl.WorldBundleSHA256, ActuatorID: sl.Fault.ActuatorID, Family: sl.Fault.Family,
-		Target: slotgatea.Target{Kind: sl.Fault.ProviderKind, Service: sl.Fault.TargetService, Slot: sl.Fault.TargetSlot}, Params: fam.Ladder[0]}
+		Target: slotadmission.Target{Kind: sl.Fault.ProviderKind, Service: sl.Fault.TargetService, Slot: sl.Fault.TargetSlot}, Params: fam.Ladder[0]}
 	env, qr, err := pilotgatetest.Envelope(b, time.Date(2026, 10, 15, 11, 50, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)

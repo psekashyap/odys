@@ -308,12 +308,12 @@ func TestDatasetManifestRefusals(t *testing.T) {
 }
 
 func TestDQBindingRefusals(t *testing.T) {
-	dq := repo(t, "arena/internal/factory/externaldq/testdata/v4-D9-S1-E1-fault-E2/dq.json")
-	el := repo(t, "arena/internal/factory/externaldq/testdata/v4-D9-S1-E1-fault-E2/eligibility.json")
+	dq := repo(t, "apps/odys-mission-control/testsrc/realfixtures/dq/fault/dq.json")
+	el := repo(t, "apps/odys-mission-control/testsrc/realfixtures/dq/fault/eligibility.json")
 	if _, err := VerifyDQ(append(dq, ' '), el); CodeOf(err) != EDigestMismatch {
 		t.Errorf("dq bytes not bound by the validator digest: %v", err)
 	}
-	other := repo(t, "arena/internal/factory/externaldq/testdata/v4-D9-S1-H0-healthy-E1/eligibility.json")
+	other := repo(t, "apps/odys-mission-control/testsrc/realfixtures/dq/healthy/eligibility.json")
 	if _, err := VerifyDQ(dq, other); err == nil {
 		t.Error("eligibility of another stage accepted")
 	}

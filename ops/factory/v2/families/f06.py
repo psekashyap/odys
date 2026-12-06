@@ -316,7 +316,7 @@ def binding(wp):
     runtime record; its good / bad digests are resolved and checked (good != bad, both pinned) at plan time."""
     req = {'schema': BINDING_SCHEMA, 'bad_variant': BAD_VARIANT['bad_variant'], 'variant': BAD_VARIANT['variant'], 'container': 'arena-node',
            'min_replicas': 1, 'max_replicas': MAX_BAD_DEPLOY_REPLICAS,
-           'checked_by': 'fault/live BadDeployBinding.validate + production.EpisodeBadDeploy (nf_episode_target.go), at plan time'}
+           'checked_by': 'fault/live BadDeployBinding.validate + production.EpisodeBadDeploy (episode_target.go), at plan time'}
     rt = wp.get('release_runtime')
     if rt is None:
         return dict(req, status='REFUSED'), ['BINDING: the world profile carries no release_runtime {schema, sha256} (I1 1.2): no pinned '

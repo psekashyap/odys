@@ -162,7 +162,7 @@ type Scenario struct {
 	// satisfy before the episode can be archived as a dataset.
 	Telemetry TelemetryPolicy
 	// Experiment are explicit V2 experiment-contract options
-	// (experiment_v2.go), only on an ExperimentVersion scenario; nil -- every
+	// (experiment_options.go), only on an ExperimentVersion scenario; nil -- every
 	// other scenario -- adds nothing to the canonical bytes.
 	Experiment *ExperimentOptions
 }
@@ -405,7 +405,7 @@ func build(s Scenario) (Scenario, error) {
 	s.Experiment = s.Experiment.clone()
 	if s.Version == ExperimentVersion {
 		// V2 experiment options are the source of the window, schedule and
-		// timing (experiment_v2.go).
+		// timing (experiment_options.go).
 		s.applyExperiment()
 	}
 	id, err := s.planID()

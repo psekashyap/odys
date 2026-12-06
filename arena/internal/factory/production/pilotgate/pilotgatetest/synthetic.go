@@ -4,7 +4,7 @@
 // Every receipt is issued by the qualification package's own builders
 // (actuator.Qualify over provider.Fake, then qualification.Issue) with a
 // synthetic build and cluster identity, in the sealed Day 8 stage layout
-// slotgatea.Admit reads (ported from A2's slotgatea test fixtures). None of
+// slotadmission.Admit reads (ported from A2's slotgatea test fixtures). None of
 // it is live evidence, and an admitted verdict on it is not a Gate-A
 // qualification. Only tests import this package.
 package pilotgatetest
@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/psekashyap/odys/arena/internal/factory/slotgatea"
+	"github.com/psekashyap/odys/arena/internal/factory/slotadmission"
 	"github.com/psekashyap/odys/arena/internal/fault"
 	"github.com/psekashyap/odys/arena/internal/fault/actuator"
 	"github.com/psekashyap/odys/arena/internal/fault/provider"
@@ -45,8 +45,8 @@ func doc(v any) ([]byte, error) {
 // Envelope returns a SYNTHETIC slot Gate-A receipt envelope that admits
 // exactly got at a time shortly after issuedAt, and the canonical
 // qualification receipt it embeds (what the receipt store must hold).
-func Envelope(got slotgatea.Binding, issuedAt time.Time) (envelope, qualificationReceipt []byte, err error) {
-	fam, ok := slotgatea.FamilyFor(got.ActuatorID)
+func Envelope(got slotadmission.Binding, issuedAt time.Time) (envelope, qualificationReceipt []byte, err error) {
+	fam, ok := slotadmission.FamilyFor(got.ActuatorID)
 	if !ok {
 		return nil, nil, fmt.Errorf("unknown actuator %s", got.ActuatorID)
 	}
@@ -90,25 +90,25 @@ func Envelope(got slotgatea.Binding, issuedAt time.Time) (envelope, qualificatio
 	inst := string(fault.IdempotencyKeyFor(att, got.ActuatorID))
 	docs := map[string][]byte{}
 	for p, v := range map[string]any{
-		slotgatea.DocResult: map[string]any{"schema": "synthetic", "result": "COMPLETE",
+		slotadmission.DocResult: map[string]any{"schema": "synthetic", "result": "COMPLETE",
 			"guard": map[string]any{"outcome": "EXPERIMENT_EXITED", "cleanup_verified": true}, "namespace_present_after": false},
-		slotgatea.DocQualSteps: map[string]any{"schema": "synthetic", "steps": []map[string]any{
+		slotadmission.DocQualSteps: map[string]any{"schema": "synthetic", "steps": []map[string]any{
 			{"name": "WORLD_IDENTITY", "world_bundle_sha256": got.WorldBundleSHA256},
 			{"name": "QUALIFY_RETURNED", "exit": 0},
 			{"name": "RECEIPT", "sha256": sha(receipt), "result": "QUALIFIED"},
 			{"name": "DONE", "exit": 0},
 		}},
-		slotgatea.DocAttemptBinding: map[string]any{"attempt_id": att, "actuator_instance": inst, "binding": map[string]any{
+		slotadmission.DocAttemptBinding: map[string]any{"attempt_id": att, "actuator_instance": inst, "binding": map[string]any{
 			"family": got.Family, "actuator_id": got.ActuatorID, "target_identity": identity, "namespace": synNS, "target_ref": synRef,
 			"params": got.Params, "attempt_id": att, "actuator_instance": inst}},
-		slotgatea.DocTarget: map[string]any{"ref": synRef, "target": map[string]any{"kind": got.Target.Kind, "namespace": synNS,
+		slotadmission.DocTarget: map[string]any{"ref": synRef, "target": map[string]any{"kind": got.Target.Kind, "namespace": synNS,
 			"deployment": got.Target.Service, "slot": got.Target.Slot, "container": "arena-node"}, "identity": identity},
 	} {
 		if docs[p], err = doc(v); err != nil {
 			return nil, nil, err
 		}
 	}
-	docs[slotgatea.ReceiptDoc(got.ActuatorID)] = receipt
+	docs[slotadmission.ReceiptDoc(got.ActuatorID)] = receipt
 	var paths []string
 	for p := range docs {
 		paths = append(paths, p)
@@ -118,8 +118,8 @@ func Envelope(got slotgatea.Binding, issuedAt time.Time) (envelope, qualificatio
 	for _, p := range paths {
 		fmt.Fprintf(&b, "%s  ./%s\n", sha(docs[p]), p)
 	}
-	docs[slotgatea.DocSeal] = []byte(b.String())
-	envelope, err = slotgatea.PackSlotReceipt(docs)
+	docs[slotadmission.DocSeal] = []byte(b.String())
+	envelope, err = slotadmission.PackSlotReceipt(docs)
 	if err != nil {
 		return nil, nil, err
 	}

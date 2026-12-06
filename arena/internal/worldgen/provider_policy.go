@@ -36,7 +36,7 @@ type providerPolicyDocument struct {
 	QualificationSnapshot map[string]providerQualificationRecord `json:"qualification_snapshot"`
 }
 
-//go:embed provider_policy_v2_2_day4b.json
+//go:embed provider_policy.json
 var providerPolicyV22Day4B []byte
 
 var (

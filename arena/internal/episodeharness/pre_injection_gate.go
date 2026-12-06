@@ -11,7 +11,7 @@ import (
 // Run-level pre-injection screen gate (release candidate Path A,
 // docs/factory-v2/RELEASE-CANDIDATE-PATHA.md).
 //
-// The version-8 options screen (experiment_v2.go) is part of the scenario:
+// The version-8 options screen (experiment_options.go) is part of the scenario:
 // it changes the scenario version, front door, onset and phase policy. The
 // gate is the same refuse-only screen as a RUN-LEVEL safety check, outside
 // the scenario: its canonical bytes, plan ID, digest, schedule, onset,

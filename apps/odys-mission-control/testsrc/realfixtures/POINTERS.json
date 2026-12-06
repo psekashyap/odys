@@ -4,23 +4,23 @@
   "fixtures": [
     {
       "id": "dq-v4-healthy-e1",
-      "path": "arena/internal/factory/externaldq/testdata/v4-D9-S1-H0-healthy-E1/dq.json",
+      "path": "apps/odys-mission-control/testsrc/realfixtures/dq/healthy/dq.json",
       "sha256": "2ac606726668d167ca0580af112829267b76512022729c85f0d0bbc392fccd21",
       "schema": "day8-eng.c3.stage-evidence-dq.v4",
-      "sealed_by": "arena/internal/factory/externaldq/testdata/PROVENANCE.txt",
+      "sealed_by": "apps/odys-mission-control/testsrc/realfixtures/dq/PROVENANCE.txt",
       "class": "EVAL",
       "provenance": "Real DQ v4 tool output (v4 tools, PROPOSED at the time) on a sealed Day 8 S1-H0 stage, contract scenario E1; generator record GENERATED-dq4.json.",
-      "seal_format": "sha256sums"
+      "seal_format": "sha-listed"
     },
     {
       "id": "dq-v4-fault-e2",
-      "path": "arena/internal/factory/externaldq/testdata/v4-D9-S1-E1-fault-E2/dq.json",
+      "path": "apps/odys-mission-control/testsrc/realfixtures/dq/fault/dq.json",
       "sha256": "7d22cd6d7e82b0c6f686a8885c06f085ac887ebb73529c0074fae8a65347bcae",
       "schema": "day8-eng.c3.stage-evidence-dq.v4",
-      "sealed_by": "arena/internal/factory/externaldq/testdata/PROVENANCE.txt",
+      "sealed_by": "apps/odys-mission-control/testsrc/realfixtures/dq/PROVENANCE.txt",
       "class": "EVAL",
       "provenance": "Real DQ v4 tool output on a sealed Day 8 stage, contract scenario E2, actuator F-SERVICE-LATENCY; generator record GENERATED-dq4.json.",
-      "seal_format": "sha256sums"
+      "seal_format": "sha-listed"
     },
     {
       "id": "dataset-def033-bsd-h0",
@@ -164,21 +164,21 @@
     },
     {
       "id": "eligibility-v4-d9-s1-e1-fault-e2",
-      "path": "arena/internal/factory/externaldq/testdata/v4-D9-S1-E1-fault-E2/eligibility.json",
+      "path": "apps/odys-mission-control/testsrc/realfixtures/dq/fault/eligibility.json",
       "sha256": "11f74a589f3cc988765639b31ddf89bd9d3973e9ce6ae5b9cc36fdacbb3f1c75",
       "schema": "day8-c4.training-eligibility.v4",
-      "sealed_by": "arena/internal/factory/externaldq/testdata/PROVENANCE.txt",
-      "seal_format": "sha256sums",
+      "sealed_by": "apps/odys-mission-control/testsrc/realfixtures/dq/PROVENANCE.txt",
+      "seal_format": "sha-listed",
       "class": "EVAL",
       "provenance": "Training eligibility v4 bound to the DQ v4 report of the same stage (v4-D9-S1-E1-fault-E2)."
     },
     {
       "id": "eligibility-v4-d9-s1-h0-healthy-e1",
-      "path": "arena/internal/factory/externaldq/testdata/v4-D9-S1-H0-healthy-E1/eligibility.json",
+      "path": "apps/odys-mission-control/testsrc/realfixtures/dq/healthy/eligibility.json",
       "sha256": "274fcd88825962115f9766596e79de33489dead74d3b844716db2d815033db1e",
       "schema": "day8-c4.training-eligibility.v4",
-      "sealed_by": "arena/internal/factory/externaldq/testdata/PROVENANCE.txt",
-      "seal_format": "sha256sums",
+      "sealed_by": "apps/odys-mission-control/testsrc/realfixtures/dq/PROVENANCE.txt",
+      "seal_format": "sha-listed",
       "class": "EVAL",
       "provenance": "Training eligibility v4 bound to the DQ v4 report of the same stage (v4-D9-S1-H0-healthy-E1)."
     },
@@ -190,7 +190,7 @@
       "sealed_by": "",
       "seal_format": "self-pinned",
       "class": "EVAL",
-      "provenance": "Bare world.json (WorldSpec) produced by worldgen dfea459 and kept byte-for-byte by d6_rc_capacity_regression_test.go. NOT pinned by any sealing record: pinned only by this sha256 (disclosed)."
+      "provenance": "Bare world.json (WorldSpec) produced by worldgen dfea459 and kept byte-for-byte by recorded_world_capacity_test.go. NOT pinned by any sealing record: pinned only by this sha256 (disclosed)."
     },
     {
       "id": "world-world-335556-v2",
@@ -200,7 +200,7 @@
       "sealed_by": "",
       "seal_format": "self-pinned",
       "class": "EVAL",
-      "provenance": "Bare world.json (WorldSpec) produced by worldgen dfea459 and kept byte-for-byte by d6_rc_capacity_regression_test.go. NOT pinned by any sealing record: pinned only by this sha256 (disclosed)."
+      "provenance": "Bare world.json (WorldSpec) produced by worldgen dfea459 and kept byte-for-byte by recorded_world_capacity_test.go. NOT pinned by any sealing record: pinned only by this sha256 (disclosed)."
     },
     {
       "id": "world-world-950180-v2",
@@ -210,7 +210,7 @@
       "sealed_by": "",
       "seal_format": "self-pinned",
       "class": "EVAL",
-      "provenance": "Bare world.json (WorldSpec) produced by worldgen dfea459 and kept byte-for-byte by d6_rc_capacity_regression_test.go. NOT pinned by any sealing record: pinned only by this sha256 (disclosed)."
+      "provenance": "Bare world.json (WorldSpec) produced by worldgen dfea459 and kept byte-for-byte by recorded_world_capacity_test.go. NOT pinned by any sealing record: pinned only by this sha256 (disclosed)."
     }
   ]
 }

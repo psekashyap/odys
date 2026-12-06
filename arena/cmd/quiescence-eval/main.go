@@ -1,7 +1,7 @@
 // Command quiescence-eval runs the unchanged Q01 quiescence evaluation
 // (internal/factory/q01.Evaluate) over one episode stage directory and
 // prints the verdict JSON. It is the V2 smoke driver for runs made outside
-// the production supervisor: it builds exactly the q01.Input the
+// the production supervisor: it builds exactly the quiescence.Input the
 // controller builds (productionrun/d9_q01.go) from flags, and changes no
 // threshold or logic. It reads only; it writes nothing but stdout.
 //
@@ -38,7 +38,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/psekashyap/odys/arena/internal/factory/q01"
+	"github.com/psekashyap/odys/arena/internal/factory/quiescence"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -47,7 +47,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("quiescence-eval", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var (
-		in                q01.Input
+		in                quiescence.Input
 		gateAEnd, tolPath string
 		contractPath      string
 		contractSHA       string
@@ -129,9 +129,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if binding != nil {
 		pin = binding.TolerancesSHA256()
 	}
-	load := q01.LoadTolerances // -tolerances: the V1-science record path (v1-v3)
+	load := quiescence.LoadTolerances // -tolerances: the V1-science record path (v1-v3)
 	if binding != nil {
-		load = q01.LoadTolerancesV4 // -contract: the governing v4 record
+		load = quiescence.LoadTolerancesV4 // -contract: the governing v4 record
 	}
 	if in.Tolerances, err = load(tolPath, pin); err != nil {
 		fmt.Fprintf(stderr, "quiescence-eval: %v\n", err)
@@ -145,7 +145,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	out, err := json.MarshalIndent(q01.Evaluate(in), "", "  ")
+	out, err := json.MarshalIndent(quiescence.Evaluate(in), "", "  ")
 	if err != nil {
 		fmt.Fprintf(stderr, "quiescence-eval: %v\n", err)
 
@@ -157,11 +157,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 // ContractSchema is the frozen experiment contract's schema (I4); the
-// binding lives in q01 (contract_binding_v4.go) so q01c can reuse it.
-const ContractSchema = q01.ContractSchemaV2
+// binding lives in q01 (contract_binding.go) so q01c can reuse it.
+const ContractSchema = quiescence.ContractSchemaV2
 
-type contractBinding = q01.ContractBinding
+type contractBinding = quiescence.ContractBinding
 
-func readContract(path, pin string) (*contractBinding, error) { return q01.ReadContractV4(path, pin) }
+func readContract(path, pin string) (*contractBinding, error) {
+	return quiescence.ReadContractV4(path, pin)
+}
 
-func scientificSHA256(raw []byte) (string, error) { return q01.ContractScientificSHA256(raw) }
+func scientificSHA256(raw []byte) (string, error) { return quiescence.ContractScientificSHA256(raw) }

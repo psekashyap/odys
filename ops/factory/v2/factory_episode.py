@@ -39,7 +39,7 @@ HEARTBEAT_STALE_S = 45   # runner-only monitor-loss window (no policy limit exis
 # 0 < v <= policy guard.teardown_timeout_s. The V1 stage templates used 600 s; FACTORY uses that, capped at the policy bound.
 UNWIND_WAIT_S = 600
 OPERATOR_GO = 'OPERATOR-GO.json'   # <run_dir>/OPERATOR-GO.json: the runner's per-step GO (authorize_runner)
-# arena/internal/factory/d9live/runner.go runEvidenceRoots: the arena-gate roots that must pre-exist (env key -> family_inputs root)
+# the arena-gate run evidence roots (formerly mirrored from d9live runEvidenceRoots): the arena-gate roots that must pre-exist (env key -> family_inputs root)
 EVIDENCE_ROOT_KEYS = ('ARENA_WORLD_ARTIFACT_ROOT', 'ARENA_EPISODE_TELEMETRY_ROOT', 'ARENA_EPISODE_LOG_ROOT', 'ARENA_EPISODE_PROOF_ROOT')
 
 

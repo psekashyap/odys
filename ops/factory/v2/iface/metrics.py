@@ -1,7 +1,7 @@
 """I10 odys.factory.v2.metric-catalogue.v1: the mechanism evidence metrics a fault requirement, a science policy or a contract
 check may name.
 
-Seeded with the closed Q01 metric set (arena/internal/factory/q01/tolerances.go `Metrics`, the seven names a v1-v3 tolerance
+Seeded with the closed Q01 metric set (arena/internal/factory/quiescence/tolerances.go `Metrics`, the seven names a v1-v3 tolerance
 record may carry; `q01_v3_supported: true`) plus the mechanism metrics the generalized families and compounds need beyond them
 (`q01_v3_supported: false`: the evaluator workstream F must extend quiescence-eval / the V2 evaluator, or a generalized
 arena.d9.q01-tolerances.v4, before a contract check on such a metric can be judged).

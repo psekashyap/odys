@@ -33,7 +33,18 @@ VERIFY_SCHEMA = common.schema('build-verification')
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 EXECUTABLES = ('arena-gate', 'arena-ctl', 'admit-tool', 'gatea-tool', 'episode-inspect', 'quiescence-eval', 'factory-target', 'stage-seal')
 GUARDBRIDGE_GO = 'arena/internal/factory/guardbridge/guardbridge.go'
-TOOLCHAIN_GO = 'arena/internal/factory/d9live/toolchain.go'
+# The stage toolchain (formerly the Tool constants of arena/internal/factory/d9live/toolchain.go, parsed here): every
+# stage tool the executor stages, by name, with its repository path. Their bytes are measured, never pinned (Rule 6).
+STAGE_TOOLS = {
+    'runner': 'tools/runner/runner.py',
+    'guard': 'tools/guard/guard_v5_def010.py',
+    'export_prom': 'tools/runner/export_prom_v3.py',
+    'driver_l1a3': 'tools/runner/qual_driver_l1a3.py',
+    'driver_v5': 'tools/drivers/qual_driver_v5.py',
+    'driver_kafka': 'tools/drivers/qual_driver_v6_kafka.py',
+    'driver_bad': 'tools/drivers/qual_driver_v6_def010.py',
+    'launch_v2': 'tools/runner/launch_v2.py',
+}
 GUARD_PY = 'tools/guard/guard_v5_def010.py'
 RUNNER_PY = 'tools/runner/runner.py'
 BARRIER_PY = 'ops/factory/v2/startup_barrier.py'
@@ -142,12 +153,6 @@ def parse_guard_rules(src):
             'live_consecutive': int(one(r'^\s*LiveConsecutive\s*=\s*([0-9]+)\s*$', 'LiveConsecutive'))}
 
 
-def parse_tools(src):
-    """{tool name: repository path} of the stage toolchain (d9live/toolchain.go Tool constants and their source comments)."""
-    consts = re.findall(r'^\s*(Tool[A-Za-z0-9]+)\s+Tool\s*=\s*"([a-z0-9_]+)"\s*//\s*(\S+)', src, re.M)
-    if not consts:
-        raise BuildRefused('toolchain.go: no Tool constants')
-    return {name: path for _, name, path in consts}
 
 
 def policy_ceilings(compiled):
@@ -177,7 +182,7 @@ def guard_identity(repo=REPO):
     compiled = parse_guardbridge(gb)
     rules = parse_guard_rules(gb)
     tools = {}
-    for name, rel in sorted(parse_tools(_read(repo, TOOLCHAIN_GO).decode()).items()):
+    for name, rel in sorted(STAGE_TOOLS.items()):
         tools[name] = {'source': rel, 'sha256': sha_bytes(_read(repo, rel))}
     guard_sha = sha_bytes(_read(repo, GUARD_PY))
     return tools, {'guard_source': GUARD_PY, 'guard_source_sha256': guard_sha, 'pin_sha256': guard_sha,

@@ -177,7 +177,7 @@ step-down. Aligning I3 with the I4 naming would be a later bump.
 Consumer impact: ops/factory/v2/executor_config.py (owner B) builds recovery_anchor as {mode, tail_s} and validates through
 iface.executor. On this revision 5 of the 27 tests in test_v2_executor_config.py are refused with "recovery_anchor.max_inflight_s:
 is required" until B computes and emits max_inflight_s / max_inflight_provenance. The Go ExperimentOptions decoder needs the
-same two keys. F's evaluators (v4.py, evaluate_v4.go) already implement the binomial_upper ruling; their provisional
+same two keys. F's evaluators (v4.py, generalized.go) already implement the binomial_upper ruling; their provisional
 NonBusinessEndpoints filter is not part of I10.
 
 ## 1.7
@@ -254,7 +254,7 @@ downgrading every FAIL, with detail GUARD_DEPARTURE, on a measured guard departu
 | I2 fault-requirements.v1 | `v1_reference {governing: false (forced), note, record?: {schema, sha256}}`: a V1 value or record the family is compared against. It is a comparison label only, never a floor, fallback or veto | C-F07 |
 | I2 fault-requirements.v1 | `compound_roles_allowed` takes role labels `^([A-Z]\|any)$`, one capital letter per compound member role, so an N >= 3 compound names A, B, C, ... (1..26 distinct labels, or exactly `['any']`; absent = `['any']`). The 1.1 values keep their meaning | D |
 | I10 metric-catalogue.v1 | the compound_only entries are judged in the compound record `arena.d9.q01-tolerances.v4` with `fault_count` N (the number of members). Every compound_only aggregation is a test at the check's design_alpha, using (1 - design_alpha) intervals where the text said a fixed 95 % | D |
-| I2 / I10 | `iface.fault.MAX_EFFECT_WINDOW_S` (3599) is pinned by a test against `arena/internal/episodeharness/experiment_v2.go` MaxExperimentWindow, and equals `executor.MAX_WINDOW_S` | LEAD |
+| I2 / I10 | `iface.fault.MAX_EFFECT_WINDOW_S` (3599) is pinned by a test against `arena/internal/episodeharness/experiment_options.go` MaxExperimentWindow, and equals `executor.MAX_WINDOW_S` | LEAD |
 
 ## 1.11
 `iface.REVISION` is `'1.11'`. `examples-1.10/` is frozen (14 files). Source: REVIEW-GEN-C-ea36232 MAJOR-2.

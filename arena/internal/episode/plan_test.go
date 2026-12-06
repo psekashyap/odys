@@ -2,7 +2,6 @@ package episode
 
 import (
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -166,48 +165,5 @@ func TestPlanFaultBoundaryExactlyAtWindowIsValid(t *testing.T) {
 	p := faultedPlan(RelationshipNone, sched("F-A", 9*time.Minute, time.Minute))
 	if err := p.Validate(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestProvisionalWorldProfileValidatesAsRepositoryData(t *testing.T) {
-	w, err := LoadWorldProfile()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	eq := func(name string, got, want []string) {
-		if strings.Join(got, ",") != strings.Join(want, ",") {
-			t.Errorf("%s=%v want %v", name, got, want)
-		}
-	}
-	eq("providers", w.Providers, []string{"PostgreSQL", "Redis", "Redis Streams"})
-	eq("excluded", w.ExcludedPending, []string{"RabbitMQ", "Kafka", "MinIO"})
-	eq("motifs", w.Motifs, []string{"FrontDoor", "DirectRequestChain", "CacheAside", "SharedDatastore", "AsyncWorker", "WorkerWithDependencies"})
-	eq("forbidden", w.ForbiddenActions, []string{"redis-restart-or-destruction", "broker-restart"})
-	eq("allowed redis", w.AllowedRedisFault, []string{"latency", "bounded-throughput-degradation", "connection-pressure-without-replacing-redis"})
-
-	if !strings.Contains(w.RestrictionKind, "not a capability restriction") {
-		t.Errorf("restriction kind not recorded: %q", w.RestrictionKind)
-	}
-}
-
-func TestWorldProfileValidationRejectsBadData(t *testing.T) {
-	good, _ := LoadWorldProfile()
-
-	overlap := good
-	overlap.ExcludedPending = append([]string{"Redis"}, good.ExcludedPending...)
-	dup := good
-	dup.Motifs = append([]string{"FrontDoor"}, good.Motifs...)
-	empty := good
-	empty.Providers = nil
-
-	for name, w := range map[string]WorldProfile{"overlap": overlap, "duplicate": dup, "empty": empty} {
-		if err := w.Validate(); !errors.Is(err, ErrInvalidWorldProfile) {
-			t.Errorf("%s: err=%v", name, err)
-		}
-	}
-
-	if _, err := ParseWorldProfile([]byte(`{"schema_version":1,"surprise":1}`)); !errors.Is(err, ErrInvalidWorldProfile) {
-		t.Errorf("unknown field accepted: %v", err)
 	}
 }

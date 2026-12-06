@@ -25,7 +25,7 @@ import (
 	"github.com/psekashyap/odys/arena/internal/factory/production"
 	"github.com/psekashyap/odys/arena/internal/factory/production/pilotgate"
 	"github.com/psekashyap/odys/arena/internal/factory/production/pilotgate/pilotgatetest"
-	"github.com/psekashyap/odys/arena/internal/factory/slotgatea"
+	"github.com/psekashyap/odys/arena/internal/factory/slotadmission"
 	"github.com/psekashyap/odys/arena/internal/fault/live"
 	"github.com/psekashyap/odys/arena/internal/fault/qualification"
 	"github.com/psekashyap/odys/arena/internal/kubectl"
@@ -171,9 +171,9 @@ func d9Setup(t *testing.T, o d9Opts) d9Case {
 	if o.mode == factory.EpisodeModeControlledFault {
 		fam, _ := s.Authority.Family(slot.Fault.Family)
 		params := fam.Ladder[0]
-		b := slotgatea.Binding{BuildSHA256: d9Build.ExecutableSHA256, GoVersion: d9Build.GoVersion, Revision: d9Build.VCSRevision,
+		b := slotadmission.Binding{BuildSHA256: d9Build.ExecutableSHA256, GoVersion: d9Build.GoVersion, Revision: d9Build.VCSRevision,
 			KubeContext: d9KubeContext, ClusterUID: o.envelopeUID, WorldBundleSHA256: slot.WorldBundleSHA256, ActuatorID: slot.Fault.ActuatorID,
-			Family: slot.Fault.Family, Target: slotgatea.Target{Kind: slot.Fault.ProviderKind, Service: slot.Fault.TargetService, Slot: slot.Fault.TargetSlot},
+			Family: slot.Fault.Family, Target: slotadmission.Target{Kind: slot.Fault.ProviderKind, Service: slot.Fault.TargetService, Slot: slot.Fault.TargetSlot},
 			Params: params}
 		envelope, qr, err := pilotgatetest.Envelope(b, time.Now().Add(-10*time.Minute))
 		if err != nil {

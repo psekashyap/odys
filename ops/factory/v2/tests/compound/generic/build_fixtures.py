@@ -1,4 +1,4 @@
-"""Generic compound fixtures for the Go q01c v2 evaluator (arena/internal/factory/q01c/zz_q01c_generic_test.go), built through
+"""Generic compound fixtures for the Go q01c v2 evaluator (arena/internal/factory/compound/generic_test.go), built through
 compound_spec: each case is an I7 compound-spec.v1 made by compound_spec.declare on a synthetic arena slot-truth world, plus the
 attribution planning compound_spec.plan computes for it (separation and removal guard per member, which compound.py's contract path
 freezes into the I4 members.by_step[step].planning block). No family is special-cased: the cases differ only in their member lists.

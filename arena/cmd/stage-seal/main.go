@@ -1,7 +1,7 @@
 // Command stage-seal seals one finished V2 smoke stage directory exactly
 // as the D9 controller seals a stage (custody.SealSlot: a write-once
 // SHA256SUMS inside the stage, then custody.Reverify) and writes the
-// stage's external seal pin beside it (d9live.SealPinPath: <dir>.SEAL.sha256,
+// stage's external seal pin beside it (custody.SealPinPath: <dir>.SEAL.sha256,
 // the external DQ's --seal-file). It adds no rule and touches nothing else.
 //
 //	stage-seal <absolute-stage-dir>
@@ -15,7 +15,6 @@ import (
 	"os"
 
 	"github.com/psekashyap/odys/arena/internal/factory/custody"
-	"github.com/psekashyap/odys/arena/internal/factory/d9live"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -27,7 +26,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	dir := args[0]
-	pin := d9live.SealPinPath(dir)
+	pin := custody.SealPinPath(dir)
 	if _, err := os.Lstat(pin); err == nil {
 		fmt.Fprintf(stderr, "stage-seal: %s already exists (write-once)\n", pin)
 

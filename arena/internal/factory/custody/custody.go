@@ -63,6 +63,10 @@ type Manifest struct {
 	Entries []Entry
 }
 
+// SealPinPath is the external seal pin of a stage directory (the
+// validator's --seal-file): a sibling file, never inside the stage.
+func SealPinPath(dir string) string { return dir + ".SEAL.sha256" }
+
 func sha256Hex(b []byte) string {
 	s := sha256.Sum256(b)
 

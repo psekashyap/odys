@@ -78,7 +78,7 @@ class Tmp(unittest.TestCase):
 
 class TestDerivation(Tmp):
     def test_v1_golden_hash_core(self):
-        # arena/internal/factory/production/d9_rev3_test.go rev2GoldenSeeds128 (embedded pilot authority, 6 slots x c 0..127)
+        # arena/internal/factory/production/pilot_revision_test.go rev2GoldenSeeds128 (embedded pilot authority, 6 slots x c 0..127)
         h = hashlib.sha256()
         for slot in range(6):
             for c in range(128):

@@ -4,7 +4,7 @@
 // EnvPilotAuthority / EnvPilotAuthoritySHA256), verifies the claim
 // against the sealed pilot schedule (production.VerifyPilotEpisode) and, for
 // a CONTROLLED_FAULT slot, attests the fault parameter with the slot's own
-// world-bound Gate-A receipt envelope through A2's slotgatea.Admit.
+// world-bound Gate-A receipt envelope through A2's slotadmission.Admit.
 //
 // It reads only the files it is told about (the schedule and the receipt
 // envelope); it touches no cluster. cmd/arena-gate/factory.go calls Verify.
@@ -23,7 +23,7 @@ import (
 
 	"github.com/psekashyap/odys/arena/internal/factory"
 	"github.com/psekashyap/odys/arena/internal/factory/production"
-	"github.com/psekashyap/odys/arena/internal/factory/slotgatea"
+	"github.com/psekashyap/odys/arena/internal/factory/slotadmission"
 	"github.com/psekashyap/odys/arena/internal/fault/qualification"
 )
 
@@ -31,7 +31,7 @@ import (
 // controller after its per-slot Gate-A sub-phase).
 const (
 	// EnvSlotGateAReceipt is the path of the slot Gate-A receipt envelope
-	// (slotgatea.SlotReceiptSchema) whose sha256 the context pins in
+	// (slotadmission.SlotReceiptSchema) whose sha256 the context pins in
 	// controlled_fault.sealed_parameters_sha256.
 	EnvSlotGateAReceipt = "ARENA_D9_SLOT_GATE_A_RECEIPT"
 	// EnvSlotGateAReceiptB (C14-COMPOUND) is member B's slot Gate-A
@@ -131,11 +131,11 @@ func LoadAuthority(getenv func(string) string, contextSHA256, kubeContext, clust
 }
 
 // ProviderPolicy is the slot Gate-A admission policy of an episode:
-// slotgatea.DefaultPolicy, admitting the receipt of an IMPLEMENTED_UNVERIFIED
+// slotadmission.DefaultPolicy, admitting the receipt of an IMPLEMENTED_UNVERIFIED
 // provider family (Kafka, RabbitMQ, MinIO) as well. The receipt itself, its
 // binding and its age are verified exactly as for every other family.
-func ProviderPolicy() slotgatea.Policy {
-	p := slotgatea.DefaultPolicy()
+func ProviderPolicy() slotadmission.Policy {
+	p := slotadmission.DefaultPolicy()
 	p.AllowProviderUnverified = true
 
 	return p
@@ -144,13 +144,13 @@ func ProviderPolicy() slotgatea.Policy {
 var hex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // ReceiptAttestor admits one slot Gate-A receipt envelope against the
-// episode's binding with slotgatea.Admit.
+// episode's binding with slotadmission.Admit.
 type ReceiptAttestor struct {
 	Receipt     []byte
 	Build       qualification.BuildIdentity
 	KubeContext string
 	ClusterUID  string
-	Policy      slotgatea.Policy
+	Policy      slotadmission.Policy
 	Now         func() time.Time
 }
 
@@ -163,11 +163,11 @@ func (r ReceiptAttestor) AttestPilotGateA(b production.PilotFaultBinding) error 
 	if r.Now == nil {
 		return errors.New("no clock")
 	}
-	v := slotgatea.Admit(r.Receipt, slotgatea.Binding{
+	v := slotadmission.Admit(r.Receipt, slotadmission.Binding{
 		BuildSHA256: r.Build.ExecutableSHA256, GoVersion: r.Build.GoVersion, Revision: r.Build.VCSRevision, VCSModified: r.Build.VCSModified,
 		KubeContext: r.KubeContext, ClusterUID: r.ClusterUID, WorldBundleSHA256: b.WorldBundleSHA256,
 		ActuatorID: b.ActuatorID, Family: b.Family,
-		Target: slotgatea.Target{Kind: b.TargetKind, Service: b.TargetService, Slot: b.TargetSlot},
+		Target: slotadmission.Target{Kind: b.TargetKind, Service: b.TargetService, Slot: b.TargetSlot},
 		Params: b.Params,
 	}, r.Policy, r.Now())
 	if !v.Admitted() {
@@ -211,7 +211,7 @@ type Pending struct {
 	Receipt            []byte
 	Binding            production.PilotFaultBinding
 	DeclaredClusterUID string
-	Policy             slotgatea.Policy
+	Policy             slotadmission.Policy
 	Now                func() time.Time
 }
 
@@ -219,27 +219,27 @@ type Pending struct {
 func (p *Pending) ActuatorID() string { return p.Binding.ActuatorID }
 
 // AdmitObserved admits the slot Gate-A receipt against the observed cluster:
-// the observed kube-system UID must equal the declared one; slotgatea.Admit
+// the observed kube-system UID must equal the declared one; slotadmission.Admit
 // runs with the OBSERVED context and UID and the running build; and the
 // receipt store's qualification receipt for the actuator (storeReceipt, the
 // exact bytes arena-gate's episode registry will load) must be the one the
 // envelope embeds. It returns the refusal reason and error, or the verdict.
-func (p *Pending) AdmitObserved(observed qualification.EnvironmentIdentity, build qualification.BuildIdentity, storeReceipt []byte, storeErr error) (slotgatea.Verdict, string, error) {
+func (p *Pending) AdmitObserved(observed qualification.EnvironmentIdentity, build qualification.BuildIdentity, storeReceipt []byte, storeErr error) (slotadmission.Verdict, string, error) {
 	if p.DeclaredClusterUID == "" {
-		return slotgatea.Verdict{}, RefuseClusterUIDUndeclared, fmt.Errorf("%s is not set", EnvClusterUID)
+		return slotadmission.Verdict{}, RefuseClusterUIDUndeclared, fmt.Errorf("%s is not set", EnvClusterUID)
 	}
 	if observed.ClusterUID == "" || observed.ClusterUID != p.DeclaredClusterUID {
-		return slotgatea.Verdict{}, RefuseClusterUIDMismatch, fmt.Errorf("observed cluster %q is not the declared %q", observed.ClusterUID, p.DeclaredClusterUID)
+		return slotadmission.Verdict{}, RefuseClusterUIDMismatch, fmt.Errorf("observed cluster %q is not the declared %q", observed.ClusterUID, p.DeclaredClusterUID)
 	}
 	now := p.Now
 	if now == nil {
 		now = time.Now
 	}
-	v := slotgatea.Admit(p.Receipt, slotgatea.Binding{
+	v := slotadmission.Admit(p.Receipt, slotadmission.Binding{
 		BuildSHA256: build.ExecutableSHA256, GoVersion: build.GoVersion, Revision: build.VCSRevision, VCSModified: build.VCSModified,
 		KubeContext: observed.KubeContext, ClusterUID: observed.ClusterUID, WorldBundleSHA256: p.Binding.WorldBundleSHA256,
 		ActuatorID: p.Binding.ActuatorID, Family: p.Binding.Family,
-		Target: slotgatea.Target{Kind: p.Binding.TargetKind, Service: p.Binding.TargetService, Slot: p.Binding.TargetSlot},
+		Target: slotadmission.Target{Kind: p.Binding.TargetKind, Service: p.Binding.TargetService, Slot: p.Binding.TargetSlot},
 		Params: p.Binding.Params,
 	}, p.Policy, now())
 	if !v.Admitted() {
@@ -334,7 +334,7 @@ func VerifyAdmission(in Input) (Admission, string, error) {
 	return adm, "", nil
 }
 
-func verifyPending(in Input, s production.PilotSealed, policy slotgatea.Policy) (production.Slot, *Pending, string, error) {
+func verifyPending(in Input, s production.PilotSealed, policy slotadmission.Policy) (production.Slot, *Pending, string, error) {
 	if in.Context.ControlledFaultB != nil || (in.Getenv != nil && in.Getenv(EnvSlotGateAReceiptB) != "") {
 		return production.Slot{}, nil, production.RefuseCompoundMismatch, errors.New("a compound claim is verified with verifyPendingMembers")
 	}
@@ -392,7 +392,7 @@ func verifyPending(in Input, s production.PilotSealed, policy slotgatea.Policy) 
 // attested each against its own receipt envelope, A's from
 // EnvSlotGateAReceipt and B's from EnvSlotGateAReceiptB, returning one
 // pending observed-cluster admission per member.
-func verifyPendingMembers(in Input, s production.PilotSealed, policy slotgatea.Policy) (production.Slot, *Pending, *Pending, string, error) {
+func verifyPendingMembers(in Input, s production.PilotSealed, policy slotadmission.Policy) (production.Slot, *Pending, *Pending, string, error) {
 	pathB := ""
 	if in.Getenv != nil {
 		pathB = in.Getenv(EnvSlotGateAReceiptB)

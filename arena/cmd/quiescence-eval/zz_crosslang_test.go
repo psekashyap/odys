@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/psekashyap/odys/arena/internal/factory/q01"
+	"github.com/psekashyap/odys/arena/internal/factory/quiescence"
 )
 
 // Review REVIEW-GEN-F-2960a99 M-6: the Go driver (this command, -contract)
@@ -37,7 +37,7 @@ func TestGoAgreesWithThePythonEvaluatorOnTheV4Fixtures(t *testing.T) {
 			// The gate_a_departure.v1 golden fixtures are judged with the
 			// (review-gated) guard computation enabled on both sides.
 			if strings.HasPrefix(filepath.Base(dir), "v4-gate-") {
-				defer q01.SetGateADepartureEnabled(true)()
+				defer quiescence.SetGateADepartureEnabled(true)()
 			}
 			var sub struct {
 				ActuatorID     string `json:"actuator_id"`
@@ -73,7 +73,7 @@ func TestGoAgreesWithThePythonEvaluatorOnTheV4Fixtures(t *testing.T) {
 			if code := run(args, &out, &errOut); code != 0 {
 				t.Fatalf("quiescence-eval -contract exit %d: %s", code, errOut.String())
 			}
-			var v q01.Verdict
+			var v quiescence.Verdict
 			if err := json.Unmarshal(out.Bytes(), &v); err != nil {
 				t.Fatal(err)
 			}
@@ -137,7 +137,7 @@ func keys(m map[string]float64) []string {
 	return out
 }
 
-func ids(cs []q01.Check) []string {
+func ids(cs []quiescence.Check) []string {
 	out := make([]string, 0, len(cs))
 	for _, c := range cs {
 		out = append(out, c.ID+"="+c.Status)

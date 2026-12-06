@@ -196,8 +196,8 @@ def wall_clock_problems(runners):
 # absent; tests/families/test_base asserts cited == source, so a Go change breaks a test instead of drifting.
 EXECUTOR_FLOORS_CITED = {
     'min_baseline_s': ('MinBaselineBeforeOnset', 'internal/episodeharness/onset.go', 120.0),
-    'max_window_s': ('MaxExperimentWindow', 'internal/episodeharness/experiment_v2.go', 3599.0),
-    'min_onset_after_baseline_s': ('MinOnsetAfterBaseline', 'internal/episodeharness/experiment_v2.go', 60.0)}
+    'max_window_s': ('MaxExperimentWindow', 'internal/episodeharness/experiment_options.go', 3599.0),
+    'min_onset_after_baseline_s': ('MinOnsetAfterBaseline', 'internal/episodeharness/experiment_options.go', 60.0)}
 _GO_UNITS = {'Nanosecond': 1e-9, 'Microsecond': 1e-6, 'Millisecond': 1e-3, 'Second': 1.0, 'Minute': 60.0, 'Hour': 3600.0}
 
 

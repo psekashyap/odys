@@ -1,5 +1,5 @@
 // gatea-tool: DAY8-LIVE-02 L1 attempt-3 helper. It contains NO contract logic of its own: every
-// answer comes from the unchanged candidate packages (gatea.Plan.Binding, production.TargetFacts,
+// answer comes from the unchanged candidate packages (calibration.Plan.Binding, production.TargetFacts,
 // live.LoadConfig). DIAGNOSTIC/UNQUALIFIED.
 //
 //	gatea-tool replay-day7 PLAN.json RUNG          -> attempt id the real code derives for a frozen Day 7 plan
@@ -15,7 +15,7 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/psekashyap/odys/arena/internal/factory/gatea"
+	"github.com/psekashyap/odys/arena/internal/factory/calibration"
 	"github.com/psekashyap/odys/arena/internal/factory/production"
 	"github.com/psekashyap/odys/arena/internal/fault/live"
 	"github.com/psekashyap/odys/arena/internal/worldgen"
@@ -50,19 +50,19 @@ func main() {
 	a := os.Args[2:]
 	switch os.Args[1] {
 	case "replay-day7":
-		var p gatea.Plan
+		var p calibration.Plan
 		strict(a[0], &p)
 		i, _ := strconv.Atoi(a[1])
 		b := p.Binding(i)
 		out(map[string]any{"attempt_id": b.AttemptID, "actuator_instance": b.ActuatorInstance})
 	case "attempt-id":
-		var t gatea.QualificationTarget
+		var t calibration.QualificationTarget
 		strict(a[0], &t)
 		var params map[string]int64
 		if err := json.Unmarshal([]byte(a[4]), &params); err != nil {
 			die("params: %v", err)
 		}
-		p := gatea.Plan{AuthoritySHA256: a[1], Family: a[2], ActuatorID: a[3], Target: t, Rungs: []gatea.Rung{{Index: 0, Params: params}}}
+		p := calibration.Plan{AuthoritySHA256: a[1], Family: a[2], ActuatorID: a[3], Target: t, Rungs: []calibration.Rung{{Index: 0, Params: params}}}
 		b := p.Binding(0)
 		out(map[string]any{"attempt_id": b.AttemptID, "actuator_instance": b.ActuatorInstance, "binding": b})
 	case "fact":

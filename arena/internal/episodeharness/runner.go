@@ -43,7 +43,7 @@ type Runner struct {
 	// own baseline phase. An error is not drained.
 	Drain DrainCheck
 	// Screen reads the baseline internal rate for a scenario whose options
-	// declare a pre-injection screen (experiment_v2.go); nil refuses such a
+	// declare a pre-injection screen (experiment_options.go); nil refuses such a
 	// scenario and is inert for every other.
 	Screen ScreenProbe
 	// PreInjectionGate, when set, is the run-level pre-injection screen

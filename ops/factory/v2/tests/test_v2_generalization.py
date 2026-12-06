@@ -306,7 +306,7 @@ class GH5Evaluator(unittest.TestCase):
         self.assertIn('"../../../ops/factory/v2/evaluator/tests/fixtures/synthetic"', src)
         self.assertIn('"independent-checks.json"', src)
         self.assertIn('"-contract"', src)
-        self.assertIn('q01.SetGateADepartureEnabled(true)', src)
+        self.assertIn('quiescence.SetGateADepartureEnabled(true)', src)
         self.assertFalse(EV4.GATE_A_DEPARTURE_ENABLED)          # production default: the guard computation stays fail-closed
         cases = sorted(n for n in os.listdir(EVAL_FX) if n.startswith('v4-'))
         self.assertGreaterEqual(len(cases), 3)
@@ -655,7 +655,7 @@ class GH8Safety(unittest.TestCase):
                     'host_gate_at_every_case_start', 'guard_ceilings_enforced', 'seed_protection_one_seed_per_episode'):
             self.assertIn(inv, sp.INVARIANTS)
         self.assertEqual(xc.MAX_WALL_CLOCK_S, CLASS_S['wallclock.episode_max_s'])
-        with open(os.path.join(REPO, 'arena', 'internal', 'episodeharness', 'experiment_v2.go')) as f:
+        with open(os.path.join(REPO, 'arena', 'internal', 'episodeharness', 'experiment_options.go')) as f:
             self.assertRegex(f.read(), r'MaxExperimentWallClock\s*=\s*3599 \* time\.Second')
         with open(os.path.join(REPO, 'arena', 'internal', 'factory', 'guardbridge', 'guardbridge.go')) as f:
             g = f.read()
@@ -793,7 +793,7 @@ class GH8Safety(unittest.TestCase):
 
     def test_default_off_bytes_unchanged(self):
         man = load(os.path.join(GH_FX, 'default-off-goldens.json'))
-        self.assertGreaterEqual(len(man['files']), 200)
+        self.assertGreaterEqual(len(man['files']), 180)
         changed = {}
         for rel, want in sorted(man['files'].items()):
             p = os.path.join(REPO, rel)

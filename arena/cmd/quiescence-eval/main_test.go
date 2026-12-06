@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/psekashyap/odys/arena/internal/factory/q01"
+	"github.com/psekashyap/odys/arena/internal/factory/quiescence"
 )
 
 // The repository has no sealed Q01 stage directory under testdata (the q01
 // package builds its fixtures in temporary directories), so this drives an
 // empty stage with the repository's checked-in v2 tolerances fixture and
-// proves the printed verdict is byte-for-byte q01.Evaluate's for the same
+// proves the printed verdict is byte-for-byte quiescence.Evaluate's for the same
 // input; flag validation is tested separately.
 const fixtureTolerances = "../../../ops/factory/tests/fixtures/queue_c13/Q01-V2-TOLERANCES.json"
 
@@ -33,7 +33,7 @@ func TestRunPrintsExactlyQ01Evaluate(t *testing.T) {
 	if err != nil {
 		t.Skipf("tolerances fixture not readable: %v", err)
 	}
-	tol, err := q01.ParseTolerances(raw)
+	tol, err := quiescence.ParseTolerances(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,13 +43,13 @@ func TestRunPrintsExactlyQ01Evaluate(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
 	sum := sha256.Sum256(raw)
-	want, _ := json.MarshalIndent(q01.Evaluate(q01.Input{StageDir: stage, GateAEnd: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC),
+	want, _ := json.MarshalIndent(quiescence.Evaluate(quiescence.Input{StageDir: stage, GateAEnd: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC),
 		EpisodeID: "ep-0123456789abcdef0123", Seed: 7, ActuatorID: "F-BAD-DEPLOY", TargetService: "svc-003", CampaignID: "C", ClusterUID: "u",
 		Tolerances: tol, TolerancesSHA256: hex.EncodeToString(sum[:])}), "", "  ")
 	if !bytes.Equal(out.Bytes(), append(want, '\n')) {
-		t.Fatalf("output differs from q01.Evaluate:\n%s\nwant\n%s", out.Bytes(), want)
+		t.Fatalf("output differs from quiescence.Evaluate:\n%s\nwant\n%s", out.Bytes(), want)
 	}
-	var v q01.Verdict
+	var v quiescence.Verdict
 	if err := json.Unmarshal(out.Bytes(), &v); err != nil || v.Established() {
 		t.Fatalf("an empty stage was established or unparsable: %v %+v", err, v)
 	}
@@ -114,14 +114,14 @@ func v4Record(t *testing.T, d, p string) ([]byte, []map[string]any) {
 	if err != nil {
 		t.Skipf("tolerances fixture not readable: %v", err)
 	}
-	tol, err := q01.ParseTolerances(raw)
+	tol, err := quiescence.ParseTolerances(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tol.Schema, tol.Contract = q01.TolerancesSchemaV4, q01.ContractV4
+	tol.Schema, tol.Contract = quiescence.TolerancesSchemaV4, quiescence.ContractV4
 	tol.AnchoredRecovery, tol.QueueDrain = nil, nil
-	tol.Shape = &q01.Shape{ScenarioShape: "E2", FaultCount: 1}
-	tol.Derivation = &q01.Derivation{DerivationSHA256: d, PolicySHA256: p, FrozenAt: "2026-11-04T00:00:00Z"}
+	tol.Shape = &quiescence.Shape{ScenarioShape: "E2", FaultCount: 1}
+	tol.Derivation = &quiescence.Derivation{DerivationSHA256: d, PolicySHA256: p, FrozenAt: "2026-11-04T00:00:00Z"}
 	var checks []map[string]any
 	ids := make([]string, 0, len(tol.Families))
 	for id := range tol.Families {
@@ -130,17 +130,17 @@ func v4Record(t *testing.T, d, p string) ([]byte, []map[string]any) {
 	sort.Strings(ids)
 	for _, id := range ids {
 		f := tol.Families[id]
-		for gi, group := range [][]q01.Criterion{f.Effect, f.Recovery} {
+		for gi, group := range [][]quiescence.Criterion{f.Effect, f.Recovery} {
 			for i := range group {
 				c := &group[i]
-				dir := map[string]string{q01.OpAtLeast: "increase", q01.OpAtMost: "decrease"}[c.Op]
-				unit := q01.MechanismMetrics[c.Metric].Unit
-				c.Check = &q01.CheckSpec{ID: fmt.Sprintf("%s.%s%d", id, []string{"effect", "recovery"}[gi], i), H0: "no effect", H1: "effect", Direction: dir,
-					Test: q01.TestThreshold, Alpha: q01.AlphaAllocation{HolmFamily: "episode", FamilyAlpha: 0.05, RankRule: q01.RankRuleBonferroni},
-					NRequired: q01.NRequired{Value: 1, Unit: unit}}
+				dir := map[string]string{quiescence.OpAtLeast: "increase", quiescence.OpAtMost: "decrease"}[c.Op]
+				unit := quiescence.MechanismMetrics[c.Metric].Unit
+				c.Check = &quiescence.CheckSpec{ID: fmt.Sprintf("%s.%s%d", id, []string{"effect", "recovery"}[gi], i), H0: "no effect", H1: "effect", Direction: dir,
+					Test: quiescence.TestThreshold, Alpha: quiescence.AlphaAllocation{HolmFamily: "episode", FamilyAlpha: 0.05, RankRule: quiescence.RankRuleBonferroni},
+					NRequired: quiescence.NRequired{Value: 1, Unit: unit}}
 				checks = append(checks, map[string]any{"id": c.Check.ID, "metric": c.Metric, "h0": "no effect", "h1": "effect", "direction": dir,
 					"role": []string{"effect", "recovery"}[gi], "criterion": map[string]any{"op": c.Op, "value": c.Value, "unit": "u"},
-					"alpha_allocated": map[string]any{"holm_family": "episode", "family_alpha": 0.05, "rank_rule": q01.RankRuleBonferroni},
+					"alpha_allocated": map[string]any{"holm_family": "episode", "family_alpha": 0.05, "rank_rule": quiescence.RankRuleBonferroni},
 					"n_required":      map[string]any{"value": 1, "unit": unit, "formula": "f"}, "n_effective_rule": map[string]any{"method": "iid", "formula": "f", "inflation": 1}})
 			}
 		}
@@ -149,7 +149,7 @@ func v4Record(t *testing.T, d, p string) ([]byte, []map[string]any) {
 	// m is the family's size (I4: each holm_family has exactly m checks).
 	m := len(checks)
 	for _, f := range tol.Families {
-		for _, c := range append(append([]q01.Criterion{}, f.Effect...), f.Recovery...) {
+		for _, c := range append(append([]quiescence.Criterion{}, f.Effect...), f.Recovery...) {
 			c.Check.Alpha.M, c.Check.Alpha.DesignAlpha = m, 0.05/float64(m)
 		}
 	}
@@ -174,7 +174,7 @@ func stamp(t *testing.T, raw []byte) []byte {
 	}
 	delete(m, "content_sha256")
 	b, _ := json.Marshal(m)
-	sum, err := q01.CanonicalSHA256(b)
+	sum, err := quiescence.CanonicalSHA256(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func writeContract(t *testing.T, dir, tolName string, tolRaw []byte, checks []ma
 		"measurement_seal": map[string]any{"sealed_at": "2026-11-03T23:00:00Z", "stage_sums_sha256": strings.Repeat("5", 64)},
 		"acceptance": map[string]any{"family_wise": map[string]any{"method": "bonferroni", "alpha": 0.05, "controlled": "Bonferroni over the family"},
 			"tolerances": map[string]any{"path": tolName, "sha256": hex.EncodeToString(sum[:]),
-				"schema": q01.TolerancesSchemaV4, "derivation_sha256": d, "policy_sha256": p}, "checks": checks}}
+				"schema": quiescence.TolerancesSchemaV4, "derivation_sha256": d, "policy_sha256": p}, "checks": checks}}
 	if edit != nil {
 		edit(c)
 	}
@@ -239,7 +239,7 @@ func TestContractHashesMatchThePythonInterface(t *testing.T) {
 	if err != nil {
 		t.Skipf("I4 example not readable: %v", err)
 	}
-	if err := q01.VerifyStamp(raw, "content_sha256"); err != nil {
+	if err := quiescence.VerifyStamp(raw, "content_sha256"); err != nil {
 		t.Fatal(err)
 	}
 	var c struct {
@@ -253,7 +253,7 @@ func TestContractHashesMatchThePythonInterface(t *testing.T) {
 	if err != nil {
 		t.Skipf("I10 example not readable: %v", err)
 	}
-	if err := q01.VerifyStamp(cat, "content_sha256"); err != nil {
+	if err := quiescence.VerifyStamp(cat, "content_sha256"); err != nil {
 		t.Fatal(err)
 	}
 	var m struct {
@@ -263,22 +263,22 @@ func TestContractHashesMatchThePythonInterface(t *testing.T) {
 		} `json:"metrics"`
 	}
 	_ = json.Unmarshal(cat, &m)
-	if len(m.Metrics) != len(q01.MechanismMetrics) {
-		t.Fatalf("I10 has %d metrics, the v4 catalogue %d", len(m.Metrics), len(q01.MechanismMetrics))
+	if len(m.Metrics) != len(quiescence.MechanismMetrics) {
+		t.Fatalf("I10 has %d metrics, the v4 catalogue %d", len(m.Metrics), len(quiescence.MechanismMetrics))
 	}
 	for name, e := range m.Metrics {
-		spec, ok := q01.MechanismMetrics[name]
+		spec, ok := quiescence.MechanismMetrics[name]
 		if !ok || spec.Compound != e.Compound {
 			t.Errorf("I10 %s: v4 catalogue entry %+v (present %v)", name, spec, ok)
 		}
-		if _, v3 := q01.Metrics[name]; v3 != e.V3 {
+		if _, v3 := quiescence.Metrics[name]; v3 != e.V3 {
 			t.Errorf("I10 %s q01_v3_supported %v, tolerances.go Metrics %v", name, e.V3, v3)
 		}
 	}
 }
 
 // -contract: the governing record is the one the contract pins, and the
-// verdict is byte-for-byte q01.Evaluate's on it.
+// verdict is byte-for-byte quiescence.Evaluate's on it.
 func TestRunContractModeUsesThePinnedV4Record(t *testing.T) {
 	d, p := strings.Repeat("d", 64), strings.Repeat("e", 64)
 	dir, stage := t.TempDir(), t.TempDir()
@@ -288,19 +288,19 @@ func TestRunContractModeUsesThePinnedV4Record(t *testing.T) {
 	if code := run(withContract(stage, contract), &out, &errOut); code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
-	tol, err := q01.ParseTolerancesV4(rec)
+	tol, err := quiescence.ParseTolerancesV4(rec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(rec)
-	want, _ := json.MarshalIndent(q01.Evaluate(q01.Input{StageDir: stage, GateAEnd: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC),
+	want, _ := json.MarshalIndent(quiescence.Evaluate(quiescence.Input{StageDir: stage, GateAEnd: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC),
 		EpisodeID: "ep-0123456789abcdef0123", Seed: 7, ActuatorID: "F-BAD-DEPLOY", TargetService: "svc-003", CampaignID: "C", ClusterUID: "u",
 		Tolerances: tol, TolerancesSHA256: hex.EncodeToString(sum[:])}), "", "  ")
 	if !bytes.Equal(out.Bytes(), append(want, '\n')) {
-		t.Fatalf("output differs from q01.Evaluate:\n%s\nwant\n%s", out.Bytes(), want)
+		t.Fatalf("output differs from quiescence.Evaluate:\n%s\nwant\n%s", out.Bytes(), want)
 	}
-	var v q01.Verdict
-	if err := json.Unmarshal(out.Bytes(), &v); err != nil || v.Contract != q01.ContractV4 || v.Established() {
+	var v quiescence.Verdict
+	if err := json.Unmarshal(out.Bytes(), &v); err != nil || v.Contract != quiescence.ContractV4 || v.Established() {
 		t.Fatalf("%v %+v", err, v)
 	}
 	// -tolerances may name the pinned file itself (the path is optional and
@@ -337,7 +337,7 @@ func TestRunContractModeRefusals(t *testing.T) {
 	cases := map[string]func(t *testing.T) []string{
 		"a V1-science (v2) record via the contract": func(t *testing.T) []string {
 			return withContract(stage, writeContract(t, t.TempDir(), "tol.json", v2raw, nil, d, p, func(c map[string]any) {
-				acc(c)["tolerances"].(map[string]any)["schema"] = q01.TolerancesSchemaV2
+				acc(c)["tolerances"].(map[string]any)["schema"] = quiescence.TolerancesSchemaV2
 			}))
 		},
 		"another derivation": func(t *testing.T) []string {
@@ -349,7 +349,9 @@ func TestRunContractModeRefusals(t *testing.T) {
 			return withContract(stage, good(t, func(c map[string]any) { c["freeze_at"] = "2026-11-04T00:00:01Z" }))
 		},
 		"schema field": func(t *testing.T) []string {
-			return withContract(stage, good(t, func(c map[string]any) { acc(c)["tolerances"].(map[string]any)["schema"] = q01.TolerancesSchemaV3 }))
+			return withContract(stage, good(t, func(c map[string]any) {
+				acc(c)["tolerances"].(map[string]any)["schema"] = quiescence.TolerancesSchemaV3
+			}))
 		},
 		"a check the contract does not state": func(t *testing.T) []string {
 			return withContract(stage, good(t, func(c map[string]any) { acc(c)["checks"] = acc(c)["checks"].([]map[string]any)[1:] }))
@@ -436,7 +438,7 @@ func TestFrozenContractGolden(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the FROZEN golden was refused: %v", err)
 	}
-	if b.ScientificSHA256() != c.Sci || b.Schema() != q01.TolerancesSchemaV4 || len(b.CheckIDs()) == 0 {
+	if b.ScientificSHA256() != c.Sci || b.Schema() != quiescence.TolerancesSchemaV4 || len(b.CheckIDs()) == 0 {
 		t.Fatalf("binding %+v", b)
 	}
 	edit := func(change func(m map[string]any)) string {

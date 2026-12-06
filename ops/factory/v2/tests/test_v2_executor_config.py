@@ -375,7 +375,7 @@ class DiscoveryLag(unittest.TestCase):
                 xc._phase_policy(self.pp(**kw), tm)
 
     def test_go_mirror(self):
-        e = open(os.path.join(ARENA, 'internal/episodeharness/experiment_v2.go')).read()
+        e = open(os.path.join(ARENA, 'internal/episodeharness/experiment_options.go')).read()
         self.assertIn('json:"discovery_lag_s,omitempty"', e)
         self.assertIn('json:"discovery_lag_provenance,omitempty"', e)
         self.assertRegex(e, r'MaxDiscoveryLagS\s*=\s*%d\b' % xc.MAX_DISCOVERY_LAG_S)
@@ -448,7 +448,7 @@ class ReviewFixes(unittest.TestCase):
 
     def test_go_pins_minor5(self):
         g = lambda rel: open(os.path.join(ARENA, rel)).read()  # noqa: E731
-        d, e, gate = g('internal/drainprobe/drainprobe.go'), g('internal/episodeharness/experiment_v2.go'), g('cmd/arena-gate/experiment_v2.go')
+        d, e, gate = g('internal/drainprobe/drainprobe.go'), g('internal/episodeharness/experiment_options.go'), g('cmd/arena-gate/experiment_v2.go')
         for name, v in (('MaxQueueDepthFloor', xc.DRAIN_BOUNDS['queue_depth_floor'][1]), ('MaxRateSlackRPS', xc.DRAIN_BOUNDS['rate_slack_rps'][1])):
             self.assertRegex(d, r'%s\s*=\s*%s\b' % (name, v), name)
         self.assertRegex(d, r'MaxPolicyFactor\s*=\s*%s\b' % re.escape(repr(xc.DRAIN_BOUNDS['rate_factor'][1])))
@@ -606,7 +606,7 @@ class AnchorGate(unittest.TestCase):
 
     def test_gate_constants_pinned_together(self):
         # delta-4 G-1: the Go gate (episodeharness RecoveryAnchorEnabled) and this one are the same value and reason
-        e = open(os.path.join(ARENA, 'internal/episodeharness/experiment_v2.go')).read()
+        e = open(os.path.join(ARENA, 'internal/episodeharness/experiment_options.go')).read()
         self.assertRegex(e, r'const RecoveryAnchorEnabled = %s\b' % ('true' if xc.RECOVERY_ANCHOR_ENABLED else 'false'))
         self.assertIn('const RecoveryAnchorDisabled = "%s"' % xc.RECOVERY_ANCHOR_DISABLED, e)
 
@@ -626,7 +626,7 @@ class GoMirror(unittest.TestCase):
             return f.read()
 
     def test_constants(self):
-        e = self.go('internal/episodeharness/experiment_v2.go')
+        e = self.go('internal/episodeharness/experiment_options.go')
         for name, want in (('MaxExperimentWallClock', '3599 * time.Second'), ('ExperimentDeployOverhead', '%d * time.Second' % xc.DEPLOY_S),
                            ('ExperimentWarmOverhead', '%d * time.Second' % xc.WARM_S),
                            ('ExperimentTeardownOverhead', '%d * time.Second' % xc.TEARDOWN_S),

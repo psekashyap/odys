@@ -437,7 +437,7 @@ class ExecutorI5(unittest.TestCase):
                       executor.validate(restamp(e)))
 
     def test_go_constants(self):
-        ex = go_src('arena/internal/episodeharness/experiment_v2.go')
+        ex = go_src('arena/internal/episodeharness/experiment_options.go')
         ov = go_src('arena/internal/worldgen/overrides.go')
         on = go_src('arena/internal/episodeharness/onset.go')
         ad = go_src('arena/internal/episodeharness/adaptive.go')
@@ -481,7 +481,7 @@ class EvaluationI6(unittest.TestCase):
         self.assertEqual(set(evaluation.DISPOSITIONS), {'TRAINABLE', 'REJECT', 'INVALID', 'INCONCLUSIVE', 'INFEASIBLE'})
 
     def test_q01_statuses(self):
-        src = go_src('arena/internal/factory/q01/evaluate.go')
+        src = go_src('arena/internal/factory/quiescence/evaluate.go')
         for s in evaluation.CHECK_VERDICTS + evaluation.DRIVER_OUTCOMES:
             self.assertIn('"%s"' % s, src)
 
@@ -595,7 +595,7 @@ class WorldFaultI1I2(unittest.TestCase):
 
 class MetricsI10(unittest.TestCase):
     def test_q01_set_pinned_to_go(self):
-        src = go_src('arena/internal/factory/q01/tolerances.go')
+        src = go_src('arena/internal/factory/quiescence/tolerances.go')
         block = src.split('var Metrics = map[string]string{')[1].split('\n}')[0]
         consts = dict(re.findall(r'(Metric\w+)\s*=\s*"([a-z0-9_]+)"', src))
         go = {consts[k] for k in re.findall(r'^\t(Metric\w+):', block, re.M)}
@@ -904,7 +904,7 @@ class Revision11(unittest.TestCase):
     def test_new_catalogue_entries(self):
         new = ('ns_http_p95_rel_delta', 'ns_request_rate', 'baseline_non2xx_level', 'baseline_queue_level', 'kafka_offset_lag_growth',
                'kafka_position_advance', 'slot_queue_handler_mean_s', 'queue_arrival_count', 'slot_lock_timeout_rate', 'slot_lock_wait_fraction')
-        src = go_src('arena/internal/factory/q01/tolerances.go').split('var Metrics = map[string]string{')[1].split('\n}')[0]
+        src = go_src('arena/internal/factory/quiescence/tolerances.go').split('var Metrics = map[string]string{')[1].split('\n}')[0]
         for n in new:
             with self.subTest(metric=n):
                 e = metrics.CATALOGUE[n]
@@ -1174,7 +1174,7 @@ class Revision12(unittest.TestCase):
 
     # ---- I10 metric-catalogue.v1
     def test_new_metrics(self):
-        src = go_src('arena/internal/factory/q01/tolerances.go').split('var Metrics = map[string]string{')[1].split('\n}')[0]
+        src = go_src('arena/internal/factory/quiescence/tolerances.go').split('var Metrics = map[string]string{')[1].split('\n}')[0]
         for n, fam in (('queue_redelivered_total', 'F08'), ('binomial_fraction_consistency', 'F03'), ('latency_exceedance_fraction', 'F02')):
             with self.subTest(metric=n):
                 e = metrics.CATALOGUE[n]
@@ -2176,7 +2176,7 @@ class Revision110(unittest.TestCase):
             if e.get('compound_only'):
                 self.assertIn("a test at the check's design_alpha", e['aggregation'], n)
                 self.assertNotIn('95 %', e['aggregation'], n)
-        self.assertRegex(go_src('arena/internal/episodeharness/experiment_v2.go'),
+        self.assertRegex(go_src('arena/internal/episodeharness/experiment_options.go'),
                          r'MaxExperimentWindow\s*=\s*%d \* time\.Second' % fault.MAX_EFFECT_WINDOW_S)
         self.assertEqual(fault.MAX_EFFECT_WINDOW_S, executor.MAX_WINDOW_S)
 

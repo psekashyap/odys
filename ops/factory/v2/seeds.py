@@ -23,7 +23,7 @@ Only a record with status ADOPTED admits a claim; `candidate_domain()` is the op
 
 Derivation (the V1 rule, reused bit for bit). arena/internal/factory/production/template.go seedAt, revision-3 case-partitioned:
     seed = sub.start + uint64(sha256("<version>|seed|<campaign>|<generator_sha>|e<epoch>|s<slot>|c<c>|k<k>/<K>|<case_id>")[0:8]) mod sub.size
-where K = number of partitions, sub = [start + k*size/K, +size/K) (d9_authority.go CasePartition.SubDomain) and version =
+where K = number of partitions, sub = [start + k*size/K, +size/K) (pilot_authority.go CasePartition.SubDomain) and version =
 "arena.factory.production-selector.d9.v1-case-v1". A FO-1 case is epoch 1, slot 0; c = 0, 1, ... are the candidate counters the
 executor draws in order (schedule.go selectSlot). The hash core is checked against the Go golden rev2GoldenSeeds128 in the tests.
 The generator sha is the executor release's; a domain record without one can verify ranges but derives no seed.

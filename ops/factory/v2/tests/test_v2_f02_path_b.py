@@ -83,7 +83,7 @@ class TestReleaseV8Facts(unittest.TestCase):
         return common.read_text(os.path.join(ARENA, rel))
 
     def test_v8_front_door_onset_and_policy(self):
-        exp = self.src('internal/episodeharness/experiment_v2.go')
+        exp = self.src('internal/episodeharness/experiment_options.go')
         self.assertIn('const ExperimentVersion = 8', exp)
         self.assertIn('ExperimentPhasePolicyVersion = "arena.phase-policy.v2"', exp)
         self.assertIn('case planPeakRPS(p.Traffic) > IndependentCompoundIngressCeilingRPS:', exp)

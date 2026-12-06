@@ -26,7 +26,7 @@ const (
 	// other member is not yet removed: the namespace drain is not credited.
 	CriterionDrainDeferred = "DRAIN_DEFERRED_OTHER_FAULT_ACTIVE"
 
-	// Compound read windows (the q01c read windows, arena/internal/factory/q01c),
+	// Compound read windows (the q01c read windows, arena/internal/factory/compound),
 	// on sealed instants.
 	WindowAOnly   = "A_ONLY"
 	WindowBEffect = "B_EFFECT"

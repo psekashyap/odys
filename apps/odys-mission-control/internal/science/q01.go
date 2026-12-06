@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// Q01 contract and verdict schema identifiers (factory/q01/tolerances.go,
-// factory/q01c/q01c.go).
+// Q01 contract and verdict schema identifiers (factory/quiescence/tolerances.go,
+// factory/compound/compound.go).
 const (
 	Q01ContractV1 = "arena.d9.q01.v1"
 	Q01ContractV2 = "arena.d9.q01.v2"
@@ -31,7 +31,7 @@ const (
 	StatusNotApplicable = "NOT_APPLICABLE"
 
 	// AnchoredRecoveryPassDetail and QueueDrainPassDetail are the exact v3
-	// exception details (factory/q01/evaluate_v3.go).
+	// exception details (factory/q01/bounded_exceptions.go).
 	AnchoredRecoveryPassDetail = "ANCHORED_RECOVERY_EXCEPTION (contract v3, DEF-033): journal RECOVERY_NOT_OBSERVED over [removed, verdict), " +
 		"explained by affected calls inside the established EFFECT phase only; harness RECOVERY phase anchored at EFFECT_END established RECOVERED, " +
 		"its recorded confirmation over [recovery start, after the verdict) clean, the crashed pod terminated and its single replacement Ready, " +
@@ -57,7 +57,7 @@ var q01Statuses = map[string]string{
 var statusLetter = map[string]string{StatusPass: "P", StatusFail: "F", StatusMissing: "M", StatusNotApplicable: "N"}
 
 // q01cHypotheses maps each q01c hypothesis to its gating checks
-// (factory/q01c/hypotheses.go).
+// (factory/compound/hypotheses.go).
 var q01cHypotheses = []struct {
 	ID     string
 	Checks []string

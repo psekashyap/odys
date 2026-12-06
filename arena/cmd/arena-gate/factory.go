@@ -305,7 +305,7 @@ func verifyProductionEpisode(ctx factory.CampaignContext, scenario episodeharnes
 // against the OBSERVED cluster (P1-A3-7). run.go calls it immediately after
 // ObserveEnvironment and before the episode registry, journal, archive or
 // environment exist, so a refusal deploys and mutates nothing. The observed
-// kube-system UID must equal ARENA_D9_CLUSTER_UID, slotgatea.Admit runs with
+// kube-system UID must equal ARENA_D9_CLUSTER_UID, slotadmission.Admit runs with
 // the observed context and UID, and the receipt store's qualification
 // receipt for the actuator must be the one the admitted envelope embeds.
 func admitPilotGateAObserved(run *factoryRun, env qualification.EnvironmentIdentity, build qualification.BuildIdentity, storePath string, stdout, stderr io.Writer) int {

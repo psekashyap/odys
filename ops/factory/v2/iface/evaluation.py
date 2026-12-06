@@ -1,6 +1,6 @@
 """I6 odys.factory.v2.evaluation-result.v1: the independent evaluation of one sealed experiment against its frozen contract.
 
-Built on the Q01 verdict (arena/internal/factory/q01 Verdict {outcome PASS | REJECT | INCONCLUSIVE, checks [{id, status PASS | FAIL |
+Built on the Q01 verdict (arena/internal/factory/quiescence Verdict {outcome PASS | REJECT | INCONCLUSIVE, checks [{id, status PASS | FAIL |
 MISSING, values}], tolerances_sha256}) and the registry RESULT. It pins contract_sha256 (= the contract's scientific_sha256),
 tolerances_sha256 and every stage seal (stage -> sha256 of its SHA256SUMS), and records per check the driver's value and verdict
 (arena/cmd/quiescence-eval) beside the independent evaluator's, their agreement, and one disposition:
