@@ -424,7 +424,7 @@ class Integrity(Base):
             v = g.evaluate(EXAMPLE, TRACE)
         self.assertNotIn('disposition', v)
         self.assertEqual([r['rule'] for r in v['rules']], ['CONTRACT_VALID', 'POLICY_VALID', 'MODE_ALLOWED', 'DECISION_TTL',
-                                                          'ACTION_ALLOWED', 'TARGET_RESOLVABLE', 'ROLLOUT_EVIDENCE', 'ACTION_DEDUP',
+                                                          'ACTION_ALLOWED', 'TARGET_RESOLVABLE', 'ROLLOUT_EVIDENCE', 'ACTION_BASIS', 'ACTION_DEDUP',
                                                           'TOKEN_BUCKET_ACTION', 'TOKEN_BUCKET_GLOBAL', 'BLAST_RADIUS', 'COOLDOWN',
                                                           'COOLDOWN_GLOBAL', 'APPROVAL_REQUIRED'])
 

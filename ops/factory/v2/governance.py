@@ -13,6 +13,9 @@ Governance is the stateful layer between a sealed decision and a brain-request.v
   TARGET_RESOLVABLE   the action maps onto a valid brain-request.v1 in the world namespace (connector schemas.validate_request);
   ROLLOUT_EVIDENCE    a rollout-type action (rollback) needs the decision's own rollout evidence for the workload it targets:
                       explanation.bundle deploy risk HIGH or MEDIUM and its ROLLOUT gate PASS (no bundle: refused);
+  ACTION_BASIS        earned model authority: a non-escalate action needs the decision's explanation.bundle action basis
+                      RULE_EVIDENCE (evidence grade STRONG or MODERATE), or MODEL_AUTHORITY for an action the policy tiers LOW
+                      (healthy ACT_LOW model streams); a model never triggers a HIGH action (no bundle: refused);
   ACTION_DEDUP        no ALLOWED action with the same incident, kind and target within the action's (or global) dedup_window_s;
   TOKEN_BUCKET_ACTION one token from the action's token_bucket, refilled deterministically from the injected clock;
   TOKEN_BUCKET_GLOBAL one token from global.token_bucket;
@@ -213,6 +216,25 @@ def request_decision_id(decision):
 
 
 ROLLOUT_ACTIONS = ('rollback',)   # rollout-type remediation: refused without the decision's deploy-risk evidence
+
+
+def action_basis(decision, kind, tier):
+    """(ok, detail, values) of ACTION_BASIS for a selected non-escalate action of policy tier `tier`."""
+    b = (decision.get('explanation') or {}).get('bundle')
+    if not isinstance(b, dict) or not isinstance(b.get('action_basis'), dict):
+        return False, 'no explanation.bundle action basis: an automatic action needs rule evidence or earned model authority', \
+            {'basis': None, 'tier': tier}
+    ab, grade = b['action_basis'], decision['confidence'].get('evidence_grade')
+    vals = {'basis': ab.get('basis'), 'stream_ids': ab.get('stream_ids'), 'evidence_grade': grade, 'tier': tier,
+            'authority_file_sha256': (b.get('authority') or {}).get('file_sha256')}
+    if ab.get('basis') == 'RULE_EVIDENCE':
+        ok = grade in ('STRONG', 'MODERATE')
+        return ok, '' if ok else 'rule evidence needs evidence grade STRONG or MODERATE, not %s' % grade, vals
+    if ab.get('basis') == 'MODEL_AUTHORITY':
+        ok = tier == 'LOW' and kind not in pol.APPROVAL_FLOOR
+        return ok, '' if ok else 'a model never triggers a HIGH action: %s is tier %s and rests on model authority (%s), not rule ' \
+            'evidence' % (kind, tier, ', '.join(ab.get('stream_ids') or [])), vals
+    return False, 'action basis %s selects no action' % ab.get('basis'), vals
 
 
 def rollout_evidence(decision, target):
@@ -608,7 +630,7 @@ class Governor:
         if sequence_problems is not None:
             rule('SEQUENCE_VALID', not sequence_problems, 'the decision sequence does not verify (chain, seals, cutoffs): %s'
                  % '; '.join(sequence_problems[:5]), problems=list(sequence_problems)[:20])
-        later = ('ACTION_ALLOWED', 'TARGET_RESOLVABLE', 'ROLLOUT_EVIDENCE', 'ACTION_DEDUP', 'TOKEN_BUCKET_ACTION', 'TOKEN_BUCKET_GLOBAL', 'BLAST_RADIUS',
+        later = ('ACTION_ALLOWED', 'TARGET_RESOLVABLE', 'ROLLOUT_EVIDENCE', 'ACTION_BASIS', 'ACTION_DEDUP', 'TOKEN_BUCKET_ACTION', 'TOKEN_BUCKET_GLOBAL', 'BLAST_RADIUS',
                  'COOLDOWN', 'COOLDOWN_GLOBAL') + (('SERVICE_BUDGET',) if 'service_budget' in self.cfg else ()) + ('APPROVAL_REQUIRED',)
         act = selected_action(decision)
         if act is None:
@@ -654,6 +676,11 @@ class Governor:
             rule('ROLLOUT_EVIDENCE', ok, detail, **vals)
         else:
             na('ROLLOUT_EVIDENCE', '%s is not a rollout-type action' % kind)
+        if kind == 'escalate':
+            na('ACTION_BASIS', 'escalate is not remediating: it needs no action basis')
+        else:
+            ok, detail, vals = action_basis(decision, kind, (pa or {}).get('tier', 'HIGH'))
+            rule('ACTION_BASIS', ok, detail, **vals)
         dup = [a for a in self.allowed if a['incident_id'] == decision['incident']['incident_id'] and a['kind'] == kind
                and a['target'] == target and now - a['ts'] < win]
         rule('ACTION_DEDUP', not dup, 'duplicate action: %s on %s for incident %s was already allowed by decision %s %.0f s ago '

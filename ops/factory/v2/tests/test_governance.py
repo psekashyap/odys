@@ -334,6 +334,60 @@ class RolloutEvidence(Base):
         self.assertEqual(v['result'], 'ALLOWED')
 
 
+def on_model_authority(d):
+    """mk()'s restart, re-sealed as resting on earned model authority: WEAK rule evidence, one healthy ACT_LOW model (M1)."""
+    d = {k: v for k, v in copy.deepcopy(d).items() if k != 'seal'}
+    b = d['explanation']['bundle']
+    c = b['confidence']
+    c.update(basis='EVIDENCE_AND_MODELS', model_part=1.0, model_weight=0.3, evidence_only_reason=None, evidence_part=0.42,
+             value=0.594, contributions=[dict(c['contributions'][0], weight=0.7),
+                                         {'source': 'M1', 'score_sha256': d['inputs']['score_sha256s'][0], 'verdict': 'ANOMALOUS',
+                                          'counted': True, 'weight': 0.3, 'reason': 'healthy', 'level': 'ACT_LOW',
+                                          'model_version': 'M1-EXAMPLE'}])
+    d['confidence'].update(value=0.594, evidence_grade='WEAK')
+    b['model_health'].update(status='CORROBORATES', healthy=1, abstaining=0, counted=1)
+    b['authority']['streams'] = [{'stream': 'M1', 'model_version': 'M1-EXAMPLE', 'level': 'ACT_LOW'}]
+    b['action_basis'] = {'basis': 'MODEL_AUTHORITY', 'stream_ids': ['M1'], 'reason': 'M1 at ACT_LOW scores svc-001 ANOMALOUS'}
+    return oc.seal(d)
+
+
+class ActionBasis(Base):
+    """ACTION_BASIS: an automatic action rests on rule evidence, or, for a LOW action only, on earned model authority."""
+
+    def basis_rule(self, v):
+        return next(x for x in v['rules'] if x['rule'] == 'ACTION_BASIS')
+
+    def test_rule_evidence_passes(self):
+        v = self.gov().evaluate(mk(kind='restart'))
+        r = self.basis_rule(v)
+        self.assertEqual((r['result'], r['values']['basis']), ('PASS', 'RULE_EVIDENCE'))
+        self.assertEqual(v['result'], 'ALLOWED')
+
+    def test_an_act_low_model_may_trigger_a_low_action_alone(self):
+        d = on_model_authority(mk(kind='restart'))
+        self.assertEqual(oc.problems(d), [])
+        v = self.gov().evaluate(d)
+        r = self.basis_rule(v)
+        self.assertEqual((r['result'], r['values']['basis'], r['values']['tier']), ('PASS', 'MODEL_AUTHORITY', 'LOW'))
+        self.assertEqual(v['result'], 'ALLOWED')
+
+    def test_models_never_trigger_a_high_action(self):
+        """A policy that makes restart HIGH: model authority no longer suffices (and the approval flow is not reached)."""
+        self.edit_policy(lambda doc: doc['actions']['restart'].update(tier='HIGH'))
+        v = self.gov().evaluate(on_model_authority(mk(kind='restart')))
+        self.assertIn('never', self.refused(v, 'ACTION_BASIS')['detail'])
+        self.assertIsNone(v.get('approval_request'))
+
+    def test_no_bundle_means_no_basis(self):
+        d = {k: v for k, v in copy.deepcopy(mk(kind='restart')).items() if k != 'seal'}
+        d['explanation'].pop('bundle')
+        self.assertIn('no explanation.bundle', self.refused(self.gov().evaluate(oc.seal(d)), 'ACTION_BASIS')['detail'])
+
+    def test_an_escalation_needs_no_basis(self):
+        self.assertEqual(self.basis_rule(self.gov().evaluate(mk(kind='escalate', target='oncall', services=0, pods=0)))['result'],
+                         'NOT_APPLICABLE')
+
+
 class Modes(Base):
     def test_observe_policy_records_and_never_executes(self):
         self.edit_policy(lambda doc: doc.update(mode='observe'))
