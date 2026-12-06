@@ -1,0 +1,392 @@
+"""ODYS self-observability (factory/self_metrics.py, self_traces.py, self_observability.py): passivity, bounded labels,
+one trace per incident, conformance, reports, drift, and the alert rules (stdlib + PyYAML for the rules file; synthetic
+views, real pipeline run-seq, no model, no network).
+
+    python3 -I -B factory/tests/test_self_observability.py
+"""
+import contextlib
+import glob
+import io
+import hashlib
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+for p in (REPO, os.path.join(REPO, 'apps', 'odys-cli'), os.path.join(REPO, 'apps', 'odys-brain', 'tests'),
+          os.path.join(REPO, 'contracts')):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from factory import self_metrics as sm, self_observability as so, self_traces as st  # noqa: E402
+import pipeline  # noqa: E402
+import synth  # noqa: E402
+
+INFRA = os.path.join(REPO, 'infra', 'odys-observability')
+
+
+def make_pack(root, scenarios=('db', 'deploy')):
+    """A SYNTHETIC evidence pack: one Brain view per scenario (apps/odys-brain/tests/synth.py)."""
+    os.makedirs(os.path.join(root, 'brain'))
+    eps = []
+    for i, scen in enumerate(scenarios):
+        ep = 'ep-%020x' % (0xb0 + i)
+        b = synth.dumps(synth.build(scen))
+        b = b if isinstance(b, bytes) else b.encode()
+        with open(os.path.join(root, 'brain', ep + '.brainview.json'), 'wb') as fh:
+            fh.write(b)
+        eps.append({'episode_id': ep, 'file': ep + '.brainview.json', 'brainview_sha256': hashlib.sha256(b).hexdigest(),
+                    'bytes': len(b) + i, 'leakage_precheck': 'PASS'})
+    with open(os.path.join(root, 'brain', 'BRAIN-INDEX.json'), 'w') as fh:
+        json.dump({'schema': 'odys.evidence-pack.brain-index.v1', 'data_state': 'SYNTHETIC', 'episodes': eps}, fh)
+
+
+def load(path):
+    with open(path) as fh:
+        return json.load(fh)
+
+
+def run_pipeline(tmp, name):
+    """pipeline.run_seq on the pack, in <tmp>/<name>/run (a post-seal layout: evidence/ beside run/). (rc, run dir)."""
+    base = os.path.join(tmp, name)
+    os.makedirs(os.path.join(base, 'evidence'))
+    shutil.copytree(os.path.join(tmp, 'pack', 'brain'), os.path.join(base, 'evidence', 'brain'))
+    run = os.path.join(base, 'run')
+    with mock.patch.object(pipeline, 'LOCK', os.path.join(tmp, 'heavy.lock')), contextlib.redirect_stdout(io.StringIO()):
+        rc = pipeline.run_seq(os.path.join(base, 'evidence'), run, set(), 'NON_BLIND')
+    return rc, run
+
+
+# what the decision path writes and must keep byte-identical: every file of the run except the logs and the
+# non-sealed sidecars that carry wall-clock values, and ODYS's own telemetry
+VOLATILE = ('.log',)
+
+
+def decision_path_files(run):
+    out = {}
+    for d, subdirs, files in os.walk(run):
+        rel = os.path.relpath(d, run)
+        if rel.split(os.sep)[0] == so.TELEMETRY_DIR:
+            subdirs[:] = []
+            continue
+        for f in files:
+            p = os.path.join(d, f)
+            r = os.path.relpath(p, run)
+            if f.endswith(VOLATILE) or (f == 'run.json' and '/brain' in '/' + r) or f == 'SUMMARY.brain.json':
+                continue
+            with open(p, 'rb') as fh:
+                out[r] = fh.read()
+    return out
+
+
+def summary_without_wall(run):
+    with open(os.path.join(run, 'SUMMARY.brain.json')) as fh:
+        doc = json.load(fh)
+    for r in doc['episodes']:
+        for k in ('models_wall_s', 'brain_wall_s'):
+            r.pop(k, None)
+    return doc
+
+
+RUNS = {}
+
+
+def setUpModule():
+    """Three real run-seq runs of the same pack: telemetry off, on, and forced to raise on every call (once per module)."""
+    RUNS['tmp'] = tempfile.mkdtemp(prefix='odys-self-obs-')
+
+
+def tearDownModule():
+    shutil.rmtree(RUNS.pop('tmp'), ignore_errors=True)
+
+
+class Runs(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if 'off' in RUNS:
+            for k, v in RUNS.items():
+                setattr(cls, k, v)
+            return
+        cls.tmp = RUNS['tmp']
+        make_pack(os.path.join(cls.tmp, 'pack'))
+        noop = {'now': lambda: None, 'stage': lambda *a, **k: None, 'flush_run': lambda *a, **k: None}
+        with mock.patch.multiple(pipeline.self_obs, **noop):
+            cls.rc_off, cls.off = run_pipeline(cls.tmp, 'off')
+        so._errors[0] = 0
+        cls.rc_on, cls.on = run_pipeline(cls.tmp, 'on')
+
+        def boom(*a, **k):
+            raise RuntimeError('telemetry failure')
+        before = so._errors[0]
+        with mock.patch.multiple(so, _now=boom, _stage=boom, _flush_run=boom):
+            cls.rc_raise, cls.raised = run_pipeline(cls.tmp, 'raise')
+        cls.swallowed = so._errors[0] - before
+        with open(os.path.join(cls.on, so.TELEMETRY_DIR, so.RECORD_FILE)) as fh:
+            cls.record = json.load(fh)
+        with open(os.path.join(cls.on, so.TELEMETRY_DIR, so.METRICS_FILE)) as fh:
+            cls.text = fh.read()
+        RUNS.update({k: getattr(cls, k) for k in ('rc_off', 'off', 'rc_on', 'on', 'rc_raise', 'raised', 'swallowed', 'record', 'text')})
+
+
+class Passivity(Runs):
+    def test_a_raising_telemetry_changes_no_decision_record_or_return_value(self):
+        """Every hook raises on every call: the run returns the same, and every record and journal it writes is
+        byte-identical to the run without telemetry and to the run with it."""
+        self.assertEqual(self.rc_off, 0)
+        self.assertEqual((self.rc_on, self.rc_raise), (self.rc_off, self.rc_off))
+        off, on, raised = (decision_path_files(r) for r in (self.off, self.on, self.raised))
+        self.assertTrue(any(k.endswith('decision.json') for k in off) and any(k.endswith('VERDICT.json') for k in off))
+        self.assertEqual(sorted(off), sorted(on))
+        self.assertEqual(sorted(off), sorted(raised))
+        for k in off:
+            self.assertEqual(off[k], on[k], k)
+            self.assertEqual(off[k], raised[k], k)
+        self.assertEqual(summary_without_wall(self.off), summary_without_wall(self.raised))
+        self.assertEqual(summary_without_wall(self.off), summary_without_wall(self.on))
+
+    def test_the_failures_were_swallowed_and_counted(self):
+        self.assertEqual(self.swallowed, 5)    # now x2, stage x2, flush_run x1
+        self.assertFalse(os.path.exists(os.path.join(self.raised, so.TELEMETRY_DIR)))
+        self.assertFalse(os.path.exists(os.path.join(self.off, so.TELEMETRY_DIR)))
+
+    def test_the_hooks_never_raise_whatever_they_are_given(self):
+        for call in (lambda: so.stage('governance', 'not-a-time', object()), lambda: so.flush_run(None),
+                     lambda: so.stage(None, None, None)):
+            call()
+
+    def test_flush_writes_only_below_its_own_directory(self):
+        names = sorted(os.listdir(self.on))
+        self.assertEqual(sorted(set(names) - set(os.listdir(self.off))), [so.TELEMETRY_DIR])
+
+
+class Metrics(Runs):
+    def test_every_family_is_exposed_with_help_and_type(self):
+        for name, (kind, _, _, _) in sm.FAMILIES.items():
+            self.assertIn('# TYPE %s %s' % (name, kind), self.text)
+        self.assertEqual(len(sm.FAMILIES), 30)
+
+    def test_every_exposed_label_value_comes_from_a_fixed_enumeration(self):
+        samples = sm.parse_exposition(self.text)
+        self.assertGreater(len(samples), 50)
+        for name, labels, _ in samples:
+            for k, v in labels.items():
+                if k == 'le':
+                    continue
+                self.assertIn(v, sm.LABEL_VALUES[k] + (sm.OTHER,), (name, k, v))
+
+    def test_ids_and_free_text_are_folded_never_exposed(self):
+        reg = sm.Registry()
+        reg.inc('odys_governance_verdicts_total', {'verdict': 'ALLOWED', 'reason': 'inc-bd224b807f0e41fee0b0727e'})
+        reg.inc('odys_actions_total', {'action': 'restart svc-001\n"x"', 'outcome': 'EXECUTED'})
+        reg.set('odys_model_authority_level', {'stream': 'M9-NEW'}, 1)
+        text = reg.text()
+        self.assertNotIn('inc-bd2', text)
+        self.assertNotIn('svc-001', text)
+        self.assertIn('odys_governance_verdicts_total{verdict="ALLOWED",reason="other"} 1', text)
+        self.assertIn('odys_model_authority_level{stream="other"} 1', text)
+
+    def test_the_brain_and_governance_facts_of_the_run(self):
+        r = self.record
+        self.assertEqual(r['schema'], so.SCHEMA)
+        self.assertEqual(r['data_state'], 'SYNTHETIC')
+        self.assertEqual(r['episodes'], 2)
+        self.assertEqual(sum(x['count'] for x in r['brain']['incidents']), 2)
+        self.assertEqual(sum(x['count'] for x in r['brain']['decisions']), 26)
+        self.assertIn('odys_decisions_total{mode="OBSERVE",tier="HIGH"}', self.text)
+        verdicts = {(v['verdict'], v['reason']): v['count'] for v in r['governance']['verdicts']}
+        self.assertEqual(verdicts.get(('REFUSED', 'APPROVAL_REQUIRED')), 11)
+        self.assertEqual(r['governance']['approvals']['pending'], 1)
+        self.assertIn('odys_approvals_pending 1', self.text)
+        self.assertTrue(r['governance']['token_buckets'])
+        self.assertTrue({b['action'] for b in r['governance']['token_buckets']} <= set(sm.ACTIONS) | {'global'})
+        stages = {s['stage']: s['count'] for s in r['stages']}
+        for s in ('ingest', 'scoring', 'detection', 'investigation', 'decision', 'governance', 'evaluation'):
+            self.assertGreater(stages[s], 0, s)
+        self.assertEqual(r['content_sha256'], hashlib.sha256(json.dumps({k: v for k, v in r.items() if k != 'content_sha256'},
+                                                                        sort_keys=True, separators=(',', ':')).encode()).hexdigest())
+
+    def test_models_that_could_not_run_are_counted_as_abstaining(self):
+        self.assertIn('odys_model_scored_total{stream="M1"} 0', self.text)
+        self.assertIn('odys_model_abstained_total{stream="M1",reason="MODELS_UNAVAILABLE"} 2', self.text)
+        self.assertIn('odys_model_authority_level{stream="M3"} 1', self.text)
+
+
+class Traces(Runs):
+    def test_one_trace_per_incident_across_the_stages(self):
+        files = sorted(glob.glob(os.path.join(self.on, so.TELEMETRY_DIR, so.TRACES_DIR, '*.json')))
+        incidents = [load(os.path.join(self.on, ep, 'brain', 'sequence.json'))['incident_id']
+                     for ep in ('ep-000000000000000000b0', 'ep-000000000000000000b1')]
+        self.assertEqual(sorted(os.path.basename(f)[:-5] for f in files), sorted(st.trace_id(i) for i in incidents))
+        for f in files:
+            spans = st.read(f)
+            ids = {s['traceId'] for s in spans}
+            self.assertEqual(len(ids), 1)
+            root = [s for s in spans if not s['parentSpanId']]
+            self.assertEqual(len(root), 1)
+            self.assertTrue(all(s['parentSpanId'] == root[0]['spanId'] for s in spans if s is not root[0]))
+            names = {s['name'] for s in spans}
+            for stage in ('scoring', 'ingest', 'detection', 'investigation', 'decision', 'governance', 'evaluation'):
+                self.assertIn('odys.stage.' + stage, names)
+            rattrs = {a['key'] for a in root[0]['attributes']}
+            self.assertTrue({'incident_id', 'policy_sha256', 'brain_policy_sha256', 'model_versions'} <= rattrs, rattrs)
+            dec = [s for s in spans if s['name'] == 'odys.stage.decision']
+            self.assertTrue(all('decision_id' in {a['key'] for a in s['attributes']} for s in dec))
+            gov = [s for s in spans if s['name'] == 'odys.stage.governance' and
+                   any(a['key'] == 'decision_id' for a in s['attributes'])]
+            self.assertTrue(gov)
+            for s in spans:
+                self.assertLessEqual(int(s['startTimeUnixNano']), int(s['endTimeUnixNano']))
+        approval = [a for f in files for s in st.read(f) for a in s['attributes'] if a['key'] == 'approval_id']
+        self.assertTrue(approval)    # the rollback episode opened an approval request
+        self.assertEqual(self.record['traces']['count'], 2)
+
+    def test_the_resource_names_odys_not_a_world_service(self):
+        f = glob.glob(os.path.join(self.on, so.TELEMETRY_DIR, so.TRACES_DIR, '*.json'))[0]
+        res = load(f)['resourceSpans'][0]['resource']['attributes']
+        self.assertIn({'key': 'service.name', 'value': {'stringValue': 'odys.self'}}, res)
+
+
+class Derived(unittest.TestCase):
+    """Reports, conformance and drift on synthetic fixtures (no pipeline run)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='odys-self-obs-')
+        self.ps = os.path.join(self.tmp, 'post')
+        self.run = os.path.join(self.ps, 'run')
+        os.makedirs(os.path.join(self.ps, 'evidence'))
+        os.makedirs(self.run)
+        with open(os.path.join(self.run, 'SUMMARY.brain.json'), 'w') as fh:
+            json.dump({'data_state': 'REPLAY', 'episodes': []}, fh)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write(self, rel, obj):
+        p = os.path.join(self.ps, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'w') as fh:
+            json.dump(obj, fh)
+
+    def conformance(self, rel, result, violations):
+        self.write(rel, {'schema': 'odys.conformance.v1', 'episode_id': 'ep-x', 'result': result, 'steps_checked': 9,
+                         'violations': [{'step': i, 'action': 'execute', 'invariant_or_rule': 'NoActionWithoutAllowedVerdict',
+                                         'detail': 'synthetic'} for i in range(violations)],
+                         'spec': 'formal/OdysSafety.tla', 'checked_at': '2026-12-06T00:00:00Z'})
+
+    def test_no_conformance_file_yet(self):
+        reg, rec, _ = so.collect([self.run])
+        self.assertEqual(rec['safety']['conformance'], {'status': 'NONE', 'violations': 0, 'files': 0})
+        self.assertIn('odys_conformance_violations_total 0', reg.text())
+        self.assertIn('odys_conformance_status{status="NONE"} 1', reg.text())
+
+    def test_conformance_violations_are_summed_over_the_files(self):
+        self.conformance('CONFORMANCE.json', 'PASS', 0)
+        self.conformance('conformance/ep-a/CONFORMANCE.json', 'VIOLATION', 2)
+        self.conformance('run/ep-b/CONFORMANCE.json', 'VIOLATION', 1)
+        self.write('other/CONFORMANCE.json', {'schema': 'something.else', 'violations': [1, 2, 3]})
+        reg, rec, _ = so.collect([self.run])
+        self.assertEqual(rec['safety']['conformance'], {'status': 'VIOLATION', 'violations': 3, 'files': 3})
+        self.assertIn('odys_conformance_violations_total 3', reg.text())
+        self.assertIn('odys_conformance_status{status="VIOLATION"} 1', reg.text())
+
+    def test_conformance_pass_and_unavailable(self):
+        self.conformance('CONFORMANCE.json', 'PASS', 0)
+        self.assertEqual(so.collect([self.run])[1]['safety']['conformance']['status'], 'PASS')
+        self.conformance('run/ep-c/CONFORMANCE.json', 'UNAVAILABLE', 0)
+        self.assertEqual(so.collect([self.run])[1]['safety']['conformance']['status'], 'UNAVAILABLE')
+
+    def test_reports_acceptance_tokens_and_estimated_cost(self):
+        for i, (status, tin, tout, cost) in enumerate([('ACCEPTED', 1000, 200, 0.006), ('REJECTED', 900, 100, 0.004),
+                                                       ('NO_KEY', None, None, None)]):
+            self.write('reports/ep-a/d%03d/INCIDENT-REPORT.json' % i, {'llm': {
+                'status': status, 'input_tokens': tin, 'output_tokens': tout, 'latency_ms': 1500 if tin else None,
+                'cost_estimate_usd': cost}})
+        self.write('reports/ep-a/REPORT-STEP.json', {'status': 'DONE', 'started_at': '2026-12-06T00:00:00Z',
+                                                     'finished_at': '2026-12-06T00:00:07Z'})
+        reg, rec, _ = so.collect([self.run])
+        r = rec['reports']
+        self.assertEqual((r['acceptance_rate'], r['fallback_rate']), (0.5, 0.5))
+        self.assertEqual(r['tokens'], {'input': 1900, 'output': 300})
+        self.assertEqual(r['cost_estimate_usd'], 0.01)
+        text = reg.text()
+        self.assertIn('odys_reports_total{result="ACCEPTED"} 1', text)
+        self.assertIn('odys_llm_tokens_total{direction="input"} 1900', text)
+        self.assertIn('odys_llm_cost_estimate 0.01', text)
+        self.assertEqual([s for s in rec['stages'] if s['stage'] == 'report'][0]['count'], 1)
+
+    def test_drift_is_the_mean_shift_in_baseline_standard_deviations(self):
+        m = {'base': [1.0, 2.0, 3.0, 2.0], 'cur': [4.0, 4.0]}
+        sd = (0.5) ** 0.5
+        self.assertAlmostEqual(so._drift(m), 2.0 / sd)
+        self.assertIsNone(so._drift({'base': [1.0, 2.0], 'cur': [3.0]}))
+        self.assertEqual(so._drift({'base': [1.0, 1.0, 1.0], 'cur': [1.0]}), 0.0)
+
+    def test_a_budget_already_spent_marks_the_record_partial(self):
+        with open(os.path.join(self.run, 'SUMMARY.brain.json'), 'w') as fh:
+            json.dump({'data_state': 'REPLAY', 'episodes': [{'episode_id': 'ep-a'}]}, fh)
+        os.makedirs(os.path.join(self.run, 'ep-a'))
+        self.assertTrue(so.collect([self.run], deadline=0)[1]['partial'])
+
+
+class Enumerations(unittest.TestCase):
+    def test_streams_are_the_contract_streams(self):
+        import odys_contracts as oc
+        self.assertEqual(sm.STREAMS, oc.STREAM_IDS)
+
+    def test_actions_and_tiers_are_the_remediation_policy(self):
+        with open(so.POLICY) as fh:
+            pol = json.load(fh)
+        self.assertEqual(set(sm.ACTIONS), set(pol['actions']))
+        self.assertTrue({a['tier'] for a in pol['actions'].values()} <= set(sm.LABEL_VALUES['tier']))
+
+    def test_exposed_names_keep_the_existing_model_metrics_apart(self):
+        for keep in ('odys_anomaly_score', 'odys_model_abstain', 'odys_model_window_end_seconds'):
+            self.assertNotIn(keep, sm.FAMILIES)
+        self.assertTrue(all(n.startswith('odys_') for n in sm.FAMILIES))
+
+
+class AlertRules(unittest.TestCase):
+    """promtool is not installed: parse the rules file and check each alert names only metrics this module exposes."""
+
+    def test_every_alert_is_complete_and_names_only_odys_self_metrics(self):
+        import re
+        import yaml
+        with open(os.path.join(INFRA, 'odys-alerts.rules.yaml')) as fh:
+            doc = yaml.safe_load(fh)
+        rules = [r for g in doc['groups'] for r in g['rules']]
+        names = {r['alert'] for r in rules}
+        self.assertEqual(names, {'OdysBrainDecisionSlow', 'OdysEveryModelAbstaining', 'OdysApprovalCloseToExpiry',
+                                 'OdysTokenBucketExhausted', 'OdysIncidentReportFallbackHigh', 'OdysGuardEvents',
+                                 'OdysConformanceViolation'})
+        exposed = set()
+        for n, (kind, _, _, _) in sm.FAMILIES.items():
+            exposed |= {n, n + '_bucket', n + '_sum', n + '_count'} if kind in ('histogram', 'summary') else {n}
+        for r in rules:
+            self.assertIn('for', r, r['alert'])
+            self.assertIn(r['labels']['severity'], ('info', 'warning', 'critical'))
+            self.assertTrue(r['annotations']['summary'])
+            used = set(re.findall(r'\b(odys_[a-z_]+)\b', r['expr']))
+            self.assertTrue(used, r['alert'])
+            self.assertTrue(used <= exposed, (r['alert'], used - exposed))
+            for lab, val in re.findall(r'(\w+)="([^"|]+)"', r['expr']):
+                self.assertIn(val, sm.LABEL_VALUES.get(lab, ()), (r['alert'], lab, val))
+
+    def test_the_dashboard_queries_only_odys_self_metrics(self):
+        import re
+        with open(os.path.join(INFRA, 'odys-brain-dashboard.json')) as fh:
+            dash = json.load(fh)
+        exposed = {m for n in sm.FAMILIES for m in (n, n + '_bucket', n + '_sum', n + '_count')}
+        self.assertGreaterEqual(len(dash['panels']), 15)
+        for p in dash['panels']:
+            for t in p['targets']:
+                used = set(re.findall(r'\b(odys_[a-z_]+)\b', t['expr']))
+                self.assertTrue(used and used <= exposed, (p['title'], used))
+
+
+if __name__ == '__main__':
+    unittest.main()

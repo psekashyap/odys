@@ -37,6 +37,7 @@ import time
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, 'contracts'))
+from factory import self_observability as self_obs  # noqa: E402  (passive: docs/OBSERVABILITY.md)
 # the shared heavy lock: the file ODYS_HEAVY_LOCK names (as `odys`, the status sheet and the demo launcher read it)
 LOCK = os.environ.get('ODYS_HEAVY_LOCK') or os.path.expanduser('~/odys-work/.heavy.lock')
 PY = sys.executable
@@ -399,10 +400,14 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=Fals
                    {'schema': 'odys.integration.brain-summary.v2', 'data_state': ds_, 'source_git_sha': sha, 'dirty_tree': dirty,
                     'episodes': prev_b.get('episodes', []) + rows, 'views': dict(prev_b.get('views', {}), **views)})
     state = os.path.join('_governance', '+'.join(sorted(episodes))) if append else '_governance'
+    t_gov = self_obs.now()                              # passive self-telemetry (never raises, never changes a record)
     gov, calls = seq_govern(out, rows, state, approve_high, mode, **({'campaign_record': campaign_record} if campaign_record else {}),
                             **({'authority': authority} if authority else {}))
+    self_obs.stage('governance', t_gov, rows)
     ledger = os.path.join(out, state, 'GOVERNANCE-LEDGER.jsonl')
+    t_ev = self_obs.now()
     ev, camp = seq_evaluate(evidence, out, rows, blinding, ledger=ledger if append and os.path.isfile(ledger) else None)
+    self_obs.stage('evaluation', t_ev, rows)
     total = prev_e.get('executor_factory_calls_total', 0) + calls      # any executor call in the run fails it, always
     os.makedirs(os.path.join(out, 'evaluator'), exist_ok=True)
     blind = 'NOT_EVALUATED'
@@ -433,6 +438,7 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=Fals
                             'scorecard_sha256': _sha256_file(card), 'campaign_scorecard': camp})
     print('SUMMARY sequences %d/%d VALID; executor_factory_calls %d (run total %d); %s' % (valid, len(rows), calls, total, ev),
           flush=True)
+    self_obs.flush_run(out)                             # last, after every record: ODYS's own telemetry (self-telemetry/)
     return 0 if valid == len(rows) and total == 0 and not ev.get('failed') and not ev.get('campaign_failed') else 1
 
 
