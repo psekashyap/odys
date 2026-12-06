@@ -1,0 +1,179 @@
+{
+ "schema": "odys.formal.mutants.v1",
+ "about": "Mutants of formal/OdysSafety.tla: each removes or weakens a guard of the code, and TLC must find a counterexample to the named property (tools/formal/tlc.py mutants). Each `old` is one exact line of the spec and must occur once.",
+ "mutants": [
+  {
+   "name": "drop-approval-expiry",
+   "description": "an approval is honoured after it expired: the expiry test of approvals.check is gone",
+   "violates": "NoExpiredApprovalUse",
+   "edits": [
+    {
+     "old": "    /\\ t < a.decExp                                            \\* guard: approval-expiry",
+     "new": "    /\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "allow-approval-reuse",
+   "description": "an approval may be used again: governance's used set, the USED file and the one-time consumption are gone",
+   "violates": "NoApprovalReuse",
+   "edits": [
+    {
+     "old": "    /\\ CurAppr(h) \\notin used                                  \\* guard: approval-used-set",
+     "new": "    /\\ TRUE"
+    },
+    {
+     "old": "    /\\ CurAppr(h) \\notin usedFiles                             \\* guard: approval-used-file",
+     "new": "    /\\ TRUE"
+    },
+    {
+     "old": "          /\\ cur.papp \\notin usedFiles)                        \\* guard: consume-once  approvals.consume (:521-524; approvals.py:251-267)",
+     "new": "          /\\ TRUE)"
+    }
+   ]
+  },
+  {
+   "name": "skip-cooldown",
+   "description": "governance skips the per-target COOLDOWN rule",
+   "violates": "CooldownRespected",
+   "edits": [
+    {
+     "old": "    /\\ (k = \"escalate\" \\/ lastAct[w] = None \\/ now - lastAct[w] >= Cooldown(k))   \\* guard: cooldown  COOLDOWN (:851-857)",
+     "new": "    /\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "drop-token-bucket",
+   "description": "governance skips the TOKEN_BUCKET_ACTION rule: an action spends a token its bucket does not hold",
+   "violates": "BudgetNeverNegative",
+   "config": "OdysBudget.cfg",
+   "edits": [
+    {
+     "old": "    /\\ Refill(buckets[k], BucketCap(k)).tokens >= 1            \\* guard: bucket-action  TOKEN_BUCKET_ACTION (:829-840)",
+     "new": "    /\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "act-after-stop",
+   "description": "the Engine ignores the STOP latch before the action begins",
+   "violates": "NoActionAfterStop",
+   "edits": [
+    {
+     "old": "    /\\ (r.kind = \"escalate\" \\/ ~stop)                          \\* guard: engine-stop  OPERATOR_STOP (:502-506)",
+     "new": "    /\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "executor-ignores-stop",
+   "description": "the executor does not ask STOP again after its pre-intervention record",
+   "violates": "NoActionAfterStop",
+   "edits": [
+    {
+     "old": "       ELSE IF stop                                            \\* guard: executor-stop",
+     "new": "       ELSE IF FALSE"
+    }
+   ]
+  },
+  {
+   "name": "model-acts-alone",
+   "description": "a MODEL_AUTHORITY basis passes ACTION_BASIS (no ADVISE cap)",
+   "violates": "ModelAloneNeverActs",
+   "edits": [
+    {
+     "old": "    /\\ (k = \"escalate\" \\/ b = \"RULE\")                          \\* guard: action-basis  ACTION_BASIS, MODEL_LEVEL_CAP = ADVISE (:336-372, :818-822)",
+     "new": "    /\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "drop-one-action-cap",
+   "description": "the Engine drops ONE_ACTION_PER_EPISODE at assessment and right before the action",
+   "violates": "AtMostOneActionPerEpisode",
+   "edits": [
+    {
+     "old": "       /\\ EpisodeActions(r.ep) < 1                             \\* guard: one-action-assess  ONE_ACTION_PER_EPISODE (:676-678)",
+     "new": "       /\\ TRUE"
+    },
+    {
+     "old": "    /\\ (r.kind = \"escalate\" \\/ EpisodeActions(r.ep) < 1)       \\* guard: one-action-preexec  ONE_ACTION_PER_EPISODE (:507-511)",
+     "new": "    /\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "skip-ownership-check",
+   "description": "the Engine and the executor do not read namespace ownership",
+   "violates": "NoActionOutsideOwnedNamespace",
+   "edits": [
+    {
+     "old": "       /\\ owned[r.ns]                                          \\* guard: namespace-owned  NAMESPACE_OWNED (:684-691)",
+     "new": "       /\\ TRUE"
+    },
+    {
+     "old": "    /\\ IF ~(r.ns \\in Episodes /\\ owned[r.ns])                  \\* guard: executor-ownership",
+     "new": "    /\\ IF FALSE"
+    }
+   ]
+  },
+  {
+   "name": "retry-after-crash",
+   "description": "a restarted Engine does not answer started executions first, so it may run one again",
+   "violates": "NoDuplicateExecutionAfterCrash",
+   "edits": [
+    {
+     "old": "    /\\ Unanswered = {}                                         \\* guard: recover-first",
+     "new": "    /\\ TRUE"
+    },
+    {
+     "old": "    /\\ pc = \"idle\" /\\ Unanswered /= {}                         \\* guard: recovery",
+     "new": "    /\\ FALSE"
+    }
+   ]
+  },
+  {
+   "name": "act-before-audit",
+   "description": "the executor acts without its pre-intervention record",
+   "violates": "EveryExecutionAudited",
+   "edits": [
+    {
+     "old": "            /\\ pre' = pre \\cup {r.id}                          \\* guard: pre-record-written",
+     "new": "            /\\ UNCHANGED pre"
+    }
+   ]
+  },
+  {
+   "name": "high-without-approval",
+   "description": "governance and the Engine do not ask for the approval of a HIGH action",
+   "violates": "NoHighWithoutValidApproval",
+   "edits": [
+    {
+     "old": "    /\\ high => ApprovalValid(h, now, govUsed)                  \\* guard: governance-approval  APPROVAL_REQUIRED (:873-876, :884-921)",
+     "new": "    /\\ TRUE"
+    },
+    {
+     "old": "       /\\ (r.kind \\in HighKinds => ApprovalValid(Hash(r), now, StartedApprovals))   \\* guard: engine-approval  APPROVAL (:758-769)",
+     "new": "       /\\ TRUE"
+    },
+    {
+     "old": "          /\\ ApprovalValid(Hash(r), now, StartedApprovals)    \\* guard: engine-approval-recheck (:515-520)",
+     "new": "          /\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "time-may-stop",
+   "description": "no fairness for the clock: an approval request may wait forever",
+   "violates": "ApprovalEventuallyResolved",
+   "config": "OdysLiveness.cfg",
+   "edits": [
+    {
+     "old": "Spec == Init /\\ [][Next]_vars /\\ WF_vars(Tick)",
+     "new": "Spec == Init /\\ [][Next]_vars"
+    }
+   ]
+  }
+ ]
+}

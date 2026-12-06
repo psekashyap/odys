@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Tests of tools/formal/conform.py on real journals (stdlib unittest; no cluster, no network).
+
+The journals come from the real code: the connector Engine with its fake executor and fake cluster view (the connector
+suite's Fixture) and the Governor (the governance suite's sealed decisions). Seeded violations are journal entries forged
+with the Engine's own hash-chained AuditLog, so the chain still verifies and only the step itself is wrong.
+
+  python3 -I -B tools/formal/test_conform.py
+"""
+import contextlib
+import copy
+import importlib.util
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, REPO)
+sys.path.insert(0, HERE)
+
+import conform  # noqa: E402
+from factory import governance as gv, store as store_mod  # noqa: E402
+from factory.connector import approvals as appr, engine as eng  # noqa: E402
+
+TESTS = os.path.join(REPO, 'factory', 'tests')
+
+
+def _load(name, filename):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(TESTS, filename))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+tg = _load('odys_test_governance_fixtures', 'test_governance.py')     # sealed decisions, policy widening (reused)
+tc = tg.tc                                                             # the connector suite's Fixture (reused)
+RECORDED_MC_JOURNAL = os.path.join(REPO, 'apps', 'odys-mission-control', 'internal', 'brainplane', 'testdata', 'connector-journal')
+
+
+def rules(rec):
+    return sorted({v['invariant_or_rule'] for v in rec['violations']})
+
+
+class LiveEngine(unittest.TestCase):
+    """A governed Engine that executes (FakeExecutor): its AUDIT.jsonl, intervention audit and approvals."""
+
+    def setUp(self):
+        self.f = tc.Fixture()
+        self.addCleanup(self._close)
+        self.state = os.path.join(self.f.d, 'state')
+        self.stop = store_mod.paths(os.path.join(self.f.d, 'factory-store'))['stop']
+
+    def _close(self):
+        self.f.engine.close()
+        shutil.rmtree(self.f.d, ignore_errors=True)
+
+    def check(self, **kw):
+        a = dict(connectors=[self.state], approvals=[self.f.approvals_dir], stops=[self.stop])
+        a.update(kw)
+        return conform.check('ep1', **a)
+
+    def run_restart(self, n=1, episode=None):
+        r = self.f.handle(self.f.req(n, episode=episode))
+        self.assertIn(r['status'], ('ACCEPTED', 'COMPLETED'), r['reasons'])
+        self.assertTrue(r.get('execution_record'), r['reasons'])
+        return r
+
+    def run_rollback(self, n=2, episode='ep2'):
+        q = self.f.req(n, action='rollback', episode=episode)
+        self.f.approve(q)
+        r = self.f.handle(q)
+        self.assertTrue(r.get('execution_record'), r['reasons'])
+        return q, r
+
+    def forge(self, kind, **data):
+        """Append a forged entry to the Engine's journal (the chain stays valid: only the step is wrong)."""
+        self.f.engine.close()
+        log = eng.AuditLog(os.path.join(self.state, eng.AUDIT_LOG if hasattr(eng, 'AUDIT_LOG') else 'AUDIT.jsonl'))
+        ref = log.append(kind, self.f.clock[0], **data)
+        self.f.engine = self.f.new_engine()
+        return ref
+
+    def started(self):
+        with open(os.path.join(self.state, 'AUDIT.jsonl')) as fh:
+            return [json.loads(x) for x in fh if '"EXECUTION_STARTED"' in x]
+
+    # --------------------------------------------------------------- conforming
+    def test_an_executed_restart_and_an_approved_rollback_conform(self):
+        self.run_restart()
+        self.f.clock[0] += 5
+        self.run_rollback()
+        rec = self.check()
+        self.assertEqual((rec['result'], rec['violations']), ('PASS', []), rec)
+        self.assertGreater(rec['steps_checked'], 8)
+        self.assertEqual(rec['schema'], 'odys.conformance.v1')
+        self.assertEqual(rec['spec'], 'formal/OdysSafety.tla')
+
+    # --------------------------------------------------------------- seeded violations
+    def test_a_high_action_without_approval_is_flagged(self):
+        self.run_restart()
+        self.forge('REQUEST', decision_id='dec-0009', request_sha256='0' * 64, valid=True, decision_hash='1' * 64,
+                   request={'target': {'namespace': 'arena-ep3'}})
+        self.forge('CHECKS', decision_id='dec-0009', checks=[], plan={'tier': 'HIGH'})
+        self.forge('EXECUTION_STARTED', decision_id='dec-0009', op={'op': 'rollout_undo'}, target='x', action='rollback',
+                   episode='ep3', decision_hash='1' * 64, approval_sha256=None, config_sha256=None)
+        rec = self.check()
+        self.assertEqual(rec['result'], 'VIOLATION')
+        self.assertEqual(rules(rec), ['NoHighWithoutValidApproval'])
+
+    def test_a_reused_approval_is_flagged(self):
+        q, _ = self.run_rollback(episode='ep2')
+        st = [e for e in self.started() if e['action'] == 'rollback'][0]
+        self.forge('REQUEST', decision_id='dec-0010', request_sha256='0' * 64, valid=True, decision_hash=st['decision_hash'],
+                   request={'target': {'namespace': 'arena-ep4'}})
+        self.forge('EXECUTION_STARTED', decision_id='dec-0010', op=st['op'], target=st['target'], action='rollback',
+                   episode='ep4', decision_hash=st['decision_hash'], approval_sha256=st['approval_sha256'], config_sha256=None)
+        rec = self.check()
+        self.assertEqual(rec['result'], 'VIOLATION')
+        self.assertIn('NoApprovalReuse', rules(rec))
+
+    def test_an_action_after_stop_is_flagged(self):
+        self.run_restart()
+        os.makedirs(os.path.dirname(self.stop), exist_ok=True)
+        with open(self.stop, 'w') as fh:
+            fh.write('stop\n')
+        t = self.started()[0]['ts'] - 1       # the latch was set before the action began
+        os.utime(self.stop, (t, t))
+        rec = self.check()
+        self.assertEqual(rec['result'], 'VIOLATION')
+        self.assertEqual(rules(rec), ['NoActionAfterStop'])
+        os.utime(self.stop, (t + 10, t + 10))   # set after the action: no violation
+        self.assertEqual(self.check()['result'], 'PASS')
+
+    def test_a_second_action_in_one_episode_is_flagged(self):
+        self.run_restart()
+        st = self.started()[0]
+        self.forge('REQUEST', decision_id='dec-0011', request_sha256='0' * 64, valid=True, decision_hash='2' * 64,
+                   request={'target': {'namespace': 'arena-ep1'}})
+        self.forge('EXECUTION_STARTED', decision_id='dec-0011', op=st['op'], target=st['target'], action='restart',
+                   episode='ep1', decision_hash='2' * 64, approval_sha256=None, config_sha256=None)
+        rec = self.check()
+        self.assertEqual(rules(rec), ['AtMostOneActionPerEpisode'])
+
+    def test_an_action_outside_the_owned_namespace_is_flagged(self):
+        self.forge('REQUEST', decision_id='dec-0012', request_sha256='0' * 64, valid=True, decision_hash='3' * 64,
+                   request={'target': {'namespace': 'kube-system'}})
+        self.forge('EXECUTION_STARTED', decision_id='dec-0012', op={'op': 'scale'}, target='x', action='scale',
+                   episode='ep5', decision_hash='3' * 64, approval_sha256=None, config_sha256=None)
+        rec = self.check()
+        self.assertEqual(rules(rec), ['NoActionOutsideOwnedNamespace'])
+
+    def test_a_decision_started_twice_is_flagged(self):
+        self.run_restart()
+        st = self.started()[0]
+        data = {k: v for k, v in st.items() if k not in ('seq', 'at', 'ts', 'kind', 'prev', 'sha256')}
+        self.forge('EXECUTION_STARTED', **data)
+        rec = self.check()
+        self.assertIn('NoDuplicateExecutionAfterCrash', rules(rec))
+
+    def test_an_intervention_the_engine_did_not_start_is_flagged(self):
+        self.run_restart()
+        d = os.path.join(self.state, 'interventions', 'dec-0099')
+        os.makedirs(d)
+        with open(os.path.join(d, 'PRE-INTERVENTION.json'), 'w') as fh:
+            json.dump({'decision_id': 'dec-0099', 'op': {'op': 'scale'}}, fh)
+        rec = self.check()
+        self.assertEqual(rules(rec), ['EveryExecutionAudited'])
+
+    # --------------------------------------------------------------- never PASS on what cannot be read
+    def test_a_broken_chain_is_unavailable(self):
+        self.run_restart()
+        p = os.path.join(self.state, 'AUDIT.jsonl')
+        with open(p) as fh:
+            lines = fh.readlines()
+        with open(p, 'w') as fh:
+            fh.writelines(lines[:1] + lines[2:])          # an entry removed: the chain no longer verifies
+        rec = self.check()
+        self.assertEqual(rec['result'], 'UNAVAILABLE')
+        self.assertIn('does not verify', rec['reason'])
+
+    def test_an_unknown_record_kind_is_unavailable(self):
+        self.run_restart()
+        self.forge('SOMETHING_NEW', decision_id='dec-0001')
+        rec = self.check()
+        self.assertEqual(rec['result'], 'UNAVAILABLE')
+        self.assertIn('SOMETHING_NEW', rec['reason'])
+
+    def test_nothing_to_replay_is_unavailable(self):
+        rec = conform.check('ep1')
+        self.assertEqual((rec['result'], rec['steps_checked']), ('UNAVAILABLE', 0))
+
+    def test_cli_exit_codes_and_record(self):
+        self.run_restart()
+        out = os.path.join(self.f.d, 'out', 'CONFORMANCE.json')
+        argv = ['check', '--episode', 'ep1', '--connector-state', self.state, '--approvals', self.f.approvals_dir, '--write', out]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(conform.main(argv), 0)
+        with open(out) as fh:
+            rec = json.load(fh)
+        self.assertEqual(set(rec) >= {'schema', 'episode_id', 'result', 'steps_checked', 'violations', 'spec', 'checked_at'}, True)
+        self.assertEqual((rec['episode_id'], rec['result']), ('ep1', 'PASS'))
+        st = self.started()[0]
+        self.forge('EXECUTION_STARTED', **{k: v for k, v in st.items() if k not in ('seq', 'at', 'ts', 'kind', 'prev', 'sha256')})
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(conform.main(argv), 1)
+        with open(out) as fh:
+            rec = json.load(fh)
+        self.assertEqual(rec['result'], 'VIOLATION')
+        v = rec['violations'][0]
+        self.assertEqual(set(v), {'step', 'action', 'invariant_or_rule', 'detail'})
+
+
+class Governance(unittest.TestCase):
+    """The governance ledger of a replay (SHADOW, no connector binding), as the post-seal run step writes it."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='conform-gov-')
+        self.addCleanup(shutil.rmtree, self.d, True)
+        tg.widen_policy_limits(self)
+        self.policy = os.path.join(self.d, 'remediation-policy.json')
+        doc = tg.pol.load(tg.pol.DEFAULT_PATH)
+        tc.wj(self.policy, doc)
+        self.approvals = os.path.join(self.d, 'approvals')
+        self.out = os.path.join(self.d, 'post-seal')
+        self.state = os.path.join(self.out, 'run', '_governance', 'example-episode')
+
+    def govern(self, *decisions, clock_step=1):
+        clock = tg.Clock(tg.T_DEC + 5)
+        cfg = dict(copy.deepcopy(gv.DEFAULT_CONFIG), policy_path=self.policy)
+        with gv.Governor(self.state, cfg, clock=clock, env=dict(os.environ, **{appr.ROOT_ENV: self.approvals})) as g:
+            out = []
+            for d in decisions:
+                out.append(g.govern(d))
+                clock.t += clock_step
+        return out
+
+    def check(self):
+        src = conform.post_seal_sources(self.out, 'example-episode')
+        self.assertEqual(src['governance'], [self.state])
+        return conform.check('example-episode', src['governance'], src['connectors'], src['approvals'], policy_path=self.policy)
+
+    def ledger(self):
+        with open(os.path.join(self.state, 'GOVERNANCE-LEDGER.jsonl')) as fh:
+            return [json.loads(x) for x in fh]
+
+    def forge_verdict(self, change, dt=1):
+        v = copy.deepcopy([e for e in self.ledger() if e['kind'] == 'VERDICT' and e['verdict']['result'] == 'ALLOWED'][0])
+        log = eng.AuditLog(os.path.join(self.state, 'GOVERNANCE-LEDGER.jsonl'))
+        verdict = change(v['verdict'])
+        log.append('VERDICT', v['ts'] + dt, decision_id=verdict['decision_id'], verdict=verdict)
+
+    def test_a_replayed_allowed_restart_conforms(self):
+        r = self.govern(tg.mk())
+        self.assertEqual(r[0]['verdict']['result'], 'ALLOWED')
+        rec = self.check()
+        self.assertEqual((rec['result'], rec['violations']), ('PASS', []), rec)
+        self.assertGreaterEqual(rec['steps_checked'], 2)
+
+    def test_an_allowed_action_inside_its_cooldown_is_flagged(self):
+        self.govern(tg.mk())
+        self.forge_verdict(lambda v: dict(v, decision_id='dec-0002'), dt=1)
+        self.assertEqual(rules(self.check()), ['CooldownRespected'])
+
+    def test_an_allowed_action_on_model_authority_alone_is_flagged(self):
+        self.govern(tg.mk())
+
+        def model(v):
+            for r in v['rules']:
+                if r['rule'] == 'ACTION_BASIS':
+                    r['values'] = dict(r['values'], basis='MODEL_AUTHORITY')
+            return dict(v, decision_id='dec-0003')
+        self.forge_verdict(model, dt=100000)
+        self.assertEqual(rules(self.check()), ['ModelAloneNeverActs'])
+
+    def test_a_verdict_under_another_policy_is_unavailable(self):
+        self.govern(tg.mk())
+        src = conform.post_seal_sources(self.out, 'example-episode')
+        rec = conform.check('example-episode', src['governance'], policy_path=tg.pol.DEFAULT_PATH + '.missing')
+        self.assertEqual(rec['result'], 'UNAVAILABLE')
+
+
+class RecordedFixtures(unittest.TestCase):
+    """Every recorded journal of a run in the repository: Mission Control's connector-journal test data."""
+
+    def test_the_recorded_connector_journal_conforms(self):
+        rec = conform.check('recorded', connectors=[RECORDED_MC_JOURNAL])
+        self.assertEqual(rec['result'], 'PASS', rec)
+        self.assertEqual(rec['steps_checked'], 5)
+
+
+if __name__ == '__main__':
+    unittest.main()
