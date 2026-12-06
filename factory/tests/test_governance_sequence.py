@@ -471,9 +471,10 @@ class CampaignAuthority(Base):
         gv.govern_sequences(os.path.join(self.d, state), items, None, wr, env={}, **kw)
         return self.verdict(wr)
 
-    def test_the_campaigns_own_record_and_pin_count(self):
+    def test_the_campaigns_own_record_and_pin_pass_provenance_and_the_v1_cap_refuses(self):
         r = self.run_with('ok', campaign_record=self.rec, authority_file=self.pin)
-        self.assertEqual((r['result'], r['values']['basis']), ('PASS', 'MODEL_AUTHORITY'), r)
+        self.assertEqual((r['result'], r['values']['basis']), ('FAIL', 'MODEL_AUTHORITY'), r)
+        self.assertIn(tg.CAPPED, r['detail'])
 
     def test_a_record_and_authority_outside_a_campaign_never_count(self):
         loose_rec, loose_pin = os.path.join(self.d, 'CAMPAIGN.json'), os.path.join(self.d, 'MODEL-AUTHORITY.campaign.json')

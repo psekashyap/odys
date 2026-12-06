@@ -336,6 +336,7 @@ class RolloutEvidence(Base):
 
 CAMPAIGN_ID = 'campaign-20270101T000000Z'
 # a hand-written ACT_LOW levels file: what a campaign pin holds in these tests (governance reads only its bytes' sha256)
+CAPPED = 'capped at ADVISE in v1'      # the ACTION_BASIS refusal of a MODEL_AUTHORITY basis whose provenance is valid
 ACT_LOW_DOC = {'schema': oc.AUTHORITY_SCHEMA, 'statement': 'hand-written test authority',
                'streams': [{'stream': 'M1', 'model_version': 'M1-EXAMPLE', 'level': 'ACT_LOW'}]}
 
@@ -384,7 +385,9 @@ def on_model_authority(d, authority_sha256=None):
 
 
 class ActionBasis(Base):
-    """ACTION_BASIS: an automatic action rests on rule evidence, or, for a LOW action only, on earned model authority."""
+    """ACTION_BASIS: an automatic action rests on rule evidence. v1 caps every model stream at ADVISE, so a MODEL_AUTHORITY
+    basis (which needs ACT_LOW) is refused even when the campaign's own pin records ACT_LOW; its provenance is still checked
+    first, so a refusal names a provenance defect when there is one."""
 
     def basis_rule(self, v):
         return next(x for x in v['rules'] if x['rule'] == 'ACTION_BASIS')
@@ -401,15 +404,21 @@ class ActionBasis(Base):
     def basis(self, d, **kw):
         return self.basis_rule(self.gov(state='s-%d' % len(self.govs), **kw).evaluate(d))
 
-    def test_an_act_low_model_may_trigger_a_low_action_alone(self):
+    def test_a_pinned_act_low_record_is_capped_at_advise_and_never_acts(self):
+        """The campaign's own pin records M1 at ACT_LOW and the decision rests on it (provenance valid): v1 treats the stream
+        as ADVISE, so the model is not the basis of the action and nothing is allowed."""
         rec, pin, sha = self.campaign()
         d = on_model_authority(mk(kind='restart'), sha)
         self.assertEqual(oc.problems(d), [])
         v = self.gov(campaign_record=rec, authority_file=pin).evaluate(d)
         r = self.basis_rule(v)
-        self.assertEqual((r['result'], r['values']['basis'], r['values']['tier']), ('PASS', 'MODEL_AUTHORITY', 'LOW'))
+        self.assertEqual((r['result'], r['values']['basis'], r['values']['tier']), ('FAIL', 'MODEL_AUTHORITY', 'LOW'))
+        self.assertIn(CAPPED, r['detail'])
         self.assertEqual(r['values']['campaign_authority_sha256'], sha)
-        self.assertEqual(v['result'], 'ALLOWED')
+        self.assertEqual(r['values']['level_cap'], 'ADVISE')
+        self.assertEqual(r['values']['stream_levels'], [{'stream': 'M1', 'recorded_level': 'ACT_LOW', 'effective_level': 'ADVISE'}])
+        self.assertNotEqual(v['result'], 'ALLOWED')
+        self.assertEqual(gv.MODEL_LEVEL_CAP, 'ADVISE')
 
     def test_model_authority_needs_the_campaigns_pinned_file(self):
         """No override flag: a MODEL_AUTHORITY basis counts only when the decision's authority file is the campaign's pin
@@ -439,7 +448,9 @@ class ActionBasis(Base):
         root = tempfile.mkdtemp(dir=self.d)
         rec, pin, sha = make_campaign(root)
         d = on_model_authority(mk(kind='restart'), sha)
-        self.assertEqual(self.basis(d, campaign_record=rec, authority_file=pin)['result'], 'PASS')
+        r = self.basis(d, campaign_record=rec, authority_file=pin)
+        self.assertEqual(r['result'], 'FAIL')
+        self.assertIn(CAPPED, r['detail'], 'provenance valid: only the v1 cap refuses it')
 
         def refused(why, **kw):
             r = self.basis(d, **kw)
@@ -492,7 +503,9 @@ class ActionBasis(Base):
         d = on_model_authority(mk(kind='restart'), default_sha)
         root = tempfile.mkdtemp(dir=self.d)
         rec, pin, _ = make_campaign(root, 'COMMITTED_DEFAULT')
-        self.assertEqual(self.basis(d, campaign_record=rec)['result'], 'PASS')
+        r = self.basis(d, campaign_record=rec)
+        self.assertEqual(r['result'], 'FAIL')
+        self.assertIn(CAPPED, r['detail'], 'provenance valid: only the v1 cap refuses it')
         self.assertEqual(self.basis(d, campaign_record=rec, authority_file=pin)['result'], 'FAIL',
                          'a COMMITTED_DEFAULT campaign\'s Brain reads the committed default, never a pin')
         with open(os.path.join(root, 'ps', 'MODEL-AUTHORITY-CHANGES.jsonl'), 'w') as fh:
@@ -1158,9 +1171,11 @@ class TheShellNeverNamesTheCampaign(LiveBase):
         return next(x for x in v['rules'] if x['rule'] == 'ACTION_BASIS')
 
     def test_the_record_itself_is_valid_when_handed_by_argument(self):
+        """By argument the record passes every provenance check; only the v1 cap (ADVISE) refuses the model basis."""
         d = on_model_authority(mk(kind='restart'), self.sha)
         v = self.gov(campaign_record=self.rec, authority_file=self.pin).evaluate(d)
-        self.assertEqual(self.basis(v)['result'], 'PASS')
+        self.assertEqual(self.basis(v)['result'], 'FAIL')
+        self.assertIn(CAPPED, self.basis(v)['detail'])
 
     def test_the_governor_never_reads_it_from_the_shell_or_an_env(self):
         d = on_model_authority(mk(kind='restart'), self.sha)

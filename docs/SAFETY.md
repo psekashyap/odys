@@ -12,7 +12,7 @@ is weaker than it may sound, the limitation is stated next to it.
 | Person at the keyboard | build, create clusters, run scenarios, approve or deny a HIGH action, stop everything | loosen a guard ceiling past the compiled guard, or drop a safety invariant |
 | `odys` entry point | build this checkout; create, bound and delete the kind clusters it owns (`odys-local`, `odys-local-2` to `-8`); hand bounded Factory episodes to the Factory's runner on them; read status; run checks; process sealed evidence; serve Mission Control | touch another cluster or kubeconfig; run an episode on a cluster it did not create |
 | Arena executor | create one disposable world, inject the admitted fault, remove it, clean up, destroy the world | run a second world at the same time; remediate anything itself |
-| Model streams | score Brain-safe views, or abstain; give a LOW action a model basis once a stream holds ACT_LOW | trigger a HIGH action; read the evaluator plane |
+| Model streams | score Brain-safe views, or abstain; raise confidence at ADVISE | be the basis of any action (v1 caps every stream at ADVISE); trigger a HIGH action; read the evaluator plane |
 | Brain | decide in OBSERVE or SHADOW mode, recommend at most one action | execute; read the evaluator plane |
 | Governance | judge a recommended action, record the verdict, submit an allowed action to the connector Engine | build an executor of its own |
 | Connector Engine | re-check the action and run it through its bounded executor | act outside an ODYS world namespace, retry, or act on a HIGH action without an approval |
@@ -117,7 +117,7 @@ flowchart TB
     direction LR
     R1["Mode, TTL,<br/>expiry"]:::core
     R2["Action allowed,<br/>target, rollout<br/>evidence"]:::core
-    R3["Action basis<br/>rule evidence or<br/>model authority (LOW)"]:::core
+    R3["Action basis<br/>rule evidence"]:::core
     R4["Dedup, token<br/>buckets, blast<br/>radius, cooldowns"]:::core
     R5["Approval<br/>for HIGH"]:::human
     R1 ~~~ R2 ~~~ R3 ~~~ R4 ~~~ R5
@@ -146,7 +146,7 @@ comes from one remediation policy, `factory/policy/remediation-policy.json`, rea
 | `DECISION_TTL`, `DECISION_EXPIRES_AT` | a decision is judged at its own time and expires |
 | `ACTION_ALLOWED`, `TARGET_RESOLVABLE` | the action is in the policy and maps onto a valid request in the world namespace |
 | `ROLLOUT_EVIDENCE` | a rollback needs the decision's own rollout evidence for the workload it targets |
-| `ACTION_BASIS` | a remediating action needs rule evidence graded STRONG or MODERATE, or, for a LOW action only, earned model authority ([Model authority](#model-authority)) |
+| `ACTION_BASIS` | a remediating action needs rule evidence graded STRONG or MODERATE; a model authority basis is refused in v1 ([Model authority](#model-authority)) |
 | `ACTION_DEDUP` | the same incident, action and target within the window is one action, recorded once |
 | `TOKEN_BUCKET_ACTION`, `TOKEN_BUCKET_GLOBAL` | one token from the action's bucket and one from the global bucket |
 | `BLAST_RADIUS` | distinct services and pods touched per window |
@@ -233,8 +233,11 @@ the world, whatever the Brain decided.
 
 ## Model authority
 
-A model stream can earn the right to give a LOW action its basis (`ACTION_BASIS` `MODEL_AUTHORITY`). How a level is
-earned is in [EVALUATION.md](EVALUATION.md#earned-model-authority). What a model can never do, whatever its level:
+In v1 no model stream is above ADVISE. The Brain and governance cap every stream at ADVISE, whatever the pinned
+authority file records, so a model raises confidence and appears in explanations but is never the basis of an action:
+governance refuses a `MODEL_AUTHORITY` basis ("capped at ADVISE in v1"). The evaluator computes promotions but only
+reports them (`WOULD_PROMOTE`); demotions apply. How a level is assessed is in
+[EVALUATION.md](EVALUATION.md#earned-model-authority). What a model can never do, whatever its level:
 
 - trigger a HIGH action. `rollback`, `terminate_db_connections` and `load_shed` need rule evidence and an approval;
   a model basis is refused for them;

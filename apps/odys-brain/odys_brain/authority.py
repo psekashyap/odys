@@ -23,6 +23,10 @@ regular read-only (0444) file with the sha256 the caller expects (the campaign r
 
 The loader projects the file to {stream: (model_version, level)}. A file that carries anything else (metrics, scorecards,
 change records) is refused: the Brain never reads evaluator output. A stream version the file does not name is SHADOW.
+
+v1 cap: level() is the level the Brain uses, the recorded level at most contracts AUTHORITY_CAP (ADVISE), so a file that
+records ACT_LOW never lets a model be the basis of an action; recorded_level() is what the file says (the explanation
+names both when they differ).
 """
 import fcntl
 import hashlib
@@ -56,8 +60,13 @@ class Authority:
     def __init__(self, levels, file_sha256, source):
         self.levels, self.file_sha256, self.source = dict(levels), file_sha256, source
 
-    def level(self, stream, model_version):
+    def recorded_level(self, stream, model_version):
+        """The level the file records for exactly this model version (SHADOW for a version it does not name)."""
         return contracts.authority_level(self.levels, stream, model_version)
+
+    def level(self, stream, model_version):
+        """The level the Brain uses: the recorded level capped at contracts.AUTHORITY_CAP (ADVISE in v1)."""
+        return contracts.capped_level(self.recorded_level(stream, model_version))
 
 
 def _read(path):

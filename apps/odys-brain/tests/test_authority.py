@@ -71,7 +71,8 @@ class TestLoader(unittest.TestCase):
         self.assertEqual(a.levels, {'M1': ('v1', 'ADVISE'), 'M3': ('v3', 'ACT_LOW')})
         self.assertEqual(a.file_sha256, sha)
         self.assertEqual((a.level('M1', 'v1'), a.level('M3', 'v3'), a.level('M1', 'v2'), a.level('M4', 'v1')),
-                         ('ADVISE', 'ACT_LOW', 'SHADOW', 'SHADOW'))
+                         ('ADVISE', 'ADVISE', 'SHADOW', 'SHADOW'), 'v1 caps every stream at ADVISE')
+        self.assertEqual((a.recorded_level('M3', 'v3'), a.recorded_level('M1', 'v2')), ('ACT_LOW', 'SHADOW'))
 
     def test_the_brain_never_reads_scorecards_or_evaluator_output(self):
         """A file that carries anything but levels (metrics, a scorecard, the change log) is refused, not read past."""
@@ -150,9 +151,9 @@ class TestLoader(unittest.TestCase):
         again = authority.pin(root, pinned, expect_sha256=first)
         self.assertEqual((again.file_sha256, again.level('M1', 'v1')), (first, 'ADVISE'))
         self.assertEqual(authority.load(pinned).file_sha256, first)
-        # the next campaign takes the promotion
-        self.assertEqual(authority.pin(root, os.path.join(root, 'campaign-2', authority.PINNED_NAME)).level('M1', 'v1'),
-                         'ACT_LOW')
+        # the next campaign takes the new file (recorded ACT_LOW; v1 uses it at ADVISE)
+        nxt = authority.pin(root, os.path.join(root, 'campaign-2', authority.PINNED_NAME))
+        self.assertEqual((nxt.recorded_level('M1', 'v1'), nxt.level('M1', 'v1')), ('ACT_LOW', 'ADVISE'))
 
     def test_every_decision_of_a_campaign_uses_the_pinned_file(self):
         p = os.path.join(self.d, authority.PINNED_NAME)

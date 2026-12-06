@@ -165,7 +165,7 @@ unchanged. A plan that stops before anything was created releases its seed again
 | Brain-safe projection with no ground-truth fields | Verified | arena leakage tests; Brain input guard tests |
 | Brain decisions: OBSERVE or SHADOW only, sealed, every claim linked to evidence | Verified | Brain and contract tests on synthetic fixtures |
 | Governance: decision TTL, action basis, deduplication, token buckets, blast radius, cooldowns, approval of HIGH actions | Verified | governance and connector tests |
-| Earned model authority (SHADOW, ADVISE, ACT_LOW per stream) | Implemented and tested; no level has been earned on real evidence | model-authority and governance tests |
+| Earned model authority (SHADOW, ADVISE per stream; capped at ADVISE in v1) | Implemented and tested; promotions are report-only, demotions apply; no level has been assessed on real evidence | model-authority and governance tests |
 | Incident reports (`./odys report`) | Implemented and tested; the narrator's grounding checks are heuristic | report tests on synthetic records |
 | Independent evaluation reads the truth only after decisions are sealed | Verified | evaluator tests on synthetic fixtures |
 | Mission Control: two origins, closed label set, the label `LIVE` never emitted | Verified | Mission Control Go tests |
@@ -203,8 +203,8 @@ Brain.
    and projects them through an allowlist into a Brain-safe view.
 2. **Models (SHADOW).** Six frozen anomaly models (rules, isolation forest, autoencoder, gradient-boosted trees and
    two fitted formulas) score each service per 15-second window, or abstain with a recorded reason such as a runtime
-   mismatch or missing history. A stream that has earned ACT_LOW can give a LOW action its basis; no model can trigger
-   a HIGH action ([EVALUATION.md](docs/EVALUATION.md#earned-model-authority)).
+   mismatch or missing history. In v1 a stream at most raises confidence (ADVISE): no model is the basis of an action,
+   and no model can trigger a HIGH action ([EVALUATION.md](docs/EVALUATION.md#earned-model-authority)).
 3. **Brain (OBSERVE).** The Brain detects symptoms with fixed thresholds against the opening baseline, forms competing
    hypotheses (error rate, latency, pod crash, bad deployment, database lock contention, cache, object-store and
    queue-consumer slowdowns, resource saturation), and runs a bounded, read-only investigation: at most 5 rounds,

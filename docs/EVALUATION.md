@@ -120,45 +120,60 @@ v2 verdict can never clear a hit in the Brain's output that the recorded evaluat
 
 ## Earned model authority
 
-Each model stream version the Brain fuses (M1, M3, M4) holds one level: `SHADOW` (recorded only), `ADVISE` (raises
-confidence and appears in explanations, reports and root-cause ranking; the committed default) or `ACT_LOW` (may
-trigger a LOW action on its own, inside every policy limit). No model ever triggers a HIGH action. Only the evaluator
-changes a level (`factory/model_authority.py evaluate`), from verified campaign scorecards, one step per
-evaluation, with thresholds in `factory/policy/model-authority-policy.json`: at least 30 fault and 30 healthy
-episodes, a 95 % Wilson lower bound on window precision of at least 0.9, a 95 % Poisson upper bound of at most 0.5
-false incidents per healthy hour, and a median detection delay no worse than the rules'. A stream drops to SHADOW
-when more than half of its records abstain or a record is invalid, and one level on drift (more than 10 % of healthy
-windows scored anomalous) or a worse scorecard. Values may only be made stricter. M2 and M5 are not fused by the
-Brain, so no level applies to them. Every assessment is appended to
-`<work root>/MODEL-AUTHORITY-CHANGES.jsonl` with its metrics and evidence. The Brain reads only
-`{stream, model_version, level}`, once per campaign, from a pinned copy (`brain.py authority-pin`).
+Each model stream version the Brain fuses (M1, M3, M4) holds one level: `SHADOW` (recorded only) or `ADVISE` (raises
+confidence and appears in explanations, reports and root-cause ranking; the committed default). The contract also
+defines `ACT_LOW`, but in v1 nothing honours it: the Brain and governance cap every stream at ADVISE (one constant,
+`AUTHORITY_CAP` in `contracts/odys_contracts.py`), so no model stream is ever the basis of an action. No model ever
+triggers a HIGH action. M2 and M5 are not fused by the Brain, so no level applies to them, and they are excluded from
+promotion.
 
-Promotion counts only episodes of worlds the version never trained on. Every model version must declare its training
-worlds in the bundle's model metadata, `research/manifests/SIX-STREAM-INVENTORY.json` under the model root: each entry
-of `streams` carries
+Only the evaluator changes a level (`factory/model_authority.py evaluate`), from verified campaign scorecards, one step
+per evaluation, with thresholds in `factory/policy/model-authority-policy.json`: at least 30 fault and 30 healthy
+episodes, a 95 % Wilson lower bound on window precision of at least 0.9, a 95 % Poisson upper bound of at most 0.5
+false incidents per healthy hour, and a median detection delay no worse than the rules'. Values may only be made
+stricter.
+
+**Promotions are report-only in v1.** The evaluator computes every promotion, but never writes it into the levels file.
+It records `WOULD_PROMOTE` in `<work root>/MODEL-AUTHORITY-CHANGES.jsonl` with the step (`from`, `to`), the episodes it
+counted and the metrics that justify it. **Demotions apply**, because they only lower authority: a stream drops to
+SHADOW when more than half of its records abstain or a record is invalid, and one level on drift (more than 10 % of
+healthy windows scored anomalous) or a worse scorecard (precision, false incidents, or a detection delay worse than the
+rules'). A new model version starts at SHADOW. Every assessment is appended to the change log with its metrics and
+evidence. The Brain reads only `{stream, model_version, level}`, once per campaign, from a pinned copy (`brain.py
+authority-pin`).
+
+**Fresh evidence.** An episode counts toward a (would-be) promotion of a version only when all of these hold:
+1. its world was generated after the version was frozen: the scorecard's `world_generated_at` is later than the
+   inventory stream's `frozen_at`. If either time is missing or malformed, the episode does not count
+   (`FRESHNESS_UNKNOWN`); a world generated at or before the freeze is `WORLD_BEFORE_FREEZE`. No time is guessed.
+2. its world is outside the version's declared training worlds (`TRAINING_WORLD`, `UNKNOWN_WORLD`);
+3. it was never counted before.
+
+Today neither time is recorded: the bundle inventory has no `frozen_at` for M1, M3 or M4, and no scorecard carries its
+world's generation time. Writing both, together with `training_worlds`, at packaging is phase 2. Until then no episode
+counts toward a promotion, and the change log says why.
+
+Every model version must declare its training worlds in the bundle's model metadata,
+`research/manifests/SIX-STREAM-INVENTORY.json` under the model root: each entry of `streams` carries
 
 ```json
 "training_worlds": ["<world_bundle_sha256>", "..."]
 ```
 
-a non-empty list of distinct lowercase 64-hex `world_bundle_sha256` values, the group key of the Day 9 world-group
-split (`arena.day9.world-group-split.v1`) of the groups the version was fitted on. The packaging run that builds the
-bundle writes it; the model runtime reads it through `apps/odys-models/odys_models/inventory.py` and scores the same
-without it. A version whose list is missing, empty or malformed is never promoted (`TRAINING_WORLDS_UNDECLARED`); it
-keeps its level, and can still be demoted on model health, drift or a worse scorecard. An episode of unknown world
-never counts toward promotion.
+a non-empty list of distinct lowercase 64-hex `world_bundle_sha256` values, the group key of the world-group split
+(`arena.day9.world-group-split.v1`) of the groups the version was fitted on. The model runtime reads it through
+`apps/odys-models/odys_models/inventory.py` and scores the same without it. A version whose list is missing, empty or
+malformed is never (would never be) promoted (`TRAINING_WORLDS_UNDECLARED`); it keeps its level, and can still be
+demoted on model health, drift or a worse scorecard. Demotion needs neither the declaration nor the times.
 
-Every verdict rests on fresh evidence: episodes that no earlier verdict of the same version cited. An episode is its
-identity, never its path: its `episode_id` with its world bundle, and its scorecard's content sha256. A copied campaign
-directory therefore adds no fresh episode, in the same evaluation (`DUPLICATE_EPISODE`) or later (`CITED_BEFORE`). In the
-integrator's reading of "earned", each promotion step must meet every threshold (at least 30 fault and 30 healthy
-episodes, the Wilson and Poisson bounds, the detection delay) on episodes that no earlier promotion of that version
-counted. Going from SHADOW to ADVISE to ACT_LOW therefore takes two disjoint sets of evidence. Model health, drift and a
-worse scorecard (precision, false incidents, or a detection delay worse than the rules') are judged on the newest
-evidence. One bad campaign demotes a version once, never again on the same evidence, and a demoted version can recover
-through fresh evidence.
+**Counted once.** An episode is its `episode_id`, assigned when the episode ran. Its scorecard's path, its bytes and its
+world digest are not part of it, so a re-evaluated scorecard, a copied campaign directory or a changed world record is
+the same episode. Seen twice in one evaluation it is `DUPLICATE_EPISODE`; cited by an earlier verdict of the version
+(`WOULD_PROMOTE`, a demotion) it is `CITED_BEFORE`. Each reported promotion step therefore needs its own evidence, one
+bad campaign demotes a version once, never again on the same evidence, and a demoted version can recover only through
+fresh evidence.
 
-Provenance binds every level to the evaluator:
+Provenance checks on the levels file:
 - **Write order.** The evaluator appends its stamped change entries, each carrying `authority_after_sha256`, durably
   first, and only then replaces the levels file.
 - **One lock.** The evaluator holds `<work root>/MODEL-AUTHORITY.lock` exclusively for a whole evaluation; the pin reads
@@ -166,28 +181,20 @@ Provenance binds every level to the evaluator:
   an append and its replace. Either side waits at most 30 s, then refuses (the campaign runs SHADOW).
 - **Pinning.** `brain.py authority-pin` pins the runtime file only when every line of the change log is a stamped entry
   naming a hex `authority_after_sha256`, the last line is complete, and the file's sha256 equals the last entry's
-  `authority_after_sha256`: the same check as the evaluator's own, held equal by a parity test. With no evaluator file
-  at all, it pins the committed default. An existing pin is reused only as a regular read-only file with the sha256 the
-  campaign record names.
-- **SHADOW, never the default.** If evaluator state exists and the campaign cannot prove a valid pin (the file is
-  hand-written, edited, truncated, a symlink, refused by the Brain's guard, the log is torn or malformed, the campaign
-  record is unreadable or names no pin, or a resumed campaign was recorded COMMITTED_DEFAULT), the campaign runs every
+  `authority_after_sha256`. With no evaluator file at all, it pins the committed default. An existing pin is reused only
+  as a regular read-only file with the sha256 the campaign record names.
+- **SHADOW, never the default.** If evaluator state exists and the campaign cannot pin it, the campaign runs every
   stream SHADOW. It never falls back to the more permissive default, which a campaign uses only when no evaluator state
   exists at all.
-- **Governance.** Governance accepts a `MODEL_AUTHORITY` action basis only for a LOW action, and only when pipeline
-  `run-seq` hands it, by argument, the `CAMPAIGN.json` of a local_env campaign directory whose PINNED authority is the
-  bytes of that campaign's own read-only pin `<post-seal root>/<campaign>/MODEL-AUTHORITY.campaign.json`, and the
-  decision's authority file is that pin, the very file the Brain read. Nothing in the caller's environment names a
-  campaign record. A Brain run on any other `--authority` file still decides, for replay and development, but cannot act
-  on model authority.
+- **Governance.** Governance checks a `MODEL_AUTHORITY` action basis against the campaign record that pipeline `run-seq`
+  hands it by argument and that campaign's own read-only pin, then refuses it: model authority is capped at ADVISE in
+  v1. Nothing in the caller's environment names a campaign record.
 - **Write location.** The evaluator refuses to write where the Brain's input guard cannot read.
 
-Threat model. The change-log stamp is an unkeyed content hash: it detects torn, edited and hand-written records, not a
-deliberate forger. A process running as the same user with write access to the work root could write a matching levels
-file and log entry. That is the same power as editing ODYS's own code, and it is out of scope; there are no keys or
-signatures. What is in scope: no value from the user's shell environment and no arbitrary command-line file can make
-governance accept a `MODEL_AUTHORITY` basis, every inconsistency, race or error ends in SHADOW, and the evaluator and the
-pin never interleave.
+These checks catch torn, edited and hand-written files. They do not prove where a pin came from: the change-log stamp
+is an unkeyed content hash, so a process running as the same user with write access to the work root could write a
+matching levels file and log entry. Stronger pin provenance checks are a phase-2 item. In v1 this cannot let a model
+act, because every stream is capped at ADVISE whatever the pinned file says.
 
 ## Episode science
 

@@ -1,5 +1,6 @@
-"""Earned model authority, the evaluator side: promotion and demotion from verified campaign scorecards, on worlds the model
-version never trained on, one step per evaluation, every change with its evidence.
+"""Earned model authority, the evaluator side: report-only promotion (WOULD_PROMOTE) and applied demotion from verified
+campaign scorecards, on fresh episodes (a world generated after the version was frozen, outside its training worlds, each
+episode counted once), one step per evaluation, every change with its evidence.
 
     python3 -I -B factory/tests/test_model_authority.py
 
@@ -26,18 +27,23 @@ from factory import common, decision_eval as de, model_authority as ma, post_sea
 
 DAY9_STYLE = ['1' * 64, '2' * 64, '3' * 64]
 NEW_WORLD = 'a' * 64
+FROZEN = '2026-01-01T00:00:00Z'          # the fake versions' freeze time (inventory frozen_at)
+GENERATED = '2026-06-01T00:00:00Z'       # the fake worlds' generation time (scorecard world_generated_at): after the freeze
 V = {'M1': 'FAKE-M1-V1', 'M3': 'FAKE-M3-V1', 'M4': 'FAKE-M4-V1'}
 _ABSENT = object()
 
 
-def inventory(d, versions=None, **training):
-    """A fake SIX-STREAM-INVENTORY.json; training M1=[...] declares training_worlds for that stream."""
+def inventory(d, versions=None, frozen_at=FROZEN, **training):
+    """A fake SIX-STREAM-INVENTORY.json; training M1=[...] declares training_worlds for that stream; frozen_at (None: absent)
+    is every stream's freeze time."""
     versions = dict(V, **(versions or {}))
     streams = []
     for sid in ('M1', 'M2', 'M3', 'M4', 'M5-D01', 'M5-D02'):
         raw = {'stream': sid, 'frozen_candidate_id': versions.get(sid, 'FAKE-%s|v1' % sid),
                'features_ordered': ['f0'], 'n_features': 1, 'min_window_index': 3, 'all_files': {}, 'primary_artifacts': [],
                'thresholds': None}
+        if frozen_at is not None:
+            raw['frozen_at'] = frozen_at
         tw = training.get(sid, _ABSENT)
         if tw is not _ABSENT:
             raw['training_worlds'] = tw
@@ -55,7 +61,7 @@ def stream(version, tp=10, fp=0, tn=20, fn=0, delay=20.0, incidents=0, span=1200
                                                             'false_incidents': incidents, 'span_s': span}}
 
 
-def episode(run, ep, world, streams, rules_delay=30.0):
+def episode(run, ep, world, streams, rules_delay=30.0, generated=GENERATED):
     """One evaluator-written episode: a stamped intake, evaluation and leakage record, and a scorecard bound to them."""
     w = os.path.join(run, ep, de.WORK_DIR)
     os.makedirs(w)
@@ -70,17 +76,18 @@ def episode(run, ep, world, streams, rules_delay=30.0):
         recs[name] = {'path': os.path.join(de.WORK_DIR, fn), 'content_sha256': rec['content_sha256'], 'file_sha256': sha}
     card = common.stamp({'schema': de.SCORECARD_SCHEMA, 'episode_id': ep, 'intake_sha256': intake['content_sha256'],
                          'verdict': 'PASS', 'reasons': [], 'world_bundle_sha256': world,
+                         **({'world_generated_at': generated} if generated is not None else {}),
                          'detection': {'verdict': 'DETECTED_DURING_FAULT', 'detected': True, 'delay_s': rules_delay},
                          'timings': {'mttd_s': rules_delay}, 'records': recs})
     common.write_once(os.path.join(run, ep, de.SCORECARD), card)
 
 
-def campaign(root, cid, n=30, world=NEW_WORLD, **stream_kw):
+def campaign(root, cid, n=30, world=NEW_WORLD, generated=GENERATED, **stream_kw):
     """A campaign of n episodes on `world`; every M1/M3/M4 stream scored as stream(**stream_kw[sid] or defaults)."""
     run = os.path.join(root, cid, 'run')
     for i in range(n):
         streams = {sid: stream(V[sid], **stream_kw.get(sid, {})) for sid in ('M1', 'M3', 'M4')}
-        episode(run, 'ep-%s-%03d' % (cid, i), world, streams)
+        episode(run, 'ep-%s-%03d' % (cid, i), world, streams, generated=generated)
     return run
 
 
@@ -175,36 +182,52 @@ class Promotion(Base):
         campaign(self.root, 'c-new', n=40, world=NEW_WORLD)            # a new Factory world: unseen
         self.evaluate(inv)
         c = self.last('M1')
-        self.assertEqual((c['changed'], c['old_level'], c['new_level'], c['reason']), (True, 'ADVISE', 'ACT_LOW', 'PROMOTED'))
+        self.assertEqual((c['changed'], c['old_level'], c['new_level'], c['reason']), (False, 'ADVISE', 'ADVISE', 'WOULD_PROMOTE'))
         self.assertEqual(c['metrics']['promotion']['fault_episodes'], 40)
-        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ACT_LOW'))
+        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ADVISE'))
 
-    def test_one_step_per_evaluation_and_each_step_needs_fresh_evidence_that_meets_every_threshold(self):
-        """"Earned", the integrator's reading: each promotion step meets every threshold (>= 30 fault, >= 30 healthy, Wilson,
-        Poisson, delay) on episodes that no earlier promotion of the version counted. c1 (n=40) earns ADVISE; c2 (n=5) adds
-        too little for ACT_LOW, because c1's 40 are spent; c3 (n=30) with c2 meets every threshold again."""
+    def test_a_promotion_is_reported_never_written_and_each_report_needs_fresh_evidence(self):
+        """v1 promotions are report-only: every threshold (>= 30 fault, >= 30 healthy, Wilson, Poisson, delay) met on fresh
+        episodes gives WOULD_PROMOTE (from, to, the counted episodes, the metrics) and the levels file keeps the level. The
+        episodes it counted are spent: c1 (n=40) would promote; c2 (n=5) adds too little because c1's 40 never count again;
+        c3 (n=30) with c2 meets every threshold again."""
         inv = inventory(self.d, M1=DAY9_STYLE)
         authority_file(self.root, M1=(V['M1'], 'SHADOW'))
         campaign(self.root, 'c1', n=40)
+        before = common.sha256_file(os.path.join(self.root, ma.RUNTIME_NAME))
         self.evaluate(inv)
-        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ADVISE'))         # not straight to ACT_LOW
-        self.assertEqual(self.last('M1')['evidence']['campaigns'], ['c1'])
+        c = self.last('M1')
+        self.assertEqual((c['reason'], c['changed'], c['old_level'], c['new_level']), ('WOULD_PROMOTE', False, 'SHADOW', 'SHADOW'))
+        self.assertEqual({k: c['would_promote'][k] for k in ('from', 'to')}, {'from': 'SHADOW', 'to': 'ADVISE'})
+        self.assertEqual(c['would_promote']['episode_ids'], sorted('ep-c1-%03d' % i for i in range(40)))
+        self.assertEqual(c['metrics']['promotion']['fault_episodes'], 40)
+        self.assertEqual(c['evidence']['campaigns'], ['c1'])
+        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'SHADOW'), 'a promotion is never written')
+        self.assertNotEqual(common.sha256_file(os.path.join(self.root, ma.RUNTIME_NAME)), before, 'the evaluator\'s own file')
         self.evaluate(inv)
         self.assertEqual(self.last('M1')['reason'], 'HOLD_NO_NEW_EVIDENCE')
-        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ADVISE'))
         campaign(self.root, 'c2', n=5)
         self.evaluate(inv)
         c = self.last('M1')
         self.assertEqual((c['reason'], c['metrics']['promotion']['fault_episodes']), ('HOLD_INSUFFICIENT_EPISODES', 5))
         self.assertEqual(c['metrics']['promotion']['excluded'].get('CITED_BEFORE'), 40)
-        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ADVISE'))
         campaign(self.root, 'c3', n=30)
         self.evaluate(inv)
         c = self.last('M1')
-        self.assertEqual((c['reason'], runtime(self.root)['M1']), ('PROMOTED', (V['M1'], 'ACT_LOW')))
+        self.assertEqual((c['reason'], runtime(self.root)['M1']), ('WOULD_PROMOTE', (V['M1'], 'SHADOW')))
         self.assertEqual(c['evidence']['campaigns'], ['c2', 'c3'])
         self.evaluate(inv)
         self.assertEqual(self.last('M1')['reason'], 'HOLD_NO_NEW_EVIDENCE')
+        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'SHADOW'))
+
+    def test_a_promotion_never_raises_a_level_from_advise_either(self):
+        inv = inventory(self.d, M1=DAY9_STYLE)
+        authority_file(self.root, M1=(V['M1'], 'ADVISE'))
+        campaign(self.root, 'c1', n=40)
+        self.evaluate(inv)
+        c = self.last('M1')
+        self.assertEqual((c['reason'], c['would_promote']['from'], c['would_promote']['to']), ('WOULD_PROMOTE', 'ADVISE', 'ACT_LOW'))
+        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ADVISE'))
 
     def test_thresholds_block_promotion(self):
         inv = inventory(self.d, M1=DAY9_STYLE, M3=DAY9_STYLE, M4=DAY9_STYLE)
@@ -218,6 +241,49 @@ class Promotion(Base):
             c = self.last(sid)
             self.assertEqual((c['changed'], c['reason']), (False, 'HOLD_THRESHOLDS_NOT_MET'), sid)
             self.assertIn(why, c['detail'], sid)
+
+
+class FreshEvidence(Base):
+    """Owner decision: fresh evidence is an episode of a world generated after the model version was frozen, outside its
+    declared training worlds, counted once. A missing or malformed time is never guessed: the episode does not count."""
+
+    def setUp(self):
+        super().setUp()
+        authority_file(self.root, M1=(V['M1'], 'SHADOW'))
+
+    def excluded(self):
+        return self.last('M1')['metrics']['promotion']['excluded']
+
+    def test_a_version_without_a_freeze_time_counts_no_episode(self):
+        campaign(self.root, 'c1', n=40)
+        self.evaluate(inventory(self.d, frozen_at=None, M1=DAY9_STYLE))
+        self.assertEqual((self.last('M1')['reason'], self.excluded()), ('HOLD_INSUFFICIENT_EPISODES', {'FRESHNESS_UNKNOWN': 40}))
+        self.evaluate(inventory(self.d, frozen_at='2026-01-01', M1=DAY9_STYLE))       # malformed: not a UTC time
+        self.assertEqual(self.excluded(), {'FRESHNESS_UNKNOWN': 40})
+        self.assertTrue(all(not x['counted'] for x in self.last('M1')['evidence']['scorecards']))
+
+    def test_an_episode_without_a_world_generation_time_does_not_count(self):
+        campaign(self.root, 'c1', n=40, generated=None)
+        self.evaluate(inventory(self.d, M1=DAY9_STYLE))
+        self.assertEqual((self.last('M1')['reason'], self.excluded()), ('HOLD_INSUFFICIENT_EPISODES', {'FRESHNESS_UNKNOWN': 40}))
+
+    def test_a_world_generated_before_the_freeze_does_not_count(self):
+        campaign(self.root, 'c1', n=40, generated='2025-12-31T23:59:59Z')
+        campaign(self.root, 'c2', n=5, generated=FROZEN)                      # at the freeze: not after it
+        self.evaluate(inventory(self.d, M1=DAY9_STYLE))
+        self.assertEqual(self.excluded(), {'WORLD_BEFORE_FREEZE': 45})
+        self.assertEqual(self.last('M1')['reason'], 'HOLD_INSUFFICIENT_EPISODES')
+        refs = self.last('M1')['evidence']['scorecards']
+        self.assertEqual({(x['excluded_reason'], x['fresh'], x['counted']) for x in refs}, {('WORLD_BEFORE_FREEZE', True, False)})
+        self.assertEqual(refs[0]['world_generated_at'], '2025-12-31T23:59:59Z')
+
+    def test_stale_or_undated_episodes_still_demote(self):
+        """Demotion only lowers authority: it needs neither time nor a training-world declaration."""
+        authority_file(self.root, M1=(V['M1'], 'ADVISE'))
+        campaign(self.root, 'c1', n=3, generated=None, M1={'fp': 5, 'tn': 15})
+        self.evaluate(inventory(self.d, frozen_at=None))
+        c = self.last('M1')
+        self.assertEqual((c['old_level'], c['new_level'], c['reason']), ('ADVISE', 'SHADOW', 'DRIFT'))
 
 
 class Demotion(Base):
@@ -255,7 +321,8 @@ class Demotion(Base):
         campaign(self.root, 'c2', n=40)
         self.evaluate(inv)
         c = self.last('M1')
-        self.assertEqual((c['reason'], c['new_level']), ('PROMOTED', 'ADVISE'), 'c1 is spent: c2 alone is judged')
+        self.assertEqual((c['reason'], c['new_level'], c['would_promote']['to']), ('WOULD_PROMOTE', 'SHADOW', 'ADVISE'),
+                         'c1 is spent: c2 alone is judged')
         self.assertEqual(c['evidence']['campaigns'], ['c2'])
 
     def test_a_health_failure_at_shadow_spends_its_evidence_too(self):
@@ -266,7 +333,7 @@ class Demotion(Base):
         self.assertEqual((self.last('M1')['reason'], self.last('M1')['changed']), ('MODEL_HEALTH', False))
         campaign(self.root, 'c2', n=40)
         self.evaluate(inv)
-        self.assertEqual(self.last('M1')['reason'], 'PROMOTED')
+        self.assertEqual(self.last('M1')['reason'], 'WOULD_PROMOTE')
 
     def test_a_demotion_never_repeats_on_the_same_evidence(self):
         inv = inventory(self.d)
@@ -321,9 +388,12 @@ class Records(Base):
         before = common.sha256_file(os.path.join(self.root, ma.RUNTIME_NAME))
         self.evaluate(inv)
         c = self.last('M1')
-        self.assertTrue(c['changed'])
+        self.assertEqual((c['changed'], c['reason']), (False, 'WOULD_PROMOTE'))
         self.assertTrue(common.verify_stamp(c))
-        self.assertEqual((c['stream'], c['model_version'], c['old_level'], c['new_level']), ('M1', V['M1'], 'ADVISE', 'ACT_LOW'))
+        self.assertEqual((c['stream'], c['model_version'], c['old_level'], c['new_level']), ('M1', V['M1'], 'ADVISE', 'ADVISE'))
+        self.assertEqual((c['would_promote']['from'], c['would_promote']['to'], len(c['would_promote']['episode_ids'])),
+                         ('ADVISE', 'ACT_LOW', 35))
+        self.assertEqual(c['frozen_at'], FROZEN)
         self.assertEqual(c['authority_before_sha256'], before)
         self.assertEqual(c['authority_after_sha256'], common.sha256_file(os.path.join(self.root, ma.RUNTIME_NAME)))
         self.assertEqual(c['inventory_sha256'], common.sha256_file(inv))
@@ -381,7 +451,7 @@ class Records(Base):
                 self.evaluate(inv)
         finally:
             ma._replace = real
-        self.assertEqual(self.last('M1')['reason'], 'PROMOTED', 'the entry is durable first')
+        self.assertEqual(self.last('M1')['reason'], 'WOULD_PROMOTE', 'the entry is durable first')
         self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'SHADOW'))
         with self.assertRaises(de.Refused) as x:
             self.evaluate(inv)
@@ -505,8 +575,9 @@ class Records(Base):
 
 
 class EpisodeIdentity(Base):
-    """Evidence is keyed on the episode (episode_id with its world) and on the scorecard's content, never on its path: a copied
-    campaign directory adds no fresh episode, within one evaluation or after its originals were spent."""
+    """Evidence is keyed on the episode itself (its episode_id), never on its path, its scorecard bytes or its world digest: a
+    copied campaign directory or a re-evaluated scorecard adds no fresh episode, within one evaluation or after its originals
+    were spent."""
 
     def test_a_copied_campaign_counts_once_in_one_evaluation(self):
         inv = inventory(self.d, M1=DAY9_STYLE)
@@ -527,13 +598,12 @@ class EpisodeIdentity(Base):
         authority_file(self.root, M1=(V['M1'], 'SHADOW'))
         campaign(self.root, 'c1', n=35)
         self.evaluate(inv)
-        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ADVISE'))
+        self.assertEqual(self.last('M1')['reason'], 'WOULD_PROMOTE')
         shutil.copytree(os.path.join(self.root, 'c1'), os.path.join(self.root, 'c2'))
         self.evaluate(inv)
         c = self.last('M1')
-        self.assertEqual(c['reason'], 'HOLD_NO_NEW_EVIDENCE')
+        self.assertEqual(c['reason'], 'HOLD_NO_NEW_EVIDENCE', 'never reported again on the same episodes')
         self.assertEqual(sum(1 for x in c['evidence']['scorecards'] if x['fresh']), 0)
-        self.assertEqual(runtime(self.root)['M1'], (V['M1'], 'ADVISE'), 'never ACT_LOW on the same episodes twice')
 
     def test_a_rewritten_scorecard_of_a_spent_episode_is_not_fresh(self):
         """The same episode (episode_id and world) with other scorecard bytes, e.g. re-evaluated into another directory."""
@@ -546,6 +616,35 @@ class EpisodeIdentity(Base):
             episode(run, 'ep-c1-%03d' % i, NEW_WORLD, {sid: stream(V[sid]) for sid in ('M1', 'M3', 'M4')}, rules_delay=31.0)
         self.evaluate(inv)
         self.assertEqual(self.last('M1')['reason'], 'HOLD_NO_NEW_EVIDENCE')
+
+    def re_evaluated(self, cid, n, world):
+        run = os.path.join(self.root, cid, 'run')
+        for i in range(n):
+            episode(run, 'ep-c1-%03d' % i, world, {sid: stream(V[sid]) for sid in ('M1', 'M3', 'M4')}, rules_delay=31.0)
+
+    def test_a_re_evaluated_episode_with_another_world_digest_is_not_fresh_again(self):
+        """Open item 12.4: the world digest of a re-evaluated episode may differ (a world record read differently); the episode
+        is the same and never counts again."""
+        inv = inventory(self.d, M1=DAY9_STYLE)
+        authority_file(self.root, M1=(V['M1'], 'SHADOW'))
+        campaign(self.root, 'c1', n=35)
+        self.evaluate(inv)
+        self.assertEqual(self.last('M1')['reason'], 'WOULD_PROMOTE')
+        self.re_evaluated('c1-again', 35, 'b' * 64)
+        self.evaluate(inv)
+        c = self.last('M1')
+        self.assertEqual(c['reason'], 'HOLD_NO_NEW_EVIDENCE')
+        self.assertEqual({x['excluded_reason'] for x in c['evidence']['scorecards']}, {'CITED_BEFORE'})
+
+    def test_an_episode_and_its_re_evaluation_count_once_in_one_evaluation(self):
+        inv = inventory(self.d, M1=DAY9_STYLE)
+        authority_file(self.root, M1=(V['M1'], 'SHADOW'))
+        campaign(self.root, 'c1', n=20)
+        self.re_evaluated('c1-again', 20, 'b' * 64)
+        self.evaluate(inv)
+        c = self.last('M1')
+        self.assertEqual((c['reason'], c['metrics']['promotion']['fault_episodes']), ('HOLD_INSUFFICIENT_EPISODES', 20))
+        self.assertEqual(c['metrics']['promotion']['excluded'], {'DUPLICATE_EPISODE': 20})
 
 
 class EvaluatorLock(Base):
@@ -601,8 +700,8 @@ class EvaluatorLock(Base):
         self.assertEqual({e['authority_before_sha256'] for e in second}, {first[0]['authority_after_sha256']},
                          'the second evaluation read the first one\'s result')
         self.assertEqual(second[0]['authority_after_sha256'], sha)
-        self.assertEqual([e['reason'] for e in new if e['stream'] == 'M1'], ['PROMOTED', 'HOLD_NO_NEW_EVIDENCE'],
-                         'the second evaluation never promotes again on the same evidence')
+        self.assertEqual([e['reason'] for e in new if e['stream'] == 'M1'], ['WOULD_PROMOTE', 'HOLD_NO_NEW_EVIDENCE'],
+                         'the second evaluation never reports again on the same evidence')
 
     def test_a_lock_held_past_the_bounded_wait_is_refused_and_nothing_is_written(self):
         inv = self.prepare()
