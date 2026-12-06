@@ -79,6 +79,31 @@ appended to an access log before the file is opened. `apps/odys-demo/live_eval.p
 records of a live observer and reports six separate outcomes: validity, fault evidence, detection, action,
 qualification and training eligibility.
 
+## Earned model authority
+
+Each model stream version the Brain fuses (M1, M3, M4) holds one level: `SHADOW` (recorded only), `ADVISE` (raises
+confidence and appears in explanations, reports and root-cause ranking; the committed default) or `ACT_LOW` (may
+trigger a LOW action on its own, inside every policy limit). No model ever triggers a HIGH action. Only the evaluator
+changes a level (`ops/factory/v2/model_authority.py evaluate`), from verified campaign scorecards, one step per
+evaluation, with thresholds in `ops/factory/v2/policy/model-authority-policy.json`; every assessment is appended to
+`<work root>/MODEL-AUTHORITY-CHANGES.jsonl` with its metrics and evidence. The Brain reads only
+`{stream, model_version, level}`, once per campaign, from a pinned copy (`brain.py authority-pin`).
+
+Promotion counts only episodes of worlds the version never trained on. Every model version must declare its training
+worlds in the bundle's model metadata, `research/manifests/SIX-STREAM-INVENTORY.json` under the model root: each entry
+of `streams` carries
+
+```json
+"training_worlds": ["<world_bundle_sha256>", "..."]
+```
+
+a non-empty list of distinct lowercase 64-hex `world_bundle_sha256` values, the group key of the Day 9 world-group
+split (`arena.day9.world-group-split.v1`) of the groups the version was fitted on. The packaging run that builds the
+bundle writes it; the model runtime reads it through `apps/odys-models/odys_models/inventory.py` and scores the same
+without it. A version whose list is missing, empty or malformed is never promoted (`TRAINING_WORLDS_UNDECLARED`); it
+keeps its level, and can still be demoted on model health, drift or a worse scorecard. An episode of unknown world
+never counts toward promotion.
+
 ## Episode science
 
 `ops/factory/v2/tools/episode_science.py` keeps two questions apart. It recomputes nothing: each criterion reads a
