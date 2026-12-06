@@ -107,7 +107,7 @@
 #   odys learn export --state DIR --decisions DIR [--evaluations DIR] --out NEWDIR
 #   odys learn recommend --episodes DIR --out NEWFILE [--min-samples N]
 # Checks
-#   odys check [--list] [--only ID,ID] [--profile vm|ci|export] [--jobs N] [--out DIR] [--manifest NAME.json]
+#   odys check [--list] [--only ID,ID] [--profile vm|ci|export] [--jobs N] [--durations N] [--out DIR] [--manifest NAME.json]
 #                                  the offline product check (docs/DEVELOPMENT.md); a manifest is chosen by name in tools/check/
 #   odys models parity agreement [--csv FILE] [--out FILE]
 #   odys models parity reference --export DIR --out DIR [--csv FILE] [--negative-control VALUE]...
@@ -519,7 +519,7 @@ case "$cmd" in
   m5)
     die "'m5' was renamed: odys models parity agreement | reference | shadow-check" ;;
   check)
-    take check --list --only:val --profile:val --jobs:val --out:out --manifest:val -- "$@"
+    take check --list --only:val --profile:val --jobs:val --durations:val --out:out --manifest:val -- "$@"
     # A manifest names the commands that run. It is chosen by NAME among the reviewed ones in tools/check/, never by path.
     pass=()
     i=0
