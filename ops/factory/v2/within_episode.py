@@ -750,7 +750,7 @@ def run(store, scenarios, out, only=None):
                               'learning_admission_eligible': sum(1 for r in recs if r.get('training_eligibility') == 'ELIGIBLE'),
                               'qualified_verdicts': sum(1 for r in recs for c in r['constituents'] if c['verdict'] == 'QUALIFIED'),
                               'science_policy_status': pol['science_policy']['status'],
-                              'note': 'dataset_provider readiness per record; QUALIFIED is unreachable while the policy is PROPOSED'},
+                              'note': 'dataset_provider readiness per record; QUALIFIED is unreachable while no QUALIFY contract is frozen'},
             'policy_context': pol, 'definitions': recs[0]['definitions'], 'code': code, 'forbidden_claims': list(FORBIDDEN_CLAIMS)}
     assert 'QUALIFIED' not in json.dumps(summ['counts']) and all(c['verdict'] in VERDICTS for r in recs for c in r['constituents'])
     summ = common.stamp(summ)

@@ -152,7 +152,7 @@ def rec(key, actuators, segment, world='a' * 64, execution='VALID_EPISODE', stru
 
 class TestProviderGateCriterion(unittest.TestCase):
     def gov(self, contracts=None):
-        return {'science_policy': {'policy_id': 'p', 'status': 'PROPOSED', 'adopted': False},
+        return {'science_policy': {'policy_id': 'p', 'status': 'PROPOSED'},
                 'frozen_qualify_contracts': contracts or {}, 'calibration_registry': {'calibrations': 0}}
 
     def test_controls_are_same_world_zero_fault_valid_only(self):
@@ -183,7 +183,7 @@ class TestProviderGateCriterion(unittest.TestCase):
         r['record_key'] = 'ep-x'
         r['quality']['baseline_segment'] = judged()
         ctl = {'a' * 64: [('c%d' % i, s) for i, s in enumerate(gate_a())]}
-        for g in (T.gov(), T.gov(adopted=True, contracts={'F99': 'x'})):
+        for g in (T.gov(), T.gov(contracts={'F99': 'x'})):
             with gate_on():
                 q = dp.qualify(r, g, {'ok': False}, {}, ctl)
             crit = {c['id']: c for c in q['criteria']}
@@ -216,7 +216,7 @@ class TestHealthyControlMatching(unittest.TestCase):
     """QUALIFY-HEALTHY-CONTROL-PROTOCOL section 3 in the provider: keys before statistics, exclusion by keys only."""
 
     def gov(self, contracts=None):
-        return {'science_policy': {'policy_id': 'p', 'status': 'PROPOSED', 'adopted': False},
+        return {'science_policy': {'policy_id': 'p', 'status': 'PROPOSED'},
                 'frozen_qualify_contracts': contracts or {}, 'calibration_registry': {'calibrations': 0}}
 
     def test_a_mismatched_control_is_excluded_and_unrecorded_keys_are_named(self):
