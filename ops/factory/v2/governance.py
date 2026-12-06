@@ -218,22 +218,62 @@ def request_decision_id(decision):
 ROLLOUT_ACTIONS = ('rollback',)   # rollout-type remediation: refused without the decision's deploy-risk evidence
 
 
-def action_basis(decision, kind, tier):
-    """(ok, detail, values) of ACTION_BASIS for a selected non-escalate action of policy tier `tier`."""
+# earned model authority is bound to the campaign: its record (local_env CAMPAIGN.json, named by this request input) carries
+# the authority the campaign pinned at its start (authority {status PINNED, file_sha256} | COMMITTED_DEFAULT | SHADOW)
+CAMPAIGN_RECORD_ENV = 'ODYS_CAMPAIGN_RECORD'
+DEFAULT_AUTHORITY_PATH = os.path.join(REPO, 'apps', 'odys-models', 'MODEL-AUTHORITY.json')
+
+
+def campaign_authority(env):
+    """(sha256 the campaign's MODEL_AUTHORITY basis must rest on, or None, why): the pinned file's sha256 when the campaign
+    record says PINNED, the committed default's when it says COMMITTED_DEFAULT; None (refused) for SHADOW, no record (a
+    replay or a development run on an arbitrary --authority file) or an unreadable one."""
+    path = (env or {}).get(CAMPAIGN_RECORD_ENV)
+    if not path:
+        return None, 'no campaign record (%s): earned model authority counts only inside a campaign that pinned it' \
+            % CAMPAIGN_RECORD_ENV
+    try:
+        with open(path, 'rb') as fh:
+            rec = json.loads(fh.read())
+        au = rec.get('authority')
+    except (OSError, ValueError, AttributeError) as e:
+        return None, 'the campaign record %s is unreadable: %s' % (path, e)
+    if not isinstance(au, dict):
+        return None, 'the campaign record %s has no authority record' % path
+    if au.get('status') == 'PINNED' and isinstance(au.get('file_sha256'), str):
+        return au['file_sha256'], ''
+    if au.get('status') == 'COMMITTED_DEFAULT':
+        try:
+            return common.sha256_file(DEFAULT_AUTHORITY_PATH), ''
+        except OSError as e:
+            return None, 'the committed default authority is unreadable: %s' % e
+    return None, 'the campaign runs every model stream SHADOW (authority %s: %s)' % (au.get('status'), au.get('reason'))
+
+
+def action_basis(decision, kind, tier, campaign=(None, 'no campaign record')):
+    """(ok, detail, values) of ACTION_BASIS for a selected non-escalate action of policy tier `tier`. campaign: what
+    campaign_authority() returned; a MODEL_AUTHORITY basis counts only on the campaign's own pinned authority file."""
     b = (decision.get('explanation') or {}).get('bundle')
     if not isinstance(b, dict) or not isinstance(b.get('action_basis'), dict):
         return False, 'no explanation.bundle action basis: an automatic action needs rule evidence or earned model authority', \
             {'basis': None, 'tier': tier}
     ab, grade = b['action_basis'], decision['confidence'].get('evidence_grade')
     vals = {'basis': ab.get('basis'), 'stream_ids': ab.get('stream_ids'), 'evidence_grade': grade, 'tier': tier,
-            'authority_file_sha256': (b.get('authority') or {}).get('file_sha256')}
+            'authority_file_sha256': (b.get('authority') or {}).get('file_sha256'), 'campaign_authority_sha256': campaign[0]}
     if ab.get('basis') == 'RULE_EVIDENCE':
         ok = grade in ('STRONG', 'MODERATE')
         return ok, '' if ok else 'rule evidence needs evidence grade STRONG or MODERATE, not %s' % grade, vals
     if ab.get('basis') == 'MODEL_AUTHORITY':
-        ok = tier == 'LOW' and kind not in pol.APPROVAL_FLOOR
-        return ok, '' if ok else 'a model never triggers a HIGH action: %s is tier %s and rests on model authority (%s), not rule ' \
-            'evidence' % (kind, tier, ', '.join(ab.get('stream_ids') or [])), vals
+        if tier != 'LOW' or kind in pol.APPROVAL_FLOOR:
+            return False, 'a model never triggers a HIGH action: %s is tier %s and rests on model authority (%s), not rule ' \
+                'evidence' % (kind, tier, ', '.join(ab.get('stream_ids') or [])), vals
+        if campaign[0] is None:
+            return False, 'model authority refused: %s' % campaign[1], vals
+        if vals['authority_file_sha256'] != campaign[0]:
+            return False, 'model authority refused: the decision used authority file %s, not the campaign\'s pinned %s (only ' \
+                'the evaluator\'s file, pinned at campaign start, can let a model act)' % (vals['authority_file_sha256'],
+                                                                                        campaign[0]), vals
+        return True, '', vals
     return False, 'action basis %s selects no action' % ab.get('basis'), vals
 
 
@@ -679,7 +719,7 @@ class Governor:
         if kind == 'escalate':
             na('ACTION_BASIS', 'escalate is not remediating: it needs no action basis')
         else:
-            ok, detail, vals = action_basis(decision, kind, (pa or {}).get('tier', 'HIGH'))
+            ok, detail, vals = action_basis(decision, kind, (pa or {}).get('tier', 'HIGH'), campaign_authority(self.env))
             rule('ACTION_BASIS', ok, detail, **vals)
         dup = [a for a in self.allowed if a['incident_id'] == decision['incident']['incident_id'] and a['kind'] == kind
                and a['target'] == target and now - a['ts'] < win]

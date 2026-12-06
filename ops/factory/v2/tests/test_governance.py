@@ -363,18 +363,62 @@ class ActionBasis(Base):
         self.assertEqual((r['result'], r['values']['basis']), ('PASS', 'RULE_EVIDENCE'))
         self.assertEqual(v['result'], 'ALLOWED')
 
+    def campaign(self, authority):
+        """A campaign record (local_env CAMPAIGN.json) carrying the campaign's authority record, named to governance by env."""
+        p = os.path.join(self.d, 'CAMPAIGN-%d.json' % len(os.listdir(self.d)))
+        with open(p, 'w') as fh:
+            json.dump({'schema': 'odys.local-env.v2.campaign', 'campaign_id': 'c1', 'authority': authority}, fh)
+        return {gv.CAMPAIGN_RECORD_ENV: p}
+
+    def pinned(self, d):
+        return self.campaign({'status': 'PINNED', 'pin': '/x/MODEL-AUTHORITY.campaign.json',
+                              'file_sha256': d['explanation']['bundle']['authority']['file_sha256']})
+
     def test_an_act_low_model_may_trigger_a_low_action_alone(self):
         d = on_model_authority(mk(kind='restart'))
         self.assertEqual(oc.problems(d), [])
-        v = self.gov().evaluate(d)
+        v = self.gov(env=self.pinned(d)).evaluate(d)
         r = self.basis_rule(v)
         self.assertEqual((r['result'], r['values']['basis'], r['values']['tier']), ('PASS', 'MODEL_AUTHORITY', 'LOW'))
+        self.assertEqual(r['values']['campaign_authority_sha256'], d['explanation']['bundle']['authority']['file_sha256'])
         self.assertEqual(v['result'], 'ALLOWED')
+
+    def test_model_authority_needs_the_campaigns_pinned_file(self):
+        """No override flag: a MODEL_AUTHORITY basis counts only when the decision's authority file is the campaign's pin
+        (CAMPAIGN.json authority.file_sha256). A Brain run on any other --authority file still decides, governance refuses it."""
+        d = on_model_authority(mk(kind='restart'))
+        cases = (({}, 'no campaign record'),
+                 (self.campaign({'status': 'PINNED', 'pin': '/x', 'file_sha256': 'f' * 64}), 'not the campaign'),
+                 (self.campaign({'status': 'SHADOW', 'pin': None, 'reason': 'pin refused'}), 'SHADOW'),
+                 (self.campaign({'status': 'COMMITTED_DEFAULT', 'pin': None}), 'not the campaign'),
+                 (self.campaign(None), 'no authority record'))
+        for env, why in cases:
+            v = self.gov(env=env, state='s-%d' % len(self.govs)).evaluate(d)
+            self.assertIn(why, self.refused(v, 'ACTION_BASIS')['detail'], why)
+        bad = os.path.join(self.d, 'unreadable.json')
+        with open(bad, 'w') as fh:
+            fh.write('{')
+        v = self.gov(env={gv.CAMPAIGN_RECORD_ENV: bad}, state='s-bad').evaluate(d)
+        self.assertIn('unreadable', self.refused(v, 'ACTION_BASIS')['detail'])
+
+    def test_a_committed_default_campaign_accepts_the_default_file_only(self):
+        with open(gv.DEFAULT_AUTHORITY_PATH, 'rb') as fh:
+            default_sha = hashlib.sha256(fh.read()).hexdigest()
+        d = {k: v for k, v in on_model_authority(mk(kind='restart')).items() if k != 'seal'}
+        d['explanation']['bundle']['authority']['file_sha256'] = default_sha
+        d = oc.seal(d)
+        v = self.gov(env=self.campaign({'status': 'COMMITTED_DEFAULT', 'pin': None})).evaluate(d)
+        self.assertEqual(self.basis_rule(v)['result'], 'PASS')
+
+    def test_rule_evidence_needs_no_campaign_record(self):
+        v = self.gov().evaluate(mk(kind='restart'))
+        self.assertEqual(self.basis_rule(v)['result'], 'PASS')
 
     def test_models_never_trigger_a_high_action(self):
         """A policy that makes restart HIGH: model authority no longer suffices (and the approval flow is not reached)."""
         self.edit_policy(lambda doc: doc['actions']['restart'].update(tier='HIGH'))
-        v = self.gov().evaluate(on_model_authority(mk(kind='restart')))
+        d = on_model_authority(mk(kind='restart'))
+        v = self.gov(env=self.pinned(d)).evaluate(d)
         self.assertIn('never', self.refused(v, 'ACTION_BASIS')['detail'])
         self.assertIsNone(v.get('approval_request'))
 
