@@ -71,11 +71,9 @@ describe('design contracts (G4.5)', () => {
   it('retires only the generic cards an implemented ODYS panel serves', async () => {
     const c = await import('../contracts')
     const all = [...c.BRAIN_CAPABILITIES, ...c.AIOBS_CAPABILITIES, ...c.EVALUATION_CAPABILITIES]
-    expect(c.served(all).map((x) => x.id).length).toBe(14)
-    expect(c.future(all).map((x) => x.id).sort()).toEqual(
-      ['drift', 'incident-clusters', 'inference-logs', 'inference-telemetry', 'model-comparison', 'model-health', 'score-distributions', 'xai-evaluations'].sort(),
-    )
-    for (const x of c.served(all)) expect(x.servedBy).toMatch(/^(ODYS Replay|Evaluator|Brain) · /)
+    expect(c.served(all).map((x) => x.id).length).toBe(20)
+    expect(c.future(all).map((x) => x.id).sort()).toEqual(['incident-clusters', 'xai-evaluations'])
+    for (const x of c.served(all)) expect(x.servedBy).toMatch(/^(ODYS Replay|ODYS self-telemetry|Evaluator|Brain) · /)
   })
   it('resolves colour tokens for canvas drawing', async () => {
     const { resolveColor } = await import('./color')

@@ -379,6 +379,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/brain/odys/self-telemetry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description odys.self-telemetry.v1. ODYS's own telemetry (factory/self_observability.py), one stamped record per run, derived after the fact from ODYS's own records (pipeline stage latencies, Brain decisions and investigations, governance verdicts, the approval queue, token buckets and cooldowns, model stream health (inference latency, input completeness, score distribution, report-only drift, a bounded inference log), incident-report outcomes and LLM cost estimate, safety guard events and conformance status). Never the world's telemetry and never an input of the Brain, the policy or governance. Served in the data state the record states (REPLAY or SYNTHETIC; LIVE as LIVE_NOT_VERIFIED). Read-only. UNAVAILABLE NOT_CONFIGURED without --self-telemetry. */
+        get: operations["getODYSSelfTelemetry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/brain/odys/approvals": {
         parameters: {
             query?: never;
@@ -2674,6 +2691,154 @@ export interface components {
             source: components["schemas"]["Source"];
             data: components["schemas"]["ODYSLiveOperationSet"];
         } | components["schemas"]["EnvValueFree"];
+        EnvODYSSelfTelemetry: {
+            /** @constant */
+            api_version: "odys.api.v1";
+            /** @enum {unknown} */
+            state: "REPLAY" | "SYNTHETIC";
+            source: components["schemas"]["Source"];
+            data: components["schemas"]["ODYSSelfTelemetry"];
+        } | {
+            /** @constant */
+            api_version: "odys.api.v1";
+            /** @constant */
+            state: "LIVE_NOT_VERIFIED";
+            /** @constant */
+            reason_code: "LIVE_AS_STATED_BY_THE_RECORDS";
+            source: components["schemas"]["Source"];
+            data: components["schemas"]["ODYSSelfTelemetry"];
+        } | components["schemas"]["EnvValueFree"];
+        ODYSSelfDist: {
+            count: number;
+            p50: number | null;
+            p95: number | null;
+            max: number | null;
+        };
+        /** @description One labelled count; exactly one label field is present. */
+        ODYSSelfCount: {
+            severity?: string;
+            reason?: string;
+            outcome?: string;
+            result?: string;
+            kind?: string;
+            count: number;
+        };
+        /** @description How ODYS itself ran, derived after the fact from its own records. Display only: never the world's telemetry, never an input of the Brain. */
+        ODYSSelfTelemetry: {
+            statement: string;
+            partial: boolean;
+            episodes: number;
+            stages: {
+                /** @enum {string} */
+                stage: "ingest" | "features" | "scoring" | "detection" | "investigation" | "decision" | "governance" | "execution" | "verification" | "evaluation" | "report";
+                count: number;
+                p50: number | null;
+                p95: number | null;
+                max: number | null;
+            }[];
+            brain: {
+                incidents: components["schemas"]["ODYSSelfCount"][];
+                decisions: {
+                    mode: string;
+                    tier: string;
+                    count: number;
+                }[];
+                investigation_end: components["schemas"]["ODYSSelfCount"][];
+                rounds: null | components["schemas"]["ODYSSelfDist"];
+                queries: null | components["schemas"]["ODYSSelfDist"];
+            };
+            governance: {
+                verdicts: {
+                    verdict: string;
+                    reason: string;
+                    count: number;
+                }[];
+                approvals: {
+                    pending: number;
+                    outcomes: components["schemas"]["ODYSSelfCount"][];
+                    wait_s: null | components["schemas"]["ODYSSelfDist"];
+                    min_expires_in_s: number | null;
+                };
+                token_buckets: {
+                    action: string;
+                    tokens: number | null;
+                }[];
+                cooldowns: {
+                    action: string;
+                    active: boolean;
+                }[];
+                actions: {
+                    action: string;
+                    outcome: string;
+                    count: number;
+                }[];
+                recovery_s: null | components["schemas"]["ODYSSelfDist"];
+            };
+            models: {
+                stream: string;
+                model_version: string | null;
+                authority_level: string;
+                scored: number;
+                abstained: number;
+                abstain_reasons: components["schemas"]["ODYSSelfCount"][];
+                inference_ms: null | {
+                    p50: number | null;
+                    p95: number | null;
+                    p99: number | null;
+                };
+                input_completeness: number | null;
+                scores: null | {
+                    count: number;
+                    min: number | null;
+                    p50: number | null;
+                    p90: number | null;
+                    p99: number | null;
+                    max: number | null;
+                    mean: number | null;
+                };
+                drift: {
+                    statistic: string;
+                    value: number | null;
+                    baseline_windows: number;
+                    current_windows: number;
+                };
+            }[];
+            inference_log: {
+                stream: string;
+                subject: string;
+                window_to: string | null;
+                status: string | null;
+                score: number | null;
+                reason: string | null;
+                duration_ms: number | null;
+            }[];
+            reports: {
+                results: components["schemas"]["ODYSSelfCount"][];
+                acceptance_rate: number | null;
+                fallback_rate: number | null;
+                llm_latency_s: null | components["schemas"]["ODYSSelfDist"];
+                tokens: {
+                    input: number;
+                    output: number;
+                };
+                cost_estimate_usd: number | null;
+            };
+            safety: {
+                guard_events: components["schemas"]["ODYSSelfCount"][];
+                conformance: {
+                    /** @enum {string} */
+                    status: "PASS" | "VIOLATION" | "UNAVAILABLE" | "NONE";
+                    violations: number;
+                    files: number;
+                };
+            };
+            traces: {
+                count: number;
+                spans: number;
+            };
+            content_sha256: string;
+            file_sha256: string;
+        };
         ODYSLiveOperationSet: {
             statement: string;
             operations: components["schemas"]["ODYSLiveOperation"][];
@@ -3629,6 +3794,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnvODYSLiveOperations"];
+                };
+            };
+        };
+    };
+    getODYSSelfTelemetry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ODYS self telemetry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvODYSSelfTelemetry"];
                 };
             };
         };

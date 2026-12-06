@@ -5,6 +5,7 @@ import { useApp } from '../app/context'
 import FutureContracts from '../components/FutureContracts'
 import { ModelStatus } from '../components/ModelOps'
 import { OdysStreams } from '../components/Odys'
+import { ModelTelemetry } from '../components/SelfTelemetry'
 import { Loading, Panel } from '../components/DataState'
 import { AIOBS_CAPABILITIES } from '../contracts'
 import { count } from '../lib/format'
@@ -35,8 +36,8 @@ export default function AIObsView() {
           <CadenceTag what="feature quality" />
           <p className="view-sub">
             Model operations for the Brain. The six frozen streams run in <b>SHADOW</b> only: their verified score records (or honest NOT_SCOREABLE reasons)
-            are shown below, labelled with the state of the data they scored. No model is deployed and none drives an action; the remaining model panels declare
-            their contracts instead of showing values.
+            are shown below, labelled with the state of the data they scored. No model is deployed and none drives an action. Model health, inference latency
+            and logs, score distributions, drift and model comparison come from ODYS&apos;s own telemetry record of a run, labelled with the data state it states.
           </p>
         </div>
       </div>
@@ -129,6 +130,8 @@ export default function AIObsView() {
 
       <OdysStreams scope={scope} />
 
+      <ModelTelemetry scope={scope} />
+
       {evaluator ? (
         <div className="aiobs-status">
           <Panel title="Historical model lineage" subtitle="Optional read-only adapter; never shows a historical artifact as deployed" env={lineage.data} testId="model-lineage" />
@@ -141,7 +144,7 @@ export default function AIObsView() {
         title="Model operations (future producers)"
         note={
           <>
-            Contract-backed panels for future model registry and serving producers; none exists, so each states NOT IMPLEMENTED. The six frozen SHADOW streams
+            Contract-backed panels for future model registry and serving producers that have none yet state NOT IMPLEMENTED. The six frozen SHADOW streams
             above are the models that exist today.
             {evaluator ? null : ' Historical model lineage and the arena-prometheus status are evaluator-only adapters: they are served on the evaluator origin only.'}
           </>

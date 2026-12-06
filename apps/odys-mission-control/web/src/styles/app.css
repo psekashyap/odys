@@ -969,3 +969,13 @@ tr.cat-excluded td.cat-fault { opacity: 1; }
 .catalog-table th:nth-child(3) { width: 140px; }
 .catalog-table th:nth-child(4) { width: 80px; }
 .catalog-table th:nth-child(5) { width: 200px; }
+
+/* ODYS self-telemetry: Brain health and the model panels */
+.self-health { display: flex; flex-direction: column; gap: 12px; }
+.self-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.self-block { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.self-block h4 { margin: 0; font-size: var(--fs-13); }
+.self-counts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-13); }
+.self-counts li { display: flex; justify-content: space-between; gap: 8px; }
+.self-models { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; }
+.self-models .odys-table, .self-health .odys-table { width: 100%; }
