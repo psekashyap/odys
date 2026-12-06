@@ -340,6 +340,7 @@ World specifications are reproducible from their seed. Runtime telemetry is not 
 | [docs/EVALUATION.md](docs/EVALUATION.md) | evaluation method, the leakage verdict, model authority, results and their limits |
 | [docs/SCALE.md](docs/SCALE.md) | world sizes, admission per profile, the caps of a 32-vCPU host |
 | [docs/DATASET.md](docs/DATASET.md) | the training dataset release and how it is installed |
+| [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) | ODYS's own metrics, traces, alerts and SLOs, kept apart from the world's telemetry |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | repository layout, naming, tests and contributing |
 | [apps/odys-mission-control/README.md](apps/odys-mission-control/README.md) | the Mission Control servers and web interface |
 | [contracts/README.md](contracts/README.md) | the shared record formats |
