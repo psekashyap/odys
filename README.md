@@ -337,6 +337,7 @@ World specifications are reproducible from their seed. Runtime telemetry is not 
 | [docs/SCENARIOS.md](docs/SCENARIOS.md) | the 14 scenarios: what can be executed, and the remediation capability of each |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | components, telemetry, models and the Brain |
 | [docs/SAFETY.md](docs/SAFETY.md) | automation boundaries, cluster safety, governance, the executor, permissions |
+| [docs/FORMAL-VERIFICATION.md](docs/FORMAL-VERIFICATION.md) | the TLA+ model of the safety kernel, its checked bounds and mutants, and conformance of real runs |
 | [docs/EVALUATION.md](docs/EVALUATION.md) | evaluation method, the leakage verdict, model authority, results and their limits |
 | [docs/SCALE.md](docs/SCALE.md) | world sizes, admission per profile, the caps of a 32-vCPU host |
 | [docs/DATASET.md](docs/DATASET.md) | the training dataset release and how it is installed |

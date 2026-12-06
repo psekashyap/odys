@@ -142,6 +142,27 @@ class Runner(unittest.TestCase):
         self.assertEqual((rc, set(self.status(rep).values()), rep['counts']['NOT RUN']), (1, {'NOT RUN'}, 5), out)
         self.assertIn('sealed evidence', out)
 
+    def test_a_missing_tool_the_item_declares_unavailable_is_unavailable_and_never_passed(self):
+        """A requirement with "when_absent": "UNAVAILABLE" (and its one-line fix) makes the item UNAVAILABLE on every
+        profile: listed apart, never counted as passed, and the run stays green on what did run."""
+        tool = {'exe': 'no-such-executable-odys', 'why': 'a third-party tool', 'when_absent': 'UNAVAILABLE', 'fix': 'fetch-the-tool --now'}
+        for profile in ('vm', 'ci'):
+            rc, out, rep = self.run_check([self.item('portable', 'ok.py'), self.item('tool', 'ok.py', requires=[tool])], '--profile', profile,
+                                          profiles={'vm': {}, 'ci': {}})
+            self.assertEqual((rc, rep['verdict'], self.status(rep)), (0, 'GREEN', {'portable': 'PASS', 'tool': 'UNAVAILABLE'}), out)
+            self.assertEqual((rep['counts']['PASS'], rep['counts']['NOT RUN'], rep['counts']['UNAVAILABLE']), (1, 0, 1))
+            self.assertIn('fix: fetch-the-tool --now', out)
+            self.assertIn('1 UNAVAILABLE on this host', out)
+        rc, out, rep = self.run_check([self.item('tool', 'ok.py', requires=[tool])], '--only', 'tool')
+        self.assertEqual((rc, rep['verdict'], rep['counts']['PASS']), (1, 'NOT GREEN', 0), 'nothing executed is never green')
+        hard = dict(tool, exe='no-such-other-executable-odys', when_absent=None)
+        rc, out, rep = self.run_check([self.item('tool', 'ok.py', requires=[tool, {'exe': 'no-such-other-executable-odys'}])])
+        self.assertEqual((rc, self.status(rep)), (1, {'tool': 'NOT RUN'}), 'a missing ordinary requirement still wins')
+        for bad in (dict(tool, when_absent='PASS'), {k: v for k, v in tool.items() if k != 'fix'}, hard):
+            rc, out, _ = self.run_check([self.item('tool', 'ok.py', requires=[bad])])
+            self.assertEqual(rc, 2, out)
+            self.assertIn('when_absent', out)
+
     def test_a_missing_model_artifact_is_not_run_and_an_installed_one_runs(self):
         root = os.path.join(self.d, 'model-root')
         need = [{'model_artifact': 'apps/odys-models/parity/GOLDEN-PARITY.json', 'why': 'the golden parity record'}]

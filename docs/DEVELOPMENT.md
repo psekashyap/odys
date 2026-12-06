@@ -95,7 +95,8 @@ calling the file directly. The options are `--list`, `--only ID,ID`, `--profile 
 `imports`, `models-runtime-requirements`, `factory-contracts`, `governed-remediation`, `incident-reports`,
 `d1-d2-regressions`, `scientific-replay`, `models-contract`, `models-prefix-invariance`, `models-formula-parity`,
 `models-formula-shadow`, `models-formula-shadow-host`, `models-formula-agreement`, `models-training-source-fixtures`,
-`brain-evaluation`, `mission-control-api`, `operator-commands` and `integration-tools`.
+`brain-evaluation`, `mission-control-api`, `operator-commands`, `integration-tools`, `formal` and
+`formal-conformance`.
 
 | Profile | Budget | What it runs |
 |---|---|---|
@@ -118,6 +119,9 @@ Rules the runner enforces:
   declares the exact number of skips and why. The declared counts are printed on every run.
 - **NOT RUN is not a pass.** An item whose requirement is missing (for example the model runtime) is `NOT RUN`, and
   the run is not green.
+- **A missing optional tool is UNAVAILABLE.** The `formal` item needs java and the TLC jar. Without them it is
+  `UNAVAILABLE` in every profile that runs it and prints its fix (`python3 -I -B tools/formal/tlc.py fetch`). It is
+  never counted as passed, and it does not make the run fail. See [FORMAL-VERIFICATION.md](FORMAL-VERIFICATION.md).
 - **The lab store is untouched.** If a Factory store exists, its paths, sizes, modes and times are compared before and
   after; any change makes the run not green.
 - **Exit status.** 0 green within the time budget; 1 not green; 2 the runner refused to start; 3 every item passed but

@@ -1918,6 +1918,38 @@ def post_seal_steps(base_store, campaign_path, episode_id, out, approve_high=Non
              + (['--campaign-record', campaign_path] if campaign_record else []))]
 
 
+CONFORM_PY = os.path.join(lab_env.REPO, 'tools', 'formal', 'conform.py')     # launched as a child, never imported
+
+
+def conformance_step(out, episode_id, stops, launch, py=None):
+    """The `conformance` post-seal step, after `run`: tools/formal/conform.py replays the episode's journals under `out`
+    (governance ledger, approvals, connector audit, intervention records) as a behaviour of formal/OdysSafety.tla and writes
+    out/run/EP/CONFORMANCE.json (odys.conformance.v1). Evaluation side only: it reads journals and never changes a decision,
+    the sealed record, post_seal's status or the episode's result. Returns {status, rc, result, path, violations, log}:
+    status DONE when the checker ran (exit 0: PASS or UNAVAILABLE; exit 1: VIOLATION), FAILED when it could not."""
+    path = os.path.join(out, 'run', episode_id, 'CONFORMANCE.json')
+    log = os.path.join(out, 'logs', '%s.conformance.log' % episode_id)
+    argv = [py or sys.executable, '-I', '-B', CONFORM_PY, 'check', '--episode', episode_id, '--post-seal', out, '--write', path]
+    for stop in stops:
+        argv += ['--stop', stop]
+    rec = {'status': 'FAILED', 'rc': None, 'result': None, 'path': path, 'violations': 0, 'log': log}
+    try:
+        if os.path.lexists(path):
+            os.unlink(path)                    # a record of an earlier try never stands for this one
+        fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'w') as fh:
+            rec['rc'] = launch(argv, stdout=fh, cwd=lab_env.REPO)
+        with open(path) as f:
+            doc = json.load(f)
+        rec.update(result=doc.get('result'), violations=len(doc.get('violations') or []))
+        rec['status'] = 'DONE' if (rec['rc'], rec['result']) in ((0, 'PASS'), (0, 'UNAVAILABLE'), (1, 'VIOLATION')) else 'FAILED'
+    except ChildInterrupted:
+        raise                                  # an interruption, not a checker fault: post_seal keeps its finished result
+    except Exception as x:                     # any checker fault is FAILED here and changes nothing else
+        rec.update(status='FAILED', result=None, violations=0, reason='%s: %s' % (type(x).__name__, x))
+    return rec
+
+
 STEP_GRACE_S = 30          # how long a signalled post-seal step (and what it started) has to end before SIGKILL
 
 
@@ -2001,7 +2033,7 @@ def _launch_step(argv, stdout, cwd, grace=STEP_GRACE_S, stop_when=None):
 
 
 def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id, out_root, approve_high=None, mode=None, launch=None,
-              report_launch=None):
+              report_launch=None, conformance_launch=None):
     """The post-seal pipeline of ONE sealed episode of a campaign, into post_seal_dir(out_root, campaign id):
       1. evidence_pack.py build --campaign CAMPAIGN.json --episode EP --append: the episode's sealed Brain-safe view joins the
          campaign's evidence pack (evidence/), verified against its archive and dataset record;
@@ -2019,8 +2051,10 @@ def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id
     and both the episode's scorecard and the campaign scorecard exist; a failure never changes the episode's result. Once
     the run step exited 0 and the status is settled, the incident report step is started detached (report_step with
     report_launch, default launch_detached) and never waited for: 'report' records only that it started (its pid) and
-    never changes 'status'; the step records its own state. An interruption while it is being started is raised as
-    PostSealInterrupted, which carries this finished result, so the campaign keeps it."""
+    never changes 'status'; the step records its own state. Before it, the conformance step (conformance_step with
+    conformance_launch, default _launch_step) replays the episode's journals against formal/OdysSafety.tla: 'conformance'
+    records it, a VIOLATION is named in 'reason', and neither ever changes 'status'. An interruption while either is
+    being started is raised as PostSealInterrupted, which carries this finished result, so the campaign keeps it."""
     launch = launch or _launch_step
     out = post_seal_dir(out_root, campaign_id)
     logs = os.path.join(out, 'logs')
@@ -2047,8 +2081,16 @@ def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id
     else:
         res = dict(res, status='DONE', run=run, scorecard=card, campaign_scorecard=camp)
     try:
+        from . import store as store_mod
+        res['conformance'] = conformance_step(out, episode_id, [store_mod.paths(st)['stop'] for st in (cluster_store_, base_store)],
+                                              conformance_launch or _launch_step)
+        res['logs']['conformance'] = res['conformance']['log']
+        if res['conformance']['result'] == 'VIOLATION':    # loud, and never a change of status or of the episode's result
+            res['reason'] = '; '.join(x for x in (res['reason'], 'conformance VIOLATION: %d step(s) formal/OdysSafety.tla does '
+                                                  'not allow (%s)' % (res['conformance']['violations'], res['conformance']['path'])) if x)
         res['report'] = report_step(out, episode_id, report_launch or launch_detached, hold=hold_list(base_store))
     except (KeyboardInterrupt, ChildInterrupted) as x:
+        res.setdefault('conformance', {'status': 'NOT_RUN', 'reason': 'interrupted before the conformance step ended'})
         res['report'] = {'status': 'NOT_RUN', 'reason': 'interrupted before the report step started', 'log': None,
                          'dir': os.path.join(out, 'reports', episode_id)}
         raise PostSealInterrupted(res, getattr(x, 'signum', None))
@@ -2204,6 +2246,21 @@ def _campaign_status(episodes, plan_only, post_seal_root=None):
         return 'POST_SEAL_FAILED', '; '.join('%s: post-seal %s: %s' % (e['scenario'], (e.get('post_seal') or {}).get('status'),
                                                                         (e.get('post_seal') or {}).get('reason', '')) for e in unsealed)[:2000]
     return ('PLANNED' if plan_only else 'COMPLETE'), ''
+
+
+def _campaign_conformance(episodes):
+    """{results: {PASS|VIOLATION|UNAVAILABLE|FAILED|NOT_RUN: n}, violations: [episode ids]} of the conformance steps of the
+    campaign's post-seals: the summary shows a violation; the campaign's status and the episodes' results stand as decided."""
+    results, violations = {}, []
+    for e in episodes:
+        if not e.get('post_seal'):
+            continue
+        c = e['post_seal'].get('conformance') or {}
+        r = c.get('result') or c.get('status') or 'NOT_RUN'
+        results[r] = results.get(r, 0) + 1
+        if r == 'VIOLATION':
+            violations.append(e.get('episode_id') or e.get('scenario'))
+    return {'results': dict(sorted(results.items())), 'violations': violations}
 
 
 def _keep_earlier(e):
@@ -2515,6 +2572,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
         ps = [e['post_seal'] for e in camp['episodes'] if e.get('post_seal')]
         camp.update(status=status, reason=reason, not_launched=left,
                     post_seal={st: sum(1 for p in ps if p.get('status') == st) for st in sorted({p.get('status') for p in ps})})
+        camp['conformance'] = _campaign_conformance(camp['episodes'])          # shown, never a change of status
         if camp.get('post_seal_root') and not plan_only:     # the scorecards exist: the evaluator reassesses model authority
             camp['authority_evaluation'] = campaign_authority_evaluate(camp['post_seal_root'], run=authority_run)
         watch = [f for f in hold_list(base_store).split(':') if f] + \
@@ -2528,7 +2586,8 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
             'approve_high': approve_high, 'prepared': first['prepared'] if len(slots) == 1 else {sl['name']: sl['prepared'] for sl in slots},
             'results': results, 'not_launched': left, 'status': status, 'reason': reason, 'records': os.path.join(first['store'], 'factory'),
             'world_fit': first['fit'], 'remediation': REMEDIATION, 'campaign_id': cid, 'campaign': cp['record'],
-            'post_seal_dir': camp.get('post_seal_dir'), 'post_seal': camp['post_seal'], 'resumed': bool(resume),
+            'post_seal_dir': camp.get('post_seal_dir'), 'post_seal': camp['post_seal'], 'conformance': camp.get('conformance'),
+            'resumed': bool(resume),
             'episode_science': camp.get('episode_science')}
 
 
