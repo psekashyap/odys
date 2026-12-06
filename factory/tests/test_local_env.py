@@ -1977,6 +1977,7 @@ class LocalFactory(LocalFactoryBase):
         kw.setdefault('now', NOW + 5)
         kw.setdefault('busy', lambda: '')                    # the host scan is a double here (BusyHost tests the real one)
         kw.setdefault('authority_run', lambda argv, timeout: (1, 'the authority tools are doubles here'))
+        kw.setdefault('science_fn', lambda *a, **k: {'status': 'OK', 'reason': 'the episode science step is a double here'})
         return le.execute(self.home, self.store, scenarios, **kw)
 
     # ---- earned model authority on the run path
@@ -2990,6 +2991,156 @@ class LocalFactory(LocalFactoryBase):
         self.assertIn('signal 15', out['reason'])
         self.assertNotIn('Ctrl-C', out['reason'])
 
+    # ---- episode science (Q1/Q2) of every `odys run` campaign
+    def scientist(self, fail=None):
+        """An episode-science double: records each call and the post-seal state of every episode at that moment."""
+        calls = []
+
+        def science(base, record, out_dir, watch):
+            rec = common.read_json(record)
+            calls.append({'base': base, 'record': record, 'out_dir': out_dir, 'watch': watch,
+                          'post_seal': [(e['scenario'], (e.get('post_seal') or {}).get('status')) for e in rec['episodes']],
+                          'state': (rec.get('episode_science') or {}).get('status')})
+            if fail:
+                raise fail
+            return {'status': 'OK', 'path': os.path.join(out_dir, 'episode-science'), 'q1': {'INVALID': 1, 'VALID': 1},
+                    'q2': {'REFUSE': 2}, 'episodes': 2}
+        return science, calls
+
+    def test_episode_science_runs_once_per_campaign_after_the_last_post_seal(self):
+        runner, launched = self.recorder({'F03': (3, 'INVALID_EPISODE', 'CLEAN')})
+        root = os.path.join(self.d, 'post-seal')
+        ps, _ = self.post_sealer()
+        sci, calls = self.scientist()
+        out = self.execute(['F01', 'F03', 'F05'], runner=runner, post_seal_root=root, post_seal_fn=ps, science_fn=sci)
+        psd = le.post_seal_dir(os.path.realpath(root), out['campaign_id'])
+        self.assertEqual(len(calls), 1, 'once per campaign')
+        self.assertEqual(calls[0]['post_seal'], [('F01', 'DONE'), ('F03', None), ('F05', 'DONE')], 'after the last post-seal')
+        self.assertEqual((calls[0]['base'], calls[0]['record'], calls[0]['out_dir'], calls[0]['state']),
+                         (os.path.abspath(self.store), out['campaign'], psd, 'RUNNING'))
+        self.assertIn(store_mod.paths(self.store)['stop'], calls[0]['watch'])
+        self.assertIn(le.home_paths(self.home)['stop'], calls[0]['watch'])
+        rec = common.read_json(out['campaign'])
+        self.assertEqual(rec['episode_science'], dict(out['episode_science']))
+        self.assertEqual((rec['episode_science']['status'], rec['episode_science']['path']), ('OK', os.path.join(psd, 'episode-science')))
+        # a resume that launches nothing does not run it again; a plan never runs it
+        self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps, science_fn=sci)
+        self.assertEqual(len(calls), 1)
+        self.execute(['F01'], runner=runner, plan_only=True, post_seal_root=root, post_seal_fn=ps, science_fn=sci)
+        self.assertEqual(len(calls), 1)
+
+    def test_episode_science_waits_for_the_final_set_and_a_resume_runs_it(self):
+        runner, _ = self.recorder()
+
+        def interrupt_at_f03(argv, env, cwd):
+            if argv[argv.index('--family') + 1] == 'F03':
+                raise le.ChildInterrupted(130)
+            return runner(argv, env, cwd)
+        root = os.path.join(self.d, 'post-seal')
+        ps, _ = self.post_sealer()
+        sci, calls = self.scientist()
+        out = self.execute(['F01', 'F03'], runner=interrupt_at_f03, post_seal_root=root, post_seal_fn=ps, science_fn=sci)
+        self.assertEqual((out['status'], calls), ('INTERRUPTED', []))
+        self.assertEqual(common.read_json(out['campaign'])['episode_science']['status'], 'NOT_RUN')
+        again = self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps, science_fn=sci)
+        self.assertEqual((again['status'], len(calls)), ('COMPLETE', 1))
+        self.assertEqual(calls[0]['post_seal'], [('F01', 'DONE'), ('F03', 'DONE')])
+        # a step that did not run to its end (here: interrupted) runs again on the next resume
+        rec = common.read_json(out['campaign'])
+        rec['episode_science'] = {'status': 'INTERRUPTED'}
+        os.chmod(out['campaign'], 0o600)
+        with open(out['campaign'], 'w') as f:
+            json.dump(rec, f)
+        self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps, science_fn=sci)
+        self.assertEqual(len(calls), 2)
+
+    def test_a_resume_that_reruns_a_post_seal_runs_the_episode_science_again(self):
+        runner, launched = self.recorder()
+        root = os.path.join(self.d, 'post-seal')
+        failing, _ = self.post_sealer(fail=('ep-F05',))
+        sci, calls = self.scientist()
+        out = self.execute(['F01', 'F05'], runner=runner, post_seal_root=root, post_seal_fn=failing, science_fn=sci)
+        self.assertEqual((out['status'], len(calls)), ('POST_SEAL_FAILED', 1))
+        self.assertEqual(calls[0]['post_seal'], [('F01', 'DONE'), ('F05', 'FAILED')])
+        # the resume launches no episode; it re-runs F05's post-seal, so Q1/Q2 are computed again over its output
+        ps, ps_calls = self.post_sealer()
+        n = len(launched)
+        again = self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps, science_fn=sci)
+        self.assertEqual((again['status'], len(launched), [c['ep'] for c in ps_calls]), ('COMPLETE', n, ['ep-F05']))
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1]['post_seal'], [('F01', 'DONE'), ('F05', 'DONE')])
+        self.assertEqual(common.read_json(out['campaign'])['episode_science']['status'], 'OK')
+        # nothing left to re-run: the next resume leaves it as it is
+        self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps, science_fn=sci)
+        self.assertEqual(len(calls), 2)
+
+    def test_an_episode_science_failure_never_changes_the_campaign(self):
+        runner, _ = self.recorder()
+        root = os.path.join(self.d, 'post-seal')
+        ps, _ = self.post_sealer()
+        for fail, status in ((RuntimeError('provider exploded'), 'FAILED'), (KeyboardInterrupt(), 'INTERRUPTED'),
+                             (le.ChildInterrupted(130), 'INTERRUPTED')):
+            with self.subTest(status=status, fail=type(fail).__name__):
+                sci, calls = self.scientist(fail=fail)
+                out = self.execute(['F01'], runner=runner, post_seal_root=root, post_seal_fn=ps, science_fn=sci)
+                rec = common.read_json(out['campaign'])
+                self.assertEqual((out['status'], rec['status'], len(calls)), ('COMPLETE', 'COMPLETE', 1))
+                self.assertEqual(rec['episode_science']['status'], status)
+
+    def test_the_run_summary_shows_the_episode_science(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('odys_local_summary', os.path.join(lab_env.REPO, 'apps', 'odys-cli', 'odys_local.py'))
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        out = {'status': 'COMPLETE', 'campaign_id': 'c1', 'resumed': False, 'execution': 'BOUNDED', 'clusters': ['odys-local'],
+               'profile': 'small-sparse', 'mode': 'shadow', 'approve_high': None, 'reason': '', 'results': [], 'not_launched': [],
+               'campaign': '/s/CAMPAIGN.json', 'post_seal_dir': None}
+        counts = dict(out, episode_science={'status': 'OK', 'episodes': 2, 'q1': {'INVALID': 1, 'VALID': 1}, 'q2': {},
+                                            'path': '/p/episode-science'})
+        self.assertIn('Episode science (Q1/Q2): OK, 2 episodes, Q1 INVALID 1, VALID 1, Q2 -  /p/episode-science',
+                      cli._human('run', counts))
+        reason = dict(out, episode_science={'status': 'STOPPED', 'reason': 'a hold or STOP exists'})
+        self.assertIn('Episode science (Q1/Q2): STOPPED  (a hold or STOP exists)', cli._human('run', reason))
+        self.assertNotIn('Episode science', cli._human('run', out))
+
+    def science_stub(self, body):
+        stub = os.path.join(self.d, 'stub-science.py')
+        with open(stub, 'w') as f:
+            f.write(body)
+        self.enterContext(mock.patch.object(le, 'EPISODE_SCIENCE_PY', stub))
+        out_dir = os.path.join(self.d, 'ps', 'campaign-x')
+        os.makedirs(os.path.join(out_dir, 'run'))
+        return out_dir
+
+    def test_episode_science_step_records_its_status_path_and_counts(self):
+        out_dir = self.science_stub(
+            'import json, os, sys\nout = sys.argv[sys.argv.index("--out") + 1]\nos.makedirs(out)\n'
+            'eps = [{"q1": "VALID", "q2": "REFUSE"}, {"q1": "INVALID", "q2": "REFUSE"}]\n'
+            'json.dump({"status": "OK", "error": None, "episodes": eps}, open(os.path.join(out, "EPISODE-SCIENCE-STEP.json"), "w"))\n')
+        os.makedirs(os.path.join(out_dir, 'episode-science'))           # an earlier run: kept beside the new one
+        r = le.episode_science(self.store, os.path.join(self.store, 'campaigns', 'c', 'CAMPAIGN.json'), out_dir, [])
+        self.assertEqual((r['status'], r['path'], r['q1'], r['q2'], r['episodes']),
+                         ('OK', os.path.join(out_dir, 'episode-science'), {'INVALID': 1, 'VALID': 1}, {'REFUSE': 2}, 2))
+        self.assertEqual(len([n for n in os.listdir(out_dir) if n.startswith('episode-science.replaced-')]), 1)
+
+    def test_episode_science_honours_the_holds_and_its_timeout(self):
+        out_dir = self.science_stub('import time\ntime.sleep(60)\n')
+        stop = store_mod.paths(self.store)['stop']
+        campaign = os.path.join(self.store, 'campaigns', 'c', 'CAMPAIGN.json')
+        open(stop, 'w').close()
+        r = le.episode_science(self.store, campaign, out_dir, [stop])
+        self.assertEqual(r['status'], 'STOPPED')
+        self.assertIn('not started', r['reason'])
+        os.remove(stop)
+        threading.Timer(1.0, lambda: open(stop, 'w').close()).start()
+        t = time.monotonic()
+        r = le.episode_science(self.store, campaign, out_dir, [stop], grace=2)
+        self.assertEqual(r['status'], 'STOPPED')
+        self.assertLess(time.monotonic() - t, 30)
+        os.remove(stop)
+        r = le.episode_science(self.store, campaign, out_dir, [stop], timeout=1, grace=2)
+        self.assertEqual(r['status'], 'TIMEOUT')
+
     def test_resume_post_seals_a_valid_episode_whose_post_seal_never_started(self):
         """An interruption during the post-seal of the first episode of a multi-cluster wave leaves the wave's other VALID
         entries with post_seal None (seal() stopped before them). --resume post-seals them too: the campaign completes."""
@@ -3372,6 +3523,12 @@ class PublicExecute(LocalFactoryBase):
         self.assertEqual(len({os.path.dirname(x['record']) for x in r['results']}), 14, 'one invocation directory per child')
         self.assertEqual(len(self.seen('local_lab_context')), 14, 'every episode is admitted by its own child')
         self.assertEqual([x['name'] for x in self.seen('prepare_f06')], ['odys-local'], 'the F06 / IC-1 image, once, before the first child')
+        # the real episode science step ran once, after the last post-seal, over every episode; it never changes the status
+        sci = common.read_json(r['campaign'])['episode_science']
+        self.assertEqual((r['episode_science'], sci['episodes']), (sci, 14))
+        self.assertIn(sci['status'], le.EPISODE_SCIENCE_DONE, sci)
+        self.assertTrue(os.path.isfile(os.path.join(sci['path'], 'EPISODE-SCIENCE-STEP.json')))
+        self.assertEqual(os.path.dirname(sci['path']), r['post_seal_dir'])
 
     def test_odys_run_all_plan_plans_the_fourteen_offline_and_records_the_campaign(self):
         """The checkpoint command `./odys run --all --profile small-sparse --plan`: every scenario through its own Factory
@@ -3388,6 +3545,7 @@ class PublicExecute(LocalFactoryBase):
         rec = common.read_json(r['campaign'])
         self.assertEqual((rec['status'], rec['plan_only'], len(rec['episodes'])), ('PLANNED', True, 14))
         self.assertEqual({e['post_seal'] for e in rec['episodes']}, {None}, 'a plan has no post-seal')
+        self.assertNotIn('episode_science', rec, 'nor episode science')
         self.assertFalse(os.path.exists(self.calls), 'no docker, kind or kubectl outside the doubles')
         rc, out, err = self.odys('run', '--resume', r['campaign_id'], *self.tool_args(), '--json')
         self.assertEqual((rc, json.loads(out)['results']), (0, []), 'a finished campaign has nothing left to resume')

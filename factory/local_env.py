@@ -1934,14 +1934,19 @@ def _group_gone(pgid):
     return False
 
 
-def _launch_step(argv, stdout, cwd, grace=STEP_GRACE_S):
+class StepStopped(Exception):
+    """A step that _launch_step ended because its stop_when asked: args (status, reason), e.g. ('TIMEOUT', ...)."""
+
+
+def _launch_step(argv, stdout, cwd, grace=STEP_GRACE_S, stop_when=None):
     """One post-seal step (an offline tool: evidence_pack.py, pipeline.py and the heavy children it starts), its output and
     errors into `stdout` (its log). It runs in its own process group: SIGINT, SIGTERM and SIGHUP that reach this tool go to
     the whole group (a Ctrl-C no longer reaches it through the terminal, so it is passed on too). After a signal, the step
     has `grace` seconds to end, then its group is killed (SIGKILL); once its leader has exited, what remains of the group
     gets SIGTERM, the same bounded wait and SIGKILL. Nothing it started outlives it. A signal is raised afterwards as
-    ChildInterrupted; otherwise the exit status is returned."""
-    got, box = [], []
+    ChildInterrupted; otherwise the exit status is returned. stop_when (polled while the step runs): None, or (status,
+    reason) to end it now (a timeout, a hold): the group gets SIGTERM and the same bounded end, then StepStopped is raised."""
+    got, box, stopped = [], [], []
 
     def on_signal(signum, frame):
         got.append(signum)
@@ -1966,10 +1971,15 @@ def _launch_step(argv, stdout, cwd, grace=STEP_GRACE_S):
                 rc = child.wait(timeout=0.2)
                 break
             except subprocess.TimeoutExpired:
+                if stop_when is not None and not stopped and not got:
+                    stopped.extend(stop_when() or ())
+                    if stopped:
+                        _signal_group(child.pid, signal.SIGTERM)
+                        deadline = time.monotonic() + grace
                 if deadline is not None and not killed and time.monotonic() >= deadline:
                     _signal_group(child.pid, signal.SIGKILL)
                     killed = True
-        if got:                                          # the leader ended: the rest of its group goes too
+        if got or stopped:                               # the leader ended: the rest of its group goes too
             _signal_group(child.pid, signal.SIGTERM)
             end = time.monotonic() + grace
             while not _group_gone(child.pid) and time.monotonic() < end:
@@ -1981,6 +1991,8 @@ def _launch_step(argv, stdout, cwd, grace=STEP_GRACE_S):
             signal.signal(s, h)
     if got:
         raise ChildInterrupted(rc)
+    if stopped:
+        raise StepStopped(*stopped)
     return rc
 
 
@@ -2090,6 +2102,84 @@ def report_step(out, episode_id, launch, py=None, hold=None):
     return dict(rep, status='STARTED', pid=pid)
 
 
+EPISODE_SCIENCE_PY = os.path.join(DEMO, 'episode_science_step.py')
+EPISODE_SCIENCE_TIMEOUT_S = 1200        # the whole step; each of its two tools is bounded by EPISODE_SCIENCE_TOOL_TIMEOUT_S
+EPISODE_SCIENCE_TOOL_TIMEOUT_S = 540
+EPISODE_SCIENCE_DONE = ('OK', 'MISSING')   # ran to its end (MISSING: fail closed); any other state runs again on --resume
+
+
+def episode_science(base_store, campaign_path, out_dir, watch, launch=None, py=None, timeout=EPISODE_SCIENCE_TIMEOUT_S,
+                    grace=STEP_GRACE_S):
+    """Q1 (episode validity) and Q2 (dataset admission) of every episode of one `odys run` campaign, VALID or INVALID:
+    apps/odys-cli/episode_science_step.py over the campaign record, into out_dir/episode-science (the campaign's post-seal
+    directory, where Mission Control reads it; an earlier run there is kept as episode-science.replaced-<UTC>). The step
+    reads the stores read-only and fails closed (MISSING). It runs in its own process group (_launch_step), bounded by
+    `timeout`, and ends when a path of `watch` (the host hold files and the STOP latches) appears; it never starts while
+    one exists. Returns {'status': OK | MISSING | STOPPED | TIMEOUT | FAILED, 'path', 'reason', 'log', and from the step's
+    record 'episodes', 'q1', 'q2' counts, 'error'}. Nothing here changes the campaign's or an episode's result."""
+    out = os.path.join(out_dir, 'episode-science')
+    res = {'status': 'NOT_RUN', 'path': out, 'reason': '', 'log': os.path.join(out_dir, 'logs', 'episode-science.log')}
+
+    def holds():
+        return [f for f in watch if f and os.path.lexists(f)]
+    if holds():
+        return dict(res, status='STOPPED', reason='a hold or STOP exists (%s): not started' % ', '.join(holds()))
+    os.makedirs(os.path.dirname(res['log']), mode=0o700, exist_ok=True)
+    if os.path.lexists(out):
+        os.rename(out, '%s.replaced-%s' % (out, time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())))
+    argv = [py or sys.executable, '-I', '-B', EPISODE_SCIENCE_PY, '--store', base_store, '--campaign', campaign_path, '--out', out,
+            '--post-seal-root', os.path.join(out_dir, 'run'), '--timeout-s', str(EPISODE_SCIENCE_TOOL_TIMEOUT_S)]
+    end = time.monotonic() + timeout
+
+    def stop_when():
+        if holds():
+            return 'STOPPED', 'a hold or STOP appeared (%s)' % ', '.join(holds())
+        return ('TIMEOUT', 'still running after %s s' % timeout) if time.monotonic() >= end else None
+    fd = os.open(res['log'], os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, 'w') as fh:
+            rc = (launch or _launch_step)(argv, stdout=fh, cwd=lab_env.REPO, grace=grace, stop_when=stop_when)
+    except StepStopped as x:
+        return dict(res, status=x.args[0], reason=x.args[1])
+    try:
+        with open(os.path.join(out, 'EPISODE-SCIENCE-STEP.json')) as f:
+            step = json.load(f)
+    except (OSError, ValueError) as x:
+        return dict(res, status='FAILED', reason='exit %s without its record: %s (log %s)' % (rc, type(x).__name__, res['log']))
+    eps = [e for e in step.get('episodes') or [] if isinstance(e, dict)]
+    count = {q: {} for q in ('q1', 'q2')}
+    for e in eps:
+        for q, n in count.items():
+            n[str(e.get(q))] = n.get(str(e.get(q)), 0) + 1
+    return dict(res, status=step.get('status') if step.get('status') in EPISODE_SCIENCE_DONE else 'MISSING',
+                error=step.get('error'), episodes=len(eps), **{q: dict(sorted(n.items())) for q, n in count.items()})
+
+
+def _campaign_science(camp, record, launched, final, watch, science_fn):
+    """camp['episode_science'] at the end of an invocation. It runs once the campaign's every scenario has been launched
+    (`final`) and its post-seal has been tried, when this invocation launched an episode or ran a post-seal again (`launched`)
+    or no earlier run ended (EPISODE_SCIENCE_DONE); before that it is NOT_RUN and `odys run --resume ID` runs it. A failure or an interruption is
+    recorded, never raised: the campaign's status stands."""
+    prev = camp.get('episode_science') or {}
+    if camp.get('plan_only'):
+        return
+    if not camp.get('post_seal_root'):
+        camp['episode_science'] = {'status': 'NOT_RUN', 'reason': 'no post-seal root was given'}
+    elif not final:
+        if launched or not prev:
+            camp['episode_science'] = {'status': 'NOT_RUN', 'reason': 'runs once every scenario has been launched: '
+                                                                      '`odys run --resume %s`' % camp['campaign_id']}
+    elif launched or prev.get('status') not in EPISODE_SCIENCE_DONE:
+        camp['episode_science'] = {'status': 'RUNNING'}
+        _save_campaign(camp, record)
+        try:
+            camp['episode_science'] = science_fn(camp['store'], record, camp['post_seal_dir'], watch)
+        except (KeyboardInterrupt, ChildInterrupted):
+            camp['episode_science'] = {'status': 'INTERRUPTED', 'reason': '`odys run --resume %s` runs it' % camp['campaign_id']}
+        except Exception as x:    # noqa: BLE001 -- recorded; it never changes the campaign's result
+            camp['episode_science'] = {'status': 'FAILED', 'reason': '%s: %s' % (type(x).__name__, str(x)[:500])}
+
+
 def _episode_entry(scenario):
     return {'scenario': scenario, 'outcome': 'PENDING', 'cluster': None, 'exit': None, 'reason': '', 'record': None, 'result': None,
             'cleanup': None, 'episode_id': None, 'run_dir': None, 'scorecard': None, 'unsafe_cleanup': False, 'argv': None,
@@ -2121,7 +2211,8 @@ def _keep_earlier(e):
 
 def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=None, mode=REMEDIATION_MODE_AUTO, approve_high=None,
             prom_port=PROM_PORT_BASE, tools=None, runner=_launch, now=None, clock=None, prepare=prepare_images, busy=busy_host,
-            clusters=None, resume=None, post_seal_root=None, post_seal_fn=post_seal, authority_run=_authority_tool):
+            clusters=None, resume=None, post_seal_root=None, post_seal_fn=post_seal, authority_run=_authority_tool,
+            science_fn=episode_science):
     """`odys run S|--all` on the ODYS-owned Factory-topology cluster(s): the campaign runner. Each scenario is one episode
     through the Factory's own runner, recorded in the campaign record <store>/campaigns/<id>/CAMPAIGN.json.
 
@@ -2154,8 +2245,13 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
 
     resume: the id of an earlier campaign. Its scenarios, profile, mode, approve_high and plan setting are the record's; the
     episodes that finished (FINISHED) are not launched again, and a valid episode whose post-seal never ran, was cut off
-    or failed gets it now."""
-    from . import factory_cli, planner, world_images
+    or failed gets it now.
+
+    Episode science (post-seal root given, not for a plan): once every scenario has been launched, after the last
+    post-seal, Q1/Q2 of every episode of the campaign, VALID or INVALID (science_fn, default episode_science), into
+    <post_seal_root>/<campaign id>/episode-science; its status, path and counts are recorded as episode_science and never
+    change the campaign's status (_campaign_science)."""
+    from . import factory_cli, planner, store as store_mod, world_images
     clock = clock or ((lambda: now) if now is not None else time.time)
     now = clock() if now is None else now
     slots = [dict(sl) for sl in clusters] if clusters else [{'home': home, 'name': name, 'prom_port': prom_port}]
@@ -2269,7 +2365,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                     return 'REFUSED', why if len(slots) == 1 else 'cluster %s: %s' % (sl['name'], why)
             return None, ''
 
-        wave, started = [], False
+        wave, started, resealed = [], False, False
         with _terminate_as_interrupt():
             try:
                 # on --resume: a valid episode whose post-seal never ran, was cut off or failed gets it now; so does one
@@ -2278,6 +2374,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                          (e.get('post_seal') or {}).get('status') in ('NOT_RUN', 'RUNNING', 'FAILED'))]
                 for e in again:
                     e['post_seal'] = None
+                resealed = bool(again)          # a post-seal run again: the episode science runs again over its output
                 seal(again)
                 queue = [s for s in scenarios if by_scenario[s]['outcome'] not in FINISHED]
                 while queue and not status:
@@ -2403,6 +2500,9 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                     post_seal={st: sum(1 for p in ps if p.get('status') == st) for st in sorted({p.get('status') for p in ps})})
         if camp.get('post_seal_root') and not plan_only:     # the scorecards exist: the evaluator reassesses model authority
             camp['authority_evaluation'] = campaign_authority_evaluate(camp['post_seal_root'], run=authority_run)
+        watch = [f for f in hold_list(base_store).split(':') if f] + \
+            [p for sl in slots for p in (home_paths(sl['home'])['stop'], store_mod.paths(sl['store'])['stop'])]
+        _campaign_science(camp, cp['record'], bool(results) or resealed, not left and status != 'INTERRUPTED', watch, science_fn)
         _save_campaign(camp, cp['record'])
     first = slots[0]
     return {'schema': SCHEMA + '.execute', 'runner': FACTORY_RUNNER, 'store': first['store'], 'cluster': first['name'],
@@ -2411,7 +2511,8 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
             'approve_high': approve_high, 'prepared': first['prepared'] if len(slots) == 1 else {sl['name']: sl['prepared'] for sl in slots},
             'results': results, 'not_launched': left, 'status': status, 'reason': reason, 'records': os.path.join(first['store'], 'factory'),
             'world_fit': first['fit'], 'remediation': REMEDIATION, 'campaign_id': cid, 'campaign': cp['record'],
-            'post_seal_dir': camp.get('post_seal_dir'), 'post_seal': camp['post_seal'], 'resumed': bool(resume)}
+            'post_seal_dir': camp.get('post_seal_dir'), 'post_seal': camp['post_seal'], 'resumed': bool(resume),
+            'episode_science': camp.get('episode_science')}
 
 
 def cluster_exists(slot, sh=None, lab_cls=None):

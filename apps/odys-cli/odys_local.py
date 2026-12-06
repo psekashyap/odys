@@ -173,6 +173,13 @@ def _human(cmd, out):
         lines.append('Record: %s' % out['campaign'])
         if out.get('post_seal_dir') and any(r.get('post_seal') for r in out['results']):
             lines.append('Post-seal output: %s  (odys ui)' % out['post_seal_dir'])
+        sci = out.get('episode_science') or {}
+        if 'episodes' in sci:
+            lines.append('Episode science (Q1/Q2): %s, %d episodes, Q1 %s, Q2 %s  %s' % (
+                sci['status'], sci['episodes'], *(', '.join('%s %d' % kv for kv in sci[q].items()) or '-' for q in ('q1', 'q2')),
+                sci['path']))
+        elif sci:
+            lines.append('Episode science (Q1/Q2): %s%s' % (sci['status'], '  (%s)' % sci['reason'] if sci.get('reason') else ''))
         if out['not_launched'] or out['status'] in ('INTERRUPTED', 'POST_SEAL_FAILED'):
             lines.append('Continue: odys run --resume %s' % out['campaign_id'])
     elif cmd == 'scenarios':
