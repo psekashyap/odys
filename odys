@@ -40,8 +40,9 @@
 #                                  a time), and the store in use. The Factory sizes the world for --profile (default
 #                                  small-sparse) from the discovered cluster capacity, admits it, runs it under the guard
 #                                  and verifies its cleanup. F06 and IC-1 get their bad-deploy image built and loaded first.
-#                                  --mode (default auto: LOW actions execute, HIGH actions wait for `odys approve`; observe
-#                                  decides and records only) reaches the remediation side. --approve-high auto (off by
+#                                  --mode (default auto: governance allows LOW actions and makes HIGH actions wait for
+#                                  `odys approve`; observe decides and records only) reaches the remediation side. `run`
+#                                  governs decisions after the seal, so it executes no action. --approve-high auto (off by
 #                                  default) auto-approves HIGH actions for this campaign only. --plan stops at each verified
 #                                  plan. The record: <store>/campaigns/<id>/CAMPAIGN.json; --resume <id> continues an
 #                                  interrupted campaign. After each valid episode its post-seal pipeline (evidence pack,

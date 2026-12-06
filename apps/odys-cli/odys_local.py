@@ -23,8 +23,9 @@ its own Prometheus port, 19092 + i. It never reads or changes ~/.kube/config and
 cluster I (default 0), or spread over the first N clusters (--clusters N: one episode per cluster at a time, each with its
 own writer lock, store and Prometheus port). The Factory plans the world for --profile (default small-sparse) from the
 discovered cluster capacity, admits it, runs it under the guard and verifies its cleanup. F06 and IC-1 first get their
-bad-deploy image built, loaded and verified. --mode (default auto: LOW actions execute, HIGH actions wait for an approval;
-observe decides and records only) reaches the remediation side as $ODYS_REMEDIATION_MODE. --approve-high auto, off by
+bad-deploy image built, loaded and verified. --mode (default auto: governance allows LOW actions and makes HIGH actions
+wait for an approval; observe decides and records only) reaches the remediation side as $ODYS_REMEDIATION_MODE. `run`
+governs decisions after the seal, so it executes no action. --approve-high auto, off by
 default, is the only way HIGH actions are auto-approved: it is recorded in the campaign record and handed on by argument
 (no policy field or environment variable turns it on). --plan stops each scenario at its verified plan (--plan-only is the
 same). The campaign record is <store>/campaigns/<id>/CAMPAIGN.json; `--resume <id>` continues an interrupted campaign with
