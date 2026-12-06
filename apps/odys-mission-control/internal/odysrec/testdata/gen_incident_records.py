@@ -1,10 +1,10 @@
 """Regenerate the odysrec contract-revision-2 TEST records and the Go/Python parity manifest.
 
-    python3 -I internal/odysrec/testdata/gen_rev2.py
+    python3 -I internal/odysrec/testdata/gen_incident_records.py
 
 Every record is sealed and checked by the contracts' own Python module (contracts/odys_contracts.py). Writes, next to
 this file:
-  records/rev2-synthetic/     a SYNTHETIC incident investigated in three sealed decisions (detection, two scheduled
+  records/synthetic-incident/     a SYNTHETIC incident investigated in three sealed decisions (detection, two scheduled
                               reassessments) with their traces, an odys.decision.sequence.v1 index, per-service bound
                               features and scores at successive 15 s windows, and decisions whose inputs were selected by
                               contracts.select_scores (used scores, rejected scores with reasons). The cited BrainView is
@@ -12,11 +12,11 @@ this file:
                               SYNTHETIC test data. Every instant is derived from that view: A is the first whole second
                               after the view's first Deployment rollout event, and the windows, cutoffs and probes are
                               fixed offsets from A.
-  governance/rev2-synthetic/  SYNTHETIC odys.governance.verdict.v1 records for those decisions, stamped as
+  governance/synthetic-incident/  SYNTHETIC odys.governance.verdict.v1 records for those decisions, stamped as
                               factory/common.stamp does (the rollback is REFUSED: APPROVAL_REQUIRED).
-  evaluations/rev2-synthetic/ SYNTHETIC evaluator-only evaluations of those decisions carrying canary tokens (the browser
+  evaluations/synthetic-incident/ SYNTHETIC evaluator-only evaluations of those decisions carrying canary tokens (the browser
                               no-truth checks look for them on both servers).
-  parity-rev2/                accept and refuse cases with the Python verdicts (MANIFEST.json): problems(),
+  python-parity/                accept and refuse cases with the Python verdicts (MANIFEST.json): problems(),
                               score_admission(), select_scores() and sequence_problems().
 """
 import copy
@@ -36,8 +36,8 @@ EX = os.path.join(REPO, 'contracts', 'examples')
 F06 = os.path.join(REPO, 'factory', 'tests', 'fixtures', 'brainview_episodes', 'f06', 'brainview.json')
 EP = 'ep-5e0000045e5e5e5e5e5e'
 STATE = 'SYNTHETIC'
-TAG = 'rev2-synthetic'
-INC = 'inc-test-rev2-0001'
+TAG = 'synthetic-incident'
+INC = 'inc-test-0001'
 
 
 def load(name):
@@ -86,7 +86,7 @@ SERVICES = ['svc-001', 'svc-002']
 def features(svc, w, i):
     f = load('features.json')
     f.pop('seal')
-    f.update(feature_record_id='fr-test-rev2-%s-w%d' % (svc, i), data_state=STATE, subject={'kind': 'SERVICE', 'id': svc})
+    f.update(feature_record_id='fr-test-%s-w%d' % (svc, i), data_state=STATE, subject={'kind': 'SERVICE', 'id': svc})
     f['source'].update(sha256=BV, episode_ref=EP, observed_through=w[1])
     for x in f['features']:
         if not x['missing']:
@@ -99,7 +99,7 @@ def score(svc, w, i, fr, stream, value=None):
     """M1: the real NOT_SCOREABLE state; M5-D01: a SYNTHETIC score whose value rises for svc-001 after the rollout."""
     s = load('score.not-scoreable.json' if stream == 'M1' else 'score.scored-synthetic.json')
     s.pop('seal')
-    s.update(score_id='sc-test-rev2-%s-%s-w%d' % (stream.lower(), svc, i), data_state=STATE,
+    s.update(score_id='sc-test-%s-%s-w%d' % (stream.lower().replace('-', ''), svc, i), data_state=STATE,
              feature_record={'content_sha256': fr['seal']['content_sha256'], 'contract_id': fr['feature_contract']['contract_id'],
                              'feature_record_id': fr['feature_record_id']},
              binding={'brainview_sha256': BV, 'episode_ref': EP, 'subject': {'kind': 'SERVICE', 'id': svc},
@@ -121,13 +121,13 @@ def build_inputs():
     # offered but never admissible: a revision-1 (unbound) score and one bound to another view
     unbound = load('score.scored-synthetic.json')
     unbound.pop('seal')
-    unbound.update(score_id='sc-test-rev2-unbound', data_state=STATE,
+    unbound.update(score_id='sc-test-unbound', data_state=STATE,
                    feature_record={'content_sha256': feats[0]['seal']['content_sha256'], 'contract_id': feats[0]['feature_contract']['contract_id'],
                                    'feature_record_id': feats[0]['feature_record_id']})
     unbound = ok(oc.seal(unbound))
     other = copy.deepcopy(scores[1])
     other.pop('seal')
-    other['score_id'] = 'sc-test-rev2-other-view'
+    other['score_id'] = 'sc-test-other-view'
     other['binding']['brainview_sha256'] = 'b' * 64
     other = ok(oc.seal(other))
     return feats, scores, [unbound, other]
@@ -172,7 +172,7 @@ def decision(i, prev, prev_changes, used, rejected, score_ev):
     st = STEPS[i]
     d = load('decision.json')
     d.pop('seal')
-    did, tid = 'dec-test-rev2-d%d' % i, 'tr-test-rev2-d%d' % i
+    did, tid = 'dec-test-%d' % i, 'tr-test-%d' % i
     cut = CUTOFFS[i]
     decided = cut[:-3] + '%02dZ' % (int(cut[-3:-1]) + 5)
     d.update(decision_id=did, data_state=STATE, data_cutoff=cut, decided_at=decided)
@@ -263,7 +263,7 @@ def decision(i, prev, prev_changes, used, rejected, score_ev):
 
 def sequence(ds):
     sched = {'reassess_every_s': 30, 'max_reassessments': 2, 'horizon_s': 600, 'resolution_rule': 'SYNTHETIC test: symptoms absent for two cutoffs'}
-    s = {'schema': 'odys.decision.sequence.v1', 'sequence_id': 'seq-test-rev2-0001', 'data_state': STATE, 'mode': ds[0]['mode'], 'episode_ref': EP,
+    s = {'schema': 'odys.decision.sequence.v1', 'sequence_id': 'sequence-test-0001', 'data_state': STATE, 'mode': ds[0]['mode'], 'episode_ref': EP,
          'brainview_sha256': BV, 'incident_id': INC,
          'schedule': dict(sched, detection='EVERY_OBSERVED_SAMPLE_INSTANT', policy_sha256=oc.sha256_obj(sched)),
          'decisions': [{'index': d['sequence']['index'], 'decision_id': d['decision_id'], 'decision_sha256': d['seal']['content_sha256'],
@@ -334,6 +334,19 @@ def build():
     return feats, offered, ds, trs, sequence(ds)
 
 
+CASE_PREFIXES = (('ok-d0', 'ok-first-decision'), ('ok-d1', 'ok-reassessment'), ('ok-d2', 'ok-final-decision'),
+                 ('d2-final-', 'final-decision-'), ('d0-', 'first-decision-'), ('d1-', 'reassessment-'), ('d2-', 'final-decision-'),
+                 ('seq-', 'sequence-'))
+
+
+def case_name(name):
+    """A parity case name with the decision position spelled out (first decision, reassessment, final decision)."""
+    for old, new in CASE_PREFIXES:
+        if name == old or (old.endswith('-') and name.startswith(old)):
+            return new + name[len(old):]
+    return name
+
+
 def parity(feats, offered, ds, trs, seq):
     cases, files = [], {}
 
@@ -342,6 +355,7 @@ def parity(feats, offered, ds, trs, seq):
         return name
 
     def prob(name, rec):
+        name = case_name(name)
         cases.append({'kind': 'problems', 'name': name, 'file': put(name + '.json', rec),
                       'schema_valid': not oc.schema_problems(rec, rec['schema']) if rec.get('schema') in oc.RULES else False,
                       'problems': oc.problems(rec)})
@@ -560,8 +574,8 @@ def parity(feats, offered, ds, trs, seq):
     def seqcase(name, s, decs):
         names = []
         for k, d in enumerate(decs):
-            names.append(put('seqdec-%s-%d.json' % (name, k), d))
-        cases.append({'kind': 'sequence', 'name': name, 'file': put('seq-%s.json' % name, s), 'decisions': names,
+            names.append(put('sequence-decision-%s-%d.json' % (name, k), d))
+        cases.append({'kind': 'sequence', 'name': name, 'file': put('sequence-%s.json' % name, s), 'decisions': names,
                       'problems': oc.sequence_problems(s, decs)})
     seqcase('valid', seq, ds)
     seqcase('missing-decision', seq, ds[:2])
@@ -592,24 +606,24 @@ def main():
     gov = os.path.join(HERE, 'governance', TAG)
     shutil.rmtree(gov, ignore_errors=True)
     for k, d in enumerate(ds):
-        write(gov, 'verdict-d%d.json' % k, verdict(d, k + 1))
+        write(gov, 'verdict-%d.json' % k, verdict(d, k + 1))
     # evaluator-only SYNTHETIC evaluations (odys.decision.evaluation.v1 projection) carrying canary tokens: the
     # browser no-truth checks must find them on the evaluator server and never on the Brain-safe server
     ev = os.path.join(HERE, 'evaluations', TAG)
     shutil.rmtree(ev, ignore_errors=True)
     for k, d in enumerate(ds):
-        write(ev, 'evaluation-d%d.json' % k, {
+        write(ev, 'evaluation-%d.json' % k, {
             'subject_sha256': d['seal']['content_sha256'],
             'truth_seal': 'sha256:' + hashlib.sha256(('ODYS-CANARY-TRUTH-7d1e-%d' % k).encode()).hexdigest(),
             'verdict': 'SYNTHETIC-TEST:ODYS-CANARY-VERDICT-7d1e',
             'measures': [{'name': 'odys_canary_measure_7d1e', 'value': 1.0}, {'name': 'detection_delay_s', 'value': 15.0 + k}],
             'evaluator_tool_sha256': hashlib.sha256(b'ODYS-CANARY-TOOL-7d1e').hexdigest()})
     cases, files = parity(feats, offered, ds, trs, seq)
-    par = os.path.join(HERE, 'parity-rev2')
+    par = os.path.join(HERE, 'python-parity')
     shutil.rmtree(par, ignore_errors=True)
     for name, rec in files.items():
         write(par, name, rec)
-    write(par, 'MANIFEST.json', {'note': 'Python verdicts of contracts/odys_contracts.py over SYNTHETIC test records (gen_rev2.py)',
+    write(par, 'MANIFEST.json', {'note': 'Python verdicts of contracts/odys_contracts.py over SYNTHETIC test records (gen_incident_records.py)',
                                  'cases': cases})
     print('%d records, %d verdicts, %d parity cases' % (len(feats) + len(offered) + 2 * len(ds) + 1, len(ds), len(cases)))
 

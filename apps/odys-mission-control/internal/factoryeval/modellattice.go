@@ -289,7 +289,7 @@ func (s *Scanner) ValidatedLatticeValues(b []byte) map[string]string { return s.
 
 // APIModelPaths are, per Brain API endpoint (the path after /api/v1/, up to
 // the last "/"-free segment for decisions), the JSON paths the server fills
-// verbatim from sealed ODYS model records (odysrec set.go, rev2set.go): score
+// verbatim from sealed ODYS model records (odysrec set.go, views.go): score
 // admission entries and the AI Observability rows. "detail" is the admission
 // gate's text, which quotes its entry's own window end and observed_through.
 var APIModelPaths = map[string]map[string]bool{

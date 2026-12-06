@@ -1,6 +1,6 @@
 """Regenerate the release-candidate (RC-1..RC-4) BrainView parity views and their oracle verdicts.
 
-    python3 -I internal/brainplane/testdata/rc-shape/gen_rc_shape.py "$(<oracle builder>)"
+    python3 -I internal/brainplane/testdata/brainview-shape/gen_brainview_shape.py "$(<oracle builder>)"
 
 The base is the reduced Factory P6 f06 view (factory/tests/fixtures/brainview_episodes/f06/brainview.json, SYNTHETIC in the public
 tree), made canonical by the oracle's own marshal. Every variant adds or breaks exactly one candidate feature; the values
@@ -75,22 +75,22 @@ def main(oracle):
         return v
 
     good = {
-        'base-72427b7': var(lambda v: None),
-        'rc1-attempts': var(lambda v: v['metrics'].extend([
+        'base': var(lambda v: None),
+        'attempts': var(lambda v: v['metrics'].extend([
             series('downstream_attempts_total', 'svc-001', [{'at': t1, 'value': 3}, {'at': t2, 'value': 5}], call_slot='c0', attempt='first'),
             series('downstream_attempts_total', 'svc-001', [{'at': t2, 'value': 1}], call_slot='c0', attempt='retry'),
             series('downstream_attempts_total', 'svc-001', [{'at': t2, 'value': 1}], call_slot='c1', attempt='other')])),
-        'rc2-scrape-timestamps': var(lambda v: v['metrics'].append(
+        'scrape-timestamps': var(lambda v: v['metrics'].append(
             series('scrape_timestamp_seconds', 'svc-001', [{'at': t1, 'value': epoch(t1)[0] - 0.1}, {'at': t2, 'value': epoch(t2)[0] - 0.1}]))),
-        'rc3-routing-slot': var(lambda v: v['metrics'].append(
+        'routing-slot': var(lambda v: v['metrics'].append(
             series('downstream_calls_total', 'svc-000', [{'at': t1, 'value': 2}], call_slot='r0', outcome='ok'))),
-        'rc4-preroll': var(lambda v: (v['window'].__setitem__('metrics_from', pre_ok), v['metrics'].append(
+        'preroll': var(lambda v: (v['window'].__setitem__('metrics_from', pre_ok), v['metrics'].append(
             series('http_requests_total', 'svc-001', [{'at': pre_in, 'value': 1}, {'at': t1, 'value': 4}], endpoint='/work', status='200')))),
     }
-    good['rc-all'] = var(lambda v: (v['window'].__setitem__('metrics_from', pre_ok),
-                                    v['metrics'].extend(good['rc1-attempts']['metrics'][len(base['metrics']):]
-                                                        + good['rc2-scrape-timestamps']['metrics'][-1:]
-                                                        + good['rc3-routing-slot']['metrics'][-1:])))
+    good['all-features'] = var(lambda v: (v['window'].__setitem__('metrics_from', pre_ok),
+                                    v['metrics'].extend(good['attempts']['metrics'][len(base['metrics']):]
+                                                        + good['scrape-timestamps']['metrics'][-1:]
+                                                        + good['routing-slot']['metrics'][-1:])))
     files = {}
     for name, v in good.items():
         files[name + '.json'] = canon(oracle, v)
@@ -99,17 +99,17 @@ def main(oracle):
         v = json.loads(files[src + '.json'])
         f(v)
         return json.dumps(v, separators=(',', ':'), ensure_ascii=False).encode()
-    files['bad-preroll-16s.json'] = broken('rc4-preroll', lambda v: v['window'].__setitem__('metrics_from', pre_long))
-    files['bad-preroll-after-start.json'] = broken('rc4-preroll', lambda v: v['window'].__setitem__('metrics_from', t1))
-    files['bad-sample-before-preroll.json'] = broken('rc4-preroll', lambda v: [s['samples'].insert(0, {'at': before_preroll, 'value': 0})
+    files['bad-preroll-16s.json'] = broken('preroll', lambda v: v['window'].__setitem__('metrics_from', pre_long))
+    files['bad-preroll-after-start.json'] = broken('preroll', lambda v: v['window'].__setitem__('metrics_from', t1))
+    files['bad-sample-before-preroll.json'] = broken('preroll', lambda v: [s['samples'].insert(0, {'at': before_preroll, 'value': 0})
                                                                                for s in v['metrics'] if s['name'] == 'http_requests_total' and s['samples'][0]['at'] == pre_in])
-    files['bad-sample-before-start-no-preroll.json'] = broken('base-72427b7', lambda v: v['metrics'][0]['samples'].insert(0, {'at': pre_in, 'value': 0}))
-    files['bad-log-in-preroll.json'] = broken('rc4-preroll', lambda v: v['kubernetes']['events'][0].__setitem__('at', in_preroll))
-    files['bad-attempt-value.json'] = broken('rc1-attempts', lambda v: [s.__setitem__('attempt', 'fault-injected') for s in v['metrics'] if s.get('attempt') == 'retry'])
-    files['bad-attempt-on-calls.json'] = broken('rc3-routing-slot', lambda v: [s.__setitem__('attempt', 'first') for s in v['metrics'] if s.get('call_slot') == 'r0'])
-    files['bad-call-slot.json'] = broken('rc3-routing-slot', lambda v: [s.__setitem__('call_slot', 'x0') for s in v['metrics'] if s.get('call_slot') == 'r0'])
-    files['bad-unknown-field.json'] = broken('rc1-attempts', lambda v: [s.__setitem__('attempts', 'first') for s in v['metrics'] if s.get('attempt') == 'first'])
-    files['bad-scrape-extra-label.json'] = broken('rc2-scrape-timestamps', lambda v: [s.__setitem__('endpoint', '/work') for s in v['metrics'] if s['name'] == 'scrape_timestamp_seconds'])
+    files['bad-sample-before-start-no-preroll.json'] = broken('base', lambda v: v['metrics'][0]['samples'].insert(0, {'at': pre_in, 'value': 0}))
+    files['bad-log-in-preroll.json'] = broken('preroll', lambda v: v['kubernetes']['events'][0].__setitem__('at', in_preroll))
+    files['bad-attempt-value.json'] = broken('attempts', lambda v: [s.__setitem__('attempt', 'fault-injected') for s in v['metrics'] if s.get('attempt') == 'retry'])
+    files['bad-attempt-on-calls.json'] = broken('routing-slot', lambda v: [s.__setitem__('attempt', 'first') for s in v['metrics'] if s.get('call_slot') == 'r0'])
+    files['bad-call-slot.json'] = broken('routing-slot', lambda v: [s.__setitem__('call_slot', 'x0') for s in v['metrics'] if s.get('call_slot') == 'r0'])
+    files['bad-unknown-field.json'] = broken('attempts', lambda v: [s.__setitem__('attempts', 'first') for s in v['metrics'] if s.get('attempt') == 'first'])
+    files['bad-scrape-extra-label.json'] = broken('scrape-timestamps', lambda v: [s.__setitem__('endpoint', '/work') for s in v['metrics'] if s['name'] == 'scrape_timestamp_seconds'])
     for name, raw in files.items():
         with open(os.path.join(HERE, name), 'wb') as fh:
             fh.write(raw)

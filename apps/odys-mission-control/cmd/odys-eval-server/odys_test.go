@@ -166,11 +166,11 @@ func TestScienceRecordsServedToTheEvaluatorOnly(t *testing.T) {
 		t.Fatalf("unconfigured: %d %s", code, b)
 	}
 	testkit.ValidateSchema(t, "EnvODYSScience", b)
-	set, err := odysrec.Load(odysrec.Options{RecordsDir: filepath.Join(odysTestdata, "rev2-synthetic"), ReplayIndexes: []string{p6Index}, AllowSynthetic: true})
+	set, err := odysrec.Load(odysrec.Options{RecordsDir: filepath.Join(odysTestdata, "synthetic-incident"), ReplayIndexes: []string{p6Index}, AllowSynthetic: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc, err := evalplane.LoadScience(filepath.Join(testkit.ModuleRoot(), "internal", "odysrec", "testdata", "science", "rev2-synthetic"), set.EpisodeState)
+	sc, err := evalplane.LoadScience(filepath.Join(testkit.ModuleRoot(), "internal", "odysrec", "testdata", "science", "synthetic-incident"), set.EpisodeState)
 	if err != nil {
 		t.Fatal(err)
 	}

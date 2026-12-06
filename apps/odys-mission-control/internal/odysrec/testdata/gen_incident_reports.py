@@ -1,5 +1,5 @@
 """Generates incident-reports-test-fixture/: the odys.incident-report.v1 records of the SYNTHETIC revision-2 episode
-(records/rev2-synthetic, governance/rev2-synthetic), written by apps/odys-reports/incident_report.py with a FAKE provider
+(records/synthetic-incident, governance/synthetic-incident), written by apps/odys-reports/incident_report.py with a FAKE provider
 (no network, no real key): decision 0 is shown as the fake narrator's grounded text, decision 1's text is rejected by the
 grounding check (the template is shown and the rejection recorded), decision 2's provider call fails (the template). The
 narrator writes only the narrative sections; an accepted narrative is shown followed by the template's Actions taken and
@@ -25,7 +25,7 @@ FAKE_KEY = 'sk-fake-fixture-not-a-key'
 
 NARRATIVE_D0 = """## Summary
 
-At 2026-01-01T00:05:21Z ODYS opened incident inc-test-rev2-0001 in episode ep-5e0000045e5e5e5e5e5e [ev:ev-1]. Its first decision, decision 0 after a DETECTION trigger, ended INSUFFICIENT_EVIDENCE [ev:decision:record]. The leading hypothesis is that svc-001 returns server errors on its own endpoints, with confidence 0.45, evidence grade WEAK [ev:ev-1]. No action was selected [ev:decision:record].
+At 2026-01-01T00:05:21Z ODYS opened incident inc-test-0001 in episode ep-5e0000045e5e5e5e5e5e [ev:ev-1]. Its first decision, decision 0 after a DETECTION trigger, ended INSUFFICIENT_EVIDENCE [ev:decision:record]. The leading hypothesis is that svc-001 returns server errors on its own endpoints, with confidence 0.45, evidence grade WEAK [ev:ev-1]. No action was selected [ev:decision:record].
 
 ## Impact
 

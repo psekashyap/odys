@@ -18,7 +18,7 @@ const TABS = ['world', 'investigation', 'models', 'governance', 'evaluation', 'r
 // evaluator-only values: everything the SYNTHETIC evaluations carry, plus
 // the planted canary of the invalid record set
 function truthTokens(): string[] {
-  const dir = path.join(ODYS_TESTDATA, 'evaluations', 'rev2-synthetic')
+  const dir = path.join(ODYS_TESTDATA, 'evaluations', 'synthetic-incident')
   const out = new Set<string>(['ODYS-CANARY-EVAL-7f3a91c2', 'ODYS-CANARY-VERDICT-7d1e', 'odys_canary_measure_7d1e'])
   for (const f of fs.readdirSync(dir)) {
     const e = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) as { truth_seal: string; verdict: string; evaluator_tool_sha256: string }
@@ -150,7 +150,7 @@ test('replay: the evaluator server shows the independent evaluation (positive co
     await openTab(page, tab)
     if (tab === 'evaluation') {
       await expect(page.getByTestId('odys-evaluations')).toContainText('ODYS-CANARY-VERDICT-7d1e')
-      await expect(page.getByTestId('odys-evaluations')).toContainText('dec-test-rev2-d1')
+      await expect(page.getByTestId('odys-evaluations')).toContainText('dec-test-1')
     }
     await renderAllPanels(page)
     await checkProvenance(page)

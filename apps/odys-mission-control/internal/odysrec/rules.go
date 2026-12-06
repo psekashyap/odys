@@ -16,7 +16,7 @@ import (
 // rules), _decision_rev2_rules, sequence_rules, sequence_problems,
 // score_admission and select_scores. Messages, reasons and details match
 // the Python wording; parity is tested against Python-generated records
-// (testdata/gen_rev2.py).
+// (testdata/gen_incident_records.py).
 
 // epochF is odys_contracts.ts_epoch: float epoch seconds of a schema ts,
 // computed exactly as Python does (integer seconds as a double, plus

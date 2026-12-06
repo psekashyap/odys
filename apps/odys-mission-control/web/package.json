@@ -1,7 +1,7 @@
 {
   "name": "odys-mission-control-web",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "ODYS Mission Control web application (served by odys-brain-server / odys-eval-server; approve/deny needs the per-session token)",
   "engines": { "node": ">=22.12.0" },

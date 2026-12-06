@@ -15,8 +15,8 @@ import (
 )
 
 // Parity of the revision-2 port with contracts/odys_contracts.py: every
-// case in testdata/parity-rev2/MANIFEST.json carries the Python verdict
-// (gen_rev2.py), and the Go port must reach the same one: the same rule
+// case in testdata/python-parity/MANIFEST.json carries the Python verdict
+// (gen_incident_records.py), and the Go port must reach the same one: the same rule
 // and seal problems, the same admission reason (and detail, except where
 // it quotes a schema problem, whose wording is each validator's own), the
 // same select_scores choice and rejections, the same sequence_problems.
@@ -48,7 +48,7 @@ type parityCase struct {
 	Rejected    []Rejected        `json:"rejected"`
 }
 
-const parityDir = "testdata/parity-rev2"
+const parityDir = "testdata/python-parity"
 
 func parityCases(t *testing.T) []parityCase {
 	t.Helper()
@@ -62,7 +62,7 @@ func parityCases(t *testing.T) []parityCase {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
-	// testdata/gen_rev2.py regenerates the manifest from contracts/odys_contracts.py; the cases themselves are the check
+	// testdata/gen_incident_records.py regenerates the manifest from contracts/odys_contracts.py; the cases themselves are the check
 	if len(m.Cases) < 80 {
 		t.Fatalf("only %d parity cases", len(m.Cases))
 	}
@@ -179,8 +179,8 @@ func TestRevision2ParityWithPython(t *testing.T) {
 // the Brain's recorded inputs; the governance verdict of the rollback is
 // REFUSED with APPROVAL_REQUIRED.
 func TestRevision2SetServesSequenceAdmissionAndGovernance(t *testing.T) {
-	s := load(t, Options{RecordsDir: filepath.Join("testdata", "records", "rev2-synthetic"), ReplayIndexes: []string{p6Index()},
-		AllowSynthetic: true, GovernanceDir: filepath.Join("testdata", "governance", "rev2-synthetic")})
+	s := load(t, Options{RecordsDir: filepath.Join("testdata", "records", "synthetic-incident"), ReplayIndexes: []string{p6Index()},
+		AllowSynthetic: true, GovernanceDir: filepath.Join("testdata", "governance", "synthetic-incident")})
 	ix := index(t, s)
 	if len(ix.Refusals) != 0 {
 		t.Fatalf("refusals: %+v", ix.Refusals)
@@ -298,23 +298,23 @@ func TestRevision2SetServesSequenceAdmissionAndGovernance(t *testing.T) {
 // TestGovernanceRefusesUnboundOrTampered: a verdict whose stamp does not
 // match, or whose decision is not loaded, is refused and never bound.
 func TestGovernanceRefusesUnboundOrTampered(t *testing.T) {
-	src := filepath.Join("testdata", "governance", "rev2-synthetic")
+	src := filepath.Join("testdata", "governance", "synthetic-incident")
 	dir := t.TempDir()
 	files, _ := filepath.Glob(filepath.Join(src, "*.json"))
 	for _, f := range files {
 		b, _ := os.ReadFile(f)
-		if strings.HasSuffix(f, "verdict-d1.json") {
+		if strings.HasSuffix(f, "verdict-1.json") {
 			b = []byte(strings.Replace(string(b), `"result": "REFUSED"`, `"result": "ALLOWED"`, 1))
 		}
 		_ = os.WriteFile(filepath.Join(dir, filepath.Base(f)), b, 0o600)
 	}
-	s := load(t, Options{RecordsDir: filepath.Join("testdata", "records", "rev2-synthetic"), ReplayIndexes: []string{p6Index()},
+	s := load(t, Options{RecordsDir: filepath.Join("testdata", "records", "synthetic-incident"), ReplayIndexes: []string{p6Index()},
 		AllowSynthetic: true, GovernanceDir: dir})
 	g := s.Governance(ctx).Data.(providers.GovernanceSet)
 	if len(g.Verdicts) != 2 || len(g.Refusals) != 1 || g.Refusals[0].Code != CodeGovStamp {
 		t.Fatalf("governance %+v", g)
 	}
-	d, _ := s.Decision(ctx, "dec-test-rev2-d1")
+	d, _ := s.Decision(ctx, "dec-test-1")
 	if d.Data.(providers.DecisionView).Governance != nil {
 		t.Fatal("a tampered verdict was bound")
 	}
@@ -330,8 +330,8 @@ func TestGovernanceRefusesUnboundOrTampered(t *testing.T) {
 // is INCOMPLETE; one whose chain is broken is INVALID; neither marks its
 // decisions as sequenced.
 func TestSequenceIncompleteAndInvalid(t *testing.T) {
-	dir := copyDir(t, filepath.Join("testdata", "records", "rev2-synthetic"), nil)
-	if err := os.Remove(filepath.Join(dir, "dec-test-rev2-d2.json")); err != nil {
+	dir := copyDir(t, filepath.Join("testdata", "records", "synthetic-incident"), nil)
+	if err := os.Remove(filepath.Join(dir, "dec-test-2.json")); err != nil {
 		t.Fatal(err)
 	}
 	s := load(t, Options{RecordsDir: dir, ReplayIndexes: []string{p6Index()}, AllowSynthetic: true})
@@ -339,7 +339,7 @@ func TestSequenceIncompleteAndInvalid(t *testing.T) {
 	if len(seqs) != 1 || seqs[0].Binding != SeqIncomplete || len(seqs[0].Problems) != 1 {
 		t.Fatalf("sequences %+v", seqs)
 	}
-	d, _ := s.Decision(ctx, "dec-test-rev2-d0")
+	d, _ := s.Decision(ctx, "dec-test-0")
 	if d.Data.(providers.DecisionView).Revision2.SequenceID != "" {
 		t.Fatal("an incomplete sequence marked its decisions")
 	}
@@ -395,7 +395,7 @@ func TestDay9FixtureIndexIsLabelledNotFactory(t *testing.T) {
 // views HISTORICAL FIXTURE, refuses a SYNTHETIC entry and accepts PASS_RC4
 // only with the metrics_from finding alone.
 func TestCandidateShapeAndDisplayLabels(t *testing.T) {
-	rc := filepath.Join("..", "brainplane", "testdata", "rc-shape")
+	rc := filepath.Join("..", "brainplane", "testdata", "brainview-shape")
 	dir := t.TempDir()
 	sha := func(name string) string {
 		b, err := os.ReadFile(filepath.Join(rc, name))
@@ -420,27 +420,27 @@ func TestCandidateShapeAndDisplayLabels(t *testing.T) {
 		return p
 	}
 	const epBase, epRC = "ep-00000000000000000001", "ep-00000000000000000002"
-	cp("base-72427b7.json", epBase+".brainview.json")
-	cp("rc-all.json", epRC+".brainview.json")
+	cp("base.json", epBase+".brainview.json")
+	cp("all-features.json", epRC+".brainview.json")
 	entry := func(ep, file, src string) map[string]any {
 		return map[string]any{"episode_id": ep, "file": file, "brainview_sha256": sha(src), "leakage_precheck": "PASS", "leakage_problems": []string{}}
 	}
 	campaign := writeIx("campaign.json", map[string]any{"schema": IndexEvidencePack, "data_state": "REPLAY", "pack_kind": "CAMPAIGN",
-		"episodes": []any{entry(epRC, epRC+".brainview.json", "rc-all.json")}})
+		"episodes": []any{entry(epRC, epRC+".brainview.json", "all-features.json")}})
 	credited := writeIx("credited.json", map[string]any{"schema": IndexEvidencePack, "data_state": "REPLAY", "pack_kind": "CREDITED_14",
-		"episodes": []any{entry(epBase, epBase+".brainview.json", "base-72427b7.json")}})
+		"episodes": []any{entry(epBase, epBase+".brainview.json", "base.json")}})
 	const fx, fxSyn, fxBad = "d9rc-0123456789abcdef", "d9rc-0123456789abcdef-synthetic-stale", "d9rc-0123456789abcdef-leaky"
-	cp("rc4-preroll.json", fx+".brainview.json")
-	cp("rc1-attempts.json", fxSyn+".brainview.json")
-	cp("rc2-scrape-timestamps.json", fxBad+".brainview.json")
+	cp("preroll.json", fx+".brainview.json")
+	cp("attempts.json", fxSyn+".brainview.json")
+	cp("scrape-timestamps.json", fxBad+".brainview.json")
 	rcEntry := func(ep, src, state string, problems []string) map[string]any {
 		return map[string]any{"episode_id": ep, "file": ep + ".brainview.json", "brainview_sha256": sha(src), "data_state": state,
 			"leakage_precheck": "PASS_RC4", "leakage_problems": problems}
 	}
 	fixtures := writeIx("fixtures.json", map[string]any{"schema": IndexD9FixtureRC, "data_state": "REPLAY", "origin": "DAY9_CUSTODY_RAW_5S_FIXTURE_RC",
-		"episodes": []any{rcEntry(fx, "rc4-preroll.json", "REPLAY", []string{rc4OnlyFinding}),
-			rcEntry(fxSyn, "rc1-attempts.json", "SYNTHETIC", []string{rc4OnlyFinding}),
-			rcEntry(fxBad, "rc2-scrape-timestamps.json", "REPLAY", []string{rc4OnlyFinding, "key secret at $.x is not in the brainview allowlist"})}})
+		"episodes": []any{rcEntry(fx, "preroll.json", "REPLAY", []string{rc4OnlyFinding}),
+			rcEntry(fxSyn, "attempts.json", "SYNTHETIC", []string{rc4OnlyFinding}),
+			rcEntry(fxBad, "scrape-timestamps.json", "REPLAY", []string{rc4OnlyFinding, "key secret at $.x is not in the brainview allowlist"})}})
 	s := load(t, Options{ReplayIndexes: []string{campaign, credited, fixtures}})
 	got := map[string]providers.BrainViewRef{}
 	for _, v := range s.Replays(ctx).Data.([]providers.BrainViewRef) {

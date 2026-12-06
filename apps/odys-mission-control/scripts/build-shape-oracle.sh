@@ -11,7 +11,7 @@
 #                                         with brainview.Marshal)
 #   rc-view-check canon <in> <out>        strict decode, then brainview.Marshal
 #
-# usage: scripts/build-rc-oracle.sh   prints the binary path on stdout
+# usage: scripts/build-shape-oracle.sh   prints the binary path on stdout
 # env:   ODYS_RC_REV (default eb3f29d7, branch release-candidate-5s-72427b7),
 #        ODYS_RC_ORACLE_DIR (default: a fresh private scratch directory)
 set -euo pipefail

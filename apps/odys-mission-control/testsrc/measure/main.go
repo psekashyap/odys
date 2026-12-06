@@ -3,7 +3,7 @@
 // under the given scratch directory, outside the repository.
 //
 //	go run ./testsrc/measure <scratch-dir>
-//	go run ./testsrc/measure g4 <scratch-dir> <oracle-bin|-> <traces-per-step>...   (see g4.go)
+//	go run ./testsrc/measure g4 <scratch-dir> <oracle-bin|-> <traces-per-step>...   (see streaming_memory.go)
 //	go run ./testsrc/measure serve-latency <scratch-dir> <bundle-dir>...             (see latency.go)
 package main
 

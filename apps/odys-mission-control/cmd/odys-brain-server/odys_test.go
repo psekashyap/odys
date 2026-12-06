@@ -226,8 +226,8 @@ func TestBrainServerHasNoEvaluationFlag(t *testing.T) {
 // APPROVAL_REQUIRED, and the replayed world is in its view's declared state.
 func TestODYSRevision2Routes(t *testing.T) {
 	td := filepath.Dir(odysTestdata)
-	h := odysHandler(t, synth.Default, odysrec.Options{RecordsDir: filepath.Join(odysTestdata, "rev2-synthetic"), ReplayIndexes: []string{p6Index},
-		AllowSynthetic: true, GovernanceDir: filepath.Join(td, "governance", "rev2-synthetic")})
+	h := odysHandler(t, synth.Default, odysrec.Options{RecordsDir: filepath.Join(odysTestdata, "synthetic-incident"), ReplayIndexes: []string{p6Index},
+		AllowSynthetic: true, GovernanceDir: filepath.Join(td, "governance", "synthetic-incident")})
 	sq := getODYS(t, h, "/api/v1/brain/odys/sequences", "EnvODYSSequences")
 	var sums []providers.SequenceSummary
 	_ = json.Unmarshal(sq.Data, &sums)

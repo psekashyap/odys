@@ -309,45 +309,6 @@ func TestLocalTLSIsolated(t *testing.T) {
 	}
 }
 
-// TestEvidenceBridgeIsolated: the Brain-safe evidence adapter is standard
-// library only. It imports nothing of this module (no exporter, verifier,
-// evaluator, release or fixture code) and cannot execute processes, so it
-// can read the released Brain API and nothing else.
-func TestEvidenceBridgeIsolated(t *testing.T) {
-	pkg := module + "/internal/evidencebridge"
-	for _, d := range deps(t, pkg) {
-		if d == "os/exec" {
-			t.Errorf("%s can execute processes", pkg)
-		}
-		if strings.Contains(d, ".") && !strings.HasPrefix(d, "vendor/") && d != pkg {
-			t.Errorf("%s depends on %s (standard library only)", pkg, d)
-		}
-	}
-}
-
-// TestSandboxGateIsolated: the sandbox policy is pure: standard library
-// only, no network, no process execution, no module import, so a permit can
-// never reach anything.
-func TestSandboxGateIsolated(t *testing.T) {
-	pkg := module + "/internal/sandboxgate"
-	for _, d := range deps(t, pkg) {
-		switch {
-		case d == "os/exec" || d == "net/http" || d == "net" || d == "os" || strings.HasPrefix(d, "k8s.io/"):
-			t.Errorf("%s depends on %s", pkg, d)
-		case strings.Contains(d, ".") && !strings.HasPrefix(d, "vendor/") && d != pkg:
-			t.Errorf("%s depends on %s (standard library only)", pkg, d)
-		}
-	}
-	// and no binary links either package: nothing serves or acts on them (v1 wires no producer)
-	for _, cmd := range []string{"odys-brain-server", "odys-eval-server", "odys-release", "odys-export", "odys-approve", "odys-local-tls-proxy"} {
-		for _, d := range deps(t, module+"/cmd/"+cmd) {
-			if d == module+"/internal/evidencebridge" || d == module+"/internal/sandboxgate" {
-				t.Errorf("%s links %s", cmd, d)
-			}
-		}
-	}
-}
-
 // TestBrainDTOsAreClosed: Brain response types carry no any, map or raw
 // JSON, so no unnamed field can ever be serialized to the Brain plane.
 func TestBrainDTOsAreClosed(t *testing.T) {

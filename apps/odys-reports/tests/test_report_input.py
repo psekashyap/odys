@@ -253,7 +253,7 @@ class Bundle(unittest.TestCase):
     def test_the_bundle_holds_the_decision_its_explanation_bundle_the_verdict_and_the_outcome(self):
         b = self.b
         self.assertEqual(b['schema'], 'odys.incident-report.input.v1')
-        self.assertEqual(b['decision']['decision_id'], 'dec-test-rev2-d1')
+        self.assertEqual(b['decision']['decision_id'], 'dec-test-1')
         self.assertEqual(b['decision']['confidence']['value'], 0.8)
         self.assertEqual(b['explanation_bundle']['deploy_risk']['level'], 'MEDIUM')
         self.assertEqual(b['governance']['result'], 'REFUSED')

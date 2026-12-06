@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-const sciFixture = "../odysrec/testdata/science/rev2-synthetic"
+const sciFixture = "../odysrec/testdata/science/synthetic-incident"
 const sciEp = "ep-5e0000045e5e5e5e5e5e"
 
 func sciLookup(eps map[string]string) EpisodeLookup {

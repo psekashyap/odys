@@ -40,7 +40,7 @@ test('factory episode: Brain origin receives zero evaluator canaries in any pers
   }
   // the Brain perspective lists the bundle-bound decisions; the replay view is labelled synthetic
   await page.goto(`${SERVERS.factoryBrain}/?view=brain&t=300`)
-  await expect(page.getByText('dec-test-rev2-d0').first()).toBeVisible()
+  await expect(page.getByText('dec-test-0').first()).toBeVisible()
   dom.push(await page.content())
   await page.goto(`${SERVERS.factoryBrain}/?view=replay`)
   await page.waitForTimeout(800)

@@ -102,7 +102,7 @@ class Reports(unittest.TestCase):
         self.assertEqual((r['schema'], r['shown'], r['badge']), ('odys.incident-report.v1', 'template', 'Template report'))
         self.assertEqual((r['llm']['status'], r['llm']['provider'], r['llm']['model']), ('NO_KEY', 'anthropic', 'claude-sonnet-5-5'))
         self.assertEqual(r['markdown'], r['template_markdown'])
-        self.assertEqual(r['decision_id'], 'dec-test-rev2-d1')
+        self.assertEqual(r['decision_id'], 'dec-test-1')
         self.assertEqual(r['decision_sha256'], fixture.decisions()[1]['seal']['content_sha256'])
         self.assertEqual(r['content_sha256'], ri.oc.sha256_obj({k: v for k, v in r.items() if k != 'content_sha256'}))
         with open(os.path.join(self.out, 'reports', fixture.EP, 'd001', 'INCIDENT-REPORT.md')) as f:

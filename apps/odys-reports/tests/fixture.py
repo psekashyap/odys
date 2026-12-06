@@ -1,5 +1,5 @@
 """A post-seal output directory laid out as local_env.post_seal writes it, from the committed SYNTHETIC revision-2 records
-(apps/odys-mission-control/internal/odysrec/testdata, generated and sealed by gen_rev2.py with contracts/odys_contracts.py).
+(apps/odys-mission-control/internal/odysrec/testdata, generated and sealed by gen_incident_records.py with contracts/odys_contracts.py).
 
     <out>/run/<ep>/brain/sequence.json                 odys.decision.sequence.v1   (Brain plane)
     <out>/run/<ep>/brain/dNNN/decision.json            odys.decision.v2            (Brain plane)
@@ -31,18 +31,18 @@ def _dump(path, obj):
 
 
 def decisions():
-    return [_load('records', 'rev2-synthetic', 'dec-test-rev2-d%d.json' % i) for i in range(3)]
+    return [_load('records', 'synthetic-incident', 'dec-test-%d.json' % i) for i in range(3)]
 
 
 def build(out, verdicts=True, evaluator=True):
     """Write the post-seal layout into `out` (a new directory). Returns `out`."""
     run = os.path.join(out, 'run', EP)
-    _dump(os.path.join(run, 'brain', 'sequence.json'), _load('records', 'rev2-synthetic', 'seq-test-rev2-0001.json'))
+    _dump(os.path.join(run, 'brain', 'sequence.json'), _load('records', 'synthetic-incident', 'sequence-test-0001.json'))
     for i, d in enumerate(decisions()):
         _dump(os.path.join(run, 'brain', 'd%03d' % i, 'decision.json'), d)
         if verdicts:
             _dump(os.path.join(run, 'governance-seq', 'd%03d' % i, 'VERDICT.json'),
-                  _load('governance', 'rev2-synthetic', 'verdict-d%d.json' % i))
+                  _load('governance', 'synthetic-incident', 'verdict-%d.json' % i))
     if evaluator:
         truth = {'schema': 'odys.episode-scorecard.v1', 'verdict': CANARY, 'injected_fault': CANARY, 'root_cause': CANARY}
         for p in (os.path.join(run, 'SCORECARD.json'), os.path.join(out, 'run', 'CAMPAIGN-SCORECARD.json'),

@@ -228,7 +228,7 @@ case "${1:-}" in
     up_with "$out/brain" "$out/governance" "$out/eval" "$out/science" "${ODYS_INCIDENT_REPORTS:-$reports}" "${ODYS_REPLAY_INDEX:-$HOME/odys-evidence/v1/brain/BRAIN-INDEX.json}" ;;
   synthetic)
     td="$here/internal/odysrec/testdata"
-    up_with "$td/records/rev2-synthetic" "$td/governance/rev2-synthetic" "" "$td/science/rev2-synthetic" \
+    up_with "$td/records/synthetic-incident" "$td/governance/synthetic-incident" "" "$td/science/synthetic-incident" \
       "${ODYS_INCIDENT_REPORTS:-$td/incident-reports-test-fixture}" "${ODYS_REPLAY_INDEX:-$here/../../factory/tests/fixtures/brainview_episodes/PROVENANCE.json}" ;;
   token) "$here/scripts/dev.sh" token ;;
   down) "$here/scripts/dev.sh" down ;;

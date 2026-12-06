@@ -27,8 +27,8 @@ func incidentHandler(t *testing.T, reports string) (http.Handler, func(string) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err := odysrec.Load(odysrec.Options{RecordsDir: filepath.Join(odysTestdata, "rev2-synthetic"), ReplayIndexes: []string{p6Index},
-		AllowSynthetic: true, GovernanceDir: filepath.Join(td, "governance", "rev2-synthetic")})
+	set, err := odysrec.Load(odysrec.Options{RecordsDir: filepath.Join(odysTestdata, "synthetic-incident"), ReplayIndexes: []string{p6Index},
+		AllowSynthetic: true, GovernanceDir: filepath.Join(td, "governance", "synthetic-incident")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,13 +54,13 @@ func incidentHandler(t *testing.T, reports string) (http.Handler, func(string) (
 // NOT_CONFIGURED; a decision without a report answers NO_INCIDENT_REPORT.
 func TestIncidentReportRouteConforms(t *testing.T) {
 	_, get := incidentHandler(t, "")
-	code, b := get("/api/v1/brain/odys/incident-reports/dec-test-rev2-d0")
+	code, b := get("/api/v1/brain/odys/incident-reports/dec-test-0")
 	testkit.ValidateSchema(t, "EnvODYSIncidentReport", b)
 	if code != 200 || !strings.Contains(string(b), `"NOT_CONFIGURED"`) {
 		t.Fatalf("unconfigured: %d %s", code, b)
 	}
 	h, get := incidentHandler(t, incidentFixture)
-	for id, shown := range map[string]string{"dec-test-rev2-d0": "llm", "dec-test-rev2-d1": "template", "dec-test-rev2-d2": "template"} {
+	for id, shown := range map[string]string{"dec-test-0": "llm", "dec-test-1": "template", "dec-test-2": "template"} {
 		code, b := get("/api/v1/brain/odys/incident-reports/" + id)
 		if code != 200 {
 			t.Fatalf("%s: %d %s", id, code, b)
@@ -110,12 +110,12 @@ func TestIncidentReportIsServedOnlyForTheDecisionItWasWrittenFrom(t *testing.T) 
 		t.Fatal(err)
 	}
 	_, get := incidentHandler(t, dir)
-	code, b := get("/api/v1/brain/odys/incident-reports/dec-test-rev2-d1")
+	code, b := get("/api/v1/brain/odys/incident-reports/dec-test-1")
 	testkit.ValidateSchema(t, "EnvODYSIncidentReport", b)
 	if code != 200 || !strings.Contains(string(b), `"REPORT_NOT_BOUND_TO_DECISION"`) {
 		t.Fatalf("an unbound report: %d %s", code, b)
 	}
-	code, b = get("/api/v1/brain/odys/incident-reports/dec-test-rev2-d0")
+	code, b = get("/api/v1/brain/odys/incident-reports/dec-test-0")
 	testkit.ValidateSchema(t, "EnvODYSIncidentReport", b)
 	if code != 200 || !strings.Contains(string(b), `"NO_INCIDENT_REPORT"`) {
 		t.Fatalf("a decision without a report: %d %s", code, b)

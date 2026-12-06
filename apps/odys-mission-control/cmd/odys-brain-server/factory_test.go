@@ -67,7 +67,7 @@ func TestFactoryEpisodeCanaryLeakCrawl(t *testing.T) {
 		t.Fatalf("bundle-bound ODYS records not attached: %v", p.ODYS)
 	}
 	corpus, n := testkit.CrawlBrain(t, p.Handler(httpx.DefaultLimits, testkit.Hosts), "")
-	for _, want := range []string{"dec-test-rev2", "seq-test-rev2", `"state":"SYNTHETIC"`, odysrec.LabelSynthetic} {
+	for _, want := range []string{"dec-test-", "sequence-test-", `"state":"SYNTHETIC"`, odysrec.LabelSynthetic} {
 		if !bytes.Contains(corpus, []byte(want)) {
 			t.Errorf("crawl lacks %q: the ODYS routes were not served from the bundle", want)
 		}

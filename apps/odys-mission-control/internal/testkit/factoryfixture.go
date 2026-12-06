@@ -360,7 +360,7 @@ func buildFactoryFixture(dir, scratch string, plant FactoryPlant) FactorySource 
 	// 6. the ODYS records (SYNTHETIC contract revision 2), resealed
 	recs := map[string][]byte{}
 	tdir := filepath.Join(ModuleRoot(), "internal", "odysrec", "testdata")
-	files, _ := filepath.Glob(filepath.Join(tdir, "records", "rev2-synthetic", "*.json"))
+	files, _ := filepath.Glob(filepath.Join(tdir, "records", "synthetic-incident", "*.json"))
 	nd, nt := 0, 0
 	sort.Strings(files)
 	for _, f := range files {
@@ -376,7 +376,7 @@ func buildFactoryFixture(dir, scratch string, plant FactoryPlant) FactorySource 
 		case strings.HasPrefix(base, "tr-"):
 			recs[fmt.Sprintf("brain/d%03d/trace.json", nt)] = b
 			nt++
-		case strings.HasPrefix(base, "seq-"):
+		case strings.HasPrefix(base, "sequence-"):
 			recs["brain/sequence.json"] = b
 		case strings.HasPrefix(base, "fr-"):
 			recs["models/features/"+base] = b
@@ -384,7 +384,7 @@ func buildFactoryFixture(dir, scratch string, plant FactoryPlant) FactorySource 
 			recs["models/scores/"+base] = b
 		}
 	}
-	govs, _ := filepath.Glob(filepath.Join(tdir, "governance", "rev2-synthetic", "*.json"))
+	govs, _ := filepath.Glob(filepath.Join(tdir, "governance", "synthetic-incident", "*.json"))
 	sort.Strings(govs)
 	for i, f := range govs {
 		b, err := os.ReadFile(f)

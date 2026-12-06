@@ -107,7 +107,7 @@ step "no forbidden files or directories" forbidden_files
 step "markdown fences balanced" fences
 step "gofmt" gofmt_clean
 step "go vet" bash -c "cd '$here' && go vet ./..."
-step "proposed CI in sync with the gate" bash -c "cd '$here' && go test -count=1 -run TestProposedCIMatchesGate ./internal"
+step "proposed CI in sync with the gate" bash -c "cd '$here' && go test -count=1 -run TestVerifyGateRunsEveryCheck ./internal"
 # the gate builds the PINNED oracle: an inherited ODYS_ORACLE_REV is dropped,
 # and the built record must name the pinned revision and tree (review F9)
 pinned_oracle_build() {

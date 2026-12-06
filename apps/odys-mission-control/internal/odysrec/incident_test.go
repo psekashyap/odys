@@ -73,7 +73,7 @@ func TestIncidentReportsLoadTheWritersRecords(t *testing.T) {
 	if len(set.Reports) != 3 || len(set.Refusals) != 0 {
 		t.Fatalf("reports %d refusals %+v", len(set.Reports), set.Refusals)
 	}
-	r0, r1, r2 := set.Reports["dec-test-rev2-d0"], set.Reports["dec-test-rev2-d1"], set.Reports["dec-test-rev2-d2"]
+	r0, r1, r2 := set.Reports["dec-test-0"], set.Reports["dec-test-1"], set.Reports["dec-test-2"]
 	if r0.Shown != "llm" || r0.Badge != "Written by anthropic claude-sonnet-5-5 from ODYS evidence" || r0.LLM.Status != "ACCEPTED" ||
 		r0.Grounding.Passed == nil || !*r0.Grounding.Passed || r0.Markdown == r0.TemplateMarkdown {
 		t.Fatalf("d0 %+v %+v", r0.LLM, r0.Grounding)
@@ -115,7 +115,7 @@ func TestIncidentReportsRefuseForgedOrInconsistentRecords(t *testing.T) {
 		{"a citation id no route takes", 1, func(m map[string]any) {
 			m["citations"].([]any)[0].(map[string]any)["id"] = "javascript:alert(1)"
 		}, true, "RECORD_INCONSISTENT"},
-		{"a second report of one decision", 2, func(m map[string]any) { m["decision_id"] = "dec-test-rev2-d1" }, true, "DUPLICATE_DECISION"},
+		{"a second report of one decision", 2, func(m map[string]any) { m["decision_id"] = "dec-test-1" }, true, "DUPLICATE_DECISION"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

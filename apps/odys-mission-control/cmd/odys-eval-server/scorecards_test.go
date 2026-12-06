@@ -63,7 +63,7 @@ func TestScorecardsServedToTheEvaluatorOnly(t *testing.T) {
 	}
 	testkit.ValidateSchema(t, "EnvODYSScorecards", b)
 
-	const ep = "ep-5e0000045e5e5e5e5e5e" // the episode of the rev2-synthetic records
+	const ep = "ep-5e0000045e5e5e5e5e5e" // the episode of the synthetic-incident records
 	runDir := filepath.Join(t.TempDir(), "run")
 	if err := os.MkdirAll(filepath.Join(runDir, ep, "eval-seq"), 0o700); err != nil {
 		t.Fatal(err)
@@ -83,7 +83,7 @@ func TestScorecardsServedToTheEvaluatorOnly(t *testing.T) {
 		"schema": evalplane.CampaignScorecardSchema, "episodes": 1, "evaluable": 1, "verdicts": map[string]int{"PARTIAL": 1},
 		"pass_rate": 0, "unreadable_scorecards": []string{},
 		"episodes_detail": []map[string]any{{"path": ep + "/SCORECARD.json", "episode_id": ep, "scorecard_sha256": sha}}})
-	set, err := odysrec.Load(odysrec.Options{RecordsDir: filepath.Join(odysTestdata, "rev2-synthetic"), ReplayIndexes: []string{p6Index}, AllowSynthetic: true})
+	set, err := odysrec.Load(odysrec.Options{RecordsDir: filepath.Join(odysTestdata, "synthetic-incident"), ReplayIndexes: []string{p6Index}, AllowSynthetic: true})
 	if err != nil {
 		t.Fatal(err)
 	}

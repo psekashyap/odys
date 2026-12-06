@@ -61,37 +61,37 @@
    "sha256": "04ef65a4eba3363763631992c2df0526962ffc6700a3d34986b4ef403a0b0103"
   },
   {
-   "file": "base-72427b7.json",
+   "file": "base.json",
    "oracle_error": "",
    "oracle_verdict": "VALID",
    "sha256": "fcc954d1315789ebfc4b8dddb078c1b041902255f3f6c58b54226e418f877224"
   },
   {
-   "file": "rc-all.json",
+   "file": "all-features.json",
    "oracle_error": "",
    "oracle_verdict": "VALID",
    "sha256": "ac71570b862ed934fa3aa5185a2aa92405df45fd14fcbc9f6bb19a4598f0c409"
   },
   {
-   "file": "rc1-attempts.json",
+   "file": "attempts.json",
    "oracle_error": "",
    "oracle_verdict": "VALID",
    "sha256": "c0a63e6e6d54dfebe87a6deb4ef181d32474eb6beb0889ba4ab90409cd679b41"
   },
   {
-   "file": "rc2-scrape-timestamps.json",
+   "file": "scrape-timestamps.json",
    "oracle_error": "",
    "oracle_verdict": "VALID",
    "sha256": "9bdc580922aa07ce238ee3213a594c5801f2b8fa31e92b94b987cbce2c61829c"
   },
   {
-   "file": "rc3-routing-slot.json",
+   "file": "routing-slot.json",
    "oracle_error": "",
    "oracle_verdict": "VALID",
    "sha256": "37527746f1ea92225b42393abdde7eaec56e5ffe108c67e6e5d4f45156efd6c1"
   },
   {
-   "file": "rc4-preroll.json",
+   "file": "preroll.json",
    "oracle_error": "",
    "oracle_verdict": "VALID",
    "sha256": "3cd331163dbfa6708a7d4f673732cb64541712c2a9eb52fbaca0b6341c7929d5"

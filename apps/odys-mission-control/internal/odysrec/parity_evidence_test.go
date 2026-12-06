@@ -11,10 +11,10 @@ import (
 // A score that carries parity_evidence (M5_SHADOW_COMPUTATIONAL_PARITY) is
 // shown with its class and limitations, never as PRODUCER_ATTESTED; an M5
 // SCORED record without it is read but shown UNVERIFIED; M1-M4 are unchanged. SYNTHETIC records of
-// gen_rev2.py (the Python verdicts in parity-rev2/MANIFEST.json).
+// gen_incident_records.py (the Python verdicts in python-parity/MANIFEST.json).
 func TestParityEvidenceIsNeverShownAsGoldenAttested(t *testing.T) {
 	load := func(name string) *Score {
-		raw, err := os.ReadFile(filepath.Join("testdata", "parity-rev2", name))
+		raw, err := os.ReadFile(filepath.Join("testdata", "python-parity", name))
 		if err != nil {
 			t.Fatal(err)
 		}

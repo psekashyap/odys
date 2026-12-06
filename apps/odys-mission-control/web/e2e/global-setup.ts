@@ -149,15 +149,15 @@ async function setUp(children: ChildProcess[]) {
     '--key-file', path.join(STATE, 'eval.key'),
   ])
   const odys = [
-    '--odys-records', path.join(ODYS_TESTDATA, 'records', 'rev2-synthetic'),
-    '--governance', path.join(ODYS_TESTDATA, 'governance', 'rev2-synthetic'),
+    '--odys-records', path.join(ODYS_TESTDATA, 'records', 'synthetic-incident'),
+    '--governance', path.join(ODYS_TESTDATA, 'governance', 'synthetic-incident'),
     '--replay-index', P6_INDEX,
   ]
   start('replay-brain', bin('odys-brain-server'), ['--bundle', data('synthetic-v1'), '--web-dir', web, '--addr', addr(SERVERS.replayBrain), '--allow-synthetic',
     '--peer-origin', SERVERS.replayEval, ...odys])
   start('replay-eval', bin('odys-eval-server'), ['serve', '--bundle', data('synthetic-v1'), '--web-dir', web, '--addr', addr(SERVERS.replayEval), '--allow-synthetic',
     '--key-file', path.join(STATE, 'eval.key'), '--peer-origin', SERVERS.replayBrain, ...odys,
-    '--eval-records', path.join(ODYS_TESTDATA, 'evaluations', 'rev2-synthetic')])
+    '--eval-records', path.join(ODYS_TESTDATA, 'evaluations', 'synthetic-incident')])
   start('factory-brain', bin('odys-brain-server'), ['--bundle', data('factory-v1'), '--web-dir', web, '--addr', addr(SERVERS.factoryBrain), '--allow-synthetic',
     '--peer-origin', SERVERS.factoryEval])
   start('factory-eval', bin('odys-eval-server'), ['serve', '--bundle', data('factory-v1'), '--web-dir', web, '--addr', addr(SERVERS.factoryEval), '--allow-synthetic',

@@ -14,9 +14,9 @@ import (
 )
 
 // Parity of the release-candidate shape (RC-1..RC-4) with the candidate
-// arena code itself: testdata/rc-shape/MANIFEST.json holds the verdict of
+// arena code itself: testdata/brainview-shape/MANIFEST.json holds the verdict of
 // release-candidate-5s-72427b7 (eb3f29d7) on every view (rc-view-check,
-// scripts/build-rc-oracle.sh, gen_rc_shape.py). Mission Control's streaming
+// scripts/build-shape-oracle.sh, gen_brainview_shape.py). Mission Control's streaming
 // and whole-view verifiers must reach the same verdict under ShapeRC5S, and
 // the 72427b7 rules must keep refusing every candidate-only feature.
 
@@ -40,7 +40,7 @@ func verdictOf(err error) string {
 
 func rcCases(t *testing.T) []rcCase {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "rc-shape", "MANIFEST.json"))
+	raw, err := os.ReadFile(filepath.Join("testdata", "brainview-shape", "MANIFEST.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,12 +61,12 @@ func TestRCShapeParityWithCandidate(t *testing.T) {
 	valid, invalid := 0, 0
 	for _, c := range rcCases(t) {
 		t.Run(c.File, func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join("testdata", "rc-shape", c.File))
+			raw, err := os.ReadFile(filepath.Join("testdata", "brainview-shape", c.File))
 			if err != nil {
 				t.Fatal(err)
 			}
 			if h := sha256.Sum256(raw); hex.EncodeToString(h[:]) != c.SHA256 {
-				t.Fatal("file differs from the manifest: regenerate with gen_rc_shape.py")
+				t.Fatal("file differs from the manifest: regenerate with gen_brainview_shape.py")
 			}
 			_, serr := VerifyArenaStreamShape(bytes.NewReader(raw), nil, 0, ShapeRC5S)
 			_, werr := DecodeArenaViewShape(raw, ShapeRC5S)
@@ -77,13 +77,13 @@ func TestRCShapeParityWithCandidate(t *testing.T) {
 			_, oerr := VerifyArenaStream(bytes.NewReader(raw), nil, 0)
 			_, owerr := DecodeArenaView(raw)
 			wantOld := "INVALID"
-			if c.File == "base-72427b7.json" {
+			if c.File == "base.json" {
 				wantOld = "VALID"
 			}
 			if verdictOf(oerr) != wantOld || verdictOf(owerr) != wantOld {
 				t.Fatalf("72427b7 rules: stream %v whole %v, want %s", oerr, owerr, wantOld)
 			}
-			if strings.HasPrefix(c.File, "rc") && c.OracleVerdict == "VALID" {
+			if c.File != "base.json" && !strings.HasPrefix(c.File, "bad-") && c.OracleVerdict == "VALID" {
 				v, err := DecodeArenaViewShape(raw, ShapeRC5S)
 				if err != nil || !v.ShapeNeeds() {
 					t.Fatalf("a candidate view must need the candidate shape: %v", err)

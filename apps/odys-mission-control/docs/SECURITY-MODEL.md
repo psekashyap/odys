@@ -286,13 +286,6 @@ session cookie: before H-2 the Brain-safe server received it on every request.
   is writable by group or others, or sits in a directory that is not a root-owned directory unwritable by group and
   others, and applies the restart cutoff. The complete path runs under the real `odys-eval` identity in
   `scripts/isolation-test.sh` (the `witness:` rows).
-- **Brain-safe evidence adapter and sandbox policy (D40).** `internal/evidencebridge`
-  reads the released Brain API only (its own transport: no environment proxy, no redirect, no compression, bounded;
-  no credential sent; `.test` https or loopback origins only; every plane under the operator-pinned sealed source
-  digest; `REPLAY` → `SCIENTIFIC_REPLAY`, `SYNTHETIC` → `SIMULATION` only when allowed, everything else refused by
-  name). `internal/sandboxgate` is a pure fail-closed policy whose permit is `POLICY_PERMIT_ONLY_NOT_EXECUTED`. Both
-  are standard library only and linked by no binary (`TestEvidenceBridgeIsolated`, `TestSandboxGateIsolated`); neither
-  is an exporter, verifier, signing authority, producer or executor, and no live-sandbox state exists.
 - **Hosted deployments: BLOCKED (D-7).** Both servers serve a `SEALED_EXPORT` on loopback only, and the local TLS front
   is a loopback topology for an analyst's own workstation, not a hosted one. What a hosted topology would have to
   establish is recorded in `HOSTED-TOPOLOGY-DESIGN.md`; nothing there is implemented or accepted.
