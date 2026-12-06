@@ -6,8 +6,8 @@ Allowed inputs, by kind:
   index      a file named BRAIN-INDEX.json                          (episode ids and hashes only)
   score      a *.json file inside a score directory given by the caller (odys.model.score.v1; checked after load)
   authority  MODEL-AUTHORITY.json or MODEL-AUTHORITY.<name>.json        (odys.model-authority.v1 levels only; authority.py)
-  authority-log  MODEL-AUTHORITY-CHANGES.jsonl  (read by authority.pin() alone, for the last entry's authority_after_sha256:
-             the provenance of the levels file it pins; never a decision input)
+  authority-log  MODEL-AUTHORITY-CHANGES.jsonl  (read by authority.pin() alone: every entry verified, the last entry's
+             authority_after_sha256 the provenance of the levels file it pins; never a decision input)
 Any path whose components or name belong to the evaluator side is refused, whatever its kind.
 """
 import os
