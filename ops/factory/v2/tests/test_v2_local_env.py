@@ -1850,7 +1850,7 @@ class LocalFactory(LocalFactoryBase):
             pass
 
         def prepare(*a, **kw):
-            got['kubectl'] = a[11]
+            got['kubectl'], got['brain_plane_5s'] = a[11], kw.get('brain_plane_5s')
             raise Stop()
         sel = {'campaign_id': 'c', 'key': 'f01.1', 'seed': 1, 'world_bundle_sha256': 'w'}
         with mock.patch.object(factory_cli.planner, 'write_inputs', lambda *a, **kw: {'spec': 's', 'targets': 't', 'min_running_containers': 1,
@@ -1861,6 +1861,7 @@ class LocalFactory(LocalFactoryBase):
             with self.assertRaises(Stop):
                 factory_cli._prepare_selected(lab, sel, {}, {}, os.path.join(self.d, 'w'), 1, False, None, None)
         self.assertEqual(got['kubectl'], k)
+        self.assertIs(got['brain_plane_5s'], True, 'a 5 s run profile seals the BRAIN_5S plane: the models need 5 s samples')
 
     # ---- C1
     def test_the_verified_owned_local_cluster_is_admitted_with_the_build_and_the_policy(self):

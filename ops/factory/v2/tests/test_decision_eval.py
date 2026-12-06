@@ -874,6 +874,38 @@ class Gates(Base):
         self.assertFalse(os.path.exists(os.path.join(w, de.EVALUATION)))
         self.assertFalse(res['sealed_before_truth'])
 
+    def prepare_5s(self):
+        """A sequence made on the episode's archived BRAIN_5S view (the run-path default for a 5 s profile)."""
+        v5 = view_5s()
+        vp = os.path.join(self.d, 'example-episode.brainview-5s.json')
+        with open(vp, 'wb') as f:
+            f.write(bo.canonical_view_bytes(v5))
+        s5 = view_sha(v5)
+        return tgs.build_sequence([GOOD], view_sha=s5), vp, sealed(truth(), self.vsha, s5, 'ARCHIVED')
+
+    def test_the_5s_view_keeps_the_seal_before_truth_gates(self):
+        seq, vp, tr = self.prepare_5s()
+        w = os.path.join(self.d, 'w')
+        os.makedirs(w)
+        with open(os.path.join(w, de.LEDGER), 'w') as f:
+            f.write(json.dumps({'episode_id': 'example-episode', 'at': 'x', 'at_ts': 5}) + '\n')
+        res = de.evaluate_sequence(w, *seq, vp, lambda ep: self.fail('truth was loaded'), clock=Clock(1_800_000_000))
+        self.assertEqual((res['outcome'], res['reasons']), ('NOT_EVALUABLE', ['TRUTH_READ_BEFORE_SEAL']))
+        self.assertFalse(res['sealed_before_truth'])
+        ticks = iter([2_000_000_000, 1_000_000_000])
+        res = de.evaluate_sequence(os.path.join(self.d, 'w2'), *seq, vp, lambda ep: self.fail('truth loaded'), clock=lambda: next(ticks))
+        self.assertEqual(res['reasons'], ['DECISION_SEALED_AFTER_TRUTH_ACCESS'])
+        w3, seen = os.path.join(self.d, 'w3'), []
+
+        def loader(ep):
+            with open(os.path.join(w3, de.LEDGER)) as f:
+                seen.append([json.loads(x) for x in f])
+            return tr
+        res = de.evaluate_sequence(w3, *seq, vp, loader, clock=Clock(1_800_000_000))
+        self.assertEqual([e['reader'] for e in seen[0]], ['decision_eval'], 'the access is ledgered before truth is opened')
+        self.assertTrue(res['sealed_before_truth'])
+        self.assertEqual(res['evaluation']['view_binding']['bound_cadence'], '5s')
+
     def test_seal_not_before_access_is_refused(self):
         seq, vp, tr = self.prepare()
         ticks = iter([2_000_000_000, 1_000_000_000])

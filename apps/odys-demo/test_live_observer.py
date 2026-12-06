@@ -95,16 +95,26 @@ class LiveObserverTest(unittest.TestCase):
         out = os.path.join(self.tmp.name, 'obs5')
         p = self.observe(out)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        got = []
+        got, cad = [], []
         for seq in range(1, 5):
             with open(os.path.join(out, '%04d' % seq, 'OBSERVATION.json')) as f:
                 r = json.load(f)
             with open(os.path.join(out, '%04d' % seq, 'brain', 'decision.json')) as f:
                 d = json.load(f)
             got.append((r['view_used'], r['view_5s']['status'], r['view_5s'].get('reason'), d['inputs']['brainview_sha256']))
+            c = r['models']['cadence']   # under models: Mission Control decodes the record's top level strictly
+            cad.append((c['status'], c['required_interval_s'], c['view_used'], c.get('reason')))
         h15 = hashlib.sha256(v15).hexdigest()
         self.assertEqual(got, [('5s', 'USED', None, s5), ('15s', 'ABSENT', 'THIN_MISMATCH', h15),
                                ('15s', 'REFUSED', 'BRAIN_5S_SHA256_MISMATCH', h15), ('15s', 'OFF', None, h15)])
+        # the 15 s fallback is never silent: the window is recorded CADENCE_MISMATCH with why the 5 s view is not used
+        self.assertEqual(cad, [('OK', 5, '5s', None),
+                               ('CADENCE_MISMATCH', 5, '15s', 'BRAIN_5S ABSENT: THIN_MISMATCH'),
+                               ('CADENCE_MISMATCH', 5, '15s', 'BRAIN_5S REFUSED: BRAIN_5S_SHA256_MISMATCH'),
+                               ('CADENCE_MISMATCH', 5, '15s', 'BRAIN_5S OFF: the lane wrote no 5 s view')])
+        with open(os.path.join(out, 'LIVE-OBSERVER.jsonl')) as f:
+            self.assertEqual([json.loads(x)['cadence'] for x in f], ['OK', 'CADENCE_MISMATCH', 'CADENCE_MISMATCH', 'CADENCE_MISMATCH'])
+        self.assertIn('3 on the 15 s fallback (CADENCE_MISMATCH)', p.stdout)
 
     def test_refuses_an_output_inside_the_lane_or_existing(self):
         put_view(self.live, 1, synth.dumps(synth.build('healthy')))

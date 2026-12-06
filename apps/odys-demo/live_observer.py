@@ -63,6 +63,7 @@ sys.path.insert(0, os.path.join(REPO, 'ops', 'factory'))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, 'apps', 'odys-models'))
 import protected_paths  # noqa: E402
+from odys_models import inventory as model_inventory  # noqa: E402  (stdlib: REQUIRED_INTERVAL_S, the models' fitted cadence)
 from odys_models import windows as model_windows  # noqa: E402  (stdlib: the per-window model state and its metrics)
 
 SCHEMA = 'odys.live-observation.v1'
@@ -159,6 +160,16 @@ def check_5s(live, line, seq):
     return p, {'status': 'USED', 'file': v5['file'], 'sha256': sha, 'cadence': '5s', 'profile': 'BRAIN_5S'}
 
 
+def cadence(view_5s):
+    """The sample cadence the models get in this window. Only the verified BRAIN_5S view gives them the 5 s samples they were
+    fitted on; the Factory-step fallback is recorded CADENCE_MISMATCH with why the 5 s view is not used, never silently."""
+    req = model_inventory.REQUIRED_INTERVAL_S
+    if view_5s.get('status') == 'USED':
+        return {'status': 'OK', 'required_interval_s': req, 'view_used': '5s'}
+    return {'status': 'CADENCE_MISMATCH', 'required_interval_s': req, 'view_used': '15s',
+            'reason': 'BRAIN_5S %s: %s' % (view_5s.get('status'), view_5s.get('reason') or 'the lane wrote no 5 s view')}
+
+
 def run(argv, log):
     t = time.monotonic()
     with open(log, 'w') as f:
@@ -248,7 +259,7 @@ def observe_one(live, line, out, ep, gov, models=True, max_lag_s=DEFAULT_MAX_LAG
         rec['models'] = {'rc': None, 'wall_s': 0.0}
         mw = model_windows.abstain_all(model_windows.MODELS_OFF, 'the observer runs with --no-models')
     rec['models'].update(mode='SHADOW', windows=mw['windows'], abstain_all=mw['abstain_all'], counts=mw['counts'],
-                         abstain_reasons=mw['abstain_reasons'])
+                         abstain_reasons=mw['abstain_reasons'], cadence=cadence(rec['view_5s']))
     try:
         model_windows.write_prometheus(os.path.join(out, METRICS_FILE), mw)
     except OSError as e:   # the metrics file is a convenience: the observation is the record
@@ -364,7 +375,7 @@ def main(argv=None):
     os.makedirs(out, mode=0o750)
     srv = serve_metrics(out, a.metrics_port) if a.metrics_port else None
     from v2 import governance as gv
-    done, bad, skipped, late, idle_since = 0, 0, 0, 0, time.monotonic()
+    done, bad, skipped, late, fallback, idle_since = 0, 0, 0, 0, 0, time.monotonic()
     with gv.Governor(os.path.join(out, '_governance'), None, clock=time.time) as gov:
         while True:
             lines = index_lines(live)
@@ -379,14 +390,16 @@ def main(argv=None):
                 else:
                     rec = observe_one(live, line, out, ep, gov, models=not a.no_models, max_lag_s=a.max_lag_s)
                 p = os.path.join(out, '%04d' % rec['seq'], 'OBSERVATION.json')
+                cad = ((rec.get('models') or {}).get('cadence') or {}).get('status')
                 with open(os.path.join(out, LOG), 'a') as f:
                     f.write(json.dumps({'seq': rec['seq'], 'status': rec['status'], 'observation': os.path.relpath(p, out),
-                                        'sha256': sha256_file(p)}, sort_keys=True) + '\n')
+                                        'sha256': sha256_file(p), 'cadence': cad}, sort_keys=True) + '\n')
                 print('live %s %04d %s %s %s' % (ep, rec['seq'], rec['status'], (rec.get('brain') or {}).get('outcome'),
                                                  (rec.get('governance') or {}).get('result')), flush=True)
                 bad += rec['status'] not in ('OK', 'SKIPPED_STALE')
                 skipped += rec['status'] == 'SKIPPED_STALE'
                 late += (rec.get('timing') or {}).get('freshness') == 'LATE' and rec['status'] == 'OK'
+                fallback += cad == 'CADENCE_MISMATCH'
                 done += 1
                 idle_since = time.monotonic()
             if not a.follow or time.monotonic() - idle_since > a.idle_exit_s:
@@ -394,8 +407,8 @@ def main(argv=None):
             if a.until_file and os.path.exists(a.until_file) and len(index_lines(live)) <= done:
                 break
             time.sleep(a.poll_s)
-    print('live_observer: %d views, %d not OK, %d skipped as stale, %d processed LATE (> %d s after their cutoff)'
-          % (done, bad, skipped, late, a.max_lag_s))
+    print('live_observer: %d views, %d not OK, %d skipped as stale, %d processed LATE (> %d s after their cutoff), '
+          '%d on the 15 s fallback (CADENCE_MISMATCH)' % (done, bad, skipped, late, a.max_lag_s, fallback))
     if srv:
         srv.shutdown()
     return 0 if bad == 0 else 1
