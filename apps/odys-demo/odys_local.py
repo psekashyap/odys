@@ -159,7 +159,7 @@ def _human(cmd, out):
         lines.append('Record: %s' % out['campaign'])
         if out.get('post_seal_dir') and any(r.get('post_seal') for r in out['results']):
             lines.append('Post-seal output: %s  (odys ui)' % out['post_seal_dir'])
-        if out['not_launched'] or out['status'] == 'INTERRUPTED':
+        if out['not_launched'] or out['status'] in ('INTERRUPTED', 'POST_SEAL_FAILED'):
             lines.append('Continue: odys run --resume %s' % out['campaign_id'])
     elif cmd == 'scenarios':
         lines += ['%-8s %s' % (s, 'compound' if s in planner.OFFERED_COMPOUNDS else 'family') for s in out['scenarios']]
@@ -189,7 +189,7 @@ def _cost_lines(c):
 
 # the exit of `run`, from what the Factory children did (local_env.execute)
 EXECUTE_EXIT = {'COMPLETE': local_env.EXIT_OK, 'PLANNED': local_env.EXIT_OK, 'REFUSED': local_env.EXIT_REFUSED, 'FAILED': 3,
-                'INVALID': 3, 'INCONCLUSIVE': 3, 'INTERRUPTED': 130}
+                'INVALID': 3, 'INCONCLUSIVE': 3, 'POST_SEAL_FAILED': 4, 'INTERRUPTED': 130}
 
 
 def set_stop(slots):

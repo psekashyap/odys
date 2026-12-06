@@ -1856,7 +1856,7 @@ class LocalFactory(LocalFactoryBase):
         self.assertEqual([(r['scenario'], r['exit'], r['result'], r['cleanup']) for r in out['results']],
                          [(s, 0, 'VALID_EPISODE', 'CLEAN') for s in ('F01', 'F03', 'F05')])
         self.assertEqual([r['record'] for r in out['results']], [os.path.join(i, 'RESULT.json') for i in invs])
-        self.assertEqual((out['mode'], out['approve_high']), ('auto', None), 'owner decision 4: auto by default')
+        self.assertEqual((out['mode'], out['approve_high']), ('auto', None), 'auto by default')
         self.assertIn('ODYS_REMEDIATION_MODE', out['remediation'])
         plan_only = self.execute(['F01'], runner=runner, plan_only=True)
         self.assertEqual(launched[-1][0][-1], '--plan-only')
@@ -1908,10 +1908,10 @@ class LocalFactory(LocalFactoryBase):
         self.assertIn('STOP latch', out['reason'])
 
     def test_every_launch_is_admitted_again_at_its_own_boundary(self):
-        """Not only before the first episode: the STOP latches, the session (in force, the same record), the topology and the caps
-        are checked again before every later one; the child then re-verifies the cluster and the store itself."""
+        """Not only before the campaign: the STOP latches, the session (in force, the same record), the topology and the caps
+        are checked again right before every launch; the child then re-verifies the cluster and the store itself."""
         rec, path = le.latest_session(self.home, 'odys-local')
-        clock = iter([NOW + 5, NOW + 400 * 3600])
+        clock = iter([NOW + 5, NOW + 5, NOW + 400 * 3600])
         runner, launched = self.recorder()
         out = self.execute(['F01', 'F03'], runner=runner, now=None, clock=lambda: next(clock))
         self.assertEqual((out['status'], len(launched)), ('REFUSED', 1))
@@ -2111,9 +2111,9 @@ class LocalFactory(LocalFactoryBase):
     def test_heavy_work_or_the_heavy_lock_stops_the_launch_before_the_first_and_every_later_episode(self):
         """The busy-host guard (formerly the pre-launch live_guard): no episode starts while a build, a Go test, npm, vitest or
         playwright runs, or while another process holds the shared heavy lock; checked before every launch."""
-        loads = iter(['', 'heavy work is running: go test ./...'])
+        loads = iter(['', '', 'heavy work is running: go test ./...'])
         runner, launched = self.recorder()
-        out = self.execute(['F01', 'F03'], runner=runner, busy=lambda: next(loads), clock=iter([NOW + 5, NOW + 6]).__next__)
+        out = self.execute(['F01', 'F03'], runner=runner, busy=lambda: next(loads), clock=iter([NOW + 5, NOW + 5, NOW + 6]).__next__)
         self.assertEqual(([a[a.index('--family') + 1] for a, _, _ in launched], out['status'], out['not_launched']),
                          (['F01'], 'REFUSED', ['F03']))
         self.assertIn('the host is busy', out['reason'])
@@ -2337,10 +2337,11 @@ class LocalFactory(LocalFactoryBase):
         """A post-seal double: records each call and what the episode's record said at that moment."""
         calls = []
 
-        def post_seal(base, cstore, record, cid, ep, root, approve_high=None):
+        def post_seal(base, cstore, record, cid, ep, root, approve_high=None, mode=None):
             rec = common.read_json(record)
             entry = next(e for e in rec['episodes'] if e['episode_id'] == ep)
             calls.append({'base': base, 'cstore': cstore, 'record': record, 'cid': cid, 'ep': ep, 'root': root, 'approve_high': approve_high,
+                          'mode': mode,
                           'entry': (entry['outcome'], entry['result'], entry['cleanup'], (entry['post_seal'] or {}).get('status'))})
             if ep in fail:
                 raise RuntimeError('evidence pack refused')
@@ -2440,6 +2441,100 @@ class LocalFactory(LocalFactoryBase):
         ps, calls = self.post_sealer()
         again = self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps)
         self.assertEqual(([c['ep'] for c in calls], again['status']), (['ep-F01', 'ep-F03'], 'COMPLETE'))
+
+    def test_a_failed_post_seal_is_not_a_complete_campaign_and_a_resume_retries_it(self):
+        runner, launched = self.recorder()
+        root = os.path.join(self.d, 'post-seal')
+        ps, calls = self.post_sealer(fail=('ep-F03',))
+        out = self.execute(['F01', 'F03'], runner=runner, post_seal_root=root, post_seal_fn=ps)
+        self.assertEqual(out['status'], 'POST_SEAL_FAILED')
+        self.assertIn('F03', out['reason'])
+        self.assertEqual([e['outcome'] for e in common.read_json(out['campaign'])['episodes']], ['VALID', 'VALID'], 'the results stand')
+        ps2, calls2 = self.post_sealer()
+        launched.clear()
+        again = self.execute(None, runner=runner, resume=out['campaign_id'], post_seal_root=root, post_seal_fn=ps2)
+        self.assertEqual(([c['ep'] for c in calls2], launched, again['status']), (['ep-F03'], [], 'COMPLETE'))
+
+    def test_the_campaign_mode_reaches_the_post_seal_governance_by_argument(self):
+        runner, _ = self.recorder()
+        ps, calls = self.post_sealer()
+        self.execute(['F01'], runner=runner, mode='observe', post_seal_root=os.path.join(self.d, 'ps'), post_seal_fn=ps)
+        self.assertEqual([c['mode'] for c in calls], ['observe'])
+        steps = dict(le.post_seal_steps(self.store, '/r/CAMPAIGN.json', 'ep-1', '/o', approve_high='auto', mode='observe'))
+        self.assertEqual(steps['run'][-4:], ['--approve-high', 'auto', '--mode', 'observe'])
+
+    def test_a_resumed_scenario_refused_at_preparation_keeps_its_earlier_attempt(self):
+        def interrupt(argv, env, cwd):
+            raise le.ChildInterrupted(130)
+        out = self.execute(['F06'], runner=interrupt)
+
+        def refuse(*a):
+            raise le.LocalRefused('no image builder')
+        again = self.execute(None, runner=interrupt, resume=out['campaign_id'], prepare=refuse)
+        e = common.read_json(again['campaign'])['episodes'][0]
+        self.assertEqual((e['outcome'], [x['outcome'] for x in e.get('earlier', [])]), ('REFUSED', ['INTERRUPTED']))
+
+    def test_a_post_seal_root_reached_through_a_symlink_into_the_store_is_refused(self):
+        os.makedirs(os.path.join(self.store, 'x'), exist_ok=True)
+        link = os.path.join(self.d, 'ps-link')
+        os.symlink(os.path.join(self.store, 'x'), link)
+        runner, launched = self.recorder()
+        with self.assertRaisesRegex(le.LocalRefused, 'post-seal root') as e:
+            self.execute(['F01'], runner=runner, post_seal_root=link)
+        self.assertEqual((e.exception.code, launched), (64, []))
+
+    def test_post_seal_is_done_only_with_both_scorecards(self):
+        self.execute(['F01'], runner=self.recorder()[0])
+        root = os.path.join(self.d, 'ps')
+        seen = []
+
+        def launch(write):
+            def run(argv, stdout, cwd):
+                seen.append(argv)
+                out = argv[argv.index('--out') + 1]
+                if write and argv[3].endswith('pipeline.py'):
+                    os.makedirs(os.path.join(out, 'ep-1'), exist_ok=True)
+                    for f in ('ep-1/SCORECARD.json', 'CAMPAIGN-SCORECARD.json'):
+                        with open(os.path.join(out, f), 'w') as fh:
+                            fh.write('{}')
+                return 0
+            return run
+        res = le.post_seal(self.store, self.store, '/r/CAMPAIGN.json', 'campaign-20270101T000000Z', 'ep-1', root, launch=launch(False))
+        self.assertEqual((res['status'], res['step']), ('FAILED', 'run'))
+        self.assertIn('no scorecard', res['reason'])
+        res = le.post_seal(self.store, self.store, '/r/CAMPAIGN.json', 'campaign-20270101T000000Z', 'ep-1', root, launch=launch(True),
+                           mode='auto')
+        self.assertEqual(res['status'], 'DONE')
+        self.assertEqual(seen[-1][-2:], ['--mode', 'auto'])
+
+    def test_a_signal_during_post_seal_reaches_its_child_and_the_record_says_interrupted(self):
+        runner, _ = self.recorder()
+        got = {}
+
+        def many(jobs, stdout=None):
+            got['ino'] = os.fstat(stdout.fileno()).st_ino
+            raise le.ChildInterrupted(143)
+        with mock.patch.object(le, '_launch_many', many):
+            out = self.execute(['F01', 'F03'], runner=runner, post_seal_root=os.path.join(self.d, 'ps'))
+        rec = common.read_json(out['campaign'])
+        self.assertEqual((out['status'], rec['episodes'][0]['post_seal']['status']), ('INTERRUPTED', 'NOT_RUN'))
+        log = os.path.join(out['post_seal_dir'], 'logs', 'ep-F01.evidence.log')
+        self.assertEqual(got['ino'], os.stat(log).st_ino, 'the post-seal child runs under the forwarding launcher, into its log')
+
+    def test_sigterm_outside_a_wave_is_recorded_interrupted(self):
+        runner, launched = self.recorder()
+        before = signal.getsignal(signal.SIGTERM)
+
+        def term(*a, **kw):
+            os.kill(os.getpid(), signal.SIGTERM)
+            time.sleep(1)
+            return {'status': 'DONE'}
+        out = self.execute(['F01', 'F03'], runner=runner, post_seal_root=os.path.join(self.d, 'ps'), post_seal_fn=term)
+        rec = common.read_json(out['campaign'])
+        self.assertEqual((out['status'], rec['status'], len(launched)), ('INTERRUPTED', 'INTERRUPTED', 1))
+        self.assertIn('signal 15', rec['reason'])
+        self.assertEqual(rec['episodes'][0]['post_seal']['status'], 'NOT_RUN')
+        self.assertIs(signal.getsignal(signal.SIGTERM), before, 'the handler is the caller\'s again')
 
 
 class FactoryInvocationDir(LocalBase):
@@ -2624,10 +2719,12 @@ class PublicExecute(LocalFactoryBase):
         for s in ('F01', 'F03', 'F05'):
             with self.subTest(s):
                 rc, out, err = self.odys('run', s, *self.tool_args(), '--json')
-                self.assertEqual(rc, 0, out + err)
+                # the doubles seal no archive, so the real post-seal of each valid episode fails: exit 4, the results stand
+                self.assertEqual(rc, 4, out + err)
                 r = json.loads(out)                                       # exactly one JSON document on stdout
                 self.assertIn('record: %s' % r['results'][0]['record'], err, "the Factory's own progress reaches the operator on stderr")
-                self.assertEqual((r['status'], r['execution'], r['mode'], r['approve_high']), ('COMPLETE', 'BOUNDED', 'auto', None))
+                self.assertEqual((r['status'], r['execution'], r['mode'], r['approve_high']), ('POST_SEAL_FAILED', 'BOUNDED', 'auto', None))
+                self.assertIn('evidence_pack.py exited', r['reason'])
                 [x] = r['results']
                 self.assertEqual((x['scenario'], x['outcome'], x['result'], x['cleanup'], x['exit']), (s, 'VALID', 'VALID_EPISODE', 'CLEAN', 0))
                 self.assertEqual((x['argv'][0], x['argv'][-2:]), (self.py, ['--profile', 'small-sparse']),
@@ -2650,9 +2747,9 @@ class PublicExecute(LocalFactoryBase):
 
     def test_odys_run_all_runs_the_fourteen_one_by_one(self):
         rc, out, err = self.odys('run', '--all', *self.tool_args(), '--json')
-        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(rc, 4, out + err)                              # the doubles seal no archive: post-seal fails
         r = json.loads(out)
-        self.assertEqual(r['status'], 'COMPLETE')
+        self.assertEqual((r['status'], r['post_seal']), ('POST_SEAL_FAILED', {'FAILED': 14}))
         self.assertEqual([x['scenario'] for x in r['results']], list(le.scenario_ids()))
         self.assertEqual({x['outcome'] for x in r['results']}, {'VALID'})
         self.assertEqual(len({os.path.dirname(x['record']) for x in r['results']}), 14, 'one invocation directory per child')
