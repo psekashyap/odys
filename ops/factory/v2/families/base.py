@@ -624,7 +624,7 @@ class FamilyAdapter:
             return []
         why = []
         if self.provider_plan() != plan.get('provider_opt_in'):
-            why.append('%s provider opt-in %r is not the adapter\'s %r' % (self.code, plan.get('provider_opt_in'), self.provider_plan()))
+            why.append('%s provider actuator %r is not the adapter\'s %r' % (self.code, plan.get('provider_opt_in'), self.provider_plan()))
         if bool(self.queue_admission) != bool(plan.get('queue_admission')) or (self.queue_admission and plan['queue_admission'].get('rules') != self.queue_admission['rules']):
             why.append('%s queue admission %r is not the adapter\'s %r' % (self.code, plan.get('queue_admission'), self.queue_admission))
         for k in ('remediation_expectation', 'remediation_catalogue', 'remediation_catalogue_digest'):
@@ -633,7 +633,7 @@ class FamilyAdapter:
         return why
 
     def provider_plan(self):
-        """The plan's provider opt-in: the actuator only (no named operator, Rule 4)."""
+        """The plan's provider_opt_in: the actuator only (no named operator, Rule 4)."""
         return {'actuator': self.provider_opt_in['actuator']} if self.provider_opt_in else None
 
     def conformance_rows(self, plan):
