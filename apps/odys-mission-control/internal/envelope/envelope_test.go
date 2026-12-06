@@ -69,7 +69,7 @@ const (
 
 // statedLiveUsers are the only files that may compare with DataStatedLive.
 var statedLiveUsers = map[string]bool{"internal/brainplane/liveobs.go": true, "internal/odysrec/liveops.go": true,
-	"internal/evalplane/scorecards.go": true}
+	"internal/evalplane/scorecards.go": true, "internal/odysrec/selftelemetry.go": true}
 
 // liveProducers are the only files that may serve LIVE (envelope.Live,
 // envelope.StateLive).
