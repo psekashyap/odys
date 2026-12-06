@@ -39,8 +39,8 @@ import sys
 import time
 import urllib.request
 
-from . import (admission, build_manifest, campaign as cm, cluster_capacity, common, discovery, executor_config as xc, factory_episode as fe,
-               host_capacity as hc, lab_env, planner, preflight, safety_policy)
+from . import (admission, build_manifest, campaign as cm, cluster_capacity, common, discovery, factory_episode as fe, host_capacity as hc,
+               lab_env, planner, preflight, safety_policy)
 from . import store as store_mod
 from .evaluator import compound_recovery as cr
 from .evaluator import compound_recovery_dc1 as crd
@@ -337,8 +337,7 @@ def _prepare_selected(lab, sel, block, env, work, attempt, accept_balloon_risk, 
                          inputs['min_running_containers'], scenario=inputs['scenario'], prometheus_portforward=fe._portforward(prom_url(lab)),
                          bad_deploy_allow=allow, experiment_options=inputs.get('experiment_options'),
                          experiment_options_sha256=inputs.get('experiment_options_sha256'),
-                         extra_stop_paths=[local_env.home_paths(lab['local_home'])['stop']], brain_plane_5s=brain_plane_5s(lab),
-                         **cm.gate_kwargs(inputs))
+                         extra_stop_paths=[local_env.home_paths(lab['local_home'])['stop']], **cm.gate_kwargs(inputs))
     if plan.get('status') != 'PREPARED':
         raise FactoryRefused('plan refused: %s' % plan.get('reasons'))
     pp = os.path.join(plan['run_dir'], 'PLAN.json')
@@ -558,12 +557,6 @@ def _profile(lab=None):
     """The scenario profile of the run (`--profile`, planner.RUN_PROFILES; default small-sparse)."""
     from . import profile as prof
     return prof.builtin_profiles()[planner.run_profile((lab or {}).get('run_profile'))[0]]
-
-
-def brain_plane_5s(lab=None):
-    """The BRAIN_5S plane (arena liveenv BrainMetricStep, the deployed scrape interval) is on when the run profile scrapes at
-    least that often, so each point is one scrape: the models need it for their within-window features (else CADENCE_MISMATCH)."""
-    return _profile(lab)['telemetry']['scrape_interval_s'] <= xc.RUNTIME_SCRAPE_INTERVAL_S
 
 
 def run_all(lab, accept_balloon_risk, root, log=say, plan_only=False, scenarios=None):

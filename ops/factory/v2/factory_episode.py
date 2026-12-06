@@ -224,14 +224,35 @@ def runner_base(environment, targets, kubectl, min_running_containers, disk_free
     return base
 
 
+def bound_profile(spec, profile_doc=None):
+    """The profile document the spec binds (profile_id and sha256): the one given, else the built-in of that id. Refused when
+    neither hashes to the spec's binding: the profile is never guessed."""
+    from . import profile as prof
+    b = (spec.get('profile') or {}) if isinstance(spec, dict) else {}
+    if profile_doc is not None:
+        if prof.profile_sha256(profile_doc) != b.get('sha256'):
+            raise FactoryEpisodeRefused('the given profile document does not hash to the spec\'s profile binding %s'
+                                        % str(b.get('sha256'))[:12])
+        return profile_doc
+    doc = prof.builtin_profiles().get(b.get('profile_id'))
+    if doc is None or prof.profile_sha256(doc) != b.get('sha256'):
+        raise FactoryEpisodeRefused('the spec binds profile %r (sha256 %s), which is not a built-in profile: pass its document '
+                                    '(--profile) or the BRAIN_5S choice explicitly' % (b.get('profile_id'), str(b.get('sha256'))[:12]))
+    return doc
+
+
 def prepare(store_root, environment, spec, release, policy, targets_path, episode_id, episode_seed, world_bundle_sha256,
             prometheus_url, run_dir, kubectl, min_running_containers, scenario=None, prometheus_portforward=None, repo=REPO,
             bad_deploy_allow=None, experiment_options=None, experiment_options_sha256=None,
-            pre_injection_gate=None, pre_injection_gate_sha256=None, brain_plane_5s=False, extra_stop_paths=()):
+            pre_injection_gate=None, pre_injection_gate_sha256=None, brain_plane_5s=None, extra_stop_paths=(), profile_doc=None):
     """Returns (inputs, plan). plan['status'] is PREPARED or REFUSED (launch_prep's own record). The faults, services and
-    parameters come from the spec (spec_route); scenario only chooses E5 over E2 for a one-step spec. extra_stop_paths:
+    parameters come from the spec (spec_route); scenario only chooses E5 over E2 for a one-step spec. brain_plane_5s: None
+    (every route's default) derives the BRAIN_5S plane from the profile the spec binds (bound_profile, family_inputs.
+    brain_plane_5s_for); True / False overrides it. extra_stop_paths:
     further STOP latches (absolute; the cluster's own, `odys stop`) bound into the plan beside the store's: every reader of
     the plan's stop_paths (barrier, preflight, backend) honours them."""
+    if brain_plane_5s is None:
+        brain_plane_5s = family_inputs.brain_plane_5s_for(bound_profile(spec, profile_doc))
     paths = store_mod.paths(store_root)
     cand = common.read_json(release['manifest_path'])
     targets = common.read_json(targets_path)
@@ -508,25 +529,27 @@ def main(argv=None):
     p.add_argument('--prometheus-portforward', action='store_true',
                    help='let the runner port-forward infra/arena-observability svc/arena-prometheus to the --prometheus-url port')
     p.add_argument('--bad-deploy-allow', help='F-BAD-DEPLOY only: JSON {deployment, container, image_reference, image_digest}')
+    p.add_argument('--profile', help='the profile JSON (or built-in profile id) the spec binds; default: the built-in of its id')
     p = sub.choices['run']
     p.add_argument('--plan', required=True, help='<run-dir>/PLAN.json')
     p.add_argument('--profile', required=True, help='profile JSON (or built-in profile id)')
     p.add_argument('--lifecycle-dir', required=True, help='a NEW directory for the lifecycle record')
     a = ap.parse_args(argv)
     env, spec, policy = common.read_json(a.environment), common.read_json(a.spec), safety_policy.load(a.policy)
+    from . import profile as prof
+    b = prof.builtin_profiles()
     try:
         if a.cmd == 'prepare':
             inputs, plan = prepare(a.store, env, spec, _release(a), policy, a.targets, a.episode_id, a.seed,
                                    a.world_bundle_sha256, a.prometheus_url, a.run_dir, a.kubectl, a.min_running_containers,
                                    scenario=a.scenario,
                                    prometheus_portforward=_portforward(a.prometheus_url) if a.prometheus_portforward else None,
-                                   bad_deploy_allow=common.read_json(a.bad_deploy_allow) if a.bad_deploy_allow else None)
+                                   bad_deploy_allow=common.read_json(a.bad_deploy_allow) if a.bad_deploy_allow else None,
+                                   profile_doc=(b[a.profile] if a.profile in b else prof.load(a.profile)) if a.profile else None)
             print(json.dumps({'status': plan['status'], 'reasons': plan.get('reasons'), 'run_dir': plan.get('run_dir'),
                               'route': inputs['route'], 'admission': inputs['admission'],
                               'expected_episode': plan.get('expected_episode')}, indent=1, sort_keys=True))
             return 0 if plan['status'] == 'PREPARED' else 3
-        from . import profile as prof
-        b = prof.builtin_profiles()
         rec = run(a.store, env, b[a.profile] if a.profile in b else prof.load(a.profile), spec,
                   _release(a), policy, os.path.abspath(a.plan), a.lifecycle_dir)
         print(json.dumps({k: rec.get(k) for k in ('outcome', 'workflow_status', 'episode_result', 'experiment_success', 'cleanup')},

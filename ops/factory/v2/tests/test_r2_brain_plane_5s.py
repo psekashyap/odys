@@ -15,7 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 import re  # noqa: E402
 
-from v2 import arena_episode as ae, common, executor_config as xc, factory_cli, family_inputs as fi, planner, profile as prof  # noqa: E402
+from v2 import arena_episode as ae, common, executor_config as xc, factory_cli, factory_episode as fe, family_inputs as fi  # noqa: E402
+from v2 import planner, profile as prof  # noqa: E402
 import test_v2_factory_route as fr  # noqa: E402
 
 KEY = 'ARENA_BRAIN_PLANE_5S'
@@ -46,7 +47,7 @@ class FactoryLaunch(fr.FactoryRoute):
 
     def test_off_adds_no_key_and_the_runner_starts_without_the_ambient_value(self):
         with mock.patch.dict(os.environ, {KEY: 'on'}):
-            inputs, plan = self.factory_plan('amb')
+            inputs, plan = self.factory_plan('amb', brain_plane_5s=False)   # explicit OFF (the default is on for 5 s)
             self.assertEqual(plan['status'], 'PREPARED', plan.get('reasons'))
             self.assertNotIn(KEY, self.runner_config(plan)['experiment_env'])
             self.assertNotIn('brain_plane_5s', inputs['admission'])
@@ -58,12 +59,12 @@ class FactoryLaunch(fr.FactoryRoute):
         self.assertNotIn(KEY, dict(kw['env'], **self.runner_config(plan)['experiment_env']))
 
     def test_on_needs_a_boolean(self):
-        for i, bad in enumerate(('on', 1, None)):
+        for i, bad in enumerate(('on', 1, 'true')):   # None is the profile default, not a value
             with self.assertRaisesRegex(fi.FamilyInputsRefused, 'true or false'):
                 self.factory_plan('bad%d' % i, brain_plane_5s=bad)
 
     def test_on_is_sealed_in_the_runner_config(self):
-        _, off = self.factory_plan('off')
+        _, off = self.factory_plan('off', brain_plane_5s=False)
         inputs, on = self.factory_plan('on', brain_plane_5s=True)
         self.assertEqual(on['status'], 'PREPARED', on.get('reasons'))
         self.assertEqual(self.runner_config(on)['experiment_env'][KEY], 'on')
@@ -76,21 +77,77 @@ class FactoryLaunch(fr.FactoryRoute):
 
 
 class RunPathDefault(unittest.TestCase):
-    """The run path turns the BRAIN_5S plane on from the run profile's scrape interval: the models' 5 s features need it."""
+    """One rule for every route: the BRAIN_5S plane is on when the profile scrapes at least as often as the plane's step."""
 
     def test_every_run_profile_turns_the_plane_on(self):
-        for name in planner.RUN_PROFILES:
-            self.assertIs(factory_cli.brain_plane_5s({'run_profile': name}), True, name)
-        self.assertIs(factory_cli.brain_plane_5s({}), True, 'the default run profile')
+        b = prof.builtin_profiles()
+        for name, (pid, _) in planner.RUN_PROFILES.items():
+            self.assertIs(fi.brain_plane_5s_for(b[pid]), True, name)
 
     def test_a_coarser_scrape_than_the_plane_step_keeps_it_off(self):
         for si, want in ((xc.RUNTIME_SCRAPE_INTERVAL_S, True), (xc.RUNTIME_SCRAPE_INTERVAL_S + 1, False), (1, True)):
-            with mock.patch.object(factory_cli, '_profile', lambda lab=None, si=si: {'telemetry': {'scrape_interval_s': si}}):
-                self.assertIs(factory_cli.brain_plane_5s({}), want, si)
+            self.assertIs(fi.brain_plane_5s_for({'telemetry': {'scrape_interval_s': si}}), want, si)
+
+    def test_factory_cli_has_no_rule_of_its_own(self):
+        self.assertFalse(hasattr(factory_cli, 'brain_plane_5s'), 'the default lives in factory_episode.prepare for every route')
 
     def test_the_plane_step_is_the_deployed_scrape_interval(self):
         with open(os.path.join(REPO, 'arena', 'internal', 'liveenv', 'dual_cadence.go')) as f:
             self.assertRegex(f.read(), r'BrainMetricStep = %d \* time.Second' % xc.RUNTIME_SCRAPE_INTERVAL_S)
+
+
+class DirectRouteDefault(fr.FactoryRoute):
+    """factory_episode.prepare (the direct `factory-episode prepare` route and factory_cli alike) derives the plane from the
+    profile the spec binds; an explicit argument overrides it; a profile it cannot resolve is refused, never guessed."""
+
+    def env_of(self, plan):
+        return common.read_json(os.path.join(plan['run_dir'], 'config', 'RUNNER.json'))['experiment_env']
+
+    def builtin_spec(self):
+        return fr.core.mk_spec(self.e, prof.builtin_profiles()['small-sparse'], mode=False, steps=[fr.STEP])
+
+    def test_a_builtin_profile_spec_gets_the_plane_without_an_argument(self):
+        inputs, plan = self.factory_plan('bi', spec=self.builtin_spec(), profile_doc=None)
+        self.assertEqual(plan['status'], 'PREPARED', plan.get('reasons'))
+        self.assertEqual(self.env_of(plan)[KEY], 'on')
+        self.assertEqual(inputs['admission']['brain_plane_5s'], 'on')
+
+    def test_the_bound_profile_document_decides(self):
+        inputs, plan = self.factory_plan('doc')            # the fixture's own (non built-in) profile, passed as the document
+        self.assertEqual(self.env_of(plan)[KEY], 'on')
+        coarse = dict(self.profile, telemetry=dict(self.profile['telemetry'], scrape_interval_s=xc.RUNTIME_SCRAPE_INTERVAL_S + 5))
+        spec = fr.core.mk_spec(self.e, coarse, mode=False, steps=[fr.STEP])
+        _, plan = self.factory_plan('coarse', spec=spec, profile_doc=coarse)
+        self.assertNotIn(KEY, self.env_of(plan))
+
+    def test_an_explicit_argument_overrides_the_default(self):
+        _, plan = self.factory_plan('off', spec=self.builtin_spec(), profile_doc=None, brain_plane_5s=False)
+        self.assertEqual(plan['status'], 'PREPARED', plan.get('reasons'))
+        self.assertNotIn(KEY, self.env_of(plan))
+
+    def test_an_unresolvable_or_mismatching_profile_is_refused(self):
+        with self.assertRaisesRegex(fe.FactoryEpisodeRefused, 'not a built-in profile'):
+            self.factory_plan('unres', profile_doc=None)    # the fixture spec binds a modified small-sparse
+        with self.assertRaisesRegex(fe.FactoryEpisodeRefused, 'does not hash to the spec'):
+            self.factory_plan('mis', spec=self.builtin_spec(), profile_doc=self.profile)
+
+    def test_the_direct_cli_route_reaches_the_default(self):
+        got = []
+
+        def prepare(*a, **kw):
+            got.append(kw)
+            return {'route': 'FACTORY', 'admission': {}}, {'status': 'REFUSED', 'reasons': ['stop here']}
+        argv = ['prepare', '--store', self.store, '--environment', 'e.json', '--spec', 's.json', '--targets', self.targets,
+                '--world-bundle-sha256', fr.WORLD, '--min-running-containers', '12', '--episode-id', fr.EP, '--seed', '7',
+                '--prometheus-url', 'http://127.0.0.1:9', '--kubectl', self.kubectl, '--run-dir', os.path.join(self.runs, 'cli')]
+        with mock.patch.object(fe, 'prepare', prepare), mock.patch.object(fe.common, 'read_json', lambda p: {}), \
+                mock.patch.object(fe.safety_policy, 'load', lambda p: {}), mock.patch.object(fe, '_release', lambda a: {}), \
+                mock.patch('sys.stdout'):
+            fe.main(argv)
+            fe.main(argv + ['--profile', 'small-sparse'])
+        self.assertNotIn('brain_plane_5s', got[0], 'the CLI leaves the plane to the default of prepare')
+        self.assertIsNone(got[0]['profile_doc'])
+        self.assertEqual(got[1]['profile_doc'], prof.builtin_profiles()['small-sparse'])
 
 
 class ScrapeCadence(unittest.TestCase):

@@ -160,14 +160,54 @@ def check_5s(live, line, seq):
     return p, {'status': 'USED', 'file': v5['file'], 'sha256': sha, 'cadence': '5s', 'profile': 'BRAIN_5S'}
 
 
-def cadence(view_5s):
-    """The sample cadence the models get in this window. Only the verified BRAIN_5S view gives them the 5 s samples they were
-    fitted on; the Factory-step fallback is recorded CADENCE_MISMATCH with why the 5 s view is not used, never silently."""
+# The models' own refusals of a view's sample cadence or freshness (odys_models.runner view gates) -> the cadence status.
+MODEL_CADENCE_REFUSALS = {'FEATURE_CADENCE_MISMATCH': 'CADENCE_MISMATCH', 'SOURCE_INTERVAL_ABOVE_REQUIRED': 'CADENCE_MISMATCH',
+                          'STALE_SOURCE': 'STALE_SOURCE'}
+
+
+def _model_refusals(summary):
+    """[{stream, reason, detail}] of the models' cadence and freshness refusals in their SUMMARY.json, per stream."""
+    out = []
+    for sid, st in sorted(((summary or {}).get('streams') or {}).items()):
+        if not isinstance(st, dict):
+            continue
+        seen = set()
+        for g in st.get('view_gates') or []:
+            if isinstance(g, dict) and g.get('reason') in MODEL_CADENCE_REFUSALS and g['reason'] not in seen:
+                out.append({'stream': sid, 'reason': g['reason'], 'detail': g.get('detail')})
+                seen.add(g['reason'])
+        for r in st.get('view_records') or []:
+            if isinstance(r, dict) and r.get('reason') in MODEL_CADENCE_REFUSALS and r['reason'] not in seen:
+                out.append({'stream': sid, 'reason': r['reason'], 'detail': 'the stream cannot score this view from window %s on'
+                            % r.get('window')})
+                seen.add(r['reason'])
+        c = st.get('cadence') if isinstance(st.get('cadence'), dict) else {}
+        if c.get('cadence_ok') is False and 'FEATURE_CADENCE_MISMATCH' not in seen:
+            out.append({'stream': sid, 'reason': 'SOURCE_INTERVAL_ABOVE_REQUIRED', 'detail': 'source interval %s s above the required %s s'
+                        % (c.get('source_interval_s'), c.get('required_interval_s'))})
+    return out
+
+
+def cadence(view_5s, summary=None, not_run=None):
+    """The models' own verdict on the sample cadence of the view they read in this window, never silent:
+    - the 15 s fallback (no verified BRAIN_5S view) is CADENCE_MISMATCH with why the 5 s view is not used;
+    - on the 5 s view: CADENCE_MISMATCH or STALE_SOURCE with the models' reasons when they refuse it, OK when they do not,
+      NOT_ASSESSED when the models did not run (summary None; not_run says why)."""
     req = model_inventory.REQUIRED_INTERVAL_S
-    if view_5s.get('status') == 'USED':
-        return {'status': 'OK', 'required_interval_s': req, 'view_used': '5s'}
-    return {'status': 'CADENCE_MISMATCH', 'required_interval_s': req, 'view_used': '15s',
-            'reason': 'BRAIN_5S %s: %s' % (view_5s.get('status'), view_5s.get('reason') or 'the lane wrote no 5 s view')}
+    if view_5s.get('status') != 'USED':
+        return {'status': 'CADENCE_MISMATCH', 'required_interval_s': req, 'view_used': '15s',
+                'reason': 'BRAIN_5S %s: %s' % (view_5s.get('status'), view_5s.get('reason') or 'the lane wrote no 5 s view')}
+    out = {'required_interval_s': req, 'view_used': '5s'}
+    if summary is None:
+        return dict(out, status='NOT_ASSESSED', reason='the models did not run: %s' % (not_run or 'no models summary'))
+    if summary.get('refused'):
+        return dict(out, status='NOT_ASSESSED', reason='the models refused the view: %s' % summary['refused'])
+    refused = _model_refusals(summary)
+    if not refused:
+        return dict(out, status='OK')
+    kinds = [MODEL_CADENCE_REFUSALS[x['reason']] for x in refused]
+    return dict(out, status='CADENCE_MISMATCH' if 'CADENCE_MISMATCH' in kinds else 'STALE_SOURCE', models=refused,
+                reason='; '.join('models %s %s: %s' % (x['stream'], x['reason'], x['detail']) for x in refused))
 
 
 def run(argv, log):
@@ -234,7 +274,7 @@ def observe_one(live, line, out, ep, gov, models=True, max_lag_s=DEFAULT_MAX_LAG
     if v5path:
         view = v5path
     rec['view_used'] = '5s' if v5path else '15s'
-    scores = None
+    scores, summary, not_run = None, None, None
     if models:
         rc, wall = run([PY, '-I', '-B', 'apps/odys-models/score.py', '--brainview', view, '--sha256', used_sha,
                         '--data-state', 'LIVE', '--episode-ref', ep, '--out', os.path.join(d, 'models')],
@@ -243,7 +283,7 @@ def observe_one(live, line, out, ep, gov, models=True, max_lag_s=DEFAULT_MAX_LAG
         sm = os.path.join(d, 'models', 'SUMMARY.json')
         if rc == 0 and os.path.isfile(sm):
             with open(sm) as f:
-                s = json.load(f)
+                s = summary = json.load(f)
             rec['models']['streams'] = {k: v.get('counts', v) if isinstance(v, dict) else v
                                         for k, v in (s.get('streams') or {}).items()}
             scores = os.path.join(d, 'models', 'scores')
@@ -251,15 +291,17 @@ def observe_one(live, line, out, ep, gov, models=True, max_lag_s=DEFAULT_MAX_LAG
             if mw['abstain_all'] and s.get('refused'):
                 mw['abstain_all']['detail'] = 'score.py refused the view: %s' % s['refused']
         elif rc == 3:
-            mw = model_windows.abstain_all(model_windows.MODELS_UNAVAILABLE,
-                                           'the model artifacts are not installed (odys setup --models <path>)')
+            not_run = 'the model artifacts are not installed (odys setup --models <path>)'
+            mw = model_windows.abstain_all(model_windows.MODELS_UNAVAILABLE, not_run)
         else:
-            mw = model_windows.abstain_all(model_windows.MODELS_FAILED, 'score.py exited %s without a summary (models.log)' % rc)
+            not_run = 'score.py exited %s without a summary (models.log)' % rc
+            mw = model_windows.abstain_all(model_windows.MODELS_FAILED, not_run)
     else:
         rec['models'] = {'rc': None, 'wall_s': 0.0}
-        mw = model_windows.abstain_all(model_windows.MODELS_OFF, 'the observer runs with --no-models')
+        not_run = 'the observer runs with --no-models'
+        mw = model_windows.abstain_all(model_windows.MODELS_OFF, not_run)
     rec['models'].update(mode='SHADOW', windows=mw['windows'], abstain_all=mw['abstain_all'], counts=mw['counts'],
-                         abstain_reasons=mw['abstain_reasons'], cadence=cadence(rec['view_5s']))
+                         abstain_reasons=mw['abstain_reasons'], cadence=cadence(rec['view_5s'], summary, not_run))
     try:
         model_windows.write_prometheus(os.path.join(out, METRICS_FILE), mw)
     except OSError as e:   # the metrics file is a convenience: the observation is the record

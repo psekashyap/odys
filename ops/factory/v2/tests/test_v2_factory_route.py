@@ -45,7 +45,8 @@ class FactoryRoute(p3.P3Fixture):
 
     def setUp(self):
         super().setUp()
-        self.spec = core.mk_spec(self.e, core.small_profile(), mode=False, steps=[STEP])
+        self.profile = core.small_profile()
+        self.spec = core.mk_spec(self.e, self.profile, mode=False, steps=[STEP])
         self.targets = os.path.join(self.root, 'targets.json')
         self.write_targets(self.targets, {ACT: dict(FAULT)})
         self.kubectl = os.path.join(self.root, 'kubectl')
@@ -67,7 +68,7 @@ class FactoryRoute(p3.P3Fixture):
         a = dict(store_root=self.store, environment=self.e, spec=self.spec, release=self.release, policy=self.policy,
                  targets_path=self.targets, episode_id=EP, episode_seed=SEED,
                  world_bundle_sha256=WORLD, prometheus_url='http://127.0.0.1:9', run_dir=os.path.join(self.runs, name),
-                 kubectl=self.kubectl, min_running_containers=12, bad_deploy_allow=dict(BAD_ALLOW))
+                 kubectl=self.kubectl, min_running_containers=12, bad_deploy_allow=dict(BAD_ALLOW), profile_doc=self.profile)
         a.update(kw)
         return fe.prepare(**a)
 
@@ -92,7 +93,8 @@ class A_FactoryWithoutReceipts(FactoryRoute):
     def test_factory_plan_has_no_receipt_and_runs_factory_run(self):
         inputs, plan = self.factory_plan()
         self.assertEqual(plan['status'], 'PREPARED', plan.get('reasons'))
-        self.assertEqual(inputs['admission'], {'gate': 'FACTORY_EPISODE', 'qualification': 'NOT_CLAIMED', 'receipts': 'NOT_USED'})
+        self.assertEqual(inputs['admission'], {'gate': 'FACTORY_EPISODE', 'qualification': 'NOT_CLAIMED', 'receipts': 'NOT_USED',
+                                               'brain_plane_5s': 'on'}, 'a 5 s profile seals the BRAIN_5S plane by default')
         rd = plan['run_dir']
         exp = plan['guard_first']['original_experiment_argv']
         self.assertEqual(exp, [os.path.join(rd, 'bin/arena-gate'), 'factory-run', 'E2', EP, str(SEED), ACT])
