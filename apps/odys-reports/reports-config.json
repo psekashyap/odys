@@ -3,7 +3,7 @@
  "about": "Incident report narrator. provider: none | anthropic | openai. The deterministic template report is always written; the LLM rewrites it only when the provider's key is set (ANTHROPIC_API_KEY / OPENAI_API_KEY, or ~/.odys/llm.env with mode 0600). An OpenAI model has no default: name it in models.openai. Override this file with ODYS_REPORTS_CONFIG=<file> or ~/.odys/reports.json (the fields given replace these).",
  "provider": "anthropic",
  "models": {"anthropic": "claude-sonnet-5-5", "openai": null},
- "timeout_s": 60,
+ "timeout_s": 300,
  "total_timeout_s": 600,
  "max_tokens": 8000,
  "anthropic_effort": "low",

@@ -29,6 +29,8 @@ OPENAI_URL = 'https://api.openai.com/v1/chat/completions'
 FIELDS = ('schema', 'about', 'provider', 'models', 'timeout_s', 'total_timeout_s', 'max_tokens', 'anthropic_effort', 'prices_note',
           'prices_usd_per_mtok')
 MAX_RESPONSE = 4 << 20
+CHUNK = 64 << 10
+CEILINGS = {'timeout_s': 900, 'total_timeout_s': 3600, 'max_tokens': 64000}   # a larger value is a configuration problem
 PROMPT_VERSION = 'odys-incident-report-1'
 
 SYSTEM = """You rewrite one ODYS incident record into a root-cause-analysis report for a person.
@@ -81,6 +83,10 @@ def load_config(env=None, home=None):
     for k in ('timeout_s', 'total_timeout_s', 'max_tokens'):
         if isinstance(c.get(k), bool) or not isinstance(c.get(k), int) or c[k] <= 0:
             problems.append('%s must be a positive integer' % k)
+        elif c[k] > CEILINGS[k]:
+            problems.append('%s must be at most %d' % (k, CEILINGS[k]))
+    if not problems and c['timeout_s'] > c['total_timeout_s']:
+        problems.append('timeout_s must not exceed total_timeout_s')
     c['model'] = (c.get('models') or {}).get(c.get('provider')) if c.get('provider') in KEY_ENV else None
     if c.get('provider') in KEY_ENV and not (isinstance(c['model'], str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}', c['model'])):
         problems.append('provider %s needs a model in models.%s (an OpenAI model has no default)' % (c.get('provider'), c.get('provider')))
@@ -165,17 +171,45 @@ def request_body(provider, model, prompt, cfg):
             'messages': [{'role': 'system', 'content': prompt['system']}, {'role': 'user', 'content': prompt['user']}]}
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Every redirect is refused: a 30x is never followed, so the key in the request headers is never re-sent to another
+    scheme, host or path. The error names neither the location nor the key."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ProviderError('the endpoint answered HTTP %s, a redirect: redirects are refused' % code)
+
+
+def opener(*extra):
+    """The urllib opener of https_post: the system CA bundle, the environment's proxy and NoRedirect (extra: handlers a test
+    adds in front of the real HTTPS handler)."""
+    return urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context()), NoRedirect(), *extra)
+
+
+def _read(r, deadline, timeout):
+    """At most MAX_RESPONSE + 1 bytes of r, read in chunks, refused once the wall clock passes the deadline: a slow drip
+    cannot hold the request past timeout (each socket read is itself bounded by timeout)."""
+    out, read = bytearray(), getattr(r, 'read1', None) or r.read    # read1: one socket read, whatever has arrived
+    while len(out) <= MAX_RESPONSE:
+        if time.monotonic() > deadline:
+            raise ProviderError('the answer took longer than %ss' % timeout)
+        chunk = read(min(CHUNK, MAX_RESPONSE + 1 - len(out)))
+        if not chunk:
+            break
+        out += chunk
+    return bytes(out)
+
+
 def https_post(url, headers, body, timeout):
-    """(status, response bytes) of one HTTPS POST: the system CA bundle, the environment's proxy, no redirect to http."""
+    """(status, response bytes) of one HTTPS POST: the system CA bundle, the environment's proxy, every redirect refused,
+    the whole answer within `timeout` seconds of wall clock."""
     if not url.startswith('https://'):
         raise ProviderError('only https endpoints are used')
-    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context()))
     req = urllib.request.Request(url, data=body, headers=headers, method='POST')
+    deadline = time.monotonic() + timeout
     try:
-        with opener.open(req, timeout=timeout) as r:
-            return r.status, r.read(MAX_RESPONSE + 1)
+        with opener().open(req, timeout=timeout) as r:
+            return r.status, _read(r, deadline, timeout)
     except urllib.error.HTTPError as e:
-        return e.code, e.read(MAX_RESPONSE + 1)
+        return e.code, _read(e, deadline, timeout)
     except (urllib.error.URLError, OSError, ssl.SSLError) as e:
         raise ProviderError('the request failed: %s' % type(getattr(e, 'reason', e)).__name__) from None
 

@@ -3,6 +3,8 @@ goes through a fake transport; no socket is ever opened (stdlib only).
 
     python3 -I -B apps/odys-reports/tests/test_providers.py
 """
+import email.message
+import io
 import json
 import os
 import shutil
@@ -10,6 +12,8 @@ import socket
 import sys
 import tempfile
 import unittest
+import urllib.request
+import urllib.response
 from unittest import mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
@@ -54,6 +58,20 @@ class Config(unittest.TestCase):
         with open(os.path.join(self.d, '.odys', 'reports.json'), 'w') as f:
             json.dump({'provider': 'none'}, f)
         self.assertEqual(pv.load_config(env={}, home=self.d)['provider'], 'none')
+
+    def test_the_request_timeout_fits_a_whole_non_streaming_answer(self):
+        c = pv.load_config(env={}, home=self.d)
+        self.assertGreaterEqual(c['timeout_s'], c['max_tokens'] / 30)    # 30 output tokens a second, the slow case
+        self.assertLessEqual(c['timeout_s'], c['total_timeout_s'])
+
+    def test_timeouts_and_tokens_have_ceilings(self):
+        for over in ({'timeout_s': 901}, {'total_timeout_s': 3601}, {'max_tokens': 64001},
+                     {'timeout_s': 700, 'total_timeout_s': 600}):
+            path = os.path.join(self.d, 'cfg.json')
+            with open(path, 'w') as f:
+                json.dump(over, f)
+            c = pv.load_config(env={'ODYS_REPORTS_CONFIG': path}, home=self.d)
+            self.assertTrue(c['problems'], over)
 
     def test_an_unknown_provider_or_setting_is_a_problem(self):
         p = os.path.join(self.d, 'reports.json')
@@ -167,6 +185,85 @@ class Requests(unittest.TestCase):
     def test_only_https_endpoints(self):
         with self.assertRaises(pv.ProviderError):
             pv.https_post('http://api.anthropic.com/v1/messages', {}, b'{}', 1)
+
+
+class Fake30x(urllib.request.BaseHandler):
+    """Answers every http(s) request in-process (before the real HTTPS handler, so no socket) with `code` and a Location."""
+    handler_order = 100
+
+    def __init__(self, code, location):
+        self.code, self.location, self.seen = code, location, []
+
+    def https_open(self, req):
+        self.seen.append({'url': req.full_url, 'headers': {k.lower(): v for k, v in req.header_items()}})
+        h = email.message.Message()
+        h['Location'] = self.location
+        h['Content-Type'] = 'application/json'
+        r = urllib.response.addinfourl(io.BytesIO(b'{}'), h, req.full_url, self.code)
+        r.msg = 'Redirect'
+        return r
+
+    http_open = https_open
+
+
+class SlowBody(urllib.request.BaseHandler):
+    """A 200 whose body drips one byte per read while a fake clock advances `step` seconds per read."""
+    handler_order = 100
+
+    def __init__(self, clock, step):
+        self.clock, self.step = clock, step
+
+    def https_open(self, req):
+        clock, step = self.clock, self.step
+
+        class Drip(io.RawIOBase):
+            def readable(self):
+                return True
+
+            def readinto(self, b):
+                clock[0] += step
+                b[0:1] = b' '
+                return 1
+        h = email.message.Message()
+        r = urllib.response.addinfourl(io.BufferedReader(Drip(), 1), h, req.full_url, 200)
+        r.msg = 'OK'
+        return r
+
+
+class Https(unittest.TestCase):
+    """https_post itself, driven through fake urllib handlers: no socket is opened (attempts are recorded and must be none)."""
+    def setUp(self):
+        self.sockets = []
+        p = mock.patch.object(socket.socket, 'connect', lambda s, *a, **k: self.sockets.append(a) or no_socket())
+        p.start()
+        self.addCleanup(p.stop)
+
+    def tearDown(self):
+        self.assertEqual(self.sockets, [])
+
+    def _with(self, handler):
+        real = pv.opener
+        return mock.patch.object(pv, 'opener', lambda: real(handler))
+
+    def test_every_redirect_is_refused_and_the_key_is_never_resent(self):
+        for code in (301, 302, 303, 307, 308):
+            for loc in ('http://api.anthropic.com/v1/messages', 'https://elsewhere.example/v1/messages',
+                        'https://api.anthropic.com/v1/other'):
+                h = Fake30x(code, loc)
+                with self._with(h), self.assertRaises(pv.ProviderError) as e:
+                    pv.https_post(pv.ANTHROPIC_URL, {'x-api-key': KEY}, b'{}', 5)
+                self.assertEqual([x['url'] for x in h.seen], [pv.ANTHROPIC_URL], (code, loc))
+                self.assertIn('redirect', str(e.exception))
+                self.assertNotIn(KEY, str(e.exception))
+                self.assertNotIn(loc, str(e.exception))
+
+    def test_a_body_slower_than_the_timeout_is_cut(self):
+        clock = [0.0]
+        with self._with(SlowBody(clock, 10.0)), mock.patch.object(pv.time, 'monotonic', lambda: clock[0]), \
+                self.assertRaises(pv.ProviderError) as e:
+            pv.https_post(pv.ANTHROPIC_URL, {'x-api-key': KEY}, b'{}', 25)
+        self.assertIn('longer than', str(e.exception))
+        self.assertLess(clock[0], 100)
 
 
 class Cost(unittest.TestCase):
