@@ -21,8 +21,8 @@
  },
  "schema": "odys.decision.sequence.v1",
  "seal": {
-  "content_sha256": "125023383c1402584cffe20d0788c7455ce933f4e6c40efd3d73dfc7925f608d",
+  "content_sha256": "0249cb45363f43d4ae13c80590fc56e7df6369617e1024b91774cc9db2571571",
   "method": "sha256-canonical-json-without-seal"
  },
- "sequence_id": "seq-test-rev2-0001"
+ "sequence_id": "sequence-test-0001"
 }

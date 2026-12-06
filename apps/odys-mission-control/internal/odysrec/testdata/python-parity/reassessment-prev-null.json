@@ -14,7 +14,7 @@
     "pods": 1,
     "services": 1
    },
-   "idempotency_key": "ab05266fb6f3129318c8da551d7938278848b674c6359b4f1d93615494ab61db",
+   "idempotency_key": "bfa67c4af60c80e1637ab437e6fff99cfb970ea71e3d2e6dbf0a76d614d295a0",
    "kind": "rollback",
    "params": {},
    "rejection_reason": null,
@@ -31,7 +31,7 @@
     "pods": 1,
     "services": 1
    },
-   "idempotency_key": "591cc8383ae28486d49bb14135434c853184c31ec0dab75d1b500d126bc10fc9",
+   "idempotency_key": "1caf77fa731bc63694745c9fc46afc5ae33c5f224dea0206fc0eae68694aa414",
    "kind": "restart",
    "params": {},
    "rejection_reason": "a restart keeps the faulty revision",
@@ -47,7 +47,7 @@
  "data_cutoff": "2026-01-01T00:05:51Z",
  "data_state": "SYNTHETIC",
  "decided_at": "2026-01-01T00:05:56Z",
- "decision_id": "dec-test-rev2-d1",
+ "decision_id": "dec-test-1",
  "evidence": [
   {
    "evidence_id": "ev-1",
@@ -268,7 +268,7 @@
  ],
  "incident": {
   "episode_ref": "ep-5e0000045e5e5e5e5e5e",
-  "incident_id": "inc-test-rev2-0001",
+  "incident_id": "inc-test-0001",
   "opened_at": "2026-01-01T00:05:21Z",
   "trigger_evidence_ids": [
    "ev-1"
@@ -281,59 +281,59 @@
    {
     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:51Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "7531d5c46b1b93318ce8530bb6ac0624809734f7f22f2a277a2c1e9b09945d4f"
+    "score_sha256": "4a5a77b83267d55c4fdd55ca1b616ba57d8efb3d9d2a09aa990d6b8362aca2ef"
    },
    {
     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:51Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "4d64d466da3fb4ba74cedb149c96d04db87299bb2f81a82f2c9537f1687b1ff2"
+    "score_sha256": "62df45fce2735ed7d471364a5767db6c2bf76094d036a73003891c0d30a03768"
    },
    {
     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:51Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "97f6cb87a92af6ce4b7703efbba5d73d3e17cdeeaef34520941d27f169ca6420"
+    "score_sha256": "b98fc4dcc842be600e0d076f9b30be53c47df0ce5f9b3ae43bda3fa93a6ca891"
    },
    {
     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:51Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "c5a2096ec087083443862d86feb7eb3109add9604b28ca49ffbe69c87e0697d3"
+    "score_sha256": "cbd943625639fd9ffe2fc9ad2833a31ca029d356c5d31757b6735fc917aa403b"
    },
    {
     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:51Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "c3318a33c5e98ed9dbc9d57e41544daefd1089a431dfcf13e760b69ef6d22cac"
+    "score_sha256": "fd905c35efc00beec917979e0d484f271530ce8dbb0cbf8ead6ccdf4899acf2e"
    },
    {
     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:51Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "f29f6a6c6721c817fbe7e1f33b76d73284fc889ba234dc02eed4828cb57f4c5a"
+    "score_sha256": "3f0adb9ab9e61a47457b3db4188b44e27bc5889c1819eb3e3b80a2f6e8b0fdc9"
    },
    {
     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:51Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "c13e2152b44e57913188e0ed8508a6806ee13977417168f8e3931bc8d0fd5a5b"
+    "score_sha256": "9a4975b5c5bd68d4b042686b09a4a4f1457f542e885d94fe39caabf900e060a2"
    },
    {
     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:51Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "0cd1fa6204d2d2d66af13d4bcae54e485944beca83692730e7e37e514e74f7e2"
+    "score_sha256": "9ed505f75d2c60da9cacaecc82df3532397de5ce16d79de08b033e4a30dc6389"
    },
    {
     "detail": "score record has no binding (revision 2)",
     "reason": "UNBOUND",
-    "score_sha256": "994b3f2c497fc598654fd0f301330ffedab6e138350906207964a6e949dbfc34"
+    "score_sha256": "3b1d308725f43d8bef527eae1c0a6ccb9159f3f2852794cf0f3560bb75b933c8"
    },
    {
     "detail": "bound to view bbbbbbbbbbbb, decision view ee524a57ae4e",
     "reason": "VIEW_MISMATCH",
-    "score_sha256": "5c7f8b4ffbf5e9d48432a2a1bdef98a240bc422ac00603130005a872784f396d"
+    "score_sha256": "1629d2d72ff4c8c10968cf66829f729bd16ccf0894de7772d5e2251e9c9e2042"
    }
   ],
   "score_sha256s": [
-   "c67326bccc49af1c0be10d25a95b7f03c6f274a83b1b0955465c811be3b97490",
-   "d8cf795dbaaf1242c4e486f16db81d97f43140ec9f168e0a841ed96fd8464f88",
-   "1449c69455d8d94dbd3dd726da7e81e64bc2a8eb4f1570af675117a30c93b12e",
-   "ae902fefcd763279d938330126e70bee7158df026ff88abd6c7aa1c82a4ff4ae"
+   "0ef4b6c22a2790a8ac12c24c0086d3352eb7081ee7c8b90fa7ca1c049b5c7d5b",
+   "86c899cbc3f3de21366670b0fa37eddaec92b6ea1676ea47b1cf693f07ef727b",
+   "3e1d90a01a77c17e54540183ee67652ab31211115796723cc45496647d03f2f0",
+   "a655d5be5f90b2f894a2278196a47e45059d5d2d64022f82f22c1f745d242ddc"
   ],
   "truth_accessed": false
  },
@@ -341,8 +341,8 @@
   "queries": 3,
   "rounds": 3,
   "termination": "CONFIDENT",
-  "trace_id": "tr-test-rev2-d1",
-  "trace_sha256": "21b82d76242acbc794168317320dbe962cd3e9e173454727aef4d15e5955a99e"
+  "trace_id": "tr-test-1",
+  "trace_sha256": "4f228a0852f1595b18898c02468971d76465432c60dd92bf65a1a5d9a4b020ac"
  },
  "mode": "SHADOW",
  "outcome": {
@@ -360,12 +360,12 @@
  },
  "schema": "odys.decision.v2",
  "seal": {
-  "content_sha256": "140b10013a8275ac5f25c78f9fead06734cc3b5c67b4d583f96b4b138d9dae43",
+  "content_sha256": "f4991c689a81da04e2cd8cff7168df00c0f042139c154317b77e259763d4bc2a",
   "method": "sha256-canonical-json-without-seal"
  },
  "sequence": {
   "changes": {
-   "action_after": "ab05266fb6f3129318c8da551d7938278848b674c6359b4f1d93615494ab61db",
+   "action_after": "bfa67c4af60c80e1637ab437e6fff99cfb970ea71e3d2e6dbf0a76d614d295a0",
    "action_before": null,
    "diagnosis_changed": true,
    "leading_after": "h-deploy",

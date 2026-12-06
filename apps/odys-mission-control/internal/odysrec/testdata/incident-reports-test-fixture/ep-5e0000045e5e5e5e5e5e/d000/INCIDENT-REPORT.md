@@ -1,6 +1,6 @@
 ## Summary
 
-At 2026-01-01T00:05:21Z ODYS opened incident inc-test-rev2-0001 in episode ep-5e0000045e5e5e5e5e5e [ev:ev-1]. Its first decision, decision 0 after a DETECTION trigger, ended INSUFFICIENT_EVIDENCE [ev:decision:record]. The leading hypothesis is that svc-001 returns server errors on its own endpoints, with confidence 0.45, evidence grade WEAK [ev:ev-1]. No action was selected [ev:decision:record].
+At 2026-01-01T00:05:21Z ODYS opened incident inc-test-0001 in episode ep-5e0000045e5e5e5e5e5e [ev:ev-1]. Its first decision, decision 0 after a DETECTION trigger, ended INSUFFICIENT_EVIDENCE [ev:decision:record]. The leading hypothesis is that svc-001 returns server errors on its own endpoints, with confidence 0.45, evidence grade WEAK [ev:ev-1]. No action was selected [ev:decision:record].
 
 ## Impact
 

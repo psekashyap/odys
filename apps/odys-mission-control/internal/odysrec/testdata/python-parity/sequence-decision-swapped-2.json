@@ -14,7 +14,7 @@
     "pods": 1,
     "services": 1
    },
-   "idempotency_key": "ab05266fb6f3129318c8da551d7938278848b674c6359b4f1d93615494ab61db",
+   "idempotency_key": "bfa67c4af60c80e1637ab437e6fff99cfb970ea71e3d2e6dbf0a76d614d295a0",
    "kind": "rollback",
    "params": {},
    "rejection_reason": null,
@@ -31,7 +31,7 @@
     "pods": 1,
     "services": 1
    },
-   "idempotency_key": "591cc8383ae28486d49bb14135434c853184c31ec0dab75d1b500d126bc10fc9",
+   "idempotency_key": "1caf77fa731bc63694745c9fc46afc5ae33c5f224dea0206fc0eae68694aa414",
    "kind": "restart",
    "params": {},
    "rejection_reason": "a restart keeps the faulty revision",
@@ -47,7 +47,7 @@
  "data_cutoff": "2026-01-01T00:06:21Z",
  "data_state": "SYNTHETIC",
  "decided_at": "2026-01-01T00:06:26Z",
- "decision_id": "dec-test-rev2-d2",
+ "decision_id": "dec-test-2",
  "evidence": [
   {
    "evidence_id": "ev-1",
@@ -81,7 +81,7 @@
    "evidence_id": "ev-5",
    "json_pointer": "/score",
    "kind": "MODEL_SCORE",
-   "source_sha256": "c5a2096ec087083443862d86feb7eb3109add9604b28ca49ffbe69c87e0697d3",
+   "source_sha256": "cbd943625639fd9ffe2fc9ad2833a31ca029d356c5d31757b6735fc917aa403b",
    "summary": "SYNTHETIC M5-D01 score for svc-001 at the latest admitted window"
   }
  ],
@@ -276,7 +276,7 @@
  ],
  "incident": {
   "episode_ref": "ep-5e0000045e5e5e5e5e5e",
-  "incident_id": "inc-test-rev2-0001",
+  "incident_id": "inc-test-0001",
   "opened_at": "2026-01-01T00:05:21Z",
   "trigger_evidence_ids": [
    "ev-1"
@@ -289,19 +289,19 @@
    {
     "detail": "score record has no binding (revision 2)",
     "reason": "UNBOUND",
-    "score_sha256": "994b3f2c497fc598654fd0f301330ffedab6e138350906207964a6e949dbfc34"
+    "score_sha256": "3b1d308725f43d8bef527eae1c0a6ccb9159f3f2852794cf0f3560bb75b933c8"
    },
    {
     "detail": "bound to view bbbbbbbbbbbb, decision view ee524a57ae4e",
     "reason": "VIEW_MISMATCH",
-    "score_sha256": "5c7f8b4ffbf5e9d48432a2a1bdef98a240bc422ac00603130005a872784f396d"
+    "score_sha256": "1629d2d72ff4c8c10968cf66829f729bd16ccf0894de7772d5e2251e9c9e2042"
    }
   ],
   "score_sha256s": [
-   "97f6cb87a92af6ce4b7703efbba5d73d3e17cdeeaef34520941d27f169ca6420",
-   "c13e2152b44e57913188e0ed8508a6806ee13977417168f8e3931bc8d0fd5a5b",
-   "c5a2096ec087083443862d86feb7eb3109add9604b28ca49ffbe69c87e0697d3",
-   "0cd1fa6204d2d2d66af13d4bcae54e485944beca83692730e7e37e514e74f7e2"
+   "b98fc4dcc842be600e0d076f9b30be53c47df0ce5f9b3ae43bda3fa93a6ca891",
+   "9a4975b5c5bd68d4b042686b09a4a4f1457f542e885d94fe39caabf900e060a2",
+   "cbd943625639fd9ffe2fc9ad2833a31ca029d356c5d31757b6735fc917aa403b",
+   "9ed505f75d2c60da9cacaecc82df3532397de5ce16d79de08b033e4a30dc6389"
   ],
   "truth_accessed": false
  },
@@ -309,8 +309,8 @@
   "queries": 3,
   "rounds": 3,
   "termination": "CONFIDENT",
-  "trace_id": "tr-test-rev2-d2",
-  "trace_sha256": "b7422beef4db080711a39038c39f6b02cddae32c07cb85340bf6df8649ace9d2"
+  "trace_id": "tr-test-2",
+  "trace_sha256": "83dcab4d35968308f242cdc69dfd9d2c37c9fbd49db725c4f3e4feca26bdbf43"
  },
  "mode": "SHADOW",
  "outcome": {
@@ -328,13 +328,13 @@
  },
  "schema": "odys.decision.v2",
  "seal": {
-  "content_sha256": "62aaa46e0dc9e7ed845358d5fbe0c87df58a0955df62b8ee187012f9dd6f5e20",
+  "content_sha256": "b3fcc3ec2a5a936eb863bb4ebe214d8c5e59d67322635117a32381e4ddfd481b",
   "method": "sha256-canonical-json-without-seal"
  },
  "sequence": {
   "changes": {
-   "action_after": "ab05266fb6f3129318c8da551d7938278848b674c6359b4f1d93615494ab61db",
-   "action_before": "ab05266fb6f3129318c8da551d7938278848b674c6359b4f1d93615494ab61db",
+   "action_after": "bfa67c4af60c80e1637ab437e6fff99cfb970ea71e3d2e6dbf0a76d614d295a0",
+   "action_before": "bfa67c4af60c80e1637ab437e6fff99cfb970ea71e3d2e6dbf0a76d614d295a0",
    "diagnosis_changed": false,
    "leading_after": "h-deploy",
    "leading_before": "h-deploy",
@@ -345,7 +345,7 @@
   "final": true,
   "final_reason": "REASSESSMENT_BUDGET_EXHAUSTED",
   "index": 2,
-  "previous_decision_sha256": "a5bebb55aae7cb456c9f13396e5ef7f09fb84cae04dcb1c32ac15be5c280477f",
+  "previous_decision_sha256": "1719ad93526d261f42775fe1f60e0a2e93e54de42d4626ec120bdab1bd261011",
   "trigger": "SCHEDULED_REASSESSMENT"
  }
 }

@@ -9,41 +9,41 @@
  "decisions": [
   {
    "data_cutoff": "2026-01-01T00:05:21Z",
-   "decision_id": "dec-test-rev2-d0",
-   "decision_sha256": "8cf5eed7a81cad6700139ea07519ffbdd253d73719bd07c9040b8ae9c614b82a",
+   "decision_id": "dec-test-0",
+   "decision_sha256": "308b42a48288848668a6564bdea909076600737c66efb308a398c6d29c082969",
    "index": 0,
    "leading_hypothesis_id": "h-errors",
    "outcome": "INSUFFICIENT_EVIDENCE",
    "selected_action_key": null,
-   "trace_sha256": "37a8b94072f61a11ac79290783c627c17028b5898f93857009e788054351c8be",
+   "trace_sha256": "c4f3d8e723d97d7dd696a865ca24cf4041fd2f3c5b78ae686d84ad00280d11de",
    "trigger": "DETECTION"
   },
   {
    "data_cutoff": "2026-01-01T00:05:51Z",
-   "decision_id": "dec-test-rev2-d1",
-   "decision_sha256": "a5bebb55aae7cb456c9f13396e5ef7f09fb84cae04dcb1c32ac15be5c280477f",
+   "decision_id": "dec-test-1",
+   "decision_sha256": "1719ad93526d261f42775fe1f60e0a2e93e54de42d4626ec120bdab1bd261011",
    "index": 1,
    "leading_hypothesis_id": "h-deploy",
    "outcome": "RECOMMEND",
-   "selected_action_key": "ab05266fb6f3129318c8da551d7938278848b674c6359b4f1d93615494ab61db",
-   "trace_sha256": "21b82d76242acbc794168317320dbe962cd3e9e173454727aef4d15e5955a99e",
+   "selected_action_key": "bfa67c4af60c80e1637ab437e6fff99cfb970ea71e3d2e6dbf0a76d614d295a0",
+   "trace_sha256": "4f228a0852f1595b18898c02468971d76465432c60dd92bf65a1a5d9a4b020ac",
    "trigger": "SCHEDULED_REASSESSMENT"
   },
   {
    "data_cutoff": "2026-01-01T00:06:21Z",
-   "decision_id": "dec-test-rev2-d2",
-   "decision_sha256": "62aaa46e0dc9e7ed845358d5fbe0c87df58a0955df62b8ee187012f9dd6f5e20",
+   "decision_id": "dec-test-2",
+   "decision_sha256": "b3fcc3ec2a5a936eb863bb4ebe214d8c5e59d67322635117a32381e4ddfd481b",
    "index": 2,
    "leading_hypothesis_id": "h-deploy",
    "outcome": "RECOMMEND",
-   "selected_action_key": "ab05266fb6f3129318c8da551d7938278848b674c6359b4f1d93615494ab61db",
-   "trace_sha256": "b7422beef4db080711a39038c39f6b02cddae32c07cb85340bf6df8649ace9d2",
+   "selected_action_key": "bfa67c4af60c80e1637ab437e6fff99cfb970ea71e3d2e6dbf0a76d614d295a0",
+   "trace_sha256": "83dcab4d35968308f242cdc69dfd9d2c37c9fbd49db725c4f3e4feca26bdbf43",
    "trigger": "SCHEDULED_REASSESSMENT"
   }
  ],
  "episode_ref": "ep-5e0000045e5e5e5e5e5e",
  "final_reason": "REASSESSMENT_BUDGET_EXHAUSTED",
- "incident_id": "inc-test-rev2-0001",
+ "incident_id": "inc-test-0001",
  "mode": "SHADOW",
  "schedule": {
   "detection": "EVERY_OBSERVED_SAMPLE_INSTANT",
@@ -55,8 +55,8 @@
  },
  "schema": "odys.decision.sequence.v1",
  "seal": {
-  "content_sha256": "f4ec7747a3110728f8afa5ddc7e9bb5c3fa67d1fb09a51ca944079da07e66a2c",
+  "content_sha256": "000686abdbacbfb3394aedcb7c2ab59357e1c9136e95d696100e2145d97bfe12",
   "method": "sha256-canonical-json-without-seal"
  },
- "sequence_id": "seq-test-rev2-0001"
+ "sequence_id": "sequence-test-0001"
 }

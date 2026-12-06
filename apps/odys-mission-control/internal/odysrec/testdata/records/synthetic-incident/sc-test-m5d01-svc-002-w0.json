@@ -34,9 +34,9 @@
  },
  "data_state": "SYNTHETIC",
  "feature_record": {
-  "content_sha256": "4126eabc3bfed1b8dc496d4670f4f9bf26232e040bc235e76a3e4331602d7a9b",
+  "content_sha256": "354fb3f2438507349df8f3e790be31d16c41c9b41bbe2f313034cd3474cb1c1d",
   "contract_id": "M1-RULES-V2-SC-CORE-N2R.features",
-  "feature_record_id": "fr-test-rev2-svc-002-w0"
+  "feature_record_id": "fr-test-svc-002-w0"
  },
  "mode": "SHADOW",
  "not_scoreable": null,
@@ -50,9 +50,9 @@
  },
  "schema": "odys.model.score.v1",
  "score": 0.12,
- "score_id": "sc-test-rev2-m5-d01-svc-002-w0",
+ "score_id": "sc-test-m5d01-svc-002-w0",
  "seal": {
-  "content_sha256": "b2c268208ebf56b19875099078fd2f7fc6e270f3559f3fb79a21fff8c0e6d57d",
+  "content_sha256": "c0b8957fb65d57f1a241fc6c8d72d71a9724c603bf86f2e758cf56f789fec5dc",
   "method": "sha256-canonical-json-without-seal"
  },
  "status": "SCORED",

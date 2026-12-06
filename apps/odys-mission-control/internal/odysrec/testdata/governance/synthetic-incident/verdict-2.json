@@ -11,18 +11,18 @@
  },
  "approval_sha256": null,
  "connector_request": null,
- "content_sha256": "d5120cf1ccfd822a74c021209eb7b3f21c83c37417aedfcd409e2a4b577eb5ae",
+ "content_sha256": "00c1c0d1713057acf60db0a4676814430cd808567e4802a5a7e669f6598e073b",
  "data_state": "SYNTHETIC",
- "decision_id": "dec-test-rev2-d2",
- "decision_sha256": "62aaa46e0dc9e7ed845358d5fbe0c87df58a0955df62b8ee187012f9dd6f5e20",
+ "decision_id": "dec-test-2",
+ "decision_sha256": "b3fcc3ec2a5a936eb863bb4ebe214d8c5e59d67322635117a32381e4ddfd481b",
  "effective_mode": "SHADOW",
  "evaluated_at": "2026-01-01T00:06:26Z",
  "evaluated_at_ts": 1767225987.5,
  "execution": "NEVER: C0 is not implemented; OBSERVE/SHADOW only",
- "incident_id": "inc-test-rev2-0001",
+ "incident_id": "inc-test-0001",
  "ledger": {
   "seq": 3,
-  "sha256": "96a134db38d23d9ca3105deaf85eb2c6d3f3f879c1ff77d5d6c2beea08ae90bb"
+  "sha256": "fdc3c188edb545e3d315fd0301163b1d69e7bee889a7a54e6e6554a2b2141080"
  },
  "mission_control": {
   "odys.policy.evaluation.v1": {
@@ -30,7 +30,7 @@
     "limit": 3,
     "used": 0
    },
-   "decision_id": "dec-test-rev2-d2",
+   "decision_id": "dec-test-2",
    "policy_id": "synthetic-test-governance",
    "rules": [
     {

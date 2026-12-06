@@ -9,7 +9,7 @@
  "decisions": [],
  "episode_ref": "ep-5e0000045e5e5e5e5e5e",
  "final_reason": "REASSESSMENT_BUDGET_EXHAUSTED",
- "incident_id": "inc-test-rev2-0001",
+ "incident_id": "inc-test-0001",
  "mode": "SHADOW",
  "schedule": {
   "detection": "EVERY_OBSERVED_SAMPLE_INSTANT",
@@ -21,8 +21,8 @@
  },
  "schema": "odys.decision.sequence.v1",
  "seal": {
-  "content_sha256": "fe7cd46ee7b7327409e8279c537c50fe52ef8539a37770632609aeba4540e02d",
+  "content_sha256": "a6efb7105578db635dd2251e5b99cbd7ba86e351b7b11d7a1d7cc6ffcac341c7",
   "method": "sha256-canonical-json-without-seal"
  },
- "sequence_id": "seq-test-rev2-0001"
+ "sequence_id": "sequence-test-0001"
 }

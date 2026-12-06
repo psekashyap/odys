@@ -14,7 +14,7 @@
     "pods": 1,
     "services": 1
    },
-   "idempotency_key": "ab05266fb6f3129318c8da551d7938278848b674c6359b4f1d93615494ab61db",
+   "idempotency_key": "bfa67c4af60c80e1637ab437e6fff99cfb970ea71e3d2e6dbf0a76d614d295a0",
    "kind": "rollback",
    "params": {},
    "rejection_reason": null,
@@ -31,7 +31,7 @@
     "pods": 1,
     "services": 1
    },
-   "idempotency_key": "591cc8383ae28486d49bb14135434c853184c31ec0dab75d1b500d126bc10fc9",
+   "idempotency_key": "1caf77fa731bc63694745c9fc46afc5ae33c5f224dea0206fc0eae68694aa414",
    "kind": "restart",
    "params": {},
    "rejection_reason": null,
@@ -47,7 +47,7 @@
  "data_cutoff": "2026-01-01T00:05:21Z",
  "data_state": "SYNTHETIC",
  "decided_at": "2026-01-01T00:05:26Z",
- "decision_id": "dec-test-rev2-d0",
+ "decision_id": "dec-test-0",
  "evidence": [
   {
    "evidence_id": "ev-1",
@@ -258,7 +258,7 @@
  ],
  "incident": {
   "episode_ref": "ep-5e0000045e5e5e5e5e5e",
-  "incident_id": "inc-test-rev2-0001",
+  "incident_id": "inc-test-0001",
   "opened_at": "2026-01-01T00:05:21Z",
   "trigger_evidence_ids": [
    "ev-1"
@@ -271,99 +271,99 @@
    {
     "detail": "score window ends 2026-01-01T00:05:36Z / observed through 2026-01-01T00:05:36Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "48137efdafbf27373334981f88e88d1acb39e8667e1ea8eb7be65c4b62a7aeff"
+    "score_sha256": "01c5ebe3b7080beb34c3eb5c18b4fcfaa59f3a6869e59c9b41ae82a51dbda0f2"
    },
    {
     "detail": "score window ends 2026-01-01T00:05:36Z / observed through 2026-01-01T00:05:36Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "7d78ac39923b430f8664333a89e7bf206f534edf2d9d892d1bc410837fb727f4"
+    "score_sha256": "29eabb05216af5964d12d7cd9d176a0184a87c293eb31908c390b8f0c86259c8"
    },
    {
     "detail": "score window ends 2026-01-01T00:05:51Z / observed through 2026-01-01T00:05:51Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "c67326bccc49af1c0be10d25a95b7f03c6f274a83b1b0955465c811be3b97490"
+    "score_sha256": "0ef4b6c22a2790a8ac12c24c0086d3352eb7081ee7c8b90fa7ca1c049b5c7d5b"
    },
    {
     "detail": "score window ends 2026-01-01T00:05:51Z / observed through 2026-01-01T00:05:51Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "1449c69455d8d94dbd3dd726da7e81e64bc2a8eb4f1570af675117a30c93b12e"
+    "score_sha256": "3e1d90a01a77c17e54540183ee67652ab31211115796723cc45496647d03f2f0"
    },
    {
     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "7531d5c46b1b93318ce8530bb6ac0624809734f7f22f2a277a2c1e9b09945d4f"
+    "score_sha256": "4a5a77b83267d55c4fdd55ca1b616ba57d8efb3d9d2a09aa990d6b8362aca2ef"
    },
    {
     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "4d64d466da3fb4ba74cedb149c96d04db87299bb2f81a82f2c9537f1687b1ff2"
+    "score_sha256": "62df45fce2735ed7d471364a5767db6c2bf76094d036a73003891c0d30a03768"
    },
    {
     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "97f6cb87a92af6ce4b7703efbba5d73d3e17cdeeaef34520941d27f169ca6420"
+    "score_sha256": "b98fc4dcc842be600e0d076f9b30be53c47df0ce5f9b3ae43bda3fa93a6ca891"
    },
    {
     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "c5a2096ec087083443862d86feb7eb3109add9604b28ca49ffbe69c87e0697d3"
+    "score_sha256": "cbd943625639fd9ffe2fc9ad2833a31ca029d356c5d31757b6735fc917aa403b"
    },
    {
     "detail": "score window ends 2026-01-01T00:05:36Z / observed through 2026-01-01T00:05:36Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "2a04f3082c209f4f9f6e67b783eb6b02132d4a1a946ad930d4e864e81ca9c811"
+    "score_sha256": "68258718caf0a8f5e72dccecfbd26b8b94c771d526cd581f979f0e5ec5a716a0"
    },
    {
     "detail": "score window ends 2026-01-01T00:05:36Z / observed through 2026-01-01T00:05:36Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "37c50fc575fdff6ede969bc5dfc0748571086bfba8bdd1d5e2384a6b309d1317"
+    "score_sha256": "6469c2da8f7922afe97d1626ae89c4096956662144cdf40cc4c96c8575820749"
    },
    {
     "detail": "score window ends 2026-01-01T00:05:51Z / observed through 2026-01-01T00:05:51Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "d8cf795dbaaf1242c4e486f16db81d97f43140ec9f168e0a841ed96fd8464f88"
+    "score_sha256": "86c899cbc3f3de21366670b0fa37eddaec92b6ea1676ea47b1cf693f07ef727b"
    },
    {
     "detail": "score window ends 2026-01-01T00:05:51Z / observed through 2026-01-01T00:05:51Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "ae902fefcd763279d938330126e70bee7158df026ff88abd6c7aa1c82a4ff4ae"
+    "score_sha256": "a655d5be5f90b2f894a2278196a47e45059d5d2d64022f82f22c1f745d242ddc"
    },
    {
     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "c3318a33c5e98ed9dbc9d57e41544daefd1089a431dfcf13e760b69ef6d22cac"
+    "score_sha256": "fd905c35efc00beec917979e0d484f271530ce8dbb0cbf8ead6ccdf4899acf2e"
    },
    {
     "detail": "score window ends 2026-01-01T00:06:06Z / observed through 2026-01-01T00:06:06Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "f29f6a6c6721c817fbe7e1f33b76d73284fc889ba234dc02eed4828cb57f4c5a"
+    "score_sha256": "3f0adb9ab9e61a47457b3db4188b44e27bc5889c1819eb3e3b80a2f6e8b0fdc9"
    },
    {
     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "c13e2152b44e57913188e0ed8508a6806ee13977417168f8e3931bc8d0fd5a5b"
+    "score_sha256": "9a4975b5c5bd68d4b042686b09a4a4f1457f542e885d94fe39caabf900e060a2"
    },
    {
     "detail": "score window ends 2026-01-01T00:06:21Z / observed through 2026-01-01T00:06:21Z, after cutoff 2026-01-01T00:05:21Z",
     "reason": "FUTURE_DATA",
-    "score_sha256": "0cd1fa6204d2d2d66af13d4bcae54e485944beca83692730e7e37e514e74f7e2"
+    "score_sha256": "9ed505f75d2c60da9cacaecc82df3532397de5ce16d79de08b033e4a30dc6389"
    },
    {
     "detail": "score record has no binding (revision 2)",
     "reason": "UNBOUND",
-    "score_sha256": "994b3f2c497fc598654fd0f301330ffedab6e138350906207964a6e949dbfc34"
+    "score_sha256": "3b1d308725f43d8bef527eae1c0a6ccb9159f3f2852794cf0f3560bb75b933c8"
    },
    {
     "detail": "bound to view bbbbbbbbbbbb, decision view ee524a57ae4e",
     "reason": "VIEW_MISMATCH",
-    "score_sha256": "5c7f8b4ffbf5e9d48432a2a1bdef98a240bc422ac00603130005a872784f396d"
+    "score_sha256": "1629d2d72ff4c8c10968cf66829f729bd16ccf0894de7772d5e2251e9c9e2042"
    }
   ],
   "score_sha256s": [
-   "554c8f48531c19ab5fba4677f25aef3957f186126844bd102ef6dc33c262ff1d",
-   "0e9d5d21bd3b5f2db3d0089cb0a912c4aa047342f18e884e123b6af185e05658",
-   "a00717f43ba9fc2ed59275d2aca780d0736ccc67be914ea8721ebf966226d4f2",
-   "9ba1f971e17893d5c7b0fd07f21898ee9bd8abe2fc72a087b0d5340885fddf9f"
+   "724029de5b0d0dcf0c94303e8ba371099c50e9757cac9a01df84da09b3c4e640",
+   "a83b7ebd9c426973372f211fda3969c461558ae94448c4d68564e17646432d97",
+   "35dd5db8550bddd689e36f41170617bd428ad8398b11abae9c2a9390e95fc0a4",
+   "01b3fee5da73f1083dae72c4def3bad98ecfb2cba4482b8a2acd811917c91dcc"
   ],
   "truth_accessed": false
  },
@@ -371,8 +371,8 @@
   "queries": 3,
   "rounds": 3,
   "termination": "CONFIDENT",
-  "trace_id": "tr-test-rev2-d0",
-  "trace_sha256": "37a8b94072f61a11ac79290783c627c17028b5898f93857009e788054351c8be"
+  "trace_id": "tr-test-0",
+  "trace_sha256": "c4f3d8e723d97d7dd696a865ca24cf4041fd2f3c5b78ae686d84ad00280d11de"
  },
  "mode": "SHADOW",
  "outcome": {
@@ -390,7 +390,7 @@
  },
  "schema": "odys.decision.v2",
  "seal": {
-  "content_sha256": "8cf5eed7a81cad6700139ea07519ffbdd253d73719bd07c9040b8ae9c614b82a",
+  "content_sha256": "308b42a48288848668a6564bdea909076600737c66efb308a398c6d29c082969",
   "method": "sha256-canonical-json-without-seal"
  },
  "sequence": {

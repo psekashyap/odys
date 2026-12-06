@@ -6,9 +6,9 @@
   "read_only": true
  },
  "data_state": "SYNTHETIC",
- "decision_id": "dec-test-rev2-d0",
+ "decision_id": "dec-test-0",
  "ended_at": "2026-01-01T00:05:25Z",
- "incident_id": "inc-test-rev2-0001",
+ "incident_id": "inc-test-0001",
  "rounds": [
   {
    "hypothesis_updates": [
@@ -106,10 +106,10 @@
  ],
  "schema": "odys.investigation.trace.v1",
  "seal": {
-  "content_sha256": "37a8b94072f61a11ac79290783c627c17028b5898f93857009e788054351c8be",
+  "content_sha256": "c4f3d8e723d97d7dd696a865ca24cf4041fd2f3c5b78ae686d84ad00280d11de",
   "method": "sha256-canonical-json-without-seal"
  },
  "started_at": "2026-01-01T00:05:22Z",
  "termination": "CONFIDENT",
- "trace_id": "tr-test-rev2-d0"
+ "trace_id": "tr-test-0"
 }

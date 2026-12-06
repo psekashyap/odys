@@ -22,7 +22,7 @@
   "names_sha256": "0984be92f88177c388f30a854aab83d67a3cc0ab99f8129623617673497e50d3",
   "required_interval_s": 5
  },
- "feature_record_id": "fr-test-rev2-svc-001-w5",
+ "feature_record_id": "fr-test-svc-001-w5",
  "features": [
   {
    "inputs": [],
@@ -111,7 +111,7 @@
  },
  "schema": "odys.model.features.v1",
  "seal": {
-  "content_sha256": "a8213074e4435bb0069ea68fcf720c552dbb48d55f48a8280b5fd1db3457cc3a",
+  "content_sha256": "0d2be163d643b2c51e0af0ab2c0f2fe0c844cdd555ded289bd99556f83e7cc8c",
   "method": "sha256-canonical-json-without-seal"
  },
  "source": {

@@ -10,7 +10,7 @@
    "value": 17.0
   }
  ],
- "subject_sha256": "62aaa46e0dc9e7ed845358d5fbe0c87df58a0955df62b8ee187012f9dd6f5e20",
+ "subject_sha256": "b3fcc3ec2a5a936eb863bb4ebe214d8c5e59d67322635117a32381e4ddfd481b",
  "truth_seal": "sha256:817b5df82987db7632f5676a17fb6ae6d073ab0b4f4de8cf0989546aeea0ef6e",
  "verdict": "SYNTHETIC-TEST:ODYS-CANARY-VERDICT-7d1e"
 }

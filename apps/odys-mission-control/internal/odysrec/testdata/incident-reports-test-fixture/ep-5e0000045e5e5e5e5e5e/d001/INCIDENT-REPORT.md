@@ -1,6 +1,6 @@
 ## Summary
 
-The incident inc-test-rev2-0001 of episode ep-5e0000045e5e5e5e5e5e reached the outcome RECOMMEND with the action rollback deployment/svc-001 at decision 1, trigger SCHEDULED_REASSESSMENT, data cutoff 2026-01-01T00:05:51Z [ev:decision:record]. The leading hypothesis is that the new svc-001 rollout introduced the errors, with confidence 0.8, evidence grade MODERATE [ev:ev-1, ev:ev-2, ev:ev-3]. The Brain summarised it as SYNTHETIC TEST FIXTURE, errors began with the svc-001 rollout and stay local to it, recommend rollback, SHADOW, never executed [ev:decision:record].
+The incident inc-test-0001 of episode ep-5e0000045e5e5e5e5e5e reached the outcome RECOMMEND with the action rollback deployment/svc-001 at decision 1, trigger SCHEDULED_REASSESSMENT, data cutoff 2026-01-01T00:05:51Z [ev:decision:record]. The leading hypothesis is that the new svc-001 rollout introduced the errors, with confidence 0.8, evidence grade MODERATE [ev:ev-1, ev:ev-2, ev:ev-3]. The Brain summarised it as SYNTHETIC TEST FIXTURE, errors began with the svc-001 rollout and stay local to it, recommend rollback, SHADOW, never executed [ev:decision:record].
 
 ## Impact
 
