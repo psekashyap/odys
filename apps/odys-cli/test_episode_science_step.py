@@ -310,5 +310,74 @@ class Step(unittest.TestCase):
         self.assertEqual((r['status'], [(e['q1'], e['q2']) for e in r['episodes']]), ('MISSING', [('MISSING', 'MISSING')] * 2))
 
 
+class RunCampaign(unittest.TestCase):
+    """An `odys run` campaign (odys.local.v1.campaign): its lifecycle records lie under the cluster stores' runs/, here an
+    INVALID episode on cluster 0 (the base store) and a VALID one on cluster 1 (<store>/clusters/odys-1)."""
+    INVALID, VALID = 'ep-' + '1' * 20, tes.EID
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='epsci-run-')
+        self.store = os.path.join(self.d, 'store')
+        c1 = os.path.join(self.store, 'clusters', 'odys-1')
+        eps = []
+        for cstore, eid, valid, scen in ((self.store, self.INVALID, False, 'F01'), (c1, self.VALID, True, 'F05')):
+            rd = os.path.join(cstore, 'runs', eid)
+            os.makedirs(os.path.join(rd, 'state'))
+            os.makedirs(rd + '-lifecycle')
+            with open(os.path.join(rd + '-lifecycle', 'EPISODE.json'), 'w') as f:
+                json.dump(lc(valid), f)
+            eps.append({'scenario': scen, 'outcome': 'VALID' if valid else 'REFUSED', 'episode_id': eid, 'run_dir': rd,
+                        'result': 'VALID_EPISODE' if valid else 'INVALID_EPISODE', 'cleanup': 'CLEAN'})
+        eps.append({'scenario': 'F06', 'outcome': 'REFUSED', 'episode_id': None, 'run_dir': None, 'reason': 'world image preparation'})
+        cd = os.path.join(self.store, 'campaigns', 'campaign-20261206T000000Z')
+        os.makedirs(cd)
+        self.campaign = os.path.join(cd, 'CAMPAIGN.json')
+        with open(self.campaign, 'w') as f:
+            json.dump({'schema': 'odys.local.v1.campaign', 'campaign_id': 'campaign-20261206T000000Z', 'status': 'COMPLETE',
+                       'episodes': eps}, f)
+        os.makedirs(os.path.join(self.store, 'releases'))
+        with open(os.path.join(self.store, 'STORE.json'), 'w') as f:
+            json.dump({'fixture': 'SYNTHETIC'}, f)
+        self.before = digest(self.store)
+
+    tearDown = Step.tearDown
+    step = Step.step
+    stubs = Step.stubs
+
+    def test_every_episode_valid_or_invalid_gets_one_science_record(self):
+        r = self.step()
+        self.assertEqual(r['status'], 'OK', r.get('error'))
+        by = {e['lifecycle']: e for e in r['episodes']}
+        self.assertEqual(sorted(by), ['runs/%s-lifecycle/EPISODE.json' % e for e in sorted((self.INVALID, self.VALID))])
+        inv, val = by['runs/%s-lifecycle/EPISODE.json' % self.INVALID], by['runs/%s-lifecycle/EPISODE.json' % self.VALID]
+        self.assertEqual((inv['episode_id'], inv['q1'], inv['q2']), (self.INVALID, 'INVALID', 'REFUSE'))
+        self.assertEqual(val['episode_id'], self.VALID)
+        self.assertNotEqual(val['q1'], 'MISSING')
+        self.assertEqual(val['store_lifecycle'], 'clusters/odys-1/runs/%s-lifecycle/EPISODE.json' % self.VALID)
+        self.assertEqual(r['scope'], 'CAMPAIGN')
+        self.assertIsNone(r['store_run'])
+        with open(os.path.join(self.d, 'out', 'science', 'EPISODE-SCIENCE-RECORDS.jsonl')) as f:
+            self.assertEqual(sorted(json.loads(x)['episode_id'] for x in f if x.strip()), sorted((self.INVALID, self.VALID)))
+
+    def test_tool_failure_records_missing_for_every_episode(self):
+        r = self.step(tools=self.stubs('import sys; sys.exit(3)\n', 'import sys; sys.exit(0)\n'))
+        self.assertEqual(r['status'], 'MISSING')
+        self.assertIn('dataset_provider rc 3', r['error'])
+        self.assertEqual([(e['q1'], e['q2']) for e in r['episodes']], [('MISSING', 'MISSING')] * 2)
+
+    def test_a_run_dir_outside_the_store_is_refused_and_missing(self):
+        with open(self.campaign) as f:
+            c = json.load(f)
+        c['episodes'][0]['run_dir'] = os.path.join(self.d, 'elsewhere', 'runs', self.INVALID)
+        os.chmod(self.campaign, 0o600)
+        with open(self.campaign, 'w') as f:
+            json.dump(c, f)
+        self.before = digest(self.store)
+        r = self.step()
+        self.assertEqual(r['status'], 'MISSING')
+        self.assertIn('outside the store', r['error'])
+        self.assertEqual([(e['q1'], e['q2']) for e in r['episodes']], [('MISSING', 'MISSING')] * 2)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=1)

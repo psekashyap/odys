@@ -1,13 +1,19 @@
-"""Post-seal Q1/Q2 step: an episode-science record for EVERY episode of one completed campaign, VALID or INVALID (stdlib).
+"""Post-seal Q1/Q2 step: an episode-science record for EVERY episode of one campaign, VALID or INVALID (stdlib).
 
-Called by requalify_campaign.py for a recorded campaign (<store>/factory/<UTC>/campaign/CAMPAIGN.json of the removed
-campaign runner), whatever the pack, the pipeline or the evaluators did; it covers every lifecycle record of the campaign, not
-only the exported ones. An `odys run` campaign (local_env.execute) keeps its lifecycle records under <store>/runs/ and is not
-read here.
+It reads either kind of campaign record:
+  - an `odys run` campaign, <store>/campaigns/<id>/CAMPAIGN.json (schema odys.local.v1.campaign): every episode that reached
+    the Factory runner, its earlier tries included, has its lifecycle record <cluster store>/runs/<episode>-lifecycle/
+    EPISODE.json in the store of the cluster it ran on (the store itself, or <store>/clusters/<name>). local_env runs this
+    step once per campaign, after the last episode's post-seal, into <post-seal dir>/episode-science (Mission Control reads
+    it there);
+  - a recorded campaign of the earlier Factory campaign runner, <store>/factory/<UTC>/campaign/CAMPAIGN.json, whose lifecycle
+    records are campaign/episodes/*/*/lifecycle/EPISODE.json (requalify_campaign.py, `odys evaluate science`).
 
-  1. a scoped read-only STORE VIEW in a temporary directory OUTSIDE <out> (removed when the tools finish): symlinks to the campaign's run dir <store>/factory/<UTC> and
-     to the store-level inputs the tools read (releases, approved, dispositions, STORE.json). Nothing is written into the
-     store; the tools refuse an --out inside their --store, and <out> must not lie inside the real store;
+  1. a scoped read-only STORE VIEW in a temporary directory OUTSIDE <out> (removed when the tools finish): symlinks to the
+     campaign's episodes (an `odys run` campaign: runs/<episode> and runs/<episode>-lifecycle of each, from whichever cluster
+     store holds it; a recorded campaign: its run dir <store>/factory/<UTC>) and to the store-level inputs the tools read
+     (releases, approved, dispositions, STORE.json of --store). Nothing is written into the store; the tools refuse an --out
+     inside their --store, and <out> must not lie inside the real store;
   2. factory/tools/dataset_provider.py --store <view> --out <out>/provider   (~10 s for one campaign, not the
      whole store);
   3. factory/tools/episode_science.py --store <view> --snapshot <snapshot> --post-seal-root <roots> --out <out>/science;
@@ -18,11 +24,11 @@ read here.
 
 Fail closed: if any part fails (or times out), or a lifecycle record of the campaign has no science record, that episode
 is recorded with Q1 MISSING and Q2 MISSING (never VALID / ADMIT). The step always exits 0: it never fails the Factory
-result or the post-seal run. Scope note: dataset-provider split and healthy-control criteria are computed over the
-campaign only, so Q2 may carry refusal reasons a whole-store snapshot would not; scoping can only add Q2 refusals.
+result, the campaign or the post-seal run. Scope note: dataset-provider split and healthy-control criteria are computed over
+the campaign only, so Q2 may carry refusal reasons a whole-store snapshot would not; scoping can only add Q2 refusals.
 
-  python3 -I -B apps/odys-cli/episode_science_step.py --store ~/factory-store --campaign <store>/factory/<UTC>/campaign/CAMPAIGN.json \
-      --out <post-seal out>/episode-science [--post-seal-root DIR ...] [--timeout-s 900]
+  python3 -I -B apps/odys-cli/episode_science_step.py --store ~/factory-store --campaign <store>/campaigns/<id>/CAMPAIGN.json \\
+      --out <post-seal dir>/episode-science [--post-seal-root <post-seal dir>/run ...] [--timeout-s 900]
 """
 import argparse
 import glob
@@ -41,6 +47,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 SCHEMA = 'odys.post-seal.episode-science-step.v1'
 STORE_LEVEL = ('releases', 'approved', 'dispositions', 'STORE.json')
+RUN_CAMPAIGN_SCHEMA = 'odys.local.v1.campaign'          # `odys run` (factory/local_env.execute)
+EPISODE_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
 
 
 def _sha(p):
@@ -50,6 +58,67 @@ def _sha(p):
 
 def lifecycles(run_dir):
     return sorted(glob.glob(os.path.join(run_dir, 'campaign', 'episodes', '*', '*', 'lifecycle', 'EPISODE.json')))
+
+
+def _within(path, base):
+    return path == base or path.startswith(base + os.sep)
+
+
+def campaign_scope(campaign, store):
+    """What the step covers: {'rows': [(lifecycle path in the view, row fields)], 'links': [(path in the view, target)],
+    'store_run', 'problem'}. A problem (fail closed: every row MISSING) is raised by main once the rows are recorded."""
+    try:
+        with open(campaign) as f:
+            c = json.load(f)
+    except (OSError, ValueError):
+        c = None
+    if isinstance(c, dict) and c.get('schema') == RUN_CAMPAIGN_SCHEMA:
+        return run_campaign_scope(c, campaign, store)
+    run_dir = os.path.dirname(os.path.dirname(os.path.realpath(campaign)))      # <store>/factory/<UTC>
+    rel_run = os.path.relpath(run_dir, store)
+    lcs = lifecycles(run_dir) if not rel_run.startswith('..') else []
+    problem = None
+    if rel_run.startswith('..') or not rel_run.startswith('factory' + os.sep):
+        problem = 'the campaign is not under <store>/factory/<UTC>/campaign'
+    elif not lcs:
+        problem = 'no lifecycle record under the campaign'
+    return {'rows': [(os.path.join(rel_run, os.path.relpath(p, run_dir)), {}) for p in lcs],
+            'links': [(rel_run, run_dir)], 'store_run': rel_run, 'problem': problem}
+
+
+def run_campaign_scope(c, campaign, store):
+    """The episodes of an `odys run` campaign record: every try that reached the runner (it has an episode id and a run dir),
+    VALID or not, earlier tries of a resumed campaign included. Each lies in the store of its cluster; the view gathers them
+    under one runs/, which is where the tools look (<store>/runs/*-lifecycle/EPISODE.json)."""
+    rows, links, problems, seen = [], [], [], {}
+    if not _within(os.path.realpath(campaign), store):
+        problems.append('the campaign record lies outside the store')
+    for e in c.get('episodes') or []:
+        tries = [e] + list(e.get('earlier') or []) if isinstance(e, dict) else []
+        for t in (t for t in tries if isinstance(t, dict)):
+            ep, rd = t.get('episode_id'), t.get('run_dir')
+            if not (isinstance(ep, str) and isinstance(rd, str)):
+                continue                                     # never reached the runner: no lifecycle record
+            if not EPISODE_ID_RE.match(ep):
+                problems.append('a malformed episode id')
+                continue
+            real = os.path.realpath(rd)
+            lc_rel = os.path.join('runs', ep + '-lifecycle', 'EPISODE.json')
+            if ep in seen:
+                if seen[ep] != real:
+                    problems.append('episode %s is in two run dirs' % ep)
+                continue
+            seen[ep] = real
+            rows.append((lc_rel, {'store_lifecycle': os.path.relpath(real + '-lifecycle', store) + '/EPISODE.json'}))
+            if os.path.basename(real) != ep or os.path.basename(os.path.dirname(real)) != 'runs' or not _within(real, store):
+                problems.append('the run dir of %s lies outside the store\'s runs/' % ep)
+                continue
+            for name, target in ((ep, real), (ep + '-lifecycle', real + '-lifecycle')):
+                if os.path.isdir(target):
+                    links.append((os.path.join('runs', name), target))
+    if not rows and not problems:
+        problems.append('no episode of the campaign reached the runner')
+    return {'rows': sorted(rows), 'links': links, 'store_run': None, 'problem': '; '.join(problems) or None}
 
 
 LOG_HEAD, LOG_TAIL = 64 << 10, 192 << 10        # bytes kept per stream: the start and the end; the middle is counted, not kept
@@ -170,25 +239,21 @@ def main(argv=None, tools=None):
         print('refused: %s exists (write-once)' % out)
         return 0
     os.makedirs(out)
-    run_dir = os.path.dirname(os.path.dirname(os.path.realpath(a.campaign)))      # <store>/factory/<UTC>
-    rel_run = os.path.relpath(run_dir, store)
-    lcs = lifecycles(run_dir) if not rel_run.startswith('..') else []
-    rec = {'schema': SCHEMA, 'scope': 'CAMPAIGN', 'campaign': os.path.realpath(a.campaign), 'store_run': rel_run,
+    scope = campaign_scope(a.campaign, store)
+    rec = {'schema': SCHEMA, 'scope': 'CAMPAIGN', 'campaign': os.path.realpath(a.campaign), 'store_run': scope['store_run'],
            'started_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'status': 'MISSING', 'error': None,
            'tools': {}, 'snapshot': None, 'records_sha256': None,
-           'episodes': [{'lifecycle': os.path.join(rel_run, os.path.relpath(p, run_dir)), 'episode_id': None,
-                         'q1': 'MISSING', 'q2': 'MISSING'} for p in lcs]}
+           'episodes': [dict(extra, lifecycle=lc, episode_id=None, q1='MISSING', q2='MISSING') for lc, extra in scope['rows']]}
     view, log_problems = None, []
     try:
-        if rel_run.startswith('..') or not rel_run.startswith('factory' + os.sep):
-            raise RuntimeError('the campaign is not under <store>/factory/<UTC>/campaign')
-        if not lcs:
-            raise RuntimeError('no lifecycle record under the campaign')
+        if scope['problem']:
+            raise RuntimeError(scope['problem'])
         for t in ('dataset_provider.py', 'episode_science.py'):
             rec['tools'][t] = _sha(os.path.join(tools, t))
         view = tempfile.mkdtemp(prefix='odys-store-view-')     # never under <out>: no store symlink is left behind
-        os.makedirs(os.path.join(view, 'factory'))
-        os.symlink(run_dir, os.path.join(view, rel_run))
+        for rel, target in scope['links']:
+            os.makedirs(os.path.dirname(os.path.join(view, rel)), exist_ok=True)
+            os.symlink(target, os.path.join(view, rel))
         for x in STORE_LEVEL:
             if os.path.exists(os.path.join(store, x)):
                 os.symlink(os.path.join(store, x), os.path.join(view, x))

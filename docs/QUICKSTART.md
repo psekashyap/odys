@@ -204,11 +204,13 @@ node and verified. If that fails, that scenario is reported `REFUSED` and `--all
 After each valid episode its post-seal pipeline runs: the evidence pack, the models, the Brain, governance and the
 evaluator, writing into `ODYS_POST_SEAL_ROOT` (default `~/odys-work/post-seal`)`/<campaign id>`. `./odys ui` then opens
 the latest campaign's output in Mission Control. The incident report step starts detached after each post-seal
-([`odys report`](#odys-report)).
+([`odys report`](#odys-report)). Once every scenario has been launched, the episode science step records Q1 (did the
+experiment work) and Q2 (may it be used as a sample) for every episode, valid or invalid, in `episode-science/` of the
+same directory ([EVALUATION.md](EVALUATION.md#episode-science)). It never changes the campaign's result.
 
 With `--all`, a scenario that is refused or not valid is reported and the next one runs. An unclean cleanup, a STOP or
-an interruption ends the invocation; `--resume <id>` continues it, and also runs a post-seal pipeline that did not
-finish.
+an interruption ends the invocation; `--resume <id>` continues it, and also runs a post-seal pipeline or an episode
+science step that did not finish.
 
 **F02** runs behind the executor's pre-injection gate (rule F02-MTA-1): B x A x 1.25 < 300 rps. B is the episode's own
 healthy baseline, measured by the executor immediately before it injects. A starts at 6.43 (the largest amplification
@@ -279,7 +281,7 @@ root cause, Evidence, Actions taken and rejected, Recovery and Open questions.
 | Safety policy | `factory/policy/safety-policy.json`, or the file `ODYS_SAFETY_POLICY` names ([SAFETY.md](SAFETY.md#who-can-start-an-experiment)) |
 | Remediation policy | `factory/policy/remediation-policy.json`, or the file `ODYS_REMEDIATION_POLICY` names |
 | Episodes and campaigns | `ODYS_FACTORY_STORE` (default `~/factory-store`), created on first use |
-| Post-seal output and incident reports | `ODYS_POST_SEAL_ROOT` (default `~/odys-work/post-seal`)`/<campaign id>` |
+| Post-seal output, episode science and incident reports | `ODYS_POST_SEAL_ROOT` (default `~/odys-work/post-seal`)`/<campaign id>` |
 | Models and dataset | `ODYS_MODEL_ROOT` (default `~/.odys/models`) and `ODYS_DATASET_ROOT` (default `~/.odys/datasets/day9-v1`) |
 
 To look at a cluster yourself, name its kubeconfig and context explicitly:

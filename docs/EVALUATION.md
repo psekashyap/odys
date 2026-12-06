@@ -207,6 +207,16 @@ unregistered randomization, non-blind evaluation, a missing healthy control and 
 eligibility is recorded separately (`factory/tools/dataset_provider.py`); no episode is eligible, and no model is trained on
 any.
 
+Q1 and Q2 run for every `odys run` campaign, once every scenario has been launched and after the last episode's
+post-seal (`apps/odys-cli/episode_science_step.py`). They cover every episode that reached the runner, valid or invalid,
+in whichever cluster store it ran. The step reads the stores through a temporary read-only view, runs in its own process
+group with a time limit, stops when a hold file or STOP latch appears, and never changes the campaign's result: when a
+part fails, the affected episodes are recorded as `MISSING`, never `VALID` or `ADMIT`. It writes
+`<post-seal root>/<campaign id>/episode-science/`: `EPISODE-SCIENCE-STEP.json` (each episode's Q1 and Q2),
+`science/EPISODE-SCIENCE-RECORDS.jsonl` (the full records) and private, redacted tool logs. Mission Control shows it in
+the evaluator view for the episodes whose post-seal records it verified. The campaign record keeps the step's status, path and Q1/Q2 counts under `episode_science`;
+`odys run --resume <id>` runs a step that was interrupted, stopped or timed out, or that predates newly launched episodes.
+
 ## Verified in this repository
 
 Measured on 2026-11-27 on the first public export (commit 6669b64), in a fresh clone with an empty home directory,
