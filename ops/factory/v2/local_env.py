@@ -1771,16 +1771,69 @@ def post_seal_dir(out_root, campaign_id):
     return os.path.join(os.path.abspath(out_root), campaign_id)
 
 
-def post_seal_steps(base_store, campaign_path, episode_id, out, approve_high=None, mode=None, py=None):
+# ---- earned model authority on the run path (ops/factory/v2/model_authority.py, apps/odys-brain/odys_brain/authority.py)
+AUTHORITY_PIN = 'MODEL-AUTHORITY.campaign.json'      # <post-seal dir>/: the campaign's authority, pinned once at its start
+BRAIN_PY = os.path.join(lab_env.REPO, 'apps', 'odys-brain', 'brain.py')
+MODEL_AUTHORITY_PY = os.path.join(lab_env.REPO, 'ops', 'factory', 'v2', 'model_authority.py')
+AUTHORITY_TIMEOUT_S = 300
+
+
+def _authority_tool(argv, timeout):
+    """(exit status or None, the tail of its output) of one offline authority tool."""
+    try:
+        p = subprocess.run(argv, cwd=lab_env.REPO, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout + p.stderr)[-2000:]
+    except (OSError, subprocess.SubprocessError) as x:
+        return None, '%s: %s' % (type(x).__name__, x)
+
+
+def campaign_authority_pin(out_root, campaign_id, prior=None, run=_authority_tool):
+    """Fix the campaign's earned model authority at its start: `brain.py authority-pin` copies <post-seal root>/MODEL-AUTHORITY.json
+    (the evaluator's), else the committed default, to <post-seal dir>/MODEL-AUTHORITY.campaign.json once, read-only. An existing
+    pin is reused, never rewritten; a campaign recorded on the committed default (`prior`) stays on it. Never raises: a failure
+    is recorded and every Brain run of the campaign then reads the committed default."""
+    pin = os.path.join(post_seal_dir(out_root, campaign_id), AUTHORITY_PIN)
+    if (prior or {}).get('status') == 'COMMITTED_DEFAULT':
+        return prior
+    try:
+        if os.path.isfile(pin):
+            return {'status': 'PINNED', 'pin': pin, 'file_sha256': common.sha256_file(pin), 'reused': True}
+        if (prior or {}).get('status') == 'PINNED':
+            return {'status': 'COMMITTED_DEFAULT', 'pin': None, 'reason': 'the campaign pin %s is gone; a campaign is never '
+                    're-pinned mid-campaign' % pin}
+        os.makedirs(os.path.dirname(pin), mode=0o700, exist_ok=True)
+        rc, out = run([sys.executable, '-I', '-B', BRAIN_PY, 'authority-pin', '--work-root', os.path.abspath(out_root),
+                       '--out', pin], AUTHORITY_TIMEOUT_S)
+        if rc == 0 and os.path.isfile(pin):
+            return {'status': 'PINNED', 'pin': pin, 'file_sha256': common.sha256_file(pin), 'reused': False}
+        reason = 'authority-pin exited %s: %s' % (rc, out[-500:])
+    except Exception as x:  # noqa: BLE001 -- recorded; the campaign runs on the committed default
+        reason = 'authority-pin failed: %s: %s' % (type(x).__name__, x)
+    return {'status': 'COMMITTED_DEFAULT', 'pin': None, 'reason': reason}
+
+
+def campaign_authority_evaluate(out_root, run=_authority_tool):
+    """`model_authority.py evaluate` over every verified scorecard under the post-seal root, once a campaign's post-seal ended.
+    Never raises: its outcome is recorded and changes no episode or campaign result."""
+    try:
+        rc, out = run([sys.executable, '-I', '-B', MODEL_AUTHORITY_PY, 'evaluate', '--work-root', os.path.abspath(out_root)],
+                      AUTHORITY_TIMEOUT_S)
+    except Exception as x:  # noqa: BLE001
+        rc, out = None, '%s: %s' % (type(x).__name__, x)
+    return {'status': 'DONE' if rc == 0 else 'FAILED', 'rc': rc, 'output': out[-2000:]}
+
+
+def post_seal_steps(base_store, campaign_path, episode_id, out, approve_high=None, mode=None, py=None, authority=None):
     """[(step, argv)] of the post-seal pipeline of one episode into `out` (post_seal; replay_campaign.steps runs the same two
-    tools over a whole recorded campaign). mode: the campaign's remediation mode, handed to governance by argument."""
+    tools over a whole recorded campaign). mode: the campaign's remediation mode, handed to governance by argument.
+    authority: the campaign's pinned authority file, handed to the Brain (None: the Brain reads the committed default)."""
     py = [py or sys.executable, '-I', '-B']
     ev, run = os.path.join(out, 'evidence'), os.path.join(out, 'run')
     return [('evidence', py + [os.path.join(DEMO, 'evidence_pack.py'), 'build', '--store', base_store, '--campaign', campaign_path,
                                '--episode', episode_id, '--append', '--out', ev]),
             ('run', py + [os.path.join(DEMO, 'pipeline.py'), 'run-seq', '--evidence', ev, '--out', run, '--only', episode_id,
                           '--append', '--blinding', POST_SEAL_BLINDING] + (['--approve-high', approve_high] if approve_high else [])
-             + (['--mode', mode] if mode else []))]
+             + (['--mode', mode] if mode else []) + (['--authority', authority] if authority else []))]
 
 
 STEP_GRACE_S = 30          # how long a signalled post-seal step (and what it started) has to end before SIGKILL
@@ -1877,7 +1930,10 @@ def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id
         return dict(res, step='seal', reason='the writer lock of %s is held: an episode is running on that store' % cluster_store_)
     for d in (os.path.dirname(out), out, logs):
         os.makedirs(d, mode=0o700, exist_ok=True)
-    for step, argv in post_seal_steps(base_store, campaign_path, episode_id, out, approve_high, mode):
+    pin = os.path.join(out, AUTHORITY_PIN)
+    pin = pin if os.path.isfile(pin) else None
+    res['authority'] = {'source': 'CAMPAIGN_PIN' if pin else 'COMMITTED_DEFAULT', 'pin': pin}
+    for step, argv in post_seal_steps(base_store, campaign_path, episode_id, out, approve_high, mode, authority=pin):
         log = os.path.join(logs, '%s.%s.log' % (episode_id, step))
         res['logs'][step] = log
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
@@ -1924,7 +1980,7 @@ def _keep_earlier(e):
 
 def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=None, mode=REMEDIATION_MODE_AUTO, approve_high=None,
             prom_port=PROM_PORT_BASE, tools=None, runner=_launch, now=None, clock=None, prepare=prepare_images, busy=busy_host,
-            clusters=None, resume=None, post_seal_root=None, post_seal_fn=post_seal):
+            clusters=None, resume=None, post_seal_root=None, post_seal_fn=post_seal, authority_run=_authority_tool):
     """`odys run S|--all` on the ODYS-owned Factory-topology cluster(s): the campaign runner. Each scenario is one episode
     through the Factory's own runner, recorded in the campaign record <store>/campaigns/<id>/CAMPAIGN.json.
 
@@ -2022,6 +2078,8 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
             camp.update(post_seal_root=post_seal_root, post_seal_dir=post_seal_dir(post_seal_root, cid))
         camp.update(status='RUNNING', reason='', clusters=[{'name': sl['name'], 'store': sl['store'], 'prom_port': int(sl['prom_port'])}
                                                          for sl in slots], not_launched=[])
+        if camp.get('post_seal_root') and not plan_only:     # earned model authority: pinned once, at the campaign's start
+            camp['authority'] = campaign_authority_pin(camp['post_seal_root'], cid, camp.get('authority'), run=authority_run)
         _save_campaign(camp, cp['record'])
         by_scenario = {e['scenario']: e for e in camp['episodes']}
         results = []
@@ -2200,6 +2258,8 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
         ps = [e['post_seal'] for e in camp['episodes'] if e.get('post_seal')]
         camp.update(status=status, reason=reason, not_launched=left,
                     post_seal={st: sum(1 for p in ps if p.get('status') == st) for st in sorted({p.get('status') for p in ps})})
+        if camp.get('post_seal_root') and not plan_only:     # the scorecards exist: the evaluator reassesses model authority
+            camp['authority_evaluation'] = campaign_authority_evaluate(camp['post_seal_root'], run=authority_run)
         _save_campaign(camp, cp['record'])
     first = slots[0]
     return {'schema': SCHEMA + '.execute', 'runner': FACTORY_RUNNER, 'store': first['store'], 'cluster': first['name'],

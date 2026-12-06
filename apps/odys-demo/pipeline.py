@@ -122,8 +122,9 @@ def read_pack_data_state(evidence):
         return pack_data_state(json.load(f))
 
 
-def seq_brain_side(evidence, out, episodes, sha, candidate_b1b2=False):
-    """Stages 1-2 of run-seq. Reads <evidence>/brain only."""
+def seq_brain_side(evidence, out, episodes, sha, candidate_b1b2=False, authority=None):
+    """Stages 1-2 of run-seq. Reads <evidence>/brain only. authority: the campaign's pinned model authority file, handed to
+    the Brain (None: the Brain reads the committed default)."""
     import odys_contracts as oc
     idx_path = os.path.join(evidence, 'brain', 'BRAIN-INDEX.json')
     with open(idx_path) as f:
@@ -156,9 +157,10 @@ def seq_brain_side(evidence, out, episodes, sha, candidate_b1b2=False):
             ['--episode-ref', ep, '--out', os.path.join(w, 'brain')] + (['--candidate-b1b2'] if candidate_b1b2 else [])
         if rc_m == 0 and os.path.isdir(scores):
             a += ['--scores', scores]
+        a += ['--authority', authority] if authority else []
         rc_b, t_b = heavy(a, os.path.join(w, 'brain.log'))
         row = {'episode_id': ep, 'brainview_sha256': e['brainview_sha256'], 'models_rc': rc_m, 'models_wall_s': t_m,
-               'brain_rc': rc_b, 'brain_wall_s': t_b, 'view': vrec}
+               'brain_rc': rc_b, 'brain_wall_s': t_b, 'view': vrec, 'authority': authority}
         sm = os.path.join(w, 'models', 'SUMMARY.json')
         if os.path.isfile(sm):
             with open(sm) as f:
@@ -342,7 +344,7 @@ def _set_aside(path, partial, name):
     os.rename(path, os.path.join(partial, '%s-%d' % (name, n)))
 
 
-def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=False, approve_high=None, mode=None):
+def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=False, approve_high=None, mode=None, authority=None):
     """append: add the --only episodes to an existing run (an `odys run` campaign adds each sealed episode after its end). An
     episode the run already holds finished (its success marker <ep>/APPENDED.json, written last), from the same sealed
     view, is left as it is (a retried post-seal: only the campaign scorecard is recomputed and the executor-call check
@@ -381,7 +383,7 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=Fals
     os.makedirs(out, exist_ok=append)
     sha = git_sha()
     dirty = bool(subprocess.run(['git', '-C', REPO, 'status', '--porcelain'], capture_output=True, text=True).stdout.strip())
-    rows = seq_brain_side(evidence, out, episodes, sha, candidate_b1b2)
+    rows = seq_brain_side(evidence, out, episodes, sha, candidate_b1b2, **({'authority': authority} if authority else {}))
     views = {r['episode_id']: view_summary(r['view']) for r in rows}
     _write_summary(os.path.join(out, 'SUMMARY.brain.json'),           # Brain plane: no truth
                    {'schema': 'odys.integration.brain-summary.v2', 'data_state': ds_, 'source_git_sha': sha, 'dirty_tree': dirty,
@@ -438,8 +440,11 @@ def main(argv=None):
     q.add_argument('--mode', choices=('auto', 'observe'), help="the campaign's remediation mode, handed to governance by argument")
     q.add_argument('--brain-candidate-b1b2', action='store_true',
                    help='offline replay only: run the Brain with the CANDIDATE rules B1/B2 (default OFF = frozen Brain)')
+    q.add_argument('--authority', help="the campaign's pinned model authority file (MODEL-AUTHORITY.campaign.json), handed to "
+                                       "the Brain; omitted, the Brain reads the committed default")
     a = ap.parse_args(argv)
-    return run_seq(a.evidence, a.out, set(a.only or ()), a.blinding, a.brain_candidate_b1b2, a.append, a.approve_high, a.mode)
+    return run_seq(a.evidence, a.out, set(a.only or ()), a.blinding, a.brain_candidate_b1b2, a.append, a.approve_high, a.mode,
+                   a.authority)
 
 
 if __name__ == '__main__':

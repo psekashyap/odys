@@ -285,6 +285,26 @@ class Records(Base):
         with self.assertRaises(de.Refused):
             ma.evaluate(brain, inventory(self.d), now='2026-12-06T00:00:00Z')
 
+    def test_evaluate_reads_the_installed_bundle_inventory_by_default(self):
+        """The run path (local_env.campaign_authority_evaluate) names no inventory: the model root's is read, as score.py does."""
+        root = os.path.join(self.d, 'models')
+        os.makedirs(os.path.join(root, 'research', 'manifests'))
+        os.rename(inventory(self.d), os.path.join(root, 'research', 'manifests', 'SIX-STREAM-INVENTORY.json'))
+        old = os.environ.get('ODYS_MODEL_ROOT')
+        os.environ['ODYS_MODEL_ROOT'] = root
+        try:
+            self.assertEqual(ma.installed_inventory(), os.path.join(root, 'research', 'manifests', 'SIX-STREAM-INVENTORY.json'))
+            work = os.path.join(self.d, 'empty-root')
+            os.makedirs(work)
+            self.assertEqual(ma.main(['evaluate', '--work-root', work]), 0)
+            os.environ['ODYS_MODEL_ROOT'] = os.path.join(self.d, 'nowhere')
+            self.assertEqual(ma.main(['evaluate', '--work-root', work]), 3, 'no installed bundle: refused, never guessed')
+        finally:
+            if old is None:
+                os.environ.pop('ODYS_MODEL_ROOT')
+            else:
+                os.environ['ODYS_MODEL_ROOT'] = old
+
     def test_the_policy_refuses_a_looser_threshold(self):
         p = os.path.join(self.d, 'policy.json')
         doc = common.read_json(ma.POLICY_PATH)

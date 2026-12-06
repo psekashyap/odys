@@ -145,6 +145,17 @@ def load_inventory(path):
         raise de.Refused('INVENTORY_UNREADABLE', 'model inventory %s: %s: %s' % (path, type(e).__name__, e))
 
 
+def installed_inventory():
+    """The bundle inventory of the model root the models score from (odys_models.common.model_root(): $ODYS_MODEL_ROOT, else
+    the research checkout, else ~/.odys/models), read at call time."""
+    sys.path.insert(0, os.path.join(REPO, 'apps', 'odys-models'))
+    try:
+        from odys_models import common as models_common
+    finally:
+        sys.path.pop(0)
+    return os.path.join(models_common.model_root(), 'research', 'manifests', 'SIX-STREAM-INVENTORY.json')
+
+
 def campaign_runs(root):
     """[(campaign id, run dir)] of <root>/<campaign>/run directories (no symlinks), sorted."""
     out = []
@@ -435,7 +446,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest='cmd', required=True)
     e = sub.add_parser('evaluate', help='assess every fused stream from the verified scorecards under the work root')
     e.add_argument('--work-root', required=True)
-    e.add_argument('--inventory', required=True)
+    e.add_argument('--inventory', help='the bundle inventory (default: the installed one, installed_inventory())')
     e.add_argument('--policy', default=POLICY_PATH)
     d = sub.add_parser('default', help='write the committed default (every current stream at ADVISE)')
     d.add_argument('--inventory', required=True)
@@ -445,7 +456,7 @@ def main(argv=None):
         if a.cmd == 'default':
             print(json.dumps({'out': a.out, 'file_sha256': write_default(a.inventory, a.out)}))
             return 0
-        for x in evaluate(a.work_root, a.inventory, a.policy):
+        for x in evaluate(a.work_root, a.inventory or installed_inventory(), a.policy):
             print(json.dumps({k: x[k] for k in ('stream', 'model_version', 'old_level', 'new_level', 'reason', 'detail')}))
     except de.Refused as x:
         print(json.dumps({'refused': x.code, 'detail': x.detail}))

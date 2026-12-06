@@ -116,7 +116,7 @@ class SelectView(unittest.TestCase):
 class CommandLines(unittest.TestCase):
     """The 15 s command lines are byte-identical to the pre-S2 pipeline; the 5 s ones bind by the verified digest."""
 
-    def run_side(self, pack):
+    def run_side(self, pack, **kw):
         calls, real = [], pipeline.heavy
 
         def fake(args, log):
@@ -125,7 +125,7 @@ class CommandLines(unittest.TestCase):
         pipeline.heavy = fake
         try:
             out = os.path.join(os.path.dirname(pack.root), 'run-' + os.path.basename(pack.root))
-            rows = pipeline.seq_brain_side(pack.root, out, set(), '0' * 40)
+            rows = pipeline.seq_brain_side(pack.root, out, set(), '0' * 40, **kw)
         finally:
             pipeline.heavy = real
         return calls, rows, out
@@ -172,6 +172,30 @@ class CommandLines(unittest.TestCase):
                     self.assertNotIn('--data-state', calls[0], name)    # score.py --index takes it from the index itself
                 else:
                     self.assertEqual(calls[0][calls[0].index('--data-state') + 1], ds, name)
+
+    def test_the_campaign_authority_pin_reaches_the_brain_only(self):
+        p = Pack(os.path.join(self.d, 'auth'))
+        calls, rows, _ = self.run_side(p, authority='/ps/c/MODEL-AUTHORITY.campaign.json')
+        self.assertEqual(calls[1][-2:], ['--authority', '/ps/c/MODEL-AUTHORITY.campaign.json'])
+        self.assertNotIn('--authority', calls[0], 'the models score; only the Brain reads authority')
+        self.assertEqual(rows[0]['authority'], '/ps/c/MODEL-AUTHORITY.campaign.json')
+        calls, rows, _ = self.run_side(Pack(os.path.join(self.d, 'noauth')))
+        self.assertNotIn('--authority', calls[1], 'no pin: the Brain reads the committed default')
+        self.assertIsNone(rows[0]['authority'])
+
+    def test_run_seq_hands_its_authority_to_the_brain_side(self):
+        seen = []
+
+        def brain(evidence, out, episodes, sha, b1b2=False, authority=None):
+            seen.append(authority)
+            return []
+        p = Pack(os.path.join(self.d, 'rs'))
+        with mock.patch.object(pipeline, 'seq_brain_side', brain), \
+                mock.patch.object(pipeline, 'seq_govern', lambda *a, **k: ({}, 0)), \
+                mock.patch.object(pipeline, 'seq_evaluate', lambda *a, **k: ({}, None)):
+            pipeline.main(['run-seq', '--evidence', p.root, '--out', os.path.join(self.d, 'o1'), '--authority', '/pin.json'])
+            pipeline.main(['run-seq', '--evidence', p.root, '--out', os.path.join(self.d, 'o2')])
+        self.assertEqual(seen, ['/pin.json', None])
 
     def test_a_pack_without_data_state_runs_as_replay(self):
         # score.py reads a missing index data_state as REPLAY; the pipeline keeps that, with the REPLAY command lines
