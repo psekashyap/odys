@@ -1,0 +1,19 @@
+{
+ "schema": "odys.reports.config.v1",
+ "about": "Incident report narrator. provider: none | anthropic | openai. The deterministic template report is always written; the LLM rewrites it only when the provider's key is set (ANTHROPIC_API_KEY / OPENAI_API_KEY, or ~/.odys/llm.env with mode 0600). An OpenAI model has no default: name it in models.openai. Override this file with ODYS_REPORTS_CONFIG=<file> or ~/.odys/reports.json (the fields given replace these).",
+ "provider": "anthropic",
+ "models": {"anthropic": "claude-sonnet-5-5", "openai": null},
+ "timeout_s": 60,
+ "total_timeout_s": 600,
+ "max_tokens": 8000,
+ "anthropic_effort": "low",
+ "prices_note": "estimate only, not a bill: list prices in USD per million tokens (input, output) as published for each model; cost is null for a model not listed here",
+ "prices_usd_per_mtok": {
+  "anthropic": {
+   "claude-sonnet-5-5": {"input": 2.0, "output": 10.0},
+   "claude-opus-5-5": {"input": 4.0, "output": 20.0},
+   "claude-haiku-5-5": {"input": 0.1, "output": 0.5}
+  },
+  "openai": {}
+ }
+}

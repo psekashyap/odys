@@ -1,0 +1,195 @@
+"""The LLM providers of the incident report narrator: configuration, keys, request shapes and cost estimates. Every call
+goes through a fake transport; no socket is ever opened (stdlib only).
+
+    python3 -I -B apps/odys-reports/tests/test_providers.py
+"""
+import json
+import os
+import shutil
+import socket
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+TESTS = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(TESTS))
+import providers as pv  # noqa: E402
+
+KEY = 'sk-test-NEVER-A-REAL-KEY-0123456789'
+
+
+def no_socket(*a, **k):
+    raise AssertionError('a socket was opened')
+
+
+class Config(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.d)
+
+    def test_the_committed_defaults(self):
+        c = pv.load_config(env={}, home=self.d)
+        self.assertEqual((c['provider'], c['model']), ('anthropic', 'claude-sonnet-5-5'))
+        self.assertEqual(c['problems'], [])
+        self.assertTrue(c['timeout_s'] > 0 and c['max_tokens'] > 0)
+        self.assertIn('estimate', c['prices_note'])
+
+    def test_an_openai_model_must_be_named_by_the_user(self):
+        p = os.path.join(self.d, 'reports.json')
+        with open(p, 'w') as f:
+            json.dump({'provider': 'openai'}, f)
+        c = pv.load_config(env={'ODYS_REPORTS_CONFIG': p}, home=self.d)
+        self.assertIsNone(c['model'])
+        self.assertTrue(any('model' in x for x in c['problems']), c['problems'])
+        with open(p, 'w') as f:
+            json.dump({'provider': 'openai', 'models': {'openai': 'my-openai-model'}}, f)
+        c = pv.load_config(env={'ODYS_REPORTS_CONFIG': p}, home=self.d)
+        self.assertEqual((c['model'], c['problems']), ('my-openai-model', []))
+
+    def test_the_user_file_in_the_odys_home_is_read(self):
+        os.makedirs(os.path.join(self.d, '.odys'))
+        with open(os.path.join(self.d, '.odys', 'reports.json'), 'w') as f:
+            json.dump({'provider': 'none'}, f)
+        self.assertEqual(pv.load_config(env={}, home=self.d)['provider'], 'none')
+
+    def test_an_unknown_provider_or_setting_is_a_problem(self):
+        p = os.path.join(self.d, 'reports.json')
+        for doc in ({'provider': 'other'}, {'timeout_s': 0}, {'max_tokens': 'many'}, {'surprise': 1}):
+            with open(p, 'w') as f:
+                json.dump(doc, f)
+            self.assertTrue(pv.load_config(env={'ODYS_REPORTS_CONFIG': p}, home=self.d)['problems'], doc)
+
+
+class Keys(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.d, '.odys'), mode=0o700)
+        self.f = os.path.join(self.d, '.odys', 'llm.env')
+
+    def tearDown(self):
+        shutil.rmtree(self.d)
+
+    def write(self, mode):
+        with open(self.f, 'w') as f:
+            f.write('# keys\nANTHROPIC_API_KEY=%s\nOPENAI_API_KEY="%s-o"\n' % (KEY, KEY))
+        os.chmod(self.f, mode)
+
+    def test_the_environment_comes_first(self):
+        self.assertEqual(pv.load_key('anthropic', {'ANTHROPIC_API_KEY': KEY}, self.d), (KEY, None))
+        self.assertEqual(pv.load_key('openai', {'OPENAI_API_KEY': KEY}, self.d), (KEY, None))
+
+    def test_the_odys_key_file_with_mode_0600(self):
+        self.write(0o600)
+        self.assertEqual(pv.load_key('anthropic', {}, self.d), (KEY, None))
+        self.assertEqual(pv.load_key('openai', {}, self.d), (KEY + '-o', None))
+
+    def test_a_looser_key_file_is_refused_and_the_reason_holds_no_key(self):
+        for mode in (0o640, 0o604, 0o644):
+            self.write(mode)
+            key, why = pv.load_key('anthropic', {}, self.d)
+            self.assertIsNone(key)
+            self.assertIn('0600', why)
+            self.assertNotIn(KEY, why)
+
+    def test_a_symlinked_key_file_is_refused(self):
+        real = os.path.join(self.d, 'real.env')
+        with open(real, 'w') as f:
+            f.write('ANTHROPIC_API_KEY=%s\n' % KEY)
+        os.chmod(real, 0o600)
+        os.symlink(real, self.f)
+        key, why = pv.load_key('anthropic', {}, self.d)
+        self.assertIsNone(key)
+        self.assertNotIn(KEY, why)
+
+    def test_no_key(self):
+        self.assertEqual(pv.load_key('anthropic', {}, self.d), (None, None))
+
+
+class FakeTransport:
+    def __init__(self, status, body):
+        self.status, self.body, self.calls = status, body, []
+
+    def __call__(self, url, headers, body, timeout):
+        self.calls.append({'url': url, 'headers': dict(headers), 'body': json.loads(body), 'timeout': timeout})
+        return self.status, json.dumps(self.body).encode()
+
+
+PROMPT = {'system': 'rules', 'user': 'record'}
+
+
+class Requests(unittest.TestCase):
+    def setUp(self):
+        p = mock.patch.object(socket.socket, 'connect', no_socket)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_the_anthropic_messages_request_and_answer(self):
+        t = FakeTransport(200, {'model': 'claude-sonnet-5-5', 'stop_reason': 'end_turn', 'usage': {'input_tokens': 1200, 'output_tokens': 800},
+                                'content': [{'type': 'thinking', 'thinking': ''}, {'type': 'text', 'text': '## Summary\n'},
+                                            {'type': 'text', 'text': 'x'}]})
+        r = pv.call('anthropic', 'claude-sonnet-5-5', KEY, PROMPT, {'timeout_s': 30, 'max_tokens': 4000, 'anthropic_effort': 'low'}, transport=t)
+        c = t.calls[0]
+        self.assertEqual(c['url'], 'https://api.anthropic.com/v1/messages')
+        self.assertEqual(c['headers']['x-api-key'], KEY)
+        self.assertEqual(c['headers']['anthropic-version'], '2026-10-21')
+        self.assertEqual(c['headers']['content-type'], 'application/json')
+        self.assertEqual(c['body'], {'model': 'claude-sonnet-5-5', 'max_tokens': 4000, 'system': 'rules',
+                                     'messages': [{'role': 'user', 'content': 'record'}], 'output_config': {'effort': 'low'}})
+        self.assertEqual(c['timeout'], 30)
+        self.assertEqual((r['text'], r['input_tokens'], r['output_tokens'], r['stop_reason']), ('## Summary\nx', 1200, 800, 'end_turn'))
+        self.assertNotIn(KEY, json.dumps(pv.request_body('anthropic', 'claude-sonnet-5-5', PROMPT, {'max_tokens': 4000})))
+
+    def test_the_openai_chat_completions_request_and_answer(self):
+        t = FakeTransport(200, {'model': 'm', 'choices': [{'message': {'role': 'assistant', 'content': 'text'}, 'finish_reason': 'stop'}],
+                                'usage': {'prompt_tokens': 10, 'completion_tokens': 20}})
+        r = pv.call('openai', 'my-openai-model', KEY, PROMPT, {'timeout_s': 30, 'max_tokens': 4000}, transport=t)
+        c = t.calls[0]
+        self.assertEqual(c['url'], 'https://api.openai.com/v1/chat/completions')
+        self.assertEqual(c['headers']['authorization'], 'Bearer ' + KEY)
+        self.assertEqual(c['body'], {'model': 'my-openai-model', 'max_completion_tokens': 4000,
+                                     'messages': [{'role': 'system', 'content': 'rules'}, {'role': 'user', 'content': 'record'}]})
+        self.assertEqual((r['text'], r['input_tokens'], r['output_tokens'], r['stop_reason']), ('text', 10, 20, 'stop'))
+
+    def test_a_truncated_refused_or_failed_answer_is_an_error_without_the_key(self):
+        for prov, status, body in (
+                ('anthropic', 200, {'stop_reason': 'max_tokens', 'content': [{'type': 'text', 'text': 'x'}], 'usage': {}}),
+                ('anthropic', 200, {'stop_reason': 'refusal', 'content': [], 'usage': {}}),
+                ('anthropic', 401, {'error': {'type': 'authentication_error', 'message': 'invalid x-api-key'}}),
+                ('openai', 200, {'choices': [{'message': {'content': 'x'}, 'finish_reason': 'length'}], 'usage': {}}),
+                ('openai', 500, {'error': 'boom'})):
+            with self.assertRaises(pv.ProviderError) as e:
+                pv.call(prov, 'm', KEY, PROMPT, {'timeout_s': 1, 'max_tokens': 10}, transport=FakeTransport(status, body))
+            self.assertNotIn(KEY, str(e.exception))
+
+    def test_only_https_endpoints(self):
+        with self.assertRaises(pv.ProviderError):
+            pv.https_post('http://api.anthropic.com/v1/messages', {}, b'{}', 1)
+
+
+class Cost(unittest.TestCase):
+    def test_a_known_model_has_an_estimate_and_an_unknown_one_none(self):
+        c = pv.load_config(env={}, home=tempfile.gettempdir())
+        self.assertEqual(pv.estimate_cost(c, 'anthropic', 'claude-sonnet-5-5', 1000000, 100000), 3.0)
+        self.assertIsNone(pv.estimate_cost(c, 'openai', 'my-openai-model', 10, 10))
+        self.assertIsNone(pv.estimate_cost(c, 'anthropic', 'claude-sonnet-5-5', None, 10))
+
+
+class Prompt(unittest.TestCase):
+    def test_the_prompt_holds_the_record_and_the_rules(self):
+        p = pv.build_prompt({'schema': 'odys.incident-report.input.v1', 'evidence': [{'id': 'ev-1'}]})
+        self.assertIn('ev-1', p['user'])
+        for rule in ('[ev:', 'never', 'suggest', '## Likely root cause', 'exactly'):
+            self.assertIn(rule, p['system'])
+
+    def test_a_prompt_with_a_path_user_host_or_key_is_not_sent(self):
+        env = {'ANTHROPIC_API_KEY': KEY}
+        self.assertEqual(pv.prompt_problems({'system': 's', 'user': 'svc-001 deployment/svc-001'}, env, user='odysuser', host='odyshost'), [])
+        for text in ('/home/odysuser/x', '/tmp/claude/x', 'ran by odysuser', 'on odyshost', KEY, '/Users/someone/x'):
+            self.assertTrue(pv.prompt_problems({'system': 's', 'user': text}, env, user='odysuser', host='odyshost'), text)
+
+
+if __name__ == '__main__':
+    unittest.main()

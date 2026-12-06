@@ -1,0 +1,238 @@
+"""Incident reports of a post-seal episode: the template always, the LLM text only when it is grounded, the record of each
+report, the cache, and the boundaries (Brain-safe inputs only, no socket, no key anywhere). A fake transport stands in
+for the provider (stdlib only).
+
+    python3 -I -B apps/odys-reports/tests/test_incident_report.py
+"""
+import builtins
+import io
+import itertools
+import json
+import os
+import re
+import shutil
+import socket
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+TESTS = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(TESTS))
+sys.path.insert(0, TESTS)
+import fixture  # noqa: E402
+import incident_report as ir  # noqa: E402
+import report_input as ri  # noqa: E402
+import template  # noqa: E402
+
+KEY = 'sk-test-NEVER-A-REAL-KEY-9876543210'
+
+
+def no_socket(*a, **k):
+    raise AssertionError('a socket was opened')
+
+
+class Fake:
+    """An Anthropic-shaped answer per call: `texts(bundle)` gives the text; every request is kept."""
+
+    def __init__(self, texts, status=200, stop='end_turn'):
+        self.texts, self.status, self.stop, self.calls = texts, status, stop, []
+
+    def __call__(self, url, headers, body, timeout):
+        req = json.loads(body)
+        self.calls.append({'url': url, 'headers': headers, 'body': req, 'timeout': timeout})
+        record = json.loads(req['messages'][0]['content'].split('\n', 1)[1])
+        return self.status, json.dumps({'model': req['model'], 'stop_reason': self.stop, 'usage': {'input_tokens': 5000, 'output_tokens': 1500},
+                                        'content': [{'type': 'text', 'text': self.texts(record)}]}).encode()
+
+
+class Reports(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.home = os.path.join(self.d, 'home')
+        os.makedirs(self.home)
+        self.out = fixture.build(os.path.join(self.d, 'post-seal', 'campaign-x'))
+        for target in ((socket.socket, 'connect'), (socket, 'create_connection')):
+            p = mock.patch.object(*target, no_socket)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def tearDown(self):
+        shutil.rmtree(self.d)
+
+    def env(self, **more):
+        return dict({'HOME': self.home, 'XDG_CACHE_HOME': os.path.join(self.home, '.cache')}, **more)
+
+    def gen(self, env=None, transport=None, **kw):
+        return ir.generate(self.out, fixture.EP, env=self.env() if env is None else env, home=self.home, transport=transport or Fake(template.render), **kw)
+
+    def record(self, i):
+        with open(os.path.join(self.out, 'reports', fixture.EP, 'd%03d' % i, 'INCIDENT-REPORT.json')) as f:
+            return json.load(f)
+
+    def written(self):
+        for root in (os.path.join(self.out, 'reports'), self.home):
+            for d, _, files in os.walk(root):
+                for f in files:
+                    with open(os.path.join(d, f), 'rb') as fh:
+                        yield os.path.join(d, f), fh.read().decode()
+
+    def test_without_a_key_every_decision_gets_the_template_report(self):
+        t = Fake(template.render)
+        step = self.gen(transport=t)
+        self.assertEqual(t.calls, [])
+        self.assertEqual((step['status'], step['decisions'], step['shown']), ('DONE', 3, {'template': 3, 'llm': 0}))
+        r = self.record(1)
+        self.assertEqual((r['schema'], r['shown'], r['badge']), ('odys.incident-report.v1', 'template', 'Template report'))
+        self.assertEqual((r['llm']['status'], r['llm']['provider'], r['llm']['model']), ('NO_KEY', 'anthropic', 'claude-sonnet-5-5'))
+        self.assertEqual(r['markdown'], r['template_markdown'])
+        self.assertEqual(r['decision_id'], 'dec-test-rev2-d1')
+        self.assertEqual(r['decision_sha256'], fixture.decisions()[1]['seal']['content_sha256'])
+        self.assertEqual(r['content_sha256'], ri.oc.sha256_obj({k: v for k, v in r.items() if k != 'content_sha256'}))
+        with open(os.path.join(self.out, 'reports', fixture.EP, 'd001', 'INCIDENT-REPORT.md')) as f:
+            self.assertEqual(f.read(), r['markdown'])
+        self.assertEqual([c['id'] for c in r['citations']][:2], ['ev-1', 'ev-2'])
+
+    def test_a_grounded_llm_text_is_shown_with_its_record(self):
+        t = Fake(lambda b: template.render(b).replace('The Brain summarised it as', 'In the Brain\'s words'))
+        step = self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
+        self.assertEqual(step['shown'], {'template': 0, 'llm': 3})
+        r = self.record(1)
+        self.assertEqual((r['shown'], r['badge']), ('llm', 'Written by anthropic claude-sonnet-5-5 from ODYS evidence'))
+        self.assertIn("In the Brain's words", r['markdown'])
+        llm = r['llm']
+        self.assertEqual((llm['status'], llm['input_tokens'], llm['output_tokens'], llm['cache_hit']), ('ACCEPTED', 5000, 1500, False))
+        self.assertEqual(llm['cost_estimate_usd'], 0.025)
+        self.assertIn('estimate', llm['cost_note'])
+        for k in ('prompt_sha256', 'response_sha256'):
+            self.assertRegex(llm[k], r'^[0-9a-f]{64}$')
+        self.assertIsInstance(llm['latency_ms'], int)
+        self.assertEqual(r['grounding'], {'passed': True, 'problems': []})
+        self.assertEqual(t.calls[0]['url'], 'https://api.anthropic.com/v1/messages')
+
+    def test_a_replay_shows_the_cached_text_without_a_request(self):
+        self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=Fake(template.render))
+        first = self.record(2)
+        t = Fake(lambda b: 'something else entirely')
+        shutil.rmtree(os.path.join(self.out, 'reports'))
+        self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
+        again = self.record(2)
+        self.assertEqual(t.calls, [])
+        self.assertEqual(again['markdown'], first['markdown'])
+        self.assertTrue(again['llm']['cache_hit'])
+        self.assertEqual(again['llm']['response_sha256'], first['llm']['response_sha256'])
+
+    def test_an_ungrounded_text_is_rejected_and_the_template_shown_with_the_reasons(self):
+        t = Fake(lambda b: template.render(b).replace('with confidence 0.8', 'with confidence 0.85').replace('[ev:ev-1]', '[ev:ev-99]'))
+        self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
+        r = self.record(1)
+        self.assertEqual((r['shown'], r['badge'], r['llm']['status']), ('template', 'Template report', 'REJECTED'))
+        self.assertFalse(r['grounding']['passed'])
+        self.assertTrue(any('ev-99' in p for p in r['grounding']['problems']))
+        self.assertTrue(any('0.85' in p for p in r['grounding']['problems']))
+        self.assertEqual(r['markdown'], r['template_markdown'])
+        self.assertNotIn('with confidence 0.85', json.dumps(r), 'the rejected text is not kept in the record')
+
+    def test_a_provider_failure_never_fails_the_step(self):
+        step = self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=Fake(template.render, status=529))
+        self.assertEqual(step['status'], 'DONE')
+        r = self.record(0)
+        self.assertEqual((r['shown'], r['llm']['status']), ('template', 'FAILED'))
+        self.assertIn('529', r['llm']['reason'])
+
+        def boom(*a, **k):
+            raise RuntimeError('unexpected')
+        shutil.rmtree(os.path.join(self.out, 'reports'))
+        step = self.gen(env=self.env(ANTHROPIC_API_KEY=KEY, XDG_CACHE_HOME=os.path.join(self.d, 'c2')), transport=boom)
+        self.assertEqual((step['status'], self.record(0)['llm']['status']), ('DONE', 'FAILED'))
+
+    def test_the_deadline_leaves_the_rest_to_the_template(self):
+        clock = itertools.chain([0, 0], itertools.repeat(10 ** 6))
+        with mock.patch.object(ir.time, 'monotonic', lambda: next(clock)):
+            self.gen(env=self.env(ANTHROPIC_API_KEY=KEY))
+        self.assertEqual([self.record(i)['llm']['status'] for i in range(3)], ['ACCEPTED', 'DEADLINE', 'DEADLINE'])
+
+    def test_provider_none_and_template_requested(self):
+        cfg = os.path.join(self.d, 'reports.json')
+        with open(cfg, 'w') as f:
+            json.dump({'provider': 'none'}, f)
+        self.gen(env=self.env(ANTHROPIC_API_KEY=KEY, ODYS_REPORTS_CONFIG=cfg))
+        self.assertEqual((self.record(0)['llm']['status'], self.record(0)['llm']['provider']), ('NOT_CONFIGURED', 'none'))
+        t = Fake(template.render)
+        self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t, template_only=True)
+        self.assertEqual((self.record(0)['llm']['status'], t.calls), ('TEMPLATE_REQUESTED', []))
+
+    def test_the_key_is_never_written_and_the_request_carries_it_only_in_its_header(self):
+        t = Fake(template.render)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
+            self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=Fake(lambda b: 'bad [ev:x]'), )
+        self.assertNotIn(KEY, buf.getvalue())
+        for path, text in self.written():
+            self.assertNotIn(KEY, text, path)
+        for c in t.calls:
+            self.assertNotIn(KEY, json.dumps(c['body']))
+            self.assertEqual(c['headers']['x-api-key'], KEY)
+
+    def test_only_brain_safe_files_are_read_and_no_evaluator_value_reaches_the_prompt_or_the_report(self):
+        opened = []
+        real_open, real_os_open = builtins.open, os.open
+
+        def spy_open(f, *a, **k):
+            opened.append(str(f))
+            return real_open(f, *a, **k)
+
+        def spy_os_open(f, *a, **k):
+            opened.append(str(f))
+            return real_os_open(f, *a, **k)
+        t = Fake(template.render)
+        with mock.patch.object(builtins, 'open', spy_open), mock.patch.object(os, 'open', spy_os_open):
+            self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
+        under = [os.path.relpath(p, self.out) for p in opened if p.startswith(self.out + os.sep)]
+        reads = [p for p in under if not p.startswith('reports' + os.sep)]
+        self.assertTrue(reads)
+        for p in reads:
+            self.assertTrue(ri.brain_safe(p.replace(os.sep, '/')), p)
+        for c in t.calls:
+            self.assertNotIn(fixture.CANARY, json.dumps(c['body']))
+            self.assertNotIn(self.d, json.dumps(c['body']))
+        for path, text in self.written():
+            self.assertNotIn(fixture.CANARY, text, path)
+
+    def test_a_decision_that_does_not_verify_gets_no_report_and_the_step_says_so(self):
+        p = os.path.join(self.out, 'run', fixture.EP, 'brain', 'd002', 'decision.json')
+        with open(p) as f:
+            d = json.load(f)
+        d['confidence']['value'] = 0.99
+        with open(p, 'w') as f:
+            json.dump(d, f)
+        step = self.gen()
+        self.assertEqual(step['status'], 'PARTIAL')
+        self.assertEqual([x['index'] for x in step['refused']], [2])
+        self.assertFalse(os.path.exists(os.path.join(self.out, 'reports', fixture.EP, 'd002', 'INCIDENT-REPORT.json')))
+        with open(os.path.join(self.out, 'reports', fixture.EP, 'REPORT-STEP.json')) as f:
+            self.assertEqual(json.load(f)['status'], 'PARTIAL')
+
+    def test_the_command_line(self):
+        buf = io.StringIO()
+        with redirect_stdout(buf), mock.patch.dict(os.environ, self.env(), clear=True):
+            rc = ir.main(['--post-seal', self.out, '--episode', fixture.EP, '--json'])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(buf.getvalue())['shown'], {'template': 3, 'llm': 0})
+        with redirect_stdout(io.StringIO()), mock.patch.dict(os.environ, self.env(), clear=True):
+            self.assertEqual(ir.main(['--post-seal', self.out, '--episode', 'ep-00000000000000000000']), 2)
+
+    def test_reports_are_private_files(self):
+        self.gen()
+        base = os.path.join(self.out, 'reports')
+        self.assertEqual(os.stat(base).st_mode & 0o077, 0)
+        for d, _, files in os.walk(base):
+            for f in files:
+                self.assertEqual(os.stat(os.path.join(d, f)).st_mode & 0o077, 0, f)
+        self.assertTrue(all(re.fullmatch(r'd\d{3}|REPORT-STEP\.json', n) for n in os.listdir(os.path.join(base, fixture.EP))))
+
+
+if __name__ == '__main__':
+    unittest.main()

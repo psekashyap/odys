@@ -1,0 +1,232 @@
+"""LLM providers of the incident report narrator: Anthropic (Messages API) and OpenAI (Chat Completions), over HTTPS with
+the standard library only (urllib, ssl). The HTTPS proxy of the environment is honoured (urllib's ProxyHandler) and the
+system CA bundle verifies the server (ssl.create_default_context; SSL_CERT_FILE is honoured).
+
+Configuration (load_config): reports-config.json beside this file, then the fields of ODYS_REPORTS_CONFIG=<file> or else
+~/.odys/reports.json. Keys (load_key): ANTHROPIC_API_KEY / OPENAI_API_KEY, else that line of ~/.odys/llm.env, a regular
+file of this user with mode 0600 or stricter (a looser mode, another owner or a symlink is refused). A key is held in
+memory for the request only: it is never logged, recorded, cached or put in an error message.
+
+The model receives only the report input (report_input.build_bundle) and the rules (SYSTEM); prompt_problems() refuses to
+send a prompt that holds an absolute path, this user's or this host's name, or a key.
+"""
+import json
+import os
+import re
+import ssl
+import stat
+import time
+import urllib.error
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_CONFIG = os.path.join(HERE, 'reports-config.json')
+PROVIDERS = ('none', 'anthropic', 'openai')
+KEY_ENV = {'anthropic': 'ANTHROPIC_API_KEY', 'openai': 'OPENAI_API_KEY'}
+ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages'
+ANTHROPIC_VERSION = '2026-10-21'
+OPENAI_URL = 'https://api.openai.com/v1/chat/completions'
+FIELDS = ('schema', 'about', 'provider', 'models', 'timeout_s', 'total_timeout_s', 'max_tokens', 'anthropic_effort', 'prices_note',
+          'prices_usd_per_mtok')
+MAX_RESPONSE = 4 << 20
+PROMPT_VERSION = 'odys-incident-report-1'
+
+SYSTEM = """You rewrite one ODYS incident record into a root-cause-analysis report for a person.
+Rules:
+- Restate only what the record says. You never decide, never suggest or recommend an action, never speculate beyond the record, and you have no access to ground truth.
+- Output plain Markdown with exactly these second-level headings, once each, in this order: ## Summary, ## Impact, ## Timeline, ## Likely root cause, ## Evidence, ## Actions taken and rejected, ## Recovery, ## Open questions. Nothing before ## Summary and no other heading.
+- No HTML, no links, no images, no URLs, no tables, no code and no backticks. Use no square brackets except citations.
+- Cite the record's evidence after each factual sentence as [ev:ID], using only the ids of the record's "evidence" list (several: [ev:a, ev:b]).
+- Every sentence in ## Likely root cause and ## Evidence carries a citation. ## Likely root cause states the decision's confidence (decision.confidence.value).
+- Copy every number, time and timestamp exactly as the record writes it. Do not round, convert, compute, estimate or spell out a number, and write no number the record does not contain. A percentage is allowed only as a record value times 100 exactly. State durations only as the record does, in seconds.
+- ## Actions taken and rejected gives each candidate action with its status and reason, and the governance verdict with its refusals. ## Recovery says only what ODYS observed after the decision. ## Open questions lists what the record leaves unresolved."""
+
+
+class ProviderError(Exception):
+    pass
+
+
+def _read_json(path):
+    with open(path) as f:
+        return json.load(f)
+
+
+def load_config(env=None, home=None):
+    """The narrator configuration with 'model' (the provider's model) and 'problems' ([] when usable)."""
+    env = os.environ if env is None else env
+    home = home or os.path.expanduser('~')
+    c = _read_json(DEFAULT_CONFIG)
+    problems = []
+    user = env.get('ODYS_REPORTS_CONFIG') or (os.path.join(home, '.odys', 'reports.json')
+                                              if os.path.isfile(os.path.join(home, '.odys', 'reports.json')) else None)
+    if user:
+        try:
+            u = _read_json(user)
+        except (OSError, ValueError) as e:
+            u = {}
+            problems.append('the reports config %s does not load (%s)' % (os.path.basename(user), type(e).__name__))
+        if not isinstance(u, dict):
+            u, problems = {}, problems + ['the reports config is not an object']
+        for k, v in u.items():
+            if k not in FIELDS:
+                problems.append('the reports config has an unknown field %r' % k)
+            elif k == 'models' and isinstance(v, dict):
+                c['models'] = dict(c['models'], **v)
+            elif k == 'prices_usd_per_mtok' and isinstance(v, dict):
+                c[k] = dict(c[k], **{p: dict(c[k].get(p) or {}, **(m or {})) for p, m in v.items()})
+            else:
+                c[k] = v
+    if c.get('provider') not in PROVIDERS:
+        problems.append('provider must be one of %s' % ', '.join(PROVIDERS))
+    for k in ('timeout_s', 'total_timeout_s', 'max_tokens'):
+        if isinstance(c.get(k), bool) or not isinstance(c.get(k), int) or c[k] <= 0:
+            problems.append('%s must be a positive integer' % k)
+    c['model'] = (c.get('models') or {}).get(c.get('provider')) if c.get('provider') in KEY_ENV else None
+    if c.get('provider') in KEY_ENV and not (isinstance(c['model'], str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}', c['model'])):
+        problems.append('provider %s needs a model in models.%s (an OpenAI model has no default)' % (c.get('provider'), c.get('provider')))
+        c['model'] = None
+    c['problems'] = problems
+    return c
+
+
+def load_key(provider, env=None, home=None):
+    """(key, None), (None, None) when no key is set, or (None, why) when the key file is refused. `why` holds no key."""
+    env = os.environ if env is None else env
+    name = KEY_ENV.get(provider)
+    if not name:
+        return None, None
+    if env.get(name):
+        return env[name], None
+    path = os.path.join(home or os.path.expanduser('~'), '.odys', 'llm.env')
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None, None
+    except OSError:
+        return None, '~/.odys/llm.env is refused: not a regular file of this user (a symlink is refused)'
+    with os.fdopen(fd) as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+            return None, '~/.odys/llm.env is refused: not a regular file of this user'
+        if st.st_mode & 0o077:
+            return None, '~/.odys/llm.env is refused: its mode %04o is looser than 0600 (chmod 600 ~/.odys/llm.env)' % stat.S_IMODE(st.st_mode)
+        for line in f.read(1 << 16).splitlines():
+            k, sep, v = line.strip().partition('=')
+            if sep and k.strip() == name:
+                v = v.strip()
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in '"\'':
+                    v = v[1:-1]
+                return (v or None), None
+    return None, None
+
+
+def build_prompt(bundle):
+    return {'system': SYSTEM, 'user': 'ODYS incident record (JSON):\n' + json.dumps(bundle, indent=1, sort_keys=True, ensure_ascii=False)}
+
+
+GENERIC_ACCOUNTS = ('root', 'user', 'admin', 'ubuntu', 'runner', 'node', 'odys')   # name no person: not looked for
+ABSOLUTE_PATH = re.compile(r'(?<![\w.-])/(home|root|tmp|Users|var|etc|opt|private|mnt|srv|run)/')
+
+
+def prompt_problems(prompt, env=None, user=None, host=None):
+    """Why a prompt may not be sent: it holds an absolute path, the user's or the host's name (a generic account name such
+    as root names no person and is not looked for), or a key."""
+    env = os.environ if env is None else env
+    if user is None:
+        import getpass
+        try:
+            user = getpass.getuser()
+        except Exception:     # noqa: BLE001 - no user name: nothing to look for
+            user = ''
+    if host is None:
+        import socket
+        host = socket.gethostname()
+    text = prompt['system'] + '\n' + prompt['user']
+    p = []
+    if ABSOLUTE_PATH.search(text):
+        p.append('the prompt holds an absolute path')
+    for what, word in (('user', user), ('host', host)):
+        if word and len(word) >= 3 and word.lower() not in GENERIC_ACCOUNTS and re.search(r'(?<![A-Za-z0-9])%s(?![A-Za-z0-9])' % re.escape(word), text):
+            p.append('the prompt holds this %s name' % what)
+    for name in KEY_ENV.values():
+        if env.get(name) and env[name] in text:
+            p.append('the prompt holds a key')
+    return p
+
+
+def request_body(provider, model, prompt, cfg):
+    if provider == 'anthropic':
+        body = {'model': model, 'max_tokens': cfg['max_tokens'], 'system': prompt['system'],
+                'messages': [{'role': 'user', 'content': prompt['user']}]}
+        if cfg.get('anthropic_effort'):
+            body['output_config'] = {'effort': cfg['anthropic_effort']}
+        return body
+    return {'model': model, 'max_completion_tokens': cfg['max_tokens'],
+            'messages': [{'role': 'system', 'content': prompt['system']}, {'role': 'user', 'content': prompt['user']}]}
+
+
+def https_post(url, headers, body, timeout):
+    """(status, response bytes) of one HTTPS POST: the system CA bundle, the environment's proxy, no redirect to http."""
+    if not url.startswith('https://'):
+        raise ProviderError('only https endpoints are used')
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    req = urllib.request.Request(url, data=body, headers=headers, method='POST')
+    try:
+        with opener.open(req, timeout=timeout) as r:
+            return r.status, r.read(MAX_RESPONSE + 1)
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(MAX_RESPONSE + 1)
+    except (urllib.error.URLError, OSError, ssl.SSLError) as e:
+        raise ProviderError('the request failed: %s' % type(getattr(e, 'reason', e)).__name__) from None
+
+
+def call(provider, model, key, prompt, cfg, transport=https_post):
+    """{'text', 'input_tokens', 'output_tokens', 'stop_reason', 'model', 'latency_ms', 'raw'} of one request; ProviderError
+    for a failed, truncated or refused answer (its message never holds the key)."""
+    body = json.dumps(request_body(provider, model, prompt, cfg)).encode()
+    if provider == 'anthropic':
+        headers = {'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': ANTHROPIC_VERSION}
+        url = ANTHROPIC_URL
+    elif provider == 'openai':
+        headers = {'content-type': 'application/json', 'authorization': 'Bearer ' + key}
+        url = OPENAI_URL
+    else:
+        raise ProviderError('no provider')
+    t0 = time.monotonic()
+    status, raw = transport(url, headers, body, cfg['timeout_s'])
+    latency = int((time.monotonic() - t0) * 1000)
+    if len(raw) > MAX_RESPONSE:
+        raise ProviderError('the answer is larger than %d bytes' % MAX_RESPONSE)
+    try:
+        doc = json.loads(raw.decode())
+    except (UnicodeDecodeError, ValueError):
+        raise ProviderError('HTTP %s: the answer is not JSON' % status) from None
+    if status != 200:
+        err = doc.get('error') if isinstance(doc, dict) else None
+        kind = err.get('type') if isinstance(err, dict) else None
+        raise ProviderError('HTTP %s%s' % (status, (' (%s)' % kind) if isinstance(kind, str) and re.fullmatch(r'[a-z_]{1,64}', kind) else ''))
+    usage = doc.get('usage') or {}
+    if provider == 'anthropic':
+        stop = doc.get('stop_reason')
+        text = ''.join(b.get('text', '') for b in doc.get('content') or [] if isinstance(b, dict) and b.get('type') == 'text')
+        tin, tout, ok = usage.get('input_tokens'), usage.get('output_tokens'), stop == 'end_turn'
+    else:
+        ch = (doc.get('choices') or [{}])[0]
+        stop = ch.get('finish_reason')
+        text = (ch.get('message') or {}).get('content') or ''
+        tin, tout, ok = usage.get('prompt_tokens'), usage.get('completion_tokens'), stop == 'stop'
+    if not ok:
+        raise ProviderError('the answer stopped with %s' % (stop if isinstance(stop, str) and len(stop) < 40 else 'an unknown reason'))
+    return {'text': text, 'input_tokens': tin if isinstance(tin, int) else None, 'output_tokens': tout if isinstance(tout, int) else None,
+            'stop_reason': stop, 'model': doc.get('model') if isinstance(doc.get('model'), str) else model, 'latency_ms': latency}
+
+
+def estimate_cost(cfg, provider, model, tokens_in, tokens_out):
+    """An estimate in USD from the configured list prices, or None when the model is not listed or a count is missing."""
+    price = ((cfg.get('prices_usd_per_mtok') or {}).get(provider) or {}).get(model)
+    if not isinstance(price, dict) or not isinstance(tokens_in, int) or not isinstance(tokens_out, int):
+        return None
+    try:
+        return round((tokens_in * float(price['input']) + tokens_out * float(price['output'])) / 1e6, 6)
+    except (KeyError, TypeError, ValueError):
+        return None
