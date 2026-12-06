@@ -55,7 +55,7 @@ CANDIDATES = 128           # bounded deterministic search (provider worlds are r
 STEP_DURATION_S = 240
 SELECTION_RULE = 'odys.factory.v2.selection-rule.v1 (planner.py docstring)'
 # The family table of the one-command Factory. params: the most severe predeclared rung inside the actuator bounds
-#   F01 pod_count [1,1]; F03/F05: last ladder entry of production/configs/D7F4_CONTINUOUS_PRODUCTION_V1.json;
+#   F01 pod_count [1,1]; F03/F05: last ladder entry of production/configs/continuous-production.json;
 #   F07 partition -1 (the whole topic of the consumer slot; actuator bound [-1, 2^20]);
 #   F08 delay_ms 1000 (top of the V1 C13 ladder [500, 1000]; actuator bound [1, 10000]);
 #   F09 latency_ms 300 (V1 lr-d4-p10 rung; actuator bound [1, 10000]).

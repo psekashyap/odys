@@ -296,8 +296,8 @@ class GH5Evaluator(unittest.TestCase):
                 for k in contract['acceptance']['checks']:
                     self.assertIn('CONTRACT:%s' % k['id'], ids)
 
-    def test_go_python_v4_crosslang_handoff_is_current(self):
-        """The Go side (arena/cmd/quiescence-eval python_parity_test.go, not rebuilt here) compares quiescence-eval -contract on every v4-* fixture
+    def test_go_python_crosslang_handoff_is_current(self):
+        """The Go side (arena/cmd/quiescence-eval python_parity_test.go, not rebuilt here) compares quiescence-eval -contract on every q01-* fixture
         with independent-checks.json; that file must be exactly what the independent evaluator computes now."""
         go = os.path.join(REPO, 'arena', 'cmd', 'quiescence-eval', 'python_parity_test.go')
         with open(go) as f:
@@ -307,12 +307,12 @@ class GH5Evaluator(unittest.TestCase):
         self.assertIn('"-contract"', src)
         self.assertIn('quiescence.SetGateADepartureEnabled(true)', src)
         self.assertFalse(EV4.GATE_A_DEPARTURE_ENABLED)          # production default: the guard computation stays fail-closed
-        cases = sorted(n for n in os.listdir(EVAL_FX) if n.startswith('v4-'))
+        cases = sorted(n for n in os.listdir(EVAL_FX) if n.startswith('q01-'))
         self.assertGreaterEqual(len(cases), 3)
         for name in cases:
             with self.subTest(case=name):
                 c = EvalCase(name, self.tmp)
-                with departure_enabled(name.startswith('v4-gate-')):   # = python_parity_test.go SetGateADepartureEnabled
+                with departure_enabled(name.startswith('q01-gate-')):   # = python_parity_test.go SetGateADepartureEnabled
                     got = [{'id': x['id'], 'status': x['status'], 'values': x['values']} for x in c.independent()['checks']]
                 want = load(os.path.join(c.dir, 'independent-checks.json'))
                 self.assertEqual([(x['id'], x['status']) for x in want], [(x['id'], x['status']) for x in got])
@@ -405,7 +405,7 @@ class GH5Evaluator(unittest.TestCase):
     def test_iface_19_unmeasured_guard_never_masks_a_recovery_fail(self):
         """D-STAT-5: an UNMEASURED guard (gate_a_departure fail-closed MISSING) is never a departure: the recovery FAIL stands and the
         disposition is REJECT, exactly the iface 1.9 reference contract.guard_disposition."""
-        c = EvalCase('v4-gate-departure-recovery', self.tmp)
+        c = EvalCase('q01-gate-departure-recovery', self.tmp)
         con = load(c.contract)
         self.assertFalse(EV4.GATE_A_DEPARTURE_ENABLED)
         v = c.synthetic_driver()
@@ -426,7 +426,7 @@ class GH5Evaluator(unittest.TestCase):
         # the departure is MEASURED by the evaluator's own (review-gated, default-off) two_sample_departure on the committed
         # gate_a_departure golden stage, switched on exactly as the Go cross-language test does; nothing is patched
         with departure_enabled(True):
-            c = EvalCase('v4-gate-departure-recovery', os.path.join(self.tmp, 'dep'))
+            c = EvalCase('q01-gate-departure-recovery', os.path.join(self.tmp, 'dep'))
             con = load(c.contract)
             v = c.synthetic_driver()
             r = c.run()
@@ -449,7 +449,7 @@ class GH5Evaluator(unittest.TestCase):
             valid_i6(self, r)
             self.assertEqual(r['disposition'], E.INCONCLUSIVE, r['reasons'])
             # a stale 1.8 (L-1) driver: the recovery FAIL kept, outcome REJECT -> disagreement, never a verdict
-            c2 = EvalCase('v4-gate-departure-recovery', os.path.join(self.tmp, 'stale'))
+            c2 = EvalCase('q01-gate-departure-recovery', os.path.join(self.tmp, 'stale'))
 
             def l1(d):
                 x = next(y for y in d['checks'] if y['id'] == 'Q01-FAMILY-RECOVERY:f02_p95_ratio')
@@ -460,7 +460,7 @@ class GH5Evaluator(unittest.TestCase):
             self.assertEqual(r2['disposition'], E.INVALID)
             self.assertTrue(any(x.startswith('DRIVER_DISAGREEMENT') for x in r2['reasons']), r2['reasons'])
             # D-STAT-5a: the record frozen after the application: Q01-FREEZE FAILs and is NOT downgraded by the departure
-            c3 = EvalCase('v4-gate-departure-recovery', os.path.join(self.tmp, 'freeze'))
+            c3 = EvalCase('q01-gate-departure-recovery', os.path.join(self.tmp, 'freeze'))
             t = {k: x for k, x in load(c3.tolerances).items() if k != 'content_sha256'}
             t['derivation']['frozen_at'] = '2027-01-15T08:20:00Z'
             with open(c3.tolerances, 'w') as f:
@@ -482,7 +482,7 @@ class GH5Evaluator(unittest.TestCase):
         """I10 1.8 (D-1 / D-2): every binomial statistic the evaluator reports uses the directional, exact-at-multiples effective
         counts of the iface reference metrics.effective_counts at the contract's pinned inflation, through the CLI's I6 rows."""
         seen = 0
-        for name in ('v4-binomial', 'v4-errors'):
+        for name in ('q01-binomial', 'q01-errors'):
             with self.subTest(case=name):
                 c = EvalCase(name, self.tmp)
                 con = load(c.contract)

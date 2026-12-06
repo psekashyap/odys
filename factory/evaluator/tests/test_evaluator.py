@@ -35,7 +35,7 @@ from factory.evaluator import tolerances as T  # noqa: E402
 from factory.evaluator import q01_contract as v4  # noqa: E402
 
 FX = os.path.join(HERE, 'fixtures', 'synthetic')
-CASES = ('pass', 'reject', 'inconclusive', 'v4-latency', 'v4-errors', 'v4-binomial', 'v4-anchor', 'v4-anchor-over', 'v4-guard')
+CASES = ('pass', 'reject', 'inconclusive', 'q01-latency', 'q01-errors', 'q01-binomial', 'q01-anchor', 'q01-anchor-over', 'q01-guard')
 PRECONDITIONS = ('CONTRACT', 'MEASUREMENT_SEAL', 'TOLERANCES', 'SEAL', 'IDENTITY', 'LIFECYCLE', 'DRIVER', 'SERIALISATION')
 C12_SHA = 'ed5ef8e3c1326aa0babe85639d9b0dbe9f6bbabc4f38db06da59ea84b00ab69b'
 
@@ -147,7 +147,7 @@ class FixtureDeterminism(unittest.TestCase):
         """The M-6 handoff (independent-checks.json, Go verdict shape) equals what the evaluator computes now."""
         sys.path.insert(0, os.path.join(HERE, 'fixtures'))
         import make_fixtures as MF
-        for case in ('v4-latency', 'v4-errors', 'v4-binomial', 'v4-anchor', 'v4-anchor-over', 'v4-guard'):
+        for case in ('q01-latency', 'q01-errors', 'q01-binomial', 'q01-anchor', 'q01-anchor-over', 'q01-guard'):
             with self.subTest(case=case):
                 got = json.loads(json.dumps(MF.independent_checks(os.path.join(FX, case))))
                 self.assertEqual(load(os.path.join(FX, case, 'independent-checks.json')), got)
@@ -414,21 +414,21 @@ class Disagreement(unittest.TestCase):
             v['checks'][-1]['status'] = 'PASS'
         self.disagree('inconclusive', f)
 
-    def test_v4_tampered_p_value(self):
+    def test_tampered_q01_p_value(self):
         def f(v):
             next(c for c in v['checks'] if c['id'] == 'Q01-EFFECT:f03_c4')['values']['p_value'] = 0.2
-        self.disagree('v4-errors', f)
+        self.disagree('q01-errors', f)
 
 
-class ContractV4(unittest.TestCase):
+class Q01ContractCases(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
 
     def tearDown(self):
         shutil.rmtree(self.tmp)
 
-    def test_v4_cases_trainable_with_synthetic_driver(self):
-        for name in ('v4-latency', 'v4-errors'):
+    def test_q01_cases_trainable_with_synthetic_driver(self):
+        for name in ('q01-latency', 'q01-errors'):
             c = Case(name, self.tmp + name)
             c.synthetic_driver()
             r = c.run()
@@ -438,8 +438,8 @@ class ContractV4(unittest.TestCase):
             self.assertIn('Q01-FREEZE', ids)
             self.assertFalse([i for i in ids if i.startswith('CONTRACT:')])   # v4: the record's own <group>:<id> rows
 
-    def test_v4_errors_values(self):
-        v = Case('v4-errors', self.tmp).independent()
+    def test_q01_errors_values(self):
+        v = Case('q01-errors', self.tmp).independent()
         by = {c['id']: c for c in v['checks']}
         c4 = by['Q01-EFFECT:f03_c4']
         self.assertEqual((c4['status'], c4['values']['k'], c4['values']['n']), ('PASS', 63.0, 210.0))
@@ -462,7 +462,7 @@ class ContractV4(unittest.TestCase):
         self.assertEqual([c['id'] for c in v['checks'] if ':' in c['id']], ['Q01-EFFECT:f03_c4', 'Q01-EFFECT:f03_delta', 'Q01-FAMILY-RECOVERY:f03_band'])
 
     def test_n_required_not_met_is_missing(self):
-        c = Case('v4-latency', self.tmp)
+        c = Case('q01-latency', self.tmp)
 
         def f(t):
             t['families']['F-SERVICE-LATENCY']['effect'][0]['check']['n_required']['value'] = 1000
@@ -477,7 +477,7 @@ class ContractV4(unittest.TestCase):
 
     def test_inflation_mismatch_with_contract_is_invalid(self):
         for value in (2.0, None):   # None: absent in the record = 1, the contract states 1.4
-            c = Case('v4-latency', self.tmp + str(value))
+            c = Case('q01-latency', self.tmp + str(value))
             c.rewrite_tolerances(lambda t: t['families']['F-SERVICE-LATENCY']['effect'][0]['check'].__setitem__('n_effective_inflation', value))
             c.synthetic_driver()
             r = c.run()
@@ -486,7 +486,7 @@ class ContractV4(unittest.TestCase):
             self.assertTrue(any('CONTRACT_RECORD_MISMATCH' in x and 'f02_p95' in x for x in r['reasons']), r['reasons'])
 
     def test_inflation_scales_sufficiency(self):
-        c = Case('v4-latency', self.tmp)   # n = 210 effect observations; 200 x 1.4 = 280 > 210
+        c = Case('q01-latency', self.tmp)   # n = 210 effect observations; 200 x 1.4 = 280 > 210
         c.rewrite_tolerances(lambda t: t['families']['F-SERVICE-LATENCY']['effect'][0]['check']['n_required'].__setitem__('value', 200))
         c.rewrite_contract(lambda k: k['acceptance']['checks'][0]['n_required'].__setitem__('value', 200))
         row = next(x for x in c.independent()['checks'] if x['id'] == 'Q01-EFFECT:f02_p95')
@@ -496,7 +496,7 @@ class ContractV4(unittest.TestCase):
         self.assertEqual(c.run()['disposition'], E.INCONCLUSIVE)
 
     def test_compound_only_metric_refused(self):
-        c = Case('v4-latency', self.tmp)
+        c = Case('q01-latency', self.tmp)
 
         def f(t):
             t['families']['F-SERVICE-LATENCY']['recovery'][0]['metric'] = 'compound_member_attribution'
@@ -508,20 +508,20 @@ class ContractV4(unittest.TestCase):
         self.assertEqual(v['outcome'], 'INCONCLUSIVE')
 
     def test_freeze_after_application_fails(self):
-        c = Case('v4-latency', self.tmp)
+        c = Case('q01-latency', self.tmp)
         c.rewrite_tolerances(lambda t: t['derivation'].__setitem__('frozen_at', '2027-01-15T08:06:40Z'))
         v = c.independent()
         self.assertEqual(next(x for x in v['checks'] if x['id'] == 'Q01-FREEZE')['status'], 'FAIL')
         self.assertEqual(v['outcome'], 'REJECT')
 
     def test_shape_mismatch_fails_identity(self):
-        c = Case('v4-latency', self.tmp)
+        c = Case('q01-latency', self.tmp)
         c.rewrite_tolerances(lambda t: t['shape'].__setitem__('scenario_shape', 'E3'))
         v = c.independent()
         self.assertEqual(next(x for x in v['checks'] if x['id'] == 'Q01-ID')['status'], 'FAIL')
 
     def test_record_derivation_must_be_the_contracts(self):
-        c = Case('v4-latency', self.tmp)
+        c = Case('q01-latency', self.tmp)
         c.rewrite_tolerances(lambda t: t['derivation'].__setitem__('derivation_sha256', '7' * 64))
         c.synthetic_driver()
         r = c.run()
@@ -529,7 +529,7 @@ class ContractV4(unittest.TestCase):
         self.assertIn('TOLERANCES', failed(r))
 
     def test_record_validation(self):
-        with open(os.path.join(FX, 'v4-errors', 'tolerances.json'), 'rb') as f:
+        with open(os.path.join(FX, 'q01-errors', 'tolerances.json'), 'rb') as f:
             t = T.parse(f.read())
         self.assertEqual(T.validate(t), [])
         bad = json.loads(json.dumps(t))
@@ -546,7 +546,7 @@ class ContractV4(unittest.TestCase):
         self.assertTrue(any('check is required' in p for p in T.validate(bad)))
 
     def test_record_content_stamp(self):
-        raw = load(os.path.join(FX, 'v4-errors', 'tolerances.json'))
+        raw = load(os.path.join(FX, 'q01-errors', 'tolerances.json'))
         raw['families']['F-ERROR-RATE']['effect'][1]['value'] = 0.21
         self.assertTrue(any('content_sha256' in p for p in T.validate(T.parse(json.dumps(raw).encode()))))
 

@@ -1,0 +1,24 @@
+{
+ "case_id": "synthetic-q01-binomial",
+ "content_sha256": "2f92f6e8a310732facc8dd6762d167dd5b4fbc8b9a16145ab5bc877c621c59be",
+ "contract_sha256": "1bf215ac9606edf7127a57c8d030b4e17af954b34a337b4dbae54537e4f27271",
+ "domain_sha256": "5e619184f4f07ae11376f0c95f0607cdcf507ef985d07b6e24fdd4c97c953f7c",
+ "episode_id": "ep-5f0c1a2b3c4d5e6f7a8b",
+ "evaluation_result_sha256": null,
+ "executor_config_sha256": "51c80cf1bc84c74c18b7d98fdf069696f6cab90f403d0b1ec8eebc74688a9a10",
+ "identity_id": "synthetic-q01-binomial.identity",
+ "plan_sha256": "c75bccf4839e3bcb90317713e0b7f3062a0e099013ca5f784457bd2b9d8c3354",
+ "recorded_at": "2027-01-15T08:15:00Z",
+ "schema": "odys.factory.v2.evidence-identity.v1",
+ "seed": 1901234567,
+ "seed_ledger": {
+  "claim_event_sha256": "e218c1a7205f3630b7c05a6a1ccc4396570658df52d63022e0e84ebf3706b1f2",
+  "consume_event_sha256": null,
+  "grant_id": "synthetic-grant",
+  "partition": 0,
+  "schema": "odys.factory.v2.seed-ledger.v1"
+ },
+ "stage_seals": {
+  "episode": "bb91c114743852eba8a3117e1a7cd0c99ff55224080c978adea30e3cbd1942bb"
+ }
+}

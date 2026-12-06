@@ -29,7 +29,7 @@ ACT = 'F-SERVICE-LATENCY'
 CAMPAIGN, CLUSTER = 'V2-SYNTHETIC-FIXTURES', '00000000-0000-4000-8000-000000000001'
 APPLIED, CLEARED = T0 + 400, T0 + 520
 BUCKETS = ('0.05', '0.1', '0.25', '0.5', '1', '+Inf')
-# 'fine' stage (v4-latency): fast observations in (0.04, 0.05] so a p95 ratio criterion is resolvable under M-1's bucket-width rule
+# 'fine' stage (q01-latency): fast observations in (0.04, 0.05] so a p95 ratio criterion is resolvable under M-1's bucket-width rule
 FINE_BUCKETS = ('0.04', '0.05', '0.1', '0.25', '0.5', '1', '+Inf')
 
 
@@ -37,7 +37,7 @@ def buckets(case):
     return FINE_BUCKETS if case in ('fine', 'anchor', 'anchor-over', 'anchor-readfailed', 'gate-missing', 'gate-heavy') else BUCKETS
 
 
-# v4-anchor / v4-anchor-over (REVIEW-GEN-F-DELTA-7ab50ff N-2): the executor's AFTER_RESTORE_TAIL anchor and the gen-b N-1
+# q01-anchor / q01-anchor-over (REVIEW-GEN-F-DELTA-7ab50ff N-2): the executor's AFTER_RESTORE_TAIL anchor and the gen-b N-1
 # recovery confirmation, within (3 <= 5) and over (7 > 5) the in-flight bound.
 # D-3 (gen-b delta-4 N5-a rate-free TailVerdictFor): pre_removal [applied, cleared) 120 s and attribution [cleared, recovery start)
 # 20 s reads, max_inflight 20 s (bound ceil(rate_lo x 20) = 387 at 2400 calls):
@@ -221,29 +221,29 @@ TOLERANCES = {
     'recovery_observation': {'start_offset_seconds': 20}}
 
 
-V4_FAMILIES = {
-    'v4-latency': ('F02', ACT, {
+CONTRACT_FAMILIES = {
+    'q01-latency': ('F02', ACT, {
         'effect': [('f02_p95', 'target_http_p95_delta_s', '>=', 0.1, 'increase', 'threshold', 'thr', 100, 'observations', None, 0.2)],
         'recovery': [('f02_p95_ratio', 'target_http_p95_ratio', '<=', 2.0, 'decrease', 'threshold', 'rec', 100, 'observations', None, 1.0)]}),
-    'v4-errors': ('F03', 'F-ERROR-RATE', {
+    'q01-errors': ('F03', 'F-ERROR-RATE', {
         'effect': [('f03_c4', 'target_non2xx_exact_binomial', '>=', 0.1, 'increase', 'binomial_upper', 'binom', 100, 'requests', None, 0.2),
                    ('f03_delta', 'target_non2xx_ratio_delta', '>=', 0.2, 'increase', 'threshold', 'thr', 100, 'requests', None, 0.25)],
         'recovery': [('f03_band', 'target_non2xx_exact_binomial', '<=', 0.02, 'decrease', 'binomial_band', 'rec', 100, 'requests', 0.0, 0.0)]}),
-    'v4-anchor': None,        # = v4-latency's families (filled below)
-    'v4-anchor-over': None,
+    'q01-anchor': None,        # = q01-latency's families (filled below)
+    'q01-anchor-over': None,
     # non-degenerate (REVIEW-GEN-F-2960a99 M-6): baseline 10 % errors (kB > 0), 40 % under the fault, 10 % in recovery;
     # binomial_upper with an estimated baseline, a consistency check (error_ppm: 1/3 injected -> expected 1/3 + 2/3 x 0.1 = 0.4),
     # and a band around p0 = 0.1 with alpha(n) > 0. The p0 slot carries error_ppm for binomial_fraction_consistency.
-    'v4-binomial': ('F03', 'F-ERROR-RATE', {
+    'q01-binomial': ('F03', 'F-ERROR-RATE', {
         'effect': [('f03b_upper', 'target_non2xx_exact_binomial', '>=', 0.1, 'increase', 'binomial_upper', 'binom', 100, 'requests', None, 0.2),
                    ('f03b_delta', 'target_non2xx_ratio_delta', '>=', 0.2, 'increase', 'threshold', 'thr', 100, 'requests', None, 0.25),
                    ('f03b_cons', 'binomial_fraction_consistency', '>=', 0.3, 'increase', 'binomial_two_sided', 'cons', 100, 'requests',
                     1e6 / 3, 0.35)],
         'recovery': [('f03b_band', 'target_non2xx_exact_binomial', '<=', 0.05, 'decrease', 'binomial_band', 'rec', 100, 'requests', 0.1, 0.0)]}),
 }
-V4_FAMILIES['v4-anchor'] = V4_FAMILIES['v4-anchor-over'] = V4_FAMILIES['v4-anchor-readfailed'] = V4_FAMILIES['v4-guard'] = \
-    V4_FAMILIES['v4-latency']
-# v4-guard (I4 / I10 1.7): v4-latency's checks plus a guard as in iface contract._guard_check (gate_a_departure, role baseline,
+CONTRACT_FAMILIES['q01-anchor'] = CONTRACT_FAMILIES['q01-anchor-over'] = CONTRACT_FAMILIES['q01-anchor-readfailed'] = CONTRACT_FAMILIES['q01-guard'] = \
+    CONTRACT_FAMILIES['q01-latency']
+# q01-guard (I4 / I10 1.7): q01-latency's checks plus a guard as in iface contract._guard_check (gate_a_departure, role baseline,
 # guard, on_fail INCONCLUSIVE, n_required 12 windows, inflation 1.2); the record carries it in guard_checks. gate_a_departure is
 # not specified yet, so Q01-GUARD is MISSING and the outcome INCONCLUSIVE.
 GUARD_INFLATION = 1.2
@@ -253,17 +253,17 @@ GUARD_INFLATION = 1.2
 # one the line carries fixed synthetic numbers (no Gate-A series: section 5 is not verified).
 #   (id, statistic, window, from the case's Gate-A segments (GATE_SEGMENT_KINDS) or None, fixed (reference, se) without them)
 GATE_GUARDS = {
-    'v4-guard': [('G-GATE-A', 'lograte', 'pre_injection', None, (3.7, 0.2))],
-    'v4-gate-pass': [('g_lograte_base', 'lograte', 'baseline', 'like', None), ('g_ratio_pre', 'ratio', 'pre_injection', 'like', None),
+    'q01-guard': [('G-GATE-A', 'lograte', 'pre_injection', None, (3.7, 0.2))],
+    'q01-gate-pass': [('g_lograte_base', 'lograte', 'baseline', 'like', None), ('g_ratio_pre', 'ratio', 'pre_injection', 'like', None),
                      ('g_p95_pre', 'p95', 'pre_injection', 'like', None)],
-    'v4-gate-departure': [('g_lograte_pre', 'lograte', 'pre_injection', 'low', None), ('g_ratio_base', 'ratio', 'baseline', 'like', None)],
-    'v4-gate-departure-recovery': [('g_lograte_pre', 'lograte', 'pre_injection', 'low', None)],
-    'v4-gate-missing': [('g_ratio_pre', 'ratio', 'pre_injection', None, (0.001, 0.002)),
+    'q01-gate-departure': [('g_lograte_pre', 'lograte', 'pre_injection', 'low', None), ('g_ratio_base', 'ratio', 'baseline', 'like', None)],
+    'q01-gate-departure-recovery': [('g_lograte_pre', 'lograte', 'pre_injection', 'low', None)],
+    'q01-gate-missing': [('g_ratio_pre', 'ratio', 'pre_injection', None, (0.001, 0.002)),
                         ('g_lograte_base', 'lograte', 'baseline', None, (3.69, 0.1))],
-    'v4-gate-heavy': [('g_lograte_pre', 'lograte', 'pre_injection', 'heavy', None), ('g_lograte_base', 'lograte', 'baseline', 'heavy', None)],
+    'q01-gate-heavy': [('g_lograte_pre', 'lograte', 'pre_injection', 'heavy', None), ('g_lograte_base', 'lograte', 'baseline', 'heavy', None)],
 }
 GATE_STEP, GATE_LENGTH = 10.0, 180.0   # 18 base windows: B = [T0 + 10, T0 + 190], P = [T0 + 220, T0 + 400]
-GATE_SEGMENT_KINDS = {'v4-gate-pass': 'like', 'v4-gate-departure': 'mixed', 'v4-gate-departure-recovery': 'mixed', 'v4-gate-heavy': 'heavy'}
+GATE_SEGMENT_KINDS = {'q01-gate-pass': 'like', 'q01-gate-departure': 'mixed', 'q01-gate-departure-recovery': 'mixed', 'q01-gate-heavy': 'heavy'}
 
 
 def _lcg(seed):
@@ -337,22 +337,22 @@ def guard_specs(case):
 
 
 GUARD_SPECS = {c: None for c in GATE_GUARDS}   # filled lazily by guard_specs (membership only)
-# v4-stationarity (review delta-2): v4-latency's checks plus the contract's NON-guard baseline / stationarity checks, which the
+# q01-stationarity (review delta-2): q01-latency's checks plus the contract's NON-guard baseline / stationarity checks, which the
 # record carries in stationarity_checks (check.role = the contract role): a baseline level over B and a P-against-B delta.
-V4_FAMILIES['v4-stationarity'] = V4_FAMILIES['v4-latency']
-STATIONARITY_SPECS = {'v4-stationarity': [
+CONTRACT_FAMILIES['q01-stationarity'] = CONTRACT_FAMILIES['q01-latency']
+STATIONARITY_SPECS = {'q01-stationarity': [
     ('baseline', ('s_base_err', 'baseline_non2xx_level', '<=', 0.05, 'decrease', 'threshold', 'sbase', 100, 'requests', None, 0.0)),
     ('stationarity', ('s_pre_err', 'ns_non2xx_ratio_delta', '<=', 0.02, 'decrease', 'threshold', 'spre', 100, 'requests', None, 0.0))]}
-STAGE_OF = {'pass': 'pass', 'reject': 'reject', 'inconclusive': 'inconclusive', 'v4-latency': 'fine', 'v4-errors': 'errors',
-            'v4-binomial': 'binomial', 'v4-anchor': 'anchor', 'v4-anchor-over': 'anchor-over', 'v4-anchor-readfailed': 'anchor-readfailed', 'v4-guard': 'fine',
-            'v4-stationarity': 'fine', 'v4-gate-pass': 'fine', 'v4-gate-departure': 'fine', 'v4-gate-missing': 'gate-missing',
-            'v4-gate-heavy': 'gate-heavy', 'v4-gate-departure-recovery': 'fine'}
-for _c in ('v4-gate-pass', 'v4-gate-departure', 'v4-gate-missing', 'v4-gate-heavy'):
-    V4_FAMILIES[_c] = V4_FAMILIES['v4-latency']
-# v4-gate-departure-recovery (D-STAT-5, iface 1.9): v4-latency with the recovery ratio criterion lowered to <= 0.5 (measured 1.0:
+STAGE_OF = {'pass': 'pass', 'reject': 'reject', 'inconclusive': 'inconclusive', 'q01-latency': 'fine', 'q01-errors': 'errors',
+            'q01-binomial': 'binomial', 'q01-anchor': 'anchor', 'q01-anchor-over': 'anchor-over', 'q01-anchor-readfailed': 'anchor-readfailed', 'q01-guard': 'fine',
+            'q01-stationarity': 'fine', 'q01-gate-pass': 'fine', 'q01-gate-departure': 'fine', 'q01-gate-missing': 'gate-missing',
+            'q01-gate-heavy': 'gate-heavy', 'q01-gate-departure-recovery': 'fine'}
+for _c in ('q01-gate-pass', 'q01-gate-departure', 'q01-gate-missing', 'q01-gate-heavy'):
+    CONTRACT_FAMILIES[_c] = CONTRACT_FAMILIES['q01-latency']
+# q01-gate-departure-recovery (D-STAT-5, iface 1.9): q01-latency with the recovery ratio criterion lowered to <= 0.5 (measured 1.0:
 # FAIL) and a measured lograte departure: the recovery FAIL becomes MISSING GUARD_DEPARTURE, the outcome INCONCLUSIVE.
-V4_FAMILIES['v4-gate-departure-recovery'] = ('F02', ACT, {
-    'effect': V4_FAMILIES['v4-latency'][2]['effect'],
+CONTRACT_FAMILIES['q01-gate-departure-recovery'] = ('F02', ACT, {
+    'effect': CONTRACT_FAMILIES['q01-latency'][2]['effect'],
     'recovery': [('f02_p95_ratio', 'target_http_p95_ratio', '<=', 0.5, 'decrease', 'threshold', 'rec', 100, 'observations', None, 1.0)]})
 FAMILY_OF = {'pass': ('F02', ACT), 'reject': ('F02', ACT), 'inconclusive': ('F02', ACT)}
 DERIVATION_SHA = hashlib.sha256(b'synthetic derivation').hexdigest()
@@ -386,9 +386,9 @@ def _crit(spec, bounds, guard=False, role=None, m=1, tolerance_ref=None):
 
 
 def tolerances_for(case):
-    if case not in V4_FAMILIES:
+    if case not in CONTRACT_FAMILIES:
         return TOLERANCES
-    fam, act, crit = V4_FAMILIES[case]
+    fam, act, crit = CONTRACT_FAMILIES[case]
     t = json.loads(json.dumps(TOLERANCES))
     t['schema'], t['contract'] = 'arena.d9.q01-tolerances.v4', 'arena.d9.q01.v4'
     t['shape'] = {'scenario_shape': 'E2', 'fault_count': 1}
@@ -396,7 +396,7 @@ def tolerances_for(case):
     b = bounds_of(STAGE_OF[case])
     t['families'] = {act: {'effect_window': TOLERANCES['families'][ACT]['effect_window'],
                            'effect': [_crit(c, b) for c in crit['effect']], 'recovery': [_crit(c, b) for c in crit['recovery']]}}
-    if case == 'v4-binomial':
+    if case == 'q01-binomial':
         t['baseline'] = dict(t['baseline'], max_non2xx_ratio=0.1)   # the world's healthy error level is 5 % (namespace)
     if STAGE_OF[case] in ANCHOR_READS:
         t['recovery_anchor'] = dict(RECORD_ANCHOR)
@@ -415,9 +415,9 @@ def policy_sha():
 
 def contract_for(case, tol_raw, tol, measurement_sums):
     """A valid I4 experiment-contract.v2 (iface/contract.py) binding the case's record."""
-    fam, act = V4_FAMILIES[case][:2] if case in V4_FAMILIES else FAMILY_OF[case]
-    if case in V4_FAMILIES:
-        specs = [('effect', x) for x in V4_FAMILIES[case][2]['effect']] + [('recovery', x) for x in V4_FAMILIES[case][2]['recovery']] + \
+    fam, act = CONTRACT_FAMILIES[case][:2] if case in CONTRACT_FAMILIES else FAMILY_OF[case]
+    if case in CONTRACT_FAMILIES:
+        specs = [('effect', x) for x in CONTRACT_FAMILIES[case][2]['effect']] + [('recovery', x) for x in CONTRACT_FAMILIES[case][2]['recovery']] + \
                 list(STATIONARITY_SPECS.get(case, [])) + [('guard', x) for x, _ in guard_specs(case)]
     else:
         specs = [('effect', ('F02-P95', 'target_http_p95_delta_s', '>=', 0.1, 'increase', 'threshold', 'episode', 100, 'observations', None, 0.2)),
@@ -509,7 +509,7 @@ def identity_for(case, contract, pin):
 
 def build_case(case, out):
     d = os.path.join(out, case)
-    build_stage(STAGE_OF[case], os.path.join(d, 'stage'), V4_FAMILIES[case][1] if case in V4_FAMILIES else ACT)
+    build_stage(STAGE_OF[case], os.path.join(d, 'stage'), CONTRACT_FAMILIES[case][1] if case in CONTRACT_FAMILIES else ACT)
     tol = tolerances_for(case)
     traw = dump(tol)
     write(os.path.join(d, 'tolerances.json'), traw)
@@ -526,18 +526,18 @@ def build_case(case, out):
         msums = hashlib.sha256(f.read()).hexdigest()
     contract = contract_for(case, traw, tol, msums)
     write(os.path.join(d, 'contract.json'), dump(contract))
-    act = V4_FAMILIES[case][1] if case in V4_FAMILIES else ACT
+    act = CONTRACT_FAMILIES[case][1] if case in CONTRACT_FAMILIES else ACT
     subject = {'episode_id': EID, 'seed': SEED, 'actuator_id': act, 'target_service': 'svc-001', 'target_slot': '',
                'queues_declared': False, 'campaign_id': CAMPAIGN, 'cluster_uid': CLUSTER, 'gate_a_end': iso(T0 - 300)}
     write(os.path.join(d, 'subject.json'), dump(subject))
     write(os.path.join(d, 'identity.json'), dump(identity_for(case, contract, pin)))
-    if case in V4_FAMILIES:
+    if case in CONTRACT_FAMILIES:
         write(os.path.join(d, 'independent-checks.json'), dump(independent_checks(d)))
 
 
-CASES = ('pass', 'reject', 'inconclusive', 'v4-latency', 'v4-errors', 'v4-binomial', 'v4-anchor', 'v4-anchor-over', 'v4-guard',
-         'v4-stationarity', 'v4-gate-pass', 'v4-gate-departure', 'v4-gate-missing', 'v4-gate-heavy', 'v4-gate-departure-recovery',
-         'v4-anchor-readfailed')
+CASES = ('pass', 'reject', 'inconclusive', 'q01-latency', 'q01-errors', 'q01-binomial', 'q01-anchor', 'q01-anchor-over', 'q01-guard',
+         'q01-stationarity', 'q01-gate-pass', 'q01-gate-departure', 'q01-gate-missing', 'q01-gate-heavy', 'q01-gate-departure-recovery',
+         'q01-anchor-readfailed')
 
 
 def independent_checks(case_dir):
@@ -551,7 +551,7 @@ def independent_checks(case_dir):
     with open(os.path.join(case_dir, 'tolerances.json'), 'rb') as f:
         raw = f.read()
     from factory.evaluator import q01_contract as v4
-    prev = v4.set_gate_a_departure_enabled(os.path.basename(case_dir).startswith('v4-gate-'))   # the Go test enables it alike
+    prev = v4.set_gate_a_departure_enabled(os.path.basename(case_dir).startswith('q01-gate-'))   # the Go test enables it alike
     try:
         v = q01.Evaluation(sub, T.parse(raw), hashlib.sha256(raw).hexdigest()).verdict()
     finally:

@@ -37,7 +37,7 @@ func loadBounded(t *testing.T) SealedConfigV2 {
 
 func embeddedNovelty(name string) ([]byte, error) { return sealedV2FS(name) }
 
-func sealedV2FS(name string) ([]byte, error) { return sealedV2.ReadFile("novelty/" + name) }
+func sealedV2FS(name string) ([]byte, error) { return readNovelty(name) }
 
 func sha256Hex(b []byte) string {
 	s := sha256.Sum256(b)
@@ -227,7 +227,7 @@ func TestV2AuthorityRefusesUnsoundPolicy(t *testing.T) {
 	if _, err := DecodeSealedConfigV2(raw, "OTHER_CAMPAIGN", read); err == nil {
 		t.Fatal("campaign rename accepted")
 	}
-	if _, err := LoadSealedConfigV2("../configs/D7F4_QUALIFICATION_CAMPAIGN_V1"); err == nil {
+	if _, err := LoadSealedConfigV2("../configs/qualification-campaign"); err == nil {
 		t.Fatal("path traversal accepted")
 	}
 }

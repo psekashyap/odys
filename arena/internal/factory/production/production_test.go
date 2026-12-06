@@ -74,7 +74,7 @@ func TestAuthorityLoadsWithPinnedContracts(t *testing.T) {
 
 func TestAuthorityTamperingIsRefused(t *testing.T) {
 	s := mustLoad(t)
-	read := func(name string) ([]byte, error) { return sealedFS.ReadFile("novelty/" + name) }
+	read := EmbeddedNovelty
 	for name, mut := range map[string]func(m map[string]any){
 		"12/12 allocation": func(m map[string]any) { ep(m)["healthy_slots"] = 12.0; ep(m)["controlled_fault_slots"] = 12.0 },
 		"two worlds":       func(m map[string]any) { m["execution"].(map[string]any)["max_concurrent_worlds"] = 2.0 },
@@ -563,4 +563,37 @@ func TestVerifyEpisodeRefusesEveryDeviation(t *testing.T) {
 
 func TestMain(m *testing.M) {
 	os.Exit(m.Run())
+}
+
+// TestEmbeddedFilesAreExactlyTheNamedOnes: the two authorities and every
+// novelty file are embedded under the names the package uses, every recorded
+// novelty name resolves, and no embedded file is unreachable.
+func TestEmbeddedFilesAreExactlyTheNamedOnes(t *testing.T) {
+	configs, _ := sealedFS.ReadDir("configs")
+	got := []string{}
+	for _, e := range configs {
+		got = append(got, "configs/"+e.Name())
+	}
+	if want := []string{ConfigFile, PilotConfigFile}; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("embedded configs %v, want %v", got, want)
+	}
+	novelty, _ := sealedFS.ReadDir("novelty")
+	named := map[string]bool{}
+	for recorded, file := range noveltyFiles {
+		if _, err := EmbeddedNovelty(recorded); err != nil {
+			t.Error(err)
+		}
+		named[file] = true
+	}
+	for _, e := range novelty {
+		if !named[e.Name()] {
+			t.Errorf("novelty/%s is embedded but no recorded name maps to it", e.Name())
+		}
+	}
+	if len(novelty) != len(noveltyFiles) {
+		t.Errorf("%d novelty files embedded, %d named", len(novelty), len(noveltyFiles))
+	}
+	if _, err := EmbeddedNovelty("historical-worlds.json"); err == nil {
+		t.Error("an embedded file name is not a recorded name: it must not resolve")
+	}
 }

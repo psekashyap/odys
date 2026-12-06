@@ -44,6 +44,25 @@ const (
 //go:embed configs/*.json novelty/*.json
 var sealedFS embed.FS
 
+// ConfigFile is the embedded production authority. CampaignID keeps its
+// recorded spelling (freezes, seed domains and evidence carry it); the file
+// has a plain name.
+const ConfigFile = "configs/continuous-production.json"
+
+// noveltyFiles maps each novelty file name a sealed authority records to its
+// embedded file. The recorded names are part of the authority bytes, whose
+// SHA-256 later authorities, schedules and receipts carry, so they stay as
+// recorded; the embedded files have plain names and unchanged bytes (each is
+// pinned by its own SHA-256 in the authority).
+var noveltyFiles = map[string]string{
+	"topology-reference-set-pre-v4.json": "topology-reference-set.json",
+	"factory-v4-historical-worlds.json":  "historical-worlds.json",
+	"factory-v4-g1-g36-worlds.json":      "bounded-campaign-worlds.json",
+	"d9-g1-g36-worlds.json":              "bounded-campaign-freeze-worlds.json",
+	"d9-d7-e0001-worlds.json":            "production-first-epoch-worlds.json",
+	"d9-day8-worlds.json":                "package-worlds.json",
+}
+
 // ErrInvalidAuthority reports an unusable production authority (fail closed).
 var ErrInvalidAuthority = errors.New("production: invalid production authority")
 
@@ -386,12 +405,12 @@ func sha256Hex(b []byte) string {
 
 // Load returns the embedded sealed production authority.
 func Load() (Sealed, error) {
-	raw, err := sealedFS.ReadFile("configs/" + CampaignID + ".json")
+	raw, err := sealedFS.ReadFile(ConfigFile)
 	if err != nil {
 		return Sealed{}, fmt.Errorf("%w: %v", ErrInvalidAuthority, err)
 	}
 
-	return Decode(raw, func(name string) ([]byte, error) { return sealedFS.ReadFile("novelty/" + name) })
+	return Decode(raw, EmbeddedNovelty)
 }
 
 // Decode strictly decodes and validates an authority and loads its pinned
