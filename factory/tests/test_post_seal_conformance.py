@@ -106,6 +106,37 @@ class PostSealConformance(unittest.TestCase):
         res = self.post_seal(launch)
         self.assertEqual((res['status'], res['conformance']['status']), ('DONE', 'FAILED'))
 
+    def test_any_checker_fault_is_failed_and_changes_nothing_else(self):
+        """A record that is valid JSON but not an object, and a launcher that raises: FAILED, and the post-seal status, its
+        reason and the report step stand."""
+        def not_an_object(argv, stdout, cwd):
+            with open(argv[argv.index('--write') + 1], 'w') as f:
+                f.write('["PASS"]')
+            return 0
+
+        def raises(argv, stdout, cwd):
+            raise RuntimeError('checker fault')
+        for launch, why in ((not_an_object, 'AttributeError'), (raises, 'checker fault')):
+            self.order.clear()
+            res = self.post_seal(launch)
+            self.assertEqual((res['status'], res['step'], res['reason']), ('DONE', None, ''))
+            self.assertEqual((res['conformance']['status'], res['conformance']['result']), ('FAILED', None))
+            self.assertIn(why, res['conformance']['reason'])
+            self.assertEqual(res['report']['status'], 'STARTED')
+
+    def test_an_interrupted_child_during_the_check_is_still_an_interruption(self):
+        def interrupted(argv, stdout, cwd):
+            raise le.ChildInterrupted(130)
+        with self.assertRaises(le.PostSealInterrupted) as e:
+            self.post_seal(interrupted)
+        self.assertEqual(e.exception.result['status'], 'DONE')
+
+    def test_its_log_is_listed_with_the_other_steps_logs(self):
+        launch, _ = conformance_writer('PASS', 0)
+        res = self.post_seal(launch)
+        self.assertEqual(sorted(res['logs']), ['conformance', 'evidence', 'run'])
+        self.assertEqual(res['logs']['conformance'], res['conformance']['log'])
+
     def test_an_earlier_record_never_stands_for_this_try(self):
         launch, _ = conformance_writer('VIOLATION', 1, [VIOLATION])
         self.post_seal(launch)

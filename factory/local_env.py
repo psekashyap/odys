@@ -1943,8 +1943,10 @@ def conformance_step(out, episode_id, stops, launch, py=None):
             doc = json.load(f)
         rec.update(result=doc.get('result'), violations=len(doc.get('violations') or []))
         rec['status'] = 'DONE' if (rec['rc'], rec['result']) in ((0, 'PASS'), (0, 'UNAVAILABLE'), (1, 'VIOLATION')) else 'FAILED'
-    except (OSError, ValueError) as x:
-        rec['reason'] = '%s: %s' % (type(x).__name__, x)
+    except ChildInterrupted:
+        raise                                  # an interruption, not a checker fault: post_seal keeps its finished result
+    except Exception as x:                     # any checker fault is FAILED here and changes nothing else
+        rec.update(status='FAILED', result=None, violations=0, reason='%s: %s' % (type(x).__name__, x))
     return rec
 
 
@@ -2082,6 +2084,7 @@ def post_seal(base_store, cluster_store_, campaign_path, campaign_id, episode_id
         from . import store as store_mod
         res['conformance'] = conformance_step(out, episode_id, [store_mod.paths(st)['stop'] for st in (cluster_store_, base_store)],
                                               conformance_launch or _launch_step)
+        res['logs']['conformance'] = res['conformance']['log']
         if res['conformance']['result'] == 'VIOLATION':    # loud, and never a change of status or of the episode's result
             res['reason'] = '; '.join(x for x in (res['reason'], 'conformance VIOLATION: %d step(s) formal/OdysSafety.tla does '
                                                   'not allow (%s)' % (res['conformance']['violations'], res['conformance']['path'])) if x)
