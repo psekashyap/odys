@@ -1445,7 +1445,9 @@ def _launch_many(jobs, stdout=None):
         early = len(got)
         try:
             for argv, env, cwd in jobs:
-                children.append(subprocess.Popen(argv, env=env, cwd=cwd, stdout=stdout or sys.stderr))
+                fd = (env or {}).get(WRITER_FD_ENV)      # the child's own cluster writer lock, held here; nothing else
+                children.append(subprocess.Popen(argv, env=env, cwd=cwd, stdout=stdout or sys.stderr,
+                                                 **({'pass_fds': (int(fd),)} if fd else {})))
         except Exception as x:                           # noqa: BLE001 -- the started children are still waited for
             failed = x
         finally:
@@ -1934,7 +1936,9 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
     status, reason, left = None, '', []
     with contextlib.ExitStack() as locks:
         for sl in slots:
-            locks.enter_context(Writer(sl['home']))
+            held = locks.enter_context(Writer(sl['home']))
+            # its Factory child changes world RBAC under this very lock: the fd goes to that child only (_launch_many)
+            sl['env'][WRITER_FD_ENV] = str(held.fd)
             sl['ledger'] = lab_env.Ledger(home_paths(sl['home'])['home'], sl['name'])
         cid = camp['campaign_id'] if camp else _new_campaign_id(base_store, now)
         cp = campaign_paths(base_store, cid)

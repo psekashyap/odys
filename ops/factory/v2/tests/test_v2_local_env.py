@@ -951,6 +951,26 @@ class LocalEnv(LocalBase):
             with self.assertRaises(le.LocalRefused):
                 le.inherited_writer(self.home, fd2)
 
+    def test_each_factory_child_inherits_exactly_its_own_cluster_writer_lock(self):
+        """_launch_many hands every child the held writer lock of its own cluster (ODYS_LOCAL_WRITER_FD + pass_fds), in a
+        single- and a two-cluster wave; a child gets no other cluster's lock, and a child started any other way none."""
+        code = ('import fcntl, os, sys; fd = int(os.environ["%s"]); st = os.fstat(fd); fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB); '
+                'other = int(sys.argv[2]) if len(sys.argv) > 2 else -1\n'
+                'try:\n os.fstat(other); sys.exit(8)\nexcept OSError: pass\n'
+                'sys.exit(0 if st.st_ino == int(sys.argv[1]) else 9)' % le.WRITER_FD_ENV)
+        homes = [os.path.join(self.d, 'h%d' % i) for i in range(2)]
+        for h in homes:
+            os.makedirs(h, mode=0o700)
+        with le.Writer(homes[0]) as a, le.Writer(homes[1]) as b:
+            ino = [os.stat(le.home_paths(h)['lock']).st_ino for h in homes]
+            env = [dict(os.environ, **{le.WRITER_FD_ENV: str(w.fd)}) for w in (a, b)]
+            self.assertEqual(le._launch([sys.executable, '-I', '-c', code, str(ino[0])], env[0], self.d), 0, 'single cluster')
+            self.assertEqual(le._launch_many([([sys.executable, '-I', '-c', code, str(ino[0]), str(b.fd)], env[0], self.d),
+                                              ([sys.executable, '-I', '-c', code, str(ino[1]), str(a.fd)], env[1], self.d)]),
+                             [0, 0], 'two clusters: each child holds its own lock and sees no other')
+            other = subprocess.run([sys.executable, '-I', '-c', code, str(ino[0])], env=env[0], cwd=self.d)
+            self.assertNotEqual(other.returncode, 0, 'a child started any other way does not get it')
+
     def test_up_twice_changes_nothing_the_second_time(self):
         self.up()
         before = len(self.host.changes())
@@ -2403,6 +2423,8 @@ class LocalFactory(LocalFactoryBase):
         self.assertEqual([r['spec'] for r in seen['fe_run']], [{'family': f} for f in ('F01', 'F03', 'F05')])
         self.assertEqual({(type(r['world_access']).__name__, r['world_access'].home, r['world_access'].name) for r in seen['fe_run']},
                          {('WorldRbac', self.home, le.DEFAULT_NAME)}, 'every episode grants and removes its world\'s executor RBAC')
+        self.assertEqual({type(r['world_access'].writer).__name__ for r in seen['fe_run']}, {'_InheritedWriter'},
+                         'under the writer lock execute holds for the child (ODYS_LOCAL_WRITER_FD), not a second one')
         self.assertEqual(seen['consume_seed'], [(self.store, 5, 'ep-%s' % f) for f in ('F01', 'F03', 'F05')],
                          'the seed reconciliation is the planner\'s own ledger')
         self.assertEqual([c['rec']['cleanup']['status'] for c in seen['scorecard']], ['CLEAN'] * 3)
