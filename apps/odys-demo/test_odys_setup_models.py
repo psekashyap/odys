@@ -152,6 +152,35 @@ class Models(unittest.TestCase):
             self.assertFalse(odys_setup.download_release(log.append))
         self.assertTrue(any(x.strip().startswith('model bundle: REFUSED') and 'sha256' in x for x in log), log)
 
+    def test_a_model_root_that_is_this_checkout_is_not_downloaded_into(self):
+        release = odys_setup._release()
+        calls, log = [], []
+        with mock.patch.object(common, 'MODEL_ROOT', common.REPO), \
+                mock.patch.object(release, 'download_and_install', side_effect=lambda m, d, log: calls.append(d) or
+                                  {'copied': 0, 'files': 0, 'model_root': d, 'already_installed': 0, 'ready': True}):
+            self.assertTrue(odys_setup.download_release(log.append))
+        self.assertEqual(calls, [release.dataset_root()])          # the dataset step still runs
+        self.assertTrue(any(x.strip().startswith('model bundle: not downloaded') and 'checkout' in x for x in log), log)
+
+    def test_one_asset_failing_does_not_skip_the_other(self):
+        release = odys_setup._release()
+        calls, log = [], []
+
+        def fake(m, d, log):
+            calls.append(m)
+            raise release.Refused('downloading x failed (PermissionError: denied): nothing was installed')
+        with mock.patch.object(release, 'download_and_install', side_effect=fake):
+            self.assertFalse(odys_setup.download_release(log.append))
+        self.assertEqual(calls, [install.MANIFEST, release.DATASET_MANIFEST])
+        self.assertTrue(any(x.strip().startswith('model bundle: REFUSED') for x in log) and
+                        any(x.strip().startswith('dataset: REFUSED') for x in log), log)
+
+    def test_an_os_error_while_installing_a_directory_is_reported_not_raised(self):
+        log = []
+        with mock.patch.object(install, 'install', side_effect=PermissionError(13, 'Permission denied')):
+            self.assertFalse(odys_setup.install_model_artifacts(self.src, log.append))
+        self.assertTrue(any('REFUSED' in x and 'PermissionError' in x for x in log), log)
+
     def test_a_local_archive_is_refused_while_the_release_is_unpublished(self):
         archive = os.path.join(self.d, 'odys-models-v1.0.0.tar.gz')
         with open(archive, 'wb') as fh:

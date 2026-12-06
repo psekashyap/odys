@@ -176,6 +176,51 @@ class Https(Base):
         self.assertTrue(any('https' in x.lower() or 'http' in x for x in log), log)
         self.assertEqual(self.leftovers(), [])
 
+    def test_an_archive_packed_with_tar_c_dot_installs(self):
+        import subprocess
+        tree = os.path.join(self.fixtures, 'tree')
+        for rel, b in FILES.items():
+            os.makedirs(os.path.dirname(os.path.join(tree, rel)), exist_ok=True)
+            with open(os.path.join(tree, rel), 'wb') as fh:
+                fh.write(b)
+        asset = os.path.join(self.fixtures, 'packed.tar.gz')
+        subprocess.run(['tar', '-C', tree, '-czf', asset, '.'], check=True)
+        with open(asset, 'rb') as fh:
+            body = fh.read()
+        names = tarfile.open(asset).getnames()
+        self.assertIn('.', names)                                      # the root entry and './' names, as tar writes them
+        self.assertTrue(all(n == '.' or n.startswith('./') for n in names), names)
+        self.write_manifest(asset_bytes=body)
+        self.assertTrue(self.download(self.serve(body))['ready'])
+        self.assertEqual(self.installed(), sorted(FILES))
+
+    def test_a_dot_dot_after_a_dot_slash_is_still_refused(self):
+        evil = tar_gz({'./../escape': b'x'})
+        self.write_manifest(asset_bytes=evil)
+        with self.assertRaises(release.Refused):
+            self.download(self.serve(evil))
+
+    def test_a_protected_model_root_is_refused_before_anything_is_fetched(self):
+        os.makedirs(os.path.join(self.dest, '.git'))                   # a Git checkout: never written into
+        with mock.patch.object(release, 'fetch', side_effect=AssertionError('fetched')):
+            with self.assertRaises(release.Refused) as cm:
+                self.download('http://127.0.0.1:9/never')
+        self.assertIn('protected', str(cm.exception))
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_link_in_the_model_root_is_refused_before_anything_is_fetched(self):
+        os.makedirs(self.dest)
+        os.symlink(self.fixtures, os.path.join(self.dest, 'research'))
+        with mock.patch.object(release, 'fetch', side_effect=AssertionError('fetched')):
+            with self.assertRaises(release.Refused):
+                self.download('http://127.0.0.1:9/never')
+
+    def test_an_os_error_while_staging_is_a_refusal(self):
+        with mock.patch.object(release.tempfile, 'mkdtemp', side_effect=PermissionError(13, 'Permission denied')):
+            with self.assertRaises(release.Refused) as cm:
+                self.download(self.serve(self.archive))
+        self.assertIn('PermissionError', str(cm.exception))
+
     def test_a_hash_mismatch_refuses_and_deletes_the_partial_file(self):
         bad = bytearray(self.archive)
         bad[-1] ^= 0xFF                              # same size, other bytes
@@ -219,8 +264,9 @@ class Https(Base):
 
 
 class Gh(Base):
-    def fake_gh(self, body):
-        """A gh on PATH that records its arguments and writes `body` as the asset into --dir."""
+    def fake_gh(self, body, write=None):
+        """A gh on PATH that records its arguments and writes `body` as the asset into --dir (or runs `write`, a shell
+        command with $out set to the asset path)."""
         bindir = os.path.join(self.fixtures, 'bin')
         os.makedirs(bindir)
         src = os.path.join(self.fixtures, 'gh-asset')
@@ -230,7 +276,7 @@ class Gh(Base):
         script = os.path.join(bindir, 'gh')
         with open(script, 'w') as fh:
             fh.write('#!/bin/sh\nprintf "%%s\\n" "$@" > %s\ndir=.\nwhile [ $# -gt 0 ]; do [ "$1" = --dir ] && dir=$2; shift; done\n'
-                     'cp %s "$dir/%s"\n' % (self.gh_args, src, ASSET))
+                     'out="$dir/%s"\n%s\n' % (self.gh_args, ASSET, write or 'cp %s "$out"' % src))
         os.chmod(script, 0o755)
         os.environ['PATH'] = bindir + os.pathsep + os.environ.get('PATH', '')
 
@@ -243,8 +289,33 @@ class Gh(Base):
         self.assertTrue(r['ready'])
         with open(self.gh_args) as fh:
             args = fh.read().split('\n')
-        self.assertEqual(args[:5], ['release', 'download', 'v1.0.0', '--repo', 'psekashyap/odys'])
+        self.assertEqual(args[:4], ['release', 'download', '--repo', 'psekashyap/odys'])
+        self.assertEqual(args[-3:-1], ['--', 'v1.0.0'])                # the tag is positional, after --
         self.assertIn(ASSET, args)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_url_part_that_would_be_a_gh_flag_is_refused(self):
+        self.fake_gh(self.archive)
+        os.environ['GH_TOKEN'] = 'not-a-real-token'
+        for url in ('https://github.com/psekashyap/odys/releases/download/--output=x',
+                    'https://github.com/-owner/odys/releases/download/v1.0.0',
+                    'https://github.com/psekashyap/-repo/releases/download/v1.0.0'):
+            with self.assertRaises(release.Refused, msg=url):
+                release.download_and_install(self.manifest, self.dest, url=url, log=lambda *_: None)
+        self.assertFalse(os.path.exists(self.gh_args))
+
+    def test_gh_is_stopped_once_it_writes_past_the_committed_size(self):
+        import time
+        # 1 MB, far past the committed size, then a gh that does not exit on its own (bounded, so a missing cap cannot fill a disk)
+        self.fake_gh(self.archive, write='head -c 1000000 /dev/zero > "$out"\nexec sleep 60')
+        os.environ['GH_TOKEN'] = 'not-a-real-token'
+        t0 = time.monotonic()
+        with mock.patch.object(release, 'https_fetch', side_effect=AssertionError('no fallback after an oversize file')):
+            with self.assertRaises(release.Refused) as cm:
+                release.download_and_install(self.manifest, self.dest, url='https://github.com/psekashyap/odys/releases/download/v1.0.0',
+                                             log=lambda *_: None)
+        self.assertLess(time.monotonic() - t0, 30, 'gh was not stopped')
+        self.assertIn('size', str(cm.exception))
         self.assertEqual(self.leftovers(), [])
 
     def test_a_gh_download_with_the_wrong_bytes_is_refused(self):
@@ -285,6 +356,22 @@ class LocalArchive(Base):
             release.install_archive(p, self.manifest, self.dest, log=lambda *_: None)
         self.assertTrue(os.path.isfile(p), 'a local copy the caller owns is never deleted')
         self.assertFalse(os.path.exists(self.dest))
+
+    def test_a_local_copy_in_a_read_only_directory_is_staged_elsewhere(self):
+        ro = os.path.join(self.fixtures, 'read-only')
+        os.makedirs(ro)
+        p = os.path.join(ro, ASSET)
+        with open(p, 'wb') as fh:
+            fh.write(self.archive)
+        real = tempfile.mkdtemp
+
+        def mkdtemp(*a, **kw):                                       # root ignores modes, so the refusal is simulated
+            if os.path.abspath(kw.get('dir') or '') == ro:
+                raise PermissionError(13, 'Permission denied', ro)
+            return real(*a, **kw)
+        with mock.patch.object(release.tempfile, 'mkdtemp', side_effect=mkdtemp):
+            self.assertTrue(release.install_archive(p, self.manifest, self.dest, log=lambda *_: None)['ready'])
+        self.assertEqual(os.listdir(ro), [ASSET])
 
 
 if __name__ == '__main__':

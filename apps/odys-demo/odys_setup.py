@@ -357,6 +357,9 @@ def install_model_artifacts(path, log=print):
     except install.Refused as e:
         log('  model artifacts: REFUSED: %s' % e)
         return False
+    except OSError as e:                                # a failed copy: reported, never a traceback
+        log('  model artifacts: REFUSED: the install failed (%s: %s): nothing was installed' % (type(e).__name__, e))
+        return False
     return _installed_models(r, log)
 
 
@@ -370,7 +373,11 @@ def download_release(log=print):
     ok = True
     unpublished = '%s: not downloaded (release manifest unpublished; hashes come from the owner\'s packaging run)'
     try:
-        ok = _installed_models(release.download_and_install(install.MANIFEST, common.MODEL_ROOT, log=log), log)
+        if os.path.realpath(common.MODEL_ROOT) == os.path.realpath(REPO):
+            log('  model bundle: not downloaded (the model root is this checkout, which holds the research tree; nothing '
+                'is written into a checkout)')
+        else:
+            ok = _installed_models(release.download_and_install(install.MANIFEST, common.MODEL_ROOT, log=log), log)
     except release.Unpublished:
         log('  ' + unpublished % 'model bundle')      # expected until the release is published: not a failure
     except install.Refused as e:

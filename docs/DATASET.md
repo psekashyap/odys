@@ -25,6 +25,18 @@ installs them only when every listed file matches its hash. Nothing is installed
 goes through the same checks (`./odys setup --models <dir or asset file>`). The code is
 `apps/odys-models/odys_models/release.py`.
 
+Setup checks the destination before it fetches anything. It writes nothing into a checkout, a Factory store or
+sealed evidence, and it follows no symbolic link inside the destination. When the model root is this checkout,
+setup does not download the model bundle at all.
+
+To pack an asset, lay its files out as the manifest's `files` map names them and archive that tree from its root:
+
+```
+tar -C <tree> -czf odys-dataset-v1.0.0.tar.gz .
+```
+
+The `./` entry and `./` prefixes that this command writes are accepted.
+
 Both manifests are unpublished today. Their `release` entries have no sha256 and no size, and their `files` maps are
 empty. Setup refuses to download either asset until the owner's packaging run supplies the real hashes.
 

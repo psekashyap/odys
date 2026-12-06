@@ -18,15 +18,23 @@ Where the asset comes from: the release URL, one config value ($ODYS_RELEASE_URL
 the asset name appended. For a github.com release URL, `gh release download` is used when gh holds a login (GH_TOKEN or
 GITHUB_TOKEN, or a github.com entry in gh's hosts.yml; nothing is asked of the network to decide); otherwise, or when gh
 fails, plain HTTPS through urllib (the system CA bundle, the proxy of the environment). A local copy of an asset
-(`odys setup --models <file>`) goes through the same two checks.
+(`odys setup --models <file>`) goes through the same two checks. The destination must be a place ODYS may write
+(install._protected: not a checkout, a Factory store or sealed evidence; no symbolic link on the way); that is checked
+before anything is fetched or staged. Staging lives beside the destination, never beside a caller's file.
+
+An asset is packed from a tree laid out as its `files` map names them, for example
+  tar -C <tree> -czf odys-models-v1.0.0.tar.gz .
+(the `./` root entry and `./`-prefixed names are accepted; `..`, absolute paths, links and devices are refused).
 """
 import os
 import re
 import shutil
+import signal
 import ssl
 import subprocess
 import tarfile
 import tempfile
+import time
 import urllib.parse
 import urllib.request
 
@@ -60,9 +68,15 @@ def dataset_root():
 
 
 def github_release(url):
-    """('owner/repo', tag) of a github.com release download URL, or None."""
+    """('owner/repo', tag) of a github.com release download URL, or None. Refused when the owner, the repository or the
+    tag starts with '-' (it would reach gh as an option)."""
     m = _GITHUB.fullmatch(url.rstrip('/'))
-    return (m.group(1), urllib.parse.unquote(m.group(2))) if m else None
+    if not m:
+        return None
+    repo, tag = m.group(1), urllib.parse.unquote(m.group(2))
+    if any(part.startswith('-') for part in repo.split('/') + [tag]) or '\0' in tag:
+        raise Refused('the release URL %s names an owner, repository or tag that starts with "-": refused' % url)
+    return repo, tag
 
 
 def release_asset(manifest):
@@ -101,16 +115,54 @@ def gh_usable():
         return False
 
 
-def gh_fetch(repo, tag, asset, into, log):
-    argv = ['gh', 'release', 'download', tag, '--repo', repo, '--pattern', asset, '--dir', into]
+def _bytes_in(d):
+    total = 0
+    for root, _, files in os.walk(d):
+        for f in files:
+            try:
+                total += os.lstat(os.path.join(root, f)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def gh_fetch(repo, tag, asset, into, size, log, timeout=3600, poll=0.1):
+    """True when gh wrote the asset into `into`. gh runs in its own process group; the whole group is killed as soon as
+    `into` holds more than `size` bytes (Refused) or the timeout passes. gh's own output goes to a file outside `into`."""
+    argv = ['gh', 'release', 'download', '--repo', repo, '--pattern', asset, '--dir', into, '--', tag]
     log('  $ ' + ' '.join(argv))
+    out = into + '.gh-output'
     try:
-        p = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=3600)
-    except (OSError, subprocess.SubprocessError) as e:
+        with open(out, 'wb') as fh:
+            p = subprocess.Popen(argv, stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
+    except OSError as e:
         log('  gh: %s' % type(e).__name__)
         return False
-    for line in p.stdout.splitlines()[-5:]:
-        log('    ' + line)
+    over, deadline = False, time.monotonic() + timeout
+    try:
+        while p.poll() is None:
+            if _bytes_in(into) > size:
+                over = True
+                break
+            if time.monotonic() > deadline:
+                break
+            time.sleep(poll)
+    finally:
+        if p.poll() is None:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            p.wait()
+        try:
+            with open(out, errors='replace') as fh:
+                for line in fh.read().splitlines()[-5:]:
+                    log('    ' + line)
+            os.remove(out)
+        except OSError:
+            pass
+    if over or _bytes_in(into) > size:
+        raise Refused('gh wrote more than the committed size %d of %s: stopped and refused' % (size, asset))
     return p.returncode == 0 and os.path.isfile(os.path.join(into, asset))
 
 
@@ -132,11 +184,11 @@ def fetch(base, asset, into, size, log):
     path = os.path.join(into, asset)
     gh = github_release(base)
     if gh and gh_usable():
-        if gh_fetch(gh[0], gh[1], asset, into, log):
+        if gh_fetch(gh[0], gh[1], asset, into, size, log):
             return path
         log('  gh could not download %s; trying plain HTTPS' % asset)
-        if os.path.exists(path):
-            os.remove(path)
+        shutil.rmtree(into)
+        os.mkdir(into)
     try:
         https_fetch(base + '/' + urllib.parse.quote(asset), path, size, log)
     except Refused:
@@ -169,14 +221,26 @@ def extract(archive, into):
         raise Refused('the archive cannot be read (%s: %s)' % (type(e).__name__, e)) from None
 
 
+def member_name(name):
+    """The archive member's path below the archive root: a leading './' (as `tar -C <tree> -czf <asset> .` writes it)
+    and a trailing '/' are dropped; '' is the root entry itself."""
+    while name.startswith('./'):
+        name = name[2:]
+    return '' if name in ('.', '') else name.rstrip('/')
+
+
 def _extract(archive, into):
     with tarfile.open(archive, 'r:gz') as t:
-        members = t.getmembers()
-        for m in members:
-            if not (m.isreg() or m.isdir()) or not install._safe_rel(m.name.rstrip('/')):
+        members = []
+        for m in t.getmembers():
+            name = member_name(m.name)
+            if name == '' and m.isdir():
+                continue                                   # the root entry './'
+            if not (m.isreg() or m.isdir()) or not install._safe_rel(name):
                 raise Refused('the archive holds %r, which is not a regular file or directory below its root' % m.name)
-        for m in members:
-            target = os.path.join(into, m.name)
+            members.append((name, m))
+        for name, m in members:
+            target = os.path.join(into, name)
             if m.isdir():
                 os.makedirs(target, exist_ok=True)
                 continue
@@ -185,8 +249,28 @@ def _extract(archive, into):
                 shutil.copyfileobj(src, out, CHUNK)
 
 
+def check_destination(dest, manifest):
+    """Refused unless ODYS may write the manifest's files into `dest` (install._protected, no symbolic link on the way).
+    Run before anything is fetched or staged."""
+    files = install.load_manifest(manifest)
+    why = install._protected(dest)
+    if why:
+        raise Refused('the destination %s is protected, nothing is fetched or written: %s' % (dest, why))
+    links = install._links_inside(dest, files)
+    if links:
+        raise Refused('the destination %s holds a symbolic link on the way to its files (%s): nothing is fetched or written'
+                      % (dest, ', '.join(links[:5])))
+
+
+def _staging(dest, prefix):
+    """A fresh directory beside `dest` (in its parent), never beside a caller's file."""
+    parent = os.path.dirname(dest)
+    os.makedirs(parent, exist_ok=True)
+    return tempfile.mkdtemp(prefix=prefix, dir=parent)
+
+
 def _install_verified(path, manifest, dest, log):
-    work = tempfile.mkdtemp(prefix='.odys-release-', dir=os.path.dirname(path))
+    work = _staging(dest, '.odys-release-')
     try:
         extract(path, work)
         return install.install(work, dest, manifest, log=log)
@@ -194,26 +278,45 @@ def _install_verified(path, manifest, dest, log):
         shutil.rmtree(work, ignore_errors=True)
 
 
+def _refusing_os_errors(what, fn):
+    try:
+        return fn()
+    except OSError as e:
+        raise Refused('%s failed (%s: %s): nothing was installed' % (what, type(e).__name__, e)) from None
+
+
 def install_archive(path, manifest, dest, log=print):
-    """A local copy of a release asset: the same checks as a download; the caller's file is never deleted."""
+    """A local copy of a release asset: the same checks as a download; the caller's file is never deleted, and nothing
+    is written beside it."""
     want = release_asset(manifest)
-    verify_asset(path, want, delete=False)
-    return _install_verified(os.path.abspath(path), manifest, dest, log)
+    dest = os.path.abspath(os.path.expanduser(dest))
+    path = os.path.abspath(os.path.expanduser(path))
+
+    def run():
+        check_destination(dest, manifest)
+        verify_asset(path, want, delete=False)
+        return _install_verified(path, manifest, dest, log)
+    return _refusing_os_errors('installing %s' % want['asset'], run)
 
 
 def download_and_install(manifest, dest, url=None, log=print):
     """Fetch the manifest's release asset, verify it, install its files into `dest`. Refused (or install.Refused) on any
-    difference; nothing downloaded is left behind."""
+    difference or OSError; nothing downloaded is left behind."""
     want = release_asset(manifest)
     base = (url or release_url()).rstrip('/')
     dest = os.path.abspath(os.path.expanduser(dest))
-    parent = os.path.dirname(dest)
-    os.makedirs(parent, exist_ok=True)
-    stage = tempfile.mkdtemp(prefix='.odys-download-', dir=parent)
-    try:
-        path = fetch(base, want['asset'], stage, want['size'], log)
-        verify_asset(path, want)
-        log('  %s: size and sha256 match %s' % (want['asset'], os.path.relpath(manifest, common.REPO)))
-        return _install_verified(path, manifest, dest, log)
-    finally:
-        shutil.rmtree(stage, ignore_errors=True)
+
+    def run():
+        github_release(base)                        # a URL that would pass a gh option is refused before any write
+        check_destination(dest, manifest)
+        stage = _staging(dest, '.odys-download-')
+        try:
+            path = fetch(base, want['asset'], stage, want['size'], log)
+            verify_asset(path, want)
+            log('  %s: size and sha256 match %s' % (want['asset'], os.path.relpath(manifest, common.REPO)))
+            return _install_verified(path, manifest, dest, log)
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
+            if os.path.exists(stage + '.gh-output'):
+                os.remove(stage + '.gh-output')
+    return _refusing_os_errors('downloading %s' % want['asset'], run)
