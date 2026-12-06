@@ -22,6 +22,10 @@
 # Nothing else in the run directory is copied: evaluator files never reach the Brain-safe server's inputs. Each server
 # then verifies every record itself (schema, contract rules, seal, hash binding to a REPLAY BrainView listed by the
 # replay index) and refuses what does not verify.
+# The incident reports (odys.incident-report.v1, written by the detached report step of `odys run` and `odys replay` from
+# Brain-safe inputs only) are read in place from the post-seal directory's reports/ (for a run/ directory, its parent's
+# reports/), or from the directory ODYS_INCIDENT_REPORTS names: given to the Brain server only, which verifies each one and
+# binds it to its decision. A report step still running when the servers start shows on the next `up`.
 #
 # The servers still need a labelled SYNTHETIC_TEST bundle to start (dev.sh generates it): the World, Brain, AI
 # Observability and Evaluator perspectives show that labelled fixture, the ODYS Replay perspective (key 5) shows the
@@ -29,7 +33,8 @@
 #
 # Environment: ODYS_DEMO_HOME (default ~/odys-work/c-mission-control), ODYS_REPLAY_INDEX (default
 # ~/odys-evidence/v1/brain/BRAIN-INDEX.json), ODYS_DEMO_PLANES (default "brain models @root": the ep-* sub-directories
-# staged for the Brain plane; @root is ep-* itself with its dNNN/ directories), ODYS_HEAVY_LOCK (default ~/odys-work/.heavy.lock, held while building and starting).
+# staged for the Brain plane; @root is ep-* itself with its dNNN/ directories), ODYS_INCIDENT_REPORTS (default: the
+# reports/ of the post-seal directory; for `synthetic`, the labelled test fixture), ODYS_HEAVY_LOCK (default ~/odys-work/.heavy.lock, held while building and starting).
 set -euo pipefail
 umask 077
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -176,10 +181,11 @@ science() {
 }
 
 up_with() {
-  # $1 records, $2 governance, $3 eval records, $4 science records, $5.. replay indexes; --allow-synthetic is decided by
-  # dev.sh from the bundle descriptor (the labelled synthetic bundle the servers start with)
-  local records="$1" gov="$2" evalrec="$3" sci="$4"
-  shift 4
+  # $1 records, $2 governance, $3 eval records, $4 science records, $5 incident reports (Brain server only), $6.. replay
+  # indexes; --allow-synthetic is decided by dev.sh from the bundle descriptor (the labelled synthetic bundle the servers
+  # start with)
+  local records="$1" gov="$2" evalrec="$3" sci="$4" reports="$5"
+  shift 5
   if [[ ! -d "$(dirname "$lock")" ]]; then      # a fresh host: the default's directory is created; another one ODYS_HEAVY_LOCK names is not
     [[ -z "${ODYS_HEAVY_LOCK:-}" || "$(dirname "$lock")" -ef "$HOME/odys-work" || "$(dirname "$lock")" == "$HOME/odys-work" ]] || { echo "demo-replay.sh: the directory of ODYS_HEAVY_LOCK ($(dirname "$lock")) does not exist: create it (mkdir -m 700 DIR), or unset ODYS_HEAVY_LOCK" >&2; exit 2; }
     mkdir -p -m 700 "$(dirname "$lock")"
@@ -192,7 +198,7 @@ up_with() {
   fi
   export ODYS_APPROVALS_DIR
   ODYS_RECORDS="$records" ODYS_GOVERNANCE="$gov" ODYS_EVAL_RECORDS="$evalrec" ODYS_SCIENCE_RECORDS="$sci" ODYS_REPLAY_INDEX="$*" \
-    flock -o "$lock" nice -n 10 "$here/scripts/dev.sh" up
+    ODYS_INCIDENT_REPORTS="$reports" flock -o "$lock" nice -n 10 "$here/scripts/dev.sh" up
   # the random per-session token of approve/deny, written by the Brain server (0600) and printed only in this URL
   local token=""
   [[ ! -f "$ODYS_STATE/brain-approval.token" ]] || token="$(tr -dc '0-9a-f' <"$ODYS_STATE/brain-approval.token")"
@@ -217,10 +223,13 @@ case "${1:-}" in
     out="$home/demo/$(basename "$run")"
     mkdir -p -m 700 "$home/demo"
     stage "$run" "$out"
-    up_with "$out/brain" "$out/governance" "$out/eval" "$out/science" "${ODYS_REPLAY_INDEX:-$HOME/odys-evidence/v1/brain/BRAIN-INDEX.json}" ;;
+    reports="$run/reports"
+    [[ "$(basename "$run")" != run ]] || reports="$(dirname "$run")/reports"
+    up_with "$out/brain" "$out/governance" "$out/eval" "$out/science" "${ODYS_INCIDENT_REPORTS:-$reports}" "${ODYS_REPLAY_INDEX:-$HOME/odys-evidence/v1/brain/BRAIN-INDEX.json}" ;;
   synthetic)
     td="$here/internal/odysrec/testdata"
-    up_with "$td/records/rev2-synthetic" "$td/governance/rev2-synthetic" "" "$td/science/rev2-synthetic" "${ODYS_REPLAY_INDEX:-$here/../../ops/factory/v2/tests/fixtures/p6/PROVENANCE.json}" ;;
+    up_with "$td/records/rev2-synthetic" "$td/governance/rev2-synthetic" "" "$td/science/rev2-synthetic" \
+      "${ODYS_INCIDENT_REPORTS:-$td/incident-reports-test-fixture}" "${ODYS_REPLAY_INDEX:-$here/../../ops/factory/v2/tests/fixtures/p6/PROVENANCE.json}" ;;
   token) "$here/scripts/dev.sh" token ;;
   down) "$here/scripts/dev.sh" down ;;
   clean)
