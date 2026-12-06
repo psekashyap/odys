@@ -19,6 +19,8 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'check'))   # the shared `slow` marker
+from slow import slow  # noqa: E402
 import merge_audit as ma  # noqa: E402
 import pin_census as pc  # noqa: E402
 
@@ -214,6 +216,7 @@ class Integrate(Repos):
         self.assertEqual(self.staged('shared.txt'), 'one\nODYS\nthree')
         self.assertEqual(self.report('planned-tree.txt'), self.report('verified-tree.txt'))
 
+    @slow('builds and merges real Git histories in every mode')
     def test_a_merge_by_content_is_never_a_success_until_resolved_and_marker_free(self):
         self.conflict()
         self.write_merged('shared.txt')
@@ -355,6 +358,7 @@ class Hardening(Repos):
         rc, out = self.run_mode('verify', **kw)
         return rcs, rc, out
 
+    @slow('builds and merges real Git histories in every mode')
     def test_a_listing_line_with_a_trailing_blank_or_cr_names_the_same_path_in_every_check(self):
         self.conflict()
         for n, line in enumerate(('shared.txt ', 'shared.txt\r')):
@@ -455,6 +459,7 @@ class Hardening(Repos):
         self.expect('check', 2, 'pgrep failed', PATH=fake + os.pathsep + os.environ['PATH'])
         self.assertFalse(os.path.exists(self.work))
 
+    @slow('builds, merges, commits and audits real Git histories')
     def test_audit_commit_binds_a_committed_merge_to_the_verified_tree(self):
         self.conflict()
         self.write_merged('shared.txt')
@@ -496,6 +501,7 @@ class Hardening(Repos):
 class Drift(Repos):
     """The fixture's Factory side changed control.py, whose base hash a base document quotes: stale in the Factory parent."""
 
+    @slow('builds and merges real Git histories for each acceptance')
     def test_a_pin_live_in_one_parent_and_stale_in_the_other_needs_an_explicit_acceptance(self):
         gate = {'ops/gate.sh': '#!/bin/sh\necho "%s  ops/factory/v2/control.py" | sha256sum -c\n' % CONTROL_SHA}
         self.otip, self.ftip = put(self.o, gate), put(self.f, gate)      # the same gate on both sides: it passes at the ODYS tip only
@@ -558,6 +564,7 @@ class Drift(Repos):
         d = json.loads(self.report('pin-drift.json'))
         self.assertEqual([(e['holder'], e['targets']) for e in d['introduced']], [('tools/sums/NAMED', ['ops/factory/v2/__init__.py'])])
 
+    @slow('builds and merges real Git histories for each holder')
     def test_the_documents_list_cannot_accept_an_enforcing_holder(self):
         pin = 'echo "%s  ops/factory/v2/control.py" | sha256sum -c\n' % CONTROL_SHA
         self.otip = put(self.o, {'ops/odys-gate.sh': pin})

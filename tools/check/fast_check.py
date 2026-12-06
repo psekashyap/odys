@@ -99,6 +99,7 @@ class Run:
         # Go keeps its build cache where it always does (GOCACHE, by default ~/.cache/go-build), so a second run compiles
         # nothing it compiled before; -count=1 still runs every test. -p builds and tests as many packages as there are CPUs.
         self.go_p = os.cpu_count() or 1
+        self.env.pop('ODYS_SKIP_SLOW', None)    # a check run never skips a test marked slow (tools/check/slow.py)
 
     def stop(self, *_):
         self.stopping.set()

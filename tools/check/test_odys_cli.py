@@ -20,6 +20,8 @@ import time
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(REPO, 'tools', 'check'))   # the shared `slow` marker
+from slow import slow  # noqa: E402
 ODYS = os.path.join(REPO, 'odys')
 SHIMMED = ('kubectl', 'docker', 'kind', 'helm', 'sg', 'sudo', 'crictl', 'ctr')
 EX = os.path.join(REPO, 'contracts', 'examples')
@@ -382,6 +384,7 @@ class Cli(unittest.TestCase):
             with self.subTest('still works: ' + ' '.join(args)):
                 self.assertEqual(self.odys(*args, env=env)[0], 0)
     # ------------------------------------------------------------------------------------------------ holds and the heavy lock
+    @slow('runs the check twice and waits on the real heavy lock')
     def test_the_heavy_lock_is_created_and_taken_on_a_fresh_host(self):
         """The defect: with no lock file yet, a heavy command ran without the lock. Now the file is created, and the command
         waits for whoever holds it."""
@@ -609,6 +612,7 @@ class Cli(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.d, 'out')))
 
     # ------------------------------------------------------------------------------------------------ rule 2: outputs
+    @slow('starts every output-taking command through the real launcher')
     def test_no_output_lands_in_a_store_this_repository_or_recorded_outputs(self):
         self.init_store()
         store2, recorded, gov = os.path.join(self.d, 'elsewhere', 'store2'), os.path.join(self.d, 'recorded'), os.path.join(self.d, 'gov-state')
@@ -783,6 +787,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(os.listdir(self.store), [], 'no ledger and no lock in the store')
 
     # ------------------------------------------------------------------------------------------------ rule 3: holds
+    @slow('starts every command through the real launcher under a hold')
     def test_a_host_hold_stops_everything_that_computes_before_it_starts(self):
         self.init_store()
         a = os.path.join(self.d, 'a')

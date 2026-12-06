@@ -94,6 +94,16 @@ class Runner(unittest.TestCase):
         s = self.spans([('short', {'timeout_s': 30}), ('long', {'timeout_s': 60})], '--jobs', '1')
         self.assertLessEqual(s['long'][1], s['short'][0], s)
 
+    def test_a_check_run_never_skips_a_test_marked_slow(self):
+        with open(os.path.join(self.repo, 'marked.py'), 'w') as f:
+            f.write('import sys, unittest\nsys.path.insert(0, %r)\nfrom slow import slow\nclass T(unittest.TestCase):\n'
+                    '    @slow("waits on a real lock")\n    def test_slow(self):\n        pass\nunittest.main()\n' % HERE)
+        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(self.repo, 'marked.py')], capture_output=True, text=True,
+                           env=dict(self.env, ODYS_SKIP_SLOW='1'))
+        self.assertIn('OK (skipped=1)', p.stderr, 'a quick local loop skips it')
+        rc, out, rep = self.run_check([self.item('a', 'marked.py')], env=dict(self.env, ODYS_SKIP_SLOW='1'))
+        self.assertEqual((rc, rep['items'][0]['tests'], rep['items'][0]['skipped']), (0, 1, 0), out)
+
     def test_durations_lists_the_slowest_tests_by_their_declared_id(self):
         with open(os.path.join(self.repo, 'timed.py'), 'w') as f:
             f.write('import time, unittest\nclass T(unittest.TestCase):\n    def test_slow(self):\n        time.sleep(0.3)\n'
