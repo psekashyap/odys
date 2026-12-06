@@ -1,6 +1,6 @@
 """Import smoke for `odys check`: every Python source of the product compiles, and every entry module imports (stdlib).
 
-  python3 -I -B tools/check/import_smoke.py stdlib      # control plane, evaluators, post-seal tools, Brain, contracts
+  python3 -I -B tools/check/import_smoke.py stdlib      # control plane, evaluators, post-seal tools, Brain, incident reports, contracts
   <models venv python> -I -B tools/check/import_smoke.py models   # the model-runtime modules, which need the pinned packages
 
 It imports; it runs nothing. A module that starts work at import time, or that no longer imports after an integration, is a
@@ -14,7 +14,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-COMPILE = ('ops/factory/v2', 'apps/odys-demo', 'apps/odys-brain', 'apps/odys-models', 'contracts', 'tools/check', 'tools/integration')
+COMPILE = ('ops/factory/v2', 'apps/odys-demo', 'apps/odys-brain', 'apps/odys-models', 'apps/odys-reports', 'contracts', 'tools/check',
+           'tools/integration')
 
 
 def modules(directory, package=None):
@@ -41,11 +42,11 @@ def main(argv):
                             compiled += 1
                         except SyntaxError as e:
                             bad.append('%s does not compile: %s' % (os.path.relpath(p, REPO), e))
-    for p in ('ops/factory', 'contracts', 'apps/odys-demo', 'apps/odys-brain', 'apps/odys-models'):
+    for p in ('ops/factory', 'contracts', 'apps/odys-demo', 'apps/odys-brain', 'apps/odys-models', 'apps/odys-reports'):
         sys.path.insert(0, os.path.join(REPO, p))
     want = modules('ops/factory/v2', 'v2') + modules('ops/factory/v2/tools', 'v2.tools') + modules('ops/factory/v2/evaluator', 'v2.evaluator') \
         + modules('contracts') + modules('apps/odys-demo') + modules('apps/odys-brain') + modules('apps/odys-brain/odys_brain', 'odys_brain') \
-        + modules('apps/odys-models/odys_models', 'odys_models')
+        + modules('apps/odys-models/odys_models', 'odys_models') + modules('apps/odys-reports')
     if group == 'models':
         want = modules('apps/odys-models/odys_models', 'odys_models')
     argv_before = list(sys.argv)
