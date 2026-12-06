@@ -14,8 +14,9 @@ dependencies are fetched. Setup prepares only what that needs:
   4. with --models and no PATH, the release assets: the model bundle and the dataset are downloaded from the release
      ($ODYS_RELEASE_URL, default the psekashyap/odys release v1.0.0; `gh release download` when gh holds a login, plain
      HTTPS otherwise), each checked against the size and sha256 its committed manifest names (model-artifacts.json,
-     dataset-artifacts.json) and then installed file by file (apps/odys-models/odys_models/release.py). A manifest that
-     is still unpublished refuses its download: its hashes come from the owner's packaging run.
+     dataset-artifacts.json) and then installed file by file (apps/odys-models/odys_models/release.py). An asset whose
+     manifest is still unpublished is not downloaded (its hashes come from the owner's packaging run); that is reported,
+     not a failure. A local copy given as PATH is refused while its manifest is unpublished.
 
 It never writes into a Factory store, recorded outputs or sealed evidence, never touches kind or a cluster, and never creates a record or a key; only --build touches Docker (the offline runtime image build). --check only reports. --offline installs from the local npm cache and Go
 module cache only (npm --offline, GOPROXY=off).
@@ -361,13 +362,17 @@ def install_model_artifacts(path, log=print):
 
 def download_release(log=print):
     """`odys setup --models`: the model bundle and the dataset from the release, each verified against its committed
-    manifest before use. True only when both are installed."""
+    manifest before use. False when a published asset fails its download or a check; an asset whose manifest is still
+    unpublished is reported as not downloaded and is not a failure."""
     install, common = _models()
     release = _release()
     log('  release assets from %s' % release.release_url())
     ok = True
+    unpublished = '%s: not downloaded (release manifest unpublished; hashes come from the owner\'s packaging run)'
     try:
         ok = _installed_models(release.download_and_install(install.MANIFEST, common.MODEL_ROOT, log=log), log)
+    except release.Unpublished:
+        log('  ' + unpublished % 'model bundle')      # expected until the release is published: not a failure
     except install.Refused as e:
         log('  model bundle: REFUSED: %s' % e)
         ok = False
@@ -376,6 +381,8 @@ def download_release(log=print):
         log('  dataset: %d of %d files installed into %s (%d already there, all hash-verified)' % (
             r['copied'], r['files'], r['model_root'], r['already_installed']))
         ok = r['ready'] and ok
+    except release.Unpublished:
+        log('  ' + unpublished % 'dataset')
     except install.Refused as e:
         log('  dataset: REFUSED: %s' % e)
         ok = False

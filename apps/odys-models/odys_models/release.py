@@ -46,6 +46,10 @@ class Refused(install.Refused):
     pass
 
 
+class Unpublished(Refused):
+    """The manifest's release entry names no asset hash yet: nothing was fetched."""
+
+
 def release_url():
     """The base URL the asset names are appended to."""
     return (os.environ.get(RELEASE_URL_ENV) or DEFAULT_RELEASE_URL).rstrip('/')
@@ -68,7 +72,7 @@ def release_asset(manifest):
     rel = doc.get('release') if isinstance(doc.get('release'), dict) else {}
     name = os.path.relpath(manifest, common.REPO)
     if rel.get('status') != 'published':
-        raise Refused('the release entry of %s is %s: no asset hash is committed yet, so nothing is downloaded. The hashes '
+        raise Unpublished('the release entry of %s is %s: no asset hash is committed yet, so nothing is downloaded. The hashes '
                       'come from the owner\'s packaging run: the owner fills release.sha256 and release.size (and the hash '
                       'of every file under `files`) when publishing the release; until then install a local copy (odys '
                       'setup --models <path>)' % (name, rel.get('status') or 'missing'))

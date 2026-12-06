@@ -106,17 +106,60 @@ class Models(unittest.TestCase):
             odys_setup.main(['--json'])
             self.assertEqual(len(calls), 4)
 
-    def test_the_unpublished_release_is_refused_without_a_download(self):
+    def test_an_unpublished_release_is_not_downloaded_and_is_not_a_failure(self):
         release = odys_setup._release()
         log = []
         with mock.patch.object(release, 'fetch', side_effect=AssertionError('fetched')), \
                 mock.patch.object(install, 'MANIFEST', os.path.join(common.APP_DIR, 'model-artifacts.json')):   # the committed ones
-            self.assertFalse(odys_setup.download_release(log.append))
-        refused = [x for x in log if 'REFUSED' in x]
-        self.assertEqual(len(refused), 2, log)                     # the model bundle and the dataset
-        self.assertTrue(all("owner's packaging run" in x for x in refused), refused)
-        self.assertTrue(any('model bundle' in x for x in refused) and any('dataset' in x for x in refused), refused)
+            self.assertTrue(odys_setup.download_release(log.append))
+        lines = [x for x in log if 'not downloaded' in x]
+        self.assertEqual(len(lines), 2, log)                       # one line per asset
+        self.assertTrue(any(x.strip().startswith('model bundle:') for x in lines) and any(x.strip().startswith('dataset:') for x in lines), lines)
+        self.assertTrue(all("release manifest unpublished; hashes come from the owner's packaging run" in x for x in lines), lines)
+        self.assertFalse([x for x in log if 'REFUSED' in x], log)
         self.assertFalse(os.path.exists(self.root))
+
+    def test_setup_with_the_flag_alone_reports_its_steps_ok_while_the_release_is_unpublished(self):
+        release = odys_setup._release()
+        out = io.StringIO()
+        with mock.patch.object(odys_setup, 'prepare_web', return_value=True), \
+                mock.patch.object(odys_setup, 'prepare_go', return_value=True), \
+                mock.patch.object(odys_setup, 'prepare_models', return_value=True), \
+                mock.patch.object(release, 'fetch', side_effect=AssertionError('fetched')), \
+                mock.patch.object(install, 'MANIFEST', os.path.join(common.APP_DIR, 'model-artifacts.json')), \
+                contextlib.redirect_stdout(out):
+            rc = odys_setup.main(['--models', '--json'])
+        self.assertTrue(json.loads(out.getvalue())['steps_ok'])
+        self.assertNotEqual(rc, 1)
+
+    def test_a_published_release_that_fails_its_check_is_a_failure(self):
+        release = odys_setup._release()
+        with open(self.manifest) as fh:
+            doc = json.load(fh)
+        doc['release'] = {'status': 'published', 'asset': 'odys-models-v1.0.0.tar.gz', 'sha256': 'a' * 64, 'size': 3}   # test fixture only
+
+        def fake_fetch(base, asset, into, size, log):
+            p = os.path.join(into, asset)
+            with open(p, 'wb') as fh:
+                fh.write(b'abc')                                   # the committed size, other bytes
+            return p
+        with open(self.manifest, 'w') as fh:
+            json.dump(doc, fh)
+        log = []
+        with mock.patch.object(release, 'fetch', side_effect=fake_fetch), \
+                mock.patch.object(release, 'DATASET_MANIFEST', self.manifest), \
+                mock.patch.object(release, 'dataset_root', return_value=os.path.join(self.d, 'dataset')):
+            self.assertFalse(odys_setup.download_release(log.append))
+        self.assertTrue(any(x.strip().startswith('model bundle: REFUSED') and 'sha256' in x for x in log), log)
+
+    def test_a_local_archive_is_refused_while_the_release_is_unpublished(self):
+        archive = os.path.join(self.d, 'odys-models-v1.0.0.tar.gz')
+        with open(archive, 'wb') as fh:
+            fh.write(b'not checked')
+        log = []
+        with mock.patch.object(install, 'MANIFEST', os.path.join(common.APP_DIR, 'model-artifacts.json')):
+            self.assertFalse(odys_setup.install_model_artifacts(archive, log.append))
+        self.assertTrue(any('REFUSED' in x and 'unpublished' in x for x in log), log)
 
     def test_a_local_copy_of_the_release_asset_is_verified_and_installed(self):
         import tarfile

@@ -115,8 +115,9 @@ class Manifests(Base):
     def test_an_unpublished_manifest_refuses_before_anything_is_fetched(self):
         self.write_manifest(status='unpublished')
         with mock.patch.object(release, 'fetch', side_effect=AssertionError('fetched')):
-            with self.assertRaises(release.Refused) as cm:
+            with self.assertRaises(release.Unpublished) as cm:          # a Refused that setup reports as not downloaded
                 self.download('http://127.0.0.1:9/never')
+        self.assertIsInstance(cm.exception, release.Refused)
         self.assertIn('unpublished', str(cm.exception))
         self.assertIn('owner', str(cm.exception))
         self.assertFalse(os.path.exists(self.dest))
