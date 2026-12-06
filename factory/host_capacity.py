@@ -311,20 +311,22 @@ def _admit_first_world(rec, services, policy, store_root, host, lim, floor, requ
 def balloon_state(host, lim):
     """The memory balloon as admission measures it, recorded in every admission record: present (a virtio balloon device),
     reported (the host reports its current size), size_gib, inflated (size above host_gate.balloon_kb_max), the
-    host_gate.balloon_unreported setting when it decided, and the decision: ADMIT, REFUSE or NOT_VERIFIED (no measurement)."""
+    host_gate.balloon_unreported setting when it decided, and the decision: ADMIT, REFUSE or NOT_VERIFIED (no measurement).
+    A reported inflated size is refused whether or not a device was detected."""
     present, size = host.get('balloon_present'), host.get('balloon_now_gib')
     reported = type(size) in (int, float) and size == size and size >= 0
     kb_max = lim.get('host_gate.balloon_kb_max', 0)
     st = {'present': present, 'reported': reported, 'size_gib': round(size, 3) if reported else None, 'threshold_kb': kb_max,
           'inflated': (size * GIB / 1024 > kb_max) if reported else None, 'unreported_setting': None}
+    if st['inflated']:   # a reported size decides first: a non-virtio or unbound balloon driver has no detected device
+        return dict(st, decision='REFUSE', reason='the memory balloon is inflated: %.2f GiB now, above the policy\'s '
+                    'host_gate.balloon_kb_max %s KiB%s' % (size, kb_max, '' if present else ' (no balloon device detected)'))
     if not isinstance(present, bool):
         return dict(st, decision=NOT_VERIFIED, reason='the host did not report whether it has a memory balloon device')
     if not present:
-        return dict(st, decision='ADMIT', reason='no memory balloon device')
+        return dict(st, decision='ADMIT', reason='no memory balloon device' + (' and none inflated (%.2f GiB now)' % size
+                                                                              if reported else ''))
     if reported:
-        if st['inflated']:
-            return dict(st, decision='REFUSE', reason='the memory balloon is inflated: %.2f GiB now, above the policy\'s '
-                        'host_gate.balloon_kb_max %s KiB' % (size, kb_max))
         return dict(st, decision='ADMIT', reason='the memory balloon is not inflated (%.2f GiB now): it takes nothing' % size)
     setting = lim.get('host_gate.balloon_unreported', 'refuse')
     st['unreported_setting'] = setting

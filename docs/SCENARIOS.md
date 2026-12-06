@@ -47,7 +47,7 @@ offline tests, with the episode runner and the cluster replaced, each scenario r
   internal request rate during the fault over B), so A = max(6.43, measured); a lower measurement never lowers A.
 - **DC-1v2 worlds are rare.** Most generated candidates fail the front-door ceiling, the traffic projection or the
   causal-chain pairing of cause and direct callee. In offline planning (not a run), the planner found one eligible
-  small-sparse world (dc-1v2.549) among about 1,092 judged ([known limitations](QUICKSTART.md#known-limitations)).
+  small-sparse world (dc-1v2.549) among about 1,092 judged, counted under the earlier balloon rule; the first live run re-measures it ([known limitations](QUICKSTART.md#known-limitations)).
 - **The faulty image (F06, IC-1).** Built offline from `arena/Dockerfile.bad-deploy`, loaded on every node and
   verified against this build, its runtime image, the cluster's nodes and its kube-system UID before the episode
   (`factory/world_images.py`, `f06_image_verify.py`). `odys run --plan` skips that preparation: it plans F06 and IC-1

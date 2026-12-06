@@ -201,6 +201,21 @@ class HostCapacity(Base):
         self.assertEqual((chk['evidence']['balloon']['inflated'], chk['evidence']['balloon']['decision']), (True, 'REFUSE'))
         self.assertIn('0.50 GiB', chk['detail'])
 
+    def test_a_reported_inflated_balloon_is_refused_without_a_detected_device(self):
+        """A balloon driver that is not virtio, or not bound, still reports nr_balloon_pages: a reported size above the
+        threshold is refused whether or not a device was detected, at admission and at the execution preflight."""
+        kw = {'requested_memory_mib': 4096, 'requested_cpu_milli': 2000}
+        unseen = host(60.0, balloon=False, now=2.0)
+        a = hc.admit(15, self.policy, self.store, host=unseen, **kw)
+        self.assertEqual(a['status'], hc.REFUSED, a['reason'])
+        self.assertEqual((a['balloon']['present'], a['balloon']['inflated'], a['balloon']['decision']), (False, True, 'REFUSE'))
+        self.assertIn('2.00 GiB', a['reason'])
+        chk = pf.check_host_capacity({'min_running_containers': 17}, self.policy, self.store, host=unseen)
+        self.assertEqual(chk['status'], pf.REFUSED, chk['detail'])
+        self.assertEqual(chk['evidence']['balloon']['decision'], 'REFUSE')
+        small = hc.admit(15, self.policy, self.store, host=host(60.0, balloon=False, now=0.0), **kw)
+        self.assertEqual((small['status'], small['balloon']['decision']), (hc.VERIFIED, 'ADMIT'), small['reason'])
+
 
 def fact(svc, fam='POD_CRASH_RESTART', slot='', expected_rps=0.4, timeout=1000, worst=20.0):
     return {'fault_family': fam, 'service': svc, 'slot': slot, 'expected_rps': expected_rps, 'min_caller_timeout_ms': timeout,

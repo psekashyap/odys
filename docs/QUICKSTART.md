@@ -341,7 +341,7 @@ These describe how the current code behaves:
   inputs and no preflight, because those need the verified image.
 - DC-1v2 worlds are rare: most generated candidates fail the front-door ceiling, the traffic projection or the
   causal-chain pairing. In offline planning the planner found one eligible small-sparse world (dc-1v2.549) among about
-  1,092 judged. So `odys run DC-1v2` usually refuses on its first invocation and continues the seed stream on the next.
+  1,092 judged (counted under the earlier balloon rule; the first live run re-measures it). So `odys run DC-1v2` usually refuses on its first invocation and continues the seed stream on the next.
 
 ## Options and troubleshooting
 
