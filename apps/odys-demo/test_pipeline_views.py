@@ -369,18 +369,6 @@ class Append(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'not empty'):
             pipeline.run_seq(self.p.root, self.out, {EP}, 'NON_BLIND')
 
-    def test_a_retried_append_of_a_finished_episode_is_a_no_op(self):
-        self.append(EP)
-        self.finish(EP)
-        with open(os.path.join(self.out, 'SUMMARY.brain.json'), 'rb') as f:
-            before = f.read()
-        self.calls.clear()
-        self.assertEqual(self.append(EP), 0)
-        self.assertEqual(self.calls, [], 'nothing runs again')
-        with open(os.path.join(self.out, 'SUMMARY.brain.json'), 'rb') as f:
-            self.assertEqual(f.read(), before)
-        self.assertFalse(os.path.exists(self.out + '.partial'))
-
     def test_a_half_done_episode_is_set_aside_and_run_again_without_a_duplicate_row(self):
         self.append(EP)
         self.finish(EP)
@@ -415,6 +403,92 @@ class Append(unittest.TestCase):
             self.append(EP)
         self.assertEqual({b for _, b in written}, {'SUMMARY.brain.json', 'SUMMARY.json'})
         self.assertTrue(all(a.startswith(b + '.tmp') for a, b in written))
+
+
+class AppendRetry(unittest.TestCase):
+    """An episode counts as finished only by its success marker (<run>/<ep>/APPENDED.json), written last, after its scorecard,
+    the campaign scorecard recompute and the executor-call check all passed. A retry of a finished episode recomputes the
+    campaign scorecard and repeats the executor-call check; any executor call fails the run, always."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='pipe-retry-')
+        self.p = Pack(os.path.join(self.d, 'p'))
+        self.out = os.path.join(self.d, 'run')
+        self.calls, self.campaign_rc, self.real = [], 0, pipeline.heavy
+
+        def heavy(args, log):
+            self.calls.append(args[4] if len(args) > 4 else args)
+            if args[4:5] == ['campaign'] and self.campaign_rc == 0:
+                with open(os.path.join(args[5], 'CAMPAIGN-SCORECARD.json'), 'w') as f:
+                    f.write('{}')
+            return (self.campaign_rc if args[4:5] == ['campaign'] else 1), 0.0
+        pipeline.heavy = heavy
+        self.marker = os.path.join(self.out, EP, 'APPENDED.json')
+
+    def tearDown(self):
+        pipeline.heavy = self.real
+        shutil.rmtree(self.d)
+
+    def go(self, calls=0, ev=None):
+        """One append of EP whose Brain side, governance and evaluator are doubles that succeed (unless told otherwise)."""
+        row = {'episode_id': EP, 'brainview_sha256': self.p.entry['brainview_sha256'], 'contract_problems': [], 'n_decisions': 1,
+               'view': pipeline.select_view(self.p.root, self.p.entry)[1]}
+        self.brain_runs = getattr(self, 'brain_runs', 0)
+
+        def brain(evidence, out, episodes, sha, b1b2=False):
+            self.brain_runs += 1
+            os.makedirs(os.path.join(out, EP), exist_ok=True)
+            return [row]
+
+        def evaluate(evidence, out, rows, blinding, ledger=None):
+            with open(os.path.join(out, EP, 'SCORECARD.json'), 'w') as f:
+                json.dump({'episode_id': EP}, f)
+            camp = os.path.join(out, 'CAMPAIGN-SCORECARD.json')
+            with open(camp, 'w') as f:
+                f.write('{}')
+            return (ev or {'evaluated': 1}), camp
+        with mock.patch.object(pipeline, 'seq_brain_side', brain), mock.patch.object(pipeline, 'seq_govern', lambda *a, **k: ({}, calls)), \
+                mock.patch.object(pipeline, 'seq_evaluate', evaluate):
+            return pipeline.run_seq(self.p.root, self.out, {EP}, 'NON_BLIND', append=True)
+
+    def retry(self):
+        return pipeline.run_seq(self.p.root, self.out, {EP}, 'NON_BLIND', append=True)
+
+    def test_a_finished_episode_retried_recomputes_the_campaign_scorecard_and_nothing_else(self):
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(common_read(self.marker)['episode_id'], EP)
+        self.calls.clear()
+        self.assertEqual(self.retry(), 0)
+        self.assertEqual(self.calls, ['campaign'], 'only the campaign scorecard is recomputed')
+        self.campaign_rc = 3
+        self.assertEqual(self.retry(), 1, 'a failed recompute fails the retry')
+
+    def test_a_failed_campaign_recompute_leaves_the_episode_unfinished_and_the_retry_runs_it_again(self):
+        self.assertEqual(self.go(ev={'evaluated': 1, 'campaign_failed': 3}), 1)
+        self.assertFalse(os.path.exists(self.marker))
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.brain_runs, 2, 'run again, not "nothing to do"')
+        self.assertTrue(os.path.isfile(self.marker))
+
+    def test_an_executor_call_fails_every_run_and_no_episode_is_finished(self):
+        self.assertEqual(self.go(calls=1), 1)
+        self.assertFalse(os.path.exists(self.marker))
+        self.assertEqual(self.go(), 1, 'the run called an executor: it fails, always')
+        self.assertFalse(os.path.exists(self.marker))
+        with open(os.path.join(self.out, 'evaluator', 'SUMMARY.json')) as f:
+            self.assertEqual(json.load(f)['executor_factory_calls_total'], 1)
+
+    def test_a_marker_whose_scorecard_changed_is_not_finished(self):
+        self.assertEqual(self.go(), 0)
+        with open(os.path.join(self.out, EP, 'SCORECARD.json'), 'w') as f:
+            json.dump({'episode_id': EP, 'other': 1}, f)
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.brain_runs, 2)
+
+
+def common_read(path):
+    with open(path) as f:
+        return json.load(f)
 
 
 class RunExit(unittest.TestCase):

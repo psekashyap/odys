@@ -289,22 +289,44 @@ def _read_summary(path):
     return doc
 
 
+MARKER = 'APPENDED.json'      # <run>/<ep>/APPENDED.json: written last, only for an episode whose run fully succeeded
+SCHEMA_MARKER = 'odys.integration.episode-appended.v1'
+
+
 def _appended(evidence, out, ep, prev_b, prev_e):
-    """Whether the run already holds a finished `ep` from the same sealed view: its scorecard names it, and both summaries
-    hold its row, bound to the view the pack's index names. A finished episode from another view is refused."""
+    """Whether the run already holds a finished `ep` from the same sealed view: its success marker (written last, after its
+    scorecard, the campaign scorecard recompute and the executor-call check passed) names it and its scorecard as it is
+    now, and both summaries hold its row, bound to the view the pack's index names. A finished episode from another view
+    is refused."""
     try:
-        with open(os.path.join(out, ep, 'SCORECARD.json')) as f:
-            card = json.load(f)
+        with open(os.path.join(out, ep, MARKER)) as f:
+            mark = json.load(f)
     except (OSError, ValueError):
         return False
+    card = os.path.join(out, ep, 'SCORECARD.json')
     row = next((r for r in prev_b.get('episodes', []) if r.get('episode_id') == ep), None)
-    if not isinstance(card, dict) or card.get('episode_id') != ep or row is None or ep not in prev_e.get('views', {}):
+    if not isinstance(mark, dict) or mark.get('schema') != SCHEMA_MARKER or mark.get('episode_id') != ep or row is None or \
+            ep not in prev_e.get('views', {}) or not os.path.isfile(card) or mark.get('scorecard_sha256') != _sha256_file(card):
         return False
     with open(os.path.join(evidence, 'brain', 'BRAIN-INDEX.json')) as f:
         entry = next((e for e in json.load(f).get('episodes', []) if e.get('episode_id') == ep), {})
-    if row.get('brainview_sha256') != entry.get('brainview_sha256'):
+    if row.get('brainview_sha256') != entry.get('brainview_sha256') or mark.get('brainview_sha256') != entry.get('brainview_sha256'):
         raise SystemExit('refused: --append: the run already holds %s from another sealed view' % ep)
     return True
+
+
+def _recheck(out, prev_e, episodes):
+    """A retry of finished episodes: the campaign scorecard is recomputed and the executor-call check repeated. 0 or 1."""
+    rc_c, _ = heavy([PY, '-I', '-B', EVALUATOR, 'campaign', out], os.path.join(out, 'evaluator', 'campaign.log'))
+    total = prev_e.get('executor_factory_calls_total', 0)
+    if total:
+        print('REFUSED: the run called an executor %s times' % total, flush=True)
+        return 1
+    if rc_c != 0 or not os.path.isfile(os.path.join(out, 'CAMPAIGN-SCORECARD.json')):
+        print('REFUSED: the campaign scorecard recompute failed (rc=%d)' % rc_c, flush=True)
+        return 1
+    print('the run already holds %s from the same sealed view: campaign scorecard recomputed' % ', '.join(sorted(episodes)), flush=True)
+    return 0
 
 
 def _set_aside(path, partial, name):
@@ -319,14 +341,15 @@ def _set_aside(path, partial, name):
 
 def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=False, approve_high=None, mode=None):
     """append: add the --only episodes to an existing run (an `odys run` campaign adds each sealed episode after its end). An
-    episode the run already holds finished, from the same sealed view, is left as it is (a retried post-seal: nothing
-    runs); what an interrupted append of it left is set aside to <run>.partial and the episode runs again, its earlier
+    episode the run already holds finished (its success marker <ep>/APPENDED.json, written last), from the same sealed
+    view, is left as it is (a retried post-seal: only the campaign scorecard is recomputed and the executor-call check
+    repeated); what an interrupted append of it left is set aside to <run>.partial and the episode runs again, its earlier
     summary rows replaced, never duplicated. The earlier episodes' outputs are never touched; the two summaries keep their
     earlier rows (an unreadable summary is refused); each append has its own governance state (_governance/<episodes>);
     the campaign scorecard is recomputed over every scorecard of the run.
     mode: the campaign's remediation mode, handed to governance by argument (seq_govern) and recorded.
-    Exit 0 only when every sequence is valid, nothing called an executor, every governed episode was evaluated and the
-    campaign scorecard was recomputed."""
+    Exit 0 only when every sequence is valid, nothing in the run ever called an executor, every governed episode was
+    evaluated and the campaign scorecard was recomputed."""
     evidence, out = os.path.abspath(os.path.expanduser(evidence)), os.path.abspath(os.path.expanduser(out))
     if out.startswith(REPO + os.sep):
         raise SystemExit('refused: --out must be outside the repository')
@@ -338,8 +361,7 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=Fals
         prev_e = _read_summary(os.path.join(out, 'evaluator', 'SUMMARY.json'))
         finished = {ep for ep in episodes if _appended(evidence, out, ep, prev_b, prev_e)}
         if finished == set(episodes):
-            print('the run already holds %s from the same sealed view: nothing to do' % ', '.join(sorted(finished)), flush=True)
-            return 0
+            return _recheck(out, prev_e, finished)
         episodes = set(episodes) - finished
         state_name = '+'.join(sorted(episodes))
         for path, name in [(os.path.join(out, ep), ep) for ep in sorted(episodes)] + \
@@ -365,6 +387,7 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=Fals
     gov, calls = seq_govern(out, rows, state, approve_high, mode)
     ledger = os.path.join(out, state, 'GOVERNANCE-LEDGER.jsonl')
     ev, camp = seq_evaluate(evidence, out, rows, blinding, ledger=ledger if append and os.path.isfile(ledger) else None)
+    total = prev_e.get('executor_factory_calls_total', 0) + calls      # any executor call in the run fails it, always
     os.makedirs(os.path.join(out, 'evaluator'), exist_ok=True)
     blind = 'NOT_EVALUATED'
     if camp:
@@ -379,14 +402,22 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=Fals
                                      'without a timing side channel and with every decision sealed before truth was read); '
                                      'blinding_requested is what this run asked for',
                     'mode': mode, 'source_git_sha': sha,
-                    'dirty_tree': dirty, 'executor_factory_calls_total': prev_e.get('executor_factory_calls_total', 0) + calls,
+                    'dirty_tree': dirty, 'executor_factory_calls_total': total,
                     'governance': dict(prev_e.get('governance', {}), **{ep: g.get('counts') for ep, g in gov.items()}),
                     'governance_actions': dict(prev_e.get('governance_actions', {}), **{ep: g.get('actions') for ep, g in gov.items()}),
                     'evaluation': evaluation,
                     'views': dict(prev_e.get('views', {}), **views)})
     valid = sum(1 for r in rows if not r['contract_problems'])
-    print('SUMMARY sequences %d/%d VALID; executor_factory_calls %d; %s' % (valid, len(rows), calls, ev), flush=True)
-    return 0 if valid == len(rows) and calls == 0 and not ev.get('failed') and not ev.get('campaign_failed') else 1
+    run_ok = total == 0 and camp is not None and not ev.get('campaign_failed')
+    for r in rows:                                    # last: the success marker of each episode that fully succeeded
+        card = os.path.join(out, r['episode_id'], 'SCORECARD.json')
+        if run_ok and not r['contract_problems'] and r['episode_id'] not in ev.get('failed', []) and os.path.isfile(card):
+            _write_summary(os.path.join(out, r['episode_id'], MARKER),
+                           {'schema': SCHEMA_MARKER, 'episode_id': r['episode_id'], 'brainview_sha256': r.get('brainview_sha256'),
+                            'scorecard_sha256': _sha256_file(card), 'campaign_scorecard': camp})
+    print('SUMMARY sequences %d/%d VALID; executor_factory_calls %d (run total %d); %s' % (valid, len(rows), calls, total, ev),
+          flush=True)
+    return 0 if valid == len(rows) and total == 0 and not ev.get('failed') and not ev.get('campaign_failed') else 1
 
 
 def main(argv=None):

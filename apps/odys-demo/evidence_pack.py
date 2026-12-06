@@ -308,22 +308,34 @@ def credited_entries(store, credited=None):
 
 
 VIEW_SUFFIXES = ('.brainview.json', '.brainview-5s.json')
+SCHEMA_APPENDED = 'odys.evidence-pack.appended.v1'
+APPENDED = 'appended'          # <pack>/appended/<episode>.json: written last, only for an episode that passed every check
 
 
 def _existing_pack(out, episodes=()):
     """(BRAIN-INDEX, SCENARIOS) of the campaign pack an --append adds to; an empty or absent --out is a new pack ({}, {}). An
-    --out that holds only what an interrupted first append of these episodes left (their views, an index's temp file) is a
-    new pack too: those leftovers are removed."""
+    --out without SCENARIOS.json that holds only what an interrupted first append left (views of these episodes or of the
+    episodes its BRAIN-INDEX names, that index, an index's temp file) is a new pack too: those leftovers are removed. One
+    that holds more (a recorded pass, other files) is refused: it is not a cut-off first append."""
     if not os.path.exists(out) or not os.listdir(out):
         return {}, {}
     ip, sp = os.path.join(out, 'brain', 'BRAIN-INDEX.json'), os.path.join(out, 'evaluator', 'SCENARIOS.json')
-    if not os.path.lexists(ip) and not os.path.lexists(sp):
-        found = [os.path.join(d, f) for d, _, fs in os.walk(out) for f in fs]
-        leftovers = {os.path.join(out, 'brain', ep + suf) for ep in episodes for suf in VIEW_SUFFIXES} | {ip + '.tmp', sp + '.tmp'}
-        if set(found) <= leftovers:
+    if not os.path.lexists(sp):                       # SCENARIOS.json is written after BRAIN-INDEX.json, and only ever replaced
+        listed = []
+        try:
+            with open(ip) as fh:
+                listed = [e.get('episode_id') for e in json.load(fh).get('episodes', [])]
+        except (OSError, ValueError, AttributeError, TypeError):
+            pass
+        found = {os.path.join(d, f) for d, _, fs in os.walk(out) for f in fs}
+        leftovers = {os.path.join(out, 'brain', ep + suf) for ep in set(episodes) | {x for x in listed if isinstance(x, str)}
+                     for suf in VIEW_SUFFIXES} | {ip, ip + '.tmp', sp + '.tmp'}
+        if found <= leftovers:
             for f in found:
                 os.remove(f)
             return {}, {}
+        raise SystemExit('refused: --append: %s has no evaluator/SCENARIOS.json and is not a first append cut off between its two '
+                         'indexes (it holds a recorded pass or other files): rebuild the pack' % out)
     try:
         with open(ip) as fh:
             idx = json.load(fh)
@@ -334,6 +346,27 @@ def _existing_pack(out, episodes=()):
     if idx.get('schema') != SCHEMA_BRAIN or scen.get('schema') != SCHEMA_EVAL or idx.get('pack_kind') != 'CAMPAIGN':
         raise SystemExit('refused: --append: %s is not a campaign evidence pack' % out)
     return idx, scen
+
+
+def _appended_path(out, ep):
+    return os.path.join(out, APPENDED, ep + '.json')
+
+
+def _passed(out, entry, scen_entry):
+    """Whether the episode's earlier append passed every check: its recorded pass (written last) names the views and archive
+    its index and selection entries name, and the entry itself says the leakage precheck passed and no 5 s view was
+    refused."""
+    ep = entry.get('episode_id')
+    try:
+        with open(_appended_path(out, ep)) as fh:
+            v = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    five = entry.get('brainview_5s') or {}
+    return isinstance(v, dict) and v.get('schema') == SCHEMA_APPENDED and v.get('checks') == 'PASS' and v.get('episode_id') == ep and \
+        v.get('brainview_sha256') == entry.get('brainview_sha256') and v.get('archive_sha256') == scen_entry.get('archive_sha256') and \
+        v.get('brainview_5s_sha256') == five.get('brainview_5s_sha256') and entry.get('leakage_precheck') == 'PASS' and \
+        five.get('status') != 'REFUSED'
 
 
 def _held_verified(store, out, campaigns, held, in_idx, in_scen):
@@ -357,10 +390,11 @@ def _held_verified(store, out, campaigns, held, in_idx, in_scen):
 
 def build(store, out, campaigns=None, credited=None, episodes=None, append=False):
     """Write the pack. With append (campaign packs only, with episodes), an existing campaign pack in --out is extended by
-    those episodes: an episode it already holds is verified against its sealed input and left as it is (a retried
-    post-seal; another input is refused), what an interrupted append of it left is replaced, every other file already in
-    the pack stays byte-for-byte as it is (new views are created exclusively), and only the two indexes are rewritten, with
-    the new entries added."""
+    those episodes: an episode it already holds whose append passed every check (its recorded pass, appended/<ep>.json,
+    written last) is verified against its sealed input and left as it is (a retried post-seal; another input is refused);
+    one without that pass (a failed check, an interrupted append) is exported and checked again, and replaces it. Every
+    other file already in the pack stays byte-for-byte as it is (new views are created exclusively), and only the two
+    indexes are rewritten, with the new entries added."""
     store, out = os.path.abspath(os.path.expanduser(store)), os.path.abspath(os.path.expanduser(out))
     if out == store or out.startswith(store + os.sep) or out.startswith(REPO + os.sep):
         raise SystemExit('refused: --out must be outside the Factory store and the repository')
@@ -374,26 +408,27 @@ def build(store, out, campaigns=None, credited=None, episodes=None, append=False
     if append:
         in_idx = {e.get('episode_id'): e for e in old_idx.get('episodes', [])}
         in_scen = {x.get('episode_id'): x for x in old_scen.get('scenarios', [])}
-        held = sorted(x for x in set(episodes) if x in in_idx and x in in_scen)
-        if held:                                      # a retried post-seal: verified, then nothing to do for these
+        held = sorted(x for x in set(episodes) if x in in_idx and x in in_scen and _passed(out, in_idx[x], in_scen[x]))
+        if held:                                      # a retried post-seal of an episode that passed: verified, nothing to do
             _held_verified(store, out, campaigns, held, in_idx, in_scen)
         episodes = sorted(set(episodes) - set(held))
         if not episodes:
             print('the pack already holds %s from the same sealed input: nothing to do' % ', '.join(held))
             return 0
-        if old_idx:                                   # an interrupted append: its half entry and views go, the episode is exported again
+        if old_idx:                                   # an interrupted or failed append: its entry and views go, exported and checked again
             old_idx = dict(old_idx, episodes=[e for e in old_idx['episodes'] if e.get('episode_id') not in episodes])
             old_scen = dict(old_scen, scenarios=[x for x in old_scen['scenarios'] if x.get('episode_id') not in episodes])
         for x in episodes:
-            for suf in VIEW_SUFFIXES:
-                if os.path.lexists(os.path.join(out, 'brain', x + suf)):
-                    os.remove(os.path.join(out, 'brain', x + suf))
+            for f in [os.path.join(out, 'brain', x + suf) for suf in VIEW_SUFFIXES] + [_appended_path(out, x)]:
+                if os.path.lexists(f):
+                    os.remove(f)
     if campaigns:
         entries, selection = campaign_entries(store, campaigns, set(episodes) if episodes else None)
     else:
         entries, selection = credited_entries(store, credited) if credited else credited_entries(store)
-    brain, scen, problems = [], [], []
+    brain, scen, problems, passed = [], [], [], []
     for scenario, ep, run, extra in entries:
+        n_problems = len(problems)
         if run is None or not (run == store or run.startswith(store + os.sep)) or \
                 not os.path.isfile(os.path.join(run, 'dataset', ep + '.json')) or \
                 not os.path.isdir(os.path.join(run, 'archive', 'episodes', ep)):
@@ -446,6 +481,10 @@ def build(store, out, campaigns=None, credited=None, episodes=None, append=False
                           'archive_sha256': prov['archive_sha256'], 'brainview_sha256': prov['brainview_sha256']},
                          **{k: v for k, v in extra.items() if k != 'located'}))
         print('%-7s %s view %s %8d B leakage %s' % (scenario, ep, prov['brainview_sha256'][:12], len(data), entry['leakage_precheck']))
+        if len(problems) == n_problems and entry['leakage_precheck'] == 'PASS':
+            passed.append({'schema': SCHEMA_APPENDED, 'episode_id': ep, 'checks': 'PASS', 'brainview_sha256': prov['brainview_sha256'],
+                           'archive_sha256': prov['archive_sha256'],
+                           'brainview_5s_sha256': (entry.get('brainview_5s') or {}).get('brainview_5s_sha256')})
     rc = 1 if problems or any(e['leakage_precheck'] != 'PASS' for e in brain) else 0
     if append and not brain:                          # nothing exported: the pack (or its absence) stays as it was
         for p in problems:
@@ -463,6 +502,9 @@ def build(store, out, campaigns=None, credited=None, episodes=None, append=False
     write_json(os.path.join(out, 'evaluator', 'SCENARIOS.json'),
                {'schema': SCHEMA_EVAL, 'private': 'EVALUATOR ONLY: Brain-side code must never read this file',
                 'store': store, 'selection': selection, 'scenarios': scen})
+    if append:                                        # last: the pass of each episode that passed every check
+        for v in passed:
+            write_json(_appended_path(out, v['episode_id']), v)
     for p in problems:
         print('PROBLEM', p)
     return rc
