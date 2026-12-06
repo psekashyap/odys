@@ -73,6 +73,14 @@ class Config(unittest.TestCase):
             c = pv.load_config(env={'ODYS_REPORTS_CONFIG': path}, home=self.d)
             self.assertTrue(c['problems'], over)
 
+    def test_a_malformed_field_is_a_problem_not_a_crash(self):
+        for over in ({'models': 'claude'}, {'prices_usd_per_mtok': ['x']}, {'models': {'anthropic': 7}}, ['not', 'an', 'object']):
+            path = os.path.join(self.d, 'cfg.json')
+            with open(path, 'w') as f:
+                json.dump(over, f)
+            c = pv.load_config(env={'ODYS_REPORTS_CONFIG': path}, home=self.d)
+            self.assertTrue(c['problems'], over)
+
     def test_an_unknown_provider_or_setting_is_a_problem(self):
         p = os.path.join(self.d, 'reports.json')
         for doc in ({'provider': 'other'}, {'timeout_s': 0}, {'max_tokens': 'many'}, {'surprise': 1}):

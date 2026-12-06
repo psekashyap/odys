@@ -6,17 +6,24 @@ outcome. The Brain, the policy, governance, the executor and the evaluator never
 
     python3 -I -B apps/odys-reports/incident_report.py --post-seal <post-seal dir> --episode <ep> [--template] [--json]
 
+reports/<ep>/REPORT-STEP.json (odys.incident-report.step.v1) holds the step's state: RUNNING (with its pid, started_at
+and deadline_at) from its start, then DONE, PARTIAL, NOT_RUN or FAILED (with the reason). local_env.post_seal launches
+this program detached and never waits for it, so this file is the only record of how the step went.
+
 Per decision dNNN of run/<ep>/brain (report_input.load_episode reads the Brain-safe inputs and verifies them):
-  1. the template report (template.render) is written first, so a report exists whatever happens next;
+  1. the template report (template.render) of every verified decision is written first (INCIDENT-REPORT.json with
+     llm.status PENDING when an LLM pass follows, and INCIDENT-REPORT.md), so a report exists whatever happens next,
+     the backstop included;
   2. with a provider configured (providers.load_config) and its key set (providers.load_key), unless --template, the LLM
      rewrites the report input. Its answer is cached by the report input's sha256 (with the provider, the model and the
      prompt's sha256), so a replay shows the same text without a request. The answer is shown only when it passes the
      grounding check (grounding.check); otherwise the template is shown and the reasons are recorded;
   3. reports/<ep>/dNNN/INCIDENT-REPORT.json (odys.incident-report.v1, stamped content_sha256) and INCIDENT-REPORT.md
-     (the text shown) are written, then reports/<ep>/REPORT-STEP.json, the step's summary.
+     (the text shown) are replaced with the outcome, then REPORT-STEP.json with the step's summary.
 
 The record never holds a key, and it keeps no rejected text (only its sha256; the text stays in the private cache).
-Exit: 0 every decision has a report | 1 a decision did not verify and has none (PARTIAL) | 2 no Brain sequence | 3 error.
+Exit: 0 every decision has a report | 1 a decision did not verify and has none (PARTIAL) | 2 no Brain sequence | 3 error
+(FAILED: a crash or the backstop, with the reason in REPORT-STEP.json).
 """
 import argparse
 import hashlib
@@ -39,6 +46,11 @@ SCHEMA = 'odys.incident-report.v1'
 STEP_SCHEMA = 'odys.incident-report.step.v1'
 CACHE_SCHEMA = 'odys.incident-report.cache.v1'
 TEMPLATE_BADGE = 'Template report'
+BACKSTOP_GRACE_S = 60
+
+
+class Backstop(BaseException):
+    """The step ran past its deadline (SIGALRM). A BaseException, so no `except Exception` on the provider path swallows it."""
 
 
 def sha(b):
@@ -107,30 +119,68 @@ def _llm_text(bundle, bundle_sha, cfg, key, env, home, transport, timeout):
     return entry, {'prompt_sha256': prompt_sha, 'cache_hit': False}
 
 
+def _no_llm(cfg, key, key_why, template_only):
+    """(status, reason) when no LLM request is made for this step, else None."""
+    provider = cfg.get('provider')
+    if template_only:
+        return 'TEMPLATE_REQUESTED', None
+    if cfg.get('problems'):
+        return 'CONFIG_INVALID', '; '.join(cfg['problems'])
+    if provider == 'none':
+        return 'NOT_CONFIGURED', None
+    if key_why:
+        return 'KEY_REFUSED', key_why
+    if not key:
+        return 'NO_KEY', '%s is not set (nor in ~/.odys/llm.env)' % pv.KEY_ENV[provider]
+    return None
+
+
+def _prepared(item, cfg):
+    """(bundle, its sha256, the template report, the llm fields with no status) of one verified decision."""
+    bundle = ri.build_bundle(item)
+    llm = {'provider': cfg.get('provider'), 'model': cfg.get('model'), 'status': None, 'reason': None, 'prompt_sha256': None,
+           'response_sha256': None, 'input_tokens': None, 'output_tokens': None, 'latency_ms': None, 'cost_estimate_usd': None,
+           'cost_note': cfg.get('prices_note'), 'cache_hit': False, 'stop_reason': None, 'prompt_version': pv.PROMPT_VERSION}
+    return bundle, ri.digest(bundle), template.render(bundle), llm
+
+
+def _record(item, bundle, bundle_sha, tpl, llm, shown='template', text=None, ground=None):
+    d = item['decision']
+    provider, model = llm['provider'], llm['model']
+    rec = {'schema': SCHEMA, 'episode_ref': item.get('episode') or (d.get('incident') or {}).get('episode_ref'),
+           'decision_id': d.get('decision_id'),
+           'decision_index': item['index'], 'decision_sha256': (d.get('seal') or {}).get('content_sha256'),
+           'sequence_sha256': (item['sequence'].get('seal') or {}).get('content_sha256'),
+           'explanation_bundle_sha256': ri.explanation_bundle_sha256(item), 'bundle_sha256': bundle_sha, 'data_state': d.get('data_state'),
+           'inputs': item['inputs'], 'notes': item['notes'], 'shown': shown,
+           'badge': 'Written by %s %s from ODYS evidence' % (provider, model) if shown == 'llm' else TEMPLATE_BADGE,
+           'markdown': tpl if text is None else text, 'template_markdown': tpl, 'citations': bundle['evidence'], 'llm': llm,
+           'grounding': ground or {'passed': None, 'problems': []}, 'generated_at': ri.now_iso()}
+    rec['content_sha256'] = ri.oc.sha256_obj(rec)
+    return rec
+
+
+def template_record(item, cfg, key, key_why, template_only):
+    """The template record of one verified decision, written before any LLM request: its llm.status is the final one when no
+    request will be made, else PENDING."""
+    bundle, bundle_sha, tpl, llm = _prepared(item, cfg)
+    status, reason = _no_llm(cfg, key, key_why, template_only) or ('PENDING', 'the LLM pass has not finished')
+    llm.update(status=status, reason=reason)
+    return _record(item, bundle, bundle_sha, tpl, llm)
+
+
 def report_one(item, cfg, key, key_why, env, home, transport, deadline, template_only):
     """The record of one verified decision."""
-    bundle = ri.build_bundle(item)
-    bundle_sha = ri.digest(bundle)
-    tpl = template.render(bundle)
+    bundle, bundle_sha, tpl, llm = _prepared(item, cfg)
     provider, model = cfg.get('provider'), cfg.get('model')
-    llm = {'provider': provider, 'model': model, 'status': None, 'reason': None, 'prompt_sha256': None, 'response_sha256': None,
-           'input_tokens': None, 'output_tokens': None, 'latency_ms': None, 'cost_estimate_usd': None, 'cost_note': cfg.get('prices_note'),
-           'cache_hit': False, 'stop_reason': None, 'prompt_version': pv.PROMPT_VERSION}
     shown, text, ground = 'template', tpl, {'passed': None, 'problems': []}
-    now = time.monotonic()
-    if template_only:
-        llm['status'] = 'TEMPLATE_REQUESTED'
-    elif cfg.get('problems'):
-        llm.update(status='CONFIG_INVALID', reason='; '.join(cfg['problems']))
-    elif provider == 'none':
-        llm['status'] = 'NOT_CONFIGURED'
-    elif key_why:
-        llm.update(status='KEY_REFUSED', reason=key_why)
-    elif not key:
-        llm.update(status='NO_KEY', reason='%s is not set (nor in ~/.odys/llm.env)' % pv.KEY_ENV[provider])
-    elif now >= deadline:
+    skip = _no_llm(cfg, key, key_why, template_only)
+    if skip:
+        llm.update(status=skip[0], reason=skip[1])
+    elif time.monotonic() >= deadline:
         llm.update(status='DEADLINE', reason='the step deadline (total_timeout_s) passed before this decision')
     else:
+        now = time.monotonic()
         answer, fields = _llm_text(bundle, bundle_sha, cfg, key, env, home, transport, max(1, min(cfg['timeout_s'], int(deadline - now))))
         llm.update(fields)
         if answer:
@@ -144,18 +194,37 @@ def report_one(item, cfg, key, key_why, env, home, transport, deadline, template
             else:
                 llm['status'] = 'ACCEPTED'
                 shown, text = 'llm', answer['response_text']
-    d = item['decision']
-    rec = {'schema': SCHEMA, 'episode_ref': item.get('episode') or (d.get('incident') or {}).get('episode_ref'),
-           'decision_id': d.get('decision_id'),
-           'decision_index': item['index'], 'decision_sha256': (d.get('seal') or {}).get('content_sha256'),
-           'sequence_sha256': (item['sequence'].get('seal') or {}).get('content_sha256'),
-           'explanation_bundle_sha256': ri.explanation_bundle_sha256(item), 'bundle_sha256': bundle_sha, 'data_state': d.get('data_state'),
-           'inputs': item['inputs'], 'notes': item['notes'], 'shown': shown,
-           'badge': 'Written by %s %s from ODYS evidence' % (provider, model) if shown == 'llm' else TEMPLATE_BADGE,
-           'markdown': text, 'template_markdown': tpl, 'citations': bundle['evidence'], 'llm': llm, 'grounding': ground,
-           'generated_at': ri.now_iso()}
-    rec['content_sha256'] = ri.oc.sha256_obj(rec)
-    return rec
+    return _record(item, bundle, bundle_sha, tpl, llm, shown, text, ground)
+
+
+def _step_path(post_seal, episode):
+    return os.path.join(post_seal, 'reports', episode, 'REPORT-STEP.json')
+
+
+def _write_step(post_seal, episode, state, **fields):
+    """Write REPORT-STEP.json: the state of this step, keeping its pid, started_at and deadline_at. Raises NoDecisions when
+    post_seal is not a post-seal directory (no run/): nothing is created there."""
+    if not os.path.isdir(os.path.join(post_seal, 'run')):
+        raise ri.NoDecisions('%s is not a post-seal directory (it has no run/)' % post_seal)
+    prev = {}
+    try:
+        with open(_step_path(post_seal, episode)) as f:
+            prev = json.load(f)
+    except (OSError, ValueError):
+        pass
+    step = {'schema': STEP_SCHEMA, 'episode_ref': episode, 'status': state, 'pid': os.getpid()}
+    if isinstance(prev, dict) and prev.get('pid') == os.getpid():
+        step.update({k: prev[k] for k in ('started_at', 'deadline_at') if k in prev})
+    step.update(fields)
+    if state != 'RUNNING':
+        step.setdefault('finished_at', ri.now_iso())
+    os.makedirs(os.path.join(post_seal, 'reports'), mode=0o700, exist_ok=True)
+    _write_json(_step_path(post_seal, episode), step)
+    return step
+
+
+def _iso_in(seconds):
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + seconds))
 
 
 def generate(post_seal, episode, env=None, home=None, transport=pv.https_post, template_only=False):
@@ -164,58 +233,80 @@ def generate(post_seal, episode, env=None, home=None, transport=pv.https_post, t
     env = os.environ if env is None else env
     home = home or env.get('HOME') or os.path.expanduser('~')
     start = time.monotonic()
-    items = ri.load_episode(post_seal, episode)
     cfg = pv.load_config(env=env, home=home)
+    total = cfg['total_timeout_s'] if isinstance(cfg.get('total_timeout_s'), int) and not cfg['problems'] else 600
+    _write_step(post_seal, episode, 'RUNNING', started_at=ri.now_iso(), deadline_at=_iso_in(total + BACKSTOP_GRACE_S))
+    items = ri.load_episode(post_seal, episode)
     key, key_why = (None, None)
     if not template_only and not cfg['problems'] and cfg['provider'] in pv.KEY_ENV:
         key, key_why = pv.load_key(cfg['provider'], env, home)
-    deadline = start + (cfg['total_timeout_s'] if isinstance(cfg.get('total_timeout_s'), int) else 600)
+    deadline = start + total
     base = os.path.join(post_seal, 'reports', episode)
-    os.makedirs(os.path.join(post_seal, 'reports'), mode=0o700, exist_ok=True)
-    shown, refused, statuses = {'template': 0, 'llm': 0}, [], []
+    shown, refused, statuses, verified = {'template': 0, 'llm': 0}, [], [], []
     for it in items:
         if it['problems']:
             refused.append({'index': it['index'], 'problems': it['problems'][:20]})
             continue
+        it = dict(it, episode=episode)
+        verified.append(it)
+        rec = template_record(it, cfg, key, key_why, template_only)           # 1. the template first, for every decision
         d = os.path.join(base, 'd%03d' % it['index'])
-        rec = report_one(dict(it, episode=episode), cfg, key, key_why, env, home, transport, deadline, template_only)
+        _write(os.path.join(d, 'INCIDENT-REPORT.md'), rec['markdown'])
+        _write_json(os.path.join(d, 'INCIDENT-REPORT.json'), rec)
+    for it in verified:                                                       # 2. then the LLM pass
+        rec = report_one(it, cfg, key, key_why, env, home, transport, deadline, template_only)
+        d = os.path.join(base, 'd%03d' % it['index'])
         _write(os.path.join(d, 'INCIDENT-REPORT.md'), rec['markdown'])
         _write_json(os.path.join(d, 'INCIDENT-REPORT.json'), rec)
         shown[rec['shown']] += 1
         statuses.append(rec['llm']['status'])
-    step = {'schema': STEP_SCHEMA, 'episode_ref': episode, 'status': 'PARTIAL' if refused else 'DONE', 'decisions': len(items),
-            'shown': shown, 'refused': refused, 'llm_statuses': {s: statuses.count(s) for s in sorted(set(statuses))},
-            'provider': cfg.get('provider'), 'model': cfg.get('model'), 'generated_at': ri.now_iso()}
-    _write_json(os.path.join(base, 'REPORT-STEP.json'), step)
-    return step
+    return _write_step(post_seal, episode, 'PARTIAL' if refused else 'DONE', decisions=len(items), shown=shown, refused=refused,
+                       llm_statuses={s: statuses.count(s) for s in sorted(set(statuses))}, provider=cfg.get('provider'),
+                       model=cfg.get('model'), generated_at=ri.now_iso())
 
 
-def run_step(post_seal, episode, template_only=False):
+def run_step(post_seal, episode, template_only=False, env=None, home=None, transport=None):
     """generate() under a backstop deadline (SIGALRM at the total deadline + 60 s; each request has its own timeout within
-    the deadline). Never raises: returns (exit, step or None, reason). exit: 0 DONE | 1 PARTIAL (a decision did not verify)
-    | 2 not an episode id, or no Brain sequence | 3 failed."""
+    the deadline). Never raises: returns (exit, step or None, reason), and records a failure in REPORT-STEP.json. exit:
+    0 DONE | 1 PARTIAL (a decision did not verify) | 2 not an episode id, or no Brain sequence (NOT_RUN) | 3 FAILED (a crash
+    anywhere in the step, configuration included, or the backstop)."""
     if not re.fullmatch(ri.EP, episode or ''):
         return 2, None, '%r is not an episode id' % episode
+    post_seal = os.path.abspath(post_seal)
+    env = os.environ if env is None else env
 
     def on_alarm(signum, frame):
-        raise TimeoutError('the report step ran past its deadline')
-    cfg = pv.load_config()
+        raise Backstop('the report step ran past its deadline')
     armed = hasattr(signal, 'SIGALRM') and threading.current_thread() is threading.main_thread()
     prev = None
-    if armed:
-        prev = signal.signal(signal.SIGALRM, on_alarm)
-        signal.alarm((cfg['total_timeout_s'] if not cfg['problems'] else 600) + 60)
     try:
-        step = generate(os.path.abspath(post_seal), episode, template_only=template_only)
+        try:
+            cfg = pv.load_config(env=env, home=home or env.get('HOME'))
+            total = cfg['total_timeout_s'] if not cfg['problems'] else 600
+            if armed:
+                prev = signal.signal(signal.SIGALRM, on_alarm)
+                signal.alarm(total + BACKSTOP_GRACE_S)
+            step = generate(post_seal, episode, env=env, home=home, transport=transport or pv.https_post, template_only=template_only)
+        finally:
+            if armed:
+                signal.alarm(0)
+                if prev is not None:
+                    signal.signal(signal.SIGALRM, prev)
     except ri.NoDecisions as e:
+        _safe_step(post_seal, episode, 'NOT_RUN', str(e))
         return 2, None, str(e)
-    except Exception as e:  # noqa: BLE001 - reported, never raised into the caller
-        return 3, None, 'failed: %s: %s' % (type(e).__name__, str(e)[:300])
-    finally:
-        if armed:
-            signal.alarm(0)
-            signal.signal(signal.SIGALRM, prev)
+    except (Exception, Backstop) as e:  # noqa: BLE001 - recorded, never raised into the caller
+        reason = 'failed: %s: %s' % (type(e).__name__, str(e)[:300])
+        _safe_step(post_seal, episode, 'FAILED', reason)
+        return 3, None, reason
     return (0 if step['status'] == 'DONE' else 1), step, ''
+
+
+def _safe_step(post_seal, episode, state, reason):
+    try:
+        return _write_step(post_seal, episode, state, reason=reason)
+    except Exception:  # noqa: BLE001 - nowhere to record it: the exit status still says it
+        return None
 
 
 def summary(step, post_seal):

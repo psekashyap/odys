@@ -1,13 +1,16 @@
 {
+ "deadline_at": "2026-12-06T03:26:09Z",
  "decisions": 3,
  "episode_ref": "ep-5e0000045e5e5e5e5e5e",
- "generated_at": "2026-12-06T03:11:02Z",
+ "finished_at": "2026-12-06T03:15:09Z",
+ "generated_at": "2026-12-06T03:15:09Z",
  "llm_statuses": {
   "ACCEPTED": 1,
   "FAILED": 1,
   "REJECTED": 1
  },
  "model": "claude-sonnet-5-5",
+ "pid": 30797,
  "provider": "anthropic",
  "refused": [],
  "schema": "odys.incident-report.step.v1",
@@ -15,5 +18,6 @@
   "llm": 1,
   "template": 2
  },
+ "started_at": "2026-12-06T03:15:09Z",
  "status": "DONE"
 }

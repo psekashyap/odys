@@ -73,10 +73,15 @@ def load_config(env=None, home=None):
         for k, v in u.items():
             if k not in FIELDS:
                 problems.append('the reports config has an unknown field %r' % k)
-            elif k == 'models' and isinstance(v, dict):
+            elif k in ('models', 'prices_usd_per_mtok') and not isinstance(v, dict):
+                problems.append('%s must be an object' % k)
+            elif k == 'models':
                 c['models'] = dict(c['models'], **v)
-            elif k == 'prices_usd_per_mtok' and isinstance(v, dict):
-                c[k] = dict(c[k], **{p: dict(c[k].get(p) or {}, **(m or {})) for p, m in v.items()})
+            elif k == 'prices_usd_per_mtok':
+                if not all(isinstance(m, dict) or m is None for m in v.values()):
+                    problems.append('prices_usd_per_mtok must map a provider to an object')
+                else:
+                    c[k] = dict(c[k], **{p: dict(c[k].get(p) or {}, **(m or {})) for p, m in v.items()})
             else:
                 c[k] = v
     if c.get('provider') not in PROVIDERS:

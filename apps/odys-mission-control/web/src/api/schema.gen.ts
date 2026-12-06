@@ -2609,12 +2609,12 @@ export interface components {
                 kind: string;
                 summary: string;
             }[];
-            /** @description the narrator request (no key and no prompt text are recorded). cost_estimate_usd is an estimate from list prices, not a bill; null for a model without a price. */
+            /** @description the narrator request (no key and no prompt text are recorded). cost_estimate_usd is an estimate from list prices, not a bill; null for a model without a price. PENDING is the template record written before the LLM pass; it stays PENDING when the step ended (its deadline or a crash) before that pass did. */
             llm: {
                 provider: string;
                 model: string | null;
                 /** @enum {string} */
-                status: "TEMPLATE_REQUESTED" | "CONFIG_INVALID" | "NOT_CONFIGURED" | "KEY_REFUSED" | "NO_KEY" | "DEADLINE" | "PROMPT_REFUSED" | "FAILED" | "REJECTED" | "ACCEPTED";
+                status: "TEMPLATE_REQUESTED" | "CONFIG_INVALID" | "NOT_CONFIGURED" | "KEY_REFUSED" | "NO_KEY" | "DEADLINE" | "PROMPT_REFUSED" | "PENDING" | "FAILED" | "REJECTED" | "ACCEPTED";
                 reason: string | null;
                 prompt_sha256: string | null;
                 response_sha256: string | null;

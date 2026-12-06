@@ -33,6 +33,18 @@ def no_socket(*a, **k):
     raise AssertionError('a socket was opened')
 
 
+class SocketGuard:
+    """Records every attempt to open a connection and refuses it (OSError, which the code under test may catch): the test's
+    tearDown asserts there was none, so a caught refusal cannot hide one."""
+
+    def __init__(self):
+        self.attempts = []
+
+    def __call__(self, *a, **k):
+        self.attempts.append(repr(a[1:] or a)[:200])
+        raise OSError('a socket was opened')
+
+
 class Fake:
     """An Anthropic-shaped answer per call: `texts(bundle)` gives the text; every request is kept."""
 
@@ -53,13 +65,16 @@ class Reports(unittest.TestCase):
         self.home = os.path.join(self.d, 'home')
         os.makedirs(self.home)
         self.out = fixture.build(os.path.join(self.d, 'post-seal', 'campaign-x'))
-        for target in ((socket.socket, 'connect'), (socket, 'create_connection')):
-            p = mock.patch.object(*target, no_socket)
+        self.sockets = SocketGuard()
+        for target in ((socket.socket, 'connect'), (socket.socket, 'connect_ex'), (socket, 'create_connection'),
+                       (socket, 'getaddrinfo')):
+            p = mock.patch.object(*target, self.sockets)
             p.start()
             self.addCleanup(p.stop)
 
     def tearDown(self):
         shutil.rmtree(self.d)
+        self.assertEqual(self.sockets.attempts, [], 'a socket was opened')
 
     def env(self, **more):
         return dict({'HOME': self.home, 'XDG_CACHE_HOME': os.path.join(self.home, '.cache')}, **more)
@@ -170,6 +185,7 @@ class Reports(unittest.TestCase):
             self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
             self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=Fake(lambda b: 'bad [ev:x]'), )
         self.assertNotIn(KEY, buf.getvalue())
+        self.assertTrue(t.calls)
         for path, text in self.written():
             self.assertNotIn(KEY, text, path)
         for c in t.calls:
@@ -204,6 +220,7 @@ class Reports(unittest.TestCase):
             self.assertTrue(ri.brain_safe(p.replace(os.sep, '/')), p)
         for p in set(reads) - set(files):   # the directories walked to reach them, one component at a time
             self.assertTrue(any(f.startswith(p + os.sep) for f in files), p)
+        self.assertEqual(len(t.calls), 3)
         for c in t.calls:
             self.assertNotIn(fixture.CANARY, json.dumps(c['body']))
             self.assertNotIn(self.d, json.dumps(c['body']))
@@ -232,6 +249,81 @@ class Reports(unittest.TestCase):
         self.assertEqual(json.loads(buf.getvalue())['shown'], {'template': 3, 'llm': 0})
         with redirect_stdout(io.StringIO()), mock.patch.dict(os.environ, self.env(), clear=True):
             self.assertEqual(ir.main(['--post-seal', self.out, '--episode', 'ep-00000000000000000000']), 2)
+
+    def test_the_template_report_of_every_decision_is_written_before_any_llm_request(self):
+        seen = []
+
+        def text(bundle):
+            for i in range(3):
+                r = self.record(i)
+                seen.append((i, r['shown'], r['llm']['status'], r['markdown'] == r['template_markdown']))
+            return template.render(bundle)
+        self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=Fake(text))
+        self.assertEqual(seen[:3], [(0, 'template', 'PENDING', True), (1, 'template', 'PENDING', True), (2, 'template', 'PENDING', True)])
+        self.assertEqual([self.record(i)['llm']['status'] for i in range(3)], ['ACCEPTED'] * 3)
+        r = self.record(0)
+        self.assertEqual(r['content_sha256'], ri.oc.sha256_obj({k: v for k, v in r.items() if k != 'content_sha256'}))
+
+    def test_the_backstop_leaves_every_decision_its_template_report(self):
+        def late(*a, **k):
+            raise ir.Backstop('the report step ran past its deadline')
+        with self.assertRaises(ir.Backstop):
+            self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=late)
+        for i in range(3):
+            r = self.record(i)
+            self.assertEqual((r['shown'], r['llm']['status']), ('template', 'PENDING'))
+            with open(os.path.join(self.out, 'reports', fixture.EP, 'd%03d' % i, 'INCIDENT-REPORT.md')) as f:
+                self.assertEqual(f.read(), r['template_markdown'])
+
+    def step_file(self):
+        with open(os.path.join(self.out, 'reports', fixture.EP, 'REPORT-STEP.json')) as f:
+            return json.load(f)
+
+    def test_the_step_records_its_state_while_it_runs_and_when_it_ends(self):
+        seen = []
+        t = Fake(lambda b: seen.append(self.step_file()) or template.render(b))
+        self.gen(env=self.env(ANTHROPIC_API_KEY=KEY), transport=t)
+        run = seen[0]
+        self.assertEqual((run['schema'], run['status'], run['pid'], run['episode_ref']),
+                         ('odys.incident-report.step.v1', 'RUNNING', os.getpid(), fixture.EP))
+        self.assertRegex(run['started_at'], r'^\d{4}-\d{2}-\d{2}T')
+        self.assertGreater(ri.oc.ts_epoch(run['deadline_at']), ri.oc.ts_epoch(run['started_at']))
+        end = self.step_file()
+        self.assertEqual((end['status'], end['pid'], end['started_at']), ('DONE', os.getpid(), run['started_at']))
+        self.assertIn('finished_at', end)
+
+    def run_step(self, transport=None, **env):
+        return ir.run_step(self.out, fixture.EP, env=self.env(**env), home=self.home, transport=transport)
+
+    def test_a_crash_anywhere_in_the_step_is_failed_with_its_reason(self):
+        with mock.patch.object(ir.pv, 'load_config', side_effect=RuntimeError('boom in config')):
+            rc, step, reason = self.run_step()
+        self.assertEqual((rc, step), (3, None))
+        self.assertIn('boom in config', reason)
+        st = self.step_file()
+        self.assertEqual(st['status'], 'FAILED')
+        self.assertIn('boom in config', st['reason'])
+
+    def test_the_backstop_is_failed_with_its_reason_and_the_templates_stay(self):
+        def late(*a, **k):
+            raise ir.Backstop('the report step ran past its deadline')
+        rc, step, reason = self.run_step(transport=late, ANTHROPIC_API_KEY=KEY)
+        self.assertEqual(rc, 3)
+        self.assertIn('deadline', reason)
+        self.assertEqual(self.step_file()['status'], 'FAILED')
+        self.assertEqual(self.record(1)['shown'], 'template')
+
+    def test_a_missing_post_seal_directory_is_never_created(self):
+        gone = os.path.join(self.d, 'no-such-campaign')
+        rc, step, reason = ir.run_step(gone, fixture.EP, env=self.env(), home=self.home)
+        self.assertEqual((rc, step), (2, None))
+        self.assertFalse(os.path.exists(gone))
+
+    def test_an_episode_without_a_sequence_records_not_run(self):
+        shutil.rmtree(os.path.join(self.out, 'run', fixture.EP, 'brain'))
+        rc, step, reason = self.run_step()
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.step_file()['status'], 'NOT_RUN')
 
     def test_reports_are_private_files(self):
         self.gen()

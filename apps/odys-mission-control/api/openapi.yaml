@@ -2447,12 +2447,12 @@ components:
         llm:
           type: object
           additionalProperties: false
-          description: the narrator request (no key and no prompt text are recorded). cost_estimate_usd is an estimate from list prices, not a bill; null for a model without a price.
+          description: the narrator request (no key and no prompt text are recorded). cost_estimate_usd is an estimate from list prices, not a bill; null for a model without a price. PENDING is the template record written before the LLM pass; it stays PENDING when the step ended (its deadline or a crash) before that pass did.
           required: [provider, model, status, reason, prompt_sha256, response_sha256, input_tokens, output_tokens, latency_ms, cost_estimate_usd, cost_note, cache_hit, stop_reason, prompt_version]
           properties:
             provider: {type: string}
             model: {type: [string, 'null']}
-            status: {type: string, enum: [TEMPLATE_REQUESTED, CONFIG_INVALID, NOT_CONFIGURED, KEY_REFUSED, NO_KEY, DEADLINE, PROMPT_REFUSED, FAILED, REJECTED, ACCEPTED]}
+            status: {type: string, enum: [TEMPLATE_REQUESTED, CONFIG_INVALID, NOT_CONFIGURED, KEY_REFUSED, NO_KEY, DEADLINE, PROMPT_REFUSED, PENDING, FAILED, REJECTED, ACCEPTED]}
             reason: {type: [string, 'null']}
             prompt_sha256: {type: [string, 'null'], pattern: '^[0-9a-f]{64}$'}
             response_sha256: {type: [string, 'null'], pattern: '^[0-9a-f]{64}$'}
