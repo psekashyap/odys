@@ -106,8 +106,7 @@
     "apps/odys-models/tests/test_odys_models_freshness.py::TestFreshnessRule.test_unknown_instant": "needs the installed model artifacts (research/ custody manifests, runtime pins, research source code, weights; apps/odys-models/parity/ computational evidence and golden parity record; docs/odys-integration/m5-export/), which odys setup --models PATH installs into the model root; all PRIVATE-ONLY, not in an export",
     "apps/odys-models/tests/test_odys_models_freshness.py::TestPrefixWithFreshnessAndPreroll.test_prefix_preroll_stale_lag": "needs the installed model artifacts (research/ custody manifests, runtime pins, research source code, weights; apps/odys-models/parity/ computational evidence and golden parity record; docs/odys-integration/m5-export/), which odys setup --models PATH installs into the model root; all PRIVATE-ONLY, not in an export",
     "factory/tests/test_acceptance.py::TestR4Replay.test_no_loosening_without_both_controls": "reads factory/derive_out/records/v1-replay-lr-*.json: measured blocks derived from sealed V1 lab cases (real episode ids, home paths, a fault instant each): PRIVATE-ONLY",
-    "factory/tests/test_compound_recovery.py::Contract.test_docs_record_the_current_shas": "read docs/factory-v2/COMPOUND-RECOVERY-EVAL-V1.md (a project-plan digest line and a real episode id) or docs/factory-v2/FACTORY-INTEL-MAC-RUNBOOK.md (\"written in the cloud development environment\", a project-plan file check, the operator handle in a clone URL); not product text, kept private",
-    "factory/tests/test_deployment_autonomy.py::DefectTests.test_d3_runbook_build_passes_the_revision": "read docs/factory-v2/COMPOUND-RECOVERY-EVAL-V1.md (a project-plan digest line and a real episode id) or docs/factory-v2/FACTORY-INTEL-MAC-RUNBOOK.md (\"written in the cloud development environment\", a project-plan file check, the operator handle in a clone URL); not product text, kept private"}}},
+    "factory/tests/test_compound_recovery.py::Contract.test_docs_record_the_current_shas": "read docs/factory-v2/COMPOUND-RECOVERY-EVAL-V1.md (a project-plan digest line and a real episode id) or docs/factory-v2/FACTORY-INTEL-MAC-RUNBOOK.md (\"written in the cloud development environment\", a project-plan file check, the operator handle in a clone URL); not product text, kept private"}}},
  "items": [
   {
    "id": "imports",
@@ -298,6 +297,7 @@
     {"unittest": "apps/odys-brain/tests/test_sequence.py"},
     {"unittest": "apps/odys-brain/tests/test_explain.py"},
     {"unittest": "apps/odys-brain/tests/test_authority.py"},
+    {"unittest": "apps/odys-brain/tests/test_warmup_abstention.py"},
     {"unittest": "factory/tests/test_decision_eval.py"},
     {"unittest": "factory/tests/test_model_authority.py"},
     {"unittest": "apps/odys-models/tests/test_training_worlds.py"},
@@ -335,11 +335,12 @@
   },
   {
    "id": "integration-tools",
-   "title": "The integration tools, the host hold protocol and this runner itself",
+   "title": "The integration tools, the Gate-A qualification drivers, the host hold protocol and this runner itself",
    "timeout_s": 360,
    "mutex": "campaign-process-names",
    "commands": [
     {"unittest": "tools/check/test_fast_check.py"},
+    {"unittest": "tools/drivers/test_qualification_driver.py"},
     {"run": ["bash", "tools/odys-hold/test_hold.sh"]}
    ]
   }
