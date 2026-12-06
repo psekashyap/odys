@@ -6,11 +6,13 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import evidence_pack as ep  # noqa: E402
@@ -298,6 +300,46 @@ class LocalCampaignAppend(unittest.TestCase):
         os.remove(os.path.join(out, 'brain', 'BRAIN-INDEX.json'))
         with self.assertRaisesRegex(SystemExit, 'not an evidence pack'):
             ep.build(store, out, [rec], episodes=[eps[0]], append=True)
+
+    def test_a_retried_append_of_an_episode_that_failed_its_checks_fails_them_again(self):
+        store, rec, eps, out = self.campaign()
+        with mock.patch.object(ep.bo, 'leakage_precheck', lambda v: (['key truth at $.x is not in the brainview allowlist'], {})):
+            self.assertEqual(ep.build(store, out, [rec], episodes=[eps[0]], append=True), 1)
+            self.assertEqual(ep.build(store, out, [rec], episodes=[eps[0]], append=True), 1, 'the retry runs the checks again')
+        with open(os.path.join(out, 'brain', 'BRAIN-INDEX.json')) as fh:
+            self.assertEqual([(e['episode_id'], e['leakage_precheck']) for e in json.load(fh)['episodes']], [(eps[0], 'FAIL')])
+        self.assertFalse(os.path.exists(os.path.join(out, 'appended', eps[0] + '.json')), 'no pass is recorded')
+        self.assertEqual(ep.build(store, out, [rec], episodes=[eps[0]], append=True), 0, 'once the checks pass, it is replaced')
+        self.assertEqual(common_read(os.path.join(out, 'appended', eps[0] + '.json'))['checks'], 'PASS')
+
+    def test_a_held_episode_without_its_recorded_pass_is_exported_and_checked_again(self):
+        store, rec, eps, out = self.campaign()
+        self.assertEqual(ep.build(store, out, [rec], episodes=[eps[0]], append=True), 0)
+        verdict = os.path.join(out, 'appended', eps[0] + '.json')
+        self.assertEqual(common_read(verdict)['brainview_sha256'], common_read(os.path.join(out, 'brain', 'BRAIN-INDEX.json'))['episodes'][0]['brainview_sha256'])
+        os.remove(verdict)                                # cut off after the indexes, before the pass was recorded
+        self.assertEqual(ep.build(store, out, [rec], episodes=[eps[0]], append=True), 0)
+        self.assertTrue(os.path.isfile(verdict))
+        self.assertEqual([e['episode_id'] for e in common_read(os.path.join(out, 'brain', 'BRAIN-INDEX.json'))['episodes']], [eps[0]])
+        self.assertEqual(ep.verify(out), 0)
+
+    def test_a_first_append_cut_off_between_the_two_indexes_is_repaired(self):
+        store, rec, eps, out = self.campaign()
+        self.assertEqual(ep.build(store, out, [rec], episodes=[eps[0]], append=True), 0)
+        os.remove(os.path.join(out, 'evaluator', 'SCENARIOS.json'))
+        shutil.rmtree(os.path.join(out, 'appended'))
+        self.assertEqual(ep.build(store, out, [rec], episodes=[eps[1]], append=True), 0, 'a later episode is not refused for good')
+        self.assertEqual(ep.build(store, out, [rec], episodes=[eps[0]], append=True), 0)
+        self.assertEqual([x['episode_id'] for x in common_read(os.path.join(out, 'evaluator', 'SCENARIOS.json'))['scenarios']], [eps[1], eps[0]])
+        os.remove(os.path.join(out, 'evaluator', 'SCENARIOS.json'))
+        with self.assertRaisesRegex(SystemExit, 'cut off.*recorded pass'):
+            ep.build(store, out, [rec], episodes=[eps[0]], append=True)
+
+
+def common_read(path):
+    with open(path) as fh:
+        return json.load(fh)
+
 
 if __name__ == '__main__':
     unittest.main()
