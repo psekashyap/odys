@@ -106,6 +106,9 @@ func templatePath() string {
 }
 
 func TestQ01CValidityChecks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: simulates the qualification corpus for every validity check")
+	}
 	runCases(t, []tcase{
 		{name: "tolerances sha mismatch", in: func(in *Inputs) { in.TolerancesSHA256 = strings.Repeat("0", 64) }, outcome: OutcomeReject, id: "Q01C-TOL", status: StatusFail},
 		{name: "tolerances bytes tampered after pinning", in: func(in *Inputs) {

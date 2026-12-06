@@ -75,6 +75,9 @@ func r1Archived(t *testing.T, store *episodestore.LocalStore, datasetDir, id str
 // every bundle identity genuine, must NOT enter the corpus. Before the fix
 // bundleVerifier checked identities only and listed it as trainable.
 func TestDay9A4R1CorpusRechecksPlaneCompleteness(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: rechecks the plane completeness of a whole corpus")
+	}
 	all := []episodeharness.Plane{episodeharness.PlaneKubernetes, episodeharness.PlaneLogs, episodeharness.PlaneMetrics, episodeharness.PlaneTraces}
 	without := func(p episodeharness.Plane) []episodeharness.Plane {
 		var out []episodeharness.Plane

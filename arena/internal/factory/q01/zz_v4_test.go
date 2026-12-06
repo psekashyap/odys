@@ -1146,6 +1146,9 @@ func TestQ01V4GuardPrecedence(t *testing.T) {
 // or below alpha under beta-binomial over-dispersion phi when infl = phi
 // (the reviewer's od.py rows); without deflation it exceeds alpha at phi = 3.
 func TestQ01V4DeflationUnderOverdispersion(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: simulates the overdispersed qualification corpus")
+	}
 	bb := func(n int64, p, phi float64) map[int64]float64 {
 		out := map[int64]float64{}
 		if phi <= 1+1e-12 {

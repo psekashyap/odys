@@ -84,6 +84,9 @@ func campaignRun(t *testing.T, raw []byte, sha string, mutate func(map[string]an
 // arena-gate admits CAMPAIGN_SAMPLING only for the verified freeze's own
 // selected episode, before anything touches a cluster.
 func TestCampaignSamplingNeedsTheVerifiedSelectionFreeze(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: selects and verifies campaign freezes, generating every candidate world")
+	}
 	f, raw, sha := campaignFreeze(t)
 
 	cfg, d, gr := campaignRun(t, raw, sha, nil)

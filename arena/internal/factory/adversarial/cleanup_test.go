@@ -92,6 +92,9 @@ func TestCleanup(t *testing.T) {
 // is itself recorded (H09/H08). An ABORT-class interrupt must never be
 // downgraded to a PAUSE by that record. (A7-P2-F1 applies to D7 too.)
 func TestTeardownAfterMidEpisodeStop(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: drives simulated production runs through every mid-episode stop")
+	}
 	leakAll := func(f *fx, extra productionrun.SimOutcome) {
 		for i := int64(1); i <= 24; i++ {
 			o := extra
