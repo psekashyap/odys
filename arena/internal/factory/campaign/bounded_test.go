@@ -227,7 +227,7 @@ func TestV2AuthorityRefusesUnsoundPolicy(t *testing.T) {
 	if _, err := DecodeSealedConfigV2(raw, "OTHER_CAMPAIGN", read); err == nil {
 		t.Fatal("campaign rename accepted")
 	}
-	if _, err := LoadSealedConfigV2("../configs/D7F4_QUALIFICATION_CAMPAIGN_V1"); err == nil {
+	if _, err := LoadSealedConfigV2("../configs/qualification-campaign"); err == nil {
 		t.Fatal("path traversal accepted")
 	}
 }

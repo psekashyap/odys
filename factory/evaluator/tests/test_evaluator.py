@@ -414,20 +414,20 @@ class Disagreement(unittest.TestCase):
             v['checks'][-1]['status'] = 'PASS'
         self.disagree('inconclusive', f)
 
-    def test_v4_tampered_p_value(self):
+    def test_tampered_q01_p_value(self):
         def f(v):
             next(c for c in v['checks'] if c['id'] == 'Q01-EFFECT:f03_c4')['values']['p_value'] = 0.2
         self.disagree('q01-errors', f)
 
 
-class ContractV4(unittest.TestCase):
+class Q01ContractCases(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
 
     def tearDown(self):
         shutil.rmtree(self.tmp)
 
-    def test_v4_cases_trainable_with_synthetic_driver(self):
+    def test_q01_cases_trainable_with_synthetic_driver(self):
         for name in ('q01-latency', 'q01-errors'):
             c = Case(name, self.tmp + name)
             c.synthetic_driver()
@@ -438,7 +438,7 @@ class ContractV4(unittest.TestCase):
             self.assertIn('Q01-FREEZE', ids)
             self.assertFalse([i for i in ids if i.startswith('CONTRACT:')])   # v4: the record's own <group>:<id> rows
 
-    def test_v4_errors_values(self):
+    def test_q01_errors_values(self):
         v = Case('q01-errors', self.tmp).independent()
         by = {c['id']: c for c in v['checks']}
         c4 = by['Q01-EFFECT:f03_c4']

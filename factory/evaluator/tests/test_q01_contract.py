@@ -492,7 +492,7 @@ class GuardCheck(unittest.TestCase):
         self.assertEqual(r['disposition'], E.INVALID)
         self.assertTrue(any('guard / on_fail' in x for x in r['reasons']), r['reasons'])
 
-    def test_v4_guard_fixture_is_inconclusive(self):
+    def test_q01_guard_fixture_is_inconclusive(self):
         g = TE.Case('q01-guard', tempfile.mkdtemp())
         row = next(x for x in g.independent()['checks'] if x['id'] == 'Q01-GUARD:G-GATE-A')
         self.assertEqual((row['status'], row['detail']), ('MISSING', 'gate_a_departure: two_sample_departure is not specified yet (fail-closed)'))
