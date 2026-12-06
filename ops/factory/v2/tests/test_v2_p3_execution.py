@@ -268,7 +268,7 @@ class AdmissionAndLifecycleTests(P3Fixture):
                                       **({'evidence_reader': kw['reader']} if 'reader' in kw else {}), popen=popen,
                                       clock=lambda: clock['t'], sleep=sleep, kill=kill, killpg=lambda pid, sig: self.signals.append(('pg', sig)),
                                       subreaper=kw.get('subreaper', lambda: True), children=kw.get('children', lambda: []),
-                                      reap=lambda pid: None)
+                                      reap=lambda pid: None, world_access=kw.get('world_access'))
 
     def run_(self, plan, backend, adm=None, inputs='auto', name='lc'):
         fi = {'policy': self.policy, 'policy_store': self.store, 'launch': self.launch(plan)} if inputs == 'auto' else inputs
@@ -307,6 +307,47 @@ class AdmissionAndLifecycleTests(P3Fixture):
         self.assertEqual(rec['remediation']['result']['status'], 'NOT_PERFORMED')
         self.assertTrue(all(c[0] == 'get' for c in self.kube.calls))
         self.assertEqual(self.signals, [])
+
+    class WorldAccess:
+        """local_env.WorldRbac's interface: poll(namespace) -> event or None, teardown(namespace) -> {status}."""
+
+        def __init__(self, teardown_status='VERIFIED', poll_raises=False):
+            self.polls, self.teardowns, self.status, self.raises = [], [], teardown_status, poll_raises
+
+        def poll(self, ns):
+            self.polls.append(ns)
+            if self.raises:
+                raise RuntimeError('kubectl vanished')
+            return {'event': 'WORLD_RBAC_APPLIED', 'namespace': ns, 'postgres_pod': 'db-1'} if len(self.polls) == 1 else None
+
+        def teardown(self, ns):
+            self.teardowns.append(ns)
+            return {'status': self.status, 'reason': 'test', 'remaining': [] if self.status == 'VERIFIED' else ['role/x']}
+
+    def test_the_world_rbac_is_granted_while_the_runner_runs_and_removed_in_a_verified_cleanup(self):
+        plan = self.prep()
+        wa = self.WorldAccess()
+        be = self.backend(plan, world_access=wa)
+        rec = self.run_(plan, be)
+        self.assertEqual(rec['cleanup']['status'], 'CLEAN')
+        self.assertTrue(wa.polls and set(wa.polls) == {be.namespace}, 'polled on the supervision loop, for the episode namespace')
+        self.assertEqual(wa.teardowns, [be.namespace], 'removed once, at cleanup')
+        self.assertEqual(rec['cleanup']['world_rbac']['status'], 'VERIFIED')
+        summary = common.read_json(os.path.join(plan['run_dir'], 'state', 'STAGE-SUMMARY.json'))
+        self.assertIn('WORLD_RBAC_APPLIED', [e['kind'] for e in summary['backend_events']], 'the grant is sealed evidence')
+
+    def test_an_unverified_world_rbac_removal_is_not_a_clean_cleanup(self):
+        plan = self.prep()
+        rec = self.run_(plan, self.backend(plan, world_access=self.WorldAccess('NOT_VERIFIED', poll_raises=True)))
+        self.assertEqual(rec['cleanup']['status'], 'CLEANUP_UNKNOWN')
+        self.assertEqual(rec['cleanup']['world_rbac']['remaining'], ['role/x'])
+        self.assertTrue(os.path.isfile(rec['cleanup']['escalation']))
+
+    def test_no_runner_no_world_rbac(self):
+        plan = self.prep()
+        wa = self.WorldAccess()
+        self.run_(plan, self.backend(plan, kube=FakeKubectl(present=True), world_access=wa))
+        self.assertEqual((wa.polls, wa.teardowns), ([], []), 'nothing started: nothing granted, nothing to remove')
 
     def test_factory_refusals_start_nothing(self):
         plan = self.prep()

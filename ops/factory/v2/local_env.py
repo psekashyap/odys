@@ -93,9 +93,9 @@ DISK_NEED_GIB = 12
 EXECUTION_LIMITS = {'cpus': 9, 'memory_gib': 14, 'max_pods': 64, 'min_free_disk_gib': 20}
 # The caps of a 32-vCPU host (docs/SCALE.md). In the Factory topology node_caps gives each of the two workers 15.47 CPUs and
 # 31,718 MiB, and each worker's kubelet admits 250 pods: a world gets 30.94 CPUs, 61.9 GiB and 500 pods. Every generated
-# world, up to 200 services, fits the materializer's capacity check there (arena/internal/liveworld/scale_test.go). The
-# resource guard (resources.assess) admits small-sparse, small-dense and medium-mixed on these caps; it refuses large-dense
-# (CPU need 46.9 from its tighten-only floor) until large_dense usage and fault amplification are measured.
+# world, up to 200 services, fits the materializer's capacity check there (arena/internal/liveworld/scale_test.go).
+# Admission (resources.assess, modelled usage for the profiles without live evidence) admits every built-in profile on
+# these caps: large-dense needs 29.4 CPUs, 40.8 GiB and 354 pods. The resource guard stays the safety net.
 LARGE_WORLD_LIMITS = {'cpus': 32, 'memory_gib': 64, 'max_pods': 250, 'min_free_disk_gib': 20}
 
 EXIT_OK, EXIT_REFUSED, EXIT_PREREQUISITE, EXIT_BLOCKED = 0, 2, 3, 5
@@ -224,6 +224,58 @@ class Writer:
             fcntl.flock(self.fd, fcntl.LOCK_UN)
             os.close(self.fd)
         return False
+
+
+WRITER_FD_ENV = 'ODYS_LOCAL_WRITER_FD'   # execute -> the Factory child: the fd of the writer lock execute holds for it
+
+
+class _InheritedWriter:
+    """The local writer lock a parent `odys` command holds and handed to this process (inherited_writer). Entering it
+    re-verifies that the lock is still this one and held; leaving it never unlocks or closes (the lock is the parent's)."""
+
+    def __init__(self, home, fd):
+        self.home, self.fd = home, fd
+        self.check()
+
+    def check(self):
+        path = home_paths(self.home)['lock']
+        try:
+            st, fst = os.lstat(path), os.fstat(self.fd)
+        except (OSError, TypeError, ValueError, OverflowError) as e:
+            raise LocalRefused('the inherited writer lock (fd %r) is not %s: %s' % (self.fd, path, e))
+        if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (fst.st_dev, fst.st_ino):
+            raise LocalRefused('the inherited writer lock (fd %r) is not %s' % (self.fd, path))
+        try:   # the same open file description as the holder's: re-locking it succeeds; any other is refused
+            fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise LocalRefused('the inherited writer lock (fd %r) is not the held lock of %s' % (self.fd, path))
+
+    def __enter__(self):
+        self.check()
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def inherited_writer(home, fd):
+    """The writer lock of `home` that the parent `odys run` (execute) holds and passed to this process as fd: verified to be
+    <home>/LOCAL.lock (same device and inode, a regular file, no link) and held through that very open file description.
+    LocalRefused otherwise. world_rbac / world_rbac_cleanup take it as `writer=` instead of taking the lock again."""
+    if not isinstance(fd, int) or isinstance(fd, bool):
+        raise LocalRefused('the inherited writer lock fd %r is not a file descriptor number' % (fd,))
+    return _InheritedWriter(home, fd)
+
+
+def writer_from_env(home, env=None):
+    """inherited_writer for the fd named in $ODYS_LOCAL_WRITER_FD, or None when it is unset (then a command takes the lock
+    itself). A set but unusable value is refused, never ignored."""
+    v = (os.environ if env is None else env).get(WRITER_FD_ENV)
+    if not v:
+        return None
+    if not v.isdigit():
+        raise LocalRefused('%s=%r is not a file descriptor number' % (WRITER_FD_ENV, v))
+    return inherited_writer(home, int(v))
 
 
 # ---------------------------------------------------------------- prerequisites
@@ -937,6 +989,22 @@ def world_postgres(pods, dependency=None):
     running, ODYS-owned pod with a container named postgres (named by its app.kubernetes.io/name label; `dependency` selects
     one), None when the world has none. LocalRefused when several match or the database identity cannot be read."""
     from .connector import policy as pol, schemas
+    found = _postgres_pods(pods, dependency)
+    if len(found) > 1:
+        raise LocalRefused('the world runs several PostgreSQL pods (%s): name one with --postgres'
+                           % ', '.join(sorted('%s/%s' % (f['dependency'], f['pod']) for f in found)))
+    if not found:
+        return None
+    pg = found[0]
+    if not (pg['dependency'] and schemas.DNS_RE.fullmatch(str(pg['pod'])) and pol.PG_IDENT_RE.fullmatch(str(pg['user']))
+            and pol.PG_IDENT_RE.fullmatch(str(pg['database']))):
+        raise LocalRefused('the world PostgreSQL %r has no usable name, user or database' % (pg,))
+    return pg
+
+
+def _postgres_pods(pods, dependency=None):
+    """Every running, ODYS-owned pod with a container named postgres in `kubectl get pods -o json` items (world_postgres)."""
+    from .connector import policy as pol
     found = []
     for item in pods:
         meta, spec = item.get('metadata') or {}, item.get('spec') or {}
@@ -952,16 +1020,7 @@ def world_postgres(pods, dependency=None):
         user = e.get('POSTGRES_USER') or 'postgres'
         found.append({'dependency': dep, 'pod': meta.get('name'), 'container': 'postgres', 'user': user,
                       'database': e.get('POSTGRES_DB') or user})
-    if len(found) > 1:
-        raise LocalRefused('the world runs several PostgreSQL pods (%s): name one with --postgres'
-                           % ', '.join(sorted('%s/%s' % (f['dependency'], f['pod']) for f in found)))
-    if not found:
-        return None
-    pg = found[0]
-    if not (pg['dependency'] and schemas.DNS_RE.fullmatch(str(pg['pod'])) and pol.PG_IDENT_RE.fullmatch(str(pg['user']))
-            and pol.PG_IDENT_RE.fullmatch(str(pg['database']))):
-        raise LocalRefused('the world PostgreSQL %r has no usable name, user or database' % (pg,))
-    return pg
+    return found
 
 
 def _json_or_none(rc, out, key):
@@ -974,7 +1033,7 @@ def _json_or_none(rc, out, key):
 
 
 def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=None, sh=None, now=None, lab_cls=LocalLab,
-               env=None, which=shutil.which):
+               env=None, which=shutil.which, several_postgres='refuse', writer=None):
     """Give the connector executor the least-privilege RBAC of ONE world on the ODYS-owned local cluster, from the remediation
     policy (connector/policy.py world_permissions: the actions the policy allows, and for terminate_db_connections `pods/exec`
     `create` on exactly the world's PostgreSQL pod). Only the ledger-verified local cluster (MANAGED: ledger UID = live
@@ -983,7 +1042,10 @@ def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=No
     (0444) and applied idempotently; every generated permission is checked present and a fixed set of others absent
     (policy.must_deny: cluster-admin, secrets, exec into other pods, ...), AS the executor: through its own kubeconfig
     (connector_init, which issues or renews it), authenticated as its ServiceAccount (`auth whoami`). When verified, the world record <home>/connector/worlds/<namespace>.json names the PostgreSQL the
-    Engine may terminate connections on. A PostgreSQL pod that is replaced gets a new name: run this again for the world."""
+    Engine may terminate connections on. A PostgreSQL pod that is replaced gets a new name: run this again for the world
+    (the run path does, WorldRbac). Several running PostgreSQL pods and no `postgres`: refused, or with several_postgres=
+    'no_exec' (the run path) the world gets the policy's other actions and no pods/exec at all. `writer`: the local writer
+    lock a parent `odys run` holds for this process (inherited_writer); without it the lock is taken here."""
     from .connector import engine, policy as pol
     now = time.time() if now is None else now
     _local_name(name)
@@ -998,7 +1060,7 @@ def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=No
         raise LocalRefused(str(e))
     if not latest_session(home, name)[0]:
         raise LocalRefused('no local cluster was created from %s (`odys up` first)' % p['home'])
-    with Writer(home):
+    with writer or Writer(home):
         srec, _ = latest_session(home, name)
         if not srec:
             raise LocalRefused('no local cluster was created from %s (`odys up` first)' % p['home'])
@@ -1020,7 +1082,8 @@ def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=No
             items = _json_or_none(*lab._k('get', 'pods', '-n', namespace, '-o', 'json', timeout_s=60)[:2], key='items')
             if not isinstance(items, list):
                 raise LocalRefused('the pods of %s could not be listed' % namespace)
-            pg = world_postgres(items, postgres)
+            several = not postgres and several_postgres == 'no_exec' and len(_postgres_pods(items)) > 1
+            pg = None if several else world_postgres(items, postgres)
             if pg is None and postgres:
                 raise LocalRefused('no running ODYS-owned PostgreSQL %r in %s' % (postgres, namespace))
         pod = pg and pg['pod']
@@ -1072,7 +1135,7 @@ def world_rbac_objects(namespace, sa_name=RBAC_SA):
     return [('clusterrolebinding', cr, None), ('clusterrole', cr, None), ('rolebinding', sa_name, namespace), ('role', sa_name, namespace)]
 
 
-def world_rbac_cleanup(home, namespace, name=DEFAULT_NAME, sh=None, lab_cls=LocalLab):
+def world_rbac_cleanup(home, namespace, name=DEFAULT_NAME, sh=None, lab_cls=LocalLab, writer=None):
     """Remove the RBAC world_rbac granted the executor for ONE world when that world is torn down, and verify it gone. The
     world record <home>/connector/worlds/<namespace>.json goes first (the Engine then acts on that world no more); then the
     ClusterRoleBinding and ClusterRole <sa>-<namespace>-ns-read (cluster-scoped: they outlive the namespace) and the Role and
@@ -1080,7 +1143,7 @@ def world_rbac_cleanup(home, namespace, name=DEFAULT_NAME, sh=None, lab_cls=Loca
     (MANAGED), and each is read back NotFound. Like `odys local down` it runs under STOP and after the session expired: it only
     removes what this tool granted. A cluster that is gone (ABSENT, STALE_LEDGER) took the objects with it: VERIFIED with no
     command. Any other cluster state is refused and nothing is changed. VERIFIED when every object is gone, else NOT_VERIFIED
-    (run it again)."""
+    (run it again). `writer` as for world_rbac."""
     from .connector import policy as pol
     _local_name(name)
     if not pol.WORLD_NS_RE.fullmatch(str(namespace)):
@@ -1099,7 +1162,7 @@ def world_rbac_cleanup(home, namespace, name=DEFAULT_NAME, sh=None, lab_cls=Loca
     if not srec:
         drop_record()
         return dict(out, status='VERIFIED', reason='no local cluster was created from %s' % p['home'])
-    with Writer(home):
+    with writer or Writer(home):
         lab = lab_cls(home, srec, sh=sh or LocalSh(p['kubeconfig']))
         state, reason = lab.classify(lab.observe())
         if state in ('ABSENT', 'STALE_LEDGER'):
@@ -1127,17 +1190,99 @@ def world_rbac_cleanup(home, namespace, name=DEFAULT_NAME, sh=None, lab_cls=Loca
                     'still present or not verifiable: %s (run it again)' % ', '.join(out['remaining']))
 
 
-def rbac_after_world_created(namespace, env=None, **kw):
-    """The run path's call right after a world namespace is created on the local cluster: world_rbac in the default local home
-    (ODYS_LOCAL_HOME, else the per-user state directory)."""
+def rbac_after_world_created(namespace, env=None, home=None, **kw):
+    """The run path's call once a world namespace exists on the local cluster (WorldRbac.poll): world_rbac in `home`, by
+    default the default local home (ODYS_LOCAL_HOME, else the per-user state directory)."""
     env = os.environ if env is None else env
-    return world_rbac(default_home(env), namespace, env=env, **kw)
+    return world_rbac(home or default_home(env), namespace, env=env, **kw)
 
 
-def rbac_after_world_destroyed(namespace, env=None, **kw):
-    """The run path's call when a world is torn down: world_rbac_cleanup in the default local home."""
+def rbac_after_world_destroyed(namespace, env=None, home=None, **kw):
+    """The run path's call when a world is torn down (WorldRbac.teardown): world_rbac_cleanup in `home` (default as above)."""
     env = os.environ if env is None else env
-    return world_rbac_cleanup(default_home(env), namespace, **kw)
+    return world_rbac_cleanup(home or default_home(env), namespace, **kw)
+
+
+class WorldRbac:
+    """The executor RBAC of ONE episode's world on the local cluster, in the run path (factory_cli.run_family ->
+    factory_episode.run -> arena_episode.GuardedArenaBackend). The executor creates the world namespace inside the episode,
+    so the episode supervisor calls poll() on every turn of its supervision loop, before and while anything in the world
+    can be remediated:
+
+      - once the namespace exists, rbac_after_world_created grants the executor ServiceAccount exactly the policy's actions
+        there, and `pods/exec` `create` on exactly the one running PostgreSQL pod (world_rbac; several PostgreSQL pods: no
+        exec at all). Until then the executor has no Role in the world and the Engine no PostgreSQL binding for it;
+      - PostgreSQL runs as a Deployment, so a restart gives its pod a new name. poll() reads the world's pods every
+        interval_s and applies again whenever the running PostgreSQL pod is not the one last granted. In between, the Role
+        names the old pod (gone) or none: the HIGH action terminate_db_connections is refused, never widened;
+      - a grant that is refused or does not verify is an event, never an exception in the supervision loop, and is tried
+        again at the next interval.
+
+    teardown() removes the world's RBAC with rbac_after_world_destroyed and verifies every object gone; the episode's
+    cleanup is CLEAN only when it is VERIFIED. Under `odys run` the local writer lock is already held by execute for the
+    whole run: `writer` is that lock (inherited_writer, from $ODYS_LOCAL_WRITER_FD), so the single-writer rule holds without
+    taking the lock a second time."""
+
+    def __init__(self, home, name=DEFAULT_NAME, sh=None, kubectl='kubectl', env=None, interval_s=15.0, clock=time.monotonic,
+                 sleep=time.sleep, apply_kw=None, writer=None):
+        self.home, self.name, self.env, self.interval_s = home, _local_name(name), env, interval_s
+        self.sh = sh or LocalSh(home_paths(home)['kubeconfig'])
+        self.kubectl, self.clock, self.sleep, self.apply_kw = kubectl, clock, sleep, dict(apply_kw or {})
+        self.writer = writer   # the writer lock `odys run` holds for this process (inherited_writer), else None: take it
+        self.granted, self.last_poll = (), None   # granted: the PostgreSQL pod (or None) the last VERIFIED grant was for
+
+    def _k(self, *args):
+        return self.sh([self.kubectl, '--context', 'kind-%s' % self.name] + list(args), timeout_s=60)
+
+    def _wanted(self, namespace):
+        """(namespace exists, the one running PostgreSQL pod that should hold exec or None), from two read-only reads."""
+        rc, _, _ = self._k('get', 'namespace', namespace, '-o', 'name')[:3]
+        if rc != 0:
+            return False, None
+        items = _json_or_none(*self._k('get', 'pods', '-n', namespace, '-o', 'json')[:2], key='items')
+        if not isinstance(items, list):
+            raise LocalRefused('the pods of %s could not be listed' % namespace)
+        found = _postgres_pods(items)
+        return True, found[0]['pod'] if len(found) == 1 else None
+
+    def poll(self, namespace):
+        """Grant or re-grant the world's RBAC when needed; returns an event dict when it acted, else None. Never raises."""
+        now = self.clock()
+        if self.last_poll is not None and now - self.last_poll < self.interval_s:
+            return None
+        self.last_poll = now
+        try:
+            exists, pod = self._wanted(namespace)
+            if not exists or self.granted == (namespace, pod):
+                return None
+            out = rbac_after_world_created(namespace, env=self.env, home=self.home, name=self.name, sh=self.sh,
+                                           several_postgres='no_exec', writer=self.writer, **self.apply_kw)
+        except (LocalRefused, lab_env.LabRefused, OSError, ValueError) as e:
+            return {'event': 'WORLD_RBAC_NOT_APPLIED', 'namespace': namespace, 'reason': str(e)[:300]}
+        if out['status'] != 'VERIFIED':
+            return {'event': 'WORLD_RBAC_NOT_APPLIED', 'namespace': namespace, 'manifest_sha256': out['manifest_sha256'],
+                    'reason': 'not verified: %s' % [' '.join(c['argv']) for c in out['checks'] if c['result'] != c['expect']][:5]}
+        self.granted = (namespace, pod)
+        return {'event': 'WORLD_RBAC_APPLIED', 'namespace': namespace, 'postgres_pod': (out['postgres'] or {}).get('pod'),
+                'manifest_sha256': out['manifest_sha256'], 'policy_sha256': out['policy_sha256']}
+
+    def teardown(self, namespace, attempts=3, wait_s=5):
+        """Remove the world's RBAC and verify it gone (rbac_after_world_destroyed); a refusal (e.g. another odys command
+        holds the local writer lock) is retried. {'status': VERIFIED | NOT_VERIFIED, ...}. Never raises."""
+        self.granted = ()
+        reason = None
+        for i in range(max(1, attempts)):
+            try:
+                out = rbac_after_world_destroyed(namespace, env=self.env, home=self.home, name=self.name, sh=self.sh,
+                                                 writer=self.writer)
+                if out['status'] == 'VERIFIED':
+                    return out
+                reason = out.get('reason')
+            except (LocalRefused, lab_env.LabRefused, OSError, ValueError) as e:
+                reason = str(e)[:300]
+            if i + 1 < attempts and wait_s:
+                self.sleep(wait_s)
+        return {'schema': SCHEMA + '.rbac-cleanup', 'namespace': namespace, 'status': 'NOT_VERIFIED', 'reason': reason}
 
 
 def _stopped(home):
@@ -1300,7 +1445,9 @@ def _launch_many(jobs, stdout=None):
         early = len(got)
         try:
             for argv, env, cwd in jobs:
-                children.append(subprocess.Popen(argv, env=env, cwd=cwd, stdout=stdout or sys.stderr))
+                fd = (env or {}).get(WRITER_FD_ENV)      # the child's own cluster writer lock, held here; nothing else
+                children.append(subprocess.Popen(argv, env=env, cwd=cwd, stdout=stdout or sys.stderr,
+                                                 **({'pass_fds': (int(fd),)} if fd else {})))
         except Exception as x:                           # noqa: BLE001 -- the started children are still waited for
             failed = x
         finally:
@@ -1789,7 +1936,9 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
     status, reason, left = None, '', []
     with contextlib.ExitStack() as locks:
         for sl in slots:
-            locks.enter_context(Writer(sl['home']))
+            held = locks.enter_context(Writer(sl['home']))
+            # its Factory child changes world RBAC under this very lock: the fd goes to that child only (_launch_many)
+            sl['env'][WRITER_FD_ENV] = str(held.fd)
             sl['ledger'] = lab_env.Ledger(home_paths(sl['home'])['home'], sl['name'])
         cid = camp['campaign_id'] if camp else _new_campaign_id(base_store, now)
         cp = campaign_paths(base_store, cid)

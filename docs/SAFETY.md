@@ -144,8 +144,9 @@ checked by the Factory before every episode, and none of it can be satisfied by 
   the world is sized for the run profile within it; the host gate is checked before every launch.
 - **F02 (rule F02-MTA-1).** The executor's pre-injection gate measures the episode's own healthy baseline B and
   refuses to inject unless B x A x 1.25 < 300 rps. A is 6.43, the largest amplification ever sealed, until a measured
-  value exists for this build on this cluster (`ops/factory/v2/rules/f02_screen.py`). The post-episode measurement that
-  would record one (the guard's peak internal request rate during the fault over B) is not wired, so A stays at 6.43.
+  value exists for this build on this cluster (`ops/factory/v2/rules/f02_screen.py`). `factory_episode.run` records each
+  F02 episode's measured amplification (`f02_screen.record_episode`: the guard's peak internal request rate during the
+  fault over B), so A = max(6.43, measured); a lower measurement never lowers A.
 - **A quiet host.** `odys run` launches nothing while a build, a Go test, npm, vitest or playwright runs, or while another
   process holds the shared heavy lock (`local_env.busy_host`, checked before every launch): the guard's memory floors
   and the host gate assume a quiet host.

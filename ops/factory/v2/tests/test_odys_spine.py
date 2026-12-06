@@ -902,13 +902,109 @@ class F02Screen(Tmp):
         self.assertEqual(os.listdir(self.d), [], 'nothing written in the working directory')
         self.assertEqual(planner.f02_gate(os.path.join(self.d, 'store'), 'uid-1', 'b1')['amplification'], 6.43)
 
-    def test_the_docs_say_a_stays_at_the_floor_until_a_measurement_is_wired(self):
-        """record() has no production caller: nothing measures an F02 episode's amplification yet, so A is the 6.43 floor
-        for every build and cluster. The docstring and the docs must say so, not that A rises."""
+    def test_the_docs_say_a_is_the_floor_until_a_measured_value_exists(self):
         for path in (f02_screen.__file__, os.path.join(REPO, 'docs', 'SCENARIOS.md'), os.path.join(REPO, 'docs', 'SAFETY.md')):
             text = ' '.join(open(path).read().split())
             self.assertNotIn('only rises with what this build measured', text, path)
             self.assertIn('until a measured value exists', text, path)
+
+    # ---- the measurement of a finished F02 episode (record_episode, called by factory_episode.run)
+    EP = 'ep-f02-0001'
+
+    def stage(self, b=10.0, rps=(10, 12, 80.0, 30, 11), verdict='SCREEN_ADMITTED', retry_bound=None, removed=True,
+              seal=True, journals=1):
+        """A finished F02 run dir: the executor's manifest (its pre-injection gate record carries B), the latency fault journal
+        and the guard ledger (one RUNNING tick every 15 s from 12:00:00; the fault is applied 12:00:30, removed 12:01:00),
+        sealed like arena_episode.seal does."""
+        from v2.evaluator import seal as sealmod
+        run_dir = os.path.join(self.d, 'runs', self.EP)
+        st = os.path.join(run_dir, 'state')
+        os.makedirs(os.path.join(st, 'run', 'dataset'))
+        rec = {'metric': 'internal_http_rps', 'baseline_median_rps': b, 'verdict': verdict, 'amplification': 6.43}
+        if retry_bound is not None:
+            rec['retry_bound'] = retry_bound
+        with open(os.path.join(st, 'run', 'dataset', self.EP + '.json'), 'w') as f:
+            json.dump({'episode_id': self.EP, 'pre_injection_gate': {'schema': 'arena.factory.pre-injection-screen.v1', 'record': rec}}, f)
+        for i in range(journals):
+            jd = os.path.join(st, 'run', 'journal', self.EP if i == 0 else 'ep-other')
+            os.makedirs(jd)
+            j = {'episode_id': self.EP, 'fault_id': f02_screen.ACTUATOR, 'actuation': 'APPLIED', 'applied_at': '2026-12-05T12:00:29.9999999Z'}
+            if removed:
+                j['removed_at'] = '2026-12-05T12:01:00Z'
+            with open(os.path.join(jd, f02_screen.ACTUATOR + '.json'), 'w') as f:
+                json.dump(j, f)
+        with open(os.path.join(st, 'GUARD-LEDGER.jsonl'), 'w') as f:
+            f.write(json.dumps({'stage': 'GUARD_STARTED', 'at': '2026-12-05T11:59:59Z', 'data': {'interval_s': 15}}) + '\n')
+            for i, v in enumerate(rps):
+                f.write(json.dumps({'stage': 'TICK', 'at': '2026-12-05T12:%02d:%02dZ' % divmod(i * 15, 60),
+                                    'data': {'phase': 'RUNNING', 'observed': {'metrics': {'internal_http_rps': v}}}}) + '\n')
+            f.write(json.dumps({'stage': 'TICK', 'at': '2026-12-05T12:01:40Z',      # after the tail: not in the fault window
+                                'data': {'phase': 'RUNNING', 'observed': {'metrics': {'internal_http_rps': 999.0}}}}) + '\n')
+        if seal:
+            rels = sorted((os.path.relpath(os.path.join(r, n), st) for r, _, fs in os.walk(st) for n in fs), key=str.encode)
+            with open(os.path.join(st, sealmod.MANIFEST), 'w') as f:
+                f.write(''.join('%s  %s\n' % (sealmod.sha256_file(os.path.join(st, x)), x) for x in rels))
+        return run_dir
+
+    def test_a_finished_f02_episode_records_its_peak_over_its_own_baseline_and_a_rises_only_with_it(self):
+        store = os.path.join(self.d, 'store')
+        self.assertEqual(f02_screen.amplification(store, 'b1', 'uid-1'), 6.43, 'the floor before any measurement')
+        run_dir = self.stage(b=10.0, rps=(10, 12, 80.0, 30, 11))
+        obs, why = f02_screen.measure(run_dir, self.EP)
+        self.assertEqual(why, [])
+        # fault window [12:00:30, 12:01:00 + 2 x 15 s]: ticks 80, 30, 11 (12:00:30 .. 12:01:00); the 12:01:40 tick is outside
+        self.assertEqual((obs['baseline_rps'], obs['fault_window_max_rps'], obs['amplification']), (10.0, 80.0, 8.0))
+        out = f02_screen.record_episode(store, 'b1', 'uid-1', run_dir, self.EP)
+        self.assertEqual((out['status'], out['amplification']), ('RECORDED', 8.0))
+        self.assertEqual(f02_screen.amplification(store, 'b1', 'uid-1'), 8.0, 'later F02 plans of this build on this cluster use it')
+        self.assertEqual(f02_screen.gate(store, 'b1', 'uid-1')['amplification'], 8.0)
+        self.assertEqual(f02_screen.amplification(store, 'b2', 'uid-1'), 6.43, 'another build is not raised')
+        saved = common.read_json(out['path'])
+        self.assertTrue(common.verify_stamp(saved))
+        self.assertEqual(saved['source']['kind'], 'measured')
+        self.assertNotIn('approved', json.dumps(saved), 'data from this build on this cluster, not an approval')
+
+    def test_the_episode_run_records_it_for_the_build_and_cluster_the_planner_reads_a_for(self):
+        from v2 import factory_episode as fe
+        store = os.path.join(self.d, 'store')
+        run_dir = self.stage(b=10.0, rps=(10, 12, 90.0, 30, 11))
+        plan = {'expected_episode': {'episode_id': self.EP}}
+        with mock.patch.object(fe.build_manifest, 'load', lambda p: {'build_id': 'b1'} if p == '/m.json' else {}):
+            out = fe.record_f02_amplification(store, {'cluster': {'uid': 'uid-1'}}, {'manifest_path': '/m.json'}, plan,
+                                              os.path.join(run_dir, 'PLAN.json'))
+        self.assertEqual((out['status'], out['a_now']), ('RECORDED', 9.0))
+        self.assertEqual(planner.f02_gate(store, 'uid-1', 'b1')['amplification'], 9.0, 'the next F02 plan carries the measured A')
+        self.assertEqual(common.read_json(os.path.join(run_dir, 'F02-AMPLIFICATION.json'))['status'], 'RECORDED')
+        with mock.patch.object(fe.build_manifest, 'load', mock.Mock(side_effect=fe.build_manifest.BuildRefused('gone'))):
+            out = fe.record_f02_amplification(store, {}, {'manifest_path': '/m.json'}, plan, os.path.join(self.d, 'x', 'PLAN.json'))
+        self.assertEqual(out['status'], 'NOT_MEASURED', 'never raises')
+
+    def test_a_measurement_below_the_floor_is_recorded_but_never_lowers_a(self):
+        store = os.path.join(self.d, 'store')
+        out = f02_screen.record_episode(store, 'b1', 'uid-1', self.stage(b=10.0, rps=(10, 10, 20.0, 15, 10)), self.EP)
+        self.assertEqual((out['status'], out['amplification']), ('RECORDED', 2.0))
+        self.assertEqual(f02_screen.amplification(store, 'b1', 'uid-1'), 6.43)
+
+    def test_nothing_is_recorded_without_a_measurable_sealed_f02_e2_episode(self):
+        store = os.path.join(self.d, 'store')
+        for name, kw in (('the screen refused: nothing was injected', {'verdict': 'SCREEN_REFUSED'}),
+                         ('no baseline', {'b': 0}),
+                         ('a DC-1 v2 compound (K >= 1) is not a plain F02 amplification', {'retry_bound': 2}),
+                         ('the fault was never removed', {'removed': False}),
+                         ('the stage is not sealed', {'seal': False}),
+                         ('two latency journals', {'journals': 2})):
+            with self.subTest(name):
+                shutil.rmtree(os.path.join(self.d, 'runs'), ignore_errors=True)
+                out = f02_screen.record_episode(store, 'b1', 'uid-1', self.stage(**kw), self.EP)
+                self.assertEqual(out['status'], 'NOT_MEASURED')
+                self.assertTrue(out['problems'])
+        shutil.rmtree(os.path.join(self.d, 'runs'))
+        run_dir = self.stage()
+        with open(os.path.join(run_dir, 'state', 'GUARD-LEDGER.jsonl'), 'a') as f:
+            f.write('{"stage": "TICK"}\n')                                       # changed after the seal
+        self.assertEqual(f02_screen.record_episode(store, 'b1', 'uid-1', run_dir, self.EP)['status'], 'NOT_MEASURED')
+        self.assertFalse(os.path.isdir(f02_screen.cache_dir(store, 'b1', 'uid-1')), 'no record was written')
+        self.assertEqual(f02_screen.amplification(store, 'b1', 'uid-1'), 6.43)
 
     def test_the_gate_document_is_staged_and_admitted_without_any_record_of_a_person(self):
         store = os.path.join(self.d, 'store')

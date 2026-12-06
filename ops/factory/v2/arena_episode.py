@@ -231,12 +231,14 @@ def _read_jsonl(path):
 class GuardedArenaBackend(lifecycle.Backend):
     def __init__(self, plan_path, release, policy, environment, policy_store, writer_lock_path, kubectl=None, stop_paths=(),
                  evidence_reader=_DEFAULT_READER, popen=subprocess.Popen, clock=time.monotonic, sleep=time.sleep, kill=os.kill,
-                 killpg=os.killpg, subreaper=set_child_subreaper, children=proc_children, reap=_reap):
+                 killpg=os.killpg, subreaper=set_child_subreaper, children=proc_children, reap=_reap, world_access=None):
         self.plan_path, self.release, self.policy, self.environment, self.policy_store = (
             os.path.abspath(plan_path), release, policy, environment, policy_store)
         self.writer_lock_path, self.kubectl, self.stop_paths = writer_lock_path, kubectl, tuple(stop_paths)
         self._popen, self._clock, self._sleep, self._kill, self._killpg = popen, clock, sleep, kill, killpg
         self._subreaper, self._children, self._reap = subreaper, children, reap
+        # the executor RBAC of the world (local_env.WorldRbac): polled while the runner runs, torn down at cleanup
+        self.world_access = world_access
         with open(self.plan_path, 'rb') as f:
             raw = f.read()
         self.plan = json.loads(raw)
@@ -287,6 +289,17 @@ class GuardedArenaBackend(lifecycle.Backend):
             fcntl.flock(self.lock_fd, fcntl.LOCK_UN)
             os.close(self.lock_fd)
             self.lock_fd = None
+
+    def _world_access_poll(self):
+        """Grant (or re-grant) the executor's RBAC in the world once its namespace exists. Never raises."""
+        if self.world_access is None:
+            return
+        try:
+            e = self.world_access.poll(self.namespace)
+        except Exception as x:   # noqa: BLE001 - the supervision loop must keep honouring STOP and the wall bound
+            e = {'event': 'WORLD_RBAC_NOT_APPLIED', 'reason': '%s: %s' % (type(x).__name__, x)}
+        if e:
+            self._event(e.pop('event'), **e)
 
     HOST_SAMPLE_S = 15
 
@@ -432,6 +445,7 @@ class GuardedArenaBackend(lifecycle.Backend):
                 self._wait(self.unwind_s, 'runner did not unwind after the wall bound')
                 break
             self._sample_host()
+            self._world_access_poll()
             self._sleep(poll_s)
         self._event('RUNNER_EXITED', returncode=self.proc.returncode)
         self._settle_descendants('after the runner exited')
@@ -526,9 +540,19 @@ class GuardedArenaBackend(lifecycle.Backend):
                 status = 'FAILED_CLEANUP'
             else:
                 status = 'CLEANUP_UNKNOWN'
+            access = None
+            if self.world_access is not None and self.proc is not None:
+                try:   # the executor's RBAC in the world goes with it, verified (local_env.WorldRbac.teardown)
+                    access = self.world_access.teardown(self.namespace)
+                except Exception as x:   # noqa: BLE001 - an unverified removal is reported, never raised past cleanup
+                    access = {'status': 'NOT_VERIFIED', 'reason': '%s: %s' % (type(x).__name__, x)}
+                if status == 'CLEAN' and access.get('status') != 'VERIFIED':
+                    status = 'CLEANUP_UNKNOWN'
             rec = {'status': status, 'namespace': self.namespace, 'namespace_present_now': present,
                    'guard_cleanup_verified': s.get('guard_cleanup_verified'), 'runner_namespace_present_after': s.get('namespace_present_after'),
                    'stopped_descendants': self.stopped_descendants, 'surviving_descendants': self.surviving_descendants}
+            if access is not None:
+                rec['world_rbac'] = {k: access.get(k) for k in ('status', 'reason', 'verified_gone', 'remaining', 'world_record_removed')}
             if status not in ('CLEAN', 'NOT_STARTED'):
                 rec['escalation'] = os.path.join(self.plan['run_dir'], 'ESCALATION.json')
                 with open(rec['escalation'], 'w') as f:

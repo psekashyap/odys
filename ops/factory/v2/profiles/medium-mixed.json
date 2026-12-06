@@ -71,10 +71,11 @@
    "arena/internal/liveworld/scale_test.go",
    "docs/SCALE.md"
   ],
-  "status": "PARTIAL (requests DERIVED_OFFLINE; usage and fault amplification NO_EVIDENCE)",
+  "status": "PARTIAL (requests DERIVED_OFFLINE; usage MODELED; fault amplification NO_EVIDENCE)",
   "usage": {
-   "reason": "no live medium_mixed world has been run: no kubelet resource evidence exists (X32 MEDIUM-REQUIREMENTS R3: the small-world working-set/request ratio is unvalidated here)",
-   "status": "NO_EVIDENCE"
+   "method": "usage_cpu = 2.9618 cores (small-sparse measured p95) x modelled arena-node CPU 2.655 / 2.547 + 0.025 cores per pod beyond the 39 small-sparse pods; usage_memory = 1906311168 bytes (small-sparse measured p95) x pods / 39. The modelled arena-node CPU is the world safe-peak span rate (bounded by the trace sink at ~1,672 spans/s) times each execution's generated work plus 0.5 ms; it barely grows with services, so the per-pod term carries the idle cost of the extra datastores",
+   "reason": "no live medium_mixed world has been run: no kubelet resource evidence exists",
+   "status": "MODELED"
   }
  },
  "profile_id": "medium-mixed",
@@ -85,17 +86,19 @@
  },
  "resource_envelope": {
   "cpu_cores": 9.2,
-  "envelope_source": "requests only: cpu/memory/pods = the largest of 76 generated worlds (seeds 1-96) under the default deployment profile (arena-node 50m / 64Mi, docs/SCALE.md); usage NO_EVIDENCE (no live medium_mixed world); fault_amplification 1.5 ESTIMATE (NO_EVIDENCE for medium_mixed). See envelope_evidence.",
+  "envelope_source": "requests: the largest of 76 generated worlds (seeds 1-96) under the default deployment profile (arena-node 50m / 64Mi, docs/SCALE.md); usage MODELED from the measured small-sparse usage; fault_amplification 1.5 ESTIMATE (NO_EVIDENCE). See envelope_evidence.",
   "fault_amplification": 1.5,
   "memory_bytes": 15032385536,
   "pods": 111,
   "prior": {
-   "cpu_cores": 10.6,
-   "fault_amplification": 1.5,
-   "memory_bytes": 9126805504,
-   "source": "profile v1 ESTIMATE (0.12 core and 96 MiB per service at services_max + 1 core / 1 GiB platform, amplification 1.5); floor for tighten-only"
+   "cpu_cores": 9.2,
+   "fault_amplification": 1.0,
+   "memory_bytes": 15032385536,
+   "source": "the request model (arena/internal/liveworld/scale_test.go): requests do not grow with a fault, only with surge pods, which the safety margin covers; floor for tighten-only"
   },
-  "safety_margin": 0.25
+  "safety_margin": 0.25,
+  "usage_cpu_cores": 4.8874,
+  "usage_memory_bytes": 5425654863
  },
  "scheduling": {
   "max_concurrent_worlds": 1,
