@@ -85,7 +85,8 @@ The runner is built to finish the export profile in well under ten minutes on 4 
   first, and a worker never waits on a held `mutex`: it takes the next item whose mutex is free. Items that share a
   mutex still never overlap, and the busy-host guard is unchanged.
 - **Go.** `go test` runs with `-count=1` (every test runs, no cached results) and `-p` set to the number of CPUs.
-  The build cache is Go's own (`GOCACHE`, by default `~/.cache/go-build`), so only the first run compiles the two
+  The ten longest arena packages are named first in the manifest, so they start first instead of running alone at
+  the end. The build cache is Go's own (`GOCACHE`, by default `~/.cache/go-build`), so only the first run compiles the two
   Go modules (about 80 s of CPU for the arena module); later runs reuse the compiled packages. Keep that directory
   between runs (never inside the checkout); a fresh home directory on every run means a cold compile every time.
 - **Episode-harness tests** run on the stepped clock (virtual time moves only when the harness is idle), not on a
