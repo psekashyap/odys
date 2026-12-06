@@ -34,7 +34,7 @@ offline tests, with the episode runner and the cluster replaced, each scenario r
 | F07 | Kafka consumer slowdown | `F-KAFKA-CONSUMER-SLOWDOWN` | Kafka | the provider image, pre-pulled | `IMPLEMENTED_NOT_TESTED` |
 | F08 | RabbitMQ consumer slowdown | `F-RABBIT-CONSUMER-SLOWDOWN` | RabbitMQ | the provider image, pre-pulled | `IMPLEMENTED_NOT_TESTED` |
 | F09 | object-storage latency | `F-MINIO-LATENCY` | MinIO | the provider image, pre-pulled | `IMPLEMENTED_NOT_TESTED` |
-| DC-1v2 | latency, then pod crash | F02 then F01 | - | the pre-injection gate | `BLOCKED_BY_DEPENDENCY` (below) |
+| DC-1v2 | latency, then pod crash | F02 then F01 | - | the pre-injection gate | `IMPLEMENTED_NOT_TESTED` (rare worlds, below) |
 | DC-2v2 | error rate, then pod crash | F03 then F01 | - | - | `IMPLEMENTED_NOT_TESTED` |
 | IC-1 | error rate and bad deployment, unrelated services | F03 and F06 | the faulty image | built, loaded and verified automatically | `IMPLEMENTED_NOT_TESTED` |
 | IC-2v2 | error rate and pod crash, unrelated services | F03 and F01 | - | - | `IMPLEMENTED_NOT_TESTED` |
@@ -45,9 +45,10 @@ offline tests, with the episode runner and the cluster replaced, each scenario r
   sealed, until a measured value exists for this build on this cluster (`factory/rules/f02_screen.py`).
   `factory_episode.run` records each F02 episode's measured amplification (`f02_screen.record_episode`: the guard's peak
   internal request rate during the fault over B), so A = max(6.43, measured); a lower measurement never lowers A.
-- **DC-1v2 is currently never eligible.** No generated member pair passes the selection floors of its pre-injection
-  gate, so the planner finds no world and `odys run DC-1v2` refuses. This comes from offline planning (2,176 small-sparse
-  candidates judged, none eligible), not from a run.
+- **DC-1v2 worlds are rare.** Most generated candidates fail the front-door ceiling, the traffic projection or the
+  causal-chain pairing of cause and direct callee. In offline planning (not a run), with the balloon risk accepted, the
+  planner found one eligible small-sparse world (dc-1v2.549) among about 1,092 judged; without it, none among 1,024
+  ([known limitations](QUICKSTART.md#known-limitations)).
 - **The faulty image (F06, IC-1).** Built offline from `arena/Dockerfile.bad-deploy`, loaded on every node and
   verified against this build, its runtime image, the cluster's nodes and its kube-system UID before the episode
   (`factory/world_images.py`, `f06_image_verify.py`). `odys run --plan` skips that preparation, so it refuses F06 and

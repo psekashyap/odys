@@ -334,8 +334,11 @@ These describe how the current code behaves:
   accept that risk, but `odys run` does not pass it, so on such a host `odys run` refuses.
 - `odys run --plan` refuses F06 and IC-1 on a cluster where no executed run has built their bad-deploy image yet: plan
   mode skips the image preparation they need.
-- DC-1v2 is currently never eligible: in offline planning no generated world has yielded a member pair that passes the
-  selection floors of its pre-injection gate, so `odys run DC-1v2` refuses.
+- DC-1v2 worlds are rare: most generated candidates fail the front-door ceiling, the traffic projection or the
+  causal-chain pairing. In offline planning on a host with a memory balloon, `odys run --all --plan` judged 1,024
+  small-sparse candidates and found none; with the balloon risk accepted (a Factory option, see above) the planner
+  found one eligible world (dc-1v2.549) among about 1,092. So `odys run DC-1v2` usually refuses on its first
+  invocation and continues the seed stream on the next.
 
 ## Options and troubleshooting
 

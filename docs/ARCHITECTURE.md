@@ -41,7 +41,7 @@ has run on a real cluster, and those ran on earlier releases.
 The scenario catalog has 9 single faults and 5 compounds: pod crash, service latency, application error-rate
 regression, database lock contention, Redis latency, a bad deployment that passes readiness but returns errors, Kafka
 and RabbitMQ consumer slowdowns and object-storage latency, and compounds that chain one of these into a pod crash or
-run two of them on unrelated services. All 14 reach the Factory runner in tests; DC-1v2 is currently never eligible
+run two of them on unrelated services. All 14 reach the Factory runner in tests; eligible DC-1v2 worlds are rare
 ([known limitations](QUICKSTART.md#known-limitations)). The
 [quick start](QUICKSTART.md#commands-that-work-without-a-cluster) lists the catalog ids.
 
