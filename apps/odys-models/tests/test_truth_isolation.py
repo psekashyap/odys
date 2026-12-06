@@ -92,16 +92,53 @@ class Static(unittest.TestCase):
 
 
 class BrainGuard(unittest.TestCase):
-    def test_the_brain_refuses_every_input_under_the_dataset_root(self):
+    """The guard never names the dataset root (Static); it refuses every 'datasets' path component, and release refuses a
+    dataset root without one. These tests resolve the actual root, so they fail if the root moves out from under it."""
+
+    def guard(self):
         sys.path.insert(0, os.path.join(REPO, 'apps', 'odys-brain'))
         try:
             from odys_brain import common as bcommon, guard
         finally:
             sys.path.pop(0)
-        root = release.dataset_root()
-        for kind, name in (('brainview', 'brainview.json'), ('index', 'BRAIN-INDEX.json'), ('score', 'x.json')):
-            with self.assertRaises(bcommon.Refused, msg=kind):
-                guard.check(os.path.join(root, 'dataset', name), kind)
+        return bcommon, guard
+
+    def assert_refused_inside(self, root):
+        bcommon, guard = self.guard()
+        for rel, kind in (('brainview.json', 'brainview'), ('BRAIN-INDEX.json', 'index'), ('x.json', 'score'),
+                          ('original/EPISODES.json', 'score'), ('reports/VALIDATION.json', 'score'),
+                          ('w/ep-1.brainview.json', 'brainview')):
+            with self.assertRaises(bcommon.Refused, msg=(root, rel)):
+                guard.check(os.path.join(root, rel), kind)
+
+    def test_the_brain_refuses_every_input_inside_the_default_dataset_root(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ):
+            os.environ.pop(release.DATASET_ROOT_ENV, None)
+            self.assert_refused_inside(release.dataset_root())
+
+    def test_the_brain_refuses_every_input_inside_an_overridden_dataset_root(self):
+        from unittest import mock
+        d = tempfile.mkdtemp(prefix='odys-truth-root-')
+        try:
+            for root in (os.path.join(d, 'datasets', 'day9-v1'), os.path.join(d, 'srv', 'datasets')):
+                with mock.patch.dict(os.environ, {release.DATASET_ROOT_ENV: root}):
+                    self.assert_refused_inside(release.dataset_root())
+        finally:
+            os.rmdir(d)
+
+    def test_a_dataset_root_the_guard_would_not_cover_is_never_used(self):
+        from unittest import mock
+        bcommon, guard = self.guard()
+        d = tempfile.mkdtemp(prefix='odys-truth-root-')
+        try:
+            root = os.path.join(d, 'odys-truth-v1')
+            self.assertEqual(guard.check(os.path.join(root, 'x.json'), 'score'), os.path.realpath(os.path.join(root, 'x.json')))
+            with mock.patch.dict(os.environ, {release.DATASET_ROOT_ENV: root}):
+                with self.assertRaises(release.Refused):
+                    release.dataset_root()
+        finally:
+            os.rmdir(d)
 
 
 class ScorerInputScan(unittest.TestCase):
@@ -144,6 +181,31 @@ class ScorerInputScan(unittest.TestCase):
         doc = {'schema_version': brainview.SCHEMA, 'window': {'start': '2026-01-01T00:00:00Z', 'end': '2026-01-01T00:01:00Z'},
                'metrics': [{'name': 'http_requests_total', 'service': 'a', 'split': 'test', 'samples': []}]}
         self.assertTrue([p for p in brainview.scan(doc) if 'split' in p], brainview.scan(doc))
+
+    def view(self, **sections):
+        doc = {'schema_version': brainview.SCHEMA, 'window': {'start': '2026-01-01T00:00:00Z', 'end': '2026-01-01T00:01:00Z'},
+               'metrics': []}
+        doc.update(sections)
+        return doc
+
+    def test_truth_keys_nested_under_the_other_planes_are_scan_problems(self):
+        for section, value, key in (
+                ('kubernetes', {'split': 'test'}, 'split'),
+                ('kubernetes', {'pods': [{'labels': {'fault_family': 'F01'}}]}, 'fault_family'),
+                ('completeness', {'metrics': {'status': 'COMPLETE'}, 'partitions': {'train': []}}, 'partitions'),
+                ('logs', [{'event': 'x', 'arm': 'fault', 'anomaly_label': 1}], 'anomaly_label'),
+                ('traces', [{'name': 'GET', 'attributes': {'target_service': 'a'}}], 'target_service')):
+            problems = brainview.scan(self.view(**{section: value}))
+            self.assertTrue([p for p in problems if key in p and p.startswith('/' + section)], (section, problems))
+
+    def test_the_pod_phase_of_the_kubernetes_plane_is_not_a_truth_key(self):
+        doc = self.view(kubernetes={'pods': [{'observed_at': '2026-01-01T00:00:30Z', 'workload': 'a', 'pod': 'a-1',
+                                              'phase': 'Running', 'containers': []}], 'deployments': [], 'events': []},
+                        completeness={p: {'status': 'COMPLETE'} for p in ('logs', 'metrics', 'traces', 'kubernetes')},
+                        logs=[{'at': '2026-01-01T00:00:10Z', 'event': 'request', 'service': 'a'}], traces=[])
+        self.assertEqual(brainview.scan(doc), [])
+        bad = self.view(kubernetes={'deployments': [{'phase': 'FAULT'}]})       # phase anywhere else is still truth-like
+        self.assertTrue([p for p in brainview.scan(bad) if 'phase' in p], brainview.scan(bad))
 
     def test_a_feature_table_without_truth_columns_is_still_not_a_view(self):
         self.refused(self.write('features.csv', 'episode_key,window_index,service,http_rps\ne,0,a,1\n'))

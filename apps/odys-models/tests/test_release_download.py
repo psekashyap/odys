@@ -213,6 +213,53 @@ class Manifests(Base):
         os.environ[release.DATASET_ROOT_ENV] = self.ds_dest
         self.assertEqual(release.dataset_root(), self.ds_dest)
 
+    def test_a_dataset_root_without_a_datasets_component_is_refused_with_the_reason(self):
+        for bad in (os.path.join(self.d, 'odys-truth-v1'), os.path.join(self.d, 'dataset', 'day9')):
+            os.environ[release.DATASET_ROOT_ENV] = bad
+            with self.assertRaises(release.Refused) as cm:
+                release.dataset_root()
+            self.assertIn("'datasets'", str(cm.exception))
+            self.assertIn(release.DATASET_ROOT_ENV, str(cm.exception))
+        os.makedirs(self.d + '/real-truth')
+        os.makedirs(self.home)
+        os.symlink(self.d + '/real-truth', os.path.join(self.home, 'datasets'))   # the Brain guard judges the real path
+        os.environ[release.DATASET_ROOT_ENV] = os.path.join(self.home, 'datasets', 'day9-v1')
+        with self.assertRaises(release.Refused):
+            release.dataset_root()
+
+    def test_an_explicit_dataset_destination_without_a_datasets_component_is_refused_before_anything_is_fetched(self):
+        dest = os.path.join(self.d, 'truth', 'day9-v1')
+        with mock.patch.object(release, 'fetch', side_effect=AssertionError('fetched')):
+            with self.assertRaises(release.Refused) as cm:
+                self.rel('http://127.0.0.1:9/never').dataset(dest, self.dest)
+        self.assertIn("'datasets'", str(cm.exception))
+        archive = os.path.join(self.fixtures, DATASET)
+        with open(archive, 'wb') as fh:
+            fh.write(self.dataset)
+        with self.assertRaises(release.Refused):
+            release.install_dataset_archive(archive, dest, self.dest, log=lambda *_: None, release_path=self.release_file)
+        self.assertFalse(os.path.exists(dest))
+
+    def test_an_overlap_that_differs_only_in_case_is_refused_where_names_ignore_case(self):
+        model_root, ds_root = os.path.join(self.home, 'models'), os.path.join(self.home, 'Models', 'datasets', 'day9')
+        release.check_roots(model_root, ds_root)                        # distinct names on a case-sensitive Linux disk
+        for platform in ('darwin', 'win32'):
+            with mock.patch.object(release.sys, 'platform', platform):
+                with self.assertRaises(release.Refused, msg=platform):
+                    release.check_roots(model_root, ds_root)
+                with self.assertRaises(release.Refused, msg=platform):
+                    release.check_roots(ds_root.upper(), model_root)
+
+    def test_the_same_directory_reached_by_another_name_is_an_overlap(self):
+        os.makedirs(self.dest)
+        real_samefile = os.path.samefile
+        alias = os.path.join(self.home, 'MODELS')                        # what a case-insensitive disk resolves to self.dest
+        os.makedirs(os.path.join(alias, 'datasets'))
+        with mock.patch.object(release.os.path, 'samefile', side_effect=lambda a, b: real_samefile(
+                self.dest if a == alias else a, self.dest if b == alias else b)):
+            with self.assertRaises(release.Refused):
+                release.check_roots(self.dest, os.path.join(alias, 'datasets', 'day9'))
+
     def test_write_manifest_keeps_the_owner_shape(self):
         src = os.path.join(self.d, 'tree')
         inv = os.path.join(src, install.INVENTORY_REL)
@@ -399,6 +446,30 @@ class Https(Base):
         os.symlink(self.dest, os.path.join(self.home, 'alias'))           # realpath, not the spelling
         with self.assertRaises(release.Refused):
             release.check_roots(self.dest, os.path.join(self.home, 'alias', 'datasets'))
+
+    def test_the_models_never_go_around_an_existing_dataset_root(self):
+        self.assertTrue(self.rel(self.serve()).dataset(self.ds_dest, self.dest)['ready'])
+        os.environ[release.DATASET_ROOT_ENV] = self.ds_dest
+        before = self.files_under(self.home)
+        with mock.patch.object(release, 'fetch', side_effect=AssertionError('fetched')):
+            with self.assertRaises(release.Refused) as cm:
+                self.rel('http://127.0.0.1:9/never').models(self.home)      # the parent of the dataset root
+        self.assertIn('overlap', str(cm.exception))
+        archive = os.path.join(self.fixtures, MODELS)
+        with open(archive, 'wb') as fh:
+            fh.write(self.models)
+        for dest in (self.home, os.path.join(self.ds_dest, 'models')):
+            with self.assertRaises(release.Refused, msg=dest):
+                release.install_models_archive(archive, dest, log=lambda *_: None, release_path=self.release_file)
+        self.assertEqual(self.files_under(self.home), before)
+
+    def test_a_misconfigured_dataset_root_still_keeps_the_models_out_of_it(self):
+        bad = os.path.join(self.d, 'truth')                               # no 'datasets' component: the dataset is refused,
+        os.environ[release.DATASET_ROOT_ENV] = bad                        # and the models may still not go around it
+        with mock.patch.object(release, 'fetch', side_effect=AssertionError('fetched')):
+            with self.assertRaises(release.Refused) as cm:
+                self.rel('http://127.0.0.1:9/never').models(self.d)
+        self.assertIn('overlap', str(cm.exception))
 
     def test_a_protected_destination_is_refused_before_anything_is_fetched(self):
         os.makedirs(os.path.join(self.dest, '.git'))                       # a version-controlled tree: never written into

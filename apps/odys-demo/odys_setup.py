@@ -357,6 +357,8 @@ def install_model_artifacts(path, log=print):
         if os.path.isfile(p):
             r = _release().install_models_archive(p, common.MODEL_ROOT, log=log)
         else:
+            release = _release()
+            release.check_roots(common.MODEL_ROOT, release.configured_dataset_root())
             r = install.install(path, log=log)
     except install.Refused as e:
         log('  model artifacts: REFUSED: %s' % e)

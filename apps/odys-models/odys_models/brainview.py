@@ -111,6 +111,10 @@ SERIES = catalogue_series()
 # dataset's label, episode-index and split files carry them; docs/DATASET.md)
 TRUTH_KEY = re.compile(r'fault|inject|truth|label|scenario|family|ground|verdict|phase|^arm$|anomal|target|split|partition', re.I)
 SCAN_METHOD = 'odys-models.metric-plane-scan.v4'
+NESTED_PLANES = ('completeness', 'logs', 'traces', 'kubernetes')
+# the one truth-like key name the BrainView schema itself emits in those planes (arena/internal/brainview PodStatus.phase:
+# the Kubernetes pod phase, Running or Pending), by its position (key path, list indices dropped)
+NESTED_ALLOWED = frozenset({('kubernetes', 'pods', 'phase')})
 WINDOW_NS = 15_000_000_000
 
 
@@ -348,9 +352,24 @@ def _median(cnt, n):
     return None
 
 
+def _nested_truth_keys(node, where, keys):
+    """Truth-like keys at any depth of a non-metric plane, except the schema's own (NESTED_ALLOWED)."""
+    out = []
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if TRUTH_KEY.search(str(k)) and keys + (k,) not in NESTED_ALLOWED:
+                out.append('%s: truth-like key %r' % (where, k))
+            out += _nested_truth_keys(v, '%s/%s' % (where, k), keys + (k,))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            out += _nested_truth_keys(v, '%s/%d' % (where, i), keys)
+    return out
+
+
 def scan(doc):
     """Problems that make a view unsafe or not a BrainView metric plane: unknown top-level keys, a non-catalogue
-    label key or label value (patterns and closed sets of LABEL_RULES), or a truth-like key anywhere in the metric plane.
+    label key or label value (patterns and closed sets of LABEL_RULES), or a truth-like key anywhere in the metric plane or
+    at any depth of the completeness, logs, traces and kubernetes planes (but the pod phase the schema emits).
     An input that is text, not JSON (a CSV table), is never a view; its header's truth-like column names are named."""
     p = []
     if isinstance(doc, str):
@@ -382,6 +401,9 @@ def scan(doc):
             lo_ns = mf
     except (KeyError, TypeError, ValueError):
         p.append('window start/end missing or unparsable')
+    for plane in NESTED_PLANES:
+        if plane in doc:
+            p += _nested_truth_keys(doc[plane], '/' + plane, (plane,))
     for i, m in enumerate(doc.get('metrics') or []):
         name = m.get('name')
         keys = set(m) - {'name', 'samples'}

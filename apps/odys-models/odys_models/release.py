@@ -45,6 +45,7 @@ import shutil
 import signal
 import ssl
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -59,6 +60,7 @@ DATASET_MANIFEST = os.path.join(common.APP_DIR, 'dataset-artifacts.json')
 RELEASE_URL_ENV = 'ODYS_RELEASE_URL'
 DATASET_ROOT_ENV = 'ODYS_DATASET_ROOT'
 DEFAULT_DATASET_ROOT = '~/.odys/datasets/day9-v1'
+DATASETS_COMPONENT = 'datasets'      # the Brain's input guard refuses every path under a component of this name
 DOWNLOADABLE = ('published', 'published-pending')
 EXTRA_RULES = ('export', 'archive')                     # or a sha256
 M5_EXPORT_DIR = 'docs/odys-integration/m5-export/M5-REFERENCE-EXPORT/'
@@ -139,8 +141,27 @@ def release_url(spec=None):
     return 'https://github.com/%s/releases/download/%s' % (spec['repository'], spec['tag'])
 
 
-def dataset_root():
+def configured_dataset_root():
+    """The dataset root as configured ($ODYS_DATASET_ROOT or the default), unchecked: what the model root must stay clear
+    of, even when it is not a valid dataset root."""
     return os.path.abspath(os.path.expanduser(os.environ.get(DATASET_ROOT_ENV) or DEFAULT_DATASET_ROOT))
+
+
+def dataset_root():
+    """The dataset root, refused unless check_dataset_root accepts it."""
+    return check_dataset_root(configured_dataset_root())
+
+
+def check_dataset_root(dest):
+    """`dest`, refused unless its real path has a component named 'datasets'. The Brain's input guard refuses every path
+    under such a component and never names the dataset root itself, so this is what keeps the dataset out of its reach."""
+    dest = os.path.abspath(os.path.expanduser(dest))
+    if DATASETS_COMPONENT not in os.path.realpath(dest).split(os.sep):
+        raise Refused("the dataset root %s (real path %s) has no path component named 'datasets': the Brain refuses every "
+                      "input under a 'datasets' directory, so the dataset (evaluator truth) is installed only under one, like "
+                      "the default %s. Set %s to such a path" % (dest, os.path.realpath(dest), DEFAULT_DATASET_ROOT,
+                                                                  DATASET_ROOT_ENV))
+    return dest
 
 
 def github_release(url):
@@ -155,10 +176,33 @@ def github_release(url):
     return repo, tag
 
 
+def _inside(child, parent):
+    """True when `child` is `parent` or below it: by real path; ignoring case where file names usually do (darwin, win32);
+    and by identity (os.path.samefile) of every existing ancestor of `child`, which also catches a case-insensitive disk
+    elsewhere and a directory reached by another name."""
+    c, p = os.path.realpath(child), os.path.realpath(parent)
+    if sys.platform in ('darwin', 'win32'):
+        c, p = c.casefold(), p.casefold()
+    if c == p or c.startswith(p.rstrip(os.sep) + os.sep):
+        return True
+    if not os.path.exists(parent):
+        return False
+    q = os.path.realpath(child)
+    while True:
+        try:
+            if os.path.exists(q) and os.path.samefile(q, parent):
+                return True
+        except OSError:
+            pass
+        up = os.path.dirname(q)
+        if up == q:
+            return False
+        q = up
+
+
 def check_roots(model_root, dataset_root_):
-    """Refused when the dataset root and the model root are the same directory or one is inside the other (real paths)."""
-    a, b = os.path.realpath(model_root), os.path.realpath(dataset_root_)
-    if a == b or b.startswith(a.rstrip(os.sep) + os.sep) or a.startswith(b.rstrip(os.sep) + os.sep):
+    """Refused when the dataset root and the model root are the same directory or one is inside the other."""
+    if _inside(dataset_root_, model_root) or _inside(model_root, dataset_root_):
         raise Refused('the dataset root %s and the model root %s overlap: the dataset (evaluator truth) is never installed in '
                       'the model root, nor the models in the dataset root' % (dataset_root_, model_root))
 
@@ -509,9 +553,11 @@ class Release:
 
     def models(self, dest):
         spec = self.spec['models']
+        check_roots(dest, configured_dataset_root())
         return self._download(spec, dest, _install_models, install.load_manifest(spec['manifest']))
 
     def dataset(self, dest, model_root):
+        dest = check_dataset_root(dest)
         check_roots(model_root, dest)
         return self._download(self.spec['dataset'], dest, _install_dataset, {}, check_dataset_destination)
 
@@ -522,6 +568,8 @@ def install_models_archive(archive, dest, log=print, release_path=None):
     spec = load_release(release_path)['models']
     dest = os.path.abspath(os.path.expanduser(dest))
     archive = os.path.abspath(os.path.expanduser(archive))
+
+    check_roots(dest, configured_dataset_root())
 
     def run():
         check_destination(dest, install.load_manifest(spec['manifest']))
@@ -535,6 +583,7 @@ def install_dataset_archive(archive, dest, model_root, log=print, release_path=N
     spec = load_release(release_path)['dataset']
     dest = os.path.abspath(os.path.expanduser(dest))
     archive = os.path.abspath(os.path.expanduser(archive))
+    dest = check_dataset_root(dest)
     check_roots(model_root, dest)
 
     def run():

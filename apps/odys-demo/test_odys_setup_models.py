@@ -201,6 +201,14 @@ class Models(unittest.TestCase):
             self.assertFalse(odys_setup.install_model_artifacts(self.src, log.append))
         self.assertTrue(any('REFUSED' in x and 'PermissionError' in x for x in log), log)
 
+    def test_a_directory_install_never_goes_around_the_dataset_root(self):
+        release = odys_setup._release()
+        log = []
+        with mock.patch.dict(os.environ, {release.DATASET_ROOT_ENV: os.path.join(self.root, 'datasets', 'day9-v1')}):
+            self.assertFalse(odys_setup.install_model_artifacts(self.src, log.append))
+        self.assertTrue(any('REFUSED' in x and 'overlap' in x for x in log), log)
+        self.assertFalse(os.path.exists(self.root))
+
     def test_a_local_file_that_is_not_the_release_asset_is_refused(self):
         archive = os.path.join(self.d, 'odys-models-v1.tar.gz')
         with open(archive, 'wb') as fh:

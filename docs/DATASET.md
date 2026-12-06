@@ -41,7 +41,7 @@ The committed values are in three files next to the model code, and no value app
 | Archive | Installed into |
 |---|---|
 | `odys-models-v1.tar.gz` | the model root, `~/.odys/models` or `$ODYS_MODEL_ROOT` |
-| `odys-dataset-day9-v1.tar.gz` | its own root, `~/.odys/datasets/day9-v1` or `$ODYS_DATASET_ROOT` |
+| `odys-dataset-day9-v1.tar.gz` | its own root, `~/.odys/datasets/day9-v1` or `$ODYS_DATASET_ROOT` (a path with a `datasets` component) |
 
 The release URL is the setting `ODYS_RELEASE_URL`. It defaults to
 `https://github.com/psekashyap/odys/releases/download/data-v1`. While the release is a draft, only an authenticated
@@ -129,12 +129,17 @@ The package includes the labels and splits on purpose:
 - `dataset/ANALYSIS-EPISODE-INDEX.csv`: each episode's split, arm and fault family.
 
 They never reach the Brain or the scorers. The dataset is installed under its own root and never inside the model
-root, and setup refuses a dataset root inside the model root or a model root inside the dataset root (real paths are
-compared). The Brain's input guard refuses any path under a `dataset`, `datasets` or `day9` directory. No module on
-the Brain path or the scoring path names the dataset root or its manifest. The scorers' input scan
+root. Both installs, models and dataset, check this before anything is fetched or written: setup refuses a dataset
+root inside the model root, or a model root inside the dataset root. The check compares real paths, ignores case on
+macOS and Windows, and compares directory identity, so another name for the same directory counts as an overlap. The
+Brain's input guard refuses any path under a `dataset`, `datasets` or `day9` directory, and it never names the
+dataset root. So the dataset root must have a path component named `datasets` in its real path, as the default
+`~/.odys/datasets/day9-v1` does. Setup refuses an `ODYS_DATASET_ROOT` without one. No module on the Brain path or
+the scoring path names the dataset root or its manifest. The scorers' input scan
 (`apps/odys-models/odys_models/brainview.py`) refuses any input that carries label, split, arm, phase, family, fault
-or target columns or keys, with `LEAKAGE_CHECK_FAILED`. `apps/odys-models/tests/test_truth_isolation.py` tests each of
-these rules.
+or target columns or keys, at any depth of a view, with `LEAKAGE_CHECK_FAILED`. The one exception is the Kubernetes
+pod phase that the view schema itself carries. `apps/odys-models/tests/test_truth_isolation.py` tests each of these
+rules.
 
 ### The test split is no longer sealed
 
