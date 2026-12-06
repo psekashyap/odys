@@ -2,7 +2,7 @@
 gate (ARENA_FACTORY_PRE_INJECTION_GATE, schema arena.factory.pre-injection-screen.v1).
 
   - V2-F02:E2/v1 is ORDINARY F02 E2 evidence, credited to F02 family coverage only when its sealed manifest carries an admitted
-    gate record pinned to the staged gate file (rules/f02_lane.gate_evidence). It is never pooled with Path B
+    gate record pinned to the staged gate file (rules/f02_gate_evidence.gate_evidence). It is never pooled with Path B
     (V2-F02:E2v8/v1, NON_COMPARABLE_WITH).
   - V2-DC-1:F02>F01/v2 is the E4/v11 causal chain F02 > F01 behind the same gate; it supersedes V2-DC-1:F02>F01/v1 and has
     its own key family (DC-1v2, planner.COMPOUNDS).

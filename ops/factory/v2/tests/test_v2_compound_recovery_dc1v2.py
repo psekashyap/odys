@@ -357,10 +357,10 @@ class GateNegatives(Base):
 
     def test_lane_cross_check_can_only_downgrade(self):
         sealed, _ = self.stage()
-        with mock.patch('v2.rules.f02_lane.gate_evidence', return_value=(None, ['lane says no'])):
+        with mock.patch('v2.rules.f02_gate_evidence.gate_evidence', return_value=(None, ['lane says no'])):
             self.assertVerdict(crd.evaluate(sealed, binding(sealed)), 'INCONCLUSIVE', 'CR-GATE', 'lane says no')
         bad, _ = self.stage(mutate=self.gate(record={'verdict': 'SCREEN_REFUSED'}))
-        with mock.patch('v2.rules.f02_lane.gate_evidence', return_value=({}, [])):
+        with mock.patch('v2.rules.f02_gate_evidence.gate_evidence', return_value=({}, [])):
             self.assertVerdict(crd.evaluate(bad, binding(bad)), 'FAIL', 'CR-GATE')
 
 

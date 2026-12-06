@@ -321,3 +321,12 @@ by the manifest's own admitted `pre_injection_gate` record, which every other CR
 | Item | sha256 |
 |---|---|
 | CONTRACT_SHA256 (dc1v2.v1 r2, no release table) | `a71a2156c4cc89769b58c79075b95d7a9e0ed1e554da4e4fee3b29ae14b20483` |
+
+## Plain module name
+
+`rules/f02_lane.py` is renamed `rules/f02_gate_evidence.py`: it holds only `gate_evidence`, the downgrade-only CR-GATE
+cross-check. The contract's `cross_check` text names the new module, so its hash changes; nothing else does.
+
+| Item | sha256 |
+|---|---|
+| CONTRACT_SHA256 (dc1v2.v1 r2, `rules/f02_gate_evidence.gate_evidence`) | `d7e78ecd62b8d92797d26f3e643dcca4af249aca7eda98d631ff07683c27c015` |

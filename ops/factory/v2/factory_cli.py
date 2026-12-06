@@ -44,7 +44,7 @@ from . import (admission, build_manifest, campaign as cm, cluster_capacity, comm
 from . import store as store_mod
 from .evaluator import compound_recovery as cr
 from .evaluator import compound_recovery_dc1 as crd
-from .rules import f02_lane, f02_path_a, f02_path_b, f02_screen   # f02_lane/path_a/path_b: status of sealed evidence only
+from .rules import f02_gate_evidence, f02_path_a, f02_path_b, f02_screen   # f02_gate_evidence/path_a/path_b: status of sealed evidence only
 
 SCHEMA = common.schema('factory-cli')
 # what `run --all` runs, in order: the nine families and the five current compounds (planner.OFFERED)
@@ -848,13 +848,13 @@ def family_status(store_root, families=STATUS_FAMILIES + COMPOUND_PREFERENCE):
                 if r['scenario'] != f:
                     continue
             elif f == 'F02':
-                # F02 family coverage only from V2-F02:E2/v1 on a gate release with a VERIFIED gate (rules/f02_lane.gate_evidence);
+                # F02 family coverage only from V2-F02:E2/v1 on a gate release with a VERIFIED gate (rules/f02_gate_evidence.gate_evidence);
                 # V2-F02:E2v8/v1 runs are their own contract (f02_path_b.NON_COMPARABLE_WITH): never credited as F02 E2
                 if r['families'] == want and r['scenario'] == f02_path_b.SCENARIO_IDENTITY:
                     v8.append(r['episode_id'])
                 if r['families'] != want or r['scenario'] != f02_path_a.SCENARIO_IDENTITY:
                     continue
-                g, gw = f02_lane.gate_evidence(os.path.dirname(r['state_dir']), r['episode_id'])
+                g, gw = f02_gate_evidence.gate_evidence(os.path.dirname(r['state_dir']), r['episode_id'])
                 gate_eval[r['episode_id']] = {'verified': not gw, 'problems': gw}
                 if gw:
                     continue   # never credited (the problems are reported in gate_verification)
