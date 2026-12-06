@@ -718,7 +718,7 @@ def m5_sc_pass_problems(sid, docs):
     if any(doc.get('historical_golden_parity') is not False for doc in (rec, ver, wr)):
         why.append('the evidence does not state historical_golden_parity false')
     if _d(rec, 'reference_package', 'sha256') != M5_SC_PACKAGE_SHA256:
-        why.append('the evidence is not for the approved reference package')
+        why.append('the evidence is not for the pinned reference package')
     if rec.get('source_commit') != M5_SC_SOURCE_COMMIT:
         why.append('the verification record is not for source %s' % M5_SC_SOURCE_COMMIT)
     if _d(rec, 'fitted_model_identities', sid) != ident:

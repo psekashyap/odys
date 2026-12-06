@@ -62,9 +62,9 @@ def shadow_check(package=None):
     problems = []
     if package:
         got = common.sha256_file(package)
-        print('reference package sha256 %s: %s' % (got, 'the approved package' if got == parity.M5_SC_PACKAGE_SHA256 else 'NOT the approved package'))
+        print('reference package sha256 %s: %s' % (got, 'the pinned package' if got == parity.M5_SC_PACKAGE_SHA256 else 'NOT the pinned package'))
         if got != parity.M5_SC_PACKAGE_SHA256:
-            problems.append('the reference package is not the approved one')
+            problems.append('the reference package is not the pinned one')
     docs, why = parity.m5_sc_evidence()
     if why:
         problems.append(why)
