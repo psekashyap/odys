@@ -42,7 +42,6 @@ DC1 = 'V2-DC-1:F02>F01/v2'
 # at both revisions, so the DERIVED provenance rewrite targets AF; the REAL bytes keep AF_FIXTURE + SCRATCH.
 AF_FIXTURE = 'af2ad14de90c1f50373dfe4e690ef00fc12aecec'
 AF = '72427b77eb70b2c86df32ba21b2e254eab12db0c'
-F38 = 'f38adc3806a9a6f25007f8bdfbb67881e1d225ad'   # r2: the installed release, gate sources object-identical to 72427b7
 R1_CONTRACT_SHA = '6ab14c547fbb3573057fd8c699b995c43255df7aa467a60f88379114e6e5c89c'   # r1, adopted 2026-11-13 (kept)
 SCRATCH = '-SCRATCH-HARNESS'   # the fixture generator's test-only provenance marker, never accepted by the evaluator
 R0_CONTRACT_SHA = '1cfa5fd60addeb33b5e5a22a7ff37fc1e2715ca4c25f03e953609ec1388b1253'
@@ -180,7 +179,7 @@ class Contract(unittest.TestCase):
         sc = crd.CONTRACT['scenarios'][DC1]
         self.assertEqual((c['id'], c['scenario'], c['relationship']), (DC1, sc['token'], sc['relationship']))
         self.assertEqual([pl.FAMILIES[m]['actuator'] for m in c['members']], sc['actuators'])
-        self.assertEqual((A.DC1_ID, A.DC1_KEY, A.RELEASE_REVISION, A.GATE_FILE), (DC1, 'DC-1v2', crd.GATE_RELEASE, crd.GATE_FILE))
+        self.assertEqual((A.DC1_ID, A.DC1_KEY, A.GATE_FILE), (DC1, 'DC-1v2', crd.GATE_FILE))
         self.assertEqual((ec.GATE_SCHEMA, ec.GATE_FILE), (crd.GATE_SCHEMA, crd.GATE_FILE))
 
     def test_docs_record_the_current_shas(self):
@@ -316,7 +315,11 @@ class GateNegatives(Base):
         self.assertVerdict(self.verdict(self.stage(gate=False)), 'INCONCLUSIVE', 'CR-GATE', 'stages no pinned')
 
     def test_wrong_release_is_fail_and_missing_release_inconclusive(self):
-        self.assertVerdict(self.verdict(self.stage(release=DD)), 'FAIL', 'CR-GATE', 'the plan ran release')
+        # the manifest was produced by another revision than the plan's release
+        self.assertVerdict(self.verdict(self.stage(release=DD)), 'FAIL', 'CR-GATE', 'not the release the plan ran')
+        self.assertVerdict(self.verdict(self.stage(release=AF[:12])), 'FAIL', 'CR-GATE', 'not a full source revision')
+        # any full revision is accepted when the manifest names the same one: no table of release revisions
+        self.assertVerdict(self.verdict(self.stage(release=DD, provenance=DD)), 'PASS')
         self.assertVerdict(self.verdict(self.stage(plan_mutate=lambda p: p.pop('release'))), 'INCONCLUSIVE', 'CR-GATE',
                            'no release revision')
 
@@ -542,15 +545,17 @@ class Review1(Base):
         return lambda m, j: m['pre_injection_gate']['record'].update(rec)
 
     def test_r1_revision_supersedes_r0(self):
-        # r2 (f38adc38 rebind) supersedes r0 and the adopted r1; only the release set changed
+        # r2 supersedes r0 and r1; no adoption status is recorded and no release revision is listed (Rule 4)
         self.assertEqual(crd.CONTRACT['contract_revision'], 'r2')
-        self.assertEqual(crd.CONTRACT['supersedes'][0], {'revision': 'r0', 'contract_sha256': R0_CONTRACT_SHA, 'adopted': False})
-        self.assertEqual(crd.CONTRACT['supersedes'][1]['contract_sha256'], R1_CONTRACT_SHA)
+        self.assertEqual(crd.CONTRACT['supersedes'], [{'revision': 'r0', 'contract_sha256': R0_CONTRACT_SHA},
+                                                      {'revision': 'r1', 'contract_sha256': R1_CONTRACT_SHA}])
         self.assertNotIn(crd.CONTRACT_SHA256, (R0_CONTRACT_SHA, R1_CONTRACT_SHA))
-        self.assertEqual(crd.GATE_RELEASES, (AF, F38, '3f5b8d5f0dac3e0bcc50f6dc0e6782c4db4e6a53'))
+        self.assertFalse(hasattr(crd, 'GATE_RELEASES'))
+        self.assertNotIn('releases', crd.CONTRACT['gate'])
+        self.assertNotIn('adopt', json.dumps(crd.CONTRACT))
 
     def test_minor4_provenance_names_exactly_the_gate_release(self):
-        self.assertVerdict(self.verdict(self.stage(provenance=None)), 'FAIL', 'CR-GATE', 'needs exactly one of')
+        self.assertVerdict(self.verdict(self.stage(provenance=None)), 'FAIL', 'CR-GATE', 'not a full source revision')
         self.assertVerdict(self.verdict(self.stage(provenance=AF + SCRATCH)), 'FAIL', 'CR-GATE', SCRATCH)
         self.assertVerdict(self.verdict(self.stage(provenance=DD)), 'FAIL', 'CR-GATE', 'source revision')
         self.assertVerdict(self.verdict(self.stage(provenance=AF[:12])), 'FAIL', 'CR-GATE')

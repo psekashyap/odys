@@ -5,7 +5,7 @@ ledgers, receipt bundle, launcher admission, seals, Prometheus export, DQ v4 and
   f06_smoke.py plan      --seed N [--dry-run] [identity overrides]   choose target (factory-target), write targets + Gate-A configs
   f06_smoke.py preflight [--plan DIR | --seed N]                     single-writer + host + image + identity checks (read-only)
   f06_smoke.py run       --dry-run (--plan DIR | --seed N)           print every command, env var and file of the smoke
-  f06_smoke.py run       --live --authorization FILE --plan DIR      (gated; never invoked by its author)
+  f06_smoke.py run       --live --plan DIR                           (gated: blockers, tools, preflight; never invoked by its author)
   f06_smoke.py stop      [--dry-run] [--reason TEXT]                 write ~/day9-ops/factory-v2/STOP; print the safe interrupt
   f06_smoke.py import    --plan DIR [--store DIR] [--dry-run]        V2-store measurement of the finished smoke (v1_import-style)
 
@@ -75,7 +75,6 @@ STEP_TIMEOUT_S = {'gate_a': 4196, 'episode': 3599, 'export': 300, 'seal': 300, '
 RUNNER_TEARDOWN_S = 600 + 120
 GUARD_BOUND_S = 2 * 600 + 600 + 120
 SHORT_TEARDOWN_S = 60
-AUTH_SCHEMA = 'arena.v2.smoke-f06.authorization.v1'
 PLAN_SCHEMA = 'arena.v2.smoke-f06.plan.v1'
 # F06 expects no executor remediation: the Python connector is the only executor, and the episode recovers by experiment
 # restoration alone. REMEDIATION_ENV is then always set and empty, so an inherited value never reaches a stage.
@@ -769,25 +768,27 @@ def load_plan(pdir):
 
 # ---------------------------------------------------------------- the stage steps (dry-run prints them; live runs them)
 
-def gate_a_go(plan, auth_sha, operator, rc_sha):
-    """The per-stage GO record runner.py reads (it checks the step and config sha256 only). An authorization need not name an
-    operator (Rule 4): the GO carries one only when the authorization names it."""
+def gate_a_go(plan, rc_sha):
+    """The per-stage GO record runner.py reads (it checks the step and config sha256 only). The executor writes it at stage start;
+    it names no person and no approval record (Rule 4)."""
     g = plan['episode']['gate_a_dir']
     go = {'schema': 'arena.day9.operator-go.v1', 'classification': CLASSIFICATION, 'step': 'V2-F06-%s-GATE-A' % SLOT,
             'config_sha256': rc_sha, 'config_path': os.path.join(g, 'config', 'RUNNER.json'), 'received_at': '<at launch>',
-            'authorization_sha256': auth_sha, 'minio_image_contract': 'arena.minio-image.v2',
+            'minio_image_contract': 'arena.minio-image.v2',
             'minio_image': 'cgr.dev/chainguard/minio@sha256:ad134b2dd572ae0d989d6807c3e45516cc75a34883a8021db2ff04be5d1d496a',
-            'scope': 'V2-F06-%s-GATE-A: one stage under the named V2 smoke authorization; never retried' % SLOT}
-    if str(operator or '').strip():
-        go['operator'] = operator
+            'scope': 'V2-F06-%s-GATE-A: one stage of this V2 smoke plan; never retried' % SLOT}
     return go
+
+
+# The provider opt-in keys some V1 templates still carry: retired, never carried into a V2 stage.
+RETIRED_ENV = ('ARENA_D9_ALLOW_PROVIDER_UNVERIFIED', 'ARENA_D9_PROVIDER_QUALIFY_OPERATOR')
 
 
 def episode_env(plan):
     st, b = plan['episode']['stage_dir'], plan['binaries']
     run = os.path.join(st, 'run')
     tpl = load(os.path.join(plan['template']['path'], 'config', 'RUNNER.json'))['experiment_env']
-    env = dict(tpl)
+    env = {k: v for k, v in tpl.items() if k not in RETIRED_ENV}
     env.update({
         'ARENA_QUALIFY_TARGETS': os.path.join(st, 'plan', 'targets.json'), 'ARENA_QUALIFY_KUBE_CONTEXT': KUBE_CONTEXT,
         'ARENA_KUBECTL_CONTEXT': KUBE_CONTEXT, 'ARENA_WORLD_ARTIFACT_ROOT': os.path.join(run, 'world-artifacts'),
@@ -798,8 +799,8 @@ def episode_env(plan):
         # No production context: ARENA_FACTORY_V4_CONTEXT empty (arena-gate factory.go: "" = the pre-Factory-v4 Gate-B run);
         # every D9 pilot key empty (no pilot authority, no slot Gate-A envelope).
         'ARENA_FACTORY_V4_CONTEXT': '', 'ARENA_D9_PILOT_AUTHORITY': '', 'ARENA_D9_PILOT_AUTHORITY_SHA256': '',
-        'ARENA_D9_SLOT_GATE_A_RECEIPT': '', 'ARENA_D9_CLUSTER_UID': '', 'ARENA_D9_ALLOW_PROVIDER_UNVERIFIED': '',
-        'ARENA_D9_PROVIDER_QUALIFY_OPERATOR': '', 'ARENA_DIAGNOSTIC_MINIO_IMAGE': '', 'ARENA_EPISODE_PG_ROUTE': '',
+        'ARENA_D9_SLOT_GATE_A_RECEIPT': '', 'ARENA_D9_CLUSTER_UID': '', 'ARENA_DIAGNOSTIC_MINIO_IMAGE': '',
+        'ARENA_EPISODE_PG_ROUTE': '',
         'ARENA_MINIO_IMAGE_CONTRACT': 'arena.minio-image.v2',
         REMEDIATION_ENV: '',
         'PATH': os.path.dirname(b['arena-gate']['path']) + ':/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
@@ -964,8 +965,8 @@ def steps(plan):
     add('ledger', 'ledger', 'open SMOKE-LEDGER.jsonl (append-only, hash-chained; an existing ledger refuses: never retried)', os.path.join(sdir, 'SMOKE-LEDGER.jsonl'))
     add('tools', 'check', 'every binary / planning tool / stage tool / check tool / Q01 record re-hashed against the plan and the release (M1)', 'verify_tools')
     add('preflight-1', 'check', 'preflight (read-only; any FAIL fails the smoke)', 'preflight_checks')
-    add('gate-a.go', 'write', 'Gate-A operator GO (from the authorization)', (os.path.join(g, 'config', 'OPERATOR-GO.json'),
-        gate_a_go(plan, '<sha256 of the authorization file>', '<authorization operator>', rc_sha)))
+    add('gate-a.go', 'write', 'Gate-A stage GO (step and RUNNER.json sha256)', (os.path.join(g, 'config', 'OPERATOR-GO.json'),
+        gate_a_go(plan, rc_sha)))
     add('gate-a.runner', 'run', 'Gate-A stage: runner.py -> qual_driver_v6_def010.py (arena-ctl deploy, arena-gate qualify, destroy) + guard v4',
         {'argv': [PYTHON, '-I', '-B', t['runner']['path'], rc_path, rc_sha], 'cwd': g, 'log': os.path.join(g, 'runner-stdout.log'),
          'env': base_env(), 'timeout_s': STEP_TIMEOUT_S['gate_a'], 'on_stop_or_timeout': 'one SIGINT to the runner.py process group, wait %d s' % RUNNER_TEARDOWN_S,
@@ -1088,30 +1089,11 @@ def print_steps(plan, plan_sha, out=sys.stdout, written=False):
 
 # ---------------------------------------------------------------- live gate
 
-def verify_authorization(path, plan, plan_sha):
-    raw = read_bytes(path)
-    a = json.loads(raw)
-    why = []
-    if a.get('schema') != AUTH_SCHEMA:
-        why.append('schema %r' % a.get('schema'))
-    if a.get('plan_sha256') != plan_sha:
-        why.append('plan_sha256 %r is not this plan %s' % (a.get('plan_sha256'), plan_sha))
-    if a.get('seed') != plan['seed']:
-        why.append('seed %r is not the plan seed %d' % (a.get('seed'), plan['seed']))
-    if a.get('cluster_uid') != plan['cluster']['cluster_uid']:
-        why.append('cluster_uid %r is not the plan cluster %s' % (a.get('cluster_uid'), plan['cluster']['cluster_uid']))
-    # No named operator (Rule 4) and no pin of f06_smoke.py's own bytes (Rule 6): the authorization binds the plan, the seed and
-    # the owned cluster.
-    if why:
-        raise Refused('authorization refused: ' + '; '.join(why))
-    return a, sha_bytes(raw)
-
-
 def live_gate(args, plan, plan_sha, preflight=None):
-    """Every precondition of a live run. Returns (authorization, its sha256). Raises Refused."""
-    if not args.authorization:
-        raise Refused('--live needs --authorization FILE naming the plan sha256, seed and cluster uid')
-    auth, auth_sha = verify_authorization(args.authorization, plan, plan_sha)
+    """Every precondition of a live run: a written plan (its seed claimed), no blockers, the tools as planned and a passing
+    preflight (the observed cluster uid is the plan's owned cluster). No approval record is read (Rule 4). Raises Refused."""
+    if not getattr(args, 'plan', None):
+        raise Refused('--live needs --plan DIR: a written plan whose seed is claimed')
     if plan['blockers']:
         raise Refused('the plan has blockers: %s' % '; '.join(plan['blockers']))
     bad = verify_tools(plan)
@@ -1120,7 +1102,6 @@ def live_gate(args, plan, plan_sha, preflight=None):
     fails = [c for c in (preflight or preflight_checks)(plan) if not c[1]]
     if fails:
         raise Refused('preflight: ' + '; '.join('%s (%s)' % (c[0], c[2]) for c in fails))
-    return auth, auth_sha
 
 
 # ---------------------------------------------------------------- live executor (B1)
@@ -1300,9 +1281,9 @@ class LiveRun:
     bound; never SIGKILL, never a retry), per-step timeouts on the same path, the production Gate-A gap, result checks after each
     stage; any deviation marks the smoke FAILED and the cleanup verification still runs."""
 
-    def __init__(self, plan, plan_sha, auth, auth_sha, popen=subprocess.Popen, run_cmd=sh, now=time.time, sleep=time.sleep,
+    def __init__(self, plan, plan_sha, popen=subprocess.Popen, run_cmd=sh, now=time.time, sleep=time.sleep,
                  killpg=os.killpg, alive=pid_alive, preflight=preflight_checks, procs=arena_processes, ledger=None, poll_s=POLL_S):
-        self.plan, self.plan_sha, self.auth, self.auth_sha = plan, plan_sha, auth, auth_sha
+        self.plan, self.plan_sha = plan, plan_sha
         self.popen, self.run_cmd, self.now, self.sleep, self.killpg, self.alive = popen, run_cmd, now, sleep, killpg, alive
         self.preflight, self.procs, self.seed_ledger, self.poll_s = preflight, procs, ledger, poll_s
         self.ctx, self.failed, self.started_stages = {}, [], []
@@ -1441,7 +1422,7 @@ class LiveRun:
     def h_gate_go(self, sid):
         g = self.plan['episode']['gate_a_dir']
         rc_path = os.path.join(g, 'config', 'RUNNER.json')
-        go = dict(gate_a_go(self.plan, self.auth_sha, self.auth.get('operator'), self.plan['files'][rc_path]),
+        go = dict(gate_a_go(self.plan, self.plan['files'][rc_path]),
                   received_at=datetime.datetime.fromtimestamp(self.now(), datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
         self.write(sid, os.path.join(g, 'config', 'OPERATOR-GO.json'), enc(go))
 
@@ -1586,10 +1567,10 @@ class LiveRun:
         rraw = enc(rc)
         self.write(sid, os.path.join(st, 'config', 'RUNNER.json'), rraw)
         self.ctx['episode_rc_sha'] = sha_bytes(rraw)
-        go = dict(gate_a_go(p, self.auth_sha, self.auth.get('operator'), self.ctx['episode_rc_sha']), step='V2-F06-%s-EPISODE' % SLOT,
+        go = dict(gate_a_go(p, self.ctx['episode_rc_sha']), step='V2-F06-%s-EPISODE' % SLOT,
                   config_path=os.path.join(st, 'config', 'RUNNER.json'),
                   received_at=datetime.datetime.fromtimestamp(self.now(), datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-                  scope='V2-F06-%s-EPISODE: one stage under the named V2 smoke authorization; never retried' % SLOT)
+                  scope='V2-F06-%s-EPISODE: one stage of this V2 smoke plan; never retried' % SLOT)
         self.write(sid, os.path.join(st, 'config', 'OPERATOR-GO.json'), enc(go))
 
     def h_seed_consume(self, sid):
@@ -1730,7 +1711,7 @@ class LiveRun:
                     raise Refused('%s exists: this smoke already ran; never retried' % p)
             self.L = SmokeLedger(os.path.join(self.sdir, 'SMOKE-LEDGER.jsonl'), self.now)
             self.stops = StopWatch()
-            self.L.record('SMOKE_START', '', plan_sha256=self.plan_sha, authorization_sha256=self.auth_sha, operator=self.auth.get('operator'),
+            self.L.record('SMOKE_START', '', plan_sha256=self.plan_sha,
                           seed=self.plan['seed'], case_id=self.plan['seed_record']['case_id'], pid=os.getpid())
             aborted = None
             for sid, kind, title, payload in steps(self.plan):
@@ -1843,8 +1824,8 @@ def cleanup_problems(plan, run_cmd=sh, procs=arena_processes, started=(), alive=
 
 def run_live(args, plan, plan_sha):
     """`run --live`: the gate, then the executor. Never invoked by its author."""
-    auth, auth_sha = live_gate(args, plan, plan_sha)
-    return LiveRun(plan, plan_sha, auth, auth_sha).execute()
+    live_gate(args, plan, plan_sha)
+    return LiveRun(plan, plan_sha).execute()
 
 
 # ---------------------------------------------------------------- stop
@@ -1945,7 +1926,6 @@ def main(argv=None, out=sys.stdout):
         p.add_argument('--mem-floor-gib', type=int, default=MEM_FLOOR_GIB)
         if name == 'run':
             p.add_argument('--live', action='store_true')
-            p.add_argument('--authorization')
         if name == 'import':
             p.add_argument('--store', default=V2_ROOT)
     s = sub.add_parser('stop')
@@ -1985,7 +1965,7 @@ def main(argv=None, out=sys.stdout):
                 raise Refused('--live and --dry-run are exclusive')
             if not args.live:
                 if not args.dry_run:
-                    raise Refused('run needs --dry-run (or --live --authorization FILE)')
+                    raise Refused('run needs --dry-run (or --live --plan DIR)')
                 print_steps(plan, plan_sha, out, written)
                 out.write('\n## preflight now (read-only)\n')
                 for name, ok, detail in pf(plan):

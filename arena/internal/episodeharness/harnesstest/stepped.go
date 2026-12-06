@@ -264,6 +264,14 @@ func (s *stepper) advance(forced bool) {
 // which a goroutine cannot make progress until another goroutine, the
 // clock, or an external event (a real timer, I/O readiness) releases it.
 // Anything else -- running, runnable, syscall, an unknown state -- is busy.
+//
+// "semacquire" is deliberately NOT here: it is the runtime's own wait (the
+// GC start and stop-the-world semaphores, which this clock's runtime.Stack
+// snapshot itself contends for), shown at the user frame that allocated.
+// A goroutine parked there is mid-step, not blocked on harness work;
+// counting it as blocked let virtual time jump while the traffic driver was
+// between reading Now and recording its burst (TestF101SteppedClockIsDeterministic).
+// sync primitives report their own states (sync.Mutex.Lock, ...).
 var blockedStates = map[string]bool{
 	"select":                  true,
 	"select (no cases)":       true,
@@ -278,7 +286,6 @@ var blockedStates = map[string]bool{
 	"sync.RWMutex.RLock":      true,
 	"sync.Cond.Wait":          true,
 	"sync.WaitGroup.Wait":     true,
-	"semacquire":              true,
 	"finalizer wait":          true,
 	"force gc (idle)":         true,
 	"GC sweep wait":           true,

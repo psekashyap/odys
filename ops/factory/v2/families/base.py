@@ -5,8 +5,8 @@ and eligibility walk, the plan builder) and the I2 hook FamilyAdapter.requiremen
 C0 split (from smoke/adapters.py at factory-v2-adapters 27b09e8 (catalogue v2, B-1 review c7e5c0e fixes), merged by C2): every function and class body below is moved verbatim. The family
 classes live in families/fNN.py (one per family workstream), the table in families/registry.py; smoke/adapters.py is a thin
 re-export shim so fo_case.py, f06_smoke-based tooling and the smoke tests keep working. HERE is still the smoke directory: every
-path a plan or a conformance row names is unchanged. The authorization pins none of our own source (Rule 6: no fo_case /
-adapters / families sha256), and no family declares a hold or reads a lift or adoption record (Rule 4).
+path a plan or a conformance row names is unchanged. Nothing pins our own source (Rule 6: no fo_case / adapters / families
+sha256), no approval record is read before a live run, and no family declares a hold or reads a lift or adoption record (Rule 4).
 
 The smoke/adapters.py description it was moved from:
 
@@ -16,11 +16,11 @@ f06_smoke.py is the one executor module (no hash pin of our own source: the sha2
 through that module unchanged. Every other family runs through its own instance of the SAME reviewed bytes (family_core(): the
 file is read once, compiled and executed as a private module), in which only
   - the family constants are rebound (ACTUATOR, SCENARIO, FAMILY, AUTHORITY(_SHA), Q01_TOLERANCES(_SHA), SEED_GRANT, CLASSIFICATION,
-    PLAN_TOOLS, AUTH_SCHEMA, PLAN_SCHEMA, TOOLCHAIN, CHECK_TOOLS, CHECK_TOOL_PINS), and
+    PLAN_TOOLS, PLAN_SCHEMA, TOOLCHAIN, CHECK_TOOLS, CHECK_TOOL_PINS), and
   - the stage-step builders whose F06 specifics are literals are wrapped (the reviewed function runs; the wrapper changes only the
     family literal): gate_a_go, launch_config, episode_runner_config, q01_argv, steps, conformance, preflight_checks, print_steps,
-    experiment_id, smoke_ids. verify_authorization and episode_result_problems are the reviewed ones (the plan sha256 binds the
-    family; the result check expects no executor remediation, as for F06).
+    experiment_id, smoke_ids. live_gate and episode_result_problems are the reviewed ones (the result check expects no executor
+    remediation, as for F06).
 The executor's control flow (lock, hash-chained ledger, STOP, timeouts, guard waits, seals, cleanup, SMOKE-RESULT) is the reviewed
 LiveRun; fo_case.FoLiveRun adds the queue-admission handler and overrides only h_gate_result / h_episode_config / h_q01, whose F06
 literals ('kubernetes', the BAD-DEPLOY allowance, 'V2-F06', 'C12 v2') are not reachable through a constant.
@@ -90,7 +90,6 @@ OBSERVE_ONLY_REASON = 'OBSERVE_ONLY_EVIDENCE_PRESERVING'
 
 CLASSIFICATION = 'FACTORY-V2 FAULT-ONLY CASE (outside the V1 production supervisor; not an H27 approval)'
 PLAN_SCHEMA = 'arena.v2.fo-case.plan.v1'
-AUTH_SCHEMA = 'arena.v2.fo-case.authorization.v1'
 TEMPLATE_FILES = ('plan/targets.json', 'gate-a/config/QUAL-DRIVER.json', 'gate-a/config/RUNNER.json', 'gate-a/config/OPERATOR-GO.json',
                   'config/RUNNER.json')
 
@@ -347,15 +346,15 @@ def _wrap_module(mod, ad):
     mod.ACTUATOR, mod.SCENARIO, mod.FAMILY, mod.AUTHORITY, mod.AUTHORITY_SHA = ad.actuator, ad.scenario, ad.family, ad.authority, ad.authority_sha256
     mod.Q01_TOLERANCES, mod.Q01_TOLERANCES_SHA, mod.SEED_GRANT, mod.CLASSIFICATION = None, None, ad.seed_grant, CLASSIFICATION  # bound per plan
     mod.PLAN_TOOLS = core.PLAN_TOOLS + (('world-judge',) if ad.needs_topic else ())
-    mod.AUTH_SCHEMA, mod.PLAN_SCHEMA = AUTH_SCHEMA, PLAN_SCHEMA
+    mod.PLAN_SCHEMA = PLAN_SCHEMA
     mod.TOOLCHAIN = {n: v for n, v in core.TOOLCHAIN.items() if n != 'driver_bad'}
     mod.TOOLCHAIN[ad.driver_key] = GATE_A_DRIVERS[ad.driver_key]
     mod.CHECK_TOOLS, mod.CHECK_TOOL_PINS = dict(core.CHECK_TOOLS), dict(core.CHECK_TOOL_PINS)
     # As for F06: no executor remediation (the Python connector is the only executor; the episode recovers by restoration alone).
     pre = 'V2-FO-%s' % ad.code
 
-    def gate_a_go(plan, auth_sha, operator, rc_sha):
-        go = o['gate_a_go'](plan, auth_sha, operator, rc_sha)
+    def gate_a_go(plan, rc_sha):
+        go = o['gate_a_go'](plan, rc_sha)
         go['step'] = go['step'].replace('V2-F06', pre)
         go['scope'] = go['scope'].replace('V2-F06', pre)
         if ad.provider_opt_in:  # the provider actuator only: no named operator (Rule 4)
@@ -938,8 +937,7 @@ class FamilyAdapter:
             'changed_fields': changes, 'blockers': blockers,
         }
         plan['changed_fields'] += core.changed_fields('gate-a/config/OPERATOR-GO.json (written at Gate-A start)', tgo,
-                                                      mod.gate_a_go(plan, '<sha256 of the authorization file>', None,
-                                                                    plan['files'][os.path.join(gdir, 'config', 'RUNNER.json')]))
+                                                      mod.gate_a_go(plan, plan['files'][os.path.join(gdir, 'config', 'RUNNER.json')]))
         erc = mod.episode_runner_config(plan, '<sha256 of LAUNCH.json>', '<receipt sha>')
         plan['changed_fields'] += core.changed_fields('config/RUNNER.json (episode; written at E2 start)', tep, erc)
         bad = guard_floor_problems(plan, (('gate-a/config/RUNNER.json', gr), ('episode config/RUNNER.json', erc)))
@@ -998,8 +996,7 @@ class FamilyAdapter:
 
         Implemented by each families/fNN.py (its family workstream). It is pure and deterministic: no cluster, no process, no clock.
         It names target eligibility, the observable signals and their metric names, the mechanism parameters, the remediation class
-        and catalogue entry, the queue / datastore quiescence needs and the holds / authority references (holds are reported here and
-        enforced at authorization, never by refusing the plan). The schema and validator are the lead's iface module; this base does
+        and catalogue entry, the queue / datastore quiescence needs and the authority references. The schema and validator are the lead's iface module; this base does
         not redefine them (i2_problems defers to it)."""
         raise NotImplementedError('%s (%s): requirements(world_profile, measurement, overrides) is not implemented yet (families/%s.py, family workstream C-%s)'
                                   % (self.code, self.actuator, (self.code or '').lower(), self.code))
@@ -1069,13 +1066,3 @@ def _lr(*p):
 
 
 NO_Q01 = 'V2-SC-1 r3 section 1 binds a Q01 record only for F05, F06, F09 (C12 v2 ddf3e512) and F07, F08 (C13 v3 b0a354d3); a live run whose plan cannot fill the Q01 row is refused (section 2)'
-
-
-def families_digest():
-    """sha256 over the families/ package code (each *.py, sorted by name: '<sha256>  <name>' lines): a measurement of the family
-    code that runs, recorded where wanted; never an authorization pin (Rule 6)."""
-    rows = []
-    for name in sorted(os.listdir(PKG)):
-        if name.endswith('.py'):
-            rows.append('%s  %s\n' % (core.sha_file(os.path.join(PKG, name)), name))
-    return core.sha_bytes(''.join(rows).encode())

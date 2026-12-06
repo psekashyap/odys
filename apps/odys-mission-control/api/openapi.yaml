@@ -2602,7 +2602,7 @@ components:
         - type: object
           additionalProperties: false
           required: [api_version, state, source, data]
-          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSReplayWorld'}}
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSReplayWorld'}}
         - {$ref: '#/components/schemas/EnvValueFree'}
     EnvEvaluatorCapability:
       oneOf:

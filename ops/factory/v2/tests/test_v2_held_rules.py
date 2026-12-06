@@ -443,8 +443,8 @@ class TestF03(unittest.TestCase):
 # ===================================================================================================== F01 visibility wrapper
 
 class TestF01(unittest.TestCase):
-    def test_frozen_pins(self):
-        self.assertEqual(common.sha256_file(F01.TOOL), F01.FROZEN['tool_sha256'])
+    def test_frozen_rule_and_record(self):
+        self.assertNotIn('tool_sha256', F01.FROZEN)   # Rule 6: the tool's own bytes are not pinned; its rule and record are
         self.assertEqual(common.sha256_file(F01.DRAFT), F01.FROZEN['record_sha256'])
         T = F01.load_tool()
         self.assertEqual(T.RULE_SHA256, F01.FROZEN['rule_sha256'])

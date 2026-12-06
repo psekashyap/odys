@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { MODULE, ODYS_TESTDATA, P6_INDEX, REPO, SERVERS } from './env'
+import { C13_CATALOGUE_DIR, MODULE, ODYS_TESTDATA, P6_INDEX, REPO, SERVERS } from './env'
 
 // T-3: the state directory is private to this run. Without ODYS_E2E_STATE a
 // fresh mkdtemp directory is used (and exported, so the test workers see the
@@ -140,9 +140,9 @@ async function setUp(children: ChildProcess[]) {
   start('eval', bin('odys-eval-server'), [
     'serve', '--bundle', data('synthetic-v1'), '--web-dir', web, '--addr', addr(SERVERS.eval), '--allow-synthetic',
     '--key-file', path.join(STATE, 'eval.key'),
-    '--catalogue', path.join(REPO, 'docs/day9/c13-sealing/CATALOGUE-v0016.json'),
-    '--catalogue-sums', path.join(REPO, 'docs/day9/c13-sealing/SHA256SUMS'),
-    '--catalogue-repo-path', 'docs/day9/c13-sealing/CATALOGUE-v0016.json',
+    '--catalogue', path.join(C13_CATALOGUE_DIR, 'CATALOGUE-v0016.json'),
+    '--catalogue-sums', path.join(C13_CATALOGUE_DIR, 'SHA256SUMS'),
+    '--catalogue-repo-path', 'c13-sealing/CATALOGUE-v0016.json',
   ])
   start('pipeline', bin('odys-eval-server'), [
     'serve', '--bundle', data('pipeline-v1'), '--web-dir', web, '--addr', addr(SERVERS.pipeline), '--allow-synthetic',

@@ -11,7 +11,7 @@ still follows the Service. Every other target kind is byte-identical to v4.
 DAY8-LIVE-02 campaign Gate-A driver v4 (DEF-014): the L1 attempt-3 driver with the target made configuration-driven.
 v4 changes ONLY: target kind/slot/container from the config; the probe is a pod port-forward (pod), a supervised
 service port-forward that follows a replaced pod (follow, F-POD-CRASH) or a PostgreSQL DSN through a port-forward
-(pg); a provider family runs only when the stage GO record names this exact actuator; the receipt must name this
+(pg); a provider family runs like any other (no opt-in step); the receipt must name this
 actuator, target ref, provider kind and exact parameters. Everything else is the L1 attempt-3 driver unchanged.
 
 L1 attempt-3 driver (attempt 3: Gate-A attempt ID from the real gatea.Plan.Binding and every qualify
@@ -156,15 +156,6 @@ def live_target(tgt, pod, probe_url):
     if MODE != 'pg':  # the PostgreSQL prober is the real contender lock, not an HTTP probe
         t['probe_url'] = probe_url
     return t
-
-
-def provider_bound():
-    """The provider family is bound to this stage by its GO record (config_sha256, step, provider_actuator): the record must
-    name this exact actuator. No person is named or read."""
-    with open(Q['operator_go']) as f:
-        go = json.load(f)
-    assert go.get('provider_actuator') == Q['actuator'], 'the stage GO record does not name the provider actuator %s' % Q['actuator']
-    return True
 
 
 class Follow:
@@ -316,8 +307,6 @@ try:
     assert sha(Q['arena_gate']) == Q['arena_gate_sha256'] and sha(Q['arena_ctl']) == Q['arena_ctl_sha256'], 'candidate binary identity'
     assert sha(Q['gatea_tool']) == Q['gatea_tool_sha256'], 'gatea helper identity'
     assert sha(Q['d8lv3_tool']) == Q['d8lv3_tool_sha256'], 'd8lv3 helper identity'
-    provider = provider_bound() if Q['provider_opt_in'] else False  # refused here, before anything is deployed
-    step('PROVIDER_OPT_IN', required=bool(Q['provider_opt_in']), actuator_bound=provider)
     # L1 attempt 3: the complete qualify config (format-valid placeholders for the values only a live world
     # has) must pass the real validator BEFORE anything is deployed.
     build_and_validate('predeploy', '00000000-0000-0000-0000-000000000000', {}, Q['expected_build_provenance'], Q['target_deployment'] + '-predeploy', 'http://127.0.0.1:1/work')

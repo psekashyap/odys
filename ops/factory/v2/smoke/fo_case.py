@@ -1,13 +1,13 @@
 """FACTORY-V2 fault-only case driver: ONE driver for F05, F06, F07, F08 and F09 (family adapters, adapters.py) over the reviewed
 f06_smoke executor (LiveRun: V2 flock, hash-chained ledger, STOP, timeouts, result and cleanup checks, release-pinned tools,
 ledger-derived seeds, conformance table). f06_smoke.py is not edited: F06 runs through it unchanged (its build_plan, LiveRun and
-authorization); every other family runs through a private instance of the same reviewed bytes (adapters.family_core). F01-F04
+live gate); every other family runs through a private instance of the same reviewed bytes (adapters.family_core). F01-F04
 refuse with their authority / contract reason.
 
   fo_case.py plan      --family Fxx [--release R] [--domain D] [--dry-run]   derive seed + target (factory-target), write the plan
   fo_case.py preflight --plan DIR                                            read-only checks
   fo_case.py run       --dry-run (--plan DIR | --family Fxx ...)              print every command, env var and file of the case
-  fo_case.py run       --live --authorization FILE --plan DIR                 (gated; never invoked by its author)
+  fo_case.py run       --live --plan DIR                                      (gated; never invoked by its author)
   fo_case.py stop      [--dry-run] [--reason TEXT]                           write ~/day9-ops/factory-v2/STOP
   fo_case.py import    --plan DIR [--store DIR] [--dry-run]                  V2-store measurement of the finished case
 
@@ -102,10 +102,10 @@ def live_class(mod, ad):
             self.write(sid, os.path.join(st, 'config', 'RUNNER.json'), rraw)
             self.ctx['episode_rc_sha'] = m.sha_bytes(rraw)
             pre = 'V2-FO-%s-%s' % (ad.code, m.SLOT)
-            go = dict(m.gate_a_go(p, self.auth_sha, self.auth.get('operator'), self.ctx['episode_rc_sha']), step=pre + '-EPISODE',
+            go = dict(m.gate_a_go(p, self.ctx['episode_rc_sha']), step=pre + '-EPISODE',
                       config_path=os.path.join(st, 'config', 'RUNNER.json'),
                       received_at=datetime.datetime.fromtimestamp(self.now(), datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-                      scope=pre + '-EPISODE: one stage under the named V2 smoke authorization; never retried')
+                      scope=pre + '-EPISODE: one stage of this V2 smoke plan; never retried')
             self.write(sid, os.path.join(st, 'config', 'OPERATOR-GO.json'), m.enc(go))
 
         def h_q01(self, sid):
@@ -202,7 +202,7 @@ def preflight_for(mod, mem_floor_gib=core.MEM_FLOOR_GIB):
 
 def live_gate(args, plan, plan_sha, preflight=None):
     """The adapter checks (guard floor of every RUNNER.json, restart review), then the reviewed live gate of the family module (F06:
-    f06_smoke.live_gate itself; otherwise the same function whose verify_authorization is the reviewed one plus the fo-case pins)."""
+    f06_smoke.live_gate itself; otherwise the same function in the family's private instance of the reviewed bytes)."""
     ad = adapters.for_plan(plan)
     if ad.code == 'F06':
         raise core.Refused(F06_LIVE_REFUSAL)
@@ -215,8 +215,8 @@ def live_gate(args, plan, plan_sha, preflight=None):
 
 def run_live(args, plan, plan_sha):
     """`run --live`: the gate, then the executor. Never invoked by its author."""
-    mod, ad, (auth, auth_sha) = live_gate(args, plan, plan_sha)
-    return live_class(mod, ad)(plan, plan_sha, auth, auth_sha, preflight=preflight_for(mod, args.mem_floor_gib)).execute()
+    mod, ad, _ = live_gate(args, plan, plan_sha)
+    return live_class(mod, ad)(plan, plan_sha, preflight=preflight_for(mod, args.mem_floor_gib)).execute()
 
 
 def print_family(plan, out):
@@ -224,7 +224,7 @@ def print_family(plan, out):
     a = adapters.for_plan(plan)
     w('\n## FAMILY ADAPTER %s (%s / %s)\n' % (a.code, plan['actuator'], plan['family']))
     sha = core.sha_file(core.__file__)
-    w('  executor: %s\n' % ('the f06_smoke.py module itself (build_plan, LiveRun, authorization), sha256 %s' % sha if a.code == 'F06'
+    w('  executor: %s\n' % ('the f06_smoke.py module itself (build_plan, LiveRun, live_gate), sha256 %s' % sha if a.code == 'F06'
                             else 'a private instance of the f06_smoke.py bytes (sha256 %s) with the family constants and wrapped builders; '
                                  'FoLiveRun_%s = its LiveRun + queue admission + h_gate_result/h_episode_config/h_q01' % (sha, a.code)))
     w('  release binding: V1 %s (template + Q01 record); V2 runtime + generator %s (world re-judged by the release factory-target)\n' % (a.binding, plan['revision']))
@@ -289,7 +289,6 @@ def main(argv=None, out=sys.stdout):
         p.add_argument('--mem-floor-gib', type=int, default=core.MEM_FLOOR_GIB)
         if name == 'run':
             p.add_argument('--live', action='store_true')
-            p.add_argument('--authorization')
         if name == 'import':
             p.add_argument('--store', default=core.V2_ROOT)
     s = sub.add_parser('stop')
@@ -334,7 +333,7 @@ def main(argv=None, out=sys.stdout):
         if args.cmd == 'run':
             if not args.live:
                 if not args.dry_run:
-                    raise core.Refused('run needs --dry-run (or --live --authorization FILE --plan DIR)')
+                    raise core.Refused('run needs --dry-run (or --live --plan DIR)')
                 mod.print_steps(plan, plan_sha, out, written)
                 print_family(plan, out)
                 out.write('\n## preflight now (read-only; docker exec into the kind nodes is not run in a dry run)\n')

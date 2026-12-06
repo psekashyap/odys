@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -115,7 +114,7 @@ func (p *HostProbe) Observe(ctx context.Context, phase, floors string, _ *canary
 		}
 	}
 	obs := Observation{}
-	o.OldSupervisorRunning, o.OtherArenaGateRunning, obs.OtherControllers = p.scanProcesses()
+	o.OldSupervisorRunning, o.OtherArenaGateRunning = p.scanProcesses()
 	obs.Canary = o
 	if floors != "" {
 		h := p.host(readCtx)
@@ -159,7 +158,9 @@ func (p *HostProbe) verifySource() string {
 
 // scanProcesses identifies processes by argv[0] basename and argv[1], so a
 // log follower of an "arena-gate-run.log" is never mistaken for a gate.
-func (p *HostProbe) scanProcesses() (oldSupervisor, gate bool, others []string) {
+// The campaign, canary and production controller binaries that it also
+// matched are gone, so it reports no other controller.
+func (p *HostProbe) scanProcesses() (oldSupervisor, gate bool) {
 	entries, _ := os.ReadDir("/proc")
 	self := os.Getpid()
 	for _, e := range entries {
@@ -181,18 +182,12 @@ func (p *HostProbe) scanProcesses() (oldSupervisor, gate bool, others []string) 
 			(strings.Contains(cmd, "supervisor") || strings.Contains(cmd, "watchdog")) {
 			oldSupervisor = true
 		}
-		switch {
-		case base == "arena-gate" && sub == "run":
+		if base == "arena-gate" && sub == "run" {
 			gate = true
-		case base == "arena-factory-campaign-run" && (sub == "run" || sub == "resume"),
-			base == "arena-factory-canary" && sub == "run",
-			base == "arena-factory-production" && ProductionControllerSubcommand(sub):
-			others = append(others, fmt.Sprintf("pid %d %s %s", pid, base, sub))
 		}
 	}
-	sort.Strings(others)
 
-	return oldSupervisor, gate, others
+	return oldSupervisor, gate
 }
 
 // ProductionControllerSubcommand reports whether an arena-factory-production

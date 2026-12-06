@@ -13,6 +13,9 @@ export function stateDir(): string {
 }
 export const MODULE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const REPO = path.resolve(MODULE, '..', '..')
+// The sealed C13 catalogue v0016 and its SHA256SUMS are private evaluator records, not in this repository: a host that
+// holds them names their directory in ODYS_C13_CATALOGUE_DIR; without them the evaluator refuses the catalogue.
+export const C13_CATALOGUE_DIR = process.env.ODYS_C13_CATALOGUE_DIR || path.join(REPO, 'c13-catalogue-not-provided')
 // Evaluator servers live on their own loopback address (H-2): a browser
 // sends a host-only cookie to every port of its host, so the evaluator
 // session cookie must never share a host with a Brain-safe server.

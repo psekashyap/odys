@@ -15,7 +15,7 @@ import (
 	"github.com/psekashyap/odys/arena/internal/worldgen"
 )
 
-// C14-COMPOUND: pilot authority revision 4 (docs/day9/compound/AUTHORITY-REV4.md).
+// C14-COMPOUND: pilot authority revision 4 (see d9_compound.go).
 
 const podCrashBinding = `{"actuator_id": "F-POD-CRASH", "effect_receipt": {"affected_signal": "crashed_path_ops", "min_affected_fraction": 0.01, "min_affected_ops": 2}, "expected_experimental_condition": "POD_CRASH_RESTART", "family": "POD_CRASH_RESTART", "ladder": [{"pod_count": 1}], "operation": "kubernetes.pod_crash", "provider_kind": "kubernetes", "target_rule": "SERVICE_WITH_SYNC_CALLERS_SINGLE_REPLICA", "wave": 1}`
 

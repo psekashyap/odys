@@ -1,5 +1,5 @@
-"""F02 Path B: the versioned diagnostic contract V2-F02:E2v8/v1 (rules/f02_path_b.py, PROPOSED and inert). Offline, stdlib
-unittest; writes only under temporary directories; reads the pinned arena source read-only.
+"""F02 Path B: the versioned diagnostic identity V2-F02:E2v8/v1 (rules/f02_path_b.py). Offline, stdlib unittest; writes only
+under temporary directories.
 
   cd ops/factory && python3 -B v2/tests/test_v2_f02_path_b.py
 """
@@ -31,15 +31,10 @@ def put(path, text):
 
 
 class TestContract(unittest.TestCase):
-    def test_contract_values(self):
-        c = P.CONTRACT
-        self.assertEqual(P.CONTRACT_SHA256, common.sha256_obj(c))
-        self.assertEqual((c['scenario_identity'], c['non_comparable_with']), ('V2-F02:E2v8/v1', ['E2']))
-        self.assertEqual(P.TIMING, {'observation_window_s': 720, 'baseline_s': 120, 'onset_s': 180, 'onset_jitter_s': 120, 'ttl_s': 240,
-                                    'recovery_observation_s': 60, 'recovery_grace_s': 180})
-        self.assertEqual(c['onset']['range_s'], [180, 300])
-        self.assertEqual(c['params'], pl.FAMILIES['F02']['params'])
-        self.assertFalse(hasattr(P, 'DECISION_LINE') or hasattr(P, 'activation'), 'Rule 4: no adoption decision line')
+    def test_identity(self):
+        self.assertEqual((P.SCENARIO_IDENTITY, P.NON_COMPARABLE_WITH, P.KEY_FAMILY), ('V2-F02:E2v8/v1', ('E2',), 'F02V8'))
+        for gone in ('DECISION_LINE', 'activation', 'CONTRACT', 'RELEASE_REVISION', 'effective'):
+            self.assertFalse(hasattr(P, gone), 'Rule 4: no contract bound to a release, no adoption: %s' % gone)
 
 
 class TestWiring(zf.Base):

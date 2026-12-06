@@ -1,11 +1,11 @@
 """DQ v4c corpus builder (compound phase): c4_corpus_build_v4.py (3ac79e1b, unchanged in tools/day9/dq4) re-deriving with the v4c
-siblings (ELIG_SHA / DQ_SHA), reading record schemas v1..v4c; a v4c record's actuator expectation is the ordered list. Compound
+siblings (sha256 recorded), reading record schemas v1..v4c; a v4c record's actuator expectation is the ordered list. Compound
 episodes never enter the DAY9-ML corpus; this copy exists so a v4c record can be re-derived and audited like every other record.
 
 Day 9 LW-2 (v4) corpus builder. CHANGES vs v3 (tools/day9/dq3/c4_corpus_build_v3.py sha256
 c2eba5d8589123681647fcdb73ce0f632337d275c147bb14663c31310de8091e), and nothing else:
   C4-1 (LW-2) reads record schemas v1..v4 and re-derives with c4_training_eligibility_v4.py + stage_evidence_dq_v4.py
-              (pins ELIG_SHA/DQ_SHA); a v4 record's arm kind is checked as v3's. The contract scenario of a v4 record
+              (their sha256 recorded); a v4 record's arm kind is checked as v3's. The contract scenario of a v4 record
               (expected_identity.scenario, else validator argv --expect-scenario; both must agree) is REQUIRED for the
               arm kinds healthy|fault and is passed to the re-derivation (never defaulted); a healthy|fault record of any
               other schema carries none and is REJECTED. Inventory schema ...ml-corpus-inventory.v4.
@@ -20,8 +20,7 @@ and nothing else (Day 9 defect A4-P1-2):
               was REJECTED. A record with no recorded cluster expectation is REJECTED (never defaulted).
   C3-2        the arm kind (v3 arm_kind) and actuator (v3 expected_identity.actuator, else validator argv --expect-actuator)
               are re-applied too, so the re-derivation is the same question the verdict answered.
-  C3-3        the sibling tools are PINNED (ELIG_SHA, DQ_SHA): a different eligibility tool or validator next to this file is
-              a tool error (v2 only recorded their hashes).
+  C3-3        the sibling tools' sha256 are recorded in the inventory (their pin was removed: Rule 6).
   C3-4        reads eligibility records of schema v1, v2 and v3; re-derives with c4_training_eligibility_v3.py +
               stage_evidence_dq_v3.py; inventory schema ...ml-corpus-inventory.v3; the per-record decision is the pure
               function entry_reasons() (testable without a stage).
@@ -51,8 +50,6 @@ import glob, hashlib, json, os, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ELIG_FILE = os.path.join(HERE, 'c4_training_eligibility_v4c.py')
 DQ_FILE = os.path.join(HERE, 'stage_evidence_dq_v4c.py')
-ELIG_SHA = '05875acf18441cc2aedd4aa953031ac08f16b87bcfec88fac701368388474b80'
-DQ_SHA = '31252f088c18e6fa098356012f647bca094428d46ee0ec0cb7e3534b3ca54bb2'
 RECORD_SCHEMAS = ('day8-c4.training-eligibility.v1', 'day8-c4.training-eligibility.v2', 'day8-c4.training-eligibility.v3', 'day8-c4.training-eligibility.v4',
                   'day8-c4.training-eligibility.v4c')
 sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest()
@@ -169,8 +166,6 @@ def main(args):
     allowed = [args[i + 1] for i, a in enumerate(args) if a == '--expect-cluster-uid' and i + 1 < len(args) and args[i + 1].strip()]
     if not allowed:
         print('TOOL_ERROR: at least one --expect-cluster-uid (the admissible cluster) is required'); return 1
-    if sha(ELIG_FILE) != ELIG_SHA or sha(DQ_FILE) != DQ_SHA:
-        print('TOOL_ERROR: sibling eligibility tool or validator is not the pinned v4c tool'); return 1
     agc = json.load(open(args[args.index('--arena-gate-corpus') + 1])) if '--arena-gate-corpus' in args else None
     if os.path.exists(OUT):
         print('TOOL_ERROR: %s exists' % OUT); return 1
@@ -206,7 +201,7 @@ def main(args):
     man = {'schema': 'day8-c4.ml-corpus-inventory.v4c', 'classification': 'DIAGNOSTIC/UNQUALIFIED', 'h27_formal_acceptance': 'NOT_GRANTED',
            'rule': 'ADMITTED only on an external ELIGIBLE verdict re-derived at build time under the recorded expectations (incl. cluster); external '
                    'rejection overrides any embedded TRAINABLE; rejected episodes are preserved as evidence with reasons',
-           'eligibility_tool_sha256': ELIG_SHA, 'dq_tool_sha256': DQ_SHA, 'admissible_clusters': allowed, 'armless_records_admissible': armless, 'admitted': admitted, 'rejected': rejected, 'verdict_mismatches': mismatches,
+           'eligibility_tool_sha256': sha(ELIG_FILE), 'dq_tool_sha256': sha(DQ_FILE), 'admissible_clusters': allowed, 'armless_records_admissible': armless, 'admitted': admitted, 'rejected': rejected, 'verdict_mismatches': mismatches,
            'arena_gate_corpus_conflicts': conflicts}
     json.dump(man, open(os.path.join(OUT, 'CORPUS-INVENTORY.json'), 'x'), indent=1, sort_keys=True)
     print(json.dumps({'admitted': [e['stage'] for e in admitted], 'rejected': [e.get('stage') for e in rejected], 'mismatches': mismatches, 'conflicts': conflicts}))

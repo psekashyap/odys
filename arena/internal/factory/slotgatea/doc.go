@@ -14,8 +14,7 @@
 // did not make. The embedded qualification receipt is validated by the
 // existing canonical validator (qualification.ValidateReceipt and
 // qualification.AdmitEpisodeReceipt, the H27 repair), so a compact
-// "projection" of a receipt is never a credential. The check-by-check map is
-// docs/day9/a2/C3-PORT-MAP.md.
+// "projection" of a receipt is never a credential.
 //
 // Everything here is pure: Admit reads only its arguments. The one side
 // effect, running a live Gate-A stage, sits behind the Qualifier interface,

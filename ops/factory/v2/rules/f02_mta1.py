@@ -35,7 +35,7 @@ CLI (offline, read-only except --out / a scratch store):
 
 
 MINOR-8 lead ruling (review gen-c ea36232): the V1_REFERENCE safety floors here (a_floor 6.43, the stress floor, the rho
-floor table) are an ADMISSION SAFETY SCREEN only, pending operator adoption (CAMP-V2-2 list): they never set, floor or veto an
+floor table) are an ADMISSION SAFETY SCREEN only: they never set, floor or veto an
 acceptance value; their refusing F02 on non-regime worlds is a safety-screen outcome, recorded as such.
 """
 import datetime

@@ -51,8 +51,8 @@ DIGEST_RE = re.compile(r'^sha256:[0-9a-f]{64}$')
 EXPERIMENT_NS_RE = re.compile(r'^arena-ep-')
 # Supported inotify floor (evidence-quality / capability justification, not an arbitrary number): a 3-node kind cluster
 # plus per-episode log capture exhausts the Ubuntu default of 128 instances ("too many open files", see
-# arena/internal/liveworld/episode_log_capture.go); the repo's nine-family authority proposal sets 1024 instances and
-# >= 500000 watches (docs/day9/nf/D9_NINE_FAMILY_AUTHORITY_REV3.PROPOSED.json); 524288 is the kind-documented value.
+# arena/internal/liveworld/episode_log_capture.go); 1024 instances is the measured working floor for that capture and
+# 524288 watches is the kind-documented value.
 INOTIFY_FLOOR = {'fs.inotify.max_user_instances': 1024, 'fs.inotify.max_user_watches': 524288}
 SYSCTL_FILE = '/etc/sysctl.d/99-odys-factory-inotify.conf'
 

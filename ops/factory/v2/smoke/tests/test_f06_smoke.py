@@ -426,7 +426,7 @@ class TestLiveExecutor(Env):
         return 1, '', 'unexpected'
 
     def live(self):
-        return f.LiveRun(self.plan, self.plan_sha, {}, 'ab' * 32, popen=self.popen, run_cmd=self.run_cmd, now=self.now,
+        return f.LiveRun(self.plan, self.plan_sha, popen=self.popen, run_cmd=self.run_cmd, now=self.now,
                          sleep=self.sleep, killpg=self.killpg, alive=lambda pid: False, preflight=lambda plan, **kw: [('X', True, '')],
                          procs=lambda: [], ledger=self.ledger)
 
@@ -633,32 +633,28 @@ class TestLiveExecutor(Env):
 
 
 class TestGateAndCli(Env):
-    def test_authorization_gate(self):
+    def test_live_gate_reads_no_approval_record(self):
         p = self.build()['plan']
         sha = 'ab' * 32
-        # Rule 4: no named operator; Rule 6: no pin of f06_smoke.py's own bytes. The authorization binds the plan, seed and
-        # owned cluster only.
-        good = {'schema': f.AUTH_SCHEMA, 'plan_sha256': sha, 'seed': p['seed'], 'cluster_uid': p['cluster']['cluster_uid']}
-        path = os.path.join(self.v2, 'AUTH.json')
-
-        def write(d):
-            with open(path, 'w') as fh:
-                json.dump(d, fh)
-        write(good)
-        self.assertEqual(f.verify_authorization(path, p, sha)[0], good)
-        for k, v in (('plan_sha256', 'cd' * 32), ('seed', p['seed'] + 1), ('cluster_uid', 'other'), ('schema', 'x')):
-            write(dict(good, **{k: v}))
+        # Rule 4: no authorization file and no named operator. The gate: a written plan, no blockers, the tools as planned and a
+        # passing preflight (which compares the observed cluster uid with the plan's owned cluster).
+        self.assertFalse(hasattr(f, 'verify_authorization') or hasattr(f, 'AUTH_SCHEMA'))
+        args = mock.Mock(plan=os.path.join(self.v2, 'plan'))
+        ok, bad = (lambda plan: [('X', True, '')]), (lambda plan: [('X', False, 'no')])
+        with mock.patch.object(f, 'verify_tools', return_value=[]):
             with self.assertRaises(f.Refused):
-                f.verify_authorization(path, p, sha)
-        write(good)
-        args = mock.Mock(authorization=path)
-        with self.assertRaises(f.Refused):
-            f.live_gate(args, p, sha, preflight=lambda plan: [('X', False, 'no')])
-        self.assertEqual(f.live_gate(args, p, sha, preflight=lambda plan: [('X', True, '')])[0], good)
-        with self.assertRaises(f.Refused):
-            f.live_gate(mock.Mock(authorization=None), p, sha)
-        self.assertNotIn('operator', f.gate_a_go(p, sha, None, 'cd' * 32))   # the GO record names no operator unless given
-        self.assertEqual(f.gate_a_go(p, sha, 'P Operator', 'cd' * 32)['operator'], 'P Operator')
+                f.live_gate(args, p, sha, preflight=bad)
+            self.assertIsNone(f.live_gate(args, p, sha, preflight=ok))
+            with self.assertRaisesRegex(f.Refused, 'written plan'):
+                f.live_gate(mock.Mock(plan=None), p, sha, preflight=ok)
+            with self.assertRaisesRegex(f.Refused, 'blockers'):
+                f.live_gate(args, dict(p, blockers=['b']), sha, preflight=ok)
+        go = f.gate_a_go(p, 'cd' * 32)
+        self.assertEqual(go['config_sha256'], 'cd' * 32)
+        for k in ('operator', 'authorization_sha256'):
+            self.assertNotIn(k, go)
+        with self.assertRaises(TypeError):
+            f.gate_a_go(p, sha, 'P Operator', 'cd' * 32)   # no operator or authorization argument
 
     def test_preflight_memory_balloon_and_own_lock(self):
         p = self.build()['plan']

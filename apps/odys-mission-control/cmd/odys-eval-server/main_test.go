@@ -1,7 +1,10 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,10 +22,26 @@ import (
 	"github.com/psekashyap/odys/apps/odys-mission-control/internal/testkit"
 )
 
+// The sealed C13 catalogue v0016 and its SHA256SUMS are private evaluator
+// records, not in this repository. A host that holds them names their
+// directory in ODYS_C13_CATALOGUE_DIR; without them the catalogue route is
+// refused (CATALOGUE_REFUSED), which the conformance tests accept.
 var (
-	catalogue     = filepath.Join(testkit.RepoRoot(), "docs", "day9", "c13-sealing", "CATALOGUE-v0016.json")
-	catalogueSums = filepath.Join(testkit.RepoRoot(), "docs", "day9", "c13-sealing", "SHA256SUMS")
+	catalogueDir  = c13CatalogueDir()
+	catalogue     = filepath.Join(catalogueDir, "CATALOGUE-v0016.json")
+	catalogueSums = filepath.Join(catalogueDir, "SHA256SUMS")
 )
+
+// catalogueRepoPath is the display path the server is given for the catalogue.
+const catalogueRepoPath = "c13-sealing/CATALOGUE-v0016.json"
+
+func c13CatalogueDir() string {
+	if d := os.Getenv("ODYS_C13_CATALOGUE_DIR"); d != "" {
+		return d
+	}
+
+	return filepath.Join(os.TempDir(), "odys-c13-catalogue-not-provided")
+}
 
 type fixture struct {
 	h     http.Handler
@@ -41,6 +60,12 @@ func setup(t *testing.T, catPath string) fixture {
 
 func setupDir(t *testing.T, dir, catPath string) fixture {
 	t.Helper()
+
+	return setupSealed(t, dir, catPath, catalogueSums)
+}
+
+func setupSealed(t *testing.T, dir, catPath, sumsPath string) fixture {
+	t.Helper()
 	keyFile := filepath.Join(t.TempDir(), "k")
 	if err := authz.NewKeyFile(keyFile); err != nil {
 		t.Fatal(err)
@@ -55,8 +80,8 @@ func setupDir(t *testing.T, dir, catPath string) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eval, err := evalplane.Open(evalplane.Options{BundleDir: dir, AllowSynthetic: true, Catalogue: catPath, CatalogueSums: catalogueSums,
-		CatalogueRepoPath: "docs/day9/c13-sealing/CATALOGUE-v0016.json", Keys: keys, Now: clock})
+	eval, err := evalplane.Open(evalplane.Options{BundleDir: dir, AllowSynthetic: true, Catalogue: catPath, CatalogueSums: sumsPath,
+		CatalogueRepoPath: catalogueRepoPath, Keys: keys, Now: clock})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,8 +204,12 @@ func TestEvaluatorConformance(t *testing.T) {
 	}
 }
 
-// TestRealCatalogue pins the projection of the genuine sealed catalogue.
+// TestRealCatalogue pins the projection of the genuine sealed catalogue. It
+// needs the private catalogue (ODYS_C13_CATALOGUE_DIR) and skips without it.
 func TestRealCatalogue(t *testing.T) {
+	if _, err := os.Stat(catalogue); err != nil {
+		t.Skip("needs the private sealed C13 catalogue v0016 and its SHA256SUMS (ODYS_C13_CATALOGUE_DIR): not in this repository")
+	}
 	f := setup(t, catalogue)
 	_, b := testkit.Get(t, f.h, "/api/v1/evaluator/catalogue", f.token)
 	if strings.Contains(string(b), "/home/") {
@@ -214,19 +243,28 @@ func TestRealCatalogue(t *testing.T) {
 }
 
 // TestCatalogueSealMismatch: a catalogue whose bytes differ from its seal is
-// refused (UNAVAILABLE), never served.
+// refused (UNAVAILABLE), never served. The seal is checked before the
+// content is read, so a synthetic catalogue sealed for other bytes serves.
 func TestCatalogueSealMismatch(t *testing.T) {
-	b, err := os.ReadFile(catalogue)
-	if err != nil {
+	dir := t.TempDir()
+	sealed := []byte(`{"synthetic": "sealed bytes"}`)
+	sum := sha256.Sum256(sealed)
+	sums := filepath.Join(dir, "SHA256SUMS")
+	if err := os.WriteFile(sums, []byte(fmt.Sprintf("%s  CATALOGUE-v0016.json\n", hex.EncodeToString(sum[:]))), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	p := filepath.Join(t.TempDir(), "CATALOGUE-v0016.json")
-	_ = os.WriteFile(p, append(b, ' '), 0o644)
-	f := setup(t, p)
+	p := filepath.Join(dir, "CATALOGUE-v0016.json")
+	if err := os.WriteFile(p, append(sealed, ' '), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := setupSealed(t, testkit.Bundle(t, synth.Default), p, sums)
 	_, body := testkit.Get(t, f.h, "/api/v1/evaluator/catalogue", f.token)
 	testkit.ValidateSchema(t, "EnvCatalogue", body)
 	if !strings.Contains(string(body), `"CATALOGUE_REFUSED"`) {
 		t.Fatalf("tampered catalogue was not refused: %.300s", body)
+	}
+	if _, pb := testkit.Get(t, f.h, "/api/v1/evaluator/provenance", f.token); !strings.Contains(string(pb), "SEAL_MISMATCH") {
+		t.Fatalf("the refusal does not name the seal mismatch: %.400s", pb)
 	}
 }
 

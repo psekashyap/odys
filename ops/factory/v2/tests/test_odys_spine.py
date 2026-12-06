@@ -839,13 +839,16 @@ class RemovedOptions(Tmp):
         # Rule 4: the held-family rules run directly; no lift, adoption or hold record is read anywhere on the family path
         from v2 import admission
         from v2.families import base as fb, registry as freg
-        from v2.rules import f01_visibility, f02_bootstrap, f02_lane, f02_mta1, f02_path_a, f02_path_b, f03_c4v2
-        self.assertFalse(os.path.exists(os.path.join(REPO, 'ops', 'factory', 'v2', 'rules', 'lift.py')))
+        from v2.rules import f01_visibility, f02_lane, f02_mta1, f02_path_a, f02_path_b, f03_c4v2
+        for gone in ('lift.py', 'f02_bootstrap.py'):
+            self.assertFalse(os.path.exists(os.path.join(REPO, 'ops', 'factory', 'v2', 'rules', gone)), gone)
         for m, gone in ((f01_visibility, ('adoption', 'record_path', 'HOLD_TEXT', 'RECORD_SCHEMA')),
                         (f02_mta1, ('adoption', 'LIFT_ID', 'HOLD_TEXT')), (f03_c4v2, ('adoption', 'LIFT_ID', 'HOLD_TEXT')),
-                        (f02_path_a, ('activation', 'dc1_activation', '_lift_lines', 'DECISION_LINE', 'DC1_DECISION_LINE')),
-                        (f02_path_b, ('activation', 'DECISION_LINE')), (f02_bootstrap, ('activation', 'DECISION_LINE')),
-                        (f02_lane, ('activation', 'DECISION_LINE', 'DECISION_LINE_A')),
+                        (f02_path_a, ('activation', 'dc1_activation', '_lift_lines', 'DECISION_LINE', 'DC1_DECISION_LINE',
+                                      'CONTRACT', 'DC1_CONTRACT', 'RELEASE_REVISION', 'release_problem')),
+                        (f02_path_b, ('activation', 'DECISION_LINE', 'CONTRACT', 'RELEASE_REVISION')),
+                        (f02_lane, ('activation', 'DECISION_LINE', 'DECISION_LINE_A', 'CONTROL', 'CONTROL_A', 'AUTH_FILE',
+                                    '_gate_hook_problems')),
                         (admission, ('held_lifts',)), (fb.FamilyAdapter, ('hold_problems', 'holds'))):
             for n in gone:
                 self.assertFalse(hasattr(m, n), '%s.%s' % (m.__name__, n))

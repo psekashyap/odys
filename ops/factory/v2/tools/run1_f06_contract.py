@@ -254,7 +254,6 @@ def main(argv=None):
                   'host_gate_at_case_start': {'mem_available_min_gib': N(50, V1, 'V1 HOST_GATE_DEFAULTS'), 'balloon_kb_max': N(0, V1, 'V1 HOST_GATE_DEFAULTS'),
                                               'nodes_ready': N(3, V1, 'V1 HOST_GATE_DEFAULTS'), 'disk_free_min_gib': N(50, V1, 'V1 HOST_GATE_DEFAULTS'),
                                               'git_lock_in_protected_repos': 'none', 'held_start_max_s': N(1800, 'DECLARED', 'V2-SC-1 r3 section 0 (S)')},
-                  'guard_v4_pin': 'bdaf7c99ef3580ee55430c0d5fab3f59ed567b5fcb6d14a9c54ce07ad1ea0102',
                   'resource_admission': 'resources.assess floored at resource_envelope.prior (re-run at case start)',
                   'f06_images': 'release good/bad digests + IMAGE-VERIFY / NODES-VERIFY (NODES-VERIFY must exist before the plan is written)',
                   'remediation_allowlist': 'none: no executor remediation (the Python connector is the only executor)',

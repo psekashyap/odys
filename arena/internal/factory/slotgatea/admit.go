@@ -82,8 +82,7 @@ func Preflight(want Binding, policy Policy) Verdict {
 // fault episode bound to want at time now.
 //
 // It is pure and deterministic: it reads only its arguments. Every missing
-// piece of evidence is a refusal. See docs/day9/a2/C3-PORT-MAP.md for the
-// mapping of each check to c3_gate_qualified.py.
+// piece of evidence is a refusal.
 func Admit(receiptBytes []byte, want Binding, policy Policy, now time.Time) Verdict {
 	v := Verdict{ReceiptSHA256: sha256Hex(receiptBytes)}
 	if pf := Preflight(want, policy); pf.State != GateAQualified {

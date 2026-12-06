@@ -34,7 +34,7 @@
   {"id": "fv2-test-v2-doctor", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_doctor.py"}]},
   {"id": "fv2-test-v2-episode-science", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_episode_science.py"}]},
   {"id": "fv2-test-v2-executor-config", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_executor_config.py"}]},
-  {"id": "fv2-test-v2-f02-bootstrap", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_f02_bootstrap.py"}]},
+  {"id": "fv2-test-f02-e2-parity", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_f02_e2_parity.py"}]},
   {"id": "fv2-test-v2-f02-path-b", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_f02_path_b.py"}]},
   {"id": "fv2-test-v2-factory-route", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_factory_route.py"}]},
   {"id": "fv2-test-v2-gate-a-offline", "timeout_s": 300, "commands": [{"unittest": "ops/factory/v2/tests/test_v2_gate_a_offline.py"}]},

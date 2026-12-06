@@ -773,7 +773,7 @@ def write(contract, plan, out_dir, fault_requirements=None, produced_at=None, me
 
 
 def f02_v8_options(timing, phase_policy, pre_injection_screen):
-    """F02 Path B (rules/f02_path_b.py, V2-F02:E2v8/v1; inert until adopted): the sealed arena.episodeharness.experiment-options.v2
+    """F02 Path B (rules/f02_path_b.py, V2-F02:E2v8/v1): the sealed arena.episodeharness.experiment-options.v2
     document for one F02 factory-run E2, through this module's own validators (_timing, _phase_policy, _screen, budget) and
     encode(), nothing else. It is not an I5 record: there is no I4 contract and no world measurement, so no discovery lag is
     declared (the release then applies RecoveryDiscoveryLag 2 s, as the ordinary E2 runs) and there is no targeted load or world
@@ -815,7 +815,7 @@ GATE_AMPLIFICATION_FLOOR, GATE_STRESS_FLOOR = 6.43, 1.25
 
 def pre_injection_gate(screen):
     """The canonical gate document {schema, metric, amplification, stress, ceiling_rps} for one screen (the {amplification,
-    stress, ceiling_rps} that rules/f02_bootstrap.check_screen returns). The screen goes through _screen (the Go bounds:
+    stress, ceiling_rps} of a run-level screen). The screen goes through _screen (the Go bounds:
     metric internal_http_rps, A and stress in [1, 1000], ceiling in (0, 300]); the release's floors (A >= 6.43, stress >= 1.25)
     are refused here too, never raised. Nothing is defaulted: a missing field is refused."""
     if not isinstance(screen, dict):

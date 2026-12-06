@@ -10,7 +10,7 @@ import (
 	"github.com/psekashyap/odys/arena/internal/factory/q01c"
 )
 
-// C14-COMPOUND: pilot authority revision 4 (docs/day9/compound/AUTHORITY-REV4.md).
+// C14-COMPOUND: pilot authority revision 4.
 //
 // Revision 4 is revision 3 plus one pinned compound block for the one
 // pre-registered dependent compound S-DEPENDENT-COMPOUND/DC-1: member A

@@ -62,9 +62,8 @@ const (
 // Inputs is everything q01c judges for one compound slot. The go lane builds
 // it at the Q01 call site of the compound slot (productionrun d9_q01.go)
 // from sealed records only: the slot's ledger, the run configuration's pin,
-// the sealed proveDependent record and the sealed episode stage. See
-// docs/day9/compound/q01c/INTERFACE.md for every file and field the stage
-// must carry.
+// the sealed proveDependent record and the sealed episode stage. The fields
+// below are every input the stage must carry.
 type Inputs struct {
 	// StageDir is the compound slot's sealed episode stage: run/ (the
 	// arena-gate run directory: dataset/<episode>.json, journal/<episode>/

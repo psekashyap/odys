@@ -954,11 +954,10 @@ def build_v2(environment, profile, steps, measured_inputs, safety, acceptance_re
                              assumptions={'gate_a_representative': GATE_A_ASSUMPTION})
     rec.update({
         'schema': SCHEMA_V2, 'contract_id': contract_id, 'status': 'DRAFT', 'effective': False,
-        'adoption': ('governing proposal %s sha256 %s; science policy %s sha256 %s status %s, adoption %s; acceptance intent %s. FROZEN only '
-                     'when governance_problems is empty (no adoption record is read); effective only through the operator authority, '
-                     'never automatically' % ((proposal or {}).get('id', 'V2-SC-1 r6 (not supplied)'), (proposal or {}).get('sha256'),
-                                              pol_rec['policy_id'], pol_rec['content_sha256'], pol_rec['status'],
-                                              json.dumps(pol_rec.get('adoption'), sort_keys=True), acceptance_rec.get('intent'))),
+        'adoption': ('governing proposal %s sha256 %s; science policy %s sha256 %s; acceptance intent %s. attach_executor sets FROZEN '
+                     'when the intent is FROZEN and governance_problems is empty; no approval or adoption record is read'
+                     % ((proposal or {}).get('id', 'V2-SC-1 r6 (not supplied)'), (proposal or {}).get('sha256'),
+                        pol_rec['policy_id'], pol_rec['content_sha256'], acceptance_rec.get('intent'))),
         'scope': dict(v1rec['scope'], world_profile=ref(wp)),
         'lifecycle': lc, 'freeze_at': acceptance_rec['freeze_at'],
         'acceptance': {'tolerances': {'path': tolerances_path, 'sha256': tol_sha, 'schema': tol['schema'],

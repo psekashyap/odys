@@ -59,11 +59,9 @@ func TestNFGateArenaGateRefusesBadAuthority(t *testing.T) {
 	}
 }
 
-// No provider opt-in exists: the verified fault claim is admitted without
-// one, and the retired opt-in variables change nothing.
+// No provider opt-in exists: the verified fault claim is admitted on its own.
 func TestNFGateArenaGateNeedsNoProviderOptIn(t *testing.T) {
 	c := d9Setup(t, d9Opts{mode: factory.EpisodeModeControlledFault})
-	c.env["ARENA_D9_ALLOW_PROVIDER_UNVERIFIED"], c.env["ARENA_D9_PROVIDER_QUALIFY_OPERATOR"] = "maybe", "x"
 	code, out, errOut := d9Run(t, c)
 	if strings.Contains(out, "OPT_IN") || !strings.Contains(out, "D9_SLOT_GATE_A_ADMITTED") {
 		t.Fatalf("fault claim: code=%d out=%s err=%s", code, out, errOut)

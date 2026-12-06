@@ -26,8 +26,8 @@ const (
 	// other member is not yet removed: the namespace drain is not credited.
 	CriterionDrainDeferred = "DRAIN_DEFERRED_OTHER_FAULT_ACTIVE"
 
-	// Compound read windows (the q01c read windows, compound-lane-contract
-	// docs/day9/compound/q01c/INTERFACE.md section 4), on sealed instants.
+	// Compound read windows (the q01c read windows, arena/internal/factory/q01c),
+	// on sealed instants.
 	WindowAOnly   = "A_ONLY"
 	WindowBEffect = "B_EFFECT"
 	WindowOverlap = "OVERLAP"

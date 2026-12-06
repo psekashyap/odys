@@ -565,7 +565,7 @@ def main():
     for name, rec in files.items():
         write(par, name, rec)
     write(par, 'MANIFEST.json', {'note': 'Python verdicts of contracts/odys_contracts.py over SYNTHETIC test records (gen_rev2.py)',
-                                 'contracts_sha256': sha_file(os.path.join(REPO, 'contracts', 'odys_contracts.py')), 'cases': cases})
+                                 'cases': cases})
     print('%d records, %d verdicts, %d parity cases' % (len(feats) + len(offered) + 2 * len(ds) + 1, len(ds), len(cases)))
 
 

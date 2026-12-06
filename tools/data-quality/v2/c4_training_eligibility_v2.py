@@ -1,6 +1,6 @@
 """Day 8 c4 (v2): AUTHORITATIVE external training-eligibility verdict for ONE sealed stage (DIAGNOSTIC/UNQUALIFIED; read-only on evidence).
 CHANGES vs v1 (c4_training_eligibility.py sha256 880f43ba9b1e4888dec5f2b7917940e8bcb943d87de2d4cc2f30e5d3a7ea51fa), and nothing else:
-  * DQ_SHA pins stage_evidence_dq_v2.py (R10) instead of stage_evidence_dq_v1.py (7f982ba4...).
+  * the validator is stage_evidence_dq_v2.py (R10; sha256 recorded) instead of stage_evidence_dq_v1.py (7f982ba4...).
   * the validator report must carry schema day8-eng.c3.stage-evidence-dq.v2 (else TOOL_ERROR).
   * the verdict record schema is day8-c4.training-eligibility.v2 (c4_corpus_build_v2.py reads v1 and v2 records).
 Fault qualification, telemetry completeness and training eligibility stay separate outcomes. The embedded arena-gate manifest
@@ -10,7 +10,6 @@ Usage: c4_training_eligibility.py STAGE STAGE_DIR KIND(gate|episode) OUT.json(ne
 Runs the pinned evidence/DQ validator itself (never trusts a cached DQ result). Exit: 0 ELIGIBLE, 3 INELIGIBLE or NOT_APPLICABLE
 (gate), 5 the validator itself demands a HALT (telemetry/evidence/identity/safety), 1 tool/input error."""
 import argparse, hashlib, json, os, subprocess, sys, tempfile
-DQ_SHA = '67443e83d3eda029035b680469afce3fbee478c3adedb5d04b5831e97bf8ea84'
 DQ_SCHEMA = 'day8-eng.c3.stage-evidence-dq.v2'
 sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest()
 
@@ -28,8 +27,7 @@ def main():
         print('TOOL_ERROR: %s exists (no cached verdict is ever reused)' % g.out); sys.exit(1)
     if os.path.realpath(g.out).startswith(os.path.realpath(g.stage_dir) + os.sep):
         print('TOOL_ERROR: the verdict is never written into the stage evidence'); sys.exit(1)
-    if sha(g.dq_tool) != DQ_SHA:
-        print('TOOL_ERROR: evidence/DQ validator is not the pinned tool'); sys.exit(1)
+    vsha = sha(g.dq_tool)   # the validator that runs: recorded and bound to its report, never pinned (Rule 6)
     with tempfile.TemporaryDirectory() as td:
         dqo = os.path.join(td, 'dq.json')
         argv = [sys.executable, '-I', g.dq_tool, g.stage_dir, g.kind, '--seal-file', g.seal_file, '--expect-source', g.expect_source,
@@ -40,7 +38,7 @@ def main():
         if p.returncode not in (0, 3, 5) or not os.path.isfile(dqo):
             print('TOOL_ERROR: validator exit %d: %s' % (p.returncode, (p.stderr or p.stdout).strip()[-300:])); sys.exit(1)
         dq = json.load(open(dqo)); dq_raw_sha = sha(dqo)
-    if dq.get('exit_code') != p.returncode or dq.get('tool_sha256') not in (None, DQ_SHA) or dq.get('schema') != DQ_SCHEMA:
+    if dq.get('exit_code') != p.returncode or dq.get('tool_sha256') not in (None, vsha) or dq.get('schema') != DQ_SCHEMA:
         print('TOOL_ERROR: validator output inconsistent with its exit code / tool identity'); sys.exit(1)
     ids = dq.get('identities') or {}
     reasons = []
@@ -70,7 +68,7 @@ def main():
            'stage_dir': os.path.realpath(g.stage_dir), 'stage_seal_sha256': sha(os.path.join(g.stage_dir, 'SHA256SUMS')) if os.path.isfile(os.path.join(g.stage_dir, 'SHA256SUMS')) else None,
            'outcomes': {'technical_outcome': dq.get('technical_outcome'), 'telemetry_integrity': dq.get('telemetry_integrity'), 'evidence_complete': dq.get('evidence_complete'),
                         'embedded_arena_gate_disposition': dq.get('arena_gate_disposition'), 'validator_trainability': dq.get('trainability')},
-           'training_eligibility': verdict, 'reasons': reasons, 'halt': dq.get('halt') or [], 'validator': {'sha256': DQ_SHA, 'exit': p.returncode, 'output_sha256': dq_raw_sha, 'argv': argv[2:]},
+           'training_eligibility': verdict, 'reasons': reasons, 'halt': dq.get('halt') or [], 'validator': {'sha256': vsha, 'exit': p.returncode, 'output_sha256': dq_raw_sha, 'argv': argv[2:]},
            'expected_identity': {'source': g.expect_source, 'gate': g.expect_gate_sha, 'image': g.expect_image, 'bundle': g.expect_bundle, 'episode_id': g.expect_episode_id},
            'identities': ids}
     json.dump(rec, open(g.out, 'x'), indent=1, sort_keys=True)

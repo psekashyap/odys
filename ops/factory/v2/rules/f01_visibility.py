@@ -1,7 +1,8 @@
 """F01 V2 visibility wrapper: PV-F01V-1 draft 3, frozen, evaluated for V2 only (F01-V2-RESOLUTION.PROPOSED.md, section 3).
 
-The rule runs directly: no adoption record gates it (Rule 4). The rule is never re-implemented: the frozen candidate tool bytes (records/lr_f01_visibility.py, sha256 9f1df158, rule
-3be76e93, record draft 189186c6) are loaded only after they re-hash, and decide unchanged (theta 0.95, -0.5 s shift, MIN aggregate,
+The rule runs directly: no adoption record gates it (Rule 4). The rule is never re-implemented: the candidate tool
+(records/lr_f01_visibility.py) is loaded and its rule must be the frozen rule 3be76e93 (the canonical sha256 of the rule
+parameters; the tool's own bytes are not pinned, Rule 6), record draft 189186c6; it decides unchanged (theta 0.95, -0.5 s shift, MIN aggregate,
 async deliver, the 1.30 s validity void, refuse-only). This wrapper only ADDS:
   - the V2 validity check: the tool's own validity_problems over the V2 stage roots as well (the first 32-vCPU F01 E2 outage must be
     >= 1.30 s, else every later F01 plan refuses until a reviewed PV-F01V-2);
@@ -36,8 +37,7 @@ FACTORY = os.path.dirname(os.path.dirname(HERE))
 TOOL = os.path.join(FACTORY, 'records', 'lr_f01_visibility.py')
 DRAFT = os.path.join(FACTORY, 'records', 'PV-F01V-1.DRAFT.json')
 FROZEN = {'record_sha256': 'd898d75f2b2f9cadb65447417f7da5e7fd437223f21534e184ee83a6786c8807',
-          'rule_sha256': '3be76e93b69863602875bd5e55641eeb6244a5f1180aa75c7f863743369afa61',
-          'tool_sha256': '9f1df158b2e321b7f98a1e2eefb034d5657d17d745abc370c7258e4ad9213990'}
+          'rule_sha256': '3be76e93b69863602875bd5e55641eeb6244a5f1180aa75c7f863743369afa61'}
 V2_VALIDITY_ROOTS = (os.path.join(V2_ROOT, 'smoke'),)
 DOSSIER = os.path.join(V2_ROOT, 'proposals', 'F01-V2-RESOLUTION.PROPOSED.md')
 
@@ -47,9 +47,9 @@ class RuleError(ValueError):
 
 
 def load_tool():
-    if not os.path.isfile(TOOL) or common.sha256_file(TOOL) != FROZEN['tool_sha256']:
-        raise RuleError('the tool %s is not the frozen bytes %s' % (TOOL, FROZEN['tool_sha256'][:12]))
-    s = importlib.util.spec_from_file_location('v2_f01v_tool_%s' % FROZEN['tool_sha256'][:12], TOOL)
+    if not os.path.isfile(TOOL):
+        raise RuleError('the tool %s is missing' % TOOL)
+    s = importlib.util.spec_from_file_location('v2_f01v_tool', TOOL)
     m = importlib.util.module_from_spec(s)
     s.loader.exec_module(m)
     if m.RULE_SHA256 != FROZEN['rule_sha256']:
@@ -122,7 +122,7 @@ def yield_check(candidates, v2_roots=None, ledger=None):
         rows.append(row)
         if ledger:
             with open(ledger, 'a') as f:
-                f.write(json.dumps(dict(row, rule_sha256=FROZEN['rule_sha256'], tool_sha256=FROZEN['tool_sha256'], at=common.utcnow()),
+                f.write(json.dumps(dict(row, rule_sha256=FROZEN['rule_sha256'], tool_sha256=common.sha256_file(TOOL), at=common.utcnow()),
                                    sort_keys=True) + '\n')
     npass = sum(1 for r in rows if r['verdict'] == 'PASS')
     theta = tool.RULE['theta']

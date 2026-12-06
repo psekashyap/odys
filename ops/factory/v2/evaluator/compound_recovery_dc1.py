@@ -12,8 +12,9 @@ AFTER_CAUSE_REMOVAL at cause removal + 20 s). This module adds ONE check, CR-GAT
 record (schema arena.factory.pre-injection-screen.v1, sha256 equal to the plan's staged gate pin, K >= 1, an admitted screen
 projected below a ceiling <= 300 rps, screened with the staged gate's A / stress / ceiling; r1: internally consistent
 (metric internal_http_rps, B finite > 0, projected == B x A x K x stress, baseline window inside the episode and before the first
-injection), K equal to the D-2 pre-signed K when bound, and the manifest produced by exactly one of the GATE_RELEASES source revisions (r2: 72427b7, f38adc38) from
-an unmodified tree), cross-checked by rules/f02_lane.gate_evidence. Revision r1 supersedes r0 (CONTRACT_SHA256 1cfa5fd6...,
+injection), K equal to the D-2 pre-signed K when bound, and the manifest produced by exactly the source revision the plan ran
+(a full 40-hex revision) from an unmodified tree), cross-checked by rules/f02_lane.gate_evidence. That the executor implements
+the gate is shown by the manifest's own admitted gate record, never by a table of release revisions. Revision r1 supersedes r0 (CONTRACT_SHA256 1cfa5fd6...,
 never adopted) after independent review 1. Missing evidence is INCONCLUSIVE; an explicit contradiction is FAIL (the r2 conventions).
 
 Credit: a DC-1 v2 recovery CLAIM (credit()) is this evaluator's PASS; no adoption record is read. rules/f02_lane.gate_evidence
@@ -26,6 +27,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 
 from . import compound_recovery as _r2   # read only: never mutated (tests assert its state and bytes are unchanged)
 from . import seal as sealmod
@@ -37,16 +39,7 @@ DC1_ID = 'V2-DC-1:F02>F01/v2'          # rules/f02_path_a.DC1_ID
 DC1_KEY = 'DC-1v2'                     # rules/f02_path_a.DC1_KEY, planner.COMPOUNDS
 GATE_SCHEMA = 'arena.factory.pre-injection-screen.v1'   # executor_config.GATE_SCHEMA; af2ad14 dataset/manifest_gate.go:21
 GATE_FILE = 'pre-injection-gate.json'                   # executor_config.GATE_FILE
-# r2 (branch factory-catalog-f02-dc1-rebind): the gate contract accepts the historical 72427b7 (where DC-1 v2 ran; r1's only
-# release) AND the installed f38adc38, whose gate, E4/v11 harness and manifest sources are object-identical
-# (catalog.RELEASE_BINDINGS). rules/f02_path_a.RELEASE_REVISION is GATE_RELEASES[-1]. A new contract sha256: needs its own human
-# adoption (a new record path, the r1 record is kept unchanged).
-# Port factory-port-3f5b8d5f: + the consolidated candidate 3f5b8d5f (gate / harness / manifest sources object-identical). r2 was
-# never adopted, so it is amended in place (a new CONTRACT_SHA256); 72427b7 and f38adc38 stay for sealed-evidence evaluation,
-# new launches are bound to the installed release by rules/f02_lane._gate_hook_problems (RELEASE_REVISION = the last entry).
-GATE_RELEASES = ('72427b77eb70b2c86df32ba21b2e254eab12db0c', 'f38adc3806a9a6f25007f8bdfbb67881e1d225ad',
-                 '3f5b8d5f0dac3e0bcc50f6dc0e6782c4db4e6a53')
-GATE_RELEASE = GATE_RELEASES[-1]
+REVISION_RE = re.compile(r'^[0-9a-f]{40}$')           # a full source revision, no suffix
 GATE_METRIC = 'internal_http_rps'                     # executor_config.SCREEN_METRIC; harness ScreenMetric
 PROJECTION_RTOL = 1e-9
 GATE_CEILING_MAX = 300.0               # af2ad14 dataset/manifest_gate.go:31 GateInternalCeilingRPS (guard v4 internal max)
@@ -58,16 +51,13 @@ CONTRACT = {
     'contract_id': 'odys.factory.v2.compound-recovery.dc1v2.v1',
     'contract_version': 1,
     'contract_revision': 'r2',
-    'supersedes': [{'revision': 'r0', 'contract_sha256': '1cfa5fd60addeb33b5e5a22a7ff37fc1e2715ca4c25f03e953609ec1388b1253',
-                    'adopted': False},
-                   {'revision': 'r1', 'contract_sha256': '6ab14c547fbb3573057fd8c699b995c43255df7aa467a60f88379114e6e5c89c',
-                    'adopted': True, 'adoption': 'approved/EVAL-COMPOUND-RECOVERY-DC1V2.ADOPTED.json (kept unchanged)'}],
+    'supersedes': [{'revision': 'r0', 'contract_sha256': '1cfa5fd60addeb33b5e5a22a7ff37fc1e2715ca4c25f03e953609ec1388b1253'},
+                   {'revision': 'r1', 'contract_sha256': '6ab14c547fbb3573057fd8c699b995c43255df7aa467a60f88379114e6e5c89c'}],
     'extends': {'contract_id': _r2.CONTRACT['contract_id'], 'contract_revision': 'r2', 'contract_sha256': BASE_CONTRACT_SHA256,
                 'module': 'evaluator/compound_recovery.py',
                 'reuse': 'r2 executed as a private module object with this contract table; r2 never mutated'},
     'scope': 'FACTORY diagnostic recovery of DC-1 v2 behind the release pre-injection gate; not QUALIFY qualification, not '
              'training eligibility',
-    'release_source_revisions': list(GATE_RELEASES),
     'manifest_schema': _r2.CONTRACT['manifest_schema'],
     'scenarios': {
         DC1_ID: {'key': DC1_KEY, 'token': 'E4/v11', 'shape': 'E4', 'scenario_version': 11, 'relationship': 'causal_chain',
@@ -81,7 +71,7 @@ CONTRACT = {
     'clearance_journal_equality': _r2.CONTRACT['clearance_journal_equality'],
     'recovery_deferral_values': list(_r2.CONTRACT['recovery_deferral_values']),
     'out_of_contract': list(_r2.CONTRACT['out_of_contract']),
-    'gate': {'manifest_field': 'pre_injection_gate', 'schema': GATE_SCHEMA, 'releases': list(GATE_RELEASES), 'file': GATE_FILE,
+    'gate': {'manifest_field': 'pre_injection_gate', 'schema': GATE_SCHEMA, 'file': GATE_FILE,
              'pin': 'manifest pre_injection_gate.sha256 == PLAN.json experiment.files[%s].sha256' % GATE_FILE,
              'retry_bound': 'K integer >= 1, record.retry_bound == K', 'verdict': 'SCREEN_ADMITTED, no unavailable_cause',
              'bounds': 'projected_rps < ceiling_rps <= %g' % GATE_CEILING_MAX,
@@ -94,9 +84,9 @@ CONTRACT = {
                                                 'no later than the first member application',
                              'presign': 'K == the D-2 pre-signed K (the F02 step target.dc1_presign.retry_bound) when the '
                                         'record carries one'}},
-    # r1 (review 1 MINOR-4): the manifest itself was produced by the gate release (exact revision; any suffix, including the
-    # fixture generator's -SCRATCH-HARNESS marker, is refused) from an unmodified source tree
-    'provenance': {'source_revision': 'one of release_source_revisions (exact)', 'source_modified': 'not true'},
+    # the manifest itself was produced by the release the plan ran (exact 40-hex revision; any suffix, including the fixture
+    # generator's -SCRATCH-HARNESS marker, is refused) from an unmodified source tree
+    'provenance': {'source_revision': 'the plan\'s release revision (exact, 40 hex)', 'source_modified': 'not true'},
     'checks': list(_r2.CONTRACT['checks']) + ['CR-GATE'],
     'verdicts': [PASS, FAIL, INCONCLUSIVE],
 }
@@ -183,8 +173,8 @@ def _gate_problems(base, sealed, binding, entries):
         pin = None
     if rev is None:
         p.append((INCONCLUSIVE, 'the plan names no release revision'))
-    elif rev not in GATE_RELEASES:
-        p.append((FAIL, 'the plan ran release %s, the gate contract needs one of %s' % (str(rev)[:12], [r[:12] for r in GATE_RELEASES])))
+    elif not isinstance(rev, str) or not REVISION_RE.match(rev):
+        p.append((FAIL, 'the plan release %r is not a full source revision' % (rev,)))
     mans = sorted(r for r in entries if r.startswith('run/dataset/ep-') and r.endswith('.json') and r.count('/') == 2)
     if len(mans) != 1:
         return p + [(INCONCLUSIVE, '%d sealed episode manifests (exactly one is required)' % len(mans))], None
@@ -195,10 +185,9 @@ def _gate_problems(base, sealed, binding, entries):
     srev = prov.get('source_revision')
     if not isinstance(srev, str) or not srev:
         p.append((INCONCLUSIVE, 'the manifest provenance names no source revision'))
-    elif srev not in GATE_RELEASES:
-        p.append((FAIL, 'the manifest was produced by source revision %r, the gate contract needs exactly one of %s' % (
-            srev, list(GATE_RELEASES))))
-    elif rev in GATE_RELEASES and srev != rev:
+    elif not REVISION_RE.match(srev):
+        p.append((FAIL, 'the manifest was produced by source revision %r, not a full source revision' % (srev,)))
+    elif isinstance(rev, str) and srev != rev:
         p.append((FAIL, 'the manifest source revision %s is not the release the plan ran (%s)' % (srev[:12], str(rev)[:12])))
     if prov.get('source_modified') is True:
         p.append((FAIL, 'the manifest was produced from a modified source tree (source_modified true)'))

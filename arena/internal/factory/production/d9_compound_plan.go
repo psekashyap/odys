@@ -9,8 +9,7 @@ import (
 	"github.com/psekashyap/odys/arena/internal/factory"
 )
 
-// C14-COMPOUND compound slot plans and admission (docs/day9/compound/AUTHORITY-REV4.md
-// sections 7-8). The single-fault path is untouched: every function here is
+// C14-COMPOUND compound slot plans and admission. The single-fault path is untouched: every function here is
 // reached only for a slot whose CompoundFamily / FaultB is set, which only a
 // revision-4 schedule can carry (DecodePilotSchedule).
 

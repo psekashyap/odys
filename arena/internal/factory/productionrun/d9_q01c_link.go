@@ -7,7 +7,7 @@ import (
 )
 
 // C14-COMPOUND: the compound Q01 call site linked to the contract lane's
-// q01c.Evaluate (docs/day9/compound/q01c/INTERFACE.md section 2). Linked in
+// q01c.Evaluate (q01c.Inputs). Linked in
 // the default build since the C14 integration (the unlinked fallback and the
 // c14q01c build tag are gone).
 
