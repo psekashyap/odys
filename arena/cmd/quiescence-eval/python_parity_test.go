@@ -16,7 +16,7 @@ import (
 
 // Review REVIEW-GEN-F-2960a99 M-6: the Go driver (this command, -contract)
 // and the independent Python evaluator (factory/evaluator) on the
-// same input, in-tree. For every committed Python v4 fixture, quiescence-eval
+// same input, in-tree. For every committed Python contract fixture (q01-*), quiescence-eval
 // -contract runs on its stage, contract and record, and each check's status
 // and values must equal the independent evaluator's committed per-check
 // results (independent-checks.json, regenerated and checked by the Python
@@ -24,19 +24,19 @@ import (
 // the same value keys, values within 1e-9 relative.
 const pyFixtures = "../../../factory/evaluator/tests/fixtures/synthetic"
 
-func TestGoAgreesWithThePythonEvaluatorOnTheV4Fixtures(t *testing.T) {
-	dirs, _ := filepath.Glob(filepath.Join(pyFixtures, "v4-*"))
-	// The committed v4 fixtures: v4-errors, v4-latency, v4-binomial,
-	// v4-anchor, v4-anchor-over, v4-guard (and later additions).
+func TestGoAgreesWithThePythonEvaluatorOnTheContractFixtures(t *testing.T) {
+	dirs, _ := filepath.Glob(filepath.Join(pyFixtures, "q01-*"))
+	// The committed contract fixtures: q01-errors, q01-latency, q01-binomial,
+	// q01-anchor, q01-anchor-over, q01-guard (and later additions).
 	if len(dirs) < 6 {
-		t.Fatalf("expected at least the 6 committed v4 fixtures, found %v", dirs)
+		t.Fatalf("expected at least the 6 committed contract fixtures, found %v", dirs)
 	}
 	for _, dir := range dirs {
 		dir := dir
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			// The gate_a_departure.v1 golden fixtures are judged with the
 			// (review-gated) guard computation enabled on both sides.
-			if strings.HasPrefix(filepath.Base(dir), "v4-gate-") {
+			if strings.HasPrefix(filepath.Base(dir), "q01-gate-") {
 				defer quiescence.SetGateADepartureEnabled(true)()
 			}
 			var sub struct {
@@ -108,7 +108,7 @@ func TestGoAgreesWithThePythonEvaluatorOnTheV4Fixtures(t *testing.T) {
 					binomialSeen = true
 				}
 			}
-			if filepath.Base(dir) == "v4-binomial" && !binomialSeen {
+			if filepath.Base(dir) == "q01-binomial" && !binomialSeen {
 				t.Error("the non-degenerate fixture judged no binomial check with a baseline proportion > 0")
 			}
 			t.Logf("%s: %d checks agree (outcome %s)", filepath.Base(dir), len(v.Checks), v.Outcome)

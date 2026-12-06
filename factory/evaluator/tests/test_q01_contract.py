@@ -277,7 +277,7 @@ class I10Rev15(unittest.TestCase):
 
 
 def v4_record():
-    with open(os.path.join(TE.FX, 'v4-errors', 'tolerances.json'), 'rb') as f:
+    with open(os.path.join(TE.FX, 'q01-errors', 'tolerances.json'), 'rb') as f:
         return T.parse(f.read())
 
 
@@ -311,7 +311,7 @@ class RankRules(unittest.TestCase):
         self.assertTrue(any('different rank rules' in p for p in self.problems(f)))
 
     def test_stated_bonferroni_decides_at_design_alpha(self):
-        c = TE.Case('v4-errors', tempfile.mkdtemp())
+        c = TE.Case('q01-errors', tempfile.mkdtemp())
         c.rewrite_tolerances(lambda t: t['families']['F-ERROR-RATE']['effect'][0]['check']['alpha_allocated'].__setitem__('rank_rule', 'bonferroni'))
         row = next(x for x in c.independent()['checks'] if x['id'] == 'Q01-EFFECT:f03_c4')
         self.assertEqual((row['status'], row['values']['rule_holm']), ('PASS', 0.0))
@@ -331,7 +331,7 @@ class NonInferiority(unittest.TestCase):
         shutil.rmtree(self.tmp)
 
     def test_recorded_and_judged_against_the_criterion(self):
-        c = TE.Case('v4-latency', self.tmp)
+        c = TE.Case('q01-latency', self.tmp)
         c.rewrite_tolerances(lambda t: t['families']['F-SERVICE-LATENCY']['effect'][0]['check'].__setitem__(
             'non_inferiority', {'rho': 0.8, 'nominal': 0.125, 'bar': 0.1}))
         row = next(x for x in c.independent()['checks'] if x['id'] == 'Q01-EFFECT:f02_p95')
@@ -433,7 +433,7 @@ class GuardCheck(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.c = TE.Case('v4-latency', self.tmp)
+        self.c = TE.Case('q01-latency', self.tmp)
 
     def tearDown(self):
         shutil.rmtree(self.tmp)
@@ -493,7 +493,7 @@ class GuardCheck(unittest.TestCase):
         self.assertTrue(any('guard / on_fail' in x for x in r['reasons']), r['reasons'])
 
     def test_v4_guard_fixture_is_inconclusive(self):
-        g = TE.Case('v4-guard', tempfile.mkdtemp())
+        g = TE.Case('q01-guard', tempfile.mkdtemp())
         row = next(x for x in g.independent()['checks'] if x['id'] == 'Q01-GUARD:G-GATE-A')
         self.assertEqual((row['status'], row['detail']), ('MISSING', 'gate_a_departure: two_sample_departure is not specified yet (fail-closed)'))
         self.assertEqual(set(row['values']), {'design_alpha', 'n_required', 'n_needed'})
@@ -501,7 +501,7 @@ class GuardCheck(unittest.TestCase):
         self.assertEqual(g.run()['disposition'], E.INCONCLUSIVE)
 
     def guard_case(self, effect=None, recovery=None, departure=False):
-        g = TE.Case('v4-guard', tempfile.mkdtemp())
+        g = TE.Case('q01-guard', tempfile.mkdtemp())
         if effect is not None or recovery is not None:
             def rec(t):
                 fam = t['families']['F-SERVICE-LATENCY']
@@ -540,7 +540,7 @@ class GuardCheck(unittest.TestCase):
     def test_hook_departures_equal_the_iface_oracle(self):
         for kw in ({'effect': 1.0, 'departure': True}, {'recovery': 0.5, 'departure': True}, {'effect': 1.0}, {'recovery': 0.5}):
             with self.subTest(**kw):
-                g = TE.Case('v4-guard', tempfile.mkdtemp())
+                g = TE.Case('q01-guard', tempfile.mkdtemp())
                 ev_box = {}
                 real_verdict = q01.Evaluation.verdict
 
@@ -550,13 +550,13 @@ class GuardCheck(unittest.TestCase):
                     return out
                 with mock.patch.object(q01.Evaluation, 'verdict', spy):
                     v = self.guard_case(**kw)
-                k = TE.load(os.path.join(TE.FX, 'v4-guard', 'contract.json'))
+                k = TE.load(os.path.join(TE.FX, 'q01-guard', 'contract.json'))
                 GateADeparture.assert_oracle(self, k, ev_box['ev'], v)
 
     def test_departure_never_downgrades_q01_freeze(self):
         """D-STAT-5a: a measured departure + a Q01-FREEZE FAIL (the record frozen after the application): the Q01-FREEZE row stays
         FAIL (REJECT independently) and the contract path is INVALID (the lifecycle / record-binding preconditions)."""
-        g = TE.Case('v4-guard', tempfile.mkdtemp())
+        g = TE.Case('q01-guard', tempfile.mkdtemp())
         g.rewrite_tolerances(lambda t: t['derivation'].__setitem__('frozen_at', '2027-01-15T08:20:00Z'))   # T0 + 1200: after applied
         real = v4.measure
 
@@ -610,7 +610,7 @@ class GuardCheck(unittest.TestCase):
         self.assertEqual(v['outcome'], 'REJECT')   # 'not specified yet' is no departure
 
     def test_stationarity_guard_refused(self):
-        g = TE.Case('v4-guard', tempfile.mkdtemp())
+        g = TE.Case('q01-guard', tempfile.mkdtemp())
         g.rewrite_contract(lambda k: k['acceptance']['checks'][-1].__setitem__('role', 'stationarity'))
         g.synthetic_driver()
         r = g.run()
@@ -618,7 +618,7 @@ class GuardCheck(unittest.TestCase):
         self.assertTrue(any('baseline' in x for x in r['reasons']), r['reasons'])
 
     def test_contract_guard_missing_from_the_record_is_refused(self):
-        g = TE.Case('v4-guard', tempfile.mkdtemp())
+        g = TE.Case('q01-guard', tempfile.mkdtemp())
         g.rewrite_tolerances(lambda t: t.pop('guard_checks'))
         g.synthetic_driver()
         r = g.run()
@@ -626,7 +626,7 @@ class GuardCheck(unittest.TestCase):
         self.assertTrue(any('not in the record guard_checks' in x for x in r['reasons']), r['reasons'])
 
     def test_record_rules(self):
-        base = TE.load(os.path.join(TE.FX, 'v4-guard', 'tolerances.json'))
+        base = TE.load(os.path.join(TE.FX, 'q01-guard', 'tolerances.json'))
         cases = []
         t = json.loads(json.dumps(base)); t['guard_checks'][0]['metric'] = 'target_http_p95_delta_s'; cases.append((t, 'guard_checks entry is a guard'))
         t = json.loads(json.dumps(base)); t['guard_checks'][0]['check']['on_fail'] = 'REJECT'; cases.append((t, 'guard_checks entry is a guard'))
@@ -642,7 +642,7 @@ class GuardCheck(unittest.TestCase):
         self.assertFalse([p for p in T.validate(T.parse(json.dumps(t).encode())) if 'guard' in p])   # absent = false
 
     def test_disposition_rules_bound_to_the_record(self):
-        g = TE.Case('v4-guard', tempfile.mkdtemp())
+        g = TE.Case('q01-guard', tempfile.mkdtemp())
         g.rewrite_contract(lambda k: k['acceptance']['checks'][-1]['disposition_rules']['inconclusive'].__setitem__('max_gap_s', 20))
         g.synthetic_driver()
         r = g.run()
@@ -815,7 +815,7 @@ class StationarityChecks(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.c = TE.Case('v4-stationarity', self.tmp)
+        self.c = TE.Case('q01-stationarity', self.tmp)
 
     def tearDown(self):
         shutil.rmtree(self.tmp)
@@ -834,7 +834,7 @@ class StationarityChecks(unittest.TestCase):
         self.assertEqual(self.run_case()['disposition'], E.TRAINABLE)
 
     def test_order_before_the_guards(self):
-        g = TE.load(os.path.join(TE.FX, 'v4-guard', 'tolerances.json'))['guard_checks']
+        g = TE.load(os.path.join(TE.FX, 'q01-guard', 'tolerances.json'))['guard_checks']
         self.c.rewrite_tolerances(lambda t: t.__setitem__('guard_checks', g))
         v = self.c.independent()
         ids = [x['id'] for x in v['checks'] if ':' in x['id']]
@@ -929,16 +929,16 @@ class GateADeparture(unittest.TestCase):
 
     def test_gate_is_off_by_default(self):
         self.assertFalse(v4.GATE_A_DEPARTURE_ENABLED)
-        for name in ('v4-gate-pass', 'v4-gate-departure', 'v4-guard'):
+        for name in ('q01-gate-pass', 'q01-gate-departure', 'q01-guard'):
             for row in self.guards(self.case(name)).values():
                 self.assertEqual((row['status'], row['detail']), ('MISSING', 'gate_a_departure: two_sample_departure is not specified yet (fail-closed)'))
         self.assertEqual(v4.set_gate_a_departure_enabled(False), False)
 
     def test_fixtures_gate_on(self):
-        want = {'v4-gate-pass': {'g_lograte_base': 'PASS', 'g_ratio_pre': 'PASS', 'g_p95_pre': 'PASS'},
-                'v4-gate-departure': {'g_lograte_pre': 'MISSING', 'g_ratio_base': 'PASS'},
-                'v4-gate-missing': {'g_ratio_pre': 'MISSING', 'g_lograte_base': 'PASS'},
-                'v4-gate-heavy': {'g_lograte_pre': 'PASS', 'g_lograte_base': 'PASS'}}
+        want = {'q01-gate-pass': {'g_lograte_base': 'PASS', 'g_ratio_pre': 'PASS', 'g_p95_pre': 'PASS'},
+                'q01-gate-departure': {'g_lograte_pre': 'MISSING', 'g_ratio_base': 'PASS'},
+                'q01-gate-missing': {'g_ratio_pre': 'MISSING', 'g_lograte_base': 'PASS'},
+                'q01-gate-heavy': {'g_lograte_pre': 'PASS', 'g_lograte_base': 'PASS'}}
         for name, rows in want.items():
             with self.subTest(case=name), gate_on():
                 got = self.guards(self.case(name))
@@ -949,20 +949,20 @@ class GateADeparture(unittest.TestCase):
                         self.assertLessEqual(abs(v['values']['d']), v['values']['criterion'])
                         self.assertAlmostEqual(v['values']['d'], (v['values']['value'] - v['values']['reference']) / v['values']['se'], places=12)
         with gate_on():
-            dep = self.guards(self.case('v4-gate-departure'))['Q01-GUARD:g_lograte_pre']
+            dep = self.guards(self.case('q01-gate-departure'))['Q01-GUARD:g_lograte_pre']
             self.assertTrue(dep['detail'].startswith('GUARD_DEPARTURE: |D| = '), dep['detail'])
             self.assertGreater(abs(dep['values']['d']), dep['values']['criterion'])
-            mis = self.guards(self.case('v4-gate-missing'))['Q01-GUARD:g_ratio_pre']
+            mis = self.guards(self.case('q01-gate-missing'))['Q01-GUARD:g_ratio_pre']
             self.assertTrue(mis['detail'].startswith('gate_a_departure: base window edge 1800000300.000 of the judged pre_injection window'), mis['detail'])
             self.assertNotIn('value', mis['values'])
-            p = self.guards(self.case('v4-gate-pass'))
+            p = self.guards(self.case('q01-gate-pass'))
             self.assertAlmostEqual(p['Q01-GUARD:g_p95_pre']['values']['value'], 0.04 + 0.01 * 0.95, places=12)   # all in (0.04, 0.05]
             self.assertEqual(p['Q01-GUARD:g_ratio_pre']['values']['value'], 0.0)
             self.assertAlmostEqual(p['Q01-GUARD:g_lograte_base']['values']['value'], math.log((720 + 0.5) / 18), places=12)
 
     def test_end_to_end_with_section_5(self):
-        for name, disp, note in (('v4-gate-pass', E.TRAINABLE, 'GATE_A_VERIFIED'), ('v4-gate-departure', E.INCONCLUSIVE, 'GATE_A_VERIFIED'),
-                                 ('v4-gate-missing', E.INCONCLUSIVE, 'GATE_A_SERIES_ABSENT'), ('v4-gate-heavy', E.TRAINABLE, 'GATE_A_VERIFIED')):
+        for name, disp, note in (('q01-gate-pass', E.TRAINABLE, 'GATE_A_VERIFIED'), ('q01-gate-departure', E.INCONCLUSIVE, 'GATE_A_VERIFIED'),
+                                 ('q01-gate-missing', E.INCONCLUSIVE, 'GATE_A_SERIES_ABSENT'), ('q01-gate-heavy', E.TRAINABLE, 'GATE_A_VERIFIED')):
             with self.subTest(case=name):
                 r = self.run_gate(self.case(name))
                 self.assertEqual(r['disposition'], disp, r['reasons'])
@@ -980,14 +980,14 @@ class GateADeparture(unittest.TestCase):
         c.rewrite_contract(lambda k: [edit(x) for x in k['acceptance']['checks'] if x['id'] == gid])
 
     def test_gate_departure_turns_an_effect_fail_inconclusive_end_to_end(self):
-        c = self.case('v4-gate-departure')
+        c = self.case('q01-gate-departure')
         c.rewrite_tolerances(lambda t: t['families']['F-SERVICE-LATENCY']['effect'][0].__setitem__('value', 1.0))
         c.rewrite_contract(lambda k: (k['acceptance']['checks'][0]['criterion'].__setitem__('value', 1.0),
                                       k['acceptance']['checks'][0]['mde_ref'].__setitem__('value', 2.0)))
         r = self.run_gate(c)
         self.assertEqual(r['disposition'], E.INCONCLUSIVE, r['reasons'])
         self.assertTrue(any(x.startswith('Q01-EFFECT:f02_p95 MISSING: GUARD_DEPARTURE: ') for x in r['reasons']), r['reasons'])
-        c = self.case('v4-gate-pass')   # no departure: the FAIL stands
+        c = self.case('q01-gate-pass')   # no departure: the FAIL stands
         c.rewrite_tolerances(lambda t: t['families']['F-SERVICE-LATENCY']['effect'][0].__setitem__('value', 1.0))
         c.rewrite_contract(lambda k: (k['acceptance']['checks'][0]['criterion'].__setitem__('value', 1.0),
                                       k['acceptance']['checks'][0]['mde_ref'].__setitem__('value', 2.0)))
@@ -995,15 +995,15 @@ class GateADeparture(unittest.TestCase):
 
     def test_post_guard_statuses_equal_the_iface_oracle(self):
         """iface 1.9 contract.guard_precedence / guard_disposition (D-STAT-5) are the oracle: on every v4 fixture (gate on for
-        v4-gate-*) the evaluator's pre-rule statuses (a measured guard departure as its raw FAIL) mapped through the oracle equal its
+        q01-gate-*) the evaluator's pre-rule statuses (a measured guard departure as its raw FAIL) mapped through the oracle equal its
         own post-rule statuses, details and outcome; plus the hook-injected departure cases of GuardCheck."""
-        names = sorted(d for d in os.listdir(TE.FX) if d.startswith('v4-'))
-        self.assertIn('v4-gate-departure-recovery', names)
+        names = sorted(d for d in os.listdir(TE.FX) if d.startswith('q01-'))
+        self.assertIn('q01-gate-departure-recovery', names)
         seen = set()
         for name in names:
             with self.subTest(case=name):
                 c = self.case(name)
-                prev = v4.set_gate_a_departure_enabled(name.startswith('v4-gate-'))
+                prev = v4.set_gate_a_departure_enabled(name.startswith('q01-gate-'))
                 try:
                     with open(c.tolerances, 'rb') as f:
                         raw = f.read()
@@ -1013,7 +1013,7 @@ class GateADeparture(unittest.TestCase):
                 finally:
                     v4.set_gate_a_departure_enabled(prev)
                 seen.add(self.assert_oracle(TE.load(c.contract), ev, v))
-        self.assertEqual(seen, {'TRAINABLE', 'INVALID', 'INCONCLUSIVE', 'REJECT'})   # INVALID: v4-anchor-over (a window-kind FAIL)
+        self.assertEqual(seen, {'TRAINABLE', 'INVALID', 'INCONCLUSIVE', 'REJECT'})   # INVALID: q01-anchor-over (a window-kind FAIL)
 
     @staticmethod
     def contract_id(cid):
@@ -1066,20 +1066,20 @@ class GateADeparture(unittest.TestCase):
 
     def test_departure_recovery_fixture(self):
         with gate_on():
-            v = self.case('v4-gate-departure-recovery').independent()
+            v = self.case('q01-gate-departure-recovery').independent()
         by = {x['id']: x for x in v['checks']}
         self.assertTrue(by['Q01-GUARD:g_lograte_pre']['detail'].startswith('GUARD_DEPARTURE: |D| = '))
         row = by['Q01-FAMILY-RECOVERY:f02_p95_ratio']
         self.assertEqual(row['status'], 'MISSING')
         self.assertTrue(row['detail'].startswith('GUARD_DEPARTURE: target_http_p95_ratio = '), row['detail'])
         self.assertEqual(v['outcome'], 'INCONCLUSIVE')
-        r = self.run_gate(self.case('v4-gate-departure-recovery'))
+        r = self.run_gate(self.case('q01-gate-departure-recovery'))
         self.assertEqual(r['disposition'], E.INCONCLUSIVE, r['reasons'])
         with self.subTest('gate off: the guard is unmeasured, the recovery FAIL stands'):
-            self.assertEqual(self.case('v4-gate-departure-recovery').independent()['outcome'], 'REJECT')
+            self.assertEqual(self.case('q01-gate-departure-recovery').independent()['outcome'], 'REJECT')
 
     def test_window_length_disagreement_is_invalid(self):
-        c = self.case('v4-gate-pass')
+        c = self.case('q01-gate-pass')
         self.rewrite_line(c, 'g_lograte_base', lambda kv: kv.update(length_s='170.0', base_windows='17'))
         with gate_on():
             row = self.guards(c)['Q01-GUARD:g_lograte_base']
@@ -1090,18 +1090,18 @@ class GateADeparture(unittest.TestCase):
         self.assertTrue(any(x.startswith('GATE_A: Q01-GUARD:g_lograte_base INVALID: ') for x in r['reasons']), r['reasons'])
 
     def test_section_5_mismatch_is_invalid(self):
-        c = self.case('v4-gate-pass')
+        c = self.case('q01-gate-pass')
         self.rewrite_line(c, 'g_ratio_pre', lambda kv: kv.update(se=repr(float(kv['se']) * (1 + 1e-6))))
         r = self.run_gate(c)
         self.assertEqual(r['disposition'], E.INVALID)
         self.assertTrue(any(x.startswith('GATE_A_VERIFY: Q01-GUARD:g_ratio_pre: the pinned') for x in r['reasons']), r['reasons'])
         self.assertTrue(any('se pinned' in x for x in r['reasons']), r['reasons'])
-        c = self.case('v4-gate-pass')
+        c = self.case('q01-gate-pass')
         self.rewrite_line(c, 'g_ratio_pre', lambda kv: kv.update(se=repr(float(kv['se']) * (1 + 1e-10))))   # within 1e-9 relative
         self.assertEqual(self.run_gate(c)['disposition'], E.TRAINABLE)
 
     def test_record_rules(self):
-        base = TE.load(os.path.join(TE.FX, 'v4-gate-pass', 'tolerances.json'))
+        base = TE.load(os.path.join(TE.FX, 'q01-gate-pass', 'tolerances.json'))
         line = base['guard_checks'][0]['check']['tolerance_ref']
         cases = (('', 'is not a gate_a_departure.v1 line'), (line.replace('statistic=lograte', 'statistic=mean'), "statistic 'mean'"),
                  (line.replace('series=namespace', 'series=target'), "series 'target'"),
@@ -1125,7 +1125,7 @@ class GateADeparture(unittest.TestCase):
         self.assertEqual(T.validate(T.parse(json.dumps(base).encode())), [])
 
     def test_tolerance_ref_bound_to_the_contract(self):
-        c = self.case('v4-gate-pass')
+        c = self.case('q01-gate-pass')
         c.rewrite_contract(lambda k: [x.__setitem__('tolerance_ref', x['tolerance_ref'].replace('q=0.95', 'q=0.9'))
                                       for x in k['acceptance']['checks'] if x['id'] == 'g_p95_pre'])
         r = self.run_gate(c)
@@ -1171,7 +1171,7 @@ class GateADeparture(unittest.TestCase):
         self.assertGreater(got['kappa'], v4.GATE_KURTOSIS_MAX)
         self.assertTrue(got['infeasible'].startswith('D-STAT-6'))
         self.assertTrue(v4.gate_verify_problems(dict(g, **{k: got[k] for k in v4.GATE_VERIFY_KEYS}), got)[0].startswith('D-STAT-6'))
-        for case in ('v4-gate-pass', 'v4-gate-heavy'):
+        for case in ('q01-gate-pass', 'q01-gate-heavy'):
             wm = TE.load(os.path.join(TE.FX, case, 'measurement', 'world-measurement.json'))
             for c in TE.load(os.path.join(TE.FX, case, 'tolerances.json'))['guard_checks']:
                 got, _ = v4.gate_verify(v4.parse_gate_line(c['check']['tolerance_ref'])[0], wm)
@@ -1192,7 +1192,7 @@ class GateADeparture(unittest.TestCase):
         self.assertEqual(v4._svar([a] * 42 + [b] * 42), ((a - b) / 2) ** 2 * 84 / 83)
 
     def test_section_5_jittered_hand_values(self):
-        segs = TE.load(os.path.join(TE.FX, 'v4-gate-pass', 'measurement', 'world-measurement.json'))['segments']
+        segs = TE.load(os.path.join(TE.FX, 'q01-gate-pass', 'measurement', 'world-measurement.json'))['segments']
         g = {'statistic': 'lograte', 'step_s': 10.0, 'length_s': 180.0, 'q': 0.95, 'k': 18}
         got, why = v4.gate_verify(g, {'segments': segs})
         per = [[math.log((math.fsum(sg['namespace']['requests'][i:i + 18]) + 0.5) / 18) for i in range(0, len(sg['namespace']['requests']) - 17, 2)]
@@ -1240,9 +1240,9 @@ class AnchorConfirmation(unittest.TestCase):
                   'failure_lower_p', 'rate_lower_per_s', 'recovery_start_after_removal_s'}
 
     def test_fixtures(self):
-        """N5-a: v4-anchor IN_FLIGHT_ONLY confirmed PASS; v4-anchor-over ABOVE_IN_FLIGHT_BOUND confirmed FAIL; v4-anchor-readfailed
+        """N5-a: q01-anchor IN_FLIGHT_ONLY confirmed PASS; q01-anchor-over ABOVE_IN_FLIGHT_BOUND confirmed FAIL; q01-anchor-readfailed
         READ_FAILED unconfirmed PASS."""
-        a = self.anchor_row('v4-anchor')
+        a = self.anchor_row('q01-anchor')
         self.assertEqual(a['status'], 'PASS', a['detail'])
         self.assertEqual(set(a['values']), self.RECOMPUTED | {'tail_s'})
         v = a['values']
@@ -1250,24 +1250,24 @@ class AnchorConfirmation(unittest.TestCase):
                          (2400.0, 2400.0, 400.0, 3.0, 387.0, 20.0))
         self.assertEqual(v['rate_lower_per_s'], 19.333262858419765)
         self.assertEqual(v['failure_lower_p'], 0.9988739596237807)
-        b = self.anchor_row('v4-anchor-over')
+        b = self.anchor_row('q01-anchor-over')
         self.assertEqual(b['status'], 'FAIL')
         self.assertTrue(b['detail'].startswith('a confirmed recovery without an IN_FLIGHT_ONLY tail decision (ABOVE_IN_FLIGHT_BOUND)'), b['detail'])
         self.assertEqual(set(b['values']), self.RECOMPUTED)
         self.assertEqual((b['values']['tail_exercised'], b['values']['tail_affected'], b['values']['inflight_bound']), (2000.0, 390.0, 387.0))
-        c = self.anchor_row('v4-anchor-readfailed')
+        c = self.anchor_row('q01-anchor-readfailed')
         self.assertEqual(c['status'], 'PASS', c['detail'])
-        rf = TE.Case('v4-anchor-readfailed', tempfile.mkdtemp(dir=self.tmp)).independent()
+        rf = TE.Case('q01-anchor-readfailed', tempfile.mkdtemp(dir=self.tmp)).independent()
         row = next(x for x in rf['checks'] if x['id'] == 'Q01-RECOVERY')   # RECOVERY_NOT_OBSERVED with the unconfirmed confirmation
         self.assertEqual(row['status'], 'FAIL')
         self.assertIn("harness recovery 'RECOVERY_NOT_OBSERVED'", row['detail'])
         self.assertEqual(rf['outcome'], 'REJECT')
-        self.assertEqual(self.confirmation('v4-anchor-readfailed')['tail_decision']['verdict'], 'READ_FAILED')
+        self.assertEqual(self.confirmation('q01-anchor-readfailed')['tail_decision']['verdict'], 'READ_FAILED')
 
     def test_confirmation_without_its_fields_fails(self):
         for k in ('tail_affected', 'inflight_bound', 'pre_removal', 'attribution', 'tail_decision'):
             with self.subTest(field=k):
-                a = self.anchor_row('v4-anchor', **{k: None})
+                a = self.anchor_row('q01-anchor', **{k: None})
                 self.assertEqual((a['status'], a['detail']), ('FAIL', 'an AFTER_RESTORE_TAIL recovery_confirmation without tail_affected, '
                                                                       'inflight_bound, pre_removal, attribution and tail_decision'))
                 self.assertEqual(a['values'], {'recovery_start_after_removal_s': 20.0})
@@ -1278,22 +1278,22 @@ class AnchorConfirmation(unittest.TestCase):
         return (datetime.datetime.strptime(t, '%Y-%m-%dT%H:%M:%SZ') + datetime.timedelta(seconds=d)).strftime('%Y-%m-%dT%H:%M:%SZ')
 
     def test_read_windows(self):
-        rc = self.confirmation('v4-anchor')
+        rc = self.confirmation('q01-anchor')
         for read, text in (('pre_removal', 'pre_removal is not the fault-active period [applied, clearance)'),
                            ('attribution', 'the attribution read is not the tail [clearance, recovery start)')):
             for key, d in (('window_start', 1), ('window_end', -1)):
                 with self.subTest(read=read, key=key):
-                    a = self.anchor_row('v4-anchor', **{read: dict(rc[read], **{key: self.shift(rc[read][key], d)})})
+                    a = self.anchor_row('q01-anchor', **{read: dict(rc[read], **{key: self.shift(rc[read][key], d)})})
                     self.assertEqual((a['status'], a['detail']), ('FAIL', text))
 
     def test_max_inflight_must_be_frozen(self):
-        c = TE.Case('v4-anchor', tempfile.mkdtemp(dir=self.tmp))
+        c = TE.Case('q01-anchor', tempfile.mkdtemp(dir=self.tmp))
         c.rewrite_tolerances(lambda t: (t['recovery_anchor'].pop('max_inflight_s'), t['recovery_anchor'].__setitem__('max_inflight_provenance', '')))
         a = next(x for x in c.independent()['checks'] if x['id'] == 'Q01-RECOVERY-ANCHOR')
         self.assertEqual((a['status'], a['detail']), ('FAIL', 'max_inflight_s is not frozen: the in-flight bound cannot be recomputed'))
 
     def test_recorded_decision_must_match_its_recomputation(self):
-        rc = self.confirmation('v4-anchor')
+        rc = self.confirmation('q01-anchor')
         td, at, pr = rc['tail_decision'], rc['attribution'], rc['pre_removal']
         for patch, text in (({'tail_decision': dict(td, alpha=0.1)}, "are not the rule's 0.05 / 20"),
                             ({'tail_decision': dict(td, min_pre_count=10)}, "are not the rule's 0.05 / 20"),
@@ -1312,15 +1312,15 @@ class AnchorConfirmation(unittest.TestCase):
                             ({'pre_removal': dict(pr, observations=dict(pr['observations'], timeout_ops=1)),
                               'tail_decision': dict(td, pre_failures=2401)}, 'does not match its recomputation')):   # f_pre > n_pre
             with self.subTest(patch=sorted(patch)):
-                a = self.anchor_row('v4-anchor', **patch)
+                a = self.anchor_row('q01-anchor', **patch)
                 self.assertEqual(a['status'], 'FAIL')
                 self.assertIn(text, a['detail'])
                 self.assertEqual(set(a['values']), self.RECOMPUTED)
-        a = self.anchor_row('v4-anchor', tail_decision=dict(td, rate_lower_per_s=td['rate_lower_per_s'] * (1 + 1e-10)))
+        a = self.anchor_row('q01-anchor', tail_decision=dict(td, rate_lower_per_s=td['rate_lower_per_s'] * (1 + 1e-10)))
         self.assertEqual(a['status'], 'PASS')   # within 1e-9 x max(1, |a|, |b|)
 
     def test_unconfirmed_above_bound_is_not_a_fail(self):
-        self.assertEqual(self.anchor_row('v4-anchor-over', confirmed=False)['status'], 'PASS')
+        self.assertEqual(self.anchor_row('q01-anchor-over', confirmed=False)['status'], 'PASS')
 
     def test_signals_are_not_affected_counts(self):
         self.assertEqual(v4.read_counts({'exercised_ops': 10, 'affected_ops': 2, 'timeout_ops': 1, 'mutation_present': 1, 'target_reachable': 1,
@@ -1370,14 +1370,14 @@ class AnchorConfirmation(unittest.TestCase):
         self.assertEqual(v4.go_seconds(1500000000), 1.5)
 
     def test_end_to_end_dispositions(self):
-        for case, want in (('v4-anchor', E.TRAINABLE), ('v4-anchor-over', E.REJECT), ('v4-anchor-readfailed', E.REJECT)):
+        for case, want in (('q01-anchor', E.TRAINABLE), ('q01-anchor-over', E.REJECT), ('q01-anchor-readfailed', E.REJECT)):
             with self.subTest(case=case):
                 c = TE.Case(case, tempfile.mkdtemp())
                 c.synthetic_driver()
                 self.assertEqual(c.run()['disposition'], want)
 
     def test_record_rules(self):
-        t = TV_record('v4-anchor')
+        t = TV_record('q01-anchor')
         self.assertEqual(T.validate(t), [])
         for patch, text in (({'max_inflight_provenance': ''}, 'go together'), ({'max_inflight_s': 15.0}, '>= tail_s'),
                             ({'max_inflight_s': 301.0}, '(0, 300]'), ({'max_inflight_provenance': 'GUESSED'}, 'MEASURED')):
@@ -1387,7 +1387,7 @@ class AnchorConfirmation(unittest.TestCase):
                 self.assertTrue(any(text in p for p in T.validate(bad)), T.validate(bad))
 
     def test_d4_probe_max_inflight_is_parsed(self):
-        raw = TE.load(os.path.join(TE.FX, 'v4-latency', 'tolerances.json'))
+        raw = TE.load(os.path.join(TE.FX, 'q01-latency', 'tolerances.json'))
         raw.pop('content_sha256', None)
         raw['recovery_anchor'] = {'mode': 'AFTER_RESTORE_TAIL', 'tail_s': 2, 'max_inflight_s': 2.75, 'max_inflight_provenance': 'DECLARED'}
         t = T.parse(json.dumps(common.stamp(raw), sort_keys=True).encode())   # no unknown-field refusal any more
@@ -1437,7 +1437,7 @@ class FrozenGolden(unittest.TestCase):
 class RecoveryAnchor(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.c = TE.Case('v4-latency', self.tmp)
+        self.c = TE.Case('q01-latency', self.tmp)
         self.manifest = os.path.join(self.c.stage, 'run', 'dataset', TE.load(os.path.join(self.c.dir, 'subject.json'))['episode_id'] + '.json')
 
     def tearDown(self):

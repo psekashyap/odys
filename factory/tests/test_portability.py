@@ -182,7 +182,7 @@ class EvidenceReaderTests(unittest.TestCase):
         self.assertEqual(len(ev['sources']), 2)
 
     def test_reader_on_the_repository_evaluator_fixture(self):
-        st = os.path.join(REPO, 'factory/evaluator/tests/fixtures/synthetic/v4-guard/stage')
+        st = os.path.join(REPO, 'factory/evaluator/tests/fixtures/synthetic/q01-guard/stage')
         ev = ae.executor_evidence(st)
         self.assertEqual((ev['available'], ev['injection'], ev['effect'], ev['recovery']), (True, 'INJECTED', 'OBSERVED', 'RECOVERED'))
 

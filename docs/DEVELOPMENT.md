@@ -49,8 +49,7 @@ in (`d9_`, `day5_`, `zz_`, `v2_`, `rev3`, `c13_`, `def033_`, `seq2_`).
 
 A version stays in a name only where it is data that something else reads:
 
-- schema and record ids (`arena.d9.q01.v4`, `day8-eng.c3.stage-evidence-dq.v4`) and the fixtures a test selects by
-  them (`evaluator/tests/fixtures/synthetic/v4-*`);
+- schema and record ids (`arena.d9.q01.v4`, `day8-eng.c3.stage-evidence-dq.v4`);
 - sealed or hash-pinned evidence and the model-root keys of a trained model;
 - the fast-check ids in `tools/check/manifest.json`, which reports and CI refer to.
 
