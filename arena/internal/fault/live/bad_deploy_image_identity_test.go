@@ -18,9 +18,9 @@ import (
 // DEF-010 cycle 2: the running-digest check against how images are REALLY
 // pinned in kind-arena-day6, using byte copies of sealed evidence:
 //
-//   testdata/def010/sealed/L0C-INDEPENDENT-VERIFICATION.txt
+//   testdata/bad-deploy/sealed/independent-verification.txt
 //     = ~/arena-day8-state/day8-live-diagnostics-v2/L0-completion/INDEPENDENT-VERIFICATION.txt
-//   testdata/def010/sealed/L0C-CHECK-ONLY-REAL-NODES.json
+//   testdata/bad-deploy/sealed/check-only-real-nodes.json
 //     = ~/arena-day8-state/day8-live02-l0-completion-v1/evidence/CHECK-ONLY-REAL-NODES.json
 //
 // The runtime image is built locally and pinned as <repo>@sha256:<docker
@@ -66,7 +66,7 @@ func criImageRef(img criImage) string {
 
 func sealedBytes(t *testing.T, name, want string) []byte {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/def010/sealed/" + name)
+	raw, err := os.ReadFile("testdata/bad-deploy/sealed/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func sealedPostTag(t *testing.T) map[string]criImage {
 	t.Helper()
 	out := map[string]criImage{}
 	node := ""
-	for _, line := range strings.Split(string(sealedBytes(t, "L0C-INDEPENDENT-VERIFICATION.txt", sealedL0CVerificationSHA)), "\n") {
+	for _, line := range strings.Split(string(sealedBytes(t, "independent-verification.txt", sealedL0CVerificationSHA)), "\n") {
 		if strings.HasPrefix(line, "== ") {
 			node = strings.TrimPrefix(line, "== ")
 
@@ -120,7 +120,7 @@ func sealedPreTag(t *testing.T) map[string]criImage {
 			RepoDigests    []string `json:"repo_digests"`
 		} `json:"before"`
 	}
-	if err := json.Unmarshal(sealedBytes(t, "L0C-CHECK-ONLY-REAL-NODES.json", sealedL0CCheckOnlySHA), &doc); err != nil {
+	if err := json.Unmarshal(sealedBytes(t, "check-only-real-nodes.json", sealedL0CCheckOnlySHA), &doc); err != nil {
 		t.Fatal(err)
 	}
 	out := map[string]criImage{}

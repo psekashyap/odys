@@ -244,7 +244,7 @@ func TestFactoryV4WorldSchemaV1IsBackwardCompatible(t *testing.T) {
 		t.Fatal("a v1 reader reads a v4 world differently in a field it knows")
 	}
 
-	for _, name := range []string{"world-950180-v2.json", "world-270831-v3.json"} {
+	for _, name := range []string{"world-950180.json", "world-270831.json"} {
 		if loadD6RootCauseWorld(t, name).LoadProfile != nil {
 			t.Fatalf("%s decoded with a load profile", name)
 		}
@@ -256,11 +256,11 @@ func TestFactoryV4WorldSchemaV1IsBackwardCompatible(t *testing.T) {
 // the live episode sealed it).
 func TestFactoryV4HistoricalFixturesAreByteIdentical(t *testing.T) {
 	for name, want := range map[string]string{
-		"world-950180-v2.json": "9502f624e9ade62fc0aa8c2746a7e7301c179f26f8bc4341170e0d550e9642f0",
-		"world-335556-v2.json": "e89a67390a88e18169b79e7b62b4cb3317b45f58e373caa1d60a972cb32bd652",
-		"world-270831-v3.json": "85edf5b4eb54a5326d9fe8da382bec0d6e33918d929e5fe2234ef013d8204f51",
+		"world-950180.json": "9502f624e9ade62fc0aa8c2746a7e7301c179f26f8bc4341170e0d550e9642f0",
+		"world-335556.json": "e89a67390a88e18169b79e7b62b4cb3317b45f58e373caa1d60a972cb32bd652",
+		"world-270831.json": "85edf5b4eb54a5326d9fe8da382bec0d6e33918d929e5fe2234ef013d8204f51",
 	} {
-		raw, err := os.ReadFile(filepath.Join("testdata", "d6_rootcause", name))
+		raw, err := os.ReadFile(filepath.Join("testdata", "recorded-worlds", name))
 		if err != nil {
 			t.Fatal(err)
 		}

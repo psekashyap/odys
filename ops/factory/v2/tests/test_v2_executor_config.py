@@ -2,7 +2,7 @@
 
   nice -n 19 python3 -I -B ops/factory/v2/tests/test_v2_executor_config.py
 
-The Go side strict-decodes the fixtures this module writes (arena/cmd/arena-gate zz_v2_b2_fixture_test.go); this test regenerates
+The Go side strict-decodes the fixtures this module writes (arena/cmd/arena-gate executor_config_fixtures_test.go); this test regenerates
 them and requires byte equality with the committed copies (REGEN=1 rewrites them), so Python and Go read the same bytes. Every
 record is also checked with the frozen iface validators (I5 executor-config.v1).
 """
@@ -27,7 +27,7 @@ from v2.iface import world as iworld  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
 ARENA = os.path.join(REPO, 'arena')
-FIXTURES = os.path.join(ARENA, 'cmd', 'arena-gate', 'testdata', 'v2-executor-config')
+FIXTURES = os.path.join(ARENA, 'cmd', 'arena-gate', 'testdata', 'executor-config')
 
 # The fixture world is arena-gate's v2World (day5 small_sparse seed 47001, HEALTHY_LOW): its first targetable service and its
 # PostgreSQL datastore (probed from the generated world; the Go fixture test re-checks both against Generate).
@@ -282,7 +282,7 @@ class LatencyBuckets(unittest.TestCase):
         self.assertEqual(iexec.validate(rec), [])
 
     def test_go_fixture(self):
-        """LATENCY-BUCKETS.json is this rule's output; worldgen validates it against its own rule (zz_v2_b2_fixture_test.go)."""
+        """LATENCY-BUCKETS.json is this rule's output; worldgen validates it against its own rule (executor_config_fixtures_test.go)."""
         doc = xc._latency_buckets({'min_s': 0.005, 'max_s': 2.0, 'relative_width': 0.15})
         p = os.path.join(FIXTURES, 'LATENCY-BUCKETS.json')
         if os.environ.get('REGEN') == '1':
@@ -448,7 +448,7 @@ class ReviewFixes(unittest.TestCase):
 
     def test_go_pins_minor5(self):
         g = lambda rel: open(os.path.join(ARENA, rel)).read()  # noqa: E731
-        d, e, gate = g('internal/drainprobe/drainprobe.go'), g('internal/episodeharness/experiment_options.go'), g('cmd/arena-gate/experiment_v2.go')
+        d, e, gate = g('internal/drainprobe/drainprobe.go'), g('internal/episodeharness/experiment_options.go'), g('cmd/arena-gate/experiment_options.go')
         for name, v in (('MaxQueueDepthFloor', xc.DRAIN_BOUNDS['queue_depth_floor'][1]), ('MaxRateSlackRPS', xc.DRAIN_BOUNDS['rate_slack_rps'][1])):
             self.assertRegex(d, r'%s\s*=\s*%s\b' % (name, v), name)
         self.assertRegex(d, r'MaxPolicyFactor\s*=\s*%s\b' % re.escape(repr(xc.DRAIN_BOUNDS['rate_factor'][1])))
@@ -668,7 +668,7 @@ class GoMirror(unittest.TestCase):
         for name, v in (('MinHistogramBuckets', xc.LATENCY_BOUNDS[0]), ('MaxHistogramBuckets', xc.LATENCY_BOUNDS[1]),
                         ('MinHistogramBoundS', xc.LATENCY_MIN_S), ('MaxHistogramBoundS', xc.LATENCY_MAX_S)):
             self.assertRegex(c, r'%s\s*=\s*%s\b' % (name, re.escape(repr(v))), name)
-        g = self.go('cmd/arena-gate/experiment_v2.go')
+        g = self.go('cmd/arena-gate/experiment_options.go')
         self.assertIn('"%s"' % xc.ENV_OPTIONS, g)
         self.assertIn('"%s"' % xc.ENV_OPTIONS_SHA, g)
 

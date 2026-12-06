@@ -125,7 +125,7 @@ def _bad_deploy_allow(allow, image_reference, image_digest):
             and m.group(2) == allow['image_digest'] != image_digest and re.match(r'^svc-[0-9]{3}$', str(allow['deployment']))):
         raise FactoryEpisodeRefused('F-BAD-DEPLOY needs the guard bad_deploy_allow image identity {deployment, container: '
                                     'arena-node, image_reference: <runtime repo>@<bad digest>, image_digest} of the built and '
-                                    'verified bad image (Dockerfile.bad-deploy-v1, IMAGE-VERIFY / NODES-VERIFY)')
+                                    'verified bad image (Dockerfile.bad-deploy, IMAGE-VERIFY / NODES-VERIFY)')
     return dict(allow)
 
 

@@ -2,7 +2,7 @@
 // the arena-node runtime.
 //
 // The bad deployment F6 rolls out is the SAME arena-node binary as the good
-// candidate, packaged in a derived image (Dockerfile.bad-deploy-v1) whose only
+// candidate, packaged in a derived image (Dockerfile.bad-deploy) whose only
 // difference is one baked-in environment variable, EnvVariant. The variant is
 // therefore selected by image identity alone: the actuator swaps the pinned
 // good image digest for the pinned bad image digest and nothing else, and no

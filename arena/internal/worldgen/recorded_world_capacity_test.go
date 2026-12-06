@@ -10,9 +10,9 @@ import (
 
 // D6-RC-01/02/03 regression fixtures (D6_ROOTCAUSE_01).
 //
-// world-950180-v2.json is the sealed world.json of the Gate-B episode that
+// world-950180.json is the sealed world.json of the Gate-B episode that
 // diverged live on queue-004 (Kafka lag 7863 -> 14817 -> 22197) while the v2
-// capacity model admitted EffectiveRPS=7. world-335556-v2.json is the world
+// capacity model admitted EffectiveRPS=7. world-335556.json is the world
 // whose 27 live per-queue arrival rates were measured in the healthy
 // diagnostic run 04. Both were produced by generator dfea459 (v2 semantics)
 // and are kept byte-for-byte; they are evidence, not generator output of
@@ -20,7 +20,7 @@ import (
 func loadD6RootCauseWorld(t *testing.T, name string) WorldSpec {
 	t.Helper()
 
-	raw, err := os.ReadFile(filepath.Join("testdata", "d6_rootcause", name))
+	raw, err := os.ReadFile(filepath.Join("testdata", "recorded-worlds", name))
 	if err != nil {
 		t.Fatalf("read fixture %s: %v", name, err)
 	}
@@ -49,7 +49,7 @@ func d6EpisodeWorld(world WorldSpec, plannedRPS int) WorldSpec {
 // admit 7 RPS for this world.
 func TestD6RC01World950180MustNotAdmitSevenRPS(t *testing.T) {
 	world := d6EpisodeWorld(
-		loadD6RootCauseWorld(t, "world-950180-v2.json"),
+		loadD6RootCauseWorld(t, "world-950180.json"),
 		10,
 	)
 
@@ -113,7 +113,7 @@ func TestD6RCHistoricalV2RequestIsRefused(t *testing.T) {
 // T8 (historical identifiability). A historical v2 world remains decodable
 // and keeps its own label: it is never reinterpreted as v3 or v4.
 func TestD6RCHistoricalV2WorldKeepsItsLabel(t *testing.T) {
-	for _, name := range []string{"world-950180-v2.json", "world-335556-v2.json"} {
+	for _, name := range []string{"world-950180.json", "world-335556.json"} {
 		world := loadD6RootCauseWorld(t, name)
 		if world.GenerationConfigVersion != "v2" {
 			t.Fatalf("%s labelled %q want v2", name, world.GenerationConfigVersion)

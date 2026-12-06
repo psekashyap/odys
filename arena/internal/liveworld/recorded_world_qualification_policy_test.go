@@ -13,7 +13,7 @@ import (
 
 func loadD6PolicyWorld(t *testing.T, name string) worldgen.WorldSpec {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "worldgen", "testdata", "d6_rootcause", name))
+	raw, err := os.ReadFile(filepath.Join("..", "worldgen", "testdata", "recorded-worlds", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func loadD6PolicyWorld(t *testing.T, name string) worldgen.WorldSpec {
 // the v2 model; with arrival multiplicity it is below the executable
 // minimum and the episode must be refused before deployment.
 func TestD6RCQualificationPolicyRefuses950180(t *testing.T) {
-	world := episodeTrafficWorld(loadD6PolicyWorld(t, "world-950180-v2.json"), 10)
+	world := episodeTrafficWorld(loadD6PolicyWorld(t, "world-950180.json"), 10)
 
 	decision, err := deriveQualificationTrafficDecision(world)
 	if err != nil {
@@ -43,7 +43,7 @@ func TestD6RCQualificationPolicyRefuses950180(t *testing.T) {
 		t.Fatalf("decision does not record the limiting cause: %+v", decision)
 	}
 
-	_, _, err = applyTrafficPolicyToManifest(loadD6PolicyWorld(t, "world-950180-v2.json"), nil, 10)
+	_, _, err = applyTrafficPolicyToManifest(loadD6PolicyWorld(t, "world-950180.json"), nil, 10)
 	if err == nil || !strings.Contains(err.Error(), "below minimum executable qualification traffic 1 rps") {
 		t.Fatalf("episode deploy of 950180 was not refused: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestD6RCQualificationPolicyRefuses950180(t *testing.T) {
 // = 0.54 (the post-activation divergence false positive fired on
 // queue-026). The corrected model must not admit it either.
 func TestD6RCQualificationPolicyRefusesLiveOverTarget335556(t *testing.T) {
-	world := episodeTrafficWorld(loadD6PolicyWorld(t, "world-335556-v2.json"), 10)
+	world := episodeTrafficWorld(loadD6PolicyWorld(t, "world-335556.json"), 10)
 
 	decision, err := deriveQualificationTrafficDecision(world)
 	if err != nil {

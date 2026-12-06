@@ -590,7 +590,7 @@ func TestV2GenerationBoundsAreAbsolute(t *testing.T) {
 func TestHistoricalV1FreezeStillVerifiesUnchanged(t *testing.T) {
 	// The real G000000 freeze (copied read-only from campaign-sample1)
 	// re-derives byte for byte under this build's unchanged v1 selector.
-	raw, err := os.ReadFile(filepath.Join("testdata", "G000000-FREEZE-historical-v1.json"))
+	raw, err := os.ReadFile(filepath.Join("testdata", "historical-freeze.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,7 +16,7 @@ import (
 // record through the production ParseTolerances path and must be
 // byte-identical to the sealed Q01-VERDICT.json. The case list, each case's
 // sealed verdict path and sha256, the three approved records' sha256 and the
-// per-contract counts are pinned in-tree (testdata/v1-sealed-q01-replay.golden.json),
+// per-contract counts are pinned in-tree (testdata/sealed-replay.golden.json),
 // so a mounted root that lacks a case, or whose sealed bytes differ, fails,
 // and a partial root cannot pass as the gate.
 //
@@ -35,7 +35,7 @@ import (
 // Without the roots and without the release flag the gate is skipped; the
 // golden's own well-formedness is checked either way.
 
-const v1ReplayGoldenPath = "testdata/v1-sealed-q01-replay.golden.json"
+const v1ReplayGoldenPath = "testdata/sealed-replay.golden.json"
 
 type v1ReplayGolden struct {
 	Schema  string `json:"schema"`

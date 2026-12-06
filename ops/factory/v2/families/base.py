@@ -841,7 +841,7 @@ class FamilyAdapter:
         q = copy.deepcopy(tq)
         q.update(arena_ctl=bins['arena-ctl']['path'], arena_ctl_sha256=bins['arena-ctl']['sha256'], arena_gate=bins['arena-gate']['path'],
                  arena_gate_sha256=bins['arena-gate']['sha256'], d8lv3_tool=bins['admit-tool']['path'], d8lv3_tool_sha256=bins['admit-tool']['sha256'],
-                 gatea_tool=bins['gatea-tool']['path'], gatea_tool_sha256=bins['gatea-tool']['sha256'], candidate_revision=generator_sha,
+                 gatea_tool=bins['qualification-tool']['path'], gatea_tool_sha256=bins['qualification-tool']['sha256'], candidate_revision=generator_sha,
                  deploy_args=tgt['gate_a_deploy_args'], evidence_root=gdir, expected_world_bundle_sha256=tgt['world_bundle_sha256'],
                  image_digest=good_digest, image_repository=repo, namespace=gate_ns, operator_go=os.path.join(gdir, 'config', 'OPERATOR-GO.json'),
                  out_dir=os.path.join(gdir, 'qual'), receipt_dir=os.path.join(gdir, 'receipts'), seed=seed, target_deployment=svc,
@@ -859,7 +859,7 @@ class FamilyAdapter:
         # ---- Gate-A RUNNER.json (the template's thresholds unchanged; the guard floor is the world's derived count)
         gr = copy.deepcopy(tgr)
         gpins = {qual_path: core.sha_bytes(qual_bytes)}
-        for x in ('arena-ctl', 'arena-gate', 'gatea-tool', 'admit-tool'):
+        for x in ('arena-ctl', 'arena-gate', 'qualification-tool', 'admit-tool'):
             gpins[bins[x]['path']] = bins[x]['sha256']
         for n in ('guard', self.driver_key, 'runner'):
             gpins[toolchain[n]['path']] = toolchain[n]['sha256']

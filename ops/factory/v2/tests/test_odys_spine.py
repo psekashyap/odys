@@ -311,7 +311,7 @@ class ProviderImages(Tmp):
 
 
 class F06Images(Tmp):
-    """F06 and IC-1 need the bad-deploy image on every node: built from arena/Dockerfile.bad-deploy-v1 offline, loaded with
+    """F06 and IC-1 need the bad-deploy image on every node: built from arena/Dockerfile.bad-deploy offline, loaded with
     kind and verified, before the episode; no record or approval is asked of anyone."""
 
     def setUp(self):

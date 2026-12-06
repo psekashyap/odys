@@ -42,7 +42,7 @@ func d6TRGenerate(t *testing.T, seed int64, regime string, generatorSHA string) 
 func TestD6TR01SpanModelMatchesLiveWorld270831(t *testing.T) {
 	t.Parallel()
 
-	world := loadD6RootCauseWorld(t, "world-270831-v3.json")
+	world := loadD6RootCauseWorld(t, "world-270831.json")
 	if world.Seed != 270831 || world.GenerationConfigVersion != "v3" ||
 		world.GeneratorSHA != "226fa57efdfe066e441ec7572521e5e7c841430e" {
 		t.Fatalf("fixture identity %d/%s/%s is not the live v3 world", world.Seed, world.GenerationConfigVersion, world.GeneratorSHA)

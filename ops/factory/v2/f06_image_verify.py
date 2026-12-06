@@ -9,11 +9,11 @@ public repository): the same two record schemas, checked by the same consumers.
 
 The producer of the two records that planner.f06_problems, the qualification driver (qual_driver_v6_def010.py) and the
 F06 admission read: <store>/f06/IMAGE-VERIFY.json and <store>/f06/NODES-VERIFY.json. It builds nothing, loads nothing
-and writes nothing to a cluster or to Docker; world_images.prepare_f06 builds the image from arena/Dockerfile.bad-deploy-v1
+and writes nothing to a cluster or to Docker; world_images.prepare_f06 builds the image from arena/Dockerfile.bad-deploy
 and loads it onto the nodes first, then calls it. A record is written only when every check passes, exactly once (common.write_once:
 an existing record is never replaced), so a record of this tool is evidence of what it observed, never a declaration.
 
-images: the identity predicate of arena/Dockerfile.bad-deploy-v1, from `docker image inspect` and `docker image
+images: the identity predicate of arena/Dockerfile.bad-deploy, from `docker image inspect` and `docker image
 history` of the two local images:
   - the good image is the pinned one (its image ID is the digest of --good-image) and carries the revision label of
     the build of this checkout (build_manifest source.revision);
@@ -233,7 +233,7 @@ def main(argv=None):
     i = sub.add_parser('images', allow_abbrev=False, help='verify the bad-v1 derivation and record IMAGE-VERIFY')
     i.add_argument('--store', required=True)
     i.add_argument('--good-image', required=True, help='the pinned runtime image, <repo>@sha256:<image ID>')
-    i.add_argument('--bad-tag', required=True, help='the local tag of the image built from arena/Dockerfile.bad-deploy-v1')
+    i.add_argument('--bad-tag', required=True, help='the local tag of the image built from arena/Dockerfile.bad-deploy')
     n = sub.add_parser('nodes', allow_abbrev=False, help='verify both images on every node and record NODES-VERIFY')
     n.add_argument('--store', required=True)
     n.add_argument('--context', required=True, help='the explicit kube context of the lab (never the current context)')

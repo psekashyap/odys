@@ -2,7 +2,7 @@ package slotadmission_test
 
 // Historical replay of the 13 Day 8 Gate-A stages (build b630a719, revision
 // 4cb1e758, cluster 5e5e0006) that c3_gate_qualified.py reported QUALIFIED
-// [REP: day8-final-closure-v1/RECEIPTS-9OF9.json]. testdata/day8 holds
+// [REP: day8-final-closure-v1/RECEIPTS-9OF9.json]. testdata/recorded-stages holds
 // read-only copies of each stage's seal and the five documents the
 // predicate reads; PROVENANCE.json records source path and sha256.
 //
@@ -34,7 +34,7 @@ type provenance struct {
 
 func loadDay8(t *testing.T) provenance {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "day8", "PROVENANCE.json"))
+	raw, err := os.ReadFile(filepath.Join("testdata", "recorded-stages", "PROVENANCE.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestDay8HistoricalReplay(t *testing.T) {
 		t.Run(st.Stage, func(t *testing.T) {
 			docs := map[string][]byte{}
 			for rel, want := range st.Files {
-				b, err := os.ReadFile(filepath.Join("testdata", "day8", st.Stage, filepath.FromSlash(rel)))
+				b, err := os.ReadFile(filepath.Join("testdata", "recorded-stages", st.Stage, filepath.FromSlash(rel)))
 				if err != nil {
 					t.Fatal(err)
 				}

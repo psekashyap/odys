@@ -111,7 +111,7 @@ func phaseReportOf(p *dataset.Phases) episodeharness.PhaseReport {
 // runner record behind each one converts back to byte-identical manifest
 // bytes (no DEF-033 field appears for a fault that was not anchored).
 func TestDEF033PhaseManifestIsByteIdenticalForSealedManifests(t *testing.T) {
-	dir := filepath.Join("..", "..", "internal", "dataset", "testdata", "def033", "sealed")
+	dir := filepath.Join("..", "..", "internal", "dataset", "testdata", "podcrash-replay", "sealed")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)

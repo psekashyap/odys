@@ -226,7 +226,7 @@ func TestD6RCAmplificationRefusesCycles(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestD6RC01Golden950180Multiplicity(t *testing.T) {
-	world := d6EpisodeWorld(loadD6RootCauseWorld(t, "world-950180-v2.json"), 10)
+	world := d6EpisodeWorld(loadD6RootCauseWorld(t, "world-950180.json"), 10)
 
 	amp, err := EvaluateWorldRequestAmplification(world)
 	if err != nil {
@@ -289,7 +289,7 @@ const (
 )
 
 func TestD6RC01Golden335556MatchesLiveArrivals(t *testing.T) {
-	world := d6EpisodeWorld(loadD6RootCauseWorld(t, "world-335556-v2.json"), 10)
+	world := d6EpisodeWorld(loadD6RootCauseWorld(t, "world-335556.json"), 10)
 
 	amp, err := EvaluateWorldRequestAmplification(world)
 	if err != nil {
@@ -315,7 +315,7 @@ func TestD6RC01Golden335556MatchesLiveArrivals(t *testing.T) {
 // T3 (service time): with the documented legacy-Redis runtime overhead the
 // per-record budget is a conservative upper bound of every measured median.
 func TestD6RC03Golden335556BudgetsBoundLiveServiceTime(t *testing.T) {
-	world := d6EpisodeWorld(loadD6RootCauseWorld(t, "world-335556-v2.json"), 10)
+	world := d6EpisodeWorld(loadD6RootCauseWorld(t, "world-335556.json"), 10)
 
 	amp, err := EvaluateWorldRequestAmplification(world)
 	if err != nil {
@@ -333,7 +333,7 @@ func TestD6RC03Golden335556BudgetsBoundLiveServiceTime(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestD6RC03OverheadIsMonotonic(t *testing.T) {
-	for _, name := range []string{"world-950180-v2.json", "world-335556-v2.json"} {
+	for _, name := range []string{"world-950180.json", "world-335556.json"} {
 		world := d6EpisodeWorld(loadD6RootCauseWorld(t, name), 10)
 		provider := asyncProviderOf(world)
 		base := RuntimeOverheadForProvider(provider)

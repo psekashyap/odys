@@ -5,7 +5,7 @@ Redis), read from arena/internal/liveworld/deploy_cli.go so that there is one so
 that the local Docker does not hold and loads it on the cluster's nodes (`kind load docker-image`), so an episode never
 waits on a registry and a world never starts with an image missing.
 
-prepare_f06(): the F06 (DEF-010 bad deploy) prerequisite. It builds the bad-v1 image from arena/Dockerfile.bad-deploy-v1
+prepare_f06(): the F06 (DEF-010 bad deploy) prerequisite. It builds the bad-v1 image from arena/Dockerfile.bad-deploy
 on top of the build's runtime image (no network, a context holding only that file), loads it on every node, and records
 IMAGE-VERIFY and NODES-VERIFY with f06_image_verify (the same checks planner.f06_problems re-runs at admission). Records
 that no longer verify for this build and cluster are moved aside (never deleted) before new ones are written.
@@ -25,7 +25,7 @@ DEPLOY_CLI = os.path.join(lab_env.REPO, 'arena', 'internal', 'liveworld', 'deplo
 PROVIDER_CONSTS = {'postgresql': 'currentPostgresImage', 'rabbitmq': 'currentRabbitMQImage', 'kafka': 'currentKafkaImage',
                    'redis': 'currentRedisImage', 'minio': 'MinIOImageV2'}
 F06_SCENARIOS = ('F06', 'IC-1')
-BAD_DOCKERFILE = os.path.join(lab_env.REPO, 'arena', 'Dockerfile.bad-deploy-v1')
+BAD_DOCKERFILE = os.path.join(lab_env.REPO, 'arena', 'Dockerfile.bad-deploy')
 PINNED = re.compile(r'^[^@\s]+@sha256:[0-9a-f]{64}$')
 
 

@@ -82,7 +82,7 @@ type BadVariantBinding struct {
 	Image string `json:"image"`
 	// Variant is the deployvariant name baked into it.
 	Variant string `json:"variant"`
-	// RecipeSHA256 is the sha256 of Dockerfile.bad-deploy-v1 as built.
+	// RecipeSHA256 is the sha256 of Dockerfile.bad-deploy as built.
 	RecipeSHA256 string `json:"recipe_sha256"`
 	// SourceRevision is the source revision of both good and bad images.
 	SourceRevision string `json:"source_revision"`

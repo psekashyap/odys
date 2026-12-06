@@ -56,9 +56,9 @@ func TestFactoryV4GenerationConfigVersionBoundary(t *testing.T) {
 // they are never reinterpreted as v4.
 func TestFactoryV4HistoricalWorldsAreNotReinterpreted(t *testing.T) {
 	for name, want := range map[string]string{
-		"world-950180-v2.json": "v2",
-		"world-335556-v2.json": "v2",
-		"world-270831-v3.json": "v3",
+		"world-950180.json": "v2",
+		"world-335556.json": "v2",
+		"world-270831.json": "v3",
 	} {
 		world := loadD6RootCauseWorld(t, name)
 		if world.GenerationConfigVersion != want {

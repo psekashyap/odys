@@ -350,7 +350,7 @@ func TestSegmentRateServiceErrorFaultCreatedStatusSeries(t *testing.T) {
 
 // 13. DB_LOCK: the archived C000002 (canary V2) series qualify offline.
 func TestSegmentRateDBLockC000002EvidenceQualifiesOffline(t *testing.T) {
-	raw, err := os.ReadFile("testdata/d7a_c000002_v2_series.json")
+	raw, err := os.ReadFile("testdata/segment-rate-series.json")
 	if err != nil {
 		t.Fatal(err)
 	}

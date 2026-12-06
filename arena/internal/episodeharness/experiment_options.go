@@ -60,7 +60,7 @@ const (
 // declared upper bound -- deploy + warm + baseline timeout + observation
 // span + teardown + finalization -- fits it. Each overhead is a declared
 // upper bound of the executor's own budget, pinned by a test against its
-// source (cmd/arena-gate zz_v2_b1_test.go): refused, never clamped.
+// source (cmd/arena-gate experiment_context_test.go): refused, never clamped.
 const (
 	// MaxExperimentWallClock is the class-S episode step bound.
 	MaxExperimentWallClock = 3599 * time.Second

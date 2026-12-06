@@ -11,7 +11,7 @@ import (
 
 // DEF-010 cycle 2: the qualify config qual_driver_v6_def010.py EMITS for the
 // synthetic G8 F-BAD-DEPLOY stage (day8eng/def010/tests/test_def010_v6.py
-// scenario b writes and compares testdata/def010/g8-v6-live-qualify-targets.json;
+// scenario b writes and compares testdata/bad-deploy/qualify-targets.json;
 // only the attempt id and the probe port are normalized) is accepted by the
 // real LoadConfig as a Gate-A config, and its binding -- unchanged -- drives the
 // REAL strict provider path to a passing qualification. Only the namespace
@@ -19,7 +19,7 @@ import (
 // identity the binding carries (digests, UIDs, min_replicas, variant, recipe,
 // revision) is used exactly as emitted.
 func TestDEF010C2DriverEmittedBindingDrivesTheRealProvider(t *testing.T) {
-	f, err := os.Open("testdata/def010/g8-v6-live-qualify-targets.json")
+	f, err := os.Open("testdata/bad-deploy/qualify-targets.json")
 	if err != nil {
 		t.Fatal(err)
 	}

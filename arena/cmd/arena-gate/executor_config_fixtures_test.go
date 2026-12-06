@@ -21,7 +21,7 @@ import (
 // arena-gate strictly decodes and applies, and the world overrides are what
 // worldgen strictly decodes, validates and renders (F04 lock_timeout_ms).
 
-const b2Fixtures = "testdata/v2-executor-config"
+const b2Fixtures = "testdata/executor-config"
 
 func b2Sums(t *testing.T) map[string]string {
 	t.Helper()

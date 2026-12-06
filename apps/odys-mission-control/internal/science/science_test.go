@@ -257,8 +257,8 @@ func TestJournal(t *testing.T) {
 }
 
 func TestGuardChainBroken(t *testing.T) {
-	ledger := repo(t, "arena/internal/factory/guardbridge/testdata/real/S1-E2-v2-pass/state/GUARD-LEDGER.jsonl")
-	result := repo(t, "arena/internal/factory/guardbridge/testdata/real/S1-E2-v2-pass/state/GUARD-RESULT.json")
+	ledger := repo(t, "arena/internal/factory/guardbridge/testdata/real/fault-episode-pass/state/GUARD-LEDGER.jsonl")
+	result := repo(t, "arena/internal/factory/guardbridge/testdata/real/fault-episode-pass/state/GUARD-RESULT.json")
 	if _, err := VerifyGuard(ledger, result); err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +286,7 @@ func TestGuardChainBroken(t *testing.T) {
 }
 
 func TestDatasetManifestRefusals(t *testing.T) {
-	raw := repo(t, "arena/internal/dataset/testdata/def033/sealed/E2-attempt-1--d8lv3-6acbea092a85.json")
+	raw := repo(t, "arena/internal/dataset/testdata/podcrash-replay/sealed/E2-attempt-1.json")
 	cases := map[string]struct {
 		raw  []byte
 		code string
@@ -323,7 +323,7 @@ func TestDQBindingRefusals(t *testing.T) {
 }
 
 func TestMaterializedWorld(t *testing.T) {
-	spec := repo(t, "arena/internal/worldgen/testdata/d6_rootcause/world-335556-v2.json")
+	spec := repo(t, "arena/internal/worldgen/testdata/recorded-worlds/world-335556.json")
 	files := map[string][]byte{"world.json": spec, "private/slot_map.json": []byte(`{"services":[]}` + "\n")}
 	ep := "ep-0123456789abcdef0123"
 	raw, digest, err := MarshalMaterializedWorld(ep, files)

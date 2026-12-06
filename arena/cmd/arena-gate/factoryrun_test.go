@@ -435,6 +435,6 @@ func TestF02RunsOnlyBehindThePreInjectionScreen(t *testing.T) {
 		t.Fatalf("a non-F02 scenario needs no screen: %v", err)
 	}
 	// Release candidate Path A: the run-level pre-injection gate is the
-	// other admitted screen (zz_patha_pre_injection_gate_test.go).
+	// other admitted screen (pre_injection_gate_test.go).
 	f02GateScreenChecks(t)
 }

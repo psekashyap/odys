@@ -87,7 +87,7 @@ FAMILIES = {
 LIVE_VERIFIED_FAMILIES = ('F01', 'F03')   # sealed VALID/OBSERVED/CLEAN episodes on this lab (odys factory status)
 UNVERIFIED_TRAFFIC_SHARE = 0.5             # tighter projected-load budget for every family never live-verified here
 F06_DIR = 'f06'    # <store>/f06/IMAGE-VERIFY.json and NODES-VERIFY.json (ops/factory/v2/f06_image_verify.py outputs)
-F06_RECIPE = os.path.join(REPO, 'arena', 'Dockerfile.bad-deploy-v1')
+F06_RECIPE = os.path.join(REPO, 'arena', 'Dockerfile.bad-deploy')
 F06_VARIANT = 'bad-v1'
 F06_NO_NODE_IDENTITY = ('the lab node identity is unavailable (`kubectl get nodes` failed or listed no node): NODES-VERIFY '
                         'cannot be checked against the lab, so F06 is refused (never offered on unverified nodes)')
@@ -1332,7 +1332,7 @@ def f06_problems(store_root, runtime_image=None, revision=None, nodes=None, node
         iv, nv = json.loads(iv_raw), common.read_json(os.path.join(d, 'NODES-VERIFY.json'))
     except (OSError, ValueError) as e:
         return None, ['no verified bad-deploy image on this cluster (%s): `odys run F06` builds it from '
-                      'arena/Dockerfile.bad-deploy-v1, loads it on every node and records IMAGE-VERIFY/NODES-VERIFY under %s'
+                      'arena/Dockerfile.bad-deploy, loads it on every node and records IMAGE-VERIFY/NODES-VERIFY under %s'
                       % (e.__class__.__name__, d)]
     import hashlib
     if iv.get('verdict') != 'PASS' or nv.get('verdict') != 'PASS':
@@ -1340,7 +1340,7 @@ def f06_problems(store_root, runtime_image=None, revision=None, nodes=None, node
     if nv.get('image_verify_sha256') != hashlib.sha256(iv_raw).hexdigest():
         p.append('NODES-VERIFY was made from another IMAGE-VERIFY')
     if iv.get('recipe_sha256') != common.sha256_file(F06_RECIPE):
-        p.append('the recipe sha256 %s is not the current arena/Dockerfile.bad-deploy-v1' % str(iv.get('recipe_sha256'))[:12])
+        p.append('the recipe sha256 %s is not the current arena/Dockerfile.bad-deploy' % str(iv.get('recipe_sha256'))[:12])
     if iv.get('variant') != F06_VARIANT:
         p.append('variant %r is not %s' % (iv.get('variant'), F06_VARIANT))
     if revision and iv.get('source_revision') != revision:

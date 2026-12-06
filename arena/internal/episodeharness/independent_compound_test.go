@@ -79,7 +79,7 @@ var def027Out = flag.String("def027.out", "", "write the DEF-027 small_dense enu
 var def027DensePrepared = map[string]string{"SL-svc018-300": "BSD-G1", "REDIS-svc007-d0-300": "BSD-G2"}
 
 func def027Testdata(parts ...string) string {
-	return filepath.Join(append([]string{"testdata", "def027"}, parts...)...)
+	return filepath.Join(append([]string{"testdata", "independent-compound"}, parts...)...)
 }
 
 // def027WorldSlots is liveworld.worldSlotGroundTruth, line for line: every
@@ -1207,7 +1207,7 @@ func def027AssertRabbitSearch(t *testing.T, rows []map[string]any) {
 }
 
 // The package TARGETS that def027_make_ic_pkg_v1.py generates for the two
-// compound episodes (copied to testdata/def027/proposed) pass the
+// compound episodes (copied to testdata/independent-compound/proposed) pass the
 // receipt-free independence stage, and the look-alikes are refused at the
 // same stage the harness would refuse them.
 func TestDEF027ProposedCompoundTargets(t *testing.T) {

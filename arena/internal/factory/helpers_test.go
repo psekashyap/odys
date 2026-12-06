@@ -44,7 +44,7 @@ func generateWorld(t *testing.T, seed int64, regime string, profile worldgen.Hea
 // historicalV3World is the sealed v3 world.json kept as worldgen evidence.
 func historicalV3World(t *testing.T) worldgen.WorldSpec {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "worldgen", "testdata", "d6_rootcause", "world-270831-v3.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "worldgen", "testdata", "recorded-worlds", "world-270831.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

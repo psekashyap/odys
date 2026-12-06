@@ -45,7 +45,7 @@ offline tests, with the episode runner and the cluster replaced, each scenario r
   sealed, until a measured value exists for this build on this cluster (`ops/factory/v2/rules/f02_screen.py`).
   `factory_episode.run` records each F02 episode's measured amplification (`f02_screen.record_episode`: the guard's peak
   internal request rate during the fault over B), so A = max(6.43, measured); a lower measurement never lowers A.
-- **The faulty image (F06, IC-1).** Built offline from `arena/Dockerfile.bad-deploy-v1`, loaded on every node and
+- **The faulty image (F06, IC-1).** Built offline from `arena/Dockerfile.bad-deploy`, loaded on every node and
   verified against this build, its runtime image, the cluster's nodes and its kube-system UID before the episode
   (`ops/factory/v2/world_images.py`, `f06_image_verify.py`).
 - **The provider images (Kafka, RabbitMQ, MinIO, PostgreSQL, Redis)** are pulled and loaded on the nodes by `./odys up`.

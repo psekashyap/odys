@@ -31,7 +31,7 @@ else:
 SCHEMA = common.schema('build-manifest')
 VERIFY_SCHEMA = common.schema('build-verification')
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
-EXECUTABLES = ('arena-gate', 'arena-ctl', 'admit-tool', 'gatea-tool', 'episode-inspect', 'quiescence-eval', 'factory-target', 'stage-seal')
+EXECUTABLES = ('arena-gate', 'arena-ctl', 'admit-tool', 'qualification-tool', 'episode-inspect', 'quiescence-eval', 'factory-target', 'stage-seal')
 GUARDBRIDGE_GO = 'arena/internal/factory/guardbridge/guardbridge.go'
 # The stage toolchain (formerly the Tool constants of arena/internal/factory/d9live/toolchain.go, parsed here): every
 # stage tool the executor stages, by name, with its repository path. Their bytes are measured, never pinned (Rule 6).

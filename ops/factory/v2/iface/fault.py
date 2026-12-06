@@ -56,7 +56,7 @@ ROLE_LABEL_RE = re.compile(r'^([A-Z]|any)$')
 BOUND_CLASSES = ('SAFETY_CEILING', 'V1_PLANNING_BUDGET', 'STATISTICAL_POWER', 'TOPOLOGY', 'CAPACITY', 'EXECUTOR')  # = contract_builder.CLASSES
 SCREEN_CLASSES = ('SAFETY_CEILING', 'ADMISSION', 'QUIESCENCE', 'AUTHORIZATION')
 SCREEN_STAGES = ('PLANNING', 'ADMISSION', 'LIVE_GATE', 'RUNTIME')
-MAX_EFFECT_WINDOW_S = 3599   # experiment_v2.go MaxExperimentWindow
+MAX_EFFECT_WINDOW_S = 3599   # experiment_options.go MaxExperimentWindow
 TARGET_KINDS = ('kubernetes', 'redis', 'postgres', 'kafka', 'rabbitmq', 'minio', 'service')
 
 TARGET = _v.Obj({'service': _v.Str(_v.DNS_RE), 'slot': _v.Nullable(_v.Str(_v.NAME_RE)), 'kind': _v.Enum(*TARGET_KINDS)})

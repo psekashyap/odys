@@ -24,7 +24,7 @@
     },
     {
       "id": "dataset-def033-bsd-h0",
-      "path": "arena/internal/dataset/testdata/def033/sealed/BSD-H0-attempt-1--d8lv3-3d54cbe6b47d.json",
+      "path": "arena/internal/dataset/testdata/podcrash-replay/sealed/BSD-H0-attempt-1.json",
       "sha256": "45f2751fe97e6d648287a5d9bdc37037a467cb80eb9321431165aa6a5c298471",
       "schema": "arena.dataset.manifest.v1",
       "sealed_by": "",
@@ -34,7 +34,7 @@
     },
     {
       "id": "dataset-def033-bsd35-h0",
-      "path": "arena/internal/dataset/testdata/def033/sealed/BSD35-H0-attempt-1--d8lv3-1d5283e7592d.json",
+      "path": "arena/internal/dataset/testdata/podcrash-replay/sealed/BSD35-H0-attempt-1.json",
       "sha256": "b0e5c42039e280962bc12d0c8fff5f2b8e72fa584f3bbcf1e84de14c6aee51e8",
       "schema": "arena.dataset.manifest.v1",
       "sealed_by": "",
@@ -44,7 +44,7 @@
     },
     {
       "id": "dataset-def033-e1",
-      "path": "arena/internal/dataset/testdata/def033/sealed/E1-attempt-1--d8lv3-fc4d13a495d7.json",
+      "path": "arena/internal/dataset/testdata/podcrash-replay/sealed/E1-attempt-1.json",
       "sha256": "39f0c71cdc589f4bd2182e0c5c121bfe19a7e00ca08eba6daa3acb6d8a324d63",
       "schema": "arena.dataset.manifest.v1",
       "sealed_by": "",
@@ -54,7 +54,7 @@
     },
     {
       "id": "dataset-def033-e2",
-      "path": "arena/internal/dataset/testdata/def033/sealed/E2-attempt-1--d8lv3-6acbea092a85.json",
+      "path": "arena/internal/dataset/testdata/podcrash-replay/sealed/E2-attempt-1.json",
       "sha256": "fe140e1dc46b391c2250eed6725f53bc242a3846e83fab01060ae6990c5584a4",
       "schema": "arena.dataset.manifest.v1",
       "sealed_by": "",
@@ -64,7 +64,7 @@
     },
     {
       "id": "dataset-def033-e4",
-      "path": "arena/internal/dataset/testdata/def033/sealed/E4-attempt-1--d8lv3-5a7823da31f7.json",
+      "path": "arena/internal/dataset/testdata/podcrash-replay/sealed/E4-attempt-1.json",
       "sha256": "61c0e484ccb4d5262eb5cc1f3cd6ab4a3a853416dd186dc75121a011751f3e39",
       "schema": "arena.dataset.manifest.v1",
       "sealed_by": "",
@@ -74,7 +74,7 @@
     },
     {
       "id": "dataset-def033-e5",
-      "path": "arena/internal/dataset/testdata/def033/sealed/E5-attempt-1--d8lv3-b9c9ecac97fb.json",
+      "path": "arena/internal/dataset/testdata/podcrash-replay/sealed/E5-attempt-1.json",
       "sha256": "7df9b485739b01228f65a01c5717e9697811b3a0f021353c7e3301978814ab91",
       "schema": "arena.dataset.manifest.v1",
       "sealed_by": "",
@@ -84,7 +84,7 @@
     },
     {
       "id": "dataset-def033-e6",
-      "path": "arena/internal/dataset/testdata/def033/sealed/E6-attempt-1--d8lv3-1a556bd6e9b5.json",
+      "path": "arena/internal/dataset/testdata/podcrash-replay/sealed/E6-attempt-1.json",
       "sha256": "f2ddb7b52270444987f2a635120322c5422500d9d936caca747c55c6e2b42e30",
       "schema": "arena.dataset.manifest.v1",
       "sealed_by": "",
@@ -94,7 +94,7 @@
     },
     {
       "id": "dataset-def033-e7",
-      "path": "arena/internal/dataset/testdata/def033/sealed/E7-attempt-1--d8lv3-2c81d955f1ca.json",
+      "path": "arena/internal/dataset/testdata/podcrash-replay/sealed/E7-attempt-1.json",
       "sha256": "64f535e8789a78cbd7bb563e4e6f5d4a1c84effdb1ef209cbc158ecbc616dd6d",
       "schema": "arena.dataset.manifest.v1",
       "sealed_by": "",
@@ -104,7 +104,7 @@
     },
     {
       "id": "dataset-def033-h0",
-      "path": "arena/internal/dataset/testdata/def033/sealed/H0-attempt-1--d8lv3-77a8dc26b5a3.json",
+      "path": "arena/internal/dataset/testdata/podcrash-replay/sealed/H0-attempt-1.json",
       "sha256": "fa8a79daa38244df85161e4ae28f03534756855db1b65d31fe582b62d17402af",
       "schema": "arena.dataset.manifest.v1",
       "sealed_by": "",
@@ -114,7 +114,7 @@
     },
     {
       "id": "guard-bsd-h0-v2-trace-abort-abort",
-      "path": "arena/internal/factory/guardbridge/testdata/real/BSD-H0-v2-trace-abort/state/ABORT.json",
+      "path": "arena/internal/factory/guardbridge/testdata/real/trace-abort/state/ABORT.json",
       "sha256": "4158254bdbe792123687089a9c3b51e59fe299fca850b1450784048752b1926e",
       "schema": "day8-live02.abort.v1",
       "sealed_by": "arena/internal/factory/guardbridge/testdata/real/PROVENANCE.txt",
@@ -124,7 +124,7 @@
     },
     {
       "id": "guard-bsd-h0-v2-trace-abort-guard-ledger",
-      "path": "arena/internal/factory/guardbridge/testdata/real/BSD-H0-v2-trace-abort/state/GUARD-LEDGER.jsonl",
+      "path": "arena/internal/factory/guardbridge/testdata/real/trace-abort/state/GUARD-LEDGER.jsonl",
       "sha256": "7e6b4c7a10b2df4db1a0a53a38789fd4cc8863c7b2caa1bddebc4d39b1af2fba",
       "schema": "day8-live02.guard-ledger.v1",
       "sealed_by": "arena/internal/factory/guardbridge/testdata/real/PROVENANCE.txt",
@@ -134,7 +134,7 @@
     },
     {
       "id": "guard-bsd-h0-v2-trace-abort-guard-result",
-      "path": "arena/internal/factory/guardbridge/testdata/real/BSD-H0-v2-trace-abort/state/GUARD-RESULT.json",
+      "path": "arena/internal/factory/guardbridge/testdata/real/trace-abort/state/GUARD-RESULT.json",
       "sha256": "f734a04574c75710b6a992cf21f0c78fdefa4e2ef3355d1a4563390deb1c3c01",
       "schema": "day8-live02.guard-result.v1",
       "sealed_by": "arena/internal/factory/guardbridge/testdata/real/PROVENANCE.txt",
@@ -144,7 +144,7 @@
     },
     {
       "id": "guard-s1-e2-v2-pass-guard-ledger",
-      "path": "arena/internal/factory/guardbridge/testdata/real/S1-E2-v2-pass/state/GUARD-LEDGER.jsonl",
+      "path": "arena/internal/factory/guardbridge/testdata/real/fault-episode-pass/state/GUARD-LEDGER.jsonl",
       "sha256": "543bbc881f052b93831f3b8466caf936b87bd769d32eb08ad58c8abd126ed707",
       "schema": "day8-live02.guard-ledger.v1",
       "sealed_by": "arena/internal/factory/guardbridge/testdata/real/PROVENANCE.txt",
@@ -154,7 +154,7 @@
     },
     {
       "id": "guard-s1-e2-v2-pass-guard-result",
-      "path": "arena/internal/factory/guardbridge/testdata/real/S1-E2-v2-pass/state/GUARD-RESULT.json",
+      "path": "arena/internal/factory/guardbridge/testdata/real/fault-episode-pass/state/GUARD-RESULT.json",
       "sha256": "5eeb125c3455f8ac971517572e74b5269a53a7133d0726076cadac696f2582e1",
       "schema": "day8-live02.guard-result.v1",
       "sealed_by": "arena/internal/factory/guardbridge/testdata/real/PROVENANCE.txt",
@@ -184,7 +184,7 @@
     },
     {
       "id": "world-world-270831-v3",
-      "path": "arena/internal/worldgen/testdata/d6_rootcause/world-270831-v3.json",
+      "path": "arena/internal/worldgen/testdata/recorded-worlds/world-270831.json",
       "sha256": "85edf5b4eb54a5326d9fe8da382bec0d6e33918d929e5fe2234ef013d8204f51",
       "schema": "arena.worldgen.world-spec",
       "sealed_by": "",
@@ -194,7 +194,7 @@
     },
     {
       "id": "world-world-335556-v2",
-      "path": "arena/internal/worldgen/testdata/d6_rootcause/world-335556-v2.json",
+      "path": "arena/internal/worldgen/testdata/recorded-worlds/world-335556.json",
       "sha256": "e89a67390a88e18169b79e7b62b4cb3317b45f58e373caa1d60a972cb32bd652",
       "schema": "arena.worldgen.world-spec",
       "sealed_by": "",
@@ -204,7 +204,7 @@
     },
     {
       "id": "world-world-950180-v2",
-      "path": "arena/internal/worldgen/testdata/d6_rootcause/world-950180-v2.json",
+      "path": "arena/internal/worldgen/testdata/recorded-worlds/world-950180.json",
       "sha256": "9502f624e9ade62fc0aa8c2746a7e7301c179f26f8bc4341170e0d550e9642f0",
       "schema": "arena.worldgen.world-spec",
       "sealed_by": "",

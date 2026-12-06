@@ -73,7 +73,7 @@ func preservedPins(t *testing.T) string {
 // Requirement 3: E2 (v4, v5), E3 (v4, v7), E4 (v4) and DC-1 (v6) plan IDs,
 // digests, schedules and timings are byte-for-byte the released ones.
 func TestRC10PreservedScenarioPinsAreByteForByte(t *testing.T) {
-	want, err := os.ReadFile(filepath.Join("testdata", "rc10_preserved_scenario_pins.tsv"))
+	want, err := os.ReadFile(filepath.Join("testdata", "preserved_scenario_pins.tsv"))
 	if err != nil {
 		t.Fatal(err)
 	}

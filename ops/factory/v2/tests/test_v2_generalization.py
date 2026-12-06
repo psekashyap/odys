@@ -298,9 +298,9 @@ class GH5Evaluator(unittest.TestCase):
                     self.assertIn('CONTRACT:%s' % k['id'], ids)
 
     def test_go_python_v4_crosslang_handoff_is_current(self):
-        """The Go side (arena/cmd/quiescence-eval zz_crosslang_test.go, not rebuilt here) compares quiescence-eval -contract on every v4-* fixture
+        """The Go side (arena/cmd/quiescence-eval python_parity_test.go, not rebuilt here) compares quiescence-eval -contract on every v4-* fixture
         with independent-checks.json; that file must be exactly what the independent evaluator computes now."""
-        go = os.path.join(REPO, 'arena', 'cmd', 'quiescence-eval', 'zz_crosslang_test.go')
+        go = os.path.join(REPO, 'arena', 'cmd', 'quiescence-eval', 'python_parity_test.go')
         with open(go) as f:
             src = f.read()
         self.assertIn('"../../../ops/factory/v2/evaluator/tests/fixtures/synthetic"', src)
@@ -313,7 +313,7 @@ class GH5Evaluator(unittest.TestCase):
         for name in cases:
             with self.subTest(case=name):
                 c = EvalCase(name, self.tmp)
-                with departure_enabled(name.startswith('v4-gate-')):   # = zz_crosslang_test.go SetGateADepartureEnabled
+                with departure_enabled(name.startswith('v4-gate-')):   # = python_parity_test.go SetGateADepartureEnabled
                     got = [{'id': x['id'], 'status': x['status'], 'values': x['values']} for x in c.independent()['checks']]
                 want = load(os.path.join(c.dir, 'independent-checks.json'))
                 self.assertEqual([(x['id'], x['status']) for x in want], [(x['id'], x['status']) for x in got])

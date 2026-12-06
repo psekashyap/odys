@@ -77,10 +77,10 @@ BAD_VARIANT = {'bad_variant': 1, 'variant': 'bad-v1', 'error_ppm': 250000, 'erro
 MAX_BAD_DEPLOY_REPLICAS = 10  # fault/live/baddeploy.go maxBadDeployReplicas; MinReplicas >= 1 (bad-v1 is readiness-passing)
 PHASE_POLICY = {'recovery_min_evidence_s': 20, 'recovery_consecutive': 3, 'recovery_poll_s': 10, 'controller_poll_s': 2,
                 'source': 'arena/internal/episodeharness/adaptive.go DefaultPhasePolicy (arena.phase-policy.v1) and awaitCriterion; '
-                          'scenario.go DefaultTiming.PollInterval 2 s; experiment_v2.go grace > recovery observation + poll'}
+                          'scenario.go DefaultTiming.PollInterval 2 s; experiment_options.go grace > recovery observation + poll'}
 _FLOORS = base.executor_floors()   # B's Go harness constants, read from the source (base; never a remembered number)
-MAX_EXPERIMENT_WINDOW_S = int(_FLOORS['max_window_s'])                    # experiment_v2.go MaxExperimentWindow
-MIN_ONSET_AFTER_BASELINE_S = int(_FLOORS['min_onset_after_baseline_s'])   # experiment_v2.go MinOnsetAfterBaseline
+MAX_EXPERIMENT_WINDOW_S = int(_FLOORS['max_window_s'])                    # experiment_options.go MaxExperimentWindow
+MIN_ONSET_AFTER_BASELINE_S = int(_FLOORS['min_onset_after_baseline_s'])   # experiment_options.go MinOnsetAfterBaseline
 FLOORS_SOURCE = '%s (%s)' % ('; '.join(_FLOORS['source'][k] for k in ('max_window_s', 'min_onset_after_baseline_s')), _FLOORS['provenance'])
 RUNTIME_CONTAINER_EXTRA = ('arena-traffic', 'arena-trace-sink')  # one each per world (base.RUNTIME_CONTAINERS less arena-node)
 REMEDIATION = {'action': 'rollout_undo', 'execute': True}

@@ -196,7 +196,7 @@ type d6pcFixtureQueues struct {
 func d6pcLoadFixtureExpectations(t *testing.T, name string) []asyncExpectation {
 	t.Helper()
 
-	raw, err := os.ReadFile(filepath.Join("testdata", "d6pcr01", name))
+	raw, err := os.ReadFile(filepath.Join("testdata", "kafka-consumer-groups", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func d6pcLoadFixtureExpectations(t *testing.T, name string) []asyncExpectation {
 func d6pcLoadFixture(t *testing.T, name string) []byte {
 	t.Helper()
 
-	raw, err := os.ReadFile(filepath.Join("testdata", "d6pcr01", name))
+	raw, err := os.ReadFile(filepath.Join("testdata", "kafka-consumer-groups", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,9 +254,9 @@ func TestD6PCR01BatchedParseMatchesPerGroupParseOnLiveEvidence(t *testing.T) {
 		snapshot     string
 		queues       int
 	}{
-		{"g13-s435852-expectations.json", "g13-s435852-describe-all-groups-0005.txt", 30},
-		{"g13-s435852-expectations.json", "g13-s435852-describe-all-groups-0017.txt", 30},
-		{"g6-s167591-expectations.json", "g6-s167591-describe-all-groups-0125.txt", 25},
+		{"seed-435852-expectations.json", "seed-435852-describe-all-groups-0005.txt", 30},
+		{"seed-435852-expectations.json", "seed-435852-describe-all-groups-0017.txt", 30},
+		{"seed-167591-expectations.json", "seed-167591-describe-all-groups-0125.txt", 25},
 	} {
 		expectations := d6pcLoadFixtureExpectations(t, tc.expectations)
 		snapshot := d6pcLoadFixture(t, tc.snapshot)
@@ -340,7 +340,7 @@ func (d6pcNoopProber) Probe(context.Context, string, string) error { return nil 
 // The 30-queue G13 world, replayed from its live snapshots, qualifies with
 // 2 + 3*3 Kafka executions.
 func TestD6PCR01LiveG13EvidenceQualifiesBatched(t *testing.T) {
-	expectations := d6pcLoadFixtureExpectations(t, "g13-s435852-expectations.json")
+	expectations := d6pcLoadFixtureExpectations(t, "seed-435852-expectations.json")
 
 	topics := "__consumer_offsets\n"
 	for _, expectation := range expectations {
@@ -349,7 +349,7 @@ func TestD6PCR01LiveG13EvidenceQualifiesBatched(t *testing.T) {
 
 	runner := &d6pcReplayRunner{topics: []byte(topics)}
 	for _, sample := range []string{"0005", "0009", "0013", "0017"} {
-		runner.snapshots = append(runner.snapshots, d6pcLoadFixture(t, "g13-s435852-describe-all-groups-"+sample+".txt"))
+		runner.snapshots = append(runner.snapshots, d6pcLoadFixture(t, "seed-435852-describe-all-groups-"+sample+".txt"))
 	}
 
 	prepared := day4ATrafficPreparedFixture()

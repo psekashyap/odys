@@ -107,7 +107,7 @@ FRESHNESS_POLICY = 'FRESHNESS-POLICY-V1'
 FRESHNESS_POLICY_SHA = '3bc1eeb3e2b9c77a2871b4d4397ef313f1f55c57bb51b0cce28f2b2da8e5b6dd'
 FO_LABELS = {'episode_shape': 'FAULT_ONLY', 'mode_comparable': False, 'paired_training_eligible': False, 'dataset_role': 'FAULT_ONLY_EVALUATION'}
 # V2 controller binaries (one build of the V2 branch; all must carry the same clean vcs revision).
-V2_BINARIES = ('arena-gate', 'arena-ctl', 'admit-tool', 'gatea-tool', 'episode-inspect', 'quiescence-eval')
+V2_BINARIES = ('arena-gate', 'arena-ctl', 'admit-tool', 'qualification-tool', 'episode-inspect', 'quiescence-eval')
 PLAN_TOOLS = ('factory-target', 'stage-seal')
 RUN_DIRS = ('world-artifacts', 'journal', 'logs', 'proof', 'archive', 'dataset', 'telemetry')
 
@@ -622,7 +622,7 @@ def build_plan(release_root=None, domain_path=None, now=None, template=TEMPLATE,
     q.update(arena_ctl=binaries['arena-ctl']['path'], arena_ctl_sha256=binaries['arena-ctl']['sha256'],
              arena_gate=binaries['arena-gate']['path'], arena_gate_sha256=binaries['arena-gate']['sha256'],
              d8lv3_tool=binaries['admit-tool']['path'], d8lv3_tool_sha256=binaries['admit-tool']['sha256'],
-             gatea_tool=binaries['gatea-tool']['path'], gatea_tool_sha256=binaries['gatea-tool']['sha256'],
+             gatea_tool=binaries['qualification-tool']['path'], gatea_tool_sha256=binaries['qualification-tool']['sha256'],
              candidate_revision=generator_sha, deploy_args=tgt['gate_a_deploy_args'], evidence_root=gdir,
              expected_world_bundle_sha256=tgt['world_bundle_sha256'], image_digest=good_digest, image_repository=repo,
              namespace=gate_ns, operator_go=os.path.join(gdir, 'config', 'OPERATOR-GO.json'), out_dir=os.path.join(gdir, 'qual'),
@@ -649,7 +649,7 @@ def build_plan(release_root=None, domain_path=None, now=None, template=TEMPLATE,
     # ---- Gate-A RUNNER.json (d9live runnerConfig keys; the template's thresholds unchanged)
     gr = copy.deepcopy(tpl['gate_runner'])
     pins = {qual_path: sha_bytes(qual_bytes)}
-    for b in ('arena-ctl', 'arena-gate', 'gatea-tool', 'admit-tool'):
+    for b in ('arena-ctl', 'arena-gate', 'qualification-tool', 'admit-tool'):
         pins[binaries[b]['path']] = binaries[b]['sha256']
     for n in ('guard', 'driver_bad', 'runner'):
         pins[toolchain[n]['path']] = toolchain[n]['sha256']

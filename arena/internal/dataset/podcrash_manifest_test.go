@@ -29,7 +29,7 @@ func mustTime(t *testing.T, s string) time.Time {
 
 func sealedManifests(t *testing.T) map[string][]byte {
 	t.Helper()
-	dir := filepath.Join("testdata", "def033", "sealed")
+	dir := filepath.Join("testdata", "podcrash-replay", "sealed")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +165,7 @@ func fixed(m Manifest) Manifest {
 
 func e2Sealed(t *testing.T) []byte {
 	t.Helper()
-	b, ok := sealedManifests(t)["E2-attempt-1--d8lv3-6acbea092a85.json"]
+	b, ok := sealedManifests(t)["E2-attempt-1.json"]
 	if !ok {
 		t.Fatal("sealed E2 manifest missing")
 	}

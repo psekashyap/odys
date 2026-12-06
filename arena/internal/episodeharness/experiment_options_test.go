@@ -10,7 +10,7 @@ import (
 	"github.com/psekashyap/odys/arena/internal/worldgen"
 )
 
-// WP1 item 1/2: V2 experiment options (experiment_v2.go).
+// WP1 item 1/2: V2 experiment options (experiment_options.go).
 
 func v2Timing(faults ...ExperimentFaultTiming) *ExperimentTiming {
 	return &ExperimentTiming{ObservationWindowS: 1500, BaselineS: 300, Faults: faults, OnsetJitterS: 30,

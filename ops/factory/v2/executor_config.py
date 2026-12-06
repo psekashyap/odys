@@ -57,7 +57,7 @@ WORLD_OVERRIDES = 'arena.worldgen.world-overrides.v1'
 ENV_OPTIONS, ENV_OPTIONS_SHA = 'ARENA_V2_EXPERIMENT_OPTIONS', 'ARENA_V2_EXPERIMENT_OPTIONS_SHA256'
 ENV_OVERRIDES_SHA = 'ARENA_V2_WORLD_OVERRIDES_SHA256'
 
-# Mirrors of the Go bounds (episodeharness experiment_v2.go, worldgen overrides.go). Pinned by test_v2_executor_config against
+# Mirrors of the Go bounds (episodeharness experiment_options.go, worldgen overrides.go). Pinned by test_v2_executor_config against
 # the Go source text, so a Go change that is not mirrored fails the test.
 MAX_WALL_CLOCK_S = 3599          # class-S episode_max_s (MaxExperimentWallClock)
 DEPLOY_S, WARM_S, TEARDOWN_S, FINALIZE_S = 300, 120, 300, 60
@@ -77,7 +77,7 @@ PHASE_KEYS = tuple(sorted(DEFAULT_PHASE_POLICY))
 PLAN_KEYS = {'schema', 'scenario', 'front_door_peak_milli_rps', 'timing', 'phase_policy', 'targeted_load', 'replicas', 'lock_timeouts',
              'datastore_by_step', 'latency_buckets', 'drain_policy', 'pre_injection_screen', 'recovery_anchor', 'scrape_interval_s',
              'inflight_backoff'}
-# Further options v2 keys (episodeharness experiment_v2.go / drainprobe; mirrored, pinned by test)
+# Further options v2 keys (episodeharness experiment_options.go / drainprobe; mirrored, pinned by test)
 DRAIN_KEYS = ('queue_depth_floor', 'queue_depth_factor', 'rate_factor', 'rate_slack_rps', 'lookback_s')
 # Structural planning caps (review MAJOR-3; Go drainprobe Max*, iface I5 1.3): strictly inside the guard ceilings
 DRAIN_BOUNDS = {'queue_depth_floor': (0, 100), 'queue_depth_factor': (1.0, 5.0), 'rate_factor': (1.0, 5.0), 'rate_slack_rps': (0, 60),

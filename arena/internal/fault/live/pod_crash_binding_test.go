@@ -8,7 +8,7 @@ package live
 // These tests drive the REAL provider (kubeHandle.Apply over the simulated kubectl) with
 //   - the exact qualify configs the drivers produce (testdata/def026/g3-v{4,5}-live-qualify-targets.json,
 //     regenerated and compared byte for byte by day8eng/def026/tests/test_def026_v5.py), and
-//   - the shared case table testdata/def026/provider_contract_cases.json that the Python fake's
+//   - the shared case table testdata/pod-crash-binding/provider_contract_cases.json that the Python fake's
 //     provider rule (day8eng/def026/fakes/provider_contract_v5.py) must also satisfy,
 // so the fake and the provider are proved to agree. Nothing here changes provider behaviour.
 
@@ -29,12 +29,12 @@ const def026Ref provider.Ref = "target/g3-gatea"
 
 func def026Config(t *testing.T, name string) Config {
 	t.Helper()
-	f, err := os.Open(filepath.Join("testdata", "def026", name))
+	f, err := os.Open(filepath.Join("testdata", "pod-crash-binding", name))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	cfg, err := LoadConfig(f) // the real validator the drivers' gatea-tool validate also runs
+	cfg, err := LoadConfig(f) // the real validator the drivers' qualification-tool validate also runs
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
@@ -61,7 +61,7 @@ func def026Deletes(w *world) []string {
 }
 
 func TestDEF026V4ConfigReproducesG3Attempt1Refusal(t *testing.T) {
-	cfg := def026Config(t, "g3-v4-live-qualify-targets.json")
+	cfg := def026Config(t, "qualify-targets-unbound-pod.json")
 	if cfg.Targets[def026Ref].Pod != "" || cfg.Targets[def026Ref].Scope != "" {
 		t.Fatalf("fixture is not the v4 fixed target without a pod: %+v", cfg.Targets[def026Ref])
 	}
@@ -86,7 +86,7 @@ func TestDEF026V4ConfigReproducesG3Attempt1Refusal(t *testing.T) {
 }
 
 func TestDEF026V5ConfigCrashesExactlyTheBoundPod(t *testing.T) {
-	cfg := def026Config(t, "g3-v5-live-qualify-targets.json")
+	cfg := def026Config(t, "qualify-targets-bound-pod.json")
 	tg := cfg.Targets[def026Ref]
 	if tg.Pod == "" || tg.Scope != "" || tg.Kind != provider.KindKubernetes || tg.Deployment != "svc-003" {
 		t.Fatalf("fixture is not the v5 fixed target naming a pod: %+v", tg)
@@ -133,7 +133,7 @@ type def026Case struct {
 }
 
 func TestDEF026ProviderAgreesWithSharedContractTable(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("testdata", "def026", "provider_contract_cases.json"))
+	raw, err := os.ReadFile(filepath.Join("testdata", "pod-crash-binding", "provider_contract_cases.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

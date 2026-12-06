@@ -131,13 +131,13 @@ func stepOf(t *testing.T, ledger []byte) string {
 	return r.Step
 }
 
-// derived loads a fixture emitted by the pinned guard v5 (testdata/derived-v5).
-// testdata/derived is the earlier guard v4 set, kept byte-identical (the
+// derived loads a fixture emitted by the pinned guard v5 (testdata/current-guard).
+// testdata/previous-guard is the earlier guard v4 set, kept byte-identical (the
 // default-off goldens forbid editing base testdata); v5 changes only
 // evaluate(), which the generator stubs, so both sets are equivalent up to
 // pid, state_dir and hash chain (tools/day9/a5/compare_guard_fixtures.py).
 func derived(t *testing.T, name string) fixture {
-	return loadFixture(t, filepath.Join("testdata", "derived-v5", name))
+	return loadFixture(t, filepath.Join("testdata", "current-guard", name))
 }
 
 func checks(v Verdict) []string {
@@ -181,7 +181,7 @@ func derivedGuard(t *testing.T, set string) string {
 // of either evaluates under its own recorded identity.
 func TestDerivedFixtureProvenance(t *testing.T) {
 	seen := map[string]string{}
-	for _, dir := range []string{"derived-v5", "derived"} {
+	for _, dir := range []string{"current-guard", "previous-guard"} {
 		d := readDerivation(t, filepath.Join("testdata", dir))
 		if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(d.GuardSHA256) || !strings.HasPrefix(d.Label, "DERIVED") || len(d.Scenarios) != 9 {
 			t.Fatalf("%s derivation record %+v", dir, d)
@@ -244,8 +244,8 @@ func TestRealHistoricalSamples(t *testing.T) {
 		dir, cfgSHA, rule string
 		checks            []string
 	}{
-		{"S1-E2-v2-pass", "7dc6a66c876310f0ec17eceeb53a7af8d2289b0f7a73d8b0f8395a5a47e0cbe4", RuleNone, nil},
-		{"BSD-H0-v2-trace-abort", "939fd2188cb4de9d001e2f86b93b1fd21fce6817b5056622f8fa82eb75c6071c", RuleCeilingBreach, []string{"trace_capacity:ceiling"}},
+		{"fault-episode-pass", "7dc6a66c876310f0ec17eceeb53a7af8d2289b0f7a73d8b0f8395a5a47e0cbe4", RuleNone, nil},
+		{"trace-abort", "939fd2188cb4de9d001e2f86b93b1fd21fce6817b5056622f8fa82eb75c6071c", RuleCeilingBreach, []string{"trace_capacity:ceiling"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.dir, func(t *testing.T) {
@@ -337,7 +337,7 @@ func TestB04FilesMissingOrMalformed(t *testing.T) {
 }
 
 func TestReadStateRefusals(t *testing.T) {
-	src := filepath.Join("testdata", "derived-v5", "pass_exited", "state")
+	src := filepath.Join("testdata", "current-guard", "pass_exited", "state")
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

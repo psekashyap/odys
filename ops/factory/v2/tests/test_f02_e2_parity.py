@@ -28,7 +28,7 @@ class TestReleaseE2Parity(unittest.TestCase):
         return common.read_text(os.path.join(ARENA, rel))
 
     def test_options_replace_the_front_door(self):
-        gate = self.src('cmd/arena-gate/experiment_v2.go')
+        gate = self.src('cmd/arena-gate/experiment_options.go')
         self.assertIn('front, err := v2FrontDoor(sc, cfg)', gate)
         self.assertIn('return sc.WithFactoryLoadTraffic(plan)', gate)
         run = self.src('cmd/arena-gate/run.go')

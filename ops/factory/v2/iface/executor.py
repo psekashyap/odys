@@ -1,7 +1,7 @@
 """I5 odys.factory.v2.executor-config.v1: the sealed executor configuration derived from one frozen experiment contract (I4).
 
 It wraps the two Go-decoded documents unchanged in shape:
-  experiment_options  arena.episodeharness.experiment-options.v2 = v1 (experiment_v2.go ExperimentOptions: timing
+  experiment_options  arena.episodeharness.experiment-options.v2 = v1 (experiment_options.go ExperimentOptions: timing
                       {observation_window_s, baseline_s, faults[] {onset_s, ttl_s}, onset_jitter_s, recovery_observation_s,
                       recovery_grace_s}, targeted_load[] {service, milli_rps}; 1.2 optional recovery_anchor {mode after_restore_tail,
                       tail_s}, drain_policy, pre_injection_screen {metric internal_http_rps, amplification, stress, ceiling_rps},
@@ -14,7 +14,7 @@ It wraps the two Go-decoded documents unchanged in shape:
                       lock_timeouts[] {datastore, lock_timeout_ms}, targeted_load[] {service, milli_rps}; 1.1 optional
                       latency_buckets {rule arena.telemetry.latency-buckets.log.v1, min_s, max_s, relative_width, bounds_s},
                       see log_buckets); null when none.
-Recovery closing rule (1.3; Go experiment_v2.go, mirrored by executor_config): the RECOVERY phase closes at
+Recovery closing rule (1.3; Go experiment_options.go, mirrored by executor_config): the RECOVERY phase closes at
 recovery_min_evidence_s + (recovery_consecutive - 1) x recovery_poll_s and is cut at recovery_observation_s; the slack between
 them must be at least max(20 s, discovery_lag_s + recovery_poll_s), the 20 s being the default policy's own slack (2 s discovery
 lag + 18 s margin) and discovery_lag_s = 2 s (DefaultTiming.PollInterval) when the keys are absent:
