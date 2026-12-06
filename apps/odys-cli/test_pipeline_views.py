@@ -469,7 +469,8 @@ class Append(unittest.TestCase):
         real = os.replace
 
         def spy(a, b):
-            written.append((os.path.basename(a), os.path.basename(b)))
+            if os.path.basename(os.path.dirname(b)) != pipeline.self_obs.TELEMETRY_DIR:    # ODYS's own telemetry, not a summary
+                written.append((os.path.basename(a), os.path.basename(b)))
             return real(a, b)
         with mock.patch.object(pipeline.os, 'replace', spy):
             self.append(EP)

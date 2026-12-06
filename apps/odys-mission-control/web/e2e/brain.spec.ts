@@ -114,10 +114,12 @@ test.describe('Brain-safe service', () => {
     // and the governed live operations panel (odys.live-operation.v1), UNAVAILABLE NOT_CONFIGURED without --live-operations
     await expect(page.getByTestId('odys-live')).toHaveAttribute('data-panel-state', 'UNAVAILABLE')
     await expect(page.getByTestId('odys-live-operations')).toHaveAttribute('data-panel-state', 'UNAVAILABLE')
-    expect(await checkValueFreePanels(page)).toBe(7)
+    // and the Brain health panel (odys.self-telemetry.v1), UNAVAILABLE NOT_CONFIGURED without --self-telemetry
+    await expect(page.getByTestId('brain-health')).toHaveAttribute('data-panel-state', 'UNAVAILABLE')
+    expect(await checkValueFreePanels(page)).toBe(8)
     await page.keyboard.press('3')
     await expect(page.getByTestId('feature-quality')).toHaveAttribute('data-panel-state', 'SYNTHETIC')
-    // AI Observability: 6 contracts without a producer (model fleet and decision audit are served by ODYS panels) plus its other value-free panels
+    // AI Observability: the six model panels of ODYS self-telemetry (UNAVAILABLE NOT_CONFIGURED without --self-telemetry) plus its other value-free panels
     expect(await checkValueFreePanels(page)).toBeGreaterThanOrEqual(9)
     await page.screenshot({ path: path.join(shotDir(), 'g1-brain-aiobs.png'), fullPage: true })
   })

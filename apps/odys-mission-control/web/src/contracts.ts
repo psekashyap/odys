@@ -47,12 +47,12 @@ export const BRAIN_CAPABILITIES: CapabilitySpec[] = [
 
 export const AIOBS_CAPABILITIES: CapabilitySpec[] = [
   { ...b('models', 'Model fleet & version registry', 'odys.model.descriptor.v1', 'registered model artifacts (sha256-pinned)', 'Model registry'), servedBy: 'ODYS Replay · Model streams (identity, parity class, scored and abstained counts)' },
-  b('model-health', 'Model health', 'odys.model.health.v1', 'per-model input completeness, drift and latency', 'Model serving'),
-  b('inference-telemetry', 'Inference latency & throughput', 'odys.model.inference.telemetry.v1', 'serving telemetry per model', 'Model serving'),
-  b('inference-logs', 'Inference & model logs', 'odys.inference.record.v1', 'inference records per model', 'Model serving'),
-  b('score-distributions', 'Anomaly-score distributions', 'odys.anomaly.score.dist.v1', 'scores per model and window', 'Model serving', 'anomaly-scores'),
-  b('drift', 'Feature & model drift', 'odys.model.health.v1', 'feature statistics vs. training reference', 'Model serving'),
-  b('model-comparison', 'Model comparison', 'odys.model.descriptor.v1', 'two or more registered model versions', 'Model registry', 'models'),
+  { ...b('model-health', 'Model health', 'odys.model.health.v1', 'per-model input completeness, drift and latency', 'Model serving'), servedBy: 'ODYS self-telemetry · Model health (authority, version, scored and abstained, input completeness)' },
+  { ...b('inference-telemetry', 'Inference latency & throughput', 'odys.model.inference.telemetry.v1', 'serving telemetry per model', 'Model serving'), servedBy: 'ODYS self-telemetry · Inference latency (p50, p95, p99 per stream)' },
+  { ...b('inference-logs', 'Inference & model logs', 'odys.inference.record.v1', 'inference records per model', 'Model serving'), servedBy: 'ODYS self-telemetry · Inference log (latest score records, bounded)' },
+  { ...b('score-distributions', 'Anomaly-score distributions', 'odys.anomaly.score.dist.v1', 'scores per model and window', 'Model serving', 'anomaly-scores'), servedBy: 'ODYS self-telemetry · Score distributions (min, p50, p90, p99, max per stream)' },
+  { ...b('drift', 'Feature & model drift', 'odys.model.health.v1', 'feature statistics vs. training reference', 'Model serving'), servedBy: 'ODYS self-telemetry · Drift (report-only score shift per stream)' },
+  { ...b('model-comparison', 'Model comparison', 'odys.model.descriptor.v1', 'two or more registered model versions', 'Model registry', 'models'), servedBy: 'ODYS self-telemetry · Model comparison (streams side by side on one run)' },
   { ...b('decision-audit', 'Brain decision audit stream', 'odys.decision.v1', 'frozen decisions with approvals', 'Future Brain integration'), servedBy: 'ODYS Replay · decisions and sequences (sealed, hash-bound)' },
 ]
 

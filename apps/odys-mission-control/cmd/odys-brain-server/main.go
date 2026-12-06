@@ -75,6 +75,7 @@ func run(args []string, stderr io.Writer) error {
 	approvals := fs.String("approvals", "", "the one approvals root of HIGH remediation actions (default: $"+approvalsRootEnv+"; the root governance.py approvals-root prints: "+approvalsRootEnv+", else <local home>/connector/approvals): pending requests served LIVE on /api/v1/brain/odys/approvals; a request is decided by `./odys approve|deny <decision_hash>` as the OS user who runs it, or here with --approvals-writer; a root that does not exist yet holds no requests")
 	approvalsWriter := fs.String("approvals-writer", "", "absolute path of the odys entry point: with --approval-token-file, approve/deny is served on this loopback server for this session, each decision written by `<writer> approve|deny <decision_hash> [--reason TEXT]` (the one approvals writer, as the OS user running this server); refused in release mode, with --allow-non-loopback and with --external-origin")
 	approvalTokenFile := fs.String("approval-token-file", "", "absolute path: the random per-session token every approve/deny POST must carry (header "+brainplane.ApprovalTokenHeader+") is written here, mode 0600, for `./odys ui` to print the URL; never logged")
+	selfTel := fs.String("self-telemetry", "", "odys.self-telemetry.v1: an ODYS self-telemetry directory (<run>/self-telemetry, SELF-TELEMETRY.json), served on /api/v1/brain/odys/self-telemetry in the data state it states (LIVE as LIVE_NOT_VERIFIED; SYNTHETIC only with --allow-synthetic); refused in release mode")
 	connectorState := fs.String("connector-state", "", "the connector Engine state directory (AUDIT.jsonl, verified per request): its answers served LIVE on /api/v1/brain/odys/live-episode")
 	var unreadable multi
 	var odys odysrec.Flags
@@ -151,6 +152,20 @@ func run(args []string, stderr io.Writer) error {
 		}
 		p.Store.SetLiveOperations(&ops)
 		log.Printf("odys-brain-server: %d live operations served (LIVE_NOT_VERIFIED), %d refused", len(ops.Operations), len(ops.Refusals))
+	}
+	if *selfTel != "" {
+		if p.Release {
+			return errors.New("--self-telemetry is refused in release mode")
+		}
+		t, state, err := odysrec.LoadSelfTelemetry(*selfTel)
+		if err != nil {
+			return err
+		}
+		if state == "SYNTHETIC" && !*allowSynthetic {
+			return errors.New("--self-telemetry: a SYNTHETIC record needs --allow-synthetic")
+		}
+		p.Store.SetSelfTelemetry(t, state)
+		log.Printf("odys-brain-server: self telemetry of %d episodes served (%s)", t.Episodes, state)
 	}
 	ir, err := incidentReports(*incident, p.Release, os.Getenv)
 	if err != nil {

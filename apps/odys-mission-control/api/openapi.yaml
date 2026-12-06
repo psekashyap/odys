@@ -211,6 +211,12 @@ paths:
       description: odys.live-operation.v1. The operational records of governed LIVE decisions (factory/governance.py operations, projected read-only from the governance state), each bound to the producer's log by sha256 and carrying its content_sha256 stamp. One record links the sealed observation, the decision, the governance verdict and its live authorization, the connector's answer or refusal, the recorded or pending outcome with its recovery time and measurement evidence, and an attribution status computed without evaluator truth. State LIVE_NOT_VERIFIED, never LIVE; not evaluator truth; a measured recovery is not proof that the action caused it; a record that credits the Brain or is internally inconsistent is refused. Read-only. UNAVAILABLE NOT_CONFIGURED without --live-operations.
       responses:
         '200': {description: live operations, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSLiveOperations'}}}}
+  /api/v1/brain/odys/self-telemetry:
+    get:
+      operationId: getODYSSelfTelemetry
+      description: odys.self-telemetry.v1. ODYS's own telemetry (factory/self_observability.py), one stamped record per run, derived after the fact from ODYS's own records (pipeline stage latencies, Brain decisions and investigations, governance verdicts, the approval queue, token buckets and cooldowns, model stream health (inference latency, input completeness, score distribution, report-only drift, a bounded inference log), incident-report outcomes and LLM cost estimate, safety guard events and conformance status). Never the world's telemetry and never an input of the Brain, the policy or governance. Served in the data state the record states (REPLAY or SYNTHETIC; LIVE as LIVE_NOT_VERIFIED). Read-only. UNAVAILABLE NO_EPISODES when the record is the explicit empty one (data state NONE, written when the collect read no episode); UNAVAILABLE NOT_CONFIGURED without --self-telemetry.
+      responses:
+        '200': {description: ODYS self telemetry, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSSelfTelemetry'}}}}
   /api/v1/brain/odys/approvals:
     get:
       operationId: getODYSApprovals
@@ -2521,6 +2527,107 @@ components:
           required: [api_version, state, reason_code, source, data]
           properties: {api_version: {const: odys.api.v1}, state: {const: LIVE_NOT_VERIFIED}, reason_code: {const: LIVE_OPERATION_AS_STATED_BY_THE_RECORDS}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSLiveOperationSet'}}
         - {$ref: '#/components/schemas/EnvValueFree'}
+    EnvODYSSelfTelemetry:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {enum: [REPLAY, SYNTHETIC]}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSSelfTelemetry'}}
+        - type: object
+          additionalProperties: false
+          required: [api_version, state, reason_code, source, data]
+          properties: {api_version: {const: odys.api.v1}, state: {const: LIVE_NOT_VERIFIED}, reason_code: {const: LIVE_AS_STATED_BY_THE_RECORDS}, source: {$ref: '#/components/schemas/Source'}, data: {$ref: '#/components/schemas/ODYSSelfTelemetry'}}
+        - {$ref: '#/components/schemas/EnvValueFree'}
+    ODYSSelfDist:
+      type: object
+      additionalProperties: false
+      required: [count, p50, p95, max]
+      properties: {count: {type: integer, minimum: 0}, p50: {type: ['number', 'null']}, p95: {type: ['number', 'null']}, max: {type: ['number', 'null']}}
+    ODYSSelfCount:
+      type: object
+      additionalProperties: false
+      description: One labelled count; exactly one label field is present.
+      required: [count]
+      properties: {severity: {type: string}, reason: {type: string}, outcome: {type: string}, result: {type: string}, kind: {type: string}, count: {type: integer, minimum: 0}}
+    ODYSSelfTelemetry:
+      type: object
+      additionalProperties: false
+      description: "How ODYS itself ran, derived after the fact from its own records. Display only: never the world's telemetry, never an input of the Brain."
+      required: [statement, partial, episodes, stages, brain, governance, models, inference_log, reports, safety, traces, content_sha256, file_sha256]
+      properties:
+        statement: {type: string}
+        partial: {type: boolean}
+        episodes: {type: integer, minimum: 0}
+        stages:
+          type: array
+          items: {type: object, additionalProperties: false, required: [stage, count, p50, p95, max], properties: {stage: {type: string, enum: [ingest, features, scoring, detection, investigation, decision, governance, execution, verification, evaluation, report]}, count: {type: integer, minimum: 0}, p50: {type: ['number', 'null']}, p95: {type: ['number', 'null']}, max: {type: ['number', 'null']}}}
+        brain:
+          type: object
+          additionalProperties: false
+          required: [incidents, decisions, investigation_end, rounds, queries]
+          properties:
+            incidents: {type: array, items: {$ref: '#/components/schemas/ODYSSelfCount'}}
+            decisions: {type: array, items: {type: object, additionalProperties: false, required: [mode, tier, count], properties: {mode: {type: string}, tier: {type: string}, count: {type: integer, minimum: 0}}}}
+            investigation_end: {type: array, items: {$ref: '#/components/schemas/ODYSSelfCount'}}
+            rounds: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/ODYSSelfDist'}]}
+            queries: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/ODYSSelfDist'}]}
+        governance:
+          type: object
+          additionalProperties: false
+          required: [verdicts, approvals, token_buckets, cooldowns, actions, recovery_s]
+          properties:
+            verdicts: {type: array, items: {type: object, additionalProperties: false, required: [verdict, reason, count], properties: {verdict: {type: string}, reason: {type: string}, count: {type: integer, minimum: 0}}}}
+            approvals:
+              type: object
+              additionalProperties: false
+              required: [pending, outcomes, wait_s, min_expires_in_s]
+              properties: {pending: {type: integer, minimum: 0}, outcomes: {type: array, items: {$ref: '#/components/schemas/ODYSSelfCount'}}, wait_s: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/ODYSSelfDist'}]}, min_expires_in_s: {type: ['number', 'null']}}
+            token_buckets: {type: array, items: {type: object, additionalProperties: false, required: [action, tokens], properties: {action: {type: string}, tokens: {type: ['number', 'null']}}}}
+            cooldowns: {type: array, items: {type: object, additionalProperties: false, required: [action, active], properties: {action: {type: string}, active: {type: boolean}}}}
+            actions: {type: array, items: {type: object, additionalProperties: false, required: [action, outcome, count], properties: {action: {type: string}, outcome: {type: string}, count: {type: integer, minimum: 0}}}}
+            recovery_s: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/ODYSSelfDist'}]}
+        models:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [stream, model_version, authority_level, scored, abstained, abstain_reasons, inference_ms, input_completeness, scores, drift]
+            properties:
+              stream: {type: string}
+              model_version: {type: [string, 'null']}
+              authority_level: {type: string}
+              scored: {type: integer, minimum: 0}
+              abstained: {type: integer, minimum: 0}
+              abstain_reasons: {type: array, items: {$ref: '#/components/schemas/ODYSSelfCount'}}
+              inference_ms: {oneOf: [{type: 'null'}, {type: object, additionalProperties: false, required: [p50, p95, p99], properties: {p50: {type: ['number', 'null']}, p95: {type: ['number', 'null']}, p99: {type: ['number', 'null']}}}]}
+              input_completeness: {type: ['number', 'null']}
+              scores: {oneOf: [{type: 'null'}, {type: object, additionalProperties: false, required: [count, min, p50, p90, p99, max, mean], properties: {count: {type: integer, minimum: 0}, min: {type: ['number', 'null']}, p50: {type: ['number', 'null']}, p90: {type: ['number', 'null']}, p99: {type: ['number', 'null']}, max: {type: ['number', 'null']}, mean: {type: ['number', 'null']}}}]}
+              drift: {type: object, additionalProperties: false, required: [statistic, value, baseline_windows, current_windows], properties: {statistic: {type: string}, value: {type: ['number', 'null']}, baseline_windows: {type: integer, minimum: 0}, current_windows: {type: integer, minimum: 0}}}
+        inference_log:
+          type: array
+          maxItems: 50
+          items: {type: object, additionalProperties: false, required: [stream, subject, window_to, status, score, reason, duration_ms], properties: {stream: {type: string}, subject: {type: string}, window_to: {type: [string, 'null']}, status: {type: [string, 'null']}, score: {type: ['number', 'null']}, reason: {type: [string, 'null']}, duration_ms: {type: ['number', 'null']}}}
+        reports:
+          type: object
+          additionalProperties: false
+          required: [results, acceptance_rate, fallback_rate, llm_latency_s, tokens, cost_estimate_usd]
+          properties:
+            results: {type: array, items: {$ref: '#/components/schemas/ODYSSelfCount'}}
+            acceptance_rate: {type: ['number', 'null']}
+            fallback_rate: {type: ['number', 'null']}
+            llm_latency_s: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/ODYSSelfDist'}]}
+            tokens: {type: object, additionalProperties: false, required: [input, output], properties: {input: {type: integer, minimum: 0}, output: {type: integer, minimum: 0}}}
+            cost_estimate_usd: {type: ['number', 'null']}
+        safety:
+          type: object
+          additionalProperties: false
+          required: [guard_events, conformance]
+          properties:
+            guard_events: {type: array, items: {$ref: '#/components/schemas/ODYSSelfCount'}}
+            conformance: {type: object, additionalProperties: false, required: [status, violations, files], properties: {status: {type: string, enum: [PASS, VIOLATION, UNAVAILABLE, NONE]}, violations: {type: integer, minimum: 0}, files: {type: integer, minimum: 0}}}
+        traces: {type: object, additionalProperties: false, required: [count, spans], properties: {count: {type: integer, minimum: 0}, spans: {type: integer, minimum: 0}}}
+        content_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        file_sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
     ODYSLiveOperationSet:
       type: object
       additionalProperties: false

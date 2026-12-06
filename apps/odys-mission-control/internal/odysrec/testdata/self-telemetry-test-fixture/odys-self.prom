@@ -1,0 +1,328 @@
+# HELP odys_stage_duration_seconds Wall time of one ODYS pipeline stage (see docs/OBSERVABILITY.md for how each stage is measured).
+# TYPE odys_stage_duration_seconds histogram
+odys_stage_duration_seconds_bucket{stage="decision",le="0.01"} 0
+odys_stage_duration_seconds_bucket{stage="decision",le="0.05"} 0
+odys_stage_duration_seconds_bucket{stage="decision",le="0.1"} 0
+odys_stage_duration_seconds_bucket{stage="decision",le="0.25"} 1
+odys_stage_duration_seconds_bucket{stage="decision",le="0.5"} 2
+odys_stage_duration_seconds_bucket{stage="decision",le="1"} 2
+odys_stage_duration_seconds_bucket{stage="decision",le="2.5"} 2
+odys_stage_duration_seconds_bucket{stage="decision",le="5"} 2
+odys_stage_duration_seconds_bucket{stage="decision",le="10"} 2
+odys_stage_duration_seconds_bucket{stage="decision",le="30"} 2
+odys_stage_duration_seconds_bucket{stage="decision",le="60"} 2
+odys_stage_duration_seconds_bucket{stage="decision",le="120"} 2
+odys_stage_duration_seconds_bucket{stage="decision",le="300"} 2
+odys_stage_duration_seconds_bucket{stage="decision",le="600"} 2
+odys_stage_duration_seconds_bucket{stage="decision",le="+Inf"} 2
+odys_stage_duration_seconds_sum{stage="decision"} 0.49
+odys_stage_duration_seconds_count{stage="decision"} 2
+odys_stage_duration_seconds_bucket{stage="detection",le="0.01"} 0
+odys_stage_duration_seconds_bucket{stage="detection",le="0.05"} 0
+odys_stage_duration_seconds_bucket{stage="detection",le="0.1"} 0
+odys_stage_duration_seconds_bucket{stage="detection",le="0.25"} 0
+odys_stage_duration_seconds_bucket{stage="detection",le="0.5"} 0
+odys_stage_duration_seconds_bucket{stage="detection",le="1"} 1
+odys_stage_duration_seconds_bucket{stage="detection",le="2.5"} 1
+odys_stage_duration_seconds_bucket{stage="detection",le="5"} 1
+odys_stage_duration_seconds_bucket{stage="detection",le="10"} 1
+odys_stage_duration_seconds_bucket{stage="detection",le="30"} 1
+odys_stage_duration_seconds_bucket{stage="detection",le="60"} 1
+odys_stage_duration_seconds_bucket{stage="detection",le="120"} 1
+odys_stage_duration_seconds_bucket{stage="detection",le="300"} 1
+odys_stage_duration_seconds_bucket{stage="detection",le="600"} 1
+odys_stage_duration_seconds_bucket{stage="detection",le="+Inf"} 1
+odys_stage_duration_seconds_sum{stage="detection"} 0.5000000000000001
+odys_stage_duration_seconds_count{stage="detection"} 1
+odys_stage_duration_seconds_bucket{stage="evaluation",le="0.01"} 0
+odys_stage_duration_seconds_bucket{stage="evaluation",le="0.05"} 0
+odys_stage_duration_seconds_bucket{stage="evaluation",le="0.1"} 0
+odys_stage_duration_seconds_bucket{stage="evaluation",le="0.25"} 0
+odys_stage_duration_seconds_bucket{stage="evaluation",le="0.5"} 0
+odys_stage_duration_seconds_bucket{stage="evaluation",le="1"} 0
+odys_stage_duration_seconds_bucket{stage="evaluation",le="2.5"} 1
+odys_stage_duration_seconds_bucket{stage="evaluation",le="5"} 1
+odys_stage_duration_seconds_bucket{stage="evaluation",le="10"} 1
+odys_stage_duration_seconds_bucket{stage="evaluation",le="30"} 1
+odys_stage_duration_seconds_bucket{stage="evaluation",le="60"} 1
+odys_stage_duration_seconds_bucket{stage="evaluation",le="120"} 1
+odys_stage_duration_seconds_bucket{stage="evaluation",le="300"} 1
+odys_stage_duration_seconds_bucket{stage="evaluation",le="600"} 1
+odys_stage_duration_seconds_bucket{stage="evaluation",le="+Inf"} 1
+odys_stage_duration_seconds_sum{stage="evaluation"} 1.7
+odys_stage_duration_seconds_count{stage="evaluation"} 1
+odys_stage_duration_seconds_bucket{stage="features",le="0.01"} 0
+odys_stage_duration_seconds_bucket{stage="features",le="0.05"} 0
+odys_stage_duration_seconds_bucket{stage="features",le="0.1"} 0
+odys_stage_duration_seconds_bucket{stage="features",le="0.25"} 0
+odys_stage_duration_seconds_bucket{stage="features",le="0.5"} 0
+odys_stage_duration_seconds_bucket{stage="features",le="1"} 0
+odys_stage_duration_seconds_bucket{stage="features",le="2.5"} 1
+odys_stage_duration_seconds_bucket{stage="features",le="5"} 1
+odys_stage_duration_seconds_bucket{stage="features",le="10"} 1
+odys_stage_duration_seconds_bucket{stage="features",le="30"} 1
+odys_stage_duration_seconds_bucket{stage="features",le="60"} 1
+odys_stage_duration_seconds_bucket{stage="features",le="120"} 1
+odys_stage_duration_seconds_bucket{stage="features",le="300"} 1
+odys_stage_duration_seconds_bucket{stage="features",le="600"} 1
+odys_stage_duration_seconds_bucket{stage="features",le="+Inf"} 1
+odys_stage_duration_seconds_sum{stage="features"} 2.453
+odys_stage_duration_seconds_count{stage="features"} 1
+odys_stage_duration_seconds_bucket{stage="governance",le="0.01"} 0
+odys_stage_duration_seconds_bucket{stage="governance",le="0.05"} 0
+odys_stage_duration_seconds_bucket{stage="governance",le="0.1"} 0
+odys_stage_duration_seconds_bucket{stage="governance",le="0.25"} 0
+odys_stage_duration_seconds_bucket{stage="governance",le="0.5"} 1
+odys_stage_duration_seconds_bucket{stage="governance",le="1"} 1
+odys_stage_duration_seconds_bucket{stage="governance",le="2.5"} 1
+odys_stage_duration_seconds_bucket{stage="governance",le="5"} 1
+odys_stage_duration_seconds_bucket{stage="governance",le="10"} 1
+odys_stage_duration_seconds_bucket{stage="governance",le="30"} 1
+odys_stage_duration_seconds_bucket{stage="governance",le="60"} 1
+odys_stage_duration_seconds_bucket{stage="governance",le="120"} 1
+odys_stage_duration_seconds_bucket{stage="governance",le="300"} 1
+odys_stage_duration_seconds_bucket{stage="governance",le="600"} 1
+odys_stage_duration_seconds_bucket{stage="governance",le="+Inf"} 1
+odys_stage_duration_seconds_sum{stage="governance"} 0.42
+odys_stage_duration_seconds_count{stage="governance"} 1
+odys_stage_duration_seconds_bucket{stage="ingest",le="0.01"} 0
+odys_stage_duration_seconds_bucket{stage="ingest",le="0.05"} 0
+odys_stage_duration_seconds_bucket{stage="ingest",le="0.1"} 0
+odys_stage_duration_seconds_bucket{stage="ingest",le="0.25"} 0
+odys_stage_duration_seconds_bucket{stage="ingest",le="0.5"} 1
+odys_stage_duration_seconds_bucket{stage="ingest",le="1"} 1
+odys_stage_duration_seconds_bucket{stage="ingest",le="2.5"} 1
+odys_stage_duration_seconds_bucket{stage="ingest",le="5"} 1
+odys_stage_duration_seconds_bucket{stage="ingest",le="10"} 1
+odys_stage_duration_seconds_bucket{stage="ingest",le="30"} 1
+odys_stage_duration_seconds_bucket{stage="ingest",le="60"} 1
+odys_stage_duration_seconds_bucket{stage="ingest",le="120"} 1
+odys_stage_duration_seconds_bucket{stage="ingest",le="300"} 1
+odys_stage_duration_seconds_bucket{stage="ingest",le="600"} 1
+odys_stage_duration_seconds_bucket{stage="ingest",le="+Inf"} 1
+odys_stage_duration_seconds_sum{stage="ingest"} 0.2999999999999998
+odys_stage_duration_seconds_count{stage="ingest"} 1
+odys_stage_duration_seconds_bucket{stage="investigation",le="0.01"} 0
+odys_stage_duration_seconds_bucket{stage="investigation",le="0.05"} 1
+odys_stage_duration_seconds_bucket{stage="investigation",le="0.1"} 2
+odys_stage_duration_seconds_bucket{stage="investigation",le="0.25"} 2
+odys_stage_duration_seconds_bucket{stage="investigation",le="0.5"} 2
+odys_stage_duration_seconds_bucket{stage="investigation",le="1"} 2
+odys_stage_duration_seconds_bucket{stage="investigation",le="2.5"} 2
+odys_stage_duration_seconds_bucket{stage="investigation",le="5"} 2
+odys_stage_duration_seconds_bucket{stage="investigation",le="10"} 2
+odys_stage_duration_seconds_bucket{stage="investigation",le="30"} 2
+odys_stage_duration_seconds_bucket{stage="investigation",le="60"} 2
+odys_stage_duration_seconds_bucket{stage="investigation",le="120"} 2
+odys_stage_duration_seconds_bucket{stage="investigation",le="300"} 2
+odys_stage_duration_seconds_bucket{stage="investigation",le="600"} 2
+odys_stage_duration_seconds_bucket{stage="investigation",le="+Inf"} 2
+odys_stage_duration_seconds_sum{stage="investigation"} 0.11000000000000001
+odys_stage_duration_seconds_count{stage="investigation"} 2
+odys_stage_duration_seconds_bucket{stage="report",le="0.01"} 0
+odys_stage_duration_seconds_bucket{stage="report",le="0.05"} 0
+odys_stage_duration_seconds_bucket{stage="report",le="0.1"} 0
+odys_stage_duration_seconds_bucket{stage="report",le="0.25"} 0
+odys_stage_duration_seconds_bucket{stage="report",le="0.5"} 0
+odys_stage_duration_seconds_bucket{stage="report",le="1"} 0
+odys_stage_duration_seconds_bucket{stage="report",le="2.5"} 0
+odys_stage_duration_seconds_bucket{stage="report",le="5"} 0
+odys_stage_duration_seconds_bucket{stage="report",le="10"} 1
+odys_stage_duration_seconds_bucket{stage="report",le="30"} 1
+odys_stage_duration_seconds_bucket{stage="report",le="60"} 1
+odys_stage_duration_seconds_bucket{stage="report",le="120"} 1
+odys_stage_duration_seconds_bucket{stage="report",le="300"} 1
+odys_stage_duration_seconds_bucket{stage="report",le="600"} 1
+odys_stage_duration_seconds_bucket{stage="report",le="+Inf"} 1
+odys_stage_duration_seconds_sum{stage="report"} 9
+odys_stage_duration_seconds_count{stage="report"} 1
+odys_stage_duration_seconds_bucket{stage="scoring",le="0.01"} 0
+odys_stage_duration_seconds_bucket{stage="scoring",le="0.05"} 1
+odys_stage_duration_seconds_bucket{stage="scoring",le="0.1"} 1
+odys_stage_duration_seconds_bucket{stage="scoring",le="0.25"} 1
+odys_stage_duration_seconds_bucket{stage="scoring",le="0.5"} 1
+odys_stage_duration_seconds_bucket{stage="scoring",le="1"} 1
+odys_stage_duration_seconds_bucket{stage="scoring",le="2.5"} 1
+odys_stage_duration_seconds_bucket{stage="scoring",le="5"} 1
+odys_stage_duration_seconds_bucket{stage="scoring",le="10"} 1
+odys_stage_duration_seconds_bucket{stage="scoring",le="30"} 1
+odys_stage_duration_seconds_bucket{stage="scoring",le="60"} 1
+odys_stage_duration_seconds_bucket{stage="scoring",le="120"} 1
+odys_stage_duration_seconds_bucket{stage="scoring",le="300"} 1
+odys_stage_duration_seconds_bucket{stage="scoring",le="600"} 1
+odys_stage_duration_seconds_bucket{stage="scoring",le="+Inf"} 1
+odys_stage_duration_seconds_sum{stage="scoring"} 0.047
+odys_stage_duration_seconds_count{stage="scoring"} 1
+# HELP odys_incidents_total Incidents the Brain opened, by the policy tier of the strongest action it selected (high, low, none).
+# TYPE odys_incidents_total counter
+odys_incidents_total{severity="high"} 1
+# HELP odys_decisions_total Sealed Brain decisions, by decision mode and the policy tier of the selected action.
+# TYPE odys_decisions_total counter
+odys_decisions_total{mode="OBSERVE",tier="HIGH"} 1
+odys_decisions_total{mode="OBSERVE",tier="NONE"} 1
+# HELP odys_investigation_rounds Investigation rounds per decision.
+# TYPE odys_investigation_rounds histogram
+odys_investigation_rounds_bucket{le="0"} 0
+odys_investigation_rounds_bucket{le="1"} 1
+odys_investigation_rounds_bucket{le="2"} 2
+odys_investigation_rounds_bucket{le="3"} 2
+odys_investigation_rounds_bucket{le="4"} 2
+odys_investigation_rounds_bucket{le="5"} 2
+odys_investigation_rounds_bucket{le="10"} 2
+odys_investigation_rounds_bucket{le="15"} 2
+odys_investigation_rounds_bucket{le="20"} 2
+odys_investigation_rounds_bucket{le="+Inf"} 2
+odys_investigation_rounds_sum 3
+odys_investigation_rounds_count 2
+# HELP odys_investigation_queries Investigation queries per decision.
+# TYPE odys_investigation_queries histogram
+odys_investigation_queries_bucket{le="0"} 0
+odys_investigation_queries_bucket{le="1"} 0
+odys_investigation_queries_bucket{le="2"} 0
+odys_investigation_queries_bucket{le="3"} 1
+odys_investigation_queries_bucket{le="4"} 1
+odys_investigation_queries_bucket{le="5"} 1
+odys_investigation_queries_bucket{le="10"} 2
+odys_investigation_queries_bucket{le="15"} 2
+odys_investigation_queries_bucket{le="20"} 2
+odys_investigation_queries_bucket{le="+Inf"} 2
+odys_investigation_queries_sum 9
+odys_investigation_queries_count 2
+# HELP odys_investigation_end_total How investigations ended (the decision trace termination).
+# TYPE odys_investigation_end_total counter
+odys_investigation_end_total{reason="CONFIDENT"} 1
+odys_investigation_end_total{reason="NO_FURTHER_QUERIES"} 1
+# HELP odys_governance_verdicts_total Governance verdicts, by result and refusal rule (NONE when allowed; a refused verdict counts once per failed rule).
+# TYPE odys_governance_verdicts_total counter
+odys_governance_verdicts_total{verdict="ALLOWED",reason="NONE"} 1
+odys_governance_verdicts_total{verdict="REFUSED",reason="APPROVAL_REQUIRED"} 1
+odys_governance_verdicts_total{verdict="REFUSED",reason="BLAST_RADIUS"} 1
+# HELP odys_approvals_pending Approval requests open (undecided, unexpired) when the records were read.
+# TYPE odys_approvals_pending gauge
+odys_approvals_pending 1
+# HELP odys_approval_wait_seconds Time from an approval request to its decision.
+# TYPE odys_approval_wait_seconds histogram
+# HELP odys_approval_expires_in_seconds Seconds until the open approval request closest to expiry expires (no sample when none is open).
+# TYPE odys_approval_expires_in_seconds gauge
+# HELP odys_approvals_total Approval rounds, by outcome.
+# TYPE odys_approvals_total counter
+# HELP odys_token_bucket_tokens Tokens left in a governance token bucket after the last verdict that read it.
+# TYPE odys_token_bucket_tokens gauge
+odys_token_bucket_tokens{action="global"} 5
+odys_token_bucket_tokens{action="rollback"} 2
+# HELP odys_cooldown_active 1 when the last verdict on an action found it cooling down, else 0.
+# TYPE odys_cooldown_active gauge
+odys_cooldown_active{action="rollback"} 1
+# HELP odys_actions_total Connector answers to governed actions, by action and outcome.
+# TYPE odys_actions_total counter
+# HELP odys_recovery_seconds Measured time to recovery after an executed action.
+# TYPE odys_recovery_seconds histogram
+# HELP odys_model_inference_seconds Inference time of one model window (score record runtime).
+# TYPE odys_model_inference_seconds histogram
+odys_model_inference_seconds_bucket{stream="M1",le="0.001"} 0
+odys_model_inference_seconds_bucket{stream="M1",le="0.005"} 10
+odys_model_inference_seconds_bucket{stream="M1",le="0.01"} 10
+odys_model_inference_seconds_bucket{stream="M1",le="0.05"} 10
+odys_model_inference_seconds_bucket{stream="M1",le="0.1"} 10
+odys_model_inference_seconds_bucket{stream="M1",le="0.5"} 10
+odys_model_inference_seconds_bucket{stream="M1",le="1"} 10
+odys_model_inference_seconds_bucket{stream="M1",le="5"} 10
+odys_model_inference_seconds_bucket{stream="M1",le="+Inf"} 10
+odys_model_inference_seconds_sum{stream="M1"} 0.039
+odys_model_inference_seconds_count{stream="M1"} 10
+odys_model_inference_seconds_bucket{stream="M3",le="0.001"} 0
+odys_model_inference_seconds_bucket{stream="M3",le="0.005"} 2
+odys_model_inference_seconds_bucket{stream="M3",le="0.01"} 2
+odys_model_inference_seconds_bucket{stream="M3",le="0.05"} 2
+odys_model_inference_seconds_bucket{stream="M3",le="0.1"} 2
+odys_model_inference_seconds_bucket{stream="M3",le="0.5"} 2
+odys_model_inference_seconds_bucket{stream="M3",le="1"} 2
+odys_model_inference_seconds_bucket{stream="M3",le="5"} 2
+odys_model_inference_seconds_bucket{stream="M3",le="+Inf"} 2
+odys_model_inference_seconds_sum{stream="M3"} 0.007
+odys_model_inference_seconds_count{stream="M3"} 2
+odys_model_inference_seconds_bucket{stream="M4",le="0.001"} 1
+odys_model_inference_seconds_bucket{stream="M4",le="0.005"} 1
+odys_model_inference_seconds_bucket{stream="M4",le="0.01"} 1
+odys_model_inference_seconds_bucket{stream="M4",le="0.05"} 1
+odys_model_inference_seconds_bucket{stream="M4",le="0.1"} 1
+odys_model_inference_seconds_bucket{stream="M4",le="0.5"} 1
+odys_model_inference_seconds_bucket{stream="M4",le="1"} 1
+odys_model_inference_seconds_bucket{stream="M4",le="5"} 1
+odys_model_inference_seconds_bucket{stream="M4",le="+Inf"} 1
+odys_model_inference_seconds_sum{stream="M4"} 0.001
+odys_model_inference_seconds_count{stream="M4"} 1
+# HELP odys_model_input_completeness_ratio Mean share of the features present in the windows a stream scored or refused (1 - missing_fraction).
+# TYPE odys_model_input_completeness_ratio gauge
+odys_model_input_completeness_ratio{stream="M1"} 0.925
+odys_model_input_completeness_ratio{stream="M3"} 0.875
+# HELP odys_model_scored_total Windows a model stream scored.
+# TYPE odys_model_scored_total counter
+odys_model_scored_total{stream="M1"} 10
+odys_model_scored_total{stream="M3"} 2
+odys_model_scored_total{stream="M4"} 0
+# HELP odys_model_abstained_total Windows a model stream abstained on, by reason.
+# TYPE odys_model_abstained_total counter
+odys_model_abstained_total{stream="M4",reason="INSUFFICIENT_HISTORY"} 1
+# HELP odys_model_authority_level Earned authority of a stream: 0 SHADOW, 1 ADVISE, 2 ACT_LOW (v1 caps at ADVISE).
+# TYPE odys_model_authority_level gauge
+odys_model_authority_level{stream="M1"} 1
+odys_model_authority_level{stream="M3"} 1
+odys_model_authority_level{stream="M4"} 1
+# HELP odys_model_score Distribution of the SHADOW scores of a stream.
+# TYPE odys_model_score summary
+odys_model_score{stream="M1",quantile="0.5"} 0.11
+odys_model_score{stream="M1",quantile="0.9"} 0.6
+odys_model_score{stream="M1",quantile="0.99"} 0.7
+odys_model_score_sum{stream="M1"} 2.16
+odys_model_score_count{stream="M1"} 10
+odys_model_score{stream="M3",quantile="0.5"} 0.3
+odys_model_score{stream="M3",quantile="0.9"} 0.31
+odys_model_score{stream="M3",quantile="0.99"} 0.31
+odys_model_score_sum{stream="M3"} 0.61
+odys_model_score_count{stream="M3"} 2
+# HELP odys_model_score_drift Report-only drift of a stream: |mean(later windows) - mean(early-episode baseline)| / sd(baseline). Never an input of a decision.
+# TYPE odys_model_score_drift gauge
+odys_model_score_drift{stream="M1"} 45.247627850385214
+# HELP odys_reports_total Incident reports, by the outcome of their LLM pass (llm.status).
+# TYPE odys_reports_total counter
+odys_reports_total{result="ACCEPTED"} 1
+odys_reports_total{result="REJECTED"} 1
+# HELP odys_llm_request_seconds Latency of one LLM request of the incident-report narrator.
+# TYPE odys_llm_request_seconds histogram
+odys_llm_request_seconds_bucket{le="0.01"} 0
+odys_llm_request_seconds_bucket{le="0.05"} 0
+odys_llm_request_seconds_bucket{le="0.1"} 0
+odys_llm_request_seconds_bucket{le="0.25"} 0
+odys_llm_request_seconds_bucket{le="0.5"} 0
+odys_llm_request_seconds_bucket{le="1"} 0
+odys_llm_request_seconds_bucket{le="2.5"} 2
+odys_llm_request_seconds_bucket{le="5"} 2
+odys_llm_request_seconds_bucket{le="10"} 2
+odys_llm_request_seconds_bucket{le="30"} 2
+odys_llm_request_seconds_bucket{le="60"} 2
+odys_llm_request_seconds_bucket{le="120"} 2
+odys_llm_request_seconds_bucket{le="300"} 2
+odys_llm_request_seconds_bucket{le="600"} 2
+odys_llm_request_seconds_bucket{le="+Inf"} 2
+odys_llm_request_seconds_sum 4.300000000000001
+odys_llm_request_seconds_count 2
+# HELP odys_llm_tokens_total LLM tokens recorded by the incident-report narrator.
+# TYPE odys_llm_tokens_total counter
+odys_llm_tokens_total{direction="input"} 2300
+odys_llm_tokens_total{direction="output"} 550
+# HELP odys_llm_cost_estimate ESTIMATED LLM cost in USD from the recorded token counts and the price table of apps/odys-reports/reports-config.json (not a bill).
+# TYPE odys_llm_cost_estimate gauge
+odys_llm_cost_estimate 0.0152
+# HELP odys_guard_events_total Safety guard refusals recorded by governance, the connector and the servers.
+# TYPE odys_guard_events_total counter
+odys_guard_events_total{kind="blast_radius"} 1
+# HELP odys_conformance_violations_total Safety-specification violations found by the conformance checker (sum over CONFORMANCE.json files).
+# TYPE odys_conformance_violations_total counter
+odys_conformance_violations_total 0
+# HELP odys_conformance_status 1 for the current conformance status (NONE: no CONFORMANCE.json yet).
+# TYPE odys_conformance_status gauge
+odys_conformance_status{status="PASS"} 1
+# HELP odys_self_telemetry_errors_total Instrumentation calls that failed and were swallowed (they never reach a decision).
+# TYPE odys_self_telemetry_errors_total counter
+odys_self_telemetry_errors_total 0

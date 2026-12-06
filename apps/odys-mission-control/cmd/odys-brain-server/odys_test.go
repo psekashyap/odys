@@ -69,8 +69,9 @@ func odysHandler(t *testing.T, bundle synth.Options, o odysrec.Options) http.Han
 }
 
 type odysEnv struct {
-	State  string `json:"state"`
-	Source struct {
+	State      string `json:"state"`
+	ReasonCode string `json:"reason_code"`
+	Source     struct {
 		Kind   string `json:"kind"`
 		Schema string `json:"schema"`
 		SHA256 string `json:"sha256"`

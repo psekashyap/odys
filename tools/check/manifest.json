@@ -197,6 +197,15 @@
    ]
   },
   {
+   "id": "self-observability",
+   "title": "ODYS self-observability: passive hooks (every record unchanged while the telemetry raises), bounded labels, one trace per incident, conformance and report metrics, the alert rules and dashboard, and ODYS telemetry kept out of the Brain's input",
+   "timeout_s": 90,
+   "commands": [
+    {"unittest": "factory/tests/test_self_observability.py"},
+    {"unittest": "factory/tests/test_self_observability_separation.py"}
+   ]
+  },
+  {
    "id": "d1-d2-regressions",
    "title": "D1 (a launch refused before its world must not stop the campaign) and D2 (a malformed GO record must not cost Q1/Q2)",
    "timeout_s": 120,

@@ -47,10 +47,13 @@ export const LIVE_OPERATED = 'LIVE_OPERATION_AS_STATED_BY_THE_RECORDS'
 export const LIVE_OPS_ROUTE = '/api/v1/brain/odys/live-operations'
 // the evaluator scorecards (odys.episode-scorecard.v1, odys.campaign-scorecard.v1): a LIVE set is served LIVE_NOT_VERIFIED
 export const SCORECARDS_ROUTE = '/api/v1/evaluator/odys/scorecards'
+// ODYS's own telemetry (odys.self-telemetry.v1): a record that states LIVE is served LIVE_NOT_VERIFIED
+export const SELF_TELEMETRY_ROUTE = '/api/v1/brain/odys/self-telemetry'
 const LIVE_REASON_OF: Record<string, typeof LIVE_OBSERVED | typeof LIVE_OPERATED> = {
   [LIVE_ROUTE]: LIVE_OBSERVED,
   [LIVE_OPS_ROUTE]: LIVE_OPERATED,
   [SCORECARDS_ROUTE]: LIVE_OBSERVED,
+  [SELF_TELEMETRY_ROUTE]: LIVE_OBSERVED,
 }
 
 const STATES = new Set(['REPLAY', 'SYNTHETIC', 'SHADOW', STATE_LIVE, 'LIVE_NOT_VERIFIED', 'UNAVAILABLE', 'NOT_IMPLEMENTED'])

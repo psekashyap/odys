@@ -70,6 +70,7 @@ type Store struct {
 	liveOps   *providers.LiveOperationSet // odys.live-operation.v1 (liveops.go); nil: not configured
 	liveRem   *LiveRemediation            // approvals and the connector journal (approvals.go); nil: not configured
 	incident  *providers.IncidentReports  // odys.incident-report.v1 (incident.go); nil: not configured
+	selfTel   *selfTelemetry              // odys.self-telemetry.v1 (selftelemetry.go); nil: not configured
 	part      *bundle.Partition
 	acct      resource.Account
 	cache     *chunkCache

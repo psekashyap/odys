@@ -7,6 +7,7 @@ import { LiveObservations, LiveOperations, OdysDecisions, OdysRefusals, OdysRepl
 import { Loading, Panel } from '../components/DataState'
 import RecordNavigator, { type Column } from '../components/RecordNavigator'
 import { Approvals, LiveEpisode } from '../components/Remediation'
+import { BrainHealth } from '../components/SelfTelemetry'
 import { BRAIN_CAPABILITIES } from '../contracts'
 import { ms, pct, tplus } from '../lib/format'
 import { stepIndex } from '../lib/health'
@@ -101,6 +102,17 @@ export default function BrainView() {
         </div>
         <Approvals scope={scope} />
         <LiveEpisode scope={scope} />
+      </section>
+
+      <section className="odys-section" aria-label="Brain health">
+        <div className="section-head">
+          <h2>Brain health</h2>
+          <p>
+            ODYS&apos;s own telemetry: how the pipeline, the Brain, governance and the report narrator ran. It is kept apart from the world&apos;s telemetry
+            above and never reaches the Brain.
+          </p>
+        </div>
+        <BrainHealth scope={scope} />
       </section>
 
       <Capabilities />

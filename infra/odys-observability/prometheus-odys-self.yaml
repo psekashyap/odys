@@ -1,0 +1,24 @@
+# ODYS self-observability: the Prometheus configuration of ODYS's OWN metrics.
+# It is separate from the world's telemetry (infra/arena-observability, job
+# arena-node, arena-* namespaces): a different Prometheus, a different job, a
+# loopback target on the ODYS host, never a Kubernetes pod of a world. The
+# Brain reads only sealed BrainViews projected from the arena-node job, whose
+# query selects arena-* namespaces and the world metric families
+# (arena/internal/brainview/metrics.go), so no odys_* series can reach it.
+#
+# Target: `python3 -I -B factory/self_observability.py serve --run <run> --port 9469`
+# (loopback /metrics; docs/OBSERVABILITY.md).
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  evaluation_interval: 30s
+rule_files:
+  - odys-alerts.rules.yaml
+scrape_configs:
+  - job_name: odys-self
+    metrics_path: /metrics
+    scheme: http
+    static_configs:
+      - targets: ["127.0.0.1:9469"]
+        labels:
+          odys_telemetry: self
