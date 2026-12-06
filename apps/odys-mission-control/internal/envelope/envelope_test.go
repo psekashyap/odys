@@ -18,7 +18,9 @@ import (
 // declared once (envelope.StateLive) and served only through envelope.Live,
 // which only the verified live producers call: internal/brainplane/approvals.go
 // reads the connector's hash-chained journal and the approval records when the
-// request arrives and verifies them itself. No other Go source may name a LIVE
+// request arrives and verifies them itself, and internal/brainplane/approvaldecisions.go
+// serves a decision it has just recorded only as it reads it back through that
+// same verified loader. No other Go source may name a LIVE
 // value. One more exemption, input only: providers.DataStatedLive, declared
 // once in internal/providers/statedlive.go, is the data state a live record
 // states. It may appear only as an operand of == or != in the two live
@@ -71,7 +73,11 @@ var statedLiveUsers = map[string]bool{"internal/brainplane/liveobs.go": true, "i
 
 // liveProducers are the only files that may serve LIVE (envelope.Live,
 // envelope.StateLive).
-var liveProducers = map[string]bool{"internal/brainplane/approvals.go": true}
+var liveProducers = map[string]bool{
+	"internal/brainplane/approvals.go": true,
+	// serves only the decision it reads back through the same verified loader (Approvals)
+	"internal/brainplane/approvaldecisions.go": true,
+}
 
 func liveStateViolations(root string) ([]string, error) {
 	live := regexp.MustCompile(`"LIVE"`)

@@ -307,7 +307,7 @@ class Integrate(Repos):
 
     def test_a_running_campaign_process_refuses(self):
         # a harmless sleeper whose command line carries the marker the script looks for (bash -c would exec it away)
-        p = subprocess.Popen([sys.executable, '-I', '-c', 'import time; time.sleep(60)', 'fixture-not-a-campaign/live_campaign.py'])
+        p = subprocess.Popen([sys.executable, '-I', '-c', 'import time; time.sleep(60)', 'fixture-not-a-campaign/cli.py', 'factory'])
         try:
             self.expect('check', 2, 'campaign, launch or post-seal process is running')
         finally:

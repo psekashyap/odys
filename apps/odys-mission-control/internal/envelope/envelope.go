@@ -15,7 +15,8 @@ const APIVersion = "odys.api.v1"
 // State is the data state of one response. LIVE is served only by the
 // verified live producers of this host (brainplane/approvals.go: the
 // connector's hash-chained journal and the approval records, read when the
-// request arrives); TestLiveStateOnlyFromLiveProducers pins that no other
+// request arrives; brainplane/approvaldecisions.go serves a recorded decision
+// only as read back through that loader); TestLiveStateOnlyFromLiveProducers pins that no other
 // code can name it.
 type State string
 
