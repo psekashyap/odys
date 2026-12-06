@@ -13,6 +13,11 @@ files and schemas) or the report modules (a dynamic load or a read would have to
 line: ops/factory/v2/local_env.py (reached through connector/approvals.py, which takes its home paths) names the report
 tool as the path of a child that post_seal launches after the evaluator; it never imports the tool and reads nothing the
 reports write.
+
+NOTE: limits of this static check (known, not covered): exec() or compile() of a file's text (exec(open(path).read()))
+is not followed as a load; getattr(importlib, 'import_module')(...) and other loaders reached through getattr or an
+alias the AST cannot resolve are not seen; and a runtime basename collision (a module of the same name earlier on
+sys.path at run time, e.g. a stray grounding.py) is not modelled, since the graph resolves names against the repository.
 """
 import ast
 import glob
