@@ -27,7 +27,8 @@ DETECTION = 'EVERY_OBSERVED_SAMPLE_INSTANT'
 REASSESS_EVERY_S = 30
 MAX_REASSESSMENTS = 12
 HORIZON_S = 360
-EXPIRES_AFTER_S = 60          # expires_at = decided_at + 60 s for RECOMMEND, null otherwise
+EXPIRES_AFTER_S = 150         # expires_at = decided_at + 150 s for RECOMMEND, null otherwise (owner 2026-12-07: outlives
+#                                 the 90 s effect-observed wait, so a recommendation made at detection can still be governed)
 RESOLUTION_RULE = ('SYMPTOMS_RESOLVED when, at two consecutive reassessment cutoffs, none of the signals the detector '
                    'monitors is outside its baseline band')
 # How the rule is applied (fixed here, before any run, and hashed with the constants).

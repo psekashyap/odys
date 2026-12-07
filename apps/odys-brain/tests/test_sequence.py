@@ -84,7 +84,7 @@ def norm(d):
 class TestSchedule(unittest.TestCase):
     def test_constants_fixed_and_hashed(self):
         self.assertEqual((seqmod.DETECTION, seqmod.REASSESS_EVERY_S, seqmod.MAX_REASSESSMENTS, seqmod.HORIZON_S,
-                          seqmod.EXPIRES_AFTER_S), ('EVERY_OBSERVED_SAMPLE_INSTANT', 30, 12, 360, 60))
+                          seqmod.EXPIRES_AFTER_S), ('EVERY_OBSERVED_SAMPLE_INSTANT', 30, 12, 360, 150))
         self.assertEqual(seqmod.RESOLUTION_RULE, 'SYMPTOMS_RESOLVED when, at two consecutive reassessment cutoffs, '
                          'none of the signals the detector monitors is outside its baseline band')
         self.assertEqual(seqmod.POLICY_SHA256, contracts.sha256_obj(seqmod.SCHEDULE))
@@ -128,7 +128,7 @@ class TestLifecycle(unittest.TestCase):
                     self.assertEqual(q['final'], i == len(ds) - 1)
                     self.assertEqual(d['expires_at'] is not None, d['outcome']['kind'] == 'RECOMMEND')
                     if d['expires_at']:
-                        self.assertAlmostEqual(ts(d['expires_at']) - ts(d['decided_at']), 60.0, places=3)
+                        self.assertAlmostEqual(ts(d['expires_at']) - ts(d['decided_at']), 150.0, places=3)
                     for a in d['candidate_actions']:
                         k = (a['kind'], a['target'])
                         self.assertEqual(keys.setdefault(k, a['idempotency_key']), a['idempotency_key'])

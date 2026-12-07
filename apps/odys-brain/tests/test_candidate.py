@@ -31,7 +31,7 @@ from odys_brain.decide import decide  # noqa: E402
 from odys_brain.view import View  # noqa: E402
 
 T0 = synth.T0
-FROZEN_POLICY_SHA256 = '02a691946debd7c75f34ae76eddc371ac31246d1f113cf0ea201afcafcbc68e1'   # Brain 0.3.0 (frozen)
+FROZEN_POLICY_SHA256 = '4ee032c9ca4a0989dd02f7fa056990839185d56a280e73ed62e46dd3bd4af9ca'   # Brain 0.3.0 schedule, expires_after_s 150 (owner 2026-12-07; was 02a69194...)
 # The Brain source whose records OFF must reproduce byte for byte: the last commit that changed apps/odys-brain,
 # contracts or the committed model authority. Re-pinned from dbc3adc7 (H3a) after the intended Brain changes since, each
 # of which changed the records of these cases: the explanation bundle (3401e896), earned model authority (062ece91,
