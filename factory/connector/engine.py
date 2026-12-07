@@ -17,7 +17,8 @@ Assessment (one path; every failed check is listed):
   WORLD_NAMESPACE (arena-*), EPISODE_NAMESPACE (the namespace is arena-<episode>, correlation.experiment_id),
   NAMESPACE_OWNED (exists, not deleting, both ownership labels; read live),
   ONE_ACTION_PER_EPISODE (global.max_actions_per_episode executed actions per episode; ported MaxHandoffActions),
-  writer-lock and in-episode-controller conflicts, TARGET_STATE_READ, PARAMS_WITHIN_POLICY (scale bounds, load-shed level),
+  writer-lock and in-episode-controller conflicts (the Factory WRITER.lock passes held only by the request's own episode
+  run, Conflicts.own_episode_holder), TARGET_STATE_READ, PARAMS_WITHIN_POLICY (scale bounds, load-shed level),
   BLAST_RADIUS (pods affected <= the action's blast_radius.max_pods), NO_ROLLOUT_IN_PROGRESS, CAPACITY_HEADROOM (scale up),
   APPROVAL (a HIGH action: an unexpired, unused approval of its decision hash, approvals.py).
 Status: REJECTED = malformed or outside the policy; BLOCKED = allowed in principle but a safety precondition fails now; EXPIRED;
@@ -217,11 +218,29 @@ def world_binding(worlds_dir, namespace):
     return rec if isinstance(rec, dict) and rec.get('schema') == WORLD_SCHEMA and rec.get('namespace') == namespace else None
 
 
+# The guarded Factory backend's record of who holds <store>/WRITER.lock (arena_episode.GuardedArenaBackend writes it right
+# after it takes the lock and removes it at release; the same names there). INTERFACES §3: the one scoped exception below.
+WRITER_HOLDER = 'WRITER-HOLDER.json'
+WRITER_HOLDER_SCHEMA = 'odys.factory.writer-holder.v1'
+
+
+def pid_alive(pid):
+    """Whether a process with this pid exists (signal 0; a process of another user exists too)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 class Conflicts:
     """Single-writer and controller-conflict probes (read-only: /proc/locks and the V2 store's public files)."""
 
-    def __init__(self, v1_lock=V1_LOCK, v2_lock=V2_LOCK, v2_store=V2_ROOT, lock_holders=proc_locks_holders):
+    def __init__(self, v1_lock=V1_LOCK, v2_lock=V2_LOCK, v2_store=V2_ROOT, lock_holders=proc_locks_holders, pid_alive=pid_alive):
         self.v1_lock, self.v2_lock, self.v2_store, self.lock_holders = v1_lock, v2_lock, v2_store, lock_holders
+        self.pid_alive = pid_alive
 
     def running_inepisode_remediation(self):
         d = os.path.join(self.v2_store, 'experiments')
@@ -235,9 +254,35 @@ class Conflicts:
                 out.append(n)
         return out
 
-    def checks(self, factory_store=None):
+    def own_episode_holder(self, factory_store, held, request):
+        """The writer holder record when the Factory WRITER.lock is held by the guarded run of THIS request's own episode
+        (INTERFACES §3), else None: the /proc/locks holders are exactly {holder.pid}, that pid is alive, holder.namespace is
+        the request's target namespace and holder.episode_id (lower case) is its correlation.experiment_id. The record must be
+        a trusted file (regular, bounded, owned by this uid, not group- or world-writable)."""
+        if not isinstance(request, dict) or not held:
+            return None
+        path = os.path.join(os.path.dirname(store_mod.paths(factory_store)['writer_lock']), WRITER_HOLDER)
+        try:
+            h = trust.read_json(path, trust.MAX_SMALL, 'writer holder')
+        except trust.Untrusted:
+            return None
+        if not isinstance(h, dict) or h.get('schema') != WRITER_HOLDER_SCHEMA:
+            return None
+        pid, ep, ns = h.get('pid'), h.get('episode_id'), h.get('namespace')
+        if not (isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 and isinstance(ep, str) and ep
+                and isinstance(ns, str) and ns):
+            return None
+        target, corr = request.get('target') or {}, request.get('correlation') or {}
+        if set(held) != {pid} or ns != target.get('namespace') or ep.lower() != corr.get('experiment_id') \
+                or not self.pid_alive(pid):
+            return None
+        return h
+
+    def checks(self, factory_store=None, request=None):
         """factory_store: the store (store.py) whose WRITER.lock the guarded Factory backend holds while it changes a world (fault
-        injection, cleanup). Without it the Factory writer cannot be checked, so the check fails closed."""
+        injection, cleanup). Without it the Factory writer cannot be checked, so the check fails closed. request: the request
+        being assessed; a held lock passes only when it is held by that request's own episode run (own_episode_holder,
+        INTERFACES §3), never without a request."""
         c = []
         for name, path in (('V1_WRITER_LOCK_FREE', self.v1_lock), ('V2_EXPERIMENT_WRITER_LOCK_FREE', self.v2_lock)):
             held = self.lock_holders(path)
@@ -246,7 +291,11 @@ class Conflicts:
             c.append(('FACTORY_WRITER_LOCK_FREE', False, 'no factory_store configured: the Factory writer lock cannot be checked'))
         else:
             held = self.lock_holders(store_mod.paths(factory_store)['writer_lock'])
-            c.append(('FACTORY_WRITER_LOCK_FREE', not held, 'held by %d process(es)' % len(held) if held else 'free'))
+            own = self.own_episode_holder(factory_store, held, request)
+            if own:
+                c.append(('FACTORY_WRITER_LOCK_FREE', True, "held by this episode's own run (pid %d, %s)" % (own['pid'], own['episode_id'])))
+            else:
+                c.append(('FACTORY_WRITER_LOCK_FREE', not held, 'held by %d process(es)' % len(held) if held else 'free'))
         live = self.running_inepisode_remediation()
         c.append(('NO_INEPISODE_FACTORY_REMEDIATION', not live,
                   'FACTORY_AUTO_REMEDIATION=true experiment(s) running: %s' % live[:5] if live else 'none'))
@@ -687,7 +736,7 @@ class Engine:
             env = common.read_json(cfg['environment_path']) if cfg and cfg.get('environment_path') else None
         except (OSError, ValueError):
             env = None
-        checks += self.conflicts.checks((cfg or {}).get('factory_store'))
+        checks += self.conflicts.checks((cfg or {}).get('factory_store'), req)
         try:
             nsv = self._namespace_view(ns)
             err = None

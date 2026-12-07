@@ -844,6 +844,113 @@ class TestFactoryWriterLock(unittest.TestCase):
         self.assertEqual(f.fake.ops, [])
 
 
+class TestWriterLockEpisodeException(unittest.TestCase):
+    """INTERFACES §3: the one scoped exception to FACTORY_WRITER_LOCK_FREE. The guarded backend holding <store>/WRITER.lock
+    for THIS request's episode (WRITER-HOLDER.json: pid, episode_id, namespace) does not block it; anything else does."""
+    PID = 4242
+
+    def setUp(self):
+        self.f = Fixture()
+        self.f.engine.conflicts = self.conflicts(alive={self.PID})
+        self.store = os.path.join(self.f.d, 'factory-store')
+        self.lock = os.path.join(self.store, 'WRITER.lock')
+
+    def conflicts(self, alive):
+        return eng.Conflicts(v1_lock='/v1/WRITER.lock', v2_lock='/v2/WRITER.lock', v2_store=self.f.v2store,
+                             lock_holders=lambda p: self.f.locks.get(p, []), pid_alive=lambda pid: pid in alive)
+
+    def holder(self, **over):
+        doc = {'schema': eng.WRITER_HOLDER_SCHEMA, 'pid': self.PID, 'episode_id': 'ep1', 'namespace': 'arena-ep1',
+               'run_dir': os.path.join(self.store, 'runs', 'ep1'), 'acquired_at': '2026-11-03T00:00:00Z'}
+        doc.update(over)
+        path = os.path.join(self.store, eng.WRITER_HOLDER)
+        wj(path, doc)
+        os.chmod(path, 0o600)
+        return doc
+
+    def check(self, req):
+        c = {x['check']: x for x in self.f.engine.conflicts.checks(self.store, req)}
+        return c['FACTORY_WRITER_LOCK_FREE']
+
+    def test_this_episodes_own_run_does_not_block(self):
+        self.f.locks[self.lock] = [self.PID]
+        self.holder()
+        c = self.check(self.f.req())
+        self.assertTrue(c['ok'], c)
+        self.assertEqual(c['detail'], "held by this episode's own run (pid %d, ep1)" % self.PID)
+        r = self.f.handle(self.f.req())
+        self.assertNotIn('FACTORY_WRITER_LOCK_FREE', codes(r))
+        self.assertEqual(len(self.f.fake.ops), 1, r)
+
+    def test_episode_id_compares_lower_case(self):
+        self.f.locks[self.lock] = [self.PID]
+        self.holder(episode_id='EP1')
+        self.assertTrue(self.check(self.f.req())['ok'])
+
+    def test_free_lock_still_passes(self):
+        c = self.check(self.f.req())
+        self.assertTrue(c['ok'])
+        self.assertEqual(c['detail'], 'free')
+
+    def assert_blocks(self, req=None):
+        c = self.check(req or self.f.req())
+        self.assertFalse(c['ok'], c)
+        self.assertEqual(c['class'], 'BLOCK')
+        r = self.f.handle(req or self.f.req())
+        self.assertEqual(r['status'], 'BLOCKED')
+        self.assertIn('FACTORY_WRITER_LOCK_FREE', codes(r))
+        self.assertEqual(self.f.fake.ops, [])
+
+    def test_no_holder_record_blocks(self):
+        self.f.locks[self.lock] = [self.PID]
+        self.assert_blocks()
+
+    def test_another_episode_blocks(self):
+        self.f.locks[self.lock] = [self.PID]
+        self.holder(episode_id='ep2', namespace='arena-ep2')
+        self.assert_blocks()
+
+    def test_another_namespace_blocks(self):
+        self.f.locks[self.lock] = [self.PID]
+        self.holder(namespace='arena-ep2')
+        self.assert_blocks()
+
+    def test_lock_held_by_another_process_blocks(self):
+        self.f.locks[self.lock] = [self.PID + 1]
+        self.holder()
+        self.assert_blocks()
+
+    def test_a_second_holder_blocks(self):
+        self.f.locks[self.lock] = [self.PID, self.PID + 1]
+        self.holder()
+        self.assert_blocks()
+
+    def test_dead_holder_pid_blocks(self):
+        self.f.locks[self.lock] = [self.PID]
+        self.holder()
+        self.f.engine.conflicts = self.conflicts(alive=set())
+        self.assert_blocks()
+
+    def test_malformed_or_foreign_holder_blocks(self):
+        self.f.locks[self.lock] = [self.PID]
+        for bad in ({'schema': 'other'}, {'pid': str(self.PID)}, {'pid': True}, {'episode_id': None}, {'namespace': 7}):
+            self.holder(**bad)
+            self.assertFalse(self.check(self.f.req())['ok'], bad)
+        self.holder()
+        os.chmod(os.path.join(self.store, eng.WRITER_HOLDER), 0o666)   # writable by others: not trusted
+        self.assertFalse(self.check(self.f.req())['ok'])
+
+    def test_without_a_request_a_held_lock_blocks(self):
+        self.f.locks[self.lock] = [self.PID]
+        self.holder()
+        c = {x['check']: x for x in self.f.engine.conflicts.checks(self.store)}
+        self.assertFalse(c['FACTORY_WRITER_LOCK_FREE']['ok'])
+
+    def test_holder_file_name_matches_the_backend(self):
+        from factory import arena_episode as ae
+        self.assertEqual((eng.WRITER_HOLDER, eng.WRITER_HOLDER_SCHEMA), (ae.WRITER_HOLDER, ae.WRITER_HOLDER_SCHEMA))
+
+
 class Raising:
     """An executor test double whose execute raises (a crash or bug after EXECUTION_STARTED); counts calls."""
 
