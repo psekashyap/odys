@@ -3450,6 +3450,195 @@ class LocalFactory(LocalFactoryBase):
         self.assertEqual(rec['episodes'][0]['post_seal']['status'], 'NOT_RUN')
         self.assertIs(signal.getsignal(signal.SIGTERM), before, 'the handler is the caller\'s again')
 
+    # ---- the live remediation loop of every episode (INTERFACES §5)
+    class LoopDouble:
+        """The live loop launcher's double: records start / signal_stop / stop in one event list with the runner's launches."""
+
+        def __init__(self, events):
+            self.events, self.n = events, 0
+
+        def start(self, slot, out, campaign_id, mode):
+            self.n += 1
+            root = le.live_lane_root(slot['home'])
+            self.events.append(('start', slot['name'], out, campaign_id, mode, stat.S_IMODE(os.lstat(root).st_mode)))
+            return {'name': slot['name'], 'pid': 4000 + self.n, 'out': out}
+
+        def signal_stop(self, handles):
+            self.events.append(('signal_stop', [h['pid'] for h in handles]))
+
+        def stop(self, handles):
+            self.events.append(('stop', [h['pid'] for h in handles]))
+            return {h['name']: {'pid': h['pid'], 'exit': 0, 'stopped_by': 'STOP-LOOP'} for h in handles}
+
+    def loop_runner(self, events, fail=None):
+        runner, _ = self.recorder()
+
+        def run(argv, env, cwd):
+            fam = argv[argv.index('--family') + 1]
+            events.append(('child', fam))
+            if fail and fam in fail:
+                raise fail[fam]
+            return runner(argv, env, cwd)
+        return run
+
+    def test_every_episode_runs_one_live_loop_started_before_its_child_and_stopped_after_it(self):
+        events, shas = [], []
+        root = os.path.join(self.d, 'post-seal')
+        ps, _ = self.post_sealer()
+        run = self.loop_runner(events)
+
+        def capture(argv, env, cwd):                          # the child; then what its loop leaves for its episode
+            rc = run(argv, env, cwd)
+            fam = argv[argv.index('--family') + 1]
+            d = os.path.join(events[0][2], 'ep-' + fam)
+            os.makedirs(d, exist_ok=True)
+            shas.append(common.write_once(os.path.join(d, le.LIVE_LOOP_RECORD), {'episode_id': 'ep-' + fam}))
+            return rc
+        out = self.execute(['F01', 'F03'], runner=capture, post_seal_root=root, post_seal_fn=ps, live_loop=self.LoopDouble(events),
+                           mode='observe')
+        self.assertEqual(out['status'], 'COMPLETE')
+        live_dir = os.path.join(le.post_seal_dir(root, out['campaign_id']), 'live')
+        lane_mode = 0o700
+        self.assertEqual(events, [('start', 'odys-local', live_dir, out['campaign_id'], 'observe', lane_mode), ('child', 'F01'),
+                                  ('signal_stop', [4001]), ('stop', [4001]),
+                                  ('start', 'odys-local', live_dir, out['campaign_id'], 'observe', lane_mode), ('child', 'F03'),
+                                  ('signal_stop', [4002]), ('stop', [4002])])
+        rec = common.read_json(out['campaign'])
+        self.assertEqual(rec['live_dir'], live_dir)
+        for e, pid, sha in zip(rec['episodes'], (4001, 4002), shas):
+            ll = e['live_loop']
+            self.assertEqual((ll['pid'], ll['exit'], ll['stopped_by'], ll['live_loop_json_sha256']), (pid, 0, 'STOP-LOOP', sha))
+            self.assertEqual(ll['live_loop_json'], os.path.join(live_dir, e['episode_id'], le.LIVE_LOOP_RECORD))
+        root_dir = le.live_lane_root(self.home)
+        self.assertEqual((root_dir, stat.S_IMODE(os.lstat(root_dir).st_mode)), (os.path.join(self.home, 'live-lane'), 0o700))
+
+    def test_the_live_loop_is_stopped_on_every_exit_path_of_the_wave(self):
+        for fail, status in ((le.ChildInterrupted(130), 'INTERRUPTED'), (OSError('no exec'), 'FAILED'),
+                             (KeyboardInterrupt(), 'INTERRUPTED'), (le.Terminated(signal.SIGTERM), 'INTERRUPTED'),
+                             (RuntimeError('anything'), 'FAILED')):
+            with self.subTest(type(fail).__name__):
+                events = []
+                out = self.execute(['F01', 'F03'], runner=self.loop_runner(events, fail={'F01': fail}),
+                                   live_loop=self.LoopDouble(events))
+                self.assertEqual(out['status'], status)
+                self.assertEqual([x[0] for x in events], ['start', 'child', 'signal_stop', 'stop'], 'F03 never launched')
+                rec = common.read_json(out['campaign'])
+                self.assertEqual(rec['episodes'][0]['live_loop']['pid'], 4001)
+                self.assertEqual(rec['live_dir'], os.path.join(self.home, 'live-loop', out['campaign_id']),
+                                 'without a post-seal root: under the cluster home')
+
+    def test_no_live_loop_for_a_plan_and_none_by_default_for_a_test_runner(self):
+        events = []
+        runner, launched = self.recorder()
+        self.execute(['F01'], runner=runner, plan_only=True, live_loop=self.LoopDouble(events))
+        self.assertEqual(events, [])
+        out = self.execute(['F01'], runner=runner)
+        self.assertNotIn('live_dir', common.read_json(out['campaign']))
+        self.assertIsNone(common.read_json(out['campaign'])['episodes'][0].get('live_loop'))
+
+    def test_execute_itself_refuses_auto_on_an_observe_session(self):
+        rec, _ = le.latest_session(self.home, 'odys-local')
+        le.issue_session(self.home, 'odys-local', rec['limits'], NOW + 5, topology=le.TOPOLOGY_FACTORY, runtime_image_digest=DIGEST,
+                         mode='observe')
+        events = []
+        with self.assertRaisesRegex(le.LocalRefused, 'mode observe') as e:
+            self.execute(['F01'], runner=self.loop_runner(events), live_loop=self.LoopDouble(events), mode='auto')
+        self.assertEqual((e.exception.code, events), (le.EXIT_REFUSED, []))
+        out = self.execute(['F01'], runner=self.loop_runner(events), live_loop=self.LoopDouble(events), mode='observe')
+        self.assertEqual((out['status'], events[0][4]), ('COMPLETE', 'observe'))
+
+    def test_a_lane_root_that_is_not_this_users_directory_launches_nothing(self):
+        os.symlink(self.d, os.path.join(self.home, 'live-lane'))
+        events = []
+        out = self.execute(['F01'], runner=self.loop_runner(events), live_loop=self.LoopDouble(events))
+        self.assertEqual((out['status'], events), ('FAILED', []))
+        self.assertIn('live lane root', out['reason'])
+        self.assertEqual(common.read_json(out['campaign'])['episodes'][0]['outcome'], 'NOT_LAUNCHED')
+
+
+class LiveLoopLauncher(LocalBase):
+    """The production launcher (LiveLoops) with a stand-in loop script: its own session, its log, no inherited descriptor,
+    the campaign mode, and the stop sequence STOP-LOOP -> SIGTERM -> SIGKILL."""
+
+    LOOP = r'''
+import json, os, signal, sys, time
+a = sys.argv[1:]
+out = a[a.index('--out') + 1]
+fds = sorted(int(x) for x in os.listdir('/proc/self/fd'))
+with open(os.path.join(out, 'seen-%d.json' % os.getpid()), 'w') as f:
+    json.dump({'argv': a, 'sid': os.getsid(0), 'pgid': os.getpgid(0), 'fds': fds,
+               'mode': os.environ.get('ODYS_REMEDIATION_MODE'), 'writer_fd': os.environ.get('ODYS_LOCAL_WRITER_FD'),
+               'stdin': os.readlink('/proc/self/fd/0')}, f)
+print('loop started', flush=True)
+how = os.environ.get('LOOP_BEHAVIOUR', 'obey')
+if how == 'ignore-term':
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+while True:
+    if how == 'obey' and os.path.exists(os.path.join(out, 'STOP-LOOP')):
+        sys.exit(0)
+    time.sleep(0.05)
+'''
+
+    def launcher(self, **kw):
+        script = os.path.join(self.d, 'fake_loop.py')
+        with open(script, 'w') as f:
+            f.write(self.LOOP)
+        return le.LiveLoops(script=script, poll_s=0.05, **kw)
+
+    def start(self, launcher, out, behaviour='obey'):
+        home = os.path.join(self.d, 'cluster')
+        os.makedirs(home, mode=0o700, exist_ok=True)
+        slot = {'home': home, 'name': 'odys-local', 'store': os.path.join(self.d, 'store')}
+        with mock.patch.dict(os.environ, {'LOOP_BEHAVIOUR': behaviour, 'ODYS_LOCAL_WRITER_FD': '9'}):
+            h = launcher.start(slot, out, 'campaign-x', 'observe')
+
+        def reap():
+            if h['proc'].poll() is None:
+                os.killpg(h['pid'], signal.SIGKILL)
+                h['proc'].wait()
+        self.addCleanup(reap)
+        for _ in range(200):
+            seen = [x for x in os.listdir(out) if x.startswith('seen-')]
+            if seen:
+                break
+            time.sleep(0.05)
+        return slot, h, common.read_json(os.path.join(out, seen[0]))
+
+    def test_one_loop_in_its_own_session_with_its_log_and_the_contract_argv(self):
+        out = os.path.join(self.d, 'live')
+        L = self.launcher()
+        slot, h, seen = self.start(L, out)
+        self.assertEqual(seen['argv'], ['--cluster-home', slot['home'], '--store', slot['store'], '--lane-root',
+                                        os.path.join(slot['home'], 'live-lane'), '--out', out, '--campaign', 'campaign-x',
+                                        '--mode', 'observe'])
+        self.assertEqual((seen['sid'], seen['pgid']), (h['pid'], h['pid']), 'its own session and process group')
+        self.assertNotEqual(seen['sid'], os.getsid(0))
+        self.assertEqual(seen['fds'], [0, 1, 2, 3], 'stdin, the log on 1 and 2, and listdir\'s own descriptor: nothing inherited')
+        self.assertEqual((seen['mode'], seen['writer_fd'], seen['stdin']), ('observe', None, '/dev/null'))
+        info = L.stop([h])
+        self.assertEqual(info, {'odys-local': {'pid': h['pid'], 'exit': 0, 'stopped_by': 'STOP-LOOP'}})
+        with open(os.path.join(out, le.LIVE_LOOP_LOG)) as f:
+            self.assertIn('loop started', f.read())
+        L2 = self.launcher()
+        _, h2, _ = self.start(L2, out)                      # the next wave: the earlier STOP-LOOP is not its stop
+        time.sleep(0.3)
+        self.assertIsNone(h2['proc'].poll())
+        L2.stop([h2])
+
+    def test_a_loop_that_does_not_stop_is_terminated_then_killed(self):
+        out = os.path.join(self.d, 'live')
+        for behaviour, how, rc in (('stay', 'SIGTERM', -signal.SIGTERM), ('ignore-term', 'SIGKILL', -signal.SIGKILL)):
+            with self.subTest(behaviour):
+                L = self.launcher(wait_s=0.3, term_s=0.3)
+                _, h, _ = self.start(L, out, behaviour)
+                t0 = time.monotonic()
+                info = L.stop([h])
+                self.assertEqual((info['odys-local']['stopped_by'], info['odys-local']['exit']), (how, rc))
+                self.assertLess(time.monotonic() - t0, 10)
+                for x in os.listdir(out):
+                    if x.startswith('seen-'):
+                        os.unlink(os.path.join(out, x))
+
 
 class FactoryInvocationDir(LocalBase):
     """The same-second collision of <store>/factory/<UTC>: allocated exclusively, never by waiting for the next second."""

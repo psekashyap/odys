@@ -50,6 +50,9 @@ max_evidence_age_s}):
                       context, it names the STOP latch (factory_store), the target is a world namespace (arena-*), and the
                       evidence is the Arena live lane's own sealed BrainView, the sealed LIVE trace and the decision, each within
                       max_evidence_age_s, with the target workload observed in it. Then effective_mode is AUTO_RECOVER.
+  EFFECT_OBSERVED     with a connector binding, a cluster action (not escalate) is refused until the incident's opened_at is
+                      global.min_effect_observed_s old: the Engine would BLOCK it and answer the incident's idempotency key
+                      from that stored answer for good; refused here, nothing is consumed and a later decision is governed.
   submit              a live verdict is accepted only exactly as recorded in the ledger, the authority is re-verified and it goes
                       ONCE to the connector Engine (governed=True), whose flock excludes any other writer. The Engine re-runs
                       the policy (one action per episode, effect observed, namespace ownership, params, blast radius, rollout,
@@ -76,6 +79,7 @@ import fcntl
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
 import stat
@@ -107,7 +111,8 @@ BINDING_SCHEMA = 'odys.governance.connector-binding.v1'
 BRAINVIEW_SCHEMA = 'arena.brainview.v1'  # the sealed observation a decision binds (inputs.brainview_sha256)
 # The one LIVE observation producer: the Arena live lane (arena/cmd/arena-gate/brain_live.go, ARENA_BRAIN_LIVE_DIR). Per episode
 # <lane_root>/<episode-id>/ it writes each view once (O_EXCL, 0444) and appends one LIVE-INDEX.jsonl line {seq, window, file,
-# sha256[, brain_5s {file, sha256}]}; apps/odys-cli/live_observer.py runs the Brain on exactly those views.
+# sha256[, brain_5s {file, sha256}]}; apps/odys-cli/live_observer.py (stand-alone, no binding) and apps/odys-cli/live_loop.py (the
+# live remediation loop of `odys run`, with the operator binding) run the Brain on exactly those views.
 LANE_INDEX = 'LIVE-INDEX.jsonl'
 LANE_VIEW_RE = re.compile(r'live-(\d{4})\.brainview(-5s)?\.json')
 LANE_EPISODE_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}')
@@ -557,10 +562,21 @@ def brain_request(decision, action, mode, now, cfg, doc, live_authority=None):
            'authorization_context': {'principal': cfg['principal']}, 'ttl_s': pa.get('ttl_s', 300),
            'idempotency_key': ('idem-act-' + action['idempotency_key']) if action.get('idempotency_key')
            else 'idem-gov-' + decision['seal']['content_sha256'][:40]}
-    opened = decision['incident'].get('opened_at')
-    if isinstance(opened, str) and schemas.TS_RE.fullmatch(opened):
-        req['effect_observed_at'] = opened
+    seen = effect_observed_at(decision)
+    if seen is not None:
+        req['effect_observed_at'] = seen
     return req
+
+
+def effect_observed_at(decision):
+    """The incident's opened_at as the request schema's whole-second instant, rounded UP (never earlier than observed: the
+    Brain writes milliseconds, and a request without it is never weighed by the connector), or None."""
+    opened = ((decision or {}).get('incident') or {}).get('opened_at')
+    try:
+        t = ts(opened)
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return schemas.iso(int(math.ceil(t - 1e-6)))
 
 
 class NoExecutor:
@@ -803,6 +819,20 @@ class Governor:
                 if rule('LIVE_AUTHORITY', not lp, 'live execution is not authorized: %s' % '; '.join(lp), problems=lp,
                         connector_config_sha256=auth['connector_config_sha256']):
                     eff, live = LIVE_MODE, auth
+        if self.connector is not None:
+            # the connector Engine weighs nothing else of a cluster action until its effect was observed for
+            # min_effect_observed_s, and answers every later request with the same idempotency key (the incident's action)
+            # from its stored answer: an early submission would block that action for the whole incident. Held here instead:
+            # refused, nothing consumed, nothing submitted; a later decision of the incident is governed afresh.
+            if kind == 'escalate':
+                na('EFFECT_OBSERVED', 'escalate is a notification: the connector does not weigh the effect for it')
+            else:
+                opened, need = effect_observed_at(decision), g['min_effect_observed_s']   # the instant the request names
+                age = None if opened is None else round(now - ts(opened), 3)
+                rule('EFFECT_OBSERVED', age is not None and age >= need,
+                     'the incident effect was observed %s s ago (opened_at %s), less than min_effect_observed_s %d: the '
+                     'connector would block it and keep that answer for the incident\'s action; a later decision is '
+                     'governed again' % (age, opened, need), opened_at=opened, age_s=age, min_effect_observed_s=need)
         rule('ACTION_ALLOWED', pa is not None, 'the remediation policy does not allow %s (allowed: %s)'
              % (kind, ', '.join(sorted(doc['actions']))), kind=kind)
         req = brain_request(decision, act, eff or 'OBSERVE', now, self.cfg, doc, live_authority=live)

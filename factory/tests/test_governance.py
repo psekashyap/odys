@@ -1098,6 +1098,55 @@ class GovernedLive(LiveBase):
         self.assertIn('ONE_ACTION_PER_EPISODE', g.govern(d, trace=t, live_dir=obs(d))['connector']['reasons'])
         self.assertEqual(len(self.fake.ops), 1)
 
+    def test_an_effect_not_yet_observed_is_refused_before_the_connector_and_never_poisons_the_action(self):
+        # The Engine BLOCKs an action whose effect was observed less than min_effect_observed_s ago and then answers every
+        # later request with the same idempotency key from that stored answer: governance holds it back (REFUSED, nothing
+        # consumed, nothing submitted) so the same action of a later decision of the incident still executes once.
+        def young(did, age):
+            d, t = live_pair(did=did)
+            raw = OBS[d['seal']['content_sha256']]
+            u = {k: v for k, v in d.items() if k != 'seal'}
+            u['incident'] = dict(u['incident'], opened_at=schemas.iso(int(gv.ts(d['decided_at'])) - age))
+            d = oc.seal(u)
+            OBS[d['seal']['content_sha256']] = raw
+            return d, t
+        g = self.live_gov()
+        d, t = young('dec-live-0001', 10)
+        out = g.govern(d, trace=t, live_dir=obs(d))
+        r = self.refused(out['verdict'], 'EFFECT_OBSERVED')
+        self.assertEqual((r['values']['min_effect_observed_s'], r['values']['age_s']), (30, 15.0))
+        self.assertEqual([x['rule'] for x in out['verdict']['refusals']], ['EFFECT_OBSERVED'])
+        self.assertIsNone(out['connector'])
+        self.assertEqual(self.connector_audit() if os.path.exists(os.path.join(self.op, 'state', 'AUDIT.jsonl')) else [], [])
+        self.assertEqual(g.buckets, {}, 'a refused verdict consumes no token')
+        self.clock.t += 30
+        d2, t2 = young('dec-live-0002', 10 + 30)
+        out = g.govern(d2, trace=t2, live_dir=obs(d2))
+        self.assertEqual((out['verdict']['result'], out['connector']['executed']), ('ALLOWED', True), out['verdict']['refusals'])
+        self.assertEqual(len(self.fake.ops), 1)
+        # escalate is a notification: never held (the Engine does not weigh the effect for it either)
+        d3, t3 = live_pair(kind='escalate', did='dec-live-0003', incident='inc-live-3')
+        rules = {x['rule']: x['result'] for x in g.evaluate(d3, t3, live_dir=obs(d3))['rules']}
+        self.assertEqual(rules['EFFECT_OBSERVED'], 'NOT_APPLICABLE')
+
+    def test_a_brain_opened_at_with_milliseconds_reaches_the_connector_rounded_up(self):
+        # the Brain writes millisecond instants; the request schema takes whole seconds. The effect instant is rounded UP
+        # (never earlier than observed), so the connector still weighs it instead of finding no effect at all
+        d = mk()
+        u = {k: v for k, v in d.items() if k != 'seal'}
+        u['incident'] = dict(u['incident'], opened_at='2026-11-14T10:11:15.250Z')
+        v = self.gov().evaluate(oc.seal(u))
+        self.assertEqual(v['connector_request']['effect_observed_at'], '2026-11-14T10:11:16Z')
+        self.assertEqual(gv.effect_observed_at({'incident': {'opened_at': '2026-11-14T10:11:15Z'}}), '2026-11-14T10:11:15Z')
+        self.assertIsNone(gv.effect_observed_at({'incident': {'opened_at': 'later'}}))
+
+    def test_without_a_connector_binding_the_effect_is_not_governance_s(self):
+        d = mk()
+        u = {k: v for k, v in d.items() if k != 'seal'}
+        u['incident'] = dict(u['incident'], opened_at=d['decided_at'])
+        rules = [x['rule'] for x in self.gov().evaluate(oc.seal(u))['rules']]
+        self.assertNotIn('EFFECT_OBSERVED', rules)
+
     def test_an_indeterminate_execution_is_never_retried(self):
         d, t = live_pair()
         g = self.live_gov(factory=CountingFactory(CrashingExecutor()))

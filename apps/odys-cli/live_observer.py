@@ -25,9 +25,14 @@ For every new view, in order, this observer:
   4. gives the decision to governance (factory/governance.py Governor: TTL, deduplication, token buckets,
      budgets, cooldowns, explained refusals; the connector in OBSERVE/SHADOW with its executor never built).
 
-It never executes an action: AUTO_RECOVER is refused by governance (C0_REFUSAL) and no executor exists here. In-episode
-recovery stays with the experiment's own bounded restoration. It never reads the Factory store, the sealed archive or
-the evaluator's records, so nothing it gives the Brain can carry the injected fault.
+This command (the stand-alone observer) has no connector binding, so it executes nothing: governance without a binding
+submits OBSERVE/SHADOW only, to an in-process connector with no executor. It is NOT the only consumer of these steps: on
+`odys run` the live remediation loop (live_loop.py) reuses steps 1 and 2 (prepare_view) and the record helpers, runs the
+Brain in sequence mode (one incident per episode) and governs every sealed decision through the cluster's persistent
+governance state WITH the operator connector binding, so in remediation mode auto a governed LOW action, or a HIGH action
+once a person approved its decision hash, is executed once by the connector Engine (its records say executed true). In
+mode observe the same loop executes nothing. Neither reads the Factory store, the sealed archive or the evaluator's
+records, so nothing given to the Brain can carry the injected fault.
 
 Records, under --out (a new directory outside every protected tree), each written once:
   NNNN/models/...            the score.py output for view NNNN (SHADOW, data_state LIVE)
@@ -253,19 +258,22 @@ def skip_stale(out, line, ep, newer_seq, now, max_lag_s):
     return rec
 
 
-def observe_one(live, line, out, ep, gov, models=True, max_lag_s=DEFAULT_MAX_LAG_S):
+def prepare_view(live, line, out, ep, models=True, max_lag_s=DEFAULT_MAX_LAG_S, now=None):
+    """Steps 1 and 2 for one index line: (record, view path, the sha256 of the view used, scores dir or None). The record's
+    status is OK, or REFUSED (written once, view path None): a view that does not verify is never scored or decided on.
+    Shared by this observer and the live remediation loop (live_loop.py; `now`: its clock)."""
     seq = line['seq']
     d = os.path.join(out, '%04d' % seq)
     os.makedirs(d, mode=0o750)
     rec = {'schema': SCHEMA, 'episode_ref': ep, 'seq': seq, 'data_state': 'LIVE', 'window': line.get('window'),
            'view': {'file': line.get('file'), 'sha256': line.get('sha256')}, 'status': 'OK', 'refusal': None,
-           'timing': timing(line, time.time(), max_lag_s)}
+           'timing': timing(line, time.time() if now is None else now, max_lag_s)}
     try:
         view = check_line(live, line, seq)
     except Refused as e:
         rec.update(status='REFUSED', refusal=str(e))
         write_once(os.path.join(d, 'OBSERVATION.json'), rec)
-        return rec
+        return rec, None, None, None
     # The models and the Brain read ONE view per window: the verified BRAIN_5S view when the lane wrote one (the models'
     # 5 s features need it), else the verified Factory-step view. Both are the lane's Brain-safe projections of the same
     # window and cutoff; which one was used is recorded, and the decision names that view's sha256.
@@ -306,10 +314,38 @@ def observe_one(live, line, out, ep, gov, models=True, max_lag_s=DEFAULT_MAX_LAG
         model_windows.write_prometheus(os.path.join(out, METRICS_FILE), mw)
     except OSError as e:   # the metrics file is a convenience: the observation is the record
         rec['models']['metrics_error'] = type(e).__name__
+    return rec, view, used_sha, (scores if scores and os.path.isdir(scores) else None)
+
+
+def brain_record(dec, path):
+    """The OBSERVATION brain fields of a sealed decision read from `path` (its sha256 is the file's)."""
+    o = dec.get('outcome') or {}
+    hy = max(dec.get('hypotheses') or [{}], key=lambda h: h.get('posterior') or 0)
+    return {'decision_id': dec.get('decision_id'), 'data_state': dec.get('data_state'), 'mode': dec.get('mode'),
+            'outcome': o.get('kind'), 'selected_action_id': o.get('selected_action_id'),
+            'leading_hypothesis': hy.get('hypothesis_id'), 'confidence': dec.get('confidence'),
+            'decision_sha256': sha256_file(path)}
+
+
+def governance_record(g, executed=False):
+    """The OBSERVATION governance fields of one Governor.govern answer."""
+    v = g['verdict']
+    return {'result': v.get('result'), 'disposition': v.get('disposition'), 'effective_mode': v.get('effective_mode'),
+            'action': v.get('action'),
+            'refusals': [{'rule': r.get('rule'), 'detail': r.get('detail')} for r in v.get('refusals') or []],
+            'connector_status': (g.get('connector') or {}).get('status') if isinstance(g.get('connector'), dict) else None,
+            'executed': executed}
+
+
+def observe_one(live, line, out, ep, gov, models=True, max_lag_s=DEFAULT_MAX_LAG_S):
+    rec, view, used_sha, scores = prepare_view(live, line, out, ep, models=models, max_lag_s=max_lag_s)
+    if view is None:
+        return rec
+    d = os.path.join(out, '%04d' % rec['seq'])
     argv = [PY, '-I', '-B', 'apps/odys-brain/brain.py', 'decide', '--brainview', view, '--sha256', used_sha,
             '--at', line['window']['end'], '--mode', 'OBSERVE', '--data-state', 'LIVE', '--episode-ref', ep,
             '--out', os.path.join(d, 'brain')]
-    if scores and os.path.isdir(scores):
+    if scores:
         argv += ['--scores', scores]
     rc, wall = run(argv, os.path.join(d, 'brain.log'))
     rec['brain'] = {'rc': rc, 'wall_s': wall}
@@ -322,20 +358,9 @@ def observe_one(live, line, out, ep, gov, models=True, max_lag_s=DEFAULT_MAX_LAG
         dec = json.load(f)
     with open(tp) as f:
         tr = json.load(f)
-    o = dec.get('outcome') or {}
-    hy = max(dec.get('hypotheses') or [{}], key=lambda h: h.get('posterior') or 0)
-    rec['brain'].update(decision_id=dec.get('decision_id'), data_state=dec.get('data_state'), mode=dec.get('mode'),
-                        outcome=o.get('kind'), selected_action_id=o.get('selected_action_id'),
-                        leading_hypothesis=hy.get('hypothesis_id'), confidence=dec.get('confidence'),
-                        decision_sha256=sha256_file(dp))
+    rec['brain'].update(brain_record(dec, dp))
     try:
-        g = gov.govern(dec, tr)
-        v = g['verdict']
-        rec['governance'] = {'result': v.get('result'), 'disposition': v.get('disposition'),
-                             'effective_mode': v.get('effective_mode'), 'action': v.get('action'),
-                             'refusals': [{'rule': r.get('rule'), 'detail': r.get('detail')} for r in v.get('refusals') or []],
-                             'connector_status': (g.get('connector') or {}).get('status') if isinstance(g.get('connector'), dict) else None,
-                             'executed': False}
+        rec['governance'] = governance_record(gov.govern(dec, tr))   # no connector binding: OBSERVE/SHADOW only
     except Exception as e:  # noqa: BLE001 - a governance refusal is recorded, never raised past the episode
         rec['governance'] = {'result': 'REFUSED_UNGOVERNABLE', 'error': type(e).__name__, 'executed': False}
     rec['timing']['finished_at'] = _iso(time.time())
