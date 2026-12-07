@@ -37,7 +37,7 @@ START = tde.START                        # 10:00:00, the sealed view's start (th
 APPLIED = tde.APPLIED                    # 10:10:44.123456789, the fault onset
 ONSET = bo.ts(APPLIED)
 ACTION_END = tg.T_DEC + 5                # 10:12:00: the governed action runs at the LiveBase clock
-BACKSTOP = ONSET + 900                   # FactoryFaultTTL
+BACKSTOP = ONSET + 600                   # FactoryFaultTTL (INTERFACES-2: 120 + 300 + 180)
 
 
 def iso_frac(t):
@@ -45,12 +45,12 @@ def iso_frac(t):
 
 
 def plane(view, errors_until, services=('checkout',)):
-    """The sealed view's metric plane: `service` http_requests_total at 5 s over [START, START + 1320], 2 ok per step and one
-    error per step from the onset until errors_until; the window ends at START + 1320 (the capture window)."""
-    view['window']['end'] = tde.iso(START + 1320)
+    """The sealed view's metric plane: `service` http_requests_total at 5 s over [START, START + 1020], 2 ok per step and one
+    error per step from the onset until errors_until; the window ends at START + 1020 (the 17 min capture window)."""
+    view['window']['end'] = tde.iso(START + 1020)
     for svc in services:
         ok, err, oks, errs = 0, 0, [], []
-        for k in range(int(1320 / 5) + 1):
+        for k in range(int(1020 / 5) + 1):
             t = START + 5 * k
             ok += 2
             if ONSET < t <= errors_until:
@@ -129,7 +129,7 @@ class LiveLoop(tg.LiveBase):
                           'pre_intervention_sha256': common.sha256_file(pre),
                           'outcome': common.read_json(out)['outcome'] if os.path.exists(out) else None})
         rec = {'schema': 'odys.live-loop.v1', 'episode_id': EP, 'namespace': NS, 'mode': mode, 'campaign_id': 'campaign-x',
-               'started_at': tde.iso(tg.T_DEC - 60), 'ended_at': ended_at or tde.iso(START + 1320),
+               'started_at': tde.iso(tg.T_DEC - 60), 'ended_at': ended_at or tde.iso(START + 1020),
                'ended_reason': 'LANE_ENDED', 'governance_state': self.g.state_dir if self.g else os.path.join(self.d, 'state'),
                'ledger': {'from_seq': 1, 'to_seq': len(entries), 'head_sha256_before': eng.GENESIS,
                           'head_sha256_after': entries[-1]['sha256'] if entries else eng.GENESIS},
@@ -321,8 +321,10 @@ class LiveEvaluation(LiveLoop):
         self.assertEqual((ev['verdict'], ev['problems']), ('NO_EXECUTION', []))
         [a] = ev['approvals']
         self.assertEqual((a['answer'], a['answered_at'] is not None, a['consistent']), ('EXPIRED', True, True))
-        # the budget: min(the request's expiry (rollback TTL 900 s from the request), the backstop deadline - 180 s)
-        self.assertAlmostEqual(de._ts(a['budget_at']), de._ts(iso_frac(BACKSTOP)) - 180, places=2)
+        # the budget: min(the request's expiry (the HIGH approval TTL, 300 s from the request), the backstop deadline - 180 s);
+        # requested 71 s after the onset, the request expires first (onset + 371 s < onset + 420 s)
+        self.assertEqual(de._ts(a['budget_at']), de._ts(a['requested_at']) + 300)
+        self.assertLess(de._ts(a['budget_at']), de._ts(iso_frac(BACKSTOP)) - 180)
         self.assertEqual(a['answered_at'], a['budget_at'])
 
     def test_an_open_request_at_the_end_of_an_early_loop_is_pending(self):

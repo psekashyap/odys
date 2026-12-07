@@ -23,8 +23,9 @@ What it does:
      govern(decision, trace, live_dir=<R>/<episode-id>). A LOW action is executed once by the Engine; a HIGH action opens
      its approval request (the one approvals root, answered by `odys approve|deny <hash>`) and nobody else polls it: the
      loop re-governs the pending decision every cadence (and at once when the approval appears) until it is APPROVED (then
-     executed once), DENIED or EXPIRED (the request's TTL, or the approval budget: incident opened_at + 900 - 180 s, the
-     loop's bound on onset + backstop - evaluation window; INTERFACES §6). Re-governing never extends a TTL: a decision
+     executed once), DENIED or EXPIRED (the request's TTL, or the approval budget: incident opened_at + 600 - 180 = + 420 s,
+     the loop's bound on onset + backstop - evaluation window; INTERFACES-2; the evaluator, which knows the onset, is
+     authoritative for the budget). Re-governing never extends a TTL: a decision
      past its own expires_at or its evidence age is refused by governance, and the next live view's decision (the same
      incident, so the same decision hash) is governed instead. In mode observe (ODYS_REMEDIATION_MODE=observe) the same
      loop runs and nothing is executed; HIGH requests are still recorded. One action per episode: after an execution the
@@ -62,8 +63,12 @@ LOG_FILE = 'loop.log'
 PRINCIPAL = 'odys-local'                 # local_env.CONNECTOR_PRINCIPAL: the connector config's principal
 CADENCE_S = 15                           # INTERFACES §6: ARENA_BRAIN_LIVE_CADENCE_S
 MAX_EVIDENCE_AGE_S = 120                 # the governance live block
-FAULT_BACKSTOP_S, EVALUATION_WINDOW_S = 900, 180
-APPROVAL_BUDGET_S = FAULT_BACKSTOP_S - EVALUATION_WINDOW_S   # after onset; the loop bounds onset by the incident's opened_at
+# The fixed episode timing (INTERFACES-2; arena episodeharness.FactoryFaultTTL 600 s = detection 120 + HIGH approval TTL 300 +
+# evaluation 180). The loop cannot know the onset: it bounds it by the incident's opened_at (opened_at >= onset), so its
+# budget opened_at + 420 s is never earlier than the evaluator's onset + 420 s; the evaluator (decision_eval_executed), which
+# reads the onset and the journal's backstop, is authoritative: an approval the loop accepts after onset + 420 s earns no credit.
+FAULT_BACKSTOP_S, EVALUATION_WINDOW_S = 600, 180
+APPROVAL_BUDGET_S = FAULT_BACKSTOP_S - EVALUATION_WINDOW_S   # 420 s after onset; the loop bounds onset by the incident's opened_at
 LANE_IDLE_S = 180
 BRAIN_MODE, DATA_STATE = 'SHADOW', 'LIVE'   # the Brain asks SHADOW; the policy mode and the binding decide execution
 MODES = ('auto', 'observe')

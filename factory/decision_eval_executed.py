@@ -18,7 +18,7 @@ Scientific truth isolation: nothing here is read by Brain-side code, nothing is 
 
 Attribution never infers causality from order alone. A recovery that followed the action is recorded as
 recovery_followed_action; with evaluator truth the credit rule (credit(), INTERFACES §6 of the live design) decides
-brain_credited_for_recovery: the fault stays in effect until its backstop removal (onset + 900 s, adaptive early removal off),
+brain_credited_for_recovery: the fault stays in effect until its backstop removal (onset + 600 s, adaptive early removal off),
 so a recovery inside the evaluation window [action end, + 180 s] that ends before that removal, of a service that was not
 already back, with no earlier experiment removal, is the action's (CREDITED); a fault journal replaced_by_remediation /
 cleared_by_remediation record naming the action attributes the target's replacement or clearing to it (never to experiment
@@ -145,7 +145,7 @@ def remediation_records(truth, decision_ids=None):
 
 
 def backstop_at(truth):
-    """(epoch, iso, source) of the fault backstop removal instant (FactoryFaultTTL, onset + 900 s): the earliest journal
+    """(epoch, iso, source) of the fault backstop removal instant (FactoryFaultTTL, onset + 600 s): the earliest journal
     `deadline` (the instant by which the controller must clear the fault); a truth without one falls back to its removal
     instant (removed_at). (None, None, 'NO_BACKSTOP_RECORDED') when neither exists."""
     ds = [(gv.ts(j['deadline']), j['deadline']) for j in (truth or {}).get('journal') or []

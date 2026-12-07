@@ -231,7 +231,10 @@ without building an executor. [SAFETY.md](SAFETY.md#the-executor) describes the 
 takes.
 
 A HIGH action waiting for a person is listed with `./odys pending` and answered with `./odys approve <DECISION>` or
-`./odys deny <DECISION>` (`factory/governance.py`). `./odys approvals-root` prints the one approvals root they share
+`./odys deny <DECISION>` (`factory/governance.py`). The request expires after 300 s, and during `odys run` the live loop
+stops waiting 420 s after the incident opened. The evaluator has the final say on that budget: it counts from the fault
+onset, and an approval later than onset + 420 s earns no recovery credit
+([EVALUATION.md](EVALUATION.md#fixed-episode-timing)). `./odys approvals-root` prints the one approvals root they share
 (`ODYS_APPROVALS_DIR`, else `<local home>/connector/approvals`). Mission Control shows the same requests: `./odys ui`
 prints a Brain-safe URL with a random per-session token, and only a browser holding that URL can approve or deny from
 the page.

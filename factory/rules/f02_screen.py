@@ -229,7 +229,7 @@ def projection(rps, scenario='E2', retry_bound=0):
     return {'scenario_identity': DC1_ID if scenario == 'E4/v11' else SCENARIO_IDENTITY, 'executor_token': scenario,
             'scenario_version': 11 if scenario == 'E4/v11' else 5, 'front_door': {'mechanism': 'steady', 'judged_rps': rps},
             'gate_schema': ec.GATE_SCHEMA, 'retry_bound': retry_bound,
-            'timeline_s': {'E2': 1560, 'E4/v11': 1680}[scenario], 'cleanup_s': 300}   # 22 min window + grace + recovery observation
+            'timeline_s': {'E2': 1260, 'E4/v11': 1380}[scenario], 'cleanup_s': 300}   # 17 min window + grace + recovery observation
 
 
 def _is_int(v):

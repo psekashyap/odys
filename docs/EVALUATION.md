@@ -60,6 +60,31 @@ flowchart TB
 8. **Episode science.** Each episode gets two separate answers: did the experiment work, and may it be used as a
    scientific sample.
 
+## Fixed episode timing
+
+Every Factory episode uses the same timing, whatever the mode or scenario, so the schedule never tells the Brain whether
+a remediation may run. The arena harness owns these numbers (`arena/internal/episodeharness`); the Python mirrors are
+`factory/executed_recovery.py`, `factory/planner.py`, `factory/family_inputs.py` and `apps/odys-cli/live_loop.py`.
+
+| Quantity | Value |
+|---|---|
+| Live view cadence | 15 s |
+| Fault onset | drawn in [180 s, 240 s] after the window starts |
+| Detection allowance | 120 s |
+| HIGH approval TTL | 300 s |
+| Evaluation window | 180 s, measured from the end of the action |
+| Fault backstop | onset + 600 s (120 + 300 + 180), unless an ODYS remediation cleared the fault first |
+| Approval budget | the earlier of the request's expiry and onset + 420 s (backstop less the evaluation window) |
+| Recovery tail after the backstop | at least 180 s |
+| Capture window | 1,020 s (17 min) = 240 + 600 + 180 |
+
+An executed action's recovery is credited only when the action's end plus 180 s falls at or before the backstop.
+
+The approval budget is decided by the evaluator (`factory/decision_eval_executed.py`), which reads the onset and the
+backstop from the sealed truth. The live loop cannot see the onset. It stops waiting at the incident's `opened_at`
++ 420 s, which is never earlier than onset + 420 s. When the two disagree the evaluator's answer stands: an approval
+the loop accepted after onset + 420 s earns no credit.
+
 ## What the evaluators measure
 
 The evaluator, `factory/decision_eval.py`, is separate from the Brain: nothing in it is read by Brain-side code, and
