@@ -169,7 +169,7 @@ The values in the committed policy:
 | Global token bucket | 6, refilled 1 per 600 s |
 | Blast radius | 3 services and 6 pods per 3,600 s |
 | `restart`, `scale` | TTL 300 s, cooldown 600 s, bucket 2 refilled 1 per 900 s; `scale` between 1 and 5 replicas, at most 2 per step |
-| HIGH actions | TTL 600 to 900 s, cooldown 1,800 s, bucket 1 refilled 1 per 1,800 s |
+| HIGH actions | TTL 300 s (all three, `rollback` included), cooldown 1,800 s, bucket 1 refilled 1 per 1,800 s |
 | Service budget (sequences) | 2 actions per service per 3,600 s |
 
 `odys govern --state NEWDIR --decision DECISION.json` shows the verdict for one decision.
@@ -183,6 +183,15 @@ same `odys approve|deny` command as the OS user it runs as (`internal/brainplane
 checks the approval again before it executes and records its single use. `--approve-high auto` on `./odys run` is an
 explicit campaign flag, off by default and never read from the policy file; with it, a HIGH action that passes every
 other rule is recorded as "auto-approved by campaign configuration" with its decision hash.
+
+An approval request lives for its action's `ttl_s`: 300 s for every HIGH action. That is also the most the policy loader
+accepts, so an edit can shorten it and never lengthen it (`HIGH_APPROVAL_TTL_S` in `factory/connector/policy.py`). During
+`odys run` the live loop also stops waiting at its approval budget, the incident's `opened_at` + 420 s, and records the
+request `EXPIRED` (`apps/odys-cli/live_loop.py`). The 420 s is the fault backstop (onset + 600 s) less the 180 s
+evaluation window. The loop cannot see the fault onset, so it counts from the incident's `opened_at`, which is never
+earlier than the onset. The evaluator reads the onset and the backstop from the sealed truth, and it is authoritative for
+the budget: an approval answered after onset + 420 s earns no recovery credit even if the loop accepted it
+([EVALUATION.md](EVALUATION.md#fixed-episode-timing)).
 
 Limitations:
 
