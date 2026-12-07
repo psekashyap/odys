@@ -122,9 +122,9 @@ workload in the same tick meets the global cooldown alone, the approval round ca
 With the action lock, `tlc.py check --config medium --workers 4` took 36 min 8 s (2,168.3 s, 02:33:47 to 03:09:56 UTC
 on 2026-12-07, with Go tests sharing the CPUs); before it, the same model took 25 min 9 s with 3 workers on a quiet host. The same bounds with time
 0..3 and an approval TTL of 3 did not finish: after 16 minutes, much of it on a shared host, TLC had 15.3 million
-distinct states and a growing queue of 6 million, so that run was stopped. The medium model has not been run since the
-writer lock was modelled. On the fast model the lock added 7.8% distinct states and 20% generated states, so a
-similar increase is expected.
+distinct states and a growing queue of 6 million, so that run was stopped. The medium model was last run with the writer
+lock and the executor's writer re-check modelled (165,349,192 / 26,913,550, no violation); it has not been re-run since
+the per-world cooldown key and the release of BLOCKED verdicts.
 
 The tests: the `formal` item runs 14 tests (`tools/formal/test_tlc.py`: the fast, liveness and budget models, every
 mutant, the output parser and the jar checks) and the `formal-conformance` item runs 52 (`tools/formal/test_conform.py`
@@ -180,7 +180,8 @@ hold the lock from their ownership read through their delete request, so Release
 holds it and NoActionOutsideOwnedNamespace is judged at the kubectl call. The mutant `release-without-action-lock` is
 refuted with that violation. A teardown never waits more than 180 s for the lock: past that bound (a holder stuck beyond
 its own timeouts) cleanup goes ahead without it and records `NOT_HELD`, because cleanup is never withheld; STOP is set the
-same way (`store.set_stop`). The medium model was re-run on the final spec (2026-12-07): no violation.
+same way (`store.set_stop`). The medium model was re-run with the release under the lock and the writer lock modelled
+(2026-12-07): no violation.
 
 The model found the same kind of gap for the Factory writer lock, and it is now closed the same way. The Engine read
 the lock only during assessment, and the backend took it without the action lock. So a run, possibly another
