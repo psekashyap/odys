@@ -14,6 +14,10 @@ Axes per episode (kept separate, project checkpoint P5 and rules K and L):
                             seed, world bundle sha (the sealed proof identity), truth seal, archive sha
   7 qualification           a frozen QUALIFY contract for the scenario: none exists today -> FACTORY_NOT_QUALIFIED
   8 trainability            ELIGIBLE only if 1-7 all pass AND a contract exists; otherwise NOT_ELIGIBLE with every reason
+  9 intervention            an episode an ODYS remediation intervened in (its fault journal's replaced_by_remediation /
+                            cleared_by_remediation record, or the Go dataset decision's INTERVENED reason) is recovery under
+                            intervention: it stays VALID (nothing above changes) but is NOT_ELIGIBLE with the reason INTERVENED,
+                            and the record says where that was read (intervention.sources)
 
 Output: a JSONL of day8-c4.training-eligibility.v1 records (the format the release's world-grouped splitter
 arena/internal/factory/datasetsplit ReadEligibility consumes: kind=episode, identities.{episode_id, world_bundle_sha256};
@@ -34,6 +38,7 @@ from factory import arena_episode as ae, common, factory_cli as fc  # noqa: E402
 from factory.tools import evidence_regression as er  # noqa: E402
 
 SCHEMA = 'day8-c4.training-eligibility.v1'
+REMEDIATION_KEYS = ('replaced_by_remediation', 'cleared_by_remediation')   # the Go harness's journal attribution (INTERFACES §4)
 FROZEN_QUALIFY_CONTRACTS = {}   # scenario -> frozen I4 contract sha; none adopted (science_policy.py is PROPOSED)
 
 
@@ -43,6 +48,28 @@ def world_bundle(st):
         if isinstance(w, str) and len(w) == 64:
             return w
     return None
+
+
+def intervention(journals, decision):
+    """{intervened, sources, records}: whether an ODYS remediation intervened in the episode, from its fault journal records
+    (replaced_by_remediation / cleared_by_remediation, written by the Go harness: FAULT_JOURNAL) and the Go dataset decision
+    (reason INTERVENED: GO_DATASET_DECISION). Such an episode stays VALID but never enters detector training."""
+    recs = [{'kind': k.upper(), 'fault_id': j.get('fault_id'), 'decision_id': j[k].get('decision_id'),
+             'pre_intervention_sha256': j[k].get('pre_intervention_sha256'), 'at': j[k].get('at')}
+            for j in journals or () if isinstance(j, dict) for k in REMEDIATION_KEYS if isinstance(j.get(k), dict)]
+    sources = (['FAULT_JOURNAL'] if recs else []) + \
+        (['GO_DATASET_DECISION'] if 'INTERVENED' in ((decision or {}).get('reasons') or []) else [])
+    return {'intervened': bool(sources), 'sources': sources, 'records': recs}
+
+
+def _journals(st):
+    out = []
+    for p in sorted(glob.glob(os.path.join(st, 'run', 'journal', '*', '*.json'))):
+        try:
+            out.append(common.read_json(p))
+        except (OSError, ValueError):
+            continue          # unreadable: the Go dataset decision still speaks for it
+    return out
 
 
 def assess(lc, rd):
@@ -78,6 +105,9 @@ def assess(lc, rd):
     for k, ok in chk.items():
         if not ok:
             reasons.append({'qualify_contract': 'FACTORY_NOT_QUALIFIED'}.get(k, 'FAILED_' + k.upper()))
+    iv = intervention(_journals(st), d.get('decision'))
+    if iv['intervened']:
+        reasons.append('INTERVENED')        # recovery under intervention: VALID, never a detector-training episode
     eligible = not reasons
     return {'schema': SCHEMA, 'kind': 'episode', 'classification': 'DIAGNOSTIC/UNQUALIFIED', 'authoritative': False,
             'producer': 'factory/tools/qualify_readiness.py',
@@ -90,7 +120,7 @@ def assess(lc, rd):
                                     'recovery': [(f.get('recovery') or {}).get('start'), (f.get('recovery') or {}).get('end')]}
                                    for f in faults]},
             'checks': chk, 'training_eligibility': 'ELIGIBLE' if eligible else 'NOT_ELIGIBLE', 'reasons': reasons,
-            'factory_dataset_decision': d.get('decision')}
+            'intervention': iv, 'factory_dataset_decision': d.get('decision')}
 
 
 def main(argv=None):

@@ -343,7 +343,8 @@ def process(lc, rd, store, registry, policy):
                      'release_assurance_notes': {'go_records_unreadable': ra['go_records_unreadable']}},
          'readiness': {'training_eligibility': readiness['training_eligibility'], 'reasons': readiness['reasons'],
                        'checks': readiness['checks']},
-         'factory_dataset_decision': (d or {}).get('decision')}
+         'factory_dataset_decision': (d or {}).get('decision'),
+         'intervention': qr.intervention(real_journals, (d or {}).get('decision'))}
     r['dispositions'] = dispositions(store, eid)
     r['admission'] = admit(r)
     return r
@@ -417,6 +418,10 @@ def admit(r):
                      q['not_assessed_windows'])
     if lb['recovery'] not in ('RECOVERED', None):
         notes.append('recovery %s is a genuine outcome label, not an admission defect' % lb['recovery'])
+    iv = r.get('intervention') or {}
+    if iv.get('intervened'):
+        notes.append('INTERVENED (%s): an ODYS remediation intervened; a VALID episode, admitted, never trainable'
+                     % ', '.join(iv.get('sources') or []))
     status = 'REJECTED' if rej else 'INSUFFICIENT_EVIDENCE' if ins else 'ADMITTED'
     return {'structural': status, 'reasons': rej + ins, 'notes': notes}
 
@@ -931,8 +936,10 @@ def training_decision(r):
     if r['admission']['structural'] != 'ADMITTED':
         tr.append('STRUCTURAL_%s' % r['admission']['structural'])
     # An episode in which the executor ran (or attempted) a recovery action is recovery under intervention, never an
-    # untouched fault experiment: never trainable, whatever else holds (the Go dataset admission's INTERVENED reason).
-    intervened = 'INTERVENED' in ((r['factory_dataset_decision'] or {}).get('reasons') or [])
+    # untouched fault experiment: never trainable, whatever else holds (the Go dataset admission's INTERVENED reason, or the
+    # fault journal's replaced_by_remediation / cleared_by_remediation record: qualify_readiness.intervention).
+    intervened = 'INTERVENED' in ((r['factory_dataset_decision'] or {}).get('reasons') or []) \
+        or bool((r.get('intervention') or {}).get('intervened'))
     if intervened:
         tr.append('INTERVENED')
     eligible = (r['admission']['structural'] == 'ADMITTED' and r['qualify']['verdict'] == 'QUALIFIED'

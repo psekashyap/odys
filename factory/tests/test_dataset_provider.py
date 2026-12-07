@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
 from factory import attempts as at, common, episode_features as ef  # noqa: E402
-from factory.tools import dataset_provider as dp, evidence_regression as er  # noqa: E402
+from factory.tools import dataset_provider as dp, evidence_regression as er, qualify_readiness as qr  # noqa: E402
 
 STORE = os.path.expanduser('~/factory-store')
 REAL = os.path.join(STORE, 'factory', '20261113T220558Z', 'campaign', 'episodes', 'f02', 'a1')
@@ -290,6 +290,66 @@ class TestTrainingDecision(unittest.TestCase):
         self.assertEqual(dp.training_decision(self.rec(['INTERVENED'], 'TRAINABLE')), ('NOT_TRAINABLE', ['INTERVENED']))
         e, why = dp.training_decision(self.rec(['INTERVENED'], 'REJECT'))
         self.assertEqual((e, 'INTERVENED' in why, 'FACTORY_DATASET_INTERVENED' in why), ('NOT_TRAINABLE', True, True))
+
+    def test_a_journal_attribution_alone_is_never_trainable(self):
+        """Item 8: the fault journal's replaced_by_remediation / cleared_by_remediation record is enough, whatever the Go
+        dataset record says (an older or missing one)."""
+        r = self.rec()
+        r['intervention'] = qr.intervention([JOURNAL_REPLACED], r['factory_dataset_decision'])
+        self.assertEqual(dp.training_decision(r), ('NOT_TRAINABLE', ['INTERVENED']))
+        r['intervention'] = qr.intervention([{'fault_id': 'http-error'}], r['factory_dataset_decision'])
+        self.assertEqual(dp.training_decision(r), ('ELIGIBLE', []))                     # the twin without the record
+
+
+JOURNAL_REPLACED = {'fault_id': 'http-error', 'replaced_by_remediation': {'decision_id': 'gov:dec-1', 'pre_intervention_sha256': 'a' * 64,
+                                                                         'at': '2026-01-01T00:04:17Z'}}
+
+
+class TestIntervenedEpisodes(unittest.TestCase):
+    """Item 8: an episode an ODYS remediation intervened in stays VALID (admitted, its verdict untouched) but never enters
+    detector training: the readiness record (the JSONL the world-group splitter reads; only ELIGIBLE enters a split) and the
+    provider's training decision both say NOT trainable, with the reason INTERVENED and where it was read."""
+
+    def test_intervention_sources(self):
+        none = qr.intervention([{'fault_id': 'http-error'}], {'disposition': 'TRAINABLE', 'reasons': []})
+        self.assertEqual((none['intervened'], none['sources'], none['records']), (False, [], []))
+        j = qr.intervention([JOURNAL_REPLACED], None)
+        self.assertEqual((j['intervened'], j['sources']), (True, ['FAULT_JOURNAL']))
+        self.assertEqual(j['records'], [{'kind': 'REPLACED_BY_REMEDIATION', 'fault_id': 'http-error', 'decision_id': 'gov:dec-1',
+                                         'pre_intervention_sha256': 'a' * 64, 'at': '2026-01-01T00:04:17Z'}])
+        g = qr.intervention([], {'disposition': 'REJECT', 'reasons': ['INTERVENED']})
+        self.assertEqual((g['intervened'], g['sources']), (True, ['GO_DATASET_DECISION']))
+        c = qr.intervention([dict(JOURNAL_REPLACED, replaced_by_remediation=None, cleared_by_remediation={'decision_id': 'd'})],
+                            {'reasons': ['INTERVENED']})
+        self.assertEqual((c['sources'], c['records'][0]['kind']), (['FAULT_JOURNAL', 'GO_DATASET_DECISION'], 'CLEARED_BY_REMEDIATION'))
+
+    def run_dir(self, journal):
+        d = tempfile.mkdtemp(prefix='intervened-')
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        os.makedirs(os.path.join(d, 'run', 'state', 'run', 'journal', 'ep-x'), mode=0o700)
+        wj({'episode_result': {'result': 'VALID_EPISODE', 'fault_manifestation': 'OBSERVED'},
+            'verdict': {'episode_id': 'ep-x', 'execution_validity': 'VALID', 'recovery': 'RECOVERED'},
+            'steps': [{'family': 'F03'}]}, os.path.join(d, 'EPISODE.json'))
+        wj(journal, os.path.join(d, 'run', 'state', 'run', 'journal', 'ep-x', 'http-error.json'))
+        return os.path.join(d, 'EPISODE.json'), os.path.join(d, 'run')
+
+    def test_readiness_records_the_reason_and_keeps_the_episode_valid(self):
+        a = qr.assess(*self.run_dir(JOURNAL_REPLACED))
+        self.assertIn('INTERVENED', a['reasons'])
+        self.assertEqual(a['training_eligibility'], 'NOT_ELIGIBLE')
+        self.assertEqual((a['intervention']['intervened'], a['intervention']['sources']), (True, ['FAULT_JOURNAL']))
+        self.assertIs(a['checks']['execution'], True)                       # VALID stays VALID
+        twin = qr.assess(*self.run_dir({'fault_id': 'http-error'}))
+        self.assertNotIn('INTERVENED', twin['reasons'])
+        self.assertIs(twin['intervention']['intervened'], False)
+
+    def test_provider_admission_stays_admitted_and_notes_it(self):
+        r = record()
+        r['intervention'] = qr.intervention([JOURNAL_REPLACED], None)
+        adm = dp.admit(r)
+        self.assertEqual(adm['structural'], 'ADMITTED')                   # a VALID episode, admitted (a world is still placed)
+        self.assertTrue(any(n.startswith('INTERVENED') for n in adm['notes']), adm['notes'])
+        self.assertEqual(dp.admit(record())['notes'], [])
 
 
 @unittest.skipUnless(os.path.isdir(REAL), 'lab store episode not present')
