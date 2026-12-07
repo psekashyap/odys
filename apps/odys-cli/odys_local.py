@@ -184,6 +184,11 @@ def _human(cmd, out):
                 sci['path']))
         elif sci:
             lines.append('Episode science (Q1/Q2): %s%s' % (sci['status'], '  (%s)' % sci['reason'] if sci.get('reason') else ''))
+        ma = out.get('model_agreement') or {}
+        if 'streams' in ma:
+            lines.append('Model agreement: %s  (%s episodes)  %s' % (_agreement(ma['streams']), ma.get('episodes'), ma.get('path')))
+        elif ma:
+            lines.append('Model agreement: %s%s' % (ma['status'], '  (%s)' % ma['reason'] if ma.get('reason') else ''))
         if out['not_launched'] or out['status'] in ('INTERRUPTED', 'POST_SEAL_FAILED'):
             lines.append('Continue: odys run --resume %s' % out['campaign_id'])
     elif cmd == 'scenarios':
@@ -196,6 +201,16 @@ def _human(cmd, out):
         for o in out['clusters']:
             lines.append('Cluster %s: %s%s' % (o.get('cluster'), o.get('status'), ' (%s)' % o['reason'] if o.get('reason') else ''))
     return '\n'.join(lines)
+
+
+def _agreement(streams):
+    """'M1 x/y (r%), ...': per model stream, the windows that agreed with the truth over those judged, over the campaign
+    (model_detection.summary_line, from what local_env recorded)."""
+    def one(m, s):
+        if s.get('agreement_rate') is None:
+            return '%s 0/0 (%s)' % (m, 'abstained' if s.get('abstained') else 'no windows')
+        return '%s %d/%d (%.1f%%)' % (m, s['agree'], s['judged'], 100.0 * s['agreement_rate'])
+    return ', '.join(one(m, s) for m, s in sorted(streams.items())) or 'no stream scored'
 
 
 def _cost_lines(c):
