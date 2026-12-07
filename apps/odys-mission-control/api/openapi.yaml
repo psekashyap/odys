@@ -202,13 +202,13 @@ paths:
   /api/v1/brain/odys/live:
     get:
       operationId: getODYSLiveObservations
-      description: odys-live-v1. The live observer's records of one episode (the ODYS Brain's decisions, SHADOW model counts and governance verdicts made on the live lane's Brain-safe views while the episode ran), each bound to the observer's own log by sha256. State LIVE_NOT_VERIFIED, never LIVE; a record that claims an execution is refused. UNAVAILABLE NOT_CONFIGURED without --live-observations.
+      description: odys-live-v1. The live records ODYS wrote while episodes ran (the live observer's output, or the live remediation loop's per-episode output under <campaign>/live/<episode-id>/) - the ODYS Brain's decisions, SHADOW model counts and governance verdicts made on the live lane's Brain-safe views - each bound to its producer's log by sha256 and read again at most every 5 s while asked for; each episode with its loop summary (LIVE-LOOP.json) once the loop ended. State LIVE_NOT_VERIFIED, never LIVE. A record may say governance executed its action only under a verdict that could authorize it (status OK, result ALLOWED, effective mode AUTO_RECOVER, a loop not in mode observe), else it is refused. An executed decision carries `execution`, labelled LIVE only when this host's verified connector journal (--connector-state) holds its executed answer for the same episode, else LIVE_NOT_VERIFIED with the reason. UNAVAILABLE LIVE_OBSERVATIONS_UNREADABLE when a read fails; UNAVAILABLE NOT_CONFIGURED without --live-observations.
       responses:
         '200': {description: live observations, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSLive'}}}}
   /api/v1/brain/odys/live-operations:
     get:
       operationId: getODYSLiveOperations
-      description: odys.live-operation.v1. The operational records of governed LIVE decisions (factory/governance.py operations, projected read-only from the governance state), each bound to the producer's log by sha256 and carrying its content_sha256 stamp. One record links the sealed observation, the decision, the governance verdict and its live authorization, the connector's answer or refusal, the recorded or pending outcome with its recovery time and measurement evidence, and an attribution status computed without evaluator truth. State LIVE_NOT_VERIFIED, never LIVE; not evaluator truth; a measured recovery is not proof that the action caused it; a record that credits the Brain or is internally inconsistent is refused. Read-only. UNAVAILABLE NOT_CONFIGURED without --live-operations.
+      description: odys.live-operation.v1. The operational records of governed LIVE decisions (factory/governance.py operations, projected read-only from the governance state), each bound to the producer's log by sha256 and carrying its content_sha256 stamp. One record links the sealed observation, the decision, the governance verdict and its live authorization, the connector's answer or refusal, the recorded or pending outcome with its recovery time and measurement evidence, and an attribution status computed without evaluator truth. State LIVE_NOT_VERIFIED, never LIVE; not evaluator truth; a measured recovery is not proof that the action caused it; a record that credits the Brain or is internally inconsistent is refused. Read-only. With --live-operations-state the records of a persistent governance state are produced again at most every 15 s while asked for (UNAVAILABLE LIVE_OPERATIONS_NOT_READ_YET before the first verified output). UNAVAILABLE NOT_CONFIGURED without --live-operations or --live-operations-state.
       responses:
         '200': {description: live operations, content: {application/json: {schema: {$ref: '#/components/schemas/EnvODYSLiveOperations'}}}}
   /api/v1/brain/odys/self-telemetry:
@@ -2341,14 +2341,54 @@ components:
         governance: {type: object, additionalProperties: true}
         handoff: {type: object, additionalProperties: true, description: "ODYS side of the recovery handoff: whether a governance-approved, granted request was written, or why not. Whether the executor acted is evaluator-side and never served here."}
         sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        execution:
+          type: object
+          additionalProperties: false
+          description: "The execution of this record's decision: LIVE when this host's verified connector journal holds its executed answer (connector decision id gov:<decision id>) for the record's episode; LIVE_NOT_VERIFIED when only the record says it was executed (reason)."
+          required: [label, record_says_executed, connector_decision_id]
+          properties:
+            label: {type: string, enum: [LIVE, LIVE_NOT_VERIFIED]}
+            record_says_executed: {type: boolean}
+            connector_decision_id: {type: string}
+            reason: {type: string, enum: [NO_CONNECTOR_JOURNAL, CONNECTOR_JOURNAL_DOES_NOT_VERIFY, NOT_EXECUTED_IN_CONNECTOR_JOURNAL, EPISODE_MISMATCH]}
+            audit_seq: {type: integer, minimum: 1}
+            status: {type: string}
+            final_outcome: {type: string}
+            execution_ok: {type: boolean}
+    ODYSLiveEpisode:
+      type: object
+      additionalProperties: false
+      required: [episode_id, loop, observations]
+      properties:
+        episode_id: {type: string}
+        loop: {type: string, enum: [ENDED, NO_LOOP_RECORD_YET, LOOP_RECORD_REFUSED], description: "ENDED: the live loop's summary (LIVE-LOOP.json) of this episode verified; NO_LOOP_RECORD_YET: the loop still runs (or an observer output)."}
+        loop_refusal: {type: string}
+        observations: {type: integer, minimum: 0}
+        summary:
+          type: object
+          additionalProperties: false
+          required: [mode, campaign_id, started_at, ended_at, ended_reason, incident_id, decisions, executions, approvals, sha256]
+          properties:
+            mode: {type: string, enum: [auto, observe]}
+            campaign_id: {type: string}
+            started_at: {type: string}
+            ended_at: {type: string}
+            ended_reason: {type: string}
+            incident_id: {type: string}
+            decisions: {type: integer, minimum: 0}
+            executions: {type: array, items: {type: object, additionalProperties: false, required: [decision_id, action, outcome, started_at, finished_at], properties: {decision_id: {type: string}, action: {type: string}, outcome: {type: string, enum: [SUCCEEDED, FAILED, INTERRUPTED, REFUSED, NO_ACTION]}, started_at: {type: string}, finished_at: {type: string}}}}
+            approvals: {type: array, items: {type: object, additionalProperties: false, required: [decision_hash, requested_at, answer, answered_at], properties: {decision_hash: {type: string}, requested_at: {type: string}, answer: {type: string, enum: [APPROVED, DENIED, EXPIRED]}, answered_at: {type: string}}}}
+            sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
     ODYSLiveSet:
       type: object
       additionalProperties: false
-      required: [statement, observations, refusals]
+      required: [statement, scanned_at, episodes, observations, refusals]
       properties:
         statement: {type: string}
+        scanned_at: {type: string, description: "When the records were last read (UTC)."}
+        episodes: {type: array, items: {$ref: '#/components/schemas/ODYSLiveEpisode'}}
         observations: {type: array, items: {$ref: '#/components/schemas/ODYSLiveObservation'}}
-        refusals: {type: array, items: {type: object, additionalProperties: false, required: [seq, code], properties: {seq: {type: integer}, code: {type: string}}}}
+        refusals: {type: array, items: {type: object, additionalProperties: false, required: [seq, code], properties: {episode: {type: string}, seq: {type: integer}, code: {type: string}}}}
     EnvODYSApprovals:
       oneOf:
         - type: object
