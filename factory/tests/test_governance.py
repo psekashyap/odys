@@ -896,6 +896,8 @@ class LiveBase(Base):
                           'kubectl_sha256': common.sha256_file(self.kubectl_bin)},
              'factory_store': os.path.join(self.op, 'factory-store')}
         c.update(over)
+        if c.get('factory_store'):
+            os.makedirs(c['factory_store'], mode=0o700, exist_ok=True)   # a real store exists: its ACTION.lock lives there
         tc.wj(self.cfg_path, c)
         os.chmod(self.cfg_path, 0o600)
 
@@ -1081,7 +1083,7 @@ class GovernedLive(LiveBase):
             doc['global']['blast_radius'].update(max_services=10, max_pods=20)
         self.edit_policy(edit, cooldown=0)
         g = self.live_gov()
-        os.makedirs(os.path.join(self.op, 'factory-store'))
+        os.makedirs(os.path.join(self.op, 'factory-store'), exist_ok=True)
         tc.wt(os.path.join(self.op, 'factory-store', 'STOP'), 'stop\n')
         d, t = live_pair()
         self.assertIn('OPERATOR_STOP', g.govern(d, trace=t, live_dir=obs(d))['connector']['reasons'])

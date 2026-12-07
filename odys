@@ -57,8 +57,9 @@
 #   odys status --clusters [--cluster I] [--cost-rates FILE] [--json]
 #                                  each cluster as it is now (Docker, kind and kubectl, read-only) and its estimated cost
 #   odys stop [--cluster I] [--json]
-#                                  set the STOP latch of cluster I (default: every cluster): no episode starts and a
-#                                  running one stops and cleans up. Remove the latch file to continue
+#                                  set the STOP latch of cluster I (default: every cluster), and its store's latch when
+#                                  the store exists: no episode or remediation action starts and a running episode stops
+#                                  and cleans up. Remove the latch files to continue
 #   odys down [--cluster I] [--json]
 #                                  delete the cluster(s) after verifying that odys created them
 #   odys rbac --namespace arena-<world> [--postgres DEPLOYMENT] [--policy FILE] [--cluster I] [--json]

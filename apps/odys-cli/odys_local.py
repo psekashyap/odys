@@ -34,7 +34,8 @@ pipeline (evidence pack, models, Brain, governance, evaluator) writes into <post
 The 14 scenarios: F01-F09, DC-1v2, DC-2v2, IC-1, IC-2v2, QW-1v2.
 
 `stop` sets the STOP latch of cluster I (or of every recorded cluster): every check before an episode refuses, and a
-running episode stops and cleans up. Remove the latch file to continue. `down` deletes the cluster(s) after verifying
+running episode stops and cleans up; when the cluster's store exists its latch is set too (under the STOP/action lock), so no
+remediation action starts after it. Remove the latch files to continue. `down` deletes the cluster(s) after verifying
 that odys created them. `rbac` gives the remediation executor's service account its least-privilege permissions in one
 world namespace of cluster I (local_env.world_rbac: the remediation policy file, default
 factory/policy/remediation-policy.json, and the world's postgres deployment) and checks them. Rerun it after a
@@ -214,15 +215,23 @@ EXECUTE_EXIT = {'COMPLETE': local_env.EXIT_OK, 'PLANNED': local_env.EXIT_OK, 'RE
 
 
 def set_stop(slots):
-    """Create the STOP latch of every given cluster home (an existing latch is left as it is). Returns the paths."""
+    """Create the STOP latch of every given cluster home and, when that cluster's store exists, the store's latch too, which is
+    the one the remediation executor reads; the store latch is set under the store's STOP/action lock (store.set_stop), so an
+    action past its last STOP check finishes before the latch exists. An existing latch is left as it is; a store that does not
+    exist is not created. Returns the paths."""
+    from factory import store as store_mod
     out = []
+    note = 'STOP set by `odys stop` at %s' % time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     for sl in slots:
         p = local_env.home_paths(sl['home'])['stop']
         os.makedirs(os.path.dirname(p), mode=0o700, exist_ok=True)
         if not os.path.lexists(p):
             with open(p, 'w') as f:
-                f.write('STOP set by `odys stop` at %s\n' % time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
+                f.write(note + '\n')
         out.append(p)
+        st = sl.get('store')
+        if st and os.path.isfile(store_mod.paths(st)['marker']):
+            out.append(store_mod.set_stop(st, note)[0])
     return out
 
 

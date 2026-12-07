@@ -27,6 +27,7 @@ Before every cluster action the executor re-reads namespace ownership and writes
 (executor.InterventionAudit); the config bytes, the policy mode, the STOP latch of the factory_store, the one-action cap, the
 TTL and, for a HIGH action, its approval (unexpired, unused, the very record assessed) are checked again right before it.
 """
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -530,7 +531,8 @@ class Engine:
         try:
             xr = executor.execute(plan['op'], did, doc2['global']['executor_timeout_s'], target=req['target'],
                                   namespace_view=self._namespace_view, audit=self._intervention_audit(cfg2), authority=authority,
-                                  stop=lambda: not fs or os.path.lexists(store_mod.paths(fs)['stop']))
+                                  stop=lambda: not fs or os.path.lexists(store_mod.paths(fs)['stop']),
+                                  action_lock=lambda: store_mod.action_lock(fs))  # STOP setters and namespace release take it too
         except ex.ExecutorRefused as e:  # the executor's independent guard refused: recorded, never retried
             xr = {'ok': False, 'rc': None, 'timed_out': False, 'refused': str(e)[:200], 'refused_code': getattr(e, 'code', None)}
         except Exception as e:  # noqa: BLE001 - the action may have happened: answered indeterminate, never retried
@@ -622,11 +624,13 @@ class Engine:
                 # one intervention record per attempt (never reused), so a failed restoration can be tried again
                 attempt = 1 + sum(1 for x in self.audit.entries if x['kind'] in ('CLEANUP_FAILED', 'CLEANUP_DONE')
                                   and x['decision_id'] == e['decision_id'])
+                fs = cfg.get('factory_store')  # restoration asks no STOP (it is cleanup), but shares the action lock when a store is named
                 try:
                     xr = self.executor_factory(cfg, self.escalation_dir).execute(
                         e['op'], '%s-restore-%d' % (e['decision_id'], attempt), doc['global']['executor_timeout_s'],
                         target=e.get('target'),
-                        namespace_view=self._namespace_view, audit=self._intervention_audit(cfg))
+                        namespace_view=self._namespace_view, audit=self._intervention_audit(cfg),
+                        action_lock=(lambda: store_mod.action_lock(fs)) if fs else contextlib.nullcontext)
                 except (EngineRefused, ex.ExecutorRefused) as x:
                     xr = {'ok': False, 'refused': str(x)[:200]}
                 out.append(self.audit.append('CLEANUP_DONE' if xr['ok'] else 'CLEANUP_FAILED', self.clock(), decision_id=e['decision_id'],

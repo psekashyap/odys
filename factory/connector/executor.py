@@ -16,6 +16,9 @@ Every cluster op (ported from arena/internal/remediation, which this replaces):
     action, under the same bound, and its failure is recorded without failing the answer. A guard of the executor that refuses
     after the pre record and before kubectl runs (pins, identity, target) is recorded REFUSED with its code, never INTERRUPTED.
     A pre record without its outcome is an intervention whose result is unknown (InterventionAudit.result).
+    The live ownership read, the pre record, the last STOP check and the kubectl call run under the store's STOP/action lock
+    (store.action_lock), which setting STOP (store.set_stop) and releasing a world namespace also take: STOP set, or the
+    namespace released, after the last check cannot reach the cluster before the action.
 KubectlRemediationExecutor is the only cluster writer: explicit --context, a fixed verb allowlist, every token re-validated, a
 per-op timeout, never a retry, and only the kubectl and kubeconfig bytes pinned by sha256 in the connector config (read_pinned)
 on the request's own target (target_problem). It runs only as its own service account: the kubeconfig carries one bounded-lifetime
@@ -199,42 +202,61 @@ class Executor:
     def __init__(self, escalation_dir, clock=time.time):
         self.escalation_dir, self.clock = escalation_dir, clock
 
-    def execute(self, op, decision_id, timeout_s, target=None, namespace_view=None, audit=None, authority=None, stop=None):
-        """Run one op. A cluster op needs `namespace_view` (ns -> {exists, labels, deleting}, read now) and `audit`
-        (InterventionAudit); without either it is refused before anything runs. `stop()` (the operator's STOP latch, true
-        when it cannot tell) is asked once more after the pre-intervention record: set, nothing runs (NO_ACTION)."""
+    def execute(self, op, decision_id, timeout_s, target=None, namespace_view=None, audit=None, authority=None, stop=None,
+                action_lock=None):
+        """Run one op. A cluster op needs `namespace_view` (ns -> {exists, labels, deleting}, read now), `audit`
+        (InterventionAudit) and `action_lock` (a zero-argument callable giving the store's STOP/action lock,
+        store.action_lock); without any of them it is refused before anything runs. The lock is held from the live
+        ownership read through the kubectl call: setting STOP (store.set_stop) and releasing a world namespace take the same
+        lock, so neither can happen between the last check and the action. `stop()` (the operator's STOP latch, true when it
+        cannot tell) is asked once more after the pre-intervention record: set, nothing runs (NO_ACTION)."""
         check_op(op)
         t0 = time.time()
         if op['op'] == 'escalate':
             rec = self._escalate(op, decision_id)
         else:
-            if namespace_view is None or audit is None:
-                raise ExecutorRefused('a cluster op needs the live namespace ownership check and the intervention audit')
+            if namespace_view is None or audit is None or action_lock is None:
+                raise ExecutorRefused('a cluster op needs the live namespace ownership check, the intervention audit and the '
+                                      'STOP/action lock')
             try:
-                view = namespace_view(op['namespace'])
-            except Exception as e:  # noqa: BLE001 - an unreadable namespace refuses (fail closed)
-                raise ExecutorRefused('namespace %s could not be read (%s)' % (op['namespace'], type(e).__name__))
-            why = pol.ownership_problems(op['namespace'], view)
-            if why:
-                raise ExecutorRefused('; '.join(why))
-            pre = audit.before(decision_id, {'op': op, 'target': target, 'authority': authority, 'recorded_at': schemas.iso(t0)})
-            if stop is not None and stop():
-                self._after(audit, decision_id, pre, op, t0, 'NO_ACTION', {}, True)
-                raise ExecutorRefused('OPERATOR_STOP after the pre-intervention record: no action ran (NO_ACTION)')
-            rec, interrupted, refused = None, True, False
+                lock = action_lock()
+                lock.__enter__()
+            except Exception as e:  # noqa: BLE001 - a lock that cannot be taken refuses (fail closed)
+                raise ExecutorRefused('the STOP/action lock could not be taken (%s): nothing runs' % type(e).__name__,
+                                      'ACTION_LOCK_BUSY')
             try:
-                rec = self._run(op, timeout_s, target)
-                interrupted = False
-            except ExecutorRefused as e:   # refused by a guard before kubectl ran: REFUSED with its code, not INTERRUPTED
-                refused = True
-                self._after(audit, decision_id, pre, op, t0, 'REFUSED', {'refused': e.code, 'detail': str(e)[:300]}, False)
-                raise
+                rec = self._execute_locked(op, decision_id, timeout_s, target, namespace_view, audit, authority, stop, t0)
             finally:
-                if not refused:
-                    outcome = 'SUCCEEDED' if rec and rec.get('ok') else 'INTERRUPTED' if interrupted else 'FAILED'
-                    body = dict(rec or {})
-                    rec = dict(body, intervention_audit=self._after(audit, decision_id, pre, op, t0, outcome, body, interrupted))
+                lock.__exit__(None, None, None)
         rec.update(executor=self.name, op=op['op'], started_at=schemas.iso(t0), finished_at=schemas.iso(time.time()))
+        return rec
+
+    def _execute_locked(self, op, decision_id, timeout_s, target, namespace_view, audit, authority, stop, t0):
+        """The last ownership check, the pre record, the last STOP check and the one kubectl call, all under the action lock."""
+        try:
+            view = namespace_view(op['namespace'])
+        except Exception as e:  # noqa: BLE001 - an unreadable namespace refuses (fail closed)
+            raise ExecutorRefused('namespace %s could not be read (%s)' % (op['namespace'], type(e).__name__))
+        why = pol.ownership_problems(op['namespace'], view)
+        if why:
+            raise ExecutorRefused('; '.join(why))
+        pre = audit.before(decision_id, {'op': op, 'target': target, 'authority': authority, 'recorded_at': schemas.iso(t0)})
+        if stop is not None and stop():
+            self._after(audit, decision_id, pre, op, t0, 'NO_ACTION', {}, True)
+            raise ExecutorRefused('OPERATOR_STOP after the pre-intervention record: no action ran (NO_ACTION)')
+        rec, interrupted, refused = None, True, False
+        try:
+            rec = self._run(op, timeout_s, target)
+            interrupted = False
+        except ExecutorRefused as e:   # refused by a guard before kubectl ran: REFUSED with its code, not INTERRUPTED
+            refused = True
+            self._after(audit, decision_id, pre, op, t0, 'REFUSED', {'refused': e.code, 'detail': str(e)[:300]}, False)
+            raise
+        finally:
+            if not refused:
+                outcome = 'SUCCEEDED' if rec and rec.get('ok') else 'INTERRUPTED' if interrupted else 'FAILED'
+                body = dict(rec or {})
+                rec = dict(body, intervention_audit=self._after(audit, decision_id, pre, op, t0, outcome, body, interrupted))
         return rec
 
     @staticmethod

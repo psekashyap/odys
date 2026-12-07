@@ -30,7 +30,8 @@ The spec models the code as it behaves today, including its quirks:
   one action per episode, namespace ownership, no action while a rollout is in progress, the STOP latch, the second
   approval check, consumption of the approval, and `EXECUTION_STARTED`.
 - **The executor** (`factory/connector/executor.py`): the ownership re-read, the write-once `PRE-INTERVENTION.json`,
-  the last STOP check, the kubectl call, and `INTERVENTION-OUTCOME.json`.
+  the last STOP check, the kubectl call, and `INTERVENTION-OUTCOME.json`, all under the store's STOP/action lock
+  (`factory/store.py` `action_lock`), which setting STOP (`store.set_stop`, `odys stop`) also takes.
 - **Crash and restart**: an Engine crash loses its in-memory state, and recovery answers every unanswered
   `EXECUTION_STARTED` without retrying it.
 - **The world**: time, STOP, namespace release, rollouts, and a person answering approvals.
@@ -48,7 +49,7 @@ the code.
 | BudgetNeverNegative | no token bucket goes below zero |
 | CooldownRespected | no allowed action falls inside its target's cooldown or the global cooldown |
 | AtMostOneActionPerEpisode | each episode starts at most one cluster action |
-| NoActionAfterStop | the executor never acts once it has seen the STOP latch |
+| NoActionAfterStop | no action begins while STOP is set, and no cluster change happens while it is set (judged at the kubectl call) |
 | NoActionOutsideOwnedNamespace | the executor acts only in an owned `arena-<episode>` namespace |
 | ModelAloneNeverActs | an allowed cluster action has a rule-evidence basis, never model authority alone |
 | NoDuplicateExecutionAfterCrash | a decision starts at most once, even across a crash |
@@ -59,15 +60,16 @@ eventually approved, denied or expired.
 
 ## Results
 
-TLC 1.8.0 on Java 21, 4 CPUs, measured on 2026-12-06. Other test runs shared the host, so times vary: the fast model
-took 21.5 s on a quiet host and up to 41 s on a busy one.
+TLC 1.8.0 on Java 21. The liveness, budget and main rows were measured on 2026-12-06 (4 CPUs); the fast and medium
+rows were re-measured on 2026-12-07 after the action lock was added (8 CPUs, 4 workers, with Go tests sharing the host
+during the medium run). Times vary with the load on the host.
 
 | Model | Bounds | States (total / distinct) | Depth | Time | Result |
 |---|---|---|---|---|---|
-| fast (`OdysSafetyFast.cfg`) | 2 episodes, 1 workload, restart/rollback/escalate, 1 crash, 1 approval round, 2 decisions, time 0..3 | 4,865,777 / 1,013,273 | 24 | 21.5 to 41 s, 4 workers | no violation |
+| fast (`OdysSafetyFast.cfg`) | 2 episodes, 1 workload, restart/rollback/escalate, 1 crash, 1 approval round, 2 decisions, time 0..3 | 4,719,981 / 985,905 | 24 | 31.1 s, 4 workers (2026-12-07) | no violation |
 | liveness (`OdysLiveness.cfg`) | 1 episode, 1 workload, rollback, 2 approval rounds, time 0..4 | 19,961 / 6,396 | 20 | 1.9 to 3 s | property holds |
 | budget (`OdysBudget.cfg`) | 2 episodes, 2 workloads, restart with a one-token bucket | 276,494 / 65,162 | 23 | 2.7 to 5 s | no violation |
-| medium (`OdysSafetyMedium.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 1 approval round, 2 decisions, time 0..2 (approval and request TTL 2, per-target cooldown 2, global cooldown 1, refill every 2) | 135,208,086 / 25,937,130 | 24 | 25 min 9 s, 3 workers | no violation |
+| medium (`OdysSafetyMedium.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 1 approval round, 2 decisions, time 0..2 (approval and request TTL 2, per-target cooldown 2, global cooldown 1, refill every 2) | 130,356,326 / 25,091,242 | 24 | 36 min 8 s, 4 workers on a shared host (2026-12-07) | no violation |
 | main (`OdysSafety.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 2 approval rounds, 3 decisions, time 0..4 | 122,421,907 / 27,044,373 explored | 10 reached; not finished | 20 min 3 s, 3 workers | no violation found; partial |
 
 The main model did not finish. After 20 minutes 3 seconds (18:43:00 to 19:03:03 UTC) TLC had 21.6 million states
@@ -78,8 +80,8 @@ exhaustively.
 The medium model is the exhaustive check that has every action kind. Its bounds keep each guard reachable on its
 own: a second action on the same workload one tick later meets the per-target cooldown alone, an action on the other
 workload in the same tick meets the global cooldown alone, the approval round can expire, and a bucket can refill.
-`tlc.py check --config medium --workers 3` took 25 min 9 s (1,508.7 s, 19:49:18 to 20:14:27 UTC); an earlier run of
-the same model that shared the CPUs with another TLC run for 10 minutes took 29 min 40 s. The same bounds with time
+With the action lock, `tlc.py check --config medium --workers 4` took 36 min 8 s (2,168.3 s, 02:33:47 to 03:09:56 UTC
+on 2026-12-07, with Go tests sharing the CPUs); before it, the same model took 25 min 9 s with 3 workers on a quiet host. The same bounds with time
 0..3 and an approval TTL of 3 did not finish: after 16 minutes, much of it on a shared host, TLC had 15.3 million
 distinct states and a growing queue of 6 million, so that run was stopped.
 
@@ -90,7 +92,7 @@ both PASS in 49 s.
 
 ### Mutants
 
-Each mutant removes or weakens one guard in the spec. TLC must report the invariant the mutant names. All 13 are
+Each mutant removes or weakens one guard in the spec. TLC must report the invariant the mutant names. All 14 are
 refuted:
 
 | Mutant | Violates |
@@ -101,6 +103,7 @@ refuted:
 | drop-token-bucket | BudgetNeverNegative |
 | act-after-stop | NoActionAfterStop |
 | executor-ignores-stop | NoActionAfterStop |
+| stop-without-action-lock | NoActionAfterStop |
 | model-acts-alone | ModelAloneNeverActs |
 | drop-one-action-cap | AtMostOneActionPerEpisode |
 | skip-ownership-check | NoActionOutsideOwnedNamespace |
@@ -114,10 +117,19 @@ counterexample comes from the mutation itself.
 
 ### What the check found about the code
 
-The executor's last STOP and ownership check comes before the kubectl call, and no lock covers the gap between them.
-If STOP is set, or the namespace is released, inside that gap, the action still runs. The spec models this gap. The
-two invariants are therefore judged at the executor's last check, which is the guarantee the code gives. They are not
-judged at the moment of the cluster change. No other violation of the implementation was found.
+The model found this race; it is now closed for STOP. The executor's last STOP and ownership check came before the
+kubectl call with no lock over the gap, so STOP set inside it did not stop the action. The executor now holds the
+store's STOP/action lock (`<store>/ACTION.lock`, flock) from its live ownership read through the kubectl call, and
+setting STOP takes the same lock (`store.set_stop`; `odys stop` sets the store's latch through it). In the spec,
+SetStop is disabled while the executor holds the lock, and NoActionAfterStop is judged at the kubectl call itself.
+The mutant `stop-without-action-lock` (STOP set without the lock) is refuted with exactly that violation.
+`factory/tests/test_connector.py` `TestStopActionLock` sets STOP inside the window and shows that no action runs after it.
+
+What stays open: a namespace released by the world teardown (the frozen arena executor) or by the guard's fallback delete
+does not take the lock, because both are pinned executables. A release that has begun before the executor's last check
+(the namespace is being deleted) is refused there. A release that begins between that check and the kubectl call is
+not excluded, so NoActionOutsideOwnedNamespace is still judged at the last check. Closing it needs a release change.
+No other violation of the implementation was found.
 
 ## What is not modelled
 

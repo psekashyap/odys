@@ -78,6 +78,17 @@
    ]
   },
   {
+   "name": "stop-without-action-lock",
+   "description": "setting STOP does not take the executor's STOP/action lock, so STOP may be set between the executor's last check and its kubectl call",
+   "violates": "NoActionAfterStop",
+   "edits": [
+    {
+     "old": "SetStop == ~stop /\\ pc /= \"checked\" /\\ stop' = TRUE",
+     "new": "SetStop == ~stop /\\ stop' = TRUE"
+    }
+   ]
+  },
+  {
    "name": "model-acts-alone",
    "description": "a MODEL_AUTHORITY basis passes ACTION_BASIS (no ADVISE cap)",
    "violates": "ModelAloneNeverActs",

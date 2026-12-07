@@ -7,6 +7,9 @@ Layout (all created 0700; nothing here deletes or rewrites a record):
   <root>/runs/           execution evidence (launch plans, sealed stages)
   <root>/STOP            STOP latch (exists = stop)
   <root>/WRITER.lock     single Kubernetes writer lock (flock)
+  <root>/ACTION.lock     the STOP/action lock (flock, action_lock): the remediation executor holds it from its last STOP and
+                         namespace-ownership check through its kubectl call; setting STOP (set_stop) and releasing a world
+                         namespace take it too, so neither can fall between that check and that call
 
 A store is accepted only when STORE.json verifies, and the root and its layout directories are real directories (no symlink
 component) owned by this uid and not group/other-writable. `odys up` and `odys run` create the store when it is absent
@@ -14,10 +17,13 @@ component) owned by this uid and not group/other-writable. `odys up` and `odys r
 file factory/policy/safety-policy.json (safety_policy.py), not a store record.
 """
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import stat
 import sys
+import time
 
 if __package__ in (None, ''):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -36,8 +42,59 @@ class StoreRefused(RuntimeError):
 def paths(root):
     r = os.path.abspath(root)
     d = {k: os.path.join(r, k) for k in LAYOUT}
-    d.update(root=r, marker=os.path.join(r, 'STORE.json'), stop=os.path.join(r, 'STOP'), writer_lock=os.path.join(r, 'WRITER.lock'))
+    d.update(root=r, marker=os.path.join(r, 'STORE.json'), stop=os.path.join(r, 'STOP'), writer_lock=os.path.join(r, 'WRITER.lock'),
+             action_lock=os.path.join(r, 'ACTION.lock'))
     return d
+
+
+# The executor holds the action lock for a bounded time (one namespace read, the pre record, the identity check and one
+# kubectl call, each with its own timeout), so a STOP setter waits at most STOP_LOCK_WAIT_S; an executor that finds the lock
+# taken for ACTION_LOCK_WAIT_S refuses.
+ACTION_LOCK_WAIT_S, STOP_LOCK_WAIT_S = 30, 180
+
+
+class ActionLockBusy(TimeoutError):
+    pass
+
+
+@contextlib.contextmanager
+def action_lock(root, wait_s=ACTION_LOCK_WAIT_S, sleep=time.sleep, clock=time.monotonic):
+    """Hold <root>/ACTION.lock (exclusive flock) for the body; ActionLockBusy when it is not free within wait_s. Process death
+    releases it (the descriptor closes), so a crashed holder never leaves it taken."""
+    fd = os.open(paths(root)['action_lock'], os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        deadline = clock() + wait_s
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if clock() >= deadline:
+                    raise ActionLockBusy('the action lock %s is held for more than %ss' % (paths(root)['action_lock'], wait_s))
+                sleep(0.05)
+        yield
+    finally:
+        os.close(fd)
+
+
+def set_stop(root, note, wait_s=STOP_LOCK_WAIT_S):
+    """Create the STOP latch of the store at root under the action lock (an existing latch is left as it is), so an executor
+    that has passed its last STOP check finishes its one kubectl call before the latch exists, and every later check sees it.
+    Returns (path, locked): when the lock is not free within wait_s (a holder past every bound of its own) the latch is still
+    created, without the lock: STOP is never withheld."""
+    p = paths(root)['stop']
+
+    def create():
+        if not os.path.lexists(p):
+            with open(p, 'w') as f:
+                f.write(note.rstrip('\n') + '\n')
+    try:
+        with action_lock(root, wait_s):
+            create()
+        return p, True
+    except ActionLockBusy:
+        create()
+        return p, False
 
 
 def _private_dir_problems(path, what):

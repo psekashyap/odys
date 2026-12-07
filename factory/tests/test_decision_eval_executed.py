@@ -318,7 +318,7 @@ class OperatorOutcome(tr.tg.LiveBase):
 
     def test_a_decision_that_was_never_executed_has_nothing_to_measure(self):
         d, t = tr.tg.live_pair()
-        os.makedirs(os.path.join(self.op, 'factory-store'))
+        os.makedirs(os.path.join(self.op, 'factory-store'), exist_ok=True)
         tr.tg.tc.wt(os.path.join(self.op, 'factory-store', 'STOP'), 'stop\n')  # the connector refuses: nothing runs
         g = self.live_gov()
         self.assertFalse(g.govern(d, trace=t, live_dir=tr.tg.obs(d))['connector']['executed'])

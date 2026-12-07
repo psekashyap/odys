@@ -21,7 +21,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
-from factory import common  # noqa: E402
+from factory import common, store as store_mod  # noqa: E402
 from factory.connector import approvals as appr, engine as eng, executor as ex, policy as pol, schemas  # noqa: E402
 
 T0 = 1793664000  # 2026-11-03T00:00:00Z
@@ -137,6 +137,8 @@ class Fixture:
              'worlds_dir': self.worlds, 'executor': {'kind': 'kubectl', 'context': 'kind-test'},
              **({} if getattr(self, 'no_factory_store', False) else {'factory_store': os.path.join(self.d, 'factory-store')})}
         c.update(over)
+        if c.get('factory_store'):
+            os.makedirs(c['factory_store'], mode=0o700, exist_ok=True)   # a real store exists: its ACTION.lock lives there
         wj(self.cfg_path, c)
         os.chmod(self.cfg_path, perm)
         if getattr(self, 'engine', None) is not None and self.engine.config_sha256 is not None:
@@ -379,7 +381,8 @@ class TestPortedSafety(unittest.TestCase):
     def test_an_unwritable_audit_refuses_the_action(self):
         f = Fixture()
         root = os.path.join(f.d, 'audit')
-        os.makedirs(os.path.join(root, 'dec-0001'))  # the decision's directory exists already: never reused
+        os.makedirs(root, mode=0o700)
+        os.mkdir(os.path.join(root, 'dec-0001'), 0o700)  # the decision's directory exists already: never reused
         f.write_cfg(intervention_audit_dir=root)
         r = f.handle(f.req())
         self.assertEqual(r['final_outcome'], 'EXECUTION_FAILED')
@@ -1047,7 +1050,7 @@ class TestBoundKubectlExecution(unittest.TestCase):
     def run_op(self, x, op=None, target=None):
         self.n += 1
         return x.execute(op or self.op, 'dec-%d' % self.n, 30, target=target or self.target, namespace_view=lambda ns: OWNED,
-                         audit=ex.InterventionAudit(os.path.join(self.d, 'audit')))
+                         audit=ex.InterventionAudit(os.path.join(self.d, 'audit')), action_lock=lambda: store_mod.action_lock(self.d))
 
     def all_calls(self):
         return [json.loads(x) for x in rl(self.log)] if os.path.exists(self.log) else []
@@ -1098,7 +1101,8 @@ class TestBoundKubectlExecution(unittest.TestCase):
                 tgt = self.target if code != 'NOT_THE_REQUEST_TARGET' else {'namespace': NS, 'workload': {'kind': 'deployment',
                                                                                                          'name': 'cart'}}
                 with self.assertRaises(ex.ExecutorRefused) as cm:
-                    x.execute(self.op, did, 30, target=tgt, namespace_view=lambda ns: OWNED, audit=audit)
+                    x.execute(self.op, did, 30, target=tgt, namespace_view=lambda ns: OWNED, audit=audit,
+                              action_lock=lambda: store_mod.action_lock(self.d))
                 self.assertEqual(cm.exception.code, code)
                 self.assertEqual(audit.result(did), 'REFUSED')
                 out = common.read_json(os.path.join(audit.root, did, ex.INTERVENTION_OUTCOME))
@@ -1197,6 +1201,108 @@ class TestBoundKubectlExecution(unittest.TestCase):
                 with self.assertRaises(ex.ExecutorRefused):
                     self.run_op(x, target=tgt)
         self.assertEqual(self.calls(), [])
+
+
+
+class TestStopActionLock(unittest.TestCase):
+    """The executor's last STOP and ownership check and its kubectl call are one critical section under the store's
+    STOP/action lock (store.action_lock); setting STOP takes the same lock (store.set_stop). The race the formal model found
+    (STOP set between the last check and the kubectl call) cannot happen."""
+
+    class Probe(ex.FakeExecutor):
+        """_run stands for the kubectl call: it records whether the STOP latch existed at that instant, and may run a hook."""
+        def __init__(self, d, stop_path, hook=None):
+            super().__init__(os.path.join(d, 'esc'))
+            self.stop_path, self.hook, self.stop_at_call = stop_path, hook, []
+
+        def _run(self, op, timeout_s, target=None):
+            if self.hook:
+                self.hook()
+            self.stop_at_call.append(os.path.lexists(self.stop_path))
+            return super()._run(op, timeout_s, target)
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.store = os.path.join(self.d, 'store')
+        os.makedirs(self.store)
+        self.stop = store_mod.paths(self.store)['stop']
+        self.op = {'op': 'rollout_restart', 'kind': 'deployment', 'name': 'checkout', 'namespace': NS}
+        self.audit = ex.InterventionAudit(os.path.join(self.d, 'audit'))
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def execute(self, x, did, **kw):
+        kw.setdefault('action_lock', lambda: store_mod.action_lock(self.store))
+        return x.execute(self.op, did, 30, namespace_view=lambda ns: OWNED, audit=self.audit,
+                         stop=lambda: os.path.lexists(self.stop), **kw)
+
+    def test_stop_set_inside_the_window_waits_for_the_action_and_no_action_runs_after_it(self):
+        """STOP is requested after the executor's last STOP check, before its kubectl call: set_stop blocks on the lock, so
+        the latch never exists at the kubectl call; once set, the next action is NO_ACTION and nothing runs."""
+        setter, done = [], threading.Event()
+
+        def stop_in_window():
+            t = threading.Thread(target=lambda: (setter.append(store_mod.set_stop(self.store, 'test STOP')), done.set()))
+            t.start()
+            setter.append(t)
+            self.assertFalse(done.wait(0.5), 'set_stop must not finish while the executor holds the action lock')
+        x = self.Probe(self.d, self.stop, hook=stop_in_window)
+        rec = self.execute(x, 'dec-window')
+        self.assertTrue(rec['ok'])
+        self.assertTrue(done.wait(10), 'set_stop finishes once the action is over')
+        setter[0].join(10)
+        self.assertEqual(x.stop_at_call, [False], 'STOP never exists at the instant of the kubectl call')
+        self.assertEqual(setter[1], (self.stop, True), 'the latch was set under the lock')
+        self.assertTrue(os.path.lexists(self.stop))
+        x.hook = None
+        with self.assertRaises(ex.ExecutorRefused) as cm:
+            self.execute(x, 'dec-after')
+        self.assertIn('NO_ACTION', str(cm.exception))
+        self.assertEqual(len(x.ops), 1, 'no action runs once STOP is set')
+        self.assertEqual(self.audit.result('dec-after'), 'NO_ACTION')
+
+    def test_stop_being_set_when_the_executor_arrives_means_no_action_runs(self):
+        """The setter holds the lock (STOP is being set) while an action arrives: the executor waits, then its last check sees
+        the latch and nothing runs."""
+        x = self.Probe(self.d, self.stop)
+        out, err = [], []
+        with store_mod.action_lock(self.store):
+            def act():
+                try:
+                    out.append(self.execute(x, 'dec-racer'))
+                except ex.ExecutorRefused as e:
+                    err.append(e)
+            t = threading.Thread(target=act)
+            t.start()
+            time.sleep(0.3)
+            self.assertEqual(x.ops, [], 'the executor waits for the lock before its last check')
+            with open(self.stop, 'w') as f:    # what set_stop does under the lock
+                f.write('STOP\n')
+        t.join(10)
+        self.assertEqual((out, x.ops, x.stop_at_call), ([], [], []), 'no action ran')
+        self.assertEqual(len(err), 1)
+        self.assertEqual(self.audit.result('dec-racer'), 'NO_ACTION')
+
+    def test_a_cluster_op_without_the_lock_or_with_a_busy_lock_never_runs(self):
+        x = self.Probe(self.d, self.stop)
+        with self.assertRaises(ex.ExecutorRefused):
+            self.execute(x, 'dec-nolock', action_lock=None)
+        with store_mod.action_lock(self.store):
+            with self.assertRaises(ex.ExecutorRefused) as cm:
+                self.execute(x, 'dec-busy', action_lock=lambda: store_mod.action_lock(self.store, wait_s=0.2))
+        self.assertEqual(cm.exception.code, 'ACTION_LOCK_BUSY')
+        self.assertEqual((x.ops, self.audit.result('dec-nolock'), self.audit.result('dec-busy')), ([], ex.NO_RECORD, ex.NO_RECORD))
+        self.assertFalse(os.path.lexists(self.stop))
+
+    def test_set_stop_never_withholds_the_latch(self):
+        """A holder past every bound: the latch is still created, without the lock, and says so."""
+        with store_mod.action_lock(self.store):
+            self.assertEqual(store_mod.set_stop(self.store, 'late', wait_s=0.2), (self.stop, False))
+        self.assertTrue(os.path.lexists(self.stop))
+        self.assertEqual(store_mod.set_stop(self.store, 'again'), (self.stop, True), 'an existing latch is left as it is')
+        with open(self.stop) as f:
+            self.assertEqual(f.read(), 'late\n')
 
 
 if __name__ == '__main__':
