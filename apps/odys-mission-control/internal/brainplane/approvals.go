@@ -582,6 +582,57 @@ func (l *LiveRemediation) Live(episode string) (LiveRemediationSet, error) {
 	return out, nil
 }
 
+// JournalExecution is what the verified connector journal of this host says
+// of one executed connector decision: its answer carries an execution
+// record. Label is the data state the journal earns (envelope.StateLive):
+// read when the request arrived, its hash chain recomputed here.
+type JournalExecution struct {
+	ConnectorDecisionID string
+	Episode             string
+	AuditSeq            int64
+	Status              string
+	FinalOutcome        string
+	ExecutionOK         bool
+	Label               string
+}
+
+// Executions reads and verifies the connector journal and returns its
+// executed answers by connector decision id; (nil, nil) when no connector
+// state is configured, ErrJournal when the journal does not verify.
+func (l *LiveRemediation) Executions() (map[string]JournalExecution, error) {
+	if l == nil || l.journal == "" {
+		return nil, nil
+	}
+	entries, _, err := readJournal(filepath.Join(l.journal, "AUDIT.jsonl"))
+	if err != nil {
+		return nil, err
+	}
+	requests, out := map[string]map[string]any{}, map[string]JournalExecution{}
+	for _, e := range entries {
+		did := str(e, "decision_id")
+		switch str(e, "kind") {
+		case "REQUEST":
+			if q, ok := e["request"].(map[string]any); ok && did != "" {
+				requests[did] = q
+			}
+		case "RESPONSE":
+			r, ok := e["response"].(map[string]any)
+			if !ok || did == "" {
+				continue
+			}
+			if d := liveDecision(did, requests[did], r, e); d.Executed {
+				out[did] = JournalExecution{ConnectorDecisionID: did, Episode: d.Episode, AuditSeq: d.AuditSeq, Status: d.Status,
+					FinalOutcome: d.FinalOutcome, ExecutionOK: d.ExecutionOK, Label: string(envelope.StateLive)}
+			}
+		}
+	}
+
+	return out, nil
+}
+
+// Journaled reports whether a connector state is configured.
+func (l *LiveRemediation) Journaled() bool { return l != nil && l.journal != "" }
+
 func liveDecision(did string, q, r, e map[string]any) LiveDecision {
 	d := LiveDecision{DecisionID: did, Status: str(r, "status"), FinalOutcome: str(r, "final_outcome"), DecisionHash: str(r, "decision_hash"),
 		ReceivedAt: str(r, "received_at"), AnsweredAt: str(e, "at"), AuditSeq: num(e, "seq"), Reasons: []string{}}

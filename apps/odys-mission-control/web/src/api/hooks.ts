@@ -76,6 +76,14 @@ export const useApprovals = (scope: string) =>
     queryFn: ({ signal }) => getEnvelope<Schemas['ODYSApprovalSet']>(APPROVALS_ROUTE, signal),
     ...live,
   })
+// The live records (LIVE_NOT_VERIFIED: the live loop's observations and the governed operations) are read again by
+// the server while an episode runs, so they are polled like the live remediation state.
+export const useLiveRecords = <T,>(scope: string, route: string) =>
+  useQuery<Envelope<T>>({
+    queryKey: [scope, route],
+    queryFn: ({ signal }) => getEnvelope<T>(route, signal),
+    ...live,
+  })
 export const liveEpisodeRoute = (episode: string | null) =>
   episode ? `${LIVE_EPISODE_ROUTE}?episode=${encodeURIComponent(episode)}` : LIVE_EPISODE_ROUTE
 export const useLiveEpisode = (scope: string, episode: string | null) =>

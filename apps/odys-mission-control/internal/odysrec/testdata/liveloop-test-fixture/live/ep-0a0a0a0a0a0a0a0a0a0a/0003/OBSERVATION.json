@@ -1,0 +1,22 @@
+{
+ "data_state": "LIVE",
+ "episode_ref": "ep-0a0a0a0a0a0a0a0a0a0a",
+ "refusal": "superseded by view 4 before it could be processed",
+ "schema": "odys.live-observation.v1",
+ "seq": 3,
+ "status": "SKIPPED_STALE",
+ "timing": {
+  "freshness": "CURRENT",
+  "lag_s": 2.0,
+  "max_lag_s": 30,
+  "started_at": "2027-01-15T08:00:47Z"
+ },
+ "view": {
+  "file": "live-0003.brainview.json",
+  "sha256": "d5c2bb9d211507ec93e48643e4f70238c7c3d8a63e11b74560c368fa33290409"
+ },
+ "window": {
+  "end": "2027-01-15T08:00:45Z",
+  "start": "2027-01-15T08:00:00Z"
+ }
+}

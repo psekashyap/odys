@@ -42,4 +42,27 @@ test.describe('Governed live operations (test fixture)', () => {
     await panel.scrollIntoViewIfNeeded()
     await panel.screenshot({ path: path.join(shotDir(), 'live-operations.png') })
   })
+
+  // internal/odysrec/testdata/liveloop-test-fixture (gen_liveloop.py): the live loop's per-episode records of a
+  // campaign, written by hand in the producers' shapes (nothing was executed anywhere). Without a connector journal on
+  // this server, the executed restart is shown executed as its record states, labelled LIVE_NOT_VERIFIED, never LIVE.
+  test('shows the live loop of each episode and its executed decision, not verified without a connector journal', async ({ page }) => {
+    await openBrain(page, '?view=brain&t=300', SERVERS.opsBrain)
+    const panel = page.getByTestId('odys-live')
+    await expect(panel).toHaveAttribute('data-panel-state', 'LIVE_OBSERVED')
+    await expect(panel).not.toContainText('Nothing was executed')
+    await expect(panel.locator('[data-live-episode-id]')).toHaveCount(2)
+    await expect(panel.locator('[data-live-episode-id="ep-0a0a0a0a0a0a0a0a0a0a"]')).toHaveAttribute('data-loop', 'ENDED')
+    await expect(panel.locator('[data-live-episode-id="ep-0a0a0a0a0a0a0a0a0a0a"]')).toContainText('restart SUCCEEDED')
+    await expect(panel.locator('[data-live-episode-id="ep-0b0b0b0b0b0b0b0b0b0b"]')).toContainText('running')
+    await expect(panel.locator('tr[data-live-seq]')).toHaveCount(4)
+    const executed = panel.locator('tr[data-live-episode="ep-0a0a0a0a0a0a0a0a0a0a"][data-live-seq="1"]')
+    await expect(executed).toHaveAttribute('data-executed', 'true')
+    await expect(executed).toHaveAttribute('data-execution-label', 'LIVE_NOT_VERIFIED')
+    await expect(executed).toContainText('no connector journal')
+    await expect(panel.locator('tr[data-execution-label="LIVE_NOT_VERIFIED"]')).toHaveCount(1)
+    await expect(page.locator('[data-panel-state=LIVE], .state-chip[data-state=LIVE]')).toHaveCount(0)
+    await panel.scrollIntoViewIfNeeded()
+    await panel.screenshot({ path: path.join(shotDir(), 'live-loop.png') })
+  })
 })

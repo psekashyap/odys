@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { LiveOperations, OdysRefusals, OdysStreams } from './Odys'
+import { STATE_LIVE } from '../api/client'
+import { LiveObservations, LiveOperations, OdysRefusals, OdysStreams } from './Odys'
 
 const env = (state: string, data: unknown) => ({ api_version: 'odys.api.v1', state, source: { kind: 'SEALED_RECORD', schema: 'x' }, data })
 
@@ -260,6 +261,80 @@ describe('governed LIVE operations (odys.live-operation.v1)', () => {
     expect(c.textContent).toContain('never answered')
     expect(panel.textContent).toContain('RECORD_CLAIMS_CAUSALITY')
     // read-only: the panel offers no control that could authorize or execute anything
+    expect(panel.querySelectorAll('button, form, input')).toHaveLength(0)
+  })
+})
+
+const liveObs = (ep: string, seq: number, governance: Record<string, unknown>, execution?: Record<string, unknown>) => ({
+  seq,
+  episode_ref: ep,
+  status: 'OK',
+  refusal: null,
+  window: { start: '2027-01-15T08:00:00Z', end: `2027-01-15T08:0${seq}:00Z` },
+  view_sha256: 'a'.repeat(64),
+  view_used: '15s',
+  view_5s: { status: 'OFF' },
+  brain: { outcome: 'RECOMMEND', decision_id: `dec-${ep}-${seq}`, selected_action_id: 'act-restart' },
+  governance,
+  sha256: 'b'.repeat(64),
+  ...(execution ? { execution } : {}),
+})
+
+describe('the live remediation loop (odys-live-v1)', () => {
+  it('labels an executed decision LIVE only from the verified connector journal and shows each episode of the loop', async () => {
+    const allowed = { result: 'ALLOWED', disposition: 'ACTION_ALLOWED', effective_mode: 'AUTO_RECOVER', executed: true, action: { kind: 'restart', target: 'deployment/checkout' } }
+    withRoutes({
+      '/api/v1/brain/odys/live': {
+        api_version: 'odys.api.v1',
+        state: 'LIVE_NOT_VERIFIED',
+        reason_code: 'LIVE_AS_STATED_BY_THE_RECORDS',
+        source: { kind: 'COMMITTED_RECORD', schema: 'odys.live-observation.v1' },
+        data: {
+          statement: 'Made by ODYS during the episode; a record of an executed decision is labelled LIVE only from the verified connector journal.',
+          scanned_at: '2027-01-15T08:10:00Z',
+          episodes: [
+            {
+              episode_id: 'ep-a', loop: 'ENDED', observations: 2,
+              summary: { mode: 'auto', campaign_id: 'c', started_at: 's', ended_at: 'e', ended_reason: 'LANE_ENDED', incident_id: 'inc-1', decisions: 2,
+                executions: [{ decision_id: 'dec-ep-a-1', action: 'restart', outcome: 'SUCCEEDED', started_at: 's', finished_at: 'f' }],
+                approvals: [{ decision_hash: 'h', requested_at: 'r', answer: 'EXPIRED', answered_at: 'a' }], sha256: 'c'.repeat(64) },
+            },
+            { episode_id: 'ep-b', loop: 'NO_LOOP_RECORD_YET', observations: 1 },
+          ],
+          observations: [
+            liveObs('ep-a', 1, allowed, { label: STATE_LIVE, record_says_executed: true, connector_decision_id: 'gov:dec-ep-a-1', audit_seq: 2, status: 'ACCEPTED', execution_ok: true }),
+            liveObs('ep-a', 2, { result: 'PENDING_APPROVAL', disposition: 'ACTION_REFUSED', effective_mode: 'AUTO_RECOVER', executed: false, action: { kind: 'rollback', target: 'deployment/checkout' }, tier: 'HIGH', decision_hash: 'f'.repeat(64), re_governed: true, approval_request: { expires_at: '2027-01-15T08:10:35Z' }, refusals: [{ rule: 'APPROVAL_REQUIRED', detail: 'pending' }] }),
+            liveObs('ep-b', 1, allowed, { label: 'LIVE_NOT_VERIFIED', record_says_executed: true, connector_decision_id: 'gov:dec-ep-b-1', reason: 'NO_CONNECTOR_JOURNAL' }),
+          ],
+          refusals: [{ episode: 'ep-b', seq: 2, code: 'RECORD_CLAIMS_EXECUTION' }],
+        },
+      },
+    })
+    wrap(<LiveObservations scope="s" />)
+    const panel = await screen.findByTestId('odys-live')
+    await waitFor(() => expect(panel.querySelectorAll('tr[data-live-seq]')).toHaveLength(3))
+    expect(panel.getAttribute('data-panel-state')).toBe('LIVE_OBSERVED')
+    expect(panel.textContent).not.toContain('Nothing was executed')
+    const [a1, a2, b1] = Array.from(panel.querySelectorAll('tr[data-live-seq]')) as [Element, Element, Element]
+    expect(a1.getAttribute('data-live-episode')).toBe('ep-a')
+    expect(a1.getAttribute('data-executed')).toBe('true')
+    expect(a1.getAttribute('data-execution-label')).toBe(STATE_LIVE)
+    expect(a1.querySelector('[data-execution-label] .state-chip')?.getAttribute('data-state')).toBe(STATE_LIVE)
+    expect(a1.textContent).toContain('connector journal #2')
+    expect(a2.getAttribute('data-executed')).toBe('false')
+    expect(a2.getAttribute('data-execution-label')).toBe('')
+    expect(a2.textContent).toContain('APPROVAL_REQUIRED')
+    expect(a2.querySelector('[data-approval-request]')?.textContent).toContain(`odys approve ${'f'.repeat(64)}`)
+    expect(a2.textContent).toContain('re-governed')
+    expect(b1.getAttribute('data-execution-label')).toBe('LIVE_NOT_VERIFIED')
+    expect(b1.textContent).toContain('no connector journal is configured')
+    expect(b1.querySelector('.state-chip')?.getAttribute('data-state')).toBe('LIVE_NOT_VERIFIED')
+    const eps = Array.from(panel.querySelectorAll('[data-live-episode-id]'))
+    expect(eps.map((e) => `${e.getAttribute('data-live-episode-id')}:${e.getAttribute('data-loop')}`)).toEqual(['ep-a:ENDED', 'ep-b:NO_LOOP_RECORD_YET'])
+    expect(eps[0]!.textContent).toContain('mode auto')
+    expect(eps[0]!.textContent).toContain('restart SUCCEEDED')
+    expect(eps[1]!.textContent).toContain('running')
+    expect(panel.textContent).toContain('ep-b record 2 not served')
     expect(panel.querySelectorAll('button, form, input')).toHaveLength(0)
   })
 })

@@ -26,6 +26,11 @@
 # Brain-safe inputs only) are read in place from the post-seal directory's reports/ (for a run/ directory, its parent's
 # reports/), or from the directory ODYS_INCIDENT_REPORTS names: given to the Brain server only, which verifies each one and
 # binds it to its decision. A report step still running when the servers start shows on the next `up`.
+# The live remediation loop (`odys ui` sets these; dev.sh passes them to the Brain server only, which verifies every
+# record and reads them again while an episode runs): ODYS_LIVE_OBSERVATIONS (the campaign's live root, <post-seal
+# dir>/live), ODYS_LIVE_GOVERNANCE (the cluster's persistent governance state, projected by `odys govern operations`),
+# ODYS_CONNECTOR_STATE (the cluster's connector state: its verified journal), ODYS_SELF_TELEMETRY and
+# ODYS_APPROVALS_DIR (the one approvals root, below).
 #
 # The servers still need a labelled SYNTHETIC_TEST bundle to start (dev.sh generates it): the World, Brain, AI
 # Observability and Evaluator perspectives show that labelled fixture, the ODYS Replay perspective (key 5) shows the

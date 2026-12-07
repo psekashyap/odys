@@ -69,8 +69,11 @@ func run(args []string, stderr io.Writer) error {
 	externalOrigin := fs.String("external-origin", "", "public origin (scheme://host[:port]) behind a reverse proxy: the only Host served; in release mode it must equal the deployment's Brain origin")
 	peerOrigin := fs.String("peer-origin", defaultPeerOrigin, "the evaluator server's origin: it must not share this server's credential host (cookies ignore ports); in release mode it must equal the deployment's evaluator origin")
 	requireIsolation := fs.Bool("require-os-isolation", false, "refuse to start unless OS isolation holds (always on for SEALED_EXPORT)")
-	liveObs := fs.String("live-observations", "", "odys-live-v1: a live observer output directory (LIVE-OBSERVER.jsonl), served as LIVE_NOT_VERIFIED on /api/v1/brain/odys/live")
+	liveObs := fs.String("live-observations", "", "odys-live-v1: a live observer output directory (LIVE-OBSERVER.jsonl) or the live root of a campaign (<post-seal dir>/live, one directory per episode written by the live loop; it may not exist yet when its parent does), served as LIVE_NOT_VERIFIED on /api/v1/brain/odys/live and read again at most every 5 s while an episode runs; an executed decision is labelled LIVE only from the verified --connector-state journal")
 	liveOps := fs.String("live-operations", "", "odys.live-operation.v1: a governance.py operations output directory (LIVE-OPERATIONS.jsonl), served read-only as LIVE_NOT_VERIFIED on /api/v1/brain/odys/live-operations")
+	liveOpsState := fs.String("live-operations-state", "", "absolute: a persistent governance state (<cluster home>/connector/governance); its odys.live-operation.v1 records are produced by `<--live-operations-producer> govern operations` into --live-operations-work at most every 15 s while the route is asked, verified like --live-operations and served LIVE_NOT_VERIFIED; refused in release mode and with --live-operations")
+	liveOpsProducer := fs.String("live-operations-producer", "", "absolute path of the odys entry point that projects --live-operations-state (run as the OS user of this server)")
+	liveOpsWork := fs.String("live-operations-work", "", "absolute: a private directory of this server where each produced projection is written (default: a new temporary directory)")
 	incident := fs.String("incident-reports", "", "odys.incident-report.v1: a post-seal reports directory (<post-seal dir>/reports, default: $"+incidentReportsEnv+"), each report served on /api/v1/brain/odys/incident-reports/{decision id} in its decision's data state, only bound to that decision; refused in release mode")
 	approvals := fs.String("approvals", "", "the one approvals root of HIGH remediation actions (default: $"+approvalsRootEnv+"; the root governance.py approvals-root prints: "+approvalsRootEnv+", else <local home>/connector/approvals): pending requests served LIVE on /api/v1/brain/odys/approvals; a request is decided by `./odys approve|deny <decision_hash>` as the OS user who runs it, or here with --approvals-writer; a root that does not exist yet holds no requests")
 	approvalsWriter := fs.String("approvals-writer", "", "absolute path of the odys entry point: with --approval-token-file, approve/deny is served on this loopback server for this session, each decision written by `<writer> approve|deny <decision_hash> [--reason TEXT]` (the one approvals writer, as the OS user running this server); refused in release mode, with --allow-non-loopback and with --external-origin")
@@ -131,27 +134,19 @@ func run(args []string, stderr io.Writer) error {
 			log.Printf("odys-brain-server: %s", l)
 		}
 	}
-	if *liveObs != "" {
-		if p.Release {
-			return errors.New("--live-observations is refused in release mode")
-		}
-		l, err := brainplane.LoadLiveObservations(*liveObs)
-		if err != nil {
-			return err
-		}
-		p.Store.SetLiveObservations(l)
-		log.Printf("odys-brain-server: %d live observations served (LIVE_NOT_VERIFIED), %d refused", len(l.Set().Observations), len(l.Set().Refusals))
+	l, err := liveObservations(*liveObs, p.Release)
+	if err != nil {
+		return err
 	}
-	if *liveOps != "" {
-		if p.Release {
-			return errors.New("--live-operations is refused in release mode")
-		}
-		ops, err := odysrec.LoadLiveOperations(*liveOps)
-		if err != nil {
-			return err
-		}
-		p.Store.SetLiveOperations(&ops)
-		log.Printf("odys-brain-server: %d live operations served (LIVE_NOT_VERIFIED), %d refused", len(ops.Operations), len(ops.Refusals))
+	if l != nil {
+		p.Store.SetLiveObservations(l)
+	}
+	ops, err := liveOperations(liveOpsConfig{static: *liveOps, state: *liveOpsState, producer: *liveOpsProducer, work: *liveOpsWork, release: p.Release})
+	if err != nil {
+		return err
+	}
+	if ops != nil {
+		p.Store.SetLiveOperationsSource(ops)
 	}
 	if *selfTel != "" {
 		if p.Release {
@@ -217,6 +212,86 @@ func run(args []string, stderr io.Writer) error {
 
 	return httpx.Server(p.Handler(lim, hosts)).Serve(ln)
 }
+
+// liveRescan is how often the live records are read again while asked for.
+const liveRescan = 5 * time.Second
+
+// liveObservations opens --live-observations (nil when not given; refused
+// in release mode): an observer output or a campaign's live root, read
+// again at most every liveRescan.
+func liveObservations(dir string, release bool) (*brainplane.LiveObservations, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	if release {
+		return nil, errors.New("--live-observations is refused in release mode")
+	}
+	l, err := brainplane.OpenLiveObservations(brainplane.LiveObservationsConfig{Dir: dir, Rescan: liveRescan})
+	if err != nil {
+		return nil, err
+	}
+	log.Printf("odys-brain-server: %d live observations of %d episodes served (LIVE_NOT_VERIFIED), %d refused; read again at most every %s",
+		len(l.Set().Observations), len(l.Set().Episodes), len(l.Set().Refusals), liveRescan)
+
+	return l, nil
+}
+
+type liveOpsConfig struct {
+	static, state, producer, work string
+	release                       bool
+}
+
+// liveOperations configures the live operations: a fixed --live-operations
+// output, or the records of a persistent governance state produced while
+// the route is asked (--live-operations-state with its producer). nil when
+// neither is given; both are refused in release mode, and together.
+func liveOperations(c liveOpsConfig) (brainplane.LiveOperationsSource, error) {
+	if c.static == "" && c.state == "" {
+		if c.producer != "" || c.work != "" {
+			return nil, errors.New("--live-operations-producer and --live-operations-work need --live-operations-state")
+		}
+		return nil, nil
+	}
+	switch {
+	case c.release:
+		return nil, errors.New("--live-operations and --live-operations-state are refused in release mode")
+	case c.static != "" && c.state != "":
+		return nil, errors.New("--live-operations and --live-operations-state are exclusive: one source of live operations")
+	case c.static != "":
+		ops, err := odysrec.LoadLiveOperations(c.static)
+		if err != nil {
+			return nil, err
+		}
+		log.Printf("odys-brain-server: %d live operations served (LIVE_NOT_VERIFIED), %d refused", len(ops.Operations), len(ops.Refusals))
+		return fixedOperations{&ops}, nil
+	case c.producer == "":
+		return nil, errors.New("--live-operations-state needs --live-operations-producer (the odys entry point)")
+	}
+	work := c.work
+	if work == "" {
+		d, err := os.MkdirTemp("", "odys-live-operations-")
+		if err != nil {
+			return nil, err
+		}
+		work = d
+	}
+	p, err := newOpsProducer(c.producer, c.state, work)
+	if err != nil {
+		return nil, err
+	}
+	// the first projection before the server answers, so that a page opened at once shows them
+	if _, err := p.Current(); err != nil && !errors.Is(err, brainplane.ErrLiveOperationsNotYet) {
+		return nil, err
+	}
+	p.wait()
+	log.Printf("odys-brain-server: live operations of the governance state %q produced by %q, verified and served (LIVE_NOT_VERIFIED); refreshed at most every %s", c.state, c.producer, p.every)
+
+	return p, nil
+}
+
+type fixedOperations struct{ set *providers.LiveOperationSet }
+
+func (f fixedOperations) Current() (*providers.LiveOperationSet, error) { return f.set, nil }
 
 // incidentReports loads the incident reports (--incident-reports, else
 // $ODYS_INCIDENT_REPORTS). A directory the environment names that does not

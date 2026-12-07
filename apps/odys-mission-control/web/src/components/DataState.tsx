@@ -51,6 +51,9 @@ const REASONS: Record<string, string> = {
   NOT_APPLICABLE_TO_FACTORY_V2_EPISODE: 'A Factory episode is not part of a case, so there is no case result.',
   APPROVALS_UNREADABLE: 'The approvals directory on this host cannot be read, or it or a record in it is not private to the user running this server, so whether any HIGH action waits for an approval is unknown.',
   LIVE_JOURNAL_DOES_NOT_VERIFY: 'The remediation connector journal on this host does not verify (its hash chain is broken), so nothing from it is served.',
+  LIVE_OBSERVATIONS_UNREADABLE: 'The live records of this campaign could not be read within their bounds, so none are shown.',
+  LIVE_OPERATIONS_NOT_READ_YET: 'The operations of the live governance state have not been produced and verified yet.',
+  LIVE_OPERATIONS_UNREADABLE: 'The live operations could not be read, so none are shown.',
 }
 
 // NOT_IMPLEMENTED contracts that do have a producer: the panel says what is missing on this server instead
