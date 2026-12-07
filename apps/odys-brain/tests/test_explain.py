@@ -73,6 +73,11 @@ def run(view, scores=(), at='+450', auth=None):
     return d
 
 
+def leading_service(d):
+    h = next(h for h in d['hypotheses'] if h['status'] == 'LEADING')
+    return h['suspected_component'].split('/')[0]
+
+
 def gate(d, name):
     return next(g for g in d['explanation']['bundle']['gates'] if g['gate'] == name)
 
@@ -177,6 +182,11 @@ class TestFusedConfidence(unittest.TestCase):
         self.assertLess(d['confidence']['value'], self.base['confidence']['value'])
         self.assertEqual([(a['kind'], a['target']) for a in selected(d)], [(a['kind'], a['target']) for a in selected(self.base)])
         self.assertTrue(selected(d))
+        # stated, never silent: the gate's reason and a claim name the disagreeing models and the rule-evidence basis
+        said = 'M1, M4 scored %s NOT_ANOMALOUS; acted on rule evidence' % leading_service(d)
+        self.assertIn(said, gate(d, 'MODEL_HEALTH')['reason'])
+        self.assertTrue(any(said in c['claim'] and c['evidence_ids'] for c in d['explanation']['claims']))
+        self.assertNotIn('acted on rule evidence', json.dumps(self.base['explanation']), 'no disagreement, no sentence')
 
     def test_every_decision_records_the_authority_file_and_the_level_per_stream(self):
         d = run(self.view, [score(self.view, 'M3', 'ANOMALOUS')], auth=levels(M3='ADVISE'))

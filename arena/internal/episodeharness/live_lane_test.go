@@ -128,3 +128,37 @@ func TestLiveLaneStopCancelsAtOnce(t *testing.T) {
 		t.Fatalf("lane wrote after STOP: %+v calls %d", res, env.calls)
 	}
 }
+
+// primingEnv records, for each live view, the clock instant of its Kubernetes
+// prime: it must be inside the view's window, before its end.
+type primingEnv struct {
+	liveEnv
+	clock  *instantClock
+	primed []time.Time
+	views  []brainview.Window
+}
+
+func (e *primingEnv) PrimeLiveKubernetes(context.Context) { e.primed = append(e.primed, e.clock.Now()) }
+
+func (e *primingEnv) LiveObservation(ctx context.Context, w brainview.Window) (brainview.Input, error) {
+	e.views = append(e.views, w)
+
+	return e.liveEnv.LiveObservation(ctx, w)
+}
+
+func TestLiveLanePrimesKubernetesInsideEachViewWindow(t *testing.T) {
+	t0 := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	clock := &instantClock{now: t0}
+	env := &primingEnv{clock: clock}
+	r := &Runner{Env: env, Clock: clock, Live: LiveLane{Sink: &memSink{}, Cadence: 15 * time.Second}}
+	finish, _ := r.startLiveLane(context.Background(), t0, t0.Add(time.Minute))
+	finish()
+	if len(env.primed) != len(env.views) || len(env.views) != 4 {
+		t.Fatalf("primed %d views %d", len(env.primed), len(env.views))
+	}
+	for i, w := range env.views {
+		if p := env.primed[i]; p.Before(w.Start) || !p.Before(w.End) || w.End.Sub(p) != liveKubernetesLead {
+			t.Fatalf("view %d window %+v primed at %s", i, w, p)
+		}
+	}
+}
