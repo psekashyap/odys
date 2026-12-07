@@ -30,12 +30,13 @@ The spec models the code as it behaves today, including its quirks:
   one action per episode, namespace ownership, no action while a rollout is in progress, the STOP latch, the second
   approval check, consumption of the approval, and `EXECUTION_STARTED`.
 - **The executor** (`factory/connector/executor.py`): the ownership re-read, the write-once `PRE-INTERVENTION.json`,
-  the last STOP check, the kubectl call, and `INTERVENTION-OUTCOME.json`, all under the store's STOP/action lock
-  (`factory/store.py` `action_lock`), which setting STOP (`store.set_stop`, `odys stop`) and releasing a world namespace
-  (`arena/internal/destroy` `Destroy`, the guard's `delete_planned_namespace`) also take.
-- **The Factory writer lock** (`<store>/WRITER.lock` and its holder record `WRITER-HOLDER.json`): the Engine's
-  `FACTORY_WRITER_LOCK_FREE` check (`Conflicts.checks`, read during assessment), with the scoped single-writer
-  exception described below.
+  the last STOP check, the last writer check (`writer_check`), the kubectl call, and `INTERVENTION-OUTCOME.json`, all
+  under the store's STOP/action lock (`factory/store.py` `action_lock`). Setting STOP (`store.set_stop`, `odys stop`),
+  releasing a world namespace (`arena/internal/destroy` `Destroy`, the guard's `delete_planned_namespace`) and taking
+  the Factory writer lock (`arena_episode.py` `_acquire_lock`) also take that lock.
+- **The Factory writer lock** (`<store>/WRITER.lock` and its holder record `WRITER-HOLDER.json`): the writer checks
+  (`Conflicts.checks`, `FACTORY_WRITER_LOCK_FREE`), which the Engine asks at assessment and the executor asks again
+  under the action lock, with the scoped single-writer exception described below.
 - **Crash and restart**: an Engine crash loses its in-memory state, and recovery answers every unanswered
   `EXECUTION_STARTED` without retrying it.
 - **The world**: time, STOP, namespace release, rollouts, which run holds the writer lock, and a person answering
@@ -59,7 +60,7 @@ the code.
 | ModelAloneNeverActs | an allowed cluster action has a rule-evidence basis, never model authority alone |
 | NoDuplicateExecutionAfterCrash | a decision starts at most once, even across a crash |
 | EveryExecutionAudited | every cluster change has its PRE record first, and every outcome belongs to a PRE record |
-| NoActionUnderForeignWriter | the Engine admits no cluster action while another episode's run holds the Factory writer lock, or in a namespace other than the one the holder names (judged at the Engine's conflict check) |
+| NoActionUnderForeignWriter | no cluster change happens while another episode's run holds the Factory writer lock, or outside the namespace the holder names (judged at the kubectl call) |
 
 Liveness (`ApprovalEventuallyResolved`): if time keeps moving (weak fairness on Tick), every pending approval is
 eventually approved, denied or expired.
@@ -70,30 +71,37 @@ The guarded Factory backend holds the store's `WRITER.lock` for its whole episod
 blocked every cluster action while that lock was held, so it could never act during a Factory episode. The
 owner-approved exception lets the Engine act while the lock is held only when the holder record names the request's
 own episode and the request's target namespace, and the lock's only holder is that record's live pid. Anything else
-blocks, as before. The executor stays a separate least-privilege writer. It is atomic with STOP and namespace teardown
-through the store's STOP/action lock, which the spec already models.
+blocks, as before. The executor stays a separate least-privilege writer. It is atomic with STOP, namespace teardown
+and writer-lock acquisition through the store's STOP/action lock.
 
-In the spec the Engine's assessment takes the holder it reads as a parameter: no lock, or a holder record with an
-episode and a world namespace. Only the Engine's conflict check reads the lock, once per request, so the value it sees
-at that instant can be anything. A version with a lock variable and acquire and release steps reached the same verdicts
-with five times the distinct states (4,864,236 against 972,221 on the fast model, 550 s on 2 workers), so the spec uses
-the parameter. The real backend always names its own namespace. The model lets the holder record name any world
-namespace, so the episode comparison and the namespace comparison are each checked on their own: the two
-`writer-exception-*` mutants each remove one, and TLC refutes each. The checks that the lock has exactly one holder and
-that the pid is alive are assumed to hold. A record that fails them only blocks.
+The lock is read twice: by the Engine during assessment, and by the executor right before the kubectl call, under the
+action lock. Both ask the same writer checks (`Engine._writer_problem` runs `Conflicts.checks`). Outside the
+executor's window (`pc = "checked"`, the action lock held) the lock can change at any moment, and nothing depends on
+its value except the next read. So each read takes the holder it sees as a parameter, which can be anything: no lock,
+or a holder record with an episode and a world namespace. Inside the window the lock is the variable `writer`, set to
+the holder the executor read. Only a run taking the lock could change it, and taking it needs the action lock
+(`WriterAcquire`'s guard). A run may release the lock inside the window (`_release_lock` takes no action lock), which
+is harmless. `writer` is empty outside the window. A lock variable kept in every state reached the same verdicts with
+five times the distinct states (4,864,236 against 972,221 on the fast model, 550 s on 2 workers). Holding it only
+inside the window costs 7.8%.
+
+The real backend always names its own namespace. The model lets the holder record name any world namespace, so the
+episode comparison and the namespace comparison are each checked on their own. The two `writer-exception-*` mutants
+each remove one comparison from the shared writer checks, and TLC refutes each. The checks that the lock has exactly
+one holder and that the pid is alive are assumed to hold. A record that fails them only blocks.
 
 ## Results
 
-TLC 1.8.0 on Java 21. The fast, liveness and budget rows were measured on 2026-12-07 after the writer lock was modelled
-(8 CPUs, 2 workers, on a host shared with other builds: load average 6 to 14). The medium row was measured on
-2026-12-07 after the action lock was added, and before the release change and the writer lock. The main row was
-measured on 2026-12-06. Times vary with the load on the host.
+TLC 1.8.0 on Java 21. The fast, liveness and budget rows were measured on 2026-12-07 after the executor's writer
+re-check was modelled (8 CPUs, 2 workers, on a host shared with other builds: load average 5 to 8). The medium row was
+measured on 2026-12-07 after the action lock was added, and before the release change and the writer lock. The main
+row was measured on 2026-12-06. Times vary with the load on the host.
 
 | Model | Bounds | States (total / distinct) | Depth | Time | Result |
 |---|---|---|---|---|---|
-| fast (`OdysSafetyFast.cfg`) | 2 episodes, 1 workload, restart/rollback/escalate, 1 crash, 1 approval round, 2 decisions, time 0..3 | 5,178,913 / 973,052 | 24 | 110.6 s, 2 workers on a shared host (the spec before the writer lock: 4,647,117 / 972,221, 143.9 s in the same conditions; 33.0 s with 4 workers on a quiet host) | no violation |
-| liveness (`OdysLiveness.cfg`) | 1 episode, 1 workload, rollback, 2 approval rounds, time 0..4 | 18,773 / 5,976 | 20 | 5 to 7.3 s, 2 workers | property holds |
-| budget (`OdysBudget.cfg`) | 2 episodes, 2 workloads, restart with a one-token bucket | 345,011 / 60,248 | 23 | 11.6 to 14.5 s, 2 workers | no violation |
+| fast (`OdysSafetyFast.cfg`) | 2 episodes, 1 workload, restart/rollback/escalate, 1 crash, 1 approval round, 2 decisions, time 0..3 | 5,573,605 / 1,048,424 | 24 | 129.0 s, 2 workers on a shared host (the spec before the writer lock: 4,647,117 / 972,221, 132.1 s minutes later in the same conditions; 33.0 s with 4 workers on a quiet host) | no violation |
+| liveness (`OdysLiveness.cfg`) | 1 episode, 1 workload, rollback, 2 approval rounds, time 0..4 | 19,449 / 6,116 | 20 | 3.1 s, 2 workers | property holds |
+| budget (`OdysBudget.cfg`) | 2 episodes, 2 workloads, restart with a one-token bucket | 396,371 / 69,672 | 23 | 7.3 s, 2 workers | no violation |
 | medium (`OdysSafetyMedium.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 1 approval round, 2 decisions, time 0..2 (approval and request TTL 2, per-target cooldown 2, global cooldown 1, refill every 2) | 130,356,326 / 25,091,242 | 24 | 36 min 8 s, 4 workers on a shared host (2026-12-07) | no violation |
 | main (`OdysSafety.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 2 approval rounds, 3 decisions, time 0..4 | 122,421,907 / 27,044,373 explored | 10 reached; not finished | 20 min 3 s, 3 workers | no violation found; partial |
 
@@ -109,18 +117,18 @@ With the action lock, `tlc.py check --config medium --workers 4` took 36 min 8 s
 on 2026-12-07, with Go tests sharing the CPUs); before it, the same model took 25 min 9 s with 3 workers on a quiet host. The same bounds with time
 0..3 and an approval TTL of 3 did not finish: after 16 minutes, much of it on a shared host, TLC had 15.3 million
 distinct states and a growing queue of 6 million, so that run was stopped. The medium model has not been run since the
-writer lock was modelled. On the fast model the lock added 0.09% distinct states and 11% generated states, so a
-similar small increase is expected.
+writer lock was modelled. On the fast model the lock added 7.8% distinct states and 20% generated states, so a
+similar increase is expected.
 
 The tests: the `formal` item runs 14 tests (`tools/formal/test_tlc.py`: the fast, liveness and budget models, every
 mutant, the output parser and the jar checks) and the `formal-conformance` item runs 39 (`tools/formal/test_conform.py`
 29, `factory/tests/test_post_seal_conformance.py` 10). Measured with `fast_check.py --only formal,formal-conformance`:
-both PASS in 49 s (before the writer lock, with 4 workers). With the writer lock, `test_tlc.py` alone took 244 s on 2
-CPUs on a shared host.
+both PASS in 49 s (before the writer lock, with 4 workers). With the writer lock and its re-check, `test_tlc.py` alone
+took 163 s on 2 CPUs on a shared host.
 
 ### Mutants
 
-Each mutant removes or weakens one guard in the spec. TLC must report the invariant the mutant names. All 17 are
+Each mutant removes or weakens one guard in the spec. TLC must report the invariant the mutant names. All 19 are
 refuted:
 
 | Mutant | Violates |
@@ -138,6 +146,8 @@ refuted:
 | skip-ownership-check | NoActionOutsideOwnedNamespace |
 | writer-exception-other-run | NoActionUnderForeignWriter |
 | writer-exception-other-namespace | NoActionUnderForeignWriter |
+| executor-skips-writer-recheck | NoActionUnderForeignWriter |
+| writer-acquire-without-action-lock | NoActionUnderForeignWriter |
 | retry-after-crash | NoDuplicateExecutionAfterCrash |
 | act-before-audit | EveryExecutionAudited |
 | high-without-approval | NoHighWithoutValidApproval |
@@ -164,25 +174,31 @@ refuted with that violation. A teardown never waits more than 180 s for the lock
 its own timeouts) cleanup goes ahead without it and records `NOT_HELD`, because cleanup is never withheld; STOP is set the
 same way (`store.set_stop`). The medium model was last run before the release change (2026-12-07, with the STOP lock).
 
-The writer lock has the same kind of gap, and it is still open. The Engine reads the lock once, during assessment.
-The backend takes it without the STOP/action lock, and nothing reads it again before the kubectl call. A run can take
-the lock after the Engine has checked it. The executor then changes the cluster while that run holds the lock, even
-when the run is another episode's. The gap was there before the exception, because a lock that was free at
-assessment had the same window. A probe of the lock-variable version that also judges the invariant at the kubectl
-call found it in a 7-state trace (the lock is free at assessment and taken while the executor holds the action lock). So
-`NoActionUnderForeignWriter` is judged where the code reads the lock, at assessment. Closing the gap needs two
-changes. The executor re-reads the holder under the action lock right before the kubectl call. The backend takes the
-action lock briefly while it acquires the writer lock and writes its record, as setting STOP and releasing a namespace
-already do. (Holding the action lock for the whole episode would stop the executor from ever acting during it.) No
-other violation of the implementation was found.
+The model found the same kind of gap for the Factory writer lock, and it is now closed the same way. The Engine read
+the lock only during assessment, and the backend took it without the action lock. So a run, possibly another
+episode's, could take the lock after the Engine's check, and the executor would then change the cluster while that
+run held it. The gap predates the exception: a lock that was free at assessment had the same window. TLC found it in a
+7-state trace: the lock was free at assessment and taken while the executor held the action lock.
+
+Two changes close it. The backend now takes `WRITER.lock` and writes `WRITER-HOLDER.json` inside the action lock
+(`arena_episode.py` `_acquire_lock`). The executor asks the writer checks again under that lock, after its STOP check
+and right before the kubectl call (`writer_check`, `Engine._writer_problem`). If a writer other than the episode's own
+run holds the lock, the executor writes the outcome REFUSED (`FACTORY_WRITER_CHANGED`) and nothing runs. Holding the
+action lock only while acquiring, not for the whole episode, leaves the executor free to act during the episode.
+
+In the spec, WriterAcquire is disabled while the executor holds the lock, ExecGuard re-checks the writer at its last
+check, and NoActionUnderForeignWriter is judged at the kubectl call. Two mutants put the gap back, and TLC refutes
+each with NoActionUnderForeignWriter: `executor-skips-writer-recheck` drops the re-check, and
+`writer-acquire-without-action-lock` lets the lock be taken without the action lock. `factory/tests/test_connector.py`
+covers the executor refusal, and an Engine run where the writer appears after assessment (it fails without the
+re-check). No other violation of the implementation was found.
 
 ## What is not modelled
 
 - Blast radius, deduplication (`ACTION_DEDUP`), the service budget, rollout evidence, effect-observed freshness,
   capacity headroom and config identity.
-- The V1 and V2 writer locks and the in-episode remediation conflict check. The Factory writer lock is modelled
-  where the Engine reads it, at assessment, and not at the kubectl call (see the gap above). The lock's one-holder and
-  live-pid checks are assumed to hold.
+- The V1 and V2 writer locks and the in-episode remediation conflict check. The writer checks ask the V1 and V2 locks
+  too, but only the Factory writer lock is modelled. Its one-holder and live-pid checks are assumed to hold.
 - The mode switch, and the OBSERVE and SHADOW paths. The model is the LIVE path. `conform.py` checks that no OBSERVE
   or SHADOW submission executed.
 - Load-shed restoration (`run_cleanup`), measurement and the outcome of an action.
