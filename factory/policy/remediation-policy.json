@@ -4,7 +4,7 @@
  "mode": "auto",
  "global": {
   "max_actions_per_episode": 1,
-  "min_effect_observed_s": 30,
+  "min_effect_observed_s": 90,
   "decision_ttl_s": 600,
   "clock_skew_s": 60,
   "executor_timeout_s": 60,

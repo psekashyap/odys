@@ -161,7 +161,7 @@ The values in the committed policy:
 | Mode | `auto` (LOW actions may execute, HIGH actions wait for an approval); `--mode observe` decides and records only |
 | LOW actions | `restart`, `scale`, `escalate` |
 | HIGH actions | `rollback`, `terminate_db_connections`, `load_shed` (always HIGH) |
-| Actions per episode | 1, and an effect must have been observed for at least 30 s |
+| Actions per episode | 1, and an effect must have been observed for at least 90 s (the harness establishes a fault's effect in ~75-90 s; an action before then makes the effect unverifiable) |
 | Decision TTL, clock skew | 600 s, 60 s |
 | Executor timeout | 60 s |
 | Global cooldown | 120 s |

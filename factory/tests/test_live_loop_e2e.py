@@ -203,8 +203,10 @@ class LoopE2E(unittest.TestCase):
         return [o['op'] for o in self.fake.ops]
 
     # ---- the cases
+    # The synthetic deploy fault starts at bucket 20 and the incident opens at bucket 21; an action is governed only once its
+    # effect has been observed for min_effect_observed_s (90 s), so the views run to bucket 27 or later.
     def test_a_low_action_is_executed_once(self):
-        rc, s = self.run_loop('ep-e2e-low', 'deploy', range(19, 27), drop_events=True)
+        rc, s = self.run_loop('ep-e2e-low', 'deploy', range(19, 29), drop_events=True)
         self.assertEqual((rc, s['ended_reason']), (0, 'STOP_REQUESTED'))
         self.assertEqual(self.pre_ops(), ['rollout_restart'])
         [x] = s['executions']
@@ -222,13 +224,13 @@ class LoopE2E(unittest.TestCase):
     def test_the_idle_timeout_starts_at_the_first_view_not_at_the_lane_dir(self):
         """Live smoke F03 (2026-12-07): arena-gate creates the lane dir before deploy and warm-up, ~4 min before the first
         view; the loop ended LANE_ENDED after lane_idle_s with 0 decisions. The idle timeout now counts from the first view."""
-        rc, s = self.run_loop('ep-e2e-late-first', 'deploy', range(19, 27), drop_events=True, start_early_s=300, lane_idle_s=60)
+        rc, s = self.run_loop('ep-e2e-late-first', 'deploy', range(19, 29), drop_events=True, start_early_s=300, lane_idle_s=60)
         self.assertEqual((rc, s['ended_reason']), (0, 'STOP_REQUESTED'))
         self.assertTrue(s['decisions'])
         self.assertEqual(self.pre_ops(), ['rollout_restart'])
 
     def test_a_high_action_approved_through_the_approvals_api_is_executed_once(self):
-        rc, s = self.run_loop('ep-e2e-approve', 'deploy', range(19, 27),
+        rc, s = self.run_loop('ep-e2e-approve', 'deploy', range(19, 29),
                               answer=lambda h, now: appr.Approvals(self.approvals_root).approve(h, now))
         self.assertEqual(rc, 0)
         self.assertEqual(self.pre_ops(), ['rollout_undo'])
@@ -245,7 +247,7 @@ class LoopE2E(unittest.TestCase):
         self.assertEqual(sum(d['executed'] for d in s['decisions']), 1)
 
     def test_a_high_action_denied_is_never_executed(self):
-        rc, s = self.run_loop('ep-e2e-deny', 'deploy', range(19, 27),
+        rc, s = self.run_loop('ep-e2e-deny', 'deploy', range(19, 29),
                               answer=lambda h, now: appr.Approvals(self.approvals_root).deny(h, now))
         self.assertEqual(rc, 0)
         self.assertEqual((self.pre_ops(), s['executions']), ([], []))
@@ -261,8 +263,8 @@ class LoopE2E(unittest.TestCase):
 
     def test_a_high_action_nobody_answers_expires_with_its_request_ttl_inside_the_approval_budget(self):
         # the HIGH request TTL (300 s) ends before the approval budget (opened_at + 420 s) when the request opens less than
-        # 120 s after the incident: the request's own TTL answers it
-        rc, s = self.run_loop('ep-e2e-expire', 'deploy', range(19, 25), stop_after_s=800, lane_idle_s=2000)
+        # 120 s after the incident (here at the first view past the 90 s effect wait): the request's own TTL answers it
+        rc, s = self.run_loop('ep-e2e-expire', 'deploy', range(19, 28), stop_after_s=800, lane_idle_s=2000)
         self.assertEqual(rc, 0)
         self.assertEqual((self.pre_ops(), s['executions']), ([], []))
         [a] = s['approvals']

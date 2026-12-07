@@ -161,7 +161,7 @@ class Fixture:
         self.engine = self.new_engine(**kw)
 
     def req(self, n=1, action='restart', params=None, target=None, mode='AUTO_RECOVER', ttl_s=300, issued=None, episode=None,
-            effect_age=60):
+            effect_age=120):
         episode = episode or 'ep%d' % n
         target = copy.deepcopy(target or {'namespace': NS, 'workload': {'kind': 'deployment', 'name': 'checkout'}})
         if target.get('namespace') == NS:   # the fixture world, in this request's own episode namespace
@@ -315,7 +315,9 @@ class TestPortedSafety(unittest.TestCase):
         self.assertEqual((r['status'], codes(r)), ('BLOCKED', ['EFFECT_OBSERVED']))
         r = f.handle(f.req(2, effect_age=5))
         self.assertEqual(codes(r), ['EFFECT_OBSERVED'])
-        self.assertEqual(f.handle(f.req(3, effect_age=30))['final_outcome'], 'PENDING_MEASUREMENT')
+        r = f.handle(f.req(4, effect_age=60))   # observed, but not yet for min_effect_observed_s (90 s)
+        self.assertEqual(codes(r), ['EFFECT_OBSERVED'])
+        self.assertEqual(f.handle(f.req(3, effect_age=90))['final_outcome'], 'PENDING_MEASUREMENT')
         self.assertEqual(len(f.fake.ops), 1)
 
     def test_one_action_per_episode(self):
@@ -586,7 +588,7 @@ class TestPipeline(unittest.TestCase):
         q3 = self.f.req(3, action='rollback', episode='ep-b')
         self.f.approve(q3)
         self.f.clock[0] += 901
-        q3 = dict(q3, issued_at=schemas.iso(self.f.clock[0]), effect_observed_at=schemas.iso(self.f.clock[0] - 60))
+        q3 = dict(q3, issued_at=schemas.iso(self.f.clock[0]), effect_observed_at=schemas.iso(self.f.clock[0] - 120))
         self.assertIn('expired', self.f.handle(q3)['reasons'][0]['detail'])
         self.assertEqual(len(self.f.fake.ops), 1)
 
