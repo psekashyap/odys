@@ -38,7 +38,18 @@ type ControllerConfig struct {
 	// namespace this controller may mutate. Scoped controllers fail closed
 	// on records with a different or absent owner.
 	WorldOwnerID string
+	// Remediation, when set, attributes a change of a fault's target to an
+	// ODYS remediation (INTERFACES section 4). Nil (the default) attributes
+	// nothing: a replaced target is TARGET_REPLACED and a TTL-mode fault is
+	// awaited to its deadline, exactly as without it.
+	Remediation RemediationAttributor
 }
+
+// RemediationAttributor returns the ODYS remediation that accounts for a
+// change of rec's target found at instant at (its target instance replaced,
+// or its mutation already gone), if there is one. It reads evidence only and
+// never touches the target.
+type RemediationAttributor func(rec controlstate.Record, at time.Time) (controlstate.Remediation, bool)
 
 // ErrInFlight reports a duplicate Inject for a fault on which another
 // operation is still running in this controller. Nothing was touched.
@@ -74,6 +85,9 @@ type Controller struct {
 	grace   time.Duration
 	episode string
 	world   string
+	// remediation attributes target changes to ODYS remediations; nil
+	// attributes nothing.
+	remediation RemediationAttributor
 
 	busy      sync.Map // controlstate.Key -> *sync.Mutex; process-local only
 	ownership controlstate.Ownership
@@ -152,7 +166,8 @@ func NewController(cfg ControllerConfig) (*Controller, error) {
 		return nil, &ContractError{Kind: ContractInvalidSpec, Detail: "controller episode id is invalid"}
 	}
 
-	c := &Controller{store: cfg.Store, resolve: cfg.Resolve, now: cfg.Now, grace: cfg.RecoveryGrace, episode: cfg.EpisodeID, world: cfg.WorldOwnerID}
+	c := &Controller{store: cfg.Store, resolve: cfg.Resolve, now: cfg.Now, grace: cfg.RecoveryGrace, episode: cfg.EpisodeID, world: cfg.WorldOwnerID,
+		remediation: cfg.Remediation}
 	if owner, ok := controlstate.OwnerOf(cfg.Store); ok {
 		own, err := owner.AcquireOwnership()
 		if err != nil {
@@ -540,17 +555,34 @@ func (c *Controller) stepRecoveryRequested(ctx context.Context, rec controlstate
 	h := HandleFromRecord(rec)
 	now := c.now()
 
+	if c.remediation != nil && now.Before(rec.Deadline) {
+		// Before the backstop: a target an ODYS remediation already
+		// replaced or cleared is removed now, attributed to that action;
+		// the experiment neither removes it nor awaits its deadline.
+		status, clearedAt, identity := c.observe(ctx, act, h)
+		if next, done, err := c.removeIfRemediated(ctx, rec, status, clearedAt, identity, now); done {
+			return next, false, err
+		}
+	}
 	if driver.awaitDeadline && now.Before(rec.Deadline) {
 		return rec, false, nil
 	}
 
 	var recoverErr error
+	recoverAt := c.now()
 	if driver.controllerRemoves {
 		recoverErr = act.Recover(ctx, h)
 	}
 
 	status, clearedAt, identity := c.observe(ctx, act, h)
 	if replaced(rec, identity) {
+		if m, ok := c.attribute(rec, c.now()); ok {
+			// REPLACED_BY_REMEDIATION: an ODYS remediation of the target
+			// replaced the instance; the removal is that action's.
+			next, err := c.removedByRemediation(ctx, rec, m, clearedAt)
+
+			return next, false, err
+		}
 		// The instance that held the mutation is gone. Whatever this one
 		// reports is about a process that never had the fault, so it is
 		// neither a removal nor a recovery (DB5-010).
@@ -565,9 +597,20 @@ func (c *Controller) stepRecoveryRequested(ctx context.Context, rec controlstate
 		// Recover must not open the recovery window while the mutation was
 		// still in place (DB5-007, DB5-008).
 		removedAt := removalInstant(c.now(), rec.AppliedAt, clearedAt)
+		// A mutation the target reports gone before its backstop, and
+		// before this controller's own removal, was cleared by something
+		// else: an ODYS remediation of the target, when one accounts for it.
+		var cleared *controlstate.Remediation
+		if !clearedAt.IsZero() && removedAt.Equal(clearedAt) && clearedAt.Before(rec.Deadline) &&
+			(!driver.controllerRemoves || clearedAt.Before(recoverAt)) {
+			if m, ok := c.attribute(rec, clearedAt); ok {
+				cleared = &m
+			}
+		}
 		next, err := c.swap(ctx, rec, func(r *controlstate.Record) {
 			r.State = episode.FaultRemoved
 			r.RemovedAt = removedAt
+			r.ClearedByRemediation = cleared
 		})
 
 		// The pass stops at REMOVED: verification asks about [removed, now),
@@ -577,6 +620,87 @@ func (c *Controller) stepRecoveryRequested(ctx context.Context, rec controlstate
 	}
 
 	return c.failIfPastRecoveryDeadline(ctx, rec, now, recoverErr)
+}
+
+// attribute asks the configured attributor, if any.
+func (c *Controller) attribute(rec controlstate.Record, at time.Time) (controlstate.Remediation, bool) {
+	if c.remediation == nil {
+		return controlstate.Remediation{}, false
+	}
+	m, ok := c.remediation(rec, at)
+	if !ok || m.Validate() != nil {
+		return controlstate.Remediation{}, false
+	}
+
+	return m, true
+}
+
+// removeIfRemediated removes a fault, before its backstop, whose target an
+// ODYS remediation already replaced or cleared (done), and otherwise leaves
+// the record to the ordinary recovery path (not done).
+func (c *Controller) removeIfRemediated(
+	ctx context.Context,
+	rec controlstate.Record,
+	status episode.ActuationStatus,
+	clearedAt time.Time,
+	identity string,
+	now time.Time,
+) (controlstate.Record, bool, error) {
+	switch {
+	case replaced(rec, identity):
+		m, ok := c.attribute(rec, now)
+		if !ok {
+			return rec, false, nil
+		}
+		next, err := c.removedByRemediation(ctx, rec, m, clearedAt)
+
+		return next, true, err
+	case status == episode.ActuationNotApplied:
+		at := now
+		if !clearedAt.IsZero() && !clearedAt.After(now) {
+			at = clearedAt
+		}
+		m, ok := c.attribute(rec, at)
+		if !ok {
+			return rec, false, nil
+		}
+		next, err := c.swap(ctx, rec, func(r *controlstate.Record) {
+			r.State = episode.FaultRemoved
+			r.RemovedAt = removalInstant(now, rec.AppliedAt, clearedAt)
+			r.ClearedByRemediation = &m
+		})
+
+		return next, true, err
+	}
+
+	return rec, false, nil
+}
+
+// removedByRemediation records a fault whose holding instance an ODYS
+// remediation replaced as REMOVED, attributed to it. The removal instant is
+// the target's own clearing instant when it dates one, else the action's
+// recorded instant (bounded by the application and now): recovery is then
+// verified from the remediation, on the replacement instance.
+func (c *Controller) removedByRemediation(ctx context.Context, rec controlstate.Record, m controlstate.Remediation, clearedAt time.Time) (controlstate.Record, error) {
+	now := c.now()
+	removedAt := removalInstant(now, rec.AppliedAt, clearedAt)
+	if clearedAt.IsZero() || !removedAt.Equal(clearedAt) {
+		// The target dates no clearing: the action's own instant, never
+		// before the application nor after now.
+		removedAt = m.At
+		if removedAt.Before(rec.AppliedAt) {
+			removedAt = rec.AppliedAt
+		}
+		if removedAt.After(now) {
+			removedAt = now
+		}
+	}
+
+	return c.swap(ctx, rec, func(r *controlstate.Record) {
+		r.State = episode.FaultRemoved
+		r.RemovedAt = removedAt
+		r.ReplacedByRemediation = &m
+	})
 }
 
 func removalInstant(now, appliedAt, clearedAt time.Time) time.Time {
@@ -597,9 +721,10 @@ func (c *Controller) stepRemoved(ctx context.Context, rec controlstate.Record) (
 	}
 
 	outcome, ev, verifyErr := act.VerifyRecovery(ctx, HandleFromRecord(rec), ObservationWindow{Start: rec.RemovedAt, End: now})
-	if verifyErr == nil && replaced(rec, ev.TargetIdentity) {
+	if verifyErr == nil && replaced(rec, ev.TargetIdentity) && rec.ReplacedByRemediation == nil {
 		// Healthy traffic on a replacement instance is not this fault's
-		// recovery (DB5-010).
+		// recovery (DB5-010) -- unless an ODYS remediation replaced it: the
+		// recovery is then the remediation's, read on the replacement.
 		return c.failReplacedTarget(ctx, rec)
 	}
 	if verifyErr == nil && !outcome.Valid() {

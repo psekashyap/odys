@@ -36,10 +36,10 @@
     "healthy_scenario_version": 4,
     "controlled_fault_scenario": "E2",
     "controlled_fault_scenario_version": 5,
-    "observation_window_seconds": 720,
+    "observation_window_seconds": 1320,
     "harness_baseline_seconds": 120,
     "pre_injection_segment_seconds": 180,
-    "fault_active_seconds": 240,
+    "fault_active_seconds": 900,
     "harness_recovery_role": "EXPERIMENT_RESTORATION",
     "brain_remediation_under_test": "NO"
   },

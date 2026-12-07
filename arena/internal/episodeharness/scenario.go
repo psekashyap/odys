@@ -68,9 +68,19 @@ const FactoryFaultVersion = 5
 // than this into the observation window.
 const FactoryFaultMinPreInjection = 180 * time.Second
 
-// FactoryFaultTTL is the fixed fault active window of a FactoryFaultVersion
-// scenario: E2's own TTL.
-const FactoryFaultTTL = 240 * time.Second
+// FactoryFaultMaxPreInjection is the latest in-window instant a
+// FactoryFaultVersion fault is injected at: its onset is drawn in
+// [FactoryFaultMinPreInjection, FactoryFaultMaxPreInjection] (the fixed
+// episode timing of the live remediation loop, INTERFACES section 6).
+const FactoryFaultMaxPreInjection = 240 * time.Second
+
+// FactoryFaultTTL is the fault backstop of a FactoryFaultVersion scenario:
+// the fault is removed at onset + FactoryFaultTTL unless an ODYS remediation
+// cleared it first. 900 s = detection allowance (120 s) + HIGH approval TTL
+// (600 s) + evaluation window (180 s), the same in every mode: whether a
+// remediation runs never changes the schedule, so the arm stays blinded.
+// Adaptive early removal is off for these scenarios (holdsToBackstop).
+const FactoryFaultTTL = 900 * time.Second
 
 const scenarioSchema = "arena.episodeharness.scenario.v2"
 
@@ -80,8 +90,12 @@ const scenarioSchema = "arena.episodeharness.scenario.v2"
 // depended on the arm or the fault set would leak the arm through BrainView.
 // The traffic tier is therefore an axis of its own: every tier has its own
 // healthy control in the scenario catalogue, so load never predicts a fault.
+//
+// The window is 22 min: the latest FactoryFaultVersion onset (240 s), its
+// backstop (FactoryFaultTTL, 900 s) and a recovery tail of at least 180 s
+// (Timing.RecoveryObservation + MinRecoveryTailAfterFaults) after it.
 var (
-	ObservationWindow = 12 * time.Minute
+	ObservationWindow = 22 * time.Minute
 	Traffic           = trafficprofile.Profile{Kind: trafficprofile.Normal, BaseRPS: 10}
 	// LoadTraffic is the elevated deterministic tier for coupled
 	// "under load" catalogue scenarios and their healthy control.
@@ -265,12 +279,12 @@ func NewE4(cause, effect FaultChoice) (Scenario, error) {
 	})
 }
 
-// NewE5 is the recovery-incomplete edge: one fault active [6m,12m), ending
-// exactly at the end of the observation window (EdgeRecoveryBeyondWindow).
+// NewE5 is the recovery-incomplete edge: one fault active from 6m to the
+// end of the observation window (EdgeRecoveryBeyondWindow).
 func NewE5(f FaultChoice) (Scenario, error) {
 	return build(Scenario{
 		ID:     E5,
-		Plan:   faulted(episode.RelationshipNone, schedule(f, 6*time.Minute, 6*time.Minute)),
+		Plan:   faulted(episode.RelationshipNone, schedule(f, 6*time.Minute, ObservationWindow-6*time.Minute)),
 		Faults: []FaultChoice{f},
 		Edge:   EdgeRecoveryBeyondWindow,
 	})
@@ -330,9 +344,10 @@ func (s Scenario) WithHealthyLoadTraffic(p trafficprofile.Profile) (Scenario, er
 // WithFactoryLoadTraffic returns a single-fault E2 scenario under one of the
 // closed Factory-v4 load-profile traffic plans (the plan its world's own
 // load profile derives), as a FactoryFaultVersion scenario. The fault
-// schedule, timing, telemetry policy and binding are unchanged; only the
-// traffic plan -- the same plan a healthy Factory-v4 episode of that world
-// would execute -- and the version change.
+// offset, timing, telemetry policy and binding are unchanged; the traffic
+// plan -- the same plan a healthy Factory-v4 episode of that world would
+// execute --, the version and the fault's active window (the FactoryFaultTTL
+// backstop) change.
 //
 // The same override applies to the two-fault independent E3 shape (as a
 // FactoryIndependentCompoundVersion scenario, compound_e3_traffic.go),
@@ -349,6 +364,9 @@ func (s Scenario) WithFactoryLoadTraffic(p trafficprofile.Profile) (Scenario, er
 	}
 	s.Plan.Traffic = p
 	s.Version = FactoryFaultVersion
+	// The fault runs to its backstop unless a remediation clears it first.
+	s.Plan.Faults = append([]episode.FaultSchedule(nil), s.Plan.Faults...)
+	s.Plan.Faults[0].TTL = FactoryFaultTTL
 
 	return build(s)
 }
@@ -361,8 +379,9 @@ func (s Scenario) checkFactoryFault() error {
 		return invalid("version %d is a single-fault E2 scenario", FactoryFaultVersion)
 	case !healthyLoadProfileTraffic(p.Traffic) || knownTraffic(p.Traffic):
 		return invalid("version %d traffic must be a Factory-v4 load-profile plan", FactoryFaultVersion)
-	case p.Faults[0].TTL != FactoryFaultTTL || p.Faults[0].Offset < FactoryFaultMinPreInjection:
-		return invalid("version %d fault must be active %s, no earlier than %s into the window", FactoryFaultVersion, FactoryFaultTTL, FactoryFaultMinPreInjection)
+	case p.Faults[0].TTL != FactoryFaultTTL || p.Faults[0].Offset < FactoryFaultMinPreInjection || p.Faults[0].Offset > FactoryFaultMaxPreInjection:
+		return invalid("version %d fault must be active %s, injected %s to %s into the window", FactoryFaultVersion, FactoryFaultTTL,
+			FactoryFaultMinPreInjection, FactoryFaultMaxPreInjection)
 	}
 
 	return nil

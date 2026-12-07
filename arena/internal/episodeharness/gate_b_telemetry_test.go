@@ -133,7 +133,7 @@ func TestBuiltInScenariosRequireEveryGateBPlane(t *testing.T) {
 		"duplicate":       {Required: []episodeharness.Plane{episodeharness.PlaneLogs, episodeharness.PlaneLogs}, EdgeTolerance: time.Minute},
 		"unsorted":        {Required: []episodeharness.Plane{episodeharness.PlaneTraces, episodeharness.PlaneLogs}, EdgeTolerance: time.Minute},
 		"no tolerance":    {Required: []episodeharness.Plane{episodeharness.PlaneMetrics}},
-		"huge tolerance":  {Required: []episodeharness.Plane{episodeharness.PlaneMetrics}, EdgeTolerance: 6 * time.Minute},
+		"huge tolerance":  {Required: []episodeharness.Plane{episodeharness.PlaneMetrics}, EdgeTolerance: episodeharness.ObservationWindow / 2},
 		"no snapshot age": {Required: []episodeharness.Plane{episodeharness.PlaneKubernetes}},
 	} {
 		if _, err := sc.WithTelemetry(p); !errors.Is(err, episodeharness.ErrInvalidScenario) {

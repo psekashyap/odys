@@ -241,6 +241,12 @@ func assemble(a admission) (dataset.Evidence, dataset.Manifest) {
 				ff.TargetReplaced = true
 			}
 		}
+		// A fault an ODYS remediation replaced or cleared is a VALID
+		// episode, but what follows is recovery under intervention: never an
+		// untouched fault experiment for the dataset (INTERVENED).
+		if f.Journal.ReplacedByRemediation != nil || f.Journal.ClearedByRemediation != nil {
+			ff.Intervened = true
+		}
 		ev.Faults = append(ev.Faults, ff)
 	}
 

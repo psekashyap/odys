@@ -170,7 +170,7 @@ func TestProductionEpisodesAreAdmittedOnlyAsTheirSealedSlot(t *testing.T) {
 		t.Fatalf("controlled-fault production slot refused: code=%d out=%s err=%s", code, out.String(), errOut.String())
 	}
 	if faulted.Version != episodeharness.FactoryFaultVersion || !worldgen.IsHealthyLoadProfileTraffic(faulted.Plan.Traffic) ||
-		faulted.Plan.ObservationWindow != 720*time.Second || flbl.requiredLoadRPS != 0 {
+		faulted.Plan.ObservationWindow != 1320*time.Second || flbl.requiredLoadRPS != 0 {
 		t.Fatalf("fault overlay scenario v%d %+v", faulted.Version, faulted.Plan.Traffic)
 	}
 

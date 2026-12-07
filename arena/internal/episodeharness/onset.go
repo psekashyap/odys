@@ -45,6 +45,14 @@ const (
 	// OnsetResolution is the granularity of the shift. One second is finer
 	// than any observation the planes carry.
 	OnsetResolution = time.Second
+	// ScheduleHorizon is the span every built-in fault schedule is declared
+	// and shifted within, except a FactoryFaultVersion backstop schedule and
+	// the recovery-beyond-window edge, which are declared against the whole
+	// ObservationWindow. It is the 12 min observation window those schedules
+	// were declared for: the 22 min capture window only adds healthy
+	// observation after it, so no other schedule or onset range moves (DC-1
+	// keeps its exactly-60 s shift, dc1.OnsetShift).
+	ScheduleHorizon = 12 * time.Minute
 
 	onsetDomain = "arena.episodeharness.onset.v1"
 )
@@ -90,7 +98,12 @@ func onsetBounds(sc Scenario) (low, high time.Duration, ok bool) {
 	}
 
 	low = minPreInjection(sc) - earliest
-	high = sc.Plan.ObservationWindow - MinRecoveryTailAfterFaults - sc.Timing.RecoveryObservation - latestEnd
+	high = scheduleHorizon(sc) - MinRecoveryTailAfterFaults - sc.Timing.RecoveryObservation - latestEnd
+	if sc.Version == FactoryFaultVersion {
+		// The onset is drawn in [180 s, 240 s] whatever room the window
+		// leaves (with the 900 s backstop the two bounds coincide).
+		high = min(high, FactoryFaultMaxPreInjection-earliest)
+	}
 
 	// E5 keeps its end at the window edge by changing TTL with onset. Keep
 	// at least four minutes of fault exposure and a two-minute baseline.
@@ -103,6 +116,17 @@ func onsetBounds(sc Scenario) (low, high time.Duration, ok bool) {
 	}
 
 	return low, high, true
+}
+
+// scheduleHorizon is the span sc's schedule is shifted within: the whole
+// ObservationWindow for a FactoryFaultVersion scenario, ScheduleHorizon
+// (never more than the window) for every other.
+func scheduleHorizon(sc Scenario) time.Duration {
+	if sc.Version == FactoryFaultVersion {
+		return sc.Plan.ObservationWindow
+	}
+
+	return min(ScheduleHorizon, sc.Plan.ObservationWindow)
 }
 
 // minPreInjection is the in-window baseline a scenario keeps before its
@@ -181,6 +205,15 @@ func checkOnset(sc Scenario, faults []episode.FaultSchedule) error {
 				"%w: fault %s would leave its recovery observation %s outside the window",
 				ErrRunner, f.FaultID, end-sc.Plan.ObservationWindow,
 			)
+		}
+		if sc.Version == FactoryFaultVersion {
+			// The fixed Factory timing: onset in [180 s, 240 s], the 900 s
+			// backstop, then its recovery observation and the recovery tail
+			// inside the window.
+			if f.Offset > FactoryFaultMaxPreInjection || f.TTL != FactoryFaultTTL ||
+				f.Offset+f.TTL+sc.Timing.RecoveryObservation+MinRecoveryTailAfterFaults > sc.Plan.ObservationWindow {
+				return fmt.Errorf("%w: fault %s schedule %s+%s leaves the fixed Factory timing", ErrRunner, f.FaultID, f.Offset, f.TTL)
+			}
 		}
 	}
 

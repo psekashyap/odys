@@ -86,6 +86,15 @@ func TestRecordFieldsArePlainAbsoluteData(t *testing.T) {
 		case reflect.Map:
 			check(path+"[key]", typ.Key())
 			check(path+"[value]", typ.Elem())
+		case reflect.Pointer:
+			// An optional plain struct (omitempty when absent), e.g. a
+			// remediation attribution.
+			if typ.Elem().Kind() != reflect.Struct {
+				t.Errorf("%s points to a non-struct %s", path, typ.Elem().Kind())
+
+				return
+			}
+			check(path+"*", typ.Elem())
 		case reflect.Struct:
 			for i := 0; i < typ.NumField(); i++ {
 				check(path+"."+typ.Field(i).Name, typ.Field(i).Type)

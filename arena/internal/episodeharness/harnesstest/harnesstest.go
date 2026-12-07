@@ -26,6 +26,7 @@ import (
 	"github.com/psekashyap/odys/arena/internal/fault"
 	"github.com/psekashyap/odys/arena/internal/fault/actuator"
 	"github.com/psekashyap/odys/arena/internal/fault/provider"
+	"github.com/psekashyap/odys/arena/internal/remediationaudit"
 	"github.com/psekashyap/odys/arena/internal/trafficprofile"
 	"github.com/psekashyap/odys/arena/internal/worldgen"
 )
@@ -225,6 +226,9 @@ type Environment struct {
 	// Targeted is the V2 targeted load the fake world drives
 	// (episodeharness.TargetedLoadReporter); none by default.
 	Targeted []worldgen.TargetedStream
+	// RemediationTargets names, per fake target, what an ODYS remediation
+	// of it acts on (episodeharness.RemediationTargeter); none by default.
+	RemediationTargets map[provider.Ref]remediationaudit.Target
 
 	mu       sync.Mutex
 	calls    []Stage
@@ -315,6 +319,13 @@ func (r scheduledResolver) Resolve(ctx context.Context, ref provider.Ref) (provi
 	r.e.applySchedule()
 
 	return r.e.Provider.Resolve(ctx, ref)
+}
+
+// RemediationTarget is Environment.RemediationTargets.
+func (r scheduledResolver) RemediationTarget(ref provider.Ref) (remediationaudit.Target, bool) {
+	t, ok := r.e.RemediationTargets[ref]
+
+	return t, ok
 }
 
 func (e *Environment) applySchedule() {

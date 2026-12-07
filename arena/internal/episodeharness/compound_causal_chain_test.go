@@ -26,9 +26,9 @@ import (
 // (factory-v2-deployment-autonomy a68233d, arena/internal == c4328fd) before
 // this change. They must never move.
 var e4V4Pins = []struct{ cause, effect, planID, digest string }{
-	{f3, f1, "scenario-E4-v4-d3396b28adbdbe1e", "sha256:d3396b28adbdbe1efa4d36790a183abc0248c9869ffbeae19d229b6b1b0708d9"},
-	{f2, f1, "scenario-E4-v4-dddd13c0e9bdb001", "sha256:dddd13c0e9bdb00105e39f07314e7ecac6a242f9afb314a1035559109fd900c3"},
-	{f4, f2, "scenario-E4-v4-0afbd8769c571811", "sha256:0afbd8769c571811305c82b789eacc798e0063bb49438682f4e95159791cddf5"},
+	{f3, f1, "scenario-E4-v4-b270ecc84009bd11", "sha256:b270ecc84009bd1145ac229a23e79d9b60fbeddfc1d3f4f70a4eb56d5515f4c4"},
+	{f2, f1, "scenario-E4-v4-04069fd29bce347b", "sha256:04069fd29bce347b151f8fd996baf5f3d0b22a987acf2539eb7459d86271be93"},
+	{f4, f2, "scenario-E4-v4-72f7097aac3c8211", "sha256:72f7097aac3c8211659dc31cdb20094b54a0ab5615c420f9f517868a763dfb04"},
 }
 
 func e4v11(t *testing.T, cause, effect string) episodeharness.Scenario {
