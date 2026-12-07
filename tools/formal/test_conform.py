@@ -470,6 +470,19 @@ class LiveRecord(unittest.TestCase):
         self.assertEqual((rec['result'], src['connectors']), ('UNAVAILABLE', []))
         self.assertIn('live record', rec['reason'])
 
+    def test_the_intervention_audit_is_the_directory_the_live_record_names(self):
+        """The cluster's intervention audit lives at <cluster home>/connector/interventions, beside the connector state: the
+        checker reads the directory the live record names, never a default under the connector state."""
+        self.run_restart(episode='ep1')
+        audit = os.path.join(self.f.d, 'connector', 'interventions')
+        shutil.copytree(os.path.join(self.state, 'interventions'), audit)
+        self.live('ep1', intervention_audit_dir=audit)
+        rec, src = self.check_episode('ep1')
+        self.assertEqual((rec['result'], src['interventions']), ('PASS', [audit]), rec)
+        shutil.rmtree(audit)
+        os.makedirs(audit)                                   # the named audit lacks the started execution's record
+        self.assertEqual(rules(self.check_episode('ep1')[0]), ['EveryExecutionAudited'])
+
     def test_no_live_record_changes_nothing(self):
         self.run_restart(episode='ep1')
         src = conform.post_seal_sources(self.out, 'ep1')
