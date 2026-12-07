@@ -8,7 +8,6 @@ its governance, the evidence view) on a sealed view whose metric plane carries t
 synthetic (decision_eval.truth_from_records) with the journal deadline of the fault backstop.
   python3 -I -B factory/tests/test_decision_eval_live.py
 """
-import hashlib
 import importlib.util
 import json
 import os
