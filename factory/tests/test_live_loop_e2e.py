@@ -227,6 +227,30 @@ class LoopE2E(unittest.TestCase):
         self.assertTrue(s['decisions'])
         self.assertEqual(self.pre_ops(), ['rollout_restart'])
 
+    def test_a_recommendation_waiting_for_its_effect_is_re_governed_until_it_expires(self):
+        """Live smoke F03 (2026-12-07): the restart was refused only by EFFECT_OBSERVED (90 s wait) and later views graded
+        the evidence lower, so no later decision recommended it. A recommendation refused only for the time-based wait is
+        re-governed every WAIT_REGOVERN_S until its own expires_at."""
+        lp = live_loop.Loop.__new__(live_loop.Loop)
+        t = {'now': 100.0}
+        calls = []
+        lp.clock, lp.say, lp.executed = (lambda: t['now']), (lambda m: None), None
+        lp.waiting = {'args': (19, {'decision_id': 'd19'}, {}, 'sha', 'vsha'), 'last': 100.0, 'expires': 130.0}
+
+        def govern(*args, again=False):
+            calls.append((t['now'], args[1]['decision_id'], again))
+            return {'result': 'REFUSED'}
+        lp.govern = govern
+        for now in (102, 105, 107, 110, 125, 131, 140):
+            t['now'] = float(now)
+            lp.pursue_waiting()
+        self.assertEqual([c[0] for c in calls], [105.0, 110.0, 125.0])
+        self.assertTrue(all(c[1:] == ('d19', True) for c in calls))
+        self.assertIsNone(lp.waiting, 'dropped at its expires_at')
+        lp.waiting, lp.executed = {'args': (20, {'decision_id': 'd20'}, {}, 's', 'v'), 'last': 0.0, 'expires': None}, 'd1'
+        lp.pursue_waiting()
+        self.assertEqual(len(calls), 3, 'nothing is re-governed once the episode executed its action')
+
     def test_a_high_action_approved_through_the_approvals_api_is_executed_once(self):
         rc, s = self.run_loop('ep-e2e-approve', 'deploy', range(19, 27),
                               answer=lambda h, now: appr.Approvals(self.approvals_root).approve(h, now))

@@ -222,6 +222,9 @@ class Loop:
         self.ep = self.live = self.epout = None
         self.decisions, self.executions, self.approvals = [], [], {}
         self.pending, self.closed, self.latest_for, self.executed = None, {}, {}, None
+        # a RECOMMEND refused only by EFFECT_OBSERVED (time-based: it clears by itself) is re-governed until its own
+        # expires_at, so a valid recommendation is not lost when later views grade the evidence lower (live smoke F03)
+        self.waiting = None
         self.state_path = self.prev_path = None
         self.incident_id = None
         self.ledger_before = None
@@ -357,6 +360,15 @@ class Loop:
         if executed:
             self.executed = dec.get('decision_id')
             self.executions.append(self.execution(dec, v, c))
+            self.waiting = None
+        elif v['result'] == 'REFUSED' and failed == ['EFFECT_OBSERVED'] and (dec.get('outcome') or {}).get('kind') == 'RECOMMEND':
+            try:
+                exp = self.gv.ts(dec['expires_at'])
+            except (KeyError, TypeError, ValueError):
+                exp = None
+            self.waiting = {'args': (seq, dec, tr, dsha, view_sha), 'last': self.clock(), 'expires': exp}
+        elif self.waiting is not None and self.waiting['args'][1].get('decision_id') == dec.get('decision_id'):
+            self.waiting = None          # re-governed and refused for another reason, or allowed: no longer waiting
         return rec
 
     def requested_at(self, h):
@@ -405,9 +417,28 @@ class Loop:
                 'finished_at': rec.get('finished_at'), 'connector_status': (c or {}).get('status'),
                 'connector_final_outcome': (c or {}).get('final_outcome')}
 
+    WAIT_REGOVERN_S = 5
+
+    def pursue_waiting(self):
+        """A recommendation refused only by EFFECT_OBSERVED: re-governed every WAIT_REGOVERN_S until it is allowed (and
+        executed), refused for another reason, or its decision expires (expires_at, the decision's own validity)."""
+        w = self.waiting
+        if w is None or self.executed is not None:
+            return
+        now = self.clock()
+        if w['expires'] is not None and now >= w['expires']:
+            self.say('waiting recommendation %s expired before its effect wait ended' % w['args'][1].get('decision_id'))
+            self.waiting = None
+            return
+        if now - w['last'] >= self.WAIT_REGOVERN_S:
+            w['last'] = now
+            g = self.govern(*w['args'], again=True)
+            self.say('re-governed waiting recommendation %s: %s' % (w['args'][1].get('decision_id'), g.get('result')))
+
     def pursue(self):
         """The pending HIGH approval: answered DENIED, EXPIRED (its request TTL or the approval budget), or re-governed at
-        once when it was approved and every cadence while it waits."""
+        once when it was approved and every cadence while it waits. Also a recommendation waiting for its effect."""
+        self.pursue_waiting()
         h = self.pending
         if h is None:
             return
@@ -501,6 +532,8 @@ class Loop:
                                     sequence_index=(dec.get('sequence') or {}).get('index'),
                                     sealed={'file': os.path.relpath(dp, self.epout), 'sha256': dsha, 'mode': '%04o' % mode},
                                     decided_at=dec.get('decided_at'), expires_at=dec.get('expires_at'))
+                if dec['outcome']['kind'] == 'NO_ACTION_NEEDED':
+                    self.waiting = None      # the symptoms resolved: a waiting recommendation is moot
                 rec['governance'] = self.govern(seq, dec, tr, dsha, used_sha)
         rec['timing']['finished_at'] = _iso(self.clock())
         lo.write_once(os.path.join(d, 'OBSERVATION.json'), rec)

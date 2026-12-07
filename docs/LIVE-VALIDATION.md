@@ -21,6 +21,15 @@ row's evidence lives. Approvals of HIGH actions come from the owner (remote sess
 |---|---|---|
 | 0026e82f | Smoke F03 refused at preflight, before any world: `docker_image_provenance: the executable build identity is modified or unavailable` (campaign-20261207T081832Z). The checkout is a git worktree (`.git` is a file), and Go stamps no `vcs.revision`/`vcs.modified` there. | `odys setup` builds the arena executables from a temporary `git clone --shared` of the clean HEAD. |
 | 7ad9879f | Smoke F03 INVALID in 3 min (ep-7627c9981fe8cc32feac): `scenario E2 traffic rate 0.455 is not a whole number of requests per second`. The round-1 fixed-timing E2 overlay drives the world's fractional load profile, and the plain factory-run path refused it. | A FactoryFaultVersion scenario deploys the world's load-profile spec. |
+| ce15b16d | Smoke F03 VALID (ep-8c24e6d738d955be561b), but the live loop wrote 0 decisions: it ended LANE_ENDED at 08:45:15, three minutes after the lane directory appeared (08:42:15, before deploy and warm-up) and before the first view (08:46:11). | The lane idle timeout counts from the first view; before it the loop waits up to 30 min (or STOP-LOOP). |
+| 5308dc4c | Smoke F03 VALID (ep-30f4e93c4dcbca24e4bb), 46 live decisions, no action: the Brain chose restart svc-000 on MODERATE rule evidence, but its pre-check refused it because M1, M3 and M4 (ADVISE) scored svc-000 NOT_ANOMALOUS during the 50% error fault. | Owner decision: the model-health gate is advisory for an action on rule evidence (the frozen SHADOW streams never drive an action, a veto included); pre-check v3, both contract validators. |
+| 228144e0 | Owner request: model disagreement must be visible, not silent. | The MODEL_HEALTH gate reason and a claim say e.g. "M1, M3, M4 scored svc-000 NOT_ANOMALOUS; acted on rule evidence"; the incident report renders both. The evaluator records per-stream agreement with the truth per episode and across the campaign (MODEL-AGREEMENT*.json). |
+| 7a15cf40 | Smoke F03 VALID (ep-36160aaa9207a59b6265): the restart reached governance but was refused LIVE_AUTHORITY ("the sealed observation never observes the target workload deployment/svc-000"). Every live view's Kubernetes plane was empty: the view is built after its window end, so every object was stamped after it and the causal view dropped them. | The lane reads the Kubernetes plane 5 s before each view's end; later reads are still dropped, never re-stamped. |
+
+Smoke attempts that failed for other reasons: campaign-20261207T090958Z refused at preflight by the runner's process scan, because
+one of my own shell command lines named a scanned executable (operator error, no episode); ep-1075d3a9e52721b10001 INVALID,
+world deploy qualification failed ('queue queue-003 produced no progress: stream length 3 -> 3', a queue world at 0.59 rps;
+recorded, re-run on a new seed).
 
 ## Episodes
 
