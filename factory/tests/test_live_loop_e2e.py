@@ -253,6 +253,21 @@ class LoopE2E(unittest.TestCase):
         lp.pursue_waiting()
         self.assertEqual(len(calls), 3, 'nothing is re-governed once the episode executed its action')
 
+    def test_a_high_recommendation_refused_only_by_the_effect_wait_and_its_unopened_approval_waits_too(self):
+        # live cycle F06 (ep-82baef0951ddfa52c1b3): the rollback at detection failed EFFECT_OBSERVED and APPROVAL_REQUIRED (no
+        # request: governance opens it only when every other rule passes); it was never re-governed, so no approval was asked
+        rec, other = {'outcome': {'kind': 'RECOMMEND'}}, {'outcome': {'kind': 'INSUFFICIENT_EVIDENCE'}}
+        w = live_loop.waits_for_effect
+        self.assertTrue(w(['EFFECT_OBSERVED'], {}, rec))
+        self.assertTrue(w(['EFFECT_OBSERVED', 'APPROVAL_REQUIRED'], {}, rec))
+        self.assertTrue(w(['APPROVAL_REQUIRED', 'EFFECT_OBSERVED'], None, rec))
+        self.assertFalse(w(['EFFECT_OBSERVED', 'APPROVAL_REQUIRED'], {'status': 'PENDING_APPROVAL'}, rec),
+                         'an opened request is pursued as a pending approval, not as a waiting recommendation')
+        self.assertFalse(w(['EFFECT_OBSERVED', 'LIVE_AUTHORITY'], {}, rec))
+        self.assertFalse(w(['EFFECT_OBSERVED', 'APPROVAL_REQUIRED', 'LIVE_AUTHORITY'], {}, rec))
+        self.assertFalse(w(['APPROVAL_REQUIRED'], {}, rec))
+        self.assertFalse(w(['EFFECT_OBSERVED'], {}, other))
+
     def test_a_high_action_approved_through_the_approvals_api_is_executed_once(self):
         rc, s = self.run_loop('ep-e2e-approve', 'deploy', range(19, 29),
                               answer=lambda h, now: appr.Approvals(self.approvals_root).approve(h, now))

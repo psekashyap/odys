@@ -85,6 +85,16 @@ EPISODE_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}')
 NOT_ADVANCED = 4                         # brain-step: the view does not advance the live sequence
 
 
+def waits_for_effect(failed, approval_request, decision):
+    """A RECOMMEND refused only for the time-based effect wait, so it is re-governed until it clears: EFFECT_OBSERVED alone,
+    or, for a HIGH action, EFFECT_OBSERVED with the APPROVAL_REQUIRED that follows from it (governance opens the approval
+    request only when every other rule passes, so none exists yet). Live cycle F06 (ep-82baef0951ddfa52c1b3): the rollback
+    was refused at detection by both, never re-governed, and no approval was ever requested."""
+    if (decision.get('outcome') or {}).get('kind') != 'RECOMMEND':
+        return False
+    return failed == ['EFFECT_OBSERVED'] or (sorted(failed) == ['APPROVAL_REQUIRED', 'EFFECT_OBSERVED'] and not approval_request)
+
+
 def _iso(t):
     return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(int(t)))
 
@@ -361,7 +371,7 @@ class Loop:
             self.executed = dec.get('decision_id')
             self.executions.append(self.execution(dec, v, c))
             self.waiting = None
-        elif v['result'] == 'REFUSED' and failed == ['EFFECT_OBSERVED'] and (dec.get('outcome') or {}).get('kind') == 'RECOMMEND':
+        elif v['result'] == 'REFUSED' and waits_for_effect(failed, ar, dec):
             try:
                 exp = self.gv.ts(dec['expires_at'])
             except (KeyError, TypeError, ValueError):
