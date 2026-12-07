@@ -65,6 +65,15 @@ the scores the Brain recorded as used and rejected. Refused records are listed w
 `/api/v1/brain/odys/index` and never served. `ODYS_RECORDS`, `ODYS_REPLAY_INDEX`, `ODYS_EVAL_RECORDS`,
 `ODYS_GOVERNANCE`, `ODYS_SCIENCE_RECORDS` and `ODYS_LIVE_OBSERVATIONS` pass these inputs through `dev.sh`.
 
+The live remediation loop (Brain server only, never in release mode): `--live-observations` takes a campaign's live
+root (`<post-seal dir>/live`, one directory per episode written by the live loop, read again at most every 5 s while an
+episode runs); `--live-operations-state` projects a cluster's persistent governance state through
+`odys govern operations` at most every 15 s while asked; `--connector-state` verifies the connector journal on each
+request. A live record whose governance executed its action is labelled `LIVE` only when that journal holds the
+executed answer of its decision for the same episode, else `LIVE_NOT_VERIFIED`. `odys ui [up] [--cluster I]` sets all
+of them (`ODYS_LIVE_OBSERVATIONS`, `ODYS_LIVE_GOVERNANCE`, `ODYS_CONNECTOR_STATE`, `ODYS_SELF_TELEMETRY`) and the one
+approvals root (`ODYS_APPROVALS_DIR`, the root `odys approve|deny` and governance use).
+
 ```bash
 ODYS_RECORDS="$PWD/../../contracts/examples" \
 ODYS_REPLAY_INDEX="$PWD/../../factory/tests/fixtures/brainview_episodes/PROVENANCE.json" scripts/dev.sh up

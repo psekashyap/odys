@@ -75,11 +75,15 @@
 #   odys approvals-root [--approvals DIR]
 #                                  print the one approvals root (ODYS_APPROVALS_DIR, else <local home>/connector/approvals),
 #                                  e.g. for odys-brain-server --approvals
-#   odys ui [up [<post-seal dir>] | synthetic | token | down | clean]
+#   odys ui [up [<post-seal dir>] [--cluster I] | synthetic | token | down | clean]
 #                                  Mission Control, loopback only. Bare `odys ui` and `odys ui up` open the latest local
 #                                  campaign's post-seal output (ODYS_POST_SEAL_ROOT/<id>); with none yet, bare `odys ui`
 #                                  shows the labelled synthetic records (`odys ui synthetic`). The Brain view serves the
-#                                  incident reports of that directory (its reports/, or ODYS_INCIDENT_REPORTS)
+#                                  incident reports of that directory (its reports/, or ODYS_INCIDENT_REPORTS), and the
+#                                  live remediation loop while an episode runs: the live records of that campaign (of the
+#                                  newest campaign for a bare `ui`: <id>/live), the connector journal and the live
+#                                  governance operations of cluster I (default 0), the one approvals root (approve or deny
+#                                  there or with `odys approve|deny`) and ODYS's own telemetry where the output has it
 #   odys demo                      Mission Control on the labelled synthetic records (`odys ui synthetic`)
 #   odys package --out DIR [--rev REV]
 #                                  a reproducible local package of one commit (git archive) with PACKAGE.json and SHA256SUMS
@@ -465,6 +469,23 @@ case "$cmd" in
     die "'policy' was removed: the remediation policy is a plain file you edit (factory/policy/remediation-policy.json, or ODYS_REMEDIATION_POLICY); nothing drafts or adopts it" ;;
   ui)
     script="$REPO/apps/odys-mission-control/scripts/demo-replay.sh"
+    # --cluster I (`up` only, default 0): the cluster whose live remediation state is shown, its home as in factory_on
+    cluster=
+    rest=()
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = --cluster ]; then
+        [ "$#" -ge 2 ] && [ -z "$cluster" ] || die "ui: --cluster takes one value, once"
+        cluster=$2
+        shift 2
+      else
+        rest+=("$1")
+        shift
+      fi
+    done
+    set -- ${rest[@]+"${rest[@]}"}
+    [ -z "$cluster" ] || [ "${1:-up}" = up ] || die "ui: --cluster is an option of 'ui up'"
+    [[ "${cluster:-0}" =~ ^[0-7]$ ]] || die "ui: --cluster is 0 to 7 (got '$cluster')"
+    live_campaign=
     # no directory: the latest local campaign's post-seal output (bare `odys ui` falls back to the synthetic records)
     if [ "$#" -eq 0 ] || { [ "$1" = up ] && [ "$#" -eq 1 ]; }; then
       post_seal_root
@@ -472,6 +493,8 @@ case "$cmd" in
       if [ -n "$latest" ]; then
         echo "odys: ui: the latest local campaign: $latest" >&2
         set -- up "$latest"
+        # its live records: of the newest campaign, which may still be running (campaign ids sort by time)
+        for d in "$PLACE"/campaign-*; do [ ! -d "$d" ] || live_campaign=$d; done
       elif [ "$#" -eq 0 ]; then
         echo "odys: ui: no local campaign output under $PLACE yet (odys run): the labelled synthetic records" >&2
         set -- synthetic
@@ -495,6 +518,32 @@ case "$cmd" in
         # evidence pack. A bare run directory is served with the index that ODYS_REPLAY_INDEX names.
         [ "$#" -eq 2 ] && [ -d "$2" ] || die "ui up needs one directory: what 'odys replay' or 'odys run' wrote, or a recorded post-seal directory"
         dir=$(cd "$2" && pwd -P)
+        # The live remediation loop, for the Brain server only (each source verified there, read again while an episode
+        # runs): the campaign's live records (<post-seal dir>/live, written by the live loop; it may not exist yet), the
+        # connector journal and the persistent live governance state of cluster I, the one approvals root (governance,
+        # `odys approve|deny` and the UI's approve/deny: connector/approvals.py default_root) and ODYS's own telemetry.
+        served=$dir
+        [ "$(basename "$dir")" != run ] || served=$(dirname "$dir")
+        export ODYS_LIVE_OBSERVATIONS="${ODYS_LIVE_OBSERVATIONS:-${live_campaign:-$served}/live}"
+        local_home
+        i=${cluster:-0}
+        if [ "$i" -eq 0 ]; then chome=$ODYS_LOCAL_HOME; else chome="$ODYS_LOCAL_HOME/clusters/odys-local-$((i + 1))"; fi
+        if [ -z "${ODYS_CONNECTOR_STATE:-}" ] && [ -d "$chome/connector/state" ]; then
+          export ODYS_CONNECTOR_STATE="$chome/connector/state"
+        fi
+        if [ -z "${ODYS_LIVE_OPERATIONS:-}${ODYS_LIVE_GOVERNANCE:-}" ] && [ -d "$chome/connector/governance" ]; then
+          export ODYS_LIVE_GOVERNANCE="$chome/connector/governance"
+        fi
+        if [ -z "${ODYS_APPROVALS_DIR:-}" ]; then
+          ODYS_APPROVALS_DIR=$("$PY" -I -B "$REPO/factory/governance.py" approvals-root) || die "ui: the approvals root could not be resolved"
+          export ODYS_APPROVALS_DIR
+        fi
+        if [ -z "${ODYS_SELF_TELEMETRY:-}" ]; then
+          for c in "$dir/self-telemetry" "$served/run/self-telemetry" "$served/self-telemetry"; do
+            if [ -f "$c/SELF-TELEMETRY.json" ]; then export ODYS_SELF_TELEMETRY=$c; break; fi
+          done
+        fi
+        echo "odys: ui: live records $ODYS_LIVE_OBSERVATIONS; cluster $i: connector state ${ODYS_CONNECTOR_STATE:-none}, live governance ${ODYS_LIVE_GOVERNANCE:-${ODYS_LIVE_OPERATIONS:-none}}; approvals $ODYS_APPROVALS_DIR" >&2
         # the requalified Q1/Q2 records of this campaign (`odys evaluate science`), shown beside the recorded ones
         if [ -z "${ODYS_REQUALIFIED:-}" ]; then
           for c in "$dir" "$(dirname "$dir")"; do

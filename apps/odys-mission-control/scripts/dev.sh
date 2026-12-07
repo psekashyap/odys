@@ -17,9 +17,13 @@
 # (odys.governance.verdict.v1, both servers), ODYS_APPROVALS_DIR=<dir> (the one approvals root:
 # listed by the Brain server, and approve/deny there for this session with a random token in
 # $ODYS_STATE/brain-approval.token), ODYS_LIVE_OBSERVATIONS=<dir> (a live
-# observer's output, Brain server only) and ODYS_LIVE_OPERATIONS=<dir> (governed
+# observer's output or a campaign's live root <post-seal dir>/live, Brain server only,
+# read again while an episode runs), ODYS_LIVE_OPERATIONS=<dir> (governed
 # operation records, `odys govern operations`; Brain server only, LIVE_NOT_VERIFIED,
-# refused by the server in release mode), ODYS_INCIDENT_REPORTS=<dir> (odys.incident-report.v1,
+# refused by the server in release mode) or ODYS_LIVE_GOVERNANCE=<dir> (a persistent
+# governance state whose operations the Brain server projects again while asked),
+# ODYS_CONNECTOR_STATE=<dir> (the connector Engine state: its verified journal),
+# ODYS_SELF_TELEMETRY=<dir> (odys.self-telemetry.v1), ODYS_INCIDENT_REPORTS=<dir> (odys.incident-report.v1,
 # <post-seal dir>/reports; Brain server only, refused by the server in release mode; a directory
 # not written yet holds no reports) and ODYS_C13_CATALOGUE_DIR=<dir> (the private sealed
 # C13 catalogue v0016 and its SHA256SUMS, evaluator server only; optional) are passed to the servers,
@@ -302,10 +306,19 @@ up() {
   local catalogue=()
   [[ -z "${ODYS_C13_CATALOGUE_DIR:-}" ]] || catalogue+=(--catalogue "$ODYS_C13_CATALOGUE_DIR/CATALOGUE-v0016.json"
     --catalogue-sums "$ODYS_C13_CATALOGUE_DIR/SHA256SUMS" --catalogue-repo-path c13-sealing/CATALOGUE-v0016.json)
-  # odys-live-v1: a live observer's output (Brain server only; LIVE_NOT_VERIFIED, never LIVE)
+  # odys-live-v1: a live observer's output or a campaign's live root, read again while an episode runs (Brain server
+  # only; LIVE_NOT_VERIFIED; an executed decision is labelled LIVE only from the verified connector journal)
   local live=()
   [[ -z "${ODYS_LIVE_OBSERVATIONS:-}" ]] || live+=(--live-observations "$ODYS_LIVE_OBSERVATIONS")
   [[ -z "${ODYS_LIVE_OPERATIONS:-}" ]] || live+=(--live-operations "$ODYS_LIVE_OPERATIONS")
+  # the persistent live governance state of a cluster: its operations projected again (odys govern operations, as this
+  # user, into $state/live-operations) while the route is asked
+  [[ -z "${ODYS_LIVE_GOVERNANCE:-}" ]] ||
+    live+=(--live-operations-state "$ODYS_LIVE_GOVERNANCE" --live-operations-producer "$repo/odys" --live-operations-work "$state/live-operations")
+  # the connector Engine state of the cluster (its verified journal: the LIVE answers of /live-episode) and ODYS's own
+  # telemetry of the post-seal output
+  [[ -z "${ODYS_CONNECTOR_STATE:-}" ]] || live+=(--connector-state "$ODYS_CONNECTOR_STATE")
+  [[ -z "${ODYS_SELF_TELEMETRY:-}" ]] || live+=(--self-telemetry "$ODYS_SELF_TELEMETRY")
   # odys.incident-report.v1 (Brain server only): a directory not written yet (the detached report step still running) is
   # left to the server's own reading of ODYS_INCIDENT_REPORTS, which serves it as no reports
   local reports=()
