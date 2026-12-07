@@ -39,6 +39,7 @@ recorded, re-run on a new seed).
 
 | # | Scenario | Seed (refused) | Episode verdict | Detection (delay) | Top hypothesis vs truth | Actions considered / rejected / executed | Tier, approval | Recovery | Evaluator | Conformance | Models scored / abstained | Incident report | Guard events | Failure class |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | F03 | 8294288082553822259 (2 refused) | VALID_EPISODE | yes (21 s) | CORRECT -> IN_TOPK | 43 decisions (NOT_GOVERNED 20, ALLOWED 19, REFUSED 4); executed: restart SUCCEEDED | LOW, none | RECOVERED in 30.0s after restart (CREDITED, credited True) | PARTIAL / live CREDITED | UNAVAILABLE | 4/6 streams scored (6400 windows scored, 3800 abstained) | template (provider auto chose the template report: ANTHROPIC_API_KEY i) | 90 checks, 0 breaching; min MemAvailable 57.62 GiB; max ingress 0.56 rps | conformance UNAVAILABLE (scoring-only: ledger scoping, see below); this is the smoke episode, counted as the campaign F03 run |
 
 ## Scoring-only problems (records kept; to be fixed and the sealed episodes re-scored without rerunning)
 
