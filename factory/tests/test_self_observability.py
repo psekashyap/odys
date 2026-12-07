@@ -212,9 +212,11 @@ class Metrics(Runs):
         self.assertEqual(sum(x['count'] for x in r['brain']['decisions']), 26)
         self.assertIn('odys_decisions_total{mode="OBSERVE",tier="HIGH"}', self.text)
         verdicts = {(v['verdict'], v['reason']): v['count'] for v in r['governance']['verdicts']}
-        self.assertEqual(verdicts.get(('REFUSED', 'APPROVAL_REQUIRED')), 11)
-        self.assertEqual(r['governance']['approvals']['pending'], 1)
-        self.assertIn('odys_approvals_pending 1', self.text)
+        # 21 since d86b2061: the synthetic db pattern carries the lock-contention signature, so its decisions select the HIGH
+        # terminate_db_connections (approval required) instead of an escalation
+        self.assertEqual(verdicts.get(('REFUSED', 'APPROVAL_REQUIRED')), 21)
+        self.assertEqual(r['governance']['approvals']['pending'], 2)   # the rollback and (since d86b2061) terminate_db_connections
+        self.assertIn('odys_approvals_pending 2', self.text)
         self.assertTrue(r['governance']['token_buckets'])
         self.assertTrue({b['action'] for b in r['governance']['token_buckets']} <= set(sm.ACTIONS) | {'global'})
         stages = {s['stage']: s['count'] for s in r['stages']}
