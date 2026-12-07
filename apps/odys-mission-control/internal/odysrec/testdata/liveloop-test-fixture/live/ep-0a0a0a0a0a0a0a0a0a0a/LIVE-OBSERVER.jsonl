@@ -1,0 +1,3 @@
+{"cadence": null, "observation": "0001/OBSERVATION.json", "seq": 1, "sha256": "f8cf51f5cefbf1d388f64b467d9f0fc43b97adca48496956228857de99a0a323", "status": "OK"}
+{"cadence": null, "observation": "0002/OBSERVATION.json", "seq": 2, "sha256": "b5c31b767a4ae44ade69027a1356836b61196869ef5a616fab54b79b618424bf", "status": "OK"}
+{"cadence": null, "observation": "0003/OBSERVATION.json", "seq": 3, "sha256": "91a347a2959e53254ef9fe8717fdbb12467b50a59d796ee57d8b55da965f78ab", "status": "SKIPPED_STALE"}

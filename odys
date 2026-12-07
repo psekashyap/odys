@@ -485,7 +485,7 @@ case "$cmd" in
     set -- ${rest[@]+"${rest[@]}"}
     [ -z "$cluster" ] || [ "${1:-up}" = up ] || die "ui: --cluster is an option of 'ui up'"
     [[ "${cluster:-0}" =~ ^[0-7]$ ]] || die "ui: --cluster is 0 to 7 (got '$cluster')"
-    live_campaign=
+    newest_campaign=
     # no directory: the latest local campaign's post-seal output (bare `odys ui` falls back to the synthetic records)
     if [ "$#" -eq 0 ] || { [ "$1" = up ] && [ "$#" -eq 1 ]; }; then
       post_seal_root
@@ -494,7 +494,7 @@ case "$cmd" in
         echo "odys: ui: the latest local campaign: $latest" >&2
         set -- up "$latest"
         # its live records: of the newest campaign, which may still be running (campaign ids sort by time)
-        for d in "$PLACE"/campaign-*; do [ ! -d "$d" ] || live_campaign=$d; done
+        for d in "$PLACE"/campaign-*; do [ ! -d "$d" ] || newest_campaign=$d; done
       elif [ "$#" -eq 0 ]; then
         echo "odys: ui: no local campaign output under $PLACE yet (odys run): the labelled synthetic records" >&2
         set -- synthetic
@@ -524,7 +524,7 @@ case "$cmd" in
         # `odys approve|deny` and the UI's approve/deny: connector/approvals.py default_root) and ODYS's own telemetry.
         served=$dir
         [ "$(basename "$dir")" != run ] || served=$(dirname "$dir")
-        export ODYS_LIVE_OBSERVATIONS="${ODYS_LIVE_OBSERVATIONS:-${live_campaign:-$served}/live}"
+        export ODYS_LIVE_OBSERVATIONS="${ODYS_LIVE_OBSERVATIONS:-${newest_campaign:-$served}/live}"
         local_home
         i=${cluster:-0}
         if [ "$i" -eq 0 ]; then chome=$ODYS_LOCAL_HOME; else chome="$ODYS_LOCAL_HOME/clusters/odys-local-$((i + 1))"; fi

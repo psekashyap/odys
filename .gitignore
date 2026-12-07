@@ -90,3 +90,6 @@ id_ed25519*
 .netrc
 gocache*/
 day9-ops/
+# the live-loop fixture producer logs are test data (Mission Control binds records to them by sha256)
+!apps/odys-mission-control/internal/odysrec/testdata/liveloop-test-fixture/live/*/LIVE-OBSERVER.jsonl
+!apps/odys-mission-control/internal/odysrec/testdata/liveloop-test-fixture/connector-state/AUDIT.jsonl
