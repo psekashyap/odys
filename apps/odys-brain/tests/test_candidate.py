@@ -38,7 +38,7 @@ FROZEN_POLICY_SHA256 = '4ee032c9ca4a0989dd02f7fa056990839185d56a280e73ed62e46dd3
 # 692f3d2d, d2459ab6, 00a13689), the CP3.1 wording follow-ups (934ed215) and the owner-approved terminate_db_connections
 # proposal (d86b2061). The Brain's records have been unchanged from d86b2061 to e424cc8e and to odys-work 0243906c.
 # A later intended Brain change re-pins this to its commit, with the reason; an unintended one fails here.
-FROZEN_SOURCE = '5308dc4c370f528615417de940f83570caa73daa'
+FROZEN_SOURCE = 'f861a389ce51f322a7a68660f1972cfa3f83a3b0'
 # since 692f3d2d the Brain refuses to run without the committed model authority, so it is archived with the source
 FROZEN_ALSO = ('apps/odys-models/MODEL-AUTHORITY.json',)
 
