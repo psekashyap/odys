@@ -150,6 +150,104 @@ def incident_id(view_sha, episode_ref, detection_cutoff, mode, data_state):
                                 'policy_sha256': POLICY_SHA256})[:24]
 
 
+# ---- live sequences (the live remediation loop, apps/odys-cli/live_loop.py). The Arena live lane writes one sealed view
+# [t0, now] per cadence, each with its own sha256: an incident derived from a view (incident_id above) would change with every
+# view, and with it every action identity (idempotency_key = action_key(incident_id, kind, target)), the approval's decision
+# hash and governance's dedup. A live incident is keyed on the episode instead: ONE incident per episode, opened by the
+# first live cutoff at which the detector confirms it, kept by every later view of that episode. Detection runs causally on
+# every metric sample instant not evaluated by an earlier view (and the view's end), each on View.prefix; each later view
+# gives one reassessment at its own end (its cutoff), naming the seal of the previous decision. A live sequence is never
+# final while the lane runs (the lane's last view is not known in advance), so a recommendation keeps being reassessed;
+# SYMPTOMS_RESOLVED (RESOLUTION_RULE at two consecutive live cutoffs) makes that reassessment NO_ACTION_NEEDED. Every decision
+# keeps decide's own expires_at (decided_at + EXPIRES_AFTER_S): a fresh view re-decides, nothing is extended.
+LIVE_IDENTITY = 'ONE_INCIDENT_PER_EPISODE'
+LIVE_STATE_SCHEMA = 'odys-brain.live-sequence-state.v1'
+
+
+def live_incident_id(episode_ref, mode, data_state):
+    """The one incident of a live episode: derived from the episode and the policy, never from a view."""
+    return 'inc-' + sha256_obj({'live_episode_ref': episode_ref, 'identity': LIVE_IDENTITY, 'brain': [NAME, VERSION],
+                                'mode': mode, 'data_state': data_state, 'policy_sha256': POLICY_SHA256})[:24]
+
+
+def new_live_state(episode_ref, mode, data_state):
+    """The state of a live sequence before its first view (JSON: it is handed from one Brain step to the next)."""
+    return {'schema': LIVE_STATE_SCHEMA, 'episode_ref': episode_ref, 'mode': mode, 'data_state': data_state,
+            'policy_sha256': POLICY_SHA256, 'incident_id': None, 'opened_at': None, 'detection_cutoff': None,
+            'anchor': None, 'index': -1, 'previous_decision_sha256': None, 'previous_cutoff': None,
+            'evaluated_until': None, 'resolved_prev': False}
+
+
+def _anchor_record(view, det):
+    """What opened the incident, by identity (a series' name and labels; positions differ between live views)."""
+    if det['confirmed']:
+        _, name, labels, _ = view.series[det['confirmed'][0].primary]
+        return {'kind': 'series', 'name': name, 'labels': labels}
+    return {'kind': 'event'}
+
+
+def _anchor_in(view, rec):
+    """decide's anchor (('series', index) or ('event', None)) of the anchor record in this view."""
+    if rec and rec.get('kind') == 'series':
+        i = next((i for i, n, lb, _ in view.series if n == rec['name'] and lb == rec['labels']), None)
+        if i is not None:
+            return ('series', i)
+    return ('event', None)
+
+
+def live_step(view, prov, state, previous, decide_fn, scores=(), source_git_sha='0' * 40, clock=None, authority=None):
+    """(decision, trace, sidecar, new state) of one live view, or None when the view does not advance the sequence (its end
+    is not after the previous decision's cutoff). decide_fn: odys_brain.decide.decide. previous: the sealed decision the
+    state names (None before the incident's first decision); anything else is Refused."""
+    from .common import Refused, iso
+    st = dict(state)
+    if st.get('schema') != LIVE_STATE_SCHEMA or st.get('policy_sha256') != POLICY_SHA256:
+        raise Refused('the live sequence state is not %s under this schedule policy' % LIVE_STATE_SCHEMA)
+    want = st['previous_decision_sha256']
+    got = (previous or {}).get('seal', {}).get('content_sha256') if previous is not None else None
+    if want != got or (previous is not None and (contracts.problems(previous)
+                                                 or previous['incident']['incident_id'] != st['incident_id'])):
+        raise Refused('the previous decision is not the sealed decision the live sequence state names')
+    kw = dict(scores=scores, mode=st['mode'], data_state=st['data_state'], episode_ref=st['episode_ref'],
+              source_git_sha=source_git_sha, authority=authority)
+    if clock is not None:
+        kw['clock'] = clock
+    t_end = view.t_end
+    if st['incident_id'] is None:
+        lo = st['evaluated_until']
+        instants = [x for x in view.sample_instants() if lo is None or x[0] > lo + INSTANT_TOLERANCE_S]
+        if not instants or abs(instants[-1][0] - t_end) > INSTANT_TOLERANCE_S:
+            instants.append((t_end, iso(t_end)))     # the view's own end is a live cutoff too
+        i0, pv, det = first_detection(view, instants)
+        if i0 is None:
+            st['evaluated_until'] = max(t_end, lo or t_end)
+            d, tr, side = decide_fn(view, prov, at=None, **kw)
+            return d, tr, side, st
+        t0, at0 = instants[i0]
+        st.update(incident_id=live_incident_id(st['episode_ref'], st['mode'], st['data_state']), opened_at=det['opened_at'],
+                  detection_cutoff=at0, anchor=_anchor_record(view, det), index=0, evaluated_until=t0, resolved_prev=False)
+        cut, at, resolution = pv, at0, None
+    else:
+        if st['previous_cutoff'] is not None and t_end <= st['previous_cutoff'] + INSTANT_TOLERANCE_S:
+            return None
+        st['index'] += 1
+        ob = outside_band(view, t_end)
+        at = iso(t_end)
+        resolution = {'cutoffs': [iso(st['previous_cutoff']), at], 'monitored': ob['monitored']} \
+            if ob['resolved'] and st['resolved_prev'] else None
+        st['resolved_prev'] = ob['resolved']
+        cut = view
+    prev_sel = next((a for a in previous['candidate_actions'] if a['status'] == 'SELECTED'), None) if previous else None
+    d, tr, side = decide_fn(cut, prov, at=at, seq={
+        'incident_id': st['incident_id'], 'opened_at': st['opened_at'], 'index': st['index'], 'previous': previous,
+        'previous_selected': prev_sel, 'final': False, 'final_reason': None, 'resolution': resolution,
+        'anchor': _anchor_in(view, st['anchor'])}, **kw)
+    side['live_sequence'] = {'index': st['index'], 'incident_id': st['incident_id'], 'resolution': resolution,
+                             'detection_cutoff': st['detection_cutoff']}
+    st.update(previous_decision_sha256=d['seal']['content_sha256'], previous_cutoff=contracts.ts_epoch(d['data_cutoff']))
+    return d, tr, side, st
+
+
 def sequence_id(view_sha, episode_ref, mode, data_state):
     return 'seq-' + sha256_obj({'brainview_sha256': view_sha, 'episode_ref': episode_ref, 'brain': [NAME, VERSION],
                                 'mode': mode, 'data_state': data_state, 'policy_sha256': POLICY_SHA256})[:24]

@@ -824,5 +824,96 @@ class TestCli(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
 
 
+def live_series(scenario, buckets, drop_events=False):
+    """[(View, raw bytes)] of the growing live-lane views [t0, t0 + 15 s x k] of a SYNTHETIC scenario."""
+    raw = synth.build(scenario)
+    if drop_events:
+        raw['kubernetes']['events'] = []
+    out = []
+    for k in buckets:
+        b = synth.dumps(synth.live_view(raw, synth.bucket_at(k)))
+        out.append((View(json.loads(b), sha256_bytes(b)), b))
+    return out
+
+
+def run_live(views, episode=EP, mode='SHADOW'):
+    """Every live view through seqmod.live_step in order, as the live loop's Brain step does: [(decision, trace)]."""
+    state, prev, got = seqmod.new_live_state(episode, mode, 'LIVE'), None, []
+    for v, _ in views:
+        d, t, side, state = seqmod.live_step(v, {}, state, prev, decide)
+        got.append((d, t, side, dict(state), v))
+        prev = d if d['incident']['incident_id'] == state['incident_id'] else prev
+    return got
+
+
+class TestLiveSequence(unittest.TestCase):
+    """The live loop runs the Brain on growing live views [t0, now], one sealed view per cadence. The incident is keyed on
+    the episode, not on a view: every decision of the episode names ONE incident_id, so the action identity (idempotency
+    key) and the approval's decision hash stay the same across views; each decision is new (its own view and cutoff)."""
+
+    def test_one_incident_per_episode_across_growing_views(self):
+        got = run_live(live_series('deploy', range(19, 27), drop_events=True))
+        inc = seqmod.live_incident_id(EP, 'SHADOW', 'LIVE')
+        before = [d for d, _, _, st, _ in got if st['incident_id'] is None]
+        during = [(d, t) for d, t, _, st, _ in got if st['incident_id'] is not None]
+        self.assertTrue(before and len(during) >= 4, [d['outcome']['kind'] for d, _, _, _, _ in got])
+        for d in before:
+            self.assertTrue(d['incident']['incident_id'].startswith('noinc-'))
+            self.assertNotIn('sequence', d)
+        self.assertEqual({d['incident']['incident_id'] for d, _ in during}, {inc})
+        self.assertEqual(len({d['decision_id'] for d, _ in during}), len(during))
+        self.assertEqual(len({d['incident']['opened_at'] for d, _ in during}), 1)
+        self.assertEqual([d['sequence']['index'] for d, _ in during], list(range(len(during))))
+        self.assertEqual(during[0][0]['sequence']['trigger'], 'DETECTION')
+        for (p, _), (d, _) in zip(during, during[1:]):
+            self.assertEqual(d['sequence']['previous_decision_sha256'], p['seal']['content_sha256'])
+            self.assertEqual(d['sequence']['trigger'], 'SCHEDULED_REASSESSMENT')
+            self.assertGreater(ts(d['data_cutoff']), ts(p['data_cutoff']))
+        for d, t in during:
+            self.assertEqual(contracts.problems(d) + contracts.problems(t) + contracts.decision_trace_problems(d, t), [])
+            self.assertFalse(d['sequence']['final'])
+        keys = {a['idempotency_key'] for d, _ in during for a in d['candidate_actions'] if a['status'] == 'SELECTED'}
+        kinds = {a['kind'] for d, _ in during for a in d['candidate_actions'] if a['status'] == 'SELECTED'}
+        self.assertEqual((len(keys), kinds), (1, {'restart'}))
+        # every decision names its own live view; a reassessment decides at the view's end
+        for d, _, _, st, v in got:
+            self.assertEqual(d['inputs']['brainview_sha256'], v.sha)
+            if st['incident_id'] is not None and d['sequence']['index'] > 0:
+                self.assertEqual(ts(d['data_cutoff']), v.t_end)
+
+    def test_the_incident_is_keyed_on_the_episode(self):
+        a, b = seqmod.live_incident_id('ep-a', 'SHADOW', 'LIVE'), seqmod.live_incident_id('ep-b', 'SHADOW', 'LIVE')
+        self.assertNotEqual(a, b)
+        self.assertRegex(a, r'^inc-[0-9a-f]{24}$')
+        self.assertEqual(a, seqmod.live_incident_id('ep-a', 'SHADOW', 'LIVE'))
+
+    def test_no_incident_on_a_healthy_world_and_detection_never_reevaluated(self):
+        got = run_live(live_series('healthy', range(18, 22)))
+        self.assertTrue(all(st['incident_id'] is None for _, _, _, st, _ in got))
+        self.assertTrue(all(d['outcome']['kind'] in ('NO_ACTION_NEEDED', 'INSUFFICIENT_EVIDENCE') for d, _, _, _, _ in got))
+        until = [st['evaluated_until'] for _, _, _, st, _ in got]
+        self.assertEqual(until, sorted(until))
+        self.assertEqual(until[-1], synth.bucket_at(21))
+
+    def test_a_view_that_does_not_advance_the_cutoff_gives_no_decision(self):
+        views = live_series('deploy', (24, 24), drop_events=True)
+        state = seqmod.new_live_state(EP, 'SHADOW', 'LIVE')
+        d, t, side, state = seqmod.live_step(views[0][0], {}, state, None, decide)     # decision 0 at the detection instant
+        self.assertIsNotNone(state['incident_id'])
+        d, t, side, state = seqmod.live_step(views[0][0], {}, state, d, decide)        # reassessed at the view's end
+        self.assertEqual(ts(d['data_cutoff']), views[0][0].t_end)
+        self.assertIsNone(seqmod.live_step(views[1][0], {}, state, d, decide))
+
+    def test_the_previous_decision_must_be_the_one_the_state_names(self):
+        views = live_series('deploy', (23, 24), drop_events=True)
+        state = seqmod.new_live_state(EP, 'SHADOW', 'LIVE')
+        d, t, side, state = seqmod.live_step(views[0][0], {}, state, None, decide)
+        with self.assertRaises(Refused):
+            seqmod.live_step(views[1][0], {}, state, None, decide)
+        forged = dict(d, decision_id='dec-forged')
+        with self.assertRaises(Refused):
+            seqmod.live_step(views[1][0], {}, state, forged, decide)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -146,3 +146,33 @@ def build(scenario='healthy'):
 
 def dumps(view):
     return json.dumps(view, separators=(',', ':')).encode()
+
+
+def whole(t):
+    """RFC 3339 Z at whole seconds, as the Arena live lane writes its window bounds."""
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(int(t)))
+
+
+def live_view(raw, end):
+    """The live-lane view of `raw` for the open window [window.start, end] (end: epoch, whole seconds): only what was
+    observed by `end`, whole-second window bounds, and the pods' latest status observed 5 s before `end` (the lane reads
+    the live status at every view). A SYNTHETIC test double of arena-gate's live view, not a lane implementation."""
+    start = whole(T0)
+    win = {'start': start, 'end': whole(end)}
+
+    def at(s):
+        b, _, frac = s.rstrip('Z').partition('.')
+        return calendar.timegm(time.strptime(b, '%Y-%m-%dT%H:%M:%S')) + (float('0.' + frac) if frac else 0.0)
+    metrics = []
+    for m in raw['metrics']:
+        smp = [x for x in m['samples'] if at(x['at']) <= end]
+        if smp:
+            metrics.append(dict(m, samples=smp))
+    k8s = raw['kubernetes']
+    pods = [dict(p, observed_at=iso(end - 5, True)) for p in k8s['pods']]
+    return {'schema_version': raw['schema_version'], 'window': win,
+            'completeness': {k: {'status': 'COMPLETE', 'covered': dict(win)} for k in raw['completeness']},
+            'logs': [x for x in raw['logs'] if at(x['at']) <= end], 'metrics': metrics,
+            'traces': [s for s in raw['traces'] if at(s['end']) <= end],
+            'kubernetes': {'pods': pods, 'deployments': [d for d in k8s['deployments'] if at(d['observed_at']) <= end],
+                           'events': [e for e in k8s['events'] if at(e['at']) <= end]}}
