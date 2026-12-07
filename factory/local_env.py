@@ -1493,6 +1493,128 @@ def _run_wave(runner, jobs):
     return rcs
 
 
+# ---------------------------------------------------------------- the live remediation loop of `odys run` (INTERFACES §5)
+LIVE_LOOP_PY = os.path.join(lab_env.REPO, 'apps', 'odys-cli', 'live_loop.py')    # launched as a process, never imported
+LIVE_LANE = 'live-lane'               # <cluster home>/live-lane: the cluster's persistent lane root (ARENA_BRAIN_LIVE_DIR)
+LIVE_CADENCE_S = 15                   # ARENA_BRAIN_LIVE_CADENCE_S, the one fixed live view cadence (INTERFACES §6)
+LIVE_LOOP_STOP, LIVE_LOOP_LOG, LIVE_LOOP_RECORD = 'STOP-LOOP', 'loop.log', 'LIVE-LOOP.json'
+LIVE_LOOP_STOP_WAIT_S, LIVE_LOOP_TERM_WAIT_S = 120, 10
+
+
+def live_lane_inputs(home):
+    """The live-lane inputs of an episode on the cluster of `home`, for the Factory child's sealed experiment env (L1's
+    family_inputs / factory_episode parameters; the child derives them from its --local-home): ARENA_BRAIN_LIVE_DIR =
+    lane_root, ARENA_BRAIN_LIVE_CADENCE_S = cadence_s, ODYS_INTERVENTION_AUDIT_DIR = intervention_audit_dir."""
+    p = home_paths(home)
+    return {'lane_root': os.path.join(p['home'], LIVE_LANE), 'cadence_s': LIVE_CADENCE_S,
+            'intervention_audit_dir': os.path.join(p['connector'], 'interventions')}
+
+
+def ensure_lane_root(home):
+    """The cluster's lane root: a real directory of this user, 0700 (created so when absent). Anything else is refused:
+    governance reads the live views only from a root no one else can write."""
+    root = live_lane_inputs(home)['lane_root']
+    try:
+        os.mkdir(root, 0o700)
+    except FileExistsError:
+        pass
+    st = os.lstat(root)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise LocalRefused('the live lane root %s is not a directory of this user (a symlink or another owner is refused)' % root)
+    if stat.S_IMODE(st.st_mode) != 0o700:
+        os.chmod(root, 0o700)
+    return root
+
+
+def live_out_dir(post_seal_root, campaign_id, home):
+    """Where the live loops of a campaign write: <post-seal root>/<campaign id>/live (each episode under <episode id>/,
+    outside run/<ep>), else, without a post-seal root, <cluster home>/live-loop/<campaign id>."""
+    if post_seal_root:
+        return os.path.join(post_seal_dir(post_seal_root, campaign_id), 'live')
+    return os.path.join(home_paths(home)['home'], 'live-loop', campaign_id)
+
+
+def live_loop_record(info, out, episode_id):
+    """The campaign record's live_loop entry of one episode: the loop's pid, exit status, how it was stopped and the sha256
+    of the LIVE-LOOP.json it wrote for the episode (None when it wrote none)."""
+    p = os.path.join(out, episode_id, LIVE_LOOP_RECORD) if episode_id else None
+    sha = _sha256_of(p) if p else None
+    return dict(info or {'pid': None, 'exit': None, 'stopped_by': None}, out=out,
+                live_loop_json=p if sha else None, live_loop_json_sha256=sha)
+
+
+class LiveLoops:
+    """The production launcher of the live loops: ONE `live_loop.py` per Factory child, started by this process before the
+    child, so it is the child's sibling and never its descendant (the child refuses to start with children and counts its
+    descendants at cleanup). Its own session (start_new_session: a Ctrl-C at the terminal reaches the Factory, not the loop;
+    the loop's Brain steps share its process group), stdin from /dev/null, stdout and stderr appended to <out>/loop.log
+    (never a pipe or a tee of the child), no inherited descriptor (close_fds: the writer lock stays with this tool and the
+    child), ODYS_REMEDIATION_MODE set to the campaign mode. stop: <out>/STOP-LOOP, up to wait_s for the loops to exit, then
+    SIGTERM to each loop's process group, then after term_s SIGKILL."""
+
+    def __init__(self, script=LIVE_LOOP_PY, py=None, wait_s=LIVE_LOOP_STOP_WAIT_S, term_s=LIVE_LOOP_TERM_WAIT_S, poll_s=0.5):
+        self.script, self.py = script, py or sys.executable
+        self.wait_s, self.term_s, self.poll_s = wait_s, term_s, poll_s
+
+    def argv(self, slot, out, campaign_id, mode):
+        return [self.py, '-I', '-B', self.script, '--cluster-home', home_paths(slot['home'])['home'], '--store', slot['store'],
+                '--lane-root', live_lane_inputs(slot['home'])['lane_root'], '--out', out, '--campaign', campaign_id, '--mode', mode]
+
+    def start(self, slot, out, campaign_id, mode):
+        os.makedirs(out, mode=0o700, exist_ok=True)
+        stop = os.path.join(out, LIVE_LOOP_STOP)
+        if os.path.lexists(stop):                    # a previous wave's stop request: not this loop's
+            os.unlink(stop)
+        env = {k: v for k, v in os.environ.items() if k not in (WRITER_FD_ENV, 'KUBECONFIG')}
+        env[REMEDIATION_MODE_ENV] = mode
+        log = os.open(os.path.join(out, LIVE_LOOP_LOG), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        try:
+            p = subprocess.Popen(self.argv(slot, out, campaign_id, mode), cwd=lab_env.REPO, env=env, stdin=subprocess.DEVNULL,
+                                 stdout=log, stderr=log, close_fds=True, start_new_session=True)
+        finally:
+            os.close(log)
+        return {'name': slot['name'], 'pid': p.pid, 'proc': p, 'out': out}
+
+    def signal_stop(self, handles):
+        for out in sorted({h['out'] for h in handles}):
+            fd = os.open(os.path.join(out, LIVE_LOOP_STOP), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            os.close(fd)
+
+    def stop(self, handles):
+        """{slot name: {pid, exit, stopped_by}} once every loop has exited. A Ctrl-C while waiting goes straight to SIGTERM and
+        SIGKILL, then is raised again: no loop outlives this tool."""
+        self.signal_stop(handles)
+        how = {h['name']: 'STOP-LOOP' for h in handles}
+        interrupted = None
+
+        def wait(deadline):
+            while time.monotonic() < deadline and any(h['proc'].poll() is None for h in handles):
+                time.sleep(self.poll_s)
+        try:
+            wait(time.monotonic() + self.wait_s)
+        except KeyboardInterrupt as x:
+            interrupted = x
+        for sig, name, grace in ((signal.SIGTERM, 'SIGTERM', self.term_s), (signal.SIGKILL, 'SIGKILL', None)):
+            alive = [h for h in handles if h['proc'].poll() is None]
+            if not alive:
+                break
+            for h in alive:
+                how[h['name']] = name
+                try:
+                    os.killpg(h['pid'], sig)
+                except ProcessLookupError:
+                    pass
+            if grace is not None:
+                try:
+                    wait(time.monotonic() + grace)
+                except KeyboardInterrupt as x:
+                    interrupted = interrupted or x
+        out = {h['name']: {'pid': h['pid'], 'exit': h['proc'].wait(), 'stopped_by': how[h['name']]} for h in handles}
+        if interrupted is not None:
+            raise interrupted
+        return out
+
+
 def hold_list(store):
     """The host hold files, ':'-separated, whether they exist or not: HOLD_FILES (an empty value is unset and never disables
     the hold), else ~/odys-work/completion/LIVE-HOLD and the store's STOP: the rule of tools/odys-hold/hold-check.sh and
@@ -2304,7 +2426,7 @@ def balloon_at_launch():
 def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=None, mode=REMEDIATION_MODE_AUTO, approve_high=None,
             prom_port=PROM_PORT_BASE, tools=None, runner=_launch, now=None, clock=None, prepare=prepare_images, busy=busy_host,
             clusters=None, resume=None, post_seal_root=None, post_seal_fn=post_seal, authority_run=_authority_tool,
-            science_fn=episode_science, balloon=balloon_at_launch):
+            science_fn=episode_science, balloon=balloon_at_launch, live_loop=None):
     """`odys run S|--all` on the ODYS-owned Factory-topology cluster(s): the campaign runner. Each scenario is one episode
     through the Factory's own runner, recorded in the campaign record <store>/campaigns/<id>/CAMPAIGN.json.
 
@@ -2342,7 +2464,15 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
     Episode science (post-seal root given, not for a plan): once every scenario has been launched, after the last
     post-seal, Q1/Q2 of every episode of the campaign, VALID or INVALID (science_fn, default episode_science), into
     <post_seal_root>/<campaign id>/episode-science; its status, path and counts are recorded as episode_science and never
-    change the campaign's status (_campaign_science)."""
+    change the campaign's status (_campaign_science).
+
+    Live remediation loop (not for a plan): right before each wave, for every child of it, the cluster's lane root
+    <cluster home>/live-lane is ensured (ensure_lane_root) and ONE live loop is started (live_loop, default LiveLoops for
+    the production runner; a test runner gets the loop it is given, none by default), writing under live_out_dir
+    (<post-seal root>/<campaign id>/live). Once the children exited, however the wave ended (normally, an interruption, a
+    child that could not start, a termination or any exception), the loops are asked to stop (STOP-LOOP), waited for (up
+    to LIVE_LOOP_STOP_WAIT_S, then SIGTERM, then SIGKILL) and each episode's entry records live_loop {pid, exit,
+    stopped_by, live_loop_json_sha256}."""
     from . import factory_cli, planner, store as store_mod, world_images
     clock = clock or ((lambda: now) if now is not None else time.time)
     now = clock() if now is None else now
@@ -2407,6 +2537,10 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
             camp.update(post_seal_root=post_seal_root, post_seal_dir=post_seal_dir(post_seal_root, cid))
         camp.update(status='RUNNING', reason='', clusters=[{'name': sl['name'], 'store': sl['store'], 'prom_port': int(sl['prom_port'])}
                                                          for sl in slots], not_launched=[])
+        loops_by = live_loop if live_loop is not None else (LiveLoops() if runner is _launch else None)
+        live_out = live_out_dir(camp.get('post_seal_root'), cid, slots[0]['home'])
+        if loops_by is not None and not plan_only:
+            camp['live_dir'] = live_out
         if camp.get('post_seal_root') and not plan_only:     # earned model authority: pinned once, at the campaign's start
             camp['authority'] = campaign_authority_pin(camp['post_seal_root'], cid, camp.get('authority'), run=authority_run)
         _save_campaign(camp, cp['record'])
@@ -2457,7 +2591,17 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                     return 'REFUSED', why if len(slots) == 1 else 'cluster %s: %s' % (sl['name'], why)
             return None, ''
 
-        wave, started, resealed = [], False, False
+        wave, started, resealed, loops = [], False, False, []
+
+        def stop_loops():
+            """Stop the wave's live loops (they were asked to stop when its children exited) and record each episode's."""
+            handles = list(loops)
+            del loops[:]
+            if handles:
+                infos = loops_by.stop([h for _, h in handles])
+                for s, h in handles:
+                    e = by_scenario[s]
+                    e['live_loop'] = live_loop_record(infos.get(h['name']), h['out'], e.get('episode_id'))
         with _terminate_as_interrupt():
             try:
                 # on --resume: a valid episode whose post-seal never ran, was cut off or failed gets it now; so does one
@@ -2513,13 +2657,18 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                             (['--plan-only'] if plan_only else [])
                         _keep_earlier(e)
                         e.update(outcome='RUNNING', cluster=sl['name'], argv=argv, invocation_dir=inv, reason='', post_seal=None,
-                                 balloon=balloon())
+                                 balloon=balloon(), live_loop=None)
                         wave.append((sl, s, inv, argv, prior))
                     _save_campaign(camp, cp['record'])
                     for sl, s, inv, argv, _ in wave:
                         sl['ledger'].event('RUN_FACTORY_CHILD', scenario=s, argv=argv, plan_only=bool(plan_only), invocation_dir=inv,
                                            campaign=cid)
                     interrupted = failed = None
+                    if loops_by is not None and not plan_only:     # one live loop per child, started before it
+                        for sl, s, _, _, _ in wave:
+                            ensure_lane_root(sl['home'])
+                        for sl, s, _, _, _ in wave:
+                            loops.append((s, loops_by.start(sl, live_out, cid, mode)))
                     started = True
                     try:
                         rcs = _run_wave(runner, [(argv, sl['env'], cwd) for sl, _, _, argv, _ in wave])
@@ -2527,6 +2676,9 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                         interrupted, rcs = x, x.rcs
                     except WaveFailed as x:
                         failed, rcs = x, x.rcs
+                    finally:                                       # every child has exited, however the wave ended
+                        if loops:
+                            loops_by.signal_stop([h for _, h in loops])
                     done = []
                     for (sl, s, inv, argv, _), rc in zip(wave, rcs):
                         o = _child_outcome(s, inv, rc, not plan_only)
@@ -2546,6 +2698,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                     for sl, s, _, _, prior in wave[len(rcs):]:        # the wave stopped before these
                         unlaunch(by_scenario[s], prior, why)
                     queue[:0] = [s for _, s, _, _, _ in wave[len(rcs):]]
+                    stop_loops()
                     wave, started = [], False
                     # an episode whose cleanup is not known CLEAN ends the invocation: FAILED, recorded before any post-seal
                     unsafe = [e for e in done if e['unsafe_cleanup'] and e['outcome'] != 'INTERRUPTED']
@@ -2580,6 +2733,8 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
                         e.update(outcome='FAILED', unsafe_cleanup=True, reason='cleanup unknown: the runner failed after its launch')
                 status, reason = 'FAILED', '%s: %s' % (type(x).__name__, x)
                 left = [s for s in scenarios if by_scenario[s]['outcome'] not in FINISHED]
+            finally:                                           # no live loop outlives the wave that started it
+                stop_loops()
         for s in left:
             if by_scenario[s]['outcome'] == 'PENDING':
                 by_scenario[s]['outcome'] = 'NOT_LAUNCHED'
