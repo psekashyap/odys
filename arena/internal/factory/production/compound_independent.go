@@ -54,9 +54,10 @@ const (
 // ICSchedule is the E3 v7 schedule in seconds: NewE3's offsets and TTL
 // before the onset shift, which the harness draws in [0, ICOnsetShiftMaxS].
 // OnsetShiftS is 0 (the earliest instants are AApplyS / BApplyS); the
-// q01c read windows are DC-1's and absent here.
+// q01c read windows are DC-1's and absent here. The window is the common
+// 1320 s one (dc1.ObservationWindow); the members keep E3's own 240 s.
 func ICSchedule() CompoundSchedule {
-	return CompoundSchedule{ObservationWindowS: 720, AOffsetS: 120, BOffsetS: 240, TTLS: 240, OnsetShiftS: 0,
+	return CompoundSchedule{ObservationWindowS: int(dc1.ObservationWindow.Seconds()), AOffsetS: 120, BOffsetS: 240, TTLS: 240, OnsetShiftS: 0,
 		AApplyS: 120, BApplyS: 240, RecoveryObservationS: 60, RecoveryGraceS: 180}
 }
 
@@ -110,13 +111,14 @@ func (a PilotAuthority) validateIndependentCompound() error {
 			return bad("member %s family %s is not admitted with %s", m.Role, m.FaultFamily, m.ActuatorID)
 		}
 	}
-	// The E3 v7 timing inside the unchanged contracts: each member active
-	// exactly the contract's fault-active window, the window the contract's,
-	// and B's latest recovery observation (after the largest onset shift)
-	// inside it. The pre-injection segment is E3's own 120 s baseline
-	// (MinBaselineBeforeOnset), not the v5 overlay's 180 s.
+	// The E3 v7 timing inside the contracts: each member active exactly
+	// E3's own window (the single-fault backstop, the contract's
+	// fault-active window, is not a compound member's), the window the
+	// contract's, and B's latest recovery observation (after the largest
+	// onset shift) inside it. The pre-injection segment is E3's own 120 s
+	// baseline (MinBaselineBeforeOnset), not the v5 overlay's 180 s.
 	k, s := a.Contracts, c.Schedule
-	if s.TTLS != k.FaultActiveSeconds || s.ObservationWindowS != k.ObservationWindowSeconds || s.AApplyS < k.HarnessBaselineSeconds ||
+	if s.TTLS != ICSchedule().TTLS || s.ObservationWindowS != k.ObservationWindowSeconds || s.AApplyS < k.HarnessBaselineSeconds ||
 		s.BApplyS+ICOnsetShiftMaxS+s.TTLS+s.RecoveryObservationS > k.ObservationWindowSeconds {
 		return bad("schedule %+v does not fit the contracts (active %d, window %d, baseline %d)", s, k.FaultActiveSeconds, k.ObservationWindowSeconds, k.HarnessBaselineSeconds)
 	}

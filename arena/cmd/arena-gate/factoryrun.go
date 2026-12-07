@@ -204,6 +204,18 @@ func runFactoryEpisode(args []string, stdout, stderr io.Writer, d deps) int {
 	if bundle.WorldBundleSHA256 != expect.world {
 		return refuse(exitUsage, "the seed generates world %s, the expected world is %s", bundle.WorldBundleSHA256, expect.world)
 	}
+	if version == 0 && id == episodeharness.E2 && !optionsRequested(d.getenv) {
+		// The fixed Factory timing (INTERFACES section 6): the bare
+		// single-fault E2 runs as the FactoryFaultVersion overlay of the
+		// world's own load-profile plan -- the plan this run's world drives
+		// (episodeSpec) --, so its fault is held to the 900 s backstop in a
+		// 22 min window instead of being removed once its effect is
+		// established. With experiment options the options' timing applies
+		// (v2FrontDoor makes the same overlay first).
+		if scenario, err = factoryBackstopScenario(scenario, bundle.World); err != nil {
+			return refuse(exitUsage, "scenario %s: %v", args[0], err)
+		}
+	}
 	if problems := append(factoryFaultProblems(scenario, bundle.World), factoryRelationProblems(scenario, bundle.World)...); len(problems) > 0 {
 		return refuse(exitUsage, "%s", strings.Join(problems, "; "))
 	}
@@ -487,6 +499,20 @@ func factoryRelationProblems(sc episodeharness.Scenario, w worldgen.WorldSpec) [
 	}
 
 	return nil
+}
+
+// factoryBackstopScenario is sc (a single-fault E2) as the
+// FactoryFaultVersion overlay of world's load-profile plan.
+func factoryBackstopScenario(sc episodeharness.Scenario, world worldgen.WorldSpec) (episodeharness.Scenario, error) {
+	if world.LoadProfile == nil {
+		return sc, fmt.Errorf("the episode world has no load profile")
+	}
+	plan, err := world.LoadProfile.TrafficProfile()
+	if err != nil {
+		return sc, fmt.Errorf("episode world load profile has no traffic plan: %w", err)
+	}
+
+	return sc.WithFactoryLoadTraffic(plan)
 }
 
 // factoryTimeline is the scenario's planned in-run duration: the observation

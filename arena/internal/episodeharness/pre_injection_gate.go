@@ -80,7 +80,9 @@ func GateShape(sc Scenario) (compound bool, err error) {
 	switch {
 	case sc.Experiment != nil:
 		return false, fmt.Errorf("pre-injection gate: scenario %s v%d carries experiment options (their own screen); the gate applies to the unoptioned scenario only", sc.ID, sc.Version)
-	case sc.ID == E2 && sc.Version == Version && len(sc.Faults) == 1 && len(sc.Plan.Faults) == 1 &&
+	// factory-run's bare E2 is the FactoryFaultVersion overlay (fixed
+	// Factory timing); the reference v4 E2 stays gateable.
+	case sc.ID == E2 && (sc.Version == Version || sc.Version == FactoryFaultVersion) && len(sc.Faults) == 1 && len(sc.Plan.Faults) == 1 &&
 		sc.Faults[0].FaultID == actuator.ActuatorServiceLatency:
 		return false, nil
 	case sc.ID == E4 && sc.Version == CausalChainVersion && len(sc.Faults) == 2 && len(sc.Plan.Faults) == 2 &&

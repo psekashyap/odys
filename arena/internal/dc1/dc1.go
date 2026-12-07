@@ -44,7 +44,7 @@ const (
 	TTL        = 4 * time.Minute
 	OnsetShift = time.Minute
 	// Timing.
-	ObservationWindow   = 12 * time.Minute
+	ObservationWindow   = 22 * time.Minute
 	RecoveryObservation = time.Minute
 	RecoveryGrace       = 5 * time.Minute
 	PollInterval        = 2 * time.Second

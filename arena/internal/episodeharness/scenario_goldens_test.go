@@ -19,18 +19,18 @@ import (
 // d676d643...). E1-HEALTHY_LOW-2525 is the scenario digest the real G1
 // campaign episode recorded.
 var healthyScenarioGoldens = map[string]string{
-	"E1":                      "sha256:d3967be65e83b11f463d2c049fcf4d570f73b1185ae2931b1fc0f67399b63d83",
-	"E1-HEALTHY_LOW-2525":     "sha256:f0ae48285832c03821ad5d6c646448f6e3975d99a2b721ccd2cb744915a92c80",
-	"E1-HEALTHY_LOW-5000":     "sha256:03d610ebbca8c2cd508872f1b3dfd9b5e31d275104c198c26240dbcf02cb541f",
-	"E1-HEALTHY_LOW-12000":    "sha256:72338b7b26c501d951029671557262ee5e2c82cc053544969c3e3180e748f327",
-	"E1-HEALTHY_NORMAL-2525":  "sha256:044a817214ce2dc32bbb59039d40dc8750baa5af497d9da0885849e0c3a789fa",
-	"E1-HEALTHY_NORMAL-5000":  "sha256:3024dc2986e90dde0db0aa99387c66ebda161718960590778e251de189c0e619",
-	"E1-HEALTHY_NORMAL-12000": "sha256:328666b9d73043406f898fa67639f0df5ff91c58c6f35a6a9f6f8da8b87b643e",
-	"E1-HEALTHY_HIGH-2525":    "sha256:b1cc7a22c0d3d980173c4990c3a0bba1e4b77499ac959125bec9fd0772bb9845",
-	"E1-HEALTHY_HIGH-5000":    "sha256:cadb93654b94503f5cf9991aefb475dd9ab636f8034659f322ecf9f168b52baf",
-	"E1-HEALTHY_HIGH-12000":   "sha256:1e44ab8058c7250a66bd2377db545f5666a1a070b3570aa75564e89c8cf2d85c",
-	"E2-latency":              "sha256:7b5175f9a72af8144d8d417063cae3c22ff024fa7a7cbc2ff2d4459c068d7a6c",
-	"E2-latency-load":         "sha256:489230b66aced3f3949406601a2922c26d5b1b1e5cde3657d5948bb0ff5dd9ec",
+	"E1":                      "sha256:3ce1918618da25d85e81c5e9b38eaa9af4fc09bec686b229410639df15a2aef2",
+	"E1-HEALTHY_LOW-2525":     "sha256:17fabfa4f8a4c5bf78e5ea5eed423109eddfc6b1b04a10170d4d83e623310bda",
+	"E1-HEALTHY_LOW-5000":     "sha256:2e0646fe6d77b3163067794c48520720450c47aecf8872a6e990da0933b125f4",
+	"E1-HEALTHY_LOW-12000":    "sha256:e17a7ae4a5648f49b1056bbd7933de0def4624f776fa1124731db73eea830219",
+	"E1-HEALTHY_NORMAL-2525":  "sha256:ebe3150c55005b24d6771c655d0c3d61845173768db642acf6f1c97e02f2dbc5",
+	"E1-HEALTHY_NORMAL-5000":  "sha256:c89c35692633ed73cdf87a26f0a80da4899ce69733f2bd320393ad9fc2fcaf98",
+	"E1-HEALTHY_NORMAL-12000": "sha256:b94325884f281ab5c423418fd65b7895c69356c793d01d3a6ccb4c38944323dd",
+	"E1-HEALTHY_HIGH-2525":    "sha256:a0969b6c07b531a36d6120ddffc00e006d7ee68bda34538f61291527a9b1a99a",
+	"E1-HEALTHY_HIGH-5000":    "sha256:679cd0d3b8ed768275726d5c385cc1fec83814f0748e23531698d7a8c5dab2bf",
+	"E1-HEALTHY_HIGH-12000":   "sha256:7503abe4fcbad7f2a5916bfbddcd702928f76585d3c1ee6f0672598b093ef1c7",
+	"E2-latency":              "sha256:4aea27256aef9f6aeafdabd3e6efbae8ef4b8bdc4bb7c2c1b337951c9c70581f",
+	"E2-latency-load":         "sha256:613598348ea72929706c962920961c3dcd6c8a9962339f212bf4b6d10a1e2c1a",
 }
 
 func latencyChoice() FaultChoice {
@@ -123,7 +123,9 @@ func TestD7F4POnsetGoldensUnchanged(t *testing.T) {
 }
 
 // Scenario Version 5: the fault overlay runs exactly the plan a healthy
-// Factory-v4 episode of the same world runs, in the same 720 s window.
+// Factory-v4 episode of the same world runs, in the same 1320 s window (the
+// fixed Factory timing: onset in [180 s, 240 s], 900 s backstop, >= 180 s
+// recovery tail after it).
 func TestD7F4PFactoryFaultOverlayUsesTheHealthyTrafficMechanism(t *testing.T) {
 	plan, ok := loadPlan(t, worldgen.LoadProfileHealthyNormal, 5000)
 	if !ok {
@@ -145,24 +147,24 @@ func TestD7F4PFactoryFaultOverlayUsesTheHealthyTrafficMechanism(t *testing.T) {
 	if faulted.Plan.Traffic != healthy.Plan.Traffic {
 		t.Fatalf("mode changed the traffic plan: %+v vs %+v", faulted.Plan.Traffic, healthy.Plan.Traffic)
 	}
-	if faulted.Plan.ObservationWindow != 720*time.Second || healthy.Plan.ObservationWindow != 720*time.Second {
-		t.Fatal("observation window is not 720 s in both modes")
+	if faulted.Plan.ObservationWindow != 1320*time.Second || healthy.Plan.ObservationWindow != 1320*time.Second {
+		t.Fatal("observation window is not 1320 s in both modes")
 	}
 	if faulted.Telemetry.EdgeTolerance != healthy.Telemetry.EdgeTolerance || len(faulted.Telemetry.Required) != len(healthy.Telemetry.Required) {
 		t.Fatal("mode changed the telemetry policy")
 	}
 	f := faulted.Plan.Faults[0]
-	if f.TTL != FactoryFaultTTL || f.Offset != FactoryFaultMinPreInjection {
+	if f.TTL != 900*time.Second || f.Offset != FactoryFaultMinPreInjection {
 		t.Fatalf("fault schedule %+v", f)
 	}
 	if err := faulted.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	// Every run keeps >= 180 s before injection, a 240 s active window and a
-	// recovery observation inside the window.
+	// Every run keeps >= 180 s (and at most 240 s) before injection, the
+	// 900 s backstop and a recovery observation plus tail inside the window.
 	low, high, ok := onsetBounds(faulted)
-	if !ok || low != 0 || high != 2*time.Minute {
-		t.Fatalf("v5 onset bounds [%s, %s] %v, want [0, 2m]", low, high, ok)
+	if !ok || low != 0 || high != time.Minute {
+		t.Fatalf("v5 onset bounds [%s, %s] %v, want [0, 1m]", low, high, ok)
 	}
 	for i := 0; i < 500; i++ {
 		in := RunInput{EpisodeID: fmt.Sprintf("ep-%020d", i), EpisodeSeed: int64(i * 7919)}
@@ -170,7 +172,8 @@ func TestD7F4PFactoryFaultOverlayUsesTheHealthyTrafficMechanism(t *testing.T) {
 		if err := checkOnset(faulted, shifted); err != nil {
 			t.Fatal(err)
 		}
-		if s := shifted[0]; s.Offset < 180*time.Second || s.Offset > 300*time.Second || s.TTL != 240*time.Second {
+		if s := shifted[0]; s.Offset < 180*time.Second || s.Offset > 240*time.Second || s.TTL != 900*time.Second ||
+			faulted.Plan.ObservationWindow-(s.Offset+s.TTL) < 180*time.Second {
 			t.Fatalf("run %d schedule %+v", i, s)
 		}
 	}

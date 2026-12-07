@@ -233,13 +233,14 @@ func (a PilotAuthority) validateCompound() error {
 			return bad("compound member %d %+v is not %+v", i, c.Members[i], want[i])
 		}
 	}
-	// The DC-1 timing inside the unchanged C13 contracts: >= the
-	// pre-injection segment before A, each member active exactly the
-	// contract's fault-active window, the last recovery observation inside
-	// the observation window minus the baseline.
+	// The DC-1 timing inside the C13 contracts: >= the pre-injection
+	// segment before A, each member active exactly DC-1's own window (the
+	// single-fault backstop, the contract's fault-active window, is not a
+	// compound member's), the last recovery observation inside the
+	// observation window minus the baseline.
 	k := a.Contracts
 	s := c.Schedule
-	if s.AApplyS < k.PreInjectionSegmentSeconds || s.TTLS != k.FaultActiveSeconds || s.ObservationWindowS != k.ObservationWindowSeconds ||
+	if s.AApplyS < k.PreInjectionSegmentSeconds || s.TTLS != int(dc1.TTL.Seconds()) || s.ObservationWindowS != k.ObservationWindowSeconds ||
 		s.BApplyS+s.TTLS+s.RecoveryObservationS > k.ObservationWindowSeconds-k.HarnessBaselineSeconds {
 		return bad("schedule %+v does not fit the contracts (pre-injection %d, active %d, window %d, baseline %d)", s,
 			k.PreInjectionSegmentSeconds, k.FaultActiveSeconds, k.ObservationWindowSeconds, k.HarnessBaselineSeconds)
