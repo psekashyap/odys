@@ -20,11 +20,14 @@
 #   apps/odys-models/runtime-requirements.txt (Python 3.12.3, linux-x86_64; about 655 MB, of which nvidia-nccl-cu13 is
 #   about 205 MB; no GPU is used). If that install fails, the job fails: the model contract tests must run in CI.
 # * Actions are pinned by commit SHA, and the checkout leaves no credentials behind. The `go` command of the runner
-#   image runs with GOTOOLCHAIN=go1.24.7 (the documented Go 1.24 line), so every Go step uses that toolchain whatever
-#   version the image ships: the image's Go 1.26 vet refuses a format in the frozen arena module that Go 1.24 accepts.
-#   One step, before the check, fetches that toolchain and the modules of both Go modules with the network on, and
-#   checks the version; the check itself runs with the Go proxy off and uses the same cached toolchain. This pin is for
-#   CI only: `odys setup` builds with the local Go toolchain.
+#   image runs with GOTOOLCHAIN set to the go_toolchain of tools/check/manifest.json (go1.24.0: the one pin of the Go
+#   test toolchain, which `odys check` itself sets for every Go test and `odys setup` fetches), so every Go step uses
+#   that toolchain whatever version the image ships: the image's Go 1.26 vet refuses a format in the frozen arena module
+#   that Go 1.24 accepts, and under go1.22 the arena's stepped test clock never advances. The first step after the
+#   checkout reads the pin; one step, before the check, fetches that toolchain and the modules of both Go modules with
+#   the network on, and checks the version; the check itself runs with the Go proxy off and uses the same cached
+#   toolchain. This pin is for tests only: the production build (`odys setup --build`, the Dockerfiles) builds with
+#   GOTOOLCHAIN=local.
 # * First run on GitHub: 2026-12-03, on a pull request to release/v0.1-rc1, with the runner's own Go; the export-profile
 #   job failed there for the reasons the Go pin and a test correction address. The time on a hosted runner is not yet
 #   measured for a complete run; the arena module's tests alone took about 26 minutes on an 8 vCPU development VM.
@@ -53,7 +56,6 @@ jobs:
     timeout-minutes: 120
     env:
       ODYS_PYTHON: python
-      GOTOOLCHAIN: go1.24.7     # every Go step of this job, the offline check included (see the header)
       # Items that may be NOT RUN without failing the job (only with the absent-runtime reason). None.
       ALLOWED_NOT_RUN: ""
     steps:
@@ -61,6 +63,14 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+
+      # every later Go step of this job, the offline check included, runs under this toolchain (see the header)
+      - name: Go test toolchain (go_toolchain of tools/check/manifest.json)
+        run: |
+          set -euo pipefail
+          tc=$(python3 -I -c "import json; print(json.load(open('tools/check/manifest.json'))['go_toolchain'])")
+          case "$tc" in go1.24.[0-9]*) ;; *) echo "::error::go_toolchain $tc is not a Go 1.24 release"; exit 1;; esac
+          echo "GOTOOLCHAIN=$tc" >> "$GITHUB_ENV"
 
       - name: Python 3.12.3
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
