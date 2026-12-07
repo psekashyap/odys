@@ -126,7 +126,7 @@
   "dedup_window_s": 1800,
   "executor_timeout_s": 60,
   "max_actions_per_episode": 1,
-  "min_effect_observed_s": 30,
+  "min_effect_observed_s": 90,
   "token_bucket": {
    "capacity": 6,
    "refill_interval_s": 600,

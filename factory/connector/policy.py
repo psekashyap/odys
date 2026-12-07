@@ -63,7 +63,7 @@ class PolicyRefused(RuntimeError):
 # committed policy): (lo, hi) per limit. The bound on the side that loosens a limit is the safety value itself, so an edit can
 # only tighten: lower a cap, budget, TTL, timeout or blast radius, raise a cooldown, window, refill interval or wait.
 WEEK = 7 * 86400
-GLOBAL_LIMITS = {'max_actions_per_episode': (1, 1), 'min_effect_observed_s': (30, 3600), 'decision_ttl_s': (1, 600),
+GLOBAL_LIMITS = {'max_actions_per_episode': (1, 1), 'min_effect_observed_s': (90, 3600), 'decision_ttl_s': (1, 600),
                  'clock_skew_s': (0, 60), 'executor_timeout_s': (1, 60), 'cooldown_s': (120, WEEK), 'dedup_window_s': (1800, WEEK),
                  'token_bucket': {'capacity': (1, 6), 'refill_tokens': (1, 1), 'refill_interval_s': (600, 86400)},
                  'blast_radius': {'window_s': (3600, WEEK), 'max_services': (1, 3), 'max_pods': (1, 6)}}
