@@ -28,7 +28,10 @@ What it does:
      past its own expires_at or its evidence age is refused by governance, and the next live view's decision (the same
      incident, so the same decision hash) is governed instead. In mode observe (ODYS_REMEDIATION_MODE=observe) the same
      loop runs and nothing is executed; HIGH requests are still recorded. One action per episode: after an execution the
-     loop governs nothing more of the episode (the Engine's cap stands behind it);
+     loop governs nothing more of the episode (the Engine's cap stands behind it). A connector BLOCKED answer (a rollout
+     in progress, capacity, STOP, a writer lock) does not end the pursuit: governance releases the verdict (RELEASED) and
+     the loop keeps governing the incident's decisions, so the action is submitted again once the block may have cleared
+     (governance's RESUBMISSION bounds it: attempts, spacing, the first request's TTL; an approval stays the same one);
   4. writes, under <O>/<episode-id>/, NNNN/{models,brain,OBSERVATION.json} (odys.live-observation.v1, as the observer
      writes it, with the loop's fields added inside brain and governance), LIVE-OBSERVER.jsonl and, once at the end
      (0444), LIVE-LOOP.json (odys.live-loop.v1: the episode's decisions, executions, approvals and the governance ledger
@@ -335,6 +338,12 @@ class Loop:
             self.answer(hh, 'APPROVED', self.answered_at(hh))
         elif ar.get('status') == 'DENIED' and hh in self.approvals and self.approvals[hh]['answer'] is None:
             self.answer(hh, 'DENIED', self.answered_at(hh))
+        if c is not None and c.get('released'):
+            # the connector BLOCKED it and governance released the verdict (RELEASED): the action is still pursued, and the
+            # next decision of the incident is governed and submitted again once the block may have cleared
+            self.closed.pop(hh, None)
+            self.say('connector BLOCKED %s (%s): released, attempt %d of %d' % (
+                (hh or '')[:16], ','.join(c.get('reasons') or []), c['released']['attempt'], c['released']['max_attempts']))
         if executed:
             self.executed = dec.get('decision_id')
             self.executions.append(self.execution(dec, v, c))
@@ -367,8 +376,9 @@ class Loop:
         self.say('approval %s %s at %s%s' % (h[:16], answer, at, ' (%s)' % why if why else ''))
 
     def execution(self, dec, v, c):
-        """The executions[] entry of an executed verdict, from the intervention audit the executor wrote."""
-        did = self.gv.request_decision_id(dec)
+        """The executions[] entry of an executed verdict, from the intervention audit the executor wrote (under the connector
+        decision_id the verdict's request carried: attempt n of a released action is '<id>:a<n>')."""
+        did = (v.get('connector_request') or {}).get('decision_id') or self.gv.request_decision_id(dec)
         d = os.path.join(self.audit_dir, re.sub(r'[^A-Za-z0-9._-]', '_', did))
         pre, outcome = os.path.join(d, self.ex.PRE_INTERVENTION), os.path.join(d, self.ex.INTERVENTION_OUTCOME)
         rec = {}
