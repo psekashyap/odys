@@ -341,12 +341,17 @@ def _prepare_selected(lab, sel, block, env, work, attempt, bad_image, authority=
     ep = fresh_episode_id(lab['store'], sel['campaign_id'], sel['key'], attempt)
     spec, targets = common.read_json(inputs['spec']), inputs['targets']
     allow = planner.bad_deploy_allow(sel, bad_image)
+    # the live remediation loop of a local cluster: its lane root (arena-gate refuses a missing one) and the executor's
+    # intervention audit, sealed into the experiment env (INTERFACES §5; ARENA_BRAIN_LIVE_DIR, ODYS_INTERVENTION_AUDIT_DIR)
+    live = local_env.live_lane_inputs(lab['local_home']) if lab.get('local_home') else {}
+    if live:
+        os.makedirs(live['brain_live_dir'], mode=0o700, exist_ok=True)
     _, plan = fe.prepare(lab['store'], env, spec, lab['release'], pol, targets, ep, sel['seed'], sel['world_bundle_sha256'],
                          prom_url(lab), os.path.join(lab['store'], 'runs', ep), _kubectl(lab),
                          inputs['min_running_containers'], scenario=inputs['scenario'], prometheus_portforward=fe._portforward(prom_url(lab)),
                          bad_deploy_allow=allow, experiment_options=inputs.get('experiment_options'),
                          experiment_options_sha256=inputs.get('experiment_options_sha256'),
-                         extra_stop_paths=[local_env.home_paths(lab['local_home'])['stop']], **cm.gate_kwargs(inputs))
+                         extra_stop_paths=[local_env.home_paths(lab['local_home'])['stop']], **live, **cm.gate_kwargs(inputs))
     if plan.get('status') != 'PREPARED':
         raise FactoryRefused('plan refused: %s' % plan.get('reasons'))
     pp = os.path.join(plan['run_dir'], 'PLAN.json')
