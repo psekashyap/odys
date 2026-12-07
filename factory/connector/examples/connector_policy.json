@@ -34,7 +34,7 @@
     "refill_interval_s": 1800,
     "refill_tokens": 1
    },
-   "ttl_s": 600
+   "ttl_s": 300
   },
   "restart": {
    "blast_radius": {
@@ -70,7 +70,7 @@
     "refill_interval_s": 1800,
     "refill_tokens": 1
    },
-   "ttl_s": 900
+   "ttl_s": 300
   },
   "scale": {
    "blast_radius": {
@@ -111,7 +111,7 @@
     "refill_interval_s": 1800,
     "refill_tokens": 1
    },
-   "ttl_s": 600
+   "ttl_s": 300
   }
  },
  "global": {
@@ -140,5 +140,5 @@
  ],
  "mode": "auto",
  "schema": "odys.remediation-policy.v1",
- "sha256": "48645546c48cd340ea14bf423b5bb305a7c41ccd69a9cb254dd7ef7b635bb9bb"
+ "sha256": "84499f234f30a94b5fdade9ecafa856754609370fadce9cc50fe9c6e555dd8f7"
 }

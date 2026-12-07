@@ -34,6 +34,10 @@ DEFAULT_PATH = os.path.join(REPO, 'factory', 'policy', 'remediation-policy.json'
 POLICY_ENV = 'ODYS_REMEDIATION_POLICY'
 TIERS = ('LOW', 'HIGH')
 APPROVAL_FLOOR = ('rollback', 'terminate_db_connections', 'load_shed')   # destructive: never automatic without an approval
+# The one HIGH approval (request) TTL of every HIGH action (owner decision, round 2): the fixed episode timing gives an approval
+# 300 s (fault backstop 600 s = detection 120 + approval 300 + evaluation 180; arena episodeharness.FactoryFaultTTL). It is
+# the safety value of ttl_s for every HIGH action: a policy may shorten it, never lengthen it.
+HIGH_APPROVAL_TTL_S = 300
 APPROVE_HIGH = ('manual', 'auto')
 EVIDENCE = ('effect_observed', 'namespace_owned', 'no_rollout_in_progress', 'capacity_headroom')
 # The evidence each action needs at the least (the committed policy): the fault's effect observed, the world namespace owned, no
@@ -74,9 +78,9 @@ def _action_limits(ttl, cooldown, capacity, interval, pods, **bounds):
 ACTION_LIMITS = {
     'restart': _action_limits(300, 600, 2, 900, 3),
     'scale': _action_limits(300, 600, 2, 900, 2, min_replicas=(1, 1000), max_replicas=(1, 5), max_step=(1, 2)),
-    'rollback': _action_limits(900, 1800, 1, 1800, 3),
-    'terminate_db_connections': _action_limits(600, 1800, 1, 1800, 1),
-    'load_shed': _action_limits(600, 1800, 1, 1800, 0, max_level_pct=(1, 50), max_duration_s=(1, 600)),
+    'rollback': _action_limits(HIGH_APPROVAL_TTL_S, 1800, 1, 1800, 3),
+    'terminate_db_connections': _action_limits(HIGH_APPROVAL_TTL_S, 1800, 1, 1800, 1),
+    'load_shed': _action_limits(HIGH_APPROVAL_TTL_S, 1800, 1, 1800, 0, max_level_pct=(1, 50), max_duration_s=(1, 600)),
     'escalate': _action_limits(300, 0, 10, 60, 0),
 }
 TIGHTEN_ONLY = 'the policy may tighten a safety limit, never loosen it'

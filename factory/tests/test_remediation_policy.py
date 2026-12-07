@@ -34,6 +34,18 @@ class PolicyFile(unittest.TestCase):
             for k in ('ttl_s', 'cooldown_s', 'token_bucket', 'blast_radius', 'required_evidence'):
                 self.assertIn(k, a)
 
+    def test_every_high_action_has_the_one_300_s_approval_ttl(self):
+        # owner decision round 2 item 1: the HIGH approval (request) TTL is 300 s everywhere, rollback included; it is the
+        # safety value (ceiling) of the loader too, so no edit can raise it past the fixed episode timing
+        doc = pol.load(pol.DEFAULT_PATH)
+        self.assertEqual(pol.HIGH_APPROVAL_TTL_S, 300)
+        for a in pol.APPROVAL_FLOOR:
+            self.assertEqual(doc['actions'][a]['ttl_s'], 300, a)
+            self.assertEqual(pol.ACTION_LIMITS[a]['ttl_s'], (1, 300), a)
+            d = copy.deepcopy(doc)
+            d['actions'][a]['ttl_s'] = 301
+            self.assertTrue([x for x in pol.validate(d) if 'ttl_s' in x and 'never loosen' in x], a)
+
     def test_a_destructive_action_cannot_be_made_low(self):
         doc = pol.load(pol.DEFAULT_PATH)
         for a in pol.APPROVAL_FLOOR:
