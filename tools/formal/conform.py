@@ -47,7 +47,7 @@ NAME = 'CONFORMANCE.json'
 LEDGER = 'GOVERNANCE-LEDGER.jsonl'
 AUDIT = 'AUDIT.jsonl'
 LEDGER_KINDS = {'VERDICT', 'REPLAY', 'CONNECTOR', 'CONNECTOR_SUBMITTING', 'CONNECTOR_REFUSED', 'CONNECTOR_INDETERMINATE',
-                'OUTCOME'}
+                'OUTCOME', 'RELEASED'}
 AUDIT_KINDS = {'REQUEST', 'CHECKS', 'DECISION', 'DEDUPE', 'RESPONSE', 'EXECUTION_STARTED', 'EXECUTION', 'OUTCOME',
                'CLEANUP_SCHEDULED', 'CLEANUP_DONE', 'CLEANUP_FAILED', 'CLEANUP_BLOCKED'}
 NON_LIVE_MODES = ('OBSERVE', 'SHADOW')
@@ -220,8 +220,10 @@ class Replay:
 
     # ------------------------------------------------------------ governance ledger (GovernAllow)
     def governance(self, entries):
-        buckets, last_target, last_global, used = {}, {}, None, set()
+        buckets, acts, used = {}, [], set()   # acts: the standing ALLOWED cluster actions {seq, ns, target, t} (spec `acts`)
         owners = {}                # ledger ref (seq, sha256) of a verdict -> its episode
+        answers = {}               # ledger ref of a verdict -> the kinds of its later CONNECTOR* entries, its last answer
+        allowed = {}               # ledger ref of a standing ALLOWED verdict with an action -> it
         for e in entries:
             kind = e['kind']
             if kind == 'VERDICT':
@@ -231,11 +233,20 @@ class Replay:
                 ref = e.get('verdict_ref') or {}
                 owner = owners.get((ref.get('seq'), ref.get('sha256')))
             self.step(owner)
+            if kind.startswith('CONNECTOR'):
+                ref = e.get('verdict_ref') or {}
+                a = answers.setdefault((ref.get('seq'), ref.get('sha256')), {'kinds': [], 'answer': None})
+                a['kinds'].append(kind)
+                if kind == 'CONNECTOR':
+                    a['answer'] = e.get('connector') or {}
             if kind == 'CONNECTOR':
                 c = e.get('connector') or {}
                 if c.get('mode') in NON_LIVE_MODES and (c.get('executed') or c.get('executor_factory_calls')):
                     self.flag('EngineStart', 'NoExecutionOutsideLiveMode', 'a %s submission executed (governance.py:1297)'
                               % c.get('mode'))
+                continue
+            if kind == 'RELEASED':             # Release (OdysSafety.tla): EngineRefuse / EngineStart's refusal, released
+                self.release(e, answers, allowed, acts, buckets, used)
                 continue
             if kind != 'VERDICT':
                 continue
@@ -269,21 +280,57 @@ class Replay:
                           % (v.get('decision_id'), e['buckets_after'], after))
             if k != 'escalate':                    # GovRulesPass cooldown, cooldown-global; CooldownRespected
                 cd = pa.get('cooldown_s', g['cooldown_s'])
-                if target in last_target and now - last_target[target] < cd:
-                    self.flag('GovernAllow', 'CooldownRespected', '%s on %s %.0f s after the last action on it (cooldown %d s)'
-                              % (k, target, now - last_target[target], cd))
-                if last_global is not None and now - last_global < g['cooldown_s']:
+                ns = (((v.get('connector_request') or {}).get('target')) or {}).get('namespace')
+                same = [a for a in acts if a['target'] == target and a['ns'] is not None and a['ns'] == ns]
+                if same and now - same[-1]['t'] < cd:     # the key: world namespace and target (governance COOLDOWN)
+                    self.flag('GovernAllow', 'CooldownRespected', '%s on %s in %s %.0f s after the last action on it '
+                              '(cooldown %d s)' % (k, target, ns, now - same[-1]['t'], cd))
+                if acts and now - acts[-1]['t'] < g['cooldown_s']:
                     self.flag('GovernAllow', 'CooldownRespected', '%s %.0f s after the last action (global cooldown %d s)'
-                              % (k, now - last_global, g['cooldown_s']))
-                last_target[target], last_global = now, now
+                              % (k, now - acts[-1]['t'], g['cooldown_s']))
+                acts.append({'seq': e.get('seq'), 'ns': ns if isinstance(ns, str) else None, 'target': target, 't': now})
             if self.tier(k) == 'HIGH':             # governance-approval; NoHigh..., NoExpired..., NoApprovalReuse
                 self.approval_problems(v.get('approval_sha256'), v.get('decision_hash'), now, used, 'GovernAllow')
                 if v.get('approval_sha256'):
                     used.add(v['approval_sha256'])
             buckets.update(after)
+            allowed[(e.get('seq'), e.get('sha256'))] = {'verdict': v, 'buckets': sorted(after)}
             cid = (v.get('connector_request') or {}).get('decision_id')
             if cid:
                 self.allowed_by_connector_id[cid] = v
+
+    def release(self, e, answers, allowed, acts, buckets, used):
+        """A RELEASED entry (governance.py Governor._release; OdysSafety.tla Release): the verdict it names was ALLOWED, is
+        still standing, and its connector answer was BLOCKED before any execution (no EXECUTION_STARTED, no receipt, nothing
+        indeterminate); then its cluster action stops standing, its tokens come back (refilled, plus one, at most the
+        capacity: the recorded buckets_after must be the replayed ones) and its approval is unused again."""
+        ref = e.get('verdict_ref') or {}
+        key = (ref.get('seq'), ref.get('sha256'))
+        held, ans = allowed.pop(key, None), answers.get(key) or {'kinds': [], 'answer': None}
+        c = ans['answer'] or {}
+        audit = c.get('connector_audit') or {}
+        if held is None:
+            self.flag('Release', 'NoDuplicateExecutionAfterCrash', 'ledger seq %s releases verdict seq %s, which is no standing '
+                      'ALLOWED action' % (e.get('seq'), ref.get('seq')))
+            return
+        if ans['answer'] is None or 'CONNECTOR_INDETERMINATE' in ans['kinds'] or c.get('status') != 'BLOCKED' \
+                or c.get('executed') or c.get('executed_now') or c.get('execution_receipt') or 'execution_started' in audit:
+            self.flag('Release', 'NoDuplicateExecutionAfterCrash', 'verdict seq %s is released after a %s answer (executed %s): '
+                      'only a BLOCKED answer before any execution is' % (ref.get('seq'), c.get('status') or 'missing',
+                                                                         c.get('executed')))
+        acts[:] = [a for a in acts if a['seq'] != ref.get('seq')]
+        k, g = (held['verdict'].get('action') or {}).get('kind'), (self.doc or {}).get('global') or {}
+        after = {}
+        for name in held['buckets']:
+            bc = g.get('token_bucket') if name == 'global' else (pol.action(self.doc, k) or {}).get('token_bucket')
+            if bc and name in buckets:
+                tokens, last = _refill(buckets[name], bc, e['ts'])
+                after[name] = {'tokens': min(bc['capacity'], tokens + 1), 'last_ts': last}
+        if e.get('buckets_after') != after:
+            self.flag('Release', 'BudgetNeverNegative', 'the recorded buckets after the release of verdict seq %s (%s) are '
+                      'not the replayed %s' % (ref.get('seq'), e.get('buckets_after'), after))
+        buckets.update(after)
+        used.discard(held['verdict'].get('approval_sha256'))
 
     # ------------------------------------------------------------ connector Engine journal (EngineStart, ExecFinish)
     def engine(self, entries, interventions):

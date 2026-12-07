@@ -325,6 +325,61 @@ class Governance(unittest.TestCase):
         self.assertEqual(rec['violations'][0]['action'], 'EngineStart')
 
 
+    def test_a_same_named_target_in_another_world_is_not_inside_its_cooldown(self):
+        # the cooldown key is (world namespace, target): the same target string in another episode's world, past the global
+        # cooldown and inside the per-target one, conforms; the same world does not
+        self.govern(tg.mk())
+
+        def world(ns, did, kind='restart'):
+            def change(v):
+                req = dict(v['connector_request'], target=dict(v['connector_request']['target'], namespace=ns))
+                return dict(v, decision_id=did, connector_request=req, action=dict(v['action'], kind=kind))
+            return change
+        self.forge_verdict(world('arena-other-world', 'dec-0005'), dt=200)
+        self.assertEqual((self.check()['result'], self.check()['violations']), ('PASS', []))
+        self.forge_verdict(world('arena-example-episode', 'dec-0006', kind='scale'), dt=400)   # its own bucket: only the cooldown
+        self.assertEqual(rules(self.check()), ['CooldownRespected'])
+
+
+class Released(tg.LiveBase):
+    """A live verdict the connector BLOCKED and governance released (RELEASED), then the same action executed as attempt 2:
+    the replay gives its tokens and approval back and drops its cooldown, as the spec's Release does."""
+
+    def check(self, g):
+        return conform.check('shop', governance=[g.state_dir], connectors=[os.path.join(self.op, 'state')],
+                             approvals=[self.approvals_root], policy_path=self.policy_path)
+
+    def test_a_released_block_and_the_later_execution_conform(self):
+        self.cluster.workloads[tg.NS + '/deployment/checkout']['rollout_in_progress'] = True
+        g = self.live_gov()
+        d, t = tg.live_pair(kind='rollback', key=True)
+        v = g.govern(d, trace=t, live_dir=tg.obs(d))['verdict']
+        appr.Approvals(self.approvals_root).approve(v['decision_hash'], self.clock())
+        self.assertEqual(g.govern(d, trace=t, live_dir=tg.obs(d))['connector']['status'], 'BLOCKED')
+        self.cluster.workloads[tg.NS + '/deployment/checkout']['rollout_in_progress'] = False
+        self.clock.t += gv.RESUBMIT_AFTER_S
+        d2, t2 = tg.live_pair(kind='rollback', did='dec-live-0002', key=True)
+        self.assertTrue(g.govern(d2, trace=t2, live_dir=tg.obs(d2))['connector']['executed'])
+        g.close()
+        self.govs.remove(g)
+        rec = self.check(g)
+        self.assertEqual((rec['result'], rec['violations']), ('PASS', []), rec)
+        self.assertIn('RELEASED', [e['kind'] for e in self.ledger(g)])
+
+    def test_a_release_of_an_executed_action_is_flagged(self):
+        g = self.live_gov()
+        d, t = tg.live_pair()
+        v = g.govern(d, trace=t, live_dir=tg.obs(d))['verdict']
+        g.close()
+        self.govs.remove(g)
+        eng.AuditLog(os.path.join(g.state_dir, gv.LEDGER)).append(
+            'RELEASED', self.clock() + 1, decision_id=v['decision_id'], verdict_ref=v['ledger'], decision_hash=v['decision_hash'],
+            attempt=1, reasons=['NO_ROLLOUT_IN_PROGRESS'], buckets_after={}, approval_sha256=None,
+            resubmit_until=gv.schemas.iso(int(self.clock()) + 300))
+        rec = self.check(g)
+        self.assertEqual((rec['result'], rules(rec)), ('VIOLATION', ['BudgetNeverNegative', 'NoDuplicateExecutionAfterCrash']))
+
+
 class SharedGovernance(Governance):
     """A governance ledger shared by two episodes (the top-level run/_governance of a campaign's post-seal run): each
     episode's record holds only its own steps; the shared state (buckets, cooldowns, used approvals) is replayed in full."""
