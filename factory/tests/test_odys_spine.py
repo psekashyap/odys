@@ -212,8 +212,9 @@ class ClusterSlots(Tmp):
         bm.build(build, gomod=gomod, run=fake_go()[0], image_build=fake_image_build, log=lambda m: None)
         ups, loads = [], []
 
-        def fake_up(home, name, limits, ttl_h, observability, sh=None, now=None, lab_cls=None, topology=None, runtime_image_digest=None):
-            ups.append((home, name, topology, runtime_image_digest, limits))
+        def fake_up(home, name, limits, ttl_h, observability, sh=None, now=None, lab_cls=None, topology=None, runtime_image_digest=None,
+                    mode=None):
+            ups.append((home, name, topology, runtime_image_digest, limits, mode))
             return {'status': 'UP', 'cluster': name}
 
         def fake_preload(cluster, refs, sh=None, log=None):
@@ -227,6 +228,7 @@ class ClusterSlots(Tmp):
         self.assertEqual([(u[0], u[1], u[2], u[3]) for u in ups], [(base, 'odys-local', le.TOPOLOGY_FACTORY, DIGEST),
                                                                    (os.path.join(base, 'clusters', 'odys-local-2'), 'odys-local-2', le.TOPOLOGY_FACTORY, DIGEST)])
         self.assertEqual(ups[0][4], le.EXECUTION_LIMITS, 'the execution caps')
+        self.assertEqual([u[5] for u in ups], ['auto', 'auto'], 'the session mode, auto by default')
         self.assertEqual(loads, [('odys-local', sorted(images.values())), ('odys-local-2', sorted(images.values()))])
         self.assertEqual(len(le.registered_slots(base)), 2)
 
@@ -237,7 +239,8 @@ class ClusterSlots(Tmp):
         bm.build(build, gomod=gomod, run=fake_go()[0], image_build=fake_image_build, log=lambda m: None)
         ups = []
 
-        def fake_up(home, name, limits, ttl_h, observability, sh=None, now=None, lab_cls=None, topology=None, runtime_image_digest=None):
+        def fake_up(home, name, limits, ttl_h, observability, sh=None, now=None, lab_cls=None, topology=None, runtime_image_digest=None,
+                    mode=None):
             ups.append(name)
             return {'status': 'UP', 'cluster': name}
         return base, build, ups, fake_up
