@@ -73,13 +73,13 @@ func def025Path(world worldgen.WorldSpec, decision qualificationTrafficDecision,
 			float64(defaultTrafficQualificationSampleCount-1)*defaultTrafficQualificationPollInterval.Seconds()
 		out["kafka"] = map[string]any{
 			"brokers": len(brokers), "planned_cli_executions": cmds, "planned_fixed_s": fixed,
-			"progress_window_max_s":            kafkaTrafficProgressWindow.Seconds(),
-			"planned_worst_case_s":             fixed + kafkaTrafficProgressWindow.Seconds(),
-			"budget_s":                         kafkaTrafficQualificationBudget.Seconds(),
-			"slowest_queue_records_per_s":      slowest,
+			"progress_window_max_s":             kafkaTrafficProgressWindow.Seconds(),
+			"planned_worst_case_s":              fixed + kafkaTrafficProgressWindow.Seconds(),
+			"budget_s":                          kafkaTrafficQualificationBudget.Seconds(),
+			"slowest_queue_records_per_s":       slowest,
 			"slowest_queue_mean_first_record_s": 1 / slowest,
-			"slowest_queue_p99_first_record_s": -math.Log(0.01) / slowest,
-			"needed_records_in_window":         kafkaProgressModelMargin * kafkaMinExpectedProgressRecords,
+			"slowest_queue_p99_first_record_s":  -math.Log(0.01) / slowest,
+			"needed_records_in_window":          kafkaProgressModelMargin * kafkaMinExpectedProgressRecords,
 		}
 		if err := checkKafkaTrafficQualificationFeasible(exps, defaultTrafficQualificationSampleCount,
 			defaultTrafficQualificationPollInterval); err != nil {
@@ -127,7 +127,7 @@ func TestDEF025KafkaDeployFeasibility(t *testing.T) {
 		gateDecision, gerr := deriveQualificationTrafficDecision(w)
 		epDecision, eerr := deriveQualificationTrafficDecision(episodeTrafficWorld(w, def025EpisodePlanRPS))
 		rec := map[string]any{"bundle": b.WorldBundleSHA256, "async_provider": provider, "queues": len(w.Queues),
-			"episode_async_topology": topo,
+			"episode_async_topology":     topo,
 			"gate_a_load_profile_deploy": def025Path(w, gateDecision, gerr),
 			"episode_steady_plan_deploy": def025Path(w, epDecision, eerr)}
 		if terr != nil {
@@ -136,7 +136,7 @@ func TestDEF025KafkaDeployFeasibility(t *testing.T) {
 		out[spec] = rec
 		if pinned {
 			g, e := rec["gate_a_load_profile_deploy"].(map[string]any), rec["episode_steady_plan_deploy"].(map[string]any)
-			if b.WorldBundleSHA256 != "84d39bd7883c0466dc0860765acd5169001768a8db9e4ea10fb6e9d7fc37b1d5" || provider != "kafka" ||
+			if b.WorldBundleSHA256 != "af663ff7fe82fdcb8a7797ee870e83f281bbde73ff51d11e9a277c9bf09bae0e" || provider != "kafka" ||
 				g["kafka_qualification_feasible"] != true || e["kafka_qualification_feasible"] != true {
 				t.Fatalf("pinned Kafka world %s: bundle %s provider %q gate %v episode %v", spec, b.WorldBundleSHA256, provider,
 					g["kafka_qualification_feasible"], e["kafka_qualification_feasible"])
@@ -146,7 +146,7 @@ func TestDEF025KafkaDeployFeasibility(t *testing.T) {
 	if *def025LWOut != "" {
 		data, err := json.MarshalIndent(map[string]any{"schema": "day8-eng.def025.kafka-deploy-feasibility.v1",
 			"classification": "DIAGNOSTIC/UNQUALIFIED", "generator_sha": *def025LWGen,
-			"source": "arena/internal/liveworld/kafka_feasibility_test.go",
+			"source":           "arena/internal/liveworld/kafka_feasibility_test.go",
 			"episode_plan_rps": def025EpisodePlanRPS, "worlds": out}, "", " ")
 		if err != nil {
 			t.Fatal(err)

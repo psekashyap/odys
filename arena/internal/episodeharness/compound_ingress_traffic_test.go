@@ -2,6 +2,7 @@ package episodeharness
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -64,7 +65,7 @@ func TestE3ICDefaultIsTheTenRPSTier(t *testing.T) {
 	if s.Version != Version || s.Plan.Traffic != Traffic || Traffic.BaseRPS != 10 || s.Timing != DefaultTiming {
 		t.Fatalf("default E3: version %d traffic %+v timing %+v", s.Version, s.Plan.Traffic, s.Timing)
 	}
-	if !strings.HasPrefix(s.Plan.ID, "scenario-E3-v4-") {
+	if !strings.HasPrefix(s.Plan.ID, fmt.Sprintf("scenario-E3-v%d-", Version)) {
 		t.Fatalf("plan id %s", s.Plan.ID)
 	}
 }

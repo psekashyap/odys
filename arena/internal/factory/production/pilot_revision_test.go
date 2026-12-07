@@ -14,14 +14,19 @@ import (
 // B-AUTH-1 / authority revision 3. The revision-2 golden values below were
 // computed from the unmodified code at c2e02ec (before revision 3 existed)
 // with the test runtime and the fake judge; revision 2 must keep selecting
-// exactly them.
+// exactly them. Re-pinned 2026-12-07 (the fixed Factory timing contract:
+// 1020 s window, 600 s backstop, healthy scenario v12): the authority,
+// schedule and slot-plan hashes move with it; the seed stream, the selected
+// seeds and the draw key do not. The episode id is the one this candidate
+// key derives (the recorded ep-5e00019a5e5e5e5e5e5e carries the public
+// scrub's 5e..5e pattern and is not what the key derives).
 const (
-	rev2GoldenAuthoritySHA = "64f2bb52b0dfb92e24ad442d152aa87fec7551886daa4cbd3b28db610c102582"
-	rev2GoldenScheduleSHA  = "fb9a7d9e6dd9e824615392be0cb1d56f9af17e41e01e4e822b517766255b1563"
+	rev2GoldenAuthoritySHA = "30598d1cc77ca0cff6ff91f85baeea2dc4ff555dab6ee2ef172ea299d55a9c7e"
+	rev2GoldenScheduleSHA  = "96cc14aadb5dbee3c03fb1b22aa7f4619137633d30af5e077aa2cbcaceb21706"
 	rev2GoldenSeeds128     = "251db1392fed22558371bf06805e64d70c365b2a8e1892b21203d4736c73aa49"
-	rev2GoldenHealthyPlan  = "ddae2d09e207d100dde6a6aad38913dfb8ed50943cf0c94329d092dcc73fc6f8"
-	rev2GoldenFaultPlan    = "cd0018fea3b1d4c7b5edf19c3dda86b2db43ff5104c9dbe57f61e10393161ec8"
-	rev2GoldenEpisodeID    = "ep-5e00019a5e5e5e5e5e5e"
+	rev2GoldenHealthyPlan  = "7dff3d5287351ca6ae13e4eaa7755a8f98661e857e9bc11b660b10c3440b085d"
+	rev2GoldenFaultPlan    = "f515de02693d20826b648eb7e55d88171770016d3c28bff254eaa9e94f57a70b"
+	rev2GoldenEpisodeID    = "ep-f2d466c17069ceca9ef7"
 	rev2GoldenDrawKey      = "b8c0b9162e086d0813a6e3d7d90c9b5346a53d7a5423f7a32af462ce41cc3468"
 )
 

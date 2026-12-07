@@ -36,12 +36,12 @@ type def032World struct {
 }
 
 var def032Worlds = []def032World{
-	{"small_sparse", 91000001, "2006c08bc9f1207e2f2f8a2eb970ebc0b5805c0fa30762bbc530612f49f3df1c", 1075, 168285},
-	{"small_dense", 482302501, "a4936f930baff719a5f5349b37347f7a58e73eb42eedb5ed3f9f1b41d5a3fec1", 2208, 763706},
-	{"medium_mixed", 1025543874, "78e9232ae864dc3f2f900b649ddffce93ba955c565c31521d3e29feaaa1d6ea4", 0, 0},
-	{"small_dense", 670547661, "edba04f36d65ebabae1a6d47ae538127cacdafd642ead62f8caa1341085552e5", 0, 0},
-	{"small_dense", 91000035, "b8772b4bef55e8cce50d3b48f6aa3cda1a10c2cf46e8779fedc175f019fdac5b", 1845, 527417},
-	{"medium_mixed", 91000033, "6bb7c74b3eec599e1ffecd9d4073d0b79576b4d306a0178249dc28465011f0e4", 1385, 511611},
+	{"small_sparse", 91000001, "464a0cf7e6e73d270e382ecf239f776102be5fc375b6f1e501ad8af546f050f5", 1075, 219280},
+	{"small_dense", 482302501, "ec49f4f1f3714dbf0a1d54770eabe7086b10c18ec108fd70a2ec286c1bab5e94", 2208, 995132},
+	{"medium_mixed", 1025543874, "aa18d329ef43127ffc62631574ceb7ce61f0d2092b3d3d21bf888f63bbaff650", 0, 0},
+	{"small_dense", 670547661, "51d8750a6140d0d60be9d39c9781a888f8ca8ed3439e69397ee70287663bef36", 0, 0},
+	{"small_dense", 91000035, "753a102cb18290d06abd67d653e57a68778573fbc070b2917ee36a44c2085025", 1845, 687240},
+	{"medium_mixed", 91000033, "b2f892fe87295acf81b881a0f497faccd538ffb801864962bba42ab9946d3a12", 1385, 666644},
 }
 
 func def032Sum(m map[string]float64) float64 {
@@ -170,7 +170,7 @@ func def032Model(seed int64, regime string) (map[string]any, error) {
 	return map[string]any{"bundle": b.WorldBundleSHA256, "services": len(w.Services), "async_provider": asyncProviderOf(w),
 		"safe_peak_milli_rps": capy.SafePeakMilliRPS, "cold_spans_per_entry_request": tc.Rate.SpansPerRequest,
 		"expected_spans_per_entry_request": tc.Rate.ExpectedSpansPerRequest,
-		"trace_spans_per_s": tc.Rate.SpansPerSecond, "trace_required_spans": tc.Evidence.RequiredSpans(),
+		"trace_spans_per_s":                tc.Rate.SpansPerSecond, "trace_required_spans": tc.Evidence.RequiredSpans(),
 		"trace_max_spans": tc.Retention.MaxSpans, "expected_http_per_entry_request": def032Sum(exp.HTTPMultiplicity)}, nil
 }
 

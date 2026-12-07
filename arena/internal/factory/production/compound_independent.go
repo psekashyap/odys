@@ -55,7 +55,7 @@ const (
 // before the onset shift, which the harness draws in [0, ICOnsetShiftMaxS].
 // OnsetShiftS is 0 (the earliest instants are AApplyS / BApplyS); the
 // q01c read windows are DC-1's and absent here. The window is the common
-// 1320 s one (dc1.ObservationWindow); the members keep E3's own 240 s.
+// 1020 s one (dc1.ObservationWindow); the members keep E3's own 240 s.
 func ICSchedule() CompoundSchedule {
 	return CompoundSchedule{ObservationWindowS: int(dc1.ObservationWindow.Seconds()), AOffsetS: 120, BOffsetS: 240, TTLS: 240, OnsetShiftS: 0,
 		AApplyS: 120, BApplyS: 240, RecoveryObservationS: 60, RecoveryGraceS: 180}

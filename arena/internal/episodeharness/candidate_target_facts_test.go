@@ -21,8 +21,8 @@ func TestDEF032CandidateFacts(t *testing.T) {
 		regime, bundle string
 		seed           int64
 	}{
-		{"small_dense", "b8772b4bef55e8cce50d3b48f6aa3cda1a10c2cf46e8779fedc175f019fdac5b", 91000035},
-		{"medium_mixed", "6bb7c74b3eec599e1ffecd9d4073d0b79576b4d306a0178249dc28465011f0e4", 91000033},
+		{"small_dense", "753a102cb18290d06abd67d653e57a68778573fbc070b2917ee36a44c2085025", 91000035},
+		{"medium_mixed", "b2f892fe87295acf81b881a0f497faccd538ffb801864962bba42ab9946d3a12", 91000033},
 	} {
 		got, b := def027FactsToolBytes(t, c.regime, c.seed)
 		if b.WorldBundleSHA256 != c.bundle {

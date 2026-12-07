@@ -18,11 +18,11 @@ var def028Worlds = []struct {
 	bundle string
 	stages []def028Stage
 }{
-	{"small_sparse", 91000001, "2006c08bc9f1207e2f2f8a2eb970ebc0b5805c0fa30762bbc530612f49f3df1c", []def028Stage{
+	{"small_sparse", 91000001, "464a0cf7e6e73d270e382ecf239f776102be5fc375b6f1e501ad8af546f050f5", []def028Stage{
 		{"G1", "svc-001", "", 1500}, {"G2", "svc-017", "d0", 300}, {"G6", "svc-020", "", 300}, {"G7", "svc-006", "pg", 0}}},
-	{"small_dense", 482302501, "a4936f930baff719a5f5349b37347f7a58e73eb42eedb5ed3f9f1b41d5a3fec1", []def028Stage{
+	{"small_dense", 482302501, "ec49f4f1f3714dbf0a1d54770eabe7086b10c18ec108fd70a2ec286c1bab5e94", []def028Stage{
 		{"BSD-G1", "svc-018", "", 300}, {"BSD-G2", "svc-007", "d0", 300}}},
-	{"medium_mixed", 1025543874, "78e9232ae864dc3f2f900b649ddffce93ba955c565c31521d3e29feaaa1d6ea4", []def028Stage{
+	{"medium_mixed", 1025543874, "aa18d329ef43127ffc62631574ceb7ce61f0d2092b3d3d21bf888f63bbaff650", []def028Stage{
 		{"BMM-G1", "svc-041", "", 300}, {"BMM-G2", "svc-041", "d0", 300}}},
 }
 

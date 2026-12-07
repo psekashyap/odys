@@ -34,8 +34,12 @@ func TestPreInjectionGateManifestRoundTrip(t *testing.T) {
 		factoryManifest("E4", CausalChainScenarioVersion, &PreInjectionGate{Schema: PreInjectionGateSchema, SHA256: gateSHA, RetryBound: 3,
 			Record: gateRecord(ScreenVerdictRefused, 301.40625, 3)}),
 		factoryManifest("E2", 4, &PreInjectionGate{Schema: PreInjectionGateSchema, SHA256: gateSHA}),
+		// The fixed Factory timing: factory-run's bare E2 runs as the v5
+		// backstop overlay, and the reference E2 is v12.
+		factoryManifest("E2", 5, &PreInjectionGate{Schema: PreInjectionGateSchema, SHA256: gateSHA, Record: gateRecord(ScreenVerdictAdmitted, 80.375, 0)}),
+		factoryManifest("E2", 12, &PreInjectionGate{Schema: PreInjectionGateSchema, SHA256: gateSHA, Record: gateRecord(ScreenVerdictAdmitted, 80.375, 0)}),
 	} {
-		m.EpisodeID = []string{"ep-gate-a", "ep-gate-b", "ep-gate-c"}[i]
+		m.EpisodeID = []string{"ep-gate-a", "ep-gate-b", "ep-gate-c", "ep-gate-d", "ep-gate-e"}[i]
 		p, err := Write(dir, m)
 		if err != nil {
 			t.Fatalf("%d: %v", i, err)

@@ -103,8 +103,8 @@ func TestFactoryRunVersionedScenariosAreAdmittedAndBounded(t *testing.T) {
 		timeline time.Duration
 		v4       time.Duration
 	}{
-		{episodeharness.E3, episodeharness.IndependentF01MemberVersion, 22*time.Minute + 3*time.Minute + time.Minute, 26 * time.Minute},
-		{episodeharness.E4, episodeharness.CausalChainVersion, 22*time.Minute + 5*time.Minute + time.Minute, 26 * time.Minute},
+		{episodeharness.E3, episodeharness.IndependentF01MemberVersion, 17*time.Minute + 3*time.Minute + time.Minute, 21 * time.Minute},
+		{episodeharness.E4, episodeharness.CausalChainVersion, 17*time.Minute + 5*time.Minute + time.Minute, 21 * time.Minute},
 	} {
 		v4, err := buildScenario(tc.id, faults, cfg)
 		if err != nil {
@@ -178,8 +178,8 @@ func TestFactoryRunVersionedTokensRespectTheDeclaredMaxRun(t *testing.T) {
 		tok, effectService string
 		bound              time.Duration
 	}{
-		{"E3/v10", "svc-002", 26*time.Minute + cleanupTimeout},
-		{"E4/v11", "svc-001", 28*time.Minute + cleanupTimeout},
+		{"E3/v10", "svc-002", 21*time.Minute + cleanupTimeout},
+		{"E4/v11", "svc-001", 23*time.Minute + cleanupTimeout},
 	} {
 		t.Run(tc.tok, func(t *testing.T) {
 			cfg := versionedWorldConfig(tc.effectService)

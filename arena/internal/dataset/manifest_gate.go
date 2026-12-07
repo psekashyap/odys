@@ -30,11 +30,14 @@ const (
 // internal_http_rps_max).
 const GateInternalCeilingRPS = 300.0
 
-// Gate shapes: the bare E2 (version 4) and the E4 causal chain (version 11).
-const (
-	gateE2Version = 4
-	gateE4Version = CausalChainScenarioVersion
-)
+// Gate shapes: the bare E2 and the E4 causal chain (version 11). The bare
+// E2 is the harness's reference E2 (episodeharness.Version: 4 before the
+// fixed Factory timing, 12 since) or factory-run's FactoryFaultVersion (5)
+// backstop overlay of it, which the bare E2 runs as since the fixed Factory
+// timing.
+const gateE4Version = CausalChainScenarioVersion
+
+var gateE2Versions = map[int]bool{4: true, 5: true, 12: true}
 
 var gateSHA256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
@@ -75,8 +78,8 @@ func (m Manifest) validatePreInjectionGate() error {
 	}
 	compound := m.ScenarioShape == "E4" && m.ScenarioVersion == gateE4Version
 	switch {
-	case !(m.ScenarioShape == "E2" && m.ScenarioVersion == gateE2Version) && !compound:
-		return fmt.Errorf("pre_injection_gate on %s v%d: only E2 v%d and E4 v%d run behind the gate", m.ScenarioShape, m.ScenarioVersion, gateE2Version, gateE4Version)
+	case !(m.ScenarioShape == "E2" && gateE2Versions[m.ScenarioVersion]) && !compound:
+		return fmt.Errorf("pre_injection_gate on %s v%d: only E2 v4, v5 or v12 and E4 v%d run behind the gate", m.ScenarioShape, m.ScenarioVersion, gateE4Version)
 	case g.Schema != PreInjectionGateSchema:
 		return fmt.Errorf("pre_injection_gate schema %q", g.Schema)
 	case !gateSHA256Pattern.MatchString(g.SHA256):

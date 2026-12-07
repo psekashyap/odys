@@ -49,7 +49,7 @@ const (
 	// and shifted within, except a FactoryFaultVersion backstop schedule and
 	// the recovery-beyond-window edge, which are declared against the whole
 	// ObservationWindow. It is the 12 min observation window those schedules
-	// were declared for: the 22 min capture window only adds healthy
+	// were declared for: the 17 min capture window only adds healthy
 	// observation after it, so no other schedule or onset range moves (DC-1
 	// keeps its exactly-60 s shift, dc1.OnsetShift).
 	ScheduleHorizon = 12 * time.Minute
@@ -101,7 +101,7 @@ func onsetBounds(sc Scenario) (low, high time.Duration, ok bool) {
 	high = scheduleHorizon(sc) - MinRecoveryTailAfterFaults - sc.Timing.RecoveryObservation - latestEnd
 	if sc.Version == FactoryFaultVersion {
 		// The onset is drawn in [180 s, 240 s] whatever room the window
-		// leaves (with the 900 s backstop the two bounds coincide).
+		// leaves (with the 600 s backstop the two bounds coincide).
 		high = min(high, FactoryFaultMaxPreInjection-earliest)
 	}
 
@@ -207,7 +207,7 @@ func checkOnset(sc Scenario, faults []episode.FaultSchedule) error {
 			)
 		}
 		if sc.Version == FactoryFaultVersion {
-			// The fixed Factory timing: onset in [180 s, 240 s], the 900 s
+			// The fixed Factory timing: onset in [180 s, 240 s], the 600 s
 			// backstop, then its recovery observation and the recovery tail
 			// inside the window.
 			if f.Offset > FactoryFaultMaxPreInjection || f.TTL != FactoryFaultTTL ||

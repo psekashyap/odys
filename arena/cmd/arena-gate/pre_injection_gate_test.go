@@ -123,7 +123,7 @@ func TestF02ScreenGateKeepsOrdinaryE2(t *testing.T) {
 	dp, _ := plain.Digest()
 	dg, _ := gated.Digest()
 	if gated.Version != episodeharness.Version || gated.Experiment != nil || dp != dg || gated.Plan.ID != plain.Plan.ID ||
-		!strings.HasPrefix(gated.Plan.ID, "scenario-E2-v4-") || !reflect.DeepEqual(gated.Plan, plain.Plan) ||
+		!strings.HasPrefix(gated.Plan.ID, fmt.Sprintf("scenario-E2-v%d-", episodeharness.Version)) || !reflect.DeepEqual(gated.Plan, plain.Plan) ||
 		gated.Timing != plain.Timing || gated.Plan.Traffic != plain.Plan.Traffic {
 		t.Fatalf("gated E2 v%d %s %s, plain %s %s", gated.Version, gated.Plan.ID, dg, plain.Plan.ID, dp)
 	}

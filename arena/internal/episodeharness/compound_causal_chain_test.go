@@ -24,11 +24,12 @@ import (
 
 // v4 E4 plan IDs and digests, computed from the unmodified release source
 // (factory-v2-deployment-autonomy a68233d, arena/internal == c4328fd) before
-// this change. They must never move.
+// this change. They move only with episodeharness.Version: re-pinned for
+// v12, the fixed Factory timing's 17 min window.
 var e4V4Pins = []struct{ cause, effect, planID, digest string }{
-	{f3, f1, "scenario-E4-v4-b270ecc84009bd11", "sha256:b270ecc84009bd1145ac229a23e79d9b60fbeddfc1d3f4f70a4eb56d5515f4c4"},
-	{f2, f1, "scenario-E4-v4-04069fd29bce347b", "sha256:04069fd29bce347b151f8fd996baf5f3d0b22a987acf2539eb7459d86271be93"},
-	{f4, f2, "scenario-E4-v4-72f7097aac3c8211", "sha256:72f7097aac3c8211659dc31cdb20094b54a0ab5615c420f9f517868a763dfb04"},
+	{f3, f1, "scenario-E4-v12-4616668ae95073b6", "sha256:4616668ae95073b6e3faeb4d0a11ae11421eb2cbd772167a6a395183ee8ed90a"},
+	{f2, f1, "scenario-E4-v12-cebbce899f8473d8", "sha256:cebbce899f8473d8203a6e088fc634e5eb131cfa713dbb7d023d6f27e23d3270"},
+	{f4, f2, "scenario-E4-v12-bfdbcf83c56eef05", "sha256:bfdbcf83c56eef057eb8d529aa41584ddb0bf99658b73ecb71df20b697d84602"},
 }
 
 func e4v11(t *testing.T, cause, effect string) episodeharness.Scenario {
@@ -80,7 +81,7 @@ func TestE4V11RetiresVersion9(t *testing.T) {
 	if err := sc.Validate(); err == nil || !strings.Contains(err.Error(), "version 9") {
 		t.Fatalf("a version-9 scenario validated: %v", err)
 	}
-	for _, v := range []int{9, 12, 0, -1} {
+	for _, v := range []int{9, 4, 13, 0, -1} {
 		bad := e4(t, f3, f1)
 		bad.Version = v
 		if err := bad.Validate(); err == nil {
