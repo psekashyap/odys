@@ -50,6 +50,9 @@ max_evidence_age_s}):
                       context, it names the STOP latch (factory_store), the target is a world namespace (arena-*), and the
                       evidence is the Arena live lane's own sealed BrainView, the sealed LIVE trace and the decision, each within
                       max_evidence_age_s, with the target workload observed in it. Then effective_mode is AUTO_RECOVER.
+  EFFECT_OBSERVED     with a connector binding, a cluster action (not escalate) is refused until the incident's opened_at is
+                      global.min_effect_observed_s old: the Engine would BLOCK it and answer the incident's idempotency key
+                      from that stored answer for good; refused here, nothing is consumed and a later decision is governed.
   submit              a live verdict is accepted only exactly as recorded in the ledger, the authority is re-verified and it goes
                       ONCE to the connector Engine (governed=True), whose flock excludes any other writer. The Engine re-runs
                       the policy (one action per episode, effect observed, namespace ownership, params, blast radius, rollout,
@@ -803,6 +806,23 @@ class Governor:
                 if rule('LIVE_AUTHORITY', not lp, 'live execution is not authorized: %s' % '; '.join(lp), problems=lp,
                         connector_config_sha256=auth['connector_config_sha256']):
                     eff, live = LIVE_MODE, auth
+        if self.connector is not None:
+            # the connector Engine weighs nothing else of a cluster action until its effect was observed for
+            # min_effect_observed_s, and answers every later request with the same idempotency key (the incident's action)
+            # from its stored answer: an early submission would block that action for the whole incident. Held here instead:
+            # refused, nothing consumed, nothing submitted; a later decision of the incident is governed afresh.
+            if kind == 'escalate':
+                na('EFFECT_OBSERVED', 'escalate is a notification: the connector does not weigh the effect for it')
+            else:
+                opened, need = (decision.get('incident') or {}).get('opened_at'), g['min_effect_observed_s']
+                try:
+                    age = round(now - ts(opened), 3)
+                except (TypeError, ValueError, AttributeError):
+                    age = None
+                rule('EFFECT_OBSERVED', age is not None and age >= need,
+                     'the incident effect was observed %s s ago (opened_at %s), less than min_effect_observed_s %d: the '
+                     'connector would block it and keep that answer for the incident\'s action; a later decision is '
+                     'governed again' % (age, opened, need), opened_at=opened, age_s=age, min_effect_observed_s=need)
         rule('ACTION_ALLOWED', pa is not None, 'the remediation policy does not allow %s (allowed: %s)'
              % (kind, ', '.join(sorted(doc['actions']))), kind=kind)
         req = brain_request(decision, act, eff or 'OBSERVE', now, self.cfg, doc, live_authority=live)
