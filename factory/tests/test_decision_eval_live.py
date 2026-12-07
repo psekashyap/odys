@@ -137,9 +137,10 @@ class LiveLoop(tg.LiveBase):
                'intervention_audit_dir': os.path.join(self.op, 'state', 'interventions'),
                'approvals_root': self.approvals_root, 'incident_id': 'inc-live-1',
                'decisions': [{'seq': seq, 'decision_id': d['decision_id'], 'decision_sha256': d['seal']['content_sha256'],
-                              'decision_hash': decided[d['decision_id']].get('decision_hash'),
-                              'view_sha256': d['inputs']['brainview_sha256'], 'verdict': decided[d['decision_id']]['result'],
-                              'tier': 'HIGH' if dx._high(decided[d['decision_id']]) else 'LOW',
+                              'decision_hash': decided.get(d['decision_id'], {}).get('decision_hash'),
+                              'view_sha256': d['inputs']['brainview_sha256'],
+                              'verdict': decided[d['decision_id']]['result'] if d['decision_id'] in decided else 'NOT_GOVERNED',
+                              'tier': 'HIGH' if dx._high(decided.get(d['decision_id'])) else 'LOW',
                               'executed': d['decision_id'] in exec_ids} for seq, d in self.live_decs],
                'executions': execs, 'approvals': list(approvals)}
         if edit:
@@ -242,6 +243,23 @@ class LiveEvaluation(LiveLoop):
         self.evaluate(truth=live_truth(removed=ACTION_END + 20))
         ev = self.live_eval()
         self.assertEqual((ev['verdict'], ev['reasons']), ('NOT_CREDITED', ['EXCLUDED_EXPERIMENT_CLEANUP']))
+
+    def test_a_decision_the_loop_did_not_govern_has_no_verdict_and_needs_none(self):
+        self.decide(*tg.live_pair())
+        later, _ = tg.live_pair(did='dec-live-0002')          # one action per episode: the loop governs nothing more
+        self.live_decs.append((2, later))
+        self.loop_record()
+        self.evaluate()
+        ev = self.live_eval()
+        self.assertEqual((ev['verdict'], ev['problems']), ('CREDITED', []))
+        self.assertEqual([(d['record_verdict'], d['verdicts']) for d in ev['decisions']], [('ALLOWED', 1), ('NOT_GOVERNED', 0)])
+
+    def test_a_record_that_says_not_governed_of_a_governed_decision_is_named(self):
+        self.decide(*tg.live_pair(kind='rollback'), approve='DENIED')
+        self.loop_record(edit=lambda r: r['decisions'][0].update(verdict='NOT_GOVERNED'))
+        self.evaluate()
+        ev = self.live_eval()
+        self.assertTrue(any('says live decision dec-live-0001 was not governed' in p for p in ev['problems']), ev['problems'])
 
     def test_a_high_action_approved_then_executed(self):
         out = self.decide(*tg.live_pair(kind='rollback'), approve='APPROVED')
