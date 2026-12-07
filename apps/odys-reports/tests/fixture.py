@@ -52,6 +52,33 @@ def build(out, verdicts=True, evaluator=True):
     return out
 
 
+LIVE_PATHS = '/home/someone/.local/odys/clusters/c1'     # absolute journal paths a live record names: never reported
+
+
+def live(out, episode=EP, **over):
+    """<out>/live/<ep>/LIVE-LOOP.json as the live loop writes it (odys.live-loop.v1): one LOW restart executed, one HIGH
+    rollback denied."""
+    rec = {'schema': 'odys.live-loop.v1', 'episode_id': episode, 'namespace': 'arena-' + episode, 'mode': 'auto',
+           'campaign_id': 'campaign-x', 'started_at': '2026-11-14T10:09:00Z', 'ended_at': '2026-11-14T10:32:00Z',
+           'ended_reason': 'LANE_ENDED', 'governance_state': LIVE_PATHS + '/connector/governance',
+           'ledger': {'from_seq': 41, 'to_seq': 57, 'head_sha256_before': '1' * 64, 'head_sha256_after': '2' * 64},
+           'connector_state': LIVE_PATHS + '/connector/state', 'intervention_audit_dir': LIVE_PATHS + '/connector/interventions',
+           'approvals_root': LIVE_PATHS + '/connector/approvals', 'incident_id': 'inc-live-1',
+           'decisions': [{'seq': 3, 'decision_id': 'dec-l3', 'decision_sha256': '3' * 64, 'decision_hash': '4' * 64,
+                          'view_sha256': '5' * 64, 'verdict': 'ALLOWED', 'tier': 'LOW', 'executed': True},
+                         {'seq': 5, 'decision_id': 'dec-l5', 'decision_sha256': '6' * 64, 'decision_hash': '7' * 64,
+                          'view_sha256': '8' * 64, 'verdict': 'PENDING_APPROVAL', 'tier': 'HIGH', 'executed': False}],
+           'executions': [{'decision_id': 'dec-l3', 'action': 'restart',
+                           'target': {'namespace': 'arena-' + episode, 'workload': {'kind': 'deployment', 'name': 'checkout'}},
+                           'pre_intervention_sha256': '9' * 64, 'outcome': 'SUCCEEDED',
+                           'started_at': '2026-11-14T10:12:00Z', 'finished_at': '2026-11-14T10:12:04Z'}],
+           'approvals': [{'decision_hash': '7' * 64, 'requested_at': '2026-11-14T10:14:00Z', 'answer': 'DENIED',
+                          'answered_at': '2026-11-14T10:15:30Z'}]}
+    rec.update(over)
+    _dump(os.path.join(out, 'live', episode, 'LIVE-LOOP.json'), rec)
+    return rec
+
+
 def grounded(b):
     """A narrative of one report input that passes the strict grounding check: every sentence restates the decision
     record (evidence decision:record) in its own words and cites it."""

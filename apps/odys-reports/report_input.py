@@ -8,6 +8,9 @@ Exactly these files of a post-seal output directory are read, per episode <ep> a
                                                                            policy verdict the Brain recorded (policy)
   run/<ep>/governance-seq/dNNN/VERDICT.json     odys.governance.verdict.v1 written by governance.govern_sequences, stamped
   run/<ep>/governance-seq/dNNN/CONNECTOR.json   the connector's answer to that verdict (governance), when there is one
+  live/<ep>/LIVE-LOOP.json                      odys.live-loop.v1          written by the live loop of `odys run` during the
+                                                                           episode: what ODYS decided, executed and was
+                                                                           answered live (load_live; one per episode)
 
 None of them is evaluator output: the evaluator (factory/decision_eval.py) writes run/<ep>/SCORECARD.json,
 run/CAMPAIGN-SCORECARD.json and run/evaluator/; the pipeline writes run/<ep>/APPENDED.json (which names the scorecard);
@@ -49,8 +52,10 @@ from factory.connector.approvals import decision_hash as connector_decision_hash
 
 SCHEMA = 'odys.incident-report.input.v1'
 EP = r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}'
-BRAIN_SAFE = re.compile(r'^run/%s/(brain/sequence\.json|brain/d[0-9]{3}/decision\.json|governance-seq/d[0-9]{3}/(VERDICT|CONNECTOR)\.json)$'
-                        % EP)
+BRAIN_SAFE = re.compile(r'^(run/%s/(brain/sequence\.json|brain/d[0-9]{3}/decision\.json|governance-seq/d[0-9]{3}/(VERDICT|CONNECTOR)\.json)'
+                        r'|live/%s/LIVE-LOOP\.json)$' % (EP, EP))
+LIVE_SCHEMA = 'odys.live-loop.v1'
+LIVE_ID = 'live:loop'                    # the citable pseudo-evidence id of what the live loop did during the episode
 VERDICT_SCHEMA = 'odys.governance.verdict.v1'
 VERDICT_UNSTAMPED = ('content_sha256', 'ledger', 'idempotent_replay')   # added after common.stamp
 MAX_BYTES = 32 << 20
@@ -177,9 +182,58 @@ def _connector_problems(c, v):
     return None
 
 
+def _target_text(t):
+    if not isinstance(t, dict):
+        return None
+    w = t.get('workload') if isinstance(t.get('workload'), dict) else None
+    if w:
+        return '%s/%s' % (w.get('kind') or 'deployment', w.get('name'))
+    return 'dependency/%s' % t['dependency'] if t.get('dependency') else None
+
+
+def load_live(root, ep):
+    """(projection, input entry, note) of the live loop's record of one episode (live/<ep>/LIVE-LOOP.json, odys.live-loop.v1:
+    written by the live loop during the episode, never by the evaluator): what ODYS itself decided, executed and was
+    answered live. The projection holds no path, hash or host: the mode, how the loop ended, the counts of its decisions,
+    and per execution and approval its action, target, outcome or answer and their times. (None, None, None) when the
+    episode has no live record; (None, entry, why) when the record is not this episode's."""
+    rel = 'live/%s/LIVE-LOOP.json' % ep
+    if not os.path.lexists(os.path.join(root, 'live')):     # no live loop ran: nothing is opened
+        return None, None, None
+    rec, sha = read_brain_safe(root, rel)
+    if rec is None:
+        return None, None, None
+    entry = {'file': rel, 'schema': rec.get('schema') if isinstance(rec, dict) else None, 'sha256': sha}
+    if not isinstance(rec, dict) or rec.get('schema') != LIVE_SCHEMA or rec.get('episode_id') != ep:
+        return None, entry, 'the live record is not the %s record of this episode: not used' % LIVE_SCHEMA
+    decs = [d for d in rec.get('decisions') or [] if isinstance(d, dict)]
+    live = {'mode': rec.get('mode'), 'ended_reason': rec.get('ended_reason'), 'started_at': rec.get('started_at'),
+            'ended_at': rec.get('ended_at'), 'decisions': len(decs), 'decisions_executed': sum(1 for d in decs if d.get('executed')),
+            'high_decisions': sum(1 for d in decs if d.get('tier') == 'HIGH'),
+            'executions': [{'action': x.get('action'), 'target': _target_text(x.get('target')), 'outcome': x.get('outcome'),
+                            'started_at': x.get('started_at'), 'finished_at': x.get('finished_at')}
+                           for x in rec.get('executions') or [] if isinstance(x, dict)],
+            'approvals': [{'answer': a.get('answer'), 'requested_at': a.get('requested_at'), 'answered_at': a.get('answered_at')}
+                          for a in rec.get('approvals') or [] if isinstance(a, dict)]}
+    return live, entry, None
+
+
 def load_episode(root, ep):
-    """[{index, decision, sequence, verdict, connector, inputs, problems, notes}] of one episode, in sequence order.
-    problems: why the decision is not reported; notes: what is missing but does not stop the report."""
+    """[{index, decision, sequence, verdict, connector, inputs, problems, notes, live}] of one episode, in sequence order.
+    problems: why the decision is not reported; notes: what is missing but does not stop the report; live: the projection
+    of the live loop's record of the episode (load_live), the same for every decision, or None."""
+    items = _load_episode(root, ep)
+    live, entry, note = load_live(root, ep)
+    for it in items:
+        it['live'] = live
+        if entry is not None:
+            it['inputs'].append(entry)
+        if note:
+            it['notes'].append(note)
+    return items
+
+
+def _load_episode(root, ep):
     base = 'run/%s/' % ep
     seq, seq_sha = read_brain_safe(root, base + 'brain/sequence.json')
     if not isinstance(seq, dict):
@@ -293,6 +347,13 @@ def build_bundle(item):
                      'summary': 'connector %s, sequence final reason %s, as ODYS observed after this decision' % (
                          (recovery['connector'] or {}).get('status') or
                          ('record could not be tied to this request' if untied else 'not submitted'), seq.get('final_reason'))})
+    live = item.get('live')
+    if live:
+        evidence.append({'id': LIVE_ID, 'kind': 'LIVE_LOOP',
+                         'summary': 'during the episode the live loop (mode %s) governed %d decisions and executed %d actions; '
+                                    '%d approval requests were answered %s; it ended with %s' % (
+                                        live['mode'], live['decisions'], len(live['executions']), len(live['approvals']),
+                                        ', '.join(str(a['answer']) for a in live['approvals']) or 'none', live['ended_reason'])})
     inc = d.get('incident') or {}
     bundle = {
         'schema': SCHEMA,
@@ -324,6 +385,8 @@ def build_bundle(item):
         'governance': gov,
         'recovery': recovery,
     }
+    if live:
+        bundle['live'] = live
     return rounded(bundle)
 
 

@@ -358,6 +358,35 @@ class EvaluatorWiring(unittest.TestCase):
         self.assertEqual(calls[0][-3:], ['--governance-ledger', '/x/_governance/EP/GOVERNANCE-LEDGER.jsonl', '--request-blind'])
         self.assertEqual((ev, camp), ({'evaluated': 0, 'failed': [EP]}, None), 'no scorecard written: failed; no campaign card')
 
+    def test_the_live_record_goes_to_the_evaluator_only_as_a_separate_input(self):
+        p = Pack(os.path.join(self.d, 'lv'), five={})
+        os.makedirs(os.path.join(p.root, 'evaluator'))
+        with open(os.path.join(p.root, 'evaluator', 'SCENARIOS.json'), 'w') as f:
+            f.write('{}')
+        out = os.path.join(self.d, 'run-lv')
+        os.makedirs(os.path.join(out, EP))
+        calls, real = [], pipeline.heavy
+        pipeline.heavy = lambda args, log: calls.append(args) or (0, 0.0)
+        try:
+            rows = [{'episode_id': EP, 'contract_problems': [], 'n_decisions': 1}]
+            pipeline.seq_evaluate(p.root, out, rows, 'NON_BLIND', live_root='/ps/c/live')
+            pipeline.seq_evaluate(p.root, out, rows, 'NON_BLIND')
+        finally:
+            pipeline.heavy = real
+        self.assertEqual(calls[0][-2:], ['--live-record', os.path.join('/ps/c/live', EP, 'LIVE-LOOP.json')])
+        self.assertNotIn('--live-record', calls[1] + calls[2] + calls[3], 'no live root: no live input; never to the campaign card')
+
+    def test_run_seq_hands_the_live_root_to_the_evaluator_stage_only(self):
+        p = Pack(os.path.join(self.d, 'lr'), five={})
+        seen = {}
+        with mock.patch.object(pipeline, 'seq_brain_side', lambda *a, **k: seen.setdefault('brain', (a, k)) and []), \
+                mock.patch.object(pipeline, 'seq_govern', lambda *a, **k: seen.setdefault('govern', (a, k)) and ({}, 0)), \
+                mock.patch.object(pipeline, 'git_sha', lambda: 'a' * 40), \
+                mock.patch.object(pipeline, 'seq_evaluate', lambda *a, **k: seen.setdefault('evaluate', (a, k)) and ({}, None)):
+            pipeline.main(['run-seq', '--evidence', p.root, '--out', os.path.join(self.d, 'o-lr'), '--live-root', '/ps/c/live'])
+        self.assertEqual(seen['evaluate'][1].get('live_root'), '/ps/c/live')
+        self.assertNotIn('/ps/c/live', json.dumps(seen['brain'], default=str) + json.dumps(seen['govern'], default=str))
+
     def test_no_evaluator_truth_evaluates_nothing(self):
         calls, p, out, ev = self.run_eval(scenarios=False)
         self.assertEqual((calls, ev), ([], ({}, None)))

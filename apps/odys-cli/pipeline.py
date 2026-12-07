@@ -16,8 +16,11 @@ Stages 1-3 read only <evidence>/brain/. Only stage 4 reads <evidence>/evaluator/
 Kubernetes.
 
     python3 -I -B apps/odys-cli/pipeline.py run-seq --evidence <pack> --out <run> [--only EP ...] [--blinding NON_BLIND|BLIND_CANDIDATE]
-        [--append] [--approve-high auto] [--mode auto|observe]
-`odys run` calls it with --only <episode> --append --mode <the campaign's mode> after each sealed episode of a campaign (local_env.post_seal).
+        [--append] [--approve-high auto] [--mode auto|observe] [--live-root <post-seal dir>/live]
+`odys run` calls it with --only <episode> --append --mode <the campaign's mode> --live-root <post-seal dir>/live after each
+sealed episode of a campaign (local_env.post_seal). The live loop's record of the episode (<live root>/<ep>/LIVE-LOOP.json:
+the decisions it governed and the actions it executed during the episode) is a SEPARATE input of stage 4 only: the evaluator
+scores it apart from the sequence (eval-seq/LIVE-EVALUATION.json); stages 1-3 never read it.
 
 View selection. Per episode, the Brain plane uses the pack's authenticated 5 s view when its BRAIN-INDEX entry carries
 brainview_5s with status EXPORTED, record_status ARCHIVED, leakage_precheck PASS, cadence 5s / profile BRAIN_5S and file
@@ -249,11 +252,16 @@ def seq_govern(out, rows, state='_governance', approve_high=None, mode=None, cam
 EVALUATOR = 'factory/decision_eval.py'
 
 
-def seq_evaluate(evidence, out, rows, blinding='NON_BLIND', ledger=None):
+LIVE_RECORD = 'LIVE-LOOP.json'      # <live root>/<ep>/LIVE-LOOP.json: the live loop's record of the episode (odys.live-loop.v1)
+
+
+def seq_evaluate(evidence, out, rows, blinding='NON_BLIND', ledger=None, live_root=None):
     """Stage 4 (evaluator plane): one scorecard per governed episode, then the campaign scorecard over the run. A
     BLIND_CANDIDATE request is passed to the evaluator (--request-blind), which grants it only under its own rule (requested,
     prospective, LIVE, no timing side channel, every decision sealed before truth was read). ledger: the governance ledger
-    of this run's episodes when it is not <run>/_governance (an --append run).
+    of this run's episodes when it is not <run>/_governance (an --append run). live_root: where the live loop wrote its
+    per-episode records (<post-seal dir>/live): each episode's <live_root>/<ep>/LIVE-LOOP.json is handed to the evaluator as
+    a separate input (--live-record; one that does not exist is recorded NO_LIVE_RECORD there), never to stages 1-3.
     Returns ({'evaluated': n[, 'failed': [episodes without a scorecard]][, 'campaign_failed': rc]}, campaign scorecard path or
     None when its recompute failed)."""
     scen = os.path.join(evidence, 'evaluator', 'SCENARIOS.json')
@@ -268,6 +276,7 @@ def seq_evaluate(evidence, out, rows, blinding='NON_BLIND', ledger=None):
             continue
         rc, t = heavy([PY, '-I', '-B', EVALUATOR, 'episode', os.path.join(out, ep), '--evidence', evidence]
                       + (['--governance-ledger', ledger] if ledger else [])
+                      + (['--live-record', os.path.join(live_root, ep, LIVE_RECORD)] if live_root else [])
                       + (['--request-blind'] if blinding == 'BLIND_CANDIDATE' else []), os.path.join(out, ep, 'eval.log'))
         card = os.path.join(out, ep, 'SCORECARD.json')
         print('eval    %s rc=%d %5.1fs' % (ep, rc, t), flush=True)
@@ -283,6 +292,27 @@ def seq_evaluate(evidence, out, rows, blinding='NON_BLIND', ledger=None):
     if rc_c != 0:
         ev['campaign_failed'] = rc_c
     return ev, camp if rc_c == 0 and os.path.isfile(camp) else None
+
+
+def _live_summaries(out, rows, live_root):
+    """{episode: {record, verdict, brain_credited_for_recovery}} of the episodes the evaluator scored with a live record (the
+    live block of its scorecard); {} without a live root."""
+    if not live_root:
+        return {}
+    res = {}
+    for r in rows:
+        ep = r['episode_id']
+        if r['contract_problems'] or not r.get('n_decisions'):
+            continue
+        live = None
+        try:
+            with open(os.path.join(out, ep, 'SCORECARD.json')) as f:
+                live = json.load(f).get('live')
+        except (OSError, ValueError, AttributeError):
+            pass
+        res[ep] = {'record': os.path.join(live_root, ep, LIVE_RECORD), 'verdict': (live or {}).get('verdict'),
+                   'brain_credited_for_recovery': (live or {}).get('brain_credited_for_recovery')}
+    return res
 
 
 def _write_summary(path, doc):
@@ -361,7 +391,7 @@ def _set_aside(path, partial, name):
 
 
 def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=False, approve_high=None, mode=None, authority=None,
-            campaign_record=None):
+            campaign_record=None, live_root=None):
     """append: add the --only episodes to an existing run (an `odys run` campaign adds each sealed episode after its end). An
     episode the run already holds finished (its success marker <ep>/APPENDED.json, written last), from the same sealed
     view, is left as it is (a retried post-seal: only the campaign scorecard is recomputed and the executor-call check
@@ -370,11 +400,14 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=Fals
     earlier rows (an unreadable summary is refused); each append has its own governance state (_governance/<episodes>);
     the campaign scorecard is recomputed over every scorecard of the run.
     mode: the campaign's remediation mode, handed to governance by argument (seq_govern) and recorded.
+    live_root: the live loop's records of the campaign (<post-seal dir>/live), handed to the evaluator only (seq_evaluate):
+    the live record is a separate input, never a Brain, governance or sequence input; recorded in the evaluator summary.
     Exit 0 only when every sequence is valid, nothing in the run ever called an executor, every governed episode was
     evaluated and the campaign scorecard was recomputed."""
     evidence, out = os.path.abspath(os.path.expanduser(evidence)), os.path.abspath(os.path.expanduser(out))
     if out.startswith(REPO + os.sep):
         raise SystemExit('refused: --out must be outside the repository')
+    live_root = os.path.abspath(os.path.expanduser(live_root)) if live_root else None
     prev_b = prev_e = {}
     if append:
         if not episodes:
@@ -393,7 +426,7 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=Fals
         prev_b = dict(prev_b, episodes=[r for r in prev_b.get('episodes', []) if r.get('episode_id') not in episodes],
                       views={k: v for k, v in prev_b.get('views', {}).items() if k not in episodes})
         prev_e = dict(prev_e, **{k: {x: v for x, v in prev_e.get(k, {}).items() if x not in episodes}
-                                 for k in ('views', 'governance', 'governance_actions')})
+                                 for k in ('views', 'governance', 'governance_actions', 'live')})
     elif os.path.exists(out) and os.listdir(out):
         raise SystemExit('refused: --out exists and is not empty (runs are write-once; --append adds episodes)')
     ds_ = read_pack_data_state(evidence)
@@ -412,7 +445,8 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=Fals
     self_obs.stage('governance', t_gov, rows)
     ledger = os.path.join(out, state, 'GOVERNANCE-LEDGER.jsonl')
     t_ev = self_obs.now()
-    ev, camp = seq_evaluate(evidence, out, rows, blinding, ledger=ledger if append and os.path.isfile(ledger) else None)
+    ev, camp = seq_evaluate(evidence, out, rows, blinding, ledger=ledger if append and os.path.isfile(ledger) else None,
+                            **({'live_root': live_root} if live_root else {}))
     self_obs.stage('evaluation', t_ev, rows)
     total = prev_e.get('executor_factory_calls_total', 0) + calls      # any executor call in the run fails it, always
     os.makedirs(os.path.join(out, 'evaluator'), exist_ok=True)
@@ -433,6 +467,7 @@ def run_seq(evidence, out, episodes, blinding, candidate_b1b2=False, append=Fals
                     'governance': dict(prev_e.get('governance', {}), **{ep: g.get('counts') for ep, g in gov.items()}),
                     'governance_actions': dict(prev_e.get('governance_actions', {}), **{ep: g.get('actions') for ep, g in gov.items()}),
                     'evaluation': evaluation,
+                    'live': dict(prev_e.get('live', {}), **_live_summaries(out, rows, live_root)),
                     'views': dict(prev_e.get('views', {}), **views)})
     valid = sum(1 for r in rows if not r['contract_problems'])
     run_ok = total == 0 and camp is not None and not ev.get('campaign_failed')
@@ -471,9 +506,12 @@ def main(argv=None):
     q.add_argument('--campaign-record', help="the campaign's CAMPAIGN.json (<store>/campaigns/<id>/), handed to governance with "
                                              "--authority: a MODEL_AUTHORITY action basis counts only when the record pinned "
                                              "that campaign's own pin and --authority is that pin (otherwise refused)")
+    q.add_argument('--live-root', help="the live loop's records of the campaign (<post-seal dir>/live): each episode's "
+                                       "<live-root>/<ep>/LIVE-LOOP.json goes to the evaluator only, as a separate input")
     a = ap.parse_args(argv)
     return run_seq(a.evidence, a.out, set(a.only or ()), a.blinding, a.brain_candidate_b1b2, a.append, a.approve_high, a.mode,
-                   AUTHORITY_SHADOW if a.authority_shadow else a.authority, a.campaign_record)
+                   AUTHORITY_SHADOW if a.authority_shadow else a.authority, a.campaign_record,
+                   **({'live_root': a.live_root} if a.live_root else {}))
 
 
 if __name__ == '__main__':

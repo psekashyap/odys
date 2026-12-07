@@ -288,6 +288,54 @@ class Bundle(unittest.TestCase):
         again = ri.build_bundle(ri.load_episode(os.path.join(self.d, 'c'), fixture.EP)[1])
         self.assertEqual(ri.digest(again), ri.digest(self.b))
         self.assertNotEqual(ri.digest(ri.build_bundle(self.items[0])), ri.digest(self.b))
+        self.assertNotIn('live', self.b)                     # an episode without a live record has no live block
+
+
+class LiveRecord(unittest.TestCase):
+    """The live loop's record of the episode (live/<ep>/LIVE-LOOP.json): its executions, approvals and how it ended reach
+    the report; its journal paths and hashes never do."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.out = fixture.build(os.path.join(self.d, 'c'))
+
+    def tearDown(self):
+        shutil.rmtree(self.d)
+
+    def test_the_live_record_is_a_brain_safe_input_of_every_decision(self):
+        fixture.live(self.out)
+        self.assertTrue(ri.brain_safe('live/%s/LIVE-LOOP.json' % fixture.EP))
+        for bad in ('live/%s/0003/OBSERVATION.json' % fixture.EP, 'live/%s/../SCORECARD.json' % fixture.EP, 'live/LIVE-LOOP.json'):
+            self.assertFalse(ri.brain_safe(bad), bad)
+        items = ri.load_episode(self.out, fixture.EP)
+        for it in items:
+            self.assertEqual(it['inputs'][-1]['file'], 'live/%s/LIVE-LOOP.json' % fixture.EP)
+            self.assertEqual(it['live']['executions'], [{'action': 'restart', 'target': 'deployment/checkout', 'outcome': 'SUCCEEDED',
+                                                         'started_at': '2026-11-14T10:12:00Z', 'finished_at': '2026-11-14T10:12:04Z'}])
+        b = ri.build_bundle(items[0])
+        self.assertEqual((b['live']['mode'], b['live']['decisions'], b['live']['decisions_executed'], b['live']['high_decisions']),
+                         ('auto', 2, 1, 1))
+        self.assertEqual([a['answer'] for a in b['live']['approvals']], ['DENIED'])
+        ev = next(e for e in b['evidence'] if e['id'] == ri.LIVE_ID)
+        self.assertEqual(ev['kind'], 'LIVE_LOOP')
+        self.assertIn('executed 1 actions', ev['summary'])
+        text = json.dumps(b)
+        for word in (fixture.LIVE_PATHS, '9' * 64, '7' * 64, 'sha256', 'ledger', 'governance_state'):
+            self.assertNotIn(word, text)
+
+    def test_a_live_record_of_another_episode_is_not_used(self):
+        fixture.live(self.out, episode_id='ep-other')
+        items = ri.load_episode(self.out, fixture.EP)
+        self.assertIsNone(items[0]['live'])
+        self.assertTrue(any('live record' in n for n in items[0]['notes']), items[0]['notes'])
+        self.assertNotIn('live', ri.build_bundle(items[0]))
+
+    def test_a_linked_live_directory_is_refused(self):
+        os.makedirs(os.path.join(self.d, 'elsewhere', fixture.EP))
+        fixture.live(os.path.join(self.d, 'elsewhere-root'))
+        os.symlink(os.path.join(self.d, 'elsewhere-root', 'live'), os.path.join(self.out, 'live'))
+        with self.assertRaises(ri.NotBrainSafe):
+            ri.load_episode(self.out, fixture.EP)
 
 
 if __name__ == '__main__':

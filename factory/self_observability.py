@@ -44,6 +44,9 @@ TIMINGS_FILE = 'STAGE-TIMINGS.jsonl'
 TRACES_DIR = 'traces'
 CONFORMANCE_FILE = 'CONFORMANCE.json'
 CONFORMANCE_SCHEMA = 'odys.conformance.v1'
+LIVE_DIR, LIVE_RECORD, LIVE_SCHEMA = 'live', 'LIVE-LOOP.json', 'odys.live-loop.v1'     # <post-seal>/live/<ep>/LIVE-LOOP.json
+LIVE_EVALUATION = os.path.join('eval-seq', 'LIVE-EVALUATION.json')                      # <run>/<ep>/: the evaluator's live record
+LIVE_EVAL_SCHEMA = 'odys.decision-eval.live.v1'
 BUDGET_S = 10.0                 # the collector stops reading after this (the record then says partial)
 BASELINE_WINDOWS = 8            # drift: the first 8 distinct windows a stream scored in each episode are its baseline
 INFERENCE_LOG_MAX = 50
@@ -504,6 +507,52 @@ def _reports(acc, post_seal, traces_by_episode, deadline=None):
             acc.reports['cost_known'] = True
 
 
+def live_record(post_seal, episode):
+    """The live loop's record of one episode (<post-seal>/live/<ep>/LIVE-LOOP.json, odys.live-loop.v1), or None."""
+    doc = _load(os.path.join(post_seal, LIVE_DIR, episode, LIVE_RECORD))
+    if isinstance(doc, dict) and doc.get('schema') == LIVE_SCHEMA and doc.get('episode_id') == episode:
+        return doc
+    return None
+
+
+def _live(acc, run, post_seal, episodes, traces_by_episode, deadline=None):
+    """The live loop's own facts of each episode: the actions it executed (odys_actions_total EXECUTED and the execution
+    stage), its approval rounds (APPROVED, DENIED, EXPIRED and their waits) and, from the episode's live evaluation, the
+    measured recovery of each executed action (odys_recovery_seconds). Only records naming the episode are read."""
+    for ep in episodes:
+        if _late(acc, deadline):
+            return
+        rec = live_record(post_seal, ep)
+        if rec is None:
+            continue
+        tr = traces_by_episode.get(ep)
+        for i, x in enumerate(rec.get('executions') or []):
+            if not isinstance(x, dict):
+                continue
+            k = (sm.fold('action', x.get('action')), sm.fold('outcome', 'EXECUTED'))
+            acc.actions[k] = acc.actions.get(k, 0) + 1
+            t0, t1 = _epoch(x.get('started_at')), _epoch(x.get('finished_at'))
+            if t0 is not None and t1 is not None:
+                acc.stage['execution'].append(max(0.0, t1 - t0))
+                if tr is not None:
+                    tr.add('execution:live:%s:%d' % (ep, i), 'odys.stage.execution', t0, max(t0, t1),
+                           {'stage': 'execution', 'action': x.get('action'), 'outcome': x.get('outcome'), 'plane': 'live'})
+        for a in rec.get('approvals') or []:
+            o = a.get('answer') if isinstance(a, dict) else None
+            if o not in ('APPROVED', 'DENIED', 'EXPIRED'):
+                continue
+            acc.approvals['outcomes'][o] = acc.approvals['outcomes'].get(o, 0) + 1
+            t_q, t_a = _epoch(a.get('requested_at')), _epoch(a.get('answered_at'))
+            if o != 'EXPIRED' and t_q is not None and t_a is not None:
+                acc.approvals['waits'].append(max(0.0, t_a - t_q))
+        ev = _load(os.path.join(run, ep, LIVE_EVALUATION))
+        if isinstance(ev, dict) and ev.get('schema') == LIVE_EVAL_SCHEMA and ev.get('episode_id') == ep:
+            for x in ev.get('executions') or []:
+                r = (x or {}).get('recovery') or {}
+                if r.get('outcome') == 'RECOVERED' and _num(r.get('recovery_s')) is not None:
+                    acc.recovery.append(r['recovery_s'])
+
+
 def _conformance(acc, post_seal, deadline=None):
     for doc in conformance_files(post_seal, acc, deadline):
         acc.conformance['files'] += 1
@@ -571,6 +620,9 @@ def collect(runs, deadline=None):
         if ps:
             _reports(acc, ps, traces_by_episode, deadline)
             _conformance(acc, ps, deadline)
+            _live(acc, run, ps, [r.get('episode_id') for r in summ.get('episodes') or []
+                                 if isinstance(r, dict) and isinstance(r.get('episode_id'), str)
+                                 and os.path.isdir(os.path.join(run, r['episode_id']))], traces_by_episode, deadline)
     acc.data_state = data_state_of(acc.data_states) if acc.episodes else EMPTY_DATA_STATE
     if acc.data_state != 'LIVE':
         acc.approvals['expires_in'] = []         # time left to an expiry is a LIVE fact only

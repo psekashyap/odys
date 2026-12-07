@@ -3003,6 +3003,15 @@ class LocalFactory(LocalFactoryBase):
         steps = dict(le.post_seal_steps(self.store, '/r/CAMPAIGN.json', 'ep-1', '/o', approve_high='auto', mode='observe'))
         self.assertEqual(steps['run'][-4:], ['--approve-high', 'auto', '--mode', 'observe'])
 
+    def test_the_live_record_reaches_the_post_seal_evaluator_as_a_separate_input(self):
+        """The live loop writes <post-seal dir>/live/<ep>/LIVE-LOOP.json (INTERFACES §5): run-seq gets the live root, which it
+        hands to the evaluator only; the evidence step never sees it."""
+        steps = dict(le.post_seal_steps(self.store, '/r/CAMPAIGN.json', 'ep-1', '/o/c', mode='auto'))
+        run = steps['run']
+        self.assertEqual(run[run.index('--live-root') + 1], '/o/c/live')
+        self.assertNotIn('--live-root', steps['evidence'])
+        self.assertLess(run.index('--live-root'), run.index('--mode'))
+
     def test_a_resumed_scenario_refused_at_preparation_keeps_its_earlier_attempt(self):
         def interrupt(argv, env, cwd):
             raise le.ChildInterrupted(130)

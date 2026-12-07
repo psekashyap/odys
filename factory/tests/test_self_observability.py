@@ -543,6 +543,41 @@ class Collector(unittest.TestCase):
         rec = so.collect([self.run])[1]
         self.assertEqual(rec['safety']['conformance'], {'status': 'VIOLATION', 'violations': 1, 'files': 1})
 
+    def live_record(self, ep=EP, **over):
+        rec = {'schema': so.LIVE_SCHEMA, 'episode_id': ep, 'namespace': 'arena-' + ep, 'mode': 'auto',
+               'decisions': [{'seq': 1, 'decision_id': 'dec-l1', 'tier': 'LOW', 'executed': True},
+                             {'seq': 2, 'decision_id': 'dec-l2', 'tier': 'HIGH', 'executed': False}],
+               'executions': [{'decision_id': 'dec-l1', 'action': 'restart', 'outcome': 'SUCCEEDED',
+                               'started_at': '2026-12-06T10:12:00Z', 'finished_at': '2026-12-06T10:12:04Z'}],
+               'approvals': [{'decision_hash': 'a' * 64, 'requested_at': '2026-12-06T10:13:00Z', 'answer': 'DENIED',
+                              'answered_at': '2026-12-06T10:15:00Z'},
+                             {'decision_hash': 'b' * 64, 'requested_at': '2026-12-06T10:13:00Z', 'answer': 'EXPIRED',
+                              'answered_at': '2026-12-06T10:23:00Z'}]}
+        rec.update(over)
+        self.put('live/%s/LIVE-LOOP.json' % ep, rec, self.ps)
+
+    def test_the_live_loop_s_executions_approvals_and_recovery_appear(self):
+        self.episode(data_state='LIVE')
+        self.live_record()
+        self.put('%s/eval-seq/LIVE-EVALUATION.json' % EP, {'schema': so.LIVE_EVAL_SCHEMA, 'episode_id': EP, 'executions': [
+            {'decision_id': 'dec-l1', 'recovery': {'outcome': 'RECOVERED', 'recovery_s': 45.0}}]})
+        reg, rec, traces = so.collect([self.run])
+        text = reg.text()
+        self.assertIn('odys_actions_total{action="restart",outcome="EXECUTED"} 1', text)
+        self.assertIn('odys_approvals_total{outcome="DENIED"} 1', text)
+        self.assertIn('odys_approvals_total{outcome="EXPIRED"} 1', text)
+        self.assertIn('odys_approval_wait_seconds_count 1', text)
+        self.assertIn('odys_recovery_seconds_sum 45', text)
+        self.assertIn('odys_stage_duration_seconds_sum{stage="execution"} 4', text)
+        self.assertIn('odys.stage.execution', [s['name'] for s in traces[0].spans])
+
+    def test_a_live_record_of_another_episode_or_schema_is_not_read(self):
+        self.episode(data_state='LIVE')
+        self.live_record(episode_id='ep-other')
+        self.assertNotIn('odys_actions_total{action="restart"', so.collect([self.run])[0].text())
+        self.live_record(schema='odys.something-else.v1')
+        self.assertNotIn('odys_approvals_total{outcome="DENIED"}', so.collect([self.run])[0].text())
+
     def test_the_fixture_generator_writes_conformance_where_the_checker_does(self):
         gen = os.path.join(REPO, 'apps', 'odys-mission-control', 'internal', 'odysrec', 'testdata', 'gen_self_telemetry.py')
         with open(gen) as fh:

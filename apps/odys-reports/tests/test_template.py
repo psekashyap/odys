@@ -28,6 +28,18 @@ class Template(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.d)
 
+    def test_the_live_loop_s_actions_and_approvals_are_stated_from_its_record(self):
+        out = fixture.build(os.path.join(self.d, 'live'))
+        fixture.live(out)
+        b = ri.build_bundle(ri.load_episode(out, fixture.EP)[0])
+        tail = template.tail(b)
+        self.assertIn('- Live action executed: restart on deployment/checkout, outcome SUCCEEDED, from 2026-11-14T10:12:00Z to '
+                      '2026-11-14T10:12:04Z [ev:live:loop].', tail)
+        self.assertIn('- Live approval request opened at 2026-11-14T10:14:00Z: DENIED at 2026-11-14T10:15:30Z [ev:live:loop].', tail)
+        self.assertIn('- The live loop ended with LANE_ENDED at 2026-11-14T10:32:00Z [ev:live:loop].', tail)
+        self.assertIn('this report credits no action with it', tail)
+        self.assertNotIn('Live action', template.tail(self.bundles[0]))      # no live record: nothing about it
+
     def test_the_actions_section_states_the_action_basis_and_each_streams_earned_authority(self):
         b = self.bundles[1]
         tail = template.tail(b)
