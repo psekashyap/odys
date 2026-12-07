@@ -38,7 +38,8 @@ What it does:
      (0444), LIVE-LOOP.json (odys.live-loop.v1: the episode's decisions, executions, approvals and the governance ledger
      slice they wrote).
 
-It ends when the lane's views stop (no new view for --lane-idle-s: LANE_ENDED), on <O>/STOP-LOOP (STOP_REQUESTED), on
+It ends when the lane's views stop (no new view for --lane-idle-s after the first one: LANE_ENDED; no view at all within
+--lane-start-s: ERROR:NO_LANE_VIEW), on <O>/STOP-LOOP (STOP_REQUESTED), on
 SIGTERM (ERROR:TERMINATED) or when its launcher is gone (reparented: ERROR:ORPHANED), and exits 0 (1 on an error, 2 on a
 usage refusal). Before an episode appeared, a stop ends it with nothing written. It never reads the Factory store, the
 sealed archive or the evaluator's records: nothing it gives the Brain can carry the injected fault.
@@ -73,6 +74,10 @@ MAX_EVIDENCE_AGE_S = 120                 # the governance live block
 FAULT_BACKSTOP_S, EVALUATION_WINDOW_S = 600, 180
 APPROVAL_BUDGET_S = FAULT_BACKSTOP_S - EVALUATION_WINDOW_S   # 420 s after onset; the loop bounds onset by the incident's opened_at
 LANE_IDLE_S = 180
+# The lane dir exists before the episode's first view (arena-gate creates it before deploy and warm-up): the idle
+# timeout counts only once a view has been seen; before that the loop waits at most LANE_START_S (odys run stops it
+# with STOP-LOOP when the Factory child ends, long before).
+LANE_START_S = 1800
 BRAIN_MODE, DATA_STATE = 'SHADOW', 'LIVE'   # the Brain asks SHADOW; the policy mode and the binding decide execution
 MODES = ('auto', 'observe')
 REMEDIATION_MODE_ENV = 'ODYS_REMEDIATION_MODE'
@@ -542,8 +547,10 @@ class Loop:
                 done += 1
                 last = self.clock()
             self.pursue()
-            if self.clock() - last > self.a.lane_idle_s:
+            if done and self.clock() - last > self.a.lane_idle_s:
                 return 'LANE_ENDED'
+            if not done and self.clock() - last > self.a.lane_start_s:
+                return 'ERROR:NO_LANE_VIEW'
             self.sleep(self.a.poll_s)
 
     def summary(self, started_at, ended_reason):
@@ -611,6 +618,7 @@ def parser():
     ap.add_argument('--poll-s', type=float, default=1.0)
     ap.add_argument('--cadence-s', type=float, default=CADENCE_S)
     ap.add_argument('--lane-idle-s', type=float, default=LANE_IDLE_S)
+    ap.add_argument('--lane-start-s', type=float, default=LANE_START_S)
     ap.add_argument('--no-models', action='store_true')
     return ap
 

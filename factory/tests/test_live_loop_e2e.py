@@ -105,13 +105,13 @@ class LoopE2E(unittest.TestCase):
         os.chmod(os.path.join(live, 'LIVE-INDEX.jsonl'), 0o600)
 
     def run_loop(self, ep, scenario, buckets, mode='auto', answer=None, stop_after_s=20, lane_idle_s=60,
-                 drop_events=False):
+                 drop_events=False, start_early_s=0):
         """Run the loop over the views at the ends of `buckets`; answer(h, clock) answers a pending approval (once)."""
         self.world = synth.build(scenario)
         if drop_events:
             self.world['kubernetes']['events'] = []
         ends = [synth.bucket_at(k) for k in buckets]
-        self.clock = Clock(ends[0] + LAG_S - POLL_S)
+        self.clock = Clock(ends[0] + LAG_S - POLL_S - start_early_s)   # start_early_s: the lane dir long before its first view
         binding = self.connector(ep)
         live = os.path.join(self.paths['lane_root'], ep)
         st = {'next': 0, 'answered': False}
@@ -218,6 +218,14 @@ class LoopE2E(unittest.TestCase):
         self.assertTrue(all(v[0] == 'REFUSED' for v in verdicts[:first]))      # held until the effect was observed
         self.assertTrue(all(v[0] == 'NOT_GOVERNED' for v in verdicts[first + 1:]))   # one action per episode
         self.assertEqual(s['approvals'], [])
+
+    def test_the_idle_timeout_starts_at_the_first_view_not_at_the_lane_dir(self):
+        """Live smoke F03 (2026-12-07): arena-gate creates the lane dir before deploy and warm-up, ~4 min before the first
+        view; the loop ended LANE_ENDED after lane_idle_s with 0 decisions. The idle timeout now counts from the first view."""
+        rc, s = self.run_loop('ep-e2e-late-first', 'deploy', range(19, 27), drop_events=True, start_early_s=300, lane_idle_s=60)
+        self.assertEqual((rc, s['ended_reason']), (0, 'STOP_REQUESTED'))
+        self.assertTrue(s['decisions'])
+        self.assertEqual(self.pre_ops(), ['rollout_restart'])
 
     def test_a_high_action_approved_through_the_approvals_api_is_executed_once(self):
         rc, s = self.run_loop('ep-e2e-approve', 'deploy', range(19, 27),
