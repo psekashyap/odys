@@ -85,6 +85,27 @@ def _node_pin(sh, cluster, tag, pinned, log):
     log('%s named %s on every node of %s (%s)' % (tag, pinned, cluster, ', '.join(nodes)))
 
 
+NODE_STATUS_WAIT_S, NODE_STATUS_POLL_S = 180, 5
+
+
+def _await_node_status(context, kubeconfig, kubectl, refs, log, wait_s=NODE_STATUS_WAIT_S, poll_s=NODE_STATUS_POLL_S,
+                       sleep=time.sleep, clock=time.monotonic, kube=None):
+    """Wait until every Ready node's kubelet reports each pinned reference in status.images (the read NODES-VERIFY records
+    once). The kubelet refreshes that list on its own schedule, so an image just named on the node is reported up to a
+    minute or more later (live cycle: the workers listed bad-v1 within a minute, the control plane later). Returns the
+    problems still open after wait_s (empty = reported everywhere); the verification itself still decides."""
+    from . import factory_episode
+    kube = kube or common.Kubectl(context, kubectl=kubectl, kubeconfig=kubeconfig, timeout_s=60)
+    deadline = clock() + wait_s
+    while True:
+        why = factory_episode.node_image_problems(kube, refs)
+        if not why or clock() >= deadline:
+            if not why:
+                log('every node of %s reports %s' % (context, ', '.join(refs)))
+            return why
+        sleep(poll_s)
+
+
 def preload(cluster, images, sh=None, log=print):
     """Pull every image the local Docker lacks, then load each on the nodes of kind cluster `cluster` (`kind load
     docker-image`; when that cannot carry the image, each node pulls the pinned reference itself, _node_pull). Returns the
@@ -127,7 +148,7 @@ def _set_aside(store, why, log):
 
 
 def prepare_f06(store, cluster, context, kubeconfig, manifest, nodes, cluster_uid, kubectl='kubectl', sh=None, log=print,
-                verifier=None):
+                verifier=None, await_nodes=None):
     """Build, load and verify the bad-v1 image for this build on this cluster; returns planner.f06_problems' binding."""
     from . import planner
     if verifier is None:
@@ -156,6 +177,7 @@ def prepare_f06(store, cluster, context, kubeconfig, manifest, nodes, cluster_ui
     try:
         iv = verifier.verify_images(store, good, tag, sh=sh)
         _node_pin(sh, cluster, tag, iv['bad_image'], log)
+        (await_nodes or _await_node_status)(context, kubeconfig, kubectl, [good, iv['bad_image']], log)
         verifier.verify_nodes(store, context, kubectl=kubectl, kubeconfig=kubeconfig)
     except verifier.Refused as e:
         raise ImagesRefused('F06 image verification: %s' % e)

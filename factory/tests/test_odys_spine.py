@@ -407,7 +407,7 @@ class F06Images(Tmp):
 
     def prepare(self, **kw):
         return wi.prepare_f06(self.store, 'odys-local', 'kind-odys-local', os.path.join(self.d, 'kubeconfig'), self.manifest, ['n1', 'n2'],
-                              'uid-1', sh=self.sh, log=lambda m: None, **kw)
+                              'uid-1', sh=self.sh, log=lambda m: None, await_nodes=lambda *a: [], **kw)
 
     def test_the_bad_image_is_built_offline_loaded_and_verified_once_per_build_and_cluster(self):
         self.assertTrue(wi.needs_f06(['F03', 'F06']) and wi.needs_f06(['IC-1']) and not wi.needs_f06(['F03', 'DC-1v2']))
@@ -430,7 +430,8 @@ class F06Images(Tmp):
         self.prepare(verifier=self.verifier())
         n = len(self.calls)
         b = wi.prepare_f06(self.store, 'odys-local', 'kind-odys-local', os.path.join(self.d, 'kubeconfig'), self.manifest, ['n1', 'n2'],
-                           'uid-OTHER', sh=self.sh, log=lambda m: None, verifier=self.verifier(uid='uid-OTHER'))
+                           'uid-OTHER', sh=self.sh, log=lambda m: None, verifier=self.verifier(uid='uid-OTHER'),
+                           await_nodes=lambda *a: [])
         self.assertEqual(b['good_image'], self.good)
         self.assertGreater(len(self.calls), n, 'built and loaded again for this cluster')
         moved = [x for x in os.listdir(os.path.join(self.store, planner.F06_DIR)) if x.startswith('superseded-')]
@@ -1254,7 +1255,8 @@ class TestBadImageIsNamedOnEveryNode(unittest.TestCase):
         answers = iter([(None, ['no records']), ({'bound': True}, [])])
         with tempfile.TemporaryDirectory() as store, mock.patch.object(planner, 'f06_problems', lambda *a, **k: next(answers)):
             got = wi.prepare_f06(store, 'odys-local', 'kind-odys-local', None, manifest, ['n1', 'n2'], 'uid', sh=sh,
-                                 log=lambda *a: None, verifier=Verifier())
+                                 log=lambda *a: None, verifier=Verifier(),
+                                 await_nodes=lambda ctx, kc, k, refs, log: calls.append(['AWAIT_NODES'] + refs) or [])
         self.assertEqual(got, {'bound': True})
         tags = [c for c in calls if c[:2] == ['docker', 'exec'] and 'tag' in c]
         self.assertEqual([c[2] for c in tags], ['odys-local-control-plane', 'odys-local-worker'])
@@ -1263,6 +1265,37 @@ class TestBadImageIsNamedOnEveryNode(unittest.TestCase):
         order = [c[0] for c in calls if c[0] in ('VERIFY_IMAGES', 'VERIFY_NODES')]
         self.assertEqual(order, ['VERIFY_IMAGES', 'VERIFY_NODES'])
         self.assertLess(calls.index(tags[-1]), calls.index(['VERIFY_NODES']))
+        wait = [c for c in calls if c[0] == 'AWAIT_NODES']
+        self.assertEqual(wait, [['AWAIT_NODES', 'localhost/arena-runtime@' + DIGEST, bad_pinned]])
+        self.assertLess(calls.index(tags[-1]), calls.index(wait[0]))
+        self.assertLess(calls.index(wait[0]), calls.index(['VERIFY_NODES']))
+
+    def node_list(self, reported):
+        return json.dumps({'items': [{'metadata': {'name': n}, 'status': {
+            'conditions': [{'type': 'Ready', 'status': 'True'}], 'images': [{'names': names}]}} for n, names in reported.items()]})
+
+    def test_the_node_wait_returns_once_every_kubelet_reports_the_pinned_references(self):
+        ref = 'localhost/arena-runtime@sha256:' + 'b' * 64
+        reads = iter([{'cp': [], 'w': [ref]}, {'cp': [], 'w': [ref]}, {'cp': [ref], 'w': [ref]}])
+        kube = mock.Mock()
+        kube.run.side_effect = lambda *a: self.node_list(next(reads))
+        slept = []
+        self.assertEqual(wi._await_node_status('ctx', None, 'kubectl', [ref], lambda *a: None, sleep=slept.append,
+                                               clock=lambda: 0.0, kube=kube), [])
+        self.assertEqual(len(slept), 2)
+
+    def test_the_node_wait_is_bounded_and_returns_what_is_still_missing(self):
+        ref = 'localhost/arena-runtime@sha256:' + 'b' * 64
+        kube = mock.Mock()
+        kube.run.side_effect = lambda *a: self.node_list({'cp': []})
+        t = [0.0]
+
+        def sleep(s):
+            t[0] += s
+        why = wi._await_node_status('ctx', None, 'kubectl', [ref], lambda *a: None, wait_s=20, poll_s=5, sleep=sleep,
+                                    clock=lambda: t[0], kube=kube)
+        self.assertEqual(why, ['node cp does not hold %s' % ref])
+        self.assertEqual(t[0], 20)
 
 if __name__ == '__main__':
     unittest.main(verbosity=0)
