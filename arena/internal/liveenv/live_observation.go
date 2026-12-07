@@ -37,10 +37,56 @@ func (e *Environment) LiveObservation(ctx context.Context, window brainview.Wind
 		m, err := live.LiveMetrics(ctx, window.Start, window.End, e.opts.MetricStep)
 		in.Metrics = metricPlane(m, err)
 	}
-	objects, err := e.opts.Session.CollectKubernetes(ctx)
-	in.Kubernetes = kubernetesPlane(objects, window, err, e.imageSalt)
+	in.Kubernetes = e.liveKubernetes(ctx, window)
 
 	return in, nil
+}
+
+// liveKubernetesRead is one Kubernetes read taken for a live view.
+type liveKubernetesRead struct {
+	objects []liveworld.EpisodeKubernetesObject
+	err     error
+}
+
+var _ episodeharness.LiveKubernetesPrimer = (*Environment)(nil)
+
+// PrimeLiveKubernetes reads the Kubernetes plane just before a live view's
+// window end (episodeharness live lane). A read taken after the window end
+// stamps every object after it, and the causal view rightly drops them: the
+// live views then carried no pod, deployment or event (live smoke F03,
+// 2026-12-07), and governance could never see the target workload observed.
+func (e *Environment) PrimeLiveKubernetes(ctx context.Context) {
+	objects, err := e.opts.Session.CollectKubernetes(ctx)
+	e.mu.Lock()
+	e.liveKube = &liveKubernetesRead{objects: objects, err: err}
+	e.mu.Unlock()
+}
+
+// liveKubernetes is the Kubernetes plane of one live view: the primed read
+// when every object of it lies inside the window, else a read now (whose
+// objects, after the window end, the view drops: never a later state
+// presented as earlier).
+func (e *Environment) liveKubernetes(ctx context.Context, window brainview.Window) brainview.KubernetesInput {
+	e.mu.Lock()
+	r := e.liveKube
+	e.liveKube = nil
+	e.mu.Unlock()
+	if r != nil && r.err == nil && len(r.objects) > 0 && insideWindow(r.objects, window) {
+		return kubernetesPlane(r.objects, window, nil, e.imageSalt)
+	}
+	objects, err := e.opts.Session.CollectKubernetes(ctx)
+
+	return kubernetesPlane(objects, window, err, e.imageSalt)
+}
+
+func insideWindow(objects []liveworld.EpisodeKubernetesObject, window brainview.Window) bool {
+	for _, o := range objects {
+		if o.ObservedAt.Before(window.Start) || o.ObservedAt.After(window.End) {
+			return false
+		}
+	}
+
+	return true
 }
 
 func liveInput(window brainview.Window) brainview.Input {
@@ -95,8 +141,7 @@ func (e *Environment) LiveObservationBrain5s(ctx context.Context, window brainvi
 	default:
 		p.Metrics, p.From = brain.MetricInput(), brain.MetricsFrom
 	}
-	objects, kerr := e.opts.Session.CollectKubernetes(ctx)
-	in.Kubernetes = kubernetesPlane(objects, window, kerr, e.imageSalt)
+	in.Kubernetes = e.liveKubernetes(ctx, window)
 
 	return in, p, nil
 }

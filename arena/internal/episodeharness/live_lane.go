@@ -25,6 +25,18 @@ import (
 	"github.com/psekashyap/odys/arena/internal/brainview"
 )
 
+// LiveKubernetesPrimer is a LiveObservationSource that reads the Kubernetes
+// plane of the next live view just before that view's window end, so its
+// objects lie inside the window (a read after the end stamps them after it,
+// and the causal view drops them).
+type LiveKubernetesPrimer interface {
+	PrimeLiveKubernetes(ctx context.Context)
+}
+
+// liveKubernetesLead is how long before a live view's end its Kubernetes
+// plane is read.
+const liveKubernetesLead = 5 * time.Second
+
 // LiveObservationSource is an environment that can read a Brain-safe live
 // observation of a window that is still open (liveenv.Environment).
 type LiveObservationSource interface {
@@ -119,6 +131,13 @@ func (r *Runner) startLiveLane(ctx context.Context, t0, hardEnd time.Time) (fini
 			end := t0.Add(time.Duration(seq) * r.Live.Cadence)
 			if end.After(hardEnd) {
 				return
+			}
+			if primer, ok := src.(LiveKubernetesPrimer); ok && r.Live.Cadence > liveKubernetesLead {
+				// read the Kubernetes plane inside the window, just before its end
+				if err := r.Clock.SleepUntil(lctx, end.Add(-liveKubernetesLead)); err != nil || lctx.Err() != nil {
+					return
+				}
+				primer.PrimeLiveKubernetes(lctx)
 			}
 			if err := r.Clock.SleepUntil(lctx, end); err != nil || lctx.Err() != nil {
 				return

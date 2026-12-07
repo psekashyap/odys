@@ -168,6 +168,10 @@ type Environment struct {
 	// by DriveTraffic, for the Collect of that same window.
 	mu       sync.Mutex
 	snapshot *kubernetesSnapshot
+	// liveKube is the Kubernetes read the live lane took just before a live
+	// view's window end (PrimeLiveKubernetes): its objects lie inside that
+	// window, so the causal view keeps them.
+	liveKube *liveKubernetesRead
 	// observedBaselineRPS is the arrival rate the world's traffic ingress
 	// counters showed across the baseline window.
 	observedBaselineRPS float64
