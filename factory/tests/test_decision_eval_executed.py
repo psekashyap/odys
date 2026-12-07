@@ -78,7 +78,10 @@ class ExecutedEvaluation(tr.tg.LiveBase):
         self.assertIs(e['attribution']['brain_credited_for_recovery'], False)
         self.assertEqual(e['appropriateness']['verdict'], 'APPROPRIATE')
         e2 = self.ev(d, v, r, truth=truth(removed_at=schemas.iso(int(O + 5000)), expected='rollback'))
-        self.assertEqual(e2['attribution']['verdict'], 'NOT_ESTABLISHED_NO_COUNTERFACTUAL')
+        # the fault stayed in effect until its removal long after the window: the recovery inside the window is the action's
+        # (credit is causal attribution; whether the action was the catalogued one is the appropriateness score)
+        self.assertEqual((e2['attribution']['verdict'], e2['attribution']['basis']), ('CREDITED', 'RECOVERED_IN_WINDOW_FAULT_ACTIVE'))
+        self.assertIs(e2['attribution']['brain_credited_for_recovery'], True)
         self.assertEqual(e2['appropriateness']['verdict'], 'INAPPROPRIATE_WRONG_ACTION')
         self.tearDown()
         self.setUp()
@@ -91,6 +94,35 @@ class ExecutedEvaluation(tr.tg.LiveBase):
                 e = self.ev(d, v, r)
                 self.assertEqual(e['attribution']['verdict'], 'EXCLUDED_RECOVERED_BEFORE_ACTION')
                 self.assertIs(e['attribution']['brain_credited_for_recovery'], False)
+
+    def test_the_credit_rule_against_the_backstop_and_the_journal_attribution(self):
+        d, v, r = self.run_case(tr.incident_until(O + 105))       # the action ends at O + 45; back in band about a minute later
+        cdid = r['identity']['connector_decision_id']
+
+        def jt(removed, deadline, **attr):
+            t = truth(removed_at=schemas.iso(int(removed)))
+            t['journal'] = [dict({'fault_id': 'f-1', 'removed_at': schemas.iso(int(removed)), 'deadline': schemas.iso(int(deadline))},
+                                 **attr)]
+            return t
+        cases = {
+            'the window ends before the backstop removal': (jt(O + 900, O + 900), 'CREDITED'),
+            'the window ends after the backstop removal': (jt(O + 200, O + 200), 'NOT_CREDITED_AFTER_BACKSTOP'),
+            'an early removal by the experiment': (jt(O + 50, O + 900), 'EXCLUDED_EXPERIMENT_CLEANUP'),
+            'an early removal the journal attributes to the action': (
+                jt(O + 50, O + 900, cleared_by_remediation={'decision_id': cdid, 'pre_intervention_sha256': 'a' * 64,
+                                                            'at': schemas.iso(int(O + 50))}), 'CREDITED'),
+            'a journal record of another action does not attribute': (
+                jt(O + 50, O + 900, replaced_by_remediation={'decision_id': 'gov:another', 'at': schemas.iso(int(O + 50))}),
+                'EXCLUDED_EXPERIMENT_CLEANUP'),
+        }
+        for name, (t, want) in sorted(cases.items()):
+            with self.subTest(name):
+                a = self.ev(d, v, r, truth=t)['attribution']
+                self.assertEqual(a['verdict'], want, a)
+                self.assertIs(a['brain_credited_for_recovery'], want == 'CREDITED')
+        a = self.ev(d, v, r, truth=cases['an early removal the journal attributes to the action'][0])['attribution']
+        self.assertEqual((a['basis'], a['remediation_record']['kind']), ('REMEDIATION_RECORD', 'CLEARED_BY_REMEDIATION'))
+        self.assertEqual(dx.backstop_at(cases['the window ends before the backstop removal'][0])[2], 'JOURNAL_DEADLINE')
 
     def test_no_recovery_or_no_measurement_yet(self):
         d, v, r = self.run_case(tr.incident_until(O + 10_000))

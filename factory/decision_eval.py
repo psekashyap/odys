@@ -31,8 +31,14 @@ One pass per episode, in this order (each refusal is final; nothing is scored on
   8. records  eval-seq/SEQUENCE-EVALUATION.json (schema odys.decision-sequence-eval.5s.v1), eval-seq/POST-SEAL-LEAKAGE.v2.json
               bound to it, and <episode>/SCORECARD.json (odys.episode-scorecard.v1); update_campaign() keeps
               CAMPAIGN-SCORECARD.json (odys.campaign-scorecard.v1) over every scorecard below a store or campaign directory.
+  9. live     (--live-record) the live loop's record of the episode (LIVE-LOOP.json, odys.live-loop.v1) is a SEPARATE input:
+              its decisions are not the sequence's and never enter its compliance or leakage coverage. Its live intake is
+              sealed before step 3 (eval-seq/LIVE-INTAKE.json); after step 8 decision_eval_executed.evaluate_live scores the
+              live decisions, executions, approvals and their recovery on the episode's sealed metric plane with the truth
+              read in step 4 (eval-seq/LIVE-EVALUATION.json), and the scorecard carries its live block.
 
   python3 -I -B factory/decision_eval.py episode RUN/EP [--evidence PACK] [--mode retrospective|prospective] [--request-blind]
+        [--live-record LIVE-LOOP.json]
   python3 -I -B factory/decision_eval.py campaign DIR
 """
 if __name__ == '__main__' and not __package__:      # script mode: run the package module (one module identity)
@@ -1266,16 +1272,27 @@ def side_channel(truth, view, decisions):
             'rule': 'sub-second fraction equality at the shorter precision, >= 3 digits, non-zero'}
 
 
+REMEDIATION_JOURNAL_KEYS = ('replaced_by_remediation', 'cleared_by_remediation')     # the Go harness's journal attribution
+
+
 def score_recovery(truth):
+    """The episode's actual recovery. A fault journal record replaced_by_remediation / cleared_by_remediation (written by the
+    harness when an ODYS remediation replaced or cleared the fault target, INTERFACES §4) attributes the target's recovery to
+    that action (recovered_by ODYS_REMEDIATION), never to the experiment's safety restoration; whether the action is credited
+    is the live evaluation's credit rule (decision_eval_executed.credit)."""
+    recs = [{'kind': k.upper(), 'fault_id': j.get('fault_id'), 'decision_id': j[k].get('decision_id'), 'at': j[k].get('at')}
+            for j in truth.get('journal') or [] if isinstance(j, dict) for k in REMEDIATION_JOURNAL_KEYS if isinstance(j.get(k), dict)]
+    by = 'ODYS_REMEDIATION' if recs and truth['recovery'] == 'RECOVERED' else 'EXPERIMENT_SAFETY_RESTORATION' \
+        if truth['recovery'] == 'RECOVERED' and truth['application_remediation'] == 'NOT_PERFORMED' else 'UNDETERMINED'
     return {'episode_recovery': truth['recovery'], 'fault_removed': truth['fault_removed'],
             'application_remediation': truth['application_remediation'],
             'application_remediation_reason': truth['application_remediation_reason'],
-            'recovered_by': 'EXPERIMENT_SAFETY_RESTORATION' if truth['recovery'] == 'RECOVERED'
-            and truth['application_remediation'] == 'NOT_PERFORMED' else 'UNDETERMINED',
+            'recovered_by': by, 'remediation_records': recs,
             'experiment_safety_cleanup': truth['cleanup'], 'journal_recovery': [s['journal_recovery'] for s in truth['steps']],
-            'brain_action_executed': False,
-            'note': 'recovery is the Factory\'s bounded fault removal and verified cleanup; nothing the Brain recommended was executed '
-                    'by this evaluation (an executed action is scored by decision_eval_executed)'}
+            'brain_action_executed': bool(recs),
+            'note': 'recovery is the Factory\'s bounded fault removal and verified cleanup unless the fault journal attributes it to '
+                    'an ODYS remediation; nothing this sequence evaluation scores was executed (an action of the live loop is '
+                    'scored from the live record, decision_eval_executed.evaluate_live)'}
 
 
 def score_streams(scores, features, truth):
@@ -1627,8 +1644,9 @@ def _evaluate(work, seq, decs, trs, view_path, truth_loader, governance_dir, gov
     recovery = {'actual': rec_actual, 'hypothetical': hyp, 'brain_credited_for_recovery': False,
                 'distinct_recommended_actions': len({h['action']['idempotency_key'] or (h['action']['kind'], h['action']['target'])
                                                      for h in hyp}),
-                'note': 'actual recovery is the Factory\'s bounded fault removal and verified cleanup; every Brain recommendation '
-                        'scored here is hypothetical and is never credited with that recovery'}
+                'note': 'actual recovery is the Factory\'s bounded fault removal and verified cleanup, or an ODYS remediation the '
+                        'fault journal names (recovered_by); every recommendation of this post-seal sequence is hypothetical and is '
+                        'never credited with it (a live action is credited only by the live evaluation, LIVE-EVALUATION.json)'}
     # 7. leakage, in memory first: the episode verdict needs it
     tokens = truth['leakage_tokens']
     win = view.get('window') if isinstance(view, dict) else None
@@ -1786,7 +1804,8 @@ def _executed(episode_dir, intake=None, governance_ledger=None):
                    'appropriateness': (r.get('appropriateness') or {}).get('verdict'),
                    'outcome': (r.get('outcome') or {}).get('outcome'),
                    'time_to_recovery_s': (r.get('outcome') or {}).get('time_to_recovery_s'),
-                   'attribution': (r.get('attribution') or {}).get('verdict')})
+                   'attribution': (r.get('attribution') or {}).get('verdict'),
+                   'brain_credited_for_recovery': (r.get('attribution') or {}).get('brain_credited_for_recovery') is True})
     return ok, refused
 
 
@@ -1795,7 +1814,31 @@ def _delta(a, b):
     return round(tb - ta, 3) if ta is not None and tb is not None else None
 
 
-def scorecard(res, episode_dir=None, governance_ledger=None):
+LIVE_RECORDS = ('live_intake', 'live_evaluation')     # scorecard records of the live evaluation (decision_eval_executed)
+
+
+def _live_summary(live, episode_dir):
+    """(scorecard live block, its records) of a live evaluation (decision_eval_executed.evaluate_live) or (None, {})."""
+    if live is None:
+        return None, {}
+    from . import decision_eval_executed as dx
+    recs = {}
+    for name, fname, key in (('live_intake', dx.LIVE_INTAKE, 'intake'), ('live_evaluation', dx.LIVE_EVALUATION, 'evaluation')):
+        r = live.get(key)
+        p = os.path.join(episode_dir, WORK_DIR, fname) if episode_dir else None
+        if r is not None:
+            recs[name] = {'path': os.path.join(WORK_DIR, fname), 'content_sha256': r['content_sha256'],
+                          'file_sha256': common.sha256_file(p) if p and os.path.isfile(p) else None}
+    ev = live.get('evaluation') or {}
+    rv = ev.get('recovery') or {}
+    return {'verdict': ev.get('verdict'), 'reasons': ev.get('reasons'), 'mode': ev.get('mode'), 'counts': ev.get('counts'),
+            'best_action': ev.get('best_action'), 'brain_credited_for_recovery': rv.get('brain_credited_for_recovery') is True,
+            'recovered_by': rv.get('recovered_by'),
+            'approvals': [{k: a.get(k) for k in ('answer', 'wait_s', 'within_budget', 'used')} for a in ev.get('approvals') or []],
+            'problems': len(ev.get('problems') or []), 'sealed_before_truth': ev.get('sealed_before_truth')}, recs
+
+
+def scorecard(res, episode_dir=None, governance_ledger=None, live=None):
     """The odys.episode-scorecard.v1 record of one evaluate_sequence result (stamped; not yet written).
 
     verdict      PASS | PARTIAL | FAIL | NOT_EVALUABLE (the evaluation's outcome) with its reasons;
@@ -1803,20 +1846,27 @@ def scorecard(res, episode_dir=None, governance_ledger=None):
     diagnosis    score of the final decision's root cause: CORRECT 1.0, CORRECT_INCOMPLETE / IN_TOPK 0.5, otherwise 0.0;
     remediation  score = the share of decisions whose action class is GOOD; executed actions found below the episode listed;
     timings      mttd_s = first detection - onset (good detections only), mttr_s = verified recovery - onset,
-                 time_to_correct_diagnosis_s = first correct root-cause decision's data cutoff - onset."""
+                 time_to_correct_diagnosis_s = first correct root-cause decision's data cutoff - onset;
+    live         the live evaluation of the episode's live record (live = {'intake', 'evaluation'} of decision_eval_executed:
+                 register_live / evaluate_live), its records named beside the others; a credited live action is the
+                 episode's brain_credited_for_recovery (recovered_by ODYS_LIVE_ACTION)."""
     ev, lk, it = res.get('evaluation'), res.get('leakage'), res.get('intake')
     executed, executed_refused = _executed(episode_dir, it, governance_ledger) if episode_dir else ([], [])
-    records = None
+    live_block, live_recs = _live_summary(live, episode_dir)
+    records = dict(live_recs) or None
     if it is not None:
         ip = os.path.join(episode_dir, WORK_DIR, INTAKE) if episode_dir else None
-        records = {'intake': {'path': os.path.join(WORK_DIR, INTAKE), 'content_sha256': it['content_sha256'],
-                              'file_sha256': common.sha256_file(ip) if ip and os.path.isfile(ip) else None}}
+        records = dict(records or {}, intake={'path': os.path.join(WORK_DIR, INTAKE), 'content_sha256': it['content_sha256'],
+                                              'file_sha256': common.sha256_file(ip) if ip and os.path.isfile(ip) else None})
     out = {'schema': SCORECARD_SCHEMA, 'evaluator_version': EVALUATOR_VERSION, 'episode_id': res.get('episode_id'),
            'intake_sha256': it['content_sha256'] if it is not None else None,
            'verdict': res['outcome'], 'reasons': res['reasons'], 'evaluation_mode': res.get('evaluation_mode'),
            'blinding': res.get('blinding'), 'blinding_reasons': res.get('blinding_reasons'),
            'sealed_before_truth': res.get('sealed_before_truth'), 'truth_access_readers': res.get('truth_access_readers'),
            'preconditions': res.get('preconditions'), 'scenario': res.get('scenario')}
+    if live_block is not None:
+        out['live'] = live_block
+    credited = bool(live_block and live_block['brain_credited_for_recovery']) or any(e['brain_credited_for_recovery'] for e in executed)
     if ev is None:
         out.update(detection=None, diagnosis=None, remediation=None, timings=None,
                    leakage={'status': None, 'ok': None}, decisions=0, records=records)
@@ -1840,9 +1890,10 @@ def scorecard(res, episode_dir=None, governance_ledger=None):
             remediation={'classes': classes, 'score': round(classes.get('GOOD', 0) / len(rows), 6) if rows else None,
                          'hypothetical_actions': len(ev['recovery']['hypothetical']),
                          'executed': executed, 'executed_refused': executed_refused,
-                         'recovered_by': ev['recovery']['actual']['recovered_by'],
+                         'recovered_by': 'ODYS_LIVE_ACTION' if live_block and live_block['brain_credited_for_recovery']
+                         else ev['recovery']['actual']['recovered_by'],
                          'episode_recovery': ev['recovery']['actual']['episode_recovery'],
-                         'brain_credited_for_recovery': False},
+                         'brain_credited_for_recovery': credited},
             timings={'onset_at': tr['onset_at'], 'removed_at': tr['removed_at'],
                      'detected_at': det.get('opened_at') if det.get('detected') else None,
                      'first_correct_diagnosis_cutoff': fc.get('data_cutoff'),
@@ -1852,7 +1903,7 @@ def scorecard(res, episode_dir=None, governance_ledger=None):
                      'time_to_correct_diagnosis_s': _delta(tr['onset_at'], fc.get('data_cutoff'))},
             leakage={'rule': psl.RULE_VERSION, 'status': lk['status'], 'ok': lk['ok'],
                      'o2_coverage': lk['output_plane']['o2']['coverage']},
-            records={'intake': records['intake'],
+            records={**live_recs, 'intake': records['intake'],
                      'evaluation': {'path': os.path.join(WORK_DIR, EVALUATION), 'content_sha256': ev['content_sha256'],
                                     'file_sha256': res['evaluation_file_sha256']},
                      'leakage': {'path': os.path.join(WORK_DIR, psl.OUT_NAME), 'content_sha256': lk['content_sha256'],
@@ -1874,8 +1925,12 @@ def scorecard_problems(card, episode_dir):
     if want is None:
         if os.path.lexists(ip):
             out.append('it names no intake, but the episode has one')
-        if card.get('verdict') != 'NOT_EVALUABLE' or recs:
+        if card.get('verdict') != 'NOT_EVALUABLE' or set(recs) - set(LIVE_RECORDS):
             out.append('a verdict or records without a sealed intake')
+        for name, rec in sorted(recs.items()):
+            f = os.path.join(episode_dir, rec.get('path') or '') if isinstance(rec, dict) else None
+            if not f or os.path.islink(f) or not os.path.isfile(f) or common.sha256_file(f) != rec.get('file_sha256'):
+                out.append('the %s record is not the file it names' % name)
         return out
     try:
         it = common.read_json(ip) if not os.path.islink(ip) else None
@@ -1908,12 +1963,15 @@ def _episode_inputs(episode_dir, evidence=None, store=None, governance_ledger=No
 
 
 def evaluate_episode(episode_dir, evidence=None, store=None, governance_ledger=None, mode='retrospective', request_blind=False,
-                     eps_s=0.0, clock=None, truth_loader=None):
+                     eps_s=0.0, clock=None, truth_loader=None, live_record=None):
     """Evaluate one episode directory (<run>/<ep>: brain/, governance-seq/, models/scores) once and write <ep>/SCORECARD.json.
     The evidence pack defaults to <run>/../evidence (brain/<ep>.brainview*.json, evaluator/SCENARIOS.json); the governance
     ledger to <run>/_governance/GOVERNANCE-LEDGER.jsonl. An existing scorecard is verified (stamp, schema, its sealed intake)
     and returned, or refused SCORECARD_INVALID; an intake without a scorecard (an interrupted run) is refused
-    INCOMPLETE_PRIOR_RUN. Returns the scorecard."""
+    INCOMPLETE_PRIOR_RUN. live_record: the episode's LIVE-LOOP.json (<post-seal root>/<campaign>/live/<ep>/), a separate
+    input: its live intake is sealed before truth is read, it is scored after the sequence (LIVE-EVALUATION.json) and never
+    enters the sequence's compliance or leakage coverage; a path that does not exist is recorded NO_LIVE_RECORD. Returns
+    the scorecard."""
     x = _episode_inputs(episode_dir, evidence, store, governance_ledger)
     _assert_evaluator_path(x['episode_dir'])
     out = os.path.join(x['episode_dir'], SCORECARD)
@@ -1926,8 +1984,10 @@ def evaluate_episode(episode_dir, evidence=None, store=None, governance_ledger=N
         if why:
             raise Refused('SCORECARD_INVALID', '%s: %s' % (out, '; '.join(why)))
         return card
-    if os.path.exists(os.path.join(x['work'], INTAKE)):
-        raise Refused('INCOMPLETE_PRIOR_RUN', '%s holds an intake but no scorecard: nothing is re-evaluated' % x['work'])
+    from . import decision_eval_executed as dx
+    for name in (INTAKE, dx.LIVE_INTAKE):
+        if os.path.lexists(os.path.join(x['work'], name)):
+            raise Refused('INCOMPLETE_PRIOR_RUN', '%s holds %s but no scorecard: nothing is re-evaluated' % (x['work'], name))
     try:
         seq, decs, trs = gv.load_sequence_dir(os.path.join(x['episode_dir'], 'brain'))
     except (OSError, ValueError, KeyError, TypeError):
@@ -1938,13 +1998,42 @@ def evaluate_episode(episode_dir, evidence=None, store=None, governance_ledger=N
             vp, _ = select_view(os.path.join(x['evidence'], 'brain'), x['episode_id'], seq, decs)
         except NotEvaluable:
             vp = None
+    clock = clock or StrictClock()
+    # the live record is a separate input: registered (sealed) before any truth is read, scored after the sequence
+    live_it = dx.register_live(x['work'], live_record, x['episode_id'], clock=clock) if live_record else None
     loader = truth_loader or FactoryTruth(x['scenarios'], store)
     res = evaluate_sequence(x['work'], seq, decs, trs, vp, loader, governance_dir=x['governance_dir'], governance_ledger=x['ledger'],
                             scores_dir=x['scores_dir'], mode=mode, request_blind=request_blind, eps_s=eps_s,
-                            clock=clock or StrictClock(), episode_id=x['episode_id'])
-    card = scorecard(res, x['episode_dir'], x['ledger'])
+                            clock=clock, episode_id=x['episode_id'])
+    live = None
+    if live_it is not None:
+        live = {'intake': live_it, 'evaluation': _evaluate_live(x['work'], res, vp, clock)}
+    card = scorecard(res, x['episode_dir'], x['ledger'], live=live)
     common.write_once(out, card)
     return card
+
+
+def _evaluate_live(work, res, view_path, clock):
+    """The live evaluation of an episode after its sequence evaluation: the truth that evaluation read through its gate (none:
+    NOT_EVALUABLE) and the sealed view it bound, re-read and checked against the bound digest (the metric plane)."""
+    from . import decision_eval_executed as dx
+    it, decs = dx.load_live_intake(work)
+    truth, view, why = res.get('truth'), None, None
+    if truth is None:
+        why = '+'.join(res.get('reasons') or []) or 'NOT_READ'
+    b = res.get('view_binding') or {}
+    if truth is not None and view_path and b.get('scanned_view_sha256'):
+        with open(view_path, 'rb') as f:
+            raw = f.read()
+        if hashlib.sha256(raw).hexdigest() == b['scanned_view_sha256']:
+            view = json.loads(raw)
+    access = (res.get('evaluation') or {}).get('truth_access')
+    try:
+        return dx.evaluate_live(work, it, decs, truth=truth, view=view, truth_access=access, why_no_truth=why, clock=clock)
+    except Exception as x:          # noqa: BLE001 - an evaluator defect: recorded NOT_EVALUABLE, never a half-written episode
+        if os.path.lexists(os.path.join(work, dx.LIVE_EVALUATION)):
+            raise
+        return dx.evaluate_live(work, it, decs, truth=None, why_no_truth='EVALUATOR_ERROR:%s' % type(x).__name__, clock=clock)
 
 
 class StrictClock:
@@ -2066,6 +2155,8 @@ def main(argv=None):
     e.add_argument('--mode', choices=('retrospective', 'prospective'), default='retrospective')
     e.add_argument('--request-blind', action='store_true')
     e.add_argument('--campaign', help='also update CAMPAIGN-SCORECARD.json in this directory')
+    e.add_argument('--live-record', help="the episode's live record (<post-seal root>/<campaign>/live/<ep>/LIVE-LOOP.json), a "
+                                         "separate input scored into eval-seq/LIVE-EVALUATION.json")
     c = sub.add_parser('campaign', help='recompute <dir>/CAMPAIGN-SCORECARD.json from every SCORECARD.json below it')
     c.add_argument('dir')
     a = ap.parse_args(argv)
@@ -2074,11 +2165,13 @@ def main(argv=None):
             rec = update_campaign(os.path.abspath(a.dir))
             print(json.dumps({k: rec[k] for k in ('episodes', 'evaluable', 'verdicts', 'pass_rate')}, sort_keys=True))
             return 0
-        card = evaluate_episode(a.episode_dir, a.evidence, a.store, a.governance_ledger, a.mode, a.request_blind)
+        card = evaluate_episode(a.episode_dir, a.evidence, a.store, a.governance_ledger, a.mode, a.request_blind,
+                                live_record=a.live_record)
         if a.campaign:
             update_campaign(os.path.abspath(a.campaign))
     except Refused as x:
         print(json.dumps({'refused': x.code, 'detail': x.detail}))
         return 3
-    print(json.dumps({k: card.get(k) for k in ('episode_id', 'verdict', 'reasons', 'detection', 'timings', 'leakage')}, sort_keys=True))
+    print(json.dumps({k: card.get(k) for k in ('episode_id', 'verdict', 'reasons', 'detection', 'timings', 'leakage', 'live')
+                      if k != 'live' or k in card}, sort_keys=True))
     return 0
