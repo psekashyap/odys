@@ -35,6 +35,9 @@ with open(os.path.join(REPO, 'contracts', 'examples', 'decision.json')) as _f:
 with open(os.path.join(REPO, 'contracts', 'examples', 'investigation-trace.json')) as _f:
     TRACE = json.load(_f)
 T_DEC = oc.ts_epoch(EXAMPLE['decided_at'])
+# The fixture incident opens 100 s before the example decision (the example's own 40 s gap is shorter than the policy's
+# min_effect_observed_s, 90 s): an action of a fixture decision is weighed after its effect has been observed long enough.
+OPENED_AT = schemas.iso(T_DEC - 100)
 GOV_PY = os.path.join(REPO, 'factory', 'governance.py')
 
 
@@ -86,6 +89,7 @@ def mk(kind='restart', target='deployment/svc-001', incident='inc-1', did='dec-0
     d = copy.deepcopy(EXAMPLE)
     d.update(decision_id=did, mode=mode, decided_at=decided_at or EXAMPLE['decided_at'])
     d['incident']['incident_id'] = incident
+    d['incident']['opened_at'] = OPENED_AT
     if outcome == 'RECOMMEND':
         d['candidate_actions'] = [{'action_id': 'a-1', 'kind': kind, 'target': target,
                                    'params': params if params is not None else ({'severity': 'ticket', 'summary': 'look'}
@@ -178,7 +182,7 @@ class Rules(Base):
         self.assertTrue(all(r['detail'] for r in v['rules']))
         req = v['connector_request']
         self.assertEqual((req['ttl_s'], req['effect_observed_at'], req['target']['namespace']),
-                         (300, EXAMPLE['incident']['opened_at'], 'arena-example-episode'))
+                         (300, OPENED_AT, 'arena-example-episode'))
         self.assertEqual(v['decision_hash'], appr.decision_hash(req))
         self.assertEqual(v['policy']['policy_sha256'], pol.sha256(pol.load(self.policy_path)))
         self.assertEqual((c['mode'], c['executed'], c['executor_factory_calls']), ('SHADOW', False, 0))
@@ -1118,13 +1122,13 @@ class GovernedLive(LiveBase):
         d, t = young('dec-live-0001', 10)
         out = g.govern(d, trace=t, live_dir=obs(d))
         r = self.refused(out['verdict'], 'EFFECT_OBSERVED')
-        self.assertEqual((r['values']['min_effect_observed_s'], r['values']['age_s']), (30, 15.0))
+        self.assertEqual((r['values']['min_effect_observed_s'], r['values']['age_s']), (90, 15.0))
         self.assertEqual([x['rule'] for x in out['verdict']['refusals']], ['EFFECT_OBSERVED'])
         self.assertIsNone(out['connector'])
         self.assertEqual(self.connector_audit() if os.path.exists(os.path.join(self.op, 'state', 'AUDIT.jsonl')) else [], [])
         self.assertEqual(g.buckets, {}, 'a refused verdict consumes no token')
-        self.clock.t += 30
-        d2, t2 = young('dec-live-0002', 10 + 30)
+        self.clock.t += 80
+        d2, t2 = young('dec-live-0002', 10 + 80)
         out = g.govern(d2, trace=t2, live_dir=obs(d2))
         self.assertEqual((out['verdict']['result'], out['connector']['executed']), ('ALLOWED', True), out['verdict']['refusals'])
         self.assertEqual(len(self.fake.ops), 1)

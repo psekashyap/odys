@@ -365,10 +365,11 @@ class Chain(unittest.TestCase):
         self.assertEqual(card['live']['approvals'][0]['answer'], 'DENIED')
 
     def test_4_high_action_nobody_answers_expires(self):
-        s, card, ev = self.episode('ep-chain-expire', 'deploy', range(13, 21), 'F06', stop_after_s=800, lane_idle_s=2000)
+        s, card, ev = self.episode('ep-chain-expire', 'deploy', range(13, 23), 'F06', stop_after_s=800, lane_idle_s=2000)
         self.assertEqual((self.pre_ops(), s['executions']), ([], []))
         [a] = s['approvals']
-        # the 300 s HIGH request TTL binds before the approval budget (onset + 420 s) for a request opened early
+        # the 300 s HIGH request TTL binds before the approval budget (onset + 420 s) for a request opened early: here at the
+        # first view past the 90 s effect wait (the incident opens 24 s after the onset, the request ~116 s after it)
         self.assertEqual((a['answer'], a['expired_by']), ('EXPIRED', 'REQUEST_TTL'))
         self.assertTrue([d for d in s['decisions'] if d.get('re_governed')], 'the pending decision was re-governed')
         self.check_not_recovered_before_backstop()
