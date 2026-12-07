@@ -26,7 +26,7 @@
 #                                  and the build of THIS checkout (the arena executables, the runtime image and the build
 #                                  manifest, ODYS_BUILD_HOME). --check only reports
 #   odys up [--clusters N] [--cpus N] [--memory-gib N] [--max-pods N] [--min-free-disk-gib N] [--ttl-hours N]
-#           [--no-observability] [--no-preload] [--json]
+#           [--no-observability] [--no-preload] [--mode auto|observe] [--json]
 #                                  N (default 1) bounded, disposable kind clusters that odys creates and owns, with the
 #                                  Factory topology, the build's runtime image, the execution caps and the provider images
 #                                  (Kafka, RabbitMQ, MinIO, PostgreSQL, Redis). Cluster i: odys-local or odys-local-<i+1>,
@@ -279,7 +279,7 @@ case "$cmd" in
     case "$cmd" in
       up)
         take up --clusters:val --cpus:val --memory-gib:val --max-pods:val --min-free-disk-gib:val --ttl-hours:val --no-observability \
-          --no-preload --json -- "$@" ;;
+          --no-preload --mode:val --json -- "$@" ;;
       scenarios) take scenarios --json -- "$@" ;;
       stop) take stop --cluster:val --json -- "$@" ;;
       down) take down --cluster:val --json -- "$@" ;;

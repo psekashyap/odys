@@ -431,6 +431,44 @@ class AdmissionAndLifecycleTests(P3Fixture):
             os.close(fd)
         self.assertEqual((rec['outcome'], rec['cleanup']['status']), ('FAILED', 'NOT_STARTED'))
         self.assertEqual(self.popen_calls, [], 'no second writer starts')
+        self.assertFalse(os.path.lexists(os.path.join(self.root, ae.WRITER_HOLDER)), 'a lock it did not take names no holder')
+
+    def test_writer_holder_names_this_run_while_the_lock_is_held(self):
+        """INTERFACES §3: right after the backend takes WRITER.lock it writes WRITER-HOLDER.json (0600, atomic) naming its own
+        pid, episode, namespace and run dir; the record is gone once the lock is released."""
+        plan = self.prep()
+        be = self.backend(plan)
+        seen = []
+        popen = be._popen
+
+        def popen_and_look(argv, **k):
+            path = os.path.join(self.root, ae.WRITER_HOLDER)
+            seen.append((common.read_json(path), os.stat(path).st_mode & 0o777))
+            return popen(argv, **k)
+        be._popen = popen_and_look
+        rec = self.run_(plan, be)
+        self.assertEqual(rec['outcome'], 'COMPLETE', rec.get('phases'))
+        (doc, mode), = seen
+        self.assertEqual(mode, 0o600)
+        self.assertEqual(doc['schema'], 'odys.factory.writer-holder.v1')
+        self.assertEqual((doc['pid'], doc['episode_id'], doc['namespace'], doc['run_dir']),
+                         (os.getpid(), EP, 'arena-' + EP, plan['run_dir']))
+        self.assertRegex(doc['acquired_at'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$')
+        self.assertFalse(os.path.lexists(os.path.join(self.root, ae.WRITER_HOLDER)), 'removed at release')
+        self.assertEqual([n for n in os.listdir(self.root) if n.startswith(ae.WRITER_HOLDER)], [], 'no temporary left behind')
+
+    def test_a_stale_holder_record_is_replaced(self):
+        plan = self.prep()
+        path = os.path.join(self.root, ae.WRITER_HOLDER)
+        with open(path, 'w') as f:
+            json.dump({'schema': ae.WRITER_HOLDER_SCHEMA, 'pid': 1, 'episode_id': 'ep-old', 'namespace': 'arena-ep-old'}, f)
+        be = self.backend(plan)
+        seen = []
+        popen = be._popen
+        be._popen = lambda argv, **k: (seen.append(common.read_json(path)), popen(argv, **k))[1]
+        self.run_(plan, be)
+        self.assertEqual(seen[0]['episode_id'], EP)
+        self.assertFalse(os.path.lexists(path))
 
     def test_namespace_already_present(self):
         plan = self.prep()

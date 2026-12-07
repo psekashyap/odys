@@ -60,6 +60,8 @@ ACTIONS = ('create_cluster', 'observability', 'teardown')
 TOPOLOGY_LOCAL, TOPOLOGY_FACTORY = 'LOCAL', 'FACTORY'
 TOPOLOGIES = (TOPOLOGY_LOCAL, TOPOLOGY_FACTORY)
 DIGEST_RE = re.compile(r'^sha256:[0-9a-f]{64}$')
+# The mode of a session record issued before the session carried a remediation mode (OBSERVE, automatic remediation off):
+# still a valid record, read as observe (session_mode).
 MODE = 'OBSERVE'
 # The one remediation mode switch (factory/policy/remediation-policy.json `mode`, overridden for one run by
 # ODYS_REMEDIATION_MODE; connector/policy.py reads it): auto executes what the policy allows, observe decides and records only.
@@ -408,8 +410,14 @@ def _local_name(name):
     return name
 
 
-def new_session(name, limits, now, ttl_h=SESSION_TTL_H, user=None, repo=lab_env.REPO, topology=TOPOLOGY_LOCAL, runtime_image_digest=None):
+def new_session(name, limits, now, ttl_h=SESSION_TTL_H, user=None, repo=lab_env.REPO, topology=TOPOLOGY_LOCAL, runtime_image_digest=None,
+                mode=REMEDIATION_MODE_AUTO):
+    """The session record of `odys up`. mode (INTERFACES §2): auto (the default) or observe, the remediation mode the session
+    allows (`odys up --mode`); automatic_remediation is true exactly for auto, and only an observe session is not valid for
+    application remediation. `odys run` follows it and may only lower it (session_run_mode)."""
     _local_name(name)
+    if mode not in REMEDIATION_MODES:
+        raise LocalRefused('the session mode is auto or observe (got %r)' % (mode,), 64)
     if not isinstance(ttl_h, int) or isinstance(ttl_h, bool) or not 1 <= ttl_h <= SESSION_TTL_MAX_H:
         raise LocalRefused('the session lifetime is 1 to %d hours (got %r)' % (SESSION_TTL_MAX_H, ttl_h), 64)
     if topology not in TOPOLOGIES:
@@ -424,11 +432,13 @@ def new_session(name, limits, now, ttl_h=SESSION_TTL_H, user=None, repo=lab_env.
            'issued_by': {'kind': 'COMMAND_INVOCATION', 'command': 'odys up', 'os_user': user or _user()},
            # stated in the record itself, so that nothing downstream can take it for an approval
            'operator_is_human': False, 'separate_human_review': False,
-           'not_valid_for': ['a Factory lab', 'an external cluster', 'a production cluster', 'QUALIFY', 'application remediation'],
+           'not_valid_for': ['a Factory lab', 'an external cluster', 'a production cluster', 'QUALIFY'] +
+                            ([] if mode == REMEDIATION_MODE_AUTO else ['application remediation']),
            'issued_at': _iso(now), 'expires_at': _iso(now + ttl_h * 3600),
            'cluster': {'name': name, 'context': 'kind-%s' % name, 'node_image': local_node_image(repo),
                        'kind_config_sha256': hashlib.sha256(cfg.encode()).hexdigest()},
-           'limits': dict(limits), 'mode': MODE, 'automatic_remediation': False, 'allowed_actions': list(ACTIONS), 'topology': topology}
+           'limits': dict(limits), 'mode': mode, 'automatic_remediation': mode == REMEDIATION_MODE_AUTO,
+           'allowed_actions': list(ACTIONS), 'topology': topology}
     if topology == TOPOLOGY_FACTORY:
         rec['runtime_image'] = {'repository': lab_env.RUNTIME_REPOSITORY, 'digest': runtime_image_digest}
         rec['allowed_actions'] = list(ACTIONS) + ['load_image']
@@ -456,14 +466,44 @@ def session_problems(rec, name, now):
     c = rec.get('cluster') or {}
     if c.get('name') != name or c.get('context') != 'kind-%s' % name or not NAME_RE.match(str(c.get('name') or '')):
         why.append('issued for another cluster (%s)' % c.get('name'))
-    if rec.get('mode') != MODE or rec.get('automatic_remediation') is not False:
-        why.append('the mode must be %s with automatic remediation off' % MODE)
+    m, auto = rec.get('mode', MODE), rec.get('automatic_remediation')
+    if not ((m == REMEDIATION_MODE_AUTO and auto is True) or (m in (REMEDIATION_MODE_OBSERVE, MODE) and auto is False)):
+        why.append('the mode must be auto with automatic remediation on, or observe with it off (got %r, %r)' % (m, auto))
     try:
         if not lab_env._epoch(rec['issued_at']) <= now < lab_env._epoch(rec['expires_at']):
             why.append('expired at %s (`odys up` issues a new one)' % rec['expires_at'])
     except (KeyError, ValueError, TypeError):
         why.append('issued_at / expires_at must be YYYY-MM-DDTHH:MM:SSZ')
     return why
+
+
+def session_mode(rec):
+    """The remediation mode a session allows: auto only for a record that says auto with automatic remediation on; every
+    other record (observe, or one issued before the mode existed: OBSERVE or none) reads as observe."""
+    if isinstance(rec, dict) and rec.get('mode') == REMEDIATION_MODE_AUTO and rec.get('automatic_remediation') is True:
+        return REMEDIATION_MODE_AUTO
+    return REMEDIATION_MODE_OBSERVE
+
+
+def session_run_mode(slots, requested=None):
+    """(mode, '') of `odys run` on these cluster slots [{'home', 'name'}], or (None, why) when refused (INTERFACES §2). The
+    session mode is the ceiling: without --mode the run takes it (observe when any slot's session is observe); --mode observe
+    is always allowed (lowering); --mode auto on an observe session is refused, naming the session. A slot without a session
+    sets no ceiling: the run refuses it on its own (_launch_problem)."""
+    observe = []
+    for sl in slots:
+        rec, path = latest_session(sl['home'], sl['name'])
+        if rec is not None and session_mode(rec) != REMEDIATION_MODE_AUTO:
+            observe.append(path)
+    ceiling = REMEDIATION_MODE_OBSERVE if observe else REMEDIATION_MODE_AUTO
+    if requested is None:
+        return ceiling, ''
+    if requested not in REMEDIATION_MODES:
+        return None, '--mode is auto or observe (got %r)' % (requested,)
+    if requested == REMEDIATION_MODE_AUTO and observe:
+        return None, ('--mode auto is refused: the cluster session %s was issued in mode observe (`odys up --mode auto` issues '
+                      'an auto session; `odys run --mode observe` runs on this one)' % ', '.join(observe))
+    return requested, ''
 
 
 def latest_session(home, name):
@@ -481,8 +521,9 @@ def latest_session(home, name):
     return None, None
 
 
-def issue_session(home, name, limits, now, ttl_h=SESSION_TTL_H, topology=TOPOLOGY_LOCAL, runtime_image_digest=None):
-    rec = new_session(name, limits, now, ttl_h, topology=topology, runtime_image_digest=runtime_image_digest)
+def issue_session(home, name, limits, now, ttl_h=SESSION_TTL_H, topology=TOPOLOGY_LOCAL, runtime_image_digest=None,
+                  mode=REMEDIATION_MODE_AUTO):
+    rec = new_session(name, limits, now, ttl_h, topology=topology, runtime_image_digest=runtime_image_digest, mode=mode)
     d = home_paths(home)['sessions']
     base = 'SESSION-%s' % time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(now))
     n = 0
@@ -936,22 +977,57 @@ def ensure_executor_credentials(home, lab, now, not_after=None):
             'issued_now': issued}
 
 
-def connector_init(home, lab=None, which=shutil.which, env=None, now=None, not_after=None):
+STORE_ENV = 'ODYS_FACTORY_STORE'
+
+
+def factory_store_base(env=None):
+    """The base Factory store in use: $ODYS_FACTORY_STORE, else $HOME/factory-store; an empty value is unset. The same
+    resolution as the odys entry point's STORE (which passes it to `odys run --store`), so the connector config of every
+    cluster names the store that `odys run` and its Factory children use (cluster_store of it)."""
+    env = os.environ if env is None else env
+    base = env.get(STORE_ENV) or os.path.join(env.get('HOME') or os.path.expanduser('~'), 'factory-store')
+    return os.path.abspath(os.path.expanduser(base))
+
+
+def intervention_audit_dir(home):
+    """<cluster home>/connector/interventions: the executor's intervention audit (connector/executor.py InterventionAudit),
+    named by the connector config (intervention_audit_dir) and sealed into each episode's experiment env (live_lane_inputs)."""
+    return os.path.join(home_paths(home)['connector'], 'interventions')
+
+
+def live_lane_root(home):
+    """<cluster home>/live-lane: the lane root of the live remediation loop (INTERFACES §5); `odys run` ensures it (0700)."""
+    return os.path.join(home_paths(home)['home'], 'live-lane')
+
+
+def live_lane_inputs(home):
+    """The keyword arguments of factory_episode.prepare that seal the live lane and the intervention audit of this cluster home
+    into an episode's experiment env (ARENA_BRAIN_LIVE_DIR, ARENA_BRAIN_LIVE_CADENCE_S, ODYS_INTERVENTION_AUDIT_DIR)."""
+    return {'brain_live_dir': live_lane_root(home), 'intervention_audit_dir': intervention_audit_dir(home)}
+
+
+def connector_init(home, lab=None, which=shutil.which, env=None, now=None, not_after=None, name=DEFAULT_NAME, store=None):
     """The connector configuration and state directory of the local cluster, for `odys doctor connector` and `odys govern`:
     the executor runs as its own ServiceAccount through the dedicated executor kubeconfig (ensure_executor_credentials, issued
     when `lab` is the verified local cluster; never the admin kubeconfig), with kubectl and that kubeconfig pinned by the sha256
     of their bytes, and the world records under <home>/connector. Written 0600 (the only configuration the connector Engine
-    accepts); rewritten only when the binding changed (a new cluster, a renewed token). The approvals are under the one
-    approvals root (connector/approvals.py default_root). The mode is the remediation policy's (auto | observe, the one switch:
-    connector/policy.py); what the executor may touch is the per-world RBAC (world_rbac)."""
+    accepts); rewritten only when the binding changed (a new cluster, a renewed token, another store). The approvals are under
+    the one approvals root (connector/approvals.py default_root). The mode is the remediation policy's (auto | observe, the one
+    switch: connector/policy.py); what the executor may touch is the per-world RBAC (world_rbac).
+    factory_store: cluster_store(store, name), store by default factory_store_base(env): the store whose STOP, WRITER.lock,
+    WRITER-HOLDER.json and ACTION.lock the Engine reads. intervention_audit_dir: <home>/connector/interventions (0700). Both
+    are derived on every call (up, world_rbac, a token renewal), never kept from an earlier one."""
     from .connector import engine, policy as pol
     now = time.time() if now is None else now
     p = home_paths(home)
+    fstore = cluster_store(store if store is not None else factory_store_base(env), name)
     state = os.path.join(p['connector'], 'state')
     worlds = os.path.join(p['connector'], 'worlds')
-    for d in (state, worlds):
+    audit = intervention_audit_dir(home)
+    for d in (state, worlds, audit):
         os.makedirs(d, mode=0o700, exist_ok=True)
     os.chmod(p['connector'], 0o700)
+    os.chmod(audit, 0o700)
     cred, cred_problems = None, []
     if lab is None:
         cred_problems = ['the local cluster is not verified: the executor credentials were not issued']
@@ -966,7 +1042,8 @@ def connector_init(home, lab=None, which=shutil.which, env=None, now=None, not_a
     exe = {'kind': 'kubectl', 'context': EXECUTOR_CONTEXT, 'kubeconfig': kc, 'kubeconfig_sha256': _sha256_of(kc)}
     if kubectl:
         exe.update(kubectl=kubectl, kubectl_sha256=_sha256_of(kubectl))
-    cfg = {'schema': engine.CONFIG_SCHEMA, 'principal': CONNECTOR_PRINCIPAL, 'executor': exe, 'worlds_dir': worlds}
+    cfg = {'schema': engine.CONFIG_SCHEMA, 'principal': CONNECTOR_PRINCIPAL, 'executor': exe, 'worlds_dir': worlds,
+           'factory_store': fstore, 'intervention_audit_dir': audit}
     path = os.path.join(p['connector'], 'config.json')
     _write_private(path, (json.dumps(cfg, indent=1, sort_keys=True) + '\n').encode())
     _, problems, sha = engine.load_config_bound(path)
@@ -975,7 +1052,7 @@ def connector_init(home, lab=None, which=shutil.which, env=None, now=None, not_a
     except pol.PolicyRefused as e:
         mode, policy_problems = None, [str(e)]
     return {'config': path, 'state_dir': state, 'config_sha256': sha, 'config_problems': problems, 'worlds_dir': worlds,
-            'mode': mode, 'policy_problems': policy_problems, 'executor_kubeconfig': kc,
+            'factory_store': fstore, 'intervention_audit_dir': audit, 'mode': mode, 'policy_problems': policy_problems, 'executor_kubeconfig': kc,
             'executor_identity': cred and cred['identity'], 'executor_token_expires_at': cred and cred['expires_at'],
             'executor_credentials_problems': cred_problems, 'executor_binding_problems': engine.executor_binding_problems(exe)}
 
@@ -1098,7 +1175,7 @@ def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=No
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444)
             with os.fdopen(fd, 'w') as f:
                 f.write(manifest)
-        con = connector_init(home, lab, which, env, now, lab_env._epoch(srec['expires_at']))
+        con = connector_init(home, lab, which, env, now, lab_env._epoch(srec['expires_at']), name=name)
         if con['executor_credentials_problems']:
             raise LocalRefused('the executor credentials could not be issued: %s' % '; '.join(con['executor_credentials_problems']))
         psha = pol.sha256(doc)
@@ -1290,9 +1367,15 @@ def _stopped(home):
 
 
 def up(home, name=DEFAULT_NAME, limits=None, ttl_h=SESSION_TTL_H, observability=True, sh=None, now=None, lab_cls=LocalLab,
-       system=None, which=shutil.which, statvfs=os.statvfs, topology=TOPOLOGY_LOCAL, runtime_image_digest=None):
+       system=None, which=shutil.which, statvfs=os.statvfs, topology=TOPOLOGY_LOCAL, runtime_image_digest=None, env=None,
+       mode=REMEDIATION_MODE_AUTO):
+    """Create (or adopt again) the local cluster and issue its session. mode: the session's remediation mode (`odys up --mode
+    auto|observe`, default auto, INTERFACES §2); a session in force in another mode is replaced by a new one (the cluster is
+    kept). env: the environment the connector config resolves the store from (connector_init; default os.environ)."""
     now = time.time() if now is None else now
     _local_name(name)                                  # before anything else: no command is run for a name that is not ours
+    if mode not in REMEDIATION_MODES:
+        raise LocalRefused('--mode is auto or observe (got %r)' % (mode,), 64)
     limits = resolve_limits(limits)
     p = ensure_home(home)
     if _stopped(home):
@@ -1314,19 +1397,21 @@ def up(home, name=DEFAULT_NAME, limits=None, ttl_h=SESSION_TTL_H, observability=
                              EXIT_PREREQUISITE if any(c['id'].startswith('tool_') or c['id'] == 'container_runtime' for c in bad) else EXIT_REFUSED)
             e.checks = checks
             raise e
-        if not same or session_problems(rec, name, now):
-            rec, path = issue_session(home, name, limits, now, ttl_h, topology, runtime_image_digest)
+        if not same or session_problems(rec, name, now) or session_mode(rec) != mode:   # another mode: another session
+            rec, path = issue_session(home, name, limits, now, ttl_h, topology, runtime_image_digest, mode=mode)
             issued = True
         else:
             issued = False
         lab = lab_cls(home, rec, sh=sh)
         if issued:
-            lab.ledger.event('SESSION_ISSUED', session=os.path.basename(path), session_sha256=rec['content_sha256'], expires_at=rec['expires_at'])
+            lab.ledger.event('SESSION_ISSUED', session=os.path.basename(path), session_sha256=rec['content_sha256'], expires_at=rec['expires_at'],
+                             mode=rec['mode'])
         out = lab.apply(observability=observability)
-        out['connector'] = connector_init(home, lab if out['verify'].get('state') == 'MANAGED' else None, which, now=now,
-                                          not_after=lab_env._epoch(rec['expires_at']))
+        out['connector'] = connector_init(home, lab if out['verify'].get('state') == 'MANAGED' else None, which, env, now=now,
+                                          not_after=lab_env._epoch(rec['expires_at']), name=name)
         out.update(session={'path': path, 'expires_at': rec['expires_at'], 'issued_now': issued}, kubeconfig=p['kubeconfig'],
-                   context=rec['cluster']['context'], limits=limits, mode=MODE, automatic_remediation=False, preflight=checks,
+                   context=rec['cluster']['context'], limits=limits, mode=session_mode(rec),
+                   automatic_remediation=session_mode(rec) == REMEDIATION_MODE_AUTO, preflight=checks,
                    status='UP' if out['verify']['status'] == 'VERIFIED' else 'NOT_VERIFIED')
         return out
 
@@ -1336,14 +1421,17 @@ def status(home, name=DEFAULT_NAME, sh=None, now=None, lab_cls=LocalLab, system=
     now = time.time() if now is None else now
     _local_name(name)
     p = home_paths(home)
-    out = {'schema': SCHEMA + '.status', 'home': p['home'], 'kubeconfig': p['kubeconfig'], 'mode': MODE, 'automatic_remediation': False,
+    out = {'schema': SCHEMA + '.status', 'home': p['home'], 'kubeconfig': p['kubeconfig'], 'mode': session_mode(None),
+           'automatic_remediation': False,
            'stop_latch': _stopped(home), 'tools': tool_rows(system, which), 'world_need': WORLD_NEED,
            'cluster': {'name': name, 'context': 'kind-%s' % name, 'state': 'ABSENT', 'reason': 'no local cluster was created here'},
            'session': None, 'limits': None, 'world_fit': world_fit(DEFAULT_LIMITS)}
     rec, path = latest_session(home, name)
     if rec:
         why = session_problems(rec, name, now)
-        out['session'] = {'path': path, 'issued_at': rec.get('issued_at'), 'expires_at': rec.get('expires_at'), 'valid': not why, 'problems': why}
+        out['session'] = {'path': path, 'issued_at': rec.get('issued_at'), 'expires_at': rec.get('expires_at'), 'valid': not why, 'problems': why,
+                          'mode': session_mode(rec)}
+        out.update(mode=session_mode(rec), automatic_remediation=session_mode(rec) == REMEDIATION_MODE_AUTO)
         out['limits'] = rec.get('limits')
         if isinstance(rec.get('limits'), dict):
             out['world_fit'] = world_fit(rec['limits'])
@@ -2646,14 +2734,16 @@ def _clusters_fit(slots, limits, capacity, sh_for=None, lab_cls=None):
 
 
 def up_clusters(base_home, n, build_home=None, ttl_h=SESSION_TTL_H, limits=None, observability=True, preload=True, sh_for=None,
-                lab_cls=None, now=None, images=None, log=None, capacity=None):
-    """`odys up --clusters n`: every slot (cluster_slots) up with the Factory topology, the build's runtime image and the
-    execution caps, then the provider images loaded on its nodes. Refused before anything is created when the build of
+                lab_cls=None, now=None, images=None, log=None, capacity=None, mode=REMEDIATION_MODE_AUTO):
+    """`odys up --clusters n [--mode auto|observe]`: every slot (cluster_slots) up with the Factory topology, the build's
+    runtime image and the execution caps, its session in `mode` (up), then the provider images loaded on its nodes. Refused before anything is created when the build of
     this checkout is missing (`odys setup`), when a registered cluster beyond n still exists (never deregistered: `odys
     down` first), or when the caps of all n clusters together do not fit the container runtime (_clusters_fit)."""
     from . import build_manifest, world_images
     log = log or (lambda m: print(m, file=sys.stderr))
     slots = cluster_slots(base_home, n)
+    if mode not in REMEDIATION_MODES:
+        raise LocalRefused('--mode is auto or observe (got %r)' % (mode,), 64)
     lim = resolve_limits(dict(limits or EXECUTION_LIMITS))
     extra = [sl for sl in registered_slots(base_home)[n:] if cluster_exists(sl, sh=sh_for(sl) if sh_for else None, lab_cls=lab_cls)]
     if extra:
@@ -2674,7 +2764,7 @@ def up_clusters(base_home, n, build_home=None, ttl_h=SESSION_TTL_H, limits=None,
     for sl in slots:
         log('cluster %s (home %s, Prometheus port %d)' % (sl['name'], sl['home'], sl['prom_port']))
         r = up(sl['home'], sl['name'], dict(lim), ttl_h, observability, sh=sh_for(sl) if sh_for else None,
-               now=now, lab_cls=lab_cls or LocalLab, topology=TOPOLOGY_FACTORY, runtime_image_digest=digest)
+               now=now, lab_cls=lab_cls or LocalLab, topology=TOPOLOGY_FACTORY, runtime_image_digest=digest, mode=mode)
         if preload and r.get('status') == 'UP':
             try:
                 r['provider_images'] = world_images.preload(sl['name'], refs, sh=sh_for(sl) if sh_for else None, log=log)

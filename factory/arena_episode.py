@@ -7,7 +7,8 @@ active. The experiment (the existing arena executor) is the only Kubernetes writ
 What the backend itself does:
 - Kubernetes: read-only verbs only (common.Kubectl).
 - Processes: it starts exactly one, the staged runner, and only after launch_prep.verify_boundary() is VERIFIED again at
-  the boundary and an exclusive writer lock (flock) is held.
+  the boundary and an exclusive writer lock (flock) is held. Beside the lock it names the holder (WRITER-HOLDER.json: its pid,
+  episode, namespace, run dir) until it releases it: the connector's one scoped writer-lock exception reads it.
 - Supervision: it polls the runner, the STOP latches and a wall bound. On STOP or on exceeding the bound it sends ONE
   SIGINT; runner.py then stops the experiment group (SIGTERM, bounded wait, SIGKILL), and the guard does its own abort
   and cleanup. Past the runner's own unwind bound it SIGKILLs the runner's process group, never the guard (own session).
@@ -70,12 +71,18 @@ class BackendRefused(RuntimeError):
 _DEFAULT_READER = object()
 FAULT_ID_RE = re.compile(r'^[A-Z0-9][A-Z0-9-]{1,63}$')
 PR_SET_CHILD_SUBREAPER = 36
+# Who holds <store>/WRITER.lock (INTERFACES §3): written beside the lock right after it is taken, removed before it is released.
+# The connector Engine (connector/engine.py Conflicts, the same names) lets the lock pass only for this episode's own requests.
+WRITER_HOLDER = 'WRITER-HOLDER.json'
+WRITER_HOLDER_SCHEMA = 'odys.factory.writer-holder.v1'
 
 
-# The dual-cadence BRAIN_5S control (family_inputs.BRAIN_PLANE_5S_ENV). The staged runner execs the experiment with
-# dict(os.environ, **experiment_env), so an ambient value would reach the executor unsealed: the runner is started without it,
-# and only the sealed experiment_env (RUNNER.json) can set it.
-AMBIENT_BLANKED = ('ARENA_BRAIN_PLANE_5S',)
+# The dual-cadence BRAIN_5S control (family_inputs.BRAIN_PLANE_5S_ENV) and the live lane with the executor's intervention audit
+# (family_inputs BRAIN_LIVE_DIR_ENV, BRAIN_LIVE_CADENCE_ENV, INTERVENTION_AUDIT_DIR_ENV). The staged runner execs the experiment
+# with dict(os.environ, **experiment_env), so an ambient value would reach the executor unsealed: the runner is started without
+# them, and only the sealed experiment_env (RUNNER.json) can set them.
+AMBIENT_BLANKED = (family_inputs.BRAIN_PLANE_5S_ENV, family_inputs.BRAIN_LIVE_DIR_ENV, family_inputs.BRAIN_LIVE_CADENCE_ENV,
+                   family_inputs.INTERVENTION_AUDIT_DIR_ENV)
 
 
 def runner_env(environ=None):
@@ -283,9 +290,50 @@ class GuardedArenaBackend(lifecycle.Backend):
             os.close(fd)
             raise BackendRefused('writer lock %s is held: another Kubernetes writer is active' % self.writer_lock_path)
         self.lock_fd = fd
+        self._write_holder()
+
+    def _holder_path(self):
+        return os.path.join(os.path.dirname(os.path.abspath(self.writer_lock_path)), WRITER_HOLDER)
+
+    def _write_holder(self):
+        """WRITER-HOLDER.json beside the lock (INTERFACES §3), right after the lock is taken: this process's pid, the episode,
+        its namespace and run dir; 0600, replaced atomically (a stale record of an earlier holder is overwritten). The
+        connector reads it for its one scoped writer-lock exception; a record that cannot be written leaves the lock held
+        with no holder named, which the connector treats as any other writer (BLOCK). Never raises."""
+        path = self._holder_path()
+        tmp = '%s.tmp-%d' % (path, os.getpid())
+        doc = {'schema': WRITER_HOLDER_SCHEMA, 'pid': os.getpid(), 'episode_id': (self.expected or {}).get('episode_id'),
+               'namespace': self.namespace, 'run_dir': os.path.abspath(self.plan['run_dir']),
+               'acquired_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
+        try:
+            if os.path.lexists(tmp):
+                os.unlink(tmp)
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, 'w') as f:
+                json.dump(doc, f, indent=1, sort_keys=True)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+            self._event('WRITER_HOLDER_WRITTEN', path=path)
+        except OSError as e:
+            self._event('WRITER_HOLDER_NOT_WRITTEN', path=path, reason='%s: %s' % (type(e).__name__, e))
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+    def _remove_holder(self):
+        """Remove WRITER-HOLDER.json while the lock is still held (only this holder can have written it). Never raises."""
+        try:
+            os.unlink(self._holder_path())
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            self._event('WRITER_HOLDER_NOT_REMOVED', reason='%s: %s' % (type(e).__name__, e))
 
     def _release_lock(self):
         if self.lock_fd is not None:
+            self._remove_holder()
             fcntl.flock(self.lock_fd, fcntl.LOCK_UN)
             os.close(self.lock_fd)
             self.lock_fd = None
