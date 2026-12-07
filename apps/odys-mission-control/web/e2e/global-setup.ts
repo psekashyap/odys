@@ -163,7 +163,10 @@ async function setUp(children: ChildProcess[]) {
   start('factory-eval', bin('odys-eval-server'), ['serve', '--bundle', data('factory-v1'), '--web-dir', web, '--addr', addr(SERVERS.factoryEval), '--allow-synthetic',
     '--key-file', path.join(STATE, 'eval.key'), '--peer-origin', SERVERS.factoryBrain])
   start('ops-brain', bin('odys-brain-server'), ['--bundle', data('synthetic-v1'), '--web-dir', web, '--addr', addr(SERVERS.opsBrain), '--allow-synthetic',
-    '--live-operations', path.join(ODYS_TESTDATA, 'liveops-test-fixture')])
+    '--live-operations', path.join(ODYS_TESTDATA, 'liveops-test-fixture'),
+    // the live remediation loop's records of a campaign (TEST FIXTURE), without a connector journal: an executed
+    // decision is labelled LIVE_NOT_VERIFIED
+    '--live-observations', path.join(ODYS_TESTDATA, 'liveloop-test-fixture', 'live')])
   start('pipeline-canary', bin('odys-brain-server'), ['--bundle', data('pipeline-canary-v1'), '--web-dir', web, '--addr', addr(SERVERS.pipelineCanary), '--allow-synthetic'])
   const bundleOf: Record<keyof typeof SERVERS, string> = {
     brain: 'synthetic-v1', eval: 'synthetic-v1', canary: 'canary-v1', large: 'large-v1', pipeline: 'pipeline-v1',

@@ -5,8 +5,8 @@
 // derived (REPLAY, SHADOW or SYNTHETIC). Nothing here is computed from truth.
 import { useState } from 'react'
 import type { Envelope, Schemas } from '../api/client'
-import { LIVE_OPS_ROUTE, LIVE_ROUTE } from '../api/client'
-import { useODYS } from '../api/hooks'
+import { LIVE_OPS_ROUTE, LIVE_ROUTE, STATE_LIVE } from '../api/client'
+import { useLiveRecords, useODYS } from '../api/hooks'
 import { Loading, Panel, StateChip } from './DataState'
 import { shortSha, streamKind } from '../lib/format'
 import { ProvChip } from './Provenance'
@@ -836,26 +836,111 @@ export function DecisionEvaluations({ enabled }: { enabled: boolean }) {
 }
 
 type LiveBrain = { outcome?: string; leading_hypothesis?: string; selected_action_id?: string | null; confidence?: { value?: number; evidence_grade?: string }; mode?: string }
-type LiveGov = { result?: string; disposition?: string; effective_mode?: string; executed?: boolean; refusals?: { rule?: string; detail?: string }[] }
+type LiveGov = {
+  result?: string
+  disposition?: string
+  effective_mode?: string
+  executed?: boolean
+  action?: { kind?: string; target?: string } | null
+  refusals?: { rule?: string; detail?: string }[]
+  tier?: string | null
+  decision_hash?: string | null
+  re_governed?: boolean
+  approval_request?: { expires_at?: string } | null
+}
 type LiveHandoff = { requested?: boolean; refusal?: string | null; request?: { action?: string; target?: string; expires_at?: string } | null }
 type LiveModels = { rc?: number; streams?: Record<string, { status_counts?: Record<string, number>; reasons?: Record<string, number> }> }
 
+type LiveEpisodeRow = Schemas['ODYSLiveEpisode']
+type LiveExecution = NonNullable<Schemas['ODYSLiveObservation']['execution']>
+
+const UNVERIFIED_EXECUTION: Record<string, string> = {
+  NO_CONNECTOR_JOURNAL: 'no connector journal is configured on this server',
+  CONNECTOR_JOURNAL_DOES_NOT_VERIFY: 'the connector journal does not verify',
+  NOT_EXECUTED_IN_CONNECTOR_JOURNAL: 'not in a verified connector journal of this host',
+  EPISODE_MISMATCH: 'the connector journal executed it for another episode',
+}
+
+/** The execution of one record's decision: LIVE when the server found its executed answer in this host's verified
+ * connector journal, LIVE_NOT_VERIFIED when only the record says it was executed. */
+function ExecutionCell({ x }: { x: LiveExecution | undefined }) {
+  if (!x) return <span className="dim">not executed</span>
+  const verified = x.label === STATE_LIVE
+  return (
+    <span data-execution-label={x.label}>
+      <StateChip state={verified ? STATE_LIVE : 'LIVE_NOT_VERIFIED'} /> <b>executed</b>
+      {verified ? (
+        <div className="dim">
+          connector journal #{x.audit_seq} · {x.status}
+          {x.final_outcome ? ` · ${x.final_outcome}` : ''} · execution {x.execution_ok ? 'ok' : 'failed'}
+          {x.record_says_executed ? '' : ' (after this record was written)'}
+        </div>
+      ) : (
+        <div className="dim">as the record states: {UNVERIFIED_EXECUTION[x.reason ?? ''] ?? x.reason}</div>
+      )}
+      <div className="dim">
+        <code>{x.connector_decision_id}</code>
+      </div>
+    </span>
+  )
+}
+
+/** The episodes of the live loop: running until its summary (LIVE-LOOP.json) is written, then its mode, end and
+ * executions. */
+function LiveEpisodes({ episodes }: { episodes: LiveEpisodeRow[] }) {
+  if (episodes.length === 0) return null
+  return (
+    <ul className="odys-live-episodes">
+      {episodes.map((e) => (
+        <li key={e.episode_id} data-live-episode-id={e.episode_id} data-loop={e.loop}>
+          <code>{e.episode_id}</code> <span className="dim">{e.observations} records</span>{' '}
+          {e.loop === 'ENDED' && e.summary ? (
+            <span>
+              loop ended ({e.summary.ended_reason}) · mode {e.summary.mode} · {e.summary.decisions} decisions
+              {e.summary.executions.map((x) => (
+                <span key={x.decision_id}>
+                  {' '}
+                  · {x.action} {x.outcome}
+                </span>
+              ))}
+              {e.summary.approvals.map((a) => (
+                <span key={a.decision_hash} className="dim">
+                  {' '}
+                  · approval {a.answer.toLowerCase()}
+                </span>
+              ))}
+            </span>
+          ) : e.loop === 'LOOP_RECORD_REFUSED' ? (
+            <span>
+              loop summary not served: <code>{e.loop_refusal}</code>
+            </span>
+          ) : (
+            <span>running (no loop summary yet)</span>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /** odys-live-v1: what the ODYS Brain, the SHADOW models and governance said on the live Brain-safe views while the
- * episode ran (the live observer's records, each bound to its log by sha256). LIVE_NOT_VERIFIED, never LIVE; nothing
- * here was executed. */
+ * episode ran (the live loop's or the live observer's records, each bound to its log by sha256), polled while the
+ * episode runs. LIVE_NOT_VERIFIED; an executed decision is labelled LIVE only from the verified connector journal. */
 export function LiveObservations({ scope }: { scope: string }) {
-  const q = useODYS<Schemas['ODYSLiveSet']>(scope, LIVE_ROUTE)
+  const q = useLiveRecords<Schemas['ODYSLiveSet']>(scope, LIVE_ROUTE)
   const set = data(q.data)
   return (
     <Panel
-      title="Live observation (during the episode)"
-      subtitle="The real ODYS Brain in OBSERVE on the executor's live Brain-safe views, the SHADOW model streams and governance. As stated by the records; this server cannot verify liveness. Nothing was executed."
+      title="Live remediation loop (during the episode)"
+      subtitle="The real ODYS Brain on the executor's live Brain-safe views, the SHADOW model streams, governance and, in mode auto, what the connector executed. As stated by the records; an execution is labelled Live only when this host's verified connector journal holds it."
       env={q.data}
       testId="odys-live"
     >
       {set ? (
         <div>
           <p className="note dim">{set.statement}</p>
+          <p className="note dim">read {set.scanned_at}</p>
+          <LiveEpisodes episodes={set.episodes} />
           {set.observations.length === 0 ? <p className="note dim">No live observation was recorded.</p> : null}
           <table className="odys-table">
             <thead>
@@ -866,6 +951,7 @@ export function LiveObservations({ scope }: { scope: string }) {
                 <th>Models</th>
                 <th>Brain</th>
                 <th>Governance</th>
+                <th>Execution</th>
                 <th>Recovery handoff</th>
               </tr>
             </thead>
@@ -878,8 +964,20 @@ export function LiveObservations({ scope }: { scope: string }) {
                 const scored = Object.values(m.streams ?? {}).reduce((n, s) => n + (s.status_counts?.SCORED ?? 0), 0)
                 const ns = Object.values(m.streams ?? {}).reduce((n, s) => n + (s.status_counts?.NOT_SCOREABLE ?? 0), 0)
                 return (
-                  <tr key={o.seq} data-live-seq={o.seq} data-live-status={o.status} data-governance={g.result ?? ''} data-executed={String(g.executed ?? false)} data-handoff={h ? (h.requested ? 'REQUESTED' : 'NOT_REQUESTED') : 'OFF'}>
-                    <td>{o.seq}</td>
+                  <tr
+                    key={`${o.episode_ref}/${o.seq}`}
+                    data-live-seq={o.seq}
+                    data-live-episode={o.episode_ref}
+                    data-live-status={o.status}
+                    data-governance={g.result ?? ''}
+                    data-executed={String(g.executed ?? false)}
+                    data-execution-label={o.execution?.label ?? ''}
+                    data-handoff={h ? (h.requested ? 'REQUESTED' : 'NOT_REQUESTED') : 'OFF'}
+                  >
+                    <td>
+                      {o.seq}
+                      {set.episodes.length > 1 ? <div className="dim mono">{o.episode_ref}</div> : null}
+                    </td>
                     <td className="mono" data-freshness={o.timing?.freshness ?? ''}>
                       {o.window?.end ?? '-'}
                       {o.timing?.freshness === 'LATE' ? <div className="dim">late: processed {o.timing.lag_s} s after its cutoff</div> : null}
@@ -909,7 +1007,19 @@ export function LiveObservations({ scope }: { scope: string }) {
                     <td>
                       {g.result ? (
                         <>
-                          <b>{g.result}</b> <span className="dim">{g.disposition} · {g.effective_mode} · not executed</span>
+                          <b>{g.result}</b> <span className="dim">{g.disposition} · {g.effective_mode}</span>
+                          {g.action ? (
+                            <div>
+                              <b>{g.action.kind}</b> <code>{g.action.target}</code>
+                              {g.tier ? <span className="dim"> · {g.tier}</span> : null}
+                              {g.re_governed ? <span className="dim"> · re-governed</span> : null}
+                            </div>
+                          ) : null}
+                          {g.approval_request && g.decision_hash ? (
+                            <div className="dim" data-approval-request={g.decision_hash}>
+                              approval requested until {g.approval_request.expires_at}: <code>odys approve {g.decision_hash}</code>
+                            </div>
+                          ) : null}
                           {g.refusals?.length ? (
                             <ul className="odys-problems">
                               {g.refusals.map((r, i) => (
@@ -923,6 +1033,9 @@ export function LiveObservations({ scope }: { scope: string }) {
                       ) : (
                         '-'
                       )}
+                    </td>
+                    <td>
+                      <ExecutionCell x={o.execution} />
                     </td>
                     <td>
                       {!h ? (
@@ -946,8 +1059,9 @@ export function LiveObservations({ scope }: { scope: string }) {
           {set.refusals.length ? (
             <ul className="odys-problems">
               {set.refusals.map((r) => (
-                <li key={r.seq}>
-                  record {r.seq} not served: <code>{r.code}</code>
+                <li key={`${r.episode ?? ''}/${r.seq}`}>
+                  {r.episode ? `${r.episode} ` : ''}
+                  {r.seq ? `record ${r.seq}` : 'records'} not served: <code>{r.code}</code>
                 </li>
               ))}
             </ul>
@@ -973,7 +1087,7 @@ const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 12) : '-')
  * observation to the attribution status. LIVE_NOT_VERIFIED, never LIVE; operational, never evaluator truth; a measured
  * recovery is not proof of causality. Display only: nothing here authorizes or executes. */
 export function LiveOperations({ scope }: { scope: string }) {
-  const q = useODYS<Schemas['ODYSLiveOperationSet']>(scope, LIVE_OPS_ROUTE)
+  const q = useLiveRecords<Schemas['ODYSLiveOperationSet']>(scope, LIVE_OPS_ROUTE)
   const set = data(q.data)
   return (
     <Panel
