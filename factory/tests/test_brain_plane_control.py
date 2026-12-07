@@ -101,7 +101,7 @@ class LiveLaneSeal(fr.FactoryRoute):
                          (lane, '15', audit))
         self.assertEqual(fi.BRAIN_LIVE_CADENCE_S, 15)
         self.assertEqual(inputs['admission']['live_lane'], {'dir': lane, 'cadence_s': 15, 'intervention_audit_dir': audit})
-        self.assertEqual(plan['status'], 'PREPARED')
+        self.assertEqual(env[fi.REMEDIATION_ENV], 'false', 'the Factory itself never remediates')
 
     def test_each_is_independent(self):
         lane = os.path.join(self.root, 'lane')

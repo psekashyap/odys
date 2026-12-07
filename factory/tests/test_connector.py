@@ -946,6 +946,21 @@ class TestWriterLockEpisodeException(unittest.TestCase):
         c = {x['check']: x for x in self.f.engine.conflicts.checks(self.store)}
         self.assertFalse(c['FACTORY_WRITER_LOCK_FREE']['ok'])
 
+    def test_a_real_flock_and_this_process_as_the_holder(self):
+        """End to end on this host: /proc/locks names the flock holder's pid and that pid is alive."""
+        import fcntl
+        c = eng.Conflicts(v1_lock='/v1/WRITER.lock', v2_lock='/v2/WRITER.lock', v2_store=self.f.v2store)   # real probes
+        fd = os.open(self.lock, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.holder(pid=os.getpid())
+            got = {x['check']: x for x in c.checks(self.store, self.f.req())}['FACTORY_WRITER_LOCK_FREE']
+            self.assertTrue(got['ok'], got)
+            other = {x['check']: x for x in c.checks(self.store, self.f.req(episode='ep2'))}['FACTORY_WRITER_LOCK_FREE']
+            self.assertFalse(other['ok'], other)
+        finally:
+            os.close(fd)
+
     def test_holder_file_name_matches_the_backend(self):
         from factory import arena_episode as ae
         self.assertEqual((eng.WRITER_HOLDER, eng.WRITER_HOLDER_SCHEMA), (ae.WRITER_HOLDER, ae.WRITER_HOLDER_SCHEMA))

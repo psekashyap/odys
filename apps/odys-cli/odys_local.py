@@ -371,7 +371,11 @@ def main(argv=None):
             out = local_env.world_rbac(sl['home'], a.namespace, sl['name'], postgres=a.postgres, policy_path=a.policy)
             code = local_env.EXIT_OK if out['status'] == 'VERIFIED' else local_env.EXIT_REFUSED
         elif a.cmd == 'stop':
-            out, code = {'schema': local_env.SCHEMA + '.stop', 'latches': set_stop(_slots(base, a.cluster))}, local_env.EXIT_OK
+            # each cluster's store is the one its connector config names (local_env.connector_init factory_store): the latch
+            # the remediation Engine reads before any action
+            store = local_env.factory_store_base()
+            slots = [dict(sl, store=local_env.cluster_store(store, sl['name'])) for sl in _slots(base, a.cluster)]
+            out, code = {'schema': local_env.SCHEMA + '.stop', 'latches': set_stop(slots)}, local_env.EXIT_OK
         else:
             rows = [dict(local_env.down(sl['home'], sl['name']), slot=sl) for sl in reversed(_slots(base, a.cluster))]
             out, code = {'clusters': rows}, local_env.EXIT_OK

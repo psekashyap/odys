@@ -961,6 +961,22 @@ class SessionMode(Tmp):
         self.assertEqual([c['mode'] for c in self.calls], ['auto', 'observe', 'auto', 'auto'])
 
 
+class StopReachesTheConnectorStore(Tmp):
+    """`odys stop` sets the STOP latch of the store the cluster's connector config names (connector_init factory_store:
+    cluster_store(factory_store_base(), name)), the one the Engine reads before any action, beside the cluster home's."""
+
+    def test_stop_sets_the_latch_the_engine_reads(self):
+        spec = importlib.util.spec_from_file_location('odys_local_stop', ODYS_LOCAL)
+        ol = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ol)
+        home, store = os.path.join(self.d, 'local'), os.path.join(self.d, 'store')
+        store_mod.init(store, 'test')
+        with mock.patch.dict(os.environ, {'ODYS_LOCAL_HOME': home, 'ODYS_FACTORY_STORE': store}), mock.patch('sys.stdout', io.StringIO()):
+            self.assertEqual(ol.main(['stop', '--json']), 0)
+        self.assertTrue(os.path.lexists(store_mod.paths(le.cluster_store(store, 'odys-local'))['stop']))
+        self.assertTrue(os.path.lexists(os.path.join(home, 'STOP')))
+
+
 class NoCampaignRunner(Tmp):
     """The one multi-episode path is `odys run --all` (local_env.execute -> one factory_cli child per scenario -> fe.run).
     campaign.py keeps only the helpers that path uses (entry_seed, episode_id, gate_kwargs, guard_safety_abort) and the
