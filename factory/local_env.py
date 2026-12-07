@@ -1906,13 +1906,15 @@ def post_seal_steps(base_store, campaign_path, episode_id, out, approve_high=Non
     tools over a whole recorded campaign). mode: the campaign's remediation mode, handed to governance by argument.
     authority: the campaign's pinned authority file, handed to the Brain (None: the Brain reads the committed default;
     AUTHORITY_SHADOW: every stream SHADOW). campaign_record: hand campaign_path to governance, which accepts a MODEL_AUTHORITY
-    basis only on the authority that record names."""
+    basis only on the authority that record names. The live loop's records (<out>/live/<ep>/LIVE-LOOP.json, INTERFACES §5)
+    reach the evaluator as a separate input (--live-root <out>/live), never the Brain or the post-seal governance."""
     py = [py or sys.executable, '-I', '-B']
     ev, run = os.path.join(out, 'evidence'), os.path.join(out, 'run')
     return [('evidence', py + [os.path.join(DEMO, 'evidence_pack.py'), 'build', '--store', base_store, '--campaign', campaign_path,
                                '--episode', episode_id, '--append', '--out', ev]),
             ('run', py + [os.path.join(DEMO, 'pipeline.py'), 'run-seq', '--evidence', ev, '--out', run, '--only', episode_id,
-                          '--append', '--blinding', POST_SEAL_BLINDING] + (['--approve-high', approve_high] if approve_high else [])
+                          '--append', '--blinding', POST_SEAL_BLINDING, '--live-root', os.path.join(out, 'live')]
+             + (['--approve-high', approve_high] if approve_high else [])
              + (['--mode', mode] if mode else [])
              + (['--authority-shadow'] if authority == AUTHORITY_SHADOW else ['--authority', authority] if authority else [])
              + (['--campaign-record', campaign_path] if campaign_record else []))]
