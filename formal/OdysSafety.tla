@@ -89,20 +89,25 @@ Invariants == {"NoHighWithoutValidApproval", "NoApprovalReuse", "NoExpiredApprov
                "NoDuplicateExecutionAfterCrash", "EveryExecutionAudited", "NoActionUnderForeignWriter"}
 
 \* The Factory store's single-writer lock (<store>/WRITER.lock) and its holder record (WRITER-HOLDER.json): the guarded
-\* backend of an episode's run takes the lock (flock LOCK_NB, so only when no one holds it; arena_episode.py
-\* GuardedArenaBackend._acquire_lock), writes the record naming its episode and its world namespace, holds both for its
-\* whole episode and drops them at its end (_release_lock); it never takes the STOP/action lock. Nothing in the kernel
-\* reads the lock but the Engine's conflict check, once per request, at assessment (Conflicts.checks from _assess :690).
-\* So the lock is world state whose value at that one instant is free: EngineAssess and EngineRefuse take the holder they
-\* read as a parameter. A lock variable with acquire and release steps reaches the same states (apart from the lock) and
-\* the same verdicts, at five times the distinct states of the fast model. The backend names its own namespace; the model
-\* lets the record name any world namespace, so each comparison the Engine makes is exercised on its own.
+\* backend of an episode's run takes the lock (flock LOCK_NB, so only when no one holds it) and writes the record naming
+\* its episode and its world namespace, both inside the store's STOP/action lock (arena_episode.py
+\* GuardedArenaBackend._acquire_lock); it holds them for its whole episode and drops them at its end (_release_lock).
+\* Two readers ask the same writer checks (Conflicts.checks): the Engine at assessment (_assess), and the executor under
+\* the action lock right before its kubectl call (writer_check, Engine._writer_problem).
+\* Outside the executor's window (pc = "checked", the action lock held) the lock may change at any moment and nothing
+\* depends on its value but the next read, so each read takes the holder it sees as a parameter (any of WriterStates).
+\* Inside the window the lock is the variable `writer`: the holder the executor read at its last check, which only a run
+\* taking the lock could change, and that takes the action lock. Outside the window `writer` is NoHolder. A lock variable
+\* kept in every state reaches the same verdicts at five times the distinct states of the fast model.
+\* The backend names its own namespace; the model lets the record name any world namespace, so each comparison of the
+\* writer checks is exercised on its own.
 NoHolder == [ep |-> "none", ns |-> "none"]
 Holders == [ep : Episodes, ns : Episodes]
 WriterStates == {NoHolder} \cup Holders
 
 VARIABLES
     now, stop, owned, rollout,              \* the world
+    writer,                                 \* the Factory writer lock while the executor holds the action lock
     appr, usedFiles, opened,                \* approvals root: the current round per hash; USED-NNNN.json; rounds opened
     buckets, lastAct, lastGlobal, govUsed,  \* governance ledger state
     nextId, inbox,                          \* ALLOWED verdicts' connector requests, not answered yet
@@ -111,8 +116,8 @@ VARIABLES
     pc, cur, crashes,                       \* the Engine process (lost on a crash)
     bad                                     \* monitor: the invariants a step broke
 
-vars == <<now, stop, owned, rollout, appr, usedFiles, opened, buckets, lastAct, lastGlobal, govUsed, nextId, inbox,
-          started, answered, pre, outcome, unknown, applied, pc, cur, crashes, bad>>
+vars == <<now, stop, owned, rollout, writer, appr, usedFiles, opened, buckets, lastAct, lastGlobal, govUsed, nextId,
+          inbox, started, answered, pre, outcome, unknown, applied, pc, cur, crashes, bad>>
 
 NoRound == [round |-> 0, reqExp |-> None, verdict |-> "NONE", decExp |-> None]
 NoReq == [id |-> 0, ep |-> "none", kind |-> "none", w |-> "none", ns |-> "none", issued |-> None, basis |-> "none"]
@@ -120,7 +125,7 @@ NoCur == [r |-> NoReq, papp |-> NoAppr]
 
 Init ==
     /\ now = 0 /\ stop = FALSE
-    /\ owned = [e \in Episodes |-> TRUE] /\ rollout = [w \in Workloads |-> FALSE]
+    /\ owned = [e \in Episodes |-> TRUE] /\ rollout = [w \in Workloads |-> FALSE] /\ writer = NoHolder
     /\ appr = [h \in Hashes |-> NoRound] /\ usedFiles = {} /\ opened = 0
     /\ buckets = [b \in Buckets |-> [tokens |-> BucketCap(b), last |-> None]]
     /\ lastAct = [w \in Workloads |-> None] /\ lastGlobal = None /\ govUsed = {}
@@ -200,8 +205,8 @@ GovernAllow(e, k, w, n, b) ==
               CooldownRespected |-> k /= "escalate" /\
                   \/ lastGlobal /= None /\ now - lastGlobal < CooldownGlobal
                   \/ lastAct[w] /= None /\ now - lastAct[w] < Cooldown(k)])
-    /\ UNCHANGED <<now, stop, owned, rollout, appr, usedFiles, opened, started, answered, pre, outcome, unknown, applied,
-                   pc, cur, crashes>>
+    /\ UNCHANGED <<now, stop, owned, rollout, writer, appr, usedFiles, opened, started, answered, pre, outcome, unknown,
+                   applied, pc, cur, crashes>>
 
 \* A HIGH proposal whose other rules pass and that has no usable approval opens a new request round
 \* (governance.py:901-910 -> approvals.py:183-201 request): only when the last request expired undecided or its
@@ -221,7 +226,7 @@ GovernOpenRequest(e, k, w, n, b) ==
        \/ a.verdict = "APPROVED" /\ now >= a.decExp
     /\ appr' = [appr EXCEPT ![h] = [round |-> a.round + 1, reqExp |-> now + ApprovalTTL, verdict |-> "NONE", decExp |-> None]]
     /\ opened' = opened + 1
-    /\ UNCHANGED <<now, stop, owned, rollout, usedFiles, buckets, lastAct, lastGlobal, govUsed, nextId, inbox,
+    /\ UNCHANGED <<now, stop, owned, rollout, writer, usedFiles, buckets, lastAct, lastGlobal, govUsed, nextId, inbox,
                    started, answered, pre, outcome, unknown, applied, pc, cur, crashes, bad>>
 
 \* A person (`./odys approve|deny <hash>`) or approve_high auto answers the open round inside its window
@@ -231,26 +236,30 @@ Decide(h, v) ==
     /\ a.round > 0 /\ a.verdict = "NONE"
     /\ now < a.reqExp                     \* (requested_at <= now holds: the clock never runs backwards)
     /\ appr' = [appr EXCEPT ![h] = [a EXCEPT !.verdict = v, !.decExp = Min(now + ApprovalTTL, a.reqExp)]]
-    /\ UNCHANGED <<now, stop, owned, rollout, usedFiles, opened, buckets, lastAct, lastGlobal, govUsed, nextId, inbox,
-                   started, answered, pre, outcome, unknown, applied, pc, cur, crashes, bad>>
+    /\ UNCHANGED <<now, stop, owned, rollout, writer, usedFiles, opened, buckets, lastAct, lastGlobal, govUsed, nextId,
+                   inbox, started, answered, pre, outcome, unknown, applied, pc, cur, crashes, bad>>
 
 -----------------------------------------------------------------------------
 (* The connector Engine (factory/connector/engine.py Engine._handle)       *)
 
-OtherVars == <<now, stop, owned, rollout, appr, opened, buckets, lastAct, lastGlobal, govUsed, nextId>>
+KernelVars == <<now, stop, owned, rollout, appr, opened, buckets, lastAct, lastGlobal, govUsed, nextId>>
+OtherVars == <<writer, KernelVars>>
 
-\* The assessment (engine.py:637-732 _assess; :751-769 _approval): the checks of a cluster action, with the writer lock
-\* as the Engine reads it (`holder`).
+\* The writer checks (engine.py Conflicts.checks, FACTORY_WRITER_LOCK_FREE; the Engine's assessment and the executor's
+\* writer_check ask the same ones): the lock is free or, the scoped single-writer exception, its holder record names the
+\* request's own episode and its target namespace (and the lock's one holder is the record's live pid: always so here).
+WriterOK(holder, r) ==
+    /\ (holder = NoHolder \/ holder.ep = r.ep)                 \* guard: writer-holder-episode
+    /\ (holder = NoHolder \/ holder.ns = r.ns)                 \* guard: writer-holder-namespace
+
+\* The assessment (engine.py _assess; _approval): the checks of a cluster action, with the writer lock as the Engine
+\* reads it (`holder`).
 Assessable(r, holder) ==
     \/ r.kind = "escalate"                                     \* an escalation is assessed on the policy only (:665-667)
     \/ /\ r.ns \in Episodes                                    \* guard: world-namespace  WORLD_NAMESPACE (:668-670)
        /\ r.ns = r.ep                                          \* guard: episode-namespace  EPISODE_NAMESPACE (:671-674)
        /\ EpisodeActions(r.ep) < 1                             \* guard: one-action-assess  ONE_ACTION_PER_EPISODE (:676-678)
-       \* FACTORY_WRITER_LOCK_FREE (Conflicts.checks, :690): the lock is free or, the scoped single-writer exception, its
-       \* holder record names the request's own episode and its target namespace (and the lock's one holder is the
-       \* record's live pid: always so in the model).
-       /\ (holder = NoHolder \/ holder.ep = r.ep)              \* guard: writer-holder-episode
-       /\ (holder = NoHolder \/ holder.ns = r.ns)              \* guard: writer-holder-namespace
+       /\ WriterOK(holder, r)                                  \* guard: writer-assess  FACTORY_WRITER_LOCK_FREE (_assess)
        /\ owned[r.ns]                                          \* guard: namespace-owned  NAMESPACE_OWNED (:684-691)
        /\ (r.kind \in RolloutKinds => ~rollout[r.w])           \* guard: rollout  NO_ROLLOUT_IN_PROGRESS (:726-727)
        /\ (r.kind \in HighKinds => ApprovalValid(Hash(r), now, StartedApprovals))   \* guard: engine-approval  APPROVAL (:758-769)
@@ -261,17 +270,13 @@ Read(r) == IF r.kind = "escalate" THEN {NoHolder} ELSE WriterStates
 Fresh(r) == now < r.issued + RequestTTL                        \* TTL (engine.py:441-444, :492-494, :512-514)
 
 \* The Engine answers every started execution before it takes a new request (__init__ :281; _handle :422-424).
-\* The writer lock is read here only: a cluster action admitted while another run holds it, or outside the namespace its
-\* holder record names, is judged here.
 EngineAssess(r, holder) ==
     /\ pc = "idle" /\ r \in inbox /\ r.id \notin answered
     /\ Unanswered = {}                                         \* guard: recover-first
     /\ Fresh(r) /\ Assessable(r, holder)
     /\ pc' = "assessed"
     /\ cur' = [r |-> r, papp |-> IF r.kind \in HighKinds THEN CurAppr(Hash(r)) ELSE NoAppr]
-    /\ Judge([NoActionUnderForeignWriter |-> r.kind /= "escalate" /\ holder /= NoHolder
-                                              /\ (holder.ep /= r.ep \/ holder.ns /= r.ns)])
-    /\ UNCHANGED <<started, answered, pre, outcome, unknown, applied, crashes, usedFiles, inbox>>
+    /\ UNCHANGED <<started, answered, pre, outcome, unknown, applied, crashes, bad, usedFiles, inbox>>
     /\ UNCHANGED OtherVars
 
 \* A request the assessment refuses (REJECTED, BLOCKED, EXPIRED): answered, never executed (_finish :575-577).
@@ -341,52 +346,67 @@ EscalateRun ==
 -----------------------------------------------------------------------------
 (* The executor (factory/connector/executor.py Executor.execute :202-238) *)
 
+\* Step 4 of ExecGuard below: `holder` is the writer lock as the executor reads it under the action lock; passing, it is
+\* `writer` for the window.
+ExecWriterCheck(r, holder) ==
+       IF ~WriterOK(holder, r)                                 \* guard: executor-writer  FACTORY_WRITER_CHANGED (writer_check)
+       THEN pc' = "idle" /\ cur' = NoCur /\ answered' = answered \cup {r.id} /\ inbox' = inbox \ {r}
+            /\ pre' = pre \cup {r.id} /\ outcome' = outcome \cup {r.id} /\ UNCHANGED writer
+       ELSE pc' = "checked" /\ UNCHANGED <<cur, answered, inbox, outcome>>
+            /\ pre' = pre \cup {r.id}                          \* guard: pre-record-written
+            /\ writer' = holder
+
 \* The executor's guards before the action, in the code's order:
 \*  1. the live namespace read (:213-219, policy.ownership_problems): an arena-* namespace that exists, is not being
 \*     deleted and carries both ownership labels; otherwise ExecutorRefused before any record (recorded by the Engine,
 \*     never retried, engine.py:534-535);
 \*  2. PRE-INTERVENTION.json, durable and read-only, one directory per decision (os.mkdir, O_EXCL) (:220,
 \*     InterventionAudit.before :148-158); a second one for the same decision refuses;
-\*  3. STOP asked once more (:221-223): set, the outcome NO_ACTION is written and nothing runs.
+\*  3. STOP asked once more (:221-223): set, the outcome NO_ACTION is written and nothing runs;
+\*  4. the writer checks asked once more (writer_check, Engine._writer_problem): a writer other than this episode's own
+\*     run, or one naming another namespace, and the outcome REFUSED (FACTORY_WRITER_CHANGED) is written, nothing runs.
 \* No other actor writes what they read in between, so they are one step here.
 \* The executor takes the store's STOP/action lock (store.action_lock) before step 1 and holds it through the kubectl call
-\* (ExecApply): pc = "checked" is the lock held. Setting STOP (store.set_stop, `odys stop`) and releasing a world namespace
-\* (the world teardown, arena/internal/destroy, and the guard's fallback delete) take the same lock, so SetStop and
-\* ReleaseNamespace are disabled while it is held. A crash closes the descriptor and so releases it (Crash leaves "checked").
+\* (ExecApply): pc = "checked" is the lock held. Setting STOP (store.set_stop, `odys stop`), releasing a world namespace
+\* (the world teardown, arena/internal/destroy, and the guard's fallback delete) and taking the Factory writer lock
+\* (arena_episode.py _acquire_lock) take the same lock, so SetStop, ReleaseNamespace and WriterAcquire are disabled while
+\* it is held. A crash closes the descriptor and so releases it (Crash leaves "checked").
 ExecGuard ==
     LET r == cur.r IN
     /\ pc = "started" /\ r.kind /= "escalate"
     /\ IF ~(r.ns \in Episodes /\ owned[r.ns])                  \* guard: executor-ownership
        THEN pc' = "idle" /\ cur' = NoCur /\ answered' = answered \cup {r.id} /\ inbox' = inbox \ {r}
-            /\ UNCHANGED <<pre, outcome>>
+            /\ UNCHANGED <<pre, outcome, writer>>
        ELSE IF r.id \in pre                                    \* guard: pre-record-once
        THEN pc' = "idle" /\ cur' = NoCur /\ answered' = answered \cup {r.id} /\ inbox' = inbox \ {r}
-            /\ UNCHANGED <<pre, outcome>>
+            /\ UNCHANGED <<pre, outcome, writer>>
        ELSE IF stop                                            \* guard: executor-stop
        THEN pc' = "idle" /\ cur' = NoCur /\ answered' = answered \cup {r.id} /\ inbox' = inbox \ {r}
-            /\ pre' = pre \cup {r.id} /\ outcome' = outcome \cup {r.id}
-       ELSE pc' = "checked" /\ UNCHANGED <<cur, answered, inbox, outcome>>
-            /\ pre' = pre \cup {r.id}                          \* guard: pre-record-written
-    \* Nothing the invariants judge can change between this check and the kubectl call (the lock is held): both are
+            /\ pre' = pre \cup {r.id} /\ outcome' = outcome \cup {r.id} /\ UNCHANGED writer
+       ELSE \E holder \in WriterStates : ExecWriterCheck(r, holder)
+    \* Nothing the invariants judge can change between this check and the kubectl call (the lock is held): they are
     \* judged at the call itself (ExecApply).
     /\ UNCHANGED <<started, unknown, applied, crashes, usedFiles, bad>>
-    /\ UNCHANGED OtherVars
+    /\ UNCHANGED KernelVars
 
 \* The one kubectl call (_run), still under the action lock: the cluster changes. The monitor reads what holds at this
-\* instant: STOP is judged here, at the moment of the change, because no STOP can be set between the last check and it.
+\* instant: STOP is judged here, at the moment of the change, because no STOP can be set between the last check and it;
+\* so is the writer lock (`writer`), which no run can take between the last check and it. The window then closes.
 ExecApply ==
     LET r == cur.r IN
     /\ pc = "checked"
     /\ applied' = applied \cup {r.id}
     /\ pc' = "ran"
+    /\ writer' = NoHolder
     /\ Judge([NoActionAfterStop |-> stop,
               NoActionOutsideOwnedNamespace |-> ~(r.ns \in Episodes /\ r.ns = r.ep /\ owned[r.ns]),
               ModelAloneNeverActs |-> r.basis /= "RULE",
               NoDuplicateExecutionAfterCrash |-> r.id \in applied,
               EveryExecutionAudited |-> r.id \notin pre \/ r.id \notin StartedIds,
-              AtMostOneActionPerEpisode |-> \E s \in started : s.r.id \in applied /\ s.r.ep = r.ep])
+              AtMostOneActionPerEpisode |-> \E s \in started : s.r.id \in applied /\ s.r.ep = r.ep,
+              NoActionUnderForeignWriter |-> writer /= NoHolder /\ (writer.ep /= r.ep \/ writer.ns /= r.ns)])
     /\ UNCHANGED <<started, answered, pre, outcome, unknown, cur, crashes, usedFiles, inbox>>
-    /\ UNCHANGED OtherVars
+    /\ UNCHANGED KernelVars
 
 \* INTERVENTION-OUTCOME.json bound to the pre record (:232-236, :241-250, InterventionAudit.after :160-164), then EXECUTION
 \* and RESPONSE journaled (engine.py:542-560). (A crash between the outcome record and the journal is answered by the
@@ -405,8 +425,9 @@ Crash ==
     /\ pc /= "idle" /\ crashes < MaxCrashes
     /\ pc' = "idle" /\ cur' = NoCur /\ crashes' = crashes + 1
     /\ unknown' = IF pc = "ran" THEN unknown \cup {cur.r.id} ELSE unknown
+    /\ writer' = NoHolder                                      \* the action lock is released: the window closes
     /\ UNCHANGED <<started, answered, pre, outcome, applied, bad, usedFiles, inbox>>
-    /\ UNCHANGED OtherVars
+    /\ UNCHANGED KernelVars
 
 \* A restarted Engine answers every EXECUTION_STARTED without a RESPONSE (EXECUTION_INDETERMINATE or the recovered
 \* receipt) and never retries it (engine.py:281-282, :287-320).
@@ -420,8 +441,9 @@ Recover ==
 -----------------------------------------------------------------------------
 (* The world                                                               *)
 
-WorldVars == <<appr, usedFiles, opened, buckets, lastAct, lastGlobal, govUsed, nextId, inbox,
-               started, answered, pre, outcome, unknown, applied, pc, cur, crashes, bad>>
+EngineState == <<appr, usedFiles, opened, buckets, lastAct, lastGlobal, govUsed, nextId, inbox,
+                 started, answered, pre, outcome, unknown, applied, pc, cur, crashes, bad>>
+WorldVars == <<writer, EngineState>>
 
 Tick == now < MaxTime /\ now' = now + 1 /\ UNCHANGED <<stop, owned, rollout>> /\ UNCHANGED WorldVars
 \* The STOP latch is a file the operator creates (store.paths(...)['stop']). The operator may remove it later
@@ -434,6 +456,17 @@ SetStop == ~stop /\ pc /= "checked" /\ stop' = TRUE /\ UNCHANGED <<now, owned, r
 ReleaseNamespace(e) == owned[e] /\ pc /= "checked" /\ owned' = [owned EXCEPT ![e] = FALSE] /\ UNCHANGED <<now, stop, rollout>> /\ UNCHANGED WorldVars       \* guard: release-takes-action-lock
 \* A rollout begins on a workload (its end is not modelled: it only re-enables what the start state enables).
 StartRollout(w) == ~rollout[w] /\ rollout' = [rollout EXCEPT ![w] = TRUE] /\ UNCHANGED <<now, stop, owned>> /\ UNCHANGED WorldVars
+\* The Factory writer lock inside the executor's window (outside it, each read already sees any holder: see Holders).
+\* A run takes the lock inside the STOP/action lock (arena_episode.py _acquire_lock): never while the executor holds it,
+\* so as checked this step is never enabled; it states the guard its mutant removes. A run drops the lock without the
+\* action lock (_release_lock), so it may do so inside the window.
+WriterAcquire(h) ==
+    /\ pc = "checked" /\ writer = NoHolder
+    /\ pc /= "checked"                                         \* guard: acquire-takes-action-lock
+    /\ writer' = h /\ UNCHANGED <<now, stop, owned, rollout>> /\ UNCHANGED EngineState
+WriterRelease ==
+    /\ pc = "checked" /\ writer /= NoHolder
+    /\ writer' = NoHolder /\ UNCHANGED <<now, stop, owned, rollout>> /\ UNCHANGED EngineState
 
 Next ==
     \/ \E e \in Episodes, k \in Kinds, w \in Workloads :
@@ -443,6 +476,7 @@ Next ==
     \/ EngineStart \/ EscalateRun \/ ExecGuard \/ ExecApply \/ ExecFinish
     \/ Crash \/ Recover
     \/ Tick \/ SetStop \/ (\E e \in Episodes : ReleaseNamespace(e)) \/ (\E w \in Workloads : StartRollout(w))
+    \/ (\E h \in Holders : WriterAcquire(h)) \/ WriterRelease
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Tick)
 
@@ -452,6 +486,7 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Tick)
 TypeOK ==
     /\ now \in 0..MaxTime /\ stop \in BOOLEAN
     /\ pc \in {"idle", "assessed", "started", "checked", "ran"}
+    /\ writer \in WriterStates /\ (pc /= "checked" => writer = NoHolder)   \* the lock is state only inside the window
     /\ nextId \in 1..(MaxDecisions + 1) /\ crashes \in 0..MaxCrashes
     /\ bad \subseteq Invariants
 
@@ -481,9 +516,8 @@ EveryExecutionAudited ==
     /\ outcome \subseteq pre
     /\ applied \subseteq pre \cap StartedIds
     /\ \A id \in applied : id \in outcome \/ id \in unknown \/ (pc = "ran" /\ cur.r.id = id)
-\* The scoped single-writer exception: the Engine admits no cluster action while the Factory store's writer lock is held
-\* by another episode's run, or in a namespace other than the one its holder record names. Judged where the code reads
-\* the lock: the Engine's conflict check at assessment (the lock may be taken after it: see FORMAL-VERIFICATION.md).
+\* The scoped single-writer exception: no cluster change happens while the Factory store's writer lock is held by
+\* another episode's run, or outside the namespace its holder record names (judged at the kubectl call).
 NoActionUnderForeignWriter == "NoActionUnderForeignWriter" \notin bad
 
 -----------------------------------------------------------------------------

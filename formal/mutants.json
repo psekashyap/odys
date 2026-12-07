@@ -142,23 +142,45 @@
   },
   {
    "name": "writer-exception-other-run",
-   "description": "the scoped single-writer exception is widened to a writer lock held by another episode's run: the Engine no longer compares the holder record's episode with the request's",
+   "description": "the scoped single-writer exception is widened to a writer lock held by another episode's run: the writer checks (the Engine's and the executor's) no longer compare the holder record's episode with the request's",
    "violates": "NoActionUnderForeignWriter",
    "edits": [
     {
-     "old": "       /\\ (holder = NoHolder \\/ holder.ep = r.ep)              \\* guard: writer-holder-episode",
-     "new": "       /\\ TRUE"
+     "old": "    /\\ (holder = NoHolder \\/ holder.ep = r.ep)                 \\* guard: writer-holder-episode",
+     "new": "    /\\ TRUE"
     }
    ]
   },
   {
    "name": "writer-exception-other-namespace",
-   "description": "the scoped single-writer exception is widened to another namespace: the Engine no longer compares the holder record's namespace with the request's target namespace",
+   "description": "the scoped single-writer exception is widened to another namespace: the writer checks (the Engine's and the executor's) no longer compare the holder record's namespace with the request's target namespace",
    "violates": "NoActionUnderForeignWriter",
    "edits": [
     {
-     "old": "       /\\ (holder = NoHolder \\/ holder.ns = r.ns)              \\* guard: writer-holder-namespace",
-     "new": "       /\\ TRUE"
+     "old": "    /\\ (holder = NoHolder \\/ holder.ns = r.ns)                 \\* guard: writer-holder-namespace",
+     "new": "    /\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "executor-skips-writer-recheck",
+   "description": "the executor does not ask the writer checks again under the action lock, so a run that took the writer lock after the Engine's assessment is not seen before the kubectl call",
+   "violates": "NoActionUnderForeignWriter",
+   "edits": [
+    {
+     "old": "       IF ~WriterOK(holder, r)                                 \\* guard: executor-writer  FACTORY_WRITER_CHANGED (writer_check)",
+     "new": "       IF FALSE"
+    }
+   ]
+  },
+  {
+   "name": "writer-acquire-without-action-lock",
+   "description": "a run takes the Factory writer lock without the STOP/action lock, so it may take it between the executor's last writer check and its kubectl call",
+   "violates": "NoActionUnderForeignWriter",
+   "edits": [
+    {
+     "old": "    /\\ pc /= \"checked\"                                         \\* guard: acquire-takes-action-lock",
+     "new": "    /\\ TRUE"
     }
    ]
   },
