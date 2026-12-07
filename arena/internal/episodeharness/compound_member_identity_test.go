@@ -81,7 +81,7 @@ func TestRC10PreservedScenarioPinsAreByteForByte(t *testing.T) {
 		t.Fatalf("a released scenario identity moved:\n got:\n%s\nwant:\n%s", got, want)
 	}
 	for _, l := range strings.Split(strings.TrimSpace(string(want)), "\n")[1:] {
-		if f := strings.Split(l, "\t"); len(f) < 4 || (f[1] != "4" && f[1] != "5" && f[1] != "6" && f[1] != "7") {
+		if f := strings.Split(l, "\t"); len(f) < 4 || (f[1] != "12" && f[1] != "5" && f[1] != "6" && f[1] != "7") {
 			t.Fatalf("pin %q is not a released version", l)
 		}
 	}

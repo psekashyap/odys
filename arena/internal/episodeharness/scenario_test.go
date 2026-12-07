@@ -156,11 +156,11 @@ func TestScenarioConstructionIsDeterministic(t *testing.T) {
 // episodeharness.Version, which changes these.
 func TestScenarioDigestsArePinned(t *testing.T) {
 	want := map[episodeharness.ID]string{
-		episodeharness.E1: "sha256:3ce1918618da25d85e81c5e9b38eaa9af4fc09bec686b229410639df15a2aef2",
-		episodeharness.E2: "sha256:4d1311756ad17490d2824bea3a044b397bc077fb70f96317d74a152e77009c18",
-		episodeharness.E3: "sha256:133312f5a14eec7a426f3306a8755725a1dc20a1a7bbab9dbb17cb85e04751cd",
-		episodeharness.E4: "sha256:72f7097aac3c8211659dc31cdb20094b54a0ab5615c420f9f517868a763dfb04",
-		episodeharness.E5: "sha256:6f690259e6c6aa524e3f1e66d417d5dab533a9c8fd8b6d08844f82426c206e85",
+		episodeharness.E1: "sha256:4742936890d921b5af19f1337fba6baa26f304fcbcf72ccd824905fc8c476f71",
+		episodeharness.E2: "sha256:9a56ed867d42fc69b43850c827b5bcc139986397c74371f319a12dc888fe6bcd",
+		episodeharness.E3: "sha256:fb3288ca3b745d689605da5dc4f8663b8c8ed67d7c7be88fb94097ba84591c55",
+		episodeharness.E4: "sha256:bfdbcf83c56eef057eb8d529aa41584ddb0bf99658b73ecb71df20b697d84602",
+		episodeharness.E5: "sha256:38af6f6f1ce7bebefd634474ee552d6a94e971a9b7d4f348d915610db572300a",
 	}
 	for _, sc := range allScenarios(t) {
 		d, err := sc.Digest()

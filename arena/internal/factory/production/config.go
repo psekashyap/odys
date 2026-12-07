@@ -652,10 +652,10 @@ func (a Authority) validateContracts() error {
 			return bad("%s %q, this build's contract is %q", v.name, v.got, v.want)
 		}
 	}
-	// The harness's fixed Factory timing: a 1320 s window, a v5 fault
-	// injected from 180 s and removed at its 900 s backstop.
-	if c.HealthyScenarioVersion != 4 || c.ControlledFaultScenarioVersion != 5 || c.ObservationWindowSeconds != 1320 ||
-		c.HarnessBaselineSeconds != 120 || c.PreInjectionSegmentSeconds != 180 || c.FaultActiveSeconds != 900 {
+	// The harness's fixed Factory timing: a 1020 s window, a v5 fault
+	// injected from 180 s and removed at its 600 s backstop.
+	if c.HealthyScenarioVersion != 12 || c.ControlledFaultScenarioVersion != 5 || c.ObservationWindowSeconds != 1020 ||
+		c.HarnessBaselineSeconds != 120 || c.PreInjectionSegmentSeconds != 180 || c.FaultActiveSeconds != 600 {
 		return bad("episode timing contract %+v", c)
 	}
 	if a.Cohort.KubeSystemUID == "" || len(a.Cohort.Nodes) == 0 || a.Cohort.HostCPUs <= 0 || a.Cohort.HostMemTotalGiBMin <= 0 {
@@ -864,10 +864,15 @@ func validateFamilyBinding(f FaultFamily, actuator, kind string, faultActiveSeco
 	}
 	if f.Family == "DB_LOCK_CONTENTION" {
 		for _, rung := range f.Ladder {
-			// The lock is held for the pre-backstop 240 s window: the
-			// actuator bounds hold_ms at 300 s, below the 900 s backstop
-			// (faultActiveSeconds), so the lock clears natively at its hold
-			// and the held fault ends there (episodeharness.holdToBackstop).
+			// The lock is held 240 s, not to the 600 s backstop
+			// (faultActiveSeconds): the 300 s maximum is a safety bound,
+			// not configuration -- the F4 actuator's parameter range and,
+			// independently, the datastore capability (maxRowLockHold)
+			// refuse a longer hold, and the F04-BOUNDED-LOCK rule admits
+			// at most 240 s (docs/SAFETY.md). The lock clears natively at
+			// its hold and the held fault ends there
+			// (episodeharness.holdToBackstop), so an F04 remediation, and
+			// any HIGH approval it needs, must land within onset + 240 s.
 			if rung["hold_ms"] != DBLockHoldMs || DBLockHoldMs > int64(faultActiveSeconds)*1000 {
 				return bad("DB_LOCK_CONTENTION hold_ms must be the fixed %d ms lock hold", DBLockHoldMs)
 			}

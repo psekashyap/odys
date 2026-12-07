@@ -49,8 +49,11 @@ const (
 // a constructor's plan, schedule, timing or telemetry policy must bump it.
 //
 // v2 added the required-observation telemetry policy. v4 admits the
-// provider actuators and the explicit load traffic tier.
-const Version = 4
+// provider actuators and the explicit load traffic tier. v12 (5 to 11 are
+// the overlay and compound versions below) is the fixed Factory timing's
+// 17 min observation window (ObservationWindow), the same for every
+// scenario.
+const Version = 12
 
 // FactoryFaultVersion is the version of a faulted Factory-v4 scenario
 // (D7F4 production, decision D3): the unchanged E2 reference shape whose
@@ -76,11 +79,11 @@ const FactoryFaultMaxPreInjection = 240 * time.Second
 
 // FactoryFaultTTL is the fault backstop of a FactoryFaultVersion scenario:
 // the fault is removed at onset + FactoryFaultTTL unless an ODYS remediation
-// cleared it first. 900 s = detection allowance (120 s) + HIGH approval TTL
-// (600 s) + evaluation window (180 s), the same in every mode: whether a
+// cleared it first. 600 s = detection allowance (120 s) + HIGH approval TTL
+// (300 s) + evaluation window (180 s), the same in every mode: whether a
 // remediation runs never changes the schedule, so the arm stays blinded.
 // Adaptive early removal is off for these scenarios (holdsToBackstop).
-const FactoryFaultTTL = 900 * time.Second
+const FactoryFaultTTL = 600 * time.Second
 
 const scenarioSchema = "arena.episodeharness.scenario.v2"
 
@@ -91,11 +94,11 @@ const scenarioSchema = "arena.episodeharness.scenario.v2"
 // The traffic tier is therefore an axis of its own: every tier has its own
 // healthy control in the scenario catalogue, so load never predicts a fault.
 //
-// The window is 22 min: the latest FactoryFaultVersion onset (240 s), its
-// backstop (FactoryFaultTTL, 900 s) and a recovery tail of at least 180 s
+// The window is 17 min: the latest FactoryFaultVersion onset (240 s), its
+// backstop (FactoryFaultTTL, 600 s) and a recovery tail of at least 180 s
 // (Timing.RecoveryObservation + MinRecoveryTailAfterFaults) after it.
 var (
-	ObservationWindow = 22 * time.Minute
+	ObservationWindow = 17 * time.Minute
 	Traffic           = trafficprofile.Profile{Kind: trafficprofile.Normal, BaseRPS: 10}
 	// LoadTraffic is the elevated deterministic tier for coupled
 	// "under load" catalogue scenarios and their healthy control.

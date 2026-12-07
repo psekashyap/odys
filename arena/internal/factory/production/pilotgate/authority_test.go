@@ -21,7 +21,9 @@ import (
 
 // embeddedPilotSHA256 is the content hash of the embedded revision-2 pilot
 // authority: LoadPilot is unchanged.
-const embeddedPilotSHA256 = "64f2bb52b0dfb92e24ad442d152aa87fec7551886daa4cbd3b28db610c102582"
+// Re-pinned 2026-12-07 for the fixed Factory timing contract (1020 s window,
+// 600 s backstop, healthy scenario v12).
+const embeddedPilotSHA256 = "30598d1cc77ca0cff6ff91f85baeea2dc4ff555dab6ee2ef172ea299d55a9c7e"
 
 func shaHex(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 
@@ -218,7 +220,9 @@ func TestNFGateProviderSlotReceiptUnderTheProviderPolicy(t *testing.T) {
 			ActuatorID: "F-KAFKA-CONSUMER-SLOWDOWN", Family: "KAFKA_CONSUMER_SLOWDOWN", TargetKind: "kafka", TargetService: "svc-004", TargetSlot: "q0",
 			Params: map[string]int64{"partition": -1}, ReceiptSHA256: shaHex(receipt)}}
 	}
-	unverified := func(v slotadmission.Verdict) bool { return strings.Contains(strings.Join(v.Reasons, ";"), "IMPLEMENTED_UNVERIFIED") }
+	unverified := func(v slotadmission.Verdict) bool {
+		return strings.Contains(strings.Join(v.Reasons, ";"), "IMPLEMENTED_UNVERIFIED")
+	}
 	v, reason, err := mk(slotadmission.DefaultPolicy()).AdmitObserved(observed, testBuild, nil, nil)
 	if err == nil || reason != production.RefuseGateAAttestationRejected || !unverified(v) {
 		t.Fatalf("kafka receipt under the default policy: %s %v %v", reason, err, v.Reasons)

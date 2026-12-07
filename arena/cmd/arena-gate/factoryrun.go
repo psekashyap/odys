@@ -208,8 +208,8 @@ func runFactoryEpisode(args []string, stdout, stderr io.Writer, d deps) int {
 		// The fixed Factory timing (INTERFACES section 6): the bare
 		// single-fault E2 runs as the FactoryFaultVersion overlay of the
 		// world's own load-profile plan -- the plan this run's world drives
-		// (episodeSpec) --, so its fault is held to the 900 s backstop in a
-		// 22 min window instead of being removed once its effect is
+		// (episodeSpec) --, so its fault is held to the 600 s backstop in a
+		// 17 min window instead of being removed once its effect is
 		// established. With experiment options the options' timing applies
 		// (v2FrontDoor makes the same overlay first).
 		if scenario, err = factoryBackstopScenario(scenario, bundle.World); err != nil {

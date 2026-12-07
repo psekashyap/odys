@@ -30,9 +30,9 @@ func v5(t *testing.T, id string) episodeharness.Scenario {
 
 // Item 6 (fixed Factory timing): adaptive early removal is OFF for a
 // FactoryFaultVersion scenario. The effect is still established adaptively
-// (EFFECT_ESTABLISHED), but the fault stays in place until its 900 s
+// (EFFECT_ESTABLISHED), but the fault stays in place until its 600 s
 // backstop, whatever its recovery mode, and the capture window stays the
-// predeclared 22 min.
+// predeclared 17 min.
 func TestFactoryFaultHoldsToTheBackstop(t *testing.T) {
 	for _, id := range []string{f2, f6} {
 		t.Run(id, func(t *testing.T) {
@@ -40,7 +40,7 @@ func TestFactoryFaultHoldsToTheBackstop(t *testing.T) {
 			sc := v5(t, id)
 			res, err := r.run(sc, "ep-v5-backstop-"+id[2:])
 			archived(t, r, sc, res, err)
-			if got := res.Window.End.Sub(res.Window.Start); got != 22*time.Minute || got != sc.Plan.ObservationWindow {
+			if got := res.Window.End.Sub(res.Window.Start); got != 17*time.Minute || got != sc.Plan.ObservationWindow {
 				t.Fatalf("capture window %s", got)
 			}
 			if len(res.Faults) != 1 || len(res.Phases.Faults) != 1 {
