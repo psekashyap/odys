@@ -698,6 +698,24 @@ class TestPipeline(unittest.TestCase):
                                                'pod': 'postgres-001-6b7c9-x2x9z', 'container': 'postgres', 'user': 'arena',
                                                'database': 'arena'})
 
+    def test_a_writer_that_appears_after_assessment_refuses_the_action_before_kubectl(self):
+        """The writer-lock gap TLC found: a run takes WRITER.lock after the Engine's assessment. The executor re-reads the
+        writer under the STOP/action lock right before its kubectl call (the backend takes that lock to acquire WRITER.lock),
+        so the action is REFUSED and nothing runs."""
+        calls = {'n': 0}
+        wl_path = os.path.join(self.f.d, 'factory-store', 'WRITER.lock')
+
+        def holders(p):
+            if p == wl_path:
+                calls['n'] += 1
+                return [] if calls['n'] == 1 else [4243]     # free at assessment, held by another run at the call
+            return []
+        self.f.engine.conflicts.lock_holders = holders
+        r = self.f.handle(self.f.req(2))
+        self.assertEqual(self.f.fake.ops, [], 'no action ran under a foreign writer')
+        self.assertIn('FACTORY_WRITER_CHANGED', json.dumps(r))
+        self.assertGreaterEqual(calls['n'], 2, 'the writer was read again before the call')
+
     def test_conflicts_block(self):
         for n, (path, code) in enumerate((('/v1/WRITER.lock', 'V1_WRITER_LOCK_FREE'),
                                           ('/v2/WRITER.lock', 'V2_EXPERIMENT_WRITER_LOCK_FREE')), 1):
@@ -1429,6 +1447,13 @@ class TestStopActionLock(unittest.TestCase):
         self.assertEqual(cm.exception.code, 'ACTION_LOCK_BUSY')
         self.assertEqual((x.ops, self.audit.result('dec-nolock'), self.audit.result('dec-busy')), ([], ex.NO_RECORD, ex.NO_RECORD))
         self.assertFalse(os.path.lexists(self.stop))
+
+    def test_a_failing_writer_check_under_the_lock_refuses_before_kubectl(self):
+        x = self.Probe(self.d, self.stop)
+        with self.assertRaises(ex.ExecutorRefused) as cm:
+            self.execute(x, 'dec-writer', writer_check=lambda: 'FACTORY_WRITER_LOCK_FREE: held by 1 process(es)')
+        self.assertEqual((cm.exception.code, x.ops, self.audit.result('dec-writer')), ('FACTORY_WRITER_CHANGED', [], 'REFUSED'))
+        self.assertEqual(self.execute(x, 'dec-writer-ok', writer_check=lambda: None)['ok'], True)
 
     def test_set_stop_never_withholds_the_latch(self):
         """A holder past every bound: the latch is still created, without the lock, and says so."""

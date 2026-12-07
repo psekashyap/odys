@@ -283,14 +283,22 @@ class GuardedArenaBackend(lifecycle.Backend):
         return [p for p in list(self.plan.get('stop_paths') or []) + list(self.stop_paths) if os.path.lexists(p)]
 
     def _acquire_lock(self):
-        fd = os.open(self.writer_lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+        """Take WRITER.lock and write its holder record under the store's STOP/action lock (store.action_lock), so a
+        remediation executor between its last writer check and its kubectl call never sees the writer change: the executor
+        re-checks the writer under that same lock right before the call (formal: NoActionUnderForeignWriter)."""
+        from . import store as store_mod
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            os.close(fd)
-            raise BackendRefused('writer lock %s is held: another Kubernetes writer is active' % self.writer_lock_path)
-        self.lock_fd = fd
-        self._write_holder()
+            with store_mod.action_lock(os.path.dirname(os.path.abspath(self.writer_lock_path))):
+                fd = os.open(self.writer_lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError:
+                    os.close(fd)
+                    raise BackendRefused('writer lock %s is held: another Kubernetes writer is active' % self.writer_lock_path)
+                self.lock_fd = fd
+                self._write_holder()
+        except store_mod.ActionLockBusy as e:
+            raise BackendRefused('the store action lock is busy (a remediation action is running): %s' % e)
 
     def _holder_path(self):
         return os.path.join(os.path.dirname(os.path.abspath(self.writer_lock_path)), WRITER_HOLDER)

@@ -203,13 +203,15 @@ class Executor:
         self.escalation_dir, self.clock = escalation_dir, clock
 
     def execute(self, op, decision_id, timeout_s, target=None, namespace_view=None, audit=None, authority=None, stop=None,
-                action_lock=None):
+                action_lock=None, writer_check=None):
         """Run one op. A cluster op needs `namespace_view` (ns -> {exists, labels, deleting}, read now), `audit`
         (InterventionAudit) and `action_lock` (a zero-argument callable giving the store's STOP/action lock,
         store.action_lock); without any of them it is refused before anything runs. The lock is held from the live
         ownership read through the kubectl call: setting STOP (store.set_stop) and releasing a world namespace take the same
         lock, so neither can happen between the last check and the action. `stop()` (the operator's STOP latch, true when it
-        cannot tell) is asked once more after the pre-intervention record: set, nothing runs (NO_ACTION)."""
+        cannot tell) is asked once more after the pre-intervention record: set, nothing runs (NO_ACTION). `writer_check()`
+        (None, or why the Factory writer lock is not free or this episode's own run) is asked under the same lock right
+        before the kubectl call: a writer that changed after the Engine's assessment refuses (REFUSED, nothing runs)."""
         check_op(op)
         t0 = time.time()
         if op['op'] == 'escalate':
@@ -225,13 +227,14 @@ class Executor:
                 raise ExecutorRefused('the STOP/action lock could not be taken (%s): nothing runs' % type(e).__name__,
                                       'ACTION_LOCK_BUSY')
             try:
-                rec = self._execute_locked(op, decision_id, timeout_s, target, namespace_view, audit, authority, stop, t0)
+                rec = self._execute_locked(op, decision_id, timeout_s, target, namespace_view, audit, authority, stop, t0,
+                                           writer_check)
             finally:
                 lock.__exit__(None, None, None)
         rec.update(executor=self.name, op=op['op'], started_at=schemas.iso(t0), finished_at=schemas.iso(time.time()))
         return rec
 
-    def _execute_locked(self, op, decision_id, timeout_s, target, namespace_view, audit, authority, stop, t0):
+    def _execute_locked(self, op, decision_id, timeout_s, target, namespace_view, audit, authority, stop, t0, writer_check=None):
         """The last ownership check, the pre record, the last STOP check and the one kubectl call, all under the action lock."""
         try:
             view = namespace_view(op['namespace'])
@@ -244,6 +247,11 @@ class Executor:
         if stop is not None and stop():
             self._after(audit, decision_id, pre, op, t0, 'NO_ACTION', {}, True)
             raise ExecutorRefused('OPERATOR_STOP after the pre-intervention record: no action ran (NO_ACTION)')
+        why = writer_check() if writer_check is not None else None
+        if why:
+            self._after(audit, decision_id, pre, op, t0, 'REFUSED', {'refused': 'FACTORY_WRITER_CHANGED', 'detail': str(why)[:300]},
+                        False)
+            raise ExecutorRefused('the Factory writer lock changed after assessment: %s' % why, 'FACTORY_WRITER_CHANGED')
         rec, interrupted, refused = None, True, False
         try:
             rec = self._run(op, timeout_s, target)

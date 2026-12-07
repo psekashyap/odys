@@ -584,7 +584,8 @@ class Engine:
             xr = executor.execute(plan['op'], did, doc2['global']['executor_timeout_s'], target=req['target'],
                                   namespace_view=self._namespace_view, audit=self._intervention_audit(cfg2), authority=authority,
                                   stop=lambda: not fs or os.path.lexists(store_mod.paths(fs)['stop']),
-                                  action_lock=lambda: store_mod.action_lock(fs))  # STOP setters and namespace release take it too
+                                  action_lock=lambda: store_mod.action_lock(fs),  # STOP setters and namespace release take it too
+                                  writer_check=lambda: self._writer_problem(fs, req))   # the writer, re-read under that lock
         except ex.ExecutorRefused as e:  # the executor's independent guard refused: recorded, never retried
             xr = {'ok': False, 'rc': None, 'timed_out': False, 'refused': str(e)[:200], 'refused_code': getattr(e, 'code', None)}
         except Exception as e:  # noqa: BLE001 - the action may have happened: answered indeterminate, never retried
@@ -660,6 +661,17 @@ class Engine:
             base['audit'] = {k: v for k, v in base['audit'].items() if k != 'response'}
             return self._outcome(req, base, measurement, [(x['code'], x['detail']) for x in r['reasons']
                                                           if x['code'] not in PENDING_CODES])
+
+    WRITER_CHECKS = ('V1_WRITER_LOCK_FREE', 'V2_EXPERIMENT_WRITER_LOCK_FREE', 'FACTORY_WRITER_LOCK_FREE')
+
+    def _writer_problem(self, factory_store, req):
+        """None, or why a Kubernetes writer other than this episode's own run holds a writer lock now: the executor asks it
+        under the STOP/action lock right before its kubectl call, which the Factory backend also takes to acquire WRITER.lock,
+        so the writer cannot change between this answer and the call (formal: NoActionUnderForeignWriter)."""
+        for c in self.conflicts.checks(factory_store, req):
+            if c['check'] in self.WRITER_CHECKS and not c['ok']:
+                return '%s: %s' % (c['check'], c['detail'])
+        return None
 
     def run_cleanup(self):
         """Execute due load-shed reverts (restoration; runs whenever the executor and the policy are usable)."""
