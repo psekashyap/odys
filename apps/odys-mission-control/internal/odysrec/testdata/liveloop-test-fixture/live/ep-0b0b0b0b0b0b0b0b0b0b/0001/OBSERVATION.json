@@ -1,0 +1,59 @@
+{
+ "brain": {
+  "data_state": "LIVE",
+  "decision_id": "dec-live-loop-0101",
+  "decision_sha256": "080c547c7231ff7b8e390617cab6fa23edbf53ef22f13755c04dcd32df8bbd96",
+  "mode": "AUTO_RECOVER",
+  "outcome": "NO_ACTION_NEEDED",
+  "rc": 0,
+  "selected_action_id": null,
+  "wall_s": 0.3
+ },
+ "data_state": "LIVE",
+ "episode_ref": "ep-0b0b0b0b0b0b0b0b0b0b",
+ "governance": {
+  "action": null,
+  "connector_status": null,
+  "disposition": "NO_ACTION",
+  "effective_mode": "AUTO_RECOVER",
+  "executed": false,
+  "refusals": [],
+  "result": "ALLOWED"
+ },
+ "models": {
+  "rc": 0,
+  "streams": {
+   "M1": {
+    "reasons": {},
+    "status_counts": {
+     "NOT_SCOREABLE": 0,
+     "SCORED": 1
+    }
+   }
+  },
+  "wall_s": 0.4
+ },
+ "refusal": null,
+ "schema": "odys.live-observation.v1",
+ "seq": 1,
+ "status": "OK",
+ "timing": {
+  "finished_at": "2027-01-15T08:00:19Z",
+  "freshness": "CURRENT",
+  "lag_s": 2.0,
+  "max_lag_s": 30,
+  "started_at": "2027-01-15T08:00:17Z"
+ },
+ "view": {
+  "file": "live-0001.brainview.json",
+  "sha256": "54bc120339ef1206b5214fe157d0c26c7e241e6289e9895b40616ccc0d199da6"
+ },
+ "view_5s": {
+  "status": "OFF"
+ },
+ "view_used": "15s",
+ "window": {
+  "end": "2027-01-15T08:00:15Z",
+  "start": "2027-01-15T08:00:00Z"
+ }
+}

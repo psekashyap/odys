@@ -1,0 +1,68 @@
+{
+ "brain": {
+  "confidence": {
+   "evidence_grade": "STRONG",
+   "value": 0.82
+  },
+  "data_state": "LIVE",
+  "decision_id": "dec-live-loop-0001",
+  "decision_sha256": "9498a5e99dbae0ca0032947c1334ba2094980cf94e43e1ed463d8f5bed32ad9b",
+  "leading_hypothesis": "h-crashloop-checkout",
+  "mode": "AUTO_RECOVER",
+  "outcome": "RECOMMEND",
+  "rc": 0,
+  "selected_action_id": "act-restart-checkout",
+  "wall_s": 0.3
+ },
+ "data_state": "LIVE",
+ "episode_ref": "ep-0a0a0a0a0a0a0a0a0a0a",
+ "governance": {
+  "action": {
+   "kind": "restart",
+   "target": "deployment/checkout"
+  },
+  "connector_status": "ACCEPTED",
+  "disposition": "ACTION_ALLOWED",
+  "effective_mode": "AUTO_RECOVER",
+  "executed": true,
+  "refusals": [],
+  "result": "ALLOWED",
+  "tier": "LOW"
+ },
+ "models": {
+  "rc": 0,
+  "streams": {
+   "M1": {
+    "reasons": {},
+    "status_counts": {
+     "NOT_SCOREABLE": 0,
+     "SCORED": 1
+    }
+   }
+  },
+  "wall_s": 0.4
+ },
+ "refusal": null,
+ "schema": "odys.live-observation.v1",
+ "seq": 1,
+ "status": "OK",
+ "timing": {
+  "finished_at": "2027-01-15T08:00:19Z",
+  "freshness": "CURRENT",
+  "lag_s": 2.0,
+  "max_lag_s": 30,
+  "started_at": "2027-01-15T08:00:17Z"
+ },
+ "view": {
+  "file": "live-0001.brainview.json",
+  "sha256": "87c8565de8dec0fc32e519af994c4dca8e8909dbdcea6234d6c4d1f6bc64d122"
+ },
+ "view_5s": {
+  "status": "OFF"
+ },
+ "view_used": "15s",
+ "window": {
+  "end": "2027-01-15T08:00:15Z",
+  "start": "2027-01-15T08:00:00Z"
+ }
+}

@@ -1,0 +1,73 @@
+{
+ "brain": {
+  "confidence": {
+   "evidence_grade": "MODERATE",
+   "value": 0.74
+  },
+  "data_state": "LIVE",
+  "decision_id": "dec-live-loop-0002",
+  "decision_sha256": "71eaa12cb5ace0c6cd2c0f20d50069f06e8cfc1e49089cce9f579455f7d2ec68",
+  "leading_hypothesis": "h-bad-deploy-checkout",
+  "mode": "AUTO_RECOVER",
+  "outcome": "RECOMMEND",
+  "rc": 0,
+  "selected_action_id": "act-rollback-checkout",
+  "wall_s": 0.3
+ },
+ "data_state": "LIVE",
+ "episode_ref": "ep-0a0a0a0a0a0a0a0a0a0a",
+ "governance": {
+  "action": {
+   "kind": "rollback",
+   "target": "deployment/checkout"
+  },
+  "connector_status": null,
+  "disposition": "ACTION_REFUSED",
+  "effective_mode": "AUTO_RECOVER",
+  "executed": false,
+  "refusals": [
+   {
+    "detail": "the approval of a HIGH action is pending (odys approve)",
+    "rule": "APPROVAL_REQUIRED"
+   }
+  ],
+  "result": "REFUSED",
+  "tier": "HIGH"
+ },
+ "models": {
+  "rc": 0,
+  "streams": {
+   "M1": {
+    "reasons": {},
+    "status_counts": {
+     "NOT_SCOREABLE": 0,
+     "SCORED": 1
+    }
+   }
+  },
+  "wall_s": 0.4
+ },
+ "refusal": null,
+ "schema": "odys.live-observation.v1",
+ "seq": 2,
+ "status": "OK",
+ "timing": {
+  "finished_at": "2027-01-15T08:00:34Z",
+  "freshness": "CURRENT",
+  "lag_s": 2.0,
+  "max_lag_s": 30,
+  "started_at": "2027-01-15T08:00:32Z"
+ },
+ "view": {
+  "file": "live-0002.brainview.json",
+  "sha256": "11f7ea7789a91703336216d67bfa204385647f4f30d2d5858463057b73904920"
+ },
+ "view_5s": {
+  "status": "OFF"
+ },
+ "view_used": "15s",
+ "window": {
+  "end": "2027-01-15T08:00:30Z",
+  "start": "2027-01-15T08:00:00Z"
+ }
+}
