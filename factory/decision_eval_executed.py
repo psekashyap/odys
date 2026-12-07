@@ -22,7 +22,9 @@ brain_credited_for_recovery: the fault stays in effect until its backstop remova
 so a recovery inside the evaluation window [action end, + 180 s] that ends before that removal, of a service that was not
 already back, with no earlier experiment removal, is the action's (CREDITED); a fault journal replaced_by_remediation /
 cleared_by_remediation record naming the action attributes the target's replacement or clearing to it (never to experiment
-cleanup). Otherwise the attribution verdict says why it is not credited:
+cleanup); the evaluator's truth then treats the fault as cleared from that action's end (decision_eval.remediation_clearing,
+with the ends of live_action_ends), for the live decisions here as for the post-seal sequence. Otherwise the attribution
+verdict says why it is not credited:
   NOT_CREDITED_AFTER_BACKSTOP        action_end + 180 s is later than the backstop removal instant;
   NOT_CREDITED_OUTSIDE_WINDOW        recovered after the evaluation window;
   EXCLUDED_RECOVERED_BEFORE_ACTION   the service was back in its baseline band before the action started (recovered, or the
@@ -477,6 +479,57 @@ def _namespace_interventions(root, ns):
     return rows
 
 
+def live_action_ends(intake):
+    """[{decision_ids, pre_intervention_sha256, finished_at, source}]: where each action of a REGISTERED live record ended, for
+    decision_eval.remediation_clearing (item 7). First the connector audit: every executed ALLOWED verdict of the record's
+    ledger slice whose execution receipt verifies (executed_recovery.ledger_receipt: the governance ledger, the hash-chained
+    connector audit), finished_at as that audit journaled it (CONNECTOR_AUDIT). Then the intervention audit of the record's
+    namespace: every PRE-INTERVENTION record with an INTERVENTION-OUTCOME bound to its exact bytes (sha256) whose outcome
+    ran (not REFUSED / NO_ACTION), finished_at as that outcome records it (INTERVENTION_OUTCOME). The loop's own record
+    of its executions is never a source. [] when nothing verifies; never raises for a missing or unreadable input."""
+    rec = (intake or {}).get('record') or {}
+    if (intake or {}).get('status') != 'REGISTERED' or not isinstance(rec, dict):
+        return []
+    out = []
+    try:
+        entries = gv.verified_ledger(rec['governance_state'])
+        lo, hi = rec['ledger']['from_seq'], rec['ledger']['to_seq']
+    except (gv.GovernanceRefused, OSError, ValueError, KeyError, TypeError):
+        entries, lo, hi = [], 1, 0
+    conns = {}
+    for e in entries:
+        r = e.get('verdict_ref')
+        if e['kind'] == 'CONNECTOR' and isinstance(r, dict):
+            conns.setdefault((r.get('seq'), r.get('sha256')), []).append(e['connector'])
+    for e in entries:
+        if not (lo <= e['seq'] <= hi and e['kind'] == 'VERDICT' and (e.get('verdict') or {}).get('result') == 'ALLOWED'):
+            continue
+        cs = conns.get((e['seq'], e['sha256'])) or []
+        if not (cs and cs[0].get('executed')):
+            continue
+        try:
+            idn = er.ledger_receipt(entries, rec['connector_state'], dict(e['verdict'], ledger={'seq': e['seq'], 'sha256': e['sha256']}),
+                                    cs[0])
+        except (er.MeasurementRefused, OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+        j = idn['journal']
+        fin = j.get('finished_at') if de._ts(j.get('finished_at')) is not None else bo.iso(idn['action_finished_ts'])
+        out.append({'decision_ids': [idn['decision_id'], idn['connector_decision_id']], 'finished_at': fin,
+                    'pre_intervention_sha256': (j.get('intervention_audit') or {}).get('pre_intervention_sha256'),
+                    'source': 'CONNECTOR_AUDIT'})
+    root, ns = rec.get('intervention_audit_dir'), rec.get('namespace')
+    if isinstance(root, str) and os.path.isdir(root) and not os.path.islink(root):
+        for name in sorted(os.listdir(root)):
+            pre, sha, outc, _ = _intervention(root, name)
+            if not (isinstance(pre, dict) and isinstance(outc, dict) and (pre.get('op') or {}).get('namespace') == ns
+                    and outc.get('pre_intervention_sha256') == sha and outc.get('outcome') not in (None, 'REFUSED', 'NO_ACTION')
+                    and de._ts(outc.get('finished_at')) is not None):
+                continue
+            out.append({'decision_ids': [pre.get('decision_id')], 'finished_at': outc['finished_at'], 'pre_intervention_sha256': sha,
+                        'source': 'INTERVENTION_OUTCOME'})
+    return out
+
+
 def _best_measurement(ms):
     order = {'RECOVERED': 0, 'NOT_RECOVERED': 1}
     return sorted(ms, key=lambda m: (order.get(m['outcome'], 2), m['recovery_s'] if m['recovery_s'] is not None else 1e18))[0]
@@ -584,6 +637,8 @@ def evaluate_live(work, intake, decs, truth=None, view=None, truth_access=None, 
         return finish('NOT_EVALUABLE', 'LIVE_INTAKE_NOT_SEALED_BEFORE_TRUTH')
     if view is None:
         return finish('NOT_EVALUABLE', 'NO_SEALED_PLANE')
+    if 'remediation_clearing' not in truth:      # the sequence evaluator hands it over cleared already (one truth for both)
+        truth = de.remediation_clearing(truth, live_action_ends(intake))
     ep = str(rec['episode_id']).lower()
     try:
         entries = gv.verified_ledger(rec['governance_state'])
@@ -617,7 +672,8 @@ def evaluate_live(work, intake, decs, truth=None, view=None, truth_access=None, 
     out['timing'] = {'onset_at': truth['onset_at'], 'backstop_at': bs_iso, 'backstop_source': bs_src,
                      'nominal_backstop_at': bo.iso(nominal), 'evaluation_window_s': er.EVALUATION_WINDOW_S,
                      'approval_budget_at': bo.iso(budget_ts),
-                     'credit_rule': 'action_end + %d s <= the fault backstop removal instant' % er.EVALUATION_WINDOW_S}
+                     'credit_rule': 'action_end + %d s <= the fault backstop removal instant' % er.EVALUATION_WINDOW_S,
+                     'remediation_clearing': truth['remediation_clearing']}
     rv_at, _ = de.recovery_verified_at(truth)
     for i, e in enumerate(rec['decisions']):
         vs = [x['verdict'] for x in verdicts if x.get('decision_id') == e['decision_id']]

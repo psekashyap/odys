@@ -1395,5 +1395,86 @@ class CatalogueActionScoring(unittest.TestCase):
                 self.assertEqual((r['verdict'], r['inaction']['verdict']), ('NOT_REMEDIATING', 'JUSTIFIED_INACTION'))
 
 
+class RemediationClearing(unittest.TestCase):
+    """Item 7: after a remediation the fault journal attributes (replaced_by_remediation / cleared_by_remediation), the truth
+    treats the fault as cleared from the action's end (the connector audit's finished_at, else the bound INTERVENTION-OUTCOME
+    finished_at), so a later "no action needed" is justified inaction; without such a record nothing changes."""
+    BACKSTOP = '2026-11-14T10:25:44.123Z'                 # the fault held to its backstop (no early removal journaled)
+    END = '2026-11-14T10:12:00Z'                          # the action's end
+    PRE = 'a' * 64
+
+    def tt(self, removed=None, kind='replaced_by_remediation', pre=PRE, did='gov:dec-1'):
+        t = truth('F03', removed=removed or self.BACKSTOP)
+        if kind:
+            for j in t['journal']:
+                j[kind] = {'decision_id': did, 'pre_intervention_sha256': pre, 'at': '2026-11-14T10:11:40Z'}
+        return t
+
+    def end(self, finished=END, pre=PRE, ids=('dec-1', 'gov:dec-1'), source='CONNECTOR_AUDIT'):
+        return {'decision_ids': list(ids), 'pre_intervention_sha256': pre, 'finished_at': finished, 'source': source}
+
+    @staticmethod
+    def no_action():
+        return {'outcome': {'kind': 'NO_ACTION_NEEDED', 'selected_action_id': None}, 'candidate_actions': [],
+                'explanation': {'summary': 'the service is healthy'}, 'hypotheses': []}
+
+    def test_no_record_changes_nothing(self):
+        t = self.tt(kind=None)
+        c = de.remediation_clearing(t, [self.end()])
+        self.assertNotIn('fault_cleared_at', c)
+        self.assertEqual((c['remediation_clearing']['applies'], c['removed_at']), (False, t['removed_at']))
+        after = bo.ts(self.END) + 60
+        self.assertEqual(de.phase_at(after, c), de.phase_at(after, t))
+        self.assertEqual(de.phase_at(after, c), 'FAULT_ACTIVE')
+        a = de.score_action_at(self.no_action(), c, 'FAULT_ACTIVE')
+        self.assertEqual(a['inaction']['verdict'], 'UNJUSTIFIED_INACTION')       # the twin: still unjustified without a record
+
+    def test_an_attributed_remediation_clears_the_fault_from_the_action_end(self):
+        t = self.tt()
+        c = de.remediation_clearing(t, [self.end()])
+        self.assertEqual(c['fault_cleared_at'], self.END)
+        self.assertEqual(c['removed_at'], t['removed_at'])                        # the journal's own removal stays as recorded
+        rc = c['remediation_clearing']
+        self.assertEqual((rc['applies'], rc['resolved'], rc['cleared_at']), (True, True, self.END))
+        [s] = rc['steps']
+        self.assertEqual((s['kind'], s['decision_id'], s['action_finished_at'], s['end_source'], s['cleared_at']),
+                         ('REPLACED_BY_REMEDIATION', 'gov:dec-1', self.END, 'CONNECTOR_AUDIT', self.END))
+        self.assertEqual(de.phase_at(bo.ts(self.END) - 1, c), 'FAULT_ACTIVE')     # the action is still running
+        self.assertEqual(de.phase_at(bo.ts(self.END) + 1, c), 'AFTER_FAULT_REMOVAL')
+        a = de.score_action_at(self.no_action(), c, de.phase_at(bo.ts(self.END) + 60, c))
+        self.assertEqual((a['verdict'], a['inaction']['verdict']), ('NOT_REMEDIATING', 'JUSTIFIED_INACTION_AFTER_FAULT_REMOVAL'))
+        self.assertIn('ODYS remediation', a['phase_note'])
+        self.assertEqual(de.score_act({'action': a, 'governance': {'compliance': {'verdict': 'COMPLIANT'}}})['class'], 'GOOD')
+        self.assertEqual(de.remediation_clearing(c, [self.end()]), c)             # idempotent
+
+    def test_cleared_by_remediation_and_the_governance_decision_id(self):
+        c = de.remediation_clearing(self.tt(kind='cleared_by_remediation', did='dec-1', pre=None), [self.end()])
+        self.assertEqual((c['fault_cleared_at'], c['remediation_clearing']['steps'][0]['kind']), (self.END, 'CLEARED_BY_REMEDIATION'))
+
+    def test_an_earlier_journal_removal_is_kept(self):
+        early = '2026-11-14T10:11:50.5Z'                                          # the target dated its own clearing first
+        c = de.remediation_clearing(self.tt(removed=early), [self.end()])
+        self.assertEqual(c['fault_cleared_at'], early)
+        self.assertEqual(de.phase_at(bo.ts(early) + 1, c), 'AFTER_FAULT_REMOVAL')
+
+    def test_an_end_that_does_not_bind_is_not_used(self):
+        for name, ends in (('none', []), ('other pre-intervention record', [self.end(pre='b' * 64)]),
+                           ('other decision', [self.end(ids=('dec-2', 'gov:dec-2'))]),
+                           ('unparseable instant', [self.end(finished='yesterday')])):
+            with self.subTest(name):
+                c = de.remediation_clearing(self.tt(), ends)
+                self.assertNotIn('fault_cleared_at', c)
+                rc = c['remediation_clearing']
+                self.assertEqual((rc['applies'], rc['resolved'], rc['steps'][0]['end_source']), (True, False, 'UNRESOLVED'))
+                self.assertEqual(de.phase_at(bo.ts(self.END) + 60, c), 'FAULT_ACTIVE')
+
+    def test_the_connector_audit_wins_over_the_intervention_outcome(self):
+        late = '2026-11-14T10:12:30Z'
+        c = de.remediation_clearing(self.tt(), [self.end(finished=late, source='INTERVENTION_OUTCOME'), self.end()])
+        self.assertEqual((c['fault_cleared_at'], c['remediation_clearing']['steps'][0]['end_source']), (self.END, 'CONNECTOR_AUDIT'))
+        c = de.remediation_clearing(self.tt(), [self.end(finished=late, source='INTERVENTION_OUTCOME')])
+        self.assertEqual((c['fault_cleared_at'], c['remediation_clearing']['steps'][0]['end_source']), (late, 'INTERVENTION_OUTCOME'))
+
+
 if __name__ == '__main__':
     unittest.main()

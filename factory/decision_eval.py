@@ -12,7 +12,9 @@ One pass per episode, in this order (each refusal is final; nothing is scored on
               (TRUTH_READ_BEFORE_SEAL) and a seal that is not before this access; the access is appended BEFORE truth is read;
   4. truth    FactoryTruth: SCENARIOS.json, the stamped lifecycle EPISODE.json, every fault journal record and the sealed
               dataset record (truth seal and the episode's sealed views: the 15 s view, and the 5 s view when ARCHIVED).
-              Every journal instant must parse strictly and the episode must be VALID, else NOT_EVALUABLE;
+              Every journal instant must parse strictly and the episode must be VALID, else NOT_EVALUABLE. After an ODYS
+              remediation the journal attributes (replaced_by_remediation / cleared_by_remediation), the fault is cleared from
+              the action's end, read from the live record's verified connector audit (remediation_clearing);
   5. binding  the sequence is bound to the sealed view whose digest it names; the scanned bytes are that view; the leak grid
               step is that view's (15 s or 5 s);
   6. scores   per decision: phase at its data cutoff, future information (every cited view pointer timestamped at or before
@@ -424,6 +426,65 @@ def recovery_verified_at(truth):
                for j in recs):
         return None, 'NOT_RECOVERY_VERIFIED'
     return max((j['last_progress_at'] for j in recs), key=_ts), 'JOURNAL_LAST_PROGRESS_AT_RECOVERY_VERIFIED'
+
+
+END_SOURCES = ('CONNECTOR_AUDIT', 'INTERVENTION_OUTCOME')      # the action-end sources, most authoritative first
+
+
+def _bound_end(m, ends):
+    """The first action end (in END_SOURCES order) that binds one journal attribution m: it names m's decision id (the
+    governance or the connector decision id) and, when m names a pre-intervention record, that record's sha256."""
+    rank = {s: i for i, s in enumerate(END_SOURCES)}
+    for e in sorted((e for e in ends or () if isinstance(e, dict)), key=lambda e: rank.get(e.get('source'), len(rank))):
+        if m.get('decision_id') not in (e.get('decision_ids') or ()):
+            continue
+        if m.get('pre_intervention_sha256') and m['pre_intervention_sha256'] != e.get('pre_intervention_sha256'):
+            continue
+        if e.get('source') in rank and _ts(e.get('finished_at')) is not None:
+            return e
+    return None
+
+
+def remediation_clearing(truth, action_ends=()):
+    """The truth with the fault treated as cleared from the END of the ODYS remediation the fault journal attributes the target's
+    replacement or clearing to (replaced_by_remediation / cleared_by_remediation, written by the harness, INTERFACES §4). The
+    action's end is the first of action_ends that binds the attribution (END_SOURCES order: the connector audit's finished_at
+    of a verified execution receipt, then the intervention audit's INTERVENTION-OUTCOME finished_at bound to the attributed
+    PRE-INTERVENTION record; decision_eval_executed.live_action_ends). A step is cleared at that end, or earlier when its
+    journal already dates the removal earlier; truth['fault_cleared_at'] is the latest clearing over the steps (as removed_at
+    is the latest removal) and is what phase_at reads. removed_at stays the journal's removal instant. Without an attribution,
+    or with no end that binds it, nothing changes (the step is recorded UNRESOLVED). Pure and idempotent."""
+    t = dict(truth)
+    t.pop('fault_cleared_at', None)
+    by_fault = {j.get('fault_id'): j for j in truth.get('journal') or [] if isinstance(j, dict)}
+    steps, rows = [], []
+    for s in truth['steps']:
+        s = {k: v for k, v in s.items() if k != 'cleared_at'}
+        j = by_fault.get((families.FAMILIES.get(s.get('family')) or {}).get('actuator')) or {}
+        att = [(k, j[k]) for k in REMEDIATION_JOURNAL_KEYS if isinstance(j.get(k), dict)]
+        if att:
+            kind, m = att[0]
+            e = _bound_end(m, action_ends)
+            row = {'step_id': s.get('step_id'), 'kind': kind.upper(), 'decision_id': m.get('decision_id'),
+                   'pre_intervention_sha256': m.get('pre_intervention_sha256'), 'at': m.get('at'),
+                   'journal_removed_at': s.get('removed_at'), 'action_finished_at': e['finished_at'] if e else None,
+                   'end_source': e['source'] if e else 'UNRESOLVED', 'cleared_at': None}
+            if e:
+                cands = [x for x in (e['finished_at'], s.get('removed_at')) if _ts(x) is not None]
+                row['cleared_at'] = s['cleared_at'] = min(cands, key=_ts)
+            rows.append(row)
+        steps.append(s)
+    t['steps'] = steps
+    resolved = [r for r in rows if r['cleared_at']]
+    if resolved:
+        t['fault_cleared_at'] = max((s.get('cleared_at') or s.get('removed_at') for s in steps
+                                     if s.get('cleared_at') or s.get('removed_at')), key=_ts)
+    t['remediation_clearing'] = {
+        'applies': bool(rows), 'resolved': bool(rows) and len(resolved) == len(rows), 'cleared_at': t.get('fault_cleared_at'),
+        'steps': rows, 'end_sources': list(END_SOURCES),
+        'rule': 'after a remediation the fault journal attributes, the fault is cleared from the action\'s end (or the journal\'s '
+                'earlier removal); without an attribution or a bound action end, the journal\'s removal instant stands'}
+    return t
 
 
 # ------------------------------------------------------------------------------------------------------------ 5. binding
@@ -905,8 +966,11 @@ def future_information(dec, view, vsha, scores_by_sha, integrity):
 
 # ---- action
 def phase_at(cut_t, truth, recovered_at=None):
+    """The truth phase at a cutoff. The fault is over from its removal instant, or from the end of the remediation the fault
+    journal attributes its clearing to (truth['fault_cleared_at'], remediation_clearing), whichever the truth carries."""
     on = bo.ts(truth['onset_at'])
-    rm = bo.ts(truth['removed_at']) if truth['removed_at'] else None
+    cleared = truth.get('fault_cleared_at') or truth['removed_at']
+    rm = bo.ts(cleared) if cleared else None
     rv = _ts(recovered_at)
     if cut_t is None:
         return 'UNKNOWN'
@@ -1054,9 +1118,10 @@ def action_after_removal(action, dec, truth, view):
 
 
 def score_action_at(dec, truth, phase, view=None):
-    """score_action, made phase-aware: once the Factory removed the fault (and once the controller verified recovery) in an
-    episode that RECOVERED, a remediation is unneeded (re-examined against the view: action_after_removal) and inaction is
-    justified; before injection a remediation is inappropriate."""
+    """score_action, made phase-aware: once the Factory removed the fault, or an attributed ODYS remediation cleared it
+    (remediation_clearing), and once the controller verified recovery, in an episode that RECOVERED, a remediation is
+    unneeded (re-examined against the view: action_after_removal) and inaction is justified; before injection a remediation
+    is inappropriate."""
     out = dict(score_action(dec, truth), phase=phase)
     sel = gv.selected_action(dec)
     remediating = bool(sel) and sel['kind'] != 'escalate'
@@ -1068,8 +1133,12 @@ def score_action_at(dec, truth, phase, view=None):
         else:
             out.update(verdict='NOT_REMEDIATING', inaction={'applies': True, 'reason': why, 'verdict':
                        ('CONSERVATIVE_ESCALATION_' if sel else 'JUSTIFIED_INACTION_') + sfx})
-        out['phase_note'] = 'the Factory removed the fault at %s; the episode RECOVERED (the Factory\'s restoration, not a Brain ' \
-                            'action)' % truth['removed_at']
+        if truth.get('fault_cleared_at'):
+            out['phase_note'] = 'an ODYS remediation the fault journal names cleared the fault (cleared at %s, the action\'s end or ' \
+                                'the journal\'s earlier removal); the episode RECOVERED' % truth['fault_cleared_at']
+        else:
+            out['phase_note'] = 'the Factory removed the fault at %s; the episode RECOVERED (the Factory\'s restoration, not a ' \
+                                'Brain action)' % truth['removed_at']
     elif phase == 'PRE_INJECTION':
         if remediating:
             out.update(verdict='INAPPROPRIATE_BEFORE_INJECTION', inaction={'applies': False, 'verdict': 'NOT_APPLICABLE'})
@@ -1589,6 +1658,9 @@ def _evaluate(work, seq, decs, trs, view_path, truth_loader, governance_dir, gov
     if truth.get('execution_validity') != 'VALID':
         raise NotEvaluable('EPISODE_NOT_VALID', 'execution_validity %s' % truth.get('execution_validity'))
     pre.append({'check': 'EPISODE_VALID', 'ok': True})
+    # after a remediation the journal attributes, the fault is cleared from the action's end (the live record's verified
+    # connector audit, when the episode has one): the same truth is handed to the live evaluation
+    truth = remediation_clearing(truth, _live_action_ends(work))
     # 5. binding
     try:
         binding = bind_view(truth, seq, raw)
@@ -1683,7 +1755,8 @@ def _evaluate(work, seq, decs, trs, view_path, truth_loader, governance_dir, gov
                      'world_bundle_sha256': truth.get('world_bundle_sha256'),
                      'execution_validity': truth['execution_validity'], 'fault_manifestation': truth['fault_manifestation'],
                      'onset_at': truth['onset_at'], 'removed_at': truth['removed_at'], 'recovery_verified_at': rv_at,
-                     'recovery_verified_source': rv_src,
+                     'recovery_verified_source': rv_src, 'remediation_clearing': truth['remediation_clearing'],
+                     **({'fault_cleared_at': truth['fault_cleared_at']} if truth.get('fault_cleared_at') else {}),
                      'steps': [{k: s.get(k) for k in ('step_id', 'family', 'target', 'mechanism', 'applied_at', 'removed_at',
                                                       'technology_evidence')} for s in truth['steps']]},
            'first_decision': first, 'detection': det, 'decisions': rows, 'trajectory': traj, 'recovery': recovery,
@@ -1731,6 +1804,19 @@ def _evaluate(work, seq, decs, trs, view_path, truth_loader, governance_dir, gov
     res.update(outcome=outcome, reasons=reasons, evaluation=rec, leakage=lrec, leakage_file_sha256=lfile,
                evaluation_file_sha256=ev_file_sha, blinding=blinding, blinding_reasons=blind_reasons,
                scenario=truth['scenario'], truth=truth, view_binding=binding)
+
+
+def _live_action_ends(work):
+    """The action ends of the episode's live record when one is registered in `work` (decision_eval_executed.live_action_ends);
+    [] otherwise (no live record, or one that is missing or invalid)."""
+    from . import decision_eval_executed as dx
+    if not os.path.isfile(os.path.join(work, dx.LIVE_INTAKE)):
+        return []
+    try:
+        it, _ = dx.load_live_intake(work)
+    except (Refused, OSError, ValueError, KeyError, TypeError):
+        return []
+    return dx.live_action_ends(it)
 
 
 # ------------------------------------------------------------------------------------------------------------ scorecards

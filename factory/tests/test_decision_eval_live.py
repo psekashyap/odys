@@ -237,6 +237,38 @@ class LiveEvaluation(LiveLoop):
         self.assertEqual(seq_ev['recovery']['actual']['recovered_by'], 'ODYS_REMEDIATION')     # not the experiment's cleanup
         self.assertEqual(card['remediation']['recovered_by'], 'ODYS_LIVE_ACTION')
 
+    def test_a_remediation_record_clears_the_fault_from_the_action_end_in_both_evaluations(self):
+        """Item 7: the fault held to its backstop in the journal, and the journal attributes the target's clearing to the
+        executed action: both evaluations treat the fault as cleared from the action's end, read from the verified
+        connector audit (the execution's finished_at), not from the loop's own record."""
+        self.decide(*tg.live_pair())
+        self.loop_record()
+        cleared = {'cleared_by_remediation': {'decision_id': 'gov:dec-live-0001', 'at': iso_frac(ACTION_END + 20)}}
+        self.evaluate(truth=live_truth(**cleared))
+        ev = self.live_eval()
+        [x] = ev['executions']
+        seq_ev = common.read_json(os.path.join(self.epd, de.WORK_DIR, de.EVALUATION))
+        rc = seq_ev['truth']['remediation_clearing']
+        self.assertEqual((rc['applies'], rc['resolved']), (True, True))
+        self.assertEqual((rc['steps'][0]['end_source'], gv.ts(rc['cleared_at'])), ('CONNECTOR_AUDIT', gv.ts(x['finished_at'])))
+        self.assertEqual(seq_ev['truth']['fault_cleared_at'], rc['cleared_at'])
+        self.assertEqual(gv.ts(seq_ev['truth']['removed_at']), gv.ts(iso_frac(BACKSTOP)))     # the journal's removal, unchanged
+        self.assertEqual(ev['timing']['remediation_clearing'], rc)                            # the live evaluation: the same truth
+        self.assertEqual((ev['verdict'], ev['reasons']), ('CREDITED', ['CREDITED_REMEDIATION_RECORD']))
+        # the action ends: the connector audit's (verified receipt) and the intervention audit's outcome, bound to its record
+        ends = dx.live_action_ends(dx.load_live_intake(os.path.join(self.epd, de.WORK_DIR))[0])
+        self.assertEqual([e['source'] for e in ends], ['CONNECTOR_AUDIT', 'INTERVENTION_OUTCOME'])
+        self.assertEqual({e['pre_intervention_sha256'] for e in ends}, {x['intervention']['pre_intervention_sha256']})
+        self.assertIn('gov:dec-live-0001', ends[1]['decision_ids'])
+
+    def test_without_a_remediation_record_the_backstop_removal_stands(self):
+        self.decide(*tg.live_pair())
+        self.loop_record()
+        self.evaluate(truth=live_truth())
+        seq_ev = common.read_json(os.path.join(self.epd, de.WORK_DIR, de.EVALUATION))
+        self.assertNotIn('fault_cleared_at', seq_ev['truth'])
+        self.assertIs(seq_ev['truth']['remediation_clearing']['applies'], False)
+
     def test_the_same_early_removal_without_the_record_is_experiment_cleanup(self):
         self.decide(*tg.live_pair())
         self.loop_record()
