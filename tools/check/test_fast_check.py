@@ -35,10 +35,11 @@ class Runner(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.d)
 
-    def run_check(self, items, *args, budget=300, profiles=None, env=None, out=None):
+    def run_check(self, items, *args, budget=300, profiles=None, env=None, out=None, top=None):
         man = os.path.join(self.d, 'manifest.json')
         with open(man, 'w') as f:
-            json.dump({'schema': 'odys.check.manifest.v1', 'budget_s': budget, 'jobs': 2, 'profiles': profiles or {'vm': {}}, 'items': items}, f)
+            json.dump(dict({'schema': 'odys.check.manifest.v1', 'budget_s': budget, 'jobs': 2, 'profiles': profiles or {'vm': {}},
+                            'items': items}, **(top or {})), f)
         if out is None:
             out = tempfile.mkdtemp(prefix='out-', dir=self.d)
             os.rmdir(out)
@@ -565,6 +566,98 @@ class Unavailable(unittest.TestCase):
         rc, out, rep, argvs = self.go_item({'a:TestLab': 'x', 'b:TestLab': 'x', 'a:TestGone': 'x'})
         self.assertEqual((rc, self.status(rep)), (1, {'mc': 'FAIL'}), out)
         self.assertIn('match no Go test of the item (stale): a:TestGone', out)
+
+
+# a stand-in `go` for the toolchain pin: `go env GOVERSION` answers the pinned toolchain only when FAKE_GO_CACHED holds it
+# (as Go does offline: GOPROXY=off, the toolchain module cached or not); `go test` logs the GOTOOLCHAIN it ran under
+FAKE_GO_TOOLCHAIN = r"""import json, os, sys
+a, tc = sys.argv[1:], os.environ.get('GOTOOLCHAIN', '')
+open(os.environ['FAKE_GO_LOG'], 'a').write(json.dumps({'argv': a, 'GOTOOLCHAIN': tc, 'GOPROXY': os.environ.get('GOPROXY')}) + '\n')
+if a == ['env', 'GOVERSION']:
+    if tc not in os.environ.get('FAKE_GO_CACHED', '').split():
+        print('go: downloading %s (linux/amd64)\ngo: download %s: module lookup disabled by GOPROXY=off' % (tc, tc), file=sys.stderr)
+        sys.exit(1)
+    print(tc)
+    sys.exit(0)
+print(json.dumps({'Action': 'pass', 'Package': 'ex/mod/a', 'Test': 'TestA'}))
+print(json.dumps({'Action': 'output', 'Package': 'ex/mod/a', 'Output': 'ok  \tex/mod/a\t0.01s\n'}))
+"""
+
+
+class GoToolchain(unittest.TestCase):
+    """The manifest pins the Go toolchain of its Go tests (go_toolchain): every command runs with GOTOOLCHAIN set to it,
+    whatever the caller's environment says, and an item whose toolchain is not usable offline is NOT RUN, never FAIL or
+    PASS under another Go. (Under go1.22 the arena's stepped test clock never advances: its tests time out.)"""
+    tearDown, run_check, status, item = Runner.tearDown, Runner.run_check, Runner.status, Runner.item
+
+    def setUp(self):
+        Runner.setUp(self)
+        tools = os.path.join(self.d, 'fake-go')
+        os.makedirs(tools)
+        with open(os.path.join(tools, 'go'), 'w') as f:
+            f.write('#!%s\n%s' % (sys.executable, FAKE_GO_TOOLCHAIN))
+        os.chmod(os.path.join(tools, 'go'), 0o755)
+        self.log = os.path.join(self.d, 'go-calls.jsonl')
+        self.go = self.item('g', {'go_test': ['./a']}, path_add=tools, env={'FAKE_GO_LOG': self.log})
+
+    def calls(self):
+        with open(self.log) as f:
+            return [json.loads(line) for line in f]
+
+    def test_every_go_command_runs_under_the_pinned_toolchain_whatever_the_caller_set(self):
+        env = dict(self.env, GOTOOLCHAIN='local', FAKE_GO_CACHED='go1.24.0')
+        rc, out, rep = self.run_check([self.go], env=env, top={'go_toolchain': 'go1.24.0'})
+        self.assertEqual((rc, self.status(rep), rep['go_toolchain']), (0, {'g': 'PASS'}, 'go1.24.0'), out)
+        calls = self.calls()
+        self.assertEqual([c['argv'][:2] for c in calls], [['env', 'GOVERSION'], ['test', '-count=1']], 'probed once, then tested')
+        self.assertEqual({(c['GOTOOLCHAIN'], c['GOPROXY']) for c in calls}, {('go1.24.0', 'off')})
+
+    def test_a_pinned_toolchain_missing_from_the_module_cache_is_not_run(self):
+        env = dict(self.env, FAKE_GO_CACHED='go1.22.12')
+        rc, out, rep = self.run_check([self.go, self.item('a', 'ok.py')], env=env, top={'go_toolchain': 'go1.24.0'})
+        self.assertEqual((rc, self.status(rep)), (1, {'g': 'NOT RUN', 'a': 'PASS'}), out)
+        why = rep['items'][0]['reason'] if rep['items'][0]['id'] == 'g' else rep['items'][1]['reason']
+        self.assertIn('go1.24.0', why)
+        self.assertIn('odys setup', why)
+        self.assertEqual([c['argv'] for c in self.calls()], [['env', 'GOVERSION']], 'no go test ran under another toolchain')
+
+    def test_without_a_pin_the_environment_is_left_as_it_is(self):
+        env = dict(self.env, GOTOOLCHAIN='local')
+        rc, out, rep = self.run_check([self.go], env=env)
+        self.assertEqual((rc, self.status(rep)), (0, {'g': 'PASS'}), out)
+        self.assertEqual([(c['argv'][0], c['GOTOOLCHAIN']) for c in self.calls()], [('test', 'local')])
+        self.assertIsNone(rep['go_toolchain'])
+
+    def test_a_malformed_pin_or_an_item_overriding_it_is_refused(self):
+        for top, items in (({'go_toolchain': 'go1.24'}, [self.go]), ({'go_toolchain': 'local'}, [self.go]),
+                           ({'go_toolchain': 'go1.24.0+auto'}, [self.go]),
+                           ({'go_toolchain': 'go1.24.0'}, [dict(self.go, env={'GOTOOLCHAIN': 'local', 'FAKE_GO_LOG': self.log})])):
+            with self.subTest(top=top, items=items):
+                rc, out, rep = self.run_check(items, top=top)
+                self.assertEqual((rc, rep), (2, None), out)
+                self.assertIn('go_toolchain', out)
+
+
+class RealManifestGoPin(unittest.TestCase):
+    """One pin of the Go test toolchain: tools/check/manifest.json. The tier-B manifest, `odys setup` (which fetches it into
+    the Go module cache) and the CI workflow (which takes GOTOOLCHAIN from it) use the same value."""
+
+    def test_the_pin_is_a_go_1_24_release_and_every_user_reads_the_same_one(self):
+        with open(os.path.join(HERE, 'manifest.json')) as f:
+            pin = json.load(f)['go_toolchain']
+        self.assertRegex(pin, r'^go1\.24\.\d+$')
+        with open(os.path.join(HERE, 'acceptance.json')) as f:
+            self.assertEqual(json.load(f).get('go_toolchain'), pin)
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), 'apps', 'odys-cli'))
+        try:
+            import odys_setup
+        finally:
+            sys.path.pop(0)
+        self.assertEqual(odys_setup.go_test_toolchain(), pin)
+        with open(os.path.join(os.path.dirname(os.path.dirname(HERE)), '.github', 'workflows', 'odys-check.yml')) as f:
+            wf = f.read()
+        self.assertNotRegex(wf, r'GOTOOLCHAIN: *go1', 'CI takes the pin from the manifest, it does not repeat it')
+        self.assertIn("json.load(open('tools/check/manifest.json'))['go_toolchain']", wf)
 
 
 class ExcludingWrapper(unittest.TestCase):
