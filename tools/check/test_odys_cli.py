@@ -836,7 +836,9 @@ class Cli(unittest.TestCase):
             with self.subTest('still works: ' + ' '.join(args)):
                 rc, out = self.odys(*args)
                 self.assertNotIn(rc, (9, 64), out)                 # what an operator reads, or stops, during a hold
-        self.assertEqual(self.listing(), before)
+        # `stop` sets the latch of the store in use (the one the remediation Engine reads), under its STOP/action lock; nothing else
+        self.assertEqual([x for x in self.listing() if x[0] not in ('STOP', 'ACTION.lock')], before)
+        self.assertTrue(os.path.isfile(os.path.join(self.store, 'STOP')))
         self.assertFalse(os.path.exists(os.path.join(self.d, 'g')))
         self.assertEqual(self.shim_calls(), [])
 
