@@ -375,6 +375,8 @@ class F06Images(Tmp):
 
     def sh(self, argv, timeout_s=None):
         self.calls.append(list(argv))
+        if argv[:3] == ['kind', 'get', 'nodes']:
+            return 0, 'n1\nn2\n', ''
         return 0, '', ''
 
     def verifier(self, bad_digest='e' * 64, uid='uid-1'):
@@ -388,9 +390,11 @@ class F06Images(Tmp):
             def verify_images(store_, good_, tag, sh=None):
                 d = os.path.join(store, planner.F06_DIR)
                 os.makedirs(d, exist_ok=True)
+                rec = {'verdict': 'PASS', 'recipe_sha256': common.sha256_file(planner.F06_RECIPE), 'variant': planner.F06_VARIANT,
+                       'source_revision': 'a' * 40, 'good_image': good_, 'bad_image': '%s@sha256:%s' % (tag, bad_digest)}
                 with open(os.path.join(d, 'IMAGE-VERIFY.json'), 'w') as f:
-                    json.dump({'verdict': 'PASS', 'recipe_sha256': common.sha256_file(planner.F06_RECIPE), 'variant': planner.F06_VARIANT,
-                               'source_revision': 'a' * 40, 'good_image': good_, 'bad_image': '%s@sha256:%s' % (tag, bad_digest)}, f)
+                    json.dump(rec, f)
+                return rec   # as the real verify_images: the record it wrote
 
             @staticmethod
             def verify_nodes(store_, context, kubectl=None, kubeconfig=None):
@@ -415,6 +419,9 @@ class F06Images(Tmp):
         self.assertEqual(build[0][build[0].index('--network') + 1], 'none')
         self.assertIn('GOOD_IMAGE=localhost/arena-runtime:aaaa', build[0])
         self.assertIn(['kind', 'load', 'docker-image', wi.bad_tag('a' * 40), '--name', 'odys-local'], self.calls)
+        for node in ('n1', 'n2'):
+            self.assertIn(['docker', 'exec', node, 'ctr', '-n', 'k8s.io', 'images', 'tag', '--force', wi.bad_tag('a' * 40),
+                           '%s@sha256:%s' % (wi.bad_tag('a' * 40), 'e' * 64)], self.calls)
         n = len(self.calls)
         self.assertEqual(self.prepare(verifier=self.verifier()), b, 'verified records of this build on this cluster are reused')
         self.assertEqual(len(self.calls), n, 'nothing is rebuilt')
@@ -1215,6 +1222,47 @@ class RepoRootAfterTheMove(unittest.TestCase):
         self.assertEqual(os.path.realpath(smoke.REPO), root, 'factory/smoke/f06_smoke.py')
         self.assertEqual(os.path.realpath(le.FACTORY_CLI), os.path.join(root, 'factory', 'cli.py'))
 
+
+
+class TestBadImageIsNamedOnEveryNode(unittest.TestCase):
+    """Live cycle F06/IC-1 (campaign-20261207T180145Z): `kind load docker-image` carried bad-v1 to the nodes under its tag
+    only (Docker's containerd image store: the image ID is the manifest digest), so NODES-VERIFY refused 'node ... does not
+    hold localhost/arena-runtime@sha256:8b73...'. prepare_f06 names the pinned bad reference on every node before it."""
+
+    def test_the_pinned_bad_reference_is_tagged_on_every_node_before_the_node_verification(self):
+        bad_pinned = 'localhost/arena-runtime@sha256:' + 'b' * 64
+        calls = []
+
+        def sh(argv, timeout_s=None):
+            calls.append(list(argv))
+            if argv[:3] == ['kind', 'get', 'nodes']:
+                return 0, 'odys-local-control-plane\nodys-local-worker\n', ''
+            return 0, '', ''
+
+        class Verifier:
+            Refused = RuntimeError
+
+            def verify_images(self, store, good, tag, sh=None):
+                calls.append(['VERIFY_IMAGES', tag])
+                return {'bad_image': bad_pinned}
+
+            def verify_nodes(self, store, context, kubectl=None, kubeconfig=None):
+                calls.append(['VERIFY_NODES'])
+
+        manifest = {'runtime_image': {'repository': 'localhost/arena-runtime', 'image_id': DIGEST, 'tag': 'localhost/arena-runtime:x'},
+                    'source': {'revision': 'e' * 40}}
+        answers = iter([(None, ['no records']), ({'bound': True}, [])])
+        with tempfile.TemporaryDirectory() as store, mock.patch.object(planner, 'f06_problems', lambda *a, **k: next(answers)):
+            got = wi.prepare_f06(store, 'odys-local', 'kind-odys-local', None, manifest, ['n1', 'n2'], 'uid', sh=sh,
+                                 log=lambda *a: None, verifier=Verifier())
+        self.assertEqual(got, {'bound': True})
+        tags = [c for c in calls if c[:2] == ['docker', 'exec'] and 'tag' in c]
+        self.assertEqual([c[2] for c in tags], ['odys-local-control-plane', 'odys-local-worker'])
+        for c in tags:
+            self.assertEqual(c[3:], ['ctr', '-n', 'k8s.io', 'images', 'tag', '--force', wi.bad_tag('e' * 40), bad_pinned])
+        order = [c[0] for c in calls if c[0] in ('VERIFY_IMAGES', 'VERIFY_NODES')]
+        self.assertEqual(order, ['VERIFY_IMAGES', 'VERIFY_NODES'])
+        self.assertLess(calls.index(tags[-1]), calls.index(['VERIFY_NODES']))
 
 if __name__ == '__main__':
     unittest.main(verbosity=0)

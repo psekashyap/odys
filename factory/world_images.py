@@ -71,6 +71,20 @@ def _node_pull(sh, cluster, ref, log):
     log('%s pulled by the runtime of every node of %s (%s)' % (ref, cluster, ', '.join(nodes)))
 
 
+def _node_pin(sh, cluster, tag, pinned, log):
+    """Name the loaded image by its pinned reference on every node (`ctr -n k8s.io images tag --force <tag> <pinned>`), as
+    lab_env.Lab._load_image does for the runtime image: with Docker's containerd image store the Docker image ID is the
+    manifest digest, which `kind load docker-image` does not carry to the node, so the node would hold the tag only and the
+    world (and NODES-VERIFY) could not resolve repo@digest."""
+    nodes = [n for n in _ok(sh, ['kind', 'get', 'nodes', '--name', cluster], 'kind get nodes %s' % cluster).split() if n]
+    if not nodes:
+        raise ImagesRefused('kind cluster %s has no nodes' % cluster)
+    for node in nodes:
+        _ok(sh, ['docker', 'exec', node, 'ctr', '-n', 'k8s.io', 'images', 'tag', '--force', tag, pinned],
+            'ctr images tag %s on %s' % (pinned, node), timeout_s=120)
+    log('%s named %s on every node of %s (%s)' % (tag, pinned, cluster, ', '.join(nodes)))
+
+
 def preload(cluster, images, sh=None, log=print):
     """Pull every image the local Docker lacks, then load each on the nodes of kind cluster `cluster` (`kind load
     docker-image`; when that cannot carry the image, each node pulls the pinned reference itself, _node_pull). Returns the
@@ -140,7 +154,8 @@ def prepare_f06(store, cluster, context, kubeconfig, manifest, nodes, cluster_ui
                  '--build-arg', 'ARENA_REVISION=%s' % revision, '-t', tag, ctx], 'docker build bad-v1')
     preload(cluster, [tag], sh=sh, log=log)
     try:
-        verifier.verify_images(store, good, tag, sh=sh)
+        iv = verifier.verify_images(store, good, tag, sh=sh)
+        _node_pin(sh, cluster, tag, iv['bad_image'], log)
         verifier.verify_nodes(store, context, kubectl=kubectl, kubeconfig=kubeconfig)
     except verifier.Refused as e:
         raise ImagesRefused('F06 image verification: %s' % e)
