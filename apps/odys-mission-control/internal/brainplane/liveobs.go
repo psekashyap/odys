@@ -365,19 +365,21 @@ func (l *LiveObservations) episode(src liveSource, single bool, set *LiveSet, ca
 	default:
 		ep.Loop, ep.Summary = "ENDED", summary
 	}
-	lines, err := readLog(filepath.Join(src.dir, liveObserverLog))
-	if err != nil {
-		return ep, fmt.Errorf("live observations: %w", err)
-	}
-	if len(lines) > maxLiveObservations {
-		return ep, fmt.Errorf("live observations: more than %d in %s", maxLiveObservations, src.id)
-	}
 	refuse := func(seq int, code string) {
 		r := LiveRefusal{Seq: seq, Code: code}
 		if !single {
 			r.Episode = src.id
 		}
 		set.Refusals = append(set.Refusals, r)
+	}
+	lines, err := readLog(filepath.Join(src.dir, liveObserverLog))
+	if err != nil {
+		// a log that is not a plain file of this episode, or too large: none of its records is served
+		refuse(0, "PRODUCER_LOG_UNREADABLE")
+		return ep, nil
+	}
+	if len(lines) > maxLiveObservations {
+		return ep, fmt.Errorf("live observations: more than %d in %s", maxLiveObservations, src.id)
 	}
 	if ep.Loop != "NO_LOOP_RECORD_YET" && hasRecordDirs(src.dir) {
 		if _, err := os.Lstat(filepath.Join(src.dir, liveObserverLog)); errors.Is(err, os.ErrNotExist) {

@@ -321,6 +321,17 @@ func TestRecordsWithoutTheirLogAreNotServed(t *testing.T) {
 		s.Refusals[0].Episode != loopEnded || s.Refusals[0].Seq != 0 {
 		t.Fatalf("%+v", s)
 	}
+	// a log that is a link is not read: that episode's records are refused, the others still served
+	root = copyTree(t, filepath.Join(loopFixture, "live"))
+	p := filepath.Join(root, loopRunning, "LIVE-OBSERVER.jsonl")
+	_ = os.Rename(p, p+".real")
+	if err := os.Symlink(p+".real", p); err != nil {
+		t.Fatal(err)
+	}
+	s = liveNow(t, openLoop(t, root))
+	if len(s.Observations) != 3 || len(s.Refusals) != 1 || s.Refusals[0].Code != "PRODUCER_LOG_UNREADABLE" || s.Refusals[0].Episode != loopRunning {
+		t.Fatalf("%+v", s.Refusals)
+	}
 }
 
 // While the episode runs the records are re-read (at most once per interval, with the same verification): a new
