@@ -5,13 +5,18 @@
    "value": 0.74
   },
   "data_state": "LIVE",
+  "decided_at": "2027-01-15T08:00:30Z",
   "decision_id": "dec-live-loop-0002",
   "decision_sha256": "71eaa12cb5ace0c6cd2c0f20d50069f06e8cfc1e49089cce9f579455f7d2ec68",
+  "expires_at": "2027-01-15T08:10:30Z",
+  "incident_id": "inc-live-loop-1",
   "leading_hypothesis": "h-bad-deploy-checkout",
   "mode": "AUTO_RECOVER",
   "outcome": "RECOMMEND",
   "rc": 0,
+  "sealed": true,
   "selected_action_id": "act-rollback-checkout",
+  "sequence_index": 2,
   "wall_s": 0.3
  },
  "data_state": "LIVE",
@@ -21,17 +26,26 @@
    "kind": "rollback",
    "target": "deployment/checkout"
   },
+  "approval_request": {
+   "decision_hash": "ac4f5d7f5ca1f7b2a9e8107ca793b5ead43a1d04afdafabc9488e93b5d738b41",
+   "expires_at": "2027-01-15T08:10:35Z",
+   "requested_at": "2027-01-15T08:00:35Z"
+  },
+  "connector": null,
   "connector_status": null,
+  "decision_hash": "ac4f5d7f5ca1f7b2a9e8107ca793b5ead43a1d04afdafabc9488e93b5d738b41",
   "disposition": "ACTION_REFUSED",
   "effective_mode": "AUTO_RECOVER",
   "executed": false,
+  "ledger_seq": 3,
+  "re_governed": true,
   "refusals": [
    {
     "detail": "the approval of a HIGH action is pending (odys approve)",
     "rule": "APPROVAL_REQUIRED"
    }
   ],
-  "result": "REFUSED",
+  "result": "PENDING_APPROVAL",
   "tier": "HIGH"
  },
  "models": {

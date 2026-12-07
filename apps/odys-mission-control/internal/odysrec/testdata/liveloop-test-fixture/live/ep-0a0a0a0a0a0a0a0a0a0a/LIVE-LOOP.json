@@ -4,6 +4,8 @@
    "answer": "EXPIRED",
    "answered_at": "2027-01-15T08:10:35Z",
    "decision_hash": "ac4f5d7f5ca1f7b2a9e8107ca793b5ead43a1d04afdafabc9488e93b5d738b41",
+   "expired_by": "REQUEST_TTL",
+   "expires_at": "2027-01-15T08:10:35Z",
    "requested_at": "2027-01-15T08:00:35Z"
   }
  ],
@@ -16,6 +18,7 @@
    "decision_id": "dec-live-loop-0001",
    "decision_sha256": "9498a5e99dbae0ca0032947c1334ba2094980cf94e43e1ed463d8f5bed32ad9b",
    "executed": true,
+   "re_governed": false,
    "seq": 1,
    "tier": "LOW",
    "verdict": "ALLOWED",
@@ -26,6 +29,7 @@
    "decision_id": "dec-live-loop-0002",
    "decision_sha256": "71eaa12cb5ace0c6cd2c0f20d50069f06e8cfc1e49089cce9f579455f7d2ec68",
    "executed": false,
+   "re_governed": true,
    "seq": 2,
    "tier": "HIGH",
    "verdict": "PENDING_APPROVAL",
@@ -38,6 +42,8 @@
  "executions": [
   {
    "action": "restart",
+   "connector_decision_id": "gov:dec-live-loop-0001",
+   "connector_status": "ACCEPTED",
    "decision_id": "dec-live-loop-0001",
    "finished_at": "2027-01-15T08:00:24Z",
    "outcome": "SUCCEEDED",
