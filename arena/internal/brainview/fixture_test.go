@@ -303,7 +303,8 @@ func hostileMetrics(blobs map[string]string) []brainview.RawSeries {
 		labels["pod"] = frontService + "-6d4cf56db6-abcde"
 		labels["namespace"] = sentinelNamespace
 		labels["instance"] = "10.0.0.7:8080"
-		labels["job"] = sentinelEpisodeID
+		labels["job"] = brainview.WorldScrapeJob
+		labels["exported_job"] = sentinelEpisodeID // a scrape label carrying the episode id never reaches the view
 		labels["target"] = depService
 		labels["peer_service"] = depService
 		labels["queue"] = sentinelQueue

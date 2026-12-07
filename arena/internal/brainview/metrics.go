@@ -176,7 +176,30 @@ func projectSeries(rs RawSeries, w Window) (MetricSeries, bool) {
 	return s.factory(), true
 }
 
+// WorldScrapeJob is the one Prometheus scrape job whose series may enter the
+// Brain's input view: the world's arena-node job
+// (infra/arena-observability/configmap.yaml). ODYS's own telemetry is scraped
+// by another job (odys-self) and its families are named odys_*.
+const WorldScrapeJob = "arena-node"
+
+// worldSeries reports whether a raw series may be projected at all: no other
+// scrape job produced it (a job label, when present, is the world's), and its
+// name is not an ODYS self-telemetry family (odys_*). The separation then
+// holds even for an ODYS series that reuses a world family name and labels.
+// A series without a job label was produced by no Prometheus scrape (Prometheus
+// always attaches job): recorded and fixture inputs, which stay projectable.
+func worldSeries(rs RawSeries) bool {
+	if job, scraped := rs.Labels["job"]; scraped && job != WorldScrapeJob {
+		return false
+	}
+
+	return !strings.HasPrefix(rs.Labels["__name__"], "odys_")
+}
+
 func (r projectionRules) projectSeries(rs RawSeries, w Window) (MetricSeries5s, bool) {
+	if !worldSeries(rs) {
+		return MetricSeries5s{}, false
+	}
 	name := rs.Labels["__name__"]
 	labels, ok := r.metricSchema(name)
 	if !ok {

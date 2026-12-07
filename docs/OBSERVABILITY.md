@@ -133,6 +133,13 @@ needed.
 | Trace store | the arena trace sink | `<run>/self-telemetry/traces/`, under ODYS's own run output |
 | Resource `service.name` | world service names | `odys.self`, which the BrainView projector's service-name rule refuses |
 
+The separation does not rest on names alone. The BrainView projector (`arena/internal/brainview`, `worldSeries`) refuses
+any series whose `job` label is not the world's `arena-node` and any `odys_*` series, so an ODYS series that copies a
+world family name and labels is still refused (`TestOnlyTheWorldScrapeJobReachesTheBrainView`). A series without a `job`
+label was produced by no Prometheus scrape (recorded and fixture inputs) and stays projectable. The Brain's own
+pre-decision check (`apps/odys-brain/odys_brain/view.py` `leakage_problems`) refuses a view that carries any `odys_*`
+series.
+
 `factory/tests/test_self_observability_separation.py` proves the separation on three points.
 
 **(a) Selectors**
@@ -144,6 +151,7 @@ needed.
 **(b) A world view polluted with ODYS series and spans**
 
 - `BrainInput::test_odys_series_in_a_world_view_change_no_brain_decision`: four scenarios.
+- `BrainInput::test_a_view_carrying_odys_series_is_refused_before_any_decision`
 - `BrainInput::test_no_span_of_the_odys_trace_store_can_become_a_brainview_span`
 
 **(c) Disjoint stores**

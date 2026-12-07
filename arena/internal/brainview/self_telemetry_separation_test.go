@@ -1,6 +1,7 @@
 package brainview_test
 
 import (
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -151,4 +152,59 @@ func assertNoOdysSelf(t *testing.T, view string) {
 			t.Errorf("the Brain's input view contains %q", s)
 		}
 	}
+}
+
+// TestOnlyTheWorldScrapeJobReachesTheBrainView: separation does not rest on
+// naming. A series that copies a world family name and labels exactly is still
+// refused when another job scraped it; an odys_* series is refused even under
+// the world's job. A series no scrape produced (no job label) stays projected.
+// Both profiles.
+func TestOnlyTheWorldScrapeJobReachesTheBrainView(t *testing.T) {
+	start := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	sample := []brainview.RawSample{{At: start.Add(30 * time.Second), Value: "1"}}
+	series := func(name, job, endpoint string) brainview.RawSeries {
+		labels := map[string]string{"__name__": name, "service": worldService, "endpoint": endpoint, "status": "200"}
+		if job != "" {
+			labels["job"] = job
+		}
+		return brainview.RawSeries{Labels: labels, Samples: sample}
+	}
+	in := odysSelfInput(t)
+	in.Metrics.Series = []brainview.RawSeries{
+		series("http_requests_total", brainview.WorldScrapeJob, "/api"), // the control: projected
+		series("http_requests_total", "odys-self", "/odys-job"),         // a world name and labels, ODYS's job
+		series("http_requests_total", "", "/no-job"),                    // no scrape produced it: projected
+		series("odys_http_requests_total", brainview.WorldScrapeJob, "/odys-name"),
+		series("odys_http_requests_total", "", "/odys-name-no-job"),
+	}
+	v, err := brainview.Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if eps := endpoints(v.Metrics); eps != "/api,/no-job" {
+		t.Fatalf("metric plane endpoints = %s; want the world job's series and the unscraped one only", eps)
+	}
+	from := start
+	v5, err := brainview.BuildBrain5s(in, &from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eps := []string{}
+	for _, m := range v5.Metrics {
+		eps = append(eps, m.Endpoint)
+	}
+	sort.Strings(eps)
+	if got := strings.Join(eps, ","); got != "/api,/no-job" {
+		t.Fatalf("BRAIN_5S metric plane endpoints = %s; want the world job's series and the unscraped one only", got)
+	}
+}
+
+func endpoints(ms []brainview.MetricSeries) string {
+	eps := []string{}
+	for _, m := range ms {
+		eps = append(eps, m.Endpoint)
+	}
+	sort.Strings(eps)
+
+	return strings.Join(eps, ",")
 }

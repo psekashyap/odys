@@ -32,7 +32,7 @@ import yaml  # noqa: E402
 from factory import self_metrics as sm, self_observability as so, self_traces as st  # noqa: E402
 import synth  # noqa: E402
 from odys_brain.decide import decide  # noqa: E402
-from odys_brain.view import View  # noqa: E402
+from odys_brain.view import View, leakage_problems  # noqa: E402
 
 BRAINVIEW = os.path.join(REPO, 'arena', 'internal', 'brainview')
 WORLD_SCRAPE = os.path.join(REPO, 'infra', 'arena-observability', 'configmap.yaml')
@@ -120,6 +120,16 @@ class BrainInput(unittest.TestCase):
             clean = decide(View(raw, sha), {}, data_state='SYNTHETIC', episode_ref='ep-syn')[:2]
             dirty = decide(View(self.polluted(raw), sha), {}, data_state='SYNTHETIC', episode_ref='ep-syn')[:2]
             self.assertEqual(json.dumps(clean, sort_keys=True), json.dumps(dirty, sort_keys=True), scen)
+
+    def test_a_view_carrying_odys_series_is_refused_before_any_decision(self):
+        """Not naming alone: the Brain's pre-decision check refuses a view with any odys_* series (the projector keeps only
+        the world's scrape job, so such a view was not built by it)."""
+        for scen in ('db', 'healthy'):
+            raw = json.loads(synth.dumps(synth.build(scen)))
+            self.assertEqual([x for x in leakage_problems(raw) if 'ODYS self-telemetry' in x], [], scen)
+            bad = [x for x in leakage_problems(self.polluted(raw)) if 'ODYS self-telemetry' in x]
+            self.assertEqual(len(bad), 1, scen)
+            self.assertIn('odys_anomaly_score', bad[0])
 
     def test_no_span_of_the_odys_trace_store_can_become_a_brainview_span(self):
         """The projector keeps a span only when resource service.name matches its service rule; ODYS's resource name

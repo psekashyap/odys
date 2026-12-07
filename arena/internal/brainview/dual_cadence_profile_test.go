@@ -24,15 +24,15 @@ func dcBrainInput() Input {
 		{Labels: map[string]string{"__name__": "downstream_attempts_total", "service": "svc-001", "call_slot": "c0",
 			"attempt": "retry", "pod": "svc-001-abc", "namespace": "arena-ep-x", "instance": "10.0.0.1:8080", "job": "arena-node"},
 			Samples: []RawSample{{At: t0.Add(5 * time.Second), Value: "3"}}},
-		{Labels: map[string]string{"__name__": "downstream_attempts_total", "service": "svc-001", "call_slot": "c0",
+		{Labels: map[string]string{"job": WorldScrapeJob, "__name__": "downstream_attempts_total", "service": "svc-001", "call_slot": "c0",
 			"attempt": "fault-injected"}, Samples: []RawSample{{At: t0.Add(5 * time.Second), Value: "1"}}},
-		{Labels: map[string]string{"__name__": "scrape_timestamp_seconds", "service": "svc-001", "pod": "svc-001-abc"},
+		{Labels: map[string]string{"job": WorldScrapeJob, "__name__": "scrape_timestamp_seconds", "service": "svc-001", "pod": "svc-001-abc"},
 			Samples: []RawSample{{At: t0.Add(10 * time.Second), Value: "1794650406.914"}}},
-		{Labels: map[string]string{"__name__": "downstream_calls_total", "service": "svc-000", "call_slot": "r0", "outcome": "ok"},
+		{Labels: map[string]string{"job": WorldScrapeJob, "__name__": "downstream_calls_total", "service": "svc-000", "call_slot": "r0", "outcome": "ok"},
 			Samples: []RawSample{{At: t0.Add(5 * time.Second), Value: "1"}}},
-		{Labels: map[string]string{"__name__": "downstream_calls_total", "service": "svc-000", "call_slot": "c12", "outcome": "ok"},
+		{Labels: map[string]string{"job": WorldScrapeJob, "__name__": "downstream_calls_total", "service": "svc-000", "call_slot": "c12", "outcome": "ok"},
 			Samples: []RawSample{{At: t0.Add(5 * time.Second), Value: "1"}}},
-		{Labels: map[string]string{"__name__": "http_requests_total", "service": "svc-001", "endpoint": "/w", "status": "200"},
+		{Labels: map[string]string{"job": WorldScrapeJob, "__name__": "http_requests_total", "service": "svc-001", "endpoint": "/w", "status": "200"},
 			Samples: []RawSample{{At: t0.Add(-20 * time.Second), Value: "1"}, {At: t0.Add(-10 * time.Second), Value: "2"},
 				{At: t0.Add(5 * time.Second), Value: "3"}}},
 	}
@@ -326,7 +326,7 @@ func TestDCRCFixtureViewIsBrain5s(t *testing.T) {
 	}
 	series := make([]RawSeries, 0, len(v.Metrics))
 	for _, s := range v.Metrics {
-		labels := map[string]string{"__name__": s.Name, "pod": "replayed-pod", "instance": "10.0.0.1:8080"}
+		labels := map[string]string{"__name__": s.Name, "pod": "replayed-pod", "instance": "10.0.0.1:8080", "job": WorldScrapeJob}
 		for k, val := range s.labelValues() {
 			if val != "" {
 				labels[k] = val

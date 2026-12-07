@@ -25,9 +25,9 @@ func healthyInput(t *testing.T) brainview.Input {
 		Window: window,
 		Logs:   brainview.LogInput{Capture: completeCapture(), Lines: [][]byte{jsonLine(t, req), jsonLine(t, down)}},
 		Metrics: brainview.MetricInput{Capture: completeCapture(), Series: []brainview.RawSeries{
-			{Labels: map[string]string{"__name__": "downstream_calls_total", "service": frontService, "call_slot": "c0", "outcome": "ok"},
+			{Labels: map[string]string{"job": brainview.WorldScrapeJob, "__name__": "downstream_calls_total", "service": frontService, "call_slot": "c0", "outcome": "ok"},
 				Samples: []brainview.RawSample{{At: at, Value: "0"}, {At: at.Add(time.Minute), Value: "12"}}},
-			{Labels: map[string]string{"__name__": "queue_depth", "service": frontService, "queue_slot": "q0"},
+			{Labels: map[string]string{"job": brainview.WorldScrapeJob, "__name__": "queue_depth", "service": frontService, "queue_slot": "q0"},
 				Samples: []brainview.RawSample{{At: at, Value: "0"}}},
 		}},
 		Traces: brainview.TraceInput{Capture: completeCapture(), Spans: []brainview.RawSpan{
@@ -179,9 +179,9 @@ func TestMissingValuesAreNotZero(t *testing.T) {
 	sparse := logBase(at, "request_complete", frontService) // no status/degraded/latency
 	in.Logs.Lines = [][]byte{jsonLine(t, sparse), []byte(`{"time":"` + at.Format(time.RFC3339Nano) + `","event":"request_complete","service":"svc-front","status":"200","degraded":"false"}`)}
 	in.Metrics.Series = []brainview.RawSeries{
-		{Labels: map[string]string{"__name__": "queue_depth", "service": frontService, "queue_slot": "q0"},
+		{Labels: map[string]string{"job": brainview.WorldScrapeJob, "__name__": "queue_depth", "service": frontService, "queue_slot": "q0"},
 			Samples: []brainview.RawSample{{At: at, Value: "NaN"}, {At: at.Add(time.Minute), Value: ""}, {At: t0.Add(-time.Hour), Value: "5"}}},
-		{Labels: map[string]string{"__name__": "queue_depth", "service": frontService, "queue_slot": "q1"},
+		{Labels: map[string]string{"job": brainview.WorldScrapeJob, "__name__": "queue_depth", "service": frontService, "queue_slot": "q1"},
 			Samples: []brainview.RawSample{{At: at, Value: "NaN"}, {At: at.Add(time.Minute), Value: "0"}}},
 	}
 	v, b := buildAndMarshal(t, in)

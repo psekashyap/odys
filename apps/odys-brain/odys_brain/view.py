@@ -75,6 +75,12 @@ def leakage_problems(raw):
     p = []
     if set(raw) != TOP_KEYS:
         p.append('top-level keys differ from %s: %s' % (SCHEMA, sorted(raw)))
+    # ODYS's own telemetry (odys_* families, scrape job odys-self) is never Brain input: the projector keeps only the
+    # world's scrape job (arena/internal/brainview WorldScrapeJob); a view that still carries an odys_* series is refused.
+    own = sorted({m.get('name') for m in raw.get('metrics') or [] if isinstance(m, dict)
+                  and str(m.get('name', '')).startswith('odys_')})
+    if own:
+        p.append('ODYS self-telemetry series in the view: %s' % own[:5])
     stack = [raw]
     while stack:
         x = stack.pop()
