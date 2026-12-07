@@ -9,7 +9,9 @@ run-seq runs the lanes in data-flow order on each sealed Brain-safe view, then g
   3. govern    governance.govern_sequences -> ONE ledger over all episodes in global decided_at order; dedup by
                idempotency_key; NoExecutor (executor_factory_calls must be 0)
   4. evaluate  factory/decision_eval.py episode <run>/<ep> -> <ep>/SCORECARD.json (the evaluator seals the sequence
-               before it reads truth), then decision_eval.py campaign <run> -> <run>/CAMPAIGN-SCORECARD.json. Only when
+               before it reads truth); for each scored episode, model_detection.py --agreement-episode <run>/<ep> ->
+               <ep>/eval-seq/MODEL-AGREEMENT.json (each model stream's agreement with that truth; evaluator plane, never a
+               Brain input); then decision_eval.py campaign <run> -> <run>/CAMPAIGN-SCORECARD.json. Only when
                <evidence>/evaluator/SCENARIOS.json exists.
 
 Stages 1-3 read only <evidence>/brain/. Only stage 4 reads <evidence>/evaluator/. Nothing is executed and nothing touches
@@ -250,6 +252,7 @@ def seq_govern(out, rows, state='_governance', approve_high=None, mode=None, cam
 
 
 EVALUATOR = 'factory/decision_eval.py'
+AGREEMENT = 'apps/odys-cli/model_detection.py'      # --agreement-episode: <ep>/eval-seq/MODEL-AGREEMENT.json, evaluator plane
 
 
 LIVE_RECORD = 'LIVE-LOOP.json'      # <live root>/<ep>/LIVE-LOOP.json: the live loop's record of the episode (odys.live-loop.v1)
@@ -262,14 +265,17 @@ def seq_evaluate(evidence, out, rows, blinding='NON_BLIND', ledger=None, live_ro
     of this run's episodes when it is not <run>/_governance (an --append run). live_root: where the live loop wrote its
     per-episode records (<post-seal dir>/live): each episode's <live_root>/<ep>/LIVE-LOOP.json is handed to the evaluator as
     a separate input (--live-record; one that does not exist is recorded NO_LIVE_RECORD there), never to stages 1-3.
-    Returns ({'evaluated': n[, 'failed': [episodes without a scorecard]][, 'campaign_failed': rc]}, campaign scorecard path or
-    None when its recompute failed)."""
+    After an episode's scorecard exists (the sequence was sealed, then truth read), model_detection.py --agreement-episode
+    writes its per-stream agreement with the evaluator's truth (<ep>/eval-seq/MODEL-AGREEMENT.json); a failure there is
+    recorded (model_agreement_failed) and never fails the evaluation.
+    Returns ({'evaluated': n[, 'failed': [episodes without a scorecard]][, 'model_agreement_failed': [episodes]]
+    [, 'campaign_failed': rc]}, campaign scorecard path or None when its recompute failed)."""
     scen = os.path.join(evidence, 'evaluator', 'SCENARIOS.json')
     if not os.path.isfile(scen):
         print('eval    NOT_EVALUATED: no evaluator truth in this evidence pack', flush=True)
         return {}, None
     os.makedirs(os.path.join(out, 'evaluator'), exist_ok=True)
-    done, failed = [], []
+    done, failed, agree_failed = [], [], []
     for r in rows:
         ep = r['episode_id']
         if r['contract_problems'] or not r.get('n_decisions'):
@@ -282,6 +288,12 @@ def seq_evaluate(evidence, out, rows, blinding='NON_BLIND', ledger=None, live_ro
         print('eval    %s rc=%d %5.1fs' % (ep, rc, t), flush=True)
         if rc == 0 and os.path.isfile(card):
             done.append(card)
+            # after the evaluator sealed the sequence and read truth: each model stream's agreement with that truth
+            rc_a, t_a = heavy([PY, '-I', '-B', AGREEMENT, '--agreement-episode', os.path.join(out, ep)],
+                              os.path.join(out, ep, 'model-agreement.log'))
+            print('agree   %s rc=%d %5.1fs' % (ep, rc_a, t_a), flush=True)
+            if rc_a != 0:
+                agree_failed.append(ep)
         else:
             failed.append(ep)
     camp = os.path.join(out, 'CAMPAIGN-SCORECARD.json')
@@ -289,6 +301,8 @@ def seq_evaluate(evidence, out, rows, blinding='NON_BLIND', ledger=None, live_ro
     ev = {'evaluated': len(done)}
     if failed:
         ev['failed'] = failed
+    if agree_failed:
+        ev['model_agreement_failed'] = agree_failed
     if rc_c != 0:
         ev['campaign_failed'] = rc_c
     return ev, camp if rc_c == 0 and os.path.isfile(camp) else None

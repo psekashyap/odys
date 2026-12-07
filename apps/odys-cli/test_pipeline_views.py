@@ -292,7 +292,7 @@ class EvaluatorWiring(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.d)
 
-    def run_eval(self, eval_rc=0, scenarios=True, rows=None, blinding='NON_BLIND', campaign_rc=0):
+    def run_eval(self, eval_rc=0, scenarios=True, rows=None, blinding='NON_BLIND', campaign_rc=0, agreement_rc=0):
         p = Pack(os.path.join(self.d, 'p'), five={})
         if scenarios:
             os.makedirs(os.path.join(p.root, 'evaluator'))
@@ -312,7 +312,7 @@ class EvaluatorWiring(unittest.TestCase):
             if args[4] == 'campaign':
                 with open(os.path.join(args[5], 'CAMPAIGN-SCORECARD.json'), 'w') as f:
                     json.dump({'blinding': {'NON_BLIND': 1}}, f)
-            return (eval_rc if args[4] == 'episode' else campaign_rc), 0.0
+            return {'episode': eval_rc, '--agreement-episode': agreement_rc}.get(args[4], campaign_rc), 0.0
         pipeline.heavy = fake
         try:
             ev = pipeline.seq_evaluate(p.root, out, rows, blinding)
@@ -324,8 +324,19 @@ class EvaluatorWiring(unittest.TestCase):
         calls, p, out, (ev, camp) = self.run_eval()
         self.assertEqual(calls, [[pipeline.PY, '-I', '-B', 'factory/decision_eval.py', 'episode', os.path.join(out, EP),
                                   '--evidence', p.root],
+                                 [pipeline.PY, '-I', '-B', 'apps/odys-cli/model_detection.py', '--agreement-episode', os.path.join(out, EP)],
                                  [pipeline.PY, '-I', '-B', 'factory/decision_eval.py', 'campaign', out]])
         self.assertEqual((ev, camp), ({'evaluated': 1}, os.path.join(out, 'CAMPAIGN-SCORECARD.json')))
+
+    def test_no_model_agreement_without_a_scorecard(self):
+        calls, p, out, (ev, camp) = self.run_eval(eval_rc=3)
+        self.assertNotIn('--agreement-episode', [c[4] for c in calls], 'no scorecard: the truth was not read, no agreement')
+
+    def test_a_model_agreement_failure_is_recorded_and_never_fails_the_evaluation(self):
+        calls, p, out, (ev, camp) = self.run_eval(agreement_rc=2)
+        self.assertEqual((ev, camp), ({'evaluated': 1, 'model_agreement_failed': [EP]}, os.path.join(out, 'CAMPAIGN-SCORECARD.json')),
+                         'recorded, never an evaluation failure')
+        self.assertNotIn('failed', ev)
 
     def test_a_blind_request_is_the_evaluator_s_to_grant(self):
         calls, p, out, (ev, camp) = self.run_eval(blinding='BLIND_CANDIDATE')
