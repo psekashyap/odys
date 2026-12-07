@@ -200,15 +200,25 @@ TRAFFIC_SHARE = 2.0 / 3.0          # projected load kept below this share of eve
 # ep-5e0001235e5e5e5e5e5e, ep-5e0001255e5e5e5e5e5e): cumulative HTTP / (executed rps x HTTP per request) = 1050, 1024, 791 s;
 # spans per HTTP request 3.20, 2.86, 3.62; internal peak / predicted 1.09, 1.11, 1.56 (F03's post-fault catch-up).
 CALIBRATION_EVIDENCE = ('ep-5e0001665e5e5e5e5e5e', 'ep-5e0001235e5e5e5e5e5e', 'ep-5e0001255e5e5e5e5e5e')
-# OPEN (fixed Factory timing, arena episodeharness: 22 min window, E2 held to its 900 s backstop): EPISODE_HTTP_SECONDS and
-# FAULT_WINDOW_S below are still the 12 min-window / 240 s-fault calibration. Raised to the new timing (1700 s, 900 s) they
-# refuse fixture worlds against the guard ceilings (cumulative HTTP, trace, queue depth); the integrator decides.
-EPISODE_HTTP_SECONDS = 1100.0      # > the largest observed 1050 s
+# The fixed Factory timing (INTERFACES-2, arena episodeharness): a 17 min capture window (1020 s = latest onset 240 s + the
+# 600 s fault backstop + a 180 s recovery tail), every single fault held to its backstop (FactoryFaultTTL 600 s). Only the
+# CUMULATIVE quantities of the screens follow the window: the cumulative HTTP and trace-span volume of one episode and the
+# backlog a stopped queue consumer accumulates over the fault. The rate screens (front door, internal peak), the guard
+# ceilings (compiled guardbridge Ceilings = the safety policy guard.ceilings) and the host floors are unchanged.
+# Calibration: the three VALID episodes ran the 12 min E2 timeline (720 s window + 180 s recovery grace + 60 s recovery
+# observation = 960 s) and carried at most 1050 s of executed traffic; the excess over the timeline is start-up traffic that does
+# not depend on the window, so each scenario keeps the calibrated 1100 s and adds its timeline growth (factoryTimeline:
+# window + recovery grace + recovery observation): E2, E3, E3/v10 (DefaultTiming, 180 s grace) 1020 + 180 + 60 = 1260 s;
+# E4, E4/v11 (CompoundTiming, 300 s grace) 1020 + 300 + 60 = 1380 s.
+CALIBRATION_TIMELINE_S = 960       # the 12 min E2 timeline of CALIBRATION_EVIDENCE
+CALIBRATED_HTTP_SECONDS = 1100.0   # > the largest observed 1050 s over that timeline
+EPISODE_TIMELINE_S = {'E2': 1260, 'E3': 1260, 'E3/v10': 1260, 'E4': 1380, 'E4/v11': 1380}
+EPISODE_HTTP_SECONDS = CALIBRATED_HTTP_SECONDS + EPISODE_TIMELINE_S['E2'] - CALIBRATION_TIMELINE_S   # 1400 s: single fault
 SPANS_PER_HTTP = 3.62              # the largest observed
 INTERNAL_PEAK_FACTOR = 1.6         # > the largest observed 1.56
-FAULT_WINDOW_S = 240               # E2 fault TTL before the 900 s backstop (see OPEN above)
-EFFECT_WINDOW_S = FAULT_WINDOW_S   # the effect-evidence window the target-ops floor is judged over
-E2_BACKSTOP_S = 900                # arena episodeharness.FactoryFaultTTL: a single-fault spec step's duration
+E2_BACKSTOP_S = 600                # arena episodeharness.FactoryFaultTTL (120 + 300 + 180): a single-fault spec step's duration
+FAULT_WINDOW_S = E2_BACKSTOP_S     # the longest a fault stays in effect (held to its backstop): the stopped-consumer backlog
+EFFECT_WINDOW_S = 240              # the effect-evidence window the target-ops floor is judged over (unchanged: never loosened)
 RECOVERY_GRACE_S = 180             # E2 recovery grace
 MIN_TARGET_OPS = 20                # V1 effect receipts need 10-20 affected operations
 # DC-1 v2 D-2 pre-sign baseline bound (tests: factory/tests/test_presign_cache_bound.py). B_pred = executed rps x HTTP per request
@@ -1196,13 +1206,21 @@ def front_door_rps(rec):
     return max(lp, ep), 'plan %s rps clamped to %.2f rps by %s' % (et.get('planned_rps'), ep, et.get('limiting_cause') or 'capacity')
 
 
-def traffic_projection(rec, rps):
-    """Projected guard-visible load of one episode of this world at the executed front-door rate (None: no model)."""
+def episode_http_seconds(scenario='E2'):
+    """Seconds of executed traffic one episode of `scenario` carries (the calibrated margin plus its timeline growth; an
+    unlisted scenario takes the longest timeline, so the projection never under-counts)."""
+    t = EPISODE_TIMELINE_S.get(scenario, max(EPISODE_TIMELINE_S.values()))
+    return CALIBRATED_HTTP_SECONDS + t - CALIBRATION_TIMELINE_S
+
+
+def traffic_projection(rec, rps, scenario='E2'):
+    """Projected guard-visible load of one episode of this world at the executed front-door rate (None: no model). The peak
+    is a rate (independent of the window); the cumulative HTTP and the trace spans grow with the scenario's timeline."""
     a = rec.get('amplification') or {}
     if a.get('error') or not isinstance(a.get('http_per_request'), (int, float)):
         return None
     internal = rps * a['http_per_request']
-    cumulative = internal * EPISODE_HTTP_SECONDS
+    cumulative = internal * episode_http_seconds(scenario)
     return {'internal_peak_rps': round(internal * INTERNAL_PEAK_FACTOR, 2), 'cumulative_http': round(cumulative),
             'trace_spans': round(cumulative * SPANS_PER_HTTP)}
 
@@ -1794,7 +1812,7 @@ def judge_compound(compound, rec, policy, store_root, host, screen=None):
         choices.append(ch)
     lim = safety_policy.effective_limits(policy)['limits']
     rps = choices[0]['front_door_rps']
-    proj = choices[0]['traffic']
+    proj = traffic_projection(rec, rps, c['scenario'])   # the compound's own timeline (E4/v11 runs 120 s longer than E2)
     for k, key in (('internal_peak_rps', 'guard.ceilings.internal'), ('cumulative_http', 'guard.ceilings.cumulative'),
                    ('trace_spans', 'guard.ceilings.trace')):
         cap = float(lim.get(key) or 0) * UNVERIFIED_TRAFFIC_SHARE   # a compound is never live-verified before its first run
@@ -1825,7 +1843,7 @@ def judge_compound(compound, rec, policy, store_root, host, screen=None):
                     c['id'], c['members'][0], fa['service'], c['members'][1], fb['service'], c['relationship'],
                     choices[0]['services'], rps), {'members': members, 'services': choices[0]['services'],
                                                    'front_door_rps': rps, 'capacity': choices[0]['capacity'],
-                                                   'traffic': choices[0]['traffic'], 'compound': dict(c, key=compound),
+                                                   'traffic': proj, 'compound': dict(c, key=compound),
                                                    'fact': fa, 'actuator': '+'.join(x['actuator'] for x in members),
                                                    'params': {x['actuator']: x['params'] for x in members}}
     return False, 'no %s member pair satisfies the %s contract (%d eligible %s and %d eligible %s targets; e.g. %s)' % (
@@ -1932,7 +1950,8 @@ def scale_ladder(exe, block, policy, store_root, cluster_uid, workdir, host=None
                       'largest_fitting_services': max([w['services'] for w in fit] or [0]), 'binding_counts': counts})
     return {'schema': SCHEMA + '.scale-ladder', 'host': host, 'rungs': rungs,
             'largest_fitting_services': max([r['largest_fitting_services'] for r in rungs] or [0]),
-            'model': {'traffic_share': TRAFFIC_SHARE, 'episode_http_seconds': EPISODE_HTTP_SECONDS, 'spans_per_http': SPANS_PER_HTTP,
+            'model': {'traffic_share': TRAFFIC_SHARE, 'episode_http_seconds': EPISODE_HTTP_SECONDS,
+                      'episode_timeline_s': dict(EPISODE_TIMELINE_S), 'fault_window_s': FAULT_WINDOW_S, 'spans_per_http': SPANS_PER_HTTP,
                       'internal_peak_factor': INTERNAL_PEAK_FACTOR, 'calibration_evidence': list(CALIBRATION_EVIDENCE),
                       'host_idle_cpu_milli': hc.HOST_IDLE_CPU_MILLI, 'extrapolation_factor': hc.EXTRAPOLATION_FACTOR}}
 
@@ -2075,7 +2094,7 @@ def write_inputs(selection, block, environment, out_dir, bad_image=None, store_r
         # independent, as episodeharness.NewE3 schedules it: a [2m, 6m), b [4m, 8m) -> both relative starts (spec_route -> E3)
         steps[1]['start'] = {'at_s': 120}
     else:
-        # single fault: arena-gate factory-run runs E2 as the FactoryFaultVersion overlay, held to its 900 s backstop
+        # single fault: arena-gate factory-run runs E2 as the FactoryFaultVersion overlay, held to its 600 s backstop
         steps[0]['duration_s'] = E2_BACKSTOP_S
     targets = {'episode': {'faults': faults, 'world': world}, 'targets': tgts}
     p = prof.builtin_profiles()[profile_id]

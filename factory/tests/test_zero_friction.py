@@ -406,16 +406,21 @@ class SevenFamilyRules(Base):
         self.assertIn('300 ms + worst healthy call 710 ms', why)
 
     def test_queue_consumers_bound_backlog_and_drain(self):
-        q = {'queue-001': {'records_per_request': 1.0, 'consumer': 'svc-003', 'service_ms': 100.0}}
+        # the fault is held to its 600 s backstop (planner.FAULT_WINDOW_S): a stopped consumer's backlog is lambda x 600 s
+        q = {'queue-001': {'records_per_request': 0.5, 'consumer': 'svc-003', 'service_ms': 100.0}}   # 300 <= 333
         sq = {'svc-003': {'q0': 'queue-001'}}
         ok, why, ch = self.judge('F07', world(4, facts=[fact('svc-003', 'KAFKA_CONSUMER_SLOWDOWN', 'q0')], queues=q, slot_queues=sq))
         self.assertTrue(ok, why)
         self.assertEqual(ch['topic'], 'queue-001')
-        big = {'queue-001': {'records_per_request': 2.0, 'consumer': 'svc-003', 'service_ms': 100.0}}   # 480 > 333
+        big = {'queue-001': {'records_per_request': 2.0, 'consumer': 'svc-003', 'service_ms': 100.0}}   # 1200 > 333
         ok, why, _ = self.judge('F07', world(5, facts=[fact('svc-003', 'KAFKA_CONSUMER_SLOWDOWN', 'q0')], queues=big, slot_queues=sq))
         self.assertFalse(ok)
-        self.assertIn('could hold 480 records if consumption stopped (limit 333 of the 500 guard ceiling)', why)
-        slow = {'queue-001': {'records_per_request': 1.0, 'consumer': 'svc-003', 'service_ms': 800.0}}  # spare 0.25/s
+        self.assertIn('could hold 1200 records if consumption stopped (limit 333 of the 500 guard ceiling)', why)
+        one = {'queue-001': {'records_per_request': 1.0, 'consumer': 'svc-003', 'service_ms': 100.0}}   # 600 > 333 (240 s: 240)
+        ok, why, _ = self.judge('F07', world(9, facts=[fact('svc-003', 'KAFKA_CONSUMER_SLOWDOWN', 'q0')], queues=one, slot_queues=sq))
+        self.assertFalse(ok, 'admitted under the 12 min timing (240 s fault), refused now the fault is held to 600 s')
+        self.assertIn('could hold 600 records', why)
+        slow = {'queue-001': {'records_per_request': 0.5, 'consumer': 'svc-003', 'service_ms': 800.0}}  # 300 at 0.75/s spare
         ok, why, _ = self.judge('F08', world(6, facts=[fact('svc-003', 'RABBIT_CONSUMER_SLOWDOWN', 'q0')], queues=slow, slot_queues=sq))
         self.assertFalse(ok)
         self.assertIn('would not drain within the 180 s recovery grace', why)
@@ -426,7 +431,7 @@ class SevenFamilyRules(Base):
         # a latency target that also consumes a queue is held to the same bound
         ok, why, _ = self.judge('F05', world(8, facts=[fact('svc-003', 'REDIS_SLOW', 'd0', expected_rps=0.5)], queues=big, slot_queues=sq))
         self.assertFalse(ok)
-        self.assertIn('could hold 480 records', why)
+        self.assertIn('could hold 1200 records', why)
 
     def test_trace_telemetry_needs_explicit_world_evidence(self):
         """A pre-world cluster has no trace backend (the trace sink lives in every episode world): F05/F09 need explicit
@@ -445,16 +450,38 @@ class SevenFamilyRules(Base):
                 tc = [c for c in admission.check_family(st, env, tel) if c['check'].endswith('.telemetry')]
                 self.assertEqual(bool(tc), refused, tc)
 
+    def test_only_the_cumulative_screens_follow_the_17_min_timing(self):
+        # INTERFACES-2: 1020 s window, 600 s backstop. Cumulative volume follows each scenario's timeline (window + grace +
+        # recovery observation) over the calibrated 1100 s / 960 s; the fault-window backlog follows the backstop; the rate
+        # screens, the effect floor window and every guard ceiling stay as they were.
+        self.assertEqual((pl.E2_BACKSTOP_S, pl.FAULT_WINDOW_S, pl.EFFECT_WINDOW_S), (600, 600, 240))
+        self.assertEqual(pl.EPISODE_TIMELINE_S, {'E2': 1260, 'E3': 1260, 'E3/v10': 1260, 'E4': 1380, 'E4/v11': 1380})
+        self.assertEqual((pl.EPISODE_HTTP_SECONDS, pl.episode_http_seconds('E4/v11'), pl.episode_http_seconds('E9')), (1400.0, 1520.0, 1520.0))
+        self.assertEqual((pl.TRAFFIC_SHARE, pl.UNVERIFIED_TRAFFIC_SHARE, pl.INGRESS_SHARE, pl.INTERNAL_PEAK_FACTOR, pl.SPANS_PER_HTTP),
+                         (2.0 / 3.0, 0.5, 2.0 / 3.0, 1.6, 3.62))
+        self.assertEqual(pl.safety_policy.ceilings(self.policy),
+                         {'ingress': 3.0, 'internal': 300.0, 'retry': 30.0, 'cumulative': 120000.0, 'trace': 320000.0, 'queue': 500.0})
+        rec = world(15, facts=[fact('svc-001')], http_per_request=40.0)
+        e2, e4 = pl.traffic_projection(rec, 1.0), pl.traffic_projection(rec, 1.0, 'E4/v11')
+        self.assertEqual(e2['internal_peak_rps'], e4['internal_peak_rps'], 'a rate does not grow with the window')
+        self.assertEqual((e2['cumulative_http'], e4['cumulative_http']), (56000, 60800))
+
     def test_world_traffic_volume_stays_inside_the_guard_ceilings(self):
-        ok, why, _ = self.judge('F01', world(9, facts=[fact('svc-001')], http_per_request=110.0))   # 121 000 cumulative
+        # the 17 min timing: 1400 s of executed traffic per E2 episode (planner.EPISODE_HTTP_SECONDS); ceilings unchanged
+        ok, why, _ = self.judge('F01', world(9, facts=[fact('svc-001')], http_per_request=110.0))   # 154 000 cumulative
         self.assertFalse(ok)
-        self.assertIn('cumulative HTTP 121000 requests exceeds 67% of the guard ceiling 120000', why)
-        ok, why, _ = self.judge('F01', world(10, facts=[fact('svc-001')], http_per_request=60.0))   # 66 000 x 3.62 > 213 333
+        self.assertIn('cumulative HTTP 154000 requests exceeds 67% of the guard ceiling 120000', why)
+        ok, why, _ = self.judge('F01', world(10, facts=[fact('svc-001')], http_per_request=50.0))   # 70 000 x 3.62 > 213 333
         self.assertFalse(ok)
         self.assertIn('trace volume', why)
-        ok, why, ch = self.judge('F01', world(11, facts=[fact('svc-001')], http_per_request=50.2))  # ep-<withheld>
+        # ep-<withheld> (amplification 50.2), admitted under the 12 min timing (199 896 spans), no longer fits the 2/3 trace
+        # screen: 254 414 spans > 213 333 (the 320 000 ceiling is not raised)
+        ok, why, _ = self.judge('F01', world(11, facts=[fact('svc-001')], http_per_request=50.2))
+        self.assertFalse(ok)
+        self.assertIn('trace volume 254414 spans exceeds 67% of the guard ceiling 320000', why)
+        ok, why, ch = self.judge('F01', world(14, facts=[fact('svc-001')], http_per_request=40.0))
         self.assertTrue(ok, why)
-        self.assertEqual(ch['traffic'], {'internal_peak_rps': 80.32, 'cumulative_http': 55220, 'trace_spans': 199896})
+        self.assertEqual(ch['traffic'], {'internal_peak_rps': 64.0, 'cumulative_http': 56000, 'trace_spans': 202720})
         rec = world(12, facts=[fact('svc-001')])
         del rec['amplification']
         self.assertIn('request amplification is unknown', self.judge('F01', rec)[1], 'fails closed')
@@ -501,7 +528,7 @@ class ScaleLadder(Base):
         def fake(exe, block, seeds, wd):
             out = {}
             for i, sd in enumerate(seeds):
-                r = world(sd, services=20 + i, facts=[fact('svc-001')], http_per_request=[30.0, 60.0, 30.0, 30.0][i % 4])
+                r = world(sd, services=20 + i, facts=[fact('svc-001')], http_per_request=[30.0, 50.0, 30.0, 30.0][i % 4])
                 r['static_admission'] = sa(3000, 5000)
                 if i % 4 == 2:
                     r['static_admission'] = sa(7600, 5000)          # beyond the physical CPU cap
@@ -595,9 +622,15 @@ class FullSpectrumRules(Base):
         self.assertEqual(pl.FAMILIES['F02']['params'], {'latency_ms': 100}, 'the lowest V1 ladder rung')
         ok, why, _ = self.judge('F02', world(1, facts=[fact('svc-003', 'LATENCY_DEGRADATION', expected_rps=0.5)], http_per_request=30.0))
         self.assertTrue(ok, why)
-        ok, why, _ = self.judge('F02', world(2, facts=[fact('svc-003', 'LATENCY_DEGRADATION', expected_rps=0.5)], http_per_request=38.0))
+        rec = world(2, facts=[fact('svc-003', 'LATENCY_DEGRADATION', expected_rps=0.5)], http_per_request=38.0)
+        ok, why, _ = self.judge('F02', rec)
         self.assertFalse(ok)
-        self.assertIn('F02 L2 at the floor: baseline 38.0 rps x A 6.43 x stress 1.25 = 305.4 >= 300 rps', why)
+        # under the 17 min timing the trace screen binds first (an unverified family: 50 % of 320 000 spans admits a baseline
+        # of at most 31.6 internal rps, below the L2 floor's 37.3 rps); the L2 floor rule itself is unchanged
+        self.assertIn('trace volume 192584 spans exceeds 50% of the guard ceiling 320000', why)
+        lim = pl.safety_policy.effective_limits(self.policy)['limits']
+        self.assertIn('F02 L2 at the floor: baseline 38.0 rps x A 6.43 x stress 1.25 = 305.4 >= 300 rps',
+                      pl._fact_problem('F02', rec['target_facts'][0], rec, 1.0, 2.5, lim))
         ok, why, _ = self.judge('F02', world(3, facts=[fact('svc-003', 'LATENCY_DEGRADATION', expected_rps=0.5, worst=905.0)]))
         self.assertIn("100 ms + worst healthy call 905 ms is not below its callers' 1000 ms timeout", why)
 
@@ -909,11 +942,11 @@ class FullSpectrumRules(Base):
 
     def test_unverified_families_and_compounds_get_the_tighter_budget(self):
         self.assertEqual((pl.traffic_share('F01'), pl.traffic_share('F05')), (2.0 / 3.0, 0.5))
-        rec = world(30, facts=[fact('svc-003', 'REDIS_SLOW', 'd0', expected_rps=0.5)], http_per_request=45.0)   # 178 893 spans
+        rec = world(30, facts=[fact('svc-003', 'REDIS_SLOW', 'd0', expected_rps=0.5)], http_per_request=40.0)   # 202 720 spans
         ok, why, _ = self.judge('F05', rec)
         self.assertFalse(ok)
         self.assertIn('exceeds 50% of the guard ceiling', why)
-        self.assertTrue(self.judge('F01', world(31, facts=[fact('svc-003')], http_per_request=45.0))[0], 'live-verified F01 keeps 2/3')
+        self.assertTrue(self.judge('F01', world(31, facts=[fact('svc-003')], http_per_request=40.0))[0], 'live-verified F01 keeps 2/3')
 
 
 class CleanupReconciliation(Base):
