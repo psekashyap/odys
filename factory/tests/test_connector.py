@@ -734,6 +734,27 @@ class TestPipeline(unittest.TestCase):
         self.assertIn('TARGET_STATE_READ', codes(self.f.handle(self.f.req(7))))
         self.assertEqual(self.f.fake.ops, [])
 
+    def test_a_blocked_answer_stays_its_key_s_and_a_new_attempt_key_is_assessed_afresh(self):
+        # governance releases a BLOCKED verdict and submits the action again as attempt n (decision_id + ':a<n>',
+        # idempotency_key + '-a<n>'): the Engine answers the old key from its stored answer and assesses the new one in
+        # full, with its one-action cap and every check its own
+        self.f.cluster.workloads[NS + '/deployment/checkout'] = wl(moving=True)
+        r1 = self.f.req(1)
+        a = self.f.handle(r1)
+        self.assertEqual((a['status'], codes(a)), ('BLOCKED', ['NO_ROLLOUT_IN_PROGRESS']))
+        self.f.cluster.workloads[NS + '/deployment/checkout'] = wl()
+        self.assertEqual(self.f.handle(r1), a, 'the same key: the stored answer, nothing assessed again')
+        self.assertEqual(self.f.fake.ops, [])
+        r2 = dict(r1, decision_id=r1['decision_id'] + ':a2', idempotency_key=r1['idempotency_key'] + '-a2')
+        self.assertEqual(appr.decision_hash(r2), appr.decision_hash(r1), 'one action identity: the approval stays bound')
+        b = self.f.handle(r2)
+        self.assertEqual((b['status'], b['final_outcome']), ('ACCEPTED', 'PENDING_MEASUREMENT'))
+        self.assertEqual(len(self.f.fake.ops), 1)
+        r3 = dict(r1, decision_id=r1['decision_id'] + ':a3', idempotency_key=r1['idempotency_key'] + '-a3')
+        c = self.f.handle(r3)
+        self.assertEqual((c['status'], codes(c)), ('BLOCKED', ['ONE_ACTION_PER_EPISODE']))
+        self.assertEqual(len(self.f.fake.ops), 1)
+
     def test_outside_policy_rejected(self):
         f = Fixture(policy=lambda d: d['actions'].pop('scale'))
         r = f.handle(f.req(1, action='scale', params={'replicas': 3}))
