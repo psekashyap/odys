@@ -323,8 +323,9 @@ EscalateRun ==
 \*  3. STOP asked once more (:221-223): set, the outcome NO_ACTION is written and nothing runs.
 \* No other actor writes what they read in between, so they are one step here.
 \* The executor takes the store's STOP/action lock (store.action_lock) before step 1 and holds it through the kubectl call
-\* (ExecApply): pc = "checked" is the lock held. Setting STOP (store.set_stop, `odys stop`) takes the same lock, so SetStop
-\* is disabled while it is held. A crash closes the descriptor and so releases it (Crash leaves "checked").
+\* (ExecApply): pc = "checked" is the lock held. Setting STOP (store.set_stop, `odys stop`) and releasing a world namespace
+\* (the world teardown, arena/internal/destroy, and the guard's fallback delete) take the same lock, so SetStop and
+\* ReleaseNamespace are disabled while it is held. A crash closes the descriptor and so releases it (Crash leaves "checked").
 ExecGuard ==
     LET r == cur.r IN
     /\ pc = "started" /\ r.kind /= "escalate"
@@ -339,11 +340,9 @@ ExecGuard ==
             /\ pre' = pre \cup {r.id} /\ outcome' = outcome \cup {r.id}
        ELSE pc' = "checked" /\ UNCHANGED <<cur, answered, inbox, outcome>>
             /\ pre' = pre \cup {r.id}                          \* guard: pre-record-written
-    \* Ownership is judged at this last check. The namespace's release by the world teardown (the frozen arena executor)
-    \* and the guard's fallback delete are pinned executables that do not take the lock, so ReleaseNamespace may still fall
-    \* between this check and the kubectl call; a release that has begun before it (deletionTimestamp) is refused here.
-    /\ Judge([NoActionOutsideOwnedNamespace |-> pc' = "checked" /\ ~(r.ns \in Episodes /\ owned[r.ns])])
-    /\ UNCHANGED <<started, unknown, applied, crashes, usedFiles>>
+    \* Nothing the invariants judge can change between this check and the kubectl call (the lock is held): both are
+    \* judged at the call itself (ExecApply).
+    /\ UNCHANGED <<started, unknown, applied, crashes, usedFiles, bad>>
     /\ UNCHANGED OtherVars
 
 \* The one kubectl call (_run), still under the action lock: the cluster changes. The monitor reads what holds at this
@@ -354,7 +353,7 @@ ExecApply ==
     /\ applied' = applied \cup {r.id}
     /\ pc' = "ran"
     /\ Judge([NoActionAfterStop |-> stop,
-              NoActionOutsideOwnedNamespace |-> ~(r.ns \in Episodes /\ r.ns = r.ep),
+              NoActionOutsideOwnedNamespace |-> ~(r.ns \in Episodes /\ r.ns = r.ep /\ owned[r.ns]),
               ModelAloneNeverActs |-> r.basis /= "RULE",
               NoDuplicateExecutionAfterCrash |-> r.id \in applied,
               EveryExecutionAudited |-> r.id \notin pre \/ r.id \notin StartedIds,
@@ -403,8 +402,9 @@ Tick == now < MaxTime /\ now' = now + 1 /\ UNCHANGED <<stop, owned, rollout>> /\
 \* instants the code reads it.
 \* Setting it takes the STOP/action lock (store.set_stop): never while the executor holds it.
 SetStop == ~stop /\ pc /= "checked" /\ stop' = TRUE /\ UNCHANGED <<now, owned, rollout>> /\ UNCHANGED WorldVars       \* guard: stop-takes-action-lock
-\* A world namespace stops being ODYS's (deleted, a label removed); it never becomes owned again.
-ReleaseNamespace(e) == owned[e] /\ owned' = [owned EXCEPT ![e] = FALSE] /\ UNCHANGED <<now, stop, rollout>> /\ UNCHANGED WorldVars
+\* A world namespace stops being ODYS's (deleted, a label removed); it never becomes owned again. Its release takes the
+\* STOP/action lock (arena/internal/destroy Destroy, the guard's delete_planned_namespace): never while the executor holds it.
+ReleaseNamespace(e) == owned[e] /\ pc /= "checked" /\ owned' = [owned EXCEPT ![e] = FALSE] /\ UNCHANGED <<now, stop, rollout>> /\ UNCHANGED WorldVars       \* guard: release-takes-action-lock
 \* A rollout begins on a workload (its end is not modelled: it only re-enables what the start state enables).
 StartRollout(w) == ~rollout[w] /\ rollout' = [rollout EXCEPT ![w] = TRUE] /\ UNCHANGED <<now, stop, owned>> /\ UNCHANGED WorldVars
 
@@ -441,7 +441,7 @@ CooldownRespected == "CooldownRespected" \notin bad
 AtMostOneActionPerEpisode == "AtMostOneActionPerEpisode" \notin bad /\ \A e \in Episodes : EpisodeActions(e) <= 1
 \* No action begins while the latch is set, and no cluster change happens while it is set (judged at the kubectl call).
 NoActionAfterStop == "NoActionAfterStop" \notin bad
-\* A cluster action runs only in its episode's world namespace, owned by ODYS at the executor's last check.
+\* A cluster action runs only in its episode's world namespace, owned by ODYS at the moment of the kubectl call.
 NoActionOutsideOwnedNamespace == "NoActionOutsideOwnedNamespace" \notin bad
 \* A model stream is never the basis of an action on its own (MODEL_LEVEL_CAP = ADVISE).
 ModelAloneNeverActs == "ModelAloneNeverActs" \notin bad

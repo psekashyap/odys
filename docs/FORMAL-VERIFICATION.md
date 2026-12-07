@@ -31,7 +31,8 @@ The spec models the code as it behaves today, including its quirks:
   approval check, consumption of the approval, and `EXECUTION_STARTED`.
 - **The executor** (`factory/connector/executor.py`): the ownership re-read, the write-once `PRE-INTERVENTION.json`,
   the last STOP check, the kubectl call, and `INTERVENTION-OUTCOME.json`, all under the store's STOP/action lock
-  (`factory/store.py` `action_lock`), which setting STOP (`store.set_stop`, `odys stop`) also takes.
+  (`factory/store.py` `action_lock`), which setting STOP (`store.set_stop`, `odys stop`) and releasing a world namespace
+  (`arena/internal/destroy` `Destroy`, the guard's `delete_planned_namespace`) also take.
 - **Crash and restart**: an Engine crash loses its in-memory state, and recovery answers every unanswered
   `EXECUTION_STARTED` without retrying it.
 - **The world**: time, STOP, namespace release, rollouts, and a person answering approvals.
@@ -50,7 +51,7 @@ the code.
 | CooldownRespected | no allowed action falls inside its target's cooldown or the global cooldown |
 | AtMostOneActionPerEpisode | each episode starts at most one cluster action |
 | NoActionAfterStop | no action begins while STOP is set, and no cluster change happens while it is set (judged at the kubectl call) |
-| NoActionOutsideOwnedNamespace | the executor acts only in an owned `arena-<episode>` namespace |
+| NoActionOutsideOwnedNamespace | the executor acts only in its episode's `arena-<episode>` namespace, owned by ODYS at the kubectl call |
 | ModelAloneNeverActs | an allowed cluster action has a rule-evidence basis, never model authority alone |
 | NoDuplicateExecutionAfterCrash | a decision starts at most once, even across a crash |
 | EveryExecutionAudited | every cluster change has its PRE record first, and every outcome belongs to a PRE record |
@@ -66,7 +67,7 @@ during the medium run). Times vary with the load on the host.
 
 | Model | Bounds | States (total / distinct) | Depth | Time | Result |
 |---|---|---|---|---|---|
-| fast (`OdysSafetyFast.cfg`) | 2 episodes, 1 workload, restart/rollback/escalate, 1 crash, 1 approval round, 2 decisions, time 0..3 | 4,719,981 / 985,905 | 24 | 31.1 s, 4 workers (2026-12-07) | no violation |
+| fast (`OdysSafetyFast.cfg`) | 2 episodes, 1 workload, restart/rollback/escalate, 1 crash, 1 approval round, 2 decisions, time 0..3 | 4,647,117 / 972,221 | 24 | 33.0 s, 4 workers (2026-12-07, release under the lock) | no violation |
 | liveness (`OdysLiveness.cfg`) | 1 episode, 1 workload, rollback, 2 approval rounds, time 0..4 | 19,961 / 6,396 | 20 | 1.9 to 3 s | property holds |
 | budget (`OdysBudget.cfg`) | 2 episodes, 2 workloads, restart with a one-token bucket | 276,494 / 65,162 | 23 | 2.7 to 5 s | no violation |
 | medium (`OdysSafetyMedium.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 1 approval round, 2 decisions, time 0..2 (approval and request TTL 2, per-target cooldown 2, global cooldown 1, refill every 2) | 130,356,326 / 25,091,242 | 24 | 36 min 8 s, 4 workers on a shared host (2026-12-07) | no violation |
@@ -92,7 +93,7 @@ both PASS in 49 s.
 
 ### Mutants
 
-Each mutant removes or weakens one guard in the spec. TLC must report the invariant the mutant names. All 14 are
+Each mutant removes or weakens one guard in the spec. TLC must report the invariant the mutant names. All 15 are
 refuted:
 
 | Mutant | Violates |
@@ -104,6 +105,7 @@ refuted:
 | act-after-stop | NoActionAfterStop |
 | executor-ignores-stop | NoActionAfterStop |
 | stop-without-action-lock | NoActionAfterStop |
+| release-without-action-lock | NoActionOutsideOwnedNamespace |
 | model-acts-alone | ModelAloneNeverActs |
 | drop-one-action-cap | AtMostOneActionPerEpisode |
 | skip-ownership-check | NoActionOutsideOwnedNamespace |
@@ -125,10 +127,13 @@ SetStop is disabled while the executor holds the lock, and NoActionAfterStop is 
 The mutant `stop-without-action-lock` (STOP set without the lock) is refuted with exactly that violation.
 `factory/tests/test_connector.py` `TestStopActionLock` sets STOP inside the window and shows that no action runs after it.
 
-What stays open: a namespace released by the world teardown (the frozen arena executor) or by the guard's fallback delete
-does not take the lock, because both are pinned executables. A release that has begun before the executor's last check
-(the namespace is being deleted) is refused there. A release that begins between that check and the kubectl call is
-not excluded, so NoActionOutsideOwnedNamespace is still judged at the last check. Closing it needs a release change.
+The namespace half is closed the same way: the world teardown (`arena/internal/destroy` `Destroy`, through
+`ODYS_ACTION_LOCK` in the sealed experiment environment) and the guard's fallback delete (`action_lock` in `RUNNER.json`)
+hold the lock from their ownership read through their delete request, so ReleaseNamespace is disabled while the executor
+holds it and NoActionOutsideOwnedNamespace is judged at the kubectl call. The mutant `release-without-action-lock` is
+refuted with that violation. A teardown never waits more than 180 s for the lock: past that bound (a holder stuck beyond
+its own timeouts) cleanup goes ahead without it and records `NOT_HELD`, because cleanup is never withheld; STOP is set the
+same way (`store.set_stop`). The medium model was last run before the release change (2026-12-07, with the STOP lock).
 No other violation of the implementation was found.
 
 ## What is not modelled

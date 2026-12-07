@@ -279,7 +279,7 @@ def prepare(store_root, environment, spec, release, policy, targets_path, episod
     plan = launch_prep.prepare(spec, environment, release, policy, store_root, 'episode', inputs['namespace'],
                                '%s-EPISODE' % episode_id.upper(), base, tool_sources(repo), run_dir, guarded=True,
                                experiment=inputs['experiment'], stop_paths=[paths['stop']] + list(extra_stop_paths),
-                               expected=inputs['expected_evidence'])
+                               expected=inputs['expected_evidence'], action_lock=paths['action_lock'])
     return inputs, plan
 
 

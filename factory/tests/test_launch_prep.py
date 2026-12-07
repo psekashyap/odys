@@ -71,6 +71,39 @@ class LaunchPrepTests(unittest.TestCase):
         self.assertFalse(os.path.lexists(os.path.join(self.runs, name)), 'nothing staged on refusal')
         self.assertEqual(glob.glob(os.path.join(self.runs, '.launch-prep-*')), [], 'no half-staged temp dir left')
 
+    def test_the_store_action_lock_is_sealed_for_the_guard_and_the_world_teardown(self):
+        """C: the guard's fallback namespace delete reads RUNNER.json `action_lock`, the executor's world teardown
+        ODYS_ACTION_LOCK (arena/internal/destroy): both take the store lock the remediation executor holds."""
+        lock = os.path.join(self.store, 'ACTION.lock')
+        plan = self.prep(action_lock=lock)
+        self.assertEqual(plan['status'], 'PREPARED', plan.get('reasons'))
+        rc = common.read_json(os.path.join(plan['run_dir'], 'config', 'RUNNER.json'))
+        self.assertEqual(rc['action_lock'], lock)
+        self.assertEqual((rc.get('experiment_env') or {}).get('ODYS_ACTION_LOCK'), lock)
+        self.refused(self.prep(name='run2', action_lock='relative/ACTION.lock'), 'absolute', name='run2')
+        rc0 = common.read_json(os.path.join(self.prep(name='run3')['run_dir'], 'config', 'RUNNER.json'))
+        self.assertNotIn('action_lock', rc0, 'without a store lock nothing is sealed')
+
+    def test_the_guard_fallback_delete_takes_the_store_action_lock(self):
+        """The guard's action_lock() (the guard runs from its config at import, so the function is loaded from source):
+        HELD when free; waits while the executor holds it; past its bound cleanup goes ahead NOT_HELD (never withheld)."""
+        import ast
+        import fcntl
+        import time as _time
+        src = open(os.path.join(REPO, 'tools', 'guard', 'guard.py')).read()
+        fn = next(x for x in ast.parse(src).body if isinstance(x, ast.FunctionDef) and x.name == 'action_lock')
+        lock = os.path.join(self.store, 'ACTION.lock')
+        g = {'os': os, 'fcntl': fcntl, 'time': _time, 'beat': lambda: None, 'ACTION_LOCK_WAIT_S': 0.3,
+             'CFG': {'action_lock': lock}}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), 'guard.py', 'exec'), g)
+        fd, how = g['action_lock']()
+        self.assertEqual(how, 'HELD')
+        fd2, how2 = g['action_lock']()                       # held (by the executor, here by fd): past the bound
+        self.assertEqual((fd2, how2[:9]), (None, 'NOT_HELD:'))
+        os.close(fd)
+        g['CFG'] = {}
+        self.assertEqual(g['action_lock'](), (None, 'NONE'))
+
     # ---- a valid preparation, with no process started
     def test_valid_preparation_starts_nothing(self):
         boom = mock.Mock(side_effect=AssertionError('preparation must not start a process'))

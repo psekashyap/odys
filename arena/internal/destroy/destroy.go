@@ -50,12 +50,20 @@ type NamespaceClient interface {
 type Options struct {
 	Timeout      time.Duration
 	PollInterval time.Duration
+	// ActionLockPath, when set, is the ODYS store's STOP/action lock
+	// (ActionLockEnv): held from the ownership read through the delete
+	// request, never during the wait for the namespace to disappear.
+	ActionLockPath string
+	// ActionLockWait bounds the wait for it (zero: ActionLockWait).
+	ActionLockWait time.Duration
 }
 
 type Result struct {
 	DeleteRequested bool
 	VerifiedGone    bool
 	AlreadyAbsent   bool
+	// ActionLock is "" (no lock path), "HELD" or "NOT_HELD: <why>".
+	ActionLock string
 }
 
 func (o Options) validate() error {
@@ -148,6 +156,29 @@ func Destroy(
 		)
 	}
 
+	release := func() {}
+	if options.ActionLockPath != "" {
+		wait := options.ActionLockWait
+		if wait <= 0 {
+			wait = ActionLockWait
+		}
+
+		release, result.ActionLock = acquireActionLock(
+			ctx,
+			options.ActionLockPath,
+			wait,
+		)
+	}
+
+	released := false
+	unlock := func() {
+		if !released {
+			released = true
+			release()
+		}
+	}
+	defer unlock()
+
 	namespace, err := client.GetNamespace(
 		ctx,
 		name,
@@ -207,6 +238,8 @@ func Destroy(
 	)
 
 	result.DeleteRequested = true
+
+	unlock() // the release is requested; waiting for it to finish needs no lock
 
 	if err != nil &&
 		!errors.Is(

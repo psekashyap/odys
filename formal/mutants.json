@@ -89,6 +89,17 @@
    ]
   },
   {
+   "name": "release-without-action-lock",
+   "description": "a world namespace is released without taking the executor's STOP/action lock, so it may be released between the executor's last ownership check and its kubectl call",
+   "violates": "NoActionOutsideOwnedNamespace",
+   "edits": [
+    {
+     "old": "ReleaseNamespace(e) == owned[e] /\\ pc /= \"checked\" /\\ owned'",
+     "new": "ReleaseNamespace(e) == owned[e] /\\ owned'"
+    }
+   ]
+  },
+  {
    "name": "model-acts-alone",
    "description": "a MODEL_AUTHORITY basis passes ACTION_BASIS (no ADVISE cap)",
    "violates": "ModelAloneNeverActs",

@@ -2,6 +2,7 @@ package liveworld
 
 import (
 	"context"
+	"os"
 	"time"
 
 	"github.com/psekashyap/odys/arena/internal/destroy"
@@ -20,6 +21,9 @@ func newProductionDestroyBackend(
 		options: destroy.Options{
 			Timeout:      destroy.MaxDestroyTimeout,
 			PollInterval: time.Second,
+			// the ODYS store's STOP/action lock, set by the Factory in the
+			// sealed experiment environment (factory/launch_prep.py)
+			ActionLockPath: os.Getenv(destroy.ActionLockEnv),
 		},
 	}
 }

@@ -40,7 +40,7 @@ after each action.
 Usage: guard.py CONFIG.json
 The config names: namespace, kube context, kubectl, prometheus URL, front-door service, image
 reference, thresholds, pid/heartbeat/ledger paths. See config/*.json."""
-import datetime, hashlib, json, os, re, signal, subprocess, sys, time, urllib.parse, urllib.request
+import datetime, fcntl, hashlib, json, os, re, signal, subprocess, sys, time, urllib.parse, urllib.request
 
 CFG = json.load(open(sys.argv[1]))
 # v3 (DEF-010): the one optional image allowance, validated before anything else runs.
@@ -382,19 +382,52 @@ def evaluate(phase, started, baseline_targets):
     return c, obs, phase
 
 
-def delete_planned_namespace(reason):
-    """Fallback cleanup of exactly the planned, arena-owned namespace."""
+ACTION_LOCK_WAIT_S = 180   # = arena/internal/destroy ActionLockWait
+
+
+def action_lock():
+    """(fd or None, status) of the store's STOP/action lock named by the config (`action_lock`, launch_prep): the remediation
+    executor holds it from its last ownership check through its kubectl call. Waited for at most ACTION_LOCK_WAIT_S; past
+    that, or without the path, cleanup goes ahead without it (never withheld) and the status says so."""
+    path = CFG.get('action_lock')
+    if not path:
+        return None, 'NONE'
     try:
-        meta = kj('get', 'namespace', NS)['metadata']
-    except subprocess.CalledProcessError:
-        record('CLEANUP_VERIFIED', namespace=NS, present=False)
-        return True
-    labels = meta.get('labels', {})
-    if meta.get('name') != NS or labels.get('arena.aiops/owned') != 'true' or labels.get('app.kubernetes.io/managed-by') != 'arena-ctl':
-        record('CLEANUP_REFUSED', namespace=NS, labels=labels, reason='not the planned arena-owned namespace')
-        return False
-    record('CLEANUP_FALLBACK_DELETE', namespace=NS, uid=meta.get('uid'), reason=reason)
-    subprocess.run(KUBECTL + ['delete', 'namespace', NS, '--wait=false'], capture_output=True, text=True, timeout=60)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    except OSError as e:
+        return None, 'NOT_HELD: %s' % e.strerror
+    deadline = time.monotonic() + ACTION_LOCK_WAIT_S
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd, 'HELD'
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                os.close(fd)
+                return None, 'NOT_HELD: held for more than %d s' % ACTION_LOCK_WAIT_S
+            beat()
+            time.sleep(0.1)
+
+
+def delete_planned_namespace(reason):
+    """Fallback cleanup of exactly the planned, arena-owned namespace: the ownership read and the delete request under the
+    store's STOP/action lock (action_lock), released before the wait for the namespace to go."""
+    fd, lock = action_lock()
+    try:
+        try:
+            meta = kj('get', 'namespace', NS)['metadata']
+        except subprocess.CalledProcessError:
+            record('CLEANUP_VERIFIED', namespace=NS, present=False, action_lock=lock)
+            return True
+        labels = meta.get('labels', {})
+        if meta.get('name') != NS or labels.get('arena.aiops/owned') != 'true' or labels.get('app.kubernetes.io/managed-by') != 'arena-ctl':
+            record('CLEANUP_REFUSED', namespace=NS, labels=labels, reason='not the planned arena-owned namespace')
+            return False
+        record('CLEANUP_FALLBACK_DELETE', namespace=NS, uid=meta.get('uid'), reason=reason, action_lock=lock)
+        subprocess.run(KUBECTL + ['delete', 'namespace', NS, '--wait=false'], capture_output=True, text=True, timeout=60)
+    finally:
+        if fd is not None:
+            os.close(fd)
     deadline = time.monotonic() + T['cleanup_wait_s']
     while time.monotonic() < deadline:
         try:

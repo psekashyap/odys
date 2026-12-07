@@ -150,8 +150,13 @@ def _sha(b):
 
 
 def prepare(spec, environment, release, policy, policy_store, stage, namespace, step, base_runner_config, tool_sources, run_dir,
-            guarded=False, experiment=None, stop_paths=(), expected=None):
+            guarded=False, experiment=None, stop_paths=(), expected=None, action_lock=None):
     """Returns the plan dict: status PREPARED, or status REFUSED with reasons (and nothing staged).
+
+    action_lock: the store's STOP/action lock (store.paths(...)['action_lock']). Sealed into RUNNER.json as
+    `action_lock` (the guard's fallback namespace delete takes it) and into experiment_env as ODYS_ACTION_LOCK (the
+    executor's world teardown takes it, arena/internal/destroy), so no world namespace is released between the remediation
+    executor's last ownership check and its kubectl call.
 
     experiment (P3): {'tools': [ToolPins names], 'files': {name: source path}, 'argv': [...], 'env': {k: v}}. Tools are staged
     against the stage tools of the build manifest; files are run inputs bound by hash. argv/env may name executables
@@ -281,6 +286,11 @@ def prepare(spec, environment, release, policy, policy_store, stage, namespace, 
                     raise PrepRefused('expected episode binding: %s' % '; '.join(why))
             rc['experiment_argv'] = argv
             rc['experiment_env'] = dict(rc.get('experiment_env') or {}, **{k: render(v) for k, v in (exp_spec.get('env') or {}).items()})
+        if action_lock:
+            if not os.path.isabs(action_lock):
+                raise PrepRefused('the action lock must be an absolute path')
+            rc['action_lock'] = action_lock
+            rc['experiment_env'] = dict(rc.get('experiment_env') or {}, ODYS_ACTION_LOCK=action_lock)
         if expected is not None and exp_spec is None:
             raise PrepRefused('an expected episode binding needs an explicit experiment')
         original_argv = copy.deepcopy(rc.get('experiment_argv'))
