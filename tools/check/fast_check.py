@@ -47,6 +47,15 @@ refused inside a Factory store, a Git checkout, recorded outputs or a post-seal 
 after the last, the mode, size, modification time and inode change time of the lab store and of every path below it
 are compared: a run that changed any of them, or during which a store appeared, is NOT GREEN.
 
+The Go toolchain. A manifest may pin the toolchain of its Go tests: "go_toolchain": "go1.24.0" (an exact release). Every
+command then runs with GOTOOLCHAIN set to it, whatever the caller's environment says (an item may not override it), so a
+host whose `go` is older or newer runs the tests under the same Go as CI: the arena's stepped test clock does not advance
+under go1.22, whose goroutine wait states it does not recognise. Before an item's first Go test command the runner asks
+that toolchain for its version offline (GOPROXY=off); when it is not in the Go module cache the item is NOT RUN, and
+`odys setup` is what fetches it. The production build is not affected: it builds with GOTOOLCHAIN=local
+(factory/build_manifest.py, the Dockerfiles), and arena/go.mod keeps `go 1.22` and no toolchain line (the planner checks
+that go.mod is byte-identical to the release).
+
 A manifest names the commands that run, with their environment: it is code. `odys check` therefore takes a manifest only
 by name from tools/check/, and adds the hold watchdog and the shared heavy lock around this file. --manifest FILE and
 --repo DIR of this file itself are for its own tests.
@@ -73,6 +82,7 @@ BLOCKED = ('kubectl', 'docker', 'kind', 'helm', 'sg', 'sudo', 'crictl', 'ctr')
 RAN = re.compile(r'^Ran (\d+) tests? in ', re.M)
 STALE = re.compile(r'^UNAVAILABLE DECLARATION MATCHES NO TEST: (.+)$', re.M)     # printed by unittest_excluding.py
 GO_NAME = re.compile(r'^(Test|Example|Fuzz)[A-Za-z0-9_]*$')
+GO_RELEASE = re.compile(r'^go1\.\d+\.\d+$')     # the form of a pinned toolchain: an exact release, no +auto, no local
 REPLACEABLE = ('commands', 'requires', 'declared_skips')
 SKIPPED = re.compile(r'^OK \(.*?skipped=(\d+)', re.M)
 STORE = os.path.expanduser(os.environ.get('ODYS_FACTORY_STORE', '~/factory-store'))
@@ -84,8 +94,8 @@ class Stop(Exception):
 
 
 class Run:
-    def __init__(self, out, jobs, durations=0):
-        self.out, self.jobs, self.durations = out, jobs, durations
+    def __init__(self, out, jobs, durations=0, go_toolchain=None):
+        self.out, self.jobs, self.durations, self.go_toolchain = out, jobs, durations, go_toolchain
         self.stopping = threading.Event()
         self.procs, self.lock = set(), threading.Lock()
         self.mutexes = {}
@@ -103,6 +113,8 @@ class Run:
         # nothing it compiled before; -count=1 still runs every test. -p builds and tests as many packages as there are CPUs.
         self.go_p = os.cpu_count() or 1
         self.env.pop('ODYS_SKIP_SLOW', None)    # a check run never skips a test marked slow (tools/check/slow.py)
+        if go_toolchain:                        # the manifest's pin, whatever the caller set (see the module docstring)
+            self.env['GOTOOLCHAIN'] = go_toolchain
 
     def stop(self, *_):
         self.stopping.set()
@@ -360,6 +372,19 @@ def go_selection(go_tests, listed):
     return skip_go, mine, collateral
 
 
+def go_toolchain_missing(run, env, wrap, log, deadline):
+    """None when the pinned Go toolchain answers offline with its own version; else why the item cannot run (or the
+    'TIMEOUT' / 'STOPPED' of the probe). Asked from the output directory, outside every module."""
+    rc, text = run.command(wrap(['go', 'env', 'GOVERSION']), run.out, log, deadline, env)
+    if rc in ('TIMEOUT', 'STOPPED'):
+        return rc
+    lines = text.strip().splitlines()
+    if rc == 0 and lines and lines[-1].strip() == run.go_toolchain:
+        return None
+    return ('requires the Go toolchain %s that the manifest pins for Go tests (go_toolchain), offline: it is not in the Go '
+            'module cache (`odys setup` fetches it; this check runs with GOPROXY=off)' % run.go_toolchain)
+
+
 def go_listed(run, env, wrap, c, names, cwd, log, deadline):
     """(rc, {(package, test)}) for the top-level tests of a go_test command whose names are among `names`."""
     argv = wrap(['go', 'test', '-count=1', '-json', '-list', '^(%s)$' % '|'.join(sorted(names))] + c['go_test'])
@@ -402,7 +427,7 @@ def run_commands(run, item, res, decl=None):
     gone_cmds = decl.get('commands') or {}
     py_tests = {t: r for t, r in (decl.get('tests') or {}).items() if ':' not in t}
     go_tests = {tuple(t.split(':')): r for t, r in (decl.get('tests') or {}).items() if ':' in t}
-    go_found = set()
+    go_found, go_checked = set(), False
     stale = sorted(x for x in gone_cmds if x not in {label_of(c) for c in item['commands']})
     stale += sorted(t for t in py_tests if not any(module_of(c) == t.split('.')[0] for c in item['commands']))
     if not go_tests or not any('go_test' in c for c in item['commands']):
@@ -431,6 +456,14 @@ def run_commands(run, item, res, decl=None):
         elif 'discover' in c:
             argv, kind = [py, '-I', '-B', '-m', 'unittest', 'discover'] + dur + ['-s', c['discover'], '-p', c.get('pattern', 'test_*.py')], 'unittest'
         elif 'go_test' in c:
+            if run.go_toolchain and not go_checked:   # once per item, before its first Go command: never another Go
+                go_checked = True
+                why = go_toolchain_missing(run, item.get('env'), wrap, res['log'], deadline)
+                if why:
+                    res.update(status={'STOPPED': 'NOT RUN', 'TIMEOUT': 'TIMEOUT'}.get(why, 'NOT RUN'),
+                               reason={'STOPPED': 'the run was stopped while the Go toolchain was asked for its version',
+                                       'TIMEOUT': 'the Go toolchain did not answer within the item limit'}.get(why, why))
+                    break
             if go_tests:                          # which declared tests this command holds, and that the pattern takes no other
                 names = {t for _, t in go_tests}
                 rc, listed = go_listed(run, item.get('env'), wrap, c, names, cwd, res['log'], deadline)
@@ -600,6 +633,10 @@ def main(argv=None):
         print('refused: profile %s: add must be a list of items' % a.profile)
         return 2
     items = man['items'] + add
+    go_toolchain = man.get('go_toolchain')
+    if go_toolchain is not None and not (isinstance(go_toolchain, str) and GO_RELEASE.match(go_toolchain)):
+        print('refused: go_toolchain must name an exact Go release such as go1.24.0, not %r' % (go_toolchain,))
+        return 2
     ids = [i['id'] for i in items]
     if len(set(ids)) != len(ids) or any(not re.match(r'^[a-z0-9][a-z0-9-]*$', x) for x in ids):
         print('refused: item ids must be unique and file-name safe')
@@ -627,6 +664,9 @@ def main(argv=None):
                 return 2
         if 'PATH' in (i.get('env') or {}):
             print('refused: item %s sets PATH: use path_add, which is placed after the refusing stand-ins' % i['id'])
+            return 2
+        if go_toolchain and 'GOTOOLCHAIN' in (i.get('env') or {}):
+            print('refused: item %s sets GOTOOLCHAIN: the manifest pins the Go toolchain (go_toolchain %s)' % (i['id'], go_toolchain))
             return 2
     if a.only:
         want = a.only.split(',')
@@ -667,12 +707,13 @@ def main(argv=None):
     if os.listdir(out):
         print('refused: the output directory %s is not empty' % out)
         return 2
-    run = Run(out, a.jobs or man.get('jobs', 4), max(0, a.durations))
+    run = Run(out, a.jobs or man.get('jobs', 4), max(0, a.durations), go_toolchain)
     signal.signal(signal.SIGTERM, run.stop)
     signal.signal(signal.SIGINT, run.stop)
     todo = [i for i in items if i['id'] not in excluded and i['id'] not in whole]
     started, t0 = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), time.monotonic()
-    print('odys check: %d item(s), %d worker(s), budget %d s, profile %s, logs in %s' % (len(todo), run.jobs, budget, a.profile, out), flush=True)
+    print('odys check: %d item(s), %d worker(s), budget %d s, profile %s, %slogs in %s'
+          % (len(todo), run.jobs, budget, a.profile, 'Go tests under %s, ' % go_toolchain if go_toolchain else '', out), flush=True)
     results = {}
     for r in schedule(run, todo, partial):
         results[r['id']] = r
@@ -746,7 +787,7 @@ def main(argv=None):
     git = subprocess.run(['git', '-C', REPO, 'rev-parse', 'HEAD'], capture_output=True, text=True, env=quiet)
     dirty = subprocess.run(['git', '-C', REPO, 'status', '--porcelain', '--untracked-files=no'], capture_output=True, text=True, env=quiet)
     rep = {'schema': SCHEMA, 'verdict': verdict, 'profile': a.profile, 'started_at': started, 'total_wall_s': total, 'budget_s': budget,
-           'jobs': run.jobs, 'counts': counts, 'items': rows, 'lab_store': store,
+           'jobs': run.jobs, 'counts': counts, 'items': rows, 'lab_store': store, 'go_toolchain': go_toolchain,
            'excluded': {k: v for k, v in excluded.items() if k in ids}, 'manifest': os.path.relpath(a.manifest, REPO),
            'source_git_sha': git.stdout.strip() or None, 'tracked_files_modified': bool(dirty.stdout.strip()) if dirty.returncode == 0 else None,
            'stopped': run.stopping.is_set()}

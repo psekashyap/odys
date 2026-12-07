@@ -4,7 +4,7 @@ freshest fully observed 15 s window is back in band), behind the policy flag ody
     python3 -I -B apps/odys-brain/tests/test_candidate.py
 
 SYNTHETIC views only. The in-process tests enable the candidate (setUpModule); OFF is tested in fresh processes: the
-policy hash, and byte-identity of every sealed record with the frozen Brain 0.3.0 source (git dbc3adc7).
+policy hash, and byte-identity of every sealed record with the frozen Brain 0.3.0 source (git e424cc8e; see FROZEN_SOURCE).
 """
 import copy
 import json
@@ -32,7 +32,15 @@ from odys_brain.view import View  # noqa: E402
 
 T0 = synth.T0
 FROZEN_POLICY_SHA256 = '02a691946debd7c75f34ae76eddc371ac31246d1f113cf0ea201afcafcbc68e1'   # Brain 0.3.0 (frozen)
-FROZEN_SOURCE = 'dbc3adc70b4ae309fec13502d06691691574d236'                                   # the installed Brain source
+# The Brain source whose records OFF must reproduce byte for byte: the last commit that changed apps/odys-brain,
+# contracts or the committed model authority. Re-pinned from dbc3adc7 (H3a) after the intended Brain changes since, each
+# of which changed the records of these cases: the explanation bundle (3401e896), earned model authority (062ece91,
+# 692f3d2d, d2459ab6, 00a13689), the CP3.1 wording follow-ups (934ed215) and the owner-approved terminate_db_connections
+# proposal (d86b2061). The Brain's records have been unchanged from d86b2061 to e424cc8e and to odys-work 0243906c.
+# A later intended Brain change re-pins this to its commit, with the reason; an unintended one fails here.
+FROZEN_SOURCE = 'e424cc8eeda0c49b1ede7c7248307d36d0858854'
+# since 692f3d2d the Brain refuses to run without the committed model authority, so it is archived with the source
+FROZEN_ALSO = ('apps/odys-models/MODEL-AUTHORITY.json',)
 
 
 def setUpModule():
@@ -285,7 +293,7 @@ class TestPolicyFlag(unittest.TestCase):
     def test_off_every_record_is_byte_identical_to_the_frozen_brain(self):
         tmp = tempfile.mkdtemp(prefix='b1b2-off-')
         self.addCleanup(shutil.rmtree, tmp)
-        arch = subprocess.run(['git', '-C', REPO, 'archive', FROZEN_SOURCE, 'apps/odys-brain', 'contracts'],
+        arch = subprocess.run(['git', '-C', REPO, 'archive', FROZEN_SOURCE, 'apps/odys-brain', 'contracts'] + list(FROZEN_ALSO),
                               capture_output=True)
         if arch.returncode != 0:
             self.skipTest('frozen source %s not in this clone' % FROZEN_SOURCE[:8])

@@ -5,7 +5,10 @@ needs no Factory store, no lab, no authorization record, no signing key, no rese
 dependencies are fetched. Setup prepares only what that needs:
 
   1. the Mission Control web dependencies: `npm ci` in apps/odys-mission-control/web (git-ignored node_modules);
-  2. the Mission Control Go modules the servers build from: `go list -deps ./cmd/...` (the Go module cache);
+  2. the Mission Control Go modules the servers build from: `go list -deps ./cmd/...` (the Go module cache), and the Go
+     toolchain the Go tests of `odys check` run under (go_toolchain of tools/check/manifest.json, go1.24.0): fetched into
+     the Go module cache, or with --offline only verified there. Not needed by DEMO, so its absence fails no step: the
+     Go items of `odys check` are then NOT RUN;
   3. with --models, the pinned model runtime: a Python 3.12 venv from apps/odys-models/runtime-requirements.txt; with
      --models PATH also the model artifacts: every file apps/odys-models/model-artifacts.json lists is copied from PATH
      into the model root (~/.odys/models or $ODYS_MODEL_ROOT, outside every checkout) only when all of them hash to the
@@ -275,7 +278,44 @@ def prepare_go(offline, log=print):
     if p.returncode != 0 and offline:
         log('  Go modules: FAILED offline (GOPROXY=off): the Go module cache does not hold every module go.sum names, or the '
             'toolchain go.mod names. Run `odys setup` once with access to the Go proxy, or set GOMODCACHE to a cache that holds them')
+    prepare_go_test_toolchain(offline, log)      # for `odys check` only, so it fails no step: DEMO does not need it
     return p.returncode == 0
+
+
+def go_test_toolchain():
+    """The Go toolchain `odys check` runs every Go test under (go_toolchain of tools/check/manifest.json), or None."""
+    try:
+        with open(os.path.join(REPO, 'tools', 'check', 'manifest.json')) as f:
+            return json.load(f).get('go_toolchain')
+    except (OSError, ValueError):
+        return None
+
+
+def prepare_go_test_toolchain(offline, log=print):
+    """Fetch the Go test toolchain into the Go module cache (offline: only verify it is there). True when it answers with
+    its own version. Asked outside every module, so no go.mod takes part. The production build is untouched: it builds
+    with GOTOOLCHAIN=local."""
+    want = go_test_toolchain()
+    if not want:
+        return True
+    if not shutil.which('go'):
+        log('  Go test toolchain %s: SKIPPED (no go on PATH)' % want)
+        return False
+    env = dict(os.environ, GOTOOLCHAIN=want)
+    if offline:
+        env.update(GOPROXY='off')
+    log('  $ GOTOOLCHAIN=%s go env GOVERSION' % want)
+    try:
+        p = subprocess.run(['go', 'env', 'GOVERSION'], cwd='/', env=env, capture_output=True, text=True, timeout=900)
+        got, err = p.stdout.strip(), p.stderr.strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        got, err = '', str(e)
+    if got == want:
+        log('  Go test toolchain %s: in the Go module cache (the Go tests of `odys check` run under it)' % want)
+        return True
+    log('  Go test toolchain %s: NOT AVAILABLE%s (%s): the Go items of `odys check` will be NOT RUN; run `odys setup` once '
+        'with access to the Go proxy' % (want, ' offline' if offline else '', (err or got or 'no answer').splitlines()[-1][:200]))
+    return False
 
 
 def prepare_models(log=print):

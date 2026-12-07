@@ -14,7 +14,7 @@ home directory. The cluster commands have so far been tested only against simula
 | `python3` | 3.12 | the `odys` tools (standard library only) |
 | `git` | 2.38 or newer | the checkout and its integrity checks |
 | `bash`, `flock` (util-linux), `curl`, GNU coreutils | any current | the entry point and the demo launcher |
-| `go` | 1.24, or 1.21 or newer, which fetches the go1.24.0 toolchain on first use | the Mission Control servers and the arena executables; the arena tests need 1.22 or newer |
+| `go` | 1.24, or 1.21 or newer, which fetches the go1.24.0 toolchain on first use | the Mission Control servers and the arena executables; the Go tests run under go1.24.0, which `odys check` pins and `odys setup` fetches |
 | `node` and `npm` | Node 22.12.0 or newer | the Mission Control web build |
 
 `go`, `node` and `npm` must be on `PATH`. Docker, kind and kubectl are needed only for the local clusters. `zstd` is

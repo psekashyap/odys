@@ -1,6 +1,8 @@
 {
  "schema": "odys.check.manifest.v1",
  "about": "Tier C, the final acceptance: every test suite of every integrated component as its own item, so that each has a named result, plus the whole Mission Control Go module and its web unit tests. Run once at a release candidate with `./odys check --manifest acceptance.json`. It is not the five-minute check and has no five-minute budget. A suite that needs historical evidence this host does not hold declares its skipped tests with the reason; an undeclared skip fails.",
+ "go_toolchain": "go1.24.0",
+ "go_toolchain_why": "The Go toolchain every Go test of this manifest runs under (tools/check/fast_check.py sets GOTOOLCHAIN to it, whatever the caller set): the arena's stepped test clock does not advance under go1.22. It is the toolchain apps/odys-mission-control/go.mod names; `odys setup` fetches it into the Go module cache and CI takes GOTOOLCHAIN from this field. Production builds keep GOTOOLCHAIN=local.",
  "budget_s": 7200,
  "jobs": 3,
  "profiles": {"vm": {}},

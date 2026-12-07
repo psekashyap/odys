@@ -72,10 +72,11 @@ private lab release build, and the original application platform the project sta
 `./odys check` runs the items of a manifest (`tools/check/manifest.json`) and reports each as `PASS`, `FAIL`,
 `TIMEOUT`, `NOT RUN` or `UNAVAILABLE`. Only `PASS` is green.
 
-Before the first run, fetch every Go module the tests need (`./odys setup` fetches only what the demo builds; the
-check itself runs with the module proxy off), and optionally create the pinned model runtime:
+Before the first run, fetch every Go module the tests need (`./odys setup` fetches only what the demo builds, plus the
+Go test toolchain; the check itself runs with the module proxy off), and optionally create the pinned model runtime:
 
 ```bash
+export GOTOOLCHAIN=go1.24.0                  # go_toolchain of tools/check/manifest.json: the Go every Go test runs under
 for m in arena apps/odys-mission-control; do (cd "$m" && go mod download && go list -deps -test ./... > /dev/null); done
 ./odys setup --models                        # optional: the pinned model runtime (Python 3.12.3; about 655 MB)
 ```
@@ -134,7 +135,13 @@ The runner is built to finish the export profile in well under ten minutes on 4 
 - **Scheduling.** Items run on `--jobs` workers (default 4). The item with the longest limit (`arena-go`) starts
   first, and a worker never waits on a held `mutex`: it takes the next item whose mutex is free. Items that share a
   mutex still never overlap, and the busy-host guard is unchanged.
-- **Go.** `go test` runs with `-count=1` (every test runs, no cached results) and `-p` set to the number of CPUs.
+- **Go.** Every Go test runs under the toolchain the manifest pins (`go_toolchain`, go1.24.0: `GOTOOLCHAIN` is set to
+  it whatever the caller's environment says), whichever `go` is on PATH: under go1.22 the arena's stepped test clock
+  never advances (it does not recognise go1.22's goroutine wait states) and the episode-harness tests time out. An item
+  whose pinned toolchain is not in the Go module cache is NOT RUN; `./odys setup` fetches it. The production build is
+  unchanged: it builds with `GOTOOLCHAIN=local`, and `arena/go.mod` keeps `go 1.22` without a toolchain line (the
+  planner requires it to be byte-identical to the release). `go test` runs with `-count=1` (every test runs, no cached
+  results) and `-p` set to the number of CPUs.
   The eight longest arena packages are named first in the manifest, so they start first instead of running alone at
   the end. The build cache is Go's own (`GOCACHE`, by default `~/.cache/go-build`), so only the first run compiles the two
   Go modules (about 80 s of CPU for the arena module); later runs reuse the compiled packages. Keep that directory
@@ -258,7 +265,7 @@ python3 -I -B factory/tests/test_local_seeds.py            # seed allocation, re
 python3 -I -B apps/odys-reports/tests/test_grounding.py     # incident reports: the narrator's strict grounding check
 python3 -I -B contracts/test_contract_admission.py                       # two tests in test_contracts.py need the private model inventory
 python3 -I contracts/odys_contracts.py check <record.json>            # VALID, or the list of problems
-(cd arena && GOPROXY=off go test -p 2 ./internal/brainview/...)
+(cd arena && GOTOOLCHAIN=go1.24.0 GOPROXY=off go test -p 2 ./internal/brainview/...)   # the pinned Go test toolchain
 (cd apps/odys-mission-control && umask 022 && go test ./internal/odysrec/...)
 (cd apps/odys-mission-control/web && npx vitest run)
 ```

@@ -85,6 +85,30 @@ class Setup(unittest.TestCase):
                 fake_go('go1.24.3')
                 self.assertIsNone(odys_setup.go_toolchain_problem())
 
+    def test_the_go_test_toolchain_is_fetched_or_verified_outside_every_module(self):
+        """`odys setup` asks the toolchain `odys check` pins (tools/check/manifest.json) for its version: online that fetches
+        it into the module cache, offline (GOPROXY=off) it only verifies; a missing one is logged, never a crash."""
+        self.assertRegex(odys_setup.go_test_toolchain() or '', r'^go1\.24\.\d+$')
+        with tempfile.TemporaryDirectory() as d:
+            calls = os.path.join(d, 'calls')
+            with open(os.path.join(d, 'go'), 'w') as f:     # answers only for a toolchain listed in FAKE_CACHED
+                f.write('#!/bin/sh\necho "$GOTOOLCHAIN ${GOPROXY:-direct} $(pwd) $*" >> %s\n'
+                        'case " $FAKE_CACHED " in *" $GOTOOLCHAIN "*) echo "$GOTOOLCHAIN";; *) echo "go: download $GOTOOLCHAIN: '
+                        'toolchain not available" >&2; exit 1;; esac\n' % calls)
+            os.chmod(os.path.join(d, 'go'), 0o755)
+            want = odys_setup.go_test_toolchain()
+            for offline, cached, ok in ((False, want, True), (True, want, True), (True, 'go1.22.12', False)):
+                lines = []
+                with mock.patch.dict(os.environ, {'PATH': d + os.pathsep + os.environ.get('PATH', ''), 'FAKE_CACHED': cached,
+                                                  'GOTOOLCHAIN': 'local'}):
+                    self.assertEqual(odys_setup.prepare_go_test_toolchain(offline, lines.append), ok, (offline, cached))
+                with open(calls) as f:
+                    last = f.read().splitlines()[-1]
+                self.assertEqual(last, '%s %s / env GOVERSION' % (want, 'off' if offline else 'direct'))
+                self.assertIn('NOT AVAILABLE' if not ok else 'in the Go module cache', lines[-1])
+                if not ok:
+                    self.assertIn('toolchain not available', lines[-1])
+
     def test_check_installs_nothing(self):
         with mock.patch.object(odys_setup, 'prepare_web', side_effect=AssertionError('installed')), \
                 mock.patch.object(odys_setup, 'prepare_go', side_effect=AssertionError('installed')), redirect_stdout(io.StringIO()):
