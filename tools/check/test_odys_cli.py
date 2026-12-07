@@ -183,7 +183,8 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.shim_calls(), [])
         for args in (['up', '--clusters', '0'], ['up', '--clusters', '9'], ['up', '--clusters', 'x'], ['up', '--clusters'], ['up', '--cpus=4'],
                      ['up', '--cpu', '4'], ['up', '--cluster', '1'], ['up', '--topology', 'factory'], ['up', '--runtime-image', 'sha256:' + 'a' * 64],
-                     ['up', '--context', 'prod'], ['up', '--remediate'], ['up', '--seed', '5'], ['up', 'extra'], ['up', '--kubeconfig', self.d]):
+                     ['up', '--context', 'prod'], ['up', '--remediate'], ['up', '--seed', '5'], ['up', 'extra'], ['up', '--kubeconfig', self.d],
+                     ['up', '--mode', 'remediate'], ['up', '--mode'], ['up', '--mode=observe']):
             with self.subTest(' '.join(args)):
                 rc, out = self.odys(*args)
                 self.assertEqual(rc, 64, out)
@@ -241,6 +242,7 @@ class Cli(unittest.TestCase):
                 self.assertEqual(rc, 64, out)
                 self.assertIn('--resume continues a campaign', out)
         for given, expected in ((['up', '--clusters', '3', '--cpus', '4', '--no-preload'], ['up', '--clusters', '3', '--cpus', '4', '--no-preload']),
+                                (['up', '--mode', 'observe'], ['up', '--mode', 'observe']),
                                 (['stop', '--cluster', '1'], ['stop', '--cluster', '1']), (['down', '--json'], ['down', '--json']),
                                 (['status', '--clusters', '--cluster', '2'], ['cluster-status', '--cluster', '2'])):
             with self.subTest(' '.join(given)):
@@ -834,7 +836,9 @@ class Cli(unittest.TestCase):
             with self.subTest('still works: ' + ' '.join(args)):
                 rc, out = self.odys(*args)
                 self.assertNotIn(rc, (9, 64), out)                 # what an operator reads, or stops, during a hold
-        self.assertEqual(self.listing(), before)
+        # `stop` sets the latch of the store in use (the one the remediation Engine reads), under its STOP/action lock; nothing else
+        self.assertEqual([x for x in self.listing() if x[0] not in ('STOP', 'ACTION.lock')], before)
+        self.assertTrue(os.path.isfile(os.path.join(self.store, 'STOP')))
         self.assertFalse(os.path.exists(os.path.join(self.d, 'g')))
         self.assertEqual(self.shim_calls(), [])
 

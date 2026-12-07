@@ -53,6 +53,13 @@ EMPTY_KEYS = ('ARENA_FACTORY_V4_CONTEXT', 'ARENA_D9_PILOT_AUTHORITY', 'ARENA_D9_
 # factory_episode_launch(brain_plane_5s=True), which writes 'on' into the sealed experiment_env (RUNNER.json / PLAN.json, under
 # the GO's config_sha256). The arena-gate of this checkout implements the control (brain_plane_5s.go).
 BRAIN_PLANE_5S_ENV = 'ARENA_BRAIN_PLANE_5S'
+# The live lane and the executor's intervention audit (INTERFACES §5, §4): sealed in experiment_env only when the caller passes
+# them (factory_episode_launch(brain_live_dir=, intervention_audit_dir=)), never ambient (arena_episode.runner_env blanks them).
+# The lane cadence is one fixed timing for every episode in every mode (INTERFACES §6).
+BRAIN_LIVE_DIR_ENV = 'ARENA_BRAIN_LIVE_DIR'
+BRAIN_LIVE_CADENCE_ENV = 'ARENA_BRAIN_LIVE_CADENCE_S'
+INTERVENTION_AUDIT_DIR_ENV = 'ODYS_INTERVENTION_AUDIT_DIR'
+BRAIN_LIVE_CADENCE_S = 15
 
 ROOT_KEYS = {'ARENA_WORLD_ARTIFACT_ROOT': 'world-artifacts', 'ARENA_EPISODE_TELEMETRY_ROOT': 'telemetry', 'ARENA_EPISODE_LOG_ROOT': 'logs',
              'ARENA_EPISODE_PROOF_ROOT': 'proof', 'ARENA_EPISODE_JOURNAL_DIR': 'journal', 'ARENA_EPISODE_ARCHIVE_DIR': 'archive',
@@ -83,6 +90,15 @@ def brain_plane_5s_for(profile_doc):
     step (arena liveenv BrainMetricStep = the deployed scrape interval, executor_config.RUNTIME_SCRAPE_INTERVAL_S), so each
     point is one scrape. The models' within-window features need it; a coarser view is CADENCE_MISMATCH for them."""
     return profile_doc['telemetry']['scrape_interval_s'] <= executor_config.RUNTIME_SCRAPE_INTERVAL_S
+
+
+def sealed_dir_problem(what, value):
+    """None when value is a plain absolute directory path that can be sealed into experiment_env as it is: normalized (no
+    '.', '..', '//' or trailing '/'), no launch_prep token braces, no control characters."""
+    if not (isinstance(value, str) and value and os.path.isabs(value) and os.path.normpath(value) == value
+            and value.count('/') == len([p for p in value.split('/') if p]) and not re.search(r'[{}\x00-\x1f\x7f]', value)):
+        return '%s must be a plain absolute path (got %r)' % (what, value)
+    return None
 
 
 def brain_plane_5s_problem(value, revision=None):
@@ -250,7 +266,8 @@ def episode_launch(run_dir, candidate, actuator, scenario, stage_id, episode_id,
 def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, episode_id, episode_seed, targets_path,
                            expected_world_bundle_sha256, cluster_uid, kube_context, prometheus_url,
                            experiment_options=None, experiment_options_sha256=None,
-                           pre_injection_gate=None, pre_injection_gate_sha256=None, brain_plane_5s=False):
+                           pre_injection_gate=None, pre_injection_gate_sha256=None, brain_plane_5s=False,
+                           brain_live_dir=None, intervention_audit_dir=None):
     """The FACTORY experiment spec for launch_prep.prepare(guarded=True, experiment=..., expected=...): `arena-gate
     factory-run` from the staged build (candidate = the build manifest record), with no receipt. actuators: one (E2, E5) or
     two (E3 independent, E4 causal chain: cause first). Refuses (FamilyInputsRefused) anything FACTORY does not support; the
@@ -259,7 +276,12 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
     bytes; a file that does not re-hash to it is refused. pre_injection_gate / _sha256: the planner's sealed run-level gate
     file and its pin (F02 and DC-1); refused unless the command line is one of the two GATE_SHAPES, no experiment options
     are given (exclusive), a Prometheus URL is set and the file re-verifies (executor_config.verify_gate_file). Without it
-    nothing changes: no gate key is added to the env."""
+    nothing changes: no gate key is added to the env.
+    brain_live_dir: the live lane root (INTERFACES §5, `<cluster home>/live-lane`): sealed as ARENA_BRAIN_LIVE_DIR with
+    ARENA_BRAIN_LIVE_CADENCE_S=BRAIN_LIVE_CADENCE_S. intervention_audit_dir: the connector's intervention audit directory
+    (the connector config's intervention_audit_dir): sealed as ODYS_INTERVENTION_AUDIT_DIR. Each a plain absolute path
+    (sealed_dir_problem); each absent adds no key, so a launch without them stays byte-identical. The Factory itself never
+    remediates: ARENA_FACTORY_AUTO_REMEDIATION stays 'false' either way."""
     acts = [actuators] if isinstance(actuators, str) else list(actuators or [])
     if not acts or len(acts) != len(set(acts)):
         raise FamilyInputsRefused('actuators %r: one, or two distinct' % (acts,))
@@ -283,6 +305,10 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
     why = brain_plane_5s_problem(brain_plane_5s)
     if why:
         raise FamilyInputsRefused(why)
+    for what, v in (('brain_live_dir', brain_live_dir), ('intervention_audit_dir', intervention_audit_dir)):
+        why = None if v is None else sealed_dir_problem(what, v)
+        if why:
+            raise FamilyInputsRefused(why)
     if not (HEX64.match(exe) and HEX40.match(rev)):
         raise FamilyInputsRefused('the build manifest has no arena-gate digest / source revision')
     try:
@@ -364,6 +390,10 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
         env[F04_PG_ROUTE_ENV] = F04_PG_ROUTE   # F04 only (above); the empty ClusterIP route cannot reach the episode DB
     if brain_plane_5s:
         env[BRAIN_PLANE_5S_ENV] = 'on'   # sealed; OFF adds no key, so OFF stays byte-identical
+    if brain_live_dir is not None:       # sealed; absent adds no key
+        env.update({BRAIN_LIVE_DIR_ENV: brain_live_dir, BRAIN_LIVE_CADENCE_ENV: str(BRAIN_LIVE_CADENCE_S)})
+    if intervention_audit_dir is not None:
+        env[INTERVENTION_AUDIT_DIR_ENV] = intervention_audit_dir
     if gate_sha:
         # only for a gated F02 / DC-1 episode (verified above); every other launch env is byte-identical to before
         env.update({'ARENA_FACTORY_PRE_INJECTION_GATE': '{file:pre-injection-gate.json}',
@@ -378,6 +408,9 @@ def factory_episode_launch(run_dir, candidate, policy, actuators, scenario, epis
         adm['brain_plane_5s'] = 'on'
     if f04:
         adm['f04_pg_route'] = F04_PG_ROUTE
+    if brain_live_dir is not None or intervention_audit_dir is not None:
+        adm['live_lane'] = {'dir': brain_live_dir, 'cadence_s': BRAIN_LIVE_CADENCE_S if brain_live_dir is not None else None,
+                            'intervention_audit_dir': intervention_audit_dir}
     if gate_sha:
         adm['pre_injection_gate'] = {'schema': GATE_SCHEMA, 'sha256': gate_sha}
     return {'experiment': {'tools': [], 'files': files,

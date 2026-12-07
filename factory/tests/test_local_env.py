@@ -432,7 +432,7 @@ class LocalEnv(LocalBase):
         self.assertEqual(c['kubeconfig'], os.path.join(self.home, 'kubeconfig'), 'kind writes the local kubeconfig, never ~/.kube/config')
         self.assertEqual({ch['id']: ch['status'] for ch in out['verify']['checks']},
                          {'cluster_state': 'PASS', 'nodes': 'PASS', 'resource_caps': 'PASS', 'pod_cap': 'PASS', 'observability': 'PASS', 'ledger_chain': 'PASS'})
-        self.assertEqual((out['mode'], out['automatic_remediation']), ('OBSERVE', False))
+        self.assertEqual((out['mode'], out['automatic_remediation']), ('auto', True))
         for call in self.host.calls:
             if call[0] == 'kubectl' and call[1:3] != ['config', 'view']:
                 self.assertIn(call[1:3] if call[1] == '--context' else call[3:5],
@@ -544,6 +544,58 @@ class LocalEnv(LocalBase):
         self.assertIn('executor.kubeconfig_sha256', con['executor_binding_problems'])
         self.assertIn('executor.kubectl_sha256', con['executor_binding_problems'])
         self.assertFalse(os.path.exists(con['executor_kubeconfig']))
+
+    # ------------------------------------------------------------------------------------------- connector config: the store (INTERFACES §1)
+    def connector_cfg(self):
+        return common.read_json(os.path.join(self.home, 'connector', 'config.json'))
+
+    def test_the_connector_config_names_the_cluster_store_and_the_intervention_audit(self):
+        from factory.connector import engine
+        store = os.path.join(self.d, 'store')
+        out = self.up(env={'ODYS_FACTORY_STORE': store})
+        cfg, problems, _ = engine.load_config_bound(out['connector']['config'])
+        self.assertEqual(problems, [])
+        self.assertEqual(cfg['principal'], 'odys-local', 'the live governance config uses the same principal')
+        self.assertEqual(cfg['factory_store'], le.cluster_store(store, 'odys-local'))
+        audit = os.path.join(self.home, 'connector', 'interventions')
+        self.assertEqual(cfg['intervention_audit_dir'], audit)
+        self.assertEqual(le.intervention_audit_dir(self.home), audit)
+        self.assertEqual(os.stat(audit).st_mode & 0o777, 0o700)
+        self.assertEqual((out['connector']['factory_store'], out['connector']['intervention_audit_dir']), (cfg['factory_store'], audit))
+
+    def test_the_store_comes_from_the_one_resolution_of_the_entry_point(self):
+        """ODYS_FACTORY_STORE, else $HOME/factory-store (the odys entry point's STORE); an empty value is unset."""
+        home = os.path.join(self.d, 'user')
+        self.assertEqual(le.factory_store_base({'ODYS_FACTORY_STORE': '/srv/s'}), '/srv/s')
+        self.assertEqual(le.factory_store_base({'ODYS_FACTORY_STORE': '', 'HOME': home}), os.path.join(home, 'factory-store'))
+        self.assertEqual(le.factory_store_base({'HOME': home}), os.path.join(home, 'factory-store'))
+        self.up(env={'HOME': home})
+        self.assertEqual(self.connector_cfg()['factory_store'], os.path.join(home, 'factory-store'))
+
+    def test_live_lane_inputs_name_the_lane_root_and_the_intervention_audit_of_the_home(self):
+        from factory import family_inputs as fi
+        got = le.live_lane_inputs(self.home)
+        self.assertEqual(got, {'brain_live_dir': os.path.join(self.home, 'live-lane'),
+                               'intervention_audit_dir': os.path.join(self.home, 'connector', 'interventions')})
+        self.assertEqual([fi.sealed_dir_problem(k, v) for k, v in got.items()], [None, None], 'sealable as they are')
+
+    def test_another_cluster_names_its_own_store(self):
+        store = os.path.join(self.d, 'store')
+        con = le.connector_init(self.home, None, all_tools, {'ODYS_FACTORY_STORE': store}, NOW, name='odys-local-2')
+        self.assertEqual(con['factory_store'], os.path.join(store, 'clusters', 'odys-local-2'))
+        self.assertEqual(self.connector_cfg()['factory_store'], os.path.join(store, 'clusters', 'odys-local-2'))
+        con = le.connector_init(self.home, None, all_tools, {}, NOW, name='odys-local-2', store=store)
+        self.assertEqual(con['factory_store'], os.path.join(store, 'clusters', 'odys-local-2'), 'an explicit store wins')
+
+    def test_world_rbac_rewrites_the_store_every_time(self):
+        a, b = os.path.join(self.d, 'a'), os.path.join(self.d, 'b')
+        self.up(env={'ODYS_FACTORY_STORE': a})
+        self.assertEqual(self.connector_cfg()['factory_store'], a)
+        self.world()
+        out = self.rbac(env={'ODYS_FACTORY_STORE': b})
+        self.assertEqual(out['status'], 'VERIFIED')
+        self.assertEqual(self.connector_cfg()['factory_store'], b, 'derived on every connector_init, never only in up')
+        self.assertEqual(out['connector']['factory_store'], b)
 
     # ------------------------------------------------------------------------------------------- per-world RBAC
     WORLD = 'arena-shop'
@@ -1479,9 +1531,76 @@ class LocalEnv(LocalBase):
         rec = common.read_json(out['session']['path'])
         self.assertEqual(os.stat(out['session']['path']).st_mode & 0o777, 0o444)
         self.assertEqual(le.session_problems(rec, 'odys-local', NOW + 1), [])
-        for change in ({'automatic_remediation': True}, {'mode': 'AUTO_RECOVER'}, {'expires_at': '2099-01-01T00:00:00Z'}):
+        for change in ({'automatic_remediation': False}, {'mode': 'observe'}, {'mode': 'AUTO_RECOVER'}, {'expires_at': '2099-01-01T00:00:00Z'}):
             self.assertTrue(le.session_problems(dict(rec, **change), 'odys-local', NOW + 1), change)
         self.assertTrue(le.session_problems(rec, 'odys-local-x', NOW + 1), 'a session is for one cluster')
+
+    # ------------------------------------------------------------------------------------------- the session mode (INTERFACES §2)
+    def test_the_session_mode_is_auto_by_default_and_says_so(self):
+        rec = le.new_session('odys-local', dict(le.DEFAULT_LIMITS), NOW)
+        self.assertEqual((rec['mode'], rec['automatic_remediation']), ('auto', True))
+        self.assertNotIn('application remediation', rec['not_valid_for'])
+        self.assertEqual(le.session_problems(rec, 'odys-local', NOW + 1), [])
+        self.assertEqual(le.session_mode(rec), 'auto')
+
+    def test_an_observe_session_keeps_automatic_remediation_off(self):
+        rec = le.new_session('odys-local', dict(le.DEFAULT_LIMITS), NOW, mode='observe')
+        self.assertEqual((rec['mode'], rec['automatic_remediation']), ('observe', False))
+        self.assertIn('application remediation', rec['not_valid_for'])
+        self.assertEqual(le.session_problems(rec, 'odys-local', NOW + 1), [])
+        self.assertEqual(le.session_mode(rec), 'observe')
+        with self.assertRaises(le.LocalRefused) as cm:
+            le.new_session('odys-local', dict(le.DEFAULT_LIMITS), NOW, mode='AUTO_RECOVER')
+        self.assertEqual(cm.exception.code, 64)
+
+    def test_an_old_record_reads_as_observe(self):
+        """Records issued before the mode existed carry mode OBSERVE (or none) with automatic remediation off: still valid
+        sessions, read as observe."""
+        rec = le.new_session('odys-local', dict(le.DEFAULT_LIMITS), NOW, mode='observe')
+        old = {k: v for k, v in rec.items() if k != 'content_sha256'}
+        old.update(mode='OBSERVE', automatic_remediation=False,
+                   not_valid_for=['a Factory lab', 'an external cluster', 'a production cluster', 'QUALIFY', 'application remediation'])
+        old = common.stamp(old)
+        self.assertEqual(le.session_problems(old, 'odys-local', NOW + 1), [])
+        self.assertEqual(le.session_mode(old), 'observe')
+        none = common.stamp({k: v for k, v in old.items() if k not in ('content_sha256', 'mode')})
+        self.assertEqual(le.session_problems(none, 'odys-local', NOW + 1), [])
+        self.assertEqual(le.session_mode(none), 'observe')
+
+    def test_a_mode_that_contradicts_automatic_remediation_is_not_valid(self):
+        rec = le.new_session('odys-local', dict(le.DEFAULT_LIMITS), NOW)
+        base = {k: v for k, v in rec.items() if k != 'content_sha256'}
+        for mode, auto in (('auto', False), ('observe', True), ('OBSERVE', True), ('AUTO_RECOVER', True), ('AUTO_RECOVER', False),
+                           (None, True), ('auto', None), ('auto', 'true')):
+            bad = common.stamp(dict(base, mode=mode, automatic_remediation=auto))
+            self.assertTrue(le.session_problems(bad, 'odys-local', NOW + 1), (mode, auto))
+
+    def test_up_issues_the_session_in_the_mode_asked_and_a_new_one_when_it_changes(self):
+        first = self.up()
+        self.assertEqual((first['mode'], first['automatic_remediation']), ('auto', True))
+        same = self.up(now=NOW + 60)
+        self.assertFalse(same['session']['issued_now'])
+        obs = self.up(now=NOW + 120, mode='observe')
+        self.assertTrue(obs['session']['issued_now'], 'another mode is another session')
+        self.assertEqual((obs['mode'], obs['automatic_remediation']), ('observe', False))
+        self.assertEqual(common.read_json(obs['session']['path'])['mode'], 'observe')
+        self.assertEqual(len([c for c in self.host.changes() if c[:3] == ['kind', 'create', 'cluster']]), 1, 'the cluster is kept')
+        self.assertEqual(le.status(self.home, sh=self.host, now=NOW + 130, which=all_tools)['mode'], 'observe')
+
+    def test_run_mode_follows_the_session_and_may_only_lower_it(self):
+        self.up(mode='observe')
+        slot = [{'home': self.home, 'name': 'odys-local'}]
+        self.assertEqual(le.session_run_mode(slot, None), ('observe', ''), 'no --mode: the session mode')
+        self.assertEqual(le.session_run_mode(slot, 'observe'), ('observe', ''))
+        mode, why = le.session_run_mode(slot, 'auto')
+        self.assertIsNone(mode)
+        self.assertIn('observe', why)
+        self.assertIn(os.path.join(self.home, 'sessions'), why, 'the reason names the session')
+        self.up(now=NOW + 60, mode='auto')
+        self.assertEqual(le.session_run_mode(slot, None), ('auto', ''))
+        self.assertEqual(le.session_run_mode(slot, 'observe'), ('observe', ''), 'lowering is allowed')
+        self.assertEqual(le.session_run_mode([{'home': os.path.join(self.d, 'none'), 'name': 'odys-local'}], None), ('auto', ''),
+                         'no session: nothing to follow (the run refuses it on its own)')
 
     def test_the_session_is_not_an_approval(self):
         """The session record says what it is: an invocation of `odys up`, not a person's approval; the Factory admits an
@@ -3340,7 +3459,7 @@ class LocalFactory(LocalFactoryBase):
 
         def start(self, slot, out, campaign_id, mode):
             self.n += 1
-            root = le.live_lane_inputs(slot['home'])['lane_root']
+            root = le.live_lane_root(slot['home'])
             self.events.append(('start', slot['name'], out, campaign_id, mode, stat.S_IMODE(os.lstat(root).st_mode)))
             return {'name': slot['name'], 'pid': 4000 + self.n, 'out': out}
 
@@ -3390,10 +3509,8 @@ class LocalFactory(LocalFactoryBase):
             ll = e['live_loop']
             self.assertEqual((ll['pid'], ll['exit'], ll['stopped_by'], ll['live_loop_json_sha256']), (pid, 0, 'STOP-LOOP', sha))
             self.assertEqual(ll['live_loop_json'], os.path.join(live_dir, e['episode_id'], le.LIVE_LOOP_RECORD))
-        root_dir = le.live_lane_inputs(self.home)['lane_root']
+        root_dir = le.live_lane_root(self.home)
         self.assertEqual((root_dir, stat.S_IMODE(os.lstat(root_dir).st_mode)), (os.path.join(self.home, 'live-lane'), 0o700))
-        self.assertEqual(le.live_lane_inputs(self.home), {'lane_root': root_dir, 'cadence_s': 15,
-                                                         'intervention_audit_dir': os.path.join(self.home, 'connector', 'interventions')})
 
     def test_the_live_loop_is_stopped_on_every_exit_path_of_the_wave(self):
         for fail, status in ((le.ChildInterrupted(130), 'INTERRUPTED'), (OSError('no exec'), 'FAILED'),
@@ -3418,6 +3535,17 @@ class LocalFactory(LocalFactoryBase):
         out = self.execute(['F01'], runner=runner)
         self.assertNotIn('live_dir', common.read_json(out['campaign']))
         self.assertIsNone(common.read_json(out['campaign'])['episodes'][0].get('live_loop'))
+
+    def test_execute_itself_refuses_auto_on_an_observe_session(self):
+        rec, _ = le.latest_session(self.home, 'odys-local')
+        le.issue_session(self.home, 'odys-local', rec['limits'], NOW + 5, topology=le.TOPOLOGY_FACTORY, runtime_image_digest=DIGEST,
+                         mode='observe')
+        events = []
+        with self.assertRaisesRegex(le.LocalRefused, 'mode observe') as e:
+            self.execute(['F01'], runner=self.loop_runner(events), live_loop=self.LoopDouble(events), mode='auto')
+        self.assertEqual((e.exception.code, events), (le.EXIT_REFUSED, []))
+        out = self.execute(['F01'], runner=self.loop_runner(events), live_loop=self.LoopDouble(events), mode='observe')
+        self.assertEqual((out['status'], events[0][4]), ('COMPLETE', 'observe'))
 
     def test_a_lane_root_that_is_not_this_users_directory_launches_nothing(self):
         os.symlink(self.d, os.path.join(self.home, 'live-lane'))

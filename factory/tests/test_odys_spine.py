@@ -21,12 +21,15 @@ What these tests hold:
   - the store is created on first use (store.ensure).
 """
 import hashlib
+import importlib.util
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -209,8 +212,9 @@ class ClusterSlots(Tmp):
         bm.build(build, gomod=gomod, run=fake_go()[0], image_build=fake_image_build, log=lambda m: None)
         ups, loads = [], []
 
-        def fake_up(home, name, limits, ttl_h, observability, sh=None, now=None, lab_cls=None, topology=None, runtime_image_digest=None):
-            ups.append((home, name, topology, runtime_image_digest, limits))
+        def fake_up(home, name, limits, ttl_h, observability, sh=None, now=None, lab_cls=None, topology=None, runtime_image_digest=None,
+                    mode=None):
+            ups.append((home, name, topology, runtime_image_digest, limits, mode))
             return {'status': 'UP', 'cluster': name}
 
         def fake_preload(cluster, refs, sh=None, log=None):
@@ -224,6 +228,7 @@ class ClusterSlots(Tmp):
         self.assertEqual([(u[0], u[1], u[2], u[3]) for u in ups], [(base, 'odys-local', le.TOPOLOGY_FACTORY, DIGEST),
                                                                    (os.path.join(base, 'clusters', 'odys-local-2'), 'odys-local-2', le.TOPOLOGY_FACTORY, DIGEST)])
         self.assertEqual(ups[0][4], le.EXECUTION_LIMITS, 'the execution caps')
+        self.assertEqual([u[5] for u in ups], ['auto', 'auto'], 'the session mode, auto by default')
         self.assertEqual(loads, [('odys-local', sorted(images.values())), ('odys-local-2', sorted(images.values()))])
         self.assertEqual(len(le.registered_slots(base)), 2)
 
@@ -234,7 +239,8 @@ class ClusterSlots(Tmp):
         bm.build(build, gomod=gomod, run=fake_go()[0], image_build=fake_image_build, log=lambda m: None)
         ups = []
 
-        def fake_up(home, name, limits, ttl_h, observability, sh=None, now=None, lab_cls=None, topology=None, runtime_image_digest=None):
+        def fake_up(home, name, limits, ttl_h, observability, sh=None, now=None, lab_cls=None, topology=None, runtime_image_digest=None,
+                    mode=None):
             ups.append(name)
             return {'status': 'UP', 'cluster': name}
         return base, build, ups, fake_up
@@ -889,6 +895,86 @@ class RemovedOptions(Tmp):
                         src = f.read()
                     for word in ('holds_lifted', 'rules import lift', 'lift.verify', 'held_lifts'):
                         self.assertNotIn(word, src, '%s in %s' % (word, n))
+
+
+class SessionMode(Tmp):
+    """INTERFACES §2: `odys up --mode auto|observe` issues the session in that mode (default auto); `odys run` follows the
+    session's mode, may lower it (--mode observe) and is refused (exit 2, naming the session) when it asks auto of an
+    observe session, also on --resume of an auto campaign."""
+
+    def setUp(self):
+        super().setUp()
+        spec = importlib.util.spec_from_file_location('odys_local_mode', ODYS_LOCAL)
+        self.ol = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.ol)
+        self.home = os.path.join(self.d, 'local')
+        os.makedirs(os.path.join(self.home, 'sessions'), mode=0o700)
+        self.calls = []
+        env = mock.patch.dict(os.environ, {'ODYS_LOCAL_HOME': self.home})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def session(self, mode):
+        le.issue_session(self.home, 'odys-local', dict(le.EXECUTION_LIMITS), time.time(), topology=le.TOPOLOGY_FACTORY,
+                         runtime_image_digest=DIGEST, mode=mode)
+
+    def main(self, *argv):
+        def execute(home, store, scenarios, name, **kw):
+            self.calls.append(kw)
+            return {'status': 'PLANNED'}
+
+        def up_clusters(base, n, **kw):
+            self.calls.append(kw)
+            return {'status': 'UP', 'clusters': []}
+        out = io.StringIO()
+        with mock.patch.object(le, 'execute', execute), mock.patch.object(le, 'up_clusters', up_clusters), \
+                mock.patch.object(le, 'load_campaign', lambda store, cid: {'mode': 'auto'}), mock.patch('sys.stdout', out):
+            rc = self.ol.main(list(argv) + ['--json'])
+        return rc, json.loads(out.getvalue())
+
+    def test_up_takes_the_mode(self):
+        self.assertEqual(self.main('up')[0], 0)
+        self.assertEqual(self.main('up', '--mode', 'observe')[0], 0)
+        self.assertEqual([c['mode'] for c in self.calls], ['auto', 'observe'])
+        self.assertEqual(self.main('up', '--mode', 'remediate')[0], 64)
+
+    def test_run_follows_an_observe_session_and_refuses_auto(self):
+        self.session('observe')
+        store = os.path.join(self.d, 'store')
+        self.assertEqual(self.main('run', 'F01', '--store', store)[0], 0)
+        self.assertEqual(self.main('run', 'F01', '--store', store, '--mode', 'observe')[0], 0)
+        self.assertEqual([c['mode'] for c in self.calls], ['observe', 'observe'])
+        rc, out = self.main('run', 'F01', '--store', store, '--mode', 'auto')
+        self.assertEqual(rc, 2)
+        self.assertIn('observe', out['reason'])
+        self.assertIn(os.path.join(self.home, 'sessions', 'SESSION-'), out['reason'], 'the reason names the session')
+        rc, out = self.main('run', '--resume', 'campaign-20270115T080005Z', '--store', store)
+        self.assertEqual(rc, 2, 'an auto campaign does not resume on an observe session')
+        self.assertEqual(len(self.calls), 2, 'nothing is launched when refused')
+
+    def test_run_on_an_auto_session_may_lower_it(self):
+        self.session('auto')
+        store = os.path.join(self.d, 'store')
+        for argv in ((), ('--mode', 'observe'), ('--mode', 'auto')):
+            self.assertEqual(self.main('run', 'F01', '--store', store, *argv)[0], 0)
+        self.assertEqual(self.main('run', '--resume', 'campaign-20270115T080005Z', '--store', store)[0], 0)
+        self.assertEqual([c['mode'] for c in self.calls], ['auto', 'observe', 'auto', 'auto'])
+
+
+class StopReachesTheConnectorStore(Tmp):
+    """`odys stop` sets the STOP latch of the store the cluster's connector config names (connector_init factory_store:
+    cluster_store(factory_store_base(), name)), the one the Engine reads before any action, beside the cluster home's."""
+
+    def test_stop_sets_the_latch_the_engine_reads(self):
+        spec = importlib.util.spec_from_file_location('odys_local_stop', ODYS_LOCAL)
+        ol = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ol)
+        home, store = os.path.join(self.d, 'local'), os.path.join(self.d, 'store')
+        store_mod.init(store, 'test')
+        with mock.patch.dict(os.environ, {'ODYS_LOCAL_HOME': home, 'ODYS_FACTORY_STORE': store}), mock.patch('sys.stdout', io.StringIO()):
+            self.assertEqual(ol.main(['stop', '--json']), 0)
+        self.assertTrue(os.path.lexists(store_mod.paths(le.cluster_store(store, 'odys-local'))['stop']))
+        self.assertTrue(os.path.lexists(os.path.join(home, 'STOP')))
 
 
 class NoCampaignRunner(Tmp):

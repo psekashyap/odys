@@ -244,13 +244,17 @@ def bound_profile(spec, profile_doc=None):
 def prepare(store_root, environment, spec, release, policy, targets_path, episode_id, episode_seed, world_bundle_sha256,
             prometheus_url, run_dir, kubectl, min_running_containers, scenario=None, prometheus_portforward=None, repo=REPO,
             bad_deploy_allow=None, experiment_options=None, experiment_options_sha256=None,
-            pre_injection_gate=None, pre_injection_gate_sha256=None, brain_plane_5s=None, extra_stop_paths=(), profile_doc=None):
+            pre_injection_gate=None, pre_injection_gate_sha256=None, brain_plane_5s=None, extra_stop_paths=(), profile_doc=None,
+            brain_live_dir=None, intervention_audit_dir=None):
     """Returns (inputs, plan). plan['status'] is PREPARED or REFUSED (launch_prep's own record). The faults, services and
     parameters come from the spec (spec_route); scenario only chooses E5 over E2 for a one-step spec. brain_plane_5s: None
     (every route's default) derives the BRAIN_5S plane from the profile the spec binds (bound_profile, family_inputs.
     brain_plane_5s_for); True / False overrides it. extra_stop_paths:
     further STOP latches (absolute; the cluster's own, `odys stop`) bound into the plan beside the store's: every reader of
-    the plan's stop_paths (barrier, preflight, backend) honours them."""
+    the plan's stop_paths (barrier, preflight, backend) honours them.
+    brain_live_dir / intervention_audit_dir (the live remediation loop, INTERFACES §5; local_env.live_lane_inputs(home) gives
+    both for a cluster home): sealed into experiment_env as ARENA_BRAIN_LIVE_DIR (with ARENA_BRAIN_LIVE_CADENCE_S=15) and
+    ODYS_INTERVENTION_AUDIT_DIR (family_inputs.factory_episode_launch); None adds no key."""
     if brain_plane_5s is None:
         brain_plane_5s = family_inputs.brain_plane_5s_for(bound_profile(spec, profile_doc))
     paths = store_mod.paths(store_root)
@@ -262,7 +266,8 @@ def prepare(store_root, environment, spec, release, policy, targets_path, episod
         (environment.get('cluster') or {}).get('uid'), environment.get('context'), prometheus_url,
         experiment_options=experiment_options, experiment_options_sha256=experiment_options_sha256,
         pre_injection_gate=pre_injection_gate, pre_injection_gate_sha256=pre_injection_gate_sha256,   # F02 / DC-1 only
-        brain_plane_5s=brain_plane_5s)   # dual-cadence BRAIN_5S: sealed experiment_env
+        brain_plane_5s=brain_plane_5s,   # dual-cadence BRAIN_5S: sealed experiment_env
+        brain_live_dir=brain_live_dir, intervention_audit_dir=intervention_audit_dir)   # the live loop's lane: sealed too
     lim = safety_policy.effective_limits(policy)['limits']
     base = runner_base(environment, targets, kubectl, min_running_containers,
                        lim['guard.floors.disk_free_min_gib'], min(UNWIND_WAIT_S, lim['guard.teardown_timeout_s']),
