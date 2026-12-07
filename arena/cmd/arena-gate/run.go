@@ -406,6 +406,8 @@ func execute(
 		Screen:   screenProbe(d.getenv(EnvPrometheusURL), episodeID, stdout),
 		// nil unless factory-run admitted the run-level pre-injection gate.
 		PreInjectionGate: factoryGate(factory),
+		// nil unless the sealed env names the ODYS intervention audit.
+		Remediations: interventionAudit(d.getenv, stdout),
 	}.Run(ctx, scenario, episodeharness.RunInput{EpisodeID: episodeID, EpisodeSeed: seed})
 	notes := operatorNotes(result, environment.TraceCaptures())
 	for _, n := range notes {

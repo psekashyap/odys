@@ -15,6 +15,8 @@ import (
 	"github.com/psekashyap/odys/arena/internal/fault"
 	"github.com/psekashyap/odys/arena/internal/fault/actuator"
 	"github.com/psekashyap/odys/arena/internal/fault/controlstate"
+	"github.com/psekashyap/odys/arena/internal/fault/provider"
+	"github.com/psekashyap/odys/arena/internal/remediationaudit"
 )
 
 // Runner executes one scenario as one episode. Every field is required.
@@ -53,6 +55,28 @@ type Runner struct {
 	// refused, before anything is admitted, on any scenario it does not
 	// apply to and together with an options screen.
 	PreInjectionGate *PreInjectionGate
+	// Remediations, when set, is the ODYS executor's intervention audit
+	// (ODYS_INTERVENTION_AUDIT_DIR, INTERFACES section 4): a fault target
+	// found replaced or cleared is attributed to an ODYS remediation of it
+	// when the audit accounts for the change (REPLACED_BY_REMEDIATION,
+	// cleared_by_remediation in the journal), so the episode stays VALID and
+	// recovery is measured from that action. It is evidence the harness
+	// reads, never a harness state. Nil (the default) is today's behaviour.
+	// It needs an environment whose resolver is a RemediationTargeter.
+	Remediations RemediationAudit
+}
+
+// RemediationAudit attributes a change of a fault target found at instant
+// at to an ODYS remediation (remediationaudit.Audit).
+type RemediationAudit interface {
+	Attribute(t remediationaudit.Target, at time.Time) (controlstate.Remediation, bool)
+}
+
+// RemediationTargeter is the optional resolver capability that names what
+// an ODYS remediation of a fault target acts on in the bound episode world
+// (fault/live.Resolver).
+type RemediationTargeter interface {
+	RemediationTarget(ref provider.Ref) (remediationaudit.Target, bool)
 }
 
 // DrainCheck reports whether the world's queues and request rate are back
@@ -429,6 +453,7 @@ func (e *episodeRun) execute(ctx context.Context, in RunInput, bindings map[stri
 		EpisodeID:     e.plan.ID,
 		WorldOwnerID:  worldOwnerID,
 		RecoveryGrace: e.sc.Timing.RecoveryGrace,
+		Remediation:   e.remediationAttributor(),
 	})
 	if err != nil {
 		return e.fail(ctx, err)
@@ -960,6 +985,11 @@ func (e *episodeRun) drive(ctx context.Context, lc *episode.FaultLifecycle) erro
 		if err := lc.RecordEffect(earlyStatus); err != nil {
 			return err
 		}
+		if e.sc.holdsToBackstop() {
+			if err := e.holdToBackstop(ctx, resolved, h, rec, deadline, step); err != nil {
+				return err
+			}
+		}
 
 		return e.recover(ctx, lc, rep, key, resolved, h, step)
 	}
@@ -1022,6 +1052,71 @@ func (e *episodeRun) drive(ctx context.Context, lc *episode.FaultLifecycle) erro
 	}
 
 	return e.recover(ctx, lc, rep, key, resolved, h, step)
+}
+
+// StepHoldToBackstop is the harness step of a FactoryFaultVersion fault held
+// in place after its effect was established. Its status is
+// HoldReachedBackstop, HoldTargetCleared or HoldTargetChanged.
+const (
+	StepHoldToBackstop  = "HOLD_TO_BACKSTOP"
+	HoldReachedBackstop = "BACKSTOP"
+	HoldTargetCleared   = "TARGET_CLEARED"
+	HoldTargetChanged   = "TARGET_INSTANCE_CHANGED"
+)
+
+// holdsToBackstop reports whether adaptive early removal is off for s: a
+// FactoryFaultVersion fault, once its effect is established, stays in place
+// until its backstop deadline (FactoryFaultTTL) unless something else -- an
+// ODYS remediation -- clears it or replaces the instance that holds it first.
+// Every other scenario removes it once the effect is established.
+func (s Scenario) holdsToBackstop() bool { return s.Version == FactoryFaultVersion }
+
+// holdToBackstop keeps an established fault in place until its deadline,
+// reading the target every EffectPoll: it returns early once the mutation is
+// no longer present or the instance that holds it was replaced, so recovery
+// starts from that change rather than from the backstop. A read that fails
+// is not a change; the deadline still bounds the hold.
+func (e *episodeRun) holdToBackstop(
+	ctx context.Context,
+	resolved fault.Resolved,
+	h fault.FaultHandle,
+	rec controlstate.Record,
+	deadline time.Time,
+	step func(name, status string, ev *fault.Evidence),
+) error {
+	clock, poll := e.r.Clock, e.r.phasePolicy().EffectPoll
+	for {
+		now := clock.Now()
+		if !now.Before(deadline) {
+			step(StepHoldToBackstop, HoldReachedBackstop, nil)
+
+			return nil
+		}
+		next := now.Add(poll)
+		if next.After(deadline) {
+			next = deadline
+		}
+		if err := clock.SleepUntil(ctx, next); err != nil {
+			return err
+		}
+		if !clock.Now().Before(deadline) {
+			continue
+		}
+		status, ev, err := resolved.Actuator().ObserveActuation(ctx, h)
+		if err != nil || status == episode.ActuationUnverifiable {
+			continue
+		}
+		if targetReplaced(rec, ev) {
+			step(StepHoldToBackstop, HoldTargetChanged, &ev)
+
+			return nil
+		}
+		if status == episode.ActuationNotApplied {
+			step(StepHoldToBackstop, HoldTargetCleared, &ev)
+
+			return nil
+		}
+	}
 }
 
 // recover requests recovery and drives the fault to its terminal state.
@@ -1529,9 +1624,44 @@ func overlapsAnother(f episode.FaultSchedule, all []episode.FaultSchedule) bool 
 }
 
 // replaced reports whether recovery evidence came from another instance
-// than the journal's target.
+// than the journal's target, other than the replacement an ODYS remediation
+// made (REPLACED_BY_REMEDIATION: recovery is then read on the replacement).
 func replaced(rec controlstate.Record, ev fault.Evidence) bool {
-	return rec.TargetIdentity != "" && ev.TargetIdentity != "" && ev.TargetIdentity != rec.TargetIdentity
+	return rec.ReplacedByRemediation == nil &&
+		rec.TargetIdentity != "" && ev.TargetIdentity != "" && ev.TargetIdentity != rec.TargetIdentity
+}
+
+// remediationAttributor is the controller's view of Runner.Remediations for
+// this episode: a journal record of one of the scenario's faults is matched
+// against the audit by the target the environment's resolver names for its
+// provider ref. Nil (no attribution at all) without an audit or without a
+// RemediationTargeter resolver.
+func (e *episodeRun) remediationAttributor() fault.RemediationAttributor {
+	audit := e.r.Remediations
+	if audit == nil {
+		return nil
+	}
+	targeter, ok := e.r.Env.Resolver().(RemediationTargeter)
+	if !ok {
+		return nil
+	}
+	refs := map[string]provider.Ref{}
+	for _, f := range e.sc.Faults {
+		refs[f.FaultID] = f.Target.ProviderRef
+	}
+
+	return func(rec controlstate.Record, at time.Time) (controlstate.Remediation, bool) {
+		ref, ok := refs[rec.FaultID]
+		if !ok || ref != rec.ProviderRef {
+			return controlstate.Remediation{}, false
+		}
+		t, ok := targeter.RemediationTarget(ref)
+		if !ok {
+			return controlstate.Remediation{}, false
+		}
+
+		return audit.Attribute(t, at)
+	}
 }
 
 // statusTargetReplaced is the step status of evidence that came from a

@@ -146,6 +146,17 @@ type Record struct {
 	// RECOVERY_FAILED. Cleanup has a separate operational result and never
 	// clears this diagnosis.
 	RecoveryFailure RecoveryFailureKind `json:"recovery_failure,omitempty"`
+	// ReplacedByRemediation is set when the instance that held the
+	// mutation was found replaced and an ODYS remediation of the target
+	// accounts for it (REPLACED_BY_REMEDIATION): the removal is that
+	// remediation's, and recovery is verified on the replacement instance
+	// instead of failing as TARGET_REPLACED.
+	ReplacedByRemediation *Remediation `json:"replaced_by_remediation,omitempty"`
+	// ClearedByRemediation is set when the mutation was already gone before
+	// its backstop deadline and before the controller removed it, and an
+	// ODYS remediation of the target accounts for it: the clearing is
+	// attributed to that action, not to experiment cleanup.
+	ClearedByRemediation *Remediation `json:"cleared_by_remediation,omitempty"`
 
 	// Version is the compare-and-swap token. The store assigns it.
 	Version        uint64    `json:"version"`
@@ -153,6 +164,37 @@ type Record struct {
 }
 
 func (r Record) Key() Key { return Key{EpisodeID: r.EpisodeID, FaultID: r.FaultID} }
+
+// Remediation names the one ODYS remediation a target change is attributed
+// to: the executor's intervention audit pre-intervention record
+// (odys.pre-intervention.v1) by its decision id, the sha256 of its exact
+// bytes, and its recorded_at instant.
+type Remediation struct {
+	DecisionID            string    `json:"decision_id"`
+	PreInterventionSHA256 string    `json:"pre_intervention_sha256"`
+	At                    time.Time `json:"at"`
+}
+
+var (
+	decisionIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/+=@-]{0,199}$`)
+	sha256Pattern     = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+// Validate checks that the attribution is complete and carries no
+// secret-bearing value.
+func (m Remediation) Validate() error {
+	if !decisionIDPattern.MatchString(m.DecisionID) || provider.ContainsSecretMarker(m.DecisionID) {
+		return fmt.Errorf("invalid decision_id")
+	}
+	if !sha256Pattern.MatchString(m.PreInterventionSHA256) {
+		return fmt.Errorf("invalid pre_intervention_sha256")
+	}
+	if m.At.IsZero() {
+		return fmt.Errorf("at must be an absolute instant")
+	}
+
+	return nil
+}
 
 var episodeIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
@@ -232,6 +274,23 @@ func (r Record) Validate() error {
 	if removedStates[r.State] && r.RemovedAt.IsZero() {
 		return bad("state %s requires removed_at", r.State)
 	}
+	if r.ReplacedByRemediation != nil && r.ClearedByRemediation != nil {
+		return bad("a target change is replaced_by_remediation or cleared_by_remediation, not both")
+	}
+	for name, m := range map[string]*Remediation{"replaced_by_remediation": r.ReplacedByRemediation, "cleared_by_remediation": r.ClearedByRemediation} {
+		if m == nil {
+			continue
+		}
+		if err := m.Validate(); err != nil {
+			return bad("%s: %v", name, err)
+		}
+		if !removedStates[r.State] && r.State != episode.FaultRecoveryFailed || r.RemovedAt.IsZero() {
+			return bad("%s requires a removal (state %s)", name, r.State)
+		}
+		if r.RecoveryFailure == RecoveryFailureTargetReplaced {
+			return bad("%s contradicts recovery_failure %s", name, r.RecoveryFailure)
+		}
+	}
 
 	return nil
 }
@@ -243,6 +302,14 @@ func cloneRecord(r Record) Record {
 			params[k] = v
 		}
 		r.Params = params
+	}
+	if r.ReplacedByRemediation != nil {
+		m := *r.ReplacedByRemediation
+		r.ReplacedByRemediation = &m
+	}
+	if r.ClearedByRemediation != nil {
+		m := *r.ClearedByRemediation
+		r.ClearedByRemediation = &m
 	}
 
 	return r
