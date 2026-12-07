@@ -18,8 +18,11 @@ never PASS.
         [--write PATH]
 
 --post-seal OUT finds the journals a post-seal run of EP wrote under OUT/run (its governance state _governance or
-_governance/<episodes>, the approvals and the connector states under it); the other options name journals directly (an
-operator connector state: its AUDIT.jsonl and its interventions/). --write writes the odys.conformance.v1 record.
+_governance/<episodes>, the approvals and the connector states under it) and the live loop's journals of EP that
+OUT/live/EP/LIVE-LOOP.json names (the cluster's persistent governance and connector states, its intervention audit and the
+approvals root: shared by every episode of the cluster, so only EP's steps are counted and flagged, by
+correlation.experiment_id, the approval request's episode and EXECUTION_STARTED.episode); the other options name journals
+directly (an operator connector state: its AUDIT.jsonl and its interventions/). --write writes the odys.conformance.v1 record.
 
 Exit: 0 PASS or UNAVAILABLE | 1 VIOLATION | 2 usage.
 """
@@ -359,6 +362,8 @@ class Replay:
     def intervention_dirs(self, root, started, scheduled, owners=None):
         """Every pre record belongs to a started execution (or a journaled restoration); every outcome to its pre record."""
         owners = owners or {}
+        if not os.path.isdir(root):     # a named intervention directory that does not exist: each start is checked above
+            return
         for name in sorted(os.listdir(root)):
             d = os.path.join(root, name)
             if not os.path.isdir(d):
@@ -397,10 +402,37 @@ def _refill(state, cfg, now):
     return tokens, (now if tokens == cfg['capacity'] else last + k * cfg['refill_interval_s'])
 
 
+LIVE_RECORD = 'LIVE-LOOP.json'
+LIVE_SCHEMA = 'odys.live-loop.v1'
+
+
+def live_sources(out, episode):
+    """The live loop's journals of `episode` (INTERFACES §5), named by <out>/live/<episode>/LIVE-LOOP.json: its persistent
+    governance state, connector state, intervention audit and approvals root. None when the episode has no live record;
+    {'record', 'problem'} when the record is not this episode's odys.live-loop.v1 record (the check is then UNAVAILABLE)."""
+    p = os.path.join(out, 'live', episode, LIVE_RECORD)
+    if not os.path.lexists(p):
+        return None
+    try:
+        if os.path.islink(p):
+            raise Unreadable('%s is a link' % p)
+        rec, _ = read_json(p)
+    except Unreadable as e:
+        return {'record': p, 'problem': 'the live record cannot be read: %s' % e}
+    keys = ('governance_state', 'connector_state', 'intervention_audit_dir', 'approvals_root')
+    if not isinstance(rec, dict) or rec.get('schema') != LIVE_SCHEMA or rec.get('episode_id') != episode \
+            or not all(isinstance(rec.get(k), str) and os.path.isabs(rec[k]) for k in keys):
+        return {'record': p, 'problem': 'the live record %s is not the %s record of episode %s with absolute journal paths'
+                % (p, LIVE_SCHEMA, episode)}
+    return dict({k: rec[k] for k in keys}, record=p, problem=None)
+
+
 def post_seal_sources(out, episode):
-    """The journals a post-seal run of `episode` wrote under <out>/run: governance states, their approvals and connectors.
-    'shared' lists those several episodes write (the campaign's top-level run/_governance, a _governance/<a>+<b> state and
-    the approvals and connector states under them): check() counts and flags only this episode's steps there."""
+    """The journals a post-seal run of `episode` wrote under <out>/run: governance states, their approvals and connectors;
+    and the live loop's journals the episode's live record names (live_sources). 'shared' lists those several episodes write
+    (the campaign's top-level run/_governance, a _governance/<a>+<b> state and the approvals and connector states under them,
+    and every live journal: the cluster's one governance state, connector state and the host approvals root): check() counts
+    and flags only this episode's steps there. 'interventions' is aligned with 'connectors' (None: <state>/interventions)."""
     gov = os.path.join(out, 'run', '_governance')
     states, shared = [], set()
     if os.path.isfile(os.path.join(gov, LEDGER)):
@@ -424,13 +456,31 @@ def post_seal_sources(out, episode):
                 src['connectors'].append(st)
                 if s in shared:
                     shared.add(st)
+    src['interventions'] = [None] * len(src['connectors'])
+    src['unavailable'], src['live'] = [], None
+    live = live_sources(out, episode)
+    if live is not None:
+        src['live'] = live['record']
+        if live['problem']:
+            src['unavailable'].append(live['problem'])
+        else:
+            if os.path.isfile(os.path.join(live['governance_state'], LEDGER)) and live['governance_state'] not in src['governance']:
+                src['governance'].append(live['governance_state'])
+            if os.path.isfile(os.path.join(live['connector_state'], AUDIT)):
+                src['connectors'].append(live['connector_state'])
+                src['interventions'].append(live['intervention_audit_dir'])
+            src['approvals'].append(live['approvals_root'])
+            shared.update((live['governance_state'], live['connector_state'], live['approvals_root']))
     src['shared'] = sorted(shared)
     return src
 
 
-def check(episode, governance=(), connectors=(), approvals=(), interventions=(), stops=(), policy_path=None, shared=()):
+def check(episode, governance=(), connectors=(), approvals=(), interventions=(), stops=(), policy_path=None, shared=(),
+          unavailable=()):
     """The odys.conformance.v1 record of one episode's journals. `shared`: the journals among them that several episodes
-    write; there every step is replayed and only this episode's are counted and flagged."""
+    write; there every step is replayed and only this episode's are counted and flagged. `interventions` is aligned with
+    `connectors` (None: <connector state>/interventions when it exists). `unavailable`: why a source of the episode could
+    not be found (post_seal_sources): the result is then never PASS."""
     rec = {'schema': SCHEMA, 'episode_id': episode, 'result': 'UNAVAILABLE', 'steps_checked': 0, 'violations': [],
            'spec': SPEC, 'checked_at': utcnow()}
     since = None
@@ -443,6 +493,7 @@ def check(episode, governance=(), connectors=(), approvals=(), interventions=(),
     except pol.PolicyRefused:
         doc = None
     r = Replay(doc, since)
+    r.unavailable.extend(unavailable)
     r.approvals_known = bool(approvals)
     r.governance_known = bool(governance)
     shared = set(shared)
@@ -476,7 +527,8 @@ def check(episode, governance=(), connectors=(), approvals=(), interventions=(),
     if r.unavailable and r.violations:
         rec['reason'] = '; '.join(r.unavailable)
     rec['sources'] = {'governance': list(governance), 'connectors': list(connectors), 'approvals': list(approvals),
-                      'shared': sorted(shared), 'stop_since': _iso(since) if since is not None else None}
+                      'interventions': list(interventions), 'shared': sorted(shared),
+                      'stop_since': _iso(since) if since is not None else None}
     return rec
 
 
@@ -501,10 +553,14 @@ def main(argv=None):
     c.add_argument('--write')
     a = ap.parse_args(argv)
     gov, con, apr, shared = list(a.governance_state), list(a.connector_state), list(a.approvals), []
+    inter = (list(a.interventions) + [None] * len(con))[:len(con)]
+    src = {'unavailable': [], 'live': None}
     if a.post_seal:
         src = post_seal_sources(a.post_seal, a.episode)
         gov, con, apr, shared = gov + src['governance'], con + src['connectors'], apr + src['approvals'], src['shared']
-    rec = check(a.episode, gov, con, apr, a.interventions, a.stop, a.policy, shared)
+        inter += src['interventions']
+    rec = check(a.episode, gov, con, apr, inter, a.stop, a.policy, shared, src['unavailable'])
+    rec['sources']['live'] = src['live']
     if a.write:
         write(a.write, rec)
     print('%s %s: %d steps checked, %d violation(s)%s' % (rec['result'], a.episode, rec['steps_checked'], len(rec['violations']),

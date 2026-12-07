@@ -381,6 +381,101 @@ class SharedGovernance(Governance):
         self.assertEqual(rules(self.check_episode('other-episode')), ['CooldownRespected'])
 
 
+class LiveRecord(unittest.TestCase):
+    """The live loop's journals of `odys run` (INTERFACES §5): the persistent connector state, its intervention audit and the
+    host approvals root several episodes share, named by each episode's <post-seal>/live/<ep>/LIVE-LOOP.json. The checker
+    replays them in full and counts and flags only the episode's own steps (correlation.experiment_id /
+    EXECUTION_STARTED.episode). LiveEngine's fixture, without its tests."""
+    _close, check, run_restart, forge, started = (LiveEngine._close, LiveEngine.check, LiveEngine.run_restart, LiveEngine.forge,
+                                                  LiveEngine.started)
+
+    def setUp(self):
+        LiveEngine.setUp(self)
+        self.out = os.path.join(self.f.d, 'ps', 'campaign-x')
+
+    def run_rollback(self, n=2, episode='ep2'):
+        """An approved rollback whose approval request names its episode, as governance writes it (Governor._approval)."""
+        q = self.f.req(n, action='rollback', episode=episode)
+        a, h = appr.Approvals(self.f.approvals_dir), appr.decision_hash(q)
+        a.request(h, {'decision_id': q['decision_id'], 'episode': episode}, self.f.doc['actions']['rollback']['ttl_s'], self.f.clock[0])
+        a.decide(h, 'APPROVED', 'local_user', self.f.clock[0])
+        r = self.f.handle(q)
+        self.assertTrue(r.get('execution_record'), r['reasons'])
+        return q, r
+
+    def live(self, episode, **over):
+        rec = {'schema': 'odys.live-loop.v1', 'episode_id': episode, 'namespace': 'arena-' + episode, 'mode': 'auto',
+               'governance_state': os.path.join(self.f.d, 'no-governance-here'), 'ledger': {'from_seq': 1, 'to_seq': 0},
+               'connector_state': self.state, 'intervention_audit_dir': os.path.join(self.state, 'interventions'),
+               'approvals_root': self.f.approvals_dir, 'decisions': [], 'executions': [], 'approvals': []}
+        rec.update(over)
+        d = os.path.join(self.out, 'live', episode)
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        with open(os.path.join(d, 'LIVE-LOOP.json'), 'w') as fh:
+            json.dump(rec, fh)
+
+    def check_episode(self, episode):
+        src = conform.post_seal_sources(self.out, episode)
+        return conform.check(episode, src['governance'], src['connectors'], src['approvals'], src['interventions'],
+                             stops=[self.stop], shared=src['shared'], unavailable=src['unavailable']), src
+
+    def test_each_episode_is_checked_on_its_own_steps_of_the_shared_live_journals(self):
+        self.run_restart(episode='ep1')
+        self.f.clock[0] += 5
+        self.run_rollback(episode='ep2')
+        self.live('ep1')
+        self.live('ep2')
+        mine, src = self.check_episode('ep1')
+        self.assertEqual((mine['result'], mine['violations']), ('PASS', []), mine)
+        self.assertEqual((src['connectors'], src['interventions'], src['approvals']),
+                         ([self.state], [os.path.join(self.state, 'interventions')], [self.f.approvals_dir]))
+        self.assertTrue({self.state, self.f.approvals_dir} <= set(src['shared']))
+        self.assertEqual(src['live'], os.path.join(self.out, 'live', 'ep1', 'LIVE-LOOP.json'))
+        theirs, _ = self.check_episode('ep2')
+        self.assertEqual(theirs['result'], 'PASS', theirs)
+        alone = self.check(connectors=[self.state], approvals=[self.f.approvals_dir])     # the same journals, unscoped
+        self.assertEqual(mine['steps_checked'] + theirs['steps_checked'], alone['steps_checked'], 'every step has one owner')
+
+    def test_only_the_episode_that_broke_a_rule_is_flagged(self):
+        self.run_restart(episode='ep1')
+        self.f.clock[0] += 5
+        q, _ = self.run_rollback(episode='ep2')
+        st = [e for e in self.started() if e['action'] == 'rollback'][0]
+        self.forge('REQUEST', decision_id='dec-0011', request_sha256='0' * 64, valid=True, decision_hash='2' * 64,
+                   request={'target': {'namespace': 'arena-ep2'}, 'correlation': {'experiment_id': 'ep2'}})
+        self.forge('EXECUTION_STARTED', decision_id='dec-0011', op=st['op'], target=st['target'], action='restart',
+                   episode='ep2', decision_hash='2' * 64, approval_sha256=None, config_sha256=None)
+        self.live('ep1')
+        self.live('ep2')
+        self.assertEqual(self.check_episode('ep1')[0]['result'], 'PASS')
+        self.assertEqual(rules(self.check_episode('ep2')[0]), ['AtMostOneActionPerEpisode'])
+
+    def test_the_post_seal_cli_finds_the_live_journals(self):
+        self.run_restart(episode='ep1')
+        self.live('ep1')
+        out = os.path.join(self.out, 'run', 'ep1', 'CONFORMANCE.json')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(conform.main(['check', '--episode', 'ep1', '--post-seal', self.out, '--stop', self.stop,
+                                           '--write', out]), 0)
+        with open(out) as fh:
+            rec = json.load(fh)
+        self.assertEqual((rec['result'], rec['sources']['connectors'], rec['sources']['live']),
+                         ('PASS', [self.state], os.path.join(self.out, 'live', 'ep1', 'LIVE-LOOP.json')))
+        self.assertGreater(rec['steps_checked'], 3)
+
+    def test_a_live_record_that_is_not_this_episode_s_is_unavailable_never_pass(self):
+        self.run_restart(episode='ep1')
+        self.live('ep1', episode_id='ep9')
+        rec, src = self.check_episode('ep1')
+        self.assertEqual((rec['result'], src['connectors']), ('UNAVAILABLE', []))
+        self.assertIn('live record', rec['reason'])
+
+    def test_no_live_record_changes_nothing(self):
+        self.run_restart(episode='ep1')
+        src = conform.post_seal_sources(self.out, 'ep1')
+        self.assertEqual((src['connectors'], src['live'], src['unavailable']), ([], None, []))
+
+
 class RecordedFixtures(unittest.TestCase):
     """Every recorded journal of a run in the repository: Mission Control's connector-journal test data."""
 
