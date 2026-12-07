@@ -141,6 +141,28 @@
    ]
   },
   {
+   "name": "writer-exception-other-run",
+   "description": "the scoped single-writer exception is widened to a writer lock held by another episode's run: the Engine no longer compares the holder record's episode with the request's",
+   "violates": "NoActionUnderForeignWriter",
+   "edits": [
+    {
+     "old": "       /\\ (holder = NoHolder \\/ holder.ep = r.ep)              \\* guard: writer-holder-episode",
+     "new": "       /\\ TRUE"
+    }
+   ]
+  },
+  {
+   "name": "writer-exception-other-namespace",
+   "description": "the scoped single-writer exception is widened to another namespace: the Engine no longer compares the holder record's namespace with the request's target namespace",
+   "violates": "NoActionUnderForeignWriter",
+   "edits": [
+    {
+     "old": "       /\\ (holder = NoHolder \\/ holder.ns = r.ns)              \\* guard: writer-holder-namespace",
+     "new": "       /\\ TRUE"
+    }
+   ]
+  },
+  {
    "name": "retry-after-crash",
    "description": "a restarted Engine does not answer started executions first, so it may run one again",
    "violates": "NoDuplicateExecutionAfterCrash",
