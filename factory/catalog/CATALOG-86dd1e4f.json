@@ -61,8 +61,8 @@
    "note": "as F02 (the gate)",
    "provider_consent": {
     "actuators": [],
-    "required": false,
-    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+    "note": "the provider actuator is recorded in the plan (provider_opt_in) only; `odys run` is the request and no separate opt-in exists",
+    "required": false
    },
    "reason": "RELEASE_NOT_INSTALLED: the installed release 86dd1e4f1cf3 does not implement the run-level pre-injection gate (arena.factory.pre-injection-screen.v1) for E4/v11 (arena-gate factory-run would ignore or refuse ARENA_FACTORY_PRE_INJECTION_GATE); it is implemented only by release source 3f5b8d5f0dac, 72427b77eb70, f38adc3806a9, which is not the installed release",
    "reason_class": "RELEASE_CHANGE_REQUIRED",
@@ -175,8 +175,8 @@
    "kind": "compound",
    "provider_consent": {
     "actuators": [],
-    "required": false,
-    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+    "note": "the provider actuator is recorded in the plan (provider_opt_in) only; `odys run` is the request and no separate opt-in exists",
+    "required": false
    },
    "recovery_cleanup": {
     "application_remediation": {
@@ -268,8 +268,8 @@
    "kind": "family",
    "provider_consent": {
     "actuators": [],
-    "required": false,
-    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+    "note": "the provider actuator is recorded in the plan (provider_opt_in) only; `odys run` is the request and no separate opt-in exists",
+    "required": false
    },
    "recovery_cleanup": {
     "application_remediation": {
@@ -349,8 +349,8 @@
    "note": "the pre-injection gate is not listed for this release (family_inputs.RELEASE_GATE_TOKENS): factoryrun.go changed, so the gate evidence is not object-identical; F02 runs on 3f5b8d5f",
    "provider_consent": {
     "actuators": [],
-    "required": false,
-    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+    "note": "the provider actuator is recorded in the plan (provider_opt_in) only; `odys run` is the request and no separate opt-in exists",
+    "required": false
    },
    "reason": "RELEASE_NOT_INSTALLED: the installed release 86dd1e4f1cf3 does not implement the run-level pre-injection gate (arena.factory.pre-injection-screen.v1) for E2 (arena-gate factory-run would ignore or refuse ARENA_FACTORY_PRE_INJECTION_GATE); it is implemented only by release source 3f5b8d5f0dac, 72427b77eb70, f38adc3806a9, which is not the installed release",
    "reason_class": "RELEASE_CHANGE_REQUIRED",
@@ -431,8 +431,8 @@
    "note": "the first live OBSERVE pilot of the live lane (ARENA_BRAIN_LIVE_DIR via live_campaign.py --live-observe)",
    "provider_consent": {
     "actuators": [],
-    "required": false,
-    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+    "note": "the provider actuator is recorded in the plan (provider_opt_in) only; `odys run` is the request and no separate opt-in exists",
+    "required": false
    },
    "recovery_cleanup": {
     "application_remediation": {
@@ -505,12 +505,12 @@
    "kind": "family",
    "provider_consent": {
     "actuators": [],
-    "required": false,
-    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+    "note": "the provider actuator is recorded in the plan (provider_opt_in) only; `odys run` is the request and no separate opt-in exists",
+    "required": false
    },
    "recovery_cleanup": {
     "application_remediation": {
-     "F04": "none"
+     "F04": "terminate_db_connections"
     },
     "cleanup": "lifecycle CLEANUP always runs; next episode only after CLEAN + namespace absent (campaign.py); unsafe cleanup STOPs the campaign",
     "experiment_restoration": "ON (rule G)"
@@ -585,8 +585,8 @@
    "kind": "family",
    "provider_consent": {
     "actuators": [],
-    "required": false,
-    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+    "note": "the provider actuator is recorded in the plan (provider_opt_in) only; `odys run` is the request and no separate opt-in exists",
+    "required": false
    },
    "recovery_cleanup": {
     "application_remediation": {
@@ -664,8 +664,8 @@
    ],
    "provider_consent": {
     "actuators": [],
-    "required": false,
-    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+    "note": "the provider actuator is recorded in the plan (provider_opt_in) only; `odys run` is the request and no separate opt-in exists",
+    "required": false
    },
    "recovery_cleanup": {
     "application_remediation": {
@@ -745,8 +745,8 @@
     "actuators": [
      "F-KAFKA-CONSUMER-SLOWDOWN"
     ],
-    "required": true,
-    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+    "note": "the provider actuator is recorded in the plan (provider_opt_in) only; `odys run` is the request and no separate opt-in exists",
+    "required": false
    },
    "recovery_cleanup": {
     "application_remediation": {
@@ -759,13 +759,7 @@
     "binding": "TABLE",
     "revision": "86dd1e4f1cf3cd7733e6d31f04f0cfb930f70d04"
    },
-   "restrictions": [
-    {
-     "enforced_by": "planner.offer_problem, family_inputs.build, campaign.scope_problems",
-     "id": "PROVIDER-OPT-IN",
-     "rule": "explicit --provider-opt-in <operator> per invocation"
-    }
-   ],
+   "restrictions": [],
    "runtime_image": "sha256:4653479884742a14619b94bae02a2e4e81723c537d2e16829288068463a00044",
    "safety": {
     "guard_pin_sha256": "4e42f9c691fbc1971974cdbb119fa421f5d849885156402256fe39d9a1a30d69",
@@ -826,8 +820,8 @@
     "actuators": [
      "F-RABBIT-CONSUMER-SLOWDOWN"
     ],
-    "required": true,
-    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+    "note": "the provider actuator is recorded in the plan (provider_opt_in) only; `odys run` is the request and no separate opt-in exists",
+    "required": false
    },
    "recovery_cleanup": {
     "application_remediation": {
@@ -840,13 +834,7 @@
     "binding": "TABLE",
     "revision": "86dd1e4f1cf3cd7733e6d31f04f0cfb930f70d04"
    },
-   "restrictions": [
-    {
-     "enforced_by": "planner.offer_problem, family_inputs.build, campaign.scope_problems",
-     "id": "PROVIDER-OPT-IN",
-     "rule": "explicit --provider-opt-in <operator> per invocation"
-    }
-   ],
+   "restrictions": [],
    "runtime_image": "sha256:4653479884742a14619b94bae02a2e4e81723c537d2e16829288068463a00044",
    "safety": {
     "guard_pin_sha256": "4e42f9c691fbc1971974cdbb119fa421f5d849885156402256fe39d9a1a30d69",
@@ -907,8 +895,8 @@
     "actuators": [
      "F-MINIO-LATENCY"
     ],
-    "required": true,
-    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+    "note": "the provider actuator is recorded in the plan (provider_opt_in) only; `odys run` is the request and no separate opt-in exists",
+    "required": false
    },
    "recovery_cleanup": {
     "application_remediation": {
@@ -921,13 +909,7 @@
     "binding": "TABLE",
     "revision": "86dd1e4f1cf3cd7733e6d31f04f0cfb930f70d04"
    },
-   "restrictions": [
-    {
-     "enforced_by": "planner.offer_problem, family_inputs.build, campaign.scope_problems",
-     "id": "PROVIDER-OPT-IN",
-     "rule": "explicit --provider-opt-in <operator> per invocation"
-    }
-   ],
+   "restrictions": [],
    "runtime_image": "sha256:4653479884742a14619b94bae02a2e4e81723c537d2e16829288068463a00044",
    "safety": {
     "guard_pin_sha256": "4e42f9c691fbc1971974cdbb119fa421f5d849885156402256fe39d9a1a30d69",
@@ -997,8 +979,8 @@
    ],
    "provider_consent": {
     "actuators": [],
-    "required": false,
-    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+    "note": "the provider actuator is recorded in the plan (provider_opt_in) only; `odys run` is the request and no separate opt-in exists",
+    "required": false
    },
    "recovery_cleanup": {
     "application_remediation": {
@@ -1093,8 +1075,8 @@
    "kind": "compound",
    "provider_consent": {
     "actuators": [],
-    "required": false,
-    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+    "note": "the provider actuator is recorded in the plan (provider_opt_in) only; `odys run` is the request and no separate opt-in exists",
+    "required": false
    },
    "recovery_cleanup": {
     "application_remediation": {
@@ -1199,8 +1181,8 @@
     "actuators": [
      "F-KAFKA-CONSUMER-SLOWDOWN"
     ],
-    "required": true,
-    "rule": "explicit per-invocation --provider-opt-in <operator>; the catalog never supplies it"
+    "note": "the provider actuator is recorded in the plan (provider_opt_in) only; `odys run` is the request and no separate opt-in exists",
+    "required": false
    },
    "recovery_cleanup": {
     "application_remediation": {
@@ -1232,11 +1214,6 @@
      "id": "F01-OBSERVABILITY",
      "rule": "referenced, not duplicated: branch factory-f01-observability-rule",
      "status": "PENDING_MERGE"
-    },
-    {
-     "enforced_by": "planner.offer_problem, family_inputs.build, campaign.scope_problems",
-     "id": "PROVIDER-OPT-IN",
-     "rule": "explicit --provider-opt-in <operator> per invocation"
     }
    ],
    "runtime_image": "sha256:4653479884742a14619b94bae02a2e4e81723c537d2e16829288068463a00044",

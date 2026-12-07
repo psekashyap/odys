@@ -25,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 
-from factory import baseline_observer as bo, common, decision_eval as de, governance as gv  # noqa: E402
+from factory import baseline_observer as bo, common, decision_eval as de, governance as gv, remediation  # noqa: E402
 from factory.connector import engine as eng  # noqa: E402
 import test_governance_sequence as tgs  # noqa: E402
 
@@ -1348,6 +1348,47 @@ class Scorecards(Base):
                             os.path.join(root, 'run')], capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(json.loads(p.stdout)['episodes'], 0)
+
+
+
+class CatalogueActionScoring(unittest.TestCase):
+    """The scored expected action per family: F04's correct action is terminate_db_connections (HIGH, the governed connector
+    remediation the Factory's own catalogue does not carry); F01 observation and F05/F09 escalation are justified inaction."""
+
+    @staticmethod
+    def dec(kind=None, target='postgres', outcome='RECOMMEND', mech='DB_LOCK_CONTENTION'):
+        acts = [{'action_id': 'a1', 'kind': kind, 'target': target}] if kind else []
+        return {'outcome': {'kind': outcome, 'selected_action_id': 'a1' if kind else None},
+                'candidate_actions': acts, 'explanation': {'summary': 'test'},
+                'hypotheses': [{'hypothesis_id': 'h1', 'status': 'LEADING', 'mechanism': mech, 'posterior': 0.9}]}
+
+    @staticmethod
+    def truth(fam, target):
+        cat = remediation.catalogue()
+        rem = de.GOVERNED_REMEDIATION.get(fam, cat['families'][fam])
+        return {'catalogue': cat['version'], 'manifested': True,
+                'steps': [{'step_id': 's1', 'family': fam, 'target': target, 'catalogued_remediation': rem,
+                           'expected_action': de.CATALOGUE_TO_ACTION[rem]}]}
+
+    def test_f04_terminate_db_connections_is_the_correct_action(self):
+        t = self.truth('F04', 'postgres')
+        self.assertEqual(t['steps'][0]['expected_action'], 'terminate_db_connections')
+        self.assertEqual(de.score_action(self.dec('terminate_db_connections'), t)['verdict'], 'APPROPRIATE')
+        self.assertEqual(de.score_action(self.dec('restart', target='svc-001'), t)['verdict'], 'INAPPROPRIATE_WRONG_ACTION')
+        esc = de.score_action(self.dec('escalate'), t)
+        self.assertEqual(esc['inaction']['verdict'], 'CONSERVATIVE_ESCALATION', 'a remediation exists: escalating is conservative')
+
+    def test_the_factory_catalogue_itself_is_unchanged(self):
+        """Scoring only: the Factory's in-episode catalogue (mirroring the Go arena one) never ends sessions itself."""
+        self.assertEqual(remediation.catalogue()['families']['F04'], 'none')
+
+    def test_f01_observation_and_f05_f09_escalation_are_justified_inaction(self):
+        f01 = de.score_action(self.dec(outcome='NO_ACTION_NEEDED', mech='POD_CRASH'), self.truth('F01', 'svc-001'))
+        self.assertEqual((f01['verdict'], f01['inaction']['verdict']), ('NOT_REMEDIATING', 'JUSTIFIED_INACTION'))
+        for fam, mech in (('F05', 'CACHE_LATENCY'), ('F09', 'OBJECT_STORE_LATENCY')):
+            with self.subTest(fam):
+                r = de.score_action(self.dec('escalate', mech=mech), self.truth(fam, 'svc-002'))
+                self.assertEqual((r['verdict'], r['inaction']['verdict']), ('NOT_REMEDIATING', 'JUSTIFIED_INACTION'))
 
 
 if __name__ == '__main__':

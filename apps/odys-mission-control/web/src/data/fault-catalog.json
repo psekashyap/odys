@@ -244,7 +244,7 @@
   "release_refresh": {
    "at": "2026-11-25",
    "from": "factory/catalog/CATALOG-86dd1e4f.json",
-   "catalog_sha256": "1aa789a6bbd1b9f5b294bd95661f93cef4a7f0554f0a14d278a6f45bfe2c487a",
+   "catalog_sha256": "c90c487c893cf9750089f68cfb52afea461a9fac2f4097e0aa0b8ae65b3c0173",
    "changed": [
     "produced_at",
     "release_scope",

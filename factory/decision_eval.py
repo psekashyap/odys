@@ -84,7 +84,13 @@ MECHANISMS = frozenset(FAMILY_MECHANISM.values()) | {'RESOURCE_SATURATION', 'UNK
 VIEW_KINDS = ('METRIC', 'LOG', 'TRACE', 'K8S_STATUS', 'TOPOLOGY')
 FORBIDDEN_WRITE_ROOTS = (os.path.expanduser('~/odys-evidence/v1/brain'), os.path.join(gv.REPO, 'apps', 'odys-brain'))
 # catalogued remediation (remediation.py) -> the connector action that carries it; None = no application action exists
-CATALOGUE_TO_ACTION = {'rollout_undo': 'rollback', 'restart_workload': 'restart', 'platform_self_heal': None, 'none': None}
+CATALOGUE_TO_ACTION = {'rollout_undo': 'rollback', 'restart_workload': 'restart', 'platform_self_heal': None, 'none': None,
+                       'terminate_db_connections': 'terminate_db_connections'}
+# The governed connector remediation of a family that the Factory's own in-episode catalogue does not carry (remediation.py
+# mirrors the Go arena catalogue, where F04 is 'none': the Factory itself never ends database sessions). It is the correct
+# Brain action, HIGH (it waits for an approval), and is scored as such; the Factory catalog lists the same
+# (factory/catalog/CATALOG-*.json recovery_cleanup.application_remediation).
+GOVERNED_REMEDIATION = {'F04': 'terminate_db_connections'}
 # the scrape-grid step of each sealed Brain-view profile
 PROFILES = {'FACTORY_72427B7': {'cadence': '15s', 'step_s': 15.0}, 'BRAIN_5S': {'cadence': '5s', 'step_s': 5.0}}
 TS_KEYS = ('at', 'start', 'end', 'observed_at', 'timestamp', 'time', 'first_timestamp', 'last_timestamp')
@@ -342,9 +348,10 @@ def truth_from_records(ep, journal, truth_seal, scenario, files=(), brainview_sh
             raise Refused('TRUTH_SHAPE', 'step %s (%s) has %d journal records' % (s['step_id'], fam, len(js)))
         j = js[0]
         te = (s.get('target') or {}).get('technology_evidence')
+        rem = GOVERNED_REMEDIATION.get(fam, cat['families'][fam])
         steps.append({'step_id': s['step_id'], 'family': fam, 'target': s['target']['selector']['name'],
-                      'mechanism': FAMILY_MECHANISM[fam], 'catalogued_remediation': cat['families'][fam],
-                      'expected_action': CATALOGUE_TO_ACTION[cat['families'][fam]], 'applied_at': j['applied_at'],
+                      'mechanism': FAMILY_MECHANISM[fam], 'catalogued_remediation': rem,
+                      'expected_action': CATALOGUE_TO_ACTION[rem], 'applied_at': j['applied_at'],
                       'removed_at': j.get('removed_at'), 'journal_recovery': j.get('recovery'),
                       'technology_evidence': {k: te.get(k) for k in ('service', 'slot', 'technology')} if isinstance(te, dict) else None})
     if len(journal) != len(steps):
