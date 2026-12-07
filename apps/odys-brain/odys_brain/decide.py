@@ -600,6 +600,13 @@ def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, auth, res
     basis = explain.action_basis(grade, sel_act, ma)
     if basis is None:
         raise RuntimeError('internal error: SELECTED %s has no action basis' % sel_act['kind'])
+    mg = gates[0]
+    if mg['gate'] == 'MODEL_HEALTH' and mg['result'] == 'FAIL' and sel_act is not None and sel_act['kind'] != 'escalate' \
+            and basis.get('basis') == 'RULE_EVIDENCE':
+        # disagreement is advisory and stated, never silent: the gate's reason and one claim say the models disagreed
+        said = explain.model_disagreement(ma, svc)
+        gates[0] = dict(mg, reason='%s: %s' % (said, mg['reason']))
+        expl['claims'].append({'claim': said, 'evidence_ids': list(mg['evidence_ids'])[:6]})
     expl['bundle'] = explain.bundle(view, t, det['onset'], conf, ma, gates, risk,
                                     explain.top_signals(inv['why'].get(lid, []), ma),
                                     explain.expected_effect(sel_act, lead, addressed), basis)

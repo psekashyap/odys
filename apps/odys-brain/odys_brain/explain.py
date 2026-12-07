@@ -146,6 +146,15 @@ def fused_confidence(p, ma):
             'contributions': [dict(evidence, weight=1.0)] + [dict(r) for r in ma['rows']]}
 
 
+def model_disagreement(ma, service=None):
+    """The sentence that says the counted models disagreed with the rule evidence the action rests on (owner decision
+    2026-12-07: disagreement is advisory and visible, never silent), e.g. 'M1, M3, M4 scored svc-000 NOT_ANOMALOUS; acted
+    on rule evidence'."""
+    names = ', '.join(sorted(r['source'] for r, _, _ in ma['healthy'] if r.get('counted') and r['verdict'] == 'NOT_ANOMALOUS'))
+    return '%s scored %sNOT_ANOMALOUS; acted on rule evidence (the models are advisory: they never veto an action on rule ' \
+           'evidence)' % (names or 'the counted models', ('%s ' % service) if service else '')
+
+
 def model_gate(ma):
     result = {'CORROBORATES': 'PASS', 'CONTRADICTS': 'FAIL', 'ADVISORY': 'ADVISORY'}.get(ma['status'], 'NOT_APPLICABLE')
     ids = sorted({e for r, _, e in ma['healthy'] if e and r['counted']} or {e for _, _, e in ma['healthy'] if e})
