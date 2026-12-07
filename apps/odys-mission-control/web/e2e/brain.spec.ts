@@ -100,15 +100,17 @@ test.describe('Brain-safe service', () => {
   test('future capabilities are NOT_IMPLEMENTED and value-free panels show no values', async ({ page }) => {
     await openBrain(page, '?view=brain&t=300')
     const caps = page.locator('.cap-card')
-    // 2 Brain contracts without a producer; the other 8 are served by implemented ODYS panels and listed as such
-    await expect(caps).toHaveCount(2)
-    await expect(page.getByTestId('served-by-odys').locator('li')).toHaveCount(8)
+    // 1 Brain contract without a producer (incident clustering); the other 9 are served by implemented ODYS panels and
+    // listed as such (Human approvals by the live Pending approvals panel since 3a0080ba)
+    await expect(caps).toHaveCount(1)
+    await expect(page.getByTestId('served-by-odys').locator('li')).toHaveCount(9)
     for (const c of await caps.all()) await expect(c).toHaveAttribute('data-panel-state', 'NOT_IMPLEMENTED')
     // the generic decision card is retired: decisions are served by the ODYS Investigation panel and listed as such
     await expect(page.locator('[data-contract-ref="odys.decision.v1"]')).toHaveCount(0)
     await expect(page.getByTestId('served-by-odys')).toContainText('Candidate decisions')
-    await expect(page.locator('[data-contract-ref="odys.approval.v1"]')).toBeAttached()
-    // 2 capability cards plus the three ODYS record panels (decisions, replays, index), value-free
+    // approvals: served by the live Pending approvals panel, so listed with the served capabilities
+    await expect(page.getByTestId('served-by-odys').locator('[data-capability="approvals"]')).toBeAttached()
+    // 1 capability card plus the three ODYS record panels (decisions, replays, index), value-free
     // (UNAVAILABLE NOT_CONFIGURED) on a server started without an ODYS record source
     // plus the live observation panel (odys-live-v1), UNAVAILABLE NOT_CONFIGURED without --live-observations
     // and the governed live operations panel (odys.live-operation.v1), UNAVAILABLE NOT_CONFIGURED without --live-operations
@@ -116,7 +118,10 @@ test.describe('Brain-safe service', () => {
     await expect(page.getByTestId('odys-live-operations')).toHaveAttribute('data-panel-state', 'UNAVAILABLE')
     // and the Brain health panel (odys.self-telemetry.v1), UNAVAILABLE NOT_CONFIGURED without --self-telemetry
     await expect(page.getByTestId('brain-health')).toHaveAttribute('data-panel-state', 'UNAVAILABLE')
-    expect(await checkValueFreePanels(page)).toBe(8)
+    // and the pending approvals and live episode panels (3a0080ba), UNAVAILABLE without their sources: 9 in all
+    await expect(page.getByTestId('odys-approvals')).toHaveAttribute('data-panel-state', 'UNAVAILABLE')
+    await expect(page.getByTestId('odys-live-episode')).toHaveAttribute('data-panel-state', 'UNAVAILABLE')
+    expect(await checkValueFreePanels(page)).toBe(9)
     await page.keyboard.press('3')
     await expect(page.getByTestId('feature-quality')).toHaveAttribute('data-panel-state', 'SYNTHETIC')
     // AI Observability: the six model panels of ODYS self-telemetry (UNAVAILABLE NOT_CONFIGURED without --self-telemetry) plus its other value-free panels
