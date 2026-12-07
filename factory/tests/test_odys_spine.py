@@ -21,12 +21,15 @@ What these tests hold:
   - the store is created on first use (store.ensure).
 """
 import hashlib
+import importlib.util
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -889,6 +892,70 @@ class RemovedOptions(Tmp):
                         src = f.read()
                     for word in ('holds_lifted', 'rules import lift', 'lift.verify', 'held_lifts'):
                         self.assertNotIn(word, src, '%s in %s' % (word, n))
+
+
+class SessionMode(Tmp):
+    """INTERFACES §2: `odys up --mode auto|observe` issues the session in that mode (default auto); `odys run` follows the
+    session's mode, may lower it (--mode observe) and is refused (exit 2, naming the session) when it asks auto of an
+    observe session, also on --resume of an auto campaign."""
+
+    def setUp(self):
+        super().setUp()
+        spec = importlib.util.spec_from_file_location('odys_local_mode', ODYS_LOCAL)
+        self.ol = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.ol)
+        self.home = os.path.join(self.d, 'local')
+        os.makedirs(os.path.join(self.home, 'sessions'), mode=0o700)
+        self.calls = []
+        env = mock.patch.dict(os.environ, {'ODYS_LOCAL_HOME': self.home})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def session(self, mode):
+        le.issue_session(self.home, 'odys-local', dict(le.EXECUTION_LIMITS), time.time(), topology=le.TOPOLOGY_FACTORY,
+                         runtime_image_digest=DIGEST, mode=mode)
+
+    def main(self, *argv):
+        def execute(home, store, scenarios, name, **kw):
+            self.calls.append(kw)
+            return {'status': 'PLANNED'}
+
+        def up_clusters(base, n, **kw):
+            self.calls.append(kw)
+            return {'status': 'UP', 'clusters': []}
+        out = io.StringIO()
+        with mock.patch.object(le, 'execute', execute), mock.patch.object(le, 'up_clusters', up_clusters), \
+                mock.patch.object(le, 'load_campaign', lambda store, cid: {'mode': 'auto'}), mock.patch('sys.stdout', out):
+            rc = self.ol.main(list(argv) + ['--json'])
+        return rc, json.loads(out.getvalue())
+
+    def test_up_takes_the_mode(self):
+        self.assertEqual(self.main('up')[0], 0)
+        self.assertEqual(self.main('up', '--mode', 'observe')[0], 0)
+        self.assertEqual([c['mode'] for c in self.calls], ['auto', 'observe'])
+        self.assertEqual(self.main('up', '--mode', 'remediate')[0], 64)
+
+    def test_run_follows_an_observe_session_and_refuses_auto(self):
+        self.session('observe')
+        store = os.path.join(self.d, 'store')
+        self.assertEqual(self.main('run', 'F01', '--store', store)[0], 0)
+        self.assertEqual(self.main('run', 'F01', '--store', store, '--mode', 'observe')[0], 0)
+        self.assertEqual([c['mode'] for c in self.calls], ['observe', 'observe'])
+        rc, out = self.main('run', 'F01', '--store', store, '--mode', 'auto')
+        self.assertEqual(rc, 2)
+        self.assertIn('observe', out['reason'])
+        self.assertIn(os.path.join(self.home, 'sessions', 'SESSION-'), out['reason'], 'the reason names the session')
+        rc, out = self.main('run', '--resume', 'campaign-20270115T080005Z', '--store', store)
+        self.assertEqual(rc, 2, 'an auto campaign does not resume on an observe session')
+        self.assertEqual(len(self.calls), 2, 'nothing is launched when refused')
+
+    def test_run_on_an_auto_session_may_lower_it(self):
+        self.session('auto')
+        store = os.path.join(self.d, 'store')
+        for argv in ((), ('--mode', 'observe'), ('--mode', 'auto')):
+            self.assertEqual(self.main('run', 'F01', '--store', store, *argv)[0], 0)
+        self.assertEqual(self.main('run', '--resume', 'campaign-20270115T080005Z', '--store', store)[0], 0)
+        self.assertEqual([c['mode'] for c in self.calls], ['auto', 'observe', 'auto', 'auto'])
 
 
 class NoCampaignRunner(Tmp):

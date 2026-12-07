@@ -432,7 +432,7 @@ class LocalEnv(LocalBase):
         self.assertEqual(c['kubeconfig'], os.path.join(self.home, 'kubeconfig'), 'kind writes the local kubeconfig, never ~/.kube/config')
         self.assertEqual({ch['id']: ch['status'] for ch in out['verify']['checks']},
                          {'cluster_state': 'PASS', 'nodes': 'PASS', 'resource_caps': 'PASS', 'pod_cap': 'PASS', 'observability': 'PASS', 'ledger_chain': 'PASS'})
-        self.assertEqual((out['mode'], out['automatic_remediation']), ('OBSERVE', False))
+        self.assertEqual((out['mode'], out['automatic_remediation']), ('auto', True))
         for call in self.host.calls:
             if call[0] == 'kubectl' and call[1:3] != ['config', 'view']:
                 self.assertIn(call[1:3] if call[1] == '--context' else call[3:5],
@@ -1531,9 +1531,76 @@ class LocalEnv(LocalBase):
         rec = common.read_json(out['session']['path'])
         self.assertEqual(os.stat(out['session']['path']).st_mode & 0o777, 0o444)
         self.assertEqual(le.session_problems(rec, 'odys-local', NOW + 1), [])
-        for change in ({'automatic_remediation': True}, {'mode': 'AUTO_RECOVER'}, {'expires_at': '2099-01-01T00:00:00Z'}):
+        for change in ({'automatic_remediation': False}, {'mode': 'observe'}, {'mode': 'AUTO_RECOVER'}, {'expires_at': '2099-01-01T00:00:00Z'}):
             self.assertTrue(le.session_problems(dict(rec, **change), 'odys-local', NOW + 1), change)
         self.assertTrue(le.session_problems(rec, 'odys-local-x', NOW + 1), 'a session is for one cluster')
+
+    # ------------------------------------------------------------------------------------------- the session mode (INTERFACES §2)
+    def test_the_session_mode_is_auto_by_default_and_says_so(self):
+        rec = le.new_session('odys-local', dict(le.DEFAULT_LIMITS), NOW)
+        self.assertEqual((rec['mode'], rec['automatic_remediation']), ('auto', True))
+        self.assertNotIn('application remediation', rec['not_valid_for'])
+        self.assertEqual(le.session_problems(rec, 'odys-local', NOW + 1), [])
+        self.assertEqual(le.session_mode(rec), 'auto')
+
+    def test_an_observe_session_keeps_automatic_remediation_off(self):
+        rec = le.new_session('odys-local', dict(le.DEFAULT_LIMITS), NOW, mode='observe')
+        self.assertEqual((rec['mode'], rec['automatic_remediation']), ('observe', False))
+        self.assertIn('application remediation', rec['not_valid_for'])
+        self.assertEqual(le.session_problems(rec, 'odys-local', NOW + 1), [])
+        self.assertEqual(le.session_mode(rec), 'observe')
+        with self.assertRaises(le.LocalRefused) as cm:
+            le.new_session('odys-local', dict(le.DEFAULT_LIMITS), NOW, mode='AUTO_RECOVER')
+        self.assertEqual(cm.exception.code, 64)
+
+    def test_an_old_record_reads_as_observe(self):
+        """Records issued before the mode existed carry mode OBSERVE (or none) with automatic remediation off: still valid
+        sessions, read as observe."""
+        rec = le.new_session('odys-local', dict(le.DEFAULT_LIMITS), NOW, mode='observe')
+        old = {k: v for k, v in rec.items() if k != 'content_sha256'}
+        old.update(mode='OBSERVE', automatic_remediation=False,
+                   not_valid_for=['a Factory lab', 'an external cluster', 'a production cluster', 'QUALIFY', 'application remediation'])
+        old = common.stamp(old)
+        self.assertEqual(le.session_problems(old, 'odys-local', NOW + 1), [])
+        self.assertEqual(le.session_mode(old), 'observe')
+        none = common.stamp({k: v for k, v in old.items() if k not in ('content_sha256', 'mode')})
+        self.assertEqual(le.session_problems(none, 'odys-local', NOW + 1), [])
+        self.assertEqual(le.session_mode(none), 'observe')
+
+    def test_a_mode_that_contradicts_automatic_remediation_is_not_valid(self):
+        rec = le.new_session('odys-local', dict(le.DEFAULT_LIMITS), NOW)
+        base = {k: v for k, v in rec.items() if k != 'content_sha256'}
+        for mode, auto in (('auto', False), ('observe', True), ('OBSERVE', True), ('AUTO_RECOVER', True), ('AUTO_RECOVER', False),
+                           (None, True), ('auto', None), ('auto', 'true')):
+            bad = common.stamp(dict(base, mode=mode, automatic_remediation=auto))
+            self.assertTrue(le.session_problems(bad, 'odys-local', NOW + 1), (mode, auto))
+
+    def test_up_issues_the_session_in_the_mode_asked_and_a_new_one_when_it_changes(self):
+        first = self.up()
+        self.assertEqual((first['mode'], first['automatic_remediation']), ('auto', True))
+        same = self.up(now=NOW + 60)
+        self.assertFalse(same['session']['issued_now'])
+        obs = self.up(now=NOW + 120, mode='observe')
+        self.assertTrue(obs['session']['issued_now'], 'another mode is another session')
+        self.assertEqual((obs['mode'], obs['automatic_remediation']), ('observe', False))
+        self.assertEqual(common.read_json(obs['session']['path'])['mode'], 'observe')
+        self.assertEqual(len([c for c in self.host.changes() if c[:3] == ['kind', 'create', 'cluster']]), 1, 'the cluster is kept')
+        self.assertEqual(le.status(self.home, sh=self.host, now=NOW + 130, which=all_tools)['mode'], 'observe')
+
+    def test_run_mode_follows_the_session_and_may_only_lower_it(self):
+        self.up(mode='observe')
+        slot = [{'home': self.home, 'name': 'odys-local'}]
+        self.assertEqual(le.session_run_mode(slot, None), ('observe', ''), 'no --mode: the session mode')
+        self.assertEqual(le.session_run_mode(slot, 'observe'), ('observe', ''))
+        mode, why = le.session_run_mode(slot, 'auto')
+        self.assertIsNone(mode)
+        self.assertIn('observe', why)
+        self.assertIn(os.path.join(self.home, 'sessions'), why, 'the reason names the session')
+        self.up(now=NOW + 60, mode='auto')
+        self.assertEqual(le.session_run_mode(slot, None), ('auto', ''))
+        self.assertEqual(le.session_run_mode(slot, 'observe'), ('observe', ''), 'lowering is allowed')
+        self.assertEqual(le.session_run_mode([{'home': os.path.join(self.d, 'none'), 'name': 'odys-local'}], None), ('auto', ''),
+                         'no session: nothing to follow (the run refuses it on its own)')
 
     def test_the_session_is_not_an_approval(self):
         """The session record says what it is: an invocation of `odys up`, not a person's approval; the Factory admits an

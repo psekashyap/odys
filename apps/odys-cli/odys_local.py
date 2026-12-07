@@ -1,7 +1,7 @@
 """odys up / run / stop / down: the ODYS-owned kind clusters and the scenarios run on them (stdlib).
 
     odys up [--clusters N] [--cpus N] [--memory-gib N] [--max-pods N] [--min-free-disk-gib N] [--ttl-hours N]
-            [--no-observability] [--no-preload] [--json]
+            [--no-observability] [--no-preload] [--mode auto|observe] [--json]
     odys run <SCENARIO>|--all [--profile small-sparse|medium|large-sparse|large-dense] [--mode auto|observe]
             [--approve-high auto] [--plan] [--cluster I | --clusters N] [--post-seal-root DIR] [--kubectl PATH]
             [--modcache DIR] [--json]
@@ -23,8 +23,10 @@ its own Prometheus port, 19092 + i. It never reads or changes ~/.kube/config and
 cluster I (default 0), or spread over the first N clusters (--clusters N: one episode per cluster at a time, each with its
 own writer lock, store and Prometheus port). The Factory plans the world for --profile (default small-sparse) from the
 discovered cluster capacity, admits it, runs it under the guard and verifies its cleanup. F06 and IC-1 first get their
-bad-deploy image built, loaded and verified. --mode (default auto: governance allows LOW actions and makes HIGH actions
-wait for an approval; observe decides and records only) reaches the remediation side as $ODYS_REMEDIATION_MODE. `run`
+bad-deploy image built, loaded and verified. --mode (auto: governance allows LOW actions and makes HIGH actions wait for
+an approval; observe decides and records only) reaches the remediation side as $ODYS_REMEDIATION_MODE. The session's mode
+(`odys up --mode auto|observe`, default auto) is the ceiling: without --mode the run takes it, --mode observe lowers it,
+--mode auto on an observe session is refused (exit 2), also for a resumed auto campaign. `run`
 governs decisions after the seal, so it executes no action. --approve-high auto, off by
 default, is the only way HIGH actions are auto-approved: it is recorded in the campaign record and handed on by argument
 (no policy field or environment variable turns it on). --plan stops each scenario at its verified plan (--plan-only is the
@@ -86,6 +88,7 @@ def parser():
     u.add_argument('--ttl-hours', type=int, default=local_env.SESSION_TTL_H)
     u.add_argument('--no-observability', action='store_true')
     u.add_argument('--no-preload', action='store_true')
+    u.add_argument('--mode', choices=local_env.REMEDIATION_MODES, default=local_env.REMEDIATION_MODE_AUTO)
     r = sub.add_parser('run', allow_abbrev=False)
     r.add_argument('scenario', nargs='?')
     r.add_argument('--all', action='store_true')
@@ -298,7 +301,7 @@ def main(argv=None):
             limits = dict(local_env.EXECUTION_LIMITS, **{k: v for k, v in limits.items() if v is not None})
             log = (lambda m: None) if a.json else (lambda m: print(m, file=sys.stderr))
             out = local_env.up_clusters(base, a.clusters, limits=limits, ttl_h=a.ttl_hours, observability=not a.no_observability,
-                                        preload=not a.no_preload, log=log)
+                                        preload=not a.no_preload, log=log, mode=a.mode)
             code = local_env.EXIT_OK if out['status'] == 'UP' else local_env.EXIT_REFUSED
         elif a.cmd == 'scenarios':
             out, code = {'scenarios': local_env.scenario_ids(), 'profiles': sorted(planner.RUN_PROFILES)}, local_env.EXIT_OK
@@ -342,9 +345,20 @@ def main(argv=None):
             else:
                 slots = _slots(base, a.cluster or 0)
             sl = slots[0]
+            # the session's mode is the ceiling (INTERFACES §2): no --mode follows it, observe lowers it, auto on an observe
+            # session is refused; a resumed campaign keeps its own mode, under the same rule
+            asked = a.mode
+            if a.resume:
+                try:
+                    asked = local_env.load_campaign(os.path.abspath(a.store), a.resume).get('mode')
+                except (local_env.LocalRefused, OSError, ValueError, AttributeError):
+                    asked = None             # execute refuses an unreadable campaign on its own
+            mode, why = local_env.session_run_mode(slots, asked)
+            if why:
+                return refuse(why, local_env.EXIT_REFUSED)
             out = local_env.execute(sl['home'], a.store, None if a.resume else local_env.scenario_ids() if a.all else [a.scenario],
                                     sl['name'], plan_only=a.plan, profile=a.profile or (None if a.resume else planner.DEFAULT_RUN_PROFILE),
-                                    mode=a.mode or local_env.REMEDIATION_MODE_AUTO, approve_high=a.approve_high,
+                                    mode=mode, approve_high=a.approve_high,
                                     prom_port=sl['prom_port'], tools=tools, clusters=slots if len(slots) > 1 else None,
                                     resume=a.resume, post_seal_root=a.post_seal_root)
             code = EXECUTE_EXIT.get(out['status'], 3)
