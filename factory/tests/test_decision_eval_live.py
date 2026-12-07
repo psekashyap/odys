@@ -280,6 +280,27 @@ class LiveEvaluation(LiveLoop):
         self.assertEqual(ev['decisions'][0]['verdicts'], 2)                  # refused for its approval, then allowed
         self.assertEqual(ev['counts']['approvals'], {'APPROVED': 1})
 
+    def test_a_pending_decision_re_governed_and_executed_is_listed_twice_and_executed_once(self):
+        out = self.decide(*tg.live_pair(kind='rollback'), approve='APPROVED')
+        h = out['verdict']['decision_hash']
+
+        def regoverned(r):                  # the loop's entries: PENDING_APPROVAL, then the re-governed ALLOWED, executed
+            r['decisions'].insert(0, dict(r['decisions'][0], verdict='PENDING_APPROVAL', executed=False))
+            r['decisions'][1]['re_governed'] = True
+        self.loop_record(approvals=[{'decision_hash': h, 'answer': 'APPROVED'}], edit=regoverned)
+        self.evaluate()
+        ev = self.live_eval()
+        self.assertEqual(ev['problems'], [])
+        self.assertEqual(len(ev['executions']), 1)
+        self.assertEqual([(d['record_verdict'], d['executed']) for d in ev['decisions']],
+                         [('PENDING_APPROVAL', True), ('ALLOWED', True)])
+
+    def test_an_executed_decision_the_record_never_lists_as_executed_is_named(self):
+        self.decide(*tg.live_pair())
+        self.loop_record(edit=lambda r: r['decisions'][0].update(executed=False))
+        self.evaluate()
+        self.assertTrue(any('was not executed; the ledger says otherwise' in p for p in self.live_eval()['problems']))
+
     def test_a_high_action_denied_is_never_executed(self):
         out = self.decide(*tg.live_pair(kind='rollback'), approve='DENIED')
         self.assertFalse(out['connector'] and out['connector'].get('executed'))

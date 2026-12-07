@@ -639,9 +639,12 @@ def evaluate_live(work, intake, decs, truth=None, view=None, truth_access=None, 
                             % e['decision_id'])
         elif any(v.get('decision_sha256') != e['decision_sha256'] for v in vs):
             problems.append('a governance verdict of live decision %s binds another decision' % e['decision_id'])
-        if bool(e.get('executed')) != row['executed']:
+        # a pending decision the loop re-governed is listed once per governance (PENDING_APPROVAL, then re_governed
+        # ALLOWED and executed): the record says it was executed when any of its entries does
+        rec_executed = any(x.get('executed') for x in rec['decisions'] if x.get('decision_id') == e['decision_id'])
+        if rec_executed != row['executed']:
             problems.append('the live record says live decision %s was %sexecuted; the ledger says otherwise'
-                            % (e['decision_id'], '' if e.get('executed') else 'not '))
+                            % (e['decision_id'], '' if rec_executed else 'not '))
         if isinstance(d, dict):
             try:
                 cut = de._ts(d.get('data_cutoff') or d.get('decided_at'))
