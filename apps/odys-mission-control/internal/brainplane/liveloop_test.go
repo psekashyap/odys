@@ -307,6 +307,22 @@ func TestARecordBelongsToItsEpisodeDirectory(t *testing.T) {
 	}
 }
 
+// Records of an ended loop that no producer log binds are never served, and the episode says so; while the loop
+// runs, a record directory written before its log line is not a refusal.
+func TestRecordsWithoutTheirLogAreNotServed(t *testing.T) {
+	root := copyTree(t, filepath.Join(loopFixture, "live"))
+	for _, ep := range []string{loopEnded, loopRunning} {
+		if err := os.Remove(filepath.Join(root, ep, "LIVE-OBSERVER.jsonl")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := liveNow(t, openLoop(t, root))
+	if len(s.Observations) != 0 || len(s.Refusals) != 1 || s.Refusals[0].Code != "RECORDS_WITHOUT_PRODUCER_LOG" ||
+		s.Refusals[0].Episode != loopEnded || s.Refusals[0].Seq != 0 {
+		t.Fatalf("%+v", s)
+	}
+}
+
 // While the episode runs the records are re-read (at most once per interval, with the same verification): a new
 // record, a new episode and a live root created after the server started all appear; a log line still being written
 // (no newline yet) is not a refusal.

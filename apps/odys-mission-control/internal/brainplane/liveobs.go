@@ -379,6 +379,12 @@ func (l *LiveObservations) episode(src liveSource, single bool, set *LiveSet, ca
 		}
 		set.Refusals = append(set.Refusals, r)
 	}
+	if ep.Loop != "NO_LOOP_RECORD_YET" && hasRecordDirs(src.dir) {
+		if _, err := os.Lstat(filepath.Join(src.dir, liveObserverLog)); errors.Is(err, os.ErrNotExist) {
+			// the loop ended and nothing binds its records: never served, and said so (seq 0: the episode as a whole)
+			refuse(0, "RECORDS_WITHOUT_PRODUCER_LOG")
+		}
+	}
 	for i, raw := range lines {
 		n := i + 1
 		var line struct {
@@ -417,6 +423,23 @@ func (l *LiveObservations) episode(src liveSource, single bool, set *LiveSet, ca
 	}
 
 	return ep, nil
+}
+
+var liveRecordDir = regexp.MustCompile(`^[0-9]{4}$`)
+
+// hasRecordDirs reports whether an episode directory holds an NNNN record directory.
+func hasRecordDirs(dir string) bool {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range ents {
+		if e.IsDir() && liveRecordDir.MatchString(e.Name()) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func claimsExecution(g json.RawMessage) bool {
