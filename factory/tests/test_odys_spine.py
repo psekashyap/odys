@@ -95,6 +95,24 @@ class BuildManifest(Tmp):
         rec = bm.build(os.path.join(self.d, 'build'), gomod=gomod, run=run, log=lambda m: None, **kw)
         return rec, calls
 
+    def test_a_clean_git_worktree_is_built_from_a_clone_with_a_real_git_directory(self):
+        """Go stamps vcs.revision/vcs.modified only when .git is a directory; a clean worktree (.git a file) is built from
+        a temporary shared clone of its HEAD, a modified one in place (its executables then say so)."""
+        wt = os.path.join(self.d, 'wt')
+        os.makedirs(os.path.join(wt, 'arena'))
+        with open(os.path.join(wt, '.git'), 'w') as f:
+            f.write('gitdir: /elsewhere\n')
+        run, calls = fake_go()
+        where, tmp = bm.vcs_build_root(wt, {'revision': 'c' * 40, 'modified': False}, run, log=lambda m: None)
+        self.assertTrue(tmp and where == os.path.join(tmp, 'src', 'arena'))
+        self.assertEqual([c[0][:3] for c in calls], [['git', 'clone', '-q'], ['git', '-C', os.path.join(tmp, 'src')]])
+        self.assertIn('c' * 40, calls[1][0])
+        shutil.rmtree(tmp)
+        self.assertEqual(bm.vcs_build_root(wt, {'revision': 'c' * 40, 'modified': True}, run), (os.path.join(wt, 'arena'), None))
+        os.unlink(os.path.join(wt, '.git'))
+        os.makedirs(os.path.join(wt, '.git'))
+        self.assertEqual(bm.vcs_build_root(wt, {'revision': 'c' * 40, 'modified': False}, run), (os.path.join(wt, 'arena'), None))
+
     def test_setup_builds_every_executable_of_this_checkout_and_writes_a_stamped_manifest(self):
         rec, calls = self.build()
         p = bm.paths(os.path.join(self.d, 'build'))

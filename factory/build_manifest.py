@@ -18,8 +18,10 @@ import json
 import os
 import re
 import stat
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 if __package__ in (None, ''):
@@ -205,6 +207,28 @@ def source_identity(repo=REPO, run=_run):
     return {'revision': rev, 'modified': rc != 0 or bool(st.strip())}
 
 
+def vcs_build_root(repo, src, run=_run, log=print):
+    """(directory to build the arena executables in, temporary directory to remove or None). Go stamps vcs.revision and
+    vcs.modified into an executable only when the module sits in a checkout whose .git is a DIRECTORY; in a git worktree
+    (.git is a file) it stamps nothing, and preflight's docker_image_provenance then refuses every episode ('the executable
+    build identity is modified or unavailable'). So a clean worktree is built from a temporary `git clone --shared` of its
+    recorded HEAD (the same committed bytes, a real .git directory, removed after the build). A modified checkout is built
+    in place: its executables say what they are and preflight refuses them, as it should."""
+    arena = os.path.join(repo, 'arena')
+    if os.path.isdir(os.path.join(repo, '.git')) or src['modified']:
+        return arena, None
+    tmp = tempfile.mkdtemp(prefix='odys-build-src-')
+    clone = os.path.join(tmp, 'src')
+    for argv in (['git', 'clone', '-q', '--shared', '--no-checkout', repo, clone],
+                 ['git', '-C', clone, 'checkout', '-q', '--detach', src['revision']]):
+        rc, out, err = run(argv, timeout=600)
+        if rc != 0:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise BuildRefused('%s failed: %s' % (' '.join(argv[:3]), (err or out).strip()[-300:]))
+    log('building from a clean clone of %s (a git worktree: Go stamps no VCS identity there)' % src['revision'][:12])
+    return os.path.join(clone, 'arena'), tmp
+
+
 def build(build_home=None, gomod=None, repo=REPO, run=_run, image=True, image_build=None, log=print):
     """Build every executable of EXECUTABLES (CGO_ENABLED=0 -trimpath, offline with the module cache `gomod`) into
     <home>/bin, optionally the runtime image (lab_env.image_build), and write <home>/BUILD-MANIFEST.json. Returns it."""
@@ -226,16 +250,21 @@ def build(build_home=None, gomod=None, repo=REPO, run=_run, image=True, image_bu
         raise BuildRefused('go env failed: %s' % err.strip()[:300])
     go_version, goos, goarch = gov.split()
     bins = {}
-    for name in EXECUTABLES:
-        out = os.path.join(p['bin'], name)
-        log('building %s' % name)
-        rc, so, se = run(['go', 'build', '-trimpath', '-o', out, './cmd/' + name], cwd=arena, env=env)
-        if rc != 0:
-            raise BuildRefused('go build ./cmd/%s failed: %s' % (name, (se or so).strip()[-600:]))
-        b = regular(out)
-        if b is None:
-            raise BuildRefused('go build wrote no regular file %s' % out)
-        bins[name] = {'sha256': sha_bytes(b), 'size': len(b)}
+    where, tmp = vcs_build_root(repo, src, run, log)
+    try:
+        for name in EXECUTABLES:
+            out = os.path.join(p['bin'], name)
+            log('building %s' % name)
+            rc, so, se = run(['go', 'build', '-trimpath', '-o', out, './cmd/' + name], cwd=where, env=env)
+            if rc != 0:
+                raise BuildRefused('go build ./cmd/%s failed: %s' % (name, (se or so).strip()[-600:]))
+            b = regular(out)
+            if b is None:
+                raise BuildRefused('go build wrote no regular file %s' % out)
+            bins[name] = {'sha256': sha_bytes(b), 'size': len(b)}
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
     img = None
     if image:
         from . import lab_env
