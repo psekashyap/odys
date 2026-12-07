@@ -190,6 +190,12 @@ class LoopE2E(unittest.TestCase):
                     incs.add(b['incident_id'])
                     self.assertEqual(b['sealed']['sha256'], common.sha256_file(os.path.join(self.out, ep, b['sealed']['file'])))
         self.assertEqual(incs, {s['incident_id']})
+        # decision_sha256 is the sealed decision's content seal: the digest its governance verdict binds and the post-seal
+        # live intake verifies (decision_eval_executed.register_live); the file digest is OBSERVATION.json's sealed.sha256
+        for x in s['decisions']:
+            d = common.read_json(os.path.join(self.out, ep, '%04d' % x['seq'], 'brain', 'decision.json'))
+            self.assertEqual(x['decision_sha256'], d['seal']['content_sha256'])
+            self.assertEqual(x['decision_sha256'], gv.oc.content_sha256(d))
         hashes = {x['decision_hash'] for x in s['decisions'] if x['decision_hash']}
         self.assertLessEqual(len(hashes), 1, 'one action identity per incident: one decision hash across views')
 

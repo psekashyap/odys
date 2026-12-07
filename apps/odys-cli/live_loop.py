@@ -280,8 +280,11 @@ class Loop:
         pa = self.pol.action(doc, act['kind']) if doc and act else None
         return pa['tier'] if pa else None
 
-    def entry(self, seq, dec, dsha, view_sha, verdict, tier, executed, h, again):
-        e = {'seq': seq, 'decision_id': dec.get('decision_id'), 'decision_sha256': dsha, 'decision_hash': h,
+    def entry(self, seq, dec, view_sha, verdict, tier, executed, h, again):
+        # decision_sha256: the sealed decision's content seal, the digest its governance verdict binds (the file's own
+        # digest is OBSERVATION.json's brain.sealed.sha256)
+        e = {'seq': seq, 'decision_id': dec.get('decision_id'), 'decision_sha256': (dec.get('seal') or {}).get('content_sha256'),
+             'decision_hash': h,
              'view_sha256': view_sha, 'verdict': verdict, 'tier': tier, 'executed': executed}
         if again:
             e['re_governed'] = True
@@ -297,14 +300,14 @@ class Loop:
             why = ('ONE_ACTION_PER_EPISODE: decision %s of this episode was executed; nothing more is governed' % self.executed
                    if self.executed is not None else 'APPROVAL_%s: the approval of decision hash %s was answered %s; the '
                    'action is no longer pursued in this episode' % (self.closed[h], h, self.closed[h]))
-            self.entry(seq, dec, dsha, view_sha, 'NOT_GOVERNED', tier, False, h, again)
+            self.entry(seq, dec, view_sha, 'NOT_GOVERNED', tier, False, h, again)
             return {'result': 'NOT_GOVERNED', 'reason': why, 'executed': False, 'decision_hash': h}
         if h:
             self.latest_for[h] = (seq, dec, tr, dsha, view_sha)
         try:
             g = self.gov.govern(dec, tr, live_dir=self.live)
         except Exception as e:  # noqa: BLE001 - recorded, never raised past the episode
-            self.entry(seq, dec, dsha, view_sha, 'REFUSED_UNGOVERNABLE', tier, False, h, again)
+            self.entry(seq, dec, view_sha, 'REFUSED_UNGOVERNABLE', tier, False, h, again)
             return {'result': 'REFUSED_UNGOVERNABLE', 'error': type(e).__name__, 'detail': str(e)[:300], 'executed': False,
                     'decision_hash': h}
         v, c = g['verdict'], g.get('connector') if isinstance(g.get('connector'), dict) else None
@@ -314,7 +317,7 @@ class Loop:
         label = v['result']
         if label == 'REFUSED' and failed == ['APPROVAL_REQUIRED'] and ar.get('status') == 'PENDING_APPROVAL':
             label = 'PENDING_APPROVAL'
-        self.entry(seq, dec, dsha, view_sha, label, tier, executed, v.get('decision_hash') or h, again)
+        self.entry(seq, dec, view_sha, label, tier, executed, v.get('decision_hash') or h, again)
         rec = self.lo.governance_record(g, executed=executed)
         rec.update(decision_hash=v.get('decision_hash'), tier=tier, ledger_seq=(v.get('ledger') or {}).get('seq'),
                    verdict_sha256=v.get('content_sha256'), approval_request=ar or None, re_governed=again,
