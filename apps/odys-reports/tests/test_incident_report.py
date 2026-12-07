@@ -82,6 +82,18 @@ class Reports(unittest.TestCase):
     def gen(self, env=None, transport=None, **kw):
         return ir.generate(self.out, fixture.EP, env=self.env() if env is None else env, home=self.home, transport=transport or Fake(fixture.grounded), **kw)
 
+    def test_the_live_loop_s_executions_and_approvals_appear_in_every_report(self):
+        fixture.live(self.out)
+        self.gen(template_only=True)
+        for i in range(3):
+            rec = self.record(i)
+            self.assertIn('live/%s/LIVE-LOOP.json' % fixture.EP, [x['file'] for x in rec['inputs']])
+            self.assertIn('Live action executed: restart on deployment/checkout, outcome SUCCEEDED', rec['markdown'])
+            self.assertIn('DENIED', rec['markdown'])
+            self.assertIn('live:loop', [c['id'] for c in rec['citations']])
+        for path, text in self.written():
+            self.assertNotIn(fixture.LIVE_PATHS, text, path)
+
     def record(self, i):
         with open(os.path.join(self.out, 'reports', fixture.EP, 'd%03d' % i, 'INCIDENT-REPORT.json')) as f:
             return json.load(f)

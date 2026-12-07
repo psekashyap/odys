@@ -164,7 +164,28 @@ def _actions(b):
             lines.append('- Execution: %s%s.' % (text(g['execution'], True), cite([ri.GOVERNANCE_ID])))
     else:
         lines.append('- No governance verdict was recorded for this decision.')
+    lines += _live_actions(b)
     return '\n'.join(lines)
+
+
+def _live_actions(b):
+    """What the live loop did during the episode (the live record), from ODYS's own record: its executions and approvals."""
+    live = b.get('live')
+    if not live:
+        return []
+    c = cite([ri.LIVE_ID])
+    out = ['- During the episode the live loop (mode %s) governed %s decisions%s.' % (text(live.get('mode')), num(live.get('decisions')), c)]
+    for x in live.get('executions') or []:
+        out.append('- Live action executed: %s on %s, outcome %s, from %s to %s%s.' % (
+            text(x.get('action')), text(x.get('target')), text(x.get('outcome')), text(x.get('started_at')),
+            text(x.get('finished_at')), c))
+    if not live.get('executions'):
+        out.append('- The live loop executed no action%s.' % c)
+    for a in live.get('approvals') or []:
+        out.append('- Live approval request opened at %s: %s%s%s.' % (
+            text(a.get('requested_at')), text(a.get('answer')),
+            (' at %s' % text(a.get('answered_at'))) if a.get('answered_at') else '', c))
+    return out
 
 
 def _recovery(b):
@@ -189,7 +210,16 @@ def _recovery(b):
         lines.append('- The Brain reassessed at later cutoffs: %s%s.' % (
             '; '.join('decision %s %s' % (num(x.get('index')), text(x.get('outcome'))) for x in later), cite([ri.RECOVERY_ID])))
     lines.append('- The sequence ended with %s%s.' % (text(s.get('final_reason')), cite([ri.RECOVERY_ID])))
-    lines.append('- A measured recovery is not proof that an action caused it; ODYS credits no action with it.')
+    live = b.get('live')
+    if live:
+        done = [x for x in live.get('executions') or [] if x.get('finished_at')]
+        if done:
+            lines.append('- The live action %s finished at %s; its recovery is measured over the 180 s after it%s.' % (
+                text(done[-1].get('action')), text(done[-1].get('finished_at')), cite([ri.LIVE_ID])))
+        lines.append('- The live loop ended with %s at %s%s.' % (text(live.get('ended_reason')), text(live.get('ended_at')),
+                                                                 cite([ri.LIVE_ID])))
+    lines.append('- A measured recovery is not proof that an action caused it; this report credits no action with it (the '
+                 'evaluator alone decides that, under its credit rule).')
     return '\n'.join(lines)
 
 
