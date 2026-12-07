@@ -235,12 +235,99 @@ class ExecutedRecovery(tg.LiveBase):
         self.assertEqual((r['status'], r['outcome']), ('MEASURED', 'INCONCLUSIVE'), r['reasons'])
         self.assertIn('stale', r['reasons'][-1])
 
+    def test_a_persistent_ledger_is_verified_read_only_as_the_governor_does(self):
+        g, d, v, c = self.executed()
+        entries = gv.verified_ledger(g.state_dir)
+        cstate = g.connector.state_dir
+        idn = er.ledger_receipt(entries, cstate, v, c, decision=d)
+        self.assertEqual({k: x for k, x in idn.items() if k != 'journal'}, er.receipt(g, d, v, c))
+        self.assertEqual((idn['journal']['episode'], idn['journal']['intervention_audit']['pre_intervention_sha256'] is not None),
+                         ('shop', True))
+        self.assertEqual(er.ledger_receipt(entries, cstate, v, c)['decision_id'], d['decision_id'])   # without the decision
+        restamped = common.stamp(dict({k: x for k, x in v.items() if k not in ('ledger', 'content_sha256')}, approval_sha256='0' * 64))
+        d2, _ = tg.live_pair(did='dec-live-other', incident='inc-other')
+        for name, args in (('an edited verdict', (dict(v, effective_mode='SHADOW'), c)),
+                           ('a re-stamped verdict', (dict(restamped, ledger=v['ledger']), c)),
+                           ('another connector record', (v, dict(c, executed=False)))):
+            with self.subTest(name):
+                with self.assertRaises(er.MeasurementRefused):
+                    er.ledger_receipt(entries, cstate, *args)
+        with self.assertRaises(er.MeasurementRefused):
+            er.ledger_receipt(entries, cstate, v, c, decision=d2)
+
     def test_a_target_without_a_workload_service_is_inconclusive(self):
         g, d, v, c = self.executed()
         idn = dict(er.receipt(g, d, v, c), target={'namespace': 'arena-shop', 'dependency': 'redis'})
         r = er.evaluate(idn, stage(self.d, incident_until(O + 105)), O + 700)
         self.assertEqual((r['status'], r['outcome']), ('MEASURED', 'INCONCLUSIVE'))
         self.assertIn('workload', r['reasons'][-1])
+
+
+def plane_view(errors_until, start=O - 600, end=O + 900, service='checkout', every=5):
+    """A sealed Brain-view metric plane (test fixture, arena.brainview.v1 shape as far as the plane reader reads it): the
+    `service` http_requests_total counters at `every` s, 2 ok per step, 1 error per step from O until errors_until."""
+    ok, bad, oks, bads = 0, 0, [], []
+    t = start
+    while t <= end:
+        ok += 2
+        if O < t <= errors_until:
+            bad += 1
+        oks.append({'at': schemas.iso(int(t)), 'value': ok})
+        bads.append({'at': schemas.iso(int(t)), 'value': bad})
+        t += every
+    return {'schema_version': 'arena.brainview.v1', 'window': {'start': schemas.iso(int(start)), 'end': schemas.iso(int(end))},
+            'metrics': [{'name': 'http_requests_total', 'service': service, 'status': '200', 'samples': oks},
+                        {'name': 'http_requests_total', 'service': service, 'status': '500', 'samples': bads}]}
+
+
+STEP_F03 = {'step_id': 'a', 'family': 'F03', 'target': 'checkout', 'mechanism': 'ERROR_RATE'}
+
+
+class SealedPlaneRecovery(unittest.TestCase):
+    """Recovery of an executed live action measured from the episode's own sealed metric plane over [action end, + 180 s]
+    (INTERFACES §6), never from a Prometheus export."""
+
+    def m(self, view, start=O + 300, end=O + 305, step=STEP_F03):
+        return er.measure_sealed_plane(view, step, start, end, O)
+
+    def test_the_timing_constants_are_the_contract(self):
+        self.assertEqual((er.EVALUATION_WINDOW_S, er.FAULT_BACKSTOP_S, er.APPROVAL_TTL_S, er.DETECTION_ALLOWANCE_S),
+                         (180, 900, 600, 120))
+        self.assertEqual(er.FAULT_BACKSTOP_S, er.DETECTION_ALLOWANCE_S + er.APPROVAL_TTL_S + er.EVALUATION_WINDOW_S)
+
+    def test_a_recovery_inside_the_window_is_measured(self):
+        r = self.m(plane_view(O + 335))
+        self.assertEqual((r['status'], r['outcome']), ('MEASURED', 'RECOVERED'), r['reasons'])
+        self.assertEqual(r['pre_action']['state'], 'PRESENT')
+        self.assertEqual(r['recovery_s'], 45.0)                        # first in-band bucket of 3 ends 45 s after the action
+        self.assertEqual(r['recovered_at_ts'], O + 305 + 45)
+        self.assertEqual(r['window_ts'], [O + 305, O + 305 + 180])
+        self.assertEqual(r['schema'], er.SEALED_PLANE_SCHEMA)
+        self.assertEqual(r['signal'], 'http_error_rate')
+
+    def test_a_service_still_failing_at_the_window_end_is_not_recovered(self):
+        r = self.m(plane_view(O + 10_000, end=O + 1200))
+        self.assertEqual((r['status'], r['outcome'], r['recovery_s']), ('MEASURED', 'NOT_RECOVERED', None))
+
+    def test_a_recovery_after_the_window_is_not_recovered_in_it(self):
+        r = self.m(plane_view(O + 305 + 170, end=O + 1200))
+        self.assertEqual(r['outcome'], 'NOT_RECOVERED')
+
+    def test_a_service_back_before_the_action_is_recorded_as_such(self):
+        r = self.m(plane_view(O + 200))
+        self.assertEqual((r['outcome'], r['pre_action']['state']), ('RECOVERED', 'ABSENT'))
+
+    def test_missing_or_short_telemetry_is_inconclusive(self):
+        for name, view, step in (('the plane ends before the window does', plane_view(O + 335, end=O + 400), STEP_F03),
+                                 ('no series of the target', plane_view(O + 335, service='cart'), STEP_F03),
+                                 ('no healthy baseline before the onset', plane_view(O + 335, start=O - 20), STEP_F03),
+                                 ('no data in the window', dict(plane_view(O + 335), metrics=[
+                                     dict(m, samples=[s for s in m['samples'] if s['at'] < schemas.iso(int(O + 310))])
+                                     for m in plane_view(O + 335)['metrics']]), STEP_F03)):
+            with self.subTest(name):
+                r = self.m(view, step=step)
+                self.assertEqual(r['outcome'], 'INCONCLUSIVE', r['reasons'])
+                self.assertIsNone(r['recovery_s'])
 
 
 if __name__ == '__main__':
