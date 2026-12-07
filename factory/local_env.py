@@ -936,22 +936,57 @@ def ensure_executor_credentials(home, lab, now, not_after=None):
             'issued_now': issued}
 
 
-def connector_init(home, lab=None, which=shutil.which, env=None, now=None, not_after=None):
+STORE_ENV = 'ODYS_FACTORY_STORE'
+
+
+def factory_store_base(env=None):
+    """The base Factory store in use: $ODYS_FACTORY_STORE, else $HOME/factory-store; an empty value is unset. The same
+    resolution as the odys entry point's STORE (which passes it to `odys run --store`), so the connector config of every
+    cluster names the store that `odys run` and its Factory children use (cluster_store of it)."""
+    env = os.environ if env is None else env
+    base = env.get(STORE_ENV) or os.path.join(env.get('HOME') or os.path.expanduser('~'), 'factory-store')
+    return os.path.abspath(os.path.expanduser(base))
+
+
+def intervention_audit_dir(home):
+    """<cluster home>/connector/interventions: the executor's intervention audit (connector/executor.py InterventionAudit),
+    named by the connector config (intervention_audit_dir) and sealed into each episode's experiment env (live_lane_inputs)."""
+    return os.path.join(home_paths(home)['connector'], 'interventions')
+
+
+def live_lane_root(home):
+    """<cluster home>/live-lane: the lane root of the live remediation loop (INTERFACES §5); `odys run` ensures it (0700)."""
+    return os.path.join(home_paths(home)['home'], 'live-lane')
+
+
+def live_lane_inputs(home):
+    """The keyword arguments of factory_episode.prepare that seal the live lane and the intervention audit of this cluster home
+    into an episode's experiment env (ARENA_BRAIN_LIVE_DIR, ARENA_BRAIN_LIVE_CADENCE_S, ODYS_INTERVENTION_AUDIT_DIR)."""
+    return {'brain_live_dir': live_lane_root(home), 'intervention_audit_dir': intervention_audit_dir(home)}
+
+
+def connector_init(home, lab=None, which=shutil.which, env=None, now=None, not_after=None, name=DEFAULT_NAME, store=None):
     """The connector configuration and state directory of the local cluster, for `odys doctor connector` and `odys govern`:
     the executor runs as its own ServiceAccount through the dedicated executor kubeconfig (ensure_executor_credentials, issued
     when `lab` is the verified local cluster; never the admin kubeconfig), with kubectl and that kubeconfig pinned by the sha256
     of their bytes, and the world records under <home>/connector. Written 0600 (the only configuration the connector Engine
-    accepts); rewritten only when the binding changed (a new cluster, a renewed token). The approvals are under the one
-    approvals root (connector/approvals.py default_root). The mode is the remediation policy's (auto | observe, the one switch:
-    connector/policy.py); what the executor may touch is the per-world RBAC (world_rbac)."""
+    accepts); rewritten only when the binding changed (a new cluster, a renewed token, another store). The approvals are under
+    the one approvals root (connector/approvals.py default_root). The mode is the remediation policy's (auto | observe, the one
+    switch: connector/policy.py); what the executor may touch is the per-world RBAC (world_rbac).
+    factory_store: cluster_store(store, name), store by default factory_store_base(env): the store whose STOP, WRITER.lock,
+    WRITER-HOLDER.json and ACTION.lock the Engine reads. intervention_audit_dir: <home>/connector/interventions (0700). Both
+    are derived on every call (up, world_rbac, a token renewal), never kept from an earlier one."""
     from .connector import engine, policy as pol
     now = time.time() if now is None else now
     p = home_paths(home)
+    fstore = cluster_store(store if store is not None else factory_store_base(env), name)
     state = os.path.join(p['connector'], 'state')
     worlds = os.path.join(p['connector'], 'worlds')
-    for d in (state, worlds):
+    audit = intervention_audit_dir(home)
+    for d in (state, worlds, audit):
         os.makedirs(d, mode=0o700, exist_ok=True)
     os.chmod(p['connector'], 0o700)
+    os.chmod(audit, 0o700)
     cred, cred_problems = None, []
     if lab is None:
         cred_problems = ['the local cluster is not verified: the executor credentials were not issued']
@@ -966,7 +1001,8 @@ def connector_init(home, lab=None, which=shutil.which, env=None, now=None, not_a
     exe = {'kind': 'kubectl', 'context': EXECUTOR_CONTEXT, 'kubeconfig': kc, 'kubeconfig_sha256': _sha256_of(kc)}
     if kubectl:
         exe.update(kubectl=kubectl, kubectl_sha256=_sha256_of(kubectl))
-    cfg = {'schema': engine.CONFIG_SCHEMA, 'principal': CONNECTOR_PRINCIPAL, 'executor': exe, 'worlds_dir': worlds}
+    cfg = {'schema': engine.CONFIG_SCHEMA, 'principal': CONNECTOR_PRINCIPAL, 'executor': exe, 'worlds_dir': worlds,
+           'factory_store': fstore, 'intervention_audit_dir': audit}
     path = os.path.join(p['connector'], 'config.json')
     _write_private(path, (json.dumps(cfg, indent=1, sort_keys=True) + '\n').encode())
     _, problems, sha = engine.load_config_bound(path)
@@ -975,7 +1011,7 @@ def connector_init(home, lab=None, which=shutil.which, env=None, now=None, not_a
     except pol.PolicyRefused as e:
         mode, policy_problems = None, [str(e)]
     return {'config': path, 'state_dir': state, 'config_sha256': sha, 'config_problems': problems, 'worlds_dir': worlds,
-            'mode': mode, 'policy_problems': policy_problems, 'executor_kubeconfig': kc,
+            'factory_store': fstore, 'intervention_audit_dir': audit, 'mode': mode, 'policy_problems': policy_problems, 'executor_kubeconfig': kc,
             'executor_identity': cred and cred['identity'], 'executor_token_expires_at': cred and cred['expires_at'],
             'executor_credentials_problems': cred_problems, 'executor_binding_problems': engine.executor_binding_problems(exe)}
 
@@ -1098,7 +1134,7 @@ def world_rbac(home, namespace, name=DEFAULT_NAME, postgres=None, policy_path=No
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444)
             with os.fdopen(fd, 'w') as f:
                 f.write(manifest)
-        con = connector_init(home, lab, which, env, now, lab_env._epoch(srec['expires_at']))
+        con = connector_init(home, lab, which, env, now, lab_env._epoch(srec['expires_at']), name=name)
         if con['executor_credentials_problems']:
             raise LocalRefused('the executor credentials could not be issued: %s' % '; '.join(con['executor_credentials_problems']))
         psha = pol.sha256(doc)
@@ -1290,7 +1326,7 @@ def _stopped(home):
 
 
 def up(home, name=DEFAULT_NAME, limits=None, ttl_h=SESSION_TTL_H, observability=True, sh=None, now=None, lab_cls=LocalLab,
-       system=None, which=shutil.which, statvfs=os.statvfs, topology=TOPOLOGY_LOCAL, runtime_image_digest=None):
+       system=None, which=shutil.which, statvfs=os.statvfs, topology=TOPOLOGY_LOCAL, runtime_image_digest=None, env=None):
     now = time.time() if now is None else now
     _local_name(name)                                  # before anything else: no command is run for a name that is not ours
     limits = resolve_limits(limits)
@@ -1323,8 +1359,8 @@ def up(home, name=DEFAULT_NAME, limits=None, ttl_h=SESSION_TTL_H, observability=
         if issued:
             lab.ledger.event('SESSION_ISSUED', session=os.path.basename(path), session_sha256=rec['content_sha256'], expires_at=rec['expires_at'])
         out = lab.apply(observability=observability)
-        out['connector'] = connector_init(home, lab if out['verify'].get('state') == 'MANAGED' else None, which, now=now,
-                                          not_after=lab_env._epoch(rec['expires_at']))
+        out['connector'] = connector_init(home, lab if out['verify'].get('state') == 'MANAGED' else None, which, env, now=now,
+                                          not_after=lab_env._epoch(rec['expires_at']), name=name)
         out.update(session={'path': path, 'expires_at': rec['expires_at'], 'issued_now': issued}, kubeconfig=p['kubeconfig'],
                    context=rec['cluster']['context'], limits=limits, mode=MODE, automatic_remediation=False, preflight=checks,
                    status='UP' if out['verify']['status'] == 'VERIFIED' else 'NOT_VERIFIED')

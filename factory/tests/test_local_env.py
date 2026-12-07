@@ -545,6 +545,58 @@ class LocalEnv(LocalBase):
         self.assertIn('executor.kubectl_sha256', con['executor_binding_problems'])
         self.assertFalse(os.path.exists(con['executor_kubeconfig']))
 
+    # ------------------------------------------------------------------------------------------- connector config: the store (INTERFACES §1)
+    def connector_cfg(self):
+        return common.read_json(os.path.join(self.home, 'connector', 'config.json'))
+
+    def test_the_connector_config_names_the_cluster_store_and_the_intervention_audit(self):
+        from factory.connector import engine
+        store = os.path.join(self.d, 'store')
+        out = self.up(env={'ODYS_FACTORY_STORE': store})
+        cfg, problems, _ = engine.load_config_bound(out['connector']['config'])
+        self.assertEqual(problems, [])
+        self.assertEqual(cfg['principal'], 'odys-local', 'the live governance config uses the same principal')
+        self.assertEqual(cfg['factory_store'], le.cluster_store(store, 'odys-local'))
+        audit = os.path.join(self.home, 'connector', 'interventions')
+        self.assertEqual(cfg['intervention_audit_dir'], audit)
+        self.assertEqual(le.intervention_audit_dir(self.home), audit)
+        self.assertEqual(os.stat(audit).st_mode & 0o777, 0o700)
+        self.assertEqual((out['connector']['factory_store'], out['connector']['intervention_audit_dir']), (cfg['factory_store'], audit))
+
+    def test_the_store_comes_from_the_one_resolution_of_the_entry_point(self):
+        """ODYS_FACTORY_STORE, else $HOME/factory-store (the odys entry point's STORE); an empty value is unset."""
+        home = os.path.join(self.d, 'user')
+        self.assertEqual(le.factory_store_base({'ODYS_FACTORY_STORE': '/srv/s'}), '/srv/s')
+        self.assertEqual(le.factory_store_base({'ODYS_FACTORY_STORE': '', 'HOME': home}), os.path.join(home, 'factory-store'))
+        self.assertEqual(le.factory_store_base({'HOME': home}), os.path.join(home, 'factory-store'))
+        self.up(env={'HOME': home})
+        self.assertEqual(self.connector_cfg()['factory_store'], os.path.join(home, 'factory-store'))
+
+    def test_live_lane_inputs_name_the_lane_root_and_the_intervention_audit_of_the_home(self):
+        from factory import family_inputs as fi
+        got = le.live_lane_inputs(self.home)
+        self.assertEqual(got, {'brain_live_dir': os.path.join(self.home, 'live-lane'),
+                               'intervention_audit_dir': os.path.join(self.home, 'connector', 'interventions')})
+        self.assertEqual([fi.sealed_dir_problem(k, v) for k, v in got.items()], [None, None], 'sealable as they are')
+
+    def test_another_cluster_names_its_own_store(self):
+        store = os.path.join(self.d, 'store')
+        con = le.connector_init(self.home, None, all_tools, {'ODYS_FACTORY_STORE': store}, NOW, name='odys-local-2')
+        self.assertEqual(con['factory_store'], os.path.join(store, 'clusters', 'odys-local-2'))
+        self.assertEqual(self.connector_cfg()['factory_store'], os.path.join(store, 'clusters', 'odys-local-2'))
+        con = le.connector_init(self.home, None, all_tools, {}, NOW, name='odys-local-2', store=store)
+        self.assertEqual(con['factory_store'], os.path.join(store, 'clusters', 'odys-local-2'), 'an explicit store wins')
+
+    def test_world_rbac_rewrites_the_store_every_time(self):
+        a, b = os.path.join(self.d, 'a'), os.path.join(self.d, 'b')
+        self.up(env={'ODYS_FACTORY_STORE': a})
+        self.assertEqual(self.connector_cfg()['factory_store'], a)
+        self.world()
+        out = self.rbac(env={'ODYS_FACTORY_STORE': b})
+        self.assertEqual(out['status'], 'VERIFIED')
+        self.assertEqual(self.connector_cfg()['factory_store'], b, 'derived on every connector_init, never only in up')
+        self.assertEqual(out['connector']['factory_store'], b)
+
     # ------------------------------------------------------------------------------------------- per-world RBAC
     WORLD = 'arena-shop'
     PG_POD = 'orders-db-7c9f8d6b5-x2k4q'
