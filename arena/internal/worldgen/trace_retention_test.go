@@ -83,7 +83,7 @@ func TestD6TR01SpanModelMatchesLiveWorld270831(t *testing.T) {
 func TestD6TR01GeneratedWorldContractCoversEvidenceHorizon(t *testing.T) {
 	t.Parallel()
 
-	wantHorizon := 12*time.Minute + tracesink.DefaultHorizonSettle + 60*time.Second + 180*time.Second
+	wantHorizon := 17*time.Minute + tracesink.DefaultHorizonSettle + 60*time.Second + 180*time.Second
 	emitted := 0
 	for _, regime := range []string{"small_sparse", "medium_mixed", "large_sparse"} {
 		for seed := int64(7100); seed < 7112; seed++ {

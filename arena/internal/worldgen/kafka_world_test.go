@@ -40,10 +40,10 @@ var def025SHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // def025PinnedWorlds are the Day 8 worlds; their aeb3767a bundles are the sealed ones.
 var def025PinnedWorlds = []def032World{
-	{"small_sparse", 91000001, "2006c08bc9f1207e2f2f8a2eb970ebc0b5805c0fa30762bbc530612f49f3df1c", 0, 0},
-	{"small_dense", 482302501, "a4936f930baff719a5f5349b37347f7a58e73eb42eedb5ed3f9f1b41d5a3fec1", 0, 0},
-	{"small_dense", 91000035, "b8772b4bef55e8cce50d3b48f6aa3cda1a10c2cf46e8779fedc175f019fdac5b", 0, 0},
-	{"small_dense", 670547661, "edba04f36d65ebabae1a6d47ae538127cacdafd642ead62f8caa1341085552e5", 0, 0},
+	{"small_sparse", 91000001, "464a0cf7e6e73d270e382ecf239f776102be5fc375b6f1e501ad8af546f050f5", 0, 0},
+	{"small_dense", 482302501, "ec49f4f1f3714dbf0a1d54770eabe7086b10c18ec108fd70a2ec286c1bab5e94", 0, 0},
+	{"small_dense", 91000035, "753a102cb18290d06abd67d653e57a68778573fbc070b2917ee36a44c2085025", 0, 0},
+	{"small_dense", 670547661, "51d8750a6140d0d60be9d39c9781a888f8ca8ed3439e69397ee70287663bef36", 0, 0},
 }
 
 func def025Input(regime string, seed int64, gen string) GenerationInput {
@@ -209,14 +209,14 @@ func def025Compare(t *testing.T, regime string, seed int64, genA, genB string) m
 		"a":     map[string]any{"generator_sha": genA, "bundle": a.WorldBundleSHA256, "async_provider": asyncProviderOf(a.World)},
 		"b":     map[string]any{"generator_sha": genB, "bundle": b.WorldBundleSHA256, "async_provider": asyncProviderOf(b.World)},
 		"topology_identical_services_edges_queues_datastores_bindings": len(topoDiff) == 0,
-		"topology_differences": trim(topoDiff),
-		"masked_world_differences":       trim(worldDiff),
-		"masked_world_difference_count":  len(worldDiff),
-		"files_total":                    len(files),
-		"masked_file_differences":        trim(fileDiff),
-		"masked_file_difference_count":   len(fileDiff),
-		"provider_changed":               asyncProviderOf(a.World) != asyncProviderOf(b.World),
-		"bundle_changed":                 a.WorldBundleSHA256 != b.WorldBundleSHA256,
+		"topology_differences":          trim(topoDiff),
+		"masked_world_differences":      trim(worldDiff),
+		"masked_world_difference_count": len(worldDiff),
+		"files_total":                   len(files),
+		"masked_file_differences":       trim(fileDiff),
+		"masked_file_difference_count":  len(fileDiff),
+		"provider_changed":              asyncProviderOf(a.World) != asyncProviderOf(b.World),
+		"bundle_changed":                a.WorldBundleSHA256 != b.WorldBundleSHA256,
 	}
 }
 
@@ -293,7 +293,7 @@ func TestDEF025SelectedKafkaWorld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m["bundle"] != "84d39bd7883c0466dc0860765acd5169001768a8db9e4ea10fb6e9d7fc37b1d5" || m["async_provider"] != "kafka" ||
+	if m["bundle"] != "af663ff7fe82fdcb8a7797ee870e83f281bbde73ff51d11e9a277c9bf09bae0e" || m["async_provider"] != "kafka" ||
 		m["safe_peak_milli_rps"] != int64(1639) {
 		t.Fatalf("selected world moved: %v %v %v", m["bundle"], m["async_provider"], m["safe_peak_milli_rps"])
 	}

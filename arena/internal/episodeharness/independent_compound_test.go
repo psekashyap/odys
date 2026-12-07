@@ -52,8 +52,8 @@ import (
 const (
 	def027AdmitSchema = "day8-eng.def027.admit-v2"
 	// Bundles of the two worlds (sealed facts provenance + Phase B prep).
-	def027SparseBundle = "2006c08bc9f1207e2f2f8a2eb970ebc0b5805c0fa30762bbc530612f49f3df1c"
-	def027DenseBundle  = "a4936f930baff719a5f5349b37347f7a58e73eb42eedb5ed3f9f1b41d5a3fec1"
+	def027SparseBundle = "464a0cf7e6e73d270e382ecf239f776102be5fc375b6f1e501ad8af546f050f5"
+	def027DenseBundle  = "ec49f4f1f3714dbf0a1d54770eabe7086b10c18ec108fd70a2ec286c1bab5e94"
 	// SHA-256 of json.Marshal(slot ground truth) of each world; the liveworld
 	// test pins the same values for worldSlotGroundTruth.
 	def027SparseSlotsDigest = "3530f77dca13da5b22710ecd507fb98ce71114ac6ed50e58d673335058f87ca7"
@@ -1200,7 +1200,7 @@ func def027AssertRabbitSearch(t *testing.T, rows []map[string]any) {
 		if top.A != "SL-svc034-300" || top.B != "RABBIT-svc014-q1-3000" || !top.Proven || !top.BothGateAEligible {
 			t.Fatalf("IC-4 top pair on small_dense/670547661 is %+v", top)
 		}
-		if r["bundle"] != "edba04f36d65ebabae1a6d47ae538127cacdafd642ead62f8caa1341085552e5" {
+		if r["bundle"] != "51d8750a6140d0d60be9d39c9781a888f8ca8ed3439e69397ee70287663bef36" {
 			t.Fatalf("small_dense/670547661 bundle %v", r["bundle"])
 		}
 	}
@@ -1215,7 +1215,7 @@ func TestDEF027ProposedCompoundTargets(t *testing.T) {
 		stage, scenario, bundle string
 	}{
 		{"BSD-E6", "S-INDEPENDENT-COMPOUND/IC-1", def027DenseBundle},
-		{"BSDR-E7", "S-INDEPENDENT-COMPOUND/IC-4", "edba04f36d65ebabae1a6d47ae538127cacdafd642ead62f8caa1341085552e5"},
+		{"BSDR-E7", "S-INDEPENDENT-COMPOUND/IC-4", "51d8750a6140d0d60be9d39c9781a888f8ca8ed3439e69397ee70287663bef36"},
 	} {
 		res, code := def027IndependenceOnly(def027Testdata("proposed", c.stage, "TARGETS.json"), c.scenario)
 		if code != 0 || res["result"] != "INDEPENDENCE_PROVEN" {
@@ -1291,7 +1291,7 @@ func TestDEF027FactsToolBytes(t *testing.T) {
 		}
 	}
 	got, b := def027FactsToolBytes(t, "small_dense", 670547661)
-	if b.WorldBundleSHA256 != "edba04f36d65ebabae1a6d47ae538127cacdafd642ead62f8caa1341085552e5" {
+	if b.WorldBundleSHA256 != "51d8750a6140d0d60be9d39c9781a888f8ca8ed3439e69397ee70287663bef36" {
 		t.Fatalf("small_dense/670547661 bundle %s", b.WorldBundleSHA256)
 	}
 	if *def027Out != "" {

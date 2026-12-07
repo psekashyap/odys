@@ -571,12 +571,12 @@ func TestDEF032RabbitMQScheduleOfSealedWorlds(t *testing.T) {
 		queues int
 		capped bool
 	}{
-		{"small_sparse", 91000001, "2006c08bc9f1207e2f2f8a2eb970ebc0b5805c0fa30762bbc530612f49f3df1c", 4, false},
-		{"small_dense", 91000035, "b8772b4bef55e8cce50d3b48f6aa3cda1a10c2cf46e8779fedc175f019fdac5b", 16, false},
+		{"small_sparse", 91000001, "464a0cf7e6e73d270e382ecf239f776102be5fc375b6f1e501ad8af546f050f5", 4, false},
+		{"small_dense", 91000035, "753a102cb18290d06abd67d653e57a68778573fbc070b2917ee36a44c2085025", 16, false},
 		// queue-034 arrives at 0.051 records/s: its overload rule asks for
 		// more than the cap, so it is qualified at the cap (its stall rule,
 		// 29.4 s, is still met).
-		{"small_dense", 670547661, "edba04f36d65ebabae1a6d47ae538127cacdafd642ead62f8caa1341085552e5", 24, true},
+		{"small_dense", 670547661, "51d8750a6140d0d60be9d39c9781a888f8ca8ed3439e69397ee70287663bef36", 24, true},
 	}
 	for _, c := range cases {
 		bundle, plan := def032WorldPlan(t, c.regime, c.seed)

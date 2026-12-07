@@ -25,9 +25,9 @@ type def012World struct {
 }
 
 var def012Worlds = []def012World{
-	{"small_sparse", 91000001, "2006c08bc9f1207e2f2f8a2eb970ebc0b5805c0fa30762bbc530612f49f3df1c"},
-	{"small_dense", 482302501, "a4936f930baff719a5f5349b37347f7a58e73eb42eedb5ed3f9f1b41d5a3fec1"},
-	{"medium_mixed", 1025543874, "78e9232ae864dc3f2f900b649ddffce93ba955c565c31521d3e29feaaa1d6ea4"},
+	{"small_sparse", 91000001, "464a0cf7e6e73d270e382ecf239f776102be5fc375b6f1e501ad8af546f050f5"},
+	{"small_dense", 482302501, "ec49f4f1f3714dbf0a1d54770eabe7086b10c18ec108fd70a2ec286c1bab5e94"},
+	{"medium_mixed", 1025543874, "aa18d329ef43127ffc62631574ceb7ce61f0d2092b3d3d21bf888f63bbaff650"},
 }
 
 type def012Fact struct {
@@ -146,12 +146,13 @@ func TestDEF012LoadTierBottleneckAndCandidateWorlds(t *testing.T) {
 	// 3.5 records per entry request at a 93 ms worst healthy record budget
 	// against the regime's 0.35 utilization target: 1000*0.35/(3.5*93) =
 	// 1.075 rps. Independently of it, the sync admission bound (19.35 rps),
-	// the trace-retention bound (13.217 rps) and the 300 rps internal guard
+	// the trace-retention bound (10.143 rps since the trace sink holds the
+	// 17 min capture window; 13.217 rps for the 12 min one) and the 300 rps internal guard
 	// (34.1 HTTP executions per entry request => 8.8 rps) each sit below the
 	// 20 rps tier.
 	f := def012Facts(t, def012Worlds[0])
 	if f.LimitingQueue != "queue-004" || f.LimitingConsumer != "svc-006" || f.ArrivalMultiplicity != 3.5 || f.ServiceMs != 93 ||
-		f.Util != 0.35 || f.SafePeakMilliRPS != 1075 || f.EffectiveAt20 != 1 || f.TraceRetainableMilli != 13217 || f.HTTPPerEntry*20 <= 300 {
+		f.Util != 0.35 || f.SafePeakMilliRPS != 1075 || f.EffectiveAt20 != 1 || f.TraceRetainableMilli != 10143 || f.HTTPPerEntry*20 <= 300 {
 		t.Fatalf("campaign-world bottleneck moved: %+v", f)
 	}
 }
@@ -159,12 +160,14 @@ func TestDEF012LoadTierBottleneckAndCandidateWorlds(t *testing.T) {
 // TestDEF012CandidateWorldsAdmitTheTierUnchanged pins the generator-
 // producible small_sparse worlds found by the bounded scan (seeds 1..300)
 // that satisfy the unchanged tier, policy and ceilings. They are NOT yet
-// selected or sealed worlds: using one is an operator decision.
+// selected or sealed worlds: using one is an operator decision. Since the
+// trace sink holds the 17 min capture window, small_sparse/263 no longer
+// qualifies (its trace-retention bound fell to 18.7 rps, below the 20 rps
+// tier); the other two keep the tier with re-pinned bundles.
 func TestDEF012CandidateWorldsAdmitTheTierUnchanged(t *testing.T) {
 	for _, w := range []def012World{
-		{"small_sparse", 118, "fb34d375080cba38c303ed7312759549c9ed97b1b4f344a9d4ded2f45c3a7e3a"},
-		{"small_sparse", 263, "a06124b82be6e6d189582b22fa39dcf5f8ff69ab4abb1f6d912d7de56b887a74"},
-		{"small_sparse", 284, "fb1dda35995231cd18d51a039b4d028be6514083c5b7b068425966fafc546b50"},
+		{"small_sparse", 118, "6e822b27deee971fdd2e2cdeee8b4694b245ce2d802ed3e647279832261a1ae0"},
+		{"small_sparse", 284, "56ad31d465805dcc568b71e70cb78025ef4d7d239a137eb3167b8f0cccec36f5"},
 	} {
 		f := def012Facts(t, w)
 		raw, _ := json.Marshal(f)

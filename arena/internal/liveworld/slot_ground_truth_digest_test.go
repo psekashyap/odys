@@ -24,9 +24,9 @@ func TestDEF027WorldSlotGroundTruthDigests(t *testing.T) {
 		bundle string
 		slots  string
 	}{
-		{"small_sparse", 91000001, "2006c08bc9f1207e2f2f8a2eb970ebc0b5805c0fa30762bbc530612f49f3df1c",
+		{"small_sparse", 91000001, "464a0cf7e6e73d270e382ecf239f776102be5fc375b6f1e501ad8af546f050f5",
 			"3530f77dca13da5b22710ecd507fb98ce71114ac6ed50e58d673335058f87ca7"},
-		{"small_dense", 482302501, "a4936f930baff719a5f5349b37347f7a58e73eb42eedb5ed3f9f1b41d5a3fec1",
+		{"small_dense", 482302501, "ec49f4f1f3714dbf0a1d54770eabe7086b10c18ec108fd70a2ec286c1bab5e94",
 			"bb4923450fdc832b5aeb158987ed491a1f97096c18a0c929be16b5709b25f9a5"},
 	}
 	for _, c := range cases {
@@ -78,8 +78,8 @@ func TestDEF027StaticAdmissionOfCompoundWorlds(t *testing.T) {
 		seed   int64
 		bundle string
 	}{
-		{482302501, "a4936f930baff719a5f5349b37347f7a58e73eb42eedb5ed3f9f1b41d5a3fec1"},
-		{670547661, "edba04f36d65ebabae1a6d47ae538127cacdafd642ead62f8caa1341085552e5"},
+		{482302501, "ec49f4f1f3714dbf0a1d54770eabe7086b10c18ec108fd70a2ec286c1bab5e94"},
+		{670547661, "51d8750a6140d0d60be9d39c9781a888f8ca8ed3439e69397ee70287663bef36"},
 	} {
 		spec := EpisodeSpec{
 			Seed: c.seed, Regime: "small_dense", GeneratorSHA: "aeb3767a36688a79bb954c846569feca94719fe9",

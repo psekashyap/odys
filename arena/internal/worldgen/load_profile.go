@@ -143,7 +143,7 @@ const LoadEvidenceRule = "arena.factory.load-evidence.v1"
 
 // Minimum-evidence constants (LoadEvidenceRule).
 const (
-	EvidenceObservationWindow    = 12 * time.Minute
+	EvidenceObservationWindow    = 17 * time.Minute
 	EvidenceAnalysisWindow       = 75 * time.Second
 	MinObservationWindowRequests = 80
 	MinAnalysisWindowRequests    = 20

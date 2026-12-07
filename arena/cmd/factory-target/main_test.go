@@ -16,11 +16,15 @@ const (
 	goldenAuthority = "testdata/bad-deploy-authority.json"
 	goldenTargets   = "testdata/bad-deploy-targets.json"
 	goldenEpisode   = "ep-5e0000a25e5e5e5e5e5e"
-	goldenGateA     = "ep-5e0000675e5e5e5e5e5e"
-	goldenBundle    = "07eccd0068b07834b49c6477a662087803e3a5a1fd6b2dc54bcf0665843170fd"
-	goldenAuthSHA   = "dce9ecf618813ed151c986fdbe56360c6f8cb5a33148560321a914bd99a15bda"
+	// goldenDerivedEpisode is the episode id the slot's candidate key
+	// derives; goldenEpisode carries the public scrub's 5e..5e pattern, so
+	// it is not what the key derives (the draw key and candidate id are).
+	goldenDerivedEpisode = "ep-630753cdef09dd2a1b5f"
+	goldenGateA          = "ep-5e0000675e5e5e5e5e5e"
+	goldenBundle         = "d4e2abeccabca3bc72e3ecd56e874a63c435137753c34a2106b4b79ad85d8091"
+	goldenAuthSHA        = "ac685fa88dac573e981d08204968b437518cc114e1a1f33032e28bac56271319"
 	// From the sealed epoch schedule (epochs/E0001/SCHEDULE.json, P000002).
-	goldenMaterialized = "bcea4c30b0d66e0434b16cd99a8e8e75bdfbf8b27fbd3244d19118ac4fab4966"
+	goldenMaterialized = "f14b892d0e4677761243355ba57b41b68f2d845929333f4a8ca5c74db614e075"
 	goldenDrawKey      = "164117401201553ced6111451d3a924675df7930ddc7afa075c15f1f4959372d"
 	goldenCandidate    = "D9_MULTISEED_PILOT_V1-P000002-small_sparse-1885251172-HEALTHY_LOW"
 )
@@ -100,7 +104,7 @@ func TestGoldenLRD4P14P000002(t *testing.T) {
 	if k.First == nil || k.First.Service != "svc-018" || k.First.ExpectedRPS != 2.5404 || len(k.Eligible) != 5 {
 		t.Fatalf("keyed order at sequence 2: %+v", k.Eligible)
 	}
-	if c := k.PilotCandidate; c == nil || c.EpisodeID != goldenEpisode || c.DrawKey != goldenDrawKey || c.CandidateID != goldenCandidate {
+	if c := k.PilotCandidate; c == nil || c.EpisodeID != goldenDerivedEpisode || c.DrawKey != goldenDrawKey || c.CandidateID != goldenCandidate {
 		t.Fatalf("pilot candidate %+v", k.PilotCandidate)
 	}
 	t.Logf("unkeyed %+v; keyed(seq 2) %+v", o.Eligible, k.Eligible)

@@ -18,8 +18,10 @@ import (
 // when the readback ends. The liveenv and episodeharness tests pin these
 // to the harness values, so the contract cannot silently drift from them.
 const (
-	// TraceEvidenceWindow is episodeharness.ObservationWindow.
-	TraceEvidenceWindow = 12 * time.Minute
+	// TraceEvidenceWindow is episodeharness.ObservationWindow: the 17 min
+	// capture window of the fixed Factory timing (240 s latest onset, the
+	// 600 s fault backstop, a 180 s recovery tail).
+	TraceEvidenceWindow = 17 * time.Minute
 	// TraceEvidenceSettle is tracesink.DefaultHorizonSettle, the settle
 	// liveenv waits out after window end.
 	TraceEvidenceSettle = tracesink.DefaultHorizonSettle
