@@ -83,7 +83,8 @@ set -eu
 [ "$1 $2 $3" = "govern operations --state" ] && [ "$5" = --out ] || exit 64
 echo run >> "` + dir + `/runs"
 [ ! -e "` + dir + `/fail" ] || { echo "REFUSED: the ledger does not verify" >&2; exit 3; }
-mkdir -p "$6" && cp -R "` + fixture + `/." "$6/"
+[ ! -e "$6" ] || { echo "REFUSED: $6 exists: a projection is written once, to a new directory" >&2; exit 3; }
+mkdir "$6" && cp -R "` + fixture + `/." "$6/"
 `
 	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
@@ -105,6 +106,11 @@ func TestLiveOperationsAreProducedAgainWhileTheEpisodeRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	work := filepath.Join(t.TempDir(), "ops")
+	// a projection an earlier server left behind is not this server's
+	if err := os.MkdirAll(filepath.Join(work, "ops-000001"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(work, "ops-000001", "LIVE-OPERATIONS.jsonl"), []byte("stale\n"), 0o600)
 	src, err := liveOperations(liveOpsConfig{state: state, producer: program, work: work})
 	if err != nil {
 		t.Fatal(err)

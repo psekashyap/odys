@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"syscall"
 	"time"
@@ -38,6 +39,9 @@ const (
 	opsRefreshEvery = 15 * time.Second
 	opsTimeout      = 120 * time.Second
 )
+
+// opsOutput names one projection directory in the work directory.
+var opsOutput = regexp.MustCompile(`^ops-[0-9]{6}$`)
 
 type opsProducer struct {
 	program, state, work string
@@ -70,6 +74,18 @@ func newOpsProducer(program, state, work string) (*opsProducer, error) {
 	}
 	if st, err := os.Lstat(work); err != nil || !st.IsDir() || st.Mode().Perm()&0o077 != 0 {
 		return nil, fmt.Errorf("--live-operations-work %q must be a directory only this user can read", work)
+	}
+	// the projections of an earlier server are not this one's: removed, so that the producer writes new directories
+	ents, err := os.ReadDir(work)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range ents {
+		if opsOutput.MatchString(e.Name()) {
+			if err := os.RemoveAll(filepath.Join(work, e.Name())); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	return &opsProducer{program: program, state: state, work: work, every: opsRefreshEvery, timeout: opsTimeout, now: time.Now}, nil
