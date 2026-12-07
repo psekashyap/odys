@@ -309,6 +309,32 @@ class ProviderImages(Tmp):
         with self.assertRaises(wi.ImagesRefused):
             wi.preload('odys-local', refs, sh=failing, log=lambda m: None)
 
+    def test_an_image_kind_cannot_load_is_pulled_by_every_node_under_its_pinned_reference(self):
+        """Docker's containerd image store saves a pulled multi-platform image with platforms it never pulled, and the
+        node's import rejects it: each node's runtime then pulls the pinned reference itself and must resolve it."""
+        calls, ref = [], 'apache/kafka@sha256:' + '7' * 64
+
+        def sh(argv, timeout_s=None):
+            calls.append(list(argv))
+            if argv[:3] == ['kind', 'load', 'docker-image']:
+                return 1, '', 'ctr: content digest sha256:c2b5: not found'
+            if argv[:3] == ['kind', 'get', 'nodes']:
+                return 0, 'odys-local-control-plane\nodys-local-worker\nodys-local-worker2\n', ''
+            return 0, '', ''
+        self.assertEqual(wi.preload('odys-local', [ref], sh=sh, log=lambda m: None), [ref])
+        nodes = ('odys-local-control-plane', 'odys-local-worker', 'odys-local-worker2')
+        self.assertEqual([c for c in calls if c[:2] == ['docker', 'exec']],
+                         [['docker', 'exec', n, 'crictl', verb, ref] for n in nodes for verb in ('pull', 'inspecti')])
+
+        def unresolved(argv, timeout_s=None):
+            if argv[:3] == ['kind', 'load', 'docker-image']:
+                return 1, '', 'ctr: content digest not found'
+            if argv[:3] == ['kind', 'get', 'nodes']:
+                return 0, 'odys-local-worker\n', ''
+            return (1, '', 'no such image') if 'inspecti' in argv else (0, '', '')
+        with self.assertRaises(wi.ImagesRefused):
+            wi.preload('odys-local', [ref], sh=unresolved, log=lambda m: None)
+
 
 class F06Images(Tmp):
     """F06 and IC-1 need the bad-deploy image on every node: built from arena/Dockerfile.bad-deploy offline, loaded with

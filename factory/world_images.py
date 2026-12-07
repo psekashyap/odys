@@ -2,15 +2,16 @@
 
 provider_images(): the pinned datastore and broker images the executor deploys (Kafka, RabbitMQ, MinIO, PostgreSQL,
 Redis), read from arena/internal/liveworld/deploy_cli.go so that there is one source of truth. preload() pulls each one
-that the local Docker does not hold and loads it on the cluster's nodes (`kind load docker-image`), so an episode never
-waits on a registry and a world never starts with an image missing.
+that the local Docker does not hold and loads it on the cluster's nodes (`kind load docker-image`, or, when that cannot carry
+the image, each node's runtime pulls the pinned reference), so an episode never waits on a registry and a world never
+starts with an image missing.
 
 prepare_f06(): the F06 (DEF-010 bad deploy) prerequisite. It builds the bad-v1 image from arena/Dockerfile.bad-deploy
 on top of the build's runtime image (no network, a context holding only that file), loads it on every node, and records
 IMAGE-VERIFY and NODES-VERIFY with f06_image_verify (the same checks planner.f06_problems re-runs at admission). Records
 that no longer verify for this build and cluster are moved aside (never deleted) before new ones are written.
 
-Only `docker` and `kind` against the named ODYS-owned cluster are used; the caller (local_env) has verified that
+Only `docker` (and `crictl` inside the nodes, through `docker exec`) and `kind` against the named ODYS-owned cluster are used; the caller (local_env) has verified that
 cluster. Nothing here touches a guard, a ceiling or a fault.
 """
 import os
@@ -55,15 +56,36 @@ def _ok(sh, argv, what, timeout_s=1800):
     return out
 
 
+def _node_pull(sh, cluster, ref, log):
+    """Pull the pinned reference with each node's own runtime (`crictl pull` on every node of kind cluster `cluster`) and
+    check that it resolves there (`crictl inspecti`). Used when `kind load docker-image` cannot carry an image: with Docker's
+    containerd image store, a pulled multi-platform image is saved as an index whose other platforms were never pulled,
+    and the node's import rejects it (`ctr: content digest ... not found`). The node then holds the image under exactly the
+    pinned reference the world deploys."""
+    nodes = [n for n in _ok(sh, ['kind', 'get', 'nodes', '--name', cluster], 'kind get nodes %s' % cluster).split() if n]
+    if not nodes:
+        raise ImagesRefused('kind cluster %s has no nodes' % cluster)
+    for node in nodes:
+        _ok(sh, ['docker', 'exec', node, 'crictl', 'pull', ref], 'crictl pull %s on %s' % (ref, node))
+        _ok(sh, ['docker', 'exec', node, 'crictl', 'inspecti', ref], 'crictl inspecti %s on %s' % (ref, node), timeout_s=60)
+    log('%s pulled by the runtime of every node of %s (%s)' % (ref, cluster, ', '.join(nodes)))
+
+
 def preload(cluster, images, sh=None, log=print):
-    """Pull every image the local Docker lacks, then load each on the nodes of kind cluster `cluster`. Returns the list."""
+    """Pull every image the local Docker lacks, then load each on the nodes of kind cluster `cluster` (`kind load
+    docker-image`; when that cannot carry the image, each node pulls the pinned reference itself, _node_pull). Returns the
+    list."""
     sh = sh or lab_env.Sh()
     done = []
     for ref in images:
         if sh(['docker', 'image', 'inspect', ref], timeout_s=60)[0] != 0:
             log('pulling %s' % ref)
             _ok(sh, ['docker', 'pull', ref], 'docker pull %s' % ref)
-        _ok(sh, ['kind', 'load', 'docker-image', ref, '--name', cluster], 'kind load %s' % ref)
+        try:
+            _ok(sh, ['kind', 'load', 'docker-image', ref, '--name', cluster], 'kind load %s' % ref)
+        except ImagesRefused as e:
+            log('%s; the nodes pull it themselves' % e)
+            _node_pull(sh, cluster, ref, log)
         done.append(ref)
     return done
 
