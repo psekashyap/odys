@@ -26,6 +26,10 @@ row's evidence lives. Approvals of HIGH actions come from the owner (remote sess
 | 228144e0 | Owner request: model disagreement must be visible, not silent. | The MODEL_HEALTH gate reason and a claim say e.g. "M1, M3, M4 scored svc-000 NOT_ANOMALOUS; acted on rule evidence"; the incident report renders both. The evaluator records per-stream agreement with the truth per episode and across the campaign (MODEL-AGREEMENT*.json). |
 | 7a15cf40 | Smoke F03 VALID (ep-36160aaa9207a59b6265): the restart reached governance but was refused LIVE_AUTHORITY ("the sealed observation never observes the target workload deployment/svc-000"). Every live view's Kubernetes plane was empty: the view is built after its window end, so every object was stamped after it and the causal view dropped them. | The lane reads the Kubernetes plane 5 s before each view's end; later reads are still dropped, never re-stamped. |
 
+| 531c7594, cab43c38 | Smoke F03 (ep-abe6a6761b761aab1944): the first live LOW action ran (restart svc-000, SUCCEEDED, attributed replaced_by_remediation) but 63 s after injection, before the harness had established the fault effect (60 s minimum evidence + 2 reads 15 s apart), so the episode was INVALID (effect unverifiable). | ODYS waits 90 s after the effect is observed before a cluster action (policy min_effect_observed_s 90, floor 90). |
+| 0ddae9a7 | Smoke F03 (ep-b16e6b211a6b7908403c): the restart was refused only by the 90 s wait on views 18-19; later views graded the evidence WEAK, so it was never re-recommended. | The live loop re-governs a recommendation refused only by the effect wait until its own expiry. |
+| f861a389 | Smoke F03 (ep-c298f7b0161668c6e5fa): the waiting recommendation expired first (decision validity 60 s from detection < 90 s wait). | Owner decision: a RECOMMEND is valid 150 s (Brain schedule expires_after_s; new schedule policy hash). |
+
 Smoke attempts that failed for other reasons: campaign-20261207T090958Z refused at preflight by the runner's process scan, because
 one of my own shell command lines named a scanned executable (operator error, no episode); ep-1075d3a9e52721b10001 INVALID,
 world deploy qualification failed ('queue queue-003 produced no progress: stream length 3 -> 3', a queue world at 0.59 rps;
@@ -35,3 +39,11 @@ recorded, re-run on a new seed).
 
 | # | Scenario | Seed (refused) | Episode verdict | Detection (delay) | Top hypothesis vs truth | Actions considered / rejected / executed | Tier, approval | Recovery | Evaluator | Conformance | Models scored / abstained | Incident report | Guard events | Failure class |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+
+## Scoring-only problems (records kept; to be fixed and the sealed episodes re-scored without rerunning)
+
+| Problem | Evidence | Effect |
+|---|---|---|
+| Leakage false positive: journal instants coincide with sample timestamps | ep-b16e6b211a6b7908403c: POST-SEAL-LEAKAGE.v2 brainview_hits 11:47:57Z (the backstop deadline, classified grid-aligned) and 11:50:57Z (the recovery deadline) | Evaluator verdict FAIL (LEAKAGE_LEAK_INPUT_VIEW). With the 17 min window both whole-second deadlines fall inside the capture window, so a coincidence with a 5 s scrape sample instant is likely in many episodes. |
+| Conformance reads verdicts of other episodes from the persistent governance ledger | ep-b16e6b211a6b7908403c and ep-c298f7b0161668c6e5fa: UNAVAILABLE, "verdict dec-69bb723e746753d7e42108c1 was made under policy 84499f234f30a94b, not the loaded 48f3504aed520312" (dec-69bb... belongs to ep-abe6a6761b761aab1944) | Conformance UNAVAILABLE for every episode after a policy change: it must scope verdicts to the episode before checking their policy. |
+
