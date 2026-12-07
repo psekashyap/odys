@@ -52,12 +52,20 @@ def load(path):
 
 
 def run_pipeline(tmp, name):
-    """pipeline.run_seq on the pack, in <tmp>/<name>/run (a post-seal layout: evidence/ beside run/). (rc, run dir)."""
+    """pipeline.run_seq on the pack, in <tmp>/<name>/run (a post-seal layout: evidence/ beside run/). (rc, run dir).
+
+    No model: the model root is pinned to an empty directory, so score.py exits 3 (artifacts not installed) on every host,
+    including one where `odys setup --models` installed them in ~/.odys/models. With them installed the streams would run
+    and abstain for another reason (MISSING_FEATURES on these synthetic views), and models/observability.json would carry
+    its wall-clock generation time, which no two runs share whether telemetry is on or off."""
     base = os.path.join(tmp, name)
     os.makedirs(os.path.join(base, 'evidence'))
     shutil.copytree(os.path.join(tmp, 'pack', 'brain'), os.path.join(base, 'evidence', 'brain'))
     run = os.path.join(base, 'run')
-    with mock.patch.object(pipeline, 'LOCK', os.path.join(tmp, 'heavy.lock')), contextlib.redirect_stdout(io.StringIO()):
+    no_models = os.path.join(tmp, 'no-model-root')
+    os.makedirs(no_models, mode=0o755, exist_ok=True)
+    with mock.patch.object(pipeline, 'LOCK', os.path.join(tmp, 'heavy.lock')), contextlib.redirect_stdout(io.StringIO()), \
+            mock.patch.dict(os.environ, {'ODYS_MODEL_ROOT': no_models}):
         rc = pipeline.run_seq(os.path.join(base, 'evidence'), run, set(), 'NON_BLIND')
     return rc, run
 
