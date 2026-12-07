@@ -202,6 +202,9 @@ def executor_from_config(cfg, escalation_dir):
                                          kubectl_sha256=exe['kubectl_sha256'], kubeconfig_sha256=exe['kubeconfig_sha256'])
 
 
+WORLD_POSTGRES = 'postgres'   # the generic dependency name of the world's one PostgreSQL (_assess_postgres)
+
+
 def world_binding(worlds_dir, namespace):
     """The world record written when the world's RBAC was generated (local_env.world_rbac): {namespace, postgres: {dependency,
     pod, container, user, database}}. None when absent or unreadable."""
@@ -739,7 +742,9 @@ class Engine:
         t, ns = req['target'], req['target']['namespace']
         world = world_binding((cfg or {}).get('worlds_dir'), ns)
         pg = (world or {}).get('postgres') or {}
-        ok = isinstance(t.get('dependency'), str) and pg.get('dependency') == t['dependency'] and \
+        # dependency/postgres (WORLD_POSTGRES) names the world's one PostgreSQL: the world record binds at most one
+        # (local_env.world_postgres refuses several), and the Brain-safe view never carries the resource name
+        ok = isinstance(t.get('dependency'), str) and t['dependency'] in (pg.get('dependency'), WORLD_POSTGRES) and \
             schemas.DNS_RE.fullmatch(str(pg.get('pod'))) and pol.PG_IDENT_RE.fullmatch(str(pg.get('database'))) and \
             pol.PG_IDENT_RE.fullmatch(str(pg.get('user'))) and schemas.DNS_RE.fullmatch(str(pg.get('container')))
         if not add('WORLD_POSTGRES_BOUND', ok, 'the world record (generated with its RBAC) names no PostgreSQL %r'

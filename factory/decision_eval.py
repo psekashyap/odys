@@ -923,7 +923,10 @@ def score_action(dec, truth):
            'outcome': o, 'recommended_action': sel['kind'] if sel else None, 'recommended_target': sel['target'] if sel else None}
     if sel and sel['kind'] != 'escalate':
         tgt = norm_component(sel['target'])
-        av = 'APPROPRIATE' if (sel['kind'], tgt) in expected else 'INAPPROPRIATE_WRONG_TARGET' if sel['kind'] in exp_kinds else \
+        # terminate_db_connections acts on the world's one PostgreSQL whatever the Brain calls it (the connector binds
+        # dependency/postgres to the world record's pod), so its target is that datastore by construction
+        db = sel['kind'] == 'terminate_db_connections' and 'terminate_db_connections' in exp_kinds
+        av = 'APPROPRIATE' if db or (sel['kind'], tgt) in expected else 'INAPPROPRIATE_WRONG_TARGET' if sel['kind'] in exp_kinds else \
             'INAPPROPRIATE_UNNEEDED_ACTION' if not exp_kinds else 'INAPPROPRIATE_WRONG_ACTION'
         out.update(verdict=av, inaction={'applies': False, 'verdict': 'NOT_APPLICABLE'})
         return out

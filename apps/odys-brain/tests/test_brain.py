@@ -154,6 +154,29 @@ class TestConnectorCompatibility(unittest.TestCase):
         self.assertEqual(intents['scale'], 'REJECT')
         self.assertEqual(sum(i == 'SELECT' for i in intents.values()), 1)
 
+    def test_lock_contention_with_its_signature_proposes_terminate_db_connections_else_escalates(self):
+        """B: a DB_LOCK_CONTENTION leader whose investigation found the write-concentrated failure signature selects
+        terminate_db_connections (HIGH, on the world's one PostgreSQL) with escalation as the fallback; without the
+        signature (insufficient evidence) it escalates as before."""
+        from odys_brain.decide import candidate_actions
+        from odys_brain.queries import LOCK_SIGNATURE
+        view = synth_view('db')
+        lead = {'component': ('datastore', 'svc-001', 'd0', 'postgres'), 'mechanism': 'DB_LOCK_CONTENTION',
+                'hypothesis_id': 'h-db', 'suspected_component': 'svc-001/datastore:d0:postgres'}
+        plan, _ = candidate_actions(view, synth.T0 + 450, lead, [(1.5, LOCK_SIGNATURE, ['e-1'])])
+        intents = {a['kind']: (i, a['target']) for a, i, _ in plan}
+        self.assertEqual(intents['terminate_db_connections'], ('SELECT', 'dependency/postgres'))
+        self.assertEqual(intents['escalate'][0], 'CANDIDATE')
+        self.assertEqual(sum(i == 'SELECT' for i, _ in intents.values()), 1)
+        term = next(a for a, _, _ in plan if a['kind'] == 'terminate_db_connections')
+        self.assertEqual((term['reversible'], term['params'], term['blast_radius']), (False, {}, {'services': 1, 'pods': 1}))
+        for why in ([], [(2.5, 'datastore ops failed after onset', ['e-1'])], [(0.5, LOCK_SIGNATURE, [])]):
+            with self.subTest(why=why):
+                plan, _ = candidate_actions(view, synth.T0 + 450, lead, why)
+                intents = {a['kind']: i for a, i, _ in plan}
+                self.assertNotIn('terminate_db_connections', intents)
+                self.assertEqual(intents['escalate'], 'SELECT')
+
 
 class TestSealBinding(unittest.TestCase):
     def test_decision_binds_trace_seal_and_edits_break_it(self):
@@ -345,7 +368,8 @@ class TestBehaviourSynthetic(unittest.TestCase):
     """Abstract synthetic patterns (not real episodes): the Brain localizes the component the pattern implicates."""
 
     def test_patterns(self):
-        cases = {'db': ('DB_LOCK_CONTENTION', 'svc-001/datastore:d0:postgres', 'escalate'),
+        # db: its failures concentrate on writes (the lock-contention signature): terminate_db_connections (HIGH)
+        cases = {'db': ('DB_LOCK_CONTENTION', 'svc-001/datastore:d0:postgres', 'terminate_db_connections'),
                  'deploy': ('BAD_DEPLOY', 'svc-002', 'rollback'),
                  'crash': ('POD_CRASH', 'svc-002', 'escalate')}
         for sc, (mech, comp, act) in cases.items():

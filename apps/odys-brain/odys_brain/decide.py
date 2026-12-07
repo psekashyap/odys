@@ -11,16 +11,19 @@ from . import NAME, VERSION, authority as authority_mod, candidate, explain
 from .common import Refused, contracts, iso, sha256_obj
 from .hypotheses import call_edges, generate
 from .investigate import DEFAULT_BUDGET, Evidence, investigate
-from .queries import anomaly_context
+from .queries import LOCK_SIGNATURE, anomaly_context
 from .sequence import EXPIRES_AFTER_S, changes as sequence_changes
 from .view import BASELINE_S, BUCKET_S, CONFIRM, detect
 
 MODES = ('OBSERVE', 'SHADOW')
 DATA_STATES = ('LIVE', 'REPLAY', 'SYNTHETIC')
-POLICY = {'policy_id': 'odys-brain.local-precheck.v1',
+POLICY = {'policy_id': 'odys-brain.local-precheck.v2',
           'checks': ['mode is OBSERVE or SHADOW', 'action kind is in the connector vocabulary',
-                     'a non-escalate action targets one world application workload (deployment/svc-NNN)',
-                     'blast radius <= 1 service and <= 5 pods', 'a non-escalate action is reversible',
+                     'a non-escalate action targets one world application workload (deployment/svc-NNN), or '
+                     'terminate_db_connections targets the world\'s one PostgreSQL (dependency/postgres)',
+                     'blast radius <= 1 service and <= 5 pods',
+                     'a non-escalate action is reversible, except terminate_db_connections, which is HIGH: it runs only '
+                     'with a human approval bound to its decision hash',
                      'evidence grade is STRONG or MODERATE for a non-escalate action (rule evidence); at least WEAK for '
                      'escalate (a WEAK action on model authority needs ACT_LOW streams, which v1 caps at ADVISE)',
                      'symptoms are still active at the cutoff',
@@ -29,6 +32,7 @@ POLICY = {'policy_id': 'odys-brain.local-precheck.v1',
 POLICY_SHA = sha256_obj(POLICY)
 ACTIONS = tuple(contracts.CONNECTOR_ACTIONS)
 APP_TARGET = re.compile(r'^deployment/svc-\d+$')
+DB_TARGET = 'dependency/postgres'   # the world's one PostgreSQL (the connector binds it through the world record)
 
 
 # ---------------------------------------------------------------------------------------------- actions
@@ -47,8 +51,10 @@ def _revision(view, t, w):
     return max(revs) if revs else None
 
 
-def candidate_actions(view, t, leader):
-    """[(action dict, intended status, reason)] for the leading hypothesis (status before policy/outcome rules)."""
+def candidate_actions(view, t, leader, why=()):
+    """[(action dict, intended status, reason)] for the leading hypothesis (status before policy/outcome rules). `why`: the
+    leader's investigation effects [(factor, reason, evidence ids)]; a DB_LOCK_CONTENTION leader whose effects carry the
+    lock-contention signature (queries.LOCK_SIGNATURE) gets terminate_db_connections, else it is escalated."""
     c, m = leader['component'], leader['mechanism']
     owner = c[1] if c[0] in ('service', 'datastore', 'queue', 'workload') else None
     w = owner or 'unlocalized'
@@ -108,6 +114,20 @@ def candidate_actions(view, t, leader):
         out = [(act('scale', {'replicas': pods + 1}, npods=pods + 1), 'SELECT', 'add capacity to drain in-flight work'),
                (act('load_shed', {'level_pct': 20}), 'CANDIDATE', 'shed load if scaling is not approved'),
                (act('restart', {}), 'REJECT', 'a restart drops in-flight work and adds no capacity')]
+    elif m == 'DB_LOCK_CONTENTION' and c[0] == 'datastore' and any(r == LOCK_SIGNATURE and f > 1 for f, r, _ in why):
+        # The world's one PostgreSQL (the connector resolves dependency/postgres through the world record its RBAC was
+        # generated with); the Brain-safe view names only the opaque slot, never the resource.
+        term = {'action_id': 'a-terminate-db-connections-%s' % w, 'kind': 'terminate_db_connections',
+                'target': DB_TARGET, 'params': {}, 'addresses_hypothesis_ids': hid_, 'reversible': False,
+                'blast_radius': {'services': 1, 'pods': 1}}
+        out = [(term, 'SELECT', 'failures on the postgres datastore %s of %s concentrate on writes (lock-contention '
+                'signature): ending the other sessions of its database releases the held locks (HIGH: waits for an '
+                'approval)' % (comp, w)),
+               (esc('suspected lock contention on dependency %s of %s; terminate_db_connections awaits approval' % (comp, w)),
+                'CANDIDATE', 'fallback if the termination is not approved'),
+               (act('restart', {}), 'REJECT', 'restarting the caller does not release locks held in its datastore'),
+               (act('scale', {'replicas': pods + 1}), 'REJECT', 'more callers add load to the contended datastore'),
+               (act('rollback', {}), 'REJECT', norollout('no change of %s to undo' % w))]
     elif m in ('DB_LOCK_CONTENTION', 'CACHE_LATENCY', 'OBJECT_STORE_LATENCY'):
         out = [(esc('suspected degradation of dependency %s of %s (%s); no application action restores it' % (comp, w, m)), 'SELECT',
                 'the degraded component is a datastore dependency: escalate (justified application inaction)'),
@@ -150,12 +170,13 @@ def precheck(action, mode, grade, active, gates=(), basis=None):
     if action['kind'] not in ACTIONS:
         bad.append('action kind %s is not in the connector vocabulary' % action['kind'])
     if not esc:
-        if not APP_TARGET.match(action['target']):
+        db = action['kind'] == 'terminate_db_connections'
+        if not (APP_TARGET.match(action['target']) or (db and action['target'] == DB_TARGET)):
             bad.append('target %s is not a world application workload' % action['target'])
         br = action['blast_radius']
         if br['services'] > POLICY['max_services'] or br['pods'] > POLICY['max_pods']:
             bad.append('blast radius %d services / %d pods exceeds 1 / %d' % (br['services'], br['pods'], POLICY['max_pods']))
-        if not action['reversible']:
+        if not action['reversible'] and not db:
             bad.append('the action is not reversible')
         on_models = basis == 'MODEL_AUTHORITY' and grade == 'WEAK' and action['kind'] not in contracts.HIGH_FLOOR_ACTIONS
         if grade not in ('STRONG', 'MODERATE') and not on_models:
@@ -494,7 +515,7 @@ def _incident(view, det, t, ev, scores, rejected, mode, budget, clock, auth, res
                          % (iso(t), len(det['confirmed'])))
         note = 'symptoms are no longer active at the cutoff (no confirmed signal anomalous in the last two buckets, no ' \
                'crash/kill event in the last 60 s); the sequence stop rule has not fired'
-    plan, pods_assumed = candidate_actions(view, t, lead)
+    plan, pods_assumed = candidate_actions(view, t, lead, inv['why'].get(lead['hypothesis_id'], []))
     svc, wl = explain.owner_service(lead), explain.owner_workload(lead)
     ma = explain.model_assessment(scores, ev, svc, auth)
     conf = explain.fused_confidence(p, ma)

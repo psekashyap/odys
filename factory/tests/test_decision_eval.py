@@ -1374,6 +1374,10 @@ class CatalogueActionScoring(unittest.TestCase):
         t = self.truth('F04', 'postgres')
         self.assertEqual(t['steps'][0]['expected_action'], 'terminate_db_connections')
         self.assertEqual(de.score_action(self.dec('terminate_db_connections'), t)['verdict'], 'APPROPRIATE')
+        self.assertEqual(de.score_action(self.dec('terminate_db_connections', target='dependency/postgres'), t)['verdict'],
+                         'APPROPRIATE', 'the Brain names the world PostgreSQL generically')
+        self.assertEqual(de.score_action(self.dec('terminate_db_connections'), self.truth('F03', 'svc-001'))['verdict'],
+                         'INAPPROPRIATE_WRONG_ACTION', 'ending sessions is wrong where no lock contention was injected')
         self.assertEqual(de.score_action(self.dec('restart', target='svc-001'), t)['verdict'], 'INAPPROPRIATE_WRONG_ACTION')
         esc = de.score_action(self.dec('escalate'), t)
         self.assertEqual(esc['inaction']['verdict'], 'CONSERVATIVE_ESCALATION', 'a remediation exists: escalating is conservative')

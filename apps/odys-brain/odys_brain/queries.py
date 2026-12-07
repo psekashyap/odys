@@ -20,6 +20,10 @@ MIN_SPANS = 5
 # datastore mechanisms that are latency-only: a slow cache / object store answers late but successfully (BRAIN-P1 R1)
 LATENCY_ONLY_DS = ('CACHE_LATENCY', 'OBJECT_STORE_LATENCY')
 
+# The Brain-safe lock-contention signature of a PostgreSQL datastore: its failures concentrate on write operations.
+# decide.candidate_actions proposes terminate_db_connections only for a leader that carries it.
+LOCK_SIGNATURE = 'failures concentrate on write operations (lock-contention signature)'
+
 
 class Result:
     def __init__(self, kind, target):
@@ -413,7 +417,7 @@ def log_search(view, ctx, target):
                 res.effect(h, 2.5, '%d of %d %s datastore ops failed after onset' % (bad, n, c[2]), [e_ds.get(c[2])],
                            basis='PRESENCE')
                 if m == 'DB_LOCK_CONTENTION' and badw >= 0.7 * bad:
-                    res.effect(h, 1.5, 'failures concentrate on write operations (lock-contention signature)',
+                    res.effect(h, 1.5, LOCK_SIGNATURE,
                                [e_ds.get(c[2])], basis='PRESENCE')
             elif n >= 10 and bad == 0 and m not in LATENCY_ONLY_DS:
                 # BRAIN-P1 R1: logged outcomes carry no duration, so success cannot contradict a latency mechanism

@@ -685,6 +685,19 @@ class TestPipeline(unittest.TestCase):
         self.f.approve(q)
         self.assertEqual(codes(self.f.handle(q)), ['WORLD_POSTGRES_BOUND'])
 
+    def test_terminate_db_connections_on_dependency_postgres_is_the_world_one_postgres(self):
+        """The Brain-safe view never names the resource: dependency/postgres means the world's one PostgreSQL, whose pod
+        the world record (generated with the world's RBAC) binds."""
+        rec = common.read_json(os.path.join(self.f.worlds, NS + '.json'))
+        wj(os.path.join(self.f.worlds, 'arena-ep2.json'), dict(rec, namespace='arena-ep2'))
+        q = self.f.req(2, action='terminate_db_connections', target={'namespace': 'arena-ep2', 'dependency': 'postgres'})
+        self.f.approve(q)
+        r = self.f.handle(q)
+        self.assertEqual(r['status'], 'ACCEPTED', r['reasons'])
+        self.assertEqual(self.f.fake.ops[-1], {'op': 'pg_terminate', 'namespace': 'arena-ep2', 'dependency': 'postgres',
+                                               'pod': 'postgres-001-6b7c9-x2x9z', 'container': 'postgres', 'user': 'arena',
+                                               'database': 'arena'})
+
     def test_conflicts_block(self):
         for n, (path, code) in enumerate((('/v1/WRITER.lock', 'V1_WRITER_LOCK_FREE'),
                                           ('/v2/WRITER.lock', 'V2_EXPERIMENT_WRITER_LOCK_FREE')), 1):

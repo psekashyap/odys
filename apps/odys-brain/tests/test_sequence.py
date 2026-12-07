@@ -787,7 +787,7 @@ class TestEvidencePointers(unittest.TestCase):
             shutil.rmtree(out)
             for d in ds:
                 for a in d['candidate_actions']:
-                    self.assertRegex(a['target'], r'^(deployment/svc-\d+|workload/[A-Za-z0-9._-]+)$')
+                    self.assertRegex(a['target'], r'^(deployment/svc-\d+|workload/[A-Za-z0-9._-]+|dependency/postgres)$')
                     self.assertEqual(a['idempotency_key'],
                                      contracts.action_key(seq['incident_id'], a['kind'], a['target']))
 
