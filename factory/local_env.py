@@ -2099,6 +2099,36 @@ def campaign_authority_evaluate(out_root, run=_authority_tool):
     return {'status': 'DONE' if rc == 0 else 'FAILED', 'rc': rc, 'output': out[-2000:]}
 
 
+# ---- each SHADOW model stream's agreement with the truth, over the campaign (evaluator plane)
+MODEL_AGREEMENT_PY = os.path.join(DEMO, 'model_detection.py')     # launched as a child, never imported
+MODEL_AGREEMENT_FILE = 'MODEL-AGREEMENT-CAMPAIGN.json'             # <post-seal dir>/, written by the tool
+MODEL_AGREEMENT_TIMEOUT_S = 300
+
+
+def campaign_model_agreement(out_dir, run=_authority_tool):
+    """Once a campaign's post-seal ended: `model_detection.py --agreement-campaign <post-seal dir>` sums, per model stream,
+    the agreement records the evaluator wrote after each episode's seal (run/<ep>/eval-seq/MODEL-AGREEMENT.json, pipeline
+    run-seq) into <post-seal dir>/MODEL-AGREEMENT-CAMPAIGN.json. Evaluator plane: it reads no Brain input and is never one.
+    Returns {'status': DONE | FAILED | NOT_RUN, 'path', and for DONE 'episodes' (counted) and 'streams' {stream: {agree,
+    judged, abstained, agreement_rate}}, else 'reason'}. Never raises, and changes no episode or campaign result."""
+    path = os.path.join(out_dir, MODEL_AGREEMENT_FILE)
+    res = {'status': 'NOT_RUN', 'path': path}
+    if not os.path.isdir(os.path.join(out_dir, 'run')):
+        return dict(res, reason='no post-seal run under %s' % out_dir)
+    try:
+        rc, out = run([sys.executable, '-I', '-B', MODEL_AGREEMENT_PY, '--agreement-campaign', out_dir], MODEL_AGREEMENT_TIMEOUT_S)
+    except Exception as x:  # noqa: BLE001 -- recorded
+        rc, out = None, '%s: %s' % (type(x).__name__, x)
+    if rc != 0:
+        return dict(res, status='FAILED', reason='exit %s: %s' % (rc, (out or '')[-500:]))
+    try:
+        doc = common.read_json(path)
+        streams = {m: {k: s[k] for k in ('agree', 'judged', 'abstained', 'agreement_rate')} for m, s in sorted(doc['streams'].items())}
+        return dict(res, status='DONE', episodes=doc.get('counted'), streams=streams)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as x:
+        return dict(res, status='FAILED', reason='exit 0 without a readable %s (%s)' % (MODEL_AGREEMENT_FILE, type(x).__name__))
+
+
 def post_seal_steps(base_store, campaign_path, episode_id, out, approve_high=None, mode=None, py=None, authority=None,
                     campaign_record=False):
     """[(step, argv)] of the post-seal pipeline of one episode into `out` (post_seal; replay_campaign.steps runs the same two
@@ -2505,7 +2535,7 @@ def balloon_at_launch():
 def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=None, mode=REMEDIATION_MODE_AUTO, approve_high=None,
             prom_port=PROM_PORT_BASE, tools=None, runner=_launch, now=None, clock=None, prepare=prepare_images, busy=busy_host,
             clusters=None, resume=None, post_seal_root=None, post_seal_fn=post_seal, authority_run=_authority_tool,
-            science_fn=episode_science, balloon=balloon_at_launch, live_loop=None):
+            science_fn=episode_science, balloon=balloon_at_launch, live_loop=None, agreement_run=_authority_tool):
     """`odys run S|--all` on the ODYS-owned Factory-topology cluster(s): the campaign runner. Each scenario is one episode
     through the Factory's own runner, recorded in the campaign record <store>/campaigns/<id>/CAMPAIGN.json.
 
@@ -2544,6 +2574,11 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
     post-seal, Q1/Q2 of every episode of the campaign, VALID or INVALID (science_fn, default episode_science), into
     <post_seal_root>/<campaign id>/episode-science; its status, path and counts are recorded as episode_science and never
     change the campaign's status (_campaign_science).
+
+    Model agreement (post-seal root given, not for a plan): at the end of each invocation, after the authority evaluation,
+    campaign_model_agreement (agreement_run runs the tool) sums each model stream's agreement with the truth over every
+    episode of the campaign into <post_seal_root>/<campaign id>/MODEL-AGREEMENT-CAMPAIGN.json; recorded as model_agreement
+    (and printed by `odys run` beside the episode science), never a change of the campaign's status.
 
     Live remediation loop (not for a plan): right before each wave, for every child of it, the cluster's lane root
     <cluster home>/live-lane is ensured (ensure_lane_root) and ONE live loop is started (live_loop, default LiveLoops for
@@ -2833,6 +2868,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
         camp['conformance'] = _campaign_conformance(camp['episodes'])          # shown, never a change of status
         if camp.get('post_seal_root') and not plan_only:     # the scorecards exist: the evaluator reassesses model authority
             camp['authority_evaluation'] = campaign_authority_evaluate(camp['post_seal_root'], run=authority_run)
+            camp['model_agreement'] = campaign_model_agreement(camp['post_seal_dir'], run=agreement_run)   # shown, never a status
         watch = [f for f in hold_list(base_store).split(':') if f] + \
             [p for sl in slots for p in (home_paths(sl['home'])['stop'], store_mod.paths(sl['store'])['stop'])]
         _campaign_science(camp, cp['record'], bool(results) or resealed, not left and status != 'INTERRUPTED', watch, science_fn)
@@ -2846,7 +2882,7 @@ def execute(home, store, scenarios, name=DEFAULT_NAME, plan_only=False, profile=
             'world_fit': first['fit'], 'remediation': REMEDIATION, 'campaign_id': cid, 'campaign': cp['record'],
             'post_seal_dir': camp.get('post_seal_dir'), 'post_seal': camp['post_seal'], 'conformance': camp.get('conformance'),
             'resumed': bool(resume),
-            'episode_science': camp.get('episode_science')}
+            'episode_science': camp.get('episode_science'), 'model_agreement': camp.get('model_agreement')}
 
 
 def cluster_exists(slot, sh=None, lab_cls=None):

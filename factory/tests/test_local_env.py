@@ -2098,6 +2098,7 @@ class LocalFactory(LocalFactoryBase):
         kw.setdefault('balloon', lambda: {'decision': 'ADMIT', 'reason': 'a double', 'measured_at': 'campaign launch'})
         kw.setdefault('authority_run', lambda argv, timeout: (1, 'the authority tools are doubles here'))
         kw.setdefault('science_fn', lambda *a, **k: {'status': 'OK', 'reason': 'the episode science step is a double here'})
+        kw.setdefault('agreement_run', lambda argv, timeout: (1, 'the model agreement tool is a double here'))
         return le.execute(self.home, self.store, scenarios, **kw)
 
     # ---- earned model authority on the run path
@@ -3257,6 +3258,93 @@ class LocalFactory(LocalFactoryBase):
         reason = dict(out, episode_science={'status': 'STOPPED', 'reason': 'a hold or STOP exists'})
         self.assertIn('Episode science (Q1/Q2): STOPPED  (a hold or STOP exists)', cli._human('run', reason))
         self.assertNotIn('Episode science', cli._human('run', out))
+
+    # ---- each model stream's agreement with the truth, over the campaign (apps/odys-cli/model_detection.py)
+    def test_the_run_summary_shows_the_model_agreement_per_stream(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('odys_local_summary', os.path.join(lab_env.REPO, 'apps', 'odys-cli', 'odys_local.py'))
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        out = {'status': 'COMPLETE', 'campaign_id': 'c1', 'resumed': False, 'execution': 'BOUNDED', 'clusters': ['odys-local'],
+               'profile': 'small-sparse', 'mode': 'shadow', 'approve_high': None, 'reason': '', 'results': [], 'not_launched': [],
+               'campaign': '/s/CAMPAIGN.json', 'post_seal_dir': None,
+               'episode_science': {'status': 'OK', 'episodes': 2, 'q1': {'VALID': 2}, 'q2': {}, 'path': '/p/episode-science'}}
+        done = dict(out, model_agreement={'status': 'DONE', 'episodes': 2, 'path': '/p/MODEL-AGREEMENT-CAMPAIGN.json', 'streams': {
+            'M1': {'agree': 4, 'judged': 6, 'abstained': 0, 'agreement_rate': 0.666667},
+            'M5-D01': {'agree': 0, 'judged': 0, 'abstained': 3, 'agreement_rate': None}}})
+        text = cli._human('run', done)
+        self.assertIn('Model agreement: M1 4/6 (66.7%), M5-D01 0/0 (abstained)  (2 episodes)  /p/MODEL-AGREEMENT-CAMPAIGN.json', text)
+        lines = text.split('\n')
+        self.assertEqual(lines.index([x for x in lines if x.startswith('Model agreement')][0]),
+                         lines.index([x for x in lines if x.startswith('Episode science')][0]) + 1, 'next to the episode science')
+        failed = dict(out, model_agreement={'status': 'FAILED', 'reason': 'exit 2'})
+        self.assertIn('Model agreement: FAILED  (exit 2)', cli._human('run', failed))
+        self.assertNotIn('Model agreement', cli._human('run', out))
+
+    def agreement_double(self, rc=0, streams=None):
+        """model_detection.py --agreement-campaign double: records each call and writes the campaign file it names."""
+        calls = []
+
+        def run(argv, timeout):
+            calls.append(argv)
+            if rc == 0:
+                d = argv[argv.index('--agreement-campaign') + 1]
+                with open(os.path.join(d, le.MODEL_AGREEMENT_FILE), 'w') as fh:
+                    json.dump({'schema': 'odys.evaluator.model-agreement-campaign.v1', 'counted': 1, 'streams': streams or {
+                        'M1': {'agree': 3, 'disagree': 1, 'abstained': 0, 'judged': 4, 'agreement_rate': 0.75, 'episodes': 1,
+                               'verdicts': {'DETECTED': 1}}}}, fh)
+            return rc, 'double'
+        return run, calls
+
+    def test_the_campaign_model_agreement_runs_at_the_end_and_is_recorded(self):
+        runner, _ = self.recorder()
+        root = os.path.join(self.d, 'ps')
+        ps0, _ = self.post_sealer()
+
+        def ps(base, cstore, record, cid, ep, ps_root, approve_high=None, mode=None):
+            os.makedirs(os.path.join(le.post_seal_dir(ps_root, cid), 'run'), mode=0o700, exist_ok=True)
+            return ps0(base, cstore, record, cid, ep, ps_root, approve_high, mode)
+        run, calls = self.agreement_double()
+        out = self.execute(['F01', 'F03'], runner=runner, post_seal_root=root, post_seal_fn=ps, agreement_run=run)
+        psd = le.post_seal_dir(os.path.realpath(root), out['campaign_id'])
+        self.assertEqual(calls, [[sys.executable, '-I', '-B', le.MODEL_AGREEMENT_PY, '--agreement-campaign', psd]], 'once, at the end')
+        rec = common.read_json(out['campaign'])
+        self.assertEqual(rec['model_agreement'], out['model_agreement'])
+        self.assertEqual((out['model_agreement']['status'], out['model_agreement']['path'], out['model_agreement']['episodes']),
+                         ('DONE', os.path.join(psd, le.MODEL_AGREEMENT_FILE), 1))
+        self.assertEqual(out['model_agreement']['streams'], {'M1': {'agree': 3, 'judged': 4, 'abstained': 0, 'agreement_rate': 0.75}})
+        # a plan never runs it
+        self.execute(['F01'], runner=runner, plan_only=True, post_seal_root=root, post_seal_fn=ps, agreement_run=run)
+        self.assertEqual(len(calls), 1)
+
+    def test_a_model_agreement_failure_is_recorded_and_never_changes_the_campaign(self):
+        runner, _ = self.recorder()
+        root = os.path.join(self.d, 'ps')
+        ps0, _ = self.post_sealer()
+
+        def ps(base, cstore, record, cid, ep, ps_root, approve_high=None, mode=None):
+            os.makedirs(os.path.join(le.post_seal_dir(ps_root, cid), 'run'), mode=0o700, exist_ok=True)
+            return ps0(base, cstore, record, cid, ep, ps_root, approve_high, mode)
+        run, calls = self.agreement_double(rc=2)
+        out = self.execute(['F01'], runner=runner, post_seal_root=root, post_seal_fn=ps, agreement_run=run)
+        self.assertEqual((out['status'], out['model_agreement']['status']), ('COMPLETE', 'FAILED'))
+
+        def boom(argv, timeout):
+            raise OSError('cannot start')
+        out = self.execute(['F01'], runner=runner, post_seal_root=root, post_seal_fn=ps, agreement_run=boom)
+        self.assertEqual((out['status'], out['model_agreement']['status']), ('COMPLETE', 'FAILED'))
+
+    def test_no_post_seal_run_no_model_agreement(self):
+        run, calls = self.agreement_double()
+        r = le.campaign_model_agreement(os.path.join(self.d, 'nothing'), run=run)
+        self.assertEqual((r['status'], calls), ('NOT_RUN', []))
+
+    def test_the_real_model_agreement_tool_aggregates_the_campaign(self):
+        psd = os.path.join(self.d, 'ps', 'c-1')
+        os.makedirs(os.path.join(psd, 'run'), mode=0o700)
+        r = le.campaign_model_agreement(psd)
+        self.assertEqual((r['status'], r['episodes'], r['streams']), ('DONE', 0, {}))
+        self.assertEqual(common.read_json(r['path'])['schema'], 'odys.evaluator.model-agreement-campaign.v1')
 
     def science_stub(self, body):
         stub = os.path.join(self.d, 'stub-science.py')

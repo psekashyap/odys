@@ -17,18 +17,49 @@ any scoring window (a pod crash lasts about 3 s) has no overlapping window: that
 
 --root defaults to the ledger's own directory (<root>/<campaign_id>/run/<episode>/models/scores). The method is the one
 used for the 2026-11-20 campaign report; test_model_detection.py pins it.
+
+Agreement with the truth (post-seal, evaluator plane). The same per-fault description also counts, over the windows of the
+fault TARGET, how often each stream agreed with the truth: a window that overlaps the fault's active interval and carries
+ANOMALOUS agrees, a window outside it that carries NOT_ANOMALOUS agrees, the opposite verdict disagrees, and a record without
+either verdict (NOT_SCOREABLE, NO_THRESHOLD) abstains. Windows of other services are described as above, not counted.
+
+  python3 -I -B apps/odys-cli/model_detection.py --agreement-episode <run>/<episode>
+      -> <run>/<episode>/eval-seq/MODEL-AGREEMENT.json (stamped, written once, 0444). The truth is the evaluator's: the
+         stamped eval-seq/SEQUENCE-EVALUATION.json that factory/decision_eval.py writes only after the Brain decisions were
+         sealed and its truth gate admitted the read (sealed_before_truth); without it nothing is read or written. Each
+         fault's active interval is [applied_at, removed_at], closed earlier at the end of the ODYS remediation the fault
+         journal attributes its clearing to when the evaluator resolved one (remediation_clearing). Per stream: agree,
+         disagree, abstained, the agreement rate agree / (agree + disagree), and the stream's verdict for the episode
+         (DETECTED, PARTIAL, MISSED, NO_FAULT_WINDOW, ABSTAINED, NO_TARGET_WINDOWS). pipeline.py run-seq runs it after the
+         evaluator scored each episode;
+  python3 -I -B apps/odys-cli/model_detection.py --agreement-campaign <post-seal dir>
+      -> <post-seal dir>/MODEL-AGREEMENT-CAMPAIGN.json: per stream the totals over every episode of the run that has a
+         verifying record (the others are listed NO_RECORD or INVALID_RECORD), recomputed and replaced whole on each call.
+         `odys run` runs it at the end of a campaign and prints its one-line summary.
+Both are evaluator-only records: they are never staged for the Brain, never part of the Brain-safe view, and never served
+as a Brain origin. They write only to these fixed evaluator paths, never to a caller's --out.
 """
 import argparse
 import datetime as dt
 import glob
+import hashlib
 import json
 import os
 import re
 import sys
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+from factory import common  # noqa: E402  (stdlib only: canonical JSON, content stamps, write-once records)
+
 SCHEMA = 'odys.evaluator.model-detection.v1'
 FIELDS = ('scored', 'not_scoreable', 'pre_fault_alarms_target', 'pre_fault_alarms_any', 'pre_fault_windows_target', 'fault_windows_target',
-          'fault_alarms_target', 'fault_alarms_other_services', 'post_fault_alarms_target')
+          'fault_alarms_target', 'fault_alarms_other_services', 'post_fault_alarms_target', 'post_fault_windows_target',
+          'fault_judged_target', 'agree_target', 'disagree_target', 'abstained_target')
+JUDGED = ('ANOMALOUS', 'NOT_ANOMALOUS')          # the verdicts that agree or disagree; any other abstains
+OPEN_END = dt.datetime.max.replace(tzinfo=dt.timezone.utc)      # a fault the journal never records removed
 
 
 _TS = re.compile(r'^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(?:Z|\+00:00)$')
@@ -46,8 +77,10 @@ def ts(s):
 
 def describe(scores_dir, target, applied_at, removed_at):
     """{stream: counts} for one fault. Windows ending at or before application are pre-fault; windows that overlap
-    (applied, removed) are fault windows; later windows are post-fault."""
-    a, r = ts(applied_at), ts(removed_at)
+    (applied, removed) are fault windows; later windows are post-fault. removed_at None: the fault is active to the end.
+    Over the target's windows, agree_target / disagree_target / abstained_target count agreement with the truth (module
+    docstring); fault_judged_target counts the fault windows of the target that carry ANOMALOUS or NOT_ANOMALOUS."""
+    a, r = ts(applied_at), (ts(removed_at) if removed_at else OPEN_END)
     out = {}
     for p in sorted(glob.glob(os.path.join(scores_dir, '*.json'))):
         with open(p) as f:
@@ -59,9 +92,17 @@ def describe(scores_dir, target, applied_at, removed_at):
                                    first_alarm_top_features=None, max_target_score_in_fault=None))
         if s.get('status') != 'SCORED':
             o['not_scoreable'] += 1
+            o['abstained_target'] += sub == target
             continue
         o['scored'] += 1
         alarm = s.get('verdict') == 'ANOMALOUS'
+        if sub == target:
+            in_fault = w0 < r and w1 > a
+            if s.get('verdict') not in JUDGED:
+                o['abstained_target'] += 1
+            else:
+                o['agree_target' if alarm == in_fault else 'disagree_target'] += 1
+                o['fault_judged_target'] += in_fault
         if w1 <= a:
             o['pre_fault_alarms_any'] += alarm
             if sub == target:
@@ -80,6 +121,7 @@ def describe(scores_dir, target, applied_at, removed_at):
             else:
                 o['fault_alarms_other_services'] += alarm
         elif sub == target:
+            o['post_fault_windows_target'] += 1
             o['post_fault_alarms_target'] += alarm
     return out
 
@@ -141,6 +183,211 @@ def render(doc):
     return '\n'.join(lines) + '\n\n' + doc['statement'] + '\n'
 
 
+# ---------------------------------------------------------------------------------------- agreement with the truth
+AGREEMENT_SCHEMA = 'odys.evaluator.model-agreement.v1'
+CAMPAIGN_SCHEMA = 'odys.evaluator.model-agreement-campaign.v1'
+AGREEMENT_FILE = 'MODEL-AGREEMENT.json'              # <run>/<episode>/eval-seq/
+CAMPAIGN_FILE = 'MODEL-AGREEMENT-CAMPAIGN.json'      # <post-seal dir>/
+WORK_DIR = 'eval-seq'                                # decision_eval.WORK_DIR: the evaluator's own directory of an episode
+EVALUATION = 'SEQUENCE-EVALUATION.json'             # decision_eval.EVALUATION
+SEQ_EVAL_SCHEMA = 'odys.decision-sequence-eval.5s.v1'
+EPISODE_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
+AGREEMENT_RULE = ('per fault, over the scored windows of its target service: a window that overlaps the active interval '
+                  '[applied_at, end] with verdict ANOMALOUS agrees, one outside it with verdict NOT_ANOMALOUS agrees, the '
+                  'opposite verdict disagrees; NOT_SCOREABLE and NO_THRESHOLD abstain. end is the journal\'s removal, or the '
+                  'earlier end of the ODYS remediation the evaluator resolved as clearing the fault (remediation_clearing). '
+                  'agreement_rate = agree / (agree + disagree). Windows of other services are described, not counted; a '
+                  'target that is the target of two faults is counted once per fault.')
+STATEMENT = ('Evaluator plane, after the seal: label-aligned agreement of each SHADOW stream with the truth, with each record\'s '
+             'own frozen threshold. A stream that did not score abstained; it never disagreed. Never a Brain input.')
+
+
+class AgreementRefused(Exception):
+    """No agreement record can be built or written (the reason is the message): nothing was written."""
+
+
+def _rate(agree, disagree):
+    return round(agree / (agree + disagree), 6) if agree + disagree else None
+
+
+def stream_verdict(steps, agree, disagree, abstained):
+    """A stream's verdict for one episode from its per-fault descriptions: ABSTAINED / NO_TARGET_WINDOWS when no target
+    window carries a verdict; NO_FAULT_WINDOW when no fault has a judged window of its target in its active interval;
+    else DETECTED (every such fault alarmed), PARTIAL (some) or MISSED (none)."""
+    if agree + disagree == 0:
+        return 'ABSTAINED' if abstained else 'NO_TARGET_WINDOWS'
+    judged = [o for o in steps if o['fault_judged_target']]
+    if not judged:
+        return 'NO_FAULT_WINDOW'
+    hit = sum(1 for o in judged if o['fault_alarms_target'])
+    return 'DETECTED' if hit == len(judged) else 'PARTIAL' if hit else 'MISSED'
+
+
+def _evaluation(ep_dir):
+    """The evaluator's stamped sequence evaluation of an episode, only once it records the seal before the truth read."""
+    p = os.path.join(ep_dir, WORK_DIR, EVALUATION)
+    if not os.path.isfile(p):
+        raise AgreementRefused('no sequence evaluation at %s: the evaluator has not sealed the sequence and read truth' % p)
+    try:
+        ev = common.read_json(p)
+    except (OSError, ValueError) as e:
+        raise AgreementRefused('the sequence evaluation %s is unreadable (%s)' % (p, type(e).__name__))
+    if not isinstance(ev, dict) or ev.get('schema') != SEQ_EVAL_SCHEMA or not common.verify_stamp(ev):
+        raise AgreementRefused('the sequence evaluation %s does not verify (schema, content stamp)' % p)
+    if ev.get('sealed_before_truth') is not True:
+        raise AgreementRefused('the sequence evaluation %s does not record the decisions sealed before truth was read' % p)
+    if ev.get('episode_id') != os.path.basename(ep_dir):
+        raise AgreementRefused('the sequence evaluation %s names another episode (%s)' % (p, ev.get('episode_id')))
+    return ev
+
+
+def episode_agreement(ep_dir):
+    """The stamped agreement record of one evaluated episode (not written). Refused (AgreementRefused) before any score
+    record is read unless the evaluator's sequence evaluation verifies and records the seal before truth."""
+    ep_dir = os.path.abspath(ep_dir)
+    ev = _evaluation(ep_dir)
+    truth = ev.get('truth') or {}
+    cleared = {r.get('step_id'): r['cleared_at'] for r in ((truth.get('remediation_clearing') or {}).get('steps') or [])
+               if isinstance(r, dict) and r.get('cleared_at')}
+    scores = os.path.join(ep_dir, 'models', 'scores')
+    has_scores = bool(glob.glob(os.path.join(scores, '*.json')))
+    faults, per = [], {}
+    try:
+        for s in truth.get('steps') or []:
+            sid = s.get('step_id')
+            if sid in cleared:
+                end, src = cleared[sid], 'REMEDIATION_CLEARING'
+            else:
+                end, src = s.get('removed_at'), 'JOURNAL_REMOVAL' if s.get('removed_at') else 'NOT_REMOVED'
+            streams = describe(scores, s['target'], s['applied_at'], end) if has_scores else {}
+            faults.append({'step_id': sid, 'family': s.get('family'), 'target': s['target'], 'applied_at': s['applied_at'],
+                           'removed_at': s.get('removed_at'), 'active': [s['applied_at'], end], 'active_end_source': src,
+                           'streams': streams})
+            for m, o in streams.items():
+                per.setdefault(m, []).append(o)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise AgreementRefused('the score records or the truth of %s cannot be read (%s: %s)' % (ep_dir, type(e).__name__, str(e)[:200]))
+    out = {}
+    for m, steps in sorted(per.items()):
+        agree, disagree, abst = (sum(o[k] for o in steps) for k in ('agree_target', 'disagree_target', 'abstained_target'))
+        fj, fa = sum(o['fault_judged_target'] for o in steps), sum(o['fault_alarms_target'] for o in steps)
+        out[m] = {'agree': agree, 'disagree': disagree, 'abstained': abst, 'judged': agree + disagree,
+                  'agreement_rate': _rate(agree, disagree), 'fault_windows_judged': fj, 'fault_alarms': fa,
+                  'missed_fault_windows': fj - fa, 'false_alarms': disagree - (fj - fa),
+                  'verdict': stream_verdict(steps, agree, disagree, abst)}
+    return common.stamp({
+        'schema': AGREEMENT_SCHEMA, 'plane': 'EVALUATOR', 'episode_id': ev['episode_id'], 'scenario': ev.get('scenario'),
+        'status': 'DESCRIBED' if has_scores else 'NO_SCORE_RECORDS', 'episode_overall': ev.get('overall'),
+        'sealed_before_truth': True,
+        'sequence_evaluation': {'path': os.path.join(WORK_DIR, EVALUATION), 'content_sha256': ev['content_sha256']},
+        'truth': {k: truth.get(k) for k in ('truth_seal', 'onset_at', 'removed_at', 'fault_cleared_at')},
+        'rule': AGREEMENT_RULE, 'faults': faults, 'streams': out, 'statement': STATEMENT})
+
+
+def write_episode_agreement(ep_dir):
+    """(path, WRITTEN | EXISTS): the episode's record, written once (0444). An existing record is left as it is when it is
+    exactly this record; any other existing file is refused, never replaced."""
+    rec = episode_agreement(ep_dir)
+    path = os.path.join(os.path.abspath(ep_dir), WORK_DIR, AGREEMENT_FILE)
+    if os.path.lexists(path):
+        try:
+            old = common.read_json(path)
+        except (OSError, ValueError):
+            old = None
+        if isinstance(old, dict) and common.verify_stamp(old) and old.get('content_sha256') == rec['content_sha256']:
+            return path, 'EXISTS'
+        raise AgreementRefused('%s exists and is not this record: it is never replaced' % path)
+    common.write_once(path, rec, 0o444)
+    return path, 'WRITTEN'
+
+
+def _counted(run, ep):
+    """(status, record or None) of one episode's agreement record in a run."""
+    p = os.path.join(run, ep, WORK_DIR, AGREEMENT_FILE)
+    if not os.path.lexists(p):
+        return 'NO_RECORD', None
+    try:
+        rec = common.read_json(p)
+        ev = common.read_json(os.path.join(run, ep, WORK_DIR, EVALUATION))
+    except (OSError, ValueError):
+        return 'INVALID_RECORD', None
+    if not (isinstance(rec, dict) and rec.get('schema') == AGREEMENT_SCHEMA and common.verify_stamp(rec) and rec.get('episode_id') == ep
+            and isinstance(ev, dict) and (rec.get('sequence_evaluation') or {}).get('content_sha256') == ev.get('content_sha256')
+            and isinstance(rec.get('streams'), dict)):
+        return 'INVALID_RECORD', None
+    return 'COUNTED', rec
+
+
+def campaign_agreement(post_seal_dir):
+    """The stamped campaign aggregate (not written): per stream, the totals over every episode of <post_seal_dir>/run with a
+    verifying record. The episodes are those the run's Brain summary names and those with a record."""
+    d = os.path.abspath(post_seal_dir)
+    run = os.path.join(d, 'run')
+    if not os.path.isdir(run):
+        raise AgreementRefused('%s holds no post-seal run (run/)' % d)
+    ids = set()
+    try:
+        ids |= {e.get('episode_id') for e in common.read_json(os.path.join(run, 'SUMMARY.brain.json')).get('episodes') or []
+                if isinstance(e, dict)}
+    except (OSError, ValueError, AttributeError):
+        pass
+    ids |= {n for n in os.listdir(run) if os.path.lexists(os.path.join(run, n, WORK_DIR, AGREEMENT_FILE))}
+    episodes, totals = [], {}
+    for ep in sorted(x for x in ids if isinstance(x, str) and EPISODE_ID.match(x)):
+        status, rec = _counted(run, ep)
+        row = {'episode_id': ep, 'status': status}
+        if rec:
+            row.update(scenario=rec.get('scenario'), record=os.path.join('run', ep, WORK_DIR, AGREEMENT_FILE),
+                       record_sha256=rec['content_sha256'], verdicts={m: s.get('verdict') for m, s in sorted(rec['streams'].items())})
+            for m, s in rec['streams'].items():
+                t = totals.setdefault(m, {'agree': 0, 'disagree': 0, 'abstained': 0, 'episodes': 0, 'verdicts': {}})
+                for k in ('agree', 'disagree', 'abstained'):
+                    t[k] += int(s.get(k) or 0)
+                t['episodes'] += 1
+                t['verdicts'][s.get('verdict')] = t['verdicts'].get(s.get('verdict'), 0) + 1
+        episodes.append(row)
+    for t in totals.values():
+        t.update(judged=t['agree'] + t['disagree'], agreement_rate=_rate(t['agree'], t['disagree']),
+                 verdicts=dict(sorted(t['verdicts'].items())))
+    return common.stamp({
+        'schema': CAMPAIGN_SCHEMA, 'plane': 'EVALUATOR', 'campaign_id': os.path.basename(d), 'run': 'run',
+        'episodes': episodes, 'counted': sum(1 for e in episodes if e['status'] == 'COUNTED'),
+        'streams': dict(sorted(totals.items())), 'rule': AGREEMENT_RULE, 'statement': STATEMENT})
+
+
+def write_campaign_agreement(post_seal_dir):
+    """Recompute the campaign aggregate and replace <post_seal_dir>/MODEL-AGREEMENT-CAMPAIGN.json whole (a temporary file
+    beside it, flushed, 0444, renamed over it): a reader sees the earlier aggregate or this one, never a part. The path."""
+    doc = campaign_agreement(post_seal_dir)
+    path = os.path.join(os.path.abspath(post_seal_dir), CAMPAIGN_FILE)
+    tmp = os.path.join(os.path.dirname(path), '.%s.%d.%s.tmp' % (CAMPAIGN_FILE, os.getpid(), os.urandom(4).hex()))
+    data = (json.dumps(doc, indent=1, sort_keys=True) + '\n').encode()
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            common.write_all(fd, data)
+            os.fsync(fd)
+            os.fchmod(fd, 0o444)
+        finally:
+            os.close(fd)
+        if common.sha256_file(tmp) != hashlib.sha256(data).hexdigest():
+            raise OSError('the stored bytes of %s are not the bytes written' % path)
+        os.replace(tmp, path)
+    finally:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+    return path
+
+
+def summary_line(doc):
+    """'M1 x/y (r%), ...': per stream, agreeing windows over judged windows and the rate."""
+    def one(m, s):
+        if s.get('agreement_rate') is None:
+            return '%s 0/0 (%s)' % (m, 'abstained' if s.get('abstained') else 'no windows')
+        return '%s %d/%d (%.1f%%)' % (m, s['agree'], s['judged'], 100.0 * s['agreement_rate'])
+    return ', '.join(one(m, s) for m, s in sorted((doc.get('streams') or {}).items())) or 'no stream'
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], allow_abbrev=False)
     ap.add_argument('--ledger')
@@ -150,7 +397,26 @@ def main(argv=None):
     ap.add_argument('--applied-at')
     ap.add_argument('--removed-at')
     ap.add_argument('--out')
+    ap.add_argument('--agreement-episode', metavar='RUN/EPISODE',
+                    help='write <RUN/EPISODE>/eval-seq/MODEL-AGREEMENT.json once, after the evaluator sealed and read truth')
+    ap.add_argument('--agreement-campaign', metavar='POST_SEAL_DIR',
+                    help='recompute <POST_SEAL_DIR>/MODEL-AGREEMENT-CAMPAIGN.json over every episode of its run/')
     a = ap.parse_args(argv)
+    if a.agreement_episode or a.agreement_campaign:
+        if (a.agreement_episode and a.agreement_campaign) or a.ledger or a.scores or a.out or a.root:
+            ap.error('--agreement-episode and --agreement-campaign each stand alone: they write their own evaluator path')
+        try:
+            if a.agreement_episode:
+                path, status = write_episode_agreement(a.agreement_episode)
+                print('Model agreement %s: %s  (%s %s)' % (os.path.basename(os.path.abspath(a.agreement_episode)),
+                                                         summary_line(common.read_json(path)), status, path))
+            else:
+                path = write_campaign_agreement(a.agreement_campaign)
+                print('Model agreement: %s  %s' % (summary_line(common.read_json(path)), path))
+        except (AgreementRefused, OSError, ValueError) as e:
+            print('refused: %s' % e, file=sys.stderr)
+            return 2
+        return 0
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import protected_paths
     why = protected_paths.first_problem([('--out', a.out)])
