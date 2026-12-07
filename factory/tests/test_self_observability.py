@@ -223,8 +223,11 @@ class Metrics(Runs):
         # 21 since d86b2061: the synthetic db pattern carries the lock-contention signature, so its decisions select the HIGH
         # terminate_db_connections (approval required) instead of an escalation
         self.assertEqual(verdicts.get(('REFUSED', 'APPROVAL_REQUIRED')), 21)
-        self.assertEqual(r['governance']['approvals']['pending'], 2)   # the rollback and (since d86b2061) terminate_db_connections
-        self.assertIn('odys_approvals_pending 2', self.text)
+        # the rollback and (since d86b2061) terminate_db_connections requests: with the 300 s HIGH request TTL (owner decision
+        # 2026-12-07) both have expired at the run's end instead of pending
+        self.assertEqual(r['governance']['approvals']['pending'], 0)
+        self.assertEqual({o['outcome']: o['count'] for o in r['governance']['approvals']['outcomes']}, {'EXPIRED': 2})
+        self.assertIn('odys_approvals_pending 0', self.text)
         self.assertTrue(r['governance']['token_buckets'])
         self.assertTrue({b['action'] for b in r['governance']['token_buckets']} <= set(sm.ACTIONS) | {'global'})
         stages = {s['stage']: s['count'] for s in r['stages']}
