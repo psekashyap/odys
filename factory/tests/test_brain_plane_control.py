@@ -76,6 +76,68 @@ class FactoryLaunch(fr.FactoryRoute):
                          'ON differs from OFF by exactly the sealed key')
 
 
+LIVE_KEYS = ('ARENA_BRAIN_LIVE_DIR', 'ARENA_BRAIN_LIVE_CADENCE_S', 'ODYS_INTERVENTION_AUDIT_DIR')
+
+
+class LiveLaneSeal(fr.FactoryRoute):
+    """INTERFACES §5: the live lane (ARENA_BRAIN_LIVE_DIR, its fixed 15 s cadence) and the executor's intervention audit
+    directory (ODYS_INTERVENTION_AUDIT_DIR) reach the executor only through the sealed experiment_env, when the caller passes
+    them; never from the ambient environment of the guarded runner."""
+
+    def env_of(self, plan):
+        return common.read_json(os.path.join(plan['run_dir'], 'config', 'RUNNER.json'))['experiment_env']
+
+    def test_not_passed_adds_no_key(self):
+        _, plan = self.factory_plan('none')
+        self.assertEqual(plan['status'], 'PREPARED', plan.get('reasons'))
+        self.assertEqual([k for k in LIVE_KEYS if k in self.env_of(plan)], [])
+
+    def test_passed_values_are_sealed_with_the_fixed_cadence(self):
+        lane, audit = os.path.join(self.root, 'home', 'live-lane'), os.path.join(self.root, 'home', 'connector', 'interventions')
+        inputs, plan = self.factory_plan('live', brain_live_dir=lane, intervention_audit_dir=audit)
+        self.assertEqual(plan['status'], 'PREPARED', plan.get('reasons'))
+        env = self.env_of(plan)
+        self.assertEqual((env['ARENA_BRAIN_LIVE_DIR'], env['ARENA_BRAIN_LIVE_CADENCE_S'], env['ODYS_INTERVENTION_AUDIT_DIR']),
+                         (lane, '15', audit))
+        self.assertEqual(fi.BRAIN_LIVE_CADENCE_S, 15)
+        self.assertEqual(inputs['admission']['live_lane'], {'dir': lane, 'cadence_s': 15, 'intervention_audit_dir': audit})
+        self.assertEqual(plan['status'], 'PREPARED')
+
+    def test_each_is_independent(self):
+        lane = os.path.join(self.root, 'lane')
+        _, plan = self.factory_plan('lane-only', brain_live_dir=lane)
+        env = self.env_of(plan)
+        self.assertEqual((env['ARENA_BRAIN_LIVE_DIR'], env['ARENA_BRAIN_LIVE_CADENCE_S']), (lane, '15'))
+        self.assertNotIn('ODYS_INTERVENTION_AUDIT_DIR', env)
+        _, plan = self.factory_plan('audit-only', intervention_audit_dir=lane)
+        env = self.env_of(plan)
+        self.assertEqual([k for k in LIVE_KEYS if k in env], ['ODYS_INTERVENTION_AUDIT_DIR'])
+
+    def test_a_path_that_is_not_plain_and_absolute_is_refused(self):
+        for i, bad in enumerate(('relative/lane', '/a/../b', '/a/{state}/b', '/a/b\n', '', '/a//b', '/a/b/')):
+            for kw in ('brain_live_dir', 'intervention_audit_dir'):
+                with self.assertRaises(fi.FamilyInputsRefused, msg=(kw, bad)):
+                    self.factory_plan('bad-%s-%d' % (kw, i), **{kw: bad})
+
+    def test_runner_env_blanks_every_ambient_live_key(self):
+        amb = {k: '/ambient' for k in LIVE_KEYS}
+        self.assertEqual(ae.runner_env(dict(amb, PATH='/bin')), {'PATH': '/bin'})
+        self.assertEqual(ae.ambient_blanked(dict(amb, PATH='/bin')), list(LIVE_KEYS))
+        for k in LIVE_KEYS + (KEY,):
+            self.assertIn(k, ae.AMBIENT_BLANKED)
+
+    def test_the_staged_runner_never_inherits_an_ambient_lane(self):
+        lane = os.path.join(self.root, 'sealed-lane')
+        with mock.patch.dict(os.environ, {k: '/ambient' for k in LIVE_KEYS}):
+            _, plan = self.factory_plan('amb-live', brain_live_dir=lane)
+            self.factory_run(plan, self.backend(plan), name='lc-amb-live')
+        _, kw = self.popen_calls[0]
+        self.assertEqual([k for k in LIVE_KEYS if k in kw['env']], [])
+        got = dict(kw['env'], **self.env_of(plan))      # what the runner hands the experiment
+        self.assertEqual(got['ARENA_BRAIN_LIVE_DIR'], lane)
+        self.assertNotIn('ODYS_INTERVENTION_AUDIT_DIR', got)
+
+
 class RunPathDefault(unittest.TestCase):
     """One rule for every route: the BRAIN_5S plane is on when the profile scrapes at least as often as the plane's step."""
 

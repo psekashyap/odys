@@ -77,10 +77,12 @@ WRITER_HOLDER = 'WRITER-HOLDER.json'
 WRITER_HOLDER_SCHEMA = 'odys.factory.writer-holder.v1'
 
 
-# The dual-cadence BRAIN_5S control (family_inputs.BRAIN_PLANE_5S_ENV). The staged runner execs the experiment with
-# dict(os.environ, **experiment_env), so an ambient value would reach the executor unsealed: the runner is started without it,
-# and only the sealed experiment_env (RUNNER.json) can set it.
-AMBIENT_BLANKED = ('ARENA_BRAIN_PLANE_5S',)
+# The dual-cadence BRAIN_5S control (family_inputs.BRAIN_PLANE_5S_ENV) and the live lane with the executor's intervention audit
+# (family_inputs BRAIN_LIVE_DIR_ENV, BRAIN_LIVE_CADENCE_ENV, INTERVENTION_AUDIT_DIR_ENV). The staged runner execs the experiment
+# with dict(os.environ, **experiment_env), so an ambient value would reach the executor unsealed: the runner is started without
+# them, and only the sealed experiment_env (RUNNER.json) can set them.
+AMBIENT_BLANKED = (family_inputs.BRAIN_PLANE_5S_ENV, family_inputs.BRAIN_LIVE_DIR_ENV, family_inputs.BRAIN_LIVE_CADENCE_ENV,
+                   family_inputs.INTERVENTION_AUDIT_DIR_ENV)
 
 
 def runner_env(environ=None):
