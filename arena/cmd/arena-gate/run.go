@@ -495,7 +495,11 @@ func execute(
 // steady arrival process at the plan's whole-number rate, which the world's
 // own async capacity then clamps (DB5-003, DB5-009).
 func episodeSpec(world live.EpisodeWorld, scenario episodeharness.Scenario, episodeID string, factoryV4 bool) (liveworld.EpisodeSpec, error) {
-	if factoryV4 {
+	// The fixed-timing backstop overlay (FactoryFaultVersion) is by
+	// construction the world's own load-profile plan (factoryBackstopScenario,
+	// WithFactoryLoadTraffic): it deploys that profile like a Factory-v4
+	// episode, whatever its (fractional) rate.
+	if factoryV4 || scenario.Version == episodeharness.FactoryFaultVersion {
 		return world.LoadProfileSpec(episodeID), nil
 	}
 	plannedRPS := int(scenario.Plan.Traffic.BaseRPS)
