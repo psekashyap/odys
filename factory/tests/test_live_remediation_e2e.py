@@ -4,7 +4,7 @@
 
   detect   the live lane (<lane root>/<ep>/live-NNNN.brainview.json + LIVE-INDEX.jsonl, as arena-gate writes it) of ONE
            synthetic world (apps/odys-brain/tests/synth.py) on the fixed episode timing (INTERFACES §6: 22 min window, onset at
-           200 s, backstop onset + 900 s); the world answers the action: the fault's errors stop in the bucket after the
+           200 s, backstop onset + 600 s); the world answers the action: the fault's errors stop in the bucket after the
            executed action, else they last until the backstop removal;
   decide   the real Brain in sequence mode (the loop's brain-step), one incident per episode, each decision sealed (0444, its
            sha256) before governance reads it;
@@ -58,12 +58,12 @@ from factory import decision_eval_executed as dx  # noqa: E402
 from factory.connector import approvals as appr, engine as eng, executor as ex  # noqa: E402
 
 # the fixed episode timing (INTERFACES §6) on the synthetic world's 15 s buckets
-N_BUCKETS = 88                                   # 1320 s: the 22 min ObservationWindow
+N_BUCKETS = 68                                   # 1020 s: the 17 min ObservationWindow (INTERFACES-2)
 FAULT_FROM = 14                                  # the first faulty bucket (T0+195, T0+210]
 ONSET = synth.T0 + 200.777                       # the fault applied (pre-injection 200 s, inside [180, 240]); the journal's
                                                  # instants carry a fraction no view item has (a whole second would be the
                                                  # rollout event's own and read as a leak)
-BACKSTOP = ONSET + 900                           # FactoryFaultTTL: removal unless a remediation cleared it
+BACKSTOP = ONSET + 600                           # FactoryFaultTTL (120 + 300 + 180): removal unless a remediation cleared it
 HELD_TO = math.ceil((BACKSTOP - synth.T0) / 15)  # the last faulty bucket of a fault held to its backstop
 WINDOW_S = 180                                   # the evaluation window
 
@@ -300,7 +300,7 @@ class Chain(unittest.TestCase):
     def test_1b_a_recovery_after_backstop_minus_180_s_is_not_credited(self):
         """Variant of (1): the same LOW action, detected late (the lane's first view after backstop - 180 s): executed and
         recovered on the sealed plane, but its evaluation window ends after the backstop removal."""
-        s, card, ev = self.episode('ep-chain-late', 'deploy', range(62, 70), 'F03', drop_events=True)
+        s, card, ev = self.episode('ep-chain-late', 'deploy', range(43, 51), 'F03', drop_events=True)
         self.assertEqual(self.pre_ops(), ['rollout_restart'])
         self.executed_verdict(s)
         e = self.check_recovery(ev, s)
@@ -368,7 +368,8 @@ class Chain(unittest.TestCase):
         s, card, ev = self.episode('ep-chain-expire', 'deploy', range(13, 21), 'F06', stop_after_s=800, lane_idle_s=2000)
         self.assertEqual((self.pre_ops(), s['executions']), ([], []))
         [a] = s['approvals']
-        self.assertEqual((a['answer'], a['expired_by']), ('EXPIRED', 'APPROVAL_BUDGET'))
+        # the 300 s HIGH request TTL binds before the approval budget (onset + 420 s) for a request opened early
+        self.assertEqual((a['answer'], a['expired_by']), ('EXPIRED', 'REQUEST_TTL'))
         self.assertTrue([d for d in s['decisions'] if d.get('re_governed')], 'the pending decision was re-governed')
         self.check_not_recovered_before_backstop()
         [sa] = ev['approvals']
