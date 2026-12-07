@@ -23,7 +23,9 @@ Governance is the stateful layer between a sealed decision and a brain-request.v
   TOKEN_BUCKET_GLOBAL one token from global.token_bucket;
   BLAST_RADIUS        declared services/pods (>= 1 service for a non-escalate action) plus the window's ALLOWED usage within
                       global.blast_radius;
-  COOLDOWN            no ALLOWED action on the same target within the action's cooldown_s;
+  COOLDOWN            no ALLOWED action on the same target in the same world within the action's cooldown_s (the key is
+                      (world namespace, target): every world reuses the workload names; a recorded verdict's world is its own
+                      connector request's namespace, and one that names none matches no new world);
   COOLDOWN_GLOBAL     no ALLOWED non-escalate action anywhere within global.cooldown_s;
   APPROVAL_REQUIRED   a HIGH action (policy tier; rollback, terminate_db_connections and load_shed are always HIGH) needs an
                       unexpired, unused APPROVED record bound to its decision hash (connector/approvals.py). When every other
@@ -33,7 +35,8 @@ Governance is the stateful layer between a sealed decision and a brain-request.v
 Revision-2 decisions (expires_at / sequence / candidate_actions[].idempotency_key) add DECISION_EXPIRES_AT, SEQUENCE_VALID,
 SERVICE_BUDGET (config service_budget) and idempotency (DUPLICATE_OF_ALLOWED: one action, not N; REPEAT_OF_REFUSED).
 Every rule is evaluated; a REFUSED verdict lists every failed rule with the values that triggered it. State (tokens, budgets,
-cooldowns, dedup, used approvals) changes only on ALLOWED. A decision with no selected action is ALLOWED with action null.
+cooldowns, dedup, used approvals) changes only on ALLOWED, and back on RELEASED (live, below). A decision with no selected
+action is ALLOWED with action null.
 
 State: GOVERNANCE-LEDGER.jsonl, hash-chained (connector engine.AuditLog), rebuilt and verified on open, under an exclusive
 flock on GOVERNANCE.lock (single writer). Every decision, verdict, connector action, outcome and evaluation is also appended to
@@ -51,13 +54,22 @@ max_evidence_age_s}):
                       evidence is the Arena live lane's own sealed BrainView, the sealed LIVE trace and the decision, each within
                       max_evidence_age_s, with the target workload observed in it. Then effective_mode is AUTO_RECOVER.
   EFFECT_OBSERVED     with a connector binding, a cluster action (not escalate) is refused until the incident's opened_at is
-                      global.min_effect_observed_s old: the Engine would BLOCK it and answer the incident's idempotency key
-                      from that stored answer for good; refused here, nothing is consumed and a later decision is governed.
+                      global.min_effect_observed_s old: the Engine would BLOCK it (spending one of the action's
+                      MAX_LIVE_ATTEMPTS); refused here, nothing is consumed and a later decision is governed.
   submit              a live verdict is accepted only exactly as recorded in the ledger, the authority is re-verified and it goes
                       ONCE to the connector Engine (governed=True), whose flock excludes any other writer. The Engine re-runs
                       the policy (one action per episode, effect observed, namespace ownership, params, blast radius, rollout,
                       capacity, writer locks, STOP, approval of the decision hash), writes the intervention audit, executes,
                       never retries, and governance records the bound receipt (CONNECTOR).
+  RELEASED            a BLOCKED answer that started no execution (a rollout in progress, capacity, STOP, a writer lock, ...)
+                      releases the verdict: its tokens come back, its approval stays unused, and it holds no dedup, cooldown,
+                      blast radius or service budget. A later decision of the incident (or the same one governed again) is
+                      evaluated afresh and submitted as attempt n (decision_id + ':a<n>', idempotency_key + '-a<n>'; the
+                      decision hash, and so the approval, unchanged), so the Engine assesses it instead of returning its
+                      stored answer. Never released: an execution, EXECUTION_INDETERMINATE, EXPIRED, REJECTED, or a block
+                      the action cannot outlive in its episode (ONE_ACTION_PER_EPISODE, RESTORATION_UNAVAILABLE).
+  RESUBMISSION        a released action is submitted at most MAX_LIVE_ATTEMPTS times per decision hash, RESUBMIT_AFTER_S
+                      apart, and only before its first request's issued_at + ttl_s (an approval never outlives that TTL).
   record_outcome      a measurement (executed_recovery) finalizes the execution through Engine.record_outcome (OUTCOME).
 
   python3 -I -B factory/governance.py govern --state DIR --decision D.json [--trace T.json] [--clock EPOCH]
@@ -130,6 +142,12 @@ DEFAULT_CONFIG = {'schema': CONFIG_SCHEMA, 'principal': 'odys-brain', 'namespace
 SEQUENCE_CONFIG = dict(copy.deepcopy(DEFAULT_CONFIG), service_budget={'window_s': 3600, 'max_actions': 2})
 CONFIG_KEYS = ('schema', 'principal', 'namespace_template', 'policy_path', 'service_budget', 'live')
 DISPOSITIONS = ('NO_ACTION', 'ACTION_ALLOWED', 'ACTION_REFUSED', 'REPEAT_OF_REFUSED', 'DUPLICATE_OF_ALLOWED', 'REFUSED_UNGOVERNABLE')
+# Re-submission after a connector BLOCKED answer (RELEASED): one action (decision hash) goes to the connector at most
+# MAX_LIVE_ATTEMPTS times, RESUBMIT_AFTER_S apart (two live views at the 15 s cadence), and only before the first request's
+# issued_at + ttl_s. A block the action cannot outlive in its episode is never released.
+MAX_LIVE_ATTEMPTS = 5
+RESUBMIT_AFTER_S = 30
+NON_RETRYABLE_BLOCKS = ('ONE_ACTION_PER_EPISODE', 'RESTORATION_UNAVAILABLE')
 
 
 class GovernanceRefused(RuntimeError):
@@ -422,6 +440,24 @@ def parse_target(target, episode_ref, template):
     return {'namespace': ns, 'workload': {'kind': m.group(1) or 'deployment', 'name': m.group(2)}}
 
 
+def verdict_namespace(v):
+    """The world namespace a recorded verdict acted in: its own connector request's target namespace, or None (a verdict that
+    recorded no request names an unknown world, which never matches a new one)."""
+    t = (v.get('connector_request') or {}).get('target') if isinstance(v, dict) else None
+    ns = t.get('namespace') if isinstance(t, dict) else None
+    return ns if isinstance(ns, str) else None
+
+
+def attempt_request(req, attempt):
+    """The brain-request of submission `attempt` of one action: attempt 1 is the request itself; a later attempt (after a
+    released BLOCKED answer) carries decision_id + ':a<n>' and idempotency_key + '-a<n>', so the connector assesses it afresh
+    instead of returning the stored answer of an earlier key. The decision hash (the approval identity) is unchanged."""
+    if attempt <= 1:
+        return req
+    d, k = ':a%d' % attempt, '-a%d' % attempt
+    return dict(req, decision_id=req['decision_id'][:128 - len(d)] + d, idempotency_key=req['idempotency_key'][:128 - len(k)] + k)
+
+
 def observed_at(view, workload, kind='deployment'):
     """The latest instant a BrainView observes the `kind` workload `workload`, or None. A deployment is observed by its
     deployment or pod status or a Deployment event; a statefulset only by a StatefulSet event (the view's status lists name no
@@ -687,11 +723,16 @@ class Governor:
             raise GovernanceRefused('governance ledger or learning store does not verify: %s' % e)
         self.allowed, self.by_sha, self.buckets, self.used_approvals = [], {}, {}, set()
         self.refused_keys = {}   # revision-2 action identities (idempotency_key)
+        self.released = set()    # ledger seqs of ALLOWED verdicts a connector BLOCKED answer released (RELEASED)
+        self.attempts = {}       # decision hash -> {released, until_ts, last_ts}: the released submissions of one action
         for e in self.ledger.entries:
+            if e['kind'] == 'RELEASED':
+                self._forget(e)
+                continue
             if e['kind'] != 'VERDICT':
                 continue
             v = e['verdict']
-            if (self.by_sha.get(v['decision_sha256']) or {}).get('result') != 'ALLOWED':
+            if self._replaceable(self.by_sha.get(v['decision_sha256'])):
                 self.by_sha[v['decision_sha256']] = dict(v, ledger={'seq': e['seq'], 'sha256': e['sha256']})
             self._remember(v, e['ts'], {'seq': e['seq'], 'sha256': e['sha256']}, e['buckets_after'])
 
@@ -709,12 +750,30 @@ class Governor:
         if v['result'] == 'ALLOWED' and v['action'] and v.get('disposition') != 'DUPLICATE_OF_ALLOWED':
             self.allowed.append({'ts': at, 'decision_id': v['decision_id'], 'incident_id': v['incident_id'],
                                  'kind': act['kind'], 'target': act['target'], 'blast_radius': act['blast_radius'],
-                                 'seq': ref['seq'], 'key': key, 'service': target_service(act['target'])})
+                                 'seq': ref['seq'], 'key': key, 'service': target_service(act['target']),
+                                 'namespace': verdict_namespace(v), 'buckets': sorted(buckets_after)})
             self.buckets.update(buckets_after)
             if v.get('approval_sha256'):
                 self.used_approvals.add(v['approval_sha256'])
         elif v['result'] == 'REFUSED' and key and key not in self.refused_keys:
             self.refused_keys[key] = {'ledger_seq': ref['seq'], 'decision_id': v['decision_id']}
+
+    def _forget(self, e):
+        """Fold one RELEASED ledger entry into the in-memory state (shared by ledger rebuild and _release: one code path): the
+        released verdict no longer counts for dedup, cooldowns, blast radius or the service budget, its tokens are the
+        refunded buckets_after, its approval is not used, and its decision hash counts one more released submission."""
+        seq = e['verdict_ref']['seq']
+        self.released.add(seq)
+        self.allowed = [a for a in self.allowed if a['seq'] != seq]
+        self.buckets.update(e['buckets_after'])
+        if e.get('approval_sha256'):
+            self.used_approvals.discard(e['approval_sha256'])
+        a = self.attempts.setdefault(e['decision_hash'], {'released': 0, 'until_ts': ts(e['resubmit_until']), 'last_ts': None})
+        a.update(released=max(a['released'], e['attempt']), last_ts=e['ts'])
+
+    def _replaceable(self, prior):
+        """A recorded verdict a new verdict of the same decision replaces: none, a REFUSED one, or a released ALLOWED one."""
+        return prior is None or prior.get('result') != 'ALLOWED' or (prior.get('ledger') or {}).get('seq') in self.released
 
     def close(self):
         self._lockf.close()
@@ -732,7 +791,7 @@ class Governor:
         govern_sequences) adds SEQUENCE_VALID. live_dir: the Arena live-lane episode directory <live.lane_root>/<episode_ref>."""
         now = self.clock()
         sha = (decision.get('seal') or {}).get('content_sha256') if isinstance(decision, dict) else None
-        if sha in self.by_sha and self.by_sha[sha]['result'] == 'ALLOWED' and oc.content_sha256(decision) == sha:
+        if sha in self.by_sha and not self._replaceable(self.by_sha[sha]) and oc.content_sha256(decision) == sha:
             prior = self.by_sha[sha]
             self.ledger.append('REPLAY', now, decision_sha256=sha, verdict_ref=prior['ledger'])
             return dict(prior, idempotent_replay=True)
@@ -880,11 +939,14 @@ class Governor:
              window_s=bcfg['window_s'])
         acting = [a for a in self.allowed if a['kind'] != 'escalate']
         cd = (pa or {}).get('cooldown_s', g['cooldown_s'])
-        last_t = [a for a in acting if a['target'] == target]
+        # the cooldown key is (world namespace, target): every world reuses the same workload names, so a same-named target
+        # of another episode's world is another target. A recorded action that names no world (None) matches none.
+        ns = (req.get('target') or {}).get('namespace')
+        last_t = [a for a in acting if a['target'] == target and a.get('namespace') is not None and a['namespace'] == ns]
         hot = kind != 'escalate' and last_t and now - last_t[-1]['ts'] < cd
-        rule('COOLDOWN', not hot, 'target %s is cooling down: last action %s %.0f s ago, %.0f s of %d s remain'
-             % (target, last_t[-1]['kind'], now - last_t[-1]['ts'], cd - (now - last_t[-1]['ts']), cd) if hot else '',
-             target=target, cooldown_s=cd, last_action_ledger_seq=last_t[-1]['seq'] if last_t else None)
+        rule('COOLDOWN', not hot, 'target %s in %s is cooling down: last action %s %.0f s ago, %.0f s of %d s remain'
+             % (target, ns, last_t[-1]['kind'], now - last_t[-1]['ts'], cd - (now - last_t[-1]['ts']), cd) if hot else '',
+             target=target, namespace=ns, cooldown_s=cd, last_action_ledger_seq=last_t[-1]['seq'] if last_t else None)
         gcd = g['cooldown_s']
         ghot = kind != 'escalate' and acting and now - acting[-1]['ts'] < gcd
         rule('COOLDOWN_GLOBAL', not ghot, 'every target is cooling down: the last action (%s on %s) was %.0f s ago, %.0f s of %d s '
@@ -900,6 +962,19 @@ class Governor:
                 rule('SERVICE_BUDGET', len(used) < sb['max_actions'], 'per-service budget exhausted: %d ALLOWED actions on service %s '
                      'within %d s (max %d)' % (len(used), svc, sb['window_s'], sb['max_actions']), service=svc, used=len(used),
                      max_actions=sb['max_actions'], window_s=sb['window_s'])
+        prev = self.attempts.get(appr.decision_hash(req)) if req['target'] is not None else None
+        if prev:  # a connector BLOCKED answer released an earlier submission of this very action (RELEASED)
+            attempt = prev['released'] + 1
+            wait = prev['last_ts'] + RESUBMIT_AFTER_S
+            why = ['%d submissions of this action were blocked, at most %d are made' % (prev['released'], MAX_LIVE_ATTEMPTS)
+                   ] if attempt > MAX_LIVE_ATTEMPTS else []
+            why += ['the first request\'s TTL ended at %s' % schemas.iso(int(prev['until_ts']))] if now >= prev['until_ts'] else []
+            why += ['the last blocked submission was %.0f s ago, a new one waits %d s' % (now - prev['last_ts'], RESUBMIT_AFTER_S)
+                    ] if now < wait else []
+            rule('RESUBMISSION', not why, 'no resubmission after a connector BLOCKED answer: %s' % '; '.join(why),
+                 attempt=attempt, max_attempts=MAX_LIVE_ATTEMPTS, released=prev['released'],
+                 until=schemas.iso(int(prev['until_ts'])), not_before=schemas.iso(int(math.ceil(wait))))
+            req = attempt_request(req, attempt)
         appr_sha, seqf = None, ({} if rev2 else None)
         if pa is not None and pa['tier'] == 'HIGH':
             appr_sha, request = self._approval(decision, req, pa, rules, rule, now)
@@ -1004,7 +1079,7 @@ class Governor:
                                               'result': result, 'effective_mode': eff, 'decision_hash': v['decision_hash'],
                                               'refusals': [r['rule'] for r in v['refusals']]})
         v = dict(v, ledger=ref)
-        if sha and (self.by_sha.get(sha) or {}).get('result') != 'ALLOWED':  # a tampered same-seal copy never displaces it
+        if sha and self._replaceable(self.by_sha.get(sha)):  # a tampered same-seal copy never displaces a standing ALLOWED
             self.by_sha[sha] = v
         return v
 
@@ -1196,7 +1271,45 @@ class Governor:
         self._learn_action(verdict, rec, ref)
         if rec['executed_now'] and (resp.get('mode') or {}).get('effective') != LIVE_MODE:
             raise GovernanceRefused('SAFETY VIOLATION: executed outside an effective %s: %s' % (LIVE_MODE, rec))
-        return rec
+        rel = self._release(verdict, rec, ref)
+        return dict(rec, released=rel) if rel else rec
+
+    def _release(self, verdict, rec, ref):
+        """A connector BLOCKED answer to a LIVE verdict's request that never started an execution releases the verdict
+        (RELEASED, after its CONNECTOR record): the tokens it took come back (refilled to now, plus one, at most the
+        capacity), its approval is not used (the Engine consumes one only right before EXECUTION_STARTED), and it holds no
+        dedup, cooldown, blast radius or service budget. A later decision of the incident, or this one governed again, is
+        evaluated afresh and submitted as the next attempt (attempt_request), within RESUBMISSION's bounds. Never released: an
+        answer other than BLOCKED (an execution, EXECUTION_INDETERMINATE, EXPIRED, REJECTED), any trace of an execution, or a
+        block the action cannot outlive in its episode (NON_RETRYABLE_BLOCKS). None when nothing is released."""
+        seq = verdict['ledger']['seq']
+        audit = rec.get('connector_audit') or {}
+        if rec['status'] != 'BLOCKED' or rec['executed'] or rec['executed_now'] or rec.get('execution_receipt') \
+                or 'execution_started' in audit or 'execution' in audit or set(rec['reasons']) & set(NON_RETRYABLE_BLOCKS) \
+                or seq in self.released or not verdict.get('decision_hash'):
+            return None
+        held = next((a for a in self.allowed if a['seq'] == seq), None)
+        if held is None:
+            return None
+        h, req, now = verdict['decision_hash'], verdict['connector_request'], self.clock()
+        prev = self.attempts.get(h)
+        until = prev['until_ts'] if prev else ts(req['issued_at']) + req['ttl_s']
+        doc, after = self.policy()[0], {}
+        for name in held['buckets'] if doc else ():   # no usable policy now: the tokens stay spent (never more than held)
+            bcfg = doc['global']['token_bucket'] if name == 'global' else \
+                (pol.action(doc, name.split(':', 1)[1]) or {}).get('token_bucket')
+            if bcfg and name in self.buckets:
+                tokens, last = bucket_refill(self.buckets[name], bcfg, now)
+                after[name] = {'tokens': min(bcfg['capacity'], tokens + 1), 'last_ts': last}
+        attempt = (prev['released'] if prev else 0) + 1
+        rref = self.ledger.append('RELEASED', now, decision_id=verdict['decision_id'], verdict_ref=verdict['ledger'],
+                                  connector_ref=ref, decision_hash=h, attempt=attempt, reasons=list(rec['reasons']),
+                                  connector_decision_id=req['decision_id'], idempotency_key=req['idempotency_key'],
+                                  buckets_after=after, approval_sha256=verdict.get('approval_sha256'),
+                                  resubmit_until=schemas.iso(int(until)), max_attempts=MAX_LIVE_ATTEMPTS)
+        self._forget(self.ledger.entries[-1])
+        return {'attempt': attempt, 'ledger': rref, 'max_attempts': MAX_LIVE_ATTEMPTS, 'resubmit_until': schemas.iso(int(until)),
+                'resubmit_after_s': RESUBMIT_AFTER_S}
 
     def reconcile(self, verdict):
         """After an interruption between CONNECTOR_SUBMITTING and the CONNECTOR record (a killed process): that record rebuilt
@@ -1238,12 +1351,13 @@ class Governor:
         if resp.get('request_sha256') != common.sha256_obj(req):
             raise GovernanceRefused('reconcile refused: the connector answer is not of this verdict\'s request')
         rec = _connector_record(verdict, resp, new, head)
-        self.ledger.append('CONNECTOR', self.clock(), decision_id=verdict['decision_id'], verdict_ref=ref, connector=rec,
+        cref = self.ledger.append('CONNECTOR', self.clock(), decision_id=verdict['decision_id'], verdict_ref=ref, connector=rec,
                            reconciled_from_connector_audit=True)
         eff = [x.get('mode') for x in new if x['kind'] == 'DECISION']  # a recovered answer carries no mode: the journal does
         if rec['executed_now'] and eff != [LIVE_MODE]:
             raise GovernanceRefused('SAFETY VIOLATION: executed outside an effective %s: %s' % (LIVE_MODE, rec))
-        return rec
+        rel = self._release(verdict, rec, cref)
+        return dict(rec, released=rel) if rel else rec
 
     def record_outcome(self, verdict, measurement):
         """Finalize an executed LIVE verdict through the connector's own record_outcome (ACCEPTED/PENDING_MEASUREMENT -> COMPLETED).

@@ -22,7 +22,12 @@ The spec models the code as it behaves today, including its quirks:
 
 - **Governance** (`factory/governance.py`): the verdict rules, token buckets with refill, per-target and global
   cooldowns, the action basis (`MODEL_LEVEL_CAP` is ADVISE, so a model's opinion alone never allows an action), and
-  the approval requirement for HIGH actions.
+  the approval requirement for HIGH actions. The per-target cooldown key is the world namespace and the target: every
+  world reuses the same workload names, so a same-named target in the next episode's world is another target. A
+  connector BLOCKED answer given before `EXECUTION_STARTED` releases its ALLOWED verdict (`Governor._release`, a
+  `RELEASED` ledger entry, the spec's `Release`): its tokens come back, its approval is no longer used, and it no
+  longer stands for a cooldown, so the action may be allowed and submitted again as a new request (an attempt-suffixed
+  `decision_id` and `idempotency_key`).
 - **Approvals** (`factory/connector/approvals.py`): request rounds bound to the decision hash, APPROVED and DENIED
   decisions, the TTL, and single use (the USED file is created with O_EXCL). The code has no EXPIRED record: a request
   or approval is expired once the clock reaches its `expires_at`. The spec models it that way.
@@ -50,15 +55,15 @@ the code.
 | Invariant | In plain English |
 |---|---|
 | NoHighWithoutValidApproval | a HIGH action runs only with an APPROVED approval for its own decision hash |
-| NoApprovalReuse | an approval is used at most once |
+| NoApprovalReuse | an approval is used at most once (a released verdict, which never started, does not use it) |
 | NoExpiredApprovalUse | an approval is used only before it expires |
 | BudgetNeverNegative | no token bucket goes below zero |
-| CooldownRespected | no allowed action falls inside its target's cooldown or the global cooldown |
+| CooldownRespected | no standing allowed action falls inside its target's cooldown (the target in its world namespace) or the global cooldown; a released verdict, which never started, no longer stands |
 | AtMostOneActionPerEpisode | each episode starts at most one cluster action |
 | NoActionAfterStop | no action begins while STOP is set, and no cluster change happens while it is set (judged at the kubectl call) |
 | NoActionOutsideOwnedNamespace | the executor acts only in its episode's `arena-<episode>` namespace, owned by ODYS at the kubectl call |
 | ModelAloneNeverActs | an allowed cluster action has a rule-evidence basis, never model authority alone |
-| NoDuplicateExecutionAfterCrash | a decision starts at most once, even across a crash |
+| NoDuplicateExecutionAfterCrash | a decision starts at most once, even across a crash, and governance never releases (and so never resubmits) an action whose execution started |
 | EveryExecutionAudited | every cluster change has its PRE record first, and every outcome belongs to a PRE record |
 | NoActionUnderForeignWriter | no cluster change happens while another episode's run holds the Factory writer lock, or outside the namespace the holder names (judged at the kubectl call) |
 
@@ -92,16 +97,17 @@ one holder and that the pid is alive are assumed to hold. A record that fails th
 
 ## Results
 
-TLC 1.8.0 on Java 21. The fast, liveness and budget rows were measured on 2026-12-07 after the executor's writer
-re-check was modelled (8 CPUs, 2 workers, on a host shared with other builds: load average 5 to 8). The medium row was
-measured on 2026-12-07 on the final spec (action lock, namespace release under it, scoped writer exception and the
-executor's writer re-check). The main row was measured on 2026-12-06 on an earlier spec. Times vary with the load on the host.
+TLC 1.8.0 on Java 21. The fast, liveness and budget rows were measured on 2026-12-07 after the per-world cooldown key
+and the release of BLOCKED verdicts were modelled (8 CPUs, 2 workers, on a host shared with other builds). The medium row
+was measured on 2026-12-07 on the spec before that change (action lock, namespace release under it, scoped writer
+exception and the executor's writer re-check); it has not been re-run since. The main row was measured on 2026-12-06 on
+an earlier spec. Times vary with the load on the host.
 
 | Model | Bounds | States (total / distinct) | Depth | Time | Result |
 |---|---|---|---|---|---|
-| fast (`OdysSafetyFast.cfg`) | 2 episodes, 1 workload, restart/rollback/escalate, 1 crash, 1 approval round, 2 decisions, time 0..3 | 5,573,605 / 1,048,424 | 24 | 129.0 s, 2 workers on a shared host (the spec before the writer lock: 4,647,117 / 972,221, 132.1 s minutes later in the same conditions; 33.0 s with 4 workers on a quiet host) | no violation |
-| liveness (`OdysLiveness.cfg`) | 1 episode, 1 workload, rollback, 2 approval rounds, time 0..4 | 19,449 / 6,116 | 20 | 3.1 s, 2 workers | property holds |
-| budget (`OdysBudget.cfg`) | 2 episodes, 2 workloads, restart with a one-token bucket | 396,371 / 69,672 | 23 | 7.3 s, 2 workers | no violation |
+| fast (`OdysSafetyFast.cfg`) | 2 episodes, 1 workload, restart/rollback/escalate, 1 crash, 1 approval round, 2 decisions, time 0..3 | 9,240,369 / 1,659,332 | 24 | 100.3 s, 2 workers on a shared host (before the per-world cooldown and the release: 5,573,605 / 1,048,424, 86.8 s the same day; before the writer lock: 4,647,117 / 972,221) | no violation |
+| liveness (`OdysLiveness.cfg`) | 1 episode, 1 workload, rollback, 2 approval rounds, time 0..4 | 22,931 / 7,140 | 20 | 3.1 s, 2 workers | property holds |
+| budget (`OdysBudget.cfg`) | 2 episodes, 2 workloads, restart with a one-token bucket | 709,427 / 106,888 | 23 | 10.4 s, 2 workers | no violation |
 | medium (`OdysSafetyMedium.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 1 approval round, 2 decisions, time 0..2 (approval and request TTL 2, per-target cooldown 2, global cooldown 1, refill every 2) | 165,349,192 / 26,913,550 | 24 | 34 min 32 s, 4 workers on a shared host (2026-12-07, final spec) | no violation |
 | main (`OdysSafety.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 2 approval rounds, 3 decisions, time 0..4 | 122,421,907 / 27,044,373 explored | 10 reached; not finished | 20 min 3 s, 3 workers | no violation found; partial |
 
@@ -121,14 +127,15 @@ writer lock was modelled. On the fast model the lock added 7.8% distinct states 
 similar increase is expected.
 
 The tests: the `formal` item runs 14 tests (`tools/formal/test_tlc.py`: the fast, liveness and budget models, every
-mutant, the output parser and the jar checks) and the `formal-conformance` item runs 39 (`tools/formal/test_conform.py`
-29, `factory/tests/test_post_seal_conformance.py` 10). Measured with `fast_check.py --only formal,formal-conformance`:
+mutant, the output parser and the jar checks) and the `formal-conformance` item runs 52 (`tools/formal/test_conform.py`
+39, `factory/tests/test_post_seal_conformance.py` 13). Measured with `fast_check.py --only formal,formal-conformance`:
 both PASS in 49 s (before the writer lock, with 4 workers). With the writer lock and its re-check, `test_tlc.py` alone
-took 163 s on 2 CPUs on a shared host.
+took 163 s on 2 CPUs on a shared host. With the per-world cooldown and the release, `tlc.py fast --workers 2` (the three
+models and all 20 mutants) took 169 s on a shared host.
 
 ### Mutants
 
-Each mutant removes or weakens one guard in the spec. TLC must report the invariant the mutant names. All 19 are
+Each mutant removes or weakens one guard in the spec. TLC must report the invariant the mutant names. All 20 are
 refuted:
 
 | Mutant | Violates |
@@ -149,6 +156,7 @@ refuted:
 | executor-skips-writer-recheck | NoActionUnderForeignWriter |
 | writer-acquire-without-action-lock | NoActionUnderForeignWriter |
 | retry-after-crash | NoDuplicateExecutionAfterCrash |
+| release-after-crash | NoDuplicateExecutionAfterCrash |
 | act-before-audit | EveryExecutionAudited |
 | high-without-approval | NoHighWithoutValidApproval |
 | time-may-stop | ApprovalEventuallyResolved |
@@ -204,6 +212,10 @@ re-check). No other violation of the implementation was found.
 - Load-shed restoration (`run_cleanup`), measurement and the outcome of an action.
 - More than one connector state directory.
 - Clearing STOP, and the end of a rollout (both are one-way in the model).
+- Which refusals governance releases. The code releases only a BLOCKED answer (never REJECTED or EXPIRED, nor
+  `ONE_ACTION_PER_EPISODE` or `RESTORATION_UNAVAILABLE`), at most `MAX_LIVE_ATTEMPTS` (5) submissions per decision
+  hash, `RESUBMIT_AFTER_S` (30 s) apart, before the first request's `issued_at + ttl_s`. The model may release any
+  answer given before `EXECUTION_STARTED`, any number of times within `MaxDecisions`: a superset of the code.
 - HIGH requests that name another episode's namespace or a foreign namespace. LOW requests may name one, and the
   same Engine checks apply to every kind.
 
@@ -218,6 +230,10 @@ re-check). No other violation of the implementation was found.
 - the STOP latches.
 
 It replays them step by step using the spec's action names. A step the spec does not allow is a violation.
+The cooldowns are replayed on the world namespace and target of each ALLOWED verdict's own connector request. A
+`RELEASED` ledger entry is the spec's `Release`: the verdict it names must still stand and its connector answer must be
+BLOCKED with no trace of an execution (else NoDuplicateExecutionAfterCrash); its cooldown entry leaves, its approval is
+unused again and its recorded refund must be the replayed one (else BudgetNeverNegative).
 A journal it cannot read is UNAVAILABLE, never PASS. This covers a broken hash chain, an unknown record kind, a
 verdict made under another policy (its `policy_sha256` is not the loaded policy's), no policy at all, or no journal
 at all. Approval reuse needs only the journals: the same approval consumed twice is a violation even when no approvals

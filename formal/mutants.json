@@ -34,11 +34,11 @@
   },
   {
    "name": "skip-cooldown",
-   "description": "governance skips the per-target COOLDOWN rule",
+   "description": "governance skips the per-target COOLDOWN rule (key: world namespace, target)",
    "violates": "CooldownRespected",
    "edits": [
     {
-     "old": "    /\\ (k = \"escalate\" \\/ lastAct[w] = None \\/ now - lastAct[w] >= Cooldown(k))   \\* guard: cooldown  COOLDOWN (:851-857)",
+     "old": "    /\\ (k = \"escalate\" \\/ \\A a \\in acts : (a[1] = n /\\ a[2] = w) => now - a[3] >= Cooldown(k))   \\* guard: cooldown  COOLDOWN (key: namespace, target)",
      "new": "    /\\ TRUE"
     }
    ]
@@ -196,6 +196,17 @@
     {
      "old": "    /\\ pc = \"idle\" /\\ Unanswered /= {}                         \\* guard: recovery",
      "new": "    /\\ FALSE"
+    }
+   ]
+  },
+  {
+   "name": "release-after-crash",
+   "description": "governance releases (and so may resubmit) an action whose execution started and was answered indeterminate after a crash: only a BLOCKED answer given before EXECUTION_STARTED is released",
+   "violates": "NoDuplicateExecutionAfterCrash",
+   "edits": [
+    {
+     "old": "    /\\ Keep                                                    \\* guard: never-release-started  an indeterminate start is never released (_release)",
+     "new": "    /\\ (Keep \\/ \\E r \\in inbox : r.id \\in Unanswered /\\ Release(r))"
     }
    ]
   },

@@ -20,6 +20,14 @@
   score    the evaluator with the loop's own LIVE-LOOP.json as the separate live input (decision_eval.evaluate_episode
            live_record=, what run-seq --live-root hands it): credited recovery, approval outcome, best single action.
 
+Governed (detect, decide, govern and execute on the same fake cluster, no seal/score) adds governance across the chain:
+  world    a same-named target (svc-002) in the next episode, 300 s later in its own world namespace, is not refused by the
+           first episode's per-target COOLDOWN (the key is (world namespace, target)); the global cooldown still applies;
+  blocked  the connector BLOCKs the action while a rollout is in progress on the fake cluster (RollingView flips
+           rollout_in_progress on the injected clock); governance releases the verdict (RELEASED), the loop keeps governing,
+           and the same action (decision hash, the same approval for a HIGH one) is executed once the rollout finished, as
+           attempt 2 under an attempt-suffixed idempotency key; the ledger shows the block and the later execution.
+
 Reused, not rebuilt: the L2 loop harness (test_live_loop_e2e.LoopE2E: connector binding, lane writer, loop runner, record
 checks) and the L4 evaluator fixtures (test_decision_eval: synthetic truth, its sealed form).
 """
@@ -390,6 +398,140 @@ class Chain(unittest.TestCase):
         self.assertEqual((ev['recovery']['brain_credited_for_recovery'], ev['recovery']['recovered_by']),
                          (False, 'EXPERIMENT_SAFETY_RESTORATION'))
         self.assertIs(card['remediation']['brain_credited_for_recovery'], False)
+
+
+class RollingView(ex.FakeClusterView):
+    """The fake cluster with a rollout on every workload that begins when the connector first reads one (its first
+    assessment) and finishes `lasts_s` later: rollout_in_progress flips to False on the injected clock."""
+
+    def __init__(self, base, clock, lasts_s):
+        super().__init__(base.namespaces, base.workloads)
+        self.clock, self.lasts_s, self.began, self.reads = clock, lasts_s, None, []
+
+    def workload(self, ns, kind, name):
+        w = dict(super().workload(ns, kind, name))
+        if self.began is None:
+            self.began = self.clock()
+        w['rollout_in_progress'] = self.clock() < self.began + self.lasts_s
+        self.reads.append((self.clock(), w['rollout_in_progress']))
+        return w
+
+
+class Governed(unittest.TestCase):
+    """Governance across the chain on the fake cluster (the loop, the real Brain, governance and the connector Engine): the
+    cooldown is keyed by (world namespace, target), and a BLOCKED action is re-evaluated once its block clears. The L2 loop
+    harness and the Chain's fake-cluster connector are borrowed, as Chain borrows them."""
+    setUp_loop = tl.LoopE2E.setUp
+    run_loop = tl.LoopE2E.run_loop
+    check_record = tl.LoopE2E.check_record
+    pre_ops = tl.LoopE2E.pre_ops
+    setUp = Chain.setUp
+    put_view = Chain.put_view
+    check_detect_decide_govern = Chain.check_detect_decide_govern
+    rollout_s = None                                     # a RollingView rollout of this length on the episode's cluster
+
+    def connector(self, ep):
+        b = Chain.connector(self, ep)
+        if self.rollout_s is not None:
+            b.cluster = self.cluster = RollingView(b.cluster, self.clock, self.rollout_s)
+        return b
+
+    def ledger(self, s):
+        led = gv.verified_ledger(s['governance_state'])
+        lo, hi = s['ledger']['from_seq'], s['ledger']['to_seq']
+        return [e for e in led if lo <= e['seq'] <= hi]
+
+    def answers(self, s):
+        """(verdict entry, its CONNECTOR entry or None, its RELEASED entry or None) of every verdict of the episode."""
+        led = self.ledger(s)
+        later = lambda e, kind: next((x for x in led if x['kind'] == kind and x.get('verdict_ref') == {  # noqa: E731
+            'seq': e['seq'], 'sha256': e['sha256']}), None)
+        return [(e, later(e, 'CONNECTOR'), later(e, 'RELEASED')) for e in led if e['kind'] == 'VERDICT']
+
+    def episode(self, ep, buckets, **kw):
+        self.scenario = 'deploy'
+        rc, s = self.run_loop(ep, 'deploy', buckets, **kw)
+        self.assertEqual(rc, 0)
+        self.check_detect_decide_govern(ep, s, 'auto')
+        return s
+
+    def test_6_a_same_named_target_in_the_next_episode_is_not_refused_by_cooldown(self):
+        s1 = self.episode('ep-world-a', range(19, 27), drop_events=True)
+        [x1] = s1['executions']
+        t1 = self.acted_at
+        # the next episode, 300 s later, of the same world: its fault on the same-named workload svc-002, in its own namespace
+        os.unlink(os.path.join(self.out, tl.live_loop.STOP_FILE))
+        self.acted_at, synth.FAULT_TO, self.views = None, HELD_TO, []
+        with mock.patch.object(synth, 'T0', synth.T0 + 300):
+            s2 = self.episode('ep-world-b', range(19, 27), drop_events=True)
+        [x2] = s2['executions']
+        self.assertEqual((x1['action'], x1['target']['workload']['name'], x1['target']['namespace']),
+                         ('restart', 'svc-002', 'arena-ep-world-a'))
+        self.assertEqual((x2['action'], x2['target']['workload']['name'], x2['target']['namespace']),
+                         ('restart', 'svc-002', 'arena-ep-world-b'))
+        cd = common.read_json(gv.pol.DEFAULT_PATH)['actions']['restart']['cooldown_s']
+        gcd = common.read_json(gv.pol.DEFAULT_PATH)['global']['cooldown_s']
+        self.assertTrue(gcd <= self.acted_at - t1 < cd, 'inside the target cooldown, past the global one: %.0f s'
+                        % (self.acted_at - t1))
+        [(v1, _, _)] = [a for a in self.answers(s1) if a[1] and a[1]['connector']['executed']]
+        [(v, _, _)] = [a for a in self.answers(s2) if a[1] and a[1]['connector']['executed']]
+        rules = {r['rule']: r for r in v['verdict']['rules']}
+        self.assertEqual((rules['COOLDOWN']['result'], rules['COOLDOWN']['values']['namespace'], v['verdict']['action']['target']),
+                         ('PASS', 'arena-ep-world-b', v1['verdict']['action']['target']), 'the same target string')
+        self.assertEqual(rules['COOLDOWN_GLOBAL']['result'], 'PASS')
+        # nothing of the second episode was refused for the first episode's cooldown
+        self.assertFalse([e for e, _, _ in self.answers(s2) if 'COOLDOWN' in [r['rule'] for r in e['verdict']['refusals']]])
+        self.assertEqual(len(self.fake.ops), 1)
+
+    def check_blocked_then_executed(self, s, kind, op):
+        """The ledger shows the block (CONNECTOR BLOCKED NO_ROLLOUT_IN_PROGRESS, RELEASED attempt 1) and the later
+        execution of the same action (its decision hash) as attempt 2; the loop kept governing in between."""
+        ans = [a for a in self.answers(s) if a[1] is not None]
+        blocked = [a for a in ans if a[1]['connector']['status'] == 'BLOCKED']
+        [(bv, bc, rel)] = blocked
+        self.assertEqual((bv['verdict']['result'], bv['verdict']['action']['kind'], bc['connector']['reasons']),
+                         ('ALLOWED', kind, ['NO_ROLLOUT_IN_PROGRESS']))
+        self.assertIsNotNone(rel, 'the BLOCKED verdict was released')
+        self.assertEqual((rel['attempt'], rel['decision_hash'], rel['reasons']),
+                         (1, bv['verdict']['decision_hash'], ['NO_ROLLOUT_IN_PROGRESS']))
+        [(xv, xc, xrel)] = [a for a in ans if a[1]['connector']['executed']]
+        self.assertIsNone(xrel)
+        self.assertGreater(xv['seq'], rel['seq'])
+        req = xv['verdict']['connector_request']
+        self.assertEqual((xv['verdict']['decision_hash'], req['decision_id'].rsplit(':', 1)[-1], req['idempotency_key']),
+                         (bv['verdict']['decision_hash'], 'a2', bv['verdict']['connector_request']['idempotency_key'] + '-a2'))
+        # the cluster's rollout was in progress at the first assessment and finished before the second
+        self.assertEqual([moving for _, moving in self.cluster.reads], [True, False])
+        self.assertEqual(self.pre_ops(), [op])
+        [x] = s['executions']
+        self.assertEqual((x['connector_decision_id'], x['outcome']), (req['decision_id'], 'SUCCEEDED'))
+        self.assertIsNotNone(x['pre_intervention_sha256'], 'the intervention record of attempt 2 was found')
+        # the loop: the block did not end the pursuit, nothing after it was NOT_GOVERNED until the execution
+        ds = [d for d in s['decisions'] if d['decision_hash']]
+        b = next(i for i, d in enumerate(ds) if d['decision_id'] == bv['verdict']['decision_id'])
+        e = next(i for i, d in enumerate(ds) if d['executed'])
+        self.assertGreater(e, b)
+        self.assertNotIn('NOT_GOVERNED', [d['verdict'] for d in ds[b:e + 1]])
+        self.assertEqual(ds[e]['decision_id'], xv['verdict']['decision_id'])
+        return bv, xv
+
+    def test_7_a_low_action_blocked_by_a_rollout_is_executed_once_the_rollout_finishes(self):
+        self.rollout_s = 20
+        s = self.episode('ep-rolling-low', range(19, 27), drop_events=True)
+        self.check_blocked_then_executed(s, 'restart', 'rollout_restart')
+        self.assertEqual(s['approvals'], [])
+
+    def test_8_a_high_action_approved_then_blocked_keeps_its_approval_and_is_executed_after_the_rollout(self):
+        self.rollout_s = 20
+        s = self.episode('ep-rolling-high', range(19, 27),
+                         answer=lambda h, now: appr.Approvals(self.approvals_root).approve(h, now))
+        bv, xv = self.check_blocked_then_executed(s, 'rollback', 'rollout_undo')
+        [a] = s['approvals']
+        self.assertEqual((a['answer'], a['decision_hash']), ('APPROVED', bv['verdict']['decision_hash']))
+        self.assertEqual(xv['verdict']['approval_sha256'], bv['verdict']['approval_sha256'], 'the same approval, used once')
+        started = [e for e in tl.tg.rd(os.path.join(self.paths['connector_state'], 'AUDIT.jsonl')).splitlines()
+                   if '"EXECUTION_STARTED"' in e]
+        self.assertEqual([json.loads(e)['approval_sha256'] for e in started], [bv['verdict']['approval_sha256']])
 
 
 if __name__ == '__main__':

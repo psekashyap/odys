@@ -828,11 +828,15 @@ def obs(d):
 
 
 def live_pair(kind='restart', target='deployment/checkout', did='dec-live-0001', incident='inc-live-1', episode='shop',
-              data_state='LIVE', params=None):
+              data_state='LIVE', params=None, key=False):
+    """key: the selected action carries its revision-2 idempotency_key (the Brain's action_key: the same for every decision
+    of the incident that proposes this action)."""
     t = copy.deepcopy(TRACE)
     t.update(decision_id=did, incident_id=incident, data_state=data_state)
     t = oc.seal(t)
     d = mk(kind=kind, target=target, incident=incident, did=did, params=params)
+    if key:
+        d['candidate_actions'][0]['idempotency_key'] = oc.action_key(incident, kind, target)
     d['data_state'] = data_state
     d['incident']['episode_ref'] = episode
     d['investigation']['trace_sha256'] = t['seal']['content_sha256']
@@ -1205,6 +1209,218 @@ class GovernedLive(LiveBase):
             e.close()
         self.no_ops()
 
+
+class WorldCooldown(Base):
+    """COOLDOWN is per target in its world: the key is (world namespace, target), and every world reuses the same workload
+    names. The global cooldown, token buckets and blast-radius budget stay global."""
+
+    def in_world(self, d, episode):
+        u = copy.deepcopy({k: v for k, v in d.items() if k != 'seal'})
+        u['incident']['episode_ref'] = episode
+        return oc.seal(u)
+
+    def test_a_same_named_target_in_the_next_world_is_not_cooling_down(self):
+        self.edit_policy(lambda doc: doc['global'].update(cooldown_s=0))
+        g = self.gov()
+        self.assertEqual(g.evaluate(self.in_world(mk(did='dec-a'), 'ep-1'))['result'], 'ALLOWED')
+        self.clock.t += 60
+        v = g.evaluate(self.in_world(mk(did='dec-b', incident='inc-2'), 'ep-2'))
+        self.assertEqual(v['result'], 'ALLOWED', v['refusals'])
+        cd = next(r for r in v['rules'] if r['rule'] == 'COOLDOWN')
+        self.assertEqual((cd['result'], cd['values']['namespace'], cd['values']['target']),
+                         ('PASS', 'arena-ep-2', 'deployment/svc-001'))
+        r = self.refused(g.evaluate(self.in_world(mk(did='dec-c', incident='inc-3'), 'ep-1')), 'COOLDOWN')   # its own world
+        self.assertEqual((r['values']['namespace'], r['values']['cooldown_s']), ('arena-ep-1', 600))
+        self.assertIn('arena-ep-1', r['detail'])
+
+    def test_the_global_cooldown_stays_global(self):
+        g = self.gov()
+        g.evaluate(self.in_world(mk(did='dec-a'), 'ep-1'))
+        self.clock.t += 60
+        self.refused(g.evaluate(self.in_world(mk(did='dec-b', incident='inc-2'), 'ep-2')), 'COOLDOWN_GLOBAL')
+
+    def test_the_world_of_a_recorded_action_is_its_verdict_s_own_and_survives_reopen(self):
+        self.edit_policy(lambda doc: doc['global'].update(cooldown_s=0))
+        g = self.gov()
+        v = g.evaluate(self.in_world(mk(did='dec-a'), 'ep-1'))
+        self.assertEqual(gv.verdict_namespace(v), 'arena-ep-1')
+        g.close()
+        self.govs.remove(g)
+        g = self.gov()
+        self.assertEqual([(a['namespace'], a['target']) for a in g.allowed], [('arena-ep-1', 'deployment/svc-001')])
+        self.clock.t += 60
+        self.refused(g.evaluate(self.in_world(mk(did='dec-b', incident='inc-2'), 'ep-1')), 'COOLDOWN')
+        self.assertEqual(g.evaluate(self.in_world(mk(did='dec-c', incident='inc-3'), 'ep-3'))['result'], 'ALLOWED')
+
+    def test_a_recorded_action_that_names_no_world_never_matches_a_new_one(self):
+        # a verdict without its connector request (none was recorded) names no world: an unknown one, never a new one's
+        self.assertIsNone(gv.verdict_namespace({'action': {'kind': 'restart', 'target': 'deployment/svc-001'}}))
+        self.assertIsNone(gv.verdict_namespace({'connector_request': {'target': None}}))
+        self.edit_policy(lambda doc: doc['global'].update(cooldown_s=0))
+        g = self.gov()
+        g.evaluate(self.in_world(mk(did='dec-a'), 'ep-1'))
+        g.allowed[0]['namespace'] = None
+        self.clock.t += 60
+        v = g.evaluate(self.in_world(mk(did='dec-b', incident='inc-2'), 'ep-1'))
+        self.assertEqual(v['result'], 'ALLOWED', v['refusals'])
+
+
+class ReleaseBlocked(LiveBase):
+    """A connector BLOCKED answer releases the live verdict (RELEASED in the ledger): its tokens come back, its approval is
+    not used, it holds no cooldown, dedup or blast radius, and a later decision of the incident (or the same one again) is
+    governed afresh and submitted under an attempt-suffixed idempotency key: at most MAX_LIVE_ATTEMPTS submissions per
+    decision hash, RESUBMIT_AFTER_S apart, within the first request's TTL. The Engine's one-action cap and every safety
+    check stay its own; an executed or indeterminate action is never released or resubmitted."""
+
+    def rollout(self, moving, name='checkout'):
+        self.cluster.workloads[NS + '/deployment/' + name]['rollout_in_progress'] = moving
+
+    def released(self, g):
+        return [e for e in self.ledger(g) if e['kind'] == 'RELEASED']
+
+    def tokens(self, g):
+        return {k: b['tokens'] for k, b in g.buckets.items()}
+
+    def test_an_action_blocked_by_a_rollout_is_executed_once_the_rollout_finishes(self):
+        self.rollout(True)
+        g = self.live_gov()
+        d, t = live_pair(key=True)
+        out = g.govern(d, trace=t, live_dir=obs(d))
+        v, c = out['verdict'], out['connector']
+        self.assertEqual((v['result'], c['status'], c['executed']), ('ALLOWED', 'BLOCKED', False), v['refusals'])
+        self.assertEqual(c['reasons'], ['NO_ROLLOUT_IN_PROGRESS'])
+        [rel] = self.released(g)
+        self.assertEqual((rel['verdict_ref'], rel['attempt'], rel['decision_hash'], rel['reasons']),
+                         (v['ledger'], 1, v['decision_hash'], ['NO_ROLLOUT_IN_PROGRESS']))
+        self.assertEqual(c['released']['attempt'], 1)
+        self.assertEqual([e['kind'] for e in self.ledger(g)][-2:], ['CONNECTOR', 'RELEASED'])
+        self.assertEqual((g.allowed, self.tokens(g)), ([], {'action:restart': 2, 'global': 6}), 'nothing stays consumed')
+        self.no_ops()
+        self.clock.t += gv.RESUBMIT_AFTER_S
+        self.rollout(False)                                      # the rollout finished: the blocking condition cleared
+        d2, t2 = live_pair(did='dec-live-0002', key=True)
+        out = g.govern(d2, trace=t2, live_dir=obs(d2))
+        v2, c2 = out['verdict'], out['connector']
+        self.assertEqual((v2['result'], v2['disposition'], c2['executed']), ('ALLOWED', 'ACTION_ALLOWED', True), v2['refusals'])
+        req = v2['connector_request']
+        self.assertEqual((req['decision_id'], req['idempotency_key'], v2['decision_hash']),
+                         ('gov:dec-live-0002:a2', v['connector_request']['idempotency_key'] + '-a2', v['decision_hash']))
+        self.assertEqual(next(r for r in v2['rules'] if r['rule'] == 'RESUBMISSION')['values']['attempt'], 2)
+        self.assertEqual(self.fake.ops, [{'op': 'rollout_restart', 'kind': 'deployment', 'name': 'checkout', 'namespace': NS}])
+        self.assertEqual(self.tokens(g), {'action:restart': 1, 'global': 5}, 'the executed attempt consumed once')
+        # executed: never released; the next decision of the incident is a duplicate of it
+        d3, t3 = live_pair(did='dec-live-0003', key=True)
+        self.clock.t += gv.RESUBMIT_AFTER_S
+        self.assertEqual(g.govern(d3, trace=t3, live_dir=obs(d3))['verdict']['disposition'], 'DUPLICATE_OF_ALLOWED')
+        self.assertEqual((len(self.released(g)), len(self.fake.ops)), (1, 1))
+
+    def test_the_same_decision_is_governed_again_after_its_release_and_replayed_once_executed(self):
+        self.rollout(True)
+        g = self.live_gov()
+        d, t = live_pair()
+        self.assertEqual(g.govern(d, trace=t, live_dir=obs(d))['connector']['status'], 'BLOCKED')
+        self.rollout(False)
+        self.clock.t += gv.RESUBMIT_AFTER_S
+        out = g.govern(d, trace=t, live_dir=obs(d))
+        self.assertFalse(out['verdict'].get('idempotent_replay'))
+        self.assertEqual((out['verdict']['connector_request']['decision_id'], out['connector']['executed']),
+                         ('gov:dec-live-0001:a2', True), out['verdict']['refusals'])
+        self.assertTrue(g.govern(d, trace=t, live_dir=obs(d))['verdict'].get('idempotent_replay'))
+        self.assertEqual(len(self.fake.ops), 1)
+
+    def test_resubmission_is_bounded_per_decision_hash(self):
+        self.rollout(True)
+        g = self.live_gov()
+        for i in range(gv.MAX_LIVE_ATTEMPTS):
+            d, t = live_pair(did='dec-live-%04d' % (i + 1), key=True)
+            self.assertEqual(g.govern(d, trace=t, live_dir=obs(d))['connector']['status'], 'BLOCKED')
+            self.clock.t += gv.RESUBMIT_AFTER_S
+        self.rollout(False)
+        d, t = live_pair(did='dec-live-0099', key=True)
+        out = g.govern(d, trace=t, live_dir=obs(d))
+        r = self.refused(out['verdict'], 'RESUBMISSION')
+        self.assertEqual(r['values']['attempt'], gv.MAX_LIVE_ATTEMPTS + 1)
+        self.assertIsNone(out['connector'])
+        self.assertEqual(len(self.released(g)), gv.MAX_LIVE_ATTEMPTS)
+        self.no_ops()
+
+    def test_a_resubmission_waits_its_spacing_and_holds_only_within_the_first_request_ttl(self):
+        self.rollout(True)
+        g = self.live_gov()
+        d, t = live_pair(key=True)
+        first = g.govern(d, trace=t, live_dir=obs(d))['verdict']
+        self.rollout(False)
+        self.clock.t += 1
+        d2, t2 = live_pair(did='dec-live-0002', key=True)
+        out = g.govern(d2, trace=t2, live_dir=obs(d2))
+        self.assertEqual([x['rule'] for x in out['verdict']['refusals']], ['RESUBMISSION'])
+        self.assertIsNone(out['connector'])
+        self.assertEqual(self.tokens(g), {'action:restart': 2, 'global': 6}, 'a refused resubmission consumes nothing')
+        until = gv.ts(first['connector_request']['issued_at']) + first['connector_request']['ttl_s']
+        self.clock.t = until
+        d3, t3 = live_pair(did='dec-live-0003', key=True)
+        r = self.refused(g.evaluate(d3, t3, live_dir=obs(d3)), 'RESUBMISSION')
+        self.assertEqual(r['values']['until'], schemas.iso(int(until)))
+        self.no_ops()
+
+    def test_a_blocked_high_action_keeps_its_approval_for_the_resubmission(self):
+        self.rollout(True)
+        g = self.live_gov()
+        d, t = live_pair(kind='rollback', key=True)
+        v = g.govern(d, trace=t, live_dir=obs(d))['verdict']
+        self.refused(v, 'APPROVAL_REQUIRED')
+        appr.Approvals(self.approvals_dir).approve(v['decision_hash'], self.clock())
+        out = g.govern(d, trace=t, live_dir=obs(d))
+        self.assertEqual(out['connector']['status'], 'BLOCKED', out['verdict']['refusals'])
+        sha = out['verdict']['approval_sha256']
+        self.assertTrue(sha)
+        self.assertNotIn(sha, g.used_approvals)
+        self.rollout(False)
+        self.clock.t += gv.RESUBMIT_AFTER_S
+        d2, t2 = live_pair(kind='rollback', did='dec-live-0002', key=True)
+        out = g.govern(d2, trace=t2, live_dir=obs(d2))
+        self.assertEqual((out['verdict']['approval_sha256'], out['connector']['executed']), (sha, True),
+                         out['verdict']['refusals'])
+        started = [e for e in self.connector_audit() if e['kind'] == 'EXECUTION_STARTED']
+        self.assertEqual([e['approval_sha256'] for e in started], [sha], 'one approval, one execution')
+
+    def test_a_release_is_rebuilt_from_the_ledger(self):
+        self.rollout(True)
+        g = self.live_gov()
+        d, t = live_pair(key=True)
+        v = g.govern(d, trace=t, live_dir=obs(d))['verdict']
+        buckets = copy.deepcopy(g.buckets)
+        g.close()
+        self.govs.remove(g)
+        g = self.live_gov()
+        self.assertEqual((g.allowed, g.buckets), ([], buckets))
+        self.assertEqual(g.attempts[v['decision_hash']]['released'], 1)
+        self.rollout(False)
+        self.clock.t += gv.RESUBMIT_AFTER_S
+        d2, t2 = live_pair(did='dec-live-0002', key=True)
+        out = g.govern(d2, trace=t2, live_dir=obs(d2))
+        self.assertEqual((out['verdict']['connector_request']['decision_id'], out['connector']['executed']),
+                         ('gov:dec-live-0002:a2', True), out['verdict']['refusals'])
+
+    def test_a_block_that_cannot_clear_is_not_released(self):
+        def edit(doc):
+            doc['actions']['restart']['token_bucket']['capacity'] = 10
+            doc['global']['blast_radius'].update(max_services=10, max_pods=20)
+        self.edit_policy(edit, cooldown=0)
+        g = self.live_gov()
+        d, t = live_pair()
+        self.assertTrue(g.govern(d, trace=t, live_dir=obs(d))['connector']['executed'])
+        d2, t2 = live_pair(did='dec-live-0002', incident='inc-live-2', target='deployment/cart')
+        c = g.govern(d2, trace=t2, live_dir=obs(d2))['connector']
+        self.assertEqual((c['status'], c['reasons'], c.get('released')), ('BLOCKED', ['ONE_ACTION_PER_EPISODE'], None))
+        self.assertEqual(self.released(g), [])
+
+    def test_an_executed_or_indeterminate_action_is_never_released(self):
+        d, t = live_pair()
+        g = self.live_gov(factory=CountingFactory(CrashingExecutor()))
+        c = g.govern(d, trace=t, live_dir=obs(d))['connector']
+        self.assertEqual((c['final_outcome'], c.get('released')), ('EXECUTION_INDETERMINATE', None))
+        self.assertEqual(self.released(g), [])
 
 
 class TheShellNeverNamesTheCampaign(LiveBase):

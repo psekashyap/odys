@@ -23,8 +23,14 @@
 (*  - governance owns the token buckets and cooldowns; the Engine owns     *)
 (*    the one-action-per-episode cap, STOP, ownership, rollout, and the    *)
 (*    approval recheck and consumption.                                    *)
-(*  - the cooldown key is the target string without its namespace          *)
-(*    (governance.py:853): two episodes share a workload's cooldown.       *)
+(*  - the cooldown key is the world namespace and the target (governance  *)
+(*    COOLDOWN): every world reuses workload names, so a same-named        *)
+(*    target in another episode's world is another target.                 *)
+(*  - a connector BLOCKED answer, given before EXECUTION_STARTED, releases *)
+(*    its ALLOWED verdict (governance.py Governor._release, RELEASED): its *)
+(*    tokens come back, its approval is unused and its cooldown entry      *)
+(*    leaves, so the action may be allowed and submitted again as a new    *)
+(*    request. A started execution is never released.                      *)
 (*  - an escalation is no cluster action: it is outside the episode cap,   *)
 (*    STOP, cooldowns and the intervention audit (engine.py:388, :504,     *)
 (*    :509; governance.py:851-859; executor.py:208).                       *)
@@ -109,18 +115,19 @@ VARIABLES
     now, stop, owned, rollout,              \* the world
     writer,                                 \* the Factory writer lock while the executor holds the action lock
     appr, usedFiles, opened,                \* approvals root: the current round per hash; USED-NNNN.json; rounds opened
-    buckets, lastAct, lastGlobal, govUsed,  \* governance ledger state
+    buckets, acts, govUsed,                 \* governance ledger state (acts: the standing ALLOWED cluster actions)
     nextId, inbox,                          \* ALLOWED verdicts' connector requests, not answered yet
     started, answered,                      \* Engine AUDIT.jsonl: EXECUTION_STARTED records, answered decisions
     pre, outcome, unknown, applied,         \* intervention audit; RESULT_UNKNOWN; cluster actions applied (ghost)
     pc, cur, crashes,                       \* the Engine process (lost on a crash)
     bad                                     \* monitor: the invariants a step broke
 
-vars == <<now, stop, owned, rollout, writer, appr, usedFiles, opened, buckets, lastAct, lastGlobal, govUsed, nextId,
+vars == <<now, stop, owned, rollout, writer, appr, usedFiles, opened, buckets, acts, govUsed, nextId,
           inbox, started, answered, pre, outcome, unknown, applied, pc, cur, crashes, bad>>
 
 NoRound == [round |-> 0, reqExp |-> None, verdict |-> "NONE", decExp |-> None]
-NoReq == [id |-> 0, ep |-> "none", kind |-> "none", w |-> "none", ns |-> "none", issued |-> None, basis |-> "none"]
+NoReq == [id |-> 0, ep |-> "none", kind |-> "none", w |-> "none", ns |-> "none", issued |-> None, basis |-> "none",
+          gapp |-> NoAppr]
 NoCur == [r |-> NoReq, papp |-> NoAppr]
 
 Init ==
@@ -128,7 +135,7 @@ Init ==
     /\ owned = [e \in Episodes |-> TRUE] /\ rollout = [w \in Workloads |-> FALSE] /\ writer = NoHolder
     /\ appr = [h \in Hashes |-> NoRound] /\ usedFiles = {} /\ opened = 0
     /\ buckets = [b \in Buckets |-> [tokens |-> BucketCap(b), last |-> None]]
-    /\ lastAct = [w \in Workloads |-> None] /\ lastGlobal = None /\ govUsed = {}
+    /\ acts = {} /\ govUsed = {}
     /\ nextId = 1 /\ inbox = {}
     /\ started = {} /\ answered = {}
     /\ pre = {} /\ outcome = {} /\ unknown = {} /\ applied = {}
@@ -172,16 +179,20 @@ Unanswered == StartedIds \ answered
 -----------------------------------------------------------------------------
 (* Governance (factory/governance.py Governor.evaluate, :713-882)          *)
 
-\* The rules an ALLOWED verdict needs besides APPROVAL_REQUIRED (state changes only on ALLOWED, :36, :966-969).
-GovRulesPass(k, w, b) ==
+\* The standing ALLOWED cluster actions are `acts`: <<namespace, workload, time>> (Governor.allowed, escalations
+\* excluded; a RELEASED verdict leaves it, Governor._forget). The per-target cooldown key is <<namespace, workload>>
+\* (COOLDOWN: every world reuses workload names); the global cooldown is over every standing cluster action.
+\* The rules an ALLOWED verdict needs besides APPROVAL_REQUIRED (state changes only on ALLOWED, and back on RELEASED).
+GovRulesPass(k, w, n, b) ==
     /\ (k = "escalate" \/ b = "RULE")                          \* guard: action-basis  ACTION_BASIS, MODEL_LEVEL_CAP = ADVISE (:336-372, :818-822)
     /\ Refill(buckets[k], BucketCap(k)).tokens >= 1            \* guard: bucket-action  TOKEN_BUCKET_ACTION (:829-840)
     /\ Refill(buckets["global"], BucketCap("global")).tokens >= 1   \* guard: bucket-global  TOKEN_BUCKET_GLOBAL
-    /\ (k = "escalate" \/ lastAct[w] = None \/ now - lastAct[w] >= Cooldown(k))   \* guard: cooldown  COOLDOWN (:851-857)
-    /\ (k = "escalate" \/ lastGlobal = None \/ now - lastGlobal >= CooldownGlobal) \* guard: cooldown-global  COOLDOWN_GLOBAL (:858-862)
+    /\ (k = "escalate" \/ \A a \in acts : (a[1] = n /\ a[2] = w) => now - a[3] >= Cooldown(k))   \* guard: cooldown  COOLDOWN (key: namespace, target)
+    /\ (k = "escalate" \/ \A a \in acts : now - a[3] >= CooldownGlobal) \* guard: cooldown-global  COOLDOWN_GLOBAL
 
-\* An ALLOWED verdict with an action: buckets debited, cooldown clocks set, the approval recorded as used by governance
-\* (_remember :689-699), and the connector request handed to the Engine (submit, _submit_live :1252-1259).
+\* An ALLOWED verdict with an action: buckets debited, the cluster action standing (its cooldown), the approval recorded as
+\* used by governance (_remember), and the connector request handed to the Engine (submit, _submit_live). The request
+\* carries the approval governance used (gapp), which a release gives back.
 GovernAllow(e, k, w, n, b) ==
     LET h == <<e, k, w, n>>
         high == k \in HighKinds
@@ -189,22 +200,21 @@ GovernAllow(e, k, w, n, b) ==
         gb == Refill(buckets["global"], BucketCap("global"))
     IN
     /\ nextId <= MaxDecisions
-    /\ GovRulesPass(k, w, b)
+    /\ GovRulesPass(k, w, n, b)
     /\ high => ApprovalValid(h, now, govUsed)                  \* guard: governance-approval  APPROVAL_REQUIRED (:873-876, :884-921)
     /\ buckets' = [buckets EXCEPT ![k] = [tokens |-> ab.tokens - 1, last |-> ab.last],
                                   !["global"] = [tokens |-> gb.tokens - 1, last |-> gb.last]]
-    /\ lastAct' = IF k = "escalate" THEN lastAct ELSE [lastAct EXCEPT ![w] = now]
-    /\ lastGlobal' = IF k = "escalate" THEN lastGlobal ELSE now
+    /\ acts' = IF k = "escalate" THEN acts ELSE acts \cup {<<n, w, now>>}
     /\ govUsed' = IF high THEN govUsed \cup {CurAppr(h)} ELSE govUsed
-    /\ inbox' = inbox \cup {[id |-> nextId, ep |-> e, kind |-> k, w |-> w, ns |-> n, issued |-> now, basis |-> b]}
+    /\ inbox' = inbox \cup {[id |-> nextId, ep |-> e, kind |-> k, w |-> w, ns |-> n, issued |-> now, basis |-> b,
+                             gapp |-> IF high THEN CurAppr(h) ELSE NoAppr]}
     /\ nextId' = nextId + 1
     /\ Judge([NoHighWithoutValidApproval |-> high /\ ~(appr[h].round > 0 /\ appr[h].verdict = "APPROVED"),
               NoApprovalReuse |-> high /\ (CurAppr(h) \in govUsed \/ CurAppr(h) \in usedFiles),
               NoExpiredApprovalUse |-> high /\ appr[h].round > 0 /\ ~(now < appr[h].decExp),
               ModelAloneNeverActs |-> k /= "escalate" /\ b /= "RULE",
               CooldownRespected |-> k /= "escalate" /\
-                  \/ lastGlobal /= None /\ now - lastGlobal < CooldownGlobal
-                  \/ lastAct[w] /= None /\ now - lastAct[w] < Cooldown(k)])
+                  \E a \in acts : (now - a[3] < CooldownGlobal \/ (a[1] = n /\ a[2] = w /\ now - a[3] < Cooldown(k)))])
     /\ UNCHANGED <<now, stop, owned, rollout, writer, appr, usedFiles, opened, started, answered, pre, outcome, unknown,
                    applied, pc, cur, crashes>>
 
@@ -217,7 +227,7 @@ GovernOpenRequest(e, k, w, n, b) ==
         a == appr[h]
     IN
     /\ k \in HighKinds
-    /\ GovRulesPass(k, w, b)
+    /\ GovRulesPass(k, w, n, b)
     /\ ~ApprovalValid(h, now, govUsed)
     /\ opened < MaxRequests
     /\ now + ApprovalTTL <= MaxTime
@@ -226,7 +236,7 @@ GovernOpenRequest(e, k, w, n, b) ==
        \/ a.verdict = "APPROVED" /\ now >= a.decExp
     /\ appr' = [appr EXCEPT ![h] = [round |-> a.round + 1, reqExp |-> now + ApprovalTTL, verdict |-> "NONE", decExp |-> None]]
     /\ opened' = opened + 1
-    /\ UNCHANGED <<now, stop, owned, rollout, writer, usedFiles, buckets, lastAct, lastGlobal, govUsed, nextId, inbox,
+    /\ UNCHANGED <<now, stop, owned, rollout, writer, usedFiles, buckets, acts, govUsed, nextId, inbox,
                    started, answered, pre, outcome, unknown, applied, pc, cur, crashes, bad>>
 
 \* A person (`./odys approve|deny <hash>`) or approve_high auto answers the open round inside its window
@@ -236,14 +246,36 @@ Decide(h, v) ==
     /\ a.round > 0 /\ a.verdict = "NONE"
     /\ now < a.reqExp                     \* (requested_at <= now holds: the clock never runs backwards)
     /\ appr' = [appr EXCEPT ![h] = [a EXCEPT !.verdict = v, !.decExp = Min(now + ApprovalTTL, a.reqExp)]]
-    /\ UNCHANGED <<now, stop, owned, rollout, writer, usedFiles, opened, buckets, lastAct, lastGlobal, govUsed, nextId,
+    /\ UNCHANGED <<now, stop, owned, rollout, writer, usedFiles, opened, buckets, acts, govUsed, nextId,
                    inbox, started, answered, pre, outcome, unknown, applied, pc, cur, crashes, bad>>
 
 -----------------------------------------------------------------------------
 (* The connector Engine (factory/connector/engine.py Engine._handle)       *)
 
-KernelVars == <<now, stop, owned, rollout, appr, opened, buckets, lastAct, lastGlobal, govUsed, nextId>>
+KernelVars == <<now, stop, owned, rollout, appr, opened, buckets, acts, govUsed, nextId>>
 OtherVars == <<writer, KernelVars>>
+\* What a release changes (governance's state and the monitor), and everything else the Engine's answers leave alone.
+GovVars == <<buckets, acts, govUsed, bad>>
+NonGovVars == <<writer, now, stop, owned, rollout, appr, opened, nextId>>
+Keep == UNCHANGED GovVars
+
+\* governance.py Governor._release: the connector answered request r BLOCKED before EXECUTION_STARTED, so governance
+\* releases its verdict: the tokens it took come back (refilled to now, plus one, at most the capacity), the approval it
+\* used is no longer used by governance (the Engine consumes one only right before EXECUTION_STARTED), and its cluster
+\* action no longer stands for a cooldown. The action may then be allowed and submitted again (GovernAllow, a new
+\* request id: the attempt-suffixed decision_id and idempotency_key). The code releases a BLOCKED answer only (not
+\* REJECTED, EXPIRED, ONE_ACTION_PER_EPISODE or RESTORATION_UNAVAILABLE) and bounds the attempts; the model may release
+\* any answer given before EXECUTION_STARTED, any number of times: a superset. Releasing a started execution would be
+\* a resubmission of an action that may have run: the monitor counts it against NoDuplicateExecutionAfterCrash.
+Release(r) ==
+    LET ab == Refill(buckets[r.kind], BucketCap(r.kind))
+        gb == Refill(buckets["global"], BucketCap("global"))
+    IN
+    /\ buckets' = [buckets EXCEPT ![r.kind] = [tokens |-> Min(BucketCap(r.kind), ab.tokens + 1), last |-> ab.last],
+                                  !["global"] = [tokens |-> Min(BucketCap("global"), gb.tokens + 1), last |-> gb.last]]
+    /\ acts' = IF r.kind = "escalate" THEN acts ELSE acts \ {<<r.ns, r.w, r.issued>>}
+    /\ govUsed' = govUsed \ {r.gapp}
+    /\ Judge([NoDuplicateExecutionAfterCrash |-> r.id \in StartedIds])
 
 \* The writer checks (engine.py Conflicts.checks, FACTORY_WRITER_LOCK_FREE; the Engine's assessment and the executor's
 \* writer_check ask the same ones): the lock is free or, the scoped single-writer exception, its holder record names the
@@ -287,8 +319,9 @@ EngineRefuse(r) ==
     /\ \E holder \in Read(r) : ~(Fresh(r) /\ Assessable(r, holder))
     /\ answered' = answered \cup {r.id}
     /\ inbox' = inbox \ {r}
-    /\ UNCHANGED <<started, pre, outcome, unknown, applied, pc, cur, crashes, bad, usedFiles>>
-    /\ UNCHANGED OtherVars
+    /\ (Release(r) \/ Keep)                                    \* BLOCKED: governance releases the verdict (_release)
+    /\ UNCHANGED <<started, pre, outcome, unknown, applied, pc, cur, crashes, usedFiles>>
+    /\ UNCHANGED NonGovVars
 
 \* A request whose decision is answered already: DEDUPE, the stored answer, nothing runs (:425-432).
 EngineDedupe(r) ==
@@ -328,12 +361,13 @@ EngineStart ==
                       NoActionAfterStop |-> r.kind /= "escalate" /\ stop,
                       AtMostOneActionPerEpisode |-> r.kind /= "escalate" /\ EpisodeActions(r.ep) >= 1,
                       NoDuplicateExecutionAfterCrash |-> r.id \in StartedIds])
-            /\ UNCHANGED <<answered, inbox, cur>>
+            /\ UNCHANGED <<answered, inbox, cur, buckets, acts, govUsed>>
        ELSE /\ pc' = "idle" /\ cur' = NoCur
             /\ answered' = answered \cup {r.id} /\ inbox' = inbox \ {r}
-            /\ UNCHANGED <<usedFiles, started, bad>>
+            /\ (Release(r) \/ Keep)                           \* BLOCKED before the start: released (_release)
+            /\ UNCHANGED <<usedFiles, started>>
     /\ UNCHANGED <<pre, outcome, unknown, applied, crashes>>
-    /\ UNCHANGED OtherVars
+    /\ UNCHANGED NonGovVars
 
 \* An escalation: a notification record, no cluster call (executor.py:208-209, :252-264); EXECUTION, RESPONSE.
 EscalateRun ==
@@ -435,13 +469,14 @@ Recover ==
     /\ pc = "idle" /\ Unanswered /= {}                         \* guard: recovery
     /\ answered' = answered \cup Unanswered
     /\ inbox' = {r \in inbox : r.id \notin Unanswered}
-    /\ UNCHANGED <<started, pre, outcome, unknown, applied, pc, cur, crashes, bad, usedFiles>>
-    /\ UNCHANGED OtherVars
+    /\ UNCHANGED <<started, pre, outcome, unknown, applied, pc, cur, crashes, usedFiles>>
+    /\ Keep                                                    \* guard: never-release-started  an indeterminate start is never released (_release)
+    /\ UNCHANGED NonGovVars
 
 -----------------------------------------------------------------------------
 (* The world                                                               *)
 
-EngineState == <<appr, usedFiles, opened, buckets, lastAct, lastGlobal, govUsed, nextId, inbox,
+EngineState == <<appr, usedFiles, opened, buckets, acts, govUsed, nextId, inbox,
                  started, answered, pre, outcome, unknown, applied, pc, cur, crashes, bad>>
 WorldVars == <<writer, EngineState>>
 
