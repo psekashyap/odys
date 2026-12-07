@@ -48,3 +48,17 @@ recorded, re-run on a new seed).
 | Leakage false positive: journal instants coincide with sample timestamps | ep-b16e6b211a6b7908403c: POST-SEAL-LEAKAGE.v2 brainview_hits 11:47:57Z (the backstop deadline, classified grid-aligned) and 11:50:57Z (the recovery deadline) | Evaluator verdict FAIL (LEAKAGE_LEAK_INPUT_VIEW). With the 17 min window both whole-second deadlines fall inside the capture window, so a coincidence with a 5 s scrape sample instant is likely in many episodes. |
 | Conformance reads verdicts of other episodes from the persistent governance ledger | ep-b16e6b211a6b7908403c and ep-c298f7b0161668c6e5fa: UNAVAILABLE, "verdict dec-69bb723e746753d7e42108c1 was made under policy 84499f234f30a94b, not the loaded 48f3504aed520312" (dec-69bb... belongs to ep-abe6a6761b761aab1944) | Conformance UNAVAILABLE for every episode after a policy change: it must scope verdicts to the episode before checking their policy. |
 
+## Post-cycle list (owner, 2026-12-07; no action during the cycle)
+
+1. Model agreement: report per stream the agreement split into fault-active windows (detection rate) and healthy windows
+   (false-alarm rate), not one combined number.
+2. M5-D01 / M5-D02 abstained in the smoke (0/0): record the reason per episode (missing inputs, warm-up, other).
+3. Brain fix: anomaly signals graded on the maximum sample over the growing post-onset window flag single bursts on
+   low-rate services (smoke F03, ep-b16e6b211a6b7908403c: svc-009 request rate mean 0.95 vs baseline 1.03, max 2.867
+   graded STRONG -> spurious POD_CRASH hypotheses, the leader's prior 0.432 -> 0.153, evidence WEAK on later views). Use a
+   robust statistic instead of the max; note per scenario whether its root-cause ranking was affected (column "Top
+   hypothesis vs truth": IN_TOPK where the leader slipped).
+4. Conformance: scope the persistent governance ledger to the episode before checking each verdict's policy (see
+   Scoring-only problems); re-score the cycle's sealed episodes.
+5. Leakage false positive on whole-second journal deadlines inside the capture window; re-score.
+
