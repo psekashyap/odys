@@ -94,15 +94,15 @@ one holder and that the pid is alive are assumed to hold. A record that fails th
 
 TLC 1.8.0 on Java 21. The fast, liveness and budget rows were measured on 2026-12-07 after the executor's writer
 re-check was modelled (8 CPUs, 2 workers, on a host shared with other builds: load average 5 to 8). The medium row was
-measured on 2026-12-07 after the action lock was added, and before the release change and the writer lock. The main
-row was measured on 2026-12-06. Times vary with the load on the host.
+measured on 2026-12-07 on the final spec (action lock, namespace release under it, scoped writer exception and the
+executor's writer re-check). The main row was measured on 2026-12-06 on an earlier spec. Times vary with the load on the host.
 
 | Model | Bounds | States (total / distinct) | Depth | Time | Result |
 |---|---|---|---|---|---|
 | fast (`OdysSafetyFast.cfg`) | 2 episodes, 1 workload, restart/rollback/escalate, 1 crash, 1 approval round, 2 decisions, time 0..3 | 5,573,605 / 1,048,424 | 24 | 129.0 s, 2 workers on a shared host (the spec before the writer lock: 4,647,117 / 972,221, 132.1 s minutes later in the same conditions; 33.0 s with 4 workers on a quiet host) | no violation |
 | liveness (`OdysLiveness.cfg`) | 1 episode, 1 workload, rollback, 2 approval rounds, time 0..4 | 19,449 / 6,116 | 20 | 3.1 s, 2 workers | property holds |
 | budget (`OdysBudget.cfg`) | 2 episodes, 2 workloads, restart with a one-token bucket | 396,371 / 69,672 | 23 | 7.3 s, 2 workers | no violation |
-| medium (`OdysSafetyMedium.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 1 approval round, 2 decisions, time 0..2 (approval and request TTL 2, per-target cooldown 2, global cooldown 1, refill every 2) | 130,356,326 / 25,091,242 | 24 | 36 min 8 s, 4 workers on a shared host (2026-12-07) | no violation |
+| medium (`OdysSafetyMedium.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 1 approval round, 2 decisions, time 0..2 (approval and request TTL 2, per-target cooldown 2, global cooldown 1, refill every 2) | 165,349,192 / 26,913,550 | 24 | 34 min 32 s, 4 workers on a shared host (2026-12-07, final spec) | no violation |
 | main (`OdysSafety.cfg`) | 2 episodes, 2 workloads, all 6 kinds, cross-episode requests, 1 crash, 2 approval rounds, 3 decisions, time 0..4 | 122,421,907 / 27,044,373 explored | 10 reached; not finished | 20 min 3 s, 3 workers | no violation found; partial |
 
 The main model did not finish. After 20 minutes 3 seconds (18:43:00 to 19:03:03 UTC) TLC had 21.6 million states
@@ -172,7 +172,7 @@ hold the lock from their ownership read through their delete request, so Release
 holds it and NoActionOutsideOwnedNamespace is judged at the kubectl call. The mutant `release-without-action-lock` is
 refuted with that violation. A teardown never waits more than 180 s for the lock: past that bound (a holder stuck beyond
 its own timeouts) cleanup goes ahead without it and records `NOT_HELD`, because cleanup is never withheld; STOP is set the
-same way (`store.set_stop`). The medium model was last run before the release change (2026-12-07, with the STOP lock).
+same way (`store.set_stop`). The medium model was re-run on the final spec (2026-12-07): no violation.
 
 The model found the same kind of gap for the Factory writer lock, and it is now closed the same way. The Engine read
 the lock only during assessment, and the backend took it without the action lock. So a run, possibly another
