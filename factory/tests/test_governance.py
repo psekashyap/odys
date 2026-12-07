@@ -1129,6 +1129,17 @@ class GovernedLive(LiveBase):
         rules = {x['rule']: x['result'] for x in g.evaluate(d3, t3, live_dir=obs(d3))['rules']}
         self.assertEqual(rules['EFFECT_OBSERVED'], 'NOT_APPLICABLE')
 
+    def test_a_brain_opened_at_with_milliseconds_reaches_the_connector_rounded_up(self):
+        # the Brain writes millisecond instants; the request schema takes whole seconds. The effect instant is rounded UP
+        # (never earlier than observed), so the connector still weighs it instead of finding no effect at all
+        d = mk()
+        u = {k: v for k, v in d.items() if k != 'seal'}
+        u['incident'] = dict(u['incident'], opened_at='2026-11-14T10:11:15.250Z')
+        v = self.gov().evaluate(oc.seal(u))
+        self.assertEqual(v['connector_request']['effect_observed_at'], '2026-11-14T10:11:16Z')
+        self.assertEqual(gv.effect_observed_at({'incident': {'opened_at': '2026-11-14T10:11:15Z'}}), '2026-11-14T10:11:15Z')
+        self.assertIsNone(gv.effect_observed_at({'incident': {'opened_at': 'later'}}))
+
     def test_without_a_connector_binding_the_effect_is_not_governance_s(self):
         d = mk()
         u = {k: v for k, v in d.items() if k != 'seal'}
