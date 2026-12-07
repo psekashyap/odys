@@ -42,10 +42,12 @@ class TestReleaseE2Parity(unittest.TestCase):
     def test_default_e2_onset_range_is_unreachable(self):
         sc, on = self.src('internal/episodeharness/scenario.go'), self.src('internal/episodeharness/onset.go')
         self.assertIn('schedule(f, 3*time.Minute, 4*time.Minute)', sc)
-        self.assertIn('ObservationWindow = 12 * time.Minute', sc)
+        # the capture window is the fixed 22 min; a v4 E2 schedule is still shifted within the 12 min ScheduleHorizon
+        self.assertIn('ObservationWindow = 22 * time.Minute', sc)
+        self.assertIn('ScheduleHorizon = 12 * time.Minute', on)
         self.assertIn('MinBaselineBeforeOnset = 2 * time.Minute', on)
         self.assertIn('MinRecoveryTailAfterFaults = 2 * time.Minute', on)
-        # onset.go onsetBounds for a v4 E2: low = 120 - 180, high = 720 - 120 - 60 (recovery observation) - (180 + 240)
+        # onset.go onsetBounds for a v4 E2: low = 120 - 180, high = 720 (horizon) - 120 - 60 (recovery observation) - (180 + 240)
         offset, ttl, window, rec_obs = 180, 240, 720, 60
         lo, hi = 120 - offset, window - 120 - rec_obs - (offset + ttl)
         self.assertEqual((offset + lo, offset + hi), (120, 300), 'default E2 onsets span [120 s, 300 s], 181 one-second steps')

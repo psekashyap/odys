@@ -52,7 +52,7 @@ GOLANG_IMAGE = 'golang@sha256:3d699e4d15d0f8f13c9195c0632a16702b8cbdece2955af1c2
 INGRESS_SHARE = 2.0 / 3.0
 SELECTION_MARGIN_GIB = 1.0   # host memory headroom kept between selection and the preflight's re-check
 CANDIDATES = 128           # bounded deterministic search (provider worlds are rarer: F07 first eligible at f07.41)
-STEP_DURATION_S = 240
+STEP_DURATION_S = 240   # a compound member's TTL (E3 / E4 schedules); a single-fault E2 step is E2_BACKSTOP_S
 SELECTION_RULE = 'odys.factory.v2.selection-rule.v1 (planner.py docstring)'
 # The family table of the one-command Factory. params: the most severe predeclared rung inside the actuator bounds
 #   F01 pod_count [1,1]; F03/F05: last ladder entry of production/configs/continuous-production.json;
@@ -200,10 +200,15 @@ TRAFFIC_SHARE = 2.0 / 3.0          # projected load kept below this share of eve
 # ep-5e0001235e5e5e5e5e5e, ep-5e0001255e5e5e5e5e5e): cumulative HTTP / (executed rps x HTTP per request) = 1050, 1024, 791 s;
 # spans per HTTP request 3.20, 2.86, 3.62; internal peak / predicted 1.09, 1.11, 1.56 (F03's post-fault catch-up).
 CALIBRATION_EVIDENCE = ('ep-5e0001665e5e5e5e5e5e', 'ep-5e0001235e5e5e5e5e5e', 'ep-5e0001255e5e5e5e5e5e')
+# OPEN (fixed Factory timing, arena episodeharness: 22 min window, E2 held to its 900 s backstop): EPISODE_HTTP_SECONDS and
+# FAULT_WINDOW_S below are still the 12 min-window / 240 s-fault calibration. Raised to the new timing (1700 s, 900 s) they
+# refuse fixture worlds against the guard ceilings (cumulative HTTP, trace, queue depth); the integrator decides.
 EPISODE_HTTP_SECONDS = 1100.0      # > the largest observed 1050 s
 SPANS_PER_HTTP = 3.62              # the largest observed
 INTERNAL_PEAK_FACTOR = 1.6         # > the largest observed 1.56
-FAULT_WINDOW_S = 240               # E2 fault TTL
+FAULT_WINDOW_S = 240               # E2 fault TTL before the 900 s backstop (see OPEN above)
+EFFECT_WINDOW_S = FAULT_WINDOW_S   # the effect-evidence window the target-ops floor is judged over
+E2_BACKSTOP_S = 900                # arena episodeharness.FactoryFaultTTL: a single-fault spec step's duration
 RECOVERY_GRACE_S = 180             # E2 recovery grace
 MIN_TARGET_OPS = 20                # V1 effect receipts need 10-20 affected operations
 # DC-1 v2 D-2 pre-sign baseline bound (tests: factory/tests/test_presign_cache_bound.py). B_pred = executed rps x HTTP per request
@@ -1233,13 +1238,13 @@ def _fact_problem(family, f, rec, rps, scale, lim):
     if family in ('F07', 'F08'):
         q = (((rec.get('amplification') or {}).get('slot_queues') or {}).get(f['service']) or {}).get(f.get('slot') or '')
         v = ((rec.get('amplification') or {}).get('queues') or {}).get(q or '') or {}
-        msgs = rps * float(v.get('records_per_request') or 0) * FAULT_WINDOW_S
+        msgs = rps * float(v.get('records_per_request') or 0) * EFFECT_WINDOW_S
         if not q:
             return '%s %s: no world queue is bound to the slot' % (f['service'], f.get('slot'))
         if msgs < MIN_TARGET_OPS:
             return '%s %s: only %.0f messages on %s in the fault window (an effect needs %d)' % (f['service'], f['slot'], msgs, q, MIN_TARGET_OPS)
     else:
-        ops = float(f.get('expected_rps') or 0) * scale * FAULT_WINDOW_S
+        ops = float(f.get('expected_rps') or 0) * scale * EFFECT_WINDOW_S
         if ops < MIN_TARGET_OPS:
             return '%s: only %.0f requests in the fault window at the executed rate (an effect needs %d)' % (f['service'], ops, MIN_TARGET_OPS)
     if family == 'F02':
@@ -2069,6 +2074,9 @@ def write_inputs(selection, block, environment, out_dir, bad_image=None, store_r
     elif family in COMPOUNDS:
         # independent, as episodeharness.NewE3 schedules it: a [2m, 6m), b [4m, 8m) -> both relative starts (spec_route -> E3)
         steps[1]['start'] = {'at_s': 120}
+    else:
+        # single fault: arena-gate factory-run runs E2 as the FactoryFaultVersion overlay, held to its 900 s backstop
+        steps[0]['duration_s'] = E2_BACKSTOP_S
     targets = {'episode': {'faults': faults, 'world': world}, 'targets': tgts}
     p = prof.builtin_profiles()[profile_id]
     spec = {'budget': {'grant_id': 'odys-factory-lab', 'max_wallclock_s': 3599},
