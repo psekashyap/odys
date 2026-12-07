@@ -17,7 +17,7 @@ from .view import BASELINE_S, BUCKET_S, CONFIRM, detect
 
 MODES = ('OBSERVE', 'SHADOW')
 DATA_STATES = ('LIVE', 'REPLAY', 'SYNTHETIC')
-POLICY = {'policy_id': 'odys-brain.local-precheck.v2',
+POLICY = {'policy_id': 'odys-brain.local-precheck.v3',
           'checks': ['mode is OBSERVE or SHADOW', 'action kind is in the connector vocabulary',
                      'a non-escalate action targets one world application workload (deployment/svc-NNN), or '
                      'terminate_db_connections targets the world\'s one PostgreSQL (dependency/postgres)',
@@ -27,7 +27,8 @@ POLICY = {'policy_id': 'odys-brain.local-precheck.v2',
                      'evidence grade is STRONG or MODERATE for a non-escalate action (rule evidence); at least WEAK for '
                      'escalate (a WEAK action on model authority needs ACT_LOW streams, which v1 caps at ADVISE)',
                      'symptoms are still active at the cutoff',
-                     'a non-escalate action needs the telemetry-health and model-health gates not FAILED'],
+                     'a non-escalate action needs the telemetry-health gate not FAILED; the model-health gate is advisory '
+                     'for an action on rule evidence and blocks only an action on model authority'],
           'max_services': 1, 'max_pods': 5}
 POLICY_SHA = sha256_obj(POLICY)
 ACTIONS = tuple(contracts.CONNECTOR_ACTIONS)
@@ -183,7 +184,10 @@ def precheck(action, mode, grade, active, gates=(), basis=None):
             bad.append('evidence grade %s is too weak for a remediation%s' % (
                 grade, ' (a model never justifies a HIGH action)' if basis == 'MODEL_AUTHORITY' else ''))
         for g in gates:
-            if g['gate'] in ('TELEMETRY_HEALTH', 'MODEL_HEALTH') and g['result'] == 'FAIL':
+            # MODEL_HEALTH is advisory for a rule-evidenced action (owner decision 2026-12-07): the frozen SHADOW streams
+            # never drive an action, a veto included. It still blocks an action whose basis is model authority.
+            model_veto = g['gate'] == 'MODEL_HEALTH' and basis == 'MODEL_AUTHORITY'
+            if (g['gate'] == 'TELEMETRY_HEALTH' or model_veto) and g['result'] == 'FAIL':
                 bad.append('the %s gate failed: %s' % (g['gate'].lower().replace('_', '-'), g['reason']))
     elif grade == 'INSUFFICIENT':
         bad.append('evidence grade INSUFFICIENT')

@@ -167,14 +167,16 @@ class TestFusedConfidence(unittest.TestCase):
         self.assertEqual(c['basis'], 'EVIDENCE_ONLY')
         self.assertTrue(all('not the leading service' in x['reason'] for x in c['contributions'][1:]))
 
-    def test_advise_models_contradicting_the_leader_make_a_remediation_not_actionable(self):
+    def test_advise_models_contradicting_the_leader_are_advisory_for_a_rule_evidenced_remediation(self):
+        """Owner decision 2026-12-07 (live smoke F03): MODEL_HEALTH FAIL is recorded and lowers the confidence, but never
+        vetoes a remediation on rule evidence; the frozen SHADOW streams never drive an action."""
         d = run(self.view, [score(self.view, 'M1', 'NOT_ANOMALOUS'), score(self.view, 'M4', 'NOT_ANOMALOUS')],
                 auth=levels(M1='ADVISE', M4='ADVISE'))
         self.assertEqual(gate(d, 'MODEL_HEALTH')['result'], 'FAIL')
-        self.assertEqual(d['outcome']['kind'], 'REFUSE')
-        self.assertIn('model-health gate failed', d['outcome']['refusal_reason'])
+        self.assertEqual((d['outcome']['kind'], d['outcome']['refusal_reason']), (self.base['outcome']['kind'], None))
         self.assertLess(d['confidence']['value'], self.base['confidence']['value'])
-        self.assertEqual(selected(d), [])
+        self.assertEqual([(a['kind'], a['target']) for a in selected(d)], [(a['kind'], a['target']) for a in selected(self.base)])
+        self.assertTrue(selected(d))
 
     def test_every_decision_records_the_authority_file_and_the_level_per_stream(self):
         d = run(self.view, [score(self.view, 'M3', 'ANOMALOUS')], auth=levels(M3='ADVISE'))

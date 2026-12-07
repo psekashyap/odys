@@ -379,7 +379,10 @@ def _bundle_rules(d, selected):
     if (ee['action_id'], ee['kind']) != ((selected[0]['action_id'], selected[0]['kind']) if selected else (None, None)):
         p.append('explanation.bundle.expected_effect does not name the SELECTED action')
     p += _bundle_time_rules(b, d.get('data_cutoff'))
-    failed = sorted(g['gate'] for g in b['gates'] if g['result'] == 'FAIL')
+    # MODEL_HEALTH is advisory for an action on rule evidence (owner decision 2026-12-07): the frozen SHADOW streams never
+    # drive an action, a veto included; it still binds an action on model authority
+    failed = sorted(g['gate'] for g in b['gates'] if g['result'] == 'FAIL' and
+                    (g['gate'] != 'MODEL_HEALTH' or b['action_basis']['basis'] != 'RULE_EVIDENCE'))
     for a in selected:
         if a['kind'] != 'escalate' and failed:
             p.append('SELECTED action %s past failed gate(s): %s' % (a['action_id'], ', '.join(failed)))

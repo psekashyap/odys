@@ -16,7 +16,9 @@ LOW action only, on a healthy ACT_LOW stream that scores the subject ANOMALOUS w
 never triggers or justifies a HIGH action (contracts.HIGH_FLOOR_ACTIONS): those need rule evidence and still wait for
 approval.
 
-Gates (recorded for every decision; a FAIL makes a remediation not actionable, an escalation stays possible):
+Gates (recorded for every decision; a TELEMETRY_HEALTH FAIL makes a remediation not actionable, an escalation stays possible;
+a MODEL_HEALTH FAIL is advisory for a remediation on rule evidence and blocks only one on model authority: the frozen
+SHADOW streams never drive an action, a veto included):
   MODEL_HEALTH      PASS when the counted models (ADVISE, ACT_LOW) mostly call the subject ANOMALOUS, FAIL when they mostly
                     call it NOT_ANOMALOUS, ADVISORY when they split or only shadow models score it, NOT_APPLICABLE without
                     model evidence;

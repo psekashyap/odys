@@ -56,7 +56,8 @@ func TestDecisionViewProjectsTheExplanationBundle(t *testing.T) {
 // parity manifest: a SELECTED rollback past a failed gate.
 func TestBundleRulesRefuseWhatPythonRefuses(t *testing.T) {
 	got := Problems(readCase(t, "reassessment-bundle-failed-gates.json"))
-	want := []string{"SELECTED action a-rollback past failed gate(s): MODEL_HEALTH, ROLLOUT, TELEMETRY_HEALTH",
+	// MODEL_HEALTH is advisory for this rule-evidence rollback (owner decision 2026-12-07)
+	want := []string{"SELECTED action a-rollback past failed gate(s): ROLLOUT, TELEMETRY_HEALTH",
 		"SELECTED rollback a-rollback needs the ROLLOUT gate PASS"}
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("problems %q", got)

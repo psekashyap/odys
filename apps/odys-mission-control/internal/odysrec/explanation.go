@@ -65,7 +65,10 @@ func bundleRules(d *Decision) []string {
 	var gates, failed []string
 	for _, g := range b.Gates {
 		gates = append(gates, g.Gate)
-		if g.Result == "FAIL" {
+		// MODEL_HEALTH is advisory for an action on rule evidence (owner decision
+		// 2026-12-07): the frozen SHADOW streams never drive an action, a veto
+		// included. It still binds an action on model authority.
+		if g.Result == "FAIL" && (g.Gate != "MODEL_HEALTH" || b.ActionBasis.Basis != "RULE_EVIDENCE") {
 			failed = append(failed, g.Gate)
 		}
 	}

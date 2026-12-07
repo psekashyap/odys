@@ -690,7 +690,7 @@
    "kind": "problems",
    "name": "reassessment-bundle-failed-gates",
    "problems": [
-    "SELECTED action a-rollback past failed gate(s): MODEL_HEALTH, ROLLOUT, TELEMETRY_HEALTH",
+    "SELECTED action a-rollback past failed gate(s): ROLLOUT, TELEMETRY_HEALTH",
     "SELECTED rollback a-rollback needs the ROLLOUT gate PASS"
    ],
    "schema_valid": true
