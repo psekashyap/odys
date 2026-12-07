@@ -266,5 +266,71 @@ class LoopE2E(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.paths['connector_state'], 'AUDIT.jsonl')))
 
 
+class LoopProcess(unittest.TestCase):
+    """The loop as `odys run` starts it (python3 -I -B live_loop.py ...) and its Brain step as the loop starts it."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='odys-live-loop-proc-')
+        self.addCleanup(shutil.rmtree, self.d, ignore_errors=True)
+
+    def run_py(self, *args, timeout=120):
+        import subprocess
+        return subprocess.run([sys.executable, '-I', '-B', live_loop.SELF] + list(args), cwd=REPO, capture_output=True,
+                              text=True, timeout=timeout)
+
+    def test_the_brain_step_seals_its_decision_and_hands_on_its_state(self):
+        live = os.path.join(self.d, 'lane', 'ep-proc')
+        os.makedirs(live, mode=0o700)
+        raw = synth.build('deploy')
+        views = []
+        for k in (23, 24):
+            p = os.path.join(live, 'live-%04d.brainview.json' % k)
+            b = synth.dumps(synth.live_view(raw, synth.bucket_at(k)))
+            with open(p, 'wb') as f:
+                f.write(b)
+            views.append((p, hashlib.sha256(b).hexdigest()))
+        out0, out1 = os.path.join(self.d, 's0'), os.path.join(self.d, 's1')
+        p = self.run_py('brain-step', '--brainview', views[0][0], '--sha256', views[0][1], '--episode-ref', 'ep-proc',
+                        '--out', out0, '--state-out', out0 + '.state.json')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        d0 = common.read_json(os.path.join(out0, 'decision.json'))
+        self.assertEqual(stat.S_IMODE(os.lstat(os.path.join(out0, 'decision.json')).st_mode), 0o444)
+        self.assertEqual((d0['mode'], d0['data_state'], d0['sequence']['index']), ('SHADOW', 'LIVE', 0))
+        p = self.run_py('brain-step', '--brainview', views[1][0], '--sha256', views[1][1], '--episode-ref', 'ep-proc',
+                        '--state', out0 + '.state.json', '--previous', os.path.join(out0, 'decision.json'),
+                        '--out', out1, '--state-out', out1 + '.state.json')
+        self.assertEqual(p.returncode, 0, p.stderr)
+        d1 = common.read_json(os.path.join(out1, 'decision.json'))
+        self.assertEqual((d1['incident']['incident_id'], d1['sequence']['previous_decision_sha256']),
+                         (d0['incident']['incident_id'], d0['seal']['content_sha256']))
+        # a step is written once; a state of another episode is refused
+        p = self.run_py('brain-step', '--brainview', views[1][0], '--sha256', views[1][1], '--episode-ref', 'ep-other',
+                        '--state', out0 + '.state.json', '--out', os.path.join(self.d, 's2'),
+                        '--state-out', os.path.join(self.d, 's2.state.json'))
+        self.assertEqual(p.returncode, 3)
+        self.assertIn('another episode', p.stderr)
+
+    def test_the_loop_process_stops_when_asked_before_any_episode_and_refuses_a_bad_lane_root(self):
+        home = os.path.join(self.d, 'cluster')
+        lane = os.path.join(home, 'live-lane')
+        os.makedirs(lane, mode=0o700)
+        os.chmod(lane, 0o700)
+        out = os.path.join(self.d, 'live')
+        os.makedirs(out)
+        open(os.path.join(out, live_loop.STOP_FILE), 'w').close()
+        args = ['--cluster-home', home, '--store', os.path.join(self.d, 'store'), '--lane-root', lane, '--out', out,
+                '--campaign', 'campaign-x', '--mode', 'auto', '--poll-s', '0.1']
+        p = self.run_py(*args)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn('no episode appeared', p.stdout)
+        os.chmod(lane, 0o770)
+        p = self.run_py(*args)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn('lane root', p.stderr)
+        os.chmod(lane, 0o700)
+        p = self.run_py(*(args[:6] + ['--out', lane] + args[8:]))
+        self.assertEqual(p.returncode, 2)
+
+
 if __name__ == '__main__':
     unittest.main()

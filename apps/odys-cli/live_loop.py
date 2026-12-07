@@ -34,8 +34,9 @@ What it does:
      (0444), LIVE-LOOP.json (odys.live-loop.v1: the episode's decisions, executions, approvals and the governance ledger
      slice they wrote).
 
-It ends when the lane's views stop (no new view for --lane-idle-s: LANE_ENDED), on <O>/STOP-LOOP (STOP_REQUESTED) or on
-SIGTERM (ERROR:TERMINATED), and exits 0 (1 on an error, 2 on a usage refusal). It never reads the Factory store, the
+It ends when the lane's views stop (no new view for --lane-idle-s: LANE_ENDED), on <O>/STOP-LOOP (STOP_REQUESTED), on
+SIGTERM (ERROR:TERMINATED) or when its launcher is gone (reparented: ERROR:ORPHANED), and exits 0 (1 on an error, 2 on a
+usage refusal). Before an episode appeared, a stop ends it with nothing written. It never reads the Factory store, the
 sealed archive or the evaluator's records: nothing it gives the Brain can carry the injected fault.
 """
 import argparse
@@ -203,6 +204,7 @@ class Loop:
         self.paths = cluster_paths(a.cluster_home)
         self.lane, self.out = os.path.abspath(a.lane_root), os.path.abspath(a.out)
         self.terminated = False
+        self.ppid = os.getppid()            # `odys run`: a loop whose launcher is gone (reparented) stops by itself
         self.gov = None
         self.ep = self.live = self.epout = None
         self.decisions, self.executions, self.approvals = [], [], {}
@@ -214,8 +216,11 @@ class Loop:
     def say(self, *x):
         print('live_loop:', *x, file=self.stdout, flush=True)
 
+    def orphaned(self):
+        return os.getppid() != self.ppid
+
     def stop_requested(self):
-        return self.terminated or os.path.lexists(os.path.join(self.out, STOP_FILE))
+        return self.terminated or self.orphaned() or os.path.lexists(os.path.join(self.out, STOP_FILE))
 
     # ---- setup
     def usage_problem(self):
@@ -504,7 +509,7 @@ class Loop:
                 for line in lo.index_lines(self.live)[done:]:
                     if isinstance(line, dict) and isinstance(line.get('seq'), int) and not line.get('_malformed'):
                         self.log(self.skipped(line, 'not processed: the loop was stopped before it could be'))
-                return 'ERROR:TERMINATED' if self.terminated else 'STOP_REQUESTED'
+                return 'ERROR:TERMINATED' if self.terminated else 'ERROR:ORPHANED' if self.orphaned() else 'STOP_REQUESTED'
             lines = lo.index_lines(self.live)
             new = lines[done:]
             for i, line in enumerate(new):
