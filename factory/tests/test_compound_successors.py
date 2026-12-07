@@ -52,8 +52,8 @@ class Identities(zf.Base):
             self.assertIn('RELEASE_CHANGE_REQUIRED', pl.COMPOUNDS[k]['contract_hold'], 'the v1 holds stay')
             self.assertEqual(pl.COMPOUNDS[k]['scenario'], k == 'IC-2' and 'E3' or 'E4')
         self.assertEqual(fi.VERSIONED_SCENARIOS, {
-            'E3/v10': {'base': 'E3', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1860},
-            'E4/v11': {'base': 'E4', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1980}})
+            'E3/v10': {'base': 'E3', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1560},
+            'E4/v11': {'base': 'E4', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1680}})
         self.assertFalse(hasattr(fi, 'RELEASE_SCENARIO_TOKENS'), 'no release list: the build of this checkout implements both')
         for k in V2:
             self.assertIn(k, fc.COMPOUND_PREFERENCE)
@@ -152,11 +152,11 @@ class Launch(zf.Base):
     def test_the_build_launches_the_exact_token_within_the_bounds(self):
         inp = self.launch('E3/v10', REV, name='a')
         self.assertEqual(inp['experiment']['argv'][1:3], ['factory-run', 'E3/v10'])
-        self.assertEqual(self.launch('E4/v11', REV, max_run=1980, name='b')['experiment']['env']['ARENA_FACTORY_MAX_RUN_S'], '1980')
-        with self.assertRaisesRegex(fi.FamilyInputsRefused, 'at least 1980 s'):
-            self.launch('E4/v11', REV, max_run=1979, name='c')
-        with self.assertRaisesRegex(fi.FamilyInputsRefused, 'at least 1860 s'):
-            self.launch('E3/v10', REV, max_run=1859, name='d')
+        self.assertEqual(self.launch('E4/v11', REV, max_run=1680, name='b')['experiment']['env']['ARENA_FACTORY_MAX_RUN_S'], '1680')
+        with self.assertRaisesRegex(fi.FamilyInputsRefused, 'at least 1680 s'):
+            self.launch('E4/v11', REV, max_run=1679, name='c')
+        with self.assertRaisesRegex(fi.FamilyInputsRefused, 'at least 1560 s'):
+            self.launch('E3/v10', REV, max_run=1559, name='d')
         with self.assertRaisesRegex(fi.FamilyInputsRefused, 'F-POD-CRASH second'):
             self.launch('E3/v10', REV, acts=('F-POD-CRASH', 'F-ERROR-RATE'), name='e')
         with self.assertRaisesRegex(fi.FamilyInputsRefused, 'FACTORY offers'):

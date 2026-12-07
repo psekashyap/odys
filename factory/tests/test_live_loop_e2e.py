@@ -246,15 +246,23 @@ class LoopE2E(unittest.TestCase):
         after = [d['verdict'] for d in s['decisions'] if d['decision_hash']]
         self.assertEqual(after[-1], 'NOT_GOVERNED')
 
-    def test_a_high_action_nobody_answers_expires_with_the_approval_budget(self):
+    def test_the_approval_budget_is_the_fixed_timing(self):
+        # INTERFACES-2: backstop 600 s (detection 120 + HIGH approval TTL 300 + evaluation 180) - evaluation 180 = 420 s after
+        # the onset; the loop bounds the onset by the incident's opened_at (the evaluator, which knows the onset, decides credit)
+        self.assertEqual((live_loop.FAULT_BACKSTOP_S, live_loop.EVALUATION_WINDOW_S, live_loop.APPROVAL_BUDGET_S), (600, 180, 420))
+
+    def test_a_high_action_nobody_answers_expires_with_its_request_ttl_inside_the_approval_budget(self):
+        # the HIGH request TTL (300 s) ends before the approval budget (opened_at + 420 s) when the request opens less than
+        # 120 s after the incident: the request's own TTL answers it
         rc, s = self.run_loop('ep-e2e-expire', 'deploy', range(19, 25), stop_after_s=800, lane_idle_s=2000)
         self.assertEqual(rc, 0)
         self.assertEqual((self.pre_ops(), s['executions']), ([], []))
         [a] = s['approvals']
-        self.assertEqual((a['answer'], a['expired_by']), ('EXPIRED', 'APPROVAL_BUDGET'))
+        self.assertEqual((a['answer'], a['expired_by']), ('EXPIRED', 'REQUEST_TTL'))
         opened = gv.ts(common.read_json(os.path.join(self.out, 'ep-e2e-expire', '0006', 'brain', 'decision.json'))
                        ['incident']['opened_at'])
-        self.assertEqual(gv.ts(a['answered_at']), int(opened + live_loop.APPROVAL_BUDGET_S))
+        self.assertEqual(gv.ts(a['answered_at']), gv.ts(a['requested_at']) + 300)
+        self.assertLessEqual(gv.ts(a['answered_at']), int(opened + live_loop.APPROVAL_BUDGET_S))
         regov = [d for d in s['decisions'] if d.get('re_governed')]
         self.assertTrue(regov, 'the pending decision was re-governed every cadence')
         self.assertTrue(all(d['verdict'] in ('REFUSED', 'PENDING_APPROVAL') for d in regov))

@@ -44,12 +44,12 @@ import statistics
 from . import common, governance as gv, measurement as ms, measure_export as mx
 from .connector import engine as eng, schemas
 
-# The fixed episode timing of every mode and scenario (INTERFACES §6; the Go harness owns it, mirrored here).
+# The fixed episode timing of every mode and scenario (INTERFACES-2, replacing INTERFACES §6; the Go harness owns it, mirrored here).
 LIVE_VIEW_CADENCE_S = 15
 DETECTION_ALLOWANCE_S = 120
-APPROVAL_TTL_S = 600
+APPROVAL_TTL_S = 300                    # the HIGH approval TTL (connector/policy.HIGH_APPROVAL_TTL_S)
 EVALUATION_WINDOW_S = 180               # recovery is measured over [action end, action end + 180 s]
-FAULT_BACKSTOP_S = DETECTION_ALLOWANCE_S + APPROVAL_TTL_S + EVALUATION_WINDOW_S     # 900: FactoryFaultTTL
+FAULT_BACKSTOP_S = DETECTION_ALLOWANCE_S + APPROVAL_TTL_S + EVALUATION_WINDOW_S     # 600: FactoryFaultTTL
 SEALED_PLANE_SCHEMA = 'odys.factory.v2.executed-recovery-sealed-plane.v1'
 
 SCHEMA = 'odys.factory.v2.executed-recovery-measurement.v1'

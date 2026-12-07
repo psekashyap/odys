@@ -74,10 +74,10 @@ FACTORY_SCENARIOS = {1: ('E2', 'E5'), 2: ('E3', 'E4', 'E3/v10', 'E4/v11')}   # E
 # Exact versioned executor scenario tokens (arena-gate factory-run factoryScenarioToken, release candidate v10):
 # base shape, the second member the executor requires (E3/v10: the F01
 # CONTROLLER_RECONCILE member; E4/v11: the F01 effect), and the smallest declared maximum run the executor admits
-# (factoryTimeline + cleanupTimeout over the fixed 22 min window: E3/v10 26 m + 5 m, E4/v11 28 m + 5 m). Nothing else is a
-# versioned token.
-VERSIONED_SCENARIOS = {'E3/v10': {'base': 'E3', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1860},
-                       'E4/v11': {'base': 'E4', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1980}}
+# (factoryTimeline + cleanupTimeout over the fixed 17 min window, INTERFACES-2: E3/v10 17 + 3 grace + 1 recovery observation =
+# 21 m + 5 m, E4/v11 17 + 5 grace + 1 = 23 m + 5 m). Nothing else is a versioned token.
+VERSIONED_SCENARIOS = {'E3/v10': {'base': 'E3', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1560},
+                       'E4/v11': {'base': 'E4', 'second_actuator': 'F-POD-CRASH', 'min_max_run_s': 1680}}
 # The build of this checkout implements both versioned tokens: arena-gate factory-run accepts them (factoryrun.go).
 # The run-level pre-injection screen gate (ARENA_FACTORY_PRE_INJECTION_GATE, schema arena.factory.pre-injection-screen.v1) and
 # the exact command lines it admits (arena/cmd/arena-gate/pre_injection_gate.go gateTokenProblem): `E2 F-SERVICE-LATENCY`

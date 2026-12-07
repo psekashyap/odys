@@ -292,7 +292,7 @@ class SealedPlaneRecovery(unittest.TestCase):
 
     def test_the_timing_constants_are_the_contract(self):
         self.assertEqual((er.EVALUATION_WINDOW_S, er.FAULT_BACKSTOP_S, er.APPROVAL_TTL_S, er.DETECTION_ALLOWANCE_S),
-                         (180, 900, 600, 120))
+                         (180, 600, 300, 120))   # owner decision round 2: HIGH approval TTL 300 s, backstop 600 s
         self.assertEqual(er.FAULT_BACKSTOP_S, er.DETECTION_ALLOWANCE_S + er.APPROVAL_TTL_S + er.EVALUATION_WINDOW_S)
 
     def test_a_recovery_inside_the_window_is_measured(self):
