@@ -278,6 +278,11 @@ describe('scorecards', () => {
     expect(camp.querySelector('[data-campaign-file="run/CAMPAIGN-SCORECARD.json"]')).not.toBeNull()
     expect(screen.getByTestId('campaign-pass-rate').textContent).toBe('50%')
     expect(camp.querySelector('tr[data-scenario="F02"]')?.textContent).toContain('FAIL 1')
+    // the recorded code is shown by its plain name; the code stays the alias (title) and the row's data attribute
+    const f02 = camp.querySelector('tr[data-scenario="F02"] td')
+    expect(f02?.textContent).toBe('service-latency')
+    expect(f02?.getAttribute('title')).toBe('code F02')
+    expect(pass?.textContent).toContain('pod-crash')
     expect(document.body.textContent).not.toContain('does not serve')
   })
 

@@ -78,6 +78,19 @@ class Template(unittest.TestCase):
         self.assertIn('MODEL_HEALTH', oq)
         self.assertIn('NO_MODEL_EVIDENCE', oq)
 
+    def test_neither_the_report_nor_the_llm_prompt_names_the_scenario(self):
+        """Which scenario ran is evaluator truth: the report is built from the Brain's sealed records only, so neither the
+        template nor the prompt the LLM gets can name it, by its plain name (factory/scenario_names.py) or by its code."""
+        import json
+        import re
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(TESTS))))
+        from factory import scenario_names
+        import providers
+        words = re.compile(r'(?<![\w-])(%s)(?![\w-])' % '|'.join(re.escape(w) for w in scenario_names.NAMES + scenario_names.CODES))
+        for b in self.bundles:
+            for shown in (template.render(b), json.dumps(providers.build_prompt(b), sort_keys=True), json.dumps(b, sort_keys=True)):
+                self.assertEqual(words.findall(shown), [])
+
     def test_a_decision_without_a_verdict_says_so(self):
         b = dict(self.bundles[0], governance=None, evidence=[e for e in self.bundles[0]['evidence'] if e['id'] != 'governance:verdict'])
         text = template.render(b)

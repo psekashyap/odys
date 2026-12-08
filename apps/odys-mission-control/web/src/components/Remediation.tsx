@@ -28,6 +28,7 @@ import {
 import { useApprovals, useLiveEpisode, useODYS } from '../api/hooks'
 import { Failure, Loading, Panel } from './DataState'
 import { ProvChip, provenanceOf } from './Provenance'
+import { scenarioAlias, scenarioName } from '../lib/scenarios'
 
 // the URL `./odys ui` printed carries the session token: taken into this tab's
 // session when the app loads, before the address bar is rewritten
@@ -401,7 +402,10 @@ function EpisodeScorecards({ cards, episode }: { cards: EpisodeScorecard[]; epis
                 aria-current={c.episode_id === episode ? 'true' : undefined}
               >
                 <td>
-                  <code>{c.episode_id}</code> <span className="dim">{c.scenario ?? ''}</span>
+                  <code>{c.episode_id}</code>{' '}
+                  <span className="dim" title={scenarioAlias(c.scenario)}>
+                    {scenarioName(c.scenario)}
+                  </span>
                   <div className="dim">
                     {c.data_state} · {c.decisions} decision{c.decisions === 1 ? '' : 's'} · blinding {c.blinding ?? '-'} · sealed before truth{' '}
                     {c.sealed_before_truth === null ? '-' : c.sealed_before_truth ? 'yes' : 'no'}
@@ -450,7 +454,7 @@ function CampaignScorecards({ cards }: { cards: CampaignScorecard[] }) {
                 <tbody>
                   {scenarios.map((x) => (
                     <tr key={x.scenario} data-scenario={x.scenario}>
-                      <td>{x.scenario}</td>
+                      <td title={scenarioAlias(x.scenario)}>{scenarioName(x.scenario)}</td>
                       <td>{x.episodes}</td>
                       <td>{verdictList(x.verdicts)}</td>
                     </tr>
