@@ -10,11 +10,25 @@ Allowed namespaces: {{ include "odys-guard.allowedNamespaces" . | fromJsonArray 
 WARNING: tokens.existingSecret is empty, so no agent or operator can authenticate.
 {{- end }}
 {{- if .Values.admission.enabled }}
-{{- if not (has "Deny" .Values.admission.validationActions) }}
+{{- $observed := list -}}
+{{- if .Values.admission.workloads.enabled }}{{ $observed = append $observed "guard-workloads" }}{{ end -}}
+{{- if .Values.admission.namespaces.enabled }}{{ $observed = append $observed "guard-namespaces" }}{{ end -}}
+{{- if .Values.admission.nodes.enabled }}{{ $observed = append $observed "guard-nodes" }}{{ end -}}
+{{- if and $observed (not (has "Deny" .Values.admission.validationActions)) }}
 
-WARNING: the admission policy guard-workloads.guard.odys.dev is only OBSERVING
-(validationActions [{{ include "odys-guard.validationActions" . | fromJsonArray | join ", " }}]). It rejects nothing until you set
+WARNING: the admission policies {{ join ", " $observed }} are only OBSERVING
+(validationActions [{{ include "odys-guard.validationActions" . | fromJsonArray | join ", " }}]). They reject nothing until you set
 admission.validationActions to [Deny] after a soak (SECURITY.md section 9).
+{{- end }}
+{{- if not .Values.admission.nodes.enabled }}
+
+guard-nodes is not installed (admission.nodes.enabled: false): anyone with node patch rights can cordon.
+{{- end }}
+{{- if .Values.admission.stop.enabled }}
+guard-stop always denies: while the STOP ConfigMap exists the API server refuses Guard's own writes.
+{{- else }}
+
+WARNING: admission.stop.enabled is false: STOP is held only inside Guard, not at the API server.
 {{- end }}
 Protect a namespace:  kubectl label namespace <name> guard.odys.dev/protected=true
 {{- else }}

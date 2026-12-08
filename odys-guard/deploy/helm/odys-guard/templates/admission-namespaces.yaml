@@ -1,0 +1,70 @@
+{{- if and .Values.admission.enabled .Values.admission.namespaces.enabled }}
+{{- /*
+guard-namespaces.guard.odys.dev (policy 2 of SECURITY.md section 6.2; DESIGN.md section 12.5).
+Policy 1 depends on the label guard.odys.dev/protected, so the label needs its own protection. For a
+Namespace object a namespaceSelector is matched against the object in the request, and namespaceObject is
+null in match conditions, so this policy has no selector and decides from the stored object (oldObject;
+object is null on DELETE). Only the namespaces resource is matched, never namespaces/finalize or
+namespaces/status, so the namespace controller can still empty a namespace an exempt identity deleted.
+Guard is not exempt: it never writes a Namespace.
+*/ -}}
+{{- $users := concat (list "system:serviceaccount:kube-system:namespace-controller" "system:kube-controller-manager") .Values.admission.exempt.users | uniq -}}
+{{- $groups := include "odys-guard.admissionGroups" . | fromJsonArray -}}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: guard-namespaces.guard.odys.dev
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: ["UPDATE", "DELETE"]
+        resources: ["namespaces"]
+        scope: Cluster
+  matchConditions:
+    # The policy applies only to callers that are not exempt. Usernames are compared exactly.
+    - name: caller-not-exempt
+      expression: |-
+        {{- include "odys-guard.callerNotExempt" (dict "users" $users "groups" $groups) | nindent 8 }}
+  variables:
+    # The stored namespace carries the label with the value "true".
+    - name: protected
+      expression: >-
+        oldObject != null && has(oldObject.metadata.labels) &&
+        'guard.odys.dev/protected' in oldObject.metadata.labels &&
+        oldObject.metadata.labels['guard.odys.dev/protected'] == 'true'
+    # The namespace after the update still carries it.
+    - name: stillProtected
+      expression: >-
+        object != null && has(object.metadata.labels) &&
+        'guard.odys.dev/protected' in object.metadata.labels &&
+        object.metadata.labels['guard.odys.dev/protected'] == 'true'
+  validations:
+    - expression: "request.operation != 'DELETE' || !variables.protected"
+      reason: Forbidden
+      messageExpression: >-
+        'guard-namespaces.guard.odys.dev: ' + request.userInfo.username +
+        ' may not delete protected namespace ' + oldObject.metadata.name
+    - expression: "request.operation != 'UPDATE' || !variables.protected || variables.stillProtected"
+      reason: Forbidden
+      messageExpression: >-
+        'guard-namespaces.guard.odys.dev: ' + request.userInfo.username +
+        ' may not remove or change the label guard.odys.dev/protected of namespace ' +
+        oldObject.metadata.name
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: guard-namespaces.guard.odys.dev
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+spec:
+  policyName: guard-namespaces.guard.odys.dev
+  # [Warn, Audit] observes; [Deny] enforces (SECURITY.md section 6.2, "Rollout"). No matchResources: the
+  # policy decides from the stored object.
+  validationActions: [{{ include "odys-guard.validationActions" . | fromJsonArray | join ", " }}]
+{{- end }}

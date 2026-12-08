@@ -1,0 +1,61 @@
+{{- if and .Values.admission.enabled .Values.admission.stop.enabled }}
+{{- /*
+guard-stop.guard.odys.dev (policy 4 of SECURITY.md section 6.2; DESIGN.md section 12.5). STOP at the API
+server: while the STOP ConfigMap exists, Guard's own ServiceAccount cannot write the resources of
+guard-workloads, create evictions (always matched here: Guard's delete_pod is an eviction) or update
+nodes, in every namespace. The ConfigMap's existence is the signal; its content is ignored.
+
+- paramRef names the namespace explicitly: without it the parameter of a namespaced request is looked up
+  in the request's namespace, and STOP would never engage outside Guard's own.
+- parameterNotFoundAction Allow: while the ConfigMap is absent the binding allows.
+- Its binding is always [Deny]: it matches only Guard, so there is nothing to observe first.
+- ConfigMaps and Events are never matched: Guard's anchor writes and Events go on during STOP, and an
+  operator can always delete the STOP ConfigMap.
+*/ -}}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: guard-stop.guard.odys.dev
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  matchConstraints:
+    resourceRules:
+      {{- include "odys-guard.workloadRules" (dict "root" . "evictions" true) | nindent 6 }}
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: ["UPDATE"]
+        resources: ["nodes"]
+        scope: Cluster
+  matchConditions:
+    # Only Guard's own ServiceAccount.
+    - name: caller-is-guard
+      expression: {{ printf "request.userInfo.username == %s" (include "odys-guard.serviceAccountUser" . | toJson) | toJson }}
+  validations:
+    - expression: "false"
+      reason: Forbidden
+      messageExpression: >-
+        'guard-stop.guard.odys.dev: STOP is engaged (ConfigMap ' + params.metadata.namespace + '/' +
+        params.metadata.name + ' exists); ODYS Guard may not ' + request.operation + ' ' +
+        request.resource.resource +
+        (has(request.subResource) && request.subResource != '' ? '/' + request.subResource : '')
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: guard-stop.guard.odys.dev
+  labels:
+    {{- include "odys-guard.labels" . | nindent 4 }}
+spec:
+  policyName: guard-stop.guard.odys.dev
+  # Always [Deny], whatever admission.validationActions says (DESIGN.md section 12.5).
+  validationActions: [Deny]
+  paramRef:
+    name: {{ .Values.stop.configmap }}
+    namespace: {{ .Release.Namespace }}
+    parameterNotFoundAction: Allow
+{{- end }}

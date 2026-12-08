@@ -27,7 +27,7 @@
   "audit" (dict "anchor" .Values.server.auditAnchor)
   "mcp" (dict "allowed_hosts" (concat (list $svc (printf "%s.cluster.local" $svc)) .Values.server.extraMcpAllowedHosts))
   "guard_namespace" .Release.Namespace
-  "admission_validation_actions" (ternary (include "odys-guard.validationActions" . | fromJsonArray) (list) .Values.admission.enabled)
+  "admission_validation_actions" (ternary (include "odys-guard.validationActions" . | fromJsonArray) (list) (and .Values.admission.enabled (or .Values.admission.workloads.enabled .Values.admission.namespaces.enabled .Values.admission.nodes.enabled)))
 -}}
 {{- if .Values.tokens.existingSecret -}}
 {{- $_ := set $server "tokens" (dict

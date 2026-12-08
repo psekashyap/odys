@@ -128,3 +128,89 @@ are approval (cordon) and auto (uncordon), so an absent tier counts as enabled.
 {{- printf "%dGi" $size -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Admission policies (DESIGN.md section 12.5, SECURITY.md section 6.2).
+
+odys-guard.admissionGroups: the operator's exempt groups, validated, as a JSON list. A group that holds far
+more than one identity is refused for every policy.
+*/}}
+{{- define "odys-guard.admissionGroups" -}}
+{{- $groups := .Values.admission.exempt.groups | uniq -}}
+{{- range $g := $groups -}}
+{{- if has $g (list "system:authenticated" "system:unauthenticated" "system:serviceaccounts") -}}
+{{- fail (printf "admission.exempt.groups: %q would exempt far more than one identity; name the identities instead" $g) -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $groups -}}
+{{- end -}}
+
+{{/*
+odys-guard.callerNotExempt: the CEL match condition that skips a policy for its exempt callers. Takes a
+dict with `users` and `groups` (lists; usernames and groups are compared exactly). An empty group list
+leaves the group clause out.
+*/}}
+{{- define "odys-guard.callerNotExempt" -}}
+{{- $users := .users -}}
+{{- $groups := .groups -}}
+!(request.userInfo.username in [
+{{- range $i, $u := $users }}
+  {{ toJson $u }}{{ if lt (add1 $i) (len $users) }},{{ end }}
+{{- end }}
+])
+{{- if $groups }} &&
+!(has(request.userInfo.groups) && request.userInfo.groups.exists(g, g in [
+{{- range $i, $g := $groups }}
+  {{ toJson $g }}{{ if lt (add1 $i) (len $groups) }},{{ end }}
+{{- end }}
+]))
+{{- end -}}
+{{- end -}}
+
+{{/*
+odys-guard.workloadRules: the resource rules of guard-workloads, which guard-stop shares. Takes a dict
+with `root` (the chart context) and `evictions` (match CREATE on pods/eviction). Subresources are listed
+by name: "*" does not match them.
+*/}}
+{{- define "odys-guard.workloadRules" -}}
+{{- $v := .root.Values.admission -}}
+- apiGroups: ["apps"]
+  apiVersions: ["*"]
+  operations: ["CREATE", "UPDATE", "DELETE"]
+  resources:
+    - deployments
+    - statefulsets
+    - daemonsets
+    - replicasets
+    - deployments/scale
+    - statefulsets/scale
+    - replicasets/scale
+  scope: Namespaced
+- apiGroups: [""]
+  apiVersions: ["*"]
+  operations: ["DELETE"]
+  resources: ["pods"]
+  scope: Namespaced
+{{- if $v.matchExec }}
+- apiGroups: [""]
+  apiVersions: ["*"]
+  operations: ["CONNECT"]
+  resources: ["pods/exec", "pods/attach", "pods/portforward"]
+  scope: Namespaced
+- apiGroups: [""]
+  apiVersions: ["*"]
+  operations: ["UPDATE"]
+  resources: ["pods/ephemeralcontainers"]
+  scope: Namespaced
+{{- end }}
+{{- if .evictions }}
+- apiGroups: [""]
+  apiVersions: ["*"]
+  operations: ["CREATE"]
+  resources: ["pods/eviction"]
+  scope: Namespaced
+{{- end }}
+{{- range $v.extraResources }}
+- {{- toYaml (set (deepCopy .) "scope" "Namespaced") | nindent 2 }}
+{{- end }}
+{{- end -}}
