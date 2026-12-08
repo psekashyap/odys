@@ -753,3 +753,60 @@ async fn mcp_bridge_submits_as_the_token_principal() {
     assert_eq!(b["action"], json!("restart"));
     assert_eq!(b["requester"], json!({"id": "agent:odys"}));
 }
+
+#[tokio::test]
+async fn policy_explain_names_the_key_of_each_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("policy.yaml");
+    std::fs::write(
+        &f,
+        "apiVersion: guard.odys.dev/v1alpha1\nkind: Policy\nnamespaces:\n  allow: [shop]\n\
+         requesters:\n  - id: agent:x\n    always_require_approval: true\n",
+    )
+    .unwrap();
+    let f = f.display().to_string();
+    let o = run([
+        "policy",
+        "explain",
+        "--file",
+        &f,
+        "--action",
+        "restart",
+        "--namespace",
+        "shop",
+        "--requester",
+        "agent:x",
+    ]
+    .map(String::from)
+    .to_vec())
+    .await;
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let t = out(&o);
+    assert!(
+        t.contains("tier: approval  (requesters[agent:x].always_require_approval)"),
+        "{t}"
+    );
+    assert!(t.contains("namespace shop: allowed"), "{t}");
+    assert!(t.contains("(actions.restart.cooldown)"), "{t}");
+    let o = run([
+        "policy",
+        "explain",
+        "--file",
+        &f,
+        "--action",
+        "restart",
+        "--requester",
+        "agent:nobody",
+    ]
+    .map(String::from)
+    .to_vec())
+    .await;
+    assert!(out(&o).contains("tier: deny"));
+    let o = run(["policy", "show", "--effective", &f]
+        .map(String::from)
+        .to_vec())
+    .await;
+    assert!(o.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["namespaces"]["allow"], serde_json::json!(["shop"]));
+}

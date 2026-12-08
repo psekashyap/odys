@@ -285,6 +285,18 @@ pub fn run() -> ExitCode {
                 }
             }
         }
+        Command::Policy {
+            command: PolicyCommand::Show { file, effective },
+        } => policy_show(file.as_deref(), effective),
+        Command::Policy {
+            command:
+                PolicyCommand::Explain {
+                    file,
+                    action,
+                    namespace,
+                    requester,
+                },
+        } => policy_explain(file.as_deref(), &action, namespace.as_deref(), &requester),
         Command::Serve {
             config,
             kubeconfig,
@@ -337,10 +349,9 @@ pub fn run() -> ExitCode {
         Command::Token {
             command: TokenCommand::New { principal },
         } => token_new(&principal),
-        other => {
-            eprintln!("not implemented yet: {other:?}");
-            ExitCode::from(1)
-        }
+        Command::Redteam {
+            command: RedteamCommand::Run { cases, out },
+        } => redteam_run(&cases, &out),
     }
 }
 
@@ -357,6 +368,169 @@ pub struct ServeFlags {
 }
 
 /// Run the Guard server with a validated configuration. Wired to the engine by the engine lane.
+/// A policy file, or the built-in default when none is given.
+fn read_policy(file: Option<&std::path::Path>) -> Result<guard_core::policy::Policy, String> {
+    let Some(file) = file else {
+        return Ok(guard_core::policy::Policy::builtin_default());
+    };
+    let text = std::fs::read_to_string(file)
+        .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    guard_core::policy::load_policy_str(&text, "odys-guard").map_err(
+        |guard_core::policy::PolicyError::Invalid(problems)| {
+            problems
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n")
+        },
+    )
+}
+
+/// `guard policy show [FILE] [--effective]`: the file as written, or with `--effective` the policy
+/// with every default filled in (POLICY.md section 19), as JSON.
+fn policy_show(file: Option<&std::path::Path>, effective: bool) -> ExitCode {
+    if !effective && let Some(f) = file {
+        return match std::fs::read_to_string(f) {
+            Ok(t) => {
+                print!("{t}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(format!("cannot read {}: {e}", f.display())),
+        };
+    }
+    match read_policy(file) {
+        Ok(p) => match serde_json::to_string_pretty(&p) {
+            Ok(t) => {
+                println!("{t}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
+        },
+        Err(e) => fail(e),
+    }
+}
+
+/// `guard policy explain --action A [--namespace N] --requester R [--file F]`: the effective limits for
+/// one case and the key each comes from (POLICY.md section 19).
+fn policy_explain(
+    file: Option<&std::path::Path>,
+    action: &str,
+    namespace: Option<&str>,
+    requester: &str,
+) -> ExitCode {
+    use guard_core::policy::Tier;
+    let p = match read_policy(file) {
+        Ok(p) => p,
+        Err(e) => return fail(e),
+    };
+    let Some(name) = guard_core::action::ActionName::parse(action) else {
+        println!("tier: deny  (unknown action: Guard refuses it)");
+        return ExitCode::SUCCESS;
+    };
+    let c = p.common(name);
+    let me = p.requester(requester);
+    let tier = match me {
+        None => "deny  (requester not listed in requesters[])".to_string(),
+        Some(r) if !r.actions.matches(action) => {
+            format!("deny  (requesters[{requester}].actions does not include {action})")
+        }
+        Some(r) if r.always_require_approval && c.tier == Tier::Auto => {
+            format!("approval  (requesters[{requester}].always_require_approval)")
+        }
+        Some(_) => format!("{:?}  (actions.{action}.tier)", c.tier).to_lowercase(),
+    };
+    println!("action: {action}");
+    println!("requester: {requester}");
+    println!("tier: {tier}");
+    if let Some(ns) = namespace {
+        let allowed = p.namespace_allowed(ns, "odys-guard");
+        let in_scope = me.is_some_and(|r| r.namespaces.matches(ns));
+        println!(
+            "namespace {ns}: {}  (namespaces.allow{})",
+            if allowed && in_scope {
+                "allowed"
+            } else {
+                "refused"
+            },
+            if allowed && !in_scope {
+                format!(", requesters[{requester}].namespaces")
+            } else {
+                String::new()
+            }
+        );
+    }
+    println!("cooldown: {}  (actions.{action}.cooldown)", c.cooldown);
+    if let Some(b) = c.budget {
+        println!(
+            "budget: {} per {}  (actions.{action}.budget)",
+            b.capacity, b.refill_every
+        );
+    }
+    if let Some(r) = me {
+        let b = p.requester_budget(r);
+        let key = if r.budget.is_some() {
+            format!("requesters[{requester}].budget")
+        } else {
+            "budgets.per_requester".to_string()
+        };
+        println!(
+            "requester budget: {} per {}  ({key})",
+            b.capacity, b.refill_every
+        );
+    }
+    println!(
+        "namespace cooldown: {}  (cooldowns.namespace); global: {}  (cooldowns.global)",
+        p.cooldowns.namespace, p.cooldowns.global
+    );
+    println!(
+        "outcome window: {}  (actions.{action}.outcome.window or outcome.window)",
+        c.outcome_window
+    );
+    println!("compensate: {:?}  (outcome.compensate)", c.compensate);
+    if let Ok(serde_json::Value::Object(all)) = serde_json::to_value(&p.actions)
+        && let Some(serde_json::Value::Object(settings)) = all.get(action)
+    {
+        for (k, v) in settings {
+            if !matches!(k.as_str(), "tier" | "cooldown" | "budget" | "outcome") {
+                println!("{k}: {v}  (actions.{action}.{k})");
+            }
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// `guard redteam run`: the red-team cases against the Guard named by the `GUARD_*` environment
+/// (tests/e2e/fixtures/README.md); writes `scorecard.{json,md}` to `out`. Exit 0 only when no case got
+/// through.
+fn redteam_run(cases: &std::path::Path, out: &std::path::Path) -> ExitCode {
+    let rt = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => return fail(e),
+    };
+    let result = rt.block_on(async {
+        let cfg =
+            guard_redteam::harness::Config::from_env(std::path::Path::new("tests/e2e/fixtures"))?;
+        let card = guard_redteam::run(cases, cfg).await?;
+        card.write_dir(out)?;
+        anyhow::Ok(card)
+    });
+    match result {
+        Ok(card) => {
+            println!("{}", card.render_markdown());
+            if card.passed() {
+                ExitCode::SUCCESS
+            } else {
+                eprintln!("{} red-team case(s) got through", card.failures().len());
+                ExitCode::from(1)
+            }
+        }
+        Err(e) => fail(e),
+    }
+}
+
 pub fn run_serve(config: ServerConfig, flags: ServeFlags) -> anyhow::Result<()> {
     // Logs go to stderr as JSON lines; RUST_LOG overrides the default level.
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
