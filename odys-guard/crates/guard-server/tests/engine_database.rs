@@ -167,6 +167,11 @@ async fn the_switch_off_refuses_at_submit_and_nothing_is_measured() {
     );
     assert_eq!(pids(&h).len(), 9);
     assert_eq!(h.executed(), 0);
+    assert_eq!(
+        h.cluster.st().db_measurements,
+        0,
+        "Guard never connected to the database"
+    );
     h.verify().await;
 }
 
@@ -176,6 +181,7 @@ async fn an_approved_purge_terminates_the_oldest_matching_sessions_and_is_verifi
     let h = H::on(cluster(), &on()).await;
     let r = submit(&h, three()).await;
     assert_status(&r, Status::PendingApproval);
+    assert_eq!(h.cluster.st().db_measurements, 1, "measured at submit");
     assert_eq!(pids(&h).len(), 9, "nothing before the approval");
 
     let done = h.approve(&r.id).await.expect("approve");

@@ -128,6 +128,8 @@ pub struct FakeState {
     pub self_check: SelfCheckReport,
     /// PostgreSQL instances, each in one pod (terminate_db_connections).
     pub databases: Vec<FakeDb>,
+    /// Snapshots that measured a database (each is a connection the real reader would open).
+    pub db_measurements: u32,
     next_uid: u64,
 }
 
@@ -166,6 +168,7 @@ impl Default for FakeState {
             events: Vec::new(),
             self_check: SelfCheckReport::default(),
             databases: Vec::new(),
+            db_measurements: 0,
             next_uid: 0,
         }
     }
@@ -1345,15 +1348,25 @@ impl Cluster for FakeCluster {
     }
 
     async fn snapshot(&self, req: &SnapshotRequest) -> SnapshotResult {
+        let build = |st: &mut FakeState| {
+            let r = st.build_snapshot(req);
+            if let SnapshotResult::Complete { snapshot } = &r
+                && let TargetState::Pod(p) = &snapshot.target
+                && p.db.is_some()
+            {
+                st.db_measurements += 1;
+            }
+            r
+        };
         match self.fault(FakeOp::Snapshot) {
-            None => self.st().build_snapshot(req),
+            None => build(&mut self.st()),
             Some(Fault::Slow(d)) => {
                 if slow(d, SNAPSHOT_TIMEOUT).await {
                     SnapshotResult::Incomplete {
                         what: crate::observe::SNAPSHOT_TIMED_OUT.to_string(),
                     }
                 } else {
-                    self.st().build_snapshot(req)
+                    build(&mut self.st())
                 }
             }
             Some(f) => SnapshotResult::Incomplete {
