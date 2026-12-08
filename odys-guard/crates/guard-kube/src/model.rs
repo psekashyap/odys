@@ -972,6 +972,7 @@ pub fn pod_facts(
             .filter(|b| b.namespace == pod.namespace && b.matches(&pod.labels))
             .map(PdbObs::facts)
             .collect(),
+        db: None,
     })
 }
 

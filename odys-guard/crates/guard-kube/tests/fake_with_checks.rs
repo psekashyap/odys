@@ -32,6 +32,7 @@ async fn snapshot(c: &FakeCluster, kind: TargetKind, name: &str) -> guard_core::
         },
         with_history: true,
         gitops: GitopsDetect::default(),
+        database: None,
     };
     match c.snapshot(&req).await {
         SnapshotResult::Complete { snapshot } => snapshot,

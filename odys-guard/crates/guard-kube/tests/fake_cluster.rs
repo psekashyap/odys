@@ -37,6 +37,7 @@ fn req(target: Target, with_history: bool) -> SnapshotRequest {
             extra_labels: vec![],
             extra_annotations: vec![],
         },
+        database: None,
     }
 }
 

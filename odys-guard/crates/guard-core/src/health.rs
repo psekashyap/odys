@@ -4,7 +4,7 @@
 use crate::action::TargetKind;
 use crate::resource::{GuardView, PdbView, StatusResult};
 use crate::snapshot::{
-    GitopsOwner, NodeFacts, PdbFacts, PodFacts, PodProblems, RolloutState, TargetState,
+    DbRead, GitopsOwner, NodeFacts, PdbFacts, PodFacts, PodProblems, RolloutState, TargetState,
     WorkloadFacts,
 };
 use serde::{Deserialize, Serialize};
@@ -110,6 +110,8 @@ pub fn workload_snapshot(w: &WorkloadFacts) -> HealthSnapshot {
 /// sample. For a managed pod that is its owning workload (the pod itself is gone after the delete).
 pub fn outcome_baseline(t: &TargetState) -> Option<HealthSnapshot> {
     match t {
+        // terminate_db_connections: the database's connection count (DESIGN.md section 10).
+        TargetState::Pod(p) if p.db.is_some() => db_snapshot(p.db.as_ref()?),
         TargetState::Pod(p) => match (&p.owner, p.owner_facts.as_deref()) {
             (crate::snapshot::PodOwner::Workload { .. }, Some(o)) => Some(workload_snapshot(o)),
             _ => Some(pod_snapshot(p)),
@@ -127,6 +129,21 @@ pub fn pod_snapshot(p: &PodFacts) -> HealthSnapshot {
         crashlooping: Some(p.problems.crashlooping),
         oom_killed: Some(p.problems.oom_killed_recent),
         ..HealthSnapshot::default()
+    }
+}
+
+/// The health of a measured database; `None` when Guard could not measure it.
+pub fn db_snapshot(d: &DbRead) -> Option<HealthSnapshot> {
+    match d {
+        DbRead::Measured {
+            connections,
+            max_connections,
+        } => Some(HealthSnapshot {
+            db_connections: Some(*connections),
+            db_max_connections: Some(*max_connections),
+            ..HealthSnapshot::default()
+        }),
+        DbRead::Unmeasured { .. } => None,
     }
 }
 

@@ -77,6 +77,8 @@ pub(super) struct Observed {
     pub oom_killed: Option<bool>,
     pub unavailable: Option<bool>,
     pub stalled: Option<bool>,
+    /// terminate_db_connections: connections at or above the saturation threshold.
+    pub saturated: Option<bool>,
 }
 
 impl Observed {
@@ -87,6 +89,7 @@ impl Observed {
             oom_killed: Some(w.problems.oom_killed_recent > 0),
             unavailable: Some(w.available_condition == Some(false) || w.available < w.desired),
             stalled: Some(w.rollout == RolloutState::Stalled),
+            saturated: None,
         }
     }
 
@@ -103,6 +106,7 @@ impl Observed {
                 .owner_facts
                 .as_ref()
                 .map(|w| w.rollout == RolloutState::Stalled),
+            saturated: None,
         }
     }
 
@@ -113,12 +117,10 @@ impl Observed {
             SignalType::PodOomKilled => self.oom_killed,
             SignalType::DeploymentUnavailable => self.unavailable,
             SignalType::RolloutStalled => self.stalled,
-            // Node and database signals are checked by the Phase 2 lanes that act on them; opaque
-            // signals cannot be checked at all. Neither satisfies anything.
-            SignalType::NodeNotReady
-            | SignalType::NodePressure
-            | SignalType::DbConnectionsSaturated
-            | SignalType::Opaque => None,
+            SignalType::DbConnectionsSaturated => self.saturated,
+            // Node signals are checked by the Phase 2 lane that acts on them; opaque signals cannot
+            // be checked at all. Neither satisfies anything.
+            SignalType::NodeNotReady | SignalType::NodePressure | SignalType::Opaque => None,
         }
     }
 }

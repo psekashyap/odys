@@ -1096,6 +1096,7 @@ impl Engine {
                 target: target.clone(),
                 with_history: false,
                 gitops,
+                database: None,
             })
             .await;
         let now = self.now();

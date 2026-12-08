@@ -1051,6 +1051,7 @@ impl FakeState {
                     target,
                     with_history: false,
                     gitops: GitopsDetect::default(),
+                    database: None,
                 };
                 Some(crate::observe::describe(m, &self.build_snapshot(&req)))
             }
@@ -1372,6 +1373,7 @@ impl Cluster for FakeCluster {
             target: target.clone(),
             with_history: false,
             gitops: GitopsDetect::default(),
+            database: None,
         };
         crate::observe::sample_of(st.build_snapshot(&req))
     }

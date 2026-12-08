@@ -15,6 +15,10 @@ pub struct SnapshotRequest {
     pub with_history: bool,
     /// The GitOps markers to look for (from the policy).
     pub gitops: GitopsDetect,
+    /// terminate_db_connections: the registered database the target pod runs, to be measured over
+    /// the PostgreSQL protocol (DESIGN.md section 9). `None` for every other action.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database: Option<crate::policy::Database>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -213,6 +217,25 @@ pub struct PodFacts {
     pub owner_facts: Option<Box<WorkloadFacts>>,
     /// Every budget whose selector matches the pod.
     pub pdbs: Vec<PdbFacts>,
+    /// terminate_db_connections: what Guard measured on the database the pod runs. `None` when the
+    /// snapshot was not asked to measure it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub db: Option<DbRead>,
+}
+
+/// A measurement of a registered PostgreSQL instance, taken by Guard itself over the PostgreSQL
+/// protocol: client backends (Guard's own connection excluded) and the `max_connections` setting.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "state")]
+pub enum DbRead {
+    Measured {
+        connections: i64,
+        max_connections: i64,
+    },
+    /// Guard could not measure. `reason` is one of Guard's own codes (`unreachable`,
+    /// `tls_verification_failed`, `password_method_refused`, `credentials_unreadable`, `rejected`,
+    /// `timeout`), never text the server sent.
+    Unmeasured { reason: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

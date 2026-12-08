@@ -152,6 +152,7 @@ async fn snap(c: &KubeCluster, t: Target, history: bool) -> Snapshot {
             extra_labels: vec![],
             extra_annotations: vec![],
         },
+        database: None,
     };
     match c.snapshot(&req).await {
         SnapshotResult::Complete { snapshot } => snapshot,
@@ -667,6 +668,7 @@ async fn least_privilege_service_account() {
             target: dep(&outside.0, "web"),
             with_history: false,
             gitops: GitopsDetect::default(),
+            database: None,
         })
         .await,
         SnapshotResult::Incomplete { .. }
@@ -693,6 +695,7 @@ async fn forbidden_write_maps_to_forbidden() {
                 target: dep(&work.0, "web"),
                 with_history: false,
                 gitops: GitopsDetect::default(),
+                database: None,
             })
             .await
             && let TargetState::Workload(x) = snapshot.target

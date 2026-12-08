@@ -63,13 +63,15 @@ pub enum Mutation {
         unschedulable: bool,
         action_id: String,
     },
-    /// `pg_terminate_backend` on the selected backends of a registered database.
+    /// `pg_terminate_backend` on the selected backends of a registered database, connecting to the
+    /// pod IP read at commit. `db` is the registry entry at commit, so a later policy change cannot
+    /// redirect an execution that has started.
     TerminateDb {
-        database: String,
         namespace: String,
         pod: String,
         pod_uid: String,
         pod_ip: String,
+        db: crate::policy::Database,
         params: crate::request::Params,
     },
 }

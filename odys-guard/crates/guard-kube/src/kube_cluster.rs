@@ -681,6 +681,7 @@ impl KubeCluster {
             target,
             with_history: false,
             gitops: GitopsDetect::default(),
+            database: None,
         };
         observe::describe(m, &self.snapshot(&req).await)
     }
@@ -938,6 +939,7 @@ impl Cluster for KubeCluster {
             target: target.clone(),
             with_history: false,
             gitops: GitopsDetect::default(),
+            database: None,
         };
         observe::sample_of(self.snapshot(&req).await)
     }

@@ -4,6 +4,7 @@
 //! Stage 3 (STOP, freezes, one open action, cooldowns, budgets) and the windowed blast-radius limits
 //! need state the kernel holds, and live in `kernel`.
 
+mod database;
 mod evidence;
 mod live;
 mod plan;
@@ -19,6 +20,8 @@ use crate::snapshot::{Snapshot, SnapshotResult, TargetState};
 use guard_audit::UnixMillis;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+
+pub use database::saturation_threshold;
 
 /// What one stage found. `deny` reasons make the status `denied`, `block` reasons `blocked`; when a stage
 /// finds both the status is `denied` (POLICY.md section 20). `approval` holds the `approval_required`

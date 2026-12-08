@@ -39,6 +39,12 @@ pub(super) fn static_checks(
     requester_rules(policy, req, action, namespace, &mut f);
     if let Some(a) = action {
         params_rules(policy, a, &req.params, &mut f);
+        if a == ActionName::TerminateDbConnections
+            && action_implemented(policy, a)
+            && let Ok(params) = &req.params
+        {
+            super::database::static_rules(policy, &req.target, params, &mut f);
+        }
         if a.is_mutating() {
             evidence_rules(policy, &req.evidence, &mut f);
         }
