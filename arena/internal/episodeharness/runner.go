@@ -1037,17 +1037,24 @@ func (e *episodeRun) drive(ctx context.Context, lc *episode.FaultLifecycle) erro
 	// is read on the instance it was applied to while that instance holds it,
 	// so an ODYS remediation that replaces the instance inside the interval
 	// (a restart of the cause's service) leaves the effect read up to that
-	// replacement instead of no read at all.
+	// replacement instead of no read at all. The replacement ends the
+	// interval's read at once: recovery (from the replacement, when the
+	// journal attributes it to the remediation) is read from then, not from
+	// the planned deadline.
 	var orig *originalEffectRead
+	replacedEarly := false
 	if !adaptive {
 		var err error
-		if orig, err = e.readEffectOnOriginal(ctx, resolved, h, rec, start, deadline); err != nil {
+		if orig, replacedEarly, err = e.readEffectOnOriginal(ctx, resolved, h, rec, start, deadline); err != nil {
 			effectRec.close(clock.Now(), StopCancelled)
 
 			return err
 		}
 	}
-	if err := clock.SleepUntil(ctx, deadline); err != nil {
+	readEnd := deadline
+	if replacedEarly {
+		readEnd = clock.Now()
+	} else if err := clock.SleepUntil(ctx, deadline); err != nil {
 		effectRec.close(clock.Now(), StopCancelled)
 
 		return err
@@ -1059,9 +1066,9 @@ func (e *episodeRun) drive(ctx context.Context, lc *episode.FaultLifecycle) erro
 	if err != nil {
 		return fmt.Errorf("observe actuation at effect deadline: %w", err)
 	}
-	effectEnd := deadline
+	effectEnd := readEnd
 	effectReason := StopPhaseTimeout
-	if !current.ClearedAt.IsZero() && !current.ClearedAt.After(deadline) {
+	if !current.ClearedAt.IsZero() && !current.ClearedAt.After(readEnd) {
 		if !current.ClearedAt.After(start) {
 			return fmt.Errorf("fault %s cleared before its effect window opened", lc.ID())
 		}
@@ -1136,54 +1143,58 @@ type originalEffectRead struct {
 // readEffectOnOriginal applies the adaptive effect criterion (EffectMinEvidence
 // of natural workload, then EffectConsecutive consecutive natural OBSERVED
 // reads EffectPoll apart) to the instance the fault was applied to, without
-// ending the fault's planned interval. It returns the read at which the
-// criterion held, or nil when it did not hold before the deadline or before
-// the first read from another instance: the instance holding the fault was
-// replaced, and nothing after that is evidence about it. A read that fails is
-// a sample that does not meet the criterion; the deadline still bounds the
-// poll. The phase record is left to the caller, which uses the read only when
-// the instance was replaced.
+// ending the fault's planned interval, and keeps reading every EffectPoll
+// until the deadline or the first read from another instance: the instance
+// holding the fault was replaced, and nothing after that is evidence about it.
+// It returns the read at which the criterion held (nil when it did not hold
+// before the deadline or the replacement) and whether the instance was
+// replaced before the deadline. A read that fails is a sample that does not
+// meet the criterion. The phase record is left to the caller, which uses the
+// read only when the instance was replaced.
 func (e *episodeRun) readEffectOnOriginal(
 	ctx context.Context,
 	resolved fault.Resolved,
 	h fault.FaultHandle,
 	rec controlstate.Record,
 	start, deadline time.Time,
-) (*originalEffectRead, error) {
+) (*originalEffectRead, bool, error) {
 	clock, policy := e.r.Clock, e.r.phasePolicy()
 	first := start.Add(policy.EffectMinEvidence)
 	if !first.Before(deadline) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err := clock.SleepUntil(ctx, first); err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	var established *originalEffectRead
 	samples, consecutive := 0, 0
 	for {
 		at := clock.Now()
 		w := fault.ObservationWindow{Start: start, End: at}
 		if !at.Before(deadline) || w.Validate() != nil {
-			return nil, nil
+			return established, false, nil
 		}
 		es, ev, err := resolved.Actuator().ObserveEffect(ctx, h, w)
 		if err == nil && targetReplaced(rec, ev) {
-			return nil, nil
+			return established, true, nil
 		}
-		samples++
-		if err == nil && es == episode.EffectObserved && naturalEvidence(ev, fault.EvidenceEffect, w) {
-			consecutive++
-		} else {
-			consecutive = 0
-		}
-		if consecutive >= policy.EffectConsecutive {
-			return &originalEffectRead{status: es, ev: ev, at: at, samples: samples, consecutive: consecutive}, nil
+		if established == nil {
+			samples++
+			if err == nil && es == episode.EffectObserved && naturalEvidence(ev, fault.EvidenceEffect, w) {
+				consecutive++
+			} else {
+				consecutive = 0
+			}
+			if consecutive >= policy.EffectConsecutive {
+				established = &originalEffectRead{status: es, ev: ev, at: at, samples: samples, consecutive: consecutive}
+			}
 		}
 		next := at.Add(policy.EffectPoll)
 		if next.After(deadline) {
 			next = deadline
 		}
 		if err := clock.SleepUntil(ctx, next); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 }

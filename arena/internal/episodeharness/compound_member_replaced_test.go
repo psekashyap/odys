@@ -90,6 +90,13 @@ func TestOverlappingMemberRestartedByODYSKeepsItsEffectOnTheOriginalPod(t *testi
 			t.Fatalf("effect step %s %+v, want OBSERVED on the original instance", s.Status, s.Evidence)
 		}
 	}
+	// The replacement ends the cause's read at once: its recovery is read from
+	// the replacement, promptly (row 24 of the 2026-12-08 rerun entered it
+	// 235 s late, at the planned deadline, and timed out after one sample).
+	if r := cause.Recovery; r == nil || r.Criterion != string(episode.RecoveryRecovered) ||
+		r.StopReason != episodeharness.StopRecoveryEstablished || r.RecoveryEntryLagS > 30 {
+		t.Fatalf("cause recovery phase %+v, want RECOVERED, established, entered within 30 s of the replacement", r)
+	}
 	if m := cause.Journal.ReplacedByRemediation; m == nil || m.DecisionID != "dec-restart-1" {
 		t.Fatalf("journal attribution %+v", cause.Journal)
 	}
