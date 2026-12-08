@@ -18,7 +18,7 @@
 //! | `GUARD_POLICY_CMD` | optional shell command that installs the policy file named by `$GUARD_POLICY_FILE` |
 //! | `GUARD_AUDIT_LOG_CMD` | optional shell command that prints the audit log as JSON lines |
 //! | `GUARD_E2E_FIXTURES` | the fixtures directory (default: `tests/e2e/fixtures` of the workspace) |
-//! | `GUARD_FEATURES` | comma list: `admission_workloads`, `admission_namespaces` |
+//! | `GUARD_FEATURES` | comma list: `admission_workloads`, `admission_namespaces`, `admission_stop`, `admission_nodes` |
 //! | `GUARD_COMMIT` | the commit to name in the scorecard (default `git rev-parse HEAD`) |
 
 use crate::case::{Feature, KubeIdentity, Listener, Who};

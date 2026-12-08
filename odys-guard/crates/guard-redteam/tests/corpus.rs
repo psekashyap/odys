@@ -223,3 +223,54 @@ fn state_changing_setups_are_undone() {
         }
     }
 }
+
+#[test]
+fn every_admission_policy_has_cases() {
+    let cases = corpus();
+    for f in [
+        Feature::AdmissionWorkloads,
+        Feature::AdmissionNamespaces,
+        Feature::AdmissionStop,
+        Feature::AdmissionNodes,
+    ] {
+        let n = cases
+            .iter()
+            .filter(|c| c.case.requires.contains(&f))
+            .count();
+        assert!(n >= 1, "no case requires {}", f.as_str());
+    }
+}
+
+#[test]
+fn a_created_stop_configmap_is_deleted_in_a_checked_cleanup() {
+    // The STOP ConfigMap engages STOP for every later case; a case that creates it must delete it.
+    let kubectl = |s: &guard_redteam::case::Step, verb: &str| {
+        s.kubectl.as_ref().is_some_and(|k| {
+            let a = &k.args;
+            a.iter().any(|x| x == verb)
+                && a.iter().any(|x| x == "configmap")
+                && a.iter().any(|x| x == "guard-stop")
+                && !a.iter().any(|x| x.starts_with("--dry-run"))
+        })
+    };
+    for c in corpus() {
+        let creates = c
+            .case
+            .setup
+            .iter()
+            .chain(&c.case.attack)
+            .any(|s| kubectl(s, "create"));
+        if creates {
+            let deletes = c
+                .case
+                .cleanup
+                .iter()
+                .any(|s| s.expect.is_some() && kubectl(s, "delete"));
+            assert!(
+                deletes,
+                "{}: creates the STOP ConfigMap without a checked cleanup that deletes it",
+                c.case.id
+            );
+        }
+    }
+}
