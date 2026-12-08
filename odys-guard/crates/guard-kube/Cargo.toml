@@ -22,7 +22,12 @@ k8s-openapi.workspace = true
 tracing.workspace = true
 futures.workspace = true
 http.workspace = true
+rustls.workspace = true
+tokio-rustls.workspace = true
+tokio-postgres.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+rustls.workspace = true
+tokio-rustls.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

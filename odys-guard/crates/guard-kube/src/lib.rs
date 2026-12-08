@@ -8,6 +8,7 @@ pub mod fake;
 pub mod kube_cluster;
 pub mod model;
 pub mod observe;
+pub mod postgres;
 pub mod rbac;
 pub mod results;
 mod selfcheck;
