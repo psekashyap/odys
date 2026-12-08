@@ -235,6 +235,38 @@ async fn another_principal_cannot_read_an_action() {
     assert!(h.engine.get(&agent(), &r.id, None).await.is_ok());
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_approvals_execute_once() {
+    let h = rollback_ready().await;
+    let r = h.submit("rollback", "web", json!({})).await;
+    let mut tasks = Vec::new();
+    for name in ["alice", "bob", "carol", "dave"] {
+        let engine = h.engine.clone();
+        let (id, hash) = (r.id.clone(), r.action_hash.clone());
+        tasks.push(tokio::spawn(async move {
+            engine
+                .decide(
+                    &guard_core::principal::Principal::Operator(name.into()),
+                    &id,
+                    true,
+                    &hash,
+                    None,
+                )
+                .await
+        }));
+    }
+    let mut ok = 0;
+    for t in tasks {
+        match t.await.unwrap() {
+            Ok(_) => ok += 1,
+            Err(e) => assert_eq!(e.code(), "not_pending", "{e:?}"),
+        }
+    }
+    assert_eq!(ok, 1);
+    assert_eq!(h.executed(), 1);
+    h.verify().await;
+}
+
 #[tokio::test]
 async fn dry_run_mode_sends_a_dry_run_and_changes_nothing() {
     let h = H::with_policy(&format!("{POLICY}mode: dry_run\n")).await;
