@@ -122,7 +122,12 @@ pub(super) fn apply(st: &mut State, r: &Record) -> Result<(), ApplyError> {
         }
         RecordType::StopCleared => {
             let _: p::StopCleared = payload(r)?;
-            if !void && let Some(l) = st.stop.take() {
+            if void {
+                // What the live path holds after `unconfirmed` reverted this clear.
+                if st.stop.is_some() {
+                    st.stop_cleared_from = None;
+                }
+            } else if let Some(l) = st.stop.take() {
                 st.stop_cleared_from = Some((r.seq, l));
             }
         }
@@ -137,7 +142,11 @@ pub(super) fn apply(st: &mut State, r: &Record) -> Result<(), ApplyError> {
         }
         RecordType::FreezeCleared => {
             let _: p::FreezeCleared = payload(r)?;
-            if !void && let Some(f) = st.runtime_freeze.take() {
+            if void {
+                if st.runtime_freeze.is_some() {
+                    st.freeze_cleared_from = None;
+                }
+            } else if let Some(f) = st.runtime_freeze.take() {
                 st.freeze_cleared_from = Some((r.seq, f));
             }
         }
